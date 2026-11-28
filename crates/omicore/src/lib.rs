@@ -6,20 +6,26 @@
 //!
 //! - [`outline`], [`gear`], [`tooth`], [`mech`]: the geometry. Pure math, no host calls, tested
 //!   natively.
+//! - [`kit`]: support-free shapes: teardrops, hanging holes, flat-topped hexes and their rules.
 //! - [`sketch`]: a whole sketch as one `timeline.add` command.
 //! - [`schema`], [`manifest`]: the forms, declared once; a plugin's `plugin.json` is written from
 //!   them.
 //! - [`model`]: one run's components, placements and joints.
 //! - [`bore`]: bores, hubs and fits.
+//! - [`hardware`]: screws, nuts, heat-set inserts and bearings, and the holes printed for them.
+//! - [`settings`]: the scale and the printer profile every plugin reads from the design.
 //! - [`command_plugin!`]: the WebAssembly component a command plugin exports.
 
 pub mod bore;
 pub mod gear;
+pub mod hardware;
+pub mod kit;
 pub mod manifest;
 pub mod mech;
 pub mod model;
 pub mod outline;
 pub mod schema;
+pub mod settings;
 pub mod sketch;
 pub mod tooth;
 
