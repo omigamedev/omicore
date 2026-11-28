@@ -357,10 +357,15 @@ the exporter finds laser parts by their role names.
 | 9 · OmiLaser | `laser`, `plate`, `box`, `gear-plate`, `engrave-jig`, `layout`; OmiLaser Export |
 | Later | Section 6.3 and other vehicles |
 
-Still open, and tracked as issues in omicore:
-- The grid: Omi's 10 mm at 1/10, the 8 mm toy grid, or both.
-- Printed pins and snaps or screws by default (*proposal*: printed by default, screws and inserts
-  as options).
+Decided on 28 November ([#12](https://github.com/omigamedev/omicore/issues/12) and
+[#13](https://github.com/omigamedev/omicore/issues/13)):
+- **The grid: both.** The Omi grid, 10 mm at 1/10 and scaling with `omi_scale`, is the default.
+  The 8 mm grid of building-block toys is a choice, fixed at every scale so their pins and axles
+  fit.
+- **Printed by default, bought parts always an option.** Every part prints complete by default,
+  with printed pins, snaps, bushings, springs and shafts. Wherever a bought part could go, the
+  form offers it and the part takes its seat or adaptor: screws and inserts, steel pins and
+  shafts, bearings, springs, pivot balls.
 
 ## Revision 2 (2026-11-28): what changed
 
