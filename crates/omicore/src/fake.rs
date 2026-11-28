@@ -1,8 +1,10 @@
 //! A fake SolidCraft host for the plugins' native tests. It records every command a plugin sends
 //! and keeps a small model of the design they make: components and their placements, the
 //! timeline's sketches and features with its history marker, the bodies the features make, joints
-//! and their couplings, and the plugin's own data in the design (`storage@0.1`). It answers from
-//! that model wherever a plugin reads the answer, and answers any other command with `null`.
+//! and their couplings, the plugin's own data in the design (`storage@0.1`), the design's user
+//! parameters (`parameters.list`, which holds the scale and the printer profile) and whether the
+//! run is a dialog's preview (`plugin.preview`). It answers from that model wherever a plugin reads
+//! the answer, and answers any other command with `null`.
 //!
 //! A command the plugin's manifest does not list fails the test, as SolidCraft would refuse it
 //! ([`Plugin`]). When a plugin needs a command the fake does not model yet, extend the fake here in
@@ -94,6 +96,11 @@ pub struct Fake<P> {
     pub active: u64,
     /// The forms the plugin opened.
     pub forms: Vec<(String, Value)>,
+    /// The design's user parameters, as `parameters.list` lists them: a name and its value, a
+    /// number or (`print_material`) a text. None: the settings' defaults.
+    pub parameters: Vec<(String, Value)>,
+    /// The run is a dialog's preview: `plugin.preview` answers `{"preview": true}`.
+    pub preview: bool,
     /// The plugin under test: its type, no data.
     pub plugin: PhantomData<P>,
 }
@@ -113,6 +120,8 @@ impl<P> Default for Fake<P> {
             next: 0,
             active: 0,
             forms: Vec::new(),
+            parameters: Vec::new(),
+            preview: false,
             plugin: PhantomData,
         }
     }
@@ -169,6 +178,16 @@ impl<P> Fake<P> {
     /// Forgets the commands sent so far; the design stays as they left it.
     pub fn forget_calls(&mut self) {
         self.calls.clear();
+    }
+
+    /// Gives the design a user parameter, as `parameters.add` would: `omi_scale` 24 for a model at
+    /// 1/24, `print_hole_comp` 0.1, or a text such as `print_material` "PLA". One already there
+    /// takes the new value.
+    pub fn set_parameter(&mut self, name: &str, value: Value) {
+        match self.parameters.iter_mut().find(|(n, _)| n == name) {
+            Some((_, v)) => *v = value,
+            None => self.parameters.push((name.into(), value)),
+        }
     }
 
     fn id(&mut self) -> u64 {
@@ -424,6 +443,17 @@ impl<P: Plugin> Host for Fake<P> {
                 self.links.retain(|(a, b)| *a != id && *b != id);
                 json!({"deleted": id})
             }
+            "parameters.list" => {
+                // As SolidCraft lists them: a number's value, a text's text (and its expression).
+                let rows: Vec<Value> = (self.parameters.iter())
+                    .map(|(n, v)| match v {
+                        Value::String(s) => json!({"name": n, "expression": s, "unit": "text", "text": s, "value": null}),
+                        _ => json!({"name": n, "expression": v.to_string(), "value": v}),
+                    })
+                    .collect();
+                json!({"parameters": rows})
+            }
+            "plugin.preview" => json!({"preview": self.preview}),
             "storage.get" => json!({"document": self.storage, "read_only": self.read_only}),
             "storage.patch" => {
                 assert!(!self.read_only, "a newer version's data is not written");
@@ -481,6 +511,30 @@ mod tests {
         h.run("storage.patch", json!({"patch": {"a": {"b": null}}})).unwrap();
         assert_eq!(h.storage, json!({"a": {}, "c": 2}));
         assert_eq!(h.names(), ["component.create", "timeline.add", "solid.extrude", "storage.patch", "storage.patch"]);
+    }
+
+    /// A plugin that reads the settings and asks whether it previews.
+    struct Reader;
+
+    impl Plugin for Reader {
+        const COMMANDS: &'static [&'static str] = &["parameters.list", "plugin.preview"];
+    }
+
+    #[test]
+    fn the_settings_and_the_preview_are_what_the_test_sets() {
+        let mut h = Fake::<Reader>::default();
+        // No parameters: the defaults, 1/10 and a P2S.
+        assert_eq!(crate::settings::read(&mut h).unwrap(), crate::settings::Settings::default());
+        assert_eq!(h.run("plugin.preview", json!({})).unwrap(), json!({"preview": false}));
+        h.set_parameter("omi_scale", json!(24));
+        h.set_parameter("print_hole_comp", json!(0.1));
+        h.set_parameter("print_material", json!("PLA"));
+        h.set_parameter("omi_scale", json!(16));
+        let s = crate::settings::read(&mut h).unwrap();
+        assert_eq!((s.scale.n, s.printer.hole_comp, s.printer.material.as_str()), (16.0, 0.1, "PLA"));
+        assert_eq!(s.found, ["omi_scale", "print_hole_comp", "print_material"]);
+        h.preview = true;
+        assert_eq!(h.run("plugin.preview", json!({})).unwrap(), json!({"preview": true}));
     }
 
     #[test]
