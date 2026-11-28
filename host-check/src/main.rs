@@ -53,7 +53,8 @@ impl PluginHost for Recorder {
 }
 
 fn main() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../package");
+    // What `./build.sh --plugin omigears` stages.
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/omi/omigears/package");
     let manifest_bytes = std::fs::read(dir.join("plugin.json")).expect("manifest");
     println!("manifest: {} bytes of the 65536 SolidCraft reads", manifest_bytes.len());
     let manifest = craft_plugin::parse_manifest(&manifest_bytes, "omigears").expect("manifest parses");

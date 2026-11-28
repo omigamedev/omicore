@@ -1,14 +1,28 @@
-//! Writes `package/plugin.json` from the entries' declarations ([`crate::schema`]).
+//! Writes a plugin's `plugin.json` from its entries' declarations ([`crate::schema`]).
 
-use crate::schema::{Entry, Field, Ty, DESCRIPTION};
+use crate::schema::{Entry, Field, Ty};
 use serde_json::{json, Value};
+
+/// What a plugin's manifest says about the plugin itself.
+pub struct Meta {
+    /// The plugin's id: its commands are `<id>.<entry>`, and its component is `<id>.wasm`.
+    pub id: &'static str,
+    pub name: &'static str,
+    pub version: &'static str,
+    pub description: &'static str,
+    pub min_host_version: &'static str,
+    /// The GitHub repository (`owner/name`) whose releases SolidCraft offers as updates.
+    pub updates: &'static str,
+    /// The icon of a ribbon group's button, from the group's label.
+    pub group_icon: fn(&str) -> &'static str,
+}
 
 /// The manifest as text. `entries` in menu order; `commands` the host commands the plugin may
 /// call. A field that two entries or more write the same way is defined once, under `$defs`, and
 /// referred to; what places it in a form (its heading, its condition) stays with each use.
 /// Properties are written one a line, in declared order (SolidCraft draws them in that order),
 /// and without indentation: SolidCraft reads at most 64 KiB of manifest.
-pub fn manifest(entries: &[Entry], commands: &[&str], hooks: bool) -> String {
+pub fn manifest(meta: &Meta, entries: &[Entry], commands: &[&str], hooks: bool) -> String {
     let form = |field: &Field| format!("{} {}", field.key, field.base());
     let mut counts: Vec<(String, usize)> = Vec::new();
     for field in entries.iter().flat_map(|e| &e.fields) {
@@ -68,18 +82,18 @@ pub fn manifest(entries: &[Entry], commands: &[&str], hooks: bool) -> String {
     let defs: Vec<String> = defs.iter().map(|(key, def)| format!("{}: {def}", json!(key))).collect();
     let mut out = String::from("{\n");
     for (key, value) in [
-        ("id", json!("omigears")),
-        ("name", json!("OmiGears")),
-        ("version", json!(env!("CARGO_PKG_VERSION"))),
-        ("description", json!(DESCRIPTION)),
-        ("min_host_version", json!("0.50.0")),
+        ("id", json!(meta.id)),
+        ("name", json!(meta.name)),
+        ("version", json!(meta.version)),
+        ("description", json!(meta.description)),
+        ("min_host_version", json!(meta.min_host_version)),
         ("capabilities", json!(capabilities)),
-        ("updates", json!({"github": "omigamedev/omigears"})),
+        ("updates", json!({"github": meta.updates})),
     ] {
         out.push_str(&format!("{}: {value},\n", json!(key)));
     }
     out.push_str(&format!("\"$defs\": {{\n{}\n}},\n", defs.join(",\n")));
-    out.push_str("\"runtime\": {\n\"module\": \"omigears.wasm\",\n");
+    out.push_str(&format!("\"runtime\": {{\n\"module\": {},\n", json!(format!("{}.wasm", meta.id))));
     out.push_str(&format!("\"commands\": {},\n", json!(commands)));
     out.push_str("\"data_format\": 1,\n");
     out.push_str("\"limits\": {\"fuel\": 10000000000, \"memory_mib\": 64, \"deadline_ms\": 30000},\n");
@@ -91,24 +105,26 @@ pub fn manifest(entries: &[Entry], commands: &[&str], hooks: bool) -> String {
             None => groups.push((entry.group, vec![entry.name])),
         }
     }
-    let groups: Vec<String> = groups.iter().map(|(label, names)| json!({"label": label, "icon": group_icon(label), "entries": names}).to_string()).collect();
+    let groups: Vec<String> = groups.iter().map(|(label, names)| json!({"label": label, "icon": (meta.group_icon)(label), "entries": names}).to_string()).collect();
     out.push_str(&format!("\"ribbon_groups\": [{}],\n", groups.join(",\n")));
     out.push_str(&format!("\"entries\": [\n{}\n]\n}}\n}}\n", texts.join(",\n")));
     out
-}
-
-fn group_icon(label: &str) -> &'static str {
-    if label == "Gears" {
-        "icons/gears.svg"
-    } else {
-        "icons/drives.svg"
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::schema::{above, choice, flag, int, num, opt, When, FAR};
+
+    const META: Meta = Meta {
+        id: "sample",
+        name: "Sample",
+        version: "1.2.3",
+        description: "A sample plugin.",
+        min_host_version: "0.51.0",
+        updates: "owner/sample",
+        group_icon: |label| if label == "Gears" { "icons/gears.svg" } else { "icons/drives.svg" },
+    };
 
     fn sample() -> Entry {
         Entry {
@@ -133,9 +149,9 @@ mod tests {
     #[test]
     fn the_manifest_is_json_with_shared_fields_defined_once() {
         let twin = Entry { name: "twin", title: "Twin gear", ribbon: "Twin", group: "Gear drives", job: true, fields: vec![int("teeth", "Teeth", 20, 6, 150), int("mate_teeth", "Mate", 0, 0, 150)], ..sample() };
-        let text = manifest(&[sample(), twin], &["solid.extrude", "timeline.add"], false);
+        let text = manifest(&META, &[sample(), twin], &["solid.extrude", "timeline.add"], false);
         let m: Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
-        assert_eq!(m["version"], json!(env!("CARGO_PKG_VERSION")));
+        assert_eq!((&m["id"], &m["version"], &m["runtime"]["module"]), (&json!("sample"), &json!("1.2.3"), &json!("sample.wasm")));
         assert_eq!(m["$defs"]["teeth"], json!({"type": "integer", "title": "Teeth", "default": 20, "minimum": 6, "maximum": 150}));
         assert_eq!(m["$defs"].as_object().unwrap().len(), 1, "only what two entries share");
         let entries = m["runtime"]["entries"].as_array().unwrap();
@@ -169,7 +185,7 @@ mod tests {
             read: true,
             fields: vec![crate::schema::pick("gear", "Gear", &["body", "face"]).help("The gear to change")],
         };
-        let m: Value = serde_json::from_str(&manifest(&[edit], &[], true)).unwrap();
+        let m: Value = serde_json::from_str(&manifest(&META, &[edit], &[], true)).unwrap();
         let e = &m["runtime"]["entries"][0];
         assert_eq!(e["effect"], json!("read"));
         assert_eq!(e["input_schema"]["required"], json!(["gear"]));

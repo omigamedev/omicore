@@ -4,7 +4,10 @@ compiling, so they and the crates only they use are left out. A crate that offer
 under it and its MIT text is quoted. One that ships no MIT text but offers Apache-2.0 WITH
 LLVM-exception (wit-bindgen's crates ship no licence files at all) is used under that licence,
 whose exception lets code compiled from it be shared without a notice, and is listed for credit.
-Any other crate fails the build instead of shipping an incomplete list."""
+Any other crate fails the build instead of shipping an incomplete list. The workspace's own crates
+(omicore and the plugin) are the package's own code, under its LICENSE, so they are left out.
+
+usage: third_party_licenses.py <plugin crate> <its plugin.json>"""
 import json
 import re
 import subprocess
@@ -16,12 +19,15 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def main() -> None:
+    if len(sys.argv) != 3:
+        sys.exit(__doc__.rsplit("\n", 1)[-1])
+    plugin, manifest_path = sys.argv[1], Path(sys.argv[2])
     meta = json.loads(subprocess.run(
         ["cargo", "metadata", "--format-version", "1", "--filter-platform", TARGET],
         cwd=ROOT, capture_output=True, text=True, check=True).stdout)
     packages = {p["id"]: p for p in meta["packages"]}
     nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
-    root = meta["resolve"]["root"]
+    root = next(p["id"] for p in meta["packages"] if p["name"] == plugin and p["source"] is None)
 
     def proc_macro(pid: str) -> bool:
         return any("proc-macro" in t["kind"] for t in packages[pid]["targets"])
@@ -36,9 +42,9 @@ def main() -> None:
         for dep in nodes[pid]["deps"]:
             if any(k["kind"] is None for k in dep["dep_kinds"]) and not proc_macro(dep["pkg"]):
                 stack.append(dep["pkg"])
-    linked.discard(root)
+    linked = {pid for pid in linked if packages[pid]["source"] is not None}
 
-    manifest = json.loads((ROOT / "package/plugin.json").read_text(encoding="utf-8"))
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     out = [f"{manifest['name']} includes code from these Rust crates, compiled into "
            f"{manifest['runtime']['module']}. Each is listed with the licence it is used under here.",
            ""]

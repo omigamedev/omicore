@@ -1,0 +1,12 @@
+[package]
+name = "omicore"
+version = "0.51.0"
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository = "https://github.com/omigamedev/omicore"
+description = "The shared code of the Omi plugins for SolidCraft: geometry, sketches, forms, components and joints"
+publish = false
+
+[dependencies]
+serde_json.workspace = true

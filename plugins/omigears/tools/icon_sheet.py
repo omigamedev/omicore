@@ -46,7 +46,7 @@ def main() -> None:
             parts.append(f'<text x="{x}" y="{y + BIG + 14}" font-family="Segoe UI, Arial, sans-serif" font-size="12" '
                          f'fill="{ink}">{name}</text>')
     parts.append("</svg>")
-    sheet = ICONS.parent / "target" / "contact-sheet.svg"
+    sheet = ICONS.parents[2] / "target" / "contact-sheet.svg"
     sheet.parent.mkdir(exist_ok=True)
     sheet.write_text("\n".join(parts), encoding="utf-8")
     exe = inkscape()
