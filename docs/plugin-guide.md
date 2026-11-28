@@ -44,7 +44,11 @@ runs as a job, and its fields, built with `num`, `above`, `int`, `choice`, `flag
   plugin's `tools/make_pictures.py` so it can be redrawn), and a tooltip, `.tip("…")`.
 - **Longer explanations link to the README:** `.link("https://github.com/omigamedev/<id>#<anchor>")`.
 - Group fields under headings with `.section("…")`; show a field only when it applies with
-  `.when(When::…)`.
+  `.when(When::…)`. SolidCraft drops a field whose condition fails, and a controlling field that
+  a script leaves out matches nothing: a field that hangs off a flag that defaults to on shows
+  `When::NotOff`, not `When::On`, and one that hangs off a choice's default shows `When::NoneOf`
+  the other options. `schema::dropped_without_controllers` finds the fields that break this; a
+  test checks every entry.
 - **Sizes follow the scale.** A form's defaults are fixed in `plugin.json`, so a size that
   depends on the model's scale defaults to 0, "from the scale", and its title says so: "Diameter
   (mm, 0 = from the scale)". The command reads `omicore::settings::read` once and turns the
@@ -89,6 +93,9 @@ runs as a job, and its fields, built with `num`, `above`, `int`, `choice`, `flag
   flat: `run.print_face(point)` once the part's body is complete, `point` well inside the flat
   face it prints on, in the part's own frame (`body.print_face` takes it in the design's, which
   `Run` works out). A face SolidCraft refuses is reported in the reply's warnings.
+- `run.finish` hides each part's sketches with its Sketches folder: a sketch a sweep, a loft or
+  a coil is made from shows until it is hidden, and SolidCraft 0.51 keeps the folders a plugin
+  run hides, not its sketches hidden one by one.
 
 **Its reply** is JSON: the components made, the numbers that matter for the mechanism (ratio,
 travel, angles, clearances), the hardware to buy for bought-part options, and print notes

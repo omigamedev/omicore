@@ -152,11 +152,12 @@ pub struct Run<'h> {
     /// Where that component's first placement puts what it holds, in the design: a part's own
     /// frame is there until the part is placed.
     home_at: Place,
+    /// That placement's path from the design (none: the design itself).
+    home_path: Vec<u64>,
     /// The placement every part gets on top of its own: the run's plane.
     frame: Place,
     parts: Vec<Part>,
     open: Option<usize>,
-    sketches: Vec<Value>,
     joints: Vec<Joint>,
     links: Vec<Link>,
     /// A form's preview (`plugin.preview`): it marks no print faces, which change nothing it shows.
@@ -194,15 +195,16 @@ impl<'h> Run<'h> {
         let (suffix, components) = suffix_and_components(host, stems)?;
         let home = active_in(&components);
         let home_at = component_at(&components, home);
+        let home_path = if home == 0 { Vec::new() } else { first_placement(&components, home).map(|o| path_of(&components, o)).unwrap_or_default() };
         Ok(Run {
             host,
             suffix,
             home,
             home_at,
+            home_path,
             frame: Place::on_plane(plane),
             parts: Vec::new(),
             open: None,
-            sketches: Vec::new(),
             joints: Vec::new(),
             links: Vec::new(),
             preview: false,
@@ -261,9 +263,7 @@ impl<'h> Run<'h> {
         if let Some(e) = reply.get("error").filter(|e| !e.is_null()) {
             return Err(Failure::Command("timeline.add".into(), format!("the sketch {} could not be added: {e}", sketch.name)));
         }
-        let id = reply.get("feature").filter(|f| f.is_u64()).cloned().unwrap_or_else(|| json!(sketch.name));
-        self.sketches.push(id.clone());
-        Ok(id)
+        Ok(reply.get("feature").filter(|f| f.is_u64()).cloned().unwrap_or_else(|| json!(sketch.name)))
     }
 
     /// Runs a feature command in the part being built. A feature that makes a body (`operation:
@@ -413,8 +413,20 @@ impl<'h> Run<'h> {
                 }
             }
         }
-        if !self.sketches.is_empty() {
-            self.host.run("browser.visibility", json!({"visible": false, "items": self.sketches}))?;
+        // The parts' sketches are hidden by hiding each placement's Sketches folder. A sketch an
+        // extrude uses is hidden anyway, but one a sweep, a loft or a coil is made from shows
+        // until it is hidden, and SolidCraft 0.51 keeps the folders a plugin run hides, not the
+        // sketches it hides one by one.
+        if !self.parts.is_empty() {
+            let folders: Vec<String> = self
+                .parts
+                .iter()
+                .map(|part| {
+                    let path: Vec<String> = self.home_path.iter().chain([&part.occurrence]).map(u64::to_string).collect();
+                    format!("o:{}/sketches", path.join("/"))
+                })
+                .collect();
+            self.host.run("browser.visibility", json!({"visible": false, "tree_folders": folders}))?;
         }
         let mut components: Vec<&str> = Vec::new();
         for part in &self.parts {
@@ -475,6 +487,17 @@ fn placements_out<'a>(list: &'a Value, occurrence: u64) -> Vec<&'a Value> {
 /// placement's, and so on out to the design.
 pub fn world_of(list: &Value, occurrence: u64) -> Place {
     placements_out(list, occurrence).iter().fold(Place::HOME, |place, o| place.then(&Place::of_occurrence(o)))
+}
+
+/// The placement `occurrence` as its path from the design, outermost first: the first placements
+/// of the components that hold it, then it. Browser keys name a placement by its path.
+pub fn path_of(list: &Value, occurrence: u64) -> Vec<u64> {
+    let mut path: Vec<u64> = placements_out(list, occurrence).iter().filter_map(|o| o.get("id").and_then(Value::as_u64)).collect();
+    if path.is_empty() {
+        path.push(occurrence);
+    }
+    path.reverse();
+    path
 }
 
 /// Where what `component` holds is in the design: through its first placement (0, the design
@@ -570,6 +593,7 @@ mod tests {
         ]});
         assert!(near(world_of(&list, 8).point([1.0, 0.0, 0.0]), [10.0, 1.0, 0.0]));
         assert!(near(component_at(&list, 7).point([0.0, 2.0, 3.0]), [8.0, 0.0, 3.0]));
+        assert_eq!((path_of(&list, 8), path_of(&list, 9), path_of(&list, 99)), (vec![6, 8], vec![9], vec![99]));
         assert!(near(component_at(&list, 5).at, [10.0, 0.0, 0.0]));
         assert!(component_at(&list, 0).is_home() && world_of(&list, 99).is_home());
         // An identity placement is left out of the compact list.
@@ -578,7 +602,7 @@ mod tests {
 
     struct Parts;
     impl crate::fake::Plugin for Parts {
-        const COMMANDS: &'static [&'static str] = &["body.print_face", "browser.visibility", "component.activate", "component.create", "component.list", "document.inspect", "occurrence.move", "solid.extrude", "timeline.add"];
+        const COMMANDS: &'static [&'static str] = &["body.print_face", "browser.visibility", "component.activate", "component.create", "component.list", "document.inspect", "occurrence.copy", "occurrence.move", "solid.extrude", "timeline.add"];
     }
     type Fake = crate::fake::Fake<Parts>;
 
@@ -615,6 +639,25 @@ mod tests {
         h.put(fixture["occurrence"].as_u64().unwrap(), Place::shift([0.0, 0.0, 100.0]).matrix());
         plate(&mut h, false, [3.0, 4.0, 0.0]);
         assert_eq!(h.print_points(), [("Plate".to_string(), [3.0, 4.0, 100.0])]);
+    }
+
+    #[test]
+    fn the_parts_sketches_are_hidden_with_their_folders() {
+        // Each placement of each part has a Sketches folder of its own, by its path from the
+        // design: the plate (component 1, placement 2), and its copy.
+        let mut h = Fake::default();
+        let mut run = Run::start(&mut h, &["Plate".to_string()], "XY").unwrap();
+        let (first, _) = run.part("Plate").unwrap();
+        run.sketch(&Sketch::new("Plate profile", crate::sketch::Plane::Across(0.0))).unwrap();
+        run.again(first, Place::shift([20.0, 0.0, 0.0])).unwrap();
+        run.finish(&mut json!({})).unwrap();
+        assert_eq!(h.args("browser.visibility"), [&json!({"visible": false, "tree_folders": ["o:2/sketches", "o:4/sketches"]})]);
+        // In a component of the user's, the path runs through its first placement.
+        let mut h = Fake::default();
+        let fixture = h.run("component.create", json!({"name": "Fixture", "parent": 0})).unwrap();
+        assert_eq!(fixture["occurrence"], json!(2));
+        plate(&mut h, false, [3.0, 4.0, 0.0]);
+        assert_eq!(h.args("browser.visibility"), [&json!({"visible": false, "tree_folders": ["o:2/4/sketches"]})]);
     }
 
     #[test]

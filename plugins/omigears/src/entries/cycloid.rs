@@ -22,9 +22,9 @@ pub fn cycloidal() -> Entry {
     ];
     f.extend(bore_fields(&BORE, "Bore (mm, 0 = none)"));
     f.push(flag("mate", "Build the mating gear too", true).help("Builds the mating gear too, in mesh at the one centre distance cycloidal teeth run at").section("Mating gear"));
-    f.push(num("mate_bore", "Mate's bore (mm, 0 = none)", 0.0, 0.0, FAR).help(MATE_BORE_HELP).when(When::On("mate")));
+    f.push(num("mate_bore", "Mate's bore (mm, 0 = none)", 0.0, 0.0, FAR).help(MATE_BORE_HELP).when(When::NotOff("mate")));
     f.extend(fit_fields(Some("Backlash (mm)")));
-    f.extend(place_fields(Some(Some(When::On("mate")))));
+    f.extend(place_fields(Some(Some(When::NotOff("mate")))));
     entry("cycloidal", "Cycloidal gear", "Cycloidal", false, f)
 }
 

@@ -91,7 +91,7 @@ pub fn gear_train() -> Entry {
             .link(readme::TRAIN)
             .section("Frame"),
     );
-    f.push(above("plate", "Plate thickness (mm)", 4.0, 0.0, FAR).help("Each plate's thickness, in mm. 3 to 5 is typical").when(When::On("frame")));
+    f.push(above("plate", "Plate thickness (mm)", 4.0, 0.0, FAR).help("Each plate's thickness, in mm. 3 to 5 is typical").when(When::NotOff("frame")));
     f.extend(fit_fields(Some("Backlash (mm)")));
     f.extend(place_fields(Some(None)));
     entry("gear-train", "Gear train", "Gear train", false, f)

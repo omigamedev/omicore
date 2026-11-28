@@ -138,6 +138,8 @@ fn a_spur_gear_is_a_component_with_one_sketch_and_one_extrude() {
     // It lies on its bottom face, marked midway between the bore (2.5) and the root circle (16.125).
     assert_eq!(h.print_points(), [("Spur gear z24 m1.5".to_string(), [9.3125, 0.0, 0.0])]);
     assert_eq!(out["print_faces"], json!(["Spur gear z24 m1.5"]));
+    // Its sketches are hidden with its Sketches folder (placement 2).
+    assert_eq!(h.args("browser.visibility")[0], &json!({"visible": false, "tree_folders": ["o:2/sketches"]}));
 }
 
 #[test]
@@ -397,6 +399,29 @@ fn a_preview_builds_the_slow_gears_lighter_and_marks_no_print_faces() {
         assert_eq!(h.args("plugin.preview").len(), 1, "{}", entry.name);
         assert!(h.print_faces.is_empty(), "{}", entry.name);
     }
+}
+
+#[test]
+fn a_field_sent_without_the_flag_or_choice_it_hangs_off_is_kept() {
+    // SolidCraft drops a field whose condition fails, and a controlling field a script leaves out
+    // matches nothing: a mate's bore, a pawl's pivot or the plates' thickness would be lost on a
+    // flag that defaults to on, and the module on a choice that defaults to it.
+    let mut all = entries::all();
+    all.push(edit::entry());
+    for entry in &all {
+        assert_eq!(schema::dropped_without_controllers(entry), Vec::<&str>::new(), "{}", entry.name);
+    }
+    let when = |entry: &str, key: &str| entries::find(entry).unwrap().field(key).unwrap().schema()["x-solidcraft-visible-when"].clone();
+    for (entry, key, flag) in [("bevel", "mate_bore", "mate"), ("bevel", "joints", "mate"), ("cycloidal", "mate_bore", "mate"), ("ratchet", "pawl_pivot", "pawl"), ("ratchet", "joints", "pawl"), ("gear-train", "plate", "frame")] {
+        assert_eq!(when(entry, key), json!({"not": {"field": flag, "eq": false}}), "{entry}.{key}");
+    }
+    // The plugin reads them so too: the mate's bore without `mate`, and none when it is off.
+    let mut h = Fake::default();
+    let out = build(&mut h, "cycloidal", json!({"mate_bore": 5})).unwrap();
+    assert!(out["components"].as_array().unwrap().len() == 2 && h.sketches()[1]["sketch"]["curves"].as_array().unwrap().iter().any(|c| c["type"] == json!("circle")));
+    let mut h = Fake::default();
+    build(&mut h, "cycloidal", json!({"mate": false, "mate_bore": 5})).unwrap();
+    assert_eq!(h.comps.len(), 1);
 }
 
 #[test]

@@ -32,9 +32,9 @@ pub fn bevel() -> Entry {
     f.extend(blank_fields());
     f.extend(bore_fields(&BORE, "Bore (mm, 0 = none)"));
     f.push(flag("mate", "Build the mating gear too", true).help("Builds the other gear of the pair, in mesh, its axis at 90° through the cone apex").section("Mating gear"));
-    f.push(num("mate_bore", "Mate's bore (mm, 0 = none)", 0.0, 0.0, FAR).help(MATE_BORE_HELP).when(When::On("mate")));
+    f.push(num("mate_bore", "Mate's bore (mm, 0 = none)", 0.0, 0.0, FAR).help(MATE_BORE_HELP).when(When::NotOff("mate")));
     f.extend(fit_fields(Some("Backlash (mm)")));
-    f.extend(place_fields(Some(Some(When::On("mate")))));
+    f.extend(place_fields(Some(Some(When::NotOff("mate")))));
     entry("bevel", "Bevel gear", "Bevel", false, f)
 }
 

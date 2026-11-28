@@ -58,12 +58,24 @@ pub enum Ty {
 }
 
 /// When a field shows. A field that does not show is left out of the run, so it takes its default.
+///
+/// SolidCraft decides it too, from the inputs a program sends: a controlling field the inputs
+/// leave out matches neither `eq` nor `in`, and a field whose condition fails is dropped before
+/// the plugin runs. So a condition must hold for a left-out controller whenever it holds for that
+/// controller's default: a field that hangs off a flag that defaults to on shows `NotOff`, not
+/// `On`, and one that hangs off a choice's default shows `NoneOf` the other options, not `Is` the
+/// default. [`dropped_without_controllers`] finds the fields that break this.
 #[derive(Clone, Debug)]
 pub enum When {
     Is(&'static str, &'static str),
     OneOf(&'static str, &'static [&'static str]),
+    /// A choice that is none of these values: also when the inputs leave the choice out.
+    NoneOf(&'static str, &'static [&'static str]),
     NonZero(&'static str),
+    /// A flag that is on: only when the inputs give it. For a flag that defaults to off.
     On(&'static str),
+    /// A flag that is not off: also when the inputs leave it out. For a flag that defaults to on.
+    NotOff(&'static str),
     All(Vec<When>),
     /// At least one of them.
     Any(Vec<When>),
@@ -74,8 +86,10 @@ impl When {
         match self {
             When::Is(field, value) => json!({"field": field, "eq": value}),
             When::OneOf(field, values) => json!({"field": field, "in": values}),
+            When::NoneOf(field, values) => json!({"not": {"field": field, "in": values}}),
             When::NonZero(field) => json!({"not": {"field": field, "eq": 0}}),
             When::On(field) => json!({"field": field, "eq": true}),
+            When::NotOff(field) => json!({"not": {"field": field, "eq": false}}),
             When::All(all) => json!({"all": all.iter().map(When::json).collect::<Vec<_>>()}),
             When::Any(any) => json!({"any": any.iter().map(When::json).collect::<Vec<_>>()}),
         }
@@ -87,10 +101,23 @@ impl When {
         match self {
             When::Is(field, value) => read(field).is_some_and(|v| v.as_str() == Some(value)),
             When::OneOf(field, among) => read(field).is_some_and(|v| v.as_str().is_some_and(|s| among.contains(&s))),
+            When::NoneOf(field, among) => read(field).is_some_and(|v| v.as_str().is_none_or(|s| !among.contains(&s))),
             When::NonZero(field) => read(field).is_some_and(|v| v.as_f64().is_some_and(|x| x != 0.0)),
             When::On(field) => read(field).is_some_and(|v| v.as_bool() == Some(true)),
+            When::NotOff(field) => read(field).is_some_and(|v| v.as_bool() != Some(false)),
             When::All(all) => all.iter().all(|w| w.holds(entry, values, depth)),
             When::Any(any) => any.iter().any(|w| w.holds(entry, values, depth)),
+        }
+    }
+
+    /// Whether SolidCraft holds the condition for inputs that leave out every field it names: a
+    /// left-out controller matches neither `eq` nor `in`, and `not` turns that over.
+    fn holds_without_controllers(&self) -> bool {
+        match self {
+            When::Is(..) | When::OneOf(..) | When::On(_) => false,
+            When::NoneOf(..) | When::NonZero(_) | When::NotOff(_) => true,
+            When::All(all) => all.iter().all(When::holds_without_controllers),
+            When::Any(any) => any.iter().any(When::holds_without_controllers),
         }
     }
 
@@ -330,6 +357,14 @@ impl Entry {
     }
 }
 
+/// The fields of `entry` that SolidCraft drops from inputs that give them but leave out the fields
+/// their conditions name, though the plugin, which takes those fields' defaults, would read them:
+/// a script or an agent that sends such a field alone loses it. Their conditions should be
+/// [`When::NotOff`] or [`When::NoneOf`]; a plugin's test checks that every entry has none.
+pub fn dropped_without_controllers(entry: &Entry) -> Vec<&'static str> {
+    entry.fields.iter().filter(|f| f.when.as_ref().is_some_and(|w| f.shows(entry, &json!({}), 0) && !w.holds_without_controllers())).map(|f| f.key).collect()
+}
+
 /// An entry's inputs, checked against its declaration.
 pub struct Params<'a> {
     entry: &'a Entry,
@@ -550,6 +585,34 @@ mod tests {
         assert!(Params::check(&e, &json!({"bore_shape": "star"})).is_ok());
         let shown = json!({"bore": 5, "bore_shape": "hex"});
         assert_eq!(Params::check(&e, &shown).unwrap().choice("bore_shape"), "hex");
+    }
+
+    #[test]
+    fn a_field_on_a_flag_or_choice_left_out_is_kept_where_its_default_shows_it() {
+        // A mate built by default: its bore shows unless the mate is turned off. SolidCraft drops
+        // `{"field": "mate", "eq": true}`'s field when a script leaves `mate` out.
+        let sizes: &[&str] = &["32p", "48p"];
+        let fields = |bore: When, module: When| {
+            vec![
+                flag("mate", "Build the mate too", true),
+                num("mate_bore", "Mate's bore (mm)", 0.0, 0.0, FAR).when(bore),
+                choice("size", "Tooth size", "module", &[opt("module", "Module"), opt("32p", "32P"), opt("48p", "48P")]),
+                num("module", "Module (mm)", 2.0, 0.1, 50.0).when(module),
+            ]
+        };
+        let wrong = Entry { fields: fields(When::On("mate"), When::Is("size", "module")), ..sample() };
+        assert_eq!(dropped_without_controllers(&wrong), ["mate_bore", "module"]);
+        let right = Entry { fields: fields(When::NotOff("mate"), When::NoneOf("size", sizes)), ..sample() };
+        assert!(dropped_without_controllers(&right).is_empty());
+        assert!(dropped_without_controllers(&sample()).is_empty(), "a bore's shape hangs off a size that defaults to 0");
+        assert_eq!(right.fields[1].schema()["x-solidcraft-visible-when"], json!({"not": {"field": "mate", "eq": false}}));
+        assert_eq!(right.fields[3].schema()["x-solidcraft-visible-when"], json!({"not": {"field": "size", "in": ["32p", "48p"]}}));
+        // The plugin reads them as SolidCraft keeps them: left out, on, or the default choice.
+        let read = |values: Value, key: &str| Params::check(&right, &values).unwrap().given(key);
+        assert!(read(json!({"mate_bore": 5}), "mate_bore") && read(json!({"mate": true, "mate_bore": 5}), "mate_bore"));
+        assert!(!read(json!({"mate": false, "mate_bore": 5}), "mate_bore"));
+        assert!(read(json!({"module": 1.5}), "module") && read(json!({"size": "module", "module": 1.5}), "module"));
+        assert!(!read(json!({"size": "48p", "module": 1.5}), "module"));
     }
 
     #[test]

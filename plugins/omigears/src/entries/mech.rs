@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use std::f64::consts::PI;
 
 pub fn ratchet() -> Entry {
-    let pawl = || When::On("pawl");
+    let pawl = || When::NotOff("pawl");
     const DIRECTIONS: [Opt; 2] = [opt("ccw", "Counter-clockwise").image("pictures/ratchet-ccw.png"), opt("cw", "Clockwise").image("pictures/ratchet-cw.png")];
     let mut f = vec![
         int("teeth", "Teeth", 16, 6, 200).help("How many teeth the wheel has: it steps 360° / teeth at a time. 12 to 30 is usual"),
