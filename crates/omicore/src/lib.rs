@@ -15,8 +15,11 @@
 //! - [`hardware`]: screws, nuts, heat-set inserts and bearings, and the holes printed for them.
 //! - [`settings`]: the scale and the printer profile every plugin reads from the design.
 //! - [`command_plugin!`]: the WebAssembly component a command plugin exports.
+//! - `fake`: a fake SolidCraft host for the plugins' native tests, with the `fake` feature.
 
 pub mod bore;
+#[cfg(any(test, feature = "fake"))]
+pub mod fake;
 pub mod gear;
 pub mod hardware;
 pub mod kit;

@@ -10,3 +10,7 @@ publish = false
 
 [dependencies]
 serde_json.workspace = true
+
+[features]
+# omicore::fake, the fake SolidCraft host the plugins' native tests run against.
+fake = []

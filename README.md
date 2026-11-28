@@ -61,6 +61,7 @@ build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 | `crates/omicore/src/bore.rs` | Fits, bores and hubs |
 | `crates/omicore/src/model.rs` | A run: components, placements, joints and couplings |
 | `crates/omicore/src/lib.rs` | The host interface, and `command_plugin!`, the WebAssembly component a command plugin exports |
+| `crates/omicore/src/fake.rs` | The fake SolidCraft host every plugin's native tests run against (the `fake` feature): components, the timeline, bodies, joints and the plugin's data |
 | `plugins/omigears/src/entries/` | OmiGears' commands: each one's form and how it builds what the form asks for |
 | `plugins/omigears/src/edit.rs` | The records and Edit gear |
 

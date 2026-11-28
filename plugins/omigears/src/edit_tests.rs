@@ -1,7 +1,8 @@
-//! Edit gear, against the model design of `crate::tests`.
+//! Edit gear, against the fake host's model design (`omicore::fake`).
 
 use super::*;
-use crate::tests::{Fake, Feat};
+use crate::tests::Fake;
+use omicore::fake::Feat;
 use serde_json::json;
 use std::f64::consts::FRAC_PI_2;
 
