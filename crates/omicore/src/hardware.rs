@@ -251,26 +251,34 @@ const fn insert(name: &'static str, thread: Size, length: f64, outer: f64, hole:
 
 /// CNC Kitchen's inserts, which Ruthex and Prusa sell too (the fastener notes, section 1), as CNC
 /// Kitchen's datasheet gives them (cnckitchen.com, "Heat-Set Insert Dimensions and Design
-/// Guidelines"). The notes' table, from 3DJake's listing, has the M4, M5 and M6 holes 0.1 smaller
-/// (5.6, 6.4 and 8.0) and a 1.3 wall round the Voron insert: these are the maker's figures.
+/// Guidelines"): the M4, M5 and M6 holes 5.7, 6.5 and 8.1, and a 1.6 wall round the Voron insert.
+/// Older retailer copies of CNC Kitchen's table give those holes as 5.6, 6.4 and 8.0, and so does
+/// the notes' table, from 3DJake's listing, which also has a 1.3 Voron wall:
+/// <https://www.3djake.com/cnc-kitchen/threaded-inserts-m4-standard>,
+/// <https://www.3djake.com/cnc-kitchen/threaded-insert-set-xxl> and
+/// <https://accu-components.com/us/p/488-threaded-insert-hole-size-charts-for-3d-printing-pla-petg-resin>.
 pub const INSERTS: [Insert; 10] = [
     insert("M2 × 3", Size::M2, 3.0, 3.6, 3.2, 1.3),
     insert("M2.5 × 4", Size::M2_5, 4.0, 4.6, 4.0, 1.6),
     insert("M3 × 5.7", Size::M3, 5.7, 4.6, 4.0, 1.6),
     insert("M3 × 3 (short)", Size::M3, 3.0, 4.6, 4.0, 1.6),
-    insert("M3 × 5 × 4 (Voron)", Size::M3, 4.0, 5.0, 4.4, 1.6),
-    insert("M4 × 8.1", Size::M4, 8.1, 6.3, 5.7, 2.1),
-    insert("M4 × 4 (short)", Size::M4, 4.0, 6.3, 5.7, 2.1),
-    insert("M5 × 9.5", Size::M5, 9.5, 7.1, 6.5, 2.6),
-    insert("M5 × 5.8 (short)", Size::M5, 5.8, 7.1, 6.5, 2.6),
-    insert("M6 × 12.7", Size::M6, 12.7, 8.7, 8.1, 3.3),
+    insert("M3 × 5 × 4 (Voron)", Size::M3, 4.0, 5.0, 4.4, 1.6), // the notes' table: wall 1.3
+    insert("M4 × 8.1", Size::M4, 8.1, 6.3, 5.7, 2.1), // older retailer copies: hole 5.6
+    insert("M4 × 4 (short)", Size::M4, 4.0, 6.3, 5.7, 2.1), // older retailer copies: hole 5.6
+    insert("M5 × 9.5", Size::M5, 9.5, 7.1, 6.5, 2.6), // older retailer copies: hole 6.4
+    insert("M5 × 5.8 (short)", Size::M5, 5.8, 7.1, 6.5, 2.6), // older retailer copies: hole 6.4
+    insert("M6 × 12.7", Size::M6, 12.7, 8.7, 8.1, 3.3), // older retailer copies: hole 8.0
 ];
 
 impl Insert {
     /// An insert not in [`INSERTS`], from its datasheet. When the datasheet gives no hole: the
     /// outer diameter less 0.3 to 0.4 (University of Wisconsin, in the fastener notes, section 1).
-    pub fn custom(thread: Size, length: f64, outer: f64, hole: f64, wall: f64) -> Insert {
-        insert("custom", thread, length, outer, hole, wall)
+    /// `None` unless the hole is smaller than the outer diameter and every size is a positive
+    /// number.
+    pub fn custom(thread: Size, length: f64, outer: f64, hole: f64, wall: f64) -> Option<Insert> {
+        let positive = |x: f64| x > 0.0 && x.is_finite();
+        let usable = positive(length) && positive(outer) && positive(hole) && positive(wall) && hole < outer;
+        usable.then(|| insert("custom", thread, length, outer, hole, wall))
     }
 
     /// The hole as drawn: D3 + hole compensation. CNC Kitchen's test of about 50 M3 inserts found
@@ -387,7 +395,9 @@ pub struct NutPocket {
 }
 
 /// The pocket for `nut` on a screw of `size`, going in by `entry`, printed in layers
-/// `layer_height` thick (0.2 mm by default). `None` where the nut's standard lacks the size.
+/// `layer_height` thick (0.2 mm by default). `None` where the nut's standard lacks the size. A
+/// hexagonal pocket whose axis lies flat is drawn with a flat on top
+/// ([`crate::kit::flat_top_hex`]), which a bridge [`crate::kit::hex_bridge`] long spans.
 pub fn nut_pocket(size: Size, nut: Nut, entry: NutEntry, layer_height: f64) -> Option<NutPocket> {
     let n = nut.dims(size)?;
     let across_flats = pocket_width(n.across_flats, entry);
@@ -410,23 +420,13 @@ pub fn hex_corners(across_flats: f64) -> f64 {
     across_flats / 30f64.to_radians().cos()
 }
 
-/// A pocket's depth for a nut `height` tall: the height + 0.3, rounded up to whole layers of
-/// `layer_height`, so a pause to drop the nut in, or a bridge over it, starts on a layer (the
-/// fastener notes, section 3). A `layer_height` of 0 leaves it unrounded.
+/// A pocket's depth for a nut `height` tall: the height + 0.3, raised to whole layers of
+/// `layer_height` as [`crate::kit::snap_up`] raises a z, so a pause to drop the nut in, or a
+/// bridge over it, starts on a layer (the fastener notes, section 3). A depth already on a layer
+/// stays there: 4.7 + 0.3 is 25 layers of 0.2. A `layer_height` that is 0, or not a positive
+/// finite number, leaves it unrounded.
 pub fn pocket_depth(height: f64, layer_height: f64) -> f64 {
-    let depth = height + 0.3;
-    if layer_height <= 0.0 {
-        return depth;
-    }
-    // A depth already on a layer stays there, rounding errors aside: 4.7 + 0.3 is 25 layers of 0.2.
-    (depth / layer_height - 1e-9).ceil() * layer_height
-}
-
-/// The bridge over a hexagonal pocket lying down (its axis level) with a flat on top: that flat,
-/// across flats / √3. A corner on top would leave two 60° overhangs instead (the fastener notes,
-/// section 3).
-pub fn hex_bridge(across_flats: f64) -> f64 {
-    across_flats / 3f64.sqrt()
+    crate::kit::snap_up(height + 0.3, layer_height)
 }
 
 /// A plastic a part is printed in.
@@ -436,19 +436,47 @@ pub enum Material {
     Abs,
     Asa,
     Petg,
-    /// Nylon: PA 6, PA 12 and their fibre-filled grades.
+    /// Nylon, unfilled: PA 6, PA 12.
     Pa,
+    /// Fibre-filled nylon: PA-CF, PA-GF.
+    PaFilled,
 }
 
 impl Material {
-    pub const ALL: [Material; 5] = [Material::Pla, Material::Abs, Material::Asa, Material::Petg, Material::Pa];
+    pub const ALL: [Material; 6] = [Material::Pla, Material::Abs, Material::Asa, Material::Petg, Material::Pa, Material::PaFilled];
+
+    /// The material a name stands for, in either case and with or without spaces, hyphens or
+    /// dots: `PLA`, `PETG`, `ABS`, `ASA`, `PA` or `nylon` (with its grade or without: `PA6`,
+    /// `PA 12`, `Nylon 6.6`), and a fibre-filled nylon (`PA-CF`, `PA6-GF30`, `Nylon-CF`). `None` for
+    /// any other: TPU, PC, or a filled grade of another plastic, such as PETG-CF, whose pilot no
+    /// table gives.
+    pub fn from_name(name: &str) -> Option<Material> {
+        let name = name.chars().filter(|c| !matches!(c, ' ' | '-' | '_' | '.')).collect::<String>().to_ascii_uppercase();
+        match name.as_str() {
+            "PLA" => return Some(Material::Pla),
+            "PETG" => return Some(Material::Petg),
+            "ABS" => return Some(Material::Abs),
+            "ASA" => return Some(Material::Asa),
+            _ => {}
+        }
+        // Nylon: PA or NYLON, the digits of its grade, then CF or GF and the share of fibre.
+        let rest = name.strip_prefix("NYLON").or_else(|| name.strip_prefix("PA"))?;
+        let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+        if rest.is_empty() {
+            return Some(Material::Pa);
+        }
+        let share = rest.strip_prefix("CF").or_else(|| rest.strip_prefix("GF"))?;
+        share.chars().all(|c| c.is_ascii_digit()).then_some(Material::PaFilled)
+    }
 
     /// A thread-forming screw's pilot as a share of its diameter, from EJOT's PT table (Böllhoff's
     /// catalogue, p. 8, in the fastener notes, section 2): ABS 0.80, ASA 0.78, PET's 0.75 for
-    /// PETG, PA 6's 0.75. PLA has no row: 0.80, as for the stiff amorphous ABS, PS and PVC.
+    /// PETG, PA 6's 0.75. PLA has no row: 0.80, as for the stiff amorphous ABS, PS and PVC. Nor has
+    /// a fibre-filled nylon: 0.80, as the glass-filled PET-GF30 and POM-GF30 take, where unfilled
+    /// PET and POM take 0.75.
     pub fn pilot_factor(self) -> f64 {
         match self {
-            Material::Pla | Material::Abs => 0.80,
+            Material::Pla | Material::Abs | Material::PaFilled => 0.80,
             Material::Asa => 0.78,
             Material::Petg | Material::Pa => 0.75,
         }
@@ -479,15 +507,18 @@ pub struct PilotHole {
 /// The hole for a thread-forming screw of diameter `d` ([`PT_SIZES`]) driven into `material`, with
 /// the printer's `hole_comp`. EJOT's rules for ABS and ASA (Böllhoff's catalogue, pp. 8 and 13, in
 /// the fastener notes, section 2): a boss of 2 d, 2 d screwed in, and a DELTA PT's entry relief of
-/// 1.05 d. The notes add the room past the tip.
-pub fn pt_hole(d: f64, material: Material, hole_comp: f64) -> PilotHole {
-    PilotHole {
+/// 1.05 d. The notes add the room past the tip. `None` for a `d` that is not a positive number.
+pub fn pt_hole(d: f64, material: Material, hole_comp: f64) -> Option<PilotHole> {
+    if !(d > 0.0 && d.is_finite()) {
+        return None;
+    }
+    Some(PilotHole {
         pilot: compensated(material.pilot_factor() * d, hole_comp),
         boss: 2.0 * d,
         engagement: 2.0 * d,
         entry_relief: 1.05 * d,
         extra_depth: (0.5 * d).max(1.0),
-    }
+    })
 }
 
 /// The thread engagement of a machine screw driven straight into a print: the default, and the
@@ -500,14 +531,16 @@ pub const ENGAGEMENT_RANGE: (f64, f64) = (0.5, 0.85);
 /// diameter (ISO 68-1's basic profile: 5/8 of the fundamental triangle's height, √3/2 P, each
 /// side) and e the share of it engaged, [`ENGAGEMENT`] by default. M3 at 0.7: 2.62. It holds about
 /// 1 N·m at M3 in PLA, so a joint taken apart often gets a nut or an insert (the fastener notes,
-/// section 2).
-pub fn machine_screw_hole(size: Size, engagement: f64) -> f64 {
-    size.diameter() - engagement * 5.0 * 3f64.sqrt() / 8.0 * size.pitch()
+/// section 2). `None` for an engagement outside [`ENGAGEMENT_RANGE`].
+pub fn machine_screw_hole(size: Size, engagement: f64) -> Option<f64> {
+    let (least, most) = ENGAGEMENT_RANGE;
+    (least..=most).contains(&engagement).then(|| size.diameter() - engagement * 5.0 * 3f64.sqrt() / 8.0 * size.pitch())
 }
 
-/// [`machine_screw_hole`] as drawn: + hole compensation. M3 at 0.7: 2.82.
-pub fn machine_screw_cad_hole(size: Size, engagement: f64, hole_comp: f64) -> f64 {
-    compensated(machine_screw_hole(size, engagement), hole_comp)
+/// [`machine_screw_hole`] as drawn: + hole compensation. M3 at 0.7: 2.82. `None` for an
+/// engagement outside [`ENGAGEMENT_RANGE`].
+pub fn machine_screw_cad_hole(size: Size, engagement: f64, hole_comp: f64) -> Option<f64> {
+    machine_screw_hole(size, engagement).map(|hole| compensated(hole, hole_comp))
 }
 
 /// A deep-groove ball bearing.
@@ -614,10 +647,10 @@ mod tests {
         // An M3 ISO 7046-1 countersink: 6.6.
         assert!(near(countersink(Size::M3, Head::Iso7046).unwrap(), 6.6, 1e-9));
         // A PT 3.0 pilot in PETG: 2.25 + 0.2.
-        assert!(near(pt_hole(3.0, Material::Petg, HOLE_COMP).pilot, 2.25 + 0.2, 1e-9));
+        assert!(near(pt_hole(3.0, Material::Petg, HOLE_COMP).unwrap().pilot, 2.25 + 0.2, 1e-9));
         // An M3 machine screw straight into plastic: 2.62 as printed, 2.82 in CAD.
-        assert!(near(machine_screw_hole(Size::M3, ENGAGEMENT), 2.62, 0.005));
-        assert!(near(machine_screw_cad_hole(Size::M3, ENGAGEMENT, HOLE_COMP), 2.82, 0.005));
+        assert!(near(machine_screw_hole(Size::M3, ENGAGEMENT).unwrap(), 2.62, 0.005));
+        assert!(near(machine_screw_cad_hole(Size::M3, ENGAGEMENT, HOLE_COMP).unwrap(), 2.82, 0.005));
         // A 608: 8 × 22 × 7, shielded or not.
         let b = BEARINGS.iter().find(|b| b.name == "608").unwrap();
         assert_eq!((b.bore, b.outer, b.width, b.width_shielded), (8.0, 22.0, 7.0, 7.0));
@@ -728,9 +761,40 @@ mod tests {
         }
         // A screw that reaches 2 past an M3 × 5.7 needs 8.2, not 6.7.
         assert!(near(named("M3 × 5.7").blind_depth(2.0), 8.2, 1e-9));
-        let custom = Insert::custom(Size::M3, 4.0, 4.2, 3.85, 1.6);
+        let custom = Insert::custom(Size::M3, 4.0, 4.2, 3.85, 1.6).unwrap();
         assert_eq!((custom.name, custom.thread), ("custom", Size::M3));
         assert!(near(custom.cad_hole(HOLE_COMP), 4.05, 1e-9) && near(custom.blind_depth(0.0), 5.0, 1e-9) && near(custom.boss(), 7.4, 1e-9));
+    }
+
+    #[test]
+    fn a_custom_insert_must_be_a_ring_round_its_hole() {
+        // The hole as wide as the knurl, or wider, or no hole at all.
+        for (length, outer, hole, wall) in [
+            (4.0, 4.2, 4.2, 1.6),
+            (4.0, 4.2, 4.5, 1.6),
+            (4.0, 4.2, 0.0, 1.6),
+            (4.0, 4.2, -3.85, 1.6),
+            // No length or wall, or one that is not a number.
+            (0.0, 4.2, 3.85, 1.6),
+            (-4.0, 4.2, 3.85, 1.6),
+            (4.0, 4.2, 3.85, 0.0),
+            (f64::NAN, 4.2, 3.85, 1.6),
+            (4.0, f64::INFINITY, 3.85, 1.6),
+            (4.0, 4.2, 3.85, f64::NAN),
+        ] {
+            assert_eq!(Insert::custom(Size::M3, length, outer, hole, wall), None, "{length} {outer} {hole} {wall}");
+        }
+        assert!(Insert::custom(Size::M3, 4.0, 4.2, 4.19, 0.1).is_some());
+    }
+
+    #[test]
+    fn the_cnc_kitchen_holes_are_the_datasheets() {
+        // M4, M5 and M6 holes 5.7, 6.5 and 8.1, not the 5.6, 6.4 and 8.0 of older copies, and the
+        // Voron insert's wall 1.6, not 1.3.
+        for (name, hole) in [("M4 × 8.1", 5.7), ("M4 × 4 (short)", 5.7), ("M5 × 9.5", 6.5), ("M5 × 5.8 (short)", 6.5), ("M6 × 12.7", 8.1)] {
+            assert_eq!(named(name).hole, hole, "{name}");
+        }
+        assert_eq!(named("M3 × 5 × 4 (Voron)").wall, 1.6);
     }
 
     #[test]
@@ -782,7 +846,24 @@ mod tests {
         assert!(near(pocket_depth(3.2, 0.3), 3.6, 1e-9));
         // A hexagon lying down, flat on top: bridges of 3.3, 4.2 and 4.7 for M3, M4 and M5 pockets.
         for (across_flats, bridge) in [(5.7, 3.3), (7.2, 4.2), (8.2, 4.7)] {
-            assert!(near(hex_bridge(across_flats), bridge, 0.05), "{across_flats}");
+            assert!(near(crate::kit::hex_bridge(across_flats), bridge, 0.05), "{across_flats}");
+        }
+    }
+
+    #[test]
+    fn pocket_depths_land_on_the_layer_grid_exactly() {
+        // As the kit snaps a z: 14 layers of 0.2 are 2.8, not 2.8000000000000003.
+        assert_eq!(pocket_depth(2.5, LAYER), 2.8);
+        assert_eq!(pocket_depth(2.4, LAYER), 2.8);
+        assert_eq!(pocket_depth(4.7, LAYER), 5.0);
+        assert_eq!(pocket_depth(2.4, 0.3), 2.7);
+        for size in Size::ALL {
+            let p = nut_pocket(size, Nut::Iso4032, NutEntry::Face, LAYER).unwrap();
+            assert_eq!(p.depth, crate::kit::snap_up(p.depth, LAYER), "{size:?}");
+        }
+        // A layer that is not a positive finite number leaves the depth unrounded.
+        for layer in [0.0, -0.2, f64::NAN, f64::INFINITY] {
+            assert!(near(pocket_depth(2.4, layer), 2.7, 1e-9), "{layer}");
         }
     }
 
@@ -818,30 +899,78 @@ mod tests {
             (Material::Petg, [1.65, 1.88, 2.25, 2.63, 3.00, 3.75]),
             (Material::Asa, [1.72, 1.95, 2.34, 2.73, 3.12, 3.90]),
             (Material::Pa, [1.65, 1.88, 2.25, 2.63, 3.00, 3.75]),
+            // Filled nylon as the glass-filled rows: 0.80 d.
+            (Material::PaFilled, [1.76, 2.00, 2.40, 2.80, 3.20, 4.00]),
         ];
         assert_eq!(rows.len(), Material::ALL.len());
         for (material, pilots) in rows {
             for (d, pilot) in PT_SIZES.into_iter().zip(pilots) {
-                assert!(near(pt_hole(d, material, 0.0).pilot, pilot, 0.006), "{material:?} {d}");
+                assert!(near(pt_hole(d, material, 0.0).unwrap().pilot, pilot, 0.006), "{material:?} {d}");
             }
         }
         // Boss 2 d, engagement 2 d, entry relief 1.05 d, and the hole 0.5 d past the tip, at least
         // 1 mm: PT 2.2 and 5.0.
-        let small = pt_hole(2.2, Material::Pla, HOLE_COMP);
+        let small = pt_hole(2.2, Material::Pla, HOLE_COMP).unwrap();
         assert!(near(small.pilot, 1.76 + 0.2, 1e-9) && near(small.boss, 4.4, 1e-9) && near(small.engagement, 4.4, 1e-9));
         assert!(near(small.entry_relief, 2.31, 1e-9) && near(small.extra_depth, 1.1, 1e-9));
-        let large = pt_hole(5.0, Material::Asa, HOLE_COMP);
+        let large = pt_hole(5.0, Material::Asa, HOLE_COMP).unwrap();
         assert!(near(large.pilot, 3.9 + 0.2, 1e-9) && near(large.boss, 10.0, 1e-9) && near(large.entry_relief, 5.25, 1e-9) && near(large.extra_depth, 2.5, 1e-9));
-        assert!(near(pt_hole(1.6, Material::Pla, 0.0).extra_depth, 1.0, 1e-9));
+        assert!(near(pt_hole(1.6, Material::Pla, 0.0).unwrap().extra_depth, 1.0, 1e-9));
         // Machine screws at 0.7 engagement, as printed: the notes' 1.70 to 5.24.
         for (size, hole) in Size::ALL.into_iter().zip([1.70, 2.16, 2.62, 3.47, 4.39, 5.24]) {
-            assert!(near(machine_screw_hole(size, ENGAGEMENT), hole, 0.005), "{size:?}");
-            assert!(near(machine_screw_cad_hole(size, ENGAGEMENT, HOLE_COMP), hole + 0.2, 0.005), "{size:?}");
+            assert!(near(machine_screw_hole(size, ENGAGEMENT).unwrap(), hole, 0.005), "{size:?}");
+            assert!(near(machine_screw_cad_hole(size, ENGAGEMENT, HOLE_COMP).unwrap(), hole + 0.2, 0.005), "{size:?}");
         }
-        // Whole engagement leaves the thread's minor diameter, M3's 2.459; less, a larger hole.
-        assert!(near(machine_screw_hole(Size::M3, 1.0), 2.459, 0.001));
+        // Less engagement, a larger hole. Carried on to whole engagement, the line through the
+        // range's ends reaches the thread's minor diameter, M3's 2.459.
         let (least, most) = ENGAGEMENT_RANGE;
-        assert!(machine_screw_hole(Size::M3, least) > machine_screw_hole(Size::M3, ENGAGEMENT));
-        assert!(machine_screw_hole(Size::M3, most) < machine_screw_hole(Size::M3, ENGAGEMENT));
+        let hole = |e: f64| machine_screw_hole(Size::M3, e).unwrap();
+        assert!(hole(least) > hole(ENGAGEMENT) && hole(most) < hole(ENGAGEMENT));
+        assert!(near(hole(most) + (hole(most) - hole(least)) / (most - least) * (1.0 - most), 2.459, 0.001));
+    }
+
+    #[test]
+    fn holes_for_screws_into_plastic_refuse_what_the_rules_dont_cover() {
+        // An engagement outside 0.5 to 0.85.
+        for e in [0.0, 0.49, 0.86, 1.0, f64::NAN] {
+            assert_eq!(machine_screw_hole(Size::M3, e), None, "{e}");
+            assert_eq!(machine_screw_cad_hole(Size::M3, e, HOLE_COMP), None, "{e}");
+        }
+        let (least, most) = ENGAGEMENT_RANGE;
+        assert!(machine_screw_hole(Size::M3, least).is_some() && machine_screw_hole(Size::M3, most).is_some());
+        // A screw diameter that is not a positive number.
+        for d in [0.0, -3.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(pt_hole(d, Material::Pla, HOLE_COMP), None, "{d}");
+        }
+    }
+
+    #[test]
+    fn materials_by_name() {
+        for (name, material) in [
+            ("PLA", Material::Pla),
+            ("pla", Material::Pla),
+            (" PETG ", Material::Petg),
+            ("PET-G", Material::Petg),
+            ("abs", Material::Abs),
+            ("Asa", Material::Asa),
+            ("PA", Material::Pa),
+            ("nylon", Material::Pa),
+            ("PA6", Material::Pa),
+            ("PA 12", Material::Pa),
+            ("Nylon 6.6", Material::Pa),
+            ("PA-CF", Material::PaFilled),
+            ("pa-gf", Material::PaFilled),
+            ("PA6-CF", Material::PaFilled),
+            ("PA12-GF30", Material::PaFilled),
+            ("Nylon-CF", Material::PaFilled),
+            ("PA CF15", Material::PaFilled),
+        ] {
+            assert_eq!(Material::from_name(name), Some(material), "{name}");
+        }
+        for name in ["", "TPU", "PC", "PETG-CF", "PLA-CF", "PLA+", "PAHT-CF", "PA-XF", "PA-CF-X", "paper"] {
+            assert_eq!(Material::from_name(name), None, "{name}");
+        }
+        // A filled nylon's pilot is the glass-filled rows' 0.80 d, not unfilled nylon's 0.75 d.
+        assert_eq!((Material::PaFilled.pilot_factor(), Material::Pa.pilot_factor()), (0.80, 0.75));
     }
 }
