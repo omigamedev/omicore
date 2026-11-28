@@ -12,11 +12,13 @@
 //!   them.
 //! - [`model`]: one run's components, placements and joints.
 //! - [`bore`]: bores, hubs and fits.
+//! - [`hardware`]: screws, nuts, heat-set inserts and bearings, and the holes printed for them.
 //! - [`settings`]: the scale and the printer profile every plugin reads from the design.
 //! - [`command_plugin!`]: the WebAssembly component a command plugin exports.
 
 pub mod bore;
 pub mod gear;
+pub mod hardware;
 pub mod kit;
 pub mod manifest;
 pub mod mech;
