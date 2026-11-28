@@ -62,11 +62,30 @@ wasm-tools validate "$STAGE/$ID.wasm"
 cp LICENSE "$STAGE/"
 "$PY" tools/third_party_licenses.py "$PLUGIN" "$STAGE/plugin.json" > "$STAGE/THIRD-PARTY-LICENSES.txt"
 cp "plugins/$PLUGIN"/icons/*.svg "$STAGE/icons/"
-# The pictures the forms show beside a choice's options (x-solidcraft-image), when it has any.
-if [ -d "plugins/$PLUGIN/pictures" ]; then
-    mkdir -p "$STAGE/pictures"
-    cp "plugins/$PLUGIN"/pictures/* "$STAGE/pictures/"
-fi
+# The pictures the forms show beside a choice's options (x-solidcraft-image), exactly those the
+# manifest names: the plugin's own, or those of omicore's shared fields.
+"$PY" - "$STAGE" "plugins/$PLUGIN" crates/omicore <<'PY'
+import json, shutil, sys
+from pathlib import Path
+stage, plugin, core = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+named = set()
+def walk(v):
+    if isinstance(v, dict):
+        for k, x in v.items():
+            if k in ("x-solidcraft-image", "x-solidcraft-swatch") and isinstance(x, str):
+                named.add(x)
+            walk(x)
+    elif isinstance(v, list):
+        for x in v:
+            walk(x)
+walk(json.loads((stage / "plugin.json").read_text(encoding="utf-8")))
+for path in sorted(named):
+    source = next((root / path for root in (plugin, core) if (root / path).is_file()), None)
+    if source is None:
+        sys.exit(f"{path} is named by the forms but is in neither {plugin} nor {core}")
+    (stage / path).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, stage / path)
+PY
 
 rm -f "$OUT/$ID"-*.zip
 "$PY" - "$STAGE" "$OUT/$ZIP" "$ID-$VERSION" <<'PY'

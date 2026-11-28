@@ -22,7 +22,8 @@ pub const PRINT_BACKLASH: f64 = 0.1;
 pub const PRINT_BACKLASH_PER_MODULE: f64 = 0.04;
 pub const PRINT_CLEARANCE: f64 = 0.2;
 
-/// How a part is made. The pictures are the plugin's: its package carries `pictures/fit-*.png`.
+/// How a part is made. Its pictures are omicore's (`crates/omicore/pictures/fit-*.png`): build.sh
+/// copies them into every package whose forms show them.
 const MADE_BY: [Opt; 3] = [
     opt("print", "3D printing (FDM)")
         .tip("Teeth 0.1 mm thinner (0.04 × module on coarse teeth) and bores 0.2 mm larger: printed parts come out a little fat")
@@ -99,8 +100,8 @@ pub struct Bore {
     pub clearance: f64,
 }
 
-/// The bore's shapes, each with a picture of what the bore's size measures. The pictures are the
-/// plugin's: its package carries `pictures/bore-*.png`.
+/// The bore's shapes, each with a picture of what the bore's size measures. The pictures are
+/// omicore's (`crates/omicore/pictures/bore-*.png`), copied into each package by build.sh.
 const SHAPES: [Opt; 6] = [
     opt("round", "Round").tip("A plain hole, the shaft's diameter: the shaft is held by a set screw, glue or a press fit").image("pictures/bore-round.png"),
     opt("d", "D (one flat)").tip("Round with one flat, as stepper and gear motor shafts have: a NEMA 17's 5 mm shaft is 4.5 across the flat").image("pictures/bore-d.png"),

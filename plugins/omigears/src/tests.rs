@@ -79,7 +79,10 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
     for path in &named {
         let name = path.strip_prefix("pictures/").unwrap_or_else(|| panic!("{path} is not under pictures/"));
         assert!(name.ends_with(".png") && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)), "{path}");
-        let bytes = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{path}: {e} (tools/make_pictures.py draws it)"));
+        // A shared field's picture is omicore's; build.sh copies it into the package.
+        let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/omicore/pictures");
+        let file = if dir.join(name).is_file() { dir.join(name) } else { core.join(name) };
+        let bytes = std::fs::read(&file).unwrap_or_else(|e| panic!("{path}: {e} (tools/make_pictures.py draws it)"));
         assert!(bytes.len() <= 512 * 1024, "{path} is {} bytes", bytes.len());
         assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "{path} is not a PNG");
         // The IHDR chunk comes first: its width and height.

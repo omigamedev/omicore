@@ -22,6 +22,10 @@ sys.dont_write_bytecode = True      # no __pycache__ beside the tools
 import make_icons as icons  # noqa: E402
 
 OUT = HERE.parent / "pictures"
+# The pictures of omicore's shared fields (bore shape, Made by) belong to omicore: build.sh copies
+# them into every package whose forms show them.
+CORE = HERE.parents[2] / "crates" / "omicore" / "pictures"
+SHARED = ("bore-", "fit-")
 WORK = HERE.parents[2] / "target" / "pictures"
 W, H = 512, 384
 
@@ -690,11 +694,12 @@ def main(names) -> None:
         raise SystemExit("make_pictures.py needs Inkscape: put it on the PATH or name it with INKSCAPE")
     WORK.mkdir(parents=True, exist_ok=True)
     OUT.mkdir(exist_ok=True)
+    CORE.mkdir(exist_ok=True)
     made = {k: v for k, v in pictures().items() if not names or k in names}
     for name, svg in made.items():
         src = WORK / f"{name}.svg"
         src.write_text(svg, encoding="utf-8")
-        subprocess.run([exe, str(src), "--export-type=png", f"--export-filename={OUT / f'{name}.png'}", f"--export-width={W}"],
+        subprocess.run([exe, str(src), "--export-type=png", f"--export-filename={(CORE if name.startswith(SHARED) else OUT) / f'{name}.png'}", f"--export-width={W}"],
                        check=True, capture_output=True)
     print(f"wrote {len(made)} picture{'' if len(made) == 1 else 's'} to {OUT}")
 
