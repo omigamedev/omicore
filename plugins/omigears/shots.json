@@ -1,0 +1,102 @@
+{
+  "shots": [
+    {
+      "name": "omigears-landscape",
+      "parts": [
+        {"entry": "planetary", "params": {"sun_bore": 6, "sun_bore_shape": "hex", "planet_bore": 5}},
+        {"entry": "herringbone", "params": {"mate_teeth": 30, "bore": 8, "bore_shape": "d", "mate_bore": 10}, "move": {"translate": [-125, 95, 0]}},
+        {"entry": "worm", "params": {"wheel_teeth": 30, "plane": "XZ", "bore": 6, "wheel_bore": 8}, "move": {"translate": [55, 55, 12]}},
+        {"entry": "cycloidal-drive", "params": {"disc_bore": 12, "output_holes": 6}, "move": {"translate": [-122, -22, 0]}},
+        {"entry": "rack", "params": {"teeth": 14, "bore": 6, "bore_shape": "square"}, "move": {"translate": [-105, -118, 0]}},
+        {"entry": "bevel", "params": {"bore": 8, "mate": true, "mate_bore": 8}, "move": {"axis": [0, 0, 1], "angle": "110 deg", "translate": [80, -88, 0]}}
+      ],
+      "colours": {
+        "Sun *": "orange", "Planet *": "blue", "Ring *": "silver",
+        "Herringbone gear z20 *": "orange", "Herringbone gear z30 *": "blue",
+        "Worm m*": "steel", "Worm wheel *": "blue",
+        "Cycloid disc *": "blue", "Pin housing *": "silver",
+        "Rack *": "silver", "Pinion *": "orange",
+        "Bevel gear *": "blue", "* mate": "orange"
+      },
+      "camera": {"yaw": -20, "pitch": 45, "fill": 0.94}
+    },
+    {
+      "name": "planetary",
+      "parts": [{"entry": "planetary", "params": {"sun_bore": 6, "sun_bore_shape": "hex", "planet_bore": 5}}],
+      "colours": {"Sun *": "orange", "Planet *": "blue", "Ring *": "silver"},
+      "camera": {"yaw": -30, "pitch": 40}
+    },
+    {
+      "name": "herringbone",
+      "parts": [{"entry": "herringbone", "params": {"mate_teeth": 30, "bore": 8, "bore_shape": "d", "mate_bore": 10}}],
+      "colours": {"Herringbone gear z20 *": "orange", "Herringbone gear z30 *": "blue"},
+      "camera": {"yaw": -20, "pitch": 30}
+    },
+    {
+      "name": "worm",
+      "parts": [{"entry": "worm", "params": {"wheel_teeth": 30, "plane": "XZ", "bore": 6, "wheel_bore": 8}}],
+      "colours": {"Worm m*": "steel", "Worm wheel *": "blue"},
+      "camera": {"yaw": 50, "pitch": 40, "fov": 20}
+    },
+    {
+      "name": "bevel",
+      "parts": [{"entry": "bevel", "params": {"bore": 8, "bore_shape": "double_d", "mate": true, "mate_bore": 8}}],
+      "colours": {"Bevel gear *": "blue", "* mate": "orange"},
+      "camera": {"yaw": 40, "pitch": 30}
+    },
+    {
+      "name": "cycloidal-drive",
+      "parts": [{"entry": "cycloidal-drive", "params": {"disc_bore": 12, "output_holes": 6}}],
+      "colours": {"Cycloid disc *": "blue", "Pin housing *": "silver"},
+      "camera": {"yaw": -30, "pitch": 45}
+    },
+    {
+      "name": "rack",
+      "parts": [{"entry": "rack", "params": {"bore": 6, "bore_shape": "square"}}],
+      "colours": {"Rack *": "silver", "Pinion *": "orange"},
+      "camera": {"yaw": 145, "pitch": 35}
+    },
+    {
+      "name": "cycloidal",
+      "parts": [{"entry": "cycloidal", "params": {"teeth": 40, "mate_teeth": 16, "module": 1.5, "thickness": 8, "bore": 8, "mate": true, "mate_bore": 5}}],
+      "colours": {"Cycloidal gear z40 *": "blue", "Cycloidal gear z16 *": "orange"},
+      "camera": {"yaw": -45, "pitch": 40}
+    },
+    {
+      "name": "internal",
+      "parts": [{"entry": "internal", "params": {"pinion_teeth": 28, "bore": 8, "bore_shape": "keyway"}}],
+      "colours": {"Internal gear *": "silver", "Pinion *": "orange"},
+      "camera": {"yaw": -30, "pitch": 40}
+    },
+    {
+      "name": "planetary-gearbox",
+      "parts": [{"entry": "planetary-gearbox", "params": {"bore": 5, "bore_shape": "d"}}],
+      "colours": {"Gearbox ring *": "silver", "Gearbox sun *": "orange", "Gearbox planet *": "blue", "Gearbox output *": "orange"},
+      "camera": {"yaw": -30, "pitch": 35}
+    },
+    {
+      "name": "gear-train",
+      "parts": [{"entry": "gear-train"}],
+      "colours": {"Train plate *": "silver", "Train pinion *": "orange", "Train compound gear *": "blue", "Train output gear *": "orange"},
+      "camera": {"yaw": -25, "pitch": 13, "fov": 15, "fill": 0.95}
+    },
+    {
+      "name": "herringbone-turning",
+      "kind": "animation",
+      "parts": [{"entry": "herringbone", "params": {"mate_teeth": 30, "bore": 8, "bore_shape": "d", "mate_bore": 10}}],
+      "colours": {"Herringbone gear z20 *": "orange", "Herringbone gear z30 *": "blue"},
+      "camera": {"yaw": -20, "pitch": 30, "fill": 0.85},
+      "drive": {"joint": "Herringbone gear z20 *", "from": 0, "to": 360},
+      "width": 800, "height": 500, "frames": 72, "fps": 24
+    },
+    {
+      "name": "planetary-gearbox-turning",
+      "kind": "animation",
+      "parts": [{"entry": "planetary-gearbox", "params": {"bore": 5}}],
+      "colours": {"Gearbox ring *": "silver", "Gearbox sun *": "orange", "Gearbox planet *": "blue", "Gearbox output *": "orange"},
+      "camera": {"yaw": -30, "pitch": -40, "fill": 0.85},
+      "drive": {"joint": "Gearbox sun *", "from": 0, "to": 600},
+      "width": 800, "height": 500, "frames": 120, "fps": 24
+    }
+  ]
+}

@@ -48,7 +48,8 @@ A Cargo workspace: the shared code in one crate, and a crate for each plugin.
 ```
 crates/omicore/   the shared code every plugin compiles in
 plugins/<id>/     a plugin: its commands, its forms, icons, pictures, host tests and tools
-tools/            the licence list every package carries, and the writer of every plugin's host tests
+tools/            the licence list every package carries, the writer of every plugin's host tests, and the
+                  plugins' Workshop pictures (shots.py)
 wit/              SolidCraft's plugin interface
 build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 ```
@@ -94,6 +95,14 @@ diff. OmiGears' edit cases start from designs that hold
 recorded gears (`recorded-*.sc`): a spur, a herringbone, a bevel pair, a pair the user moved, a
 gearbox with its sun turned, and a spur recorded by OmiGears 0.50.2. With `--test`, a case that
 fails, or an entry no case covers, fails the build.
+
+`python tools/shots.py <id>` makes a plugin's pictures with SolidCraft itself, from its
+`shots.json`: the images of its Workshop listing (the first is the cover) and the animations of
+its README. Each is a scene the built zip makes in a headless design, in a scratch plugins folder,
+coloured from one shared palette, framed on its outline and path traced, or drawn with edges as
+the app draws it. Run it after `./build.sh --plugin <id>`, which empties `target/omi/<id>/`; the
+pictures go to `target/omi/<id>/images/`, with `contact-sheet.png` beside them, and at a release
+to the plugin repository's `images/`. The script's own help describes `shots.json`.
 
 `host-check/` runs the packaged component inside SolidCraft's real runtime crate
 (`craft-plugin-wasm`) with a host that records each command, and tries the largest inputs the
