@@ -86,10 +86,13 @@ also at least the insert depth + the screw's protrusion + 0.5.
 | M2.5 × 4 | 4.0 | 4.6 | 4.2 | 5.0 | 7.8 |
 | M3 × 5.7 | 5.7 | 4.6 | 4.2 | 6.7 | 7.8 |
 | M3 × 3 (short) | 3.0 | 4.6 | 4.2 | 4.0 | 7.8 |
-| M3 × 5 × 4 (Voron) | 4.0 | 5.0 | 4.6 | 5.0 | 7.6 |
-| M4 × 8.1 | 8.1 | 6.3 | 5.8 | 9.1 | 10.5 |
-| M5 × 9.5 | 9.5 | 7.1 | 6.6 | 10.5 | 12.3 |
-| M6 × 12.7 | 12.7 | 8.7 | 8.2 | 13.7 | 15.3 |
+| M3 × 5 × 4 (Voron) | 4.0 | 5.0 | 4.6 | 5.0 | 8.2 |
+| M4 × 8.1 | 8.1 | 6.3 | 5.9 | 9.1 | 10.5 |
+| M5 × 9.5 | 9.5 | 7.1 | 6.7 | 10.5 | 12.3 |
+| M6 × 12.7 | 12.7 | 8.7 | 8.3 | 13.7 | 15.3 |
+
+The M4 to M6 holes and the Voron insert's wall are CNC Kitchen's datasheet figures, which `omicore::hardware`
+uses; they are a little larger than the research notes' table.
 
 - Axis vertical, opening upward, is best.
 - A hole opening on the bed gets a 0.3 × 45° chamfer and a 90° cone at its blind end.
@@ -99,7 +102,7 @@ also at least the insert depth + the screw's protrusion + 0.5.
 - No inserts in TPU: use a through-bolt and nut.
 
 **Counterbores for pan heads** are max(head Ø) + 1.0 wide and max(head height) + 0.5 deep, plus
-hole compensation. M2 5.0 × 2.2 · M2.5 6.0 × 2.6 · M3 7.0 × 3.0 · M4 9.0 × 3.8 · M5 10.5 × 4.5 ·
+hole compensation. M2 5.0 × 2.2 · M2.5 6.0 × 2.6 · M3 7.0 × 3.0 · M4 9.0 × 3.8 · M5 11.0 × 4.45 ·
 M6 13.0 × 5.3.
 
 **90° countersinks** are the head's theoretical Ø + 0.3, so the head sits about 0.15 below flush.
