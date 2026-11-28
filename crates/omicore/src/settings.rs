@@ -123,8 +123,7 @@ impl Printer {
 
     /// `z` raised to the next layer boundary, so a bridge or a step starts on a layer.
     pub fn snap_up(&self, z: f64) -> f64 {
-        let k = (z / self.layer - 1e-9).ceil();
-        (k * self.layer * 1e6).round() / 1e6
+        crate::kit::snap_up(z, self.layer)
     }
 }
 

@@ -163,7 +163,7 @@ pub fn hanging_hole(centre: P, r: f64, void: &Void, top: f64, layer: f64) -> Vec
     }
     let first = grid(top, layer);
     // Each boundary from its whole number of layers, so one layer's top is the next one's bottom.
-    let z = |k: f64| ((first + k) * layer, (first + k + 1.0) * layer);
+    let z = |k: f64| (boundary(first + k, layer), boundary(first + k + 1.0, layer));
     let to_world = Move::at(FRAME, centre);
     let square = [[r, -r], [r, r], [-r, r], [-r, -r]].map(|p| to_world.point(p));
     let corner = r / (PI / 8.0).cos();
@@ -260,7 +260,7 @@ pub fn sacrificial(top: f64, layer: f64) -> (f64, f64) {
         return (top, top);
     }
     let first = grid(top, layer);
-    (first * layer, (first + 1.0) * layer)
+    (boundary(first, layer), boundary(first + 1.0, layer))
 }
 
 /// How far the 90° cone that ends a blind hole of radius `r` facing the bed rises past the hole's
@@ -293,12 +293,18 @@ pub fn chamfer_depth(width: f64) -> f64 {
 
 /// `z` snapped up to the layer grid: the first multiple of `layer` at or above it, the grid
 /// starting on the bed at z = 0. A z a rounding error above a boundary stays on it. As it was
-/// when `layer` is 0.
+/// when `layer` is 0. The result is rounded to a nanometre, so 14 layers of 0.2 are 2.8, not
+/// 2.8000000000000003, and the bed is 0, not −0.
 pub fn snap_up(z: f64, layer: f64) -> f64 {
     if !(layer > 0.0 && layer.is_finite()) {
         return z;
     }
-    grid(z, layer) * layer
+    boundary(grid(z, layer), layer)
+}
+
+/// The height of layer boundary `k`, rounded to a nanometre (and 0, not −0, on the bed).
+fn boundary(k: f64, layer: f64) -> f64 {
+    (k * layer * 1e9).round() / 1e9 + 0.0
 }
 
 /// The number of the first layer boundary at or above `z`. A z up to a billionth of a layer above
