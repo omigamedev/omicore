@@ -1,0 +1,5 @@
+target/
+host-check/target/
+host-check/Cargo.lock
+# Built by build.sh; GitHub releases carry them.
+/omigears-*.zip

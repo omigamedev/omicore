@@ -1,0 +1,34 @@
+[package]
+name = "omigears"
+version = "0.50.3"
+edition = "2021"
+authors = ["bbonsen", "omigamedev"]
+license = "MIT"
+repository = "https://github.com/omigamedev/omigears"
+description = "OmiGears, a SolidCraft plugin: gears, gear pairs and gearboxes as components, timing pulleys, sprockets, ratchets and Geneva drives (craft:plugin@0.2.0)"
+
+# Standalone: not part of the SolidCraft workspace.
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde_json = "1"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen = "0.63"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# The tests draw every entry hundreds of times: optimised, they take seconds, not half a minute.
+[profile.test]
+opt-level = 2
+
+[profile.dev]
+opt-level = 1

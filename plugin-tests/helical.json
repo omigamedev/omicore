@@ -1,0 +1,14 @@
+{
+  "entry": "helical",
+  "description": "Defaults: 20 teeth, 20 degree helix, right hand",
+  "params": {},
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 13872.29
+      }
+    },
+    "tolerance": 0.001
+  }
+}

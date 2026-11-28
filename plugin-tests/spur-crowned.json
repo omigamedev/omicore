@@ -1,0 +1,17 @@
+{
+  "entry": "spur",
+  "description": "Crowned teeth: lofted through seven sections",
+  "params": {
+    "crowning": 0.2,
+    "bore": 6
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 11777.34
+      }
+    },
+    "tolerance": 0.001
+  }
+}

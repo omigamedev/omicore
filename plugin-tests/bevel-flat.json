@@ -1,0 +1,17 @@
+{
+  "entry": "bevel",
+  "description": "A 30-tooth gear and its 10-tooth pinion: full-depth teeth on a flat cone",
+  "params": {
+    "teeth": 30,
+    "mate_teeth": 10
+  },
+  "expect": {
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 19846.18
+      }
+    },
+    "tolerance": 0.001
+  }
+}

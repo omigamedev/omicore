@@ -1,0 +1,19 @@
+{
+  "entry": "spur",
+  "description": "Profile shift, a larger root fillet and tip relief",
+  "params": {
+    "teeth": 12,
+    "profile_shift": 0.3,
+    "root_fillet": 0.4,
+    "tip_relief": 0.05
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 4752.486
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "entry": "cycloidal-drive",
+  "description": "Defaults: an 11-lobe disc in a 12-pin housing",
+  "params": {},
+  "expect": {
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 28013.42
+      }
+    },
+    "tolerance": 0.001
+  }
+}

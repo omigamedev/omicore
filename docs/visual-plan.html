@@ -1,0 +1,1810 @@
+<title>Omi Building Blocks</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: an engineering parts catalogue. One sheet per plugin; each part is a row with its drawing on the left and its parameter schedule on the right. */
+:root{
+  --bg:#f3f5f4; --surface:#ffffff; --sunk:#e9edeb; --ink:#1b2125; --muted:#58626a; --line:#d2d8d5;
+  --accent:#08668f; --accent-soft:#e1eef4;
+  --part:#d4e6ee; --part2:#a6c8d7; --metal:#c2c6ca; --tpu:#cfe1c4;
+  --warn:#b4461a; --ok:#2c7a4b;
+  --display:"Archivo","Helvetica Neue",Arial,sans-serif;
+  --body:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,"Cascadia Mono",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#101315; --surface:#171b1e; --sunk:#13171a; --ink:#e2e6e4; --muted:#98a2a8; --line:#2a3136;
+  --accent:#5ab5dc; --accent-soft:#16303b;
+  --part:#1c3440; --part2:#2b5466; --metal:#3e454b; --tpu:#2c4330;
+  --warn:#ec8c5c; --ok:#63c58b; color-scheme:dark }}
+:root[data-theme="dark"]{
+  --bg:#101315; --surface:#171b1e; --sunk:#13171a; --ink:#e2e6e4; --muted:#98a2a8; --line:#2a3136;
+  --accent:#5ab5dc; --accent-soft:#16303b;
+  --part:#1c3440; --part2:#2b5466; --metal:#3e454b; --tpu:#2c4330;
+  --warn:#ec8c5c; --ok:#63c58b; color-scheme:dark }
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.55;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 64px}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+.wrap{max-width:1140px;margin:0 auto}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;line-height:1.15;margin:0}
+h1{font-size:clamp(30px,5vw,46px);font-weight:800;letter-spacing:-.01em}
+h2{font-size:26px;font-weight:700}
+h3{font-size:19px;font-weight:700}
+h4{font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0}
+p{margin:0}
+code{font-family:var(--mono);font-size:.88em;background:var(--sunk);padding:1px 5px;border-radius:3px}
+a{color:var(--accent)}
+.mono{font-family:var(--mono)}
+.muted{color:var(--muted)}
+.eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.06em;color:var(--muted)}
+header.top{padding-block:40px 20px;display:grid;gap:14px}
+.lede{max-width:68ch;font-size:17px}
+.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding-block:10px}
+.bar .wrap{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+.bar label{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.bar select{font:500 14px var(--mono);padding:4px 8px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--ink)}
+.bar select:focus-visible,.bar a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.bar nav{display:flex;flex-wrap:wrap;gap:4px 12px;font-family:var(--mono);font-size:12px}
+.bar nav a{text-decoration:none;color:var(--ink)}
+.bar nav a:hover{color:var(--accent)}
+.sv{font-weight:600;color:var(--accent);border-bottom:1px dotted var(--accent)}
+section{padding-block:36px 8px;display:grid;gap:18px}
+.sec-head{display:grid;gap:6px;max-width:75ch}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.box{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:16px 18px;display:grid;gap:8px;min-width:0}
+ul.plain{margin:0;padding-left:18px;display:grid;gap:4px}
+.changes li::marker{color:var(--accent)}
+.fig{margin:0;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:14px;display:grid;gap:10px;min-width:0}
+.fig figcaption{font-size:13px;color:var(--muted)}
+.dg{display:block;width:100%;height:auto;color:var(--ink)}
+.dg text{font-family:var(--mono);font-size:11px;fill:var(--ink)}
+.dg .tb{font-family:var(--display);font-size:13px;font-weight:700}
+.dg .dt{fill:var(--accent)} .dg .wt{fill:var(--warn)} .dg .okt{fill:var(--ok)}
+.dg .p{fill:var(--part);stroke:currentColor;stroke-width:1.3}
+.dg .p2{fill:var(--part2);stroke:currentColor;stroke-width:1.3}
+.dg .b{fill:var(--metal);stroke:currentColor;stroke-width:1.3}
+.dg .tpu{fill:var(--tpu);stroke:currentColor;stroke-width:1.3}
+.dg .hole{fill:var(--surface);stroke:currentColor;stroke-width:1.2}
+.dg .o{fill:none;stroke:currentColor;stroke-width:1.3}
+.dg .h{fill:none;stroke:var(--muted);stroke-width:1;stroke-dasharray:5 3}
+.dg .ax{fill:none;stroke:var(--accent);stroke-width:1.3;stroke-dasharray:9 3 2 3}
+.dg .d{fill:none;stroke:var(--accent);stroke-width:1}
+.dg .ar{fill:var(--accent);stroke:none}
+.dg .arm{stroke:currentColor;stroke-width:3;stroke-linecap:round;fill:none}
+.dg .spr{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
+.dg .trk{fill:none;stroke:var(--part2);stroke-width:9;stroke-dasharray:10 2}
+.dg .warn{fill:none;stroke:var(--warn);stroke-width:3}
+.dg .ok{fill:none;stroke:var(--ok);stroke-width:3}
+.dg .zone{fill:var(--sunk);stroke:var(--line)}
+.dg .spd{fill:none;stroke:var(--accent);stroke-width:2.5}
+.dg .dot{fill:currentColor}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-family:var(--mono);font-size:12px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:14px;height:10px;border:1px solid var(--ink);display:inline-block}
+.tw{overflow-x:auto;min-width:0}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+td.num,th.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+table.scale td,table.scale th{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+table.scale td:first-child,table.scale th:first-child{text-align:left;white-space:normal}
+table.scale .on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.plugin{border-top:3px solid var(--ink);padding-top:22px;margin-top:22px}
+.plugin-head{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline}
+.plugin-head .repo{font-family:var(--mono);font-size:13px;color:var(--muted)}
+.part{border-top:1px solid var(--line);padding-block:22px 6px;display:grid;gap:14px}
+.part > header{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
+.cmd{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.pb{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:22px;align-items:start}
+@media (max-width:860px){.pb{grid-template-columns:minmax(0,1fr)}}
+.spec{display:grid;gap:10px;min-width:0}
+ul.chips{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+ul.chips li{font-size:12.5px;border:1px solid var(--line);background:var(--surface);border-radius:3px;padding:2px 8px}
+ul.chips li.def{border-color:var(--accent);color:var(--accent)}
+.note{font-size:13.5px;color:var(--muted)}
+.note strong{color:var(--ink);font-weight:600}
+.callout{border-left:3px solid var(--accent);padding:10px 14px;background:var(--accent-soft);border-radius:0 6px 6px 0;max-width:80ch}
+.qa{display:grid;gap:6px}
+pre.tree{margin:0;font-family:var(--mono);font-size:12.5px;line-height:1.6;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:14px 16px;overflow-x:auto}
+ol.decide{margin:0;padding-left:22px;display:grid;gap:8px;max-width:80ch}
+@media (prefers-reduced-motion: no-preference){.sv{transition:color .2s}}
+/* Revision 3: laser roles, silicone, the bed line */
+:root{--cut:#c8321f;--score:#1f56c9;--fillc:#3a4248;--tool:#d96a1c;--sil:#ead7e5}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--cut:#ff7a66;--score:#86a8ff;--fillc:#c4ccd1;--tool:#ff9f5e;--sil:#3e2d3b}}
+:root[data-theme="dark"]{--cut:#ff7a66;--score:#86a8ff;--fillc:#c4ccd1;--tool:#ff9f5e;--sil:#3e2d3b}
+.dg .cut{fill:none;stroke:var(--cut);stroke-width:1.5}
+.dg .lp{fill:var(--part);stroke:var(--cut);stroke-width:1.5}
+.dg .lh{fill:var(--surface);stroke:var(--cut);stroke-width:1.3}
+.dg .score{fill:none;stroke:var(--score);stroke-width:1.4}
+.dg .sct{fill:var(--score)}
+.dg .fillc{fill:var(--fillc);stroke:none}
+.dg .fcut{fill:var(--cut)} .dg .fscore{fill:var(--score)} .dg .ftool{fill:var(--tool)}
+.dg .tool{fill:none;stroke:var(--tool);stroke-width:1.5}
+.dg .toolt{fill:var(--tool)}
+.dg .mt{fill:var(--muted)}
+.dg .kerf{fill:none;stroke:var(--cut);stroke-width:12;stroke-opacity:.2}
+.dg .sil{fill:var(--sil);stroke:currentColor;stroke-width:1.2}
+.dg .bed{fill:none;stroke:currentColor;stroke-width:2.5}
+.dg .tbs{font-family:var(--display);font-size:12px;font-weight:700}
+</style>
+
+<div class="wrap">
+<header class="top">
+  <p class="eyebrow">Plan · revision 3 · 28 November 2026 · for review, nothing is built yet</p>
+  <h1>Omi Building Blocks</h1>
+  <p class="lede">A family of SolidCraft plugins that make printable mechanical parts for RC cars, trucks, crawlers and tracked vehicles, and the tools to print, mold and laser-cut them. They are building blocks, not a finished car. Every part is native, editable CAD. One scale setting and your printer size it, and every part prints without supports.</p>
+</header>
+</div>
+
+<div class="bar"><div class="wrap">
+  <label for="scale">Scale</label>
+  <select id="scale">
+    <option value="8">1/8</option><option value="10" selected>1/10</option><option value="12">1/12</option>
+    <option value="16">1/16</option><option value="18">1/18</option><option value="24">1/24</option><option value="28">1/28</option>
+  </select>
+  <span class="mono muted" style="font-size:12px">Printer: Bambu Lab P2S · 0.4 nozzle</span>
+  <nav aria-label="Sections">
+    <a href="#federation">Federation</a><a href="#globals">Scale &amp; printer</a><a href="#printed">Printed first</a>
+    <a href="#blocks">Blocks</a><a href="#drive">OmiDrive</a><a href="#wheels">OmiWheels</a><a href="#chassis">OmiChassis</a>
+    <a href="#power">OmiPower</a><a href="#print">OmiPrint</a><a href="#mold">OmiMold</a><a href="#laser">OmiLaser</a><a href="#gears">OmiGears</a><a href="#phases">Phases</a>
+  </nav>
+</div></div>
+
+<div class="wrap">
+
+<section aria-labelledby="chg">
+  <div class="sec-head"><h2 id="chg">What changed in this revision</h2></div>
+  <div class="cols">
+    <div class="box"><h3>Revision 3</h3><ul class="plain changes">
+      <li><strong>The repositories exist.</strong> omicore holds the code, this plan, the issues and the milestones; each plugin has its own repository. The old omigears repository is archived as omigears-legacy. See <a href="#federation">Federation</a>.</li>
+      <li><strong>OmiPrint</strong> adds <a href="#p-fastener">fastener holes</a> (screws, heat-set inserts, nut traps, bevels) and <a href="#p-split">splitting</a> for parts too big for the bed.</li>
+      <li><strong>Two new plugins:</strong> <a href="#mold">OmiMold</a> for casting resin and rubber, and <a href="#laser">OmiLaser</a> for your diode laser, with an exporter that writes LightBurn projects.</li>
+    </ul></div>
+    <div class="box"><h3>Revision 2</h3><ul class="plain changes">
+      <li><strong>One Scale parameter</strong> sets every default, from 1/8 to 1/28. Values shown <span class="sv">like this</span> follow the selector above.</li>
+      <li><strong>Bambu Lab P2S with a 0.4 mm nozzle</strong> is the default printer, and <strong>everything is printed</strong>, with <a href="#printed">adaptors</a> for bought parts.</li>
+      <li><strong>Building blocks only</strong>, on one grid: no rolling chassis and no vehicle workspace.</li>
+    </ul></div>
+  </div>
+</section>
+
+<section id="federation" aria-labelledby="fed">
+  <div class="sec-head">
+    <h2 id="fed">Federation: one core, eight plugins and an exporter</h2>
+    <p>The core is a Rust library in its own repository, <a href="https://github.com/omigamedev/omicore">omicore</a>, which also holds this plan, its research, the issues and the milestones. Each plugin repository adds it as a git submodule, pinned to the commit it is built from, and keeps only what is its own: its Workshop listing, pictures, release notes and build script.</p>
+  </div>
+  <figure class="fig">
+    <svg class="dg" viewBox="0 0 760 300" role="img" aria-label="omicore is a pinned git submodule of eight plugin repositories and an exporter. Each plugin builds its parts in the SolidCraft design and reads the shared design parameters; the exporter only reads the design. Plugins never call each other.">
+      <rect class="p" x="270" y="8" width="220" height="54" rx="6"/>
+      <text class="tb" x="380" y="31" text-anchor="middle">omicore</text>
+      <text x="380" y="50" text-anchor="middle">geometry · joints · forms · print rules</text>
+      <path class="o" d="M380 62 V84 M44 84 H716"/>
+      <text class="dt" x="372" y="79" text-anchor="end">git submodule, pinned</text>
+      <path class="o" d="M44 84 V100 M128 84 V100 M212 84 V100 M296 84 V100 M380 84 V100 M464 84 V100 M548 84 V100 M632 84 V100 M716 84 V100"/>
+      <g class="ar"><polygon points="40,100 48,100 44,108"/><polygon points="124,100 132,100 128,108"/><polygon points="208,100 216,100 212,108"/><polygon points="292,100 300,100 296,108"/><polygon points="376,100 384,100 380,108"/><polygon points="460,100 468,100 464,108"/><polygon points="544,100 552,100 548,108"/><polygon points="628,100 636,100 632,108"/><polygon points="712,100 720,100 716,108"/></g>
+      <rect class="p" x="4" y="108" width="80" height="56" rx="5"/><text class="tbs" x="44" y="131" text-anchor="middle">OmiGears</text><text x="44" y="150" text-anchor="middle">20 commands</text>
+      <rect class="p" x="88" y="108" width="80" height="56" rx="5"/><text class="tbs" x="128" y="131" text-anchor="middle">OmiPrint</text><text x="128" y="150" text-anchor="middle">5 commands</text>
+      <rect class="p" x="172" y="108" width="80" height="56" rx="5"/><text class="tbs" x="212" y="131" text-anchor="middle">OmiWheels</text><text x="212" y="150" text-anchor="middle">5 commands</text>
+      <rect class="p" x="256" y="108" width="80" height="56" rx="5"/><text class="tbs" x="296" y="131" text-anchor="middle">OmiDrive</text><text x="296" y="150" text-anchor="middle">9 commands</text>
+      <rect class="p" x="340" y="108" width="80" height="56" rx="5"/><text class="tbs" x="380" y="131" text-anchor="middle">OmiChassis</text><text x="380" y="150" text-anchor="middle">8 commands</text>
+      <rect class="p" x="424" y="108" width="80" height="56" rx="5"/><text class="tbs" x="464" y="131" text-anchor="middle">OmiPower</text><text x="464" y="150" text-anchor="middle">5 commands</text>
+      <rect class="p" x="508" y="108" width="80" height="56" rx="5"/><text class="tbs" x="548" y="131" text-anchor="middle">OmiMold</text><text x="548" y="150" text-anchor="middle">5 commands</text>
+      <rect class="p" x="592" y="108" width="80" height="56" rx="5"/><text class="tbs" x="632" y="131" text-anchor="middle">OmiLaser</text><text x="632" y="150" text-anchor="middle">7 commands</text>
+      <rect class="p2" x="676" y="108" width="80" height="56" rx="5"/><text class="tbs" x="716" y="126" text-anchor="middle">OmiLaser</text><text class="tbs" x="716" y="141" text-anchor="middle">Export</text><text x="716" y="157" text-anchor="middle">exporter</text>
+      <path class="o" d="M44 164 V186 M128 164 V186 M212 164 V186 M296 164 V186 M380 164 V186 M464 164 V186 M548 164 V186 M632 164 V186"/>
+      <g class="ar"><polygon points="40,186 48,186 44,194"/><polygon points="124,186 132,186 128,194"/><polygon points="208,186 216,186 212,194"/><polygon points="292,186 300,186 296,194"/><polygon points="376,186 384,186 380,194"/><polygon points="460,186 468,186 464,194"/><polygon points="544,186 552,186 548,194"/><polygon points="628,186 636,186 632,194"/></g>
+      <path class="h" d="M716 164 V194"/><text x="724" y="182">reads</text>
+      <rect class="zone" x="4" y="194" width="752" height="98" rx="6"/>
+      <text class="tb" x="20" y="214">SolidCraft design</text>
+      <rect class="p" x="20" y="224" width="450" height="52" rx="4"/>
+      <text x="245" y="254" text-anchor="middle">components and joints each plugin builds</text>
+      <rect class="p" x="486" y="224" width="254" height="52" rx="4"/>
+      <text x="613" y="246" text-anchor="middle">omi_scale · print_* · laser_*</text>
+      <text x="613" y="264" text-anchor="middle">parameters every plugin reads</text>
+    </svg>
+    <figcaption>Plugins share code at build time through the submodule, and share the scale, printer and laser numbers through design parameters. Nothing is shared at run time. The exporter is a plugin of its own because SolidCraft allows one kind of entry per plugin: commands, importers or exporters.</figcaption>
+  </figure>
+  <div class="cols">
+    <div class="box qa">
+      <h3>Does SolidCraft support plugin dependencies?</h3>
+      <p><strong>No.</strong> A manifest has no dependency field, and installing resolves nothing. A plugin can run another plugin only if it has the <code>plugin</code> permission, which the user must grant, and passes that plugin's exact approval hash, which changes with every update. So we don't build on it.</p>
+      <p>Instead every plugin compiles the core in and is self-contained. Parts that build each other live in the same plugin:</p>
+      <ul class="plain">
+        <li>a differential and the axle that holds it;</li>
+        <li>a rim and its tire;</li>
+        <li>arms, knuckles and steering.</li>
+      </ul>
+    </div>
+    <pre class="tree" aria-label="Repository layout">omicore/                code, plan, issues, milestones
+  src/  plugin-tests/    today: OmiGears' crate
+  crates/  plugins/      next: a crate per plugin
+  docs/                  the plan and its research
+  build.sh               --plugin &lt;id&gt; --out &lt;dir&gt;
+
+omidrive/                one plugin repository
+  core/ → omicore       git submodule, pinned
+  solidcraft-workshop.json
+  images/  release-notes/
+  build.sh               → omidrive-x.y.z.zip</pre>
+  </div>
+  <div class="box">
+    <h3>The repositories</h3>
+    <div class="tw"><table><thead><tr><th>Repository</th><th>Holds</th></tr></thead><tbody>
+      <tr><td><a href="https://github.com/omigamedev/omicore">omicore</a></td><td>All the code, this plan and its research, the issues and the milestones</td></tr>
+      <tr><td><a href="https://github.com/omigamedev/omigears">omigears</a></td><td>OmiGears' listing, pictures, release notes and build. It re-hosts the 0.50.3 release, byte for byte</td></tr>
+      <tr><td><a href="https://github.com/omigamedev/omiprint">omiprint</a> · <a href="https://github.com/omigamedev/omiwheels">omiwheels</a> · <a href="https://github.com/omigamedev/omidrive">omidrive</a> · <a href="https://github.com/omigamedev/omichassis">omichassis</a> · <a href="https://github.com/omigamedev/omipower">omipower</a> · <a href="https://github.com/omigamedev/omimold">omimold</a> · <a href="https://github.com/omigamedev/omilaser">omilaser</a> · <a href="https://github.com/omigamedev/omilaser-export">omilaser-export</a></td><td>Each plugin's listing and build, with <code>core/</code> pinned; filled in at its first release</td></tr>
+      <tr><td><a href="https://github.com/omigamedev/omigears-legacy">omigears-legacy</a></td><td>Archived: the code and the releases up to 0.50.3, as they were</td></tr>
+    </tbody></table></div>
+  </div>
+</section>
+
+<section id="globals" aria-labelledby="glob">
+  <div class="sec-head">
+    <h2 id="glob">Two settings every part reads</h2>
+    <p>Both are stored in the design as parameters, so every plugin uses the same numbers, and you can see and change them in SolidCraft's Parameters list.</p>
+  </div>
+  <div class="box">
+    <h3>Scale: <span class="mono" data-scale-label>1/10</span></h3>
+    <p class="note">Sizes are the 1/10 reference × 10/N. Each is rounded and kept above a printable minimum. Every form still lets you type any value.</p>
+    <div class="tw"><table class="scale" id="scaletable"><thead></thead><tbody></tbody></table></div>
+    <p class="note"><strong>Same at every scale</strong> (the printer sets these, not the model): walls of 2 lines (0.84), fits, print-in-place gaps, bridge length, overhang limit. Scaling a part never scales its clearances.</p>
+  </div>
+  <div class="box">
+    <h3>Printer: Bambu Lab P2S, 0.4 mm nozzle</h3>
+    <div class="tw"><table>
+      <thead><tr><th>Setting</th><th>Default</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td>Nozzle / line width</td><td class="num">0.4 / 0.42</td><td>The line width sets the thinnest walls and features.</td></tr>
+        <tr><td>Layer height</td><td class="num">0.20</td><td>Thin flat parts and sacrificial bridge layers come in whole layers.</td></tr>
+        <tr><td>Build volume</td><td class="num">256 × 256 × 256</td><td>Plates and frames over 250 mm split, with pins.</td></tr>
+        <tr><td>Hole compensation</td><td class="num">0.20</td><td>Printed holes come out small. Set 0 if your slicer compensates.</td></tr>
+        <tr><td>Overhang limit</td><td class="num">46°</td><td>arctan(0.5 × 0.42 / 0.20), from vertical. The overhang coupon may raise it toward 60°.</td></tr>
+        <tr><td>Longest bridge</td><td class="num">5 mm</td><td>10 mm once the bridge coupon passes.</td></tr>
+        <tr><td>Thinnest wall / feature</td><td class="num">0.84 / 0.42</td><td>Two lines and one line.</td></tr>
+        <tr><td>Fits</td><td class="num">−0.05 · +0.15 · +0.35 · +0.55</td><td>Press · snug · slide · loose, on the diameter</td></tr>
+        <tr><td>Print-in-place gap</td><td class="num">0.30 (PLA) · 0.35 (PETG) · Z 0.40</td><td>Held in millimetres at every scale</td></tr>
+        <tr><td>Bed-edge chamfer</td><td class="num">0.4 × 45°</td><td>Against elephant's foot</td></tr>
+        <tr><td>Materials</td><td>PLA · PETG · ABS/ASA · PA/PA-CF · PC · TPU 95A</td><td>The P2S is enclosed with a 300 °C hardened nozzle, so drivetrain parts can use PA, PC or PETG instead of PLA.</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note"><strong>Calibration coupons</strong> (OmiPrint): a hole ladder, a press-fit ladder in 0.05 steps, an overhang fan, a bridge ladder, a hinge-gap card, a gear-module ladder and a printed-spring card. You enter what printed well, and every part uses it.</p>
+  </div>
+</section>
+
+<section id="printed" aria-labelledby="pf">
+  <div class="sec-head">
+    <h2 id="pf">Everything printed, adaptors for anything bought</h2>
+    <p>Each part has a printed version as its default. Where people commonly buy the part instead, an adaptor fits the bought item to the printed interface. Motors, servos, cells and electrical contacts can't be printed, so their mounts are sized from the makers' drawings.</p>
+  </div>
+  <div class="tw"><table>
+    <thead><tr><th>Element</th><th>Printed default</th><th>Adaptor for the bought part</th><th>What the research warns</th></tr></thead>
+    <tbody>
+      <tr><td>Hinge and cross pins</td><td>Printed pins lying flat, with snap heads or clip grooves; or 1.75 mm filament</td><td>Sleeve for 2, 3 or 4 mm steel pins</td><td>Pins are the slop point; size them from the fit coupon.</td></tr>
+      <tr><td>Bearings</td><td>Printed bushing (pivots), roller or ball bearing printed in place (wheels)</td><td>Seat for MR, 6xx and 68xx bearings, press −0.05</td><td>Printed bushings failed under belt load at motor speed.</td></tr>
+      <tr><td>Shafts</td><td>Hex or double D, printed lying along its axis</td><td>Clamp or sleeve for 3.175, 4, 5 and 6 mm steel</td><td>Upright printed shafts snap between layers.</td></tr>
+      <tr><td>Pivot balls</td><td>Printed ball on a flat with a 45° cone</td><td>Boss for an M3 ball stud (4.8, 5.8, 6.8)</td><td>Printed balls suit light links.</td></tr>
+      <tr><td>Springs</td><td>Printed PETG or TPU coil, diamond wire section</td><td>Perch for a bought spring</td><td>Printed springs creep; use the spring coupon.</td></tr>
+      <tr><td>Fastening</td><td>Printed pins, snaps and clips on the grid</td><td>Holes for M2–M4 screws with nut traps or inserts</td><td>M3 into plastic holds about 1 N·m.</td></tr>
+      <tr><td>Wheel hex</td><td>Printed hex hub</td><td>Fits bought 7, 12 and 17 mm hex wheels</td><td>Too deep a hex pushes into the bearing.</td></tr>
+      <tr><td>Motors, servos, cells, contacts</td><td colspan="2">Bought. Mounts and holders sized from drawings; metal contacts in parametric slots</td><td>Respect screw depth limits in motors.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="blocks" aria-labelledby="bk">
+  <div class="sec-head">
+    <h2 id="bk">The building-block grid</h2>
+    <p>Beams and plates carry holes at one pitch <span class="mono">p</span>, which follows the scale. Every mount, housing, holder and bracket has the same holes, so anything pins to anything and can be moved later. Parts also keep native features, so you can cut, extend or merge them in SolidCraft afterwards.</p>
+  </div>
+  <figure class="fig">
+    <svg class="dg" viewBox="0 0 520 232" role="img" aria-label="A beam with holes at pitch p, a pin, a hex axle and a spacer, and a motor mount whose grid holes line up with the holes of a plate.">
+      <rect class="p" x="30" y="30" width="270" height="30" rx="15"/>
+      <g class="hole"><circle cx="45" cy="45" r="7"/><circle cx="75" cy="45" r="7"/><circle cx="105" cy="45" r="7"/><circle cx="135" cy="45" r="7"/><circle cx="165" cy="45" r="7"/><circle cx="195" cy="45" r="7"/><circle cx="225" cy="45" r="7"/><circle cx="255" cy="45" r="7"/><circle cx="285" cy="45" r="7"/></g>
+      <path class="d" d="M45 20 H75 M42 23 l6 -6 M72 23 l6 -6"/><text class="dt" x="60" y="14" text-anchor="middle">p</text>
+      <text x="165" y="76" text-anchor="middle">beam</text>
+      <rect class="p" x="40" y="92" width="44" height="14" rx="4"/><path class="o" d="M56 89 V109"/><text x="62" y="124" text-anchor="middle">pin</text>
+      <rect class="p" x="110" y="93" width="110" height="12"/><text x="165" y="124" text-anchor="middle">hex axle</text>
+      <rect class="p" x="240" y="90" width="30" height="18" rx="3"/><text x="255" y="124" text-anchor="middle">spacer</text>
+      <rect class="p" x="330" y="22" width="150" height="96" rx="6"/>
+      <circle class="hole" cx="405" cy="58" r="22"/><circle class="hole" cx="372" cy="58" r="4"/><circle class="hole" cx="438" cy="58" r="4"/>
+      <g class="hole"><circle cx="345" cy="104" r="6"/><circle cx="375" cy="104" r="6"/><circle cx="405" cy="104" r="6"/><circle cx="435" cy="104" r="6"/><circle cx="465" cy="104" r="6"/></g>
+      <text x="405" y="14" text-anchor="middle">motor mount</text>
+      <path class="h" d="M345 111 V157 M375 111 V157 M405 111 V157 M435 111 V157 M465 111 V157"/>
+      <rect class="p" x="30" y="152" width="450" height="56" rx="4"/>
+      <g class="hole"><circle cx="45" cy="166" r="6"/><circle cx="75" cy="166" r="6"/><circle cx="105" cy="166" r="6"/><circle cx="135" cy="166" r="6"/><circle cx="165" cy="166" r="6"/><circle cx="195" cy="166" r="6"/><circle cx="225" cy="166" r="6"/><circle cx="255" cy="166" r="6"/><circle cx="285" cy="166" r="6"/><circle cx="315" cy="166" r="6"/><circle cx="345" cy="166" r="6"/><circle cx="375" cy="166" r="6"/><circle cx="405" cy="166" r="6"/><circle cx="435" cy="166" r="6"/><circle cx="465" cy="166" r="6"/>
+      <circle cx="45" cy="194" r="6"/><circle cx="75" cy="194" r="6"/><circle cx="105" cy="194" r="6"/><circle cx="135" cy="194" r="6"/><circle cx="165" cy="194" r="6"/><circle cx="195" cy="194" r="6"/><circle cx="225" cy="194" r="6"/><circle cx="255" cy="194" r="6"/><circle cx="285" cy="194" r="6"/><circle cx="315" cy="194" r="6"/><circle cx="345" cy="194" r="6"/><circle cx="375" cy="194" r="6"/><circle cx="405" cy="194" r="6"/><circle cx="435" cy="194" r="6"/><circle cx="465" cy="194" r="6"/></g>
+      <text x="30" y="226">plate</text>
+    </svg>
+    <figcaption>Grid holes on a motor mount line up with any plate or beam, so mounts move without redesign. Pitch: <span class="sv" data-v="10" data-min="5" data-step="0.5">10</span> mm, or the 8 mm system used by popular building-block toys.</figcaption>
+  </figure>
+  <div class="legend" aria-label="Drawing key">
+    <span><i class="sw" style="background:var(--part)"></i>printed part</span>
+    <span><i class="sw" style="background:var(--part2)"></i>printed, moving or second part</span>
+    <span><i class="sw" style="background:var(--tpu)"></i>printed in TPU</span>
+    <span><i class="sw" style="background:var(--metal)"></i>bought part</span>
+    <span><i class="sw" style="background:var(--accent);border-color:var(--accent)"></i>dimension = parameter</span>
+  </div>
+</section>
+
+<!-- ===================== OmiDrive ===================== -->
+<section id="drive" class="plugin" aria-labelledby="drv">
+  <div class="plugin-head"><h2 id="drv">OmiDrive</h2><span class="repo"><a href="https://github.com/omigamedev/omidrive">omigamedev/omidrive</a> · 9 commands</span></div>
+  <p class="note" style="max-width:80ch">Shafts, joints, bearings, differentials, gearboxes, axles and adaptors. A differential, the gearbox around it and the axle that carries it are in one plugin, so they can build each other.</p>
+
+  <article class="part" id="p-shaft">
+    <header><h3>Shaft</h3><span class="cmd">shaft</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 520 190" role="img" aria-label="A stepped shaft with hex, round, D and grooved segments, its length dimension, and the seven profiles a segment can take.">
+          <path class="h" d="M10 60 H510"/>
+          <rect class="p" x="20" y="48" width="100" height="24"/><path class="o" d="M20 54 H120 M20 66 H120"/>
+          <rect class="p" x="120" y="45" width="200" height="30"/>
+          <rect class="p" x="320" y="48" width="90" height="24"/><path class="o" d="M320 53 H410"/>
+          <rect class="p" x="410" y="51" width="80" height="18"/><rect class="hole" x="468" y="51" width="5" height="3"/><rect class="hole" x="468" y="66" width="5" height="3"/>
+          <text x="70" y="40" text-anchor="middle">hex</text><text x="220" y="37" text-anchor="middle">round</text><text x="365" y="40" text-anchor="middle">D</text><text x="450" y="43" text-anchor="middle">groove</text>
+          <path class="d" d="M20 96 H490 M17 99 l6 -6 M487 99 l6 -6"/><text class="dt" x="255" y="110" text-anchor="middle">length</text>
+          <g transform="translate(45,140)"><circle class="p" r="12"/></g>
+          <g transform="translate(115,140)"><path class="p" d="M-8.94 -8 L8.94 -8 A12 12 0 1 1 -8.94 -8 Z"/></g>
+          <g transform="translate(185,140)"><path class="p" d="M-8.94 -8 L8.94 -8 A12 12 0 0 1 8.94 8 L-8.94 8 A12 12 0 0 1 -8.94 -8 Z"/></g>
+          <g transform="translate(255,140)"><polygon class="p" points="12,0 6,10.4 -6,10.4 -12,0 -6,-10.4 6,-10.4"/></g>
+          <g transform="translate(325,140)"><rect class="p" x="-9.5" y="-9.5" width="19" height="19"/></g>
+          <g transform="translate(395,140)"><path class="p" d="M-2.5 -11.74 L-2.5 -8 L2.5 -8 L2.5 -11.74 A12 12 0 1 1 -2.5 -11.74 Z"/></g>
+          <g transform="translate(465,140)"><polygon class="p" points="12,0 9,2.9 9.7,7.1 5.6,7.7 3.7,11.4 0,9.5 -3.7,11.4 -5.6,7.7 -9.7,7.1 -9,2.9 -12,0 -9,-2.9 -9.7,-7.1 -5.6,-7.7 -3.7,-11.4 0,-9.5 3.7,-11.4 5.6,-7.7 9.7,-7.1 9,-2.9"/></g>
+          <text x="45" y="170" text-anchor="middle">round</text><text x="115" y="170" text-anchor="middle">D</text><text x="185" y="170" text-anchor="middle">double D</text><text x="255" y="170" text-anchor="middle">hex</text><text x="325" y="170" text-anchor="middle">square</text><text x="395" y="170" text-anchor="middle">keyed</text><text x="465" y="170" text-anchor="middle">spline</text>
+        </svg>
+        <figcaption>Each segment of a stepped shaft has its own profile and size. A telescoping pair uses a profile that only fits one way, so the joints at its ends stay in phase.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">plain</li><li>stepped (up to 6 segments)</li><li>telescoping pair</li><li>7 profiles</li><li>ends: plain · cross hole · snap groove · chamfer</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Length</td><td class="num"><span class="sv" data-v="60" data-min="5" data-step="1">60</span></td><td>5–500</td></tr>
+          <tr><td>Size (Ø or across flats)</td><td class="num"><span class="sv" data-v="6" data-min="3" data-step="0.5">6</span></td><td>3–30</td></tr>
+          <tr><td>Profile</td><td>hex</td><td>round · D · double D · hex · square · keyed · spline</td></tr>
+          <tr><td>Segments</td><td class="num">1</td><td>1–6, each with profile, size, length</td></tr>
+          <tr><td>Telescoping travel</td><td class="num"><span class="sv" data-v="20" data-min="2" data-step="1">20</span></td><td>0–200</td></tr>
+          <tr><td>Overlap at full length</td><td>1.5 × size</td><td>1.5–4 × size</td></tr>
+          <tr><td>Sliding clearance</td><td class="num">0.35</td><td>from printer fits</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Prints</strong> lying on a flat face, so the layers run along the shaft. <strong>Checks</strong>: torsion, engagement at full extension, and in-phase assembly.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-ujoint">
+    <header><h3>Universal joint</h3><span class="cmd">ujoint</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 520 190" role="img" aria-label="A single universal joint with its output shaft bent at angle beta, and a double joint whose two equal angles cancel the speed ripple.">
+          <rect class="p" x="20" y="88" width="70" height="14"/>
+          <rect class="p" x="90" y="66" width="16" height="58"/><rect class="p" x="106" y="66" width="40" height="12"/><rect class="p" x="106" y="112" width="40" height="12"/>
+          <rect class="p2" x="132" y="60" width="8" height="70"/><circle class="p2" cx="136" cy="95" r="9"/>
+          <g transform="rotate(25 136 95)"><rect class="p" x="142" y="86" width="32" height="18"/><rect class="p" x="174" y="66" width="16" height="58"/><rect class="p" x="190" y="88" width="60" height="14"/></g>
+          <path class="h" d="M136 95 H244"/><path class="d" d="M230 95 A94 94 0 0 1 221.2 134.7"/><text class="dt" x="238" y="124">β</text>
+          <text x="125" y="170" text-anchor="middle">single</text>
+          <rect class="p" x="290" y="58" width="50" height="12"/><circle class="p2" cx="350" cy="64" r="10"/>
+          <g transform="rotate(34.4 360 64)"><rect class="p" x="360" y="58" width="85" height="12"/></g>
+          <circle class="p2" cx="440" cy="119" r="10"/><rect class="p" x="450" y="113" width="55" height="12"/>
+          <text class="dt" x="346" y="94" text-anchor="middle">β₁</text><text class="dt" x="440" y="150" text-anchor="middle">β₂ = β₁</text>
+          <text x="400" y="176" text-anchor="middle">double: equal angles, in phase</text>
+        </svg>
+        <figcaption>A single joint's output speed swings between ω·cos β and ω/cos β twice a turn. Two joints with equal angles and yokes in phase cancel the swing. Joints made "as built" show the real motion when driven.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">single</li><li>double (DCJ)</li><li>with slip yoke</li><li class="def">printed pin</li><li>1.75 filament pin</li><li>print-in-place</li><li>steel pin (adaptor)</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Bore, each end</td><td class="num">hex <span class="sv" data-v="6" data-min="3" data-step="0.5">6</span></td><td>any profile, 2–30</td></tr>
+          <tr><td>Outside Ø</td><td class="num"><span class="sv" data-v="12" data-min="8" data-step="0.5">12</span></td><td>6–60 (default 2 × bore)</td></tr>
+          <tr><td>Length, single</td><td class="num"><span class="sv" data-v="25" data-min="12" data-step="0.5">25</span></td><td>10–150 (default 2.1 × Ø)</td></tr>
+          <tr><td>Cross pin Ø</td><td class="num"><span class="sv" data-v="3" data-min="1.75" data-step="0.25">3</span></td><td>1.75–8</td></tr>
+          <tr><td>Max angle</td><td class="num">35°</td><td>10–50°, checked against the ears</td></tr>
+          <tr><td>Cross spacing, double</td><td>1.25 × Ø</td><td>1.1–2 × Ø</td></tr>
+          <tr><td>Joint gap</td><td class="num">0.30</td><td>from printer, 0.2–0.6</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Prints</strong>: yokes lying down with the pin axis vertical, so the ears are continuous perimeters; the cross flat. <strong>Checks</strong>: max angle from geometry, equal angles within 1°, phase.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-coupling">
+    <header><h3>CV and couplings</h3><span class="cmd">coupling</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 520 170" role="img" aria-label="A dogbone ball held by a cross pin that runs in slots in a cup, giving plunge; and a jaw coupling with a TPU spider between two hubs.">
+          <path class="p" d="M20 46 H110 V66 H50 V114 H110 V134 H20 Z"/>
+          <rect class="hole" x="58" y="50" width="40" height="12"/><rect class="hole" x="58" y="118" width="40" height="12"/>
+          <circle class="p2" cx="78" cy="90" r="20"/><rect class="p2" x="74" y="52" width="8" height="76"/>
+          <rect class="p" x="96" y="84" width="140" height="12"/>
+          <path class="d" d="M60 36 H96"/><polygon class="ar" points="56,36 63,32 63,40"/><polygon class="ar" points="100,36 93,32 93,40"/>
+          <text class="dt" x="78" y="28" text-anchor="middle">plunge</text>
+          <text x="128" y="158" text-anchor="middle">dogbone in a slotted cup</text>
+          <rect class="p" x="300" y="56" width="50" height="68"/><rect class="p" x="350" y="56" width="24" height="16"/><rect class="p" x="350" y="88" width="24" height="16"/>
+          <rect class="p2" x="398" y="56" width="50" height="68"/><rect class="p2" x="374" y="72" width="24" height="16"/><rect class="p2" x="374" y="104" width="24" height="16"/>
+          <polyline class="spd" points="362,56 386,72 362,88 386,104 362,120"/>
+          <path class="h" d="M300 90 H448"/>
+          <text x="374" y="150" text-anchor="middle">jaw coupling, TPU spider</text>
+        </svg>
+        <figcaption>The slot length sets how far the joint can plunge; the cup mouth sets the angle. A coupling's two bores are independent, so it can step between shaft sizes and profiles.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">dogbone + cup</li><li>CVD (pin through ball)</li><li>jaw + TPU spider</li><li>Oldham</li><li>clamp</li><li>drive dog</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Bone Ø</td><td class="num"><span class="sv" data-v="5" data-min="3" data-step="0.5">5</span></td><td>3–20</td></tr>
+          <tr><td>Ball or barrel Ø</td><td class="num"><span class="sv" data-v="9" data-min="5" data-step="0.5">9</span></td><td>5–30</td></tr>
+          <tr><td>Cross pin Ø</td><td class="num"><span class="sv" data-v="3" data-min="1.75" data-step="0.25">3</span></td><td>1.75–6</td></tr>
+          <tr><td>Plunge</td><td class="num"><span class="sv" data-v="6" data-min="1" data-step="0.5">6</span></td><td>0–30</td></tr>
+          <tr><td>Max angle</td><td class="num">25°</td><td>5–40°</td></tr>
+          <tr><td>Bore A / bore B (couplings)</td><td>D 5 / hex 6</td><td>any profile each, 2–30</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Prints</strong>: cups and jaws with the axis vertical; the TPU spider flat. <strong>Checks</strong>: still engaged at full droop, not bottomed at full bump, angle within the mouth.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-bearing">
+    <header><h3>Bearings and housings</h3><span class="cmd">bearing</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 520 190" role="img" aria-label="A roller bearing printed in place with ten rollers between two races, and a pillow block holding a bought bearing.">
+          <circle class="p" cx="100" cy="95" r="70"/><circle class="hole" cx="100" cy="95" r="58"/>
+          <g class="p2"><circle cx="148" cy="95" r="8.5"/><circle cx="138.8" cy="123.2" r="8.5"/><circle cx="114.8" cy="140.6" r="8.5"/><circle cx="85.2" cy="140.6" r="8.5"/><circle cx="61.2" cy="123.2" r="8.5"/><circle cx="52" cy="95" r="8.5"/><circle cx="61.2" cy="66.8" r="8.5"/><circle cx="85.2" cy="49.4" r="8.5"/><circle cx="114.8" cy="49.4" r="8.5"/><circle cx="138.8" cy="66.8" r="8.5"/></g>
+          <circle class="p" cx="100" cy="95" r="38"/><polygon class="hole" points="118,95 109,110.6 91,110.6 82,95 91,79.4 109,79.4"/>
+          <text x="100" y="182" text-anchor="middle">printed in place</text>
+          <rect class="p" x="300" y="150" width="190" height="16"/><rect class="p" x="345" y="50" width="100" height="100" rx="10"/>
+          <rect class="hole" x="310" y="154" width="18" height="8" rx="4"/><rect class="hole" x="462" y="154" width="18" height="8" rx="4"/>
+          <circle class="b" cx="395" cy="100" r="32"/><circle class="hole" cx="395" cy="100" r="14"/>
+          <text x="395" y="40" text-anchor="middle">press −0.05 + lead-in</text>
+          <text x="395" y="182" text-anchor="middle">seat for a bought bearing</text>
+        </svg>
+        <figcaption>Printed rollers turn free after printing, held 0.3 mm from both races. The same housings take a bought bearing through a seat sized from the catalogue.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">printed bushing</li><li>roller bearing, in place</li><li>ball bearing, in place</li><li>thrust washer</li><li>pillow block</li><li>flange 2/3/4 bolt</li><li>insert</li><li>seat for a bought bearing</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Bore</td><td class="num"><span class="sv" data-v="6" data-min="3" data-step="0.5">6</span></td><td>2–60, any profile</td></tr>
+          <tr><td>Outside Ø</td><td class="num"><span class="sv" data-v="22" data-min="10" data-step="0.5">22</span></td><td>bore + 8 to 150</td></tr>
+          <tr><td>Width</td><td class="num"><span class="sv" data-v="7" data-min="3" data-step="0.5">7</span></td><td>2–40</td></tr>
+          <tr><td>Rollers or balls</td><td class="num">10</td><td>6–32</td></tr>
+          <tr><td>Print-in-place gap</td><td class="num">0.30</td><td>from printer, 0.2–0.6</td></tr>
+          <tr><td>Housing</td><td>none</td><td>none · pillow · flange · insert, on the grid</td></tr>
+          <tr><td>Bought bearing (seat)</td><td>—</td><td>MR63 … 6802, shielded widths kept</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Prints</strong> with the axis vertical. Printed bearings suit pivots and light wheels; for motor-speed shafts the research favours the bought-bearing seat.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-diff">
+    <header><h3>Differential</h3><span class="cmd">differential</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 640 240" role="img" aria-label="Two differentials compared from above. Left: a bevel ring bolted to one side of the case, driven by a pinion at 90 degrees. Right: a spur ring around the middle of a split case, driven by a parallel gear.">
+          <text class="tb" x="150" y="18" text-anchor="middle">Ring at the side (axle)</text>
+          <rect class="p" x="14" y="103" width="86" height="10"/><rect class="p" x="190" y="103" width="110" height="10"/>
+          <rect class="p2" x="100" y="40" width="16" height="136"/>
+          <rect class="p" x="116" y="70" width="74" height="76" rx="4"/>
+          <rect class="p2" x="122" y="86" width="8" height="44"/><rect class="p2" x="176" y="86" width="8" height="44"/>
+          <path class="o" d="M153 80 V136"/><circle class="p2" cx="153" cy="80" r="8"/><circle class="p2" cx="153" cy="136" r="8"/>
+          <rect class="p2" x="78" y="150" width="20" height="24"/><rect class="p" x="83" y="174" width="10" height="52"/>
+          <text x="40" y="96" text-anchor="middle">wheel</text><text x="270" y="96" text-anchor="middle">wheel</text>
+          <text x="76" y="216" text-anchor="end">in</text><text x="108" y="34" text-anchor="middle">bevel ring</text>
+          <text class="tb" x="480" y="18" text-anchor="middle">Ring at the centre (gearbox)</text>
+          <rect class="p" x="344" y="103" width="92" height="10"/><rect class="p" x="526" y="103" width="100" height="10"/>
+          <rect class="p2" x="473" y="36" width="16" height="144"/>
+          <rect class="p" x="436" y="70" width="90" height="76" rx="4"/><path class="h" d="M481 66 V150"/>
+          <rect class="p2" x="442" y="86" width="8" height="44"/><rect class="p2" x="512" y="86" width="8" height="44"/>
+          <path class="o" d="M481 82 V134"/><circle class="p2" cx="481" cy="82" r="7"/><circle class="p2" cx="481" cy="134" r="7"/>
+          <rect class="p2" x="473" y="184" width="16" height="24"/><rect class="p" x="489" y="192" width="110" height="8"/>
+          <text x="370" y="96" text-anchor="middle">wheel</text><text x="600" y="96" text-anchor="middle">wheel</text>
+          <text x="600" y="224" text-anchor="end">from motor or idler</text><text x="520" y="34" text-anchor="start">spur ring</text>
+        </svg>
+        <figcaption>Side ring (left): turns the drive 90° and reduces; the ring prints separately, lying on its back, and bolts to the case flange. Centre ring (right): loads both case bearings evenly. The case splits into two flat halves, and the ring's teeth print upright, their strongest orientation.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">bevel ring at the side</li><li>spur/helical/herringbone ring at the centre</li><li>worm input</li><li class="def">open</li><li>locked (spool)</li><li>locker (dog collar)</li><li>spur-gear diff</li><li>2 · 3 · 4 spiders</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Ring / pinion teeth</td><td class="num">40 / 13</td><td>20–100 / 8–30</td></tr>
+          <tr><td>Ring module</td><td class="num"><span class="sv" data-v="1" data-min="0.8" data-step="0.05">1</span></td><td>0.8–3, or diametral pitch</td></tr>
+          <tr><td>Spider / side teeth</td><td class="num">10 / 16</td><td>8–20 / 10–30, checked: 2 × side ÷ spiders whole</td></tr>
+          <tr><td>Spiders</td><td class="num">4</td><td>2–4</td></tr>
+          <tr><td>Diff module</td><td class="num"><span class="sv" data-v="1" data-min="0.8" data-step="0.05">1</span></td><td>0.8–2</td></tr>
+          <tr><td>Cross pin Ø</td><td class="num"><span class="sv" data-v="4" data-min="3" data-step="0.5">4</span></td><td>2–10, printed or steel</td></tr>
+          <tr><td>Outdrive</td><td>dogbone cup</td><td>cup · hex · D · spline</td></tr>
+          <tr><td>Case joining</td><td>printed pins + snaps</td><td>pins · screws (adaptor)</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Prints</strong>: case halves flat, split on the cross-pin plane; gears on their back faces. Default material PA, PC or PETG: printed PLA diffs melted within seconds in the research.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-gearbox">
+    <header><h3>Gearbox</h3><span class="cmd">gearbox</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 520 170" role="img" aria-label="Three-gear and four-gear layouts: each external mesh reverses rotation, so a three-gear box turns the diff like the top shaft and a four-gear box reverses it.">
+          <circle class="p" cx="70" cy="90" r="22"/><circle class="p2" cx="110" cy="90" r="18"/><circle class="p" cx="158" cy="90" r="30"/>
+          <circle class="dot" cx="70" cy="90" r="2"/><circle class="dot" cx="110" cy="90" r="2"/><circle class="dot" cx="158" cy="90" r="2"/>
+          <text class="dt" x="70" y="62" text-anchor="middle">cw</text><text class="dt" x="110" y="66" text-anchor="middle">ccw</text><text class="dt" x="158" y="54" text-anchor="middle">cw</text>
+          <text x="70" y="132" text-anchor="middle">top</text><text x="110" y="122" text-anchor="middle">idler</text><text x="158" y="138" text-anchor="middle">diff</text>
+          <text x="114" y="160" text-anchor="middle">3-gear: same direction</text>
+          <circle class="p" cx="330" cy="90" r="22"/><circle class="p2" cx="368" cy="90" r="16"/><circle class="p2" cx="400" cy="90" r="16"/><circle class="p" cx="446" cy="90" r="30"/>
+          <circle class="dot" cx="330" cy="90" r="2"/><circle class="dot" cx="368" cy="90" r="2"/><circle class="dot" cx="400" cy="90" r="2"/><circle class="dot" cx="446" cy="90" r="2"/>
+          <text class="dt" x="330" y="62" text-anchor="middle">cw</text><text class="dt" x="368" y="68" text-anchor="middle">ccw</text><text class="dt" x="400" y="68" text-anchor="middle">cw</text><text class="dt" x="446" y="54" text-anchor="middle">ccw</text>
+          <text x="330" y="132" text-anchor="middle">top</text><text x="384" y="124" text-anchor="middle">idlers</text><text x="446" y="138" text-anchor="middle">diff</text>
+          <text x="388" y="160" text-anchor="middle">4-gear: output reversed</text>
+        </svg>
+        <figcaption>Every external mesh reverses rotation, and an idler changes centre distance and direction but not ratio. The reply shows the ratio chain and the output direction.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">3-gear</li><li>4-gear</li><li>4WD centre</li><li>crawler 1-speed</li><li>2-speed dog shift</li><li>twin motor</li><li>worm</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Pitch</td><td class="num">module <span class="sv" data-v="1" data-min="0.8" data-step="0.05">1</span></td><td>module 0.5–2 · 32P · 48P · 64P</td></tr>
+          <tr><td>Pinion / spur</td><td class="num">15 / 60</td><td>8–40 / 30–120</td></tr>
+          <tr><td>Idlers</td><td class="num">1</td><td>0–3</td></tr>
+          <tr><td>Slipper</td><td>none</td><td>none · single · dual (printed spring, TPU pads)</td></tr>
+          <tr><td>Motor</td><td>RS-540</td><td>any OmiPower preset, with mesh slot</td></tr>
+          <tr><td>Output</td><td>diff inside</td><td>diff · one or two outdrives</td></tr>
+          <tr><td>Housing</td><td>split halves</td><td>split halves · open frame on the grid</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Prints</strong>: housing halves flat, split on the shaft plane; bearing seats vertical. Shows a top-speed hint from motor kV, voltage, ratio and tire size.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-axle">
+    <header><h3>Axle</h3><span class="cmd">axle</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 560 190" role="img" aria-label="A live beam axle seen from above: the diff housing in the middle, tubes to each hub, wheels at the ends, the input shaft, and the track dimension.">
+          <rect class="p2" x="20" y="20" width="24" height="110" rx="6"/><rect class="p2" x="516" y="20" width="24" height="110" rx="6"/>
+          <rect class="p" x="44" y="60" width="14" height="30"/><rect class="p" x="502" y="60" width="14" height="30"/>
+          <rect class="p" x="58" y="66" width="192" height="18"/><rect class="p" x="310" y="66" width="192" height="18"/>
+          <circle class="p" cx="280" cy="75" r="34"/><rect class="p" x="270" y="109" width="20" height="36"/>
+          <rect class="p" x="150" y="84" width="10" height="14"/><rect class="p" x="400" y="84" width="10" height="14"/>
+          <text x="296" y="140">input</text><text x="155" y="114" text-anchor="middle">link</text><text x="405" y="114" text-anchor="middle">link</text>
+          <path class="d" d="M32 170 H528 M29 173 l6 -6 M525 173 l6 -6"/><text class="dt" x="280" y="164" text-anchor="middle">track</text>
+        </svg>
+        <figcaption>A full-floating beam: the housing carries the weight and the half-shafts carry only torque. The portal variant adds a gear drop at each hub that lifts the axle by about m(z₁ + z₂)/2.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">live beam</li><li>portal</li><li>dead beam</li><li>stub axle</li><li>swing axle</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Track</td><td class="num"><span class="sv" data-v="190" data-min="40" data-step="1">190</span></td><td>40–400</td></tr>
+          <tr><td>Tube Ø</td><td class="num"><span class="sv" data-v="16" data-min="8" data-step="0.5">16</span></td><td>8–40</td></tr>
+          <tr><td>Differential</td><td>open, side ring</td><td>any Differential setting</td></tr>
+          <tr><td>Portal drop</td><td>off</td><td>ratio 1–3 (12 → 24 teeth when on)</td></tr>
+          <tr><td>Wheel interface</td><td class="num">hex <span class="sv" data-v="12" data-min="4" data-step="0.5">12</span></td><td>any Hub type</td></tr>
+          <tr><td>Link mounts</td><td>4-link</td><td>none · 3-link · 4-link · panhard</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Prints</strong>: housing halves split on the axle's axis plane, so the bearing seats print as troughs facing up.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-adaptor">
+    <header><h3>Adaptors</h3><span class="cmd">adaptor</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 520 170" role="img" aria-label="Three adaptors: a bought bearing in a printed seat, a motor shaft in a printed hex sleeve, and a printed hub inside a bought hex wheel.">
+          <circle class="p" cx="80" cy="80" r="46"/><circle class="b" cx="80" cy="80" r="30"/><circle class="hole" cx="80" cy="80" r="13"/>
+          <text x="80" y="150" text-anchor="middle">bearing → printed seat</text>
+          <polygon class="p" points="300,80 280,114.6 240,114.6 220,80 240,45.4 280,45.4"/><circle class="b" cx="260" cy="80" r="12"/>
+          <text x="260" y="150" text-anchor="middle">motor shaft → hex</text>
+          <circle class="b" cx="430" cy="80" r="50"/><polygon class="p" points="466,80 448,111.2 412,111.2 394,80 412,48.8 448,48.8"/><path class="hole" d="M421.06 72 L438.94 72 A12 12 0 1 1 421.06 72 Z"/>
+          <text x="430" y="150" text-anchor="middle">hub → bought hex wheel</text>
+        </svg>
+        <figcaption>Adaptors join one printed interface to one bought part. The printer's press fit holds them, or a clamp screw if you choose.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">bearing → seat</li><li>motor shaft → hex or D</li><li>hub → bought 7/12/17 hex wheel</li><li>steel pin sleeve</li><li>ball-stud boss</li><li>spring perch</li><li>servo-horn plate</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Bought part</td><td>bearing 6x12x4</td><td>catalogue: bearings, shafts, hexes, balls, springs, horns</td></tr>
+          <tr><td>Printed side</td><td>hex <span class="sv" data-v="6" data-min="3" data-step="0.5">6</span></td><td>any profile, or grid holes</td></tr>
+          <tr><td>Retention</td><td>press</td><td>press · clamp screw · set screw · glue</td></tr>
+          <tr><td>Fit</td><td class="num">−0.05</td><td>from printer fits</td></tr>
+        </tbody></table></div>
+      </div>
+    </div>
+  </article>
+</section>
+
+<!-- ===================== OmiWheels ===================== -->
+<section id="wheels" class="plugin" aria-labelledby="whl">
+  <div class="plugin-head"><h2 id="whl">OmiWheels</h2><span class="repo"><a href="https://github.com/omigamedev/omiwheels">omigamedev/omiwheels</a> · 5 commands</span></div>
+  <p class="note" style="max-width:80ch">Rims, tires, hubs and tracks. A tire takes its bead from the rim it is made for, and a track's sprocket takes its pitch from the links.</p>
+
+  <article class="part" id="p-rim">
+    <header><h3>Rim</h3><span class="cmd">rim</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 520 214" role="img" aria-label="Half section of a rim above its axis: barrel, lips, bead channels, web and hub with its hex pocket, with the bead diameter, width and offset dimensions.">
+          <path class="ax" d="M20 184 H500"/>
+          <rect class="p" x="150" y="70" width="220" height="8"/><rect class="p" x="150" y="50" width="8" height="28"/><rect class="p" x="362" y="50" width="8" height="28"/>
+          <rect class="p" x="176" y="64" width="6" height="6"/><rect class="p" x="338" y="64" width="6" height="6"/>
+          <polygon class="p" points="205,78 315,78 300,154 220,154"/><rect class="p" x="220" y="154" width="80" height="30"/>
+          <rect class="hole" x="280" y="160" width="20" height="24"/>
+          <path class="d" d="M120 184 V78 M117 187 l6 -6 M117 81 l6 -6"/><text class="dt" x="112" y="134" text-anchor="end">bead Ø/2</text>
+          <path class="d" d="M150 36 H370 M147 39 l6 -6 M367 39 l6 -6"/><text class="dt" x="260" y="30" text-anchor="middle">width</text>
+          <path class="d" d="M260 202 H300 M257 205 l6 -6 M297 205 l6 -6"/><text class="dt" x="308" y="206">offset</text>
+          <path class="h" d="M260 70 V198"/>
+          <text x="140" y="58" text-anchor="end">lip</text><text x="308" y="150">hex pocket</text>
+        </svg>
+        <figcaption>The nominal size is the bead-seat diameter: a 2.2″ rim seats its tire at 55.9 mm. Offset moves the hub face against the rim's centre plane.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li>touring 52 × 26</li><li>1.9″ crawler</li><li class="def">2.2″ buggy</li><li>2.2″/3.0″ short course</li><li>2.8″</li><li>3.8″ truck</li><li>micro</li><li>spokes: disc · 5 · 6 · holes · dish</li><li>beadlock: none · snap ring · screwed</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Bead-seat Ø</td><td class="num"><span class="sv" data-v="55.9" data-min="15" data-step="0.1">55.9</span></td><td>15–130 (class presets)</td></tr>
+          <tr><td>Width</td><td class="num"><span class="sv" data-v="30" data-min="6" data-step="0.5">30</span></td><td>6–70</td></tr>
+          <tr><td>Offset</td><td class="num">0</td><td>−15 to +15</td></tr>
+          <tr><td>Spokes</td><td class="num">6</td><td>3–12, five styles</td></tr>
+          <tr><td>Barrel wall</td><td class="num">1.4</td><td>0.84–4</td></tr>
+          <tr><td>Lip height × thickness</td><td class="num"><span class="sv" data-v="2.2" data-min="1" data-step="0.1">2.2</span> × 1.2</td><td>1–5 × 0.84–3</td></tr>
+          <tr><td>Hub</td><td class="num">hex <span class="sv" data-v="12" data-min="4" data-step="0.5">12</span></td><td>any Hub type, or a bought hex</td></tr>
+          <tr><td>Vents</td><td class="num">4 × Ø2</td><td>0–8</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Prints</strong> face down with the axle vertical, so the bead circles are round and the channel needs nothing.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-tire">
+    <header><h3>Tire, insert or mould</h3><span class="cmd">tire</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 540 190" role="img" aria-label="Left: a TPU tire section with lugs, a solid tread layer and a gyroid core on its rim. Right: a two-part mould split on the tire's mid-plane, with a fill hole, a vent and alignment keys.">
+          <rect class="tpu" x="40" y="40" width="180" height="70" rx="18"/>
+          <g class="tpu"><rect x="56" y="30" width="16" height="12" rx="2"/><rect x="92" y="30" width="16" height="12" rx="2"/><rect x="128" y="30" width="16" height="12" rx="2"/><rect x="164" y="30" width="16" height="12" rx="2"/><rect x="198" y="34" width="14" height="10" rx="2"/></g>
+          <rect class="h" x="56" y="56" width="148" height="36" rx="10"/>
+          <path class="h" d="M60 74 Q75 60 90 74 T120 74 T150 74 T180 74 T200 74"/>
+          <rect class="p" x="60" y="110" width="140" height="10"/>
+          <text x="130" y="142" text-anchor="middle">solid tread, gyroid core</text><text x="226" y="34">lugs</text>
+          <rect class="p" x="300" y="40" width="220" height="56"/><rect class="p2" x="300" y="96" width="220" height="56"/>
+          <rect class="hole" x="330" y="66" width="160" height="60" rx="16"/>
+          <rect class="p" x="350" y="112" width="120" height="14"/>
+          <rect class="hole" x="340" y="40" width="8" height="28"/><rect class="hole" x="478" y="40" width="4" height="28"/>
+          <path class="h" d="M300 96 H520"/>
+          <polygon class="p2" points="306,96 314,88 322,96"/><polygon class="p2" points="498,96 506,88 514,96"/>
+          <text x="344" y="34" text-anchor="middle">fill</text><text x="480" y="34" text-anchor="middle">vent</text>
+          <text x="410" y="172" text-anchor="middle">two-part mould</text>
+        </svg>
+        <figcaption>Printed TPU is stiffer than tire rubber, so the mould casts 30–60A urethane for grip. A TPU tire is held by a snap lip or beadlock, because heat makes TPU grow and slip.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">TPU tire</li><li>TPU insert</li><li>mould: 2-piece</li><li>3-piece with core</li><li>radial segments</li><li>tread: slick · pins · blocks · chevrons · ribs · spikes · paddles</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Outside Ø</td><td class="num"><span class="sv" data-v="85" data-min="20" data-step="1">85</span></td><td>20–200</td></tr>
+          <tr><td>Width</td><td class="num"><span class="sv" data-v="35" data-min="8" data-step="0.5">35</span></td><td>8–80</td></tr>
+          <tr><td>Bead</td><td>from the rim</td><td>rim bead − 0–0.5</td></tr>
+          <tr><td>Tread layer</td><td class="num">1.2</td><td>0.84–3</td></tr>
+          <tr><td>Lug height / count</td><td class="num"><span class="sv" data-v="2" data-min="0.4" data-step="0.1">2</span> / 24</td><td>0–8 / 8–90, stagger on or off</td></tr>
+          <tr><td>Core (shown for the slicer)</td><td class="num">10 % gyroid</td><td>4–20 %</td></tr>
+          <tr><td>Mould wall / fill / vent</td><td class="num">3 / 6 / 2</td><td>2–6 / 4–10 / 1.5–3</td></tr>
+          <tr><td>Draft</td><td class="num">1.5°</td><td>0–5°</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Prints</strong>: TPU 95A with the axis vertical; mould halves split face down, with fill and vents at 45°.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-hub">
+    <header><h3>Hub</h3><span class="cmd">hub</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 520 150" role="img" aria-label="Four hubs: a hex hub with a pin slot, a D hub with a set screw, a servo spline hub and a flange hub.">
+          <polygon class="p" points="99,70 82,99.4 48,99.4 31,70 48,40.6 82,40.6"/><circle class="hole" cx="65" cy="70" r="10"/><rect class="h" x="41" y="66" width="48" height="8"/>
+          <circle class="p" cx="195" cy="70" r="34"/><g transform="translate(195,70) scale(0.9)"><path class="hole" d="M-8.94 -8 L8.94 -8 A12 12 0 1 1 -8.94 -8 Z"/></g><rect class="hole" x="191" y="36" width="8" height="24"/>
+          <circle class="p" cx="325" cy="70" r="34"/><g transform="translate(325,70)"><polygon class="hole" points="12,0 9,2.9 9.7,7.1 5.6,7.7 3.7,11.4 0,9.5 -3.7,11.4 -5.6,7.7 -9.7,7.1 -9,2.9 -12,0 -9,-2.9 -9.7,-7.1 -5.6,-7.7 -3.7,-11.4 0,-9.5 3.7,-11.4 5.6,-7.7 9.7,-7.1 9,-2.9"/></g>
+          <circle class="p" cx="455" cy="70" r="40"/><circle class="hole" cx="455" cy="70" r="10"/><g class="hole"><circle cx="479" cy="70" r="4"/><circle cx="431" cy="70" r="4"/><circle cx="455" cy="46" r="4"/><circle cx="455" cy="94" r="4"/></g>
+          <text x="65" y="134" text-anchor="middle">hex + pin slot</text><text x="195" y="134" text-anchor="middle">D + set screw</text><text x="325" y="134" text-anchor="middle">servo spline</text><text x="455" y="134" text-anchor="middle">flange</text>
+        </svg>
+        <figcaption>The hex's thickness sets the wheel offset. The pin slot is at least the pin diameter deep, so the wheel nut can't drive the hex into the bearing.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">printed hex</li><li>D + set screw</li><li>servo spline</li><li>flange</li><li>to bought hex wheels</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Hex across flats</td><td class="num"><span class="sv" data-v="12" data-min="4" data-step="0.5">12</span></td><td>4–24 (7, 12, 17 match bought wheels)</td></tr>
+          <tr><td>Thickness</td><td class="num"><span class="sv" data-v="6" data-min="3" data-step="0.5">6</span></td><td>3–15</td></tr>
+          <tr><td>Bore</td><td class="num">hex <span class="sv" data-v="6" data-min="3" data-step="0.5">6</span></td><td>any profile</td></tr>
+          <tr><td>Retention</td><td>snap pin</td><td>snap pin · printed nut · M4 nut</td></tr>
+          <tr><td>Pin slot</td><td class="num">2 × 10</td><td>1.5–4 × 5–20</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Prints</strong> flat with the axis vertical.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-track">
+    <header><h3>Track</h3><span class="cmd">track</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 560 190" role="img" aria-label="A track system from the side: a toothed sprocket, an idler with tensioner, four road wheels and the track running around them, with the pitch p.">
+          <path class="trk" d="M80 58 L480 58 A38 38 0 0 1 480 134 L80 134 A38 38 0 0 1 80 58 Z"/>
+          <g transform="translate(80,96)"><polygon class="p" points="32,0 25.1,6.7 27.7,16 18.4,18.4 16,27.7 6.7,25.1 0,32 -6.7,25.1 -16,27.7 -18.4,18.4 -27.7,16 -25.1,6.7 -32,0 -25.1,-6.7 -27.7,-16 -18.4,-18.4 -16,-27.7 -6.7,-25.1 0,-32 6.7,-25.1 16,-27.7 18.4,-18.4 27.7,-16 25.1,-6.7"/><circle class="hole" r="6"/></g>
+          <circle class="p" cx="480" cy="96" r="30"/><circle class="hole" cx="480" cy="96" r="5"/>
+          <g class="p2"><circle cx="170" cy="113" r="16"/><circle cx="245" cy="113" r="16"/><circle cx="320" cy="113" r="16"/><circle cx="395" cy="113" r="16"/></g>
+          <path class="d" d="M200 44 H222 M197 47 l6 -6 M219 47 l6 -6"/><text class="dt" x="211" y="38" text-anchor="middle">p</text>
+          <text x="282" y="88" text-anchor="middle">road wheels</text>
+          <text x="20" y="172">sprocket: PD = p / sin(180°/N)</text><text x="480" y="172" text-anchor="middle">idler + tensioner</text>
+        </svg>
+        <figcaption>Links are one component placed many times and pinned together. Sprocket pockets clear the link barrels by 0.5 mm, because 0.15 mm packed with dirt in the research.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">pinned links</li><li>snap links</li><li>one-piece TPU band</li><li>TPU pads</li><li>guide horns · grousers · dirt windows</li><li>sprocket · idler · road wheels · return rollers · tensioner</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Pitch</td><td class="num"><span class="sv" data-v="11" data-min="5" data-step="0.5">11</span></td><td>4–30</td></tr>
+          <tr><td>Width</td><td class="num"><span class="sv" data-v="40" data-min="10" data-step="1">40</span></td><td>10–150</td></tr>
+          <tr><td>Pin</td><td>1.75 filament</td><td>filament 1.75 / 2.85 · printed 3 · steel rod</td></tr>
+          <tr><td>Sprocket teeth</td><td class="num">12</td><td>8–30</td></tr>
+          <tr><td>Pocket clearance</td><td class="num">0.5</td><td>0.15–1</td></tr>
+          <tr><td>Road wheels / Ø</td><td class="num">5 / <span class="sv" data-v="30" data-min="10" data-step="1">30</span></td><td>2–10 / 10–100</td></tr>
+          <tr><td>Centre distance</td><td class="num"><span class="sv" data-v="200" data-min="50" data-step="1">200</span></td><td>sets link count and sag</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Prints</strong>: links flat with stepped-teardrop pin holes, tight at one end and loose at the other; sprockets and wheels flat.</p>
+      </div>
+    </div>
+  </article>
+</section>
+
+<!-- ===================== OmiChassis ===================== -->
+<section id="chassis" class="plugin" aria-labelledby="chs">
+  <div class="plugin-head"><h2 id="chs">OmiChassis</h2><span class="repo"><a href="https://github.com/omigamedev/omichassis">omigamedev/omichassis</a> · 8 commands</span></div>
+  <p class="note" style="max-width:80ch">Ball joints and links, arms, knuckles, shocks, steering, grid blocks and brackets. A corner's parts are in one plugin, so steering can set the knuckles' arm angle.</p>
+
+  <article class="part" id="p-ball">
+    <header><h3>Ball joint and link</h3><span class="cmd">balljoint</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 520 170" role="img" aria-label="A printed ball standing on its flat, a snap cup whose lip is narrower than the ball, and an adjustable link with a ball cup at each end.">
+          <rect class="p" x="72" y="40" width="16" height="40"/><path class="p2" d="M63.4 120 A26 26 0 1 1 96.6 120 Z"/><path class="o" d="M40 120 H120"/>
+          <text x="80" y="150" text-anchor="middle">ball on its flat</text>
+          <rect class="p" x="186" y="40" width="88" height="90" rx="6"/><circle class="hole" cx="230" cy="88" r="26"/><rect class="hole" x="218" y="40" width="24" height="30"/>
+          <rect class="hole" x="200" y="40" width="4" height="34"/><rect class="hole" x="256" y="40" width="4" height="34"/>
+          <text x="230" y="150" text-anchor="middle">snap cup: lip &lt; ball</text>
+          <rect class="p" x="330" y="82" width="150" height="12"/><path class="o" d="M385 82 V94 M395 82 V94 M405 82 V94 M415 82 V94 M425 82 V94"/>
+          <circle class="p" cx="330" cy="88" r="16"/><circle class="hole" cx="330" cy="88" r="8"/><circle class="p" cx="480" cy="88" r="16"/><circle class="hole" cx="480" cy="88" r="8"/>
+          <path class="d" d="M330 120 H480 M327 123 l6 -6 M477 123 l6 -6"/><text class="dt" x="405" y="134" text-anchor="middle">length</text>
+          <text x="405" y="158" text-anchor="middle">link, printed thread</text>
+        </svg>
+        <figcaption>Cups hold the ball with a lip smaller than the ball and slotted fingers, or a TPU liner. SolidCraft's ball joints let every link move in all three directions.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">printed ball stud</li><li class="def">snap cup with fingers</li><li>TPU-lined cup</li><li>print-in-place rod end</li><li>link / turnbuckle</li><li>bought pivot ball (adaptor)</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Ball Ø</td><td class="num"><span class="sv" data-v="6" data-min="4" data-step="0.5">6</span></td><td>4–16 (4.8 / 5.8 / 6.8 match bought balls)</td></tr>
+          <tr><td>Fingers</td><td class="num">4</td><td>3–6</td></tr>
+          <tr><td>Seat clearance</td><td class="num">+0.05</td><td>−0.15 to +0.2</td></tr>
+          <tr><td>Lip interference</td><td class="num">0.25 PETG · 0.5 TPU</td><td>0.1–0.8</td></tr>
+          <tr><td>Link length</td><td class="num"><span class="sv" data-v="50" data-min="15" data-step="1">50</span></td><td>15–250</td></tr>
+          <tr><td>Adjusting thread</td><td>printed M6</td><td>printed M5–M10 · M3 (adaptor)</td></tr>
+          <tr><td>Misalignment</td><td class="num">±15°</td><td>checked over the travel</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Prints</strong>: cups opening up; balls on a flat with a 45° cone.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-arm">
+    <header><h3>Arm (wishbone)</h3><span class="cmd">arm</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 520 200" role="img" aria-label="A lower A-arm from above: two inner bosses on the hinge-pin axis, an outer ball boss, three shock holes and the arm length.">
+          <path class="ax" d="M60 16 V184"/>
+          <polygon class="p" points="76,38 300,86 300,114 76,162"/><polygon class="hole" points="96,72 236,100 96,128"/>
+          <rect class="p" x="44" y="34" width="32" height="30" rx="6"/><rect class="p" x="44" y="136" width="32" height="30" rx="6"/>
+          <circle class="hole" cx="60" cy="49" r="6"/><circle class="hole" cx="60" cy="151" r="6"/>
+          <circle class="p" cx="310" cy="100" r="18"/><circle class="hole" cx="310" cy="100" r="9"/>
+          <g class="hole"><circle cx="170" cy="72" r="4"/><circle cx="196" cy="77" r="4"/><circle cx="222" cy="83" r="4"/></g>
+          <path class="d" d="M60 190 H310 M57 193 l6 -6 M307 193 l6 -6"/><text class="dt" x="185" y="184" text-anchor="middle">length</text>
+          <text x="70" y="12">hinge-pin axis: yaw, pitch</text><text x="336" y="104">ball or pin</text><text x="236" y="58">shock holes</text>
+        </svg>
+        <figcaption>Tilting the hinge-pin axis sets toe, anti-squat and kick-up, as RC inserts do. The reply gives instant centre, camber gain, roll-centre height and anti-squat.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">lower A-arm</li><li>upper A-arm</li><li>trailing arm</li><li>H-arm</li><li>outer: ball · hinge pin</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Length</td><td class="num"><span class="sv" data-v="70" data-min="20" data-step="1">70</span></td><td>20–250</td></tr>
+          <tr><td>Inner pivot spacing</td><td class="num"><span class="sv" data-v="30" data-min="10" data-step="1">30</span></td><td>10–120</td></tr>
+          <tr><td>Hinge pin Ø</td><td class="num"><span class="sv" data-v="4" data-min="3" data-step="0.5">4</span></td><td>2–8, printed or steel</td></tr>
+          <tr><td>Pin-axis yaw / pitch</td><td class="num">0° / 0°</td><td>±15° each</td></tr>
+          <tr><td>Shock holes</td><td class="num">3</td><td>1–6</td></tr>
+          <tr><td>Thickness</td><td class="num"><span class="sv" data-v="6" data-min="3" data-step="0.5">6</span></td><td>3–15, bosses ≥ 3 lines</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Prints</strong> flat, so bending stays in the layer plane. Hinge bores are teardrops or flat-roofed, in thick bosses, the spot where loaded printed arms fail.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-knuckle">
+    <header><h3>Knuckle</h3><span class="cmd">knuckle</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 540 212" role="img" aria-label="Front view: the kingpin axis tilted by KPI meets the ground inboard of the tire, giving scrub. Side view: the axis tilted back by caster meets the ground ahead of the contact patch, giving trail.">
+          <text x="20" y="14">front</text>
+          <path class="o" d="M20 190 H250"/><rect class="p2" x="170" y="40" width="40" height="150" rx="8"/>
+          <path class="ax" d="M128 24 L150 190"/><polygon class="p" points="118,60 150,60 160,150 128,150"/><rect class="p" x="152" y="100" width="40" height="10"/>
+          <path class="d" d="M150 202 H190 M147 205 l6 -6 M187 205 l6 -6"/><text class="dt" x="196" y="206">scrub</text><text class="dt" x="122" y="24" text-anchor="end">KPI</text>
+          <text x="300" y="14">side</text>
+          <path class="o" d="M300 190 H520"/><circle class="o" cx="410" cy="115" r="75"/>
+          <path class="ax" d="M434.4 24 L389.9 190"/><circle class="p" cx="410" cy="115" r="10"/>
+          <path class="d" d="M389.9 202 H410 M386.9 205 l6 -6 M407 205 l6 -6"/><text class="dt" x="416" y="206">trail</text><text class="dt" x="442" y="32">caster</text>
+        </svg>
+        <figcaption>The knuckle is defined by two kingpin points; caster, KPI, trail, scrub and the camber gained when steering follow from them. With RC-size caster, steering adds much more camber than KPI does.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">C-hub + steering block</li><li>ball-joint upright</li><li>crawler C + knuckle</li><li>rear hub carrier</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Caster</td><td class="num">10°</td><td>0–30°</td></tr>
+          <tr><td>KPI</td><td class="num">0°</td><td>0–15°</td></tr>
+          <tr><td>Steering arm length</td><td class="num"><span class="sv" data-v="15" data-min="5" data-step="0.5">15</span></td><td>5–50 (angle from Steering)</td></tr>
+          <tr><td>Stub</td><td>printed hex</td><td>printed hex · bearing seat</td></tr>
+          <tr><td>Wheel bearing</td><td>printed bushing</td><td>printed · bought (adaptor)</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Prints</strong> flat with the bearing axis vertical; kingpin holes as teardrops; 45° transitions at the steering-arm root.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-shock">
+    <header><h3>Shock absorber</h3><span class="cmd">shock</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 520 170" role="img" aria-label="A coil-over shock from the side: two eyes, the body, the cap, the shaft and a printed coil spring between two perches, with its length and stroke.">
+          <circle class="p" cx="40" cy="80" r="16"/><circle class="hole" cx="40" cy="80" r="6"/>
+          <rect class="p" x="56" y="64" width="190" height="32" rx="4"/><rect class="p2" x="246" y="66" width="12" height="28"/>
+          <rect class="p" x="258" y="76" width="170" height="8"/><circle class="p" cx="444" cy="80" r="16"/><circle class="hole" cx="444" cy="80" r="6"/>
+          <rect class="p2" x="108" y="48" width="8" height="64"/><rect class="p2" x="400" y="48" width="8" height="64"/>
+          <polyline class="spr" points="116,52 130.2,108 144.4,52 158.6,108 172.8,52 187,108 201.2,52 215.4,108 229.6,52 243.8,108 258,52 272.2,108 286.4,52 300.6,108 314.8,52 329,108 343.2,52 357.4,108 371.6,52 385.8,108 400,52"/>
+          <path class="d" d="M40 140 H444 M37 143 l6 -6 M441 143 l6 -6"/><text class="dt" x="242" y="134" text-anchor="middle">length, eye to eye</text>
+          <path class="d" d="M258 30 H382 M255 33 l6 -6 M379 33 l6 -6"/><text class="dt" x="320" y="24" text-anchor="middle">stroke</text>
+          <text x="242" y="162" text-anchor="middle">printed coil, diamond wire section</text>
+        </svg>
+        <figcaption>Stroke defaults to about 0.31 of the length, the ratio every real shock in the research shares. Body and shaft slide on a joint with travel limits, so the suspension stops where the shock does.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">coil-over, printed spring</li><li>TPU spring</li><li>friction</li><li>air</li><li>oil (bought seals, adaptor)</li><li>ends: ball cup · eye</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Length, eye to eye</td><td class="num"><span class="sv" data-v="95" data-min="30" data-step="1">95</span></td><td>30–200</td></tr>
+          <tr><td>Stroke</td><td>0.31 × length</td><td>0.2–0.4 × length</td></tr>
+          <tr><td>Body bore</td><td class="num"><span class="sv" data-v="12" data-min="6" data-step="0.5">12</span></td><td>6–30</td></tr>
+          <tr><td>Shaft Ø</td><td class="num"><span class="sv" data-v="4" data-min="3" data-step="0.5">4</span></td><td>2–10, printed or steel</td></tr>
+          <tr><td>Spring</td><td>PETG, 6 coils</td><td>3–15 coils, wire 1.2–4, PETG or TPU</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Prints</strong> with the axis vertical; the spring's diamond-shaped wire needs no support. Reply: installation ratio, wheel rate (k × ratio²) and ride frequency.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-steer">
+    <header><h3>Steering</h3><span class="cmd">steering</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 560 300" role="img" aria-label="Steering from above: front kingpins a distance w apart and wheelbase L. The textbook rule aims the arms at the rear axle and gives about 54 percent Ackermann; the solved arm angle beta is steeper and gives about 100 percent.">
+          <path class="d" d="M210 20 H350 M207 23 l6 -6 M347 23 l6 -6"/><text class="dt" x="280" y="14" text-anchor="middle">w</text>
+          <rect class="p2" x="200" y="34" width="20" height="52" rx="5"/><rect class="p2" x="340" y="34" width="20" height="52" rx="5"/>
+          <path class="h" d="M210 60 H350"/><path class="h" d="M210 266 H350"/>
+          <rect class="p2" x="200" y="240" width="20" height="52" rx="5"/><rect class="p2" x="340" y="240" width="20" height="52" rx="5"/>
+          <path class="h" d="M210 60 L280 266"/><path class="h" d="M210 60 V100"/>
+          <line class="arm" x1="210" y1="60" x2="232.5" y2="93.1"/><line class="arm" x1="350" y1="60" x2="327.5" y2="93.1"/><line class="arm" x1="232.5" y1="93.1" x2="327.5" y2="93.1"/>
+          <path class="d" d="M210 90 A30 30 0 0 0 226.9 84.8"/><text class="dt" x="196" y="114" text-anchor="end">β solved</text>
+          <rect class="b" x="262" y="120" width="36" height="24"/><path class="o" d="M280 120 V93.1"/><text x="280" y="162" text-anchor="middle">servo</text>
+          <text x="246" y="200" text-anchor="end">textbook rule</text>
+          <path class="d" d="M400 60 V266 M397 63 l6 -6 M397 269 l6 -6"/><text class="dt" x="408" y="168">L</text>
+          <text x="424" y="96">tie rod behind axle</text>
+          <text x="424" y="116">18.7° rule → 54 %</text><text x="424" y="134">27.6° fit → 87–110 %</text><text x="424" y="152">34.2° → 113 %</text>
+        </svg>
+        <figcaption>The textbook rule aims the steering arms at the rear axle and gives only about half of true Ackermann. The generator solves the arm angle for the percentage you ask for, then drives the linkage to confirm it. Figures are for a 1/10 buggy, w = 190, L = 280.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">direct servo</li><li>bellcrank + servo saver</li><li>rack and pinion</li><li>crawler drag link</li><li>tie rod behind · in front</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Wheelbase L</td><td class="num"><span class="sv" data-v="260" data-min="60" data-step="1">260</span></td><td>60–600</td></tr>
+          <tr><td>Kingpin distance w</td><td class="num"><span class="sv" data-v="160" data-min="40" data-step="1">160</span></td><td>40–400</td></tr>
+          <tr><td>Target Ackermann</td><td class="num">100 %</td><td>−50 to 150 % (0 = parallel)</td></tr>
+          <tr><td>Lock angle</td><td class="num">30°</td><td>10–45°</td></tr>
+          <tr><td>Arm length</td><td class="num"><span class="sv" data-v="15" data-min="5" data-step="0.5">15</span></td><td>5–50</td></tr>
+          <tr><td>Servo saver</td><td>printed flexure</td><td>none · flexure · TPU · bought spring</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Reply</strong>: solved arm angle, the outer-wheel curve, turning radius and % Ackermann over the whole lock.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-block">
+    <header><h3>Blocks</h3><span class="cmd">block</span></header>
+    <div class="spec">
+      <p class="note" style="max-width:80ch">The grid parts drawn <a href="#blocks">above</a>: beams, plates, connectors, pins, axles and spacers at pitch <span class="mono">p</span>.</p>
+      <h4>Variations</h4>
+      <ul class="chips"><li class="def">straight beam</li><li>L · T · angled beam</li><li>plate</li><li>angle connector</li><li>pin: friction · snap · axle-pin</li><li>axle: hex · cross</li><li>spacer</li></ul>
+      <h4>Parameters</h4>
+      <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+        <tr><td>Grid pitch</td><td class="num"><span class="sv" data-v="10" data-min="5" data-step="0.5">10</span></td><td>5–30, or the 8 mm toy grid</td></tr>
+        <tr><td>Hole Ø</td><td class="num"><span class="sv" data-v="4.8" data-min="2.5" data-step="0.1">4.8</span></td><td>2.5–10</td></tr>
+        <tr><td>Beam length</td><td class="num">9 holes</td><td>2–31 holes</td></tr>
+        <tr><td>Beam thickness</td><td class="num"><span class="sv" data-v="7" data-min="3" data-step="0.5">7</span></td><td>3–20</td></tr>
+        <tr><td>Plate size</td><td class="num">5 × 9 holes</td><td>up to the bed, 250 mm</td></tr>
+      </tbody></table></div>
+      <p class="note"><strong>Prints</strong>: beams and plates flat with holes vertical; pins lying down for bending strength.</p>
+    </div>
+  </article>
+
+  <article class="part" id="p-bracket">
+    <header><h3>Brackets</h3><span class="cmd">bracket</span></header>
+    <div class="spec">
+      <h4>Variations</h4>
+      <ul class="chips"><li class="def">L with 45° gusset</li><li>U / channel</li><li>gusset</li><li>tube clamp</li><li>body post</li><li>shock tower</li><li>bumper (TPU)</li></ul>
+      <h4>Parameters</h4>
+      <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+        <tr><td>Thickness</td><td class="num"><span class="sv" data-v="3" data-min="2" data-step="0.5">3</span></td><td>2–15 (≥ 1.5 × pin Ø)</td></tr>
+        <tr><td>Legs</td><td class="num">2 × 3 holes</td><td>1–20 holes each</td></tr>
+        <tr><td>Holes</td><td>grid</td><td>grid · custom · screws</td></tr>
+        <tr><td>Gusset</td><td>45°</td><td>none · 45°</td></tr>
+        <tr><td>Placement</td><td>free</td><td>free · on a picked face</td></tr>
+      </tbody></table></div>
+      <p class="note"><strong>Prints</strong> on its side with teardrop holes, or flat. Inside fillet at least half the thickness.</p>
+    </div>
+  </article>
+</section>
+
+<!-- ===================== OmiPower ===================== -->
+<section id="power" class="plugin" aria-labelledby="pwr">
+  <div class="plugin-head"><h2 id="pwr">OmiPower</h2><span class="repo"><a href="https://github.com/omigamedev/omipower">omigamedev/omipower</a> · 5 commands</span></div>
+  <p class="note" style="max-width:80ch">Battery holders, motor mounts, servo mounts and electronics trays: printed parts around bought electrical parts, sized from their drawings.</p>
+
+  <article class="part" id="p-battery">
+    <header><h3>Battery holder</h3><span class="cmd">battery</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 560 200" role="img" aria-label="Two AA cells side by side in series: a spring at one end, a plate at the other, and a bridge plate joining the cells; beside it, a contact plate in a slot T plus 0.1 wide with its tab leaving at the bottom.">
+          <rect class="p" x="20" y="24" width="320" height="136" rx="6"/>
+          <rect class="b" x="64" y="40" width="226" height="44" rx="8"/><rect class="b" x="290" y="54" width="8" height="16" rx="2"/>
+          <rect class="b" x="72" y="100" width="226" height="44" rx="8"/><rect class="b" x="64" y="114" width="8" height="16" rx="2"/>
+          <polyline class="spr" points="34,62 38,50 44,74 50,50 56,74 62,50 64,62"/>
+          <rect class="b" x="57" y="100" width="4" height="44"/><rect class="b" x="300" y="40" width="4" height="104"/>
+          <text x="180" y="66" text-anchor="middle">AA</text><text x="186" y="126" text-anchor="middle">AA</text>
+          <path class="d" d="M64 178 H298 M61 181 l6 -6 M295 181 l6 -6"/><text class="dt" x="181" y="172" text-anchor="middle">cell max + spring travel</text>
+          <rect class="p" x="400" y="30" width="70" height="130"/><rect class="hole" x="430" y="30" width="10" height="112"/>
+          <rect class="b" x="432" y="30" width="6" height="104"/><rect class="b" x="432" y="134" width="6" height="46"/>
+          <path class="d" d="M430 20 H440 M427 23 l6 -6 M437 23 l6 -6"/><text class="dt" x="435" y="14" text-anchor="middle">T + 0.1</text>
+          <text x="478" y="90">plate T</text><text x="446" y="190">tab or wire</text>
+        </svg>
+        <figcaption>Pockets come from the largest cell the standard allows, and springs must cover its length spread (1.0 mm for AA). Every contact (plate, spring, strip, screw, pin or wire) sits in a slot 0.1 mm wider than the metal.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">AA</li><li>AAA</li><li>C</li><li>D</li><li>9V</li><li>14500</li><li>CR123A</li><li>18650 flat · button · protected</li><li>21700</li><li>coin</li><li>in line · side by side · grid · hex</li><li>lid: none · slide · snap · screws</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Cells in series × parallel</td><td class="num">2 × 1</td><td>1–8 × 1–4</td></tr>
+          <tr><td>Contact type</td><td>spring + plate</td><td>plate · spring · leaf · strip · screw + nut · pin · wire</td></tr>
+          <tr><td>Plate W × H × T</td><td class="num">10 × 10 × 0.5</td><td>3–20 × 3–20 × 0.1–2</td></tr>
+          <tr><td>Spring OD / free / solid</td><td class="num">7 / 7 / 2</td><td>any, travel checked</td></tr>
+          <tr><td>Pin contact Ø × length</td><td class="num">1.5 × 8</td><td>0.5–4 × 3–20 (brass rod, nail)</td></tr>
+          <tr><td>Wire exit</td><td>end</td><td>end · side · bottom</td></tr>
+          <tr><td>Mounting</td><td>grid pins</td><td>grid · tabs · strap slots</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Prints</strong> open side up with contact slots vertical. Above about 3 A per cell, springs heat up, so it switches to a pack frame for welded strip. 9V snap studs sit 12.7 mm apart.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-motor">
+    <header><h3>Motor mount</h3><span class="cmd">motor-mount</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 520 180" role="img" aria-label="A face plate with a slotted boss hole and two slotted M3 holes for an RS-540 and four grid holes; beside it a split clamp around a 130-size can.">
+          <rect class="p" x="30" y="20" width="210" height="140" rx="8"/>
+          <rect class="hole" x="101" y="64" width="68" height="52" rx="26"/>
+          <rect class="hole" x="60" y="84" width="28" height="12" rx="6"/><rect class="hole" x="182" y="84" width="28" height="12" rx="6"/>
+          <g class="hole"><circle cx="48" cy="38" r="6"/><circle cx="222" cy="38" r="6"/><circle cx="48" cy="142" r="6"/><circle cx="222" cy="142" r="6"/></g>
+          <text class="dt" x="135" y="146" text-anchor="middle">mesh slot</text>
+          <text x="135" y="176" text-anchor="middle">face plate: 2 × M3 at 25 (RS-540)</text>
+          <rect class="p" x="330" y="140" width="120" height="12"/>
+          <circle class="p" cx="390" cy="88" r="58"/><circle class="b" cx="390" cy="88" r="46"/>
+          <rect class="p" x="366" y="16" width="20" height="18"/><rect class="p" x="394" y="16" width="20" height="18"/><rect class="hole" x="386" y="26" width="8" height="10"/>
+          <path class="o" d="M366 25 H414"/>
+          <text x="390" y="176" text-anchor="middle">clamp for 130–280 cans</text>
+        </svg>
+        <figcaption>The slots let the motor slide along the line to the gear by at least m·Δz/2, so every pinion in the range meshes. Screw length is checked against the motor's maximum thread depth.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">face plate</li><li>clamp</li><li>L-bracket</li><li>gearmotor: N20 · 25D · 37D · TT</li><li>brushless X</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Motor</td><td>RS-540</td><td>130 · 180 · 280 · 380 · 445 · 540 · 550 · 775 · N20 · 25D · 37D · TT · brushless · custom pattern</td></tr>
+          <tr><td>Plate thickness</td><td class="num">4</td><td>2–10, screw depth checked</td></tr>
+          <tr><td>Mesh slot</td><td class="num">4</td><td>from module and pinion range</td></tr>
+          <tr><td>Mounting</td><td>grid</td><td>grid · chassis holes</td></tr>
+          <tr><td>Vent clearance</td><td>on</td><td>on · off</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Prints</strong> flat in PETG, ASA or PC: motors run up to 77 °C, above PLA's softening point.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-servo">
+    <header><h3>Servo mount</h3><span class="cmd">servo-mount</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 520 172" role="img" aria-label="A standard servo held by its ears on two printed posts on a base plate, and a printed horn with a spline and three holes.">
+          <rect class="p" x="40" y="136" width="300" height="12"/>
+          <rect class="p" x="70" y="72" width="26" height="64"/><rect class="p" x="284" y="72" width="26" height="64"/>
+          <rect class="b" x="96" y="50" width="188" height="86" rx="4"/><rect class="b" x="70" y="64" width="26" height="8"/><rect class="b" x="284" y="64" width="26" height="8"/>
+          <circle class="b" cx="140" cy="42" r="10"/>
+          <path class="d" d="M83 20 H297 M80 23 l6 -6 M294 23 l6 -6"/><text class="dt" x="190" y="14" text-anchor="middle">ear holes 49.5 × 10</text>
+          <text x="190" y="166" text-anchor="middle">sized from the class or a picked servo model</text>
+          <rect class="p" x="430" y="74" width="70" height="12" rx="6"/><circle class="p" cx="430" cy="80" r="16"/>
+          <g transform="translate(430,80) scale(0.8)"><polygon class="hole" points="12,0 9,2.9 9.7,7.1 5.6,7.7 3.7,11.4 0,9.5 -3.7,11.4 -5.6,7.7 -9.7,7.1 -9,2.9 -12,0 -9,-2.9 -9.7,-7.1 -5.6,-7.7 -3.7,-11.4 0,-9.5 3.7,-11.4 5.6,-7.7 9.7,-7.1 9,-2.9"/></g>
+          <g class="hole"><circle cx="460" cy="80" r="3"/><circle cx="474" cy="80" r="3"/><circle cx="488" cy="80" r="3"/></g>
+          <text x="450" y="122" text-anchor="middle">printed horn</text><text x="450" y="138" text-anchor="middle">or adaptor plate</text>
+        </svg>
+        <figcaption>Pick a servo model inserted by the servo-assets plugin and the mount is sized from its body; otherwise choose a class.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">ear mount</li><li>clamp</li><li>L</li><li>low profile</li><li>horn: printed spline · plate for a bought horn</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Servo</td><td>standard</td><td>micro · mini · standard · low profile · picked model</td></tr>
+          <tr><td>Ear holes</td><td class="num">49.5 × 10</td><td>from the class or the model</td></tr>
+          <tr><td>Fixing</td><td>printed pins</td><td>printed pins · screws</td></tr>
+          <tr><td>Horn spline</td><td>25T Ø6.0</td><td>15T · 21T · 23T · 24T · 25T, with calibration</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Prints</strong> flat. A printed 24–25 tooth spline under 6 mm is marginal on a 0.4 nozzle, so it asks for a calibration value.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-tray">
+    <header><h3>Trays and boxes</h3><span class="cmd">tray</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 520 150" role="img" aria-label="A LiPo tray with side rails, two strap slots and a lead notch, holding a 2S pack, and an ESC box with a wire slot.">
+          <rect class="p" x="30" y="96" width="330" height="14"/><rect class="p" x="30" y="50" width="10" height="46"/><rect class="p" x="350" y="50" width="10" height="46"/>
+          <rect class="b" x="44" y="50" width="302" height="46" rx="4"/>
+          <rect class="hole" x="120" y="98" width="24" height="10"/><rect class="hole" x="244" y="98" width="24" height="10"/><rect class="hole" x="350" y="60" width="10" height="16"/>
+          <path class="d" d="M44 36 H346 M41 39 l6 -6 M343 39 l6 -6"/><text class="dt" x="195" y="30" text-anchor="middle">2S pack 139 × 47 × 25.1 + 0.5</text>
+          <text x="195" y="134" text-anchor="middle">strap slots, lead notch</text>
+          <rect class="p" x="400" y="46" width="90" height="64" rx="6"/><rect class="hole" x="410" y="56" width="70" height="44"/><rect class="hole" x="480" y="70" width="10" height="12"/>
+          <text x="445" y="134" text-anchor="middle">ESC box</text>
+        </svg>
+        <figcaption>Trays fit standard, shorty and low-profile 2S packs and NiMH sticks, with a notch for the leads.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">LiPo tray</li><li>ESC / receiver box</li><li>switch mount</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Pack</td><td>2S standard</td><td>standard · shorty · low profile · NiMH stick · custom</td></tr>
+          <tr><td>Clearance</td><td class="num">0.5</td><td>0.2–2</td></tr>
+          <tr><td>Strap slots</td><td class="num">2 × 20</td><td>0–4 slots</td></tr>
+          <tr><td>Lead notch</td><td>end</td><td>end · side</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Prints</strong> flat. Replies carry the LiPo storage and charging limits.</p>
+      </div>
+    </div>
+  </article>
+</section>
+
+<!-- ===================== OmiPrint ===================== -->
+<section id="print" class="plugin" aria-labelledby="prt">
+  <div class="plugin-head"><h2 id="prt">OmiPrint</h2><span class="repo"><a href="https://github.com/omigamedev/omiprint">omigamedev/omiprint</a> · 5 commands</span></div>
+  <p class="note" style="max-width:80ch">The printer profile with its coupons, the print check, fastener holes and splitting. They work on any body in SolidCraft, not only Omi parts.</p>
+
+  <article class="part" id="p-check">
+    <header><h3>Print check</h3><span class="cmd">print-check</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 600 212" role="img" aria-label="Before: a part with an unanchored shelf, a round horizontal hole and a downward fillet, all needing support. After: a 45 degree gusset, a truncated teardrop hole and a chamfer, which print without support.">
+          <text class="wt" x="130" y="22" text-anchor="middle">before: 3 problems</text>
+          <path class="p" d="M30 140 H230 V160 A16 16 0 0 1 214 176 H30 Z"/><rect class="p" x="30" y="40" width="50" height="100"/><rect class="p" x="80" y="40" width="130" height="28"/>
+          <circle class="hole" cx="55" cy="100" r="12"/>
+          <path class="warn" d="M80 68 H210"/><path class="warn" d="M43 100 A12 12 0 0 1 67 100"/><path class="warn" d="M230 160 A16 16 0 0 1 214 176"/>
+          <text class="wt" x="145" y="86" text-anchor="middle">shelf: no anchor</text><text class="wt" x="150" y="112" text-anchor="middle">hole roof 90°</text><text class="wt" x="230" y="198" text-anchor="end">downward fillet</text>
+          <text class="okt" x="450" y="22" text-anchor="middle">after: prints without support</text>
+          <path class="p" d="M350 140 H550 V164 L538 176 H350 Z"/><rect class="p" x="350" y="40" width="50" height="100"/>
+          <polygon class="p" points="400,40 530,40 530,68 458,140 400,140"/>
+          <path class="hole" d="M366.51 91.51 L370.03 88 L379.97 88 L383.49 91.51 A12 12 0 1 1 366.51 91.51 Z"/>
+          <path class="ok" d="M366.51 91.51 L370.03 88 L379.97 88 L383.49 91.51"/><path class="ok" d="M530 68 L458 140"/><path class="ok" d="M550 164 L538 176"/>
+          <text class="okt" x="375" y="130" text-anchor="middle">teardrop</text><text class="okt" x="500" y="118">45° gusset</text><text class="okt" x="550" y="198" text-anchor="end">chamfer</text>
+        </svg>
+        <figcaption>The check reads every face and flags faces past the overhang limit, unanchored or long bridges, horizontal holes and downward fillets. For an Omi part each fix is an input change you can apply in one click; for any other body it is advice.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Passes</h4>
+        <ul class="chips"><li>faces vs overhang limit</li><li>bridges: anchored, ≤ 5 mm</li><li>slices at layer height</li><li>thin walls and gaps</li><li>orientation search</li></ul>
+        <h4>Inputs</h4>
+        <div class="tw"><table><thead><tr><th>Input</th><th>Default</th><th>Options</th></tr></thead><tbody>
+          <tr><td>Bodies</td><td>all visible</td><td>pick bodies or components</td></tr>
+          <tr><td>Build direction</td><td>as marked</td><td>as marked · current Z · find the best</td></tr>
+          <tr><td>Limits</td><td>from the printer profile</td><td>override any</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Report</strong>: each problem with its place, its value against the limit ("62° from vertical, limit 46°"), its area and ranked fixes: rotate, chamfer that edge, teardrop that hole, add a bridge layer, split here. The orientation search weighs strength too, so it never stands an arm upright.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-printer">
+    <header><h3>Printer and coupons</h3><span class="cmd">printer</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 540 150" role="img" aria-label="Three calibration coupons: an overhang fan from 35 to 75 degrees, a bridge ladder from 5 to 20 millimetres and a hole ladder.">
+          <path class="o" d="M40 120 H180"/>
+          <path class="o" d="M95 120 L140.9 54.5 M95 120 L151.6 63.4 M95 120 L164.3 80 M95 120 L172.3 99.3"/>
+          <text x="140" y="48" text-anchor="middle">35°</text><text x="160" y="60">45°</text><text x="170" y="78">60°</text><text x="178" y="100">75°</text>
+          <text x="95" y="142" text-anchor="middle">overhang fan</text>
+          <g class="p"><rect x="210" y="70" width="8" height="50"/><rect x="233" y="70" width="8" height="50"/><rect x="255" y="70" width="8" height="50"/><rect x="293" y="70" width="8" height="50"/><rect x="315" y="70" width="8" height="50"/><rect x="368" y="70" width="8" height="50"/><rect x="390" y="70" width="8" height="50"/><rect x="458" y="70" width="8" height="50"/></g>
+          <g class="p2"><rect x="218" y="70" width="15" height="5"/><rect x="263" y="70" width="30" height="5"/><rect x="323" y="70" width="45" height="5"/><rect x="398" y="70" width="60" height="5"/></g>
+          <text x="225" y="62" text-anchor="middle">5</text><text x="278" y="62" text-anchor="middle">10</text><text x="345" y="62" text-anchor="middle">15</text><text x="428" y="62" text-anchor="middle">20</text>
+          <text x="338" y="142" text-anchor="middle">bridge ladder (mm)</text>
+          <g class="hole"><circle cx="505" cy="50" r="4"/><circle cx="505" cy="68" r="5"/><circle cx="505" cy="88" r="6"/><circle cx="505" cy="110" r="7"/></g>
+          <text x="505" y="142" text-anchor="middle">holes</text>
+        </svg>
+        <figcaption>Coupons replace guesses: what prints well on your P2S becomes the profile every part reads.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Coupons</h4>
+        <ul class="chips"><li>hole ladder</li><li>press-fit ladder, 0.05 steps</li><li>overhang fan 35–75°</li><li>bridge ladder 5–20 mm</li><li>hinge-gap card</li><li>gear-module ladder 0.6–1.25</li><li>printed-spring card</li></ul>
+        <p class="note">The profile is stored as design parameters (<code>print_*</code>) and remembered for your next design. The table under <a href="#globals">Two settings every part reads</a> shows the P2S defaults.</p>
+      </div>
+    </div>
+  </article>
+  <article class="part" id="p-fastener">
+    <header><h3>Fastener holes</h3><span class="cmd">fastener</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 700 252" role="img" aria-label="Section through a 12 mm plate as printed, bed at the bottom, with five M3 holes: a counterbore opening on the bed, closed by two bridge layers; a heat-set insert pocket; a nut trap with its screw hole; a 90 degree countersink; and a truncated teardrop for a horizontal hole. Below, the bridge layers one by one: a slot, a square, then an octagon.">
+          <text class="tb" x="70" y="24" text-anchor="middle">counterbore</text>
+          <text class="tb" x="210" y="24" text-anchor="middle">heat-set insert</text>
+          <text class="tb" x="350" y="24" text-anchor="middle">nut trap</text>
+          <text class="tb" x="490" y="24" text-anchor="middle">countersink</text>
+          <text class="tb" x="630" y="24" text-anchor="middle">teardrop</text>
+          <text class="dt" x="70" y="44" text-anchor="middle">Ø6.5 × 3.5</text>
+          <text class="dt" x="210" y="44" text-anchor="middle">Ø4.2 × 6.7</text>
+          <text class="dt" x="350" y="44" text-anchor="middle">AF 5.7 × 2.7</text>
+          <text class="dt" x="490" y="44" text-anchor="middle">Ø6.6 at 90°</text>
+          <text class="dt" x="630" y="44" text-anchor="middle">Ø5, flat 0.83 R</text>
+          <rect class="p" x="10" y="60" width="680" height="96"/>
+          <path class="hole" d="M56.4 60 V128 H44 V156 H96 V128 H83.6 V60 Z"/>
+          <rect class="p2" x="44" y="124.8" width="12.4" height="3.2"/><rect class="p2" x="83.6" y="124.8" width="12.4" height="3.2"/>
+          <text x="100" y="130">2 bridge layers</text>
+          <rect class="hole" x="193.2" y="60" width="33.6" height="53.6"/>
+          <rect class="b" x="191.6" y="60" width="36.8" height="45.6"/>
+          <rect class="hole" x="198" y="60" width="24" height="45.6"/>
+          <path class="o" d="M191.6 68 l6 4 M191.6 80 l6 4 M191.6 92 l6 4 M228.4 68 l-6 4 M228.4 80 l-6 4 M228.4 92 l-6 4"/>
+          <path class="hole" d="M327.2 60 V81.6 H336.4 V153.6 L334 156 H366 L363.6 153.6 V81.6 H372.8 V60 Z"/>
+          <rect class="b" x="328" y="62.4" width="44" height="19.2"/>
+          <rect class="hole" x="338" y="62.4" width="24" height="19.2"/>
+          <path class="hole" d="M463.6 60 L476.4 72.8 V156 H503.6 V72.8 L516.4 60 Z"/>
+          <path class="hole" d="M615.86 93.86 L621.72 88 H638.28 L644.14 93.86 A20 20 0 1 1 615.86 93.86 Z"/>
+          <path class="d" d="M622 108 H638 M630 100 V116"/>
+          <path class="bed" d="M4 156 H696"/>
+          <text x="696" y="172" text-anchor="end">bed</text>
+          <rect class="p" x="16" y="194" width="36" height="36"/>
+          <circle class="hole" cx="34" cy="212" r="15"/>
+          <g transform="translate(34 212) rotate(45)"><path class="p2" d="M-12.78 -7.85 A15 15 0 0 1 12.78 -7.85 Z M-12.78 7.85 A15 15 0 0 0 12.78 7.85 Z"/></g>
+          <rect class="p" x="72" y="194" width="36" height="36"/>
+          <circle class="p2" cx="90" cy="212" r="15"/>
+          <g transform="translate(90 212) rotate(45)"><rect class="hole" x="-7.85" y="-7.85" width="15.7" height="15.7"/></g>
+          <rect class="p" x="128" y="194" width="36" height="36"/>
+          <polygon class="hole" points="153.85,215.25 149.25,219.85 142.75,219.85 138.15,215.25 138.15,208.75 142.75,204.15 149.25,204.15 153.85,208.75"/>
+          <text x="34" y="246" text-anchor="middle">slot</text><text x="90" y="246" text-anchor="middle">square</text><text x="146" y="246" text-anchor="middle">octagon</text>
+          <text x="178" y="216">the counterbore's bridge layers, seen from below</text>
+        </svg>
+        <figcaption>M3 holes in a 12 mm plate, drawn as printed: bed at the bottom, each hole cut through its axis. The counterbore opens on the bed, so its screw hole hangs over a void: two bridge layers close it, a slot and then a square, before the hole goes on as an octagon. The countersink's 45° flanks and the teardrop's 45° roof stay within the overhang limit.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">clearance (ISO 273)</li><li>counterbore</li><li>countersink 90° · 82°</li><li>heat-set insert</li><li>nut trap · side slot</li><li>self-tapping pilot</li><li>printed thread, M6 and up</li><li>slot</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Size</td><td class="num">M3</td><td>M2 · M2.5 · M3 · M4 · M5 · M6</td></tr>
+          <tr><td>Fit (ISO 273)</td><td>normal</td><td>close · normal · loose</td></tr>
+          <tr><td>Head</td><td>ISO 4762 socket</td><td>socket · button · pan · countersunk</td></tr>
+          <tr><td>Insert</td><td>M3 × 5.7</td><td>M2 × 3 to M6 × 12.7, short sizes, custom</td></tr>
+          <tr><td>Nut</td><td>ISO 4032 hex</td><td>hex · thin · nylon-insert · square; from the face or a side slot</td></tr>
+          <tr><td>Self-tapping pilot</td><td>0.80 × d (PLA)</td><td>PETG 0.75 · ASA 0.78 · ABS 0.80</td></tr>
+          <tr><td>Entry bevel</td><td class="num">0.4 × 45°</td><td>0–1</td></tr>
+          <tr><td>Bridge layers over a void</td><td>2</td><td>0 · 1 sacrificial · 2 · 2 + 2</td></tr>
+          <tr><td>Hole compensation</td><td class="num">0.2</td><td>0–0.3, from the printer profile</td></tr>
+          <tr><td>Pattern</td><td>single</td><td>single · grid · circle · rectangle</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Reply</strong>: the hardware to buy, the iron temperature for inserts (PLA 225–240 °C, PETG 245 °C) and the torque each joint holds: an M3 insert 3–4 N·m, an M3 screw straight into PLA about 1 N·m. A side slot's ceiling bridges 5.8 mm for M3, so it warns but prints with full cooling.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-split">
+    <header><h3>Split to fit the bed</h3><span class="cmd">split</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 640 250" role="img" aria-label="A 320 millimetre chassis plate is longer than the 250 millimetre usable bed, so it is cut between two mounting holes. Plates join with a dovetail jigsaw edge, printed flat. Thicker parts join with separate pins: each half stands on its cut face with vertical pin holes, and the pins print lying down.">
+          <text class="dt" x="20" y="32">bed: 250 mm usable</text>
+          <rect class="h" x="20" y="40" width="437.5" height="60"/>
+          <rect class="p" x="20" y="50" width="560" height="40" rx="3"/>
+          <g class="hole"><circle cx="45" cy="70" r="4"/><circle cx="80" cy="70" r="4"/><circle cx="115" cy="70" r="4"/><circle cx="150" cy="70" r="4"/><circle cx="185" cy="70" r="4"/><circle cx="220" cy="70" r="4"/><circle cx="255" cy="70" r="4"/><circle cx="290" cy="70" r="4"/><circle cx="325" cy="70" r="4"/><circle cx="360" cy="70" r="4"/><circle cx="395" cy="70" r="4"/><circle cx="430" cy="70" r="4"/><circle cx="465" cy="70" r="4"/><circle cx="500" cy="70" r="4"/><circle cx="535" cy="70" r="4"/></g>
+          <path class="ax" d="M307.5 36 V118"/>
+          <path class="d" d="M20 112 H580 M17 115 l6 -6 M577 115 l6 -6"/>
+          <text class="dt" x="160" y="126" text-anchor="middle">320 mm</text>
+          <text class="dt" x="313" y="126">cut</text>
+          <text class="tb" x="165" y="152" text-anchor="middle">plates: jigsaw edge</text>
+          <path class="p" d="M30 160 H170 V186 L192 180 V210 L170 204 V230 H30 Z"/>
+          <path class="p" d="M178 160 H300 V230 H178 V204 L200 210 V180 L178 186 Z"/>
+          <text class="tb" x="95" y="200" text-anchor="middle">A1</text><text class="tb" x="245" y="200" text-anchor="middle">A2</text>
+          <text class="tb" x="450" y="152" text-anchor="middle">blocks: separate pins</text>
+          <rect class="p" x="350" y="168" width="90" height="64"/>
+          <rect class="p" x="460" y="168" width="90" height="64"/>
+          <path class="hole" d="M365 232 V209 L370 204 L375 209 V232 Z M415 232 V209 L420 204 L425 209 V232 Z M475 232 V209 L480 204 L485 209 V232 Z M525 232 V209 L530 204 L535 209 V232 Z"/>
+          <text class="tb" x="395" y="190" text-anchor="middle">B1</text><text class="tb" x="505" y="190" text-anchor="middle">B2</text>
+          <rect class="p2" x="568" y="204" width="56" height="10" rx="3"/><rect class="p2" x="568" y="220" width="56" height="10" rx="3"/>
+          <text x="596" y="196" text-anchor="middle">pins lie down</text>
+          <path class="bed" d="M340 232 H632"/>
+          <text x="450" y="247" text-anchor="middle">each half stands on its cut face</text>
+        </svg>
+        <figcaption>A 320 mm chassis plate is longer than the P2S's 250 mm, so the cut falls between two mounting holes, away from mid-span. Plates join with a jigsaw edge printed flat. Thicker parts take separate pins: each half stands on its cut face, so its pin holes print vertical and round, ending in a 45° cone, and the pins print lying down.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Modes</h4>
+        <ul class="chips"><li class="def">fit the bed (automatic)</li><li>up to 6 planes</li><li>grid, for plates</li></ul>
+        <h4>Joints</h4>
+        <ul class="chips"><li class="def">printed dowels</li><li>steel dowels</li><li>filament pins Ø1.75</li><li>integral key</li><li>sliding dovetail</li><li>jigsaw or dovetail edge</li><li>screwed lap or splice plate</li><li>magnets</li><li>butt and glue</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Bed envelope</td><td class="num">250</td><td>from the printer profile</td></tr>
+          <tr><td>Dowel Ø</td><td class="num">5</td><td>4–8</td></tr>
+          <tr><td>Engagement each side</td><td>1.5 × Ø</td><td>1–3 × Ø</td></tr>
+          <tr><td>Connectors per section</td><td class="num">2</td><td>2–8, about 10 × Ø apart</td></tr>
+          <tr><td>Clearance on Ø</td><td class="num">+0.2</td><td>0–0.4; steel press −0.1–0</td></tr>
+          <tr><td>Cut-edge chamfer</td><td class="num">0.5 × 45°</td><td>0–1</td></tr>
+          <tr><td>No-cut zones</td><td>none</td><td>picked faces or bodies: bearing seats, bosses, hinge lines</td></tr>
+          <tr><td>Piece labels</td><td>A1 ↔ A2</td><td>on · off</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Search</strong>: candidate planes scored on piece count, bed use, seam visibility, symmetry and the overhang left in each piece, with a beam search; every piece is then checked in its new orientation. <strong>Reply</strong>: the pieces with their print faces, and a glue for the material: CA, epoxy or acetone for PLA; CA or epoxy for PETG; an acetone weld or CA for ASA.</p>
+      </div>
+    </div>
+  </article>
+</section>
+
+<!-- ===================== OmiMold ===================== -->
+<section id="mold" class="plugin" aria-labelledby="mld">
+  <div class="plugin-head"><h2 id="mld">OmiMold</h2><span class="repo"><a href="https://github.com/omigamedev/omimold">omigamedev/omimold</a> · 5 commands</span></div>
+  <p class="note" style="max-width:80ch">Molds for casting resin and rubber: rigid molds printed to cast into directly, or a box to pour silicone round a printed master. They work on any body: an Omi part, a tire from OmiWheels, or your own.</p>
+
+  <article class="part" id="p-mold">
+    <header><h3>Two-part mold</h3><span class="cmd">mold</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 640 250" role="img" aria-label="Section through a two-part printed mold. The parting plane runs along the part's silhouette. Cone keys align the halves and M3 bolts clamp them. Resin enters through a funnel and sprue and fills from the lowest point through a runner; a vent at the part's high point lets the air out. The upper half pulls up and the lower half down.">
+          <path class="d" d="M330 46 V22"/><polygon class="ar" points="326,24 334,24 330,16"/>
+          <text x="338" y="28">upper half pulls up</text>
+          <text x="500" y="30" text-anchor="middle">sprue Ø10</text>
+          <rect class="p" x="80" y="50" width="480" height="80"/>
+          <rect class="p2" x="80" y="130" width="480" height="80"/>
+          <path class="tpu" d="M180 130 C180 104 228 98 262 100 L300 82 L338 100 C372 98 430 104 430 130 C430 158 378 165 305 165 C232 165 180 158 180 130 Z"/>
+          <polygon class="tpu" points="484,50 516,50 505,62 495,62"/>
+          <rect class="tpu" x="495" y="62" width="10" height="110"/>
+          <rect class="tpu" x="300" y="162" width="205" height="10"/>
+          <rect class="tpu" x="298.5" y="50" width="3" height="32"/>
+          <text x="306" y="70">vent Ø1.5</text>
+          <polygon class="p2" points="140,130 160,130 150,116"/><polygon class="p2" points="460,130 480,130 470,116"/>
+          <text x="150" y="110" text-anchor="middle">cone key</text>
+          <path class="ax" d="M60 130 H580"/>
+          <text class="dt" x="58" y="126" text-anchor="end">parting</text>
+          <path class="h" d="M95 44 V216 M545 44 V216"/>
+          <rect class="b" x="88" y="42" width="14" height="8"/><rect class="b" x="538" y="42" width="14" height="8"/>
+          <rect class="b" x="88" y="210" width="14" height="6"/><rect class="b" x="538" y="210" width="14" height="6"/>
+          <text x="95" y="232" text-anchor="middle">M3 bolt</text>
+          <text x="402" y="192" text-anchor="middle">fills from the lowest point</text>
+          <path class="d" d="M330 214 V236"/><polygon class="ar" points="326,234 334,234 330,242"/>
+          <text x="338" y="238">lower half pulls down</text>
+        </svg>
+        <figcaption>Section through a two-part mold, with the resin shown where it flows. The parting plane runs along the part's silhouette, so neither half has an undercut along its pull, and each half prints parting face up without support. Resin enters at the lowest point through the sprue and runner, and air leaves through a vent at every high point.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">2 pieces</li><li>3 or 4 pieces</li><li>cone · hemisphere · rim keys</li><li>bottom or top fill</li><li>bolts · clamps</li><li>cast-in nut, insert or hex hub</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Pull direction</td><td>automatic</td><td>least undercut · X · Y · Z · a picked axis</td></tr>
+          <tr><td>Parting</td><td>at the silhouette</td><td>offset · a picked plane</td></tr>
+          <tr><td>Wall round the cavity</td><td class="num">6</td><td>3–20</td></tr>
+          <tr><td>Keys</td><td>4 cones</td><td>3–8; clearance 0.1–0.3</td></tr>
+          <tr><td>Sprue</td><td class="num">Ø10 × 40</td><td>Ø6–20, 30–50 long, with a funnel</td></tr>
+          <tr><td>Vents</td><td class="num">Ø1.5</td><td>Ø1–3, at every high point</td></tr>
+          <tr><td>Clamping</td><td>M3, every 40</td><td>M3 · M4 · clamps · none</td></tr>
+          <tr><td>Material</td><td>VytaFlex 30</td><td>the material table, or custom</td></tr>
+          <tr><td>Shrink compensation</td><td>from the material</td><td>% per step, through each mold</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Reply</strong>: cavity and total volume, and the mass to mix with parts A and B by weight and by volume. <strong>Warns</strong>: no heat cure in a PLA mold (PLA bends at about 54 °C), PETG or ASA molds for urethane plastics, thin sections for resins that heat up as they cure.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-moldbox">
+    <header><h3>Mold box for silicone</h3><span class="cmd">mold-box</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 600 220" role="img" aria-label="A one-part mold box in section: walls and a base, a printed master standing on a standoff, a pour spout from the master's top to the surface, and silicone covering the master by 13 millimetres.">
+          <text x="300" y="20" text-anchor="middle">box walls: printed, or laser-cut with OmiLaser</text>
+          <rect class="sil" x="162" y="50" width="276" height="128"/>
+          <rect class="p" x="150" y="30" width="12" height="160"/>
+          <rect class="p" x="438" y="30" width="12" height="160"/>
+          <rect class="p" x="150" y="178" width="300" height="12"/>
+          <rect class="p2" x="292" y="166" width="16" height="12"/>
+          <path class="p2" d="M230 166 C230 122 262 100 300 100 C338 100 370 122 370 166 Z"/>
+          <rect class="p2" x="296" y="50" width="8" height="50"/>
+          <path class="h" d="M192 100 H296"/>
+          <path class="d" d="M196 50 V100 M190 50 H202 M190 100 H202"/>
+          <text class="dt" x="204" y="80">13 mm</text>
+          <text x="312" y="64">pour spout</text>
+          <text x="196" y="150" text-anchor="middle">silicone</text>
+          <text x="300" y="145" text-anchor="middle">master</text>
+          <text x="300" y="206" text-anchor="middle">base and standoff</text>
+        </svg>
+        <figcaption>A one-part mold box: the printed master stands on a standoff, its pour spout runs up to the top, and silicone covers it by 13 mm. A two-part box adds a parting board with keys. The walls can come from OmiLaser's box.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">one-part</li><li>two-part with keys</li><li>cut (zipper) mold</li><li>printed or laser-cut walls</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Silicone over the top</td><td class="num">13</td><td>10–19</td></tr>
+          <tr><td>Silicone round the sides</td><td class="num">13</td><td>10–25</td></tr>
+          <tr><td>Keys (two-part)</td><td class="num">4</td><td>3–8</td></tr>
+          <tr><td>Zipper cut depth</td><td class="num">3</td><td>up to 4, two rows</td></tr>
+          <tr><td>Walls</td><td>printed</td><td>printed · laser-cut sheet</td></tr>
+          <tr><td>Material</td><td>Mold Star 15 Slow</td><td>the silicones in the table, or custom</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Reply</strong>: silicone volume and mass, mix ratio, vacuum degassing at 29 inHg, and Ease Release 200 between the halves. Seal an FDM master with XTC-3D or a clear coat, and test a patch: platinum silicone can fail to cure against some prints.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-ringmold">
+    <header><h3>Ring mold for tires</h3><span class="cmd">ring-mold</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 600 230" role="img" aria-label="Left, a tire ring mold from above: an outer ring split into three sectors, the tire with tread lugs, and a core for the rim seat. Right, a section: the ring split at the equator, the tire between the halves, the core inside, a pour gate and a vent ring at the top.">
+          <text x="150" y="12" text-anchor="middle">from above: 3 sectors</text>
+          <circle class="p" cx="150" cy="120" r="100"/>
+          <circle class="tpu" cx="150" cy="120" r="80"/>
+          <g class="tpu" transform="translate(150 120)"><rect x="-5" y="-88" width="10" height="9"/><rect x="-5" y="-88" width="10" height="9" transform="rotate(22.5)"/><rect x="-5" y="-88" width="10" height="9" transform="rotate(45)"/><rect x="-5" y="-88" width="10" height="9" transform="rotate(67.5)"/><rect x="-5" y="-88" width="10" height="9" transform="rotate(90)"/><rect x="-5" y="-88" width="10" height="9" transform="rotate(112.5)"/><rect x="-5" y="-88" width="10" height="9" transform="rotate(135)"/><rect x="-5" y="-88" width="10" height="9" transform="rotate(157.5)"/><rect x="-5" y="-88" width="10" height="9" transform="rotate(180)"/><rect x="-5" y="-88" width="10" height="9" transform="rotate(202.5)"/><rect x="-5" y="-88" width="10" height="9" transform="rotate(225)"/><rect x="-5" y="-88" width="10" height="9" transform="rotate(247.5)"/><rect x="-5" y="-88" width="10" height="9" transform="rotate(270)"/><rect x="-5" y="-88" width="10" height="9" transform="rotate(292.5)"/><rect x="-5" y="-88" width="10" height="9" transform="rotate(315)"/><rect x="-5" y="-88" width="10" height="9" transform="rotate(337.5)"/></g>
+          <circle class="p2" cx="150" cy="120" r="60"/>
+          <circle class="hole" cx="150" cy="120" r="10"/>
+          <path class="bed" d="M150 40 V20 M219.3 160 L236.6 170 M80.7 160 L63.4 170"/>
+          <rect class="p" x="400" y="40" width="160" height="70"/>
+          <rect class="p" x="400" y="110" width="160" height="70"/>
+          <rect class="p2" x="360" y="40" width="40" height="140"/>
+          <rect class="tpu" x="400" y="72" width="70" height="76" rx="14"/>
+          <rect class="tpu" x="422" y="40" width="6" height="32"/>
+          <rect class="tpu" x="448.5" y="40" width="3" height="32"/>
+          <path class="ax" d="M350 110 H580"/>
+          <text x="425" y="32" text-anchor="middle">pour</text>
+          <text x="456" y="32">vent ring</text>
+          <text class="dt" x="586" y="104" text-anchor="end">split</text>
+          <text x="380" y="196" text-anchor="middle">core: rim seat</text>
+          <text x="500" y="222" text-anchor="middle">tread in the outer ring</text>
+        </svg>
+        <figcaption>A tire's ring mold. The tread is in the outer ring, which splits into three sectors (or at the equator) so the tire comes out, and a core forms the rim seat. Urethane goes in at the top through the pour gate, and the vent ring lets the air out.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">split at the equator</li><li>2–4 sectors</li><li>core for the rim seat</li><li>cast onto a printed rim</li><li>foam or printed insert</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Part</td><td>picked round body</td><td>any, or a tire from OmiWheels</td></tr>
+          <tr><td>Split</td><td>equator</td><td>equator · 2 · 3 · 4 sectors</td></tr>
+          <tr><td>Wall</td><td class="num">6</td><td>3–20</td></tr>
+          <tr><td>Core</td><td>rim seat</td><td>a picked rim · a diameter</td></tr>
+          <tr><td>Pour gate</td><td class="num">Ø8</td><td>Ø5–15</td></tr>
+          <tr><td>Vent ring</td><td class="num">Ø1.5</td><td>Ø1–3</td></tr>
+          <tr><td>Material</td><td>VytaFlex 30</td><td>30–40A outdoor and crawler, 60A carpet</td></tr>
+        </tbody></table></div>
+        <p class="note">Urethane bonds to a PLA hub, so a tire can be cast straight onto a printed rim; silicone needs a mechanical lock. TPU tires stay the printed option: they print in one go but grip less.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-moldcheck">
+    <header><h3>Mold check</h3><span class="cmd">mold-check</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 600 200" role="img" aria-label="Before: a mold parted above the part's widest section leaves an undercut in the lower half, and a high point with no vent traps air. After: the parting plane moves to the widest section and a vent goes up from the high point.">
+          <text class="wt" x="140" y="14" text-anchor="middle">before: 2 problems</text>
+          <rect class="p" x="30" y="20" width="220" height="70"/>
+          <rect class="p2" x="30" y="90" width="220" height="80"/>
+          <path class="hole" d="M100 90 C100 62 120 50 140 50 C160 50 180 62 180 90 L200 150 H80 Z"/>
+          <path class="ax" d="M20 90 H260"/>
+          <path class="warn" d="M100 90 L80 150 M180 90 L200 150"/>
+          <circle class="warn" cx="140" cy="50" r="7"/>
+          <text class="wt" x="74" y="132" text-anchor="end">undercut</text>
+          <text class="wt" x="186" y="44">air trap</text>
+          <g transform="translate(320 0)">
+            <text class="okt" x="140" y="14" text-anchor="middle">after: fills and opens</text>
+            <rect class="p" x="30" y="20" width="220" height="130"/>
+            <rect class="p2" x="30" y="150" width="220" height="20"/>
+            <path class="hole" d="M100 90 C100 62 120 50 140 50 C160 50 180 62 180 90 L200 150 H80 Z"/>
+            <rect class="hole" x="138.5" y="20" width="3" height="30"/>
+            <path class="ok" d="M20 150 H260"/>
+            <text class="okt" x="150" y="36">vent</text>
+            <text class="okt" x="140" y="188" text-anchor="middle">parting at the widest section</text>
+          </g>
+        </svg>
+        <figcaption>The check works along each piece's pull. A cast part wider below the parting plane can't come out (an undercut), and a high point with no vent keeps a bubble. Moving the parting plane to the widest section and adding a vent fixes both.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Checks</h4>
+        <ul class="chips"><li>undercuts along each pull</li><li>air traps</li><li>sections too thin or thick</li><li>sharp inside corners</li><li>silicone under 10 mm</li><li>pieces that need support</li><li>key clearance</li><li>material pairing</li></ul>
+        <h4>Inputs</h4>
+        <div class="tw"><table><thead><tr><th>Input</th><th>Default</th><th>Options</th></tr></thead><tbody>
+          <tr><td>Mold</td><td>picked mold</td><td>an OmiMold mold, or bodies</td></tr>
+          <tr><td>Pour orientation</td><td>as built</td><td>a picked up direction</td></tr>
+          <tr><td>Material</td><td>from the mold</td><td>any in the table</td></tr>
+        </tbody></table></div>
+        <p class="note"><strong>Material pairing</strong>: platinum silicone fails to cure against sulfur clay, latex, tin silicone and fresh urethane or epoxy. Sources disagree on FDM PLA and PETG, so the check advises a test patch. It also weighs the release agent, the print plastic's heat limit, pot life against degassing, and shrinkage.</p>
+      </div>
+    </div>
+  </article>
+</section>
+
+<!-- ===================== OmiLaser ===================== -->
+<section id="laser" class="plugin" aria-labelledby="lsr">
+  <div class="plugin-head"><h2 id="lsr">OmiLaser</h2><span class="repo"><a href="https://github.com/omigamedev/omilaser">omigamedev/omilaser</a> · 7 commands, and <a href="https://github.com/omigamedev/omilaser-export">omilaser-export</a></span></div>
+  <p class="note" style="max-width:80ch">Flat parts cut from sheet on your diode laser. They are sheet bodies, so SolidCraft's own flat-pattern export writes them as DXF with the layers LightBurn reads, and OmiLaser Export writes a LightBurn project with its cut settings.</p>
+  <div class="cols">
+    <div class="box"><h3>Cuts on a blue diode</h3><p>3 mm plywood, MDF, dark opaque acrylic, card, felt, cork, vegetable-tanned leather, paper and PET film. Clear, blue and white acrylic, and white or clear filament, let the beam through and won't cut or engrave.</p></div>
+    <div class="box"><h3>Never on the laser</h3><p>PVC and vinyl, artificial leather, ABS, polycarbonate (Lexan bodies), HDPE, PTFE, foams, fibreglass (G10, FR4), coated carbon fibre and neoprene. For Lexan bodies and vinyl decals OmiLaser makes templates instead.</p></div>
+  </div>
+
+  <article class="part" id="p-laser">
+    <header><h3>Laser profile and test pieces</h3><span class="cmd">laser</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 600 190" role="img" aria-label="Left: kerf compensation. The laser path runs half a kerf outside a part's outline and half a kerf inside its hole, so the burnt band's edge lands on the drawing. Right: a slot comb with slots from 2.90 to 3.10 millimetres for 3 millimetre sheet.">
+          <rect class="kerf" x="34" y="34" width="172" height="112"/>
+          <circle class="kerf" cx="120" cy="90" r="14"/>
+          <rect class="h" x="40" y="40" width="160" height="100"/>
+          <circle class="h" cx="120" cy="90" r="20"/>
+          <rect class="cut" x="34" y="34" width="172" height="112"/>
+          <circle class="cut" cx="120" cy="90" r="14"/>
+          <text x="216" y="64">kerf</text>
+          <text class="mt" x="120" y="172" text-anchor="middle">dashed: drawing · red: laser path</text>
+          <rect class="lp" x="290" y="50" width="280" height="70"/>
+          <rect class="lh" x="314" y="50" width="12" height="40"/><rect class="lh" x="363.5" y="50" width="13" height="40"/><rect class="lh" x="413" y="50" width="14" height="40"/><rect class="lh" x="462.5" y="50" width="15" height="40"/><rect class="lh" x="512" y="50" width="16" height="40"/>
+          <text x="320" y="40" text-anchor="middle">2.90</text><text x="370" y="40" text-anchor="middle">2.95</text><text x="420" y="40" text-anchor="middle">3.00</text><text x="470" y="40" text-anchor="middle">3.05</text><text x="520" y="40" text-anchor="middle">3.10</text>
+          <text x="430" y="142" text-anchor="middle">slot comb for 3 mm sheet</text>
+        </svg>
+        <figcaption>Kerf is the width the beam burns away. The cut path runs half a kerf outside each outline and inside each hole, so the cut edge lands on the drawing. The slot comb finds the tightest slot your sheet still slides into, and that sets the joints' fit.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Test pieces</h4>
+        <ul class="chips"><li>vernier kerf test</li><li>slot comb, 0.05 steps</li><li>hole gauge: Ø2/3/4 pins, M3, bearing ODs</li><li>finger-joint pair</li><li>colour swatch for filament</li></ul>
+        <h4>Profile</h4>
+        <div class="tw"><table><thead><tr><th>Setting</th><th class="num">Default</th><th>Options</th></tr></thead><tbody>
+          <tr><td>Machine</td><td>diode, 450 nm</td><td>diode · CO2 · fiber</td></tr>
+          <tr><td>Kerf</td><td class="num">0.10</td><td>0.04–0.4, from the test</td></tr>
+          <tr><td>Kerf applied</td><td>in the geometry</td><td>geometry · LightBurn layer, never both</td></tr>
+          <tr><td>Sheet</td><td>3 mm birch plywood</td><td>MDF · dark acrylic · card · felt · cork · leather · paper · PET film</td></tr>
+          <tr><td>Sheet thickness</td><td class="num">3.0</td><td>measured, 0.1–12</td></tr>
+          <tr><td>Layers</td><td>C02 cut · C01 score · C00 fill · T1 notes</td><td>any LightBurn layer</td></tr>
+        </tbody></table></div>
+        <p class="note">Stored as design parameters (<code>laser_*</code>), like the printer profile. Each test piece engraves its own numbers.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-plate">
+    <header><h3>Plates, gaskets and templates</h3><span class="cmd">plate</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 600 210" role="img" aria-label="A laser-cut deck plate: outline, grid holes, a servo cut-out and strap slots on the cut layer, a label on the score layer and a filled engraving. Right: the plate's tab sits in a slot of a printed bracket.">
+          <rect class="lp" x="40" y="30" width="340" height="160" rx="8"/>
+          <g class="lh"><circle cx="60" cy="50" r="3"/><circle cx="80" cy="50" r="3"/><circle cx="100" cy="50" r="3"/><circle cx="120" cy="50" r="3"/><circle cx="140" cy="50" r="3"/><circle cx="160" cy="50" r="3"/><circle cx="180" cy="50" r="3"/><circle cx="200" cy="50" r="3"/><circle cx="220" cy="50" r="3"/><circle cx="240" cy="50" r="3"/><circle cx="260" cy="50" r="3"/><circle cx="280" cy="50" r="3"/><circle cx="300" cy="50" r="3"/><circle cx="320" cy="50" r="3"/><circle cx="340" cy="50" r="3"/><circle cx="360" cy="50" r="3"/><circle cx="60" cy="170" r="3"/><circle cx="80" cy="170" r="3"/><circle cx="100" cy="170" r="3"/><circle cx="120" cy="170" r="3"/><circle cx="140" cy="170" r="3"/><circle cx="160" cy="170" r="3"/><circle cx="180" cy="170" r="3"/><circle cx="200" cy="170" r="3"/><circle cx="220" cy="170" r="3"/><circle cx="240" cy="170" r="3"/><circle cx="260" cy="170" r="3"/><circle cx="280" cy="170" r="3"/><circle cx="300" cy="170" r="3"/><circle cx="320" cy="170" r="3"/><circle cx="340" cy="170" r="3"/><circle cx="360" cy="170" r="3"/></g>
+          <rect class="lh" x="80" y="72" width="60" height="30"/>
+          <rect class="lh" x="230" y="80" width="6" height="60"/><rect class="lh" x="310" y="80" width="6" height="60"/>
+          <text class="sct" x="110" y="132" text-anchor="middle">DECK 1/10</text>
+          <rect class="fillc" x="80" y="142" width="60" height="8"/>
+          <text x="110" y="64" text-anchor="middle">servo</text>
+          <text x="273" y="160" text-anchor="middle">strap slots</text>
+          <text x="490" y="52" text-anchor="middle">printed bracket</text>
+          <rect class="p" x="460" y="60" width="60" height="80"/>
+          <rect class="hole" x="460" y="96" width="40" height="10"/>
+          <rect class="lp" x="400" y="96" width="100" height="10"/>
+          <path class="h" d="M485 56 V144"/>
+          <text x="450" y="164" text-anchor="middle">tab in a slot, M3 across</text>
+        </svg>
+        <figcaption>A deck plate as OmiLaser draws it: the outline, grid holes, servo cut-out and strap slots on the cut layer, the label on the score layer. Its holes match the printed blocks and brackets, so laser-cut plates and printed parts bolt together.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">grid plate</li><li>deck with servo and strap cut-outs</li><li>gasket or pad from a face</li><li>Lexan body trim template</li><li>tabs for printed brackets</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Source</td><td>grid plate</td><td>grid plate · a picked face · a sketch</td></tr>
+          <tr><td>Size, in grid units</td><td class="num">12 × 8</td><td>1–40 each way</td></tr>
+          <tr><td>Grid pitch</td><td class="num"><span class="sv" data-v="10" data-min="5" data-step="0.5">10</span></td><td>follows the scale</td></tr>
+          <tr><td>Holes</td><td>M3 clearance</td><td>none · M2 · M3 · M4</td></tr>
+          <tr><td>Corner radius</td><td class="num">3</td><td>0–20</td></tr>
+          <tr><td>Gasket offset</td><td class="num">2</td><td>0–10, from a face</td></tr>
+          <tr><td>Label</td><td>part name</td><td>text · none</td></tr>
+        </tbody></table></div>
+        <p class="note">Polycarbonate can't be lasered, so a Lexan body's trim line comes out as a template in card or plywood to trace and cut by hand.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-box">
+    <header><h3>Boxes and joints</h3><span class="cmd">box</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 600 200" role="img" aria-label="Left: two panels with matching finger joints. Right: a T-slot cut into one panel's edge holds a captive M3 nut; the screw passes through the other panel into it.">
+          <text x="160" y="24" text-anchor="middle">finger joints</text>
+          <path class="lp" d="M40 40 H280 V134 H260 V120 H240 V134 H220 V120 H200 V134 H180 V120 H160 V134 H140 V120 H120 V134 H100 V120 H80 V134 H60 V120 H40 Z"/>
+          <path class="lp" d="M40 190 V136 H60 V150 H80 V136 H100 V150 H120 V136 H140 V150 H160 V136 H180 V150 H200 V136 H220 V150 H240 V136 H260 V150 H280 V190 Z"/>
+          <text class="tb" x="160" y="84" text-anchor="middle">A</text><text class="tb" x="160" y="176" text-anchor="middle">B</text>
+          <text x="450" y="24" text-anchor="middle">T-slot with a captive M3 nut</text>
+          <rect class="lp" x="340" y="40" width="220" height="70"/>
+          <path class="lh" d="M440 110 V92 H432.5 V76 H440 V60 H460 V76 H467.5 V92 H460 V110 Z"/>
+          <rect class="lp" x="340" y="110" width="220" height="18"/>
+          <rect class="b" x="444" y="64" width="12" height="64"/>
+          <rect class="b" x="436" y="128" width="28" height="8"/>
+          <rect class="b" x="434" y="77" width="32" height="14"/>
+          <text x="450" y="156" text-anchor="middle">screw through the other panel</text>
+        </svg>
+        <figcaption>Finger joints for boxes, and a T-slot that holds a captive M3 nut so panels screw together. Fingers and slots carry the kerf allowance, so they fit straight off the laser.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">finger joints</li><li>tab and slot</li><li>T-slot with captive nut</li><li>lid: lift-off · sliding · living hinge</li><li>mounting holes on the grid</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Inside size</td><td class="num">80 × 50 × 30</td><td>any</td></tr>
+          <tr><td>Sheet thickness</td><td class="num">3.0</td><td>from the laser profile</td></tr>
+          <tr><td>Finger width</td><td>2 × sheet</td><td>1–5 × sheet</td></tr>
+          <tr><td>Play</td><td class="num">0.05</td><td>0–0.3</td></tr>
+          <tr><td>T-slot screws</td><td>M3 × 12, every 60</td><td>M2–M4</td></tr>
+          <tr><td>Living hinge</td><td>off</td><td>sheets of 3 mm or less</td></tr>
+        </tbody></table></div>
+        <p class="note">Battery and electronics boxes, and the walls of OmiMold's silicone boxes.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-gearplate">
+    <header><h3>Gears from sheet</h3><span class="cmd">gear-plate</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 600 200" role="img" aria-label="Left: a laser-cut gear with a D bore and two alignment-pin holes. Middle: three layers stacked on two pins. Right: three outlines turned a little each, the steps of a stepped helical gear.">
+          <defs><path id="omi-gp" d="M-5.9 -48.6 L-3.5 -59.9 L3.5 -59.9 L5.9 -48.6 L15.8 -46.4 L22.8 -55.5 L29.1 -52.4 L26.4 -41.3 L34.3 -35.0 L44.6 -40.1 L49.0 -34.6 L41.7 -25.7 L46.1 -16.6 L57.6 -16.7 L59.2 -9.9 L48.7 -5.0 L48.7 5.0 L59.2 9.9 L57.6 16.7 L46.1 16.6 L41.7 25.7 L49.0 34.6 L44.6 40.1 L34.3 35.0 L26.4 41.3 L29.1 52.4 L22.8 55.5 L15.8 46.4 L5.9 48.6 L3.5 59.9 L-3.5 59.9 L-5.9 48.6 L-15.8 46.4 L-22.8 55.5 L-29.1 52.4 L-26.4 41.3 L-34.3 35.0 L-44.6 40.1 L-49.0 34.6 L-41.7 25.7 L-46.1 16.6 L-57.6 16.7 L-59.2 9.9 L-48.7 5.0 L-48.7 -5.0 L-59.2 -9.9 L-57.6 -16.7 L-46.1 -16.6 L-41.7 -25.7 L-49.0 -34.6 L-44.6 -40.1 L-34.3 -35.0 L-26.4 -41.3 L-29.1 -52.4 L-22.8 -55.5 L-15.8 -46.4 Z"/></defs>
+          <use href="#omi-gp" class="lp" transform="translate(110 96)"/>
+          <circle class="lh" cx="85" cy="96" r="5"/><circle class="lh" cx="135" cy="96" r="5"/>
+          <path class="lh" d="M101.06 88 L118.94 88 A12 12 0 1 1 101.06 88 Z"/>
+          <text x="110" y="180" text-anchor="middle">kerf: flanks out, bore in</text>
+          <rect class="lp" x="230" y="64" width="100" height="14"/><rect class="lp" x="230" y="86" width="100" height="14"/><rect class="lp" x="230" y="108" width="100" height="14"/>
+          <path class="h" d="M250 56 V130 M310 56 V130"/>
+          <text x="280" y="150" text-anchor="middle">3 layers on 2 pins</text>
+          <g transform="translate(470 96) scale(.8)"><use href="#omi-gp" class="o"/><use href="#omi-gp" class="o" transform="rotate(6)" stroke-opacity=".6"/><use href="#omi-gp" class="o" transform="rotate(12)" stroke-opacity=".35"/></g>
+          <text x="470" y="180" text-anchor="middle">each layer turned t·tanβ/r</text>
+        </svg>
+        <figcaption>Gears cut from sheet use OmiGears' tooth profiles, with the flanks offset out and the bore in by half the kerf. Layers stack on alignment pins; turning each layer a little gives a stepped helical or herringbone gear.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">spur</li><li>internal</li><li>rack</li><li>laminated stack</li><li>stepped helical</li><li>stepped herringbone</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Teeth</td><td class="num">24</td><td>6–150</td></tr>
+          <tr><td>Module</td><td class="num">2</td><td>1–6</td></tr>
+          <tr><td>Layers</td><td class="num">3</td><td>1–12</td></tr>
+          <tr><td>Alignment pins</td><td class="num">2 × Ø3</td><td>0–6, Ø2–5</td></tr>
+          <tr><td>Helix angle</td><td class="num">0</td><td>0–30, stepped</td></tr>
+          <tr><td>Bore</td><td>D, Ø5</td><td>round · D · hex · keyed</td></tr>
+        </tbody></table></div>
+        <p class="note">Each layer is a spur gear; a stack only steps towards a helix. Teeth thinner than a few kerfs warn.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-jig">
+    <header><h3>Engraving jig</h3><span class="cmd">engrave-jig</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 600 220" role="img" aria-label="A jig plate with six pockets, each holding a printed part with its engraving, and two crosshairs on a tool layer for registration. Right, in section: pockets of different depths put the top of every part at one height, so the focus is set once.">
+          <text class="mt" x="40" y="22">origin</text>
+          <text x="400" y="22" text-anchor="end">T1 crosshairs, not cut</text>
+          <rect class="lp" x="40" y="30" width="360" height="170" rx="4"/>
+          <g class="lh"><rect x="70" y="50" width="80" height="56" rx="8"/><rect x="180" y="50" width="80" height="56" rx="8"/><rect x="290" y="50" width="80" height="56" rx="8"/><rect x="70" y="122" width="80" height="56" rx="8"/><rect x="180" y="122" width="80" height="56" rx="8"/><rect x="290" y="122" width="80" height="56" rx="8"/></g>
+          <g class="p"><circle cx="110" cy="78" r="24"/><circle cx="220" cy="78" r="24"/><circle cx="330" cy="78" r="24"/><circle cx="110" cy="150" r="24"/><circle cx="220" cy="150" r="24"/><circle cx="330" cy="150" r="24"/></g>
+          <g class="sct"><text x="110" y="82" text-anchor="middle">A1</text><text x="220" y="82" text-anchor="middle">A2</text><text x="330" y="82" text-anchor="middle">A3</text><text x="110" y="154" text-anchor="middle">A4</text><text x="220" y="154" text-anchor="middle">A5</text><text x="330" y="154" text-anchor="middle">A6</text></g>
+          <path class="tool" d="M372 44 H388 M380 36 V52 M52 188 H68 M60 180 V196"/>
+          <rect class="lp" x="440" y="130" width="150" height="46"/>
+          <rect class="lh" x="455" y="130" width="40" height="30"/><rect class="lh" x="525" y="130" width="40" height="16"/>
+          <rect class="p" x="457" y="110" width="36" height="50"/><rect class="p" x="527" y="110" width="36" height="36"/>
+          <path class="score" d="M465 110 H485 M535 110 H555"/>
+          <path class="h" d="M445 110 H590"/>
+          <text x="515" y="100" text-anchor="middle">one height: focus once</text>
+        </svg>
+        <figcaption>A jig holds printed parts at known places. Its pockets are cut, each part gets its engraving, and two crosshairs on a tool layer register the job. Pocket depths put every engraved face at one height, so the focus is set once.</figcaption>
+      </figure>
+      <div class="spec">
+        <h4>Variations</h4>
+        <ul class="chips"><li class="def">rows × columns</li><li>artwork: text · serial A1… · a sketch</li><li>two crosshairs for Print and Cut</li><li>pocket depth or shims for one height</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Part</td><td>picked body</td><td>its footprint from its print face</td></tr>
+          <tr><td>Copies</td><td class="num">2 × 3</td><td>1–20 each way</td></tr>
+          <tr><td>Clearance</td><td class="num">0.2</td><td>0–1, plus kerf</td></tr>
+          <tr><td>Artwork</td><td>serial</td><td>text · serial · a picked sketch</td></tr>
+          <tr><td>Registration</td><td>2 crosshairs</td><td>none · 2 crosshairs · 4 camera marks</td></tr>
+        </tbody></table></div>
+        <p class="note">In LightBurn, use Absolute Coordinates and the Print and Cut wizard on the two crosshairs. A blue diode won't mark white or clear filament: print the parts in a dark or warm colour.</p>
+      </div>
+    </div>
+  </article>
+
+  <article class="part" id="p-layout">
+    <header><h3>Layout and LightBurn export</h3><span class="cmd">layout · OmiLaser Export</span></header>
+    <div class="pb">
+      <figure class="fig">
+        <svg class="dg" viewBox="0 0 600 205" role="img" aria-label="A 300 by 200 millimetre sheet holding a plate, a gear, two box panels and a gasket, each line on its role. An arrow leads to the LightBurn project the exporter writes, with layers C02 cut, C01 score, C00 fill engrave and T1 notes that are not cut.">
+          <rect class="zone" x="20" y="20" width="300" height="160"/>
+          <rect class="cut" x="34" y="34" width="120" height="70" rx="4"/>
+          <g class="cut"><circle cx="50" cy="50" r="3"/><circle cx="138" cy="50" r="3"/><circle cx="50" cy="88" r="3"/><circle cx="138" cy="88" r="3"/></g>
+          <text class="sct" x="94" y="74" text-anchor="middle">DECK</text>
+          <circle class="cut" cx="210" cy="70" r="36"/><circle class="cut" cx="210" cy="70" r="6"/>
+          <rect class="cut" x="34" y="116" width="80" height="50"/>
+          <rect class="cut" x="126" y="116" width="80" height="50"/>
+          <rect class="fillc" x="140" y="150" width="50" height="6"/>
+          <circle class="cut" cx="270" cy="140" r="26"/><circle class="cut" cx="270" cy="140" r="14"/>
+          <text class="toolt" x="20" y="196">sheet 300 × 200 · 3 mm plywood</text>
+          <path class="d" d="M330 100 H368"/><polygon class="ar" points="368,96 368,104 376,100"/>
+          <rect class="p" x="384" y="30" width="200" height="140" rx="4"/>
+          <text class="tbs" x="396" y="52">LightBurn project</text>
+          <rect class="fcut" x="396" y="66" width="12" height="10"/><text x="416" y="75">C02 cut</text>
+          <rect class="fscore" x="396" y="92" width="12" height="10"/><text x="416" y="101">C01 score</text>
+          <rect class="fillc" x="396" y="118" width="12" height="10"/><text x="416" y="127">C00 fill engrave</text>
+          <rect class="ftool" x="396" y="144" width="12" height="10"/><text x="416" y="153">T1 notes, not cut</text>
+        </svg>
+        <figcaption>Layout gathers the design's laser parts onto a sheet and gives every line a role. OmiLaser Export writes the sheet as a LightBurn project, each role on its layer with that layer's speed, power and passes for your material. It also writes an SVG in LightBurn's colours.</figcaption>
+      </figure>
+      <div class="spec">
+        <div class="legend" aria-label="LightBurn layer colours"><span><i class="sw" style="background:#FF0000"></i>C02 #FF0000</span><span><i class="sw" style="background:#0000FF"></i>C01 #0000FF</span><span><i class="sw" style="background:#000000"></i>C00 #000000</span><span><i class="sw" style="background:#F36926"></i>T1 #F36926</span></div>
+        <h4>Exports</h4>
+        <ul class="chips"><li class="def">LightBurn project (.lbrn2) with cut settings</li><li>SVG in LightBurn colours</li><li>DXF profile for SolidCraft's flat-pattern export</li></ul>
+        <h4>Parameters</h4>
+        <div class="tw"><table><thead><tr><th>Parameter</th><th class="num">Default</th><th>Range</th></tr></thead><tbody>
+          <tr><td>Sheet</td><td class="num">300 × 200</td><td>up to the laser's work area</td></tr>
+          <tr><td>Margin</td><td class="num">3</td><td>0–20</td></tr>
+          <tr><td>Gap between parts</td><td class="num">2</td><td>kerf–20</td></tr>
+          <tr><td>Cut settings</td><td>per material, kept per user</td><td>speed mm/s · power % · passes</td></tr>
+          <tr><td>Kerf</td><td>in the geometry</td><td>geometry · layer</td></tr>
+        </tbody></table></div>
+        <p class="note">LightBurn matches colours, not DXF layer names, so the DXF profile gives each role a colour that maps to one layer: ACI 1 to C02, 5 to C01, 3 to C03. K40 Whisperer reads the same SVG: red cut, blue engrave, black raster.</p>
+      </div>
+    </div>
+  </article>
+</section>
+
+<!-- ===================== OmiGears ===================== -->
+<section id="gears" class="plugin" aria-labelledby="grs">
+  <div class="plugin-head"><h2 id="grs">OmiGears</h2><span class="repo"><a href="https://github.com/omigamedev/omigears">omigamedev/omigears</a> · 20 commands, built from omicore</span></div>
+  <div class="cols">
+    <div class="box"><h3>What changes</h3><ul class="plain">
+      <li>Reads the scale and printer parameters like every other plugin.</li>
+      <li>Pitch as module or diametral pitch (32P, 48P, 64P), and Tamiya's module 0.6.</li>
+      <li>Herringbone, bevel, hypoid and worm get a preview again (SolidCraft 0.51 no longer counts modelling time).</li>
+      <li>Every part marks its print face, so exports lie flat.</li>
+    </ul></div>
+    <div class="box"><h3>Support-free audit</h3><ul class="plain">
+      <li>Worms printed upright: 20° thread flanks overhang about 70°. Fix: 25–30° pressure angle when printed, or print lying in two halves.</li>
+      <li>Worm-wheel throat and crowned spurs: checked and kept within the limit.</li>
+      <li>Gearbox output shafts become printed hex shafts lying flat, or a steel insert.</li>
+    </ul></div>
+  </div>
+</section>
+
+<section id="phases" aria-labelledby="phs">
+  <div class="sec-head"><h2 id="phs">Phases</h2><p>Each phase is a milestone in <a href="https://github.com/omigamedev/omicore/milestones">omicore</a>, with an issue for every command and task, and ends with something you can install and use.</p></div>
+  <div class="tw"><table>
+    <thead><tr><th>Milestone</th><th>Ships</th><th>Done when</th></tr></thead>
+    <tbody>
+      <tr><td>0 · Foundations</td><td>omicore as a workspace that builds every plugin; OmiGears on SolidCraft 0.51; scale and printer parameters; hardware tables; the support-free kit</td><td>OmiGears' 56 host tests pass on 0.51 when built from the omigears repository, and every OmiGears part passes the print check.</td></tr>
+      <tr><td>1 · OmiPrint</td><td>printer, print check, fastener, split</td><td>Every fastener type prints without support in PLA and PETG. A 320 mm plate splits to the bed and its pieces assemble.</td></tr>
+      <tr><td>2 · OmiWheels</td><td>rim, tire (TPU, insert, cast), hub</td><td>A printed rim, hub and tire fit a 12 mm hex car.</td></tr>
+      <tr><td>3 · OmiDrive: driveline</td><td>shaft, universal joint, CV and couplings, bearings, adaptors</td><td>A double U-joint on a telescoping shaft runs in phase. A printed bearing turns free.</td></tr>
+      <tr><td>4 · OmiDrive: differentials, gearboxes, axles</td><td>differential, gearbox, axle</td><td>Holding one output, the other turns at twice the case speed. Gearboxes turn the right way.</td></tr>
+      <tr><td>5 · OmiChassis</td><td>ball joints, arms, knuckles, shocks, steering, blocks, brackets</td><td>A corner sweeps from droop to bump and lock to lock without collisions. Ackermann matches the solver.</td></tr>
+      <tr><td>6 · OmiWheels: tracks</td><td>track system</td><td>A track drives one full turn. Link count and sag match the formula.</td></tr>
+      <tr><td>7 · OmiPower</td><td>battery holder, motor mount, servo mount, trays</td><td>Holders fit real cells with the spring check met. Mounts fit real motors and servos.</td></tr>
+      <tr><td>8 · OmiMold</td><td>mold, mold box, ring mold, mold check</td><td>A two-part mold and a tire ring mold print without support, close on their keys, and cast parts to size after shrink compensation.</td></tr>
+      <tr><td>9 · OmiLaser</td><td>laser profile and test pieces, plate, box, gear plate, engraving jig, layout; OmiLaser Export</td><td>Test pieces, a box and a grid plate cut on a diode laser from the exported LightBurn project, its layers already set.</td></tr>
+      <tr><td>Later</td><td>other vehicles, propellers, rocker-bogie, aircraft parts, lead screws, cable chains</td><td>Chosen when the phases above are done.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section aria-labelledby="dec">
+  <div class="sec-head"><h2 id="dec">Decided, and still open</h2></div>
+  <div class="cols">
+    <div class="box"><h3>Decided on 28 November</h3><ul class="plain">
+      <li>The old repository is archived as omigears-legacy, and omicore starts with its history.</li>
+      <li>Plugin repositories are named by plugin id, and all of them are public.</li>
+      <li>OmiLaser's defaults suit a diode laser (blue, 5–40 W).</li>
+    </ul></div>
+    <div class="box"><h3>Still open</h3><ul class="plain">
+      <li><strong>Joining:</strong> printed pins and snaps by default, with screws and inserts as options? Or M2–M4 screws by default?</li>
+      <li><strong>Grid:</strong> an Omi grid (10 mm at 1/10, scaling), the 8 mm grid of building-block toys (fixed, takes their pins and axles), or both?</li>
+    </ul></div>
+  </div>
+</section>
+
+<p class="note" style="padding-top:28px">Sources: the research in omicore's <code>docs/research/</code> (the report <em>Printable RC vehicle mechanics</em>, about 280 sources, and the notes on fasteners, splitting, molds and lasers) and SolidCraft's main branch. The P2S figures are from Bambu Lab's P2S FAQ and store page, and the LightBurn colours from LightBurn's documentation.</p>
+</div>
+
+<script>
+(function(){
+  var sel=document.getElementById('scale');
+  var scales=[8,10,12,16,18,24,28];
+  var rows=[
+    ['Wheel Ø',85,20,1],['Hex hub, across flats',12,4,0.5],['Printed hinge pin',4,3,0.5],['Pivot ball',6,4,0.5],
+    ['Grid pitch',10,5,0.5],['Printed shaft, hex',6,3,0.5],['Drive module',1,0.8,0.05],['Shock length',95,30,1],['Axle track',190,40,1]
+  ];
+  function val(v,min,step,N){var x=Math.round(v*(10/N)/step)*step;if(x<min)x=min;return Number(x.toFixed(2)).toString();}
+  function build(N){
+    var t=document.getElementById('scaletable');
+    var h='<tr><th>Size (mm unless noted)</th>'+scales.map(function(s){return '<th class="'+(s===N?'on':'')+'">1/'+s+'</th>';}).join('')+'</tr>';
+    t.tHead.innerHTML=h;
+    t.tBodies[0].innerHTML=rows.map(function(r){
+      return '<tr><td>'+r[0]+'</td>'+scales.map(function(s){return '<td class="'+(s===N?'on':'')+'">'+val(r[1],r[2],r[3],s)+'</td>';}).join('')+'</tr>';
+    }).join('');
+  }
+  function apply(){
+    var N=parseFloat(sel.value)||10;
+    document.querySelectorAll('.sv[data-v]').forEach(function(el){
+      el.textContent=val(parseFloat(el.dataset.v),parseFloat(el.dataset.min||'0'),parseFloat(el.dataset.step||'0.5'),N);
+    });
+    document.querySelectorAll('[data-scale-label]').forEach(function(el){el.textContent='1/'+N;});
+    build(N);
+    try{localStorage.setItem('omi-scale',String(N));}catch(e){}
+  }
+  try{var saved=localStorage.getItem('omi-scale');if(saved&&scales.indexOf(+saved)>=0)sel.value=saved;}catch(e){}
+  sel.addEventListener('change',apply);
+  apply();
+})();
+</script>

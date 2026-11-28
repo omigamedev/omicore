@@ -1,0 +1,14 @@
+{
+  "entry": "hypoid",
+  "description": "Defaults: the gear of a hypoid pair",
+  "params": {},
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 26848.23
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Planetary gear set</title>
+  <path d="M12.5 34.56A19.5 11.26 0 0 1 32 23.3L32 18.19A19.5 11.26 0 0 0 12.5 29.45Z" fill="#8e9faf"/>
+  <path d="M32 23.3A19.5 11.26 0 0 1 51.5 34.56L51.5 29.45A19.5 11.26 0 0 0 32 18.19Z" fill="#b8c3cf"/>
+  <path d="M12.5 34.56A19.5 11.26 0 0 1 51.5 34.56" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M38.5 27.05A6.5 3.75 0 0 1 34.28 30.57L34.28 23.49A6.5 3.75 0 0 0 38.5 19.98Z" fill="#236ead"/>
+  <path d="M34.28 30.57A6.5 3.75 0 0 1 25.5 27.05L25.5 19.98A6.5 3.75 0 0 0 34.28 23.49Z" fill="#328bd3"/>
+  <path d="M38.5 27.05A6.5 3.75 0 0 1 25.5 27.05L25.5 19.98A6.5 3.75 0 0 0 38.5 19.98Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M36.6 22.63A6.5 3.75 0 0 1 27.4 17.32A6.5 3.75 0 0 1 36.6 22.63Z" fill="#b9ddf8" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M38.5 34.56A6.5 3.75 0 0 1 34.28 38.07L34.28 31A6.5 3.75 0 0 0 38.5 27.48Z" fill="#236ead"/>
+  <path d="M34.28 38.07A6.5 3.75 0 0 1 25.5 34.56L25.5 27.48A6.5 3.75 0 0 0 34.28 31Z" fill="#328bd3"/>
+  <path d="M38.5 34.56A6.5 3.75 0 0 1 25.5 34.56L25.5 27.48A6.5 3.75 0 0 0 38.5 27.48Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M36.6 30.14A6.5 3.75 0 0 1 27.4 24.83A6.5 3.75 0 0 1 36.6 30.14Z" fill="#b9ddf8" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M49.76 38.31A6.5 3.75 0 0 1 45.53 41.83L45.53 34.75A6.5 3.75 0 0 0 49.76 31.24Z" fill="#236ead"/>
+  <path d="M45.53 41.83A6.5 3.75 0 0 1 36.76 38.31L36.76 31.24A6.5 3.75 0 0 0 45.53 34.75Z" fill="#328bd3"/>
+  <path d="M49.76 38.31A6.5 3.75 0 0 1 36.76 38.31L36.76 31.24A6.5 3.75 0 0 0 49.76 31.24Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M47.85 33.89A6.5 3.75 0 0 1 38.66 28.58A6.5 3.75 0 0 1 47.85 33.89Z" fill="#b9ddf8" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M27.24 38.31A6.5 3.75 0 0 1 23.02 41.83L23.02 34.75A6.5 3.75 0 0 0 27.24 31.24Z" fill="#236ead"/>
+  <path d="M23.02 41.83A6.5 3.75 0 0 1 14.24 38.31L14.24 31.24A6.5 3.75 0 0 0 23.02 34.75Z" fill="#328bd3"/>
+  <path d="M27.24 38.31A6.5 3.75 0 0 1 14.24 38.31L14.24 31.24A6.5 3.75 0 0 0 27.24 31.24Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M25.34 33.89A6.5 3.75 0 0 1 16.15 28.58A6.5 3.75 0 0 1 25.34 33.89Z" fill="#b9ddf8" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M58 34.56A26 15.01 0 0 1 41.11 48.62L41.11 43.51A26 15.01 0 0 0 58 29.45Z" fill="#8e9faf"/>
+  <path d="M41.11 48.62A26 15.01 0 0 1 6 34.56L6 29.45A26 15.01 0 0 0 41.11 43.51Z" fill="#b8c3cf"/>
+  <path d="M58 34.56A26 15.01 0 0 1 6 34.56L6 29.45A26 15.01 0 0 0 58 29.45Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M50.38 40.06A26 15.01 0 0 1 13.62 18.83A26 15.01 0 0 1 50.38 40.06ZM45.79 37.41A19.5 11.26 0 0 1 18.21 21.49A19.5 11.26 0 0 1 45.79 37.41Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round" fill-rule="evenodd"/>
+</svg>

@@ -1,0 +1,134 @@
+# omicore: the shared code of the Omi plugins
+
+The Omi plugins make parts for [SolidCraft](https://github.com/tangency-labs/solidcraft) that build
+into 3D-printable vehicles and machines: gears, shafts and joints, differentials, wheels and
+tracks, suspension and steering, battery holders, and the tools to print, mold and laser-cut
+them. They are building blocks, not kits: every part is an ordinary editable component, sized by
+one scale and fitted to your printer.
+
+Each plugin has its own repository, release and Workshop listing, and each is built from the code
+in this repository, which it holds as a git submodule (`core/`).
+
+| Plugin | Repository | Commands | Status |
+|---|---|---|---|
+| OmiGears | [omigears](https://github.com/omigamedev/omigears) | Gears, gear pairs and gearboxes, pulleys, sprockets, ratchets and Geneva drives | 0.50.3 released |
+| OmiPrint | [omiprint](https://github.com/omigamedev/omiprint) | `printer`, `print-check`, `fastener`, `split` | planned |
+| OmiWheels | [omiwheels](https://github.com/omigamedev/omiwheels) | `rim`, `tire`, `hub`, `track` | planned |
+| OmiDrive | [omidrive](https://github.com/omigamedev/omidrive) | `shaft`, `ujoint`, `coupling`, `bearing`, `adaptor`, `differential`, `gearbox`, `axle` | planned |
+| OmiChassis | [omichassis](https://github.com/omigamedev/omichassis) | `balljoint`, `arm`, `knuckle`, `shock`, `steering`, `block`, `bracket` | planned |
+| OmiPower | [omipower](https://github.com/omigamedev/omipower) | `battery`, `motor-mount`, `servo-mount`, `tray` | planned |
+| OmiMold | [omimold](https://github.com/omigamedev/omimold) | `mold`, `mold-box`, `ring-mold`, `mold-check` | planned |
+| OmiLaser | [omilaser](https://github.com/omigamedev/omilaser) | `laser`, `plate`, `box`, `gear-plate`, `engrave-jig`, `layout` | planned |
+| OmiLaser Export | [omilaser-export](https://github.com/omigamedev/omilaser-export) | an exporter: LightBurn projects (`.lbrn2`) and laser SVGs | planned |
+
+**Why several plugins.** A SolidCraft plugin holds at most 32 commands and a 64 KiB manifest, and
+SolidCraft has no dependencies between plugins. It also allows one kind of entry per plugin, so
+OmiLaser's exporter is a plugin of its own. Each plugin carries all the code it uses,
+compiled in from here, and parts that build each other live in one plugin. The plugins share
+numbers through the design: the scale (`omi_scale`) and the printer profile (`print_*`) are design
+parameters that every plugin reads.
+
+## Plan and progress
+
+- [docs/vehicle-parts-plan.md](docs/vehicle-parts-plan.md): what each plugin will make, the rules
+  every part follows (scale, fits, printing without supports) and the order of work.
+- [docs/visual-plan.html](https://htmlpreview.github.io/?https://github.com/omigamedev/omicore/blob/main/docs/visual-plan.html):
+  the same plan drawn, with every part's variations and parameters and a scale selector.
+- [docs/research/](docs/research/): the research behind it, from hobby RC projects to vehicle
+  engineering, with its sources.
+- Work is tracked in this repository's [issues](https://github.com/omigamedev/omicore/issues),
+  labelled by plugin, and its [milestones](https://github.com/omigamedev/omicore/milestones), one
+  per phase. Open issues here, whichever plugin they concern.
+
+## The source
+
+Today this repository is OmiGears' crate as it was before the split. The first milestone turns it
+into a workspace:
+
+```
+crates/        shared libraries: SolidCraft model helpers, gear geometry, print rules, hardware tables
+plugins/<id>/  a crate for each plugin: its commands, forms, icons and host tests
+tools/         manifest, icon, test and licence helpers
+build.sh       ./build.sh --plugin <id> [--out DIR] [--test]
+```
+
+The source:
+
+| File | What is in it |
+|---|---|
+| `src/gear.rs`, `src/tooth.rs`, `src/mech.rs` | The geometry: involute, bevel, worm and cycloidal gears; ratchets, Geneva drives, sprockets and pulleys. No SolidCraft in them |
+| `src/outline.rs`, `src/sketch.rs` | Outlines as lines, curves, arcs and circles, and the sketch SolidCraft takes in one command |
+| `src/schema.rs`, `src/manifest.rs` | The forms' fields, and `plugin.json` written from them |
+| `src/bore.rs` | Fits, bores and hubs |
+| `src/model.rs` | A run: components, placements, joints and couplings |
+| `src/entries/` | Each command: its form and how it builds what the form asks for |
+| `src/edit.rs` | The records and Edit gear |
+
+`plugin-tests/` holds cases for `solidcraft-cli plugin test`, which installs the package in a
+scratch folder and runs each entry in SolidCraft's own modelling kernel. Each case gives the
+bodies and the volume to expect, to 0.1 %: what the entry made in SolidCraft 0.50.0 when the
+case was written, so a change to a profile shows. `tools/make_plugin_tests.py` writes the cases
+and their designs from the built plugin; run it when a profile or a default changes, and read
+the diff. The edit cases start from designs that hold
+recorded gears (`recorded-*.sc`): a spur, a herringbone, a bevel pair, a pair the user moved, a
+gearbox with its sun turned, and a spur recorded by OmiGears 0.50.2. With `--test`, a case that
+fails, or an entry no case covers, fails the build.
+
+`host-check/` runs the packaged component inside SolidCraft's real runtime crate
+(`craft-plugin-wasm`) with a host that records each command, and tries the largest inputs the
+forms allow, and edits of them, against the fuel, memory and message-size limits. It expects a
+SolidCraft checkout next to this repository:
+
+```bash
+git clone --depth 1 https://github.com/tangency-labs/solidcraft ../solidcraft
+cd host-check && cargo run --release
+```
+
+`wit/plugin.wit` is copied unchanged from SolidCraft 0.50.0 (`crates/craft-plugin/wit/plugin.wit`,
+MIT OR Apache-2.0): `craft:plugin@0.2.0`.
+
+## How a plugin repository builds
+
+Each plugin repository has:
+
+- `core/`: this repository as a git submodule, pinned to the commit the plugin is built from;
+- `build.sh`: builds `<id>-<version>.zip` from `core/` and checks its id and version against
+  `solidcraft-workshop.json`;
+- `solidcraft-workshop.json`, `workshop-description.md` and `images/`: its Workshop listing;
+- `release-notes/`: one file for each release.
+
+A plugin repository's `build.sh` runs `core/build.sh --plugin <id> --out <its folder> [--test]`,
+which writes `<id>-<version>.zip` there. Until the workspace lands, `./build.sh` here builds
+OmiGears, and omigears' `build.sh` falls back to it.
+
+To release a plugin: set its version here and push; in its repository, move `core/` to that commit,
+set the version in `solidcraft-workshop.json`, write the release notes, run `./build.sh --test`,
+then tag `v<version>` and publish the release with the zip (each repository's README has the
+commands). A plugin's version follows the SolidCraft release it targets: 0.51.z for SolidCraft
+0.51.
+
+## How SolidCraft plugins work
+
+- A plugin is a WebAssembly **component** plus `plugin.json`.
+- It runs sandboxed: no WASI, no network, and fuel, memory, host-call and time limits. A command
+  entry gets 30 s of its own computing (from SolidCraft 0.51, the work SolidCraft does for it
+  does not count) and 256 host calls; an entry marked `"job": true` gets ten minutes and
+  runs without a live preview.
+- It can only call the SolidCraft commands listed in the manifest's `runtime.commands`, the same
+  commands MCP clients use. If a command fails, the run stops and is rolled back, so this plugin
+  checks every input before its first command and reads the design's names first.
+- `runtime.entries` declares each entry's input schema. SolidCraft draws the form from it and
+  calls the component's `execute(entry, params)`. A form previews its entry on a scratch copy of
+  the design as you type.
+- A plugin can keep its own data in the design (`storage@0.1`) and ask for a form to open, filled
+  in, after its run (`forms@0.1`); Edit gear is built from those two.
+- A plugin holds at most 32 entries and a manifest of at most 64 KiB, and its entries are all
+  commands, all importers or all exporters. SolidCraft has no dependencies between plugins: one
+  plugin can run another only with the user's `plugin` permission and that plugin's exact
+  approval, which changes with every update.
+
+## License
+
+[MIT](LICENSE): copyright 2026 bbonsen, who wrote Gears (up to 0.10.0), and omigamedev.
+`wit/plugin.wit` is SolidCraft's plugin interface, copied unchanged and licensed by its authors
+under MIT OR Apache-2.0.

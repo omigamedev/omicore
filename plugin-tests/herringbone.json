@@ -1,0 +1,14 @@
+{
+  "entry": "herringbone",
+  "description": "Defaults: two half sweeps joined at mid-width",
+  "params": {},
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 27744.57
+      }
+    },
+    "tolerance": 0.001
+  }
+}
