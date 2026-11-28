@@ -64,6 +64,22 @@ impl Place {
         [0, 1, 2].map(|i| d[0] * self.x[i] + d[1] * self.y[i] + d[2] * self.z[i])
     }
 
+    /// Where this placement turns the direction `d` of the part: its axes, without the shift.
+    pub fn direction(&self, d: V3) -> V3 {
+        self.dir(d)
+    }
+
+    /// A placement as `component.list` gives an occurrence's `transform`: four rows, the images of
+    /// the part's X, Y and Z and then of its origin, each with a fourth number. `None` for one that
+    /// is not that.
+    pub fn from_transform(t: &Value) -> Option<Place> {
+        let row = |i: usize| -> Option<V3> {
+            let r = t.get(i)?.as_array()?;
+            Some([r.first()?.as_f64()?, r.get(1)?.as_f64()?, r.get(2)?.as_f64()?])
+        };
+        Some(Place { x: row(0)?, y: row(1)?, z: row(2)?, at: row(3)? })
+    }
+
     /// This placement, then `outer`: the part is placed by `self` in a frame that `outer` places.
     pub fn then(&self, outer: &Place) -> Place {
         Place { x: outer.dir(self.x), y: outer.dir(self.y), z: outer.dir(self.z), at: outer.point(self.at) }
@@ -141,6 +157,10 @@ pub struct Run<'h> {
     suffix: String,
     /// The component that was active when the run started, where the parts go (0: the design).
     home: u64,
+    /// Where that component lies in the design. A part is built where its new component is made,
+    /// at home's origin, so this takes a point of the part being built to the design's own
+    /// coordinates, which picks, print faces and pattern axes are given in.
+    home_place: Place,
     /// The placement every part gets on top of its own: the run's plane.
     frame: Place,
     parts: Vec<Part>,
@@ -158,7 +178,35 @@ impl<'h> Run<'h> {
         taken.extend(components.get("components").and_then(Value::as_array).into_iter().flatten().filter_map(|c| c.get("name")?.as_str()).map(str::to_lowercase));
         let suffix = unique_suffix(&taken, stems);
         let home = components.get("active").and_then(Value::as_u64).unwrap_or(0);
-        Ok(Run { host, suffix, home, frame: Place::on_plane(plane), parts: Vec::new(), open: None, sketches: Vec::new(), joints: Vec::new(), links: Vec::new() })
+        let home_place = placement_of(&components, home);
+        Ok(Run { host, suffix, home, home_place, frame: Place::on_plane(plane), parts: Vec::new(), open: None, sketches: Vec::new(), joints: Vec::new(), links: Vec::new() })
+    }
+
+    /// Where the point `p` of the part being built lies in the design: what a pick (an edge or a
+    /// face at a point), a print face or a pattern's axis is given as. Parts are built at the
+    /// origin of the component the run started in, until [`Run::finish`] places them.
+    pub fn world(&self, p: V3) -> V3 {
+        self.home_place.point(p)
+    }
+
+    /// The direction `d` of the part being built, in the design.
+    pub fn world_direction(&self, d: V3) -> V3 {
+        self.home_place.direction(d)
+    }
+
+    /// The axis of the part being built (its own Z, through its origin) as a pattern takes an axis:
+    /// `{origin, dir}` in the design's coordinates.
+    pub fn axis(&self) -> Value {
+        json!({"origin": self.world([0.0; 3]), "dir": self.world_direction([0.0, 0.0, 1.0])})
+    }
+
+    /// Marks the flat face of the part being built at its point `p` as the face it prints on
+    /// (`body.print_face`), so a slicer export lays it down on that face.
+    pub fn print_face(&mut self, p: V3) -> Result<(), Failure> {
+        let body = self.body();
+        let at = self.world(p).map(|v| (v * 1e6).round() / 1e6 + 0.0);
+        self.host.run("body.print_face", json!({"body": body, "point": at}))?;
+        Ok(())
     }
 
     /// `stem` with this run's suffix.
@@ -259,6 +307,11 @@ impl<'h> Run<'h> {
         self.joints.push(Joint { part, motion: Motion::Fixed, on: None });
     }
 
+    /// Part `part` is held where it is on part `on`, and goes where `on` goes: a tire on its rim.
+    pub fn fixed_on(&mut self, part: usize, on: usize) {
+        self.joints.push(Joint { part, motion: Motion::Fixed, on: Some(on) });
+    }
+
     /// Parts `a` and `b`, both turning, are geared: `b` turns `ra / rb` as far as `a`.
     pub fn geared(&mut self, a: usize, b: usize, ra: f64, rb: f64, internal: bool, reverse: bool) {
         self.links.push(Link::Gear { a, b, ra, rb, internal, reverse });
@@ -342,6 +395,28 @@ impl<'h> Run<'h> {
     }
 }
 
+/// Where component `id` lies in the design, from `component.list`'s reply: its first placement,
+/// inside its parent's first placement, and so on up to the design itself (0). A placement without
+/// a transform is where it was made; a component the reply lacks ends the chain.
+fn placement_of(list: &Value, id: u64) -> Place {
+    let components = list.get("components").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let mut place = Place::HOME;
+    let mut at = id;
+    // A component's parents end at the design; the bound only stops a reply that loops.
+    for _ in 0..64 {
+        if at == 0 {
+            break;
+        }
+        let Some(c) = components.iter().find(|c| c.get("id").and_then(Value::as_u64) == Some(at)) else { break };
+        let occurrence = c.get("occurrences").and_then(|o| o.get(0));
+        if let Some(t) = occurrence.and_then(|o| o.get("transform")).and_then(Place::from_transform) {
+            place = place.then(&t);
+        }
+        at = c.get("parent").and_then(Value::as_u64).unwrap_or(0);
+    }
+    place
+}
+
 /// Every feature, sketch and body name in `document.inspect`'s reply, in lower case.
 fn names_in(design: &Value) -> Vec<String> {
     let mut names = Vec::new();
@@ -411,6 +486,68 @@ mod tests {
     fn the_matrix_has_the_axes_as_columns() {
         let p = Place::about_z(FRAC_PI_2).then(&Place::shift([1.0, 2.0, 3.0]));
         assert_eq!(p.matrix(), vec![0.0, -1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 1.0, 3.0]);
+    }
+
+    #[test]
+    fn a_component_inside_moved_ones_is_where_both_moves_put_it() {
+        // As SolidCraft 0.51.2's component.list gives them: rows are the images of X, Y and Z, then
+        // the origin. Home is a quarter turn about Z and 100 along X; Inner sits in it 10 along X.
+        let quarter = json!([[0.0, 1.0, 0.0, 0.0], [-1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [100.0, 0.0, 50.0, 1.0]]);
+        let shift = json!([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [10.0, 0.0, 0.0, 1.0]]);
+        let list = json!({"active": 3, "components": [
+            {"id": 0, "name": "Untitled", "parent": null, "occurrences": []},
+            {"id": 1, "name": "Home", "parent": 0, "occurrences": [{"id": 2, "transform": quarter}]},
+            {"id": 3, "name": "Inner", "parent": 1, "occurrences": [{"id": 4, "transform": shift}]},
+            {"id": 5, "name": "Unmoved", "parent": 0, "occurrences": [{"id": 6}]},
+        ]});
+        // Inner's point (1, 0, 0) is 11 along Home's X, which the quarter turn lays along Y.
+        assert!(near(placement_of(&list, 3).point([1.0, 0.0, 0.0]), [100.0, 11.0, 50.0]));
+        assert!(near(placement_of(&list, 3).direction([1.0, 0.0, 0.0]), [0.0, 1.0, 0.0]));
+        assert!(placement_of(&list, 5).is_home() && placement_of(&list, 0).is_home() && placement_of(&list, 9).is_home());
+        assert!(Place::from_transform(&json!([[1.0, 0.0], [0.0, 1.0, 0.0]])).is_none());
+    }
+
+    /// A plugin that builds parts with print faces and joins them.
+    struct Builder;
+
+    impl crate::fake::Plugin for Builder {
+        const COMMANDS: &'static [&'static str] =
+            &["body.print_face", "component.activate", "component.create", "component.list", "document.inspect", "joint.as_built", "occurrence.move", "solid.extrude", "timeline.add"];
+    }
+
+    #[test]
+    fn print_faces_and_axes_are_given_where_the_part_is_in_the_design() {
+        use crate::fake::Fake;
+        let mut h = Fake::<Builder>::default();
+        // The user's component, a quarter turn about X and 100 up, is active.
+        let made = h.run("component.create", json!({"name": "Chassis", "parent": 0})).unwrap();
+        let place = Place::about_x(std::f64::consts::FRAC_PI_2).then(&Place::shift([0.0, 0.0, 100.0]));
+        h.run("occurrence.move", json!({"occurrence": made["occurrence"], "to_matrix": place.matrix()})).unwrap();
+        let mut run = Run::start(&mut h, &["Wheel".to_string(), "Tire".to_string()], "XY").unwrap();
+        let (wheel, _) = run.part("Wheel").unwrap();
+        run.feature("solid.extrude", json!({"sketch": 1, "distance": 5, "operation": "new", "name": "Wheel", "body_name": "Wheel"})).unwrap();
+        // Its point (10, 0, 0) is 10 along X; (0, 0, 5) is 5 along the chassis's Z, which lies along -Y.
+        assert!(near(run.world([10.0, 0.0, 5.0]), [10.0, -5.0, 100.0]));
+        assert_eq!(run.axis(), json!({"origin": [0.0, 0.0, 100.0], "dir": run.world_direction([0.0, 0.0, 1.0])}));
+        run.print_face([10.0, 0.0, 5.0]).unwrap();
+        let (tire, _) = run.part("Tire").unwrap();
+        run.fixed_on(tire, wheel);
+        let mut out = json!({});
+        run.finish(&mut out).unwrap();
+        assert_eq!(h.args("body.print_face")[0], &json!({"body": "Wheel", "point": [10.0, -5.0, 100.0]}));
+        // Joints hold parts placed in the design itself, so these, in the chassis, get none.
+        assert!(h.args("joint.as_built").is_empty());
+
+        // In the design: the tire is held on the wheel, a rigid joint between their placements.
+        let mut h = Fake::<Builder>::default();
+        let mut run = Run::start(&mut h, &["Wheel".to_string(), "Tire".to_string()], "XY").unwrap();
+        let (wheel, _) = run.part("Wheel").unwrap();
+        let (tire, _) = run.part("Tire").unwrap();
+        run.fixed_on(tire, wheel);
+        assert!(run.world([1.0, 2.0, 3.0]) == [1.0, 2.0, 3.0]);
+        run.finish(&mut out).unwrap();
+        let joint = h.args("joint.as_built")[0];
+        assert_eq!((joint["type"].clone(), joint["a"].clone(), joint["b"].clone(), joint["name"].clone()), (json!("rigid"), json!(2), json!(4), json!("Tire mount")));
     }
 
     #[test]
