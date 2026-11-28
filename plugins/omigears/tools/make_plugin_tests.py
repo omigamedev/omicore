@@ -2,62 +2,18 @@
 """Writes plugin-tests/*.json, and the designs the edit cases start from, from what the built plugin
 makes in a headless SolidCraft: each case's body count and volume are measured here and become what
 `solidcraft-cli plugin test` expects. Run it after ./build.sh when a profile or a default changes,
-and read the diff: a volume that moved is a gear that changed.
+and read the diff: a volume that moved is a gear that changed. This is OmiGears' list of cases; the
+workspace's tools/plugin_tests.py runs them.
 usage: python3 tools/make_plugin_tests.py [case ...]   (all cases, and the designs, when none is named)
 Needs solidcraft-cli on the PATH or named by SOLIDCRAFT_CLI."""
-import json
-import os
-import shutil
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent  # plugins/omigears
-ROOT = REPO.parent.parent  # the workspace, where ./build.sh writes the zip
-OUT = REPO / "plugin-tests"
-CLI = os.environ.get("SOLIDCRAFT_CLI") or shutil.which("solidcraft-cli") or r"C:\Program Files\SolidCraft\solidcraft-cli.exe"
-WORK = Path(tempfile.mkdtemp(prefix="omigears-tests-"))
-PLUGINS = WORK / "plugins"
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))  # the workspace's tools/
+from plugin_tests import PluginTests, cmd  # noqa: E402
 
-
-class Failed(Exception):
-    pass
-
-
-def run(steps, design_in=None, save=None):
-    """Runs a list of commands in a new headless design (or `design_in`) and returns their results."""
-    script, results = WORK / "steps.json", WORK / "results.json"
-    script.write_text(json.dumps(steps), encoding="utf-8")
-    results.unlink(missing_ok=True)
-    args = [CLI, "run", str(script), "--results", "--json-out", str(results), "--quiet", "--plugins-dir", str(PLUGINS)]
-    if design_in:
-        args += ["--in", str(design_in)]
-    if save:
-        args += ["--save", str(save)]
-    done = subprocess.run(args, capture_output=True, text=True)
-    if done.returncode:
-        raise Failed((done.stderr or "").strip()[:800])
-    data = json.loads(results.read_text(encoding="utf-8"))
-    return data["results"] if isinstance(data, dict) else data
-
-
-def cmd(command_id, params_=None, /, **params):
-    return {"command": command_id, "params": params_ if params_ is not None else params}
-
-
-def install():
-    version = json.loads((ROOT / "target/omi/omigears/package/plugin.json").read_text(encoding="utf-8"))["version"]
-    PLUGINS.mkdir(parents=True)
-    reply = run([cmd("plugin.install", path=str(ROOT / f"omigears-{version}.zip"))])[0]
-    return reply["approval"]
-
-
-APPROVAL = install()
-
-
-def gear(entry, params):
-    return cmd("plugin.run", path=str(PLUGINS / "omigears"), approval=APPROVAL, entry=entry, params=params)
+omigears = PluginTests("omigears")
+gear = omigears.entry
 
 
 T = [0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 100]  # a quarter turn about Z, then 100 up
@@ -131,39 +87,4 @@ cases = [
     ("geneva-four-slots", "geneva", "Four slots, both parts bored", {"slots": 4, "centre_distance": 50, "bore": 5, "driver_bore": 4}, None, None, None),
 ]
 
-only = sys.argv[1:]
-if not only:
-    for stale in OUT.glob("*.json"):
-        stale.unlink()
-    for name, steps in fixtures.items():
-        run(steps, save=OUT / name)
-        print("design", name)
-for name, entry, description, params, design, reply, error in cases:
-    if only and name not in only:
-        continue
-    case = {"entry": entry, "description": description, "params": params}
-    if design:
-        case["design"] = design
-    if error:
-        case["expect"] = {"error": error}
-    else:
-        steps = [gear(entry, params), cmd("inspect.measure", summary=True), cmd("document.inspect", measure=False, timeline="summary", bodies=False)]
-        try:
-            res = run(steps, design_in=(OUT / design) if design else None)
-        except Failed as e:
-            print(name, "FAILED", e)
-            continue
-        got = res[0].get("result", res[0])
-        failing = [f["name"] for f in res[2]["timeline"] if f.get("error")]
-        assert not failing, (name, failing)
-        expect = {}
-        if reply:
-            for key, value in reply.items():
-                assert got.get(key) == value, (name, key, got.get(key))
-            expect["reply"] = {"result": reply}
-        expect["model"] = {"body_count": res[1]["body_count"], "total": {"volume_mm3": float(f"{res[1]['total']['volume_mm3']:.7g}")}}
-        expect["tolerance"] = 0.001
-        case["expect"] = expect
-        print(name, expect["model"])
-    (OUT / f"{name}.json").write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-shutil.rmtree(WORK, ignore_errors=True)
+omigears.write(fixtures, cases, only=sys.argv[1:])

@@ -48,7 +48,7 @@ A Cargo workspace: the shared code in one crate, and a crate for each plugin.
 ```
 crates/omicore/   the shared code every plugin compiles in
 plugins/<id>/     a plugin: its commands, its forms, icons, host tests and tools
-tools/            the licence list every package carries
+tools/            the licence list every package carries, and the writer of every plugin's host tests
 wit/              SolidCraft's plugin interface
 build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 ```
@@ -62,6 +62,7 @@ build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 | `crates/omicore/src/model.rs` | A run: components, placements, joints and couplings |
 | `crates/omicore/src/lib.rs` | The host interface, and `command_plugin!`, the WebAssembly component a command plugin exports |
 | `crates/omicore/src/fake.rs` | The fake SolidCraft host every plugin's native tests run against (the `fake` feature): components, the timeline, bodies, joints and the plugin's data |
+| `tools/plugin_tests.py` | Writes a plugin's host tests from what its built zip makes in a headless SolidCraft |
 | `plugins/omigears/src/entries/` | OmiGears' commands: each one's form and how it builds what the form asks for |
 | `plugins/omigears/src/edit.rs` | The records and Edit gear |
 
@@ -76,9 +77,10 @@ package: the manifest, the component, the licence, `THIRD-PARTY-LICENSES.txt` an
 A plugin's `plugin-tests/` holds cases for `solidcraft-cli plugin test`, which installs the package in a
 scratch folder and runs each entry in SolidCraft's own modelling kernel. Each case gives the
 bodies and the volume to expect, to 0.1 %: what the entry made in SolidCraft 0.50.0 when the
-case was written, so a change to a profile shows. OmiGears' `tools/make_plugin_tests.py` writes the cases
-and their designs from the built plugin; run it when a profile or a default changes, and read
-the diff. The edit cases start from designs that hold
+case was written, so a change to a profile shows. A plugin's `tools/make_plugin_tests.py` lists
+its cases and the designs they start from, and `tools/plugin_tests.py` writes them from the built
+plugin, in a scratch plugins folder; run it when a profile or a default changes, and read the
+diff. OmiGears' edit cases start from designs that hold
 recorded gears (`recorded-*.sc`): a spur, a herringbone, a bevel pair, a pair the user moved, a
 gearbox with its sun turned, and a spur recorded by OmiGears 0.50.2. With `--test`, a case that
 fails, or an entry no case covers, fails the build.
