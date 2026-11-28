@@ -27,6 +27,12 @@ pub enum Plane {
     /// Parallel to the axis, this far in front of it: sketch x is the part's X and sketch y the
     /// height along the axis. A rack's side face.
     Front(f64),
+    /// Parallel to the axis, `distance` from it, facing out at `angle` radians from the part's X:
+    /// a plane touching a cylinder about the axis, for a feature drawn on its side (a tire's lug, a
+    /// hole across a wall). Sketch x runs round the axis (counter-clockwise seen from +Z) and sketch
+    /// y up it; extruding in the negative direction goes towards the axis. At −90° it is
+    /// `Front(distance)`.
+    Facing(f64, f64),
 }
 
 impl Plane {
@@ -38,6 +44,10 @@ impl Plane {
             Plane::Axial => json!({"type": "custom", "plane": {"origin": [0.0, 0.0, 0.0], "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, 0.0, 1.0]}}),
             Plane::AxialAt(a) => json!({"type": "custom", "plane": {"origin": [0.0, 0.0, 0.0], "x_dir": [short(a.cos()), short(a.sin()), 0.0], "y_dir": [0.0, 0.0, 1.0]}}),
             Plane::Front(d) => json!({"type": "custom", "plane": {"origin": [0.0, short(-d), 0.0], "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, 0.0, 1.0]}}),
+            Plane::Facing(a, d) => {
+                let (s, c) = a.sin_cos();
+                json!({"type": "custom", "plane": {"origin": [short(d * c), short(d * s), 0.0], "x_dir": [short(-s), short(c), 0.0], "y_dir": [0.0, 0.0, 1.0]}})
+            }
         }
     }
 }
@@ -224,6 +234,10 @@ mod tests {
         assert!(axial.get("component").is_none(), "the design's own sketch names no component");
         let turned = Sketch::new("a", Plane::AxialAt(std::f64::consts::FRAC_PI_2)).feature(0);
         assert_eq!(turned["plane"]["plane"]["x_dir"], json!([0.0, 1.0, 0.0]));
+        // Facing −Y it is the front plane; facing +X, its x runs along +Y, round the axis.
+        let front = |p: Plane| Sketch::new("a", p).feature(0)["plane"].clone();
+        assert_eq!(front(Plane::Facing(-std::f64::consts::FRAC_PI_2, 40.0)), front(Plane::Front(40.0)));
+        assert_eq!(front(Plane::Facing(0.0, 40.0))["plane"], json!({"origin": [40.0, 0.0, 0.0], "x_dir": [0.0, 1.0, 0.0], "y_dir": [0.0, 0.0, 1.0]}));
     }
 
     #[test]
