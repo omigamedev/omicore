@@ -43,32 +43,39 @@ parameters that every plugin reads.
 
 ## The source
 
-Today this repository is OmiGears' crate as it was before the split. The first milestone turns it
-into a workspace:
+A Cargo workspace: the shared code in one crate, and a crate for each plugin.
 
 ```
-crates/        shared libraries: SolidCraft model helpers, gear geometry, print rules, hardware tables
-plugins/<id>/  a crate for each plugin: its commands, forms, icons and host tests
-tools/         manifest, icon, test and licence helpers
-build.sh       ./build.sh --plugin <id> [--out DIR] [--test]
+crates/omicore/   the shared code every plugin compiles in
+plugins/<id>/     a plugin: its commands, its forms, icons, host tests and tools
+tools/            the licence list every package carries
+wit/              SolidCraft's plugin interface
+build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 ```
 
-The source:
-
-| File | What is in it |
+| Where | What is in it |
 |---|---|
-| `src/gear.rs`, `src/tooth.rs`, `src/mech.rs` | The geometry: involute, bevel, worm and cycloidal gears; ratchets, Geneva drives, sprockets and pulleys. No SolidCraft in them |
-| `src/outline.rs`, `src/sketch.rs` | Outlines as lines, curves, arcs and circles, and the sketch SolidCraft takes in one command |
-| `src/schema.rs`, `src/manifest.rs` | The forms' fields, and `plugin.json` written from them |
-| `src/bore.rs` | Fits, bores and hubs |
-| `src/model.rs` | A run: components, placements, joints and couplings |
-| `src/entries/` | Each command: its form and how it builds what the form asks for |
-| `src/edit.rs` | The records and Edit gear |
+| `crates/omicore/src/gear.rs`, `tooth.rs`, `mech.rs` | The geometry: involute, bevel, worm and cycloidal gears; ratchets, Geneva drives, sprockets and pulleys. No SolidCraft in them |
+| `crates/omicore/src/outline.rs`, `sketch.rs` | Outlines as lines, curves, arcs and circles, and the sketch SolidCraft takes in one command |
+| `crates/omicore/src/schema.rs`, `manifest.rs` | The forms' fields, and a plugin's `plugin.json` written from them |
+| `crates/omicore/src/bore.rs` | Fits, bores and hubs |
+| `crates/omicore/src/model.rs` | A run: components, placements, joints and couplings |
+| `crates/omicore/src/lib.rs` | The host interface, and `command_plugin!`, the WebAssembly component a command plugin exports |
+| `plugins/omigears/src/entries/` | OmiGears' commands: each one's form and how it builds what the form asks for |
+| `plugins/omigears/src/edit.rs` | The records and Edit gear |
 
-`plugin-tests/` holds cases for `solidcraft-cli plugin test`, which installs the package in a
+`./build.sh --plugin <id>` writes the plugin's `plugin.json` (`cargo run -p <id> --example
+manifest`), runs the tests of omicore and the plugin, builds the component, and zips the
+package: the manifest, the component, the licence, `THIRD-PARTY-LICENSES.txt` and the plugin's
+`icons/*.svg`. Everything but the zip goes under `target/omi/<id>/`. When it finds
+`solidcraft-cli` (on the `PATH`, or named by `SOLIDCRAFT_CLI`; Windows installs it in
+`C:\Program Files\SolidCraft`), it checks the package as Install does. SolidCraft reads at most
+64 KiB of manifest and 32 entries; a unit test fails past either.
+
+A plugin's `plugin-tests/` holds cases for `solidcraft-cli plugin test`, which installs the package in a
 scratch folder and runs each entry in SolidCraft's own modelling kernel. Each case gives the
 bodies and the volume to expect, to 0.1 %: what the entry made in SolidCraft 0.50.0 when the
-case was written, so a change to a profile shows. `tools/make_plugin_tests.py` writes the cases
+case was written, so a change to a profile shows. OmiGears' `tools/make_plugin_tests.py` writes the cases
 and their designs from the built plugin; run it when a profile or a default changes, and read
 the diff. The edit cases start from designs that hold
 recorded gears (`recorded-*.sc`): a spur, a herringbone, a bevel pair, a pair the user moved, a

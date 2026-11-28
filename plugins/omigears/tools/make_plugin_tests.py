@@ -13,7 +13,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
+REPO = Path(__file__).resolve().parent.parent  # plugins/omigears
+ROOT = REPO.parent.parent  # the workspace, where ./build.sh writes the zip
 OUT = REPO / "plugin-tests"
 CLI = os.environ.get("SOLIDCRAFT_CLI") or shutil.which("solidcraft-cli") or r"C:\Program Files\SolidCraft\solidcraft-cli.exe"
 WORK = Path(tempfile.mkdtemp(prefix="omigears-tests-"))
@@ -46,9 +47,9 @@ def cmd(command_id, params_=None, /, **params):
 
 
 def install():
-    version = json.loads((REPO / "package" / "plugin.json").read_text(encoding="utf-8"))["version"]
+    version = json.loads((ROOT / "target/omi/omigears/package/plugin.json").read_text(encoding="utf-8"))["version"]
     PLUGINS.mkdir(parents=True)
-    reply = run([cmd("plugin.install", path=str(REPO / f"omigears-{version}.zip"))])[0]
+    reply = run([cmd("plugin.install", path=str(ROOT / f"omigears-{version}.zip"))])[0]
     return reply["approval"]
 
 

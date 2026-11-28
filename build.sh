@@ -1,16 +1,33 @@
 #!/usr/bin/env bash
-# Builds <id>-<version>.zip (omigears-<version>.zip), ready for SolidCraft's Preferences > Plugins > Install plugin…
+# Builds an Omi plugin's zip, <id>-<version>.zip, ready for SolidCraft's Preferences > Plugins >
+# Install plugin…
+#
+#   ./build.sh [--plugin <id>] [--out <dir>] [--test]
+#
+# <id> is a crate under plugins/ (default: omigears); the zip goes to <dir> (default: this folder).
+# The plugin repositories call it as `core/build.sh --plugin <id> --out <their folder>`.
 # Needs: rustup target add wasm32-unknown-unknown; cargo install wasm-tools; Python 3.
 # With solidcraft-cli on the PATH (or SOLIDCRAFT_CLI set to it), it also checks the package as
-# Install does; `./build.sh --test` then runs plugin-tests/ through the real host too.
+# Install does; --test then runs the plugin's plugin-tests/ through the real host too.
+# Everything else it writes goes under target/omi/<id>/, so the repository stays as it was.
 set -euo pipefail
 cd "$(dirname "$0")"
+ROOT="$PWD"
 
-MODE="${1:-}"
-case "$MODE" in
-    ""|--test) ;;
-    *) echo "usage: ./build.sh [--test]" >&2; exit 2 ;;
-esac
+PLUGIN=omigears
+OUT="$ROOT"
+MODE=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --plugin) PLUGIN="${2:?--plugin needs an id}"; shift 2 ;;
+        --out) OUT="${2:?--out needs a folder}"; shift 2 ;;
+        --test) MODE=--test; shift ;;
+        *) echo "usage: ./build.sh [--plugin <id>] [--out <dir>] [--test]" >&2; exit 2 ;;
+    esac
+done
+[ -d "plugins/$PLUGIN" ] || { echo "plugins/$PLUGIN does not exist; the plugins are: $(ls plugins | tr '\n' ' ')" >&2; exit 2; }
+mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)"
 
 # A Python that runs: on Windows `python3` may be the Microsoft Store's placeholder.
 PY=""
@@ -22,30 +39,31 @@ for candidate in python3 python py; do
 done
 [ -n "$PY" ] || { echo "build.sh needs Python 3.8 or later" >&2; exit 1; }
 
-# The manifest is written from the entries' declarations (src/schema.rs, src/entries).
-cargo run --quiet --example manifest > package/plugin.json.new
-mv package/plugin.json.new package/plugin.json
+# The package as Install unpacks it: the manifest, the component, the licences and the icons.
+STAGE="target/omi/$PLUGIN/package"
+rm -rf "target/omi/$PLUGIN"
+mkdir -p "$STAGE/icons"
 
-# The plugin's id names the crate, its component and the zip.
-ID=$("$PY" -c "import json; print(json.load(open('package/plugin.json', encoding='utf-8'))['id'])")
-VERSION=$("$PY" -c "import json; print(json.load(open('package/plugin.json', encoding='utf-8'))['version'])")
+# The manifest is written from the entries' declarations (omicore's schema, the plugin's entries).
+cargo run --quiet -p "$PLUGIN" --example manifest > "$STAGE/plugin.json"
+meta() { "$PY" -c "import json, sys; print(json.load(open(sys.argv[1], encoding='utf-8'))[sys.argv[2]])" "$STAGE/plugin.json" "$1"; }
+ID=$(meta id)
+VERSION=$(meta version)
+[ "$ID" = "$PLUGIN" ] || { echo "plugins/$PLUGIN makes a plugin with id $ID" >&2; exit 1; }
 ZIP="$ID-$VERSION.zip"
 
-cargo test --quiet
-cargo build --release --target wasm32-unknown-unknown
-wasm-tools component new "target/wasm32-unknown-unknown/release/$ID.wasm" -o "package/$ID.wasm"
-wasm-tools validate "package/$ID.wasm"
+cargo test --quiet -p omicore -p "$PLUGIN"
+cargo build --release --target wasm32-unknown-unknown -p "$PLUGIN"
+# Cargo names the library after the crate, with underscores for dashes.
+wasm-tools component new "target/wasm32-unknown-unknown/release/${PLUGIN//-/_}.wasm" -o "$STAGE/$ID.wasm"
+wasm-tools validate "$STAGE/$ID.wasm"
 
-# The package as Install unpacks it: the manifest, the component, the licences and the icons.
-STAGE="target/package/$ID"
-rm -rf target/package
-mkdir -p "$STAGE/icons"
-cp package/plugin.json "package/$ID.wasm" LICENSE "$STAGE/"
-"$PY" tools/third_party_licenses.py > "$STAGE/THIRD-PARTY-LICENSES.txt"
-cp icons/*.svg "$STAGE/icons/"
+cp LICENSE "$STAGE/"
+"$PY" tools/third_party_licenses.py "$PLUGIN" "$STAGE/plugin.json" > "$STAGE/THIRD-PARTY-LICENSES.txt"
+cp "plugins/$PLUGIN"/icons/*.svg "$STAGE/icons/"
 
-rm -f "$ID"-*.zip
-"$PY" - "$STAGE" "$ZIP" "$ID-$VERSION" <<'PY'
+rm -f "$OUT/$ID"-*.zip
+"$PY" - "$STAGE" "$OUT/$ZIP" "$ID-$VERSION" <<'PY'
 import sys, zipfile
 from pathlib import Path
 stage, zip_path, top = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
@@ -53,13 +71,13 @@ with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
     for f in sorted(p for p in stage.rglob("*") if p.is_file()):
         z.write(f, f"{top}/{f.relative_to(stage).as_posix()}")
 PY
-echo "built $ZIP"
+echo "built $OUT/$ZIP"
 
 CLI="${SOLIDCRAFT_CLI:-$(command -v solidcraft-cli || true)}"
 if [ -n "$CLI" ]; then
-    "$CLI" plugin check "$ZIP"
+    "$CLI" plugin check "$OUT/$ZIP"
     if [ "$MODE" = --test ]; then
-        cp -r plugin-tests "$STAGE/tests"
+        cp -r "plugins/$PLUGIN/plugin-tests" "$STAGE/tests"
         "$CLI" plugin test "$STAGE" --require-cases
     fi
 else

@@ -1,8 +1,8 @@
-//! The forms. Every entry's inputs are declared here once: their names, titles, defaults, ranges
-//! and when they show. The entries read their inputs through [`Params`], which checks each value
-//! against its declaration, and `package/plugin.json` is written from the same declarations
-//! (`cargo run --example manifest`), so the form SolidCraft draws and the checks the plugin makes
-//! cannot drift apart.
+//! The forms. Every entry's inputs are declared once: their names, titles, defaults, ranges and
+//! when they show. The entries read their inputs through [`Params`], which checks each value
+//! against its declaration, and the plugin's `plugin.json` is written from the same declarations
+//! (`cargo run -p <plugin> --example manifest`), so the form SolidCraft draws and the checks the
+//! plugin makes cannot drift apart.
 
 use crate::Failure;
 use serde_json::{json, Map, Value};
@@ -377,8 +377,6 @@ fn whole(v: &Value) -> Option<u32> {
         .or_else(|| v.as_f64().filter(|x| x.fract() == 0.0 && *x >= 0.0 && *x <= f64::from(u32::MAX)).map(|x| x as u64))
         .and_then(|x| u32::try_from(x).ok())
 }
-
-pub const DESCRIPTION: &str = "Gears, gear pairs and gearboxes, each part a component: involute, bevel, worm, planetary and cycloidal gears, timing pulleys, sprockets, ratchets and Geneva drives, with bores, hubs and fits for 3D printing.";
 
 #[cfg(test)]
 mod tests {
