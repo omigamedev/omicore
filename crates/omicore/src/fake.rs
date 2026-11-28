@@ -2,9 +2,9 @@
 //! and keeps a small model of the design they make: components and their placements, the
 //! timeline's sketches and features with its history marker, the bodies the features make, joints
 //! and their couplings, the plugin's own data in the design (`storage@0.1`), the design's user
-//! parameters, bodies a test gives the shape of a box (so that face queries have answers) and the
-//! faces bodies are marked to print on. It answers from that model wherever a plugin reads the
-//! answer, and answers any other command with `null`.
+//! parameters, bodies a test gives the shape of a box (so that face queries have answers), the
+//! faces bodies are marked to print on, and whether the run is a form's preview. It answers from
+//! that model wherever a plugin reads the answer, and answers any other command with `null`.
 //!
 //! A command the plugin's manifest does not list fails the test, as SolidCraft would refuse it
 //! ([`Plugin`]). When a plugin needs a command the fake does not model yet, extend the fake here in
@@ -272,6 +272,8 @@ pub struct Fake<P> {
     pub print_faces: Vec<(String, String, Value)>,
     /// The placement the active component's features are authored through, when one was named.
     pub active_occurrence: Option<u64>,
+    /// The run is a form's preview: `plugin.preview` says so.
+    pub preview: bool,
     /// The plugin under test: its type, no data.
     pub plugin: PhantomData<P>,
 }
@@ -295,6 +297,7 @@ impl<P> Default for Fake<P> {
             blocks: Vec::new(),
             print_faces: Vec::new(),
             active_occurrence: None,
+            preview: false,
             plugin: PhantomData,
         }
     }
@@ -412,6 +415,11 @@ impl<P> Fake<P> {
 
     fn block(&self, body: &str) -> Option<&Block> {
         self.blocks.iter().find(|b| b.name == body)
+    }
+
+    /// Each marked body and the point that marked its print face, in the order they were marked.
+    pub fn print_points(&self) -> Vec<(String, [f64; 3])> {
+        self.print_faces.iter().map(|(body, _, p)| (body.clone(), point(p).unwrap_or([f64::NAN; 3]))).collect()
     }
 }
 
@@ -802,6 +810,8 @@ impl<P: Plugin> Host for Fake<P> {
                     return fail(format!("another body is called `{to}`"));
                 }
                 self.timeline.iter_mut().filter(|f| f.body.as_deref() == Some(from.as_str())).for_each(|f| f.body = Some(to.clone()));
+                // A body keeps its print face under its new name.
+                self.print_faces.iter_mut().filter(|(b, _, _)| *b == from).for_each(|(b, _, _)| *b = to.clone());
                 Value::Null
             }
             "sketch.replace" => {
@@ -840,6 +850,7 @@ impl<P: Plugin> Host for Fake<P> {
                 self.links.retain(|(a, b)| *a != id && *b != id);
                 json!({"deleted": id})
             }
+            "plugin.preview" => json!({"preview": self.preview}),
             "storage.get" => json!({"document": self.storage, "read_only": self.read_only}),
             "storage.patch" => {
                 assert!(!self.read_only, "a newer version's data is not written");
@@ -1011,5 +1022,32 @@ mod tests {
         assert_eq!(list["components"][1]["bodies"], json!(["Bracket"]));
         assert_eq!(list["components"][1]["occurrences"][1]["name"], json!("Bracket:2"));
         assert_eq!(list["components"][0]["bodies"], json!([]));
+    }
+
+    /// A plugin that reads the design's settings, asks whether it is previewing and marks print
+    /// faces.
+    struct Printed;
+
+    impl Plugin for Printed {
+        const COMMANDS: &'static [&'static str] = &["body.print_face", "body.rename", "parameters.list", "plugin.preview", "solid.extrude"];
+    }
+
+    #[test]
+    fn a_run_learns_its_printer_and_whether_it_is_a_preview_and_a_renamed_body_keeps_its_print_face() {
+        let mut h = Fake::<Printed>::default();
+        h.set_param("print_hole_comp", "0.3 mm", "mm");
+        assert_eq!(crate::settings::read(&mut h).unwrap().printer.hole_comp, 0.3);
+        assert_eq!(h.run("plugin.preview", json!({})).unwrap(), json!({"preview": false}));
+        h.preview = true;
+        assert_eq!(h.run("plugin.preview", json!({})).unwrap(), json!({"preview": true}));
+        // Only a body there is takes a print face, one a body: the last marked. It keeps it when
+        // renamed.
+        assert!(h.run("body.print_face", json!({"body": "Plate", "point": [1, 2, 0]})).is_err());
+        h.run("solid.extrude", json!({"operation": "new", "name": "Plate", "body_name": "Plate"})).unwrap();
+        h.run("body.print_face", json!({"body": "Plate", "point": [1, 2, 0]})).unwrap();
+        h.run("body.print_face", json!({"body": "Plate", "point": [1, 3, 0]})).unwrap();
+        assert_eq!(h.print_points(), [("Plate".to_string(), [1.0, 3.0, 0.0])]);
+        h.run("body.rename", json!({"body": "Plate", "name": "Lid"})).unwrap();
+        assert_eq!(h.print_points(), [("Lid".to_string(), [1.0, 3.0, 0.0])]);
     }
 }

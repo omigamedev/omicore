@@ -1,10 +1,10 @@
 //! A straight rack, and optionally the spur pinion that runs on it.
 
 use super::cylindrical::{mods_of, Style, Wheel};
-use super::{blame, entry, mods_fields, place_fields, readme, refuse, slab, FACE_WIDTH, PRESSURE_ANGLE};
-use crate::bore::{bore_fields, fit_fields, Bore, Fit, BORE};
+use super::{blame, entry, mods_fields, place_fields, readme, refuse, slab, Context, FACE_WIDTH, PRESSURE_ANGLE};
+use crate::bore::{bore_fields, fit_fields, Bore, BORE};
 use crate::gear::{Rack, SpurGear};
-use crate::model::{Place, Run};
+use crate::model::Place;
 use crate::schema::{above, int, num, Entry, Params, When, FAR};
 use crate::{Failure, Host};
 use serde_json::{json, Value};
@@ -30,9 +30,10 @@ pub fn rack() -> Entry {
     entry("rack", "Rack and pinion", "Rack", false, f)
 }
 
-pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
+pub fn build(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Failure> {
     let module = p.num("module");
-    let fit = Fit::of(p, module);
+    let tag = format!("m{module}");
+    let fit = ctx.fit(p, module);
     let back = p.num("back");
     let r = Rack { teeth: p.int("teeth"), module, pressure_angle: p.num("pressure_angle"), backlash: fit.backlash, back: if back > 0.0 { back } else { 2.5 * module } };
     let outline = r.outline().map_err(refuse)?;
@@ -40,18 +41,20 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let pinion_teeth = p.int("pinion_teeth");
     let pinion = if pinion_teeth > 0 {
         let gear = SpurGear { teeth: pinion_teeth, module, pressure_angle: r.pressure_angle, helix_angle: 0.0, backlash: fit.backlash, flank_points: 8, mods: mods_of(p, true) };
-        let wheel = Wheel { stem: format!("Pinion z{} m{}", gear.teeth, module), gear, style: Style::Straight, right: true, thickness, crowning: 0.0, bore: Bore::of(p, &BORE, &fit), hub: None };
+        let wheel = Wheel { stem: format!("Pinion z{} {tag}", gear.teeth), gear, style: Style::Straight, right: true, thickness, crowning: 0.0, bore: Bore::of(p, &BORE, &fit), hub: None };
         wheel.check(&BORE).map_err(blame("teeth", "pinion_teeth"))?;
         Some(wheel)
     } else {
         None
     };
-    let stem = format!("Rack m{} x{}", module, r.teeth);
+    let stem = format!("Rack {tag} x{}", r.teeth);
     let stems: Vec<String> = std::iter::once(stem.clone()).chain(pinion.iter().map(|w| w.stem.clone())).collect();
-    let mut run = Run::start(host, &stems, p.choice("plane"))?;
+    let mut run = ctx.start(host, &stems, p)?;
     run.progress(0.1, "rack");
     let (rack_index, name) = run.part(&stem)?;
     slab(&mut run, &name, &outline, thickness)?;
+    // It lies on a side, its teeth's profile on the bed as a gear's is: the middle of the bar.
+    run.print_face([r.length() / 2.0, -1.25 * module - r.back / 2.0, 0.0]);
     let mut bodies = vec![run.body()];
     let mut out = json!({
         "teeth": r.teeth,

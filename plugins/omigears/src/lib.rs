@@ -8,13 +8,14 @@
 //! - [`edit`]: records of what each run made, and Edit gear.
 
 // The shared modules, under the names the entries have always used.
-pub use omicore::{bore, gear, manifest, mech, model, outline, schema, sketch, tooth, Failure, Host};
+pub use omicore::{bore, gear, manifest, mech, model, outline, schema, settings, sketch, tooth, Failure, Host};
 
 pub mod edit;
 pub mod entries;
 
 /// The host commands the plugin may call: the manifest's `runtime.commands`.
-pub const COMMANDS: [&str; 31] = [
+pub const COMMANDS: [&str; 34] = [
+    "body.print_face",
     "body.rename",
     "browser.visibility",
     "component.activate",
@@ -31,6 +32,8 @@ pub const COMMANDS: [&str; 31] = [
     "joint.rack_pinion",
     "occurrence.copy",
     "occurrence.move",
+    "parameters.list",
+    "plugin.preview",
     "sketch.redefine",
     "sketch.replace",
     "solid.coil",
@@ -56,7 +59,7 @@ pub const META: manifest::Meta = manifest::Meta {
     name: "OmiGears",
     version: env!("CARGO_PKG_VERSION"),
     description: DESCRIPTION,
-    min_host_version: "0.50.0",
+    min_host_version: "0.51.0",
     updates: "omigamedev/omigears",
     group_icon,
 };

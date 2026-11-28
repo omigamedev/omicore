@@ -1,5 +1,5 @@
-//! One run's commands: parts as components, their sketches and features, where they go, and the
-//! joints that make them turn together.
+//! One run's commands: parts as components, their sketches and features, the face each part is
+//! printed on, where they go, and the joints that make them turn together.
 //!
 //! Every part is a component of its own, drawn about the component's origin with the part's axis
 //! along +Z. Where the part goes in the design is the placement of its component, made once the
@@ -85,6 +85,14 @@ impl Place {
         near(self.x, Place::HOME.x) && near(self.y, Place::HOME.y) && near(self.z, Place::HOME.z) && near(self.at, Place::HOME.at)
     }
 
+    /// An occurrence's placement in its parent, from its entry in `component.list`'s reply: a
+    /// column-major 4 x 4 `transform`, which the compact list leaves out where it is the identity.
+    pub fn of_occurrence(occurrence: &Value) -> Place {
+        let Some(m) = occurrence.get("transform").and_then(Value::as_array) else { return Place::HOME };
+        let column = |c: usize| -> V3 { [0, 1, 2].map(|r| m.get(c).and_then(|col| col.get(r)).and_then(Value::as_f64).unwrap_or(if c == r { 1.0 } else { 0.0 })) };
+        Place { x: column(0), y: column(1), z: column(2), at: column(3) }
+    }
+
     /// The placement as `occurrence.move` takes one: a row-major 3 x 4 matrix, whose columns are
     /// the images of the part's X, Y and Z and its origin.
     pub fn matrix(&self) -> Vec<f64> {
@@ -141,6 +149,9 @@ pub struct Run<'h> {
     suffix: String,
     /// The component that was active when the run started, where the parts go (0: the design).
     home: u64,
+    /// Where that component's first placement puts what it holds, in the design: a part's own
+    /// frame is there until the part is placed.
+    home_at: Place,
     /// The placement every part gets on top of its own: the run's plane.
     frame: Place,
     parts: Vec<Part>,
@@ -148,24 +159,68 @@ pub struct Run<'h> {
     sketches: Vec<Value>,
     joints: Vec<Joint>,
     links: Vec<Link>,
+    /// A form's preview (`plugin.preview`): it marks no print faces, which change nothing it shows.
+    preview: bool,
+    /// The bodies the run laid on a print face.
+    print_faces: Vec<String>,
+    /// What the run could not do, for the reply's warnings.
+    warnings: Vec<String>,
 }
 
 /// The suffix that keeps every name a run gives free (see [`Run`]), from the names of the design's
 /// features, sketches, bodies and components, and the component active when the run starts (0: the
 /// design itself). Two host calls: `document.inspect` and `component.list`.
 pub fn free_suffix(host: &mut dyn Host, stems: &[String]) -> Result<(String, u64), Failure> {
+    let (suffix, components) = suffix_and_components(host, stems)?;
+    Ok((suffix, active_in(&components)))
+}
+
+/// [`free_suffix`]'s suffix, and the `component.list` reply it read.
+fn suffix_and_components(host: &mut dyn Host, stems: &[String]) -> Result<(String, Value), Failure> {
     let design = host.run("document.inspect", json!({"measure": false, "timeline": "summary", "bodies": "names"}))?;
     let components = host.run("component.list", json!({"compact": true}))?;
     let mut taken = names_in(&design);
     taken.extend(components.get("components").and_then(Value::as_array).into_iter().flatten().filter_map(|c| c.get("name")?.as_str()).map(str::to_lowercase));
-    let active = components.get("active").and_then(Value::as_u64).unwrap_or(0);
-    Ok((unique_suffix(&taken, stems), active))
+    Ok((unique_suffix(&taken, stems), components))
+}
+
+/// The active component, from `component.list`'s reply (0: the design itself).
+fn active_in(components: &Value) -> u64 {
+    components.get("active").and_then(Value::as_u64).unwrap_or(0)
 }
 
 impl<'h> Run<'h> {
     pub fn start(host: &'h mut dyn Host, stems: &[String], plane: &str) -> Result<Self, Failure> {
-        let (suffix, home) = free_suffix(host, stems)?;
-        Ok(Run { host, suffix, home, frame: Place::on_plane(plane), parts: Vec::new(), open: None, sketches: Vec::new(), joints: Vec::new(), links: Vec::new() })
+        let (suffix, components) = suffix_and_components(host, stems)?;
+        let home = active_in(&components);
+        let home_at = component_at(&components, home);
+        Ok(Run {
+            host,
+            suffix,
+            home,
+            home_at,
+            frame: Place::on_plane(plane),
+            parts: Vec::new(),
+            open: None,
+            sketches: Vec::new(),
+            joints: Vec::new(),
+            links: Vec::new(),
+            preview: false,
+            print_faces: Vec::new(),
+            warnings: Vec::new(),
+        })
+    }
+
+    /// The run as a form's preview, or not: a preview marks no print faces. An entry asks
+    /// `plugin.preview` once and builds lighter detail where it is slow.
+    pub fn previewing(mut self, preview: bool) -> Self {
+        self.preview = preview;
+        self
+    }
+
+    /// Whether the run is a form's preview.
+    pub fn is_preview(&self) -> bool {
+        self.preview
     }
 
     /// `stem` with this run's suffix.
@@ -226,9 +281,39 @@ impl<'h> Run<'h> {
         Ok(body.unwrap_or_else(|| self.open.map(|i| self.parts[i].body.clone()).unwrap_or_default()))
     }
 
+    /// Runs a feature command that makes a body beside the part's own, which stays the part's
+    /// body: a piece a preview leaves unjoined, where joining it is slow. Returns the new body.
+    pub fn beside(&mut self, command: &str, args: Value) -> Result<String, Failure> {
+        let wanted = args.get("body_name").and_then(Value::as_str).map(str::to_owned);
+        let reply = self.host.run(command, args)?;
+        let made = reply.get("created_bodies").and_then(Value::as_array).and_then(|b| b.first()).and_then(Value::as_str).map(str::to_owned);
+        self.check_cancel()?;
+        Ok(made.or(wanted).unwrap_or_default())
+    }
+
     /// The body of the part being built.
     pub fn body(&self) -> String {
         self.open.map(|i| self.parts[i].body.clone()).unwrap_or_default()
+    }
+
+    /// Marks the face of the part being built that `point` lies on, in the part's own frame, as
+    /// its body's print face (`body.print_face`): an STL or 3MF export laid on print faces, or a
+    /// slicer, puts the part down on that face. Call it once the part's body is complete: the
+    /// part is still where it was made, and the mark then follows the face wherever the part is
+    /// placed. `point` must lie well inside a flat face, away from its edges. A preview marks
+    /// nothing. A face SolidCraft will not mark is reported in the reply's warnings; the part is
+    /// made all the same.
+    pub fn print_face(&mut self, point: V3) {
+        if self.preview || self.open.is_none() {
+            return;
+        }
+        let body = self.body();
+        let at = self.home_at.point(point).map(|v| (v * 1e6).round() / 1e6 + 0.0);
+        match self.host.run("body.print_face", json!({"body": body, "point": at})) {
+            Ok(_) => self.print_faces.push(body),
+            Err(Failure::Command(_, why)) => self.warnings.push(format!("{body} has no print face: {why}")),
+            Err(other) => self.warnings.push(format!("{body} has no print face: {other:?}")),
+        }
     }
 
     /// Where part `part` goes, in the set's frame.
@@ -282,7 +367,8 @@ impl<'h> Run<'h> {
 
     /// Ends the run: the design's active component is the one it was, every part goes to its
     /// place, the joints and their couplings are made, and the sketches are hidden. Adds the
-    /// parts' names to `out` as `components`, and `joints` when it made any.
+    /// parts' names to `out` as `components`, `joints` when it made any, `print_faces` (the bodies
+    /// laid on one) and, to its `warnings`, what it could not do.
     pub fn finish(mut self, out: &mut Value) -> Result<(), Failure> {
         if self.open.take().is_some() {
             self.host.run("component.activate", json!({"component": if self.home == 0 { json!("root") } else { json!(self.home) }}))?;
@@ -344,9 +430,60 @@ impl<'h> Run<'h> {
         } else if !self.joints.is_empty() {
             out["motion_note"] = json!("no joints were made: the parts went into the active component, and joints hold a part to the design itself");
         }
+        if !self.print_faces.is_empty() {
+            out["print_faces"] = json!(self.print_faces);
+        }
+        if !self.warnings.is_empty() {
+            let mut all = out.get("warnings").and_then(Value::as_array).cloned().unwrap_or_default();
+            all.extend(self.warnings.iter().map(|w| json!(w)));
+            out["warnings"] = json!(all);
+        }
         self.host.progress(1.0, "done");
         Ok(())
     }
+}
+
+/// The first placement of `component`, from `component.list`'s reply: the one whose bodies keep
+/// their own names.
+fn first_placement(list: &Value, component: u64) -> Option<u64> {
+    let found = list.get("components")?.as_array()?.iter().find(|c| c.get("id").and_then(Value::as_u64) == Some(component))?;
+    found.pointer("/occurrences/0/id")?.as_u64()
+}
+
+/// The placement `occurrence` and those that hold it, from `component.list`'s reply, innermost
+/// first: it, the first placement of the component that holds it, and so on out to the design.
+/// The first placements are those whose bodies keep their names, which commands such as
+/// `body.print_face` take.
+fn placements_out<'a>(list: &'a Value, occurrence: u64) -> Vec<&'a Value> {
+    let all: Vec<&Value> = list.get("components").and_then(Value::as_array).into_iter().flatten().flat_map(|c| c.get("occurrences").and_then(Value::as_array).into_iter().flatten()).collect();
+    let mut out: Vec<&Value> = Vec::new();
+    let mut at = occurrence;
+    // Components nest a few deep; the bound only stops a reply that loops.
+    for _ in 0..64 {
+        let Some(o) = all.iter().find(|o| o.get("id").and_then(Value::as_u64) == Some(at)) else { break };
+        out.push(o);
+        match o.get("parent").and_then(Value::as_u64).filter(|p| *p != 0).and_then(|p| first_placement(list, p)) {
+            Some(outer) if !out.iter().any(|seen| seen.get("id").and_then(Value::as_u64) == Some(outer)) => at = outer,
+            _ => break,
+        }
+    }
+    out
+}
+
+/// Where the placement `occurrence` puts what it holds, in the design, from `component.list`'s
+/// reply: its own placement in the component that holds it, then that component's first
+/// placement's, and so on out to the design.
+pub fn world_of(list: &Value, occurrence: u64) -> Place {
+    placements_out(list, occurrence).iter().fold(Place::HOME, |place, o| place.then(&Place::of_occurrence(o)))
+}
+
+/// Where what `component` holds is in the design: through its first placement (0, the design
+/// itself, is where it is).
+pub fn component_at(list: &Value, component: u64) -> Place {
+    if component == 0 {
+        return Place::HOME;
+    }
+    first_placement(list, component).map_or(Place::HOME, |o| world_of(list, o))
 }
 
 /// Every feature, sketch and body name in `document.inspect`'s reply, in lower case.
@@ -418,6 +555,66 @@ mod tests {
     fn the_matrix_has_the_axes_as_columns() {
         let p = Place::about_z(FRAC_PI_2).then(&Place::shift([1.0, 2.0, 3.0]));
         assert_eq!(p.matrix(), vec![0.0, -1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 1.0, 3.0]);
+    }
+
+    #[test]
+    fn a_placement_is_found_through_the_components_that_hold_it() {
+        // Component 5 is placed 10 along X in the design; component 7, inside it, a quarter turn
+        // about Z. A second placement of 5 (9) does not count: bodies are named after the first.
+        let list = json!({"active": 0, "components": [
+            {"id": 0, "name": "Design", "occurrences": []},
+            {"id": 5, "name": "Frame", "parent": 0, "occurrences": [
+                {"id": 6, "parent": 0, "transform": [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [10, 0, 0, 1]]},
+                {"id": 9, "parent": 0, "transform": [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 50, 0, 1]]}]},
+            {"id": 7, "name": "Arm", "parent": 5, "occurrences": [{"id": 8, "parent": 5, "transform": [[0, 1, 0, 0], [-1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]}]},
+        ]});
+        assert!(near(world_of(&list, 8).point([1.0, 0.0, 0.0]), [10.0, 1.0, 0.0]));
+        assert!(near(component_at(&list, 7).point([0.0, 2.0, 3.0]), [8.0, 0.0, 3.0]));
+        assert!(near(component_at(&list, 5).at, [10.0, 0.0, 0.0]));
+        assert!(component_at(&list, 0).is_home() && world_of(&list, 99).is_home());
+        // An identity placement is left out of the compact list.
+        assert!(Place::of_occurrence(&json!({"id": 3})).is_home());
+    }
+
+    struct Parts;
+    impl crate::fake::Plugin for Parts {
+        const COMMANDS: &'static [&'static str] = &["body.print_face", "browser.visibility", "component.activate", "component.create", "component.list", "document.inspect", "occurrence.move", "solid.extrude", "timeline.add"];
+    }
+    type Fake = crate::fake::Fake<Parts>;
+
+    /// A run of one plate, its print face marked at `point` once it is made, and its reply.
+    fn plate(h: &mut Fake, preview: bool, point: V3) -> Value {
+        let mut run = Run::start(h, &["Plate".to_string()], "XZ").unwrap().previewing(preview);
+        assert_eq!(run.is_preview(), preview);
+        run.part("Plate").unwrap();
+        run.print_face(point);
+        run.feature("solid.extrude", json!({"operation": "new", "name": "Plate", "body_name": "Plate"})).unwrap();
+        run.print_face(point);
+        let mut out = json!({});
+        run.finish(&mut out).unwrap();
+        out
+    }
+
+    #[test]
+    fn a_part_is_laid_on_its_print_face_where_it_was_made() {
+        // Marked before the part is laid on XZ: in its own frame, which the mark follows.
+        let mut h = Fake::default();
+        let out = plate(&mut h, false, [3.0, 4.0, 0.0]);
+        assert_eq!(h.print_points(), [("Plate".to_string(), [3.0, 4.0, 0.0])]);
+        assert_eq!(out["print_faces"], json!(["Plate"]));
+        // Asked before the body is there, SolidCraft refuses: the reply says so, and the part is made.
+        assert!(out["warnings"][0].as_str().unwrap().starts_with("Plate has no print face: there is no body"), "{out}");
+        assert!(h.names().iter().position(|c| *c == "body.print_face") < h.names().iter().position(|c| *c == "occurrence.move"));
+        // A preview marks none.
+        let mut h = Fake { preview: true, ..Fake::default() };
+        let out = plate(&mut h, true, [3.0, 4.0, 0.0]);
+        assert!(h.args("body.print_face").is_empty() && out.get("print_faces").is_none() && out.get("warnings").is_none());
+        // Made in a component the user placed elsewhere: the point is where that puts it.
+        let mut h = Fake::default();
+        let fixture = h.run("component.create", json!({"name": "Fixture", "parent": 0})).unwrap();
+        h.put(fixture["occurrence"].as_u64().unwrap(), Place::shift([0.0, 0.0, 100.0]).matrix());
+        plate(&mut h, false, [3.0, 4.0, 0.0]);
+        assert_eq!(h.print_points(), [("Plate".to_string(), [3.0, 4.0, 100.0])]);
     }
 
     #[test]

@@ -9,10 +9,11 @@ pub mod rack;
 pub mod ring;
 pub mod worm;
 
-use crate::bore::{fit_fields, Bore, Hub};
-use crate::model::Run;
+use crate::bore::{fit_fields, Bore, Fit, Hub};
+use crate::model::{Run, V3};
 use crate::outline::Piece;
 use crate::schema::{choice, flag, int, num, opt, Entry, Field, Opt, Params, When};
+use crate::settings::{self, Printer};
 use crate::sketch::{Plane, Sketch};
 use crate::{Failure, Host};
 use serde_json::{json, Value};
@@ -64,21 +65,72 @@ pub fn check(entry: &str, values: &Value) -> Result<(), Failure> {
     Params::check(&declared, values).map(|_| ())
 }
 
-/// Builds what `entry` makes from its inputs. Every input is checked before the first command, so
-/// a refused input leaves the design as it was.
+/// Builds what `entry` makes from its inputs. Every input is checked before the first command that
+/// changes the design, so a refused input leaves it as it was: only the run's [`Context`] is read
+/// first.
 pub fn build(host: &mut dyn Host, entry: &str, values: &Value) -> Result<Value, Failure> {
     let declared = find(entry).ok_or_else(|| Failure::Input("entry", "unknown entry".into()))?;
     let p = Params::check(&declared, values)?;
+    let ctx = Context::read(host, &p)?;
     match entry {
-        "spur" | "helical" | "herringbone" | "worm-wheel" => cylindrical::build(host, entry, &p),
-        "internal" | "planetary" => ring::build(host, entry, &p),
-        "rack" => rack::build(host, &p),
-        "bevel" | "hypoid" => cone::build(host, entry, &p),
-        "worm" => worm::build(host, &p),
-        "cycloidal" | "cycloidal-drive" => cycloid::build(host, entry, &p),
-        "pulley" | "sprocket" | "ratchet" | "geneva" => mech::build(host, entry, &p),
-        "planetary-gearbox" | "gear-train" | "cycloidal-reducer" => gearbox::build(host, entry, &p),
+        "spur" | "helical" | "herringbone" | "worm-wheel" => cylindrical::build(host, entry, &p, &ctx),
+        "internal" | "planetary" => ring::build(host, entry, &p, &ctx),
+        "rack" => rack::build(host, &p, &ctx),
+        "bevel" | "hypoid" => cone::build(host, entry, &p, &ctx),
+        "worm" => worm::build(host, &p, &ctx),
+        "cycloidal" | "cycloidal-drive" => cycloid::build(host, entry, &p, &ctx),
+        "pulley" | "sprocket" | "ratchet" | "geneva" => mech::build(host, entry, &p, &ctx),
+        "planetary-gearbox" | "gear-train" | "cycloidal-reducer" => gearbox::build(host, entry, &p, &ctx),
         _ => Err(Failure::Input("entry", "unknown entry".into())),
+    }
+}
+
+/// The commands a run reads before it builds: they change nothing, so a refusal after them still
+/// leaves the design as it was.
+pub const READS: [&str; 2] = ["plugin.preview", "parameters.list"];
+
+/// What a run knows besides its inputs: whether it is a form's preview, and the printer.
+pub struct Context {
+    /// A form's live preview (`plugin.preview`): the slow gears are built lighter, and no part's
+    /// print face is marked. A run whose result is kept builds everything.
+    pub preview: bool,
+    /// The printer profile, from the design's parameters when the part is printed (the defaults,
+    /// unused, otherwise).
+    pub printer: Printer,
+}
+
+impl Context {
+    /// Asks the design whether this run is a preview, and, for a printed part, reads the printer
+    /// profile: one `parameters.list`.
+    fn read(host: &mut dyn Host, p: &Params) -> Result<Context, Failure> {
+        let preview = host.run("plugin.preview", json!({}))?.get("preview").and_then(Value::as_bool).unwrap_or(false);
+        let printer = if Fit::printed(p) { settings::read(host)?.printer } else { Printer::default() };
+        Ok(Context { preview, printer })
+    }
+
+    /// The fit the inputs ask for: a printed bore's clearance is the printer's hole compensation.
+    pub fn fit(&self, p: &Params, module: f64) -> Fit {
+        Fit::of(p, module, &self.printer)
+    }
+
+    /// Starts the run that makes the parts `stems`, on the plane the inputs give.
+    pub fn start<'h>(&self, host: &'h mut dyn Host, stems: &[String], p: &Params) -> Result<Run<'h>, Failure> {
+        Ok(Run::start(host, stems, p.choice("plane"))?.previewing(self.preview))
+    }
+}
+
+/// A point on the flat base (z = 0) of a part turned about its axis, for its print face: on +X,
+/// midway between a hole of radius `inner` (0: none) and the solid's edge at radius `outer`.
+pub(crate) fn on_base(inner: f64, outer: f64) -> V3 {
+    [(inner + outer) / 2.0, 0.0, 0.0]
+}
+
+/// How far a bore reaches from the part's axis: 0 for none.
+pub(crate) fn bore_reach(bore: &Bore) -> f64 {
+    if bore.is_some() {
+        bore.reach()
+    } else {
+        0.0
     }
 }
 

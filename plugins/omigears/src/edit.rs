@@ -26,12 +26,12 @@
 //! The parts stay where the user put the gear: the placement its first part has now, against the
 //! one the run gave it, is applied to every part the edit places. Joints hold their parts still,
 //! so they are deleted before the edit and made again by it, turned as far as they were. Names
-//! follow the new inputs.
+//! follow the new inputs, and each part's print face is marked again once it is where it ends.
 //!
 //! Records are written only by an entry's run, so they follow undo and redo with the gear.
 
 use crate::entries;
-use crate::model::Place;
+use crate::model::{component_at, world_of, Place, V3};
 use crate::schema::{pick, Entry, Ty};
 use crate::{Failure, Host};
 use serde_json::{json, Map, Value};
@@ -330,8 +330,11 @@ enum Mode {
 fn edit(host: &mut dyn Host, key: &str, record: &Record, given: &Value) -> Result<Value, Failure> {
     let inputs = merged(record, given);
     // Every input is checked, and the new steps planned, before anything changes.
-    let mut planner = Planner::default();
-    entries::build(&mut planner, &record.entry, &inputs)?;
+    let (plans, reads) = {
+        let mut planner = Planner { host: &mut *host, parts: Vec::new(), components: Vec::new(), next: 0, reads: Vec::new() };
+        entries::build(&mut planner, &record.entry, &inputs)?;
+        (planner.parts, planner.reads)
+    };
     let design = host.run("document.inspect", json!({"measure": false, "timeline": "summary", "bodies": true}))?;
     let mut components = host.run("component.list", json!({"compact": true}))?;
     let order = timeline_ids(&design);
@@ -404,7 +407,7 @@ fn edit(host: &mut dyn Host, key: &str, record: &Record, given: &Value) -> Resul
     let mut modes = Vec::new();
     let mut doomed_steps: Vec<u64> = loose.iter().filter(|s| alive(s)).filter_map(Step::timeline_id).collect();
     let mut doomed_components = Vec::new();
-    for (i, plan) in planner.parts.iter().enumerate() {
+    for (i, plan) in plans.iter().enumerate() {
         let mode = match old.get(i).filter(|p| there.contains(&p.component)) {
             None => Mode::Fresh,
             Some(part) => {
@@ -423,7 +426,7 @@ fn edit(host: &mut dyn Host, key: &str, record: &Record, given: &Value) -> Resul
         };
         modes.push(mode);
     }
-    doomed_components.extend(old.iter().skip(planner.parts.len()).filter(|p| there.contains(&p.component)).map(|p| p.component));
+    doomed_components.extend(old.iter().skip(plans.len()).filter(|p| there.contains(&p.component)).map(|p| p.component));
     let in_place = record.format >= FORMAT && modes.iter().all(|m| *m == Mode::InPlace) && doomed_components.is_empty() && doomed_steps.is_empty();
 
     // Each change rebuilds everything after it in the timeline, so the history marker first goes
@@ -447,12 +450,14 @@ fn edit(host: &mut dyn Host, key: &str, record: &Record, given: &Value) -> Resul
 
     let active = components.get("active").and_then(Value::as_u64).unwrap_or(0);
     let bodies = bodies_in(&design);
+    let home = if there.contains(&record.home) { record.home } else { 0 };
     let mut editor = Editor {
         host: &mut *host,
         old: old.clone(),
         modes,
         user,
-        home: if there.contains(&record.home) { record.home } else { 0 },
+        home,
+        home_at: component_at(&components, home),
         active,
         activated: false,
         own_names: own_names(&design, &components, record, &old),
@@ -467,10 +472,14 @@ fn edit(host: &mut dyn Host, key: &str, record: &Record, given: &Value) -> Resul
         placed: Vec::new(),
         made: Vec::new(),
         added: 0,
+        occurrences: Vec::new(),
+        marks: Vec::new(),
+        reads,
     };
     let mut out = entries::build(&mut editor, &record.entry, &inputs)?;
     editor.place_the_rest()?;
-    let (wanted, later, mut steps, added) = (std::mem::take(&mut editor.wanted), std::mem::take(&mut editor.later), std::mem::take(&mut editor.steps), editor.added);
+    let (wanted, later, mut steps, added, marks) =
+        (std::mem::take(&mut editor.wanted), std::mem::take(&mut editor.later), std::mem::take(&mut editor.steps), editor.added, std::mem::take(&mut editor.marks));
 
     // The new joints turn as far as the old ones were.
     let new_joints: Vec<u64> = steps.iter().filter_map(|s| if let Step::Joint(id) = s { Some(*id) } else { None }).collect();
@@ -510,6 +519,27 @@ fn edit(host: &mut dyn Host, key: &str, record: &Record, given: &Value) -> Resul
     let renamed = rename(host, wanted, &after, &listed);
     for (command, args) in later {
         host.run(&command, args)?;
+    }
+    // Each part's print face, now that every part is where it ends: the point in the part's own
+    // frame, through the placement it has now. A body the history marker leaves uncomputed keeps
+    // the mark it had.
+    let computed = bodies_in(&after);
+    for (occurrence, body, local) in marks {
+        if !computed.iter().any(|(b, _)| *b == body) {
+            continue;
+        }
+        let now = renamed.iter().find(|(from, _)| *from == body).map_or_else(|| body.clone(), |(_, to)| to.clone());
+        let point = world_of(&listed, occurrence).point(local).map(|v| (v * 1e6).round() / 1e6 + 0.0);
+        if let Err(e) = host.run("body.print_face", json!({"body": now, "point": point})) {
+            let why = match e {
+                Failure::Command(_, why) => why,
+                other => format!("{other:?}"),
+            };
+            entries::warn(&mut out, vec![format!("{now} has no print face: {why}")]);
+            if let Some(laid) = out.get_mut("print_faces").and_then(Value::as_array_mut) {
+                laid.retain(|b| b.as_str() != Some(body.as_str()));
+            }
+        }
     }
     // The reply names the bodies as the run knew them; the record keeps them as they are now.
     rename_bodies(&mut out, &renamed);
@@ -692,7 +722,7 @@ fn settle(items: Vec<(u64, String, String)>, mut taken: Vec<String>, rename: &mu
 }
 
 /// Replaces the bodies' names in a reply: every `body` that is a name, and every name in a
-/// `bodies` list, that is one of the `renamed` old names.
+/// `bodies` or `print_faces` list, that is one of the `renamed` old names.
 fn rename_bodies(value: &mut Value, renamed: &[(String, String)]) {
     let swap = |v: &mut Value| {
         if let Some((_, to)) = v.as_str().and_then(|s| renamed.iter().find(|(from, _)| from == s)) {
@@ -705,7 +735,7 @@ fn rename_bodies(value: &mut Value, renamed: &[(String, String)]) {
             for (key, v) in map.iter_mut() {
                 match (key.as_str(), &mut *v) {
                     ("body", Value::String(_)) => swap(v),
-                    ("bodies", Value::Array(names)) => names.iter_mut().for_each(swap),
+                    ("bodies" | "print_faces", Value::Array(names)) => names.iter_mut().for_each(swap),
                     _ => rename_bodies(v, renamed),
                 }
             }
@@ -815,16 +845,25 @@ impl Host for Recorder<'_> {
     }
 }
 
-/// Answers like SolidCraft without a design, to learn the steps a run would make.
-#[derive(Default)]
-struct Planner {
+/// Answers like SolidCraft without a design, to learn the steps a run would make. What a run reads
+/// before it builds (whether it is a preview, the printer profile) is asked of the design itself,
+/// so that the plan refuses exactly what the run will.
+struct Planner<'a> {
+    host: &'a mut dyn Host,
     parts: Vec<Plan>,
     components: Vec<u64>,
     next: u64,
+    /// The design's answers to those reads, which the edit's run takes again.
+    reads: Vec<(String, Value)>,
 }
 
-impl Host for Planner {
+impl Host for Planner<'_> {
     fn run(&mut self, command: &str, args: Value) -> Result<Value, Failure> {
+        if entries::READS.contains(&command) {
+            let reply = self.host.run(command, args)?;
+            self.reads.push((command.to_owned(), reply.clone()));
+            return Ok(reply);
+        }
         self.next += 1;
         let id = self.next;
         Ok(match command {
@@ -877,6 +916,8 @@ struct Editor<'a> {
     user: Place,
     /// The component the gear's parts are in: where the run puts new ones.
     home: u64,
+    /// Where that component's first placement puts what it holds, in the design.
+    home_at: Place,
     /// The component that was active before the edit, and is again after it.
     active: u64,
     /// Whether the edit made another component the active one.
@@ -903,6 +944,14 @@ struct Editor<'a> {
     made: Vec<(u64, bool, bool)>,
     /// Sketches and features added to the timeline.
     added: usize,
+    /// Each part's first placement, by its index in the run.
+    occurrences: Vec<u64>,
+    /// The print faces the run asks for, marked once the edit is done: the part's placement, its
+    /// body as the run knows it, and the point in the part's own frame.
+    marks: Vec<(u64, String, V3)>,
+    /// What the plan read of the design before it (whether it is a preview, the printer): the
+    /// run is answered the same, without asking again.
+    reads: Vec<(String, Value)>,
 }
 
 impl Editor<'_> {
@@ -938,6 +987,10 @@ impl Editor<'_> {
 impl Host for Editor<'_> {
     fn run(&mut self, command: &str, args: Value) -> Result<Value, Failure> {
         match command {
+            c if entries::READS.contains(&c) => match self.reads.iter().find(|(read, _)| read == c) {
+                Some((_, reply)) => Ok(reply.clone()),
+                None => self.host.run(command, args),
+            },
             "document.inspect" | "component.list" => {
                 let mut reply = self.host.run(command, args)?;
                 for key in ["timeline", "sketches", "bodies", "components"] {
@@ -959,12 +1012,15 @@ impl Host for Editor<'_> {
                     let reply = self.host.run(command, args.clone())?;
                     self.activated = true;
                     note(&mut self.steps, command, &args, &reply);
-                    if let Some(occurrence) = reply.get("occurrence").and_then(Value::as_u64) {
+                    let occurrence = reply.get("occurrence").and_then(Value::as_u64);
+                    if let Some(occurrence) = occurrence {
                         self.made.push((occurrence, true, false));
                     }
+                    self.occurrences.push(occurrence.unwrap_or(0));
                     return Ok(reply);
                 }
                 let part = self.old[index].clone();
+                self.occurrences.push(part.occurrence);
                 if self.mode() == Mode::Rebuild {
                     // Its new features are made in it.
                     self.host.run("component.activate", json!({"component": part.component}))?;
@@ -1074,6 +1130,18 @@ impl Host for Editor<'_> {
             "browser.visibility" => {
                 self.later.push((command.to_owned(), args));
                 Ok(Value::Null)
+            }
+            // A print face waits until the edit is done: the body may not be computed while the
+            // marker is back before the gear, and the part may move. The run gives the point where
+            // a part it has just made is, which is its own frame in the home component.
+            "body.print_face" => {
+                let point: Option<Vec<f64>> = args.get("point").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_f64).collect());
+                let (Some(index), Some(body), Some([x, y, z])) = (self.part, args.get("body").and_then(Value::as_str), point.as_deref().and_then(|p| <&[f64; 3]>::try_from(p).ok())) else {
+                    return Ok(Value::Null);
+                };
+                let occurrence = self.occurrences.get(index).copied().unwrap_or(0);
+                self.marks.push((occurrence, body.to_owned(), self.home_at.inverse().point([*x, *y, *z])));
+                Ok(json!({"body": body}))
             }
             _ => {
                 let reply = self.host.run(command, args.clone())?;

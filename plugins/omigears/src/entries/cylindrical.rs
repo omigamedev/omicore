@@ -1,9 +1,9 @@
 //! Cylindrical involute gears: spur, helical and herringbone, each with an optional mating gear in
 //! mesh, and the worm wheel, which is a helical gear sized for its worm.
 
-use super::{add_hub, blame, deg, entry, hand_field, hand_name, hand_tag, merge, mods_fields, place_fields, print_notes, readme, refuse, round, slab, tooth_fields, warn};
-use super::{FACE_WIDTH, HANDS, HERRINGBONE_HANDS, TEETH};
-use crate::bore::{bore_fields, fit_fields, hub_fields, Bore, Fit, Hub, BORE, MATE_BORE};
+use super::{add_hub, blame, bore_reach, deg, entry, hand_field, hand_name, hand_tag, merge, mods_fields, on_base, place_fields, print_notes, readme, refuse, round, slab, tooth_fields, warn};
+use super::{Context, FACE_WIDTH, HANDS, HERRINGBONE_HANDS, TEETH};
+use crate::bore::{bore_fields, fit_fields, hub_fields, Bore, Hub, BORE, MATE_BORE};
 use crate::gear::{Mods, SpurGear, Worm};
 use crate::model::{Place, Run};
 use crate::schema::{above, int, num, Entry, Field, Params, When, FAR};
@@ -65,7 +65,7 @@ pub fn helical() -> Entry {
 }
 
 pub fn herringbone() -> Entry {
-    entry("herringbone", "Herringbone gear", "Herringbone", true, fields(Style::Herringbone))
+    entry("herringbone", "Herringbone gear", "Herringbone", false, fields(Style::Herringbone))
 }
 
 /// The help of a mate's bore.
@@ -164,8 +164,10 @@ impl Wheel {
         let (part, name) = run.part(&self.stem)?;
         let g = &self.gear;
         let hole = self.bore.outline([0.0, 0.0], 0.0);
+        // A preview draws each flank through the fewest points a smooth curve takes.
+        let flank_points = if run.is_preview() { crate::tooth::LEAST_FIT_POINTS as u32 } else { g.flank_points };
         let section = |backlash: f64| -> Result<Vec<crate::outline::Piece>, Failure> {
-            let mut pieces = SpurGear { backlash, ..g.clone() }.outline(turn).map_err(refuse)?;
+            let mut pieces = SpurGear { backlash, flank_points, ..g.clone() }.outline(turn).map_err(refuse)?;
             pieces.extend(hole.iter().cloned());
             Ok(pieces)
         };
@@ -214,10 +216,21 @@ impl Wheel {
                 run.progress(0.4, "sweeping upper half");
                 let body = run.feature("solid.sweep", json!({"sketch": upper, "path_sketch": path, "path": ["up"], "twist": deg(twist), "operation": "new", "name": format!("{name} upper half"), "body_name": name}))?;
                 run.progress(0.7, "sweeping lower half");
-                run.feature("solid.sweep", json!({"sketch": lower, "path_sketch": path, "path": ["down"], "twist": deg(-twist), "operation": "join", "targets": [body], "name": format!("{name} lower half")}))?;
+                let mut lower = json!({"sketch": lower, "path_sketch": path, "path": ["down"], "twist": deg(-twist), "name": format!("{name} lower half")});
+                if run.is_preview() {
+                    // Joining the halves takes most of the run's time, and two halves meeting at
+                    // mid-width look the same: a preview leaves them apart.
+                    merge(&mut lower, json!({"operation": "new", "body_name": format!("{name} lower half")}));
+                    run.beside("solid.sweep", lower)?;
+                } else {
+                    merge(&mut lower, json!({"operation": "join", "targets": [body]}));
+                    run.feature("solid.sweep", lower)?;
+                }
             }
         }
         add_hub(run, &name, self.hub.as_ref(), &self.bore, self.thickness)?;
+        // It lies on its bottom face, the hub (if any) on top.
+        run.print_face(on_base(bore_reach(&self.bore), self.gear.circles().root));
         Ok(part)
     }
 
@@ -292,14 +305,16 @@ impl Wheel {
     }
 }
 
-pub fn build(host: &mut dyn Host, entry: &str, p: &Params) -> Result<Value, Failure> {
+pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Result<Value, Failure> {
     let style = match entry {
         "herringbone" => Style::Herringbone,
         "spur" => Style::Straight,
         _ => Style::Helical,
     };
     let wheel_of_worm = entry == "worm-wheel";
-    let fit = Fit::of(p, p.num("module"));
+    let module = p.num("module");
+    let tag = format!("m{module}");
+    let fit = ctx.fit(p, module);
     let right = style == Style::Straight || p.choice("hand") == "right";
     let (gear, extra) = if wheel_of_worm {
         let w = worm_of(p, fit.backlash)?;
@@ -316,7 +331,7 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params) -> Result<Value, Fail
     } else {
         let g = SpurGear {
             teeth: p.int("teeth"),
-            module: p.num("module"),
+            module,
             pressure_angle: p.num("pressure_angle"),
             helix_angle: if style == Style::Straight { 0.0 } else { p.num("helix_angle") },
             backlash: fit.backlash,
@@ -333,10 +348,10 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params) -> Result<Value, Fail
     let bore = Bore::of(p, &BORE, &fit);
     let hub = Hub::of(p, &bore, gear.circles().root)?;
     let stem = match (wheel_of_worm, style) {
-        (true, _) => format!("Worm wheel z{} m{} {}", gear.teeth, p.num("module"), hand_tag(right)),
-        (_, Style::Straight) => format!("Spur gear z{} m{}", gear.teeth, gear.module),
-        (_, Style::Helical) => format!("Helical gear z{} m{} {}{}", gear.teeth, gear.module, hand_tag(right), gear.helix_angle),
-        (_, Style::Herringbone) => format!("Herringbone gear z{} m{} {}deg {}", gear.teeth, gear.module, gear.helix_angle, hand_tag(right)),
+        (true, _) => format!("Worm wheel z{} {tag} {}", gear.teeth, hand_tag(right)),
+        (_, Style::Straight) => format!("Spur gear z{} {tag}", gear.teeth),
+        (_, Style::Helical) => format!("Helical gear z{} {tag} {}{}", gear.teeth, hand_tag(right), gear.helix_angle),
+        (_, Style::Herringbone) => format!("Herringbone gear z{} {tag} {}deg {}", gear.teeth, gear.helix_angle, hand_tag(right)),
     };
     let mut wheel = Wheel { stem, gear, style, right, thickness, crowning, bore, hub };
     wheel.check(&BORE).map_err(|(field, why)| Failure::Input(if wheel_of_worm && field == "helix_angle" { "starts" } else { field }, why))?;
@@ -346,9 +361,9 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params) -> Result<Value, Fail
     let mate = if mate_teeth > 0 {
         let g = SpurGear { teeth: mate_teeth, mods: Mods { shift: 0.0, ..wheel.gear.mods.clone() }, ..wheel.gear.clone() };
         let stem = match style {
-            Style::Straight => format!("Spur gear z{} m{}", g.teeth, g.module),
-            Style::Helical => format!("Helical gear z{} m{} {}{}", g.teeth, g.module, hand_tag(!right), g.helix_angle),
-            Style::Herringbone => format!("Herringbone gear z{} m{} {}deg {}", g.teeth, g.module, g.helix_angle, hand_tag(!right)),
+            Style::Straight => format!("Spur gear z{} {tag}", g.teeth),
+            Style::Helical => format!("Helical gear z{} {tag} {}{}", g.teeth, hand_tag(!right), g.helix_angle),
+            Style::Herringbone => format!("Herringbone gear z{} {tag} {}deg {}", g.teeth, g.helix_angle, hand_tag(!right)),
         };
         let stem = if stem == wheel.stem { format!("{stem} mate") } else { stem };
         let mut m = Wheel { stem, gear: g, style, right: !right, thickness, crowning, bore: Bore { size: p.num("mate_bore"), flat: 0.0, ..wheel.bore }, hub: None };
@@ -368,7 +383,7 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params) -> Result<Value, Fail
     };
 
     let stems: Vec<String> = std::iter::once(wheel.stem.clone()).chain(mate.iter().map(|m| m.stem.clone())).collect();
-    let mut run = Run::start(host, &stems, p.choice("plane"))?;
+    let mut run = ctx.start(host, &stems, p)?;
     run.progress(0.05, "gear");
     let first = wheel.build(&mut run, 0.0)?;
     let mut out = wheel.describe();

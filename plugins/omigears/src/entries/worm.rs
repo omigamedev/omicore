@@ -1,9 +1,9 @@
 //! A worm, and optionally the worm wheel it drives, in mesh.
 
 use super::cylindrical::{worm_fields, worm_of, Style, Wheel, WORM_HAND};
-use super::{entry, hand_field, hand_name, hand_tag, place_fields, readme, refuse, round, HANDS};
-use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, Fit, BORE};
-use crate::model::{Place, Run};
+use super::{bore_reach, entry, hand_field, hand_name, hand_tag, on_base, place_fields, readme, refuse, round, Context, HANDS};
+use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, BORE};
+use crate::model::Place;
 use crate::outline::{polygon, Piece};
 use crate::schema::{int, num, Entry, Params, When, FAR};
 use crate::sketch::{Plane, Sketch};
@@ -27,11 +27,11 @@ pub fn worm() -> Entry {
     f.push(num("wheel_bore", "Wheel's bore (mm, 0 = none)", 0.0, 0.0, FAR).help("The wheel's bore in mm, in the same shape as the worm's. 0: none").when(wheel()));
     f.extend(fit_fields(Some("Backlash (mm)")));
     f.extend(place_fields(Some(Some(wheel()))));
-    entry("worm", "Worm", "Worm", true, f)
+    entry("worm", "Worm", "Worm", false, f)
 }
 
-pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
-    let fit = Fit::of(p, p.num("module"));
+pub fn build(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Failure> {
+    let fit = ctx.fit(p, p.num("module"));
     let w = worm_of(p, fit.backlash)?;
     let right = p.choice("hand") == "right";
     let wc = w.circles();
@@ -74,7 +74,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     };
 
     let stems: Vec<String> = std::iter::once(stem.clone()).chain(wheel.iter().map(|x| x.stem.clone())).collect();
-    let mut run = Run::start(host, &stems, p.choice("plane"))?;
+    let mut run = ctx.start(host, &stems, p)?;
     let (worm_index, name) = run.part(&stem)?;
     run.progress(0.05, "core");
     let mut core = vec![Piece::Circle { c: [0.0, 0.0], r: wc.root }];
@@ -94,6 +94,8 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     run.progress(0.75, "cutting to length");
     let ends = run.sketch(&Sketch::of(format!("{name} length"), Plane::Across(0.0), &[Piece::Circle { c: [0.0, 0.0], r: wc.tip + w.module }]))?;
     run.feature("solid.extrude", json!({"sketch": ends, "distance": round(len), "operation": "intersect", "targets": [body], "name": format!("{name} cut to length")}))?;
+    // It stands on an end, cut flat: in the core, round the bore.
+    run.print_face(on_base(bore_reach(&bore), wc.root));
     let mut bodies = vec![body];
     let mut out = json!({
         "starts": w.starts,

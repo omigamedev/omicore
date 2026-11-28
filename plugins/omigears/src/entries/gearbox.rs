@@ -5,10 +5,10 @@
 //! They are drawn to be printed: every part lies flat, and the pins that planets and output discs
 //! turn on are holes for steel pins or screws, not printed studs.
 
-use super::cycloid::{drive_fields, OUTPUT_PIN};
+use super::cycloid::{between_holes, drive_fields, OUTPUT_PIN};
 use super::cylindrical::{Style, Wheel};
 use super::ring::{ring_part, rim_of, Set, PLANETS, PLANET_TEETH, RIM_HELP, SUN_TEETH};
-use super::{blame, disc_fit_fields, entry, place_fields, print_notes, readme, refuse, round, slab, tooth_fields, warn, FACE_WIDTH, MODULE, PRESSURE_ANGLE};
+use super::{blame, bore_reach, disc_fit_fields, entry, on_base, place_fields, print_notes, readme, refuse, round, slab, tooth_fields, warn, Context, FACE_WIDTH, MODULE, PRESSURE_ANGLE};
 use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, Fit, Shape, BORE};
 use crate::gear::{CycloidalDrive, Mods, Planetary, SpurGear};
 use crate::model::{Place, Run};
@@ -113,11 +113,11 @@ pub fn cycloidal_reducer() -> Entry {
     entry("cycloidal-reducer", "Cycloidal reducer", "Cyclo reducer", false, f)
 }
 
-pub fn build(host: &mut dyn Host, entry: &str, p: &Params) -> Result<Value, Failure> {
+pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Result<Value, Failure> {
     match entry {
-        "planetary-gearbox" => build_planetary(host, p),
-        "gear-train" => build_train(host, p),
-        _ => build_cycloidal(host, p),
+        "planetary-gearbox" => build_planetary(host, p, ctx),
+        "gear-train" => build_train(host, p, ctx),
+        _ => build_cycloidal(host, p, ctx),
     }
 }
 
@@ -136,9 +136,9 @@ fn plate_with(run: &mut Run, name: &str, plate: &[Piece], thickness: f64, top: &
     Ok(body)
 }
 
-fn build_planetary(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
+fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Failure> {
     let module = p.num("module");
-    let fit = Fit::of(p, module);
+    let fit = ctx.fit(p, module);
     let set = Set::of(Planetary {
         sun_teeth: p.int("sun_teeth"),
         planet_teeth: p.int("planet_teeth"),
@@ -187,7 +187,7 @@ fn build_planetary(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if stages > 1 {
         stems.push(carrier_stem.clone());
     }
-    let mut run = Run::start(host, &stems, p.choice("plane"))?;
+    let mut run = ctx.start(host, &stems, p)?;
     // Stage k's gears start `rise` above the one before: a face, a gap, a carrier, a gap.
     let rise = face + gap + plate + gap;
     let height = stages as f64 * (face + gap + plate) + (stages - 1) as f64 * gap;
@@ -222,12 +222,15 @@ fn build_planetary(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     run.progress(0.6, "output");
     let (output, name) = run.part(&output_stem)?;
     bodies.push(plate_with(&mut run, &name, &carrier_plate, plate, &shaft.outline([0.0, 0.0], 0.0), length, "shaft")?);
+    // A carrier lies on its plate, the shaft or the next sun on top: its middle has no hole.
+    run.print_face([0.0, 0.0, 0.0]);
     run.place(output, Place::shift([0.0, 0.0, (stages - 1) as f64 * rise + face + gap]));
     let mut carriers = Vec::new();
     if stages > 1 {
         run.progress(0.8, "carriers");
         let (index, name) = run.part(&carrier_stem)?;
         bodies.push(plate_with(&mut run, &name, &carrier_plate, plate, &next_sun, gap + face, "sun")?);
+        run.print_face([0.0, 0.0, 0.0]);
         for stage in 0..stages - 1 {
             let place = Place::shift([0.0, 0.0, stage as f64 * rise + face + gap]);
             if stage == 0 {
@@ -295,9 +298,10 @@ fn build_planetary(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     Ok(out)
 }
 
-fn build_train(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
+fn build_train(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Failure> {
     let module = p.num("module");
-    let fit = Fit::of(p, module);
+    let tag = format!("m{module}");
+    let fit = ctx.fit(p, module);
     let (zp, zg, stages) = (p.int("pinion_teeth"), p.int("gear_teeth"), p.int("stages") as usize);
     let (face, gap) = (p.num("thickness"), axial_gap(&fit));
     let gear = |teeth: u32| SpurGear { teeth, module, pressure_angle: p.num("pressure_angle"), helix_angle: 0.0, backlash: fit.backlash, flank_points: 8, mods: Mods { root_fillet: 0.3, ..Mods::default() } };
@@ -309,15 +313,15 @@ fn build_train(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let shaft = p.num("shaft");
     let running = Bore::round(shaft, fit.clearance + 0.1);
     let input = Bore::of(p, &BORE, &fit);
-    let pinion = wheel(format!("Train pinion z{zp} m{module}"), zp, input);
+    let pinion = wheel(format!("Train pinion z{zp} {tag}"), zp, input);
     pinion.check(&BORE).map_err(blame("teeth", "pinion_teeth"))?;
     let given = p.num("output_bore");
     let output_bore = if given > 0.0 { Bore { size: given, flat: 0.0, ..input } } else { running };
-    let output = wheel(format!("Train output gear z{zg} m{module}"), zg, output_bore);
+    let output = wheel(format!("Train output gear z{zg} {tag}"), zg, output_bore);
     output.check(if given > 0.0 { &OUTPUT } else { &SHAFT }).map_err(blame("teeth", "gear_teeth"))?;
     // A compound gear: the gear below, the next stage's pinion on it through the gap.
     let compound = stages > 1;
-    let cluster_stem = format!("Train compound gear z{zg}/{zp} m{module}");
+    let cluster_stem = format!("Train compound gear z{zg}/{zp} {tag}");
     let mut big = gear(zg).outline(0.0).map_err(blame("teeth", "gear_teeth"))?;
     let mut small = gear(zp).outline(0.0).map_err(blame("teeth", "pinion_teeth"))?;
     if compound {
@@ -328,7 +332,7 @@ fn build_train(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let centre = module * f64::from(zp + zg) / 2.0;
     let frame = p.flag("frame");
     let plate = if frame { p.num("plate") } else { 0.0 };
-    let plate_stem = format!("Train plate z{zp}/{zg} m{module}");
+    let plate_stem = format!("Train plate z{zp}/{zg} {tag}");
     let mut stems = vec![pinion.stem.clone(), output.stem.clone()];
     if compound {
         stems.push(cluster_stem.clone());
@@ -336,7 +340,7 @@ fn build_train(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if frame {
         stems.push(plate_stem.clone());
     }
-    let mut run = Run::start(host, &stems, p.choice("plane"))?;
+    let mut run = ctx.start(host, &stems, p)?;
     // Element 0 is the input pinion on the first shaft, at the origin; each one after is on the
     // other shaft from the one that drives it. Its turn puts a tooth space on the driver's tooth.
     let level = face + gap;
@@ -365,6 +369,8 @@ fn build_train(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         let body = run.feature("solid.extrude", json!({"sketch": sketch, "distance": round(face), "operation": "new", "name": format!("{name} gear"), "body_name": name}))?;
         let sketch = run.sketch(&Sketch::of(format!("{name} pinion profile"), Plane::Across(face), &small))?;
         run.feature("solid.extrude", json!({"sketch": sketch, "distance": round(gap + face), "operation": "join", "targets": [body], "name": format!("{name} pinion")}))?;
+        // It lies on its gear, the pinion on top.
+        run.print_face(on_base(running.reach(), gear(zg).circles().root));
         bodies.push(body);
         run.place(index, places[0]);
         elements.push(index);
@@ -386,6 +392,8 @@ fn build_train(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         pieces.extend([[x0 + 4.0, -reach + 4.0], [x1 - 4.0, -reach + 4.0], [x1 - 4.0, reach - 4.0], [x0 + 4.0, reach - 4.0]].map(|c| Piece::Circle { c, r: 1.7 }));
         let (index, name) = run.part(&plate_stem)?;
         slab(&mut run, &name, &pieces, plate)?;
+        // Midway between the shafts, 2 mm in from the long edge: clear of the corner holes.
+        run.print_face([centre / 2.0, 2.0 - reach, 0.0]);
         bodies.push(run.body());
         run.place(index, Place::shift([0.0, 0.0, -gap - plate]));
         plates.push(index);
@@ -429,8 +437,8 @@ fn build_train(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     Ok(out)
 }
 
-fn build_cycloidal(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
-    let fit = Fit::of(p, 1.0);
+fn build_cycloidal(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Failure> {
+    let fit = ctx.fit(p, 1.0);
     let d = CycloidalDrive { pins: p.int("pins"), pin_circle: p.num("pin_circle_diameter") / 2.0, pin_radius: p.num("pin_diameter") / 2.0, eccentricity: p.num("eccentricity"), lobe_points: 60 };
     d.validate().map_err(refuse)?;
     let e = d.eccentricity;
@@ -467,13 +475,14 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     }
     let tag = format!("{} pins", d.pins);
     let stems = [format!("Reducer housing {tag}"), format!("Reducer disc {tag}"), format!("Reducer eccentric {tag}"), format!("Reducer output {tag}")];
-    let mut run = Run::start(host, &stems, p.choice("plane"))?;
+    let mut run = ctx.start(host, &stems, p)?;
     run.progress(0.1, "housing");
     let (housing_index, name) = run.part(&stems[0])?;
     let outer = d.wall_radius(fit.backlash) + wall;
     let mut pieces = vec![Piece::Circle { c: [0.0, 0.0], r: outer }];
     pieces.extend(housing);
     slab(&mut run, &name, &pieces, thickness)?;
+    run.print_face(on_base(d.wall_radius(fit.backlash), outer));
     let mut bodies = vec![run.body()];
     run.progress(0.35, "disc");
     // The disc is drawn about its own centre, and sits with the eccentric pointing along +X.
@@ -482,6 +491,7 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     pieces.extend(running.outline([0.0, 0.0], 0.0));
     pieces.extend(centres.iter().map(|c| Piece::Circle { c: *c, r: hole / 2.0 }));
     slab(&mut run, &name, &pieces, thickness)?;
+    run.print_face(between_holes(count, circle).unwrap_or_else(|| on_base(running.reach(), inner)));
     bodies.push(run.body());
     run.place(disc, Place::shift([e, 0.0, 0.0]));
     run.progress(0.6, "eccentric");
@@ -495,6 +505,8 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let mut pin = vec![Piece::Circle { c: [e, 0.0], r: journal / 2.0 }];
     pin.extend(hole_outline.iter().cloned());
     bodies.push(plate_with(&mut run, &name, &base, plate, &pin, gap + thickness, "journal")?);
+    // It lies on its base, round the input bore (`hole` is the disc's holes' size here).
+    run.print_face(on_base(bore_reach(&bore), base_radius));
     run.place(eccentric, Place::shift([0.0, 0.0, -gap - plate]));
     run.progress(0.8, "output");
     // The output: a plate over the disc with a hole for each pin, and the shaft on it.
@@ -502,6 +514,7 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let mut holes = vec![Piece::Circle { c: [0.0, 0.0], r: plate_radius }];
     holes.extend(centres.iter().map(|c| Piece::Circle { c: *c, r: out_pin / 2.0 }));
     bodies.push(plate_with(&mut run, &name, &holes, plate, &shaft.outline([0.0, 0.0], 0.0), p.num("output_length"), "shaft")?);
+    run.print_face([0.0, 0.0, 0.0]);
     run.place(output, Place::shift([0.0, 0.0, thickness + gap]));
     let n = f64::from(d.pins);
     if p.flag("joints") {

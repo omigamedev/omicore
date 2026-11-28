@@ -19,6 +19,12 @@ fn build(h: &mut Fake, entry: &str, params: Value) -> Result<Value, Failure> {
     entries::build(h, entry, &params)
 }
 
+/// Whether the design is as it was: a refusal may come after the run's reads (whether it is a
+/// preview, the printer profile), never after a command that changes anything.
+pub(crate) fn untouched(h: &Fake) -> bool {
+    h.names().iter().all(|c| entries::READS.contains(c))
+}
+
 #[test]
 fn the_manifest_is_written_from_the_entries() {
     let text = plugin_json();
@@ -27,6 +33,12 @@ fn the_manifest_is_written_from_the_entries() {
     assert_eq!(names.last(), Some(&"edit"));
     assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
     assert!(names.len() <= 32, "{} entries; a plugin holds at most 32", names.len());
+    // SolidCraft 0.51 counts only the plugin's own computing against an entry's 30 s: every entry
+    // is an ordinary one, previewed as its form changes, none a long job.
+    assert_eq!((m["version"].clone(), m["min_host_version"].clone()), (json!(env!("CARGO_PKG_VERSION")), json!("0.51.0")));
+    assert!(m["runtime"]["entries"].as_array().unwrap().iter().all(|e| e.get("job").is_none()));
+    // The commands are listed in order, each once.
+    assert!(COMMANDS.windows(2).all(|w| w[0] < w[1]), "{COMMANDS:?}");
     // Every field, its shared definition inlined as SolidCraft inlines it (the keys beside `$ref`
     // over the definition's), is the field as its entry declares it.
     let mut declared = entries::all();
@@ -100,7 +112,11 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
 fn a_spur_gear_is_a_component_with_one_sketch_and_one_extrude() {
     let mut h = Fake::default();
     let out = build(&mut h, "spur", json!({"teeth": 24, "module": 1.5, "thickness": 8, "bore": 5, "fit": "exact"})).unwrap();
-    assert_eq!(h.names(), ["document.inspect", "component.list", "component.create", "timeline.add", "solid.extrude", "component.activate", "browser.visibility"]);
+    // Machined, it needs no printer profile; it asks only whether it is a preview.
+    assert_eq!(
+        h.names(),
+        ["plugin.preview", "document.inspect", "component.list", "component.create", "timeline.add", "solid.extrude", "body.print_face", "component.activate", "browser.visibility"]
+    );
     assert_eq!(h.args("component.create")[0], &json!({"name": "Spur gear z24 m1.5", "parent": 0, "grounded": false}));
     let sketch = h.sketches()[0];
     assert_eq!((sketch["name"].clone(), sketch["component"].clone(), sketch["plane"].clone()), (json!("Spur gear z24 m1.5 profile"), json!(1), json!({"type": "origin", "name": "XY"})));
@@ -119,6 +135,9 @@ fn a_spur_gear_is_a_component_with_one_sketch_and_one_extrude() {
     assert_eq!(out["fit"]["backlash_mm"], json!(0.0));
     // Nothing is placed or joined: one gear on XY stays where it is drawn.
     assert!(h.args("occurrence.move").is_empty() && h.args("joint.as_built").is_empty());
+    // It lies on its bottom face, marked midway between the bore (2.5) and the root circle (16.125).
+    assert_eq!(h.print_points(), [("Spur gear z24 m1.5".to_string(), [9.3125, 0.0, 0.0])]);
+    assert_eq!(out["print_faces"], json!(["Spur gear z24 m1.5"]));
 }
 
 #[test]
@@ -192,7 +211,7 @@ fn helical_and_herringbone_gears_are_swept_with_a_twist() {
 }
 
 #[test]
-fn inputs_are_refused_before_any_command() {
+fn inputs_are_refused_before_anything_changes() {
     for (entry, params, field) in [
         ("spur", json!({"teeth": 3}), "teeth"),
         ("spur", json!({"bore": 100}), "bore"),
@@ -211,7 +230,7 @@ fn inputs_are_refused_before_any_command() {
             Err(Failure::Input(f, _)) => assert_eq!(f, field, "{entry} {params}"),
             other => panic!("{entry} {params}: {other:?}"),
         }
-        assert!(h.calls.is_empty(), "{entry} {params}: nothing ran");
+        assert!(untouched(&h), "{entry} {params}: nothing changed, but {:?} ran", h.names());
     }
 }
 
@@ -253,7 +272,7 @@ fn what_solidcraft_or_the_mesh_cannot_take_is_refused_by_its_own_input() {
             Err(Failure::Input(f, _)) => assert_eq!(f, field, "{entry} {params}"),
             other => panic!("{entry} {params}: {other:?}"),
         }
-        assert!(h.calls.is_empty());
+        assert!(untouched(&h));
     }
 }
 
@@ -288,6 +307,151 @@ fn a_printed_gear_is_told_what_a_nozzle_makes_of_it() {
     assert_eq!(build(&mut h, "helical", json!({"fit": "exact"})).unwrap()["warnings"], json!([]));
     let mut h = Fake::default();
     assert_eq!(build(&mut h, "worm-wheel", json!({"fit": "exact"})).unwrap()["warnings"], json!([]), "a worm wheel's lean is its worm's lead");
+}
+
+#[test]
+fn a_printed_bore_takes_the_hole_compensation_of_the_designs_printer() {
+    let near = |v: &Value, x: f64| (v.as_f64().unwrap() - x).abs() < 1e-9;
+    // A design without the printer's parameters gets the sizes printed parts always had.
+    let mut h = Fake::default();
+    let out = build(&mut h, "spur", json!({"bore": 5})).unwrap();
+    assert!(near(&out["bore"]["drawn_mm"], 5.2), "{}", out["bore"]);
+    assert_eq!(h.args("parameters.list"), [&json!({"filter": "user"})], "read once");
+    // A printer whose holes come out 0.35 mm small: every bore of a printed part takes that.
+    let loose = || {
+        let mut h = Fake::default();
+        h.set_param("print_hole_comp", "0.35 mm", "mm");
+        h
+    };
+    let mut h = loose();
+    let out = build(&mut h, "spur", json!({"bore": 5, "mate_teeth": 30, "mate_bore": 6})).unwrap();
+    assert!(near(&out["bore"]["drawn_mm"], 5.35) && near(&out["mate"]["bore"]["drawn_mm"], 6.35), "{out}");
+    assert!(near(&out["fit"]["bore_clearance_mm"], 0.35) && near(&out["fit"]["backlash_mm"], 0.1), "the backlash stays");
+    let circle = h.sketches()[0]["sketch"]["curves"].as_array().unwrap().iter().find(|c| c["type"] == json!("circle")).unwrap()["r"].clone();
+    assert!(near(&circle, 2.675), "{circle}");
+    // So do the pins planets turn on: the clearance and 0.1 mm more.
+    let mut h = loose();
+    let out = build(&mut h, "planetary-gearbox", json!({})).unwrap();
+    assert!(near(&out["fit"]["bore_clearance_mm"], 0.35));
+    let pin = h.timeline.iter().find(|f| f.name.ends_with("planet z12/18/48 m1.5 profile")).unwrap().args["sketch"]["curves"].as_array().unwrap().iter().find(|c| c["type"] == json!("circle")).unwrap()["r"].clone();
+    assert!(near(&pin, (3.0 + 0.35 + 0.1) / 2.0), "{pin}");
+    // A machined or custom part does not read the profile.
+    for fit in [json!({"bore": 5, "fit": "exact"}), json!({"bore": 5, "fit": "custom", "clearance": 0.1})] {
+        let mut h = loose();
+        let out = build(&mut h, "spur", fit.clone()).unwrap();
+        assert!(h.args("parameters.list").is_empty(), "{fit}");
+        assert!(near(&out["bore"]["drawn_mm"], 5.0 + out["fit"]["bore_clearance_mm"].as_f64().unwrap()) && !near(&out["fit"]["bore_clearance_mm"], 0.35));
+    }
+    // A profile with a value no printer has refuses the run, naming the parameter, before anything changes.
+    let mut h = Fake::default();
+    h.set_param("print_hole_comp", "5 mm", "mm");
+    assert!(matches!(build(&mut h, "spur", json!({})), Err(Failure::Input("print_hole_comp", _))));
+    assert!(untouched(&h));
+}
+
+#[test]
+fn a_preview_builds_the_slow_gears_lighter_and_marks_no_print_faces() {
+    let kinds = |h: &Fake| h.timeline.iter().map(|f| f.kind.clone()).collect::<Vec<_>>();
+    // A herringbone's halves are left apart: joining them takes most of the run's time.
+    let mut preview = Fake { preview: true, ..Fake::default() };
+    let out = build(&mut preview, "herringbone", json!({"hub": 5, "mate_teeth": 30})).unwrap();
+    let lower = preview.args("solid.sweep")[1];
+    assert_eq!((lower["operation"].clone(), lower.get("targets"), lower["body_name"].clone()), (json!("new"), None, json!("Herringbone gear z20 m2 20deg RH lower half")));
+    assert_eq!(out["body"], json!("Herringbone gear z20 m2 20deg RH"), "the upper half stays the part's body");
+    assert_eq!(preview.args("solid.extrude")[0]["targets"], json!([out["body"].clone()]), "the hub joins it");
+    assert!(preview.args("body.print_face").is_empty() && out.get("print_faces").is_none());
+    // The run that is kept joins them, in the same kinds of steps: an edit's preview changes
+    // the gear in place as its Apply does.
+    let mut full = Fake::default();
+    build(&mut full, "herringbone", json!({"hub": 5, "mate_teeth": 30})).unwrap();
+    assert_eq!(full.args("solid.sweep")[1]["operation"], json!("join"));
+    assert_eq!(kinds(&preview), kinds(&full));
+    assert_eq!(full.print_faces.len(), 2);
+    // A bevel's flanks are drawn straight: one line from the base cone to the tip, where the kept
+    // run's follow the involute through Automatic's points.
+    let lines = |h: &Fake| h.sketches()[0]["sketch"]["curves"].as_array().unwrap().iter().filter(|c| c["type"] == json!("line")).count();
+    for params in [json!({}), json!({"teeth": 30, "mate_teeth": 10, "bore": 6, "bore_shape": "hex"})] {
+        let (mut preview, mut full) = (Fake { preview: true, ..Fake::default() }, Fake::default());
+        build(&mut preview, "bevel", params.clone()).unwrap();
+        build(&mut full, "bevel", params.clone()).unwrap();
+        assert!(3 * lines(&preview) <= lines(&full), "{params}: {} lines, {} in the kept run", lines(&preview), lines(&full));
+        assert_eq!(kinds(&preview), kinds(&full), "{params}");
+    }
+    // A miter gear's preview lofts its teeth to a section beyond the toe, not to the apex point:
+    // the same faces, cut to the blank faster. A flat gear's, and every kept run's, go to the apex.
+    let loft_end = |h: &Fake| h.args("solid.loft")[0]["sections"][1].get("point").cloned();
+    let (mut preview, mut full, mut flat) = (Fake { preview: true, ..Fake::default() }, Fake::default(), Fake { preview: true, ..Fake::default() });
+    build(&mut preview, "bevel", json!({"mate": false})).unwrap();
+    build(&mut full, "bevel", json!({"mate": false})).unwrap();
+    build(&mut flat, "bevel", json!({"teeth": 40, "mate_teeth": 10, "mate": false})).unwrap();
+    assert_eq!((loft_end(&preview), loft_end(&full), loft_end(&flat)), (None, Some(json!("origin")), Some(json!("origin"))));
+    assert_eq!(kinds(&preview), kinds(&full));
+    let (mut preview, mut full) = (Fake { preview: true, ..Fake::default() }, Fake::default());
+    build(&mut preview, "hypoid", json!({})).unwrap();
+    build(&mut full, "hypoid", json!({})).unwrap();
+    assert!(lines(&preview) < lines(&full));
+    // Every entry asks once, and a preview of any leaves its print faces out.
+    for entry in entries::all() {
+        let mut h = Fake { preview: true, ..Fake::default() };
+        build(&mut h, entry.name, json!({})).unwrap();
+        assert_eq!(h.args("plugin.preview").len(), 1, "{}", entry.name);
+        assert!(h.print_faces.is_empty(), "{}", entry.name);
+    }
+}
+
+#[test]
+fn every_part_lies_on_a_flat_face_away_from_its_edges() {
+    // Each part is marked once, on its bottom (its back, for a cone), at a point inside it.
+    let face = |entry: &str, params: Value| {
+        let mut h = Fake::default();
+        let out = build(&mut h, entry, params).unwrap();
+        assert_eq!(out["print_faces"].as_array().unwrap().len(), h.comps.len(), "{entry}: {out}");
+        h.print_points()
+    };
+    // A ring between its tooth spaces' roots (62.5) and its outside (68.5).
+    assert_eq!(face("internal", json!({})), [("Internal gear z60 m2".to_string(), [65.5, 0.0, 0.0])]);
+    // A rack on a side, in the middle of its bar: under the roots (-2.5) by half its depth (5).
+    let rack = face("rack", json!({"pinion_teeth": 0, "teeth": 10}));
+    assert!((rack[0].1[0] - 10.0 * std::f64::consts::PI).abs() < 1e-6 && (rack[0].1[1] + 5.0).abs() < 1e-9 && rack[0].1[2] == 0.0, "{rack:?}");
+    // A bevel gear on its back face, inside the back cone, round its bore.
+    let bevel = face("bevel", json!({"mate": false, "bore": 8, "fit": "exact"}));
+    assert!(bevel[0].1[0] > 4.0 && bevel[0].1[0] < 17.0 && bevel[0].1[1] == 0.0 && bevel[0].1[2] == 0.0, "{bevel:?}");
+    // A worm on an end, in its core round the bore.
+    let worm = face("worm", json!({"bore": 6, "fit": "exact"}));
+    assert_eq!(worm[0].1, [(3.0 + 7.5) / 2.0, 0.0, 0.0]);
+    // A planetary gearbox: ring, sun, the planets' one part, the output and the carrier, each once.
+    let gearbox = face("planetary-gearbox", json!({"stages": 2}));
+    assert_eq!(gearbox.len(), 5);
+    assert!(gearbox.iter().all(|(_, p)| p[2] == 0.0));
+}
+
+#[test]
+fn the_largest_inputs_stay_within_the_host_calls_an_entry_has() {
+    // SolidCraft gives an ordinary entry 256 host calls (a job had a million): a new gear with the
+    // largest inputs the forms take, and an edit of it, which deletes its joints and makes them
+    // again. Twelve planets in each of four stages (48 joints and couplings) is made, but its edit
+    // takes some 260 calls, as it did in OmiGears 0.50: ten planets a stage are edited.
+    for (entry, params, edited) in [
+        ("planetary-gearbox", json!({"sun_teeth": 150, "planet_teeth": 60, "planets": 10, "stages": 4, "module": 1}), true),
+        ("planetary-gearbox", json!({"sun_teeth": 150, "planet_teeth": 30, "planets": 12, "stages": 4, "module": 1}), false),
+        ("gear-train", json!({"pinion_teeth": 150, "gear_teeth": 150, "stages": 6}), true),
+        ("planetary", json!({"sun_teeth": 150, "planet_teeth": 60, "planets": 10}), true),
+        ("herringbone", json!({"teeth": 150, "mate_teeth": 150, "thickness": 60, "bore": 8, "hub": 6}), true),
+        ("bevel", json!({"teeth": 150, "mate_teeth": 150, "bore": 8, "bore_shape": "hex"}), true),
+        ("worm", json!({"starts": 6, "diameter_factor": 14, "wheel_teeth": 150, "bore": 6, "wheel_bore": 8}), true),
+        ("spur", json!({"teeth": 150, "mate_teeth": 150, "crowning": 0.2, "bore": 8, "hub": 6}), true),
+    ] {
+        let mut h = Fake::default();
+        crate::edit::execute(&mut h, entry, &params).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"));
+        assert!(h.calls.len() <= 256, "{entry} {params}: {} host calls", h.calls.len());
+        if edited {
+            let mut again = params.clone();
+            again["op"] = json!("1");
+            let before = h.calls.len();
+            crate::edit::execute(&mut h, entry, &again).unwrap_or_else(|e| panic!("{entry} {again}: {e:?}"));
+            assert!(h.calls.len() - before <= 256, "{entry} {again}: {} host calls", h.calls.len() - before);
+        }
+    }
 }
 
 #[test]
@@ -344,7 +508,7 @@ fn a_pulley_is_a_stack_of_solids() {
     // Too few teeth for the belt to bend round.
     let mut h = Fake::default();
     assert!(matches!(build(&mut h, "pulley", json!({"teeth": 9})), Err(Failure::Input("teeth", _))));
-    assert!(h.calls.is_empty());
+    assert!(untouched(&h));
 }
 
 #[test]
@@ -384,7 +548,7 @@ fn mechanisms_are_parts_in_their_places() {
             Err(Failure::Input(f, _)) => assert_eq!(f, field, "{entry} {params}"),
             other => panic!("{entry} {params}: {other:?}"),
         }
-        assert!(h.calls.is_empty(), "{entry} {params}");
+        assert!(untouched(&h), "{entry} {params}");
     }
 }
 
@@ -421,7 +585,7 @@ fn a_planetary_gearbox_turns_its_planets_on_their_carriers() {
     // Pins too thick for a planet are refused.
     let mut h = Fake::default();
     assert!(matches!(build(&mut h, "planetary-gearbox", json!({"planet_pin": 30})), Err(Failure::Input("planet_pin", _))));
-    assert!(h.calls.is_empty());
+    assert!(untouched(&h));
 }
 
 #[test]
@@ -479,7 +643,7 @@ fn a_cycloidal_reducer_turns_its_disc_on_the_eccentric() {
             Err(Failure::Input(f, _)) => assert_eq!(f, field, "{params}"),
             other => panic!("{params}: {other:?}"),
         }
-        assert!(h.calls.is_empty(), "{params}");
+        assert!(untouched(&h), "{params}");
     }
 }
 
@@ -533,8 +697,13 @@ fn every_input_of_every_entry_can_change_without_the_plugin_failing() {
                     params[field.key] = value;
                     let mut h = Fake::default();
                     match build(&mut h, entry.name, params.clone()) {
-                        Ok(out) => assert!(out["components"].as_array().is_some_and(|c| !c.is_empty()), "{} {params}", entry.name),
-                        Err(Failure::Input(..)) => assert!(h.calls.is_empty(), "{} {params}: refused after {:?}", entry.name, h.names()),
+                        Ok(out) => {
+                            assert!(out["components"].as_array().is_some_and(|c| !c.is_empty()), "{} {params}", entry.name);
+                            // Every part is laid on a print face: SolidCraft was asked for each.
+                            assert!(out.get("warnings").and_then(Value::as_array).is_none_or(|w| w.iter().all(|w| !w.as_str().unwrap_or("").contains("print face"))), "{} {params}: {out}", entry.name);
+                            assert_eq!(h.print_faces.len(), h.comps.len(), "{} {params}: a print face for each part", entry.name);
+                        }
+                        Err(Failure::Input(..)) => assert!(untouched(&h), "{} {params}: refused after {:?}", entry.name, h.names()),
                         Err(other) => panic!("{} {params}: {other:?}", entry.name),
                     }
                     runs += 1;

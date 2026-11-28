@@ -1,8 +1,8 @@
 //! Internal (ring) gears, with an optional pinion in mesh, and planetary gear sets.
 
 use super::cylindrical::{mods_of, Style, Wheel};
-use super::{blame, entry, merge, mods_fields, place_fields, print_notes, readme, refuse, slab, warn, FACE_WIDTH, MODULE, PRESSURE_ANGLE};
-use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, Fit, BORE};
+use super::{blame, entry, merge, mods_fields, on_base, place_fields, print_notes, readme, refuse, slab, warn, Context, FACE_WIDTH, MODULE, PRESSURE_ANGLE};
+use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, BORE};
 use crate::gear::{InternalGear, Mods, Planetary, SpurGear};
 use crate::model::{Place, Run};
 use crate::outline::Piece;
@@ -72,15 +72,18 @@ pub(crate) fn ring_part(run: &mut Run, stem: &str, ring: &InternalGear, thicknes
     let mut pieces = vec![Piece::Circle { c: [0.0, 0.0], r: ring.outer_radius() }];
     pieces.extend(ring.bore_outline(rotation).map_err(refuse)?);
     slab(run, &name, &pieces, thickness)?;
+    // It lies on its bottom face: in the rim, outside the tooth spaces.
+    run.print_face(on_base(ring.circles().root, ring.outer_radius()));
     Ok(part)
 }
 
-pub fn build(host: &mut dyn Host, entry: &str, p: &Params) -> Result<Value, Failure> {
+pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Result<Value, Failure> {
     if entry == "planetary" {
-        return build_planetary(host, p);
+        return build_planetary(host, p, ctx);
     }
     let module = p.num("module");
-    let fit = Fit::of(p, module);
+    let tag = format!("m{module}");
+    let fit = ctx.fit(p, module);
     let pinion_teeth = p.int("pinion_teeth");
     let ring = InternalGear { teeth: p.int("teeth"), module, pressure_angle: p.num("pressure_angle"), backlash: fit.backlash, flank_points: 8, rim: rim_of(p, module), pinion_teeth };
     // A pinion tooth points along +X into the ring, so the ring has a space there.
@@ -93,15 +96,15 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params) -> Result<Value, Fail
         }
         let gear = SpurGear { teeth: pinion_teeth, module, pressure_angle: ring.pressure_angle, helix_angle: 0.0, backlash: fit.backlash, flank_points: 8, mods: Mods { root_fillet: 0.3, ..Mods::default() } };
         let bore = Bore::of(p, &BORE, &fit);
-        let wheel = Wheel { stem: format!("Pinion z{} m{}", gear.teeth, module), gear, style: Style::Straight, right: true, thickness, crowning: 0.0, bore, hub: None };
+        let wheel = Wheel { stem: format!("Pinion z{} {tag}", gear.teeth), gear, style: Style::Straight, right: true, thickness, crowning: 0.0, bore, hub: None };
         wheel.check(&BORE).map_err(blame("teeth", "pinion_teeth"))?;
         Some(wheel)
     } else {
         None
     };
-    let stem = format!("Internal gear z{} m{}", ring.teeth, module);
+    let stem = format!("Internal gear z{} {tag}", ring.teeth);
     let stems: Vec<String> = std::iter::once(stem.clone()).chain(pinion.iter().map(|w| w.stem.clone())).collect();
-    let mut run = Run::start(host, &stems, p.choice("plane"))?;
+    let mut run = ctx.start(host, &stems, p)?;
     run.progress(0.1, "ring");
     let ring_index = ring_part(&mut run, &stem, &ring, thickness, rotation)?;
     let mut bodies = vec![run.body()];
@@ -184,9 +187,9 @@ impl Set {
     }
 }
 
-fn build_planetary(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
+fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Failure> {
     let module = p.num("module");
-    let fit = Fit::of(p, module);
+    let fit = ctx.fit(p, module);
     let set = Set::of(Planetary {
         sun_teeth: p.int("sun_teeth"),
         planet_teeth: p.int("planet_teeth"),
@@ -211,7 +214,7 @@ fn build_planetary(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     ring.bore_outline(set.ring_turn).map_err(refuse)?;
     let ring_stem = format!("Ring {tag}");
 
-    let mut run = Run::start(host, &[sun.stem.clone(), planet.stem.clone(), ring_stem.clone()], p.choice("plane"))?;
+    let mut run = ctx.start(host, &[sun.stem.clone(), planet.stem.clone(), ring_stem.clone()], p)?;
     run.progress(0.05, "sun");
     sun.build(&mut run, 0.0)?;
     let mut bodies = vec![run.body()];
