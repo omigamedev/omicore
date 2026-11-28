@@ -1,6 +1,7 @@
 //! Support-free geometry: the shapes that let a part print on an FDM printer without supports
 //! (docs/vehicle-parts-plan.md, sections 5.1 and R3.1). Pure geometry, no host calls; sizes in
-//! mm.
+//! mm. Holes, pockets and voids are sized as drawn, after hole compensation
+//! ([`crate::hardware::compensated`]).
 //!
 //! The print direction is +Y in a hole's cross-section and +Z in space. These shapes keep every
 //! downward face within 45° of vertical, or make it a short bridge held at both ends:
@@ -11,8 +12,8 @@
 //! - [`end_cone_height`], [`countersink_prints`], [`chamfer_depth`] and [`snap_up`]: the small
 //!   rules.
 
-use crate::outline::{moved, polar, polygon, Move, Outline, Piece, P};
-use std::f64::consts::{FRAC_1_SQRT_2, PI, SQRT_2};
+use crate::outline::{area, polar, polygon, Move, Outline, Piece, P};
+use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_4, PI, SQRT_2};
 
 /// Where a teardrop's sides stop at the top.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +26,7 @@ pub enum Tip {
 }
 
 /// How far a teardrop's top lies above its centre: √2 r pointed, r truncated, and `extra` more.
+/// `r` is the hole's radius after hole compensation.
 pub fn teardrop_top(r: f64, tip: Tip, extra: f64) -> f64 {
     let top = match tip {
         Tip::Pointed => SQRT_2 * r,
@@ -33,14 +35,15 @@ pub fn teardrop_top(r: f64, tip: Tip, extra: f64) -> f64 {
     top + stretch(extra)
 }
 
-/// The width of a truncated teardrop's flat: 2 r tan 22.5°, 0.828 r (2.1 mm on a 5 mm hole).
+/// The width of a truncated teardrop's flat: 2 r tan 22.5°, 0.828 r (2.1 mm on a 5 mm hole). `r`
+/// is the hole's radius after hole compensation.
 pub fn teardrop_flat(r: f64) -> f64 {
     2.0 * r * (SQRT_2 - 1.0)
 }
 
 /// `extra` as the teardrops use it: none when it is under a nanometre, or not a number.
 fn stretch(extra: f64) -> f64 {
-    if extra > 1e-9 {
+    if extra > NANOMETRE {
         extra
     } else {
         0.0
@@ -48,10 +51,11 @@ fn stretch(extra: f64) -> f64 {
 }
 
 /// A teardrop: the cross-section of a round hole of radius `r` whose axis lies flat, so it prints
-/// without supports. A circle about the origin with two lines at 45° that touch it and meet above
-/// it, towards +Y, the print direction; `tip` says where they stop. `extra` stretches the top by
-/// that much: the sides rise straight up from where they touch the circle before they lean in,
-/// so the width stays as it was. Half a layer keeps the slicer's steps out of the circle.
+/// without supports; `r` is the hole's radius after hole compensation. A circle about the origin
+/// with two lines at 45° that touch it and meet above it, towards +Y, the print direction; `tip`
+/// says where they stop. `extra` stretches the top by that much: the sides rise straight up from
+/// where they touch the circle before they lean in, so the width stays as it was. Half a layer
+/// keeps the slicer's steps out of the circle.
 ///
 /// One arc and one run of lines, closed; nothing for a radius of 0. Not for a press fit.
 pub fn teardrop(r: f64, tip: Tip, extra: f64) -> Outline {
@@ -59,8 +63,9 @@ pub fn teardrop(r: f64, tip: Tip, extra: f64) -> Outline {
 }
 
 /// A teardrop slot, for a slot whose axis lies flat: the hull of two teardrops ([`teardrop`])
-/// `length` mm apart along X, centred on the origin. Its roof is flat, a bridge `length` long
-/// (and the flat's width more when truncated).
+/// `length` mm apart along X, centred on the origin, `r` being their radius after hole
+/// compensation. Its roof is flat, a bridge `length` long (and the flat's width more when
+/// truncated).
 ///
 /// A run of lines along the bottom, an arc, a run of lines over the top and an arc, closed; a
 /// teardrop when `length` is 0.
@@ -104,24 +109,29 @@ pub fn tearslot(r: f64, length: f64, tip: Tip, extra: f64) -> Outline {
 }
 
 /// A hexagon `af` mm across flats about the origin with a flat on top, for a hex hole or a nut
-/// pocket whose axis lies flat. Its flats lie at ±af/2 in Y, so its upper sides lean 30° from
-/// vertical and its top is a bridge af/√3 long ([`hex_bridge`]); a corner on top would leave
-/// 60° overhangs. One closed run of lines; nothing for a size of 0.
+/// pocket whose axis lies flat; `af` is after hole compensation. Its flats lie at ±af/2 in Y, so
+/// its upper sides lean 30° from vertical and its top is a bridge af/√3 long ([`hex_bridge`]); a
+/// corner on top would leave 60° overhangs. One closed run of lines; nothing for a size of 0.
 pub fn flat_top_hex(af: f64) -> Outline {
     if !(af > 0.0 && af.is_finite()) {
         return Vec::new();
     }
-    let (corner, half, y) = (af / 3f64.sqrt(), af / (2.0 * 3f64.sqrt()), af / 2.0);
-    vec![polygon(&[[corner, 0.0], [half, y], [-half, y], [-corner, 0.0], [-half, -y], [half, -y]])]
+    // A regular hexagon's corners lie as far from its centre as its sides are long: the top flat.
+    let (side, y) = (hex_bridge(af), af / 2.0);
+    let half = side / 2.0;
+    vec![polygon(&[[side, 0.0], [half, y], [-half, y], [-side, 0.0], [-half, -y], [half, -y]])]
 }
 
-/// The bridge across the top of a hexagon `af` mm across flats lying with a flat on top: af/√3,
-/// 3.3 mm over an M3 nut's 5.7 mm pocket.
+/// The bridge across the top of a hexagon `af` mm across flats lying with a flat on top
+/// ([`flat_top_hex`]): that flat, af/√3, 3.3 mm over an M3 nut's 5.7 mm pocket. A corner on top
+/// would leave two 60° overhangs instead (the fastener notes, section 3).
 pub fn hex_bridge(af: f64) -> f64 {
     af / 3f64.sqrt()
 }
 
-/// The outline of the void under a hanging hole, in the plane of its layers.
+/// The outline of the void under a hanging hole, in the plane of its layers, drawn after hole
+/// compensation. [`hanging_hole`] refuses a circle whose radius is not a positive number, a
+/// polygon that is not convex, and one with a coordinate that is not a finite number.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Void {
     /// A round void: a counterbore or an insert pocket.
@@ -129,6 +139,57 @@ pub enum Void {
     /// A convex polygon through its corners, either way round: a nut pocket's hexagon, or the
     /// rectangle of a slot a nut slides into.
     Polygon(Vec<P>),
+}
+
+impl Void {
+    /// The void as [`hanging_hole`] cuts to it: a polygon counter-clockwise, no corner repeated.
+    /// `None` for one it refuses.
+    fn checked(&self) -> Option<Void> {
+        let finite = |p: &P| p[0].is_finite() && p[1].is_finite();
+        match self {
+            Void::Circle { c, r } => (*r > 0.0 && r.is_finite() && finite(c)).then(|| self.clone()),
+            Void::Polygon(corners) => {
+                let mut corners = corners.clone();
+                corners.dedup_by(|p, q| same(p, q));
+                while corners.len() > 1 && same(&corners[0], &corners[corners.len() - 1]) {
+                    corners.pop();
+                }
+                if area(&corners) < 0.0 {
+                    corners.reverse();
+                }
+                (corners.iter().all(finite) && convex(&corners)).then_some(Void::Polygon(corners))
+            }
+        }
+    }
+
+    /// The farthest the void reaches from `p`.
+    fn reach(&self, p: P) -> f64 {
+        match self {
+            Void::Circle { c, r } => distance(*c, p) + r,
+            Void::Polygon(corners) => corners.iter().map(|&q| distance(q, p)).fold(0.0, f64::max),
+        }
+    }
+}
+
+/// Whether a counter-clockwise polygon is convex: it has an area, never turns right, and goes
+/// round once (a star turns left at every corner too, but goes round twice).
+fn convex(corners: &[P]) -> bool {
+    let n = corners.len();
+    if n < 3 || area(corners) < 1e-12 {
+        return false;
+    }
+    let mut turned = 0.0;
+    for i in 0..n {
+        let (a, b, c) = (corners[i], corners[(i + 1) % n], corners[(i + 2) % n]);
+        let (u, v) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
+        let (cross, dot) = (u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]);
+        // Running straight on is no turn, whatever the rounding.
+        if cross < -1e-12 * u[0].hypot(u[1]) * v[0].hypot(v[1]) {
+            return false;
+        }
+        turned += cross.max(0.0).atan2(dot);
+    }
+    (turned - 2.0 * PI).abs() < 1e-6
 }
 
 /// One layer of a hanging hole: the outline cut through it, and the heights it runs between.
@@ -139,117 +200,162 @@ pub struct Layer {
     pub z: (f64, f64),
 }
 
-/// The turn of the frame a hanging hole's bridges are laid out in: +45°, so they run at ±45°,
-/// along a slicer's usual infill.
-const FRAME: f64 = PI / 4.0;
-
 /// A hanging hole (NopSCADlib's recipe): the cuts that let a round hole of radius `r` about
 /// `centre` go on above a void that opens on the bed, such as a counterbore, a nut pocket or an
-/// insert pocket, without supports. `top` is the void's top z. The layers start there, snapped up
-/// to the layer grid ([`snap_up`]), so the void must reach up to the first one's bottom. x' and
-/// y' are the axes of the frame turned +45° about `centre`. Bottom up, one layer each, `layer` mm
-/// thick:
-/// 1. the strip |y'| ≤ r across the void, clipped to it: what is left of the void either side of
-///    it is covered by two bridges, along x';
+/// insert pocket, without supports. `r` is the hole's radius after hole compensation, and the void
+/// is drawn after it too. `top` is the void's top z. The layers start there, snapped up to the
+/// layer grid ([`snap_up`]), so the void must reach up to the first one's bottom. Bottom up, one
+/// layer each, `layer` mm thick, and each clipped to the void, so that no cut reaches into the
+/// solid round it:
+/// 1. the strip |y'| ≤ r across the void: what is left of the void either side of it is covered
+///    by two bridges, along x';
 /// 2. the square |x'|, |y'| ≤ r: two bridges across the strip, along y';
 /// 3. a regular octagon about the hole, its apothem r, turned 22.5°, so its flats lie on the
-///    square's sides and cut its corners off.
+///    square's sides and cut its corners off;
+/// 4. a regular 16-gon, its apothem r, turned 11.25°, so its flats lie on the octagon's and cut
+///    its corners off.
 ///
-/// The round hole goes on from the top of the third. The strip is empty where the hole misses
-/// the void. Nothing for a radius or a layer of 0.
+/// x' and y' are the axes of a frame about `centre`, turned so that the bridges run along a
+/// slicer's infill, which turns 90° from one layer to the next: +45° when the first layer is an
+/// even one, counting the layers from the bed (the one on it is layer 0), and −45° when it is
+/// odd. The round hole goes on from the top of the fourth. A cut is empty where the hole misses
+/// the void.
+///
+/// Nothing for a radius or a layer that is not a positive number, a centre or a `top` that is not
+/// a finite one, or a void [`Void`] says is refused.
 pub fn hanging_hole(centre: P, r: f64, void: &Void, top: f64, layer: f64) -> Vec<Layer> {
-    if !(r > 0.0 && r.is_finite() && layer > 0.0 && layer.is_finite()) {
+    let Some(void) = void.checked() else { return Vec::new() };
+    let finite = centre[0].is_finite() && centre[1].is_finite() && top.is_finite();
+    if !(r > 0.0 && r.is_finite() && layer > 0.0 && layer.is_finite() && finite) {
         return Vec::new();
     }
     let first = grid(top, layer);
     // Each boundary from its whole number of layers, so one layer's top is the next one's bottom.
     let z = |k: f64| (boundary(first + k, layer), boundary(first + k + 1.0, layer));
-    let to_world = Move::at(FRAME, centre);
-    let square = [[r, -r], [r, r], [-r, r], [-r, -r]].map(|p| to_world.point(p));
-    let corner = r / (PI / 8.0).cos();
-    let octagon: Vec<P> = (0..8)
-        .map(|k| {
-            let p = polar(corner, PI / 8.0 + PI / 4.0 * f64::from(k));
-            [centre[0] + p[0], centre[1] + p[1]]
-        })
-        .collect();
-    vec![
-        Layer { outline: strip(centre, r, void), z: z(0.0) },
-        Layer { outline: vec![polygon(&square)], z: z(1.0) },
-        Layer { outline: vec![polygon(&octagon)], z: z(2.0) },
-    ]
+    let frame = Move::at(if first.rem_euclid(2.0) == 0.0 { FRAC_PI_4 } else { -FRAC_PI_4 }, centre);
+    // The strip runs on past the void at both ends.
+    let long = void.reach(centre) + r + 1.0;
+    let strip = [[long, -r], [long, r], [-long, r], [-long, -r]].map(|p| frame.point(p));
+    let square = [[r, -r], [r, r], [-r, r], [-r, -r]].map(|p| frame.point(p));
+    let cuts = [strip.to_vec(), square.to_vec(), regular(centre, r, 8), regular(centre, r, 16)];
+    cuts.iter().zip(0..).map(|(cut, k)| Layer { outline: within(cut, &void), z: z(f64::from(k)) }).collect()
 }
 
-/// The part of `void` within `r` of the line through `centre` at +45°: a hanging hole's first
-/// layer. A round void keeps its arcs between chords where the strip's edges cross it; a polygon
-/// is clipped by the two edges.
-fn strip(centre: P, r: f64, void: &Void) -> Outline {
-    let to_frame = |p: P| Move::turn(-FRAME).point([p[0] - centre[0], p[1] - centre[1]]);
-    let pieces = match void {
-        Void::Circle { c, r: big } => {
-            let (c, big) = (*c, *big);
-            let k = to_frame(c);
-            // The strip's edges, y' = -r and y' = r, measured from the void's centre.
-            let (lo, hi) = (-r - k[1], r - k[1]);
-            let tol = 1e-9 * big.max(r);
-            if hi <= -big + tol || lo >= big - tol {
-                return Vec::new();
-            }
-            let (cut_lo, cut_hi) = (lo > -big + tol, hi < big - tol);
-            // Where each edge crosses the circle, either side of its centre.
-            let half = |h: f64| (big * big - h * h).max(0.0).sqrt();
-            let (top_right, top_left) = ([k[0] + half(hi), r], [k[0] - half(hi), r]);
-            let (bottom_right, bottom_left) = ([k[0] + half(lo), -r], [k[0] - half(lo), -r]);
-            if cut_lo && cut_hi {
-                vec![
-                    Piece::Arc { c: k, a: bottom_right, b: top_right },
-                    Piece::Line(vec![top_right, top_left]),
-                    Piece::Arc { c: k, a: top_left, b: bottom_left },
-                    Piece::Line(vec![bottom_left, bottom_right]),
-                ]
-            } else if cut_hi {
-                vec![Piece::Arc { c: k, a: top_left, b: top_right }, Piece::Line(vec![top_right, top_left])]
-            } else if cut_lo {
-                vec![Piece::Arc { c: k, a: bottom_right, b: bottom_left }, Piece::Line(vec![bottom_left, bottom_right])]
-            } else {
-                // The whole void lies within the strip.
-                return vec![Piece::Circle { c, r: big }];
-            }
-        }
+/// A regular polygon of `n` sides about `centre`, each `apothem` from it, a side facing +X: its
+/// corners at 180°/n + k · 360°/n, counter-clockwise.
+fn regular(centre: P, apothem: f64, n: u32) -> Vec<P> {
+    let half = PI / f64::from(n);
+    let corner = apothem / half.cos();
+    (0..n)
+        .map(|k| {
+            let p = polar(corner, half * f64::from(2 * k + 1));
+            [centre[0] + p[0], centre[1] + p[1]]
+        })
+        .collect()
+}
+
+/// The part of a convex, counter-clockwise polygon within a void [`Void::checked`] gave.
+fn within(cut: &[P], void: &Void) -> Outline {
+    match void {
+        Void::Circle { c, r } => within_circle(cut, *c, *r),
         Void::Polygon(corners) => {
-            let corners: Vec<P> = corners.iter().map(|&p| to_frame(p)).collect();
-            let kept = clip_y(&clip_y(&corners, r, true), -r, false);
-            if kept.len() < 3 {
+            let mut kept = cut.to_vec();
+            for (i, &a) in corners.iter().enumerate() {
+                kept = clip(&kept, a, corners[(i + 1) % corners.len()]);
+            }
+            if kept.len() < 3 || area(&kept) < 1e-12 {
                 return Vec::new();
             }
             vec![polygon(&kept)]
         }
-    };
-    moved(&pieces, Move::at(FRAME, centre))
+    }
 }
 
-/// The part of a convex polygon below the line y = `h` when `below`, else above it. The corners
-/// it adds lie on the line exactly.
-fn clip_y(poly: &[P], h: f64, below: bool) -> Vec<P> {
-    let inside = |p: &P| if below { p[1] <= h } else { p[1] >= h };
+/// The part of a convex polygon on the left of the line from `a` to `b`. The corners it adds lie
+/// on the line, but for rounding.
+fn clip(poly: &[P], a: P, b: P) -> Vec<P> {
+    let side = |p: &P| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
     let mut out: Vec<P> = Vec::with_capacity(poly.len() + 2);
-    for (i, a) in poly.iter().enumerate() {
-        let b = &poly[(i + 1) % poly.len()];
-        if inside(a) {
-            out.push(*a);
+    for (i, p) in poly.iter().enumerate() {
+        let q = &poly[(i + 1) % poly.len()];
+        let (sp, sq) = (side(p), side(q));
+        if sp >= 0.0 {
+            out.push(*p);
         }
-        if inside(a) != inside(b) {
-            let t = (h - a[1]) / (b[1] - a[1]);
-            out.push([a[0] + t * (b[0] - a[0]), h]);
+        if (sp >= 0.0) != (sq >= 0.0) {
+            let t = sp / (sp - sq);
+            out.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]);
         }
     }
     // A corner on the line comes out twice.
-    let same = |p: &P, q: &P| (p[0] - q[0]).abs() < 1e-9 && (p[1] - q[1]).abs() < 1e-9;
     out.dedup_by(|p, q| same(p, q));
     while out.len() > 1 && same(&out[0], &out[out.len() - 1]) {
         out.pop();
     }
     out
+}
+
+/// The part of a convex, counter-clockwise polygon within the circle about `c` of radius `big`:
+/// the runs of its sides inside the circle, joined by arcs of the circle where they go outside.
+/// The polygon when it lies within the circle, the circle when it lies within the polygon, and
+/// nothing when they don't meet.
+fn within_circle(poly: &[P], c: P, big: f64) -> Outline {
+    let n = poly.len();
+    // Where each side runs inside: |a + t (b − a) − c| ≤ big, for t from 0 to 1.
+    let mut runs: Vec<(P, P)> = Vec::new();
+    for (i, &a) in poly.iter().enumerate() {
+        let b = poly[(i + 1) % n];
+        let (d, f) = ([b[0] - a[0], b[1] - a[1]], [a[0] - c[0], a[1] - c[1]]);
+        let dd = d[0] * d[0] + d[1] * d[1];
+        let df = d[0] * f[0] + d[1] * f[1];
+        let disc = df * df - dd * (f[0] * f[0] + f[1] * f[1] - big * big);
+        if dd == 0.0 || disc <= 0.0 {
+            continue;
+        }
+        let (t0, t1) = (((-df - disc.sqrt()) / dd).max(0.0), ((-df + disc.sqrt()) / dd).min(1.0));
+        let at = |t: f64| if t == 0.0 { a } else if t == 1.0 { b } else { [a[0] + t * d[0], a[1] + t * d[1]] };
+        let (p, q) = (at(t0), at(t1));
+        if t0 < t1 && distance(p, q) > 1e-9 {
+            runs.push((p, q));
+        }
+    }
+    if runs.is_empty() {
+        // No side reaches inside: the circle lies within the polygon, or they don't meet.
+        let inside = (0..n).all(|i| {
+            let (a, b) = (poly[i], poly[(i + 1) % n]);
+            (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) >= 0.0
+        });
+        return if inside { vec![Piece::Circle { c, r: big }] } else { Vec::new() };
+    }
+    // Start after a gap between runs, where an arc comes in; with none, no side goes outside.
+    let m = runs.len();
+    let Some(start) = (0..m).find(|&i| distance(runs[(i + m - 1) % m].1, runs[i].0) > 1e-9) else {
+        return vec![polygon(poly)];
+    };
+    runs.rotate_left(start);
+    let mut out = Vec::new();
+    let mut line = vec![runs[0].0];
+    for (k, &(p, q)) in runs.iter().enumerate() {
+        let end = line[line.len() - 1];
+        if k > 0 && distance(end, p) > 1e-9 {
+            out.push(Piece::Line(std::mem::replace(&mut line, vec![p])));
+            out.push(Piece::Arc { c, a: end, b: p });
+        }
+        line.push(q);
+    }
+    let end = line[line.len() - 1];
+    out.push(Piece::Line(line));
+    out.push(Piece::Arc { c, a: end, b: runs[0].0 });
+    out
+}
+
+/// Whether two points are one, but for rounding.
+fn same(p: &P, q: &P) -> bool {
+    (p[0] - q[0]).abs() < 1e-9 && (p[1] - q[1]).abs() < 1e-9
+}
+
+fn distance(p: P, q: P) -> f64 {
+    (p[0] - q[0]).hypot(p[1] - q[1])
 }
 
 /// The other way over a void: one solid layer across the hole at the void's top, snapped up to
@@ -264,8 +370,8 @@ pub fn sacrificial(top: f64, layer: f64) -> (f64, f64) {
 }
 
 /// How far the 90° cone that ends a blind hole of radius `r` facing the bed rises past the hole's
-/// end: r, its sides at 45°. A flat end would be a bridge as wide as the hole, and a 118° drill
-/// point would leave 59° overhangs.
+/// end: r, its sides at 45°. `r` is the hole's radius after hole compensation. A flat end would
+/// be a bridge as wide as the hole, and a 118° drill point would leave 59° overhangs.
 pub fn end_cone_height(r: f64) -> f64 {
     r
 }
@@ -278,10 +384,12 @@ pub fn countersink_prints(included: f64, limit: f64) -> bool {
 }
 
 /// The included angle to cut a countersink opening on the bed with when the one asked for does
-/// not print ([`countersink_prints`]): the widest that does, twice the overhang `limit` (90° at a
-/// 45° limit). The head then bears on the rim alone, so the caller warns. Degrees.
+/// not print ([`countersink_prints`]): the widest that does, twice the overhang `limit`, but never
+/// wider than a countersunk head's 90° ([`crate::hardware::COUNTERSINK_ANGLE`]), so 90° at a
+/// limit of 45° or more. A head wider than the cut then bears on its rim alone, so the caller
+/// warns. Degrees.
 pub fn countersink_fallback(limit: f64) -> f64 {
-    2.0 * limit
+    (2.0 * limit).min(crate::hardware::COUNTERSINK_ANGLE)
 }
 
 /// How deep a 45° cone or chamfer reaches for `width` mm across: as deep as it is wide. `width`
@@ -291,10 +399,14 @@ pub fn chamfer_depth(width: f64) -> f64 {
     width
 }
 
+/// A nanometre, in mm: what the layer boundaries are rounded to, and how far above one a z may
+/// lie, the noise of the arithmetic that got it there, and still count as on it.
+const NANOMETRE: f64 = 1e-6;
+
 /// `z` snapped up to the layer grid: the first multiple of `layer` at or above it, the grid
-/// starting on the bed at z = 0. A z a rounding error above a boundary stays on it. As it was
-/// when `layer` is 0. The result is rounded to a nanometre, so 14 layers of 0.2 are 2.8, not
-/// 2.8000000000000003, and the bed is 0, not −0.
+/// starting on the bed at z = 0. A z within a nanometre above a boundary stays on it. As it was
+/// when `layer` is not a positive finite number. The result is rounded to a nanometre, so 14
+/// layers of 0.2 are 2.8, not 2.8000000000000003, and the bed is 0, not −0.
 pub fn snap_up(z: f64, layer: f64) -> f64 {
     if !(layer > 0.0 && layer.is_finite()) {
         return z;
@@ -302,21 +414,22 @@ pub fn snap_up(z: f64, layer: f64) -> f64 {
     boundary(grid(z, layer), layer)
 }
 
-/// The height of layer boundary `k`, rounded to a nanometre (and 0, not −0, on the bed).
+/// The height of layer boundary `k`, rounded to a nanometre (and 0, not −0, on the bed). Divided
+/// by a million, not multiplied by [`NANOMETRE`], which is not exact in binary.
 fn boundary(k: f64, layer: f64) -> f64 {
-    (k * layer * 1e9).round() / 1e9 + 0.0
+    (k * layer * 1e6).round() / 1e6 + 0.0
 }
 
-/// The number of the first layer boundary at or above `z`. A z up to a billionth of a layer above
-/// a boundary, a rounding error, counts as on it.
+/// The number of the first layer boundary at or above `z`, a z within a nanometre above one
+/// counting as on it.
 fn grid(z: f64, layer: f64) -> f64 {
-    (z / layer - 1e-9).ceil()
+    ((z - NANOMETRE) / layer).ceil()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::outline::{area, enclosed_area, loops};
+    use crate::outline::{enclosed_area, loops};
 
     /// Whether each piece ends exactly where the next starts, and the last where the first does.
     fn closes(o: &Outline) -> bool {
@@ -352,9 +465,21 @@ mod tests {
         f(hi) - f(lo)
     }
 
-    /// How far `p` lies across the line through `centre` at +45°: its y' in a hanging hole's frame.
+    /// The part of a circle of radius `big` beyond a chord `h` from its centre.
+    fn segment(big: f64, h: f64) -> f64 {
+        big * big * (h / big).acos() - h * (big * big - h * h).sqrt()
+    }
+
+    /// How far `p` lies across the line through `centre` at `turn`: its y' in a hanging hole's
+    /// frame turned that far.
+    fn across_at(p: P, centre: P, turn: f64) -> f64 {
+        let (s, c) = turn.sin_cos();
+        c * (p[1] - centre[1]) - s * (p[0] - centre[0])
+    }
+
+    /// Its y' in the frame turned +45°, the one a hanging hole starting on an even layer takes.
     fn across(p: P, centre: P) -> f64 {
-        (p[1] - centre[1] - (p[0] - centre[0])) * FRAC_1_SQRT_2
+        across_at(p, centre, FRAC_PI_4)
     }
 
     #[test]
@@ -489,9 +614,10 @@ mod tests {
     fn the_strip_across_a_void_off_the_holes_centre_keeps_the_arcs_inside_it() {
         let (r, big) = (1.0, 3.0);
         let centre = [2.0, 1.0];
+        let frame = Move::at(FRAC_PI_4, centre);
         // The void's centre, given in the frame: (along the strip, across it).
         for (along, off, chords) in [(0.7, 0.5, 2), (0.0, 2.5, 1), (-1.0, -2.5, 1), (0.3, -1.9, 2)] {
-            let c = Move::at(FRAME, centre).point([along, off]);
+            let c = frame.point([along, off]);
             let strip = &hanging_hole(centre, r, &Void::Circle { c, r: big }, 0.0, 0.2)[0].outline;
             assert!(closes(strip));
             assert_eq!(strip.iter().filter(|p| matches!(p, Piece::Line(_))).count(), chords);
@@ -501,7 +627,7 @@ mod tests {
         // A void within the strip is cut whole; one the hole misses is not cut at all.
         let small = Void::Circle { c: centre, r: 0.8 };
         assert_eq!(hanging_hole(centre, r, &small, 0.0, 0.2)[0].outline, vec![Piece::Circle { c: centre, r: 0.8 }]);
-        let away = Void::Circle { c: Move::at(FRAME, centre).point([0.0, 5.0]), r: big };
+        let away = Void::Circle { c: frame.point([0.0, 5.0]), r: big };
         assert!(hanging_hole(centre, r, &away, 0.0, 0.2)[0].outline.is_empty());
     }
 
@@ -534,10 +660,10 @@ mod tests {
     }
 
     #[test]
-    fn the_hole_closes_to_a_square_then_an_octagon_with_an_apothem_of_r() {
+    fn the_hole_closes_to_a_square_an_octagon_then_a_16_gon_each_r_from_the_centre() {
         let (r, centre) = (1.8, [5.0, 7.0]);
         let layers = hanging_hole(centre, r, &Void::Polygon(vec![[0.0, 0.0], [10.0, 0.0], [10.0, 14.0], [0.0, 14.0]]), 2.0, 0.2);
-        assert_eq!(layers.len(), 3);
+        assert_eq!(layers.len(), 4);
         for layer in &layers {
             assert!(closes(&layer.outline));
             assert_eq!(loops(&layer.outline, 0.01).len(), 1);
@@ -550,18 +676,115 @@ mod tests {
             assert!((dx.hypot(dy) - SQRT_2 * r).abs() < 1e-12);
             assert!((dy.atan2(dx).to_degrees().rem_euclid(360.0) - angle).abs() < 1e-9);
         }
-        // The octagon: each flat r from the centre, its corners at 22.5° + 45° k.
-        let Piece::Line(octagon) = &layers[2].outline[0] else { panic!() };
-        assert_eq!(octagon.len(), 9);
-        for (k, w) in octagon.windows(2).enumerate() {
-            let (a, b) = (w[0], w[1]);
-            let apothem = ((b[0] - a[0]) * (centre[1] - a[1]) - (b[1] - a[1]) * (centre[0] - a[0])).abs() / (b[0] - a[0]).hypot(b[1] - a[1]);
-            assert!((apothem - r).abs() < 1e-12, "{apothem}");
-            let angle = (a[1] - centre[1]).atan2(a[0] - centre[0]).to_degrees().rem_euclid(360.0);
-            assert!((angle - (22.5 + 45.0 * k as f64)).abs() < 1e-9);
+        // The octagon and the 16-gon: each flat r from the centre, the octagon's corners at
+        // 22.5° + 45° k and the 16-gon's at 11.25° + 22.5° k, so that each one's flats lie on
+        // the flats of the one before and cut its corners off.
+        for (layer, n) in [(&layers[2], 8), (&layers[3], 16)] {
+            let Piece::Line(corners) = &layer.outline[0] else { panic!() };
+            assert_eq!(corners.len(), n + 1);
+            let step = 360.0 / n as f64;
+            for (k, w) in corners.windows(2).enumerate() {
+                let (a, b) = (w[0], w[1]);
+                let apothem = ((b[0] - a[0]) * (centre[1] - a[1]) - (b[1] - a[1]) * (centre[0] - a[0])).abs() / (b[0] - a[0]).hypot(b[1] - a[1]);
+                assert!((apothem - r).abs() < 1e-12, "{n}: {apothem}");
+                let angle = (a[1] - centre[1]).atan2(a[0] - centre[0]).to_degrees().rem_euclid(360.0);
+                assert!((angle - step * (k as f64 + 0.5)).abs() < 1e-9, "{n}: {angle}");
+            }
+            assert!((area(&corners[..n]).abs() - n as f64 * r * r * (PI / n as f64).tan()).abs() < 1e-9);
         }
-        assert!((area(&octagon[..8]).abs() - 8.0 * r * r * (PI / 8.0).tan()).abs() < 1e-9);
         assert!(hanging_hole(centre, 0.0, &Void::Circle { c: centre, r: 3.0 }, 2.0, 0.2).is_empty());
+    }
+
+    #[test]
+    fn the_first_bridges_turn_with_the_layer_they_start_on() {
+        // The strip runs at +45° from an even layer, counting from the bed, and at −45° from an
+        // odd one; the next layer's bridges cross it, as the slicer's infill turns.
+        let (r, big, centre) = (1.7, 3.25, [3.0, -2.0]);
+        let void = Void::Circle { c: centre, r: big };
+        for (top, even) in [(0.0, true), (0.2, false), (0.35, true), (0.6, false), (0.8, true), (2.9, false)] {
+            let layers = hanging_hole(centre, r, &void, top, 0.2);
+            let k = (layers[0].z.0 / 0.2).round();
+            assert_eq!(k.rem_euclid(2.0) == 0.0, even, "{top}");
+            let (turn, other) = if even { (FRAC_PI_4, -FRAC_PI_4) } else { (-FRAC_PI_4, FRAC_PI_4) };
+            let strip = points(&layers[0].outline);
+            assert!(strip.iter().all(|&p| across_at(p, centre, turn).abs() <= r + 1e-9), "{top}");
+            // Across the other way it reaches out to the void's edge.
+            let reach = strip.iter().map(|&p| across_at(p, centre, other).abs()).fold(0.0, f64::max);
+            assert!(reach > big - 0.01, "{top}: {reach}");
+            // The square is the same either way.
+            assert!((enclosed_area(&layers[1].outline, 0.001) - 4.0 * r * r).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn no_cut_reaches_past_the_void() {
+        let centre = [4.0, -1.0];
+        // An M3 clearance hole, 1.8 in radius as drawn, over an insert pocket 4.2 across: the
+        // square's corners, 2.55 out, would reach into the pocket's wall; the octagon's, 1.95
+        // out, and the 16-gon's, 1.84, stay inside. Then a void hardly wider than the hole, 3.64
+        // across, that clips all three. Each is the circle less a segment beyond each side.
+        let r = 1.8;
+        for (big, clipped) in [(2.1, [true, false, false]), (1.82, [true, true, true])] {
+            let void = Void::Circle { c: centre, r: big };
+            let layers = hanging_hole(centre, r, &void, 3.0, 0.2);
+            for layer in &layers {
+                assert!(closes(&layer.outline) && loops(&layer.outline, 0.01).len() == 1);
+                assert!(points(&layer.outline).iter().all(|&p| distance(p, centre) <= big + 1e-9), "{big}");
+            }
+            assert!((enclosed_area(&layers[0].outline, 0.0005) - band(big, -r, r)).abs() < 1e-5);
+            for (layer, (n, clipped)) in layers[1..].iter().zip([4, 8, 16].into_iter().zip(clipped)) {
+                let arcs = layer.outline.iter().filter(|p| matches!(p, Piece::Arc { .. })).count();
+                assert_eq!(arcs, if clipped { n } else { 0 }, "{big}: {n}");
+                let whole = n as f64 * r * r * (PI / n as f64).tan();
+                let want = if clipped { PI * big * big - n as f64 * segment(big, r) } else { whole };
+                assert!((enclosed_area(&layer.outline, 0.0005) - want).abs() < 1e-5, "{big}: {n}: {} against {want}", enclosed_area(&layer.outline, 0.0005));
+            }
+        }
+        // A square void 4.4 across round the same hole: the square, a diamond |x| + |y| ≤ r√2
+        // here, loses a corner beyond each of the void's sides; the octagon fits.
+        let a = 2.2;
+        let void = Void::Polygon(vec![[centre[0] - a, centre[1] - a], [centre[0] + a, centre[1] - a], [centre[0] + a, centre[1] + a], [centre[0] - a, centre[1] + a]]);
+        let layers = hanging_hole(centre, r, &void, 3.0, 0.2);
+        for layer in &layers {
+            assert!(closes(&layer.outline));
+            assert!(points(&layer.outline).iter().all(|p| (p[0] - centre[0]).abs() <= a + 1e-9 && (p[1] - centre[1]).abs() <= a + 1e-9));
+        }
+        let want = 4.0 * a * a - 2.0 * (2.0 * a - SQRT_2 * r).powi(2);
+        assert!((enclosed_area(&layers[1].outline, 0.01) - want).abs() < 1e-9);
+        assert!((enclosed_area(&layers[2].outline, 0.01) - 8.0 * r * r * (PI / 8.0).tan()).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_void_that_is_not_a_circle_or_a_convex_polygon_is_refused() {
+        let cut = |void: Void| !hanging_hole([0.0, 0.0], 1.7, &void, 3.0, 0.2).is_empty();
+        assert!(cut(Void::Circle { c: [0.0, 0.0], r: 3.0 }));
+        for r in [0.0, -3.0, f64::NAN, f64::INFINITY] {
+            assert!(!cut(Void::Circle { c: [0.0, 0.0], r }), "{r}");
+        }
+        assert!(!cut(Void::Circle { c: [f64::NAN, 0.0], r: 3.0 }));
+        // Convex: either way round, with a corner repeated, or with a corner where a side runs
+        // straight on.
+        let square = vec![[-3.0, -3.0], [3.0, -3.0], [3.0, 3.0], [-3.0, 3.0]];
+        let reversed: Vec<P> = square.iter().rev().copied().collect();
+        let repeated = vec![[-3.0, -3.0], [3.0, -3.0], [3.0, -3.0], [3.0, 3.0], [-3.0, 3.0], [-3.0, -3.0]];
+        let straight_on = vec![[-3.0, -3.0], [0.0, -3.0], [3.0, -3.0], [3.0, 3.0], [-3.0, 3.0]];
+        for corners in [square, reversed, repeated, straight_on] {
+            assert!(cut(Void::Polygon(corners.clone())), "{corners:?}");
+        }
+        // Not convex: an L, a bow tie, a five-pointed star, a line, two corners, none, and a
+        // corner that is not a number.
+        let star: Vec<P> = (0..5).map(|k| polar(3.0, PI / 2.0 + 4.0 * PI / 5.0 * f64::from(k))).collect();
+        for corners in [
+            vec![[-3.0, -3.0], [3.0, -3.0], [3.0, 0.0], [0.0, 0.0], [0.0, 3.0], [-3.0, 3.0]],
+            vec![[-3.0, -3.0], [3.0, 3.0], [3.0, -3.0], [-3.0, 3.0]],
+            star,
+            vec![[-3.0, 0.0], [0.0, 0.0], [3.0, 0.0]],
+            vec![[-3.0, -3.0], [3.0, -3.0]],
+            vec![],
+            vec![[-3.0, -3.0], [3.0, -3.0], [f64::NAN, 3.0]],
+        ] {
+            assert!(!cut(Void::Polygon(corners.clone())), "{corners:?}");
+        }
     }
 
     #[test]
@@ -593,6 +816,21 @@ mod tests {
     }
 
     #[test]
+    fn a_z_within_a_nanometre_above_a_boundary_is_on_it() {
+        // Half a nanometre above 0.6, or 0.9 of one, is on it; two nanometres above is not.
+        assert_eq!(snap_up(0.6000000005, 0.2), 0.6);
+        assert_eq!(snap_up(0.6 + 0.9e-6, 0.2), 0.6);
+        assert_eq!(snap_up(0.6 + 2e-6, 0.2), 0.8);
+        assert_eq!(snap_up(0.6 - 1e-7, 0.2), 0.6);
+        // The same nanometre whatever the layer.
+        assert_eq!(snap_up(12.6 + 5e-7, 0.3), 12.6);
+        assert_eq!(snap_up(0.1 + 5e-7, 0.05), 0.1);
+        assert_eq!(sacrificial(3.0000004, 0.2), (3.0, 3.2));
+        let layers = hanging_hole([0.0, 0.0], 1.7, &Void::Circle { c: [0.0, 0.0], r: 3.0 }, 0.6000000005, 0.2);
+        assert_eq!(layers[0].z, (0.6, 0.8));
+    }
+
+    #[test]
     fn the_small_rules() {
         // A blind hole facing the bed ends in a cone as high as its radius.
         assert_eq!(end_cone_height(1.7), 1.7);
@@ -601,7 +839,12 @@ mod tests {
         assert!(countersink_prints(82.0, 45.0));
         assert!(!countersink_prints(100.0, 45.0));
         assert!(countersink_prints(96.0, 48.0));
+        // One that doesn't falls back to twice the limit, but never wider than a countersunk
+        // head's 90°: the P2S's 46.4° limit gives 90°, not 92.8°.
         assert_eq!(countersink_fallback(45.0), 90.0);
+        assert_eq!(countersink_fallback(46.4), 90.0);
+        assert_eq!(countersink_fallback(crate::settings::Printer::default().overhang), 90.0);
+        assert_eq!(countersink_fallback(40.0), 80.0);
         // A 0.4 mm chamfer at 45° is 0.4 mm deep.
         assert_eq!(chamfer_depth(0.4), 0.4);
     }
