@@ -38,7 +38,8 @@ parameters that every plugin reads.
   engineering, with its sources.
 - Work is tracked in this repository's [issues](https://github.com/omigamedev/omicore/issues),
   labelled by plugin, and its [milestones](https://github.com/omigamedev/omicore/milestones), one
-  per phase. Open issues here, whichever plugin they concern.
+  per phase. Open issues here, whichever plugin they concern. The issues of every repository are on
+  the [Omi plugins](https://github.com/users/omigamedev/projects/1) project board.
 
 ## The source
 
