@@ -1,8 +1,9 @@
 //! A fake SolidCraft host for the plugins' native tests. It records every command a plugin sends
 //! and keeps a small model of the design they make: components and their placements, the
-//! timeline's sketches and features with its history marker, the bodies the features make, joints
-//! and their couplings, and the plugin's own data in the design (`storage@0.1`). It answers from
-//! that model wherever a plugin reads the answer, and answers any other command with `null`.
+//! timeline's sketches and features with its history marker, the bodies the features make and the
+//! faces they print on, joints and their couplings, and the plugin's own data in the design
+//! (`storage@0.1`). It answers from that model wherever a plugin reads the answer (`plugin.preview`
+//! from [`Fake::preview`]), and answers any other command with `null`.
 //!
 //! A command the plugin's manifest does not list fails the test, as SolidCraft would refuse it
 //! ([`Plugin`]). When a plugin needs a command the fake does not model yet, extend the fake here in
@@ -94,6 +95,11 @@ pub struct Fake<P> {
     pub active: u64,
     /// The forms the plugin opened.
     pub forms: Vec<(String, Value)>,
+    /// The print faces marked: each body's name and the point that picked its face, the last one
+    /// marked for a body replacing the one before, as `body.print_face` does.
+    pub print_faces: Vec<(String, Value)>,
+    /// The run is a form's live preview: `plugin.preview` answers this.
+    pub preview: bool,
     /// The plugin under test: its type, no data.
     pub plugin: PhantomData<P>,
 }
@@ -113,6 +119,8 @@ impl<P> Default for Fake<P> {
             next: 0,
             active: 0,
             forms: Vec::new(),
+            print_faces: Vec::new(),
+            preview: false,
             plugin: PhantomData,
         }
     }
@@ -424,6 +432,18 @@ impl<P: Plugin> Host for Fake<P> {
                 self.links.retain(|(a, b)| *a != id && *b != id);
                 json!({"deleted": id})
             }
+            "body.print_face" => {
+                let body = args["body"].as_str().unwrap_or_default().to_owned();
+                if !self.bodies().iter().any(|(b, _)| *b == body) {
+                    return fail(format!("there is no body called `{body}`"));
+                }
+                let point = &args["point"];
+                assert!(point.as_array().is_some_and(|p| p.len() == 3 && p.iter().all(Value::is_number)), "a print face is picked by a point [x, y, z]: {point}");
+                self.print_faces.retain(|(b, _)| *b != body);
+                self.print_faces.push((body.clone(), point.clone()));
+                json!({"body": body, "face": "F1:-z"})
+            }
+            "plugin.preview" => json!({"preview": self.preview}),
             "storage.get" => json!({"document": self.storage, "read_only": self.read_only}),
             "storage.patch" => {
                 assert!(!self.read_only, "a newer version's data is not written");
@@ -481,6 +501,27 @@ mod tests {
         h.run("storage.patch", json!({"patch": {"a": {"b": null}}})).unwrap();
         assert_eq!(h.storage, json!({"a": {}, "c": 2}));
         assert_eq!(h.names(), ["component.create", "timeline.add", "solid.extrude", "storage.patch", "storage.patch"]);
+    }
+
+    /// A plugin that marks the face its part prints on, and leaves it out of a preview.
+    struct Printed;
+
+    impl Plugin for Printed {
+        const COMMANDS: &'static [&'static str] = &["body.print_face", "component.create", "plugin.preview", "solid.extrude", "timeline.add"];
+    }
+
+    #[test]
+    fn print_faces_are_kept_one_a_body_and_a_preview_says_so() {
+        let mut h = Fake::<Printed>::default();
+        h.run("component.create", json!({"name": "Plate", "parent": 0})).unwrap();
+        h.run("solid.extrude", json!({"sketch": 3, "distance": 2, "operation": "new", "name": "Plate", "body_name": "Plate"})).unwrap();
+        h.run("body.print_face", json!({"body": "Plate", "point": [0, 0, 0]})).unwrap();
+        h.run("body.print_face", json!({"body": "Plate", "point": [1, 2, 0]})).unwrap();
+        assert_eq!(h.print_faces, [("Plate".to_string(), json!([1, 2, 0]))]);
+        assert!(h.run("body.print_face", json!({"body": "Lid", "point": [0, 0, 0]})).is_err(), "no such body");
+        assert_eq!(h.run("plugin.preview", json!({})).unwrap(), json!({"preview": false}));
+        h.preview = true;
+        assert_eq!(h.run("plugin.preview", json!({})).unwrap(), json!({"preview": true}));
     }
 
     #[test]

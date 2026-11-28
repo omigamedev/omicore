@@ -75,7 +75,10 @@ runs as a job, and its fields, built with `num`, `above`, `int`, `choice`, `flag
 - Use `omicore::hardware` for every screw, insert, nut and bearing: its holes, pockets, bosses
   and counterbores, with the printer's hole compensation.
 - Chamfer edges that face the bed; fillet only upward and vertical edges.
-- Mark each part's print face (`body.print_face`), so a 3MF or STL export lies flat.
+- Mark each part's print face with `run.print_face(point)` (`body.print_face`), so a 3MF or STL
+  export lies flat. The fake host keeps the faces marked (`print_faces`).
+- A form's live preview is thrown away: `run.preview()` (`plugin.preview`) lets a part leave out
+  detail the preview does not show.
 
 **Its reply** is JSON: the components made, the numbers that matter for the mechanism (ratio,
 travel, angles, clearances), the hardware to buy for bought-part options, and print notes

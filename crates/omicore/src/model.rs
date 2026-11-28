@@ -224,6 +224,24 @@ impl<'h> Run<'h> {
         self.open.map(|i| self.parts[i].body.clone()).unwrap_or_default()
     }
 
+    /// Marks the face the part being built prints on (`body.print_face`): the flat face of its body
+    /// through `point`, a point of the part's own frame, as it is drawn before [`Run::finish`]
+    /// places it. An STL or 3MF export that lays bodies on their print faces then lays the part on
+    /// it, turned so that the face points down. The plugin lists `body.print_face` in its manifest.
+    pub fn print_face(&mut self, point: V3) -> Result<(), Failure> {
+        let body = self.body();
+        self.host.run("body.print_face", json!({"body": body, "point": point}))?;
+        Ok(())
+    }
+
+    /// Whether this run is a form's live preview (`plugin.preview`), whose result is thrown away:
+    /// a part can leave out detail the preview does not show, such as small chamfers. The plugin
+    /// lists `plugin.preview` in its manifest.
+    pub fn preview(&mut self) -> Result<bool, Failure> {
+        let reply = self.host.run("plugin.preview", json!({}))?;
+        Ok(reply.get("preview").and_then(Value::as_bool).unwrap_or(false))
+    }
+
     /// Where part `part` goes, in the set's frame.
     pub fn place(&mut self, part: usize, place: Place) {
         self.parts[part].place = place;
