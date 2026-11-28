@@ -1,7 +1,7 @@
 //! A worm, and optionally the worm wheel it drives, in mesh.
 
-use super::cylindrical::{worm_fields, worm_of, Style, Wheel};
-use super::{entry, hand_field, hand_name, hand_tag, place_fields, refuse, round};
+use super::cylindrical::{worm_fields, worm_of, Style, Wheel, WORM_HAND};
+use super::{entry, hand_field, hand_name, hand_tag, place_fields, readme, refuse, round, HANDS};
 use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, Fit, BORE};
 use crate::model::{Place, Run};
 use crate::outline::{polygon, Piece};
@@ -14,12 +14,17 @@ use std::f64::consts::{FRAC_PI_2, PI};
 pub fn worm() -> Entry {
     let wheel = || When::NonZero("wheel_teeth");
     let mut f = worm_fields();
-    f.push(hand_field("Hand", "right"));
-    f.push(num("length", "Length (mm, 0 = auto)", 0.0, 0.0, FAR).help("Automatic: six turns of a single thread. At most 40 turns"));
+    f.push(hand_field("Hand", "right", WORM_HAND, &HANDS));
+    f.push(num("length", "Length (mm, 0 = auto)", 0.0, 0.0, FAR).help("The worm's length in mm. Automatic: six turns of a single thread, 6π × module; at most 40 turns"));
     f.extend(bore_fields(&BORE, "Bore (mm, 0 = none)"));
-    f.push(int("wheel_teeth", "Worm wheel's teeth (0 = none)", 0, 0, 150).help("Also builds the wheel, in mesh. The ratio is its teeth over the worm's starts").section("Worm wheel"));
-    f.push(num("wheel_thickness", "Wheel's face width (mm, 0 = auto)", 0.0, 0.0, FAR).help("Automatic: 2 x module x the square root of q + 1").when(wheel()));
-    f.push(num("wheel_bore", "Wheel's bore (mm, 0 = none)", 0.0, 0.0, FAR).help("The wheel's shaft, in the same shape as the worm's bore").when(wheel()));
+    f.push(
+        int("wheel_teeth", "Worm wheel's teeth (0 = none)", 0, 0, 150)
+            .help("Builds the worm wheel in mesh, with this many teeth; the ratio is its teeth over the starts: 30 makes 30:1. 0: the worm alone")
+            .link(readme::WORM)
+            .section("Worm wheel"),
+    );
+    f.push(num("wheel_thickness", "Wheel's face width (mm, 0 = auto)", 0.0, 0.0, FAR).help("The wheel's face width in mm. Automatic: 2 × module × √(q + 1)").when(wheel()));
+    f.push(num("wheel_bore", "Wheel's bore (mm, 0 = none)", 0.0, 0.0, FAR).help("The wheel's bore in mm, in the same shape as the worm's. 0: none").when(wheel()));
     f.extend(fit_fields(Some("Backlash (mm)")));
     f.extend(place_fields(Some(Some(wheel()))));
     entry("worm", "Worm", "Worm", true, f)

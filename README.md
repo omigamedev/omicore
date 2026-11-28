@@ -47,7 +47,7 @@ A Cargo workspace: the shared code in one crate, and a crate for each plugin.
 
 ```
 crates/omicore/   the shared code every plugin compiles in
-plugins/<id>/     a plugin: its commands, its forms, icons, host tests and tools
+plugins/<id>/     a plugin: its commands, its forms, icons, pictures, host tests and tools
 tools/            the licence list every package carries, and the writer of every plugin's host tests
 wit/              SolidCraft's plugin interface
 build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
@@ -57,7 +57,7 @@ build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 |---|---|
 | `crates/omicore/src/gear.rs`, `tooth.rs`, `mech.rs` | The geometry: involute, bevel, worm and cycloidal gears; ratchets, Geneva drives, sprockets and pulleys. No SolidCraft in them |
 | `crates/omicore/src/outline.rs`, `sketch.rs` | Outlines as lines, curves, arcs and circles, and the sketch SolidCraft takes in one command |
-| `crates/omicore/src/schema.rs`, `manifest.rs` | The forms' fields, and a plugin's `plugin.json` written from them |
+| `crates/omicore/src/schema.rs`, `manifest.rs` | The forms' fields (their help, "More about this field" links, and their options' tips and pictures), and a plugin's `plugin.json` written from them |
 | `crates/omicore/src/bore.rs` | Fits, bores and hubs |
 | `crates/omicore/src/model.rs` | A run: components, placements, joints and couplings |
 | `crates/omicore/src/lib.rs` | The host interface, and `command_plugin!`, the WebAssembly component a command plugin exports |
@@ -68,11 +68,21 @@ build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 
 `./build.sh --plugin <id>` writes the plugin's `plugin.json` (`cargo run -p <id> --example
 manifest`), runs the tests of omicore and the plugin, builds the component, and zips the
-package: the manifest, the component, the licence, `THIRD-PARTY-LICENSES.txt` and the plugin's
-`icons/*.svg`. Everything but the zip goes under `target/omi/<id>/`. When it finds
-`solidcraft-cli` (on the `PATH`, or named by `SOLIDCRAFT_CLI`; Windows installs it in
-`C:\Program Files\SolidCraft`), it checks the package as Install does. SolidCraft reads at most
-64 KiB of manifest and 32 entries; a unit test fails past either.
+package: the manifest, the component, the licence, `THIRD-PARTY-LICENSES.txt`, the plugin's
+`icons/*.svg` and its `pictures/`, when it has any. Everything but the zip goes under
+`target/omi/<id>/`. When it finds `solidcraft-cli` (on the `PATH`, or named by `SOLIDCRAFT_CLI`;
+Windows installs it in `C:\Program Files\SolidCraft`), it checks the package as Install does.
+SolidCraft reads at most 64 KiB of manifest and 32 entries; a unit test fails past either. The
+manifest defines a field that several entries ask for once, under `$defs`, and each entry writes
+beside its reference only what it has otherwise (another default, title or condition).
+
+Every field has help, its tooltip, that says what it does, in what unit and what a usual value is;
+one whose README section explains more links to it ("More about this field"). A choice whose
+options are easier to see than to read shows a picture of each, 512 × 384 PNGs in the plugin's
+`pictures/`: OmiGears' `tools/make_pictures.py` draws them (SVG, then PNG with Inkscape). The bore
+shapes and Made by are omicore's fields, so a plugin that has bores or fits carries their
+`pictures/bore-*.png` and `pictures/fit-*.png`; a test checks that every picture a form names is in
+the package, within SolidCraft's limits.
 
 A plugin's `plugin-tests/` holds cases for `solidcraft-cli plugin test`, which installs the package in a
 scratch folder and runs each entry in SolidCraft's own modelling kernel. Each case gives the

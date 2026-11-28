@@ -27,11 +27,69 @@ fn the_manifest_is_written_from_the_entries() {
     assert_eq!(names.last(), Some(&"edit"));
     assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
     assert!(names.len() <= 32, "{} entries; a plugin holds at most 32", names.len());
+    // Every field, its shared definition inlined as SolidCraft inlines it (the keys beside `$ref`
+    // over the definition's), is the field as its entry declares it.
+    let mut declared = entries::all();
+    declared.push(edit::entry());
+    for (entry, written) in declared.iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
+        for field in &entry.fields {
+            let property = &written["input_schema"]["properties"][field.key];
+            let mut full = match property.get("$ref").and_then(Value::as_str) {
+                Some(r) => m["$defs"][r.strip_prefix("#/$defs/").unwrap()].clone(),
+                None => json!({}),
+            };
+            for (k, v) in property.as_object().unwrap().iter().filter(|(k, _)| *k != "$ref") {
+                full[k] = v.clone();
+            }
+            assert_eq!(full, field.schema(), "{}.{}", entry.name, field.key);
+        }
+    }
     // Every entry builds with its defaults.
     for entry in entries::all() {
         let mut h = Fake::default();
         let out = build(&mut h, entry.name, json!({})).unwrap_or_else(|e| panic!("{}: {e:?}", entry.name));
         assert!(out["components"].as_array().is_some_and(|c| !c.is_empty()), "{}", entry.name);
+    }
+}
+
+#[test]
+fn every_field_explains_itself_and_every_picture_is_in_the_package() {
+    let mut all = entries::all();
+    all.push(edit::entry());
+    let mut named = std::collections::BTreeSet::new();
+    for entry in &all {
+        for field in &entry.fields {
+            assert!(!field.help.is_empty(), "{}.{} has no help", entry.name, field.key);
+            // A "More about this field" link opens a section of the README.
+            if let Some(url) = field.link {
+                assert!(url.starts_with("https://github.com/omigamedev/omigears#") && url.len() > 39, "{}.{}: {url}", entry.name, field.key);
+            }
+            if let schema::Ty::Choice { options, .. } = &field.ty {
+                // A choice is drawn whole or not at all: the list shows every option's picture.
+                let pictured = options.iter().filter(|o| o.image.is_some()).count();
+                assert!(pictured == 0 || pictured == options.len(), "{}.{}: {pictured} of {} options have a picture", entry.name, field.key, options.len());
+                named.extend(options.iter().filter_map(|o| o.image));
+            }
+        }
+    }
+    // What SolidCraft takes: at most 256 pictures, each a PNG of at most 512 KiB and 1024 x 1024
+    // under a plain relative name.
+    assert!(named.len() <= 256, "{} pictures", named.len());
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pictures");
+    for path in &named {
+        let name = path.strip_prefix("pictures/").unwrap_or_else(|| panic!("{path} is not under pictures/"));
+        assert!(name.ends_with(".png") && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)), "{path}");
+        let bytes = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{path}: {e} (tools/make_pictures.py draws it)"));
+        assert!(bytes.len() <= 512 * 1024, "{path} is {} bytes", bytes.len());
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "{path} is not a PNG");
+        // The IHDR chunk comes first: its width and height.
+        let side = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+        assert!((1..=1024).contains(&side(16)) && (1..=1024).contains(&side(20)), "{path} is {} x {}", side(16), side(20));
+    }
+    // The package carries only the pictures the forms show.
+    for file in std::fs::read_dir(&dir).unwrap() {
+        let name = file.unwrap().file_name().into_string().unwrap();
+        assert!(named.contains(format!("pictures/{name}").as_str()), "pictures/{name} is shown by no option");
     }
 }
 

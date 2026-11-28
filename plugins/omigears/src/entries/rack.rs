@@ -1,7 +1,7 @@
 //! A straight rack, and optionally the spur pinion that runs on it.
 
 use super::cylindrical::{mods_of, Style, Wheel};
-use super::{blame, entry, mods_fields, place_fields, refuse, slab};
+use super::{blame, entry, mods_fields, place_fields, readme, refuse, slab, FACE_WIDTH, PRESSURE_ANGLE};
 use crate::bore::{bore_fields, fit_fields, Bore, Fit, BORE};
 use crate::gear::{Rack, SpurGear};
 use crate::model::{Place, Run};
@@ -13,12 +13,15 @@ use std::f64::consts::PI;
 pub fn rack() -> Entry {
     let pinion = || When::NonZero("pinion_teeth");
     let mut f = vec![
-        int("teeth", "Rack teeth", 20, 1, 500),
-        num("module", "Module (mm)", 2.0, 0.1, 50.0).help("The rack's teeth are pi x module apart"),
-        num("pressure_angle", "Pressure angle (°)", 20.0, 10.0, 30.0),
-        above("thickness", "Face width (mm)", 10.0, 0.0, FAR),
-        num("back", "Bar depth below the teeth (mm, 0 = auto)", 0.0, 0.0, FAR).help("Automatic: 2.5 x module"),
-        int("pinion_teeth", "Pinion's teeth (0 = rack only)", 16, 0, 150).help("Also builds the spur pinion, in mesh over the middle of the rack").section("Pinion"),
+        int("teeth", "Rack teeth", 20, 1, 500).help("How many teeth the rack has: it is π × module × teeth long. 10 to 50 is usual"),
+        num("module", "Module (mm)", 2.0, 0.1, 50.0).help("The tooth size in mm: the rack's teeth are π × module apart, and its pinion has the same module. 1.5 to 2 prints best"),
+        num("pressure_angle", "Pressure angle (°)", 20.0, 10.0, 30.0).help(PRESSURE_ANGLE),
+        above("thickness", "Face width (mm)", 10.0, 0.0, FAR).help(FACE_WIDTH),
+        num("back", "Bar depth below the teeth (mm, 0 = auto)", 0.0, 0.0, FAR).help("The bar's depth under the tooth roots, in mm. Automatic: 2.5 × module"),
+        int("pinion_teeth", "Pinion's teeth (0 = rack only)", 16, 0, 150)
+            .help("Builds the spur pinion over the middle of the rack, in mesh, with this many teeth. 0: the rack alone; 12 to 20 is usual")
+            .link(readme::RINGS)
+            .section("Pinion"),
     ];
     f.extend(bore_fields(&BORE, "Pinion's bore (mm, 0 = none)").into_iter().map(|x| x.when(pinion())));
     f.extend(mods_fields(true, Some(pinion())));

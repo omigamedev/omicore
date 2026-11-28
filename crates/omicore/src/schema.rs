@@ -12,11 +12,38 @@ use serde_json::{json, Map, Value};
 pub struct Opt {
     pub value: &'static str,
     pub title: &'static str,
+    /// An SVG in SolidCraft's icon subset, in the package (`x-solidcraft-icon`): drawn beside the
+    /// title when every option of the choice has one.
     pub icon: Option<&'static str>,
+    /// A picture of the option, a PNG or JPEG in the package (`x-solidcraft-image`): the list
+    /// shows it beside the title, and larger for the highlighted option.
+    pub image: Option<&'static str>,
+    /// The text shown when the pointer rests on the option (its `description`); empty for none.
+    pub tip: &'static str,
 }
 
 pub const fn opt(value: &'static str, title: &'static str) -> Opt {
-    Opt { value, title, icon: None }
+    Opt { value, title, icon: None, image: None, tip: "" }
+}
+
+impl Opt {
+    /// An icon beside the title: an SVG in the package, in SolidCraft's icon subset.
+    pub const fn icon(mut self, path: &'static str) -> Opt {
+        self.icon = Some(path);
+        self
+    }
+
+    /// A picture of the option: a PNG or JPEG in the package, at most 512 KiB and 1024 × 1024.
+    pub const fn image(mut self, path: &'static str) -> Opt {
+        self.image = Some(path);
+        self
+    }
+
+    /// The text shown when the pointer rests on the option.
+    pub const fn tip(mut self, tip: &'static str) -> Opt {
+        self.tip = tip;
+        self
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -81,18 +108,28 @@ pub struct Field {
     pub title: &'static str,
     pub ty: Ty,
     pub help: &'static str,
+    /// A page that explains the field further (`x-solidcraft-help`), an https URL.
+    pub link: Option<&'static str>,
     pub section: Option<&'static str>,
     pub when: Option<When>,
 }
 
 impl Field {
     fn new(key: &'static str, title: &'static str, ty: Ty) -> Field {
-        Field { key, title, ty, help: "", section: None, when: None }
+        Field { key, title, ty, help: "", link: None, section: None, when: None }
     }
 
     /// The text shown when the pointer rests on the field.
     pub fn help(mut self, help: &'static str) -> Field {
         self.help = help;
+        self
+    }
+
+    /// A page that explains more than the help: the form shows a "More about this field" link
+    /// under the field. SolidCraft takes an https URL whose host is a domain name.
+    pub fn link(mut self, url: &'static str) -> Field {
+        debug_assert!(url.starts_with("https://") && !url.contains(char::is_whitespace), "{}: {url} is not an https link", self.key);
+        self.link = Some(url);
         self
     }
 
@@ -169,8 +206,14 @@ impl Field {
                     .iter()
                     .map(|o| {
                         let mut v = json!({"const": o.value, "title": o.title});
+                        if !o.tip.is_empty() {
+                            v["description"] = json!(o.tip);
+                        }
                         if let Some(icon) = o.icon {
                             v["x-solidcraft-icon"] = json!(icon);
+                        }
+                        if let Some(image) = o.image {
+                            v["x-solidcraft-image"] = json!(image);
                         }
                         v
                     })
@@ -182,6 +225,18 @@ impl Field {
         };
         if !self.help.is_empty() {
             out["description"] = json!(self.help);
+        }
+        if let Some(url) = self.link {
+            out["x-solidcraft-help"] = json!(url);
+        }
+        out
+    }
+
+    /// The field's JSON Schema as its form has it: what it is, and what places it.
+    pub fn schema(&self) -> Value {
+        let mut out = self.base();
+        if let Some(o) = out.as_object_mut() {
+            o.extend(self.placing());
         }
         out
     }
@@ -444,5 +499,34 @@ mod tests {
         assert!(Params::check(&e, &json!({"bore_shape": "star"})).is_ok());
         let shown = json!({"bore": 5, "bore_shape": "hex"});
         assert_eq!(Params::check(&e, &shown).unwrap().choice("bore_shape"), "hex");
+    }
+
+    #[test]
+    fn fields_explain_themselves_with_help_links_and_options_with_tips_and_pictures() {
+        const SHAPES: [Opt; 3] = [
+            opt("round", "Round").tip("A plain hole").image("pictures/bore-round.png"),
+            opt("hex", "Hexagon").icon("icons/hex.svg").image("pictures/bore-hex.png"),
+            opt("square", "Square"),
+        ];
+        let f = choice("bore_shape", "Bore shape", "round", &SHAPES).help("The shaft's section").link("https://example.com/forms#bores");
+        assert_eq!(
+            f.base(),
+            json!({"type": "string", "title": "Bore shape", "default": "round",
+                   "description": "The shaft's section", "x-solidcraft-help": "https://example.com/forms#bores",
+                   "oneOf": [
+                       {"const": "round", "title": "Round", "description": "A plain hole", "x-solidcraft-image": "pictures/bore-round.png"},
+                       {"const": "hex", "title": "Hexagon", "x-solidcraft-icon": "icons/hex.svg", "x-solidcraft-image": "pictures/bore-hex.png"},
+                       {"const": "square", "title": "Square"},
+                   ]})
+        );
+        // A number has its help and its link the same way; neither is written when not given.
+        let n = num("bore", "Bore (mm)", 0.0, 0.0, FAR).help("The shaft's diameter").link("https://example.com/forms#bores");
+        assert_eq!((n.base()["description"].clone(), n.base()["x-solidcraft-help"].clone()), (json!("The shaft's diameter"), json!("https://example.com/forms#bores")));
+        let plain = int("teeth", "Teeth", 20, 6, 150).base();
+        assert!(plain.get("description").is_none() && plain.get("x-solidcraft-help").is_none(), "{plain}");
+        // What explains a field changes how it is drawn, not what it accepts.
+        let e = Entry { fields: vec![f, n], ..sample() };
+        assert_eq!(Params::check(&e, &json!({"bore": 5, "bore_shape": "hex"})).unwrap().choice("bore_shape"), "hex");
+        assert!(Params::check(&e, &json!({"bore": 5, "bore_shape": "star"})).is_err());
     }
 }

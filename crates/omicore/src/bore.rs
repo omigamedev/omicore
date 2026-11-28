@@ -1,7 +1,7 @@
 //! Bores, hubs and fits: what holds a gear on its shaft, and the room a 3D printer needs.
 
 use crate::outline::{arc, polar, polygon, Move, Outline, Piece, P};
-use crate::schema::{choice, num, opt, Field, Params, When, FAR};
+use crate::schema::{choice, num, opt, Field, Opt, Params, When, FAR};
 use crate::Failure;
 use serde_json::{json, Value};
 use std::f64::consts::PI;
@@ -22,21 +22,33 @@ pub const PRINT_BACKLASH: f64 = 0.1;
 pub const PRINT_BACKLASH_PER_MODULE: f64 = 0.04;
 pub const PRINT_CLEARANCE: f64 = 0.2;
 
+/// How a part is made. The pictures are the plugin's: its package carries `pictures/fit-*.png`.
+const MADE_BY: [Opt; 3] = [
+    opt("print", "3D printing (FDM)")
+        .tip("Teeth 0.1 mm thinner (0.04 × module on coarse teeth) and bores 0.2 mm larger: printed parts come out a little fat")
+        .image("pictures/fit-print.png"),
+    opt("exact", "Machining (exact size)").tip("The nominal sizes: no backlash and no bore clearance").image("pictures/fit-exact.png"),
+    opt("custom", "Custom").tip("Your own backlash and bore clearance, for a printer that prints tighter or looser").image("pictures/fit-custom.png"),
+];
+
 /// The fields of the Fit section. `backlash` names the gear's backlash field, or `None` for parts
 /// without teeth in mesh.
 pub fn fit_fields(backlash: Option<&'static str>) -> Vec<Field> {
-    let mut fields = vec![choice(
-        "fit",
-        "Made by",
-        "print",
-        &[opt("print", "3D printing (FDM)"), opt("exact", "Machining (exact size)"), opt("custom", "Custom")],
-    )
-    .help("3D printing leaves room for a printer: teeth a little thinner, bores a little larger. Exact draws the nominal size. Custom shows both numbers")
-    .section("Fit")];
+    let mut fields = vec![choice("fit", "Made by", "print", &MADE_BY)
+        .help("How the part will be made, which sets the room left between parts that mate: the teeth's backlash and the bores' clearance")
+        .section("Fit")];
     if let Some(title) = backlash {
-        fields.push(num("backlash", title, PRINT_BACKLASH, 0.0, 5.0).help("Taken off each tooth's thickness at the pitch circle").when(When::Is("fit", "custom")));
+        fields.push(
+            num("backlash", title, PRINT_BACKLASH, 0.0, 5.0)
+                .help("Taken off each tooth's thickness at the pitch circle, in mm, so a pair runs without binding. 0.1 suits most printers")
+                .when(When::Is("fit", "custom")),
+        );
     }
-    fields.push(num("clearance", "Bore clearance (mm)", PRINT_CLEARANCE, 0.0, 2.0).help("Added to a bore's diameter, or to its width across flats").when(When::Is("fit", "custom")));
+    fields.push(
+        num("clearance", "Bore clearance (mm)", PRINT_CLEARANCE, 0.0, 2.0)
+            .help("Added to a bore's diameter or its width across flats, in mm, so the shaft goes in. 0.2 suits most printers")
+            .when(When::Is("fit", "custom")),
+    );
     fields
 }
 
@@ -87,17 +99,26 @@ pub struct Bore {
     pub clearance: f64,
 }
 
-const SHAPES: [(&str, &str); 6] = [("round", "Round"), ("d", "D (one flat)"), ("double_d", "Double D (two flats)"), ("hex", "Hexagon"), ("square", "Square"), ("keyway", "Round with a keyway")];
+/// The bore's shapes, each with a picture of what the bore's size measures. The pictures are the
+/// plugin's: its package carries `pictures/bore-*.png`.
+const SHAPES: [Opt; 6] = [
+    opt("round", "Round").tip("A plain hole, the shaft's diameter: the shaft is held by a set screw, glue or a press fit").image("pictures/bore-round.png"),
+    opt("d", "D (one flat)").tip("Round with one flat, as stepper and gear motor shafts have: a NEMA 17's 5 mm shaft is 4.5 across the flat").image("pictures/bore-d.png"),
+    opt("double_d", "Double D (two flats)").tip("Round with two flats opposite each other: a 28BYJ-48's 5 mm shaft is 3 between them").image("pictures/bore-double-d.png"),
+    opt("hex", "Hexagon").tip("Sized across its flats: a hex shaft, or a nut pressed in").image("pictures/bore-hex.png"),
+    opt("square", "Square").tip("Sized across its flats: a square shaft").image("pictures/bore-square.png"),
+    opt("keyway", "Round with a keyway").tip("Round, with a slot for a parallel key whose width and depth DIN 6885 gives for the diameter").image("pictures/bore-keyway.png"),
+];
 
 /// The fields of a bore, their keys starting with `prefix` (`""` for the gear's own, `"mate_"`…).
 /// `title` names the part in the first field's title.
 pub fn bore_fields(keys: &BoreKeys, title: &'static str) -> Vec<Field> {
-    let options: Vec<_> = SHAPES.iter().map(|(v, t)| opt(v, t)).collect();
     vec![
-        num(keys.size, title, 0.0, 0.0, FAR).help("The shaft's diameter; its width across flats for a hexagon or a square"),
-        choice(keys.shape, "Bore shape", "round", &options).when(When::NonZero(keys.size)),
+        num(keys.size, title, 0.0, 0.0, FAR)
+            .help("The shaft's diameter in mm, or its width across flats for a hexagon or a square; the fit adds its clearance. 0: no bore. A NEMA 17 motor's is 5"),
+        choice(keys.shape, "Bore shape", "round", &SHAPES).help("The shaft's section. The pictures show what the bore's size measures").when(When::NonZero(keys.size)),
         num(keys.flat, "Across the flat (mm, 0 = auto)", 0.0, 0.0, FAR)
-            .help("A D shaft from its flat to the far side, or a double D between its flats. Automatic: 0.5 mm off a D, as motor shafts have (5 mm: 4.5), and 0.7 of a double D")
+            .help("A D shaft from its flat to the far side, or a double D between its flats, in mm. Automatic: 0.5 mm off a D, as motor shafts have (5 mm: 4.5), and 0.7 of a double D")
             .when(When::NonZero(keys.size).and(When::OneOf(keys.shape, &["d", "double_d"]))),
     ]
 }
@@ -303,8 +324,9 @@ pub struct Hub {
 
 pub fn hub_fields() -> Vec<Field> {
     vec![
-        num("hub", "Hub height (mm, 0 = none)", 0.0, 0.0, FAR).help("A boss on the top face, round the bore"),
-        num("hub_diameter", "Hub diameter (mm, 0 = auto)", 0.0, 0.0, FAR).help("Automatic: twice the bore, at least the bore plus 6 mm").when(When::NonZero("hub")),
+        num("hub", "Hub height (mm, 0 = none)", 0.0, 0.0, FAR)
+            .help("A boss this many mm high on the top face, round the bore, for a set screw or more grip on the shaft. 0: none; 5 to 8 is usual"),
+        num("hub_diameter", "Hub diameter (mm, 0 = auto)", 0.0, 0.0, FAR).help("The boss's diameter in mm. Automatic: twice the bore, at least the bore plus 6 mm").when(When::NonZero("hub")),
     ]
 }
 

@@ -1,7 +1,7 @@
 //! Internal (ring) gears, with an optional pinion in mesh, and planetary gear sets.
 
 use super::cylindrical::{mods_of, Style, Wheel};
-use super::{blame, entry, merge, mods_fields, place_fields, print_notes, refuse, slab, warn};
+use super::{blame, entry, merge, mods_fields, place_fields, print_notes, readme, refuse, slab, warn, FACE_WIDTH, MODULE, PRESSURE_ANGLE};
 use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, Fit, BORE};
 use crate::gear::{InternalGear, Mods, Planetary, SpurGear};
 use crate::model::{Place, Run};
@@ -11,16 +11,23 @@ use crate::{Failure, Host};
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
-pub(crate) const RIM_HELP: &str = "The ring's wall outside the tooth roots. Automatic: 3 x module";
+pub(crate) const RIM_HELP: &str = "The ring's wall outside the tooth roots, in mm. Automatic: 3 × module";
+/// The helps of a planetary set's teeth and planets.
+pub(crate) const SUN_TEETH: &str = "The middle gear's teeth. With the ring held, the carrier turns 1 + ring / sun teeth times slower: 5 with the defaults";
+pub(crate) const PLANET_TEETH: &str = "Each planet's teeth. The ring has sun + 2 × planet teeth: 48 with the defaults";
+pub(crate) const PLANETS: &str = "How many planets share the load; 3 is usual. They space evenly only when sun + ring teeth divide by their number";
 
 pub fn internal() -> Entry {
     let mut f = vec![
-        int("teeth", "Teeth", 60, 12, 300),
-        num("module", "Module (mm)", 2.0, 0.1, 50.0),
-        num("pressure_angle", "Pressure angle (°)", 20.0, 14.5, 30.0),
-        above("thickness", "Face width (mm)", 10.0, 0.0, FAR),
+        int("teeth", "Teeth", 60, 12, 300).help("The ring's tooth count; its pitch diameter is module × teeth. 40 to 100 is usual, well over the pinion's"),
+        num("module", "Module (mm)", 2.0, 0.1, 50.0).help(MODULE),
+        num("pressure_angle", "Pressure angle (°)", 20.0, 14.5, 30.0).help(PRESSURE_ANGLE),
+        above("thickness", "Face width (mm)", 10.0, 0.0, FAR).help(FACE_WIDTH),
         num("rim", "Rim (mm, 0 = auto)", 0.0, 0.0, FAR).help(RIM_HELP),
-        int("pinion_teeth", "Pinion's teeth (0 = none)", 0, 0, 150).help("Also builds the spur pinion that runs inside the ring, in mesh").section("Pinion"),
+        int("pinion_teeth", "Pinion's teeth (0 = none)", 0, 0, 150)
+            .help("Builds the spur pinion that runs inside the ring, in mesh, with this many teeth. 0: the ring alone; well under the ring's teeth")
+            .link(readme::RINGS)
+            .section("Pinion"),
     ];
     f.extend(bore_fields(&BORE, "Pinion's bore (mm, 0 = none)").into_iter().map(|x| x.when(When::NonZero("pinion_teeth"))));
     f.extend(fit_fields(Some("Backlash (mm)")));
@@ -32,16 +39,16 @@ const SUN_BORE: BoreKeys = BoreKeys { size: "sun_bore", shape: "sun_bore_shape",
 
 pub fn planetary() -> Entry {
     let mut f = vec![
-        int("sun_teeth", "Sun teeth", 12, 6, 150),
-        int("planet_teeth", "Planet teeth", 18, 6, 150).help("The ring has sun + 2 x planet teeth"),
-        int("planets", "Planets", 3, 2, 12).help("They space evenly only when sun + ring teeth divide by their number"),
-        num("module", "Module (mm)", 2.0, 0.1, 50.0),
-        num("pressure_angle", "Pressure angle (°)", 20.0, 14.5, 30.0),
-        above("thickness", "Face width (mm)", 10.0, 0.0, FAR),
+        int("sun_teeth", "Sun teeth", 12, 6, 150).help(SUN_TEETH),
+        int("planet_teeth", "Planet teeth", 18, 6, 150).help(PLANET_TEETH),
+        int("planets", "Planets", 3, 2, 12).help(PLANETS).link(readme::RINGS),
+        num("module", "Module (mm)", 2.0, 0.1, 50.0).help(MODULE),
+        num("pressure_angle", "Pressure angle (°)", 20.0, 14.5, 30.0).help(PRESSURE_ANGLE),
+        above("thickness", "Face width (mm)", 10.0, 0.0, FAR).help(FACE_WIDTH),
         num("rim", "Rim (mm, 0 = auto)", 0.0, 0.0, FAR).help(RIM_HELP),
     ];
     f.extend(bore_fields(&SUN_BORE, "Sun's bore (mm, 0 = none)"));
-    f.push(num("planet_bore", "Planets' bore (mm, 0 = none)", 0.0, 0.0, FAR).help("A round hole for each planet's pin"));
+    f.push(num("planet_bore", "Planets' bore (mm, 0 = none)", 0.0, 0.0, FAR).help("A round hole in each planet for its pin, in mm. 0: none; 3 takes an M3 screw"));
     f.extend(mods_fields(false, None));
     f.extend(fit_fields(Some("Backlash (mm)")));
     f.extend(place_fields(None));

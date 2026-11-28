@@ -1,45 +1,64 @@
 //! Cycloidal (clock) gears, and the cycloidal drive: a lobed disc in a ring of pins.
 
-use super::{entry, place_fields, refuse, round, slab};
+use super::cylindrical::MATE_BORE_HELP;
+use super::{disc_fit_fields, entry, place_fields, readme, refuse, round, slab, FACE_WIDTH, MODULE};
 use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, Fit, BORE};
 use crate::gear::{CycloidalDrive, CycloidalGear};
 use crate::model::{Place, Run};
 use crate::outline::{reach, Piece};
-use crate::schema::{above, flag, int, num, Entry, Params, When, FAR};
+use crate::schema::{above, flag, int, num, Entry, Field, Params, When, FAR};
 use crate::{Failure, Host};
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
 pub fn cycloidal() -> Entry {
     let mut f = vec![
-        int("teeth", "Teeth", 60, 6, 300),
-        int("mate_teeth", "Mating gear's teeth", 10, 6, 300).help("Cycloidal teeth are drawn for one mate: they run correctly only with that tooth count"),
-        num("module", "Module (mm)", 1.0, 0.1, 50.0),
-        above("thickness", "Face width (mm)", 6.0, 0.0, FAR),
+        int("teeth", "Teeth", 60, 6, 300).help("This gear's tooth count; its pitch diameter is module × teeth. A clock's wheels have 30 to 100"),
+        int("mate_teeth", "Mating gear's teeth", 10, 6, 300)
+            .help("The other gear's teeth: cycloidal teeth are drawn for one mate and run only with it. A clock's pinions have 6 to 12")
+            .link(readme::CYCLOIDAL),
+        num("module", "Module (mm)", 1.0, 0.1, 50.0).help(MODULE),
+        above("thickness", "Face width (mm)", 6.0, 0.0, FAR).help(FACE_WIDTH),
     ];
     f.extend(bore_fields(&BORE, "Bore (mm, 0 = none)"));
-    f.push(flag("mate", "Build the mating gear too", true).help("In mesh, at the only centre distance cycloidal teeth run at").section("Mating gear"));
-    f.push(num("mate_bore", "Mate's bore (mm, 0 = none)", 0.0, 0.0, FAR).help("The mating gear's shaft, in the same shape as this gear's bore").when(When::On("mate")));
+    f.push(flag("mate", "Build the mating gear too", true).help("Builds the mating gear too, in mesh at the one centre distance cycloidal teeth run at").section("Mating gear"));
+    f.push(num("mate_bore", "Mate's bore (mm, 0 = none)", 0.0, 0.0, FAR).help(MATE_BORE_HELP).when(When::On("mate")));
     f.extend(fit_fields(Some("Backlash (mm)")));
     f.extend(place_fields(Some(Some(When::On("mate")))));
     entry("cycloidal", "Cycloidal gear", "Cycloidal", false, f)
 }
 
+/// The fields that size a cycloidal drive: its pins, its disc and its housing.
+pub(crate) fn drive_fields() -> Vec<Field> {
+    vec![
+        int("pins", "Pins (ratio = pins − 1)", 12, 4, 60)
+            .help("How many pins stand round the disc, which has one lobe fewer; the ratio is pins − 1: 12 pins make 11:1. 8 to 30 is usual")
+            .link(readme::REDUCER),
+        num("pin_circle_diameter", "Pin circle diameter (mm)", 60.0, 10.0, FAR).help("The circle through the pins' centres, in mm; it sets the drive's size. 40 to 100 is usual"),
+        above("pin_diameter", "Pin diameter (mm)", 6.0, 0.0, FAR).help("Each pin's diameter, in mm: about a tenth of the pin circle"),
+        above("eccentricity", "Eccentricity (mm)", 1.5, 0.0, FAR)
+            .help("How far the disc's centre is from the drive's axis, in mm: less than the pin circle's radius over the pins. 1 to 2 is usual")
+            .link(readme::REDUCER),
+        above("thickness", "Disc and housing thickness (mm)", 8.0, 0.0, FAR).help("The disc's and the pin housing's thickness, in mm. 5 to 10 is usual"),
+        above("housing_wall", "Housing wall (mm)", 5.0, 0.0, FAR).help("The housing's wall outside the pins, in mm. 4 to 6 is usual"),
+    ]
+}
+
+/// The help of the output pins' diameter.
+pub(crate) const OUTPUT_PIN: &str = "The output pins' diameter, in mm; each hole in the disc is the pin plus twice the eccentricity. 3 to 5 is usual";
+
 pub fn drive() -> Entry {
     let holes = || When::NonZero("output_holes");
-    let mut f = vec![
-        int("pins", "Pins (ratio = pins − 1)", 12, 4, 60),
-        num("pin_circle_diameter", "Pin circle diameter (mm)", 60.0, 10.0, FAR),
-        above("pin_diameter", "Pin diameter (mm)", 6.0, 0.0, FAR),
-        above("eccentricity", "Eccentricity (mm)", 1.5, 0.0, FAR).help("How far the disc's centre is from the drive's axis: less than the pin circle's radius over the pins"),
-        above("thickness", "Disc and housing thickness (mm)", 8.0, 0.0, FAR),
-        above("housing_wall", "Housing wall (mm)", 5.0, 0.0, FAR),
-        num("disc_bore", "Disc bore (mm, 0 = none)", 0.0, 0.0, FAR).help("For the bearing on the eccentric"),
-        int("output_holes", "Output holes in the disc (0 = none)", 0, 0, 24).section("Output"),
-        above("output_pin_diameter", "Output pin diameter (mm)", 5.0, 0.0, FAR).help("Each hole is the pin plus twice the eccentricity").when(holes()),
-        num("output_circle_diameter", "Output hole circle diameter (mm, 0 = auto)", 0.0, 0.0, FAR).when(holes()),
-    ];
-    f.extend(fit_fields(Some("Gap between disc and pins (mm)")));
+    let mut f = drive_fields();
+    f.extend([
+        num("disc_bore", "Disc bore (mm, 0 = none)", 0.0, 0.0, FAR).help("A round hole in the disc for the bearing on the eccentric, in mm. 0: none; a 608 bearing takes 22"),
+        int("output_holes", "Output holes in the disc (0 = none)", 0, 0, 24).help("Holes in the disc for output pins, each pin running round its hole. 0: none; 4 to 8 is usual").section("Output"),
+        above("output_pin_diameter", "Output pin diameter (mm)", 5.0, 0.0, FAR).help(OUTPUT_PIN).when(holes()),
+        num("output_circle_diameter", "Output hole circle diameter (mm, 0 = auto)", 0.0, 0.0, FAR)
+            .help("The circle through the output holes' centres, in mm. Automatic: midway between the disc's bore and its lobes")
+            .when(holes()),
+    ]);
+    f.extend(disc_fit_fields());
     f.extend(place_fields(None));
     entry("cycloidal-drive", "Cycloidal drive", "Cyclo drive", false, f)
 }

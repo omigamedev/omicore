@@ -1,11 +1,12 @@
 //! Cone gears: straight bevel gears, with their mate in mesh, and the members of a hypoid pair.
 
-use super::{deg, entry, hand_name, hand_tag, place_fields, refuse, round};
+use super::cylindrical::MATE_BORE_HELP;
+use super::{deg, entry, hand_name, hand_tag, place_fields, readme, refuse, round, PRESSURE_ANGLE, TEETH};
 use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, Fit, Shape, BORE};
 use crate::gear::{BevelGear, Blank, Hypoid, HypoidMember};
 use crate::model::{Place, Run};
 use crate::outline::{polygon, Piece};
-use crate::schema::{choice, flag, int, num, opt, Entry, Field, Params, When, FAR};
+use crate::schema::{choice, flag, int, num, opt, Entry, Field, Opt, Params, When, FAR};
 use crate::sketch::{Plane, Sketch};
 use crate::{Failure, Host};
 use serde_json::{json, Value};
@@ -13,37 +14,41 @@ use std::f64::consts::{FRAC_PI_2, PI};
 
 fn blank_fields() -> Vec<Field> {
     vec![
-        num("face_width", "Face width (mm, 0 = auto)", 0.0, 0.0, FAR).help("The teeth's length along the cone. Automatic: a third of the cone distance, at most 10 modules"),
-        num("back_thickness", "Back thickness (mm, 0 = auto)", 0.0, 0.0, FAR).help("How far the gear reaches behind the tooth roots, along the back cone, to its flat back face. Automatic: 1.5 modules"),
+        num("face_width", "Face width (mm, 0 = auto)", 0.0, 0.0, FAR).help("The teeth's length along the cone, in mm. Automatic: a third of the cone distance, at most 10 × module"),
+        num("back_thickness", "Back thickness (mm, 0 = auto)", 0.0, 0.0, FAR)
+            .help("How far the gear reaches behind the tooth roots, along the back cone to its flat back face, in mm. Automatic: 1.5 × module"),
     ]
 }
 
 pub fn bevel() -> Entry {
     let mut f = vec![
-        int("teeth", "Teeth", 20, 6, 150),
-        int("mate_teeth", "Mating gear's teeth", 20, 6, 150).help("Sets the cone: equal teeth make a 45 degree miter pair. The larger gear of a pair is the flatter one"),
-        num("module", "Module at the large end (mm)", 2.0, 0.1, 50.0),
-        num("pressure_angle", "Pressure angle (°)", 20.0, 10.0, 35.0),
+        int("teeth", "Teeth", 20, 6, 150).help(TEETH),
+        int("mate_teeth", "Mating gear's teeth", 20, 6, 150)
+            .help("The other gear's teeth, which with this gear's set both cones. 20 with 20 makes a 45° miter pair; the gear with more teeth is the flatter")
+            .link(readme::BEVEL),
+        num("module", "Module at the large end (mm)", 2.0, 0.1, 50.0).help("The tooth size at the large end, the heel, in mm: the pitch diameter there is module × teeth. 1.5 to 3 prints well"),
+        num("pressure_angle", "Pressure angle (°)", 20.0, 10.0, 35.0).help(PRESSURE_ANGLE),
     ];
     f.extend(blank_fields());
     f.extend(bore_fields(&BORE, "Bore (mm, 0 = none)"));
-    f.push(flag("mate", "Build the mating gear too", true).help("In mesh, its axis at 90 degrees through the cone apex").section("Mating gear"));
-    f.push(num("mate_bore", "Mate's bore (mm, 0 = none)", 0.0, 0.0, FAR).help("The mating gear's shaft, in the same shape as this gear's bore").when(When::On("mate")));
+    f.push(flag("mate", "Build the mating gear too", true).help("Builds the other gear of the pair, in mesh, its axis at 90° through the cone apex").section("Mating gear"));
+    f.push(num("mate_bore", "Mate's bore (mm, 0 = none)", 0.0, 0.0, FAR).help(MATE_BORE_HELP).when(When::On("mate")));
     f.extend(fit_fields(Some("Backlash (mm)")));
     f.extend(place_fields(Some(Some(When::On("mate")))));
     entry("bevel", "Bevel gear", "Bevel", true, f)
 }
 
 pub fn hypoid() -> Entry {
+    const MEMBERS: [Opt; 2] = [opt("gear", "Ring gear").image("pictures/hypoid-gear.png"), opt("pinion", "Pinion").image("pictures/hypoid-pinion.png")];
     let mut f = vec![
-        choice("member", "Member", "gear", &[opt("gear", "Ring gear"), opt("pinion", "Pinion")]).help("One run builds one member: run it again for the other, the other inputs unchanged"),
-        int("gear_teeth", "Gear teeth", 37, 6, 150),
-        int("pinion_teeth", "Pinion teeth", 11, 6, 150),
-        num("module", "Gear module at the heel (mm)", 2.0, 0.1, 50.0),
-        num("pressure_angle", "Normal pressure angle (°)", 20.0, 10.0, 35.0),
-        num("spiral_angle", "Gear spiral angle (°)", 30.0, 0.0, 45.0),
-        num("offset", "Offset between the axes (mm)", 8.0, 0.0, FAR).help("Up to a quarter of the gear's pitch diameter. 0 makes a spiral bevel pair"),
-        super::hand_field("Pinion hand", "left"),
+        choice("member", "Member", "gear", &MEMBERS).help("Which gear of the pair this run builds: run it again for the other, the other inputs unchanged").link(readme::BEVEL),
+        int("gear_teeth", "Gear teeth", 37, 6, 150).help("The ring gear's teeth. The ratio is gear / pinion teeth: 37 and 11 make 3.36, as in a car's axle"),
+        int("pinion_teeth", "Pinion teeth", 11, 6, 150).help("The pinion's teeth: 8 to 15 is usual"),
+        num("module", "Gear module at the heel (mm)", 2.0, 0.1, 50.0).help("The ring gear's tooth size at its large end, in mm. 2 to 3 prints well"),
+        num("pressure_angle", "Normal pressure angle (°)", 20.0, 10.0, 35.0).help(PRESSURE_ANGLE),
+        num("spiral_angle", "Gear spiral angle (°)", 30.0, 0.0, 45.0).help("How far the gear's teeth curve away from the cone's straight lines, in degrees. 25 to 35 is usual; the pinion's is larger"),
+        num("offset", "Offset between the axes (mm)", 8.0, 0.0, FAR).help("How far apart the two shafts pass, in mm: up to a quarter of the gear's pitch diameter. 0 makes a spiral bevel pair"),
+        super::hand_field("Pinion hand", "left", "Which way the pinion's teeth spiral; the gear's spiral the other way. Car axles have a left-hand pinion", &super::HANDS),
     ];
     f.extend(blank_fields());
     f.extend(bore_fields(&BORE, "Bore (mm, 0 = none)"));

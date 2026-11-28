@@ -57,7 +57,9 @@ pub fn entry() -> Entry {
         icon: "icons/edit.svg",
         job: false,
         read: true,
-        fields: vec![pick("gear", "Gear", &["body", "face"]).help("The gear to change: pick its body or one of its faces")],
+        fields: vec![pick("gear", "Gear", &["body", "face"])
+            .help("The gear to change: pick its body or one of its faces, and its own form opens with the inputs it was made with")
+            .link(crate::entries::readme::EDITING)],
     }
 }
 

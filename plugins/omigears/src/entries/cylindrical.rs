@@ -1,7 +1,8 @@
 //! Cylindrical involute gears: spur, helical and herringbone, each with an optional mating gear in
 //! mesh, and the worm wheel, which is a helical gear sized for its worm.
 
-use super::{add_hub, blame, deg, entry, hand_field, hand_name, hand_tag, merge, mods_fields, place_fields, print_notes, refuse, round, slab, tooth_fields, warn};
+use super::{add_hub, blame, deg, entry, hand_field, hand_name, hand_tag, merge, mods_fields, place_fields, print_notes, readme, refuse, round, slab, tooth_fields, warn};
+use super::{FACE_WIDTH, HANDS, HERRINGBONE_HANDS, TEETH};
 use crate::bore::{bore_fields, fit_fields, hub_fields, Bore, Fit, Hub, BORE, MATE_BORE};
 use crate::gear::{Mods, SpurGear, Worm};
 use crate::model::{Place, Run};
@@ -22,17 +23,33 @@ fn fields(style: Style) -> Vec<Field> {
     let slanted = style != Style::Straight;
     let mut f = tooth_fields(20, slanted);
     if slanted {
-        f.push(above("helix_angle", "Helix angle (°)", 20.0, 0.0, 45.0).help("How far the teeth lean from the axis. A mating gear has the same angle and the other hand"));
-        f.push(hand_field(if style == Style::Herringbone { "Hand of the upper half" } else { "Hand" }, "right"));
+        f.push(
+            above("helix_angle", "Helix angle (°)", 20.0, 0.0, 45.0)
+                .help("How far the teeth lean from the axis, in degrees. 15 to 30 is usual; a mating gear has the same angle and the other hand")
+                .link(readme::SPUR),
+        );
+        f.push(if style == Style::Herringbone {
+            hand_field("Hand of the upper half", "right", "Which way the upper half's teeth wind, as a screw thread does; the lower half's wind the other way. Right is usual", &HERRINGBONE_HANDS)
+        } else {
+            hand_field("Hand", "right", "Which way the teeth wind, as a screw thread does: right-hand teeth rise to the right with the axis upright. A mate has the other hand", &HANDS)
+        });
     }
-    f.push(above("thickness", "Face width (mm)", if style == Style::Herringbone { 20.0 } else { 10.0 }, 0.0, FAR));
+    f.push(above("thickness", "Face width (mm)", if style == Style::Herringbone { 20.0 } else { 10.0 }, 0.0, FAR).help(FACE_WIDTH));
     f.extend(bore_fields(&BORE, "Bore (mm, 0 = none)"));
     f.extend(hub_fields());
-    f.push(int("mate_teeth", "Mating gear's teeth (0 = none)", 0, 0, 150).help("Also builds the gear this one meshes with, in mesh, as a part of its own").section("Mating gear"));
-    f.push(num("mate_bore", "Mate's bore (mm, 0 = none)", 0.0, 0.0, FAR).help("The mating gear's shaft, in the same shape as this gear's bore").when(When::NonZero("mate_teeth")));
+    f.push(
+        int("mate_teeth", "Mating gear's teeth (0 = none)", 0, 0, 150)
+            .help("Builds a second gear with this many teeth in mesh with this one, as a part of its own: 40 with 20 makes a 2:1 pair. 0: none")
+            .section("Mating gear"),
+    );
+    f.push(num("mate_bore", "Mate's bore (mm, 0 = none)", 0.0, 0.0, FAR).help(MATE_BORE_HELP).when(When::NonZero("mate_teeth")));
     f.extend(mods_fields(true, None));
     if style == Style::Straight {
-        f.push(num("crowning", "Crowning (mm)", 0.0, 0.0, 5.0).help("Thins each flank by this much at both faces, to nothing at mid-width, so the teeth bear at their middle on shafts that are not quite parallel"));
+        f.push(
+            num("crowning", "Crowning (mm)", 0.0, 0.0, 5.0)
+                .help("Thins each flank by this much at both faces, in mm, to nothing at mid-width, so the teeth bear at their middle on shafts not quite parallel. At most 0.1 × module")
+                .link(readme::SPUR),
+        );
     }
     f.extend(fit_fields(Some(if slanted { "Normal backlash (mm)" } else { "Backlash (mm)" })));
     f.extend(place_fields(Some(Some(When::NonZero("mate_teeth")))));
@@ -51,11 +68,16 @@ pub fn herringbone() -> Entry {
     entry("herringbone", "Herringbone gear", "Herringbone", true, fields(Style::Herringbone))
 }
 
+/// The help of a mate's bore.
+pub(crate) const MATE_BORE_HELP: &str = "The mating gear's bore in mm, in the same shape as this gear's. 0: none";
+/// The help of a worm's hand, and of its wheel's.
+pub(crate) const WORM_HAND: &str = "Which way the thread winds, as a screw's does: a right-hand thread rises to the right with the axis upright. Worm and wheel have the same hand";
+
 pub fn worm_wheel() -> Entry {
-    let mut f = vec![int("teeth", "Teeth", 30, 6, 150)];
+    let mut f = vec![int("teeth", "Teeth", 30, 6, 150).help(TEETH)];
     f.extend(worm_fields());
-    f.push(hand_field("Hand", "right"));
-    f.push(above("thickness", "Face width (mm)", 10.0, 0.0, FAR));
+    f.push(hand_field("Hand", "right", WORM_HAND, &HANDS));
+    f.push(above("thickness", "Face width (mm)", 10.0, 0.0, FAR).help(FACE_WIDTH));
     f.extend(bore_fields(&BORE, "Bore (mm, 0 = none)"));
     f.extend(hub_fields());
     f.extend(fit_fields(Some("Backlash (mm)")));
@@ -66,10 +88,15 @@ pub fn worm_wheel() -> Entry {
 /// The inputs that size a worm and the wheel that fits it.
 pub(crate) fn worm_fields() -> Vec<Field> {
     vec![
-        num("module", "Axial module (mm)", 2.0, 0.1, 50.0).help("The worm's thread pitch is pi x module; the wheel's pitch diameter is module x teeth"),
-        int("starts", "Thread starts", 1, 1, 6).help("The ratio is the wheel's teeth over the starts"),
-        num("diameter_factor", "Diameter factor q", 10.0, 5.0, 30.0).help("The worm's pitch diameter is q x module"),
-        num("pressure_angle", "Axial pressure angle (°)", 20.0, 10.0, 30.0),
+        num("module", "Axial module (mm)", 2.0, 0.1, 50.0)
+            .help("The thread's size in mm: its pitch is π × module, and the wheel's pitch diameter module × teeth. Worm and wheel have the same. 1 to 2.5 prints well"),
+        int("starts", "Thread starts", 1, 1, 6)
+            .help("How many threads wind round the worm; the ratio is the wheel's teeth over the starts. 1 is usual, and hard to drive backwards; 2 to 4 run faster")
+            .link(readme::WORM),
+        num("diameter_factor", "Diameter factor q", 10.0, 5.0, 30.0)
+            .help("The worm's pitch diameter over its module. 8 to 12 is usual: a larger q makes a stiffer worm and a smaller lead angle")
+            .link(readme::WORM),
+        num("pressure_angle", "Axial pressure angle (°)", 20.0, 10.0, 30.0).help("The thread's flank angle in degrees, in a section along the axis. 20 is standard"),
     ]
 }
 

@@ -39,7 +39,8 @@ for candidate in python3 python py; do
 done
 [ -n "$PY" ] || { echo "build.sh needs Python 3.8 or later" >&2; exit 1; }
 
-# The package as Install unpacks it: the manifest, the component, the licences and the icons.
+# The package as Install unpacks it: the manifest, the component, the licences, the icons and the
+# pictures.
 STAGE="target/omi/$PLUGIN/package"
 rm -rf "target/omi/$PLUGIN"
 mkdir -p "$STAGE/icons"
@@ -61,6 +62,11 @@ wasm-tools validate "$STAGE/$ID.wasm"
 cp LICENSE "$STAGE/"
 "$PY" tools/third_party_licenses.py "$PLUGIN" "$STAGE/plugin.json" > "$STAGE/THIRD-PARTY-LICENSES.txt"
 cp "plugins/$PLUGIN"/icons/*.svg "$STAGE/icons/"
+# The pictures the forms show beside a choice's options (x-solidcraft-image), when it has any.
+if [ -d "plugins/$PLUGIN/pictures" ]; then
+    mkdir -p "$STAGE/pictures"
+    cp "plugins/$PLUGIN"/pictures/* "$STAGE/pictures/"
+fi
 
 rm -f "$OUT/$ID"-*.zip
 "$PY" - "$STAGE" "$OUT/$ZIP" "$ID-$VERSION" <<'PY'

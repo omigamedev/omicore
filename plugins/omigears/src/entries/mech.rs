@@ -1,8 +1,8 @@
 //! Mechanisms that go with gears: a ratchet and its pawl, a Geneva drive, a chain sprocket.
 
-use super::{add_hub, entry, merge, place_fields, refuse, round, slab};
+use super::{add_hub, entry, merge, place_fields, readme, refuse, round, slab};
 use crate::bore::{bore_fields, fit_fields, hub_fields, Bore, BoreKeys, Fit, Hub, BORE};
-use crate::mech::{Geneva, Pulley, Ratchet, Sprocket, BELTS, CHAINS};
+use crate::mech::{Belt, Geneva, Pulley, Ratchet, Sprocket, BELTS, CHAINS};
 use crate::model::{Place, Run};
 use crate::outline::Piece;
 use crate::schema::{above, choice, flag, int, num, opt, Entry, Opt, Params, When, FAR};
@@ -13,17 +13,23 @@ use std::f64::consts::PI;
 
 pub fn ratchet() -> Entry {
     let pawl = || When::On("pawl");
+    const DIRECTIONS: [Opt; 2] = [opt("ccw", "Counter-clockwise").image("pictures/ratchet-ccw.png"), opt("cw", "Clockwise").image("pictures/ratchet-cw.png")];
     let mut f = vec![
-        int("teeth", "Teeth", 16, 6, 200),
-        above("diameter", "Outside diameter (mm)", 50.0, 0.0, FAR),
-        num("tooth_height", "Tooth height (mm, 0 = auto)", 0.0, 0.0, FAR).help("Automatic: 0.3 of the distance between teeth"),
-        choice("direction", "Turns freely", "ccw", &[opt("ccw", "Counter-clockwise"), opt("cw", "Clockwise")]).help("Seen from above. The pawl holds it the other way"),
-        above("thickness", "Thickness (mm)", 6.0, 0.0, FAR),
+        int("teeth", "Teeth", 16, 6, 200).help("How many teeth the wheel has: it steps 360° / teeth at a time. 12 to 30 is usual"),
+        above("diameter", "Outside diameter (mm)", 50.0, 0.0, FAR).help("The wheel's diameter over its teeth, in mm. 30 to 80 is usual"),
+        num("tooth_height", "Tooth height (mm, 0 = auto)", 0.0, 0.0, FAR).help("How tall each tooth is, in mm. Automatic: 0.3 of the distance between teeth"),
+        choice("direction", "Turns freely", "ccw", &DIRECTIONS).help("The way the wheel turns freely, seen from above; the pawl stops it turning back").link(readme::RATCHET),
+        above("thickness", "Thickness (mm)", 6.0, 0.0, FAR).help("The wheel's and the pawl's thickness, in mm. 5 to 10 is usual"),
     ];
     f.extend(bore_fields(&BORE, "Bore (mm, 0 = none)"));
     f.extend(hub_fields());
-    f.push(flag("pawl", "Build the pawl too", true).help("In the teeth, on a pivot of its own. It needs a spring, or its weight, to stay there").section("Pawl"));
-    f.push(above("pawl_pivot", "Pawl's pivot hole (mm)", 3.0, 0.0, FAR).when(pawl()));
+    f.push(
+        flag("pawl", "Build the pawl too", true)
+            .help("Builds the pawl in the teeth, on a pivot of its own. It needs a spring, or its weight, to stay there")
+            .link(readme::RATCHET)
+            .section("Pawl"),
+    );
+    f.push(above("pawl_pivot", "Pawl's pivot hole (mm)", 3.0, 0.0, FAR).help("The hole the pawl turns on, its diameter in mm. 3 takes an M3 screw").when(pawl()));
     f.extend(fit_fields(None));
     f.extend(place_fields(Some(Some(pawl()))));
     entry("ratchet", "Ratchet and pawl", "Ratchet", false, f)
@@ -31,14 +37,16 @@ pub fn ratchet() -> Entry {
 
 pub fn geneva() -> Entry {
     let mut f = vec![
-        int("slots", "Slots (steps a turn)", 6, 3, 24),
-        above("centre_distance", "Centre distance (mm)", 40.0, 0.0, FAR).help("Between the driver's and the wheel's axes"),
-        num("pin_diameter", "Pin diameter (mm, 0 = auto)", 0.0, 0.0, FAR).help("Automatic: a fifth of the pin's crank radius"),
-        above("thickness", "Wheel thickness (mm)", 6.0, 0.0, FAR),
-        above("base", "Driver's base thickness (mm)", 3.0, 0.0, FAR).help("The disc under the wheel that carries the pin and the locking disc"),
+        int("slots", "Slots (steps a turn)", 6, 3, 24)
+            .help("How many slots the wheel has; each turn of the driver moves it one slot, 360° / slots. 4 to 8 is usual")
+            .link(readme::RATCHET),
+        above("centre_distance", "Centre distance (mm)", 40.0, 0.0, FAR).help("Between the driver's and the wheel's axes, in mm; it sets the drive's size. 30 to 80 is usual"),
+        num("pin_diameter", "Pin diameter (mm, 0 = auto)", 0.0, 0.0, FAR).help("The driver's pin, in mm. Automatic: a fifth of the pin's crank radius"),
+        above("thickness", "Wheel thickness (mm)", 6.0, 0.0, FAR).help("The slotted wheel's thickness, in mm; the driver's pin and disc are as tall. 5 to 10 is usual"),
+        above("base", "Driver's base thickness (mm)", 3.0, 0.0, FAR).help("The disc under the wheel that carries the pin and the locking disc, in mm. 3 is typical"),
     ];
     f.extend(bore_fields(&BORE, "Wheel's bore (mm, 0 = none)"));
-    f.push(num("driver_bore", "Driver's bore (mm, 0 = none)", 0.0, 0.0, FAR).help("Round. The locking disc leaves little room for it where it is cut away"));
+    f.push(num("driver_bore", "Driver's bore (mm, 0 = none)", 0.0, 0.0, FAR).help("A round bore in the driver, in mm; 0: none. The locking disc leaves little room for it where it is cut away"));
     f.extend(fit_fields(None));
     f.extend(place_fields(Some(None)));
     entry("geneva", "Geneva drive", "Geneva", false, f)
@@ -46,14 +54,14 @@ pub fn geneva() -> Entry {
 
 pub fn sprocket() -> Entry {
     let custom = || When::Is("chain", "custom");
-    let chains: Vec<Opt> = CHAINS.iter().map(|c| opt(c.key, c.title)).chain([opt("custom", "Custom")]).collect();
+    let chains: Vec<Opt> = CHAINS.iter().map(|c| opt(c.key, c.title)).chain([opt("custom", "Custom").tip("Your own pitch, roller diameter and width between the inner plates")]).collect();
     let mut f = vec![
-        choice("chain", "Chain", "08b", &chains),
-        above("pitch", "Pitch (mm)", 12.7, 0.0, 200.0).when(custom()),
-        above("roller_diameter", "Roller diameter (mm)", 8.51, 0.0, 200.0).when(custom()),
-        above("inner_width", "Width between inner plates (mm)", 7.75, 0.0, 200.0).when(custom()),
-        int("teeth", "Teeth", 18, 6, 200),
-        num("thickness", "Thickness (mm, 0 = auto)", 0.0, 0.0, FAR).help("Automatic: 0.93 of the chain's inner width, less the fit's clearance"),
+        choice("chain", "Chain", "08b", &chains).help("The roller chain the sprocket takes: ISO 606 (B series), ANSI or a bicycle's, by its pitch").link(readme::PULLEYS),
+        above("pitch", "Pitch (mm)", 12.7, 0.0, 200.0).help("The distance between the chain's roller centres, in mm: 12.7 for a 1/2 in chain").when(custom()),
+        above("roller_diameter", "Roller diameter (mm)", 8.51, 0.0, 200.0).help("The diameter of the chain's rollers, in mm").when(custom()),
+        above("inner_width", "Width between inner plates (mm)", 7.75, 0.0, 200.0).help("The width between the chain's inner plates, in mm; the sprocket is a little thinner").when(custom()),
+        int("teeth", "Teeth", 18, 6, 200).help("How many teeth the sprocket has. 15 to 25 is usual; more teeth run smoother"),
+        num("thickness", "Thickness (mm, 0 = auto)", 0.0, 0.0, FAR).help("The sprocket's thickness in mm. Automatic: 0.93 of the chain's inner width, less the fit's clearance"),
     ];
     f.extend(bore_fields(&BORE, "Bore (mm, 0 = none)"));
     f.extend(hub_fields());
@@ -62,13 +70,38 @@ pub fn sprocket() -> Entry {
     entry("sprocket", "Chain sprocket", "Sprocket", false, f)
 }
 
+/// A belt as an option: its picture, a section of its teeth on a pulley's, and what it is.
+fn belt_option(belt: &Belt) -> Opt {
+    let (image, tip) = match belt.key {
+        "gt2_2" => ("pictures/belt-gt2-2.png", "GT2 (2GT), 2 mm pitch: the belt of most 3D printers"),
+        "gt2_3" => ("pictures/belt-gt2-3.png", "GT2 (3GT), 3 mm pitch"),
+        "gt2_5" => ("pictures/belt-gt2-5.png", "GT2 (5GT), 5 mm pitch"),
+        "htd_3m" => ("pictures/belt-htd-3m.png", "HTD, 3 mm pitch: deep round teeth"),
+        "htd_5m" => ("pictures/belt-htd-5m.png", "HTD, 5 mm pitch: deep round teeth"),
+        "htd_8m" => ("pictures/belt-htd-8m.png", "HTD, 8 mm pitch: deep round teeth"),
+        "t2_5" => ("pictures/belt-t2-5.png", "T2.5: trapezoidal teeth, 2.5 mm pitch (DIN 7721)"),
+        "t5" => ("pictures/belt-t5.png", "T5: trapezoidal teeth, 5 mm pitch (DIN 7721)"),
+        "t10" => ("pictures/belt-t10.png", "T10: trapezoidal teeth, 10 mm pitch (DIN 7721)"),
+        "mxl" => ("pictures/belt-mxl.png", "MXL: trapezoidal teeth, 0.08 in pitch (ISO 5294)"),
+        _ => ("pictures/belt-xl.png", "XL: trapezoidal teeth, 0.2 in pitch (ISO 5294)"),
+    };
+    opt(belt.key, belt.title).image(image).tip(tip)
+}
+
 pub fn pulley() -> Entry {
-    let belts: Vec<Opt> = BELTS.iter().map(|b| opt(b.key, b.title)).collect();
+    const FLANGES: [Opt; 3] = [
+        opt("both", "Both sides").image("pictures/flanges-both.png"),
+        opt("bottom", "Bottom only").image("pictures/flanges-bottom.png"),
+        opt("none", "None").tip("No flanges: the face is wider instead").image("pictures/flanges-none.png"),
+    ];
+    let belts: Vec<Opt> = BELTS.iter().map(belt_option).collect();
     let mut f = vec![
-        choice("belt", "Belt", "gt2_2", &belts),
-        int("teeth", "Teeth", 20, 8, 150),
-        above("belt_width", "Belt width (mm)", 6.0, 0.0, 200.0).help("The pulley's face is a little wider"),
-        choice("flanges", "Flanges", "both", &[opt("both", "Both sides"), opt("bottom", "Bottom only"), opt("none", "None")]).help("The upper flange has a sloped underside, so it prints without support"),
+        choice("belt", "Belt", "gt2_2", &belts).help("The timing belt the pulley takes; the pictures show each belt's teeth in the pulley").link(readme::PULLEYS),
+        int("teeth", "Teeth", 20, 8, 150).help("How many teeth the pulley has; its pitch diameter is pitch × teeth / π (GT2, 20 teeth: 12.7 mm). 16 to 40 is usual"),
+        above("belt_width", "Belt width (mm)", 6.0, 0.0, 200.0).help("The belt's width in mm; the pulley's face is a little wider. GT2 belts are 6 or 10 mm wide"),
+        choice("flanges", "Flanges", "both", &FLANGES)
+            .help("Rims that keep the belt on the pulley. The upper flange slopes underneath, so it prints without support")
+            .link(readme::PULLEYS),
     ];
     f.extend(bore_fields(&BORE, "Bore (mm, 0 = none)"));
     f.extend(hub_fields());
