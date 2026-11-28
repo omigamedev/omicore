@@ -92,7 +92,10 @@ screws and inserts, steel pins and shafts, bearings, springs, pivot balls.
 - **Unit tests** for the geometry: pure functions, checked against hand-computed values.
 - **Commands against the fake host** (`omicore::fake`, a dev-dependency with the `fake` feature):
   each command's commands, components and joints, every input changed one at a time, and every
-  refusal.
+  refusal. The fake checks every command against the plugin's own list: declare a marker type
+  with `impl fake::Plugin for Mine { const COMMANDS: &'static [&'static str] = &COMMANDS; }` and
+  use `type Fake = omicore::fake::Fake<Mine>`. A command the fake doesn't know yet is added to it
+  in omicore.
 - **Host tests** in SolidCraft: `plugin-tests/*.json` cases, written by the plugin's
   `tools/make_plugin_tests.py` with `tools/plugin_tests.py`, each giving the bodies and volumes
   to expect. `./build.sh --plugin <id> --test` fails on a case that fails and on an entry no case
