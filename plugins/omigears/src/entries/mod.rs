@@ -122,7 +122,7 @@ pub(crate) fn entry(name: &'static str, title: &'static str, ribbon: &'static st
             _ => f,
         })
         .collect();
-    Entry { name, title, ribbon, group: group_of(name), icon: icon_of(name), job, read: false, fields }
+    Entry { name, title, ribbon, group: group_of(name), icon: icon_of(name), job, read: false, hook: false, fields }
 }
 
 /// The ribbon button an entry is listed under: single gears and pairs under Gears; sets,

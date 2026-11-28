@@ -53,8 +53,8 @@ pub enum Ty {
     Int { default: u32, min: u32, max: u32 },
     Choice { default: &'static str, options: Vec<Opt> },
     Flag { default: bool },
-    /// Geometry picked in the viewport: exactly one of the kinds in `accept`.
-    Pick { accept: &'static [&'static str] },
+    /// Geometry picked in the viewport, of the kinds in `accept`: one to `max` picks.
+    Pick { accept: &'static [&'static str], max: u32 },
 }
 
 /// When a field shows. A field that does not show is left out of the run, so it takes its default.
@@ -221,7 +221,7 @@ impl Field {
                 json!({"type": "string", "title": self.title, "default": default, "oneOf": one_of})
             }
             Ty::Flag { default } => json!({"type": "boolean", "title": self.title, "default": default}),
-            Ty::Pick { accept } => json!({"type": "array", "title": self.title, "minItems": 1, "maxItems": 1, "x-solidcraft-selection": {"version": 1, "accept": accept}}),
+            Ty::Pick { accept, max } => json!({"type": "array", "title": self.title, "minItems": 1, "maxItems": max, "x-solidcraft-selection": {"version": 1, "accept": accept}}),
         };
         if !self.help.is_empty() {
             out["description"] = json!(self.help);
@@ -284,8 +284,15 @@ pub fn flag(key: &'static str, title: &'static str, default: bool) -> Field {
     Field::new(key, title, Ty::Flag { default })
 }
 
+/// One pick in the viewport, of the kinds in `accept`.
 pub fn pick(key: &'static str, title: &'static str, accept: &'static [&'static str]) -> Field {
-    Field::new(key, title, Ty::Pick { accept })
+    picks(key, title, accept, 1)
+}
+
+/// One to `max` picks in the viewport, of the kinds in `accept`: a click adds one, and clicking it
+/// again takes it out.
+pub fn picks(key: &'static str, title: &'static str, accept: &'static [&'static str], max: u32) -> Field {
+    Field::new(key, title, Ty::Pick { accept, max: max.max(1) })
 }
 
 /// The largest length a field takes, mm.
@@ -306,6 +313,10 @@ pub struct Entry {
     pub job: bool,
     /// Reads the design only (Edit gear, which opens another entry's form).
     pub read: bool,
+    /// Its form asks the plugin's dialog hook for its fields' defaults and hints as it opens and as
+    /// its values change (`dialog_hook`, capability `dialog@0.1`); scripts' omitted inputs take
+    /// the hook's defaults too.
+    pub hook: bool,
     pub fields: Vec<Field>,
 }
 
@@ -357,9 +368,10 @@ impl<'a> Params<'a> {
                         return refuse("must be true or false".into());
                     }
                 }
-                Ty::Pick { .. } => {
-                    if !v.is_array() {
-                        return refuse("must be a list of picks".into());
+                Ty::Pick { max, .. } => {
+                    let Some(picked) = v.as_array() else { return refuse("must be a list of picks".into()) };
+                    if picked.len() > *max as usize {
+                        return refuse(format!("takes at most {max} picks; {} were given", picked.len()));
                     }
                 }
             }
@@ -446,6 +458,7 @@ mod tests {
             icon: "icons/spur.svg",
             job: false,
             read: false,
+            hook: false,
             fields: vec![
                 int("teeth", "Teeth", 20, 6, 150),
                 num("module", "Module (mm)", 2.0, 0.1, 50.0),
@@ -455,6 +468,20 @@ mod tests {
                 flag("joints", "Joints", true).section("Options"),
             ],
         }
+    }
+
+    #[test]
+    fn a_pick_field_takes_one_to_its_most_picks() {
+        let face = json!({"type": "face", "body": "Plate", "index": 0, "point": [1.0, 2.0, 3.0]});
+        let e = Entry { fields: vec![picks("faces", "Faces", &["face"], 3)], ..sample() };
+        assert_eq!(e.fields[0].base()["maxItems"], json!(3));
+        assert_eq!(e.fields[0].base()["minItems"], json!(1));
+        assert!(Params::check(&e, &json!({"faces": [face.clone(), face.clone(), face.clone()]})).is_ok());
+        for bad in [json!({"faces": [face.clone(), face.clone(), face.clone(), face.clone()]}), json!({"faces": "Plate"})] {
+            assert!(matches!(Params::check(&e, &bad), Err(Failure::Input("faces", _))), "{bad}");
+        }
+        // One pick replaces the last.
+        assert_eq!(pick("gear", "Gear", &["body"]).base()["maxItems"], json!(1));
     }
 
     #[test]

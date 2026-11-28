@@ -96,8 +96,10 @@ fn definition(key: &str, uses: &[Map<String, Value>]) -> Option<Map<String, Valu
 /// uses have in common (its heading and its condition too, when they share them), and each use
 /// refers to it and writes beside the reference only what it has otherwise. Properties are written
 /// one a line, in declared order (SolidCraft draws them in that order), and without indentation:
-/// SolidCraft reads at most 64 KiB of manifest.
+/// SolidCraft reads at most 64 KiB of manifest. The plugin asks for `dialog@0.1` when `hooks`
+/// says so or an entry has a dialog hook (`Entry::hook`), which the entry then declares.
 pub fn manifest(meta: &Meta, entries: &[Entry], commands: &[&str], hooks: bool) -> String {
+    let hooks = hooks || entries.iter().any(|e| e.hook);
     // Every field as its forms have it, by key, the keys in the order they first come.
     let mut uses: Vec<(&'static str, Vec<Map<String, Value>>)> = Vec::new();
     for field in entries.iter().flat_map(|e| &e.fields) {
@@ -120,9 +122,10 @@ pub fn manifest(meta: &Meta, entries: &[Entry], commands: &[&str], hooks: bool) 
             props.push(format!("{}: {v}", json!(field.key)));
         }
         let job = if entry.job { ", \"job\": true" } else { "" };
+        let hook = if entry.hook { ", \"dialog_hook\": true" } else { "" };
         let effect = if entry.read { "read" } else { "edit" };
         let slots = json!([{"kind": "menu", "name": entry.title}, {"kind": "ribbon", "name": entry.ribbon}]);
-        let mut text = format!("{{\"name\": {}, \"effect\": {}{job},\n\"slots\": {slots},\n", json!(entry.name), json!(effect));
+        let mut text = format!("{{\"name\": {}, \"effect\": {}{job}{hook},\n\"slots\": {slots},\n", json!(entry.name), json!(effect));
         text.push_str(&format!("\"input_schema\": {{\"type\": \"object\", \"x-solidcraft-icon\": {}", json!(entry.icon)));
         if !entry.read {
             // Edit gear's record of the gear being changed travels as `op`, a number in a string.
@@ -196,6 +199,7 @@ mod tests {
             icon: "icons/spur.svg",
             job: false,
             read: false,
+            hook: false,
             fields: vec![
                 int("teeth", "Teeth", 20, 6, 150),
                 num("module", "Module (mm)", 2.0, 0.1, 50.0),
@@ -295,6 +299,7 @@ mod tests {
             icon: "icons/edit.svg",
             job: false,
             read: true,
+            hook: false,
             fields: vec![crate::schema::pick("gear", "Gear", &["body", "face"]).help("The gear to change")],
         };
         let m: Value = serde_json::from_str(&manifest(&META, &[edit], &[], true)).unwrap();
@@ -304,5 +309,18 @@ mod tests {
         assert_eq!(e["input_schema"]["properties"]["gear"]["x-solidcraft-selection"], json!({"version": 1, "accept": ["body", "face"]}));
         assert!(e["input_schema"].get("additionalProperties").is_none());
         assert!(m["capabilities"].as_array().unwrap().contains(&json!("dialog@0.1")));
+    }
+
+    #[test]
+    fn an_entry_with_a_dialog_hook_declares_it_and_the_plugin_asks_for_dialogs() {
+        let hooked = Entry { hook: true, ..sample() };
+        let m: Value = serde_json::from_str(&manifest(&META, &[hooked, Entry { name: "plain", ..sample() }], &[], false)).unwrap();
+        let entries = m["runtime"]["entries"].as_array().unwrap();
+        assert_eq!(entries[0]["dialog_hook"], json!(true));
+        assert!(entries[1].get("dialog_hook").is_none());
+        assert!(m["capabilities"].as_array().unwrap().contains(&json!("dialog@0.1")));
+        // Without a hook, no dialogs.
+        let m: Value = serde_json::from_str(&manifest(&META, &[sample()], &[], false)).unwrap();
+        assert!(!m["capabilities"].as_array().unwrap().contains(&json!("dialog@0.1")));
     }
 }

@@ -521,84 +521,9 @@ mod tests {
     }
 
     /// The value of an expression as SolidCraft works it out, for the ones [`write`] sends:
-    /// numbers, with `mm` or `deg` after them, parameter names, `*`, `/`, `+` and `-`, and `min`,
-    /// `max` and `atan`. Lengths are in mm and angles in degrees, as `parameters.list` gives them.
+    /// the fake host's evaluator, which panics here on what it cannot work out.
     fn eval(e: &str, name: &dyn Fn(&str) -> f64) -> f64 {
-        let mut tokens: Vec<String> = Vec::new();
-        let mut chars = e.chars().peekable();
-        while let Some(&c) = chars.peek() {
-            if c.is_whitespace() {
-                chars.next();
-            } else if c.is_ascii_alphanumeric() || c == '.' || c == '_' {
-                let mut word = String::new();
-                while let Some(&c) = chars.peek().filter(|c| c.is_ascii_alphanumeric() || **c == '.' || **c == '_') {
-                    word.push(c);
-                    chars.next();
-                }
-                tokens.push(word);
-            } else {
-                tokens.push(c.to_string());
-                chars.next();
-            }
-        }
-        fn sum(t: &[String], at: &mut usize, name: &dyn Fn(&str) -> f64) -> f64 {
-            let mut v = product(t, at, name);
-            while let Some(op @ ("+" | "-")) = t.get(*at).map(String::as_str) {
-                *at += 1;
-                let w = product(t, at, name);
-                v = if op == "+" { v + w } else { v - w };
-            }
-            v
-        }
-        fn product(t: &[String], at: &mut usize, name: &dyn Fn(&str) -> f64) -> f64 {
-            let mut v = atom(t, at, name);
-            while let Some(op @ ("*" | "/")) = t.get(*at).map(String::as_str) {
-                *at += 1;
-                let w = atom(t, at, name);
-                v = if op == "*" { v * w } else { v / w };
-            }
-            v
-        }
-        fn atom(t: &[String], at: &mut usize, name: &dyn Fn(&str) -> f64) -> f64 {
-            let token = t[*at].as_str();
-            *at += 1;
-            if let Ok(v) = token.parse::<f64>() {
-                if matches!(t.get(*at).map(String::as_str), Some("mm" | "deg")) {
-                    *at += 1;
-                }
-                return v;
-            }
-            if token == "-" {
-                return -atom(t, at, name);
-            }
-            if token == "(" {
-                let v = sum(t, at, name);
-                assert_eq!(t[*at], ")");
-                *at += 1;
-                return v;
-            }
-            if t.get(*at).map(String::as_str) != Some("(") {
-                return name(token);
-            }
-            *at += 1;
-            let mut args = vec![sum(t, at, name)];
-            while t[*at] == "," {
-                *at += 1;
-                args.push(sum(t, at, name));
-            }
-            assert_eq!(t[*at], ")");
-            *at += 1;
-            match token {
-                "min" => args.into_iter().fold(f64::INFINITY, f64::min),
-                "max" => args.into_iter().fold(f64::NEG_INFINITY, f64::max),
-                "atan" => args[0].atan().to_degrees(),
-                f => panic!("no function {f}"),
-            }
-        }
-        let mut at = 0;
-        let v = sum(&tokens, &mut at, name);
-        assert_eq!(at, tokens.len(), "{e}");
-        v
+        crate::fake::eval(e, &|n| Some(name(n))).unwrap_or_else(|why| panic!("{e}: {why}"))
     }
 
     /// A design's user parameters, (name, expression, unit), as SolidCraft keeps them for the

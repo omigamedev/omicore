@@ -150,14 +150,21 @@ pub struct Run<'h> {
     links: Vec<Link>,
 }
 
+/// The suffix that keeps every name a run gives free (see [`Run`]), from the names of the design's
+/// features, sketches, bodies and components, and the component active when the run starts (0: the
+/// design itself). Two host calls: `document.inspect` and `component.list`.
+pub fn free_suffix(host: &mut dyn Host, stems: &[String]) -> Result<(String, u64), Failure> {
+    let design = host.run("document.inspect", json!({"measure": false, "timeline": "summary", "bodies": "names"}))?;
+    let components = host.run("component.list", json!({"compact": true}))?;
+    let mut taken = names_in(&design);
+    taken.extend(components.get("components").and_then(Value::as_array).into_iter().flatten().filter_map(|c| c.get("name")?.as_str()).map(str::to_lowercase));
+    let active = components.get("active").and_then(Value::as_u64).unwrap_or(0);
+    Ok((unique_suffix(&taken, stems), active))
+}
+
 impl<'h> Run<'h> {
     pub fn start(host: &'h mut dyn Host, stems: &[String], plane: &str) -> Result<Self, Failure> {
-        let design = host.run("document.inspect", json!({"measure": false, "timeline": "summary", "bodies": "names"}))?;
-        let components = host.run("component.list", json!({"compact": true}))?;
-        let mut taken = names_in(&design);
-        taken.extend(components.get("components").and_then(Value::as_array).into_iter().flatten().filter_map(|c| c.get("name")?.as_str()).map(str::to_lowercase));
-        let suffix = unique_suffix(&taken, stems);
-        let home = components.get("active").and_then(Value::as_u64).unwrap_or(0);
+        let (suffix, home) = free_suffix(host, stems)?;
         Ok(Run { host, suffix, home, frame: Place::on_plane(plane), parts: Vec::new(), open: None, sketches: Vec::new(), joints: Vec::new(), links: Vec::new() })
     }
 
