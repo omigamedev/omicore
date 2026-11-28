@@ -6,6 +6,7 @@
 //!
 //! - [`outline`], [`gear`], [`tooth`], [`mech`]: the geometry. Pure math, no host calls, tested
 //!   natively.
+//! - [`kit`]: support-free shapes: teardrops, hanging holes, flat-topped hexes and their rules.
 //! - [`sketch`]: a whole sketch as one `timeline.add` command.
 //! - [`schema`], [`manifest`]: the forms, declared once; a plugin's `plugin.json` is written from
 //!   them.
@@ -16,6 +17,7 @@
 
 pub mod bore;
 pub mod gear;
+pub mod kit;
 pub mod manifest;
 pub mod mech;
 pub mod model;
