@@ -1,0 +1,281 @@
+{
+  "count": 20,
+  "cycles": [],
+  "parameters": [
+    {
+      "comment": "A width of the design's own",
+      "display_value": 40.0,
+      "error": null,
+      "expression": "40 mm",
+      "favorite": false,
+      "name": "width",
+      "source": "user",
+      "unit": "mm",
+      "used_by": [],
+      "uses": [],
+      "value": 40.0
+    },
+    {
+      "comment": "Omi plugins: the model scale is 1:omi_scale",
+      "display_value": 10.0,
+      "error": null,
+      "expression": "10",
+      "favorite": false,
+      "name": "omi_scale",
+      "source": "user",
+      "unit": "",
+      "used_by": [],
+      "uses": [],
+      "value": 10.0
+    },
+    {
+      "comment": "Nozzle diameter",
+      "display_value": 0.6,
+      "error": null,
+      "expression": "0.6 mm",
+      "favorite": false,
+      "name": "print_nozzle",
+      "source": "user",
+      "unit": "mm",
+      "used_by": [
+        "print_line"
+      ],
+      "uses": [],
+      "value": 0.6
+    },
+    {
+      "comment": "Layer height",
+      "display_value": 0.25,
+      "error": null,
+      "expression": "0.25 mm",
+      "favorite": false,
+      "name": "print_layer",
+      "source": "user",
+      "unit": "mm",
+      "used_by": [
+        "print_gap_z",
+        "print_overhang"
+      ],
+      "uses": [],
+      "value": 0.25
+    },
+    {
+      "comment": "Line width",
+      "display_value": 0.63,
+      "error": null,
+      "expression": "1.05 * print_nozzle",
+      "favorite": false,
+      "name": "print_line",
+      "source": "user",
+      "unit": "mm",
+      "used_by": [
+        "print_overhang"
+      ],
+      "uses": [
+        "print_nozzle"
+      ],
+      "value": 0.63
+    },
+    {
+      "comment": "Build volume X",
+      "display_value": 256.0,
+      "error": null,
+      "expression": "256 mm",
+      "favorite": false,
+      "name": "print_bed_x",
+      "source": "user",
+      "unit": "mm",
+      "used_by": [],
+      "uses": [],
+      "value": 256.0
+    },
+    {
+      "comment": "Build volume Y",
+      "display_value": 256.0,
+      "error": null,
+      "expression": "256 mm",
+      "favorite": false,
+      "name": "print_bed_y",
+      "source": "user",
+      "unit": "mm",
+      "used_by": [],
+      "uses": [],
+      "value": 256.0
+    },
+    {
+      "comment": "Build volume Z",
+      "display_value": 256.0,
+      "error": null,
+      "expression": "256 mm",
+      "favorite": false,
+      "name": "print_bed_z",
+      "source": "user",
+      "unit": "mm",
+      "used_by": [],
+      "uses": [],
+      "value": 256.0
+    },
+    {
+      "comment": "Kept clear at each side of the bed",
+      "display_value": 3.0,
+      "error": null,
+      "expression": "3 mm",
+      "favorite": false,
+      "name": "print_margin",
+      "source": "user",
+      "unit": "mm",
+      "used_by": [],
+      "uses": [],
+      "value": 3.0
+    },
+    {
+      "comment": "Added to every printed hole's diameter",
+      "display_value": 0.2,
+      "error": null,
+      "expression": "0.2 mm",
+      "favorite": false,
+      "name": "print_hole_comp",
+      "source": "user",
+      "unit": "mm",
+      "used_by": [],
+      "uses": [],
+      "value": 0.2
+    },
+    {
+      "comment": "Longest flat bridge",
+      "display_value": 5.0,
+      "error": null,
+      "expression": "5 mm",
+      "favorite": false,
+      "name": "print_bridge",
+      "source": "user",
+      "unit": "mm",
+      "used_by": [],
+      "uses": [],
+      "value": 5.0
+    },
+    {
+      "comment": "First-layer spread",
+      "display_value": 0.2,
+      "error": null,
+      "expression": "0.2 mm",
+      "favorite": false,
+      "name": "print_elephant_foot",
+      "source": "user",
+      "unit": "mm",
+      "used_by": [],
+      "uses": [],
+      "value": 0.2
+    },
+    {
+      "comment": "Print-in-place gap, side by side",
+      "display_value": 0.3,
+      "error": null,
+      "expression": "0.3 mm",
+      "favorite": false,
+      "name": "print_gap",
+      "source": "user",
+      "unit": "mm",
+      "used_by": [],
+      "uses": [],
+      "value": 0.3
+    },
+    {
+      "comment": "Print-in-place gap, one above the other",
+      "display_value": 0.5,
+      "error": null,
+      "expression": "2 * print_layer",
+      "favorite": false,
+      "name": "print_gap_z",
+      "source": "user",
+      "unit": "mm",
+      "used_by": [],
+      "uses": [
+        "print_layer"
+      ],
+      "value": 0.5
+    },
+    {
+      "comment": "Press fit, on the diameter",
+      "display_value": -0.05,
+      "error": null,
+      "expression": "-0.05 mm",
+      "favorite": false,
+      "name": "print_fit_press",
+      "source": "user",
+      "unit": "mm",
+      "used_by": [],
+      "uses": [],
+      "value": -0.05
+    },
+    {
+      "comment": "Snug fit, on the diameter",
+      "display_value": 0.15,
+      "error": null,
+      "expression": "0.15 mm",
+      "favorite": false,
+      "name": "print_fit_snug",
+      "source": "user",
+      "unit": "mm",
+      "used_by": [],
+      "uses": [],
+      "value": 0.15
+    },
+    {
+      "comment": "Sliding fit, on the diameter",
+      "display_value": 0.35,
+      "error": null,
+      "expression": "0.35 mm",
+      "favorite": false,
+      "name": "print_fit_sliding",
+      "source": "user",
+      "unit": "mm",
+      "used_by": [],
+      "uses": [],
+      "value": 0.35
+    },
+    {
+      "comment": "Loose fit, on the diameter",
+      "display_value": 0.55,
+      "error": null,
+      "expression": "0.55 mm",
+      "favorite": false,
+      "name": "print_fit_loose",
+      "source": "user",
+      "unit": "mm",
+      "used_by": [],
+      "uses": [],
+      "value": 0.55
+    },
+    {
+      "comment": "Steepest overhang without support, from vertical",
+      "display_value": 51.5626985089,
+      "error": null,
+      "expression": "max(35 deg, min(75 deg, atan(0.5 * print_line / print_layer)))",
+      "favorite": false,
+      "name": "print_overhang",
+      "source": "user",
+      "unit": "deg",
+      "used_by": [],
+      "uses": [
+        "print_line",
+        "print_layer"
+      ],
+      "value": 51.5626985089
+    },
+    {
+      "comment": "Material the parts are printed in",
+      "display_value": null,
+      "error": null,
+      "expression": "PETG",
+      "favorite": false,
+      "name": "print_material",
+      "source": "user",
+      "text": "PETG",
+      "unit": "text",
+      "used_by": [],
+      "uses": [],
+      "value": null
+    }
+  ]
+}
