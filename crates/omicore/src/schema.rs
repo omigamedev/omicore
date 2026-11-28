@@ -65,6 +65,8 @@ pub enum When {
     NonZero(&'static str),
     On(&'static str),
     All(Vec<When>),
+    /// One of them holds: SolidCraft's `{"any": [...]}`.
+    Any(Vec<When>),
 }
 
 impl When {
@@ -75,6 +77,7 @@ impl When {
             When::NonZero(field) => json!({"not": {"field": field, "eq": 0}}),
             When::On(field) => json!({"field": field, "eq": true}),
             When::All(all) => json!({"all": all.iter().map(When::json).collect::<Vec<_>>()}),
+            When::Any(any) => json!({"any": any.iter().map(When::json).collect::<Vec<_>>()}),
         }
     }
 
@@ -87,6 +90,18 @@ impl When {
             When::NonZero(field) => read(field).is_some_and(|v| v.as_f64().is_some_and(|x| x != 0.0)),
             When::On(field) => read(field).is_some_and(|v| v.as_bool() == Some(true)),
             When::All(all) => all.iter().all(|w| w.holds(entry, values, depth)),
+            When::Any(any) => any.iter().any(|w| w.holds(entry, values, depth)),
+        }
+    }
+
+    /// `self` or `other`, or both.
+    pub fn or(self, other: When) -> When {
+        match self {
+            When::Any(mut any) => {
+                any.push(other);
+                When::Any(any)
+            }
+            first => When::Any(vec![first, other]),
         }
     }
 
@@ -499,6 +514,18 @@ mod tests {
         assert!(Params::check(&e, &json!({"bore_shape": "star"})).is_ok());
         let shown = json!({"bore": 5, "bore_shape": "hex"});
         assert_eq!(Params::check(&e, &shown).unwrap().choice("bore_shape"), "hex");
+    }
+
+    #[test]
+    fn a_field_shows_when_any_of_its_conditions_holds() {
+        let mut e = sample();
+        e.fields.push(num("depth", "Depth (mm)", 1.0, 0.0, 9.0).when(When::NonZero("bore").or(When::Is("bore_shape", "hex"))));
+        let f = e.field("depth").unwrap();
+        assert_eq!(f.schema()["x-solidcraft-visible-when"], json!({"any": [{"not": {"field": "bore", "eq": 0}}, {"field": "bore_shape", "eq": "hex"}]}));
+        // Shown with a bore; hidden without one, since the bore's shape then is its default.
+        assert_eq!(Params::check(&e, &json!({"bore": 5, "depth": 3})).unwrap().num("depth"), 3.0);
+        assert_eq!(Params::check(&e, &json!({"depth": 3})).unwrap().num("depth"), 1.0);
+        assert!(Params::check(&e, &json!({"bore": 5, "depth": 30})).is_err());
     }
 
     #[test]
