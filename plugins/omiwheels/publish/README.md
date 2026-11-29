@@ -13,7 +13,7 @@ Plugins menu:
 | `track` | **Track system**: printed links on filament, printed or steel pins, or snap links, placed round the loop; a drive sprocket on the car's wheel hex, an idler on a slotted tensioner and road wheels, geared to turn together |
 | `edit` | **Edit part**: opens the form that made a rim, tire or hub you pick, filled in, and changes the part where it is ([Editing a part](#editing-a-part)) |
 
-![Wheels of four classes, a rim and two hubs, all made by OmiWheels](images/omiwheels-landscape.png)
+![A track system, wheels of three classes and two hubs, all made by OmiWheels](images/omiwheels-landscape.png)
 
 Everything OmiWheels makes is ordinary SolidCraft modelling: a revolved section for each rim, tire
 and insert, then sketches cut or joined to it and patterns round it, named after the part ("Rim
