@@ -158,9 +158,9 @@ OmiGears, and omigears' `build.sh` falls back to it.
 To release a plugin: set its version here and push; in its repository, move `core/` to that commit,
 set the version in `solidcraft-workshop.json`, write the release notes, run `./build.sh --test`,
 then tag `v<version>` and publish the release with the zip (each repository's README has the
-commands). With `templates/plugin-repo/.github/workflows/` copied into the repository, the tag is
-enough: its release workflow builds the zip from `core/`, checks it and the listing, and attaches
-it ([the plugin guide](docs/plugin-guide.md#publishing-in-the-plugins-own-repository)). A
+commands). With `templates/plugin-repo/.github/workflows/` copied into the repository, pushing the
+tag is the last step: its release workflow builds the zip from `core/`, checks it and the listing,
+and attaches it to the release ([the plugin guide](docs/plugin-guide.md#publishing-in-the-plugins-own-repository)). A
 plugin's version follows the SolidCraft release it targets: 0.51.z for SolidCraft 0.51.
 
 ## How SolidCraft plugins work
