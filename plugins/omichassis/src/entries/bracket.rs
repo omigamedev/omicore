@@ -375,7 +375,7 @@ fn l_of(kind: &str, grid: &Grid, holes: &Holes, t: f64, edge: f64, fillet: f64, 
 #[allow(clippy::too_many_arguments)]
 fn channel_of(p: &Params, ctx: &Ctx, grid: &Grid, toy: bool, holes: &Holes, edge: f64, count: u32) -> Result<Channel, Failure> {
     let pr = &ctx.printer;
-    let inside = if p.num("inside") > 0.0 { p.num("inside") } else { beam_thickness(grid, toy) + pr.hole_comp + pr.fit_sliding };
+    let inside = if p.num("inside") > 0.0 { p.num("inside") } else { beam_thickness(grid, toy, ctx) + pr.hole_comp + pr.fit_sliding };
     // The walls' holes half way up, their centres r + 1.35 under the top.
     let least = holes.diameter + 2.0 * EDGE;
     let height = if p.num("height") > 0.0 { p.num("height") } else { (0.9 * grid.pitch).max(least) };
@@ -816,6 +816,24 @@ mod tests {
                     let (gw, _) = l.gusset.unwrap();
                     assert!(l.lying.iter().all(|q| l.width / 2.0 - gw - q[0].abs() >= least));
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_channel_holds_a_grid_beam_as_it_prints() {
+        // The beam's thickness raised to whole layers, as the block command builds it (8.8 at 1/8,
+        // 7.2 on 0.3 mm layers), and the profile's sliding fit with the hole compensation.
+        for (n, layer) in [(8.0, 0.2), (10.0, 0.3), (12.0, 0.2), (28.0, 0.3)] {
+            for grid in ["omi", "toy"] {
+                let mut ctx = ctx_at(n);
+                ctx.printer.layer = layer;
+                let block = super::super::block::entry();
+                let beam = super::super::block::plan(&Params::check(&block, &json!({"grid": grid})).unwrap(), &ctx).unwrap().thickness;
+                let e = entry();
+                let plan = plan(&Params::check(&e, &json!({"kind": "channel", "grid": grid})).unwrap(), &ctx).unwrap();
+                let Shape::Channel(ch) = &plan.shape else { panic!() };
+                assert!((ch.inside - beam - 0.2 - 0.35).abs() < 1e-9, "1/{n} {layer} {grid}: {} for a {beam} mm beam", ch.inside);
             }
         }
     }

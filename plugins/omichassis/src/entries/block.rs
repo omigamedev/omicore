@@ -106,13 +106,11 @@ pub fn grid_of(p: &Params, ctx: &Ctx) -> Grid {
     Grid { pitch: if p.num("pitch") > 0.0 { p.num("pitch") } else { g.pitch }, hole: if p.num("hole") > 0.0 { p.num("hole") } else { g.hole } }
 }
 
-/// A beam's thickness on `grid`: 0.7 of the Omi grid's pitch, a toy's 7.2 on its 8 mm grid.
-pub fn beam_thickness(grid: &Grid, toy: bool) -> f64 {
-    if toy {
-        7.2
-    } else {
-        0.7 * grid.pitch
-    }
+/// A beam's thickness on `grid` as it prints: 0.7 of the Omi grid's pitch, a toy's 7.2 on its
+/// 8 mm grid, raised to whole layers as the beam is. What goes through or between beams (a pin, a
+/// channel's walls) is sized from it.
+pub fn beam_thickness(grid: &Grid, toy: bool, ctx: &Ctx) -> f64 {
+    ctx.layers(if toy { 7.2 } else { 0.7 * grid.pitch })
 }
 
 pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
@@ -150,7 +148,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
                 0.5 * grid.pitch
             }
         }
-        _ => beam_thickness(&grid, toy),
+        _ => beam_thickness(&grid, toy, ctx),
     });
     if thickness < 3.0 * pr.layer.max(0.2) + pr.min_wall() {
         return Err(Failure::Input("thickness", format!("is {} mm: a block needs {} mm or more", mm(thickness), mm(3.0 * pr.layer.max(0.2) + pr.min_wall()))));
@@ -175,7 +173,8 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     if long > usable[0].min(usable[1]) {
         return Err(Failure::Input("holes", format!("makes it {} mm long, more than the bed takes, {} mm", mm(long), mm(usable[0].min(usable[1])))));
     }
-    let thick = beam_thickness(&grid, toy);
+    // A pin goes through beams as they print: their thickness raised to whole layers.
+    let thick = beam_thickness(&grid, toy, ctx);
     let (across, length) = match kind.as_str() {
         "pin" => {
             let pin = p.choice("pin");
@@ -552,9 +551,13 @@ mod tests {
     use crate::settings::Scale;
 
     fn plan_at(values: Value, n: f64) -> Result<Plan, Failure> {
+        plan_in(values, &Ctx { scale: Scale { n }, ..Ctx::defaults() })
+    }
+
+    fn plan_in(values: Value, ctx: &Ctx) -> Result<Plan, Failure> {
         let e = entry();
         let p = Params::check(&e, &values)?;
-        plan(&p, &Ctx { scale: Scale { n }, ..Ctx::defaults() })
+        plan(&p, ctx)
     }
 
     #[test]
@@ -630,6 +633,36 @@ mod tests {
         // Cut lower for an axle-pin, the axle still stands on the bed, its section only clipped.
         let low = axle_section("hex", 4.45, h - 0.3);
         assert!(low.iter().flat_map(|p| p.sample(0.1)).all(|p| p[1] >= -1e-9));
+    }
+
+    #[test]
+    fn pins_go_through_the_beams_as_they_print_at_every_scale_and_layer() {
+        // A beam's thickness is raised to whole layers as it prints, 8.75 to 8.8 at 1/8 and 7 to
+        // 7.2 on 0.3 mm layers: a pin is as long as the beams it spans, a snap pin's beads past
+        // both faces of the stack, an axle-pin's halves a beam each.
+        for n in [8.0, 10.0, 12.0, 16.0, 28.0] {
+            for layer in [0.2, 0.3] {
+                let mut ctx = Ctx { scale: Scale { n }, ..Ctx::defaults() };
+                ctx.printer.layer = layer;
+                let beam = plan_in(json!({}), &ctx).unwrap().thickness;
+                assert!((beam / layer - (beam / layer).round()).abs() < 1e-9, "1/{n} {layer}: {beam}");
+                let toy = plan_in(json!({"grid": "toy"}), &ctx).unwrap().thickness;
+                for span in 1..=3 {
+                    for (grid, thick) in [("omi", beam), ("toy", toy)] {
+                        let pin = plan_in(json!({"kind": "pin", "grid": grid, "span": span}), &ctx).unwrap();
+                        assert!((pin.length - f64::from(span) * thick).abs() < 1e-9, "1/{n} {layer} {grid} {span}: {} for {thick}", pin.length);
+                    }
+                }
+                let axle_pin = plan_in(json!({"kind": "pin", "pin": "axle_pin"}), &ctx).unwrap();
+                assert!((axle_pin.length - 2.0 * beam).abs() < 1e-9, "1/{n} {layer}");
+                if n <= 16.0 {
+                    for span in 2..=3 {
+                        let snap = plan_in(json!({"kind": "pin", "pin": "snap", "span": span}), &ctx).unwrap();
+                        assert!((snap.length - 2.4 - f64::from(span) * beam).abs() < 1e-9, "1/{n} {layer} snap {span}: {}", snap.length);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

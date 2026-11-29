@@ -88,6 +88,8 @@ cases = [
     ("block-plate", "block", "A plate of 5 by 3 holes", {"kind": "plate", "holes": 5, "holes_b": 3}),
     ("block-cube", "block", "A cube connector, a hole along each axis", {"kind": "cube"}),
     ("block-snap-pin", "block", "A snap pin through three beams, printed lying on its flat", {"kind": "pin", "pin": "snap", "span": 3}),
+    ("block-snap-pin-scale-8", "block", "A snap pin through two beams in a 1/8 design: as long as two 8.8 mm beams, 8.75 raised to whole layers as they print, and its beads",
+     {"kind": "pin", "pin": "snap", "span": 2}, "scale-8.sc", {"pin": {"kind": "snap", "diameter_mm": 5.65, "length_mm": 20.0, "hole_mm": 6.2, "fit": "sliding: it turns"}}),
     ("block-axle-pin", "block", "An axle-pin, half a friction pin and half a hex axle", {"kind": "pin", "pin": "axle_pin", "section": "hex"}),
     ("block-cross-axle", "block", "A cross axle 4 pitches long", {"kind": "axle", "holes": 4}),
     ("block-spacer-toy", "block", "A spacer on the toy grid", {"kind": "spacer", "grid": "toy"}),
