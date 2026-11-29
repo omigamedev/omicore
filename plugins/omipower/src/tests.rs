@@ -747,6 +747,52 @@ fn a_printed_horn_fits_the_spline_and_turns() {
     assert!(out["horn_plate"]["grid_holes"].as_u64().unwrap() >= 2);
 }
 
+/// The placement of the component whose name starts with `stem`.
+fn placed(h: &Fake, stem: &str) -> u64 {
+    h.comps.iter().find(|c| c.name.starts_with(stem)).unwrap_or_else(|| panic!("no component {stem}")).placed[0].0
+}
+
+#[test]
+fn a_lid_slides_on_its_holder_and_a_horn_turns_on_its_mount_so_they_go_where_it_is_moved() {
+    for (entry, params, holder, carried, kind) in [
+        ("battery", json!({"cover": "lid"}), "Battery holder", "Battery lid", "slider"),
+        ("battery", json!({"cell": "9v", "cover": "lid"}), "Battery holder", "Battery lid", "slider"),
+        ("tray", json!({"style": "box"}), "Battery box", "Battery lid", "slider"),
+        ("tray", json!({"pack": "esc", "style": "box", "straps": 0}), "Electronics box", "Electronics lid", "slider"),
+        ("servo-mount", json!({"horn": "printed"}), "Servo mount", "Servo horn", "revolute"),
+        ("servo-mount", json!({"horn": "printed", "servo": "micro", "style": "bracket"}), "Servo bracket", "Servo horn", "revolute"),
+    ] {
+        let (h, out) = built(entry, params.clone());
+        // One joint, holding the lid or the horn to the part that carries it, not to the design:
+        // SolidCraft moves a chain of joints joined to nothing fixed as one.
+        assert_eq!(h.joints.len(), 1, "{entry} {params}");
+        let joint = &h.joints[0];
+        assert_eq!((joint.a, joint.b, joint.kind.as_str()), (placed(&h, holder), placed(&h, carried), kind), "{entry} {params}");
+        assert_eq!(out["joints"], json!([joint.name]), "{entry} {params}");
+        // It moves as it did: a slider along the lid's X through its origin, the horn about its own Z.
+        let at = &h.args("joint.as_built")[0]["at"];
+        if kind == "slider" {
+            assert_eq!(at["z"], json!([1.0, 0.0, 0.0]), "{entry} {params}");
+            assert_eq!(at["occurrence"], json!(joint.b), "{entry} {params}");
+        } else {
+            assert!(at.is_null(), "{entry} {params}: {at}");
+        }
+    }
+    // An edit makes the joint again on the part that carries it: a horn on its mount, built again
+    // in its component for a micro servo; a box's lid on the longer box.
+    for (entry, first, change, holder, carried) in [
+        ("servo-mount", json!({"horn": "printed"}), json!({"servo": "micro", "op": "1"}), "Servo mount", "Servo horn"),
+        ("tray", json!({"style": "box"}), json!({"pack": "2s-shorty", "op": "1"}), "Battery box", "Battery lid"),
+    ] {
+        let mut h = Fake::default();
+        edit(&mut h, entry, first);
+        let (holder_at, carried_at) = (placed(&h, holder), placed(&h, carried));
+        edit(&mut h, entry, change.clone());
+        assert_eq!(h.joints.len(), 1, "{entry} {change}");
+        assert_eq!((h.joints[0].a, h.joints[0].b), (holder_at, carried_at), "{entry} {change}");
+    }
+}
+
 #[test]
 fn a_tray_holds_its_pack_with_straps_and_a_box_has_a_lid() {
     let (h, out) = built("tray", json!({}));
@@ -964,9 +1010,11 @@ fn a_battery_holder_moved_and_opened_is_changed_where_it_is_its_lid_still_slidin
     assert_eq!(h.args("occurrence.move")[0], &json!({"occurrence": holder_at, "to_matrix": Place::HOME.matrix()}));
     close(place(&h, holder_at).at, user.at);
     close(place(&h, holder_at).z, user.z);
-    // The lid on its slider again, as far open as it was, in the grooves of the longer holder.
+    // The lid on its slider again, as far open as it was, in the grooves of the longer holder:
+    // on the holder, so the lid still goes wherever the holder is moved.
     assert_eq!(h.joints.len(), 1);
     assert_eq!(h.joints[0].value, 12.0);
+    assert_eq!((h.joints[0].a, h.joints[0].b), (holder_at, lid_at));
     let slider = h.args("joint.as_built")[0];
     assert_eq!(slider["type"], json!("slider"));
     // Along the holder's X, which the user's quarter turn laid along the design's Y, through the

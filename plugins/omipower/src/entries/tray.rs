@@ -140,7 +140,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let bed = if straps > 0 { base.bed(printer, &grid_holes) } else { bed_face([ox / 2.0, oy / 2.0], wall.min(3.0), printer, &grid_holes) };
     let face = face_point(&bed, ox / 2.0).ok_or_else(|| Failure::Input("wall", "leaves the floor no flat face to print on".into()))?;
     let (mut run, preview) = super::start(host, &stems)?;
-    let (_, name) = run.part(&stem)?;
+    let (tray, name) = run.part(&stem)?;
     extrude(&mut run, &name, "body", Plane::Across(0.0), &rounded([-ox / 2.0, -oy / 2.0], [ox / 2.0, oy / 2.0], wall.min(3.0)), 0.0, top, Op::New)?;
     if straps > 0 {
         extrude(&mut run, &name, "strap flanges", Plane::Across(0.0), &base.outline(), 0.0, floor.clamp(2.0, 3.0).min(top), Op::Join)?;
@@ -167,8 +167,9 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if let Some(lid) = &lid {
         lid_index = Some(lid.build(&mut run, &lid_stem, printer, preview)?);
     }
+    // The lid slides on the box, so it goes wherever the box is moved.
     if let Some(i) = lid_index {
-        run.slides(i);
+        run.slides_on(i, Some(tray), None);
     }
     let mut hardware = Vec::new();
     if straps > 0 {

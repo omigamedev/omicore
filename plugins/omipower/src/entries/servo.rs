@@ -119,7 +119,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     }
     let plate = if horn == "adaptor" { Some(horn_plate(p.num("horn_radius"), grid, s.scale, printer)?) } else { None };
     let (mut run, preview) = super::start(host, &stems)?;
-    let (_, name) = run.part(&stem)?;
+    let (mount, name) = run.part(&stem)?;
     let mut out = json!({"servo": servo.name, "style": style, "fixing": if pins { "printed pins" } else { "the servo's screws" }});
     // Where the servo's case stands: its base's height in the mount's frame.
     let base_z = if style == "bracket" {
@@ -144,8 +144,9 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if show {
         reference(&mut run, &servo, base_z)?;
     }
+    // The horn turns on the mount, so it goes wherever the mount is moved.
     if let Some(i) = horn_index {
-        run.turns(i);
+        run.turns_on(i, mount);
     }
     let mut hardware = Vec::new();
     if !pins {

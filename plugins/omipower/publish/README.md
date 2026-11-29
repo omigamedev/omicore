@@ -26,7 +26,8 @@ behind two buttons in the Model tab's Plugins group: **Power** (battery holders,
 Every part is a component: move it, copy it or join it as any other. The parts go into the design
 itself, whichever component is active, and that component stays active. Bought parts (a motor, a
 servo) can be shown as reference bodies beside the mount, where they go; they are not printed.
-Lids slide and horns turn on joints.
+A lid slides on a joint on its holder or box and a horn turns on one on its mount: drag the part
+and they go with it.
 
 ## Install
 

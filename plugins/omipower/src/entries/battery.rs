@@ -489,7 +489,7 @@ impl Holder {
         let face = face_point(&self.bed(printer), self.base.as_ref().map_or(self.outside[0] / 2.0, |b| b.half[0])).ok_or_else(|| Failure::Input("wall", "leaves the holder's base no flat face to print on".into()))?;
         let (mut run, preview) = super::start(host, &stems)?;
         run.progress(0.1, "holder");
-        let (_, name) = run.part(&stem)?;
+        let (holder, name) = run.part(&stem)?;
         self.draw(&mut run, &name, printer, preview, face)?;
         let body = run.body();
         let mut lid_index = None;
@@ -497,8 +497,9 @@ impl Holder {
             run.progress(0.8, "lid");
             lid_index = Some(lid.build(&mut run, &lid_stem, printer, preview)?);
         }
+        // The lid slides on the holder, so it goes wherever the holder is moved.
         if let Some(i) = lid_index {
-            run.slides(i);
+            run.slides_on(i, Some(holder), None);
         }
         let mut out = self.describe(printer);
         out["body"] = json!(body);
@@ -901,7 +902,7 @@ fn nine_volt(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Resul
     };
     let face = face_point(&bed, base.as_ref().map_or(ox / 2.0, |b| b.half[0])).ok_or_else(|| Failure::Input("wall", "leaves the holder's base no flat face to print on".into()))?;
     let (mut run, preview) = super::start(host, &stems)?;
-    let (_, name) = run.part(&stem)?;
+    let (holder, name) = run.part(&stem)?;
     extrude(&mut run, &name, "body", Plane::Across(0.0), &rounded([-ox / 2.0, -oy / 2.0], [ox / 2.0, oy / 2.0], wall.min(2.0)), 0.0, top, Op::New)?;
     if let Some(base) = &base {
         extrude(&mut run, &name, "base", Plane::Across(0.0), &base.outline(), 0.0, base_thickness(top), Op::Join)?;
@@ -922,8 +923,9 @@ fn nine_volt(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Resul
     if let Some(lid) = &lid {
         lid_index = Some(lid.build(&mut run, &lid_stem, printer, preview)?);
     }
+    // The lid slides on the holder, so it goes wherever the holder is moved.
     if let Some(i) = lid_index {
-        run.slides(i);
+        run.slides_on(i, Some(holder), None);
     }
     let mut out = json!({
         "cell": cell.name,
