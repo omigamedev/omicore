@@ -12,7 +12,7 @@ in this repository, which it holds as a git submodule (`core/`).
 | Plugin | Repository | Commands | Status |
 |---|---|---|---|
 | OmiGears | [omigears](https://github.com/omigamedev/omigears) | Gears, gear pairs and gearboxes, pulleys, sprockets, ratchets and Geneva drives | 0.50.3 released; 0.51.0 built (unreleased) |
-| OmiPrint | [omiprint](https://github.com/omigamedev/omiprint) | `printer`, `print-check`, `fastener`, `split` | `printer` and `fastener` built (0.51.0, unreleased); `print-check` and `split` planned |
+| OmiPrint | [omiprint](https://github.com/omigamedev/omiprint) | `printer`, `print-check`, `fastener`, `split` | built (0.51.0, unreleased) |
 | OmiWheels | [omiwheels](https://github.com/omigamedev/omiwheels) | `rim`, `tire`, `hub`, `track` | `rim`, `tire` and `hub` built (0.51.0, unreleased); `track` planned |
 | OmiDrive | [omidrive](https://github.com/omigamedev/omidrive) | `shaft`, `ujoint`, `coupling`, `bearing`, `adaptor`, `differential`, `gearbox`, `axle` | planned |
 | OmiChassis | [omichassis](https://github.com/omigamedev/omichassis) | `balljoint`, `arm`, `knuckle`, `shock`, `steering`, `block`, `bracket` | planned |
@@ -62,12 +62,14 @@ build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 | `crates/omicore/src/bore.rs` | Fits, bores and hubs |
 | `crates/omicore/src/model.rs` | A run: components, placements, joints and couplings, and each part's print face |
 | `crates/omicore/src/lib.rs` | The host interface, and `command_plugin!`, the WebAssembly component a command plugin exports |
-| `crates/omicore/src/fake.rs` | The fake SolidCraft host every plugin's native tests run against (the `fake` feature): components, the timeline, bodies, joints, the plugin's data, the design's parameters, box-shaped bodies whose faces it answers for, print faces, and whether a run is a preview |
+| `crates/omicore/src/fake.rs` | The fake SolidCraft host every plugin's native tests run against (the `fake` feature): components, the timeline, bodies, joints, the plugin's data, the design's parameters, box-shaped and meshed bodies whose faces, meshes and splits it answers for, print faces, hidden bodies, the Messages panel's lines, and whether a run is a preview |
 | `tools/plugin_tests.py` | Writes a plugin's host tests from what its built zip makes in a headless SolidCraft |
 | `plugins/omigears/src/entries/` | OmiGears' commands: each one's form and how it builds what the form asks for |
 | `plugins/omigears/src/edit.rs` | The records and Edit gear |
-| `plugins/omiprint/src/entries/` | OmiPrint's commands: the printer profile (its form filled by a dialog hook) and its test pieces, and fastener holes |
+| `plugins/omiprint/src/entries/` | OmiPrint's commands: the printer profile (its form filled by a dialog hook) and its test pieces, print check, fastener holes and split |
 | `plugins/omiprint/src/holes.rs` | What each kind of fastener hole cuts, in each print orientation, so that it prints without support |
+| `plugins/omiprint/src/mesh.rs`, `analysis.rs` | A body's mesh as SolidCraft tessellates it (cut, sectioned, ray-cast), and the print check on it: overhangs, bridges, holes, walls, gaps, a slice pass, and the search for the best way up |
+| `plugins/omiprint/src/cutting.rs`, `joints.rs` | Split's planner (Chopper's beam search for cuts that fit the bed, connectors placed last) and its joints, sized for the printer |
 | `plugins/omiwheels/src/section.rs` | A wheel's geometry: the classes and wheel hexes, the rim's section with its bead seats, the tire's section and hollow, and the treads' lugs |
 | `plugins/omiwheels/src/entries/` | OmiWheels' commands: rims (with their beadlock rings and their tires), tires and their inserts, and hubs |
 
