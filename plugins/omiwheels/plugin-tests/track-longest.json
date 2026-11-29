@@ -1,0 +1,28 @@
+{
+  "entry": "track",
+  "description": "The longest track one run builds: 759 mm between the axles, 150 links, in all 256 host calls a run has (commands and progress reports)",
+  "params": {
+    "centre": 759
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "links": 150,
+        "print_faces": [
+          "Track link 11 x 40",
+          "Track sprocket 12T 11",
+          "Track idler 34.45",
+          "Road wheel 30",
+          "Track tensioner 11"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 163,
+      "total": {
+        "volume_mm3": 571197.1
+      }
+    },
+    "tolerance": 0.001
+  }
+}
