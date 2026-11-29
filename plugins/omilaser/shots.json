@@ -1,5 +1,62 @@
 {
+  "defaults": {"samples": 64},
   "shots": [
+    {
+      "name": "omilaser-landscape",
+      "parts": [
+        {"entry": "box", "params": {}}
+      ],
+      "colours": {"Box *": "yellow"},
+      "camera": {"yaw": -28, "pitch": 38, "fov": 22, "fill": 0.9}
+    },
+    {
+      "name": "test-pieces",
+      "parts": [
+        {"entry": "laser", "params": {"mode": "pieces"}}
+      ],
+      "colours": {"*": "yellow"},
+      "camera": {"yaw": -12, "pitch": 62, "fov": 20, "fill": 0.92}
+    },
+    {
+      "name": "deck",
+      "parts": [
+        {"entry": "plate", "params": {"kind": "deck"}}
+      ],
+      "colours": {"Deck *": "yellow"},
+      "camera": {"yaw": -20, "pitch": 55, "fov": 20, "fill": 0.9}
+    },
+    {
+      "name": "gasket",
+      "parts": [
+        {"command": "solid.box", "params": {"length": 40, "width": 30, "height": 6, "corner": [0, 0, 0], "name": "Mount", "body_name": "Mount"}},
+        {"command": "solid.cylinder", "params": {"radius": 1.7, "height": 8, "base": [5, 5, -1], "operation": "cut", "targets": ["Mount"], "name": "Mount hole 1"}},
+        {"command": "solid.cylinder", "params": {"radius": 1.7, "height": 8, "base": [35, 5, -1], "operation": "cut", "targets": ["Mount"], "name": "Mount hole 2"}},
+        {"command": "solid.cylinder", "params": {"radius": 1.7, "height": 8, "base": [5, 25, -1], "operation": "cut", "targets": ["Mount"], "name": "Mount hole 3"}},
+        {"command": "solid.cylinder", "params": {"radius": 1.7, "height": 8, "base": [35, 25, -1], "operation": "cut", "targets": ["Mount"], "name": "Mount hole 4"}},
+        {"command": "solid.cylinder", "params": {"radius": 6, "height": 8, "base": [20, 15, -1], "operation": "cut", "targets": ["Mount"], "name": "Mount bore"}},
+        {"entry": "laser", "params": {"material": "cork"}},
+        {"entry": "plate", "params": {"kind": "gasket", "face": [{"type": "face", "body": "Mount", "index": 0, "point": [6.104061, 1.703201, 6.0]}]}}
+      ],
+      "colours": {"Mount gasket": "orange"},
+      "body_colours": {"Mount": "blue"},
+      "camera": {"yaw": -30, "pitch": 40, "fov": 20, "fill": 0.85}
+    },
+    {
+      "name": "tslot-box",
+      "parts": [
+        {"entry": "box", "params": {"style": "tslot", "lid": "closed", "layout": "assembled", "grid": "none"}}
+      ],
+      "colours": {"Box *": "yellow"},
+      "camera": {"yaw": -32, "pitch": 26, "fov": 22, "fill": 0.85}
+    },
+    {
+      "name": "hinge-box",
+      "parts": [
+        {"entry": "box", "params": {"lid": "hinge"}}
+      ],
+      "colours": {"Box *": "yellow"},
+      "camera": {"yaw": -34, "pitch": 32, "fov": 22, "fill": 0.9}
+    },
     {
       "name": "laminated-gear",
       "parts": [{"entry": "gear-plate", "params": {"style": "helical", "helix": 20, "layers": 5}}],
@@ -26,10 +83,14 @@
       "parts": [
         {"entry": "gear-plate", "params": {}},
         {"entry": "plate", "params": {}},
-        {"entry": "layout", "params": {}}
+        {"entry": "box", "params": {}},
+        {"entry": "layout", "params": {}},
+        {"command": "occurrence.move", "params": {"occurrence": "Layout sheet 1:1", "to_matrix": [1, 0, 0, 400, 0, 1, 0, 0, 0, 0, 1, 0]}},
+        {"command": "solid.box", "params": {"length": 300, "width": 200, "height": 1.5, "corner": [400, 0, -1.5], "body_name": "Sheet", "name": "Sheet"}}
       ],
-      "colours": {"Gear *": "orange", "Grid plate *": "yellow"},
-      "camera": {"yaw": -18, "pitch": 58, "fov": 22, "fill": 0.9}
+      "colours": {"Gear *": "orange", "Grid plate *": "yellow", "Box *": "yellow"},
+      "body_colours": {"Sheet": "silver"},
+      "camera": {"yaw": -16, "pitch": 56, "fov": 22, "target": [550, 100, 0], "distance": 760}
     }
   ]
 }
