@@ -466,6 +466,83 @@ pub fn fill_volume(m: &Mesh, f: &Frame, c: [f64; 2], fill: &[[f64; 2]], from: f6
     volume
 }
 
+/// Whether the point `p` lies inside the closed polygon `poly` (the last point joins the first).
+fn inside(poly: &[[f64; 2]], p: [f64; 2]) -> bool {
+    let mut odd = false;
+    for i in 0..poly.len() {
+        let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+        if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) {
+            odd = !odd;
+        }
+    }
+    odd
+}
+
+/// A sector's face counts as square to its pull, outwards from the axis at the sector's middle,
+/// within this, degrees: a round face meshed in steps of a few degrees faces up to half a step past
+/// square at a half-round sector's ends.
+pub const SECTOR_SQUARE: f64 = 3.0;
+
+/// The undercut each piece of a ring mould leaves on its casting, mm²: the faces of the casting
+/// that face against the way the piece that forms them pulls off.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RingUndercut {
+    /// The base, under the split, pulls down; the lid, over it, up; each sector out from the axis
+    /// at its middle.
+    pub base: f64,
+    pub lid: f64,
+    pub sectors: f64,
+}
+
+impl RingUndercut {
+    pub fn total(&self) -> f64 {
+        self.base + self.lid + self.sectors
+    }
+}
+
+/// [`RingUndercut`] for the tire `m`, round the axis along the frame's w through its origin, cast
+/// solid out to its outer wall (`fill`, [`fill_section`]'s) from radius `from` (the core's or the
+/// rim's, which forms what lies inside it): a mould that splits at `split` (the base's top and the
+/// lid's bottom, one height at the equator) with `sectors` sectors between them, the first starting
+/// `start` radians from u. A face whose outside lies in the core, the rim or the fill is the
+/// casting's inside, which no piece forms.
+pub fn ring_undercuts(m: &Mesh, f: &Frame, fill: &[[f64; 2]], from: f64, split: (f64, f64), sectors: u32, start: f64) -> RingUndercut {
+    let square = SQUARE.to_radians().sin();
+    let sector_square = SECTOR_SQUARE.to_radians().sin();
+    let width = 2.0 * std::f64::consts::PI / f64::from(sectors.max(1));
+    let mut out = RingUndercut::default();
+    for t in 0..m.triangles.len() {
+        let Some(n) = m.normal(t) else { continue };
+        let c = f.local(m.centroid(t));
+        let n = [dot(n, f.u), dot(n, f.v), dot(n, f.w)];
+        let (r, z) = (c[0].hypot(c[1]), c[2]);
+        // Just outside the face, in (radius, height): where the fill meets the tire (a hollow's
+        // ceiling at the fill's top) the centroid lies on the fill's edge, its outside in the fill.
+        let radial = if r > 1e-9 { (n[0] * c[0] + n[1] * c[1]) / r } else { 0.0 };
+        let outside = [r + 0.05 * radial, z + 0.05 * n[2]];
+        if outside[0] <= from + 0.1 || (fill.len() >= 3 && inside(fill, outside)) {
+            continue;
+        }
+        let area = m.triangle_area(t);
+        if (sectors == 0 && z <= split.0) || (sectors > 0 && z < split.0) {
+            if n[2] > square {
+                out.base += area;
+            }
+        } else if sectors == 0 || z > split.1 {
+            if n[2] < -square {
+                out.lid += area;
+            }
+        } else {
+            let j = ((c[1].atan2(c[0]) - start).rem_euclid(2.0 * std::f64::consts::PI) / width).floor();
+            let mid = start + width * (j + 0.5);
+            if n[0] * mid.cos() + n[1] * mid.sin() < -sector_square {
+                out.sectors += area;
+            }
+        }
+    }
+    out
+}
+
 /// A solid of revolution about Z through the origin, as a mesh: its section (radius, height),
 /// counter-clockwise and closed (the last point joins the first), `n` steps round.
 pub fn revolved(section: &[[f64; 2]], n: usize) -> Mesh {

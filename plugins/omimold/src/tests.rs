@@ -537,6 +537,22 @@ fn a_ring_mold_pours_the_tire_and_all_it_fills() {
 }
 
 #[test]
+fn a_ring_mold_checks_its_tire_against_each_pieces_pull() {
+    // The grooves of the tire by numbers face against the base's and the lid's pull at the equator:
+    // a rubber stretches out of them, with a warning; a rigid casting is refused, the split that
+    // frees it named; split into sectors, nothing catches.
+    let mut h = Fake::default();
+    let out = run(&mut h, "ring-mold", json!({"source": "numbers"})).unwrap();
+    let u = &out["undercut_mm2"];
+    assert!(u["base"].as_f64().unwrap() > 1000.0 && u["lid"].as_f64().unwrap() > 1000.0 && u["sectors"] == json!(0.0), "{u}");
+    assert!(texts(&out["warnings"]).iter().any(|w| w.starts_with("the tire faces against the pull of the base")), "{}", out["warnings"]);
+    assert_eq!(refused("ring-mold", json!({"source": "numbers", "material": "smoothcast300"})), "split");
+    let mut h = Fake::default();
+    let out = run(&mut h, "ring-mold", json!({"source": "numbers", "material": "smoothcast300", "split": "3"})).unwrap();
+    assert_eq!(out["undercut_mm2"], json!({"base": 0.0, "sectors": 0.0, "lid": 0.0}));
+}
+
+#[test]
 fn a_ring_mold_refuses_a_tire_it_cannot_cast() {
     assert_eq!(refused("ring-mold", json!({})), "part");
     assert_eq!(refused("ring-mold", json!({"source": "numbers", "bore": 90})), "bore");

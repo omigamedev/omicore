@@ -13,7 +13,7 @@
 //! tread's ribs and lugs on their walls; the core on its end.
 
 use super::{casting, custom_fields, form, mix_reply, note, picked_body, readme, round, round2, short, Ctx, Fit};
-use crate::geom::{air_traps, fill_section, fill_volume, outer_wall, revolved, ring, round_axis, tread_band, Frame};
+use crate::geom::{air_traps, fill_section, fill_volume, outer_wall, revolved, ring, ring_undercuts, round_axis, tread_band, Frame, RingUndercut};
 use crate::materials::{self, Casting, Surface};
 use omicore::kit;
 use omicore::mesh::{add, scale, sub, Mesh};
@@ -279,6 +279,8 @@ pub struct Plan {
     /// tire's own volume, mm³: all of it but where it overlaps the tire, or a rim cast in.
     pub fill: Vec<P>,
     pub fill_volume: f64,
+    /// What faces against each piece's pull on the casting.
+    pub undercut: RingUndercut,
     pub warnings: Vec<String>,
 }
 
@@ -324,21 +326,26 @@ pub fn plan(a: &Asked, m: &Mesh, frame: Frame, ctx: &Ctx, stem: &str) -> Result<
     let key_at = outer + band / 2.0;
     let bottom = round(z0 - a.wall);
     let top = round(z1 + a.wall);
-    // Where it splits: the equator, or round the tread's band.
-    let mut sectors = a.sectors;
-    let split = if sectors == 0 {
-        let mid = round((z0 + z1) / 2.0);
-        (mid, mid)
-    } else {
+    // Where it splits: the equator, or round the tread's band; none for sectors when the tread has
+    // no band to stand round.
+    let split_for = |sectors: u32| -> Option<(f64, f64)> {
+        if sectors == 0 {
+            let mid = round((z0 + z1) / 2.0);
+            return Some((mid, mid));
+        }
         let depth = (0.15 * (outer - inner)).max(1.0);
         match tread_band(m, &frame, [0.0, 0.0], outer, depth) {
-            Some((s0, s1)) if s1 - s0 >= 2.0 => (round(s0.max(z0 + 1.0)), round(s1.min(z1 - 1.0))),
-            _ => {
-                warnings.push("the tread has no band to split into sectors: the mold splits at the equator".into());
-                sectors = 0;
-                let mid = round((z0 + z1) / 2.0);
-                (mid, mid)
-            }
+            Some((s0, s1)) if s1 - s0 >= 2.0 => Some((round(s0.max(z0 + 1.0)), round(s1.min(z1 - 1.0)))),
+            _ => None,
+        }
+    };
+    let mut sectors = a.sectors;
+    let split = match split_for(sectors) {
+        Some(s) => s,
+        None => {
+            warnings.push("the tread has no band to split into sectors: the mold splits at the equator".into());
+            sectors = 0;
+            split_for(0).unwrap_or_default()
         }
     };
     // The pieces, bottom up.
@@ -405,6 +412,25 @@ pub fn plan(a: &Asked, m: &Mesh, frame: Frame, ctx: &Ctx, stem: &str) -> Result<
     // rim's room, not the casting's.
     let from = if a.core == Core::Rim { inner } else { hub };
     let fill_volume = fill_volume(m, &frame, [0.0, 0.0], &fill, from, step / 4.0);
+    // What catches the base and the lid as they pull off along the axis, and the sectors as they
+    // pull outwards: a tread's grooves, or lugs that stop short of the split. A rigid casting
+    // can't come out past them; a rubber stretches out of shallow ones.
+    let caught = |sectors: u32, split: (f64, f64)| ring_undercuts(m, &frame, &fill, from, split, sectors, SECTOR_START);
+    let undercut = caught(sectors, split);
+    if undercut.total() > 1.0 {
+        let frees = [0, 2, 3, 4].into_iter().filter(|n| *n != sectors).find(|n| split_for(*n).is_some_and(|s| caught(*n, s).total() <= 1.0));
+        let fix = match frees {
+            Some(0) => "Split: At the equator frees it".to_string(),
+            Some(n) => format!("Split: {n} sectors frees it"),
+            None => "no split frees it".to_string(),
+        };
+        let which: Vec<String> = [(undercut.base, "the base"), (undercut.sectors, "the sectors"), (undercut.lid, "the lid")].iter().filter(|(area, _)| *area > 1.0).map(|(area, piece)| format!("{piece} ({area:.0} mm²)")).collect();
+        let which = which.join(" and ");
+        if a.material.family.is_rigid() {
+            return Err(Failure::Input("split", format!("leaves the tire facing against the pull of {which}: {}, rigid, can't come out of them. {fix}, or cast a urethane rubber", a.material.name)));
+        }
+        warnings.push(format!("the tire faces against the pull of {which} (grooves, or lugs short of the split): {} stretches out of shallow ones, but tears on deep ones. {fix}", a.material.name));
+    }
     Ok(Plan {
         frame,
         inner,
@@ -434,6 +460,7 @@ pub fn plan(a: &Asked, m: &Mesh, frame: Frame, ctx: &Ctx, stem: &str) -> Result<
         funnel,
         fill,
         fill_volume,
+        undercut,
         warnings,
     })
 }
@@ -723,6 +750,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         "axis": world(plan.frame.w),
         "tire_mm": {"outside": round2(2.0 * plan.outer), "inside": round2(2.0 * plan.inner), "width": round2(plan.z1 - plan.z0)},
         "split": if plan.sectors == 0 { "equator".to_string() } else { format!("{} sectors", plan.sectors) },
+        "undercut_mm2": {"base": round2(plan.undercut.base), "sectors": round2(plan.undercut.sectors), "lid": round2(plan.undercut.lid)},
         "core": match (a.core, plan.core) { (Core::Rim, _) => json!({"rim": rim}), (_, Some(c)) => json!({"diameter_mm": round2(2.0 * c)}), _ => Value::Null },
         "mold_mm": {"diameter": round2(2.0 * plan.r_out), "height": round2(plan.top - plan.bottom)},
         "pieces": built,
@@ -863,6 +891,33 @@ mod tests {
     }
 
     #[test]
+    fn grooves_round_the_tread_catch_a_mold_split_at_the_equator() {
+        // Three V grooves, 1.5 deep and 3 wide: pulled along the axis, the base catches on the
+        // lower flanks of the two in its half, the lid on the upper flanks of the two in its; each
+        // flank is pi (42.5 + 41) 1.5 √2 = 556.5 mm².
+        let m = revolved(&buggy().points(), 96);
+        let p = plan(&asked(0), &m, Frame::Z, &ctx(), "T").unwrap();
+        assert!((p.undercut.base - 1112.7).abs() < 2.0 && (p.undercut.lid - 1112.7).abs() < 2.0 && p.undercut.sectors == 0.0, "{:?}", p.undercut);
+        assert!(p.warnings.iter().any(|w| w.starts_with("the tire faces against the pull of the base (1112 mm²) and the lid (1112 mm²)") && w.ends_with("Split: 2 sectors frees it")), "{:?}", p.warnings);
+        // Sectors pull outwards, off the grooves' flanks, and the base and the lid hold only the
+        // shoulders' edges.
+        for sectors in [2, 3, 4] {
+            let p = plan(&asked(sectors), &m, Frame::Z, &ctx(), "T").unwrap();
+            assert!(p.undercut.total() < 1e-9, "{sectors}: {:?}", p.undercut);
+        }
+        // A slick tire has none.
+        let slick = revolved(&Numbers { grooves: 0, ..buggy() }.points(), 96);
+        assert!(plan(&asked(0), &slick, Frame::Z, &ctx(), "T").unwrap().undercut.total() < 1e-9);
+        // A rigid casting can't come out of the grooves: refused, naming the split that frees it.
+        let rigid = Asked { material: *materials::find("smoothcast300").unwrap(), ..asked(0) };
+        match plan(&rigid, &m, Frame::Z, &ctx(), "T") {
+            Err(Failure::Input("split", why)) => assert!(why.contains("Smooth-Cast 300, rigid") && why.contains("Split: 2 sectors frees it"), "{why}"),
+            other => panic!("{other:?}"),
+        }
+        assert!(plan(&Asked { sectors: 3, ..rigid }, &m, Frame::Z, &ctx(), "T").is_ok());
+    }
+
+    #[test]
     fn a_hollow_tire_is_filled_from_the_core_to_its_outer_wall() {
         // A C section open to the inside, as a tire with an insert's hollow.
         let section = [[28.0, 0.0], [42.0, 0.0], [42.0, 30.0], [28.0, 30.0], [28.0, 28.0], [40.0, 28.0], [40.0, 2.0], [28.0, 2.0]];
@@ -870,6 +925,9 @@ mod tests {
         let p = plan(&asked(0), &m, Frame::Z, &ctx(), "T").unwrap();
         assert!(p.fill.len() >= 4);
         assert!(p.fill.iter().any(|q| q[0] > 40.0));
+        // The hollow's ceiling faces down over the lid's half, and its floor up in the base's, but
+        // both are inside the casting: nothing catches.
+        assert!(p.undercut.total() < 1e-9, "{:?}", p.undercut);
     }
 
     #[test]
