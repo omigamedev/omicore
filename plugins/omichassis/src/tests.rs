@@ -342,6 +342,16 @@ fn ball_joints_refuse_what_cannot_be_printed() {
     assert_eq!(refused("balljoint", json!({"kind": "stud", "ball": "bought"})), "ball");
 }
 
+#[test]
+fn a_link_from_the_scale_is_as_long_as_its_ends_need() {
+    // At 1/24 the scale's 21 mm is shorter than a turnbuckle's two cups on bought balls and their
+    // shanks need, ball to ball: the link from the scale is that long.
+    let (_, out) = built_at(24, "balljoint", json!({"kind": "link", "rod": "turnbuckle", "ball": "bought"}));
+    assert_eq!(num(&out["length_mm"]), 27.0);
+    let (_, out) = built_at(10, "balljoint", json!({"kind": "link", "rod": "turnbuckle", "ball": "bought"}));
+    assert_eq!(num(&out["length_mm"]), 50.0);
+}
+
 // ---- arms ----------------------------------------------------------------------------------------
 
 #[test]

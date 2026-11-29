@@ -54,6 +54,8 @@ cases = [
     ("balljoint-sliding", "balljoint", "A sliding seat and a snap lip of six fingers", {"seat": "sliding", "fingers": 6}, None, faces("Rod end 6 snap M3", "Ball stud 6"), None),
     ("balljoint-link", "balljoint", "A printed link, 50 mm ball to ball, and its two studs", {"kind": "link"}, None, faces("Link 6 x 50", "Ball stud 6"), None),
     ("balljoint-turnbuckle", "balljoint", "Two rod ends on a turnbuckle for bought 4.8 mm pivot balls, shown as references", {"kind": "link", "rod": "turnbuckle", "ball": "bought", "bought_ball": "4.8"}, None, faces("Rod end 4.8 snap M3"), None),
+    ("balljoint-turnbuckle-scale-28", "balljoint", "Two rod ends on a turnbuckle for bought balls in a 1/28 design: 27 mm ball to ball, as long as their ends need, where the scale's is 18",
+     {"kind": "link", "rod": "turnbuckle", "ball": "bought", "bought_ball": "auto"}, "scale-28.sc", {"length_mm": 27.0}),
     ("balljoint-printer-profile", "balljoint", "A printer whose holes come out 0.35 mm small: the seat is drawn 0.15 larger than on a P2S", {}, "printer-profile.sc", faces("Rod end 6 snap M3", "Ball stud 6"), None),
     ("balljoint-refused", "balljoint", "A printed ball under 4.8 mm is refused: its screw has no room", {"diameter": 4}, None, None, "invalid_input"),
     ("arm", "arm", "Defaults: a 70 mm lower A-arm with a ball cup, on a printed 3 mm pin in its mount on the grid", {}, None, faces("Lower arm 70", "Arm mount 30", "Hinge pin 3 x 41.6"), None, True),
