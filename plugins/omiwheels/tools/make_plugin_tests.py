@@ -54,6 +54,8 @@ cases = [
     ("tire-crawler", "tire", "A 1.9 in crawler tire with crawler lugs", {"class": "crawler", "tread": "crawler"}, None, None, None),
     ("tire-beadlock", "tire", "A tire for a beadlock rim: flush with the rim's outer face", {"beadlock": "ring"}, None, None, None),
     ("tire-touring", "tire", "A 26 mm touring tire, slick and solid", {"class": "touring", "tread": "slick", "insert": "solid"}, None, None, None),
+    ("tire-monster-slick", "tire", "A 3.8 in monster tire, slick and hollow: the hollow's corner is cut off a wall inside the tread's 2.74 mm shoulder, which it broke through", {"class": "monster", "tread": "slick"}, None, None, None),
+    ("tire-monster-ribs", "tire", "A ribbed monster tire on a 0.84 mm tread layer: its hollow keeps that wall inside the shoulder", {"class": "monster", "tread": "ribs", "tread_layer": 0.84}, None, None, None),
     ("tire-refused", "tire", "Too few lugs round the tire are refused", {"tread": "blocks", "lugs": 4}, None, None, "invalid_input"),
     ("tire-lugs-without-tread", "tire", "Lugs 3 mm tall given without the tread, which is blocks unless set otherwise: kept", {"lug_height": 3}, None, {"lug_height_mm": 3.0}, None),
     ("hub", "hub", "Defaults: a pinned 12 mm hex hub and its printed pin", {}, None, None, None, True),

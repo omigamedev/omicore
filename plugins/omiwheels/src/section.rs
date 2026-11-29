@@ -222,7 +222,8 @@ pub struct TireSection {
 }
 
 /// The tire's hollow: a floor, an outer wall and a roof that leans in at the slopes' lean, so the
-/// tire prints without support; it is open to the barrel above the outer bead.
+/// tire prints without support; it is open to the barrel above the outer bead. Where the corner of
+/// the floor and the outer wall would come within a wall of the tread's shoulder, it is cut off.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cavity {
     /// The outer bead's wall, where the floor starts.
@@ -231,6 +232,10 @@ pub struct Cavity {
     pub outer: f64,
     /// The floor's height.
     pub floor: f64,
+    /// Where the floor ends: `outer`, or short of it where the corner is cut off. The cut rises
+    /// from there to the outer wall leaning `lean` from the axis, so the insert's face on it looks
+    /// down no steeper than the roof does.
+    pub corner: f64,
     /// The roof's line: it reaches the barrel (`seat`) at height `top` and falls `1 / tan(lean)`
     /// for each mm outwards.
     pub seat: f64,
@@ -244,9 +249,9 @@ impl Cavity {
         self.top - (r - self.seat) / self.lean.tan()
     }
 
-    /// The cavity's section: floor, outer wall, roof, and the outer bead's wall and top; open to
-    /// the barrel between the bead's top and where the roof meets it. A cavity whose roof meets the
-    /// floor before the outer wall ends there, a triangle on the floor.
+    /// The cavity's section: floor, the cut across its corner, outer wall, roof, and the outer
+    /// bead's wall and top; open to the barrel between the bead's top and where the roof meets it.
+    /// A cavity whose roof meets the floor (or the cut) before the outer wall ends there.
     pub fn outline(&self, bead_top: f64) -> Vec<P> {
         let wall_top = self.roof(self.outer);
         let mut pts = vec![[self.inner, bead_top], [self.inner, self.floor]];
@@ -256,12 +261,12 @@ impl Cavity {
             pts.push([self.seat + (self.top - self.floor) * self.lean.tan(), self.floor]);
         }
         pts.extend([[self.seat, self.top], [self.seat, bead_top]]);
-        pts
+        self.cut(pts, 0.0)
     }
 
     /// An insert that fills the cavity, `gap` short of every wall: the part of the cavity outside
     /// the outer bead's wall, so that it stands on a flat floor and its top is the roof's slope.
-    /// None when nothing is left.
+    /// None when nothing is left, or too little of a floor to stand on.
     pub fn insert(&self, gap: f64) -> Option<Vec<P>> {
         let (r0, r1, z0) = (self.inner + gap, self.outer - gap, self.floor + gap);
         // The roof's line moved down so it stands `gap` off the roof, square to it.
@@ -277,7 +282,36 @@ impl Cavity {
             pts.push([r0 + (roof(r0) - z0) * self.lean.tan(), z0]);
         }
         pts.push([r0, roof(r0)]);
-        Some(pts)
+        let pts = self.cut(pts, gap);
+        let foot = pts.iter().filter(|p| (p[1] - z0).abs() < 1e-9).map(|p| p[0]).fold(f64::MIN, f64::max);
+        (foot > r0 + 0.5).then_some(pts)
+    }
+
+    /// The polygon `pts` less what lies past the cut across the corner moved `inset` into the
+    /// cavity, square to it: past r = corner + (z − floor) tan(lean) − inset / cos(lean). As it is
+    /// when the corner is not cut.
+    fn cut(&self, pts: Vec<P>, inset: f64) -> Vec<P> {
+        if self.corner >= self.outer - 1e-9 {
+            return pts;
+        }
+        let t = self.lean.tan();
+        let k = self.corner - self.floor * t - inset / self.lean.cos();
+        // How far inside the cut a point lies, along r.
+        let within = |p: P| k + p[1] * t - p[0];
+        let mut out = Vec::with_capacity(pts.len() + 1);
+        for (i, &a) in pts.iter().enumerate() {
+            let b = pts[(i + 1) % pts.len()];
+            let (da, db) = (within(a), within(b));
+            if da >= 0.0 {
+                out.push(a);
+            }
+            if (da >= 0.0) != (db >= 0.0) {
+                let u = da / (da - db);
+                out.push([a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])]);
+            }
+        }
+        dedup(&mut out);
+        out
     }
 }
 
@@ -345,8 +379,14 @@ impl TireShape {
         let cavity = if self.cavity {
             let inner = t + self.side;
             let outer = band - self.tread_layer - self.roots;
-            let c = Cavity { inner, outer, floor: self.side, seat: s, top: roof_foot[1], lean: sec.lean };
-            if outer <= inner + 1.0 || c.roof(inner) <= bead_top + 0.5 || c.roof(inner) <= c.floor + 1.0 {
+            // The shoulder's chamfer runs r = band − ch + z. The floor ends a wall short of it,
+            // square to it (the thinner of the sidewall and the tread layer, which meet there), and
+            // the corner is cut off from there up to the outer wall: leaning no more than 45°, the
+            // cut only draws away from the chamfer as it rises.
+            let wall = self.side.min(self.tread_layer);
+            let corner = outer.min(band - ch + self.side - std::f64::consts::SQRT_2 * wall);
+            let c = Cavity { inner, outer, floor: self.side, corner, seat: s, top: roof_foot[1], lean: sec.lean };
+            if corner <= inner + 1.0 || c.roof(inner) <= bead_top + 0.5 || c.roof(inner) <= c.floor + 1.0 {
                 return Err(("insert", "leaves no room inside this tire: a larger tire, or a solid one".into()));
             }
             let hollow = c.outline(bead_top);
@@ -719,6 +759,37 @@ mod tests {
         // A tire too small to hollow says so.
         let thin = TireShape { outside: 33.5, band: 32.0, ..shape(true) };
         assert!(thin.section(&s).is_err());
+    }
+
+    #[test]
+    fn a_hollow_tires_corner_is_cut_a_wall_inside_its_shoulder() {
+        // The monster's slick tire: its floor's corner (81.3, 1.26) lay 0.28 mm outside the 2.74
+        // mm shoulder's chamfer, which crosses z = 1.26 at r = 81.02.
+        let c = CLASSES[5];
+        let sec = Section { bead: c.bead, width: c.width, lip: c.lip, lip_t: c.lip_t, channel: c.channel, ridge: c.ridge, beadlock: false, lean: lean_for(46.4) };
+        let monster = TireShape { outside: 82.5, band: 82.5, width: 70.0, below: 10.0, shoulder: 2.74, tread_layer: 1.2, roots: 0.0, side: 1.26, ribs: (0.0, 0), cavity: true, grip: -0.05 };
+        let t = monster.section(&sec).unwrap();
+        let cavity = t.cavity.unwrap();
+        // The floor ends 1.2 (the tread layer, thinner than the sidewall) square to the chamfer:
+        // √2 × 1.2 short of 81.02. The cut rises at 45° from there to the outer wall.
+        let corner = 81.02 - 2f64.sqrt() * 1.2;
+        assert!((cavity.corner - corner).abs() < 1e-9 && cavity.outer == 81.3, "{cavity:?}");
+        let hollow = cavity.outline(sec.marks()[3] + 10.0);
+        assert!(hollow.iter().any(|p| near(p[0], corner) && near(p[1], 1.26)) && hollow.iter().any(|p| near(p[0], 81.3) && near(p[1], 1.26 + 81.3 - corner)), "{hollow:?}");
+        // Every point of the hollow, and of the tire's whole inside, lies at least the wall inside
+        // the chamfer (r − z ≤ 79.76).
+        assert!(hollow.iter().all(|p| p[0] - p[1] <= 79.76 - 2f64.sqrt() * 1.2 + 1e-9), "{hollow:?}");
+        assert_downward_faces_lean_at_most(&t.outline, 45.0);
+        // The insert's corner is cut 0.3 further in, square to the cut: its face there looks down
+        // at 45°, as the roof's does, and it still stands on its floor.
+        let insert = cavity.insert(0.3).unwrap();
+        assert!(insert.iter().all(|p| p[0] - p[1] <= corner - 1.26 - 0.3 * 2f64.sqrt() + 1e-9), "{insert:?}");
+        assert_eq!(insert.iter().filter(|p| near(p[1], 1.26 + 0.3)).count(), 2, "{insert:?}");
+        // A corner a wall from the chamfer already is left as it is: 1.2 + 1 + 1.26 − 1 is more
+        // than √2 × 1.2.
+        let lugged = TireShape { band: 80.5, roots: 1.0, shoulder: 1.0, ..monster };
+        let plain = lugged.section(&sec).unwrap().cavity.unwrap();
+        assert_eq!(plain.corner, plain.outer);
     }
 
     #[test]

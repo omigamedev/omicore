@@ -190,8 +190,10 @@ and repeated round the tire by a circular pattern.
 - **None (solid)**: a solid tire, its core the slicer's infill (8 to 12 % gyroid).
 
 The hollow's roof leans in at 45° so the tire prints, so the hollow is a little smaller than a
-moulded tire's. A small tire has no room for one: left at the default it is printed solid, and the
-reply says so; asked for, the form refuses.
+moulded tire's. Under the tread's shoulder its corner is cut off, so the TPU round the shoulder's
+chamfer is as thick as the thinner of the sidewall and the tread layer. A small tire has no room
+for one: left at the default it is printed solid, and the reply says so; asked for, the form
+refuses.
 
 ## Hubs
 

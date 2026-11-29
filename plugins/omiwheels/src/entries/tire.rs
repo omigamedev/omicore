@@ -264,3 +264,98 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     warn(&mut out, &tp.warnings);
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entries::section_of;
+    use omicore::outline::area;
+    use omicore::settings::Scale;
+
+    /// How far `p` lies from the segment from `a` to `b`.
+    fn to_segment(p: P, a: P, b: P) -> f64 {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let len2 = dx * dx + dy * dy;
+        let t = if len2 > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+        (p[0] - a[0] - t * dx).hypot(p[1] - a[1] - t * dy)
+    }
+
+    /// How far apart two segments are: 0 when they cross.
+    fn apart((a, b): (P, P), (c, d): (P, P)) -> f64 {
+        let turn = |p: P, q: P, r: P| (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+        if turn(a, b, c) * turn(a, b, d) < 0.0 && turn(c, d, a) * turn(c, d, b) < 0.0 {
+            return 0.0;
+        }
+        to_segment(a, c, d).min(to_segment(b, c, d)).min(to_segment(c, a, b)).min(to_segment(d, a, b))
+    }
+
+    /// The edges of a closed polygon.
+    fn edges(o: &[P]) -> Vec<(P, P)> {
+        (0..o.len()).map(|i| (o[i], o[(i + 1) % o.len()])).collect()
+    }
+
+    /// Whether `p` lies inside the closed polygon `o`.
+    fn inside(o: &[P], p: P) -> bool {
+        edges(o).iter().filter(|(a, b)| (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])).count() % 2 == 1
+    }
+
+    /// Every class at its own size (and the scale's at 1/8, 1/10 and 1/24), with every tread on a
+    /// thin, the usual and a thick tread layer, on a plain rim and a beadlock: the tire's section is
+    /// one loop that never crosses itself, its hollow keeps a wall inside the tread's shoulder (the
+    /// thinner of the sidewall and the tread layer), and the printed insert sits in the hollow, the
+    /// print-in-place gap from every wall, every face of it that looks down leaning at most the
+    /// slopes' lean.
+    #[test]
+    fn a_hollow_tire_keeps_a_wall_inside_its_shoulder_in_every_class_and_tread() {
+        let mut hollow = 0;
+        for (key, n) in [("scale", 8.0), ("scale", 10.0), ("scale", 24.0), ("touring", 10.0), ("crawler", 10.0), ("buggy", 10.0), ("truck", 10.0), ("buggy8", 10.0), ("monster", 10.0), ("micro", 10.0)] {
+            for tread in ["slick", "ribs", "blocks", "chevrons", "crawler"] {
+                for tread_layer in [0.84, 1.2, 3.0] {
+                    for beadlock in ["none", "ring"] {
+                        let entry = tire();
+                        let values = json!({"class": key, "tread": tread, "tread_layer": tread_layer, "beadlock": beadlock});
+                        let p = Params::check(&entry, &values).unwrap();
+                        let ctx = Ctx { scale: Scale { n }, ..Ctx::defaults() };
+                        let (class, sec) = section_of(&p, &ctx).unwrap();
+                        let tp = plan(&p, &ctx, &class, &sec).unwrap_or_else(|e| panic!("{values}: {e:?}"));
+                        let o = &tp.section.outline;
+                        let sides = edges(o);
+                        let n_sides = sides.len();
+                        for i in 0..n_sides {
+                            for j in i + 2..n_sides {
+                                if i == 0 && j == n_sides - 1 {
+                                    continue;
+                                }
+                                assert!(apart(sides[i], sides[j]) > 1e-6, "{key} 1/{n} {values}: the section crosses itself at {:?} and {:?}", sides[i], sides[j]);
+                            }
+                        }
+                        let Some(c) = tp.section.cavity else { continue };
+                        hollow += 1;
+                        let sh = &tp.shape;
+                        let shoulder = ([sh.band - sh.shoulder, 0.0], [sh.band, sh.shoulder]);
+                        let wall = sh.side.min(sh.tread_layer);
+                        let cavity = c.outline(sec.marks()[3] + sh.below);
+                        for side in edges(&cavity) {
+                            assert!(apart(side, shoulder) >= wall - 1e-6, "{key} 1/{n} {values}: the hollow's {side:?} is {:.3} mm inside the shoulder, under the {wall} mm wall", apart(side, shoulder));
+                        }
+                        let gap = ctx.printer.gap;
+                        if let Insert::Printed(insert) = &tp.insert {
+                            for &q in insert {
+                                assert!(inside(&cavity, q) && edges(&cavity).iter().all(|&e| to_segment(q, e.0, e.1) >= gap - 1e-6), "{key} 1/{n} {values}: the insert's {q:?} is not {gap} inside the hollow");
+                            }
+                            let ccw = area(insert) > 0.0;
+                            let z0 = insert.iter().map(|q| q[1]).fold(f64::MAX, f64::min);
+                            for (a, b) in edges(insert) {
+                                let (dr, dz) = (b[0] - a[0], b[1] - a[1]);
+                                let down = if ccw { -dr } else { dr } < -1e-9;
+                                let on_bed = (a[1] - z0).abs() < 1e-9 && (b[1] - z0).abs() < 1e-9;
+                                assert!(!down || on_bed || dr.abs().atan2(dz.abs()) <= sec.lean + 1e-9, "{key} 1/{n} {values}: the insert's {a:?} to {b:?} looks down past the lean");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(hollow > 100, "{hollow} hollow tires");
+    }
+}
