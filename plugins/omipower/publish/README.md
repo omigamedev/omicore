@@ -208,8 +208,10 @@ bar of grid holes that the horn screws to, so the servo drives grid parts.
 | Receiver (3-channel) | 37.6 × 22.3 × 13 |
 
 A **tray** is a floor with rails round the pack and slots either side for straps (as many as fit
-along the pack); a **box** has walls to the pack's top and a printed slide lid. The lead notch is
-in the +X end wall or in the side near it. The room round the pack is the printer's loose fit
+along the pack); a **box** has walls to the pack's top and a printed slide lid. The lead notch, 16
+mm wide, is in the +X end wall, leaving a wall's thickness of it either side (so the pack is 20 mm
+wide or more with 2 mm walls), or in the side near the end (a pack 24 mm long or more). The room
+round the pack is the printer's loose fit
 (0.55 mm) unless you set it. The reply of a LiPo tray carries the storage and charging limits:
 store at 3.80 V a cell, charge to 4.20 V at most (4.35 V for HV), in a fireproof container.
 

@@ -751,6 +751,9 @@ fn inputs_are_refused_before_anything_is_built() {
         ("tray", json!({"rail_height": 30}), "rail_height"),
         ("tray", json!({"pack": "esc", "strap_width": 40}), "strap_width"),
         ("tray", json!({"pack": "custom", "pack_length": 20, "pack_width": 15, "pack_height": 10, "lead_notch": "side", "straps": 0}), "lead_notch"),
+        // The 16 mm end notch took the whole end wall of a tray for a pack 12 wide, and its corners.
+        ("tray", json!({"pack": "custom", "pack_length": 60, "pack_width": 12, "pack_height": 10, "straps": 0}), "lead_notch"),
+        ("tray", json!({"pack": "custom", "pack_length": 60, "pack_width": 19, "pack_height": 10, "straps": 0, "style": "box"}), "lead_notch"),
         ("tray", json!({"style": "box", "wall": 1.2}), "style"),
     ] {
         assert_eq!(refused(entry, params.clone()), field, "{entry} {params}");
