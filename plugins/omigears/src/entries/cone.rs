@@ -94,7 +94,8 @@ impl Cone {
     fn of(stem: String, mut bevel: BevelGear, bore: Bore, keys: &BoreKeys, rate: f64, preview: bool, printed: bool) -> Result<Cone, Failure> {
         let points = bevel.auto_points();
         bevel.flank_points = if preview { points.min(PREVIEW_FLANK_POINTS) } else { points };
-        let in_blank = if bore.shape == Shape::Round { 2.0 * bore.reach() } else { 0.0 };
+        // No bore leaves no hole: a bore's reach counts its clearance even when it has no size.
+        let in_blank = if bore.is_some() && bore.shape == Shape::Round { 2.0 * bore.reach() } else { 0.0 };
         let blank = bevel.blank(in_blank).map_err(refuse)?;
         let blank = if printed { blank.printable(BACK_CONE_LEAN) } else { blank };
         bore.check(keys, blank.face_radius)?;
@@ -340,6 +341,19 @@ mod tests {
         assert!(back_cone_lean(&h, "Hypoid pinion z37:11 m2 E8 LH") > 70.0);
         let h = build("hypoid", json!({}));
         assert!(back_cone_lean(&h, "Hypoid gear z37:11 m2 E8 RH") < 20.0);
+    }
+
+    #[test]
+    fn a_cone_gear_without_a_bore_has_no_hole() {
+        // A printed gear's fit gives a bore 0.35 mm of clearance; with no bore there is none, and
+        // the blank turns from the axis. A bore is the blank's inner side, at its drawn size.
+        let inner = |params: Value| {
+            let h = build("bevel", params);
+            let blank = h.sketch("Bevel gear z20:20 m2 blank").unwrap();
+            blank.iter().filter_map(|p| if let Piece::Line(v) = p { Some(v[0][0].min(v[v.len() - 1][0])) } else { None }).fold(f64::MAX, f64::min)
+        };
+        assert_eq!(inner(json!({"mate": false})), 0.0);
+        assert!((inner(json!({"mate": false, "bore": 6})) - 3.175).abs() < 1e-6);
     }
 
     #[test]
