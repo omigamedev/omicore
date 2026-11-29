@@ -106,11 +106,10 @@ sheets, the exporter writes them, and the parts on them nowhere else, so nothing
 Each sheet is one group in the LightBurn project, holding its outline, margin and label on the
 notes layer T1 and each part's group, rather than a layer of its own: a LightBurn layer is one
 cut setting, so the parts' cuts, scores and engraving stay on their roles' layers. Click a sheet
-to select it whole, and cut it alone with the Laser window's **Cut Selected Graphics** (with
-**Use Selection Origin**, from the corner of its outline). The sheets lie side by side rather
-than on top of each other, so every one shows. In the SVG each sheet is a group too (`<g>`, its
-title the sheet's name), side by side as in the project; it has no outlines, as it has no notes.
-The notes list the sheets and the parts on each.
+to select it whole, and cut it alone with the Laser window's **Cut Selected Graphics**. The
+sheets lie side by side rather than on top of each other, so every one shows. In the SVG each
+sheet is a group too (`<g>`, its title the sheet's name), side by side as in the project; it has
+no outlines, as it has no notes. The notes list the sheets and the parts on each.
 
 A part on a sheet that stands on its edge or lies face down there is left out, and a sheet that
 lies nowhere flat and face up (in **Where the design lays them**) is left out with its parts:
