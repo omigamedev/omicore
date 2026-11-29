@@ -26,6 +26,10 @@ folder is left as it was and the script exits non-zero; so does a case named on 
 that the list does not have. Then each case's file is replaced in one step, and, when every case
 is written, the files of cases no longer listed go last.
 
+`make_plugin_tests.py --into <folder> [case ...]` writes into that folder instead of the plugin's
+plugin-tests/, making there the designs the cases need: to see what would change (diff -r) and
+leave the cases as they are.
+
 write's `faces`, a function from a case's reply to the bodies it should have laid on a print face
 (OmiWheels: its `bodies`), makes every case expect its reply's `print_faces` too: the run stops
 when SolidCraft laid any other, and from then on a face SolidCraft refuses (the part keeps none and
@@ -101,6 +105,22 @@ def body(b):
     if "bbox" in b:
         out["bbox"] = box(b["bbox"])
     return out
+
+
+def options(args):
+    """The case names a make_plugin_tests.py command line gives, and its --into folder (or None)."""
+    names, into, args = [], None, list(args)
+    while args:
+        arg = args.pop(0)
+        if arg == "--into":
+            if not args:
+                sys.exit("plugin_tests.py: --into needs a folder")
+            into = Path(args.pop(0)).resolve()
+        elif arg.startswith("-"):
+            sys.exit(f"plugin_tests.py: no option {arg}; make_plugin_tests.py takes [--into <folder>] [case ...]")
+        else:
+            names.append(arg)
+    return names, into
 
 
 def design_text(path):
@@ -267,8 +287,12 @@ class PluginTests:
         step; writing them all, the case files no longer listed are removed last. With `faces` (a
         function from a reply to the bodies it should have laid on a print face), every case run
         expects its reply's `print_faces` as well, and one whose reply lays others is not written.
-        Closes when done."""
+        `only` may give `--into <folder>`: the folder written instead of the tests folder. Closes
+        when done."""
         try:
+            only, into = options(only)
+            if into:
+                self.tests = into
             cases = [Case(*fields) for fields in cases]
             names = [c.name for c in cases]
             twice = sorted({n for n in names if names.count(n) > 1})
