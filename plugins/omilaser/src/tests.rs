@@ -64,7 +64,7 @@ fn the_manifest_is_written_from_the_entries() {
     let text = plugin_json();
     let m: Value = serde_json::from_str(&text).unwrap();
     let names: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["laser", "plate", "box"]);
+    assert_eq!(names, ["laser", "plate", "box", "gear-plate", "engrave-jig", "layout"]);
     assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
     assert_eq!((&m["id"], &m["name"], &m["version"]), (&json!("omilaser"), &json!("OmiLaser"), &json!("0.51.0")));
     assert_eq!(m["min_host_version"], json!("0.51.0"));
@@ -73,7 +73,7 @@ fn the_manifest_is_written_from_the_entries() {
     let mut sorted = COMMANDS.to_vec();
     sorted.sort_unstable();
     assert_eq!(sorted, COMMANDS, "the commands are listed sorted");
-    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Laser", "icon": "icons/laser-group.svg", "entries": ["laser", "plate", "box"]}]));
+    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Laser", "icon": "icons/laser-group.svg", "entries": ["laser", "plate", "box", "gear-plate", "engrave-jig", "layout"]}]));
     // The laser's form asks the dialog hook for the design's profile.
     assert!(m["capabilities"].as_array().unwrap().contains(&json!("dialog@0.1")));
     assert_eq!(m["runtime"]["entries"][0]["dialog_hook"], json!(true));
@@ -113,17 +113,20 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
     }
     // The choices of shapes are shown: the test pieces, the plates, the templates, the joints and
     // the lids.
-    for (entry, key) in [("laser", "piece"), ("plate", "kind"), ("plate", "trace"), ("box", "style"), ("box", "lid")] {
+    for (entry, key) in [("laser", "piece"), ("plate", "kind"), ("plate", "trace"), ("box", "style"), ("box", "lid"), ("gear-plate", "kind"), ("gear-plate", "style"), ("engrave-jig", "artwork"), ("engrave-jig", "registration")] {
         let e = entries::find(entry).unwrap();
         let schema::Ty::Choice { options, .. } = &e.field(key).unwrap().ty else { panic!("{entry}.{key}") };
         assert!(options.iter().all(|o| o.image.is_some()), "{entry}.{key}");
     }
     assert!(named.len() <= 256, "{} pictures", named.len());
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pictures");
+    // omicore's shared fields' pictures (the bore's shapes) are omicore's: build.sh copies them.
+    let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/omicore/pictures");
     for path in &named {
         let name = path.strip_prefix("pictures/").unwrap_or_else(|| panic!("{path} is not under pictures/"));
         assert!(name.ends_with(".png") && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)), "{path}");
-        let bytes = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{path}: {e} (tools/make_pictures.py draws it)"));
+        let found = if dir.join(name).is_file() { dir.join(name) } else { core.join(name) };
+        let bytes = std::fs::read(found).unwrap_or_else(|e| panic!("{path}: {e} (tools/make_pictures.py draws it)"));
         assert!(bytes.len() <= 512 * 1024, "{path} is {} bytes", bytes.len());
         assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "{path} is not a PNG");
         let side = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
@@ -169,7 +172,7 @@ fn every_help_link_opens_a_section_of_the_readme() {
             }
         }
     }
-    assert_eq!(linked.len(), 13, "{linked:?}");
+    assert_eq!(linked.len(), 20, "{linked:?}");
 }
 
 /// Every role sketch a run made, read back: (part, role, as drawn, its own settings).

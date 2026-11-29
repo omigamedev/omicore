@@ -423,6 +423,9 @@ def pictures():
         out[f"box-{k}"] = card(style(k), title)
     for k, title in (("open", "No lid"), ("closed", "Closed top"), ("lift", "Lift-off lid"), ("slide", "Sliding lid"), ("hinge", "Living-hinge lid")):
         out[f"lid-{k}"] = card(lid(k), title)
+    # Gear plate's and Engrave jig's choices, drawn with these helpers.
+    import gear_jig_pictures
+    out.update(gear_jig_pictures.pictures(sys.modules[__name__]))
     return out
 
 

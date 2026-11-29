@@ -1,7 +1,10 @@
 //! OmiLaser's commands: each entry's form, and how it builds what the form asks for.
 
 pub mod boxes;
+pub mod engrave_jig;
+pub mod gear_plate;
 pub mod laser;
+pub mod layout;
 pub mod plate;
 
 use omicore::laser::{self as lz, font, Profile, Sheet};
@@ -12,7 +15,7 @@ use serde_json::{json, Value};
 
 /// Every entry, in the Laser menu's order.
 pub fn all() -> Vec<Entry> {
-    vec![laser::entry(), plate::entry(), boxes::entry()]
+    vec![laser::entry(), plate::entry(), boxes::entry(), gear_plate::entry(), engrave_jig::entry(), layout::entry()]
 }
 
 pub fn find(name: &str) -> Option<Entry> {
@@ -28,6 +31,9 @@ pub fn execute(host: &mut dyn Host, entry: &str, params: &Value) -> Result<Value
         "laser" => laser::build(host, &p),
         "plate" => plate::build(host, &p),
         "box" => boxes::build(host, &p),
+        "gear-plate" => gear_plate::build(host, &p),
+        "engrave-jig" => engrave_jig::build(host, &p),
+        "layout" => layout::build(host, &p),
         _ => Err(Failure::Input("entry", format!("OmiLaser has no entry `{entry}`"))),
     }
 }
@@ -61,6 +67,13 @@ pub(crate) mod readme {
     pub const LIDS: &str = section!("lids");
     pub const FITS: &str = section!("holes-and-fits");
     pub const LABELS: &str = section!("labels");
+    pub const GEARS: &str = section!("gears-from-sheet");
+    pub const STACKS: &str = section!("laminated-and-stepped-gears");
+    pub const GEAR_FITS: &str = section!("bores-and-pins");
+    pub const JIG: &str = section!("engraving-jigs");
+    pub const ARTWORK: &str = section!("the-artwork");
+    pub const REGISTRATION: &str = section!("registration");
+    pub const LAYOUT: &str = section!("laying-parts-out-on-a-sheet");
 }
 
 /// An entry of the Laser group, its icon named after it.
@@ -68,6 +81,9 @@ pub(crate) fn form(name: &'static str, title: &'static str, ribbon: &'static str
     let icon = match name {
         "laser" => "icons/laser.svg",
         "plate" => "icons/plate.svg",
+        "gear-plate" => "icons/gear-plate.svg",
+        "engrave-jig" => "icons/engrave-jig.svg",
+        "layout" => "icons/layout.svg",
         _ => "icons/box.svg",
     };
     Entry { name, title, ribbon, group: "Laser", icon, job: false, read: false, hook, fields }

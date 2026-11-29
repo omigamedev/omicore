@@ -66,6 +66,11 @@ wasm-tools validate "$STAGE/$ID.wasm"
 cp LICENSE "$STAGE/"
 "$PY" tools/third_party_licenses.py "$PLUGIN" "$STAGE/plugin.json" > "$STAGE/THIRD-PARTY-LICENSES.txt"
 cp "plugins/$PLUGIN"/icons/*.svg "$STAGE/icons/"
+# Files a plugin ships for the user to pick elsewhere: OmiLaser's DXF profile for LightBurn.
+if [ -d "plugins/$PLUGIN/dxf" ]; then
+    mkdir -p "$STAGE/dxf"
+    cp "plugins/$PLUGIN"/dxf/*.json "$STAGE/dxf/"
+fi
 # The pictures the forms show beside a choice's options (x-solidcraft-image), exactly those the
 # manifest names: the plugin's own, or those of omicore's shared fields.
 "$PY" - "$STAGE" "plugins/$PLUGIN" crates/omicore <<'PY'

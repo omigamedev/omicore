@@ -59,8 +59,33 @@ pub fn pieces(inspected: &Value) -> Outline {
 }
 
 /// The box round what `pieces` draw: its lower left and upper right corners; `None` for nothing.
+/// Lines, arcs and circles to their exact ends and extremes, so a part's box is never short.
 pub fn reach(pieces: &[Piece]) -> Option<(P, P)> {
-    let pts: Vec<P> = pieces.iter().flat_map(|p| p.sample(0.02)).collect();
+    use std::f64::consts::{FRAC_PI_2, TAU};
+    let mut pts: Vec<P> = Vec::new();
+    for piece in pieces {
+        match piece {
+            Piece::Circle { c, r } => pts.extend([[c[0] - r, c[1] - r], [c[0] + r, c[1] + r]]),
+            Piece::Arc { c, a, b } => {
+                pts.extend([*a, *b]);
+                let r = (a[0] - c[0]).hypot(a[1] - c[1]);
+                let from = (a[1] - c[1]).atan2(a[0] - c[0]);
+                let mut sweep = ((b[1] - c[1]).atan2(b[0] - c[0]) - from).rem_euclid(TAU);
+                if sweep < 1e-12 {
+                    sweep = TAU;
+                }
+                // The arc's points furthest along ±x and ±y, where it passes them.
+                for k in 0..4 {
+                    let t = f64::from(k) * FRAC_PI_2;
+                    if (t - from).rem_euclid(TAU) <= sweep {
+                        pts.push([c[0] + r * t.cos(), c[1] + r * t.sin()]);
+                    }
+                }
+            }
+            Piece::Line(v) => pts.extend(v.iter().copied()),
+            other => pts.extend(other.sample(0.02)),
+        }
+    }
     if pts.is_empty() {
         return None;
     }
@@ -84,9 +109,9 @@ mod tests {
         let p = pieces(&reply);
         assert_eq!(p.len(), 4, "construction curves are left out");
         assert!(matches!(p[1], Piece::Arc { c: [10.0, 5.0], .. }));
-        // The arc bulges to x = 15, the spline to about x = -2.
+        // The arc bulges to x = 15 exactly, the spline to about x = -2.
         let (lo, hi) = reach(&p).unwrap();
-        assert!((hi[0] - 15.0).abs() < 1e-6 && (hi[1] - 10.0).abs() < 1e-9, "{hi:?}");
+        assert!((hi[0] - 15.0).abs() < 1e-12 && (hi[1] - 10.0).abs() < 1e-9, "{hi:?}");
         assert!(lo[0] < -1.9 && lo[0] > -2.3 && lo[1].abs() < 1e-9, "{lo:?}");
         assert!(reach(&[]).is_none());
     }
