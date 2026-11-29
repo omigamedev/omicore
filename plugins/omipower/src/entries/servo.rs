@@ -117,6 +117,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if show {
         stems.push(reference_name(&servo));
     }
+    let plate = if horn == "adaptor" { Some(horn_plate(p.num("horn_radius"), grid, s.scale, printer)?) } else { None };
     let (mut run, preview) = super::start(host, &stems)?;
     let (_, name) = run.part(&stem)?;
     let mut out = json!({"servo": servo.name, "style": style, "fixing": if pins { "printed pins" } else { "the servo's screws" }});
@@ -134,7 +135,9 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             horn_index = Some(printed_horn(&mut run, horn_stem.as_deref().unwrap_or("Servo horn"), &spline, p.num("spline_fit"), arm, hub, printer, preview, output, &mut out)?);
         }
         "adaptor" => {
-            adaptor(&mut run, horn_stem.as_deref().unwrap_or("Servo horn plate"), p.num("horn_radius"), grid, s.scale, printer, preview, output, &mut out)?;
+            if let Some(plate) = &plate {
+                adaptor(&mut run, horn_stem.as_deref().unwrap_or("Servo horn plate"), plate, printer, preview, output, &mut out)?;
+            }
         }
         _ => {}
     }
@@ -284,27 +287,44 @@ fn printed_horn(run: &mut Run, stem: &str, spline: &Spline, fit: f64, arm: f64, 
     Ok(index)
 }
 
-/// A plate for a bought horn: a bar of the grid's holes along X, two holes for screws into the
-/// horn's arm `radius` from its axis, and a hole over the horn's screw. Placed over the output.
-#[allow(clippy::too_many_arguments)]
-fn adaptor(run: &mut Run, stem: &str, radius: f64, grid: Option<Grid>, scale: Scale, printer: &Printer, preview: bool, output: [f64; 3], out: &mut Value) -> Result<(), Failure> {
+/// A plate for a bought horn, worked out: a bar of the grid's holes along X, two holes for screws
+/// into the horn's arm, and a hole over the horn's screw.
+struct HornPlate {
+    pieces: Vec<Piece>,
+    length: f64,
+    width: f64,
+    radius: f64,
+    grid_holes: usize,
+    /// Where it prints from: deep in its flat bottom, clear of its holes and its chamfer.
+    face: [f64; 3],
+}
+
+/// The plate for a bought horn whose holes are `radius` from its axis, or why it cannot print.
+fn horn_plate(radius: f64, grid: Option<Grid>, scale: Scale, printer: &Printer) -> Result<HornPlate, Failure> {
     let g = grid.unwrap_or_else(|| Grid::omi(scale));
     let hole = g.drawn(printer.hole_comp);
-    let thick = 3.0;
     let length = g.whole(2.0 * radius + 2.0 * g.pitch);
     let width = hole + 4.0;
-    let (index, name) = run.part(stem)?;
     let mut pieces = crate::shapes::rounded([-length / 2.0, -width / 2.0], [length / 2.0, width / 2.0], width / 2.0);
     let screw = (2.4 + printer.hole_comp) / 2.0;
-    pieces.extend([circle([-radius, 0.0], screw), circle([radius, 0.0], screw), circle([0.0, 0.0], 3.0)]);
+    let mut holes = vec![circle([-radius, 0.0], screw), circle([radius, 0.0], screw), circle([0.0, 0.0], 3.0)];
     let grid_holes: Vec<f64> = g.row(g.fits(length, hole / 2.0 + 1.5)).into_iter().filter(|x| (x.abs() - radius).abs() > hole / 2.0 + screw + 0.8 && x.abs() > 3.0 + hole / 2.0 + 0.8).collect();
-    pieces.extend(grid_holes.iter().map(|&x| circle([x, 0.0], hole / 2.0)));
-    extrude(run, &name, "bar", Plane::Across(0.0), &pieces, 0.0, thick, Op::New)?;
-    let face = [(radius + grid_holes.iter().map(|x| x.abs()).filter(|&x| x > radius).fold(length / 2.0, f64::min)) / 2.0, 0.0, 0.0];
-    finish_part(run, &name, &[[0.0, -width / 2.0, 0.0]], face, printer, preview)?;
+    holes.extend(grid_holes.iter().map(|&x| circle([x, 0.0], hole / 2.0)));
+    let bed = super::bed_face([length / 2.0, width / 2.0], width / 2.0, printer, &holes);
+    let face = super::face_point(&bed, length / 2.0).ok_or_else(|| Failure::Input("horn_radius", format!("leaves the horn plate no flat face to print on between its {} holes", holes.len())))?;
+    pieces.extend(holes);
+    Ok(HornPlate { pieces, length, width, radius, grid_holes: grid_holes.len(), face })
+}
+
+/// Builds the plate for a bought horn, placed over the output.
+fn adaptor(run: &mut Run, stem: &str, plate: &HornPlate, printer: &Printer, preview: bool, output: [f64; 3], out: &mut Value) -> Result<(), Failure> {
+    let thick = 3.0;
+    let (index, name) = run.part(stem)?;
+    extrude(run, &name, "bar", Plane::Across(0.0), &plate.pieces, 0.0, thick, Op::New)?;
+    finish_part(run, &name, &[[0.0, -plate.width / 2.0, 0.0]], plate.face, printer, preview)?;
     // Over the bought horn, about 2.5 thick on the output.
     run.place(index, Place::shift([output[0], output[1], output[2] + 2.5]));
-    out["horn_plate"] = json!({"length_mm": round(length), "screws_at_mm": radius, "grid_holes": grid_holes.len()});
+    out["horn_plate"] = json!({"length_mm": round(plate.length), "screws_at_mm": plate.radius, "grid_holes": plate.grid_holes});
     Ok(())
 }
 

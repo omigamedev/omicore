@@ -11,7 +11,7 @@
 //! its walls wrap over the cells no steeper than the printer's overhang limit.
 
 use super::{
-    end_flanges, extrude, finish_part, floor_field, grid_field, mm, note, readme, round, settings, strap_places, strap_slots, wall_field, xz, yz, Base, Lid, Op,
+    bed_face, end_flanges, extrude, face_point, finish_part, floor_field, grid_field, mm, note, readme, round, settings, strap_places, strap_slots, wall_field, xz, yz, Base, Lid, Op,
 };
 use crate::cells::{self, Cell, Chemistry, Contact, Form, Travel, PRELOAD};
 use crate::grid::Grid;
@@ -237,9 +237,8 @@ struct Holder {
     slot: f64,
     contact: Contact,
     travel: Travel,
-    /// The interior length between the end faces, and the end walls' thickness.
+    /// The interior length between the end faces.
     length: f64,
-    end: f64,
     lips: f64,
     top: f64,
     lid: Option<Lid>,
@@ -410,7 +409,6 @@ impl Holder {
             contact,
             travel,
             length,
-            end,
             lips,
             top,
             lid,
@@ -460,10 +458,11 @@ impl Holder {
         if self.lid.is_some() {
             stems.push(lid_stem.clone());
         }
+        let face = face_point(&self.bed(printer), self.base.as_ref().map_or(self.outside[0] / 2.0, |b| b.half[0])).ok_or_else(|| Failure::Input("wall", "leaves the holder's base no flat face to print on".into()))?;
         let (mut run, preview) = super::start(host, &stems)?;
         run.progress(0.1, "holder");
         let (_, name) = run.part(&stem)?;
-        self.draw(&mut run, &name, printer, preview)?;
+        self.draw(&mut run, &name, printer, preview, face)?;
         let body = run.body();
         let mut lid_index = None;
         if let Some(lid) = &self.lid {
@@ -482,8 +481,62 @@ impl Holder {
         Ok(out)
     }
 
-    /// Draws the holder in the part being built.
-    fn draw(&self, run: &mut Run, name: &str, printer: &Printer, preview: bool) -> Result<(), Failure> {
+    /// The printed springs: at each − end with one, a cavity through the floor and the flexure in
+    /// it, seen from above.
+    fn springs(&self, printer: &Printer) -> (Vec<Piece>, Vec<Piece>) {
+        let (mut cavities, mut springs) = (Vec::new(), Vec::new());
+        let Some(f) = self.flex else { return (cavities, springs) };
+        for i in 0..self.rows {
+            for end in [End::A, End::B] {
+                if !self.flexure_at(i, end) {
+                    continue;
+                }
+                let y = self.row_y(i);
+                let cavity = rect([self.face(End::A), y - self.r], [self.face(End::A) + f.free + printer.gap, y + self.r]);
+                let spring = polygon(&flexure(&f, self.r - printer.gap, self.face(End::A), y));
+                match end {
+                    End::A => {
+                        cavities.push(cavity);
+                        springs.push(spring);
+                    }
+                    End::B => {
+                        cavities.extend(crate::shapes::mirror_x(&[cavity], 0.0));
+                        springs.extend(crate::shapes::mirror_x(&[spring], 0.0));
+                    }
+                }
+            }
+        }
+        (cavities, springs)
+    }
+
+    /// The slots the end contacts' wires leave by down through the floor, when they do.
+    fn floor_exits(&self) -> Vec<Piece> {
+        if self.exit != Exit::Bottom {
+            return Vec::new();
+        }
+        let terminals = groups(self.series, self.parallel, self.inline).into_iter().filter(|g| g.terminal.is_some() && !self.flexure_at(g.rows.0, g.end));
+        terminals
+            .map(|g| {
+                let into = if g.end == End::A { -1.0 } else { 1.0 };
+                centred([self.face(g.end) + into * self.slot / 2.0, self.row_y(g.rows.0)], [self.slot + 0.4, 3.2])
+            })
+            .collect()
+    }
+
+    /// The flat face the holder prints on: its base plate's, or its body's, less the chamfer round
+    /// it and what is cut through the floor (the plate's holes and slots, the printed springs'
+    /// cavities, the wires' slots).
+    fn bed(&self, printer: &Printer) -> crate::outline::Outline {
+        let mut through = self.springs(printer).0;
+        through.extend(self.floor_exits());
+        match &self.base {
+            Some(base) => base.bed(printer, &through),
+            None => bed_face([self.outside[0] / 2.0, self.outside[1] / 2.0], self.wall.min(2.0), printer, &through),
+        }
+    }
+
+    /// Draws the holder in the part being built, its print face marked at `face`.
+    fn draw(&self, run: &mut Run, name: &str, printer: &Printer, preview: bool, face: [f64; 3]) -> Result<(), Failure> {
         let [ox, oy] = self.outside;
         let corner = self.wall.min(2.0);
         extrude(run, name, "body", Plane::Across(0.0), &rounded([-ox / 2.0, -oy / 2.0], [ox / 2.0, oy / 2.0], corner), 0.0, self.top, Op::New)?;
@@ -495,28 +548,7 @@ impl Holder {
         extrude(run, name, "cradles", yz(), &cradles, self.face(End::A), self.length, Op::Cut)?;
         // The printed springs: a cavity through the floor at each − end, and the flexure in it.
         if let Some(f) = self.flex {
-            let mut cavities = Vec::new();
-            let mut springs = Vec::new();
-            for i in 0..self.rows {
-                for end in [End::A, End::B] {
-                    if !self.flexure_at(i, end) {
-                        continue;
-                    }
-                    let y = self.row_y(i);
-                    let cavity = rect([self.face(End::A), y - self.r], [self.face(End::A) + f.free + printer.gap, y + self.r]);
-                    let spring = polygon(&flexure(&f, self.r - printer.gap, self.face(End::A), y));
-                    match end {
-                        End::A => {
-                            cavities.push(cavity);
-                            springs.push(spring);
-                        }
-                        End::B => {
-                            cavities.extend(crate::shapes::mirror_x(&[cavity], 0.0));
-                            springs.extend(crate::shapes::mirror_x(&[spring], 0.0));
-                        }
-                    }
-                }
-            }
+            let (cavities, springs) = self.springs(printer);
             extrude(run, name, "spring cavities", Plane::Across(-0.5), &cavities, 0.0, self.top + 1.5, Op::Cut)?;
             extrude(run, name, "printed springs", Plane::Across(0.0), &springs, 0.0, f.height.min(self.top), Op::Join)?;
         }
@@ -528,9 +560,7 @@ impl Holder {
             lid.cut(run, name, self.top)?;
         }
         let half_y = self.base.as_ref().map_or(oy / 2.0, |b| b.half[1]);
-        // Under the +X end wall, behind its slots: solid whatever the holes.
-        let at = [ox / 2.0 - self.end / 2.0 + self.slot / 2.0, 0.0, 0.0];
-        finish_part(run, name, &[[0.0, -half_y, 0.0]], at, printer, preview)
+        finish_part(run, name, &[[0.0, -half_y, 0.0]], face, printer, preview)
     }
 
     /// The slots of every contact plate seen from above: in the end walls, and in the flexures'
@@ -598,18 +628,8 @@ impl Holder {
                 }
             }
             Exit::Bottom => {
-                let mut slots = Vec::new();
-                for g in &terminals {
-                    let row = g.rows.0;
-                    if self.flexure_at(row, g.end) {
-                        continue;
-                    }
-                    let into = if g.end == End::A { -1.0 } else { 1.0 };
-                    let x = self.face(g.end) + into * self.slot / 2.0;
-                    slots.push(centred([x, self.row_y(row)], [self.slot + 0.4, 3.2]));
-                }
                 let foot = self.zc - self.plate[1] / 2.0;
-                extrude(run, name, "wire exits", Plane::Across(-0.5), &slots, 0.0, foot + 0.55, Op::Cut)?;
+                extrude(run, name, "wire exits", Plane::Across(-0.5), &self.floor_exits(), 0.0, foot + 0.55, Op::Cut)?;
             }
         }
         Ok(())
@@ -822,9 +842,15 @@ fn nine_volt(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Resul
     if lid.is_some() {
         stems.push(lid_stem.clone());
     }
+    let [ox, oy] = outside;
+    // It prints on its base: well inside the walls, clear of the chamfer and the plate's holes.
+    let bed = match &base {
+        Some(b) => b.bed(printer, &[]),
+        None => bed_face([ox / 2.0, oy / 2.0], wall.min(2.0), printer, &[]),
+    };
+    let face = face_point(&bed, base.as_ref().map_or(ox / 2.0, |b| b.half[0])).ok_or_else(|| Failure::Input("wall", "leaves the holder's base no flat face to print on".into()))?;
     let (mut run, preview) = super::start(host, &stems)?;
     let (_, name) = run.part(&stem)?;
-    let [ox, oy] = outside;
     extrude(&mut run, &name, "body", Plane::Across(0.0), &rounded([-ox / 2.0, -oy / 2.0], [ox / 2.0, oy / 2.0], wall.min(2.0)), 0.0, top, Op::New)?;
     if let Some(base) = &base {
         extrude(&mut run, &name, "base", Plane::Across(0.0), &base.outline(), 0.0, base_thickness(top), Op::Join)?;
@@ -839,8 +865,7 @@ fn nine_volt(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Resul
         lid.cut(&mut run, &name, top)?;
     }
     let half_y = base.as_ref().map_or(oy / 2.0, |b| b.half[1]);
-    // The print face, under the middle of the −X end wall: clear of the rounded corners' chamfer.
-    finish_part(&mut run, &name, &[[0.0, -half_y, 0.0]], [-ox / 2.0 + wall / 2.0, 0.0, 0.0], printer, preview)?;
+    finish_part(&mut run, &name, &[[0.0, -half_y, 0.0]], face, printer, preview)?;
     let body = run.body();
     let mut lid_index = None;
     if let Some(lid) = &lid {
@@ -903,23 +928,29 @@ fn coin(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Result<Val
     let base = base_plate(outside, grid, false, 0.0);
     let what = if parallel > 1 { format!("{series}S{parallel}P CR2032") } else { format!("{series}xCR2032") };
     let stem = format!("Battery holder {what}");
+    let [ox, oy] = outside;
+    // Under each stack a hole to push it out by and a slot for the bottom plate's tab.
+    let under: Vec<Piece> = ys.iter().flat_map(|&y| [circle([0.0, y], (0.35 * r).min(4.0)), centred([-r + 1.0 + slot, y], [slot + 0.4, 3.2])]).collect();
+    // It prints on its base: well inside the walls, clear of the chamfer and of those holes.
+    let bed = match &base {
+        Some(b) => b.bed(printer, &under),
+        None => bed_face([ox / 2.0, oy / 2.0], r, printer, &under),
+    };
+    let face = face_point(&bed, base.as_ref().map_or(ox / 2.0, |b| b.half[0])).ok_or_else(|| Failure::Input("wall", "leaves the holder's base no flat face to print on".into()))?;
     let (mut run, preview) = super::start(host, std::slice::from_ref(&stem))?;
     let (_, name) = run.part(&stem)?;
-    let [ox, oy] = outside;
     extrude(&mut run, &name, "body", Plane::Across(0.0), &rounded([-ox / 2.0, -oy / 2.0], [ox / 2.0, oy / 2.0], r), 0.0, top, Op::New)?;
     if let Some(base) = &base {
         extrude(&mut run, &name, "base", Plane::Across(0.0), &base.outline(), 0.0, base_thickness(top), Op::Join)?;
     }
     let pockets: Vec<Piece> = ys.iter().map(|&y| circle([0.0, y], r)).collect();
     extrude(&mut run, &name, "pockets", Plane::Across(floor), &pockets, 0.0, top + 1.0 - floor, Op::Cut)?;
-    // The strip's slots through the rim at ±X, and under each stack a hole to push it out by and a
-    // slot for the bottom plate's tab.
+    // The strip's slots through the rim at ±X, and the holes under each stack.
     let strips: Vec<Piece> = ys.iter().flat_map(|&y| [rect([r - 0.5, y - (w + 0.2) / 2.0], [ox / 2.0 + 0.5, y + (w + 0.2) / 2.0]), rect([-ox / 2.0 - 0.5, y - (w + 0.2) / 2.0], [-r + 0.5, y + (w + 0.2) / 2.0])]).collect();
     extrude(&mut run, &name, "strip slots", Plane::Across(ends), &strips, 0.0, top + 1.0 - ends, Op::Cut)?;
-    let under: Vec<Piece> = ys.iter().flat_map(|&y| [circle([0.0, y], (0.35 * r).min(4.0)), centred([-r + 1.0 + slot, y], [slot + 0.4, 3.2])]).collect();
     extrude(&mut run, &name, "push holes", Plane::Across(-0.5), &under, 0.0, floor + 1.0, Op::Cut)?;
     let half_y = base.as_ref().map_or(oy / 2.0, |b| b.half[1]);
-    finish_part(&mut run, &name, &[[0.0, -half_y, 0.0]], [ox / 2.0 - wall / 2.0, 0.0, 0.0], printer, preview)?;
+    finish_part(&mut run, &name, &[[0.0, -half_y, 0.0]], face, printer, preview)?;
     let body = run.body();
     let mut out = json!({
         "cell": cell.name,

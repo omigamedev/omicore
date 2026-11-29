@@ -174,6 +174,24 @@ pub(crate) fn bed_chamfer(printer: &Printer) -> f64 {
     (2.0 * printer.elephant_foot).clamp(0.3, 0.6)
 }
 
+/// The flat face a part prints on, as omicore's `kit::print_point` takes it: its footprint on the
+/// bed, from −`half` to `half` with its corners rounded to `corner`, drawn in by the chamfer
+/// [`finish_part`] cuts round its bed edge ([`bed_chamfer`]), less `holes`, what is cut through
+/// the bed.
+pub(crate) fn bed_face(half: [f64; 2], corner: f64, printer: &Printer, holes: &[Piece]) -> Outline {
+    let ce = bed_chamfer(printer);
+    let mut face = rounded([-half[0] + ce, -half[1] + ce], [half[0] - ce, half[1] - ce], (corner - ce).max(0.0));
+    face.extend(holes.iter().cloned());
+    face
+}
+
+/// Where a part marks its print face: the deepest point of its flat face `face` ([`bed_face`])
+/// along X through its middle, from −`half_x` to `half_x`, well inside its walls, clear of the
+/// chamfer and of every hole. None when the face has no such point.
+pub(crate) fn face_point(face: &[Piece], half_x: f64) -> Option<[f64; 3]> {
+    crate::kit::print_point(face, [-half_x, 0.0], [half_x, 0.0]).map(|(p, _)| [round(p[0]), round(p[1]), 0.0])
+}
+
 /// Micrometre precision keeps the commands short.
 pub(crate) fn round(x: f64) -> f64 {
     (x * 1e6).round() / 1e6 + 0.0
@@ -236,6 +254,15 @@ impl Base {
 
     pub fn describe(&self) -> Value {
         json!({"length_mm": round(2.0 * self.half[0]), "width_mm": round(2.0 * self.half[1]), "grid_holes": self.holes.len(), "strap_slots": self.slots.len()})
+    }
+
+    /// The flat face the plate prints on ([`bed_face`]), with `holes` cut through the part's
+    /// bed besides the plate's own.
+    pub fn bed(&self, printer: &Printer, holes: &[Piece]) -> Outline {
+        let mut cut: Vec<Piece> = self.holes.iter().map(|&c| circle(c, self.hole / 2.0)).collect();
+        cut.extend(self.slots.iter().cloned());
+        cut.extend(holes.iter().cloned());
+        bed_face(self.half, self.corner, printer, &cut)
     }
 }
 
