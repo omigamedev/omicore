@@ -167,11 +167,14 @@ shafts should keep under.
   axis.
 - **Dogbone and cups**: a bone with a ball at each end, a steel pin through each, plunging in two
   slotted cups as the suspension moves. The slots are as long as the **plunge**; the pin stays
-  inside the mouth at full droop and short of the slot's end at full bump; the mouth opens for the
-  **max angle**, tan β = (mouth radius − bone / 2) / depth. The bone prints lying, the cups mouth
-  up.
-- **CVD**: a dogbone whose wheel cup has round holes for the pin: the bone turns on it there and
-  does not plunge.
+  inside the mouth at full droop and short of the slot's end at full bump. Leaning β, the bone's
+  edge is h tan β + (bone / 2) / cos β out at a height h over its ball's centre, and it leans least
+  with the ball in by half the plunge: from where it meets the cup's round there at the **max
+  angle**, the mouth flares at that angle to the rim. The round still reaches the ball's centre at
+  mid plunge, so the cup centres the ball; an angle that would need more is refused. The reply
+  gives the angle the cups allow. The bone prints lying, the cups mouth up.
+- **CVD**: a dogbone whose wheel cup has round holes for the pin: the bone turns on it there, as
+  far as the cup lets it lean, and does not plunge.
 
 Hubs, jaws and cups print standing on their bore's end, so jaw and slot walls are perimeters. Hub
 A turns on a revolute joint, hub B with it through a gear link of 1; an Oldham disc slides on two

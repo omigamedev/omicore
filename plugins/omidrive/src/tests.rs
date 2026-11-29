@@ -322,7 +322,7 @@ fn every_standing_part_marks_its_print_face_deep_in_its_bed_face() {
             ("coupling", json!({}), "Coupling sleeve 15 x 17.5", vec!["body", "bore A"], true),
             ("coupling", json!({"kind": "clamp", "bore_a": 8, "bore_b": 8}), "Coupling clamp 23 x 25", vec!["body", "bore A", "slit"], true),
             ("coupling", json!({"kind": "jaw"}), "Coupling jaw hub A 19", vec!["base", "bore"], true),
-            ("coupling", json!({"kind": "dogbone"}), "Dogbone cup A 15", vec!["body", "bore"], true),
+            ("coupling", json!({"kind": "dogbone"}), "Dogbone cup A 17.5", vec!["body", "bore"], true),
             ("adaptor", json!({}), "Adaptor d 5 to hex 8", vec!["body", "bore"], false),
             ("adaptor", json!({"kind": "bearing", "bearing": "608", "bore_shape": "hex", "bore": 5}), "Adaptor hex 5 to 608", vec!["collar", "bore"], false),
             ("adaptor", json!({"kind": "spring_perch"}), "Spring perch 12 on d 5", vec!["flange", "bore"], false),
