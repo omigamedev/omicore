@@ -116,6 +116,17 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
     }
 }
 
+/// SolidCraft reads a controlling field that a script leaves out as missing, matching neither `eq`
+/// nor `in`; the plugin reads it as its default. No field may show at its controllers' defaults
+/// and be dropped from a script that leaves them out: the printer's profile fields and the
+/// fastener's size and fit once were.
+#[test]
+fn no_field_is_lost_by_a_script_that_leaves_its_controller_out() {
+    for entry in entries::all() {
+        assert!(schema::dropped_when_left_out(&entry).is_empty(), "{}: {:?}", entry.name, schema::dropped_when_left_out(&entry));
+    }
+}
+
 #[test]
 fn every_help_link_opens_a_section_of_the_readme() {
     // GitHub's anchors: a heading in lower case, without its punctuation, spaces made hyphens.

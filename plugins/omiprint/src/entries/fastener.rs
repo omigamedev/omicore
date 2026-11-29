@@ -121,7 +121,9 @@ const MOST_PICKS: u32 = 8;
 const MOST_IN_PATTERN: usize = 256;
 
 pub fn entry() -> Entry {
-    let t = |types: &'static [&'static str]| When::OneOf("type", types);
+    // The screw's size and fit show for the default type, a clearance hole, so they are written as
+    // the types they don't show for: a script that leaves `type` out keeps them.
+    let screwed = || When::NoneOf("type", &["insert", "pilot", "tapped"]);
     let grid = || When::Is("pattern", "grid");
     let circle = || When::Is("pattern", "circle");
     let custom = || When::Is("type", "insert").and(When::Is("insert", "custom"));
@@ -144,14 +146,14 @@ pub fn entry() -> Entry {
         choice("type", "Hole", "clearance", &TYPES).help("What the hole is for: each kind is sized from the hardware's standard").section("Hole").link(readme::TYPES),
         choice("size", "Screw size", "M3", &SIZES)
             .help("The screw's metric size, M2 to M6. M3 is the usual for parts like these")
-            .when(When::Any(vec![t(&["clearance", "counterbore", "countersink", "nut", "slot"]), When::Is("type", "pilot").and(When::Is("screw", "metric")), custom()])),
+            .when(screwed().or(When::Is("type", "pilot").and(When::Is("screw", "metric"))).or(custom())),
         choice("thread", "Thread", "M6", &THREAD_SIZES)
             .help("The thread printed in the part. Below M6 a printed thread is too fine for a 0.4 mm nozzle: use an insert, a nut or a self-tapping pilot")
             .when(When::Is("type", "tapped"))
             .link(readme::THREADS),
         choice("fit", "Fit", "normal", &FITS)
             .help("How much bigger than the screw the hole is, as ISO 273 gives it, before the printer's hole compensation is added")
-            .when(t(&["clearance", "counterbore", "countersink", "nut", "slot"])),
+            .when(screwed()),
         choice("head", "Head", "socket", &HEADS).help("The screw's head: it sets the counterbore's size, 1 mm wider than the head").when(When::Is("type", "counterbore")),
         num("sink", "Head below the face (mm)", 0.5, 0.0, 2.0).help("How far the head sits below the face in its counterbore, in mm. 0.5 is usual").when(When::Is("type", "counterbore")),
         choice("csk", "Head", "iso7046", &CSK_HEADS)
