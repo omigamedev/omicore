@@ -1,0 +1,18 @@
+{
+  "entry": "mold-box",
+  "description": "Laser plates thinner than 2 mm are refused",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Driver"
+      }
+    ],
+    "walls": "laser",
+    "wall_t": 1.5
+  },
+  "design": "driver.sc",
+  "expect": {
+    "error": "invalid_input"
+  }
+}

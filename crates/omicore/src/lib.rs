@@ -16,6 +16,8 @@
 //! - [`hardware`]: screws, nuts, heat-set inserts and bearings, and the holes printed for them.
 //! - [`wheel`] and [`servo`]: the bought wheel hexes, and the servo classes and their splines,
 //!   which parts made by different plugins fit together by.
+//! - [`mesh`]: a body's triangle mesh (`model.mesh`) and what checks measure on it: undercuts and
+//!   overhangs, the volume either side of a plane, local high and low places, thicknesses.
 //! - [`settings`]: the scale and the printer profile every plugin reads from the design.
 //! - [`command_plugin!`]: the WebAssembly component a command plugin exports.
 //! - `fake`: a fake SolidCraft host for the plugins' native tests, with the `fake` feature.
@@ -29,6 +31,7 @@ pub mod hardware;
 pub mod kit;
 pub mod manifest;
 pub mod mech;
+pub mod mesh;
 pub mod model;
 pub mod outline;
 pub mod schema;

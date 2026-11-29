@@ -34,8 +34,10 @@ pub enum Plane {
     /// `Front(distance)`.
     Facing(f64, f64),
     /// Any plane of the part: through `origin`, sketch x along `x` and sketch y along `y`, two
-    /// directions square to each other; extruding goes along x × y. For a feature square to a
-    /// tilted axis, such as a knuckle's axle leaning by its kingpin's inclination.
+    /// directions square to each other (made unit here), all in the part's own frame. The sketch's
+    /// normal is x × y, so extruding in the positive direction goes along it. For a feature square
+    /// to a tilted axis, such as a knuckle's axle leaning by its kingpin's inclination, or a mold's
+    /// wall.
     Custom { origin: [f64; 3], x: [f64; 3], y: [f64; 3] },
 }
 
@@ -53,11 +55,13 @@ impl Plane {
                 json!({"type": "custom", "plane": {"origin": [short(d * c), short(d * s), 0.0], "x_dir": [short(-s), short(c), 0.0], "y_dir": [0.0, 0.0, 1.0]}})
             }
             Plane::Custom { origin, x, y } => {
+                // A point to the micrometre, as lengths are given; a direction made unit, to 1e-9.
+                let at = |v: f64| (v * 1e6).round() / 1e6 + 0.0;
                 let unit = |v: [f64; 3]| {
                     let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
                     v.map(|c| short(c / n))
                 };
-                json!({"type": "custom", "plane": {"origin": origin.map(short), "x_dir": unit(x), "y_dir": unit(y)}})
+                json!({"type": "custom", "plane": {"origin": origin.map(at), "x_dir": unit(x), "y_dir": unit(y)}})
             }
         }
     }
@@ -274,6 +278,10 @@ mod tests {
         let front = |p: Plane| Sketch::new("a", p).feature(0)["plane"].clone();
         assert_eq!(front(Plane::Facing(-std::f64::consts::FRAC_PI_2, 40.0)), front(Plane::Front(40.0)));
         assert_eq!(front(Plane::Facing(0.0, 40.0))["plane"], json!({"origin": [40.0, 0.0, 0.0], "x_dir": [0.0, 1.0, 0.0], "y_dir": [0.0, 0.0, 1.0]}));
+        // Any plane: a wall facing +X at x = 12.5, its x along Y and its y up; its origin to the
+        // micrometre.
+        let custom = front(Plane::Custom { origin: [12.5, -3.0000004, 7.25], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0] });
+        assert_eq!(custom, json!({"type": "custom", "plane": {"origin": [12.5, -3.0, 7.25], "x_dir": [0.0, 1.0, 0.0], "y_dir": [0.0, 0.0, 1.0]}}));
         // Any plane, its directions made unit: square to an axle leaning 10° from Z towards -Y.
         let (s, c) = 10f64.to_radians().sin_cos();
         let tilted = Plane::Custom { origin: [1.0, 2.0, 3.0], x: [2.0, 0.0, 0.0], y: [0.0, c, s] };

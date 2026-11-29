@@ -127,10 +127,15 @@ pub fn manifest(meta: &Meta, entries: &[Entry], commands: &[&str], hooks: bool) 
         let slots = json!([{"kind": "menu", "name": entry.title}, {"kind": "ribbon", "name": entry.ribbon}]);
         let mut text = format!("{{\"name\": {}, \"effect\": {}{job}{hook},\n\"slots\": {slots},\n", json!(entry.name), json!(effect));
         text.push_str(&format!("\"input_schema\": {{\"type\": \"object\", \"x-solidcraft-icon\": {}", json!(entry.icon)));
+        // A form of more than one field keeps its declared order, which its headings follow, and
+        // folds at them: an editing entry's, and a reading one's, such as a check's.
+        if !entry.read || entry.fields.len() > 1 {
+            text.push_str(", \"x-solidcraft-field-order\": \"declared\", \"x-solidcraft-sections\": \"collapsible\"");
+        }
         if !entry.read {
             // Edit gear's record of the gear being changed travels as `op`, a number in a string.
             let op = json!({"type": "string", "pattern": "^[0-9]+$"});
-            text.push_str(&format!(", \"x-solidcraft-field-order\": \"declared\", \"x-solidcraft-sections\": \"collapsible\", \"additionalProperties\": {op}"));
+            text.push_str(&format!(", \"additionalProperties\": {op}"));
         }
         text.push_str(&format!(",\n\"properties\": {{\n{}\n}}", props.join(",\n")));
         if !required.is_empty() {
@@ -308,11 +313,31 @@ mod tests {
         assert_eq!(e["input_schema"]["required"], json!(["gear"]));
         assert_eq!(e["input_schema"]["properties"]["gear"]["x-solidcraft-selection"], json!({"version": 1, "accept": ["body", "face"]}));
         assert!(e["input_schema"].get("additionalProperties").is_none());
+        assert!(e["input_schema"].get("x-solidcraft-field-order").is_none(), "one field has no order to keep");
         assert!(m["capabilities"].as_array().unwrap().contains(&json!("dialog@0.1")));
         // An optional pick is not required: with nothing picked the form leaves it out.
         let check = Entry { name: "check", fields: vec![crate::schema::picks("bodies", "Bodies", &["body"], 8).optional()], ..sample() };
         let m: Value = serde_json::from_str(&manifest(&META, &[check], &[], false)).unwrap();
         assert!(m["runtime"]["entries"][0]["input_schema"].get("required").is_none());
+    }
+
+    #[test]
+    fn a_reading_entry_with_sections_keeps_their_order() {
+        let check = Entry {
+            name: "check",
+            title: "Check",
+            ribbon: "Check",
+            group: "Gears",
+            icon: "icons/check.svg",
+            job: false,
+            read: true,
+            hook: false,
+            fields: vec![crate::schema::pick("part", "Part", &["body"]).section("Part"), flag("overlay", "Show it", true).section("Show")],
+        };
+        let m: Value = serde_json::from_str(&manifest(&META, &[check], &[], false)).unwrap();
+        let schema = &m["runtime"]["entries"][0]["input_schema"];
+        assert_eq!((&schema["x-solidcraft-field-order"], &schema["x-solidcraft-sections"]), (&json!("declared"), &json!("collapsible")));
+        assert!(schema.get("additionalProperties").is_none(), "a check takes no record");
     }
 
     #[test]

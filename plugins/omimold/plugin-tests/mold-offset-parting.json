@@ -1,0 +1,33 @@
+{
+  "entry": "mold",
+  "description": "The parting moved 1.5 mm up from the widest section, a 0.3 mm cavity clearance for a coat of XTC-3D",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Steering arm"
+      }
+    ],
+    "parting": "offset",
+    "parting_offset": 1.5,
+    "clearance": 0.3
+  },
+  "design": "steering-arm.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Steering arm mold top",
+          "Steering arm mold bottom"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 168141.3
+      }
+    },
+    "tolerance": 0.001
+  }
+}
