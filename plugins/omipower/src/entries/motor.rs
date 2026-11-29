@@ -239,8 +239,7 @@ fn plate(host: &mut dyn Host, m: &Motor, printer: &Printer, cut: &FaceCut, t: f6
     if show {
         stems.push(reference_name(m));
     }
-    let mut run = Run::start(host, &stems, "XY")?;
-    let preview = run.preview()?;
+    let (mut run, preview) = super::start(host, &stems)?;
     let (_, name) = run.part(&stem)?;
     extrude(&mut run, &name, "plate", Plane::Across(0.0), &pieces, 0.0, t, Op::New)?;
     finish_part(&mut run, &name, &[[centre[0], -half[1], 0.0]], [centre[0], -half[1] + 1.2, 0.0], printer, preview)?;
@@ -291,8 +290,7 @@ fn bracket(host: &mut dyn Host, m: &Motor, printer: &Printer, cut: &FaceCut, t: 
     if show {
         stems.push(reference_name(m));
     }
-    let mut run = Run::start(host, &stems, "XY")?;
-    let preview = run.preview()?;
+    let (mut run, preview) = super::start(host, &stems)?;
     let (_, name) = run.part(&stem)?;
     extrude(&mut run, &name, "base", Plane::Across(0.0), &base, 0.0, t, Op::New)?;
     extrude(&mut run, &name, "face", yz(), &face, 0.0, t, Op::Join)?;
@@ -345,8 +343,7 @@ fn clamp(host: &mut dyn Host, m: &Motor, printer: &Printer, grid: Option<Grid>, 
     if show {
         stems.push(reference_name(m));
     }
-    let mut run = Run::start(host, &stems, "XY")?;
-    let preview = run.preview()?;
+    let (mut run, preview) = super::start(host, &stems)?;
     let (_, name) = run.part(&stem)?;
     extrude(&mut run, &name, "cradle block", Plane::Across(0.0), &[rect([-long / 2.0, -half_w], [long / 2.0, half_w])], 0.0, top, Op::New)?;
     extrude(&mut run, &name, "base", Plane::Across(0.0), &base.outline(), 0.0, foot, Op::Join)?;
@@ -392,8 +389,7 @@ fn tt_cradle(host: &mut dyn Host, m: &Motor, printer: &Printer, grid: Option<Gri
     if show {
         stems.push(reference_name(m));
     }
-    let mut run = Run::start(host, &stems, "XY")?;
-    let preview = run.preview()?;
+    let (mut run, preview) = super::start(host, &stems)?;
     let (_, name) = run.part(&stem)?;
     let walls = [rect([-long / 2.0, gap / 2.0], [long / 2.0, half_w]), rect([-long / 2.0, -half_w], [long / 2.0, -gap / 2.0])];
     extrude(&mut run, &name, "base", Plane::Across(0.0), &base.outline(), 0.0, foot, Op::New)?;

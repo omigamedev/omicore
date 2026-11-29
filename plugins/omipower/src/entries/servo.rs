@@ -117,8 +117,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if show {
         stems.push(reference_name(&servo));
     }
-    let mut run = Run::start(host, &stems, "XY")?;
-    let preview = run.preview()?;
+    let (mut run, preview) = super::start(host, &stems)?;
     let (_, name) = run.part(&stem)?;
     let mut out = json!({"servo": servo.name, "style": style, "fixing": if pins { "printed pins" } else { "the servo's screws" }});
     // Where the servo's case stands: its base's height in the mount's frame.

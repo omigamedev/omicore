@@ -460,8 +460,7 @@ impl Holder {
         if self.lid.is_some() {
             stems.push(lid_stem.clone());
         }
-        let mut run = Run::start(host, &stems, "XY")?;
-        let preview = run.preview()?;
+        let (mut run, preview) = super::start(host, &stems)?;
         run.progress(0.1, "holder");
         let (_, name) = run.part(&stem)?;
         self.draw(&mut run, &name, printer, preview)?;
@@ -823,8 +822,7 @@ fn nine_volt(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Resul
     if lid.is_some() {
         stems.push(lid_stem.clone());
     }
-    let mut run = Run::start(host, &stems, "XY")?;
-    let preview = run.preview()?;
+    let (mut run, preview) = super::start(host, &stems)?;
     let (_, name) = run.part(&stem)?;
     let [ox, oy] = outside;
     extrude(&mut run, &name, "body", Plane::Across(0.0), &rounded([-ox / 2.0, -oy / 2.0], [ox / 2.0, oy / 2.0], wall.min(2.0)), 0.0, top, Op::New)?;
@@ -905,8 +903,7 @@ fn coin(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Result<Val
     let base = base_plate(outside, grid, false, 0.0);
     let what = if parallel > 1 { format!("{series}S{parallel}P CR2032") } else { format!("{series}xCR2032") };
     let stem = format!("Battery holder {what}");
-    let mut run = Run::start(host, std::slice::from_ref(&stem), "XY")?;
-    let preview = run.preview()?;
+    let (mut run, preview) = super::start(host, std::slice::from_ref(&stem))?;
     let (_, name) = run.part(&stem)?;
     let [ox, oy] = outside;
     extrude(&mut run, &name, "body", Plane::Across(0.0), &rounded([-ox / 2.0, -oy / 2.0], [ox / 2.0, oy / 2.0], r), 0.0, top, Op::New)?;

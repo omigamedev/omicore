@@ -5,7 +5,6 @@
 
 use super::{extrude, finish_part, floor_field, grid_field, mm, note, readme, round, settings, strap_places, strap_slots, wall_field, Base, Lid, Op};
 use crate::grid::Grid;
-use crate::model::Run;
 use crate::outline::Piece;
 use crate::packs::{self, Chemistry, Pack, LIPO_NOTES};
 use crate::schema::{above, choice, int, num, opt, Entry, Opt, Params, When};
@@ -129,8 +128,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if lid.is_some() {
         stems.push(lid_stem.clone());
     }
-    let mut run = Run::start(host, &stems, "XY")?;
-    let preview = run.preview()?;
+    let (mut run, preview) = super::start(host, &stems)?;
     let (_, name) = run.part(&stem)?;
     let [ox, oy] = outer;
     extrude(&mut run, &name, "body", Plane::Across(0.0), &rounded([-ox / 2.0, -oy / 2.0], [ox / 2.0, oy / 2.0], wall.min(3.0)), 0.0, top, Op::New)?;

@@ -181,7 +181,9 @@ fn every_help_link_opens_a_section_of_the_readme() {
 fn a_battery_holder_is_one_component_with_cradles_contacts_and_printed_springs() {
     let (h, out) = built("battery", json!({}));
     let names = h.names();
-    assert_eq!(&names[..5], ["parameters.list", "document.inspect", "component.list", "plugin.preview", "component.create"]);
+    // The settings, then the run in the design itself, then the parts.
+    assert_eq!(&names[..6], ["parameters.list", "component.activate", "document.inspect", "component.list", "plugin.preview", "component.create"]);
+    assert_eq!(h.args("component.activate")[0], &json!({"component": "root"}));
     assert_eq!(out["components"], json!(["Battery holder 2xAA"]));
     assert_eq!(h.args("component.create")[0], &json!({"name": "Battery holder 2xAA", "parent": 0, "grounded": false}));
     // The body, its base with the grid's holes, the cradles along X, the springs' cavities and the
