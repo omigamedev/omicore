@@ -1,0 +1,12 @@
+{
+  "entry": "block",
+  "description": "A snap pin through one 7 mm beam is refused: its two slotted ends would meet and cut it in two",
+  "params": {
+    "kind": "pin",
+    "pin": "snap",
+    "span": 1
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}
