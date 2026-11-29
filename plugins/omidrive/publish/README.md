@@ -16,7 +16,7 @@ supports in the orientation it marks, joined so that SolidCraft's motion turns a
 | `gearbox` | **Gearbox**: a motor's pinion and spur, an optional slipper clutch, idlers and a differential output in a split or open housing, with the ratio, speed, torque and slip torque worked out |
 | `axle` | **Axle**: live and portal beam axles with the differential inside, dead beams, and driven stub axles for OmiChassis' knuckles, ending in OmiWheels' hexes |
 
-![A driveshaft of two universal joints and a telescoping shaft, bent, made by OmiDrive](images/omidrive-landscape.png)
+![A differential, a double universal joint, a telescoping shaft, a jaw coupling, a printed bearing, a pillow block and an adaptor, made by OmiDrive](images/omidrive-landscape.png)
 
 Everything OmiDrive makes is ordinary SolidCraft modelling: sketches extruded and revolved, cut
 and joined, named after the part ("Shaft hex 6 x 60 start chamfer", "U-joint yoke A 13 ear 1"). A
@@ -310,7 +310,7 @@ pins or M3 screws at four corners, or an **open frame**: two plates on four post
 the gears in the open. The shafts run in bought bearings from omicore's table (or printed
 bushings), their seats in the floors; the idlers turn on posts. Each part prints flat.
 
-![A gearbox with its slipper clutch, the motor's plate under the pinion](images/gearbox.png)
+![A gearbox with one half of its case opened out: its gears, the slipper clutch's spring and the outdrive cup](images/gearbox.png)
 
 ## Slipper clutches
 

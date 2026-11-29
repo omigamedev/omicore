@@ -343,7 +343,7 @@ The planets of every stage are placements of one part, and so are the carriers b
 The sun, the carriers and every planet are joined and coupled: turn the sun and the whole
 gearbox turns, the output the same way and ratio times slower.
 
-![A one-stage planetary gearbox: the ring housing, the sun, three planets and the output](images/planetary-gearbox.png)
+![A one-stage planetary gearbox: the ring housing with the sun and three planets in it, the output lifted off above](images/planetary-gearbox.png)
 
 ![The planetary gearbox turning, seen from below: the sun driven, the planets running round it](images/planetary-gearbox-turning.gif)
 
@@ -354,7 +354,7 @@ it) alternating between two shafts, and an output gear; ratio (gear / pinion tee
 of the stages. The compound gears turn freely on the shafts. **Build the two plates** adds a
 plate under and over the gears with the shafts' holes and a hole at each corner for a spacer.
 
-![A two-stage gear train, 12:36 twice: the input pinion, a compound gear and the output gear between the two plates](images/gear-train.png)
+![A two-stage gear train, 12:36 twice: the input pinion, a compound gear and the output gear, the top plate and the output gear lifted to show them](images/gear-train.png)
 
 ### Cycloidal reducer (`cycloidal-reducer`)
 

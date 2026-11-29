@@ -3,7 +3,7 @@ bearings, adaptors, differentials, gearboxes and axles. Each part is a component
 supports in the orientation it marks, and parts that move are joined so they turn and slide. Its
 commands sit behind one button in the Model tab's Plugins group: **Drive**.
 
-![A double universal joint, a telescoping shaft, a jaw coupling, a printed bearing, a pillow block and an adaptor](images/omidrive-landscape.png)
+![A differential, a double universal joint, a telescoping shaft, a jaw coupling, a printed bearing, a pillow block and an adaptor](images/omidrive-landscape.png)
 
 ## Shafts
 
@@ -61,7 +61,7 @@ A motor's pinion and spur, idlers and a differential output in split halves or a
 motor's plate slotted for other pinions, and a slipper clutch with TPU pads and a printed spring.
 The reply gives the ratio, the output and top speeds, the torque and the slip torque.
 
-![A gearbox with its slipper clutch](images/gearbox.png)
+![A gearbox opened, with its slipper clutch](images/gearbox.png)
 
 ## Axles
 

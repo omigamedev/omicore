@@ -39,7 +39,7 @@ be round, D, double D, hexagonal, square or keyed, with a hub round them: a 5 mm
 NEMA 17 motor as it is. Gearbox parts all print flat, and their pins are holes for steel pins or
 screws.
 
-![A one-stage planetary gearbox](images/planetary-gearbox.png)
+![A one-stage planetary gearbox, its output lifted off](images/planetary-gearbox.png)
 
 ## Parts that turn together
 
