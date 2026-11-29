@@ -47,7 +47,7 @@ with a printed one of the same module. Stack the layers straight, step them towa
 herringbone gear (each layer turned t · tan β / r), or put a second gear of other teeth on top: a
 compound gear. Bores round, D, hex or keyed, and pins, each with a press, snug or sliding fit.
 
-![A stepped helical gear of five layers on two pins](images/laminated-gear.png)
+![A stepped helical gear of five layers, each turned a step from the one below](images/laminated-gear.png)
 
 ## Engraving jigs
 

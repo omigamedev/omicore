@@ -4,10 +4,15 @@
     {
       "name": "omilaser-landscape",
       "parts": [
-        {"entry": "box", "params": {}}
+        {"entry": "box", "params": {}},
+        {"command": "occurrence.move", "params": {"occurrence": "Box 80 x 50 x 30 front:1", "space": "world", "translate": [66, 76, 0]}},
+        {"command": "occurrence.move", "params": {"occurrence": "Box 80 x 50 x 30 back:1", "space": "world", "translate": [66, 76, 0]}},
+        {"command": "occurrence.move", "params": {"occurrence": "Box 80 x 50 x 30 floor:1", "space": "world", "translate": [-48, -33, 0]}},
+        {"command": "occurrence.move", "params": {"occurrence": "Box 80 x 50 x 30 left:1", "space": "world", "translate": [-30, 33, 0]}},
+        {"command": "occurrence.move", "params": {"occurrence": "Box 80 x 50 x 30 right:1", "space": "world", "translate": [-96, -10, 0]}}
       ],
-      "colours": {"Box *": "yellow"},
-      "camera": {"yaw": -28, "pitch": 38, "fov": 22, "fill": 0.9}
+      "colours": {"Box * floor": "yellow", "Box * front": "yellow", "Box * back": "yellow", "Box * left": "orange", "Box * right": "orange"},
+      "camera": {"yaw": -22, "pitch": 38, "fov": 22, "fill": 0.9}
     },
     {
       "name": "test-pieces",
@@ -15,6 +20,7 @@
         {"entry": "laser", "params": {"mode": "pieces"}}
       ],
       "colours": {"*": "yellow"},
+      "kind": "snapshot",
       "camera": {"yaw": -18, "pitch": 52, "fov": 20, "fill": 0.9}
     },
     {
@@ -23,6 +29,7 @@
         {"entry": "plate", "params": {"kind": "deck"}}
       ],
       "colours": {"Deck *": "yellow"},
+      "kind": "snapshot",
       "camera": {"yaw": -20, "pitch": 55, "fov": 20, "fill": 0.9}
     },
     {
@@ -46,21 +53,27 @@
       "parts": [
         {"entry": "box", "params": {"style": "tslot", "lid": "closed", "layout": "assembled", "grid": "none"}}
       ],
-      "colours": {"Box *": "yellow"},
+      "colours": {"Box * floor": "yellow", "Box * top": "yellow", "Box * front": "yellow", "Box * back": "yellow", "Box * left": "orange", "Box * right": "orange"},
       "camera": {"yaw": -32, "pitch": 26, "fov": 22, "fill": 0.85}
     },
     {
       "name": "hinge-box",
       "parts": [
-        {"entry": "box", "params": {"lid": "hinge"}}
+        {"entry": "box", "params": {"lid": "hinge"}},
+        {"command": "occurrence.move", "params": {"occurrence": "Box 80 x 50 x 30 back:1", "space": "world", "translate": [-79, 75.8, 0]}},
+        {"command": "occurrence.move", "params": {"occurrence": "Box 80 x 50 x 30 front:1", "space": "world", "translate": [114.1, 52.7, 0]}},
+        {"command": "occurrence.move", "params": {"occurrence": "Box 80 x 50 x 30 left:1", "space": "world", "translate": [19, 128.7, 0]}},
+        {"command": "occurrence.move", "params": {"occurrence": "Box 80 x 50 x 30 right:1", "space": "world", "translate": [-47, 85.7, 0]}}
       ],
-      "colours": {"Box *": "yellow"},
-      "camera": {"yaw": -34, "pitch": 32, "fov": 22, "fill": 0.9}
+      "colours": {"Box * floor": "yellow", "Box * front": "yellow", "Box * back": "yellow", "Box * left": "orange", "Box * right": "orange"},
+      "kind": "snapshot",
+      "camera": {"yaw": -20, "pitch": 35, "fov": 22, "fill": 0.92}
     },
     {
       "name": "laminated-gear",
       "parts": [{"entry": "gear-plate", "params": {"style": "helical", "helix": 20, "layers": 5}}],
       "body_colours": {"* layer 1": "yellow", "* layer 2": "orange", "* layer 3": "yellow", "* layer 4": "orange", "* layer 5": "yellow"},
+      "kind": "snapshot",
       "camera": {"yaw": -28, "pitch": 38, "fov": 22, "fill": 0.84}
     },
     {
@@ -76,6 +89,7 @@
       ],
       "colours": {"Engrave jig *": "yellow"},
       "body_colours": {"Tag*": "graphite"},
+      "kind": "snapshot",
       "camera": {"yaw": -24, "pitch": 46, "fov": 22, "fill": 0.88}
     },
     {
@@ -90,7 +104,8 @@
       ],
       "colours": {"Gear *": "orange", "Grid plate *": "yellow", "Box *": "yellow"},
       "body_colours": {"Sheet": "silver"},
-      "camera": {"yaw": -16, "pitch": 56, "fov": 22, "target": [550, 100, 0], "distance": 760}
+      "kind": "snapshot",
+      "camera": {"yaw": -16, "pitch": 56, "fov": 22, "target": [546, 89, -6], "distance": 720}
     }
   ]
 }
