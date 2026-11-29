@@ -75,6 +75,14 @@ tab's Plugins group: **Corners** and **Frame**.
   clamps, body posts, **shock towers** with the arms' M3 pilots, **servo mounts**, the steering's
   bellcrank post and **TPU bumpers**. Their holes are the grid's, a screw's, its pilots, or your own.
 
+## Edit part
+
+Pick any part OmiChassis made, a knuckle, a ball stud or a coil too, and **Edit part** reopens the
+form that made it, filled in with the inputs it was made with. Change them and the parts change
+where they are: features you added to them keep what they refer to, the joints are made again and
+turned or slid as far as they were, and the steering's loop closes again from the servo saver to
+the knuckles.
+
 ## Made for printing
 
 Fits, gaps, walls and the overhang limit come from the printer profile in your design (OmiPrint's
