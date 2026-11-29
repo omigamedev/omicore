@@ -119,6 +119,56 @@ pub fn deck_and_wheel() -> Canned {
     Canned { replies, sketches, ..Canned::default() }
 }
 
+/// A design as OmiLaser's Engrave jig and Layout leave it: a gear and a 1 × 2 engraving jig, each
+/// at the origin where it was made, the jig's artwork (a serial scored on each pocket, and its
+/// crosshair on the tool layer) over it, and a 100 × 80 layout sheet at x = 200 holding a copy
+/// of each, the gear at (15, 15) and the jig at (35, 5). With `laid_out` false, no layout.
+pub fn jig_and_gear(laid_out: bool) -> Canned {
+    let shift = |x: f64, y: f64| json!([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [x, y, 0.0, 1.0]]);
+    let occ = |id: u64, parent: u64, x: f64, y: f64| json!({"id": id, "parent": parent, "transform": shift(x, y)});
+    let mut sketches = vec![
+        json!({"id": 3, "name": "Gear laser cut"}),
+        json!({"id": 5, "name": "Engrave jig 1x2 laser cut"}),
+        json!({"id": 6, "name": "Engrave jig 1x2 laser score"}),
+        json!({"id": 7, "name": "Engrave jig 1x2 laser note"}),
+        json!({"id": 9, "name": "Engrave jig 1x2 artwork laser score"}),
+        json!({"id": 10, "name": "Engrave jig 1x2 artwork laser note"}),
+    ];
+    let mut components = vec![
+        json!({"id": 0, "name": "Jig parts", "sketches": [], "occurrences": []}),
+        json!({"id": 1, "name": "Gear", "sketches": ["Gear laser cut"], "occurrences": [occ(2, 0, 0.0, 0.0)]}),
+        json!({"id": 4, "name": "Engrave jig 1x2", "sketches": ["Engrave jig 1x2 laser cut", "Engrave jig 1x2 laser score", "Engrave jig 1x2 laser note"], "occurrences": [occ(11, 0, 0.0, 0.0)]}),
+        json!({"id": 8, "name": "Engrave jig 1x2 artwork", "sketches": ["Engrave jig 1x2 artwork laser score", "Engrave jig 1x2 artwork laser note"], "occurrences": [occ(12, 0, 0.0, 0.0)]}),
+    ];
+    if laid_out {
+        sketches.push(json!({"id": 14, "name": "Layout sheet 1 laser note"}));
+        components.push(json!({"id": 13, "name": "Layout sheet 1", "sketches": ["Layout sheet 1 laser note"], "occurrences": [occ(15, 0, 200.0, 0.0)]}));
+        components[1]["occurrences"].as_array_mut().unwrap().push(occ(16, 13, 15.0, 15.0));
+        components[2]["occurrences"].as_array_mut().unwrap().push(occ(17, 13, 35.0, 5.0));
+    }
+    let mut h = deck_and_wheel();
+    h.replies[0].1 = json!({"name": "Jig parts", "sketches": sketches});
+    h.replies[1].1 = json!({"components": components});
+    let rect = |x0: f64, y0: f64, x1: f64, y1: f64| vec![line([x0, y0], [x1, y0]), line([x1, y0], [x1, y1]), line([x1, y1], [x0, y1]), line([x0, y1], [x0, y0])];
+    let cross = |x: f64, y: f64| vec![line([x - 3.0, y], [x + 3.0, y]), line([x, y - 3.0], [x, y + 3.0])];
+    let mut jig = rect(0.0, 0.0, 60.0, 30.0);
+    jig.extend(rect(8.0, 8.0, 26.0, 22.0));
+    jig.extend(rect(34.0, 8.0, 52.0, 22.0));
+    let serials = vec![line([14.0, 15.0], [20.0, 15.0]), line([40.0, 15.0], [46.0, 15.0])];
+    let mut targets = cross(4.0, 4.0);
+    targets.extend(cross(56.0, 26.0));
+    h.sketches = vec![
+        (3, json!({"name": "Gear laser cut", "status": "solved", "plane": plane(0.0), "curves": [{"type": "circle", "construction": false, "center_at": [0.0, 0.0], "radius": 10.0}]})),
+        (5, json!({"name": "Engrave jig 1x2 laser cut", "status": "solved", "plane": plane(0.0), "curves": jig})),
+        (6, json!({"name": "Engrave jig 1x2 laser score", "status": "solved", "plane": plane(3.0), "curves": targets})),
+        (7, json!({"name": "Engrave jig 1x2 laser note", "status": "solved", "plane": plane(3.0), "curves": targets})),
+        (9, json!({"name": "Engrave jig 1x2 artwork laser score", "status": "solved", "plane": plane(8.0), "curves": serials})),
+        (10, json!({"name": "Engrave jig 1x2 artwork laser note", "status": "solved", "plane": plane(8.0), "curves": targets})),
+        (14, json!({"name": "Layout sheet 1 laser note", "status": "solved", "plane": plane(3.0), "curves": rect(0.0, 0.0, 100.0, 80.0)})),
+    ];
+    h
+}
+
 fn text(bytes: Vec<u8>) -> String {
     String::from_utf8(bytes).expect("UTF-8")
 }
@@ -262,6 +312,75 @@ fn notes_on_the_cut_layer_go_on_t1_and_are_never_cut() {
     assert_eq!(lbrn.matches("<index Value=\"2\"/>").count(), 1, "{lbrn}");
     assert!(!lbrn.contains("doOutput"), "{lbrn}");
     assert!(h.logs.iter().any(|w| w.contains("notes on C02, the cut layer, where LightBurn would cut them: they went on T1")), "{:?}", h.logs);
+}
+
+#[test]
+fn a_design_laid_out_on_sheets_is_cut_from_its_sheets_only() {
+    let mut h = jig_and_gear(true);
+    let lbrn = text(export::export(&mut h, "lbrn2", &json!({})).unwrap());
+    assert!(h.logs.is_empty(), "{:?}", h.logs);
+    // One group, the sheet's: its outline on T1, then its parts' groups, the artwork's over the
+    // jig's. Nothing where the parts were made: the gear's circle is on the sheet only.
+    assert_eq!(lbrn.matches("<Shape Type=\"Group\">").count(), 4, "{lbrn}");
+    assert!(lbrn.contains("</CutSetting>\n    <Shape Type=\"Group\">\n        <XForm>1 0 0 1 0 0</XForm>\n        <Children>\n            <Shape Type=\"Path\" CutIndex=\"30\""), "{lbrn}");
+    assert_eq!(lbrn.matches("Rx=\"10\" Ry=\"10\">").count(), 1, "{lbrn}");
+    assert!(lbrn.contains("Rx=\"10\" Ry=\"10\">\n                        <XForm>1 0 0 1 15 15</XForm>"), "{lbrn}");
+    // The sheet in the file's corner, as in rows; the jig at (35, 5) on it, its first serial
+    // (14, 15) in its frame) at (49, 20), on the artwork's layer.
+    assert!(lbrn.contains("<VertList>V0 0c0x1c1x1V100 0c0x1c1x1V100 80c0x1c1x1V0 80c0x1c1x1</VertList>"), "{lbrn}");
+    assert!(lbrn.contains("CutIndex=\"6\" VertID=\"13\" PrimID=\"13\">\n                        <XForm>1 0 0 1 0 0</XForm>\n                        <VertList>V49 20c0x1c1x1V55 20c0x1c1x1</VertList>"), "{lbrn}");
+    // No rows sheet's outline: the layout sheet draws its own.
+    assert!(!lbrn.contains("Type=\"Rect\""), "{lbrn}");
+    assert!(lbrn.contains("Parts: Gear, Engrave jig 1x2, Engrave jig 1x2 artwork (on 1 layout sheet from OmiLaser's Layout, side by side from the origin, 20 mm apart, and not also where they were made)&#10;  Layout sheet 1: Gear, Engrave jig 1x2, Engrave jig 1x2 artwork&#10;"), "{lbrn}");
+    // Where the design lays them: the sheet where it lies, at x = 200, and still nothing else.
+    let mut h = jig_and_gear(true);
+    let lbrn = text(export::export(&mut h, "lbrn2", &json!({"placement": "design"})).unwrap());
+    assert_eq!(lbrn.matches("<Shape Type=\"Group\">").count(), 4, "{lbrn}");
+    assert!(lbrn.contains("Rx=\"10\" Ry=\"10\">\n                        <XForm>1 0 0 1 215 15</XForm>") && lbrn.matches("Rx=\"10\"").count() == 1, "{lbrn}");
+    assert!(lbrn.contains("(on 1 layout sheet from OmiLaser's Layout, where the design lays them, and not also where they were made)"), "{lbrn}");
+    // The SVG: the sheet a group of its parts' groups.
+    let mut h = jig_and_gear(true);
+    let svg = text(export::export(&mut h, "svg", &json!({})).unwrap());
+    assert!(svg.contains("  <g id=\"sheet-1\">\n    <title>Layout sheet 1</title>\n    <g id=\"part-1\">\n      <title>Gear</title>"), "{svg}");
+    assert_eq!(svg.matches("<g id=").count(), 4, "{svg}");
+}
+
+#[test]
+fn parts_on_no_layout_sheet_go_in_rows_to_the_right_of_the_sheets() {
+    let mut h = jig_and_gear(true);
+    // A deck made after the layout: on no sheet.
+    h.replies[0].1["sketches"].as_array_mut().unwrap().push(json!({"id": 20, "name": "Deck laser cut"}));
+    h.replies[1].1["components"].as_array_mut().unwrap().push(json!({"id": 21, "name": "Deck", "sketches": ["Deck laser cut"], "occurrences": []}));
+    h.sketches.push((20, json!({"name": "Deck laser cut", "status": "solved", "plane": plane(0.0), "curves": [{"type": "circle", "construction": false, "center_at": [0.0, 0.0], "radius": 4.0}]})));
+    let lbrn = text(export::export(&mut h, "lbrn2", &json!({"sheet_width": 50, "sheet_height": 50, "gap": 2})).unwrap());
+    // Right of the 100 mm sheet and the 20 mm between sheets, 2 mm in: its centre at (126, 6).
+    assert!(lbrn.contains("Rx=\"4\" Ry=\"4\">\n                <XForm>1 0 0 1 126 6</XForm>"), "{lbrn}");
+    assert!(lbrn.contains("<Shape Type=\"Rect\" CutIndex=\"30\" W=\"50\" H=\"50\" Cr=\"0\">\n        <XForm>1 0 0 1 145 25</XForm>"), "{lbrn}");
+    assert!(lbrn.contains("&#10;  On no layout sheet: Deck (in rows on 1 sheet of 50 × 50 mm, 2 mm apart, to the right of the layout sheets)&#10;"), "{lbrn}");
+}
+
+#[test]
+fn a_jigs_artwork_is_on_its_own_layer_over_the_jig_its_output_off() {
+    let mut h = jig_and_gear(false);
+    let lbrn = text(export::export(&mut h, "lbrn2", &json!({})).unwrap());
+    assert!(h.logs.is_empty(), "{:?}", h.logs);
+    // Score (the jig's crosshairs), cut, the artwork, T1 (the targets).
+    let settings: Vec<&str> = lbrn.match_indices("<index Value=\"").map(|(i, _)| &lbrn[i + 14..i + 16]).collect();
+    assert_eq!(settings, ["1\"", "2\"", "6\"", "30"], "{lbrn}");
+    assert!(
+        lbrn.contains("<index Value=\"6\"/>\n        <name Value=\"Jig artwork\"/>\n        <minPower Value=\"80\"/>\n        <maxPower Value=\"80\"/>\n        <speed Value=\"30\"/>\n        <priority Value=\"2\"/>\n        <doOutput Value=\"0\"/>"),
+        "{lbrn}"
+    );
+    // The jig's crosshairs stay on the score layer; the artwork's two serials on C06, over the
+    // jig in rows (the gear, 20 mm tall, beside it): its first at (3 + 14, 3 + 15).
+    assert_eq!((lbrn.matches("CutIndex=\"1\"").count(), lbrn.matches("CutIndex=\"6\"").count()), (4, 2), "{lbrn}");
+    assert!(lbrn.contains("<VertList>V17 18c0x1c1x1V23 18c0x1c1x1</VertList>"), "{lbrn}");
+    assert!(lbrn.contains("C06 Jig artwork: 80% at 30 mm/s, output off: turn it on, and the jig's layers off, to engrave the parts in the cut jig"), "{lbrn}");
+    // In the SVG, cyan, which LightBurn puts on C06.
+    let mut h = jig_and_gear(false);
+    let svg = text(export::export(&mut h, "svg", &json!({})).unwrap());
+    assert_eq!(svg.matches("stroke=\"#00E0E0\"").count(), 1, "{svg}");
+    assert!(svg.contains("Colours: cut #FF0000 (C02), score #0000FF (C01), engrave #000000 (C00) filled, the jig's artwork #00E0E0 (C06); notes left out"), "{svg}");
 }
 
 #[test]

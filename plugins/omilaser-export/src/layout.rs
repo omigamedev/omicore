@@ -1,8 +1,10 @@
 //! Where each part goes in the file: side by side in rows on sheets of the size the user gives,
-//! each part once, or where the design lays it flat, face up, each such placement once.
+//! each part once, or where the design lays it flat, face up, each such placement once. A design
+//! laid out on OmiLaser's layout sheets is written from its sheets, each part where it lies on its
+//! sheet, and not also where the parts were made; a jig's artwork goes over its jig.
 
-use crate::geom::{Map, P};
-use crate::read::{Lying, Part};
+use crate::geom::{Bounds, Map, P};
+use crate::read::{Design, Lying, Part};
 use crate::roles::plain;
 
 /// A part placed in the file: the map from its own frame to the file's.
@@ -11,6 +13,9 @@ pub struct Placed {
     /// The part, by its index in the design's parts.
     pub part: usize,
     pub map: Map,
+    /// The layout sheet it lies on, by its index in the design's sheets: the sheet's own notes
+    /// and each part laid on it.
+    pub on: Option<usize>,
 }
 
 /// A sheet the parts were laid out on: its lower left corner and its size, mm.
@@ -23,6 +28,8 @@ pub struct Sheet {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Layout {
     pub placed: Vec<Placed>,
+    /// The sheets the parts were laid out on in rows (not OmiLaser's layout sheets, which draw
+    /// their own outlines).
     pub sheets: Vec<Sheet>,
     pub warnings: Vec<String>,
 }
@@ -30,14 +37,124 @@ pub struct Layout {
 /// How far apart sheets lie in the file, mm.
 pub const SHEET_GAP: f64 = 20.0;
 
-/// Each part once, in rows on sheets `width` × `height` mm, `gap` apart and from the sheet's edges:
-/// the tallest first, each row from the left, rows from the bottom, the sheet the laser's origin
-/// is at first, the next to its right. A part larger than a sheet gets one of its own, and a
-/// warning.
-pub fn rows(parts: &[Part], width: f64, height: f64, gap: f64) -> Layout {
+/// The box of a layout sheet's own part: its closed contours (the sheet's edge and its margin),
+/// or everything it holds when it has none.
+pub fn sheet_bounds(sheet: &Part) -> Bounds {
+    let mut b = Bounds::EMPTY;
+    for shape in sheet.sketches.iter().flat_map(|s| &s.shapes).filter(|s| s.closed()) {
+        b.join(&shape.bounds());
+    }
+    if b.is_empty() {
+        sheet.bounds()
+    } else {
+        b
+    }
+}
+
+/// The first placement that lays a part flat and face up, as the map from its frame to the
+/// design's XY.
+fn face_up(p: &Part) -> Option<Map> {
+    p.placements.iter().find_map(|l| match l {
+        Lying::FaceUp(m) => Some(*m),
+        _ => None,
+    })
+}
+
+/// Where every part of `design` goes. Each of OmiLaser's layout sheets, with the parts laid on it
+/// at their places on it: in rows, side by side from the origin, [`SHEET_GAP`] apart; with
+/// `by_design`, where the design lays the sheet. The parts laid on a sheet are written there
+/// only, never also where they were made. The other parts go in rows on sheets `width` × `height`
+/// (to the right of the layout sheets), or where the design lays them. A jig's artwork goes over
+/// its jig, wherever the jig goes; on its own only when its jig is written nowhere.
+pub fn lay_out(design: &Design, by_design: bool, width: f64, height: f64, gap: f64) -> Layout {
+    let parts = &design.parts;
+    let mut out = Layout::default();
+    // The sheets that are written, and the parts they take: their own and those laid on them.
+    let drawn_sheet: Vec<bool> = design.sheets.iter().map(|s| !by_design || face_up(&parts[s.part]).is_some()).collect();
+    let mut taken = vec![false; parts.len()];
+    for s in &design.sheets {
+        taken[s.part] = true;
+        for (p, _) in &s.held {
+            taken[*p] = true;
+        }
+    }
+    // A jig is written where a sheet holds it, or as a part of its own: in rows (when it holds
+    // anything), or where the design lays it face up.
+    let jig_drawn = |j: usize| -> bool {
+        let sheets: Vec<usize> = (0..design.sheets.len()).filter(|&k| design.sheets[k].held.iter().any(|(p, _)| *p == j)).collect();
+        if !sheets.is_empty() {
+            return sheets.iter().any(|&k| drawn_sheet[k]);
+        }
+        if by_design {
+            face_up(&parts[j]).is_some()
+        } else {
+            !parts[j].bounds().is_empty()
+        }
+    };
+    let riders: Vec<(usize, usize)> = design.artwork.iter().filter_map(|a| a.jig.filter(|&j| jig_drawn(j)).map(|j| (a.part, j))).collect();
+    for (a, _) in &riders {
+        taken[*a] = true;
+    }
+    let mut x0 = 0.0;
+    for (k, s) in design.sheets.iter().enumerate() {
+        let sheet = &parts[s.part];
+        let to = if by_design {
+            match face_up(sheet) {
+                Some(m) => m,
+                None => {
+                    out.warnings.push(format!(
+                        "`{}` lies nowhere flat and face up in the design, so it was left out with the parts laid on it: lay it flat, or export the sheets in rows",
+                        sheet.name
+                    ));
+                    continue;
+                }
+            }
+        } else {
+            let b = sheet_bounds(sheet);
+            let m = Map::translate(x0 - b.min[0], -b.min[1]);
+            x0 += b.width() + SHEET_GAP;
+            m
+        };
+        out.placed.push(Placed { part: s.part, map: to, on: Some(k) });
+        for (p, m) in &s.held {
+            out.placed.push(Placed { part: *p, map: m.then(&to), on: Some(k) });
+        }
+    }
+    let free: Vec<usize> = (0..parts.len()).filter(|&i| !taken[i]).collect();
+    let mut rest = if by_design { as_placed(parts, &free) } else { rows(parts, &free, width, height, gap) };
+    if x0 > 0.0 {
+        // The other parts' sheets go to the right of the layout sheets.
+        let shift = Map::translate(x0, 0.0);
+        for p in &mut rest.placed {
+            p.map = p.map.then(&shift);
+        }
+        for s in &mut rest.sheets {
+            s.origin[0] += x0;
+        }
+    }
+    out.placed.append(&mut rest.placed);
+    out.sheets = rest.sheets;
+    out.warnings.append(&mut rest.warnings);
+    // Each artwork over its jig, wherever the jig went, in the jig's frame as engrave-jig draws it.
+    let mut placed = Vec::with_capacity(out.placed.len());
+    for p in &out.placed {
+        placed.push(*p);
+        for (a, _) in riders.iter().filter(|(_, j)| *j == p.part) {
+            placed.push(Placed { part: *a, ..*p });
+        }
+    }
+    out.placed = placed;
+    out
+}
+
+/// The parts `which` once each, in rows on sheets `width` × `height` mm, `gap` apart and from the
+/// sheet's edges: the tallest first, each row from the left, rows from the bottom, the sheet the
+/// laser's origin is at first, the next to its right. A part larger than a sheet gets one of its
+/// own, and a warning.
+pub fn rows(parts: &[Part], which: &[usize], width: f64, height: f64, gap: f64) -> Layout {
     let mut out = Layout::default();
     let mut items: Vec<(usize, crate::geom::Bounds)> = Vec::new();
-    for (i, p) in parts.iter().enumerate() {
+    for (i, p) in which.iter().map(|&i| (i, &parts[i])) {
         let b = p.bounds();
         if b.is_empty() {
             out.warnings.push(format!("The part `{}` has nothing to place", p.name));
@@ -54,7 +171,7 @@ pub fn rows(parts: &[Part], width: f64, height: f64, gap: f64) -> Layout {
     let (mut x, mut y, mut row, mut used) = (gap, gap, 0.0f64, false);
     for (i, b) in items {
         let (w, h) = (b.width(), b.height());
-        let place = |s: &Sheet, x: f64, y: f64| Placed { part: i, map: Map::translate(s.origin[0] + x - b.min[0], s.origin[1] + y - b.min[1]) };
+        let place = |s: &Sheet, x: f64, y: f64| Placed { part: i, map: Map::translate(s.origin[0] + x - b.min[0], s.origin[1] + y - b.min[1]), on: None };
         if w > width - 2.0 * gap + EPS || h > height - 2.0 * gap + EPS {
             out.warnings.push(format!(
                 "The part `{}` ({} × {} mm) is larger than the {} × {} mm sheet less its {} mm margins: it was put on a sheet of its own",
@@ -97,15 +214,15 @@ pub fn rows(parts: &[Part], width: f64, height: f64, gap: f64) -> Layout {
     out
 }
 
-/// Every placement that lays a part flat, face up, where the design has it: the design's X and Y
-/// are the laser's. A part with no such placement is left out, with a warning.
-pub fn as_placed(parts: &[Part]) -> Layout {
+/// Every placement that lays one of the parts `which` flat, face up, where the design has it: the
+/// design's X and Y are the laser's. A part with no such placement is left out, with a warning.
+pub fn as_placed(parts: &[Part], which: &[usize]) -> Layout {
     let mut out = Layout::default();
-    for (i, p) in parts.iter().enumerate() {
+    for (i, p) in which.iter().map(|&i| (i, &parts[i])) {
         let mut up = 0;
         for l in &p.placements {
             if let Lying::FaceUp(map) = l {
-                out.placed.push(Placed { part: i, map: *map });
+                out.placed.push(Placed { part: i, map: *map, on: None });
                 up += 1;
             }
         }
@@ -125,8 +242,8 @@ pub fn as_placed(parts: &[Part]) -> Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geom::{Shape, Bounds};
-    use crate::read::RoleSketch;
+    use crate::geom::Shape;
+    use crate::read::{self, RoleSketch};
     use crate::roles::{Role, RoleName};
 
     /// A part that is a rectangle `w` × `h` with its lower left corner at `at`.
@@ -144,6 +261,20 @@ mod tests {
         }
     }
 
+    /// Every part, as the parts to lay out.
+    fn all(parts: &[Part]) -> Vec<usize> {
+        (0..parts.len()).collect()
+    }
+
+    /// A layout sheet's own part, `w` × `h` from its lower left corner at the origin: its outline
+    /// and, below it, a label's stroke, notes both.
+    fn sheet(name: &str, w: f64, h: f64) -> Part {
+        let mut p = part(name, [0.0, 0.0], w, h);
+        p.sketches[0].role.role = Role::Note;
+        p.sketches[0].shapes.push(Shape::Path(crate::geom::Path { start: [0.0, -8.0], segs: vec![crate::geom::Seg::Line([30.0, -8.0])], closed: false }));
+        p
+    }
+
     fn placed_bounds(parts: &[Part], p: &Placed) -> Bounds {
         let mut b = Bounds::EMPTY;
         for s in &parts[p.part].sketches {
@@ -158,14 +289,14 @@ mod tests {
     fn rows_fill_a_sheet_from_its_lower_left_corner_then_the_next() {
         // Three 60 × 40 parts and one 30 × 20 on 135 × 100 sheets, 5 apart: two 60s a row, exactly.
         let parts = vec![part("A", [-30.0, -20.0], 60.0, 40.0), part("B", [0.0, 0.0], 30.0, 20.0), part("C", [10.0, 10.0], 60.0, 40.0), part("D", [0.0, 0.0], 60.0, 40.0)];
-        let l = rows(&parts, 135.0, 100.0, 5.0);
+        let l = rows(&parts, &all(&parts), 135.0, 100.0, 5.0);
         assert!(l.warnings.is_empty(), "{:?}", l.warnings);
         let at: Vec<(usize, P)> = l.placed.iter().map(|p| (p.part, placed_bounds(&parts, p).min)).collect();
         // The tallest in the design's order, A and C side by side, then D above them, B beside it.
         assert_eq!(at, vec![(0, [5.0, 5.0]), (2, [70.0, 5.0]), (3, [5.0, 50.0]), (1, [70.0, 50.0])]);
         assert_eq!(l.sheets, vec![Sheet { origin: [0.0, 0.0], size: [135.0, 100.0] }]);
         // On sheets too low for two rows, the second row goes on the next sheet, to the right.
-        let l = rows(&parts, 135.0, 60.0, 5.0);
+        let l = rows(&parts, &all(&parts), 135.0, 60.0, 5.0);
         assert_eq!(placed_bounds(&parts, &l.placed[2]).min, [135.0 + SHEET_GAP + 5.0, 5.0]);
         assert_eq!(l.sheets.iter().map(|s| s.origin).collect::<Vec<_>>(), vec![[0.0, 0.0], [155.0, 0.0]]);
     }
@@ -173,7 +304,7 @@ mod tests {
     #[test]
     fn a_part_larger_than_the_sheet_gets_one_of_its_own() {
         let parts = vec![part("Small", [0.0, 0.0], 10.0, 10.0), part("Chassis", [0.0, 0.0], 300.0, 50.0), part("Tiny", [0.0, 0.0], 5.0, 5.0)];
-        let l = rows(&parts, 200.0, 200.0, 3.0);
+        let l = rows(&parts, &all(&parts), 200.0, 200.0, 3.0);
         assert_eq!(l.warnings.len(), 1);
         assert!(l.warnings[0].contains("`Chassis` (300 × 50 mm) is larger than the 200 × 200 mm sheet"), "{:?}", l.warnings);
         // The chassis goes first (tallest), alone; the others share the next sheet.
@@ -189,10 +320,101 @@ mod tests {
         parts[0].placements = vec![Lying::FaceUp(Map::translate(50.0, 0.0)), Lying::Standing, Lying::FaceUp(Map::translate(70.0, 0.0))];
         parts[1].placements = vec![Lying::Standing];
         parts[2].placements = vec![Lying::FaceDown];
-        let l = as_placed(&parts);
+        let l = as_placed(&parts, &all(&parts));
         assert_eq!(l.placed.iter().map(|p| (p.part, p.map.e)).collect::<Vec<_>>(), vec![(0, 50.0), (0, 70.0)]);
         assert_eq!(l.warnings.len(), 2);
         assert!(l.warnings[0].contains("`Side`") && l.warnings[0].contains("stands on its edge"));
         assert!(l.warnings[1].contains("`Base`") && l.warnings[1].contains("face down"));
+    }
+
+    /// Two layout sheets, 100 × 60 and 80 × 50, laid by OmiLaser at x = 200 and 340: the first
+    /// holds A and B, the second another A, turned a quarter. C was laid out on neither.
+    fn laid_out() -> Design {
+        let mut parts = vec![sheet("Layout sheet 1", 100.0, 60.0), sheet("Layout sheet 2", 80.0, 50.0), part("A", [0.0, 0.0], 40.0, 20.0), part("B", [-5.0, -5.0], 10.0, 10.0), part("C", [0.0, 0.0], 30.0, 30.0)];
+        parts[0].placements = vec![Lying::FaceUp(Map::translate(200.0, -10.0))];
+        parts[1].placements = vec![Lying::FaceUp(Map::translate(340.0, -10.0))];
+        parts[4].placements = vec![Lying::FaceUp(Map::translate(0.0, 100.0))];
+        let quarter = Map { a: 0.0, b: 1.0, c: -1.0, d: 0.0, e: 25.0, f: 5.0 };
+        Design {
+            name: "Laid out".into(),
+            parts,
+            sheets: vec![
+                read::LayoutSheet { part: 0, held: vec![(2, Map::translate(5.0, 5.0)), (3, Map::translate(55.0, 10.0))] },
+                read::LayoutSheet { part: 1, held: vec![(2, quarter)] },
+            ],
+            ..Design::default()
+        }
+    }
+
+    #[test]
+    fn layout_sheets_go_side_by_side_from_the_origin_and_their_parts_only_on_them() {
+        let d = laid_out();
+        let l = lay_out(&d, false, 50.0, 50.0, 2.0);
+        assert!(l.warnings.is_empty(), "{:?}", l.warnings);
+        let at: Vec<(usize, Option<usize>, P)> = l.placed.iter().map(|p| (p.part, p.on, placed_bounds(&d.parts, p).min)).collect();
+        // The first sheet's corner at the origin (its label below it), its parts where it has
+        // them; the second 20 mm to its right, its A turned; C, on no sheet, in rows on a 50 × 50
+        // sheet to the right of both, 2 mm in. A and B nowhere else.
+        assert_eq!(
+            at,
+            vec![
+                (0, Some(0), [0.0, -8.0]),
+                (2, Some(0), [5.0, 5.0]),
+                (3, Some(0), [50.0, 5.0]),
+                (1, Some(1), [120.0, -8.0]),
+                (2, Some(1), [125.0, 5.0]),
+                (4, None, [222.0, 2.0]),
+            ]
+        );
+        // Only C's sheet is one the rows drew: the layout sheets draw their own outlines.
+        assert_eq!(l.sheets, vec![Sheet { origin: [220.0, 0.0], size: [50.0, 50.0] }]);
+    }
+
+    #[test]
+    fn layout_sheets_where_the_design_lays_them_and_one_standing_left_out_with_its_parts() {
+        let mut d = laid_out();
+        let l = lay_out(&d, true, 50.0, 50.0, 2.0);
+        let at: Vec<(usize, P)> = l.placed.iter().map(|p| (p.part, placed_bounds(&d.parts, p).min)).collect();
+        assert_eq!(at, vec![(0, [200.0, -18.0]), (2, [205.0, -5.0]), (3, [250.0, -5.0]), (1, [340.0, -18.0]), (2, [345.0, -5.0]), (4, [0.0, 100.0])]);
+        // The second sheet stood on its edge: it is left out, and its A with it, said so.
+        d.parts[1].placements = vec![Lying::Standing];
+        let l = lay_out(&d, true, 50.0, 50.0, 2.0);
+        assert_eq!(l.placed.iter().map(|p| p.part).collect::<Vec<_>>(), vec![0, 2, 3, 4]);
+        assert_eq!(l.warnings.len(), 1);
+        assert!(l.warnings[0].starts_with("`Layout sheet 2` lies nowhere flat and face up in the design, so it was left out with the parts laid on it"), "{:?}", l.warnings);
+    }
+
+    /// A jig and its artwork, the artwork placed apart from it; and a plate.
+    fn with_jig() -> Design {
+        let mut art = part("Engrave jig 1x2 artwork", [10.0, 10.0], 20.0, 5.0);
+        art.sketches[0].role.role = Role::Score;
+        art.placements = vec![Lying::FaceUp(Map::translate(7.0, 7.0))];
+        let mut jig = part("Engrave jig 1x2", [0.0, 0.0], 90.0, 45.0);
+        jig.placements = vec![Lying::FaceUp(Map::translate(10.0, 0.0)), Lying::FaceUp(Map::translate(100.0, 0.0))];
+        Design { parts: vec![jig, art, part("Plate", [0.0, 0.0], 20.0, 20.0)], artwork: vec![read::Artwork { part: 1, jig: Some(0) }], ..Design::default() }
+    }
+
+    #[test]
+    fn a_jigs_artwork_goes_over_its_jig_wherever_the_jig_goes() {
+        let mut d = with_jig();
+        // In rows, once, right over the jig, and taking no room of its own.
+        let l = lay_out(&d, false, 400.0, 400.0, 3.0);
+        assert_eq!(l.placed.iter().map(|p| (p.part, p.map.e, p.map.f)).collect::<Vec<_>>(), vec![(0, 3.0, 3.0), (1, 3.0, 3.0), (2, 96.0, 3.0)]);
+        // Where the design lays them: over each placement of the jig, not where it lies itself.
+        let l = lay_out(&d, true, 400.0, 400.0, 3.0);
+        assert_eq!(l.placed.iter().map(|p| (p.part, p.map.e)).collect::<Vec<_>>(), vec![(0, 10.0), (1, 10.0), (0, 100.0), (1, 100.0), (2, 0.0)]);
+        // A jig standing on its edge is written nowhere: its artwork where the design lays it.
+        d.parts[0].placements = vec![Lying::Standing];
+        let l = lay_out(&d, true, 400.0, 400.0, 3.0);
+        assert_eq!(l.placed.iter().map(|p| (p.part, p.map.e)).collect::<Vec<_>>(), vec![(1, 7.0), (2, 0.0)]);
+        // On a layout sheet: over the jig on the sheet, on the sheet.
+        let mut d = with_jig();
+        d.parts.push(sheet("Layout sheet 1", 150.0, 100.0));
+        d.sheets = vec![read::LayoutSheet { part: 3, held: vec![(0, Map::translate(3.0, 3.0))] }];
+        let l = lay_out(&d, false, 400.0, 400.0, 3.0);
+        assert_eq!(
+            l.placed.iter().map(|p| (p.part, p.on, p.map.e)).collect::<Vec<_>>(),
+            vec![(3, Some(0), 0.0), (0, Some(0), 3.0), (1, Some(0), 3.0), (2, None, 170.0 + 3.0)]
+        );
     }
 }

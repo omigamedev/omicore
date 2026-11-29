@@ -12,6 +12,8 @@ each role on its own layer with your laser profile's power, speed and passes alr
 - **Score** on C01, blue: labels, scales, fold and centre lines.
 - **Engrave** on C00, black, as a fill: holes in an engraved region stay unburnt.
 - **Notes** on the tool layer T1, which LightBurn shows and never cuts, with each sheet's outline.
+- **Jig artwork** on C06, cyan, its output off: what an engraving jig engraves on the parts it
+  holds, over the jig. Cut the jig, drop the parts in, then turn it on and the jig's layers off.
 
 The layers run engraving first and the outlines last, so parts don't drop out of the sheet before
 their holes are cut. A sketch with settings of its own (an engraving test grid's cells) gets a
@@ -30,7 +32,9 @@ LightBurn's kerf offset on the cut layer, never both.
 ## Placed for your sheet
 
 In rows on a sheet of your size, 3 mm apart, from the corner where a diode laser's origin is; or
-exactly where the design lays the parts flat. The SVG's width and height are in millimetres and
+exactly where the design lays the parts flat. A design laid out with OmiLaser's **Layout** is cut
+from its sheets: each sheet a group, side by side, and its parts not also where they were made,
+so nothing is cut twice. The SVG's width and height are in millimetres and
 match its viewBox, so it imports at size anywhere, and its red, blue and black suit K40 Whisperer
 as well as LightBurn. Anything it can't place is listed in the file's notes, which LightBurn shows
 as the project opens.

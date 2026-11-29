@@ -1,8 +1,10 @@
 //! OmiLaser Export, a SolidCraft exporter plugin (`formats@0.2`): File › Export › *LightBurn
 //! project (.lbrn2)* and *Laser SVG (.svg)*. It writes every laser part of the design in one file,
 //! each role on its LightBurn layer: cut C02 red, score C01 blue, engrave C00 black (a fill), notes
-//! on the tool layer T1, never cut (plan R3.4). The `.lbrn2` carries each layer's cut settings
-//! from the design's laser profile; the SVG is in millimetres, its size matching its viewBox.
+//! on the tool layer T1, never cut (plan R3.4), and an engraving jig's artwork on C06 cyan, its
+//! output off. The `.lbrn2` carries each layer's cut settings from the design's laser profile; the
+//! SVG is in millimetres, its size matching its viewBox. A design laid out on OmiLaser's layout
+//! sheets is written from its sheets.
 //!
 //! SolidCraft allows one kind of entry per plugin, so the exporter is a plugin of its own, apart
 //! from OmiLaser, whose commands make the laser parts. An exporter can't read a plugin's own data
@@ -10,9 +12,11 @@
 //!
 //! - [`roles`]: the role names, `<part> laser cut` and so on, and their qualifiers;
 //! - [`profile`]: the laser profile, OmiLaser's `laser_*` parameters, and LightBurn's layers;
-//! - [`read`]: the design's laser parts, their sketches' curves and where the parts lie;
+//! - [`read`]: the design's laser parts, their sketches' curves and where the parts lie, its
+//!   layout sheets and its jigs' artwork;
 //! - [`geom`]: paths, circles and ellipses in mm, and SolidCraft's sketch curves made into them;
-//! - [`layout`]: the parts in rows on sheets, or where the design lays them flat;
+//! - [`layout`]: the layout sheets, and the other parts in rows on sheets, or where the design lays
+//!   them flat;
 //! - [`plan`]: the LightBurn layers a file uses, and which sketch goes on which;
 //! - [`lbrn2`] and [`svg`]: the two files;
 //! - [`export`]: the export slots and what they run.
