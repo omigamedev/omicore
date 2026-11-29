@@ -1,0 +1,220 @@
+{
+  "entry": "bearing",
+  "description": "The recorded roller bearing, its inner race turned 30 degrees, made 8 mm wide: changed in place, its rollers coupled to the race again and turned as far",
+  "params": {
+    "width": 8,
+    "op": "1"
+  },
+  "design": "recorded-bearing-edit-turned.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "in place",
+        "record": "1",
+        "joints": [
+          "Roller bearing 6x22x8 mount",
+          "Roller bearing inner race 6x22x8 axis",
+          "Roller 6x22x8 axis",
+          "Roller 6x22x8 axis 4",
+          "Roller 6x22x8 axis 5",
+          "Roller 6x22x8 axis 6",
+          "Roller 6x22x8 axis 7",
+          "Roller 6x22x8 axis 8",
+          "Roller 6x22x8 axis 9",
+          "Roller 6x22x8 axis 10",
+          "Roller 6x22x8 axis 11"
+        ],
+        "print_faces": [
+          "Roller bearing 6x22x8",
+          "Roller bearing inner race 6x22x8",
+          "Roller 6x22x8"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 11,
+      "total": {
+        "volume_mm3": 1824.101
+      },
+      "bodies": [
+        {
+          "name": "Roller bearing 6x22x8",
+          "volume_mm3": 963.4553,
+          "bbox": {
+            "min": [
+              -11.0,
+              -11.0,
+              0.0
+            ],
+            "max": [
+              11.0,
+              11.0,
+              8.0
+            ]
+          }
+        },
+        {
+          "name": "Roller bearing inner race 6x22x8",
+          "volume_mm3": 397.445,
+          "bbox": {
+            "min": [
+              -5.175,
+              -5.175,
+              0.0
+            ],
+            "max": [
+              5.175,
+              5.175,
+              8.0
+            ]
+          }
+        },
+        {
+          "name": "Roller 6x22x8",
+          "volume_mm3": 51.46678,
+          "bbox": {
+            "min": [
+              4.7819,
+              -0.6551,
+              0.0
+            ],
+            "max": [
+              9.0756,
+              3.6385,
+              8.0
+            ]
+          }
+        },
+        {
+          "name": "Roller 6x22x8 (Roller 6x22x8:2)",
+          "volume_mm3": 51.46678,
+          "bbox": {
+            "min": [
+              2.2021,
+              3.4496,
+              0.0
+            ],
+            "max": [
+              6.4957,
+              7.7432,
+              8.0
+            ]
+          }
+        },
+        {
+          "name": "Roller 6x22x8 (Roller 6x22x8:3)",
+          "volume_mm3": 51.46678,
+          "bbox": {
+            "min": [
+              -2.4127,
+              4.9357,
+              0.0
+            ],
+            "max": [
+              1.881,
+              9.2293,
+              8.0
+            ]
+          }
+        },
+        {
+          "name": "Roller 6x22x8 (Roller 6x22x8:4)",
+          "volume_mm3": 51.46678,
+          "bbox": {
+            "min": [
+              -6.903,
+              3.1078,
+              0.0
+            ],
+            "max": [
+              -2.6094,
+              7.4015,
+              8.0
+            ]
+          }
+        },
+        {
+          "name": "Roller 6x22x8 (Roller 6x22x8:5)",
+          "volume_mm3": 51.46678,
+          "bbox": {
+            "min": [
+              -9.1679,
+              -1.1788,
+              0.0
+            ],
+            "max": [
+              -4.8743,
+              3.1149,
+              8.0
+            ]
+          }
+        },
+        {
+          "name": "Roller 6x22x8 (Roller 6x22x8:6)",
+          "volume_mm3": 51.46678,
+          "bbox": {
+            "min": [
+              -8.1475,
+              -5.9183,
+              0.0
+            ],
+            "max": [
+              -3.8539,
+              -1.6247,
+              8.0
+            ]
+          }
+        },
+        {
+          "name": "Roller 6x22x8 (Roller 6x22x8:7)",
+          "volume_mm3": 51.46678,
+          "bbox": {
+            "min": [
+              -4.3194,
+              -8.8931,
+              0.0
+            ],
+            "max": [
+              -0.0257,
+              -4.5995,
+              8.0
+            ]
+          }
+        },
+        {
+          "name": "Roller 6x22x8 (Roller 6x22x8:8)",
+          "volume_mm3": 51.46678,
+          "bbox": {
+            "min": [
+              0.5254,
+              -8.7113,
+              0.0
+            ],
+            "max": [
+              4.819,
+              -4.4176,
+              8.0
+            ]
+          }
+        },
+        {
+          "name": "Roller 6x22x8 (Roller 6x22x8:9)",
+          "volume_mm3": 51.46678,
+          "bbox": {
+            "min": [
+              4.1197,
+              -5.4578,
+              0.0
+            ],
+            "max": [
+              8.4134,
+              -1.1642,
+              8.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

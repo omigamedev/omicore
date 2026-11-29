@@ -1,0 +1,46 @@
+{
+  "entry": "adaptor",
+  "description": "The recorded sleeve adaptor, which the user turned a quarter and lifted 100 mm, made 12 mm long round a 10 mm hex: changed in place where the user put it",
+  "params": {
+    "length": 12,
+    "outside_size": 10,
+    "op": "1"
+  },
+  "design": "recorded-adaptor-edit-moved.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "in place",
+        "record": "1",
+        "print_faces": [
+          "Adaptor d 5 to hex 10"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 801.7186
+      },
+      "bodies": [
+        {
+          "name": "Adaptor d 5 to hex 10",
+          "volume_mm3": 801.7186,
+          "bbox": {
+            "min": [
+              -5.0,
+              -5.7735,
+              100.0
+            ],
+            "max": [
+              5.0,
+              5.7735,
+              112.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

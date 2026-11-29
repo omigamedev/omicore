@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))  # the workspace's tools/
-from plugin_tests import PluginTests, cmd  # noqa: E402
+from plugin_tests import TOLERANCE, PluginTests, body, cmd, contains, options  # noqa: E402
 
 drive = PluginTests("omidrive")
 
@@ -106,5 +106,87 @@ cases = [
     ("axle-scale-24", "axle", "From the scale in a 1/24 design: a 7 mm hex's 4 mm half-shafts, the track grown until the differential fits", {}, "scale-24.sc", None, None),
     ("axle-refused", "axle", "An 8 mm tube leaves the half-shafts' bore no wall: refused", {"kind": "beam", "tube": 8}, None, None, "invalid_input"),
 ]
+
+# Edit part. The designs edits start from, saved after a run: a splined shaft and an adaptor the
+# user turned a quarter and lifted 100 mm (made without joints, which would hold them), a dogbone
+# plunged 3 mm, a universal joint bent 30 degrees turned 40 on its input (the loop follows), a
+# printed bearing's inner race turned 30 (its rollers follow through their couplings), and a
+# differential, a gearbox and an axle turned on their pinions (the case, the train and the wheels
+# follow, the rigid groups holding the cases' halves, rings and pins). Each edit gives `op`, the
+# record's key, and the inputs it changes. Before a case is written, every body it makes is checked
+# against a new run of the edited inputs moved or turned the same way: its name, volume and box.
+T = [0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 100]  # a quarter turn about Z, then 100 up
+
+
+def turn(joint, value, now=None):
+    """The joint `joint` driven to `value` before the recorded design is saved, and the same joint
+    of a new run of the edited inputs, by the name it has there (`now`, when that differs)."""
+    return cmd("joint.drive", joint=joint, value=value), cmd("joint.drive", joint=now or joint, value=value)
+
+
+MOVED = (cmd("occurrence.move", occurrence=2, to_matrix=T),) * 2
+EDITS = {
+    # case: (entry, the run recorded, the edit's inputs, what is moved or driven before it is saved
+    # and in a new run of the edited inputs)
+    "shaft-edit-moved": ("shaft", {"profile": "spline", "size": 8, "joints": False}, {"length": 80}, MOVED),
+    "adaptor-edit-moved": ("adaptor", {}, {"length": 12, "outside_size": 10}, MOVED),
+    "coupling-edit-plunged": ("coupling", {"kind": "dogbone"}, {"length": 50}, turn("Dogbone bone 5 x 40 plunge", 3, "Dogbone bone 5 x 50 plunge")),
+    "ujoint-edit-turned": ("ujoint", {"angle": 30}, {"bore_a": 5}, turn("U-joint yoke A 13 axis", 40)),
+    "bearing-edit-turned": ("bearing", {}, {"width": 8}, turn("Roller bearing inner race 6x22x7 axis", 30, "Roller bearing inner race 6x22x8 axis")),
+    "differential-edit-turned": ("differential", {}, {"ring_teeth": 42}, turn("Diff pinion z13 m1 axis", 90)),
+    "gearbox-edit-turned": ("gearbox", {}, {"spur_teeth": 70}, turn("Gearbox pinion z15 m1 axis", 60)),
+    "axle-edit-turned": ("axle", {}, {"track": 220}, turn("Axle diff pinion z13 m1 axis", 90)),
+}
+WHAT = {
+    "shaft-edit-moved": "The recorded splined shaft, which the user turned a quarter and lifted 100 mm, made 80 mm long: changed in place where the user put it, its Shaft Spline with it",
+    "adaptor-edit-moved": "The recorded sleeve adaptor, which the user turned a quarter and lifted 100 mm, made 12 mm long round a 10 mm hex: changed in place where the user put it",
+    "coupling-edit-plunged": "The recorded dogbone, plunged 3 mm in its cups, made 50 mm ball to ball: changed in place, joined again, plunged as far",
+    "ujoint-edit-turned": "The recorded universal joint bent 30 degrees, turned 40 on its input, bored 5 mm at A: changed in place, its loop joined again and turned as far",
+    "bearing-edit-turned": "The recorded roller bearing, its inner race turned 30 degrees, made 8 mm wide: changed in place, its rollers coupled to the race again and turned as far",
+    "differential-edit-turned": "The recorded differential, turned 90 degrees on its pinion, given a 42-tooth ring: changed in place, its rigid group, gears and couplings made again and turned as far",
+    "gearbox-edit-turned": "The recorded gearbox, turned 60 degrees on its pinion, given a 70-tooth spur: changed in place, its rigid groups and train made again and turned as far",
+    "axle-edit-turned": "The recorded axle, turned 90 degrees on its pinion, on a 220 mm track: changed in place, its rigid groups, gears and couplings made again and turned as far",
+}
+for name, (entry, made, change, (after, _)) in EDITS.items():
+    designs[f"recorded-{name}.sc"] = [drive.entry(entry, made), after]
+wanted = [n for n in EDITS if not options(sys.argv[1:])[0] or n in options(sys.argv[1:])[0]]
+
+
+def fresh(name):
+    """A new run of an edit case's edited inputs, moved or driven as its recorded design was: its
+    reply and every body's name, volume and box."""
+    entry, made, change, (_, again) = EDITS[name]
+    ran = drive.run([drive.entry(entry, {**made, **change}), again, cmd("inspect.measure")])
+    return ran[0].get("result", ran[0]), [body(b) for b in ran[-1].get("bodies", [])]
+
+
+def same_as_fresh(name, reply):
+    """Fails, naming the bodies, unless the edit of case `name` makes every body a new run of its
+    edited inputs makes, moved or turned the same way, of the same volume and box."""
+    entry, _, change, _ = EDITS[name]
+    saved, _ = drive.make_design(f"recorded-{name}.sc", designs[f"recorded-{name}.sc"])
+    edited = drive.measure(entry, {**change, "op": "1"}, saved)
+    by_name = lambda bodies: {b["name"]: b for b in bodies}  # noqa: E731
+    now, new = by_name(edited["bodies"]), by_name(reply[1])
+    if sorted(now) != sorted(new):
+        sys.exit(f"{name}: the edit made {sorted(now)}, a new run {sorted(new)}")
+    differ = [n for n in new if not contains(now[n], new[n], TOLERANCE)]
+    if differ:
+        sys.exit(f"{name}: the edit's {', '.join(differ)} differ from a new run's: {[now[n] for n in differ]} against {[new[n] for n in differ]}")
+    print(name, f"{len(now)} bodies as a new run makes them, moved or turned the same way")
+
+
+FRESH = {n: fresh(n) for n in wanted}
+for n in wanted:
+    same_as_fresh(n, FRESH[n])
+for name, (entry, _, change, _) in EDITS.items():
+    expect = {"edited": "in place", "record": "1"}
+    reply = FRESH.get(name, ({}, []))[0]
+    for key in ("joints", "print_faces"):
+        if reply.get(key):
+            expect[key] = reply[key]
+    cases.append((name, entry, WHAT[name], {**change, "op": "1"}, f"recorded-{name}.sc", expect, None, True))
+cases.append(("edit-part", "edit", "Edit part finds the record of a spider the differential made and asks for the differential's form; outside the app SolidCraft answers that the form needs it",
+              {"part": [{"type": "body", "name": "Diff spider z10 m1.25"}]}, "recorded-differential-edit-turned.sc", None, "interactive_required"))
 
 drive.write(designs, cases, only=sys.argv[1:])
