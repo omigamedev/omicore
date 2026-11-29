@@ -21,10 +21,12 @@ designs = {
     "elephant-foot-0.3.sc": [cmd("parameters.add", name="print_elephant_foot", expression="0.3 mm", unit="mm")],
 }
 
-# (file, entry, description, params, design, expected reply values, expected error, boxes)
+# (file, entry, description, params, design, expected reply values, expected error, boxes, tolerance)
 cases = [
     # Battery holders.
-    ("battery", "battery", "Defaults: two AA side by side in series, printed springs at their − ends, a bridge at +X, grid flanges", {}, None, None, None, True),
+    # Wires out through the side walls (battery-side-exit) take 13 mm³ off the holder, 0.09 %, and
+    # leave its box and its reply as they were: it and the defaults expect their models to 1e-5.
+    ("battery", "battery", "Defaults: two AA side by side in series, printed springs at their − ends, a bridge at +X, grid flanges", {}, None, None, None, True, 1e-5),
     ("battery-aaa-line-strap", "battery", "Four AAA end to end in one cradle, a coil spring taking up their 4.8 mm of spread, strap slots", {"cell": "aaa", "series": 4, "layout": "line", "contact": "spring", "cover": "strap"}, None, {"cell": "AAA", "cells": 4}),
     ("battery-18650-spring-side", "battery", "Two 18650 flat tops in series on coil springs, the wires through the side walls", {"cell": "18650-flat", "contact": "spring", "wire_exit": "side"}, None, {"volts": 7.2}),
     ("battery-18650-any-spring", "battery", "A slot for any 18650, flat top to protected: a 12 mm coil spring takes up 6.3 mm of spread", {"cell": "18650-any", "series": 1, "contact": "spring"}, None, {"cell": "18650, any (flat to protected)"}),
@@ -39,7 +41,7 @@ cases = [
     ("battery-9v-thin-walls", "battery", "Two 9V blocks in walls of 1.2 mm, no grid, on a printer whose first layers spread 0.3 mm: the print face on the base well inside the walls, clear of the 0.6 mm chamfer", {"cell": "9v", "wall": 1.2, "grid": "none"}, "elephant-foot-0.3.sc", None),
     ("battery-cr2032-thin-walls", "battery", "CR2032 stacks in walls of 0.84 mm, no grid, on the same printer: the print face clear of the chamfer and the push holes", {"cell": "cr2032", "wall": 0.84, "grid": "none"}, "elephant-foot-0.3.sc", None),
     ("battery-cr2032-narrow-strip", "battery", "CR2032 stacks under strips 3 mm wide, each held down at its ends by a 45° roof over its slot", {"cell": "cr2032", "plate_width": 3}, None, None),
-    ("battery-side-exit", "battery", "Two AA on printed springs, the wires through the side walls: the − end's in front of its spring's pusher, clear of the spring", {"wire_exit": "side"}, None, None),
+    ("battery-side-exit", "battery", "Two AA on printed springs, the wires through the side walls: the − end's in front of its spring's pusher, clear of the spring", {"wire_exit": "side"}, None, None, None, True, 1e-5),
     ("battery-long-strap", "battery", "A custom cell 85 mm long on a coil spring under one 50 mm strap: two would overlap along its 94 mm", {"cell": "custom", "cell_length": 85, "cell_length_min": 84, "series": 1, "contact": "spring", "cover": "strap", "strap_width": 50}, None, {"cover": "strap"}),
     ("battery-16340-strap-refused", "battery", "A 50 mm strap round a single 16340's holder, 44 mm long, is refused", {"cell": "16340", "series": 1, "contact": "spring", "cover": "strap", "strap_width": 50}, None, None, "invalid_input"),
     ("battery-aaa-wide-plates-refused", "battery", "Plates 12 mm wide fit a single AAA's end walls but not its printed spring's pusher, 10.45 mm wide: refused", {"cell": "aaa", "series": 1, "plate_width": 12}, None, None, "invalid_input"),

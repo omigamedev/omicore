@@ -34,6 +34,6 @@
         }
       ]
     },
-    "tolerance": 0.001
+    "tolerance": 1e-05
   }
 }

@@ -16,8 +16,26 @@
       "body_count": 1,
       "total": {
         "volume_mm3": 15031.06
-      }
+      },
+      "bodies": [
+        {
+          "name": "Battery holder 2xAA",
+          "volume_mm3": 15031.06,
+          "bbox": {
+            "min": [
+              -44.5,
+              -17.45,
+              0.0
+            ],
+            "max": [
+              44.5,
+              17.45,
+              14.725
+            ]
+          }
+        }
+      ]
     },
-    "tolerance": 0.001
+    "tolerance": 1e-05
   }
 }
