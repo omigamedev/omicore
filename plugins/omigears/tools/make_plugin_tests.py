@@ -45,7 +45,7 @@ cases = [
     ("spur-printer-profile", "spur", "In a design whose printer makes holes 0.35 mm small (print_hole_comp): the printed bore takes that and the snug fit, 0.5 mm larger, the backlash as before", {"bore": 5}, "printer-profile.sc", {"fit": {"made_by": "print", "backlash_mm": 0.1, "bore_clearance_mm": 0.5, "running_clearance_mm": 0.7}}, None),
     ("spur-slicer-compensates", "spur", "In a design whose slicer compensates holes (print_hole_comp 0): the printed bore still takes the snug fit, 0.15 mm", {"bore": 5}, "slicer-compensates.sc", {"fit": {"made_by": "print", "backlash_mm": 0.1, "bore_clearance_mm": 0.15, "running_clearance_mm": 0.35}}, None),
     ("spur-exact", "spur", "Drawn at its nominal size: no backlash, no bore clearance", {"fit": "exact"}, None, None, None),
-    ("spur-pair", "spur", "A 20-tooth gear and its 30-tooth mate, in mesh, each a component, joined to turn together", {"mate_teeth": 30}, None, None, None),
+    ("spur-pair", "spur", "A 20-tooth gear and its 30-tooth mate, in mesh, each a component, joined to turn together, with the P2S's fits", {"mate_teeth": 30}, None, {"fit": {"made_by": "print", "backlash_mm": 0.1, "bore_clearance_mm": 0.35, "running_clearance_mm": 0.55}}, None),
     ("spur-modified", "spur", "Profile shift, a larger root fillet and tip relief", {"teeth": 12, "profile_shift": 0.3, "root_fillet": 0.4, "tip_relief": 0.05}, None, None, None),
     ("spur-crowned", "spur", "Crowned teeth: lofted through seven sections", {"crowning": 0.2, "bore": 6}, None, None, None),
     ("spur-hex-hub", "spur", "A hexagonal bore with a hub round it", {"bore": 8, "bore_shape": "hex", "hub": 6}, None, None, None),
