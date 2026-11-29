@@ -874,16 +874,19 @@ fn build_end(run: &mut Run, ctx: &Ctx, plan: &Plan, stem: &str) -> Result<usize,
     let hand = Hand::DRAWN;
     let c = ctx.bed_chamfer();
     slab(run, &name, "perch", hand, &|i: f64| vec![circle([0.0, 0.0], plan.perch_r - i)], plan.perch_t, c, Op::New)?;
-    // The stem up to the cup's top, or into the foot of the eye's ring round its axis.
-    let top = match plan.lower {
-        End::Cup(cup) => cup.height,
-        End::Eye => plan.z_end - plan.eye.outer + 0.3,
-    };
+    // The stem up to the cup's top, or out at 45° to carry the eye's square foot, the eye's ring
+    // standing on it.
     let base = plan.perch_t - 0.01;
-    revolve(run, &name, "stem", hand, [0.0, 0.0], &[polygon(&[[0.0, base], [plan.stem_r, base], [plan.stem_r, top], [0.0, top]])], Op::Join)?;
     match plan.lower {
-        End::Cup(cup) => cup_cavity(run, &name, ctx, &cup, 0.0)?,
-        End::Eye => eye(run, &name, ctx, &plan.eye, plan.z_end - plan.eye.outer, plan.z_end)?,
+        End::Cup(cup) => {
+            revolve(run, &name, "stem", hand, [0.0, 0.0], &[polygon(&[[0.0, base], [plan.stem_r, base], [plan.stem_r, cup.height], [0.0, cup.height]])], Op::Join)?;
+            cup_cavity(run, &name, ctx, &cup, 0.0)?;
+        }
+        End::Eye => {
+            let foot = plan.z_end - plan.eye.outer;
+            revolve(run, &name, "stem", hand, [0.0, 0.0], &[polygon(&eye_stem(plan, base, foot))], Op::Join)?;
+            eye(run, &name, ctx, &plan.eye, foot - 0.01, plan.z_end)?;
+        }
     }
     // The shaft's hole from the perch face, its flat towards +Y (−Y once the end is turned over),
     // its mouth chamfered and its end a 90° cone.
@@ -894,6 +897,26 @@ fn build_end(run: &mut Run, ctx: &Ctx, plan: &Plan, stem: &str) -> Result<usize,
     revolve(run, &name, "hole ends", hand, [0.0, 0.0], &[polygon(&[[0.0, -0.5], [r + c + 0.5, -0.5], [r, c], [r, d], [0.0, d + r]])], Op::Cut)?;
     run.print_face([round((r + c + plan.perch_r - c) / 2.0), 0.0, 0.0])?;
     Ok(index)
+}
+
+/// The lower end's stem under an eye, as (r, z) from `base` (the perch's top) up to the eye's
+/// square foot at `foot`: the stem, then a 45° cone out round the foot's corners, so that none of
+/// the foot overhangs it. Where the stem is too short for the whole cone it starts wider, on the
+/// perch; a stem as wide as the corners needs none.
+fn eye_stem(plan: &Plan, base: f64, foot: f64) -> Vec<[f64; 2]> {
+    // A tenth beyond the corners, so that the eye's foot, drawn a hundredth lower, lies inside.
+    let corner = plan.eye.outer * SQRT_2 + 0.1;
+    if plan.stem_r >= corner {
+        return vec![[0.0, base], [plan.stem_r, base], [plan.stem_r, foot], [0.0, foot]];
+    }
+    let low = plan.stem_r.max(corner - (foot - base));
+    let rise = foot - (corner - low);
+    let mut pts = vec![[0.0, base], [low, base]];
+    if rise > base + 1e-6 {
+        pts.push([low, rise]);
+    }
+    pts.extend([[corner, foot], [0.0, foot]]);
+    pts
 }
 
 /// Builds the spring to print standing on its end: a diamond coil cut flat at both ends. Returns
@@ -1315,6 +1338,41 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_lower_eye_stands_on_a_45_degree_cone_that_carries_its_square_foot() {
+        // The eye's foot is a square 6.75 across, its corners 4.77 from the axis; the stem under
+        // it is the shaft's hole and 1.6 (3.175 on a 3 mm steel rod, 2.675 on a 2 mm one at 1/28,
+        // 3.775 on the printed 4 mm shaft). The stem widens at 45° to round the corners.
+        let mut checked = 0;
+        for n in [8.0, 10.0, 16.0, 28.0] {
+            for values in [json!({"lower_end": "eye"}), json!({"lower_end": "eye", "shaft": "steel"}), json!({"lower_end": "eye", "shaft": "steel", "damper": "oil"}), json!({"lower_end": "eye", "shaft_diameter": 6})] {
+                // A 6 mm shaft is refused in the small scales' 8 mm bore.
+                let Ok(plan) = plan_at(values.clone(), n) else { continue };
+                checked += 1;
+                let (base, foot) = (plan.perch_t - 0.01, plan.z_end - plan.eye.outer);
+                let pts = eye_stem(&plan, base, foot);
+                // From the perch to the eye's foot, round its corners there, at least the stem's
+                // radius all the way up, and no side leaning out more than 45°.
+                assert!(pts.iter().all(|p| p[1] >= base - 1e-9 && p[1] <= foot + 1e-9), "1/{n} {values}: {pts:?}");
+                let top = pts.iter().filter(|p| (p[1] - foot).abs() < 1e-9).map(|p| p[0]).fold(0.0, f64::max);
+                assert!(top >= plan.eye.outer * SQRT_2 + 0.05, "1/{n} {values}: {top}");
+                assert!(pts[1][0] >= plan.stem_r - 1e-9, "1/{n} {values}: {pts:?}");
+                for w in pts[1..pts.len() - 1].windows(2) {
+                    let (dr, dz) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+                    assert!(dz >= -1e-9 && dr <= dz + 1e-9, "1/{n} {values}: {w:?} leans past 45°");
+                }
+            }
+        }
+        assert!(checked >= 13, "{checked}");
+        // As the run draws it: on a 3 mm steel rod the stem's section reaches 4.87 at the foot.
+        let mut h = crate::tests::Fake::default();
+        super::super::execute(&mut h, "shock", &json!({"lower_end": "eye", "shaft": "steel"})).unwrap();
+        let section = h.sketch("Shock end 95 stem section").unwrap();
+        let reach = section.iter().flat_map(|p| p.sample(0.1)).map(|p| p[0].abs()).fold(0.0, f64::max);
+        let eye = Eye::for_m3(&Ctx::defaults());
+        assert!((reach - (eye.outer * SQRT_2 + 0.1)).abs() < 1e-6, "{reach}");
     }
 
     #[test]

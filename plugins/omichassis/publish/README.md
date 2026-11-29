@@ -196,7 +196,7 @@ grooves' roofs lean 45° so they print without support; the reply names each O-r
 
 | End | Fits |
 |---|---|
-| **Eye** | A ring across the shock, its hole along X for an M3 screw with the sliding fit: a tower's or a bracket's M3 holes. Printed upright, the hole is a teardrop |
+| **Eye** | A ring across the shock, its hole along X for an M3 screw with the sliding fit: a tower's or a bracket's M3 holes. Printed upright, the hole is a teardrop; on the lower end the eye's square foot stands on a 45° cone out from the stem |
 | **Ball cup** | A snap cup opening along the shock onto a ball stud, as the ball joint's: an arm's shock hole takes a printed stud or a bought pivot ball on M3 |
 
 The **upper end** is the cap's (an eye by default), the **lower end** the shaft's (a ball cup by

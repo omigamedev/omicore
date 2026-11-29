@@ -1,0 +1,29 @@
+{
+  "entry": "shock",
+  "description": "Eyes at both ends, on a 3 mm steel rod: the lower eye's square foot stands on a 45-degree cone out from the stem",
+  "params": {
+    "lower_end": "eye",
+    "shaft": "steel"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Shock body 95",
+          "Shock cap 95",
+          "Shock collar 95",
+          "Shock piston 95",
+          "Shock end 95",
+          "Spring 26.6 x 68.65"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 13,
+      "total": {
+        "volume_mm3": 17011.85
+      }
+    },
+    "tolerance": 0.001
+  }
+}
