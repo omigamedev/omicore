@@ -32,7 +32,9 @@ const MATERIALS: [Opt; 8] = [
 ];
 
 pub fn entry() -> Entry {
-    let profile = || When::Is("mode", "profile");
+    // The profile's fields show for the default mode, so a script that leaves `mode` out (which
+    // SolidCraft reads as missing) keeps them: none of the other modes.
+    let profile = || When::NoneOf("mode", &["pieces"]);
     let pieces = || When::Is("mode", "pieces");
     let mut fields = vec![
         choice("mode", "Mode", "profile", &MODES)

@@ -1,0 +1,95 @@
+{
+  "entry": "split",
+  "description": "The beam cut along a face picked on a marker standing across it, 120 mm along",
+  "params": {
+    "body": [
+      {
+        "type": "body",
+        "name": "Beam"
+      }
+    ],
+    "mode": "planes",
+    "joint": "glue",
+    "cuts": [
+      {
+        "type": "face",
+        "body": "Marker",
+        "index": 2,
+        "point": [
+          120,
+          30,
+          20
+        ]
+      }
+    ]
+  },
+  "design": "beam-marked.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "print_faces": [
+          "Beam A1",
+          "Beam A2"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 964750.3
+      },
+      "bodies": [
+        {
+          "name": "Marker",
+          "volume_mm3": 4800.0,
+          "bbox": {
+            "min": [
+              120.0,
+              -10.0,
+              -10.0
+            ],
+            "max": [
+              121.0,
+              70.0,
+              50.0
+            ]
+          }
+        },
+        {
+          "name": "Beam A1",
+          "volume_mm3": 671975.2,
+          "bbox": {
+            "min": [
+              120.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              400.0,
+              60.0,
+              40.0
+            ]
+          }
+        },
+        {
+          "name": "Beam A2",
+          "volume_mm3": 287975.2,
+          "bbox": {
+            "min": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              120.0,
+              60.0,
+              40.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

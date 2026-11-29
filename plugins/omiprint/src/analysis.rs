@@ -1,0 +1,1572 @@
+//! The print check's analysis (plan 5.2): what in a body, standing one way on the bed, would print
+//! badly or not at all without support. Pure geometry over the body's mesh ([`Mesh`]) and the few
+//! facts SolidCraft gives about its faces ([`Hints`]); [`check`] reports each problem with where it
+//! is, its value against the limit, its area and the fixes that would clear it, and [`orientations`]
+//! ranks the ways the body could stand.
+//!
+//! Angles are from vertical, as the printer profile gives the overhang limit: a wall is 0°, a
+//! ceiling 90°. A face leans past the limit when its outward normal points down by more than
+//! sin(limit).
+//!
+//! The passes:
+//! - the face pass flags every triangle that faces down past the limit, off the bed, and groups
+//!   them into regions;
+//! - each region is classified: a flat one is a bridge if it is held on two opposite sides and
+//!   spans no more than the bridge limit, else a long bridge, a shelf (held on one side) or an
+//!   island (held nowhere); one on a hole lying down is a horizontal hole (fine under 3 mm, or as
+//!   a teardrop); one on a rounded edge is a downward fillet; the rest are overhangs;
+//! - walls thinner than two lines (floors than two layers) and gaps narrower than the
+//!   print-in-place gap, by rays cast in and out of the surface;
+//! - a slice pass at layer steps, which finds material that starts in mid-air where no face
+//!   faces down past the limit: the tip of a cone, a ridge pointing down;
+//! - the orientation search re-implements the idea Tweaker-3 published (Schranz, 2016), not its
+//!   code: candidate directions from the largest flat faces and the main axes, each scored by its
+//!   overhang against its contact with the bed.
+
+use crate::geom::{cross, dot, norm, print_axes, scale, sub, unit, V3};
+use crate::mesh::{Grid, Mesh};
+use std::collections::HashMap;
+
+/// The limits a body is checked against, from the printer profile (or the form).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Limits {
+    /// The steepest overhang that prints, from vertical (degrees).
+    pub overhang: f64,
+    /// The longest flat bridge (mm).
+    pub bridge: f64,
+    /// The line width and the layer height (mm).
+    pub line: f64,
+    pub layer: f64,
+    /// The thinnest wall that prints solid (mm): two lines.
+    pub wall: f64,
+    /// Print-in-place gaps: side by side, and one above the other (mm).
+    pub gap: f64,
+    pub gap_z: f64,
+}
+
+impl Limits {
+    /// The limits of a printer profile.
+    pub fn of(p: &omicore::settings::Printer) -> Limits {
+        Limits { overhang: p.overhang, bridge: p.bridge, line: p.line, layer: p.layer, wall: p.min_wall(), gap: p.gap, gap_z: p.gap_z }
+    }
+}
+
+/// A cylindrical face of the body, as `model.faces` gives it, and what the entry found out about
+/// it by asking SolidCraft about points near it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cylinder {
+    pub name: String,
+    pub origin: V3,
+    pub axis: V3,
+    pub radius: f64,
+    /// Air on the axis' side: a hole, not a boss or a round.
+    pub hole: bool,
+    /// For a hole: whether its wall runs over the top of its circle, as a round hole's does (a
+    /// teardrop's does not). None: not asked.
+    pub round_top: Option<bool>,
+    /// A fillet's face (SolidCraft names them `blend(...)`).
+    pub blend: bool,
+}
+
+/// What an OmiPrint calibration piece probes on purpose: its overhangs past the limit, or its
+/// bridges past the limit, are what it measures, not problems.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Probe {
+    Overhangs,
+    Bridges,
+    /// The gap card: its coins' gaps, below the print-in-place gap and above it.
+    Gaps,
+}
+
+/// What the entry knows about a body beyond its mesh.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Hints {
+    pub cylinders: Vec<Cylinder>,
+    pub probe: Option<Probe>,
+}
+
+/// Which passes to run.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Passes {
+    pub walls: bool,
+    pub slices: bool,
+}
+
+impl Default for Passes {
+    fn default() -> Self {
+        Passes { walls: true, slices: true }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Severity {
+    /// It needs support, or fails: the part does not print without support.
+    Error,
+    /// It prints, worse than it could: sagging, weak or rough.
+    Warning,
+    /// Worth knowing, nothing to fix.
+    Info,
+}
+
+impl Severity {
+    pub fn name(self) -> &'static str {
+        match self {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+            Severity::Info => "info",
+        }
+    }
+}
+
+/// One problem, as the report gives it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Problem {
+    /// overhang, shelf, island, bridge, hanging-hole, hole, fillet, boss, wall, floor, gap,
+    /// mid-air, below-bed, probe.
+    pub kind: &'static str,
+    pub severity: Severity,
+    pub what: String,
+    /// A point on it, and the box round it (world mm).
+    pub at: V3,
+    pub lo: V3,
+    pub hi: V3,
+    /// What was measured, against the limit, in `unit`.
+    pub value: f64,
+    pub limit: f64,
+    pub unit: &'static str,
+    /// Its area (mm²): the faces it covers.
+    pub area: f64,
+    /// What would clear it, best first.
+    pub fixes: Vec<String>,
+}
+
+/// A body's report: its problems, worst first.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Report {
+    pub problems: Vec<Problem>,
+    /// The body's height and footprint as it stands (mm).
+    pub height: f64,
+    pub footprint: [f64; 2],
+}
+
+impl Report {
+    pub fn errors(&self) -> usize {
+        self.problems.iter().filter(|p| p.severity == Severity::Error).count()
+    }
+
+    pub fn warnings(&self) -> usize {
+        self.problems.iter().filter(|p| p.severity == Severity::Warning).count()
+    }
+
+    /// What the body's status is, in words.
+    pub fn status(&self) -> &'static str {
+        match (self.errors(), self.warnings()) {
+            (0, 0) => "prints without support",
+            (0, _) => "prints without support, with warnings",
+            _ => "needs support",
+        }
+    }
+}
+
+fn round1(x: f64) -> f64 {
+    (x * 10.0).round() / 10.0 + 0.0
+}
+
+fn round2(x: f64) -> f64 {
+    (x * 100.0).round() / 100.0 + 0.0
+}
+
+/// The angle a face with outward normal `n` leans from vertical, the body standing with `up` up
+/// (degrees): 0 for a wall, 90 for a ceiling, negative for a face that looks up.
+pub fn lean(n: V3, up: V3) -> f64 {
+    (-dot(n, up)).clamp(-1.0, 1.0).asin().to_degrees()
+}
+
+/// A set of triangles: their area, a point among them and the box round them.
+struct Patch {
+    tris: Vec<usize>,
+    area: f64,
+    at: V3,
+    lo: V3,
+    hi: V3,
+}
+
+fn patch(mesh: &Mesh, tris: Vec<usize>) -> Patch {
+    let mut area = 0.0;
+    let mut c = [0.0; 3];
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    for &i in &tris {
+        let a = mesh.tri_area(i);
+        area += a;
+        c = crate::geom::add(c, scale(mesh.centroid(i), a));
+        for q in mesh.corners(i) {
+            for k in 0..3 {
+                lo[k] = lo[k].min(q[k]);
+                hi[k] = hi[k].max(q[k]);
+            }
+        }
+    }
+    let c = if area > 0.0 { scale(c, 1.0 / area) } else { mesh.centroid(tris[0]) };
+    // A point on the patch: the centre of its triangle nearest its middle.
+    let at = tris.iter().map(|&i| mesh.centroid(i)).min_by(|a, b| norm(sub(*a, c)).total_cmp(&norm(sub(*b, c)))).unwrap_or(c);
+    Patch { tris, area, at, lo, hi }
+}
+
+/// The triangles of `set` grouped into patches that share edges.
+fn patches(mesh: &Mesh, near: &[[Option<usize>; 3]], set: &[usize]) -> Vec<Vec<usize>> {
+    let mut member: HashMap<usize, usize> = set.iter().enumerate().map(|(k, &i)| (i, k)).collect();
+    let mut out = Vec::new();
+    let mut seen = vec![false; set.len()];
+    for start in 0..set.len() {
+        if seen[start] {
+            continue;
+        }
+        seen[start] = true;
+        let mut group = vec![set[start]];
+        let mut k = 0;
+        while k < group.len() {
+            let i = group[k];
+            for j in near[i].iter().flatten() {
+                if let Some(&m) = member.get(j) {
+                    if !seen[m] {
+                        seen[m] = true;
+                        group.push(*j);
+                    }
+                }
+            }
+            k += 1;
+        }
+        out.push(group);
+    }
+    member.clear();
+    let _ = mesh;
+    out
+}
+
+/// Whether triangle `i` lies on cylinder `c`: its corners on the cylinder, its normal square to the
+/// axis.
+fn on_cylinder(mesh: &Mesh, i: usize, c: &Cylinder) -> bool {
+    let tol = 2e-3 * c.radius.max(1.0) + 1e-4;
+    dot(mesh.normal(i), c.axis).abs() < 0.35
+        && mesh.corners(i).iter().all(|q| {
+            let w = sub(*q, c.origin);
+            let radial = sub(w, scale(c.axis, dot(w, c.axis)));
+            (norm(radial) - c.radius).abs() <= tol
+        })
+}
+
+/// The body checked standing with `up` up on a bed at height `bed` along `up` (world mm). `faces_at`
+/// answers which of the body's faces each point (on its surface) lies on, as SolidCraft's
+/// `inspect.classify_points` does; it tells a fillet's face by its name.
+pub fn check(mesh: &Mesh, up: V3, bed: f64, lim: &Limits, hints: &Hints, passes: Passes, faces_at: &mut dyn FnMut(&[V3]) -> Vec<Option<String>>) -> Report {
+    let up = unit(up).unwrap_or([0.0, 0.0, 1.0]);
+    let height = |q: V3| dot(q, up) - bed;
+    let near = mesh.neighbours();
+    let s = lim.overhang.to_radians().sin();
+    let on_bed = (lim.layer / 2.0).min(0.1);
+    let mut problems: Vec<Problem> = Vec::new();
+    let (lowest, highest) = mesh.range(up);
+    let (u, v) = print_axes(up);
+    let (ul, uh) = mesh.range(u);
+    let (vl, vh) = mesh.range(v);
+    let mut report = Report { height: highest - bed, footprint: [uh - ul, vh - vl], ..Report::default() };
+
+    // ---- below the bed -------------------------------------------------------------------------
+    if lowest < bed - 0.05 {
+        let deepest = (0..mesh.p.len()).min_by(|a, b| dot(mesh.p[*a], up).total_cmp(&dot(mesh.p[*b], up))).unwrap();
+        let q = mesh.p[deepest];
+        problems.push(Problem {
+            kind: "below-bed",
+            severity: Severity::Error,
+            what: format!("the body reaches {} mm below the face it stands on", round2(bed - lowest)),
+            at: q,
+            lo: q,
+            hi: q,
+            value: round2(bed - lowest),
+            limit: 0.0,
+            unit: "mm",
+            area: 0.0,
+            fixes: vec!["mark its lowest flat face as the print face".into(), "let the check find the best way up".into()],
+        });
+    }
+
+    // ---- the face pass -----------------------------------------------------------------------
+    let steep: Vec<usize> = (0..mesh.t.len())
+        .filter(|&i| {
+            let n = mesh.normal(i);
+            dot(n, up) < -s - 1e-9 && mesh.tri_area(i) > 1e-9 && !mesh.corners(i).iter().all(|q| height(*q) <= on_bed)
+        })
+        .collect();
+    // Triangles on the hints' cylinders are judged as holes, bosses or fillets.
+    let mut on_cyl: Vec<Vec<usize>> = vec![Vec::new(); hints.cylinders.len()];
+    let mut rest = Vec::new();
+    for &i in &steep {
+        match hints.cylinders.iter().position(|c| on_cylinder(mesh, i, c)) {
+            Some(k) => on_cyl[k].push(i),
+            None => rest.push(i),
+        }
+    }
+    let worst = |tris: &[usize]| tris.iter().map(|&i| lean(mesh.normal(i), up)).fold(0.0f64, f64::max);
+    let span_up = |p: &Patch| dot(p.hi, up).max(dot(p.lo, up)) - dot(p.hi, up).min(dot(p.lo, up));
+    for (c, tris) in hints.cylinders.iter().zip(on_cyl) {
+        if tris.is_empty() {
+            continue;
+        }
+        let pa = patch(mesh, tris);
+        let tilt = dot(c.axis, up).abs().clamp(-1.0, 1.0).acos().to_degrees();
+        let d = round2(2.0 * c.radius);
+        if c.hole {
+            // Round holes under about 3 mm print as they are; a teardrop's roof is within the limit.
+            if c.radius <= 1.5 + 1e-6 || c.round_top == Some(false) {
+                continue;
+            }
+            let severity = if 2.0 * c.radius <= lim.bridge + 1e-9 { Severity::Warning } else { Severity::Error };
+            problems.push(Problem {
+                kind: "hole",
+                severity,
+                what: format!("a round hole Ø{d} lying {}° from upright: its roof leans {}° from vertical", round1(tilt), round1(worst(&pa.tris))),
+                at: pa.at,
+                lo: pa.lo,
+                hi: pa.hi,
+                value: round1(worst(&pa.tris)),
+                limit: round1(lim.overhang),
+                unit: "°",
+                area: round2(pa.area),
+                fixes: vec![
+                    format!("teardrop this hole: its point up, the flat at the top 0.83 × its radius wide (Fastener draws holes this way in a wall)"),
+                    "turn the part so that the hole stands upright".into(),
+                    format!("or keep it round under 3 mm: Ø{d} is more"),
+                ],
+            });
+        } else {
+            let layers = span_up(&pa) / lim.layer;
+            let severity = if layers <= 2.0 + 1e-9 { Severity::Warning } else { Severity::Error };
+            let (kind, what, fixes) = if c.blend {
+                (
+                    "fillet",
+                    format!("a fillet of radius {} faces down: its underside leans {}° from vertical", round2(c.radius), round1(worst(&pa.tris))),
+                    vec!["chamfer this edge at 45° instead of rounding it".into(), "turn the part so that the round faces up or sideways".into()],
+                )
+            } else {
+                (
+                    "boss",
+                    format!("a round boss Ø{d} lies {}° from upright: its underside leans {}° from vertical", round1(tilt), round1(worst(&pa.tris))),
+                    vec![
+                        format!("give it a flat underside, {} mm below its axis (a D profile)", round2(c.radius * lim.overhang.to_radians().sin())),
+                        "turn the part so that the boss stands upright".into(),
+                    ],
+                )
+            };
+            problems.push(Problem { kind, severity, what, at: pa.at, lo: pa.lo, hi: pa.hi, value: round1(worst(&pa.tris)), limit: round1(lim.overhang), unit: "°", area: round2(pa.area), fixes });
+        }
+    }
+    // The other regions: flat ceilings are bridges, shelves or islands; the rest overhang. A
+    // curved one may be a fillet: SolidCraft names the face a point of it is on.
+    let groups: Vec<Patch> = patches(mesh, &near, &rest).into_iter().map(|g| patch(mesh, g)).collect();
+    let flat_cos = (3.0f64).to_radians().cos();
+    let curved: Vec<usize> = (0..groups.len()).filter(|&k| groups[k].tris.iter().any(|&i| dot(mesh.normal(i), up) > -flat_cos)).filter(|&k| {
+        let n0 = mesh.normal(groups[k].tris[0]);
+        groups[k].tris.iter().any(|&i| dot(mesh.normal(i), n0) < (2.0f64).to_radians().cos())
+    }).collect();
+    let probes: Vec<V3> = curved.iter().map(|&k| probe_point(mesh, &groups[k].tris)).collect();
+    let names = if probes.is_empty() { Vec::new() } else { faces_at(&probes) };
+    let blend_of: HashMap<usize, bool> = curved.iter().zip(names.iter().chain(std::iter::repeat(&None))).map(|(&k, n)| (k, n.as_deref().is_some_and(|n| n.contains("blend")))).collect();
+    for (k, g) in groups.iter().enumerate() {
+        let flat = g.tris.iter().all(|&i| dot(mesh.normal(i), up) <= -flat_cos);
+        if flat {
+            problems.extend(bridge(mesh, &near, g, up, bed, lim));
+            continue;
+        }
+        let angle = worst(&g.tris);
+        if blend_of.get(&k).copied().unwrap_or(false) {
+            let layers = span_up(g) / lim.layer;
+            problems.push(Problem {
+                kind: "fillet",
+                severity: if layers <= 2.0 + 1e-9 { Severity::Warning } else { Severity::Error },
+                what: format!("a fillet faces down: its underside leans {}° from vertical", round1(angle)),
+                at: g.at,
+                lo: g.lo,
+                hi: g.hi,
+                value: round1(angle),
+                limit: round1(lim.overhang),
+                unit: "°",
+                area: round2(g.area),
+                fixes: vec!["chamfer this edge at 45° instead of rounding it".into(), "turn the part so that the round faces up or sideways".into()],
+            });
+            continue;
+        }
+        // A cone or a plane cut into small facets, such as a hole's 45° chamfer, has facets either
+        // side of its true lean: such a surface is judged by its mean lean, all of it.
+        if uniform_lean(mesh, &near, &g.tris, up).is_some_and(|mean| mean <= lim.overhang + 1e-9) {
+            continue;
+        }
+        // A strip of overhang reaching no more than two lines out from the wall it hangs from,
+        // such as a printed thread's flank, prints because it is small: rough, not fallen.
+        let area: f64 = g.tris.iter().map(|&i| mesh.tri_area(i)).sum();
+        let mean = g.tris.iter().map(|&i| mesh.tri_area(i) * lean(mesh.normal(i), up)).sum::<f64>() / area.max(1e-12);
+        let reach = strip_width(mesh, &near, &g.tris) * mean.to_radians().sin();
+        let small = reach <= 2.0 * lim.line + 1e-9;
+        let z = round1(dot(g.lo, up).min(dot(g.hi, up)) - bed);
+        problems.push(Problem {
+            kind: "overhang",
+            severity: if small { Severity::Warning } else { Severity::Error },
+            what: if small {
+                format!("a small overhang leans {}° from vertical, reaching {} mm out: it prints because it is small, a little rough", round1(angle), round2(reach))
+            } else {
+                format!("a face leans {}° from vertical, past the {}° limit", round1(angle), round1(lim.overhang))
+            },
+            at: g.at,
+            lo: g.lo,
+            hi: g.hi,
+            value: round1(angle),
+            limit: round1(lim.overhang),
+            unit: "°",
+            area: round2(g.area),
+            fixes: vec![
+                format!("make it lean no more than {}° from vertical: a 45° chamfer or gusset under it", round1(lim.overhang.min(45.0))),
+                "turn the part (the orientation search ranks the ways it could stand)".into(),
+                format!("split the part at {z} mm above the bed, so that this face starts a piece of its own"),
+            ],
+        });
+    }
+
+    // ---- walls and gaps -------------------------------------------------------------------------
+    if passes.walls {
+        problems.extend(walls_and_gaps(mesh, up, lim));
+    }
+
+    // ---- the slice pass -------------------------------------------------------------------------
+    if passes.slices {
+        let found = slices(mesh, up, bed, lim);
+        for p in found {
+            // What the face pass found already explains it.
+            let explained = problems.iter().any(|q| (0..3).all(|k| p.at[k] >= q.lo[k] - 1.0 && p.at[k] <= q.hi[k] + 1.0));
+            if !explained {
+                problems.push(p);
+            }
+        }
+    }
+
+    // ---- calibration pieces ---------------------------------------------------------------------
+    if let Some(probe) = hints.probe {
+        for p in problems.iter_mut() {
+            let probed = match probe {
+                Probe::Overhangs => p.kind == "overhang",
+                Probe::Bridges => p.kind == "bridge",
+                Probe::Gaps => p.kind == "gap",
+            };
+            if probed {
+                p.kind = "probe";
+                p.severity = Severity::Info;
+                p.what = format!("{}: what this test piece measures", p.what);
+                p.fixes = vec!["print it: the steepest overhang, or the longest bridge, that prints clean is your limit".into()];
+            }
+        }
+    }
+    problems.sort_by(|a, b| a.severity.cmp(&b.severity).then(b.area.total_cmp(&a.area)));
+    report.problems = problems;
+    report
+}
+
+/// The lean of the smooth surface that the triangles `seed` lie on (their neighbours, and theirs,
+/// while each turns less than 25° from the last and faces down), when that surface leans the same
+/// way all over: a plane, or a cone cut into facets. Then it is the area-weighted mean of its
+/// facets' leans, which spread less than 4° (a standard deviation) about it. `None` for a surface
+/// whose lean changes, such as a sphere's underside.
+fn uniform_lean(mesh: &Mesh, near: &[[Option<usize>; 3]], seed: &[usize], up: V3) -> Option<f64> {
+    const MOST: usize = 20_000;
+    let smooth = (25.0f64).to_radians().cos();
+    let mut seen: std::collections::HashSet<usize> = seed.iter().copied().collect();
+    let mut stack: Vec<usize> = seed.to_vec();
+    let mut all: Vec<usize> = Vec::new();
+    while let Some(i) = stack.pop() {
+        all.push(i);
+        if all.len() > MOST {
+            return None;
+        }
+        let n = mesh.normal(i);
+        for j in near[i].iter().flatten().copied() {
+            let m = mesh.normal(j);
+            if !seen.contains(&j) && dot(m, n) > smooth && dot(m, up) < 0.0 {
+                seen.insert(j);
+                stack.push(j);
+            }
+        }
+    }
+    let area: f64 = all.iter().map(|&i| mesh.tri_area(i)).sum();
+    if area <= 1e-12 {
+        return None;
+    }
+    let mean = all.iter().map(|&i| mesh.tri_area(i) * lean(mesh.normal(i), up)).sum::<f64>() / area;
+    let spread = (all.iter().map(|&i| mesh.tri_area(i) * (lean(mesh.normal(i), up) - mean).powi(2)).sum::<f64>() / area).sqrt();
+    (spread <= 4.0).then_some(mean)
+}
+
+/// The free edges of a ceiling's boundary (`next`: each corner's next one, and whether the edge to
+/// it is held) on runs from a held edge to a held edge that are straight to within `bow` (the line
+/// printed along one covers that), each run no longer than `most`.
+fn carried_runs(mesh: &Mesh, next: &HashMap<u32, (u32, bool)>, most: f64, bow: f64) -> Vec<(V3, V3)> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for &start in next.keys() {
+        if seen.contains(&start) {
+            continue;
+        }
+        // The loop through `start`, edge by edge.
+        let mut lp: Vec<(u32, u32, bool)> = Vec::new();
+        let mut k = start;
+        for _ in 0..next.len() + 1 {
+            seen.insert(k);
+            let Some(&(m, held)) = next.get(&k) else { break };
+            lp.push((k, m, held));
+            k = m;
+            if k == start {
+                break;
+            }
+        }
+        if k != start {
+            continue;
+        }
+        // From a held edge, so that each run of free ones lies between two held ones.
+        let Some(first) = lp.iter().position(|e| e.2) else { continue };
+        lp.rotate_left(first);
+        let mut i = 0;
+        while i < lp.len() {
+            if lp[i].2 {
+                i += 1;
+                continue;
+            }
+            let from = i;
+            while i < lp.len() && !lp[i].2 {
+                i += 1;
+            }
+            let run = &lp[from..i];
+            let (a, b) = (mesh.p[run[0].0 as usize], mesh.p[run[run.len() - 1].1 as usize]);
+            let length = norm(sub(b, a));
+            let straight = length > 1e-9 && run.iter().all(|e| to_segment(mesh.p[e.1 as usize], a, b) <= bow + 1e-9);
+            if (straight || smooth(mesh, run)) && length <= most {
+                out.extend(run.iter().map(|e| (mesh.p[e.0 as usize], mesh.p[e.1 as usize])));
+            }
+        }
+    }
+    out
+}
+
+/// Whether a run of edges is one gentle curve, an arc anchored at both ends that its printed line
+/// spans as a bridge (where a hole cuts across the end of a ceiling): no corner sharper than 35°,
+/// and no more than 90° of turning in all. A U, such as a shelf's three free sides, has corners.
+fn smooth(mesh: &Mesh, run: &[(u32, u32, bool)]) -> bool {
+    let mut total = 0.0;
+    for pair in run.windows(2) {
+        let d1 = sub(mesh.p[pair[0].1 as usize], mesh.p[pair[0].0 as usize]);
+        let d2 = sub(mesh.p[pair[1].1 as usize], mesh.p[pair[1].0 as usize]);
+        let (n1, n2) = (norm(d1), norm(d2));
+        if n1 < 1e-12 || n2 < 1e-12 {
+            continue;
+        }
+        let turn = (dot(d1, d2) / (n1 * n2)).clamp(-1.0, 1.0).acos().to_degrees();
+        if turn > 35.0 {
+            return false;
+        }
+        total += turn;
+    }
+    total <= 90.0
+}
+
+/// Whether every point of a ceiling's free edges lies within `reach` of a held one: a sliver
+/// along its held edges (between a hole and the bridge layer round it), which the lines printed on
+/// those edges cover.
+fn narrow(edges: &[(V3, V3, bool)], reach: f64) -> bool {
+    let held: Vec<(V3, V3)> = edges.iter().filter(|e| e.2).map(|e| (e.0, e.1)).collect();
+    !held.is_empty()
+        && edges.iter().filter(|e| !e.2).all(|(a, b, _)| {
+            let pieces = (norm(sub(*b, *a)) / 0.5).ceil().max(1.0) as usize;
+            (0..=pieces).all(|k| {
+                let q = crate::geom::add(*a, scale(sub(*b, *a), k as f64 / pieces as f64));
+                held.iter().any(|(p, r)| to_segment(q, *p, *r) <= reach + 1e-9)
+            })
+        })
+}
+
+/// How wide a patch is, for a strip: twice its area over its boundary's length.
+fn strip_width(mesh: &Mesh, near: &[[Option<usize>; 3]], tris: &[usize]) -> f64 {
+    let inside: std::collections::HashSet<usize> = tris.iter().copied().collect();
+    let mut boundary = 0.0;
+    for &i in tris {
+        let t = mesh.t[i];
+        for k in 0..3 {
+            if !near[i][k].is_some_and(|j| inside.contains(&j)) {
+                boundary += norm(sub(mesh.p[t[(k + 1) % 3] as usize], mesh.p[t[k] as usize]));
+            }
+        }
+    }
+    let area: f64 = tris.iter().map(|&i| mesh.tri_area(i)).sum();
+    if boundary > 0.0 { 2.0 * area / boundary } else { f64::INFINITY }
+}
+
+/// How far `q` is from the segment `a`–`b`.
+fn to_segment(q: V3, a: V3, b: V3) -> f64 {
+    let ab = sub(b, a);
+    let len2 = dot(ab, ab);
+    let s = if len2 > 0.0 { (dot(sub(q, a), ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    norm(sub(q, crate::geom::add(a, scale(ab, s))))
+}
+
+/// A corner of the patch that lies inside it (all its triangles in the patch), so that the face it
+/// is on is the patch's: the corner most of the patch's triangles share.
+fn probe_point(mesh: &Mesh, tris: &[usize]) -> V3 {
+    let mut count: HashMap<u32, usize> = HashMap::new();
+    for &i in tris {
+        for k in mesh.t[i] {
+            *count.entry(k).or_default() += 1;
+        }
+    }
+    let best = count.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map(|(k, _)| k).unwrap_or(mesh.t[tris[0]][0]);
+    mesh.p[best as usize]
+}
+
+/// A flat ceiling: a bridge when held on two opposite sides and short enough, else a long
+/// bridge, a shelf (held on one side), a hole hanging over a void, or an island.
+fn bridge(mesh: &Mesh, near: &[[Option<usize>; 3]], g: &Patch, up: V3, bed: f64, lim: &Limits) -> Option<Problem> {
+    let inside: std::collections::HashSet<usize> = g.tris.iter().copied().collect();
+    let z = dot(mesh.p[mesh.t[g.tris[0]][0] as usize], up);
+    // The boundary's edges, each held (the face across goes down from it) or free.
+    let mut edges: Vec<(V3, V3, bool)> = Vec::new();
+    let mut next: HashMap<u32, (u32, bool)> = HashMap::new();
+    for &i in &g.tris {
+        let t = mesh.t[i];
+        for k in 0..3 {
+            let across = near[i][k];
+            if across.is_some_and(|j| inside.contains(&j)) {
+                continue;
+            }
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            let held = across.is_some_and(|j| mesh.t[j].iter().any(|&m| m != a && m != b && dot(mesh.p[m as usize], up) < z - 1e-6));
+            edges.push((mesh.p[a as usize], mesh.p[b as usize], held));
+            next.insert(a, (b, held));
+        }
+    }
+    let held_length: f64 = edges.iter().filter(|e| e.2).map(|e| norm(sub(e.1, e.0))).sum();
+    // A free run of the boundary that is one straight line from a held edge to a held edge, no
+    // longer than twice the longest bridge, is a bridge of its own: the perimeter over it is held
+    // at both ends, and it carries the ceiling beside it, as across a bridge layer's slot or a nut
+    // slot's mouth. Such edges count as held below.
+    let carried = carried_runs(mesh, &next, 2.0 * lim.bridge, lim.line);
+    let edges: Vec<(V3, V3, bool)> = edges.into_iter().map(|(a, b, h)| (a, b, h || carried.iter().any(|(p, q)| norm(sub(*p, a)) < 1e-9 && norm(sub(*q, b)) < 1e-9))).collect();
+    let (u, v) = print_axes(up);
+    let at = g.at;
+    let height = round1(z - bed);
+    // Chords across the ceiling in each direction: every one must end on held edges at both ends.
+    // The directions: every 15°, and along the boundary's longest edges, which a bridge layer's
+    // lines run along whatever way its frame is turned.
+    let mut ways: Vec<f64> = (0..12).map(|k| (k as f64 * 15.0).to_radians()).collect();
+    let mut longest_edges: Vec<&(V3, V3, bool)> = edges.iter().collect();
+    longest_edges.sort_by(|a, b| norm(sub(b.1, b.0)).total_cmp(&norm(sub(a.1, a.0))));
+    for (a, b, _) in longest_edges.into_iter().take(8) {
+        let e = sub(*b, *a);
+        ways.push(dot(e, v).atan2(dot(e, u)));
+    }
+    let mut best: Option<f64> = None;
+    for th in ways {
+        let d = crate::geom::add(scale(u, th.cos()), scale(v, th.sin()));
+        let w = crate::geom::add(scale(u, -th.sin()), scale(v, th.cos()));
+        let flat: Vec<([f64; 2], [f64; 2], bool)> = edges.iter().map(|(a, b, h)| ([dot(*a, d), dot(*a, w)], [dot(*b, d), dot(*b, w)], *h)).collect();
+        let (ylo, yhi) = flat.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), (a, b, _)| (lo.min(a[1]).min(b[1]), hi.max(a[1]).max(b[1])));
+        let lines = ((yhi - ylo) / 0.25).ceil().clamp(4.0, 200.0) as usize;
+        let mut longest = 0.0f64;
+        let mut ok = true;
+        for j in 0..lines {
+            let y = ylo + (yhi - ylo) * (j as f64 + 0.5) / lines as f64;
+            let mut hits: Vec<(f64, bool)> = flat
+                .iter()
+                .filter(|(a, b, _)| (a[1] > y) != (b[1] > y))
+                .map(|(a, b, h)| (a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]), *h))
+                .collect();
+            hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for pair in hits.chunks(2) {
+                if pair.len() < 2 {
+                    continue;
+                }
+                if !(pair[0].1 && pair[1].1) {
+                    ok = false;
+                    break;
+                }
+                longest = longest.max(pair[1].0 - pair[0].0);
+            }
+            if !ok {
+                break;
+            }
+        }
+        if ok && best.is_none_or(|b| longest < b) {
+            best = Some(longest);
+        }
+    }
+    let fixes_long = |span: f64| {
+        vec![
+            format!("put a rib under it, or give it a pointed 45° roof, so that no span is over {} mm", round1(lim.bridge)),
+            "turn the part so that this face stands up".into(),
+            format!("split the part at {height} mm above the bed (a span of {} mm sags)", round1(span)),
+        ]
+    };
+    match best {
+        Some(span) if span <= lim.bridge + 1e-6 => None,
+        None if narrow(&edges, lim.line) => None,
+        Some(span) => Some(Problem {
+            kind: "bridge",
+            severity: if span <= 2.0 * lim.bridge + 1e-6 { Severity::Warning } else { Severity::Error },
+            what: format!("a flat bridge spans {} mm, past the {} mm limit", round1(span), round1(lim.bridge)),
+            at,
+            lo: g.lo,
+            hi: g.hi,
+            value: round1(span),
+            limit: round1(lim.bridge),
+            unit: "mm",
+            area: round2(g.area),
+            fixes: fixes_long(span),
+        }),
+        None => {
+            // A ceiling held all round its outside with a free hole in it: a hole hanging over a
+            // void, such as a counterbore that opens on the bed.
+            // Each loop of the boundary: its area (signed), whether all of it is held, its points.
+            let mut loops: Vec<(f64, bool, Vec<V3>)> = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+            for (&start, _) in next.iter() {
+                if seen.contains(&start) {
+                    continue;
+                }
+                let (mut k, mut area, mut all_held, mut points) = (start, 0.0, true, Vec::new());
+                for _ in 0..next.len() + 1 {
+                    seen.insert(k);
+                    let Some(&(m, held)) = next.get(&k) else { break };
+                    let (a, b) = (mesh.p[k as usize], mesh.p[m as usize]);
+                    area += dot(a, u) * dot(b, v) - dot(b, u) * dot(a, v);
+                    all_held &= held;
+                    points.push(a);
+                    k = m;
+                    if k == start {
+                        break;
+                    }
+                }
+                // A ceiling's triangles run clockwise seen from above: its outside, and its holes
+                // the other way.
+                loops.push((area / 2.0, all_held, points));
+            }
+            let outer_held = loops.iter().filter(|l| l.0 < 0.0).all(|l| l.1);
+            let holes: Vec<&Vec<V3>> = loops.iter().filter(|l| l.0 > 0.0).map(|l| &l.2).collect();
+            let holes_free = !holes.is_empty() && loops.iter().filter(|l| l.0 > 0.0).all(|l| !l.1);
+            if outer_held && holes_free {
+                // Bridge layers carry the hole (Fastener draws them over a pocket that opens on the
+                // bed): the last one's opening is a square round the hole, so the hole's edge is
+                // never further from a held edge than (1 - 1/√2) × its radius. Over a pocket left
+                // open, a counterbore's, the step is twice that and more.
+                let held_edges: Vec<(V3, V3)> = edges.iter().filter(|e| e.2).map(|e| (e.0, e.1)).collect();
+                let carried = holes.iter().all(|points| {
+                    let c = scale(points.iter().fold([0.0; 3], |s, q| crate::geom::add(s, *q)), 1.0 / points.len().max(1) as f64);
+                    let r = points.iter().map(|q| norm(sub(*q, c))).sum::<f64>() / points.len().max(1) as f64;
+                    let step = points.iter().map(|q| held_edges.iter().map(|(a, b)| to_segment(*q, *a, *b)).fold(f64::INFINITY, f64::min)).fold(0.0f64, f64::max);
+                    step <= (2.0 * lim.line).max(0.3 * r) + 1e-6
+                });
+                if carried {
+                    return None;
+                }
+                return Some(Problem {
+                    kind: "hanging-hole",
+                    severity: Severity::Error,
+                    what: "a hole goes on up over a pocket that opens downwards: its edge hangs in the air".into(),
+                    at,
+                    lo: g.lo,
+                    hi: g.hi,
+                    value: height,
+                    limit: 0.0,
+                    unit: "mm",
+                    area: round2(g.area),
+                    fixes: vec![
+                        "add bridge layers over the pocket (Fastener: Over a pocket that opens downwards: Bridge layers)".into(),
+                        "or one sacrificial layer to drill out".into(),
+                        "turn the part so that the pocket opens upwards".into(),
+                    ],
+                });
+            }
+            if held_length > 1e-6 {
+                Some(Problem {
+                    kind: "shelf",
+                    severity: Severity::Error,
+                    what: format!("a flat face {height} mm above the bed is held on one side only: it starts in the air"),
+                    at,
+                    lo: g.lo,
+                    hi: g.hi,
+                    value: height,
+                    limit: 0.0,
+                    unit: "mm",
+                    area: round2(g.area),
+                    fixes: vec![
+                        "put a 45° gusset or chamfer under it".into(),
+                        "turn the part (the orientation search ranks the ways it could stand)".into(),
+                        format!("split the part at {height} mm above the bed, so that it starts a piece of its own on the bed"),
+                    ],
+                })
+            } else {
+                Some(Problem {
+                    kind: "island",
+                    severity: Severity::Error,
+                    what: format!("a flat face {height} mm above the bed is held by nothing: it starts in mid-air"),
+                    at,
+                    lo: g.lo,
+                    hi: g.hi,
+                    value: height,
+                    limit: 0.0,
+                    unit: "mm",
+                    area: round2(g.area),
+                    fixes: vec![
+                        "turn the part so that it starts on the bed".into(),
+                        format!("split the part at {height} mm above the bed"),
+                        "join it to the part below with a 45° support of its own".into(),
+                    ],
+                })
+            }
+        }
+    }
+}
+
+/// Walls thinner than two lines (floors and roofs than two layers) and gaps narrower than the
+/// print-in-place gap, by rays cast from the surface into the body and out of it.
+fn walls_and_gaps(mesh: &Mesh, up: V3, lim: &Limits) -> Vec<Problem> {
+    let grid = Grid::new(mesh);
+    // At most 6000 rays each way: every triangle on a small mesh, the larger ones on a big one.
+    let mut order: Vec<usize> = (0..mesh.t.len()).filter(|&i| mesh.tri_area(i) > 1e-6).collect();
+    if order.len() > 6000 {
+        order.sort_by(|a, b| mesh.tri_area(*b).total_cmp(&mesh.tri_area(*a)));
+        order.truncate(6000);
+    }
+    let reach = (2.0 * lim.layer).max(lim.wall).max(lim.gap).max(lim.gap_z) * 1.05;
+    // Each finding: (kind, severity, value, limit, unit, triangle).
+    let mut found: Vec<(&'static str, Severity, f64, f64, &'static str, usize)> = Vec::new();
+    // A wall, a floor or a gap is between faces that look nearly opposite ways, within 25°: where
+    // two faces meet at a sharper angle (a 45° chamfer and the bed face, a coin hole's rim) the
+    // part narrows to an edge, which prints layer by layer as it is.
+    let opposite = -(25.0f64).to_radians().cos();
+    for &i in &order {
+        let n = mesh.normal(i);
+        let from = mesh.centroid(i);
+        let facing = |j: usize| j != i && dot(mesh.normal(j), n) < opposite;
+        let vertical = dot(n, up).abs() >= std::f64::consts::FRAC_1_SQRT_2;
+        if let Some((t, _)) = grid.cast(mesh, from, scale(n, -1.0), reach, &facing) {
+            if vertical {
+                if t < 2.0 * lim.layer - 1e-6 {
+                    let sev = if t < lim.layer - 1e-6 { Severity::Error } else { Severity::Warning };
+                    found.push(("floor", sev, t, 2.0 * lim.layer, "mm", i));
+                }
+            } else if t < lim.wall - 1e-6 {
+                let sev = if t < lim.line - 1e-6 { Severity::Error } else { Severity::Warning };
+                found.push(("wall", sev, t, lim.wall, "mm", i));
+            }
+        }
+        let gap = if vertical { lim.gap_z } else { lim.gap };
+        if let Some((t, _)) = grid.cast(mesh, from, n, gap * 1.01, &facing) {
+            if t < gap - 1e-6 {
+                found.push(("gap", Severity::Error, t, gap, "mm", i));
+            }
+        }
+    }
+    // Findings of one kind close together are one problem.
+    let mut groups: Vec<(&'static str, Severity, f64, f64, &'static str, Vec<usize>)> = Vec::new();
+    for (kind, sev, value, limit, unit, i) in found {
+        let c = mesh.centroid(i);
+        let joined = groups.iter_mut().find(|g| {
+            g.0 == kind && g.5.iter().any(|&j| norm(sub(mesh.centroid(j), c)) < 3.0)
+        });
+        match joined {
+            Some(g) => {
+                g.1 = g.1.min(sev);
+                g.2 = g.2.min(value);
+                g.5.push(i);
+            }
+            None => groups.push((kind, sev, value, limit, unit, vec![i])),
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(kind, severity, value, limit, unit, tris)| (kind, severity, value, limit, unit, patch(mesh, tris)))
+        // A thin wall or floor smaller than a line is square (where a thread runs out on the bed)
+        // is too small to print at all: no problem.
+        .filter(|(kind, _, _, _, _, pa)| *kind == "gap" || pa.area >= lim.line * lim.line)
+        .map(|(kind, severity, value, limit, unit, pa)| {
+            let (what, fixes) = match kind {
+                "wall" => (
+                    format!("a wall {} mm thick, thinner than two lines ({} mm)", round2(value), round2(limit)),
+                    vec![format!("make it at least {} mm thick", round2(limit)), "or one line exactly, if it is meant to flex".into()],
+                ),
+                "floor" => (
+                    format!("a floor or roof {} mm thick, thinner than two layers ({} mm)", round2(value), round2(limit)),
+                    vec![format!("make it at least {} mm thick, in whole layers", round2(limit))],
+                ),
+                _ => (
+                    format!("a gap of {} mm, narrower than the print-in-place gap ({} mm): it fuses", round2(value), round2(limit)),
+                    vec![format!("widen it to {} mm or more", round2(limit)), "or close it, if the faces are meant to be one".into()],
+                ),
+            };
+            Problem { kind, severity, what, at: pa.at, lo: pa.lo, hi: pa.hi, value: round2(value), limit: round2(limit), unit, area: round2(pa.area), fixes }
+        })
+        .collect()
+}
+
+/// Gaps between bodies printed together (a print-in-place hinge, a coin in its card): for each
+/// body, the places another body faces it closer than the print-in-place gap, side by side, or
+/// above or below it. Returns each problem with the index of the body it is on and the other's.
+pub fn gaps_between(meshes: &[&Mesh], up: V3, lim: &Limits) -> Vec<(usize, usize, Problem)> {
+    let all = crate::mesh::join(&meshes.iter().map(|m| (*m).clone()).collect::<Vec<_>>());
+    let mut owner = Vec::with_capacity(all.t.len());
+    for (k, m) in meshes.iter().enumerate() {
+        owner.extend(std::iter::repeat_n(k, m.t.len()));
+    }
+    let grid = Grid::new(&all);
+    let mut found: Vec<(usize, usize, f64, f64, usize)> = Vec::new();
+    let step = (all.t.len() / 12000).max(1);
+    for i in (0..all.t.len()).step_by(step) {
+        if all.tri_area(i) < 1e-6 {
+            continue;
+        }
+        let n = all.normal(i);
+        let vertical = dot(n, up).abs() >= std::f64::consts::FRAC_1_SQRT_2;
+        let gap = if vertical { lim.gap_z } else { lim.gap };
+        let me = owner[i];
+        let other = |j: usize| owner[j] != me && dot(all.normal(j), n) < -0.5;
+        if let Some((t, j)) = grid.cast(&all, all.centroid(i), n, gap * 1.01, &other) {
+            if t < gap - 1e-6 {
+                found.push((me, owner[j], t, gap, i));
+            }
+        }
+    }
+    let mut groups: Vec<(usize, usize, f64, f64, Vec<usize>)> = Vec::new();
+    for (a, b, t, gap, i) in found {
+        let c = all.centroid(i);
+        match groups.iter_mut().find(|g| g.0 == a && g.1 == b && g.4.iter().any(|&j| norm(sub(all.centroid(j), c)) < 3.0)) {
+            Some(g) => {
+                g.2 = g.2.min(t);
+                g.4.push(i);
+            }
+            None => groups.push((a, b, t, gap, vec![i])),
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(a, b, t, gap, tris)| {
+            let pa = patch(&all, tris);
+            let problem = Problem {
+                kind: "gap",
+                severity: Severity::Error,
+                what: format!("a gap of {} mm to another body printed with it, narrower than the print-in-place gap ({} mm): they fuse", round2(t), round2(gap)),
+                at: pa.at,
+                lo: pa.lo,
+                hi: pa.hi,
+                value: round2(t),
+                limit: round2(gap),
+                unit: "mm",
+                area: round2(pa.area),
+                fixes: vec![format!("move them {} mm apart or more there", round2(gap)), "or print them apart, if they are not meant to be printed together".into()],
+            };
+            (a, b, problem)
+        })
+        .collect()
+}
+
+/// The slice pass: the body sliced at layer steps, each slice drawn on a grid of cells; material
+/// with nothing under it in the slice below, and touching nothing that has, starts in mid-air.
+fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
+    let (u, v) = print_axes(up);
+    let (lo, hi) = mesh.range(up);
+    let (ul, uh) = mesh.range(u);
+    let (vl, vh) = mesh.range(v);
+    let height = hi - bed.min(lo);
+    if height <= lim.layer {
+        return Vec::new();
+    }
+    let step = lim.layer.max(height / 300.0);
+    let cell = 0.2f64.max((uh - ul).max(vh - vl) / 200.0);
+    let nx = ((uh - ul) / cell).ceil() as usize + 3;
+    let ny = ((vh - vl) / cell).ceil() as usize + 3;
+    let (x0, y0) = (ul - cell, vl - cell);
+    let reach = (((step * lim.overhang.to_radians().tan()) / cell).ceil() as usize).max(1);
+    // The triangles each slice can meet, by their range along up.
+    let spans: Vec<(f64, f64)> = (0..mesh.t.len()).map(|i| {
+        let h = mesh.corners(i).map(|q| dot(q, up));
+        (h[0].min(h[1]).min(h[2]), h[0].max(h[1]).max(h[2]))
+    }).collect();
+    // Triangles that stand upright: a slice that meets only these, and the same ones as the slice
+    // below, is the same section.
+    let upright: Vec<bool> = (0..mesh.t.len()).map(|i| dot(mesh.normal(i), up).abs() < 1e-9).collect();
+    let mut below: Option<Vec<bool>> = None;
+    let mut met_below: Vec<usize> = Vec::new();
+    let mut out = Vec::new();
+    let mut z = bed.max(lo) + step / 2.0;
+    while z < hi {
+        let met: Vec<usize> = (0..mesh.t.len()).filter(|&i| spans[i].0 <= z && spans[i].1 >= z).collect();
+        if below.is_some() && met == met_below && met.iter().all(|&i| upright[i]) {
+            z += step;
+            continue;
+        }
+        // The slice's segments, then each row of cells filled between its crossings.
+        let mut segs: Vec<([f64; 2], [f64; 2])> = Vec::new();
+        for &i in &met {
+            let c = mesh.corners(i);
+            let h = c.map(|q| dot(q, up) - z);
+            let mut pts: Vec<[f64; 2]> = Vec::new();
+            for k in 0..3 {
+                let (a, b) = (k, (k + 1) % 3);
+                if (h[a] > 0.0) != (h[b] > 0.0) {
+                    let s = h[a] / (h[a] - h[b]);
+                    let q = crate::geom::add(c[a], scale(sub(c[b], c[a]), s));
+                    pts.push([dot(q, u), dot(q, v)]);
+                }
+            }
+            if pts.len() == 2 {
+                segs.push((pts[0], pts[1]));
+            }
+        }
+        let mut grid = vec![false; nx * ny];
+        for j in 0..ny {
+            let y = y0 + (j as f64 + 0.5) * cell;
+            let mut xs: Vec<f64> = segs.iter().filter(|(a, b)| (a[1] > y) != (b[1] > y)).map(|(a, b)| a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])).collect();
+            xs.sort_by(f64::total_cmp);
+            for pair in xs.chunks(2) {
+                if pair.len() < 2 {
+                    continue;
+                }
+                let from = ((pair[0] - x0) / cell - 0.5).ceil().max(0.0) as usize;
+                let to = ((pair[1] - x0) / cell - 0.5).floor().min(nx as f64 - 1.0);
+                if to < 0.0 {
+                    continue;
+                }
+                for x in from..=(to as usize) {
+                    grid[j * nx + x] = true;
+                }
+            }
+        }
+        // A slice with material only where the slice below has it holds all of it.
+        let grows = below.as_ref().is_some_and(|prev| grid.iter().zip(prev).any(|(g, p)| *g && !*p));
+        if let Some(prev) = below.as_ref().filter(|_| grows) {
+            // Held: on or beside material in the slice below, within the overhang's reach (a
+            // square's reach: the slice below dilated along its rows, then its columns).
+            let held = dilate(prev, nx, ny, reach);
+            // Cells with nothing under them, in pieces; a piece that touches no held cell floats.
+            let mut seen = vec![false; nx * ny];
+            for start in 0..nx * ny {
+                if !grid[start] || held[start] || seen[start] {
+                    continue;
+                }
+                let mut stack = vec![start];
+                seen[start] = true;
+                let mut cells = Vec::new();
+                let mut touches = false;
+                while let Some(k) = stack.pop() {
+                    cells.push(k);
+                    let (x, j) = (k % nx, k / nx);
+                    for (dx, dy) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1)] {
+                        let (xx, jj) = (x as i64 + dx, j as i64 + dy);
+                        if xx < 0 || jj < 0 || xx >= nx as i64 || jj >= ny as i64 {
+                            continue;
+                        }
+                        let m = jj as usize * nx + xx as usize;
+                        if !grid[m] {
+                            continue;
+                        }
+                        if held[m] {
+                            touches = true;
+                        } else if !seen[m] {
+                            seen[m] = true;
+                            stack.push(m);
+                        }
+                    }
+                }
+                if !touches {
+                    let area = cells.len() as f64 * cell * cell;
+                    let (mut cx, mut cy) = (0.0, 0.0);
+                    let (mut xl, mut xh, mut yl, mut yh) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+                    for &k in &cells {
+                        let (x, y) = (x0 + ((k % nx) as f64 + 0.5) * cell, y0 + ((k / nx) as f64 + 0.5) * cell);
+                        cx += x;
+                        cy += y;
+                        xl = xl.min(x);
+                        xh = xh.max(x);
+                        yl = yl.min(y);
+                        yh = yh.max(y);
+                    }
+                    let n = cells.len() as f64;
+                    let to_world = |a: f64, b: f64| crate::geom::add(crate::geom::add(scale(u, a), scale(v, b)), scale(up, z));
+                    let at = to_world(cx / n, cy / n);
+                    let (c1, c2) = (to_world(xl, yl), to_world(xh, yh));
+                    let lo3 = [0, 1, 2].map(|k| c1[k].min(c2[k]));
+                    let hi3 = [0, 1, 2].map(|k| c1[k].max(c2[k]));
+                    let h = round1(z - bed);
+                    out.push(Problem {
+                        kind: "mid-air",
+                        severity: Severity::Error,
+                        what: format!("material starts in mid-air {h} mm above the bed: a point or an edge facing down"),
+                        at,
+                        lo: lo3,
+                        hi: hi3,
+                        value: h,
+                        limit: 0.0,
+                        unit: "mm",
+                        area: round2(area),
+                        fixes: vec![
+                            "give it a 45° cone or slope down to the part below".into(),
+                            "turn the part so that it starts on the bed".into(),
+                            format!("split the part at {h} mm above the bed"),
+                        ],
+                    });
+                }
+            }
+        }
+        below = Some(grid);
+        met_below = met;
+        z += step;
+    }
+    out
+}
+
+/// `cells` (a grid `nx` wide, `ny` high) grown by `reach` cells every way, a square's reach: a
+/// cell is set when any within `reach` along both rows and columns is. Two passes of running
+/// counts, so it takes the same time whatever the reach.
+fn dilate(cells: &[bool], nx: usize, ny: usize, reach: usize) -> Vec<bool> {
+    let mut rows = vec![false; nx * ny];
+    for j in 0..ny {
+        grow_line(cells, &mut rows, j * nx, 1, nx, reach);
+    }
+    let mut out = vec![false; nx * ny];
+    for x in 0..nx {
+        grow_line(&rows, &mut out, x, nx, ny, reach);
+    }
+    out
+}
+
+/// One line of `cells`, `n` long from `start`, `stride` apart, grown by `reach` into `out`: a
+/// window of 2 reach + 1 cells slides along it, its count of set cells kept as it goes.
+fn grow_line(cells: &[bool], out: &mut [bool], start: usize, stride: usize, n: usize, reach: usize) {
+    if n == 0 {
+        return;
+    }
+    let at = |i: usize| start + i * stride;
+    let mut count = 0usize;
+    for i in 0..=reach.min(n - 1) {
+        count += cells[at(i)] as usize;
+    }
+    for i in 0..n {
+        out[at(i)] = count > 0;
+        if i + reach + 1 < n {
+            count += cells[at(i + reach + 1)] as usize;
+        }
+        if i >= reach {
+            count -= cells[at(i - reach)] as usize;
+        }
+    }
+}
+
+/// One way the body could stand, and how well it would print so.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Orientation {
+    pub up: V3,
+    /// Lower is better.
+    pub cost: f64,
+    /// The area facing down past the limit, off the bed (mm²).
+    pub overhang: f64,
+    /// The area on the bed (mm²).
+    pub contact: f64,
+    pub height: f64,
+    /// It stands on a flat face of its own: its outward normal is -up.
+    pub on_face: bool,
+}
+
+/// How well the body prints standing with `up` up. The cost is Tweaker-3's published idea, not its
+/// code or its trained numbers: the area facing down past the limit, weighted by the square of how
+/// far past it leans, over the area on the bed and its outline, so that a broad base pays for a
+/// little overhang; and, with `lying`, a long part is kept lying down, so that its layers run along
+/// it (an arm stood on end breaks between them).
+pub fn cost(mesh: &Mesh, up: V3, lim: &Limits, lying: bool) -> Orientation {
+    let up = unit(up).unwrap_or([0.0, 0.0, 1.0]);
+    let s = lim.overhang.to_radians().sin();
+    let (lo, hi) = mesh.range(up);
+    let total = mesh.area().max(1e-9);
+    let near = mesh.neighbours();
+    let mut contact = 0.0;
+    let mut penalty = 0.0;
+    let mut overhang = 0.0;
+    let mut on_bed = vec![false; mesh.t.len()];
+    for i in 0..mesh.t.len() {
+        let n = mesh.normal(i);
+        let c = dot(n, up);
+        let a = mesh.tri_area(i);
+        let h = mesh.corners(i).map(|q| dot(q, up) - lo).into_iter().fold(0.0f64, f64::max);
+        if c < -0.999 && h <= lim.layer / 2.0 {
+            contact += a;
+            on_bed[i] = true;
+        } else if c < -s {
+            overhang += a;
+            penalty += a * (1.0 + 4.0 * (-c - s) * (-c - s) / ((1.0 - s) * (1.0 - s)).max(1e-9));
+        }
+    }
+    let contour: f64 = (0..mesh.t.len())
+        .filter(|&i| on_bed[i])
+        .flat_map(|i| (0..3).map(move |k| (i, k)))
+        .filter(|&(i, k)| !near[i][k].is_some_and(|j| on_bed[j]))
+        .map(|(i, k)| {
+            let t = mesh.t[i];
+            norm(sub(mesh.p[t[(k + 1) % 3] as usize], mesh.p[t[k] as usize]))
+        })
+        .sum();
+    let over = penalty / total;
+    let base = contact / total;
+    let edge = contour / total.sqrt();
+    let height = hi - lo;
+    let diag = mesh.diagonal().max(1e-9);
+    let mut cost = over * (1.0 + 1.0 / (1.0 + 10.0 * base + edge)) + 0.05 * (1.0 - base).max(0.0) + 0.02 * height / diag;
+    if lying {
+        let axes = mesh.axes();
+        let (a0, a1) = (mesh.range(axes[0]), mesh.range(axes[1]));
+        let long = a0.1 - a0.0;
+        let elongation = if long > 1e-9 { 1.0 - (a1.1 - a1.0) / long } else { 0.0 };
+        cost += 0.15 * elongation * dot(axes[0], up).powi(2);
+    }
+    Orientation { up, cost, overhang, contact, height, on_face: contact > 1e-6 }
+}
+
+/// The ways the body could stand, best first: down on each of its ten largest flat faces, and
+/// along its main axes and the world's, each scored by [`cost`].
+pub fn orientations(mesh: &Mesh, lim: &Limits, lying: bool) -> Vec<Orientation> {
+    // Flat faces: triangles of one normal, by their area.
+    let mut clusters: Vec<(V3, f64)> = Vec::new();
+    for i in 0..mesh.t.len() {
+        let n = mesh.normal(i);
+        if norm(n) < 0.5 {
+            continue;
+        }
+        let a = mesh.tri_area(i);
+        match clusters.iter_mut().find(|(m, _)| dot(*m, n) > (1.0f64).to_radians().cos()) {
+            Some((_, w)) => *w += a,
+            None => clusters.push((n, a)),
+        }
+    }
+    clusters.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let mut ups: Vec<V3> = clusters.iter().take(10).map(|(n, _)| scale(*n, -1.0)).collect();
+    let axes = mesh.axes();
+    for d in [[0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, -1.0, 0.0]].into_iter().chain(axes.iter().flat_map(|a| [*a, scale(*a, -1.0)])) {
+        ups.push(d);
+    }
+    let mut kept: Vec<V3> = Vec::new();
+    for d in ups {
+        if !kept.iter().any(|k| dot(*k, d) > (5.0f64).to_radians().cos()) {
+            kept.push(d);
+        }
+    }
+    let mut out: Vec<Orientation> = kept.into_iter().map(|d| cost(mesh, d, lim, lying)).collect();
+    // Of ways that print as well, the one nearest +Z up, as the part was drawn.
+    let key = |o: &Orientation| o.cost + 1e-4 * (1.0 - o.up[2]);
+    out.sort_by(|a, b| key(a).total_cmp(&key(b)));
+    out
+}
+
+/// The turn that takes `from` to `to`, in words: "turn 90° about X".
+pub fn turn(from: V3, to: V3) -> String {
+    let c = dot(from, to).clamp(-1.0, 1.0);
+    let angle = c.acos().to_degrees();
+    if angle < 0.5 {
+        return "as it is".into();
+    }
+    let axis = unit(cross(from, to)).unwrap_or_else(|| {
+        // Upside down: about any axis square to it.
+        let (a, _) = print_axes(from);
+        a
+    });
+    let names = [("X", [1.0, 0.0, 0.0]), ("Y", [0.0, 1.0, 0.0]), ("Z", [0.0, 0.0, 1.0])];
+    for (name, a) in names {
+        let d = dot(axis, a);
+        if d.abs() > 0.9999 {
+            let sign = if d < 0.0 { "-" } else { "" };
+            return format!("turn {}° about {sign}{name}", round1(angle));
+        }
+    }
+    format!("turn {}° about ({}, {}, {})", round1(angle), round2(axis[0]), round2(axis[1]), round2(axis[2]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mesh::{cuboid, cylinder, join, prism, with_hole};
+
+    const UP: V3 = [0.0, 0.0, 1.0];
+
+    fn limits() -> Limits {
+        Limits::of(&omicore::settings::Printer::default())
+    }
+
+    fn run(mesh: &Mesh, hints: &Hints) -> Report {
+        check(mesh, UP, mesh.range(UP).0, &limits(), hints, Passes::default(), &mut |pts: &[V3]| vec![None; pts.len()])
+    }
+
+    fn kinds(r: &Report) -> Vec<(&'static str, Severity)> {
+        r.problems.iter().map(|p| (p.kind, p.severity)).collect()
+    }
+
+    /// A profile drawn in XZ (x along X, y up Z) pushed `depth` along Y.
+    fn upright(outline: &[[f64; 2]], depth: f64) -> Mesh {
+        let m = prism(outline, 0.0, depth);
+        Mesh { p: m.p.iter().map(|q| [q[0], q[2], q[1]]).collect(), t: m.t.iter().map(|t| [t[0], t[2], t[1]]).collect() }
+    }
+
+    #[test]
+    fn a_box_prints_without_support() {
+        let r = run(&cuboid([0.0; 3], [40.0, 20.0, 10.0]), &Hints::default());
+        assert!(r.problems.is_empty(), "{:?}", r.problems);
+        assert_eq!(r.status(), "prints without support");
+        assert!((r.height - 10.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_shelf_sticking_out_of_a_wall_is_held_on_one_side() {
+        // A wall 5 thick and 30 tall with a shelf 20 long, 4 thick, at 20 up: an L upside down.
+        let l = [[0.0, 0.0], [5.0, 0.0], [5.0, 20.0], [25.0, 20.0], [25.0, 24.0], [5.0, 24.0], [5.0, 30.0], [0.0, 30.0]];
+        let r = run(&upright(&l, 10.0), &Hints::default());
+        let shelf = r.problems.iter().find(|p| p.kind == "shelf").unwrap_or_else(|| panic!("{:?}", r.problems));
+        assert_eq!(shelf.severity, Severity::Error);
+        assert!((shelf.area - 200.0).abs() < 1e-6 && (shelf.value - 20.0).abs() < 1e-9);
+        assert!(shelf.fixes[0].contains("gusset"));
+        assert_eq!(r.status(), "needs support");
+        // With a 45° gusset under it, it prints.
+        let gusset = [[0.0, 0.0], [5.0, 0.0], [5.0, 4.0], [25.0, 24.0], [5.0, 24.0], [5.0, 30.0], [0.0, 30.0]];
+        let r = run(&upright(&gusset, 10.0), &Hints::default());
+        assert_eq!(r.errors(), 0, "{:?}", r.problems);
+    }
+
+    #[test]
+    fn a_bridge_between_two_pillars_is_fine_short_and_long_past_the_limit() {
+        // Two pillars 5 wide, 10 tall, a span between them, and a bar 2 thick over them.
+        let bar = |span: f64| vec![[0.0, 0.0], [5.0, 0.0], [5.0, 10.0], [5.0 + span, 10.0], [5.0 + span, 0.0], [10.0 + span, 0.0], [10.0 + span, 12.0], [0.0, 12.0]];
+        assert!(run(&upright(&bar(4.0), 8.0), &Hints::default()).problems.is_empty());
+        let r = run(&upright(&bar(8.0), 8.0), &Hints::default());
+        assert_eq!(kinds(&r), [("bridge", Severity::Warning)]);
+        assert!((r.problems[0].value - 8.0).abs() < 0.3, "{:?}", r.problems[0]);
+        assert_eq!(r.status(), "prints without support, with warnings");
+        assert_eq!(kinds(&run(&upright(&bar(14.0), 8.0), &Hints::default())), [("bridge", Severity::Error)]);
+        // The bridge ladder probes its long bridges: they are what it measures.
+        let probe = Hints { probe: Some(Probe::Bridges), ..Hints::default() };
+        assert_eq!(kinds(&run(&upright(&bar(14.0), 8.0), &probe)), [("probe", Severity::Info)]);
+    }
+
+    #[test]
+    fn a_floating_block_is_an_island_and_a_steep_face_an_overhang() {
+        let floating = join(&[cuboid([0.0; 3], [10.0, 10.0, 10.0]), cuboid([20.0, 0.0, 5.0], [30.0, 10.0, 8.0])]);
+        let r = run(&floating, &Hints::default());
+        assert_eq!(kinds(&r), [("island", Severity::Error)]);
+        // A wedge whose underside leans 60° from vertical, held at its foot.
+        let a = 60f64.to_radians();
+        let wedge = [[0.0, 0.0], [5.0, 0.0], [5.0 + 10.0 * a.tan(), 10.0], [0.0, 10.0]];
+        let r = run(&upright(&wedge, 6.0), &Hints::default());
+        let o = &r.problems[0];
+        assert_eq!((o.kind, o.severity), ("overhang", Severity::Error));
+        assert!((o.value - 60.0).abs() < 0.1 && (o.limit - 46.4).abs() < 0.1, "{o:?}");
+        // At 40° it prints.
+        let b = 40f64.to_radians();
+        let fine = [[0.0, 0.0], [5.0, 0.0], [5.0 + 10.0 * b.tan(), 10.0], [0.0, 10.0]];
+        assert!(run(&upright(&fine, 6.0), &Hints::default()).problems.is_empty());
+        // The overhang fan probes its steep wedges.
+        let probe = Hints { probe: Some(Probe::Overhangs), ..Hints::default() };
+        assert_eq!(run(&upright(&wedge, 6.0), &probe).errors(), 0);
+    }
+
+    #[test]
+    fn a_hole_lying_down_is_judged_by_its_size_and_its_top() {
+        // A 12-sided hole Ø6 along Y through a block, its axis at z = 10.
+        let ring: Vec<[f64; 2]> = (0..24).map(|k| {
+            let a = std::f64::consts::TAU * k as f64 / 24.0;
+            [20.0 + 3.0 * a.cos(), 10.0 + 3.0 * a.sin()]
+        }).collect();
+        // Drawn in XZ and pushed along Y: the hole runs along Y.
+        let block = with_hole([0.0, 0.0, 0.0], [40.0, 20.0, 10.0], &ring.iter().map(|q| [q[0], q[1] - 10.0 + 5.0]).collect::<Vec<_>>());
+        // with_hole drills along Z; turn the block so the hole lies along Y.
+        let m = Mesh { p: block.p.iter().map(|q| [q[0], q[2], q[1] + 5.0]).collect(), t: block.t.iter().map(|t| [t[0], t[2], t[1]]).collect() };
+        let cyl = |round_top| Cylinder { name: "F2:side".into(), origin: [20.0, 0.0, 10.0], axis: [0.0, 1.0, 0.0], radius: 3.0, hole: true, round_top, blend: false };
+        let r = run(&m, &Hints { cylinders: vec![cyl(Some(true))], ..Hints::default() });
+        let hole = r.problems.iter().find(|p| p.kind == "hole").unwrap_or_else(|| panic!("{:?}", r.problems));
+        assert_eq!(hole.severity, Severity::Error, "Ø6 is over the 5 mm bridge: an error");
+        assert!(hole.fixes[0].contains("teardrop"));
+        assert!(!r.problems.iter().any(|p| p.kind == "overhang"), "its roof is the hole's, not an overhang");
+        // A teardrop: fine.
+        assert!(run(&m, &Hints { cylinders: vec![cyl(Some(false))], ..Hints::default() }).problems.iter().all(|p| p.kind != "hole"));
+        // Ø3 or less stays round.
+        let small = Cylinder { radius: 1.5, ..cyl(Some(true)) };
+        assert!(run(&m, &Hints { cylinders: vec![small], ..Hints::default() }).problems.iter().all(|p| p.kind != "hole"));
+    }
+
+    #[test]
+    fn thin_walls_and_narrow_gaps_are_found() {
+        // Two slabs 0.6 thick standing 0.2 apart: two thin walls and a gap that fuses.
+        let m = join(&[cuboid([0.0; 3], [0.6, 20.0, 10.0]), cuboid([0.8, 0.0, 0.0], [1.4, 20.0, 10.0])]);
+        let r = run(&m, &Hints::default());
+        let walls: Vec<&Problem> = r.problems.iter().filter(|p| p.kind == "wall").collect();
+        assert!(!walls.is_empty() && walls.iter().all(|w| w.severity == Severity::Warning && (w.value - 0.6).abs() < 1e-6), "{walls:?}");
+        let gap = r.problems.iter().find(|p| p.kind == "gap").unwrap_or_else(|| panic!("{:?}", r.problems));
+        assert!((gap.value - 0.2).abs() < 1e-6 && gap.severity == Severity::Error);
+        // One line thick: an error.
+        let r = run(&cuboid([0.0; 3], [0.3, 20.0, 10.0]), &Hints::default());
+        assert!(r.problems.iter().any(|p| p.kind == "wall" && p.severity == Severity::Error));
+    }
+
+    #[test]
+    fn a_point_facing_down_in_mid_air_is_found_by_the_slices() {
+        // A cone point down, 30° from vertical, hanging under a block: no face leans past the
+        // limit, but its tip starts in mid-air.
+        let block = cuboid([-10.0, -10.0, 20.0], [10.0, 10.0, 24.0]);
+        let mut cone = cylinder([0.0, 0.0, 10.0], [0.0, 0.0, 20.0], 10.0 * 30f64.to_radians().tan(), 32);
+        // Pull the bottom ring to a point.
+        let n = 32;
+        for k in 0..n {
+            cone.p[k] = [0.0, 0.0, 10.0];
+        }
+        let base = cuboid([-1.0, -1.0, 0.0], [1.0, 1.0, 1.0]);
+        let m = join(&[block, cone, base]);
+        let r = check(&m, UP, 0.0, &limits(), &Hints::default(), Passes { walls: false, slices: true }, &mut |pts: &[V3]| vec![None; pts.len()]);
+        assert!(r.problems.iter().any(|p| p.kind == "mid-air" && (p.value - 10.0).abs() < 1.0), "{:?}", kinds(&r));
+    }
+
+    /// A cone 1 tall widening upwards from radius `r` to `big`, `n` facets round, its top ring
+    /// turned half a facet from its bottom one as a mesher leaves a chamfer: its facets lean either
+    /// side of the cone's own lean.
+    fn staggered_cone(r: f64, big: f64, n: usize) -> Mesh {
+        let at = |radius: f64, a: f64, z: f64| [radius * a.cos(), radius * a.sin(), z];
+        let step = std::f64::consts::TAU / n as f64;
+        let mut p: Vec<V3> = (0..n).map(|k| at(r, k as f64 * step, 0.0)).collect();
+        p.extend((0..n).map(|k| at(big, (k as f64 + 0.5) * step, 1.0)));
+        p.push([0.0, 0.0, 0.0]);
+        p.push([0.0, 0.0, 1.0]);
+        let (n32, bc, tc) = (n as u32, 2 * n as u32, 2 * n as u32 + 1);
+        let mut t = Vec::new();
+        for k in 0..n32 {
+            let j = (k + 1) % n32;
+            t.push([k, j, n32 + k]);
+            t.push([n32 + k, j, n32 + j]);
+            t.push([bc, j, k]);
+            t.push([tc, n32 + k, n32 + j]);
+        }
+        Mesh { p, t }
+    }
+
+    #[test]
+    fn a_cone_cut_into_facets_is_judged_by_its_mean_lean() {
+        // Twelve facets round, leaning about 48° and 43° in turn: some past the 46.4° limit, the
+        // cone as a whole within it.
+        let cone = staggered_cone(2.094, 3.133, 12);
+        let leans: Vec<f64> = (0..48).step_by(4).flat_map(|k| [lean(cone.normal(k), UP), lean(cone.normal(k + 1), UP)]).collect();
+        assert!(leans.iter().any(|a| *a > 47.0) && leans.iter().any(|a| *a < 44.0), "{leans:?}");
+        let r = run(&cone, &Hints::default());
+        assert!(!r.problems.iter().any(|p| p.kind == "overhang"), "{:?}", r.problems);
+        // Wider, every facet past 52°: an overhang.
+        let r = run(&staggered_cone(2.094, 3.6, 12), &Hints::default());
+        assert!(r.problems.iter().any(|p| p.kind == "overhang" && p.severity == Severity::Error), "{:?}", r.problems);
+    }
+
+    #[test]
+    fn a_free_edge_is_carried_when_it_runs_straight_or_gently_from_held_to_held() {
+        // An arc of 80° in eight pieces turns 10° at each corner; a U turns 90° twice.
+        let arc: Vec<V3> = (0..=8).map(|k| {
+            let a = (50.0 + 10.0 * k as f64).to_radians();
+            [2.0 * a.cos(), 2.0 * a.sin(), 0.0]
+        }).collect();
+        let u = vec![[0.0, 0.0, 0.0], [0.0, 2.0, 0.0], [10.0, 2.0, 0.0], [10.0, 0.0, 0.0]];
+        for (points, gentle) in [(arc, true), (u, false)] {
+            let mesh = Mesh { p: points.clone(), t: Vec::new() };
+            let run: Vec<(u32, u32, bool)> = (0..points.len() as u32 - 1).map(|k| (k, k + 1, false)).collect();
+            assert_eq!(smooth(&mesh, &run), gentle, "{points:?}");
+        }
+        // A sliver along a held edge is narrow; a shelf's free side 2 mm out is not.
+        let held = ([0.0, 0.0, 0.0], [10.0, 0.0, 0.0], true);
+        assert!(narrow(&[held, ([10.0, 0.0, 0.0], [5.0, 0.3, 0.0], false), ([5.0, 0.3, 0.0], [0.0, 0.0, 0.0], false)], 0.42));
+        assert!(!narrow(&[held, ([10.0, 0.0, 0.0], [10.0, 2.0, 0.0], false), ([10.0, 2.0, 0.0], [0.0, 2.0, 0.0], false), ([0.0, 2.0, 0.0], [0.0, 0.0, 0.0], false)], 0.42));
+    }
+
+    #[test]
+    fn a_sharp_edge_is_no_thin_floor() {
+        // A ramp 20 long rising at 45° from the bed to 10 high: at its foot the bed face and the
+        // ramp close in at 45°, as round a coin hole's rim. That is an edge, which prints layer by
+        // layer as it is, not a floor or a wall too thin to print.
+        // Its bed face and its ramp in strips 0.5 mm wide, as a mesher leaves faces near an edge,
+        // so rays start close to the foot.
+        let mut outline: Vec<[f64; 2]> = (0..20).map(|k| [0.5 * k as f64, 0.0]).collect();
+        outline.push([10.0, 0.0]);
+        outline.extend((0..20).rev().map(|k| [0.5 * k as f64 + 0.5, 0.5 * k as f64 + 0.5]).filter(|q| q[0] > 0.0));
+        let mut block = crate::mesh::prism(&outline, 0.0, 20.0);
+        // The prism stands along Z; lay it so that its outline is in the YZ plane, X along its length.
+        for q in block.p.iter_mut() {
+            *q = [q[2], q[0], q[1]];
+        }
+        if block.volume() < 0.0 {
+            for t in block.t.iter_mut() {
+                t.swap(1, 2);
+            }
+        }
+        let r = run(&block, &Hints::default());
+        assert!(!r.problems.iter().any(|p| p.kind == "floor" || p.kind == "wall"), "{:?}", r.problems);
+    }
+
+    #[test]
+    fn dilating_a_grid_reaches_as_far_as_the_square_it_should() {
+        let (nx, ny) = (23, 17);
+        let cells: Vec<bool> = (0..nx * ny).map(|k| (k * 7919) % 31 == 0).collect();
+        for reach in [0, 1, 2, 5, 30] {
+            let got = dilate(&cells, nx, ny, reach);
+            for j in 0..ny {
+                for x in 0..nx {
+                    let want = (j.saturating_sub(reach)..=(j + reach).min(ny - 1)).any(|jj| (x.saturating_sub(reach)..=(x + reach).min(nx - 1)).any(|xx| cells[jj * nx + xx]));
+                    assert_eq!(got[j * nx + x], want, "reach {reach} at ({x}, {j})");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_tall_piece_with_holes_checks_quickly() {
+        // A piece 200 tall standing on its 60 x 40 cut face, a 64-sided hole down its middle: the
+        // slice pass and the rays must not take long (fuel, in SolidCraft).
+        let ring: Vec<[f64; 2]> = (0..64).map(|k| {
+            let a = std::f64::consts::TAU * k as f64 / 64.0;
+            [30.0 + 5.0 * a.cos(), 20.0 + 5.0 * a.sin()]
+        }).collect();
+        let m = with_hole([0.0, 0.0, 0.0], [60.0, 40.0, 200.0], &ring);
+        let t = std::time::Instant::now();
+        let r = run(&m, &Hints::default());
+        let took = t.elapsed();
+        assert!(r.errors() == 0, "{:?}", r.problems);
+        assert!(took.as_millis() < 50, "took {took:?}");
+        // A cone 150 tall widening from Ø40 to Ø120, its sides 15° from upright: every slice
+        // grows on the one below, so each is drawn and searched in full.
+        let ring: Vec<[f64; 2]> = (0..64).map(|k| {
+            let a = std::f64::consts::TAU * k as f64 / 64.0;
+            [20.0 * a.cos(), 20.0 * a.sin()]
+        }).collect();
+        let mut cone = crate::mesh::prism(&ring, 0.0, 150.0);
+        for q in cone.p.iter_mut().filter(|q| q[2] > 1.0) {
+            *q = [q[0] * 3.0, q[1] * 3.0, q[2]];
+        }
+        let t = std::time::Instant::now();
+        let r = run(&cone, &Hints::default());
+        let took = t.elapsed();
+        assert!(r.errors() == 0, "{:?}", r.problems);
+        assert!(took.as_millis() < 400, "took {took:?}");
+    }
+
+    #[test]
+    fn the_best_way_up_lies_a_long_part_down_and_an_l_on_its_side() {
+        let lim = limits();
+        // A bar 100 x 10 x 10 stood on end: the search lays it down.
+        let bar = cuboid([0.0; 3], [10.0, 10.0, 100.0]);
+        let best = &orientations(&bar, &lim, true)[0];
+        assert!(dot(best.up, UP).abs() < 0.01, "{best:?}");
+        // The upside-down L of the shelf test stands best on its side, its profile flat.
+        let l = [[0.0, 0.0], [5.0, 0.0], [5.0, 20.0], [25.0, 20.0], [25.0, 24.0], [5.0, 24.0], [5.0, 30.0], [0.0, 30.0]];
+        let m = upright(&l, 10.0);
+        let ranked = orientations(&m, &lim, true);
+        assert!(ranked[0].overhang < 1e-6 && dot(ranked[0].up, [0.0, 1.0, 0.0]).abs() > 0.99, "{:?}", ranked[0]);
+        assert_eq!(turn(UP, [0.0, -1.0, 0.0]), "turn 90° about X");
+        assert_eq!(turn(UP, UP), "as it is");
+    }
+}

@@ -1,9 +1,22 @@
 OmiPrint is the 3D-printing toolbox of the Omi plugins. It keeps your printer's profile in the
-design, makes the test pieces that tune it, and puts screw holes, heat-set insert pockets and nut
-traps on any face of any body, each drawn for the way the part prints so that it needs no
-support. Its commands sit behind one button in the Model tab's Plugins group: **Print**.
+design, makes the test pieces that tune it, tells you whether a body prints without support, puts
+screw holes, heat-set insert pockets and nut traps on any face of any body, each drawn for the way
+the part prints so that it needs no support, and cuts a part too big for the bed into pieces that
+fit, joined again. Its commands sit behind one button in the Model tab's Plugins group: **Print**.
 
 ![A plate with every kind of hole OmiPrint makes](images/omiprint-landscape.png)
+
+## Print check
+
+Pick bodies, or none for every visible one, and Apply: each is checked the way it stands on the
+bed, on its print face. Overhangs past your profile's limit, bridges too long, shelves and islands
+that start in the air, round holes lying down, downward fillets, walls and floors too thin, gaps
+that fuse, and material that starts in mid-air, each with where it is, its value against the limit,
+and fixes, best first. **Find the best** way up searches the ways the body could stand and marks
+the best as its print face; **Mark the problems** puts a red or yellow sphere on each. The check
+changes nothing else.
+
+![A bracket's shelf marked, and the same bracket with a 45° gusset and a teardrop hole](images/print-check.png)
 
 ## Fastener holes
 
@@ -36,6 +49,19 @@ orientation, Z up or the face the body is marked to print on:
   foot.
 
 ![Pockets that open on the bed, carried on bridge layers](images/fastener-holes-from-below.png)
+
+## Split
+
+Pick a part too big for the bed and Apply: Split finds the fewest cuts that make every piece fit,
+standing on its cut face, or cuts along planes you pick, or in a grid for a plate. The pieces are
+joined by printed dowels (the default), steel dowels, filament pins, keys, a sliding dovetail,
+jigsaw edges, a screwed lap, magnets or glue, each sized for your printer. Every piece is a
+component named by its seams (A1 ↔ A2), chamfered at its cut edges, checked as Print check checks
+it and marked to print on its cut face; the reply suggests a glue for your material.
+
+![A chassis plate cut to fit the bed, joined by a jigsaw edge](images/split-plate.png)
+
+![A block split in two, joined by printed dowels](images/split-dowels.png)
 
 ## The printer profile and its test pieces
 

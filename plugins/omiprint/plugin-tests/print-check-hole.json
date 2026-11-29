@@ -1,0 +1,20 @@
+{
+  "entry": "print-check",
+  "description": "A round 8 mm hole lying down needs a teardrop",
+  "params": {},
+  "design": "plate-bored.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": false
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 83384.07
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -408,6 +408,204 @@ def bridges_picture(kind):
     return body
 
 
+# ---- the print check: which way up --------------------------------------------------------------
+
+# An L bracket in side view, mm: a foot 30 long and 6 thick, an upright 6 thick and 22 tall.
+BRACKET = [(0, 0), (30, 0), (30, 6), (6, 6), (6, 22), (0, 22)]
+
+
+def turned(pts, quarter):
+    """Points turned a quarter turn counter-clockwise `quarter` times about the origin."""
+    for _ in range(quarter % 4):
+        pts = [(-y, x) for x, y in pts]
+    return pts
+
+
+def resting(pts):
+    """Points moved so that their lowest point is on the bed and their middle on x = 0."""
+    xs, ys = [x for x, _ in pts], [y for _, y in pts]
+    dx, dy = -(min(xs) + max(xs)) / 2, -min(ys)
+    return [(x + dx, y + dy) for x, y in pts]
+
+
+def bed_line(v, x0, x1, y=0.0):
+    py = v.p(0, y)[1] + 2
+    return poly([(v.p(x0, 0)[0], py), (v.p(x1, 0)[0], py)], stroke=GREY[2], width=THIN, closed=False, extra=' stroke-dasharray="10 7"')
+
+
+def up_picture(kind):
+    if kind == "marked":
+        # The bracket lying on its back, its print face (the upright's back) on the bed, blue.
+        v = View(7.0, at=(256, 300), c=(0, 0))
+        part = resting(turned(BRACKET, 3))
+        body = [poly(v.pts(part), fill=GREY[1]), bed_line(v, -24, 24)]
+        face = [(x, y) for x, y in part if abs(y) < 1e-9]
+        body.append(poly(v.pts(face), stroke=BLUE[1], width=9, closed=False))
+        body.append(text((256, 360), "its print face", size=28, fill=BLUE[2]))
+        return body
+    if kind == "z":
+        # The bracket as drawn, +Z up.
+        v = View(7.0, at=(236, 316), c=(0, 0))
+        part = resting(BRACKET)
+        body = [poly(v.pts(part), fill=GREY[1]), bed_line(v, -22, 22)]
+        body += arrow([v.p(24, 4), v.p(24, 34)], colour=BLUE[1], width=6)
+        body.append(text((v.p(24, 36)[0], 58), "+Z", size=32, fill=BLUE[2]))
+        return body
+    # Best: three ways the bracket could stand; the overhanging one marked, the best one ticked.
+    body = []
+    for k, (quarter, x0, best) in enumerate([(2, 90, False), (1, 256, False), (3, 422, True)]):
+        v = View(3.6, at=(x0, 250), c=(0, 0))
+        part = resting(turned(BRACKET, quarter))
+        body.append(poly(v.pts(part), fill=BLUE[0] if best else GREY[1], stroke=BLUE[2] if best else INK))
+        body.append(bed_line(v, -16, 16))
+        if quarter == 2:
+            # Upside down: the foot's underside overhangs in the air.
+            under = sorted({y for _, y in part if y > 1e-9})[0]
+            ledge = [(x, y) for x, y in part if abs(y - under) < 1e-9]
+            body.append(poly(v.pts(ledge), stroke=DIM, width=7, closed=False))
+        if best:
+            c = v.p(0, 38)
+            body.append(poly([(c[0] - 22, c[1]), (c[0] - 7, c[1] + 15), (c[0] + 24, c[1] - 18)], stroke=BLUE[1], width=8, closed=False))
+        _ = k
+    body.append(text((256, 360), "the best of the ways it could stand", size=26, fill=INK))
+    return body
+
+
+# ---- split: where to cut ------------------------------------------------------------------------
+
+def mode_picture(kind):
+    if kind == "bed":
+        # A plate 320 long over the 250 mm bed: one cut, between two holes, each piece fits.
+        v = View(1.35, at=(256, 170), c=(0, 0))
+        body = [poly(v.pts(rect(-166, -48, 96, 48)), stroke=GREY[2], width=THIN, extra=' stroke-dasharray="10 7"')]
+        body.append(poly(v.pts(rect(-160, -30, 160, 30)), fill=GREY[1]))
+        for x in range(-140, 161, 35):
+            body.append(circle(v.p(x, 0), 4 * 1.35, fill=CARD, width=2.5))
+        body.append(poly([v.p(2.5, -42), v.p(2.5, 42)], stroke=BLUE[1], width=6, closed=False))
+        body += dimension(v.p(-166, -62), v.p(96, -62))
+        body.append(text(v.p(-35, -80), "the bed, 250", size=26))
+        body.append(text((256, 362), "cut where each piece fits", size=26, fill=INK))
+        return body
+    if kind == "planes":
+        # A part, and the lines you drew across it where it is to be cut.
+        v = View(2.2, at=(256, 190), c=(0, 0))
+        outline = [(-90, -30), (60, -30), (90, 0), (60, 30), (-90, 30)]
+        body = [poly(v.pts(outline), fill=GREY[1])]
+        for x in (-35, 25):
+            body.append(poly([v.p(x, -48), v.p(x, 48)], stroke=BLUE[1], width=6, closed=False, extra=' stroke-dasharray="14 8"'))
+        body.append(text((256, 360), "along lines you draw", size=26, fill=INK))
+        return body
+    # Grid: a plate cut in a 3 x 2 grid of tiles.
+    v = View(1.25, at=(256, 185), c=(0, 0))
+    body = [poly(v.pts(rect(-165, -95, 165, 95)), fill=GREY[1])]
+    for x in (-55, 55):
+        body.append(poly([v.p(x, -95), v.p(x, 95)], stroke=BLUE[1], width=6, closed=False))
+    body.append(poly([v.p(-165, 0), v.p(165, 0)], stroke=BLUE[1], width=6, closed=False))
+    body.append(text((256, 360), "a plate in tiles", size=26, fill=INK))
+    return body
+
+
+# ---- split: joints ------------------------------------------------------------------------------
+
+def halves(v, gap=3.0, half=26.0, t=16.0, top=None):
+    """Two halves of a part in section, pulled `gap` apart: left and right, grey, on the bed."""
+    left = rect(-half, 0, -gap, t if top is None else top)
+    right = rect(gap, 0, half, t if top is None else top)
+    return [poly(v.pts(left), fill=GREY[1]), poly(v.pts(right), fill=GREY[1]), bed_line(v, -half - 2, half + 2)]
+
+
+def joint_picture(kind):
+    v = View(7.0, at=(256, 290), c=(0, 0))
+    g = 3.0
+    if kind in ("dowel", "steel", "filament"):
+        # Holes square to the cut in both halves, ending in 90° cones, and the pin between them.
+        d = {"dowel": 5.0, "steel": 4.0, "filament": 1.75}[kind]
+        r, e = d / 2 + 0.15, {"dowel": 7.5, "steel": 6.0, "filament": 6.0}[kind]
+        y = 8.0
+        body = halves(v, g)
+        for s in (-1, 1):
+            hole = [(s * g, y - r), (s * (g + e), y - r), (s * (g + e + r), y), (s * (g + e), y + r), (s * g, y + r)]
+            body.append(poly(v.pts(hole), fill=CARD, width=2.5))
+        length = 2 * e - 0.4 + 2 * g - 1.0
+        fill = BLUE[0] if kind != "steel" else "#c9d3de"
+        pin = rect(-length / 2, y - d / 2, length / 2, y + d / 2)
+        body.append(poly(v.pts(pin), fill=fill, stroke=BLUE[2]))
+        if kind == "dowel":
+            body.append(poly(v.pts(rect(-length / 2, y - d / 2, length / 2, y - d / 2 + 0.75)), fill=BLUE[1], stroke=None))
+        words = {"dowel": "printed pin Ø5", "steel": "steel pin Ø4", "filament": "filament Ø1.75"}[kind]
+        body.append(text((256, 120), words, size=30))
+        return body
+    if kind == "key":
+        # A square key standing on the left half's cut face, its sides at 45°, into a pocket.
+        body = []
+        v2 = View(7.0, at=(256, 300), c=(0, 0))
+        body.append(poly(v2.pts(rect(-24, 0, 24, 9)), fill=GREY[1]))
+        top = rect(-24, 13, 24, 22)
+        body.append(poly(v2.pts(top), fill=GREY[1]))
+        key = [(-4.0, 9), (4.0, 9), (0.8, 12.2), (-0.8, 12.2)]
+        pocket = [(-4.3, 13), (4.3, 13), (1.0, 16.3), (-1.0, 16.3)]
+        body.append(poly(v2.pts(pocket), fill=CARD, width=2.5))
+        body.append(poly(v2.pts(key), fill=BLUE[0], stroke=BLUE[2]))
+        body.append(bed_line(v2, -26, 26))
+        body.append(text((256, 120), "key, 45° sides", size=30))
+        return body
+    if kind == "dovetail":
+        # Seen along its slide: a tongue on the left half, wider at its end, in the right half's groove.
+        body = []
+        left = [(-26, -14), (-3, -14), (-3, -5), (6, -6.5), (6, 6.5), (-3, 5), (-3, 14), (-26, 14)]
+        right = [(3, -14), (26, -14), (26, 14), (3, 14), (3, 5.4), (9.4, 7.0), (9.4, -7.0), (3, -5.4)]
+        vv = View(7.0, at=(256, 220), c=(0, 0))
+        body.append(poly(vv.pts(right), fill=GREY[1]))
+        body.append(poly(vv.pts(left), fill=GREY[1]))
+        body.append(poly(vv.pts([(-3, -5), (6, -6.5), (6, 6.5), (-3, 5)]), fill=BLUE[0], stroke=BLUE[2]))
+        body.append(text((256, 360), "slides in from above", size=28, fill=INK))
+        return body
+    if kind == "jigsaw":
+        # A plate from above, cut along a row of dovetail tabs that lock it together.
+        vv = View(4.0, at=(256, 185), c=(0, 0))
+        # The cut runs up x = 0; every 12 mm a dovetail tab, 6 wide at its neck and 9 at its end,
+        # reaches 6.5 into one side, then the other.
+        edge = [(0.0, -36.0)]
+        for k, y in enumerate(range(-30, 31, 12)):
+            s = 1 if k % 2 == 0 else -1
+            edge += [(0.0, y - 3), (6.5 * s, y - 4.5), (6.5 * s, y + 4.5), (0.0, y + 3)]
+        edge.append((0.0, 36.0))
+        body = [poly(vv.pts([(-40, -36)] + edge + [(-40, 36)]), fill=GREY[1])]
+        body.append(poly(vv.pts([(x + 0.8, yy) for x, yy in [(40, -36), (40, 36)] + list(reversed(edge))]), fill=GREY[0]))
+        body.append(text((256, 364), "tabs lock a plate printed flat", size=26, fill=INK))
+        return body
+    if kind == "lap":
+        # Two plates, each thinned to half over the overlap, screwed through.
+        vv = View(6.0, at=(256, 290), c=(0, 0))
+        t, lift = 8.0, 0.6
+        # Each plate thinned to half its thickness over the overlap, the right one lifted a hair.
+        left = [(-30, 0), (9, 0), (9, t / 2), (-9, t / 2), (-9, t), (-30, t)]
+        right = [(-9, t / 2), (9, t / 2), (9, 0), (30, 0), (30, t), (-9, t)]
+        body = [poly(vv.pts(left), fill=GREY[1]), poly(vv.pts([(x, y + lift) for x, y in right]), fill=GREY[0])]
+        body.append(poly(vv.pts(rect(-1.6, -1.5, 1.6, t + 2.6)), fill=BLUE[0], stroke=BLUE[2]))
+        body.append(poly(vv.pts(rect(-3.0, t + 1.6, 3.0, t + 3.6)), fill=BLUE[1], stroke=BLUE[2]))
+        body.append(poly(vv.pts(rect(-2.9, -3.4, 2.9, -1.5)), fill=BLUE[1], stroke=BLUE[2]))
+        body.append(bed_line(vv, -32, 32, y=-3.4))
+        body.append(text((256, 120), "screwed lap", size=30))
+        return body
+    if kind == "magnet":
+        # A disc magnet in a pocket in each cut face, the pockets ending in 45° cones.
+        body = halves(v, g)
+        r, h, y = 3.3, 3.2, 8.0
+        for s in (-1, 1):
+            pocket = [(s * g, y - r), (s * (g + h), y - r), (s * (g + h + r), y), (s * (g + h), y + r), (s * g, y + r)]
+            body.append(poly(v.pts(pocket), fill=CARD, width=2.5))
+            disc = rect(s * g if s > 0 else -(g + h - 0.1), y - 3.0, s * (g + h - 0.1) if s > 0 else -g, y + 3.0)
+            body.append(poly(v.pts(disc), fill=BLUE[0], stroke=BLUE[2]))
+        body.append(text((256, 120), "disc magnets", size=30))
+        return body
+    # Glue: a plain seam, the cut edges chamfered, glue between.
+    body = halves(v, 0.9)
+    body.append(poly(v.pts(rect(-0.9, 0.5, 0.9, 15.5)), fill=DIM, stroke=None))
+    body.append(text((256, 120), "glued butt joint", size=30))
+    return body
+
+
 # ---- all of them -------------------------------------------------------------------------------
 
 def pictures():
@@ -427,6 +625,13 @@ def pictures():
         out[f"pattern-{kind}"] = card(pattern_picture(kind), title)
     for kind, title in [("layers", "Bridge layers over the pocket"), ("sacrificial", "One layer to drill out"), ("none", "No bridges")]:
         out[f"bridges-{kind}"] = card(bridges_picture(kind), title)
+    for kind, title in [("marked", "On its print face"), ("z", "As it lies, +Z up"), ("best", "The best way up")]:
+        out[f"up-{kind}"] = card(up_picture(kind), title)
+    for kind, title in [("bed", "Cut to fit the bed"), ("planes", "Cut along lines you draw"), ("grid", "Cut a plate into tiles")]:
+        out[f"mode-{kind}"] = card(mode_picture(kind), title)
+    for kind, title in [("dowel", "Printed dowels"), ("steel", "Steel dowels"), ("filament", "Filament pins"), ("key", "A key"), ("dovetail", "A sliding dovetail"),
+                        ("jigsaw", "A jigsaw edge"), ("lap", "A screwed lap"), ("magnet", "Magnets"), ("glue", "Glue")]:
+        out[f"joint-{kind}"] = card(joint_picture(kind), title)
     return out
 
 

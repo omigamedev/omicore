@@ -1,6 +1,6 @@
 //! Writes a plugin's `plugin.json` from its entries' declarations ([`crate::schema`]).
 
-use crate::schema::{Entry, Field, Ty};
+use crate::schema::{Entry, Field};
 use serde_json::{json, Map, Value};
 
 /// What a plugin's manifest says about the plugin itself.
@@ -116,7 +116,7 @@ pub fn manifest(meta: &Meta, entries: &[Entry], commands: &[&str], hooks: bool) 
         for field in &entry.fields {
             let def = defs.iter().find(|(k, _)| *k == field.key).map(|(_, d)| d);
             let v = Value::Object(written(field.key, def, &property(field)));
-            if matches!(field.ty, Ty::Pick { .. }) {
+            if field.required() {
                 required.push(field.key);
             }
             props.push(format!("{}: {v}", json!(field.key)));
@@ -309,6 +309,10 @@ mod tests {
         assert_eq!(e["input_schema"]["properties"]["gear"]["x-solidcraft-selection"], json!({"version": 1, "accept": ["body", "face"]}));
         assert!(e["input_schema"].get("additionalProperties").is_none());
         assert!(m["capabilities"].as_array().unwrap().contains(&json!("dialog@0.1")));
+        // An optional pick is not required: with nothing picked the form leaves it out.
+        let check = Entry { name: "check", fields: vec![crate::schema::picks("bodies", "Bodies", &["body"], 8).optional()], ..sample() };
+        let m: Value = serde_json::from_str(&manifest(&META, &[check], &[], false)).unwrap();
+        assert!(m["runtime"]["entries"][0]["input_schema"].get("required").is_none());
     }
 
     #[test]

@@ -89,6 +89,8 @@ pub struct Block {
     pub feature: u64,
     pub min: [f64; 3],
     pub max: [f64; 3],
+    /// Its sides a split made, and the split: SolidCraft names such a face `F<split>:section`.
+    pub sections: Vec<(&'static str, u64)>,
 }
 
 /// A box's faces as SolidCraft lists a box's: their names' sides and outward normals, in order.
@@ -103,7 +105,11 @@ impl Block {
             .map(|(side, n)| {
                 let axis = n.iter().position(|c| *c != 0.0).unwrap();
                 let at = if n[axis] > 0.0 { self.max[axis] } else { self.min[axis] };
-                (format!("F{}:{side}", self.feature), *n, axis, at)
+                let name = match self.sections.iter().find(|(s, _)| s == side) {
+                    Some((_, split)) => format!("F{split}:section"),
+                    None => format!("F{}:{side}", self.feature),
+                };
+                (name, *n, axis, at)
             })
             .collect()
     }
@@ -126,6 +132,226 @@ impl Block {
     /// The face a point names: the one it lies on.
     fn face_at(&self, p: [f64; 3]) -> Option<String> {
         self.classify(p, None).get("face").and_then(Value::as_str).map(str::to_owned)
+    }
+}
+
+impl Block {
+    /// Its eight corners and twelve triangles, wound outward, as `model.mesh` gives a box's.
+    fn mesh(&self) -> (Vec<[f64; 3]>, Vec<[u32; 3]>) {
+        let (a, b) = (self.min, self.max);
+        let p = vec![[a[0], a[1], a[2]], [b[0], a[1], a[2]], [b[0], b[1], a[2]], [a[0], b[1], a[2]], [a[0], a[1], b[2]], [b[0], a[1], b[2]], [b[0], b[1], b[2]], [a[0], b[1], b[2]]];
+        let t = vec![[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
+        (p, t)
+    }
+
+    /// Its twelve edges as `model.edges` lists them: each named by the faces it joins.
+    fn edges(&self) -> Vec<Value> {
+        let faces = self.faces();
+        let mut out = Vec::new();
+        for (i, (na, a, axa, at_a)) in faces.iter().enumerate() {
+            for (nb, b, axb, at_b) in faces.iter().skip(i + 1) {
+                if axa == axb || a.iter().zip(b).all(|(x, y)| x == y) {
+                    continue;
+                }
+                // The edge runs along the third axis, at the two faces' planes.
+                let along = 3 - axa - axb;
+                let (mut start, mut end) = ([0.0; 3], [0.0; 3]);
+                start[*axa] = *at_a;
+                end[*axa] = *at_a;
+                start[*axb] = *at_b;
+                end[*axb] = *at_b;
+                start[along] = self.min[along];
+                end[along] = self.max[along];
+                let mid = [0, 1, 2].map(|k| (start[k] + end[k]) / 2.0);
+                let mut names = [na.clone(), nb.clone()];
+                names.sort();
+                out.push(json!({"index": out.len(), "name": format!("{}|{}", names[0], names[1]), "start": start, "end": end, "mid": mid, "length": end[along] - start[along]}));
+            }
+        }
+        out
+    }
+}
+
+/// A body a test gave as a closed triangle mesh, wound outward, in world coordinates: `model.mesh`,
+/// `inspect.measure`, `model.faces` and `inspect.classify_points` answer for it as they do for a
+/// box. `faces` are the entries `model.faces` lists, as the test writes them (`name`,
+/// `plane_normal`, `point`, `cylinder`…); with none, each set of triangles in one plane is a face of
+/// its own. A point on the surface is on the first of them it lies on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeshBody {
+    /// Its name, and the feature that made it.
+    pub name: String,
+    pub feature: u64,
+    pub positions: Vec<[f64; 3]>,
+    pub triangles: Vec<[u32; 3]>,
+    pub faces: Vec<Value>,
+}
+
+fn sub3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+impl MeshBody {
+    fn corners(&self, t: [u32; 3]) -> [[f64; 3]; 3] {
+        t.map(|i| self.positions[i as usize])
+    }
+
+    /// A triangle's outward unit normal and its area.
+    fn normal(&self, t: [u32; 3]) -> ([f64; 3], f64) {
+        let [a, b, c] = self.corners(t);
+        let n = cross3(sub3(b, a), sub3(c, a));
+        let len = dot3(n, n).sqrt();
+        if len < 1e-300 {
+            return ([0.0; 3], 0.0);
+        }
+        (n.map(|v| v / len), len / 2.0)
+    }
+
+    fn bbox(&self) -> ([f64; 3], [f64; 3]) {
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for p in &self.positions {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+        (lo, hi)
+    }
+
+    fn volume(&self) -> f64 {
+        self.triangles.iter().map(|t| {
+            let [a, b, c] = self.corners(*t);
+            dot3(a, cross3(b, c)) / 6.0
+        }).sum()
+    }
+
+    /// The faces `model.faces` lists: the test's, or one for each plane its triangles lie in.
+    fn listed_faces(&self) -> Vec<Value> {
+        if !self.faces.is_empty() {
+            return self.faces.iter().enumerate().map(|(i, f)| {
+                let mut f = f.clone();
+                f["index"] = json!(i);
+                if f.get("exact").is_none() {
+                    f["exact"] = json!(true);
+                }
+                f
+            }).collect();
+        }
+        let mut planes: Vec<([f64; 3], f64, f64, [f64; 3], [f64; 3])> = Vec::new();
+        for t in &self.triangles {
+            let (n, area) = self.normal(*t);
+            if area <= 0.0 {
+                continue;
+            }
+            let [a, b, c] = self.corners(*t);
+            let centre = [0, 1, 2].map(|k| (a[k] + b[k] + c[k]) / 3.0);
+            let offset = dot3(n, a);
+            match planes.iter_mut().find(|(m, o, ..)| dot3(*m, n) > 1.0 - 1e-9 && (o - offset).abs() < 1e-6) {
+                Some((_, _, sum, weighted, _)) => {
+                    *sum += area;
+                    for k in 0..3 {
+                        weighted[k] += centre[k] * area;
+                    }
+                }
+                None => planes.push((n, offset, area, centre.map(|v| v * area), centre)),
+            }
+        }
+        planes
+            .iter()
+            .enumerate()
+            .map(|(i, (n, _, area, weighted, point))| {
+                json!({"index": i, "name": format!("F{}:{i}", self.feature), "exact": true, "area": area, "centroid": weighted.map(|v| v / area), "plane_normal": n, "point": point})
+            })
+            .collect()
+    }
+
+    /// The point of triangle `t` nearest `p`, and its distance.
+    fn nearest_on(&self, t: [u32; 3], p: [f64; 3]) -> f64 {
+        let [a, b, c] = self.corners(t);
+        let (n, area) = self.normal(t);
+        if area <= 0.0 {
+            return f64::INFINITY;
+        }
+        let d = dot3(sub3(p, a), n);
+        let q = sub3(p, n.map(|v| v * d));
+        // Inside the triangle: the plane's distance; else the nearest edge's.
+        let inside = [(a, b), (b, c), (c, a)].iter().all(|(u, v)| dot3(cross3(sub3(*v, *u), sub3(q, *u)), n) >= -1e-12);
+        if inside {
+            return d.abs();
+        }
+        [(a, b), (b, c), (c, a)]
+            .iter()
+            .map(|(u, v)| {
+                let e = sub3(*v, *u);
+                let s = (dot3(sub3(p, *u), e) / dot3(e, e).max(1e-300)).clamp(0.0, 1.0);
+                let w = sub3(p, [u[0] + e[0] * s, u[1] + e[1] * s, u[2] + e[2] * s]);
+                dot3(w, w).sqrt()
+            })
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    /// Where `p` lies, as `inspect.classify_points` says: on the surface (the face it is on, and
+    /// the outward normal there), inside or outside, to a micrometre.
+    fn classify(&self, p: [f64; 3]) -> Value {
+        const TOL: f64 = 1e-6;
+        let mut best: Option<(f64, [u32; 3])> = None;
+        for t in &self.triangles {
+            let d = self.nearest_on(*t, p);
+            if best.is_none_or(|(b, _)| d < b) {
+                best = Some((d, *t));
+            }
+        }
+        if let Some((d, t)) = best.filter(|(d, _)| *d <= TOL) {
+            let _ = d;
+            let (n, _) = self.normal(t);
+            let faces = self.listed_faces();
+            let face = faces.iter().find(|f| {
+                if let Some(c) = f.get("cylinder").filter(|c| c.is_object()) {
+                    let (Some(o), Some(axis), Some(r)) = (point(&c["origin"]), point(&c["axis"]), c["radius"].as_f64()) else { return false };
+                    let w = sub3(p, o);
+                    let along = dot3(w, axis);
+                    let radial = sub3(w, axis.map(|v| v * along));
+                    return (dot3(radial, radial).sqrt() - r).abs() <= 1e-4;
+                }
+                match (point(&f["plane_normal"]), point(&f["point"])) {
+                    (Some(m), Some(q)) => dot3(m, n) > 0.999 && dot3(sub3(p, q), m).abs() <= TOL,
+                    _ => false,
+                }
+            });
+            let name = face.and_then(|f| f["name"].as_str()).map_or_else(|| format!("F{}:mesh", self.feature), str::to_owned);
+            return json!({"class": "on", "face": name, "normal": n});
+        }
+        // Inside when a ray from it crosses the surface an odd number of times; the ray's way is
+        // one no box face or round number lies along.
+        let dir = [0.5773502691896258, 0.5773502691896257 + 1e-7, 0.5773502691896259 - 2e-7];
+        let mut crossings = 0;
+        for t in &self.triangles {
+            let [a, b, c] = self.corners(*t);
+            let (e1, e2) = (sub3(b, a), sub3(c, a));
+            let h = cross3(dir, e2);
+            let det = dot3(e1, h);
+            if det.abs() < 1e-15 {
+                continue;
+            }
+            let s = sub3(p, a);
+            let u = dot3(s, h) / det;
+            let q = cross3(s, e1);
+            let v = dot3(dir, q) / det;
+            let along = dot3(e2, q) / det;
+            if u >= 0.0 && v >= 0.0 && u + v <= 1.0 && along > 0.0 {
+                crossings += 1;
+            }
+        }
+        json!({"class": if crossings % 2 == 1 { "inside" } else { "outside" }})
     }
 }
 
@@ -273,6 +499,15 @@ pub struct Fake<P> {
     pub print_faces: Vec<(String, String, Value)>,
     /// The placement the active component's features are authored through, when one was named.
     pub active_occurrence: Option<u64>,
+    /// The lines the plugin logged for the Messages panel, in order.
+    pub messages: Vec<(crate::Level, String)>,
+    /// The bodies the plugin or the test hid (`browser.visibility`).
+    pub hidden: Vec<String>,
+    /// The bodies a test gave as triangle meshes, so that the queries a box answers have answers
+    /// for other shapes too.
+    pub meshes: Vec<MeshBody>,
+    /// The placements that are grounded: SolidCraft moves none of them.
+    pub grounded: Vec<u64>,
     /// The run is a dialog's preview: `plugin.preview` answers `{"preview": true}`.
     pub preview: bool,
     /// The plugin under test: its type, no data.
@@ -298,6 +533,10 @@ impl<P> Default for Fake<P> {
             blocks: Vec::new(),
             print_faces: Vec::new(),
             active_occurrence: None,
+            messages: Vec::new(),
+            hidden: Vec::new(),
+            meshes: Vec::new(),
+            grounded: Vec::new(),
             preview: false,
             plugin: PhantomData,
         }
@@ -364,8 +603,31 @@ impl<P> Fake<P> {
     pub fn add_block(&mut self, name: &str, component: u64, min: [f64; 3], max: [f64; 3]) -> u64 {
         let id = self.id();
         self.timeline.push(Feat { id, name: name.into(), component, kind: "solid.box".into(), body: Some(name.into()), args: Value::Null, error: None });
-        self.blocks.push(Block { name: name.into(), feature: id, min, max });
+        self.blocks.push(Block { name: name.into(), feature: id, min, max, sections: Vec::new() });
         id
+    }
+
+    /// A body of the user's own given as a closed triangle mesh (see [`MeshBody`]), named `name`
+    /// (its feature and its body), in world coordinates, in `component` (0: the design itself),
+    /// after everything there is. `faces` are what `model.faces` lists for it; none: one face for
+    /// each plane its triangles lie in.
+    pub fn add_mesh(&mut self, name: &str, component: u64, positions: Vec<[f64; 3]>, triangles: Vec<[u32; 3]>, faces: Vec<Value>) -> u64 {
+        let id = self.id();
+        self.timeline.push(Feat { id, name: name.into(), component, kind: "mesh".into(), body: Some(name.into()), args: Value::Null, error: None });
+        self.meshes.push(MeshBody { name: name.into(), feature: id, positions, triangles, faces });
+        id
+    }
+
+    fn mesh_body(&self, body: &str) -> Option<&MeshBody> {
+        self.meshes.iter().find(|m| m.name == body)
+    }
+
+    /// The placement a body's component was made at (none: where it was made, or the design).
+    fn placement_of_body(&self, body: &str) -> Option<crate::model::Place> {
+        let feat = self.timeline.iter().find(|f| f.body.as_deref() == Some(body))?;
+        let comp = self.comps.iter().find(|c| c.id == feat.component)?;
+        let m = comp.placed.first()?.1.as_ref()?;
+        Some(crate::model::Place { x: [m[0], m[4], m[8]], y: [m[1], m[5], m[9]], z: [m[2], m[6], m[10]], at: [m[3], m[7], m[11]] })
     }
 
     /// A component of the user's own in the design, placed once at `matrix` (row by row, as
@@ -541,9 +803,22 @@ impl<P: Plugin> Host for Fake<P> {
                 if args["bodies"] == json!("names") {
                     out["bodies"] = json!(self.bodies().into_iter().map(|(b, _)| b).collect::<Vec<_>>());
                 } else if args["bodies"] == json!(true) {
-                    out["bodies"] = json!(self.bodies().into_iter().map(|(b, f)| json!({"name": b, "feature": f})).collect::<Vec<_>>());
+                    out["bodies"] = json!(self.bodies().into_iter().map(|(b, f)| json!({"name": b, "feature": f, "visible": !self.hidden.contains(&b)})).collect::<Vec<_>>());
                 }
                 out
+            }
+            "browser.visibility" => {
+                let visible = args["visible"].as_bool().unwrap_or(true);
+                let shown = self.bodies();
+                for item in args["items"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                    if shown.iter().any(|(b, _)| b == item) {
+                        self.hidden.retain(|h| h != item);
+                        if !visible {
+                            self.hidden.push(item.to_owned());
+                        }
+                    }
+                }
+                Value::Null
             }
             "component.list" => {
                 // Each component's bodies, by the features that made them.
@@ -559,7 +834,7 @@ impl<P: Plugin> Host for Fake<P> {
                         .iter()
                         .enumerate()
                         .map(|(k, (id, at))| {
-                            let mut o = json!({"id": id, "name": format!("{}:{}", c.name, k + 1), "parent": c.parent, "grounded": false});
+                            let mut o = json!({"id": id, "name": format!("{}:{}", c.name, k + 1), "parent": c.parent, "grounded": self.grounded.contains(id)});
                             if let Some(m) = at {
                                 // Rows: the images of X, Y and Z, then the origin's.
                                 o["transform"] = json!([[m[0], m[4], m[8], 0.0], [m[1], m[5], m[9], 0.0], [m[2], m[6], m[10], 0.0], [m[3], m[7], m[11], 1.0]]);
@@ -577,9 +852,96 @@ impl<P: Plugin> Host for Fake<P> {
                 let component = self.id();
                 let occurrence = self.id();
                 let parent = args["parent"].as_u64().expect("a part names the component it goes into");
+                // Grounded when the call asks. (SolidCraft grounds the design's first part unless
+                // told otherwise; the fake leaves that to the tests that need it.)
+                let grounded = args["grounded"].as_bool().unwrap_or(false);
                 self.comps.push(Comp { id: component, name: name.clone(), parent, placed: vec![(occurrence, None)] });
+                if grounded {
+                    self.grounded.push(occurrence);
+                }
                 self.active = component;
-                json!({"component": component, "occurrence": occurrence, "name": name, "grounded": false})
+                json!({"component": component, "occurrence": occurrence, "name": name, "grounded": grounded})
+            }
+            "component.from_bodies" => {
+                // A component of its own for each body, named after it, in the design, its body moved
+                // into it where it is; the design's first part is grounded.
+                let mut made = Vec::new();
+                for body in args["bodies"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                    let Some(i) = self.timeline.iter().position(|f| f.body.as_deref() == Some(body)) else { return fail(format!("there is no body called `{body}`")) };
+                    let mut name = body.to_owned();
+                    let mut k = 2;
+                    while self.comps.iter().any(|c| c.name.eq_ignore_ascii_case(&name)) {
+                        name = format!("{body} ({k})");
+                        k += 1;
+                    }
+                    let (component, occurrence) = (self.id(), self.id());
+                    if self.comps.is_empty() {
+                        self.grounded.push(occurrence);
+                    }
+                    self.comps.push(Comp { id: component, name, parent: 0, placed: vec![(occurrence, None)] });
+                    self.timeline[i].component = component;
+                    let feature = self.id();
+                    self.timeline.push(Feat { id: feature, name: format!("BodyTransfer{}", made.len() + 1), component, kind: "body.transfer".into(), body: None, args: json!({"body": body}), error: None });
+                    made.push(json!({"body": body, "component": component, "feature": feature}));
+                }
+                json!({"components": made})
+            }
+            "occurrence.ground" => {
+                let occurrence = args["occurrence"].as_u64().unwrap();
+                assert!(self.placement_slot(occurrence), "occurrence {occurrence} is gone");
+                let grounded = args["grounded"].as_bool().unwrap_or(!self.grounded.contains(&occurrence));
+                self.grounded.retain(|o| *o != occurrence);
+                if grounded {
+                    self.grounded.push(occurrence);
+                }
+                json!({"occurrence": occurrence, "grounded": grounded, "moved": [], "errors": [], "conflicts": []})
+            }
+            "solid.split_body" => {
+                // A box cut by a plane square to one of its axes, inside it: the box keeps the side the
+                // plane's normal points to, and the other side is a box of its own, named as
+                // SolidCraft names it, `<body> (1)`.
+                let body = args["body"].as_str().unwrap_or_default().to_owned();
+                let Some(k) = self.blocks.iter().position(|b| b.name == body) else { return fail(format!("the fake splits only boxes; `{body}` is none")) };
+                let (Some(origin), Some(normal)) = (point(&args["plane"]["origin"]), point(&args["plane"]["normal"])) else { return fail("the fake splits by a plane {origin, normal}".into()) };
+                let Some(axis) = (0..3).find(|i| normal[*i].abs() > 1.0 - 1e-9) else { return fail("the fake splits by planes square to an axis".into()) };
+                let at = origin[axis];
+                let block = self.blocks[k].clone();
+                if at <= block.min[axis] + 1e-9 || at >= block.max[axis] - 1e-9 {
+                    return fail(format!("the plane misses `{body}`"));
+                }
+                if let Some(n) = &name {
+                    if self.timeline.iter().any(|f| f.name.eq_ignore_ascii_case(n)) {
+                        return fail(format!("another feature is called `{n}`"));
+                    }
+                }
+                let mut other = 1;
+                let mut made = format!("{body} ({other})");
+                while self.timeline.iter().any(|f| f.body.as_deref() == Some(made.as_str())) {
+                    other += 1;
+                    made = format!("{body} ({other})");
+                }
+                let id = self.id();
+                let (mut kept, mut cut) = (block.clone(), Block { name: made.clone(), feature: id, ..block.clone() });
+                // The new faces on the cut are the split's: `F<split>:section`.
+                const SIDES: [(&str, &str); 3] = [("-x", "+x"), ("-y", "+y"), ("-z", "+z")];
+                let (low_side, high_side) = SIDES[axis];
+                if normal[axis] > 0.0 {
+                    kept.min[axis] = at;
+                    cut.max[axis] = at;
+                    kept.sections.push((low_side, id));
+                    cut.sections.push((high_side, id));
+                } else {
+                    kept.max[axis] = at;
+                    cut.min[axis] = at;
+                    kept.sections.push((high_side, id));
+                    cut.sections.push((low_side, id));
+                }
+                self.blocks[k] = kept;
+                self.blocks.push(cut);
+                let component = self.timeline.iter().find(|f| f.body.as_deref() == Some(body.as_str())).map_or(self.active, |f| f.component);
+                self.insert(Feat { id, name: name.unwrap_or_else(|| format!("Split{id}")), component, kind: command.into(), body: Some(made.clone()), args: args.clone(), error: None });
+                let all: Vec<String> = self.bodies().into_iter().map(|(b, _)| b).collect();
+                json!({"feature": id, "bodies": all, "created_bodies": [made], "changed_bodies": [body], "removed_bodies": []})
             }
             "component.activate" => {
                 self.active = args["component"].as_u64().unwrap_or(0);
@@ -665,6 +1027,11 @@ impl<P: Plugin> Host for Fake<P> {
                         let volume: f64 = (0..3).map(|i| block.max[i] - block.min[i]).product();
                         b["bbox"] = json!({"min": block.min, "max": block.max});
                         b["volume_mm3"] = json!(volume);
+                        b["center_of_mass"] = json!([0, 1, 2].map(|i| (block.min[i] + block.max[i]) / 2.0));
+                    } else if let Some(m) = self.mesh_body(d) {
+                        let (lo, hi) = m.bbox();
+                        b["bbox"] = json!({"min": lo, "max": hi});
+                        b["volume_mm3"] = json!(m.volume());
                     }
                     bodies.push(b);
                 }
@@ -675,6 +1042,9 @@ impl<P: Plugin> Host for Fake<P> {
             }
             "model.faces" => {
                 let body = args["body"].as_str().unwrap_or_default();
+                if let Some(m) = self.mesh_body(body) {
+                    return Ok(json!({"body": body, "faces": m.listed_faces()}));
+                }
                 let Some(block) = self.block(body) else { return fail(format!("no body `{body}` the fake knows the faces of")) };
                 let faces: Vec<Value> = block
                     .faces()
@@ -683,16 +1053,39 @@ impl<P: Plugin> Host for Fake<P> {
                     .map(|(index, (name, n, axis, at))| {
                         let mut centre = [0, 1, 2].map(|i| (block.min[i] + block.max[i]) / 2.0);
                         centre[axis] = at;
-                        json!({"index": index, "name": name, "exact": true, "centroid": centre, "point": centre, "plane_normal": n})
+                        let size: Vec<f64> = (0..3).filter(|i| *i != axis).map(|i| block.max[i] - block.min[i]).collect();
+                        json!({"index": index, "name": name, "exact": true, "area": size[0] * size[1], "centroid": centre, "point": centre, "plane_normal": n})
                     })
                     .collect();
                 json!({"body": body, "faces": faces})
             }
+            "model.edges" => {
+                let body = args["body"].as_str().unwrap_or_default();
+                let Some(block) = self.block(body) else { return fail(format!("no body `{body}` the fake knows the edges of")) };
+                json!({"body": body, "edges": block.edges()})
+            }
+            "model.mesh" => {
+                let body = args["body"].as_str().unwrap_or_default();
+                let (positions, triangles) = match (self.block(body), self.mesh_body(body)) {
+                    (Some(block), _) => block.mesh(),
+                    (_, Some(m)) => (m.positions.clone(), m.triangles.clone()),
+                    _ => return fail(format!("no body `{body}` the fake knows the shape of")),
+                };
+                // Positions in the frame of the body's component, as SolidCraft gives them.
+                let place = self.placement_of_body(body).map(|p| p.inverse());
+                let local: Vec<[f64; 3]> = positions.iter().map(|p| place.map_or(*p, |q| q.point(*p))).collect();
+                let component = self.timeline.iter().find(|f| f.body.as_deref() == Some(body)).map_or(0, |f| f.component);
+                json!({"body": body, "component": component, "frame": "component-local-mm", "positions": local, "triangles": triangles})
+            }
             "inspect.classify_points" => {
                 let body = args["body"].as_str().unwrap_or_default();
-                let Some(block) = self.block(body) else { return fail(format!("no body `{body}`")) };
                 let points: Vec<[f64; 3]> = args["points"].as_array().into_iter().flatten().filter_map(point).collect();
                 assert!((1..=256).contains(&points.len()), "classify_points takes 1 to 256 points, not {}", points.len());
+                if let Some(m) = self.mesh_body(body) {
+                    let results: Vec<Value> = points.iter().map(|p| m.classify(*p)).collect();
+                    return Ok(json!({"body": body, "results": results}));
+                }
+                let Some(block) = self.block(body) else { return fail(format!("no body `{body}`")) };
                 let face = match &args["face"] {
                     Value::String(s) => Some(s.clone()),
                     v => point(v).and_then(|p| block.face_at(p)),
@@ -723,12 +1116,16 @@ impl<P: Plugin> Host for Fake<P> {
                 }
                 self.print_faces.retain(|(b, _, _)| *b != body);
                 let Some(p) = point(&args["point"]) else { return Ok(json!({"body": body})) };
-                let face = match self.block(&body) {
-                    Some(block) => match block.face_at(p) {
+                let face = match (self.block(&body), self.mesh_body(&body)) {
+                    (Some(block), _) => match block.face_at(p) {
                         Some(face) => face,
                         None => return fail(format!("{p:?} is on no face of `{body}`")),
                     },
-                    None => "print face".to_owned(),
+                    (_, Some(m)) => match m.classify(p).get("face").and_then(Value::as_str) {
+                        Some(face) => face.to_owned(),
+                        None => return fail(format!("{p:?} is on no face of `{body}`")),
+                    },
+                    _ => "print face".to_owned(),
                 };
                 self.print_faces.push((body.clone(), face.clone(), args["point"].clone()));
                 json!({"body": body, "face": face})
@@ -760,6 +1157,9 @@ impl<P: Plugin> Host for Fake<P> {
             "occurrence.move" => {
                 let occurrence = args["occurrence"].as_u64().unwrap();
                 assert!(!self.joints.iter().any(|j| j.b == occurrence), "occurrence {occurrence} was moved while a joint holds it: SolidCraft puts it back");
+                if self.grounded.contains(&occurrence) {
+                    return fail(format!("occurrence {occurrence} is grounded: unground it first"));
+                }
                 let matrix: Vec<f64> = args["to_matrix"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
                 assert_eq!(matrix.len(), 12);
                 assert!(self.placement_slot(occurrence), "occurrence {occurrence} is gone");
@@ -845,8 +1245,10 @@ impl<P: Plugin> Host for Fake<P> {
                     return fail(format!("another body is called `{to}`"));
                 }
                 self.timeline.iter_mut().filter(|f| f.body.as_deref() == Some(from.as_str())).for_each(|f| f.body = Some(to.clone()));
-                // A body keeps its print face under its new name.
+                // A body keeps its print face, and its shape, under its new name.
                 self.print_faces.iter_mut().filter(|(b, _, _)| *b == from).for_each(|(b, _, _)| *b = to.clone());
+                self.blocks.iter_mut().filter(|b| b.name == from).for_each(|b| b.name = to.clone());
+                self.meshes.iter_mut().filter(|m| m.name == from).for_each(|m| m.name = to.clone());
                 Value::Null
             }
             "sketch.replace" => {
@@ -902,6 +1304,9 @@ impl<P: Plugin> Host for Fake<P> {
     fn open_form(&mut self, entry: &str, params: &Value) -> Result<(), Failure> {
         self.forms.push((entry.into(), params.clone()));
         Ok(())
+    }
+    fn log(&mut self, level: crate::Level, message: &str) {
+        self.messages.push((level, message.to_owned()));
     }
 }
 
@@ -1085,6 +1490,102 @@ mod tests {
         h.run("body.print_face", json!({"body": "Plate"})).unwrap();
         assert!(h.print_faces.is_empty());
         assert!(h.run("body.print_face", json!({"body": "Plate", "point": [30, 20, 6]})).is_err(), "inside, on no face");
+    }
+
+    /// A plugin that reads shapes, splits them and makes components of their pieces.
+    struct Pieces;
+
+    impl Plugin for Pieces {
+        const COMMANDS: &'static [&'static str] = &[
+            "body.print_face",
+            "browser.visibility",
+            "component.create",
+            "component.from_bodies",
+            "document.inspect",
+            "inspect.classify_points",
+            "inspect.measure",
+            "model.edges",
+            "model.faces",
+            "model.mesh",
+            "occurrence.ground",
+            "occurrence.move",
+            "solid.split_body",
+        ];
+    }
+
+    /// A wedge 20 long, 10 deep and 10 high: a right triangle in XZ, pushed along Y.
+    fn wedge() -> (Vec<[f64; 3]>, Vec<[u32; 3]>) {
+        let p = vec![[0.0, 0.0, 0.0], [20.0, 0.0, 0.0], [0.0, 0.0, 10.0], [0.0, 10.0, 0.0], [20.0, 10.0, 0.0], [0.0, 10.0, 10.0]];
+        let t = vec![[0, 1, 2], [3, 5, 4], [0, 3, 4], [0, 4, 1], [0, 2, 5], [0, 5, 3], [1, 4, 5], [1, 5, 2]];
+        (p, t)
+    }
+
+    #[test]
+    fn a_mesh_answers_for_its_shape() {
+        let mut h = Fake::<Pieces>::default();
+        let (p, t) = wedge();
+        let id = h.add_mesh("Wedge", 0, p, t, vec![]);
+        let m = h.run("inspect.measure", json!({"bodies": ["Wedge"]})).unwrap();
+        assert!((m["bodies"][0]["volume_mm3"].as_f64().unwrap() - 1000.0).abs() < 1e-9);
+        assert_eq!(m["bodies"][0]["bbox"]["max"], json!([20.0, 10.0, 10.0]));
+        // One face for each plane: the two ends, the bottom, the back and the slope.
+        let faces = h.run("model.faces", json!({"body": "Wedge"})).unwrap();
+        assert_eq!(faces["faces"].as_array().unwrap().len(), 5);
+        let c = h.run("inspect.classify_points", json!({"body": "Wedge", "points": [[5, 5, 2], [15, 5, 8], [10, 5, 5], [5, 0, 2]]})).unwrap();
+        let classes: Vec<&str> = c["results"].as_array().unwrap().iter().map(|r| r["class"].as_str().unwrap()).collect();
+        assert_eq!(classes, ["inside", "outside", "on", "on"]);
+        let slope = c["results"][2]["normal"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect::<Vec<_>>();
+        assert!((slope[0] - 0.4472135955).abs() < 1e-9 && (slope[2] - 0.894427191).abs() < 1e-9, "{slope:?}");
+        assert!(c["results"][2]["face"].as_str().unwrap().starts_with(&format!("F{id}:")));
+        let mesh = h.run("model.mesh", json!({"body": "Wedge"})).unwrap();
+        assert_eq!((mesh["positions"].as_array().unwrap().len(), mesh["triangles"].as_array().unwrap().len()), (6, 8));
+        // Marked to print on its slope's face, it can be.
+        assert!(h.run("body.print_face", json!({"body": "Wedge", "point": [10, 5, 5]})).is_ok());
+    }
+
+    #[test]
+    fn a_box_splits_and_its_pieces_become_components() {
+        let mut h = Fake::<Pieces>::default();
+        h.add_block("Block", 0, [0.0, 0.0, 0.0], [60.0, 20.0, 10.0]);
+        let split = h.run("solid.split_body", json!({"body": "Block", "plane": {"origin": [25, 0, 0], "normal": [1, 0, 0]}, "name": "Cut A"})).unwrap();
+        assert_eq!((split["created_bodies"].clone(), split["changed_bodies"].clone()), (json!(["Block (1)"]), json!(["Block"])));
+        // The body keeps the side its normal points to.
+        let m = h.run("inspect.measure", json!({})).unwrap();
+        assert_eq!(m["bodies"][0]["bbox"]["min"], json!([25.0, 0.0, 0.0]));
+        assert_eq!(m["bodies"][1]["bbox"]["max"], json!([25.0, 20.0, 10.0]));
+        assert!(h.run("solid.split_body", json!({"body": "Block", "plane": {"origin": [90, 0, 0], "normal": [1, 0, 0]}})).is_err(), "it misses");
+        // Both pieces' faces on the cut are the split's.
+        let section = format!("F{}:section", split["feature"]);
+        for body in ["Block", "Block (1)"] {
+            let faces = h.run("model.faces", json!({"body": body})).unwrap();
+            assert_eq!(faces["faces"].as_array().unwrap().iter().filter(|f| f["name"] == json!(section)).count(), 1, "{body}");
+        }
+        // Each piece a component of its own; the first grounded, as the design's first part is.
+        let made = h.run("component.from_bodies", json!({"bodies": ["Block", "Block (1)"]})).unwrap();
+        let comps: Vec<u64> = made["components"].as_array().unwrap().iter().map(|c| c["component"].as_u64().unwrap()).collect();
+        let first = h.comps.iter().find(|c| c.id == comps[0]).unwrap().placed[0].0;
+        assert!(h.run("occurrence.move", json!({"occurrence": first, "to_matrix": [1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 0]})).is_err(), "grounded");
+        h.run("occurrence.ground", json!({"occurrence": first, "grounded": false})).unwrap();
+        assert!(h.run("occurrence.move", json!({"occurrence": first, "to_matrix": [1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 0]})).is_ok());
+        // The mesh of a body in a placed component is in the component's own frame.
+        h.put(first, vec![1.0, 0.0, 0.0, 100.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+        let mesh = h.run("model.mesh", json!({"body": "Block"})).unwrap();
+        assert_eq!(mesh["component"], json!(comps[0]));
+        assert!(mesh["positions"].as_array().unwrap().iter().any(|p| p[0] == json!(-75.0)), "the world's 25 is -75 in a component placed at 100");
+        let edges = h.run("model.edges", json!({"body": "Block (1)"})).unwrap();
+        assert_eq!(edges["edges"].as_array().unwrap().len(), 12);
+    }
+
+    #[test]
+    fn hidden_bodies_and_logged_messages_are_kept() {
+        let mut h = Fake::<Pieces>::default();
+        h.add_block("A", 0, [0.0; 3], [1.0; 3]);
+        h.add_block("B", 0, [2.0, 0.0, 0.0], [3.0, 1.0, 1.0]);
+        h.run("browser.visibility", json!({"visible": false, "items": ["B"]})).unwrap();
+        let d = h.run("document.inspect", json!({"bodies": true})).unwrap();
+        assert_eq!(d["bodies"], json!([{"name": "A", "feature": 1, "visible": true}, {"name": "B", "feature": 2, "visible": false}]));
+        h.log(crate::Level::Warn, "a warning");
+        assert_eq!(h.messages, [(crate::Level::Warn, "a warning".to_string())]);
     }
 
     #[test]

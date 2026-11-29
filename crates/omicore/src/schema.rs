@@ -53,8 +53,9 @@ pub enum Ty {
     Int { default: u32, min: u32, max: u32 },
     Choice { default: &'static str, options: Vec<Opt> },
     Flag { default: bool },
-    /// Geometry picked in the viewport, of the kinds in `accept`: one to `max` picks.
-    Pick { accept: &'static [&'static str], max: u32 },
+    /// Geometry picked in the viewport, of the kinds in `accept`: one to `max` picks. A pick the
+    /// form needs is `required`; an optional one with nothing picked is left out of the run.
+    Pick { accept: &'static [&'static str], max: u32, required: bool },
 }
 
 /// When a field shows. A field that does not show is left out of the run, so it takes its default.
@@ -194,6 +195,20 @@ impl Field {
         self
     }
 
+    /// A pick the form can run without: nothing picked leaves the input out, and the entry takes
+    /// its own default (every visible body, say).
+    pub fn optional(mut self) -> Field {
+        if let Ty::Pick { required, .. } = &mut self.ty {
+            *required = false;
+        }
+        self
+    }
+
+    /// Whether the form needs the field filled: a pick that is not optional.
+    pub fn required(&self) -> bool {
+        matches!(self.ty, Ty::Pick { required: true, .. })
+    }
+
     /// Another title for the same field.
     pub fn titled(mut self, title: &'static str) -> Field {
         self.title = title;
@@ -268,7 +283,7 @@ impl Field {
                 json!({"type": "string", "title": self.title, "default": default, "oneOf": one_of})
             }
             Ty::Flag { default } => json!({"type": "boolean", "title": self.title, "default": default}),
-            Ty::Pick { accept, max } => json!({"type": "array", "title": self.title, "minItems": 1, "maxItems": max, "x-solidcraft-selection": {"version": 1, "accept": accept}}),
+            Ty::Pick { accept, max, .. } => json!({"type": "array", "title": self.title, "minItems": 1, "maxItems": max, "x-solidcraft-selection": {"version": 1, "accept": accept}}),
         };
         if !self.help.is_empty() {
             out["description"] = json!(self.help);
@@ -339,7 +354,7 @@ pub fn pick(key: &'static str, title: &'static str, accept: &'static [&'static s
 /// One to `max` picks in the viewport, of the kinds in `accept`: a click adds one, and clicking it
 /// again takes it out.
 pub fn picks(key: &'static str, title: &'static str, accept: &'static [&'static str], max: u32) -> Field {
-    Field::new(key, title, Ty::Pick { accept, max: max.max(1) })
+    Field::new(key, title, Ty::Pick { accept, max: max.max(1), required: true })
 }
 
 /// The fields of `entry` whose values a script loses when it leaves out the fields that control
@@ -539,6 +554,13 @@ mod tests {
         }
         // One pick replaces the last.
         assert_eq!(pick("gear", "Gear", &["body"]).base()["maxItems"], json!(1));
+        // A pick is needed unless it is optional; an optional one left out is not given.
+        assert!(e.fields[0].required());
+        let optional = Entry { fields: vec![picks("bodies", "Bodies", &["body"], 8).optional()], ..sample() };
+        assert!(!optional.fields[0].required());
+        let empty = json!({});
+        let p = Params::check(&optional, &empty).unwrap();
+        assert!(!p.given("bodies") && p.raw("bodies").is_none());
     }
 
     #[test]
