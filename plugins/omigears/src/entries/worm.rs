@@ -190,9 +190,9 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Fa
     let pins = if halves { Pins::plan(wc.root, len, bore_x, FILAMENT + fit.clearance, ctx.printer.min_wall(), chamfer_from) } else { None };
     // The thread is its axial section coiled one turn per lead round a core cylinder: the exact ZA
     // thread. Each start's section sits a lead below the worm (start k is k axial pitches on),
-    // and each coil climbs two leads past its length; cutting to length leaves the thread running
-    // out square at both ends. On the side the sections are drawn, +X, a thread is centred at
-    // every whole axial pitch.
+    // and each coil climbs two leads past its length; turning it to length leaves the thread
+    // running out on the 45° chamfer at each end. On the side the sections are drawn, +X, a
+    // thread is centred at every whole axial pitch.
     let sections = (0..w.starts).map(|k| w.axial_section(f64::from(k) * PI * w.module - lead)).collect::<Result<Vec<_>, _>>().map_err(refuse)?;
     let stem = format!("Worm m{} x{} {}", w.module, w.starts, hand_tag(right));
 
