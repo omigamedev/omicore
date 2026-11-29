@@ -180,11 +180,17 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         let field = if size[0] > 1000.0 { "columns" } else { "rows" };
         return Err(Failure::Input(field, format!("makes a jig {:.0} × {:.0} mm: no laser's bed takes more than a metre", size[0], size[1])));
     }
-    // The artwork, at each pocket's middle.
+    // The artwork, at each pocket's middle, and the largest any part gets.
     let artwork = p.choice("artwork");
     let mut art: Vec<Piece> = Vec::new();
     let mut serials = Vec::new();
     let mut art_height = 0.0;
+    let mut art_size = [0.0f64; 2];
+    let mut add_art = |art: &mut Vec<Piece>, pieces: Vec<Piece>| {
+        let (lo, hi) = pockets::bounds(&pieces.iter().flat_map(|q| q.sample(0.05)).collect::<Vec<_>>());
+        art_size = [art_size[0].max(hi[0] - lo[0]), art_size[1].max(hi[1] - lo[1])];
+        art.extend(pieces);
+    };
     match artwork {
         "serial" | "text" => {
             let words: Vec<(u32, u32, String)> = grid.pockets().iter().map(|&(r, c, _)| (r, c, if artwork == "serial" { serial(r, c) } else { p.text("text").trim().to_uppercase() })).collect();
@@ -207,7 +213,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             art_height = h;
             for (r, c, w) in words {
                 let at = grid.centre(r, c);
-                art.extend(centred(&w, at, h));
+                add_art(&mut art, centred(&w, at, h));
                 if artwork == "serial" {
                     serials.push(w);
                 }
@@ -220,7 +226,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             let (alo, ahi) = sketches::reach(&drawn).ok_or_else(|| Failure::Input("artwork_sketch", "the sketch draws nothing".into()))?;
             let mid = [(alo[0] + ahi[0]) / 2.0, (alo[1] + ahi[1]) / 2.0];
             for (_, _, at) in grid.pockets() {
-                art.extend(moved(&drawn, Move::at(0.0, [at[0] - mid[0], at[1] - mid[1]])));
+                add_art(&mut art, moved(&drawn, Move::at(0.0, [at[0] - mid[0], at[1] - mid[1]])));
             }
             art_height = ahi[1] - alo[1];
         }
@@ -293,6 +299,9 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     }
     if art_height > 0.0 {
         out["artwork_height_mm"] = json!(round2(art_height));
+    }
+    if !art.is_empty() {
+        out["artwork_mm"] = json!([round2(art_size[0]), round2(art_size[1])]);
     }
     if !spots.is_empty() {
         out["marks_mm"] = json!(spots.iter().map(|s| [round2(s[0]), round2(s[1])]).collect::<Vec<_>>());
@@ -391,6 +400,8 @@ mod tests {
         assert_eq!(out["pocket_mm"], json!([30.4, 20.4]));
         assert_eq!(out["jig_mm"], json!([round2(3.0 * 30.4 + 10.0 + 24.0), round2(2.0 * 20.4 + 5.0 + 24.0)]));
         assert_eq!(out["serials"], json!(["A1", "A2", "A3", "B1", "B2", "B3"]));
+        // Serials a third of the tag's 20 mm tall; the widest, 10 mm across.
+        assert_eq!(out["artwork_mm"], json!([10.0, 6.67]));
         // The cut: the plate and six pockets, grown half the kerf (the pockets shrink by it).
         let cut = h.sketch("Engrave jig 2x3 laser cut").unwrap();
         assert_eq!(loops(&cut, 0.01).len(), 7);
@@ -424,7 +435,11 @@ mod tests {
         f.sort_by(f64::total_cmp);
         assert_eq!(f, [8.0, 20.0]);
         assert!(out.get("serials").is_none());
-        assert!(out["artwork_height_mm"].as_f64().unwrap() >= 2.0);
+        let h_text = out["artwork_height_mm"].as_f64().unwrap();
+        assert!(h_text >= 2.0);
+        // The artwork's size on each part: OMI across the 8 mm end, no taller than its letters.
+        let size: Vec<f64> = out["artwork_mm"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        assert!(size[0] > size[1] && size[0] <= 0.8 * 20.0 + 1e-6 && size[1] <= h_text + 1e-6, "{size:?}");
     }
 
     #[test]
