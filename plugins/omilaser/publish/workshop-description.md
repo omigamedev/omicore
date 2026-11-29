@@ -1,0 +1,41 @@
+OmiLaser makes parts to cut from sheet on a laser, a blue diode by default: grid plates and decks
+that bolt to the printed Omi parts, gaskets and pads, trim templates for Lexan bodies, and boxes
+with finger, tab-and-slot or T-slot joints. It keeps your laser's profile in the design and lays
+out the test pieces that tune it. Every outline is grown for the kerf, so parts fit straight off
+the laser. Its commands sit behind one button in the Model tab's Plugins group: **Laser**.
+
+![A finger-jointed box, assembled, its five panels laid flat in front of it as they are cut](images/omilaser-landscape.png)
+
+## Your laser in the design
+
+**Laser profile** saves the laser, its kerf, the sheet and the power, speed and passes for
+cutting, scoring and engraving as the design's `laser_*` parameters. Nine materials a blue diode
+cuts, with xTool's settings for a 10 W diode, scaled for 5 to 40 W; PVC, Lexan, ABS and the
+other sheets that give off chlorine or catch fire are refused by name.
+
+**The test pieces** measure it: a kerf comb with a vernier, a fit ladder of slots and tabs, a hole
+gauge for pins, M3 and bearings, a finger-joint pair, and a power and speed grid. Each scores its
+own numbers.
+
+![The test pieces: the kerf comb, the fit ladder, the hole gauge, the joint pair and the engraving grid](images/test-pieces.png)
+
+## Plates, decks and gaskets
+
+Grid plates on the Omi grid or the 8 mm toy grid, for M2, M3, M4 or printed pins. Decks with a
+servo's cut-out and strap slots for a battery. Gaskets and pads that follow a face you pick, past
+its edge, their holes lined up with a printed part's. Trim templates on card to trace on a Lexan
+body, which must never go on a laser.
+
+![A deck: a micro servo's cut-out, strap slots for the battery, grid holes round them](images/deck.png)
+
+## Boxes
+
+From the inside sizes: fingers at every joint, the floor's tabs through slotted walls, or T-slots
+with captive nuts and the screws to buy. Open, closed, or a lift-off, sliding or living-hinge lid,
+with mounting holes on the grid. Each panel is laid flat for cutting and placed again in the
+assembled box.
+
+![A T-slot box with a closed top, screwed together with captive M3 nuts](images/tslot-box.png)
+
+Every part is a sheet body with its cut, score and engrave lines in named sketches, which
+**OmiLaser Export** writes as a LightBurn project or a laser SVG.

@@ -1,0 +1,19 @@
+{
+  "entry": "laser",
+  "description": "Defaults: a 10 W blue diode cutting 3 mm birch plywood, kept in the design's laser_* parameters; nothing is built",
+  "params": {},
+  "expect": {
+    "reply": {
+      "result": {
+        "outlines_grow_mm": 0.05
+      }
+    },
+    "model": {
+      "body_count": 0,
+      "total": {
+        "volume_mm3": 0.0
+      }
+    },
+    "tolerance": 0.001
+  }
+}

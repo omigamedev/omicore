@@ -402,7 +402,24 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     } else {
         let ball = ball_of(p, ctx)?;
         let fit = super::balljoint::seat_fit(p.choice("seat"), ctx);
-        let c = Cup::new(ball.diameter(), fit, super::balljoint::lip_of(p, ctx), Retainer::Snap { fingers: 4 }, 1.2, pr.hole_comp).with_height(thickness);
+        let own = Cup::new(ball.diameter(), fit, super::balljoint::lip_of(p, ctx), Retainer::Snap { fingers: 4 }, 1.2, pr.hole_comp);
+        // The plate stands round the cup at the arm's end, so the cup's top rises with it: the
+        // knuckle's ball stud must still swing in it, its flange clear of the cup's top.
+        let c = own.with_height(thickness);
+        let swing = |cup: &Cup| super::balljoint::swing(cup, &ball, ctx);
+        if c.height > own.height + 1e-9 && swing(&c) < 10.0 && swing(&own) >= 10.0 {
+            let (mut lo, mut hi) = (own.height, thickness);
+            for _ in 0..40 {
+                let mid = (lo + hi) / 2.0;
+                if swing(&own.with_height(mid)) >= 10.0 {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            let most = (lo / pr.layer + 1e-9).floor() * pr.layer;
+            return Err(Failure::Input("thickness", format!("is {} mm: the plate rises round the ball cup at its end, and its top leaves the knuckle's ball stud {:.1}° to swing, where a ball joint needs 10°: at most {} mm, or a larger ball", mm(thickness), swing(&c), mm(most))));
+        }
         check_cup(&c, &ball, ctx)?;
         reach_out = c.outer();
         cup = Some((c, ball));
@@ -426,17 +443,67 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         return Err(Failure::Input("shocks", format!("puts {n} holes closer than {} mm apart: fewer, or a longer arm", mm(seat + 2.0 * pr.min_wall()))));
     }
     let axis = boss;
-    // What sweeps round the pin as the arm swings: an A-arm's boss's flat corners, √2 × its
-    // radius out, or a trailing arm's round end.
-    let swept = if kind == Kind::Trailing { boss } else { 2f64.sqrt() * boss };
+    // The mount's base reaches in from under the pin, and as far out as its ears: the pin stands
+    // over it as high as the arm comes below the pin over it, swinging through its travel.
+    let (radius, inner) = (boss + 0.5, boss.max(reach_out));
+    let reach = radius + 12.0;
+    let swept = sweep(&section(kind, length, thickness, boss, inner), (-reach, radius), TRAVEL, spacing / 2.0, direction);
     let mount = p.flag("mount").then(|| {
         let span = spacing + 2.0 * pr.gap;
-        let radius = boss + 0.5;
         let base = 3.0;
-        Mount { span, ear: 4.0f64.max(2.0 * boss / 3.0), radius, axis: round(base + pr.gap + swept), base, reach: radius + 12.0, direction }
+        Mount { span, ear: 4.0f64.max(2.0 * boss / 3.0), radius, axis: round(base + pr.gap + swept), base, reach, direction }
     });
     let grid = if p.flag("mount") { Grid::of(p.choice("grid"), ctx.scale) } else { None };
     Ok(Plan { kind, length, spacing, thickness, pivot, boss, axis, cup, clevis, axle, shocks, direction, mount, grid })
+}
+
+/// How far the arm swings each way about its hinge pin, degrees: its joint's limits, which its
+/// mount leaves it free for.
+pub const TRAVEL: f64 = 30.0;
+
+/// The arm's section across its hinge pin, as it is placed: loops of (out along the arm, up), from
+/// the pin's axis. An A-arm's plate, from its inboard edge `inner` behind the pin out to its outer
+/// end, `thickness` thick, its bed `boss` below the pin, and its boss round the pin, an upper arm's
+/// the other way up; a trailing arm round its pivot and its axle, `boss` either side.
+fn section(kind: Kind, length: f64, thickness: f64, boss: f64, inner: f64) -> Vec<Vec<P>> {
+    let round = |c: P| -> Vec<P> { (0..64).map(|k| crate::outline::polar(boss, f64::from(k) * PI / 32.0)).map(|p| [c[0] + p[0], c[1] + p[1]]).collect() };
+    match kind {
+        Kind::Trailing => vec![round([0.0, 0.0]), round([length, 0.0]), vec![[0.0, -boss], [length, -boss], [length, boss], [0.0, boss]]],
+        _ => {
+            let up = if kind == Kind::Upper { -1.0 } else { 1.0 };
+            let plate = vec![[-inner, -boss], [length, -boss], [length, thickness - boss], [-inner, thickness - boss]];
+            [plate, round([0.0, 0.0])].into_iter().map(|l| l.into_iter().map(|p| [p[0], up * p[1]]).collect()).collect()
+        }
+    }
+}
+
+/// How far below the hinge pin's axis the arm comes over its mount's base, from `over.0` to
+/// `over.1` across the pin, as it swings `travel` degrees either way: its section's loops turned
+/// about the axis every half degree, each edge where it lies over the base, whose lowest point
+/// there is at one end of it. The pin's yaw (from `direction`) widens the base, seen along the pin,
+/// by the arm's half-width `half` times its sine, and its pitch brings one end of the arm as much
+/// nearer the base.
+fn sweep(loops: &[Vec<P>], over: (f64, f64), travel: f64, half: f64, direction: V3) -> f64 {
+    let yaw_cos = direction[0] / direction[0].hypot(direction[1]);
+    let (y0, y1) = ((over.0 - half * direction[1].abs()) / yaw_cos, (over.1 + half * direction[1].abs()) / yaw_cos);
+    let steps = (2.0 * travel).ceil() as i32;
+    let mut deepest: f64 = 0.0;
+    for k in -steps..=steps {
+        let (s, c) = (travel * f64::from(k) / f64::from(steps)).to_radians().sin_cos();
+        let turn = |p: P| [p[0] * c - p[1] * s, p[0] * s + p[1] * c];
+        for l in loops {
+            for i in 0..l.len() {
+                let (a, b) = (turn(l[i]), turn(l[(i + 1) % l.len()]));
+                let (lo, hi) = if a[0] <= b[0] { (a, b) } else { (b, a) };
+                if hi[0] < y0 || lo[0] > y1 {
+                    continue;
+                }
+                let height = |y: f64| if hi[0] - lo[0] < 1e-12 { lo[1].min(hi[1]) } else { lo[1] + (y - lo[0]) / (hi[0] - lo[0]) * (hi[1] - lo[1]) };
+                deepest = deepest.max(-height(lo[0].max(y0))).max(-height(hi[0].min(y1)));
+            }
+        }
+    }
+    deepest + half * direction[2].abs()
 }
 
 /// The pin's yaw and pitch the arm is built with: none for a trailing arm, whose pivot lies across
@@ -538,7 +605,7 @@ fn a_arm(run: &mut Run, name: &str, ctx: &Ctx, plan: &Plan, out: &mut Value) -> 
             "seat_mm": round(2.0 * cup.seat),
             "opening_mm": round(2.0 * cup.lip),
             "ball_centre_mm": round(cup.centre()),
-            "misalignment_deg": deg(cup.misalignment(ball.neck(), pr.line, pr.hole_comp)),
+            "misalignment_deg": deg(super::balljoint::swing(cup, ball, ctx)),
         });
     }
     run.print_face(A_ARM_FACE)?;
@@ -709,7 +776,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         hardware.push(format!("a ball stud or an M3 screw in the shock hole you choose ({} holes)", plan.shocks.len()));
     }
     if joints {
-        let travel = Some((-30.0, 30.0));
+        let travel = Some((-TRAVEL, TRAVEL));
         match mount_index {
             Some(m) => {
                 run.fixed(m);
@@ -730,7 +797,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     out["pivot"]["axis"] = json!({"point_mm": pivot_point, "direction": pivot_axis.map(round), "yaw_deg": deg(yaw_of(&plan, p)), "pitch_deg": deg(pitch_of(&plan, p))});
     out["boss_mm"] = json!({"radius": round(plan.boss), "length": round(plan.spacing)});
     out["shock_holes_mm"] = json!(plan.shocks);
-    out["travel_deg"] = json!([-30, 30]);
+    out["travel_deg"] = json!([-TRAVEL, TRAVEL]);
     out["hardware"] = json!(hardware);
     out["print"] = json!({
         "orientation": match plan.kind {
@@ -747,7 +814,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     }
     run.finish(&mut out)?;
     if joints {
-        out["motion_note"] = json!("the arm swings on a revolute joint about its hinge pin, held to its mount, between −30° and 30°: drive it to sweep the suspension");
+        out["motion_note"] = json!(format!("the arm swings on a revolute joint about its hinge pin, held to its mount, between −{TRAVEL}° and {TRAVEL}°, clear of the mount: drive it to sweep the suspension"));
     }
     note(&mut out, "notes", &notes);
     Ok(out)

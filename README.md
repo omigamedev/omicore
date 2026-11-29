@@ -18,7 +18,7 @@ in this repository, which it holds as a git submodule (`core/`).
 | OmiChassis | [omichassis](https://github.com/omigamedev/omichassis) | `balljoint`, `arm`, `knuckle`, `shock`, `steering`, `block`, `bracket` | planned |
 | OmiPower | [omipower](https://github.com/omigamedev/omipower) | `battery`, `motor-mount`, `servo-mount`, `tray` | planned |
 | OmiMold | [omimold](https://github.com/omigamedev/omimold) | `mold`, `mold-box`, `ring-mold`, `mold-check` | built (0.51.0, unreleased) |
-| OmiLaser | [omilaser](https://github.com/omigamedev/omilaser) | `laser`, `plate`, `box`, `gear-plate`, `engrave-jig`, `layout` | planned |
+| OmiLaser | [omilaser](https://github.com/omigamedev/omilaser) | `laser`, `plate`, `box`, `gear-plate`, `engrave-jig`, `layout` | `laser`, `plate` and `box` built (0.51.0, unreleased); `gear-plate`, `engrave-jig` and `layout` planned |
 | OmiLaser Export | [omilaser-export](https://github.com/omigamedev/omilaser-export) | an exporter: LightBurn projects (`.lbrn2`) and laser SVGs | built (0.51.0, unreleased) |
 
 **Why several plugins.** A SolidCraft plugin holds at most 32 commands and a 64 KiB manifest, and
@@ -73,7 +73,7 @@ prints one table of the results ([the plugin guide](docs/plugin-guide.md#tests))
 | `crates/omicore/src/mesh.rs` | A body's triangle mesh as `model.mesh` gives it: areas, volumes (below a plane too), the faces facing a way, high points, regions, rays and thicknesses |
 | `crates/omicore/src/lib.rs` | The host interface, and `command_plugin!`, the WebAssembly component a command plugin exports, and `exporter_plugin!`, an exporter's (File › Export) |
 | `crates/omicore/src/edit.rs` | The record every run of an editable entry leaves in the design, and Edit part: the form that made a picked part reopened with its inputs, and the part changed in place (a plugin declares its editable entries; see the plugin guide) |
-| `crates/omicore/src/fake.rs` | The fake SolidCraft host every plugin's native tests run against (the `fake` feature): components, the timeline, bodies, joints, the plugin's data, the design's parameters, box-shaped and meshed bodies whose faces, meshes, points and splits it answers for, print faces, hidden bodies, the Messages panel's lines, and whether a run is a preview |
+| `crates/omicore/src/fake.rs` | The fake SolidCraft host every plugin's native tests run against (the `fake` feature): components, the timeline, bodies, joints, the plugin's data, the design's parameters, box-shaped and meshed bodies whose faces, meshes, points and splits it answers for, print faces, hidden bodies, sketches read back and boxes' silhouettes projected into one, the Messages panel's lines, and whether a run is a preview |
 | `tools/plugin_tests.py` | Writes a plugin's host tests from what its built zip makes in a headless SolidCraft |
 | `tools/print_audit.py` | OmiGears' support-free audit: every entry, at its defaults and its hardest inputs, then OmiPrint's print check on each part standing on its print face ([what it found](docs/audits/omigears-support-free.md)) |
 | `plugins/omigears/src/entries/` | OmiGears' commands: each one's form and how it builds what the form asks for |
@@ -90,6 +90,8 @@ prints one table of the results ([the plugin guide](docs/plugin-guide.md#tests))
 | `plugins/omimold/src/entries/` | OmiMold's commands: printed molds, silicone mold boxes, tire ring molds, and the mold check |
 | `plugins/omidrive/src/cardan.rs` | A universal joint's motion: its output angle and speed at a bend, the ripple, a double joint's error and Spicer's advisory |
 | `plugins/omidrive/src/entries/` | OmiDrive's commands: shafts and telescoping pairs, universal joints, couplings, bearings and their housings, and adaptors |
+| `crates/omicore/src/laser/` | Laser parts: the laser profile in the design's `laser_*` parameters and the diode material table, kerf compensation, panels drawn as rectangles less rectangles, the panels of finger, tab-and-slot and T-slot boxes, a single-stroke font, and a laser part built and named as the plugin guide says (`laser::build`, `role_name`) |
+| `plugins/omilaser/src/entries/`, `pieces.rs`, `plates.rs` | OmiLaser's commands: the laser profile (its form filled by a dialog hook) and its test pieces, grid plates, decks, gaskets and trim templates, and boxes |
 | `plugins/omilaser-export/src/roles.rs` | The role names laser parts' sketches carry (`<part> laser cut` and so on), which is how the exporter finds them |
 | `plugins/omilaser-export/src/lbrn2.rs`, `svg.rs` | The LightBurn project and the laser SVG, and what the `.lbrn2` element names were checked against |
 | `plugins/omilaser-export/src/geom.rs`, `plan.rs`, `layout.rs` | Sketch curves made into paths (fit splines as SolidCraft draws them), the LightBurn layers and their settings, and the parts' placement on sheets |

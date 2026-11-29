@@ -12,7 +12,7 @@ use crate::geometry::{round, V3};
 use crate::hardware::Size;
 use crate::model::{Place, Run};
 use crate::outline::Piece;
-use crate::parts::{circle, finger_slot, pilot, rect, Cup, Retainer, Stud};
+use crate::parts::{circle, finger_slot, pilot, rect, Cup, Retainer, Shoulder, Stud};
 use crate::schema::{choice, int, num, opt, Entry, Opt, Params, When};
 use crate::sketch::Plane;
 use crate::{Failure, Host};
@@ -130,6 +130,16 @@ impl Ball {
         }
     }
 
+    /// What stands under the ball on its part, which a cup's top can meet as the ball swings: a
+    /// printed stud's flange, or a bought stud's shoulder, 2.5 wider than its thread, as
+    /// [`build_bought_ball`] draws it.
+    pub fn shoulder(&self) -> Shoulder {
+        match self {
+            Ball::Printed(s) => s.shoulder(),
+            Ball::Bought { diameter, thread } => Shoulder { radius: (thread.diameter() + 2.5) / 2.0, below: 0.5 + diameter / 2.0, height: 1.5 }, // unverified
+        }
+    }
+
     /// The hardware a ball takes, for the reply.
     pub fn hardware(&self, count: usize) -> String {
         match self {
@@ -205,21 +215,35 @@ pub fn with_when(mut field: crate::schema::Field, when: When) -> crate::schema::
     field
 }
 
+/// How far `ball` swings in `cup` every way, degrees: until its neck meets the cup's lip or the
+/// mouth's rim, or what stands under it on its part (a stud's flange, a bought ball's shoulder)
+/// meets the cup's top.
+pub fn swing(cup: &Cup, ball: &Ball, ctx: &Ctx) -> f64 {
+    let pr = &ctx.printer;
+    cup.misalignment(ball.neck(), pr.line, pr.hole_comp).min(cup.shoulder_swing(&ball.shoulder(), pr.line, pr.hole_comp, None))
+}
+
 /// A cup's lip must print within the overhang limit, and leave the ball room to swing.
 pub fn check_cup(cup: &Cup, ball: &Ball, ctx: &Ctx) -> Result<(), Failure> {
     let pr = &ctx.printer;
     if cup.lip_angle() > pr.overhang + 1e-9 {
         return Err(Failure::Input("lip", format!("leans the lip {:.1}° over the ball, past the printer's {:.1}° overhang limit: use less interference", cup.lip_angle(), pr.overhang)));
     }
-    let swing = cup.misalignment(ball.neck(), pr.line, pr.hole_comp);
+    let neck = cup.misalignment(ball.neck(), pr.line, pr.hole_comp);
+    let swing = swing(cup, ball, ctx);
     if swing < 10.0 {
+        if swing < neck {
+            let field = if matches!(ball, Ball::Printed(_)) { "diameter" } else { "bought_ball" };
+            return Err(Failure::Input(field, format!("leaves the ball {swing:.1}° to swing before what stands under it meets the cup's top, and a ball joint needs 10° or more: a larger ball")));
+        }
         return Err(Failure::Input("lip", format!("leaves the ball {swing:.1}° to swing, and a ball joint needs 10° or more: use less interference or a larger ball")));
     }
     Ok(())
 }
 
 /// A rod end's shank, along +X from its cup: where it starts and ends, its width and top, the
-/// rod's height and its hole (as drawn) and depth.
+/// rod's height and its hole (as drawn) and depth, and how far round the cup it is cut back to the
+/// cup's top when it rises past it (as drawn).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shank {
     pub from: f64,
@@ -230,6 +254,7 @@ pub struct Shank {
     pub hole: f64,
     pub depth: f64,
     pub thread: Size,
+    pub relief: Option<f64>,
 }
 
 /// The wall round a rod's hole, and round a cup.
@@ -255,21 +280,29 @@ pub fn floor_for(thread: Size, ball: f64, screwed: bool, ctx: &Ctx) -> f64 {
     ctx.layers(least.max(1.2))
 }
 
-/// The shank for `cup`, and the cup raised to hold it: as wide as the rod's hole and its walls,
-/// standing on the bed, the rod's hole along it from its end, two diameters and a millimetre
-/// deep.
-pub fn shank_for(cup: Cup, thread: Size, ctx: &Ctx) -> (Cup, Shank) {
-    let hole = pilot(thread, ctx.printer.hole_comp);
+/// The shank for `cup` and its `ball`: as wide as the rod's hole and its walls, standing on the
+/// bed, the rod's hole along it from its end, two diameters and a millimetre deep. A snap cup's
+/// rod runs through the ball's centre, so the shank rises past the cup's top; round the cup it is
+/// cut back to the cup's top, as far out as the ball's flange or shoulder comes below the shank's
+/// top through the ball's swing, and the rod's hole starts past that.
+pub fn shank_for(cup: Cup, ball: &Ball, thread: Size, ctx: &Ctx) -> (Cup, Shank) {
+    let pr = &ctx.printer;
+    let hole = pilot(thread, pr.hole_comp);
     let half = hole / 2.0 + ROD_WALL;
     let (rod, top) = match cup.retainer {
         Retainer::Snap { .. } => (cup.centre(), cup.centre() + half),
         Retainer::Screwed => (cup.centre() / 2.0, cup.centre()),
     };
-    let cup = cup.with_height(top);
+    let relief = (top > cup.height + 1e-9).then(|| cup.relief(&ball.shoulder(), swing(&cup, ball, ctx), top, pr.line, pr.gap, pr.hole_comp));
     let depth = 2.0 * thread.diameter() + 1.0;
-    let from = cup.seat.max(cup.outer() - 2.0 * ctx.printer.line) + 0.01;
-    let end = cup.outer() + depth + 1.0;
-    (cup, Shank { from, end, width: 2.0 * half, top, rod, hole, depth, thread })
+    let from = cup.seat.max(cup.outer() - 2.0 * pr.line) + 0.01;
+    let start = (cup.outer() + 1.0).max(relief.map_or(0.0, |r| r + 1.0));
+    (cup, Shank { from, end: start + depth, width: 2.0 * half, top, rod, hole, depth, thread, relief })
+}
+
+/// How tall a printed link's rod is: as its cups, for a printed rod holds no thread.
+pub fn bar_top(cup: &Cup, shank: &Shank) -> f64 {
+    cup.height.min(shank.top)
 }
 
 /// What the form asks for, worked out and checked.
@@ -297,8 +330,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     let thread = thread_of(p, &ball);
     let floor = floor_for(thread, ball.diameter(), p.choice("cup") == "screwed", ctx);
     let cup = cup_of(p, ctx, &ball, floor)?;
-    let (cup, shank) = shank_for(cup, thread, ctx);
-    check_cup(&cup, &ball, ctx)?;
+    let (cup, shank) = shank_for(cup, &ball, thread, ctx);
     let rod = p.choice("rod").to_string();
     let mut length = 0.0;
     if kind == "link" {
@@ -455,6 +487,10 @@ fn rod_end_body(run: &mut Run, name: &str, ctx: &Ctx, cup: &Cup, shank: &Shank) 
     cup_boss(run, name, ctx, cup, [0.0, 0.0], hand, Op::New, "")?;
     let (w, from, end) = (shank.width / 2.0, shank.from - 1.0, shank.end);
     slab(run, name, "shank", hand, &|i: f64| vec![rect([from, -w + i], [end - i, w - i])], shank.top, ctx.bed_chamfer(), Op::Join)?;
+    if let Some(r) = shank.relief {
+        // Cut back round the cup to its top, clear of the ball's flange as it swings.
+        super::extrude(run, name, "relief", hand, Plane::Across(cup.height), &[circle([0.0, 0.0], r)], 0.0, shank.top - cup.height + 0.5, Op::Cut, json!({}))?;
+    }
     // The fingers spread over the arc away from the shank.
     let clear = (w / cup.outer()).min(1.0).asin() + 0.25;
     cup_cavity(run, name, ctx, cup, [0.0, 0.0], hand, (clear, 2.0 * PI - clear), "")?;
@@ -532,7 +568,7 @@ pub fn build_link(run: &mut Run, ctx: &Ctx, plan: &Plan, with_balls: bool, show:
         let (index, name) = run.part(&link_stem(plan))?;
         cup_boss(run, &name, ctx, &cup, [0.0, 0.0], hand, Op::New, "A")?;
         cup_boss(run, &name, ctx, &cup, [length, 0.0], hand, Op::Join, "B")?;
-        let (w, top) = (shank.width / 2.0, shank.top);
+        let (w, top) = (shank.width / 2.0, bar_top(&cup, &shank));
         slab(run, &name, "rod", hand, &|i: f64| vec![rect([shank.from - 1.0, -w + i], [length - shank.from + 1.0, w - i])], top, ctx.bed_chamfer(), Op::Join)?;
         let clear = (w / cup.outer()).min(1.0).asin() + 0.25;
         cup_cavity(run, &name, ctx, &cup, [0.0, 0.0], hand, (clear, 2.0 * PI - clear), "A")?;
@@ -689,7 +725,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     }
     match plan.rod.as_str() {
         "printed" => {
-            out["rod"] = json!({"kind": "printed", "section_mm": [round(shank.width), round(shank.top)]});
+            out["rod"] = json!({"kind": "printed", "section_mm": [round(shank.width), round(bar_top(&cup, &shank))]});
             notes.push("a printed link has a fixed length: print another to change it".into());
         }
         rod => {
@@ -723,7 +759,7 @@ fn describe_cup(out: &mut Value, plan: &Plan, cup: &Cup, ctx: &Ctx) {
         "opening_mm": round(2.0 * cup.lip),
         "lip_overhang_deg": deg(cup.lip_angle()),
         "ball_centre_mm": round(cup.centre()),
-        "misalignment_deg": deg(cup.misalignment(plan.ball.neck(), pr.line, pr.hole_comp)),
+        "misalignment_deg": deg(swing(cup, &plan.ball, ctx)),
     });
     if let Retainer::Snap { fingers } = cup.retainer {
         c["fingers"] = json!(fingers);
@@ -749,20 +785,117 @@ mod tests {
     fn a_bought_rod_is_the_link_less_the_shanks_to_its_holes_bottoms() {
         let ctx = Ctx::defaults();
         let stud = Stud::new(6.0, 0.2, 0.42).unwrap();
+        let ball = Ball::Printed(stud);
         let cup = Cup::new(6.0, 0.15, 0.25, Retainer::Snap { fingers: 4 }, floor_for(Size::M3, 6.0, false, &ctx), 0.2);
-        let (cup, shank) = shank_for(cup, Size::M3, &ctx);
+        let (cup, shank) = shank_for(cup, &ball, Size::M3, &ctx);
         // M3: a 2.82 hole 7 deep, its walls 1.6: the shank 6.02 wide; the rod through the ball's centre.
         assert!((shank.hole - 2.821).abs() < 0.001 && shank.depth == 7.0 && (shank.width - 6.021).abs() < 0.001);
         assert_eq!(shank.rod, cup.centre());
-        assert!(shank.top <= cup.height + 1e-9);
+        // The shank rises past the cup, cut back round it to the cup's top as far as the flange
+        // reaches below the shank's top; the rod's hole starts a millimetre past that.
+        let relief = shank.relief.expect("a shank above its cup");
+        assert!(shank.top > cup.height && relief > cup.outer() - 0.5, "{relief}");
+        let neck = cup.misalignment(stud.neck, 0.42, 0.2);
+        assert!((neck.min(cup.shoulder_swing(&ball.shoulder(), 0.42, 0.2, Some((relief, shank.top)))) - swing(&cup, &ball, &ctx)).abs() < 0.01);
+        assert!(shank.end - shank.depth >= relief + 1.0 - 1e-9);
         // 50 ball to ball: 50 − 2 × (the shank's end less the hole) of rod; each end turns out 2.5.
         let (rod, more) = rod_length(&shank, 50.0);
-        assert!((rod - (50.0 - 2.0 * (cup.outer() + 1.0))).abs() < 1e-9 && (more - 5.0).abs() < 1e-9);
-        assert!(cup.misalignment(stud.neck, 0.42, 0.2) > 15.0);
-        // A screwed cup's rod runs halfway up its body, which ends at the ball's equator.
+        assert!((rod - (50.0 - 2.0 * (shank.end - shank.depth))).abs() < 1e-9 && (more - 5.0).abs() < 1e-9);
+        assert!(swing(&cup, &ball, &ctx) > 15.0);
+        // A screwed cup's rod runs halfway up its body, which ends at the ball's equator: nothing
+        // rises round it.
         let screwed = Cup::new(6.0, 0.15, 0.25, Retainer::Screwed, floor_for(Size::M3, 6.0, true, &ctx), 0.2);
-        let (screwed, s) = shank_for(screwed, Size::M3, &ctx);
-        assert!((s.rod - screwed.centre() / 2.0).abs() < 1e-12 && s.top == screwed.centre());
+        let (screwed, s) = shank_for(screwed, &ball, Size::M3, &ctx);
+        assert!((s.rod - screwed.centre() / 2.0).abs() < 1e-12 && s.top == screwed.centre() && s.relief.is_none());
         assert!(s.rod - s.hole / 2.0 >= ROD_WALL - 1e-9);
+    }
+
+    /// A solid the fake recorded: a section revolved about the vertical through `x` (its sketch's
+    /// x the part's X, y its Z), or an outline extruded up from `z` for `d`; cut or not.
+    enum Solid {
+        Revolved(crate::outline::Outline, f64),
+        Extruded(crate::outline::Outline, f64, f64),
+    }
+
+    impl Solid {
+        fn holds(&self, p: V3) -> bool {
+            match self {
+                Solid::Revolved(o, x) => crate::outline::clearance(o, [x + (p[0] - x).hypot(p[1]), p[2]]) > 0.0,
+                Solid::Extruded(o, z, d) => p[2] > *z && p[2] < z + d && crate::outline::clearance(o, [p[0], p[1]]) > 0.0,
+            }
+        }
+    }
+
+    /// The solid that the feature `what` of `part` made, from its sketch: a revolve's section, or
+    /// an extrude's profile on a plane across the part.
+    fn solid(h: &crate::tests::Fake, part: &str, what: &str, x: f64) -> Option<Solid> {
+        let sketch = |s: &str| h.timeline.iter().find(|f| f.kind == "sketch" && f.name == format!("{part} {what} {s}"));
+        if let Some(f) = sketch("section") {
+            return Some(Solid::Revolved(omicore::fake::sketch_pieces(&f.args), x));
+        }
+        let f = sketch("profile")?;
+        let z = f.args["plane"]["distance"].as_str().map_or(0.0, |d| d.parse().unwrap());
+        let d = crate::tests::feature(h, &format!("{part} {what}")).args["distance"].as_f64().unwrap();
+        Some(Solid::Extruded(omicore::fake::sketch_pieces(&f.args), z, d))
+    }
+
+    /// How far the printed stud in the cup at `part`'s origin (its cup `tag`) tilts, every way,
+    /// before anything of it but its ball comes into the part (its cup's boss and its shank or rod,
+    /// less its seat and what is cut back round the cup) or into the ring on it, as the fake
+    /// recorded them, degrees: every half degree.
+    fn tilt_to_contact(h: &crate::tests::Fake, part: &str, tag: &str, ring: Option<&str>) -> f64 {
+        let (x, placement) = (0.0, 0);
+        let tagged = |what: &str| if tag.is_empty() { what.to_string() } else { format!("{what} {tag}") };
+        let mut solid_of: Vec<Solid> = ["shank", "rod"].iter().filter_map(|w| solid(h, part, w, x)).collect();
+        solid_of.extend(solid(h, part, &tagged("cup"), x));
+        let empty: Vec<Solid> = [tagged("seat"), "relief".to_string()].iter().filter_map(|w| solid(h, part, w, x)).collect();
+        let cup_height = match solid(h, part, &tagged("cup"), x) {
+            Some(Solid::Revolved(o, _)) => o.iter().flat_map(|p| p.sample(0.1)).map(|p| p[1]).fold(0.0, f64::max),
+            _ => unreachable!("a cup's boss"),
+        };
+        // A screwed cup's ring sits on its top: its body less its hole, in its own frame.
+        let ring = ring.map(|r| (solid(h, r, "ring", 0.0).unwrap(), solid(h, r, "hole", 0.0).unwrap()));
+        let inside = |p: V3| {
+            let q = [p[0] - x, p[1], p[2] - cup_height];
+            (solid_of.iter().any(|s| s.holds(p)) && !empty.iter().any(|s| s.holds(p))) || ring.as_ref().is_some_and(|(body, hole)| body.holds(q) && !hole.holds(q))
+        };
+        // The stud: its revolved section but the ball, placed in the cup.
+        let stud = h.comps.iter().find(|c| c.name.starts_with("Ball stud")).unwrap();
+        let m = h.placement(stud.placed[placement].0).unwrap();
+        let place = crate::model::Place { x: [m[0], m[4], m[8]], y: [m[1], m[5], m[9]], z: [m[2], m[6], m[10]], at: [m[3], m[7], m[11]] };
+        let section = omicore::fake::sketch_pieces(&crate::tests::feature(h, &format!("{} ball section", stud.name)).args);
+        let (centre, radius) = section.iter().find_map(|p| if let crate::outline::Piece::Arc { c, a, .. } = p { Some((c[1], (a[0] - c[0]).hypot(a[1] - c[1]))) } else { None }).unwrap();
+        let mut points = Vec::new();
+        for p in crate::tests::along(&section).into_iter().filter(|p| p[0].hypot(p[1] - centre) > radius + 0.05) {
+            for k in 0..24 {
+                let a = f64::from(k) * PI / 12.0;
+                points.push(place.point([p[0] * a.cos(), p[0] * a.sin(), p[1]]));
+            }
+        }
+        let ball = place.point([0.0, 0.0, centre]);
+        let mut least = 90.0f64;
+        for axis in [[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, -1.0, 0.0]] {
+            let meets = |deg: f64| points.iter().any(|&p| inside(crate::geometry::add(ball, crate::geometry::rotate(crate::geometry::sub(p, ball), axis, deg.to_radians()))));
+            let first = (0..=80).map(|k| f64::from(k) / 2.0).find(|d| meets(*d)).unwrap_or(90.0);
+            least = least.min(first);
+        }
+        least
+    }
+
+    #[test]
+    fn a_stud_swings_in_its_cup_as_far_as_the_reply_says_before_its_flange_meets_the_cup() {
+        for (values, part, ring) in [
+            (json!({}), "Rod end 6 snap M3", None),
+            (json!({"cup": "screwed"}), "Rod end 6 screwed M3", Some("Cup ring 6")),
+            (json!({"kind": "link"}), "Link 6 x 50", None),
+            (json!({"diameter": 4.8}), "Rod end 4.8 snap M3", None),
+        ] {
+            let mut h = crate::tests::Fake::default();
+            let out = crate::entries::execute(&mut h, "balljoint", &values).unwrap();
+            let promised = out["cup"]["misalignment_deg"].as_f64().unwrap();
+            let tag = if part.starts_with("Link") { "A" } else { "" };
+            let contact = tilt_to_contact(&h, part, tag, ring);
+            assert!(promised <= contact + 0.5 && promised >= 10.0, "{values}: the reply says {promised}°, the stud meets the cup at {contact}°");
+        }
     }
 }

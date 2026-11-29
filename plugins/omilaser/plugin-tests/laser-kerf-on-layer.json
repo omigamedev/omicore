@@ -1,0 +1,22 @@
+{
+  "entry": "laser",
+  "description": "Acrylic, the kerf made up on LightBurn's layer: the outlines are drawn as the parts come out",
+  "params": {
+    "material": "acrylic",
+    "kerf_in": "layer"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "outlines_grow_mm": 0.0
+      }
+    },
+    "model": {
+      "body_count": 0,
+      "total": {
+        "volume_mm3": 0.0
+      }
+    },
+    "tolerance": 0.001
+  }
+}

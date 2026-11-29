@@ -1,0 +1,23 @@
+{
+  "entry": "laser",
+  "description": "MDF on a 20 W diode with the kerf read off the comb, 0.12: the table's cutting speed doubled, its engraving power halved, the outlines grown 0.06",
+  "params": {
+    "material": "mdf",
+    "watts": 20,
+    "kerf": 0.12
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "outlines_grow_mm": 0.06
+      }
+    },
+    "model": {
+      "body_count": 0,
+      "total": {
+        "volume_mm3": 0.0
+      }
+    },
+    "tolerance": 0.001
+  }
+}

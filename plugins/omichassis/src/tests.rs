@@ -58,6 +58,40 @@ fn num(v: &Value) -> f64 {
     v.as_f64().unwrap_or_else(|| panic!("{v} is not a number"))
 }
 
+/// Where the first placement of the component named `name` puts it: the matrix `occurrence.move`
+/// was given, row by row.
+pub(crate) fn placed(h: &Fake, name: &str) -> model::Place {
+    let c = h.comps.iter().find(|c| c.name == name).unwrap_or_else(|| panic!("no component {name}"));
+    let m = h.placement(c.placed[0].0).unwrap_or_else(|| panic!("{name} is where it was made"));
+    model::Place { x: [m[0], m[4], m[8]], y: [m[1], m[5], m[9]], z: [m[2], m[6], m[10]], at: [m[3], m[7], m[11]] }
+}
+
+/// The feature or sketch named `name`, as the fake keeps it.
+pub(crate) fn feature<'h>(h: &'h Fake, name: &str) -> &'h omicore::fake::Feat {
+    h.timeline.iter().find(|f| f.name == name).unwrap_or_else(|| panic!("no feature {name}"))
+}
+
+/// Points along an outline's pieces, its straight runs every quarter millimetre and its arcs and
+/// circles every 0.05 radians: what to sample a part's sides by.
+pub(crate) fn along(o: &[outline::Piece]) -> Vec<outline::P> {
+    let mut out = Vec::new();
+    for piece in o {
+        match piece {
+            outline::Piece::Line(v) => {
+                for w in v.windows(2) {
+                    let n = ((w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) / 0.25).ceil().max(1.0) as usize;
+                    out.extend((0..=n).map(|i| {
+                        let t = i as f64 / n as f64;
+                        [w[0][0] + t * (w[1][0] - w[0][0]), w[0][1] + t * (w[1][1] - w[0][1])]
+                    }));
+                }
+            }
+            other => out.extend(other.sample(0.05)),
+        }
+    }
+    out
+}
+
 #[test]
 fn the_manifest_is_written_from_the_entries() {
     let text = plugin_json();
@@ -361,6 +395,105 @@ fn arms_refuse_what_cannot_be_printed() {
     assert_eq!(refused("arm", json!({"pin": "screw", "pin_diameter": 2.5})), "pin_diameter");
     assert_eq!(refused("arm", json!({"pin_diameter": 2})), "pin_diameter");
     assert_eq!(refused("arm", json!({"shocks": 6, "length": 40})), "shocks");
+}
+
+#[test]
+fn a_thick_arm_s_cup_is_no_deeper_than_its_ball_stud_lets_it_swing() {
+    // The plate stands round the cup, so a thick one raises the cup's top past the knuckle's ball
+    // stud's flange: refused, under the thickness.
+    assert_eq!(refused("arm", json!({"thickness": 12})), "thickness");
+    let mut h = Fake::default();
+    let Err(Failure::Input(_, why)) = build(&mut h, "arm", json!({"thickness": 12})) else { panic!() };
+    let most: f64 = why.split("at most ").nth(1).unwrap().split(" mm").next().unwrap().parse().unwrap();
+    // As thick as it says it may be, the cup lets the stud swing 10° and more, less than a thin
+    // plate's, and the reply says so; a layer more is refused.
+    let (_, out) = built("arm", json!({"thickness": most}));
+    let (raised, thin) = (num(&out["cup"]["misalignment_deg"]), num(&built("arm", json!({})).1["cup"]["misalignment_deg"]));
+    assert!(raised >= 10.0 && raised < thin && most > 6.0 && most < 12.0, "{most}: {raised} {thin}");
+    assert_eq!(refused("arm", json!({"thickness": most + 0.2})), "thickness");
+}
+
+/// The z range a feature's sketch on a plane across its part was extruded through: from the
+/// plane, as far as the feature's distance.
+fn extruded(h: &Fake, feature_name: &str) -> (f64, f64) {
+    let sketch = feature(h, &format!("{feature_name} profile"));
+    let z = sketch.args["plane"]["distance"].as_str().map_or(0.0, |d| d.parse().unwrap());
+    (z, z + num(&feature(h, feature_name).args["distance"]))
+}
+
+#[test]
+fn an_arm_swings_through_its_travel_clear_of_its_mount() {
+    for params in [
+        json!({}),
+        json!({"type": "upper"}),
+        json!({"type": "trailing"}),
+        json!({"outer": "pin", "bushing": "bearing", "pin": "steel"}),
+        json!({"pin": "screw", "yaw": 8, "pitch": 4}),
+        json!({"yaw": -15, "pitch": 15, "spacing": 40}),
+        json!({"type": "trailing", "axle_bearing": "ball", "spacing": 20, "shocks": 1}),
+    ] {
+        let (h, out) = built("arm", params.clone());
+        let arm = out["components"][0].as_str().unwrap().to_string();
+        let mount = out["components"][1].as_str().unwrap().to_string();
+        // The arm as drawn: a lower or upper arm's plate on its bed and top and its boss along its
+        // pin, or a trailing arm's body through its width.
+        let mut points: Vec<[f64; 3]> = Vec::new();
+        if arm.starts_with("Trailing") {
+            let (z0, z1) = extruded(&h, &format!("{arm} arm"));
+            for p in along(&h.sketch(&format!("{arm} arm profile")).unwrap()) {
+                points.extend([0.0, z1].map(|z| [p[0], p[1], z]));
+            }
+            assert_eq!(z0, ctx_chamfer());
+        } else {
+            let (_, top) = extruded(&h, &format!("{arm} plate"));
+            for p in along(&h.sketch(&format!("{arm} plate profile")).unwrap()) {
+                points.extend([0.0, top].map(|z| [p[0], p[1], z]));
+            }
+            let boss = feature(&h, &format!("{arm} boss profile"));
+            let x0 = num(&boss.args["plane"]["plane"]["origin"][0]);
+            let length = num(&feature(&h, &format!("{arm} boss")).args["distance"]);
+            for p in along(&omicore::fake::sketch_pieces(&boss.args)) {
+                points.extend([x0, x0 + length / 2.0, x0 + length].map(|x| [x, p[0], p[1]]));
+            }
+        }
+        // Into the design, swung about the joint through its limits, then into the mount's frame.
+        let (arm_at, mount_at) = (placed_or_home(&h, &arm), placed_or_home(&h, &mount));
+        let joint = joints(&h).into_iter().find(|j| j["type"] == json!("revolute")).unwrap().clone();
+        let at = |k: usize| [0, 1, 2].map(|i| num(&joint["at"][if k == 0 { "point" } else { "z" }][i]));
+        let (pivot, axis) = (at(0), at(1));
+        let (least, most) = (num(&joint["limits"][0][0]), num(&joint["limits"][0][1]));
+        let base = h.sketch(&format!("{mount} base profile")).unwrap();
+        let (_, base_top) = extruded(&h, &format!("{mount} base"));
+        let into_mount = mount_at.inverse();
+        let mut nearest = f64::INFINITY;
+        for k in 0..=60 {
+            let turn = (least + (most - least) * f64::from(k) / 60.0).to_radians();
+            for p in &points {
+                let w = arm_at.point(*p);
+                let w = geometry::add(pivot, geometry::rotate(geometry::sub(w, pivot), axis, turn));
+                let m = into_mount.point(w);
+                if outline::clearance(&base, [m[0], m[1]]) > 0.0 {
+                    nearest = nearest.min(m[2] - base_top);
+                }
+            }
+        }
+        let gap = settings::Printer::default().gap;
+        assert!(nearest >= gap - 0.01, "{params}: the arm comes {nearest} mm from its mount's base, swinging from {least}° to {most}°");
+    }
+}
+
+/// The bed chamfer of a design without settings.
+fn ctx_chamfer() -> f64 {
+    entries::Ctx::defaults().bed_chamfer()
+}
+
+/// Where a component's first placement puts it: where it was made when it was not moved.
+fn placed_or_home(h: &Fake, name: &str) -> model::Place {
+    let c = h.comps.iter().find(|c| c.name == name).unwrap_or_else(|| panic!("no component {name}"));
+    match h.placement(c.placed[0].0) {
+        Some(_) => placed(h, name),
+        None => model::Place::HOME,
+    }
 }
 
 // ---- knuckles ------------------------------------------------------------------------------------
@@ -822,8 +955,22 @@ fn without_knuckles_the_reply_says_what_arms_to_give_them() {
 }
 
 #[test]
+fn the_wheel_sets_the_linkage_s_height_without_knuckles_too() {
+    // Without knuckles the balls stand 8 mm over the hub, half the wheel up: a 120 mm wheel's 68.
+    for mechanism in ["bellcrank", "rack"] {
+        let (_, out) = built("steering", json!({"mechanism": mechanism, "knuckles": false, "wheel": 120}));
+        assert_eq!(num(&out["linkage"]["balls_height_mm"]), 68.0, "{mechanism}");
+        let (_, small) = built("steering", json!({"mechanism": mechanism, "knuckles": false}));
+        assert_eq!(num(&small["linkage"]["balls_height_mm"]), 85.0 / 2.0 + 8.0, "{mechanism}");
+        // With them, the knuckles stand on the same wheel.
+        let (_, with) = built("steering", json!({"mechanism": mechanism, "wheel": 120}));
+        assert!(num(&with["linkage"]["balls_height_mm"]) > 60.0, "{mechanism}: {}", with["linkage"]);
+    }
+}
+
+#[test]
 fn a_bought_horn_screws_to_the_saver_and_a_micro_servo_takes_its_spline() {
-    let (h, out) = built("steering", json!({"horn": "bought", "horn_radius": 7.5}));
+    let (h, out) = built("steering", json!({"horn": "bought", "horn_radius": 7.5, "arm": 18, "kingpins": 220}));
     assert_eq!(out["servo"]["saver"]["horn_screws_at_mm"], json!(7.5));
     assert!(out["components"].as_array().unwrap().iter().any(|c| c == "Servo saver horn"));
     assert!(!features(&h).iter().any(|f| f.ends_with("spline")));
@@ -836,6 +983,147 @@ fn steering_refuses_what_the_servo_or_the_car_cannot_take() {
     assert_eq!(refused("steering", json!({"kingpins": 90})), "kingpins");
     assert_eq!(refused("steering", json!({"arm": 40})), "kingpins");
     assert_eq!(refused("steering", json!({"mechanism": "rack", "arm": 40, "kingpins": 400, "lock": 45})), "arm");
+}
+
+#[test]
+fn a_link_too_long_for_a_ball_joint_is_refused_under_the_kingpins() {
+    // 400 mm between the kingpins and 15 mm arms leave a drag link of 400 − 7 × 15 = 295 mm, past
+    // the 250 a ball joint's link may be: refused under the steering's own field.
+    assert_eq!(refused("steering", json!({"kingpins": 400})), "kingpins");
+    let mut h = Fake::default();
+    let Err(Failure::Input(_, why)) = build(&mut h, "steering", json!({"kingpins": 400})) else { panic!() };
+    assert!(why.contains("drag link 295 mm long") && why.contains("250"), "{why}");
+    // Longer arms shorten it enough.
+    let (_, out) = built("steering", json!({"kingpins": 400, "arm": 22}));
+    assert!(num(&out["linkage"]["drag_link_mm"]) <= 250.0, "{}", out["linkage"]);
+}
+
+/// A point or a direction the fake was given.
+fn vec3(v: &Value) -> [f64; 3] {
+    [num(&v[0]), num(&v[1]), num(&v[2])]
+}
+
+/// How far the reply's Ackermann table strays from the linkage as it is built, degrees: the
+/// knuckles turning about the steering axes the fake was given, their arms' balls where its ball
+/// joints are, the rack sliding along its joint's line. At each row the rack goes as far as turns
+/// the left knuckle to the inside angle, its tie rod as long as it is built; the right knuckle
+/// turns to what its own tie rod then makes it, against the table's outside angle.
+fn ackermann_as_built(h: &Fake, out: &Value) -> f64 {
+    use geometry::{add, dot, norm, rotate, scale, sub};
+    let js = joints(h);
+    let axis = |name: &str| {
+        let j = js.iter().find(|j| j["name"] == json!(name)).unwrap();
+        (vec3(&j["at"]["point"]), vec3(&j["at"]["z"]))
+    };
+    let sides = [axis("Knuckle left axis"), axis("Knuckle right axis")];
+    let slide = vec3(&js.iter().find(|j| j["type"] == json!("slider")).unwrap()["at"]["z"]);
+    let balls: Vec<[f64; 3]> = js.iter().filter(|j| j["type"] == json!("ball")).map(|j| vec3(&j["at"]["point"])).collect();
+    // Each knuckle's arm's ball is the ball nearest its axis; the rack's, the other on its side.
+    let off = |p: [f64; 3], side: usize| {
+        let (q, n) = sides[side];
+        let d = sub(p, q);
+        norm(sub(d, scale(n, dot(d, n))))
+    };
+    let pick = |side: usize| {
+        let mine: Vec<[f64; 3]> = balls.iter().copied().filter(|b| (b[1] > 0.0) == (side == 0)).collect();
+        let arm = *mine.iter().min_by(|a, b| off(**a, side).total_cmp(&off(**b, side))).unwrap();
+        let rack = *mine.iter().find(|b| **b != arm).unwrap();
+        (arm, rack)
+    };
+    let [(arm_l, seat_l), (arm_r, seat_r)] = [pick(0), pick(1)];
+    let (tie_l, tie_r) = (norm(sub(arm_l, seat_l)), norm(sub(arm_r, seat_r)));
+    let turned = |side: usize, ball: [f64; 3], deg: f64| {
+        let (q, n) = sides[side];
+        add(q, rotate(sub(ball, q), n, deg.to_radians()))
+    };
+    let mut worst: f64 = 0.0;
+    for row in out["ackermann"]["range"].as_array().unwrap() {
+        let (inside, outside) = (num(&row["inside_deg"]), num(&row["outside_deg"]));
+        // |w − s·slide| = the tie rod: the rack's travel s, the root nearer straight on.
+        let w = sub(turned(0, arm_l, inside), seat_l);
+        let b = dot(w, slide);
+        let root = (b * b - dot(w, w) + tie_l * tie_l).sqrt();
+        let s = if (b - root).abs() < (b + root).abs() { b - root } else { b + root };
+        let seat = add(seat_r, scale(slide, s));
+        let miss = |deg: f64| norm(sub(turned(1, arm_r, deg), seat)) - tie_r;
+        // The right knuckle's angle near the table's: where its tie rod fits, by halves.
+        let (mut lo, mut hi) = (outside - 10.0, outside + 10.0);
+        assert!(miss(lo) * miss(hi) < 0.0, "{row}: no outside angle near the table's");
+        for _ in 0..60 {
+            let mid = (lo + hi) / 2.0;
+            if miss(mid) * miss(lo) <= 0.0 {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        worst = worst.max(((lo + hi) / 2.0 - outside).abs());
+    }
+    worst
+}
+
+#[test]
+fn the_ackermann_table_is_the_linkage_as_built() {
+    // Caster leans the steering axes back and KPI in, and the arms' balls stand up the knuckles:
+    // the table is what the knuckles do about those axes, to its tenth of a degree.
+    for params in [
+        json!({"mechanism": "rack"}),
+        json!({"mechanism": "rack", "caster": 20, "kpi": 10}),
+        json!({"mechanism": "rack", "kpi": 15}),
+        json!({"mechanism": "rack", "caster": 25, "steer": "front", "ackermann": 60}),
+    ] {
+        let (h, out) = built("steering", params.clone());
+        let worst = ackermann_as_built(&h, &out);
+        assert!(worst < 0.1, "{params}: the table's outside angles stray {worst}° from the linkage as built");
+        // The reply gives the arm's ball as the knuckle puts it, which the table is solved for.
+        let ball = &out["steering_arm"]["ball"];
+        assert!(num(&ball["length_mm"]) > 0.0 && num(&ball["angle_deg"]).abs() < 90.0, "{ball}");
+    }
+}
+
+#[test]
+fn the_saver_s_ball_seats_stand_on_its_arms_past_its_spokes() {
+    // A bought horn's saver is larger than a spline's: a 15 mm arm's seats would fall in the
+    // pockets between its spokes, and so would a small scale's on a spline.
+    assert_eq!(refused("steering", json!({"horn": "bought"})), "arm");
+    assert_eq!(refused("steering", json!({"knuckles": false, "horn": "bought", "horn_radius": 7.5})), "arm");
+    let mut h = Fake::default();
+    h.set_param("omi_scale", "16", "");
+    assert!(matches!(build(&mut h, "steering", json!({})), Err(Failure::Input("arm", _))));
+    // Where they fit, each seat's pilot has its wall clear of the pockets.
+    for params in [json!({}), json!({"servo": "micro"}), json!({"horn": "bought", "horn_radius": 3}), json!({"knuckles": false, "horn": "bought", "horn_radius": 7.5, "arm": 18, "kingpins": 220})] {
+        let (h, out) = built("steering", params.clone());
+        let saver = out["components"].as_array().unwrap().iter().filter_map(Value::as_str).find(|c| c.starts_with("Servo saver")).unwrap().to_string();
+        let pockets = h.sketch(&format!("{saver} spokes profile")).unwrap();
+        let seats = h.sketch(&format!("{saver} seats profile")).unwrap();
+        assert_eq!(seats.len(), 2, "{params}");
+        for seat in &seats {
+            let outline::Piece::Circle { c, r } = seat else { panic!("{params}: {seat:?}") };
+            let clear = -outline::clearance(&pockets, *c) - r;
+            assert!(clear >= 1.6 - 1e-6, "{params}: a seat {clear} mm from the pockets");
+        }
+    }
+}
+
+#[test]
+fn the_tie_rods_cups_take_the_arms_studs_as_kpi_and_caster_tilt_them() {
+    // KPI tilts the arms' studs against the tie rods' cups, and caster turns them further as the
+    // knuckles steer: the cups let them swing that far, or the steering is refused.
+    for mechanism in ["bellcrank", "rack"] {
+        let (_, out) = built("steering", json!({"mechanism": mechanism}));
+        let cups = &out["linkage"]["tie_rod_cups_deg"];
+        let (tilt, swing) = (num(&cups["tilt_to_lock"]), num(&cups["swing"]));
+        assert!(tilt > 1.0 && tilt <= swing && swing >= 15.0, "{mechanism}: {cups}");
+        let (_, kpi) = built("steering", json!({"mechanism": mechanism, "kpi": 8, "caster": 15}));
+        let more = num(&kpi["linkage"]["tie_rod_cups_deg"]["tilt_to_lock"]);
+        assert!(more > 8.0 && more > tilt && more <= swing, "{mechanism}: {more}");
+        assert_eq!(refused("steering", json!({"mechanism": mechanism, "kpi": 15, "caster": 30})), "kpi");
+        assert_eq!(refused("steering", json!({"mechanism": mechanism, "caster": 30, "lock": 45, "ackermann": 0})), "caster");
+    }
+    // The cups' swing the reply gives is the ball joint's, its stud's flange against the cup's top.
+    let (_, link) = built("balljoint", json!({"kind": "link"}));
+    let (_, steering) = built("steering", json!({}));
+    assert_eq!(steering["linkage"]["tie_rod_cups_deg"]["swing"], link["cup"]["misalignment_deg"]);
 }
 
 // ---- every entry ---------------------------------------------------------------------------------

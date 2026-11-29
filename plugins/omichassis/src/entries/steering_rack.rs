@@ -1,8 +1,9 @@
 //! The rack-and-pinion steering: a rack sliding across the car on a dovetail rail, its pinion the
 //! servo saver's ring, the tie rods from its ends to the knuckles. The rack prints flat with its
 //! teeth upright and the rail's groove opening on the bed (its 45° walls within the overhang limit,
-//! its roof a short bridge); the rail's plate carries the grid's holes on the side away from the
-//! pinion.
+//! its roof a short bridge); the groove is closed at the rack's right end and runs out through its
+//! left one, where the rack slides onto its rail. The rail's plate carries the grid's holes on the
+//! side away from the pinion.
 
 use super::balljoint::{self, build_ball, build_link};
 use super::knuckle::{self, Knuckle};
@@ -39,9 +40,24 @@ pub struct RackPlan {
     pub thickness: f64,
     /// The seats' line, below the pitch line.
     pub seat_y: f64,
-    /// The groove under the bar: from −`groove` to +`groove` along X.
+    /// The groove under the bar: from −`groove` along X, closed there, out through the bar's +X
+    /// end, where the rail slides in.
     pub groove: f64,
     pub pinion: (f64, f64),
+}
+
+impl RackPlan {
+    /// The rail's half-length: with the rack straight on, its ends stop the travel and a millimetre
+    /// short of the groove's closed end.
+    pub fn rail(&self) -> f64 {
+        self.groove - self.travel - 1.0
+    }
+
+    /// How far the rack slides each way on its rail before the groove's closed end meets the
+    /// rail's end: the travel and the millimetre.
+    pub fn slide(&self) -> f64 {
+        self.groove - self.rail()
+    }
 }
 
 pub fn rack_of(plan: &Plan) -> Result<RackPlan, Failure> {
@@ -80,20 +96,22 @@ fn build_rack(run: &mut Run, ctx: &Ctx, r: &RackPlan, thread: crate::hardware::S
     outline.extend(points[2..points.len() - 2].iter().map(|p| [p[0] - teeth.length() / 2.0, p[1]]));
     outline.push([-half, root]);
     extrude(run, &name, "body", hand, Plane::Across(0.0), &[polygon(&outline)], 0.0, r.thickness, Op::New, json!({}))?;
-    // The groove for the rail under the bar, short of the seats.
+    // The groove for the rail under the bar, from short of the right seat out through the left end,
+    // where the rail goes in.
     let plane = Plane::Custom { origin: [round(-r.groove), 0.0, 0.0], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0] };
-    extrude(run, &name, "groove", hand, plane, &groove_section(ctx, r.seat_y), 0.0, 2.0 * r.groove, Op::Cut, json!({}))?;
+    extrude(run, &name, "groove", hand, plane, &groove_section(ctx, r.seat_y), 0.0, r.groove + half + 0.5, Op::Cut, json!({}))?;
     let seat = pilot(thread, pr.hole_comp);
     extrude(run, &name, "seats", hand, Plane::Across(-0.5), &[circle([-r.half, r.seat_y], seat / 2.0), circle([r.half, r.seat_y], seat / 2.0)], 0.0, r.thickness + 1.0, Op::Cut, json!({}))?;
-    // On the bar's underside between a seat and the groove's end, 2 mm off their line towards the
-    // bar's back: 1.5 mm and more from the seat's hole, the groove's corner and the back's edge.
+    // On the bar's underside between the right seat and the groove's closed end, 2 mm off their
+    // line towards the bar's back: 1.5 mm and more from the seat's hole, the groove's corner and
+    // the back's edge.
     run.print_face(rack_face(r))?;
     Ok(index)
 }
 
 /// Where the rack's print face is marked, in its frame as it prints.
 pub fn rack_face(r: &RackPlan) -> [f64; 3] {
-    [round((r.half + r.groove) / 2.0), round(r.seat_y - 2.0), 0.0]
+    [round(-(r.half + r.groove) / 2.0), round(r.seat_y - 2.0), 0.0]
 }
 
 /// Builds the rail's plate: in the rack's frame, its top under the rack's bar, the dovetail rail
@@ -104,7 +122,7 @@ fn build_rail(run: &mut Run, ctx: &Ctx, r: &RackPlan, grid: Option<Grid>, stem: 
     let (index, name) = run.part(stem)?;
     let hand = Hand::DRAWN;
     let base = 3.0;
-    let rail = r.groove - r.travel - 1.0;
+    let rail = r.rail();
     // The plate reaches past the rail's ends, which stop short of its rounded corners.
     let plate = rail + 3.0;
     let hole = grid.map_or(0.0, |g| g.drawn(pr.hole_comp));
@@ -170,6 +188,11 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> Result<
     let seat_r = [x_t, -r.half, z_ball];
     let tie = (crate::geometry::norm(sub(arm_l, seat_l)) + crate::geometry::norm(sub(arm_r, seat_r))) / 2.0;
     let tie_plan = super::steering::link_plan(p, ctx, tie, "Tie rod")?;
+    // The tie rods' cups take the arms' studs as caster and KPI tilt them, every way to the lock.
+    let tilt = match &knuckles {
+        Some(k) => Some(super::steering::check_tilt(p, ctx, plan, k, &tie_plan, &|input: f64, right: bool| add(if right { seat_r } else { seat_l }, [0.0, input, 0.0]))?),
+        None => None,
+    };
     let saver_name = super::steering::saver_stem(&plan.saver, true);
     let rack_stem = format!("Steering rack m{} x{}", mm(MODULE), r.teeth);
     let rail_stem = "Rack rail".to_string();
@@ -192,8 +215,11 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> Result<
         None
     };
     let pinion = super::steering::build_saver(&mut run, ctx, &plan.saver, &[], Some((teeth, pitch_r)), &ball, &saver_name)?;
-    // Upside down as it prints; turned half a tooth so a gap meets the rack's middle tooth.
-    let half_tooth = PI / teeth;
+    // Upside down as it prints, its tooth 0 towards the rack on +X. The rack's teeth are centred
+    // half a pitch in from its ends, so an odd number puts a tooth at its middle, where the pinion
+    // meets it, and the pinion turns half a tooth to meet it with a gap; an even number puts a gap
+    // there, which tooth 0 meets.
+    let half_tooth = if r.teeth % 2 == 1 { PI / teeth } else { 0.0 };
     run.place(pinion, Place::about_z(half_tooth).then(&Place::about_x(PI)).then(&Place::shift([round(pinion_at[0]), 0.0, round(top)])));
     let rack = build_rack(&mut run, ctx, &r, ball.thread(), &rack_stem)?;
     run.place(rack, rack_place);
@@ -241,9 +267,10 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> Result<
             run.fixed(s);
         }
         run.fixed(rail);
-        let turn = (r.travel / pitch_r).to_degrees() + 5.0;
+        // As far as the rail lets the rack slide, and the pinion as far as that turns it.
+        let turn = (r.slide() / pitch_r).to_degrees();
         run.turns_about(pinion, None, [pinion_at[0], pinion_at[1], top], [0.0, 0.0, 1.0], Some((-turn, turn)));
-        run.slides_on(rack, Some(rail), Some((-(r.travel + 3.0), r.travel + 3.0)));
+        run.slides_on(rack, Some(rail), Some((-r.slide(), r.slide())));
         run.racked(pinion, rack, pitch_r, false);
         for s in studs.iter().flatten() {
             run.fixed_on(*s, rack);
@@ -273,9 +300,12 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> Result<
         "rack_mm": {"length": round(r.length), "teeth": r.teeth, "module": MODULE, "balls_apart": round(2.0 * r.half), "travel_each_way": round(r.travel)},
         "pinion": {"teeth": teeth, "pitch_radius_mm": round(pitch_r), "rack_travel_per_turn_mm": round(2.0 * PI * pitch_r)},
         "tie_rods_mm": round(tie),
-        "rail": {"length_mm": round(2.0 * (r.groove - r.travel - 1.0)), "grid_holes": holes},
+        "rail": {"length_mm": round(2.0 * r.rail()), "grid_holes": holes, "slides_each_way_mm": round(r.slide()), "goes_in": "at the rack's left end, where its groove opens"},
         "balls_height_mm": round(z_ball),
     });
+    if let Some((tilt, swing)) = tilt {
+        out["linkage"]["tie_rod_cups_deg"] = json!({"tilt_to_lock": deg(tilt), "swing": deg(swing)});
+    }
     let servo_turn = (r.travel / pitch_r).to_degrees();
     out["servo"] = json!({"servo": plan.servo.name, "turn_each_way_deg": deg(servo_turn), "saver": saver_description(&plan.saver)});
     if let Some((kl, _)) = &knuckles {
@@ -297,12 +327,12 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> Result<
         hardware.push(format!("2 × {} {} {} mm (tie rods)", shank.thread.name(), if tie_plan.rod == "turnbuckle" { "turnbuckle" } else { "threaded rod" }, mm(rod)));
     }
     out["hardware"] = json!(hardware);
-    out["print"] = json!({"orientation": "every part flat: the rack with its teeth upright and its rail's groove opening on the bed, the pinion upside down, its spline opening upward", "material": pr.material});
+    out["print"] = json!({"orientation": "every part flat: the rack with its teeth upright and its rail's groove opening on the bed, the pinion upside down, its spline opening upward", "material": pr.material, "assembly": "slide the rack onto its rail from the rack's left end, where the groove opens, before screwing in its ball studs"});
     run.finish(&mut out)?;
     if joints {
         out["motion_note"] = json!("drive the pinion's joint to steer: the rack slides on its rail, coupled to the pinion, and the tie rods turn both knuckles");
     }
-    let notes = vec!["the linkage is solved in plan view: caster tilts the arms' paths a little, which the joints show when the pinion is driven".to_string()];
+    let notes = vec![super::steering::solved_note(plan)];
     note(&mut out, "notes", &notes);
     Ok(out)
 }
@@ -322,12 +352,73 @@ mod tests {
             let plan = steering::plan(&p, &ctx).unwrap();
             let r = rack_of(&plan).unwrap();
             let f = rack_face(&r);
+            // Between the right seat and the groove's closed end.
             let seat = pilot(plan.ball.thread(), ctx.printer.hole_comp) / 2.0;
-            let from_seat = (f[0] - r.half).hypot(f[1] - r.seat_y) - seat;
+            let from_seat = (f[0] + r.half).hypot(f[1] - r.seat_y) - seat;
             let mouth = RAIL_FOOT / 2.0 + ctx.printer.gap;
-            let from_groove = (f[0] - r.groove).hypot((f[1] - r.seat_y).abs() - mouth);
+            let from_groove = (f[0] + r.groove).hypot((f[1] - r.seat_y).abs() - mouth);
             let from_back = f[1] - (-1.25 * MODULE - BACK);
-            assert!(from_seat >= 1.5 && from_groove >= 1.5 && from_back >= 1.5, "{values}: {from_seat} {from_groove} {from_back}");
+            assert!(f[0] < -r.groove && from_seat >= 1.5 && from_groove >= 1.5 && from_back >= 1.5, "{values}: {from_seat} {from_groove} {from_back}");
+        }
+    }
+
+    #[test]
+    fn the_pinion_s_teeth_mesh_with_the_rack_s_as_they_are_placed() {
+        use crate::tests::{placed, Fake};
+        // Racks of an even and an odd number of teeth: a gap or a tooth at their middle, where the
+        // pinion meets them.
+        let mut counts = Vec::new();
+        for values in [json!({"mechanism": "rack"}), json!({"mechanism": "rack", "lock": 25}), json!({"mechanism": "rack", "arm": 25, "kingpins": 300, "lock": 40})] {
+            let mut h = Fake::default();
+            crate::entries::execute(&mut h, "steering", &values).unwrap();
+            let rack = h.comps.iter().find(|c| c.name.starts_with("Steering rack")).unwrap().name.clone();
+            let pinion = h.comps.iter().find(|c| c.name.starts_with("Servo saver pinion")).unwrap().name.clone();
+            counts.push(rack.rsplit('x').next().unwrap().parse::<u32>().unwrap() % 2);
+            let (rp, pp) = (placed(&h, &rack), placed(&h, &pinion));
+            let body = h.sketch(&format!("{rack} body profile")).unwrap();
+            let gear = h.sketch(&format!("{pinion} pinion profile")).unwrap();
+            // The pinion's outline, placed, in the rack's frame: none of it in the rack's teeth.
+            let into_rack = rp.inverse();
+            let deepest = crate::tests::along(&gear)
+                .into_iter()
+                .map(|p| {
+                    let q = into_rack.point(pp.point([p[0], p[1], 0.0]));
+                    crate::outline::clearance(&body, [q[0], q[1]])
+                })
+                .fold(f64::NEG_INFINITY, f64::max);
+            assert!(deepest <= 0.01, "{values}: the pinion's teeth lie {deepest} mm into the rack's");
+        }
+        assert!(counts.contains(&0) && counts.contains(&1), "{counts:?}");
+    }
+
+    #[test]
+    fn the_rack_slides_onto_its_rail_through_its_groove_s_open_end_and_no_further_than_the_rail_lets_it() {
+        use crate::tests::{feature, Fake};
+        for values in [json!({"mechanism": "rack"}), json!({"mechanism": "rack", "arm": 25, "kingpins": 300, "lock": 40})] {
+            let mut h = Fake::default();
+            crate::entries::execute(&mut h, "steering", &values).unwrap();
+            let rack = h.comps.iter().find(|c| c.name.starts_with("Steering rack")).unwrap().name.clone();
+            // The bar's ends, and where the groove under it runs along it.
+            let body = h.sketch(&format!("{rack} body profile")).unwrap();
+            let end = body.iter().flat_map(|p| p.sample(0.1)).map(|p| p[0].abs()).fold(0.0, f64::max);
+            let along = |name: &str| {
+                let x0 = feature(&h, &format!("{name} profile")).args["plane"]["plane"]["origin"][0].as_f64().unwrap();
+                (x0, x0 + feature(&h, name).args["distance"].as_f64().unwrap())
+            };
+            let (g0, g1) = along(&format!("{rack} groove"));
+            assert!(g0 > -end && g1 >= end, "{values}: the groove runs from {g0} to {g1} in a bar ±{end}");
+            // The rail, in the rack's frame straight on, and the slider's limits: the rack's
+            // closed end stops at the rail's end.
+            let (r0, r1) = along("Rack rail rail");
+            assert!(r0 > g0 && r1 < end, "{values}: the rail runs from {r0} to {r1}");
+            let slider = h.args("joint.as_built").into_iter().find(|j| j["type"] == json!("slider")).unwrap();
+            let limits = &slider["limits"][0];
+            let most = limits[0].as_f64().unwrap().abs().max(limits[1].as_f64().unwrap().abs());
+            assert!(most <= r0 - g0 + 1e-6, "{values}: the rack slides {most} on a rail that lets it {}", r0 - g0);
+            // The pinion turns as far as that.
+            let pinion = h.args("joint.as_built").into_iter().find(|j| j["type"] == json!("revolute") && j["name"].as_str().unwrap().starts_with("Servo saver")).unwrap();
+            let (teeth, pitch_r) = super::super::steering::pinion_of(&steering::plan(&Params::check(&steering::entry(), &values).unwrap(), &Ctx::defaults()).unwrap().saver);
+            assert!(teeth > 0.0 && (pinion["limits"][0][1].as_f64().unwrap().to_radians() * pitch_r - most).abs() < 1e-6, "{pinion}");
         }
     }
 }

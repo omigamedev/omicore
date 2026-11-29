@@ -1,0 +1,11 @@
+{
+  "entry": "arm",
+  "description": "A 12 mm plate is refused: its ball cup's top would stand past the knuckle's ball stud's flange",
+  "params": {
+    "thickness": 12
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "is 12 mm: the plate rises round the ball cup at its end, and its top leaves the knuckle's ball stud 0.9° to swing, where a ball joint needs 10°: at most 7.6 mm, or a larger ball"
+  }
+}
