@@ -92,10 +92,13 @@ prints one table of the results ([the plugin guide](docs/plugin-guide.md#tests))
 
 `./build.sh --plugin <id>` writes the plugin's `plugin.json` (`cargo run -p <id> --example
 <id>-manifest`), runs the tests of omicore and the plugin, builds the component, and zips the
-package: the manifest, the component, the licence, `THIRD-PARTY-LICENSES.txt`, the plugin's
-`icons/*.svg` and its `pictures/`, when it has any. Everything but the zip goes under
-`target/omi/<id>/`. When it finds `solidcraft-cli` (on the `PATH`, or named by `SOLIDCRAFT_CLI`;
-Windows installs it in `C:\Program Files\SolidCraft`), it checks the package as Install does.
+package: the manifest, the component, the licence, `THIRD-PARTY-LICENSES.txt`, and the icons and
+pictures the manifest names, from the plugin's `icons/` and `pictures/` or omicore's (one in
+neither fails the build). Everything else goes under `target/omi/<id>/`, and a copy of the zip
+too: the package `tools/plugin_tests.py` and `tools/shots.py` install, whatever `--out` was, and
+only while its version is the crate's. A relative `--out` is taken from the folder `build.sh` is
+run in. When it finds `solidcraft-cli` (on the `PATH`, or named by `SOLIDCRAFT_CLI`; Windows
+installs it in `C:\Program Files\SolidCraft`), it checks the package as Install does.
 SolidCraft reads at most 64 KiB of manifest and 32 entries; a unit test fails past either. The
 manifest defines a field that several entries ask for once, under `$defs`, and each entry writes
 beside its reference only what it has otherwise (another default, title or condition).
@@ -110,8 +113,10 @@ the package, within SolidCraft's limits.
 
 A plugin's `plugin-tests/` holds cases for `solidcraft-cli plugin test`, which installs the package in a
 scratch folder and runs each entry in SolidCraft's own modelling kernel. Each case gives the
-bodies and the volume to expect, to 0.1 %, and any values of the reply it names: what the entry
-made in SolidCraft when the case was written, so a change to a profile shows. An OmiGears or
+bodies and the volume to expect (each body's name, volume and box too, as cases are written now),
+to 0.1 % or its own tolerance, and any values of the reply it names, and a case of an
+input the entry refuses gives the reason it refuses it: what the entry made or said in SolidCraft
+when the case was written, so a change to a profile shows. An OmiGears or
 OmiDrive entry's defaults case names the parts SolidCraft laid on a print face, and every OmiWheels
 and OmiPower case does, so a print face SolidCraft refuses fails it. A plugin's
 `tools/make_plugin_tests.py` lists its cases and the designs they start from, and
@@ -121,18 +126,20 @@ that hold recorded gears (`recorded-*.sc`): a spur, a herringbone, a bevel pair,
 moved, a gearbox with its sun turned, and a spur recorded by OmiGears 0.50.2; printed spurs
 start from designs whose printer profile makes holes 0.35 mm small (`printer-profile.sc`) or
 leaves them to the slicer (`slicer-compensates.sc`).
-With `--test`, a case that fails, or an entry no case covers, fails the build. An exporter's case
-exports a design from its `plugin-tests/` and expects the reply's format and the file's size in
-bytes, which the exporter writes the same each time; OmiLaser Export keeps the files its cases
-write in `exports/`.
+With `--test`, a case that fails, or an entry no case covers, fails the build, and so does a
+missing `solidcraft-cli`. An exporter's case exports a design from its `plugin-tests/` and
+expects the reply's format and the file's size in bytes, which the exporter writes the same each
+time; OmiLaser Export keeps the files its cases write in `exports/`.
 
 `python tools/shots.py <id>` makes a plugin's pictures with SolidCraft itself, from its
 `shots.json`: the images of its Workshop listing (the first is the cover) and the animations of
 its README. Each is a scene the built zip makes in a headless design, in a scratch plugins folder,
 coloured from one shared palette, framed on its outline and path traced, or drawn with edges as
-the app draws it. Run it after `./build.sh --plugin <id>`, which empties `target/omi/<id>/`; the
-pictures go to `target/omi/<id>/images/`, with `contact-sheet.png` beside them, and at a release
-to the plugin repository's `images/`. The script's own help describes `shots.json`.
+the app draws it. Run it after `./build.sh --plugin <id>`, which renews only the package and its
+zip in `target/omi/<id>/`: a shot's old image is deleted before it is made instead, and an image no
+shot names is reported. The pictures go to `target/omi/<id>/images/`, with `contact-sheet.png`
+beside them, and at a release to the plugin repository's `images/`. The script's own help
+describes `shots.json`.
 
 `host-check/` runs the packaged component inside SolidCraft's real runtime crate
 (`craft-plugin-wasm`) with a host that records each command, and tries the largest inputs the
