@@ -533,8 +533,9 @@ fn has_room(m: &Mesh, n: V3, o: f64, setup: &Setup) -> Option<f64> {
         if mine.len() < 2 {
             return None;
         }
+        // Two, the web between them as wide as the margin round them.
         let s = spread(&mine, 2, 0.0);
-        if s.len() < 2 || norm(sub(s[0], s[1])) < p.d + 2.0 * p.margin {
+        if s.len() < 2 || norm(sub(s[0], s[1])) < p.d + p.margin {
             return None;
         }
         // Room as a share of the spacing the connectors want, at most 1.
@@ -821,7 +822,7 @@ pub fn plan(part: &Mesh, cuts: Vec<Cut>, setup: &Setup) -> Plan {
     if let Some(p) = setup.needs.points {
         for s in seams.iter_mut() {
             let want = if p.count > 0 { p.count as usize } else { 64 };
-            let mut sites = spread(&s.room, want, if p.count > 0 { p.d + 2.0 * p.margin } else { p.spacing });
+            let mut sites = spread(&s.room, want, if p.count > 0 { p.d + p.margin } else { p.spacing });
             if p.count == 0 && sites.len() < 2 {
                 sites = spread(&s.room, 2, 0.0);
             }

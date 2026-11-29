@@ -931,7 +931,8 @@ fn a_part_that_fits_or_cannot_be_split_so_is_refused_before_anything_changes() {
         ([400.0, 60.0, 40.0], json!({"joint": "jigsaw"}), "joint"),
         ([400.0, 60.0, 40.0], json!({"mode": "grid"}), "mode"),
         ([400.0, 60.0, 40.0], json!({"mode": "planes"}), "cuts"),
-        ([400.0, 60.0, 40.0], json!({"dowel": 12}), "dowel"),
+        // A bar 30 x 20: no cut, square or slanting, leaves room for two Ø12 dowels 12 mm in.
+        ([400.0, 30.0, 20.0], json!({"dowel": 12}), "dowel"),
     ] {
         let mut h = Fake::default();
         h.add_block("Part", 0, [0.0; 3], shape);
