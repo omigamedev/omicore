@@ -630,4 +630,32 @@ mod tests {
         assert_eq!(Profile::DoubleD.ways(), 2);
         assert!(!Profile::Round.locks() && Profile::Hex.locks());
     }
+
+    #[test]
+    fn standard_shafts_and_eclips_are_their_sources() {
+        // The plan, section 4.3: RC motor shafts 3.175 and 5; the N20's 3 mm D (2.5 across the
+        // flat), the 25D's 4 (3.5), the 37D's 6 (5.4), the TT's 5.4 double D (3.7); the ½" hex.
+        for (key, shape, size, flat) in [
+            ("rc-3.175", Shape::Round, 3.175, 0.0),
+            ("rc-5", Shape::Round, 5.0, 0.0),
+            ("25d", Shape::D, 4.0, 3.5),
+            ("37d", Shape::D, 6.0, 5.4),
+            ("tt", Shape::DoubleD, 5.4, 3.7),
+            ("hex-half", Shape::Hex, 12.7, 0.0),
+        ] {
+            let s = Standard::find(key).unwrap();
+            assert_eq!((s.shape, s.size, s.flat), (shape, size, flat), "{key}");
+        }
+        // Westfield's DIN 6799 table (the RC notes, drivetrain.md, section 4): the groove, the
+        // shafts, the groove's width, the clip's thickness and outside, the margin to the end.
+        for (groove, shafts, width, thickness, outer, margin) in [
+            (1.2, (1.4, 2.0), 0.34, 0.3, 3.25, 0.6),
+            (3.2, (4.0, 5.0), 0.64, 0.6, 7.30, 1.0),
+            (7.0, (8.0, 11.0), 0.94, 0.9, 14.30, 1.5),
+            (12.0, (13.0, 18.0), 1.35, 1.3, 23.40, 2.5),
+        ] {
+            let c = ECLIPS.into_iter().find(|c| c.groove == groove).unwrap();
+            assert_eq!(c, EClip { groove, shafts, width, thickness, outer, margin }, "{groove}");
+        }
+    }
 }
