@@ -41,10 +41,11 @@
 //! the placement the first part has now, against the one the run gave it, is applied to every part
 //! the edit places. Joints hold their parts still, so they are deleted before the edit and made
 //! again by it, turned as far as they were. A part whose features are given points or axes in the
-//! design's coordinates (chamfers and holes picked by points, patterns' axes) is put back at its
-//! component's origin while they change, where the run gives them and SolidCraft 0.51.2 takes
-//! them as it takes a new run's. Names follow the new inputs, except those the user gave, and each
-//! part's print face is marked again once it is where it ends.
+//! design's coordinates (chamfers and holes picked by points, patterns', revolves' and coils'
+//! axes, primitives' bases) is put back at its component's origin while they change, where the
+//! run gives them and SolidCraft 0.51.2 takes them as it takes a new run's. Names follow the new
+//! inputs, except those the user gave, and each part's print face is marked again once it is
+//! where it ends.
 //!
 //! The data is read in pieces of 1 MiB (`storage.get-document`, [`Host::read_data`]): SolidCraft
 //! fails a run whose command result is larger, which `storage.get` of a big design's records would
@@ -125,6 +126,19 @@ pub const READS: [&str; 12] = [
 /// directions. A run gives them where its part is built, at its component's origin, and
 /// SolidCraft 0.51.2 misplaces such picks in a component placed away from the origin.
 const BY_POINTS: [&str; 5] = ["solid.chamfer", "solid.fillet", "solid.hole", "solid.pattern.circular", "solid.pattern.rectangular"];
+
+/// The features that stand at a point or turn about an axis given in the design's coordinates, as
+/// [`BY_POINTS`]' do but with no pick: a revolve's and a coil's axis, a primitive's base or centre.
+/// SolidCraft 0.51.2 takes them in the design's coordinates in a component placed away from the
+/// origin too (a revolve's axis then misses its sketch's plane), so their part is put back at its
+/// origin while they change, as for [`BY_POINTS`].
+const AT_POINTS: [&str; 6] = ["solid.box", "solid.coil", "solid.cone", "solid.cylinder", "solid.revolve", "solid.sphere"];
+
+/// Whether a part with a feature made by `command` goes back to its component's origin while it
+/// changes.
+fn parks(command: &str) -> bool {
+    BY_POINTS.contains(&command) || AT_POINTS.contains(&command)
+}
 
 /// What a record of an older format ([`FORMAT`]) meant, spelled out in this version's inputs:
 /// given the entry, the record's format, its inputs and the entry's form, it changes the inputs,
@@ -613,8 +627,7 @@ impl Edit {
         let mut parked: Vec<(u64, Vec<f64>)> = Vec::new();
         for (i, mode) in modes.iter().enumerate() {
             let Some(part) = matched[i].map(|j| &old[j]).filter(|_| matches!(mode, Mode::InPlace | Mode::Rebuild)) else { continue };
-            let by_points = part.steps.iter().any(|s| matches!(s, Step::Feature { command, .. } if BY_POINTS.contains(&command.as_str())))
-                || plan.parts[i].kinds.iter().any(|k| BY_POINTS.contains(&k.as_str()));
+            let by_points = part.steps.iter().any(|s| matches!(s, Step::Feature { command, .. } if parks(command))) || plan.parts[i].kinds.iter().any(|k| parks(k));
             if !by_points {
                 continue;
             }
