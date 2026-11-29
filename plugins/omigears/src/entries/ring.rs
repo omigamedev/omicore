@@ -1,8 +1,8 @@
 //! Internal (ring) gears, with an optional pinion in mesh, and planetary gear sets.
 
 use super::cylindrical::{mods_of, Style, Wheel};
-use super::{blame, entry, merge, mods_fields, place_fields, print_notes, readme, refuse, slab, warn, FACE_WIDTH, MODULE, PRESSURE_ANGLE};
-use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, Fit, BORE};
+use super::{blame, diametral_pitch, entry, merge, module_fields, module_of, mods_fields, on_base, place_fields, print_notes, readme, refuse, size_tag, slab, warn, Context, FACE_WIDTH, MODULE, PRESSURE_ANGLE};
+use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, BORE};
 use crate::gear::{InternalGear, Mods, Planetary, SpurGear};
 use crate::model::{Place, Run};
 use crate::outline::Piece;
@@ -18,9 +18,9 @@ pub(crate) const PLANET_TEETH: &str = "Each planet's teeth. The ring has sun + 2
 pub(crate) const PLANETS: &str = "How many planets share the load; 3 is usual. They space evenly only when sun + ring teeth divide by their number";
 
 pub fn internal() -> Entry {
-    let mut f = vec![
-        int("teeth", "Teeth", 60, 12, 300).help("The ring's tooth count; its pitch diameter is module × teeth. 40 to 100 is usual, well over the pinion's"),
-        num("module", "Module (mm)", 2.0, 0.1, 50.0).help(MODULE),
+    let mut f = vec![int("teeth", "Teeth", 60, 12, 300).help("The ring's tooth count; its pitch diameter is module × teeth. 40 to 100 is usual, well over the pinion's")];
+    f.extend(module_fields(num("module", "Module (mm)", 2.0, 0.1, 50.0).help(MODULE)));
+    f.extend([
         num("pressure_angle", "Pressure angle (°)", 20.0, 14.5, 30.0).help(PRESSURE_ANGLE),
         above("thickness", "Face width (mm)", 10.0, 0.0, FAR).help(FACE_WIDTH),
         num("rim", "Rim (mm, 0 = auto)", 0.0, 0.0, FAR).help(RIM_HELP),
@@ -28,7 +28,7 @@ pub fn internal() -> Entry {
             .help("Builds the spur pinion that runs inside the ring, in mesh, with this many teeth. 0: the ring alone; well under the ring's teeth")
             .link(readme::RINGS)
             .section("Pinion"),
-    ];
+    ]);
     f.extend(bore_fields(&BORE, "Pinion's bore (mm, 0 = none)").into_iter().map(|x| x.when(When::NonZero("pinion_teeth"))));
     f.extend(fit_fields(Some("Backlash (mm)")));
     f.extend(place_fields(Some(Some(When::NonZero("pinion_teeth")))));
@@ -42,11 +42,13 @@ pub fn planetary() -> Entry {
         int("sun_teeth", "Sun teeth", 12, 6, 150).help(SUN_TEETH),
         int("planet_teeth", "Planet teeth", 18, 6, 150).help(PLANET_TEETH),
         int("planets", "Planets", 3, 2, 12).help(PLANETS).link(readme::RINGS),
-        num("module", "Module (mm)", 2.0, 0.1, 50.0).help(MODULE),
+    ];
+    f.extend(module_fields(num("module", "Module (mm)", 2.0, 0.1, 50.0).help(MODULE)));
+    f.extend([
         num("pressure_angle", "Pressure angle (°)", 20.0, 14.5, 30.0).help(PRESSURE_ANGLE),
         above("thickness", "Face width (mm)", 10.0, 0.0, FAR).help(FACE_WIDTH),
         num("rim", "Rim (mm, 0 = auto)", 0.0, 0.0, FAR).help(RIM_HELP),
-    ];
+    ]);
     f.extend(bore_fields(&SUN_BORE, "Sun's bore (mm, 0 = none)"));
     f.push(num("planet_bore", "Planets' bore (mm, 0 = none)", 0.0, 0.0, FAR).help("A round hole in each planet for its pin, in mm. 0: none; 3 takes an M3 screw"));
     f.extend(mods_fields(false, None));
@@ -72,15 +74,18 @@ pub(crate) fn ring_part(run: &mut Run, stem: &str, ring: &InternalGear, thicknes
     let mut pieces = vec![Piece::Circle { c: [0.0, 0.0], r: ring.outer_radius() }];
     pieces.extend(ring.bore_outline(rotation).map_err(refuse)?);
     slab(run, &name, &pieces, thickness)?;
+    // It lies on its bottom face: in the rim, outside the tooth spaces.
+    run.print_face(on_base(ring.circles().root, ring.outer_radius()))?;
     Ok(part)
 }
 
-pub fn build(host: &mut dyn Host, entry: &str, p: &Params) -> Result<Value, Failure> {
+pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Result<Value, Failure> {
     if entry == "planetary" {
-        return build_planetary(host, p);
+        return build_planetary(host, p, ctx);
     }
-    let module = p.num("module");
-    let fit = Fit::of(p, module);
+    let module = module_of(p);
+    let tag = size_tag(p, module);
+    let fit = ctx.fit(p, module);
     let pinion_teeth = p.int("pinion_teeth");
     let ring = InternalGear { teeth: p.int("teeth"), module, pressure_angle: p.num("pressure_angle"), backlash: fit.backlash, flank_points: 8, rim: rim_of(p, module), pinion_teeth };
     // A pinion tooth points along +X into the ring, so the ring has a space there.
@@ -93,15 +98,15 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params) -> Result<Value, Fail
         }
         let gear = SpurGear { teeth: pinion_teeth, module, pressure_angle: ring.pressure_angle, helix_angle: 0.0, backlash: fit.backlash, flank_points: 8, mods: Mods { root_fillet: 0.3, ..Mods::default() } };
         let bore = Bore::of(p, &BORE, &fit);
-        let wheel = Wheel { stem: format!("Pinion z{} m{}", gear.teeth, module), gear, style: Style::Straight, right: true, thickness, crowning: 0.0, bore, hub: None };
+        let wheel = Wheel { stem: format!("Pinion z{} {tag}", gear.teeth), gear, style: Style::Straight, right: true, thickness, crowning: 0.0, bore, hub: None };
         wheel.check(&BORE).map_err(blame("teeth", "pinion_teeth"))?;
         Some(wheel)
     } else {
         None
     };
-    let stem = format!("Internal gear z{} m{}", ring.teeth, module);
+    let stem = format!("Internal gear z{} {tag}", ring.teeth);
     let stems: Vec<String> = std::iter::once(stem.clone()).chain(pinion.iter().map(|w| w.stem.clone())).collect();
-    let mut run = Run::start(host, &stems, p.choice("plane"))?;
+    let mut run = ctx.start(host, &stems, p)?;
     run.progress(0.1, "ring");
     let ring_index = ring_part(&mut run, &stem, &ring, thickness, rotation)?;
     let mut bodies = vec![run.body()];
@@ -120,6 +125,9 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params) -> Result<Value, Fail
         "outer_diameter_mm": 2.0 * ring.outer_radius(),
         "face_width_mm": thickness,
     });
+    if let Some(dp) = diametral_pitch(p) {
+        out["diametral_pitch"] = json!(dp);
+    }
     if let Some(wheel) = &pinion {
         run.progress(0.6, "pinion");
         let index = wheel.build(&mut run, 0.0)?;
@@ -184,9 +192,9 @@ impl Set {
     }
 }
 
-fn build_planetary(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
-    let module = p.num("module");
-    let fit = Fit::of(p, module);
+fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Failure> {
+    let module = module_of(p);
+    let fit = ctx.fit(p, module);
     let set = Set::of(Planetary {
         sun_teeth: p.int("sun_teeth"),
         planet_teeth: p.int("planet_teeth"),
@@ -201,7 +209,7 @@ fn build_planetary(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     .map_err(refuse)?;
     let g = &set.p;
     let thickness = p.num("thickness");
-    let tag = format!("z{}/{}/{} m{}", g.sun_teeth, g.planet_teeth, g.ring_teeth(), module);
+    let tag = format!("z{}/{}/{} {}", g.sun_teeth, g.planet_teeth, g.ring_teeth(), size_tag(p, module));
     let sun = Wheel { stem: format!("Sun {tag}"), gear: g.spur(g.sun_teeth), style: Style::Straight, right: true, thickness, crowning: 0.0, bore: Bore::of(p, &SUN_BORE, &fit), hub: None };
     sun.check(&SUN_BORE).map_err(blame("teeth", "sun_teeth"))?;
     const PLANET_BORE: BoreKeys = BoreKeys { size: "planet_bore", shape: "planet_bore", flat: "planet_bore" };
@@ -211,7 +219,7 @@ fn build_planetary(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     ring.bore_outline(set.ring_turn).map_err(refuse)?;
     let ring_stem = format!("Ring {tag}");
 
-    let mut run = Run::start(host, &[sun.stem.clone(), planet.stem.clone(), ring_stem.clone()], p.choice("plane"))?;
+    let mut run = ctx.start(host, &[sun.stem.clone(), planet.stem.clone(), ring_stem.clone()], p)?;
     run.progress(0.05, "sun");
     sun.build(&mut run, 0.0)?;
     let mut bodies = vec![run.body()];
@@ -258,6 +266,9 @@ fn build_planetary(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         "warnings": warnings,
         "fit": fit.describe(),
     });
+    if let Some(dp) = diametral_pitch(p) {
+        out["diametral_pitch"] = json!(dp);
+    }
     merge(&mut out, json!({"planets_note": "the planets are placements of one component, so they share its body: change one and all change"}));
     if fit.name == "print" {
         let land = |teeth: u32| g.spur(teeth).tooth().map_or(0.0, |t| 2.0 * t.tip.0 * t.tip.1);

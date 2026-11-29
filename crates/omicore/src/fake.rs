@@ -1192,6 +1192,8 @@ impl<P: Plugin> Host for Fake<P> {
                     return fail(format!("another body is called `{to}`"));
                 }
                 self.timeline.iter_mut().filter(|f| f.body.as_deref() == Some(from.as_str())).for_each(|f| f.body = Some(to.clone()));
+                // A body keeps its print face under its new name.
+                self.print_faces.iter_mut().filter(|(b, _, _)| *b == from).for_each(|(b, _, _)| *b = to.clone());
                 Value::Null
             }
             "sketch.replace" => {
@@ -1519,5 +1521,24 @@ mod tests {
         assert_eq!(list["components"][1]["bodies"], json!(["Bracket"]));
         assert_eq!(list["components"][1]["occurrences"][1]["name"], json!("Bracket:2"));
         assert_eq!(list["components"][0]["bodies"], json!([]));
+    }
+
+    /// A plugin that marks print faces and renames bodies.
+    struct Renamer;
+
+    impl Plugin for Renamer {
+        const COMMANDS: &'static [&'static str] = &["body.print_face", "body.rename", "solid.extrude"];
+    }
+
+    #[test]
+    fn a_body_has_one_print_face_and_keeps_it_when_renamed() {
+        let mut h = Fake::<Renamer>::default();
+        // Only a body there is takes one: the last marked.
+        assert!(h.run("body.print_face", json!({"body": "Plate", "point": [1, 2, 0]})).is_err());
+        h.run("solid.extrude", json!({"operation": "new", "name": "Plate", "body_name": "Plate"})).unwrap();
+        h.run("body.print_face", json!({"body": "Plate", "point": [1, 2, 0]})).unwrap();
+        h.run("body.print_face", json!({"body": "Plate", "point": [1, 3, 0]})).unwrap();
+        h.run("body.rename", json!({"body": "Plate", "name": "Lid"})).unwrap();
+        assert_eq!(h.print_faces, [("Lid".to_string(), "print face".to_string(), json!([1, 3, 0]))]);
     }
 }

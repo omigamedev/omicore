@@ -425,7 +425,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     if tire_plan.is_some() {
         stems.extend([tire_stem.clone(), insert_stem.clone()]);
     }
-    let mut run = Run::start(host, &stems, p.choice("plane"))?;
+    let mut run = Run::start(host, &stems, p.choice("plane"))?.previewing(ctx.preview);
     run.progress(0.05, "rim");
     let (rim, name) = run.part(&stem)?;
     // The hanging hole over the wheel nut's recess: four layers, cut after the revolve.
@@ -511,10 +511,8 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             run.feature("solid.pattern.circular", json!({"features": [feature], "axis": axis, "count": n, "name": format!("{name} vents")}))?;
         }
     }
-    if !ctx.preview {
-        // Its outer face: on the barrel's foot, which every face has.
-        run.print_face([round((plan.inside() + sec.seat() - ctx.bed_chamfer()) / 2.0), 0.0, 0.0])?;
-    }
+    // Its outer face: on the barrel's foot, which every face has.
+    run.print_face([round((plan.inside() + sec.seat() - ctx.bed_chamfer()) / 2.0), 0.0, 0.0])?;
     let mut bodies = vec![run.body()];
     let mut out = json!({
         "class": plan.class.title,
@@ -560,9 +558,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         let holes: Vec<Piece> = centres.iter().map(|&c| Piece::Circle { c: [round(c[0]), round(c[1])], r: round(b.ring_hole / 2.0) }).collect();
         let s = run.sketch(&Sketch::of(format!("{ring_name} holes profile"), Plane::Across(0.0), &holes))?;
         run.feature("solid.extrude", json!({"sketch": s, "distance": round(b.ring_t + 0.4), "operation": "cut", "targets": [ring_body], "name": format!("{ring_name} holes")}))?;
-        if !ctx.preview {
-            run.print_face([round((b.ring_out + sec.tip()) / 2.0), 0.0, 0.0])?;
-        }
+        run.print_face([round((b.ring_out + sec.tip()) / 2.0), 0.0, 0.0])?;
         bodies.push(run.body());
         // Against the rim's outer face.
         run.place(ring, Place::shift([0.0, 0.0, -b.ring_t]));
@@ -583,7 +579,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     let mut tire_parts = None;
     if let Some(tp) = &tire_plan {
         run.progress(0.65, "tire");
-        let (tire, insert, tire_bodies, tire_out) = tire::build_parts(&mut run, tp, ctx, &tire_stem, &insert_stem, -tp.shape.below)?;
+        let (tire, insert, tire_bodies, tire_out) = tire::build_parts(&mut run, tp, &tire_stem, &insert_stem, -tp.shape.below)?;
         bodies.extend(tire_bodies);
         out["tire"] = tire_out;
         tire_parts = Some((tire, insert));

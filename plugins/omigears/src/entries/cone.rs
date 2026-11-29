@@ -1,8 +1,8 @@
 //! Cone gears: straight bevel gears, with their mate in mesh, and the members of a hypoid pair.
 
 use super::cylindrical::MATE_BORE_HELP;
-use super::{deg, entry, hand_name, hand_tag, place_fields, readme, refuse, round, PRESSURE_ANGLE, TEETH};
-use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, Fit, Shape, BORE};
+use super::{bore_reach, deg, entry, hand_name, hand_tag, on_base, place_fields, readme, refuse, round, Context, PRESSURE_ANGLE, TEETH};
+use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, Shape, BORE};
 use crate::gear::{BevelGear, Blank, Hypoid, HypoidMember};
 use crate::model::{Place, Run};
 use crate::outline::{polygon, Piece};
@@ -32,10 +32,10 @@ pub fn bevel() -> Entry {
     f.extend(blank_fields());
     f.extend(bore_fields(&BORE, "Bore (mm, 0 = none)"));
     f.push(flag("mate", "Build the mating gear too", true).help("Builds the other gear of the pair, in mesh, its axis at 90° through the cone apex").section("Mating gear"));
-    f.push(num("mate_bore", "Mate's bore (mm, 0 = none)", 0.0, 0.0, FAR).help(MATE_BORE_HELP).when(When::On("mate")));
+    f.push(num("mate_bore", "Mate's bore (mm, 0 = none)", 0.0, 0.0, FAR).help(MATE_BORE_HELP).when(When::NotOff("mate")));
     f.extend(fit_fields(Some("Backlash (mm)")));
-    f.extend(place_fields(Some(Some(When::On("mate")))));
-    entry("bevel", "Bevel gear", "Bevel", true, f)
+    f.extend(place_fields(Some(Some(When::NotOff("mate")))));
+    entry("bevel", "Bevel gear", "Bevel", false, f)
 }
 
 pub fn hypoid() -> Entry {
@@ -54,8 +54,20 @@ pub fn hypoid() -> Entry {
     f.extend(bore_fields(&BORE, "Bore (mm, 0 = none)"));
     f.extend(fit_fields(Some("Normal backlash (mm)")));
     f.extend(place_fields(None));
-    entry("hypoid", "Hypoid gear", "Hypoid", true, f)
+    entry("hypoid", "Hypoid gear", "Hypoid", false, f)
 }
+
+/// The points a preview draws each flank of a cone gear through: straight flanks, one face each,
+/// which SolidCraft cuts to the blank several times faster than the involute's (Automatic picks
+/// 3 to 40 points, each a face). The run that is kept draws them all.
+const PREVIEW_FLANK_POINTS: u32 = 2;
+
+/// The flattest pitch cone, its angle from the axis in degrees, whose straight teeth a preview
+/// lofts to a section beyond the toe rather than to the apex point: the same faces, which
+/// SolidCraft cuts to the blank two to four times faster without hundreds of them meeting at one
+/// point. From about 75° SolidCraft's check refuses that cut, so a flatter cone's preview is
+/// lofted to the apex, as every run that is kept is.
+const PREVIEW_STOPPED_LOFT: f64 = 60.0;
 
 /// One cone gear, ready to build.
 struct Cone {
@@ -63,6 +75,8 @@ struct Cone {
     bevel: BevelGear,
     blank: Blank,
     section: Vec<Piece>,
+    /// A preview's straight teeth are lofted to this section, beyond the toe, not to the apex.
+    toe: Option<Vec<Piece>>,
     bore: Bore,
     /// How far spiral teeth turn per mm towards the apex, radians: 0 for straight teeth.
     rate: f64,
@@ -70,14 +84,18 @@ struct Cone {
 
 impl Cone {
     /// Checks the gear and draws its teeth's section, before any command. A round bore is part
-    /// of the turned blank; any other shape is cut through it afterwards.
-    fn of(stem: String, mut bevel: BevelGear, bore: Bore, keys: &BoreKeys, rate: f64) -> Result<Cone, Failure> {
-        bevel.flank_points = bevel.auto_points();
+    /// of the turned blank; any other shape is cut through it afterwards. A preview draws the
+    /// flanks straight.
+    fn of(stem: String, mut bevel: BevelGear, bore: Bore, keys: &BoreKeys, rate: f64, preview: bool) -> Result<Cone, Failure> {
+        let points = bevel.auto_points();
+        bevel.flank_points = if preview { points.min(PREVIEW_FLANK_POINTS) } else { points };
         let in_blank = if bore.shape == Shape::Round { 2.0 * bore.reach() } else { 0.0 };
         let blank = bevel.blank(in_blank).map_err(refuse)?;
         bore.check(keys, blank.face_radius)?;
         let section = bevel.section_pieces(blank.apex_height - blank.sweep.0, rate).map_err(refuse)?;
-        Ok(Cone { stem, bevel, blank, section, bore, rate })
+        let stopped = preview && rate == 0.0 && bevel.pitch_angle().to_degrees() <= PREVIEW_STOPPED_LOFT;
+        let toe = if stopped { Some(bevel.section_pieces(blank.apex_height - blank.sweep.1, rate).map_err(refuse)?) } else { None };
+        Ok(Cone { stem, bevel, blank, section, toe, bore, rate })
     }
 
     /// The section of the teeth below the back face is carried to the apex, then cut to the
@@ -92,9 +110,14 @@ impl Cone {
         run.progress(0.1, "sketching the teeth");
         let section = run.sketch(&Sketch::of(format!("{name} section"), Plane::Across(from), &self.section))?;
         if self.rate == 0.0 {
-            let apex = run.sketch(&Sketch::new(format!("{name} apex"), Plane::Across(blank.apex_height)))?;
+            let end = match &self.toe {
+                // The same planes through the apex, stopped beyond the toe: without the faces all
+                // meeting at the apex, SolidCraft cuts them to the blank faster.
+                Some(toe) => json!({"sketch": run.sketch(&Sketch::of(format!("{name} apex"), Plane::Across(to), toe))?}),
+                None => json!({"sketch": run.sketch(&Sketch::new(format!("{name} apex"), Plane::Across(blank.apex_height)))?, "point": "origin"}),
+            };
             run.progress(0.3, "lofting the teeth to the apex");
-            run.feature("solid.loft", json!({"sections": [{"sketch": section}, {"sketch": apex, "point": "origin"}], "operation": "new", "name": format!("{name} teeth"), "body_name": name}))?;
+            run.feature("solid.loft", json!({"sections": [{"sketch": section}, end], "operation": "new", "name": format!("{name} teeth"), "body_name": name}))?;
         } else {
             let scale = (blank.apex_height - to) / (blank.apex_height - from);
             let mut path = Sketch::new(format!("{name} axis"), Plane::Axial);
@@ -111,10 +134,13 @@ impl Cone {
         run.feature("solid.revolve", json!({"sketch": outline, "axis": "y", "operation": "intersect", "targets": [body], "name": name}))?;
         if self.bore.is_some() && self.bore.shape != Shape::Round {
             run.progress(0.9, "boring");
-            let hole = run.sketch(&Sketch::of(format!("{name} bore"), Plane::Across(0.0), &self.bore.outline([0.0, 0.0], 0.0)))?;
+            let bore = run.sketch(&Sketch::of(format!("{name} bore"), Plane::Across(0.0), &self.bore.outline([0.0, 0.0], 0.0)))?;
             let through = blank.corners.iter().map(|c| c[1]).fold(0.0, f64::max) + 1.0;
-            run.feature("solid.extrude", json!({"sketch": hole, "distance": round(through), "operation": "cut", "targets": [body], "name": format!("{name} bore cut")}))?;
+            run.feature("solid.extrude", json!({"sketch": bore, "distance": round(through), "operation": "cut", "targets": [body], "name": format!("{name} bore cut")}))?;
         }
+        // It stands on its back face, the flat ring behind the teeth: out to the back cone.
+        let back = blank.corners.iter().filter(|c| c[1].abs() < 1e-9).map(|c| c[0]).fold(0.0, f64::max);
+        run.print_face(on_base(bore_reach(&self.bore), back))?;
         Ok(part)
     }
 
@@ -141,12 +167,12 @@ impl Cone {
     }
 }
 
-pub fn build(host: &mut dyn Host, entry: &str, p: &Params) -> Result<Value, Failure> {
+pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Result<Value, Failure> {
     if entry == "hypoid" {
-        return build_hypoid(host, p);
+        return build_hypoid(host, p, ctx);
     }
     let module = p.num("module");
-    let fit = Fit::of(p, module);
+    let fit = ctx.fit(p, module);
     let b = BevelGear {
         teeth: p.int("teeth"),
         mate_teeth: p.int("mate_teeth"),
@@ -159,13 +185,13 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params) -> Result<Value, Fail
     };
     let bore = Bore::of(p, &BORE, &fit);
     let stem = format!("Bevel gear z{}:{} m{}", b.teeth, b.mate_teeth, module);
-    let gear = Cone::of(stem.clone(), b.clone(), bore, &BORE, 0.0)?;
+    let gear = Cone::of(stem.clone(), b.clone(), bore, &BORE, 0.0, ctx.preview)?;
     let mate = if p.flag("mate") {
         const MATE: BoreKeys = BoreKeys { size: "mate_bore", shape: "bore_shape", flat: "bore_flat" };
         let m = BevelGear { teeth: b.mate_teeth, mate_teeth: b.teeth, ..b.clone() };
         let mate_stem = format!("Bevel gear z{}:{} m{}", m.teeth, m.mate_teeth, module);
         let mate_stem = if mate_stem == stem { format!("{mate_stem} mate") } else { mate_stem };
-        Some(Cone::of(mate_stem, m, Bore { size: p.num("mate_bore"), flat: 0.0, ..bore }, &MATE, 0.0).map_err(|e| match e {
+        Some(Cone::of(mate_stem, m, Bore { size: p.num("mate_bore"), flat: 0.0, ..bore }, &MATE, 0.0, ctx.preview).map_err(|e| match e {
             Failure::Input("teeth", why) => Failure::Input("mate_teeth", why),
             Failure::Input("mate_teeth", why) => Failure::Input("teeth", why),
             other => other,
@@ -174,7 +200,7 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params) -> Result<Value, Fail
         None
     };
     let stems: Vec<String> = std::iter::once(gear.stem.clone()).chain(mate.iter().map(|m| m.stem.clone())).collect();
-    let mut run = Run::start(host, &stems, p.choice("plane"))?;
+    let mut run = ctx.start(host, &stems, p)?;
     let first = gear.build(&mut run)?;
     let mut bodies = vec![run.body()];
     let mut out = gear.describe();
@@ -206,8 +232,8 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params) -> Result<Value, Fail
     Ok(out)
 }
 
-fn build_hypoid(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
-    let fit = Fit::of(p, p.num("module"));
+fn build_hypoid(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Failure> {
+    let fit = ctx.fit(p, p.num("module"));
     let h = Hypoid {
         gear_teeth: p.int("gear_teeth"),
         pinion_teeth: p.int("pinion_teeth"),
@@ -227,8 +253,8 @@ fn build_hypoid(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let (member, right) = if build_pinion { (&pinion, pinion_right) } else { (&gear, !pinion_right) };
     let hand = if right { 1.0 } else { -1.0 };
     let stem = format!("Hypoid {} z{}:{} m{} E{} {}", if build_pinion { "pinion" } else { "gear" }, h.gear_teeth, h.pinion_teeth, h.module, h.offset, hand_tag(right));
-    let cone = Cone::of(stem.clone(), member.bevel.clone(), Bore::of(p, &BORE, &fit), &BORE, member.twist_rate() * hand)?;
-    let mut run = Run::start(host, std::slice::from_ref(&stem), p.choice("plane"))?;
+    let cone = Cone::of(stem.clone(), member.bevel.clone(), Bore::of(p, &BORE, &fit), &BORE, member.twist_rate() * hand, ctx.preview)?;
+    let mut run = ctx.start(host, std::slice::from_ref(&stem), p)?;
     cone.build(&mut run)?;
     let body = run.body();
     // The other member's blank is only checked when it is built, with its own inputs.

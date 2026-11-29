@@ -24,6 +24,15 @@ pub fn fit_points(teeth: u32) -> usize {
     }
 }
 
+/// The fewest points a smooth flank is drawn through: a cubic curve takes four.
+pub const LEAST_FIT_POINTS: usize = 4;
+
+/// Points for one flank of a gear of `teeth` teeth drawn with at most `flank_points` a flank (the
+/// gear's own setting): [`fit_points`], fewer when the gear asks for fewer, as a preview does.
+pub fn drawn_points(teeth: u32, flank_points: u32) -> usize {
+    fit_points(teeth).min((flank_points as usize).max(LEAST_FIT_POINTS))
+}
+
 /// How far above the base circle an involute's curve starts, as a fraction of the way to the tip.
 /// On the base circle the involute's radius of curvature is zero, which SolidCraft's checks refuse
 /// as a cusp once the face is cut; the short way down to the root is drawn straight instead.
@@ -75,8 +84,8 @@ pub struct Relief {
 
 /// The side of an involute tooth for `c`, with pressure angle `alpha` (radians) and half the
 /// tooth's angular thickness at the pitch circle `half_pitch`. `fillet` rounds the root with an
-/// arc of that radius.
-pub fn involute_side(c: &Circles, alpha: f64, half_pitch: f64, relief: Option<Relief>, fillet: Option<f64>, teeth: u32) -> Result<Tooth, Refusal> {
+/// arc of that radius. The flank's curve is drawn through `points` points.
+pub fn involute_side(c: &Circles, alpha: f64, half_pitch: f64, relief: Option<Relief>, fillet: Option<f64>, teeth: u32, points: usize) -> Result<Tooth, Refusal> {
     let psi_base = half_pitch + inv(alpha);
     let relief = relief.filter(|r| r.amount > 0.0).map(|r| Relief { from: r.from.max(c.root.max(c.base)).min(c.tip), ..r });
     let psi = |r: f64| {
@@ -100,7 +109,7 @@ pub fn involute_side(c: &Circles, alpha: f64, half_pitch: f64, relief: Option<Re
     // The radii the curve is drawn through from `from` up, split where the relief starts.
     let curve = |from: f64| -> Vec<Piece> {
         let run = |a: f64, b: f64, n: usize| Piece::Fit((0..n).map(|i| at(a + (b - a) * i as f64 / (n - 1) as f64)).collect());
-        let n = fit_points(teeth);
+        let n = points.max(LEAST_FIT_POINTS);
         match relief {
             // A relief that starts within a hundredth of the flank's length of either end is
             // one curve with it: two would meet in a sliver.
@@ -216,7 +225,8 @@ impl SpurGear {
             let fraction = if self.mods.relief_length > 0.0 { self.mods.relief_length } else { 0.5 };
             Relief { amount: self.mods.tip_relief, from: c.tip - fraction * (c.tip - c.pitch) }
         });
-        let side = |fillet: Option<f64>| involute_side(&c, self.transverse_pressure_angle(), half_pitch, relief, fillet, self.teeth);
+        let points = drawn_points(self.teeth, self.flank_points);
+        let side = |fillet: Option<f64>| involute_side(&c, self.transverse_pressure_angle(), half_pitch, relief, fillet, self.teeth, points);
         let asked = self.mods.root_fillet * self.module;
         if asked <= 0.0 {
             return side(None);
@@ -256,7 +266,7 @@ impl InternalGear {
         let c = self.circles();
         let spaces = Circles { pitch: c.pitch, base: c.base, tip: c.root, root: c.tip };
         let half_space = (PI * self.module / 2.0 + self.backlash) / (2.0 * c.pitch);
-        let tooth = involute_side(&spaces, self.pressure_angle.to_radians(), half_space, None, None, self.teeth)
+        let tooth = involute_side(&spaces, self.pressure_angle.to_radians(), half_space, None, None, self.teeth, drawn_points(self.teeth, self.flank_points))
             .map_err(|_| ("teeth", "the tooth spaces close at the root; use a smaller pressure angle".to_string()))?;
         gear_outline(self.teeth, &tooth, rotation + PI / f64::from(self.teeth)).map_err(|(_, r)| ("teeth", format!("the ring's teeth do not fit: {r}")))
     }
@@ -387,6 +397,19 @@ mod tests {
     }
 
     #[test]
+    fn a_gear_that_asks_for_fewer_points_draws_its_flanks_through_fewer() {
+        // Its own setting caps the points, down to the four a cubic curve takes.
+        assert_eq!([drawn_points(20, 8), drawn_points(20, 5), drawn_points(20, 2), drawn_points(150, 40)], [7, 5, 4, 4]);
+        let fit_lengths = |g: &SpurGear| g.outline(0.0).unwrap().iter().filter_map(|p| if let Piece::Fit(pts) = p { Some(pts.len()) } else { None }).collect::<Vec<_>>();
+        assert!(fit_lengths(&spur(20)).iter().all(|n| *n == 7));
+        let light = SpurGear { flank_points: 4, ..spur(20) };
+        assert!(fit_lengths(&light).iter().all(|n| *n == 4));
+        // The same teeth, a little less exactly.
+        let (fine, coarse) = (enclosed_area(&spur(20).outline(0.0).unwrap(), 0.002), enclosed_area(&light.outline(0.0).unwrap(), 0.002));
+        assert!(((fine - coarse) / fine).abs() < 1e-3, "{fine} {coarse}");
+    }
+
+    #[test]
     fn modifications_shape_the_side() {
         // A root fillet is one arc, tangent to the root circle: it leaves it further round than
         // the sharp corner did.
@@ -425,7 +448,7 @@ mod tests {
             if t.fillet > 0.0 && t.fillet < 1.2 {
                 let c = g.circles();
                 let half = (PI * g.module / 2.0) / (2.0 * c.pitch);
-                assert!(involute_side(&c, g.transverse_pressure_angle(), half, None, Some(t.fillet + 0.01), z).is_err(), "z{z}");
+                assert!(involute_side(&c, g.transverse_pressure_angle(), half, None, Some(t.fillet + 0.01), z, fit_points(z)).is_err(), "z{z}");
             }
         }
         assert_eq!(SpurGear { mods: Mods { root_fillet: 0.3, ..Mods::default() }, ..spur(20) }.tooth().unwrap().fillet, 0.6);

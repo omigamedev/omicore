@@ -595,6 +595,53 @@ def belt_picture(key, title):
     return card(body, title)
 
 
+# ---- tooth sizes ---------------------------------------------------------------------------------
+
+# The modules the Tooth size choice's options give (entries/mod.rs, TOOTH_SIZES): diametral pitches
+# P (module 25.4 / P) and Tamiya's module 0.6. The Module option's teeth are drawn larger, as any
+# module's, and measured in modules.
+TOOTH_SIZES = {"32p": 25.4 / 32, "48p": 25.4 / 48, "64p": 25.4 / 64, "tamiya": 0.6}
+TOOTH_SCALE = 44.0          # pixels a millimetre: one scale for every sized option
+GENERIC_MODULE = 1.05       # the Module option's teeth, in that scale
+
+
+def tooth_size_picture(key, title):
+    """A rack's teeth at the size an option gives them, every sized option at one scale, with a
+    millimetre beside them; the circular pitch, π × module, from one tooth to the next."""
+    m = TOOTH_SIZES.get(key, GENERIC_MODULE)
+    s = TOOTH_SCALE
+    p = math.pi * m
+    tan_a = math.tan(math.radians(20))
+    tip, root = p / 4 - m * tan_a, p / 4 + 1.25 * m * tan_a    # half a tooth at its tip and its root
+    base = 236.0                                                # the pitch line on the card
+    to = lambda pts: [(256 + s * x, base - s * y) for x, y in pts]  # noqa: E731
+    span = 256 / s + p
+    profile = []
+    k = -math.ceil(span / p)
+    while k * p - root < span:
+        c = k * p
+        profile += [(c - root, -1.25 * m), (c - tip, m), (c + tip, m), (c + root, -1.25 * m)]
+        k += 1
+    rack = [(-30, H + 30)] + to(profile) + [(W + 30, H + 30)]
+    body = [poly(rack, fill=BLUE[0])]
+    # The pitch line, where a gear's pitch circle rolls.
+    body.append(poly([(0, base), (W, base)], stroke=BLUE[2], width=THIN, closed=False, extra=' stroke-dasharray="14 9"'))
+    # The circular pitch: from one tooth's middle to the next, over the teeth.
+    top = base - s * m - 46
+    xa, xb = 256.0, 256 + s * p
+    for x in (xa, xb):
+        body.append(poly([(x, base - s * m + 6), (x, top - 14)], stroke=DIM, width=THIN - 1, closed=False))
+    body += dimension((xa, top), (xb, top))
+    label = "π × m" if key not in TOOTH_SIZES else f"{p:.2f} mm"
+    body.append(text(((xa + xb) / 2, top - 18), label, size=38))
+    if key in TOOTH_SIZES:
+        # Two millimetres at the same scale, on the rack.
+        y = H - 52
+        body += dimension((40, y), (40 + 2 * s, y), colour=INK)
+        body.append(text((40 + 2 * s + 14, y + 12), "2 mm", size=30, fill=INK, anchor="start"))
+    return card(body, title)
+
+
 # ---- fits ----------------------------------------------------------------------------------------
 
 def nozzle(c):
@@ -677,6 +724,8 @@ def pictures():
     out.update(scenes({"hypoid-gear": (hypoid_scene("gear"), "The ring gear of a hypoid pair"), "hypoid-pinion": (hypoid_scene("pinion"), "The pinion of a hypoid pair")}))
     for key in BELTS:
         out[f"belt-{key}"] = belt_picture(key, f"{key.upper()} belt on its pulley")
+    for key, title in [("module", "Teeth sized by their module"), ("32p", "32P teeth"), ("48p", "48P teeth"), ("64p", "64P teeth"), ("tamiya", "Tamiya module 0.6 teeth")]:
+        out[f"tooth-{key}"] = tooth_size_picture(key, title)
     for made_by, title in [("print", "Made by 3D printing"), ("exact", "Made by machining"), ("custom", "Custom fit")]:
         out[f"fit-{made_by}"] = fit_picture(made_by, title)
     return out

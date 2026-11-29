@@ -1,10 +1,10 @@
 //! Cycloidal (clock) gears, and the cycloidal drive: a lobed disc in a ring of pins.
 
 use super::cylindrical::MATE_BORE_HELP;
-use super::{disc_fit_fields, entry, place_fields, readme, refuse, round, slab, FACE_WIDTH, MODULE};
-use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, Fit, BORE};
+use super::{bore_reach, disc_fit_fields, entry, on_base, place_fields, readme, refuse, round, slab, Context, FACE_WIDTH, MODULE};
+use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, BORE};
 use crate::gear::{CycloidalDrive, CycloidalGear};
-use crate::model::{Place, Run};
+use crate::model::Place;
 use crate::outline::{reach, Piece};
 use crate::schema::{above, flag, int, num, Entry, Field, Params, When, FAR};
 use crate::{Failure, Host};
@@ -22,9 +22,9 @@ pub fn cycloidal() -> Entry {
     ];
     f.extend(bore_fields(&BORE, "Bore (mm, 0 = none)"));
     f.push(flag("mate", "Build the mating gear too", true).help("Builds the mating gear too, in mesh at the one centre distance cycloidal teeth run at").section("Mating gear"));
-    f.push(num("mate_bore", "Mate's bore (mm, 0 = none)", 0.0, 0.0, FAR).help(MATE_BORE_HELP).when(When::On("mate")));
+    f.push(num("mate_bore", "Mate's bore (mm, 0 = none)", 0.0, 0.0, FAR).help(MATE_BORE_HELP).when(When::NotOff("mate")));
     f.extend(fit_fields(Some("Backlash (mm)")));
-    f.extend(place_fields(Some(Some(When::On("mate")))));
+    f.extend(place_fields(Some(Some(When::NotOff("mate")))));
     entry("cycloidal", "Cycloidal gear", "Cycloidal", false, f)
 }
 
@@ -47,6 +47,16 @@ pub(crate) fn drive_fields() -> Vec<Field> {
 /// The help of the output pins' diameter.
 pub(crate) const OUTPUT_PIN: &str = "The output pins' diameter, in mm; each hole in the disc is the pin plus twice the eccentricity. 3 to 5 is usual";
 
+/// A point of a disc's base between two of its `count` output holes, which lie on a circle of
+/// radius `circle` from +X: on that circle, half a step round. The holes are checked to leave
+/// more than a millimetre between them and to the disc's other edges. None without holes.
+pub(crate) fn between_holes(count: u32, circle: f64) -> Option<[f64; 3]> {
+    (count > 0).then(|| {
+        let a = PI / f64::from(count);
+        [circle * a.cos(), circle * a.sin(), 0.0]
+    })
+}
+
 pub fn drive() -> Entry {
     let holes = || When::NonZero("output_holes");
     let mut f = drive_fields();
@@ -63,12 +73,12 @@ pub fn drive() -> Entry {
     entry("cycloidal-drive", "Cycloidal drive", "Cyclo drive", false, f)
 }
 
-pub fn build(host: &mut dyn Host, entry: &str, p: &Params) -> Result<Value, Failure> {
+pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Result<Value, Failure> {
     if entry == "cycloidal-drive" {
-        return build_drive(host, p);
+        return build_drive(host, p, ctx);
     }
     let module = p.num("module");
-    let fit = Fit::of(p, module);
+    let fit = ctx.fit(p, module);
     let g = CycloidalGear { teeth: p.int("teeth"), mate_teeth: p.int("mate_teeth"), module, backlash: fit.backlash, flank_points: 8 };
     let outline = g.outline(0.0).map_err(refuse)?;
     let thickness = p.num("thickness");
@@ -89,12 +99,13 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params) -> Result<Value, Fail
     let mate_stem = format!("Cycloidal gear z{} m{}", m.teeth, module);
     let mate_stem = if mate_stem == stem { format!("{mate_stem} mate") } else { mate_stem };
     let stems = if both { vec![stem.clone(), mate_stem.clone()] } else { vec![stem.clone()] };
-    let mut run = Run::start(host, &stems, p.choice("plane"))?;
+    let mut run = ctx.start(host, &stems, p)?;
     run.progress(0.1, "gear");
     let (first, name) = run.part(&stem)?;
     let mut pieces = outline;
     pieces.extend(bore.outline([0.0, 0.0], 0.0));
     slab(&mut run, &name, &pieces, thickness)?;
+    run.print_face(on_base(bore_reach(&bore), g.root_radius()))?;
     let mut bodies = vec![run.body()];
     let centre = g.pitch_radius() + m.pitch_radius();
     if let Some(mut pieces) = mate_outline {
@@ -102,6 +113,7 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params) -> Result<Value, Fail
         let (second, name) = run.part(&mate_stem)?;
         pieces.extend(mate_bore.outline([0.0, 0.0], 0.0));
         slab(&mut run, &name, &pieces, thickness)?;
+        run.print_face(on_base(bore_reach(&mate_bore), m.root_radius()))?;
         bodies.push(run.body());
         run.place(second, Place::about_z(PI - PI / f64::from(m.teeth)).then(&Place::shift([centre, 0.0, 0.0])));
         if p.flag("joints") {
@@ -134,8 +146,8 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params) -> Result<Value, Fail
     Ok(out)
 }
 
-fn build_drive(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
-    let fit = Fit::of(p, 1.0);
+fn build_drive(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Failure> {
+    let fit = ctx.fit(p, 1.0);
     let d = CycloidalDrive { pins: p.int("pins"), pin_circle: p.num("pin_circle_diameter") / 2.0, pin_radius: p.num("pin_diameter") / 2.0, eccentricity: p.num("eccentricity"), lobe_points: 60 };
     d.validate().map_err(refuse)?;
     let e = d.eccentricity;
@@ -169,7 +181,7 @@ fn build_drive(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     }
     let tag = format!("{} pins", d.pins);
     let (disc_stem, housing_stem) = (format!("Cycloid disc {tag}"), format!("Pin housing {tag}"));
-    let mut run = Run::start(host, &[disc_stem.clone(), housing_stem.clone()], p.choice("plane"))?;
+    let mut run = ctx.start(host, &[disc_stem.clone(), housing_stem.clone()], p)?;
     run.progress(0.1, "disc");
     // The disc is drawn about its own centre, and sits where it does with the eccentric pointing
     // along +X.
@@ -182,6 +194,7 @@ fn build_drive(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     }));
     let disc_reach = reach(&pieces);
     slab(&mut run, &name, &pieces, thickness)?;
+    run.print_face(between_holes(holes, out_circle).unwrap_or_else(|| on_base(bore_reach(&bore), inner)))?;
     let disc_body = run.body();
     run.place(disc_index, Place::shift([e, 0.0, 0.0]));
     run.progress(0.6, "housing");
@@ -190,6 +203,7 @@ fn build_drive(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let mut pieces = vec![Piece::Circle { c: [0.0, 0.0], r: outer }];
     pieces.extend(housing);
     slab(&mut run, &name, &pieces, thickness)?;
+    run.print_face(on_base(d.wall_radius(fit.backlash), outer))?;
     let housing_body = run.body();
     let output = if holes > 0 {
         json!({"holes": holes, "hole_diameter_mm": hole_d, "pin_diameter_mm": out_pin, "circle_diameter_mm": 2.0 * out_circle,

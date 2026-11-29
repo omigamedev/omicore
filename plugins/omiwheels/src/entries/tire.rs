@@ -159,7 +159,7 @@ pub(crate) fn stems(tp: &TirePlan) -> (String, String) {
 
 /// Builds the tire, and its printed insert, in `run`: the tire's frame at `base` along the set's
 /// axis. Returns the tire's part, the insert's, their bodies and what the reply says of them.
-pub(crate) fn build_parts(run: &mut Run, tp: &TirePlan, ctx: &Ctx, tire_stem: &str, insert_stem: &str, base: f64) -> Result<(usize, Option<usize>, Vec<String>, Value), Failure> {
+pub(crate) fn build_parts(run: &mut Run, tp: &TirePlan, tire_stem: &str, insert_stem: &str, base: f64) -> Result<(usize, Option<usize>, Vec<String>, Value), Failure> {
     let shape = &tp.shape;
     let (tire, name) = run.part(tire_stem)?;
     let s = run.sketch(&Sketch::of(format!("{name} section"), Plane::Axial, &[closed(&tidy(&tp.section.outline))]))?;
@@ -176,11 +176,9 @@ pub(crate) fn build_parts(run: &mut Run, tp: &TirePlan, ctx: &Ctx, tire_stem: &s
         let axis = run.axis();
         run.feature("solid.pattern.circular", json!({"features": [feature], "axis": axis, "count": tp.count, "name": format!("{feature} round")}))?;
     }
-    if !ctx.preview {
-        // On its outer side, the sidewall's middle.
-        let inner = tp.section.outline[0][0];
-        run.print_face([round((inner + shape.band - shape.shoulder) / 2.0), 0.0, 0.0])?;
-    }
+    // On its outer side, the sidewall's middle.
+    let inner = tp.section.outline[0][0];
+    run.print_face([round((inner + shape.band - shape.shoulder) / 2.0), 0.0, 0.0])?;
     let mut bodies = vec![run.body()];
     run.place(tire, Place::shift([0.0, 0.0, base]));
     let mut out = json!({
@@ -208,9 +206,7 @@ pub(crate) fn build_parts(run: &mut Run, tp: &TirePlan, ctx: &Ctx, tire_stem: &s
             let (insert, iname) = run.part(insert_stem)?;
             let s = run.sketch(&Sketch::of(format!("{iname} section"), Plane::Axial, &[closed(&tidy(&own))]))?;
             run.feature("solid.revolve", json!({"sketch": s, "axis": "y", "operation": "new", "name": iname, "body_name": iname}))?;
-            if !ctx.preview {
-                run.print_face([round((own[0][0] + own[1][0]) / 2.0), 0.0, 0.0])?;
-            }
+            run.print_face([round((own[0][0] + own[1][0]) / 2.0), 0.0, 0.0])?;
             bodies.push(run.body());
             run.place(insert, Place::shift([0.0, 0.0, base + z0]));
             insert_part = Some(insert);
@@ -239,9 +235,9 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     if matches!(tp.insert, Insert::Printed(_)) {
         stems.push(insert_stem.clone());
     }
-    let mut run = Run::start(host, &stems, p.choice("plane"))?;
+    let mut run = Run::start(host, &stems, p.choice("plane"))?.previewing(ctx.preview);
     run.progress(0.1, "tire");
-    let (tire, insert, bodies, mut out) = build_parts(&mut run, &tp, ctx, &tire_stem, &insert_stem, 0.0)?;
+    let (tire, insert, bodies, mut out) = build_parts(&mut run, &tp, &tire_stem, &insert_stem, 0.0)?;
     if let (Some(insert), true, false) = (insert, p.flag("joints"), ctx.preview) {
         run.fixed_on(insert, tire);
     }

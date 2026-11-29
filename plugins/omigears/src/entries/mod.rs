@@ -9,10 +9,11 @@ pub mod rack;
 pub mod ring;
 pub mod worm;
 
-use crate::bore::{fit_fields, Bore, Hub};
-use crate::model::Run;
+use crate::bore::{fit_fields, Bore, Fit, Hub};
+use crate::model::{Run, V3};
 use crate::outline::Piece;
 use crate::schema::{choice, flag, int, num, opt, Entry, Field, Opt, Params, When};
+use crate::settings::{self, Printer};
 use crate::sketch::{Plane, Sketch};
 use crate::{Failure, Host};
 use serde_json::{json, Value};
@@ -64,21 +65,72 @@ pub fn check(entry: &str, values: &Value) -> Result<(), Failure> {
     Params::check(&declared, values).map(|_| ())
 }
 
-/// Builds what `entry` makes from its inputs. Every input is checked before the first command, so
-/// a refused input leaves the design as it was.
+/// Builds what `entry` makes from its inputs. Every input is checked before the first command that
+/// changes the design, so a refused input leaves it as it was: only the run's [`Context`] is read
+/// first.
 pub fn build(host: &mut dyn Host, entry: &str, values: &Value) -> Result<Value, Failure> {
     let declared = find(entry).ok_or_else(|| Failure::Input("entry", "unknown entry".into()))?;
     let p = Params::check(&declared, values)?;
+    let ctx = Context::read(host, &p)?;
     match entry {
-        "spur" | "helical" | "herringbone" | "worm-wheel" => cylindrical::build(host, entry, &p),
-        "internal" | "planetary" => ring::build(host, entry, &p),
-        "rack" => rack::build(host, &p),
-        "bevel" | "hypoid" => cone::build(host, entry, &p),
-        "worm" => worm::build(host, &p),
-        "cycloidal" | "cycloidal-drive" => cycloid::build(host, entry, &p),
-        "pulley" | "sprocket" | "ratchet" | "geneva" => mech::build(host, entry, &p),
-        "planetary-gearbox" | "gear-train" | "cycloidal-reducer" => gearbox::build(host, entry, &p),
+        "spur" | "helical" | "herringbone" | "worm-wheel" => cylindrical::build(host, entry, &p, &ctx),
+        "internal" | "planetary" => ring::build(host, entry, &p, &ctx),
+        "rack" => rack::build(host, &p, &ctx),
+        "bevel" | "hypoid" => cone::build(host, entry, &p, &ctx),
+        "worm" => worm::build(host, &p, &ctx),
+        "cycloidal" | "cycloidal-drive" => cycloid::build(host, entry, &p, &ctx),
+        "pulley" | "sprocket" | "ratchet" | "geneva" => mech::build(host, entry, &p, &ctx),
+        "planetary-gearbox" | "gear-train" | "cycloidal-reducer" => gearbox::build(host, entry, &p, &ctx),
         _ => Err(Failure::Input("entry", "unknown entry".into())),
+    }
+}
+
+/// The commands a run reads before it builds: they change nothing, so a refusal after them still
+/// leaves the design as it was.
+pub const READS: [&str; 2] = ["plugin.preview", "parameters.list"];
+
+/// What a run knows besides its inputs: whether it is a form's preview, and the printer.
+pub struct Context {
+    /// A form's live preview (`plugin.preview`): the slow gears are built lighter, and no part's
+    /// print face is marked. A run whose result is kept builds everything.
+    pub preview: bool,
+    /// The printer profile, from the design's parameters when the part is printed (the defaults,
+    /// unused, otherwise).
+    pub printer: Printer,
+}
+
+impl Context {
+    /// Asks the design whether this run is a preview, and, for a printed part, reads the printer
+    /// profile: one `parameters.list`.
+    fn read(host: &mut dyn Host, p: &Params) -> Result<Context, Failure> {
+        let preview = host.run("plugin.preview", json!({}))?.get("preview").and_then(Value::as_bool).unwrap_or(false);
+        let printer = if Fit::printed(p) { settings::read(host)?.printer } else { Printer::default() };
+        Ok(Context { preview, printer })
+    }
+
+    /// The fit the inputs ask for: a printed bore's clearance is the printer's hole compensation.
+    pub fn fit(&self, p: &Params, module: f64) -> Fit {
+        Fit::of(p, module, &self.printer)
+    }
+
+    /// Starts the run that makes the parts `stems`, on the plane the inputs give.
+    pub fn start<'h>(&self, host: &'h mut dyn Host, stems: &[String], p: &Params) -> Result<Run<'h>, Failure> {
+        Ok(Run::start(host, stems, p.choice("plane"))?.previewing(self.preview))
+    }
+}
+
+/// A point on the flat base (z = 0) of a part turned about its axis, for its print face: on +X,
+/// midway between a hole of radius `inner` (0: none) and the solid's edge at radius `outer`.
+pub(crate) fn on_base(inner: f64, outer: f64) -> V3 {
+    [(inner + outer) / 2.0, 0.0, 0.0]
+}
+
+/// How far a bore reaches from the part's axis: 0 for none.
+pub(crate) fn bore_reach(bore: &Bore) -> f64 {
+    if bore.is_some() {
+        bore.reach()
+    } else {
+        0.0
     }
 }
 
@@ -169,18 +221,62 @@ pub(crate) const PRESSURE_ANGLE: &str = "The flanks' slope in degrees: 20 is sta
 /// The help of a gear's face width.
 pub(crate) const FACE_WIDTH: &str = "The gear's width along its axis, in mm; a mate has the same. 6 to 12 × module is usual";
 
-/// Teeth, module and pressure angle: what every involute gear starts with.
+/// Teeth, their size and pressure angle: what every involute gear starts with.
 pub(crate) fn tooth_fields(teeth: u32, normal: bool) -> Vec<Field> {
+    let mut f = vec![int("teeth", "Teeth", teeth, 6, 150).help(TEETH)];
+    f.extend(module_fields(if normal {
+        num("module", "Normal module (mm)", 2.0, 0.1, 50.0)
+            .help("The tooth size in mm, square to the slanted teeth: the pitch diameter is module × teeth / cos(helix angle). Mates have the same. 1.5 to 2 prints best")
+    } else {
+        num("module", "Module (mm)", 2.0, 0.1, 50.0).help(MODULE)
+    }));
+    f.push(num("pressure_angle", if normal { "Normal pressure angle (°)" } else { "Pressure angle (°)" }, 20.0, 10.0, 35.0).help(PRESSURE_ANGLE));
+    f
+}
+
+/// The tooth sizes besides a module typed in mm, as the Tooth size choice offers them: three
+/// diametral pitches P, teeth per inch of pitch diameter (module = 25.4 / P), and Tamiya's module.
+pub(crate) const TOOTH_SIZES: [(&str, f64); 4] = [("32p", 25.4 / 32.0), ("48p", 25.4 / 48.0), ("64p", 25.4 / 64.0), ("tamiya", 0.6)];
+
+/// The Tooth size choice's values that give the module themselves.
+const SIZED: [&str; 4] = ["32p", "48p", "64p", "tamiya"];
+
+/// The Tooth size choice, and `module`, which shows while the choice leaves the size to it.
+pub(crate) fn module_fields(module: Field) -> Vec<Field> {
+    const SIZES: [Opt; 5] = [
+        opt("module", "Module").tip("The module typed below, in mm").image("pictures/tooth-module.png"),
+        opt("32p", "32P (module 0.794)").tip("32 teeth per inch of pitch diameter: coarse RC car gears").image("pictures/tooth-32p.png"),
+        opt("48p", "48P (module 0.529)").tip("48 teeth per inch of pitch diameter: most RC cars' pinions and spurs").image("pictures/tooth-48p.png"),
+        opt("64p", "64P (module 0.397)").tip("64 teeth per inch of pitch diameter: fine RC car gears").image("pictures/tooth-64p.png"),
+        opt("tamiya", "Tamiya module 0.6").tip("The 0.6 module of Tamiya's pinions and spur gears").image("pictures/tooth-tamiya.png"),
+    ];
     vec![
-        int("teeth", "Teeth", teeth, 6, 150).help(TEETH),
-        if normal {
-            num("module", "Normal module (mm)", 2.0, 0.1, 50.0)
-                .help("The tooth size in mm, square to the slanted teeth: the pitch diameter is module × teeth / cos(helix angle). Mates have the same. 1.5 to 2 prints best")
-        } else {
-            num("module", "Module (mm)", 2.0, 0.1, 50.0).help(MODULE)
-        },
-        num("pressure_angle", if normal { "Normal pressure angle (°)" } else { "Pressure angle (°)" }, 20.0, 10.0, 35.0).help(PRESSURE_ANGLE),
+        choice("tooth_size", "Tooth size", "module", &SIZES)
+            .help("How the teeth are sized: by a module in mm, or by a diametral pitch P, teeth per inch of pitch diameter (module = 25.4 / P), as RC cars' gears are. Gears in mesh have the same"),
+        // Shown unless a size is chosen, so that a script that gives the module alone keeps it.
+        module.when(When::NoneOf("tooth_size", &SIZED)),
     ]
+}
+
+/// The module the inputs give: typed, or the one the Tooth size chosen stands for.
+pub(crate) fn module_of(p: &Params) -> f64 {
+    let size = p.choice("tooth_size");
+    TOOTH_SIZES.iter().find(|(key, _)| *key == size).map_or_else(|| p.num("module"), |(_, module)| *module)
+}
+
+/// The diametral pitch the inputs give the teeth as, if any.
+pub(crate) fn diametral_pitch(p: &Params) -> Option<u32> {
+    match p.choice("tooth_size") {
+        "32p" => Some(32),
+        "48p" => Some(48),
+        "64p" => Some(64),
+        _ => None,
+    }
+}
+
+/// The teeth's size in a part's name: the module, `m2`, or the pitch it was given as, `48P`.
+pub(crate) fn size_tag(p: &Params, module: f64) -> String {
+    diametral_pitch(p).map_or_else(|| format!("m{module}"), |dp| format!("{dp}P"))
 }
 
 /// A helical gear's hand, drawn as a helical gear; and a herringbone gear's, the hand of its upper

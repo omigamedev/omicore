@@ -109,6 +109,16 @@ fn an_edit_keeps_the_gear_where_the_user_put_it() {
     // The record keeps the run's own placement, so the next edit finds the user's again.
     let at = &h.storage["records"]["1"]["steps"][3]["at"];
     assert_eq!((at[3].clone(), at[7].clone(), at[11].clone()), (json!(60.0), json!(0.0), json!(0.0)));
+    // Each gear is marked again where it ends, renamed: midway between its axis and its root
+    // circle (17.5 and 37.5), on its bottom face, as the user's placement puts it (to the
+    // micrometre the command is given in).
+    let face = |body: &str| crate::tests::print_points(&h).into_iter().find(|(b, _)| b == body).unwrap_or_else(|| panic!("{body}: {:?}", h.print_faces)).1;
+    let close = |a: [f64; 3], b: [f64; 3]| assert!((0..3).all(|i| (a[i] - b[i]).abs() < 1e-6), "{a:?} is not {b:?}");
+    close(face("Spur gear z20 m2"), user.point([8.75, 0.0, 0.0]));
+    close(face("Spur gear z40 m2"), place_of(&h.placement(6).unwrap()).point([18.75, 0.0, 0.0]));
+    assert!(h.print_faces.iter().all(|(b, _, _)| b != "Spur gear z30 m2"), "the mate's mark went with its old name");
+    // The planner's reads are the run's: the design is asked once.
+    assert_eq!((h.args("plugin.preview").len(), h.args("parameters.list").len()), (1, 0), "machined: no profile");
     h.forget_calls();
     run(&mut h, "spur", json!({"mate_teeth": 30, "op": "1"}));
     near(place_of(&h.placement(6).unwrap()).at, [0.0, 50.0, 100.0]);
@@ -209,6 +219,8 @@ fn the_history_marker_ends_where_it_was() {
     let out = run(&mut h, "spur", json!({"teeth": 36, "op": "1"}));
     assert_eq!((h.marker, out["edited"].clone()), (Some(0), json!("in place")));
     assert!(h.args("timeline.roll_to_end").is_empty() && h.args("body.rename").is_empty());
+    // Nor is it there to mark: it keeps the print face it had.
+    assert!(h.args("body.print_face").is_empty() && out.get("warnings").is_none_or(|w| w == &json!([])), "{out}");
     assert_eq!(h.features()[..4], ["Spur gear z36 m2 profile", "Spur gear z36 m2", "Spur gear z36 m2 hub profile", "Spur gear z36 m2 hub"]);
     assert_eq!(h.timeline[1].body.as_deref(), Some("Spur gear z30 m2"));
     assert_eq!(h.timeline[3].args["targets"], json!(["Spur gear z30 m2"]));

@@ -1,8 +1,15 @@
 {
   "entry": "spur",
-  "description": "Defaults: 20 teeth, module 2, drawn for printing",
+  "description": "Defaults: 20 teeth, module 2, drawn for printing, laid on its bottom face",
   "params": {},
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Spur gear z20 m2"
+        ]
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {

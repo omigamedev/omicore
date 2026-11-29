@@ -3,6 +3,13 @@
   "description": "Defaults: 20 teeth, 20 degree helix, right hand",
   "params": {},
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Helical gear z20 m2 RH20"
+        ]
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {

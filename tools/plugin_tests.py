@@ -196,10 +196,11 @@ class PluginTests:
 
     def write(self, designs, cases, only=()):
         """Writes the designs ({file: steps}) and the cases (Case, or tuples in its order) into the
-        tests folder, or only the cases named in `only`. Writing them all first removes every case
-        file, so a case left out of the list goes too. A case whose entry fails is reported and not
-        written; one that leaves a feature failing, or a reply without the values it expects, stops
-        the run. Closes when done."""
+        tests folder, or only the cases named in `only`, and the designs they start from that are
+        not there yet. Writing them all first removes every case file, so a case left out of the
+        list goes too. A case whose entry fails is reported and not written; one that leaves a
+        feature failing, or a reply without the values it expects, stops the run. Closes when
+        done."""
         try:
             self.tests.mkdir(parents=True, exist_ok=True)
             if not only:
@@ -208,6 +209,12 @@ class PluginTests:
                 for name, steps in designs.items():
                     changed = self.save_design(name, steps)
                     print("design", name, *([] if changed else ["(unchanged)"]))
+            else:
+                wanted = {Case(*fields).design for fields in cases if Case(*fields).name in only}
+                for name, steps in designs.items():
+                    if name in wanted and not (self.tests / name).exists():
+                        self.save_design(name, steps)
+                        print("design", name)
             for c in (Case(*fields) for fields in cases):
                 if only and c.name not in only:
                     continue
