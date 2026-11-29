@@ -507,6 +507,35 @@ fn a_ring_mold_casts_a_tire_drawn_from_its_sizes() {
     assert_eq!(texts(&out["print_faces"]).len(), out["pieces"].as_array().unwrap().len());
 }
 
+/// A body revolved about Z from its section (radius, height), as a closed mesh, 64 steps round.
+fn add_revolved(h: &mut Fake, name: &str, section: &[[f64; 2]]) -> f64 {
+    let m = crate::geom::revolved(section, 64);
+    let volume = m.volume();
+    h.add_mesh(name, 0, m.positions, m.triangles.iter().map(|t| t.map(|i| i as u32)).collect(), Vec::new());
+    volume
+}
+
+#[test]
+fn a_ring_mold_pours_the_tire_and_all_it_fills() {
+    // A tire with a hollow inside, 28 to 40 across and 2 to 28 up, which the casting fills out to
+    // its tread: it casts as the solid ring 28 to 42 across, 30 tall.
+    let section = [[28.0, 0.0], [42.0, 0.0], [42.0, 30.0], [28.0, 30.0], [28.0, 28.0], [40.0, 28.0], [40.0, 2.0], [28.0, 2.0]];
+    let mut h = Fake::default();
+    let tire = add_revolved(&mut h, "Tire", &section);
+    let out = run(&mut h, "ring-mold", json!({"part": body("Tire")})).unwrap();
+    let hollow = std::f64::consts::PI * (40.0f64.powi(2) - 28.0f64.powi(2)) * 26.0;
+    let cast = out["cast_volume_cm3"].as_f64().unwrap() * 1000.0;
+    assert!((cast - (tire + hollow)).abs() < 10.0, "{cast} mm³, not {} + {hollow}", tire);
+    // Cast onto a rim that fits its inside, a plain tube casts as itself: the fill from the hub
+    // out to the tire is the rim's room.
+    let mut h = Fake::default();
+    let tube = add_revolved(&mut h, "Tire", &[[28.0, 0.0], [42.5, 0.0], [42.5, 35.0], [28.0, 35.0]]);
+    add_revolved(&mut h, "Rim", &[[6.0, 0.0], [28.0, 0.0], [28.0, 35.0], [6.0, 35.0]]);
+    let out = run(&mut h, "ring-mold", json!({"part": body("Tire"), "core": "rim", "rim": body("Rim")})).unwrap();
+    let cast = out["cast_volume_cm3"].as_f64().unwrap() * 1000.0;
+    assert!((cast - tube).abs() < 10.0, "{cast} mm³, not {tube}");
+}
+
 #[test]
 fn a_ring_mold_refuses_a_tire_it_cannot_cast() {
     assert_eq!(refused("ring-mold", json!({})), "part");

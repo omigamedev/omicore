@@ -377,8 +377,22 @@ pub fn ring(m: &Mesh, f: &Frame, c: [f64; 2]) -> Option<Ring> {
 /// so one half-plane stands for every angle but where its tread's lugs stand out, which only
 /// adds to the outer wall.
 pub fn outer_wall(m: &Mesh, f: &Frame, c: [f64; 2], zs: &[f64]) -> Vec<Option<f64>> {
-    // The body cut by the plane v = c[1] (through the axis, along u), on the side u > c[0]: each
-    // triangle that crosses it leaves a segment, in (radius, height).
+    let segments = half_section(m, f, c);
+    zs.iter()
+        .map(|&z| {
+            let radii = crossings(&segments, z);
+            match radii.len() {
+                0 => None,
+                1 => Some(0.0),
+                n => Some(radii[n - 2]),
+            }
+        })
+        .collect()
+}
+
+/// The body cut by the plane v = c[1] (through the axis, along u), on the side u > c[0]: each
+/// triangle that crosses it leaves a segment, in (radius, height).
+fn half_section(m: &Mesh, f: &Frame, c: [f64; 2]) -> Vec<([f64; 2], [f64; 2])> {
     let mut segments: Vec<([f64; 2], [f64; 2])> = Vec::new();
     for t in 0..m.triangles.len() {
         let pts = m.corners(t).map(|p| f.local(p));
@@ -396,22 +410,60 @@ pub fn outer_wall(m: &Mesh, f: &Frame, c: [f64; 2], zs: &[f64]) -> Vec<Option<f6
             segments.push((cut[0], cut[1]));
         }
     }
-    zs.iter()
-        .map(|&z| {
-            let mut radii: Vec<f64> = segments
-                .iter()
-                .filter(|(a, b)| (a[1] <= z) != (b[1] <= z))
-                .map(|(a, b)| a[0] + (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]))
-                .filter(|r| *r > 0.0)
-                .collect();
-            radii.sort_by(f64::total_cmp);
-            match radii.len() {
-                0 => None,
-                1 => Some(0.0),
-                n => Some(radii[n - 2]),
+    segments
+}
+
+/// The radii, out from the axis, at which the line at height `z` crosses `segments` (in
+/// (radius, height)), least first.
+fn crossings(segments: &[([f64; 2], [f64; 2])], z: f64) -> Vec<f64> {
+    let mut radii: Vec<f64> = segments
+        .iter()
+        .filter(|(a, b)| (a[1] <= z) != (b[1] <= z))
+        .map(|(a, b)| a[0] + (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]))
+        .filter(|r| *r > 0.0)
+        .collect();
+    radii.sort_by(f64::total_cmp);
+    radii
+}
+
+/// What the fill adds to the casting of the tire `m`, mm³: its section `fill` ([`fill_section`]'s,
+/// in (radius, height) about the axis through `c` along the frame's w) revolved, less the tire's own
+/// material in it (the overlap into its outer wall, and any bead it reaches over) and less what lies
+/// inside radius `from` (a rim's, when the tire is cast onto one). Summed over slices `dz` thick,
+/// each at its middle, the tire's material taken in the half-plane its outer wall is.
+pub fn fill_volume(m: &Mesh, f: &Frame, c: [f64; 2], fill: &[[f64; 2]], from: f64, dz: f64) -> f64 {
+    if fill.len() < 3 || dz <= 0.0 {
+        return 0.0;
+    }
+    let edges: Vec<([f64; 2], [f64; 2])> = (0..fill.len()).map(|i| (fill[i], fill[(i + 1) % fill.len()])).collect();
+    let (z0, z1) = fill.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p[1]), b.max(p[1])));
+    let tire = half_section(m, f, c);
+    // The stretches along the line at height z: pairs of crossings, from the axis when it starts in
+    // material.
+    let stretches = |radii: Vec<f64>| -> Vec<(f64, f64)> {
+        let mut r = radii;
+        if r.len() % 2 == 1 {
+            r.insert(0, 0.0);
+        }
+        r.chunks(2).map(|p| (p[0], p[1])).collect()
+    };
+    let ring = |a: f64, b: f64| if b > a { std::f64::consts::PI * (b * b - a * a) } else { 0.0 };
+    let n = ((z1 - z0) / dz).ceil().max(1.0) as usize;
+    let dz = (z1 - z0) / n as f64;
+    let mut volume = 0.0;
+    for k in 0..n {
+        let z = z0 + dz * (k as f64 + 0.5);
+        let solid = stretches(crossings(&tire, z));
+        for (a, b) in stretches(crossings(&edges, z)) {
+            let a = a.max(from);
+            let mut added = ring(a, b);
+            for &(s, t) in &solid {
+                added -= ring(a.max(s), b.min(t));
             }
-        })
-        .collect()
+            volume += added.max(0.0) * dz;
+        }
+    }
+    volume
 }
 
 /// A solid of revolution about Z through the origin, as a mesh: its section (radius, height),
@@ -727,5 +779,24 @@ mod tests {
         let solid = revolved(&[[28.0, 0.0], [42.0, 0.0], [42.0, 30.0], [28.0, 30.0]], 48);
         let walls = outer_wall(&solid, &f, [0.0, 0.0], &zs);
         assert!(fill_section(28.0, 0.0, step, &walls, 0.3).is_empty());
+    }
+
+    #[test]
+    fn a_fill_adds_the_hollow_and_not_the_tire_it_overlaps() {
+        // The C section's hollow is 28 to 40 across and 2 to 28 up: pi (40² - 28²) 26 = 66 652 mm³.
+        // The fill reaches 0.3 into the tread and a step into each bead, which are the tire's own.
+        let section = [[28.0, 0.0], [42.0, 0.0], [42.0, 30.0], [28.0, 30.0], [28.0, 28.0], [40.0, 28.0], [40.0, 2.0], [28.0, 2.0]];
+        let m = revolved(&section, 48);
+        let f = Frame::Z;
+        let step = 0.25;
+        let zs: Vec<f64> = (0..=120).map(|k| k as f64 * step).collect();
+        let fill = fill_section(28.0, 0.0, step, &outer_wall(&m, &f, [0.0, 0.0], &zs), 0.3);
+        let hollow = PI * (40.0f64.powi(2) - 28.0f64.powi(2)) * 26.0;
+        let added = fill_volume(&m, &f, [0.0, 0.0], &fill, 28.0, step / 4.0);
+        assert!((added - hollow).abs() < 1e-6 * hollow, "{added} against {hollow}");
+        // From a rim standing to 34 across, only the hollow outside it.
+        let added = fill_volume(&m, &f, [0.0, 0.0], &fill, 34.0, step / 4.0);
+        assert!((added - PI * (40.0f64.powi(2) - 34.0f64.powi(2)) * 26.0).abs() < 1e-3, "{added}");
+        assert_eq!(fill_volume(&m, &f, [0.0, 0.0], &[], 28.0, step / 4.0), 0.0);
     }
 }

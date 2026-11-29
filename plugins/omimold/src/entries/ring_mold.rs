@@ -13,7 +13,7 @@
 //! tread's ribs and lugs on their walls; the core on its end.
 
 use super::{casting, custom_fields, form, mix_reply, note, picked_body, readme, round, round2, short, Ctx, Fit};
-use crate::geom::{air_traps, fill_section, outer_wall, revolved, ring, round_axis, tread_band, Frame};
+use crate::geom::{air_traps, fill_section, fill_volume, outer_wall, revolved, ring, round_axis, tread_band, Frame};
 use crate::materials::{self, Casting, Surface};
 use omicore::kit;
 use omicore::mesh::{add, scale, sub, Mesh};
@@ -275,8 +275,10 @@ pub struct Plan {
     pub vent_d: f64,
     /// The pour cup: its radius at the top and its depth.
     pub funnel: Option<(f64, f64)>,
-    /// The section the casting fills inside the tire, (radius, height).
+    /// The section the casting fills inside the tire, (radius, height), and what it adds to the
+    /// tire's own volume, mm³: all of it but where it overlaps the tire, or a rim cast in.
     pub fill: Vec<P>,
+    pub fill_volume: f64,
     pub warnings: Vec<String>,
 }
 
@@ -399,6 +401,10 @@ pub fn plan(a: &Asked, m: &Mesh, frame: Frame, ctx: &Ctx, stem: &str) -> Result<
     let zs: Vec<f64> = (0..=n).map(|k| z0 + step * k as f64).collect();
     let walls = outer_wall(m, &frame, [0.0, 0.0], &zs);
     let fill = fill_section(hub, z0, step, &walls, 0.3);
+    // A rim cast onto stands where the tire's inside is: the fill from the hub out to it is the
+    // rim's room, not the casting's.
+    let from = if a.core == Core::Rim { inner } else { hub };
+    let fill_volume = fill_volume(m, &frame, [0.0, 0.0], &fill, from, step / 4.0);
     Ok(Plan {
         frame,
         inner,
@@ -427,6 +433,7 @@ pub fn plan(a: &Asked, m: &Mesh, frame: Frame, ctx: &Ctx, stem: &str) -> Result<
         vent_d: a.vent_d,
         funnel,
         fill,
+        fill_volume,
         warnings,
     })
 }
@@ -705,20 +712,8 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         run.progress(i as f32 / plan.pieces.len() as f32, &piece.stem);
         built.push(build_piece(&mut run, &plan, piece, place, &tire_body, rim.as_deref(), s, centre)?);
     }
-    // The casting: the tire, and what it fills inside, by Pappus's rule for the fill.
-    let fill_volume = {
-        let pts = &plan.fill;
-        let (mut area, mut moment) = (0.0, 0.0);
-        for i in 0..pts.len() {
-            let (p, q) = (pts[i], pts[(i + 1) % pts.len()]);
-            let cross = p[0] * q[1] - q[0] * p[1];
-            area += cross / 2.0;
-            moment += (p[0] + q[0]) * cross / 6.0;
-        }
-        // The fill reaches 0.3 into the tire; most of it is the tire's own.
-        (2.0 * PI * moment.abs()).max(0.0) * if area.abs() > 0.0 { 1.0 } else { 0.0 }
-    };
-    let cast = volume * s.powi(3) + fill_volume * 0.85;
+    // The casting: the tire, and what it fills inside.
+    let cast = volume * s.powi(3) + plan.fill_volume;
     let pour = cast + PI * (plan.gate_d / 2.0).powi(2) * (plan.top - plan.z1) + plan.vents.len() as f64 * PI * (plan.vent_d / 2.0).powi(2) * (plan.top - plan.z1);
     let surface = Surface::printed(&ctx.printer.material);
     let pairing = materials::pair(&a.material, surface);
