@@ -8,7 +8,7 @@ default, takes a tolerance per case (`Case.tolerance`), and notes, as it writes 
 case whose expectations hold for what a sibling makes. None of the cases has been regenerated
 yet: tighten these once the branches regenerating their plugins' cases have landed.
 
-Found at `b25ec84` (batch-2): 60 pairs of cases of one entry with the same body count and total
+Found at `a031805` (batch-2): 60 pairs of cases of one entry with the same body count and total
 volumes within 0.2 % of each other. The pairs with their volumes come from the cases as they are;
 what per-body expectations change was measured by writing the cases of OmiPrint, and those of the
 pairs below of OmiGears, OmiDrive and OmiMold, with the new generator into scratch folders
