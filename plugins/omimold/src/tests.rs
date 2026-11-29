@@ -309,10 +309,11 @@ fn a_mold_refuses_what_it_cannot_make_before_it_builds() {
 fn a_mold_box_holds_silicone_round_the_master_and_says_how_much() {
     let (h, out) = built("mold-box", on_part(json!({})));
     assert_eq!(out["style"], json!("cut"));
-    // 13 mm of silicone round the 40 x 30 x 20 master's sides, over its top and under it.
-    assert_eq!(out["box_inside_mm"], json!([66.0, 56.0, 46.0]));
+    // 13 mm of silicone round the 40 x 30 x 20 master's sides (and the frame's sliding fit, 0.275
+    // each side), over its top and under it.
+    assert_eq!(out["box_inside_mm"], json!([66.55, 56.55, 46.0]));
     let silicone = out["silicone_volume_cm3"].as_f64().unwrap();
-    let boxed = 66.0 * 56.0 * 46.0 - 40.0 * 30.0 * 20.0;
+    let boxed = 66.55 * 56.55 * 46.0 - 40.0 * 30.0 * 20.0;
     // Less the sprue post's and pins' room, no more than a few cm³.
     assert!(silicone < boxed / 1000.0 && silicone > boxed / 1000.0 - 5.0, "{silicone} of {}", boxed / 1000.0);
     assert!(out["mix"].is_object(), "{}", out["mix"]);
@@ -323,6 +324,54 @@ fn a_mold_box_holds_silicone_round_the_master_and_says_how_much() {
     let (h, one) = built("mold-box", on_part(json!({"style": "one", "walls": "laser", "wall_t": 3})));
     assert_eq!(one["style"], json!("one-part"));
     assert!(h.args("solid.finger_joint").len() >= 3, "{:?}", h.names());
+}
+
+/// The box of each closed run of lines the sketch called `name` draws: (x0, y0, x1, y1), the
+/// smallest first. The fake reads each line of a run as a piece of its own; a run is the lines
+/// that meet end to end.
+fn boxes(h: &Fake, name: &str) -> Vec<[f64; 4]> {
+    let mut lines: Vec<[[f64; 2]; 2]> = h
+        .sketch(name)
+        .unwrap_or_else(|| panic!("no sketch `{name}`"))
+        .into_iter()
+        .filter_map(|piece| match piece {
+            omicore::outline::Piece::Line(pts) if pts.len() == 2 => Some([pts[0], pts[1]]),
+            _ => None,
+        })
+        .collect();
+    let same = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-9;
+    let mut out: Vec<[f64; 4]> = Vec::new();
+    while let Some(first) = lines.pop() {
+        let mut run = vec![first];
+        while let Some(i) = lines.iter().position(|l| same(l[0], run.last().unwrap()[1]) || same(l[1], run.last().unwrap()[1])) {
+            let l = lines.remove(i);
+            run.push(if same(l[0], run.last().unwrap()[1]) { l } else { [l[1], l[0]] });
+        }
+        out.push(run.iter().flatten().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]));
+    }
+    out.sort_by(|a, b| ((a[2] - a[0]) * (a[3] - a[1])).total_cmp(&((b[2] - b[0]) * (b[3] - b[1]))));
+    out
+}
+
+#[test]
+fn the_silicone_fills_the_frame_it_is_poured_in() {
+    // The frame stands 13 mm and a sliding fit's room (0.2 + 0.35 on the diameter) from the 40 x 30
+    // x 20 master each side: its inside is the box the silicone fills, the one the reply gives and
+    // the one modelled.
+    let (h, out) = built("mold-box", on_part(json!({})));
+    let inside = boxes(&h, "Part mold box walls frame sketch")[0];
+    let (x, y) = (inside[2] - inside[0], inside[3] - inside[1]);
+    assert!((x - 66.55).abs() < 1e-6 && (y - 56.55).abs() < 1e-6, "{inside:?}");
+    assert_eq!(out["box_inside_mm"], json!([66.55, 56.55, 46.0]));
+    assert_eq!(boxes(&h, "Part silicone sketch"), vec![inside]);
+    // The box less the master and the sprue post it hangs on, Ø8 and 13 tall.
+    let silicone = x * y * 46.0 - 40.0 * 30.0 * 20.0 - std::f64::consts::PI * 16.0 * 13.0;
+    let replied = out["silicone_volume_cm3"].as_f64().unwrap();
+    assert!((replied - silicone / 1000.0).abs() < 0.006, "{replied} cm³, not {}", silicone / 1000.0);
+    // The parting block slides into the frame: the silicone asked for round the master.
+    let (h, _) = built("mold-box", on_part(json!({"style": "two"})));
+    let block = boxes(&h, "Part parting block block sketch")[0];
+    assert!((block[2] - block[0] - 66.0).abs() < 1e-6 && (block[3] - block[1] - 56.0).abs() < 1e-6, "{block:?}");
 }
 
 #[test]

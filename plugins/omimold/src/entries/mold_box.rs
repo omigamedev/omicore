@@ -136,11 +136,14 @@ pub struct Rod {
 /// The box worked out.
 #[derive(Clone, Debug)]
 pub struct Plan {
-    /// The silicone's box: x and y, and its floor and fill line.
+    /// The silicone's box, the frame's inside as it is built: x and y, and its floor and fill line.
     pub x: (f64, f64),
     pub y: (f64, f64),
     pub floor: f64,
     pub fill: f64,
+    /// The room the frame stands round the silicone asked for with, each side: a sliding fit's, so
+    /// the parting block, the silicone asked for round the master, slides into the frame.
+    pub room: f64,
     /// Where a two-part mould parts.
     pub h: Option<f64>,
     /// The sprue and vent posts under the master (cut), or rods over it (two-part).
@@ -168,12 +171,13 @@ fn hemisphere(r: f64) -> f64 {
     2.0 / 3.0 * PI * r * r * r
 }
 
-/// Works the box out round the master's mesh `m`.
-pub fn plan(a: &Asked, m: &Mesh) -> Result<Plan, Failure> {
+/// Works the box out round the master's mesh `m`, its frame standing `room` further out each side
+/// than the silicone asked for round the sides.
+pub fn plan(a: &Asked, m: &Mesh, room: f64) -> Result<Plan, Failure> {
     let (lo, hi) = m.bounds().ok_or_else(|| Failure::Input("part", "has no mesh".into()))?;
     let up = [0.0, 0.0, 1.0];
-    let x = (lo[0] - a.sides, hi[0] + a.sides);
-    let y = (lo[1] - a.sides, hi[1] + a.sides);
+    let x = (lo[0] - a.sides - room, hi[0] + a.sides + room);
+    let y = (lo[1] - a.sides - room, hi[1] + a.sides + room);
     let floor = lo[2] - a.under;
     let fill = hi[2] + a.top;
     let mut warnings = Vec::new();
@@ -244,7 +248,7 @@ pub fn plan(a: &Asked, m: &Mesh) -> Result<Plan, Failure> {
         }
         _ => vec![silicone_volume(x, y, floor, fill, m, &rods)],
     };
-    Ok(Plan { x, y, floor, fill, h, rods, keys, key_r, pours, warnings })
+    Ok(Plan { x, y, floor, fill, room, h, rods, keys, key_r, pours, warnings })
 }
 
 /// How deep the floor's groove is, that the printed frame stands in.
@@ -305,11 +309,12 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let name = picked_body(p, "part")?.ok_or_else(|| Failure::Input("part", "pick the master to pour silicone round".into()))?;
     let ctx = Ctx::read(host, true)?;
     let body = read_body(host, "part", &name)?;
-    let plan = plan(&a, &body.mesh)?;
     let t = a.wall_t;
+    // The frame stands round the silicone asked for with a sliding fit's room, and in the floor's
+    // groove with the same; its inside is the silicone's box.
     let fit = ctx.fit(Fit::Sliding) / 2.0;
-    // The frame stands round the silicone with a sliding fit's room.
-    let (fx, fy) = (grow(plan.x, fit), grow(plan.y, fit));
+    let plan = plan(&a, &body.mesh, fit)?;
+    let (fx, fy) = (plan.x, plan.y);
     let (ox, oy) = (grow(fx, t), grow(fy, t));
     let fb = plan.floor;
     let frame_top = plan.fill + FREEBOARD;
@@ -408,7 +413,8 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     // The two-part style: the parting block, and the rods over the master.
     if let (Style::Two, Some(h)) = (a.style, plan.h) {
         let (_, bname) = run.part(&block_stem)?;
-        let (bx, by) = (grow(plan.x, -0.0), grow(plan.y, -0.0));
+        // The block slides into the frame.
+        let (bx, by) = (grow(plan.x, -plan.room), grow(plan.y, -plan.room));
         let block = slab(&mut run, &bname, "block", &[rect(bx, by)], fb, h, "new", None)?;
         run.feature("solid.combine", json!({"target": block, "tools": [name], "keep_tools": true, "operation": "cut", "name": format!("{bname} master")}))?;
         for (i, k) in plan.keys.iter().enumerate() {
@@ -567,7 +573,7 @@ mod tests {
     #[test]
     fn a_one_part_box_starts_at_the_masters_bottom() {
         let m = cube([0.0, 0.0, 0.0], [20.0, 20.0, 10.0]);
-        let p = plan(&asked(Style::One), &m).unwrap();
+        let p = plan(&asked(Style::One), &m, 0.0).unwrap();
         assert_eq!((p.floor, p.fill), (0.0, 23.0));
         assert!(p.rods.is_empty() && p.warnings.is_empty());
         assert!((p.pours[0] - (46.0 * 46.0 * 23.0 - 4000.0)).abs() < 1e-6);
@@ -577,9 +583,19 @@ mod tests {
     }
 
     #[test]
+    fn the_silicone_fills_the_frame_with_its_room() {
+        // A frame standing 0.275 further out each side than the 13 mm asked for: the silicone is
+        // the box it stands round, and the volume is that box's.
+        let m = cube([0.0, 0.0, 0.0], [20.0, 20.0, 10.0]);
+        let p = plan(&asked(Style::One), &m, 0.275).unwrap();
+        assert_eq!((p.x, p.y, p.room), ((-13.275, 33.275), (-13.275, 33.275), 0.275));
+        assert!((p.pours[0] - (46.55 * 46.55 * 23.0 - 4000.0)).abs() < 1e-6, "{}", p.pours[0]);
+    }
+
+    #[test]
     fn a_cut_box_hangs_the_master_on_its_sprue_and_pins() {
         let m = cube([0.0, 0.0, 0.0], [20.0, 20.0, 10.0]);
-        let p = plan(&asked(Style::Cut), &m).unwrap();
+        let p = plan(&asked(Style::Cut), &m, 0.0).unwrap();
         assert_eq!(p.floor, -13.0);
         assert_eq!(p.rods.len(), 1);
         let r = p.rods[0];
@@ -592,7 +608,7 @@ mod tests {
     fn a_two_part_box_parts_the_master_and_keys_the_halves() {
         let m = cube([0.0, 0.0, 0.0], [20.0, 20.0, 10.0]);
         let a = asked(Style::Two);
-        let p = plan(&a, &m).unwrap();
+        let p = plan(&a, &m, 0.0).unwrap();
         assert_eq!(p.h, Some(5.0));
         assert_eq!(p.keys.len(), 4);
         // The sprue rod rises from the master's top through the first pour.
@@ -613,7 +629,7 @@ mod tests {
         let c = cube([-5.0, -5.0, -5.0], [5.0, 5.0, 5.0]);
         let (s, k) = (std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2);
         let turned = Mesh { positions: c.positions.iter().map(|p| [p[0], k * p[1] - s * p[2], s * p[1] + k * p[2]]).collect(), triangles: c.triangles.clone() };
-        let p = plan(&asked(Style::One), &turned).unwrap();
+        let p = plan(&asked(Style::One), &turned, 0.0).unwrap();
         assert!(p.warnings.iter().any(|w| w.contains("flat on its bottom")), "{:?}", p.warnings);
     }
 }
