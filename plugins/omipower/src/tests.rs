@@ -524,6 +524,8 @@ fn inputs_are_refused_before_anything_is_built() {
         // The screws stay within the motor's drawing.
         ("motor-mount", json!({"screw_length": 10}), "screw_length"),
         ("motor-mount", json!({"motor": "37d", "screw_length": 8}), "screw_length"),
+        // No depth in the drawing: 1.5 × d at most, 4.5 for M3, not the 12 an M3 × 16 would reach.
+        ("motor-mount", json!({"motor": "2212", "thickness": 4, "screw_length": 16}), "screw_length"),
         ("motor-mount", json!({"motor": "130"}), "style"),
         ("motor-mount", json!({"motor": "tt", "style": "bracket"}), "style"),
         ("motor-mount", json!({"motor": "2212", "style": "clamp"}), "style"),

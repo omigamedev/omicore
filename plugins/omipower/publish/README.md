@@ -145,7 +145,8 @@ bracket. **Keep the vents clear** widens the boss relief to the screws on vented
 
 A screw through a plate `t` thick reaches `length − t` into the motor, which must stay within the
 drawing's usable screw length: a 3 mm plate on an RS-540 takes M3 × 8 at most, and a 4 mm plate on
-a Pololu 37D M3 × 6 (its holes are only 3 deep, and deeper would reach its gears). Give the screws
+a Pololu 37D M3 × 6 (its holes are only 3 deep, and deeper would reach its gears). Where the
+drawing gives no depth, a screw may reach 1.5 × its diameter in (4.5 mm for M3). Give the screws
 you have and a screw that reaches too far is refused, naming the longest that fits; leave it at 0
 and the reply names the longest sold that fits. A screw must also hold by three threads.
 
