@@ -5,7 +5,7 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository = "https://github.com/omigamedev/omiwheels"
-description = "OmiWheels, a SolidCraft plugin: RC wheel rims, TPU tires and hex hubs to 3D print, as components (craft:plugin@0.2.0)"
+description = "OmiWheels, a SolidCraft plugin: RC wheel rims, TPU tires, hex hubs and track systems to 3D print, as components (craft:plugin@0.2.0)"
 publish = false
 
 [lib]

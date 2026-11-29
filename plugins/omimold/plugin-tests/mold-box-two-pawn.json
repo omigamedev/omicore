@@ -1,0 +1,148 @@
+{
+  "entry": "mold-box",
+  "description": "Two-part round a pawn: parted in its base, not at its ball's equator, where the base's top would face up in the printed parting block and lock it",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Pawn"
+      }
+    ],
+    "style": "two"
+  },
+  "design": "pawn.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "parting_mm": 2.0,
+        "print_faces": [
+          "Pawn mold box floor",
+          "Pawn mold box walls",
+          "Pawn parting block",
+          "Pawn pour rods"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 7,
+      "total": {
+        "volume_mm3": 148225.2
+      },
+      "bodies": [
+        {
+          "name": "Pawn",
+          "volume_mm3": 2422.316,
+          "bbox": {
+            "min": [
+              -8.0,
+              -8.0,
+              0.0
+            ],
+            "max": [
+              8.0,
+              8.0,
+              24.0
+            ]
+          }
+        },
+        {
+          "name": "Pawn mold box floor",
+          "volume_mm3": 8551.423,
+          "bbox": {
+            "min": [
+              -27.6704,
+              -27.6704,
+              -16.0
+            ],
+            "max": [
+              27.6704,
+              27.6704,
+              -13.0
+            ]
+          }
+        },
+        {
+          "name": "Pawn mold box walls",
+          "volume_mm3": 23383.55,
+          "bbox": {
+            "min": [
+              -23.6704,
+              -23.6704,
+              -14.2
+            ],
+            "max": [
+              23.6704,
+              23.6704,
+              40.0
+            ]
+          }
+        },
+        {
+          "name": "Pawn parting block",
+          "volume_mm3": 25704.06,
+          "bbox": {
+            "min": [
+              -20.9954,
+              -20.9954,
+              -13.0
+            ],
+            "max": [
+              20.9954,
+              20.9954,
+              2.0
+            ]
+          }
+        },
+        {
+          "name": "Pawn pour rods",
+          "volume_mm3": 767.111,
+          "bbox": {
+            "min": [
+              -4.0,
+              -4.0,
+              23.7
+            ],
+            "max": [
+              4.0,
+              4.0,
+              39.0
+            ]
+          }
+        },
+        {
+          "name": "Pawn silicone top",
+          "volume_mm3": 60940.75,
+          "bbox": {
+            "min": [
+              -21.2704,
+              -21.2704,
+              -1.25
+            ],
+            "max": [
+              21.2704,
+              21.2704,
+              37.0
+            ]
+          }
+        },
+        {
+          "name": "Pawn silicone bottom",
+          "volume_mm3": 26455.97,
+          "bbox": {
+            "min": [
+              -21.2704,
+              -21.2704,
+              -13.0
+            ],
+            "max": [
+              21.2704,
+              21.2704,
+              2.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

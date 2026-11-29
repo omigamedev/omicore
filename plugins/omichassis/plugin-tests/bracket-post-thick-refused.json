@@ -1,0 +1,11 @@
+{
+  "entry": "bracket",
+  "description": "A body post 16 mm across is refused: it would stand over its base's holes 10 mm either side",
+  "params": {
+    "kind": "post",
+    "post_diameter": 16
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

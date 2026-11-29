@@ -129,8 +129,9 @@ bore. OmiGears reads the profile only for a part that is printed: **Machining** 
 don't look at it.
 
 **Print face.** Every part is marked with the flat face it prints on (`body.print_face`): a gear,
-a pulley or a sprocket on its base, the hub on top; a bevel gear on its back; a rack on its side; a
-worm on an end; a gearbox's carrier on its plate. SolidCraft tints the face; **File > Send to
+a pulley or a sprocket on its base, the hub on top; a bevel gear on its back; a rack on its side;
+each half of a printed worm on its cut, a machined worm on an end; a gearbox's carrier on its
+plate. SolidCraft tints the face; **File > Send to
 Slicer**, and STL and 3MF exports with `lay_on_print_faces`, lay each part on it. The reply lists
 the bodies marked as `print_faces`; a face SolidCraft refuses is one of its `warnings`, and the
 part is made all the same.
@@ -293,6 +294,9 @@ with the sliding fit.
 common cone apex. The teeth are spherical involutes of full depth at the heel, lofted to the apex
 and cut to a turned blank: back cone, front cone and back face. **Face width** and **Back
 thickness** are automatic at 0. A miter pair is 20:20. Each gear prints standing on its back face.
+The back cone of a gear with fewer teeth than its mate would overhang it, leaning 90° less its
+pitch angle (64° on a 15:30 pinion), so a printed one leans 45°: its teeth keep their face and run
+on at the roots behind the heel, where the mate has no teeth.
 
 ![A miter pair of straight bevel gears, 20:20, at 90°](images/bevel.png)
 
@@ -304,8 +308,14 @@ offset: an approximation for models and prints, not a cutting specification.
 `worm` makes a worm of 1 to 6 starts; its pitch diameter is the diameter factor × module.
 **Wheel's teeth** also builds the wheel in mesh, at the standard centre distance, and couples the
 two. `worm-wheel` makes the wheel alone: a helical gear whose helix is the worm's lead. Lead
-angles over 30° are refused: the wheel's teeth would foul the worm's root. The worm prints
-standing on an end, cut flat.
+angles over 30° are refused: the wheel's teeth would foul the worm's root. Both ends of the worm
+are chamfered at 45°, so the thread runs out to a firm edge.
+
+A printed worm is two halves, split along its axis, each printed lying on its cut: standing on an
+end, its thread would face down at 90° less the pressure angle, 70° at 20°. Its bore is a teardrop
+either way up. Where its core has room, a pin hole either side of the bore takes a piece of
+1.75 mm filament; the reply's `printed` section says how long to cut them. Push them into one
+half, glue the cut faces and press the other half on. A machined worm is one piece.
 
 ![A worm and its 30-tooth wheel, in mesh](images/worm.png)
 
@@ -372,6 +382,8 @@ driving the eccentric shows the motion. One disc is not balanced: keep the speed
 The outside diameter is the pitch diameter less the belt's pitch-line allowance, so a GT2
 20-tooth pulley is 12.22 mm. **Flanges** can be on both sides, below only, or left out (the face
 is then wider). The upper flange rises at 45° from the pulley, so it prints without support. A
+fine belt's grooves leave the pulley's teeth thin (GT2 2 mm and MXL, under one printed line of a
+0.4 mm nozzle): the reply says so, and a finer nozzle prints them solid. A
 pulley has up to 150 teeth; above 72 its teeth's corners are drawn sharp, which keeps a large
 pulley quick to build and is finer than a printer rounds them anyway.
 
@@ -385,7 +397,10 @@ and width. The thickness is automatic: 0.93 of the chain's inner width.
 the tooth space, one side on a tooth's steep face and the other along the back of the tooth
 behind, which lifts it as the wheel turns. Its pivot lies on the tangent at the tooth, so the
 load passes through the pivot; a printed pawl turns on it with the sliding fit. The pawl needs a
-spring, or its weight, to stay in the teeth.
+spring, or its weight, to stay in the teeth. The more and smaller the teeth, the longer the arm
+that clears them, and the thinner the tip's heel along the tooth behind: the reply gives it as
+`pawl.tip_mm` and says when it is thinner than two printed lines; teeth that leave no room for
+the pawl at all are refused.
 
 `geneva` makes a Geneva drive of 3 to 24 slots: each turn of the driver moves the wheel one
 step and holds it still for the rest of the turn. The driver's pin enters each slot square to it,
@@ -407,6 +422,8 @@ ratio, so the two joints are not coupled.
   form (0.2 mm to start), not from the profile.
 - Five or more walls and 35 % infill or more make teeth that last.
 - Herringbone gears print without support and stay in line by themselves.
+- Every part prints without support, standing on its print face, as OmiPrint's **Print check**
+  finds; `tools/print_audit.py` in [omicore](https://github.com/omigamedev/omicore) checks them all.
 - Turn on your slicer's elephant-foot compensation (0.15 to 0.2 mm): a flared first layer makes a
   gear too wide at its bottom face.
 - Grease printed gears, and keep PLA below about 55 °C.

@@ -61,6 +61,25 @@ def bridge():
     ]
 
 
+def pawn():
+    """A pawn: a ball on a neck on a base. Widest at the ball's equator, where the base's top would
+    face up in a two-part box's parting block and lock it; it parts in the base instead."""
+    return [
+        cmd("solid.cylinder", radius=8, height=3, base=[0, 0, 0], body_name="Pawn", name="Pawn base"),
+        cmd("solid.cylinder", radius=4, height=10, base=[0, 0, 2], operation="join", targets=["Pawn"], name="Pawn neck"),
+        cmd("solid.sphere", radius=7, center=[0, 0, 17], operation="join", targets=["Pawn"], name="Pawn ball"),
+    ]
+
+
+def trophy():
+    """A master on a thin base: a post on a disc 0.8 mm thick, whose top faces up under any
+    parting a two-part box could take."""
+    return [
+        cmd("solid.cylinder", radius=15, height=0.8, base=[0, 0, 0], body_name="Trophy", name="Trophy base"),
+        cmd("solid.cylinder", radius=5, height=20, base=[0, 0, 0.8], operation="join", targets=["Trophy"], name="Trophy post"),
+    ]
+
+
 def tire_and_rim():
     """A plain 85 x 35 tire on a 56 mm seat, round Z, and a rim inside it as tall as the tire with
     a 12 mm bore."""
@@ -78,6 +97,8 @@ designs = {
     "steering-arm-molded.sc": steering_arm() + [mold.entry("mold", {"part": pick(ARM)})],
     "driver.sc": driver(),
     "bridge.sc": bridge(),
+    "pawn.sc": pawn(),
+    "trophy.sc": trophy(),
     "tire.sc": tire_and_rim(),
 }
 
@@ -91,20 +112,27 @@ cases = [
     ("mold-three-pieces-print", "mold", "Three pieces, the bottom split across the arm, laid out to print, for Smooth-Cast 300: the cavity grown 1 %", {"part": pick(ARM), "pieces": "3", "material": "smoothcast300", "layout": "print"}, "steering-arm.sc", {"shrinkage": {"material": "0.01 in/in (1.00 %)", "cavity_scale": 1.010101}, **faces(TOP, f"{BOTTOM} left", f"{BOTTOM} right")}, None),
     ("mold-four-pieces", "mold", "Four pieces, both halves split, keyed across the splits", {"part": pick(ARM), "pieces": "4"}, "steering-arm.sc", faces(f"{TOP} left", f"{TOP} right", f"{BOTTOM} left", f"{BOTTOM} right"), None),
     ("mold-top-fill-rim", "mold", "Filled from the top, a rim round the cavity for a key, one vent at the highest point, held by spring clamps", {"part": pick(ARM), "fill": "top", "key": "rim", "vents": "highest", "clamp": "clamps"}, "steering-arm.sc", faces(TOP, BOTTOM), None),
+    ("mold-rim-bottom-fill", "mold", "A rim round the driver's cavity for a key, filled from the bottom, held by spring clamps: the rim's ridge runs across the sprue's mouth, and the sprue is cut through it", {"part": pick("Driver"), "key": "rim", "clamp": "clamps"}, "driver.sc", faces("Driver mold top", "Driver mold bottom"), None, True),
+    ("mold-top-fill-thin-wall", "mold", "Filled from the top with a 3 mm wall: the pour cup stops a millimetre over the cavity, 2 mm deep, not 5 through the roof", {"part": pick(ARM), "fill": "top", "wall": 3}, "steering-arm.sc", faces(TOP, BOTTOM), None, True),
+    ("mold-four-pieces-top-fill", "mold", "Four pieces round the driver, pulled along X and filled from the top: the sprue drops onto its shoulders beside the split, and it, its cup and the vent on the head are cut in both top pieces", {"part": pick("Driver"), "pieces": "4", "fill": "top"}, "driver.sc", faces(*(f"Driver mold {half} {side}" for half in ("top", "bottom") for side in ("left", "right"))), None, True),
     ("mold-offset-parting", "mold", "The parting moved 1.5 mm up from the widest section, a 0.3 mm cavity clearance for a coat of XTC-3D", {"part": pick(ARM), "parting": "offset", "parting_offset": 1.5, "clearance": 0.3}, "steering-arm.sc", faces(TOP, BOTTOM), None),
     ("mold-pull-x", "mold", "Pulled along X: the halves part through the arm's length", {"part": pick(ARM), "pull": "x"}, "steering-arm.sc", faces(TOP, BOTTOM), None),
     ("mold-refused-rim-three", "mold", "A rim key with three pieces is refused before anything is built", {"part": pick(ARM), "key": "rim", "pieces": "3"}, "steering-arm.sc", None, "invalid_input"),
     ("mold-refused-no-part", "mold", "No part picked is refused", {}, None, None, "invalid_input"),
     ("mold-box", "mold-box", "Defaults round a printed master: one pour, cut open, the master on its sprue post, a printed frame in a printed floor, the silicone modelled", {"part": pick("Driver")}, "driver.sc", faces("Driver mold box floor", "Driver mold box walls"), None, True),
     ("mold-box-pins", "mold-box", "A master on two feet held on its sprue post under one and a vent pin under the other", {"part": pick("Bridge"), "hold": "pins"}, "bridge.sc", faces("Bridge mold box floor", "Bridge mold box walls"), None),
-    ("mold-box-two", "mold-box", "Two-part: a printed parting block with key pits holds the master's lower half, pour rods up from its high points", {"part": pick("Driver"), "style": "two"}, "driver.sc", faces("Driver mold box floor", "Driver mold box walls", "Driver parting block", "Driver pour rods"), None),
+    ("mold-box-two", "mold-box", "Two-part: a printed parting block with key pits holds the master's lower half, its pocket the snug fit round it, pour rods up from its high points", {"part": pick("Driver"), "style": "two"}, "driver.sc", faces("Driver mold box floor", "Driver mold box walls", "Driver parting block", "Driver pour rods"), None),
+    ("mold-box-two-pawn", "mold-box", "Two-part round a pawn: parted in its base, not at its ball's equator, where the base's top would face up in the printed parting block and lock it", {"part": pick("Pawn"), "style": "two"}, "pawn.sc", {"parting_mm": 2.0, **faces("Pawn mold box floor", "Pawn mold box walls", "Pawn parting block", "Pawn pour rods")}, None, True),
+    ("mold-box-refused-two-locked", "mold-box", "Two-part round a master on a thin base, which faces up under any parting: the printed parting block would lock round it, so it is refused before anything is built", {"part": pick("Trophy"), "style": "two"}, "trophy.sc", None, "invalid_input"),
     ("mold-box-one-laser", "mold-box", "One-part, open faced, the walls five finger-jointed plates of 3 mm sheet laid flat for a laser", {"part": pick("Driver"), "style": "one", "walls": "laser", "wall_t": 3}, "driver.sc", None, None),
     ("mold-box-refused-thin-sheet", "mold-box", "Laser plates thinner than 2 mm are refused", {"part": pick("Driver"), "walls": "laser", "wall_t": 1.5}, "driver.sc", None, "invalid_input"),
     ("ring-mold", "ring-mold", "A tire drawn from its sizes, 85 x 35 on a 56 mm seat with three grooves: a core, a base and a lid meeting at the equator", {"source": "numbers"}, None, faces(f"{TIRE} core", f"{TIRE} base", f"{TIRE} lid"), None, True),
     ("ring-mold-sectors-open", "ring-mold", "The tread in three sectors between the base and the lid, opened", {"source": "numbers", "split": "3", "layout": "open"}, None, faces(f"{TIRE} core", f"{TIRE} base", f"{TIRE} sector 1", f"{TIRE} sector 2", f"{TIRE} sector 3", f"{TIRE} lid"), None),
     ("ring-mold-tire", "ring-mold", "Round a tire picked in the design, its core as wide as its beads", {"part": pick("Tire")}, "tire.sc", faces("Tire ring mold core", "Tire ring mold base", "Tire ring mold lid"), None),
     ("ring-mold-rim", "ring-mold", "The rim picked as the core: the tire cast straight onto it", {"part": pick("Tire"), "core": "rim", "rim": pick("Rim")}, "tire.sc", faces("Tire ring mold base", "Tire ring mold lid"), None),
+    ("ring-mold-narrow", "ring-mold", "A slick tire 30 x 5 on a 16 mm seat: its core too short for a pin hole in each end, it takes one hole through, and each pin reaches 2 mm in, a millimetre short of the other", {"source": "numbers", "diameter": 30, "width": 5, "bore": 16, "shoulder": 1, "grooves": 0}, None, faces("Cast tire 30 x 5 ring mold core", "Cast tire 30 x 5 ring mold base", "Cast tire 30 x 5 ring mold lid"), None, True),
     ("ring-mold-refused-bore", "ring-mold", "An inside larger than the outside is refused", {"source": "numbers", "bore": 90}, None, None, "invalid_input"),
+    ("ring-mold-refused-rigid-grooves", "ring-mold", "A grooved tire in rigid Smooth-Cast 300 split at the equator is refused before anything is built: its grooves catch the base and the lid, and sectors would free them", {"source": "numbers", "material": "smoothcast300"}, None, None, "invalid_input"),
     ("mold-check", "mold-check", "The steering arm checked for Smooth-Cast 300 in a printed mold: its square walls want draft, its tops vents; nothing built", {"part": pick(ARM), "material": "smoothcast300"}, "steering-arm.sc", {"mold": "rigid printed", "pull": [0.0, 0.0, 1.0], "least_draft_deg": 1.0, "verdict": "3 problem(s) to fix before casting"}, None),
     ("mold-check-pieces", "mold-check", "The steering arm and the mold made round it with the defaults: every high point vented, the walls whole, each piece printing without support", {"part": pick(ARM), "with_pieces": True, "pieces": pick(TOP) + pick(BOTTOM)}, "steering-arm-molded.sc", {"mold": "rigid printed", "verdict": "fills and opens: no problem found"}, None),
     ("mold-check-refused", "mold-check", "No part picked is refused", {}, None, None, "invalid_input"),

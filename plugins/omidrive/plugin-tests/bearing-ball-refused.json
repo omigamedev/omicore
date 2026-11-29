@@ -1,0 +1,11 @@
+{
+  "entry": "bearing",
+  "description": "A 22 mm ball bearing round 6 mm: its races could not hold in balls large enough against the gap: refused",
+  "params": {
+    "kind": "ball",
+    "outside": 22
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

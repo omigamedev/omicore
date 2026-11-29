@@ -70,7 +70,7 @@ pub fn entry() -> Entry {
             .help("In mm. 0: a beam 0.7 of the pitch (7.2 on the toy grid), a plate 0.3 (3.2), a spacer 0.5 (4)")
             .when(When::NoneOf("kind", &["cube", "pin", "axle"])),
         choice("pin", "Pin", "friction", &PINS).help("A friction pin that holds, a snap pin that turns and stays, or an axle-pin").link(readme::PINS).section("Pin or axle").when(kind("pin")),
-        int("span", "Through beams", 2, 1, 3).help("How many beams' thicknesses the pin goes through").when(kind("pin")),
+        int("span", "Through beams", 2, 1, 3).help("How many beams' thicknesses the pin goes through. A snap pin takes two or more, unless the beams are thick: in one its two slotted ends would meet").when(kind("pin")),
         choice("section", "Axle", "cross", &SECTIONS).help("The axle's section: a cross, or a hexagon").link(readme::PINS).when(kind("axle").or(kind("pin").and(When::Is("pin", "axle_pin")))),
         choice("made", "Made", "printed", &MADE).help("Printed lying on a flat, or bought and shown as a reference").when(pinned()),
         reference_field("Adds a bought pin or axle as a body of its own, where it goes: a reference, not printed").section("Options").when(pinned()),
@@ -106,13 +106,16 @@ pub fn grid_of(p: &Params, ctx: &Ctx) -> Grid {
     Grid { pitch: if p.num("pitch") > 0.0 { p.num("pitch") } else { g.pitch }, hole: if p.num("hole") > 0.0 { p.num("hole") } else { g.hole } }
 }
 
-/// A beam's thickness on `grid`: 0.7 of the Omi grid's pitch, a toy's 7.2 on its 8 mm grid.
-pub fn beam_thickness(grid: &Grid, toy: bool) -> f64 {
-    if toy {
-        7.2
-    } else {
-        0.7 * grid.pitch
-    }
+/// A beam's width on `grid`: 0.9 of the pitch, its holes along its middle.
+pub fn beam_width(grid: &Grid) -> f64 {
+    0.9 * grid.pitch
+}
+
+/// A beam's thickness on `grid` as it prints: 0.7 of the Omi grid's pitch, a toy's 7.2 on its
+/// 8 mm grid, raised to whole layers as the beam is. What goes through or between beams (a pin, a
+/// channel's walls) is sized from it.
+pub fn beam_thickness(grid: &Grid, toy: bool, ctx: &Ctx) -> f64 {
+    ctx.layers(if toy { 7.2 } else { 0.7 * grid.pitch })
 }
 
 pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
@@ -127,7 +130,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         return Err(Failure::Input("hole", format!("is {} mm: the grid's holes are 2.5 mm or more", mm(grid.hole))));
     }
     let hole = grid.drawn(pr.hole_comp);
-    let width = 0.9 * grid.pitch;
+    let width = beam_width(&grid);
     // Between neighbouring holes, two lines of wall at least.
     if hole + pr.min_wall() > grid.pitch + 1e-9 || hole + 2.0 * pr.min_wall() > width + 1e-9 {
         let field = if p.num("hole") > 0.0 { "hole" } else { "pitch" };
@@ -150,7 +153,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
                 0.5 * grid.pitch
             }
         }
-        _ => beam_thickness(&grid, toy),
+        _ => beam_thickness(&grid, toy, ctx),
     });
     if thickness < 3.0 * pr.layer.max(0.2) + pr.min_wall() {
         return Err(Failure::Input("thickness", format!("is {} mm: a block needs {} mm or more", mm(thickness), mm(3.0 * pr.layer.max(0.2) + pr.min_wall()))));
@@ -165,23 +168,20 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     if matches!(kind.as_str(), "bent" | "corner" | "tee") && holes_b < 2 {
         return Err(Failure::Input("holes_b", "is 1: a connector's second arm has a hole besides the one it shares".into()));
     }
-    // Plates and beams no larger than the bed.
+    // An axle no longer than the bed; flat blocks are checked on their arms and rows below.
     let usable = pr.usable();
-    let span = |n: u32| f64::from(n.saturating_sub(1)) * grid.pitch + width;
-    let long = match kind.as_str() {
-        "axle" => f64::from(holes) * grid.pitch,
-        _ => span(holes),
-    };
-    if long > usable[0].min(usable[1]) {
-        return Err(Failure::Input("holes", format!("makes it {} mm long, more than the bed takes, {} mm", mm(long), mm(usable[0].min(usable[1])))));
+    let bed = usable[0].min(usable[1]);
+    if kind == "axle" && f64::from(holes) * grid.pitch > bed {
+        return Err(Failure::Input("holes", format!("makes it {} mm long, more than the bed takes, {} mm", mm(f64::from(holes) * grid.pitch), mm(bed))));
     }
-    let thick = beam_thickness(&grid, toy);
+    // A pin goes through beams as they print: their thickness raised to whole layers.
+    let thick = beam_thickness(&grid, toy, ctx);
     let (across, length) = match kind.as_str() {
         "pin" => {
             let pin = p.choice("pin");
             let fit = if pin == "snap" { pr.fit_sliding } else { pr.fit_press };
             let span = f64::from(p.int("span"));
-            let bead = if pin == "snap" { 1.2 } else { 0.0 };
+            let bead = if pin == "snap" { SNAP_BEAD } else { 0.0 };
             let length = if pin == "axle_pin" { 2.0 * thick } else { span * thick + 2.0 * bead };
             (grid.hole - fit, length)
         }
@@ -191,7 +191,59 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     if across > 0.0 && across < 2.5 && p.choice("made") != "bought" {
         return Err(Failure::Input("hole", format!("leaves a printed pin or axle {} mm across, weak across its layers under 2.5: a bought one", mm(across))));
     }
-    Ok(Plan { kind, grid, grid_name: p.choice("grid").to_string(), hole, width, thickness, holes, holes_b, angle: p.num("angle"), across, length })
+    // A printed snap pin's two slotted ends, and solid pin between them that holds its halves
+    // together and takes its print face.
+    if kind == "pin" && p.choice("pin") == "snap" && p.choice("made") != "bought" {
+        let (slot, solid) = (snap_slot(across), pr.min_wall().max(2.0 * crate::kit::PRINT_FACE_MARGIN));
+        if length < 2.0 * slot + solid - 1e-9 {
+            let span = p.int("span");
+            let least = ((2.0 * slot + solid - 2.0 * SNAP_BEAD) / thick - 1e-9).ceil();
+            let instead = if least <= 3.0 { format!("through {least} beams or more, or a friction pin") } else { "a friction pin".into() };
+            return Err(Failure::Input(
+                "span",
+                format!("is {span}: a snap pin {} mm long has no room for its two slotted ends, {} mm each, and {} mm of solid pin between them: {instead}", mm(length), mm(slot), mm(solid)),
+            ));
+        }
+    }
+    let plan = Plan { kind, grid, grid_name: p.choice("grid").to_string(), hole, width, thickness, holes, holes_b, angle: p.num("angle"), across, length };
+    // A beam, a connector or a plate no larger than the bed, every arm and row of it.
+    if let Some(size) = footprint(&plan) {
+        if size[0] > bed + 1e-9 || size[1] > bed + 1e-9 {
+            // Across X the first arm or the rows; across Y the second arm or the plate's rows. A
+            // bent beam's second arm reaches along X too, and the longer arm is named.
+            let field = if size[1] > bed + 1e-9 || (plan.kind == "bent" && holes_b > holes) { "holes_b" } else { "holes" };
+            let what = if plan.kind == "beam" { format!("{} mm long", mm(size[0])) } else { format!("{} × {} mm", mm(size[0]), mm(size[1])) };
+            return Err(Failure::Input(field, format!("makes it {what}, more than the bed takes, {} mm a side", mm(bed))));
+        }
+    }
+    Ok(plan)
+}
+
+/// A beam's, a connector's or a plate's size on the bed along X and Y: its holes' and the beam's
+/// width round them. None for the other blocks.
+fn footprint(plan: &Plan) -> Option<[f64; 2]> {
+    let centres: Vec<P> = match plan.kind.as_str() {
+        "beam" | "bent" | "corner" | "tee" => arms(plan).concat(),
+        "plate" => plate_holes(plan),
+        _ => return None,
+    };
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for c in &centres {
+        for k in 0..2 {
+            lo[k] = lo[k].min(c[k]);
+            hi[k] = hi[k].max(c[k]);
+        }
+    }
+    Some([hi[0] - lo[0] + plan.width, hi[1] - lo[1] + plan.width])
+}
+
+/// How long a snap pin's bead is at each of its ends, past the beams' faces.
+const SNAP_BEAD: f64 = 1.2;
+
+/// How deep the slot splitting a snap pin's end reaches from it, for a pin `across` wide: through
+/// its bead, 2 mm on and its radius more, so that the end springs in as it passes the holes.
+fn snap_slot(across: f64) -> f64 {
+    SNAP_BEAD + 2.0 + across / 2.0
 }
 
 /// The hole centres of a beam of `n` holes along X from the origin, towards `dir` (radians).
@@ -524,13 +576,14 @@ fn build_pin(run: &mut crate::model::Run, name: &str, ctx: &Ctx, plan: &Plan, p:
             extrude(run, name, "shank", hand, plane(-l / 2.0), &crate::parts::pin_section(r), 0.0, l, Op::New, json!({}))?;
             if pin == "snap" {
                 // A bead 1.2 long at each end, 0.3 proud of the hole as printed, and a slot two lines
-                // wide splitting each end so that it springs in.
+                // wide splitting each end so that it springs in; the plan leaves solid pin between
+                // the slots.
                 let bead = (plan.grid.hole + 0.6) / 2.0;
-                for (what, from) in [("bead a", -l / 2.0), ("bead b", l / 2.0 - 1.2)] {
-                    extrude(run, name, what, hand, plane(from), &cut_circle(bead, centre), 0.0, 1.2, Op::Join, json!({}))?;
+                for (what, from) in [("bead a", -l / 2.0), ("bead b", l / 2.0 - SNAP_BEAD)] {
+                    extrude(run, name, what, hand, plane(from), &cut_circle(bead, centre), 0.0, SNAP_BEAD, Op::Join, json!({}))?;
                 }
                 let slot = 2.0 * pr.line;
-                let depth = 1.2 + 2.0 + r;
+                let depth = snap_slot(plan.across);
                 for (what, x) in [("slot a", -l / 2.0 - 0.5), ("slot b", l / 2.0 - depth)] {
                     extrude(run, name, what, hand, Plane::Across(-0.5), &[rect([x, -slot / 2.0], [x + depth + 0.5, slot / 2.0])], 0.0, 2.0 * (centre + r) + 1.0, Op::Cut, json!({}))?;
                 }
@@ -552,9 +605,13 @@ mod tests {
     use crate::settings::Scale;
 
     fn plan_at(values: Value, n: f64) -> Result<Plan, Failure> {
+        plan_in(values, &Ctx { scale: Scale { n }, ..Ctx::defaults() })
+    }
+
+    fn plan_in(values: Value, ctx: &Ctx) -> Result<Plan, Failure> {
         let e = entry();
         let p = Params::check(&e, &values)?;
-        plan(&p, &Ctx { scale: Scale { n }, ..Ctx::defaults() })
+        plan(&p, ctx)
     }
 
     #[test]
@@ -633,6 +690,91 @@ mod tests {
     }
 
     #[test]
+    fn pins_go_through_the_beams_as_they_print_at_every_scale_and_layer() {
+        // A beam's thickness is raised to whole layers as it prints, 8.75 to 8.8 at 1/8 and 7 to
+        // 7.2 on 0.3 mm layers: a pin is as long as the beams it spans, a snap pin's beads past
+        // both faces of the stack, an axle-pin's halves a beam each.
+        for n in [8.0, 10.0, 12.0, 16.0, 28.0] {
+            for layer in [0.2, 0.3] {
+                let mut ctx = Ctx { scale: Scale { n }, ..Ctx::defaults() };
+                ctx.printer.layer = layer;
+                let beam = plan_in(json!({}), &ctx).unwrap().thickness;
+                assert!((beam / layer - (beam / layer).round()).abs() < 1e-9, "1/{n} {layer}: {beam}");
+                let toy = plan_in(json!({"grid": "toy"}), &ctx).unwrap().thickness;
+                for span in 1..=3 {
+                    for (grid, thick) in [("omi", beam), ("toy", toy)] {
+                        let pin = plan_in(json!({"kind": "pin", "grid": grid, "span": span}), &ctx).unwrap();
+                        assert!((pin.length - f64::from(span) * thick).abs() < 1e-9, "1/{n} {layer} {grid} {span}: {} for {thick}", pin.length);
+                    }
+                }
+                let axle_pin = plan_in(json!({"kind": "pin", "pin": "axle_pin"}), &ctx).unwrap();
+                assert!((axle_pin.length - 2.0 * beam).abs() < 1e-9, "1/{n} {layer}");
+                if n <= 16.0 {
+                    for span in 2..=3 {
+                        let snap = plan_in(json!({"kind": "pin", "pin": "snap", "span": span}), &ctx).unwrap();
+                        assert!((snap.length - 2.4 - f64::from(span) * beam).abs() < 1e-9, "1/{n} {layer} snap {span}: {}", snap.length);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_snap_pin_keeps_solid_pin_between_its_slotted_ends_or_is_refused() {
+        use crate::kit::PRINT_FACE_MARGIN;
+        // Each end's slot reaches 1.2 + 2 + r: through one 7 mm beam at 1/10 the pin is 9.4 long
+        // and its 5.425 mm slots would meet, cutting it in two; through one 7.2 mm toy beam too.
+        for (n, extra) in [(8.0, json!({})), (10.0, json!({})), (12.0, json!({})), (16.0, json!({})), (10.0, json!({"grid": "toy"})), (10.0, json!({"pitch": 25}))] {
+            for span in 1..=3 {
+                let mut values = json!({"kind": "pin", "pin": "snap", "span": span});
+                values.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+                let solid = |pin: &Plan| pin.length - 2.0 * snap_slot(pin.across);
+                match plan_at(values.clone(), n) {
+                    Ok(pin) => assert!(solid(&pin) >= 0.84 - 1e-9 && solid(&pin) / 2.0 >= PRINT_FACE_MARGIN, "1/{n} {values}: {}", solid(&pin)),
+                    Err(Failure::Input(field, why)) => {
+                        assert_eq!(field, "span", "1/{n} {values}: {why}");
+                        // Refused only where it would have been cut through or nearly.
+                        let bought = plan_at(json!({"kind": "pin", "pin": "snap", "span": span, "made": "bought"}), n).unwrap();
+                        assert!(extra.get("pitch").is_some() || solid(&bought) < 0.84, "1/{n} {values}: {}", solid(&bought));
+                    }
+                    other => panic!("1/{n} {values}: {other:?}"),
+                }
+            }
+        }
+        let refused = |values: Value| matches!(plan_at(values, 10.0), Err(Failure::Input("span", _)));
+        assert!(refused(json!({"kind": "pin", "pin": "snap", "span": 1})) && refused(json!({"kind": "pin", "pin": "snap", "span": 1, "grid": "toy"})));
+        // Through two 7 mm beams: 16.4 long, 5.55 of it solid; one beam 17.6 thick takes it too.
+        let two = plan_at(json!({"kind": "pin", "pin": "snap", "span": 2}), 10.0).unwrap();
+        assert!((two.length - 2.0 * snap_slot(two.across) - 5.55).abs() < 1e-9);
+        assert!(plan_at(json!({"kind": "pin", "pin": "snap", "span": 1, "pitch": 25}), 10.0).is_ok());
+        // A bought pin has no slots, and a friction pin none either.
+        assert!(plan_at(json!({"kind": "pin", "pin": "snap", "span": 1, "made": "bought"}), 10.0).is_ok());
+        assert!(plan_at(json!({"kind": "pin", "span": 1}), 10.0).is_ok());
+    }
+
+    #[test]
+    fn a_snap_pin_is_marked_on_its_flat_between_its_slots() {
+        use crate::kit::PRINT_FACE_MARGIN;
+        for (values, scale) in [(json!({"kind": "pin", "pin": "snap", "span": 2}), "10"), (json!({"kind": "pin", "pin": "snap", "span": 2, "grid": "toy"}), "10"), (json!({"kind": "pin", "pin": "snap", "span": 2}), "16")] {
+            let mut h = crate::tests::Fake::default();
+            h.set_param("omi_scale", scale, "");
+            let out = super::super::execute(&mut h, "block", &values).unwrap();
+            let name = out["components"][0].as_str().unwrap().to_string();
+            let at = h.print_faces[0].2.clone();
+            let at = [at[0].as_f64().unwrap(), at[1].as_f64().unwrap()];
+            for slot in ["slot a", "slot b"] {
+                let pieces = h.sketch(&format!("{name} {slot} profile")).unwrap_or_else(|| panic!("{name}: no {slot}"));
+                // Outside the slot by the margin at least: on the flat, not in the cut.
+                assert!(crate::outline::clearance(&pieces, at) <= -PRINT_FACE_MARGIN, "1/{scale} {values}: {slot} {at:?}");
+            }
+        }
+        // Through one beam it is refused before anything is made.
+        let mut h = crate::tests::Fake::default();
+        assert!(matches!(super::super::execute(&mut h, "block", &json!({"kind": "pin", "pin": "snap", "span": 1})), Err(Failure::Input("span", _))));
+        assert!(h.names().iter().all(|c| ["parameters.list", "plugin.preview"].contains(c)), "{:?}", h.names());
+    }
+
+    #[test]
     fn print_points_lie_deep_in_their_bed_faces_at_both_grids() {
         use crate::kit::PRINT_FACE_MARGIN;
         for (s, r) in [(9.0, 2.5), (7.2, 2.5), (4.5, 1.35)] {
@@ -669,6 +811,26 @@ mod tests {
     }
 
     #[test]
+    fn every_arm_and_row_of_a_flat_block_fits_the_bed() {
+        // 25 holes along each of a corner's arms is 249 mm a side, on a 250 mm bed; a bent beam's
+        // second arm of 31 turned 45° reaches 221 × 241; both are made. Each is as large as its
+        // holes and the beam's width round them.
+        for values in [json!({"kind": "corner", "holes": 25, "holes_b": 25}), json!({"kind": "bent", "holes": 3, "holes_b": 31, "angle": 45}), json!({"kind": "plate", "holes": 25, "holes_b": 25})] {
+            let plan = plan_at(values.clone(), 10.0).unwrap();
+            let size = footprint(&plan).unwrap();
+            assert!(size[0] <= 250.0 && size[1] <= 250.0, "{values}: {size:?}");
+        }
+        let corner = footprint(&plan_at(json!({"kind": "corner", "holes": 3, "holes_b": 4}), 10.0).unwrap()).unwrap();
+        assert!((corner[0] - 29.0).abs() < 1e-9 && (corner[1] - 39.0).abs() < 1e-9, "{corner:?}");
+        let bent = footprint(&plan_at(json!({"kind": "bent", "holes": 3, "holes_b": 31, "angle": 45}), 10.0).unwrap()).unwrap();
+        assert!((bent[0] - (20.0 + 300.0 * FRAC_PI_4.cos() + 9.0)).abs() < 0.01 && (bent[1] - (300.0 * FRAC_PI_4.sin() + 9.0)).abs() < 0.01, "{bent:?}");
+        // Refused before anything is made.
+        let mut h = crate::tests::Fake::default();
+        assert!(matches!(super::super::execute(&mut h, "block", &json!({"kind": "plate", "holes": 5, "holes_b": 31})), Err(Failure::Input("holes_b", _))));
+        assert!(h.names().iter().all(|c| ["parameters.list", "plugin.preview"].contains(c)), "{:?}", h.names());
+    }
+
+    #[test]
     fn blocks_refuse_what_cannot_be_built() {
         let refused = |values: Value| match plan_at(values.clone(), 10.0) {
             Err(Failure::Input(field, _)) => field,
@@ -677,6 +839,14 @@ mod tests {
         assert_eq!(refused(json!({"kind": "tee", "holes": 4})), "holes");
         assert_eq!(refused(json!({"kind": "corner", "holes_b": 1})), "holes_b");
         assert_eq!(refused(json!({"holes": 31, "pitch": 12})), "holes");
+        // The bed takes 250 mm a side: a plate's rows, a connector's second arm and a bent beam
+        // whose arms reach past it together are refused too.
+        assert_eq!(refused(json!({"kind": "plate", "holes": 5, "holes_b": 31})), "holes_b");
+        assert_eq!(refused(json!({"kind": "plate", "holes": 31, "holes_b": 5})), "holes");
+        assert_eq!(refused(json!({"kind": "corner", "holes": 3, "holes_b": 31})), "holes_b");
+        assert_eq!(refused(json!({"kind": "tee", "holes": 3, "holes_b": 31})), "holes_b");
+        assert_eq!(refused(json!({"kind": "bent", "holes": 3, "holes_b": 31, "angle": 15})), "holes_b");
+        assert_eq!(refused(json!({"kind": "bent", "holes": 15, "holes_b": 15, "angle": 15})), "holes");
         assert_eq!(refused(json!({"pitch": 6, "hole": 5})), "hole");
         assert_eq!(refused(json!({"thickness": 1})), "thickness");
         // Under 2.5 mm a printed pin is too weak; a bought one is fine.

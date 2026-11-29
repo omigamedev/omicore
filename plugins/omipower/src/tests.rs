@@ -297,6 +297,52 @@ fn the_contacts_are_sized_to_the_metal() {
     assert_eq!(out["spring_check"]["travel_mm"], json!(2.0));
 }
 
+/// A plate the cell pushes home stands flush with the face the cell bears on, the end wall's or
+/// its printed spring's pusher's: its slot's back lies the metal's thickness behind that face, and
+/// the slot's room in front of it. The interior length and the spring check run between those
+/// faces. The slots lay 0.1 + the hole compensation deeper, so a flat end met plastic and the plate
+/// rattled loose, and a coil spring stood 0.6 mm further from its cell than the check counted.
+#[test]
+fn a_cell_pushes_its_plate_home_flush_with_the_face_it_bears_on() {
+    for params in [json!({}), json!({"series": 3, "parallel": 2}), json!({"contact": "spring", "plate_thickness": 0.3}), json!({"layout": "line", "series": 2, "contact": "leaf", "leaf_travel": 3}), json!({"cell": "c", "plate_thickness": 1.0})] {
+        let (h, out) = built("battery", params.clone());
+        let length = out["pocket"]["length_mm"].as_f64().unwrap();
+        let slot = out["pocket"]["slot_mm"].as_f64().unwrap();
+        let t = params["plate_thickness"].as_f64().unwrap_or(0.5);
+        // The faces the cells bear on, and which way is into them.
+        let mut faces = vec![(-length / 2.0, -1.0), (length / 2.0, 1.0)];
+        if let Some(free) = out["flexure"]["stands_mm"].as_f64() {
+            faces.extend([(-length / 2.0 + free, -1.0), (length / 2.0 - free, 1.0)]);
+        }
+        let outline = h.sketch(&format!("{} contact slots profile", out["body"].as_str().unwrap())).unwrap();
+        for slot_loop in omicore::outline::loops(&outline, 0.05) {
+            let (x0, x1) = slot_loop.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p[0]), hi.max(p[0])));
+            let (face, into) = *faces.iter().min_by(|a, b| ((x0 + x1) / 2.0 - a.0).abs().total_cmp(&((x0 + x1) / 2.0 - b.0).abs())).unwrap();
+            let (back, front) = (face + into * t, face - into * (slot - t));
+            assert!((x0 - back.min(front)).abs() < 1e-6 && (x1 - back.max(front)).abs() < 1e-6, "{params}: a slot at {x0}..{x1} for the face at {face}: {back} behind it");
+        }
+        // The interior runs between the faces: the longest cells and the contact as they press it,
+        // a flexure's pusher's face from the end wall's, a leaf from its plate's.
+        let pressed = out["spring_check"]["pressed_mm"][1].as_f64().unwrap();
+        let in_line = out["spring_check"]["cells_in_line"].as_f64().unwrap();
+        let cell = if params["cell"] == json!("c") { 50.0 } else { 50.5 };
+        let stand = match params["contact"].as_str() {
+            Some("leaf") => Some(3.5),
+            Some(_) => None,
+            None => out["flexure"]["stands_mm"].as_f64(),
+        };
+        if let Some(stand) = stand {
+            assert!((length - (in_line * cell + stand - pressed)).abs() < 1e-6, "{params}: {length}");
+        }
+    }
+    // A wire through the end wall reaches the back of its plate's slot, the metal behind the face.
+    let (h, out) = built("battery", json!({"contact": "spring", "series": 1}));
+    let length = out["pocket"]["length_mm"].as_f64().unwrap();
+    let exit = extrusion(&h, "wire exit -X");
+    let reach = exit["start_offset"].as_f64().unwrap() + exit["distance"].as_f64().unwrap();
+    assert!((reach - (-length / 2.0 - 0.5 + 0.05)).abs() < 1e-6, "{reach}");
+}
+
 #[test]
 fn wires_leave_by_the_ends_the_sides_or_the_floor() {
     let (h, _) = built("battery", json!({"wire_exit": "side", "contact": "spring"}));
@@ -304,10 +350,53 @@ fn wires_leave_by_the_ends_the_sides_or_the_floor() {
     let exits: Vec<&Value> = h.sketches().into_iter().filter(|s| s["name"].as_str().unwrap().contains("wire exit")).collect();
     assert_eq!(exits.len(), 2);
     assert!(exits.iter().all(|s| s["plane"]["plane"]["y_dir"] == json!([0.0, 0.0, 1.0]) && s["plane"]["plane"]["x_dir"] == json!([1.0, 0.0, 0.0])));
+    // At a printed spring, the − end's hole leaves past the spring's cavity, in front of its pusher,
+    // beside its plate and the cell: it was drilled through the spring's second beam and middle link.
+    let (h, out) = built("battery", json!({"wire_exit": "side"}));
+    let body = out["body"].as_str().unwrap();
+    let xs = |what: &str| -> Vec<f64> { omicore::outline::loops(&h.sketch(&format!("{body} {what} profile")).unwrap(), 0.05).into_iter().flatten().map(|p| p[0]).collect() };
+    let spring = xs("printed springs").into_iter().filter(|&x| x < 0.0).fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
+    let hole = xs("wire exit -X row 1").into_iter().fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
+    let cavity = -out["pocket"]["length_mm"].as_f64().unwrap() / 2.0 + out["flexure"]["stands_mm"].as_f64().unwrap() + 0.3;
+    assert!(hole.0 >= cavity - 1e-6 && hole.0 > spring.1, "the hole at {hole:?}, the spring at {spring:?}");
     let (h, _) = built("battery", json!({"wire_exit": "bottom", "contact": "spring"}));
     let slots = sketch(&h, "wire exits");
     assert_eq!(curves(slots, "line"), 2 * 4);
     assert_eq!(slots["plane"]["distance"], json!("-0.5"));
+}
+
+/// A coin holder's spring strip is held down at its ends, against its bow, by the rim over its
+/// edges: each strip slot, cut along X across the pocket and through the rim either side, rises
+/// from the strip's floor to two lips with 45° undersides and a channel between them narrower than
+/// the strip, or for a narrow strip to a 45° roof. The slots rose open through the top, so the
+/// stack's push lifted the strip out; and they began 0.5 inside the pocket, whose curve left rim in
+/// the strip's way at its edges.
+#[test]
+fn a_coin_holders_strip_is_held_down_under_lips() {
+    use omicore::outline::clearance;
+    for (params, w) in [(json!({"cell": "cr2032"}), 14.0), (json!({"cell": "cr2032", "parallel": 3, "series": 1, "plate_width": 5}), 5.0), (json!({"cell": "cr2032", "plate_width": 3}), 3.0)] {
+        let (h, out) = built("battery", params.clone());
+        let body = out["body"].as_str().unwrap();
+        let (ends, slot) = (out["pocket"]["strip_ends_mm"].as_f64().unwrap(), out["pocket"]["slot_mm"].as_f64().unwrap());
+        let (ox, top) = (out["size_mm"][0].as_f64().unwrap(), out["size_mm"][2].as_f64().unwrap());
+        // Along X through the whole holder: the pocket and both rims.
+        assert_eq!(sketch(&h, "strip slots")["plane"]["plane"]["x_dir"], json!([0.0, 1.0, 0.0]), "{params}");
+        let cut = extrusion(&h, "strip slots");
+        assert!((cut["start_offset"].as_f64().unwrap() + ox / 2.0 + 0.5).abs() < 1e-6 && (cut["distance"].as_f64().unwrap() - ox - 1.0).abs() < 1e-6, "{params}");
+        let profile = h.sketch(&format!("{body} strip slots profile")).unwrap();
+        let rows = params["parallel"].as_u64().unwrap_or(1);
+        let pitch = out["pocket"]["diameter_mm"].as_f64().unwrap() + 1.6;
+        for i in 0..rows {
+            let y = (i as f64 - (rows as f64 - 1.0) / 2.0) * pitch;
+            // The strip lies in its slot, under rim over its edges all the way up.
+            assert!(clearance(&profile, [y, ends + 0.25]) > 0.0, "{params}: row {i}");
+            for z in [ends + slot + 0.2, (ends + slot + top) / 2.0, top - 0.1] {
+                for side in [-1.0, 1.0] {
+                    assert!(clearance(&profile, [y + side * (w / 2.0 - 0.05), z]) < 0.0, "{params}: row {i}: open over the strip's edge at {z}");
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -326,6 +415,28 @@ fn a_slide_lid_is_a_part_of_its_own_that_slides() {
     let (h, out) = built("battery", json!({"cover": "strap", "strap_width": 25}));
     assert_eq!(out["base"]["strap_slots"], json!(2));
     assert!(curves(sketch(&h, "base"), "line") >= 4 + 2 * 4);
+    // As many as fit along the holder with 4 mm beside each, as a tray's: their slots stay within
+    // its length and apart. A 50 mm strap went round a 44 mm long holder in a 51 mm slot, and two
+    // round one 94 long in slots that overlapped.
+    let long = json!({"cell": "custom", "cell_length": 85, "cell_length_min": 84, "series": 1, "contact": "spring", "cover": "strap", "grid": "none"});
+    for (width, straps) in [(20.0, 2), (40.0, 2), (50.0, 1)] {
+        let mut params = long.clone();
+        params["strap_width"] = json!(width);
+        let (h, out) = built("battery", params.clone());
+        let length = out["size_mm"][0].as_f64().unwrap();
+        assert!(length > 90.0, "{length}");
+        assert_eq!(out["base"]["strap_slots"], json!(2 * straps), "{params}");
+        assert!(out["hardware"].as_array().unwrap().iter().any(|h| h.as_str().unwrap().starts_with(&format!("{straps} × hook-and-loop strap"))), "{params}");
+        let mut slots: Vec<(f64, f64)> = drawn_loops(&h, &format!("{} base profile", out["body"].as_str().unwrap()))
+            .iter()
+            .filter(|l| l.iter().all(|p| p[1] > 0.0))
+            .map(|l| l.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p[0]), hi.max(p[0]))))
+            .collect();
+        slots.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(slots.len(), straps as usize, "{params}: {slots:?}");
+        assert!(slots[0].0 >= -length / 2.0 && slots[slots.len() - 1].1 <= length / 2.0, "{params}: {slots:?} along {length}");
+        assert!(slots.windows(2).all(|w| w[0].1 < w[1].0), "{params}: {slots:?}");
+    }
 }
 
 /// A design whose parameters are `params`, `(name, value)`: a text for a string, a number else.
@@ -377,9 +488,14 @@ fn parts_follow_the_designs_printer() {
     // A shallow overhang limit refuses lips that wrap further.
     let mut h = design(&[("print_overhang", json!(40))]);
     assert!(matches!(build(&mut h, "battery", json!({"lips": 42})), Err(Failure::Input("lips", _))));
-    // A longer bridge lets a bracket's slots be longer.
-    let mut h = design(&[("print_bridge", json!(10))]);
-    assert!(build(&mut h, "motor-mount", json!({"style": "bracket", "slot": 6})).is_ok());
+    // A bracket's slots rise up its face, so no bridge limits how long they are; the longest bridge
+    // sets how low its teardrops' tops are cut flat: a shorter one leaves the RS-540's vented
+    // relief, 18.4 across, 2 mm taller.
+    let face_top = |bridge: f64| {
+        let mut h = design(&[("print_bridge", json!(bridge))]);
+        build(&mut h, "motor-mount", json!({"style": "bracket", "slot": 8})).unwrap()["size_mm"][2].as_f64().unwrap()
+    };
+    assert!((face_top(1.0) - face_top(5.0) - 2.0).abs() < 1e-6, "{} {}", face_top(1.0), face_top(5.0));
     // A thick nozzle needs thicker walls.
     let mut h = design(&[("print_nozzle", json!(1.0)), ("print_layer", json!(0.5))]);
     assert!(matches!(build(&mut h, "battery", json!({"wall": 1.6})), Err(Failure::Input("wall", _))));
@@ -413,9 +529,10 @@ fn a_motor_mount_bolts_the_face_and_checks_the_screws() {
 
 #[test]
 fn every_motor_takes_the_mounts_that_suit_it() {
+    // Round holes: how long a slot each face takes is every_face_keeps_a_seat_round_its_screws'.
     for m in motors::MOTORS.iter().map(|m| m.key).chain(["custom"]) {
         for style in ["plate", "bracket", "clamp"] {
-            let params = json!({"motor": m, "style": style, "thickness": 4});
+            let params = json!({"motor": m, "style": style, "thickness": 4, "slot": 0});
             let mut h = Fake::default();
             match build(&mut h, "motor-mount", params.clone()) {
                 Ok(out) => assert_eq!(h.print_faces.len(), 1, "{params}: {out}"),
@@ -430,21 +547,167 @@ fn every_motor_takes_the_mounts_that_suit_it() {
     }
 }
 
+/// The closed loops a sketch of the part being built draws, as polygons, largest first: a plate's
+/// outline, then the openings cut through it.
+fn drawn_loops(h: &Fake, name: &str) -> Vec<Vec<omicore::outline::P>> {
+    use omicore::outline::{area, loops};
+    let outline = h.sketch(name).unwrap_or_else(|| panic!("no sketch {name} in {:?}", features(h)));
+    let mut found = loops(&outline, 0.05);
+    found.sort_by(|a, b| area(b).abs().total_cmp(&area(a).abs()));
+    found
+}
+
+/// The wall between two of [`drawn_loops`]' openings ([`shapes::gap`]), or none when their boxes lie
+/// a millimetre apart or more.
+fn wall_between(a: &[omicore::outline::P], b: &[omicore::outline::P]) -> Option<f64> {
+    let span = |l: &[omicore::outline::P], i: usize| l.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p[i]), hi.max(p[i])));
+    let apart = (0..2).map(|i| {
+        let ((a0, a1), (b0, b1)) = (span(a, i), span(b, i));
+        (b0 - a1).max(a0 - b1)
+    });
+    if apart.fold(f64::MIN, f64::max) >= 1.0 {
+        return None;
+    }
+    Some(shapes::gap(&[omicore::outline::polygon(a)], &[omicore::outline::polygon(b)]))
+}
+
+/// Every face a motor bolts to, a plate's or a bracket's, keeps a wall of one printed line at least
+/// round each screw's slot: between it and the boss relief, the other screws' slots and the grid's
+/// holes, so each slot stays closed and narrower than its screw's head, which bears all round it. A
+/// slot too long for that is refused, naming the longest that keeps it, which builds. On a plate
+/// the 2845's screws on the slot's line ran into its relief at the default 4 mm, and the 22xx's,
+/// the 28xx's, the 4274's and the 37D's. On a bracket, whose slots ran along its pair of screws,
+/// every face did: the RS-540's left its M3 heads a 7 mm opening.
+#[test]
+fn every_face_keeps_a_seat_round_its_screws() {
+    let web = omicore::settings::Printer::default().min_feature() - 0.02;
+    let seated = |params: &Value, what: &str| -> Result<(), (&'static str, String)> {
+        let mut h = Fake::default();
+        let out = match build(&mut h, "motor-mount", params.clone()) {
+            Ok(out) => out,
+            Err(Failure::Input(field, why)) => return Err((field, why)),
+            Err(e) => panic!("{params}: {e:?}"),
+        };
+        let loops = drawn_loops(&h, &format!("{} {what} profile", out["body"].as_str().unwrap()));
+        for (i, a) in loops.iter().enumerate().skip(1) {
+            for b in &loops[i + 1..] {
+                if let Some(wall) = wall_between(a, b) {
+                    assert!(wall >= web, "{params}: two openings in its {what} {wall:.3} mm apart");
+                }
+            }
+        }
+        Ok(())
+    };
+    for m in motors::MOTORS.iter().filter(|m| m.bolts()).map(|m| m.key).chain(["custom"]) {
+        for (style, what) in [("plate", "plate"), ("bracket", "face")] {
+            for slot in [0.0, 1.0, 4.0, 8.0] {
+                let params = json!({"motor": m, "style": style, "slot": slot, "reference": false});
+                match seated(&params, what) {
+                    Ok(()) => {}
+                    Err(("slot", why)) => {
+                        // The longest it names builds, and a little longer is refused.
+                        let longest: f64 = why.rsplit("; ").next().unwrap().trim_end_matches(" mm at most").parse().unwrap_or_else(|_| panic!("{params}: {why}"));
+                        assert!(longest < slot, "{params}: {why}");
+                        seated(&json!({"motor": m, "style": style, "slot": longest, "reference": false}), what).unwrap_or_else(|e| panic!("{params}: {longest} mm: {e:?}"));
+                        assert_eq!(seated(&json!({"motor": m, "style": style, "slot": longest + 0.2, "reference": false}), what).map_err(|e| e.0), Err("slot"), "{params}: {why}");
+                    }
+                    Err(e) => panic!("{params}: {e:?}"),
+                }
+            }
+        }
+    }
+    // A 2845's two holes 8 from its axis lie on the slot's line, 0.8 from its relief as round
+    // holes: a 4 mm slot given is refused, naming the 0.3 it takes.
+    let why = match build(&mut Fake::default(), "motor-mount", json!({"motor": "2845", "slot": 4})) {
+        Err(Failure::Input("slot", why)) => why,
+        other => panic!("{other:?}"),
+    };
+    assert!(why.ends_with("; 0.3 mm at most"), "{why}");
+    assert_eq!(refused("motor-mount", json!({"motor": "2212", "slot": 4})), "slot");
+    assert_eq!(refused("motor-mount", json!({"motor": "37d", "slot": 4})), "slot");
+}
+
+/// Every motor builds with the form's defaults, on a plate and on a bracket: the mesh slot left at
+/// 0 is the longest that keeps each screw's seat, up to 4 mm, as the check that refuses a longer
+/// one given works it out, and the reply gives it. A 4 mm default refused the 2845, the 22xx, the
+/// 28xx, the 4274 and the 37D.
+#[test]
+fn every_motor_builds_with_the_defaults_on_a_plate_and_a_bracket() {
+    // Every one builds first; then the slot each was cut with.
+    let mut made = Vec::new();
+    for m in motors::MOTORS.iter().filter(|m| m.bolts()).map(|m| m.key).chain(["custom"]) {
+        for style in ["plate", "bracket"] {
+            let params = json!({"motor": m, "style": style});
+            let mut h = Fake::default();
+            match build(&mut h, "motor-mount", params.clone()) {
+                Ok(out) => made.push((params, h, out)),
+                Err(e) => panic!("{params}: {e:?}"),
+            }
+        }
+    }
+    for (params, h, out) in made {
+        assert_eq!(h.print_faces.len(), 1, "{params}");
+        // The longest each face takes, as every_face_keeps_a_seat_round_its_screws finds it.
+        let want = match (params["motor"].as_str().unwrap(), params["style"].as_str().unwrap()) {
+            ("2845", _) => 0.3,
+            ("2212", _) => 1.3,
+            ("2830", _) => 1.8,
+            ("4274", "bracket") => 1.2,
+            ("4274", _) | ("37d", _) => 2.0,
+            _ => 4.0,
+        };
+        assert_eq!(out["slot"]["mm"], json!(want), "{params}");
+        assert_eq!(out["slot"]["longest_that_fits"], json!(true), "{params}");
+        assert!((out["slot"]["pinions_covered"]["module 1"].as_f64().unwrap() - 2.0 * want).abs() < 1e-6, "{params}");
+        // A slot given is the slot used.
+        let mut given = params.clone();
+        given["slot"] = json!(want / 2.0);
+        let (_, out) = built("motor-mount", given.clone());
+        assert_eq!((out["slot"]["mm"].as_f64().unwrap(), out["slot"]["longest_that_fits"].clone()), (want / 2.0, json!(false)), "{given}");
+    }
+}
+
 #[test]
 fn brackets_lay_their_holes_flat_and_clamps_wrap_the_body() {
     let (h, out) = built("motor-mount", json!({"style": "bracket", "slot": 3}));
-    // The face plate stands across X: its holes and relief are pointed teardrops slotted along Y.
+    // The face plate stands across X: its holes and relief are teardrops slotted up the face, each
+    // a half circle, straight sides and a teardrop's top (three arcs). The RS-540's pair of screws
+    // lies along Y, beside its relief, so the slots rise across it.
     let face = sketch(&h, "face");
     assert_eq!(face["plane"]["plane"]["x_dir"], json!([0.0, 1.0, 0.0]));
-    assert_eq!(curves(face, "arc"), 2 * 3);
+    assert_eq!(curves(face, "arc"), 3 * 3);
     assert!(features(&h).iter().any(|f| f.ends_with("gusset +Y")));
     assert_eq!(out["axis_height_mm"], json!(4.0 + 1.0 + 17.9));
+    assert!(out["mesh_direction"].as_str().unwrap().starts_with("+Z"));
+    let rs540 = h.sketch("Motor bracket 540 face profile").unwrap();
+    let arcs: Vec<(omicore::outline::P, f64)> = rs540.iter().filter_map(|p| if let omicore::outline::Piece::Arc { c, a, .. } = p { Some((*c, (a[0] - c[0]).hypot(a[1] - c[1]))) } else { None }).collect();
+    for y in [-12.5, 12.5] {
+        // Each screw's hole: its lower and upper centres 3 apart, straight up, on the axis.
+        let at: Vec<f64> = arcs.iter().filter(|(c, r)| (c[0] - y).abs() < 1e-4 && (r - 1.8).abs() < 1e-4).map(|(c, _)| c[1]).collect();
+        assert!(at.len() == 3 && at.iter().any(|&v| (v - 22.9).abs() < 1e-4) && at.iter().any(|&v| (v - 25.9).abs() < 1e-4), "{y}: {at:?}");
+    }
     // The motor turned to lie along X, its face at the plate.
     let moved: Vec<f64> = h.args("occurrence.move")[0]["to_matrix"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
     assert_eq!((moved[2], moved[6], moved[10]), (1.0, 0.0, 0.0), "its axis along X");
     let (h, out) = built("motor-mount", json!({"style": "clamp", "motor": "130"}));
     assert_eq!(curves(sketch(&h, "cradle"), "arc"), 1);
     assert_eq!(out["hardware"], json!(["1 × cable tie 4 mm wide round the motor and the base"]));
+    // An N20's can goes in the cradle and its 12 × 10 gearbox past the block's end, turned so the
+    // can's flats lie top and bottom under the lips: its gearbox stood 2.6 mm into the round cradle.
+    for n20 in ["n20", "n20-clone"] {
+        let (h, out) = built("motor-mount", json!({"style": "clamp", "motor": n20}));
+        let block = h.sketch(&format!("{} cradle block profile", out["body"].as_str().unwrap())).unwrap();
+        let half = omicore::outline::loops(&block, 0.05)[0].iter().map(|p| p[0]).fold(f64::MIN, f64::max);
+        let moved: Vec<f64> = h.args("occurrence.move").last().unwrap()["to_matrix"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        // The motor's face, at its +X end: the gearbox from 9 behind it, the can from there to 25.6.
+        let face = moved[3];
+        assert!(face - 9.0 >= half + 0.5 - 1e-9 && face - 25.6 <= -half, "{n20}: the face at {face}, the block to {half}");
+        // Its axis along X, its face's x (the gearbox's 12) along Y, its y (the 10) up.
+        assert_eq!([moved[2], moved[6], moved[10]], [1.0, 0.0, 0.0], "{n20}");
+        assert_eq!([moved[0], moved[4], moved[8]], [0.0, 1.0, 0.0], "{n20}");
+        assert_eq!(out["cradle_mm"]["length"], json!(2.0 * half));
+        assert!(out["notes"][0].as_str().unwrap().contains("gearbox past the clamp's +X end"), "{n20}");
+    }
     let (_, out) = built("motor-mount", json!({"style": "clamp", "motor": "tt"}));
     assert_eq!(out["hardware"], json!(["2 × M3 × 30 screw through the gearbox, with 2 × M3 nut"]));
 }
@@ -515,19 +778,28 @@ fn inputs_are_refused_before_anything_is_built() {
         ("battery", json!({"lips": 50}), "lips"),
         ("battery", json!({"plate_width": 30}), "plate_width"),
         ("battery", json!({"plate_width": 2}), "plate_width"),
+        // A plate 12 wide fits a single AAA's end walls but not its printed spring's pusher, 10.45
+        // wide: its slot was narrowed to the pusher, leaving the plate no slot it fitted.
+        ("battery", json!({"cell": "aaa", "series": 1, "plate_width": 12}), "plate_width"),
         ("battery", json!({"plate_height": 20}), "plate_height"),
         ("battery", json!({"cell": "custom", "cell_length": 40, "cell_length_min": 41}), "cell_length_min"),
         ("battery", json!({"wall": 0.8}), "wall"),
         ("battery", json!({"cover": "lid", "wall": 1.2}), "cover"),
+        // A 50 mm strap round a single 16340's holder, 44 mm long.
+        ("battery", json!({"cell": "16340", "series": 1, "contact": "spring", "cover": "strap", "strap_width": 50}), "strap_width"),
         ("battery", json!({"series": 9}), "series"),
         ("battery", json!({"cell": "cr2032", "leaf_free": 1, "leaf_travel": 1.5}), "leaf_travel"),
         // The screws stay within the motor's drawing.
         ("motor-mount", json!({"screw_length": 10}), "screw_length"),
         ("motor-mount", json!({"motor": "37d", "screw_length": 8}), "screw_length"),
+        // No depth in the drawing: 1.5 × d at most, 4.5 for M3, not the 12 an M3 × 16 would reach.
+        ("motor-mount", json!({"motor": "2212", "thickness": 4, "screw_length": 16}), "screw_length"),
         ("motor-mount", json!({"motor": "130"}), "style"),
         ("motor-mount", json!({"motor": "tt", "style": "bracket"}), "style"),
         ("motor-mount", json!({"motor": "2212", "style": "clamp"}), "style"),
-        ("motor-mount", json!({"style": "bracket", "slot": 6}), "slot"),
+        // A 4274's cross on a bracket: the relief's top, cut flat within the bridge, sits closer to
+        // the screw above it than a plate's round relief does.
+        ("motor-mount", json!({"motor": "4274", "style": "bracket", "slot": 2}), "slot"),
         ("motor-mount", json!({"style": "clamp", "lips": 50}), "lips"),
         ("motor-mount", json!({"motor": "custom", "hole_spacing": 10, "boss": 12}), "boss"),
         ("servo-mount", json!({"horn": "printed", "arm": 4}), "arm"),
@@ -535,6 +807,9 @@ fn inputs_are_refused_before_anything_is_built() {
         ("tray", json!({"rail_height": 30}), "rail_height"),
         ("tray", json!({"pack": "esc", "strap_width": 40}), "strap_width"),
         ("tray", json!({"pack": "custom", "pack_length": 20, "pack_width": 15, "pack_height": 10, "lead_notch": "side", "straps": 0}), "lead_notch"),
+        // The 16 mm end notch took the whole end wall of a tray for a pack 12 wide, and its corners.
+        ("tray", json!({"pack": "custom", "pack_length": 60, "pack_width": 12, "pack_height": 10, "straps": 0}), "lead_notch"),
+        ("tray", json!({"pack": "custom", "pack_length": 60, "pack_width": 19, "pack_height": 10, "straps": 0, "style": "box"}), "lead_notch"),
         ("tray", json!({"style": "box", "wall": 1.2}), "style"),
     ] {
         assert_eq!(refused(entry, params.clone()), field, "{entry} {params}");

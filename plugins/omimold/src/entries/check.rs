@@ -13,7 +13,7 @@
 //! turning it on is an edit, which a reading entry may not make: the reply gives its settings.
 
 use super::{casting, casting_options, custom_fields, form, opening, part_field, picked_body, pull_fields, read_body, readme, round2, v3, Ctx};
-use crate::geom::{best_parting, undercuts, Frame, SQUARE};
+use crate::geom::{best_parting, traps_under, undercuts, Frame, SEAM, SQUARE};
 use crate::materials::{self, Casting, Family, Surface};
 use omicore::mesh::{add, dot, norm, scale, sub, Mesh};
 use omicore::model::V3;
@@ -263,21 +263,18 @@ pub fn draft_findings(m: &Mesh, w: V3, h: f64, least: f64, warn: f64) -> Vec<Fin
     }
     let below = warn.max(least).to_radians().sin();
     let square = SQUARE.to_radians().sin();
-    let chosen: Vec<bool> = (0..m.triangles.len())
-        .map(|t| {
-            m.normal(t).is_some_and(|n| {
-                let along = if dot(m.centroid(t), w) > h { dot(n, w) } else { -dot(n, w) };
-                along >= -square && along < below
-            })
-        })
-        .collect();
+    // How far each face leans the way its half pulls: negative for one leaning the other way, though
+    // within square.
+    let along = |t: usize| m.normal(t).map(|n| if dot(m.centroid(t), w) > h { dot(n, w) } else { -dot(n, w) });
+    let chosen: Vec<bool> = (0..m.triangles.len()).map(|t| along(t).is_some_and(|a| a >= -square && a < below)).collect();
     let mut out = Vec::new();
     for region in m.regions(&chosen) {
         let (area, at, bbox) = region_measure(m, &region);
         if area < 1.0 {
             continue;
         }
-        let least_found = region.iter().filter_map(|&t| m.normal(t)).map(|n| dot(n, w).abs().clamp(0.0, 1.0).asin().to_degrees()).fold(f64::MAX, f64::min);
+        // Signed: a face 0.9° the wrong way has −0.9° of draft, not 0.9°.
+        let least_found = region.iter().filter_map(|&t| along(t)).map(|a| a.clamp(-1.0, 1.0).asin().to_degrees()).fold(f64::MAX, f64::min);
         let severity = if least_found < least { Severity::Error } else { Severity::Warning };
         out.push(Finding {
             severity,
@@ -317,6 +314,35 @@ pub fn trap_findings(m: &Mesh, w: V3, above: f64, vented: &dyn Fn(V3) -> Option<
         }
         fixes.push("fill from the bottom and pour slowly, so the resin pushes the air ahead of it".into());
         out.push(Finding { severity, what: what.into(), at: Some(high.at), bbox: None, value: format!("{:.1} mm up the pull", high.height), limit: "a vent at every high point".into(), size: high.area, fixes });
+    }
+    out
+}
+
+/// The high points under the parting (`closed`, [`crate::geom::traps_under`]'s), pockets the
+/// bottom piece closes over: each keeps its air unless a vent is drilled up from it, which `vented`
+/// says (when the pieces were checked).
+pub fn closed_trap_findings(closed: &[omicore::mesh::High], h: f64, vented: &dyn Fn(V3) -> Option<bool>) -> Vec<Finding> {
+    let mut out = Vec::new();
+    for high in closed {
+        let v = vented(high.at);
+        if v == Some(true) {
+            continue;
+        }
+        let severity = if v == Some(false) { Severity::Error } else { Severity::Warning };
+        out.push(Finding {
+            severity,
+            what: "air trap below the parting: a high point the bottom piece closes over, which keeps its air".into(),
+            at: Some(high.at),
+            bbox: None,
+            value: format!("{:.1} mm up the pull, {:.1} under the parting", high.height, h - high.height),
+            limit: "a vent at every high point; the mold vents only those over the parting".into(),
+            size: high.area,
+            fixes: vec![
+                "drill a vent of 1.5 mm up from it through the bottom piece and out of the mold".into(),
+                "move the parting below it (Parting moved), so that the top piece holds it and the mold vents it".into(),
+                "fill from the bottom and pour slowly, so the resin pushes the air ahead of it".into(),
+            ],
+        });
     }
     out
 }
@@ -585,11 +611,14 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if !a.silicone_mould {
         findings.extend(draft_findings(m, w, h, least, warn));
     }
-    // Vents: whether the mould is open just over each high point.
-    let highs: Vec<V3> = traps(m, w, h + 0.3).into_iter().map(|t| t.at).take(CLASSIFY_POINTS).collect();
+    // Vents: whether the mould is open just over each high point, those over the parting and those
+    // under it, which the bottom piece closes over.
+    let (_, closed) = traps_under(m, w, h);
+    let highs: Vec<V3> = traps(m, w, h + SEAM).into_iter().chain(closed.iter().cloned()).map(|t| t.at).take(CLASSIFY_POINTS).collect();
     let blocked = if pieces.is_empty() || highs.is_empty() { Vec::new() } else { in_material(host, &pieces, &highs.iter().map(|q| add(*q, scale(w, 1.0))).collect::<Vec<_>>())? };
     let vented = |at: V3| -> Option<bool> { highs.iter().position(|q| norm(sub(*q, at)) < 1e-9).and_then(|i| blocked.get(i)).map(|b| !b) };
-    findings.extend(trap_findings(m, w, h + 0.3, &vented));
+    findings.extend(trap_findings(m, w, h + SEAM, &vented));
+    findings.extend(closed_trap_findings(&closed, h, &vented));
     findings.extend(section_findings(m, &a.material, 300));
     findings.extend(corner_findings(m));
     let mut piece_reports = Vec::new();
@@ -786,6 +815,35 @@ mod tests {
         }
     }
 
+    /// A block from `lo` to `hi` whose top is grown by `grow` all round: its walls lean out as they
+    /// rise (in as they rise for a negative `grow`).
+    fn frustum(lo: V3, hi: V3, grow: f64) -> Mesh {
+        let mut m = cube(lo, hi);
+        for p in m.positions.iter_mut().filter(|p| p[2] == hi[2]) {
+            p[0] += if p[0] == hi[0] { grow } else { -grow };
+            p[1] += if p[1] == hi[1] { grow } else { -grow };
+        }
+        m
+    }
+
+    #[test]
+    fn a_face_leaning_the_wrong_way_has_negative_draft() {
+        // A block 10 tall whose walls lean out 0.9° as they rise, parted under it: every wall is in
+        // the top half, which pulls up, and leans 0.9° the wrong way, inside square, so no undercut.
+        let lean = 10.0 * 0.9f64.to_radians().tan();
+        let m = frustum([0.0, 0.0, 0.0], [20.0, 20.0, 10.0], lean);
+        let d = draft_findings(&m, UP, -1.0, 0.5, 3.0);
+        assert_eq!(d.len(), 1);
+        assert!(d[0].value.ends_with("at -0.9° of draft"), "{}", d[0].value);
+        assert_eq!(d[0].severity, Severity::Error, "less than the 0.5° asked for");
+        // Leaning in as they rise, the walls have 0.9° of draft: enough for 0.5°, short of 3°.
+        let m = frustum([0.0, 0.0, 0.0], [20.0, 20.0, 10.0], -lean);
+        let d = draft_findings(&m, UP, -1.0, 0.5, 3.0);
+        assert_eq!(d.len(), 1);
+        assert!(d[0].value.ends_with("at 0.9° of draft"), "{}", d[0].value);
+        assert_eq!(d[0].severity, Severity::Warning);
+    }
+
     #[test]
     fn a_mushroom_parted_below_its_cap_has_an_undercut_in_the_top_and_its_fixes() {
         let m = mushroom();
@@ -876,6 +934,7 @@ mod tests {
     #[test]
     fn directions_read_plainly() {
         assert_eq!(direction([0.0, -0.0, 1.0]), "(0, 0, 1)");
-        assert_eq!(direction([0.70710678, 0.0, -0.70710678]), "(0.707, 0, -0.707)");
+        let half = std::f64::consts::FRAC_1_SQRT_2;
+        assert_eq!(direction([half, 0.0, -half]), "(0.707, 0, -0.707)");
     }
 }

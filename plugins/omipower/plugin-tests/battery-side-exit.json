@@ -1,0 +1,23 @@
+{
+  "entry": "battery",
+  "description": "Two AA on printed springs, the wires through the side walls: the − end's in front of its spring's pusher, clear of the spring",
+  "params": {
+    "wire_exit": "side"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Battery holder 2xAA"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 15031.06
+      }
+    },
+    "tolerance": 0.001
+  }
+}

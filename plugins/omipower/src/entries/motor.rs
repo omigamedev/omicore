@@ -6,16 +6,17 @@
 //! as a reference body that is not printed.
 //!
 //! Plates and brackets print on their base, a bracket's face plate standing: its holes lie flat, so
-//! they are pointed teardrops, and its slots are no longer than the printer's longest bridge.
+//! they are teardrops, their tops cut flat as low as the printer's longest bridge allows, and its
+//! slots rise up the face, across its pair of screws as a plate's run across them.
 
 use super::{end_flanges, extrude, finish_part, grid_field, material_notes, mm, note, readme, reference_field, round, settings, strap_slots, xz, yz, Base, Op};
 use crate::grid::Grid;
 use crate::model::{Place, Run};
 use crate::motors::{self, Face, Kind, Motor, Thread};
-use crate::outline::{Piece, P};
+use crate::outline::{Outline, Piece, P};
 use crate::schema::{above, choice, flag, num, opt, Entry, Opt, Params, When};
 use crate::settings::Printer;
-use crate::shapes::{circle, cradle, rect, rounded, slot, teardrop, teardrop_top, triangle};
+use crate::shapes::{circle, cradle, rect, rounded, slot, teardrop, triangle, upright_slot, upright_top, Measured};
 use crate::sketch::Plane;
 use crate::{Failure, Host};
 use serde_json::{json, Value};
@@ -45,7 +46,7 @@ const MOTORS: [Opt; 19] = [
 
 const STYLES: [Opt; 3] = [
     opt("plate", "Face plate").tip("A flat plate the motor's face bolts to, its shaft through it, with grid holes round it").image("pictures/mount-plate.png"),
-    opt("bracket", "L-bracket").tip("A face plate standing on a base with grid holes and two 45° gussets: the motor lies along X over the base").image("pictures/mount-bracket.png"),
+    opt("bracket", "L-bracket").tip("A face plate standing on a base with grid holes and two 45° gussets: the motor lies along X over the base and slides up the face towards its gear").image("pictures/mount-bracket.png"),
     opt("clamp", "Clamp").tip("A cradle whose walls snap over the motor's body, and slots for cable ties: for cans with no face holes, N20s and TTs").image("pictures/mount-clamp.png"),
 ];
 
@@ -68,8 +69,8 @@ pub fn entry() -> Entry {
             .help("The face plate's thickness, in mm: the screws pass through it, so a thicker plate takes longer screws. 3 to 5 is usual")
             .link(readme::SCREWS)
             .when(faced()),
-        num("slot", "Mesh slot (mm)", 4.0, 0.0, 20.0)
-            .help("How far the motor slides towards its gear, in mm: m·Δz/2 covers a pinion range, 3 for module 0.6 and 15 to 25 teeth. 0: round holes")
+        num("slot", "Mesh slot (mm, 0 = the longest that fits, up to 4 mm)", 0.0, 0.0, 20.0)
+            .help("How far the motor slides towards its gear, in mm: m·Δz/2 covers a pinion range, 3 for module 0.6 and 15 to 25 teeth. 0 = the longest that fits, up to 4 mm: as far as each screw's slot keeps a wall round it. A longer slot you give is refused, naming the longest")
             .link(readme::SCREWS)
             .when(faced()),
         num("screw_length", "Screw length (mm, 0 = longest that fits)", 0.0, 0.0, 60.0)
@@ -116,6 +117,112 @@ fn face_cut(m: &Motor, printer: &Printer, vents: bool) -> FaceCut {
     FaceCut { holes: m.holes(), hole_r, relief: [0.0, m.offset], relief_r }
 }
 
+/// What a face plate cuts through itself for the motor's face, as drawn: each screw's hole and the
+/// boss relief, about the face's centre, slotted `slot_len` along +X.
+fn plate_openings(cut: &FaceCut, slot_len: f64) -> Vec<Outline> {
+    let mut out: Vec<Outline> = cut.holes.iter().map(|&h| slot(h, cut.hole_r, slot_len)).collect();
+    out.push(slot(cut.relief, cut.relief_r, slot_len));
+    out
+}
+
+/// The height of a bracket's motor axis above its base, `t` thick: the motor clears the base by 1.
+fn bracket_axis(m: &Motor, t: f64) -> f64 {
+    t + 1.0 + m.diameter / 2.0
+}
+
+/// What a bracket's standing face cuts through itself for the motor's face, as drawn on the face
+/// (u along Y, v up from the base, the motor's axis `axis` up): each screw's hole and the boss
+/// relief, teardrops slotted `slot_len` up, their tops cut flat as low as the printer's longest
+/// bridge allows. The motor's face is turned as it lies (its x down), so its pair of screws lies
+/// along Y and the slots rise across it, as a plate's run across it.
+fn bracket_openings(cut: &FaceCut, axis: f64, slot_len: f64, printer: &Printer) -> Vec<Outline> {
+    let on_face = |p: P| [p[1], axis - p[0]];
+    let mut out: Vec<Outline> = cut.holes.iter().map(|&h| upright_slot(on_face(h), cut.hole_r, slot_len, printer.bridge)).collect();
+    out.push(upright_slot(on_face(cut.relief), cut.relief_r, slot_len, printer.bridge));
+    out
+}
+
+/// The thinnest wall a face leaves between the openings it cuts: between each screw's slot and the
+/// boss relief, and between the screws' slots.
+fn thinnest_web(openings: &[Outline]) -> f64 {
+    let measured: Vec<Measured> = openings.iter().map(|o| Measured::of(o)).collect();
+    let mut thinnest = f64::INFINITY;
+    for (i, a) in measured.iter().enumerate() {
+        for b in &measured[i + 1..] {
+            // Two openings whose boxes lie further apart than the thinnest wall found leave more.
+            if a.apart(b) < thinnest {
+                thinnest = thinnest.min(a.gap(b));
+            }
+        }
+    }
+    thinnest
+}
+
+/// The thinnest wall a face may leave round a screw's slot: one printed line, so the slot stays
+/// closed and narrower than the screw's head, which bears on the face all round it.
+fn least_web(printer: &Printer) -> f64 {
+    printer.min_feature()
+}
+
+/// The longest mesh slot, up to `asked`, whose openings (`openings` of the slot's length) keep the
+/// least web between them: `asked` when it does, a shorter one to a tenth of a millimetre below it,
+/// none when even round holes would not.
+fn longest_slot(openings: impl Fn(f64) -> Vec<Outline>, web: f64, asked: f64) -> Option<f64> {
+    let fits = |l: f64| thinnest_web(&openings(l)) + 1e-9 >= web;
+    if fits(asked) {
+        return Some(asked);
+    }
+    if !fits(0.0) {
+        return None;
+    }
+    let (mut short, mut long) = (0.0, asked);
+    for _ in 0..16 {
+        let mid = (short + long) / 2.0;
+        if fits(mid) {
+            short = mid;
+        } else {
+            long = mid;
+        }
+    }
+    Some((short * 10.0 + 1e-9).floor() / 10.0)
+}
+
+/// The mesh slot the form's 0 asks for: the longest that fits, up to this. // proposal: the form's
+/// default before it asked for the longest
+const AUTO_SLOT: f64 = 4.0;
+
+/// The mesh slot a face is cut with, on a plate or on a bracket `t` thick (`bracket`), whose
+/// teardrops rise higher: for `asked` 0, the longest up to [`AUTO_SLOT`] that keeps each screw's
+/// seat; else `asked`, refused when it is so long that a screw's slot runs into the boss relief or
+/// another screw's, leaving its head no wall to bear on, naming the longest that keeps them apart.
+/// A face whose holes lie that close to the relief even as round holes is refused by its style
+/// when a plate would take them, else by its motor (or a custom motor's boss).
+fn mesh_slot(m: &Motor, printer: &Printer, cut: &FaceCut, asked: f64, bracket: Option<f64>) -> Result<f64, Failure> {
+    let web = least_web(printer);
+    let up_to = if asked > 0.0 { asked } else { AUTO_SLOT };
+    let found = match bracket {
+        Some(t) => longest_slot(|l| bracket_openings(cut, bracket_axis(m, t), l, printer), web, up_to),
+        None => longest_slot(|l| plate_openings(cut, l), web, up_to),
+    };
+    match found {
+        Some(l) if asked <= 0.0 => Ok(l),
+        Some(l) if l + 1e-9 >= asked => Ok(asked),
+        Some(l) => Err(Failure::Input(
+            "slot",
+            format!("is {} mm: slotted that far, the screw holes of the {} would run into its boss relief or one another, leaving the screws' heads no seat; {} mm at most", mm(asked), m.name, mm(l)),
+        )),
+        None if bracket.is_some() && longest_slot(|l| plate_openings(cut, l), web, 0.0).is_some() => Err(Failure::Input(
+            "style",
+            format!("the screw holes of the {} lie so close to its boss relief that a bracket's teardrops would leave them less than one printed line ({} mm) of wall: choose the plate", m.name, mm(round(web))),
+        )),
+        None if m.key == "custom" => Err(Failure::Input("boss", format!("is {} mm: its relief would leave the face's screw holes less than one printed line ({} mm) of wall", mm(m.boss.0), mm(round(web))))),
+        None => Err(Failure::Input(
+            "motor",
+            format!("the screw holes of the {} lie so close to its boss that the relief would leave them less than one printed line ({} mm) of wall with this printer's hole compensation", m.name, mm(round(web))),
+        )),
+    }
+}
+
 pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let s = settings(host)?;
     let printer = &s.printer;
@@ -156,18 +263,17 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         }
         _ => {
             let t = p.num("thickness");
-            let slot_len = p.num("slot");
-            if style == "bracket" && slot_len > printer.bridge + 1e-9 {
-                return Err(Failure::Input("slot", format!("is {} mm: a bracket's slots lie flat, and their roofs would bridge more than the printer's {} mm", mm(slot_len), mm(printer.bridge))));
-            }
             let length = p.num("screw_length");
             let screws = motors::screws(&m, t, length).map_err(|why| Failure::Input(if length > 0.0 { "screw_length" } else { "thickness" }, why))?;
             let cut = face_cut(&m, printer, p.flag("vents"));
+            let asked = p.num("slot");
+            let slot_len = mesh_slot(&m, printer, &cut, asked, (style == "bracket").then_some(t))?;
             let hardware = vec![format!("{} × {} socket or pan head screw", m.holes().len(), screws.name())];
             let mut faced = json!({
                 "plate_mm": t,
                 "screws": {"screw": screws.name(), "reaches_in_mm": round(screws.engagement), "drawing_allows_mm": screws.limit.map(round), "least_mm": round(motors::least_engagement(m.thread))},
-                "slot": {"mm": slot_len, "pinions_covered": {"module 0.6": round(motors::pinion_range(slot_len, 0.6)), "32P (m 0.794)": round(motors::pinion_range(slot_len, 0.794)), "48P (m 0.529)": round(motors::pinion_range(slot_len, 0.529)), "module 1": round(motors::pinion_range(slot_len, 1.0))}},
+                // The slot used: the one given, or the longest that fits up to 4 mm.
+                "slot": {"mm": round(slot_len), "longest_that_fits": asked <= 0.0, "pinions_covered": {"module 0.6": round(motors::pinion_range(slot_len, 0.6)), "32P (m 0.794)": round(motors::pinion_range(slot_len, 0.794)), "48P (m 0.529)": round(motors::pinion_range(slot_len, 0.529)), "module 1": round(motors::pinion_range(slot_len, 1.0))}},
                 "relief_mm": round(2.0 * cut.relief_r),
                 "hardware": hardware,
             });
@@ -229,10 +335,7 @@ fn plate(host: &mut dyn Host, m: &Motor, printer: &Printer, cut: &FaceCut, t: f6
         None => (Vec::new(), 0.0, [(d + slot_len) / 2.0 + 4.0, d / 2.0 + 4.0]),
     };
     let mut pieces = rounded([centre[0] - half[0], -half[1]], [centre[0] + half[0], half[1]], 3.0);
-    for h in &cut.holes {
-        pieces.extend(slot(*h, cut.hole_r, slot_len));
-    }
-    pieces.extend(slot(cut.relief, cut.relief_r, slot_len));
+    pieces.extend(plate_openings(cut, slot_len).into_iter().flatten());
     pieces.extend(holes.iter().map(|&c| circle(c, hole / 2.0)));
     let stem = format!("Motor plate {}", short_name(m));
     let mut stems = vec![stem.clone()];
@@ -256,21 +359,21 @@ fn plate(host: &mut dyn Host, m: &Motor, printer: &Printer, cut: &FaceCut, t: f6
 
 /// An L-bracket: a base on XY with the grid's holes, a face plate standing at x = 0 to `t` across
 /// it, the motor lying along X over the base with its face against the plate and its shaft through
-/// it, and two 45° gussets. The face's holes lie flat: pointed teardrops slotted along Y.
+/// it, and two 45° gussets. The face's holes lie flat: teardrops slotted up the face, across its
+/// pair of screws, so the motor slides up towards its gear ([`bracket_openings`]).
 #[allow(clippy::too_many_arguments)]
 fn bracket(host: &mut dyn Host, m: &Motor, printer: &Printer, cut: &FaceCut, t: f64, slot_len: f64, grid: Option<Grid>, show: bool, out: &mut Value) -> Result<String, Failure> {
     let d = m.diameter;
     let gusset_t = 3.0;
-    let axis = t + 1.0 + d / 2.0;
+    let axis = bracket_axis(m, t);
     let face_half = (d / 2.0 + gusset_t + 1.0).max(m.hole_reach() + cut.hole_r + 2.0) + 2.0;
-    let (y0, y1) = (-face_half, face_half + slot_len);
-    let face_top = cut.holes.iter().map(|h| axis - h[0] + teardrop_top(cut.hole_r) + 2.0).fold(axis + d / 2.0 + 1.0, f64::max).max(axis - cut.relief[0] + teardrop_top(cut.relief_r) + 2.0);
+    let (y0, y1) = (-face_half, face_half);
+    // How high an opening about the motor's face point `c` reaches, at the top of its slot.
+    let top_of = |c: P, r: f64| axis - c[0] + slot_len + upright_top(r, printer.bridge);
+    let face_top = cut.holes.iter().map(|&h| top_of(h, cut.hole_r) + 2.0).fold(axis + d / 2.0 + 1.0, f64::max).max(top_of(cut.relief, cut.relief_r) + 2.0);
     // The face's holes and relief, seen along X: u along Y, v up; the motor's X turned to −Z.
     let mut face = vec![rect([y0, 0.0], [y1, face_top])];
-    for h in &cut.holes {
-        face.extend(teardrop([h[1], axis - h[0]], cut.hole_r, slot_len));
-    }
-    face.extend(teardrop([cut.relief[1], axis - cut.relief[0]], cut.relief_r, slot_len));
+    face.extend(bracket_openings(cut, axis, slot_len, printer).into_iter().flatten());
     let length = (0.6 * m.length).max(20.0);
     let gusset = (0.7 * length).min(0.7 * (face_top - t)).clamp(4.0, 15.0);
     let (holes, hole) = match grid {
@@ -310,7 +413,7 @@ fn bracket(host: &mut dyn Host, m: &Motor, printer: &Printer, cut: &FaceCut, t: 
     out["axis_height_mm"] = json!(round(axis));
     out["size_mm"] = json!([round(length + t), round(y1 - y0), round(face_top)]);
     out["grid_holes"] = json!(holes.len());
-    out["mesh_direction"] = json!("+Y: the motor slides along the face's slots towards its gear");
+    out["mesh_direction"] = json!("+Z: the motor slides up the face's slots, across its screws, towards its gear");
     run.finish(out)?;
     Ok("the base, the face plate standing".into())
 }
@@ -320,14 +423,30 @@ fn cradle_room(printer: &Printer) -> f64 {
     printer.fit_sliding + printer.hole_comp
 }
 
+/// A gearmotor's box gearbox, when it has one: its width, height and length from the face (the
+/// N20's, 12 × 10 × 9 in Pololu's drawing, as long for every ratio but 1000:1). The can behind it
+/// is as wide as it is, but round, with flats 10 apart.
+fn box_gearbox(m: &Motor) -> Option<[f64; 3]> {
+    m.key.starts_with("n20").then_some([12.0, 10.0, 9.0])
+}
+
+/// The room left between a clamp's cradle and a gearbox standing past it. // proposal
+const GEARBOX_ROOM: f64 = 0.5;
+
 /// A clamp: a cradle block whose walls snap over the motor's body (it lies along X), on a base with
-/// slots either side for a cable tie round it, and the grid's holes in its ends.
+/// slots either side for a cable tie round it, and the grid's holes in its ends. A gearmotor with
+/// a box gearbox (an N20) lies with its can in the cradle, no longer than the can, and its gearbox
+/// past the block's +X end: the box's corners would not go in a round cradle.
 fn clamp(host: &mut dyn Host, m: &Motor, printer: &Printer, grid: Option<Grid>, show: bool, lips: f64, out: &mut Value) -> Result<String, Failure> {
     let r = (m.diameter + cradle_room(printer)) / 2.0;
     let (wall, foot) = (2.4, 3.0);
     let axis = foot + r;
     let top = axis + r * lips.to_radians().sin() + 1.2;
-    let long = (0.5 * m.length).clamp(10.0, 30.0);
+    let gearbox = box_gearbox(m);
+    let mut long = (0.5 * m.length).clamp(10.0, 30.0);
+    if let Some([_, _, deep]) = gearbox {
+        long = long.min(m.length - deep - 2.0 * GEARBOX_ROOM);
+    }
     let half_w = r + wall;
     let (slots, reach_y) = strap_slots(&[0.0], half_w, 4.0);
     let mut base = Base { half: [long / 2.0 + 4.0, reach_y], corner: 3.0, slots, ..Base::default() };
@@ -351,13 +470,22 @@ fn clamp(host: &mut dyn Host, m: &Motor, printer: &Printer, grid: Option<Grid>, 
     finish_part(&mut run, &name, &[[0.0, -base.half[1], 0.0]], [0.0, -half_w + 1.0, 0.0], printer, preview)?;
     let body = run.body();
     if show {
-        reference(&mut run, m, Place::about_y(FRAC_PI_2).then(&Place::shift([m.length / 2.0, 0.0, axis])))?;
+        let place = match gearbox {
+            // Turned about its axis so its can's flats lie top and bottom, its round sides under
+            // the lips, and its face past the block, the gearbox clear of it.
+            Some([_, _, deep]) => Place::about_z(FRAC_PI_2).then(&Place::about_y(FRAC_PI_2)).then(&Place::shift([long / 2.0 + GEARBOX_ROOM + deep, 0.0, axis])),
+            None => Place::about_y(FRAC_PI_2).then(&Place::shift([m.length / 2.0, 0.0, axis])),
+        };
+        reference(&mut run, m, place)?;
     }
     out["body"] = json!(body);
-    out["cradle_mm"] = json!({"diameter": round(2.0 * r), "axis_height": round(axis), "lips_deg": lips});
+    out["cradle_mm"] = json!({"diameter": round(2.0 * r), "axis_height": round(axis), "lips_deg": lips, "length": round(long)});
     out["size_mm"] = json!([round(2.0 * base.half[0]), round(2.0 * base.half[1]), round(top)]);
     out["grid_holes"] = json!(base.holes.len());
     out["hardware"] = json!(["1 × cable tie 4 mm wide round the motor and the base"]);
+    if gearbox.is_some() {
+        out["notes"] = json!([format!("the {}'s can goes in the cradle, its flats top and bottom so the lips hold its round sides, and its gearbox past the clamp's +X end", m.name)]);
+    }
     run.finish(out)?;
     Ok("the base, the cradle open side up".into())
 }
@@ -453,10 +581,10 @@ fn reference(run: &mut Run, m: &Motor, place: Place) -> Result<(), Failure> {
             cylinder(run, "shaft", m.shaft.0, -m.length - m.shaft.1, -m.length + 0.1, shaft_at, false)?;
         }
         _ => {
-            if m.key.starts_with("n20") {
+            if let Some([w, h, deep]) = box_gearbox(m) {
                 // The 12 × 10 gearbox, then its can.
-                run.feature("solid.box", json!({"length": 12.0, "width": 10.0, "height": 9.0, "corner": [-6.0, -5.0, -9.0], "operation": "new", "name": format!("{name} gearbox"), "body_name": name}))?;
-                cylinder(run, "can", m.diameter, -m.length, -8.9, [0.0, 0.0], false)?;
+                run.feature("solid.box", json!({"length": w, "width": h, "height": deep, "corner": [-w / 2.0, -h / 2.0, -deep], "operation": "new", "name": format!("{name} gearbox"), "body_name": name}))?;
+                cylinder(run, "can", m.diameter, -m.length, -deep + 0.1, [0.0, 0.0], false)?;
             } else {
                 cylinder(run, "body", m.diameter, -m.length, 0.0, [0.0, 0.0], true)?;
             }
@@ -473,6 +601,33 @@ fn reference(run: &mut Run, m: &Motor, place: Place) -> Result<(), Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pair_of_screws_slides_across_its_line_and_a_cross_only_a_little() {
+        let p = Printer::default();
+        let web = least_web(&p);
+        for m in motors::MOTORS.iter().filter(|m| m.bolts()) {
+            let cut = face_cut(m, &p, true);
+            let plate = longest_slot(|l| plate_openings(&cut, l), web, 20.0);
+            let bracket = longest_slot(|l| bracket_openings(&cut, bracket_axis(m, 4.0), l, &p), web, 20.0);
+            // A pair lies across the slots, on a plate and on a bracket's face alike, and takes any
+            // length; holes on the slot's line close in on the relief as it grows.
+            let want = match m.key {
+                "37d" | "4274" => (2.0, if m.key == "4274" { 1.2 } else { 2.0 }),
+                "2845" => (0.3, 0.3),
+                "2212" => (1.3, 1.3),
+                "2830" => (1.8, 1.8),
+                _ => (20.0, 20.0),
+            };
+            assert_eq!((plate, bracket), (Some(want.0), Some(want.1)), "{}", m.key);
+        }
+        // The RS-540's bracket: its screws 12.5 either side of its relief, 1.5 mm of wall between
+        // them however far it slides. They lay on the slot's line, and a 4 mm slot ran the relief
+        // into both.
+        let rs540 = motors::motor("540").unwrap();
+        let cut = face_cut(&rs540, &p, true);
+        assert!((thinnest_web(&bracket_openings(&cut, bracket_axis(&rs540, 4.0), 4.0, &p)) - 1.5).abs() < 0.01);
+    }
 
     #[test]
     fn a_ring_of_holes_clears_the_motor() {

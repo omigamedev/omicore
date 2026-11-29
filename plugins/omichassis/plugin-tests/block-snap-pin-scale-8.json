@@ -1,0 +1,33 @@
+{
+  "entry": "block",
+  "description": "A snap pin through two beams in a 1/8 design: as long as two 8.8 mm beams, 8.75 raised to whole layers as they print, and its beads",
+  "params": {
+    "kind": "pin",
+    "pin": "snap",
+    "span": 2
+  },
+  "design": "scale-8.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "pin": {
+          "kind": "snap",
+          "diameter_mm": 5.65,
+          "length_mm": 20.0,
+          "hole_mm": 6.2,
+          "fit": "sliding: it turns"
+        },
+        "print_faces": [
+          "Snap pin 5.65 x 20"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 420.6801
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,6 +1,6 @@
 {
   "entry": "coupling",
-  "description": "A CVD: the wheel cup's holes round, the bone turning on its pin there",
+  "description": "A CVD: the wheel cup's holes round, the bone turning on its pin there as far as the cup lets it",
   "params": {
     "kind": "cvd"
   },
@@ -8,7 +8,7 @@
     "model": {
       "body_count": 3,
       "total": {
-        "volume_mm3": 8259.159
+        "volume_mm3": 11546.32
       }
     },
     "tolerance": 0.001

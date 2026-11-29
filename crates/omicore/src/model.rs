@@ -205,6 +205,8 @@ pub struct Run<'h> {
     print_faces: Vec<String>,
     /// What the run could not do, for the reply's warnings.
     warnings: Vec<String>,
+    /// The parts already in their places ([`Run::again_by`]), which [`Run::finish`] leaves there.
+    in_place: Vec<usize>,
 }
 
 /// The suffix that keeps every name a run gives free (see [`Run`]), from the names of the design's
@@ -245,6 +247,7 @@ impl<'h> Run<'h> {
             preview: None,
             print_faces: Vec::new(),
             warnings: Vec::new(),
+            in_place: Vec::new(),
         })
     }
 
@@ -421,9 +424,11 @@ impl<'h> Run<'h> {
         Ok(preview)
     }
 
-    /// Where part `part` goes, in the set's frame.
+    /// Where part `part` goes, in the set's frame. A part [`Run::again_by`] put in its place
+    /// already goes to this one when the run finishes; its copies stay where they were made.
     pub fn place(&mut self, part: usize, place: Place) {
         self.parts[part].place = place;
+        self.in_place.retain(|&p| p != part);
     }
 
     /// Another placement of part `part`'s component: the same part again, such as one more planet.
@@ -434,6 +439,37 @@ impl<'h> Run<'h> {
         let occurrence = made.get("occurrence").and_then(Value::as_u64).ok_or_else(|| Failure::Command("occurrence.copy".into(), "its reply has no occurrence".into()))?;
         self.parts.push(Part { occurrence, place, ..source });
         Ok(self.parts.len() - 1)
+    }
+
+    /// Another placement of part `from`'s component, `by` (in the set's frame) from where `from`
+    /// goes and turned as it is: a copy of `from`'s placement, shifted. One host call, where
+    /// [`Run::again`] and the move [`Run::finish`] then makes take two, so a long row of copies
+    /// (a track's links along a straight run) costs half as much. `from` goes to its place
+    /// ([`Run::place`]) first, if it is not there yet: one call more, once. Call it once `from`'s
+    /// part is built, its print face marked, and its place set. Returns the copy's index.
+    pub fn again_by(&mut self, from: usize, by: V3) -> Result<usize, Failure> {
+        self.put_in_place(from)?;
+        let source = self.parts[from].clone();
+        let shift = self.frame.direction(by).map(|v| if v.abs() < 1e-12 { 0.0 } else { (v * 1e9).round() / 1e9 + 0.0 });
+        let made = self.host.run("occurrence.copy", json!({"occurrence": source.occurrence, "translate": shift}))?;
+        let occurrence = made.get("occurrence").and_then(Value::as_u64).ok_or_else(|| Failure::Command("occurrence.copy".into(), "its reply has no occurrence".into()))?;
+        let place = source.place.then(&Place::shift(by));
+        self.parts.push(Part { occurrence, place, ..source });
+        self.in_place.push(self.parts.len() - 1);
+        Ok(self.parts.len() - 1)
+    }
+
+    /// Moves part `part` to its place now, not when the run finishes.
+    fn put_in_place(&mut self, part: usize) -> Result<(), Failure> {
+        if self.in_place.contains(&part) {
+            return Ok(());
+        }
+        let place = self.parts[part].place.then(&self.frame);
+        if !place.is_home() {
+            self.host.run("occurrence.move", json!({"occurrence": self.parts[part].occurrence, "to_matrix": place.matrix()}))?;
+        }
+        self.in_place.push(part);
+        Ok(())
     }
 
     /// A joint of `part`, on part `on` (the design itself when none), at `at` (none: the part's own
@@ -547,9 +583,9 @@ impl<'h> Run<'h> {
         if self.open.take().is_some() {
             self.host.run("component.activate", json!({"component": component_arg(self.home)}))?;
         }
-        for part in &self.parts {
+        for (i, part) in self.parts.iter().enumerate() {
             let place = part.place.then(&self.frame);
-            if !place.is_home() {
+            if !place.is_home() && !self.in_place.contains(&i) {
                 self.host.run("occurrence.move", json!({"occurrence": part.occurrence, "to_matrix": place.matrix()}))?;
             }
         }
@@ -1297,6 +1333,49 @@ mod tests {
         assert!(!run.preview().unwrap());
         run.finish(&mut json!({})).unwrap();
         assert!(h.args("plugin.preview").is_empty());
+    }
+
+    #[test]
+    fn copies_shifted_from_a_placed_part_take_a_call_each_and_stay_where_they_were_made() {
+        let mut h = Fake::default();
+        // On plane XZ: the set's X lies along the design's X, its Y along -Z.
+        let mut run = Run::start(&mut h, &["Link".to_string()], "XZ").unwrap();
+        let (link, _) = run.part("Link").unwrap();
+        run.feature("solid.extrude", json!({"operation": "new", "name": "Link", "body_name": "Link"})).unwrap();
+        // The first link turned a half turn about its X, 5 along the set's X and 2 along its Y.
+        let first = Place::about_x(std::f64::consts::PI).then(&Place::shift([5.0, 2.0, 0.0]));
+        run.place(link, first);
+        let copies: Vec<usize> = (1..=3).map(|k| run.again_by(link, [11.0 * f64::from(k), 0.0, 0.0]).unwrap()).collect();
+        // A copy's place is its source's, shifted; one made with again and placed is moved at the end.
+        assert_eq!(run.parts()[copies[2]].place, first.then(&Place::shift([33.0, 0.0, 0.0])));
+        let other = run.again(link, Place::shift([0.0, 0.0, 9.0])).unwrap();
+        assert_eq!(other, 4);
+        run.finish(&mut json!({})).unwrap();
+        // The first link moved once, before its copies; each copy one call, never moved after.
+        let names = h.names();
+        let calls: Vec<&str> = names.iter().copied().filter(|c| c.starts_with("occurrence.")).collect();
+        assert_eq!(calls, ["occurrence.move", "occurrence.copy", "occurrence.copy", "occurrence.copy", "occurrence.copy", "occurrence.move"]);
+        assert_eq!(h.args("occurrence.copy")[0], &json!({"occurrence": h.comps[0].placed[0].0, "translate": [11.0, 0.0, 0.0]}));
+        let at = |part: usize| h.placement(h.comps[0].placed[part].0).unwrap();
+        let laid = first.then(&Place::on_plane("XZ"));
+        assert_eq!(at(0), laid.matrix());
+        // Turned as the first link is, 11, 22 and 33 further along X; the set's Y is the design's -Z.
+        for k in 1..=3 {
+            let mut want = laid.matrix();
+            want[3] += 11.0 * k as f64;
+            assert_eq!(at(k), want, "copy {k}");
+        }
+        assert_eq!(at(4), Place::shift([0.0, 0.0, 9.0]).then(&Place::on_plane("XZ")).matrix());
+        // A part placed anew after its copies were made goes to its new place at the end.
+        let mut h = Fake::default();
+        let mut run = Run::start(&mut h, &["Link".to_string()], "XY").unwrap();
+        let (link, _) = run.part("Link").unwrap();
+        run.place(link, Place::shift([1.0, 0.0, 0.0]));
+        run.again_by(link, [10.0, 0.0, 0.0]).unwrap();
+        run.place(link, Place::shift([2.0, 0.0, 0.0]));
+        run.finish(&mut json!({})).unwrap();
+        assert_eq!(h.args("occurrence.move").len(), 2);
+        assert_eq!((h.placement(h.comps[0].placed[0].0).unwrap()[3], h.placement(h.comps[0].placed[1].0).unwrap()[3]), (2.0, 11.0));
     }
 
     #[test]
