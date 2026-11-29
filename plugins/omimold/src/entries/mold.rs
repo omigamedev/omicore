@@ -807,13 +807,13 @@ fn build_piece(run: &mut Run, plan: &Plan, piece: &Block, place: &Place, part: &
     let body = run.feature("solid.extrude", json!({"sketch": s, "distance": round(piece.w.1 - piece.w.0), "operation": "new", "name": name, "body_name": name}))?;
     let mut b = Builder { run, frame: f, preview: ctx.preview, body: body.clone(), name: name.clone() };
     // The cavity: a copy of the part moved where the piece is built, grown by the shrinkage when
-    // there is any, cut with the clearance and used up.
-    let copy = format!("{name} cast shape");
-    let mut moved = json!({"bodies": [part], "copy": true, "name": format!("{name} cast shape copy"), "body_name": copy});
+    // there is any, cut with the clearance and used up. The copy is named as SolidCraft named it:
+    // an edit keeps the name the copy had.
+    let mut moved = json!({"bodies": [part], "copy": true, "name": format!("{name} cast shape copy"), "body_name": format!("{name} cast shape")});
     if !place.is_home() {
         moved["matrix"] = json!(place.matrix());
     }
-    b.run.beside("solid.move", moved)?;
+    let copy = b.run.beside("solid.move", moved)?;
     if plan.scale > 1.0 + 1e-9 {
         b.run.beside("solid.scale", json!({"bodies": [copy], "factor": plan.scale, "origin": super::v3(place.point(plan.centre)), "name": format!("{name} shrinkage")}))?;
     }

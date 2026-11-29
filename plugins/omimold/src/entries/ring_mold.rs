@@ -629,13 +629,13 @@ fn build_piece(run: &mut Run, plan: &Plan, piece: &RPiece, place: &Place, tire: 
         extrude(run, "top pin hole", s, Some(depth), true, "cut", target, None)?;
     } else {
         // The cavity: a copy of the tire moved where the piece is built and grown by the
-        // shrinkage, the fill inside it, and the rim when it is the core.
-        let copy = format!("{name} cast shape");
-        let mut moved = json!({"bodies": [tire], "copy": true, "name": format!("{name} cast shape copy"), "body_name": copy});
+        // shrinkage, the fill inside it, and the rim when it is the core. Each copy is named as
+        // SolidCraft named it: an edit keeps the name the copy had.
+        let mut moved = json!({"bodies": [tire], "copy": true, "name": format!("{name} cast shape copy"), "body_name": format!("{name} cast shape")});
         if !place.is_home() {
             moved["matrix"] = json!(place.matrix());
         }
-        run.beside("solid.move", moved)?;
+        let copy = run.beside("solid.move", moved)?;
         if scale_by > 1.0 + 1e-9 {
             run.beside("solid.scale", json!({"bodies": [copy], "factor": scale_by, "origin": super::v3(place.point(centre)), "name": format!("{name} shrinkage")}))?;
         }
@@ -648,12 +648,11 @@ fn build_piece(run: &mut Run, plan: &Plan, piece: &RPiece, place: &Place, tire: 
             run.feature("solid.revolve", json!({"sketch": s, "axis": "y", "operation": "cut", "targets": [body], "name": format!("{name} fill")}))?;
         }
         if let Some(rim) = rim {
-            let copy = format!("{name} rim shape");
-            let mut moved = json!({"bodies": [rim], "copy": true, "name": format!("{name} rim shape copy"), "body_name": copy});
+            let mut moved = json!({"bodies": [rim], "copy": true, "name": format!("{name} rim shape copy"), "body_name": format!("{name} rim shape")});
             if !place.is_home() {
                 moved["matrix"] = json!(place.matrix());
             }
-            run.beside("solid.move", moved)?;
+            let copy = run.beside("solid.move", moved)?;
             run.feature("solid.combine", json!({"target": body, "tools": [copy], "keep_tools": false, "operation": "cut", "name": format!("{name} rim")}))?;
         }
     }
