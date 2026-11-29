@@ -59,6 +59,11 @@ pub struct Sketch {
     pub name: String,
     pub plane: Plane,
     points: Vec<Value>,
+    /// Each point's position, as `points` gives it.
+    at: Vec<P>,
+    /// The points that end an arc: [`Sketch::add`] moves an arc's end onto its circle only when no
+    /// other arc ends there.
+    arc_ends: Vec<bool>,
     index: HashMap<(i64, i64), usize>,
     curves: Vec<Value>,
     counters: [u32; 5],
@@ -70,6 +75,8 @@ impl Sketch {
             name: name.into(),
             plane,
             points: vec![json!({"id": "origin", "pos": [0.0, 0.0], "fixed": true})],
+            at: vec![[0.0, 0.0]],
+            arc_ends: vec![false],
             index: HashMap::from([((0, 0), 0)]),
             curves: Vec::new(),
             counters: [0; 5],
@@ -90,9 +97,33 @@ impl Sketch {
             return i;
         }
         self.counters[0] += 1;
-        self.points.push(json!({"id": format!("p{}", self.counters[0]), "pos": [key.0 as f64 / GRID, key.1 as f64 / GRID], "fixed": true}));
+        let at = [key.0 as f64 / GRID, key.1 as f64 / GRID];
+        self.points.push(json!({"id": format!("p{}", self.counters[0]), "pos": at, "fixed": true}));
+        self.at.push(at);
+        self.arc_ends.push(false);
         self.index.insert(key, self.points.len() - 1);
         self.points.len() - 1
+    }
+
+    /// Puts the ends of an arc round `c` at one distance from it. Kept to the grid, an arc's ends
+    /// lie up to 0.1 nm off its circle, more than SolidCraft's solver leaves (1e-9 mm): the arc
+    /// then ends short of the line it meets, and the faces an extrude makes from that line lose
+    /// their history names, so a print face or a sketch can't be put on them. The end no other arc
+    /// holds moves along its radius, by under 0.1 nm.
+    fn true_arc(&mut self, c: usize, a: usize, b: usize) {
+        let radius = |s: &Sketch, i: usize| (s.at[i][0] - s.at[c][0]).hypot(s.at[i][1] - s.at[c][1]);
+        let (ra, rb) = (radius(self, a), radius(self, b));
+        if (ra - rb).abs() > 1e-12 && ra > 0.0 && rb > 0.0 {
+            let (moved, to) = if self.arc_ends[b] && !self.arc_ends[a] { (a, rb) } else { (b, ra) };
+            if !self.arc_ends[moved] {
+                let k = to / radius(self, moved);
+                let p = [self.at[c][0] + (self.at[moved][0] - self.at[c][0]) * k, self.at[c][1] + (self.at[moved][1] - self.at[c][1]) * k];
+                self.at[moved] = p;
+                self.points[moved]["pos"] = json!(p);
+            }
+        }
+        self.arc_ends[a] = true;
+        self.arc_ends[b] = true;
     }
 
     fn id(&mut self, kind: usize) -> String {
@@ -142,6 +173,7 @@ impl Sketch {
             Piece::Arc { c, a, b } => {
                 let (c, a, b) = (self.point(*c), self.point(*a), self.point(*b));
                 if a != b {
+                    self.true_arc(c, a, b);
                     let id = self.id(2);
                     self.curves.push(json!({"id": id, "type": "arc", "c": c, "a": a, "b": b, "construction": false, "fixed": true}));
                 }
@@ -223,6 +255,43 @@ mod tests {
         assert_eq!(sk["curves"][3]["b"], json!(1), "the outline closes on its first point");
         assert_eq!(sk["counters"], json!({"p": 5, "l": 2, "a": 1, "c": 1, "s": 1}));
         assert_eq!(sk["constraints"], json!([]));
+    }
+
+    /// A D's outline: the arcs' ends come off the grid onto their circles, so the lines they meet
+    /// start where the arcs end, and an end two arcs share stays where the first put it.
+    #[test]
+    fn an_arcs_ends_lie_on_its_circle() {
+        let r = 4.0f64;
+        let (bed, top) = (-r * std::f64::consts::FRAC_1_SQRT_2, 3.5);
+        let (x, xt) = ((r * r - bed * bed).sqrt(), (r * r - top * top).sqrt());
+        let mut s = Sketch::new("D", Plane::Across(0.0));
+        s.draw(&[
+            Piece::Arc { c: [0.0, 0.0], a: [x, bed], b: [xt, top] },
+            Piece::Line(vec![[xt, top], [-xt, top]]),
+            Piece::Arc { c: [0.0, 0.0], a: [-xt, top], b: [-x, bed] },
+            Piece::Line(vec![[-x, bed], [x, bed]]),
+        ]);
+        let f = s.feature(0);
+        let pos = |i: usize| -> P {
+            let p = &f["sketch"]["points"][i]["pos"];
+            [p[0].as_f64().unwrap(), p[1].as_f64().unwrap()]
+        };
+        let curves = f["sketch"]["curves"].as_array().unwrap();
+        for arc in curves.iter().filter(|c| c["type"] == json!("arc")) {
+            let [a, b] = ["a", "b"].map(|k| pos(arc[k].as_u64().unwrap() as usize));
+            assert!((a[0].hypot(a[1]) - b[0].hypot(b[1])).abs() < 1e-12, "{a:?} and {b:?} lie at one distance from the centre");
+        }
+        for (i, want) in [(1, [x, bed]), (2, [xt, top]), (3, [-xt, top]), (4, [-x, bed])] {
+            assert!((pos(i)[0] - want[0]).hypot(pos(i)[1] - want[1]) < 1e-7, "point {i} moved by under 0.1 nm");
+        }
+        // Two arcs round different centres meet at a point: the second moves its other end.
+        let mut s = Sketch::new("S", Plane::Across(0.0));
+        s.add(&Piece::Arc { c: [0.0, 0.0], a: [1.000_000_04, 0.0], b: [0.0, 1.0] });
+        let held = s.at[2];
+        s.add(&Piece::Arc { c: [0.0, 2.0], a: [0.0, 1.0], b: [0.866_025_4, 2.5] });
+        assert_eq!(s.at[2], held, "the shared end stays on the first arc's circle");
+        let r2 = |p: P| p[0].hypot(p[1] - 2.0);
+        assert!((r2(s.at[2]) - r2(*s.at.last().unwrap())).abs() < 1e-12);
     }
 
     #[test]
