@@ -1417,6 +1417,12 @@ fn an_arm_moved_and_swung_is_changed_where_it_is_and_swings_as_far_again() {
     h.forget_calls();
     let out = edit(&mut h, "arm", json!({"length": 80, "op": "1"}));
     assert_eq!((out["edited"].clone(), out["record"].clone()), (json!("in place"), json!("1")));
+    // Its parts' revolves and cylinders, given in the design's coordinates, change with each part
+    // back at its origin, as a new run builds it.
+    let names = h.names();
+    let parked = names.iter().position(|n| *n == "occurrence.move").unwrap();
+    assert!(names.iter().position(|n| *n == "sketch.replace" || *n == "timeline.redefine").is_some_and(|changed| parked < changed), "{names:?}");
+    assert!(h.args("occurrence.move").iter().any(|m| m["to_matrix"] == json!(Place::HOME.matrix())));
     // The same components, the arm named for its new length.
     assert!(h.args("component.create").is_empty());
     assert_eq!(h.comps.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Lower arm 80", "Arm mount 30", "Hinge pin 3 x 41.6"]);
@@ -1457,7 +1463,7 @@ fn a_shock_is_changed_with_its_coils_following_its_end_again() {
         let end = h.joints.iter().find(|j| j.name.starts_with("Shock end") && j.kind == "slider").unwrap();
         assert_eq!(end.value, 10.0, "{change}");
         assert!(h.links.iter().all(|(a, _)| *a == end.id), "{:?}", h.links);
-        let driven: Vec<&Value> = h.args("joint.drive").into_iter().filter(|d| d["value"] != json!(0)).collect();
+        let driven: Vec<&Value> = h.args("joint.drive").into_iter().filter(|d| num(&d["value"]) != 0.0).collect();
         assert_eq!(driven, [&json!({"joint": end.id, "value": 10.0})], "{change}");
     }
 }

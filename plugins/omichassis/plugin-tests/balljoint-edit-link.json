@@ -1,0 +1,83 @@
+{
+  "entry": "balljoint",
+  "description": "The recorded printed link made 60 mm ball to ball: its studs joined in its cups again",
+  "params": {
+    "length": 60,
+    "op": "1"
+  },
+  "design": "recorded-balljoint-edit-link.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "in place",
+        "record": "1",
+        "joints": [
+          "Link 6 x 60 ball",
+          "Ball stud 6 mount",
+          "Ball stud 6 ball"
+        ],
+        "print_faces": [
+          "Link 6 x 60",
+          "Ball stud 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 2870.285
+      },
+      "bodies": [
+        {
+          "name": "Link 6 x 60",
+          "volume_mm3": 2543.688,
+          "bbox": {
+            "min": [
+              -4.775,
+              -4.775,
+              0.0
+            ],
+            "max": [
+              64.775,
+              4.775,
+              6.2841
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              -3.7506,
+              -3.7506,
+              1.375
+            ],
+            "max": [
+              3.7506,
+              3.7506,
+              9.9671
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6 (Ball stud 6:2)",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              56.2494,
+              -3.7506,
+              1.375
+            ],
+            "max": [
+              63.7506,
+              3.7506,
+              9.9671
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}
