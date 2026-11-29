@@ -86,7 +86,7 @@ exporter takes what the design holds:
 |---|---|
 | `laser_cut_power`, `laser_cut_speed`, `laser_cut_passes` (and the same for `score` and `engrave`) | Each layer's power (%; LightBurn's minimum and maximum power alike), speed (mm/s) and passes |
 | `laser_engrave_interval` | The engrave layer's fill interval, mm |
-| `laser_layer_cut`, `laser_layer_score`, `laser_layer_engrave`, `laser_layer_note` | The layer of each role: C02, C01, C00 and T1 unless the design says otherwise |
+| `laser_layer_cut`, `laser_layer_score`, `laser_layer_engrave`, `laser_layer_note` | The layer of each role: C02, C01, C00 and T1 unless the design says otherwise. Cutting, scoring and engraving take C00 to C29, since LightBurn never outputs its tool layers T1 and T2 |
 | `laser_kerf`, `laser_kerf_in` | Where the kerf is made up: see below |
 
 A setting the design lacks is left to LightBurn, which then uses its own for that layer; a design
@@ -138,8 +138,9 @@ profile and each layer's settings. It warns about:
   line, with no kerf offset);
 - a part larger than the sheet, or one that lies nowhere flat and face up (in **Where the design
   lays them**);
-- a profile setting out of its range, two roles on one layer, notes on a layer LightBurn would cut
-  (its output is turned off);
+- a profile setting out of its range, cutting, scoring or engraving on a tool layer (the role's own
+  layer is used), two roles on one layer, notes on a layer LightBurn would cut (its output is turned
+  off);
 - LightBurn running out of layers.
 
 A design with no laser parts is refused, saying how OmiLaser names them.

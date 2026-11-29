@@ -251,11 +251,21 @@ pub fn parse(reply: &Value) -> (Profile, Vec<String>) {
         }
     }
     for (i, name) in ["laser_layer_cut", "laser_layer_score", "laser_layer_engrave", "laser_layer_note"].iter().enumerate() {
+        // Cutting, scoring and engraving need a layer LightBurn outputs: its tool layers it never does.
+        let notes = i == 3;
         if let Some(p) = find(name) {
             let t = text_of(p);
             match Layer::parse(&t) {
+                Some(layer) if layer.is_tool() && !notes => warnings.push(format!(
+                    "The design's {name} is `{t}`, a tool layer, which LightBurn never cuts or engraves, so {} is used: tool layers are for notes",
+                    prof.layers[i].name()
+                )),
                 Some(layer) => prof.layers[i] = layer,
-                None => warnings.push(format!("The design's {name} is `{t}`; it must be a LightBurn layer, C00 to C29, T1 or T2, so {} is used", prof.layers[i].name())),
+                None => warnings.push(format!(
+                    "The design's {name} is `{t}`; it must be a LightBurn layer, {}, so {} is used",
+                    if notes { "C00 to C29, T1 or T2" } else { "C00 to C29" },
+                    prof.layers[i].name()
+                )),
             }
         }
     }
@@ -339,6 +349,20 @@ mod tests {
         assert_eq!(warnings.len(), 5, "{warnings:?}");
         assert!(warnings.iter().any(|w| w.contains("laser_cut_power is 150")));
         assert!(warnings.iter().any(|w| w.contains("score and engrave on one LightBurn layer, C01")));
+    }
+
+    #[test]
+    fn cutting_scoring_and_engraving_never_go_on_a_tool_layer() {
+        // LightBurn never outputs T1 and T2: a role there would be neither cut nor engraved.
+        let (p, warnings) = parse(&reply(&[("laser_layer_cut", json!("T1")), ("laser_layer_score", json!("t2")), ("laser_layer_engrave", json!("C04")), ("laser_layer_note", json!("T2"))]));
+        assert_eq!(p.layers.map(Layer::name), ["C02", "C01", "C04", "T2"]);
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(warnings[0].contains("laser_layer_cut is `T1`, a tool layer, which LightBurn never cuts or engraves, so C02 is used"), "{warnings:?}");
+        assert!(warnings[1].contains("laser_layer_score is `t2`, a tool layer"), "{warnings:?}");
+        // A layer that is none at all says which a role may take.
+        let (_, warnings) = parse(&reply(&[("laser_layer_engrave", json!("T3")), ("laser_layer_note", json!("C31"))]));
+        assert!(warnings[0].contains("it must be a LightBurn layer, C00 to C29, so C00 is used"), "{warnings:?}");
+        assert!(warnings[1].contains("it must be a LightBurn layer, C00 to C29, T1 or T2, so T1 is used"), "{warnings:?}");
     }
 
     #[test]
