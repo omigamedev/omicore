@@ -6,6 +6,13 @@
     "pin": "steel"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Hex hub 12 x 6"
+        ]
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {

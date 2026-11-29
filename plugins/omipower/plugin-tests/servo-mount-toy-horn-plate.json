@@ -1,0 +1,27 @@
+{
+  "entry": "servo-mount",
+  "description": "A plate for a bought horn whose holes are 11 from its axis, on the toy grid: its print face between its holes, not on a grid hole's rim",
+  "params": {
+    "horn": "adaptor",
+    "horn_radius": 11,
+    "grid": "toy",
+    "reference": false
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Servo mount standard",
+          "Servo horn plate"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 14096.3
+      }
+    },
+    "tolerance": 0.001
+  }
+}

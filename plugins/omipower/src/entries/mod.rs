@@ -174,6 +174,24 @@ pub(crate) fn bed_chamfer(printer: &Printer) -> f64 {
     (2.0 * printer.elephant_foot).clamp(0.3, 0.6)
 }
 
+/// The flat face a part prints on, as omicore's `kit::print_point` takes it: its footprint on the
+/// bed, from −`half` to `half` with its corners rounded to `corner`, drawn in by the chamfer
+/// [`finish_part`] cuts round its bed edge ([`bed_chamfer`]), less `holes`, what is cut through
+/// the bed.
+pub(crate) fn bed_face(half: [f64; 2], corner: f64, printer: &Printer, holes: &[Piece]) -> Outline {
+    let ce = bed_chamfer(printer);
+    let mut face = rounded([-half[0] + ce, -half[1] + ce], [half[0] - ce, half[1] - ce], (corner - ce).max(0.0));
+    face.extend(holes.iter().cloned());
+    face
+}
+
+/// Where a part marks its print face: the deepest point of its flat face `face` ([`bed_face`])
+/// along X through its middle, from −`half_x` to `half_x`, well inside its walls, clear of the
+/// chamfer and of every hole. None when the face has no such point.
+pub(crate) fn face_point(face: &[Piece], half_x: f64) -> Option<[f64; 3]> {
+    crate::kit::print_point(face, [-half_x, 0.0], [half_x, 0.0]).map(|(p, _)| [round(p[0]), round(p[1]), 0.0])
+}
+
 /// Micrometre precision keeps the commands short.
 pub(crate) fn round(x: f64) -> f64 {
     (x * 1e6).round() / 1e6 + 0.0
@@ -237,6 +255,15 @@ impl Base {
     pub fn describe(&self) -> Value {
         json!({"length_mm": round(2.0 * self.half[0]), "width_mm": round(2.0 * self.half[1]), "grid_holes": self.holes.len(), "strap_slots": self.slots.len()})
     }
+
+    /// The flat face the plate prints on ([`bed_face`]), with `holes` cut through the part's
+    /// bed besides the plate's own.
+    pub fn bed(&self, printer: &Printer, holes: &[Piece]) -> Outline {
+        let mut cut: Vec<Piece> = self.holes.iter().map(|&c| circle(c, self.hole / 2.0)).collect();
+        cut.extend(self.slots.iter().cloned());
+        cut.extend(holes.iter().cloned());
+        bed_face(self.half, self.corner, printer, &cut)
+    }
 }
 
 /// Grid holes in flanges at both ends (±X) of a body `body` long and wide: a row at each end, one
@@ -299,7 +326,25 @@ impl Lid {
         if groove < 0.6 - 1e-9 {
             return Err(format!("walls of {} mm leave no room for a slide lid's grooves: they need {} mm or more", mm(wall), mm(printer.min_wall() + 0.6)));
         }
-        Ok(Lid { half_width, x, z, thickness: LID, groove, room: printer.gap })
+        let lid = Lid { half_width, x, z, thickness: LID, groove, room: printer.gap };
+        if lid.print_point().is_none() {
+            return Err(format!("a slide lid {} mm long leaves no flat face to print on beside its finger notch", mm(round(x.1 - x.0))));
+        }
+        Ok(lid)
+    }
+
+    /// The finger notch's radius, at the open end.
+    fn notch(&self) -> f64 {
+        5.0_f64.min(self.half_width * 0.6)
+    }
+
+    /// Where the lid's print face is marked: the deepest point of its underside along its middle,
+    /// clear of its ends and the finger notch.
+    fn print_point(&self) -> Option<[f64; 3]> {
+        let (x0, x1) = (self.x.0 + self.room, self.x.1);
+        let foot = self.half_width + self.groove - self.room * std::f64::consts::SQRT_2;
+        let face = [rect([x0, -foot], [x1, foot]), circle([x1, 0.0], self.notch())];
+        crate::kit::print_point(&face, [x0, 0.0], [x1, 0.0]).map(|(p, _)| [round(p[0]), round(p[1]), 0.0])
     }
 
     /// Cuts the holder's channel (what stands above the lid's underside between the walls) and its
@@ -328,8 +373,11 @@ impl Lid {
         let (x0, x1) = (self.x.0 + self.room, self.x.1);
         extrude(run, &name, "plate", yz(), &[self.section()], x0, x1 - x0, Op::New)?;
         // A notch to pull it by, at the open end.
-        extrude(run, &name, "finger notch", Plane::Across(0.0), &[circle([x1, 0.0], 5.0_f64.min(self.half_width * 0.6))], 0.0, self.thickness + 0.5, Op::Cut)?;
-        finish_part(run, &name, &[], [x0 + 2.0, 0.0, 0.0], printer, preview)?;
+        extrude(run, &name, "finger notch", Plane::Across(0.0), &[circle([x1, 0.0], self.notch())], 0.0, self.thickness + 0.5, Op::Cut)?;
+        // Lid::new made sure it has a print face.
+        if let Some(at) = self.print_point() {
+            finish_part(run, &name, &[], at, printer, preview)?;
+        }
         run.place(index, Place::shift([0.0, 0.0, self.z]));
         Ok(index)
     }
@@ -352,6 +400,21 @@ mod tests {
         assert!((reach - (20.0 + 1.2 + STRAP_SLOT + 1.6)).abs() < 1e-9);
         assert_eq!(strap_places(100.0, 2), [-25.0, 25.0]);
         assert_eq!(strap_places(100.0, 1), [0.0]);
+    }
+
+    #[test]
+    fn a_lid_prints_on_its_underside_clear_of_its_ends_and_its_notch() {
+        let p = Printer::default();
+        let margin = crate::kit::PRINT_FACE_MARGIN;
+        let lid = Lid::new(20.0, (-50.0, 52.0), 15.0, 2.0, &p).unwrap();
+        let at = lid.print_point().unwrap();
+        assert!(at[1] == 0.0 && at[0] - (-50.0 + p.gap) >= margin && 52.0 - lid.notch() - at[0] >= margin, "{at:?}");
+        // 2 mm in from the closed end was in the notch of a lid 4 mm long; one with no room
+        // beside its notch is refused.
+        let short = Lid { x: (-1.0, 8.0), ..lid };
+        let at = short.print_point().unwrap();
+        assert!(at[0] - (-1.0 + p.gap) >= margin && 8.0 - short.notch() - at[0] >= margin, "{at:?}");
+        assert!(Lid::new(20.0, (-1.0, 3.0), 15.0, 2.0, &p).is_err());
     }
 
     #[test]

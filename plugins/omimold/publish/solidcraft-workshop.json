@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "omimold",
+  "name": "OmiMold",
+  "kind": "plugin",
+  "version": "0.51.0",
+  "licence": "MIT",
+  "min_app_version": "0.51.0",
+  "summary": "Printed molds for resin and rubber: two- to four-part molds round any body, silicone mold boxes, tire ring molds, and a mold check. No supports.",
+  "description": "Keys, sprue, runner, vents and clamp screws; shrinkage made up; silicone volume and mix; Smooth-On material pairings. Every piece prints parting face up without support.",
+  "category": "generators",
+  "tags": ["mold-making", "casting", "resin", "silicone", "urethane", "tires", "rc", "3d-printing", "support-free", "molds"],
+  "permissions": ["commands:body", "commands:browser", "commands:component", "commands:document", "commands:inspect", "commands:model", "commands:parameters", "commands:plugin", "commands:solid", "commands:timeline"],
+  "files": [
+    { "asset": "omimold-0.51.0.zip", "role": "package" },
+    { "path": "images/omimold-landscape.png", "role": "image" },
+    { "path": "images/two-part-mold.png", "role": "image" },
+    { "path": "images/four-part-mold.png", "role": "image" },
+    { "path": "images/mold-box.png", "role": "image" },
+    { "path": "images/mold-box-laser.png", "role": "image" },
+    { "path": "images/ring-mold.png", "role": "image" },
+    { "path": "images/ring-mold-sectors.png", "role": "image" }
+  ]
+}

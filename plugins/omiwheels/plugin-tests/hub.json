@@ -3,6 +3,14 @@
   "description": "Defaults: a pinned 12 mm hex hub and its printed pin",
   "params": {},
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Hex hub 12 x 6",
+          "Hub pin 2 x 10"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

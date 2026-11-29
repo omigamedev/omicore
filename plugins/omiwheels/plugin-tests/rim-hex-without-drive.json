@@ -1,0 +1,24 @@
+{
+  "entry": "rim",
+  "description": "A 17 mm hex given without the drive, which is a hex unless set otherwise: kept, a 17 mm pocket",
+  "params": {
+    "class": "truck",
+    "hex": "17"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Rim 71.1 x 42"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 30352.55
+      }
+    },
+    "tolerance": 0.001
+  }
+}

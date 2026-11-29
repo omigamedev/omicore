@@ -222,7 +222,8 @@ flat) without supports:
   leg) are pointed teardrops; slots lying flat bridge no more than the printer's longest bridge;
 - a horn prints arm down, its spline opening upward;
 - edges on the bed are chamfered against elephant's foot (twice the printer's elephant foot,
-  0.4 mm).
+  0.3 to 0.6 mm; 0.4 mm on the P2S), and the print face is marked well inside the flat face, clear
+  of the chamfer and of every hole through the floor.
 
 Walls, fits and gaps come from the printer profile (`print_*` design parameters, a Bambu Lab P2S
 with a 0.4 mm nozzle by default) and never scale. A form's live preview leaves out the chamfers and

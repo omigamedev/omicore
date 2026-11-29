@@ -1,0 +1,26 @@
+{
+  "entry": "battery",
+  "description": "Two 9V blocks in walls of 1.2 mm, no grid, on a printer whose first layers spread 0.3 mm: the print face on the base well inside the walls, clear of the 0.6 mm chamfer",
+  "params": {
+    "cell": "9v",
+    "wall": 1.2,
+    "grid": "none"
+  },
+  "design": "elephant-foot-0.3.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Battery holder 2x9V"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 8189.579
+      }
+    },
+    "tolerance": 0.001
+  }
+}

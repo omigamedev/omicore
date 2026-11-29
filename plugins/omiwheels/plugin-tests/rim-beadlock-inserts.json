@@ -6,6 +6,14 @@
     "beadlock_fixing": "insert"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Rim 55.9 x 30",
+          "Beadlock ring 55.9"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

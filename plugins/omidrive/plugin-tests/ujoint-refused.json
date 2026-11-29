@@ -1,0 +1,10 @@
+{
+  "entry": "ujoint",
+  "description": "A bend past what the ears allow is refused",
+  "params": {
+    "angle": 60
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

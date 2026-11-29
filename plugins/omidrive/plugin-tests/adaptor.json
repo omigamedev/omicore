@@ -1,0 +1,39 @@
+{
+  "entry": "adaptor",
+  "description": "Defaults: a 5 mm D motor shaft pressed into an 8 mm hex sleeve",
+  "params": {},
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Adaptor d 5 to hex 8"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 427.5956
+      },
+      "bodies": [
+        {
+          "name": "Adaptor d 5 to hex 8",
+          "volume_mm3": 427.5956,
+          "bbox": {
+            "min": [
+              -4.6188,
+              -4.0,
+              0.0
+            ],
+            "max": [
+              4.6188,
+              4.0,
+              12.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

@@ -7,6 +7,13 @@
     "nut": "nut"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Set-screw hub 12 x 6"
+        ]
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {

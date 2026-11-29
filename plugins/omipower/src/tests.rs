@@ -541,6 +541,68 @@ fn inputs_are_refused_before_anything_is_built() {
     }
 }
 
+/// How deep in the flat face it prints on the print face of `body` was marked, from the sketches
+/// the fake recorded (`<body> <what> profile`): inside the `footprints` that make the body on the
+/// bed, less the chamfer cut round its bed edge, and outside every hole of `cuts`, cut up through
+/// the bed. The deepest footprint stands for their union: the union's edge is no nearer.
+fn depth_on_bed(h: &Fake, body: &str, footprints: &[&str], cuts: &[&str]) -> f64 {
+    use omicore::outline::clearance;
+    let (_, _, point) = h.print_faces.iter().find(|(b, _, _)| b == body).unwrap_or_else(|| panic!("{body} has no print face"));
+    let at = [point[0].as_f64().unwrap(), point[1].as_f64().unwrap()];
+    assert_eq!(point[2], json!(0.0), "{body}: on the bed");
+    let drawn = |what: &str| h.sketch(&format!("{body} {what} profile"));
+    let chamfer = h.args("solid.chamfer").into_iter().find(|a| a["body"] == json!(body)).map_or(0.0, |a| a["distance"].as_f64().unwrap());
+    let inside = footprints.iter().filter_map(|f| drawn(f)).map(|f| clearance(&f, at)).fold(f64::MIN, f64::max) - chamfer;
+    let outside = cuts.iter().filter_map(|c| drawn(c)).map(|c| -clearance(&c, at)).fold(f64::MAX, f64::min);
+    inside.min(outside)
+}
+
+/// Every printed part's print face is marked well inside the flat face it prints on: clear of the
+/// bed chamfer, whatever the elephant's foot makes it (0.3 to 0.6 mm), and of every hole through
+/// the bed. `wall / 2` in from the edge was on the chamfer with walls of 0.84 to 1.2 mm, and
+/// midway between a horn plate's screw and the grid's next hole was in that hole.
+#[test]
+fn every_print_face_lies_deep_in_its_flat_face() {
+    let margin = omicore::kit::PRINT_FACE_MARGIN - 1e-6;
+    for ef in [0.0, 0.2, 0.25, 0.3, 1.0] {
+        let check = |entry: &str, params: Value, footprints: &[&str], cuts: &[&str]| {
+            let mut h = design(&[("print_elephant_foot", json!(ef))]);
+            let out = build(&mut h, entry, params.clone()).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"));
+            let body = out["body"].as_str().unwrap();
+            let depth = depth_on_bed(&h, body, footprints, cuts);
+            assert!(depth >= margin, "elephant's foot {ef}: {entry} {params}: {body}'s print face is {depth:.3} mm inside its flat face");
+        };
+        for grid in ["omi", "toy", "none"] {
+            for wall in [0.84, 1.2, 2.0] {
+                check("tray", json!({"wall": wall, "grid": grid}), &["body", "strap flanges"], &["grid holes"]);
+                check("tray", json!({"wall": wall, "grid": grid, "straps": 0, "pack": "esc"}), &["body", "strap flanges"], &["grid holes"]);
+                check("battery", json!({"cell": "9v", "wall": wall, "grid": grid}), &["body", "base"], &[]);
+                check("battery", json!({"cell": "cr2032", "wall": wall, "grid": grid}), &["body", "base"], &["push holes"]);
+                check("battery", json!({"cell": "cr2032", "wall": wall, "grid": grid, "parallel": 3}), &["body", "base"], &["push holes"]);
+            }
+            for params in [json!({}), json!({"series": 3}), json!({"wall": 0.84, "contact": "spring", "wire_exit": "bottom"}), json!({"series": 1, "cover": "strap"})] {
+                let mut params = params;
+                params["grid"] = json!(grid);
+                check("battery", params, &["body", "base"], &["spring cavities", "wire exits"]);
+            }
+            for radius in [7.5, 10.5, 11.0, 11.2, 13.5] {
+                let mut h = design(&[("print_elephant_foot", json!(ef))]);
+                build(&mut h, "servo-mount", json!({"horn": "adaptor", "horn_radius": radius, "grid": grid})).unwrap();
+                let depth = depth_on_bed(&h, "Servo horn plate", &["bar"], &[]);
+                assert!(depth >= margin, "elephant's foot {ef}: a horn plate for holes {radius} from the axis on the {grid} grid: {depth:.3}");
+            }
+            for (style, base) in [("posts", "base"), ("bracket", "plate")] {
+                for servo in ["micro", "standard"] {
+                    check("servo-mount", json!({"style": style, "servo": servo, "grid": grid, "fixing": "screws"}), &[base], &[]);
+                }
+            }
+            for (motor, style, base) in [("540", "plate", "plate"), ("540", "bracket", "base"), ("280", "clamp", "base"), ("tt", "clamp", "base"), ("n20", "plate", "plate")] {
+                check("motor-mount", json!({"motor": motor, "style": style, "grid": grid, "reference": false}), &[base, "cradle block", "walls"], &[]);
+            }
+        }
+    }
+}
+
 #[test]
 fn a_preview_leaves_out_the_chamfers_and_the_print_faces() {
     for entry in entries::all() {

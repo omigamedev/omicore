@@ -1,0 +1,18 @@
+{
+  "entry": "bearing",
+  "description": "A plain bushing in a pillow block on the toy grid",
+  "params": {
+    "kind": "bushing",
+    "housing": "pillow",
+    "grid": "toy"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 5895.647
+      }
+    },
+    "tolerance": 0.001
+  }
+}

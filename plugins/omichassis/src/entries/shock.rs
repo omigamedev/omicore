@@ -1016,7 +1016,9 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         }
         run.fixed_on(cap, body);
         run.fixed_on(collar, body);
-        run.slides_about(end, Some(body), [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], Some((0.0, round(plan.stroke))));
+        // The lower end is turned over: up the shock is down its own Z, from its perch face.
+        let travel = run.slides_along(end, Some(body), [0.0, 0.0, 0.0], [0.0, 0.0, -1.0]);
+        run.limit(travel, 0.0, round(plan.stroke));
         run.fixed_on(piston, end);
         if let Some(s) = shaft {
             run.fixed_on(s, end);
@@ -1026,10 +1028,8 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         }
         // Each coil slides its share of the travel: the lowest all of it, with the perch; the top
         // one a coil's share.
-        let rise = coil_rise(&plan);
         for (k, &c) in coils.iter().enumerate() {
-            let z = plan.z_end + plan.spring.wire / 2.0 + k as f64 * rise;
-            run.slides_about(c, Some(body), [0.0, 0.0, round(z)], [0.0, 0.0, 1.0], None);
+            run.slides_along(c, Some(body), [0.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
             run.linked(end, c, coil_share(&plan, k));
         }
     }

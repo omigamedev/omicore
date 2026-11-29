@@ -1,0 +1,16 @@
+{
+  "entry": "split",
+  "description": "A plate that fits the bed is refused: nothing to split",
+  "params": {
+    "body": [
+      {
+        "type": "body",
+        "name": "Plate"
+      }
+    ]
+  },
+  "design": "plate.sc",
+  "expect": {
+    "error": "invalid_input"
+  }
+}

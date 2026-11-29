@@ -1,0 +1,61 @@
+{
+  "entry": "shaft",
+  "description": "A telescoping pair: a double D slip shaft in a hex tube, 20 mm of travel",
+  "params": {
+    "kind": "telescoping",
+    "profile": "double_d",
+    "size": 6,
+    "length": 80
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Slip tube hex 9.8 x 38.5",
+          "Slip shaft double-d 6 x 70.5"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 3974.534
+      },
+      "bodies": [
+        {
+          "name": "Slip tube hex 9.8 x 38.5",
+          "volume_mm3": 2358.362,
+          "bbox": {
+            "min": [
+              -5.658,
+              -4.9,
+              0.0
+            ],
+            "max": [
+              5.658,
+              4.9,
+              38.5
+            ]
+          }
+        },
+        {
+          "name": "Slip shaft double-d 6 x 70.5",
+          "volume_mm3": 1616.171,
+          "bbox": {
+            "min": [
+              -3.0,
+              -2.1,
+              9.5
+            ],
+            "max": [
+              3.0,
+              2.1,
+              80.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

@@ -6,15 +6,18 @@
   "version": "0.51.0",
   "licence": "MIT",
   "min_app_version": "0.51.0",
-  "summary": "A printer profile with test pieces, and screw holes, insert pockets and nut traps on any face, drawn to print without support.",
-  "description": "Holes sized from ISO tables and your printer's hole compensation, made for the way the part prints: teardrops, bridge layers, cones. Grids, circles and the hardware to buy.",
+  "summary": "A printer profile and test pieces, a print check, support-free screw holes, inserts and nut traps, and Split: big parts cut to fit the bed and joined.",
+  "description": "Checks bodies for overhangs, bridges and thin walls, with fixes. Draws fastener holes that print without support. Splits parts too big for the bed into pieces joined by dowels or keys.",
   "category": "generators",
-  "tags": ["3d-printing", "support-free", "fasteners", "screws", "threaded-inserts", "nut-traps", "printer-profile", "calibration", "holes"],
-  "permissions": ["commands:body", "commands:browser", "commands:component", "commands:document", "commands:inspect", "commands:model", "commands:occurrence", "commands:parameters", "commands:solid", "commands:timeline"],
+  "tags": ["3d-printing", "support-free", "print-check", "overhangs", "fasteners", "threaded-inserts", "nut-traps", "split", "printer-profile", "calibration"],
+  "permissions": ["commands:appearance", "commands:body", "commands:browser", "commands:component", "commands:document", "commands:inspect", "commands:model", "commands:occurrence", "commands:parameters", "commands:plugin", "commands:sketch", "commands:solid", "commands:timeline"],
   "files": [
     { "asset": "omiprint-0.51.0.zip", "role": "package" },
     { "path": "images/omiprint-landscape.png", "role": "image" },
+    { "path": "images/print-check.png", "role": "image" },
     { "path": "images/fastener-holes-from-below.png", "role": "image" },
+    { "path": "images/split-plate.png", "role": "image" },
+    { "path": "images/split-dowels.png", "role": "image" },
     { "path": "images/test-pieces.png", "role": "image" }
   ]
 }

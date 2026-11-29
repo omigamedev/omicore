@@ -6,6 +6,13 @@
     "bore_shape": "d"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Wheel adaptor 12 x 6"
+        ]
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {

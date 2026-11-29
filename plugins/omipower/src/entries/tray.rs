@@ -3,7 +3,7 @@
 //! notch for its leads; a box has walls to the pack's top and a printed slide lid. Both are sized
 //! from the pack's largest size plus a loose fit, and carry the grid's holes in their floor.
 
-use super::{extrude, finish_part, floor_field, grid_field, mm, note, readme, round, settings, strap_places, strap_slots, wall_field, Base, Lid, Op};
+use super::{bed_face, extrude, face_point, finish_part, floor_field, grid_field, mm, note, readme, round, settings, strap_places, strap_slots, wall_field, Base, Lid, Op};
 use crate::grid::Grid;
 use crate::outline::Piece;
 use crate::packs::{self, Chemistry, Pack, LIPO_NOTES};
@@ -128,9 +128,14 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if lid.is_some() {
         stems.push(lid_stem.clone());
     }
+    let [ox, oy] = outer;
+    let grid_holes: Vec<Piece> = holes.iter().map(|&c| circle(c, hole / 2.0)).collect();
+    // It prints on its floor: the strap flanges' plate and the body's footprint, less the chamfer
+    // round them, the strap slots and the grid's holes. The point lies well inside the walls.
+    let bed = if straps > 0 { base.bed(printer, &grid_holes) } else { bed_face([ox / 2.0, oy / 2.0], wall.min(3.0), printer, &grid_holes) };
+    let face = face_point(&bed, ox / 2.0).ok_or_else(|| Failure::Input("wall", "leaves the floor no flat face to print on".into()))?;
     let (mut run, preview) = super::start(host, &stems)?;
     let (_, name) = run.part(&stem)?;
-    let [ox, oy] = outer;
     extrude(&mut run, &name, "body", Plane::Across(0.0), &rounded([-ox / 2.0, -oy / 2.0], [ox / 2.0, oy / 2.0], wall.min(3.0)), 0.0, top, Op::New)?;
     if straps > 0 {
         extrude(&mut run, &name, "strap flanges", Plane::Across(0.0), &base.outline(), 0.0, floor.clamp(2.0, 3.0).min(top), Op::Join)?;
@@ -146,13 +151,12 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let notch_foot = if boxed { floor + 2.0 } else { floor };
     extrude(&mut run, &name, "lead notch", Plane::Across(notch_foot), &leads, 0.0, top + 1.0 - notch_foot, Op::Cut)?;
     if !holes.is_empty() {
-        let circles: Vec<Piece> = holes.iter().map(|&c| circle(c, hole / 2.0)).collect();
-        extrude(&mut run, &name, "grid holes", Plane::Across(-0.5), &circles, 0.0, floor + 1.0, Op::Cut)?;
+        extrude(&mut run, &name, "grid holes", Plane::Across(-0.5), &grid_holes, 0.0, floor + 1.0, Op::Cut)?;
     }
     if let Some(lid) = &lid {
         lid.cut(&mut run, &name, top)?;
     }
-    finish_part(&mut run, &name, &[[0.0, -base.half[1], 0.0]], [-ox / 2.0 + wall / 2.0, 0.0, 0.0], printer, preview)?;
+    finish_part(&mut run, &name, &[[0.0, -base.half[1], 0.0]], face, printer, preview)?;
     let body = run.body();
     let mut lid_index = None;
     if let Some(lid) = &lid {

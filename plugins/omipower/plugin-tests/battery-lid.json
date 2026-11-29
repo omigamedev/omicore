@@ -6,6 +6,14 @@
     "cover": "lid"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Battery holder 4xAA",
+          "Battery lid 4xAA"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

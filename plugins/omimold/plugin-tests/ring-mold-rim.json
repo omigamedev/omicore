@@ -1,0 +1,37 @@
+{
+  "entry": "ring-mold",
+  "description": "The rim picked as the core: the tire cast straight onto it",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Tire"
+      }
+    ],
+    "core": "rim",
+    "rim": [
+      {
+        "type": "body",
+        "name": "Rim"
+      }
+    ]
+  },
+  "design": "tire.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Tire ring mold base",
+          "Tire ring mold lid"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 4,
+      "total": {
+        "volume_mm3": 387155.5
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -12,7 +12,10 @@
     "reply": {
       "result": {
         "cell": "AAA",
-        "cells": 4
+        "cells": 4,
+        "print_faces": [
+          "Battery holder 4xAAA"
+        ]
       }
     },
     "model": {

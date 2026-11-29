@@ -9,6 +9,16 @@
     "tread": "blocks"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Rim 71.1 x 42",
+          "Beadlock ring 71.1",
+          "Tire 112 x 45",
+          "Tire insert 112 x 45"
+        ]
+      }
+    },
     "model": {
       "body_count": 4,
       "total": {

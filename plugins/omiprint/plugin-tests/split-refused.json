@@ -1,0 +1,17 @@
+{
+  "entry": "split",
+  "description": "A jigsaw edge on a beam, which is no plate, is refused before anything changes",
+  "params": {
+    "body": [
+      {
+        "type": "body",
+        "name": "Beam"
+      }
+    ],
+    "joint": "jigsaw"
+  },
+  "design": "beam.sc",
+  "expect": {
+    "error": "invalid_input"
+  }
+}

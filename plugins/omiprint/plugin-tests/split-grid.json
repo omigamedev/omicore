@@ -1,0 +1,30 @@
+{
+  "entry": "split",
+  "description": "A slab 600 x 400 x 6 in a grid of six tiles that each fit the bed, to glue",
+  "params": {
+    "body": [
+      {
+        "type": "body",
+        "name": "Slab"
+      }
+    ],
+    "mode": "grid",
+    "joint": "glue"
+  },
+  "design": "slab.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "fit_bed": true
+      }
+    },
+    "model": {
+      "body_count": 6,
+      "total": {
+        "volume_mm3": 1439293.0
+      }
+    },
+    "tolerance": 0.001
+  }
+}

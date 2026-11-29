@@ -1,0 +1,11 @@
+{
+  "entry": "shaft",
+  "description": "A round slip shaft would turn in its tube: refused",
+  "params": {
+    "kind": "telescoping",
+    "profile": "round"
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

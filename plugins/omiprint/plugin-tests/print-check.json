@@ -1,0 +1,21 @@
+{
+  "entry": "print-check",
+  "description": "Defaults: a plate on the bed prints without support, and the check changes nothing",
+  "params": {},
+  "design": "plate.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "checked": 1
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 86400.0
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -5,6 +5,14 @@
     "hex": "17"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Hex hub 17 x 8",
+          "Hub pin 3 x 14"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

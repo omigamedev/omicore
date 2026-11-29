@@ -1,0 +1,16 @@
+{
+  "entry": "coupling",
+  "description": "A clamp: split along one side, an M3 screw across each half into a nut pocket",
+  "params": {
+    "kind": "clamp"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 4817.334
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "entry": "shaft",
+  "description": "Defaults: a 6 mm hex shaft 60 long, lying on a face, its ends chamfered",
+  "params": {},
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Shaft hex 6 x 60"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 1862.905
+      },
+      "bodies": [
+        {
+          "name": "Shaft hex 6 x 60",
+          "volume_mm3": 1862.905,
+          "bbox": {
+            "min": [
+              -3.4641,
+              -3.0,
+              0.0
+            ],
+            "max": [
+              3.4641,
+              3.0,
+              60.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

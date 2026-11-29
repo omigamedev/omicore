@@ -1,0 +1,20 @@
+{
+  "entry": "shaft",
+  "description": "A splined telescoping pair, the tube's top teeth under a roof, a cross hole in its closed end",
+  "params": {
+    "kind": "telescoping",
+    "profile": "spline",
+    "size": 8,
+    "length": 90,
+    "end_a": "cross_hole"
+  },
+  "expect": {
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 7071.323
+      }
+    },
+    "tolerance": 0.001
+  }
+}

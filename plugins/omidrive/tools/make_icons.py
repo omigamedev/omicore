@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Draws OmiDrive's icons (icons/*.svg) in SolidCraft's toolbar style, with OmiGears' icon kit
+(plugins/omigears/tools/make_icons.py), so the Omi plugins' icons look alike: one isometric volume,
+the result in the blue roles and other parts in the grey ones, faces shaded by the way they face,
+2.55 ink outlines, in the icon SVG subset (absolute paths, palette colours only, no text).
+usage: python3 tools/make_icons.py"""
+import importlib.util
+import math
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+OUT = HERE.parent / "icons"
+sys.dont_write_bytecode = True
+
+
+def load(name, path):
+    """A module from its file, under a name of its own (OmiDrive's tools have files of the same
+    names as OmiGears')."""
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+kit = load("omigears_make_icons", HERE.parents[1] / "omigears" / "tools" / "make_icons.py")
+ACTIVE, PASSIVE = kit.ACTIVE, kit.PASSIVE
+
+
+def hexagon(af, c=(0.0, 0.0), turn=0.0):
+    corner = af / math.sqrt(3)
+    return [kit.polar(corner, turn + k * math.pi / 3, c) for k in range(6)]
+
+
+def square(s, c=(0.0, 0.0)):
+    h = s / 2
+    return [(c[0] - h, c[1] - h), (c[0] + h, c[1] - h), (c[0] + h, c[1] + h), (c[0] - h, c[1] + h)]
+
+
+def shaft():
+    """A hex shaft lying along x, its near end chamfered and a round journal past it."""
+    dw = kit.Drawing("Shaft")
+    h = hexagon(0.62, turn=math.pi / 6)
+    kit.prism(dw, [(-1.6, h), (1.0, h)], ACTIVE, axis="x")
+    small = [kit.polar(0.42 * 0.98, 2 * math.pi * k / 24) for k in range(24)]
+    kit.prism(dw, [(1.0, small), (1.75, small)], ACTIVE, axis="x")
+    return dw
+
+
+def yoke_ears(dw, x0, x1, r, s, roles, axis_pin="y"):
+    """A yoke's two ears from x0 to x1 along x: plates at ±s across the pin's axis, r out."""
+    for sign in (-1, 1):
+        if axis_pin == "y":
+            plate = [(-r * 0.62, s * sign), (r * 0.62, s * sign), (r * 0.62, (s + 0.24) * sign), (-r * 0.62, (s + 0.24) * sign)]
+            # u, v of the x frame are (y, z): the ear stands at y = ±s.
+            plate = [(v, u) for u, v in plate]
+        else:
+            plate = [(-r * 0.62, s * sign), (r * 0.62, s * sign), (r * 0.62, (s + 0.24) * sign), (-r * 0.62, (s + 0.24) * sign)]
+        kit.prism(dw, [(x0, plate), (x1, plate)], roles, axis="x")
+
+
+def ujoint():
+    """A universal joint: two yokes along x, their ears crossing, and the cross between them."""
+    dw = kit.Drawing("Universal joint")
+    kit.cylinder(dw, "x", (0, 0, 0), 0.5, -1.7, -0.75, ACTIVE)
+    yoke_ears(dw, -0.75, 0.35, 0.5, 0.3, ACTIVE, axis_pin="z")
+    kit.cylinder(dw, "z", (0, 0, 0), 0.13, -0.62, 0.62, PASSIVE)
+    kit.cylinder(dw, "y", (0, 0, 0), 0.13, -0.62, 0.62, PASSIVE)
+    yoke_ears(dw, -0.35, 0.75, 0.5, 0.3, ACTIVE, axis_pin="y")
+    kit.cylinder(dw, "x", (0, 0, 0), 0.5, 0.75, 1.7, ACTIVE)
+    return dw
+
+
+def coupling():
+    """A jaw coupling standing up: two hubs and the spider between them."""
+    dw = kit.Drawing("Coupling")
+    kit.cylinder(dw, "z", (0, 0, 0), 0.85, 0.0, 0.55, ACTIVE)
+    spider = kit.gear(6, 0.85, 0.45, tip=0.5, root=0.5)
+    kit.prism(dw, [(0.55, spider), (0.8, spider)], PASSIVE)
+    kit.cylinder(dw, "z", (0, 0, 0), 0.85, 0.8, 1.35, ACTIVE)
+    dw.face([[kit.Arc("z", (0, 0, 1.35), 0.3, 0, 2 * math.pi)]], ACTIVE[2])
+    return dw
+
+
+def bearing():
+    """A ball bearing lying on its face: the outer ring, balls round the inner ring."""
+    dw = kit.Drawing("Bearing")
+
+    def inside():
+        for k in range(7):
+            a = 2 * math.pi * k / 7 + 0.4
+            kit.cylinder(dw, "z", (0.7 * math.cos(a), 0.7 * math.sin(a), 0.05), 0.14, 0, 0.3, PASSIVE)
+        kit.cylinder(dw, "z", (0, 0, 0), 0.52, 0, 0.42, ACTIVE, cap=False)
+        dw.face([[kit.Arc("z", (0, 0, 0.42), 0.52, 0, 2 * math.pi)], [kit.Arc("z", (0, 0, 0.42), 0.28, 0, 2 * math.pi)]], ACTIVE[0], evenodd=True)
+
+    kit.ring(dw, 1.0, 0.86, 0.42, ACTIVE, inside)
+    return dw
+
+
+def adaptor():
+    """A hex sleeve with a round bore: a motor shaft to a hex."""
+    dw = kit.Drawing("Adaptor")
+    h = hexagon(1.5)
+    kit.prism(dw, [(0, h), (0.9, h)], ACTIVE, bore=0.36)
+    return dw
+
+
+def drive():
+    """The ribbon group's button: a driveshaft along x with a universal joint in its middle."""
+    dw = kit.Drawing("Drive")
+    kit.cylinder(dw, "x", (0, 0, 0), 0.32, -1.9, -0.55, ACTIVE)
+    yoke_ears(dw, -0.55, 0.25, 0.42, 0.24, ACTIVE, axis_pin="z")
+    kit.cylinder(dw, "y", (0, 0, 0), 0.1, -0.5, 0.5, PASSIVE)
+    yoke_ears(dw, -0.25, 0.55, 0.42, 0.24, ACTIVE, axis_pin="y")
+    kit.cylinder(dw, "x", (0, 0, 0), 0.32, 0.55, 1.9, ACTIVE)
+    return dw
+
+
+ICONS = {"shaft": shaft, "ujoint": ujoint, "coupling": coupling, "bearing": bearing, "adaptor": adaptor, "drive": drive}
+
+
+def main() -> None:
+    OUT.mkdir(exist_ok=True)
+    for name, make in ICONS.items():
+        (OUT / f"{name}.svg").write_text(make().svg(), encoding="utf-8")
+    print(f"wrote {len(ICONS)} icons to {OUT}")
+
+
+if __name__ == "__main__":
+    main()

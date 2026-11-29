@@ -1,0 +1,32 @@
+{
+  "entry": "split",
+  "description": "The chassis plate halved over a lap and screwed through it with M3 screws",
+  "params": {
+    "body": [
+      {
+        "type": "body",
+        "name": "Chassis"
+      }
+    ],
+    "joint": "lap"
+  },
+  "design": "chassis.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "print_faces": [
+          "Chassis A1",
+          "Chassis A2"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 191221.0
+      }
+    },
+    "tolerance": 0.001
+  }
+}

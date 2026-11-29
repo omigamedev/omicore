@@ -1,0 +1,24 @@
+{
+  "entry": "shaft",
+  "description": "A 10 mm keyed shaft, its key on top",
+  "params": {
+    "profile": "keyed",
+    "size": 10
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Shaft keyed 10 x 60"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 4521.8
+      }
+    },
+    "tolerance": 0.001
+  }
+}

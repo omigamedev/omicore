@@ -43,6 +43,9 @@ pub fn hub() -> Entry {
         opt("ball", "Ball bearings").tip("Two bought bearings in seats, one at each face: the largest from the table that fits the axle and the hex"),
     ];
     let styled = |styles: &'static [&'static str]| When::OneOf("style", styles);
+    // The pin's fields show for the default style, pinned: written as none of the others, so
+    // SolidCraft keeps them when a script leaves the style out.
+    let pinned = || When::NoneOf("style", &["clamp", "setscrew", "adaptor", "free"]);
     let mut f = vec![
         choice("style", "Style", "pinned", &STYLES).help("What the hub is, and how it holds on its shaft").link(readme::HUBS).section("Hub"),
         hex_field("The hex across its flats; a rim's pocket of the same size takes it. Auto: the bought hex for the design's scale, 12 at 1/10"),
@@ -55,9 +58,9 @@ pub fn hub() -> Entry {
     bore[2].when = Some(When::OneOf("bore_shape", &["d", "double_d"]));
     f.extend(bore);
     f.extend([
-        num("pin_diameter", "Pin Ø (mm, 0 = from the hex)", 0.0, 0.0, 8.0).help("The pin through the axle, in mm. 0: the hex's, 2 on a 12 mm").when(styled(&["pinned"])).section("Pin"),
-        num("pin_length", "Pin length (mm, 0 = from the hex)", 0.0, 0.0, 40.0).help("The pin's length, in mm: no longer than the hex is across. 0: the hex's, 10 on a 12 mm").when(styled(&["pinned"])),
-        choice("pin", "Pin", "printed", &PINS).help("Print the pin, or buy a steel one: steel is stronger, a printed one can be made at once").when(styled(&["pinned"])),
+        num("pin_diameter", "Pin Ø (mm, 0 = from the hex)", 0.0, 0.0, 8.0).help("The pin through the axle, in mm. 0: the hex's, 2 on a 12 mm").when(pinned()).section("Pin"),
+        num("pin_length", "Pin length (mm, 0 = from the hex)", 0.0, 0.0, 40.0).help("The pin's length, in mm: no longer than the hex is across. 0: the hex's, 10 on a 12 mm").when(pinned()),
+        choice("pin", "Pin", "printed", &PINS).help("Print the pin, or buy a steel one: steel is stronger, a printed one can be made at once").when(pinned()),
         choice("screw", "Screw", "auto", &SCREWS).help("The clamp's or set screw's size").when(styled(&["clamp", "setscrew", "adaptor"])).section("Screws"),
         choice("nut", "Screw holds in", "tapped", &NUTS).help("What the screw threads into").when(styled(&["clamp", "setscrew", "adaptor"])),
         num("collar", "Collar length (mm, 0 = from the screw)", 0.0, 0.0, 60.0)
@@ -65,7 +68,7 @@ pub fn hub() -> Entry {
             .when(styled(&["clamp", "setscrew", "adaptor"])),
         choice("bearing", "Turns on", "printed", &BEARINGS_OPTS).help("A printed bushing, or bought ball bearings in seats").when(styled(&["free"])).section("Bearing"),
     ]);
-    f.extend(place_fields(Some(("Joints: the pin is held in the hub", "A rigid joint holding the printed pin in its slot. Clear it to place them only", Some(When::All(vec![When::Is("style", "pinned"), When::Is("pin", "printed")]))))));
+    f.extend(place_fields(Some(("Joints: the pin is held in the hub", "A rigid joint holding the printed pin in its slot. Clear it to place them only", Some(pinned().and(When::NoneOf("pin", &["steel"])))))));
     entry("hub", "Wheel hub", "Hub", f)
 }
 
@@ -113,6 +116,34 @@ impl HubPlan {
     fn height(&self) -> f64 {
         self.thickness + self.collar.map_or(0.0, |c| c.1)
     }
+
+    /// The radius the hole through the hex opens on the bed with, before its chamfer: an
+    /// adaptor's wheel screw, a bearing's seat, or the bore.
+    fn mouth(&self) -> f64 {
+        match (self.style, self.bearing, self.wheel_screw) {
+            (Style::Adaptor, _, Some((_, hole, _))) => hole / 2.0,
+            (_, Some((_, seat, _)), _) => seat / 2.0,
+            _ => self.bore.reach(),
+        }
+    }
+
+    /// Where the hex's print face is marked, on the flat ring of its foot, and how deep in it
+    /// ([`omicore::kit::print_point`]); none when the chamfers leave no ring to print on.
+    pub fn print_point(&self, ce: f64) -> Option<(P, f64)> {
+        foot_point(self.hex.af, self.mouth(), ce)
+    }
+}
+
+/// The foot of a hex `af` across flats whose hole opens on the bed `mouth` from the axis: its
+/// outline drawn in by the bed chamfer `ce`, and the hole's mouth widened by it. The flat ring
+/// between them is the face the hex prints on.
+fn foot(af: f64, mouth: f64, ce: f64) -> Vec<Piece> {
+    vec![closed(&tidy(&hexagon(af - 2.0 * ce, [0.0, 0.0]))), Piece::Circle { c: [0.0, 0.0], r: round(mouth + ce) }]
+}
+
+/// The deepest point of that ring towards a corner of the foot (+X), where it is widest.
+fn foot_point(af: f64, mouth: f64, ce: f64) -> Option<(P, f64)> {
+    omicore::kit::print_point(&foot(af, mouth, ce), [0.0, 0.0], [(af - 2.0 * ce) / 3f64.sqrt(), 0.0])
 }
 
 /// The screw a hex takes, unless the form names one.
@@ -189,11 +220,12 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
         }
         Style::Free => {
             if p.choice("bearing") == "ball" {
-                // The largest bearing on the axle whose seat leaves a wall at the hex's flats, two of
-                // them and a lip between in the hex's thickness.
+                // The largest bearing on the axle whose seat leaves a wall at the hex's flats and a
+                // flat ring on the bed between the chamfers to print on, two of them and a lip
+                // between in the hex's thickness.
                 let fits = |b: &&Bearing| {
                     let seat = b.outer + pr.fit_press + pr.hole_comp;
-                    (b.bore - shaft).abs() < 1e-9 && (af - seat) / 2.0 >= 0.8 && 2.0 * b.width_shielded + 1.0 <= thickness + 1e-9
+                    (b.bore - shaft).abs() < 1e-9 && (af - seat) / 2.0 >= 0.8 && 2.0 * b.width_shielded + 1.0 <= thickness + 1e-9 && foot_point(af, seat / 2.0, ctx.bed_chamfer()).is_some()
                 };
                 let Some(b) = BEARINGS.iter().filter(fits).max_by(|a, b| a.outer.total_cmp(&b.outer)) else {
                     let sizes: Vec<String> = BEARINGS.iter().filter(|b| (b.bore - shaft).abs() < 1e-9).map(|b| format!("{} ({} × {} × {})", b.name, b.bore, b.outer, b.width_shielded)).collect();
@@ -264,6 +296,14 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
         }
     }
     plan.bore = bore;
+    // The hex prints on the flat ring between its foot's chamfer and its hole's: a hole that
+    // leaves none would take the print face onto a chamfer.
+    let ce = ctx.bed_chamfer();
+    if plan.print_point(ce).is_none() {
+        let (field, what) = if style == Style::Adaptor { ("hex", "is too small for its wheel screw's hole") } else { ("bore", "is too large") };
+        let mouth = 2.0 * (plan.mouth() + ce);
+        return Err(Failure::Input(field, format!("{what}: the hole's mouth on the bed is {mouth:.2} mm across with its {ce} mm chamfer, and leaves the {af} mm hex's foot ({:.2} across its flats) no flat ring to print on", af - 2.0 * ce)));
+    }
     Ok(plan)
 }
 
@@ -310,18 +350,10 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         (_, Some((_, _, hole))) => vec![Piece::Circle { c: [0.0, 0.0], r: round(hole / 2.0) }],
         _ => plan.bore.outline([0.0, 0.0], PI),
     };
-    // The hole's mouth on the bed, round (a tapered extrude takes no corner where an arc meets a
-    // line): the circle round the hole, its chamfer wider, narrowing to it as the foot rises.
-    let mouth = match (plan.style, plan.bearing, plan.wheel_screw) {
-        (Style::Adaptor, _, Some((_, hole, _))) => hole / 2.0,
-        (_, Some((_, seat, _)), _) => seat / 2.0,
-        _ => plan.bore.reach(),
-    };
-    let mouth = vec![Piece::Circle { c: [0.0, 0.0], r: round(mouth + ce) }];
-    // The hex's foot: its outline smaller by the chamfer, rising at 45° to full size; then the hex.
-    let mut foot = vec![closed(&tidy(&hexagon(af - 2.0 * ce, [0.0, 0.0])))];
-    foot.extend(mouth);
-    let s = run.sketch(&Sketch::of(format!("{name} foot profile"), Plane::Across(0.0), &foot))?;
+    // The hex's foot: its outline smaller by the chamfer, rising at 45° to full size; and the
+    // hole's mouth on the bed, round (a tapered extrude takes no corner where an arc meets a
+    // line), its chamfer wider, narrowing to the hole as the foot rises. Then the hex.
+    let s = run.sketch(&Sketch::of(format!("{name} foot profile"), Plane::Across(0.0), &foot(af, plan.mouth(), ce)))?;
     let body = run.feature("solid.extrude", json!({"sketch": s, "distance": round(ce), "taper": "45 deg", "operation": "new", "name": format!("{name} foot"), "body_name": name}))?;
     let mut hex_pieces = vec![closed(&tidy(&hexagon(af, [0.0, 0.0])))];
     hex_pieces.extend(through.iter().cloned());
@@ -449,7 +481,10 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         hardware.push(format!("2 × bearing {} ({} × {} × {}, shielded)", b.name, b.bore, b.outer, w));
         out["bearings"] = json!({"bearing": b.name, "seat_mm": round(seat), "note": "press them in, one at each face"});
     }
-    run.print_face([round((af / 2.0 - ce + plan.bore.reach().max(plan.bearing.map_or(0.0, |b| b.1 / 2.0))) / 2.0), 0.0, 0.0])?;
+    // On the foot's flat ring, where it is widest: the plan made sure there is one.
+    if let Some((at, _)) = plan.print_point(ce) {
+        run.print_face([round(at[0]), round(at[1]), 0.0])?;
+    }
     let mut bodies = vec![run.body()];
     // The printed pin, lying in its slot.
     if let (Some((d, l, slot, depth, true)), Some(pin_stem)) = (plan.pin, &pin_stem) {

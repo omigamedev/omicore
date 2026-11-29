@@ -8,6 +8,14 @@
     "insert": "foam"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Rim 83.8 x 42",
+          "Tire 115 x 46"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

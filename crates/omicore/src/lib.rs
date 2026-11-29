@@ -13,9 +13,12 @@
 //!   them.
 //! - [`model`]: one run's components, placements and joints.
 //! - [`bore`]: bores, hubs and fits.
+//! - [`shaft`]: shafts: the standard ones, their sections and bores printed lying down, E-clips.
 //! - [`hardware`]: screws, nuts, heat-set inserts and bearings, and the holes printed for them.
 //! - [`wheel`] and [`servo`]: the bought wheel hexes, and the servo classes and their splines,
 //!   which parts made by different plugins fit together by.
+//! - [`mesh`]: a body's triangle mesh (`model.mesh`) and what checks measure on it: undercuts and
+//!   overhangs, the volume either side of a plane, local high and low places, thicknesses.
 //! - [`settings`]: the scale and the printer profile every plugin reads from the design.
 //! - [`command_plugin!`]: the WebAssembly component a command plugin exports.
 //! - `fake`: a fake SolidCraft host for the plugins' native tests, with the `fake` feature.
@@ -29,11 +32,13 @@ pub mod hardware;
 pub mod kit;
 pub mod manifest;
 pub mod mech;
+pub mod mesh;
 pub mod model;
 pub mod outline;
 pub mod schema;
 pub mod servo;
 pub mod settings;
+pub mod shaft;
 pub mod sketch;
 pub mod tooth;
 pub mod wheel;
@@ -48,6 +53,15 @@ pub enum Failure {
     Cancelled,
 }
 
+/// How much a message logged with [`Host::log`] matters: SolidCraft's Messages panel shows each,
+/// and an edit's status line ends with the last warning or error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    Info,
+    Warn,
+    Error,
+}
+
 /// The host calls a plugin needs. Lets the entries run in native tests with a fake host.
 pub trait Host {
     fn run(&mut self, command: &str, args: Value) -> Result<Value, Failure>;
@@ -55,6 +69,9 @@ pub trait Host {
     fn cancelled(&mut self) -> bool;
     /// Asks SolidCraft to open `entry`'s form filled with `params` once this run succeeds.
     fn open_form(&mut self, entry: &str, params: &Value) -> Result<(), Failure>;
+    /// A line for SolidCraft's Messages panel: a run started from a form adds each line there,
+    /// and a script's reply lists them. A host that keeps no messages drops it.
+    fn log(&mut self, _level: Level, _message: &str) {}
 }
 
 /// Commands whose replies the plugins never read. An editing command's reply can list thousands
@@ -128,6 +145,14 @@ macro_rules! command_plugin {
                 }
                 fn open_form(&mut self, entry: &str, params: &Value) -> Result<(), Failure> {
                     forms::open(entry, &params.to_string()).map_err(|e| Failure::Command("forms.open".into(), format!("{e:?}")))
+                }
+                fn log(&mut self, level: $crate::Level, message: &str) {
+                    let level = match level {
+                        $crate::Level::Info => log::Level::Info,
+                        $crate::Level::Warn => log::Level::Warn,
+                        $crate::Level::Error => log::Level::Error,
+                    };
+                    log::log(level, message);
                 }
             }
 

@@ -7,7 +7,7 @@ use super::{closed, entry, insert_field, place_fields, readme, rim_fields, round
 use crate::section::{centre, lugs, reach, sag, Class, Section, TireSection, TireShape, Tread};
 use crate::{Failure, Host};
 use omicore::model::{Place, Run};
-use omicore::outline::P;
+use omicore::outline::{Piece, P};
 use omicore::schema::{int, num, Entry, Params, When};
 use omicore::sketch::{Plane, Sketch};
 use serde_json::{json, Value};
@@ -21,7 +21,9 @@ pub const BEAD_GRIP: f64 = 0.3;
 pub const SQUEEZE: f64 = 0.3;
 
 pub fn tire() -> Entry {
-    let lugged = || When::OneOf("tread", &["blocks", "chevrons", "crawler"]);
+    // Every condition here holds for the default tread (blocks) and insert (printed), so each is
+    // written as none of the other values: SolidCraft keeps the field when a script leaves the
+    // tread or the insert out.
     let mut f = rim_fields("Rim");
     f.extend([
         num("diameter", "Outside Ø (mm, 0 = from the class)", 0.0, 0.0, 400.0)
@@ -33,17 +35,17 @@ pub fn tire() -> Entry {
         tread_field(),
         num("lug_height", "Lug height (mm, 0 = from the class)", 0.0, 0.0, 10.0)
             .help("How far the lugs or ribs stand out, in mm. 0: the class's, 2 on a 1/10 buggy, crawler lugs taller")
-            .when(When::OneOf("tread", &["ribs", "blocks", "chevrons", "crawler"])),
+            .when(When::NoneOf("tread", &["slick"])),
         int("lugs", "Lugs round the tire (0 = from the size)", 0, 0, 90)
             .help("How many times the tread's lugs repeat round the tire, 8 to 90. 0: one every 0.3 of the tire's width round the tread, every 0.5 for crawler lugs")
-            .when(lugged()),
+            .when(When::NoneOf("tread", &["slick", "ribs"])),
         num("tread_layer", "Tread layer (mm)", 1.2, 0.84, 3.0)
             .help("The solid TPU under the tread, over the insert, in mm. 1 to 1.5 is usual")
             .link(readme::INSERTS)
-            .when(When::OneOf("insert", &["printed", "foam"])),
+            .when(When::NoneOf("insert", &["solid"])),
         insert_field().section("Insert"),
     ]);
-    f.extend(place_fields(Some(("Joints: the insert is held in the tire", "A rigid joint holding the printed insert in its tire, so they move together. Clear it to place them only", Some(When::Is("insert", "printed"))))));
+    f.extend(place_fields(Some(("Joints: the insert is held in the tire", "A rigid joint holding the printed insert in its tire, so they move together. Clear it to place them only", Some(When::NoneOf("insert", &["foam", "solid"]))))));
     entry("tire", "Tire", "Tire", f)
 }
 
@@ -151,6 +153,14 @@ pub fn plan(p: &Params, ctx: &Ctx, class: &Class, sec: &Section) -> Result<TireP
     Ok(TirePlan { sec: *sec, shape, section, tread, lug_height, lugs: step, count, insert, warnings })
 }
 
+/// Where the tire's print face is marked: the deepest point of its outer side on the bed, the
+/// ring from the bead (or the lip it wraps) out to the shoulder's chamfer.
+pub fn print_point(tp: &TirePlan) -> Option<(P, f64)> {
+    let inner = tp.section.outline[0][0];
+    let ring = [Piece::Circle { c: [0.0, 0.0], r: tp.shape.band - tp.shape.shoulder }, Piece::Circle { c: [0.0, 0.0], r: inner }];
+    omicore::kit::print_point(&ring, [inner, 0.0], [tp.shape.band, 0.0])
+}
+
 /// The tire's and its insert's names, before a run's suffix.
 pub(crate) fn stems(tp: &TirePlan) -> (String, String) {
     let size = format!("{} x {}", short(2.0 * tp.shape.outside), short(tp.shape.width));
@@ -176,9 +186,11 @@ pub(crate) fn build_parts(run: &mut Run, tp: &TirePlan, tire_stem: &str, insert_
         let axis = run.axis();
         run.feature("solid.pattern.circular", json!({"features": [feature], "axis": axis, "count": tp.count, "name": format!("{feature} round")}))?;
     }
-    // On its outer side, the sidewall's middle.
-    let inner = tp.section.outline[0][0];
-    run.print_face([round((inner + shape.band - shape.shoulder) / 2.0), 0.0, 0.0])?;
+    // On its outer side, the sidewall's middle: the ring from the bead out to the shoulder's
+    // chamfer.
+    if let Some((at, _)) = print_point(tp) {
+        run.print_face([round(at[0]), round(at[1]), 0.0])?;
+    }
     let mut bodies = vec![run.body()];
     run.place(tire, Place::shift([0.0, 0.0, base]));
     let mut out = json!({

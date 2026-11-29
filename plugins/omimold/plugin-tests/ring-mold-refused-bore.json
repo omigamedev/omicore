@@ -1,0 +1,11 @@
+{
+  "entry": "ring-mold",
+  "description": "An inside larger than the outside is refused",
+  "params": {
+    "source": "numbers",
+    "bore": 90
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

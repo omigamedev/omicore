@@ -1,0 +1,21 @@
+{
+  "entry": "print-check",
+  "description": "Fastener's holes in one plate (a counterbore and a nut trap on the bed over bridge layers, an insert, a countersink, an M5 teardrop and a square nut in the wall) all print without support",
+  "params": {},
+  "design": "plate-drilled.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "checked": 1
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 82896.88
+      }
+    },
+    "tolerance": 0.001
+  }
+}

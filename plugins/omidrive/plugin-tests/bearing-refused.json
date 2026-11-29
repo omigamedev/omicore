@@ -1,0 +1,10 @@
+{
+  "entry": "bearing",
+  "description": "More rollers than fit are refused",
+  "params": {
+    "rollers": 32
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

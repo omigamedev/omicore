@@ -1,0 +1,67 @@
+{
+  "entry": "split",
+  "description": "The beam cut to glue, its pieces moved 20 mm apart",
+  "params": {
+    "body": [
+      {
+        "type": "body",
+        "name": "Beam"
+      }
+    ],
+    "joint": "glue",
+    "apart": 20
+  },
+  "design": "beam.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "print_faces": [
+          "Beam A1",
+          "Beam A2"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 959950.3
+      },
+      "bodies": [
+        {
+          "name": "Beam A1",
+          "volume_mm3": 479975.2,
+          "bbox": {
+            "min": [
+              -20.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              180.0,
+              60.0,
+              40.0
+            ]
+          }
+        },
+        {
+          "name": "Beam A2",
+          "volume_mm3": 479975.2,
+          "bbox": {
+            "min": [
+              220.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              420.0,
+              60.0,
+              40.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

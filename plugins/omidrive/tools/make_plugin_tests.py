@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Writes plugin-tests/*.json, and the design a case starts from, from what the built plugin makes
+in a headless SolidCraft: each case's body count and volume are measured here and become what
+`solidcraft-cli plugin test` expects. Run it after ./build.sh --plugin omidrive when a part or a
+default changes, and read the diff: a volume that moved is a part that changed. This is OmiDrive's
+list of cases; the workspace's tools/plugin_tests.py runs them.
+
+A field shown only for some kinds is given with its kind: SolidCraft leaves out a field whose
+controlling field a script does not give.
+usage: python3 tools/make_plugin_tests.py [case ...]   (all cases, and the design, when none is named)
+Needs solidcraft-cli on the PATH or named by SOLIDCRAFT_CLI."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))  # the workspace's tools/
+from plugin_tests import PluginTests, cmd  # noqa: E402
+
+drive = PluginTests("omidrive")
+
+# The design a case starts from: a model at 1/24.
+designs = {
+    "scale-24.sc": [cmd("parameters.add", name="omi_scale", expression="24")],
+}
+
+
+def faces(*bodies, **reply):
+    """What a case's reply holds when each of these bodies was laid on a print face."""
+    return {"print_faces": list(bodies), **reply}
+
+
+# (file, entry, description, params, design, expected reply values, expected error, boxes). Each
+# entry's defaults case expects its parts' print faces: SolidCraft marked the face each lies on.
+cases = [
+    ("shaft", "shaft", "Defaults: a 6 mm hex shaft 60 long, lying on a face, its ends chamfered", {}, None, faces("Shaft hex 6 x 60"), None, True),
+    ("shaft-d-cross-hole", "shaft", "An 8 mm D shaft lying on a flat, a cross hole for a pressed pin at its start", {"profile": "d", "size": 8, "end_a": "cross_hole"}, None, faces("Shaft d 8 x 60"), None),
+    ("shaft-keyed", "shaft", "A 10 mm keyed shaft, its key on top", {"profile": "keyed", "size": 10}, None, faces("Shaft keyed 10 x 60"), None),
+    ("shaft-spline", "shaft", "An 8 mm splined shaft: SolidCraft's Shaft Spline, its master tooth on top, on a flat at 0.9 of its radius", {"profile": "spline", "size": 8}, None, faces("Shaft spline 8 x 60"), None),
+    ("shaft-stepped", "shaft", "A stepped shaft: a 10 mm hex, then round, D and square segments, all on the flat the smallest needs", {"kind": "stepped", "size": 10, "segments": "4", "profile_2": "round", "profile_3": "d", "size_3": 6, "profile_4": "square"}, None, None, None),
+    ("shaft-telescoping", "shaft", "A telescoping pair: a double D slip shaft in a hex tube, 20 mm of travel", {"kind": "telescoping", "profile": "double_d", "size": 6, "length": 80}, None, faces("Slip tube hex 9.8 x 38.5", "Slip shaft double-d 6 x 70.5"), None, True),
+    ("shaft-telescoping-spline", "shaft", "A splined telescoping pair, the tube's top teeth under a roof, a cross hole in its closed end", {"kind": "telescoping", "profile": "spline", "size": 8, "length": 90, "end_a": "cross_hole"}, None, None, None),
+    ("shaft-steel", "shaft", "A bought 5 mm steel rod with an E-clip groove: a reference body, its cut length in the reply", {"material": "steel", "profile": "round", "size": 5, "end_a": "groove"}, None, None, None),
+    ("shaft-scale-24", "shaft", "From the scale in a 1/24 design: a 3 mm hex 25 long", {}, "scale-24.sc", {"length_mm": 25.0}, None),
+    ("shaft-refused", "shaft", "A round slip shaft would turn in its tube: refused", {"kind": "telescoping", "profile": "round"}, None, None, "invalid_input"),
+    ("ujoint", "ujoint", "Defaults: a single joint for 6 mm hex shafts, printed in place lying on its side, set screws", {}, None, faces("U-joint yoke A 13", "U-joint cross 13", "U-joint yoke B 13"), None, True),
+    ("ujoint-bent", "ujoint", "A single joint bent 30 degrees, its output on a revolute closing the loop", {"angle": 30}, None, None, None),
+    ("ujoint-double", "ujoint", "A double joint bent 40 degrees, 20 at each cross, its centre yoke in phase", {"kind": "double", "angle": 40}, None, faces("U-joint yoke A 13", "U-joint cross 1 13", "U-joint centre yoke 13", "U-joint cross 2 13", "U-joint yoke B 13"), None),
+    ("ujoint-steel-pins", "ujoint", "Holes for 2 mm steel pins, a press fit in the ring and a sliding one in the ears; shafts held by cross pins", {"pins": "steel", "pin": 2, "fix": "cross_pin"}, None, None, None),
+    ("ujoint-refused", "ujoint", "A bend past what the ears allow is refused", {"angle": 60}, None, None, "invalid_input"),
+    ("coupling", "coupling", "Defaults: a rigid sleeve from a 5 mm D shaft to a 6 mm hex, a set screw on each", {}, None, faces("Coupling sleeve 15 x 17.5"), None, True),
+    ("coupling-clamp", "coupling", "A clamp: split along one side, an M3 screw across each half into a nut pocket", {"kind": "clamp"}, None, None, None),
+    ("coupling-jaw", "coupling", "A jaw coupling: three jaws a hub and a TPU spider between them", {"kind": "jaw"}, None, faces("Coupling jaw hub A 19", "Coupling jaw hub B 19", "Coupling spider 19"), None),
+    ("coupling-oldham", "coupling", "An Oldham coupling: two hubs with tongues, a flat disc with a slot for each", {"kind": "oldham"}, None, None, None),
+    ("coupling-dog", "coupling", "A drive dog: two hubs whose dogs interleave with a degree of play", {"kind": "dog"}, None, None, None),
+    ("coupling-dogbone", "coupling", "A dogbone in two slotted cups, plunging 6 mm, its balls pinned", {"kind": "dogbone"}, None, faces("Dogbone cup A 15", "Dogbone bone 5 x 40", "Dogbone cup B 15"), None, True),
+    ("coupling-cvd", "coupling", "A CVD: the wheel cup's holes round, the bone turning on its pin there", {"kind": "cvd"}, None, None, None),
+    ("coupling-refused", "coupling", "A cross pin too thick for its ball is refused", {"kind": "dogbone", "pin": 5}, None, None, "invalid_input"),
+    ("bearing", "bearing", "Defaults: a 6 x 22 x 7 roller bearing printed in place, nine rollers held by a ridge in the races' grooves", {}, None, faces("Roller bearing 6x22x7", "Roller bearing inner race 6x22x7", "Roller 6x22x7"), None, True),
+    ("bearing-ball", "bearing", "A ball bearing printed in place, the balls on their 45 degree flats in V grooves", {"kind": "ball"}, None, None, None),
+    ("bearing-pillow", "bearing", "A printed roller bearing in a pillow block on the Omi grid, printed on its side", {"housing": "pillow"}, None, None, None),
+    ("bearing-bushing", "bearing", "A plain bushing in a pillow block on the toy grid", {"kind": "bushing", "housing": "pillow", "grid": "toy"}, None, None, None),
+    ("bearing-thrust", "bearing", "A thrust washer", {"kind": "thrust"}, None, None, None),
+    ("bearing-seat-608", "bearing", "A 608 bearing's seat in a four-bolt flange on the Omi grid", {"kind": "seat", "bearing": "608", "housing": "flange"}, None, faces("Flange bearing 608"), None),
+    ("bearing-seat-mr105", "bearing", "An MR105's seat, shielded, in an insert", {"kind": "seat", "bearing": "MR105"}, None, None, None),
+    ("bearing-refused", "bearing", "More rollers than fit are refused", {"rollers": 32}, None, None, "invalid_input"),
+    ("adaptor", "adaptor", "Defaults: a 5 mm D motor shaft pressed into an 8 mm hex sleeve", {}, None, faces("Adaptor d 5 to hex 8"), None, True),
+    ("adaptor-set-screw", "adaptor", "A hex sleeve with a hole across it for the gear's set screw", {"kind": "sleeve", "hold": "set_screw"}, None, None, None),
+    ("adaptor-bearing", "adaptor", "A 608 bearing on a 5 mm D shaft, on a collar against its inner race", {"kind": "bearing", "bearing": "608"}, None, faces("Adaptor d 5 to 608"), None),
+    ("adaptor-ball-stud", "adaptor", "An M3 ball-stud boss on a base with two Omi grid holes", {"kind": "ball_stud"}, None, None, None),
+    ("adaptor-spring-perch", "adaptor", "A perch centring a 12 mm spring on a 5 mm D shaft", {"kind": "spring_perch"}, None, None, None),
+    ("adaptor-refused", "adaptor", "A bearing whose bore leaves no wall round the shaft is refused", {"kind": "bearing", "bearing": "MR63"}, None, None, "invalid_input"),
+]
+
+drive.write(designs, cases, only=sys.argv[1:])

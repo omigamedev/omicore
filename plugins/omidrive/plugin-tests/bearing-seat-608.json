@@ -1,0 +1,25 @@
+{
+  "entry": "bearing",
+  "description": "A 608 bearing's seat in a four-bolt flange on the Omi grid",
+  "params": {
+    "kind": "seat",
+    "bearing": "608",
+    "housing": "flange"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Flange bearing 608"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 6556.378
+      }
+    },
+    "tolerance": 0.001
+  }
+}
