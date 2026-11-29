@@ -185,9 +185,10 @@ How it looks:
   further from them than a bridge layer's square leaves it, are carried too. The body's cylinders
   (`model.faces`) tell holes from bosses, and a point on the top of each hole's circle tells a round
   hole from a teardrop. A curved region on a face SolidCraft names `blend` is a fillet.
-- **Facets are read as the surface they cut.** A cone or a plane cut into small facets, such as a
-  hole's 45° chamfer, has facets either side of its own lean: when its facets lean within 4° of one
-  another, the surface is judged by their mean, so a 45° chamfer passes a 46.4° limit.
+- **Facets are read as the surface they cut.** A cone cut into small facets, such as a hole's 45°
+  chamfer, has facets either side of its own lean: a region that leans past the limit is read with
+  the facets round it on the same smooth surface, each counted once, so a stray facet of a 45°
+  chamfer passes a 46.4° limit, while a steep strip, however narrow, is judged by its own lean.
 - **Walls and gaps**: rays cast into the body from its surface find walls and floors thinner than
   their limit, and rays cast out of it find faces that come back closer than the gap. Only faces
   that look within 25° of opposite ways count: where faces meet at a sharper angle, the part narrows

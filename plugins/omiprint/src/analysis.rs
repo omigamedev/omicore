@@ -396,9 +396,9 @@ pub fn check(mesh: &Mesh, up: V3, bed: f64, lim: &Limits, hints: &Hints, passes:
             });
             continue;
         }
-        // A cone or a plane cut into small facets, such as a hole's 45° chamfer, has facets either
-        // side of its true lean: such a surface is judged by its mean lean, all of it.
-        if uniform_lean(mesh, &near, &g.tris, up).is_some_and(|mean| mean <= lim.overhang + 1e-9) {
+        // A cone cut into small facets, such as a hole's 45° chamfer, has facets either side of its
+        // true lean: a region is judged by its own lean, read with the facets round it.
+        if own_lean(mesh, &near, &g.tris, up) <= lim.overhang + 1e-9 {
             continue;
         }
         // A strip of overhang reaching no more than two lines out from the wall it hangs from,
@@ -470,38 +470,26 @@ pub fn check(mesh: &Mesh, up: V3, bed: f64, lim: &Limits, hints: &Hints, passes:
     report
 }
 
-/// The lean of the smooth surface that the triangles `seed` lie on (their neighbours, and theirs,
-/// while each turns less than 25° from the last and faces down), when that surface leans the same
-/// way all over: a plane, or a cone cut into facets. Then it is the area-weighted mean of its
-/// facets' leans, which spread less than 4° (a standard deviation) about it. `None` for a surface
-/// whose lean changes, such as a sphere's underside.
-fn uniform_lean(mesh: &Mesh, near: &[[Option<usize>; 3]], seed: &[usize], up: V3) -> Option<f64> {
-    const MOST: usize = 20_000;
+/// The lean of a region of steep triangles `tris` read as the surface they cut: the mean of their
+/// leans and of the triangles round them on the same smooth surface (across each of their edges,
+/// turning less than 25° and facing down), each triangle counted once, whatever its area. A facet
+/// of a cone cut into facets that leans past the cone's own lean lies between facets that lean less,
+/// so it is read near the cone's lean; a steep strip is read near its own, however small its share
+/// of the surface it lies on.
+fn own_lean(mesh: &Mesh, near: &[[Option<usize>; 3]], tris: &[usize], up: V3) -> f64 {
     let smooth = (25.0f64).to_radians().cos();
-    let mut seen: std::collections::HashSet<usize> = seed.iter().copied().collect();
-    let mut stack: Vec<usize> = seed.to_vec();
-    let mut all: Vec<usize> = Vec::new();
-    while let Some(i) = stack.pop() {
-        all.push(i);
-        if all.len() > MOST {
-            return None;
-        }
+    let mut counted: std::collections::HashSet<usize> = tris.iter().copied().collect();
+    let mut sum: f64 = tris.iter().map(|&i| lean(mesh.normal(i), up)).sum();
+    for &i in tris {
         let n = mesh.normal(i);
         for j in near[i].iter().flatten().copied() {
             let m = mesh.normal(j);
-            if !seen.contains(&j) && dot(m, n) > smooth && dot(m, up) < 0.0 {
-                seen.insert(j);
-                stack.push(j);
+            if dot(m, n) > smooth && dot(m, up) < 0.0 && mesh.tri_area(j) > 1e-9 && counted.insert(j) {
+                sum += lean(m, up);
             }
         }
     }
-    let area: f64 = all.iter().map(|&i| mesh.tri_area(i)).sum();
-    if area <= 1e-12 {
-        return None;
-    }
-    let mean = all.iter().map(|&i| mesh.tri_area(i) * lean(mesh.normal(i), up)).sum::<f64>() / area;
-    let spread = (all.iter().map(|&i| mesh.tri_area(i) * (lean(mesh.normal(i), up) - mean).powi(2)).sum::<f64>() / area).sqrt();
-    (spread <= 4.0).then_some(mean)
+    sum / counted.len().max(1) as f64
 }
 
 /// The free edges of a ceiling's boundary (`next`: each corner's next one, and whether the edge to
@@ -1505,6 +1493,22 @@ mod tests {
         // Wider, every facet past 52°: an overhang.
         let r = run(&staggered_cone(2.094, 3.6, 12), &Hints::default());
         assert!(r.problems.iter().any(|p| p.kind == "overhang" && p.severity == Severity::Error), "{:?}", r.problems);
+    }
+
+    #[test]
+    fn a_steep_strip_is_judged_by_its_own_lean_not_its_surfaces() {
+        // An underside rising at 45° from the bed with a strip at 62° across it, a twentieth of
+        // its width: the surface leans 45.85° on average (3.7° spread), within the 46.4° limit,
+        // but the strip itself leans 62°.
+        let s = 62f64.to_radians();
+        let (a, b) = ([15.0, 10.0], [15.0 + 1.49 * s.sin(), 10.0 + 1.49 * s.cos()]);
+        let underside = [[0.0, 0.0], [5.0, 0.0], a, b, [b[0] + 10.0, b[1] + 10.0], [b[0] + 10.0, b[1] + 13.0], [0.0, b[1] + 13.0]];
+        let r = run(&upright(&underside, 10.0), &Hints::default());
+        let o = r.problems.iter().find(|p| p.kind == "overhang").unwrap_or_else(|| panic!("{:?}", r.problems));
+        assert!((o.value - 62.0).abs() < 0.1 && o.severity == Severity::Error, "{o:?}");
+        // The same surface without the strip prints.
+        let plain = [[0.0, 0.0], [5.0, 0.0], [b[0] + 10.0, b[0] + 5.0], [b[0] + 10.0, b[0] + 8.0], [0.0, b[0] + 8.0]];
+        assert!(run(&upright(&plain, 10.0), &Hints::default()).problems.is_empty());
     }
 
     #[test]
