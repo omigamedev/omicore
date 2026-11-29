@@ -364,7 +364,7 @@ pub fn check_sampled(mesh: &Mesh, up: V3, bed: f64, lim: &Limits, hints: &Hints,
                 unit: "°",
                 area: round2(pa.area),
                 fixes: vec![
-                    format!("teardrop this hole: its point up, the flat at the top 0.83 × its radius wide (Fastener draws holes this way in a wall)"),
+                    "teardrop this hole: its point up, the flat at the top 0.83 × its radius wide (Fastener draws holes this way in a wall)".into(),
                     "turn the part so that the hole stands upright".into(),
                     format!("or keep it round under 3 mm: Ø{d} is more"),
                 ],
@@ -834,7 +834,7 @@ fn bridge(mesh: &Mesh, near: &[[Option<usize>; 3]], g: &Patch, up: V3, bed: f64,
             // Each loop of the boundary: its area (signed), whether all of it is held, its points.
             let mut loops: Vec<(f64, bool, Vec<V3>)> = Vec::new();
             let mut seen = std::collections::HashSet::new();
-            for (&start, _) in next.iter() {
+            for &start in next.keys() {
                 if seen.contains(&start) {
                     continue;
                 }
@@ -1083,8 +1083,7 @@ fn walls_and_gaps(mesh: &Mesh, up: V3, lim: &Limits, samples: usize) -> Vec<Prob
     }
     let mut groups: Vec<(&'static str, Severity, f64, f64, &'static str, Vec<usize>)> = Vec::new();
     let mut group_of: Vec<Option<usize>> = vec![None; found.len()];
-    for k in 0..found.len() {
-        let (i, kind, sev, value, limit) = found[k];
+    for (k, &(i, kind, sev, value, limit)) in found.iter().enumerate() {
         let r = root(&mut parent, k);
         match group_of[r] {
             Some(g) => {
@@ -1491,14 +1490,14 @@ fn cost_of(shape: &Shape, up: V3, lim: &Limits, lying: bool) -> Orientation {
     let mut penalty = 0.0;
     let mut overhang = 0.0;
     let mut on_bed = vec![false; mesh.t.len()];
-    for i in 0..mesh.t.len() {
+    for (i, bed) in on_bed.iter_mut().enumerate() {
         let n = shape.normals[i];
         let c = dot(n, up);
         let a = shape.areas[i];
         let h = mesh.corners(i).map(|q| dot(q, up) - lo).into_iter().fold(0.0f64, f64::max);
         if c < -0.999 && h <= lim.layer / 2.0 {
             contact += a;
-            on_bed[i] = true;
+            *bed = true;
         } else if c < -s {
             overhang += a;
             penalty += a * (1.0 + 4.0 * (-c - s) * (-c - s) / ((1.0 - s) * (1.0 - s)).max(1e-9));
