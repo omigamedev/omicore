@@ -88,22 +88,22 @@ struct Stand {
 
 /// A flat face of a body: its name, outward normal, a point that picks it (world), its area.
 #[derive(Clone, Debug)]
-struct Flat {
-    name: String,
-    normal: V3,
-    point: V3,
-    area: f64,
+pub(crate) struct Flat {
+    pub(crate) name: String,
+    pub(crate) normal: V3,
+    pub(crate) point: V3,
+    pub(crate) area: f64,
 }
 
 /// What `model.faces` says of a body: its cylinders (name, origin, axis, radius, a point on the
 /// face, its centroid) and its flat faces.
 #[derive(Default)]
-struct Faces {
-    cylinders: Vec<(String, V3, V3, f64, V3, V3)>,
-    flats: Vec<Flat>,
+pub(crate) struct Faces {
+    pub(crate) cylinders: Vec<(String, V3, V3, f64, V3, V3)>,
+    pub(crate) flats: Vec<Flat>,
 }
 
-fn faces_of(reply: &Value) -> Faces {
+pub(crate) fn faces_of(reply: &Value) -> Faces {
     let mut out = Faces::default();
     for f in reply.get("faces").and_then(Value::as_array).into_iter().flatten() {
         let name = f.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -121,7 +121,7 @@ fn faces_of(reply: &Value) -> Faces {
 }
 
 /// What an OmiPrint test piece probes on purpose, by the name the printer gives its body.
-fn probe_of(body: &str) -> Option<Probe> {
+pub(crate) fn probe_of(body: &str) -> Option<Probe> {
     let lower = body.to_lowercase();
     if lower.starts_with("overhang fan") {
         Some(Probe::Overhangs)
@@ -153,7 +153,7 @@ pub(crate) fn read_mesh(host: &mut dyn Host, body: &Body, diag: f64) -> Result<M
 }
 
 /// Which of the body's faces each point lies on, by name, as SolidCraft classifies them.
-fn faces_at(host: &mut dyn Host, body: &str, points: &[V3]) -> Vec<Option<String>> {
+pub(crate) fn faces_at(host: &mut dyn Host, body: &str, points: &[V3]) -> Vec<Option<String>> {
     let mut out = Vec::with_capacity(points.len());
     for chunk in points.chunks(256) {
         let pts: Vec<Value> = chunk.iter().map(|p| v3(*p)).collect();
@@ -172,7 +172,7 @@ fn faces_at(host: &mut dyn Host, body: &str, points: &[V3]) -> Vec<Option<String
 
 /// Which of the body's cylinders are holes, and which holes run round over their top, as
 /// SolidCraft classifies a point just inside each and the top of each circle.
-fn cylinders(host: &mut dyn Host, body: &str, faces: &Faces, up: V3) -> Vec<Cylinder> {
+pub(crate) fn cylinders(host: &mut dyn Host, body: &str, faces: &Faces, up: V3) -> Vec<Cylinder> {
     let mut points = Vec::new();
     let mut tops = Vec::new();
     for (_, o, a, r, p, c) in &faces.cylinders {

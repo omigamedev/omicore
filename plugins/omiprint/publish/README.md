@@ -312,6 +312,90 @@ Besides the sizes as drawn, the reply lists the **hardware to buy** ("4 × M3 so
 says the face it found, which way the face looks when printed, how far the hole's axis leans, and
 how thick the part is there.
 
+## Split
+
+**Split** cuts a part too big for the bed into pieces that fit, joins them across each seam, and
+makes each piece a component of its own, marked to print on its cut face. Pick the part (or a face
+of it), choose where to cut and what joins the pieces, and Apply. It works on any body.
+
+![A chassis plate cut to fit the bed, its pieces joined by a jigsaw edge](images/split-plate.png)
+
+Before it changes anything, Split plans every cut and every connector, sizes the joint for the
+printer profile, and refuses what can't be done, with the field to change: a section with no room
+for two connectors, a plate joint on a part that is no plate, more pieces than one run can make
+(a run has 256 SolidCraft commands; split such a part in two runs).
+
+### Where to cut
+
+| Where to cut | What it does |
+|---|---|
+| **Fit the bed** | Finds the fewest cuts that make every piece fit the printer profile's bed, its usable volume (250 × 250 × 253 mm on a P2S, the bed less its margins), standing on its cut face. A part that fits already is refused: nothing to split |
+| **Along lines you draw** | Up to six cuts: flat faces you pick (their planes), or straight lines of a sketch (the plane through each, along the sketch's normal). Each cuts every piece it crosses |
+| **A grid, for plates** | Cuts a plate (up to 25 mm thick) into even tiles square to its face, as few as fit the bed or the columns and rows you set |
+
+**Fit the bed** re-implements the search of Chopper (Luo, Baran, Rusinkiewicz and Matusik,
+SIGGRAPH Asia 2012), not its code:
+
+1. **Candidate planes** square to the part's main axes, the world's and about 40 directions
+   between, offset every 5 mm; for a plate joint, only planes square to the plate.
+2. **Hard rejects:** a piece too thin across the cut for the joint; a face nearly parallel to the
+   cut within 1.5 connector diameters of it (a sliver); a cut through a **no-cut zone** you pick
+   (a bearing seat, a screw boss, a hinge line); a section with no room for two connectors clear
+   of its edges.
+3. **A score:** the pieces still needed (each piece's prints, the bed tiled), how much of the bed
+   each uses, the connectors' room, the seam's length on faces that show (an underside costs less),
+   the part's symmetry (a cut on a symmetry plane, or square to one, keeps it), holes cut through,
+   and the overhang each piece is left with standing on its cut face.
+4. **A beam search** of width 4, always cutting the largest piece that does not fit.
+5. **Connectors placed last**, on the final seams.
+
+### Joints
+
+| Joint | What is made | Sizes (P2S profile, defaults) |
+|---|---|---|
+| **Printed dowels** (default) | A hole square to the cut in each piece, its end a 90° cone and its mouth chamfered 0.4 mm; separate pins, printed lying on one of two flats, their ends chamfered 0.5 mm, a component placed in their holes | Ø5 (3–12); the hole Ø5 + the snug fit + the hole compensation (5.35); 1.5 Ø into each piece, the hole 0.3 deeper; the pin 2 × 7.5 − 0.4 = 14.6 long |
+| **Steel dowels** | The same holes, for bought dowel pins (ISO 8734 or 2338): pressed (the press fit, a 0.5 mm lead-in) or glued (snug) | Ø3, 4, 5 or 6; the standard length nearest 2 × 1.5 Ø |
+| **Filament pins** | The same holes, for pieces of 1.75 mm filament, glued: they line the pieces up and hold nothing | the hole 1.75 + snug + compensation (2.1), 4 mm or more into each piece |
+| **Keys** | Square keys with 45° sides on one piece's cut face, joined to it, in pockets cut with clearance in the other | 6 mm wide, as tall as leaves a 1 mm top; (compensation + fit) / 2 clearance each side |
+| **Sliding dovetail** | A tongue on one piece, wider at its end (1:6 flanks), in a groove in the other, sliding along the way the part prints, so both pieces print with the profile in their layers | 5 mm deep, 10 mm wide at its root; the sliding fit |
+| **Jigsaw edge** | Dovetail tabs along the cut of a plate printed flat, alternately into either piece; each piece prints flat, its tabs' walls upright | a 15 mm pitch (10–30): necks 0.35 × the pitch (more than three lines), ends 0.55 ×, 0.4 × deep |
+| **Screwed lap** | The plate halved in thickness over an overlap (three times its thickness at least), the halves screwed through: a clearance hole through both, and a nut trap with bridge layers in the lower half where it is thick enough (OmiPrint's fastener holes) | M3, M4 or M5; two screws at least, about ten diameters apart |
+| **Magnets** | A pocket for a disc magnet in each cut face, its end a 90° cone | Ø5 × 2 to Ø12 × 3; the pocket snug, a tenth deeper, in whole layers |
+| **Glue** | Nothing: a butt joint, its edges chamfered | |
+
+**Placement:** at least two connectors on each part of each seam, so a round pin can't turn the
+pieces about it; about ten diameters apart (or the number you set), spread, not in a line, when
+the section allows; each hole's edge at least its diameter, and two perimeters and a millimetre,
+from the section's outline; clear of the other cuts and of the no-cut zones.
+
+The reply suggests a **glue** for the profile's material: CA, epoxy or an acetone weld for PLA; CA
+or epoxy for PETG (no hobby solvent touches it); an acetone weld or CA for ABS and ASA. Near motors
+and speed controllers, use heat-resistant CA or epoxy with keys: plain CA keeps about half its
+strength at 80 °C. Seams belong where loads compress or where pins carry the shear, never at a
+bending peak or in the middle of a span: a glued butt seam holds about 10 MPa at best.
+
+![A block split in two with printed dowels, its pieces apart](images/split-dowels.png)
+
+### Printing the pieces
+
+Each piece is named by its seams, each seam by a letter: the piece on one side of seam A is
+**A1**, on the other **A2**, so a part cut twice is **Part A1**, **Part A2 B1** and **Part B2**.
+Each is a component of its own, its body named so; printed pins are a component placed in their
+holes.
+
+Each piece stands on its largest cut face, so its connectors' holes print upright and round.
+Split checks it standing so, as **Print check** does; when it would need support, it tries the
+piece's other cut faces, then the best ways the orientation search finds, and marks the piece's
+print face on the first that prints without support. A plate joined by a jigsaw edge or a lap
+prints flat (a lap's upper piece upside down, its step facing up), and a dovetail's pieces upright.
+The reply gives each piece's way up and its check.
+
+The cut faces' edges get a **0.5 × 45° chamfer**: it takes the elephant's foot of a piece standing
+on its cut face, and leaves a groove at the seam to fill. **Pieces apart** moves the pieces away
+from the part's middle, to see the seams. A part in a component placed away from the design's
+origin is copied into the design and cut there, the original hidden: from a plugin, SolidCraft
+0.51.2's features picked by points fail in such a component.
+
 ## Building from source
 
 OmiPrint's code is in [omicore](https://github.com/omigamedev/omicore), the library every Omi plugin

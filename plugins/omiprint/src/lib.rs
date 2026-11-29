@@ -16,6 +16,7 @@ pub mod cutting;
 pub mod entries;
 pub mod geom;
 pub mod holes;
+pub mod joints;
 pub mod mesh;
 pub mod pieces;
 

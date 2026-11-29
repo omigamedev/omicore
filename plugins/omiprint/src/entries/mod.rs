@@ -3,6 +3,7 @@
 pub mod check;
 pub mod fastener;
 pub mod printer;
+pub mod split;
 
 use omicore::schema::{Entry, Field, Params};
 use omicore::{Failure, Host};
@@ -10,7 +11,7 @@ use serde_json::{json, Value};
 
 /// Every entry, in the Print menu's order.
 pub fn all() -> Vec<Entry> {
-    vec![printer::entry(), check::entry(), fastener::entry()]
+    vec![printer::entry(), check::entry(), fastener::entry(), split::entry()]
 }
 
 pub fn find(name: &str) -> Option<Entry> {
@@ -26,6 +27,7 @@ pub fn execute(host: &mut dyn Host, entry: &str, params: &Value) -> Result<Value
         "printer" => printer::build(host, &p),
         "print-check" => check::build(host, &p),
         "fastener" => fastener::build(host, &p),
+        "split" => split::build(host, &p),
         _ => Err(Failure::Input("entry", format!("OmiPrint has no entry `{entry}`"))),
     }
 }
@@ -61,6 +63,10 @@ pub(crate) mod readme {
     pub const CHECK: &str = section!("print-check");
     pub const CHECK_UP: &str = section!("which-way-up");
     pub const CHECK_PASSES: &str = section!("what-the-check-looks-for");
+    pub const SPLIT: &str = section!("split");
+    pub const SPLIT_MODES: &str = section!("where-to-cut");
+    pub const SPLIT_JOINTS: &str = section!("joints");
+    pub const SPLIT_PRINT: &str = section!("printing-the-pieces");
 }
 
 /// An entry of the Print group, its icon named after it.

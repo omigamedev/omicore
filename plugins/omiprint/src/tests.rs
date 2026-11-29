@@ -82,7 +82,7 @@ fn the_manifest_is_written_from_the_entries() {
 }
 
 /// OmiPrint's entries, in the Print menu's order.
-const ENTRIES: [&str; 3] = ["printer", "print-check", "fastener"];
+const ENTRIES: [&str; 4] = ["printer", "print-check", "fastener", "split"];
 
 #[test]
 fn every_field_explains_itself_and_every_picture_is_in_the_package() {
@@ -768,4 +768,161 @@ fn the_profiles_limits_can_be_overridden_and_test_pieces_pass() {
     let out = run(&mut h, "print-check", json!({})).unwrap();
     assert_eq!(out["passed"], json!(true));
     assert_eq!(out["bodies"][0]["problems"][0]["kind"], json!("probe"));
+}
+// ---- split -----------------------------------------------------------------------------------
+
+fn body_pick(name: &str) -> Value {
+    json!([{"type": "body", "name": name}])
+}
+
+/// A design holding a beam 400 × 60 × 40 from the origin, its body `Beam`.
+fn beam() -> Fake {
+    let mut h = Fake::default();
+    h.add_block("Beam", 0, [0.0, 0.0, 0.0], [400.0, 60.0, 40.0]);
+    h
+}
+
+#[test]
+fn a_long_beam_is_cut_once_and_joined_by_printed_dowels() {
+    let mut h = beam();
+    let out = run(&mut h, "split", json!({"body": body_pick("Beam")})).unwrap();
+    // One cut, square to the beam's length, in its middle.
+    let cut = h.args("solid.split_body");
+    assert_eq!(cut.len(), 1);
+    assert_eq!(cut[0]["plane"]["normal"][0].as_f64().unwrap().abs(), 1.0);
+    assert_eq!(cut[0]["plane"]["origin"][0].as_f64().unwrap().abs(), 200.0);
+    // Its pieces, named by the seam, are components, each standing on its cut face and passing.
+    let names: Vec<&str> = out["pieces"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Beam A1", "Beam A2"]);
+    assert_eq!(h.args("component.from_bodies")[0]["bodies"], json!(["Beam A1", "Beam A2"]));
+    for p in out["pieces"].as_array().unwrap() {
+        assert_eq!(p["status"], json!("prints without support"), "{p}");
+        assert!(p["standing"].as_str().unwrap().starts_with("on its cut face A"), "{p}");
+        assert!(p["print_face"].as_str().unwrap().ends_with(":section"), "{p}");
+    }
+    assert_eq!(out["passed"], json!(true));
+    // The cut faces' edges are chamfered, each piece's four.
+    let chamfers = h.args("solid.chamfer");
+    let pieces_chamfered: Vec<&Value> = chamfers.iter().filter(|c| c.get("body").is_some()).copied().collect();
+    assert_eq!(pieces_chamfered.len(), 2);
+    assert!(pieces_chamfered.iter().all(|c| c["edges"].as_array().unwrap().len() == 4 && c["distance"] == json!(0.5)));
+    // A hole through both pieces at each dowel, turned from a sketch, with its cone and its mouth.
+    let seam = &out["seams"][0];
+    let sites = seam["connectors"].as_u64().unwrap() as usize;
+    assert!(sites >= 2);
+    let holes: Vec<&Value> = h.args("solid.revolve").into_iter().filter(|r| r["operation"] == "cut").collect();
+    assert_eq!(holes.len(), sites);
+    assert!(holes.iter().all(|r| r["targets"] == json!(["Beam", "Beam (1)"]) || r["targets"] == json!(["Beam (1)", "Beam"])));
+    assert_eq!(seam["between"], json!(["Beam A1", "Beam A2"]));
+    // The pins: one component placed in each hole, printing lying on a flat.
+    assert_eq!(out["pins"]["count"], json!(sites));
+    assert_eq!((out["pins"]["diameter_mm"].clone(), out["pins"]["length_mm"].clone()), (json!(5.0), json!(14.6)));
+    assert_eq!(h.args("occurrence.copy").len(), sites - 1);
+    assert_eq!(out["joint_sizes"], json!({"pin_mm": 5.0, "hole_mm": 5.35, "depth_each_side_mm": 7.8}));
+    assert!(out["glue"].as_str().unwrap().starts_with("CA or epoxy"));
+    // Its sketches hidden by their folder; one line for each piece in the Messages panel.
+    assert!(h.args("browser.visibility").iter().any(|v| v["tree_folders"] == json!(["c0/sketches"])));
+    assert!(h.messages.iter().any(|(_, m)| m.starts_with("Beam A1: prints without support")));
+}
+
+#[test]
+fn pieces_go_apart_when_asked() {
+    let mut h = beam();
+    run(&mut h, "split", json!({"body": body_pick("Beam"), "apart": 30})).unwrap();
+    let moves = h.args("occurrence.move");
+    // The pieces' two placements, the first ungrounded first; the pins move as they are placed.
+    assert!(h.args("occurrence.ground").len() == 1);
+    let apart: Vec<&Value> = moves.iter().filter(|m| m["to_matrix"][3].as_f64().unwrap().abs() == 30.0).copied().collect();
+    assert_eq!(apart.len(), 2, "{moves:?}");
+}
+
+#[test]
+fn a_plate_too_thin_for_dowels_is_refused_and_a_jigsaw_edge_joins_it() {
+    let mut h = Fake::default();
+    h.add_block("Chassis", 0, [0.0, 0.0, 0.0], [320.0, 120.0, 5.0]);
+    match run(&mut h, "split", json!({"body": body_pick("Chassis")})) {
+        Err(Failure::Input("dowel", why)) => assert!(why.contains("room for two"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(edits(&h).iter().all(|c| matches!(*c, "plugin.preview" | "model.mesh")), "{:?}", edits(&h));
+    let out = run(&mut h, "split", json!({"body": body_pick("Chassis"), "joint": "jigsaw"})).unwrap();
+    assert_eq!(h.args("solid.split_body").len(), 1);
+    // Tabs both ways: each a body cut from one piece, with clearance, and joined to the other.
+    let extrudes: Vec<&Value> = h.args("solid.extrude").into_iter().filter(|e| e["name"].as_str().unwrap().contains("tabs")).collect();
+    assert_eq!(extrudes.len(), 2);
+    let cuts: Vec<&Value> = h.args("solid.combine").into_iter().filter(|c| c["operation"] == "cut").collect();
+    assert!(cuts.iter().all(|c| c["offset"] == json!(0.175)), "{cuts:?}");
+    assert_eq!(h.args("solid.combine").iter().filter(|c| c["operation"] == "join").count(), 2);
+    // No chamfer on a jigsaw seam; each piece prints flat.
+    assert!(h.args("solid.chamfer").iter().all(|c| c.get("body").is_none()));
+    for p in out["pieces"].as_array().unwrap() {
+        assert_eq!(p["up"], json!([0.0, 0.0, 1.0]), "{p}");
+    }
+    assert_eq!(out["joint"], json!("a jigsaw edge"));
+}
+
+#[test]
+fn a_grid_tiles_a_plate() {
+    let mut h = Fake::default();
+    h.add_block("Base", 0, [0.0, 0.0, 0.0], [600.0, 400.0, 6.0]);
+    let out = run(&mut h, "split", json!({"body": body_pick("Base"), "mode": "grid", "joint": "glue"})).unwrap();
+    assert_eq!(out["pieces"].as_array().unwrap().len(), 6);
+    assert_eq!(h.args("solid.split_body").len(), 5);
+    assert_eq!(out["seams"].as_array().unwrap().len(), 7);
+    assert_eq!(out["passed"], json!(true));
+}
+
+#[test]
+fn keys_steel_pins_and_magnets_build_their_own_way() {
+    // Keys: one body of keys on the cut, pockets cut with clearance, then joined.
+    let mut h = beam();
+    let out = run(&mut h, "split", json!({"body": body_pick("Beam"), "joint": "key"})).unwrap();
+    let keys = h.args("solid.extrude").into_iter().find(|e| e["name"].as_str().unwrap().ends_with("keys")).unwrap();
+    assert_eq!(keys["taper"], json!("-45 deg"));
+    // The piece with the keys does not stand on them.
+    let a1 = out["pieces"].as_array().unwrap().iter().find(|p| p["name"] == "Beam A1").unwrap();
+    assert!(!a1["standing"].as_str().unwrap().contains("A1"), "{a1}");
+    // Steel dowels: holes only, and the pins to buy.
+    let mut h = beam();
+    let out = run(&mut h, "split", json!({"body": body_pick("Beam"), "joint": "steel", "steel": "5"})).unwrap();
+    assert!(h.args("component.create").is_empty(), "no printed pins");
+    assert!(out["hardware"][0].as_str().unwrap().contains("steel dowel pin Ø5 × 16"), "{}", out["hardware"]);
+    // Magnets: pockets, and two magnets a connector.
+    let mut h = beam();
+    let out = run(&mut h, "split", json!({"body": body_pick("Beam"), "joint": "magnet"})).unwrap();
+    let n = out["seams"][0]["connectors"].as_u64().unwrap();
+    assert!(out["hardware"][0].as_str().unwrap().starts_with(&format!("{} × disc magnet Ø6 × 3", 2 * n)));
+}
+
+#[test]
+fn a_part_that_fits_or_cannot_be_split_so_is_refused_before_anything_changes() {
+    for (shape, params, field) in [
+        ([100.0, 60.0, 40.0], json!({}), "mode"),
+        ([400.0, 60.0, 40.0], json!({"joint": "jigsaw"}), "joint"),
+        ([400.0, 60.0, 40.0], json!({"mode": "grid"}), "mode"),
+        ([400.0, 60.0, 40.0], json!({"mode": "planes"}), "cuts"),
+        ([400.0, 60.0, 40.0], json!({"dowel": 12}), "dowel"),
+    ] {
+        let mut h = Fake::default();
+        h.add_block("Part", 0, [0.0; 3], shape);
+        let mut params = params;
+        params["body"] = body_pick("Part");
+        match run(&mut h, "split", params.clone()) {
+            Err(Failure::Input(f, _)) => assert_eq!(f, field, "{params}"),
+            other => panic!("{params}: {other:?}"),
+        }
+        assert!(edits(&h).iter().all(|c| matches!(*c, "plugin.preview" | "model.mesh")), "{params}: {:?}", edits(&h));
+    }
+}
+
+#[test]
+fn cuts_along_picked_faces() {
+    let mut h = beam();
+    // A marker plate standing across the beam at x = 120: its face is where to cut.
+    h.add_block("Marker", 0, [120.0, -20.0, -20.0], [121.0, 80.0, 60.0]);
+    let out = run(&mut h, "split", json!({"body": body_pick("Beam"), "mode": "planes", "joint": "glue", "cuts": [{"type": "face", "body": "Marker", "index": 2, "point": [120.0, 30.0, 20.0]}]})).unwrap();
+    let cut = h.args("solid.split_body");
+    assert_eq!(cut.len(), 1);
+    assert_eq!(cut[0]["plane"]["origin"][0].as_f64().unwrap().abs(), 120.0);
+    assert_eq!(out["mode"], json!("along the planes picked"));
 }
