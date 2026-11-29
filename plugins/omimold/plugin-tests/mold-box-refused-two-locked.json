@@ -1,0 +1,17 @@
+{
+  "entry": "mold-box",
+  "description": "Two-part round a master on a thin base, which faces up under any parting: the printed parting block would lock round it, so it is refused before anything is built",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Trophy"
+      }
+    ],
+    "style": "two"
+  },
+  "design": "trophy.sc",
+  "expect": {
+    "error": "invalid_input"
+  }
+}

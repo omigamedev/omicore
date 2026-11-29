@@ -176,8 +176,12 @@ and the stroke with a millimetre at each end.
 
 The reply gives the **travel**, the **installed lengths** (the shock's and the spring's, extended
 and compressed), the spring's **rate** and its force at each end of the stroke, the gap the coils
-keep at full stroke, and with an **installation ratio** the **wheel rate** (k × ratio²) and the
-**ride frequency** of the corner's mass on it, f = √(k/m) / 2π.
+keep at full stroke, and with an **installation ratio** the **wheel rate** (k × ratio²), the
+**ride frequency** of the corner's mass on it, f = √(k/m) / 2π, and its **sag**: the corner's
+weight at the shock (its mass × g / the ratio) over the rate, less the preload, at the shock and
+at the wheel and as a share of the stroke. It warns when the corner sags more than two thirds of
+the stroke, leaving it little bump travel, or when the spring cannot carry it at all and it sits
+on its bump stop.
 
 With **Joints**, the body turns about its upper mount, and the lower end, the shaft and the piston
 slide on it through the stroke. A printed part cannot bend, so the spring fitted on the shock is a
@@ -193,7 +197,7 @@ end's slide and the spring closes up. The spring to print stands beside the shoc
 | **Friction** (default) | An O-ring in a groove round the piston drags on the bore; the cap is vented. Works on a printed shaft |
 | **Oil** | Silicone oil through holes in the piston (3 of 1.4 mm in a 12 mm bore: more or larger holes damp less), an O-ring sealing the steel rod in the body's floor, and over the oil a bought **bladder** under a vented cap or an **air gap** bled through an M2 screw |
 | **Air** | A sealed cap: the air over an O-ring piston springs and damps; the steel rod sealed by an O-ring |
-| **Spring only** | No damping: the piston only guides the shaft, its vents letting the air by |
+| **Spring only** | No damping: the piston only guides the shaft, two vents letting the air by with two lines of wall round each; a piston too small for that has none, and the air passes round its loose fit |
 
 A **printed shaft** (4 mm at 1/10) prints lying on a flat; the D that flat makes keys it into the
 piston and the lower end, held snug. A **steel rod** (3 mm at 1/10, or piano wire) is pressed and
@@ -204,7 +208,7 @@ grooves' roofs lean 45° so they print without support; the reply names each O-r
 
 | End | Fits |
 |---|---|
-| **Eye** | A ring across the shock, its hole along X for an M3 screw with the sliding fit: a tower's or a bracket's M3 holes. Printed upright, the hole is a teardrop |
+| **Eye** | A ring across the shock, its hole along X for an M3 screw with the sliding fit: a tower's or a bracket's M3 holes. Printed upright, the hole is a teardrop; on the lower end the eye's square foot stands on a 45° cone out from the stem |
 | **Ball cup** | A snap cup opening along the shock onto a ball stud, as the ball joint's: an arm's shock hole takes a printed stud or a bought pivot ball on M3 |
 
 The **upper end** is the cap's (an eye by default), the **lower end** the shaft's (a ball cup by
@@ -218,9 +222,14 @@ coils: a coil spring deflects by twisting its wire, k = 4·G·J / (π·D³·n), 
 modulus (PETG 650 N/mm², PLA 1100, ASA 700, nylon 460, TPU 95A 9), J = 0.1406·a⁴ for the
 diamond's square of side a = wire / √2, D the mean diameter and n the active coils. The moduli are
 typical of parts printed solid: print the spring at 100 % infill, load it and correct the
-material if it differs. **Wire** (4 at 1/10) and **coils** (6) are the largest that keep half a
-millimetre between every coil at full stroke, unless you give them. **Print it** on its own, or
-**in place** round the body in the same print, the print-in-place gap between them.
+material if it differs. Unless you give them, the **coils** and the **wire** are sized for the
+**corner mass** (400 g at 1/10, with the scale's cube) through the installation ratio, to carry it
+a third of the way into the stroke: as many coils as can, 6 at most, on a wire that keeps half a
+millimetre (or a tenth of the wire) between every coil at full stroke, and the thinnest wire that
+does it: 4 coils of 5.7 mm at 1/10, 0.54 N/mm. Where no spring that fits can, it is the stiffest
+that fits, and the reply warns if that is too soft. Without a ratio there is no corner to carry:
+6 coils of a 4 mm wire at 1/10. **Print it** on its own, or **in place** round the body in the
+same print, the print-in-place gap between them.
 
 A **bought spring** is given by its wire, outside diameter, free length and **rate** (from its
 maker: 1 lb/in is 0.175 N/mm); its inside must clear the body's thread. The **preload** (10 % of
@@ -318,9 +327,11 @@ Both grids are offered, as decided for all the Omi plugins:
 | **Snap pin** | The hole less the sliding fit, so it turns, with a bead at each end 0.3 mm proud of the hole and a slot splitting the end: it snaps past the far face and stays in |
 | **Axle-pin** | A friction pin on one side and an axle on the other: a wheel or a gear on a beam |
 
-A pin goes **through** two or three beams. An **axle** is a **cross** (arms 0.375 of it wide, as
-the toys') or a **hex**, the sliding fit under the hole across its corners, so it turns in the
-round holes and drives a part of its shape; its length is in pitches. Pins and axles print
+A pin goes **through** one to three beams, a snap pin two or more: in one beam its two slotted ends
+would meet and cut it in two, so that is refused unless the beams are thick enough for both and
+solid pin between them. An **axle** is a **cross** (arms 0.375 of it wide, as the toys') or a
+**hex**, the sliding fit under the hole across its corners, so it turns in the round holes and
+drives a part of its shape; its length is in pitches. Pins and axles print
 **lying on a flat**, so they bend along their layers: a cross lies turned 45°, every face at 45°,
 on its lower arms' tips; a hex lies on a flat. Under 2.5 mm across a printed pin is refused: buy
 one. **Bought** makes no print but a reference of the steel rod that slides in the holes (the
@@ -336,11 +347,11 @@ as the blocks:
 | Bracket | What it is |
 |---|---|
 | **Angle bracket** (default) | An L of two legs, 3 holes along each and 1 across, a fillet inside at half its thickness (1 mm at least) and a 45° gusset at each end |
-| **U channel** | A base and two walls, holes through all three: it holds a grid beam on edge between its walls (0.7 of the pitch and the sliding fit), or an eye on a pin across |
+| **U channel** | A base and two walls, holes through all three: it holds a grid beam on edge between its walls (0.7 of the pitch and the sliding fit), the walls' holes where the beam's are, or an eye on a pin across |
 | **Gusset plate** | A flat triangle with holes along two legs at 90° and on the grid between them |
 | **Tube clamp** | A split ring holding an 8 mm tube upright (1/10), the snug fit in its bore, on a tab of two holes; an M3 screw across the split, its nut in a pocket |
 | **Body post** | A 6 mm post 60 mm tall (1/10) on a base of two holes, a 45° foot, and holes across it every 5 mm for the body's clips |
-| **Shock tower** | A plate 50 mm tall (1/10) on a foot of holes, 3 rows of M3 pilots along its top for the shocks' eyes or ball studs, a gusset at each end. It grows to hold the rows you ask for |
+| **Shock tower** | A plate 50 mm tall (1/10) on a foot of holes, 3 rows of M3 pilots along its top for the shocks' eyes or ball studs, a gusset at each end, and two printed standoffs that hold the shocks clear of the plate. It grows to hold the rows you ask for |
 | **Servo mount** | A base and two posts under a standard or micro servo's ears, the case between them with the loose fit, pilots for the servo's own screws; the base's holes in rows either side of the case |
 | **Steering post** | The steering's own bellcrank post: a boss 8 mm tall with an M3 pilot, on a base of the grid's holes |
 | **Bumper** | A flat bar with round ends, two holes on its middle, 6 mm thick: print it in TPU |
@@ -357,10 +368,14 @@ An angle bracket and a tower print on their **lying leg**, the standing leg's ho
 gusset plate and a bumper flat; a clamp, a post and the mounts standing on their bases. A post
 printed standing is weakest across its layers at its foot: print it in PETG or nylon, 4 walls.
 
-A tower's pilots are the arms' shock holes: the shock's **eye** takes an M3 screw through it into
-the pilot (the reply names its length), and its **ball cup** a ball stud screwed into it. The
-servo mount fits the same servos the steering drives, and **Show the bought parts** places the
-servo on it.
+A tower's pilots are the arms' shock holes. Bolted flat, a shock would lie against the plate, so
+its **eye** takes an M3 screw through it, a washer and a printed **standoff** into the pilot: the
+standoff holds the shock's axis half its widest diameter and a millimetre from the plate, 17 mm at
+1/10 for the 32 mm shock the shock command makes there, or for the **Shocks' Ø** you give (a
+shock's reply gives its `widest_mm`). The run makes two, on the top row's outer pilots, and the
+reply names the screw, M3 × 30 at 1/10. A shock with a ball cup at its top needs its ball stud as
+far out. The servo mount fits the same servos the steering drives, and **Show the bought parts**
+places the servo on it.
 
 ## Fits and printing
 

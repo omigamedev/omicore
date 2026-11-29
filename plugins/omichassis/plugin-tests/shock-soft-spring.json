@@ -1,0 +1,33 @@
+{
+  "entry": "shock",
+  "description": "Six coils of a 4 mm wire on a 400 g corner: 3.49 N at full stroke for the 6.54 it needs, so the corner sits on its bump stop and the reply warns",
+  "params": {
+    "coils": 6,
+    "wire": 4
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "warnings": [
+          "the spring cannot carry the corner: 400 g through a ratio of 0.6 needs 6.54 N at the shock, and the spring gives 3.49 N at full stroke, so the corner sits on its bump stop; a stiffer spring: a thicker wire, fewer coils or a stiffer plastic, or a bought one"
+        ],
+        "print_faces": [
+          "Shock body 95",
+          "Shock cap 95",
+          "Shock collar 95",
+          "Shock piston 95",
+          "Shock end 95",
+          "Shock shaft 4 x 45.5",
+          "Spring 26.6 x 65.45"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 13,
+      "total": {
+        "volume_mm3": 17392.62
+      }
+    },
+    "tolerance": 0.001
+  }
+}

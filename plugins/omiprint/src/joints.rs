@@ -256,8 +256,12 @@ pub fn size(a: &Asked, p: &Printer) -> Joint {
 pub fn needs(j: &Joint, p: &Printer, plate: Option<crate::geom::V3>, slide: Option<crate::geom::V3>) -> Needs {
     let wall = 2.0 * p.line + 1.0;
     let points = j.kind.at_points().then(|| {
-        let d = if j.kind == Kind::Key { j.size * std::f64::consts::SQRT_2 } else { j.hole };
-        Points { d, depth: j.depth + d / 2.0, margin: j.size.max(wall), spacing: 10.0 * j.size, count: j.count }
+        // A key stands out of the piece below, its pocket in the one above as deep as it is tall
+        // and its clearance; a pin's or a magnet's hole goes into both, ending in its 90° cone.
+        let key = j.kind == Kind::Key;
+        let d = if key { j.size * std::f64::consts::SQRT_2 } else { j.hole };
+        let depth = if key { j.depth + j.side } else { j.depth + d / 2.0 };
+        Points { d, depth, cone: !key, above_only: key, margin: j.size.max(wall), wall, spacing: 10.0 * j.size, count: j.count }
     });
     let reach = match j.kind {
         Kind::Dowel | Kind::Steel | Kind::Filament | Kind::Magnet => j.depth + j.hole / 2.0 + wall,

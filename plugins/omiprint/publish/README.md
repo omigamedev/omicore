@@ -65,7 +65,7 @@ lists what it repaired.
 | Press, snug, sliding and loose fits | −0.05, +0.15, +0.35, +0.55 mm | Added to a hole's diameter, after the compensation, for a part pressed in, a part that goes in by hand without play, one that slides or turns, and clearance only |
 | Overhang limit | 0 (worked out: 46.4°) | The steepest overhang that prints without support, from vertical |
 | Longest bridge | 5 mm | The longest flat span across air |
-| Elephant's foot | 0.2 mm | How far the first layers spread. Bed edges get a chamfer twice this, holes opening on the bed one and a half times it |
+| Elephant's foot | 0.2 mm | How far the first layers spread. Bed edges get a chamfer twice this, 0.3 to 0.6 mm, and holes opening on the bed one and a half times it, 0.3 to 0.5 |
 | Print-in-place gap | 0.3 mm | Between parts printed together that must move, side by side |
 | Gap above | 0 (two layers: 0.4) | The same, one above the other |
 | Material | PETG | Sizes the pilots for self-tapping screws and the iron's temperature for inserts |
@@ -107,6 +107,7 @@ save it in the profile.
 | **Overhang fan** 35–75° | The overhang limit | Wedges whose undersides lean 35° to 75° from vertical in steps of 5°. The steepest that prints clean is your limit |
 | **Bridge ladder** 5–20 mm | The longest bridge | Flat bridges of 5 to 20 mm in steps of 2.5 between pillars. The longest that does not sag is your longest bridge |
 | **Gap card** 0.15–0.5 mm | The print-in-place gap | Seven coins printed in place in a card, each held by a 45° rim, with gaps of 0.15 to 0.5 mm square to the rim. The smallest whose coin turns free is your gap |
+| **Support-free sampler** M3 (off by default) | That the shapes drawn to print without support do | A block 92 × 16 × 12 mm with each of them, for M3 hardware: a pointed teardrop (an M3 clearance hole), a truncated one (an M5's) and an M3 nut's hexagon lying along Y; a counterbore, a nut pocket and an insert pocket opening on the bed, their ceilings on the layer grid and the screw hole hung over each on four bridge layers; a blind hole ended by a 90° cone; 45° chamfers on the bed. Print it once with no support: every shape should come out clean |
 
 The fan and the ladder are meant to sag past what your printer does: that is what they show.
 Nothing in them needs support to print.
@@ -183,11 +184,13 @@ How it looks:
   both ends, so it carries the ceiling beside it, as across the slot of Fastener's bridge layers or
   a nut slot's mouth. A sliver within a line of its held edges, and a hole whose edge is never
   further from them than a bridge layer's square leaves it, are carried too. The body's cylinders
-  (`model.faces`) tell holes from bosses, and a point on the top of each hole's circle tells a round
-  hole from a teardrop. A curved region on a face SolidCraft names `blend` is a fillet.
-- **Facets are read as the surface they cut.** A cone or a plane cut into small facets, such as a
-  hole's 45° chamfer, has facets either side of its own lean: when its facets lean within 4° of one
-  another, the surface is judged by their mean, so a 45° chamfer passes a 46.4° limit.
+  (`model.faces`) tell holes from bosses, and points on the top of each hole's circle, along its
+  length, tell a round hole from a teardrop: a round hole's wall reaches the top somewhere, even where
+  another hole crosses it. A curved region on a face SolidCraft names `blend` is a fillet.
+- **Facets are read as the surface they cut.** A cone cut into small facets, such as a hole's 45°
+  chamfer, has facets either side of its own lean: a region that leans past the limit is read with
+  the facets round it on the same smooth surface, each counted once, so a stray facet of a 45°
+  chamfer passes a 46.4° limit, while a steep strip, however narrow, is judged by its own lean.
 - **Walls and gaps**: rays cast into the body from its surface find walls and floors thinner than
   their limit, and rays cast out of it find faces that come back closer than the gap. Only faces
   that look within 25° of opposite ways count: where faces meet at a sharper angle, the part narrows
@@ -224,13 +227,20 @@ pattern:
 
 A pattern is SolidCraft's own (`solid.pattern.rectangular`, `solid.pattern.circular`), so you can
 change its count and spacing afterwards in the timeline. Before anything is cut, every hole of a
-pattern is checked to land on the picked face; a pattern that runs off it is refused.
+pattern is checked to land on the picked face; a pattern that runs off it is refused. Each hole is
+measured where it is, on the body's shape: how much part its axis passes through before it first
+comes out, however narrow the gap it comes out into, and for a nut slid in from the side, where the
+side is. A pattern's holes are copies of its first, so a side slot runs as far as the hole farthest
+from the side needs, and a pattern whose holes would be cut differently (one over a pocket, the
+rest not) is refused: pick those holes one by one.
 
 A body in a component is drilled in its component, so the holes move with it and its other
-placements get them too. The run says which way it took to be up for each body. (From a plugin,
-SolidCraft 0.51.2's `solid.hole` can't drill a body whose component is placed away from the design's
-origin: there OmiPrint turns those holes from sketches instead, which come out the same, and
-refuses a printed thread.)
+placements get them too. The sketches a hole is cut from hide themselves, as SolidCraft hides a
+sketch that a later extrude or revolve uses; Fastener hides nothing itself, so your own sketches in
+the component stay as they were. The run says which way it took to be up for each body. (From a
+plugin, SolidCraft 0.51.2's `solid.hole` can't drill a body whose component is placed away from the
+design's origin: there OmiPrint turns those holes from sketches instead, which come out the same,
+and refuses a printed thread.)
 
 ### Hole types
 
@@ -302,22 +312,30 @@ print on (`body.print_face`). OmiPrint looks at the picked face and the overhang
   across them that close it to a square, then an octagon and a 16-gon, the bridges at ±45° to follow
   the infill. Over a counterbore, `solid.hole`'s own two bridge layers, a slot and a square, do the
   same. You can choose one solid layer to drill out after printing instead, or none. A blind end
-  facing the bed ends in a 90° cone, not a flat roof, and holes opening on the bed get the bed
-  chamfer.
+  facing the bed ends in a 90° cone, not a flat roof, and the cone and a layer over its tip must
+  stay inside the part: an insert's pocket from below needs its depth and its radius more (8.8 mm
+  and a layer for M3 × 5.7), a depth you set that leaves less is refused, and a pilot at the
+  screw's own depth goes through instead. Holes opening on the bed get the bed chamfer.
 - **A wall** (a face whose hole lies more than the overhang limit from vertical): round holes become
   teardrops, their tops rising at 45° (pointed under 5 mm, truncated from 5 mm), a slot becomes a
   slot of teardrops, a hexagonal nut pocket gets a flat on top, and a square one stands on a corner.
 
 ![Pockets that open on the bed, carried on bridge layers](images/fastener-holes-from-below.png)
 
+The printer's **support-free sampler** (see [Test pieces](#test-pieces)) holds each of these shapes
+in one block: print it once to see that your printer takes them without support. Print check finds
+nothing to support in it.
+
 A countersink that opens downwards prints at 90° (45° flanks); with an overhang limit under 45° it
-is cut narrower, and the reply warns. A side slot's ceiling is a bridge as wide as the slot: 6 mm
+is cut narrower, so its cone reaches deeper, and the reply warns. The part must be thicker than the
+cone at the angle it is cut, and a blind hole deeper than the cone and a layer. A side slot's ceiling is a bridge as wide as the slot: 6 mm
 for M3 (5.8 before the hole compensation), over the 5 mm guideline, so the reply warns, but it
 prints with full cooling.
 
 Holes that can't print or don't fit are refused before anything changes, with the field to change:
 a printed thread lying in a wall, a blind hole from a face that leans and looks down, an insert
-longer than the part is thick, a pattern that runs off the face.
+longer than the part is thick, a blind end from below whose cone would come out on the far side, a
+pattern that runs off the face.
 
 ### What the reply tells you
 
@@ -337,8 +355,9 @@ of it), choose where to cut and what joins the pieces, and Apply. It works on an
 
 Before it changes anything, Split plans every cut and every connector, sizes the joint for the
 printer profile, and refuses what can't be done, with the field to change: a section with no room
-for two connectors, a plate joint on a part that is no plate, more pieces than one run can make
-(a run has 256 SolidCraft commands; split such a part in two runs).
+for two connectors, a piece too thin across one of its cuts for the joint (cuts you place 8 mm
+apart leave no room for dowels from both), a plate joint on a part that is no plate, more pieces
+than one run can make (a run has 256 SolidCraft commands; split such a part in two runs).
 
 ### Where to cut
 
@@ -382,7 +401,11 @@ SIGGRAPH Asia 2012), not its code:
 pieces about it; about ten diameters apart (or the number you set), spread, not in a line, when
 the section allows; each hole's edge at least its diameter, and two perimeters and a millimetre,
 from the section's outline, and as far from the next hole; clear of the other cuts (a plane that
-cuts several pieces is one cut for this) and of the no-cut zones.
+cuts several pieces is one cut for this) and of the no-cut zones; and each hole keeps two
+perimeters and a millimetre of wall round it all along its depth into each piece, its cone
+included, so a piece that narrows away from the cut keeps its holes inside it. A seam without room
+for two so placed is refused, however its cuts were made. A lap's screws stand about ten diameters apart, or
+closer where the seam is short, never closer than their holes' and nut pockets' walls allow.
 
 The reply suggests a **glue** for the profile's material: CA, epoxy or an acetone weld for PLA; CA
 or epoxy for PETG (no hobby solvent touches it); an acetone weld or CA for ABS and ASA. Near motors
@@ -399,20 +422,23 @@ Each piece is named by its seams, each seam by a letter: the piece on one side o
 Each is a component of its own, its body named so; printed pins are a component placed in their
 holes.
 
-Each piece stands on its largest cut face, so its connectors' holes print upright and round.
-Split checks it standing so, as **Print check** does; when it would need support, it tries the
-piece's other cut faces, then the best ways the orientation search finds, and marks the piece's
-print face on the first that prints without support. A plate joined by a jigsaw edge or a lap
-prints flat (a lap's upper piece upside down, its step facing up), and a dovetail's pieces upright.
-Each piece, as made, keys, tongue or tabs and all, is measured against the bed standing so. The
-reply gives each piece's size, way up, check and whether it fits, and lists in `print_faces` the
-bodies it marked to print, the pins' too.
+Each piece stands on its largest cut face that fits the bed, so its connectors' holes print upright
+and round. Split checks it standing so, as **Print check** does; when it would need support, it
+tries the piece's other cut faces, then the best ways the orientation search finds, and marks the
+piece's print face on the first that prints without support. A way that fits the bed, as the piece
+is made, keys, tongue or tabs and all, always comes before one that does not: a piece too big for
+the bed can't be printed at all, one that needs support can. A plate joined by a jigsaw edge or a
+lap prints flat (a lap's upper piece upside down, its step facing up), and a dovetail's pieces
+upright. The reply gives each piece's size, way up, check and whether it fits, and lists in
+`print_faces` the bodies it marked to print, the pins' too.
 
 The cut faces' edges get a **0.5 × 45° chamfer**: it takes the elephant's foot of a piece standing
 on its cut face, and leaves a groove at the seam to fill. **Pieces apart** moves the pieces away
 from the part's middle, to see the seams. A part in a component placed away from the design's
 origin is copied into the design and cut there, the original hidden: from a plugin, SolidCraft
-0.51.2's features picked by points fail in such a component.
+0.51.2's features picked by points fail in such a component. The sketches the joints are cut and
+added from hide themselves, as SolidCraft hides a sketch that a later extrude or revolve uses;
+Split hides no sketch of yours.
 
 ## Building from source
 

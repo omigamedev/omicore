@@ -1,0 +1,30 @@
+{
+  "entry": "battery",
+  "description": "A custom cell 85 mm long on a coil spring under one 50 mm strap: two would overlap along its 94 mm",
+  "params": {
+    "cell": "custom",
+    "cell_length": 85,
+    "cell_length_min": 84,
+    "series": 1,
+    "contact": "spring",
+    "cover": "strap",
+    "strap_width": 50
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "cover": "strap",
+        "print_faces": [
+          "Battery holder 1xcustom"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 13756.91
+      }
+    },
+    "tolerance": 0.001
+  }
+}

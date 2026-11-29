@@ -1,0 +1,17 @@
+{
+  "entry": "bearing",
+  "description": "A 60 mm roller bearing in a flange thicker than it: the plate is cut through over the races",
+  "params": {
+    "housing": "flange",
+    "outside": 60
+  },
+  "expect": {
+    "model": {
+      "body_count": 5,
+      "total": {
+        "volume_mm3": 48497.83
+      }
+    },
+    "tolerance": 0.001
+  }
+}

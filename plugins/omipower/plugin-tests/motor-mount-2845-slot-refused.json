@@ -1,0 +1,12 @@
+{
+  "entry": "motor-mount",
+  "description": "A 4 mm slot given for a 2845, whose screws on the slot's line would run into its boss relief, is refused, naming the 0.3 it takes",
+  "params": {
+    "motor": "2845",
+    "slot": 4
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "is 4 mm: slotted that far, the screw holes of the Brushless 2845 would run into its boss relief or one another, leaving the screws' heads no seat; 0.3 mm at most"
+  }
+}

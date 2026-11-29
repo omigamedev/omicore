@@ -1,6 +1,6 @@
 {
   "entry": "mold-box",
-  "description": "Two-part: a printed parting block with key pits holds the master's lower half, pour rods up from its high points",
+  "description": "Two-part: a printed parting block with key pits holds the master's lower half, its pocket the snug fit round it, pour rods up from its high points",
   "params": {
     "part": [
       {
@@ -25,7 +25,7 @@
     "model": {
       "body_count": 7,
       "total": {
-        "volume_mm3": 254639.0
+        "volume_mm3": 257816.7
       }
     },
     "tolerance": 0.001

@@ -1,15 +1,23 @@
 {
   "entry": "bevel",
-  "description": "A 30-tooth gear and its 10-tooth pinion: full-depth teeth on a flat cone",
+  "description": "A 30-tooth gear and its 10-tooth pinion: full-depth teeth on a flat cone; the printed pinion's back cone turned to 45 degrees",
   "params": {
     "teeth": 30,
     "mate_teeth": 10
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Bevel gear z30:10 m2",
+          "Bevel gear z10:30 m2"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {
-        "volume_mm3": 19845.05
+        "volume_mm3": 20063.56
       }
     },
     "tolerance": 0.001

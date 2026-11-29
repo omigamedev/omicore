@@ -32,9 +32,27 @@ fn face(body: &str, p: [f64; 3]) -> Value {
     json!({"type": "face", "body": body, "index": 0, "point": p})
 }
 
+/// A body made by an extrude, as far as the fake knows one: a box from `lo` to `hi` whose faces are
+/// named after the extrude (`F<extrude>:…`), extruded from a sketch on the plane through the origin
+/// with axes `x` and `y`, and marked to print on its `end` cap at `at`, `"low"` (facing against the
+/// sketch's normal) or `"high"`, by the name SolidCraft's `body.print_faces` gives such a cap,
+/// `F<extrude>:cap:low:<key>`, which is none of `model.faces`' names.
+fn extruded(h: &mut Fake, name: &str, (lo, hi): ([f64; 3], [f64; 3]), (x, y): ([f64; 3], [f64; 3]), end: &str, at: [f64; 3]) {
+    let profile = omicore::sketch::Sketch::of(format!("{name} profile"), omicore::sketch::Plane::Custom { origin: [0.0; 3], x, y }, &[]);
+    let sketch = h.run("timeline.add", json!({"feature": profile.feature(0)})).unwrap()["feature"].clone();
+    let made = h.run("solid.extrude", json!({"sketch": sketch, "distance": 10, "operation": "new", "name": name, "body_name": name})).unwrap();
+    let feature = made["feature"].as_u64().unwrap();
+    h.blocks.push(omicore::fake::Block { name: name.into(), feature, min: lo, max: hi, sections: Vec::new() });
+    h.print_faces.push((name.into(), format!("F{feature}:cap:{end}:5e1f07"), json!(at)));
+    h.forget_calls();
+}
+
 /// The commands that change the design.
 fn edits(h: &Fake) -> Vec<&str> {
-    h.names().into_iter().filter(|c| !matches!(*c, "parameters.list" | "document.inspect" | "component.list" | "inspect.measure" | "inspect.classify_points" | "body.print_faces" | "model.faces")).collect()
+    h.names()
+        .into_iter()
+        .filter(|c| !matches!(*c, "parameters.list" | "document.inspect" | "component.list" | "inspect.measure" | "inspect.classify_points" | "body.print_faces" | "model.faces" | "model.mesh" | "timeline.inspect" | "sketch.inspect"))
+        .collect()
 }
 
 #[test]
@@ -132,6 +150,149 @@ fn no_field_is_lost_by_a_script_that_leaves_its_controller_out() {
     for entry in entries::all() {
         assert!(schema::dropped_when_left_out(&entry).is_empty(), "{}: {:?}", entry.name, schema::dropped_when_left_out(&entry));
     }
+}
+
+/// The clauses of a condition: its `Is`, `OneOf`, `On`, `NoneOf`, `NotOff` and `NonZero`.
+fn clauses(when: &schema::When) -> Vec<&schema::When> {
+    match when {
+        schema::When::All(all) | schema::When::Any(all) => all.iter().flat_map(clauses).collect(),
+        clause => vec![clause],
+    }
+}
+
+/// Each clause on its own, even inside an `All` that fails at the defaults: one that holds for
+/// its field's default is written `NoneOf` the other values or `NotOff` the flag, which a field a
+/// script leaves out passes too. Written `Is`, `OneOf` or `On`, it fails for a script that sets
+/// the other fields and leaves that one out: SolidCraft drops the field, and the plugin takes its
+/// default. `printer {"mode": "pieces", "pin": 3}` once made a 5 mm press-fit ladder so.
+#[test]
+fn no_clause_holds_at_its_fields_default_and_fails_when_the_field_is_left_out() {
+    for entry in entries::all() {
+        let default = |key: &str| entry.field(key).unwrap_or_else(|| panic!("{}: no field `{key}`", entry.name)).schema()["default"].clone();
+        for field in &entry.fields {
+            for clause in field.when.iter().flat_map(clauses) {
+                let holds = match *clause {
+                    schema::When::Is(key, value) => default(key) == json!(value),
+                    schema::When::OneOf(key, values) => values.iter().any(|v| default(key) == json!(v)),
+                    schema::When::On(key) => default(key) == json!(true),
+                    _ => false,
+                };
+                assert!(!holds, "{}.{}: {clause:?} holds at its field's default and fails when a script leaves it out: write it NoneOf or NotOff", entry.name, field.key);
+            }
+        }
+    }
+}
+
+/// What SolidCraft hands `entry` of a script's `params`, as it reads the form's conditions
+/// (`x-solidcraft-visible-when`): the fields a condition names first, then each field whose
+/// condition fails dropped. A field the script leaves out matches no `eq` and no `in`; `not` turns
+/// that over.
+fn as_sent(entry: &schema::Entry, params: &Value) -> Value {
+    fn holds(c: &Value, values: &serde_json::Map<String, Value>) -> bool {
+        let same = |a: &Value, b: &Value| a == b || a.as_f64().zip(b.as_f64()).is_some_and(|(a, b)| a == b);
+        if let Some(all) = c.get("all").and_then(Value::as_array) {
+            return all.iter().all(|c| holds(c, values));
+        }
+        if let Some(any) = c.get("any").and_then(Value::as_array) {
+            return any.iter().any(|c| holds(c, values));
+        }
+        if let Some(not) = c.get("not") {
+            return !holds(not, values);
+        }
+        let given = c["field"].as_str().and_then(|f| values.get(f));
+        match (c.get("eq"), c.get("in").and_then(Value::as_array)) {
+            (Some(eq), _) => given.is_some_and(|v| same(v, eq)),
+            (_, Some(among)) => given.is_some_and(|v| among.iter().any(|a| same(v, a))),
+            _ => panic!("{c} is no condition SolidCraft reads"),
+        }
+    }
+    fn named(c: &Value) -> Vec<String> {
+        let mut out: Vec<String> = c["field"].as_str().map(str::to_owned).into_iter().collect();
+        for inner in ["all", "any"].iter().flat_map(|k| c.get(*k).and_then(Value::as_array)).flatten().chain(c.get("not")) {
+            out.extend(named(inner));
+        }
+        out
+    }
+    let mut values = params.as_object().cloned().unwrap_or_default();
+    let mut left: Vec<(&str, Value)> = entry.fields.iter().filter_map(|f| f.schema().get("x-solidcraft-visible-when").map(|c| (f.key, c.clone()))).collect();
+    while !left.is_empty() {
+        let ready = left.iter().position(|(_, c)| named(c).iter().all(|n| !left.iter().any(|(k, _)| *k == n.as_str()))).unwrap_or_else(|| panic!("{}: its conditions loop", entry.name));
+        let (key, c) = left.remove(ready);
+        // Only a scalar controls: a pick never matches.
+        let scalars: serde_json::Map<String, Value> = values.iter().filter(|(_, v)| !v.is_array() && !v.is_object()).map(|(k, v)| (k.clone(), v.clone())).collect();
+        if !holds(&c, &scalars) {
+            values.remove(key);
+        }
+    }
+    Value::Object(values)
+}
+
+/// A field the plugin reads from a script, SolidCraft hands it, whichever of its condition's fields
+/// the script gives, and with which value: every field, with its controllers left out or given
+/// each of their values.
+#[test]
+fn every_field_the_plugin_reads_from_a_script_is_one_solidcraft_hands_it() {
+    use schema::Ty;
+    let candidates = |f: &schema::Field| -> Vec<Value> {
+        let mut out = vec![Value::Null];
+        match &f.ty {
+            Ty::Choice { options, .. } => out.extend(options.iter().map(|o| json!(o.value))),
+            Ty::Flag { .. } => out.extend([json!(true), json!(false)]),
+            Ty::Num { min, max, .. } => out.extend([json!(min), json!(max)]),
+            Ty::Int { min, max, .. } => out.extend([json!(min), json!(max)]),
+            Ty::Pick { .. } => {}
+        }
+        out
+    };
+    for entry in entries::all() {
+        for field in entry.fields.iter().filter(|f| f.when.is_some()) {
+            let mut controllers: Vec<&str> = Vec::new();
+            for clause in field.when.iter().flat_map(clauses) {
+                let (schema::When::Is(key, _) | schema::When::OneOf(key, _) | schema::When::NoneOf(key, _) | schema::When::On(key) | schema::When::NotOff(key) | schema::When::NonZero(key)) = *clause else { continue };
+                if !controllers.contains(&key) {
+                    controllers.push(key);
+                }
+            }
+            let own = match &field.ty {
+                Ty::Pick { .. } => json!([]),
+                _ => field.schema()["default"].clone(),
+            };
+            // Every combination of the controllers' candidates, left out (null) or given.
+            let choices: Vec<Vec<Value>> = controllers.iter().map(|k| candidates(entry.field(k).unwrap())).collect();
+            let mut at = vec![0usize; choices.len()];
+            loop {
+                let mut script = json!({ field.key: own.clone() });
+                for (k, (key, i)) in controllers.iter().zip(&at).enumerate() {
+                    if !choices[k][*i].is_null() {
+                        script[*key] = choices[k][*i].clone();
+                    }
+                }
+                if schema::Params::check(&entry, &script).is_ok_and(|p| p.given(field.key)) {
+                    assert!(as_sent(&entry, &script).get(field.key).is_some(), "{}.{}: the plugin reads it from {script}, and SolidCraft drops it", entry.name, field.key);
+                }
+                // The next combination.
+                let Some(k) = (0..at.len()).find(|&k| at[k] + 1 < choices[k].len()) else { break };
+                at[k] += 1;
+                at[..k].iter_mut().for_each(|i| *i = 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_script_that_names_the_pin_and_not_the_press_fit_ladder_keeps_the_pin() {
+    let entry = entries::find("printer").unwrap();
+    assert_eq!(entry.field("pin").unwrap().schema()["x-solidcraft-visible-when"], json!({"all": [{"field": "mode", "eq": "pieces"}, {"not": {"field": "press", "eq": false}}]}));
+    // `press` left out: on by default, and SolidCraft hands the pin over.
+    let script = json!({"mode": "pieces", "pin": 3, "ladder": false, "fan": false, "bridge_ladder": false, "gap_card": false});
+    let sent = as_sent(&entry, &script);
+    assert_eq!(sent["pin"], json!(3));
+    let mut h = Fake::default();
+    let out = run(&mut h, "printer", sent).unwrap();
+    assert_eq!(out["components"], json!(["Press-fit ladder 3 mm -0.15 to +0.15"]));
+    assert_eq!(out["pieces"][0]["pin_mm"], json!(3.0));
+    // Turned off, there is no ladder and no pin to hand over.
+    assert!(as_sent(&entry, &json!({"mode": "pieces", "press": false, "pin": 3})).get("pin").is_none());
 }
 
 #[test]
@@ -333,6 +494,140 @@ fn a_preview_of_the_test_pieces_marks_no_print_face() {
     assert_eq!(out["print_faces"].as_array().unwrap().len(), 12);
 }
 
+/// The plates' chamfers on the bed grow with the elephant's foot only so far, the foot's from 0.3
+/// to 0.6 mm and the holes' from 0.3 to 0.5, so the profile's largest, 2 mm, eats neither a plate's
+/// foot nor its holes. Each plate's print face lies deep in what is left of its bottom, clear of
+/// the foot's chamfer and of every hole's, whatever the elephant's foot.
+#[test]
+fn the_plates_chamfers_on_the_bed_are_bounded_and_their_print_faces_lie_deep_in_their_bottoms() {
+    use omicore::outline::{clearance, Piece};
+    for ef in [0.0f64, 0.05, 0.1, 0.2, 0.25, 0.3, 0.5, 1.0, 1.5, 2.0] {
+        let mut h = Fake::default();
+        h.set_param("print_elephant_foot", &format!("{ef} mm"), "mm");
+        let out = run(&mut h, "printer", json!({"mode": "pieces"})).unwrap();
+        assert!(out.get("warnings").is_none(), "elephant's foot {ef}: {out}");
+        assert_eq!(out["print_faces"].as_array().unwrap().len(), 12, "elephant's foot {ef}");
+        let chamfer = |name: String| h.args("solid.chamfer").into_iter().find(|c| c["name"] == json!(name)).map_or(0.0, |c| c["distance"].as_f64().unwrap());
+        for plate in ["Hole ladder 2-10 mm +0.2", "Press-fit ladder 5 mm -0.15 to +0.15"] {
+            let (foot, hole) = (chamfer(format!("{plate} foot chamfer")), chamfer(format!("{plate} hole chamfer")));
+            let want = if ef > 0.0 { ((2.0 * ef).clamp(0.3, 0.6), (1.5 * ef).clamp(0.3, 0.5)) } else { (0.0, 0.0) };
+            assert!((foot - want.0).abs() < 1e-9 && (hole - want.1).abs() < 1e-9, "elephant's foot {ef}: {plate}'s chamfers are {foot} and {hole}");
+            // Its bottom: the plate drawn in by the foot's chamfer, less each hole opened by its own.
+            let (edges, holes): (Vec<Piece>, Vec<Piece>) = h.sketch(&format!("{plate} sketch")).unwrap().into_iter().partition(|p| !matches!(p, Piece::Circle { .. }));
+            let (_, _, point) = h.print_faces.iter().find(|(body, _, _)| body == plate).unwrap();
+            let at = [point[0].as_f64().unwrap(), point[1].as_f64().unwrap()];
+            assert_eq!(point[2], json!(0.0));
+            let depth = holes.iter().fold(clearance(&edges, at) - foot, |d, c| match c {
+                Piece::Circle { c, r } => d.min((at[0] - c[0]).hypot(at[1] - c[1]) - r - hole),
+                _ => d,
+            });
+            assert!(depth >= omicore::kit::PRINT_FACE_MARGIN, "elephant's foot {ef}: {plate}'s print face is {depth:.3} mm inside its bottom");
+        }
+    }
+}
+
+/// Where a sketch drawn across the part lies along Z: the XY plane, or the plane it is offset to.
+fn across_z(sketch: &Value) -> f64 {
+    let plane = &sketch["plane"];
+    if plane["type"] == "origin" {
+        return 0.0;
+    }
+    assert_eq!(plane["type"], "offset", "{plane}");
+    plane["distance"].as_str().unwrap().parse().unwrap()
+}
+
+/// The highest a sketch's outline reaches, and the outline's points that high: its top.
+fn top_of(h: &Fake, sketch: &str) -> (f64, Vec<[f64; 2]>) {
+    let points: Vec<[f64; 2]> = h.sketch(sketch).unwrap_or_else(|| panic!("no sketch `{sketch}`")).iter().flat_map(|p| p.sample(0.001)).collect();
+    let top = points.iter().map(|p| p[1]).fold(f64::MIN, f64::max);
+    (top, points.into_iter().filter(|p| (p[1] - top).abs() < 1e-9).collect())
+}
+
+/// The support-free sampler, made when asked, holds each shape of omicore's kit (#9), sized for M3
+/// hardware with the profile's compensation and layer: the teardrops and the hexagon lying down,
+/// the voids opening on the bed with their ceilings on the layer grid and the screw hole hung over
+/// each on four bridge layers, the blind hole's cone, and the chamfers on the bed. Print check in
+/// SolidCraft finds no problem with it (a host case).
+#[test]
+fn the_sampler_holds_each_shape_of_the_support_free_kit() {
+    use omicore::kit;
+    use omicore::outline::{clearance, polygon, Piece};
+    let only = json!({"mode": "pieces", "ladder": false, "press": false, "fan": false, "bridge_ladder": false, "gap_card": false, "sampler": true});
+    let mut h = Fake::default();
+    let out = run(&mut h, "printer", only.clone()).unwrap();
+    let name = "Support-free sampler M3";
+    assert_eq!(out["components"], json!([name]));
+    assert_eq!(out["print_faces"], json!([name]));
+    let (lh, r, r5, af) = (0.2, 1.8, 2.85, 5.9);
+    let (length, width) = pieces::SAMPLER;
+    let (height, zc) = (12.0, 6.0);
+    assert_eq!(out["pieces"][0]["height_mm"], json!(height));
+    let extrude = |label: &str| h.args("solid.extrude").into_iter().find(|e| e["name"] == json!(format!("{name} {label}"))).unwrap_or_else(|| panic!("no {label}")).clone();
+    let sketch = |label: &str| h.sketches().into_iter().find(|s| s["name"] == json!(format!("{name} {label} sketch"))).unwrap_or_else(|| panic!("no {label} sketch")).clone();
+    // Lying along Y through the block at mid-height: a pointed teardrop, a truncated one, half a
+    // layer taller, and a hexagon with a flat on top, a bridge af/√3 long.
+    for (label, x, top) in [("pointed teardrop", 58.0, zc + std::f64::consts::SQRT_2 * r + lh / 2.0), ("truncated teardrop", 70.0, zc + r5 + lh / 2.0), ("hexagon", 83.0, zc + af / 2.0)] {
+        let e = extrude(label);
+        assert_eq!((e["direction"].clone(), e["distance"].clone(), e["operation"].clone()), (json!("negative"), json!(width + 2.0), json!("cut")), "{label}");
+        let (highest, flat) = top_of(&h, &format!("{name} {label} sketch"));
+        assert!((highest - top).abs() < 1e-6, "{label}: its top is at {highest}, not {top}");
+        let span = flat.iter().map(|p| p[0]).fold(f64::MIN, f64::max) - flat.iter().map(|p| p[0]).fold(f64::MAX, f64::min);
+        let want = match label {
+            "pointed teardrop" => 0.0,
+            "truncated teardrop" => kit::teardrop_flat(r5),
+            _ => kit::hex_bridge(af),
+        };
+        assert!((span - want).abs() < 1e-6 && flat.iter().all(|p| (p[0] - x).abs() <= want / 2.0 + 1e-6), "{label}: its top is {span} wide");
+    }
+    // The voids on the bed, each from under the bed up to a ceiling on the layer grid, then the four
+    // bridge layers of the hanging hole, a layer each, and the screw hole on up through the top.
+    for (label, ceiling) in [("counterbore", 3.6), ("nut pocket", 2.8), ("insert pocket", 6.8)] {
+        assert_eq!(across_z(&sketch(label)), -1.0, "{label}");
+        assert!((extrude(label)["distance"].as_f64().unwrap() - (ceiling + 1.0)).abs() < 1e-9, "{label}");
+        for k in 1..=4 {
+            let layer = format!("{label} bridge {k}");
+            let z = across_z(&sketch(&layer));
+            assert!((z - (ceiling + lh * f64::from(k - 1))).abs() < 1e-9 && (z / lh - (z / lh).round()).abs() < 1e-9, "{layer} at {z}");
+            assert_eq!(extrude(&layer)["distance"], json!(lh), "{layer}");
+        }
+        let hole = format!("{label} screw hole");
+        assert!((across_z(&sketch(&hole)) - (ceiling + 4.0 * lh)).abs() < 1e-9, "{hole}");
+        let drawn = h.sketch(&format!("{name} {hole} sketch")).unwrap();
+        assert!(matches!(&drawn[..], [Piece::Circle { r: radius, .. }] if (radius - r).abs() < 1e-9), "{hole}: {drawn:?}");
+    }
+    // The blind hole: turned about its axis, 6 mm up from the bed, then a 90° cone as high as its
+    // radius.
+    let revolve = h.args("solid.revolve").into_iter().find(|e| e["name"] == json!(format!("{name} blind hole"))).unwrap();
+    assert_eq!((revolve["operation"].clone(), revolve["axis"]["dir"].clone()), (json!("cut"), json!([0.0, 0.0, 1.0])));
+    let (apex, _) = top_of(&h, &format!("{name} blind hole sketch"));
+    assert!((apex - (6.0 + kit::end_cone_height(r))).abs() < 1e-9);
+    // The chamfers on the bed: round the foot, and round the three round mouths and the hexagon's.
+    let chamfer = |label: &str| h.args("solid.chamfer").into_iter().find(|c| c["name"] == json!(format!("{name} {label}"))).unwrap().clone();
+    assert_eq!((chamfer("foot chamfer")["distance"].clone(), chamfer("foot chamfer")["edges"].as_array().unwrap().len()), (json!(0.4), 4));
+    assert_eq!((chamfer("mouth chamfer")["distance"].clone(), chamfer("mouth chamfer")["edges"].as_array().unwrap().len()), (json!(0.3), 9));
+    // Its print face lies deep in its bottom, clear of the foot's chamfer and of every mouth's, at
+    // any elephant's foot.
+    for ef in [0.0f64, 0.2, 2.0] {
+        let mut h = Fake::default();
+        h.set_param("print_elephant_foot", &format!("{ef} mm"), "mm");
+        run(&mut h, "printer", only.clone()).unwrap();
+        let (foot, mouth) = if ef > 0.0 { ((2.0 * ef).clamp(0.3, 0.6), (1.5 * ef).clamp(0.3, 0.5)) } else { (0.0, 0.0) };
+        let (_, _, point) = h.print_faces.iter().find(|(body, _, _)| body == name).unwrap();
+        let at = [point[0].as_f64().unwrap(), point[1].as_f64().unwrap()];
+        let bottom = [polygon(&[[foot, foot], [length - foot, foot], [length - foot, width - foot], [foot, width - foot]])];
+        let mut depth = clearance(&bottom, at);
+        for label in ["counterbore", "nut pocket", "insert pocket"] {
+            depth = depth.min(-clearance(&h.sketch(&format!("{name} {label} sketch")).unwrap(), at) - mouth);
+        }
+        depth = depth.min((at[0] - 46.0).hypot(at[1] - width / 2.0) - r - mouth);
+        assert!(depth >= kit::PRINT_FACE_MARGIN, "elephant's foot {ef}: the sampler's print face is {depth:.3} mm inside its bottom");
+    }
+    // It is made only when asked: the pieces by default are the five that tune the profile.
+    let mut h = Fake::default();
+    assert_eq!(run(&mut h, "printer", json!({"mode": "pieces"})).unwrap()["components"].as_array().unwrap().len(), 5);
+    assert!(!h.features().iter().any(|f| f.starts_with(name)));
+}
+
 #[test]
 fn no_test_piece_is_refused_before_anything() {
     let mut h = Fake::default();
@@ -347,6 +642,18 @@ fn holes(h: &Fake) -> Vec<&Value> {
     h.args("solid.hole")
 }
 
+/// The run hides nothing (#59): every sketch it drew is the profile of an extrude or a revolve
+/// after it, which SolidCraft hides it for, and it hides no Sketches folder, which would hide the
+/// user's own sketches in it too.
+fn hides_only_its_own_sketches(h: &Fake) {
+    assert!(h.args("browser.visibility").is_empty(), "{:?}", h.args("browser.visibility"));
+    for drawn in h.sketches() {
+        let i = h.timeline.iter().position(|f| f.kind == "sketch" && json!(f.name) == drawn["name"]).unwrap();
+        let used = h.timeline[i + 1..].iter().any(|f| matches!(f.kind.as_str(), "solid.extrude" | "solid.revolve") && f.args["sketch"] == json!(h.timeline[i].id));
+        assert!(used, "the sketch {} is the profile of no extrude or revolve after it, so SolidCraft would show it", drawn["name"]);
+    }
+}
+
 #[test]
 fn a_clearance_hole_from_the_top_is_solidcrafts_hole_with_a_bevel() {
     let mut h = plate();
@@ -359,10 +666,9 @@ fn a_clearance_hole_from_the_top_is_solidcrafts_hole_with_a_bevel() {
     assert_eq!(out["picks"][0]["thickness_mm"], json!(16.0));
     assert_eq!(out["hole"], json!({"diameter_mm": 3.6, "depth_mm": "through"}));
     assert_eq!(out["holes"], json!(1));
-    // The sketches are hidden by their folder, as SolidCraft 0.51 keeps what a plugin hides; the
-    // design's own, they name no component.
-    assert_eq!(h.args("browser.visibility"), [&json!({"visible": false, "tree_folders": ["c0/sketches"]})]);
+    // Its sketch is the design's own, naming no component, and hides itself behind its revolve.
     assert!(h.sketches().iter().all(|s| s.get("component").is_none()));
+    hides_only_its_own_sketches(&h);
 }
 
 #[test]
@@ -445,12 +751,12 @@ fn inserts_pilots_threads_and_slots_take_their_sizes_from_the_tables() {
 fn a_nut_slid_in_from_the_side_runs_to_the_nearest_side() {
     let mut h = plate();
     let out = run(&mut h, "fastener", json!({"type": "nut", "entry": "slot", "nut_depth": 3, "faces": [face("Plate", [25.0, 50.0, 16.0])]})).unwrap();
-    // The nearest side is +Y, 10 mm away: the slot runs a millimetre past it, a mm a step.
-    assert_eq!(out["hole"]["slot_mm"], json!({"width": 6.0, "height": 2.8, "from": 3.0, "length": 12.0}));
+    // The nearest side is +Y, 10 mm away: the slot runs a millimetre past it.
+    assert_eq!(out["hole"]["slot_mm"], json!({"width": 6.0, "height": 2.8, "from": 3.0, "length": 11.0}));
     let slot = h.sketches()[0];
     assert_eq!(slot["plane"]["plane"]["origin"], json!([25.0, 50.0, 13.0]));
     let ys: Vec<f64> = slot["sketch"]["points"].as_array().unwrap().iter().map(|p| p["pos"][1].as_f64().unwrap()).collect();
-    assert!(ys.iter().any(|y| (y - 12.0).abs() < 1e-9), "{ys:?}");
+    assert!(ys.iter().any(|y| (y - 11.0).abs() < 1e-9), "{ys:?}");
     // The bridge layers over the slot lie between it and the face.
     let layers: Vec<f64> = h.sketches()[1..5].iter().map(|s| s["plane"]["plane"]["origin"][2].as_f64().unwrap()).collect();
     assert_eq!(layers, [13.2, 13.4, 13.6, 13.8]);
@@ -458,7 +764,7 @@ fn a_nut_slid_in_from_the_side_runs_to_the_nearest_side() {
     // Asked to run -X, it does.
     let mut h = plate();
     let out = run(&mut h, "fastener", json!({"type": "nut", "entry": "slot", "slot_to": "-x", "faces": [face("Plate", [25.0, 30.0, 16.0])]})).unwrap();
-    assert_eq!(out["hole"]["slot_mm"]["length"], json!(27.0));
+    assert_eq!(out["hole"]["slot_mm"]["length"], json!(26.0));
     // Along the screw, it can't.
     let mut h = plate();
     assert!(matches!(run(&mut h, "fastener", json!({"type": "nut", "entry": "slot", "slot_to": "+z", "faces": [face("Plate", [25.0, 30.0, 16.0])]})), Err(Failure::Input("slot_to", _))));
@@ -492,6 +798,69 @@ fn patterns_are_solidcrafts_own_and_start_at_their_first_hole() {
 }
 
 #[test]
+fn each_hole_of_a_pattern_is_measured_where_it_is() {
+    // A 3 x 2 grid of M3 nut traps 10 apart round (45, 30) on the plate's top, slid in from +X:
+    // the column at x = 35 is 55 mm from that side, the pick 45. One slot is copied to every hole,
+    // so it runs from each to a millimetre past the side from the farthest: 56 mm.
+    let mut h = plate();
+    let out = run(&mut h, "fastener", json!({"type": "nut", "entry": "slot", "slot_to": "+x", "nut_depth": 3, "pattern": "grid", "columns": 3, "rows": 2, "pitch_x": 10, "faces": [face("Plate", [45.0, 30.0, 16.0])]})).unwrap();
+    assert_eq!(out["hole"]["slot_mm"]["length"], json!(56.0));
+    let slot = h.sketches()[0];
+    assert_eq!(slot["plane"]["plane"]["origin"], json!([35.0, 25.0, 13.0]), "the first hole's");
+    let reach = slot["sketch"]["points"].as_array().unwrap().iter().map(|p| p["pos"][0].as_f64().unwrap()).fold(f64::MIN, f64::max);
+    assert!(35.0 + reach >= 91.0 - 1e-9, "the first hole's slot ends at x = {}", 35.0 + reach);
+    // A plate 16 thick for x < 60 and 8 beyond, its steps below: four M3 x 5.7 insert pockets from
+    // the bed round a 20 mm circle about (45, 30), whose middle stands on 16 mm of part. The one at
+    // x = 65 has 8 mm over it, too little for its 6.7 mm, its cone and a layer: refused, by name.
+    let stepped = [[0.0, 0.0], [90.0, 0.0], [90.0, 8.0], [60.0, 8.0], [60.0, 16.0], [0.0, 16.0]];
+    let (p, t) = upright(&stepped, 60.0);
+    let mut h = Fake::default();
+    h.add_mesh("Step", 0, p, t, vec![]);
+    match run(&mut h, "fastener", json!({"type": "insert", "pattern": "circle", "count": 4, "radius": 20, "faces": [face("Step", [45.0, 30.0, 0.0])]})) {
+        Err(Failure::Input("faces", why)) => assert!(why.starts_with("the hole at [65.0, 30.0, 0.0]") && why.contains("8.00 mm thick"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(edits(&h).is_empty(), "{:?}", h.names());
+    // A plate with a notch 8 tall under x = 60 to 80: a row of three clearance holes 20 apart from the
+    // top, the last over the notch, comes out there, not on the bed as the others do and get the
+    // bed's chamfer: copies of one hole can't be both, so it is refused.
+    let notched = [[0.0, 0.0], [60.0, 0.0], [60.0, 8.0], [80.0, 8.0], [80.0, 0.0], [90.0, 0.0], [90.0, 16.0], [0.0, 16.0]];
+    let (p, t) = upright(&notched, 60.0);
+    let mut h = Fake::default();
+    h.add_mesh("Notched", 0, p, t, vec![]);
+    match run(&mut h, "fastener", json!({"pattern": "grid", "columns": 3, "rows": 1, "pitch_x": 20, "faces": [face("Notched", [45.0, 30.0, 16.0])]})) {
+        Err(Failure::Input("pattern", why)) => assert!(why.contains("16.00 mm") && why.contains("8.00 mm") && why.contains("[65.0, 30.0, 16.0]"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    // Clear of the notch, the row is made, each hole with the bed's chamfer.
+    let out = run(&mut h, "fastener", json!({"pattern": "grid", "columns": 3, "rows": 1, "pitch_x": 20, "faces": [face("Notched", [30.0, 30.0, 16.0])]})).unwrap();
+    assert_eq!(out["holes"], json!(3));
+}
+
+#[test]
+fn a_narrow_gap_under_the_face_is_where_the_part_ends() {
+    // A plate 600 x 60 x 16 with a gap 2 mm tall inside it, 5 mm under its top: an insert's pocket,
+    // 6.7 mm deep, would break into it. Points sampled along the axis 2.4 mm apart, as far as the
+    // plate's box reaches, stepped over the gap; the body's shape does not.
+    let outer = mesh::cuboid([0.0; 3], [600.0, 60.0, 16.0]);
+    let mut gap = mesh::cuboid([10.0, 10.0, 9.0], [590.0, 50.0, 11.0]);
+    for t in gap.t.iter_mut() {
+        t.swap(1, 2);
+    }
+    let hollow = mesh::join(&[outer, gap]);
+    let mut h = Fake::default();
+    h.add_mesh("Plate", 0, hollow.p, hollow.t, vec![]);
+    match run(&mut h, "fastener", json!({"type": "insert", "faces": [face("Plate", [300.0, 30.0, 16.0])]})) {
+        Err(Failure::Input("faces", why)) => assert!(why.contains("5.00 mm thick"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(edits(&h).is_empty(), "{:?}", h.names());
+    // A clearance hole goes through, and the reply says how much part there is above the gap.
+    let out = run(&mut h, "fastener", json!({"faces": [face("Plate", [300.0, 30.0, 16.0])]})).unwrap();
+    assert_eq!(out["picks"][0]["thickness_mm"], json!(5.0));
+}
+
+#[test]
 fn several_picks_make_several_holes_with_names_of_their_own() {
     let mut h = plate();
     let out = run(&mut h, "fastener", json!({"faces": [face("Plate", [10.0, 10.0, 16.0]), face("Plate", [80.0, 50.0, 16.0])]})).unwrap();
@@ -509,6 +878,9 @@ fn a_body_in_a_placed_component_is_drilled_in_its_component() {
     // A bracket drawn about its own origin, placed 100 along X and 50 along Y.
     let (bracket, occurrence) = h.add_component("Bracket", Some(vec![1.0, 0.0, 0.0, 100.0, 0.0, 1.0, 0.0, 50.0, 0.0, 0.0, 1.0, 0.0]));
     h.add_block("Bracket", bracket, [100.0, 50.0, 0.0], [140.0, 70.0, 10.0]);
+    // A sketch of the user's own in the bracket, beside the body.
+    h.run("timeline.add", json!({"feature": {"name": "Bracket outline", "component": bracket}})).unwrap();
+    h.forget_calls();
     run(&mut h, "fastener", json!({"type": "nut", "faces": [face("Bracket", [110.0, 60.0, 10.0])]})).unwrap();
     // Activated through its placement, built, then the design itself again.
     let activations = h.args("component.activate");
@@ -519,7 +891,10 @@ fn a_body_in_a_placed_component_is_drilled_in_its_component() {
     assert!(holes(&h).is_empty());
     assert_eq!(h.args("solid.revolve")[0]["axis"], json!({"origin": [110.0, 60.0, 10.0], "dir": [0.0, 0.0, -1.0]}));
     assert!(h.sketches().iter().all(|s| s["component"] == json!(bracket)));
-    assert_eq!(h.args("browser.visibility"), [&json!({"visible": false, "tree_folders": [format!("o:{occurrence}/sketches")]})]);
+    // Its sketches hide themselves behind their cuts; the bracket's Sketches folder, and the
+    // user's outline in it, stay as they were.
+    hides_only_its_own_sketches(&h);
+    assert!(h.timeline.iter().any(|f| f.name == "Bracket outline"));
     let pocket = h.sketches()[1];
     assert_eq!((pocket["name"].clone(), pocket["plane"]["plane"]["origin"].clone()), (json!("M3 nut trap pocket sketch"), json!([10.0, 10.0, 10.0])));
     // In the design itself, or a component where it was made, solid.hole drills.
@@ -619,6 +994,7 @@ fn every_kind_of_hole_builds_in_every_orientation() {
             if let Ok(out) = out {
                 assert_eq!(out["holes"], json!(1), "{params}");
                 assert!(!out["picks"][0]["features"].as_array().unwrap().is_empty(), "{params}");
+                hides_only_its_own_sketches(&h);
             }
         }
     }
@@ -687,6 +1063,32 @@ fn a_shelf_needs_support_and_the_best_way_up_lays_it_on_its_side() {
     assert_eq!(marked[0]["point"][1].as_f64().unwrap().abs() % 10.0, 0.0, "on its front or its back: {}", marked[0]);
     assert!(body["print_face_set"].is_string());
     assert_eq!(out["print_faces"], json!(["Shelf"]));
+}
+
+#[test]
+fn a_print_face_on_an_extruded_bodys_cap_sets_the_way_it_stands() {
+    // A slab 90 x 60 x 16 extruded along +X from a sketch on YZ, marked to print on its low cap,
+    // its -X end: print-check stands it there, +X up, and Fastener drills its top as a wall.
+    let mut h = Fake::default();
+    extruded(&mut h, "Slab", ([0.0; 3], [90.0, 60.0, 16.0]), ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]), "low", [0.0, 30.0, 8.0]);
+    let out = run(&mut h, "print-check", json!({})).unwrap();
+    let body = &out["bodies"][0];
+    assert_eq!((body["up"].clone(), body["height_mm"].clone()), (json!([1.0, 0.0, 0.0]), json!(90.0)), "{body}");
+    assert!(body["standing"].as_str().unwrap().starts_with("its print face F"), "{body}");
+    let out = run(&mut h, "fastener", json!({"faces": [face("Slab", [45.0, 30.0, 16.0])]})).unwrap();
+    assert_eq!((out["picks"][0]["facing"].clone(), out["picks"][0]["print_up"].clone()), (json!("side"), json!([1.0, 0.0, 0.0])));
+    // Marked on its high cap, its +X end, it stands upside down from that: -X up.
+    let mut h = Fake::default();
+    extruded(&mut h, "Slab", ([0.0; 3], [90.0, 60.0, 16.0]), ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]), "high", [90.0, 30.0, 8.0]);
+    assert_eq!(run(&mut h, "print-check", json!({})).unwrap()["bodies"][0]["up"], json!([-1.0, 0.0, 0.0]));
+    // A beam extruded along +Y, marked on its low cap, its -Y side: split slides its dovetail along
+    // the way it prints, so the pieces print standing so, +Y up.
+    let mut h = Fake::default();
+    extruded(&mut h, "Beam", ([0.0; 3], [400.0, 60.0, 40.0]), ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]), "low", [200.0, 0.0, 20.0]);
+    let out = run(&mut h, "split", json!({"body": body_pick("Beam"), "joint": "dovetail"})).unwrap();
+    for p in out["pieces"].as_array().unwrap() {
+        assert_eq!(p["up"], json!([0.0, 1.0, 0.0]), "{p}");
+    }
 }
 
 #[test]
@@ -846,9 +1248,26 @@ fn a_long_beam_is_cut_once_and_joined_by_printed_dowels() {
     assert_eq!(h.args("occurrence.copy").len(), sites - 1);
     assert_eq!(out["joint_sizes"], json!({"pin_mm": 5.0, "hole_mm": 5.35, "depth_each_side_mm": 7.8}));
     assert!(out["glue"].as_str().unwrap().starts_with("CA or epoxy"));
-    // Its sketches hidden by their folder; one line for each piece in the Messages panel.
-    assert!(h.args("browser.visibility").iter().any(|v| v["tree_folders"] == json!(["c0/sketches"])));
+    // Its sketches hide themselves behind their cuts; one line for each piece in the Messages panel.
+    split_hides_no_sketches_folder(&h);
     assert!(h.messages.iter().any(|(_, m)| m.starts_with("Beam A1: prints without support")));
+}
+
+/// A split hides no Sketches folder of the design, which would hide the user's own sketches in it
+/// too (#59): every sketch it draws is the profile of an extrude or a revolve after it, which
+/// SolidCraft hides it for. (The printed pins' own component hides its folder, as every Omi part's
+/// does.)
+fn split_hides_no_sketches_folder(h: &Fake) {
+    for v in h.args("browser.visibility") {
+        let folders: Vec<&str> = v["tree_folders"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        assert!(!folders.contains(&"c0/sketches"), "{v}");
+    }
+    assert!(!h.sketches().is_empty());
+    for drawn in h.sketches() {
+        let i = h.timeline.iter().position(|f| f.kind == "sketch" && json!(f.name) == drawn["name"]).unwrap();
+        let used = h.timeline[i + 1..].iter().any(|f| matches!(f.kind.as_str(), "solid.extrude" | "solid.revolve") && f.args["sketch"] == json!(h.timeline[i].id));
+        assert!(used, "the sketch {} is the profile of no extrude or revolve after it, so SolidCraft would show it", drawn["name"]);
+    }
 }
 
 #[test]
@@ -889,6 +1308,7 @@ fn a_plate_too_thin_for_dowels_is_refused_and_a_jigsaw_edge_joins_it() {
     // planned 12 mm short of the bed, and each fits it.
     assert_eq!((out["bed_mm"].clone(), out["planned_bed_mm"].clone()), (json!([250.0, 250.0, 253.0]), json!([238.0, 238.0, 241.0])));
     assert_eq!(out["fit_bed"], json!(true));
+    split_hides_no_sketches_folder(&h);
 }
 
 #[test]
@@ -912,6 +1332,7 @@ fn keys_steel_pins_and_magnets_build_their_own_way() {
     // The piece with the keys does not stand on them.
     let a1 = out["pieces"].as_array().unwrap().iter().find(|p| p["name"] == "Beam A1").unwrap();
     assert!(!a1["standing"].as_str().unwrap().contains("A1"), "{a1}");
+    split_hides_no_sketches_folder(&h);
     // Steel dowels: holes only, and the pins to buy.
     let mut h = beam();
     let out = run(&mut h, "split", json!({"body": body_pick("Beam"), "joint": "steel", "steel": "5"})).unwrap();
@@ -943,6 +1364,83 @@ fn a_part_that_fits_or_cannot_be_split_so_is_refused_before_anything_changes() {
             other => panic!("{params}: {other:?}"),
         }
         assert!(edits(&h).iter().all(|c| matches!(*c, "plugin.preview" | "model.mesh")), "{params}: {:?}", edits(&h));
+    }
+}
+
+#[test]
+fn a_seam_with_no_room_for_two_connectors_apart_is_refused_along_picked_faces_too() {
+    // A bar 300 x 20 x 20 cut across along a marker's face: Ø5 dowels' holes 5 mm clear of the
+    // section's edges could stand 6.6 mm apart at most, closer than a hole and its margin.
+    let mut h = Fake::default();
+    h.add_block("Bar", 0, [0.0; 3], [300.0, 20.0, 20.0]);
+    h.add_block("Marker", 0, [150.0, -20.0, -20.0], [151.0, 40.0, 40.0]);
+    let cuts = json!([{"type": "face", "body": "Marker", "index": 2, "point": [150.0, 10.0, 10.0]}]);
+    match run(&mut h, "split", json!({"body": body_pick("Bar"), "mode": "planes", "cuts": cuts})) {
+        Err(Failure::Input("dowel", why)) => assert!(why.contains("from each other"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(edits(&h).iter().all(|c| matches!(*c, "plugin.preview" | "model.mesh")), "{:?}", edits(&h));
+}
+
+#[test]
+fn cuts_too_close_for_the_joint_are_refused_in_every_mode() {
+    // Two markers 8 mm apart across the beam: the slab between their planes is thinner than a
+    // dowel's hole from each seam and its wall, 12.3 mm.
+    let mut h = beam();
+    h.add_block("Near", 0, [195.0, -20.0, -20.0], [196.0, 80.0, 60.0]);
+    h.add_block("Far", 0, [204.0, -20.0, -20.0], [205.0, 80.0, 60.0]);
+    let cuts = json!([{"type": "face", "body": "Near", "index": 4, "point": [196.0, 30.0, 20.0]}, {"type": "face", "body": "Far", "index": 2, "point": [204.0, 30.0, 20.0]}]);
+    match run(&mut h, "split", json!({"body": body_pick("Beam"), "mode": "planes", "cuts": cuts.clone()})) {
+        Err(Failure::Input("cuts", why)) => assert!(why.contains("8 mm thick"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(edits(&h).iter().all(|c| matches!(*c, "plugin.preview" | "model.mesh")), "{:?}", edits(&h));
+    // Glued, 8 mm is thick enough.
+    assert!(run(&mut h, "split", json!({"body": body_pick("Beam"), "mode": "planes", "joint": "glue", "cuts": cuts})).is_ok());
+}
+
+#[test]
+fn a_piece_stands_on_a_cut_face_it_fits_the_bed_on() {
+    // A block 352 x 300 x 200 cut at x = 252 and y = 100: the corner piece 252 x 100 x 200 fits
+    // the 250 x 250 x 253 bed standing on its smaller cut face (252 tall), not on its larger one
+    // (a 252 x 200 footprint). Both print without support.
+    let mut h = Fake::default();
+    h.add_block("Block", 0, [0.0; 3], [352.0, 300.0, 200.0]);
+    h.add_block("Across", 0, [252.0, -20.0, -20.0], [253.0, 320.0, 220.0]);
+    h.add_block("Along", 0, [-20.0, 100.0, -20.0], [372.0, 101.0, 220.0]);
+    let cuts = json!([{"type": "face", "body": "Across", "index": 2, "point": [252.0, 150.0, 100.0]}, {"type": "face", "body": "Along", "index": 3, "point": [176.0, 100.0, 100.0]}]);
+    let out = run(&mut h, "split", json!({"body": body_pick("Block"), "mode": "planes", "joint": "glue", "cuts": cuts})).unwrap();
+    assert_eq!(out["pieces"].as_array().unwrap().len(), 4);
+    for p in out["pieces"].as_array().unwrap() {
+        assert_eq!((p["fits_bed"].clone(), p["status"].clone()), (json!(true), json!("prints without support")), "{p}");
+    }
+    assert_eq!(out["fit_bed"], json!(true));
+    assert!(out.get("warnings").is_none_or(|w| !w.to_string().contains("larger than the bed")), "{}", out["warnings"]);
+}
+
+#[test]
+fn cuts_along_a_picked_sketch_line() {
+    // A line of a sketch of the user's own on XY, across the beam 150 mm along, picked as
+    // SolidCraft's form sends a sketch's curve (#60): the plane through it along the sketch's
+    // normal cuts the beam there.
+    let mut h = beam();
+    let line = omicore::sketch::Sketch::of("Cut line", omicore::sketch::Plane::Across(0.0), &[omicore::outline::Piece::Line(vec![[150.0, -20.0], [150.0, 80.0]]), omicore::outline::Piece::Circle { c: [300.0, 30.0], r: 5.0 }]);
+    let sketch = h.run("timeline.add", json!({"feature": line.feature(0)})).unwrap()["feature"].clone();
+    h.forget_calls();
+    let pick = |id: &str| json!([{"type": "external_sketch_curve", "sketch": sketch, "id": id}]);
+    let out = run(&mut h, "split", json!({"body": body_pick("Beam"), "mode": "planes", "joint": "glue", "cuts": pick("l1")})).unwrap();
+    let cut = h.args("solid.split_body");
+    assert_eq!(cut.len(), 1);
+    assert_eq!((cut[0]["plane"]["origin"][0].as_f64().unwrap().abs(), cut[0]["plane"]["normal"][0].as_f64().unwrap().abs()), (150.0, 1.0));
+    assert_eq!(out["seams"].as_array().unwrap().len(), 1);
+    // The sketch's circle is no line, and the sketch has no curve l9: each is refused.
+    for id in ["c1", "l9"] {
+        let mut h = beam();
+        h.run("timeline.add", json!({"feature": line.feature(0)})).unwrap();
+        match run(&mut h, "split", json!({"body": body_pick("Beam"), "mode": "planes", "joint": "glue", "cuts": pick(id)})) {
+            Err(Failure::Input("cuts", _)) => {}
+            other => panic!("{id}: {other:?}"),
+        }
     }
 }
 

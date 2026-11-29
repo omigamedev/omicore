@@ -1,0 +1,40 @@
+{
+  "entry": "bracket",
+  "description": "A shock tower on the toy grid for shocks 40 mm across: its standoffs 17.2 mm long",
+  "params": {
+    "kind": "tower",
+    "grid": "toy",
+    "shock_diameter": 40
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "tower_mm": {
+          "width": 33.2,
+          "height": 50.0,
+          "shock_holes": 9,
+          "shock_pilot": 2.821114,
+          "foot": 13.7,
+          "standoff": {
+            "length": 17.2,
+            "outside": 6.8,
+            "bore": 3.6,
+            "shock_axis_from_plate": 21.075,
+            "clears_shock": 40.0
+          }
+        },
+        "print_faces": [
+          "Shock tower 3 x 50",
+          "Shock standoff 17.2"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 9648.11
+      }
+    },
+    "tolerance": 0.001
+  }
+}
