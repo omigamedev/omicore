@@ -14,7 +14,7 @@ pub mod entries;
 pub mod section;
 
 /// The host commands the plugin may call: the manifest's `runtime.commands`.
-pub const COMMANDS: [&str; 16] = [
+pub const COMMANDS: [&str; 14] = [
     "body.print_face",
     "browser.visibility",
     "component.activate",
@@ -22,7 +22,6 @@ pub const COMMANDS: [&str; 16] = [
     "component.list",
     "document.inspect",
     "joint.as_built",
-    "occurrence.copy",
     "occurrence.move",
     "parameters.list",
     "plugin.preview",
@@ -30,7 +29,6 @@ pub const COMMANDS: [&str; 16] = [
     "solid.pattern.circular",
     "solid.revolve",
     "timeline.add",
-    "view.fit",
 ];
 
 pub const DESCRIPTION: &str = "RC wheels to 3D print, each part a component: rims by class from 1/28 to 1/8 with spokes, dishes and beadlocks, TPU tires with tread and inserts that fit them, and hex hubs and wheel adaptors.";
