@@ -12,6 +12,7 @@ pub(crate) struct Print;
 
 impl Plugin for Print {
     const COMMANDS: &'static [&'static str] = &COMMANDS;
+    const EDIT: bool = true;
 }
 
 /// The fake host, holding OmiPrint to the commands its manifest lists.
@@ -60,7 +61,8 @@ fn the_manifest_is_written_from_the_entries() {
     let text = plugin_json();
     let m: Value = serde_json::from_str(&text).unwrap();
     let names: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ENTRIES);
+    assert_eq!(names[..ENTRIES.len()], ENTRIES);
+    assert_eq!(names[ENTRIES.len()..], ["edit"]);
     let written = |name: &str| m["runtime"]["entries"].as_array().unwrap().iter().find(|e| e["name"] == name).unwrap().clone();
     assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
     assert!(names.len() <= 32);
@@ -70,17 +72,19 @@ fn the_manifest_is_written_from_the_entries() {
     assert!(ENTRIES[1..].iter().all(|e| written(e).get("dialog_hook").is_none()));
     let caps = m["capabilities"].as_array().unwrap();
     assert!(caps.contains(&json!("dialog@0.1")) && caps.contains(&json!("forms@0.1")));
-    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Print", "icon": "icons/print.svg", "entries": ENTRIES}]));
+    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Print", "icon": "icons/print.svg", "entries": ["printer", "print-check", "fastener", "split", "edit"]}]));
     // The print check edits nothing unless asked, but it may mark print faces: an edit.
     assert_eq!(written("print-check")["effect"], json!("edit"));
     assert!(written("print-check")["input_schema"].get("required").is_none(), "no body picked checks every visible one");
-    assert_eq!(m["runtime"]["commands"], json!(COMMANDS.as_slice()));
+    assert_eq!(m["runtime"]["commands"], json!(EDIT.commands(&COMMANDS)));
     let mut sorted = COMMANDS.to_vec();
     sorted.sort_unstable();
     assert_eq!(sorted, COMMANDS, "sorted");
     // Every field, its shared definition inlined as SolidCraft inlines it, is the field as its entry
-    // declares it.
-    for (entry, written) in entries::all().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
+    // declares it, its condition as an editable entry's is written (`Edit::written`): the hooked
+    // printer's as declared.
+    assert_eq!(EDIT.written()[0].fields.iter().map(|f| f.schema()).collect::<Vec<_>>(), entries::all()[0].fields.iter().map(|f| f.schema()).collect::<Vec<_>>());
+    for (entry, written) in EDIT.written().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
         for field in &entry.fields {
             let property = &written["input_schema"]["properties"][field.key];
             let mut full = match property.get("$ref").and_then(Value::as_str) {
@@ -93,9 +97,10 @@ fn the_manifest_is_written_from_the_entries() {
             assert_eq!(full, field.schema(), "{}.{}", entry.name, field.key);
         }
     }
-    // The picked faces are required, up to eight.
+    // The picked faces, up to eight, may be left out: an edit keeps the holes where they are, and
+    // a new run without them is refused.
     let faces = &written("fastener")["input_schema"];
-    assert_eq!(faces["required"], json!(["faces"]));
+    assert!(faces.get("required").is_none());
     assert_eq!(faces["properties"]["faces"]["maxItems"], json!(8));
 }
 
@@ -105,7 +110,7 @@ const ENTRIES: [&str; 4] = ["printer", "print-check", "fastener", "split"];
 #[test]
 fn every_field_explains_itself_and_every_picture_is_in_the_package() {
     let mut named = std::collections::BTreeSet::new();
-    for entry in entries::all() {
+    for entry in entries::all().into_iter().chain([EDIT.entry()]) {
         assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(entry.icon).is_file(), "{} (tools/make_icons.py draws it)", entry.icon);
         for field in &entry.fields {
             assert!(!field.help.is_empty(), "{}.{} has no help", entry.name, field.key);
@@ -147,7 +152,7 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
 /// fastener's size and fit once were.
 #[test]
 fn no_field_is_lost_by_a_script_that_leaves_its_controller_out() {
-    for entry in entries::all() {
+    for entry in entries::all().into_iter().chain([EDIT.entry()]) {
         assert!(schema::dropped_when_left_out(&entry).is_empty(), "{}: {:?}", entry.name, schema::dropped_when_left_out(&entry));
     }
 }
@@ -304,7 +309,7 @@ fn every_help_link_opens_a_section_of_the_readme() {
         .filter_map(|l| l.strip_prefix('#'))
         .map(|h| h.trim_start_matches('#').trim().to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-' || *c == '_').collect::<String>().replace(' ', "-"))
         .collect();
-    for entry in entries::all() {
+    for entry in entries::all().into_iter().chain([EDIT.entry()]) {
         for field in &entry.fields {
             if let Some(url) = field.link {
                 let anchor = url.rsplit_once('#').unwrap().1;
@@ -1465,4 +1470,116 @@ fn cuts_along_picked_faces() {
     assert_eq!(cut.len(), 1);
     assert_eq!(cut[0]["plane"]["origin"][0].as_f64().unwrap().abs(), 120.0);
     assert_eq!(out["mode"], json!("along the planes picked"));
+}
+
+// ---- Edit part --------------------------------------------------------------------------------
+
+/// Runs `entry` as the plugin does: through Edit, which records the run, or, given `op`, edits
+/// what that record made.
+fn edit(h: &mut Fake, entry: &str, params: Value) -> Value {
+    EDIT.execute(h, entry, &params).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"))
+}
+
+#[test]
+fn test_pieces_are_edited_where_they_lie_and_a_saved_profile_leaves_nothing_to_edit() {
+    let mut h = Fake::default();
+    // Saving the profile makes no part: nothing is recorded.
+    assert!(edit(&mut h, "printer", json!({})).get("record").is_none());
+    assert!(h.storage.is_null());
+    let out = edit(&mut h, "printer", json!({"mode": "pieces", "fan": false, "bridge_ladder": false, "gap_card": false}));
+    assert_eq!((out["record"].clone(), out["components"].as_array().unwrap().len()), (json!("1"), 2));
+    let ladder = h.comps[0].clone();
+    // Edit part on the hole ladder opens the printer's form on its test pieces.
+    let ladder_body = h.bodies()[0].0.clone();
+    let opened = edit(&mut h, "edit", json!({"part": [{"type": "body", "name": ladder_body}]}));
+    assert_eq!(opened["entry"], json!("printer"));
+    assert_eq!(h.forms[0].1["mode"], json!("pieces"));
+    // Another pin: the press-fit ladder changes in place, both pieces lying where they lay; their
+    // chamfers change with each piece back at its origin.
+    h.forget_calls();
+    let out = edit(&mut h, "printer", json!({"mode": "pieces", "pin": 3, "op": "1"}));
+    assert_eq!(out["edited"], json!("in place"));
+    assert!(h.args("component.create").is_empty());
+    assert_eq!(h.comps[1].name, "Press-fit ladder 3 mm -0.15 to +0.15");
+    assert!(h.args("occurrence.move").iter().any(|m| m["to_matrix"] == json!(omicore::model::Place::HOME.matrix())));
+    // SolidCraft fills what a script leaves out of the printer's form with defaults before it
+    // runs: given `op`, the hook defaults each field to its recorded value, over its own.
+    let patches = EDIT.hook(&mut h, "printer", &json!({"op": "1", "mode": "pieces"}), entries::update_fields).unwrap();
+    assert_eq!((patches["fan"]["default"].clone(), patches["gap_card"]["default"].clone(), patches["pin"]["default"].clone()), (json!(false), json!(false), json!(3)));
+    assert!(patches["nozzle"]["default"].is_number(), "the profile's own defaults stay");
+    let plain = EDIT.hook(&mut h, "printer", &json!({"mode": "pieces"}), entries::update_fields).unwrap();
+    assert!(plain.get("fan").is_none(), "a new run's form takes the declared defaults");
+    // A profile with less hole compensation, and the ladder left out: the ladder goes with its
+    // component.
+    h.set_param("print_hole_comp", "0.1 mm", "mm");
+    h.forget_calls();
+    edit(&mut h, "printer", json!({"mode": "pieces", "ladder": false, "op": "1"}));
+    assert_eq!(h.args("component.delete"), [&json!({"component": ladder.id})]);
+    assert_eq!(h.comps.len(), 1);
+}
+
+#[test]
+fn fastener_holes_in_a_body_of_the_users_change_in_place_and_stay_where_they_were_cut() {
+    let mut h = plate();
+    let out = edit(&mut h, "fastener", json!({"faces": [face("Plate", [10.0, 10.0, 16.0])]}));
+    assert_eq!(out["record"], json!("1"));
+    let record = h.storage["records"]["1"].clone();
+    assert_eq!(record["picked"], json!([["Plate", h.timeline[0].id]]));
+    assert!(record.get("undo").is_none(), "holes in a body are changed, not remade");
+    let later = h.add_later("Lid");
+    // Edit part on the plate: its own feature is not OmiPrint's, so it says to pick a hole's face.
+    match EDIT.execute(&mut h, "edit", &json!({"part": [{"type": "body", "name": "Plate"}]})) {
+        Err(Failure::Input("part", why)) => assert!(why.contains("pick one of the faces it cut"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    // An M4 hole: the same features, redefined where they are in the history, at the same place.
+    h.forget_calls();
+    let out = edit(&mut h, "fastener", json!({"size": "M4", "op": "1"}));
+    assert_eq!(out["edited"], json!("in place"));
+    let hole = h.args("timeline.redefine")[0];
+    assert_eq!((hole["command"].clone(), hole["params"]["position"].clone(), hole["params"]["targets"].clone()), (json!("solid.hole"), json!([10.0, 10.0, 16.0]), json!(["Plate"])));
+    assert!(hole["params"]["diameter"].as_f64().unwrap() > 4.0);
+    assert_eq!(h.features().last(), Some(&"Lid"));
+    assert!(h.timeline.iter().any(|f| f.id == later));
+    assert_eq!(h.features()[1], "M4 clearance hole");
+    // A counterbore takes other steps: cut again where the hole was in the history.
+    let out = edit(&mut h, "fastener", json!({"type": "counterbore", "op": "1"}));
+    assert_eq!(out["edited"], json!("rebuilt"));
+    assert_eq!(h.features().last(), Some(&"Lid"));
+    assert_eq!(holes(&h).last().unwrap()["type"], json!("counterbore"));
+    // New places picked: the holes go there instead.
+    h.forget_calls();
+    edit(&mut h, "fastener", json!({"faces": [face("Plate", [60.0, 30.0, 16.0])], "op": "1"}));
+    let moved = h.args("timeline.redefine").into_iter().find(|r| r["command"] == json!("solid.hole")).unwrap();
+    assert_eq!(moved["params"]["position"], json!([60.0, 30.0, 16.0]));
+    // A new run still needs a pick.
+    assert!(matches!(EDIT.execute(&mut h, "fastener", &json!({})), Err(Failure::Input("faces", _))));
+}
+
+#[test]
+fn a_split_part_is_put_back_together_and_split_again() {
+    let mut h = beam();
+    let out = edit(&mut h, "split", json!({"body": body_pick("Beam"), "joint": "glue"}));
+    assert_eq!(out["record"], json!("1"));
+    let undo = h.storage["records"]["1"]["undo"].clone();
+    // The beam itself is one of the pieces, renamed: the other is a body the cut made.
+    let piece = undo["renamed"][0][1].as_str().unwrap().to_owned();
+    assert_eq!(undo["renamed"], json!([["Beam", piece]]));
+    assert_eq!(undo["components"].as_array().unwrap().len(), 2);
+    // Edit part on either piece opens Split's form, without the part picked.
+    for piece in ["Beam A1", "Beam A2"] {
+        let opened = edit(&mut h, "edit", json!({"part": [{"type": "body", "name": piece}]}));
+        assert_eq!((opened["entry"].clone(), opened["record"].clone()), (json!("split"), json!("1")));
+    }
+    assert!(h.forms.iter().all(|(_, f)| f.get("body").is_none() && f["joint"] == json!("glue")));
+    // Keys instead of glue: the beam is whole again, under its own name, and split anew.
+    h.forget_calls();
+    let out = edit(&mut h, "split", json!({"joint": "key", "op": "1"}));
+    assert_eq!((out["edited"].clone(), out["record"].clone(), out["joint"].clone()), (json!("rebuilt"), json!("1"), json!("keys")));
+    assert_eq!(h.args("body.rename")[0], &json!({"body": piece, "name": "Beam"}));
+    assert_eq!(h.args("solid.split_body")[0]["body"], json!("Beam"));
+    let pieces: Vec<&str> = out["pieces"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+    assert_eq!(pieces, ["Beam A1", "Beam A2"]);
+    assert_eq!(h.comps.len(), 2, "the old pieces' components went, the new ones are there");
+    assert!(h.args("solid.combine").len() >= 2, "the keys are cut and joined");
 }

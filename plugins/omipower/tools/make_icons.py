@@ -293,7 +293,31 @@ def mounts():
     return dw
 
 
-ICONS = {"battery": battery, "tray": tray, "motor-mount": motor_mount, "servo-mount": servo_mount, "power": power, "mounts": mounts}
+def pencil(dw, tip, length, width, angle_deg):
+    """SolidCraft's edit pencil, drawn on the screen as OmiGears' Edit gear draws it: its kit's own
+    pencil (plugins/omigears/tools/make_icons.py), on this kit's drawing."""
+    import importlib.util
+    path = Path(__file__).resolve().parents[2] / "omigears" / "tools" / "make_icons.py"
+    spec = importlib.util.spec_from_file_location("omigears_make_icons", path)
+    gears = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gears)
+    gears.pencil(dw, tip, length, width, angle_deg)
+
+
+def edit():
+    """Edit part: a battery holder already made, all of it in grey, and SolidCraft's edit pencil
+    over it."""
+    dw = Drawing("Edit part")
+    box(dw, -1.65, -1.0, 0, 1.65, 1.0, 0.42, PASSIVE)
+    box(dw, -1.65, -1.0, 0.42, -1.4, 1.0, 1.0, PASSIVE)
+    for y in (-0.48, 0.48):
+        cell(dw, (-1.4, y, 0.62), 0.42, 2.6, PASSIVE, button=False)
+    box(dw, 1.2, -1.0, 0.42, 1.45, 1.0, 1.0, PASSIVE)
+    pencil(dw, (-0.05, 0.85), 3.0, 0.78, 45)
+    return dw
+
+
+ICONS = {"battery": battery, "tray": tray, "motor-mount": motor_mount, "servo-mount": servo_mount, "power": power, "mounts": mounts, "edit": edit}
 
 
 def main() -> None:

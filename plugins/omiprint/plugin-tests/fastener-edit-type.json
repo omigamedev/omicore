@@ -1,0 +1,43 @@
+{
+  "entry": "fastener",
+  "description": "The recorded hole made a counterbore: other steps, cut again where the hole was in the plate's history",
+  "params": {
+    "type": "counterbore",
+    "op": "1"
+  },
+  "design": "recorded-fastener.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "rebuilt",
+        "record": "1",
+        "type": "counterbore"
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 86147.08
+      },
+      "bodies": [
+        {
+          "name": "Plate",
+          "volume_mm3": 86147.08,
+          "bbox": {
+            "min": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              90.0,
+              60.0,
+              16.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

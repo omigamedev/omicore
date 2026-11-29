@@ -88,7 +88,8 @@ pub fn entry() -> Entry {
     let joint_is = |k: &'static str| When::Is("joint", k);
     let fields = vec![
         pick("body", "Part", &["body", "face"])
-            .help("The body to split: click it, or a face of it. Your own body or an Omi part; it is cut in place, or copied into the design first when its component is placed elsewhere")
+            .optional()
+            .help("The body to split: click it, or a face of it. Your own body or an Omi part; it is cut in place, or copied into the design first when its component is placed elsewhere. Editing a split, leave it empty to split the same part again")
             .section("Part")
             .link(readme::SPLIT),
         choice("mode", "Where to cut", "bed", &MODES)

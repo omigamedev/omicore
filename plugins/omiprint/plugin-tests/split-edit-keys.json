@@ -1,0 +1,63 @@
+{
+  "entry": "split",
+  "description": "The recorded beam, split once and glued, keyed instead: put back together, its name back, and split again",
+  "params": {
+    "joint": "key",
+    "op": "1"
+  },
+  "design": "recorded-split.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "rebuilt",
+        "record": "1",
+        "joint": "keys",
+        "print_faces": [
+          "Beam A1",
+          "Beam A2"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 959931.2
+      },
+      "bodies": [
+        {
+          "name": "Beam A1",
+          "volume_mm3": 480046.8,
+          "bbox": {
+            "min": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              202.5,
+              60.0,
+              40.0
+            ]
+          }
+        },
+        {
+          "name": "Beam A2",
+          "volume_mm3": 479884.3,
+          "bbox": {
+            "min": [
+              200.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              400.0,
+              60.0,
+              40.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

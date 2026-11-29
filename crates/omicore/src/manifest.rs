@@ -3,6 +3,12 @@
 use crate::schema::{Entry, Field};
 use serde_json::{json, Map, Value};
 
+/// The format of the data a plugin keeps in a design (`runtime.data_format`). SolidCraft stamps the
+/// data with the format of the plugin that last wrote it, and refuses a write over data a newer
+/// format wrote; [`crate::edit`] writes the same number into the data itself, so that it can tell
+/// newer data without reading the whole document in one command.
+pub const DATA_FORMAT: u64 = 1;
+
 /// What a plugin's manifest says about the plugin itself.
 pub struct Meta {
     /// The plugin's id: its commands are `<id>.<entry>`, and its component is `<id>.wasm`.
@@ -176,7 +182,8 @@ pub fn manifest(meta: &Meta, entries: &[Entry], commands: &[&str], hooks: bool) 
             text.push_str(", \"x-solidcraft-field-order\": \"declared\", \"x-solidcraft-sections\": \"collapsible\"");
         }
         if !entry.read {
-            // Edit gear's record of the gear being changed travels as `op`, a number in a string.
+            // The record of the part an edit changes travels as `op` (`crate::edit::OP`), a number
+            // in a string.
             let op = json!({"type": "string", "pattern": "^[0-9]+$"});
             text.push_str(&format!(", \"additionalProperties\": {op}"));
         }
@@ -194,7 +201,7 @@ pub fn manifest(meta: &Meta, entries: &[Entry], commands: &[&str], hooks: bool) 
     let mut out = head(meta, &capabilities, &defs);
     out.push_str(&format!("\"runtime\": {{\n\"module\": {},\n", json!(format!("{}.wasm", meta.id))));
     out.push_str(&format!("\"commands\": {},\n", json!(commands)));
-    out.push_str("\"data_format\": 1,\n");
+    out.push_str(&format!("\"data_format\": {DATA_FORMAT},\n"));
     out.push_str("\"limits\": {\"fuel\": 10000000000, \"memory_mib\": 64, \"deadline_ms\": 30000},\n");
     // One ribbon button for each group, its menu listing the group's entries in their order.
     let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();

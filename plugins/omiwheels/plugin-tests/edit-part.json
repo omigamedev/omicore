@@ -1,0 +1,16 @@
+{
+  "entry": "edit",
+  "description": "Edit part finds the picked rim's record and asks for the rim's form; outside the app SolidCraft answers that the form needs it",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Rim 55.9 x 30"
+      }
+    ]
+  },
+  "design": "recorded-rim-moved.sc",
+  "expect": {
+    "error": "interactive_required"
+  }
+}

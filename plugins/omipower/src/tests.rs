@@ -10,6 +10,7 @@ pub(crate) struct Power;
 
 impl Plugin for Power {
     const COMMANDS: &'static [&'static str] = &COMMANDS;
+    const EDIT: bool = true;
 }
 
 /// The fake host, holding OmiPower to the commands its manifest lists.
@@ -64,20 +65,20 @@ fn the_manifest_is_written_from_the_entries() {
     let text = plugin_json();
     let m: Value = serde_json::from_str(&text).unwrap();
     let names: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["battery", "tray", "motor-mount", "servo-mount"]);
+    assert_eq!(names, ["battery", "tray", "motor-mount", "servo-mount", "edit"]);
     assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
     assert!(names.len() <= 32);
     assert_eq!((&m["id"], &m["name"], &m["version"]), (&json!("omipower"), &json!("OmiPower"), &json!("0.51.0")));
     assert_eq!(m["min_host_version"], json!("0.51.0"));
     assert_eq!(m["updates"], json!({"github": "omigamedev/omipower"}));
-    assert_eq!(m["runtime"]["commands"], json!(COMMANDS));
+    assert_eq!(m["runtime"]["commands"], json!(EDIT.commands(&COMMANDS)));
     let mut sorted = COMMANDS.to_vec();
     sorted.sort_unstable();
     assert_eq!(sorted, COMMANDS, "the commands are listed sorted");
-    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Power", "icon": "icons/power.svg", "entries": ["battery", "tray"]}, {"label": "Mounts", "icon": "icons/mounts.svg", "entries": ["motor-mount", "servo-mount"]}]));
+    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Power", "icon": "icons/power.svg", "entries": ["battery", "tray", "edit"]}, {"label": "Mounts", "icon": "icons/mounts.svg", "entries": ["motor-mount", "servo-mount"]}]));
     // Every field, its shared definition inlined as SolidCraft inlines it, is the field as its
-    // entry declares it.
-    for (entry, written) in entries::all().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
+    // entry declares it, its condition as an editable entry's is written (`Edit::written`).
+    for (entry, written) in EDIT.written().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
         for field in &entry.fields {
             let property = &written["input_schema"]["properties"][field.key];
             let mut full = match property.get("$ref").and_then(Value::as_str) {
@@ -101,7 +102,7 @@ fn the_manifest_is_written_from_the_entries() {
 #[test]
 fn every_field_explains_itself_and_every_picture_is_in_the_package() {
     let mut named = std::collections::BTreeSet::new();
-    for entry in entries::all() {
+    for entry in entries::all().into_iter().chain([EDIT.entry()]) {
         for field in &entry.fields {
             assert!(!field.help.is_empty(), "{}.{} has no help", entry.name, field.key);
             if let Some(url) = field.link {
@@ -139,7 +140,7 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
     }
     // Every entry's and group's icon is in the package.
     let icons = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("icons");
-    for icon in entries::all().iter().map(|e| e.icon).chain(["icons/power.svg", "icons/mounts.svg"]) {
+    for icon in entries::all().iter().map(|e| e.icon).chain([EDIT.entry().icon, "icons/power.svg", "icons/mounts.svg"]) {
         let svg = std::fs::read_to_string(icons.join(icon.strip_prefix("icons/").unwrap())).unwrap_or_else(|e| panic!("{icon}: {e} (tools/make_icons.py draws it)"));
         assert!(svg.contains(r#"viewBox="0 0 64 64""#) && !svg.contains("<text") && svg.len() <= 64 * 1024, "{icon}");
     }
@@ -150,7 +151,7 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
 /// and be dropped from a script that leaves them out.
 #[test]
 fn no_field_is_lost_by_a_script_that_leaves_its_controller_out() {
-    for entry in entries::all() {
+    for entry in entries::all().into_iter().chain([EDIT.entry()]) {
         assert!(schema::dropped_when_left_out(&entry).is_empty(), "{}: {:?}", entry.name, schema::dropped_when_left_out(&entry));
     }
 }
@@ -165,7 +166,7 @@ fn every_help_link_opens_a_section_of_the_readme() {
         .map(|h| h.trim_start_matches('#').trim().to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-' || *c == '_').collect::<String>().replace(' ', "-"))
         .collect();
     let mut linked = 0;
-    for entry in entries::all() {
+    for entry in entries::all().into_iter().chain([EDIT.entry()]) {
         for field in &entry.fields {
             if let Some(url) = field.link {
                 let anchor = url.rsplit_once('#').unwrap().1;
@@ -901,5 +902,138 @@ fn the_parts_go_into_the_design_and_the_active_component_stays_active() {
         assert_eq!(activated.first().copied(), Some(&json!({"component": "root"})), "{}", entry.name);
         assert_eq!(activated.last().copied(), Some(&json!({"component": chassis})), "{}", entry.name);
         assert_eq!(h.active, chassis, "{}", entry.name);
+    }
+}
+
+// ---- Edit part --------------------------------------------------------------------------------
+
+/// Runs `entry` as the plugin does: through Edit, which records the run, or, given `op`, edits
+/// the parts of that record.
+fn edit(h: &mut Fake, entry: &str, params: Value) -> Value {
+    EDIT.execute(h, entry, &params).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"))
+}
+
+/// Where placement `occurrence` is, as a placement.
+fn place(h: &Fake, occurrence: u64) -> crate::model::Place {
+    let m = h.placement(occurrence).unwrap_or_else(|| crate::model::Place::HOME.matrix());
+    let column = |c: usize| [m[c], m[4 + c], m[8 + c]];
+    crate::model::Place { x: column(0), y: column(1), z: column(2), at: column(3) }
+}
+
+fn close(a: [f64; 3], b: [f64; 3]) {
+    assert!((0..3).all(|i| (a[i] - b[i]).abs() < 1e-6), "{a:?} is not {b:?}");
+}
+
+#[test]
+fn every_entry_is_editable_and_edit_part_opens_the_form_that_made_a_part() {
+    assert_eq!(EDITABLE.to_vec(), entries::all().iter().map(|e| e.name).collect::<Vec<_>>());
+    let mut h = Fake::default();
+    let out = edit(&mut h, "servo-mount", json!({"servo": "micro", "horn": "printed"}));
+    assert_eq!(out["record"], json!("1"));
+    let horn = h.bodies().into_iter().map(|(b, _)| b).find(|b| b.contains("horn")).unwrap();
+    let opened = edit(&mut h, "edit", json!({"part": [{"type": "body", "name": horn}]}));
+    assert_eq!((opened["entry"].clone(), opened["record"].clone()), (json!("servo-mount"), json!("1")));
+    assert_eq!(h.forms[0], ("servo-mount".to_string(), json!({"servo": "micro", "horn": "printed", "op": "1"})));
+}
+
+#[test]
+fn a_battery_holder_moved_and_opened_is_changed_where_it_is_its_lid_still_sliding() {
+    use crate::model::Place;
+    let mut h = Fake::default();
+    // Made while the user's chassis is active: the holder goes into the design.
+    let chassis = h.run("component.create", json!({"name": "Chassis", "parent": 0, "grounded": false})).unwrap()["component"].as_u64().unwrap();
+    edit(&mut h, "battery", json!({"cover": "lid"}));
+    let holder = h.comps.iter().find(|c| c.name.starts_with("Battery holder")).unwrap().clone();
+    let lid = h.comps.iter().find(|c| c.name.starts_with("Battery lid")).unwrap().clone();
+    let (holder_at, lid_at) = (holder.placed[0].0, lid.placed[0].0);
+    let built = place(&h, lid_at);
+    // The user turns the holder over on the car's floor and slides its lid half open.
+    let user = Place::about_z(std::f64::consts::FRAC_PI_2).then(&Place::shift([40.0, -20.0, 5.0]));
+    h.put(holder_at, user.matrix());
+    h.put(lid_at, built.then(&user).matrix());
+    h.joints[0].value = 12.0;
+    h.forget_calls();
+    let out = edit(&mut h, "battery", json!({"series": 3, "op": "1"}));
+    assert_eq!(out["record"], json!("1"));
+    // The same components, renamed for three cells; still in the design, the chassis active again.
+    assert!(h.args("component.create").is_empty());
+    assert!(h.comps.iter().any(|c| c.id == holder.id && c.name.contains("3")) && h.comps.iter().any(|c| c.id == lid.id));
+    assert!(h.comps.iter().filter(|c| c.id != chassis).all(|c| c.parent == 0));
+    assert_eq!(h.active, chassis);
+    // Its chamfers changed with the holder back at its origin, then it went back where it was.
+    assert_eq!(h.args("occurrence.move")[0], &json!({"occurrence": holder_at, "to_matrix": Place::HOME.matrix()}));
+    close(place(&h, holder_at).at, user.at);
+    close(place(&h, holder_at).z, user.z);
+    // The lid on its slider again, as far open as it was, in the grooves of the longer holder.
+    assert_eq!(h.joints.len(), 1);
+    assert_eq!(h.joints[0].value, 12.0);
+    let slider = h.args("joint.as_built")[0];
+    assert_eq!(slider["type"], json!("slider"));
+    // Along the holder's X, which the user's quarter turn laid along the design's Y, through the
+    // lid where it is now.
+    let axis: Vec<f64> = slider["at"]["z"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    close([axis[0], axis[1], axis[2]], user.direction([1.0, 0.0, 0.0]));
+    let point: Vec<f64> = slider["at"]["point"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    close([point[0], point[1], point[2]], place(&h, lid_at).at);
+    let mut fresh = Fake::default();
+    build(&mut fresh, "battery", json!({"cover": "lid", "series": 3})).unwrap();
+    let in_grooves = place(&fresh, fresh.comps.iter().find(|c| c.name.starts_with("Battery lid")).unwrap().placed[0].0);
+    close(place(&h, lid_at).at, in_grooves.then(&user).at);
+    // Both laid on their print faces again.
+    assert_eq!(out["print_faces"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn mounts_and_trays_change_in_place_or_are_built_again_in_their_components() {
+    for (entry, first, change) in [
+        ("motor-mount", json!({"motor": "540"}), json!({"motor": "380"})),
+        ("motor-mount", json!({"motor": "540"}), json!({"style": "bracket"})),
+        ("servo-mount", json!({"horn": "printed"}), json!({"servo": "micro"})),
+        ("tray", json!({}), json!({"rail_height": 12})),
+        ("tray", json!({}), json!({"style": "box"})),
+        ("battery", json!({}), json!({"cell": "aaa", "parallel": 2})),
+    ] {
+        let mut h = Fake::default();
+        edit(&mut h, entry, first.clone());
+        let before: Vec<u64> = h.comps.iter().map(|c| c.id).collect();
+        let joints = h.joints.len();
+        let mut changed = change.clone();
+        changed["op"] = json!("1");
+        let out = edit(&mut h, entry, changed);
+        assert!(out["edited"] == json!("in place") || out["edited"] == json!("rebuilt"), "{entry} {change}: {out}");
+        // The first part keeps its component; joints are made again for the parts that move.
+        assert_eq!(h.comps[0].id, before[0], "{entry} {change}");
+        let mut fresh = Fake::default();
+        let mut whole = first.clone();
+        merge(&mut whole, &change);
+        let made = build(&mut fresh, entry, whole.clone()).unwrap();
+        assert_eq!(h.comps.len(), fresh.comps.len(), "{entry} {whole}: as many parts as a new run makes");
+        assert_eq!(h.joints.len(), fresh.joints.len(), "{entry} {whole}: joints, {joints} before");
+        assert_eq!(out["components"], made["components"], "{entry} {whole}");
+        assert_eq!(h.bodies().len(), fresh.bodies().len(), "{entry} {whole}");
+    }
+}
+
+#[test]
+fn a_scripts_edit_changes_a_custom_cells_size_alone_and_an_aa_holder_refuses_one() {
+    let mut h = Fake::default();
+    edit(&mut h, "battery", json!({"cell": "custom", "cell_diameter": 14.5, "cell_length": 50}));
+    // The diameter alone: SolidCraft hands it on, the record says the cell is custom.
+    let script = json!({"cell_diameter": 16, "op": "1"});
+    assert_eq!(omicore::fake::passed(&plugin_json(), "battery", &script), script);
+    edit(&mut h, "battery", script);
+    assert_eq!(h.storage["records"]["1"]["params"]["cell_diameter"], json!(16));
+    // An AA holder reads no cell size: refused before anything changes, with the field to give.
+    edit(&mut h, "battery", json!({}));
+    match EDIT.execute(&mut h, "battery", &json!({"cell_diameter": 16, "op": "2"})) {
+        Err(omicore::Failure::Input("cell_diameter", why)) => assert!(why.contains("when cell is custom, and its cell is aa. Give cell with it"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// `into` with the keys of `from` laid over it.
+fn merge(into: &mut Value, from: &Value) {
+    for (k, v) in from.as_object().unwrap() {
+        into[k] = v.clone();
     }
 }

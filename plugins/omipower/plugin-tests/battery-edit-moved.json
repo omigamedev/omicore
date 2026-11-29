@@ -1,0 +1,65 @@
+{
+  "entry": "battery",
+  "description": "The recorded holder with its slide lid, which the user turned a quarter, lifted 100 mm and slid 5 mm open, made for three cells: changed where it is (its bed chamfers changed at its origin), the lid back in its grooves on its slider",
+  "params": {
+    "cover": "lid",
+    "series": 3,
+    "op": "1"
+  },
+  "design": "recorded-holder-moved.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "record": "1",
+        "joints": [
+          "Battery lid 3xAA slide"
+        ],
+        "print_faces": [
+          "Battery holder 3xAA",
+          "Battery lid 3xAA"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 29375.83
+      },
+      "bodies": [
+        {
+          "name": "Battery holder 3xAA",
+          "volume_mm3": 23802.74,
+          "bbox": {
+            "min": [
+              -25.775,
+              -44.5,
+              100.0
+            ],
+            "max": [
+              25.775,
+              44.5,
+              118.75
+            ]
+          }
+        },
+        {
+          "name": "Battery lid 3xAA",
+          "volume_mm3": 5573.092,
+          "bbox": {
+            "min": [
+              -24.5107,
+              -23.115,
+              116.75
+            ],
+            "max": [
+              24.5107,
+              35.815,
+              118.75
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

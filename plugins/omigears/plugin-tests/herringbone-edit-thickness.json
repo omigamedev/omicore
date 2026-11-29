@@ -17,7 +17,25 @@
       "body_count": 1,
       "total": {
         "volume_mm3": 41616.86
-      }
+      },
+      "bodies": [
+        {
+          "name": "Herringbone gear z20 m2 20deg RH",
+          "volume_mm3": 41616.86,
+          "bbox": {
+            "min": [
+              -23.2836,
+              -23.2836,
+              0.0
+            ],
+            "max": [
+              23.2836,
+              23.2836,
+              30.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

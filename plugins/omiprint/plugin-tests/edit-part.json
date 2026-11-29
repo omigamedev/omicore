@@ -1,0 +1,16 @@
+{
+  "entry": "edit",
+  "description": "Edit part finds the picked hole ladder's record and asks for the printer's form; outside the app SolidCraft answers that the form needs it",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Hole ladder 2-10 mm +0.2"
+      }
+    ]
+  },
+  "design": "recorded-pieces.sc",
+  "expect": {
+    "error": "interactive_required"
+  }
+}

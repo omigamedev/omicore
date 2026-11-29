@@ -1,0 +1,43 @@
+{
+  "entry": "fastener",
+  "description": "The recorded M3 clearance hole made M4: the same features redefined where they are in the plate's history, at the same place",
+  "params": {
+    "size": "M4",
+    "op": "1"
+  },
+  "design": "recorded-fastener.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "in place",
+        "record": "1",
+        "holes": 1
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 86120.47
+      },
+      "bodies": [
+        {
+          "name": "Plate",
+          "volume_mm3": 86120.47,
+          "bbox": {
+            "min": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              90.0,
+              60.0,
+              16.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

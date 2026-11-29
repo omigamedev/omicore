@@ -10,6 +10,7 @@ pub(crate) struct Gears;
 
 impl Plugin for Gears {
     const COMMANDS: &'static [&'static str] = &COMMANDS;
+    const EDIT: bool = true;
 }
 
 /// The fake host, holding OmiGears to the commands its manifest lists.
@@ -56,10 +57,9 @@ fn the_manifest_is_written_from_the_entries() {
     // The commands are listed in order, each once.
     assert!(COMMANDS.windows(2).all(|w| w[0] < w[1]), "{COMMANDS:?}");
     // Every field, its shared definition inlined as SolidCraft inlines it (the keys beside `$ref`
-    // over the definition's), is the field as its entry declares it.
-    let mut declared = entries::all();
-    declared.push(edit::entry());
-    for (entry, written) in declared.iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
+    // over the definition's), is the field as its entry declares it, its condition as an editable
+    // entry's is written (`Edit::written`).
+    for (entry, written) in EDIT.written().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
         for field in &entry.fields {
             let property = &written["input_schema"]["properties"][field.key];
             let mut full = match property.get("$ref").and_then(Value::as_str) {
@@ -83,7 +83,7 @@ fn the_manifest_is_written_from_the_entries() {
 #[test]
 fn every_field_explains_itself_and_every_picture_is_in_the_package() {
     let mut all = entries::all();
-    all.push(edit::entry());
+    all.push(EDIT.entry());
     let mut named = std::collections::BTreeSet::new();
     for entry in &all {
         for field in &entry.fields {
@@ -627,7 +627,7 @@ fn a_field_sent_without_the_flag_or_choice_it_hangs_off_is_kept() {
     // matches nothing: a mate's bore, a pawl's pivot or the plates' thickness would be lost on a
     // flag that defaults to on, and the module on a choice that defaults to it.
     let mut all = entries::all();
-    all.push(edit::entry());
+    all.push(EDIT.entry());
     for entry in &all {
         assert_eq!(schema::dropped_when_left_out(entry), Vec::<&str>::new(), "{}", entry.name);
     }
@@ -687,13 +687,13 @@ fn the_largest_inputs_stay_within_the_host_calls_an_entry_has() {
         ("spur", json!({"teeth": 150, "mate_teeth": 150, "crowning": 0.2, "bore": 8, "hub": 6}), true),
     ] {
         let mut h = Fake::default();
-        crate::edit::execute(&mut h, entry, &params).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"));
+        crate::EDIT.execute(&mut h, entry, &params).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"));
         assert!(h.calls.len() <= 256, "{entry} {params}: {} host calls", h.calls.len());
         if edited {
             let mut again = params.clone();
             again["op"] = json!("1");
             let before = h.calls.len();
-            crate::edit::execute(&mut h, entry, &again).unwrap_or_else(|e| panic!("{entry} {again}: {e:?}"));
+            crate::EDIT.execute(&mut h, entry, &again).unwrap_or_else(|e| panic!("{entry} {again}: {e:?}"));
             assert!(h.calls.len() - before <= 256, "{entry} {again}: {} host calls", h.calls.len() - before);
         }
     }

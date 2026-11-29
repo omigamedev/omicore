@@ -266,7 +266,29 @@ def split():
     return dw
 
 
-ICONS = {"printer": printer, "print-check": print_check, "fastener": fastener, "split": split, "print": print_group}
+def pencil(dw, tip, length, width, angle_deg):
+    """SolidCraft's edit pencil, drawn on the screen as OmiGears' Edit gear draws it: its kit's own
+    pencil (plugins/omigears/tools/make_icons.py), on this kit's drawing."""
+    import importlib.util
+    path = Path(__file__).resolve().parents[2] / "omigears" / "tools" / "make_icons.py"
+    spec = importlib.util.spec_from_file_location("omigears_make_icons", path)
+    gears = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gears)
+    gears.pencil(dw, tip, length, width, angle_deg)
+
+
+def edit():
+    """Edit part: a plate with a counterbored hole already cut, in grey, and SolidCraft's edit
+    pencil over it."""
+    dw = Drawing("Edit part")
+    prism(dw, [(0.0, square(1.0)), (0.42, square(1.0))], PASSIVE)
+    dw.face([[Arc((0.0, 0.0, 0.42), 0.5, 0, 2 * math.pi)]], PASSIVE[2])
+    dw.face([[Arc((0.0, 0.0, 0.42), 0.24, 0, 2 * math.pi)]], INK, stroke=False)
+    pencil(dw, (-0.1, 0.65), 1.95, 0.5, 45)
+    return dw
+
+
+ICONS = {"printer": printer, "print-check": print_check, "fastener": fastener, "split": split, "print": print_group, "edit": edit}
 
 
 def main() -> None:

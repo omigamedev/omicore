@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Checks the plugins' publishing drafts, plugins/<id>/publish/, against the crates they are for
-and against what the Workshop and GitHub take, so that a release finds nothing left to fix. CI
-runs it on every push.
+and against what the Workshop and GitHub take, so that a release finds nothing left to fix. Run it
+before merging into main.
 
 usage: python tools/check_publish.py [<id> ...] [--listing DIR]
 
 <id>: the plugins to check (default: every plugin under plugins/ that has a publish/ folder).
 --listing DIR checks a plugin repository's own listing instead, the same files at its root and its
 images/, against the crate of its id in the omicore this script is in: the plugin repositories'
-workflows run `python3 core/tools/check_publish.py --listing .`.
+release.sh runs `core/tools/check_publish.py --listing .`.
 
 For each plugin it reads the crate's version (cargo metadata) and the manifest the crate writes
 (`cargo run -p <id> --example <id>-manifest`, as build.sh does), and checks:
