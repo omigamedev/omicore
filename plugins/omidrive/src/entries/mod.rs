@@ -1,0 +1,379 @@
+//! The plugin's commands: each entry's form, and how it builds what the form asks for. Every part
+//! is a component of its own, drawn about its own origin with its axis along +Z, and prints in the
+//! orientation it marks: shafts and yokes lying on their side, the rest standing on an end face.
+
+pub mod adaptor;
+pub mod bearing;
+pub mod coupling;
+pub mod shaft;
+pub mod ujoint;
+
+use crate::{Failure, Host};
+use omicore::bore::{Bore, Shape};
+use omicore::model::Run;
+use omicore::outline::{polygon, Move, Outline, Piece, P};
+use omicore::schema::{choice, flag, num, opt, Entry, Field, Opt, Params, When, FAR};
+use omicore::settings::{self, Printer, Scale};
+use omicore::sketch::{Plane, Sketch};
+use serde_json::{json, Value};
+
+/// Every entry, in the Drive menu's order.
+pub fn all() -> Vec<Entry> {
+    vec![shaft::entry(), ujoint::entry(), coupling::entry(), bearing::entry(), adaptor::entry()]
+}
+
+pub fn find(name: &str) -> Option<Entry> {
+    all().into_iter().find(|e| e.name == name)
+}
+
+/// Runs `entry`. Every input is checked against the form first, then the design's scale and
+/// printer profile are read, and every size and combination is checked before the first command
+/// that changes the design, so a refused input leaves the design as it was.
+pub fn execute(host: &mut dyn Host, entry: &str, values: &Value) -> Result<Value, Failure> {
+    let declared = find(entry).ok_or_else(|| Failure::Input("entry", "unknown entry".into()))?;
+    let p = Params::check(&declared, values)?;
+    let ctx = Ctx::read(host)?;
+    match entry {
+        "shaft" => shaft::build(host, &p, &ctx),
+        "ujoint" => ujoint::build(host, &p, &ctx),
+        "coupling" => coupling::build(host, &p, &ctx),
+        "bearing" => bearing::build(host, &p, &ctx),
+        "adaptor" => adaptor::build(host, &p, &ctx),
+        _ => Err(Failure::Input("entry", "unknown entry".into())),
+    }
+}
+
+/// What every entry reads from the design before it plans: the scale, the printer profile, and
+/// whether it runs as a form's preview.
+#[derive(Clone, Debug)]
+pub struct Ctx {
+    pub scale: Scale,
+    pub printer: Printer,
+    /// A preview leaves out what it need not show: print faces, joints, bridges and pins.
+    pub preview: bool,
+}
+
+impl Ctx {
+    /// Reads the design's settings (`parameters.list`) and the preview flag (`plugin.preview`).
+    pub fn read(host: &mut dyn Host) -> Result<Ctx, Failure> {
+        let s = settings::read(host)?;
+        let preview = host.run("plugin.preview", json!({}))?.get("preview").and_then(Value::as_bool).unwrap_or(false);
+        Ok(Ctx { scale: s.scale, printer: s.printer, preview })
+    }
+
+    /// A design without settings: 1/10, a P2S, a kept run.
+    pub fn defaults() -> Ctx {
+        Ctx { scale: Scale::DEFAULT, printer: Printer::default(), preview: false }
+    }
+
+    /// Starts the run of parts named after `stems` on the origin plane `plane`. The parts go into
+    /// the design itself, whatever component is active (which is active again afterwards): their
+    /// print faces, splines and pattern axes are picked by points.
+    pub fn start<'h>(&self, host: &'h mut dyn Host, stems: &[String], plane: &str) -> Result<Run<'h>, Failure> {
+        Ok(Run::start_in_design(host, stems, plane)?.previewing(self.preview))
+    }
+
+    /// The steepest a slope that faces down may lean from vertical: 45°, or the printer's overhang
+    /// limit when that is less. Degrees.
+    pub fn lean(&self) -> f64 {
+        self.printer.overhang.min(45.0)
+    }
+
+    /// `z` raised to whole layers.
+    pub fn layers(&self, z: f64) -> f64 {
+        self.printer.snap_up(z)
+    }
+
+    /// The chamfer on edges that lie on the bed: about twice the first layers' spread.
+    pub fn bed_chamfer(&self) -> f64 {
+        (2.0 * self.printer.elephant_foot).clamp(0.3, 0.6)
+    }
+
+    /// The print-in-place gap between parts printed together: side by side, and one above the
+    /// other, the larger, so a gap holds whichever way it faces.
+    pub fn gap(&self) -> f64 {
+        self.printer.gap.max(self.printer.gap_z)
+    }
+
+    /// A hole for a part `d` across that is pressed in, as drawn: the press fit and the hole
+    /// compensation added.
+    pub fn press(&self, d: f64) -> f64 {
+        d + self.printer.fit_press + self.printer.hole_comp
+    }
+
+    /// A hole for a part that goes in snugly: a hex pocket, a pin that stays put.
+    pub fn snug(&self, d: f64) -> f64 {
+        d + self.printer.fit_snug + self.printer.hole_comp
+    }
+
+    /// A hole for a part that turns or slides in it: a pin in its yoke, a shaft in a bushing.
+    pub fn sliding(&self, d: f64) -> f64 {
+        d + self.printer.fit_sliding + self.printer.hole_comp
+    }
+
+    /// A clearance hole, loose round what goes through it.
+    pub fn loose(&self, d: f64) -> f64 {
+        d + self.printer.fit_loose + self.printer.hole_comp
+    }
+
+    /// What every reply says about the settings it was made with.
+    pub fn describe(&self) -> Value {
+        json!({"scale": format!("1/{}", round(self.scale.n)), "material": self.printer.material, "hole_compensation_mm": self.printer.hole_comp, "overhang_limit_deg": round(self.printer.overhang)})
+    }
+}
+
+/// The sections of OmiDrive's README on GitHub that the forms' "More about this field" links open.
+pub(crate) mod readme {
+    macro_rules! section {
+        ($anchor:literal) => {
+            concat!("https://github.com/omigamedev/omidrive#", $anchor)
+        };
+    }
+    pub const SHAFTS: &str = section!("shafts");
+    pub const PROFILES: &str = section!("profiles");
+    pub const ENDS: &str = section!("ends");
+    pub const TELESCOPING: &str = section!("telescoping-shafts");
+    pub const STEEL: &str = section!("bought-steel-shafts");
+    pub const STRENGTH: &str = section!("strength");
+    pub const UJOINTS: &str = section!("universal-joints");
+    pub const PINS: &str = section!("cross-pins");
+    pub const ANGLES: &str = section!("angles-and-speed");
+    pub const COUPLINGS: &str = section!("couplings");
+    pub const BORES: &str = section!("bores-and-fixings");
+    pub const BEARINGS: &str = section!("bearings");
+    pub const HOUSINGS: &str = section!("housings");
+    pub const ADAPTORS: &str = section!("adaptors");
+    pub const PRINTING: &str = section!("fits-and-printing");
+}
+
+/// An entry of the Drive group.
+pub(crate) fn entry(name: &'static str, title: &'static str, ribbon: &'static str, fields: Vec<Field>) -> Entry {
+    let icon = match name {
+        "shaft" => "icons/shaft.svg",
+        "ujoint" => "icons/ujoint.svg",
+        "coupling" => "icons/coupling.svg",
+        "bearing" => "icons/bearing.svg",
+        _ => "icons/adaptor.svg",
+    };
+    Entry { name, title, ribbon, group: "Drive", icon, job: false, read: false, hook: false, fields }
+}
+
+/// The plane a part or a set lies on, its axis square to it, and whether its parts are joined.
+pub(crate) fn place_fields(joints: Option<(&'static str, &'static str)>) -> Vec<Field> {
+    let mut f = vec![choice("plane", "Plane", "XY", &[opt("XY", "XY (axis along Z)"), opt("XZ", "XZ (axis along Y)"), opt("YZ", "YZ (axis along X)")])
+        .help("The plane the part lies on, its axis square to it. XY stands it up along Z; XZ lays it along Y, as a car's axles run")
+        .section("Placement")];
+    if let Some((title, help)) = joints {
+        f.push(flag("joints", title, true).help(help));
+    }
+    f
+}
+
+/// The bore shapes a part's bore takes, with omicore's pictures of what each size measures.
+pub(crate) const BORE_SHAPES: [Opt; 6] = [
+    opt("round", "Round").tip("A plain hole: a set screw, a cross pin or a press fit holds the shaft").image("pictures/bore-round.png"),
+    opt("d", "D (one flat)").tip("Round with one flat, as motor and stepper shafts have: a 5 mm NEMA 17 shaft is 4.5 across its flat").image("pictures/bore-d.png"),
+    opt("double_d", "Double D (two flats)").tip("Round with two flats: a TT gearmotor's 5.4 mm shaft is 3.7 between them").image("pictures/bore-double-d.png"),
+    opt("hex", "Hexagon").tip("Sized across its flats: a hex shaft, 5 mm on REV motors").image("pictures/bore-hex.png"),
+    opt("square", "Square").tip("Sized across its flats").image("pictures/bore-square.png"),
+    opt("keyway", "Round with a keyway").tip("Round, with a slot for a parallel key DIN 6885 sizes for the diameter, or for a keyed shaft's key").image("pictures/bore-keyway.png"),
+];
+
+/// The keys of one bore's fields: its size, shape and flat.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BoreKeys {
+    pub size: &'static str,
+    pub shape: &'static str,
+    pub flat: &'static str,
+}
+
+/// A bore's fields: its size (0 = from the scale, the 1/10 size `tenth`), its shape (default
+/// `shape`) and the flat of a D or a double D.
+pub(crate) fn bore_fields(keys: BoreKeys, title: &'static str, help: &'static str, shape: &'static str) -> Vec<Field> {
+    vec![
+        num(keys.size, title, 0.0, 0.0, 60.0).help(help).link(readme::BORES),
+        choice(keys.shape, "Bore shape", shape, &BORE_SHAPES).help("The shaft's section. The pictures show what the bore's size measures"),
+        num(keys.flat, "Across the flat (mm, 0 = auto)", 0.0, 0.0, 60.0)
+            .help("A D shaft from its flat to the far side, or a double D between its flats, in mm. Auto: 0.5 off a D (5 mm: 4.5), 0.7 of a double D")
+            .when(When::OneOf(keys.shape, &["d", "double_d"])),
+    ]
+}
+
+/// The bore a form's fields ask for, `default` being its size at this scale when left at 0, with
+/// `clearance` added.
+pub(crate) fn bore_of(p: &Params, keys: BoreKeys, default: f64, clearance: f64) -> Bore {
+    let shape = shape_of(p.choice(keys.shape));
+    let size = if p.num(keys.size) > 0.0 { p.num(keys.size) } else { default };
+    let flat = if matches!(shape, Shape::D | Shape::DoubleD) { p.num(keys.flat) } else { 0.0 };
+    Bore { shape, size, flat, clearance }
+}
+
+pub(crate) fn shape_of(key: &str) -> Shape {
+    match key {
+        "d" => Shape::D,
+        "double_d" => Shape::DoubleD,
+        "hex" => Shape::Hex,
+        "square" => Shape::Square,
+        "keyway" => Shape::Keyway,
+        _ => Shape::Round,
+    }
+}
+
+pub(crate) fn shape_key(shape: Shape) -> &'static str {
+    match shape {
+        Shape::Round => "round",
+        Shape::D => "d",
+        Shape::DoubleD => "double_d",
+        Shape::Hex => "hex",
+        Shape::Square => "square",
+        Shape::Keyway => "keyway",
+    }
+}
+
+/// Refuses a D's or a double D's flat that is not on the shaft, naming `field`.
+pub(crate) fn check_flat(bore: &Bore, field: &'static str) -> Result<(), Failure> {
+    if matches!(bore.shape, Shape::D | Shape::DoubleD) && bore.flat > 0.0 {
+        let least = if bore.shape == Shape::D { 0.5 * bore.size } else { 0.2 * bore.size };
+        if !(bore.flat > least && bore.flat < bore.size) {
+            return Err(Failure::Input(field, format!("is {} mm; a {} mm shaft's flat lies between {least:.2} and {} mm across", bore.flat, bore.size, bore.size)));
+        }
+    }
+    Ok(())
+}
+
+/// What an extrusion does to the part being built.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Op {
+    /// Makes the part's body.
+    New,
+    Join,
+    Cut,
+}
+
+impl Op {
+    fn word(self) -> &'static str {
+        match self {
+            Op::New => "new",
+            Op::Join => "join",
+            Op::Cut => "cut",
+        }
+    }
+}
+
+/// The part `name` being built gets `pieces`, drawn on `plane`, extruded `distance` along the
+/// plane's normal: its body, or joined to it, or cut from it. `extra` adds to the command (a
+/// direction, a taper, a start offset). The sketch is `<name> <what> profile`, the feature `<name>
+/// <what>`. Nothing for no pieces.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn extrude(run: &mut Run, name: &str, what: &str, plane: Plane, pieces: &[Piece], distance: f64, op: Op, extra: Value) -> Result<(), Failure> {
+    if pieces.is_empty() {
+        return Ok(());
+    }
+    let feature = format!("{name} {what}");
+    let sketch = run.sketch(&Sketch::of(format!("{feature} profile"), plane, pieces))?;
+    let mut args = json!({"sketch": sketch, "distance": round(distance), "operation": op.word(), "name": feature});
+    if op == Op::New {
+        args["body_name"] = json!(name);
+    } else {
+        args["targets"] = json!([run.body()]);
+    }
+    if let (Some(a), Value::Object(e)) = (args.as_object_mut(), extra) {
+        a.extend(e);
+    }
+    run.feature("solid.extrude", args)?;
+    Ok(())
+}
+
+/// The part `name` being built gets the half-section `section`, (r, z) points of a closed polygon
+/// drawn on the plane through its axis, revolved about the axis: its body, or joined, or cut.
+pub(crate) fn revolve(run: &mut Run, name: &str, what: &str, section: &[P], op: Op) -> Result<(), Failure> {
+    revolve_pieces(run, name, what, &[polygon(&tidy(section))], op)
+}
+
+/// [`revolve`] for a section of arcs and lines.
+pub(crate) fn revolve_pieces(run: &mut Run, name: &str, what: &str, pieces: &[Piece], op: Op) -> Result<(), Failure> {
+    let feature = format!("{name} {what}");
+    let sketch = run.sketch(&Sketch::of(format!("{feature} profile"), Plane::Axial, pieces))?;
+    let mut args = json!({"sketch": sketch, "axis": "y", "operation": op.word(), "name": feature});
+    if op == Op::New {
+        args["body_name"] = json!(name);
+    } else {
+        args["targets"] = json!([run.body()]);
+    }
+    run.feature("solid.revolve", args)?;
+    Ok(())
+}
+
+/// Adds `notes` to a reply's `warnings`, once each.
+pub(crate) fn warn(out: &mut Value, notes: &[String]) {
+    let mut all: Vec<Value> = out.get("warnings").and_then(Value::as_array).cloned().unwrap_or_default();
+    for note in notes {
+        if !all.iter().any(|w| w.as_str() == Some(note.as_str())) {
+            all.push(json!(note));
+        }
+    }
+    if !all.is_empty() {
+        out["warnings"] = json!(all);
+    }
+}
+
+/// Micrometre precision keeps the commands short.
+pub(crate) fn round(x: f64) -> f64 {
+    // `+ 0.0` turns -0.0 into 0.0.
+    (x * 1e6).round() / 1e6 + 0.0
+}
+
+/// A length in a name or a reply: `5.5`, `6`.
+pub(crate) fn short(x: f64) -> String {
+    format!("{}", (x * 100.0).round() / 100.0)
+}
+
+/// Each point with its coordinates rounded to a micrometre, as the sketch keeps them.
+pub(crate) fn tidy(pts: &[P]) -> Vec<P> {
+    pts.iter().map(|p| [round(p[0]), round(p[1])]).collect()
+}
+
+/// Pieces moved by `m`.
+pub(crate) fn moved(pieces: &[Piece], m: Move) -> Outline {
+    omicore::outline::moved(pieces, m)
+}
+
+/// A rectangle from `a` to `b`, closed.
+pub(crate) fn rect(a: P, b: P) -> Piece {
+    polygon(&tidy(&[[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]]))
+}
+
+/// A circle about `c`.
+pub(crate) fn circle(c: P, r: f64) -> Piece {
+    Piece::Circle { c: [round(c[0]), round(c[1])], r: round(r) }
+}
+
+/// A teardrop hole of radius `r` about `c` whose point is towards `up` (a unit vector of the
+/// sketch), pointed under 5 mm across and truncated above, its top stretched by half a layer.
+pub(crate) fn teardrop_at(r: f64, c: P, up: P, layer: f64) -> Outline {
+    let tip = if 2.0 * r < 5.0 { omicore::kit::Tip::Pointed } else { omicore::kit::Tip::Truncated };
+    let turn = up[1].atan2(up[0]) - std::f64::consts::FRAC_PI_2;
+    moved(&omicore::kit::teardrop(r, tip, layer / 2.0), Move::at(turn, c))
+}
+
+/// The screw lengths sold, mm.
+pub(crate) const SCREW_LENGTHS: [f64; 16] = [3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 25.0, 30.0, 35.0, 40.0, 50.0];
+
+/// The shortest screw sold at least `need` long (the longest when none is).
+pub(crate) fn screw_length(need: f64) -> f64 {
+    SCREW_LENGTHS.into_iter().find(|l| *l >= need - 1e-9).unwrap_or(50.0)
+}
+
+/// A size given at 1/10, at this scale: `tenth` rounded to `step`, at least `min`; a size typed is
+/// used as it is.
+pub(crate) fn scaled(p: &Params, key: &str, ctx: &Ctx, tenth: f64, min: f64, step: f64) -> f64 {
+    let given = p.num(key);
+    if given > 0.0 {
+        given
+    } else {
+        ctx.scale.size(tenth, min, step)
+    }
+}
+
+/// The far side of the largest length a field takes.
+pub(crate) const MAX_LENGTH: f64 = FAR;

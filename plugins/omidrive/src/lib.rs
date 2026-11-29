@@ -1,0 +1,63 @@
+//! OmiDrive, a SolidCraft plugin: the driveline of a printed RC model or robot. Shafts, universal
+//! joints, couplings, bearings and adaptors, each part a component of its own that prints without
+//! supports in the orientation it marks, joined so that SolidCraft's motion turns and slides it.
+//!
+//! The forms, components, fits and support-free rules come from [`omicore`]; OmiDrive adds:
+//!
+//! - [`cardan`]: the universal joint's motion: its output angle and speed at a bend, and the
+//!   largest bend its parts clear.
+//! - [`entries`]: the commands, `shaft`, `ujoint`, `coupling`, `bearing` and `adaptor`.
+
+pub use omicore::{bore, grid, hardware, kit, manifest, model, outline, schema, settings, shaft, sketch, Failure, Host};
+
+pub mod cardan;
+pub mod entries;
+
+/// The host commands the plugin may call: the manifest's `runtime.commands`.
+pub const COMMANDS: [&str; 17] = [
+    "body.print_face",
+    "browser.visibility",
+    "component.activate",
+    "component.create",
+    "component.list",
+    "document.inspect",
+    "joint.as_built",
+    "joint.gear",
+    "occurrence.copy",
+    "occurrence.move",
+    "parameters.list",
+    "plugin.preview",
+    "shaft_spline.insert",
+    "solid.extrude",
+    "solid.pattern.circular",
+    "solid.revolve",
+    "timeline.add",
+];
+
+pub const DESCRIPTION: &str = "The driveline of a printed RC model or robot, each part a component that prints without supports: shafts of seven profiles and telescoping pairs, universal joints, couplings, bearings and adaptors, joined so they turn.";
+
+/// What `plugin.json` says about OmiDrive itself.
+pub const META: manifest::Meta = manifest::Meta {
+    id: "omidrive",
+    name: "OmiDrive",
+    version: env!("CARGO_PKG_VERSION"),
+    description: DESCRIPTION,
+    min_host_version: "0.51.0",
+    updates: "omigamedev/omidrive",
+    group_icon,
+};
+
+/// The ribbon button of the plugin's one group of entries.
+fn group_icon(_: &str) -> &'static str {
+    "icons/drive.svg"
+}
+
+/// `plugin.json`, written from the entries' declarations.
+pub fn plugin_json() -> String {
+    manifest::manifest(&META, &entries::all(), &COMMANDS, false)
+}
+
+omicore::command_plugin!(crate::entries::execute);
+
+#[cfg(test)]
+mod tests;

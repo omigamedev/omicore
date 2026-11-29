@@ -102,6 +102,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "omidrive"
+version = "0.51.0"
+dependencies = [
+ "omicore",
+ "serde_json",
+ "wit-bindgen",
+]
+
+[[package]]
 name = "omigears"
 version = "0.51.0"
 dependencies = [
