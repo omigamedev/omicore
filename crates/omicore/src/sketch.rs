@@ -130,8 +130,10 @@ impl Sketch {
         s
     }
 
-    /// The index of the point at `p`, made when none is there yet.
+    /// The index of the point at `p`, made when none is there yet. Panics on a coordinate that is
+    /// not a finite number: it would cast to the origin, or to the grid's end, and draw there.
     fn point(&mut self, p: P) -> usize {
+        assert!(p[0].is_finite() && p[1].is_finite(), "the sketch `{}` has a point that is not a number: {p:?}", self.name);
         let key = ((p[0] * GRID).round() as i64, (p[1] * GRID).round() as i64);
         if let Some(&i) = self.index.get(&key) {
             return i;
@@ -210,15 +212,17 @@ impl Sketch {
                     }
                 }
             }
-            Piece::Arc { c, a, b } => {
-                let (c, a, b) = (self.point(*c), self.point(*a), self.point(*b));
-                if a != b {
-                    self.true_arc(c, a, b);
-                    let id = self.id(2);
-                    self.curves.push(json!({"id": id, "type": "arc", "c": c, "a": a, "b": b, "construction": false, "fixed": true}));
-                }
+            Piece::Arc { c: centre, a: from, b: to } => {
+                let (c, a, b) = (self.point(*centre), self.point(*from), self.point(*to));
+                // Ends on one point of the grid: `outline` reads such an arc as a whole circle, and
+                // a sketch has no arc that is one, so neither is drawn without a word.
+                assert!(a != b, "the sketch `{}` has an arc about {centre:?} that ends where it starts, at {from:?}: a whole circle is a Circle, and an arc of no length is left out of the outline", self.name);
+                self.true_arc(c, a, b);
+                let id = self.id(2);
+                self.curves.push(json!({"id": id, "type": "arc", "c": c, "a": a, "b": b, "construction": false, "fixed": true}));
             }
             Piece::Circle { c, r } => {
+                assert!(r.is_finite(), "the sketch `{}` has a circle about {c:?} whose radius is not a number: {r}", self.name);
                 let c = self.point(*c);
                 let id = self.id(3);
                 self.curves.push(json!({"id": id, "type": "circle", "c": c, "r": (r * GRID).round() / GRID, "construction": false, "fixed": true}));
@@ -375,13 +379,27 @@ mod tests {
         let mut s = Sketch::new("Path", Plane::Axial);
         s.named_line("axis", [0.0, 0.0], [0.0, 10.0]);
         s.add(&Piece::Fit(vec![[1.0, 1.0], [2.0, 2.0]]));
-        s.add(&arc(5.0, 0.3, 0.3));
         s.add(&polygon(&[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]));
         let f = s.feature(0);
         let curves = f["sketch"]["curves"].as_array().unwrap();
         assert_eq!(curves[0]["id"], json!("axis"));
         assert_eq!(curves[1]["type"], json!("line"), "a curve through two points is a line");
-        assert_eq!(curves.len(), 5, "an arc with no length is left out");
+        assert_eq!(curves.len(), 5);
         assert_eq!(s.curves(), 5);
+    }
+
+    /// An arc that ends on the grid point it starts at: `outline` reads it as a whole circle,
+    /// which a sketch's arc is not, so it is refused rather than drawn as nothing.
+    #[test]
+    #[should_panic(expected = "the sketch `Path` has an arc about [0.0, 0.0] that ends where it starts")]
+    fn an_arc_that_ends_where_it_starts_is_refused() {
+        Sketch::new("Path", Plane::Axial).add(&arc(5.0, 0.3, 0.3));
+    }
+
+    /// A point worked out as not a number would cast to the origin and be drawn there.
+    #[test]
+    #[should_panic(expected = "the sketch `Plate profile` has a point that is not a number: [NaN, 2.0]")]
+    fn a_point_that_is_not_a_number_is_refused() {
+        Sketch::new("Plate profile", Plane::Across(0.0)).add(&Piece::Line(vec![[1.0, 2.0], [(-1.0f64).sqrt(), 2.0]]));
     }
 }
