@@ -19,7 +19,7 @@ use crate::grid::Grid;
 use crate::hardware::Size;
 use crate::model::{Place, Run};
 use crate::outline::{polygon, Piece, P};
-use crate::parts::{circle, hull, pilot, rect};
+use crate::parts::{circle, hull, pilot};
 use crate::schema::{choice, flag, num, opt, Entry, Opt, Params, When};
 use crate::servo::{self, Servo, Spline};
 use crate::sketch::Plane;
@@ -270,12 +270,10 @@ pub(super) fn build_servo(run: &mut Run, s: &Servo) -> Result<usize, Failure> {
     let [l, w] = s.body;
     let x0 = -s.output[0] - l / 2.0;
     run.feature("solid.cylinder", json!({"diameter": round(0.45 * w), "height": round(s.output[1] - s.height), "base": [0.0, 0.0, round(s.height)], "axis": "Z", "operation": "new", "name": format!("{name} output"), "body_name": name}))?;
-    let body = run.body();
     let case = polygon(&[[x0, -w / 2.0], [x0 + l, -w / 2.0], [x0 + l, w / 2.0], [x0, w / 2.0]]);
     extrude(run, &name, "case", Hand::DRAWN, Plane::Across(0.0), &[case], 0.0, s.height, Op::Join, json!({}))?;
     let ears = polygon(&[[-s.output[0] - s.ear_span / 2.0, -w / 2.0], [-s.output[0] + s.ear_span / 2.0, -w / 2.0], [-s.output[0] + s.ear_span / 2.0, w / 2.0], [-s.output[0] - s.ear_span / 2.0, w / 2.0]]);
     extrude(run, &name, "ears", Hand::DRAWN, Plane::Across(s.ear_height), &[ears], 0.0, s.ear_thickness, Op::Join, json!({}))?;
-    let _ = body;
     Ok(index)
 }
 
@@ -309,7 +307,6 @@ pub(super) fn build_saver(run: &mut Run, ctx: &Ctx, s: &Saver, arms: &[f64], pin
     }
     if !arms.is_empty() {
         // Arms from the ring out to the ball seats, as used: printed upside down, so y turns over.
-        let reach = arms.iter().fold(0.0f64, |m, x| m.max(x.abs()));
         let bar = |i: f64| {
             let mut o = Vec::new();
             for &x in arms {
@@ -317,7 +314,6 @@ pub(super) fn build_saver(run: &mut Run, ctx: &Ctx, s: &Saver, arms: &[f64], pin
             }
             o
         };
-        let _ = reach;
         slab(run, &name, "arms", hand, &bar, t, ctx.bed_chamfer(), Op::Join)?;
         let seat = pilot(ball.thread(), pr.hole_comp);
         extrude(run, &name, "seats", hand, Plane::Across(-0.5), &arms.iter().map(|&x| circle([x, 0.0], seat / 2.0)).collect::<Vec<_>>(), 0.0, t + 1.0, Op::Cut, json!({}))?;
@@ -580,8 +576,7 @@ fn build_bellcranks(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> 
             run.fixed_on(drag.ends[1], drag.ends[0]);
         }
         ball_on(&mut run, drag.ends[0], studs[3], bell, in_l);
-        for (k, part) in drag.rod.iter().chain(drag.rings.iter()).enumerate() {
-            let _ = k;
+        for part in drag.rod.iter().chain(drag.rings.iter()) {
             run.fixed_on(*part, drag.ends[0]);
         }
         let tie_parts_l: Vec<usize> = tie_l.rod.iter().chain(tie_l.rings.iter()).copied().collect();
@@ -673,7 +668,3 @@ pub fn stud_place(at: V3, rise: f64) -> Place {
     Place::shift([round(at[0]), round(at[1]), round(at[2] - rise)])
 }
 
-#[allow(dead_code)]
-fn unused(_: Plane, _: &[Piece]) -> Piece {
-    rect([0.0, 0.0], [1.0, 1.0])
-}

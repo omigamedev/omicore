@@ -9,7 +9,7 @@ use super::knuckle::{self, Knuckle};
 use super::steering::{describe, link_between, saver_description, Plan};
 use super::{deg, extrude, mm, note, slab, Ctx, Hand, Op};
 use crate::ackermann::Drive;
-use crate::geometry::{add, round, sub, V3};
+use crate::geometry::{add, round, sub};
 use crate::gear::Rack;
 use crate::grid::Grid;
 use crate::model::{Place, Run};
@@ -304,7 +304,6 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> Result<
     }
     let notes = vec!["the linkage is solved in plan view: caster tilts the arms' paths a little, which the joints show when the pinion is driven".to_string()];
     note(&mut out, "notes", &notes);
-    let _: V3 = [0.0; 3];
     Ok(out)
 }
 

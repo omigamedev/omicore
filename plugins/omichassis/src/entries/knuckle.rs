@@ -13,15 +13,15 @@
 //! inboard face, +Z out towards the wheel; X along the car (rearward on a left knuckle), Y up the
 //! kingpin. A right knuckle is the left one mirrored.
 
-use super::arm::{build_pin, flanged, Pin};
+use super::arm::{build_pin, Pin};
 use super::balljoint::{ball_of, build_ball, stud_stem, Ball};
-use super::{declare, deg, extrude, joints_field, mm, note, readme, revolve, sized, slab, Ctx, Hand, Op};
+use super::{declare, deg, extrude, joints_field, mm, note, readme, sized, slab, Ctx, Hand, Op};
 use crate::geometry::{add, cross, round, scale, sub, unit, Axis, Corner, V3};
 use crate::hardware::{Bearing, Size, BEARINGS};
 use crate::kit::{teardrop, Tip};
 use crate::model::{Place, Run};
-use crate::outline::{moved, polygon, Move, Piece};
-use crate::parts::{arch, circle, hull, pilot, rect, PIN_FLAT};
+use crate::outline::{moved, polygon, Move};
+use crate::parts::{arch, circle, hull, pilot, PIN_FLAT};
 use crate::schema::{choice, num, opt, Entry, Field, Opt, Params, When};
 use crate::sketch::Plane;
 use crate::wheel::{Hex, HEXES};
@@ -885,10 +885,6 @@ pub fn describe(out: &mut Value, k: &Knuckle, built: &Built, _ctx: &Ctx) {
         notes.push(format!("the scrub radius is {} mm: KPI or a positive rim offset brings it in", mm(c.scrub())));
     }
     note(out, "notes", &notes);
-    let _ = flanged;
-    let _ = rect;
-    let _ = revolve;
-    let _ = Piece::Line(Vec::new());
 }
 
 #[cfg(test)]
