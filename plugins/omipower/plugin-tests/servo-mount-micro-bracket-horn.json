@@ -7,6 +7,14 @@
     "horn": "printed"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Servo bracket micro",
+          "Servo horn 21T"
+        ]
+      }
+    },
     "model": {
       "body_count": 3,
       "total": {

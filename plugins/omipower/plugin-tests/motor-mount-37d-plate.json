@@ -5,6 +5,13 @@
     "motor": "37d"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Motor plate 37D"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

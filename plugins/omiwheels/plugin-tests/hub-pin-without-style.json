@@ -1,0 +1,28 @@
+{
+  "entry": "hub",
+  "description": "A 3 mm pin given without the style, which is pinned unless set otherwise: kept, a 3.35 mm slot",
+  "params": {
+    "pin_diameter": 3
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "pin_slot_mm": {
+          "width": 3.35,
+          "depth": 3.2
+        },
+        "print_faces": [
+          "Hex hub 12 x 6",
+          "Hub pin 3 x 10"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 596.7359
+      }
+    },
+    "tolerance": 0.001
+  }
+}

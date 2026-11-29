@@ -3,6 +3,14 @@
   "description": "Defaults: a 2.2 in buggy tire, staggered diamond blocks, hollow with a printed insert",
   "params": {},
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Tire 85 x 35",
+          "Tire insert 85 x 35"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

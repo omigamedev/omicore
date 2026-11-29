@@ -7,6 +7,13 @@
     "straps": 3
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Battery tray NiMH stick"
+        ]
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {

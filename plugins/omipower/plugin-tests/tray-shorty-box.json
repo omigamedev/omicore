@@ -7,6 +7,14 @@
     "lead_notch": "side"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Battery box 2S shorty",
+          "Battery lid 2S shorty"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

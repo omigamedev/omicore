@@ -5,6 +5,13 @@
     "style": "clamp"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Clamping hub 12 x 6"
+        ]
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {

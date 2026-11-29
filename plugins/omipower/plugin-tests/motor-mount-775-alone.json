@@ -8,6 +8,13 @@
     "thickness": 5
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Motor bracket 775"
+        ]
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {

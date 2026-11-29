@@ -20,6 +20,11 @@ is measured as plugin test measures it: the number of bodies and their total vol
 that asks, each body's name, volume and bounding box. That becomes what plugin test expects, to
 0.1 %. A case that expects an error is written as it is, without running.
 
+write's `faces`, a function from a case's reply to the bodies it should have laid on a print face
+(OmiWheels: its `bodies`), makes every case expect its reply's `print_faces` too: the run stops
+when SolidCraft laid any other, and from then on a face SolidCraft refuses (the part keeps none and
+the reply warns) fails the case.
+
 Every run is a headless `solidcraft-cli run` with a scratch plugins folder (--plugins-dir) made for
 these tests and removed after them: the plugins the user installed are never used or changed.
 
@@ -194,13 +199,15 @@ class PluginTests:
         shutil.copyfile(saved, kept)
         return True
 
-    def write(self, designs, cases, only=()):
+    def write(self, designs, cases, only=(), faces=None):
         """Writes the designs ({file: steps}) and the cases (Case, or tuples in its order) into the
         tests folder, or only the cases named in `only`, and the designs they start from that are
         not there yet. Writing them all first removes every case file, so a case left out of the
         list goes too. A case whose entry fails is reported and not written; one that leaves a
-        feature failing, or a reply without the values it expects, stops the run. Closes when
-        done."""
+        feature failing, or a reply without the values it expects, stops the run. With `faces` (a
+        function from a reply to the bodies it should have laid on a print face), every case run
+        expects its reply's `print_faces` as well, and one whose reply lays others stops the run.
+        Closes when done."""
         try:
             self.tests.mkdir(parents=True, exist_ok=True)
             if not only:
@@ -232,11 +239,17 @@ class PluginTests:
                     if measured["failing"]:
                         raise AssertionError(f"{c.name}: features fail: {measured['failing']}")
                     expect = {}
-                    if c.reply:
-                        for key, value in c.reply.items():
+                    reply = dict(c.reply or {})
+                    if faces:
+                        wanted, laid = faces(measured["reply"]), measured["reply"].get("print_faces", [])
+                        if sorted(laid) != sorted(wanted):
+                            raise AssertionError(f"{c.name}: SolidCraft laid {laid} on print faces, not {wanted}; warnings: {measured['reply'].get('warnings')}")
+                        reply.setdefault("print_faces", laid)
+                    if reply:
+                        for key, value in reply.items():
                             if measured["reply"].get(key) != value:
                                 raise AssertionError(f"{c.name}: the reply's {key} is {measured['reply'].get(key)!r}, not {value!r}")
-                        expect["reply"] = {"result": c.reply}
+                        expect["reply"] = {"result": reply}
                     expect["model"] = model(measured, c.boxes)
                     expect["tolerance"] = 0.001
                     case["expect"] = expect

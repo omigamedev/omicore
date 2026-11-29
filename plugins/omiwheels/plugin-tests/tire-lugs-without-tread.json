@@ -1,0 +1,25 @@
+{
+  "entry": "tire",
+  "description": "Lugs 3 mm tall given without the tread, which is blocks unless set otherwise: kept",
+  "params": {
+    "lug_height": 3
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "lug_height_mm": 3.0,
+        "print_faces": [
+          "Tire 85 x 35",
+          "Tire insert 85 x 35"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 80095.46
+      }
+    },
+    "tolerance": 0.001
+  }
+}
