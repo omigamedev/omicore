@@ -1,0 +1,38 @@
+{
+  "entry": "laser",
+  "description": "Every test piece, side by side: the kerf comb, the fit ladder's slots and tabs, the hole gauge, a finger-joint pair and the engraving grid, each scoring its own numbers",
+  "params": {
+    "mode": "pieces"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "pieces": [
+          "Kerf comb",
+          "Fit ladder slots",
+          "Fit ladder tabs",
+          "Hole gauge",
+          "Finger joint A",
+          "Finger joint B",
+          "Engrave grid"
+        ],
+        "print_faces": [
+          "Kerf comb",
+          "Fit ladder slots",
+          "Fit ladder tabs",
+          "Hole gauge",
+          "Finger joint A",
+          "Finger joint B",
+          "Engrave grid"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 17,
+      "total": {
+        "volume_mm3": 71712.02
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "entry": "plate",
+  "description": "A gasket with no face picked is refused",
+  "params": {
+    "kind": "gasket"
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

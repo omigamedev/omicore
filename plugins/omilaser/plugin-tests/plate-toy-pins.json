@@ -1,0 +1,26 @@
+{
+  "entry": "plate",
+  "description": "A plate 10 x 6 on the 8 mm toy grid, holes for printed pins: the grid's hole and the printer's snug fit",
+  "params": {
+    "grid": "toy",
+    "holes": "pins",
+    "columns": 10,
+    "rows": 6
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Grid plate 10 x 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 8209.059
+      }
+    },
+    "tolerance": 0.001
+  }
+}

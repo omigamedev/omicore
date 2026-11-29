@@ -1,0 +1,205 @@
+{
+  "entry": "laser",
+  "description": "The kerf comb alone, cut as drawn: its ten strips are bodies of their own",
+  "params": {
+    "mode": "pieces",
+    "piece": "kerf"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "pieces": [
+          "Kerf comb"
+        ],
+        "print_faces": [
+          "Kerf comb"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 11,
+      "total": {
+        "volume_mm3": 8559.434
+      },
+      "bodies": [
+        {
+          "name": "Kerf comb",
+          "volume_mm3": 292.53,
+          "bbox": {
+            "min": [
+              -4.95,
+              6.05,
+              0.0
+            ],
+            "max": [
+              -0.05,
+              25.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Kerf comb (1)",
+          "volume_mm3": 292.53,
+          "bbox": {
+            "min": [
+              0.05,
+              6.05,
+              0.0
+            ],
+            "max": [
+              4.95,
+              25.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Kerf comb (2)",
+          "volume_mm3": 292.53,
+          "bbox": {
+            "min": [
+              5.05,
+              6.05,
+              0.0
+            ],
+            "max": [
+              9.95,
+              25.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Kerf comb (3)",
+          "volume_mm3": 292.53,
+          "bbox": {
+            "min": [
+              10.05,
+              6.05,
+              0.0
+            ],
+            "max": [
+              14.95,
+              25.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Kerf comb (4)",
+          "volume_mm3": 889.1643,
+          "bbox": {
+            "min": [
+              15.05,
+              6.05,
+              0.0
+            ],
+            "max": [
+              29.95,
+              25.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Kerf comb (5)",
+          "volume_mm3": 292.53,
+          "bbox": {
+            "min": [
+              -29.95,
+              6.05,
+              0.0
+            ],
+            "max": [
+              -25.05,
+              25.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Kerf comb (6)",
+          "volume_mm3": 292.53,
+          "bbox": {
+            "min": [
+              -24.95,
+              6.05,
+              0.0
+            ],
+            "max": [
+              -20.05,
+              25.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Kerf comb (7)",
+          "volume_mm3": 292.53,
+          "bbox": {
+            "min": [
+              -19.95,
+              6.05,
+              0.0
+            ],
+            "max": [
+              -15.05,
+              25.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Kerf comb (8)",
+          "volume_mm3": 292.53,
+          "bbox": {
+            "min": [
+              -14.95,
+              6.05,
+              0.0
+            ],
+            "max": [
+              -10.05,
+              25.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Kerf comb (9)",
+          "volume_mm3": 292.53,
+          "bbox": {
+            "min": [
+              -9.95,
+              6.05,
+              0.0
+            ],
+            "max": [
+              -5.05,
+              25.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Kerf comb (10)",
+          "volume_mm3": 5037.5,
+          "bbox": {
+            "min": [
+              -38.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              38.0,
+              38.0,
+              3.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

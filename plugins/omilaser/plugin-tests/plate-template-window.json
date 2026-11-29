@@ -1,0 +1,33 @@
+{
+  "entry": "plate",
+  "description": "The body seen from above, a frame round it with its outline as the window, to trace inside",
+  "params": {
+    "kind": "template",
+    "source": [
+      {
+        "type": "body",
+        "name": "Shell"
+      }
+    ],
+    "view": "top",
+    "trace": "window",
+    "margin": 10
+  },
+  "design": "shell.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Shell trim template"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 159278.0
+      }
+    },
+    "tolerance": 0.001
+  }
+}
