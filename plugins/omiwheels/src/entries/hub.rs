@@ -151,7 +151,7 @@ fn foot_point(af: f64, mouth: f64, ce: f64) -> Option<(P, f64)> {
 /// screw, the washer's inside and outside diameters, and what it is sold as. ISO 7089 is the normal
 /// series (DIN 125), ISO 7093-1 the large (DIN 9021); fender (penny) washers follow no standard,
 /// and these are their usual sizes.
-const WASHERS: [(Size, f64, f64, &str); 9] = [
+pub const WASHERS: [(Size, f64, f64, &str); 9] = [
     (Size::M2, 2.2, 5.0, "ISO 7089"),
     (Size::M4, 4.3, 9.0, "ISO 7089"),
     (Size::M4, 4.3, 12.0, "ISO 7093"),
