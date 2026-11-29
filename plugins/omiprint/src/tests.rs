@@ -1203,6 +1203,83 @@ fn a_print_face_that_is_lost_says_so() {
     assert_eq!(out["bodies"][0]["standing"], json!("+Z: its print face is lost (the -z side of Box1 on `Plate` no longer exists)"));
 }
 
+/// The fake, counting the calls a run makes as SolidCraft 0.51.2 counts them against its 256:
+/// commands, lines for the Messages panel and progress reports; and `inspect.measure` counting
+/// `corners` for each body named there, as SolidCraft counts a body's vertices.
+struct Counting {
+    fake: Fake,
+    calls: usize,
+    corners: Vec<(&'static str, f64)>,
+}
+
+impl Host for Counting {
+    fn run(&mut self, command: &str, args: Value) -> Result<Value, Failure> {
+        self.calls += 1;
+        let mut reply = self.fake.run(command, args)?;
+        if command == "inspect.measure" {
+            for b in reply["bodies"].as_array_mut().into_iter().flatten() {
+                if let Some((_, v)) = self.corners.iter().find(|(name, _)| b["name"] == *name) {
+                    b["vertices"] = json!(v);
+                }
+            }
+        }
+        Ok(reply)
+    }
+    fn progress(&mut self, fraction: f32, message: &str) {
+        self.calls += 1;
+        self.fake.progress(fraction, message);
+    }
+    fn cancelled(&mut self) -> bool {
+        self.fake.cancelled()
+    }
+    fn open_form(&mut self, entry: &str, params: &Value) -> Result<(), Failure> {
+        self.fake.open_form(entry, params)
+    }
+    fn log(&mut self, level: omicore::Level, message: &str) {
+        self.calls += 1;
+        self.fake.log(level, message);
+    }
+}
+
+#[test]
+fn a_body_too_detailed_to_check_is_said_so_and_the_others_are_checked() {
+    // The shelf has more corners than SolidCraft hands a plugin in a mesh: it is never asked for,
+    // and the run goes on to check the plate.
+    let mut h = plate();
+    let (p, t) = upright(&SHELF, 10.0);
+    h.add_mesh("Shelf", 0, p, t, vec![]);
+    let mut host = Counting { fake: h, calls: 0, corners: vec![("Shelf", 9000.0)] };
+    let out = entries::execute(&mut host, "print-check", &json!({})).unwrap();
+    let bodies = out["bodies"].as_array().unwrap();
+    assert_eq!((bodies[0]["body"].clone(), bodies[0]["status"].clone()), (json!("Plate"), json!("prints without support")));
+    assert_eq!((bodies[1]["body"].clone(), bodies[1]["status"].clone()), (json!("Shelf"), json!("not checked")), "{out}");
+    assert!(bodies[1]["why"].as_str().unwrap().contains("too detailed"), "{out}");
+    assert_eq!((out["passed"].clone(), out["checked"].clone()), (json!(false), json!(1)));
+    assert!(host.fake.args("model.mesh").iter().all(|a| a["body"] != "Shelf"), "{:?}", host.fake.args("model.mesh"));
+}
+
+#[test]
+fn twenty_four_bodies_with_many_errors_stay_within_a_runs_host_calls() {
+    // Each body a bar with eight blocks floating over it: eight islands, eight errors each. A line
+    // for every error of every body would be more host calls than a run has.
+    let mut h = Fake::default();
+    for k in 0..24 {
+        let x = 100.0 * f64::from(k);
+        let mut parts = vec![mesh::cuboid([x, 0.0, 0.0], [x + 90.0, 10.0, 5.0])];
+        parts.extend((0..8).map(|i| mesh::cuboid([x + 10.0 * f64::from(i), 0.0, 10.0], [x + 10.0 * f64::from(i) + 5.0, 10.0, 15.0])));
+        let comb = mesh::join(&parts);
+        h.add_mesh(&format!("Comb {}", k + 1), 0, comb.p, comb.t, vec![]);
+    }
+    let mut host = Counting { fake: h, calls: 0, corners: Vec::new() };
+    let out = entries::execute(&mut host, "print-check", &json!({})).unwrap();
+    assert_eq!(out["checked"], json!(24));
+    assert!(out["bodies"].as_array().unwrap().iter().all(|b| b["errors"] == json!(8)), "{out}");
+    assert!(host.calls <= 256, "{} host calls; a run has 256", host.calls);
+    // Every body has its line in the Messages panel.
+    let lines: Vec<&String> = host.fake.messages.iter().map(|(_, m)| m).collect();
+    assert!((1..=24).all(|k| lines.iter().any(|m| m.starts_with(&format!("Comb {k}: needs support")))), "{lines:?}");
+}
+
 #[test]
 fn a_bodys_print_face_sets_the_way_it_stands() {
     let mut h = plate();

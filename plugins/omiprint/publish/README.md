@@ -182,6 +182,14 @@ The limits come from the printer profile, and the form can override each one.
 
 How it looks:
 
+- **The mesh.** SolidCraft hands a plugin a body's mesh of 16384 triangles at most, and refuses a
+  request for more, which ends the run. So the check asks only for meshes that fit: each body at a
+  two-thousandth of its size (0.02 to 0.5 mm) where that fits, a body of flat faces at once, any
+  other coarse first, then finer as each mesh's count says the next fits with room to spare. A body
+  checked on a coarser mesh than that says so in the reply's warnings, with the chord it was read at
+  (`chord_mm`); one too detailed to mesh at all (more than 8192 corners) is not checked, and says
+  so. To keep within a run's 256 host calls, a run of many bodies reads each in fewer steps, and the
+  Messages panel gets a line for each body and the errors of the worst, 48 lines in all.
 - **The face pass** reads the body's mesh, as SolidCraft tessellates it, and flags every triangle
   that faces down past the limit, off the bed. Flagged triangles that touch are one region.
 - **Each region is classified.** A flat one is a bridge if chords across it end on edges held from
