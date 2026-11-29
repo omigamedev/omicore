@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))  # the workspace's tools/
-from plugin_tests import PluginTests, cmd  # noqa: E402
+from plugin_tests import PluginTests, cmd, options  # noqa: E402
 
 omiprint = PluginTests("omiprint")
 run = omiprint.entry
@@ -45,6 +45,25 @@ TOP_AT = lambda x, y: face([x, y, 16], TOP)  # noqa: E731
 BED_AT = lambda x, y: face([x, y, 0], BOTTOM)  # noqa: E731
 WALL_AT = lambda x, z: face([x, 0, z], FRONT)  # noqa: E731
 
+# A component's placement turned a quarter about Z and moved (100, 50, 0), as occurrence.move takes
+# it: the component's X runs along the world's +Y, its Y along -X. And the same 60 mm further along X.
+TURNED = [0, -1, 0, 100, 1, 0, 0, 50, 0, 0, 1, 0]
+TURNED_FAR = [0, -1, 0, 160, 1, 0, 0, 50, 0, 0, 1, 0]
+
+
+def turned_twice(name, length, width, height):
+    """A box drawn about its own origin in a component of its own, placed twice, turned: TURNED,
+    then a copy at TURNED_FAR (its body `<name> (<name>:2)`)."""
+    return [
+        cmd("component.create", name=name, grounded=False),
+        cmd("solid.box", length=length, width=width, height=height, corner=[0, 0, 0], name=f"{name} box", body_name=name),
+        cmd("component.activate", component="root"),
+        cmd("occurrence.move", occurrence=2, to_matrix=TURNED),
+        cmd("occurrence.copy", component=1),
+        cmd("occurrence.move", occurrence=4, to_matrix=TURNED_FAR),
+    ]
+
+
 # The test pieces' bodies, each marked to print on its bottom.
 PIECES = ["Hole ladder 2-10 mm +0.2", "Press-fit ladder 5 mm -0.15 to +0.15", "Overhang fan 35-75 deg", "Bridge ladder 5-20 mm", "Gap card 0.15-0.5 mm card"] + [
     f"Gap card 0.15-0.5 mm coin {g}" for g in ("0.15", "0.2", "0.25", "0.3", "0.35", "0.4", "0.5")]
@@ -59,6 +78,16 @@ fixtures = {
     "plate.sc": [PLATE],
     # The same plate marked to print standing on its front face (-Y).
     "plate-on-its-side.sc": [PLATE, cmd("body.print_face", body="Plate", point=[45, 0, 8])],
+    # A slab 90 x 60 x 16 extruded 90 mm along +X from a sketch on YZ, marked to print on its start
+    # cap, its -X end: SolidCraft names that face `F2:cap:low:<key>` for its print face, and
+    # `F2:start` among the slab's faces.
+    "slab-on-its-end.sc": [
+        cmd("sketch.create", plane="YZ", name="Slab profile"),
+        cmd("sketch.line", points=[[0, 0], [60, 0], [60, 16], [0, 16]], closed=True),
+        cmd("sketch.finish"),
+        cmd("solid.extrude", sketch="Slab profile", distance=90, name="Slab", body_name="Slab"),
+        cmd("body.print_face", body="Slab", point=[0, 30, 8]),
+    ],
     # A bracket drawn about its own origin in a component placed 100 along X and 50 along Y.
     "bracket.sc": [
         cmd("component.create", name="Bracket", grounded=False),
@@ -66,6 +95,12 @@ fixtures = {
         cmd("component.activate", component="root"),
         cmd("occurrence.move", occurrence=2, to_matrix=[1, 0, 0, 100, 0, 1, 0, 50, 0, 0, 1, 0]),
     ],
+    # The bracket 40 x 20 x 10 in a component turned a quarter about Z, placed twice: its bodies lie
+    # from (80, 50, 0) to (100, 90, 10), and 60 mm further along X.
+    "bracket-turned.sc": turned_twice("Bracket", 40, 20, 10),
+    # A rail 400 x 30 x 20 in a component turned so, placed twice: its bodies run along Y from
+    # (70, 50, 0) and from (130, 50, 0).
+    "rail-turned.sc": turned_twice("Rail", 400, 30, 20),
     # The bracket with sketches of the user's own: an outline beside it in its component, and one
     # in the design.
     "bracket-sketched.sc": [
@@ -112,6 +147,13 @@ fixtures = {
         cmd("solid.box", length=400, width=60, height=40, corner=[0, 0, 0], name="Beam", body_name="Beam"),
         cmd("solid.box", length=1, width=80, height=60, corner=[120, -10, -10], name="Marker", body_name="Marker"),
     ],
+    # The beam, and a sketch of the user's own on XY whose one line runs across it 150 mm along.
+    "beam-sketched.sc": [
+        cmd("solid.box", length=400, width=60, height=40, corner=[0, 0, 0], name="Beam", body_name="Beam"),
+        cmd("sketch.create", plane="XY", name="Cut line"),
+        cmd("sketch.line", points=[[150, -20], [150, 80]]),
+        cmd("sketch.finish"),
+    ],
     # A chassis plate 320 x 120 x 5 with a row of nine M4 mounting holes.
     "chassis.sc": [cmd("solid.box", length=320, width=120, height=5, corner=[0, 0, 0], name="Chassis", body_name="Chassis")] + [
         cmd("solid.cylinder", diameter=4.2, height=10, base=[20 + 35 * k, 60, -1], name=f"Mount {k + 1}", operation="cut", targets=["Chassis"]) for k in range(9)],
@@ -131,11 +173,14 @@ USER_SKETCH = ("fastener-user-sketch", "fastener", "The nut trap in a bracket wh
                None, None)
 
 
-def check_sketches(case, user, only):
+def check_sketches(case, user, args):
     """Which sketches show after a run, which SolidCraft's plugin test does not look at: `case`
     runs once more as it is written, from the steps of its design, and the user's sketches named in
-    `user` must show after it, while every sketch its entry drew stays hidden."""
+    `user` must show after it, while every sketch its entry drew stays hidden. `args` is the
+    command line, read as write() reads it: with no case named (`--into` alone too), every check
+    runs."""
     name, entry, _, params, design, *_ = case
+    only, _ = options(args)
     if only and name not in only:
         return
     *_, inspected = omiprint.run(fixtures[design] + [run(entry, params), cmd("document.inspect", measure=False, timeline=False, bodies=False)])
@@ -148,6 +193,12 @@ def check_sketches(case, user, only):
 
 
 check_sketches(USER_SKETCH, ["Bracket outline", "Design outline"], sys.argv[1:])
+
+# The beam cut along the line of the user's sketch, picked as SolidCraft's form sends a sketch's
+# curve (#60): the sketch by its feature id (the beam's box is 1, the sketch 2), the line by its id.
+SKETCH_LINE = ("split-sketch-line", "split", "The beam cut along a straight line of a sketch of the user's own, across it 150 mm along: the plane through the line along the sketch's normal; joined by dowels, whose sketches hide themselves behind their holes while the user's sketch still shows (checked as the case is written)", {"body": body("Beam"), "mode": "planes", "cuts": [{"type": "external_sketch_curve", "sketch": 2, "id": "l1"}]}, "beam-sketched.sc",
+               {"passed": True, **faces("Beam A1", "Beam A2", f"Beam {PIN}")}, None, True)
+check_sketches(SKETCH_LINE, ["Cut line"], sys.argv[1:])
 
 # (file, entry, description, params, design, expected reply values, expected error, boxes)
 cases = [
@@ -180,8 +231,12 @@ cases = [
      {"passed": True, "checked": 1}, None),
     ("print-check-test-pieces", "print-check", "The printer's test pieces all print without support: what the fan, the ladder and the card measure is theirs to measure", {}, "test-pieces.sc",
      {"passed": True, "checked": 12}, None),
+    ("print-check-extruded", "print-check", "An extruded slab marked to print on its start cap is checked standing on that end, +X up, 90 mm tall: its print face found by the cap's plane, as SolidCraft names it otherwise among the slab's faces", {}, "slab-on-its-end.sc",
+     {"passed": True, "bodies": [{"body": "Slab", "up": [1.0, 0.0, 0.0], "standing": "its print face F2:start", "height_mm": 90.0}]}, None),
+    ("print-check-turned", "print-check", "The bracket's second placement, in a component turned a quarter about Z: its mesh read in the component and placed in the world, it prints without support", {"bodies": body("Bracket (Bracket:2)")}, "bracket-turned.sc",
+     {"passed": True, "checked": 1}, None),
     ("print-check-sampler", "print-check", "The support-free sampler, each shape of omicore's kit in one block, prints without support: the check finds no problem at all, not even a warning (#9)", {}, "sampler.sc",
-     {"passed": True, "checked": 1, "bodies": [{"body": SAMPLER, "status": "prints without support", "errors": 0, "warnings": 0, "problems": []}]}, None),
+     {"passed": True, "checked": 1, "bodies": [{"body": SAMPLER, "standing": "its print face F4:start", "status": "prints without support", "errors": 0, "warnings": 0, "problems": []}]}, None),
     ("split", "split", "Defaults: a beam 400 mm long cut once to fit the bed, joined by two printed dowels; each piece stands on its cut face, the pins lie on a flat", {"body": body("Beam")}, "beam.sc",
      {"passed": True, "fit_bed": True, **faces("Beam A1", "Beam A2", f"Beam {PIN}")}, None, True),
     ("split-steel", "split", "The beam joined by two pressed 4 mm steel dowels", {"body": body("Beam"), "joint": "steel"}, "beam.sc",
@@ -196,6 +251,7 @@ cases = [
      {"passed": True, **faces("Beam A1", "Beam A2")}, None, True),
     ("split-planes", "split", "The beam cut along a face picked on a marker standing across it, 120 mm along", {"body": body("Beam"), "mode": "planes", "joint": "glue", "cuts": [face([120, 30, 20], LEFT, "Marker")]}, "beam-marked.sc",
      {"passed": True, **faces("Beam A1", "Beam A2")}, None, True),
+    SKETCH_LINE,
     ("split-jigsaw", "split", "A chassis plate 320 x 120 x 5 cut to fit the bed with a jigsaw edge, its tabs clear of the mounting holes; both pieces print flat", {"body": body("Chassis"), "joint": "jigsaw"}, "chassis.sc",
      {"passed": True, "fit_bed": True, **faces("Chassis A1", "Chassis A2")}, None, True),
     ("split-lap", "split", "The chassis plate halved over a lap and screwed through it with M3 screws", {"body": body("Chassis"), "joint": "lap"}, "chassis.sc",
@@ -204,6 +260,8 @@ cases = [
      {"passed": True, "fit_bed": True}, None),
     ("split-component", "split", "A rail 400 mm long in a component placed away from the origin: cut from a copy in the design, the rail hidden", {"body": body("Rail")}, "rail.sc",
      {"passed": True, **faces("Rail A1", "Rail A2", f"Rail {PIN}")}, None),
+    ("split-turned", "split", "The rail's second placement, in a component turned a quarter about Z: cut across from a copy in the design, the pieces named after the rail", {"body": body("Rail (Rail:2)")}, "rail-turned.sc",
+     {"passed": True, **faces("Rail A1", "Rail A2", f"Rail {PIN}")}, None, True),
     ("split-fits", "split", "A plate that fits the bed is refused: nothing to split", {"body": body("Plate")}, "plate.sc", None, "invalid_input"),
     ("split-refused", "split", "A jigsaw edge on a beam, which is no plate, is refused before anything changes", {"body": body("Beam"), "joint": "jigsaw"}, "beam.sc", None, "invalid_input"),
     ("fastener", "fastener", "Defaults: an M3 clearance hole through the plate's top, its mouth bevelled and its foot chamfered on the bed", {"faces": [TOP_AT(20, 20)]}, "plate.sc",
@@ -240,8 +298,14 @@ cases = [
      None, None),
     ("fastener-print-face", "fastener", "The plate marked to print on its front: a hole in its top lies in a wall then, and is a teardrop", {"faces": [TOP_AT(45, 30)]}, "plate-on-its-side.sc",
      None, None),
+    ("fastener-extruded", "fastener", "The extruded slab marked to print on its -X end: its top is a wall as it prints, so the hole in it is a teardrop, its tip towards +X", {"faces": [face([45, 30, 16], TOP, "Slab")]}, "slab-on-its-end.sc",
+     {"picks": [{"facing": "side", "print_up": [1.0, 0.0, 0.0], "print_up_from": "its print face"}]}, None),
     ("fastener-component", "fastener", "An M3 nut trap in the top of a bracket placed in the design: built in the bracket's component", {"type": "nut", "faces": [face([110, 60, 10], TOP, "Bracket")]}, "bracket.sc",
      None, None),
+    ("fastener-turned", "fastener", "A row of three M3 clearance holes 10 mm apart along the bracket turned a quarter about Z: drilled in its component, so both its placements get them", {"pattern": "grid", "columns": 1, "rows": 3, "pitch_y": 10, "faces": [face([90, 70, 10], TOP, "Bracket")]}, "bracket-turned.sc",
+     {"holes": 3}, None, True),
+    ("fastener-turned-circle", "fastener", "Four M3 x 5.7 insert pockets round a 6 mm circle on the turned bracket's second placement, in the world where it is", {"type": "insert", "pattern": "circle", "count": 4, "radius": 6, "faces": [face([150, 70, 10], TOP, "Bracket (Bracket:2)")]}, "bracket-turned.sc",
+     {"holes": 4}, None, True),
     USER_SKETCH,
     ("fastener-refused", "fastener", "A printed thread lying in a wall is refused before anything changes", {"type": "tapped", "faces": [WALL_AT(20, 8)]}, "plate.sc", None, "invalid_input"),
     ("fastener-off-the-face", "fastener", "A grid that runs off the picked face is refused", {"pattern": "grid", "columns": 6, "pitch_x": 20, "faces": [TOP_AT(45, 30)]}, "plate.sc", None, "invalid_input"),

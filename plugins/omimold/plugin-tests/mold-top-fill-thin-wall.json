@@ -1,0 +1,82 @@
+{
+  "entry": "mold",
+  "description": "Filled from the top with a 3 mm wall: the pour cup stops a millimetre over the cavity, 2 mm deep, not 5 through the roof",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Steering arm"
+      }
+    ],
+    "fill": "top",
+    "wall": 3
+  },
+  "design": "steering-arm.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Steering arm mold top",
+          "Steering arm mold bottom"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 46959.12
+      },
+      "bodies": [
+        {
+          "name": "Steering arm",
+          "volume_mm3": 2790.154,
+          "bbox": {
+            "min": [
+              -7.0,
+              -7.0,
+              0.0
+            ],
+            "max": [
+              40.5,
+              7.0,
+              10.0
+            ]
+          }
+        },
+        {
+          "name": "Steering arm mold top",
+          "volume_mm3": 27980.78,
+          "bbox": {
+            "min": [
+              -20.4984,
+              -20.4983,
+              2.75
+            ],
+            "max": [
+              53.9868,
+              20.4959,
+              13.0
+            ]
+          }
+        },
+        {
+          "name": "Steering arm mold bottom",
+          "volume_mm3": 16188.18,
+          "bbox": {
+            "min": [
+              -20.4984,
+              -20.4983,
+              -3.0
+            ],
+            "max": [
+              53.9868,
+              20.4959,
+              4.85
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

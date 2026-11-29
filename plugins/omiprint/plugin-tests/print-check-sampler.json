@@ -11,6 +11,7 @@
         "bodies": [
           {
             "body": "Support-free sampler M3",
+            "standing": "its print face F4:start",
             "status": "prints without support",
             "errors": 0,
             "warnings": 0,
@@ -23,7 +24,25 @@
       "body_count": 1,
       "total": {
         "volume_mm3": 15951.04
-      }
+      },
+      "bodies": [
+        {
+          "name": "Support-free sampler M3",
+          "volume_mm3": 15951.04,
+          "bbox": {
+            "min": [
+              -46.0,
+              -8.0,
+              0.0
+            ],
+            "max": [
+              46.0,
+              8.0,
+              12.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

@@ -272,13 +272,113 @@ fn a_mold_filled_from_the_top_vents_its_high_points_and_takes_a_rim_key() {
     let (h, out) = built("mold", on_part(json!({"fill": "top", "key": "rim", "clamp": "clamps"})));
     assert_eq!(out["sprue"]["fill"], json!("top"));
     assert_eq!(out["keys"]["kind"], json!("rim"));
-    // The sprue goes in through the top piece, with a vent at each high point it does not reach.
-    let openings = radii(&h, "Part mold top openings sketch");
-    assert_eq!(openings.iter().filter(|r| (*r - 5.0).abs() < 1e-9).count(), 1, "{openings:?}");
-    assert_eq!(openings.iter().filter(|r| (*r - 0.75).abs() < 1e-9).count() as u64, out["vents"]["count"].as_u64().unwrap(), "{openings:?}");
+    // The sprue goes in through the top piece, with a vent at each high point it does not reach:
+    // the block has one, its top, which the sprue takes.
+    assert_eq!(radii(&h, "Part mold top sprue sketch"), [5.0]);
+    assert_eq!(out["vents"]["count"], json!(0));
+    assert!(!feature_names(&h).iter().any(|n| n.contains("vents")));
     assert!(h.args("solid.cone").iter().any(|c| c["name"] == json!("Part mold top pour cup")));
     // Clamped, not screwed: no screw holes.
     assert!(!feature_names(&h).iter().any(|n| n.ends_with("screw holes")));
+}
+
+/// A part of two posts, 10 x 10 and 20 and 12 tall, 10 apart: a closed mesh of two boxes.
+fn two_posts() -> Fake {
+    let mut h = Fake::default();
+    let (mut positions, mut triangles) = (Vec::new(), Vec::new());
+    for (x, top) in [(0.0, 20.0), (20.0, 12.0)] {
+        let p = |i: usize, j: usize, k: usize| [x + 10.0 * i as f64, 10.0 * j as f64, top * k as f64];
+        let shift = positions.len() as u32;
+        positions.extend([p(0, 0, 0), p(1, 0, 0), p(1, 1, 0), p(0, 1, 0), p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1)]);
+        let quads = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [2, 3, 7, 6], [1, 2, 6, 5], [0, 4, 7, 3]];
+        triangles.extend(quads.iter().flat_map(|q| [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]).map(|t: [u32; 3]| t.map(|k| k + shift)));
+    }
+    h.add_mesh("Part", 0, positions, triangles, Vec::new());
+    h
+}
+
+#[test]
+fn a_sprue_and_vents_from_the_top_stop_at_their_high_points() {
+    // Pulled along Z, parted at 6.25: filled from the top, the sprue (Ø10, as wide as the taller
+    // post) drops into its top, the vent into the shorter one's, each 0.5 into it; neither goes
+    // through the top piece down to the parting, beside the posts.
+    let mut h = two_posts();
+    let out = run(&mut h, "mold", on_part(json!({"fill": "top", "pull": "z", "clamp": "clamps"}))).unwrap();
+    assert_eq!(out["parting_mm"], json!(6.25));
+    let depth = |name: &str| {
+        let e = h.args("solid.extrude").into_iter().find(|e| e["name"] == json!(name)).unwrap_or_else(|| panic!("no {name} in {:?}", feature_names(&h)));
+        assert!(e.get("through_all").is_none() && e["direction"] == json!("negative"), "{e}");
+        e["distance"].as_f64().unwrap()
+    };
+    // The top piece stands 6 over the taller post: its top at 26.
+    assert_eq!(depth("Part mold top sprue"), 26.0 - 19.5);
+    assert_eq!(depth("Part mold top vents"), 26.0 - 11.5);
+    assert_eq!(radii(&h, "Part mold top vents sketch"), [0.75]);
+    // Filled from the bottom, the sprue runs down beside the cavity, through the top piece, which
+    // stands 40 over the bottom for the sprue's head; each post has a vent, as deep as its top.
+    let mut h = two_posts();
+    run(&mut h, "mold", on_part(json!({"pull": "z", "clamp": "clamps"}))).unwrap();
+    assert_eq!(radii(&h, "Part mold top openings sketch"), [5.0]);
+    let e = h.args("solid.extrude").into_iter().find(|e| e["name"] == json!("Part mold top openings")).unwrap();
+    assert_eq!(e["through_all"], json!(true));
+    assert_eq!(depth_of(&h, "Part mold top vents"), 40.0 - 11.5);
+    assert_eq!(depth_of(&h, "Part mold top vents 2"), 40.0 - 19.5);
+}
+
+#[test]
+fn a_sprue_across_the_split_is_cut_in_both_pieces_it_crosses() {
+    // A pyramid on a 40 x 30 base, its apex at (20.5, 15, 20), filled from the top in four pieces:
+    // the split is at u = 20, half a millimetre beside the apex the sprue drops into, so the sprue
+    // (Ø10) and its cup reach into both top pieces, and so does a vent (Ø1.5) at the apex.
+    let pyramid = |h: &mut Fake| {
+        let positions = vec![[0.0, 0.0, 0.0], [40.0, 0.0, 0.0], [40.0, 30.0, 0.0], [0.0, 30.0, 0.0], [20.5, 15.0, 20.0]];
+        let triangles = vec![[0, 2, 1], [0, 3, 2], [0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]];
+        h.add_mesh("Part", 0, positions, triangles, Vec::new());
+    };
+    let mut h = Fake::default();
+    pyramid(&mut h);
+    let out = run(&mut h, "mold", on_part(json!({"pieces": "4", "fill": "top", "pull": "z", "clamp": "clamps"}))).unwrap();
+    assert_eq!(out["pieces"], json!(["Part mold top left", "Part mold top right", "Part mold bottom left", "Part mold bottom right"]));
+    let names = feature_names(&h);
+    for side in ["left", "right"] {
+        for cut in ["sprue", "pour cup"] {
+            let want = format!("Part mold top {side} {cut}");
+            assert!(names.contains(&want), "no {want} in {names:?}");
+        }
+    }
+    // Filled from the bottom, the apex's vent is cut in both.
+    let mut h = Fake::default();
+    pyramid(&mut h);
+    run(&mut h, "mold", on_part(json!({"pieces": "4", "pull": "z", "clamp": "clamps"}))).unwrap();
+    for side in ["left", "right"] {
+        assert_eq!(radii(&h, &format!("Part mold top {side} vents sketch")), [0.75], "{side}");
+    }
+}
+
+#[test]
+fn a_rim_key_is_cut_through_where_the_bottom_sprue_crosses_it() {
+    // Round the 40 x 30 x 20 part with a 6 mm wall and an 8 mm flange, the rim's ridge stands 1.7
+    // to 4.3 mm out from the cavity on the bottom's parting face, 0.91 tall; the sprue (Ø10) stands
+    // 7 out in front, its mouth reaching to 2 out: the ridge runs right across it. The sprue is cut
+    // from over the ridge, through it, down to the runner at the part's bottom.
+    let (h, out) = built("mold", on_part(json!({"key": "rim", "clamp": "clamps"})));
+    let parting = out["parting_mm"].as_f64().unwrap();
+    let Some(omicore::outline::Piece::Circle { c, r }) = h.sketch("Part mold bottom sprue sketch").and_then(|s| s.into_iter().next()) else { panic!("no sprue") };
+    assert!((c[1] + 7.0).abs() < 1e-6 && r == 5.0 && c[1] + r > -4.3, "{c:?} {r}");
+    let sketch = h.sketches().into_iter().find(|s| s["name"] == json!("Part mold bottom sprue sketch")).unwrap();
+    let from = sketch["plane"]["plane"]["origin"][2].as_f64().unwrap();
+    assert!((from - (parting + 0.91 + 0.5)).abs() < 1e-6, "{from} over the parting at {parting}");
+    assert!((depth_of(&h, "Part mold bottom sprue") - from).abs() < 1e-6);
+    // With cone keys, which keep off the sprue, it starts at the parting face.
+    let (h, out) = built("mold", on_part(json!({"clamp": "clamps"})));
+    let sketch = h.sketches().into_iter().find(|s| s["name"] == json!("Part mold bottom sprue sketch")).unwrap();
+    assert_eq!(sketch["plane"]["plane"]["origin"][2], out["parting_mm"]);
+}
+
+/// How far the extrusion called `name` reaches.
+fn depth_of(h: &Fake, name: &str) -> f64 {
+    let e = h.args("solid.extrude").into_iter().find(|e| e["name"] == json!(name)).unwrap_or_else(|| panic!("no {name} in {:?}", feature_names(h)));
+    e["distance"].as_f64().unwrap_or_else(|| panic!("{name} has no distance: {e}"))
 }
 
 #[test]
@@ -309,10 +409,11 @@ fn a_mold_refuses_what_it_cannot_make_before_it_builds() {
 fn a_mold_box_holds_silicone_round_the_master_and_says_how_much() {
     let (h, out) = built("mold-box", on_part(json!({})));
     assert_eq!(out["style"], json!("cut"));
-    // 13 mm of silicone round the 40 x 30 x 20 master's sides, over its top and under it.
-    assert_eq!(out["box_inside_mm"], json!([66.0, 56.0, 46.0]));
+    // 13 mm of silicone round the 40 x 30 x 20 master's sides (and the frame's sliding fit, 0.275
+    // each side), over its top and under it.
+    assert_eq!(out["box_inside_mm"], json!([66.55, 56.55, 46.0]));
     let silicone = out["silicone_volume_cm3"].as_f64().unwrap();
-    let boxed = 66.0 * 56.0 * 46.0 - 40.0 * 30.0 * 20.0;
+    let boxed = 66.55 * 56.55 * 46.0 - 40.0 * 30.0 * 20.0;
     // Less the sprue post's and pins' room, no more than a few cm³.
     assert!(silicone < boxed / 1000.0 && silicone > boxed / 1000.0 - 5.0, "{silicone} of {}", boxed / 1000.0);
     assert!(out["mix"].is_object(), "{}", out["mix"]);
@@ -323,6 +424,67 @@ fn a_mold_box_holds_silicone_round_the_master_and_says_how_much() {
     let (h, one) = built("mold-box", on_part(json!({"style": "one", "walls": "laser", "wall_t": 3})));
     assert_eq!(one["style"], json!("one-part"));
     assert!(h.args("solid.finger_joint").len() >= 3, "{:?}", h.names());
+}
+
+/// The box of each closed run of lines the sketch called `name` draws: (x0, y0, x1, y1), the
+/// smallest first. The fake reads each line of a run as a piece of its own; a run is the lines
+/// that meet end to end.
+fn boxes(h: &Fake, name: &str) -> Vec<[f64; 4]> {
+    let mut lines: Vec<[[f64; 2]; 2]> = h
+        .sketch(name)
+        .unwrap_or_else(|| panic!("no sketch `{name}`"))
+        .into_iter()
+        .filter_map(|piece| match piece {
+            omicore::outline::Piece::Line(pts) if pts.len() == 2 => Some([pts[0], pts[1]]),
+            _ => None,
+        })
+        .collect();
+    let same = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-9;
+    let mut out: Vec<[f64; 4]> = Vec::new();
+    while let Some(first) = lines.pop() {
+        let mut run = vec![first];
+        while let Some(i) = lines.iter().position(|l| same(l[0], run.last().unwrap()[1]) || same(l[1], run.last().unwrap()[1])) {
+            let l = lines.remove(i);
+            run.push(if same(l[0], run.last().unwrap()[1]) { l } else { [l[1], l[0]] });
+        }
+        out.push(run.iter().flatten().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]));
+    }
+    out.sort_by(|a, b| ((a[2] - a[0]) * (a[3] - a[1])).total_cmp(&((b[2] - b[0]) * (b[3] - b[1]))));
+    out
+}
+
+#[test]
+fn the_silicone_fills_the_frame_it_is_poured_in() {
+    // The frame stands 13 mm and a sliding fit's room (0.2 + 0.35 on the diameter) from the 40 x 30
+    // x 20 master each side: its inside is the box the silicone fills, the one the reply gives and
+    // the one modelled.
+    let (h, out) = built("mold-box", on_part(json!({})));
+    let inside = boxes(&h, "Part mold box walls frame sketch")[0];
+    let (x, y) = (inside[2] - inside[0], inside[3] - inside[1]);
+    assert!((x - 66.55).abs() < 1e-6 && (y - 56.55).abs() < 1e-6, "{inside:?}");
+    assert_eq!(out["box_inside_mm"], json!([66.55, 56.55, 46.0]));
+    assert_eq!(boxes(&h, "Part silicone sketch"), vec![inside]);
+    // The box less the master and the sprue post it hangs on, Ø8 and 13 tall.
+    let silicone = x * y * 46.0 - 40.0 * 30.0 * 20.0 - std::f64::consts::PI * 16.0 * 13.0;
+    let replied = out["silicone_volume_cm3"].as_f64().unwrap();
+    assert!((replied - silicone / 1000.0).abs() < 0.006, "{replied} cm³, not {}", silicone / 1000.0);
+    // The parting block slides into the frame: the silicone asked for round the master.
+    let (h, _) = built("mold-box", on_part(json!({"style": "two"})));
+    let block = boxes(&h, "Part parting block block sketch")[0];
+    assert!((block[2] - block[0] - 66.0).abs() < 1e-6 && (block[3] - block[1] - 56.0).abs() < 1e-6, "{block:?}");
+}
+
+#[test]
+fn a_parting_block_holds_the_master_with_the_snug_fit() {
+    // The printed master in a printed pocket: the hole compensation and the snug fit, 0.2 + 0.15 on
+    // the diameter, so 0.175 all round.
+    let (h, out) = built("mold-box", on_part(json!({"style": "two"})));
+    let pocket = h.args("solid.combine").into_iter().find(|c| c["name"] == json!("Part parting block master")).cloned().unwrap();
+    assert_eq!((&pocket["tools"], &pocket["offset"]), (&json!(["Part"]), &json!(0.175)), "{pocket}");
+    assert_eq!(out["parting_block"]["pocket_clearance_mm"], json!(0.18));
+    assert_eq!(out["parting_mm"], json!(10.0));
+    // The silicone is poured against the master itself.
+    assert!(h.args("solid.combine").iter().filter(|c| c["name"] != json!("Part parting block master")).all(|c| c.get("offset").is_none()));
 }
 
 #[test]
@@ -343,6 +505,67 @@ fn a_ring_mold_casts_a_tire_drawn_from_its_sizes() {
     let out = run(&mut h, "ring-mold", json!({"source": "numbers", "split": "3", "layout": "open"})).unwrap();
     assert_eq!(out["split"], json!("3 sectors"));
     assert_eq!(texts(&out["print_faces"]).len(), out["pieces"].as_array().unwrap().len());
+}
+
+/// A body revolved about Z from its section (radius, height), as a closed mesh, 64 steps round.
+fn add_revolved(h: &mut Fake, name: &str, section: &[[f64; 2]]) -> f64 {
+    let m = crate::geom::revolved(section, 64);
+    let volume = m.volume();
+    h.add_mesh(name, 0, m.positions, m.triangles.iter().map(|t| t.map(|i| i as u32)).collect(), Vec::new());
+    volume
+}
+
+#[test]
+fn a_ring_mold_pours_the_tire_and_all_it_fills() {
+    // A tire with a hollow inside, 28 to 40 across and 2 to 28 up, which the casting fills out to
+    // its tread: it casts as the solid ring 28 to 42 across, 30 tall.
+    let section = [[28.0, 0.0], [42.0, 0.0], [42.0, 30.0], [28.0, 30.0], [28.0, 28.0], [40.0, 28.0], [40.0, 2.0], [28.0, 2.0]];
+    let mut h = Fake::default();
+    let tire = add_revolved(&mut h, "Tire", &section);
+    let out = run(&mut h, "ring-mold", json!({"part": body("Tire")})).unwrap();
+    let hollow = std::f64::consts::PI * (40.0f64.powi(2) - 28.0f64.powi(2)) * 26.0;
+    let cast = out["cast_volume_cm3"].as_f64().unwrap() * 1000.0;
+    assert!((cast - (tire + hollow)).abs() < 10.0, "{cast} mm³, not {} + {hollow}", tire);
+    // Cast onto a rim that fits its inside, a plain tube casts as itself: the fill from the hub
+    // out to the tire is the rim's room.
+    let mut h = Fake::default();
+    let tube = add_revolved(&mut h, "Tire", &[[28.0, 0.0], [42.5, 0.0], [42.5, 35.0], [28.0, 35.0]]);
+    add_revolved(&mut h, "Rim", &[[6.0, 0.0], [28.0, 0.0], [28.0, 35.0], [6.0, 35.0]]);
+    let out = run(&mut h, "ring-mold", json!({"part": body("Tire"), "core": "rim", "rim": body("Rim")})).unwrap();
+    let cast = out["cast_volume_cm3"].as_f64().unwrap() * 1000.0;
+    assert!((cast - tube).abs() < 10.0, "{cast} mm³, not {tube}");
+}
+
+#[test]
+fn a_ring_mold_checks_its_tire_against_each_pieces_pull() {
+    // The grooves of the tire by numbers face against the base's and the lid's pull at the equator:
+    // a rubber stretches out of them, with a warning; a rigid casting is refused, the split that
+    // frees it named; split into sectors, nothing catches.
+    let mut h = Fake::default();
+    let out = run(&mut h, "ring-mold", json!({"source": "numbers"})).unwrap();
+    let u = &out["undercut_mm2"];
+    assert!(u["base"].as_f64().unwrap() > 1000.0 && u["lid"].as_f64().unwrap() > 1000.0 && u["sectors"] == json!(0.0), "{u}");
+    assert!(texts(&out["warnings"]).iter().any(|w| w.starts_with("the tire faces against the pull of the base")), "{}", out["warnings"]);
+    assert_eq!(refused("ring-mold", json!({"source": "numbers", "material": "smoothcast300"})), "split");
+    let mut h = Fake::default();
+    let out = run(&mut h, "ring-mold", json!({"source": "numbers", "material": "smoothcast300", "split": "3"})).unwrap();
+    assert_eq!(out["undercut_mm2"], json!({"base": 0.0, "sectors": 0.0, "lid": 0.0}));
+}
+
+#[test]
+fn a_narrow_tires_core_is_held_by_pins_that_fit_it() {
+    // A tire 5 wide: one hole through its core, Ø4 + 0.35 for the Ø4 pins, which stand 2 up from the
+    // base and 2 down from the lid, a millimetre apart.
+    let mut h = Fake::default();
+    run(&mut h, "ring-mold", json!({"source": "numbers", "diameter": 30, "width": 5, "bore": 16, "shoulder": 1, "grooves": 0})).unwrap();
+    let names = feature_names(&h);
+    assert!(!names.iter().any(|n| n.ends_with("pin hole end") || n.ends_with("top pin hole")), "{names:?}");
+    let hole = h.args("solid.extrude").into_iter().find(|e| e["name"] == json!("Cast tire 30 x 5 ring mold core pin hole")).cloned().unwrap();
+    assert_eq!(hole["through_all"], json!(true), "{hole}");
+    assert_eq!(radii(&h, "Cast tire 30 x 5 ring mold core pin holes sketch"), [2.175]);
+    for piece in ["base", "lid"] {
+        assert_eq!(depth_of(&h, &format!("Cast tire 30 x 5 ring mold {piece} pin")), 2.0, "{piece}");
+    }
 }
 
 #[test]
@@ -398,6 +621,27 @@ fn a_check_of_the_pieces_finds_an_unvented_trap_and_a_thin_wall() {
     assert!(pieces.iter().all(|p| p["overhang_mm2"] == json!(0.0)), "{pieces:?}");
     // Neither has a print face: a note each.
     assert_eq!(whats.iter().filter(|w| w.ends_with("has no print face")).count(), 2, "{whats:?}");
+}
+
+#[test]
+fn a_high_point_under_the_parting_is_a_closed_trap_to_the_mold_and_the_check() {
+    // The two posts parted 8 mm over their widest run, at 14.25: the shorter one's top, at 12,
+    // is a pocket the bottom piece closes over, not a high point at the parting line.
+    let params = on_part(json!({"pull": "z", "parting": "offset", "parting_offset": 8.0, "clamp": "clamps"}));
+    let mut h = two_posts();
+    let out = run(&mut h, "mold", params.clone()).unwrap();
+    assert_eq!(out["parting_mm"], json!(14.25));
+    let warnings = texts(&out["warnings"]);
+    assert!(warnings.iter().any(|w| w.starts_with("1 high point(s) lie below the parting, at (26.7, 3.3, 12.0): ")), "{warnings:?}");
+    assert!(!warnings.iter().any(|w| w.contains("at the parting line")), "{warnings:?}");
+    assert_eq!(out["vents"]["closed_below_parting"].as_array().map(Vec::len), Some(1));
+    // The check finds it too: a warning, as nothing says yet whether a vent was drilled.
+    let mut h = two_posts();
+    let out = run(&mut h, "mold-check", params).unwrap();
+    let below: Vec<&Value> = out["findings"].as_array().unwrap().iter().filter(|f| f["what"].as_str().unwrap().starts_with("air trap below the parting")).collect();
+    assert_eq!(below.len(), 1, "{}", out["findings"]);
+    assert_eq!((&below[0]["severity"], &below[0]["value"]), (&json!("warning"), &json!("12.0 mm up the pull, 2.2 under the parting")));
+    assert!((below[0]["at"][2].as_f64().unwrap() - 12.0).abs() < 1e-9);
 }
 
 #[test]

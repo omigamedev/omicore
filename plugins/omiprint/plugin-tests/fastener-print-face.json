@@ -21,7 +21,25 @@
       "body_count": 1,
       "total": {
         "volume_mm3": 86221.14
-      }
+      },
+      "bodies": [
+        {
+          "name": "Plate",
+          "volume_mm3": 86221.14,
+          "bbox": {
+            "min": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              90.0,
+              60.0,
+              16.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

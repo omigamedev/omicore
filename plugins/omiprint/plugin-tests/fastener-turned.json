@@ -1,0 +1,71 @@
+{
+  "entry": "fastener",
+  "description": "A row of three M3 clearance holes 10 mm apart along the bracket turned a quarter about Z: drilled in its component, so both its placements get them",
+  "params": {
+    "pattern": "grid",
+    "columns": 1,
+    "rows": 3,
+    "pitch_y": 10,
+    "faces": [
+      {
+        "type": "face",
+        "body": "Bracket",
+        "index": 0,
+        "point": [
+          90,
+          70,
+          10
+        ]
+      }
+    ]
+  },
+  "design": "bracket-turned.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "holes": 3
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 15380.22
+      },
+      "bodies": [
+        {
+          "name": "Bracket",
+          "volume_mm3": 7690.11,
+          "bbox": {
+            "min": [
+              80.0,
+              50.0,
+              0.0
+            ],
+            "max": [
+              100.0,
+              90.0,
+              10.0
+            ]
+          }
+        },
+        {
+          "name": "Bracket (Bracket:2)",
+          "volume_mm3": 7690.11,
+          "bbox": {
+            "min": [
+              140.0,
+              50.0,
+              0.0
+            ],
+            "max": [
+              160.0,
+              90.0,
+              10.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

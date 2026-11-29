@@ -12,6 +12,7 @@
   },
   "design": "beam.sc",
   "expect": {
-    "error": "invalid_input"
+    "error": "invalid_input",
+    "message": "a jigsaw edge is for plates printed flat, up to 25 mm thick: `Beam` is no plate; use dowels"
   }
 }
