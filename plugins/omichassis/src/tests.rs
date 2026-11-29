@@ -979,6 +979,19 @@ fn steering_refuses_what_the_servo_or_the_car_cannot_take() {
     assert_eq!(refused("steering", json!({"mechanism": "rack", "arm": 40, "kingpins": 400, "lock": 45})), "arm");
 }
 
+#[test]
+fn a_link_too_long_for_a_ball_joint_is_refused_under_the_kingpins() {
+    // 400 mm between the kingpins and 15 mm arms leave a drag link of 400 − 7 × 15 = 295 mm, past
+    // the 250 a ball joint's link may be: refused under the steering's own field.
+    assert_eq!(refused("steering", json!({"kingpins": 400})), "kingpins");
+    let mut h = Fake::default();
+    let Err(Failure::Input(_, why)) = build(&mut h, "steering", json!({"kingpins": 400})) else { panic!() };
+    assert!(why.contains("drag link 295 mm long") && why.contains("250"), "{why}");
+    // Longer arms shorten it enough.
+    let (_, out) = built("steering", json!({"kingpins": 400, "arm": 22}));
+    assert!(num(&out["linkage"]["drag_link_mm"]) <= 250.0, "{}", out["linkage"]);
+}
+
 /// A point or a direction the fake was given.
 fn vec3(v: &Value) -> [f64; 3] {
     [num(&v[0]), num(&v[1]), num(&v[2])]

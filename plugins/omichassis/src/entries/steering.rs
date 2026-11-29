@@ -20,7 +20,7 @@ use crate::hardware::Size;
 use crate::model::{Place, Run};
 use crate::outline::{polygon, Piece, P};
 use crate::parts::{circle, hull, pilot};
-use crate::schema::{choice, flag, num, opt, Entry, Opt, Params, When};
+use crate::schema::{choice, flag, num, opt, Entry, Opt, Params, Ty, When};
 use crate::servo::{self, Servo, Spline};
 use crate::sketch::Plane;
 use crate::{Failure, Host};
@@ -263,11 +263,20 @@ pub fn pinion_of(s: &Saver) -> (f64, f64) {
 pub(super) fn link_plan(p: &Params, ctx: &Ctx, length: f64, label: &str) -> Result<balljoint::Plan, Failure> {
     let values = json!({"kind": "link", "ball": p.choice("ball"), "diameter": p.num("diameter"), "bought_ball": p.choice("bought_ball"), "cup": "snap", "seat": "snug", "length": round(length), "rod": p.choice("rod")});
     let e = balljoint::entry();
-    let q = Params::check(&e, &values)?;
-    let mut plan = balljoint::plan(&q, ctx).map_err(|f| match f {
-        Failure::Input(_, why) => Failure::Input("kingpins", format!("leaves the {label} {} mm long, and it {why}", mm(length))),
+    // The kingpins' distance and the arms set the links' lengths: a link the ball joint would refuse
+    // is refused under the kingpins, the steering form's own field.
+    let what = label.to_lowercase();
+    if let Some(Ty::Num { max, .. }) = e.field("length").map(|f| &f.ty) {
+        if length > *max {
+            return Err(Failure::Input("kingpins", format!("leaves the {what} {} mm long, longer than the {} mm a link can be: closer kingpins, or longer steering arms", mm(length), mm(*max))));
+        }
+    }
+    let to_kingpins = |f: Failure| match f {
+        Failure::Input(_, why) => Failure::Input("kingpins", format!("leaves the {what} {} mm long, and it {why}", mm(length))),
         other => other,
-    })?;
+    };
+    let q = Params::check(&e, &values).map_err(to_kingpins)?;
+    let mut plan = balljoint::plan(&q, ctx).map_err(to_kingpins)?;
     plan.label = label.to_string();
     Ok(plan)
 }
