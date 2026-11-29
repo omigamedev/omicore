@@ -13,7 +13,7 @@ use omicore::schema::{choice, num, opt, Entry, Opt, Params, When};
 use omicore::shaft::{eclip_for, lying_bore, lying_bridge, EClip, Profile, Section, PRINTED_SHEAR, STEEL_SHEAR};
 use omicore::sketch::Plane;
 use serde_json::{json, Value};
-use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, SQRT_2};
+use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, SQRT_2};
 
 /// The profiles a shaft takes, each pictured as it prints, lying on its flat.
 pub(crate) const PROFILES: [Opt; 7] = [
@@ -377,6 +377,15 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         };
         e.inset = if p.num("inset") > 0.0 { p.num("inset") } else { round(auto) };
         if matches!(e.kind, End::CrossHole | End::Groove) {
+            // From the end: a wall of two printed lines round a cross hole, DIN 6799's shoulder n
+            // before a groove.
+            let (least, what) = match (e.kind, clip) {
+                (End::Groove, Some(c)) => (c.margin + c.width / 2.0, format!("DIN 6799 keeps the E-clip's {} mm groove {} from the end", short(c.width), short(c.margin))),
+                _ => (pin_hole / 2.0 + ctx.printer.min_wall(), format!("its {} mm hole needs a {:.2} mm wall to the end", short(pin_hole), ctx.printer.min_wall())),
+            };
+            if e.inset < least - 1e-9 {
+                return Err(Failure::Input("inset", format!("is {} mm at the {} end; {what}, its middle {least:.2} in at least", e.inset, if k == 0 { "start" } else { "far" })));
+            }
             let need = e.inset + pin_hole.max(clip.map_or(0.0, |c| c.width)) / 2.0 + 0.5;
             if need > e.room + 1e-9 {
                 let field = if p.num("inset") > 0.0 { "inset" } else { "length" };
@@ -549,7 +558,10 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     let (shaft, name) = run.part(&stem)?;
     let spline_reply = build_shaft(&mut run, &plan, ctx, &name)?;
     if let Some(t) = plan.tele {
-        run.place(shaft, Place::shift([0.0, 0.0, t.seat]));
+        // The tube's bore lies as it prints, a square one turned to a diamond; the slip shaft,
+        // drawn on its face as it prints, goes in turned to match.
+        let turn = if first.profile == Profile::Square { FRAC_PI_4 } else { 0.0 };
+        run.place(shaft, Place::about_z(turn).then(&Place::shift([0.0, 0.0, t.seat])));
         out["travel_mm"] = json!(t.travel);
         out["overlap_at_full_travel_mm"] = json!(t.overlap);
         out["length_mm"] = json!({"pushed_together": round(t.seat + t.shaft_length), "pulled_out": round(t.seat + t.shaft_length + t.travel)});
@@ -798,4 +810,60 @@ fn build_tube(run: &mut Run, plan: &Plan, t: &Tele, ctx: &Ctx, name: &str) -> Re
     let z = plan.face_z([Some(&plan.ends[0]), Some(&mouth)], 0.0, l);
     run.print_face([0.0, round(t.tube_bed), z])?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{build, Fake};
+
+    fn plan_of(v: Value) -> Result<Plan, Failure> {
+        let e = entry();
+        let p = Params::check(&e, &v).unwrap();
+        plan(&p, &Ctx::defaults())
+    }
+
+    #[test]
+    fn a_cross_hole_or_a_groove_keeps_its_shoulder_to_the_end() {
+        let field = |v: Value| match plan_of(v.clone()) {
+            Err(Failure::Input(f, _)) => f,
+            other => panic!("{v}: {other:?}"),
+        };
+        // A cross hole keeps two printed lines of wall to the end it is near: a 2 mm pin's hole,
+        // drawn 2.15, 1.915 from it at least.
+        let auto = plan_of(json!({"end_a": "cross_hole", "pin": 2})).unwrap();
+        let least = auto.pin_hole / 2.0 + Ctx::defaults().printer.min_wall();
+        assert!(auto.ends[0].inset >= least);
+        assert_eq!(field(json!({"end_a": "cross_hole", "pin": 2, "inset": 0.2})), "inset");
+        assert_eq!(field(json!({"end_b": "cross_hole", "pin": 2, "inset": least - 0.01})), "inset");
+        assert!(plan_of(json!({"end_b": "cross_hole", "pin": 2, "inset": least + 0.01})).is_ok());
+        // An E-clip's groove keeps DIN 6799's shoulder n to the end: on 5 mm, n 1.2 before a groove
+        // 0.74 wide, its middle 1.57 from the end.
+        let steel = |inset: f64| json!({"material": "steel", "profile": "round", "size": 5, "end_a": "groove", "inset": inset});
+        assert_eq!(plan_of(steel(0.0)).unwrap().ends[0].inset, 1.57);
+        assert_eq!(field(steel(0.5)), "inset");
+        assert_eq!(field(steel(1.56)), "inset");
+        assert!(plan_of(steel(1.6)).is_ok());
+    }
+
+    #[test]
+    fn a_slip_shaft_lies_inside_its_tubes_bore_as_it_is_placed() {
+        // Each part is drawn as it prints: the tube's bore as it lies (a square one as a diamond),
+        // the slip shaft on its own face. Placed in the tube, the shaft's section lies inside the
+        // bore, as the slider between them says.
+        for profile in ["square", "hex", "d", "double_d", "keyed"] {
+            let mut h = Fake::default();
+            build(&mut h, "shaft", json!({"kind": "telescoping", "profile": profile, "size": 6, "length": 80})).unwrap();
+            let sketch = |part: &str, what: &str| {
+                let f = h.timeline.iter().find(|f| f.kind == "sketch" && f.name.starts_with(part) && f.name.ends_with(what)).unwrap();
+                omicore::fake::sketch_pieces(&f.args)
+            };
+            let (section, bore) = (sketch("Slip shaft", " section profile"), sketch("Slip tube", " bore profile"));
+            let m = h.comps.iter().find(|c| c.name.starts_with("Slip shaft")).and_then(|c| c.placed[0].1.clone()).unwrap();
+            for q in section.iter().flat_map(|p| p.sample(0.01)) {
+                let at = [m[0] * q[0] + m[1] * q[1] + m[3], m[4] * q[0] + m[5] * q[1] + m[7]];
+                assert!(omicore::outline::clearance(&bore, at) > 0.0, "{profile}: the slip shaft's {q:?} lies at {at:?}, outside its bore");
+            }
+        }
+    }
 }

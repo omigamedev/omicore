@@ -58,7 +58,7 @@ pub fn entry() -> Entry {
             .help("How far the bone slides in a cup as the suspension moves, in mm: the slots are this much longer than the pin. 0: 6 at 1/10, scaled")
             .when(When::OneOf("kind", BONES)),
         num("max_angle", "Max angle (°)", 25.0, 5.0, 40.0)
-            .help("The most the bone leans in a cup: the cup's mouth opens wide enough, tan β = (mouth radius − bone/2) / depth")
+            .help("The most the bone leans in a cup, its ball in by half the plunge: the cup's mouth flares at this angle from where the leaning bone's edge meets the round, and the reply gives the angle the cup allows")
             .when(When::OneOf("kind", BONES)),
     ];
     f.extend(bore_fields(BORE_A, "Bore A (mm, 0 = from the scale)", "The first shaft's size, in mm: its diameter, or across its flats. 0: 5 at 1/10, scaled", "d").into_iter().enumerate().map(|(i, x)| if i == 0 { x.section("Bores") } else { x }));
@@ -118,10 +118,13 @@ pub struct Bone {
     pub plunge: f64,
     /// From ball centre to ball centre.
     pub length: f64,
-    /// The cup's cavity radius, its wall, its outside radius, the mouth's radius.
+    /// The cup's cavity radius, its wall, its outside radius, the mouth's radius at the rim, and
+    /// the height where the cavity's round ends and the mouth flares out to the rim at the max
+    /// angle.
     pub cavity: f64,
     pub cup_out: f64,
     pub mouth: f64,
+    pub flare: f64,
     /// The cup's floor under the cavity, where the ball's centre sits at mid plunge, the cup's
     /// height, and the slots' bottom.
     pub floor: f64,
@@ -132,8 +135,45 @@ pub struct Bone {
     pub pin_hole: f64,
     pub bed: f64,
     pub max_angle: f64,
-    /// The angle the mouth allows.
+    /// The most the bone leans with its ball in by half the plunge, where the cup lets it lean
+    /// least: [`Bone::room`] there. Degrees.
     pub angle_room: f64,
+}
+
+impl Bone {
+    /// The cup's inside radius at the height `z`: the cavity's round up to the flare, then the
+    /// mouth widening at the max angle to the rim.
+    fn inside(&self, z: f64) -> f64 {
+        if z <= self.flare {
+            self.cavity
+        } else {
+            self.cavity + (z - self.flare) * self.max_angle.to_radians().tan()
+        }
+    }
+
+    /// The most the bone leans in its cup, degrees, with its ball's centre at the height `centre`:
+    /// leaning β, its edge is h tan β + (bone / 2) / cos β out from the axis at a height h over the
+    /// centre. Against the round that grows with h, so it first meets the round where the mouth
+    /// flares (or level with the centre, when that is higher); against the mouth it grows faster
+    /// than the mouth only when β is past the flare's angle, so then it meets the rim.
+    pub fn room(&self, centre: f64) -> f64 {
+        let r = self.bone / 2.0;
+        let heights = [self.flare.max(centre).min(self.height), self.height];
+        let fits = |b: f64| heights.iter().all(|&z| (z - centre) * b.tan() + r / b.cos() <= self.inside(z) + 1e-9);
+        let (mut lo, mut hi) = (0.0, 0.999 * FRAC_PI_2);
+        if !fits(lo) {
+            return 0.0;
+        }
+        for _ in 0..60 {
+            let mid = (lo + hi) / 2.0;
+            if fits(mid) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        lo.to_degrees()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -341,12 +381,24 @@ fn bone_plan(p: &Params, ctx: &Ctx, bores: &[Bore; 2], warnings: &mut Vec<String
     // Engaged at full droop: the pin still a pin's width under the mouth.
     let height = round(ball_at + plunge / 2.0 + pin + 1.0);
     let max_angle = p.num("max_angle");
-    let depth = height - ball_at;
-    let mouth = bone / 2.0 + depth * max_angle.to_radians().tan() + 0.3;
-    let mouth = round(mouth.max(cavity));
+    let lean = max_angle.to_radians();
+    // The bone's edge, leaning the max angle, out from the axis level with the ball's centre.
+    let edge = bone / 2.0 / lean.cos();
+    if edge >= cavity {
+        return Err(Failure::Input("max_angle", format!("is {max_angle}°: a {bone} mm bone leaning that far is {:.1} mm across, more than the {:.1} mm cavity its ball turns in: a larger ball or a thinner bone", 2.0 * edge, 2.0 * cavity)));
+    }
+    // In by half the plunge the ball is deepest, and the bone leaning the max angle from there meets
+    // the cavity's round this far over the ball's centre: the mouth flares from there to the rim at
+    // that angle, along the bone's edge.
+    let deepest = ball_at - plunge / 2.0;
+    let flare = (deepest + (cavity - edge) / lean.tan()).min(height);
+    // The round still reaches the ball's centre at mid plunge, so the cup centres the ball.
+    if flare < ball_at - 1e-9 {
+        return Err(Failure::Input("max_angle", format!("is {max_angle}°: leaning that far with the ball in by half the {plunge} mm plunge, the bone meets the cup's round {:.1} mm over the ball's centre, which must hold the ball round up to its centre at mid plunge: a larger ball, a thinner bone or less plunge", flare - deepest)));
+    }
+    let mouth = cavity + (height - flare) * lean.tan();
     // A wide mouth widens the cup, so a wall stays round it.
     let cup_out = cup_out.max(((mouth + 1.2) * 4.0).ceil() / 4.0);
-    let angle_room = ((mouth - bone / 2.0) / depth).atan().to_degrees();
     if length < 2.0 * (height - ball_at) + 4.0 {
         return Err(Failure::Input("length", format!("is {length} mm from ball to ball; the cups' mouths need at least {:.1}", 2.0 * (height - ball_at) + 4.0)));
     }
@@ -354,7 +406,7 @@ fn bone_plan(p: &Params, ctx: &Ctx, bores: &[Bore; 2], warnings: &mut Vec<String
     if pr.material.as_str() == "PLA" {
         warnings.push("a dogbone takes the wheel's torque in shocks: print it in PETG, nylon or PC, or buy a steel one".into());
     }
-    Ok(Bone {
+    let mut b = Bone {
         bone,
         ball,
         pin,
@@ -363,6 +415,7 @@ fn bone_plan(p: &Params, ctx: &Ctx, bores: &[Bore; 2], warnings: &mut Vec<String
         cavity,
         cup_out,
         mouth,
+        flare,
         floor,
         ball_at,
         height,
@@ -371,8 +424,10 @@ fn bone_plan(p: &Params, ctx: &Ctx, bores: &[Bore; 2], warnings: &mut Vec<String
         pin_hole,
         bed,
         max_angle,
-        angle_room,
-    })
+        angle_room: 0.0,
+    };
+    b.angle_room = b.room(deepest);
+    Ok(b)
 }
 
 pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failure> {
@@ -481,8 +536,11 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             if joints {
                 run.turns(ca);
                 if cvd {
+                    // Cup A's pin holds the ball at mid plunge: the bone turns on it as far as
+                    // the cup lets it lean there.
                     let j = run.turns_about_own(bone, Some(ca), [0.0; 3], [0.0, 1.0, 0.0]);
-                    run.limit(j, -b.max_angle, b.max_angle);
+                    let room = round(b.room(b.ball_at));
+                    run.limit(j, -room, room);
                     run.name_joint(j, &format!("{bone_name} on its pin"));
                 } else {
                     let j = run.slides_along(bone, Some(ca), [0.0; 3], [0.0, 0.0, 1.0]);
@@ -498,6 +556,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             });
             out["cups"] = json!({
                 "outside_diameter_mm": round(2.0 * b.cup_out), "height_mm": b.height, "cavity_mm": round(2.0 * b.cavity), "mouth_mm": round(2.0 * b.mouth),
+                "mouth_flares_from_mm": round(b.flare), "flare_deg": b.max_angle,
                 "slot_width_mm": round(b.slot_width), "slot_from_mouth_mm": round(b.height - b.slot_bottom),
                 "print": "standing on the bore's end, mouth up: the slots' walls are perimeters",
             });
@@ -506,10 +565,11 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
                 "engaged_at_full_droop": format!("the pin stays {:.1} mm inside the mouth with the bone out by half the plunge", b.height - (b.ball_at + b.plunge / 2.0) - b.pin / 2.0),
                 "clear_at_full_bump": format!("the pin stops {:.1} mm short of the slot's end with the bone in by half the plunge", (b.ball_at - b.plunge / 2.0 - b.pin / 2.0) - b.slot_bottom),
                 "angle_room_deg": round(b.angle_room),
-                "formula": "tan b = (mouth radius - bone / 2) / depth from the ball's centre",
+                "formula": "leaning b, the bone's edge is h tan b + bone / (2 cos b) out at a height h over its ball's centre: it stays inside the cavity's round up to where the mouth flares and inside the mouth at its rim, with the ball in by half the plunge",
             });
             if cvd {
                 out["cvd"] = json!("cup A's holes are round: its pin turns the bone about it, as a CVD's wheel end does, and does not plunge");
+                out["checks"]["pinned_angle_room_deg"] = json!(round(b.room(b.ball_at)));
             }
             let hw = vec![format!("2 × Ø{} steel pins, {} long, pressed through the balls", short(b.pin), short((2.0 * b.cup_out - 0.5).floor()))];
             out["hardware"] = json!(hw);
@@ -713,11 +773,11 @@ fn build_cup(run: &mut Run, plan: &Plan, b: &Bone, end: usize, cvd: bool) -> Res
     let bore = &plan.bores[end];
     let depth = b.floor - bore.reach() - 1.0;
     bore_cut(run, &name, "bore", bore, 0.0, depth, false, true)?;
-    // The cavity, from the floor to the mouth; then the mouth's cone, 45° and wider.
+    // The cavity, from the floor to the mouth; then the mouth, flaring at the max angle from where
+    // the bone leaning that far with the ball deepest meets the round.
     extrude(run, &name, "cavity", Plane::Across(b.floor), &[circle([0.0, 0.0], b.cavity)], b.height - b.floor + 0.5, Op::Cut, json!({}))?;
-    let open = (b.mouth - b.cavity).max(0.0);
-    if open > 0.0 {
-        revolve(run, &name, "mouth", &[[0.0, b.height - open], [b.cavity, b.height - open], [b.mouth, b.height], [b.mouth, b.height + 0.5], [0.0, b.height + 0.5]], Op::Cut)?;
+    if b.mouth > b.cavity + 1e-3 {
+        revolve(run, &name, "mouth", &[[0.0, b.flare], [b.cavity, b.flare], [b.mouth, b.height], [b.mouth, b.height + 0.5], [0.0, b.height + 0.5]], Op::Cut)?;
     }
     if cvd {
         // Round holes for the pin, along Y: across the cup, teardrops pointing up.
@@ -789,7 +849,9 @@ mod tests {
 
     #[test]
     fn a_dogbone_stays_engaged_at_full_droop_and_clear_at_full_bump() {
-        for (plunge, angle) in [(6.0, 25.0), (2.0, 10.0), (12.0, 30.0)] {
+        // 12 mm of plunge at 30° would open the mouth under the ball's centre at mid plunge.
+        assert!(matches!(plan_of(json!({"kind": "dogbone", "plunge": 12, "max_angle": 30})), Err(Failure::Input("max_angle", _))));
+        for (plunge, angle) in [(6.0, 25.0), (2.0, 10.0), (12.0, 15.0)] {
             let p = plan_of(json!({"kind": "dogbone", "plunge": plunge, "max_angle": angle})).unwrap();
             let b = p.bone.unwrap();
             // Out by half the plunge, the pin is still under the mouth by a pin's width.
@@ -814,6 +876,52 @@ mod tests {
         assert_eq!(field(json!({"kind": "dogbone", "ball": 5, "bone": 5})), "ball");
         assert_eq!(field(json!({"kind": "dogbone", "pin": 5})), "pin");
         assert_eq!(field(json!({"bore_b_shape": "d", "bore_b_flat": 1})), "bore_b_flat");
+    }
+
+    #[test]
+    fn the_bone_leans_as_far_as_its_cup_lets_it_and_no_further() {
+        // The cup as drawn: a round cavity, and a mouth cut from where it starts to widen to its
+        // rim. The bone pivots about its ball's centre; leaning β, its edge is h tan β + (bone / 2)
+        // / cos β out from the cup's axis at a height h over that centre, and must stay inside the
+        // cup up to the rim. The reply's angle room holds with the ball in by half the plunge,
+        // where it is least, and is at least the angle asked; a CVD's pin keeps its ball at mid
+        // plunge in cup A, and its joint turns as far as the cup lets it there.
+        use crate::tests::{build, Fake};
+        for (kind, plunge, angle) in [("dogbone", 6.0, 25.0), ("cvd", 6.0, 25.0), ("dogbone", 8.0, 25.0), ("dogbone", 2.0, 10.0), ("dogbone", 12.0, 15.0), ("cvd", 4.0, 35.0)] {
+            let v = json!({"kind": kind, "plunge": plunge, "max_angle": angle});
+            let b = plan_of(v.clone()).unwrap().bone.unwrap();
+            let mut h = Fake::default();
+            let out = build(&mut h, "coupling", v.clone()).unwrap();
+            let cup = format!("{} cup A {}", if kind == "cvd" { "CVD" } else { "Dogbone" }, short(2.0 * b.cup_out));
+            let cavity = match h.sketch(&format!("{cup} cavity profile")).unwrap()[..] {
+                [Piece::Circle { r, .. }] => r,
+                ref other => panic!("{other:?}"),
+            };
+            let mut mouth: Vec<P> = h.sketch(&format!("{cup} mouth profile")).unwrap_or_default().iter().flat_map(|q| q.sample(0.1)).filter(|q| q[0] > 1e-9 && q[1] <= b.height + 1e-9).collect();
+            mouth.sort_by(|p, q| p[1].total_cmp(&q[1]));
+            let inside = |z: f64| match (mouth.first(), mouth.last()) {
+                (Some(a), Some(c)) if z > a[1] && c[1] > a[1] => a[0] + (z - a[1]) * (c[0] - a[0]) / (c[1] - a[1]),
+                _ => cavity,
+            };
+            let fits = |lean: f64, centre: f64| {
+                let beta = lean.to_radians();
+                (0..=4000).all(|k| {
+                    let z = centre + (b.height - centre) * f64::from(k) / 4000.0;
+                    (z - centre) * beta.tan() + b.bone / 2.0 / beta.cos() <= inside(z) + 1e-6
+                })
+            };
+            let room = out["checks"]["angle_room_deg"].as_f64().unwrap();
+            let deepest = b.ball_at - b.plunge / 2.0;
+            assert!(room >= angle - 1e-6, "{v}: the cup lets the bone lean {room}°");
+            assert!(fits(room - 0.01, deepest), "{v}: leaning {room}° in by half the plunge, the bone's edge leaves the cup");
+            assert!(!fits(room + 0.05, deepest), "{v}: the bone leans past {room}°");
+            if kind == "cvd" {
+                let limits = h.args("joint.as_built").into_iter().find_map(|j| j.get("limits").cloned()).unwrap();
+                let most = limits[0][1].as_f64().unwrap();
+                assert_eq!(limits[0][0].as_f64().unwrap(), -most);
+                assert!(most >= angle - 1e-6 && fits(most - 0.01, b.ball_at) && !fits(most + 0.05, b.ball_at), "{v}: the pin's joint turns to {most}°");
+            }
+        }
     }
 
     #[test]
