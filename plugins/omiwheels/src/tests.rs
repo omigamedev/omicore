@@ -858,7 +858,7 @@ fn other_values(field: &schema::Field) -> Vec<Value> {
             .filter(|v| **v <= *max && (if *open { **v > *min } else { **v >= *min }) && **v != *default)
             .map(|v| json!(v))
             .collect(),
-        schema::Ty::Pick { .. } => Vec::new(),
+        schema::Ty::Pick { .. } | schema::Ty::Text { .. } => Vec::new(),
     }
 }
 

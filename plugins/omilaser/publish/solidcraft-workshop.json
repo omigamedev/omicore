@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "omilaser",
+  "name": "OmiLaser",
+  "kind": "plugin",
+  "version": "0.51.0",
+  "licence": "MIT",
+  "min_app_version": "0.51.0",
+  "summary": "Parts to cut on a blue diode laser: your laser's profile and test pieces, grid plates and decks, gaskets, Lexan trim templates and boxes, the kerf made up.",
+  "description": "Finger, tab-and-slot and T-slot boxes; plates that bolt to the printed Omi parts; xTool's diode settings scaled to your laser. Each part is ready for OmiLaser Export to LightBurn.",
+  "category": "generators",
+  "tags": ["laser-cutting", "diode-laser", "lightburn", "kerf", "finger-joint", "boxes", "gaskets", "plywood", "rc", "templates"],
+  "permissions": ["commands:body", "commands:browser", "commands:component", "commands:document", "commands:inspect", "commands:model", "commands:occurrence", "commands:parameters", "commands:plugin", "commands:sheet", "commands:sketch", "commands:solid", "commands:timeline"],
+  "files": [
+    { "asset": "omilaser-0.51.0.zip", "role": "package" },
+    { "path": "images/omilaser-landscape.png", "role": "image" },
+    { "path": "images/test-pieces.png", "role": "image" },
+    { "path": "images/deck.png", "role": "image" },
+    { "path": "images/gasket.png", "role": "image" },
+    { "path": "images/tslot-box.png", "role": "image" },
+    { "path": "images/hinge-box.png", "role": "image" }
+  ]
+}

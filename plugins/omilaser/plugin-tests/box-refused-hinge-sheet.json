@@ -1,0 +1,11 @@
+{
+  "entry": "box",
+  "description": "A living hinge in 4 mm sheet is refused: it bends in 3 mm or less",
+  "params": {
+    "lid": "hinge",
+    "sheet": 4
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

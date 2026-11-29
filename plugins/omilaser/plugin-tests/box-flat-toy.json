@@ -1,0 +1,39 @@
+{
+  "entry": "box",
+  "description": "Laid flat only, a box 120 x 80 x 40 with holes for printed pins on the 8 mm toy grid",
+  "params": {
+    "length": 120,
+    "width": 80,
+    "height": 40,
+    "layout": "flat",
+    "grid": "toy",
+    "mount_holes": "pins"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "panels": [
+          "Box 120 x 80 x 40 floor",
+          "Box 120 x 80 x 40 front",
+          "Box 120 x 80 x 40 back",
+          "Box 120 x 80 x 40 left",
+          "Box 120 x 80 x 40 right"
+        ],
+        "print_faces": [
+          "Box 120 x 80 x 40 floor",
+          "Box 120 x 80 x 40 front",
+          "Box 120 x 80 x 40 back",
+          "Box 120 x 80 x 40 left",
+          "Box 120 x 80 x 40 right"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 5,
+      "total": {
+        "volume_mm3": 73900.85
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -56,6 +56,8 @@ pub enum Ty {
     /// Geometry picked in the viewport, of the kinds in `accept`: one to `max` picks. A pick the
     /// form needs is `required`; an optional one with nothing picked is left out of the run.
     Pick { accept: &'static [&'static str], max: u32, required: bool },
+    /// Text typed in a box, at most `max` characters: a label to engrave, a name.
+    Text { default: &'static str, max: u32 },
 }
 
 /// When a field shows. A field that does not show is left out of the run, so it takes its default.
@@ -232,6 +234,7 @@ impl Field {
             Ty::Choice { default, .. } => json!(default),
             Ty::Flag { default } => json!(default),
             Ty::Pick { .. } => Value::Null,
+            Ty::Text { default, .. } => json!(default),
         }
     }
 
@@ -284,6 +287,7 @@ impl Field {
             }
             Ty::Flag { default } => json!({"type": "boolean", "title": self.title, "default": default}),
             Ty::Pick { accept, max, .. } => json!({"type": "array", "title": self.title, "minItems": 1, "maxItems": max, "x-solidcraft-selection": {"version": 1, "accept": accept}}),
+            Ty::Text { default, max } => json!({"type": "string", "title": self.title, "default": default, "maxLength": max}),
         };
         if !self.help.is_empty() {
             out["description"] = json!(self.help);
@@ -344,6 +348,11 @@ pub fn choice(key: &'static str, title: &'static str, default: &'static str, opt
 
 pub fn flag(key: &'static str, title: &'static str, default: bool) -> Field {
     Field::new(key, title, Ty::Flag { default })
+}
+
+/// Text typed in a box, at most `max` characters.
+pub fn text(key: &'static str, title: &'static str, default: &'static str, max: u32) -> Field {
+    Field::new(key, title, Ty::Text { default, max })
 }
 
 /// One pick in the viewport, of the kinds in `accept`.
@@ -446,6 +455,12 @@ impl<'a> Params<'a> {
                         return refuse(format!("takes at most {max} picks; {} were given", picked.len()));
                     }
                 }
+                Ty::Text { max, .. } => {
+                    let Some(s) = v.as_str() else { return refuse("must be text".into()) };
+                    if s.chars().count() > *max as usize {
+                        return refuse(format!("takes at most {max} characters; it has {}", s.chars().count()));
+                    }
+                }
             }
         }
         Ok(Params { entry, values })
@@ -496,6 +511,15 @@ impl<'a> Params<'a> {
             (_, Some(b)) => b,
             (Ty::Flag { default }, None) => *default,
             _ => panic!("`{key}` is not a flag"),
+        }
+    }
+
+    /// A text field's text: the one given, when its field shows, else its default.
+    pub fn text(&self, key: &str) -> &str {
+        match (&self.field(key).ty, self.read(key).and_then(Value::as_str)) {
+            (Ty::Text { .. }, Some(s)) => s,
+            (Ty::Text { default, .. }, None) => default,
+            _ => panic!("`{key}` is not text"),
         }
     }
 
@@ -561,6 +585,24 @@ mod tests {
         let empty = json!({});
         let p = Params::check(&optional, &empty).unwrap();
         assert!(!p.given("bodies") && p.raw("bodies").is_none());
+    }
+
+    #[test]
+    fn a_text_field_takes_text_up_to_its_length() {
+        let e = Entry { fields: vec![text("label", "Label", "DECK", 12), choice("show", "Show", "yes", &[opt("yes", "Yes"), opt("no", "No")]), text("note", "Note", "", 8).when(When::Is("show", "no"))], ..sample() };
+        assert_eq!(e.fields[0].base(), json!({"type": "string", "title": "Label", "default": "DECK", "maxLength": 12}));
+        let empty = json!({});
+        assert_eq!(Params::check(&e, &empty).unwrap().text("label"), "DECK");
+        let given = json!({"label": "BUGGY 1/10"});
+        assert_eq!(Params::check(&e, &given).unwrap().text("label"), "BUGGY 1/10");
+        for bad in [json!({"label": 5}), json!({"label": "THIRTEEN CHARS"})] {
+            assert!(matches!(Params::check(&e, &bad), Err(Failure::Input("label", _))), "{bad}");
+        }
+        // Twelve characters, however many bytes they take.
+        assert!(Params::check(&e, &json!({"label": "ÉÉÉÉÉÉÉÉÉÉÉÉ"})).is_ok());
+        // A hidden one is its default, and not checked.
+        let hidden = json!({"note": "far too long a note"});
+        assert_eq!(Params::check(&e, &hidden).unwrap().text("note"), "");
     }
 
     #[test]

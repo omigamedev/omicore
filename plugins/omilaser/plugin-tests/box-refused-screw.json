@@ -1,0 +1,11 @@
+{
+  "entry": "box",
+  "description": "A T-slot box's 8 mm screws are refused: they can't reach the nut",
+  "params": {
+    "style": "tslot",
+    "screw_length": 8
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

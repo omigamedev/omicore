@@ -1,0 +1,30 @@
+{
+  "entry": "plate",
+  "description": "A deck 14 x 10 for a standard servo turned along Y and two pairs of strap slots",
+  "params": {
+    "kind": "deck",
+    "servo": "standard",
+    "servo_turn": true,
+    "servo_x": -35,
+    "straps": 2,
+    "strap_pitch": 40,
+    "columns": 14,
+    "rows": 10
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Deck 14 x 10"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 35680.9
+      }
+    },
+    "tolerance": 0.001
+  }
+}

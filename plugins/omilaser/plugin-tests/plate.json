@@ -1,0 +1,39 @@
+{
+  "entry": "plate",
+  "description": "Defaults: a grid plate 12 x 8 on the Omi grid, an M3 clearance hole in every pitch square, grown for the kerf, its name and size scored",
+  "params": {},
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Grid plate 12 x 8"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 26371.77
+      },
+      "bodies": [
+        {
+          "name": "Grid plate 12 x 8",
+          "volume_mm3": 26371.77,
+          "bbox": {
+            "min": [
+              -60.05,
+              -40.05,
+              0.0
+            ],
+            "max": [
+              60.05,
+              40.05,
+              3.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}
