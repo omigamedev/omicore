@@ -532,9 +532,9 @@ fn hubs_of_every_style() {
     assert!((num(&out["bore"]["drawn_mm"]) - (5.0 + 0.35 + 0.2)).abs() < 1e-9, "a sliding fit");
 }
 
-/// A collar is wider than the hex under it, which prints first: it stands on a cone from the hex's
-/// flats, its side leaning as the slopes do, so nothing of it overhangs flat; its screw, its nut
-/// and their holes go across it above the cone; the bore runs on through the cone.
+/// A collar is wider than the hex under it, which prints first: it stands on a cone from just
+/// inside the hex's flats, its side leaning as the slopes do, so nothing of it overhangs flat; its
+/// screw, its nut and their holes go across it above the cone; the bore runs on through the cone.
 #[test]
 fn a_collar_stands_on_a_cone_from_its_hex() {
     use omicore::outline::Piece;
@@ -548,15 +548,18 @@ fn a_collar_stands_on_a_cone_from_its_hex() {
             let hub = out["body"].as_str().unwrap().to_string();
             let (af, t) = (num(&out["hex_mm"]), num(&out["thickness_mm"]));
             let feature = |name: &str| h.timeline.iter().find(|f| f.name == format!("{hub} {name}")).unwrap_or_else(|| panic!("{params}: no {name}"));
-            // On the hex's top, its inscribed circle, tapered out at the lean.
+            // On the hex's top, a circle just inside its flats (touching them would be a fragile
+            // boolean), tapered out at the lean.
             let cone = feature("collar cone");
             assert_eq!((&cone.args["operation"], cone.args["taper"].as_str().unwrap().strip_suffix(" deg").map(|a| a.parse::<f64>().unwrap())), (&json!("join"), Some((lean * 1e6).round() / 1e6)), "{params}");
             assert_eq!(feature("collar cone profile").args["plane"]["distance"], json!(format!("{t}")));
-            assert_eq!(h.sketch(&format!("{hub} collar cone profile")).unwrap(), vec![Piece::Circle { c: [0.0, 0.0], r: af / 2.0 }]);
+            let foot = af / 2.0 - entries::hub::CONE_INSET;
+            assert_eq!(h.sketch(&format!("{hub} collar cone profile")).unwrap(), vec![Piece::Circle { c: [0.0, 0.0], r: entries::round(foot) }]);
+            assert!(foot < af / 2.0 - 0.05);
             // It reaches the collar's radius where the collar's cylinder starts.
             let rise = num(&cone.args["distance"]);
             let radius = num(&out["collar_mm"]["diameter"]) / 2.0;
-            assert!((af / 2.0 + rise * lean.to_radians().tan() - radius).abs() < 1e-5 && (num(&out["collar_mm"]["cone"]) - rise).abs() < 1e-9, "{params}: {}", out["collar_mm"]);
+            assert!((foot + rise * lean.to_radians().tan() - radius).abs() < 1e-5 && (num(&out["collar_mm"]["cone"]) - rise).abs() < 1e-9, "{params}: {}", out["collar_mm"]);
             let from: f64 = feature("collar profile").args["plane"]["distance"].as_str().unwrap().parse().unwrap();
             assert!((from - t - rise).abs() < 1e-6, "{params}");
             assert!((num(&feature("collar").args["distance"]) + rise - num(&out["collar_mm"]["length"])).abs() < 1e-6);

@@ -163,6 +163,10 @@ const WASHERS: [(Size, f64, f64, &str); 9] = [
     (Size::M6, 6.4, 25.0, "fender washer"),
 ];
 
+/// How far inside the hex's flats a collar's cone starts on the hex's top: a circle as far out as
+/// the flats would touch all six of them, a boolean SolidCraft can only just resolve.
+pub const CONE_INSET: f64 = 0.1;
+
 /// A flat washer: its inside and outside diameters, and what it is sold as.
 pub type Washer = (f64, f64, &'static str);
 
@@ -290,10 +294,11 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
                 }
             };
             // The collar is wider than the hex it stands on, which prints under it: it rises from
-            // the hex's flats on a cone leaning as the slopes do (45°, or the printer's overhang
-            // limit when that is less), and its screw goes across it above the cone.
+            // just inside the hex's flats on a cone leaning as the slopes do (45°, or the
+            // printer's overhang limit when that is less), and its screw goes across it above the
+            // cone.
             let radius = round(radius);
-            let cone = (radius - af / 2.0) / ctx.lean().tan();
+            let cone = (radius - (af / 2.0 - CONE_INSET)) / ctx.lean().tan();
             let least = least + cone;
             // An adaptor's wheel screw goes into the hex's end, M4 on a 12 mm hex as Pololu's adaptors
             // have it, 2 d deep; the shaft's bore comes down from the collar's top, 1.6 times the
@@ -430,9 +435,9 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     // The collar, on the cone that carries it out from the hex's flats, and the screw across it.
     if let Some((radius, length, cone)) = plan.collar {
         run.progress(0.3, "collar");
-        // The cone: the hex's inscribed circle on its top, tapered out to the collar. The bore
-        // through the hex goes on through it, cut after (a taper would narrow it too).
-        let s = run.sketch(&Sketch::of(format!("{name} collar cone profile"), Plane::Across(t), &[Piece::Circle { c: [0.0, 0.0], r: round(af / 2.0) }]))?;
+        // The cone: a circle just inside the hex's flats on its top, tapered out to the collar.
+        // The bore through the hex goes on through it, cut after (a taper would narrow it too).
+        let s = run.sketch(&Sketch::of(format!("{name} collar cone profile"), Plane::Across(t), &[Piece::Circle { c: [0.0, 0.0], r: round(af / 2.0 - CONE_INSET) }]))?;
         run.feature("solid.extrude", json!({"sketch": s, "distance": round(cone), "taper": format!("{} deg", round(ctx.lean().to_degrees())), "operation": "join", "targets": [body], "name": format!("{name} collar cone")}))?;
         if !through.is_empty() {
             cut(&mut run, "collar cone bore", Plane::Across(t), &through, cone + 0.5, json!({}))?;
