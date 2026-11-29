@@ -129,6 +129,128 @@ impl When {
         }
     }
 
+    /// Whether the condition holds as SolidCraft reads `values`, in a form or in a script's call:
+    /// a field missing from them, or hidden by its own condition, matches neither `eq` nor `in`,
+    /// and `not` turns that over.
+    fn holds_as_read(&self, entry: &Entry, values: &Value, depth: u8) -> bool {
+        let read = |key: &str| entry.field(key).filter(|f| f.shows_as_read(entry, values, depth + 1)).and_then(|_| values.get(key)).filter(|v| !v.is_null());
+        let among = |key: &str, among: &[&str]| read(key).is_some_and(|v| v.as_str().is_some_and(|s| among.contains(&s)));
+        match self {
+            When::Is(key, value) => among(key, &[value]),
+            When::OneOf(key, values) => among(key, values),
+            When::NoneOf(key, values) => !among(key, values),
+            When::NonZero(key) => !read(key).is_some_and(|v| v.as_f64() == Some(0.0)),
+            When::On(key) => read(key).is_some_and(|v| v.as_bool() == Some(true)),
+            When::NotOff(key) => !read(key).is_some_and(|v| v.as_bool() == Some(false)),
+            When::All(all) => all.iter().all(|w| w.holds_as_read(entry, values, depth)),
+            When::Any(any) => any.iter().any(|w| w.holds_as_read(entry, values, depth)),
+        }
+    }
+
+    /// The condition as an edit's entry writes it into the manifest ([`lenient`]). It holds
+    /// wherever this one does in a form, where every field that shows has a value; and SolidCraft
+    /// reads it as holding for a script that leaves out the fields it names, so that the script's
+    /// input reaches the edit, which takes those fields from the record. Each part that a missing
+    /// field fails (`Is`, `OneOf`, `On`) becomes its complement (the choice's other values, or
+    /// `NotOff`), which a missing field passes, joined with the condition its field shows under: a
+    /// form leaves out a field its own condition hides, which the part failed too.
+    pub fn lenient(&self, entry: &Entry) -> When {
+        self.lenient_at(entry, 0)
+    }
+
+    fn lenient_at(&self, entry: &Entry, depth: u8) -> When {
+        // `part`, with the condition the field `key` itself shows under.
+        let shown = |key: &str, part: When| match entry.field(key).and_then(|f| f.when.as_ref()).filter(|_| depth < 8) {
+            Some(own) => own.lenient_at(entry, depth + 1).and(part),
+            None => part,
+        };
+        // The values of the choice `key` other than `among`. A manifest is written once a build,
+        // so the list may live as long as the program.
+        let others = |key: &str, among: &[&str]| -> Option<&'static [&'static str]> {
+            match &entry.field(key)?.ty {
+                Ty::Choice { options, .. } => Some(Box::leak(options.iter().map(|o| o.value).filter(|v| !among.contains(v)).collect::<Vec<_>>().into_boxed_slice())),
+                _ => None,
+            }
+        };
+        let lenient = match self {
+            When::Is(key, value) => others(key, &[value]).map(|rest| shown(key, When::NoneOf(key, rest))),
+            When::OneOf(key, values) => others(key, values).map(|rest| shown(key, When::NoneOf(key, rest))),
+            When::On(key) => Some(shown(key, When::NotOff(key))),
+            When::All(all) => Some(When::All(all.iter().map(|w| w.lenient_at(entry, depth)).collect())),
+            When::Any(any) => Some(When::Any(any.iter().map(|w| w.lenient_at(entry, depth)).collect())),
+            When::NoneOf(..) | When::NonZero(_) | When::NotOff(_) => None,
+        };
+        lenient.map_or_else(|| self.clone(), When::flat)
+    }
+
+    /// The condition with every `All` inside an `All` spread out into it, each part once.
+    fn flat(self) -> When {
+        let When::All(all) = self else { return self };
+        let mut out: Vec<When> = Vec::new();
+        for w in all {
+            let parts = match w.flat() {
+                When::All(inner) => inner,
+                other => vec![other],
+            };
+            for part in parts {
+                if !out.iter().any(|o| o.json() == part.json()) {
+                    out.push(part);
+                }
+            }
+        }
+        if out.len() == 1 {
+            out.remove(0)
+        } else {
+            When::All(out)
+        }
+    }
+
+    /// The parts of the condition that keep it from holding for `values`, as [`Params`] reads
+    /// them: each failing part of an `All`, every part of an `Any` that fails.
+    fn failing<'w>(&'w self, entry: &Entry, values: &Value, out: &mut Vec<&'w When>) {
+        match self {
+            When::All(all) => all.iter().filter(|w| !w.holds(entry, values, 0)).for_each(|w| w.failing(entry, values, out)),
+            When::Any(any) => {
+                if !self.holds(entry, values, 0) {
+                    any.iter().for_each(|w| w.failing(entry, values, out));
+                }
+            }
+            part => {
+                if !part.holds(entry, values, 0) {
+                    out.push(part);
+                }
+            }
+        }
+    }
+
+    /// The field a single condition names (none for `All` and `Any`).
+    fn key(&self) -> Option<&'static str> {
+        match self {
+            When::Is(key, _) | When::OneOf(key, _) | When::NoneOf(key, _) | When::NonZero(key) | When::On(key) | When::NotOff(key) => Some(key),
+            When::All(_) | When::Any(_) => None,
+        }
+    }
+
+    /// What a single condition asks of its field, in words: "fit is custom".
+    fn wants(&self, entry: &Entry) -> String {
+        let either = |values: &[&str]| match values {
+            [] => "nothing".to_string(),
+            [one] => (*one).to_string(),
+            [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
+        };
+        match self {
+            When::Is(key, value) => format!("{key} is {value}"),
+            When::OneOf(key, values) => format!("{key} is {}", either(values)),
+            When::NoneOf(key, values) => match entry.field(key).map(|f| &f.ty) {
+                Some(Ty::Choice { options, .. }) => format!("{key} is {}", either(&options.iter().map(|o| o.value).filter(|v| !values.contains(v)).collect::<Vec<_>>())),
+                _ => format!("{key} is not {}", either(values)),
+            },
+            When::NonZero(key) => format!("{key} is not 0"),
+            When::On(key) | When::NotOff(key) => format!("{key} is true"),
+            When::All(_) | When::Any(_) => String::new(),
+        }
+    }
+
     /// `self` or `other`, or both.
     pub fn or(self, other: When) -> When {
         match self {
@@ -244,6 +366,12 @@ impl Field {
     fn shows(&self, entry: &Entry, values: &Value, depth: u8) -> bool {
         // Conditions never loop; the depth only bounds a mistake.
         depth > 8 || self.when.as_ref().is_none_or(|w| w.holds(entry, values, depth))
+    }
+
+    /// Whether the field shows as SolidCraft reads `values` ([`When::holds_as_read`]): what a form
+    /// draws, and what a call keeps.
+    fn shows_as_read(&self, entry: &Entry, values: &Value, depth: u8) -> bool {
+        depth > 8 || self.when.as_ref().is_none_or(|w| w.holds_as_read(entry, values, depth))
     }
 
     /// The field's value: the one given, when the field shows and has one, else its default.
@@ -374,6 +502,56 @@ pub fn picks(key: &'static str, title: &'static str, accept: &'static [&'static 
 pub fn dropped_when_left_out(entry: &Entry) -> Vec<&'static str> {
     let defaults = json!({});
     entry.fields.iter().filter(|f| f.when.as_ref().is_some_and(|w| !w.holds_left_out()) && f.shows(entry, &defaults, 0)).map(|f| f.key).collect()
+}
+
+/// `entry` as an edit writes it into the manifest, every condition [`When::lenient`]: SolidCraft
+/// hands the edit each input a script gives, whatever the script leaves to the record, and the
+/// form shows what it showed. (An entry with a dialog hook still loses such an input: SolidCraft
+/// gives a field the script leaves out its default before it reads the conditions.)
+pub fn lenient(entry: &Entry) -> Entry {
+    let mut out = entry.clone();
+    for field in &mut out.fields {
+        field.when = field.when.as_ref().map(|w| w.lenient(entry));
+    }
+    out
+}
+
+/// A condition that keeps an input from being read: the field it names, what it asks of the field,
+/// and what the field is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Held {
+    pub field: &'static str,
+    pub wants: String,
+    pub is: String,
+}
+
+/// Why the input `key` goes unread for `values`, as [`Params`] reads them, when fields that the
+/// call `given` leaves out are the reason: each failing condition on a field that `given` does not
+/// hold and that shows itself, as SolidCraft reads `values`. Empty when the field shows, or when
+/// the call's own inputs hide it. A form's call holds every field that shows, so only a script's
+/// can be held back so: an edit's, whose fields left out are the record's.
+pub fn held_back(entry: &Entry, key: &str, given: &Value, values: &Value) -> Vec<Held> {
+    let Some(field) = entry.field(key) else { return Vec::new() };
+    let Some(when) = field.when.as_ref().filter(|_| !field.shows(entry, values, 0)) else { return Vec::new() };
+    let mut parts = Vec::new();
+    when.failing(entry, values, &mut parts);
+    let mut out: Vec<Held> = Vec::new();
+    for part in parts {
+        let Some(controller) = part.key().and_then(|k| entry.field(k)) else { continue };
+        // A pick is left out of a form that Edit opens, and is the call's to give.
+        if matches!(controller.ty, Ty::Pick { .. }) || given.get(controller.key).is_some_and(|v| !v.is_null()) || !controller.shows_as_read(entry, values, 0) {
+            continue;
+        }
+        let is = match controller.value(entry, values, 0) {
+            Value::String(s) => s,
+            other => other.to_string(),
+        };
+        let held = Held { field: controller.key, wants: part.wants(entry), is };
+        if !out.contains(&held) {
+            out.push(held);
+        }
+    }
+    out
 }
 
 /// The largest length a field takes, mm.
@@ -718,6 +896,91 @@ mod tests {
             ..sample()
         };
         assert_eq!(dropped_when_left_out(&e), ["a", "b"]);
+    }
+
+    /// Choices and a flag that fields hang off: a shape that hangs off a size, a flat that hangs
+    /// off the shape, and a depth that shows for either of two.
+    fn controlled() -> Entry {
+        let kinds = [opt("plain", "Plain"), opt("spring", "Spring"), opt("leaf", "Leaf")];
+        let shapes = [opt("round", "Round"), opt("d", "D"), opt("hex", "Hexagon")];
+        Entry {
+            fields: vec![
+                choice("kind", "Kind", "plain", &kinds),
+                flag("mate", "Mate", false),
+                num("bore", "Bore", 0.0, 0.0, 9.0),
+                choice("shape", "Shape", "round", &shapes).when(When::NonZero("bore")),
+                num("flat", "Flat", 4.0, 0.0, 9.0).when(When::NonZero("bore").and(When::OneOf("shape", &["d"]))),
+                num("travel", "Travel", 1.0, 0.0, 2.0).when(When::Is("kind", "spring")),
+                num("gap", "Gap", 0.3, 0.0, 2.0).when(When::On("mate")),
+                num("depth", "Depth", 1.0, 0.0, 9.0).when(When::Is("kind", "leaf").or(When::On("mate"))),
+                num("spare", "Spare", 1.0, 0.0, 9.0).when(When::NoneOf("kind", &["leaf"])),
+            ],
+            ..sample()
+        }
+    }
+
+    #[test]
+    fn an_edits_conditions_keep_what_a_script_gives_and_show_as_before_in_a_form() {
+        let e = controlled();
+        let eased = lenient(&e);
+        let written = |key: &str| eased.field(key).unwrap().schema()["x-solidcraft-visible-when"].clone();
+        // Each part a missing field fails becomes the others, which a missing field passes; a flat
+        // that hangs off a shape hangs off the shape's own condition too.
+        assert_eq!(written("travel"), json!({"not": {"field": "kind", "in": ["plain", "leaf"]}}));
+        assert_eq!(written("gap"), json!({"not": {"field": "mate", "eq": false}}));
+        assert_eq!(written("flat"), json!({"all": [{"not": {"field": "bore", "eq": 0}}, {"not": {"field": "shape", "in": ["round", "hex"]}}]}));
+        assert_eq!(written("depth"), json!({"any": [{"not": {"field": "kind", "in": ["plain", "spring"]}}, {"not": {"field": "mate", "eq": false}}]}));
+        // Those a missing field passes already are as they were.
+        for key in ["shape", "spare"] {
+            assert_eq!(written(key), e.field(key).unwrap().schema()["x-solidcraft-visible-when"], "{key}");
+        }
+        // A script that leaves out every field: SolidCraft keeps every input it gives.
+        let none = json!({});
+        assert!(eased.fields.iter().all(|f| f.shows_as_read(&eased, &none, 0)));
+        assert!(e.fields.iter().any(|f| !f.shows_as_read(&e, &none, 0)), "the conditions as declared drop some");
+        // A form, where every field has a value: each field shows as it did, whatever the values.
+        for kind in ["plain", "spring", "leaf"] {
+            for mate in [false, true] {
+                for bore in [0.0, 5.0] {
+                    for shape in ["round", "d", "hex"] {
+                        let values = json!({"kind": kind, "mate": mate, "bore": bore, "shape": shape, "flat": 4.0, "travel": 1.0, "gap": 0.3, "depth": 1.0, "spare": 1.0});
+                        for (declared, written) in e.fields.iter().zip(&eased.fields) {
+                            assert_eq!(declared.shows_as_read(&e, &values, 0), written.shows_as_read(&eased, &values, 0), "{} at {values}", declared.key);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_input_held_back_by_the_fields_a_call_leaves_out_is_found() {
+        let e = controlled();
+        // The call's inputs laid over the recorded ones, and what holds back `key`'s.
+        let held = |key: &str, given: Value, recorded: Value| {
+            let mut values = recorded;
+            values.as_object_mut().unwrap().extend(given.as_object().unwrap().clone());
+            held_back(&e, key, &given, &values)
+        };
+        let by = |field: &'static str, wants: &str, is: &str| Held { field, wants: wants.into(), is: is.into() };
+        // The travel of a plain kind, the kind left to the record, or to its default.
+        assert_eq!(held("travel", json!({"travel": 1.5}), json!({"kind": "plain"})), [by("kind", "kind is spring", "plain")]);
+        assert_eq!(held("travel", json!({"travel": 1.5}), json!({})), [by("kind", "kind is spring", "plain")]);
+        // Read as given, or hidden by the call's own kind: nothing held it back.
+        assert!(held("travel", json!({"travel": 1.5}), json!({"kind": "spring"})).is_empty());
+        assert!(held("travel", json!({"kind": "leaf", "travel": 1.5}), json!({"kind": "spring"})).is_empty());
+        // A flat without a bore: the bore holds it back, not the shape the bore hides.
+        assert_eq!(held("flat", json!({"flat": 4.5}), json!({"bore": 0, "shape": "d"})), [by("bore", "bore is not 0", "0")]);
+        assert_eq!(held("flat", json!({"flat": 4.5}), json!({"bore": 5, "shape": "round"})), [by("shape", "shape is d", "round")]);
+        // Either of two: both are named.
+        assert_eq!(held("depth", json!({"depth": 2}), json!({"kind": "plain", "mate": false})), [by("kind", "kind is leaf", "plain"), by("mate", "mate is true", "false")]);
+        // A form's call holds every field that shows: none of its inputs is held back, whatever the
+        // record kept from before.
+        let form = json!({"kind": "spring", "mate": false, "bore": 0, "travel": 1.5, "spare": 1.0});
+        let recorded = json!({"kind": "plain", "shape": "d", "flat": 4.5, "gap": 0.5, "depth": 3});
+        for key in form.as_object().unwrap().keys() {
+            assert!(held(key, form.clone(), recorded.clone()).is_empty(), "{key}");
+        }
     }
 
     #[test]

@@ -28,10 +28,14 @@ Add the crate to the workspace's `members`. `./build.sh --plugin <id>` builds it
 
 - `META`: `manifest::Meta` with the id, name, version (`env!("CARGO_PKG_VERSION")`), a one-line
   description, `min_host_version` `"0.51.0"`, `updates` `"omigamedev/<id>"` and the group icons.
-- `COMMANDS`: every SolidCraft command the plugin calls, sorted. The manifest lists them and
-  SolidCraft refuses any other.
-- `plugin_json()`: `manifest::manifest(&META, &entries, &COMMANDS, hooks)`.
-- `omicore::command_plugin!(crate::entries::execute)` (or the plugin's Edit dispatcher).
+- `COMMANDS`: every SolidCraft command the plugin's entries call, sorted. The manifest lists them
+  (with Edit's, see below) and SolidCraft refuses any other.
+- `EDIT`: which entries Edit part changes ([Edit part](#edit-part)).
+- `plugin_json()`: `EDIT.manifest(&COMMANDS, hooks)` (without Edit,
+  `manifest::manifest(&META, &entries, &COMMANDS, hooks)`).
+- `omicore::command_plugin!(edit = crate::EDIT)`, or with a dialog hook
+  `omicore::command_plugin!(edit = crate::EDIT, hook = crate::entries::update_fields)` (without
+  Edit, `omicore::command_plugin!(crate::entries::execute)`).
 
 An **exporter** (File › Export, capability `formats@0.2`; OmiLaser Export is the example) is a
 plugin of its own, since SolidCraft allows one kind of entry per plugin. Its slots are
@@ -160,6 +164,98 @@ Every part prints complete by default: printed pins, snaps, bushings, springs an
 Wherever a bought part could go, the form offers it, and the part takes its seat or adaptor:
 screws and inserts, steel pins and shafts, bearings, springs, pivot balls.
 
+## Edit part
+
+Every part stays editable: `omicore::edit` records each run of an editable entry in the design
+(its inputs, parts, placements, sketches, features, joints and picked bodies) and gives the plugin
+an `edit` entry, **Edit part**, that reopens the form that made a picked part and changes the part
+in place. A plugin adopts it in `src/lib.rs`, and nothing in its entries changes:
+
+```rust
+/// The entries whose parts Edit part changes.
+pub const EDITABLE: [&str; 3] = ["rim", "tire", "hub"];
+
+pub const EDIT: omicore::edit::Edit = omicore::edit::Edit::new(&META, &EDITABLE, entries::all, entries::build);
+
+pub fn plugin_json() -> String {
+    EDIT.manifest(&COMMANDS, false)
+}
+
+omicore::command_plugin!(edit = crate::EDIT);
+```
+
+- `Edit::new(&META, &editable, forms, run)`: the entries to record, the function giving every
+  entry's form, and the one running an entry. An entry left out runs as before, unrecorded (a
+  check that makes nothing). `.naming(…)` changes the entry's words (OmiGears' *Edit gear*, its
+  `gear` pick) and `.older(…)` reads records older than parts; neither is needed.
+- A plugin with a dialog hook names it beside Edit,
+  `omicore::command_plugin!(edit = crate::EDIT, hook = crate::entries::update_fields)`.
+  SolidCraft fills the inputs a script leaves out of a hooked form with their defaults before the
+  entry runs, which an edit would take for inputs given; Edit's hook answers an edit (`op`) with
+  each field's recorded value as its default, over the plugin's own hook.
+- `EDIT.manifest` lists the entries and then `edit`, in the first editable entry's ribbon group,
+  and the commands: the plugin's own `COMMANDS` with Edit's (`omicore::edit::COMMANDS`), sorted.
+  Keep `COMMANDS` to what the entries call. The fake checks the same list when the plugin's
+  marker says so: `impl fake::Plugin for Mine { …; const EDIT: bool = true; }`.
+- Draw `icons/edit.svg` in `tools/make_icons.py`: one of the plugin's parts in the grey roles and
+  SolidCraft's edit pencil over it (OmiGears' kit has `pencil`).
+- Write a `## Editing a part` section in `publish/README.md`: the pick's "More about this field"
+  link opens it (`#editing-a-part`), and the tests that check every link find it. Say what an
+  edit keeps for the plugin's kinds of parts.
+- Add `EDIT.entry()` to the tests that check every form's help and links, test an edit of each
+  entry against the fake (`EDIT.execute(&mut h, entry, &json!({…, "op": "1"}))`), and give the
+  host tests a case of each: a design saved after a run (moved, its joints turned) that an edit
+  starts from, and an `edit` case that expects `interactive_required` (headless SolidCraft opens no
+  form).
+
+What a run must do for its parts to edit well, all of which `Run` does already:
+
+- Build each part with `run.part` and its features with `run.sketch` and `run.feature`, as a new
+  run would: an edit runs the entry again, and changes the record's steps in place where the new
+  run takes the same kinds of steps in the same order, else builds the part again in its
+  component. Keep a preview's steps the kinds the kept run makes.
+- Place a part again with `run.again`. The record keeps a part's other placements by its
+  component; `run.again_by`'s one-call copy names the placement it copies, which an edit does not
+  follow yet, so an entry that uses it (OmiWheels' track) is left out of the editable ones.
+- Leave out an entry whose run is near its 256 host calls: an edit takes more than a run, about
+  ten calls of its own and four for each sketch it changes in place, where a run takes one.
+- Name everything from the inputs (`Run` adds the suffix): names follow the inputs on an edit,
+  except names the user gave.
+- Give points and axes in the design's coordinates through `run.world` and `run.axis`: an edit
+  puts a part back at its component's origin while such features change.
+- Read the design only with the commands an edit's plan may ask (`omicore::edit`'s `READS`:
+  `parameters.list`, `plugin.preview`, `inspect.*`, `model.*`, `body.print_faces`…): the plan
+  asks the design itself, so it refuses what the run will.
+- An entry that picks bodies takes its picks as `pick` or `picks` fields made `.optional()`, and
+  refuses a new run without them: the edit form opens without them (SolidCraft checks a pick
+  against the geometry as it is now, which the run changed), and the edit keeps the recorded ones.
+- An entry that changes bodies it did not make (cuts the user's body into pieces, renames or hides
+  it) is remade on an edit: what it made goes, the bodies are put back, and it runs again. One
+  that only adds features to a user's body (holes) is changed in place like a part.
+
+A script edits a part by running its entry with `op`, the record's key, and the inputs it changes:
+they are laid over the recorded ones.
+
+- SolidCraft drops a call's input whose condition fails as it reads the call, and a script that
+  edits leaves the fields the condition names to the record. So `Edit::written` writes an editable
+  entry's conditions lenient (`schema::lenient`): each part a missing field fails (`Is`, `OneOf`,
+  `On`) is written as its complement, which a missing field passes, joined with its field's own
+  condition, so that the form shows what it showed. The manifest's tests compare each field with
+  `EDIT.written()`, not with the entries as declared.
+- An input that the recorded inputs would leave unread (a module for a gear sized by a pitch) is
+  refused before anything changes, naming the fields to give with it (`schema::held_back`). A
+  form's call gives every field that shows, so only a script's can be refused.
+- An entry with a dialog hook is written as declared: SolidCraft gives each field a script leaves
+  out its default before it reads the conditions, so a script that edits through it gives the
+  fields that control its inputs too (OmiPrint's test pieces: `"mode": "pieces"`).
+- A record keeps its format (`v`). When what an entry makes of its inputs changes, bump
+  `omicore::edit`'s `FORMAT` and spell the older records' inputs out in `.older(...)`, which may
+  say what it kept in the edit's reply: OmiGears keeps 0.50.3's printed fits as a Custom fit. The
+  format is every plugin's, so `.older` names the formats it changes by number (`format < 3`),
+  never "older than now".
+- `omicore::fake::passed(&plugin_json(), entry, &params)` gives what SolidCraft hands an entry
+  without a hook for a script's call: test scripted edits through it.
+
 ## Laser parts and their role names
 
 A part cut from sheet (OmiLaser's, and any plugin's laser-cut panels) is built with
@@ -252,12 +348,9 @@ Export keeps them apart.
   one), so a print face SolidCraft refuses fails the case. `./build.sh --plugin <id> --test`
   fails on a case that fails and on an entry no case covers.
 - The manifest stays under 64 KiB and 32 entries (a unit test checks both).
-- **CI** (`.github/workflows/ci.yml`) runs on every push and pull request: `cargo test
-  --workspace`, `./build.sh --plugin <id>` for every plugin under `plugins/`, and
-  `tools/check_publish.py` (Publishing, below). GitHub's runners have no SolidCraft, so CI checks
-  no package in SolidCraft (build.sh says it skipped that), and the host tests stay on a machine
-  with SolidCraft, as does `host-check`, which builds against a SolidCraft checkout.
-- **`tools/test_all.sh [<id> ...]`** runs them there: `cargo test`, then `./build.sh --plugin
+- There is no CI on GitHub: everything runs on a machine with SolidCraft, which GitHub's runners
+  don't have, as does `host-check`, which builds against a SolidCraft checkout.
+- **`tools/test_all.sh [<id> ...]`** runs every test: `cargo test`, then `./build.sh --plugin
   <id> --test` for each plugin (every one by default), with `SOLIDCRAFT_CLI` or the
   `solidcraft-cli` on the `PATH`, and prints one table of each crate's unit tests and each
   plugin's host cases, with what failed after it; each step's log stays in
@@ -305,11 +398,11 @@ The drafts of a plugin's files are in its `publish/` here, and `tools/shots.py` 
 - `workshop-description.md`: the listing's description, pasted into the listing's Edit ›
   Description on the Workshop.
 - `README.md` for GitHub, `release-notes/<version>.md`, and `images/`.
-- `.github/workflows/ci.yml` and `release.yml`, copied from omicore's `templates/plugin-repo/`.
+- `release.sh`, copied from omicore's `templates/plugin-repo/`.
 - Versions follow SolidCraft: 0.51.z for SolidCraft 0.51.
 
 `python tools/check_publish.py [<id> ...]` checks the drafts of every plugin that has a
-`publish/`, and CI runs it on every push:
+`publish/`; run it before merging into main:
 
 - the Workshop's limits, and the cover first: the first image is the first still of
   `shots.json`, 4:3;
@@ -324,28 +417,21 @@ It prints each plugin's checks and exits 1 on any problem. In a plugin's reposit
 `python3 core/tools/check_publish.py --listing .` checks its own files against the crate in
 `core/`, and the pictures in `images/` themselves (there, at most 10 MiB, of their type).
 
-The workflows in `templates/plugin-repo/.github/workflows/` build a plugin's repository on
-GitHub:
-
-- `ci.yml`, on every push to a branch and every pull request: `core/build.sh --plugin <id>`
-  (omicore's and the plugin's unit tests too) and `check_publish.py --listing .`.
-- `release.yml`, on a tag `v<version>`: it stops unless the tag is `v` and
-  `solidcraft-workshop.json`'s version, builds `<id>-<version>.zip` through `core/build.sh`,
-  checks the listing, and attaches the zip to the tag's release, or makes the release (titled
-  "<name> <version>", with `release-notes/<version>.md` as its notes) when there is none yet. A
-  zip already attached is never replaced.
-
-Both need `core/` at an omicore with the workspace; one without `tools/check_publish.py` gets a
-warning and no listing check. Neither runs the host tests (no SolidCraft on GitHub's runners), so
-a release is tested before it is tagged:
+A release is made with the GitHub CLI (`gh`, signed in) from a machine with SolidCraft, by the
+plugin repository's `release.sh` (copied from `templates/plugin-repo/release.sh`). It reads the
+id, name and version from `solidcraft-workshop.json`, checks the tree is clean and on main with
+`release-notes/<version>.md`, builds `<id>-<version>.zip` through `core/build.sh --test` (so the
+host tests run in SolidCraft), checks the listing (`core/tools/check_publish.py --listing .`), then
+tags `v<version>`, pushes main and the tag, and makes the GitHub release ("<name> <version>", with
+the release notes and the zip), or attaches the zip to the release when one is already there. A
+zip already attached is never replaced. `./release.sh --dry-run` stops before tagging. The steps:
 
 1. In omicore, set the plugin's version (its `Cargo.toml`) and its drafts in `publish/`, and
    merge. Make its pictures with `tools/shots.py` (`target/omi/<id>/images/`).
 2. In the plugin's repository, on a branch, move `core/` to that commit (`git -C core fetch &&
    git -C core checkout <commit>`), copy in the drafts (`cp -r core/plugins/<id>/publish/. .`)
    and put the pictures in `images/`.
-3. Run `./build.sh --test` and `python3 core/tools/check_publish.py --listing .`, merge into
-   main, tag `v<version>` and push both (`git push origin main v<version>`): main's listing
-   names the tag, which holds its pictures. The release workflow attaches the zip.
-4. Once the release has it, refresh the listing on the Workshop from GitHub: it reads
-   `solidcraft-workshop.json` from main, the pictures at the tag and the package from the release.
+3. Run `./release.sh --dry-run`, then merge into main and run `./release.sh` there: main's
+   listing names the tag, which holds its pictures, and the release holds the zip.
+4. Refresh the listing on the Workshop from GitHub: it reads `solidcraft-workshop.json` from main,
+   the pictures at the tag and the package from the release.

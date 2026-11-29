@@ -76,5 +76,29 @@ cases = [
     ("tray-thin-walls", "tray", "Walls of 0.84 mm on a printer whose first layers spread 0.3 mm: the print face on the floor well inside them, clear of the 0.6 mm chamfer", {"wall": 0.84}, "elephant-foot-0.3.sc", None),
 ]
 
+# Edit part. The designs edits start from: a holder with its slide lid that the user turned a
+# quarter, lifted 100 mm and slid 5 mm open, and a servo mount whose horn turned 45 degrees. The
+# joints' names come from new runs of the same inputs, as do the ones an edit makes again.
+T = [0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 100]  # a quarter turn about Z, then 100 up
+EDITS = ("battery-edit-moved", "servo-mount-edit", "edit-part")
+if not sys.argv[1:] or any(c in sys.argv[1:] for c in EDITS):
+    holder = omipower.measure("battery", {"cover": "lid"})["reply"]
+    servo = omipower.measure("servo-mount", {"horn": "printed"})["reply"]
+    holder_3 = omipower.measure("battery", {"cover": "lid", "series": 3})["reply"]
+else:
+    holder = servo = holder_3 = {"joints": [""], "components": [""]}
+designs.update({
+    "recorded-holder-moved.sc": [omipower.entry("battery", {"cover": "lid"}), cmd("occurrence.move", occurrence=2, to_matrix=T), cmd("joint.drive", joint=holder["joints"][0], value=5)],
+    "recorded-servo-mount.sc": [omipower.entry("servo-mount", {"horn": "printed"}), cmd("joint.drive", joint=servo["joints"][0], value=45)],
+})
+cases += [
+    ("battery-edit-moved", "battery", "The recorded holder with its slide lid, which the user turned a quarter, lifted 100 mm and slid 5 mm open, made for three cells: changed where it is (its bed chamfers changed at its origin), the lid back in its grooves on its slider", {"cover": "lid", "series": 3, "op": "1"}, "recorded-holder-moved.sc",
+     {"record": "1", "joints": holder_3["joints"]}, None, True),
+    ("servo-mount-edit", "servo-mount", "The recorded servo mount and its printed horn, turned 45 degrees, made for a micro servo: the mount and the horn built again in their components, the horn on its joint", {"servo": "micro", "horn": "printed", "op": "1"}, "recorded-servo-mount.sc",
+     {"record": "1"}, None, True),
+    ("edit-part", "edit", "Edit part finds the picked holder's record and asks for its form; outside the app SolidCraft answers that the form needs it", {"part": [{"type": "body", "name": holder["components"][0]}]}, "recorded-holder-moved.sc",
+     None, "interactive_required"),
+]
+
 # The printed parts: every component but the bought parts shown beside them.
 omipower.write(designs, cases, only=sys.argv[1:], faces=lambda reply: [c for c in reply.get("components", []) if not c.endswith("(reference)")])

@@ -1,0 +1,48 @@
+{
+  "entry": "rim",
+  "description": "The recorded rim, which the user turned a quarter and lifted 100 mm, made 35 wide: its component, sketches and features changed in place, where the user put it",
+  "params": {
+    "width": 35,
+    "op": "1"
+  },
+  "design": "recorded-rim-moved.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "in place",
+        "record": "1",
+        "components": [
+          "Rim 55.9 x 35"
+        ],
+        "print_faces": [
+          "Rim 55.9 x 35"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 16662.02
+      },
+      "bodies": [
+        {
+          "name": "Rim 55.9 x 35",
+          "volume_mm3": 16662.02,
+          "bbox": {
+            "min": [
+              -30.25,
+              -30.25,
+              100.0
+            ],
+            "max": [
+              30.25,
+              30.25,
+              135.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

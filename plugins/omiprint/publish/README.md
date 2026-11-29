@@ -12,6 +12,7 @@ button, **Print**, in the Plugins group on the Model tab, and in the Plugins men
 | `print-check` | **Print check**: whether each body prints without support as it stands, what would not and where, and the fixes; it can find the best way up and mark it as the print face |
 | `fastener` | **Fastener holes**: clearance holes, counterbores, countersinks, heat-set insert pockets, nut traps, self-tapping pilots, printed threads and slots, on faces you pick, singly or in grids and circles |
 | `split` | **Split**: a part cut to fit the bed, along planes you place or in a grid, joined by dowels, pins, keys, a dovetail, jigsaw edges, a screwed lap, magnets or glue; each piece a component that stands on its cut face to print |
+| `edit` | **Edit part**: opens the form that made test pieces, fastener holes or split pieces you pick, filled in, and changes them where they are ([Editing a part](#editing-a-part)) |
 
 ![A plate with every kind of fastener hole OmiPrint makes](images/omiprint-landscape.png)
 
@@ -439,6 +440,46 @@ origin is copied into the design and cut there, the original hidden: from a plug
 0.51.2's features picked by points fail in such a component. The sketches the joints are cut and
 added from hide themselves, as SolidCraft hides a sketch that a later extrude or revolve uses;
 Split hides no sketch of yours.
+
+## Editing a part
+
+What OmiPrint makes keeps the inputs it was made with in the design. **Edit part**
+(`omiprint.edit`, under **Print**) asks you to pick a body or a face, and opens the form that made
+it, filled in: change any input and **Apply**. What Edit changes depends on what was made.
+
+- **Test pieces.** Pick a piece: the printer's form opens on **Make test pieces**. The pieces
+  change where they lie on the bed, drawn with the design's profile as it is now, so you can tune
+  the profile and then edit the pieces to print them again. A piece you leave out goes; one you
+  add is made. Saving the profile makes no part, so there is nothing of it to edit: open
+  **Printer profile** again, which opens with the design's values.
+- **Fastener holes in your own body.** The body is yours; only the holes are OmiPrint's. So pick a
+  face OmiPrint cut, the wall of a hole or its counterbore (picking the body's own face finds
+  nothing to edit, and says so). The form opens with the holes' settings and without the faces:
+  leave **Faces** empty and the holes stay where they were cut, or pick new places. Apply changes
+  the hole features themselves, where they are in your body's history: an M3 hole made M4, a
+  deeper pocket, another pattern of the same kind are the same features with new inputs, so a
+  feature of yours made afterwards keeps what it uses of them. A hole of another kind (a
+  counterbore instead of a clearance hole) takes other steps: OmiPrint's old ones are deleted and
+  the new ones cut at the same place in the history, and a later feature that used the old ones
+  may need its faces picked again (the reply's `failing` lists any that no longer compute).
+  Edit never changes a feature you made, and the holes keep cutting your body if you rename it.
+- **Split pieces.** Pick a piece. The split is made again: Apply puts the part back together (the
+  cuts, the joints and the pieces' and printed dowels' components go, and the part gets back its
+  name, its visibility and its print face) and splits it with the new inputs, at the same place in
+  its history. The pieces are new components, so a feature you added to a piece afterwards goes
+  with it, and a piece you moved is where the split puts it again (**Pieces apart** included).
+  Leave **Part** empty in the form to split the same part again.
+
+The reply says `"edited": "in place"` or `"rebuilt"`. Names follow the new inputs, except names you
+gave. Scripts edit by running the command with `op`, the record's key that the Edit form fills in,
+and only the inputs that change: `omiprint.fastener {"op": "2", "size": "M4"}`. An input that the
+part as made would not read (one shown only for another choice) is refused, with the field to give
+with it. The printer's form fills what a script leaves out before OmiPrint sees it, so a script that
+edits test pieces gives `"mode": "pieces"` with them:
+`omiprint.printer {"op": "1", "mode": "pieces", "pin": 3}`. The records live in the design: they are there after
+it is saved and opened again, they follow **Undo**, and a design opened without OmiPrint keeps
+them as they are. Editing a split near the 256 host calls a run may make can run out of them,
+since the edit puts the part back first.
 
 ## Building from source
 

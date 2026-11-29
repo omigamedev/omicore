@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds and tests every Omi plugin on this machine: what CI does, and the host tests it can't
-# (GitHub's runners have no SolidCraft). It runs the unit tests of omicore and every plugin
+# Builds and tests every Omi plugin on this machine, which has SolidCraft (there is no CI on
+# GitHub: its runners have no SolidCraft). It runs the unit tests of omicore and every plugin
 # (cargo test), then builds each plugin's package and runs its host tests in SolidCraft
 # (./build.sh --plugin <id> --test), and prints one table of the results.
 #

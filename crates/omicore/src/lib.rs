@@ -20,12 +20,15 @@
 //! - [`mesh`]: a body's triangle mesh (`model.mesh`) and what checks measure on it: undercuts and
 //!   overhangs, the volume either side of a plane, local high and low places, thicknesses.
 //! - [`settings`]: the scale and the printer profile every plugin reads from the design.
+//! - [`edit`]: the record every run leaves in the design, and the `edit` entry that reopens a
+//!   part's form and changes the part in place.
 //! - [`command_plugin!`]: the WebAssembly component a command plugin exports;
 //!   [`exporter_plugin!`]: an exporter's (File › Export), whose manifest
 //!   [`manifest::exporter`] writes.
 //! - `fake`: a fake SolidCraft host for the plugins' native tests, with the `fake` feature.
 
 pub mod bore;
+pub mod edit;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
 pub mod gear;
@@ -78,6 +81,14 @@ pub trait Host {
     /// A line for SolidCraft's Messages panel: a run started from a form adds each line there,
     /// and a script's reply lists them. A host that keeps no messages drops it.
     fn log(&mut self, _level: Level, _message: &str) {}
+    /// Up to `len` bytes (at most 1 MiB) of the plugin's own data in the design, its main
+    /// document as saved JSON, from `offset` (`storage.get-document`): fewer at its end, none past
+    /// it or when there is none. `storage.get` hands the document over whole, and SolidCraft fails
+    /// a run whose command result is over 1 MiB, so [`edit`] reads its records this way. A host
+    /// that keeps no data answers none.
+    fn read_data(&mut self, _offset: u64, _len: u32) -> Result<Vec<u8>, Failure> {
+        Ok(Vec::new())
+    }
 }
 
 /// Commands whose replies the plugins never read. An editing command's reply can list thousands
@@ -114,23 +125,43 @@ pub const UNREAD: [&str; 12] = [
 /// omicore::command_plugin!(crate::entries::execute, hook = crate::entries::update_fields);
 /// ```
 ///
+/// A plugin whose parts stay editable names its [`edit::Edit`] declaration instead of its
+/// dispatcher: the declaration runs the entries, records their runs and answers the `edit` entry,
+/// and its hook ([`edit::Edit::hook`]) answers an edit's form and script with the recorded inputs
+/// around the plugin's own.
+///
+/// ```ignore
+/// omicore::command_plugin!(edit = crate::EDIT);
+/// omicore::command_plugin!(edit = crate::EDIT, hook = crate::entries::update_fields);
+/// ```
+///
 /// The plugin crate depends on `serde_json`, and on `wit-bindgen` for `wasm32`; the WIT files are
 /// the workspace's `wit/`, two folders up from the plugin crate (`plugins/<id>/`).
 #[macro_export]
 macro_rules! command_plugin {
+    (edit = $edit:path) => {
+        $crate::command_plugin!(@world "command-plugin", (|host: &mut dyn $crate::Host, entry: &str, params: &serde_json::Value| $edit.execute(host, entry, params)),);
+    };
+    (edit = $edit:path, hook = $hook:path) => {
+        $crate::command_plugin!(
+            @world "command-dialog-plugin",
+            (|host: &mut dyn $crate::Host, entry: &str, params: &serde_json::Value| $edit.execute(host, entry, params)),
+            (|host: &mut dyn $crate::Host, entry: &str, values: &serde_json::Value| $edit.hook(host, entry, values, $hook))
+        );
+    };
     ($execute:path) => {
-        $crate::command_plugin!(@world "command-plugin", $execute,);
+        $crate::command_plugin!(@world "command-plugin", ($execute),);
     };
     ($execute:path, hook = $hook:path) => {
-        $crate::command_plugin!(@world "command-dialog-plugin", $execute, $hook);
+        $crate::command_plugin!(@world "command-dialog-plugin", ($execute), ($hook));
     };
-    (@world $world:literal, $execute:path, $($hook:path)?) => {
+    (@world $world:literal, ($execute:expr), $(($hook:expr))?) => {
         #[cfg(target_arch = "wasm32")]
         mod component {
             wit_bindgen::generate!({ world: $world, path: "../../wit" });
 
             use craft::plugin::types::{CommandFailure, FieldFailure, PluginError};
-            use craft::plugin::{commands, control, forms, log};
+            use craft::plugin::{commands, control, forms, log, storage};
             use serde_json::Value;
             use $crate::{Failure, Host};
 
@@ -160,6 +191,9 @@ macro_rules! command_plugin {
                     };
                     log::log(level, message);
                 }
+                fn read_data(&mut self, offset: u64, len: u32) -> Result<Vec<u8>, Failure> {
+                    storage::get_document(None, offset, len).map_err(|e| Failure::Command("storage.get-document".into(), format!("{e:?}")))
+                }
             }
 
             /// A JSON object the host sent, or the WIT error for one that does not parse.
@@ -185,7 +219,7 @@ macro_rules! command_plugin {
             impl exports::craft::plugin::entry::Guest for Plugin {
                 fn execute(entry: String, params: String) -> Result<String, PluginError> {
                     let params = parse("params", &params)?;
-                    reply($execute(&mut Wasm, &entry, &params))
+                    reply(($execute)(&mut Wasm, &entry, &params))
                 }
             }
 
@@ -193,7 +227,7 @@ macro_rules! command_plugin {
                 impl exports::craft::plugin::dialog_provider::Guest for Plugin {
                     fn update_fields(entry: String, values: String) -> Result<String, PluginError> {
                         let values = parse("values", &values)?;
-                        reply($hook(&mut Wasm, &entry, &values))
+                        reply(($hook)(&mut Wasm, &entry, &values))
                     }
                 }
             )?

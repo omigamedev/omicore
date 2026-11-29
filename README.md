@@ -52,15 +52,14 @@ tools/            the licence list every package carries, the writer of every pl
                   plugins' Workshop pictures (shots.py), the check of their publishing drafts
                   (check_publish.py), every test of every plugin at once (test_all.sh) and
                   OmiGears' support-free audit (print_audit.py)
-templates/        the GitHub workflows of a plugin repository: CI, and the release from a tag
+templates/        a plugin repository's release.sh: tests, tags and publishes a release with gh
 wit/              SolidCraft's plugin interface
 build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 ```
 
-CI (`.github/workflows/ci.yml`) runs the unit tests, builds every plugin and checks the
-publishing drafts on every push and pull request. GitHub's runners have no SolidCraft, so the host
-tests run on a machine with SolidCraft: `tools/test_all.sh` runs every test of every plugin and
-prints one table of the results ([the plugin guide](docs/plugin-guide.md#tests)).
+There is no CI on GitHub: the tests run on a machine with SolidCraft. `tools/test_all.sh` runs
+every test of every plugin and prints one table of the results, and `tools/check_publish.py`
+checks the publishing drafts ([the plugin guide](docs/plugin-guide.md#tests)).
 
 | Where | What is in it |
 |---|---|
@@ -72,11 +71,12 @@ prints one table of the results ([the plugin guide](docs/plugin-guide.md#tests))
 | `crates/omicore/src/model.rs` | A run: components, placements, joints and couplings, and each part's print face |
 | `crates/omicore/src/mesh.rs` | A body's triangle mesh as `model.mesh` gives it: areas, volumes (below a plane too), the faces facing a way, high points, regions, rays and thicknesses |
 | `crates/omicore/src/lib.rs` | The host interface, and `command_plugin!`, the WebAssembly component a command plugin exports, and `exporter_plugin!`, an exporter's (File › Export) |
+| `crates/omicore/src/edit.rs` | The record every run of an editable entry leaves in the design, and Edit part: the form that made a picked part reopened with its inputs, and the part changed in place (a plugin declares its editable entries; see the plugin guide) |
 | `crates/omicore/src/fake.rs` | The fake SolidCraft host every plugin's native tests run against (the `fake` feature): components, the timeline, bodies, joints, the plugin's data, the design's parameters, box-shaped and meshed bodies whose faces, meshes, points and splits it answers for, print faces, hidden bodies, sketches read back and boxes' silhouettes projected into one, the Messages panel's lines, and whether a run is a preview |
 | `tools/plugin_tests.py` | Writes a plugin's host tests from what its built zip makes in a headless SolidCraft |
 | `tools/print_audit.py` | OmiGears' support-free audit: every entry, at its defaults and its hardest inputs, then OmiPrint's print check on each part standing on its print face ([what it found](docs/audits/omigears-support-free.md)) |
 | `plugins/omigears/src/entries/` | OmiGears' commands: each one's form and how it builds what the form asks for |
-| `plugins/omigears/src/edit.rs` | The records and Edit gear |
+| `plugins/omigears/src/edit.rs` | What OmiGears' oldest records (0.50.2's) mean; Edit gear itself is omicore's |
 | `plugins/omiprint/src/entries/` | OmiPrint's commands: the printer profile (its form filled by a dialog hook) and its test pieces, print check, fastener holes and split |
 | `plugins/omiprint/src/holes.rs` | What each kind of fastener hole cuts, in each print orientation, so that it prints without support |
 | `plugins/omiprint/src/mesh.rs`, `analysis.rs` | A body's mesh as SolidCraft tessellates it (cut, sectioned, ray-cast), and the print check on it: overhangs, bridges, holes, walls, gaps, a slice pass, and the search for the best way up |
@@ -128,10 +128,16 @@ and OmiPower case does, so a print face SolidCraft refuses fails it. A plugin's
 `tools/make_plugin_tests.py` lists its cases and the designs they start from, and
 `tools/plugin_tests.py` writes them from the built plugin, in a scratch plugins folder; run it
 when a profile or a default changes, and read the diff. OmiGears' edit cases start from designs
-that hold recorded gears (`recorded-*.sc`): a spur, a herringbone, a bevel pair, a pair the user
-moved, a gearbox with its sun turned, and a spur recorded by OmiGears 0.50.2; printed spurs
+that hold recorded gears (`recorded-*.sc`): saved by OmiGears 0.50.3, and kept so, a spur, a
+herringbone, a bevel pair, a pair the user moved and a gearbox with its sun turned; a spur
+recorded by OmiGears 0.50.2; and, saved by this build, a spur with a custom fit and one sized by a
+diametral pitch, which scripts edit giving one input; printed spurs
 start from designs whose printer profile makes holes 0.35 mm small (`printer-profile.sc`) or
-leaves them to the slicer (`slicer-compensates.sc`).
+leaves them to the slicer (`slicer-compensates.sc`). OmiWheels', OmiPower's and OmiPrint's edit
+cases start from designs saved after their runs, some moved, renamed or turned on their joints (a
+rim moved, a rim renamed, a wheel, a hub; a battery holder with its lid slid open, a servo mount;
+test pieces, a plate's hole, a split beam), and each plugin's `edit-part` case expects
+`interactive_required`: headless SolidCraft opens no form.
 With `--test`, a case that fails, or an entry no case covers, fails the build, and so does a
 missing `solidcraft-cli`. An exporter's case exports a design from its `plugin-tests/` and
 expects the reply's format and the file's size in bytes, which the exporter writes the same each
@@ -176,10 +182,10 @@ OmiGears, and omigears' `build.sh` falls back to it.
 
 To release a plugin: set its version here and push; in its repository, move `core/` to that commit,
 set the version in `solidcraft-workshop.json`, write the release notes, run `./build.sh --test`,
-then tag `v<version>` and publish the release with the zip (each repository's README has the
-commands). With `templates/plugin-repo/.github/workflows/` copied into the repository, pushing the
-tag is the last step: its release workflow builds the zip from `core/`, checks it and the listing,
-and attaches it to the release ([the plugin guide](docs/plugin-guide.md#publishing-in-the-plugins-own-repository)). A
+then tag `v<version>` and publish the release with the zip. The repository's `release.sh` (from
+`templates/plugin-repo/`) does those last steps with the GitHub CLI: it builds the zip from `core/`
+with the host tests, checks it and the listing, tags, pushes and makes the release
+([the plugin guide](docs/plugin-guide.md#publishing-in-the-plugins-own-repository)). A
 plugin's version follows the SolidCraft release it targets: 0.51.z for SolidCraft 0.51.
 
 ## How SolidCraft plugins work
@@ -196,7 +202,8 @@ plugin's version follows the SolidCraft release it targets: 0.51.z for SolidCraf
   calls the component's `execute(entry, params)`. A form previews its entry on a scratch copy of
   the design as you type.
 - A plugin can keep its own data in the design (`storage@0.1`) and ask for a form to open, filled
-  in, after its run (`forms@0.1`); Edit gear is built from those two.
+  in, after its run (`forms@0.1`); Edit part (`omicore::edit`, Edit gear in OmiGears) is built
+  from those two, and reads its records with `storage.get-document` in 1 MiB pieces.
 - An exporter (`formats@0.2`) adds File › Export entries: SolidCraft calls its
   `export-file(slot, options)`, the plugin reads the design with read-only commands on a copy that
   is thrown away, and returns the file's bytes, which SolidCraft writes where the user chose. It

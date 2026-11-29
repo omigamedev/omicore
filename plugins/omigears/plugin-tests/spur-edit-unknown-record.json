@@ -6,6 +6,7 @@
   },
   "design": "recorded-spur.sc",
   "expect": {
-    "error": "invalid_input"
+    "error": "invalid_input",
+    "message": "names no spur gear of this design (record 7); leave it out to make a new gear"
   }
 }
