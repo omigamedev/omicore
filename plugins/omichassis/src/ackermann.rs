@@ -12,8 +12,8 @@
 //! The frame: x forward, y left, the front axle on x = 0 with the kingpins at (0, ±w/2), seen from
 //! above; angles counter-clockwise (steering left). Lengths in mm, angles in degrees at the edges
 //! and radians inside. A steering arm turns about its steering axis, which caster and KPI lean, and
-//! its ball stands up its knuckle: the plan view takes each arm's ball where it is, seen in the
-//! plane square to its axis ([`Lean`]), and the rest of the linkage as it lies.
+//! its ball stands up its knuckle: each ball turns about its axis where the knuckle puts it
+//! ([`Lean`]), and the tie rods reach it from the drive, which moves in plan, level with the balls.
 
 use crate::geometry::{add, cross, dot, norm, scale, sub, Axis, V3};
 use std::f64::consts::PI;
@@ -23,9 +23,8 @@ type P = [f64; 2];
 /// Where a knuckle puts its steering arm's ball, and what the ball turns about: the left knuckle's
 /// steering axis, upward (in the car: x forward, y left, z up), and how far its ball rises from
 /// the arm, up the knuckle, from the arm as the plan view draws it from the kingpin at hub height.
-/// The ball turns in the plane square to the axis through it, about where the axis crosses that
-/// plane: the plan view takes that point as the arm's pivot, and the ball from it as that plane has
-/// it. The right knuckle is the left one mirrored.
+/// The ball turns about the axis in the plane square to it through the ball. The right knuckle is
+/// the left one mirrored.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lean {
     pub axis: [f64; 3],
@@ -108,7 +107,7 @@ pub struct Linkage {
     /// The tie rods behind the axle (rear steer); else in front of it.
     pub behind: bool,
     pub drive: Drive,
-    /// Where the knuckles put the arms' balls, seen square to their steering axes.
+    /// Where the knuckles put the arms' balls, and the steering axes they turn about.
     pub lean: Lean,
 }
 
@@ -431,7 +430,7 @@ mod tests {
     }
 
     #[test]
-    fn a_leaning_axis_moves_the_arms_ball_as_the_plane_square_to_it_sees_it() {
+    fn an_arm_s_ball_turns_about_the_point_of_its_leaning_axis_nearest_it() {
         // Caster ν alone: the ball, 10 mm up the upright knuckle over the arm (−12, −5), turns about
         // the point of the axis nearest it, t = 12 sin ν + 10 cos ν up the axis from the kingpin:
         // t sin ν behind it.

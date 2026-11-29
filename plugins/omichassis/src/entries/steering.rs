@@ -442,8 +442,8 @@ pub fn describe(out: &mut Value, plan: &Plan) {
         "worst_error_deg": (worst * 100.0).round() / 100.0,
         "turning_radius_mm": lock.map(|pt| round(ackermann::turning_radius(pt.inner.to_radians(), plan.kingpins, plan.wheelbase).round())),
     });
-    // The arm as drawn, and its ball where the knuckle puts it, seen square to the steering axis:
-    // what the table is solved for.
+    // The arm as drawn, and its ball where the knuckle puts it, from the point of the steering axis
+    // it turns about: what the table is solved for.
     let (ball_arm, ball_angle) = l.ball_arm();
     out["steering_arm"] = json!({"length_mm": round(plan.arm), "angle_deg": (l.beta * 100.0).round() / 100.0, "tie_rod": if plan.behind { "behind the axle" } else { "in front" }, "ball": {"length_mm": milli(ball_arm), "angle_deg": (ball_angle * 100.0).round() / 100.0}});
 }
