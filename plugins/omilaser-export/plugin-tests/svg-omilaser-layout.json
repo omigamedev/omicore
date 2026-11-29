@@ -1,0 +1,13 @@
+{
+  "entry": "svg",
+  "description": "The laid-out design as an SVG: a group for each sheet, the jig's artwork in C06's cyan",
+  "params": {},
+  "design": "omilaser-layout.sc",
+  "expect": {
+    "reply": {
+      "format": "omilaser-export.svg",
+      "plugin": "OmiLaser Export",
+      "bytes": 14294
+    }
+  }
+}

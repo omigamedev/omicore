@@ -1,0 +1,13 @@
+{
+  "entry": "lbrn2",
+  "description": "A design OmiLaser laid out on two 120 x 60 sheets: each sheet a group of its parts' groups, side by side from the origin, the jig's artwork over the jig on its sheet, on C06 with its output off; nothing where the parts were made",
+  "params": {},
+  "design": "omilaser-layout.sc",
+  "expect": {
+    "reply": {
+      "format": "omilaser-export.lbrn2",
+      "plugin": "OmiLaser Export",
+      "bytes": 66614
+    }
+  }
+}

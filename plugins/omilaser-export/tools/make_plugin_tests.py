@@ -1,25 +1,30 @@
 #!/usr/bin/env python3
 """Writes plugin-tests/: the designs the cases export (laser parts named as OmiLaser names them,
-built here with SolidCraft's own commands), and the cases `solidcraft-cli plugin test` runs, from
-what the built exporter writes in a headless SolidCraft. Each case expects the reply SolidCraft
-gave: the format, the plugin and the file's size in bytes, which the exporter writes the same each
-time, so a size that moved is a file that changed: read the diff of exports/. The files
-themselves are kept in plugins/omilaser-export/exports/, for reading and for LightBurn.
+built here with SolidCraft's own commands, and designs OmiLaser itself makes with its Engrave jig
+and Layout), and the cases `solidcraft-cli plugin test` runs, from what the built exporter writes
+in a headless SolidCraft. Each case expects the reply SolidCraft gave: the format, the plugin and
+the file's size in bytes, which the exporter writes the same each time, so a size that moved is a
+file that changed: read the diff of exports/. The files themselves are kept in
+plugins/omilaser-export/exports/, for reading and for LightBurn. Before a case is written, what it
+is about is checked in the file it exported (CHECKS): a case whose file fails is not written.
 
-Run it after ./build.sh --plugin omilaser-export:
+Run it after ./build.sh --plugin omilaser-export, and ./build.sh --plugin omilaser for the designs
+OmiLaser makes (made again only when every case is written):
 
     python3 plugins/omilaser-export/tools/make_plugin_tests.py [case ...]   (all, when none is named)
 
 Needs solidcraft-cli on the PATH or named by SOLIDCRAFT_CLI."""
 import json
 import math
+import re
 import shutil
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "tools"))  # the workspace's tools/
-from plugin_tests import PluginTests, cmd  # noqa: E402
+from plugin_tests import PluginTests, cmd, design_text, replace  # noqa: E402
 
 PLUGIN = "omilaser-export"
 EXPORTS = HERE.parent / "exports"
@@ -241,6 +246,115 @@ DESIGNS = {
 # omilaser.laser, omilaser.plate and omilaser.plate with kind deck, all with their defaults), so the
 # cases on it export laser parts exactly as OmiLaser builds and names them.
 
+# Designs OmiLaser makes with its own entries, from its host tests' jig-parts.sc (a 30 x 20 x 8
+# printed tag, a knob, a logo sketch), with its laser profile: a jig for the tag, and a design laid
+# out on two 120 x 60 sheets (the jig on one, a gear and a grid plate on the other), each part
+# still where it was made too. Made with OmiLaser's package, which ./build.sh --plugin omilaser
+# makes.
+TAG = [{"type": "body", "name": "Tag"}]
+BY_OMILASER = {
+    "omilaser-jig.sc": ("jig-parts.sc", [("laser", {}), ("engrave-jig", {"part": TAG})]),
+    "omilaser-layout.sc": ("jig-parts.sc", [
+        ("laser", {}), ("gear-plate", {"teeth": 12, "layers": 1}), ("plate", {"columns": 2, "rows": 2}),
+        ("engrave-jig", {"part": TAG, "rows": 1, "columns": 2}), ("layout", {"width": 120, "height": 60}),
+    ]),
+}
+OMILASER_TESTS = HERE.parents[1] / "omilaser" / "plugin-tests"
+
+
+def lbrn2_tree(text):
+    """A LightBurn project's top-level groups, each with the groups it holds, its layers' cut
+    settings by index ({index: {name: value}}) and its notes."""
+    root = ET.fromstring(text)
+    settings = {int(c.find("index").get("Value")): {e.tag: e.get("Value") for e in c} for c in root.findall("CutSetting")}
+    groups = [s for s in root.findall("Shape") if s.get("Type") == "Group"]
+    return root, groups, settings, root.find("Notes").get("Notes")
+
+
+def shapes(group, layer=None):
+    """Every shape a group holds, itself or in its groups, on `layer` (any, when None)."""
+    out = []
+    for s in group.find("Children"):
+        if s.get("Type") == "Group":
+            out += shapes(s, layer)
+        elif layer is None or s.get("CutIndex") == str(layer):
+            out.append(s)
+    return out
+
+
+def xs(shape):
+    """A shape's x coordinates: a path's vertices, else its centre."""
+    verts = shape.find("VertList")
+    if verts is not None:
+        return [float(x) for x in re.findall(r"V(-?[\d.]+) ", verts.text)]
+    return [float(shape.find("XForm").text.split()[4])]
+
+
+def artwork_layer(settings):
+    """What a project must say of the jig's artwork's layer: C06, Jig artwork, its output off."""
+    art = settings.get(6)
+    if not art or art.get("name") != "Jig artwork" or art.get("doOutput") != "0":
+        return [f"C06 is not the jig's artwork with its output off: {art}"]
+    return []
+
+
+def check_layout(text, by_design=False):
+    """Two sheets, each a group of its parts' groups and nothing outside them; the jig's artwork in
+    the jig's sheet; nothing where the parts were made (at the origin): side by side from there,
+    or where Layout put the sheets, beside the printed parts at x 100 to 171."""
+    root, groups, settings, notes = lbrn2_tree(text)
+    problems = artwork_layer(settings)
+    if len(groups) != 2 or root.findall("Shape[@Type='Path']"):
+        problems.append(f"{len(groups)} top-level groups, not the two sheets'")
+    for g in groups:
+        held = [s for s in g.find("Children") if s.get("Type") == "Group"]
+        if not held:
+            problems.append("a sheet's group holds no part's group")
+    jig_sheet = [g for g in groups if shapes(g, 6)]
+    if len(jig_sheet) != 1 or not shapes(jig_sheet[0], 2):
+        problems.append("the artwork is not on the jig's sheet")
+    left = min(x for g in groups for s in shapes(g) for x in xs(s))
+    if (by_design and left < 171) or (not by_design and abs(left) > 1e-6):
+        problems.append(f"the leftmost shape is at x = {left}: parts where they were made, or a sheet out of place")
+    if "on 2 layout sheets" not in notes:
+        problems.append("the notes don't say the parts are on 2 layout sheets")
+    return problems
+
+
+def check_jig(text):
+    """The jig and its artwork: the artwork on C06 with its output off, over the jig's pockets, the
+    jig's crosshairs on the score layer."""
+    root, groups, settings, notes = lbrn2_tree(text)
+    problems = artwork_layer(settings)
+    art = [s for g in groups for s in shapes(g, 6)]
+    cut = [x for g in groups for s in shapes(g, 2) for x in xs(s)]
+    if not art or not cut or not all(min(cut) < x < max(cut) for s in art for x in xs(s)):
+        problems.append("the artwork is not over the jig")
+    if not any(shapes(g, 1) for g in groups):
+        problems.append("the jig's crosshairs are not on the score layer")
+    if "C06 Jig artwork" not in notes:
+        problems.append("the notes don't name the artwork's layer")
+    return problems
+
+
+def check_svg(text, sheets):
+    """An SVG with the artwork in C06's cyan, and `sheets` layout sheets' groups."""
+    problems = [] if 'stroke="#00E0E0"' in text else ["no stroke in C06's cyan"]
+    found = len(re.findall(r'<g id="sheet-\d+">', text))
+    if found != sheets:
+        problems.append(f"{found} sheets' groups, not {sheets}")
+    return problems
+
+
+# What each case's file must show (a list of what it does not), beyond what its size tells.
+CHECKS = {
+    "lbrn2-omilaser-layout": check_layout,
+    "lbrn2-omilaser-layout-as-placed": lambda t: check_layout(t, by_design=True),
+    "svg-omilaser-layout": lambda t: check_svg(t, 2),
+    "lbrn2-omilaser-jig": check_jig,
+    "svg-omilaser-jig": lambda t: check_svg(t, 0),
+}
+
 # (case, slot, what it shows, options, design, error kind and message it expects instead)
 CASES = [
     ("lbrn2", "lbrn2", "Defaults: the rover's parts in rows on a 400 × 400 mm sheet, each role on its LightBurn layer with the profile's settings, notes and the sheet on T1", {}, "rover.sc", None),
@@ -253,12 +367,36 @@ CASES = [
     ("svg-kerf-on-layer", "svg", "The kerf on the layer can't go in an SVG: the outlines as drawn, and a warning", {}, "rover-kerf-on-layer.sc", None),
     ("lbrn2-omilaser-plates", "lbrn2", "A grid plate and a deck made by OmiLaser itself, with its laser profile: 96 and 86 M3 holes, a servo window, strap slots, labels scored in its single-stroke font", {}, "omilaser-plates.sc", None),
     ("svg-omilaser-plates", "svg", "OmiLaser's grid plate and deck as an SVG", {}, "omilaser-plates.sc", None),
+    ("lbrn2-omilaser-layout", "lbrn2", "A design OmiLaser laid out on two 120 x 60 sheets: each sheet a group of its parts' groups, side by side from the origin, the jig's artwork over the jig on its sheet, on C06 with its output off; nothing where the parts were made", {}, "omilaser-layout.sc", None),
+    ("lbrn2-omilaser-layout-as-placed", "lbrn2", "The laid-out design where the design lays it: the sheets where Layout put them, beside the printed parts, and still nothing where the parts were made", {"placement": "design"}, "omilaser-layout.sc", None),
+    ("svg-omilaser-layout", "svg", "The laid-out design as an SVG: a group for each sheet, the jig's artwork in C06's cyan", {}, "omilaser-layout.sc", None),
+    ("lbrn2-omilaser-jig", "lbrn2", "OmiLaser's engraving jig round a printed tag, 2 x 3 pockets: its serial numbers over the pockets on C06 Jig artwork, its output off; the crosshairs scored on C01 and on T1", {}, "omilaser-jig.sc", None),
+    ("svg-omilaser-jig", "svg", "The engraving jig as an SVG: the serial numbers in C06's cyan, which LightBurn puts on C06", {}, "omilaser-jig.sc", None),
     ("lbrn2-refused-no-laser-parts", "lbrn2", "A design whose sketches name no laser part: refused, saying how OmiLaser names them", {}, "no-laser-parts.sc", ("unsupported", "the design has no laser parts")),
     ("svg-refused-empty-design", "svg", "An empty design: refused", {}, None, ("unsupported", "the design has no laser parts")),
 ]
 
 
+def make_by_omilaser():
+    """Makes the designs OmiLaser makes (BY_OMILASER) with its own package, and keeps each in
+    plugin-tests/ when it differs from the one there."""
+    laser = PluginTests("omilaser")
+    try:
+        for name, (base, entries) in BY_OMILASER.items():
+            saved = laser.work / name
+            laser.run([laser.entry(entry, params) for entry, params in entries], design_in=OMILASER_TESTS / base, save=saved)
+            kept = HERE.parent / "plugin-tests" / name
+            changed = not (kept.exists() and design_text(kept) == design_text(saved))
+            if changed:
+                replace(kept, source=saved)
+            print(f"{name}: {'saved' if changed else 'unchanged'}")
+    finally:
+        laser.close()
+
+
 def main(only):
+    if not only:
+        make_by_omilaser()
     tests = PluginTests(PLUGIN)
     EXPORTS.mkdir(exist_ok=True)
     if not only:
@@ -281,6 +419,9 @@ def main(only):
         else:
             out = tests.work / f"{name}.{slot}"
             reply = tests.run([cmd("file.export", path=str(out), format=f"{PLUGIN}.{slot}", options=params)], design_in=(tests.tests / design) if design else None)[0]
+            problems = CHECKS[name](out.read_text(encoding="utf-8")) if name in CHECKS else []
+            if problems:
+                sys.exit(f"{name}: the file it exported is not what the case is about, so it was not written: {'; '.join(problems)}")
             case["expect"] = {"reply": {"format": f"{PLUGIN}.{slot}", "plugin": "OmiLaser Export", "bytes": reply["bytes"]}}
             shutil.copyfile(out, EXPORTS / f"{name}.{slot}")
             print(f"{name}: {reply['bytes']} bytes")

@@ -1,0 +1,831 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LightBurnProject AppVersion="1.0.06" FormatVersion="1" MaterialHeight="0" MirrorX="False" MirrorY="False">
+    <CutSetting type="Cut">
+        <index Value="1"/>
+        <name Value="Score"/>
+        <minPower Value="80"/>
+        <maxPower Value="80"/>
+        <speed Value="30"/>
+        <priority Value="0"/>
+        <numPasses Value="1"/>
+    </CutSetting>
+    <CutSetting type="Cut">
+        <index Value="2"/>
+        <name Value="Cut"/>
+        <minPower Value="100"/>
+        <maxPower Value="100"/>
+        <speed Value="3"/>
+        <kerf Value="0"/>
+        <priority Value="1"/>
+        <numPasses Value="2"/>
+    </CutSetting>
+    <CutSetting type="Cut">
+        <index Value="6"/>
+        <name Value="Jig artwork"/>
+        <minPower Value="80"/>
+        <maxPower Value="80"/>
+        <speed Value="30"/>
+        <priority Value="2"/>
+        <doOutput Value="0"/>
+        <numPasses Value="1"/>
+    </CutSetting>
+    <CutSetting type="Tool">
+        <index Value="30"/>
+        <name Value="T1"/>
+        <priority Value="3"/>
+    </CutSetting>
+    <Shape Type="Group">
+        <XForm>1 0 0 1 0 0</XForm>
+        <Children>
+            <Shape Type="Path" CutIndex="30" VertID="1" PrimID="1">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V211 -14.05c0x1c1x1V331 -14.05c0x1c1x1V331 45.95c0x1c1x1V211 45.95c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="2" PrimID="2">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V214 -11.05c0x1c1x1V328 -11.05c0x1c1x1V328 42.95c0x1c1x1V214 42.95c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="3" PrimID="3">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V211 -17.05c0x1c1x1V211 -22.05c0x1c1x1V214.3333 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="4" PrimID="4">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V215.1667 -22.05c0x1c1x1V215.1667 -18.7167c0x1c1x1V216.8333 -17.05c0x1c1x1V218.5 -18.7167c0x1c1x1V218.5 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="5" PrimID="5">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V215.1667 -19.9667c0x1c1x1V218.5 -19.9667c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="6" PrimID="6">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V219.3333 -17.05c0x1c1x1V221 -19.55c0x1c1x1V222.6667 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="7" PrimID="7">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V221 -19.55c0x1c1x1V221 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="8" PrimID="8">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V224.3333 -22.05c0x1c1x1V226 -22.05c0x1c1x1V226.8333 -21.2167c0x1c1x1V226.8333 -17.8833c0x1c1x1V226 -17.05c0x1c1x1V224.3333 -17.05c0x1c1x1V223.5 -17.8833c0x1c1x1V223.5 -21.2167c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="9" PrimID="9">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V227.6667 -17.05c0x1c1x1V227.6667 -21.2167c0x1c1x1V228.5 -22.05c0x1c1x1V230.1667 -22.05c0x1c1x1V231 -21.2167c0x1c1x1V231 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="10" PrimID="10">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V231.8333 -17.05c0x1c1x1V235.1667 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="11" PrimID="11">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V233.5 -17.05c0x1c1x1V233.5 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="12" PrimID="12">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V243.5 -17.8833c0x1c1x1V242.6667 -17.05c0x1c1x1V241 -17.05c0x1c1x1V240.1667 -17.8833c0x1c1x1V240.1667 -18.7167c0x1c1x1V241 -19.55c0x1c1x1V242.6667 -19.55c0x1c1x1V243.5 -20.3833c0x1c1x1V243.5 -21.2167c0x1c1x1V242.6667 -22.05c0x1c1x1V241 -22.05c0x1c1x1V240.1667 -21.2167c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6L6 7L7 8L8 9L9 10L10 11</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="13" PrimID="13">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V244.3333 -22.05c0x1c1x1V244.3333 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="14" PrimID="14">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V247.6667 -22.05c0x1c1x1V247.6667 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="15" PrimID="15">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V244.3333 -19.55c0x1c1x1V247.6667 -19.55c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="16" PrimID="16">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V251.8333 -17.05c0x1c1x1V248.5 -17.05c0x1c1x1V248.5 -22.05c0x1c1x1V251.8333 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="17" PrimID="17">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V248.5 -19.55c0x1c1x1V251 -19.55c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="18" PrimID="18">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V256 -17.05c0x1c1x1V252.6667 -17.05c0x1c1x1V252.6667 -22.05c0x1c1x1V256 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="19" PrimID="19">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V252.6667 -19.55c0x1c1x1V255.1667 -19.55c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="20" PrimID="20">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V256.8333 -17.05c0x1c1x1V260.1667 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="21" PrimID="21">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V258.5 -17.05c0x1c1x1V258.5 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="22" PrimID="22">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V266 -17.8833c0x1c1x1V266.8333 -17.05c0x1c1x1V266.8333 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="23" PrimID="23">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V266 -22.05c0x1c1x1V267.6667 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="24" PrimID="24">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V274.3333 -17.8833c0x1c1x1V275.1667 -17.05c0x1c1x1V275.1667 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="25" PrimID="25">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V274.3333 -22.05c0x1c1x1V276 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="26" PrimID="26">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V277.6667 -17.8833c0x1c1x1V278.5 -17.05c0x1c1x1V280.1667 -17.05c0x1c1x1V281 -17.8833c0x1c1x1V281 -18.7167c0x1c1x1V277.6667 -22.05c0x1c1x1V281 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="27" PrimID="27">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V282.6667 -22.05c0x1c1x1V284.3333 -22.05c0x1c1x1V285.1667 -21.2167c0x1c1x1V285.1667 -17.8833c0x1c1x1V284.3333 -17.05c0x1c1x1V282.6667 -17.05c0x1c1x1V281.8333 -17.8833c0x1c1x1V281.8333 -21.2167c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="28" PrimID="28">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V282.3333 -20.8833c0x1c1x1V284.6667 -18.2167c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="29" PrimID="29">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V290.1667 -22.05c0x1c1x1V293.5 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="30" PrimID="30">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V290.1667 -17.05c0x1c1x1V293.5 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="31" PrimID="31">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V301.4167 -17.05c0x1c1x1V299.3333 -17.05c0x1c1x1V298.5 -17.8833c0x1c1x1V298.5 -21.2167c0x1c1x1V299.3333 -22.05c0x1c1x1V301 -22.05c0x1c1x1V301.8333 -21.2167c0x1c1x1V301.8333 -19.9667c0x1c1x1V301 -19.1333c0x1c1x1V298.5 -19.1333c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6L6 7L7 8L8 9</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="32" PrimID="32">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V303.5 -22.05c0x1c1x1V305.1667 -22.05c0x1c1x1V306 -21.2167c0x1c1x1V306 -17.8833c0x1c1x1V305.1667 -17.05c0x1c1x1V303.5 -17.05c0x1c1x1V302.6667 -17.8833c0x1c1x1V302.6667 -21.2167c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="33" PrimID="33">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V303.1667 -20.8833c0x1c1x1V305.5 -18.2167c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="34" PrimID="34">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V311 -17.8833c0x1c1x1V311.8333 -17.05c0x1c1x1V313.5 -17.05c0x1c1x1V314.3333 -17.8833c0x1c1x1V314.3333 -18.7167c0x1c1x1V313.5 -19.55c0x1c1x1V314.3333 -20.3833c0x1c1x1V314.3333 -21.2167c0x1c1x1V313.5 -22.05c0x1c1x1V311.8333 -22.05c0x1c1x1V311 -21.2167c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6L6 7L7 8L8 9L9 10</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="35" PrimID="35">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V312.25 -19.55c0x1c1x1V313.5 -19.55c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="36" PrimID="36">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V319.3333 -22.05c0x1c1x1V319.3333 -17.05c0x1c1x1V321 -19.55c0x1c1x1V322.6667 -17.05c0x1c1x1V322.6667 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="37" PrimID="37">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V323.5 -22.05c0x1c1x1V323.5 -17.05c0x1c1x1V325.1667 -19.55c0x1c1x1V326.8333 -17.05c0x1c1x1V326.8333 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="38" PrimID="38">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V331.8333 -22.05c0x1c1x1V331.8333 -17.05c0x1c1x1V334.3333 -17.05c0x1c1x1V335.1667 -17.8833c0x1c1x1V335.1667 -18.7167c0x1c1x1V334.3333 -19.55c0x1c1x1V335.1667 -20.3833c0x1c1x1V335.1667 -21.2167c0x1c1x1V334.3333 -22.05c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="39" PrimID="39">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V334.3333 -19.55c0x1c1x1V331.8333 -19.55c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="40" PrimID="40">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V336.8333 -17.05c0x1c1x1V338.5 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="41" PrimID="41">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V337.6667 -17.05c0x1c1x1V337.6667 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="42" PrimID="42">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V336.8333 -22.05c0x1c1x1V338.5 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="43" PrimID="43">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V340.1667 -22.05c0x1c1x1V340.1667 -17.05c0x1c1x1V342.6667 -17.05c0x1c1x1V343.5 -17.8833c0x1c1x1V343.5 -18.7167c0x1c1x1V342.6667 -19.55c0x1c1x1V340.1667 -19.55c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="44" PrimID="44">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V341.8333 -19.55c0x1c1x1V343.5 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="45" PrimID="45">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V347.6667 -17.8833c0x1c1x1V346.8333 -17.05c0x1c1x1V345.1667 -17.05c0x1c1x1V344.3333 -17.8833c0x1c1x1V344.3333 -21.2167c0x1c1x1V345.1667 -22.05c0x1c1x1V346.8333 -22.05c0x1c1x1V347.6667 -21.2167c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6L6 7</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="46" PrimID="46">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V348.5 -22.05c0x1c1x1V348.5 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="47" PrimID="47">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V351.8333 -22.05c0x1c1x1V351.8333 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="48" PrimID="48">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V348.5 -19.55c0x1c1x1V351.8333 -19.55c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="49" PrimID="49">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V356.8333 -22.05c0x1c1x1V356.8333 -17.05c0x1c1x1V359.3333 -17.05c0x1c1x1V360.1667 -17.8833c0x1c1x1V360.1667 -18.7167c0x1c1x1V359.3333 -19.55c0x1c1x1V356.8333 -19.55c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="50" PrimID="50">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V361 -17.05c0x1c1x1V361 -22.05c0x1c1x1V364.3333 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="51" PrimID="51">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V365.1667 -17.05c0x1c1x1V366.8333 -19.55c0x1c1x1V368.5 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="52" PrimID="52">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V366.8333 -19.55c0x1c1x1V366.8333 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="53" PrimID="53">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V369.3333 -17.05c0x1c1x1V370.1667 -22.05c0x1c1x1V371 -19.55c0x1c1x1V371.8333 -22.05c0x1c1x1V372.6667 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="54" PrimID="54">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V374.3333 -22.05c0x1c1x1V376 -22.05c0x1c1x1V376.8333 -21.2167c0x1c1x1V376.8333 -17.8833c0x1c1x1V376 -17.05c0x1c1x1V374.3333 -17.05c0x1c1x1V373.5 -17.8833c0x1c1x1V373.5 -21.2167c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="55" PrimID="55">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V378.5 -22.05c0x1c1x1V380.1667 -22.05c0x1c1x1V381 -21.2167c0x1c1x1V381 -17.8833c0x1c1x1V380.1667 -17.05c0x1c1x1V378.5 -17.05c0x1c1x1V377.6667 -17.8833c0x1c1x1V377.6667 -21.2167c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="56" PrimID="56">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V381.8333 -22.05c0x1c1x1V381.8333 -17.05c0x1c1x1V383.9167 -17.05c0x1c1x1V385.1667 -18.3c0x1c1x1V385.1667 -20.8c0x1c1x1V383.9167 -22.05c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Group">
+                <XForm>1 0 0 1 0 0</XForm>
+                <Children>
+                    <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                        <XForm>1 0 0 1 310.95 -6</XForm>
+                    </Shape>
+                    <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                        <XForm>1 0 0 1 320.95 -6</XForm>
+                    </Shape>
+                    <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                        <XForm>1 0 0 1 310.95 4</XForm>
+                    </Shape>
+                    <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                        <XForm>1 0 0 1 320.95 4</XForm>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="2" VertID="57" PrimID="57">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V305.9 -8c0x305.9c0y-8.8089c1x1V306.7933 -10.1567c0x307.3653c0y-10.7287c1x306.2213c1y-9.5847V308.95 -11.05c0x1c1x308.1411c1y-11.05V322.95 -11.05c0x323.7589c0y-11.05c1x1V325.1067 -10.1567c0x325.6787c0y-9.5847c1x324.5347c1y-10.7287V326 -8c0x1c1x326c1y-8.8089V326 6c0x326c0y6.8089c1x1V325.1067 8.1567c0x324.5347c0y8.7287c1x325.6787c1y7.5847V322.95 9.05c0x1c1x323.7589c1y9.05V308.95 9.05c0x308.1411c0y9.05c1x1V306.7933 8.1567c0x306.2213c0y7.5847c1x307.3653c1y8.7287V305.9 6c0x1c1x305.9c1y6.8089</VertList>
+                        <PrimList>B0 1B1 2L2 3B3 4B4 5L5 6B6 7B7 8L8 9B9 10B10 11L11 0</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="1" VertID="58" PrimID="58">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V310.7833 -0.3333c0x1c1x1V310.45 0c0x1c1x1V309.7833 0c0x1c1x1V309.45 -0.3333c0x1c1x1V309.45 -1.6667c0x1c1x1V309.7833 -2c0x1c1x1V310.45 -2c0x1c1x1V310.7833 -1.6667c0x1c1x1V310.7833 -1c0x1c1x1V310.1167 -1c0x1c1x1</VertList>
+                        <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6L6 7L7 8L8 9</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="1" VertID="59" PrimID="59">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V311.1167 -2c0x1c1x1V311.1167 0c0x1c1x1V312.1167 0c0x1c1x1V312.45 -0.3333c0x1c1x1V312.45 -0.6667c0x1c1x1V312.1167 -1c0x1c1x1V311.1167 -1c0x1c1x1</VertList>
+                        <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="1" VertID="60" PrimID="60">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V311.7833 -1c0x1c1x1V312.45 -2c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="1" VertID="61" PrimID="61">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V313.1167 0c0x1c1x1V313.7833 0c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="1" VertID="62" PrimID="62">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V313.45 0c0x1c1x1V313.45 -2c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="1" VertID="63" PrimID="63">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V313.1167 -2c0x1c1x1V313.7833 -2c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="1" VertID="64" PrimID="64">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V314.45 -2c0x1c1x1V314.45 0c0x1c1x1V315.2833 0c0x1c1x1V315.7833 -0.5c0x1c1x1V315.7833 -1.5c0x1c1x1V315.2833 -2c0x1c1x1</VertList>
+                        <PrimList>LineClosed</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="1" VertID="65" PrimID="65">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V317.7833 -0.3333c0x1c1x1V318.1167 0c0x1c1x1V318.7833 0c0x1c1x1V319.1167 -0.3333c0x1c1x1V319.1167 -0.6667c0x1c1x1V317.7833 -2c0x1c1x1V319.1167 -2c0x1c1x1</VertList>
+                        <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="1" VertID="66" PrimID="66">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V319.45 -2c0x1c1x1V320.7833 0c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="1" VertID="67" PrimID="67">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V319.45 0c0x1c1x1V320.7833 -2c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="1" VertID="68" PrimID="68">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V321.1167 -0.3333c0x1c1x1V321.45 0c0x1c1x1V322.1167 0c0x1c1x1V322.45 -0.3333c0x1c1x1V322.45 -0.6667c0x1c1x1V321.1167 -2c0x1c1x1V322.45 -2c0x1c1x1</VertList>
+                        <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6</PrimList>
+                    </Shape>
+                </Children>
+            </Shape>
+            <Shape Type="Group">
+                <XForm>1 0 0 1 0 0</XForm>
+                <Children>
+                    <Shape Type="Path" CutIndex="2" VertID="69" PrimID="69">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V261.65 21.35c0x261.6102c0y21.35c1x1V261.5439 21.3061c0x261.5158c0y21.2779c1x261.5721c1y21.3342V261.5 21.2c0x1c1x261.5c1y21.2398V261.5 1.2c0x261.5c0y1.1602c1x1V261.5439 1.0939c0x261.5721c0y1.0658c1x261.5158c1y1.1221V261.65 1.05c0x1c1x261.6102c1y1.05V291.65 1.05c0x291.6898c0y1.05c1x1V291.7561 1.0939c0x291.7842c0y1.1221c1x291.7279c1y1.0658V291.8 1.2c0x1c1x291.8c1y1.1602V291.8 21.2c0x291.8c0y21.2398c1x1V291.7561 21.3061c0x291.7279c0y21.3342c1x291.7842c1y21.2779V291.65 21.35c0x1c1x291.6898c1y21.35</VertList>
+                        <PrimList>B0 1B1 2L2 3B3 4B4 5L5 6B6 7B7 8L8 9B9 10B10 11L11 0</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="2" VertID="70" PrimID="70">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V226.25 21.35c0x226.2102c0y21.35c1x1V226.1439 21.3061c0x226.1158c0y21.2779c1x226.1721c1y21.3342V226.1 21.2c0x1c1x226.1c1y21.2398V226.1 1.2c0x226.1c0y1.1602c1x1V226.1439 1.0939c0x226.1721c0y1.0658c1x226.1158c1y1.1221V226.25 1.05c0x1c1x226.2102c1y1.05V256.25 1.05c0x256.2898c0y1.05c1x1V256.3561 1.0939c0x256.3842c0y1.1221c1x256.3279c1y1.0658V256.4 1.2c0x1c1x256.4c1y1.1602V256.4 21.2c0x256.4c0y21.2398c1x1V256.3561 21.3061c0x256.3279c0y21.3342c1x256.3842c1y21.2779V256.25 21.35c0x1c1x256.2898c1y21.35</VertList>
+                        <PrimList>B0 1B1 2L2 3B3 4B4 5L5 6B6 7B7 8L8 9B9 10B10 11L11 0</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="2" VertID="71" PrimID="71">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V214 -8c0x214c0y-8.8089c1x1V214.8933 -10.1567c0x215.4653c0y-10.7287c1x214.3213c1y-9.5847V217.05 -11.05c0x1c1x216.2411c1y-11.05V300.85 -11.05c0x301.6589c0y-11.05c1x1V303.0067 -10.1567c0x303.5787c0y-9.5847c1x302.4347c1y-10.7287V303.9 -8c0x1c1x303.9c1y-8.8089V303.9 30.4c0x303.9c0y31.2089c1x1V303.0067 32.5567c0x302.4347c0y33.1287c1x303.5787c1y31.9847V300.85 33.45c0x1c1x301.6589c1y33.45V217.05 33.45c0x216.2411c0y33.45c1x1V214.8933 32.5567c0x214.3213c0y31.9847c1x215.4653c1y33.1287V214 30.4c0x1c1x214c1y31.2089</VertList>
+                        <PrimList>B0 1B1 2L2 3B3 4B4 5L5 6B6 7B7 8L8 9B9 10B10 11L11 0</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="1" VertID="72" PrimID="72">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V215.05 -5c0x1c1x1V225.05 -5c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="1" VertID="73" PrimID="73">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V220.05 -10c0x1c1x1V220.05 0c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="1" VertID="74" PrimID="74">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V292.85 27.4c0x1c1x1V302.85 27.4c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="1" VertID="75" PrimID="75">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V297.85 22.4c0x1c1x1V297.85 32.4c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="30" VertID="76" PrimID="76">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V215.05 -5c0x1c1x1V225.05 -5c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="30" VertID="77" PrimID="77">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V220.05 -10c0x1c1x1V220.05 0c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="30" VertID="78" PrimID="78">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V292.85 27.4c0x1c1x1V302.85 27.4c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="30" VertID="79" PrimID="79">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V297.85 22.4c0x1c1x1V297.85 32.4c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                </Children>
+            </Shape>
+            <Shape Type="Group">
+                <XForm>1 0 0 1 0 0</XForm>
+                <Children>
+                    <Shape Type="Path" CutIndex="6" VertID="80" PrimID="80">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V236.25 7.8667c0x1c1x1V236.25 12.3111c0x1c1x1V238.4722 14.5333c0x1c1x1V240.6944 12.3111c0x1c1x1V240.6944 7.8667c0x1c1x1</VertList>
+                        <PrimList>L0 1L1 2L2 3L3 4</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="6" VertID="81" PrimID="81">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V236.25 10.6444c0x1c1x1V240.6944 10.6444c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="6" VertID="82" PrimID="82">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V242.9167 13.4222c0x1c1x1V244.0278 14.5333c0x1c1x1V244.0278 7.8667c0x1c1x1</VertList>
+                        <PrimList>L0 1L1 2</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="6" VertID="83" PrimID="83">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V242.9167 7.8667c0x1c1x1V245.1389 7.8667c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="6" VertID="84" PrimID="84">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V271.65 7.8667c0x1c1x1V271.65 12.3111c0x1c1x1V273.8722 14.5333c0x1c1x1V276.0944 12.3111c0x1c1x1V276.0944 7.8667c0x1c1x1</VertList>
+                        <PrimList>L0 1L1 2L2 3L3 4</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="6" VertID="85" PrimID="85">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V271.65 10.6444c0x1c1x1V276.0944 10.6444c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="6" VertID="86" PrimID="86">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V277.2056 13.4222c0x1c1x1V278.3167 14.5333c0x1c1x1V280.5389 14.5333c0x1c1x1V281.65 13.4222c0x1c1x1V281.65 12.3111c0x1c1x1V277.2056 7.8667c0x1c1x1V281.65 7.8667c0x1c1x1</VertList>
+                        <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="30" VertID="87" PrimID="87">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V215.05 -5c0x1c1x1V225.05 -5c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="30" VertID="88" PrimID="88">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V220.05 -10c0x1c1x1V220.05 0c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="30" VertID="89" PrimID="89">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V292.85 27.4c0x1c1x1V302.85 27.4c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="30" VertID="90" PrimID="90">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V297.85 22.4c0x1c1x1V297.85 32.4c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                </Children>
+            </Shape>
+        </Children>
+    </Shape>
+    <Shape Type="Group">
+        <XForm>1 0 0 1 0 0</XForm>
+        <Children>
+            <Shape Type="Path" CutIndex="30" VertID="91" PrimID="91">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V371 -14.05c0x1c1x1V491 -14.05c0x1c1x1V491 45.95c0x1c1x1V371 45.95c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="92" PrimID="92">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V374 -11.05c0x1c1x1V488 -11.05c0x1c1x1V488 42.95c0x1c1x1V374 42.95c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="93" PrimID="93">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V371 -17.05c0x1c1x1V371 -22.05c0x1c1x1V374.3333 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="94" PrimID="94">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V375.1667 -22.05c0x1c1x1V375.1667 -18.7167c0x1c1x1V376.8333 -17.05c0x1c1x1V378.5 -18.7167c0x1c1x1V378.5 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="95" PrimID="95">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V375.1667 -19.9667c0x1c1x1V378.5 -19.9667c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="96" PrimID="96">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V379.3333 -17.05c0x1c1x1V381 -19.55c0x1c1x1V382.6667 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="97" PrimID="97">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V381 -19.55c0x1c1x1V381 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="98" PrimID="98">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V384.3333 -22.05c0x1c1x1V386 -22.05c0x1c1x1V386.8333 -21.2167c0x1c1x1V386.8333 -17.8833c0x1c1x1V386 -17.05c0x1c1x1V384.3333 -17.05c0x1c1x1V383.5 -17.8833c0x1c1x1V383.5 -21.2167c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="99" PrimID="99">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V387.6667 -17.05c0x1c1x1V387.6667 -21.2167c0x1c1x1V388.5 -22.05c0x1c1x1V390.1667 -22.05c0x1c1x1V391 -21.2167c0x1c1x1V391 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="100" PrimID="100">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V391.8333 -17.05c0x1c1x1V395.1667 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="101" PrimID="101">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V393.5 -17.05c0x1c1x1V393.5 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="102" PrimID="102">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V403.5 -17.8833c0x1c1x1V402.6667 -17.05c0x1c1x1V401 -17.05c0x1c1x1V400.1667 -17.8833c0x1c1x1V400.1667 -18.7167c0x1c1x1V401 -19.55c0x1c1x1V402.6667 -19.55c0x1c1x1V403.5 -20.3833c0x1c1x1V403.5 -21.2167c0x1c1x1V402.6667 -22.05c0x1c1x1V401 -22.05c0x1c1x1V400.1667 -21.2167c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6L6 7L7 8L8 9L9 10L10 11</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="103" PrimID="103">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V404.3333 -22.05c0x1c1x1V404.3333 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="104" PrimID="104">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V407.6667 -22.05c0x1c1x1V407.6667 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="105" PrimID="105">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V404.3333 -19.55c0x1c1x1V407.6667 -19.55c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="106" PrimID="106">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V411.8333 -17.05c0x1c1x1V408.5 -17.05c0x1c1x1V408.5 -22.05c0x1c1x1V411.8333 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="107" PrimID="107">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V408.5 -19.55c0x1c1x1V411 -19.55c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="108" PrimID="108">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V416 -17.05c0x1c1x1V412.6667 -17.05c0x1c1x1V412.6667 -22.05c0x1c1x1V416 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="109" PrimID="109">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V412.6667 -19.55c0x1c1x1V415.1667 -19.55c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="110" PrimID="110">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V416.8333 -17.05c0x1c1x1V420.1667 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="111" PrimID="111">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V418.5 -17.05c0x1c1x1V418.5 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="112" PrimID="112">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V425.1667 -17.8833c0x1c1x1V426 -17.05c0x1c1x1V427.6667 -17.05c0x1c1x1V428.5 -17.8833c0x1c1x1V428.5 -18.7167c0x1c1x1V425.1667 -22.05c0x1c1x1V428.5 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="113" PrimID="113">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V434.3333 -17.8833c0x1c1x1V435.1667 -17.05c0x1c1x1V435.1667 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="114" PrimID="114">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V434.3333 -22.05c0x1c1x1V436 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="115" PrimID="115">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V437.6667 -17.8833c0x1c1x1V438.5 -17.05c0x1c1x1V440.1667 -17.05c0x1c1x1V441 -17.8833c0x1c1x1V441 -18.7167c0x1c1x1V437.6667 -22.05c0x1c1x1V441 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="116" PrimID="116">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V442.6667 -22.05c0x1c1x1V444.3333 -22.05c0x1c1x1V445.1667 -21.2167c0x1c1x1V445.1667 -17.8833c0x1c1x1V444.3333 -17.05c0x1c1x1V442.6667 -17.05c0x1c1x1V441.8333 -17.8833c0x1c1x1V441.8333 -21.2167c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="117" PrimID="117">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V442.3333 -20.8833c0x1c1x1V444.6667 -18.2167c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="118" PrimID="118">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V450.1667 -22.05c0x1c1x1V453.5 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="119" PrimID="119">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V450.1667 -17.05c0x1c1x1V453.5 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="120" PrimID="120">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V461.4167 -17.05c0x1c1x1V459.3333 -17.05c0x1c1x1V458.5 -17.8833c0x1c1x1V458.5 -21.2167c0x1c1x1V459.3333 -22.05c0x1c1x1V461 -22.05c0x1c1x1V461.8333 -21.2167c0x1c1x1V461.8333 -19.9667c0x1c1x1V461 -19.1333c0x1c1x1V458.5 -19.1333c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6L6 7L7 8L8 9</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="121" PrimID="121">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V463.5 -22.05c0x1c1x1V465.1667 -22.05c0x1c1x1V466 -21.2167c0x1c1x1V466 -17.8833c0x1c1x1V465.1667 -17.05c0x1c1x1V463.5 -17.05c0x1c1x1V462.6667 -17.8833c0x1c1x1V462.6667 -21.2167c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="122" PrimID="122">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V463.1667 -20.8833c0x1c1x1V465.5 -18.2167c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="123" PrimID="123">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V471 -17.8833c0x1c1x1V471.8333 -17.05c0x1c1x1V473.5 -17.05c0x1c1x1V474.3333 -17.8833c0x1c1x1V474.3333 -18.7167c0x1c1x1V473.5 -19.55c0x1c1x1V474.3333 -20.3833c0x1c1x1V474.3333 -21.2167c0x1c1x1V473.5 -22.05c0x1c1x1V471.8333 -22.05c0x1c1x1V471 -21.2167c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6L6 7L7 8L8 9L9 10</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="124" PrimID="124">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V472.25 -19.55c0x1c1x1V473.5 -19.55c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="125" PrimID="125">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V479.3333 -22.05c0x1c1x1V479.3333 -17.05c0x1c1x1V481 -19.55c0x1c1x1V482.6667 -17.05c0x1c1x1V482.6667 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="126" PrimID="126">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V483.5 -22.05c0x1c1x1V483.5 -17.05c0x1c1x1V485.1667 -19.55c0x1c1x1V486.8333 -17.05c0x1c1x1V486.8333 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="127" PrimID="127">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V491.8333 -22.05c0x1c1x1V491.8333 -17.05c0x1c1x1V494.3333 -17.05c0x1c1x1V495.1667 -17.8833c0x1c1x1V495.1667 -18.7167c0x1c1x1V494.3333 -19.55c0x1c1x1V495.1667 -20.3833c0x1c1x1V495.1667 -21.2167c0x1c1x1V494.3333 -22.05c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="128" PrimID="128">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V494.3333 -19.55c0x1c1x1V491.8333 -19.55c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="129" PrimID="129">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V496.8333 -17.05c0x1c1x1V498.5 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="130" PrimID="130">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V497.6667 -17.05c0x1c1x1V497.6667 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="131" PrimID="131">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V496.8333 -22.05c0x1c1x1V498.5 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="132" PrimID="132">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V500.1667 -22.05c0x1c1x1V500.1667 -17.05c0x1c1x1V502.6667 -17.05c0x1c1x1V503.5 -17.8833c0x1c1x1V503.5 -18.7167c0x1c1x1V502.6667 -19.55c0x1c1x1V500.1667 -19.55c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="133" PrimID="133">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V501.8333 -19.55c0x1c1x1V503.5 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="134" PrimID="134">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V507.6667 -17.8833c0x1c1x1V506.8333 -17.05c0x1c1x1V505.1667 -17.05c0x1c1x1V504.3333 -17.8833c0x1c1x1V504.3333 -21.2167c0x1c1x1V505.1667 -22.05c0x1c1x1V506.8333 -22.05c0x1c1x1V507.6667 -21.2167c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6L6 7</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="135" PrimID="135">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V508.5 -22.05c0x1c1x1V508.5 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="136" PrimID="136">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V511.8333 -22.05c0x1c1x1V511.8333 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="137" PrimID="137">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V508.5 -19.55c0x1c1x1V511.8333 -19.55c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="138" PrimID="138">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V516.8333 -22.05c0x1c1x1V516.8333 -17.05c0x1c1x1V519.3333 -17.05c0x1c1x1V520.1667 -17.8833c0x1c1x1V520.1667 -18.7167c0x1c1x1V519.3333 -19.55c0x1c1x1V516.8333 -19.55c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="139" PrimID="139">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V521 -17.05c0x1c1x1V521 -22.05c0x1c1x1V524.3333 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="140" PrimID="140">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V525.1667 -17.05c0x1c1x1V526.8333 -19.55c0x1c1x1V528.5 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="141" PrimID="141">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V526.8333 -19.55c0x1c1x1V526.8333 -22.05c0x1c1x1</VertList>
+                <PrimList>L0 1</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="142" PrimID="142">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V529.3333 -17.05c0x1c1x1V530.1667 -22.05c0x1c1x1V531 -19.55c0x1c1x1V531.8333 -22.05c0x1c1x1V532.6667 -17.05c0x1c1x1</VertList>
+                <PrimList>L0 1L1 2L2 3L3 4</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="143" PrimID="143">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V534.3333 -22.05c0x1c1x1V536 -22.05c0x1c1x1V536.8333 -21.2167c0x1c1x1V536.8333 -17.8833c0x1c1x1V536 -17.05c0x1c1x1V534.3333 -17.05c0x1c1x1V533.5 -17.8833c0x1c1x1V533.5 -21.2167c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="144" PrimID="144">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V538.5 -22.05c0x1c1x1V540.1667 -22.05c0x1c1x1V541 -21.2167c0x1c1x1V541 -17.8833c0x1c1x1V540.1667 -17.05c0x1c1x1V538.5 -17.05c0x1c1x1V537.6667 -17.8833c0x1c1x1V537.6667 -21.2167c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="30" VertID="145" PrimID="145">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V541.8333 -22.05c0x1c1x1V541.8333 -17.05c0x1c1x1V543.9167 -17.05c0x1c1x1V545.1667 -18.3c0x1c1x1V545.1667 -20.8c0x1c1x1V543.9167 -22.05c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Group">
+                <XForm>1 0 0 1 0 0</XForm>
+                <Children>
+                    <Shape Type="Ellipse" CutIndex="2" Rx="1.45" Ry="1.45">
+                        <XForm>1 0 0 1 394.05 3</XForm>
+                    </Shape>
+                    <Shape Type="Ellipse" CutIndex="2" Rx="1.45" Ry="1.45">
+                        <XForm>1 0 0 1 382.05 3</XForm>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="2" VertID="146" PrimID="146">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V397.9314 1.5488c0x397.8171c0y1.5649c1x1V397.6071 1.4695c0x397.5131c0y1.4024c1x397.701c1y1.5365V397.4266 1.1885c0x397.3409c0y0.7448c1x397.4485c1y1.3019V397.0761 -0.1195c0x397.0384c0y-0.2286c1x397.2238c1y0.3076V397.0919 -0.4531c0x397.1398c0y-0.5581c1x397.0441c1y-0.348V397.3332 -0.6839c0x1c1x397.2261c1y-0.6407V398.6315 -1.2073c0x398.7583c0y-1.2918c1x1V399.0034 -1.4717c0x399.1264c0y-1.5707c1x398.8851c1y-1.3764V399.349 -1.7963c0x399.4619c0y-1.9154c1x399.2401c1y-1.6814V399.6717 -2.1672c0x399.7774c0y-2.3c1x399.5696c1y-2.039V399.9718 -2.5785c0x400.0698c0y-2.7243c1x399.877c1y-2.4376V400.2488 -3.0264c0x400.3379c0y-3.1844c1x400.1627c1y-2.8735V400.5018 -3.5082c0x400.3196c0y-3.8567c1x400.4198c1y-3.3463V399.9121 -4.5295c0x399.7309c0y-4.5394c1x400.1229c1y-4.1974V399.3684 -4.5513c0x399.1929c0y-4.5531c1x399.5498c1y-4.5494V398.842 -4.5353c0x398.6726c0y-4.5237c1x399.0173c1y-4.5474V398.3358 -4.481c0x398.1737c0y-4.4567c1x398.5036c1y-4.5062V397.8532 -4.3871c0x397.6993c0y-4.3502c1x398.0128c1y-4.4253V397.3993 -4.2501c0x397.2576c0y-4.1953c1x397.5465c1y-4.307V396.9844 -4.0602c0x1c1x397.121c1y-4.1278V395.8819 -3.1975c0x395.7911c0y-3.1264c1x1V395.5614 -3.104c0x395.4465c0y-3.1151c1x395.6763c1y-3.0929V395.2647 -3.2571c0x394.9685c0y-3.5985c1x395.3403c1y-3.1699V394.3071 -4.2147c0x394.2199c0y-4.2903c1x394.6485c1y-3.9185V394.154 -4.5114c0x394.1429c0y-4.6263c1x394.1651c1y-4.3965V394.2475 -4.8319c0x1c1x394.1764c1y-4.7411V395.1102 -5.9344c0x395.1778c0y-6.071c1x1V395.3001 -6.3493c0x395.357c0y-6.4965c1x395.2453c1y-6.2076V395.4371 -6.8032c0x395.4753c0y-6.9628c1x395.4002c1y-6.6493V395.531 -7.2858c0x395.5562c0y-7.4536c1x395.5067c1y-7.1237V395.5853 -7.792c0x395.5974c0y-7.9673c1x395.5737c1y-7.6226V395.6013 -8.3184c0x395.5994c0y-8.4998c1x395.6031c1y-8.1429V395.5795 -8.8621c0x395.2474c0y-9.0729c1x395.5894c1y-8.6809V394.5582 -9.4518c0x394.3963c0y-9.3698c1x394.9067c1y-9.2696V394.0764 -9.1988c0x393.9235c0y-9.1127c1x394.2344c1y-9.2879V393.6285 -8.9218c0x393.4876c0y-8.827c1x393.7743c1y-9.0198V393.2172 -8.6217c0x393.089c0y-8.5196c1x393.35c1y-8.7274V392.8463 -8.299c0x392.7314c0y-8.1901c1x392.9654c1y-8.4119V392.5217 -7.9534c0x392.4264c0y-7.8351c1x392.6207c1y-8.0764V392.2573 -7.5815c0x1c1x392.3418c1y-7.7083V391.7339 -6.2832c0x391.6907c0y-6.1761c1x1V391.5031 -6.0419c0x391.398c0y-5.9941c1x391.6081c1y-6.0898V391.1695 -6.0261c0x390.7424c0y-6.1738c1x391.2786c1y-5.9884V389.8615 -6.3766c0x389.7481c0y-6.3985c1x390.3052c1y-6.2909V389.5805 -6.5571c0x389.5135c0y-6.651c1x389.6476c1y-6.4631V389.5012 -6.8814c0x1c1x389.4851c1y-6.7671V389.6971 -8.2675c0x389.6873c0y-8.4196c1x1V389.6541 -8.7218c0x389.6298c0y-8.8778c1x389.6775c1y-8.5717V389.5458 -9.1834c0x389.4991c0y-9.3407c1x389.5908c1y-9.0316V389.3859 -9.6483c0x389.3238c0y-9.8062c1x389.4459c1y-9.4958V389.1798 -10.1138c0x389.1026c0y-10.2716c1x389.2544c1y-9.9613V388.9304 -10.5777c0x388.8381c0y-10.7338c1x389.0197c1y-10.4266V388.6397 -11.0376c0x388.2467c0y-11.0541c1x388.7389c1y-10.8857V387.4603 -11.0376c0x387.3611c0y-10.8857c1x387.8533c1y-11.0541V387.1696 -10.5777c0x387.0803c0y-10.4266c1x387.2619c1y-10.7338V386.9202 -10.1138c0x386.8456c0y-9.9613c1x386.9974c1y-10.2716V386.7141 -9.6483c0x386.6541c0y-9.4958c1x386.7762c1y-9.8062V386.5542 -9.1834c0x386.5092c0y-9.0316c1x386.6009c1y-9.3407V386.4459 -8.7218c0x386.4225c0y-8.5717c1x386.4702c1y-8.8778V386.4029 -8.2675c0x1c1x386.4127c1y-8.4196V386.5988 -6.8814c0x386.6149c0y-6.7671c1x1V386.5195 -6.5571c0x386.4524c0y-6.4631c1x386.5865c1y-6.651V386.2385 -6.3766c0x385.7948c0y-6.2909c1x386.3519c1y-6.3985V384.9305 -6.0261c0x384.8214c0y-5.9884c1x385.3576c1y-6.1738V384.5969 -6.0419c0x384.4919c0y-6.0898c1x384.702c1y-5.9941V384.3661 -6.2832c0x1c1x384.4093c1y-6.1761V383.8427 -7.5815c0x383.7582c0y-7.7083c1x1V383.5783 -7.9534c0x383.4793c0y-8.0764c1x383.6736c1y-7.8351V383.2537 -8.299c0x383.1346c0y-8.4119c1x383.3686c1y-8.1901V382.8828 -8.6217c0x382.75c0y-8.7274c1x383.011c1y-8.5196V382.4715 -8.9218c0x382.3257c0y-9.0198c1x382.6124c1y-8.827V382.0236 -9.1988c0x381.8656c0y-9.2879c1x382.1765c1y-9.1127V381.5418 -9.4518c0x381.1933c0y-9.2696c1x381.7037c1y-9.3698V380.5205 -8.8621c0x380.5106c0y-8.6809c1x380.8526c1y-9.0729V380.4987 -8.3184c0x380.4969c0y-8.1429c1x380.5006c1y-8.4998V380.5147 -7.792c0x380.5263c0y-7.6226c1x380.5026c1y-7.9673V380.569 -7.2858c0x380.5933c0y-7.1237c1x380.5438c1y-7.4536V380.6629 -6.8032c0x380.6998c0y-6.6493c1x380.6247c1y-6.9628V380.7999 -6.3493c0x380.8547c0y-6.2076c1x380.743c1y-6.4965V380.9898 -5.9344c0x1c1x380.9222c1y-6.071V381.8525 -4.8319c0x381.9236c0y-4.7411c1x1V381.946 -4.5114c0x381.9349c0y-4.3965c1x381.9571c1y-4.6263V381.7929 -4.2147c0x381.4515c0y-3.9185c1x381.8801c1y-4.2903V380.8353 -3.2571c0x380.7597c0y-3.1699c1x381.1315c1y-3.5985V380.5386 -3.104c0x380.4237c0y-3.0929c1x380.6535c1y-3.1151V380.2181 -3.1975c0x1c1x380.3089c1y-3.1264V379.1156 -4.0602c0x378.979c0y-4.1278c1x1V378.7007 -4.2501c0x378.5535c0y-4.307c1x378.8424c1y-4.1953V378.2468 -4.3871c0x378.0872c0y-4.4253c1x378.4007c1y-4.3502V377.7642 -4.481c0x377.5964c0y-4.5062c1x377.9263c1y-4.4567V377.258 -4.5353c0x377.0827c0y-4.5474c1x377.4274c1y-4.5237V376.7316 -4.5513c0x376.5502c0y-4.5494c1x376.9071c1y-4.5531V376.1879 -4.5295c0x375.9771c0y-4.1974c1x376.3691c1y-4.5394V375.5982 -3.5082c0x375.6802c0y-3.3463c1x375.7804c1y-3.8567V375.8512 -3.0264c0x375.9373c0y-2.8735c1x375.7621c1y-3.1844V376.1282 -2.5785c0x376.223c0y-2.4376c1x376.0302c1y-2.7243V376.4283 -2.1672c0x376.5304c0y-2.039c1x376.3226c1y-2.3V376.751 -1.7963c0x376.8599c0y-1.6814c1x376.6381c1y-1.9154V377.0966 -1.4717c0x377.2149c0y-1.3764c1x376.9736c1y-1.5707V377.4685 -1.2073c0x1c1x377.3417c1y-1.2918V378.7668 -0.6839c0x378.8739c0y-0.6407c1x1V379.0081 -0.4531c0x379.0559c0y-0.348c1x378.9602c1y-0.5581V379.0239 -0.1195c0x378.8762c0y0.3076c1x379.0616c1y-0.2286V378.6734 1.1885c0x378.6515c0y1.3019c1x378.7591c1y0.7448V378.4929 1.4695c0x378.399c0y1.5365c1x378.5869c1y1.4024V378.1686 1.5488c0x1c1x378.2829c1y1.5649V376.7825 1.3529c0x376.6304c0y1.3627c1x1V376.3282 1.3959c0x376.1722c0y1.4202c1x376.4783c1y1.3725V375.8666 1.5042c0x375.7093c0y1.5509c1x376.0184c1y1.4592V375.4017 1.6641c0x375.2438c0y1.7262c1x375.5542c1y1.6041V374.9362 1.8702c0x374.7784c0y1.9474c1x375.0887c1y1.7956V374.4723 2.1196c0x374.3162c0y2.2119c1x374.6234c1y2.0303V374.0124 2.4103c0x373.9959c0y2.8033c1x374.1643c1y2.3111V374.0124 3.5897c0x374.1643c0y3.6889c1x373.9959c1y3.1967V374.4723 3.8804c0x374.6234c0y3.9697c1x374.3162c1y3.7881V374.9362 4.1298c0x375.0887c0y4.2044c1x374.7784c1y4.0526V375.4017 4.3359c0x375.5542c0y4.3959c1x375.2438c1y4.2738V375.8666 4.4958c0x376.0184c0y4.5408c1x375.7093c1y4.4491V376.3282 4.6041c0x376.4783c0y4.6275c1x376.1722c1y4.5798V376.7825 4.6471c0x1c1x376.6304c1y4.6373V378.1686 4.4512c0x378.2829c0y4.4351c1x1V378.4929 4.5305c0x378.5869c0y4.5976c1x378.399c1y4.4635V378.6734 4.8115c0x378.7591c0y5.2552c1x378.6515c1y4.6981V379.0239 6.1195c0x379.0616c0y6.2286c1x378.8762c1y5.6924V379.0081 6.4531c0x378.9602c0y6.5581c1x379.0559c1y6.348V378.7668 6.6839c0x1c1x378.8739c1y6.6407V377.4685 7.2073c0x377.3417c0y7.2918c1x1V377.0966 7.4717c0x376.9736c0y7.5707c1x377.2149c1y7.3764V376.751 7.7963c0x376.6381c0y7.9154c1x376.8599c1y7.6814V376.4283 8.1672c0x376.3226c0y8.3c1x376.5304c1y8.039V376.1282 8.5785c0x376.0302c0y8.7243c1x376.223c1y8.4376V375.8512 9.0264c0x375.7621c0y9.1844c1x375.9373c1y8.8735V375.5982 9.5082c0x375.7804c0y9.8567c1x375.6802c1y9.3463V376.1879 10.5295c0x376.3691c0y10.5394c1x375.9771c1y10.1974V376.7316 10.5513c0x376.9071c0y10.5531c1x376.5502c1y10.5494V377.258 10.5353c0x377.4274c0y10.5237c1x377.0827c1y10.5474V377.7642 10.481c0x377.9263c0y10.4567c1x377.5964c1y10.5062V378.2468 10.3871c0x378.4007c0y10.3502c1x378.0872c1y10.4253V378.7007 10.2501c0x378.8424c0y10.1953c1x378.5535c1y10.307V379.1156 10.0602c0x1c1x378.979c1y10.1278V380.2181 9.1975c0x380.3089c0y9.1264c1x1V380.5386 9.104c0x380.6535c0y9.1151c1x380.4237c1y9.0929V380.8353 9.2571c0x381.1315c0y9.5985c1x380.7597c1y9.1699V381.7929 10.2147c0x381.8801c0y10.2903c1x381.4515c1y9.9185V381.946 10.5114c0x381.9571c0y10.6263c1x381.9349c1y10.3965V381.8525 10.8319c0x1c1x381.9236c1y10.7411V380.9898 11.9344c0x380.9222c0y12.071c1x1V380.7999 12.3493c0x380.743c0y12.4965c1x380.8547c1y12.2076V380.6629 12.8032c0x380.6247c0y12.9628c1x380.6998c1y12.6493V380.569 13.2858c0x380.5438c0y13.4536c1x380.5933c1y13.1237V380.5147 13.792c0x380.5026c0y13.9673c1x380.5263c1y13.6226V380.4987 14.3184c0x380.5006c0y14.4998c1x380.4969c1y14.1429V380.5205 14.8621c0x380.8526c0y15.0729c1x380.5106c1y14.6809V381.5418 15.4518c0x381.7037c0y15.3698c1x381.1933c1y15.2696V382.0236 15.1988c0x382.1765c0y15.1127c1x381.8656c1y15.2879V382.4715 14.9218c0x382.6124c0y14.827c1x382.3257c1y15.0198V382.8828 14.6217c0x383.011c0y14.5196c1x382.75c1y14.7274V383.2537 14.299c0x383.3686c0y14.1901c1x383.1346c1y14.4119V383.5783 13.9534c0x383.6736c0y13.8351c1x383.4793c1y14.0764V383.8427 13.5815c0x1c1x383.7582c1y13.7083V384.3661 12.2832c0x384.4093c0y12.1761c1x1V384.5969 12.0419c0x384.702c0y11.9941c1x384.4919c1y12.0898V384.9305 12.0261c0x385.3576c0y12.1738c1x384.8214c1y11.9884V386.2385 12.3766c0x386.3519c0y12.3985c1x385.7948c1y12.2909V386.5195 12.5571c0x386.5865c0y12.651c1x386.4524c1y12.4631V386.5988 12.8814c0x1c1x386.6149c1y12.7671V386.4029 14.2675c0x386.4127c0y14.4196c1x1V386.4459 14.7218c0x386.4702c0y14.8778c1x386.4225c1y14.5717V386.5542 15.1834c0x386.6009c0y15.3407c1x386.5092c1y15.0316V386.7141 15.6483c0x386.7762c0y15.8062c1x386.6541c1y15.4958V386.9202 16.1138c0x386.9974c0y16.2716c1x386.8456c1y15.9613V387.1696 16.5777c0x387.2619c0y16.7338c1x387.0803c1y16.4266V387.4603 17.0376c0x387.8533c0y17.0541c1x387.3611c1y16.8857V388.6397 17.0376c0x388.7389c0y16.8857c1x388.2467c1y17.0541V388.9304 16.5777c0x389.0197c0y16.4266c1x388.8381c1y16.7338V389.1798 16.1138c0x389.2544c0y15.9613c1x389.1026c1y16.2716V389.3859 15.6483c0x389.4459c0y15.4958c1x389.3238c1y15.8062V389.5458 15.1834c0x389.5908c0y15.0316c1x389.4991c1y15.3407V389.6541 14.7218c0x389.6775c0y14.5717c1x389.6298c1y14.8778V389.6971 14.2675c0x1c1x389.6873c1y14.4196V389.5012 12.8814c0x389.4851c0y12.7671c1x1V389.5805 12.5571c0x389.6476c0y12.4631c1x389.5135c1y12.651V389.8615 12.3766c0x390.3052c0y12.2909c1x389.7481c1y12.3985V391.1695 12.0261c0x391.2786c0y11.9884c1x390.7424c1y12.1738V391.5031 12.0419c0x391.6081c0y12.0898c1x391.398c1y11.9941V391.7339 12.2832c0x1c1x391.6907c1y12.1761V392.2573 13.5815c0x392.3418c0y13.7083c1x1V392.5217 13.9534c0x392.6207c0y14.0764c1x392.4264c1y13.8351V392.8463 14.299c0x392.9654c0y14.4119c1x392.7314c1y14.1901V393.2172 14.6217c0x393.35c0y14.7274c1x393.089c1y14.5196V393.6285 14.9218c0x393.7743c0y15.0198c1x393.4876c1y14.827V394.0764 15.1988c0x394.2344c0y15.2879c1x393.9235c1y15.1127V394.5582 15.4518c0x394.9067c0y15.2696c1x394.3963c1y15.3698V395.5795 14.8621c0x395.5894c0y14.6809c1x395.2474c1y15.0729V395.6013 14.3184c0x395.6031c0y14.1429c1x395.5994c1y14.4998V395.5853 13.792c0x395.5737c0y13.6226c1x395.5974c1y13.9673V395.531 13.2858c0x395.5067c0y13.1237c1x395.5562c1y13.4536V395.4371 12.8032c0x395.4002c0y12.6493c1x395.4753c1y12.9628V395.3001 12.3493c0x395.2453c0y12.2076c1x395.357c1y12.4965V395.1102 11.9344c0x1c1x395.1778c1y12.071V394.2475 10.8319c0x394.1764c0y10.7411c1x1V394.154 10.5114c0x394.1651c0y10.3965c1x394.1429c1y10.6263V394.3071 10.2147c0x394.6485c0y9.9185c1x394.2199c1y10.2903V395.2647 9.2571c0x395.3403c0y9.1699c1x394.9685c1y9.5985V395.5614 9.104c0x395.6763c0y9.0929c1x395.4465c1y9.1151V395.8819 9.1975c0x1c1x395.7911c1y9.1264V396.9844 10.0602c0x397.121c0y10.1278c1x1V397.3993 10.2501c0x397.5465c0y10.307c1x397.2576c1y10.1953V397.8532 10.3871c0x398.0128c0y10.4253c1x397.6993c1y10.3502V398.3358 10.481c0x398.5036c0y10.5062c1x398.1737c1y10.4567V398.842 10.5353c0x399.0173c0y10.5474c1x398.6726c1y10.5237V399.3684 10.5513c0x399.5498c0y10.5494c1x399.1929c1y10.5531V399.9121 10.5295c0x400.1229c0y10.1974c1x399.7309c1y10.5394V400.5018 9.5082c0x400.4198c0y9.3463c1x400.3196c1y9.8567V400.2488 9.0264c0x400.1627c0y8.8735c1x400.3379c1y9.1844V399.9718 8.5785c0x399.877c0y8.4376c1x400.0698c1y8.7243V399.6717 8.1672c0x399.5696c0y8.039c1x399.7774c1y8.3V399.349 7.7963c0x399.2401c0y7.6814c1x399.4619c1y7.9154V399.0034 7.4717c0x398.8851c0y7.3764c1x399.1264c1y7.5707V398.6315 7.2073c0x1c1x398.7583c1y7.2918V397.3332 6.6839c0x397.2261c0y6.6407c1x1V397.0919 6.4531c0x397.0441c0y6.348c1x397.1398c1y6.5581V397.0761 6.1195c0x397.2238c0y5.6924c1x397.0384c1y6.2286V397.4266 4.8115c0x397.4485c0y4.6981c1x397.3409c1y5.2552V397.6071 4.5305c0x397.701c0y4.4635c1x397.5131c1y4.5976V397.9314 4.4512c0x1c1x397.8171c1y4.4351V399.3175 4.6471c0x399.4696c0y4.6373c1x1V399.7718 4.6041c0x399.9278c0y4.5798c1x399.6217c1y4.6275V400.2334 4.4958c0x400.3907c0y4.4491c1x400.0816c1y4.5408V400.6983 4.3359c0x400.8562c0y4.2738c1x400.5458c1y4.3959V401.1638 4.1298c0x401.3216c0y4.0526c1x401.0113c1y4.2044V401.6277 3.8804c0x401.7838c0y3.7881c1x401.4766c1y3.9697V402.0876 3.5897c0x402.1041c0y3.1967c1x401.9357c1y3.6889V402.0876 2.4103c0x401.9357c0y2.3111c1x402.1041c1y2.8033V401.6277 2.1196c0x401.4766c0y2.0303c1x401.7838c1y2.2119V401.1638 1.8702c0x401.0113c0y1.7956c1x401.3216c1y1.9474V400.6983 1.6641c0x400.5458c0y1.6041c1x400.8562c1y1.7262V400.2334 1.5042c0x400.0816c0y1.4592c1x400.3907c1y1.5509V399.7718 1.3959c0x399.6217c0y1.3725c1x399.9278c1y1.4202V399.3175 1.3529c0x1c1x399.4696c1y1.3627</VertList>
+                        <PrimList>B0 1B1 2B2 3B3 4B4 5L5 6B6 7B7 8B8 9B9 10B10 11B11 12B12 13B13 14B14 15B15 16B16 17B17 18B18 19L19 20B20 21B21 22B22 23B23 24B24 25L25 26B26 27B27 28B28 29B29 30B30 31B31 32B32 33B33 34B34 35B35 36B36 37B37 38B38 39L39 40B40 41B41 42B42 43B43 44B44 45L45 46B46 47B47 48B48 49B49 50B50 51B51 52B52 53B53 54B54 55B55 56B56 57B57 58B58 59L59 60B60 61B61 62B62 63B63 64B64 65L65 66B66 67B67 68B68 69B69 70B70 71B71 72B72 73B73 74B74 75B75 76B76 77B77 78B78 79L79 80B80 81B81 82B82 83B83 84B84 85L85 86B86 87B87 88B88 89B89 90B90 91B91 92B92 93B93 94B94 95B95 96B96 97B97 98B98 99L99 100B100 101B101 102B102 103B103 104B104 105L105 106B106 107B107 108B108 109B109 110B110 111B111 112B112 113B113 114B114 115B115 116B116 117B117 118B118 119L119 120B120 121B121 122B122 123B123 124B124 125L125 126B126 127B127 128B128 129B129 130B130 131B131 132B132 133B133 134B134 135B135 136B136 137B137 138B138 139L139 140B140 141B141 142B142 143B143 144B144 145L145 146B146 147B147 148B148 149B149 150B150 151B151 152B152 153B153 154B154 155B155 156B156 157B157 158B158 159L159 160B160 161B161 162B162 163B163 164B164 165L165 166B166 167B167 168B168 169B169 170B170 171B171 172B172 173B173 174B174 175B175 176B176 177B177 178B178 179L179 180B180 181B181 182B182 183B183 184B184 185L185 186B186 187B187 188B188 189B189 190B190 191B191 192B192 193B193 194B194 195B195 196B196 197B197 198B198 199L199 200B200 201B201 202B202 203B203 204B204 205L205 206B206 207B207 208B208 209B209 210B210 211B211 212B212 213B213 214B214 215B215 216B216 217B217 218B218 219L219 220B220 221B221 222B222 223B223 224B224 225L225 226B226 227B227 228B228 229B229 230B230 231B231 232B232 233B233 234B234 235B235 236B236 237B237 238B238 239L239 0</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="2" VertID="147" PrimID="147">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V386.5668 4.95c0x386.0991c0y4.5943c1x1V385.6532 3.5077c0x385.5314c0y2.9329c1x385.7749c1y4.0824V385.9036 1.8188c0x386.1868c0y1.304c1x385.6203c1y2.3335V387.1963 0.7035c0x387.747c0y0.4988c1x386.6456c1y0.9083V388.9037 0.7035c0x389.4544c0y0.9083c1x388.353c1y0.4988V390.1964 1.8188c0x390.4797c0y2.3335c1x389.9132c1y1.304V390.4468 3.5077c0x390.3251c0y4.0824c1x390.5686c1y2.9329V389.5332 4.95c0x1c1x390.0009c1y4.5943</VertList>
+                        <PrimList>B0 1B1 2B2 3B3 4B4 5B5 6B6 7L7 0</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="1" VertID="148" PrimID="148">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V385.1591 10.198c0x1c1x1V385.9873 11.0262c0x1c1x1V385.9873 6.0571c0x1c1x1</VertList>
+                        <PrimList>L0 1L1 2</PrimList>
+                    </Shape>
+                    <Shape Type="Path" CutIndex="1" VertID="149" PrimID="149">
+                        <XForm>1 0 0 1 0 0</XForm>
+                        <VertList>V385.1591 6.0571c0x1c1x1V386.8155 6.0571c0x1c1x1</VertList>
+                        <PrimList>L0 1</PrimList>
+                    </Shape>
+                </Children>
+            </Shape>
+        </Children>
+    </Shape>
+    <Notes ShowOnLoad="0" Notes="OmiLaser Export 0.51.0: omilaser-layout&#10;Parts: Gear z12 m2, Grid plate 2 x 2, Engrave jig 1x2, Engrave jig 1x2 artwork (on 2 layout sheets from OmiLaser's Layout, where the design lays them, and not also where they were made)&#10;  Layout sheet 1: Grid plate 2 x 2, Engrave jig 1x2, Engrave jig 1x2 artwork&#10;  Layout sheet 2: Gear z12 m2&#10;Laser profile: diode, 10 W, plywood, 3 mm sheet, kerf 0.1 mm made up in the geometry&#10;Layers, in the order they run:&#10;  C01 Score: 80% at 30 mm/s&#10;  C02 Cut: 100% at 3 mm/s, 2 passes&#10;  C06 Jig artwork: 80% at 30 mm/s, output off: turn it on, and the jig's layers off, to engrave the parts in the cut jig&#10;  T1 T1: never cut"/>
+</LightBurnProject>
