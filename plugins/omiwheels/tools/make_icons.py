@@ -86,7 +86,16 @@ def wheels():
     return dw
 
 
-ICONS = {"rim": rim, "tire": tire, "hub": hub, "wheels": wheels}
+def edit():
+    """Edit part: a rim already made, in grey, and SolidCraft's edit pencil over it, as OmiGears'
+    Edit gear draws its gear."""
+    dw = kit.Drawing("Edit part")
+    kit.ring(dw, 1.0, 0.86, 0.42, PASSIVE, lambda: spokes_inside(dw, PASSIVE, hub_h=0.22))
+    kit.pencil(dw, (-0.15, 1.0), 1.95, 0.5, 45)
+    return dw
+
+
+ICONS = {"rim": rim, "tire": tire, "hub": hub, "wheels": wheels, "edit": edit}
 
 
 def main() -> None:

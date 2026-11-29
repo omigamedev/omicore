@@ -9,6 +9,7 @@ button, **Wheels**, in the Plugins group on the Model tab, and in the Plugins me
 | `rim` | **Wheel rim**: rims by class from 1/28 to 1/8, with spokes, holes, a solid or a dished face, a hex or pin drive, vents and a beadlock ring; with its tire too, placed and joined |
 | `tire` | **Tire**: a TPU tire that fits a rim's bead seats, with slick, rib, block, chevron or crawler tread, hollow for a printed or foam insert, or solid |
 | `hub` | **Wheel hub**: wheel hexes of 7 to 24 mm, pinned, clamping or set-screw, wheel adaptors for motor shafts, and free-turning hexes on a bushing or bearings |
+| `edit` | **Edit part**: opens the form that made a rim, tire or hub you pick, filled in, and changes the part where it is ([Editing a part](#editing-a-part)) |
 
 ![Wheels of four classes, a rim and two hubs, all made by OmiWheels](images/omiwheels-landscape.png)
 
@@ -256,6 +257,32 @@ printed insert, and a hub's printed pin, are held on their part the same way.
 
 **Previews** leave out what they need not show, the print faces, joints, vents and the nut recess's
 bridges, so the form's preview keeps up as you type.
+
+## Editing a part
+
+Every rim, tire and hub keeps the inputs it was made with in the design. **Edit part**
+(`omiwheels.edit`, in the Wheels menu) asks you to pick a part's body or one of its faces, and
+opens the form that made it, filled in: change any input and **Apply**, and the part changes where
+it is. A tire made with its rim is edited through the rim's form.
+
+- **In place.** A part whose steps stay of the same kinds keeps its component, its sketches and its
+  features, which take the new inputs, so features you added to it afterwards keep what they refer
+  to. A part that now takes other steps (another face or drive, another tread) keeps its
+  component and is built again in it. A part the inputs no longer make (a tire left out, a hub's
+  printed pin) goes with its component, and one they add is made. The reply says
+  `"edited": "in place"` or `"rebuilt"`; `failing` lists any later feature of yours that no longer
+  computes.
+- **Where you put it.** The wheel stays where you moved it, on the plane it was made on or another
+  you choose; its joints are made again and turned as far as they were; each part is laid on its
+  print face again.
+- **Your names stay.** Names follow the new sizes ("Rim 55.9 x 35"), except names you gave: a part,
+  body or feature you renamed keeps your name.
+- **Scripts** edit a part by running its command with `op`, the record's key that the Edit form
+  fills in, and only the inputs that change: `omiwheels.rim {"op": "1", "width": 35}`. An input
+  shown only for some choice needs that choice given too, as in any script.
+- The records live in the design: they are there after it is saved and opened again, they follow
+  **Undo**, and a design opened without OmiWheels keeps them as they are. A design keeps any
+  number of them.
 
 ## Source
 
