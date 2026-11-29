@@ -44,7 +44,9 @@ pub fn entry() -> Entry {
     let silicones = casting_options(false, |c| c.family.is_silicone());
     let castings = casting_options(false, |c| !c.family.is_silicone());
     let fields = vec![
-        part_field("Master", "Click the printed master: the part the silicone is poured round. The box is built round it where it is, and it does not change").link(readme::BOX),
+        part_field("Master", "Click the printed master: the part the silicone is poured round. The box is built round it where it is, and it does not change. Editing a box, leave it empty to keep the same master")
+            .optional()
+            .link(readme::BOX),
         choice("style", "Mold", "cut", &STYLES).help("How the silicone mold comes off the master: an open face, a cut, or two halves").link(readme::BOX),
         choice("silicone", "Silicone", "moldstar15", &silicones).help("The mold rubber: it sets the mass to mix, the degassing and the release").section("Silicone").link(readme::MATERIALS),
         num("top", "Silicone over the top (mm)", 13.0, 10.0, 19.0).help("How deep the silicone stands over the master's highest point, in mm: ½ in (13) as Smooth-On asks, 10 at least"),

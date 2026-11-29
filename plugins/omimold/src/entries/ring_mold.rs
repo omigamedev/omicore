@@ -54,7 +54,8 @@ pub fn entry() -> Entry {
     let mut fields = vec![
         choice("source", "Tire", "body", &SOURCES).help("The tire to cast: one you pick in the design, or one drawn from its sizes").section("Tire").link(readme::RING),
         pick("part", "Tire to cast", &["body", "face"])
-            .help("Click the tire: a round body whose axis lies along X, Y or Z, such as OmiWheels' tire. The mold is built round it where it is")
+            .optional()
+            .help("Click the tire: a round body whose axis lies along X, Y or Z, such as OmiWheels' tire. The mold is built round it where it is. Editing a ring mold, leave it empty to keep the same tire")
             .when(When::NoneOf("source", &["numbers"])),
         num("diameter", "Outside Ø (mm)", 85.0, 20.0, 300.0).help("The tire's diameter over its tread, in mm: 85 for a 1/10 buggy").when(numbers()),
         num("width", "Width (mm)", 35.0, 5.0, 150.0).help("The tire's width, in mm").when(numbers()),
@@ -65,7 +66,7 @@ pub fn entry() -> Entry {
         num("wall", "Wall round the tire (mm)", 6.0, 3.0, 20.0).help("The least mold round the tire, in mm; the keys sit in a band outside it"),
         choice("core", "Core", "seat", &CORES).help("What forms the tire's inside: a printed core, or your rim, cast onto"),
         num("core_d", "Core Ø (mm)", 50.0, 6.0, 280.0).help("The printed core's diameter, in mm: the cast tire's inside").when(When::Is("core", "diameter")),
-        pick("rim", "Rim", &["body", "face"]).help("Click the printed rim the tire is cast onto, standing where it fits the tire").when(When::Is("core", "rim")),
+        pick("rim", "Rim", &["body", "face"]).optional().help("Click the printed rim the tire is cast onto, standing where it fits the tire. Editing a ring mold, leave it empty to keep the same rim").when(When::Is("core", "rim")),
         int("keys", "Keys", 4, 3, 8).help("How many cone keys line up the base and the lid, or each sector with them (two a sector at least)").link(readme::KEYS),
         num("key_size", "Key size (mm)", 5.0, 3.0, 10.0).help("The keys' diameter at their base, in mm"),
         num("key_clearance", "Key clearance (mm, 0 = the printer's snug fit)", 0.0, 0.0, 0.5)

@@ -97,7 +97,17 @@ def molds():
     return dw
 
 
-ICONS = {"mold": mold, "mold-box": mold_box, "ring-mold": ring_mold, "mold-check": mold_check, "molds": molds}
+def edit():
+    """Edit part: a two-part mould already made, closed, all of it in grey, and SolidCraft's edit
+    pencil over it, as OmiGears' Edit gear draws its gear."""
+    dw = kit.Drawing("Edit part")
+    block(dw, -1.0, -0.75, 0.0, 1.0, 0.75, 0.55, PASSIVE)
+    block(dw, -1.0, -0.75, 0.55, 1.0, 0.75, 1.1, PASSIVE, bore=(0.16, (0.45, 0.0)))
+    kit.pencil(dw, (-0.15, 0.95), 1.95, 0.5, 45)
+    return dw
+
+
+ICONS = {"mold": mold, "mold-box": mold_box, "ring-mold": ring_mold, "mold-check": mold_check, "molds": molds, "edit": edit}
 
 
 def main() -> None:

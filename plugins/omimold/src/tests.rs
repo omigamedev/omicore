@@ -11,6 +11,7 @@ pub(crate) struct Mold;
 
 impl Plugin for Mold {
     const COMMANDS: &'static [&'static str] = &COMMANDS;
+    const EDIT: bool = true;
 }
 
 /// The fake host, holding OmiMold to the commands its manifest lists.
@@ -80,24 +81,24 @@ fn the_manifest_is_written_from_the_entries() {
     let text = plugin_json();
     let m: Value = serde_json::from_str(&text).unwrap();
     let names: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["mold", "mold-box", "ring-mold", "mold-check"]);
+    assert_eq!(names, ["mold", "mold-box", "ring-mold", "mold-check", "edit"]);
     assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
     assert!(names.len() <= 32);
     assert_eq!((&m["id"], &m["name"], &m["version"]), (&json!("omimold"), &json!("OmiMold"), &json!("0.51.0")));
     assert_eq!(m["min_host_version"], json!("0.51.0"));
     assert_eq!(m["updates"], json!({"github": "omigamedev/omimold"}));
-    assert_eq!(m["runtime"]["commands"], json!(COMMANDS));
+    assert_eq!(m["runtime"]["commands"], json!(EDIT.commands(&COMMANDS)));
     let mut sorted = COMMANDS.to_vec();
     sorted.sort_unstable();
     assert_eq!(sorted, COMMANDS, "the commands are listed sorted");
-    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Mold", "icon": "icons/molds.svg", "entries": ["mold", "mold-box", "ring-mold", "mold-check"]}]));
-    // The check reads the design; the others build.
+    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Mold", "icon": "icons/molds.svg", "entries": ["mold", "mold-box", "ring-mold", "mold-check", "edit"]}]));
+    // The check reads the design, and so does Edit part; the others build.
     let effects: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["effect"].as_str().unwrap()).collect();
-    assert_eq!(effects[3], "read", "{effects:?}");
+    assert_eq!((effects[3], effects[4]), ("read", "read"), "{effects:?}");
     assert!(effects[..3].iter().all(|e| *e != "read"), "{effects:?}");
     // Every field, its shared definition inlined as SolidCraft inlines it, is the field as its
-    // entry declares it.
-    for (entry, written) in entries::all().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
+    // entry declares it, its condition as an editable entry's is written (`Edit::written`).
+    for (entry, written) in EDIT.written().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
         for field in &entry.fields {
             let property = &written["input_schema"]["properties"][field.key];
             let mut full = match property.get("$ref").and_then(Value::as_str) {
@@ -123,7 +124,7 @@ fn the_manifest_is_written_from_the_entries() {
 #[test]
 fn every_field_explains_itself_and_every_picture_is_in_the_package() {
     let mut named = std::collections::BTreeSet::new();
-    for entry in entries::all() {
+    for entry in entries::all().into_iter().chain([EDIT.entry()]) {
         for field in &entry.fields {
             assert!(!field.help.is_empty(), "{}.{} has no help", entry.name, field.key);
             if let Some(url) = field.link {
@@ -177,7 +178,7 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
     }
     // Every entry's and the group's icon is in the package.
     let icons = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("icons");
-    for icon in entries::all().iter().map(|e| e.icon).chain(["icons/molds.svg"]) {
+    for icon in entries::all().iter().map(|e| e.icon).chain([EDIT.entry().icon, "icons/molds.svg"]) {
         let svg = std::fs::read_to_string(icons.join(icon.strip_prefix("icons/").unwrap())).unwrap_or_else(|e| panic!("{icon}: {e} (tools/make_icons.py draws it)"));
         assert!(svg.contains(r#"viewBox="0 0 64 64""#) && !svg.contains("<text") && svg.len() <= 64 * 1024, "{icon}");
     }
@@ -188,7 +189,7 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
 /// and be dropped from a script that leaves them out.
 #[test]
 fn no_field_is_lost_by_a_script_that_leaves_its_controller_out() {
-    for entry in entries::all() {
+    for entry in entries::all().into_iter().chain([EDIT.entry()]) {
         assert!(schema::dropped_when_left_out(&entry).is_empty(), "{}: {:?}", entry.name, schema::dropped_when_left_out(&entry));
     }
 }
@@ -203,7 +204,7 @@ fn every_help_link_opens_a_section_of_the_readme() {
         .map(|h| h.trim_start_matches('#').trim().to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-' || *c == '_').collect::<String>().replace(' ', "-"))
         .collect();
     let mut linked = std::collections::BTreeSet::new();
-    for entry in entries::all() {
+    for entry in entries::all().into_iter().chain([EDIT.entry()]) {
         for field in &entry.fields {
             if let Some(url) = field.link {
                 let anchor = url.rsplit_once('#').unwrap().1;
@@ -212,8 +213,8 @@ fn every_help_link_opens_a_section_of_the_readme() {
             }
         }
     }
-    // Every section the readme module names is linked from a field.
-    assert_eq!(linked.len(), 12, "{linked:?}");
+    // Every section the readme module names is linked from a field, and Edit part's.
+    assert_eq!(linked.len(), 13, "{linked:?}");
 }
 
 #[test]
@@ -648,5 +649,92 @@ fn a_high_point_under_the_parting_is_a_closed_trap_to_the_mold_and_the_check() {
 fn a_check_refuses_without_a_part_or_its_pieces() {
     assert_eq!(refused("mold-check", json!({})), "part");
     assert_eq!(refused("mold-check", on_part(json!({"with_pieces": true}))), "pieces");
+}
+
+// ---- Edit part --------------------------------------------------------------------------------
+
+/// Runs `entry` as the plugin does: through Edit, which records the run, or, given `op`, edits
+/// the parts of that record.
+fn edit(h: &mut Fake, entry: &str, params: Value) -> Value {
+    EDIT.execute(h, entry, &params).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"))
+}
+
+#[test]
+fn the_molds_are_editable_and_edit_part_opens_the_form_that_made_a_piece() {
+    assert_eq!(EDITABLE.to_vec(), ["mold", "mold-box", "ring-mold"]);
+    let mut h = with_part();
+    assert_eq!(edit(&mut h, "mold", on_part(json!({"wall": 7}))), run(&mut with_part(), "mold", on_part(json!({"wall": 7}))).map(|mut o| {
+        o["record"] = json!("1");
+        o
+    }).unwrap());
+    // The check makes nothing to keep.
+    assert!(edit(&mut h, "mold-check", on_part(json!({}))).get("record").is_none());
+    // A piece opens the mold's form, without the part picked: the edit keeps it.
+    let opened = edit(&mut h, "edit", json!({"part": [{"type": "body", "name": "Part mold bottom"}]}));
+    assert_eq!((opened["entry"].clone(), opened["record"].clone()), (json!("mold"), json!("1")));
+    assert_eq!(h.forms.last().unwrap(), &("mold".to_string(), json!({"wall": 7, "op": "1"})));
+    // The part itself was never OmiMold's.
+    assert!(matches!(EDIT.execute(&mut h, "edit", &json!({"part": [{"type": "body", "name": "Part"}]})), Err(Failure::Input("part", _))));
+}
+
+#[test]
+fn a_mold_is_changed_round_the_same_part_which_stays_as_it_was() {
+    let mut h = with_part();
+    edit(&mut h, "mold", on_part(json!({})));
+    // The mold cuts a copy of the part: the part is not one the run changed, and an edit changes
+    // the pieces in place.
+    assert!(h.storage["records"]["1"].get("undo").is_none(), "{}", h.storage["records"]["1"]);
+    let comps: Vec<u64> = h.comps.iter().map(|c| c.id).collect();
+    h.forget_calls();
+    let out = edit(&mut h, "mold", json!({"wall": 8, "op": "1"}));
+    assert_eq!((out["edited"].clone(), out["record"].clone()), (json!("in place"), json!("1")));
+    assert_eq!(h.comps.iter().map(|c| c.id).collect::<Vec<_>>(), comps);
+    assert!(h.args("component.create").is_empty());
+    // Each piece's cavity is cut again by a copy of the part the record picked, which is there
+    // as it was.
+    let copies: Vec<&Value> = h.args("timeline.redefine").into_iter().filter(|r| r["command"] == json!("solid.move")).collect();
+    assert!(copies.is_empty() || copies.iter().all(|c| c["params"]["bodies"] == json!(["Part"])), "{copies:?}");
+    assert!(h.bodies().iter().any(|(b, _)| b == "Part"));
+    let blocks: Vec<&Value> = h.args("timeline.redefine").into_iter().filter(|r| r["command"] == json!("solid.extrude")).collect();
+    assert!(!blocks.is_empty());
+    let mut fresh = with_part();
+    let made = run(&mut fresh, "mold", on_part(json!({"wall": 8}))).unwrap();
+    assert_eq!((out["pieces"].clone(), out["print_faces"].clone()), (made["pieces"].clone(), made["print_faces"].clone()));
+    assert_eq!(h.bodies().len(), fresh.bodies().len());
+    // Other keys: other steps, built again in the pieces' components.
+    let out = edit(&mut h, "mold", json!({"key": "hemisphere", "op": "1"}));
+    assert_eq!(out["edited"], json!("rebuilt"));
+    assert_eq!(h.comps.iter().map(|c| c.id).collect::<Vec<_>>(), comps);
+}
+
+#[test]
+fn mold_boxes_and_ring_molds_change_in_place_or_are_built_again() {
+    for (entry, first, change) in [
+        ("mold-box", on_part(json!({})), json!({"top": 15})),
+        ("mold-box", on_part(json!({})), json!({"style": "two"})),
+        ("mold-box", on_part(json!({"walls": "laser"})), json!({"wall_t": 4})),
+        ("ring-mold", json!({"source": "numbers"}), json!({"width": 30})),
+        ("ring-mold", json!({"source": "numbers"}), json!({"split": "3"})),
+        ("mold", on_part(json!({})), json!({"pieces": "4"})),
+    ] {
+        let mut h = with_part();
+        edit(&mut h, entry, first.clone());
+        assert!(h.storage["records"]["1"].get("undo").is_none(), "{entry}");
+        let mut given = change.clone();
+        given["op"] = json!("1");
+        h.forget_calls();
+        let out = edit(&mut h, entry, given);
+        assert!(out["edited"] == json!("in place") || out["edited"] == json!("rebuilt"), "{entry} {change}: {out}");
+        assert!(h.calls.len() <= 230, "{entry} {change}: {} host calls", h.calls.len());
+        let mut whole = first.clone();
+        for (k, v) in change.as_object().unwrap() {
+            whole[k] = v.clone();
+        }
+        let mut fresh = with_part();
+        let made = run(&mut fresh, entry, whole.clone()).unwrap();
+        assert_eq!(out["components"], made["components"], "{entry} {whole}");
+        assert_eq!(h.bodies().len(), fresh.bodies().len(), "{entry} {whole}");
+        assert_eq!(out["print_faces"], made["print_faces"], "{entry} {whole}");
+    }
 }
 

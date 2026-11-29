@@ -64,8 +64,10 @@ const LAYOUTS: [Opt; 3] = [
 
 pub fn entry() -> Entry {
     let not = |field: &'static str, values: &'static [&'static str]| When::NoneOf(field, values);
-    let mut fields = vec![part_field("Part to cast", "Click the body to cast: an Omi part, a tire, or any solid. The mold is built round it where it is; the body itself does not change").link(readme::MOLD)];
-    fields.extend(pull_fields());
+    let mut fields = vec![part_field("Part to cast", "Click the body to cast: an Omi part, a tire, or any solid. The mold is built round it where it is; the body itself does not change. Editing a mold, leave it empty to mold the same part again")
+        .optional()
+        .link(readme::MOLD)];
+    fields.extend(pull_fields(true));
     fields.push(choice("pieces", "Pieces", "2", &PIECES).help("How many pieces the mold comes apart into: two halves, or a half split again across the part for a casting that would catch").link(readme::MOLD));
     fields.extend([
         num("wall", "Wall round the cavity (mm)", 6.0, 3.0, 20.0)

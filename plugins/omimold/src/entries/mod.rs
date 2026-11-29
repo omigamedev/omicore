@@ -248,19 +248,32 @@ pub(crate) const PARTINGS: [Opt; 3] = [
     opt("face", "Through a picked face").image("pictures/parting-face.png").tip("In the plane of a flat face of the part you pick, such as its flat back: the mold opens square to it"),
 ];
 
-/// Where the mould opens and parts: shared by the mould and the check.
-pub(crate) fn pull_fields() -> Vec<Field> {
+/// Where the mould opens and parts: shared by the mould and the check. The mould's face picks may
+/// be left empty when it is edited (`edited`): Edit part opens the form without them, and the edit
+/// keeps the faces it was made with.
+pub(crate) fn pull_fields(edited: bool) -> Vec<Field> {
+    let face = |field: Field, help: &'static str, kept: &'static str| if edited { field.optional().help(kept) } else { field.help(help) };
     vec![
         choice("pull", "Pull direction", "auto", &PULLS)
             .help("The way the mold's halves come off the casting: the top half pulls this way, the bottom half the other. Automatic tries X, Y and Z and takes the one with the least undercut")
             .section("Pull and parting")
             .link(readme::PULL),
-        pick("pull_face", "Face to pull along", &["face"]).help("A flat face of any body (the pull is square to it) or a round face (the pull is along its axis)").when(When::Is("pull", "face")),
+        face(
+            pick("pull_face", "Face to pull along", &["face"]),
+            "A flat face of any body (the pull is square to it) or a round face (the pull is along its axis)",
+            "A flat face of any body (the pull is square to it) or a round face (the pull is along its axis). Editing a mold, leave it empty to keep the face it pulls along",
+        )
+        .when(When::Is("pull", "face")),
         choice("parting", "Parting", "silhouette", &PARTINGS).help("Where the halves meet: a plane square to the pull").link(readme::PULL),
         num("parting_offset", "Parting moved (mm)", 2.0, -500.0, 500.0)
             .help("How far the parting plane moves from the widest section along the pull, in mm: positive moves it towards the top half")
             .when(When::Is("parting", "offset")),
-        pick("parting_face", "Parting face", &["face"]).help("A flat face of the part: the halves meet in its plane, which must be square to the pull").when(When::Is("parting", "face")),
+        face(
+            pick("parting_face", "Parting face", &["face"]),
+            "A flat face of the part: the halves meet in its plane, which must be square to the pull",
+            "A flat face of the part: the halves meet in its plane, which must be square to the pull. Editing a mold, leave it empty to keep the face it parts at",
+        )
+        .when(When::Is("parting", "face")),
     ]
 }
 
