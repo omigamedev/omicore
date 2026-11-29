@@ -122,9 +122,12 @@ runs as a job, and its fields, built with `num`, `above`, `int`, `choice`, `flag
   cut through the bed) and take `kit::print_point` on it; refuse an input that leaves none. Test
   the point at extreme inputs (thin walls, large bores, a large elephant's foot) against what the
   fake recorded (`Fake::sketch`, `outline::clearance`).
-- `run.finish` hides each part's sketches with its Sketches folder: a sketch a sweep, a loft, a
-  revolve or a coil is made from shows until it is hidden, and SolidCraft 0.51 keeps the folders
-  a plugin run hides, not its sketches hidden one by one. List `browser.visibility`.
+- `run.finish` hides each part's sketches with its Sketches folder: a sketch a sweep, a loft or a
+  coil is made from shows until it is hidden (one an extrude or a revolve uses hides itself), and
+  SolidCraft 0.51 keeps the folders a plugin run hides, not its sketches hidden one by one. List
+  `browser.visibility`. A command that cuts into the user's own component hides no folder there,
+  where the user's own sketches are too: it draws only sketches its extrudes and revolves use,
+  which hide themselves (OmiPrint's fastener).
 
 **Its reply** is JSON: the components made, the numbers that matter for the mechanism (ratio,
 travel, angles, clearances), the hardware to buy for bought-part options, and print notes

@@ -490,6 +490,18 @@ fn holes(h: &Fake) -> Vec<&Value> {
     h.args("solid.hole")
 }
 
+/// The run hides nothing (#59): every sketch it drew is the profile of an extrude or a revolve
+/// after it, which SolidCraft hides it for, and it hides no Sketches folder, which would hide the
+/// user's own sketches in it too.
+fn hides_only_its_own_sketches(h: &Fake) {
+    assert!(h.args("browser.visibility").is_empty(), "{:?}", h.args("browser.visibility"));
+    for drawn in h.sketches() {
+        let i = h.timeline.iter().position(|f| f.kind == "sketch" && json!(f.name) == drawn["name"]).unwrap();
+        let used = h.timeline[i + 1..].iter().any(|f| matches!(f.kind.as_str(), "solid.extrude" | "solid.revolve") && f.args["sketch"] == json!(h.timeline[i].id));
+        assert!(used, "the sketch {} is the profile of no extrude or revolve after it, so SolidCraft would show it", drawn["name"]);
+    }
+}
+
 #[test]
 fn a_clearance_hole_from_the_top_is_solidcrafts_hole_with_a_bevel() {
     let mut h = plate();
@@ -502,10 +514,9 @@ fn a_clearance_hole_from_the_top_is_solidcrafts_hole_with_a_bevel() {
     assert_eq!(out["picks"][0]["thickness_mm"], json!(16.0));
     assert_eq!(out["hole"], json!({"diameter_mm": 3.6, "depth_mm": "through"}));
     assert_eq!(out["holes"], json!(1));
-    // The sketches are hidden by their folder, as SolidCraft 0.51 keeps what a plugin hides; the
-    // design's own, they name no component.
-    assert_eq!(h.args("browser.visibility"), [&json!({"visible": false, "tree_folders": ["c0/sketches"]})]);
+    // Its sketch is the design's own, naming no component, and hides itself behind its revolve.
     assert!(h.sketches().iter().all(|s| s.get("component").is_none()));
+    hides_only_its_own_sketches(&h);
 }
 
 #[test]
@@ -652,6 +663,9 @@ fn a_body_in_a_placed_component_is_drilled_in_its_component() {
     // A bracket drawn about its own origin, placed 100 along X and 50 along Y.
     let (bracket, occurrence) = h.add_component("Bracket", Some(vec![1.0, 0.0, 0.0, 100.0, 0.0, 1.0, 0.0, 50.0, 0.0, 0.0, 1.0, 0.0]));
     h.add_block("Bracket", bracket, [100.0, 50.0, 0.0], [140.0, 70.0, 10.0]);
+    // A sketch of the user's own in the bracket, beside the body.
+    h.run("timeline.add", json!({"feature": {"name": "Bracket outline", "component": bracket}})).unwrap();
+    h.forget_calls();
     run(&mut h, "fastener", json!({"type": "nut", "faces": [face("Bracket", [110.0, 60.0, 10.0])]})).unwrap();
     // Activated through its placement, built, then the design itself again.
     let activations = h.args("component.activate");
@@ -662,7 +676,10 @@ fn a_body_in_a_placed_component_is_drilled_in_its_component() {
     assert!(holes(&h).is_empty());
     assert_eq!(h.args("solid.revolve")[0]["axis"], json!({"origin": [110.0, 60.0, 10.0], "dir": [0.0, 0.0, -1.0]}));
     assert!(h.sketches().iter().all(|s| s["component"] == json!(bracket)));
-    assert_eq!(h.args("browser.visibility"), [&json!({"visible": false, "tree_folders": [format!("o:{occurrence}/sketches")]})]);
+    // Its sketches hide themselves behind their cuts; the bracket's Sketches folder, and the
+    // user's outline in it, stay as they were.
+    hides_only_its_own_sketches(&h);
+    assert!(h.timeline.iter().any(|f| f.name == "Bracket outline"));
     let pocket = h.sketches()[1];
     assert_eq!((pocket["name"].clone(), pocket["plane"]["plane"]["origin"].clone()), (json!("M3 nut trap pocket sketch"), json!([10.0, 10.0, 10.0])));
     // In the design itself, or a component where it was made, solid.hole drills.
@@ -762,6 +779,7 @@ fn every_kind_of_hole_builds_in_every_orientation() {
             if let Ok(out) = out {
                 assert_eq!(out["holes"], json!(1), "{params}");
                 assert!(!out["picks"][0]["features"].as_array().unwrap().is_empty(), "{params}");
+                hides_only_its_own_sketches(&h);
             }
         }
     }
