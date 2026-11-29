@@ -470,7 +470,8 @@ impl Holder {
     /// Where a plate's slot lies along X at a face the cells bear on, at `face`, going into it
     /// along `into` (−1 at −X, 1 at +X): its back the metal's thickness behind the face, so a plate
     /// the cell pushes home stands flush with it, and its room, 0.1 and the hole compensation, in
-    /// front of it, where the cell is. The slot's sides grip the plate's edges all through it.
+    /// front of it, where the cell is. The slot's sides hold the plate's edges through all its
+    /// thickness.
     fn slot_at(&self, face: f64, into: f64) -> (f64, f64) {
         let t = self.plate[2];
         (face - into * (self.slot - t), face + into * t)
