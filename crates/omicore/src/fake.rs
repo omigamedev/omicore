@@ -3,9 +3,10 @@
 //! timeline's sketches and features with its history marker, the bodies the features make, joints
 //! and their couplings, the plugin's own data in the design (`storage@0.1`), the design's user
 //! parameters, bodies a test gives the shape of a box (so that face and mesh queries have answers), the
-//! faces bodies are marked to print on, and whether the run is a dialog's preview
-//! (`plugin.preview`). It answers from that model wherever a plugin reads the answer, and answers
-//! any other command with `null`.
+//! faces bodies are marked to print on, the box round each body the plugin builds where it can
+//! follow the features (so that a print face given off its part fails), and whether the run is a
+//! dialog's preview (`plugin.preview`). It answers from that model wherever a plugin reads the
+//! answer, and answers any other command with `null`.
 //!
 //! A command the plugin's manifest does not list fails the test, as SolidCraft would refuse it
 //! ([`Plugin`]). When a plugin needs a command the fake does not model yet, extend the fake here in
@@ -176,6 +177,48 @@ impl Block {
             }
         }
         out
+    }
+}
+
+/// The box round a body the plugin built, as far as the fake follows the features that add to
+/// it: an extrude or a revolve of a sketch the fake holds makes or joins it; a cut, an
+/// intersection, a chamfer, a fillet or a hole never grows it. In the frame of the body's
+/// component. `body.print_face` refuses a point well off it: one given in the wrong frame, or
+/// for another part. A body that a feature the fake can't follow made or changed has none.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Extent {
+    pub body: String,
+    pub min: [f64; 3],
+    pub max: [f64; 3],
+}
+
+/// A length or an angle as a feature takes one: a number, or a number's text, maybe with its
+/// unit (`2.5 mm`, `45 deg`); none for an expression the fake does not work out.
+fn amount(v: &Value) -> Option<f64> {
+    let text = || {
+        let s = v.as_str()?.trim();
+        s.strip_suffix("mm").or_else(|| s.strip_suffix("deg")).unwrap_or(s).trim().parse::<f64>().ok()
+    };
+    v.as_f64().or_else(text).filter(|x| x.is_finite())
+}
+
+/// The box round `points`.
+fn bounds(points: &[[f64; 3]]) -> ([f64; 3], [f64; 3]) {
+    points.iter().fold(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))))
+}
+
+/// The placement a row-major 3 × 4 matrix (`occurrence.move`'s) stands for.
+fn matrix_place(m: &[f64]) -> crate::model::Place {
+    crate::model::Place { x: [m[0], m[4], m[8]], y: [m[1], m[5], m[9]], z: [m[2], m[6], m[10]], at: [m[3], m[7], m[11]] }
+}
+
+/// Every text in `v`, where a feature names the bodies it works on.
+fn texts(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::String(s) => out.push(s.clone()),
+        Value::Array(a) => a.iter().for_each(|x| texts(x, out)),
+        Value::Object(o) => o.values().for_each(|x| texts(x, out)),
+        _ => {}
     }
 }
 
@@ -521,6 +564,9 @@ pub struct Fake<P> {
     pub grounded: Vec<u64>,
     /// The run is a dialog's preview: `plugin.preview` answers `{"preview": true}`.
     pub preview: bool,
+    /// The boxes round the bodies the plugin built, where the fake follows every feature that
+    /// added to them ([`Extent`]).
+    pub extents: Vec<Extent>,
     /// The plugin under test: its type, no data.
     pub plugin: PhantomData<P>,
 }
@@ -550,6 +596,7 @@ impl<P> Default for Fake<P> {
             meshes: Vec::new(),
             grounded: Vec::new(),
             preview: false,
+            extents: Vec::new(),
             plugin: PhantomData,
         }
     }
@@ -890,7 +937,9 @@ impl<P: Plugin> Host for Fake<P> {
             }
             "component.from_bodies" => {
                 // A component of its own for each body, named after it, in the design, its body moved
-                // into it where it is; the design's first part is grounded.
+                // into it where it is; the design's first part is grounded. (The fake no longer
+                // knows the bodies' boxes, kept in their components' frames.)
+                self.extents.clear();
                 let mut made = Vec::new();
                 for body in args["bodies"].as_array().into_iter().flatten().filter_map(Value::as_str) {
                     let Some(i) = self.timeline.iter().position(|f| f.body.as_deref() == Some(body)) else { return fail(format!("there is no body called `{body}`")) };
@@ -1167,7 +1216,17 @@ impl<P: Plugin> Host for Fake<P> {
                         Some(face) => face.to_owned(),
                         None => return fail(format!("{p:?} is on no face of `{body}`")),
                     },
-                    _ => "print face".to_owned(),
+                    // A body the plugin built: its faces are not known, but a point well off the box
+                    // round it is on none of them (given in its part's own frame, say).
+                    _ => {
+                        if let Some((lo, hi)) = self.world_extent(&body) {
+                            const OFF: f64 = 0.01;
+                            if (0..3).any(|i| p[i] < lo[i] - OFF || p[i] > hi[i] + OFF) {
+                                return fail(format!("{p:?} is on no face of `{body}`: its features keep it within {lo:?} to {hi:?}"));
+                            }
+                        }
+                        "print face".to_owned()
+                    }
                 };
                 self.print_faces.push((body.clone(), face.clone(), args["point"].clone()));
                 json!({"body": body, "face": face})
@@ -1181,6 +1240,7 @@ impl<P: Plugin> Host for Fake<P> {
                 Value::Null
             }
             "component.delete" => {
+                self.extents.clear();
                 let id = args["component"].as_u64().unwrap();
                 let Some(i) = self.comps.iter().position(|c| c.id == id) else { return fail("no such component".into()) };
                 let gone = self.comps.remove(i);
@@ -1236,9 +1296,14 @@ impl<P: Plugin> Host for Fake<P> {
                     _ => None,
                 };
                 self.insert(Feat { id, name: name.unwrap_or_else(|| format!("Feature{id}")), component: self.active, kind: c.to_owned(), body: body.clone(), args: args.clone(), error: None });
+                let frame = self.active;
+                self.follow_extents(c, &args, body.as_deref(), frame);
                 json!({"feature": id, "created_bodies": body.into_iter().collect::<Vec<_>>()})
             }
             "timeline.redefine" => {
+                // What a feature adds may change: the fake no longer knows any body's box. So for
+                // the other commands that change features or sketches already made.
+                self.extents.clear();
                 let shown = self.marker.unwrap_or(self.timeline.len());
                 let Some(i) = self.timeline.iter().position(|f| args["feature"].as_u64() == Some(f.id)) else { return fail("no such feature".into()) };
                 let feat = &mut self.timeline[i];
@@ -1252,6 +1317,7 @@ impl<P: Plugin> Host for Fake<P> {
                 Value::Null
             }
             "timeline.delete" => {
+                self.extents.clear();
                 let ids: Vec<u64> = args.get("features").and_then(Value::as_array).map_or_else(|| vec![args["feature"].as_u64().unwrap()], |a| a.iter().map(|v| v.as_u64().unwrap()).collect());
                 for id in ids {
                     assert!(self.timeline.iter().any(|f| f.id == id), "feature {id} is not there to delete");
@@ -1269,12 +1335,14 @@ impl<P: Plugin> Host for Fake<P> {
                 Value::Null
             }
             "timeline.roll_to" => {
+                self.extents.clear();
                 let position = args["position"].as_u64().unwrap() as usize;
                 assert!(position <= self.timeline.len());
                 self.marker = Some(position).filter(|p| *p < self.timeline.len());
                 Value::Null
             }
             "timeline.roll_to_end" => {
+                self.extents.clear();
                 self.marker = None;
                 Value::Null
             }
@@ -1291,15 +1359,18 @@ impl<P: Plugin> Host for Fake<P> {
                 self.print_faces.iter_mut().filter(|(b, _, _)| *b == from).for_each(|(b, _, _)| *b = to.clone());
                 self.blocks.iter_mut().filter(|b| b.name == from).for_each(|b| b.name = to.clone());
                 self.meshes.iter_mut().filter(|m| m.name == from).for_each(|m| m.name = to.clone());
+                self.extents.iter_mut().filter(|e| e.body == from).for_each(|e| e.body = to.clone());
                 Value::Null
             }
             "sketch.replace" => {
+                self.extents.clear();
                 assert_eq!(args["keep_ids"], json!(true));
                 let from = self.feat(&args["from"]).expect("the sketch to copy from").args["sketch"].clone();
                 self.feat(&args["sketch"]).expect("the sketch to replace").args["sketch"] = from;
                 Value::Null
             }
             "sketch.redefine" => {
+                self.extents.clear();
                 let plane = json!({"plane": args["plane"], "offset": args["offset"], "frame": args["frame"]});
                 self.feat(&args["sketch"]).expect("the sketch to move").args["moved_to"] = plane;
                 json!({"sketch": args["sketch"], "attachment": "fixed"})
@@ -1381,6 +1452,212 @@ impl<P> Fake<P> {
 
     fn placement_slot(&self, occurrence: u64) -> bool {
         self.comps.iter().flat_map(|c| c.placed.iter()).any(|(id, _)| *id == occurrence)
+    }
+
+    /// Where component `id`'s first placement puts what it holds, in the design, through the
+    /// first placements of the components that hold it (the design itself: where it is).
+    fn component_world(&self, id: u64) -> crate::model::Place {
+        let mut place = crate::model::Place::HOME;
+        let mut at = id;
+        // Components nest a few deep; the bound only stops a loop.
+        for _ in 0..64 {
+            let Some(c) = self.comps.iter().find(|c| c.id == at && at != 0) else { break };
+            if let Some(m) = c.placed.first().and_then(|(_, m)| m.as_ref()) {
+                place = place.then(&matrix_place(m));
+            }
+            at = c.parent;
+        }
+        place
+    }
+
+    /// The component the body `body` is in, by the feature that made it.
+    fn body_component(&self, body: &str) -> Option<u64> {
+        self.timeline.iter().find(|f| f.body.as_deref() == Some(body)).map(|f| f.component)
+    }
+
+    /// The plane of the sketch `key` names, as its origin and its unit x and y in the frame of
+    /// component `frame`, and the box round what it draws in its own x and y: an arc's whole
+    /// circle, a curve's points and a quarter of its longest span about them, which it does not
+    /// stray past. None for a sketch the fake can't place (on a face, or moved since) or one that
+    /// draws nothing.
+    #[allow(clippy::type_complexity)]
+    fn sketch_box(&self, key: &Value, frame: u64) -> Option<(([f64; 3], [f64; 3], [f64; 3]), ([f64; 2], [f64; 2]))> {
+        use crate::outline::Piece;
+        let f = self.timeline.iter().find(|f| f.kind == "sketch" && (key.as_u64() == Some(f.id) || key.as_str() == Some(f.name.as_str())))?;
+        if f.args.get("moved_to").is_some() {
+            return None;
+        }
+        let plane = &f.args["plane"];
+        let xy = json!({"type": "origin", "name": "XY"});
+        let (o, x, y) = match plane["type"].as_str()? {
+            "origin" if *plane == xy => ([0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+            "offset" if plane["base"] == xy => ([0.0, 0.0, amount(&plane["distance"])?], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+            "custom" => (point(&plane["plane"]["origin"])?, point(&plane["plane"]["x_dir"])?, point(&plane["plane"]["y_dir"])?),
+            _ => return None,
+        };
+        // From the sketch's component to `frame`.
+        let to = self.component_world(f.component).then(&self.component_world(frame).inverse());
+        let (o, x, y) = (to.point(o), to.direction(x), to.direction(y));
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        let mut take = |p: [f64; 2], grow: f64| {
+            for k in 0..2 {
+                lo[k] = lo[k].min(p[k] - grow);
+                hi[k] = hi[k].max(p[k] + grow);
+            }
+        };
+        for piece in sketch_pieces(&f.args) {
+            match piece {
+                Piece::Line(pts) => pts.iter().for_each(|p| take(*p, 0.0)),
+                Piece::Fit(pts) | Piece::Closed(pts) => {
+                    let span = pts.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).fold(0.0, f64::max);
+                    pts.iter().for_each(|p| take(*p, 0.25 * span));
+                }
+                Piece::Arc { c, a, .. } => take(c, (a[0] - c[0]).hypot(a[1] - c[1])),
+                Piece::Circle { c, r } => take(c, r),
+            }
+        }
+        lo.iter().chain(&hi).chain(&o).chain(&x).chain(&y).all(|v| v.is_finite()).then_some(((o, x, y), (lo, hi)))
+    }
+
+    /// The box round what an extrude adds, in the frame of component `frame`: its sketch's box
+    /// pushed along the sketch's normal as far as it goes either way, widened by its taper. None
+    /// for one the fake can't follow: up to or from an object, through all, of a face, a thin wall.
+    fn extrude_box(&self, args: &Value, frame: u64) -> Option<([f64; 3], [f64; 3])> {
+        let unfollowed = ["to", "to2", "through_all", "through_all2", "from", "face", "faces", "thin"];
+        if unfollowed.iter().any(|k| args.get(*k).is_some_and(|v| !v.is_null() && *v != json!(false))) {
+            return None;
+        }
+        let ((o, x, y), (lo, hi)) = self.sketch_box(&args["sketch"], frame)?;
+        let d = amount(&args["distance"])?;
+        let s = args.get("start_offset").filter(|v| !v.is_null()).map_or(Some(0.0), amount)?;
+        // Along the normal: each way a start offset and a distance may be read.
+        let mut along = match args["direction"].as_str() {
+            None | Some("positive") => vec![s, s + d],
+            Some("negative") => vec![s, s - d, -s, -s - d],
+            Some("symmetric") => vec![-(d.abs() + s.abs()), d.abs() + s.abs()],
+            Some(_) => return None,
+        };
+        if let Some(d2) = args.get("distance2").filter(|v| !v.is_null()) {
+            let reach = s.abs() + amount(d2)?.abs();
+            along.extend([reach, -reach]);
+        }
+        let (t0, t1) = along.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), t| (a.min(*t), b.max(*t)));
+        let grow = match args.get("taper").filter(|v| !v.is_null()) {
+            Some(taper) => {
+                let angle = amount(taper)?.abs();
+                if angle >= 89.0 {
+                    return None;
+                }
+                t0.abs().max(t1.abs()) * angle.to_radians().tan()
+            }
+            None => 0.0,
+        };
+        let n = cross3(x, y);
+        let mut corners = Vec::with_capacity(8);
+        for u in [lo[0] - grow, hi[0] + grow] {
+            for v in [lo[1] - grow, hi[1] + grow] {
+                for t in [t0, t1] {
+                    corners.push([0, 1, 2].map(|i| o[i] + u * x[i] + v * y[i] + t * n[i]));
+                }
+            }
+        }
+        Some(bounds(&corners))
+    }
+
+    /// The box round what a revolve adds, in the frame of component `frame`: its sketch's box
+    /// turned a whole turn about its axis, the sketch's x or y or an axis in the design's
+    /// coordinates. None for an axis the fake can't place.
+    fn revolve_box(&self, args: &Value, frame: u64) -> Option<([f64; 3], [f64; 3])> {
+        let ((o, x, y), (lo, hi)) = self.sketch_box(&args["sketch"], frame)?;
+        let (p, u) = match &args["axis"] {
+            Value::String(s) if s == "x" => (o, x),
+            Value::String(s) if s == "y" => (o, y),
+            Value::Object(axis) => {
+                let to = self.component_world(frame).inverse();
+                let u = to.direction(point(axis.get("dir")?)?);
+                let n = dot3(u, u).sqrt();
+                if !(n > 1e-12) {
+                    return None;
+                }
+                (to.point(point(axis.get("origin")?)?), u.map(|c| c / n))
+            }
+            _ => return None,
+        };
+        // The farthest and the nearest along the axis, and the farthest from it, are at corners.
+        let (mut t0, mut t1, mut r) = (f64::INFINITY, f64::NEG_INFINITY, 0.0f64);
+        for a in [lo[0], hi[0]] {
+            for b in [lo[1], hi[1]] {
+                let w = sub3([0, 1, 2].map(|i| o[i] + a * x[i] + b * y[i]), p);
+                let t = dot3(w, u);
+                (t0, t1) = (t0.min(t), t1.max(t));
+                r = r.max((dot3(w, w) - t * t).max(0.0).sqrt());
+            }
+        }
+        let ends = [[0, 1, 2].map(|i| p[i] + t0 * u[i]), [0, 1, 2].map(|i| p[i] + t1 * u[i])];
+        let (lo, hi) = bounds(&ends);
+        let reach = |i: usize| r * (1.0 - u[i] * u[i]).max(0.0).sqrt();
+        Some(([0, 1, 2].map(|i| lo[i] - reach(i)), [0, 1, 2].map(|i| hi[i] + reach(i))))
+    }
+
+    /// What the feature `command` made in component `frame`, making the body `made`, does to the
+    /// boxes round the bodies the plugin built ([`Extent`]).
+    fn follow_extents(&mut self, command: &str, args: &Value, made: Option<&str>, frame: u64) {
+        let operation = args.get("operation").and_then(Value::as_str);
+        // These never grow a body: a fillet that fills an inner corner stays within its box.
+        if matches!(operation, Some("cut" | "intersect")) || matches!(command, "solid.chamfer" | "solid.fillet" | "solid.hole") {
+            return;
+        }
+        let added = match command {
+            "solid.extrude" => self.extrude_box(args, frame),
+            "solid.revolve" => self.revolve_box(args, frame),
+            _ => None,
+        };
+        match operation {
+            Some("new") => {
+                if let Some(body) = made {
+                    self.extents.retain(|e| e.body != body);
+                    if let Some((min, max)) = added {
+                        self.extents.push(Extent { body: body.to_owned(), min, max });
+                    }
+                }
+            }
+            Some("join") if args["targets"].as_array().is_some_and(|t| !t.is_empty()) => {
+                for target in args["targets"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                    let here = self.body_component(target) == Some(frame);
+                    match (self.extents.iter_mut().find(|e| e.body == target), added) {
+                        (Some(e), Some((min, max))) if here => {
+                            e.min = [0, 1, 2].map(|i| e.min[i].min(min[i]));
+                            e.max = [0, 1, 2].map(|i| e.max[i].max(max[i]));
+                        }
+                        _ => self.extents.retain(|e| e.body != target),
+                    }
+                }
+            }
+            // Anything else may change the bodies it names, what it makes, and what it joins in
+            // its component: none of them is known any more.
+            _ => {
+                let mut named = Vec::new();
+                texts(args, &mut named);
+                named.extend(made.map(str::to_owned));
+                let in_frame: Vec<String> = self.extents.iter().filter(|e| self.body_component(&e.body) == Some(frame)).map(|e| e.body.clone()).collect();
+                self.extents.retain(|e| !named.contains(&e.body) && !in_frame.contains(&e.body));
+            }
+        }
+    }
+
+    /// The box round the body `body`'s extent where its component is now, in the design.
+    fn world_extent(&self, body: &str) -> Option<([f64; 3], [f64; 3])> {
+        let e = self.extents.iter().find(|e| e.body == body)?;
+        let place = self.component_world(self.body_component(body)?);
+        let mut corners = Vec::with_capacity(8);
+        for x in [e.min[0], e.max[0]] {
+            for y in [e.min[1], e.max[1]] {
+                for z in [e.min[2], e.max[2]] {
+                    corners.push(place.point([x, y, z]));
+                }
+            }
+        }
+        Some(bounds(&corners))
     }
 
     /// The component `occurrence` places.
@@ -1623,6 +1900,46 @@ mod tests {
         assert_eq!((mesh["positions"].as_array().unwrap().len(), mesh["triangles"].as_array().unwrap().len()), (6, 8));
         // Marked to print on its slope's face, it can be.
         assert!(h.run("body.print_face", json!({"body": "Wedge", "point": [10, 5, 5]})).is_ok());
+    }
+
+    /// A plugin that builds parts of sketches and marks their print faces.
+    struct Builds;
+
+    impl Plugin for Builds {
+        const COMMANDS: &'static [&'static str] = &["body.print_face", "component.create", "solid.extrude", "solid.revolve", "solid.sweep", "timeline.add", "timeline.redefine"];
+    }
+
+    #[test]
+    fn a_print_face_well_off_a_body_the_plugin_built_is_refused() {
+        use crate::outline::polygon;
+        use crate::sketch::{Plane, Sketch};
+        let mut h = Fake::<Builds>::default();
+        // A part placed 100 along X: a 20 × 10 plate 5 thick, and a boss 6 across turned on it.
+        let made = h.run("component.create", json!({"name": "Plate", "parent": 0})).unwrap();
+        let (component, occurrence) = (made["component"].as_u64().unwrap(), made["occurrence"].as_u64().unwrap());
+        h.put(occurrence, crate::model::Place::shift([100.0, 0.0, 0.0]).matrix());
+        let plate = Sketch::of("Plate profile", Plane::Across(0.0), &[polygon(&[[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [0.0, 10.0]])]).feature(component);
+        let plate = h.run("timeline.add", json!({"feature": plate})).unwrap()["feature"].clone();
+        h.run("solid.extrude", json!({"sketch": plate, "distance": 5, "operation": "new", "name": "Plate", "body_name": "Plate"})).unwrap();
+        let boss = Sketch::of("Boss profile", Plane::Axial, &[polygon(&[[0.0, 5.0], [3.0, 5.0], [3.0, 9.0], [0.0, 9.0]])]).feature(component);
+        let boss = h.run("timeline.add", json!({"feature": boss})).unwrap()["feature"].clone();
+        h.run("solid.revolve", json!({"sketch": boss, "axis": "y", "operation": "join", "targets": ["Plate"], "name": "Boss"})).unwrap();
+        assert_eq!(h.extents, [Extent { body: "Plate".into(), min: [-3.0, -3.0, 0.0], max: [20.0, 10.0, 9.0] }]);
+        // On it where it is, the plate's bottom or the boss's top: marked.
+        assert!(h.run("body.print_face", json!({"body": "Plate", "point": [110.0, 5.0, 0.0]})).is_ok());
+        assert!(h.run("body.print_face", json!({"body": "Plate", "point": [100.0, 0.0, 9.0]})).is_ok());
+        // In the part's own frame (100 short along X), over the boss or past the plate's side: off it.
+        for off in [[10.0, 5.0, 0.0], [110.0, 5.0, 9.5], [110.0, 20.0, 2.0]] {
+            let refused = h.run("body.print_face", json!({"body": "Plate", "point": off}));
+            assert!(matches!(&refused, Err(Failure::Command(_, why)) if why.contains("is on no face of `Plate`")), "{off:?}: {refused:?}");
+        }
+        // A cut leaves the box as it was; a feature the fake can't follow takes it away, and with
+        // it the check.
+        h.run("solid.extrude", json!({"sketch": plate, "distance": 50, "operation": "cut", "targets": ["Plate"], "name": "Plate cut"})).unwrap();
+        assert_eq!(h.extents.len(), 1);
+        h.run("solid.sweep", json!({"sketch": boss, "path_sketch": plate, "operation": "join", "targets": ["Plate"], "name": "Rib"})).unwrap();
+        assert!(h.extents.is_empty());
+        assert!(h.run("body.print_face", json!({"body": "Plate", "point": [10.0, 5.0, 0.0]})).is_ok());
     }
 
     #[test]
