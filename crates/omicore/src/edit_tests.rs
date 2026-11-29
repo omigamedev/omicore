@@ -13,7 +13,7 @@ use std::f64::consts::FRAC_PI_2;
 /// The test plugin, as the fake host sees it: its own commands, and Edit's.
 struct Toys;
 
-const TOY_COMMANDS: [&str; 20] = [
+const TOY_COMMANDS: [&str; 21] = [
     "body.print_face",
     "body.print_faces",
     "browser.visibility",
@@ -25,6 +25,7 @@ const TOY_COMMANDS: [&str; 20] = [
     "inspect.measure",
     "joint.as_built",
     "joint.gear",
+    "joint.motion_link",
     "occurrence.copy",
     "occurrence.move",
     "plugin.preview",
@@ -60,6 +61,7 @@ fn forms() -> Vec<Entry> {
                 int("copies", "More placements", 0, 0, 8).help("c"),
                 flag("mate", "A mate beside it", false).help("m"),
                 flag("joints", "Joints", true).help("j"),
+                flag("linked", "The mate follows by a ratio, not geared", false).help("l"),
                 choice("plane", "Plane", "XY", &[opt("XY", "XY"), opt("XZ", "XZ")]).help("p"),
                 choice("edge", "Edge", "square", &[opt("square", "Square"), opt("round", "Round")]).help("e"),
                 num("radius", "Corner radius (mm)", 2.0, 0.5, 10.0).help("r").when(When::Is("edge", "round")),
@@ -120,7 +122,11 @@ fn plate(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         if p.flag("joints") {
             run.turns(a);
             run.turns(b);
-            run.geared(a, b, 1.0, 2.0, false, false);
+            if p.flag("linked") {
+                run.linked(a, b, 0.5);
+            } else {
+                run.geared(a, b, 1.0, 2.0, false, false);
+            }
         }
     }
     let mut out = json!({"body": made});
@@ -384,6 +390,29 @@ fn joints_are_made_again_turned_as_far_as_they_were_and_recorded_by_their_names(
     h.forget_calls();
     go(&mut h, "plate", json!({"width": 70, "op": "1"}));
     assert_eq!(h.args("joint.delete"), [&json!({"joint": new[0]}), &json!({"joint": new[1]})]);
+}
+
+#[test]
+fn a_motion_link_is_made_again_between_the_joints_made_again() {
+    let mut h = Fake::default();
+    go(&mut h, "plate", json!({"mate": true, "linked": true}));
+    assert_eq!(h.links.len(), 1);
+    // The user turned the plate; the mate follows it, half as far.
+    h.joints[0].value = 20.0;
+    h.joints[1].value = 10.0;
+    let driver = h.joints[0].id;
+    h.forget_calls();
+    go(&mut h, "plate", json!({"width": 60, "op": "1"}));
+    let ids: Vec<u64> = h.joints.iter().map(|j| j.id).collect();
+    let link = h.args("joint.motion_link");
+    assert_eq!(link.len(), 1);
+    assert_eq!((link[0]["a"].clone(), link[0]["b"].clone(), link[0]["ratio"].clone()), (json!(h.joints[0].name), json!(h.joints[1].name), json!(0.5)));
+    assert_eq!(h.links, [(ids[0], ids[1])]);
+    // The joints are made before the link, and only the driving one is turned again.
+    let names = h.names();
+    let at = |c: &str| names.iter().position(|n| *n == c).unwrap();
+    assert!(at("joint.as_built") < at("joint.motion_link"));
+    assert_eq!(h.args("joint.drive"), [&json!({"joint": driver, "value": 0}), &json!({"joint": ids[0], "value": 20.0})]);
 }
 
 #[test]

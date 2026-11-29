@@ -2224,7 +2224,7 @@ impl Host for Editor<'_> {
                 }
                 Ok(json!({"body": body}))
             }
-            "joint.as_built" | "joint.gear" | "joint.rack_pinion" => {
+            "joint.as_built" | "joint.gear" | "joint.rack_pinion" | "joint.motion_link" => {
                 // A joint holds its parts where they are: every part goes to its place first.
                 self.place_the_rest()?;
                 // Its frame, a point and the axis it turns about or slides along, is given where
