@@ -291,7 +291,10 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
                 (Rolling { pitch, radius: rb, ridge: 0.0, centre, count: 0, gap }, width)
             };
             let across = 2.0 * (rolling.radius + rolling.ridge) + gap.max(0.5);
-            let fit = ((2.0 * PI * rolling.pitch) / across).floor() as u32;
+            // Neighbours' centres are 2 × pitch × sin(π / n) apart, less than the arc between them:
+            // as many fit as leave each element's span and the gap across that chord.
+            let chord = |n: u32| 2.0 * rolling.pitch * (PI / f64::from(n)).sin();
+            let fit = (3..1000).take_while(|&n| chord(n) >= across).last().unwrap_or(0);
             if fit < 3 {
                 return Err(Failure::Input("outside", format!("is {od} mm; fewer than three rolling elements fit")));
             }
@@ -757,5 +760,33 @@ mod tests {
         assert_eq!(field(json!({"gap": 0.1})), "gap");
         assert_eq!(field(json!({"kind": "thrust", "outside": 7})), "outside");
         assert_eq!(field(json!({"bore_shape": "d", "bore_flat": 1})), "bore_flat");
+    }
+
+    #[test]
+    fn neighbouring_elements_keep_their_span_and_the_gap_across_the_chord() {
+        // Neighbours' centres are 2 × pitch × sin(π / n) apart, less than the arc between them:
+        // as many as fit leave each element's span and the gap across that chord, and one more
+        // would not. A 2 mm shaft in a 40 mm roller bearing takes three rollers, not four.
+        let mut seen = 0;
+        for kind in ["roller", "ball"] {
+            for bore in [2.0, 3.0, 6.0, 10.0, 20.0] {
+                for od in (0..=71).map(|k| 8.0 + 2.0 * f64::from(k)) {
+                    let Ok(p) = plan_of(json!({"kind": kind, "bore": bore, "outside": od})) else { continue };
+                    let r = p.rolling.unwrap();
+                    let gap = if r.ridge > 0.0 { r.gap / SQRT_2 } else { r.gap };
+                    let across = 2.0 * (r.radius + r.ridge) + gap.max(0.5);
+                    let chord = |n: u32| 2.0 * r.pitch * (PI / f64::from(n)).sin();
+                    assert!(chord(r.count) >= across - 1e-9, "{kind} {bore} x {od}: {} elements {:.3} apart, {across:.3} across", r.count, chord(r.count));
+                    if r.count < 32 {
+                        assert!(chord(r.count + 1) < across, "{kind} {bore} x {od}: {} fit", r.count + 1);
+                    }
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 200, "{seen}");
+        let edge = plan_of(json!({"bore": 2, "outside": 40})).unwrap();
+        assert_eq!(edge.rolling.unwrap().count, 3);
+        assert!(matches!(plan_of(json!({"bore": 2, "outside": 40, "rollers": 4})), Err(Failure::Input("rollers", _))));
     }
 }

@@ -1,0 +1,17 @@
+{
+  "entry": "bearing",
+  "description": "A 2 mm shaft in a 40 mm roller bearing: three rollers, as many as leave their span and the gap across the chord between neighbours",
+  "params": {
+    "bore": 2,
+    "outside": 40
+  },
+  "expect": {
+    "model": {
+      "body_count": 5,
+      "total": {
+        "volume_mm3": 4935.309
+      }
+    },
+    "tolerance": 0.001
+  }
+}

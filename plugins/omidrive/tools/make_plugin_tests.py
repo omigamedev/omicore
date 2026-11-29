@@ -56,6 +56,7 @@ cases = [
     ("coupling-refused", "coupling", "A cross pin too thick for its ball is refused", {"kind": "dogbone", "pin": 5}, None, None, "invalid_input"),
     ("bearing", "bearing", "Defaults: a 6 x 22 x 7 roller bearing printed in place, nine rollers held by a ridge in the races' grooves", {}, None, faces("Roller bearing 6x22x7", "Roller bearing inner race 6x22x7", "Roller 6x22x7"), None, True),
     ("bearing-ball", "bearing", "A ball bearing printed in place, the balls on their 45 degree flats in V grooves", {"kind": "ball"}, None, None, None),
+    ("bearing-small-bore", "bearing", "A 2 mm shaft in a 40 mm roller bearing: three rollers, as many as leave their span and the gap across the chord between neighbours", {"bore": 2, "outside": 40}, None, None, None),
     ("bearing-pillow", "bearing", "A printed roller bearing in a pillow block on the Omi grid, printed on its side", {"housing": "pillow"}, None, None, None),
     ("bearing-bushing", "bearing", "A plain bushing in a pillow block on the toy grid", {"kind": "bushing", "housing": "pillow", "grid": "toy"}, None, None, None),
     ("bearing-thrust", "bearing", "A thrust washer", {"kind": "thrust"}, None, None, None),

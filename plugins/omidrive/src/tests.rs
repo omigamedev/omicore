@@ -442,7 +442,7 @@ fn the_largest_inputs_stay_within_a_runs_host_calls() {
         ("ujoint", json!({"kind": "double", "pins": "steel", "fix": "cross_pin", "angle": 40})),
         ("coupling", json!({"kind": "clamp"})),
         ("coupling", json!({"kind": "jaw", "jaws": "4"})),
-        ("bearing", json!({"rollers": 0, "housing": "pillow", "outside": 150, "bore": 6})),
+        ("bearing", json!({"rollers": 0, "housing": "pillow", "outside": 80, "bore": 60})),
         ("bearing", json!({"kind": "ball", "outside": 150, "housing": "flange", "bolts": "4"})),
     ] {
         let mut h = Fake::default();
