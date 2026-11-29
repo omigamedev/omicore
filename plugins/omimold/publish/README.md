@@ -13,7 +13,7 @@ in the Plugins menu:
 | `ring-mold` | **Ring mold for tires**: a core, a base and a lid, or a ring of two to four sectors, round a tire you pick or one drawn from its sizes |
 | `mold-check` | **Mold check**: reads a part against its pull and its casting material, and ranks what would stop it filling or coming out: undercuts, draft, air traps, thin and thick sections, the mold's walls, support, and the material pairing |
 
-![A two-part mold for an RC steering arm, opened: the keys and the sprue in the bottom, the sockets in the top](images/omimold-landscape.png)
+![A two-part mold for an RC steering arm, opened: the cone keys, the sprue and the runner in the bottom half, the pour cup, vent and screw counterbores in the top](images/omimold-landscape.png)
 
 Everything OmiMold makes is ordinary SolidCraft modelling: each piece is a block, cut by a copy of
 the part grown by the material's shrinkage, then sketches cut or joined to it (keys, sockets,
@@ -55,6 +55,8 @@ much to pour and mix, the pairing of the casting with the mold's plastic, and sa
 **Placement**: the pieces assembled round the part as they are cast, opened apart along the pull
 with the part between them, or laid out as they print.
 
+![The two halves laid out to print, parting faces up: the sockets and the cavity in the top, the keys, the runner and the sprue in the bottom](images/two-part-mold.png)
+
 ### Pull and parting
 
 The **pull** is the way the halves come off the casting: the top pulls one way, the bottom the
@@ -80,6 +82,8 @@ Keys on the bottom's parting face seat in sockets in the top's, so the pieces go
 - **Hemispheres**: half balls and cups.
 - **A rim round the cavity**: a ridge all round it and a groove in the top, which lines the halves
   up and seals the seam. Two pieces only.
+
+![Four pieces laid out to print, hemisphere keys on the parting faces and across the splits](images/four-part-mold.png)
 
 **Keys** sets how many (3 to 8, 4 by default), spaced unevenly round the cavity so the mold closes
 one way only; **Key size** their diameter (6 mm). A split half gets keys across its split too. A
@@ -181,6 +185,8 @@ master and the posts) and what to mix:
   pour, with pits that become the keys, and pour rods up from the master's high points. Then the
   block comes out and the second half is poured against the first.
 
+![A two-part mold box, its walls set aside: the floor, the parting block holding the master's shoulders, its key pits, and the pour rod up from its head](images/mold-box.png)
+
 **Silicone over the top**, **round the sides** and **under the master** are 13 mm each, Smooth-On's
 ½ in, and 10 mm at least: thinner walls bulge when the mold is filled. The walls are a printed
 frame standing in a groove of a printed floor, with the printer's sliding fit between them.
@@ -190,6 +196,8 @@ frame standing in a groove of a printed floor, with the printer's sliding fit be
 **Walls: Laser-cut sheet** makes five plates (the floor and four walls) joined by finger joints,
 laid out flat for OmiLaser to cut, from 3 mm plywood or MDF: **Wall** is the sheet's thickness (2 mm
 at least), **Finger pairs a joint** how many fingers and slots join each pair of plates.
+
+![The plates of a one-part box laid flat for a laser, the master on the floor](images/mold-box-laser.png)
 
 ## Tire ring molds
 
@@ -210,6 +218,10 @@ base and the lid centre the core; cone keys line the base, the lid and the secto
 printer's snug fit in their sockets. The lid has a pour gate (8 mm) with a cup, and a ring of vents
 (8 of 1.5 mm) over the tire's top. The cast tire is solid: whatever the picked tire has inside (an
 insert's hollow) the casting fills.
+
+![A ring mold opened: the base with its keys round the cast tire, the lid with its pour cup and vents, and the core lifted](images/ring-mold.png)
+
+![The tread in three sectors drawn outwards](images/ring-mold-sectors.png)
 
 Every piece prints without support: the base as it lies and the lid turned over, each a bowl; the
 sectors standing on their feet, the tread on their walls; the core on its end.

@@ -4,7 +4,7 @@ tire. Every printed piece prints without supports, parting face up. A fourth com
 against the mold it will be cast in. They sit behind one button in the Model tab's Plugins group:
 **Mold**.
 
-![A two-part mold for an RC steering arm, opened, with its keys and sprue](images/omimold-landscape.png)
+![A two-part mold for an RC steering arm, opened: its keys, sprue and runner](images/omimold-landscape.png)
 
 ## Two-part molds
 
@@ -30,7 +30,7 @@ A printed frame and floor, or five finger-jointed plates for a laser, round a pr
 faced, cut open along a zigzag, or two-part with keys and pour rods. The reply gives the silicone's
 volume, the box less the master, and what to mix.
 
-![A mold box round a master](images/mold-box.png)
+![A two-part mold box, its walls set aside from the parting block and the master](images/mold-box.png)
 
 ## Tire ring molds
 
