@@ -105,6 +105,10 @@ impl Frame {
 /// A face counts as square to the pull within this, degrees: neither an undercut nor drafted.
 pub const SQUARE: f64 = 0.5;
 
+/// The least gap between the mesh's corner levels a parting goes in the middle of, mm: a face at
+/// a level stays half of it clear of the parting, a few layers of the mould.
+pub const PARTING_GAP: f64 = 1.0;
+
 /// Where a two-part mould parts, square to its pull, and what it leaves.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Parting {
@@ -199,15 +203,20 @@ pub fn best_parting(m: &Mesh, w: V3, inset: f64) -> Option<Parting> {
     }
     let (x0, x1) = best?;
     let mut h = (x0 + x1) / 2.0;
-    // Off the corners' levels: the middle of the widest gap between them within the stretch.
+    // Off the corners' levels: the middle of the gap between them nearest the stretch's middle, of
+    // the gaps at least PARTING_GAP wide, so that a face at a level stays clear of the parting and
+    // the parting stays near the middle; or of the widest gap, when none is that wide.
     let mut levels: Vec<f64> = m.positions.iter().map(|&p| dot(p, w)).filter(|l| *l > x0 && *l < x1).collect();
     levels.sort_by(f64::total_cmp);
     if levels.iter().any(|l| (l - h).abs() < 0.05) {
         let mut edges = vec![x0];
         edges.extend(levels);
         edges.push(x1);
-        if let Some(gap) = edges.windows(2).max_by(|p, q| (p[1] - p[0]).total_cmp(&(q[1] - q[0]))) {
-            h = (gap[0] + gap[1]) / 2.0;
+        let gaps: Vec<(f64, f64)> = edges.windows(2).map(|p| (p[0], p[1])).collect();
+        let off = |g: &&(f64, f64)| ((g.0 + g.1) / 2.0 - h).abs();
+        let wide = gaps.iter().filter(|g| g.1 - g.0 >= PARTING_GAP).min_by(|p, q| off(p).total_cmp(&off(q)));
+        if let Some(gap) = wide.or_else(|| gaps.iter().max_by(|p, q| (p.1 - p.0).total_cmp(&(q.1 - q.0)))) {
+            h = (gap.0 + gap.1) / 2.0;
         }
     }
     let h = (h * 1000.0).round() / 1000.0;
@@ -559,6 +568,26 @@ mod tests {
         assert_eq!(p.h, 5.0);
         // Too thin to part with 5 mm at each end.
         assert!(best_parting(&cube([0.0; 3], [20.0, 20.0, 8.0]), [0.0, 0.0, 1.0], 5.0).is_none());
+        // A box 10 tall whose walls the mesher cut in rows at 2 and 5, as a wall meeting another
+        // part's top is: half way lies on a row, so the parting goes in the middle of the gap
+        // nearest it, between 2 and 5, rather than in the widest gap, near the top.
+        let levels = [0.0, 2.0, 5.0, 10.0];
+        let corners = [[0.0, 0.0], [20.0, 0.0], [20.0, 20.0], [0.0, 20.0]];
+        let mut m = Mesh { positions: Vec::new(), triangles: Vec::new() };
+        for z in levels {
+            m.positions.extend(corners.iter().map(|c| [c[0], c[1], z]));
+        }
+        let at = |level: usize, corner: usize| level * 4 + corner % 4;
+        for level in 0..3 {
+            for c in 0..4 {
+                let (a, b, cc, d) = (at(level, c), at(level, c + 1), at(level + 1, c + 1), at(level + 1, c));
+                m.triangles.extend([[a, b, cc], [a, cc, d]]);
+            }
+        }
+        m.triangles.extend([[0, 2, 1], [0, 3, 2], [12, 13, 14], [12, 14, 15]]);
+        assert!(m.volume() > 3999.0, "{}", m.volume());
+        let p = best_parting(&m, [0.0, 0.0, 1.0], 0.5).unwrap();
+        assert_eq!(p.h, 3.5, "{p:?}");
     }
 
     #[test]
