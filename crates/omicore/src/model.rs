@@ -123,12 +123,14 @@ pub struct Part {
 /// How a part moves, for its joint.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Motion {
-    /// Turns about its own Z axis.
+    /// Turns about its own Z axis, or about the joint's axis.
     Turn,
     /// Slides along its own X axis.
     Slide,
     /// Held where it is.
     Fixed,
+    /// Turns every way about the joint's point: a ball joint.
+    Ball,
 }
 
 #[derive(Clone, Debug)]
@@ -137,6 +139,11 @@ struct Joint {
     motion: Motion,
     /// The part it is joined to; none: the design itself.
     on: Option<usize>,
+    /// The joint's point and axis in the set's frame, as parts are placed in it (a ball's axis is
+    /// not used); none: the part's own origin and axes.
+    at: Option<(V3, V3)>,
+    /// The least and the most a turning or sliding joint goes, in degrees or mm.
+    limits: Option<(f64, f64)>,
 }
 
 /// A coupling of two joints.
@@ -332,27 +339,47 @@ impl<'h> Run<'h> {
 
     /// Part `part` turns about its axis.
     pub fn turns(&mut self, part: usize) {
-        self.joints.push(Joint { part, motion: Motion::Turn, on: None });
+        self.joints.push(Joint { part, motion: Motion::Turn, on: None, at: None, limits: None });
     }
 
     /// Part `part` turns about its axis on part `on`, which carries it: a planet on its carrier.
     pub fn turns_on(&mut self, part: usize, on: usize) {
-        self.joints.push(Joint { part, motion: Motion::Turn, on: Some(on) });
+        self.joints.push(Joint { part, motion: Motion::Turn, on: Some(on), at: None, limits: None });
+    }
+
+    /// Part `part` turns about the axis through `point` along `axis`, given in the set's frame
+    /// where the parts are placed (an arm on its hinge pin, a knuckle on its kingpin), on part
+    /// `on`, or on the design itself. `limits` keeps its turn between the two angles (degrees),
+    /// from where it is built.
+    pub fn turns_about(&mut self, part: usize, on: Option<usize>, point: V3, axis: V3, limits: Option<(f64, f64)>) {
+        self.joints.push(Joint { part, motion: Motion::Turn, on, at: Some((point, axis)), limits });
+    }
+
+    /// Part `part` turns every way about `point`, given in the set's frame: a ball in its cup, on
+    /// part `on` or on the design itself.
+    pub fn ball(&mut self, part: usize, on: Option<usize>, point: V3) {
+        self.joints.push(Joint { part, motion: Motion::Ball, on, at: Some((point, [0.0, 0.0, 1.0])), limits: None });
     }
 
     /// Part `part` slides along its own X.
     pub fn slides(&mut self, part: usize) {
-        self.joints.push(Joint { part, motion: Motion::Slide, on: None });
+        self.joints.push(Joint { part, motion: Motion::Slide, on: None, at: None, limits: None });
+    }
+
+    /// Part `part` slides along its own X on part `on`, or on the design itself, between `limits`
+    /// (mm from where it is built).
+    pub fn slides_on(&mut self, part: usize, on: Option<usize>, limits: Option<(f64, f64)>) {
+        self.joints.push(Joint { part, motion: Motion::Slide, on, at: None, limits });
     }
 
     /// Part `part` stays where it is: a housing.
     pub fn fixed(&mut self, part: usize) {
-        self.joints.push(Joint { part, motion: Motion::Fixed, on: None });
+        self.joints.push(Joint { part, motion: Motion::Fixed, on: None, at: None, limits: None });
     }
 
     /// Part `part` is held where it is on part `on`, and goes where `on` goes: a tire on its rim.
     pub fn fixed_on(&mut self, part: usize, on: usize) {
-        self.joints.push(Joint { part, motion: Motion::Fixed, on: Some(on) });
+        self.joints.push(Joint { part, motion: Motion::Fixed, on: Some(on), at: None, limits: None });
     }
 
     /// Parts `a` and `b`, both turning, are geared: `b` turns `ra / rb` as far as `a`.
@@ -383,6 +410,8 @@ impl<'h> Run<'h> {
             }
         }
         let mut names: Vec<Option<String>> = vec![None; self.parts.len()];
+        // Every joint made, with the part it moves.
+        let mut made: Vec<(usize, String)> = Vec::new();
         // Joints hold a part to the design itself, so they are made only for parts placed in it.
         if self.home == 0 {
             for joint in &self.joints {
@@ -391,17 +420,28 @@ impl<'h> Run<'h> {
                     Motion::Turn => ("revolute", "axis"),
                     Motion::Slide => ("slider", "slide"),
                     Motion::Fixed => ("rigid", "mount"),
+                    Motion::Ball => ("ball", "ball"),
                 };
                 let name = format!("{} {word}", part.name);
-                let name = if names.iter().flatten().any(|n| *n == name) { format!("{name} {}", joint.part + 1) } else { name };
+                let name = if made.iter().any(|(_, n)| *n == name) { format!("{name} {}", joint.part + 1) } else { name };
                 let held_to = joint.on.map_or(0, |i| self.parts[i].occurrence);
                 let mut args = json!({"type": kind, "a": held_to, "b": part.occurrence, "name": name, "quiet": true});
-                if joint.motion == Motion::Slide {
-                    // A slider runs along its frame's z: the rack's own X.
-                    let place = part.place.then(&self.frame);
-                    args["at"] = json!({"occurrence": part.occurrence, "point": place.at, "z": place.x});
+                let tidy = |v: V3| v.map(|x| if x.abs() < 1e-12 { 0.0 } else { (x * 1e9).round() / 1e9 });
+                match (joint.motion, joint.at) {
+                    (Motion::Ball, Some((point, _))) => args["at"] = json!({"occurrence": part.occurrence, "point": tidy(self.frame.point(point))}),
+                    (_, Some((point, axis))) => args["at"] = json!({"occurrence": part.occurrence, "point": tidy(self.frame.point(point)), "z": tidy(self.frame.direction(axis))}),
+                    (Motion::Slide, None) => {
+                        // A slider runs along its frame's z: the rack's own X.
+                        let place = part.place.then(&self.frame);
+                        args["at"] = json!({"occurrence": part.occurrence, "point": place.at, "z": place.x});
+                    }
+                    _ => {}
+                }
+                if let Some((least, most)) = joint.limits {
+                    args["limits"] = json!([[least, most]]);
                 }
                 self.host.run("joint.as_built", args)?;
+                made.push((joint.part, name.clone()));
                 names[joint.part] = Some(name);
             }
             for link in &self.links {
@@ -429,7 +469,9 @@ impl<'h> Run<'h> {
             }
         }
         out["components"] = json!(components);
-        let joints: Vec<&String> = names.iter().flatten().collect();
+        // In the parts' order, a part's joints in the order they were made.
+        made.sort_by_key(|(part, _)| *part);
+        let joints: Vec<&String> = made.iter().map(|(_, name)| name).collect();
         if !joints.is_empty() {
             out["joints"] = json!(joints);
             out["motion_note"] = json!("each gear turns on a revolute joint to the design; drive the first joint (Assemble > Drive Joints) and the others follow");
@@ -567,7 +609,7 @@ mod tests {
 
     impl crate::fake::Plugin for Builder {
         const COMMANDS: &'static [&'static str] =
-            &["body.print_face", "component.activate", "component.create", "component.list", "document.inspect", "joint.as_built", "occurrence.move", "solid.extrude", "timeline.add"];
+            &["body.print_face", "component.activate", "component.create", "component.list", "document.inspect", "joint.as_built", "occurrence.copy", "occurrence.move", "solid.extrude", "timeline.add"];
     }
 
     #[test]
@@ -603,6 +645,65 @@ mod tests {
         run.finish(&mut out).unwrap();
         let joint = h.args("joint.as_built")[0];
         assert_eq!((joint["type"].clone(), joint["a"].clone(), joint["b"].clone(), joint["name"].clone()), (json!("rigid"), json!(2), json!(4), json!("Tire mount")));
+    }
+
+    #[test]
+    fn joints_turn_about_a_given_axis_or_a_ball_and_keep_their_limits() {
+        use crate::fake::Fake;
+        let mut h = Fake::<Builder>::default();
+        let stems: Vec<String> = ["Mount", "Arm", "Upright"].iter().map(|s| s.to_string()).collect();
+        // On the XZ plane: the set's Y lies along the design's -Z, its Z along +Y.
+        let mut run = Run::start(&mut h, &stems, "XZ").unwrap();
+        let (mount, _) = run.part("Mount").unwrap();
+        let (arm, _) = run.part("Arm").unwrap();
+        let (upright, _) = run.part("Upright").unwrap();
+        run.fixed(mount);
+        // The arm swings about its hinge pin along the set's X, 10 up, between -20 and 30 degrees.
+        run.turns_about(arm, Some(mount), [0.0, 0.0, 10.0], [1.0, 0.0, 0.0], Some((-20.0, 30.0)));
+        // The upright turns every way about a ball 60 out along the set's Y.
+        run.ball(upright, Some(arm), [0.0, 60.0, 10.0]);
+        let mut out = json!({});
+        run.finish(&mut out).unwrap();
+        let joints = h.args("joint.as_built");
+        assert_eq!(joints.len(), 3);
+        assert_eq!(joints[1]["type"], json!("revolute"));
+        assert_eq!((joints[1]["a"].clone(), joints[1]["b"].clone()), (json!(2), json!(4)));
+        assert_eq!(joints[1]["at"], json!({"occurrence": 4, "point": [0.0, 10.0, 0.0], "z": [1.0, 0.0, 0.0]}));
+        assert_eq!(joints[1]["limits"], json!([[-20.0, 30.0]]));
+        assert_eq!(joints[2]["type"], json!("ball"));
+        assert_eq!(joints[2]["at"], json!({"occurrence": 6, "point": [0.0, 10.0, -60.0]}));
+        assert!(joints[2].get("limits").is_none() && joints[0].get("at").is_none());
+        assert_eq!(out["joints"], json!(["Mount mount", "Arm axis", "Upright ball"]));
+    }
+
+    #[test]
+    fn a_part_joined_twice_names_each_joint_and_lists_them_in_the_parts_order() {
+        use crate::fake::Fake;
+        let mut h = Fake::<Builder>::default();
+        let stems: Vec<String> = ["Link", "Stud"].iter().map(|s| s.to_string()).collect();
+        let mut run = Run::start(&mut h, &stems, "XY").unwrap();
+        let (stud, _) = run.part("Stud").unwrap();
+        let (link, _) = run.part("Link").unwrap();
+        let other = run.again(stud, Place::shift([50.0, 0.0, 0.0])).unwrap();
+        // The second stud's ball is made first, then the link on the first stud.
+        run.ball(other, Some(link), [50.0, 0.0, 0.0]);
+        run.fixed(stud);
+        run.ball(link, Some(stud), [0.0, 0.0, 0.0]);
+        let mut out = json!({});
+        run.finish(&mut out).unwrap();
+        let names: Vec<Value> = h.args("joint.as_built").iter().map(|a| a["name"].clone()).collect();
+        assert_eq!(names, [json!("Stud ball"), json!("Stud mount"), json!("Link ball")]);
+        assert_eq!(out["joints"], json!(["Stud mount", "Link ball", "Stud ball"]));
+        // Two joints of one name: the second takes its part's number.
+        let mut h = Fake::<Builder>::default();
+        let mut run = Run::start(&mut h, &stems, "XY").unwrap();
+        let (stud, _) = run.part("Stud").unwrap();
+        let other = run.again(stud, Place::shift([50.0, 0.0, 0.0])).unwrap();
+        run.ball(stud, None, [0.0; 3]);
+        run.ball(other, None, [50.0, 0.0, 0.0]);
+        run.finish(&mut json!({})).unwrap();
+        let names: Vec<Value> = h.args("joint.as_built").iter().map(|a| a["name"].clone()).collect();
+        assert_eq!(names, [json!("Stud ball"), json!("Stud ball 2")]);
     }
 
     #[test]
