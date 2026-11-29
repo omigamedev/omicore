@@ -21,8 +21,8 @@ Plugins group on the Model tab, and in the Plugins menu:
 
 ![A front axle: two knuckles on their A-arms, the bellcranks, drag link and tie rods](images/omichassis-landscape.png)
 
-Everything OmiChassis makes is ordinary SolidCraft modelling: sketches extruded and revolved,
-named after the part ("Rod end 6 snap M3 seat", "Knuckle left axle hole"). A run is a single undo
+Everything OmiChassis makes is ordinary SolidCraft modelling: sketches extruded, revolved and
+coiled, named after the part ("Rod end 6 snap M3 seat", "Knuckle left axle hole"). A run is a single undo
 step. The plugin needs no file, network or settings access. The pictures here are SolidCraft's own
 renders of what OmiChassis made.
 
@@ -34,11 +34,12 @@ targets: 0.51.0 is built for SolidCraft 0.51 and tested on 0.51.2.
 Download `omichassis-0.51.0.zip` from the
 [latest release](https://github.com/omigamedev/omichassis/releases/latest). In SolidCraft
 (desktop), open **Preferences > Plugins > Install plugin…** and pick it. The review lists the
-SolidCraft commands it may use (sketches, extrudes, revolves, cylinders, components, joints, the
-design's parameters and print faces); it asks for no file or network access.
+SolidCraft commands it may use (sketches, extrudes, revolves, coils, cylinders, components, joints
+and their links, the design's parameters and print faces); it asks for no file or network access.
 
 Sizes left at 0 come from the design's scale (`omi_scale`, 10 for 1/10 when there is none): a
-1/10 car's ball is 6 mm, its arms 70 and 55 mm, its wheelbase 260 and its kingpins 160 mm apart.
+1/10 car's ball is 6 mm, its arms 70 and 55 mm, its shocks 95 mm, its grid 10 mm, its wheelbase
+260 and its kingpins 160 mm apart.
 
 ## Ball joints, rod ends and links
 
@@ -153,7 +154,7 @@ The **wheel's diameter** (85 at 1/10) places the knuckle's balls and the scrub r
 
 ## Shock absorbers
 
-![Shocks laid out: a friction shock with its printed spring, an oil shock on a steel rod, and the parts of one](images/shocks.png)
+![Three shocks: an air shock with ball cups on a bought spring, an oil shock on a steel rod, and a friction shock compressed on its printed spring, the spring to print beside it](images/shocks.png)
 
 A coil-over shock: a printed **body** with a 90° thread on its top, a **cap** screwed onto it
 carrying the upper end, a **collar** on the same thread that the spring bears against, a **piston**
@@ -175,7 +176,7 @@ slide on it through the stroke. A printed part cannot bend, so the spring fitted
 reference made of its coils, each sliding its share of the travel on a motion link: drive the lower
 end's slide and the spring closes up. The spring to print stands beside the shock.
 
-![A shock compressing on a lower arm](images/shock-motion.gif)
+![A shock compressing through its stroke, its spring closing up](images/shock-motion.gif)
 
 ### Dampers, shafts and seals
 
@@ -262,7 +263,7 @@ the lock; more than 60° is refused (servos turn about 45°).
 
 ## Blocks on the grid
 
-![A frame of beams, a plate, corners, tees and cube connectors, pinned together on the grid](images/grid-frame.png)
+![A frame on the grid: rails and cross beams on a plate, a tee, two cube connectors and two pins](images/grid-frame.png)
 
 The **Frame** button makes the parts of the building-block grid, which every Omi mount, holder and
 bracket shares, so anything pins or screws to anything and can be moved later:
@@ -324,7 +325,7 @@ as the blocks:
 | **Body post** | A 6 mm post 60 mm tall (1/10) on a base of two holes, a 45° foot, and holes across it every 5 mm for the body's clips |
 | **Shock tower** | A plate 50 mm tall (1/10) on a foot of holes, 3 rows of M3 pilots along its top for the shocks' eyes or ball studs, a gusset at each end. It grows to hold the rows you ask for |
 | **Servo mount** | A base and two posts under a standard or micro servo's ears, the case between them with the loose fit, pilots for the servo's own screws; the base's holes in rows either side of the case |
-| **Steering post** | The steering's own bellcrank post: an 8 mm boss with an M3 pilot on a base of the grid's holes |
+| **Steering post** | The steering's own bellcrank post: a boss 8 mm tall with an M3 pilot, on a base of the grid's holes |
 | **Bumper** | A flat bar with round ends, two holes on its middle, 6 mm thick: print it in TPU |
 
 The **holes** are the grid's (for its pins), clearance holes for an M2 to M4 **screw** and its nut,

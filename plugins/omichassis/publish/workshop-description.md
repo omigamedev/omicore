@@ -1,8 +1,10 @@
-OmiChassis makes the corners of an RC model to 3D print: ball joints and links, suspension arms,
-steering knuckles for OmiWheels' hubs, and steering linkages solved for the Ackermann you ask for.
-Each part is a component, sized for your printer, that prints without supports on its marked face,
-and the parts that move are joined, so driving the servo saver steers both wheels. Its commands sit
-behind one button in the Model tab's Plugins group: **Corners**.
+OmiChassis makes the corners and the frame of an RC model to 3D print: ball joints and links,
+suspension arms, steering knuckles for OmiWheels' hubs, coil-over shocks with printed springs,
+steering linkages solved for the Ackermann you ask for, and the grid's blocks and brackets that hold
+it all together. Each part is a component, sized for your printer, that prints without supports on
+its marked face, and the parts that move are joined, so driving the servo saver steers both wheels
+and a shock's spring closes up as it compresses. Its commands sit behind two buttons in the Model
+tab's Plugins group: **Corners** and **Frame**.
 
 ![A front axle: two knuckles on their A-arms, the bellcranks, drag link and tie rods](images/omichassis-landscape.png)
 
@@ -48,6 +50,30 @@ behind one button in the Model tab's Plugins group: **Corners**.
   the servo's spline (15T to 25T, with a calibration value) or its own horn.
 - The tie rods are the ball joint's links, and **both knuckles** can come with it, mirrored, with
   the solved arms.
+
+![Three shocks: air, oil and friction-damped, one compressed on its printed spring](images/shocks.png)
+
+## Shocks
+
+- A **coil-over** whose body, cap and collar print on a **90° thread**: no supports, and the collar
+  sets the preload. 95 mm eye to eye at 1/10, the stroke about 0.31 of the length.
+- Damped by an **O-ring's friction**, by **oil** through holes in the piston on a steel rod, by
+  **sealed air**, or not at all.
+- An **eye** for a tower's M3 screw or a **ball cup** for an arm's ball stud at each end.
+- A **printed spring** of diamond-section wire, on its own or round the body, or a **bought** one.
+  The reply gives its **rate** worked out from the plastic, the wire and the coils, the travel, the
+  installed lengths and, from a corner's mass, the **wheel rate** and the **ride frequency**.
+
+![Brackets: an angle bracket, a shock tower, a servo mount with its servo, a channel, a gusset plate and a tube clamp](images/brackets.png)
+
+## Blocks and brackets
+
+- **Grid blocks** on the Omi grid (10 mm at 1/10, following the scale) or the 8 mm **toy grid**:
+  beams straight or bent, corners, tees, plates, cube connectors, friction and snap pins, cross and
+  hex axles that print lying on a flat, and spacers.
+- **Brackets** on the same grid: angle brackets with 45° gussets, U channels, gusset plates, tube
+  clamps, body posts, **shock towers** with the arms' M3 pilots, **servo mounts**, the steering's
+  bellcrank post and **TPU bumpers**. Their holes are the grid's, a screw's, its pilots, or your own.
 
 ## Made for printing
 
