@@ -10,7 +10,8 @@
 # Needs: rustup target add wasm32-unknown-unknown; cargo install wasm-tools; Python 3.
 # With solidcraft-cli on the PATH (or SOLIDCRAFT_CLI set to it), it also checks the package as
 # Install does; --test then runs the plugin's plugin-tests/ through the real host too.
-# Everything else it writes goes under target/omi/<id>/, so the repository stays as it was.
+# Everything else it writes goes under target/omi/<id>/, so the repository stays as it was: the
+# package and a copy of the zip, the one tools/plugin_tests.py and tools/shots.py install.
 set -euo pipefail
 CALLER="$PWD"
 cd "$(dirname "$0")"
@@ -44,9 +45,12 @@ done
 # The package as Install unpacks it: the manifest, the component, the licences, the icons and the
 # pictures.
 STAGE="target/omi/$PLUGIN/package"
-# Only the package: tools/shots.py keeps its designs, its scratch plugins folder and the images in
-# target/omi/<id>/ too, and a build during a render must not pull them away.
+# Only the package, and the copy of its zip kept beside it, which tools/plugin_tests.py and
+# tools/shots.py install whatever --out is: gone first, so a build that fails leaves them nothing
+# old to use. tools/shots.py keeps its designs and images in target/omi/<id>/ too, and a build
+# during a render must not pull them away.
 rm -rf "$STAGE"
+rm -f "target/omi/$PLUGIN"/*.zip
 mkdir -p "$STAGE/icons"
 
 # The manifest is written from the entries' declarations (omicore's schema, the plugin's entries).
@@ -93,8 +97,8 @@ for path in sorted(named):
     shutil.copyfile(source, stage / path)
 PY
 
-rm -f "$OUT/$ID"-*.zip
-"$PY" - "$STAGE" "$OUT/$ZIP" "$ID-$VERSION" <<'PY'
+BUILT="target/omi/$PLUGIN/$ZIP"
+"$PY" - "$STAGE" "$BUILT" "$ID-$VERSION" <<'PY'
 import sys, zipfile
 from pathlib import Path
 stage, zip_path, top = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
@@ -102,6 +106,10 @@ with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
     for f in sorted(p for p in stage.rglob("*") if p.is_file()):
         z.write(f, f"{top}/{f.relative_to(stage).as_posix()}")
 PY
+if [ ! "$OUT/$ZIP" -ef "$BUILT" ]; then
+    rm -f "$OUT/$ID"-*.zip
+    cp "$BUILT" "$OUT/$ZIP"
+fi
 echo "built $OUT/$ZIP"
 
 CLI="${SOLIDCRAFT_CLI:-$(command -v solidcraft-cli || true)}"

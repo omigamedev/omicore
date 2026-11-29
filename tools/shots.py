@@ -4,8 +4,9 @@ Workshop listing and the animations of its README. Every picture shows what the 
 
 usage: python tools/shots.py <plugin id> [shot ...] [--kind snapshot|render] [--samples N]
 
-It installs <id>-<version>.zip (./build.sh --plugin <id> writes it; the version is the one in
-plugins/<id>/Cargo.toml) into a scratch plugins folder, never SolidCraft's own, and for each shot:
+It installs the package ./build.sh --plugin <id> made last (target/omi/<id>/<id>-<version>.zip, of
+the version in plugins/<id>/Cargo.toml: an older build's is refused) into a scratch plugins folder,
+never SolidCraft's own, and for each shot:
 runs the plugin's entries in a headless design (`solidcraft-cli run --plugins-dir`), colours the
 parts, frames them and saves the design; then pictures the saved design with `solidcraft-cli
 snapshot` or `render`, or turns a joint with `motion.export_animation`. It writes
@@ -62,12 +63,13 @@ import fnmatch
 import json
 import math
 import os
-import re
 import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+import built
 
 ROOT = Path(__file__).resolve().parent.parent
 CLI = os.environ.get("SOLIDCRAFT_CLI") or shutil.which("solidcraft-cli") or r"C:\Program Files\SolidCraft\solidcraft-cli.exe"
@@ -105,10 +107,10 @@ class Session:
     """A scratch plugins folder with the plugin installed, and the folder the designs go in."""
 
     def __init__(self, plugin: str, work: Path):
-        version = cargo_version(ROOT / "plugins" / plugin / "Cargo.toml")
-        package = ROOT / f"{plugin}-{version}.zip"
-        if not package.exists():
-            raise Failed(f"{package.name} is not built: run ./build.sh --plugin {plugin} first")
+        try:
+            package = built.package(plugin)
+        except built.NotBuilt as e:
+            raise Failed(str(e)) from None
         self.work = work
         self.plugins = work / "plugins"
         shutil.rmtree(self.plugins, ignore_errors=True)
@@ -141,13 +143,6 @@ class Session:
         done = subprocess.run([CLI, *map(str, args)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if done.returncode:
             raise Failed((done.stderr or done.stdout).strip()[-1500:])
-
-
-def cargo_version(cargo_toml: Path) -> str:
-    found = re.search(r'^version\s*=\s*"([^"]+)"', cargo_toml.read_text(encoding="utf-8"), re.M)
-    if not found:
-        raise Failed(f"{cargo_toml} has no version")
-    return found.group(1)
 
 
 def build(session: Session, shot: dict, design: Path) -> dict:

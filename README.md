@@ -84,7 +84,9 @@ build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 <id>-manifest`), runs the tests of omicore and the plugin, builds the component, and zips the
 package: the manifest, the component, the licence, `THIRD-PARTY-LICENSES.txt`, the plugin's
 `icons/*.svg` and its `pictures/`, when it has any. Everything but the zip goes under
-`target/omi/<id>/`. When it finds `solidcraft-cli` (on the `PATH`, or named by `SOLIDCRAFT_CLI`;
+`target/omi/<id>/`, with a copy of the zip: the package `tools/plugin_tests.py` and
+`tools/shots.py` install, whatever `--out` was, and only when its version is the crate's. When it
+finds `solidcraft-cli` (on the `PATH`, or named by `SOLIDCRAFT_CLI`;
 Windows installs it in `C:\Program Files\SolidCraft`), it checks the package as Install does.
 SolidCraft reads at most 64 KiB of manifest and 32 entries; a unit test fails past either. The
 manifest defines a field that several entries ask for once, under `$defs`, and each entry writes

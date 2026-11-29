@@ -7,7 +7,7 @@ hands them to PluginTests.write:
     sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
     from plugin_tests import PluginTests, cmd
 
-    tests = PluginTests("omiprint")  # the zip ./build.sh --plugin omiprint made, installed
+    tests = PluginTests("omiprint")  # the package ./build.sh --plugin omiprint made, installed
     designs = {"two-parts.sc": [tests.entry("split", {}), cmd("occurrence.move", ...)]}
     cases = [
         ("printer", "printer", "Defaults: a P2S with a 0.4 mm nozzle", {}),
@@ -26,7 +26,9 @@ when SolidCraft laid any other, and from then on a face SolidCraft refuses (the 
 the reply warns) fails the case.
 
 Every run is a headless `solidcraft-cli run` with a scratch plugins folder (--plugins-dir) made for
-these tests and removed after them: the plugins the user installed are never used or changed.
+these tests and removed after them: the plugins the user installed are never used or changed. The
+plugin installed there is the package ./build.sh made last (tools/built.py), of the version its
+crate has: a package an older build left is refused.
 
 Needs Python 3.8, and solidcraft-cli on the PATH or named by SOLIDCRAFT_CLI."""
 import atexit
@@ -36,10 +38,13 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent  # the workspace, where ./build.sh writes the zips
+import built
+
+ROOT = Path(__file__).resolve().parent.parent  # the workspace
 CLI = os.environ.get("SOLIDCRAFT_CLI") or shutil.which("solidcraft-cli") or r"C:\Program Files\SolidCraft\solidcraft-cli.exe"
 
 # A case: its file name (without .json), the entry, what it shows, the entry's inputs, the design it
@@ -57,14 +62,6 @@ class Failed(Exception):
 def cmd(command_id, params_=None, /, **params):
     """A step of a script: the command and its parameters, given as a dict or as keywords."""
     return {"command": command_id, "params": params_ if params_ is not None else params}
-
-
-def built_zip(plugin_id):
-    """The zip `./build.sh --plugin <plugin_id>` made: <id>-<version>.zip in the workspace, its
-    version read from the package the build staged."""
-    staged = ROOT / "target" / "omi" / plugin_id / "package" / "plugin.json"
-    version = json.loads(staged.read_text(encoding="utf-8"))["version"]
-    return ROOT / f"{plugin_id}-{version}.zip"
 
 
 def sig7(x):
@@ -110,19 +107,25 @@ def model(measured, boxes=False):
 
 
 class PluginTests:
-    """A built plugin, installed in a scratch plugins folder of its own (the zip ./build.sh made,
-    unless `zip_path` names another), and the folder its cases are written to (default:
+    """A built plugin, installed in a scratch plugins folder of its own (the package ./build.sh
+    made last, unless `zip_path` names another), and the folder its cases are written to (default:
     plugins/<id>/plugin-tests). close() removes the scratch folder; write() closes when it is done,
-    and so does the end of the script."""
+    and so does the end of the script. Exits, saying what to build, when the plugin's crate has a
+    version that no package built yet has."""
 
     def __init__(self, plugin_id, zip_path=None, tests=None):
         self.id = plugin_id
         self.tests = Path(tests) if tests else ROOT / "plugins" / plugin_id / "plugin-tests"
+        if zip_path is None:
+            try:
+                zip_path = built.package(plugin_id)
+            except built.NotBuilt as e:
+                sys.exit(f"plugin_tests.py: {e}")
         self.work = Path(tempfile.mkdtemp(prefix=f"{plugin_id}-tests-"))
         self.plugins = self.work / "plugins"
         self.plugins.mkdir()
         atexit.register(self.close)
-        self.approval = self.install(zip_path or built_zip(plugin_id))
+        self.approval = self.install(zip_path)
 
     def close(self):
         """Removes the scratch folder: the plugin installed there, and the designs saved there."""
