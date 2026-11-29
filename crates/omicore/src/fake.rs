@@ -56,17 +56,23 @@ pub struct Comp {
     pub placed: Vec<(u64, Option<Vec<f64>>)>,
 }
 
-/// A joint that holds a placement to the design.
+/// A joint that holds a placement to the design, or to another placement.
 #[derive(Clone, Debug)]
 pub struct Joined {
     /// Its id in the design.
     pub id: u64,
     /// Its name, by which a coupling or a drive can name it.
     pub name: String,
-    /// The occurrence it holds to the design.
+    /// The occurrence it holds.
     pub b: u64,
-    /// How far it is driven (degrees).
+    /// How far it is driven (degrees, or mm for a slider).
     pub value: f64,
+    /// The occurrence it holds `b` to (0: the design itself).
+    pub a: u64,
+    /// What it lets `b` do: `revolute`, `slider`, `rigid`, `ball`…
+    pub kind: String,
+    /// Its frame as given (`{occurrence, point, z}`), none for the occurrence's own.
+    pub at: Value,
 }
 
 /// A user parameter of the design: its name, its expression (a text parameter's text), its unit
@@ -1299,8 +1305,19 @@ impl<P: Plugin> Host for Fake<P> {
                 json!({"sketch": args["sketch"], "attachment": "fixed"})
             }
             "joint.as_built" => {
+                let (a, b) = (args["a"].as_u64().unwrap_or(0), args["b"].as_u64().unwrap());
+                // SolidCraft holds only placements there are, and puts a frame on one of the two.
+                for o in [a, b].into_iter().filter(|o| *o != 0) {
+                    if !self.placement_slot(o) {
+                        return fail(format!("there is no occurrence {o}"));
+                    }
+                }
+                if let Some(o) = args["at"].get("occurrence").and_then(Value::as_u64).filter(|o| *o != a && *o != b) {
+                    return fail(format!("the joint's frame is on occurrence {o}, which it does not join"));
+                }
                 let id = self.id();
-                self.joints.push(Joined { id, name: name.clone().unwrap_or_default(), b: args["b"].as_u64().unwrap(), value: 0.0 });
+                let kind = args["type"].as_str().unwrap_or("revolute").to_owned();
+                self.joints.push(Joined { id, name: name.clone().unwrap_or_default(), b, value: 0.0, a, kind, at: args.get("at").cloned().unwrap_or(Value::Null) });
                 json!({"joint": id, "name": name})
             }
             "joint.gear" | "joint.rack_pinion" | "joint.motion_link" => {
@@ -1309,7 +1326,16 @@ impl<P: Plugin> Host for Fake<P> {
                 json!({"link": self.links.len() - 1})
             }
             "joint.list" => json!({
-                "joints": self.joints.iter().map(|j| json!({"id": j.id, "name": j.name, "a": 0, "b": j.b, "type": "revolute", "values": [{"name": "angle", "value": j.value, "unit": "deg"}]})).collect::<Vec<_>>(),
+                // Each joint's values as SolidCraft names them for its type: a rigid one has none.
+                "joints": self.joints.iter().map(|j| {
+                    let values = match j.kind.as_str() {
+                        "rigid" => json!([]),
+                        "slider" => json!([{"name": "distance", "value": j.value, "unit": "mm"}]),
+                        "ball" => json!([{"name": "yaw", "value": j.value, "unit": "deg"}, {"name": "pitch", "value": 0.0, "unit": "deg"}, {"name": "roll", "value": 0.0, "unit": "deg"}]),
+                        _ => json!([{"name": "angle", "value": j.value, "unit": "deg"}]),
+                    };
+                    json!({"id": j.id, "name": j.name, "a": j.a, "b": j.b, "type": j.kind, "values": values})
+                }).collect::<Vec<_>>(),
                 "links": self.links.iter().map(|(a, b)| json!({"a": a, "b": b})).collect::<Vec<_>>(),
             }),
             "joint.drive" => {
@@ -1656,6 +1682,37 @@ mod tests {
         assert_eq!(list["components"][1]["bodies"], json!(["Bracket"]));
         assert_eq!(list["components"][1]["occurrences"][1]["name"], json!("Bracket:2"));
         assert_eq!(list["components"][0]["bodies"], json!([]));
+    }
+
+    /// A plugin that joins its parts.
+    struct Joiner;
+
+    impl Plugin for Joiner {
+        const COMMANDS: &'static [&'static str] = &["component.create", "joint.as_built", "joint.drive", "joint.list"];
+    }
+
+    #[test]
+    fn a_joint_keeps_what_it_holds_its_part_to_its_type_and_its_frame() {
+        let mut h = Fake::<Joiner>::default();
+        let base = h.run("component.create", json!({"name": "Base", "parent": 0})).unwrap()["occurrence"].as_u64().unwrap();
+        let arm = h.run("component.create", json!({"name": "Arm", "parent": 0})).unwrap()["occurrence"].as_u64().unwrap();
+        let frame = json!({"occurrence": arm, "point": [0.0, 5.0, 0.0], "z": [1.0, 0.0, 0.0]});
+        h.run("joint.as_built", json!({"type": "rigid", "a": 0, "b": base, "name": "Base mount"})).unwrap();
+        h.run("joint.as_built", json!({"type": "slider", "a": base, "b": arm, "name": "Arm slide", "at": frame})).unwrap();
+        let j = &h.joints[1];
+        assert_eq!((j.a, j.b, j.kind.as_str(), &j.at), (base, arm, "slider", &frame));
+        assert!(h.joints[0].at.is_null());
+        h.run("joint.drive", json!({"joint": "Arm slide", "value": 12.5})).unwrap();
+        // Listed as SolidCraft lists them: on what holds them, by type, a slider's travel in mm.
+        let list = h.run("joint.list", json!({})).unwrap();
+        let listed = list["joints"].as_array().unwrap();
+        assert_eq!((listed[0]["a"].clone(), listed[0]["type"].clone(), listed[0]["values"].clone()), (json!(0), json!("rigid"), json!([])));
+        assert_eq!((listed[1]["a"].clone(), listed[1]["type"].clone()), (json!(base), json!("slider")));
+        assert_eq!(listed[1]["values"], json!([{"name": "distance", "value": 12.5, "unit": "mm"}]));
+        // A placement that is not there, or a frame on one the joint does not join, is refused.
+        assert!(h.run("joint.as_built", json!({"type": "revolute", "a": 0, "b": 99, "name": "Gone axis"})).is_err());
+        assert!(h.run("joint.as_built", json!({"type": "revolute", "a": 0, "b": arm, "name": "Arm axis", "at": {"occurrence": 42, "point": [0, 0, 0], "z": [0, 0, 1]}})).is_err());
+        assert_eq!(h.joints.len(), 2);
     }
 
     /// A plugin that marks print faces and renames bodies.
