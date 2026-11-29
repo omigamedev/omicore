@@ -343,8 +343,9 @@ of it), choose where to cut and what joins the pieces, and Apply. It works on an
 
 Before it changes anything, Split plans every cut and every connector, sizes the joint for the
 printer profile, and refuses what can't be done, with the field to change: a section with no room
-for two connectors, a plate joint on a part that is no plate, more pieces than one run can make
-(a run has 256 SolidCraft commands; split such a part in two runs).
+for two connectors, a piece too thin across one of its cuts for the joint (cuts you place 8 mm
+apart leave no room for dowels from both), a plate joint on a part that is no plate, more pieces
+than one run can make (a run has 256 SolidCraft commands; split such a part in two runs).
 
 ### Where to cut
 
@@ -388,8 +389,10 @@ SIGGRAPH Asia 2012), not its code:
 pieces about it; about ten diameters apart (or the number you set), spread, not in a line, when
 the section allows; each hole's edge at least its diameter, and two perimeters and a millimetre,
 from the section's outline, and as far from the next hole; clear of the other cuts (a plane that
-cuts several pieces is one cut for this) and of the no-cut zones. A seam without room for two so
-placed is refused, however its cuts were made. A lap's screws stand about ten diameters apart, or
+cuts several pieces is one cut for this) and of the no-cut zones; and each hole keeps two
+perimeters and a millimetre of wall round it all along its depth into each piece, its cone
+included, so a piece that narrows away from the cut keeps its holes inside it. A seam without room
+for two so placed is refused, however its cuts were made. A lap's screws stand about ten diameters apart, or
 closer where the seam is short, never closer than their holes' and nut pockets' walls allow.
 
 The reply suggests a **glue** for the profile's material: CA, epoxy or an acetone weld for PLA; CA

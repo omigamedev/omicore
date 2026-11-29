@@ -508,6 +508,19 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         });
     }
     let plan = cutting::plan(&coarse, cuts, &setup);
+    // Every piece thick enough across each of its cuts for the joint, however the cuts were made.
+    for s in &plan.seams {
+        let thin = s.reach[0].min(s.reach[1]);
+        if thin < setup.needs.min_piece - 1e-6 {
+            let (field, change) = match mode.as_str() {
+                "planes" => ("cuts", "place the cuts further apart"),
+                "grid" => ("columns", "make fewer tiles"),
+                _ => (size_field(kind), "use a smaller joint"),
+            };
+            let glue = if kind == Kind::Glue { "" } else { ", or glue" };
+            return Err(Failure::Input(field, format!("a piece at seam {} is {} mm thick across its cut, and the joint, {}, needs {} mm: {change}{glue}", s.letter, round(thin), kind.name(), round(setup.needs.min_piece))));
+        }
+    }
     for s in &plan.seams {
         if kind.at_points() && s.sites.len() < 2 {
             return Err(Failure::Input(size_field(kind), format!("seam {} has no room for two connectors {} mm from its edges and from each other: use smaller ones, or glue", s.letter, round(joint.size.max(2.0 * printer.line + 1.0)))));

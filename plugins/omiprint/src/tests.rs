@@ -962,6 +962,23 @@ fn a_seam_with_no_room_for_two_connectors_apart_is_refused_along_picked_faces_to
 }
 
 #[test]
+fn cuts_too_close_for_the_joint_are_refused_in_every_mode() {
+    // Two markers 8 mm apart across the beam: the slab between their planes is thinner than a
+    // dowel's hole from each seam and its wall, 12.3 mm.
+    let mut h = beam();
+    h.add_block("Near", 0, [195.0, -20.0, -20.0], [196.0, 80.0, 60.0]);
+    h.add_block("Far", 0, [204.0, -20.0, -20.0], [205.0, 80.0, 60.0]);
+    let cuts = json!([{"type": "face", "body": "Near", "index": 4, "point": [196.0, 30.0, 20.0]}, {"type": "face", "body": "Far", "index": 2, "point": [204.0, 30.0, 20.0]}]);
+    match run(&mut h, "split", json!({"body": body_pick("Beam"), "mode": "planes", "cuts": cuts.clone()})) {
+        Err(Failure::Input("cuts", why)) => assert!(why.contains("8 mm thick"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(edits(&h).iter().all(|c| matches!(*c, "plugin.preview" | "model.mesh")), "{:?}", edits(&h));
+    // Glued, 8 mm is thick enough.
+    assert!(run(&mut h, "split", json!({"body": body_pick("Beam"), "mode": "planes", "joint": "glue", "cuts": cuts})).is_ok());
+}
+
+#[test]
 fn cuts_along_picked_faces() {
     let mut h = beam();
     // A marker plate standing across the beam at x = 120: its face is where to cut.
