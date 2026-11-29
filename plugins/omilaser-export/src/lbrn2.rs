@@ -70,6 +70,15 @@ pub fn attr(text: &str) -> String {
     out
 }
 
+/// A cubic from `p0` split at its middle (de Casteljau's), as two cubics' control points and ends.
+fn halves(p0: P, c1: P, c2: P, p3: P) -> Vec<(P, P, P)> {
+    let mid = |a: P, b: P| [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+    let (a, b, c) = (mid(p0, c1), mid(c1, c2), mid(c2, p3));
+    let (d, e) = (mid(a, b), mid(b, c));
+    let m = mid(d, e);
+    vec![(a, d, m), (e, c, p3)]
+}
+
 /// A path's vertices and primitives, as LightBurn's VertList and PrimList have them.
 pub fn vert_prim(p: &Path) -> Option<(String, String)> {
     struct V {
@@ -90,6 +99,9 @@ pub fn vert_prim(p: &Path) -> Option<(String, String)> {
                 continue;
             }
             Seg::Arc { c, to, ccw } => arc_cubics(at, c, to, ccw),
+            // A contour of one curve would be two vertices in one place, which LightBurn leaves
+            // open: it goes in two halves, closed as any other.
+            Seg::Cubic(c1, c2, to) if p.closed && p.segs.len() == 1 => halves(at, c1, c2, to),
             Seg::Cubic(c1, c2, to) => vec![(c1, c2, to)],
         };
         for (c1, c2, to) in cubics {
@@ -330,6 +342,20 @@ mod tests {
         let k = num(4.0 / 3.0 * (std::f64::consts::PI / 16.0).tan() * 5.0);
         assert!(v.starts_with(&format!("V5 0c0x5c0y{k}c1x1V3.5355 3.5355c0x")), "{v}");
         assert_eq!(v.matches('V').count(), 5);
+    }
+
+    #[test]
+    fn a_contour_of_one_curve_is_closed_as_any_other() {
+        // A teardrop: one cubic out of (0, 0) and back into it, as a fit spline from a point back
+        // to it, its handles turned, makes one.
+        let drop = Path { start: [0.0, 0.0], segs: vec![Seg::Cubic([8.0, 8.0], [-8.0, 8.0], [0.0, 0.0])], closed: true };
+        let (v, p) = vert_prim(&drop).unwrap();
+        // Its two halves, the second back into the first vertex, as LightBurn closes a path: the
+        // middle vertex at the curve's middle, (0, 6).
+        assert_eq!(p, "B0 1B1 0");
+        assert_eq!(v, "V0 0c0x4c0y4c1x-4c1y4V0 6c0x-2c0y6c1x2c1y6");
+        // Open, it stays one curve.
+        assert_eq!(vert_prim(&Path { closed: false, ..drop }).unwrap().1, "B0 1");
     }
 
     #[test]
