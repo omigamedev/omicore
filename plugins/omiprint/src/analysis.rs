@@ -396,11 +396,26 @@ pub fn check(mesh: &Mesh, up: V3, bed: f64, lim: &Limits, hints: &Hints, passes:
             });
             continue;
         }
+        // A cone or a plane cut into small facets, such as a hole's 45° chamfer, has facets either
+        // side of its true lean: such a surface is judged by its mean lean, all of it.
+        if uniform_lean(mesh, &near, &g.tris, up).is_some_and(|mean| mean <= lim.overhang + 1e-9) {
+            continue;
+        }
+        // A strip of overhang reaching no more than two lines out from the wall it hangs from,
+        // such as a printed thread's flank, prints because it is small: rough, not fallen.
+        let area: f64 = g.tris.iter().map(|&i| mesh.tri_area(i)).sum();
+        let mean = g.tris.iter().map(|&i| mesh.tri_area(i) * lean(mesh.normal(i), up)).sum::<f64>() / area.max(1e-12);
+        let reach = strip_width(mesh, &near, &g.tris) * mean.to_radians().sin();
+        let small = reach <= 2.0 * lim.line + 1e-9;
         let z = round1(dot(g.lo, up).min(dot(g.hi, up)) - bed);
         problems.push(Problem {
             kind: "overhang",
-            severity: Severity::Error,
-            what: format!("a face leans {}° from vertical, past the {}° limit", round1(angle), round1(lim.overhang)),
+            severity: if small { Severity::Warning } else { Severity::Error },
+            what: if small {
+                format!("a small overhang leans {}° from vertical, reaching {} mm out: it prints because it is small, a little rough", round1(angle), round2(reach))
+            } else {
+                format!("a face leans {}° from vertical, past the {}° limit", round1(angle), round1(lim.overhang))
+            },
             at: g.at,
             lo: g.lo,
             hi: g.hi,
@@ -454,6 +469,150 @@ pub fn check(mesh: &Mesh, up: V3, bed: f64, lim: &Limits, hints: &Hints, passes:
     report
 }
 
+/// The lean of the smooth surface that the triangles `seed` lie on (their neighbours, and theirs,
+/// while each turns less than 25° from the last and faces down), when that surface leans the same
+/// way all over: a plane, or a cone cut into facets. Then it is the area-weighted mean of its
+/// facets' leans, which spread less than 4° (a standard deviation) about it. `None` for a surface
+/// whose lean changes, such as a sphere's underside.
+fn uniform_lean(mesh: &Mesh, near: &[[Option<usize>; 3]], seed: &[usize], up: V3) -> Option<f64> {
+    const MOST: usize = 20_000;
+    let smooth = (25.0f64).to_radians().cos();
+    let mut seen: std::collections::HashSet<usize> = seed.iter().copied().collect();
+    let mut stack: Vec<usize> = seed.to_vec();
+    let mut all: Vec<usize> = Vec::new();
+    while let Some(i) = stack.pop() {
+        all.push(i);
+        if all.len() > MOST {
+            return None;
+        }
+        let n = mesh.normal(i);
+        for j in near[i].iter().flatten().copied() {
+            let m = mesh.normal(j);
+            if !seen.contains(&j) && dot(m, n) > smooth && dot(m, up) < 0.0 {
+                seen.insert(j);
+                stack.push(j);
+            }
+        }
+    }
+    let area: f64 = all.iter().map(|&i| mesh.tri_area(i)).sum();
+    if area <= 1e-12 {
+        return None;
+    }
+    let mean = all.iter().map(|&i| mesh.tri_area(i) * lean(mesh.normal(i), up)).sum::<f64>() / area;
+    let spread = (all.iter().map(|&i| mesh.tri_area(i) * (lean(mesh.normal(i), up) - mean).powi(2)).sum::<f64>() / area).sqrt();
+    (spread <= 4.0).then_some(mean)
+}
+
+/// The free edges of a ceiling's boundary (`next`: each corner's next one, and whether the edge to
+/// it is held) on runs from a held edge to a held edge that are straight to within `bow` (the line
+/// printed along one covers that), each run no longer than `most`.
+fn carried_runs(mesh: &Mesh, next: &HashMap<u32, (u32, bool)>, most: f64, bow: f64) -> Vec<(V3, V3)> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for &start in next.keys() {
+        if seen.contains(&start) {
+            continue;
+        }
+        // The loop through `start`, edge by edge.
+        let mut lp: Vec<(u32, u32, bool)> = Vec::new();
+        let mut k = start;
+        for _ in 0..next.len() + 1 {
+            seen.insert(k);
+            let Some(&(m, held)) = next.get(&k) else { break };
+            lp.push((k, m, held));
+            k = m;
+            if k == start {
+                break;
+            }
+        }
+        if k != start {
+            continue;
+        }
+        // From a held edge, so that each run of free ones lies between two held ones.
+        let Some(first) = lp.iter().position(|e| e.2) else { continue };
+        lp.rotate_left(first);
+        let mut i = 0;
+        while i < lp.len() {
+            if lp[i].2 {
+                i += 1;
+                continue;
+            }
+            let from = i;
+            while i < lp.len() && !lp[i].2 {
+                i += 1;
+            }
+            let run = &lp[from..i];
+            let (a, b) = (mesh.p[run[0].0 as usize], mesh.p[run[run.len() - 1].1 as usize]);
+            let length = norm(sub(b, a));
+            let straight = length > 1e-9 && run.iter().all(|e| to_segment(mesh.p[e.1 as usize], a, b) <= bow + 1e-9);
+            if (straight || smooth(mesh, run)) && length <= most {
+                out.extend(run.iter().map(|e| (mesh.p[e.0 as usize], mesh.p[e.1 as usize])));
+            }
+        }
+    }
+    out
+}
+
+/// Whether a run of edges is one gentle curve, an arc anchored at both ends that its printed line
+/// spans as a bridge (where a hole cuts across the end of a ceiling): no corner sharper than 35°,
+/// and no more than 90° of turning in all. A U, such as a shelf's three free sides, has corners.
+fn smooth(mesh: &Mesh, run: &[(u32, u32, bool)]) -> bool {
+    let mut total = 0.0;
+    for pair in run.windows(2) {
+        let d1 = sub(mesh.p[pair[0].1 as usize], mesh.p[pair[0].0 as usize]);
+        let d2 = sub(mesh.p[pair[1].1 as usize], mesh.p[pair[1].0 as usize]);
+        let (n1, n2) = (norm(d1), norm(d2));
+        if n1 < 1e-12 || n2 < 1e-12 {
+            continue;
+        }
+        let turn = (dot(d1, d2) / (n1 * n2)).clamp(-1.0, 1.0).acos().to_degrees();
+        if turn > 35.0 {
+            return false;
+        }
+        total += turn;
+    }
+    total <= 90.0
+}
+
+/// Whether every point of a ceiling's free edges lies within `reach` of a held one: a sliver
+/// along its held edges (between a hole and the bridge layer round it), which the lines printed on
+/// those edges cover.
+fn narrow(edges: &[(V3, V3, bool)], reach: f64) -> bool {
+    let held: Vec<(V3, V3)> = edges.iter().filter(|e| e.2).map(|e| (e.0, e.1)).collect();
+    !held.is_empty()
+        && edges.iter().filter(|e| !e.2).all(|(a, b, _)| {
+            let pieces = (norm(sub(*b, *a)) / 0.5).ceil().max(1.0) as usize;
+            (0..=pieces).all(|k| {
+                let q = crate::geom::add(*a, scale(sub(*b, *a), k as f64 / pieces as f64));
+                held.iter().any(|(p, r)| to_segment(q, *p, *r) <= reach + 1e-9)
+            })
+        })
+}
+
+/// How wide a patch is, for a strip: twice its area over its boundary's length.
+fn strip_width(mesh: &Mesh, near: &[[Option<usize>; 3]], tris: &[usize]) -> f64 {
+    let inside: std::collections::HashSet<usize> = tris.iter().copied().collect();
+    let mut boundary = 0.0;
+    for &i in tris {
+        let t = mesh.t[i];
+        for k in 0..3 {
+            if !near[i][k].is_some_and(|j| inside.contains(&j)) {
+                boundary += norm(sub(mesh.p[t[(k + 1) % 3] as usize], mesh.p[t[k] as usize]));
+            }
+        }
+    }
+    let area: f64 = tris.iter().map(|&i| mesh.tri_area(i)).sum();
+    if boundary > 0.0 { 2.0 * area / boundary } else { f64::INFINITY }
+}
+
+/// How far `q` is from the segment `a`–`b`.
+fn to_segment(q: V3, a: V3, b: V3) -> f64 {
+    let ab = sub(b, a);
+    let len2 = dot(ab, ab);
+    let s = if len2 > 0.0 { (dot(sub(q, a), ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    norm(sub(q, crate::geom::add(a, scale(ab, s))))
+}
+
 /// A corner of the patch that lies inside it (all its triangles in the patch), so that the face it
 /// is on is the patch's: the corner most of the patch's triangles share.
 fn probe_point(mesh: &Mesh, tris: &[usize]) -> V3 {
@@ -489,13 +648,27 @@ fn bridge(mesh: &Mesh, near: &[[Option<usize>; 3]], g: &Patch, up: V3, bed: f64,
         }
     }
     let held_length: f64 = edges.iter().filter(|e| e.2).map(|e| norm(sub(e.1, e.0))).sum();
+    // A free run of the boundary that is one straight line from a held edge to a held edge, no
+    // longer than twice the longest bridge, is a bridge of its own: the perimeter over it is held
+    // at both ends, and it carries the ceiling beside it, as across a bridge layer's slot or a nut
+    // slot's mouth. Such edges count as held below.
+    let carried = carried_runs(mesh, &next, 2.0 * lim.bridge, lim.line);
+    let edges: Vec<(V3, V3, bool)> = edges.into_iter().map(|(a, b, h)| (a, b, h || carried.iter().any(|(p, q)| norm(sub(*p, a)) < 1e-9 && norm(sub(*q, b)) < 1e-9))).collect();
     let (u, v) = print_axes(up);
     let at = g.at;
     let height = round1(z - bed);
     // Chords across the ceiling in each direction: every one must end on held edges at both ends.
+    // The directions: every 15°, and along the boundary's longest edges, which a bridge layer's
+    // lines run along whatever way its frame is turned.
+    let mut ways: Vec<f64> = (0..12).map(|k| (k as f64 * 15.0).to_radians()).collect();
+    let mut longest_edges: Vec<&(V3, V3, bool)> = edges.iter().collect();
+    longest_edges.sort_by(|a, b| norm(sub(b.1, b.0)).total_cmp(&norm(sub(a.1, a.0))));
+    for (a, b, _) in longest_edges.into_iter().take(8) {
+        let e = sub(*b, *a);
+        ways.push(dot(e, v).atan2(dot(e, u)));
+    }
     let mut best: Option<f64> = None;
-    for step in 0..12 {
-        let th = (step as f64 * 15.0).to_radians();
+    for th in ways {
         let d = crate::geom::add(scale(u, th.cos()), scale(v, th.sin()));
         let w = crate::geom::add(scale(u, -th.sin()), scale(v, th.cos()));
         let flat: Vec<([f64; 2], [f64; 2], bool)> = edges.iter().map(|(a, b, h)| ([dot(*a, d), dot(*a, w)], [dot(*b, d), dot(*b, w)], *h)).collect();
@@ -538,6 +711,7 @@ fn bridge(mesh: &Mesh, near: &[[Option<usize>; 3]], g: &Patch, up: V3, bed: f64,
     };
     match best {
         Some(span) if span <= lim.bridge + 1e-6 => None,
+        None if narrow(&edges, lim.line) => None,
         Some(span) => Some(Problem {
             kind: "bridge",
             severity: if span <= 2.0 * lim.bridge + 1e-6 { Severity::Warning } else { Severity::Error },
@@ -554,20 +728,21 @@ fn bridge(mesh: &Mesh, near: &[[Option<usize>; 3]], g: &Patch, up: V3, bed: f64,
         None => {
             // A ceiling held all round its outside with a free hole in it: a hole hanging over a
             // void, such as a counterbore that opens on the bed.
-            let mut loops: Vec<(f64, bool)> = Vec::new();
+            // Each loop of the boundary: its area (signed), whether all of it is held, its points.
+            let mut loops: Vec<(f64, bool, Vec<V3>)> = Vec::new();
             let mut seen = std::collections::HashSet::new();
             for (&start, _) in next.iter() {
                 if seen.contains(&start) {
                     continue;
                 }
-                let (mut k, mut area, mut all_held, mut all_free) = (start, 0.0, true, true);
+                let (mut k, mut area, mut all_held, mut points) = (start, 0.0, true, Vec::new());
                 for _ in 0..next.len() + 1 {
                     seen.insert(k);
                     let Some(&(m, held)) = next.get(&k) else { break };
                     let (a, b) = (mesh.p[k as usize], mesh.p[m as usize]);
                     area += dot(a, u) * dot(b, v) - dot(b, u) * dot(a, v);
                     all_held &= held;
-                    all_free &= !held;
+                    points.push(a);
                     k = m;
                     if k == start {
                         break;
@@ -575,12 +750,26 @@ fn bridge(mesh: &Mesh, near: &[[Option<usize>; 3]], g: &Patch, up: V3, bed: f64,
                 }
                 // A ceiling's triangles run clockwise seen from above: its outside, and its holes
                 // the other way.
-                loops.push((area / 2.0, if all_held { true } else if all_free { false } else { all_held }));
-                let _ = all_free;
+                loops.push((area / 2.0, all_held, points));
             }
-            let outer_held = loops.iter().filter(|(a, _)| *a < 0.0).all(|(_, h)| *h);
-            let holes_free = loops.iter().filter(|(a, _)| *a > 0.0).count() > 0 && loops.iter().filter(|(a, _)| *a > 0.0).all(|(_, h)| !*h);
+            let outer_held = loops.iter().filter(|l| l.0 < 0.0).all(|l| l.1);
+            let holes: Vec<&Vec<V3>> = loops.iter().filter(|l| l.0 > 0.0).map(|l| &l.2).collect();
+            let holes_free = !holes.is_empty() && loops.iter().filter(|l| l.0 > 0.0).all(|l| !l.1);
             if outer_held && holes_free {
+                // Bridge layers carry the hole (Fastener draws them over a pocket that opens on the
+                // bed): the last one's opening is a square round the hole, so the hole's edge is
+                // never further from a held edge than (1 - 1/√2) × its radius. Over a pocket left
+                // open, a counterbore's, the step is twice that and more.
+                let held_edges: Vec<(V3, V3)> = edges.iter().filter(|e| e.2).map(|e| (e.0, e.1)).collect();
+                let carried = holes.iter().all(|points| {
+                    let c = scale(points.iter().fold([0.0; 3], |s, q| crate::geom::add(s, *q)), 1.0 / points.len().max(1) as f64);
+                    let r = points.iter().map(|q| norm(sub(*q, c))).sum::<f64>() / points.len().max(1) as f64;
+                    let step = points.iter().map(|q| held_edges.iter().map(|(a, b)| to_segment(*q, *a, *b)).fold(f64::INFINITY, f64::min)).fold(0.0f64, f64::max);
+                    step <= (2.0 * lim.line).max(0.3 * r) + 1e-6
+                });
+                if carried {
+                    return None;
+                }
                 return Some(Problem {
                     kind: "hanging-hole",
                     severity: Severity::Error,
@@ -653,10 +842,14 @@ fn walls_and_gaps(mesh: &Mesh, up: V3, lim: &Limits) -> Vec<Problem> {
     let reach = (2.0 * lim.layer).max(lim.wall).max(lim.gap).max(lim.gap_z) * 1.05;
     // Each finding: (kind, severity, value, limit, unit, triangle).
     let mut found: Vec<(&'static str, Severity, f64, f64, &'static str, usize)> = Vec::new();
+    // A wall, a floor or a gap is between faces that look nearly opposite ways, within 25°: where
+    // two faces meet at a sharper angle (a 45° chamfer and the bed face, a coin hole's rim) the
+    // part narrows to an edge, which prints layer by layer as it is.
+    let opposite = -(25.0f64).to_radians().cos();
     for &i in &order {
         let n = mesh.normal(i);
         let from = mesh.centroid(i);
-        let facing = |j: usize| j != i && dot(mesh.normal(j), n) < -0.5;
+        let facing = |j: usize| j != i && dot(mesh.normal(j), n) < opposite;
         let vertical = dot(n, up).abs() >= std::f64::consts::FRAC_1_SQRT_2;
         if let Some((t, _)) = grid.cast(mesh, from, scale(n, -1.0), reach, &facing) {
             if vertical {
@@ -694,8 +887,11 @@ fn walls_and_gaps(mesh: &Mesh, up: V3, lim: &Limits) -> Vec<Problem> {
     }
     groups
         .into_iter()
-        .map(|(kind, severity, value, limit, unit, tris)| {
-            let pa = patch(mesh, tris);
+        .map(|(kind, severity, value, limit, unit, tris)| (kind, severity, value, limit, unit, patch(mesh, tris)))
+        // A thin wall or floor smaller than a line is square (where a thread runs out on the bed)
+        // is too small to print at all: no problem.
+        .filter(|(kind, _, _, _, _, pa)| *kind == "gap" || pa.area >= lim.line * lim.line)
+        .map(|(kind, severity, value, limit, unit, pa)| {
             let (what, fixes) = match kind {
                 "wall" => (
                     format!("a wall {} mm thick, thinner than two lines ({} mm)", round2(value), round2(limit)),
@@ -1231,6 +1427,121 @@ mod tests {
         let m = join(&[block, cone, base]);
         let r = check(&m, UP, 0.0, &limits(), &Hints::default(), Passes { walls: false, slices: true }, &mut |pts: &[V3]| vec![None; pts.len()]);
         assert!(r.problems.iter().any(|p| p.kind == "mid-air" && (p.value - 10.0).abs() < 1.0), "{:?}", kinds(&r));
+    }
+
+    #[test]
+    #[ignore]
+    fn debug_a_saved_mesh() {
+        let path = std::env::var("OMIPRINT_MESH").unwrap();
+        let reply: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let m = Mesh::from_reply(&reply, &omicore::model::Place::HOME).unwrap();
+        let mut lim = limits();
+        lim.bridge = 5.0;
+        let near = m.neighbours();
+        let flat_cos = (3.0f64).to_radians().cos();
+        let s = lim.overhang.to_radians().sin();
+        let steep: Vec<usize> = (0..m.t.len()).filter(|&i| dot(m.normal(i), UP) < -s - 1e-9 && m.tri_area(i) > 1e-9 && !m.corners(i).iter().all(|q| q[2] <= 0.1)).collect();
+        for g in patches(&m, &near, &steep).into_iter().map(|g| patch(&m, g)) {
+            if !g.tris.iter().all(|&i| dot(m.normal(i), UP) <= -flat_cos) {
+                continue;
+            }
+            eprintln!("flat patch at {:?}, {} triangles, area {:.2}", g.at, g.tris.len(), g.area);
+            let inside: std::collections::HashSet<usize> = g.tris.iter().copied().collect();
+            let z = m.p[m.t[g.tris[0]][0] as usize][2];
+            for &i in &g.tris {
+                let t = m.t[i];
+                for k in 0..3 {
+                    let across = near[i][k];
+                    if across.is_some_and(|j| inside.contains(&j)) {
+                        continue;
+                    }
+                    let (a, b) = (t[k], t[(k + 1) % 3]);
+                    let held = across.is_some_and(|j| m.t[j].iter().any(|&q| q != a && q != b && m.p[q as usize][2] < z - 1e-6));
+                    let third = across.map(|j| m.t[j].iter().find(|&&q| q != a && q != b).map(|&q| m.p[q as usize]));
+                    eprintln!("   {:?} -> {:?} held {held} across {across:?} third {third:?}", m.p[a as usize].map(|x| (x * 100.0).round() / 100.0), m.p[b as usize].map(|x| (x * 100.0).round() / 100.0));
+                }
+            }
+            eprintln!("   -> {:?}", bridge(&m, &near, &g, UP, 0.0, &lim).map(|p| (p.kind, p.what)));
+        }
+    }
+
+    /// A cone 1 tall widening upwards from radius `r` to `big`, `n` facets round, its top ring
+    /// turned half a facet from its bottom one as a mesher leaves a chamfer: its facets lean either
+    /// side of the cone's own lean.
+    fn staggered_cone(r: f64, big: f64, n: usize) -> Mesh {
+        let at = |radius: f64, a: f64, z: f64| [radius * a.cos(), radius * a.sin(), z];
+        let step = std::f64::consts::TAU / n as f64;
+        let mut p: Vec<V3> = (0..n).map(|k| at(r, k as f64 * step, 0.0)).collect();
+        p.extend((0..n).map(|k| at(big, (k as f64 + 0.5) * step, 1.0)));
+        p.push([0.0, 0.0, 0.0]);
+        p.push([0.0, 0.0, 1.0]);
+        let (n32, bc, tc) = (n as u32, 2 * n as u32, 2 * n as u32 + 1);
+        let mut t = Vec::new();
+        for k in 0..n32 {
+            let j = (k + 1) % n32;
+            t.push([k, j, n32 + k]);
+            t.push([n32 + k, j, n32 + j]);
+            t.push([bc, j, k]);
+            t.push([tc, n32 + k, n32 + j]);
+        }
+        Mesh { p, t }
+    }
+
+    #[test]
+    fn a_cone_cut_into_facets_is_judged_by_its_mean_lean() {
+        // Twelve facets round, leaning about 48° and 43° in turn: some past the 46.4° limit, the
+        // cone as a whole within it.
+        let cone = staggered_cone(2.094, 3.133, 12);
+        let leans: Vec<f64> = (0..48).step_by(4).flat_map(|k| [lean(cone.normal(k), UP), lean(cone.normal(k + 1), UP)]).collect();
+        assert!(leans.iter().any(|a| *a > 47.0) && leans.iter().any(|a| *a < 44.0), "{leans:?}");
+        let r = run(&cone, &Hints::default());
+        assert!(!r.problems.iter().any(|p| p.kind == "overhang"), "{:?}", r.problems);
+        // Wider, every facet past 52°: an overhang.
+        let r = run(&staggered_cone(2.094, 3.6, 12), &Hints::default());
+        assert!(r.problems.iter().any(|p| p.kind == "overhang" && p.severity == Severity::Error), "{:?}", r.problems);
+    }
+
+    #[test]
+    fn a_free_edge_is_carried_when_it_runs_straight_or_gently_from_held_to_held() {
+        // An arc of 80° in eight pieces turns 10° at each corner; a U turns 90° twice.
+        let arc: Vec<V3> = (0..=8).map(|k| {
+            let a = (50.0 + 10.0 * k as f64).to_radians();
+            [2.0 * a.cos(), 2.0 * a.sin(), 0.0]
+        }).collect();
+        let u = vec![[0.0, 0.0, 0.0], [0.0, 2.0, 0.0], [10.0, 2.0, 0.0], [10.0, 0.0, 0.0]];
+        for (points, gentle) in [(arc, true), (u, false)] {
+            let mesh = Mesh { p: points.clone(), t: Vec::new() };
+            let run: Vec<(u32, u32, bool)> = (0..points.len() as u32 - 1).map(|k| (k, k + 1, false)).collect();
+            assert_eq!(smooth(&mesh, &run), gentle, "{points:?}");
+        }
+        // A sliver along a held edge is narrow; a shelf's free side 2 mm out is not.
+        let held = ([0.0, 0.0, 0.0], [10.0, 0.0, 0.0], true);
+        assert!(narrow(&[held, ([10.0, 0.0, 0.0], [5.0, 0.3, 0.0], false), ([5.0, 0.3, 0.0], [0.0, 0.0, 0.0], false)], 0.42));
+        assert!(!narrow(&[held, ([10.0, 0.0, 0.0], [10.0, 2.0, 0.0], false), ([10.0, 2.0, 0.0], [0.0, 2.0, 0.0], false), ([0.0, 2.0, 0.0], [0.0, 0.0, 0.0], false)], 0.42));
+    }
+
+    #[test]
+    fn a_sharp_edge_is_no_thin_floor() {
+        // A ramp 20 long rising at 45° from the bed to 10 high: at its foot the bed face and the
+        // ramp close in at 45°, as round a coin hole's rim. That is an edge, which prints layer by
+        // layer as it is, not a floor or a wall too thin to print.
+        // Its bed face and its ramp in strips 0.5 mm wide, as a mesher leaves faces near an edge,
+        // so rays start close to the foot.
+        let mut outline: Vec<[f64; 2]> = (0..20).map(|k| [0.5 * k as f64, 0.0]).collect();
+        outline.push([10.0, 0.0]);
+        outline.extend((0..20).rev().map(|k| [0.5 * k as f64 + 0.5, 0.5 * k as f64 + 0.5]).filter(|q| q[0] > 0.0));
+        let mut block = crate::mesh::prism(&outline, 0.0, 20.0);
+        // The prism stands along Z; lay it so that its outline is in the YZ plane, X along its length.
+        for q in block.p.iter_mut() {
+            *q = [q[2], q[0], q[1]];
+        }
+        if block.volume() < 0.0 {
+            for t in block.t.iter_mut() {
+                t.swap(1, 2);
+            }
+        }
+        let r = run(&block, &Hints::default());
+        assert!(!r.problems.iter().any(|p| p.kind == "floor" || p.kind == "wall"), "{:?}", r.problems);
     }
 
     #[test]
