@@ -135,6 +135,13 @@ runs as a job, and its fields, built with `num`, `above`, `int`, `choice`, `flag
   the bodies marked as `print_faces`, and a face SolidCraft refuses as one of its `warnings`; the
   part is made all the same. List `body.print_face` and `plugin.preview` in the manifest's
   commands (or hand the run the preview's answer).
+- **SolidCraft 0.51.2 ends the run when `body.print_face` finds no face at its point**, or one
+  that is not flat: the command fails, and a plugin's run ends with any command that fails. The
+  plugin is handed the error, but every call after it fails too, and the run's result is that
+  error, whatever the plugin does with it. So on 0.51.2 `Run::print_face`'s path that turns a
+  refusal into a warning, and makes the part all the same, never runs: one point off its face
+  fails the whole command, and nothing is made. What keeps that from happening is the point
+  itself, checked by the unit tests against what the part drew (below).
 - SolidCraft takes the face nearest that point: one over a bed chamfer takes the chamfer's flat
   bevel, and the part exports tilted (`Run::print_face` clears such a mark and warns), one in a
   hole's mouth a curved face it refuses. So the point sits well inside its flat face, at least
