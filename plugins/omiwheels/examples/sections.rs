@@ -7,6 +7,7 @@ use omicore::outline::{loops, Piece, P};
 use omicore::schema::Params;
 use omiwheels::entries::{self, rim, tire, Ctx};
 use omiwheels::section::{lugs, spoke_windows, Class, Tread};
+use omiwheels::track::Hinge;
 use serde_json::{json, Value};
 
 fn rim_plan(ctx: &Ctx, params: Value) -> rim::RimPlan {
@@ -70,6 +71,39 @@ fn main() {
             "ribs": tp.shape.ribs.1, "lug_height": tp.lug_height,
         }));
     }
+    // Tracks: a 1/10 track's link and sprocket for each choice the pictures show.
+    let mut tracks = serde_json::Map::new();
+    for (key, params) in [
+        ("pinned", json!({})),
+        ("snap", json!({"link": "snap"})),
+        ("filament3", json!({"pin": "filament3"})),
+        ("printed", json!({"pin": "printed"})),
+        ("steel", json!({"pin": "steel"})),
+        ("double", json!({"grousers": "double"})),
+        ("flat", json!({"grousers": "flat"})),
+        ("pin", json!({"sprocket": "pin"})),
+    ] {
+        let e = entries::track::track();
+        let p = Params::check(&e, &params).unwrap();
+        let plan = entries::track::plan(&p, &ctx).unwrap();
+        let l = &plan.link;
+        let s = plan.sprocket;
+        let (hinge, pin, stud) = match &l.hinge {
+            Hinge::Pin { pin, tight, loose } => ("pin", json!({"diameter": pin, "tight": tight, "loose": loose, "kind": p.choice("pin")}), Value::Null),
+            Hinge::Snap { stud, reach, hole, .. } => ("snap", Value::Null, json!({"diameter": stud, "reach": reach, "hole": hole})),
+        };
+        let drive = match plan.drive {
+            entries::track::Drive::Hex { pocket, hole, recess, .. } => json!({"type": "hex", "pocket": pocket, "hole": hole, "recess": recess.0}),
+            entries::track::Drive::Pin { hole, slot, length, .. } => json!({"type": "pin", "hole": hole, "slot": slot, "length": length}),
+        };
+        tracks.insert(key.into(), json!({
+            "pitch": l.pitch, "width": l.width, "r": l.r, "outer": l.outer, "gap": l.gap, "end": l.end, "centre": l.centre(),
+            "window": l.window, "foot": l.foot(), "grooves": l.grooves, "horn": l.horn.map(|(w, h, _)| json!({"width": w, "height": h})),
+            "horn_profile": l.horn_profile(), "side": polys(&l.profile(ctx.printer.layer)), "hinge": hinge, "pin": pin, "stud": stud,
+            "attach": match l.hinge { Hinge::Snap { attach, .. } => attach, Hinge::Pin { .. } => 0.0 },
+            "sprocket": {"outline": polys(&s.outline()), "radius": s.radius(), "root": s.root(), "tip": s.tip, "seat": s.seat, "teeth": s.teeth, "drive": drive, "boss": plan.boss},
+        }));
+    }
     let buggy = Class::of("buggy", ctx.scale);
-    print!("{}", json!({"rims": rims, "tires": tires, "treads": treads, "class": {"bead": buggy.bead, "width": buggy.width}}));
+    print!("{}", json!({"rims": rims, "tires": tires, "treads": treads, "tracks": tracks, "class": {"bead": buggy.bead, "width": buggy.width}}));
 }
