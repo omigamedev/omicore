@@ -3,8 +3,8 @@
 //! timeline's sketches and features with its history marker, the bodies the features make, joints
 //! and their couplings, the plugin's own data in the design (`storage@0.1`), the design's user
 //! parameters, bodies a test gives the shape of a box (so that face and mesh queries have answers), the
-//! faces bodies are marked to print on, and whether the run is a dialog's preview
-//! (`plugin.preview`). It answers from that model wherever a plugin reads the answer, and answers
+//! faces bodies are marked to print on, sketches read back (`sketch.inspect`) and boxes projected
+//! into a sketch (`sketch.project`), and whether the run is a dialog's preview (`plugin.preview`). It answers from that model wherever a plugin reads the answer, and answers
 //! any other command with `null`.
 //!
 //! A command the plugin's manifest does not list fails the test, as SolidCraft would refuse it
@@ -511,6 +511,8 @@ pub struct Fake<P> {
     pub grounded: Vec<u64>,
     /// The run is a dialog's preview: `plugin.preview` answers `{"preview": true}`.
     pub preview: bool,
+    /// The sketch `sketch.create` opened and `sketch.finish` closes, which `sketch.project` draws in.
+    pub editing: Option<u64>,
     /// The plugin under test: its type, no data.
     pub plugin: PhantomData<P>,
 }
@@ -539,6 +541,7 @@ impl<P> Default for Fake<P> {
             meshes: Vec::new(),
             grounded: Vec::new(),
             preview: false,
+            editing: None,
             plugin: PhantomData,
         }
     }
@@ -720,6 +723,68 @@ pub fn sketch_pieces(feature: &Value) -> crate::outline::Outline {
         out.extend(piece);
     }
     out
+}
+
+/// What `sketch.inspect` answers for a sketch of the timeline: its plane in the world (an origin
+/// plane, one offset from it, or a custom one; its component taken where it was made), its curves
+/// with their positions, and one profile holding every curve when they close (the fake tells no
+/// holes from outlines).
+fn sketch_inspected(f: &Feat) -> Value {
+    let sketch = &f.args["sketch"];
+    let points: Vec<[f64; 2]> = sketch["points"].as_array().into_iter().flatten().map(|p| [p["pos"][0].as_f64().unwrap_or(0.0), p["pos"][1].as_f64().unwrap_or(0.0)]).collect();
+    let at = |v: &Value| v.as_u64().and_then(|i| points.get(i as usize)).copied().map(|p| json!(p));
+    let mut curves = Vec::new();
+    let mut ids = Vec::new();
+    for c in sketch["curves"].as_array().into_iter().flatten() {
+        let id = c["id"].clone();
+        let mut out = json!({"id": id, "type": c["type"], "construction": c["construction"]});
+        match c["type"].as_str() {
+            Some("line") => {
+                out["start_at"] = at(&c["a"]).unwrap_or(Value::Null);
+                out["end_at"] = at(&c["b"]).unwrap_or(Value::Null);
+            }
+            Some("arc") => {
+                out["center_at"] = at(&c["c"]).unwrap_or(Value::Null);
+                out["start_at"] = at(&c["a"]).unwrap_or(Value::Null);
+                out["end_at"] = at(&c["b"]).unwrap_or(Value::Null);
+            }
+            Some("circle") => {
+                out["center_at"] = at(&c["c"]).unwrap_or(Value::Null);
+                out["radius"] = c["r"].clone();
+            }
+            Some("spline") => {
+                out["points_at"] = json!(c["pts"].as_array().into_iter().flatten().filter_map(at).collect::<Vec<_>>());
+                out["periodic"] = json!(c["periodic"] == json!(true));
+            }
+            _ => {}
+        }
+        if c["construction"] != json!(true) {
+            ids.push(id);
+        }
+        curves.push(out);
+    }
+    let pieces = sketch_pieces(&f.args);
+    let closes = !pieces.is_empty() && crate::laser::kerf::loops(&pieces).is_ok();
+    let profiles = if closes { vec![json!({"index": 0, "curves": ids, "holes": [], "area_mm2": crate::outline::enclosed_area(&pieces, 0.01)})] } else { Vec::new() };
+    let plane = &f.args["plane"];
+    let (o, x, y): ([f64; 3], [f64; 3], [f64; 3]) = match plane["type"].as_str() {
+        Some("custom") => {
+            let g = |k: &str| point(&plane["plane"][k]).unwrap_or([0.0; 3]);
+            (g("origin"), g("x_dir"), g("y_dir"))
+        }
+        _ => {
+            let base = if plane["type"] == json!("offset") { &plane["base"] } else { plane };
+            let (x, y) = match base["name"].as_str() {
+                Some("XZ") => ([1.0, 0.0, 0.0], [0.0, 0.0, -1.0]),
+                Some("YZ") => ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]),
+                _ => ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+            };
+            let d = plane["distance"].as_str().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
+            let n = cross3(x, y);
+            (n.map(|v| v * d), x, y)
+        }
+    };
+    json!({"id": f.id, "name": f.name, "curves": curves, "profiles": profiles, "plane": {"origin": o, "x_dir": x, "y_dir": y}, "world_plane": {"origin": o, "x_dir": x, "y_dir": y}})
 }
 
 /// A point given as `[x, y, z]` or `{"point": [x, y, z]}`.
@@ -1288,6 +1353,58 @@ impl<P: Plugin> Host for Fake<P> {
                 self.links.retain(|(a, b)| *a != id && *b != id);
                 json!({"deleted": id})
             }
+            "sketch.create" => {
+                // An empty sketch on an origin plane, open for the commands that draw in it.
+                let id = self.id();
+                let plane = args["plane"].as_str().unwrap_or("XY").to_owned();
+                let name = format!("Sketch{id}");
+                let feature = json!({"type": "sketch", "name": name, "plane": {"type": "origin", "name": plane}, "sketch": {"points": [{"id": "origin", "pos": [0.0, 0.0], "fixed": true}], "curves": [], "constraints": []}});
+                self.insert(Feat { id, name: name.clone(), component: self.active, kind: "sketch".into(), body: None, args: feature, error: None });
+                self.editing = Some(id);
+                json!({"sketch": id, "name": name, "frame": "world"})
+            }
+            "sketch.project" => {
+                // A box's silhouette, as the open sketch's plane sees it: four lines.
+                let Some(id) = self.editing else { return fail("no sketch is open".into()) };
+                let mut drawn = Vec::new();
+                for r in args["refs"].as_array().into_iter().flatten() {
+                    let Some(body) = r.get("body").and_then(Value::as_str) else { continue };
+                    let Some(b) = self.block(body).cloned() else { return fail(format!("the fake projects only boxes; `{body}` is none")) };
+                    drawn.push(b);
+                }
+                let feat = self.timeline.iter_mut().find(|f| f.id == id).expect("the open sketch");
+                let plane = feat.args["plane"]["name"].as_str().unwrap_or("XY").to_owned();
+                let flat = |p: [f64; 3]| -> [f64; 2] {
+                    match plane.as_str() {
+                        "XZ" => [p[0], -p[2]],
+                        "YZ" => [p[1], p[2]],
+                        _ => [p[0], p[1]],
+                    }
+                };
+                let sketch = &mut feat.args["sketch"];
+                for b in drawn {
+                    let (a, c) = (flat(b.min), flat(b.max));
+                    let (x0, x1, y0, y1) = (a[0].min(c[0]), a[0].max(c[0]), a[1].min(c[1]), a[1].max(c[1]));
+                    let base = sketch["points"].as_array().map_or(0, Vec::len);
+                    for (k, p) in [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].iter().enumerate() {
+                        sketch["points"].as_array_mut().unwrap().push(json!({"id": format!("p{}", base + k), "pos": p, "fixed": true}));
+                    }
+                    let lines = sketch["curves"].as_array().map_or(0, Vec::len);
+                    for k in 0..4 {
+                        sketch["curves"].as_array_mut().unwrap().push(json!({"id": format!("l{}", lines + k + 1), "type": "line", "a": base + k, "b": base + (k + 1) % 4, "construction": false}));
+                    }
+                }
+                json!({"created": {"curves": [], "points": []}})
+            }
+            "sketch.finish" => {
+                self.editing = None;
+                Value::Null
+            }
+            "sketch.inspect" => {
+                let key = &args["sketch"];
+                let Some(f) = self.timeline.iter().find(|f| f.kind == "sketch" && (key.as_u64() == Some(f.id) || key.as_str() == Some(f.name.as_str()))) else { return fail("no such sketch".into()) };
+                sketch_inspected(f)
+            }
             "plugin.preview" => json!({"preview": self.preview}),
             "storage.get" => json!({"document": self.storage, "read_only": self.read_only}),
             "storage.patch" => {
@@ -1601,6 +1718,40 @@ mod tests {
         assert_eq!(list["components"][1]["bodies"], json!(["Bracket"]));
         assert_eq!(list["components"][1]["occurrences"][1]["name"], json!("Bracket:2"));
         assert_eq!(list["components"][0]["bodies"], json!([]));
+    }
+
+    /// A plugin that reads sketches and projects bodies into them.
+    struct Sketcher;
+
+    impl Plugin for Sketcher {
+        const COMMANDS: &'static [&'static str] = &["sketch.create", "sketch.finish", "sketch.inspect", "sketch.project", "timeline.add", "timeline.delete"];
+    }
+
+    #[test]
+    fn a_sketch_reads_back_and_a_box_projects_its_silhouette() {
+        use crate::outline::{polygon, Piece};
+        use crate::sketch::{Plane, Sketch};
+        let mut h = Fake::<Sketcher>::default();
+        let drawn = vec![polygon(&[[0.0, 0.0], [10.0, 0.0], [10.0, 6.0], [0.0, 6.0]]), Piece::Circle { c: [3.0, 3.0], r: 1.0 }];
+        h.run("timeline.add", json!({"feature": Sketch::of("Plate", Plane::Across(2.0), &drawn).feature(0)})).unwrap();
+        let s = h.run("sketch.inspect", json!({"sketch": "Plate"})).unwrap();
+        assert_eq!(s["curves"].as_array().unwrap().len(), 5);
+        assert_eq!(s["curves"][0]["start_at"], json!([0.0, 0.0]));
+        assert_eq!(s["curves"][4]["radius"], json!(1.0));
+        assert_eq!(s["world_plane"]["origin"], json!([0.0, 0.0, 2.0]));
+        assert_eq!(s["profiles"][0]["curves"].as_array().unwrap().len(), 5);
+        // A box seen from the front, on XZ: its x and its z turned down.
+        h.add_block("Body", 0, [0.0, -5.0, 2.0], [40.0, 5.0, 12.0]);
+        let made = h.run("sketch.create", json!({"plane": "XZ"})).unwrap();
+        h.run("sketch.project", json!({"refs": [{"body": "Body"}]})).unwrap();
+        h.run("sketch.finish", json!({})).unwrap();
+        let s = h.run("sketch.inspect", json!({"sketch": made["sketch"]})).unwrap();
+        let ends: Vec<Value> = s["curves"].as_array().unwrap().iter().map(|c| c["start_at"].clone()).collect();
+        assert_eq!(ends, [json!([0.0, -12.0]), json!([40.0, -12.0]), json!([40.0, -2.0]), json!([0.0, -2.0])]);
+        assert!((s["profiles"][0]["area_mm2"].as_f64().unwrap() - 400.0).abs() < 1e-9);
+        assert_eq!(s["world_plane"]["y_dir"], json!([0.0, 0.0, -1.0]));
+        h.run("timeline.delete", json!({"feature": made["sketch"]})).unwrap();
+        assert!(h.run("sketch.inspect", json!({"sketch": made["sketch"]})).is_err());
     }
 
     /// A plugin that marks print faces and renames bodies.
