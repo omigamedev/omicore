@@ -1,0 +1,62 @@
+{
+  "entry": "printer",
+  "description": "The two ladders for a profile whose elephant's foot is 2 mm: their feet chamfered 0.6 mm and their holes 0.5, no more, and each still laid on its bottom",
+  "params": {
+    "mode": "pieces",
+    "fan": false,
+    "bridge_ladder": false,
+    "gap_card": false
+  },
+  "design": "big-foot.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Hole ladder 2-10 mm +0.2",
+          "Press-fit ladder 5 mm -0.15 to +0.15"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 6725.168
+      },
+      "bodies": [
+        {
+          "name": "Hole ladder 2-10 mm +0.2",
+          "volume_mm3": 3560.182,
+          "bbox": {
+            "min": [
+              -67.75,
+              -8.1,
+              0.0
+            ],
+            "max": [
+              1.35,
+              8.1,
+              4.0
+            ]
+          }
+        },
+        {
+          "name": "Press-fit ladder 5 mm -0.15 to +0.15",
+          "volume_mm3": 3164.986,
+          "bbox": {
+            "min": [
+              7.35,
+              -8.1,
+              0.0
+            ],
+            "max": [
+              67.75,
+              3.25,
+              6.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

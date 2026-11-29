@@ -1,23 +1,28 @@
 # OmiChassis: a SolidCraft plugin
 
-The corners of an RC model, to 3D print. OmiChassis makes ball joints, rod ends and links,
-suspension arms with their pivot mounts, steering knuckles and hub carriers that take OmiWheels'
-hex hubs, and steering linkages solved for the Ackermann you ask for, driven from a servo through
-a printed servo saver. Every part is a component that prints without supports on its marked face,
-and the parts that move are joined, so SolidCraft's motion steers the wheels. Its commands sit
-behind one button, **Corners**, in the Plugins group on the Model tab, and in the Plugins menu:
+The corners and the frame of an RC model, to 3D print. OmiChassis makes ball joints, rod ends and
+links, suspension arms with their pivot mounts, steering knuckles and hub carriers that take
+OmiWheels' hex hubs, coil-over shocks with printed or bought springs, steering linkages solved for
+the Ackermann you ask for, driven from a servo through a printed servo saver, and the grid's
+blocks and brackets the rest is pinned to. Every part is a component that prints without supports
+on its marked face, and the parts that move are joined, so SolidCraft's motion steers the wheels
+and works the shocks. Its commands sit behind two buttons, **Corners** and **Frame**, in the
+Plugins group on the Model tab, and in the Plugins menu:
 
 | Entry | What it makes |
 |---|---|
 | `balljoint` | **Ball joint**: printed ball studs, rod ends with a snap or a screwed cup, links of a fixed length or on a bought threaded rod or turnbuckle, and cups for bought 4.8, 5.8 and 6.8 mm pivot balls |
 | `arm` | **Suspension arm**: lower and upper A-arms and trailing arms, on a printed, steel or screw hinge pin, in a printed bore or flanged bearings, with their pivot mount on the grid |
 | `knuckle` | **Steering knuckle**: front knuckles on ball studs or a kingpin in a C-hub, with caster, KPI and a steering arm, and rear hub carriers; a stub axle or bearing seats for OmiWheels' hex hubs |
+| `shock` | **Shock absorber**: a coil-over with a printed body, cap and collar on a 90° thread, friction, oil, air or no damping, a printed or steel shaft, eye or ball-cup ends, and a printed diamond-wire spring or a bought one, its rate worked out |
 | `steering` | **Steering linkage**: bellcranks and a drag link, or a rack and pinion, driven by a servo through a printed servo saver, the tie rods made as ball joint links, and the knuckles they steer |
+| `block` | **Grid block** (Frame): beams straight or bent, corners, tees, plates and cube connectors on the Omi or the toy grid, and friction, snap and axle pins, cross and hex axles and spacers |
+| `bracket` | **Bracket** (Frame): angle brackets with 45° gussets, U channels, gusset plates, tube clamps, body posts, shock towers, servo mounts, the steering's post and TPU bumpers, their holes on the grid |
 
 ![A front axle: two knuckles on their A-arms, the bellcranks, drag link and tie rods](images/omichassis-landscape.png)
 
-Everything OmiChassis makes is ordinary SolidCraft modelling: sketches extruded and revolved,
-named after the part ("Rod end 6 snap M3 seat", "Knuckle left axle hole"). A run is a single undo
+Everything OmiChassis makes is ordinary SolidCraft modelling: sketches extruded, revolved and
+coiled, named after the part ("Rod end 6 snap M3 seat", "Knuckle left axle hole"). A run is a single undo
 step. The plugin needs no file, network or settings access. The pictures here are SolidCraft's own
 renders of what OmiChassis made.
 
@@ -29,11 +34,12 @@ targets: 0.51.0 is built for SolidCraft 0.51 and tested on 0.51.2.
 Download `omichassis-0.51.0.zip` from the
 [latest release](https://github.com/omigamedev/omichassis/releases/latest). In SolidCraft
 (desktop), open **Preferences > Plugins > Install plugin…** and pick it. The review lists the
-SolidCraft commands it may use (sketches, extrudes, revolves, cylinders, components, joints, the
-design's parameters and print faces); it asks for no file or network access.
+SolidCraft commands it may use (sketches, extrudes, revolves, coils, cylinders, components, joints
+and their links, the design's parameters and print faces); it asks for no file or network access.
 
 Sizes left at 0 come from the design's scale (`omi_scale`, 10 for 1/10 when there is none): a
-1/10 car's ball is 6 mm, its arms 70 and 55 mm, its wheelbase 260 and its kingpins 160 mm apart.
+1/10 car's ball is 6 mm, its arms 70 and 55 mm, its shocks 95 mm, its grid 10 mm, its wheelbase
+260 and its kingpins 160 mm apart.
 
 ## Ball joints, rod ends and links
 
@@ -146,6 +152,73 @@ The axle takes OmiWheels' hex hubs (7, 12, 14, 17 or 24 mm, from the scale by de
 
 The **wheel's diameter** (85 at 1/10) places the knuckle's balls and the scrub radius.
 
+## Shock absorbers
+
+![Three shocks: an air shock with ball cups on a bought spring, an oil shock on a steel rod, and a friction shock compressed on its printed spring, the spring to print beside it](images/shocks.png)
+
+A coil-over shock: a printed **body** with a 90° thread on its top, a **cap** screwed onto it
+carrying the upper end, a **collar** on the same thread that the spring bears against, a **piston**
+on a printed or steel **shaft**, and the **lower end** with the perch the spring stands on. 95 mm
+eye to eye at 1/10 (1/10 buggies run 85 to 105, crawlers 90 to 120), never under 48 mm.
+
+The **stroke** is about 0.31 of the length, the share every real shock in the research has, and
+0.2 to 0.4 of it: the ends, the cap and the bore's floor and piston set the most a length can
+have, which the refusal names. The body is what the length leaves, holding the floor, the piston
+and the stroke with a millimetre at each end.
+
+The reply gives the **travel**, the **installed lengths** (the shock's and the spring's, extended
+and compressed), the spring's **rate** and its force at each end of the stroke, the gap the coils
+keep at full stroke, and with an **installation ratio** the **wheel rate** (k × ratio²) and the
+**ride frequency** of the corner's mass on it, f = √(k/m) / 2π.
+
+With **Joints**, the body turns about its upper mount, and the lower end, the shaft and the piston
+slide on it through the stroke. A printed part cannot bend, so the spring fitted on the shock is a
+reference made of its coils, each sliding its share of the travel on a motion link: drive the lower
+end's slide and the spring closes up. The spring to print stands beside the shock.
+
+![A shock compressing through its stroke, its spring closing up](images/shock-motion.gif)
+
+### Dampers, shafts and seals
+
+| Damper | How it works |
+|---|---|
+| **Friction** (default) | An O-ring in a groove round the piston drags on the bore; the cap is vented. Works on a printed shaft |
+| **Oil** | Silicone oil through holes in the piston (3 of 1.4 mm in a 12 mm bore: more or larger holes damp less), an O-ring sealing the steel rod in the body's floor, and over the oil a bought **bladder** under a vented cap or an **air gap** bled through an M2 screw |
+| **Air** | A sealed cap: the air over an O-ring piston springs and damps; the steel rod sealed by an O-ring |
+| **Spring only** | No damping: the piston only guides the shaft, its vents letting the air by |
+
+A **printed shaft** (4 mm at 1/10) prints lying on a flat; the D that flat makes keys it into the
+piston and the lower end, held snug. A **steel rod** (3 mm at 1/10, or piano wire) is pressed and
+glued in, and is what oil and air need: an O-ring seals only on a round, smooth rod. The O-ring
+grooves' roofs lean 45° so they print without support; the reply names each O-ring's size.
+
+### Shock ends
+
+| End | Fits |
+|---|---|
+| **Eye** | A ring across the shock, its hole along X for an M3 screw with the sliding fit: a tower's or a bracket's M3 holes. Printed upright, the hole is a teardrop |
+| **Ball cup** | A snap cup opening along the shock onto a ball stud, as the ball joint's: an arm's shock hole takes a printed stud or a bought pivot ball on M3 |
+
+The **upper end** is the cap's (an eye by default), the **lower end** the shaft's (a ball cup by
+default, for the arms' shock holes). A cup takes the ball joint's ball, seat fit and lip.
+
+### Springs and their rate
+
+A **printed spring** is a coil of diamond wire: both its undersides lean 45°, so it prints standing
+on its end, both ends cut flat. Its **rate** is worked out from its plastic, its wire and its
+coils: a coil spring deflects by twisting its wire, k = 4·G·J / (π·D³·n), with G the plastic's shear
+modulus (PETG 650 N/mm², PLA 1100, ASA 700, nylon 460, TPU 95A 9), J = 0.1406·a⁴ for the
+diamond's square of side a = wire / √2, D the mean diameter and n the active coils. The moduli are
+typical of parts printed solid: print the spring at 100 % infill, load it and correct the
+material if it differs. **Wire** (4 at 1/10) and **coils** (6) are the largest that keep half a
+millimetre between every coil at full stroke, unless you give them. **Print it** on its own, or
+**in place** round the body in the same print, the print-in-place gap between them.
+
+A **bought spring** is given by its wire, outside diameter, free length and **rate** (from its
+maker: 1 lb/in is 0.175 N/mm); its inside must clear the body's thread. The **preload** (10 % of
+the stroke) is how far the collar compresses the spring with the shock extended; the collar
+screws down the thread for more. A spring that would go solid before the stroke ends is refused.
+
 ## Steering linkages
 
 ![The bellcrank linkage, its servo and saver, steering both knuckles](images/steering-bellcrank.png)
@@ -188,6 +261,90 @@ tight) or by the servo's own **bought horn**, screwed to the hub at its holes' r
 upside down, its spline opening upward. The reply gives how far the servo turns each way to reach
 the lock; more than 60° is refused (servos turn about 45°).
 
+## Blocks on the grid
+
+![A frame on the grid: rails and cross beams on a plate, a tee, two cube connectors and two pins](images/grid-frame.png)
+
+The **Frame** button makes the parts of the building-block grid, which every Omi mount, holder and
+bracket shares, so anything pins or screws to anything and can be moved later:
+
+| Block | What it is |
+|---|---|
+| **Beam** (default) | A straight beam of holes one pitch apart: 9 holes, 0.9 of the pitch wide and 0.7 thick |
+| **Bent beam** | Two arms meeting at a hole they share, the second turned by the **bend** (45°, or 53.13° for a 3-4-5 triangle) |
+| **Corner** | An L of two arms at 90°, sharing the corner hole |
+| **Tee** | A bar of an odd number of holes and a stem from its middle hole |
+| **Plate** | Rows of holes in a flat plate, 0.3 of the pitch thick: 9 × 5 by default, up to the bed |
+| **Cube connector** | A cube with a hole along each axis, so beams meet it from three directions |
+| **Pin**, **axle** | See below |
+| **Spacer** | A sleeve that slides on a pin or an axle, half a pitch long |
+
+Beams, connectors and plates print flat, their holes upright and their mouths on the bed
+chamfered; a cube stands on a face, its level holes teardrops; a spacer stands on its end. Every
+hole is the grid's, with the printer's hole compensation.
+
+### The Omi grid and the toy grid
+
+Both grids are offered, as decided for all the Omi plugins:
+
+- the **Omi grid**, the default: holes 4.8 mm across, 10 mm apart at 1/10, following the model's
+  scale (12.5 at 1/8, 6.5 at 1/16, never under 5 apart or 2.5 across). A **pitch** or a **hole**
+  you type is used as it is;
+- the **toy grid**: holes 4.8 mm across, 8 mm apart at every scale, so building-block toys' pins
+  and axles fit; beams are then 7.2 thick and plates 3.2, as theirs are.
+
+### Pins and axles
+
+| Pin | Fit |
+|---|---|
+| **Friction pin** (default) | The hole and the profile's press fit: it holds where it is put |
+| **Snap pin** | The hole less the sliding fit, so it turns, with a bead at each end 0.3 mm proud of the hole and a slot splitting the end: it snaps past the far face and stays in |
+| **Axle-pin** | A friction pin on one side and an axle on the other: a wheel or a gear on a beam |
+
+A pin goes **through** two or three beams. An **axle** is a **cross** (arms 0.375 of it wide, as
+the toys') or a **hex**, the sliding fit under the hole across its corners, so it turns in the
+round holes and drives a part of its shape; its length is in pitches. Pins and axles print
+**lying on a flat**, so they bend along their layers: a cross lies turned 45°, every face at 45°,
+on its lower arms' tips; a hex lies on a flat. Under 2.5 mm across a printed pin is refused: buy
+one. **Bought** makes no print but a reference of the steel rod that slides in the holes (the
+toy's own pin or axle on the toy grid), and the reply lists it.
+
+## Brackets and mounts
+
+![Brackets: an angle bracket, a shock tower, a servo mount, a channel, a gusset plate and a tube clamp](images/brackets.png)
+
+The **Frame** button's **Bracket** makes what holds the rest together, its holes on the same grid
+as the blocks:
+
+| Bracket | What it is |
+|---|---|
+| **Angle bracket** (default) | An L of two legs, 3 holes along each and 1 across, a fillet inside at half its thickness (1 mm at least) and a 45° gusset at each end |
+| **U channel** | A base and two walls, holes through all three: it holds a grid beam on edge between its walls (0.7 of the pitch and the sliding fit), or an eye on a pin across |
+| **Gusset plate** | A flat triangle with holes along two legs at 90° and on the grid between them |
+| **Tube clamp** | A split ring holding an 8 mm tube upright (1/10), the snug fit in its bore, on a tab of two holes; an M3 screw across the split, its nut in a pocket |
+| **Body post** | A 6 mm post 60 mm tall (1/10) on a base of two holes, a 45° foot, and holes across it every 5 mm for the body's clips |
+| **Shock tower** | A plate 50 mm tall (1/10) on a foot of holes, 3 rows of M3 pilots along its top for the shocks' eyes or ball studs, a gusset at each end. It grows to hold the rows you ask for |
+| **Servo mount** | A base and two posts under a standard or micro servo's ears, the case between them with the loose fit, pilots for the servo's own screws; the base's holes in rows either side of the case |
+| **Steering post** | The steering's own bellcrank post: a boss 8 mm tall with an M3 pilot, on a base of the grid's holes |
+| **Bumper** | A flat bar with round ends, two holes on its middle, 6 mm thick: print it in TPU |
+
+The **holes** are the grid's (for its pins), clearance holes for an M2 to M4 **screw** and its nut,
+**pilots** a screw cuts its own thread in (a ball stud screws in the same way), or **custom**, the
+diameter you give. They are one pitch apart, and each centre lies at least half a pitch and its
+radius and 1.35 mm from an edge. A bracket's plates are 3 mm thick at 1/10, 2 mm at least, and by
+default 1.5 times a screw its holes take: 4.6 mm for M3, and for a tower's shock screws. Thinner
+plates with screws are built, with a note that they are light duty.
+
+An angle bracket and a tower print on their **lying leg**, the standing leg's holes teardrops
+(round under 3 mm) and the gussets' 45° sides facing up; a channel on its base, opening upward; a
+gusset plate and a bumper flat; a clamp, a post and the mounts standing on their bases. A post
+printed standing is weakest across its layers at its foot: print it in PETG or nylon, 4 walls.
+
+A tower's pilots are the arms' shock holes: the shock's **eye** takes an M3 screw through it into
+the pilot (the reply names its length), and its **ball cup** a ball stud screwed into it. The
+servo mount fits the same servos the steering drives, and **Show the bought parts** places the
+servo on it.
+
 ## Fits and printing
 
 OmiChassis reads the printer profile from the design (`print_*` parameters, written by OmiPrint's
@@ -202,6 +359,9 @@ walls, gaps and the overhang limit don't scale.
 | Arms and knuckles turning on their pins, a trailing arm's axle bushing | + the sliding fit | + 0.35 |
 | Bearing seats, a pressed-in stub axle | + the press fit | − 0.05 |
 | The axle passing between bearings | + the loose fit | + 0.55 |
+| A tube in its clamp | + the snug fit | + 0.15 |
+| A beam in a channel, a shock's eye on its screw | + the sliding fit | + 0.35 |
+| A servo's case between its posts | + the loose fit | + 0.55 |
 | Cup lips, cones, the rack's groove | the overhang limit | 46° |
 | Bed edges and hole mouths on the bed | a 45° foot, twice the elephant's foot | 0.4 |
 

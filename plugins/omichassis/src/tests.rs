@@ -63,7 +63,7 @@ fn the_manifest_is_written_from_the_entries() {
     let text = plugin_json();
     let m: Value = serde_json::from_str(&text).unwrap();
     let names: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["balljoint", "arm", "knuckle", "steering"]);
+    assert_eq!(names, ["balljoint", "arm", "knuckle", "shock", "steering", "block", "bracket"]);
     assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
     assert_eq!((&m["id"], &m["name"], &m["version"]), (&json!("omichassis"), &json!("OmiChassis"), &json!("0.51.0")));
     assert_eq!(m["min_host_version"], json!("0.51.0"));
@@ -72,7 +72,10 @@ fn the_manifest_is_written_from_the_entries() {
     let mut sorted = COMMANDS.to_vec();
     sorted.sort_unstable();
     assert_eq!(sorted, COMMANDS, "the commands are listed sorted");
-    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Corners", "icon": "icons/corners.svg", "entries": ["balljoint", "arm", "knuckle", "steering"]}]));
+    assert_eq!(
+        m["runtime"]["ribbon_groups"],
+        json!([{"label": "Corners", "icon": "icons/corners.svg", "entries": ["balljoint", "arm", "knuckle", "shock", "steering"]}, {"label": "Frame", "icon": "icons/frame.svg", "entries": ["block", "bracket"]}])
+    );
     // Every field, its shared definition inlined as SolidCraft inlines it, is the field as its
     // entry declares it.
     for (entry, written) in entries::all().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
@@ -128,7 +131,17 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
         ("knuckle", "pivot"),
         ("knuckle", "axle"),
         ("knuckle", "steer"),
+        ("shock", "damper"),
+        ("shock", "shaft"),
+        ("shock", "upper_end"),
+        ("shock", "lower_end"),
+        ("shock", "spring"),
+        ("shock", "spring_print"),
         ("steering", "mechanism"),
+        ("block", "kind"),
+        ("block", "pin"),
+        ("block", "section"),
+        ("bracket", "kind"),
     ] {
         let e = entries::find(entry).unwrap();
         let schema::Ty::Choice { options, .. } = &e.field(key).unwrap().ty else { panic!("{entry}.{key}") };
@@ -153,7 +166,7 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
     }
     // Every entry's and the group's icon is in the package.
     let icons = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("icons");
-    for icon in entries::all().iter().map(|e| e.icon).chain(["icons/corners.svg"]) {
+    for icon in entries::all().iter().map(|e| e.icon).chain(["icons/corners.svg", "icons/frame.svg"]) {
         let svg = std::fs::read_to_string(icons.join(icon.strip_prefix("icons/").unwrap())).unwrap_or_else(|e| panic!("{icon}: {e} (tools/make_icons.py draws it)"));
         assert!(svg.contains(r#"viewBox="0 0 64 64""#) && !svg.contains("<text") && svg.len() <= 64 * 1024, "{icon}");
     }
@@ -189,7 +202,7 @@ fn every_help_link_opens_a_section_of_the_readme() {
         }
     }
     // Every section the forms know of is linked from some field.
-    assert_eq!(linked.len(), 14, "{linked:?}");
+    assert_eq!(linked.len(), 22, "{linked:?}");
 }
 
 // ---- ball joints ---------------------------------------------------------------------------------
@@ -419,6 +432,309 @@ fn knuckles_refuse_what_cannot_steer_or_be_printed() {
     assert_eq!(refused("knuckle", json!({"offset": -30})), "offset");
 }
 
+// ---- shocks --------------------------------------------------------------------------------------
+
+#[test]
+fn a_shock_slides_on_its_body_and_its_spring_closes_up_with_it() {
+    let (h, out) = built("shock", json!({}));
+    let components: Vec<&str> = out["components"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
+    for part in ["Shock body 95", "Shock cap 95", "Shock collar 95", "Shock piston 95", "Shock end 95"] {
+        assert!(components.contains(&part), "{part}: {components:?}");
+    }
+    assert!(components.iter().any(|c| c.starts_with("Shock shaft 4 x")), "{components:?}");
+    // The spring to print, and the one fitted, a reference of its coils: one part placed six times.
+    let spring = components.iter().find(|c| c.starts_with("Spring ") && !c.ends_with("(reference)")).unwrap();
+    let coils = h.comps.iter().find(|c| c.name == format!("{spring} (reference)")).unwrap();
+    assert_eq!(coils.placed.len(), 6);
+    // Every printed part lies on a print face; the coils do not.
+    assert_eq!(out["print_faces"].as_array().unwrap().len(), 7, "{}", out["print_faces"]);
+    assert!(!out["print_faces"].as_array().unwrap().iter().any(|f| f.as_str().unwrap().ends_with("(reference)")));
+    // The body turns about the upper eye's axis, along X at the top; the lower end slides the
+    // stroke on it; each coil slides too, linked to the end by its share.
+    let axis = joints(&h).into_iter().find(|j| j["type"] == json!("revolute")).unwrap();
+    assert_eq!(axis["at"]["point"], json!([0.0, 0.0, 95.0]));
+    assert_eq!(axis["at"]["z"], json!([1.0, 0.0, 0.0]));
+    let slide = joints(&h).into_iter().find(|j| j["name"] == json!("Shock end 95 slide")).unwrap();
+    assert_eq!(slide["limits"], json!([[0.0, 29.5]]));
+    assert_eq!(kinds(&h, "slider"), 7);
+    let links = h.args("joint.motion_link");
+    assert_eq!(links.len(), 6);
+    let ratios: Vec<f64> = links.iter().map(|l| num(&l["ratio"])).collect();
+    assert!((ratios[0] - 1.0).abs() < 1e-9 && (ratios[5] - 1.0 / 6.0).abs() < 1e-9, "{ratios:?}");
+    assert!(links.iter().all(|l| l["a"] == json!("Shock end 95 slide")));
+    // The reply: the travel, the lengths, the rate and the wheel.
+    assert_eq!(out["travel_mm"], json!(29.5));
+    assert_eq!(out["length_mm"], json!({"extended": 95.0, "compressed": 65.5}));
+    let fitted = &out["spring"]["installed_mm"];
+    assert!((num(&fitted[0]) - num(&fitted[1]) - 29.5).abs() < 1e-6);
+    assert!(num(&out["spring"]["rate_n_per_mm"]) > 0.05 && out["spring"]["material"] == json!("PETG"));
+    assert!(num(&out["wheel"]["ride_frequency_hz"]) > 0.0);
+    assert!(out["motion_note"].as_str().unwrap().starts_with("drive Shock end 95 slide from 0 to 29.5 mm"));
+    assert!(h.calls.len() < 256, "{} calls", h.calls.len());
+}
+
+#[test]
+fn an_oil_shock_seals_a_steel_rod_and_its_piston_has_holes() {
+    let (h, out) = built("shock", json!({"damper": "oil", "shaft": "steel"}));
+    // The steel rod is a reference; the body's floor has the seal's groove, the piston its holes.
+    assert!(out["components"].as_array().unwrap().iter().any(|c| c.as_str().unwrap().starts_with("Steel rod 3 x")));
+    let hardware: Vec<&str> = out["hardware"].as_array().unwrap().iter().map(|l| l.as_str().unwrap()).collect();
+    assert!(hardware.iter().any(|l| l.starts_with("1 × O-ring 3 × 1 on the shaft")), "{hardware:?}");
+    assert!(hardware.iter().any(|l| l.contains("bladder")), "{hardware:?}");
+    assert_eq!(out["piston"]["holes"]["count"], json!(3));
+    assert!(features(&h).iter().any(|f| f == "Shock piston 95 holes"));
+    // An air gap instead: a bleed screw.
+    let (_, out) = built("shock", json!({"damper": "oil", "shaft": "steel", "oil_cap": "emulsion"}));
+    assert!(out["hardware"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().contains("M2 × 4 screw to bleed")));
+}
+
+#[test]
+fn a_bought_spring_is_a_reference_and_its_rate_is_the_one_given() {
+    let (h, out) = built("shock", json!({"spring": "bought", "spring_rate": 0.6}));
+    assert_eq!(out["spring"]["rate_n_per_mm"], json!(0.6));
+    assert_eq!(out["spring"]["rate_from"], json!("given"));
+    // No spring to print: only its eight coils, fitted.
+    let components: Vec<&str> = out["components"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
+    assert!(!components.iter().any(|c| c.starts_with("Spring ") && !c.ends_with("(reference)")), "{components:?}");
+    assert_eq!(h.comps.iter().find(|c| c.name.starts_with("Spring ")).unwrap().placed.len(), 8);
+    assert!(out["hardware"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().starts_with("1 × compression spring")));
+}
+
+#[test]
+fn a_shock_s_ends_fit_an_arm_s_ball_stud_and_a_tower_s_screw() {
+    // A cup at both ends: the body turns on a ball at the top.
+    let (h, out) = built("shock", json!({"upper_end": "cup"}));
+    assert_eq!(out["ends"]["upper"]["kind"], json!("ball cup"));
+    assert_eq!(out["ends"]["lower"]["ball_mm"], json!(6.0));
+    assert!(num(&out["ends"]["lower"]["misalignment_deg"]) >= 10.0);
+    assert_eq!(kinds(&h, "ball"), 1);
+    // The arm's shock holes take the same M3 thread the ball stud is held by.
+    let (_, arm) = built("arm", json!({}));
+    assert!(arm["hardware"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().contains("M3 screw in the shock hole")));
+    // Eyes at both ends: an M3 screw through each, with the sliding fit.
+    let (_, out) = built("shock", json!({"lower_end": "eye"}));
+    assert_eq!(out["ends"]["lower"], json!({"kind": "eye", "hole_mm": 3.55, "screw": "M3", "width_mm": 6.75}));
+}
+
+#[test]
+fn a_shock_follows_the_printer_s_fits() {
+    let mut h = Fake::default();
+    h.set_param("print_hole_comp", "0.35 mm", "mm");
+    let out = build(&mut h, "shock", json!({})).unwrap();
+    // The bore as drawn is the bore and the hole compensation; the eye the screw, the sliding fit
+    // and the compensation.
+    assert_eq!(out["body"]["bore_drawn_mm"], json!(12.35));
+    assert_eq!(out["ends"]["upper"]["hole_mm"], json!(3.7));
+    assert!((num(&out["thread"]["clearance_mm"]) - 0.35).abs() < 1e-9);
+}
+
+#[test]
+fn shocks_refuse_what_cannot_be_built_before_they_build() {
+    assert_eq!(refused("shock", json!({"stroke": 15})), "stroke");
+    assert_eq!(refused("shock", json!({"stroke": 36})), "stroke");
+    assert_eq!(refused("shock", json!({"damper": "oil"})), "shaft");
+    assert_eq!(refused("shock", json!({"length": 40})), "length");
+    assert_eq!(refused("shock", json!({"coils": 15, "wire": 4})), "coils");
+    assert_eq!(refused("shock", json!({"spring": "bought", "spring_od": 16})), "spring_od");
+}
+
+// ---- blocks --------------------------------------------------------------------------------------
+
+#[test]
+fn a_beam_lies_flat_its_holes_on_the_grid() {
+    let (h, out) = built("block", json!({}));
+    assert_eq!(out["components"], json!(["Beam 9 x 10"]));
+    assert_eq!(out["print_faces"], out["components"]);
+    assert_eq!(out["grid"], json!({"grid": "omi", "pitch_mm": 10.0, "hole_mm": 4.8, "hole_drawn_mm": 5.0}));
+    // Nine holes 10 apart and half a pitch's 0.9 at each end: 89 long, 9 wide, 7 thick.
+    assert_eq!(out["size_mm"], json!({"length": 89.0, "width": 9.0, "thickness": 7.0}));
+    // Laid on its bed face between its first two holes.
+    assert_eq!(h.print_faces[0].2, json!([-35.0, 0.0, 0.0]));
+    // A beam has no joints: it is pinned to what it holds.
+    assert!(joints(&h).is_empty());
+}
+
+#[test]
+fn the_toy_grid_is_8_mm_at_every_scale_and_the_omi_grid_follows_the_scale() {
+    for n in ["8", "10", "24"] {
+        let mut h = Fake::default();
+        h.set_param("omi_scale", n, "");
+        let out = build(&mut h, "block", json!({"grid": "toy"})).unwrap();
+        assert_eq!((out["grid"]["pitch_mm"].clone(), out["size_mm"]["thickness"].clone()), (json!(8.0), json!(7.2)), "1/{n}");
+        let out = build(&mut h, "block", json!({})).unwrap();
+        let pitch = num(&out["grid"]["pitch_mm"]);
+        assert_eq!(pitch, match n {
+            "8" => 12.5,
+            "10" => 10.0,
+            _ => 5.0,
+        });
+    }
+}
+
+#[test]
+fn connectors_and_plates_cut_their_holes_with_chamfered_mouths() {
+    let (h, out) = built("block", json!({"kind": "corner", "holes": 3, "holes_b": 3}));
+    assert_eq!(out["components"], json!(["Corner 3-3 x 10"]));
+    let f = features(&h);
+    for what in ["arm 1", "arm 2", "holes", "mouths"] {
+        assert!(f.iter().any(|n| n == &format!("Corner 3-3 x 10 {what}")), "{what}: {f:?}");
+    }
+    let mouths = h.args("solid.extrude").into_iter().find(|a| a["name"] == json!("Corner 3-3 x 10 mouths")).unwrap();
+    assert_eq!(mouths["taper"], json!("-45 deg"));
+    let (_, out) = built("block", json!({"kind": "plate", "holes": 5, "holes_b": 3}));
+    assert_eq!((out["holes"].clone(), out["size_mm"]["x"].clone(), out["size_mm"]["thickness"].clone()), (json!(15), json!(49.0), json!(3.0)));
+    let (h, out) = built("block", json!({"kind": "cube"}));
+    assert_eq!(out["size_mm"], json!(9.0));
+    assert!(features(&h).iter().any(|n| n.ends_with("hole x")) && features(&h).iter().any(|n| n.ends_with("hole y")));
+    let (_, out) = built("block", json!({"kind": "tee", "holes": 3, "holes_b": 3}));
+    assert_eq!(out["arms"], json!([3, 3]));
+}
+
+#[test]
+fn pins_and_axles_lie_on_a_flat_and_fit_by_the_profile() {
+    let (h, out) = built("block", json!({"kind": "pin"}));
+    assert_eq!(out["components"], json!(["Friction pin 4.85 x 14"]));
+    assert_eq!(out["pin"]["fit"], json!("press: it holds"));
+    assert_eq!(num(&h.print_faces[0].2[2]), 0.0);
+    let (h, out) = built("block", json!({"kind": "pin", "pin": "snap", "span": 3}));
+    assert_eq!(out["pin"]["diameter_mm"], json!(4.45));
+    assert_eq!(out["pin"]["length_mm"], json!(23.4));
+    let f = features(&h);
+    assert!(["bead a", "bead b", "slot a", "slot b"].iter().all(|w| f.iter().any(|n| n.ends_with(w))), "{f:?}");
+    let (_, out) = built("block", json!({"kind": "pin", "pin": "axle_pin", "section": "hex"}));
+    assert_eq!(out["components"], json!(["Axle-pin 4.85 x 14"]));
+    let (_, out) = built("block", json!({"kind": "axle", "holes": 4, "section": "hex"}));
+    assert_eq!(out["components"], json!(["Hex axle 4.45 x 40"]));
+    assert_eq!(out["axle"]["turns_in_mm"], json!(5.0));
+    let (_, out) = built("block", json!({"kind": "spacer"}));
+    assert_eq!(out["spacer_mm"], json!({"outside": 9.0, "bore": 5.0, "length": 5.0}));
+    // Bought: no print, a reference of the steel rod that slides in the holes, and the hardware.
+    let (h, out) = built("block", json!({"kind": "pin", "made": "bought"}));
+    assert_eq!(out["components"], json!(["Friction pin 4.85 x 14 (reference)"]));
+    assert!(h.print_faces.is_empty() && out.get("print_faces").is_none());
+    assert_eq!(out["hardware"], json!(["1 × steel rod Ø4 × 14"]));
+}
+
+#[test]
+fn blocks_refuse_what_cannot_be_built_before_they_build() {
+    assert_eq!(refused("block", json!({"kind": "tee", "holes": 4})), "holes");
+    assert_eq!(refused("block", json!({"holes": 31, "pitch": 12})), "holes");
+    assert_eq!(refused("block", json!({"pitch": 6, "hole": 5})), "hole");
+    assert_eq!(refused("block", json!({"thickness": 1})), "thickness");
+}
+
+// ---- brackets ------------------------------------------------------------------------------------
+
+/// The print point the fake recorded for `body`, and how deep it lies in the sketch `face` drew.
+fn depth_in(h: &Fake, face: &str) -> f64 {
+    let pieces = h.sketch(face).unwrap_or_else(|| panic!("no sketch {face}: {:?}", h.features()));
+    let at = &h.print_faces.last().unwrap().2;
+    omicore::outline::clearance(&pieces, [num(&at[0]), num(&at[1])])
+}
+
+#[test]
+fn an_angle_bracket_lies_on_its_leg_its_standing_holes_teardrops() {
+    let (h, out) = built("bracket", json!({}));
+    assert_eq!(out["components"], json!(["Angle bracket 3-3 x 10"]));
+    assert_eq!(out["print_faces"], out["components"]);
+    let f = features(&h);
+    for what in ["lying leg foot", "lying leg", "standing leg", "fillet", "gusset a", "gusset b", "standing holes"] {
+        assert!(f.iter().any(|n| n == &format!("Angle bracket 3-3 x 10 {what}")), "{what}: {f:?}");
+    }
+    // One hole wide, its gussets at the ends, a 1.5 fillet inside: half the 3 mm plate.
+    assert_eq!(out["legs_mm"], json!({"width": 16.0, "lying": 33.0, "standing": 33.0}));
+    assert_eq!((out["fillet_mm"].clone(), out["gussets_mm"]["legs"].clone()), (json!(1.5), json!(24.0)));
+    // The standing leg's 5 mm holes lie level: teardrops, a circle's arc and lines to the tip.
+    let holes = h.sketch("Angle bracket 3-3 x 10 standing holes profile").unwrap();
+    assert!(holes.iter().any(|p| matches!(p, omicore::outline::Piece::Line(_))), "{holes:?}");
+    // Marked on its lying leg's bed face, beside its first hole and clear of the mouths.
+    assert!(depth_in(&h, "Angle bracket 3-3 x 10 lying leg foot profile") >= omicore::kit::PRINT_FACE_MARGIN);
+    let notes = out["notes"].as_array().unwrap();
+    assert!(notes.iter().any(|n| n.as_str().unwrap().contains("grid's pins")), "{notes:?}");
+    // Screw holes: M3's clearance, a 4.6 plate and the screws and nuts to buy.
+    let (_, out) = built("bracket", json!({"fixing": "screw", "across": 2}));
+    assert_eq!(out["components"], json!(["Angle bracket 3-3 x 10 (2 wide)"]));
+    assert_eq!((out["holes"]["diameter_drawn_mm"].clone(), out["thickness_mm"].clone()), (json!(3.6), json!(4.6)));
+    assert_eq!(out["hardware"], json!(["M3 screws and nuts through its holes"]));
+}
+
+#[test]
+fn a_shock_tower_takes_the_shocks_eyes_on_the_arms_m3_pilots() {
+    let (h, out) = built("bracket", json!({"kind": "tower"}));
+    assert_eq!(out["components"], json!(["Shock tower 3 x 50"]));
+    // Three rows of three M3 pilots, as the arms' shock holes, round under 3 mm.
+    assert_eq!(out["tower_mm"]["shock_holes"], json!(9));
+    assert_eq!(out["tower_mm"]["shock_pilot"], json!(geometry::round(parts::pilot(hardware::Size::M3, 0.2))));
+    let holes = h.sketch("Shock tower 3 x 50 standing holes profile").unwrap();
+    assert!(holes.iter().all(|p| matches!(p, omicore::outline::Piece::Circle { .. })));
+    // A shock's eye on a screw long enough for it, a washer and the 4.6 plate.
+    let hardware = out["hardware"].as_array().unwrap();
+    assert!(hardware[0].as_str().unwrap().starts_with("M3 × 12 screws through the shocks' eyes"), "{hardware:?}");
+    assert!(depth_in(&h, "Shock tower 3 x 50 lying leg foot profile") >= omicore::kit::PRINT_FACE_MARGIN);
+}
+
+#[test]
+fn channels_gussets_and_bumpers_lie_flat_on_their_widest_face() {
+    let (h, out) = built("bracket", json!({"kind": "channel"}));
+    assert_eq!(out["components"], json!(["U channel 3 x 10"]));
+    // A 7 mm beam on edge between the walls, with the sliding fit and the compensation.
+    assert_eq!(out["channel_mm"], json!({"length": 30.0, "inside": 7.55, "walls": 9.0, "outside": 13.55}));
+    assert!(depth_in(&h, "U channel 3 x 10 base foot profile") >= omicore::kit::PRINT_FACE_MARGIN);
+    let (h, out) = built("bracket", json!({"kind": "gusset"}));
+    assert_eq!(out["gusset"], json!({"legs": [3, 3], "holes": 6}));
+    assert!(depth_in(&h, "Gusset plate 3-3 x 10 plate foot profile") >= omicore::kit::PRINT_FACE_MARGIN);
+    let (h, out) = built("bracket", json!({"kind": "bumper"}));
+    assert_eq!(out["print"]["material"], json!("TPU 95A"));
+    assert_eq!(out["bumper_mm"], json!({"length": 30.0, "depth": 20.0, "thickness": 6.0}));
+    assert!(depth_in(&h, "Bumper 30 bar foot profile") >= omicore::kit::PRINT_FACE_MARGIN);
+}
+
+#[test]
+fn a_tube_clamp_and_a_body_post_stand_on_their_bases() {
+    let (h, out) = built("bracket", json!({"kind": "clamp"}));
+    assert_eq!(out["components"], json!(["Tube clamp 8"]));
+    let f = features(&h);
+    for what in ["ring", "tab", "ears", "bore", "bore mouth", "split", "screw hole", "nut pocket"] {
+        assert!(f.iter().any(|n| n == &format!("Tube clamp 8 {what}")), "{what}: {f:?}");
+    }
+    assert_eq!(out["hardware"], json!(["1 × M3 × 12 screw and nut across the split"]));
+    assert!(depth_in(&h, "Tube clamp 8 tab foot profile") >= omicore::kit::PRINT_FACE_MARGIN);
+    let (h, out) = built("bracket", json!({"kind": "post"}));
+    assert_eq!(out["components"], json!(["Body post 6 x 60"]));
+    assert_eq!(out["post_mm"]["clip_holes"], json!(5));
+    assert!(depth_in(&h, "Body post 6 x 60 base foot profile") >= omicore::kit::PRINT_FACE_MARGIN);
+}
+
+#[test]
+fn a_servo_mount_holds_its_servo_and_the_steering_post_is_the_steering_s() {
+    let (h, out) = built("bracket", json!({"kind": "servo"}));
+    assert_eq!(out["components"], json!(["Servo mount standard", "Standard servo (reference)"]));
+    assert_eq!(out["print_faces"], json!(["Servo mount standard"]));
+    assert_eq!(out["servo"]["posts_apart_mm"], json!(40.95));
+    assert!(depth_in(&h, "Servo mount standard base foot profile") >= omicore::kit::PRINT_FACE_MARGIN);
+    // The servo sits on the base, its case between the posts.
+    let servo = h.comps.iter().find(|c| c.name.starts_with("Standard servo")).unwrap();
+    assert_eq!(servo.placed.len(), 1);
+    let (_, out) = built("bracket", json!({"kind": "servo", "servo": "micro", "reference": false}));
+    assert_eq!(out["components"], json!(["Servo mount micro"]));
+    // The steering post: the steering's own bellcrank post.
+    let (h, out) = built("bracket", json!({"kind": "steering"}));
+    assert_eq!(out["components"], json!(["Steering post 8"]));
+    let (s, _) = built("steering", json!({}));
+    let ours: Vec<String> = features(&h).iter().filter_map(|n| n.strip_prefix("Steering post 8 ").map(str::to_owned)).collect();
+    let theirs: Vec<String> = features(&s).iter().filter_map(|n| n.strip_prefix("Bellcrank post ").map(str::to_owned)).collect();
+    assert_eq!(ours, theirs);
+}
+
+#[test]
+fn brackets_refuse_what_cannot_be_built_before_they_build() {
+    assert_eq!(refused("bracket", json!({"kind": "gusset", "holes_b": 1})), "holes_b");
+    assert_eq!(refused("bracket", json!({"kind": "tower", "height": 30, "holes_b": 4})), "holes_b");
+    assert_eq!(refused("bracket", json!({"thickness": 1})), "thickness");
+    assert_eq!(refused("bracket", json!({"kind": "post", "post_diameter": 3})), "post_diameter");
+    assert_eq!(refused("bracket", json!({"fixing": "custom", "hole": 9})), "hole");
+}
+
 // ---- steering ------------------------------------------------------------------------------------
 
 #[test]
@@ -558,6 +874,16 @@ fn every_print_face_lies_on_its_part_s_bed() {
         ("knuckle", json!({"pivot": "kingpin"})),
         ("steering", json!({"mechanism": "rack"})),
         ("steering", json!({})),
+        ("shock", json!({})),
+        ("shock", json!({"damper": "oil", "shaft": "steel", "upper_end": "cup", "lower_end": "eye"})),
+        ("block", json!({"kind": "bent"})),
+        ("block", json!({"kind": "pin", "pin": "snap"})),
+        ("block", json!({"kind": "cube", "grid": "toy"})),
+        ("bracket", json!({})),
+        ("bracket", json!({"kind": "tower", "grid": "toy"})),
+        ("bracket", json!({"kind": "clamp"})),
+        ("bracket", json!({"kind": "servo", "servo": "micro"})),
+        ("bracket", json!({"kind": "steering"})),
     ] {
         let (h, _) = built(entry, params.clone());
         for (body, _, at) in &h.print_faces {

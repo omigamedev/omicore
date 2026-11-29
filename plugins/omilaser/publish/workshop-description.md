@@ -1,29 +1,49 @@
-OmiLaser makes parts to cut and engrave from sheet on a laser, a blue diode (5 to 40 W) by
-default: the laser profile and the test pieces that tune it, plates and boxes, gears in laminated
-stacks, jigs for engraving printed parts in batches, and layouts of parts on a sheet. Every outline
-is grown for the kerf, so parts fit straight off the laser. Its commands sit behind one button in
-the Model tab's Plugins group: **Laser**.
+OmiLaser makes parts to cut from sheet on a laser, a blue diode by default: grid plates and decks
+that bolt to the printed Omi parts, gaskets and pads, trim templates for Lexan bodies, boxes with
+finger, tab-and-slot or T-slot joints, gears cut as glued stacks of layers, jigs for engraving
+printed parts in batches, and layouts of parts on a sheet. It keeps your laser's profile in the
+design and lays out the test pieces that tune it. Every outline is grown for the kerf, so parts fit
+straight off the laser. Its commands sit behind one button in the Model tab's Plugins group:
+**Laser**.
 
-![A finger-jointed box for a battery, assembled, its panels laid flat in front of it as they are cut](images/omilaser-landscape.png)
+![A finger-jointed box, assembled, its five panels laid flat in front of it as they are cut](images/omilaser-landscape.png)
 
-## The laser profile and test pieces
+## Your laser in the design
 
-Your laser, its kerf, the sheet and the power and speed of each role, saved in the design as
-`laser_*` parameters, the defaults xTool's for a 10 W diode in 3 mm birch plywood. Test pieces
-measure what your machine wants: a kerf comb with a vernier, a fit ladder, a hole gauge, a
-finger-joint pair and an engraving grid.
+**Laser profile** saves the laser, its kerf, the sheet and the power, speed and passes for
+cutting, scoring and engraving as the design's `laser_*` parameters. Nine materials a blue diode
+cuts, with xTool's settings for a 10 W diode, scaled for 5 to 40 W; PVC, Lexan, ABS and the
+other sheets that give off chlorine or catch fire are refused by name.
 
-## Plates and boxes
+**The test pieces** measure it: a kerf comb with a vernier, a fit ladder of slots and tabs, a hole
+gauge for pins, M3 and bearings, a finger-joint pair, and a power and speed grid. Each scores its
+own numbers.
 
-Grid plates whose holes match the printed Omi parts, decks with a servo's cut-out and strap slots,
-gaskets and pads following a face, and trim templates for Lexan bodies (never lasered). Boxes with
-finger, tab-and-slot or T-slot joints and captive nuts; lift-off, sliding or living-hinge lids.
+![The test pieces: the kerf comb, the fit ladder, the hole gauge, the joint pair and the engraving grid](images/test-pieces.png)
+
+## Plates, decks and gaskets
+
+Grid plates on the Omi grid or the 8 mm toy grid, for M2, M3, M4 or printed pins. Decks with a
+servo's cut-out and strap slots for a battery. Gaskets and pads that follow a face you pick, past
+its edge, their holes lined up with a printed part's. Trim templates on card to trace on a Lexan
+body, which must never go on a laser.
+
+![A deck: a micro servo's cut-out, strap slots for the battery, grid holes round them](images/deck.png)
+
+## Boxes
+
+From the inside sizes: fingers at every joint, the floor's tabs through slotted walls, or T-slots
+with captive nuts and the screws to buy. Open, closed, or a lift-off, sliding or living-hinge lid,
+with mounting holes on the grid. Each panel is laid flat for cutting and placed again in the
+assembled box.
+
+![A T-slot box with a closed top, screwed together with captive M3 nuts](images/tslot-box.png)
 
 ## Gears from sheet
 
 Spur gears, internal rings and racks with OmiGears' involute teeth, cut as a stack of layers glued
-on alignment pins. The flanks are grown half a kerf as true involutes, so a laser gear meshes with
-a printed one of the same module. Stack the layers straight, step them towards a helical or a
+on alignment pins. The flanks are grown half a kerf as true involutes, so a laser-cut gear meshes
+with a printed one of the same module. Stack the layers straight, step them towards a helical or a
 herringbone gear (each layer turned t · tan β / r), or put a second gear of other teeth on top: a
 compound gear. Bores round, D, hex or keyed, and pins, each with a press, snug or sliding fit.
 
@@ -36,17 +56,15 @@ the parts sit on the bed at known places, every engraved face at one height. Bes
 artwork: serial numbers A1, A2…, a text, or a sketch's curves on each part, with two crosshairs for
 LightBurn's Print and Cut or four dots for its camera.
 
-![An engraving jig of six pockets with its crosshairs, a printed tag in each](images/engrave-jig.png)
+![An engraving jig of six pockets with its crosshairs, a printed tag in five of them](images/engrave-jig.png)
 
 ## Layouts and LightBurn
 
 Lay the design's laser parts flat on sheets of your size, a gap apart, on as many sheets as they
-take: the reply lists what didn't fit. Every part keeps its cut, score and engrave sketches named by
-role, for OmiLaser Export to write a LightBurn project; and SolidCraft's own Export Flat Pattern as
-DXF takes OmiLaser's LightBurn DXF profile, each role on a LightBurn layer of its own.
+take: the reply lists what didn't fit. SolidCraft's own Export Flat Pattern as DXF takes OmiLaser's
+LightBurn DXF profile, each role on a LightBurn layer of its own.
 
 ![A 300 x 200 sheet holding a gear stack's layers and a grid plate](images/layout.png)
 
-**Never on a laser:** PVC and vinyl, artificial leather, ABS, polycarbonate, HDPE, PTFE, foams,
-fibreglass, coated carbon fibre and neoprene. A blue diode won't cut or mark clear, blue or white
-acrylic, or white and clear filament.
+Every part is a sheet body with its cut, score and engrave lines in named sketches, which
+**OmiLaser Export** writes as a LightBurn project or a laser SVG.
