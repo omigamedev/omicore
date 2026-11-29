@@ -141,6 +141,9 @@ pub struct Run<'h> {
     suffix: String,
     /// The component that was active when the run started, where the parts go (0: the design).
     home: u64,
+    /// The component made active again when the run finishes: `home`, unless
+    /// [`Run::start_in_design`] put the parts in the design instead of the component that was active.
+    back: u64,
     /// The placement every part gets on top of its own: the run's plane.
     frame: Place,
     parts: Vec<Part>,
@@ -165,7 +168,21 @@ pub fn free_suffix(host: &mut dyn Host, stems: &[String]) -> Result<(String, u64
 impl<'h> Run<'h> {
     pub fn start(host: &'h mut dyn Host, stems: &[String], plane: &str) -> Result<Self, Failure> {
         let (suffix, home) = free_suffix(host, stems)?;
-        Ok(Run { host, suffix, home, frame: Place::on_plane(plane), parts: Vec::new(), open: None, sketches: Vec::new(), joints: Vec::new(), links: Vec::new() })
+        Ok(Run { host, suffix, home, back: home, frame: Place::on_plane(plane), parts: Vec::new(), open: None, sketches: Vec::new(), joints: Vec::new(), links: Vec::new() })
+    }
+
+    /// Starts a run whose parts go into the design itself, whatever component is active; that
+    /// component is active again when the run finishes. For parts whose features pick their own
+    /// edges and faces by points, such as chamfers and print faces: SolidCraft 0.51.2 authors
+    /// features in a component placed away from the origin inconsistently, and a chamfer picked
+    /// there fails the run. One more host call when a component is active.
+    pub fn start_in_design(host: &'h mut dyn Host, stems: &[String], plane: &str) -> Result<Self, Failure> {
+        let mut run = Run::start(host, stems, plane)?;
+        if run.home != 0 {
+            run.host.run("component.activate", json!({"component": "root"}))?;
+            run.home = 0;
+        }
+        Ok(run)
     }
 
     /// `stem` with this run's suffix.
@@ -303,7 +320,7 @@ impl<'h> Run<'h> {
     /// parts' names to `out` as `components`, and `joints` when it made any.
     pub fn finish(mut self, out: &mut Value) -> Result<(), Failure> {
         if self.open.take().is_some() {
-            self.host.run("component.activate", json!({"component": if self.home == 0 { json!("root") } else { json!(self.home) }}))?;
+            self.host.run("component.activate", json!({"component": component_arg(self.home)}))?;
         }
         for part in &self.parts {
             let place = part.place.then(&self.frame);
@@ -348,6 +365,9 @@ impl<'h> Run<'h> {
         if !self.sketches.is_empty() {
             self.host.run("browser.visibility", json!({"visible": false, "items": self.sketches}))?;
         }
+        if self.back != self.home {
+            self.host.run("component.activate", json!({"component": component_arg(self.back)}))?;
+        }
         let mut components: Vec<&str> = Vec::new();
         for part in &self.parts {
             if !components.contains(&part.name.as_str()) {
@@ -364,6 +384,15 @@ impl<'h> Run<'h> {
         }
         self.host.progress(1.0, "done");
         Ok(())
+    }
+}
+
+/// How `component.activate` names component `id`: the design itself is `"root"`.
+fn component_arg(id: u64) -> Value {
+    if id == 0 {
+        json!("root")
+    } else {
+        json!(id)
     }
 }
 
@@ -449,5 +478,36 @@ mod tests {
         let second = vec!["spur gear z20 m2 (2)".to_string(), "spur gear z20 m2 (2) profile".to_string()];
         assert_eq!(unique_suffix(&second, &["Spur gear z20 m2".to_string()]), "");
         assert_eq!(unique_suffix(&["spur gear z20 m2 (x)".to_string()], &["Spur gear z20 m2".to_string()]), " (2)");
+    }
+
+    /// A plugin that makes parts.
+    struct Parts;
+
+    impl crate::fake::Plugin for Parts {
+        const COMMANDS: &'static [&'static str] = &["component.activate", "component.create", "component.list", "document.inspect"];
+    }
+
+    #[test]
+    fn a_run_puts_its_parts_in_the_active_component_or_in_the_design_and_leaves_that_active() {
+        let mut h = crate::fake::Fake::<Parts>::default();
+        let chassis = h.run("component.create", json!({"name": "Chassis", "parent": 0})).unwrap()["component"].as_u64().unwrap();
+        // In the component that is active.
+        let mut run = Run::start(&mut h, &["Plate".to_string()], "XY").unwrap();
+        run.part("Plate").unwrap();
+        run.finish(&mut json!({})).unwrap();
+        assert_eq!((&h.args("component.create")[1]["parent"], h.active), (&json!(chassis), chassis));
+        assert_eq!(h.args("component.activate"), [&json!({"component": chassis})]);
+        // In the design itself, the component active again afterwards.
+        let mut run = Run::start_in_design(&mut h, &["Bracket".to_string()], "XY").unwrap();
+        run.part("Bracket").unwrap();
+        run.finish(&mut json!({})).unwrap();
+        assert_eq!((&h.args("component.create")[2]["parent"], h.active), (&json!(0), chassis));
+        assert_eq!(h.args("component.activate")[1..], [&json!({"component": "root"}), &json!({"component": "root"}), &json!({"component": chassis})]);
+        // With the design active, nothing more is asked.
+        h.run("component.activate", json!({"component": "root"})).unwrap();
+        let mut run = Run::start_in_design(&mut h, &["Strap".to_string()], "XY").unwrap();
+        run.part("Strap").unwrap();
+        run.finish(&mut json!({})).unwrap();
+        assert_eq!((h.args("component.activate").len(), h.active), (6, 0));
     }
 }

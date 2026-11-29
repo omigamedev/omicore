@@ -63,7 +63,11 @@ runs as a job, and its fields, built with `num`, `above`, `int`, `choice`, `flag
 **Its parts** are built with `omicore::model::Run`:
 
 - `Run::start(host, stems, plane)`, then `run.part(stem)` for each part: every part is a component
-  of its own, drawn about its own origin with its axis along +Z.
+  of its own, drawn about its own origin with its axis along +Z. The parts go into the active
+  component. Parts that pick their own edges or faces by points (chamfers, print faces) start
+  with `Run::start_in_design` instead: SolidCraft 0.51.2 fails such picks in a component placed
+  away from the origin, so the parts go into the design, and the active component is active
+  again afterwards.
 - `run.sketch(...)` and `run.feature("solid.extrude" | "solid.revolve" | …, args)`.
 - `run.place(part, Place)` puts the part's component in the design; `run.again(part, place)` adds
   another placement of the same component (four wheels, a hundred track links).
