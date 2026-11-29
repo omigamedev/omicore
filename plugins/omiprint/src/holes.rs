@@ -699,7 +699,11 @@ fn nut_face(plan: &mut Plan, spec: &Spec, site: &Site, p: &Printer, nut: Nut) ->
 #[allow(clippy::too_many_arguments)]
 fn carried(plan: &mut Plan, spec: &Spec, site: &Site, p: &Printer, (r, d, depth): (f64, f64, Option<f64>), void: &Void, top: f64, (near, far_side): (f64, f64), up_face: bool) {
     let lh = p.layer;
-    let m = if up_face { spec.bevel } else { mouth(spec, site) };
+    // A void that opens on the face it is drilled from leaves the hole no mouth to bevel: drilled
+    // after the void, SolidCraft would put the bevel where the hole meets the part, at the void's
+    // ceiling, into the bridge layers.
+    let opens_on_face = !up_face && near <= 1e-9;
+    let m = if up_face { spec.bevel } else if opens_on_face { 0.0 } else { mouth(spec, site) };
     let recess = if m > 0.0 { Recess::Countersink { diameter: r6(d + 2.0 * m), angle: 90.0 } } else { Recess::Plain };
     let tip = (!up_face).then_some(()).and(depth).map(|_| 90.0);
     match spec.bridges {
@@ -1086,6 +1090,9 @@ mod tests {
         // the first layer against elephant's foot.
         let p = plan(&s, &site(Facing::Down, 0.0, 10.0), &printer()).unwrap();
         assert_eq!(labels(&p), ["pocket", "hole", "bridge 1", "bridge 2", "bridge 3", "bridge 4", "bed relief"]);
+        // The hole's mouth is in the pocket: no bevel there, which would land on the bridge layers.
+        let Cut::Hole(drill) = &p.cuts[1].1 else { panic!() };
+        assert_eq!(drill.recess, Recess::Plain);
         let depths: Vec<(f64, Option<f64>)> = p.cuts[2..6].iter().map(|(_, c)| if let Cut::Prism { from, to, .. } = c { (*from, *to) } else { panic!() }).collect();
         assert_eq!(depths, [(2.8, Some(3.0)), (3.0, Some(3.2)), (3.2, Some(3.4)), (3.4, Some(3.6))]);
         // Each layer is one closed loop, and no layer reaches past the pocket.
