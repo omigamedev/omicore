@@ -66,7 +66,7 @@ pub fn entry() -> Entry {
     let mut f = vec![
         choice("kind", "Kind", "roller", &KINDS).help("A bearing printed in place, a bushing or washer, or a seat for a bearing you buy").link(readme::BEARINGS).section("Bearing"),
         choice("bearing", "Bought bearing", "MR105", &BEARING_OPTS)
-            .help("The catalogue bearing the seat takes: its pocket is its outside Ø with the hole compensation and a light press, its lip under the outer race")
+            .help("The catalogue bearing the seat takes: its pocket is its outside Ø with the hole compensation and the printer's press fit, its lip under the outer race")
             .when(When::Is("kind", "seat")),
         flag("shielded", "Shielded (ZZ or 2RS)", true).help("A shielded bearing is wider than an open one in most small sizes: the pocket takes its width").when(When::Is("kind", "seat")),
         num("outside", "Outside Ø (mm, 0 = from the scale)", 0.0, 0.0, 150.0)

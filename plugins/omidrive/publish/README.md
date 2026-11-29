@@ -198,7 +198,7 @@ Set screws tap their own thread (ISO 4029, cup point); clamp screws are socket h
 - **Plain bushing** and **thrust washer**: a sliding fit; a shaft that is not round turns on its
   corners' circle.
 - **Seat for a bought bearing**: a pocket of the catalogue bearing's outside Ø with the hole
-  compensation and a light press (0.075 a side), opening upwards onto a backing lip 1.25 in (2.5
+  compensation and the printer's press fit, opening upwards onto a backing lip 1.25 in (2.5
   on larger bearings), with a 0.4 lead-in. The catalogue is omicore's: MR63 to 6802 and 6900,
   shielded widths kept.
 
@@ -227,7 +227,8 @@ pins or screws to any Omi plate, beam or mount; or M3 holes with no grid.
   D, double D or square outside for the outer part's bore: motor shaft to hex, shaft to shaft, a
   gear's bore to a shaft, a steel pin in a grid hole.
 - **Bearing sleeve**: a catalogue bearing on a shaft of another size or profile, its outside a
-  light press in the bearing's bore, on a collar against the inner race.
+  press in the bearing's bore (the printer's press fit, the other way round), on a collar against
+  the inner race.
 - **Ball-stud boss**: a tapped boss for an M2 to M4 ball stud, on a base with grid holes.
 - **Spring perch**: a flange and a spigot that centres a bought spring on a shaft or a shock body.
 
