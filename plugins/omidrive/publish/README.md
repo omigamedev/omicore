@@ -56,6 +56,8 @@ torque: printed upright, a shaft snaps across its layers. It lies on a flat cut 
 leans 45°, and a stepped shaft's segments all lie on the flat the smallest needs (a larger hex's
 bottom face is cut there, and the reply says by how much). The print face is marked on that flat.
 
+![Round, D, double D, hex, square, keyed and splined shafts, and a stepped one](images/shafts.png)
+
 ## Profiles
 
 - **Round**: for bearings and bushings; a set screw, a pin or a press fit holds what goes on it.
@@ -148,6 +150,10 @@ the output follows the formula exactly. A double joint takes half the bend at ea
 at constant speed. **Speed (rpm)** warns past Spicer's advisory, about 31.6 / ω, which heavy fast
 shafts should keep under.
 
+![A universal joint bent 30°, its input turning a whole turn](images/ujoint-turning.gif)
+
+![A double joint bent 40°, 20° at each cross, beside a splined telescoping shaft](images/driveshaft.png)
+
 ## Couplings
 
 - **Rigid sleeve**: bored for a shaft at each end, a set screw on each.
@@ -170,6 +176,8 @@ shafts should keep under.
 Hubs, jaws and cups print standing on their bore's end, so jaw and slot walls are perimeters. Hub
 A turns on a revolute joint, hub B with it through a gear link of 1; an Oldham disc slides on two
 sliders; a dogbone plunges in cup A on a slider limited to the plunge.
+
+![Rigid, clamp, jaw, Oldham, drive dog, dogbone and CVD couplings](images/couplings.png)
 
 ## Bores and fixings
 
@@ -198,6 +206,8 @@ The outer race stays put, the inner race turns on it, and every roller or ball g
 cage's speed, geared to the inner race. Printed bearings suit pivots, wheels and slow shafts; at a
 motor's speed a bought bearing's seat lasts.
 
+![A printed roller bearing apart: its races and a roller with its ridge](images/bearing-apart.png)
+
 ## Housings
 
 A bearing goes in a **pillow block** (on a base with two holes, holding a shaft parallel to a
@@ -208,6 +218,8 @@ plain ring to press into a case), or nothing. A printed bearing's outer race is 
 Mounting holes lie on the building-block grid: the **Omi grid** (4.8 mm holes 10 mm apart at 1/10,
 following the scale) or the **toy grid** (4.8 mm holes 8 mm apart at every scale), so a housing
 pins or screws to any Omi plate, beam or mount; or M3 holes with no grid.
+
+![Pillow blocks for an MR105, a printed roller bearing and a bushing, and a 608's flange](images/pillow-blocks.png)
 
 ## Adaptors
 
@@ -223,6 +235,8 @@ The bought shaft is held by a press fit, a hole across for the outer part's set 
 slit, or glue. Wheel hexes, set-screw, servo and flange hubs are OmiWheels' `hub`
 ([omigamedev/omiwheels](https://github.com/omigamedev/omiwheels)); servo horn plates are OmiPower's
 `servo-mount`.
+
+![A motor shaft's hex sleeve, a 608's bearing sleeve, a ball-stud boss and a spring perch](images/adaptors.png)
 
 ## Fits and printing
 

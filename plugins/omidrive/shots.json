@@ -1,0 +1,1419 @@
+{
+  "shots": [
+    {
+      "name": "omidrive-landscape",
+      "parts": [
+        {
+          "entry": "ujoint",
+          "params": {
+            "plane": "YZ",
+            "kind": "double",
+            "angle": 40
+          }
+        },
+        {
+          "entry": "shaft",
+          "params": {
+            "plane": "YZ",
+            "kind": "telescoping",
+            "profile": "spline",
+            "size": 8,
+            "length": 90,
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Slip tube hex 12.3 x 44.5:1",
+            "space": "world",
+            "translate": [
+              -62,
+              40,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Slip shaft spline 8 x 77.5:1",
+            "space": "world",
+            "translate": [
+              -62,
+              40,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "coupling",
+          "params": {
+            "kind": "jaw",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Coupling jaw hub A 19:1",
+            "space": "world",
+            "translate": [
+              -30,
+              -40,
+              -9
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Coupling jaw hub B 19:1",
+            "space": "world",
+            "translate": [
+              -30,
+              -40,
+              -9
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Coupling spider 19:1",
+            "space": "world",
+            "translate": [
+              -30,
+              -40,
+              -9
+            ]
+          }
+        },
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "roller",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller bearing 6x22x7:1",
+            "space": "world",
+            "translate": [
+              48,
+              -40,
+              -9
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller bearing inner race 6x22x7:1",
+            "space": "world",
+            "translate": [
+              48,
+              -40,
+              -9
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:1",
+            "space": "world",
+            "translate": [
+              48,
+              -40,
+              -9
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:2",
+            "space": "world",
+            "translate": [
+              48,
+              -40,
+              -9
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:3",
+            "space": "world",
+            "translate": [
+              48,
+              -40,
+              -9
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:4",
+            "space": "world",
+            "translate": [
+              48,
+              -40,
+              -9
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:5",
+            "space": "world",
+            "translate": [
+              48,
+              -40,
+              -9
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:6",
+            "space": "world",
+            "translate": [
+              48,
+              -40,
+              -9
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:7",
+            "space": "world",
+            "translate": [
+              48,
+              -40,
+              -9
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:8",
+            "space": "world",
+            "translate": [
+              48,
+              -40,
+              -9
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:9",
+            "space": "world",
+            "translate": [
+              48,
+              -40,
+              -9
+            ]
+          }
+        },
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "seat",
+            "bearing": "MR105",
+            "housing": "pillow"
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Pillow block MR105:1",
+            "space": "world",
+            "translate": [
+              70,
+              34,
+              -9
+            ]
+          }
+        },
+        {
+          "entry": "adaptor",
+          "params": {
+            "kind": "sleeve"
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Adaptor d 5 to hex 8:1",
+            "space": "world",
+            "translate": [
+              4,
+              -48,
+              -9
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "U-joint yoke *": "blue",
+        "U-joint cross*": "orange",
+        "U-joint centre yoke *": "silver",
+        "Slip tube *": "graphite",
+        "Slip shaft *": "orange",
+        "Coupling jaw hub *": "blue",
+        "Coupling spider *": "teal",
+        "Roller bearing *": "silver",
+        "Roller bearing inner race *": "orange",
+        "Roller 6x22x7": "yellow",
+        "Pillow block *": "blue",
+        "Adaptor *": "red"
+      },
+      "camera": {
+        "yaw": -28,
+        "pitch": 32,
+        "fov": 22,
+        "fill": 0.93
+      }
+    },
+    {
+      "name": "driveshaft",
+      "parts": [
+        {
+          "entry": "ujoint",
+          "params": {
+            "plane": "YZ",
+            "kind": "double",
+            "angle": 40
+          }
+        },
+        {
+          "entry": "shaft",
+          "params": {
+            "plane": "YZ",
+            "kind": "telescoping",
+            "profile": "spline",
+            "size": 8,
+            "length": 90,
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Slip tube hex 12.3 x 44.5:1",
+            "space": "world",
+            "translate": [
+              -2,
+              28,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Slip shaft spline 8 x 77.5:1",
+            "space": "world",
+            "translate": [
+              -2,
+              28,
+              0
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "U-joint yoke *": "blue",
+        "U-joint cross*": "orange",
+        "U-joint centre yoke *": "silver",
+        "Slip tube *": "graphite",
+        "Slip shaft *": "orange"
+      },
+      "camera": {
+        "yaw": -30,
+        "pitch": 28,
+        "fov": 20,
+        "fill": 0.92
+      }
+    },
+    {
+      "name": "ujoint-turning",
+      "parts": [
+        {
+          "entry": "ujoint",
+          "params": {
+            "plane": "YZ",
+            "angle": 30
+          }
+        }
+      ],
+      "colours": {
+        "U-joint yoke A *": "blue",
+        "U-joint cross*": "orange",
+        "U-joint yoke B *": "silver"
+      },
+      "camera": {
+        "yaw": -35,
+        "pitch": 26,
+        "fov": 20,
+        "fill": 0.85
+      },
+      "kind": "animation",
+      "width": 800,
+      "height": 600,
+      "drive": {
+        "joint": "U-joint yoke A * axis",
+        "from": 0,
+        "to": 360
+      },
+      "frames": 72,
+      "fps": 24
+    },
+    {
+      "name": "shafts",
+      "parts": [
+        {
+          "entry": "shaft",
+          "params": {
+            "plane": "YZ",
+            "kind": "plain",
+            "profile": "round",
+            "size": 8,
+            "length": 50,
+            "joints": false
+          }
+        },
+        {
+          "entry": "shaft",
+          "params": {
+            "plane": "YZ",
+            "kind": "plain",
+            "profile": "d",
+            "size": 8,
+            "length": 50,
+            "end_a": "cross_hole",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Shaft d 8 x 50:1",
+            "space": "world",
+            "translate": [
+              0,
+              14,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "shaft",
+          "params": {
+            "plane": "YZ",
+            "kind": "plain",
+            "profile": "double_d",
+            "size": 8,
+            "length": 50,
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Shaft double-d 8 x 50:1",
+            "space": "world",
+            "translate": [
+              0,
+              28,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "shaft",
+          "params": {
+            "plane": "YZ",
+            "kind": "plain",
+            "profile": "hex",
+            "size": 8,
+            "length": 50,
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Shaft hex 8 x 50:1",
+            "space": "world",
+            "translate": [
+              0,
+              42,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "shaft",
+          "params": {
+            "plane": "YZ",
+            "kind": "plain",
+            "profile": "square",
+            "size": 8,
+            "length": 50,
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Shaft square 8 x 50:1",
+            "space": "world",
+            "translate": [
+              0,
+              56,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "shaft",
+          "params": {
+            "plane": "YZ",
+            "kind": "plain",
+            "profile": "keyed",
+            "size": 8,
+            "length": 50,
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Shaft keyed 8 x 50:1",
+            "space": "world",
+            "translate": [
+              0,
+              70,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "shaft",
+          "params": {
+            "plane": "YZ",
+            "kind": "plain",
+            "profile": "spline",
+            "size": 8,
+            "length": 50,
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Shaft spline 8 x 50:1",
+            "space": "world",
+            "translate": [
+              0,
+              84,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "shaft",
+          "params": {
+            "plane": "YZ",
+            "kind": "stepped",
+            "size": 10,
+            "segments": "4",
+            "profile_2": "round",
+            "profile_3": "d",
+            "size_3": 6,
+            "profile_4": "square",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Stepped shaft 10 x 90:1",
+            "space": "world",
+            "translate": [
+              0,
+              100,
+              0
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Shaft *": "blue",
+        "Stepped shaft *": "orange"
+      },
+      "camera": {
+        "yaw": -38,
+        "pitch": 32,
+        "fov": 20,
+        "fill": 0.93
+      }
+    },
+    {
+      "name": "couplings",
+      "parts": [
+        {
+          "entry": "coupling",
+          "params": {
+            "kind": "rigid",
+            "joints": false
+          }
+        },
+        {
+          "entry": "coupling",
+          "params": {
+            "kind": "clamp",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Coupling clamp 21 x 17.5:1",
+            "space": "world",
+            "translate": [
+              28,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "coupling",
+          "params": {
+            "kind": "jaw",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Coupling jaw hub A 19:1",
+            "space": "world",
+            "translate": [
+              58,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Coupling jaw hub B 19:1",
+            "space": "world",
+            "translate": [
+              58,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Coupling spider 19:1",
+            "space": "world",
+            "translate": [
+              58,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "coupling",
+          "params": {
+            "kind": "oldham",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Coupling Oldham hub A 15:1",
+            "space": "world",
+            "translate": [
+              86,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Coupling Oldham hub B 15:1",
+            "space": "world",
+            "translate": [
+              86,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Coupling Oldham disc 15:1",
+            "space": "world",
+            "translate": [
+              86,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "coupling",
+          "params": {
+            "kind": "dog",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Coupling dog hub A 19:1",
+            "space": "world",
+            "translate": [
+              112,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Coupling dog hub B 19:1",
+            "space": "world",
+            "translate": [
+              112,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "coupling",
+          "params": {
+            "kind": "dogbone",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Dogbone cup A 15:1",
+            "space": "world",
+            "translate": [
+              140,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Dogbone bone 5 x 40:1",
+            "space": "world",
+            "translate": [
+              140,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Dogbone cup B 15:1",
+            "space": "world",
+            "translate": [
+              140,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "coupling",
+          "params": {
+            "kind": "cvd",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "CVD cup A 15:1",
+            "space": "world",
+            "translate": [
+              166,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "CVD bone 5 x 40:1",
+            "space": "world",
+            "translate": [
+              166,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "CVD cup B 15:1",
+            "space": "world",
+            "translate": [
+              166,
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Coupling sleeve *": "blue",
+        "Coupling clamp *": "orange",
+        "Coupling jaw hub *": "blue",
+        "Coupling spider *": "teal",
+        "Coupling Oldham hub *": "orange",
+        "Coupling Oldham disc *": "silver",
+        "Coupling dog hub *": "blue",
+        "Dogbone cup *": "silver",
+        "Dogbone bone *": "orange",
+        "CVD cup *": "silver",
+        "CVD bone *": "red"
+      },
+      "camera": {
+        "yaw": -16,
+        "pitch": 22,
+        "fov": 16,
+        "fill": 0.95
+      }
+    },
+    {
+      "name": "bearing-apart",
+      "parts": [
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "roller",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller bearing inner race 6x22x7:1",
+            "space": "world",
+            "translate": [
+              0,
+              0,
+              16
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:1",
+            "space": "world",
+            "translate": [
+              9,
+              0,
+              8
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Roller bearing 6x22x7": "blue",
+        "Roller bearing inner race *": "orange",
+        "Roller 6x22x7": "yellow"
+      },
+      "camera": {
+        "yaw": -30,
+        "pitch": 34,
+        "fov": 20,
+        "fill": 0.9
+      }
+    },
+    {
+      "name": "bearings",
+      "parts": [
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "roller",
+            "joints": false
+          }
+        },
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "ball",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball bearing 6x22x3.39:1",
+            "space": "world",
+            "translate": [
+              30,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball bearing inner race 6x22x3.39:1",
+            "space": "world",
+            "translate": [
+              30,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball 6x22x3.39:1",
+            "space": "world",
+            "translate": [
+              30,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball 6x22x3.39:2",
+            "space": "world",
+            "translate": [
+              30,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball 6x22x3.39:3",
+            "space": "world",
+            "translate": [
+              30,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball 6x22x3.39:4",
+            "space": "world",
+            "translate": [
+              30,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball 6x22x3.39:5",
+            "space": "world",
+            "translate": [
+              30,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball 6x22x3.39:6",
+            "space": "world",
+            "translate": [
+              30,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball 6x22x3.39:7",
+            "space": "world",
+            "translate": [
+              30,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball 6x22x3.39:8",
+            "space": "world",
+            "translate": [
+              30,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball 6x22x3.39:9",
+            "space": "world",
+            "translate": [
+              30,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball 6x22x3.39:10",
+            "space": "world",
+            "translate": [
+              30,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball 6x22x3.39:11",
+            "space": "world",
+            "translate": [
+              30,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball 6x22x3.39:12",
+            "space": "world",
+            "translate": [
+              30,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "bushing"
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Bushing 6x22x7:1",
+            "space": "world",
+            "translate": [
+              60,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "thrust"
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Thrust washer 6x22x1.6:1",
+            "space": "world",
+            "translate": [
+              90,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "seat",
+            "bearing": "608"
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Bearing seat 608:1",
+            "space": "world",
+            "translate": [
+              120,
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Roller bearing *": "blue",
+        "Roller 6x22x7": "yellow",
+        "Ball bearing *": "blue",
+        "Ball 6x22x3.39": "yellow",
+        "Bushing *": "orange",
+        "Thrust washer *": "teal",
+        "Bearing seat *": "silver"
+      },
+      "camera": {
+        "yaw": -18,
+        "pitch": 40,
+        "fov": 16,
+        "fill": 0.95
+      }
+    },
+    {
+      "name": "pillow-blocks",
+      "parts": [
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "seat",
+            "bearing": "MR105",
+            "housing": "pillow"
+          }
+        },
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "roller",
+            "housing": "pillow",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Pillow block 6x22x7:1",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller bearing inner race 6x22x7:1",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:1",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:2",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:3",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:4",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:5",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:6",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:7",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:8",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:9",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "bushing",
+            "housing": "pillow",
+            "grid": "toy",
+            "bore": 8
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Pillow block 8x22x7:1",
+            "space": "world",
+            "translate": [
+              122,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "seat",
+            "bearing": "608",
+            "housing": "flange"
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Flange bearing 608:1",
+            "space": "world",
+            "translate": [
+              60,
+              62,
+              0
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Pillow block *": "blue",
+        "Flange bearing *": "orange",
+        "Roller bearing *": "silver",
+        "Roller 6x22x7": "yellow"
+      },
+      "camera": {
+        "yaw": -24,
+        "pitch": 34,
+        "fov": 18,
+        "fill": 0.93
+      }
+    },
+    {
+      "name": "adaptors",
+      "parts": [
+        {
+          "entry": "adaptor",
+          "params": {
+            "kind": "sleeve",
+            "hold": "set_screw"
+          }
+        },
+        {
+          "entry": "adaptor",
+          "params": {
+            "kind": "bearing",
+            "bearing": "608"
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Adaptor d 5 to 608:1",
+            "space": "world",
+            "translate": [
+              24,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "adaptor",
+          "params": {
+            "kind": "ball_stud"
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball-stud boss M3:1",
+            "space": "world",
+            "translate": [
+              56,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "adaptor",
+          "params": {
+            "kind": "spring_perch"
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Spring perch 12 on d 5:1",
+            "space": "world",
+            "translate": [
+              90,
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Adaptor d 5 to hex *": "blue",
+        "Adaptor d 5 to 608": "orange",
+        "Ball-stud boss *": "teal",
+        "Spring perch *": "red"
+      },
+      "camera": {
+        "yaw": -22,
+        "pitch": 30,
+        "fov": 16,
+        "fill": 0.95
+      }
+    }
+  ]
+}
