@@ -251,6 +251,57 @@ pub fn reach(pieces: &[Piece]) -> f64 {
     pieces.iter().flat_map(|p| p.sample(0.2)).map(|p| p[0].hypot(p[1])).fold(0.0, f64::max)
 }
 
+/// How finely [`clearance`] and [`deepest`] follow arcs and circles, radians: a chord of a 100 mm
+/// circle strays 0.005 mm from it.
+const DEPTH_STEP: f64 = 0.02;
+
+/// How deep `p` lies in the region an outline bounds: its distance to the nearest edge of the
+/// region, negative outside it. The outline's loops ([`loops`]) bound the region by the even-odd
+/// rule, as a sketch's profile is: an outer boundary less its holes, and an island in a hole is
+/// the region again.
+pub fn clearance(pieces: &[Piece], p: P) -> f64 {
+    depth(&loops(pieces, DEPTH_STEP), p)
+}
+
+/// Of `candidates`, the point that lies deepest in the region `pieces` bounds ([`clearance`]),
+/// and how deep it lies; none when there are no candidates.
+pub fn deepest(pieces: &[Piece], candidates: &[P]) -> Option<(P, f64)> {
+    let polys = loops(pieces, DEPTH_STEP);
+    candidates.iter().map(|&p| (p, depth(&polys, p))).fold(None, |best: Option<(P, f64)>, (p, d)| match best {
+        Some((_, b)) if b >= d => best,
+        _ => Some((p, d)),
+    })
+}
+
+/// [`clearance`] in closed polygons.
+fn depth(polys: &[Vec<P>], p: P) -> f64 {
+    let mut nearest = f64::INFINITY;
+    let mut inside = false;
+    for poly in polys {
+        for (i, &a) in poly.iter().enumerate() {
+            let b = poly[(i + 1) % poly.len()];
+            nearest = nearest.min(to_segment(p, a, b));
+            // A ray from p along +x crosses the edge when the edge spans p's y, right of p.
+            if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+                inside = !inside;
+            }
+        }
+    }
+    if inside {
+        nearest
+    } else {
+        -nearest
+    }
+}
+
+/// The distance from `p` to the segment from `a` to `b`.
+fn to_segment(p: P, a: P, b: P) -> f64 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    (p[0] - a[0] - t * dx).hypot(p[1] - a[1] - t * dy)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -279,6 +330,27 @@ mod tests {
         assert_eq!(loops(&disc, 0.01).len(), 1);
         assert!((enclosed_area(&disc, 0.001) - 9.0 * PI).abs() < 1e-4);
         assert!((reach(&disc) - 3.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_point_is_as_deep_in_a_region_as_its_nearest_edge_and_a_hole_is_outside() {
+        // A 10 × 6 plate with a hole of radius 1 about (3, 3).
+        let plate = [polygon(&[[0.0, 0.0], [10.0, 0.0], [10.0, 6.0], [0.0, 6.0]]), Piece::Circle { c: [3.0, 3.0], r: 1.0 }];
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
+        assert!(near(clearance(&plate, [8.0, 3.0]), 2.0), "the right edge is nearest");
+        assert!(near(clearance(&plate, [5.0, 3.0]), 1.0), "the hole's edge is nearest");
+        assert!(near(clearance(&plate, [3.0, 3.5]), -0.5), "in the hole: outside");
+        assert!(near(clearance(&plate, [12.0, 3.0]), -2.0), "beyond the plate");
+        assert!(near(clearance(&plate, [10.0, 3.0]), 0.0), "on its edge");
+        // A ring is two circles; a ring inside the hole of another is the region again.
+        let rings = [Piece::Circle { c: [0.0, 0.0], r: 10.0 }, Piece::Circle { c: [0.0, 0.0], r: 6.0 }, Piece::Circle { c: [0.0, 0.0], r: 3.0 }];
+        assert!(near(clearance(&rings, [8.0, 0.0]), 2.0) && near(clearance(&rings, [4.5, 0.0]), -1.5) && near(clearance(&rings, [1.0, 0.0]), 2.0));
+        // The deepest of some points, and none of none: the middle of the island, 3 from its edge.
+        let points: Vec<P> = (0..=20).map(|k| [f64::from(k) * 0.5, 0.0]).collect();
+        let (best, depth) = deepest(&rings, &points).unwrap();
+        assert!(best == [0.0, 0.0] && near(depth, 3.0), "{best:?} {depth}");
+        assert_eq!(deepest(&rings, &points[12..]).map(|(p, _)| p), Some([8.0, 0.0]));
+        assert!(deepest(&rings, &[]).is_none());
     }
 
     #[test]
