@@ -3,9 +3,12 @@
     {
       "name": "omipower-landscape",
       "parts": [
-        {"entry": "battery", "params": {"cell": "aa", "series": 4, "cover": "lid"}, "move": {"translate": [-62, 48, 0]}},
+        {"entry": "battery", "params": {"cell": "aa", "series": 4, "cover": "lid"}},
+        {"command": "occurrence.drag", "params": {"occurrence": "Battery holder 4xAA:1", "at": [0, 0, 0], "point": [-62, 48, 0]}},
         {"entry": "motor-mount", "params": {"style": "bracket", "slot": 3}, "move": {"translate": [62, 62, 0]}},
-        {"entry": "servo-mount", "params": {"horn": "printed"}, "move": {"translate": [72, -46, 0]}},
+        {"entry": "servo-mount", "params": {"horn": "printed"}},
+        {"command": "occurrence.drag", "params": {"occurrence": "Servo mount standard:1", "at": [0, 0, 0], "point": [72, -46, 0]}},
+        {"command": "occurrence.move", "params": {"occurrence": "Standard servo (reference):1", "space": "world", "translate": [72, -46, 0]}},
         {"entry": "battery", "params": {"cell": "18650-flat", "contact": "spring", "wire_exit": "side"}, "move": {"translate": [-58, -52, 0]}}
       ],
       "colours": {
@@ -63,7 +66,9 @@
     {
       "name": "servo-mount",
       "parts": [
-        {"entry": "servo-mount", "params": {"horn": "printed"}, "move": {"translate": [-40, 0, 0]}},
+        {"entry": "servo-mount", "params": {"horn": "printed"}},
+        {"command": "occurrence.drag", "params": {"occurrence": "Servo mount standard:1", "at": [0, 0, 0], "point": [-40, 0, 0]}},
+        {"command": "occurrence.move", "params": {"occurrence": "Standard servo (reference):1", "space": "world", "translate": [-40, 0, 0]}},
         {"entry": "servo-mount", "params": {"servo": "micro", "style": "bracket", "horn": "adaptor"}, "move": {"translate": [40, 0, 0]}}
       ],
       "colours": {"Servo mount *": "blue", "Servo bracket *": "blue", "* servo (reference)": "graphite", "Servo horn *": "orange"},
@@ -73,8 +78,10 @@
       "name": "tray",
       "parts": [
         {"entry": "tray", "params": {}, "move": {"translate": [0, 42, 0]}},
-        {"entry": "tray", "params": {"pack": "2s-shorty", "style": "box", "lead_notch": "side"}, "move": {"translate": [-25, -42, 0]}},
-        {"entry": "tray", "params": {"pack": "esc", "style": "box", "straps": 0}, "move": {"translate": [62, -42, 0]}}
+        {"entry": "tray", "params": {"pack": "2s-shorty", "style": "box", "lead_notch": "side"}},
+        {"command": "occurrence.drag", "params": {"occurrence": "Battery box 2S shorty:1", "at": [0, 0, 0], "point": [-25, -42, 0]}},
+        {"entry": "tray", "params": {"pack": "esc", "style": "box", "straps": 0}},
+        {"command": "occurrence.drag", "params": {"occurrence": "Electronics box ESC:1", "at": [0, 0, 0], "point": [62, -42, 0]}}
       ],
       "colours": {"Battery tray *": "blue", "Battery box *": "blue", "Electronics box *": "blue", "Battery lid *": "orange", "Electronics lid *": "orange"},
       "camera": {"yaw": -30, "pitch": 45}
