@@ -738,8 +738,9 @@ fn a_printed_horn_fits_the_spline_and_turns() {
     assert_eq!(curves(sketch(&h, "spline"), "line"), 50);
     assert_eq!(out["horn"]["bore_mm"], json!(6.3));
     assert_eq!(out["horn"]["holes_at_mm"], json!([15.0, 12.0, 9.0]));
-    let joints = h.args("joint.as_built");
-    assert_eq!((joints.len(), joints[0]["type"].clone()), (1, json!("revolute")));
+    // The horn turns, and the servo shown is held on the mount.
+    let joints: Vec<Value> = h.args("joint.as_built").iter().map(|j| j["type"].clone()).collect();
+    assert_eq!(joints, [json!("revolute"), json!("rigid")]);
     // A micro's usual spline is its own.
     let (_, out) = built("servo-mount", json!({"horn": "printed", "servo": "micro"}));
     assert_eq!(out["horn"]["spline"], json!("21T Ø5.0"));
@@ -747,49 +748,73 @@ fn a_printed_horn_fits_the_spline_and_turns() {
     assert!(out["horn_plate"]["grid_holes"].as_u64().unwrap() >= 2);
 }
 
-/// The placement of the component whose name starts with `stem`.
+/// The placement of the component whose name starts with `stem`, or ends with it: a reference
+/// body's "(reference)".
 fn placed(h: &Fake, stem: &str) -> u64 {
-    h.comps.iter().find(|c| c.name.starts_with(stem)).unwrap_or_else(|| panic!("no component {stem}")).placed[0].0
+    h.comps.iter().find(|c| c.name.starts_with(stem) || c.name.ends_with(stem)).unwrap_or_else(|| panic!("no component {stem}")).placed[0].0
 }
 
 #[test]
-fn a_lid_slides_on_its_holder_and_a_horn_turns_on_its_mount_so_they_go_where_it_is_moved() {
-    for (entry, params, holder, carried, kind) in [
-        ("battery", json!({"cover": "lid"}), "Battery holder", "Battery lid", "slider"),
-        ("battery", json!({"cell": "9v", "cover": "lid"}), "Battery holder", "Battery lid", "slider"),
-        ("tray", json!({"style": "box"}), "Battery box", "Battery lid", "slider"),
-        ("tray", json!({"pack": "esc", "style": "box", "straps": 0}), "Electronics box", "Electronics lid", "slider"),
-        ("servo-mount", json!({"horn": "printed"}), "Servo mount", "Servo horn", "revolute"),
-        ("servo-mount", json!({"horn": "printed", "servo": "micro", "style": "bracket"}), "Servo bracket", "Servo horn", "revolute"),
+fn a_lid_slides_on_its_holder_a_horn_turns_on_its_mount_and_a_reference_is_held_on_it_so_they_go_where_it_is_moved() {
+    const REF: &str = "(reference)";
+    for (entry, params, holder, carried) in [
+        ("battery", json!({"cover": "lid"}), "Battery holder", vec![("Battery lid", "slider")]),
+        ("battery", json!({"cell": "9v", "cover": "lid"}), "Battery holder", vec![("Battery lid", "slider")]),
+        ("tray", json!({"style": "box"}), "Battery box", vec![("Battery lid", "slider")]),
+        ("tray", json!({"pack": "esc", "style": "box", "straps": 0}), "Electronics box", vec![("Electronics lid", "slider")]),
+        ("servo-mount", json!({"horn": "printed"}), "Servo mount", vec![("Servo horn", "revolute"), (REF, "rigid")]),
+        ("servo-mount", json!({"horn": "printed", "servo": "micro", "style": "bracket"}), "Servo bracket", vec![("Servo horn", "revolute"), (REF, "rigid")]),
+        // The plate on a bought horn turns as the horn under it does.
+        ("servo-mount", json!({"horn": "adaptor"}), "Servo mount", vec![("Servo horn plate", "revolute"), (REF, "rigid")]),
+        ("servo-mount", json!({"horn": "adaptor", "reference": false}), "Servo mount", vec![("Servo horn plate", "revolute")]),
+        ("servo-mount", json!({}), "Servo mount", vec![(REF, "rigid")]),
+        // The motor shown is held on its plate, bracket, clamp or cradle.
+        ("motor-mount", json!({}), "Motor plate", vec![(REF, "rigid")]),
+        ("motor-mount", json!({"style": "bracket"}), "Motor bracket", vec![(REF, "rigid")]),
+        ("motor-mount", json!({"motor": "n20", "style": "clamp"}), "Motor clamp", vec![(REF, "rigid")]),
+        ("motor-mount", json!({"motor": "tt", "style": "clamp"}), "Motor cradle", vec![(REF, "rigid")]),
+        ("motor-mount", json!({"style": "bracket", "reference": false}), "Motor bracket", vec![]),
     ] {
         let (h, out) = built(entry, params.clone());
-        // One joint, holding the lid or the horn to the part that carries it, not to the design:
-        // SolidCraft moves a chain of joints joined to nothing fixed as one.
-        assert_eq!(h.joints.len(), 1, "{entry} {params}");
-        let joint = &h.joints[0];
-        assert_eq!((joint.a, joint.b, joint.kind.as_str()), (placed(&h, holder), placed(&h, carried), kind), "{entry} {params}");
-        assert_eq!(out["joints"], json!([joint.name]), "{entry} {params}");
-        // It moves as it did: a slider along the lid's X through its origin, the horn about its own Z.
-        let at = &h.args("joint.as_built")[0]["at"];
-        if kind == "slider" {
-            assert_eq!(at["z"], json!([1.0, 0.0, 0.0]), "{entry} {params}");
-            assert_eq!(at["occurrence"], json!(joint.b), "{entry} {params}");
+        // A joint for each part carried, holding it to the part that carries it, not to the design:
+        // SolidCraft moves a chain of joints joined to nothing fixed as one. The lid's or the horn's
+        // comes first.
+        assert_eq!(h.joints.len(), carried.len(), "{entry} {params}");
+        for (k, (part, kind)) in carried.iter().enumerate() {
+            let joint = &h.joints[k];
+            assert_eq!((joint.a, joint.b, joint.kind.as_str()), (placed(&h, holder), placed(&h, part), *kind), "{entry} {params}");
+            // It moves as it did: a slider along the lid's X through its origin, the horn about its
+            // own Z; a rigid joint holds the part where it is built.
+            let at = &h.args("joint.as_built")[k]["at"];
+            if *kind == "slider" {
+                assert_eq!(at["z"], json!([1.0, 0.0, 0.0]), "{entry} {params}");
+                assert_eq!(at["occurrence"], json!(joint.b), "{entry} {params}");
+            } else {
+                assert!(at.is_null(), "{entry} {params}: {at}");
+            }
+        }
+        let names: Vec<&str> = h.joints.iter().map(|j| j.name.as_str()).collect();
+        if names.is_empty() {
+            assert!(out.get("joints").is_none(), "{entry} {params}");
         } else {
-            assert!(at.is_null(), "{entry} {params}: {at}");
+            assert_eq!(out["joints"], json!(names), "{entry} {params}");
         }
     }
-    // An edit makes the joint again on the part that carries it: a horn on its mount, built again
-    // in its component for a micro servo; a box's lid on the longer box.
+    // An edit makes the joints again on the part that carries them: a horn and the servo on their
+    // mount, built again in their components for a micro servo; a box's lid on the longer box; the
+    // motor on a bracket instead of a plate.
     for (entry, first, change, holder, carried) in [
-        ("servo-mount", json!({"horn": "printed"}), json!({"servo": "micro", "op": "1"}), "Servo mount", "Servo horn"),
-        ("tray", json!({"style": "box"}), json!({"pack": "2s-shorty", "op": "1"}), "Battery box", "Battery lid"),
+        ("servo-mount", json!({"horn": "printed"}), json!({"servo": "micro", "op": "1"}), "Servo mount", vec!["Servo horn", REF]),
+        ("tray", json!({"style": "box"}), json!({"pack": "2s-shorty", "op": "1"}), "Battery box", vec!["Battery lid"]),
+        ("motor-mount", json!({}), json!({"style": "bracket", "op": "1"}), "Motor plate", vec![REF]),
     ] {
         let mut h = Fake::default();
         edit(&mut h, entry, first);
-        let (holder_at, carried_at) = (placed(&h, holder), placed(&h, carried));
+        let holder_at = placed(&h, holder);
+        let carried_at: Vec<u64> = carried.iter().map(|c| placed(&h, c)).collect();
         edit(&mut h, entry, change.clone());
-        assert_eq!(h.joints.len(), 1, "{entry} {change}");
-        assert_eq!((h.joints[0].a, h.joints[0].b), (holder_at, carried_at), "{entry} {change}");
+        let joints: Vec<(u64, u64)> = h.joints.iter().map(|j| (j.a, j.b)).collect();
+        assert_eq!(joints, carried_at.iter().map(|&c| (holder_at, c)).collect::<Vec<_>>(), "{entry} {change}");
     }
 }
 

@@ -5,10 +5,10 @@
       "parts": [
         {"entry": "battery", "params": {"cell": "aa", "series": 4, "cover": "lid"}},
         {"command": "occurrence.drag", "params": {"occurrence": "Battery holder 4xAA:1", "at": [0, 0, 0], "point": [-62, 48, 0]}},
-        {"entry": "motor-mount", "params": {"style": "bracket", "slot": 3}, "move": {"translate": [62, 62, 0]}},
+        {"entry": "motor-mount", "params": {"style": "bracket", "slot": 3}},
+        {"command": "occurrence.drag", "params": {"occurrence": "Motor bracket 540:1", "at": [0, 0, 0], "point": [62, 62, 0]}},
         {"entry": "servo-mount", "params": {"horn": "printed"}},
         {"command": "occurrence.drag", "params": {"occurrence": "Servo mount standard:1", "at": [0, 0, 0], "point": [72, -46, 0]}},
-        {"command": "occurrence.move", "params": {"occurrence": "Standard servo (reference):1", "space": "world", "translate": [72, -46, 0]}},
         {"entry": "battery", "params": {"cell": "18650-flat", "contact": "spring", "wire_exit": "side"}, "move": {"translate": [-58, -52, 0]}}
       ],
       "colours": {
@@ -57,8 +57,10 @@
     {
       "name": "motor-clamp",
       "parts": [
-        {"entry": "motor-mount", "params": {"motor": "280", "style": "clamp"}, "move": {"translate": [-32, 0, 0]}},
-        {"entry": "motor-mount", "params": {"motor": "tt", "style": "clamp"}, "move": {"translate": [24, 0, 0]}}
+        {"entry": "motor-mount", "params": {"motor": "280", "style": "clamp"}},
+        {"command": "occurrence.drag", "params": {"occurrence": "Motor clamp 280:1", "at": [0, 0, 0], "point": [-32, 0, 0]}},
+        {"entry": "motor-mount", "params": {"motor": "tt", "style": "clamp"}},
+        {"command": "occurrence.drag", "params": {"occurrence": "Motor cradle TT:1", "at": [0, 0, 0], "point": [24, 0, 0]}}
       ],
       "colours": {"Motor clamp *": "blue", "Motor cradle *": "blue", "* motor (reference)": "steel"},
       "camera": {"yaw": -30, "pitch": 38}
@@ -68,8 +70,8 @@
       "parts": [
         {"entry": "servo-mount", "params": {"horn": "printed"}},
         {"command": "occurrence.drag", "params": {"occurrence": "Servo mount standard:1", "at": [0, 0, 0], "point": [-40, 0, 0]}},
-        {"command": "occurrence.move", "params": {"occurrence": "Standard servo (reference):1", "space": "world", "translate": [-40, 0, 0]}},
-        {"entry": "servo-mount", "params": {"servo": "micro", "style": "bracket", "horn": "adaptor"}, "move": {"translate": [40, 0, 0]}}
+        {"entry": "servo-mount", "params": {"servo": "micro", "style": "bracket", "horn": "adaptor"}},
+        {"command": "occurrence.drag", "params": {"occurrence": "Servo bracket micro:1", "at": [0, 0, 0], "point": [40, 0, 0]}}
       ],
       "colours": {"Servo mount *": "blue", "Servo bracket *": "blue", "* servo (reference)": "graphite", "Servo horn *": "orange"},
       "camera": {"yaw": -30, "pitch": 32}

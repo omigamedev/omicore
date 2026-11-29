@@ -343,12 +343,12 @@ fn plate(host: &mut dyn Host, m: &Motor, printer: &Printer, cut: &FaceCut, t: f6
         stems.push(reference_name(m));
     }
     let (mut run, preview) = super::start(host, &stems)?;
-    let (_, name) = run.part(&stem)?;
+    let (mount, name) = run.part(&stem)?;
     extrude(&mut run, &name, "plate", Plane::Across(0.0), &pieces, 0.0, t, Op::New)?;
     finish_part(&mut run, &name, &[[centre[0], -half[1], 0.0]], [centre[0], -half[1] + 1.2, 0.0], printer, preview)?;
     let body = run.body();
     if show {
-        reference(&mut run, m, Place::HOME)?;
+        reference(&mut run, m, Place::HOME, mount)?;
     }
     out["body"] = json!(body);
     out["size_mm"] = json!([round(2.0 * half[0]), round(2.0 * half[1]), t]);
@@ -394,7 +394,7 @@ fn bracket(host: &mut dyn Host, m: &Motor, printer: &Printer, cut: &FaceCut, t: 
         stems.push(reference_name(m));
     }
     let (mut run, preview) = super::start(host, &stems)?;
-    let (_, name) = run.part(&stem)?;
+    let (mount, name) = run.part(&stem)?;
     extrude(&mut run, &name, "base", Plane::Across(0.0), &base, 0.0, t, Op::New)?;
     extrude(&mut run, &name, "face", yz(), &face, 0.0, t, Op::Join)?;
     let web = |run: &mut Run, what: &str, y: f64| -> Result<(), Failure> {
@@ -407,7 +407,7 @@ fn bracket(host: &mut dyn Host, m: &Motor, printer: &Printer, cut: &FaceCut, t: 
     finish_part(&mut run, &name, &edges, [-length + 1.2, mid, 0.0], printer, preview)?;
     let body = run.body();
     if show {
-        reference(&mut run, m, Place::about_y(FRAC_PI_2).then(&Place::shift([0.0, 0.0, axis])))?;
+        reference(&mut run, m, Place::about_y(FRAC_PI_2).then(&Place::shift([0.0, 0.0, axis])), mount)?;
     }
     out["body"] = json!(body);
     out["axis_height_mm"] = json!(round(axis));
@@ -463,7 +463,7 @@ fn clamp(host: &mut dyn Host, m: &Motor, printer: &Printer, grid: Option<Grid>, 
         stems.push(reference_name(m));
     }
     let (mut run, preview) = super::start(host, &stems)?;
-    let (_, name) = run.part(&stem)?;
+    let (mount, name) = run.part(&stem)?;
     extrude(&mut run, &name, "cradle block", Plane::Across(0.0), &[rect([-long / 2.0, -half_w], [long / 2.0, half_w])], 0.0, top, Op::New)?;
     extrude(&mut run, &name, "base", Plane::Across(0.0), &base.outline(), 0.0, foot, Op::Join)?;
     extrude(&mut run, &name, "cradle", yz(), &cradle([0.0, axis], r, lips, top + 1.0), -long / 2.0 - 0.5, long + 1.0, Op::Cut)?;
@@ -476,7 +476,7 @@ fn clamp(host: &mut dyn Host, m: &Motor, printer: &Printer, grid: Option<Grid>, 
             Some([_, _, deep]) => Place::about_z(FRAC_PI_2).then(&Place::about_y(FRAC_PI_2)).then(&Place::shift([long / 2.0 + GEARBOX_ROOM + deep, 0.0, axis])),
             None => Place::about_y(FRAC_PI_2).then(&Place::shift([m.length / 2.0, 0.0, axis])),
         };
-        reference(&mut run, m, place)?;
+        reference(&mut run, m, place, mount)?;
     }
     out["body"] = json!(body);
     out["cradle_mm"] = json!({"diameter": round(2.0 * r), "axis_height": round(axis), "lips_deg": lips, "length": round(long)});
@@ -518,7 +518,7 @@ fn tt_cradle(host: &mut dyn Host, m: &Motor, printer: &Printer, grid: Option<Gri
         stems.push(reference_name(m));
     }
     let (mut run, preview) = super::start(host, &stems)?;
-    let (_, name) = run.part(&stem)?;
+    let (mount, name) = run.part(&stem)?;
     let walls = [rect([-long / 2.0, gap / 2.0], [long / 2.0, half_w]), rect([-long / 2.0, -half_w], [long / 2.0, -gap / 2.0])];
     extrude(&mut run, &name, "base", Plane::Across(0.0), &base.outline(), 0.0, foot, Op::New)?;
     extrude(&mut run, &name, "walls", Plane::Across(0.0), &walls, 0.0, top, Op::Join)?;
@@ -528,7 +528,7 @@ fn tt_cradle(host: &mut dyn Host, m: &Motor, printer: &Printer, grid: Option<Gri
     finish_part(&mut run, &name, &[[0.0, -base.half[1], 0.0]], [0.0, -half_w + 1.0, 0.0], printer, preview)?;
     let body = run.body();
     if show {
-        reference(&mut run, m, Place::shift([0.0, 0.0, foot]))?;
+        reference(&mut run, m, Place::shift([0.0, 0.0, foot]), mount)?;
     }
     out["body"] = json!(body);
     out["holes_mm"] = json!({"apart": apart, "heights": [round(low), round(high)]});
@@ -552,8 +552,9 @@ fn reference_name(m: &Motor) -> String {
 }
 
 /// The motor as a body of its own: not printed, there to show the fit. Drawn with its face on XY at
-/// z = 0, its body below and its shaft up (an outrunner's bell below its back), then placed.
-fn reference(run: &mut Run, m: &Motor, place: Place) -> Result<(), Failure> {
+/// z = 0, its body below and its shaft up (an outrunner's bell below its back), then placed, and
+/// held on part `on`, its mount, so that it goes wherever the mount is moved.
+fn reference(run: &mut Run, m: &Motor, place: Place, on: usize) -> Result<(), Failure> {
     let (index, name) = run.part(&reference_name(m))?;
     let cylinder = |run: &mut Run, what: &str, d: f64, z0: f64, z1: f64, at: P, new: bool| -> Result<(), Failure> {
         let mut args = json!({"diameter": round(d), "height": round(z1 - z0), "base": [round(at[0]), round(at[1]), round(z0)], "axis": "Z", "name": format!("{name} {what}")});
@@ -595,6 +596,7 @@ fn reference(run: &mut Run, m: &Motor, place: Place) -> Result<(), Failure> {
         }
     }
     run.place(index, place);
+    run.fixed_on(index, on);
     Ok(())
 }
 

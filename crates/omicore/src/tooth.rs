@@ -301,17 +301,30 @@ impl SpurGear {
 }
 
 impl InternalGear {
-    /// The toothed bore, counter-clockwise, with a tooth of the ring centred at angle `rotation`.
-    /// The ring's spaces are drawn as the teeth of an external gear: out to the ring's root, in to
-    /// its tips.
-    pub fn bore_outline(&self, rotation: f64) -> Result<Outline, Refusal> {
+    /// One of the ring's spaces, drawn as the tooth of an external gear: out to the ring's root, in
+    /// to its tips.
+    fn space(&self) -> Result<Tooth, Refusal> {
         self.validate()?;
         let c = self.circles();
         let spaces = Circles { pitch: c.pitch, base: c.base, tip: c.root, root: c.tip };
         let half_space = (PI * self.module / 2.0 + self.backlash) / (2.0 * c.pitch);
-        let tooth = involute_side(&spaces, self.pressure_angle.to_radians(), half_space, None, None, self.teeth, drawn_points(self.teeth, self.flank_points))
-            .map_err(|_| ("teeth", "the tooth spaces close at the root; use a smaller pressure angle".to_string()))?;
+        involute_side(&spaces, self.pressure_angle.to_radians(), half_space, None, None, self.teeth, drawn_points(self.teeth, self.flank_points))
+            .map_err(|_| ("teeth", "the tooth spaces close at the root; use a smaller pressure angle".to_string()))
+    }
+
+    /// The toothed bore, counter-clockwise, with a tooth of the ring centred at angle `rotation`.
+    /// The ring's spaces are drawn as the teeth of an external gear: out to the ring's root, in to
+    /// its tips.
+    pub fn bore_outline(&self, rotation: f64) -> Result<Outline, Refusal> {
+        let tooth = self.space()?;
         gear_outline(self.teeth, &tooth, rotation + PI / f64::from(self.teeth)).map_err(|(_, r)| ("teeth", format!("the ring's teeth do not fit: {r}")))
+    }
+
+    /// How wide the ring's teeth are at their tips, in mm along the tip circle: a pitch there less
+    /// a space, as an external gear's tip land is `2 r ψ` at its tip circle.
+    pub fn tip_land(&self) -> Result<f64, Refusal> {
+        let (r, half_space) = self.space()?.root;
+        Ok(r * (2.0 * PI / f64::from(self.teeth) - 2.0 * half_space))
     }
 
     /// The toothed bore with the ring's material grown by `d` mm all round (shrunk for `d` < 0): its
@@ -641,5 +654,23 @@ mod tests {
         assert_eq!(InternalGear { teeth: 120, pinion_teeth: 30, ..free.clone() }.circles().tip, 118.0);
         assert!(InternalGear { teeth: 120, pinion_teeth: 12, ..free.clone() }.circles().tip > 118.5);
         assert_eq!(loops(&fitted.bore_outline(0.0).unwrap(), 0.01).len(), 1);
+    }
+
+    #[test]
+    fn a_rings_tip_land_is_a_pitch_less_a_space_at_its_tips() {
+        // 60 teeth of module 2: the tips 58 mm out, above the base circle, where a space is as wide
+        // as its involutes make it.
+        let ring = InternalGear { teeth: 60, module: 2.0, pressure_angle: 20.0, backlash: 0.0, flank_points: 8, rim: 6.0, pinion_teeth: 0 };
+        let (rb, alpha) = (60.0 * 20f64.to_radians().cos(), 20f64.to_radians());
+        let space = PI / 120.0 + inv(alpha) - inv((rb / 58.0).acos());
+        let land = ring.tip_land().unwrap();
+        assert!((land - 58.0 * (2.0 * PI / 60.0 - 2.0 * space)).abs() < 1e-9, "{land}");
+        assert!(land > 1.8 && land < 1.9, "{land}");
+        // Backlash widens the spaces: the tips lose it, scaled from the pitch circle to theirs.
+        let loose = InternalGear { backlash: 0.1, ..ring.clone() }.tip_land().unwrap();
+        assert!((land - loose - 0.1 * 58.0 / 60.0).abs() < 1e-9, "{loose}");
+        // A ring's tips are wider than a spur's of the same module.
+        assert!(land > 2.0 * spur(20).tooth().unwrap().tip.0 * spur(20).tooth().unwrap().tip.1);
+        assert_eq!(InternalGear { rim: 0.0, ..ring }.tip_land().unwrap_err().0, "rim");
     }
 }
