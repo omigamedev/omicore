@@ -1031,6 +1031,102 @@
             ],
             "angle": "180 deg"
           }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Gearbox half A:1",
+            "space": "world",
+            "translate": [
+              0,
+              80,
+              -41.8
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Gearbox spur z60 m1:1",
+            "space": "world",
+            "translate": [
+              0,
+              80,
+              -41.8
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Gearbox pinion z15 m1:1",
+            "space": "world",
+            "translate": [
+              0,
+              80,
+              -41.8
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Gearbox slipper hub 47.6:1",
+            "space": "world",
+            "translate": [
+              0,
+              80,
+              -41.8
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Gearbox slipper pad 46:1",
+            "space": "world",
+            "translate": [
+              0,
+              80,
+              -41.8
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Gearbox slipper pad 46:2",
+            "space": "world",
+            "translate": [
+              0,
+              80,
+              -41.8
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Gearbox slipper plate 47.6:1",
+            "space": "world",
+            "translate": [
+              0,
+              80,
+              -41.8
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Gearbox slipper spring 10.24 x 25.97:1",
+            "space": "world",
+            "translate": [
+              0,
+              80,
+              -41.8
+            ]
+          }
         }
       ],
       "colours": {
@@ -1046,11 +1142,12 @@
         "Gearbox slipper plate *": "silver",
         "Gearbox slipper spring *": "red",
         "Gearbox diff *": "silver",
+        "Gearbox diff spur ring *": "orange",
         "Gearbox diff cup *": "graphite"
       },
       "camera": {
-        "yaw": -30,
-        "pitch": 38,
+        "yaw": -34,
+        "pitch": 40,
         "fov": 20,
         "fill": 0.9
       }
