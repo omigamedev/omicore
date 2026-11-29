@@ -32,6 +32,17 @@ Add the crate to the workspace's `members`. `./build.sh --plugin <id>` builds it
 - `plugin_json()`: `manifest::manifest(&META, &entries, &COMMANDS, hooks)`.
 - `omicore::command_plugin!(crate::entries::execute)` (or the plugin's Edit dispatcher).
 
+An **exporter** (File › Export, capability `formats@0.2`; OmiLaser Export is the example) is a
+plugin of its own, since SolidCraft allows one kind of entry per plugin. Its slots are
+`manifest::Slot`s, each a form (`schema::Entry`, its `title` the label File › Export shows) and the
+extensions it writes; `plugin_json()` is `manifest::exporter(&META, &slots, &COMMANDS)`, and the
+component `omicore::exporter_plugin!(crate::export::export)`, a function of the host, the slot and
+its options that returns the file's bytes. `COMMANDS` may hold only commands that read the design
+and reach no file; an exporter opens no form, and SolidCraft keeps its log lines to its log, so
+what the user must read goes in the file it writes. A design it has nothing to write for is
+refused with `Failure::Unsupported`, which SolidCraft shows with the plugin's name. Its host-test
+cases export a design and expect the file's size in bytes.
+
 ## A command
 
 **Its form** is an `omicore::schema::Entry`: name, title, ribbon label, group, icon, whether it
