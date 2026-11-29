@@ -3,19 +3,19 @@
     {
       "name": "omiwheels-landscape",
       "parts": [
-        {"entry": "track", "params": {"plane": "XZ"}, "move": {"translate": [-100, 75, -17.95]}},
-        {"entry": "rim", "params": {"plane": "XZ", "tire": true, "tread": "blocks"}, "move": {"translate": [-5, -18, 0]}},
-        {"entry": "rim", "params": {"plane": "XZ", "class": "crawler", "beadlock": "ring", "offset": 5, "tire": true, "tread": "crawler"}, "move": {"translate": [-105, -8, 11.5]}},
-        {"entry": "rim", "params": {"plane": "XZ", "class": "truck", "tire": true, "tread": "chevrons"}, "move": {"translate": [100, -6, 13.5]}},
-        {"entry": "hub", "params": {"style": "pinned"}, "move": {"translate": [-48, -62, -42]}},
-        {"entry": "hub", "params": {"style": "adaptor", "bore_shape": "d"}, "move": {"translate": [45, -66, -42]}}
+        {"entry": "track", "params": {"plane": "XZ"}, "move": {"translate": [-100, -48, -17.95]}},
+        {"entry": "rim", "params": {"plane": "XZ", "tire": true, "tread": "blocks"}, "move": {"translate": [0, 38, 0]}},
+        {"entry": "rim", "params": {"plane": "XZ", "class": "crawler", "beadlock": "ring", "offset": 5, "tire": true, "tread": "crawler"}, "move": {"translate": [-106, 52, 11.5]}},
+        {"entry": "rim", "params": {"plane": "XZ", "class": "truck", "tire": true, "tread": "chevrons"}, "move": {"translate": [108, 55, 13.5]}},
+        {"entry": "hub", "params": {"style": "pinned"}, "move": {"translate": [-40, -92, -42]}},
+        {"entry": "hub", "params": {"style": "adaptor", "bore_shape": "d"}, "move": {"translate": [40, -96, -42]}}
       ],
       "colours": {
         "Rim *": "silver", "Beadlock ring *": "red", "Tire *": "graphite", "Tire insert *": "yellow",
         "Hex hub *": "orange", "Hub pin *": "steel", "Wheel adaptor *": "blue",
-        "Track link *": "graphite", "Track sprocket *": "orange", "Track idler *": "silver", "Road wheel *": "silver", "Track tensioner *": "blue", "Track pin *": "steel"
+        "Track link *": "graphite", "Track sprocket *": "orange", "Track idler *": "silver", "Road wheel *": "silver", "Track tensioner *": "blue"
       },
-      "camera": {"yaw": -22, "pitch": 16, "fov": 20, "fill": 0.98}
+      "camera": {"yaw": -18, "pitch": 27, "fov": 20, "fill": 0.98}
     },
     {
       "name": "track-set",
