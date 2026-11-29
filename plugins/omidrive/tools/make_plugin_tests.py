@@ -47,6 +47,7 @@ cases = [
     ("ujoint-bent", "ujoint", "A single joint bent 30 degrees, its output on a revolute closing the loop", {"angle": 30}, None, None, None),
     ("ujoint-double", "ujoint", "A double joint bent 40 degrees, 20 at each cross, its centre yoke in phase", {"kind": "double", "angle": 40}, None, faces("U-joint yoke A 13", "U-joint cross 1 13", "U-joint centre yoke 13", "U-joint cross 2 13", "U-joint yoke B 13"), None),
     ("ujoint-steel-pins", "ujoint", "Holes for 2 mm steel pins, a press fit in the ring and a sliding one in the ears; shafts held by cross pins", {"pins": "steel", "pin": 2, "fix": "cross_pin"}, None, None, None),
+    ("ujoint-large-bore", "ujoint", "A joint for 16 mm shafts printed in place: the two yokes' 8 mm lower pins end short of each other in the ring's corner", {"bore_a": 16, "bore_b": 16}, None, None, None, True),
     ("ujoint-refused", "ujoint", "A bend past what the ears allow is refused", {"angle": 60}, None, None, "invalid_input"),
     ("coupling", "coupling", "Defaults: a rigid sleeve from a 5 mm D shaft to a 6 mm hex, a set screw on each", {}, None, faces("Coupling sleeve 15 x 17.5"), None, True),
     ("coupling-clamp", "coupling", "A clamp: split along one side, an M3 screw across each half into a nut pocket", {"kind": "clamp"}, None, None, None),

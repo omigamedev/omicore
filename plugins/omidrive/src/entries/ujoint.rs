@@ -529,8 +529,11 @@ fn build_yoke(run: &mut Run, plan: &Plan, y: &YokeSpec) -> Result<(), Failure> {
         }
         if plan.pins == Pins::InPlace {
             // From inside the ear, through the gap, into the ring's lower wall, short of its inside.
+            // The other yoke's lower pin lies square to it in the ring's lower corner, reaching its
+            // radius from the axis: this one ends that and the gap from the axis, still most of a
+            // millimetre into the wall (c holds the ear hole's half and a wall past the gap).
             let from = plan.c + plan.gap + 0.5;
-            let to = plan.c - plan.wall + 0.2;
+            let to = (plan.c - plan.wall + 0.2).max(plan.pin / 2.0 + plan.gap);
             extrude(run, &name, &format!("pin {}", k + 1), Plane::Facing(lower, from), &[circle([0.0, zc], plan.pin / 2.0)], from - to, Op::Join, json!({"direction": "negative"}))?;
         }
     }
@@ -803,6 +806,33 @@ mod tests {
         assert!((0..3).all(|i| (d[i] - u[i]).abs() < 1e-12));
         let z = p.direction([0.0, 0.0, 1.0]);
         assert!((z[2] - 0.3f64.cos()).abs() < 1e-12);
+    }
+
+    #[test]
+    fn printed_in_place_the_two_yokes_lower_pins_keep_the_gap_between_them() {
+        // Each cross has two lower pins, one from each yoke's lower ear, square to each other in
+        // the ring's lower corner and both reaching in towards the axis: each must end the other's
+        // radius and the gap from the axis, or the two yokes print fused.
+        use crate::tests::{build, Fake};
+        for v in [json!({}), json!({"bore_a": 16, "bore_b": 16}), json!({"bore_a": 12, "bore_b": 12}), json!({"bore_a": 10, "bore_b": 10}), json!({"pin": 4}), json!({"kind": "double", "bore_a": 16, "bore_b": 16})] {
+            let p = plan_of(v.clone()).unwrap();
+            let mut h = Fake::default();
+            build(&mut h, "ujoint", v.clone()).unwrap();
+            let mut pins = 0;
+            for f in h.timeline.iter().filter(|f| f.kind == "sketch" && f.name.contains(" yoke ") && f.name.contains(" pin ") && !f.name.contains(" pin hole")) {
+                // Drawn on a plane facing out along the pin, extruded back towards the axis.
+                let o = &f.args["plane"]["plane"]["origin"];
+                let from = o[0].as_f64().unwrap().hypot(o[1].as_f64().unwrap());
+                let feature = f.name.strip_suffix(" profile").unwrap();
+                let depth = h.args("solid.extrude").iter().find(|a| a["name"] == json!(feature)).unwrap()["distance"].as_f64().unwrap();
+                let end = from - depth;
+                assert!(end >= p.pin / 2.0 + p.gap - 1e-6, "{v}: {feature} ends {end:.3} from the axis; the other yoke's {} mm pin reaches {} from it", p.pin, p.pin / 2.0);
+                // Still well into the ring's wall.
+                assert!(p.c - end >= 0.75, "{v}: {feature} goes {:.3} into the ring", p.c - end);
+                pins += 1;
+            }
+            assert_eq!(pins, 2 * p.centres.len(), "{v}");
+        }
     }
 
     #[test]
