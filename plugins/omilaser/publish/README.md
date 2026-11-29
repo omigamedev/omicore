@@ -148,6 +148,9 @@ bolts by default, or M2, M4, or printed pins.
 screws through its ears; one to three pairs of slots for a strap round the battery, either side of
 it. Grid holes keep clear of every cut-out, and the label finds room between the holes.
 
+A plate with many holes takes a while: SolidCraft 0.51.2 needs about 0.4 s a hole to make a part
+sheet metal, so a 12 × 8 plate takes some 45 s.
+
 ![A deck: a micro servo's cut-out and its ear holes, a pair of strap slots for the battery, grid holes round them, its label scored between two rows](images/deck.png)
 
 ## Gaskets and pads
