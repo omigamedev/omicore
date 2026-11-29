@@ -30,24 +30,75 @@ fn size(map: &Map<String, Value>) -> usize {
     Value::Object(map.clone()).to_string().len()
 }
 
-/// What a field refers to a shared definition with: the reference, and beside it its own keys
-/// where they differ from the definition's. SolidCraft inlines the definition and takes the keys
-/// beside `$ref` over its own, so this stands for the field exactly; it cannot take a key away,
-/// so a definition with a key the field has not is no use to it.
-fn reference(key: &str, def: &Map<String, Value>, property: &Map<String, Value>) -> Option<Map<String, Value>> {
+/// What a field refers to a shared definition with: the reference to the definition `name`, and
+/// beside it its own keys where they differ from the definition's. SolidCraft inlines the
+/// definition and takes the keys beside `$ref` over its own, so this stands for the field exactly;
+/// it cannot take a key away, so a definition with a key the field has not is no use to it.
+fn reference(name: &str, def: &Map<String, Value>, property: &Map<String, Value>) -> Option<Map<String, Value>> {
     if !def.keys().all(|k| property.contains_key(k)) {
         return None;
     }
     let mut out = Map::new();
-    out.insert("$ref".into(), json!(format!("#/$defs/{key}")));
+    out.insert("$ref".into(), json!(format!("#/$defs/{name}")));
     out.extend(property.iter().filter(|(k, v)| def.get(*k) != Some(*v)).map(|(k, v)| (k.clone(), v.clone())));
     Some(out)
 }
 
-/// What a field is written as: the reference to its key's definition when that is shorter,
-/// else the field itself.
-fn written(key: &str, def: Option<&Map<String, Value>>, property: &Map<String, Value>) -> Map<String, Value> {
-    def.and_then(|d| reference(key, d, property)).filter(|r| size(r) < size(property)).unwrap_or_else(|| property.clone())
+/// What a field is written as: the reference to the definition `name` when that is shorter, else
+/// the field itself.
+fn written(name: &str, def: Option<&Map<String, Value>>, property: &Map<String, Value>) -> Map<String, Value> {
+    def.and_then(|d| reference(name, d, property)).filter(|r| size(r) < size(property)).unwrap_or_else(|| property.clone())
+}
+
+/// A shared definition: its name under `$defs`, the field keys that refer to it, and what it holds.
+struct Def {
+    name: String,
+    keys: Vec<&'static str>,
+    def: Map<String, Value>,
+}
+
+/// A description this long, or longer, is worth a definition that fields of different keys share.
+const SHARED_DESCRIPTION: usize = 60;
+
+/// What makes fields of different keys alike enough to share a definition: the same choices, or
+/// the same long description on the same type (a stepped shaft's segments, a gearbox's gears).
+fn likeness(property: &Map<String, Value>) -> Option<String> {
+    if let Some(choices) = property.get("oneOf") {
+        return Some(format!("oneOf {choices}"));
+    }
+    let description = property.get("description")?.as_str()?;
+    (description.len() >= SHARED_DESCRIPTION).then(|| format!("{} {description}", property.get("type").unwrap_or(&Value::Null)))
+}
+
+/// Definitions that fields of different keys share: among the keys with no definition of their
+/// own whose every use is the same field, those alike ([`likeness`]) are defined once, under the
+/// first one's key, when that makes the manifest shorter.
+fn shared_definitions(uses: &[(&'static str, Vec<Map<String, Value>>)], keyed: &[Def]) -> Vec<Def> {
+    let mut groups: Vec<(String, Vec<(&'static str, &Map<String, Value>)>)> = Vec::new();
+    for (key, all) in uses {
+        if keyed.iter().any(|d| d.keys.contains(key)) || !all.iter().all(|u| u == &all[0]) {
+            continue;
+        }
+        let Some(like) = likeness(&all[0]) else { continue };
+        match groups.iter_mut().find(|(l, _)| *l == like) {
+            Some((_, members)) => members.push((key, &all[0])),
+            None => groups.push((like, vec![(key, &all[0])])),
+        }
+    }
+    let mut out = Vec::new();
+    for (_, members) in groups.into_iter().filter(|(_, m)| m.len() > 1) {
+        let name = members[0].0.to_string();
+        let maps: Vec<&Map<String, Value>> = members.iter().map(|(_, m)| *m).collect();
+        let def = consensus(&maps);
+        // Each key's fields, as many as its entries have, written plainly or against the definition.
+        let count = |key: &str| uses.iter().find(|(k, _)| *k == key).map_or(0, |(_, all)| all.len());
+        let plain: usize = members.iter().map(|(k, m)| count(k) * size(m)).sum();
+        let cost = name.len() + 5 + size(&def) + members.iter().map(|(k, m)| count(k) * size(&written(&name, Some(&def), m))).sum::<usize>();
+        if !def.is_empty() && cost < plain {
+            out.push(Def { name, keys: members.iter().map(|(k, _)| *k).collect(), def });
+        }
+    }
+    out
 }
 
 /// The keys every one of `group` has, each with the value most of them give it (the first such,
@@ -94,7 +145,9 @@ fn definition(key: &str, uses: &[Map<String, Value>]) -> Option<Map<String, Valu
 /// The manifest as text. `entries` in menu order; `commands` the host commands the plugin may
 /// call. A field that two entries or more ask for is defined once under `$defs`, with what its
 /// uses have in common (its heading and its condition too, when they share them), and each use
-/// refers to it and writes beside the reference only what it has otherwise. Properties are written
+/// refers to it and writes beside the reference only what it has otherwise. Fields of different
+/// keys with the same choices, or the same long description, share a definition the same way,
+/// named after the first of them. Properties are written
 /// one a line, in declared order (SolidCraft draws them in that order), and without indentation:
 /// SolidCraft reads at most 64 KiB of manifest. The plugin asks for `dialog@0.1` when `hooks`
 /// says so or an entry has a dialog hook (`Entry::hook`), which the entry then declares.
@@ -108,14 +161,18 @@ pub fn manifest(meta: &Meta, entries: &[Entry], commands: &[&str], hooks: bool) 
             None => uses.push((field.key, vec![property(field)])),
         }
     }
-    let defs: Vec<(&'static str, Map<String, Value>)> = uses.iter().filter_map(|(key, all)| definition(key, all).map(|d| (*key, d))).collect();
+    let mut defs: Vec<Def> = uses.iter().filter_map(|(key, all)| definition(key, all).map(|def| Def { name: key.to_string(), keys: vec![*key], def })).collect();
+    let shared = shared_definitions(&uses, &defs);
+    defs.extend(shared);
     let mut texts = Vec::new();
     for entry in entries {
         let mut props = Vec::new();
         let mut required = Vec::new();
         for field in &entry.fields {
-            let def = defs.iter().find(|(k, _)| *k == field.key).map(|(_, d)| d);
-            let v = Value::Object(written(field.key, def, &property(field)));
+            let v = match defs.iter().find(|d| d.keys.contains(&field.key)) {
+                Some(d) => Value::Object(written(&d.name, Some(&d.def), &property(field))),
+                None => Value::Object(property(field)),
+            };
             if field.required() {
                 required.push(field.key);
             }
@@ -148,7 +205,7 @@ pub fn manifest(meta: &Meta, entries: &[Entry], commands: &[&str], hooks: bool) 
     if hooks {
         capabilities.push("dialog@0.1");
     }
-    let defs: Vec<String> = defs.iter().map(|(key, def)| format!("{}: {}", json!(key), Value::Object(def.clone()))).collect();
+    let defs: Vec<String> = defs.iter().map(|d| format!("{}: {}", json!(d.name), Value::Object(d.def.clone()))).collect();
     let mut out = String::from("{\n");
     for (key, value) in [
         ("id", json!(meta.id)),
@@ -292,6 +349,43 @@ mod tests {
         assert_eq!(m["$defs"]["joints"]["x-solidcraft-section"], json!("Options"));
         // A field only one entry asks for is written out where it is.
         assert!(m["$defs"].get("module").is_none() && props(0)["module"].get("$ref").is_none());
+    }
+
+    #[test]
+    fn fields_of_different_keys_with_the_same_choices_share_a_definition() {
+        const SHAPES: [crate::schema::Opt; 3] = [
+            opt("round", "Round").tip("A round section, lying on a flat").image("pictures/round.png"),
+            opt("hex", "Hexagon").tip("Six flats, sized across them").image("pictures/hex.png"),
+            opt("square", "Square").tip("Four flats, sized across them").image("pictures/square.png"),
+        ];
+        let long = "This segment's diameter or width across flats, in mm. 0: a millimetre less than the segment before it";
+        let segment = |key: &'static str, title: &'static str, default: &'static str, size: &'static str| {
+            [choice(key, title, default, &SHAPES).help("This segment's section").when(When::NonZero("count")), num(size, "Size (mm)", 0.0, 0.0, 30.0).help(long)]
+        };
+        let mut fields = vec![int("count", "Segments", 2, 0, 3)];
+        fields.extend(segment("shape_1", "Segment 1", "round", "size_1"));
+        fields.extend(segment("shape_2", "Segment 2", "hex", "size_2"));
+        fields.extend(segment("shape_3", "Segment 3", "hex", "size_3"));
+        // A short description is no reason to share.
+        fields.push(num("short_1", "A", 1.0, 0.0, 5.0).help("Short"));
+        fields.push(num("short_2", "B", 1.0, 0.0, 5.0).help("Short"));
+        let e = Entry { name: "stepped", fields, ..sample() };
+        let text = manifest(&META, std::slice::from_ref(&e), &[], false);
+        let m: Value = serde_json::from_str(&text).unwrap();
+        let props = &m["runtime"]["entries"][0]["input_schema"]["properties"];
+        // The choices are written once, under the first key; each other field refers to them.
+        assert_eq!(text.matches("pictures/hex.png").count(), 1, "{text}");
+        assert_eq!(m["$defs"]["shape_1"]["oneOf"].as_array().unwrap().len(), 3);
+        for key in ["shape_1", "shape_2", "shape_3"] {
+            assert_eq!(props[key]["$ref"], json!("#/$defs/shape_1"), "{key}");
+        }
+        assert_eq!(props["shape_2"]["title"], json!("Segment 2"));
+        assert_eq!(props["size_2"]["$ref"], json!("#/$defs/size_1"));
+        assert!(props["short_2"].get("$ref").is_none() && m["$defs"].get("short_1").is_none());
+        // Inlined, every field is as declared.
+        for field in &e.fields {
+            assert_eq!(expand(&m, &props[field.key]), Value::Object(property(field)), "{}", field.key);
+        }
     }
 
     #[test]
