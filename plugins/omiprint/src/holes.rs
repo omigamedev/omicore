@@ -18,22 +18,9 @@ use std::f64::consts::{FRAC_1_SQRT_2, PI};
 /// A refusal: the input to change, and why.
 pub type Refusal = (&'static str, String);
 
-/// A thread printed in the part, M6 and up (the fastener notes, section 5): its nominal diameter,
-/// coarse pitch and the tap drill ISO 2306 gives, which `solid.hole` tabulates too.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Thread {
-    pub name: &'static str,
-    pub d: f64,
-    pub pitch: f64,
-    pub drill: f64,
-}
-
-pub const THREADS: [Thread; 4] = [
-    Thread { name: "M6", d: 6.0, pitch: 1.0, drill: 5.0 },
-    Thread { name: "M8", d: 8.0, pitch: 1.25, drill: 6.8 },
-    Thread { name: "M10", d: 10.0, pitch: 1.5, drill: 8.5 },
-    Thread { name: "M12", d: 12.0, pitch: 1.75, drill: 10.2 },
-];
+/// A thread printed in the part, M6 and up: omicore's table, with its nominal diameter, coarse
+/// pitch and tap drill ([`omicore::hardware::PRINTED_THREADS`]).
+pub use omicore::hardware::{PrintedThread as Thread, PRINTED_THREADS as THREADS};
 
 /// The screw a pilot hole is for.
 #[derive(Clone, Copy, Debug, PartialEq)]

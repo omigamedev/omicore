@@ -543,6 +543,26 @@ pub fn machine_screw_cad_hole(size: Size, engagement: f64, hole_comp: f64) -> Op
     machine_screw_hole(size, engagement).map(|hole| compensated(hole, hole_comp))
 }
 
+/// A thread printed in the part, M6 and up, the dependable floor for a printed thread at a 0.4 mm
+/// nozzle (the fastener notes, section 5): its nominal diameter, coarse pitch and the tap drill
+/// ISO 2306 gives. SolidCraft's `solid.hole` tabulates the same drills to M10 (Yamawa's cutting-tap
+/// drills), and 10.3 for M12.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PrintedThread {
+    pub name: &'static str,
+    pub d: f64,
+    pub pitch: f64,
+    pub drill: f64,
+}
+
+/// The threads OmiPrint prints in a part, M6 to M12, coarse.
+pub const PRINTED_THREADS: [PrintedThread; 4] = [
+    PrintedThread { name: "M6", d: 6.0, pitch: 1.0, drill: 5.0 },
+    PrintedThread { name: "M8", d: 8.0, pitch: 1.25, drill: 6.8 },
+    PrintedThread { name: "M10", d: 10.0, pitch: 1.5, drill: 8.5 },
+    PrintedThread { name: "M12", d: 12.0, pitch: 1.75, drill: 10.2 },
+];
+
 /// A deep-groove ball bearing.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bearing {
@@ -927,6 +947,20 @@ mod tests {
         let hole = |e: f64| machine_screw_hole(Size::M3, e).unwrap();
         assert!(hole(least) > hole(ENGAGEMENT) && hole(most) < hole(ENGAGEMENT));
         assert!(near(hole(most) + (hole(most) - hole(least)) / (most - least) * (1.0 - most), 2.459, 0.001));
+    }
+
+    #[test]
+    fn printed_threads_are_coarse_with_their_tap_drills() {
+        // Coarse pitches, and the tap drills: SolidCraft's (Yamawa's) for M6 to M10, ISO 2306's
+        // 10.2 for M12; each the diameter less the pitch, to the drills' 0.1 mm steps.
+        let rows = [("M6", 6.0, 1.0, 5.0), ("M8", 8.0, 1.25, 6.8), ("M10", 10.0, 1.5, 8.5), ("M12", 12.0, 1.75, 10.2)];
+        assert_eq!(PRINTED_THREADS.map(|t| (t.name, t.d, t.pitch, t.drill)), rows);
+        for t in PRINTED_THREADS {
+            assert!(near(t.drill, t.d - t.pitch, 0.05 + 1e-9), "{}", t.name);
+        }
+        // The smallest is the screws' M6, coarse.
+        let m6 = PRINTED_THREADS[0];
+        assert_eq!((m6.name, m6.d, m6.pitch), (Size::M6.name(), Size::M6.diameter(), Size::M6.pitch()));
     }
 
     #[test]
