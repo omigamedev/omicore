@@ -77,10 +77,11 @@ cases = [
 ]
 
 # Edit part. The designs edits start from: a holder with its slide lid that the user turned a
-# quarter, lifted 100 mm and slid 5 mm open, and a servo mount whose horn turned 45 degrees. The
-# joints' names come from new runs of the same inputs, as do the ones an edit makes again.
+# quarter, lifted 100 mm and slid 5 mm open; one the user dragged aside, its lid going with it on
+# its slider, then slid 5 mm open; and a servo mount whose horn turned 45 degrees. The joints'
+# names come from new runs of the same inputs, as do the ones an edit makes again.
 T = [0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 100]  # a quarter turn about Z, then 100 up
-EDITS = ("battery-edit-moved", "servo-mount-edit", "edit-part")
+EDITS = ("battery-edit-moved", "battery-edit-dragged", "servo-mount-edit", "edit-part")
 if not sys.argv[1:] or any(c in sys.argv[1:] for c in EDITS):
     holder = omipower.measure("battery", {"cover": "lid"})["reply"]
     servo = omipower.measure("servo-mount", {"horn": "printed"})["reply"]
@@ -89,10 +90,13 @@ else:
     holder = servo = holder_3 = {"joints": [""], "components": [""]}
 designs.update({
     "recorded-holder-moved.sc": [omipower.entry("battery", {"cover": "lid"}), cmd("occurrence.move", occurrence=2, to_matrix=T), cmd("joint.drive", joint=holder["joints"][0], value=5)],
+    "recorded-holder-dragged.sc": [omipower.entry("battery", {"cover": "lid"}), cmd("occurrence.drag", occurrence=2, at=[0, 0, 0], point=[60, -40, 0]), cmd("joint.drive", joint=holder["joints"][0], value=5)],
     "recorded-servo-mount.sc": [omipower.entry("servo-mount", {"horn": "printed"}), cmd("joint.drive", joint=servo["joints"][0], value=45)],
 })
 cases += [
     ("battery-edit-moved", "battery", "The recorded holder with its slide lid, which the user turned a quarter, lifted 100 mm and slid 5 mm open, made for three cells: changed where it is (its bed chamfers changed at its origin), the lid back in its grooves on its slider", {"cover": "lid", "series": 3, "op": "1"}, "recorded-holder-moved.sc",
+     {"record": "1", "joints": holder_3["joints"]}, None, True),
+    ("battery-edit-dragged", "battery", "The recorded holder the user dragged 60 mm along X and 40 back, its lid going with it on its slider on the holder, then slid 5 mm open, made for three cells: changed where it is, the lid on its slider on the holder again, as far open", {"cover": "lid", "series": 3, "op": "1"}, "recorded-holder-dragged.sc",
      {"record": "1", "joints": holder_3["joints"]}, None, True),
     ("servo-mount-edit", "servo-mount", "The recorded servo mount and its printed horn, turned 45 degrees, made for a micro servo: the mount and the horn built again in their components, the horn on its joint", {"servo": "micro", "horn": "printed", "op": "1"}, "recorded-servo-mount.sc",
      {"record": "1"}, None, True),
