@@ -121,7 +121,69 @@ def corners():
     return dw
 
 
-ICONS = {"balljoint": balljoint, "arm": arm, "knuckle": knuckle, "steering": steering, "corners": corners}
+def holes(dw, centres, z, r, roles):
+    """Holes on a top face at height z: dark ellipses, as the gear icons draw a bore."""
+    for x, y in centres:
+        dw.face([[kit.Arc("z", (x, y, z), r, 0, 2 * math.pi)]], roles[2])
+
+
+def shock():
+    """A coil-over standing up: the shaft and its lower eye, the spring's coils round the body, the
+    collar over them and the cap's eye on top."""
+    dw = kit.Drawing("Shock absorber")
+    # Lying along y, its upper end far: the cap's eye, the body and its collar, then the shaft,
+    # the spring's three coils round it and the lower end, coming towards you.
+    kit.cylinder(dw, "z", (0, -2.2, -0.2), 0.3, 0, 0.4, ACTIVE)
+    dw.face([[kit.Arc("z", (0, -2.2, 0.2), 0.12, 0, 2 * math.pi)]], ACTIVE[2])
+    kit.cylinder(dw, "y", (0, 0, 0), 0.42, -1.9, 0.2, ACTIVE)
+    kit.cylinder(dw, "y", (0, 0, 0), 0.66, -0.6, -0.42, ACTIVE)
+    kit.cylinder(dw, "y", (0, 0, 0), 0.13, 0.2, 1.7, PASSIVE)
+    for k in range(3):
+        kit.cylinder(dw, "y", (0, 0, 0), 0.6, -0.1 + 0.55 * k, 0.05 + 0.55 * k, ACTIVE, cap=False)
+    kit.cylinder(dw, "y", (0, 0, 0), 0.66, 1.55, 1.7, ACTIVE)
+    kit.cylinder(dw, "y", (0, 0, 0), 0.3, 1.7, 2.2, ACTIVE)
+    return dw
+
+
+def block():
+    """A grid beam lying flat with its holes, and a pin standing in one of them."""
+    dw = kit.Drawing("Grid block")
+    beam = stadium((-1.6, 0.0), (1.6, 0.0), 0.42)
+    kit.prism(dw, [(0, beam), (0.5, beam)], ACTIVE)
+    holes(dw, [(-1.6, 0.0), (-0.8, 0.0), (0.0, 0.0), (0.8, 0.0)], 0.5, 0.2, ACTIVE)
+    kit.cylinder(dw, "z", (1.6, 0.0, 0.5), 0.2, 0, 0.7, PASSIVE)
+    return dw
+
+
+def bracket():
+    """An L bracket: a leg on the bed and a leg standing, each with a row of holes, and a 45°
+    gusset between them."""
+    dw = kit.Drawing("Bracket")
+    leg = [(-1.5, -1.2), (1.5, -1.2), (1.5, 0.0), (-1.5, 0.0)]
+    kit.prism(dw, [(0, leg), (0.3, leg)], ACTIVE)
+    holes(dw, [(-0.9, -0.6), (0.0, -0.6), (0.9, -0.6)], 0.3, 0.18, ACTIVE)
+    box(dw, -1.5, 0.0, 0.0, 1.5, 0.3, 1.5, ACTIVE)
+    for x in (-0.9, 0.0, 0.9):
+        dw.face([[kit.Arc("y", (x, 0.3, 0.95), 0.18, 0, 2 * math.pi)]], ACTIVE[2])
+    # The gusset in the corner, on the lying leg and against the standing one.
+    web = [(0.0, 0.3), (0.0, 1.25), (-0.95, 0.3)]
+    kit.prism(dw, [(1.35, web), (1.5, web)], ACTIVE, axis="x")
+    return dw
+
+
+def frame():
+    """The Frame group: a plate of the grid's holes and a beam across it."""
+    dw = kit.Drawing("Frame")
+    plate = [(-1.7, -1.2), (1.7, -1.2), (1.7, 1.2), (-1.7, 1.2)]
+    kit.prism(dw, [(0, plate), (0.22, plate)], PASSIVE)
+    holes(dw, [(x, y) for x in (-1.2, -0.4, 0.4, 1.2) for y in (-0.7, 0.7)], 0.22, 0.17, PASSIVE)
+    beam = stadium((0.0, -1.5), (0.0, 1.5), 0.36)
+    kit.prism(dw, [(0.22, beam), (0.62, beam)], ACTIVE)
+    holes(dw, [(0.0, -1.5), (0.0, -0.75), (0.0, 0.0), (0.0, 0.75), (0.0, 1.5)], 0.62, 0.17, ACTIVE)
+    return dw
+
+
+ICONS = {"balljoint": balljoint, "arm": arm, "knuckle": knuckle, "shock": shock, "steering": steering, "block": block, "bracket": bracket, "corners": corners, "frame": frame}
 
 
 def main() -> None:

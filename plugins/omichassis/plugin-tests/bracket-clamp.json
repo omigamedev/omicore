@@ -1,0 +1,23 @@
+{
+  "entry": "bracket",
+  "description": "A tube clamp for an 8 mm tube, split, an M3 screw and nut across",
+  "params": {
+    "kind": "clamp"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Tube clamp 8"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 1546.398
+      }
+    },
+    "tolerance": 0.001
+  }
+}

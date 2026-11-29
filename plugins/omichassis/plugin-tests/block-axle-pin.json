@@ -1,0 +1,25 @@
+{
+  "entry": "block",
+  "description": "An axle-pin, half a friction pin and half a hex axle",
+  "params": {
+    "kind": "pin",
+    "pin": "axle_pin",
+    "section": "hex"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Axle-pin 4.85 x 14"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 203.4508
+      }
+    },
+    "tolerance": 0.001
+  }
+}

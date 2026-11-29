@@ -1,0 +1,39 @@
+{
+  "entry": "block",
+  "description": "Defaults: a beam of 9 holes on the Omi grid, 10 mm apart at 1/10",
+  "params": {},
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Beam 9 x 10"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 4221.411
+      },
+      "bodies": [
+        {
+          "name": "Beam 9 x 10",
+          "volume_mm3": 4221.411,
+          "bbox": {
+            "min": [
+              -44.5,
+              -4.5,
+              0.0
+            ],
+            "max": [
+              44.5,
+              4.5,
+              7.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}
