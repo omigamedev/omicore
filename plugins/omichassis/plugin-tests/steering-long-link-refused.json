@@ -1,0 +1,11 @@
+{
+  "entry": "steering",
+  "description": "Kingpins 400 mm apart with 15 mm arms are refused: their drag link would be 295 mm, past a ball joint's 250",
+  "params": {
+    "kingpins": 400
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "leaves the drag link 295 mm long, longer than the 250 mm a link can be: closer kingpins, or longer steering arms"
+  }
+}

@@ -74,7 +74,17 @@ box): its sketches are read once, in the part's own frame.
 The sketches' lines, arcs, circles, ellipses and splines are written exactly: arcs as Béziers of
 at most 45°, which stay within 4.2 millionths of their radius of the circle; fit splines as the
 same cubic pieces SolidCraft draws through their points; control splines and conics closely
-followed by short lines. Curves that meet end to end are joined into contours.
+followed by short lines. Curves that meet end to end are joined into contours. Where three or more
+meet, the contour is the outside of what they enclose, and a line no contour needs (an axis from
+corner to corner, a line out of the outline) is cut as a line of its own: it never opens the
+contour it touches.
+
+**Centerlines.** SolidCraft 0.51 does not tell an exporter which lines are centerlines:
+`sketch.inspect` says whether a curve is construction, and a centerline is not. So a centerline in
+a laser sketch is exported as the line it is drawn as, and in `<part> laser cut` a mirror axis or a
+centre line is cut through the part. Make such lines construction lines, or draw a centre line you
+want marked in the part's `laser score` sketch. The exporter warns about a line that runs inside a
+cut sketch's outline.
 
 ## Layers and settings
 
@@ -86,7 +96,7 @@ exporter takes what the design holds:
 |---|---|
 | `laser_cut_power`, `laser_cut_speed`, `laser_cut_passes` (and the same for `score` and `engrave`) | Each layer's power (%; LightBurn's minimum and maximum power alike), speed (mm/s) and passes |
 | `laser_engrave_interval` | The engrave layer's fill interval, mm |
-| `laser_layer_cut`, `laser_layer_score`, `laser_layer_engrave`, `laser_layer_note` | The layer of each role: C02, C01, C00 and T1 unless the design says otherwise |
+| `laser_layer_cut`, `laser_layer_score`, `laser_layer_engrave`, `laser_layer_note` | The layer of each role: C02, C01, C00 and T1 unless the design says otherwise. Cutting, scoring and engraving take C00 to C29, since LightBurn never outputs its tool layers T1 and T2 |
 | `laser_kerf`, `laser_kerf_in` | Where the kerf is made up: see below |
 
 A setting the design lacks is left to LightBurn, which then uses its own for that layer; a design
@@ -105,7 +115,9 @@ engraved region (the middle of an **O**) stays unburnt.
 - `geometry` (OmiLaser's default): the contours already follow the laser's path, outlines out and
   holes in by half the kerf, so every cut layer's kerf offset is 0;
 - `layer`: the contours are as drawn, and the cut layer takes LightBurn's kerf offset of half
-  `laser_kerf`; cut lines and sketches cut `as drawn` go on a cut layer of their own with none.
+  `laser_kerf`; cut lines and sketches cut `as drawn` go on a cut layer of their own with none. A
+  design with no `laser_kerf` the exporter can use (none, or one out of its range, 0.01 to 1 mm)
+  gets no kerf offset at all, and a warning.
 
 A sketch with settings of its own takes the next free layer, C03 onwards; when LightBurn's 30 run
 out, the rest go on their role's layer, with a warning.
@@ -131,14 +143,18 @@ its notes as it opens, and an SVG carries them in its description. They also go 
 log. The notes start with what was exported: the parts, the sheets, the
 profile and each layer's settings. It warns about:
 
-- a sketch that names a laser role but whose qualifiers don't read (`Plate laser cut 3 passes`);
+- a sketch that names a laser role but whose qualifiers don't read (`Plate laser cut 3 passes`), or
+  whose name goes on after the role (`Plate laser cut 2`, `Plate laser engrave 40% 30mm/s`);
 - a sketch that does not lie flat in its part, or holds curves it can't follow;
 - an open contour on the engrave layer (it can't be filled: left out) or the cut layer (cut as a
   line, with no kerf offset);
+- a line that runs inside a cut sketch's outline, which is cut through the part (a centerline, say:
+  see **Centerlines** above);
 - a part larger than the sheet, or one that lies nowhere flat and face up (in **Where the design
   lays them**);
-- a profile setting out of its range, two roles on one layer, notes on a layer LightBurn would cut
-  (its output is turned off);
+- a profile setting out of its range, cutting, scoring or engraving on a tool layer (the role's own
+  layer is used), two roles on one layer, notes on a layer LightBurn would cut (its output is turned
+  off), or on a layer cutting, scoring or engraving uses (the notes go on T1);
 - LightBurn running out of layers.
 
 A design with no laser parts is refused, saying how OmiLaser names them.
@@ -161,8 +177,9 @@ from public repositories: LightBurn 0.9.24, 1.0.02, 1.0.06, 1.1.03, 1.3.00, 1.3.
   `doOutput`;
 - `Shape` elements: `Path` (`VertList` vertices `V<x> <y>` with Bézier controls `c0x…c0y…` out
   and `c1x…c1y…` in, `c0x1`/`c1x1` for none; `PrimList` of `L<a> <b>` and `B<a> <b>`, or
-  `LineClosed`/`LineOpen`), `Ellipse` (`Rx`, `Ry`), `Rect` (`W`, `H`, `Cr`) and `Group`, each
-  with its `XForm`;
+  `LineClosed` for a polygon; an open polyline has its lines written out, `L0 1L1 2`, as
+  LightBurn 1.0.06, 1.1.03 and 1.3.00 save one, where 0.9.24 wrote `LineOpen`), `Ellipse` (`Rx`,
+  `Ry`), `Rect` (`W`, `H`, `Cr`) and `Group`, each with its `XForm`;
 - `Notes` last; a setting or shape added after it is silently dropped.
 
 ## Source

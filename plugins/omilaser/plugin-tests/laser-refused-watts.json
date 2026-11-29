@@ -1,0 +1,10 @@
+{
+  "entry": "laser",
+  "description": "A laser of 500 W is refused before anything is changed",
+  "params": {
+    "watts": 500
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

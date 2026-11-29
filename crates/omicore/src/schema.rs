@@ -56,6 +56,8 @@ pub enum Ty {
     /// Geometry picked in the viewport, of the kinds in `accept`: one to `max` picks. A pick the
     /// form needs is `required`; an optional one with nothing picked is left out of the run.
     Pick { accept: &'static [&'static str], max: u32, required: bool },
+    /// Text typed in a box, at most `max` characters: a label to engrave, a name.
+    Text { default: &'static str, max: u32 },
 }
 
 /// When a field shows. A field that does not show is left out of the run, so it takes its default.
@@ -176,8 +178,8 @@ impl When {
             (When::NonZero(_), Ty::Int { min, .. }) if *min > 0 => {
                 out.push(format!("{at}: it shows when `{controller}` is not 0, but `{controller}` is at least {min}, so it is never 0"));
             }
-            (When::NonZero(_), Ty::Choice { .. } | Ty::Flag { .. }) => out.push(format!("{at}: it shows when `{controller}` is not 0, but `{controller}` is not a number")),
-            (When::On(_) | When::NotOff(_), Ty::Num { .. } | Ty::Int { .. } | Ty::Choice { .. }) => {
+            (When::NonZero(_), Ty::Choice { .. } | Ty::Flag { .. } | Ty::Text { .. }) => out.push(format!("{at}: it shows when `{controller}` is not 0, but `{controller}` is not a number")),
+            (When::On(_) | When::NotOff(_), Ty::Num { .. } | Ty::Int { .. } | Ty::Choice { .. } | Ty::Text { .. }) => {
                 out.push(format!("{at}: it shows when `{controller}` is on or off, but `{controller}` is not a flag"));
             }
             _ => {}
@@ -289,6 +291,7 @@ impl Field {
             Ty::Choice { default, .. } => json!(default),
             Ty::Flag { default } => json!(default),
             Ty::Pick { .. } => Value::Null,
+            Ty::Text { default, .. } => json!(default),
         }
     }
 
@@ -341,6 +344,7 @@ impl Field {
             }
             Ty::Flag { default } => json!({"type": "boolean", "title": self.title, "default": default}),
             Ty::Pick { accept, max, .. } => json!({"type": "array", "title": self.title, "minItems": 1, "maxItems": max, "x-solidcraft-selection": {"version": 1, "accept": accept}}),
+            Ty::Text { default, max } => json!({"type": "string", "title": self.title, "default": default, "maxLength": max}),
         };
         if !self.help.is_empty() {
             out["description"] = json!(self.help);
@@ -401,6 +405,11 @@ pub fn choice(key: &'static str, title: &'static str, default: &'static str, opt
 
 pub fn flag(key: &'static str, title: &'static str, default: bool) -> Field {
     Field::new(key, title, Ty::Flag { default })
+}
+
+/// Text typed in a box, at most `max` characters.
+pub fn text(key: &'static str, title: &'static str, default: &'static str, max: u32) -> Field {
+    Field::new(key, title, Ty::Text { default, max })
 }
 
 /// One pick in the viewport, of the kinds in `accept`.
@@ -489,7 +498,7 @@ pub fn as_sent(entry: &Entry, params: &Value) -> Value {
 /// The fields of `entry` that [`Params`] reads from some script and SolidCraft drops from it
 /// ([`as_sent`]): each field with a condition, given, under every combination of its condition's
 /// fields, each left out or given each of its values (a choice's options, a flag's two, a
-/// number's least and most).
+/// number's least and most, a text's default and nothing).
 fn lost_from_scripts(entry: &Entry) -> Vec<&'static str> {
     let candidates = |f: &Field| -> Vec<Value> {
         let mut out = vec![Value::Null];
@@ -498,6 +507,12 @@ fn lost_from_scripts(entry: &Entry) -> Vec<&'static str> {
             Ty::Flag { .. } => out.extend([json!(true), json!(false)]),
             Ty::Num { min, max, .. } => out.extend([json!(min), json!(max)].into_iter().filter(|v| v.as_f64().is_some())),
             Ty::Int { min, max, .. } => out.extend([json!(min), json!(max)]),
+            Ty::Text { default, .. } => {
+                out.push(json!(default));
+                if !default.is_empty() {
+                    out.push(json!(""));
+                }
+            }
             Ty::Pick { .. } => {}
         }
         out
@@ -538,13 +553,19 @@ fn lost_from_scripts(entry: &Entry) -> Vec<&'static str> {
 }
 
 /// The values of `values` that the field `controller`, of type `ty`, cannot take, said at `at`:
-/// those that are none of a choice's options, or all of them when it is not a choice.
+/// those that are none of a choice's options, or longer than a text's most, or all of them when
+/// it is neither.
 fn impossible_choices(at: &str, controller: &str, ty: &Ty, values: &[&str], out: &mut Vec<String>) {
     match ty {
         Ty::Choice { options, .. } => {
             let all: Vec<&str> = options.iter().map(|o| o.value).collect();
             for value in values.iter().filter(|v| !all.contains(v)) {
                 out.push(format!("{at}: its condition names `{controller}` as \"{value}\", which is none of its options ({})", all.join(", ")));
+            }
+        }
+        Ty::Text { max, .. } => {
+            for value in values.iter().filter(|v| v.chars().count() > *max as usize) {
+                out.push(format!("{at}: its condition names `{controller}` as \"{value}\", longer than the {max} characters it takes"));
             }
         }
         _ => out.push(format!("{at}: its condition names `{controller}` as {}, but `{controller}` is not a choice", values.iter().map(|v| format!("\"{v}\"")).collect::<Vec<_>>().join(" or "))),
@@ -647,6 +668,12 @@ impl<'a> Params<'a> {
                         return refuse(format!("takes at most {max} picks; {} were given", picked.len()));
                     }
                 }
+                Ty::Text { max, .. } => {
+                    let Some(s) = v.as_str() else { return refuse("must be text".into()) };
+                    if s.chars().count() > *max as usize {
+                        return refuse(format!("takes at most {max} characters; it has {}", s.chars().count()));
+                    }
+                }
             }
         }
         Ok(Params { entry, values })
@@ -697,6 +724,15 @@ impl<'a> Params<'a> {
             (_, Some(b)) => b,
             (Ty::Flag { default }, None) => *default,
             _ => panic!("`{key}` is not a flag"),
+        }
+    }
+
+    /// A text field's text: the one given, when its field shows, else its default.
+    pub fn text(&self, key: &str) -> &str {
+        match (&self.field(key).ty, self.read(key).and_then(Value::as_str)) {
+            (Ty::Text { .. }, Some(s)) => s,
+            (Ty::Text { default, .. }, None) => default,
+            _ => panic!("`{key}` is not text"),
         }
     }
 
@@ -762,6 +798,24 @@ mod tests {
         let empty = json!({});
         let p = Params::check(&optional, &empty).unwrap();
         assert!(!p.given("bodies") && p.raw("bodies").is_none());
+    }
+
+    #[test]
+    fn a_text_field_takes_text_up_to_its_length() {
+        let e = Entry { fields: vec![text("label", "Label", "DECK", 12), choice("show", "Show", "yes", &[opt("yes", "Yes"), opt("no", "No")]), text("note", "Note", "", 8).when(When::Is("show", "no"))], ..sample() };
+        assert_eq!(e.fields[0].base(), json!({"type": "string", "title": "Label", "default": "DECK", "maxLength": 12}));
+        let empty = json!({});
+        assert_eq!(Params::check(&e, &empty).unwrap().text("label"), "DECK");
+        let given = json!({"label": "BUGGY 1/10"});
+        assert_eq!(Params::check(&e, &given).unwrap().text("label"), "BUGGY 1/10");
+        for bad in [json!({"label": 5}), json!({"label": "THIRTEEN CHARS"})] {
+            assert!(matches!(Params::check(&e, &bad), Err(Failure::Input("label", _))), "{bad}");
+        }
+        // Twelve characters, however many bytes they take.
+        assert!(Params::check(&e, &json!({"label": "ÉÉÉÉÉÉÉÉÉÉÉÉ"})).is_ok());
+        // A hidden one is its default, and not checked.
+        let hidden = json!({"note": "far too long a note"});
+        assert_eq!(Params::check(&e, &hidden).unwrap().text("note"), "");
     }
 
     #[test]
@@ -978,6 +1032,18 @@ mod tests {
         assert!(found.iter().any(|f| f == "sample.c: it shows when `teeth` is not 0, but `teeth` is at least 6, so it is never 0"), "{found:#?}");
         assert!(found.iter().any(|f| f == "sample.d: it shows when `shape` is on or off, but `shape` is not a flag"), "{found:#?}");
         assert!(impossible_conditions(&sample()).is_empty());
+        // A text takes any value up to its length, and no number or flag.
+        let label = Entry {
+            fields: vec![
+                text("label", "Label", "Omi", 8),
+                num("depth", "Depth", 1.0, 0.0, 9.0).when(When::Is("label", "Omi").or(When::NoneOf("label", &["a label too long"]))),
+                num("size", "Size", 1.0, 0.0, 9.0).when(When::NonZero("label").or(When::On("label"))),
+            ],
+            ..sample()
+        };
+        let found = impossible_conditions(&label);
+        assert_eq!(found.len(), 3, "{found:#?}");
+        assert!(found[0].starts_with("sample.depth: its condition names `label` as \"a label too long\", longer than the 8 characters"), "{found:#?}");
     }
 
     #[test]

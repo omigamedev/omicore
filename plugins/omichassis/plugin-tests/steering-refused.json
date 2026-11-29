@@ -5,6 +5,7 @@
     "kingpins": 90
   },
   "expect": {
-    "error": "invalid_input"
+    "error": "invalid_input",
+    "message": "is 90 mm: with 15 mm arms the linkage needs 147 mm or more between the kingpins"
   }
 }

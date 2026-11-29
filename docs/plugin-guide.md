@@ -167,6 +167,68 @@ Every part prints complete by default: printed pins, snaps, bushings, springs an
 Wherever a bought part could go, the form offers it, and the part takes its seat or adaptor:
 screws and inserts, steel pins and shafts, bearings, springs, pivot balls.
 
+## Laser parts and their role names
+
+A part cut from sheet (OmiLaser's, and any plugin's laser-cut panels) is built with
+`omicore::laser`, so that OmiLaser Export, which can't read a plugin's own data, finds it by its
+names (plan R3.4).
+
+**The part.** A component of its own, named `<part>`, holding one sheet body named `<part>`
+(`sheet.recognize`, with the rule `OmiLaser <t> mm`, its top face the sheet's surface), as thick
+as the laser profile's sheet. It is drawn flat about the component's own origin: its bottom face
+at z = 0, its top face, which faces the laser, at z = sheet. A part that the laser cuts into
+pieces (the kerf comb's strips) has one body for each piece, `<part>`, `<part> (1)`… A part can be
+placed more than once, laid flat and in its assembled box: its sketches belong to its component
+once, so read each component once, in its own frame.
+
+**Its role sketches,** in that component, every one parallel to its XY with sketch x and y the
+part's own X and Y, in mm:
+
+| Sketch | Holds | On the plane | Layer (`laser_layer_*`, default) |
+|---|---|---|---|
+| `<part> laser cut` | the closed contours cut through: the outline and its holes. The body is this sketch extruded by the sheet | z = 0 | cut, C02 |
+| `<part> laser cut lines` | single cut strokes, open or closed, that take away only the kerf: lines between pieces cut from one part, a living hinge's slits. Never offset for kerf | z = 0 | cut, C02, with no kerf offset |
+| `<part> laser score` | lines marked, not cut: labels in OmiLaser's single-stroke font, scales, fold and centre lines. Cut into the body 0.1 mm deep, a kerf wide | z = sheet | score, C01 |
+| `<part> laser engrave` | closed regions filled (raster): cut into the body 0.2 mm deep | z = sheet | engrave, C00 |
+| `<part> laser note` | guides never sent to the laser: registration marks, notes. Reserved for `layout` and `engrave-jig` | z = sheet | note, T1 |
+
+A role may carry qualifiers after it, in this order, each one space apart:
+
+- `as drawn`: its closed contours are cut as drawn, with no kerf offset on any layer: the kerf
+  comb measures the kerf, so it must not be compensated (`Kerf comb laser cut as drawn`).
+- `<power>% <speed> mm/s`, and ` <n> passes` when more than one: the sketch's own settings, in
+  place of the profile's for its role: the engraving grid's cells
+  (`Engrave grid laser engrave 40% 30 mm/s`). Numbers are plain decimals (`7.5`), power in % and
+  speed in mm/s, as LightBurn keeps them in its files.
+
+Every curve is a line, an arc, a circle or a spline (`sketch.inspect` reads them exactly), and no
+sketch holds construction curves. Parse a name from its end: the passes, the settings, `as drawn`,
+then the role (`laser cut lines` before `laser cut`); what is left is `<part>`. `omicore::laser`
+writes and parses these names (`role_name`, `parse_role_name`). A part's other sketches are not
+roles and are left out: SolidCraft 0.51.2 refuses a thin cut from a sketch with no closed profile
+once any body of the design is sheet metal, so a `cut lines` or `score` sketch of open strokes
+alone is cut into the model from a copy beside it, `<part> cut lines sketch` or
+`<part> scoring sketch`, which also holds a 1 mm square the cut leaves out.
+
+**Kerf.** The profile's `laser_kerf_in` says where the kerf is made up, never twice. `geometry`:
+every `laser cut` contour is already the laser's path (outlines out, holes in by half the kerf),
+so every layer's kerf offset is 0. `layer`: the contours are as drawn, and the cut layer takes
+LightBurn's kerf offset of half `laser_kerf`, except `cut lines` and `as drawn` sketches, which
+go on a cut layer of their own with none.
+
+**The profile** is the design's `laser_*` parameters (`omicore::laser::read`): `laser_machine`,
+`laser_watts`, `laser_kerf`, `laser_kerf_in`, `laser_material`, `laser_sheet`, the power (%),
+speed (mm/s) and passes of each role (`laser_cut_power`, `laser_cut_speed`, `laser_cut_passes`,
+and the same for `score` and `engrave`), `laser_engrave_interval`, and the four
+`laser_layer_cut`, `laser_layer_score`, `laser_layer_engrave`, `laser_layer_note`.
+
+Where this differs from R3.4: R3.4's roles are cut, score, fill engrave, cut text and notes. A
+sketch's closed contours would all take LightBurn's kerf offset, so single strokes need a role of
+their own (`cut lines`); and OmiLaser cuts no text through the sheet, so cut text stays a role of
+SolidCraft's own flat-pattern DXF profile only. In that DXF (`sheet.export_dxf`), score lines and
+engraved regions are both pockets, 0.1 and 0.2 mm deep: LightBurn fills both, and OmiLaser
+Export keeps them apart.
+
 ## Tests
 
 - **Unit tests** for the geometry: pure functions, checked against hand-computed values.

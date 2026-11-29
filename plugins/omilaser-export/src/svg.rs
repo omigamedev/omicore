@@ -60,6 +60,22 @@ pub fn path_data(s: &Shape) -> String {
     }
 }
 
+/// Text in an XML comment, which may hold no `--`: a dash after a dash is kept apart from it by a
+/// space, and control characters are left out but for line breaks, as [`attr`] leaves them out.
+pub fn comment(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\n' => out.push('\n'),
+            '\r' | '\t' => out.push(' '),
+            c if c.is_control() => {}
+            '-' if out.ends_with('-') => out.push_str(" -"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// The SVG of the placed parts, their shapes already in the design's coordinates (Y up): the page
 /// is the box round them and a margin, Y down.
 pub fn write(title: &str, drawn: &[Drawn], profile: &Profile, notes: &str) -> String {
@@ -74,7 +90,7 @@ pub fn write(title: &str, drawn: &[Drawn], profile: &Profile, notes: &str) -> St
     let page = Map { a: 1.0, b: 0.0, c: 0.0, d: -1.0, e: MARGIN - b.min[0], f: b.max[1] + MARGIN };
     let (w, h) = (num(w), num(h));
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
-    out.push_str(&format!("<!-- {} -->\n", notes.replace("--", "- -")));
+    out.push_str(&format!("<!-- {} -->\n", comment(notes)));
     out.push_str(&format!("<svg xmlns=\"http://www.w3.org/2000/svg\" version=\"1.1\" width=\"{w}mm\" height=\"{h}mm\" viewBox=\"0 0 {w} {h}\">\n"));
     out.push_str(&format!("  <title>{}</title>\n  <desc>{}</desc>\n", attr(title), attr(notes)));
     for (i, d) in drawn.iter().enumerate() {
@@ -143,5 +159,19 @@ mod tests {
 </svg>
 "##;
         assert_eq!(text, expected);
+    }
+
+    #[test]
+    fn the_notes_comment_holds_no_double_dash_and_no_control_characters() {
+        // Names with runs of dashes, a control character and a carriage return, as a design's
+        // part and sketch names may bring them into the notes.
+        let notes = "OmiLaser Export: Box---lid\nWarnings:\n  - The part `A--B\u{7}` (2 -- 3)\r\n  -";
+        let text = write("Test", &[], &Profile::default(), notes);
+        let (_, after) = text.split_once("<!-- ").expect("a comment");
+        let (body, _) = after.split_once(" -->").expect("the comment's end");
+        assert!(!body.contains("--"), "{body}");
+        assert!(!body.chars().any(|c| c.is_control() && c != '\n'), "{body:?}");
+        // Single dashes and the lines stay as they were.
+        assert_eq!(body, "OmiLaser Export: Box- - -lid\nWarnings:\n  - The part `A- -B` (2 - - 3) \n  -");
     }
 }

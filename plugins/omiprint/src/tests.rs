@@ -240,7 +240,7 @@ fn every_field_the_plugin_reads_from_a_script_is_one_solidcraft_hands_it() {
             Ty::Flag { .. } => out.extend([json!(true), json!(false)]),
             Ty::Num { min, max, .. } => out.extend([json!(min), json!(max)]),
             Ty::Int { min, max, .. } => out.extend([json!(min), json!(max)]),
-            Ty::Pick { .. } => {}
+            Ty::Pick { .. } | Ty::Text { .. } => {}
         }
         out
     };
