@@ -14,6 +14,8 @@
 //! - [`model`]: one run's components, placements and joints.
 //! - [`bore`]: bores, hubs and fits.
 //! - [`hardware`]: screws, nuts, heat-set inserts and bearings, and the holes printed for them.
+//! - [`mesh`]: a body's triangle mesh (`model.mesh`) and what checks measure on it: undercuts and
+//!   overhangs, the volume either side of a plane, local high and low places, thicknesses.
 //! - [`settings`]: the scale and the printer profile every plugin reads from the design.
 //! - [`command_plugin!`]: the WebAssembly component a command plugin exports.
 //! - `fake`: a fake SolidCraft host for the plugins' native tests, with the `fake` feature.
@@ -27,6 +29,7 @@ pub mod hardware;
 pub mod kit;
 pub mod manifest;
 pub mod mech;
+pub mod mesh;
 pub mod model;
 pub mod outline;
 pub mod schema;

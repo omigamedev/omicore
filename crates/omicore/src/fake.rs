@@ -2,7 +2,7 @@
 //! and keeps a small model of the design they make: components and their placements, the
 //! timeline's sketches and features with its history marker, the bodies the features make, joints
 //! and their couplings, the plugin's own data in the design (`storage@0.1`), the design's user
-//! parameters, bodies a test gives the shape of a box (so that face queries have answers), the
+//! parameters, bodies a test gives the shape of a box (so that face and mesh queries have answers), the
 //! faces bodies are marked to print on, and whether the run is a dialog's preview
 //! (`plugin.preview`). It answers from that model wherever a plugin reads the answer, and answers
 //! any other command with `null`.
@@ -80,8 +80,8 @@ pub struct Param {
 }
 
 /// A body a test made in the shape of an axis-aligned box, in world coordinates, so that
-/// `model.faces`, `inspect.classify_points` and `inspect.measure` can answer for it. Holes cut in
-/// it do not change it.
+/// `model.faces`, `model.mesh`, `inspect.classify_points` and `inspect.measure` can answer for it.
+/// Holes cut in it do not change it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Block {
     /// Its name, and the feature that made it.
@@ -126,6 +126,17 @@ impl Block {
     /// The face a point names: the one it lies on.
     fn face_at(&self, p: [f64; 3]) -> Option<String> {
         self.classify(p, None).get("face").and_then(Value::as_str).map(str::to_owned)
+    }
+
+    /// Its mesh as `model.mesh` gives one: eight corners and twelve triangles facing out, in world
+    /// coordinates, so in the design's own frame (component 0).
+    fn mesh(&self) -> Value {
+        let (lo, hi) = (self.min, self.max);
+        let p = |x: bool, y: bool, z: bool| [if x { hi[0] } else { lo[0] }, if y { hi[1] } else { lo[1] }, if z { hi[2] } else { lo[2] }];
+        let positions = [p(false, false, false), p(true, false, false), p(true, true, false), p(false, true, false), p(false, false, true), p(true, false, true), p(true, true, true), p(false, true, true)];
+        let quads = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [2, 3, 7, 6], [1, 2, 6, 5], [0, 4, 7, 3]];
+        let triangles: Vec<[usize; 3]> = quads.iter().flat_map(|q| [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]).collect();
+        json!({"body": self.name, "component": 0, "frame": "component-local-mm", "positions": positions, "triangles": triangles})
     }
 }
 
@@ -647,6 +658,13 @@ impl<P: Plugin> Host for Fake<P> {
                     })
                     .collect();
                 json!({"body": body, "faces": faces})
+            }
+            "model.mesh" => {
+                let body = args["body"].as_str().unwrap_or_default();
+                match self.block(body) {
+                    Some(block) => block.mesh(),
+                    None => return fail(format!("no body `{body}` the fake knows the mesh of")),
+                }
             }
             "inspect.classify_points" => {
                 let body = args["body"].as_str().unwrap_or_default();
