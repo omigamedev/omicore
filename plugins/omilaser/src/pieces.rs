@@ -251,7 +251,7 @@ pub fn build(host: &mut dyn Host, ctx: &Ctx, which: &Which, play: f64) -> Result
         match piece {
             Test::Kerf => {
                 parts.push(("Kerf comb", kerf_comb(), [76.0, 38.0]));
-                readings.insert("kerf_comb".into(), json!("cut it as drawn, then push the strips to the left: read the number on the frame's scale just left of the strip's 0, and the strip's line that meets a frame line in tenths: 1.2 is a kerf of 0.12 mm. Save it as the profile's Kerf"));
+                readings.insert("kerf_comb".into(), json!("cut it as drawn, then push the strips to the left and read the vernier: the whole millimetres are the frame's line just right of the strip's 0, counted from the frame's 0, and the tenths the strip's line that meets a frame line: 1.2 is a kerf of 0.12 mm. Save it as the profile's Kerf"));
             }
             Test::Fits => {
                 let s = fit_slots(t, finger);

@@ -253,6 +253,40 @@ fn the_test_pieces_cut_and_score_their_own_numbers() {
     }
 }
 
+#[test]
+fn the_kerf_comb_reads_its_kerf_as_its_reading_says() {
+    let (_, out) = built("laser", json!({"mode": "pieces", "piece": "kerf"}));
+    let reading = out["readings"]["kerf_comb"].as_str().unwrap();
+    // The side of the strip's 0 the whole millimetres are read on, the same in the reply and in
+    // the README.
+    let readme = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("publish/README.md")).unwrap();
+    let readme = readme.split_whitespace().collect::<Vec<_>>().join(" ");
+    let bullet = &readme[readme.find("**Kerf comb.**").unwrap()..readme.find("**Fit ladder.**").unwrap()];
+    let side = |text: &str| ["left", "right"].into_iter().find(|s| text.contains(&format!("just {s} of the strip's 0")));
+    let said = side(reading).unwrap_or_else(|| panic!("which side of the strip's 0? {reading}"));
+    assert_eq!(side(bullet), Some(said), "{bullet}");
+    // The comb's scales: the frame's above the window's top edge every millimetre, from its 0 to
+    // the left; the last strip's below it every 0.9, its 0 under the frame's.
+    let comb = pieces::kerf_comb();
+    let ticks = |y: f64| -> Vec<f64> {
+        comb.score.iter().filter_map(|s| match s { Piece::Line(v) if v.len() == 2 && v[0][0] == v[1][0] && (v[0][1] - y).abs() < 1e-9 => Some(v[0][0]), _ => None }).collect()
+    };
+    let (frame, strip) = (ticks(26.6), ticks(25.4));
+    assert_eq!((frame.len(), strip.len(), frame[0]), (14, 11, strip[0]));
+    for kerf in [0.05, 0.08, 0.1, 0.12, 0.15, 0.19, 0.2, 0.25] {
+        // Pushed to the left, the last strip has moved ten kerfs.
+        let moved: Vec<f64> = strip.iter().map(|x| x - 10.0 * kerf).collect();
+        // The whole millimetres: the frame's line on the side the reading says, counted from the
+        // frame's 0; the tenths: the strip's line that meets a frame line.
+        let lines = frame.iter().copied().filter(|x| if said == "right" { *x >= moved[0] - 1e-9 } else { *x <= moved[0] + 1e-9 });
+        let line = if said == "right" { lines.fold(f64::MAX, f64::min) } else { lines.fold(f64::MIN, f64::max) };
+        let off = |x: f64| frame.iter().map(|f| (f - x).abs()).fold(f64::MAX, f64::min);
+        let tenths = (0..moved.len()).min_by(|a, b| off(moved[*a]).total_cmp(&off(moved[*b]))).unwrap();
+        let read = ((frame[0] - line).round() + tenths as f64 / 10.0) / 10.0;
+        assert!((read - kerf).abs() < 0.005 + 1e-9, "a kerf of {kerf} reads {read}: {reading}");
+    }
+}
+
 /// The order a part was scored, made sheet metal and laid on a print face in.
 fn order_of(h: &Fake, part: &str) -> Vec<&'static str> {
     h.calls

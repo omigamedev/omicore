@@ -121,8 +121,9 @@ them on the sheet you will use, read them, and save what you read in the profile
 
 - **Kerf comb.** Ten strips in a frame, cut as drawn. Push the strips to the left: every strip has
   moved by the kerfs of the cuts to its left, so the last has moved ten kerfs. Read the vernier
-  between it and the frame: the number on the frame's scale just left of the strip's 0, then the
-  strip's line that meets a frame line, in tenths. A reading of 1.2 is a kerf of 0.12 mm.
+  between it and the frame: the whole millimetres are the frame's line just right of the strip's
+  0, the last its 0 has passed, counted from the frame's 0; the tenths are the strip's line that
+  meets a frame line. A reading of 1.2 is a kerf of 0.12 mm.
 - **Fit ladder.** Nine slots from 0.20 mm narrower to 0.20 wider than the sheet, in 0.05 steps:
   slide a scrap of your sheet into them; the narrowest it goes into by hand is its fit, the
   thickness to save. Seven tabs from a finger's width to 0.30 less: the widest that goes into the
