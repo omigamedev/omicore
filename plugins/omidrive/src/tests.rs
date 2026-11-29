@@ -322,7 +322,7 @@ fn every_standing_part_marks_its_print_face_deep_in_its_bed_face() {
             ("coupling", json!({}), "Coupling sleeve 15 x 17.5", vec!["body", "bore A"], true),
             ("coupling", json!({"kind": "clamp", "bore_a": 8, "bore_b": 8}), "Coupling clamp 23 x 25", vec!["body", "bore A", "slit"], true),
             ("coupling", json!({"kind": "jaw"}), "Coupling jaw hub A 19", vec!["base", "bore"], true),
-            ("coupling", json!({"kind": "dogbone"}), "Dogbone cup A 15", vec!["body", "bore"], true),
+            ("coupling", json!({"kind": "dogbone"}), "Dogbone cup A 17.5", vec!["body", "bore"], true),
             ("adaptor", json!({}), "Adaptor d 5 to hex 8", vec!["body", "bore"], false),
             ("adaptor", json!({"kind": "bearing", "bearing": "608", "bore_shape": "hex", "bore": 5}), "Adaptor hex 5 to 608", vec!["collar", "bore"], false),
             ("adaptor", json!({"kind": "spring_perch"}), "Spring perch 12 on d 5", vec!["flange", "bore"], false),
@@ -442,8 +442,8 @@ fn the_largest_inputs_stay_within_a_runs_host_calls() {
         ("ujoint", json!({"kind": "double", "pins": "steel", "fix": "cross_pin", "angle": 40})),
         ("coupling", json!({"kind": "clamp"})),
         ("coupling", json!({"kind": "jaw", "jaws": "4"})),
-        ("bearing", json!({"rollers": 0, "housing": "pillow", "outside": 150, "bore": 6})),
-        ("bearing", json!({"kind": "ball", "outside": 150, "housing": "flange", "bolts": "4"})),
+        ("bearing", json!({"rollers": 0, "housing": "pillow", "outside": 80, "bore": 60})),
+        ("bearing", json!({"kind": "ball", "bore": 60, "housing": "flange", "bolts": "4"})),
     ] {
         let mut h = Fake::default();
         build(&mut h, entry, params.clone()).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"));

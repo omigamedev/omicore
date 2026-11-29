@@ -1,0 +1,12 @@
+{
+  "entry": "coupling",
+  "description": "A dogbone leaning 30 degrees over a 12 mm plunge would need its cups' mouths to open under the ball: refused",
+  "params": {
+    "kind": "dogbone",
+    "plunge": 12,
+    "max_angle": 30
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

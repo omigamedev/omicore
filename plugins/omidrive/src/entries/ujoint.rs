@@ -247,14 +247,22 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     let layer = pr.layer;
     let bottom = bores.iter().map(|b| -Plan::bore_bottom(b, layer)).fold(0.0, f64::max);
     let bore_reach = bores.iter().map(|b| Plan::bore_reach(b, layer)).fold(0.0, f64::max);
+    let ear_min = (4.0 * pr.line).max(1.6);
+    // Bought pins go in from outside through holes in the lower ears, which the flat cuts: a hole
+    // runs along its pin, 45° below level, and reaches lowest at the ear's outer face, (c + gap +
+    // ear + hole / 2) / √2 under the axis. With two lines of wall under that of an ear ear_min
+    // thick, under_hole(c) / √2. The flat (`bed`) lies where the ring's corner stands on it, c √2 −
+    // 0.5 under the axis, which is that deep for c ≥ under_hole(0) + 1/√2, unless the hubs' round
+    // would lean past 45° above it, which it does not for a radius of under_hole(c) at least.
+    let under_hole = |c: f64| c + gap + ear_min + ear_hole / 2.0 + SQRT_2 * wall_min;
+    let bought = pins != Pins::InPlace;
     // The ring's half width: room round the ear holes, the ring's wall and its middle, and a corner
-    // low enough that the flat it stands on passes under the bores.
-    let c = [ear_hole / 2.0 + wall_min, wall + 0.6, ring_hole / 2.0 + wall_min, (bottom + floor + 0.5) / SQRT_2, pin / 2.0 + gap + 0.75]
+    // low enough that the flat it stands on passes under the bores and the lower ears' holes.
+    let c = [ear_hole / 2.0 + wall_min, wall + 0.6, ring_hole / 2.0 + wall_min, (bottom + floor + 0.5) / SQRT_2, pin / 2.0 + gap + 0.75, if bought { under_hole(0.0) + FRAC_1_SQRT_2 } else { 0.0 }]
         .into_iter()
         .fold(0.0, f64::max);
     let c = (c * 10.0).ceil() / 10.0;
-    let ear_min = (4.0 * pr.line).max(1.6);
-    let needed = ((c + gap + ear_min).powi(2) + c * c).sqrt().max(bore_reach + 1.2).max(SQRT_2 * (bottom + floor));
+    let needed = ((c + gap + ear_min).powi(2) + c * c).sqrt().max(bore_reach + 1.2).max(SQRT_2 * (bottom + floor)).max(if bought { under_hole(c) } else { 0.0 });
     let radius = if given_od > 0.0 {
         if given_od / 2.0 < needed - 1e-9 {
             return Err(Failure::Input("outside", format!("is {given_od} mm; the cross, its {pin} mm pins and the bores need at least {:.1}", 2.0 * needed)));
@@ -264,9 +272,12 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         // Twice the bore, raised to half millimetres where the cross needs more.
         ((2.0 * largest).max(2.0 * needed) * 2.0 - 1e-9).ceil() / 4.0
     };
-    // The ears as thick as the round allows, in twentieths.
-    let ear = ((((radius * radius - c * c).sqrt() - c - gap).min(0.5 * radius)) * 20.0 + 1e-9).floor() / 20.0;
     let bed = -(c * SQRT_2 - 0.5).min(radius * FRAC_1_SQRT_2);
+    // The ears as thick as the round allows, in twentieths; with bought pins no thicker than keeps
+    // the wall under the lower ears' holes.
+    let round_allows = ((radius * radius - c * c).sqrt() - c - gap).min(0.5 * radius);
+    let thickest = if bought { round_allows.min(SQRT_2 * (-bed - wall_min) - ear_hole / 2.0 - c - gap) } else { round_allows };
+    let ear = (thickest * 20.0 + 1e-9).floor() / 20.0;
     let max_angle = p.num("max_angle");
     let mut plan = Plan {
         double,
@@ -529,8 +540,11 @@ fn build_yoke(run: &mut Run, plan: &Plan, y: &YokeSpec) -> Result<(), Failure> {
         }
         if plan.pins == Pins::InPlace {
             // From inside the ear, through the gap, into the ring's lower wall, short of its inside.
+            // The other yoke's lower pin lies square to it in the ring's lower corner, reaching its
+            // radius from the axis: this one ends that and the gap from the axis, still most of a
+            // millimetre into the wall (c holds the ear hole's half and a wall past the gap).
             let from = plan.c + plan.gap + 0.5;
-            let to = plan.c - plan.wall + 0.2;
+            let to = (plan.c - plan.wall + 0.2).max(plan.pin / 2.0 + plan.gap);
             extrude(run, &name, &format!("pin {}", k + 1), Plane::Facing(lower, from), &[circle([0.0, zc], plan.pin / 2.0)], from - to, Op::Join, json!({"direction": "negative"}))?;
         }
     }
@@ -803,6 +817,60 @@ mod tests {
         assert!((0..3).all(|i| (d[i] - u[i]).abs() < 1e-12));
         let z = p.direction([0.0, 0.0, 1.0]);
         assert!((z[2] - 0.3f64.cos()).abs() < 1e-12);
+    }
+
+    #[test]
+    fn printed_in_place_the_two_yokes_lower_pins_keep_the_gap_between_them() {
+        // Each cross has two lower pins, one from each yoke's lower ear, square to each other in
+        // the ring's lower corner and both reaching in towards the axis: each must end the other's
+        // radius and the gap from the axis, or the two yokes print fused.
+        use crate::tests::{build, Fake};
+        for v in [json!({}), json!({"bore_a": 16, "bore_b": 16}), json!({"bore_a": 12, "bore_b": 12}), json!({"bore_a": 10, "bore_b": 10}), json!({"pin": 4}), json!({"kind": "double", "bore_a": 16, "bore_b": 16})] {
+            let p = plan_of(v.clone()).unwrap();
+            let mut h = Fake::default();
+            build(&mut h, "ujoint", v.clone()).unwrap();
+            let mut pins = 0;
+            for f in h.timeline.iter().filter(|f| f.kind == "sketch" && f.name.contains(" yoke ") && f.name.contains(" pin ") && !f.name.contains(" pin hole")) {
+                // Drawn on a plane facing out along the pin, extruded back towards the axis.
+                let o = &f.args["plane"]["plane"]["origin"];
+                let from = o[0].as_f64().unwrap().hypot(o[1].as_f64().unwrap());
+                let feature = f.name.strip_suffix(" profile").unwrap();
+                let depth = h.args("solid.extrude").iter().find(|a| a["name"] == json!(feature)).unwrap()["distance"].as_f64().unwrap();
+                let end = from - depth;
+                assert!(end >= p.pin / 2.0 + p.gap - 1e-6, "{v}: {feature} ends {end:.3} from the axis; the other yoke's {} mm pin reaches {} from it", p.pin, p.pin / 2.0);
+                // Still well into the ring's wall.
+                assert!(p.c - end >= 0.75, "{v}: {feature} goes {:.3} into the ring", p.c - end);
+                pins += 1;
+            }
+            assert_eq!(pins, 2 * p.centres.len(), "{v}");
+        }
+    }
+
+    #[test]
+    fn bought_pins_lower_ear_holes_keep_a_wall_over_the_flat() {
+        // The flat the joint lies on cuts the lower ears; their pin holes run along the pins, 45°
+        // below level, and reach lowest at the ears' outer faces, (c + gap + ear + hole / 2) / √2
+        // below the axis: two printed lines of plastic stay under them there.
+        let wall = Ctx::defaults().printer.min_wall();
+        let mut seen = 0;
+        for (pins, pin) in [("steel", 0.0), ("steel", 1.5), ("steel", 3.0), ("steel", 4.0), ("steel", 6.0), ("filament", 0.0)] {
+            for bore in [3.0, 6.0, 10.0, 16.0] {
+                for outside in [0.0, 60.0] {
+                    let mut v = json!({"pins": pins, "bore_a": bore, "bore_b": bore, "outside": outside});
+                    if pin > 0.0 {
+                        v["pin"] = json!(pin);
+                    }
+                    let Ok(p) = plan_of(v.clone()) else { continue };
+                    let lowest = (p.c + p.gap + p.ear + p.ear_hole / 2.0) * FRAC_1_SQRT_2;
+                    assert!(lowest + wall <= -p.bed + 1e-9, "{v}: the lower holes reach {lowest:.3} under the axis, the flat is {:.3}", -p.bed);
+                    assert!(p.ear >= 1.6, "{v}: {}", p.ear);
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen >= 40, "{seen}");
+        // The defaults among them: a 2 mm steel pin, a length of filament.
+        assert!(plan_of(json!({"pins": "steel"})).is_ok() && plan_of(json!({"pins": "filament"})).is_ok());
     }
 
     #[test]
