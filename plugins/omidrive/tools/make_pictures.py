@@ -352,6 +352,182 @@ def hold_scene(kind):
     return s
 
 
+# ---- differentials, gearboxes and axles ------------------------------------------------------------
+
+def bevel(dw, axis, origin, r, w0, w1, teeth, roles, flip=False, bore=None):
+    """A bevel gear along `axis` from w0 to w1: its back face at w0 (at w1 with `flip`), its teeth
+    narrowing to 0.62 of it at the other end."""
+    p = kit.gear(teeth, r, r * 0.86)
+    small = kit.turned(p, 0, 0.62)
+    if flip:
+        levels = [(w0, small), (w1 - 0.12 * (w1 - w0), p), (w1, p)]
+    else:
+        levels = [(w0, p), (w0 + 0.12 * (w1 - w0), p), (w1, small)]
+    kit.prism(dw, levels, roles, axis=axis, origin=origin, bore=bore)
+
+
+def spur(dw, axis, origin, r, w0, w1, teeth, roles, bore=None):
+    p = kit.gear(teeth, r, r - 2.3 * r / teeth * 1.0)
+    kit.prism(dw, [(w0, p), (w1, p)], roles, axis=axis, origin=origin, bore=bore)
+
+
+def diff_scene(layout="side", kind="open", outdrive=None):
+    """A differential along x: the outdrives, the case (or the gears inside it, opened), the ring
+    and its pinion or gear. The option's subject is blue."""
+    s = pics.Scene()
+    ring_roles = BLUE if outdrive is None and kind == "open" and layout is not None else GREY
+    case_roles = BLUE if kind == "spool" else GREY
+    rod(s.body(), "x", (0, 0, 0), 0.2, -2.3, -1.0, GREY)
+    if layout == "centre":
+        rod(s.body(), "x", (0, 0, 0), 0.7, -1.0, -0.12, case_roles)
+        spur(s.body(), "x", (0, 0, 0), 1.45, -0.12, 0.12, 30, BLUE if outdrive is None else GREY)
+        rod(s.body(), "x", (0, 0, 0), 0.7, 0.12, 1.0, case_roles)
+        spur(s.body(), "x", (0, 0, 2.05), 0.6, -0.12, 0.12, 13, GREY)
+    elif kind == "open" and outdrive is None and layout is None:
+        # Opened: the side gears facing each other, the spiders between them on the cross.
+        bevel(s.body(), "x", (0, 0, 0), 0.8, -0.95, -0.35, 16, GREY)
+        rod(s.body(), "z", (0, 0, 0), 0.1, -1.0, 1.0, STEEL)
+        bevel(s.body(), "z", (0, 0, 0), 0.5, 0.3, 0.75, 10, BLUE, flip=True)
+        bevel(s.body(), "y", (0, 0, 0), 0.5, 0.3, 0.75, 10, BLUE, flip=True)
+        bevel(s.body(), "x", (0, 0, 0), 0.8, 0.35, 0.95, 16, GREY, flip=True)
+    else:
+        bevel(s.body(), "x", (0, 0, 0), 1.35, -1.45, -1.0, 30, ring_roles if layout == "side" else GREY)
+        rod(s.body(), "x", (0, 0, 0), 0.72, -1.0, 0.9, case_roles)
+        bevel(s.body(), "y", (-0.75, 0, 0), 0.5, 0.95, 1.45, 11, ring_roles if layout == "side" else GREY, flip=True)
+        rod(s.body(), "y", (-0.75, 0, 0), 0.16, 1.45, 2.3, GREY)
+    end = 1.0 if layout != "side" else 0.9
+    if outdrive == "cup":
+        rod(s.body(), "x", (0, 0, 0), 0.2, end, 1.5, GREY)
+        rod(s.body(), "x", (0, 0, 0), 0.55, 1.5, 2.6, BLUE)
+        cup = s.body()
+        cup.face([[kit.Arc("x", (2.6, 0, 0), 0.4, 0, TAU)]], BLUE[2])
+    elif outdrive == "hex":
+        rod(s.body(), "x", (0, 0, 0), 0.2, end, 1.6, GREY)
+        hex_rod(s, 1.6, 2.5, 0.5, BLUE)
+    elif outdrive == "d":
+        d = [kit.polar(0.24, a) for a in [i * TAU / 40 for i in range(40)] if math.sin(a) < 0.6] + [(-0.19, 0.144), (0.19, 0.144)]
+        rod(s.body(), "x", (0, 0, 0), 0.2, end, 1.4, GREY)
+        kit.prism(s.body(), [(1.4, [(v, u) for u, v in kit.ccw(d)]), (2.5, [(v, u) for u, v in kit.ccw(d)])], BLUE, axis="x")
+    else:
+        rod(s.body(), "x", (0, 0, 0), 0.2, end, 2.3, GREY)
+    return s
+
+
+def slipper_scene(kind):
+    """A spur on its shaft, standing: with one or two TPU pads, the plate and the spring over it."""
+    s = pics.Scene()
+    rod(s.body(), "z", (0, 0, 0), 0.22, -0.9, 0.0, STEEL)
+    if kind == "none":
+        spur(s.body(), "z", (0, 0, 0), 1.6, 0.0, 0.35, 40, BLUE, bore=0.22)
+        rod(s.body(), "z", (0, 0, 0), 0.22, 0.35, 1.6, STEEL)
+        return s
+    # Drawn apart up the shaft, so every pad shows: the hub's disc, the pads either side of the
+    # spur, the pressure plate, the spring.
+    rod(s.body(), "z", (0, 0, 0), 1.1, -0.25, 0.0, GREY)
+    z = 0.0
+    if kind == "dual":
+        kit.ring(s.body(), 1.1, 0.45, 0.12, TPU)
+        z = 0.12
+    spur(s.body(), "z", (0, 0, z + 0.5), 1.6, 0.0, 0.35, 40, BLUE, bore=0.45)
+    z += 0.5 + 0.35 + 0.22
+    kit.cylinder(s.body(), "z", (0, 0, z), 1.1, 0.0, 0.12, TPU)
+    z += 0.12 + 0.22
+    rod(s.body(), "z", (0, 0, z), 0.8, 0.0, 0.18, GREY)
+    z += 0.18
+    helix = []
+    for i in range(200):
+        a = TAU * 3.0 * i / 200
+        helix.append((0.55 * math.cos(a), -0.55 * math.sin(a), z + 0.05 + 0.9 * i / 200))
+    s.mark(helix, lambda at: [poly([at(p) for p in helix], stroke=STEEL[2], width=LINE + 4, closed=False)])
+    rod(s.body(), "z", (0, 0, 0), 0.22, z, z + 1.2, STEEL)
+    return s
+
+
+def stadium(r, half, c=(0.0, 0.0), n=16):
+    """Two half circles of radius r, their centres `half` either side of c along u."""
+    pts = [kit.polar(r, math.pi / 2 + math.pi * k / n, (c[0] - half, c[1])) for k in range(n + 1)]
+    pts += [kit.polar(r, -math.pi / 2 + math.pi * k / n, (c[0] + half, c[1])) for k in range(n + 1)]
+    return pts
+
+
+def gearbox_scene(housing):
+    s = pics.Scene()
+    if housing == "halves":
+        kit.prism(s.body(), [(0.0, stadium(0.95, 0.9)), (0.62, stadium(0.95, 0.9))], BLUE)
+        kit.prism(s.body(), [(0.72, stadium(0.95, 0.9)), (1.34, stadium(0.95, 0.9))], BLUE)
+        top = s.body()
+        for x, y in [(-1.55, -0.6), (1.55, -0.6), (1.55, 0.6), (-1.55, 0.6)]:
+            top.face([[kit.Arc("z", (x, y, 1.34), 0.1, 0, TAU)]], INK)
+        spur(s.body(), "z", (-0.9, 0, 1.34), 0.9, 0.0, 0.22, 30, GREY)
+    else:
+        kit.prism(s.body(), [(0.0, stadium(0.95, 0.9)), (0.16, stadium(0.95, 0.9))], BLUE)
+        for x, y in [(-1.55, -0.6), (1.55, -0.6)]:
+            rod(s.body(), "z", (x, y, 0), 0.13, 0.16, 1.2, BLUE)
+        spur(s.body(), "z", (-0.9, 0, 0.45), 0.8, 0.0, 0.3, 26, GREY)
+        spur(s.body(), "z", (0.5, 0, 0.45), 0.62, 0.0, 0.3, 20, GREY)
+        for x, y in [(-1.55, 0.6), (1.55, 0.6)]:
+            rod(s.body(), "z", (x, y, 0), 0.13, 0.16, 1.2, BLUE)
+        kit.prism(s.body(), [(1.2, stadium(0.95, 0.9)), (1.36, stadium(0.95, 0.9))], BLUE)
+    return s
+
+
+def axle_scene(kind="beam", links=None):
+    """An axle along x, its pinion forward along y: the option's subject blue, far parts first."""
+    s = pics.Scene()
+    body = GREY if links is not None else BLUE
+    if kind == "stub":
+        # The cup, the stub out of it, the knuckle round it, the stub on to the hex.
+        knuckle = [(v, u) for u, v in stadium(0.5, 0.3, n=10)]
+        rod(s.body(), "x", (0, 0, 0), 0.55, -2.3, -1.5, GREY)
+        rod(s.body(), "x", (0, 0, 0), 0.22, -1.5, -0.4, BLUE)
+        kit.prism(s.body(), [(-0.4, knuckle), (0.25, knuckle)], GREY, axis="x")
+        rod(s.body(), "x", (0, 0, 0), 0.22, 0.25, 1.95, BLUE)
+        kit.prism(s.body(), [(1.15, hexagon(0.75)), (1.6, hexagon(0.75))], GREY, axis="x")
+        return s
+    lower = [(-0.16, -0.2), (0.16, -0.2), (0.16, -0.78), (-0.16, -0.78)]
+    box = [(v, u) for u, v in stadium(0.42, 0.4, c=(-0.4, 0))]
+
+    def end(x0, x1, side):
+        hx = (x0 - 0.4, x0) if side < 0 else (x1, x1 + 0.4)
+        if kind == "portal":
+            if side < 0:
+                kit.prism(s.body(), [(hx[0], hexagon(0.6)), (hx[1], hexagon(0.6))], GREY, axis="x", origin=(0, 0, -0.8))
+                kit.prism(s.body(), [(x0, box), (x1, box)], BLUE, axis="x")
+            else:
+                kit.prism(s.body(), [(x0, box), (x1, box)], BLUE, axis="x")
+                kit.prism(s.body(), [(hx[0], hexagon(0.6)), (hx[1], hexagon(0.6))], GREY, axis="x", origin=(0, 0, -0.8))
+        elif side < 0:
+            kit.prism(s.body(), [(hx[0], hexagon(0.6)), (hx[1], hexagon(0.6))], GREY, axis="x")
+            rod(s.body(), "x", (0, 0, 0), 0.42, x0, x1, body)
+        else:
+            rod(s.body(), "x", (0, 0, 0), 0.42, x0, x1, body)
+            kit.prism(s.body(), [(hx[0], hexagon(0.6)), (hx[1], hexagon(0.6))], GREY, axis="x")
+
+    tube = 0.32 if kind != "dead" else 0.28
+    end(-2.5, -2.15, -1)
+    if links in ("3link", "4link", "panhard"):
+        kit.prism(s.body(), [(-1.31, lower), (-1.19, lower)], BLUE, axis="x")
+    if kind == "dead":
+        rod(s.body(), "x", (0, 0, 0), tube, -2.15, 2.15, body)
+    else:
+        rod(s.body(), "x", (0, 0, 0), tube, -2.15, -0.55, body)
+        rod(s.body(), "x", (0, 0, 0), 0.8, -0.55, 0.45, body)
+        rod(s.body(), "y", (0, 0, 0), 0.36, 0.6, 1.35, body)
+        if links in ("3link", "4link"):
+            half = 0.4 if links == "4link" else 0.08
+            fin = [(0.72, -half), (0.72, half), (1.22, half), (1.22, -half)]
+            kit.prism(s.body(), [(-0.07, fin), (0.07, fin)], BLUE, axis="y", origin=(-0.05, 0, 0))
+    if links in ("3link", "4link", "panhard"):
+        kit.prism(s.body(), [(1.19, lower), (1.31, lower)], BLUE, axis="x")
+    if kind != "dead":
+        rod(s.body(), "x", (0, 0, 0), tube, 0.45, 2.15, body)
+    if links == "panhard":
+        plate = [(0.2, 1.6), (0.2, 2.05), (0.78, 2.05), (0.78, 1.6)]
+        kit.prism(s.body(), [(-0.06, plate), (0.06, plate)], BLUE, axis="y")
+    end(2.15, 2.5, 1)
+    return s
+
+
 # ---- all of them -----------------------------------------------------------------------------------
 
 def pictures():
@@ -368,6 +544,13 @@ def pictures():
     out.update(pics.scenes({f"housing-{k}": (bearing_scene("seat", k), t) for k, t in [("none", "No housing"), ("pillow", "A pillow block"), ("flange", "A flange"), ("insert", "An insert")]}))
     out.update(pics.scenes({f"adaptor-{k.replace('_', '-')}": (adaptor_scene(k), t) for k, t in [("sleeve", "A shaft sleeve"), ("bearing", "A bearing sleeve"), ("ball_stud", "A ball-stud boss"), ("spring_perch", "A spring perch")]}))
     out.update(pics.scenes({f"hold-{k.replace('_', '-')}": (hold_scene(k), t) for k, t in [("press", "A press fit"), ("set_screw", "A set screw through it"), ("clamp", "A clamp slit"), ("glue", "Glued")]}))
+    out.update(pics.scenes({"diff-side": (diff_scene("side"), "A bevel ring at the side"), "diff-centre": (diff_scene("centre"), "A spur ring at the centre")}))
+    out.update(pics.scenes({"diff-open": (diff_scene(None, "open"), "Spiders between side gears"), "diff-spool": (diff_scene("side", "spool"), "A locked spool")}))
+    out.update(pics.scenes({f"outdrive-{k}": (diff_scene("side", "open", k), t) for k, t in [("cup", "A dogbone cup"), ("hex", "A hex end"), ("d", "A D end")]}))
+    out.update(pics.scenes({f"slipper-{k}": (slipper_scene(k), t) for k, t in [("none", "The spur keyed"), ("single", "One TPU pad"), ("dual", "Two TPU pads")]}))
+    out.update(pics.scenes({f"gearbox-{k}": (gearbox_scene(k), t) for k, t in [("halves", "Split halves"), ("frame", "An open frame")]}))
+    out.update(pics.scenes({f"axle-{k}": (axle_scene(k), t) for k, t in [("beam", "A live beam"), ("portal", "A portal beam"), ("dead", "A dead beam"), ("stub", "A driven stub axle")]}))
+    out.update(pics.scenes({f"links-{k}": (axle_scene("beam", k), t) for k, t in [("none", "No link mounts"), ("3link", "A 3-link's lugs"), ("4link", "A 4-link's lugs and fin"), ("panhard", "A panhard bar's lug")]}))
     return out
 
 

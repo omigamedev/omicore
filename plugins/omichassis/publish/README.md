@@ -109,9 +109,10 @@ bearing at each end of each bore (a press fit). The mount's ears hold the pin sn
 ### Shock holes and ball seats
 
 Up to six holes along the arm, from 55 % of its length to clear of its outer end, take the shock's
-lower ball stud or an M3 screw. A ball cup at the outer end is the ball joint's: the same seat fit
-and lip. A **pin clevis** instead has two lugs and a pin across them, for a C-hub's or a hub
-carrier's boss.
+lower ball stud or an M3 screw; where that puts them too close together on a short arm they start
+as far in as 40 %, and an arm's length from the scale is long enough for them. A ball cup at the
+outer end is the ball joint's: the same seat fit and lip. A **pin clevis** instead has two lugs and
+a pin across them, for a C-hub's or a hub carrier's boss.
 
 ### Pivot mounts and the grid
 
@@ -284,8 +285,10 @@ tight) or by the servo's own **bought horn**, screwed to the hub at its holes' r
 upside down, its spline opening upward. The reply gives how far the servo turns each way to reach
 the lock; more than 60° is refused (servos turn about 45°). With bellcranks the saver is the right
 one, its arms' ball seats past its spokes: a horn's hub is larger than a spline's, so its arms
-must be longer (17 mm for a horn's holes at 7.5 mm), and arms that would put the seats between
-the spokes are refused.
+must be longer (17 mm for a horn's holes at 7.5 mm). Steering arms from the scale are that long or
+more (12 mm on a 25T spline, so at 1/13 and smaller they stay 12), and kingpins from the scale as
+far apart as the linkage then needs; arms you give that would put the seats between the spokes are
+refused.
 
 ## Blocks on the grid
 

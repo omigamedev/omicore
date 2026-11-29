@@ -83,4 +83,26 @@ mod tests {
             assert!(h.recess.0 > h.axle_hole + 2.0 && h.pin.1 < h.af + 1e-9 && h.axle < h.af / 2.0 * 1.2, "{h:?}");
         }
     }
+
+    #[test]
+    fn the_sourced_hexes_are_the_plans_and_the_notes() {
+        // The plan's five sizes (section 4.3), smallest first.
+        assert_eq!(HEXES.map(|h| h.af), [7.0, 12.0, 14.0, 17.0, 24.0]);
+        // 7 mm: a 4 mm axle, 3 thick (the plan).
+        let h7 = Hex::find(7.0).unwrap();
+        assert_eq!((h7.axle, h7.thickness), (4.0, 3.0));
+        // 12 mm: a 2 × 10 pin, a 5 mm axle and an M4 nut (the plan); a pocket 4 to 4.7 deep and a
+        // Ø14 × 3 recess for the nut (the RC notes, section 1).
+        let h12 = Hex::find(12.0).unwrap();
+        assert_eq!((h12.pin, h12.axle, h12.nut, h12.recess), ((2.0, 10.0), 5.0, "M4", (14.0, 3.0)));
+        assert!((4.0..=4.7).contains(&h12.pocket));
+        // 17 mm: the M12 × 1.0 serrated nut (the RC notes, section 1), through ISO 273's fine 13.
+        let h17 = Hex::find(17.0).unwrap();
+        assert_eq!((h17.nut, h17.axle_hole), ("M12 × 1.0", 13.0));
+        // The axle holes of the M3 and M4 nuts are ISO 273's fine clearance holes, as hardware's.
+        use crate::hardware::{Clearance, Size};
+        for (af, size) in [(7.0, Size::M3), (12.0, Size::M4), (14.0, Size::M4)] {
+            assert_eq!(Hex::find(af).unwrap().axle_hole, size.clearance(Clearance::Fine), "{af}");
+        }
+    }
 }

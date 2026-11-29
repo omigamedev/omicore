@@ -1,0 +1,337 @@
+{
+  "entry": "differential",
+  "description": "A spur ring at the centre between the case's halves, a spur pinion beside it",
+  "params": {
+    "layout": "centre"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Diff case 39.27",
+          "Diff spur ring z40 m1.05",
+          "Diff pinion z13 m1.05",
+          "Diff side gear z16 m1.25",
+          "Diff spider z10 m1.25",
+          "Diff cross 4 x 3",
+          "Diff outdrive d 5 x 23.8",
+          "Diff cup 17.5",
+          "Diff case pin 2.5 x 13.6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 19,
+      "total": {
+        "volume_mm3": 36364.95
+      },
+      "bodies": [
+        {
+          "name": "Diff case 39.27",
+          "volume_mm3": 8461.976,
+          "bbox": {
+            "min": [
+              -19.6333,
+              -19.6333,
+              -14.4
+            ],
+            "max": [
+              19.6333,
+              19.6333,
+              0.0
+            ]
+          }
+        },
+        {
+          "name": "Diff case 39.27 (Diff case 39.27:2)",
+          "volume_mm3": 8461.976,
+          "bbox": {
+            "min": [
+              -19.6333,
+              -19.6333,
+              0.0
+            ],
+            "max": [
+              19.6333,
+              19.6333,
+              14.4
+            ]
+          }
+        },
+        {
+          "name": "Diff spur ring z40 m1.05",
+          "volume_mm3": 4216.807,
+          "bbox": {
+            "min": [
+              -22.05,
+              -22.05,
+              -3.2
+            ],
+            "max": [
+              22.05,
+              22.05,
+              3.2
+            ]
+          }
+        },
+        {
+          "name": "Diff pinion z13 m1.05",
+          "volume_mm3": 745.0443,
+          "bbox": {
+            "min": [
+              20.1176,
+              -7.846,
+              -3.2
+            ],
+            "max": [
+              35.7,
+              7.846,
+              3.2
+            ]
+          }
+        },
+        {
+          "name": "Diff side gear z16 m1.25",
+          "volume_mm3": 1167.075,
+          "bbox": {
+            "min": [
+              -10.6625,
+              -10.6625,
+              -9.165
+            ],
+            "max": [
+              10.6625,
+              10.6625,
+              -2.3
+            ]
+          }
+        },
+        {
+          "name": "Diff side gear z16 m1.25 (Diff side gear z16 m1.25:2)",
+          "volume_mm3": 1167.075,
+          "bbox": {
+            "min": [
+              -10.6625,
+              -10.6625,
+              2.3
+            ],
+            "max": [
+              10.6625,
+              10.6625,
+              9.165
+            ]
+          }
+        },
+        {
+          "name": "Diff spider z10 m1.25",
+          "volume_mm3": 369.4904,
+          "bbox": {
+            "min": [
+              5.8938,
+              -7.31,
+              -7.0483
+            ],
+            "max": [
+              11.8219,
+              7.31,
+              7.0483
+            ]
+          }
+        },
+        {
+          "name": "Diff spider z10 m1.25 (Diff spider z10 m1.25:2)",
+          "volume_mm3": 369.4904,
+          "bbox": {
+            "min": [
+              -7.31,
+              5.8938,
+              -7.0483
+            ],
+            "max": [
+              7.31,
+              11.8219,
+              7.0483
+            ]
+          }
+        },
+        {
+          "name": "Diff spider z10 m1.25 (Diff spider z10 m1.25:3)",
+          "volume_mm3": 369.4904,
+          "bbox": {
+            "min": [
+              -11.8219,
+              -7.31,
+              -7.0483
+            ],
+            "max": [
+              -5.8938,
+              7.31,
+              7.0483
+            ]
+          }
+        },
+        {
+          "name": "Diff spider z10 m1.25 (Diff spider z10 m1.25:4)",
+          "volume_mm3": 369.4904,
+          "bbox": {
+            "min": [
+              -7.31,
+              -11.8219,
+              -7.0483
+            ],
+            "max": [
+              7.31,
+              -5.8938,
+              7.0483
+            ]
+          }
+        },
+        {
+          "name": "Diff cross 4 x 3",
+          "volume_mm3": 324.5017,
+          "bbox": {
+            "min": [
+              -13.2833,
+              -13.2833,
+              -1.0607
+            ],
+            "max": [
+              13.2833,
+              13.2833,
+              1.5
+            ]
+          }
+        },
+        {
+          "name": "Diff outdrive d 5 x 23.8",
+          "volume_mm3": 400.5382,
+          "bbox": {
+            "min": [
+              -2.5,
+              -1.7678,
+              -26.4
+            ],
+            "max": [
+              2.5,
+              2.0,
+              -2.6
+            ]
+          }
+        },
+        {
+          "name": "Diff outdrive d 5 x 23.8 (Diff outdrive d 5 x 23.8:2)",
+          "volume_mm3": 400.5382,
+          "bbox": {
+            "min": [
+              -2.5,
+              -2.0,
+              2.6
+            ],
+            "max": [
+              2.5,
+              1.7678,
+              26.4
+            ]
+          }
+        },
+        {
+          "name": "Diff cup 17.5",
+          "volume_mm3": 4649.339,
+          "bbox": {
+            "min": [
+              -8.75,
+              -8.75,
+              -47.075
+            ],
+            "max": [
+              8.75,
+              8.75,
+              -19.4
+            ]
+          }
+        },
+        {
+          "name": "Diff cup 17.5 (Diff cup 17.5:2)",
+          "volume_mm3": 4649.339,
+          "bbox": {
+            "min": [
+              -8.75,
+              -8.75,
+              19.4
+            ],
+            "max": [
+              8.75,
+              8.75,
+              47.075
+            ]
+          }
+        },
+        {
+          "name": "Diff case pin 2.5 x 13.6",
+          "volume_mm3": 60.69414,
+          "bbox": {
+            "min": [
+              10.8474,
+              11.2135,
+              -6.8
+            ],
+            "max": [
+              13.3474,
+              13.3474,
+              6.8
+            ]
+          }
+        },
+        {
+          "name": "Diff case pin 2.5 x 13.6 (Diff case pin 2.5 x 13.6:2)",
+          "volume_mm3": 60.69414,
+          "bbox": {
+            "min": [
+              -13.3474,
+              11.2135,
+              -6.8
+            ],
+            "max": [
+              -10.8474,
+              13.3474,
+              6.8
+            ]
+          }
+        },
+        {
+          "name": "Diff case pin 2.5 x 13.6 (Diff case pin 2.5 x 13.6:3)",
+          "volume_mm3": 60.69414,
+          "bbox": {
+            "min": [
+              -13.3474,
+              -12.9813,
+              -6.8
+            ],
+            "max": [
+              -10.8474,
+              -10.8474,
+              6.8
+            ]
+          }
+        },
+        {
+          "name": "Diff case pin 2.5 x 13.6 (Diff case pin 2.5 x 13.6:4)",
+          "volume_mm3": 60.69414,
+          "bbox": {
+            "min": [
+              10.8474,
+              -12.9813,
+              -6.8
+            ],
+            "max": [
+              13.3474,
+              -10.8474,
+              6.8
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

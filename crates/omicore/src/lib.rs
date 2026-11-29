@@ -14,9 +14,13 @@
 //! - [`model`]: one run's components, placements and joints.
 //! - [`bore`]: bores, hubs and fits.
 //! - [`shaft`]: shafts: the standard ones, their sections and bores printed lying down, E-clips.
+//! - [`battery`]: cells, each with its largest and smallest envelope, and the packs and
+//!   electronics a tray holds.
+//! - [`balljoint`]: the bought pivot balls, the threads of the rod ends and turnbuckles that link
+//!   them, and the hinge pins arms swing on.
 //! - [`hardware`]: screws, nuts, heat-set inserts and bearings, and the holes printed for them.
-//! - [`wheel`] and [`servo`]: the bought wheel hexes, and the servo classes and their splines,
-//!   which parts made by different plugins fit together by.
+//! - [`wheel`], [`servo`] and [`motor`]: the bought wheel hexes, the servo classes and their
+//!   splines, and the motors' faces, which parts made by different plugins fit together by.
 //! - [`mesh`]: a body's triangle mesh (`model.mesh`) and what checks measure on it: undercuts and
 //!   overhangs, the volume either side of a plane, local high and low places, thicknesses.
 //! - [`settings`]: the scale and the printer profile every plugin reads from the design.
@@ -27,6 +31,8 @@
 //!   [`manifest::exporter`] writes.
 //! - `fake`: a fake SolidCraft host for the plugins' native tests, with the `fake` feature.
 
+pub mod balljoint;
+pub mod battery;
 pub mod bore;
 pub mod edit;
 #[cfg(any(test, feature = "fake"))]
@@ -40,6 +46,7 @@ pub mod manifest;
 pub mod mech;
 pub mod mesh;
 pub mod model;
+pub mod motor;
 pub mod outline;
 pub mod schema;
 pub mod servo;

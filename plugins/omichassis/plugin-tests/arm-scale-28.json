@@ -1,0 +1,75 @@
+{
+  "entry": "arm",
+  "description": "From the scale in a 1/28 design: a 28 mm arm, the scale's 25 lengthened so its three shock holes fit, 4.5 mm apart from 40 % of it",
+  "params": {},
+  "design": "scale-28.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "length_mm": 28.0,
+        "print_faces": [
+          "Lower arm 28",
+          "Arm mount 11",
+          "Hinge pin 2.5 x 22.6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 2505.697
+      },
+      "bodies": [
+        {
+          "name": "Lower arm 28",
+          "volume_mm3": 1041.984,
+          "bbox": {
+            "min": [
+              -5.5,
+              -4.175,
+              5.6274
+            ],
+            "max": [
+              5.5,
+              32.175,
+              11.1974
+            ]
+          }
+        },
+        {
+          "name": "Arm mount 11",
+          "volume_mm3": 1351.567,
+          "bbox": {
+            "min": [
+              -10.0,
+              -15.285,
+              0.0
+            ],
+            "max": [
+              10.0,
+              3.285,
+              11.6974
+            ]
+          }
+        },
+        {
+          "name": "Hinge pin 2.5 x 22.6",
+          "volume_mm3": 112.1464,
+          "bbox": {
+            "min": [
+              -11.4,
+              -2.25,
+              7.5374
+            ],
+            "max": [
+              12.8,
+              2.25,
+              10.6624
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

@@ -26,6 +26,14 @@ fn built(entry: &str, params: Value) -> (Fake, Value) {
     (h, out)
 }
 
+/// Builds `entry` with `params` at the scale 1/`n`, or panics with why it could not.
+fn built_at(n: u32, entry: &str, params: Value) -> (Fake, Value) {
+    let mut h = Fake::default();
+    h.set_param("omi_scale", &n.to_string(), "");
+    let out = build(&mut h, entry, params.clone()).unwrap_or_else(|e| panic!("1/{n} {entry} {params}: {e:?}"));
+    (h, out)
+}
+
 /// The field a refusal names, after checking that nothing was asked of the design but its
 /// settings and whether the run is a preview.
 fn refused(entry: &str, params: Value) -> &'static str {
@@ -334,6 +342,16 @@ fn ball_joints_refuse_what_cannot_be_printed() {
     assert_eq!(refused("balljoint", json!({"kind": "stud", "ball": "bought"})), "ball");
 }
 
+#[test]
+fn a_link_from_the_scale_is_as_long_as_its_ends_need() {
+    // At 1/24 the scale's 21 mm is shorter than a turnbuckle's two cups on bought balls and their
+    // shanks need, ball to ball: the link from the scale is that long.
+    let (_, out) = built_at(24, "balljoint", json!({"kind": "link", "rod": "turnbuckle", "ball": "bought"}));
+    assert_eq!(num(&out["length_mm"]), 27.0);
+    let (_, out) = built_at(10, "balljoint", json!({"kind": "link", "rod": "turnbuckle", "ball": "bought"}));
+    assert_eq!(num(&out["length_mm"]), 50.0);
+}
+
 // ---- arms ----------------------------------------------------------------------------------------
 
 #[test]
@@ -395,6 +413,47 @@ fn arms_refuse_what_cannot_be_printed() {
     assert_eq!(refused("arm", json!({"pin": "screw", "pin_diameter": 2.5})), "pin_diameter");
     assert_eq!(refused("arm", json!({"pin_diameter": 2})), "pin_diameter");
     assert_eq!(refused("arm", json!({"shocks": 6, "length": 40})), "shocks");
+}
+
+#[test]
+fn an_arm_s_pin_from_the_scale_is_one_its_parts_take() {
+    // A printed pin 2.5 mm and up, a steel one 2 and up, a screw an M3 or an M4, and on bearings a
+    // flanged bearing's bore: the scale's 2 mm at 1/16 and 3.5 at 1/9 were refused.
+    let cases = [
+        (10, json!({}), 3.0),
+        (8, json!({}), 4.0),
+        (16, json!({}), 2.5),
+        (16, json!({"pin": "steel"}), 2.0),
+        (9, json!({"pin": "screw"}), 3.0),
+        (8, json!({"pin": "screw"}), 4.0),
+        (9, json!({"bushing": "bearing"}), 3.0),
+        (16, json!({"pin": "steel", "bushing": "bearing"}), 3.0),
+    ];
+    for (n, params, d) in cases {
+        let (_, out) = built_at(n, "arm", params.clone());
+        let pin = &out["pivot"]["pin"];
+        let got = if pin["kind"] == "screw" { pin["size"].as_str().unwrap().trim_start_matches('M').parse().unwrap() } else { num(&pin["diameter_mm"]) };
+        assert_eq!(got, d, "1/{n} {params}: {pin}");
+    }
+    // The rear carrier's pin is the arm's.
+    built_at(16, "knuckle", json!({"type": "rear", "pivot": "pin"}));
+}
+
+#[test]
+fn a_short_arm_s_shock_holes_start_further_in_and_one_from_the_scale_has_room_for_them() {
+    // At 1/10 the holes run from 55 % of the arm to 85 %, as before.
+    let (_, out) = built("arm", json!({}));
+    assert_eq!(out["shock_holes_mm"], json!([38.5, 49.0, 59.5]));
+    // At 1/20 the scale's 35 mm arm leaves them too close together from 55 %: they start further
+    // in. At 1/28 its 25 mm leaves them too close even from 40 %: the arm is as long as they need.
+    for (n, length) in [(20, 35.0), (28, 28.0)] {
+        let (_, out) = built_at(n, "arm", json!({}));
+        assert_eq!(num(&out["length_mm"]), length, "1/{n}");
+        let holes: Vec<f64> = out["shock_holes_mm"].as_array().unwrap().iter().map(num).collect();
+        assert_eq!(holes.len(), 3, "1/{n}");
+        assert!(holes[0] >= 0.4 * length - 1e-6 && holes[0] < 0.55 * length, "1/{n}: {holes:?}");
+        assert!(holes.windows(2).all(|w| w[1] - w[0] >= 4.5 - 1e-6), "1/{n}: {holes:?}");
+    }
 }
 
 #[test]
@@ -981,7 +1040,7 @@ fn a_bought_horn_screws_to_the_saver_and_a_micro_servo_takes_its_spline() {
 #[test]
 fn steering_refuses_what_the_servo_or_the_car_cannot_take() {
     assert_eq!(refused("steering", json!({"kingpins": 90})), "kingpins");
-    assert_eq!(refused("steering", json!({"arm": 40})), "kingpins");
+    assert_eq!(refused("steering", json!({"arm": 40, "kingpins": 160})), "kingpins");
     assert_eq!(refused("steering", json!({"mechanism": "rack", "arm": 40, "kingpins": 400, "lock": 45})), "arm");
 }
 
@@ -1084,15 +1143,21 @@ fn the_ackermann_table_is_the_linkage_as_built() {
 #[test]
 fn the_saver_s_ball_seats_stand_on_its_arms_past_its_spokes() {
     // A bought horn's saver is larger than a spline's: a 15 mm arm's seats would fall in the
-    // pockets between its spokes, and so would a small scale's on a spline.
-    assert_eq!(refused("steering", json!({"horn": "bought"})), "arm");
-    assert_eq!(refused("steering", json!({"knuckles": false, "horn": "bought", "horn_radius": 7.5})), "arm");
-    let mut h = Fake::default();
-    h.set_param("omi_scale", "16", "");
-    assert!(matches!(build(&mut h, "steering", json!({})), Err(Failure::Input("arm", _))));
+    // pockets between its spokes, and so would a 9.5 mm arm's on a spline.
+    assert_eq!(refused("steering", json!({"horn": "bought", "arm": 15})), "arm");
+    assert_eq!(refused("steering", json!({"knuckles": false, "horn": "bought", "horn_radius": 7.5, "arm": 15})), "arm");
+    assert_eq!(refused("steering", json!({"arm": 9.5, "kingpins": 160})), "arm");
+    // Arms from the scale reach past the spokes, a bought horn's and at 1/16 too, the kingpins
+    // from the scale as far apart as they then need.
+    let (_, horn) = built_at(10, "steering", json!({"horn": "bought"}));
+    assert!(num(&horn["steering_arm"]["length_mm"]) >= 20.0 && num(&horn["ackermann"]["kingpins_mm"]) >= 9.0 * 20.0 + 12.0, "{}", horn["steering_arm"]);
+    // At 1/16 the scale's arm is 9.5: raised to what puts the 4.8 mm balls' M2 seats past the spokes.
+    let (_, small) = built_at(16, "steering", json!({}));
+    assert!(num(&small["steering_arm"]["length_mm"]) > 9.5 && num(&small["steering_arm"]["length_mm"]) < 12.5, "{}", small["steering_arm"]);
     // Where they fit, each seat's pilot has its wall clear of the pockets.
-    for params in [json!({}), json!({"servo": "micro"}), json!({"horn": "bought", "horn_radius": 3}), json!({"knuckles": false, "horn": "bought", "horn_radius": 7.5, "arm": 18, "kingpins": 220})] {
-        let (h, out) = built("steering", params.clone());
+    let cases = [(10, json!({})), (10, json!({"servo": "micro"})), (10, json!({"horn": "bought", "horn_radius": 3})), (10, json!({"knuckles": false, "horn": "bought", "horn_radius": 7.5, "arm": 18, "kingpins": 220})), (10, json!({"horn": "bought"})), (16, json!({})), (28, json!({}))];
+    for (n, params) in cases {
+        let (h, out) = built_at(n, "steering", params.clone());
         let saver = out["components"].as_array().unwrap().iter().filter_map(Value::as_str).find(|c| c.starts_with("Servo saver")).unwrap().to_string();
         let pockets = h.sketch(&format!("{saver} spokes profile")).unwrap();
         let seats = h.sketch(&format!("{saver} seats profile")).unwrap();
@@ -1101,6 +1166,24 @@ fn the_saver_s_ball_seats_stand_on_its_arms_past_its_spokes() {
             let outline::Piece::Circle { c, r } = seat else { panic!("{params}: {seat:?}") };
             let clear = -outline::clearance(&pockets, *c) - r;
             assert!(clear >= 1.6 - 1e-6, "{params}: a seat {clear} mm from the pockets");
+        }
+    }
+}
+
+#[test]
+fn a_rack_s_kingpins_from_the_scale_leave_its_rail_room_past_the_travel() {
+    // Down to 1/21 the scale's kingpins leave the rack's rail 5 mm each way past its travel; from
+    // 1/22 they are as far apart as that needs, and no further.
+    for n in [10, 16, 21, 22, 25, 28] {
+        let (_, out) = built_at(n, "steering", json!({"mechanism": "rack"}));
+        let kingpins = num(&out["ackermann"]["kingpins_mm"]);
+        let scale = (1600.0 / f64::from(n)).round();
+        let rail = num(&out["linkage"]["rail"]["length_mm"]);
+        assert!(rail >= 10.0 - 1e-6, "1/{n}: a {rail} mm rail");
+        if n <= 21 {
+            assert_eq!(kingpins, scale, "1/{n}");
+        } else {
+            assert!(kingpins > scale && rail < 12.0, "1/{n}: {kingpins} mm kingpins, a {rail} mm rail");
         }
     }
 }
@@ -1127,6 +1210,89 @@ fn the_tie_rods_cups_take_the_arms_studs_as_kpi_and_caster_tilt_them() {
 }
 
 // ---- every entry ---------------------------------------------------------------------------------
+
+/// Every command as its form opens, and the steering's other mechanism.
+fn defaults() -> Vec<(&'static str, Value)> {
+    let mut all: Vec<(&'static str, Value)> = entries::all().iter().map(|e| (e.name, json!({}))).collect();
+    all.push(("steering", json!({"mechanism": "rack"})));
+    all
+}
+
+#[test]
+fn every_command_builds_with_its_defaults_at_every_scale() {
+    // A size left at 0 is the scale's, and a form's defaults build at every scale a model takes,
+    // 1/8 to 1/28.
+    let mut refused = Vec::new();
+    for n in 8..=28 {
+        for (entry, params) in defaults() {
+            let mut h = Fake::default();
+            h.set_param("omi_scale", &n.to_string(), "");
+            if let Err(e) = build(&mut h, entry, params.clone()) {
+                refused.push(format!("1/{n} {entry} {params}: {e:?}"));
+            }
+        }
+    }
+    assert!(refused.is_empty(), "{} refused:\n{}", refused.len(), refused.join("\n"));
+}
+
+#[test]
+fn the_choices_that_take_sizes_from_the_scale_build_at_every_scale() {
+    // The choices whose sizes the scale gives and the checks weigh: a bought horn's saver and a
+    // micro's, bought balls and their rods, screwed cups and links, pins on bearings or screws,
+    // studs and kingpins.
+    let variants = [
+        ("steering", json!({"horn": "bought"})),
+        ("steering", json!({"horn": "bought", "mechanism": "rack"})),
+        ("steering", json!({"servo": "micro"})),
+        ("steering", json!({"servo": "micro", "mechanism": "rack"})),
+        ("steering", json!({"spline": "15t"})),
+        ("steering", json!({"ball": "bought", "bought_ball": "auto"})),
+        ("steering", json!({"rod": "threaded"})),
+        ("steering", json!({"knuckles": false})),
+        ("steering", json!({"knuckles": false, "mechanism": "rack"})),
+        ("balljoint", json!({"kind": "stud"})),
+        ("balljoint", json!({"kind": "link"})),
+        ("balljoint", json!({"kind": "link", "rod": "threaded"})),
+        ("balljoint", json!({"kind": "link", "rod": "turnbuckle"})),
+        ("balljoint", json!({"cup": "screwed"})),
+        ("balljoint", json!({"kind": "link", "cup": "screwed"})),
+        ("balljoint", json!({"seat": "sliding"})),
+        ("balljoint", json!({"seat": "press"})),
+        ("balljoint", json!({"ball": "bought", "bought_ball": "auto"})),
+        ("balljoint", json!({"kind": "link", "rod": "turnbuckle", "ball": "bought", "bought_ball": "auto"})),
+        ("arm", json!({"type": "upper"})),
+        ("arm", json!({"type": "trailing"})),
+        ("arm", json!({"type": "trailing", "axle_bearing": "ball"})),
+        ("arm", json!({"outer": "pin"})),
+        ("arm", json!({"seat": "sliding"})),
+        ("arm", json!({"pin": "steel"})),
+        ("arm", json!({"pin": "screw"})),
+        ("arm", json!({"bushing": "bearing"})),
+        ("arm", json!({"pin": "steel", "bushing": "bearing"})),
+        ("arm", json!({"pin": "screw", "bushing": "bearing"})),
+        ("arm", json!({"ball": "bought", "bought_ball": "auto"})),
+        ("knuckle", json!({"pivot": "kingpin"})),
+        ("knuckle", json!({"type": "rear", "pivot": "pin"})),
+        ("knuckle", json!({"type": "rear"})),
+        ("knuckle", json!({"axle": "steel"})),
+        ("knuckle", json!({"axle": "bearings"})),
+        ("knuckle", json!({"ball": "bought", "bought_ball": "auto"})),
+        ("shock", json!({"upper_end": "cup"})),
+        ("shock", json!({"lower_end": "eye"})),
+        ("shock", json!({"ball": "bought", "bought_ball": "auto"})),
+    ];
+    let mut refused = Vec::new();
+    for n in 8..=28 {
+        for (entry, params) in &variants {
+            let mut h = Fake::default();
+            h.set_param("omi_scale", &n.to_string(), "");
+            if let Err(e) = build(&mut h, entry, params.clone()) {
+                refused.push(format!("1/{n} {entry} {params}: {e:?}"));
+            }
+        }
+    }
+    assert!(refused.is_empty(), "{} refused:\n{}", refused.len(), refused.join("\n"));
+}
 
 #[test]
 fn a_preview_leaves_out_the_print_faces_the_joints_and_the_bought_parts() {

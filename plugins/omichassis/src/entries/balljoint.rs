@@ -16,6 +16,7 @@ use crate::parts::{circle, finger_slot, pilot, rect, Cup, Retainer, Shoulder, St
 use crate::schema::{choice, int, num, opt, Entry, Opt, Params, When};
 use crate::sketch::Plane;
 use crate::{Failure, Host};
+use omicore::balljoint::{link_thread, PivotBall, PIVOT_BALLS};
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
@@ -159,18 +160,11 @@ impl Ball {
 /// The ball the form asks for: a printed stud, or a bought pivot ball.
 pub fn ball_of(p: &Params, ctx: &Ctx) -> Result<Ball, Failure> {
     if p.choice("ball") == "bought" {
-        let diameter = match p.choice("bought_ball") {
-            "auto" => {
-                if ctx.scale.n <= 9.0 {
-                    6.8
-                } else {
-                    4.8
-                }
-            }
-            d => d.parse().unwrap_or(4.8),
+        let ball = match p.choice("bought_ball") {
+            "auto" => PivotBall::for_scale(ctx.scale),
+            key => PivotBall::find(key).unwrap_or(PIVOT_BALLS[0]),
         };
-        let thread = if diameter > 6.0 { Size::M4 } else { Size::M3 };
-        return Ok(Ball::Bought { diameter, thread });
+        return Ok(Ball::Bought { diameter: ball.diameter, thread: ball.thread });
     }
     let d = sized(p.num("diameter"), 6.0, 4.8, 0.1, ctx.scale);
     let pr = &ctx.printer;
@@ -265,8 +259,7 @@ pub fn thread_of(p: &Params, ball: &Ball) -> Size {
     match p.choice("thread") {
         "M3" => Size::M3,
         "M4" => Size::M4,
-        _ if ball.diameter() > 6.0 => Size::M4,
-        _ => Size::M3,
+        _ => link_thread(ball.diameter()),
     }
 }
 
@@ -334,8 +327,9 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     let rod = p.choice("rod").to_string();
     let mut length = 0.0;
     if kind == "link" {
-        length = sized(p.num("length"), 50.0, 15.0, 1.0, ctx.scale);
+        // From the scale, as long as its two ends need.
         let least = if rod == "printed" { 2.0 * cup.outer() + 3.0 } else { 2.0 * shank.end + 2.0 };
+        length = sized(p.num("length"), 50.0, (least.max(15.0) - 1e-9).ceil(), 1.0, ctx.scale);
         if length < least - 1e-9 {
             return Err(Failure::Input("length", format!("is {} mm: the link's two ends need {} mm or more, ball to ball", mm(length), mm(least))));
         }

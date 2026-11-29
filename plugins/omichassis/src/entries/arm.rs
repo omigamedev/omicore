@@ -23,6 +23,7 @@ use crate::schema::{choice, flag, int, num, opt, Entry, Opt, Params, When};
 use crate::sketch::Plane;
 use crate::wheel::Hex;
 use crate::{Failure, Host};
+use omicore::balljoint::HINGE_PIN;
 use serde_json::{json, Value};
 use std::f64::consts::{FRAC_PI_2, PI};
 
@@ -59,7 +60,7 @@ pub fn entry() -> Entry {
     let mut f = vec![
         choice("type", "Arm", "lower", &TYPES).help("Which arm: the lower or upper wishbone of a double wishbone, or a trailing arm").link(readme::ARMS).section("Arm"),
         num("length", "Length (mm, 0 = from the scale)", 0.0, 0.0, 250.0)
-            .help("From the hinge pin's axis to the outer pivot, in mm: the cup's ball, the clevis pin or the axle. 0: at 1/10, 70 for a lower arm, 55 for an upper one, 80 for a trailing arm")
+            .help("From the hinge pin's axis to the outer pivot, in mm: the cup's ball, the clevis pin or the axle. 0: at 1/10, 70 for a lower arm, 55 for an upper one, 80 for a trailing arm, and at least as long as its two ends and its shock holes need")
             .link(readme::ARMS),
         num("spacing", "Inner pivot spacing (mm, 0 = from the scale)", 0.0, 0.0, 120.0)
             .help("How long the arm's inner boss is along the hinge pin, between the mount's ears, in mm: wider resists twist. 0: 30 at 1/10 for an A-arm, 16 for a trailing arm's width"),
@@ -79,7 +80,7 @@ pub fn entry() -> Entry {
     }
     f.extend([
         choice("pin", "Hinge pin", "printed", &PINS).help("What the arm swings on: a printed pin, a bought steel pin or a screw").link(readme::PIVOTS).section("Pivot"),
-        num("pin_diameter", "Pin Ø (mm, 0 = from the scale)", 0.0, 0.0, 8.0).help("The hinge pin's diameter, in mm. 0: 3 at 1/10, 4 at 1/8 (Arrma's 4 mm pins). A screw pin is M3 or M4").link(readme::PIVOTS),
+        num("pin_diameter", "Pin Ø (mm, 0 = from the scale)", 0.0, 0.0, 8.0).help("The hinge pin's diameter, in mm. 0: 3 at 1/10, 4 at 1/8 (Arrma's 4 mm pins), a printed pin 2.5 or more; for a screw the M3 or the M4, and on bearings a flanged bearing's bore, whichever is nearest. A screw pin is M3 or M4").link(readme::PIVOTS),
         choice("bushing", "Arm turns in", "printed", &BUSHINGS).help("What the arm's bore turns on the pin with: the printed bore itself, or bought flanged bearings").link(readme::PIVOTS),
         num("yaw", "Pin yaw (°)", 0.0, -15.0, 15.0).help("The hinge pin turned in plan view, degrees: the arm's sweep, which sets toe as RC pin inserts do. The mount stays square to the grid").when(a_arm()),
         num("pitch", "Pin pitch (°)", 0.0, -15.0, 15.0).help("The hinge pin tilted along the car, degrees, its front up: anti-squat at the rear, kick-up at the front, as RC inserts set them").when(a_arm()),
@@ -126,7 +127,28 @@ pub struct Pivot {
 /// The pivot the form asks for. `room` is the most a bearing's outside may be.
 pub fn pivot_of(p: &Params, ctx: &Ctx) -> Result<Pivot, Failure> {
     let pr = &ctx.printer;
-    let d = sized(p.num("pin_diameter"), 3.0, 2.0, 0.5, ctx.scale);
+    // From the scale, a pin its parts take: a printed one 2.5 mm and up, a steel one 2 and up, a
+    // screw an M3 or an M4, and on flanged bearings their bore; of those, the nearest the scale's
+    // hinge pin.
+    let d = if p.num("pin_diameter") > 0.0 {
+        p.num("pin_diameter")
+    } else {
+        let (screw, least) = match p.choice("pin") {
+            "screw" => (true, 3.0),
+            "steel" => (false, 2.0),
+            _ => (false, 2.5),
+        };
+        let want = HINGE_PIN * ctx.scale.factor();
+        let bores: Vec<f64> = if p.choice("bushing") == "bearing" {
+            BEARINGS.iter().filter(|b| b.flange_shielded.is_some()).map(|b| b.bore).collect()
+        } else if screw {
+            vec![3.0, 4.0]
+        } else {
+            Vec::new()
+        };
+        let takes = |bore: &f64| *bore >= least - 1e-9 && (!screw || (bore - 3.0).abs() < 1e-9 || (bore - 4.0).abs() < 1e-9);
+        bores.into_iter().filter(takes).min_by(|a, b| (a - want).abs().total_cmp(&(b - want).abs())).unwrap_or_else(|| ctx.scale.size(HINGE_PIN, least, 0.5))
+    };
     let pin = match p.choice("pin") {
         "steel" => Pin::Steel,
         "screw" => match d {
@@ -350,17 +372,11 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         "trailing" => Kind::Trailing,
         _ => Kind::Lower,
     };
-    let length = sized(
-        p.num("length"),
-        match kind {
-            Kind::Lower => 70.0,
-            Kind::Upper => 55.0,
-            Kind::Trailing => 80.0,
-        },
-        20.0,
-        1.0,
-        ctx.scale,
-    );
+    let reference = match kind {
+        Kind::Lower => 70.0,
+        Kind::Upper => 55.0,
+        Kind::Trailing => 80.0,
+    };
     let spacing = sized(p.num("spacing"), if kind == Kind::Trailing { 16.0 } else { 30.0 }, 8.0, 1.0, ctx.scale);
     let thickness = ctx.layers(sized(p.num("thickness"), 6.0, 3.0, 0.2, ctx.scale));
     if thickness < 3.0 * pr.min_wall() {
@@ -424,13 +440,24 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         reach_out = c.outer();
         cup = Some((c, ball));
     }
+    // The shock holes, each its M3 pilot and two walls from the next, from 55 % of the way out to
+    // 85 % and clear of the outer end, and 6 mm past the boss; several start as far in as 40 % when
+    // 55 % leaves them too little room. An arm from the scale is long enough for its two ends and
+    // for them.
+    let n = p.int("shocks");
+    let holes = f64::from(n.max(1) - 1) * (pilot(Size::M3, pr.hole_comp) + 2.0 * pr.min_wall());
+    let (inner, outer) = (boss + 6.0, reach_out + 3.5);
+    let ends = (boss + reach_out + 6.0).max(20.0);
+    let least = if n > 1 { [ends, holes / 0.45, (holes + outer) / 0.6, (holes + inner) / 0.85, holes + inner + outer].into_iter().fold(0.0, f64::max) } else { ends };
+    let length = sized(p.num("length"), reference, (least - 1e-9).ceil(), 1.0, ctx.scale);
     if length < boss + reach_out + 6.0 {
         return Err(Failure::Input("length", format!("is {} mm: the arm's two ends need {} mm or more between them", mm(length), mm(boss + reach_out + 6.0))));
     }
-    // Shock holes from 55 % of the way out to clear of the outer end.
-    let n = p.int("shocks");
-    let last = (0.85 * length).min(length - reach_out - 3.5);
-    let first = (0.55 * length).max(boss + 6.0);
+    let last = (0.85 * length).min(length - outer);
+    let mut first = (0.55 * length).max(inner);
+    if n > 1 && last - first < holes {
+        first = (last - holes).max(0.4 * length).max(inner);
+    }
     let shocks: Vec<f64> = if n == 0 {
         Vec::new()
     } else if n == 1 {
@@ -439,7 +466,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         (0..n).map(|k| round(first + (last - first) * f64::from(k) / f64::from(n - 1))).collect()
     };
     let seat = pilot(Size::M3, pr.hole_comp);
-    if n > 1 && (last - first) / f64::from(n - 1) < seat + 2.0 * pr.min_wall() {
+    if n > 1 && (last - first) / f64::from(n - 1) < seat + 2.0 * pr.min_wall() - 1e-9 {
         return Err(Failure::Input("shocks", format!("puts {n} holes closer than {} mm apart: fewer, or a longer arm", mm(seat + 2.0 * pr.min_wall()))));
     }
     let axis = boss;

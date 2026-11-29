@@ -572,9 +572,12 @@ fn teeth_can_be_sized_by_a_diametral_pitch_or_tamiyas_module() {
     let out = build(&mut h, "spur", json!({"tooth_size": "tamiya", "teeth": 20})).unwrap();
     assert_eq!((out["module_mm"].clone(), out["components"].clone()), (json!(0.6), json!(["Spur gear z20 m0.6"])));
     assert!(out.get("diametral_pitch").is_none());
+    // The choice offers omicore's tooth sizes, after the module typed in mm.
+    let offered = entries::find("spur").unwrap().field("tooth_size").unwrap().schema()["oneOf"].as_array().unwrap().iter().map(|o| o["const"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(offered, std::iter::once("module").chain(gear::TOOTH_SIZES.iter().map(|s| s.key)).collect::<Vec<_>>());
     // Every entry that takes it, and each size (a gear train on shafts that fit its fine teeth).
     for entry in entries::all().iter().filter(|e| e.field("tooth_size").is_some()) {
-        for (size, module) in entries::TOOTH_SIZES {
+        for gear::ToothSize { key: size, module, .. } in gear::TOOTH_SIZES {
             let mut params = json!({"tooth_size": size});
             if entry.name == "gear-train" {
                 params["shaft"] = json!(1.5);

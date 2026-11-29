@@ -116,7 +116,54 @@ def drive():
     return dw
 
 
-ICONS = {"shaft": shaft, "ujoint": ujoint, "coupling": coupling, "bearing": bearing, "adaptor": adaptor, "drive": drive}
+def bevel(dw, axis, origin, r, w0, w1, teeth, roles, flip=False):
+    """A bevel gear along `axis` from w0 to w1: its back face at w0 (w1 with `flip`), its teeth
+    narrowing to 0.62 of it at the other end."""
+    p = kit.gear(teeth, r, r * 0.86)
+    small = kit.turned(p, 0, 0.62)
+    back = w0 + 0.12 * (w1 - w0)
+    levels = [(w0, small), (w1 - 0.12 * (w1 - w0), p), (w1, p)] if flip else [(w0, p), (back, p), (w1, small)]
+    kit.prism(dw, levels, roles, axis=axis, origin=origin)
+
+
+def differential():
+    """A differential: its case along x, the bevel ring on its far end, the pinion meshing."""
+    dw = kit.Drawing("Differential")
+    kit.cylinder(dw, "x", (0, 0, 0), 0.18, -1.9, -1.2, PASSIVE)
+    bevel(dw, "x", (0, 0, 0), 1.05, -1.2, -0.75, 20, ACTIVE)
+    kit.cylinder(dw, "x", (0, 0, 0), 0.62, -0.75, 0.95, ACTIVE)
+    kit.cylinder(dw, "x", (0, 0, 0), 0.18, 0.95, 1.8, PASSIVE)
+    # The pinion in front of the ring's teeth, its axis along y.
+    bevel(dw, "y", (-0.55, 0, 0), 0.4, 0.75, 1.25, 9, PASSIVE, flip=True)
+    kit.cylinder(dw, "y", (-0.55, 0, 0), 0.14, 1.25, 1.9, PASSIVE)
+    return dw
+
+
+def gearbox():
+    """A gearbox: its housing, the spur on top and the motor's pinion meshing with it."""
+    dw = kit.Drawing("Gearbox")
+    hull = [kit.polar(0.85, math.pi / 2 + math.pi * k / 16, (-0.75, 0)) for k in range(17)] + [kit.polar(0.85, -math.pi / 2 + math.pi * k / 16, (0.75, 0)) for k in range(17)]
+    kit.prism(dw, [(0.0, hull), (0.85, hull)], ACTIVE)
+    spur = kit.gear(22, 0.8, 0.7, c=(-0.75, 0))
+    kit.prism(dw, [(0.85, spur), (1.12, spur)], PASSIVE)
+    pinion = kit.gear(9, 0.34, 0.26, c=(0.37, 0))
+    kit.prism(dw, [(0.85, pinion), (1.12, pinion)], PASSIVE)
+    return dw
+
+
+def axle():
+    """A beam axle along x: its tubes, the round pumpkin with its neck forward, wheel hexes."""
+    dw = kit.Drawing("Axle")
+    kit.prism(dw, [(-2.1, hexagon(0.55)), (-1.85, hexagon(0.55))], PASSIVE, axis="x")
+    kit.cylinder(dw, "x", (0, 0, 0), 0.26, -1.85, -0.5, ACTIVE)
+    kit.cylinder(dw, "x", (0, 0, 0), 0.72, -0.5, 0.45, ACTIVE)
+    kit.cylinder(dw, "x", (0, 0, 0), 0.26, 0.45, 1.85, ACTIVE)
+    kit.prism(dw, [(1.85, hexagon(0.55)), (2.1, hexagon(0.55))], PASSIVE, axis="x")
+    kit.cylinder(dw, "y", (0, 0, 0), 0.34, 0.5, 1.15, ACTIVE)
+    return dw
+
+
+ICONS = {"shaft": shaft, "ujoint": ujoint, "coupling": coupling, "bearing": bearing, "adaptor": adaptor, "differential": differential, "gearbox": gearbox, "axle": axle, "drive": drive}
 
 
 def main() -> None:

@@ -1,0 +1,12 @@
+{
+  "entry": "differential",
+  "description": "Three spiders between 16-tooth side gears do not go together: refused",
+  "params": {
+    "diff": "open",
+    "spiders": "3"
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "is 16: 3 spiders go together only when 2 × side teeth ÷ 3 is whole: 15 or 18 would"
+  }
+}
