@@ -89,6 +89,8 @@ pub struct Block {
     pub feature: u64,
     pub min: [f64; 3],
     pub max: [f64; 3],
+    /// Its sides a split made, and the split: SolidCraft names such a face `F<split>:section`.
+    pub sections: Vec<(&'static str, u64)>,
 }
 
 /// A box's faces as SolidCraft lists a box's: their names' sides and outward normals, in order.
@@ -103,7 +105,11 @@ impl Block {
             .map(|(side, n)| {
                 let axis = n.iter().position(|c| *c != 0.0).unwrap();
                 let at = if n[axis] > 0.0 { self.max[axis] } else { self.min[axis] };
-                (format!("F{}:{side}", self.feature), *n, axis, at)
+                let name = match self.sections.iter().find(|(s, _)| s == side) {
+                    Some((_, split)) => format!("F{split}:section"),
+                    None => format!("F{}:{side}", self.feature),
+                };
+                (name, *n, axis, at)
             })
             .collect()
     }
@@ -591,7 +597,7 @@ impl<P> Fake<P> {
     pub fn add_block(&mut self, name: &str, component: u64, min: [f64; 3], max: [f64; 3]) -> u64 {
         let id = self.id();
         self.timeline.push(Feat { id, name: name.into(), component, kind: "solid.box".into(), body: Some(name.into()), args: Value::Null, error: None });
-        self.blocks.push(Block { name: name.into(), feature: id, min, max });
+        self.blocks.push(Block { name: name.into(), feature: id, min, max, sections: Vec::new() });
         id
     }
 
@@ -788,7 +794,7 @@ impl<P: Plugin> Host for Fake<P> {
                         .iter()
                         .enumerate()
                         .map(|(k, (id, at))| {
-                            let mut o = json!({"id": id, "name": format!("{}:{}", c.name, k + 1), "parent": c.parent, "grounded": false});
+                            let mut o = json!({"id": id, "name": format!("{}:{}", c.name, k + 1), "parent": c.parent, "grounded": self.grounded.contains(id)});
                             if let Some(m) = at {
                                 // Rows: the images of X, Y and Z, then the origin's.
                                 o["transform"] = json!([[m[0], m[4], m[8], 0.0], [m[1], m[5], m[9], 0.0], [m[2], m[6], m[10], 0.0], [m[3], m[7], m[11], 1.0]]);
@@ -876,12 +882,19 @@ impl<P: Plugin> Host for Fake<P> {
                 }
                 let id = self.id();
                 let (mut kept, mut cut) = (block.clone(), Block { name: made.clone(), feature: id, ..block.clone() });
+                // The new faces on the cut are the split's: `F<split>:section`.
+                const SIDES: [(&str, &str); 3] = [("-x", "+x"), ("-y", "+y"), ("-z", "+z")];
+                let (low_side, high_side) = SIDES[axis];
                 if normal[axis] > 0.0 {
                     kept.min[axis] = at;
                     cut.max[axis] = at;
+                    kept.sections.push((low_side, id));
+                    cut.sections.push((high_side, id));
                 } else {
                     kept.max[axis] = at;
                     cut.min[axis] = at;
+                    kept.sections.push((high_side, id));
+                    cut.sections.push((low_side, id));
                 }
                 self.blocks[k] = kept;
                 self.blocks.push(cut);
@@ -1481,6 +1494,12 @@ mod tests {
         assert_eq!(m["bodies"][0]["bbox"]["min"], json!([25.0, 0.0, 0.0]));
         assert_eq!(m["bodies"][1]["bbox"]["max"], json!([25.0, 20.0, 10.0]));
         assert!(h.run("solid.split_body", json!({"body": "Block", "plane": {"origin": [90, 0, 0], "normal": [1, 0, 0]}})).is_err(), "it misses");
+        // Both pieces' faces on the cut are the split's.
+        let section = format!("F{}:section", split["feature"]);
+        for body in ["Block", "Block (1)"] {
+            let faces = h.run("model.faces", json!({"body": body})).unwrap();
+            assert_eq!(faces["faces"].as_array().unwrap().iter().filter(|f| f["name"] == json!(section)).count(), 1, "{body}");
+        }
         // Each piece a component of its own; the first grounded, as the design's first part is.
         let made = h.run("component.from_bodies", json!({"bodies": ["Block", "Block (1)"]})).unwrap();
         let comps: Vec<u64> = made["components"].as_array().unwrap().iter().map(|c| c["component"].as_u64().unwrap()).collect();
