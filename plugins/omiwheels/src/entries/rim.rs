@@ -68,8 +68,8 @@ pub fn rim() -> Entry {
     ];
     f.extend(place_fields(Some((
         "Joints: the wheel turns on its axle",
-        "With a tire or a beadlock ring: a revolute joint for the rim and rigid ones holding its tire, insert and ring on it, so the wheel turns as one. Clear it to place the parts only",
-        None,
+        "A revolute joint for the rim and rigid ones holding its tire, insert and ring on it, so the wheel turns as one. Clear it to place the parts only",
+        Some(When::Any(vec![When::On("tire"), When::Is("beadlock", "ring")])),
     ))));
     entry("rim", "Wheel rim", "Rim", f)
 }
