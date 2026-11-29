@@ -75,7 +75,7 @@ const BEARINGS_OFFERED: [Opt; 18] = [
 pub(crate) const BORE: BoreKeys = BoreKeys { size: "bore", shape: "bore_shape", flat: "bore_flat" };
 
 pub fn entry() -> Entry {
-    let sleeve = || When::Is("kind", "sleeve");
+    let sleeve = || When::NoneOf("kind", &["bearing", "ball_stud", "spring_perch"]);
     let mut f = vec![choice("kind", "Kind", "sleeve", &KINDS).help("What the bought part is and how it joins the printed one").link(readme::ADAPTORS).section("Adaptor")];
     f.extend(bore_fields(BORE, "Shaft inside (mm, 0 = from the scale)", "The shaft that goes inside, in mm: its diameter, or across its flats; a steel pin's diameter. 0: 5 at 1/10, scaled", "d"));
     f.extend([
@@ -89,7 +89,7 @@ pub fn entry() -> Entry {
         num("spring_id", "Spring inside Ø (mm, 0 = 0.7 of the outside)", 0.0, 0.0, 60.0).help("The spring's inside diameter, in mm: the perch's spigot centres it").when(When::Is("kind", "spring_perch")),
         num("length", "Length (mm, 0 = from the parts)", 0.0, 0.0, 100.0)
             .help("A sleeve's length, in mm. 0: 1.5 × its outside, or a bearing's width and its collar")
-            .when(When::OneOf("kind", &["sleeve", "bearing"])),
+            .when(When::NoneOf("kind", &["ball_stud", "spring_perch"])),
         choice("hold", "Held by", "press", &HOLDS).help("How the bought shaft stays in the adaptor").link(readme::BORES).when(When::NoneOf("kind", &["ball_stud"])).section("Fit"),
         grid_field().when(When::Is("kind", "ball_stud")),
     ]);
@@ -189,8 +189,15 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     let reach = bore.reach();
     match kind {
         Kind::Sleeve => {
-            let size = scaled(p, "outside_size", ctx, 8.0, 3.0, 0.5);
-            let outside = Bore { shape: shape_of(p.choice("outside")), size, flat: 0.0, clearance: 0.0 };
+            let shape = shape_of(p.choice("outside"));
+            let mut size = scaled(p, "outside_size", ctx, 8.0, 3.0, 0.5);
+            if p.num("outside_size") <= 0.0 {
+                // Left at 0: half millimetres more until a wall is left round the bore.
+                while inscribed(&Bore { shape, size, flat: 0.0, clearance: 0.0 }) - reach < wall - 1e-9 {
+                    size += 0.5;
+                }
+            }
+            let outside = Bore { shape, size, flat: 0.0, clearance: 0.0 };
             // What is left round the bore: the outside's inscribed radius.
             let left = inscribed(&outside) - reach;
             if left < wall - 1e-9 {

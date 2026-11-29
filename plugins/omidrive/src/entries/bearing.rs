@@ -62,7 +62,7 @@ const BEARING_OPTS: [Opt; 18] = [
 ];
 
 pub fn entry() -> Entry {
-    let printed = When::OneOf("kind", &["roller", "ball", "bushing", "thrust"]);
+    let printed = When::NoneOf("kind", &["seat"]);
     let mut f = vec![
         choice("kind", "Kind", "roller", &KINDS).help("A bearing printed in place, a bushing or washer, or a seat for a bearing you buy").link(readme::BEARINGS).section("Bearing"),
         choice("bearing", "Bought bearing", "MR105", &BEARING_OPTS)
@@ -75,14 +75,14 @@ pub fn entry() -> Entry {
         num("width", "Width (mm, 0 = from the scale)", 0.0, 0.0, 40.0)
             .help("Along the shaft, in mm: a washer's thickness. 0: 7 at 1/10 scaled (a washer 1.5); a ball bearing is as wide as its balls need")
             .when(printed.clone()),
-        num("rollers", "Rollers or balls (0 = as many as fit)", 0.0, 0.0, 32.0).help("How many rolling elements: as many as fit round the races when 0. 6 to 32").when(When::OneOf("kind", &["roller", "ball"])),
+        num("rollers", "Rollers or balls (0 = as many as fit)", 0.0, 0.0, 32.0).help("How many rolling elements: as many as fit round the races when 0. 6 to 32").when(When::NoneOf("kind", &["bushing", "thrust", "seat"])),
         num("gap", "Print-in-place gap (mm, 0 = from the printer)", 0.0, 0.0, 0.6)
             .help("The gap between the races and the rollers or balls, in mm: the printer profile's when 0. 0.2 to 0.6; the 45° faces get √2 of it radially")
             .link(readme::PRINTING)
-            .when(When::OneOf("kind", &["roller", "ball"])),
+            .when(When::NoneOf("kind", &["bushing", "thrust", "seat"])),
     ];
     f.extend(bore_fields(BORE, "Shaft (mm, 0 = from the scale)", "The shaft it carries, in mm: its diameter, or across its flats. A printed bearing's inner race takes its shape; a bushing and a washer turn on its round. 0: 6 at 1/10, scaled", "round").into_iter().enumerate().map(|(i, x)| {
-        let x = x.when(printed.clone());
+        let x = if x.key == BORE.flat { x.when(printed.clone().and(super::flat_shown(BORE))) } else { x.when(printed.clone()) };
         if i == 0 {
             x.section("Shaft")
         } else {
@@ -251,7 +251,9 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
             }
             let gr = gap * SQRT_2;
             let given = p.num("outside");
-            let od = if given > 0.0 { given } else { ctx.scale.size(22.0, 8.0, 0.5).max(shaft.size + 8.0) };
+            // What the rolling elements need round the shaft, 2 mm across at least.
+            let needed = if kind == Kind::Roller { 2.0 * (reach + 2.0 * wall + 2.0 * (1.0 + gr + 0.8)) } else { 2.0 * (reach + 2.0 * wall + 2.0 * SQRT_2 * (1.0 + gap)) };
+            let od = if given > 0.0 { given } else { (ctx.scale.size(22.0, 8.0, 0.5).max(shaft.size + 8.0).max(needed) * 2.0).ceil() / 2.0 };
             let r = od / 2.0;
             // Between the inner race's wall round the bore and the outer race's wall: the rolling
             // elements and their gaps.

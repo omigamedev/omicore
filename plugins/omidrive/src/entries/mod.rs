@@ -195,8 +195,15 @@ pub(crate) fn bore_fields(keys: BoreKeys, title: &'static str, help: &'static st
         choice(keys.shape, "Bore shape", shape, &BORE_SHAPES).help("The shaft's section. The pictures show what the bore's size measures"),
         num(keys.flat, "Across the flat (mm, 0 = auto)", 0.0, 0.0, 60.0)
             .help("A D shaft from its flat to the far side, or a double D between its flats, in mm. Auto: 0.5 off a D (5 mm: 4.5), 0.7 of a double D")
-            .when(When::OneOf(keys.shape, &["d", "double_d"])),
+            .when(flat_shown(keys)),
     ]
+}
+
+/// When a bore's flat is asked for: a D or a double D. Said as the shapes it is not, so that a
+/// script leaving the shape out, which SolidCraft reads as its default, still shows the flat of a
+/// bore that is a D by default.
+pub(crate) fn flat_shown(keys: BoreKeys) -> When {
+    When::NoneOf(keys.shape, &["round", "hex", "square", "keyway"])
 }
 
 /// The bore a form's fields ask for, `default` being its size at this scale when left at 0, with

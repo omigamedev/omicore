@@ -296,9 +296,11 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         for i in 0..count.saturating_sub(1) {
             let before = segments[i];
             let profile = Profile::from_key(p.choice(PROFILE_KEYS[i])).unwrap_or(Profile::Round);
-            let size = if p.num(SIZE_KEYS[i]) > 0.0 { p.num(SIZE_KEYS[i]) } else { before.section.size - 1.0 };
+            // A shoulder of a millimetre at 1/10, scaled; no thinner than 2 mm.
+            let step = ctx.scale.size(1.0, 0.5, 0.5);
+            let size = if p.num(SIZE_KEYS[i]) > 0.0 { p.num(SIZE_KEYS[i]) } else { (before.section.size - step).max(2.0) };
             if size < 2.0 {
-                return Err(Failure::Input(SIZE_KEYS[i], format!("comes to {size} mm, 1 less than the segment before; give a size of at least 2")));
+                return Err(Failure::Input(SIZE_KEYS[i], format!("is {size} mm; a segment is 2 across at least")));
             }
             let section = Section::new(profile, size, 0.0);
             check_section(&section, SIZE_KEYS[i], SIZE_KEYS[i])?;
@@ -468,9 +470,10 @@ fn telescoping(p: &Params, ctx: &Ctx, slip: &Section, steel: bool, spline: Optio
         warnings.push(format!("the tube's bore has a {bridge:.1} mm bridge across its top, over the printer's {} mm: it may sag a little, which the sliding fit takes up", pr.bridge));
     }
     let bore_depth = round(travel + overlap + 0.5);
-    let end = round((1.5 * slip.size).max(6.0));
-    let length = scaled(p, "length", ctx, 60.0, 10.0, 1.0);
+    let end = round((1.5 * slip.size).max(ctx.scale.size(6.0, 3.0, 0.5)));
     let tube_length = round(end + bore_depth);
+    // Left at 0, as long as the scale says and as the travel needs.
+    let length = if p.num("length") > 0.0 { p.num("length") } else { ctx.scale.size(60.0, 10.0, 1.0).max((tube_length + end).ceil()) };
     let exposed = length - tube_length;
     if exposed < end - 1e-9 {
         return Err(Failure::Input("length", format!("is {length} mm, too short for {travel} mm of travel with {overlap} mm left in: at least {:.1} pushed together", tube_length + end)));

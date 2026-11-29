@@ -38,8 +38,6 @@ const JAWS: [Opt; 3] = [opt("2", "2"), opt("3", "3"), opt("4", "4")];
 pub(crate) const BORE_A: BoreKeys = BoreKeys { size: "bore_a", shape: "bore_a_shape", flat: "bore_a_flat" };
 pub(crate) const BORE_B: BoreKeys = BoreKeys { size: "bore_b", shape: "bore_b_shape", flat: "bore_b_flat" };
 
-/// The kinds with a hub at each end that a set screw can hold.
-const HUBBED: &[&str] = &["rigid", "jaw", "oldham", "dog", "dogbone", "cvd"];
 const BONES: &[&str] = &["dogbone", "cvd"];
 
 pub fn entry() -> Entry {
@@ -65,7 +63,7 @@ pub fn entry() -> Entry {
     ];
     f.extend(bore_fields(BORE_A, "Bore A (mm, 0 = from the scale)", "The first shaft's size, in mm: its diameter, or across its flats. 0: 5 at 1/10, scaled", "d").into_iter().enumerate().map(|(i, x)| if i == 0 { x.section("Bores") } else { x }));
     f.extend(bore_fields(BORE_B, "Bore B (mm, 0 = from the scale)", "The second shaft's size, in mm, as bore A's. 0: 6 at 1/10, scaled", "hex"));
-    f.push(choice("fix", "Shafts held by", "set_screw", &FIXES).help("What holds each shaft in its hub; a clamp holds them with its own screws").when(When::OneOf("kind", HUBBED)).link(readme::BORES));
+    f.push(choice("fix", "Shafts held by", "set_screw", &FIXES).help("What holds each shaft in its hub; a clamp holds them with its own screws").when(When::NoneOf("kind", &["clamp"])).link(readme::BORES));
     f.extend(place_fields(Some((
         "Joints: it turns",
         "Revolute joints and the couplings between them, so turning one shaft's hub turns the other: an Oldham disc slides on two sliders, a dogbone plunges in its cup. Clear it to place them only",
