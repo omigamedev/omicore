@@ -247,6 +247,58 @@ mod tests {
         Path { start: [0.0, 0.0], segs: vec![Seg::Line([10.0, 0.0]), Seg::Line([10.0, 10.0]), Seg::Line([0.0, 10.0]), Seg::Line([0.0, 0.0])], closed: true }
     }
 
+    /// Every element and attribute name found in projects LightBurn itself saved, 0.9.24 to 2.1.01,
+    /// that the writer uses (the README's "The .lbrn2 format" names the projects); with the values
+    /// of `type`, `Type` and `scanOpt` seen there.
+    const SAVED_BY_LIGHTBURN: [&str; 36] = [
+        "LightBurnProject", "AppVersion", "FormatVersion", "MaterialHeight", "MirrorX", "MirrorY", "CutSetting", "type", "Value", "index", "name", "minPower",
+        "maxPower", "speed", "kerf", "priority", "doOutput", "numPasses", "scanOpt", "interval", "Shape", "Type", "CutIndex", "VertID", "PrimID", "XForm",
+        "VertList", "PrimList", "Children", "Rx", "Ry", "W", "H", "Cr", "Notes", "ShowOnLoad",
+    ];
+    const VALUES_SAVED_BY_LIGHTBURN: [&str; 9] = ["Cut", "Scan", "Tool", "Path", "Ellipse", "Rect", "Group", "mergeAll", "LineClosed"];
+
+    #[test]
+    fn the_writer_uses_only_names_lightburn_itself_writes() {
+        let layer = |layer: Layer, mode: Mode, output: bool| LayerPlan {
+            layer,
+            mode,
+            name: "Layer".into(),
+            role: Role::Cut,
+            setting: RoleSetting { power: Some(50.0), speed: Some(10.0), passes: Some(2) },
+            kerf: Some(0.05),
+            interval: Some(0.1),
+            output,
+            priority: 0,
+        };
+        let layers = [layer(Layer(0), Mode::Fill, true), layer(Layer(2), Mode::Line, true), layer(Layer(5), Mode::Line, false), layer(Layer::T1, Mode::Tool, true)];
+        let items = vec![
+            Item { layer: Layer(0), role: Role::Engrave, shape: Shape::Path(square()) },
+            Item { layer: Layer(2), role: Role::Cut, shape: Shape::Ellipse { c: [1.0, 1.0], rx: 2.0, ry: 1.0, angle: 0.5 } },
+            Item { layer: Layer(5), role: Role::Note, shape: Shape::Path(Path { start: [0.0, 0.0], segs: vec![Seg::Cubic([0.0, 1.0], [1.0, 1.0], [1.0, 0.0])], closed: false }) },
+        ];
+        let text = write(&layers.iter().collect::<Vec<_>>(), &[Drawn { part: "P".into(), items }], &[Sheet { origin: [0.0, 0.0], size: [10.0, 10.0] }], Some(Layer::T1), "n", true);
+        let mut names = Vec::new();
+        for tag in text.split('<').skip(1).filter(|t| !t.starts_with('?') && !t.starts_with('/')) {
+            let tag = tag.split('>').next().unwrap_or("").trim_end_matches('/');
+            let mut words = tag.split_whitespace();
+            names.push(words.next().unwrap_or("").to_string());
+            for attribute in words.filter_map(|w| w.split_once('=')) {
+                names.push(attribute.0.to_string());
+                let v = attribute.1.trim_matches('"');
+                if ["type", "Type"].contains(&attribute.0) {
+                    assert!(VALUES_SAVED_BY_LIGHTBURN.contains(&v), "{}={v}", attribute.0);
+                }
+            }
+        }
+        for n in &names {
+            assert!(SAVED_BY_LIGHTBURN.contains(&n.as_str()), "`{n}` is not a name LightBurn writes");
+        }
+        // Each layer mode and shape kind was written.
+        for v in ["type=\"Scan\"", "type=\"Cut\"", "type=\"Tool\"", "Type=\"Ellipse\"", "Type=\"Path\"", "Type=\"Rect\"", "Type=\"Group\"", "<doOutput Value=\"0\"/>", "Value=\"mergeAll\""] {
+            assert!(text.contains(v), "{v}\n{text}");
+        }
+    }
+
     #[test]
     fn numbers_and_text_as_the_file_writes_them() {
         assert_eq!([num(3.0), num(0.05), num(-0.00001), num(1.0 / 3.0), num(-12.5)], ["3", "0.05", "0", "0.3333", "-12.5"]);
