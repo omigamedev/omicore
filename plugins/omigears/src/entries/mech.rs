@@ -447,8 +447,8 @@ mod tests {
     #[test]
     fn a_pawl_with_no_room_in_the_teeth_is_refused_before_anything_is_built() {
         // 60 teeth round 50 mm are 0.79 mm high: a printed pawl, standing 0.55 mm off them, has
-        // no room for its tip. SolidCraft made its folded outline into a body it could not lay on
-        // a print face, and the run failed.
+        // no room for its tip. SolidCraft made its outline, which crossed itself, into a body it
+        // could not lay on a print face, and the run failed.
         let mut h = Fake::default();
         let refused = crate::entries::build(&mut h, "ratchet", &json!({"teeth": 60}));
         assert!(matches!(refused, Err(crate::Failure::Input("teeth", _))), "{refused:?}");

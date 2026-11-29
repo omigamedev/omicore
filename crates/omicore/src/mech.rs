@@ -225,6 +225,13 @@ impl Ratchet {
                 length *= 1.15;
                 continue;
             }
+            // An arm long and thin enough to clear many small teeth can cross itself at the tip:
+            // its outer side passing outside the heel.
+            let chain = [inn, heel, corner, bearing, out];
+            let crossed = [(0, 2), (0, 3), (1, 3)].iter().any(|&(i, j)| segments_cross(chain[i], chain[i + 1], chain[j], chain[j + 1]));
+            if crossed {
+                return Err(("teeth", format!("are too small for the pawl: its arm, long enough to clear {} teeth, crosses itself at its tip; use fewer teeth or higher teeth", self.teeth)));
+            }
             // Round the boss, the far way.
             let (a_out, a_in, a_far) = (angle(sub(out, centre)), angle(sub(inn, centre)), angle(away));
             let round = if sweep(a_out, a_far) < sweep(a_out, a_in) { Piece::Arc { c: centre, a: out, b: inn } } else { Piece::Arc { c: centre, a: inn, b: out } };
@@ -236,6 +243,13 @@ impl Ratchet {
         }
         Err(("tooth_height", "leaves no pawl that clears the teeth: use lower teeth or more of them".into()))
     }
+}
+
+/// Whether the segments `a`–`b` and `c`–`d` cross, each passing strictly between the other's ends.
+fn segments_cross(a: P, b: P, c: P, d: P) -> bool {
+    let side = |p: P, q: P, r: P| (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    let (d1, d2, d3, d4) = (side(c, d, a), side(c, d, b), side(a, b, c), side(a, b, d));
+    d1 * d2 < 0.0 && d3 * d4 < 0.0
 }
 
 /// A Geneva drive: a driver whose pin enters a slot of the wheel once a turn and moves it one
@@ -887,8 +901,9 @@ mod tests {
                     let wheel = one_loop(&r.outline().unwrap());
                     let pawl = match r.pawl(3.0, 0.2) {
                         Ok(pawl) => pawl,
-                        // Teeth not much higher than the pawl stands off them leave its tip no room.
-                        Err(("teeth", _)) if r.height() < 2.0 * 0.2 => continue,
+                        // Teeth under a millimetre high leave the pawl no room: its tip, or the
+                        // long thin arm that clears them, would cross itself.
+                        Err(("teeth", _)) if r.height() < 1.0 => continue,
                         Err(e) => panic!("z{teeth} h{height}: {e:?}"),
                     };
                     let at = Move::at(0.0, pawl.pivot);
@@ -915,13 +930,32 @@ mod tests {
         // space, as a printed one turning on its pivot does, has no room for its tip.
         let fine = Ratchet { teeth: 200, diameter: 120.0, tooth_height: 0.0, ccw: true };
         assert_eq!(fine.pawl(3.0, 0.55).unwrap_err().0, "teeth");
-        // Machined, 0.1 off them, it fits; and the printed default, 16 teeth round 50 mm.
-        assert!(fine.pawl(3.0, 0.1).is_ok());
+        // Machined, 0.1 off them, its tip fits, but the arm that clears them all is 68 mm long and
+        // so thin that its sides cross at the tip.
+        assert!(fine.pawl(3.0, 0.1).unwrap_err().1.contains("crosses itself"));
+        // The printed default, 16 teeth round 50 mm, has its pawl.
         assert!(Ratchet { teeth: 16, diameter: 50.0, tooth_height: 0.0, ccw: true }.pawl(3.0, 0.55).is_ok());
-        // Printed, a pawl fits teeth down to about 0.9 mm high: 53 round 50 mm, 125 round 120.
-        for (d, most) in [(50.0, 53), (120.0, 125)] {
-            let fits = |z: u32| Ratchet { teeth: z, diameter: d, tooth_height: 0.0, ccw: true }.pawl(3.0, 0.55).is_ok();
-            assert!((6..=most).all(fits) && !fits(most + 1), "{d}");
+        // Printed, round 50 mm, a pawl fits up to 39 teeth (1.2 mm high); machined, up to 80.
+        for (clear, most) in [(0.55, 39), (0.1, 80)] {
+            let fits = |z: u32| Ratchet { teeth: z, diameter: 50.0, tooth_height: 0.0, ccw: true }.pawl(3.0, clear).is_ok();
+            assert!((6..=most).all(fits) && !(most + 1..=200).any(fits), "{clear}");
+        }
+        // Every pawl made is one loop that does not cross itself.
+        for d in [30.0, 50.0, 120.0] {
+            for teeth in (6..=200).step_by(7) {
+                for clear in [0.1, 0.2, 0.55] {
+                    let Ok(pawl) = (Ratchet { teeth, diameter: d, tooth_height: 0.0, ccw: true }).pawl(3.0, clear) else { continue };
+                    let body = one_loop(&pawl.outline[..pawl.outline.len() - 1]);
+                    let n = body.len();
+                    for i in 0..n {
+                        for j in i + 2..n {
+                            if (j + 1) % n != i {
+                                assert!(!segments_cross(body[i], body[(i + 1) % n], body[j], body[(j + 1) % n]), "d{d} z{teeth} clear {clear}: edges {i} and {j} cross");
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
