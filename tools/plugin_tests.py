@@ -148,7 +148,7 @@ class PluginTests:
             args += ["--in", str(design_in)]
         if save:
             args += ["--save", str(save)]
-        done = subprocess.run(args, capture_output=True, text=True)
+        done = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if done.returncode:
             raise Failed((done.stderr or "").strip()[:800])
         data = json.loads(results.read_text(encoding="utf-8"))
