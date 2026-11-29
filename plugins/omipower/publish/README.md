@@ -75,7 +75,8 @@ contact plate, its role (pack +, pack −, bridge) and its width.
 Every contact sits in a slot **0.1 mm thicker than the metal** (and the printer's hole
 compensation more), cut into the end wall so that the plate's face is flush with it. Give the
 plates' width, height and thickness: 0 takes 0.7 × the cell's diameter for both (10 × 10 for AA,
-as Keystone's AA plates are).
+as Keystone's AA plates are). A plate on a printed spring stands in a slot in its pusher, which
+keeps two printed lines either side of it, so it is 12.5 mm wide at most for AA and 8.5 for AAA.
 
 Each row's − end has a compliant contact that takes up the cells' spread in length:
 

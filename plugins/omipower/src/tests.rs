@@ -611,6 +611,9 @@ fn inputs_are_refused_before_anything_is_built() {
         ("battery", json!({"lips": 50}), "lips"),
         ("battery", json!({"plate_width": 30}), "plate_width"),
         ("battery", json!({"plate_width": 2}), "plate_width"),
+        // A plate 12 wide fits a single AAA's end walls but not its printed spring's pusher, 10.45
+        // wide: its slot was narrowed to the pusher, leaving the plate no slot it fitted.
+        ("battery", json!({"cell": "aaa", "series": 1, "plate_width": 12}), "plate_width"),
         ("battery", json!({"plate_height": 20}), "plate_height"),
         ("battery", json!({"cell": "custom", "cell_length": 40, "cell_length_min": 41}), "cell_length_min"),
         ("battery", json!({"wall": 0.8}), "wall"),

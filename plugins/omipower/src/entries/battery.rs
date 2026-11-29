@@ -353,6 +353,14 @@ impl Holder {
             }
             _ => None,
         };
+        // A plate on a printed spring stands in a slot in its pusher, as wide as the cradle less the
+        // gap round it, which keeps two lines of wall either side of the plate.
+        if flex.is_some() && (w + 0.2) / 2.0 > r - printer.gap - printer.min_wall() + 1e-9 {
+            return Err(Failure::Input(
+                "plate_width",
+                format!("is {} mm: its slot in the printed spring's pusher, {} mm wide, would leave it less than two printed lines ({} mm) of wall either side", mm(w), mm(round(2.0 * (r - printer.gap))), mm(round(printer.min_wall()))),
+            ));
+        }
         // How long the compliant contact is with the longest cells in: from the plate's face, or
         // from the end wall's face for a flexure.
         let stand = match (contact, flex) {
@@ -554,7 +562,7 @@ impl Holder {
         }
         // The contact plates' slots, from the plates' foot up through the top.
         let foot = self.zc - self.plate[1] / 2.0;
-        extrude(run, name, "contact slots", Plane::Across(foot), &self.slots(printer), 0.0, self.top + 1.0 - foot, Op::Cut)?;
+        extrude(run, name, "contact slots", Plane::Across(foot), &self.slots(), 0.0, self.top + 1.0 - foot, Op::Cut)?;
         self.exits(run, name)?;
         if let Some(lid) = &self.lid {
             lid.cut(run, name, self.top)?;
@@ -565,7 +573,7 @@ impl Holder {
 
     /// The slots of every contact plate seen from above: in the end walls, and in the flexures'
     /// pushers. A contact across several rows has one slot across them.
-    fn slots(&self, printer: &Printer) -> Vec<Piece> {
+    fn slots(&self) -> Vec<Piece> {
         let half = (self.plate[0] + 0.2) / 2.0;
         let mut out = Vec::new();
         for g in groups(self.series, self.parallel, self.inline) {
@@ -579,8 +587,8 @@ impl Holder {
             for i in (g.rows.0..=g.rows.1).filter(|&i| self.flexure_at(i, g.end)) {
                 let f = self.flex.unwrap();
                 let pusher = face - into * f.free;
-                let w = half.min(self.r - printer.gap - 0.01);
-                out.push(rect([pusher - into * 0.1, self.row_y(i) - w], [pusher + into * self.slot, self.row_y(i) + w]));
+                // As wide as the plate's slot in the wall: plan() made sure the pusher holds it.
+                out.push(rect([pusher - into * 0.1, self.row_y(i) - half], [pusher + into * self.slot, self.row_y(i) + half]));
             }
         }
         out
