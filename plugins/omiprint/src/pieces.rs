@@ -153,21 +153,21 @@ fn plate(run: &mut Run, name: &str, (length, width, t): (f64, f64, f64), holes: 
     pieces.extend(holes.iter().map(|&(x, d)| Piece::Circle { c: [x, y], r: d / 2.0 }));
     let sketch = run.sketch(&Sketch::of(format!("{name} sketch"), Plane::Across(0.0), &pieces))?;
     let body = run.feature("solid.extrude", json!({"sketch": sketch, "distance": t, "operation": "new", "name": name, "body_name": name}))?;
-    // Edges are picked by points in the design's coordinates.
+    // Edges are picked by points in the design's coordinates, on this body alone: the pieces are made at the design's origin, where another body may have edges at the same points.
     let picks = |run: &Run, points: Vec<[f64; 3]>| -> Vec<[f64; 3]> { points.into_iter().map(|q| run.world(q).map(round)).collect() };
     let foot = round(2.0 * p.elephant_foot);
     if foot > 0.0 {
         let edges = picks(run, vec![[length / 2.0, 0.0, 0.0], [length, y, 0.0], [length / 2.0, width, 0.0], [0.0, y, 0.0]]);
-        run.feature("solid.chamfer", json!({"edges": edges, "distance": foot, "tangent_chain": false, "name": format!("{name} foot chamfer")}))?;
+        run.feature("solid.chamfer", json!({"edges": edges, "distance": foot, "tangent_chain": false, "body": body, "name": format!("{name} foot chamfer")}))?;
     }
     let bed = round(1.5 * p.elephant_foot);
     if bed > 0.0 {
         let edges = picks(run, holes.iter().map(|&(x, d)| [round(x + d / 2.0), y, 0.0]).collect());
-        run.feature("solid.chamfer", json!({"edges": edges, "distance": bed, "name": format!("{name} hole chamfer")}))?;
+        run.feature("solid.chamfer", json!({"edges": edges, "distance": bed, "body": body, "name": format!("{name} hole chamfer")}))?;
     }
     if lead_in > 0.0 {
         let edges = picks(run, holes.iter().map(|&(x, d)| [round(x + d / 2.0), y, t]).collect());
-        run.feature("solid.chamfer", json!({"edges": edges, "distance": lead_in, "name": format!("{name} lead-in")}))?;
+        run.feature("solid.chamfer", json!({"edges": edges, "distance": lead_in, "body": body, "name": format!("{name} lead-in")}))?;
     }
     run.print_face([WALL / 2.0, WALL / 2.0, 0.0])?;
     Ok(body)
