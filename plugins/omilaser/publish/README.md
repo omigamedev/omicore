@@ -232,7 +232,7 @@ laser-cut gear meshes with a printed OmiGears gear of the same module and pressu
 layer is a laser part of its own, `Gear z24 m2 layer 1` and so on up the stack, its number scored
 on it; the bottom layer turns on a joint and the others ride on it.
 
-![A laminated spur gear of three layers on two pins, its D bore and its layers' numbers](images/laminated-gear.png)
+![A stepped helical gear of five layers on two pins, each turned a step from the one below, its D bore and its top layer's number](images/laminated-gear.png)
 
 | Setting | Default | Range |
 |---|---|---|
@@ -271,6 +271,10 @@ warned about: they burn thin and char.
 The teeth turn; the pins and the bore stay put, so every layer lines up on them. Glue the layers in
 order, 1 at the bottom.
 
+A tall stack takes a while to apply: SolidCraft reads each layer as sheet metal, some 20 to 30
+seconds a layer of 24 teeth (its curved flanks take longest). The preview leaves that out, so the
+form follows your changes at once.
+
 ### Bores and pins
 
 The bore is omicore's: round, D, double D, hexagon, square or with a keyway, 5 mm D by default (a
@@ -295,7 +299,7 @@ lies on (the face it printed on): its footprint seen from above, the convex hull
 through a plate as a pocket, rows by columns of them, so the parts sit on the laser's bed at known
 places, every engraved face at the part's height. The reply gives that height: focus there once.
 
-![An engraving jig of six pockets with its crosshairs, and the serial numbers engraved on each part](images/engrave-jig.png)
+![An engraving jig of six pockets with its two crosshairs, a printed tag in five of them](images/engrave-jig.png)
 
 | Setting | Default | Range |
 |---|---|---|
