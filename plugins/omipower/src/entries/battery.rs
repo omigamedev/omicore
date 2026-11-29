@@ -579,7 +579,7 @@ impl Holder {
         // The contact plates' slots, from the plates' foot up through the top.
         let foot = self.zc - self.plate[1] / 2.0;
         extrude(run, name, "contact slots", Plane::Across(foot), &self.slots(), 0.0, self.top + 1.0 - foot, Op::Cut)?;
-        self.exits(run, name)?;
+        self.exits(run, name, printer)?;
         if let Some(lid) = &self.lid {
             lid.cut(run, name, self.top)?;
         }
@@ -612,7 +612,7 @@ impl Holder {
     }
 
     /// The holes the pack's wires leave by, at its two end contacts.
-    fn exits(&self, run: &mut Run, name: &str) -> Result<(), Failure> {
+    fn exits(&self, run: &mut Run, name: &str, printer: &Printer) -> Result<(), Failure> {
         let rw: f64 = (2.0 + 0.2) / 2.0;
         let z = self.zc - self.plate[1] / 2.0 + rw.max(1.5) + 0.3;
         let ox = self.outside[0] / 2.0;
@@ -647,7 +647,12 @@ impl Holder {
                     let row = if low { 0 } else { self.rows - 1 };
                     let face = self.face(g.end);
                     let into = if g.end == End::A { -1.0 } else { 1.0 };
-                    let x = if self.flexure_at(row, g.end) { face - into * self.flex.unwrap().free / 2.0 } else { face + into * self.plate[2] / 2.0 };
+                    // Beside the plate: in the wall, or in front of a printed spring's pusher, past
+                    // its cavity, so the hole leaves the spring whole.
+                    let x = match self.flex {
+                        Some(f) if self.flexure_at(row, g.end) => face - into * (f.free + printer.gap + rw),
+                        _ => face + into * self.plate[2] / 2.0,
+                    };
                     let hole = teardrop([x, z], rw, 0.0);
                     let y = self.row_y(row);
                     let (plane, depth) = if low { (xz(y), y + oy + 0.5) } else { (xz(oy + 0.5), oy + 0.5 - y) };

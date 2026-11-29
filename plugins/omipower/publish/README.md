@@ -108,7 +108,8 @@ above that, weld the cells into a pack with a BMS.
 - **Cover**: none, a **printed slide lid** that slides along X into 45° grooves near the top of the
   side walls (from the + end), or **strap slots** in flanges either side for a hook-and-loop strap.
 - **Wires** leave through the end walls, the side walls, or down through the floor under the end
-  contacts (for their solder tabs).
+  contacts (for their solder tabs). Through a side wall, a printed spring's wire leaves just in
+  front of its pusher, clear of the spring.
 - **9V blocks** lie in pockets with 10 mm for their snap clips and a slot for the clip's wires.
   **Coin cells** stack in round pockets on a plate, under a spring strip whose ends sit in slots
   through the rim; a hole under each stack pushes it out.

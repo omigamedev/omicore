@@ -350,6 +350,15 @@ fn wires_leave_by_the_ends_the_sides_or_the_floor() {
     let exits: Vec<&Value> = h.sketches().into_iter().filter(|s| s["name"].as_str().unwrap().contains("wire exit")).collect();
     assert_eq!(exits.len(), 2);
     assert!(exits.iter().all(|s| s["plane"]["plane"]["y_dir"] == json!([0.0, 0.0, 1.0]) && s["plane"]["plane"]["x_dir"] == json!([1.0, 0.0, 0.0])));
+    // At a printed spring, the − end's hole leaves past the spring's cavity, in front of its pusher,
+    // beside its plate and the cell: it was drilled through the spring's second beam and middle link.
+    let (h, out) = built("battery", json!({"wire_exit": "side"}));
+    let body = out["body"].as_str().unwrap();
+    let xs = |what: &str| -> Vec<f64> { omicore::outline::loops(&h.sketch(&format!("{body} {what} profile")).unwrap(), 0.05).into_iter().flatten().map(|p| p[0]).collect() };
+    let spring = xs("printed springs").into_iter().filter(|&x| x < 0.0).fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
+    let hole = xs("wire exit -X row 1").into_iter().fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
+    let cavity = -out["pocket"]["length_mm"].as_f64().unwrap() / 2.0 + out["flexure"]["stands_mm"].as_f64().unwrap() + 0.3;
+    assert!(hole.0 >= cavity - 1e-6 && hole.0 > spring.1, "the hole at {hole:?}, the spring at {spring:?}");
     let (h, _) = built("battery", json!({"wire_exit": "bottom", "contact": "spring"}));
     let slots = sketch(&h, "wire exits");
     assert_eq!(curves(slots, "line"), 2 * 4);
