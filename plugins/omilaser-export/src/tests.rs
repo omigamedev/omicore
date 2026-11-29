@@ -225,13 +225,15 @@ fn a_design_without_laser_parts_is_refused_in_plain_words() {
 #[test]
 fn what_cant_be_placed_is_told_in_the_file_and_the_log() {
     let mut h = deck_and_wheel();
-    // A score sketch standing up in its part, a role written wrong, an open engraved contour.
+    // A score sketch standing up in its part, roles written wrong, an open engraved contour.
     h.replies[0].1["sketches"].as_array_mut().unwrap().push(json!({"id": 11, "name": "Deck laser cut 3 passes"}));
+    h.replies[0].1["sketches"].as_array_mut().unwrap().push(json!({"id": 13, "name": "Deck laser cut 2"}));
     h.replies[0].1["sketches"].as_array_mut().unwrap().push(json!({"id": 12, "name": "Wheel laser engrave"}));
     h.replies[1].1["components"][2]["sketches"].as_array_mut().unwrap().push(json!("Wheel laser engrave"));
     h.sketches.push((12, json!({"name": "Wheel laser engrave", "status": "solved", "plane": plane(3.0), "curves": [line([0.0, 0.0], [5.0, 5.0])]})));
     let lbrn = text(export::export(&mut h, "lbrn2", &json!({"sheet_width": 50, "sheet_height": 50})).unwrap());
     assert!(h.logs.iter().any(|w| w.contains("`Deck laser cut 3 passes` names a laser role, but passes need the power and speed")), "{:?}", h.logs);
+    assert!(h.logs.iter().any(|w| w.contains("`Deck laser cut 2` names a laser role, but its name goes on after the role")), "{:?}", h.logs);
     assert!(h.logs.iter().any(|w| w.contains("`Wheel laser engrave` has an open contour, which can't be filled")), "{:?}", h.logs);
     // The deck (40 × 20) and the wheel (30 × 30) don't fit side by side on a 50 mm sheet.
     assert!(lbrn.contains("in rows on 2 sheets of 50 × 50 mm"), "{lbrn}");

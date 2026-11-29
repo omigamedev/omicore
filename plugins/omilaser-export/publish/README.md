@@ -131,7 +131,8 @@ its notes as it opens, and an SVG carries them in its description. They also go 
 log. The notes start with what was exported: the parts, the sheets, the
 profile and each layer's settings. It warns about:
 
-- a sketch that names a laser role but whose qualifiers don't read (`Plate laser cut 3 passes`);
+- a sketch that names a laser role but whose qualifiers don't read (`Plate laser cut 3 passes`), or
+  whose name goes on after the role (`Plate laser cut 2`, `Plate laser engrave 40% 30mm/s`);
 - a sketch that does not lie flat in its part, or holds curves it can't follow;
 - an open contour on the engrave layer (it can't be filled: left out) or the cut layer (cut as a
   line, with no kerf offset);
