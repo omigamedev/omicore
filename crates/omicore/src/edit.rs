@@ -40,7 +40,8 @@
 //! ones' place; it returns once, after the last change. The parts stay where the user put them:
 //! the placement the first part has now, against the one the run gave it, is applied to every part
 //! the edit places. Joints hold their parts still, so they are deleted before the edit and made
-//! again by it, turned as far as they were. A part whose features are given points or axes in the
+//! again by it, turned as far as they were: of a closed loop, the first joint the record turned,
+//! which the rest of the loop follows. A part whose features are given points or axes in the
 //! design's coordinates (chamfers and holes picked by points, patterns', revolves' and coils'
 //! axes, primitives' bases) is put back at its component's origin while they change, where the
 //! run gives them and SolidCraft 0.51.2 takes them as it takes a new run's. Names follow the new
@@ -547,12 +548,12 @@ impl Edit {
                 turned.push(joint.and_then(|j| j.pointer("/values/0/value")).and_then(Value::as_f64).filter(|v| v.abs() > 1e-9 && found.is_some_and(|f| !followers.contains(&f))));
                 doomed.extend(found);
             }
-            // The parts are read where they rest: a turned joint goes back to zero first.
+            // The parts are read where they rest: a turned joint goes back to zero first, and the
+            // joints in a closed loop with it go back with it.
             if turned.iter().any(Option::is_some) {
-                for ((id, name), value) in joints.iter().zip(&turned) {
-                    let Some(found) = value.and(listed_joint(&listed, *id, name.as_deref())).and_then(|j| j.get("id")).and_then(Value::as_u64) else { continue };
-                    host.run("joint.drive", json!({"joint": found, "value": 0}))?;
-                }
+                let pending: Vec<(u64, Value)> =
+                    joints.iter().zip(&turned).filter_map(|((id, name), value)| value.and(listed_joint(&listed, *id, name.as_deref())).and_then(|j| j.get("id")).and_then(Value::as_u64)).map(|found| (found, json!(0))).collect();
+                drive_one_by_one(host, pending, |v| v.abs() > 1e-9)?;
                 components = host.run("component.list", json!({"compact": true}))?;
             }
             // Joints hold their parts still: they go, and the run makes them again.
@@ -690,13 +691,12 @@ impl Edit {
         }
         let Editor { wanted_names, later, mut steps, added, marks, .. } = editor;
 
-        // The new joints turn as far as the old ones were.
+        // The new joints turn as far as the old ones were. A joint in a closed loop with one driven
+        // before it has moved with that one, and stays where the loop put it: on the new parts its
+        // old value would close the loop otherwise (a steering's knuckles after its servo saver).
         let new_joints: Vec<u64> = steps.iter().filter_map(|s| if let Step::Joint { id, .. } = s { Some(*id) } else { None }).collect();
-        for (id, value) in new_joints.iter().zip(&turned) {
-            if let Some(value) = value {
-                host.run("joint.drive", json!({"joint": id, "value": value}))?;
-            }
-        }
+        let pending: Vec<(u64, Value)> = new_joints.iter().zip(&turned).filter_map(|(id, value)| value.map(|v| (*id, json!(v)))).collect();
+        drive_one_by_one(host, pending, |v| v.abs() <= 1e-9)?;
 
         // The marker goes back where it was, among the features there are now.
         if marker >= order.len() {
@@ -888,6 +888,23 @@ fn failing(after: &Value, mine: &[u64], out: &mut Value) -> Result<(), Failure> 
     }
     if !others.is_empty() {
         out["failing"] = json!(others);
+    }
+    Ok(())
+}
+
+/// Drives each of `joints` (its id and the value it goes to) in turn. SolidCraft moves the other
+/// joints of a closed loop with the one driven, so after each drive the joints still to drive are
+/// read again, and only those whose first value `still` holds for are driven: the others moved
+/// with it. One read a joint driven, none when one joint is.
+fn drive_one_by_one(host: &mut dyn Host, mut joints: Vec<(u64, Value)>, still: impl Fn(f64) -> bool) -> Result<(), Failure> {
+    while !joints.is_empty() {
+        let (id, value) = joints.remove(0);
+        host.run("joint.drive", json!({"joint": id, "value": value}))?;
+        if joints.is_empty() {
+            break;
+        }
+        let listed = host.run("joint.list", json!({"quiet": true}))?;
+        joints.retain(|(id, _)| listed_joint(&listed, *id, None).and_then(|j| j.pointer("/values/0/value")).and_then(Value::as_f64).is_none_or(&still));
     }
     Ok(())
 }

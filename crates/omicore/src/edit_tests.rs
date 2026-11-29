@@ -903,6 +903,51 @@ fn renames_wait_for_each_other_and_leave_what_is_taken() {
     assert!(settle(vec![item(1, "A", "B")], vec!["A".to_string()], "Toys", &mut |_, _, _| false).is_empty());
 }
 
+/// Joints 1 and 2 close a loop, as SolidCraft solves one: driving either moves the other with
+/// it. Joint 3 is on its own.
+struct Loop {
+    values: [f64; 3],
+    drives: Vec<(u64, f64)>,
+}
+
+impl Host for Loop {
+    fn run(&mut self, command: &str, args: Value) -> Result<Value, Failure> {
+        match command {
+            "joint.drive" => {
+                let (id, value) = (args["joint"].as_u64().unwrap(), args["value"].as_f64().unwrap());
+                self.drives.push((id, value));
+                match id {
+                    1 => self.values[..2].copy_from_slice(&[value, -0.5 * value]),
+                    2 => self.values[..2].copy_from_slice(&[-2.0 * value, value]),
+                    _ => self.values[2] = value,
+                }
+                Ok(json!({}))
+            }
+            "joint.list" => Ok(json!({"joints": (1..=3).map(|id| json!({"id": id, "values": [{"value": self.values[id as usize - 1]}]})).collect::<Vec<_>>()})),
+            other => panic!("{other}"),
+        }
+    }
+    fn progress(&mut self, _: f32, _: &str) {}
+    fn cancelled(&mut self) -> bool {
+        false
+    }
+    fn open_form(&mut self, _: &str, _: &Value) -> Result<(), Failure> {
+        Ok(())
+    }
+}
+
+#[test]
+fn of_a_closed_loop_the_first_joint_turned_is_driven_and_the_rest_follow_it() {
+    // Back to zero: joint 2 went back with joint 1; joint 3 is driven on its own.
+    let mut h = Loop { values: [10.0, -5.0, 3.0], drives: Vec::new() };
+    drive_one_by_one(&mut h, vec![(1, json!(0)), (2, json!(0)), (3, json!(0))], |v| v.abs() > 1e-9).unwrap();
+    assert_eq!((h.drives.clone(), h.values), (vec![(1, 0.0), (3, 0.0)], [0.0, 0.0, 0.0]));
+    // Turned again: joint 2's old value would put joint 1 elsewhere, so it follows joint 1.
+    h.drives.clear();
+    drive_one_by_one(&mut h, vec![(1, json!(10.0)), (2, json!(-6.0)), (3, json!(3.0))], |v| v.abs() <= 1e-9).unwrap();
+    assert_eq!((h.drives.clone(), h.values), (vec![(1, 10.0), (3, 3.0)], [10.0, -5.0, 3.0]));
+}
+
 #[test]
 fn records_read_back_as_written() {
     let steps = vec![
