@@ -26,8 +26,9 @@ behind two buttons in the Model tab's Plugins group: **Power** (battery holders,
 Every part is a component: move it, copy it or join it as any other. The parts go into the design
 itself, whichever component is active, and that component stays active. Bought parts (a motor, a
 servo) can be shown as reference bodies beside the mount, where they go; they are not printed.
-A lid slides on a joint on its holder or box and a horn turns on one on its mount: drag the part
-and they go with it.
+A lid slides on a joint on its holder or box, a horn or a plate for a bought horn turns on one on
+its mount, and a reference body is held on its mount by a rigid joint: drag the part and they go
+with it.
 
 ## Install
 
@@ -269,7 +270,8 @@ horn or a reference body, and opens the form that made it, filled in: change any
 - **Where you put it.** The part stays where you moved it. Its bed chamfers are picked by points,
   which SolidCraft 0.51.2 takes only at the part's origin, so the part goes back there while they
   change and returns. A lid's slider and a horn's joint are made again, as far open or turned as
-  they were; each part is laid on its print face again.
+  they were, and a reference body's rigid joint on its mount; each part is laid on its print face
+  again.
 - **Your names stay.** Names follow the new inputs ("Battery holder 3S AA"), except names you gave.
 - **Scripts** edit a part by running its command with `op`, the record's key that the Edit form
   fills in, and only the inputs that change: `omipower.battery {"op": "1", "series": 3}`. The rest
