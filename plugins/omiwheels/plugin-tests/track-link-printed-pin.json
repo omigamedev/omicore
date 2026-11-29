@@ -17,12 +17,12 @@
     "model": {
       "body_count": 2,
       "total": {
-        "volume_mm3": 2115.45
+        "volume_mm3": 2148.805
       },
       "bodies": [
         {
           "name": "Track link 11 x 40",
-          "volume_mm3": 1868.47,
+          "volume_mm3": 1924.99,
           "bbox": {
             "min": [
               -3.3,
@@ -38,7 +38,7 @@
         },
         {
           "name": "Track pin 3 x 39",
-          "volume_mm3": 246.9803,
+          "volume_mm3": 223.8147,
           "bbox": {
             "min": [
               -10.2,
@@ -48,7 +48,7 @@
             "max": [
               -7.2,
               19.5,
-              2.4
+              2.1
             ]
           }
         }

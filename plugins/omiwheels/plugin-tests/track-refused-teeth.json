@@ -5,6 +5,7 @@
     "teeth": 13
   },
   "expect": {
-    "error": "invalid_input"
+    "error": "invalid_input",
+    "message": "is 13; the track wraps half the sprocket and half the idler, so it needs an even number of teeth"
   }
 }
