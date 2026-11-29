@@ -642,9 +642,10 @@ impl Edit {
                 }
             }
         }
-        // The reply names the bodies as the run knew them; the record keeps them as they are now,
-        // and each name as the plugin gave it.
+        // The reply names the bodies as the run knew them and the components as the run named
+        // them; now it names both as they are. The record keeps each name as the plugin gave it.
         rename_bodies(&mut out, &renamed.bodies);
+        rename_components(&mut out, &renamed.components);
         let now = bodies_in(&after);
         for step in steps.iter_mut() {
             match step {
@@ -1296,6 +1297,9 @@ enum Wanted {
 struct Renamed {
     /// Bodies renamed: (from, to).
     bodies: Vec<(String, String)>,
+    /// Components named otherwise than the run named them (the user's names, and those SolidCraft
+    /// would not give): (the run's, the one now).
+    components: Vec<(String, String)>,
     /// Each sketch, feature and component the plugin names, by id, with its name now.
     names: Vec<(u64, String)>,
     /// Those whose names the user gave: kept, and recorded as the plugin last gave them.
@@ -1325,7 +1329,7 @@ fn rename(host: &mut dyn Host, wanted: Vec<Wanted>, design: &Value, components: 
     let bodies = bodies_in(design);
     let mut out = Renamed::default();
     let user_gave = |given: &Option<String>, now: &str| given.as_deref().is_some_and(|g| g != now);
-    let (mut features, mut comps, mut solids) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut features, mut comps, mut solids, mut asked) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for w in wanted {
         match w {
             Wanted::Timeline { id, to, given } => {
@@ -1339,6 +1343,7 @@ fn rename(host: &mut dyn Host, wanted: Vec<Wanted>, design: &Value, components: 
             }
             Wanted::Component { id, to, given } => {
                 if let Some((_, now)) = parts.iter().find(|(i, _)| *i == id) {
+                    asked.push((id, to.clone()));
                     if user_gave(&given, now) {
                         out.kept.push(id);
                     } else {
@@ -1364,8 +1369,23 @@ fn rename(host: &mut dyn Host, wanted: Vec<Wanted>, design: &Value, components: 
         let after = done.iter().chain(&done_comps).find(|(i, _, _)| i == id).map_or(now, |(_, _, to)| to);
         out.names.push((*id, after.clone()));
     }
+    for (id, run) in asked {
+        let now = done_comps.iter().find(|(i, _, _)| *i == id).map(|(_, _, to)| to).or_else(|| parts.iter().find(|(i, _)| *i == id).map(|(_, n)| n));
+        if let Some(now) = now.filter(|n| **n != run) {
+            out.components.push((run, now.clone()));
+        }
+    }
     out.bodies = done_bodies.into_iter().map(|(_, from, to)| (from, to)).collect();
     out
+}
+
+/// Replaces the components' names in a reply's `components` list, the run's with those they have.
+fn rename_components(value: &mut Value, renamed: &[(String, String)]) {
+    for name in value.get_mut("components").and_then(Value::as_array_mut).into_iter().flatten() {
+        if let Some((_, now)) = name.as_str().and_then(|n| renamed.iter().find(|(run, _)| run == n)) {
+            *name = json!(now);
+        }
+    }
 }
 
 /// Gives each of `items` (its key, its name now, the name wanted) its wanted name with `rename`.

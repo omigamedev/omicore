@@ -490,6 +490,7 @@ fn names_the_user_gave_are_kept_and_the_part_is_found_by_them() {
     assert_eq!(h.bodies()[0].0, "Base");
     assert_eq!(h.features(), ["Plate 50 profile", "Plate 50", "Plate 50 hole 0 profile", "Drain"]);
     assert_eq!(out["body"], json!("Base"), "the reply names the body as it is");
+    assert_eq!(out["components"], json!(["Base plate"]), "and the component");
     // The record keeps the names the plugin gave, so the next edit keeps the user's again.
     let steps = h.storage["records"]["1"]["steps"].clone();
     assert_eq!((steps[0]["name"].clone(), steps[2]["body"].clone(), steps[4]["name"].clone()), (json!("Plate 40"), json!("Plate 40"), json!("Plate 40 hole 0")));
