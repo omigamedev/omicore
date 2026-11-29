@@ -314,7 +314,7 @@ impl Bore {
         };
         let mut out = json!({"shape": shape, "size_mm": self.size, "drawn_mm": self.drawn()});
         match self.shape {
-            Shape::D | Shape::DoubleD => out["across_flat_mm"] = json!(self.flat_drawn() - self.clearance),
+            Shape::D | Shape::DoubleD => out["across_flat_mm"] = json!(((self.flat_drawn() - self.clearance) * 1e6).round() / 1e6),
             Shape::Keyway => {
                 let (b, t) = self.key();
                 out["key_width_mm"] = json!(b);
