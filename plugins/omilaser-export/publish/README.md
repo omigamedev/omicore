@@ -9,6 +9,9 @@ Laser parts out of SolidCraft and into your laser software. OmiLaser Export adds
 - **Export Laser SVG (.svg)…**: the same parts as an SVG in millimetres, cuts red, scores blue,
   engraving filled black, for LightBurn, K40 Whisperer, LaserGRBL or xTool's software.
 
+A design laid out on sheets with OmiLaser's **Layout** is written sheet by sheet, and an engraving
+jig's artwork goes on a layer of its own, which you turn on once the jig is cut.
+
 ![The laser parts of an RC rover exported as a laser SVG: red cuts, blue scores, black engraving](images/omilaser-export-landscape.png)
 
 It is the exporter for [OmiLaser](https://github.com/omigamedev/omilaser), whose commands make the
@@ -38,8 +41,8 @@ shows **Update to …** on the plugin's card in **Preferences > Plugins**.
 
 | Option | Default | What it does |
 |---|---|---|
-| **Placement** | In rows on the sheet | **In rows on the sheet**: each laser part once, side by side in rows, the tallest first, from the sheet's lower left corner (where a diode laser's origin usually is). **Where the design lays them**: every placement of a part that lies flat and face up, where it lies, seen from above: the design's X and Y are the laser's |
-| **Sheet width**, **Sheet height** | 400 × 400 mm | The sheet the rows fill: your laser's bed, or your material. Parts that don't fit go on another sheet, to the right of it; a part larger than the sheet gets one of its own, and a warning |
+| **Placement** | In rows on the sheet | **In rows on the sheet**: each laser part once, side by side in rows, the tallest first, from the sheet's lower left corner (where a diode laser's origin usually is). **Where the design lays them**: every placement of a part that lies flat and face up, where it lies, seen from above: the design's X and Y are the laser's. Parts on OmiLaser's layout sheets go on those sheets only: see [Layout sheets](#layout-sheets) |
+| **Sheet width**, **Sheet height** | 400 × 400 mm | The sheet the rows fill: your laser's bed, or your material. Parts that don't fit go on another sheet, to the right of it; a part larger than the sheet gets one of its own, and a warning. A layout sheet keeps the size Layout gave it |
 | **Gap** | 3 mm | Between parts, and from the sheet's edges. Leave room for the kerf offset when LightBurn makes up the kerf |
 | **Notes on the tool layer** | On | The parts' notes and each sheet's outline on LightBurn's tool layer T1, which it shows and never cuts (LightBurn project only) |
 
@@ -63,6 +66,7 @@ its own origin, holding a sketch for each thing the laser does to it:
 | `<part> laser score` | Lines marked, not cut: labels, scales, fold and centre lines | Score, C01 blue, line |
 | `<part> laser engrave` | Closed regions filled (raster engraving) | Engrave, C00 black, fill |
 | `<part> laser note` | Guides never sent to the laser: registration marks, notes | T1, never cut |
+| `<jig> artwork laser score` | An engraving jig's artwork: what is engraved on the parts the jig holds | Jig artwork, C06 cyan, line, its output off |
 
 A sketch's name may end with qualifiers: `as drawn` (cut exactly as drawn, never offset for the
 kerf, as a kerf test piece must be), and its own settings, `<power>% <speed> mm/s`, then
@@ -86,6 +90,57 @@ centre line is cut through the part. Make such lines construction lines, or draw
 want marked in the part's `laser score` sketch. The exporter warns about a line that runs inside a
 cut sketch's outline.
 
+## Layout sheets
+
+OmiLaser's **Layout** lays the laser parts out on sheets: each sheet a component, `Layout sheet 1`,
+`Layout sheet 2`…, whose note sketch holds its outline, its margin and its label, and which holds a
+copy of each part laid on it, while the parts stay where they were made. When the design has such
+sheets, the exporter writes them, and the parts on them nowhere else, so nothing is cut twice:
+
+| The design | In rows on the sheet | Where the design lays them |
+|---|---|---|
+| No layout sheets | Each part once, in rows on sheets of the size you give | Every placement lying flat and face up, where it lies |
+| Layout sheets | Each sheet with its parts where Layout put them on it, side by side from the origin (the first sheet's lower left corner there), 20 mm apart | Each sheet where Layout put it in the design, beside the parts |
+| Parts on no sheet as well (laid out by picking some, or made after) | In rows on sheets of your size, to the right of the layout sheets | Where they lie, as without sheets |
+
+Each sheet is one group in the LightBurn project, holding its outline, margin and label on the
+notes layer T1 and each part's group, rather than a layer of its own: a LightBurn layer is one
+cut setting, so the parts' cuts, scores and engraving stay on their roles' layers. Click a sheet
+to select it whole, and cut it alone with the Laser window's **Cut Selected Graphics** (with
+**Use Selection Origin**, from the corner of its outline). The sheets lie side by side rather
+than on top of each other, so every one shows. In the SVG each sheet is a group too (`<g>`, its
+title the sheet's name), side by side as in the project; it has no outlines, as it has no notes.
+The notes list the sheets and the parts on each.
+
+A part on a sheet that stands on its edge or lies face down there is left out, and a sheet that
+lies nowhere flat and face up (in **Where the design lays them**) is left out with its parts:
+both with a warning.
+
+## Engraving jigs
+
+OmiLaser's **Engrave jig** makes a jig plate, `Engrave jig 2x3`, with pockets for printed parts and
+two crosshairs scored at its corners, and beside it the jig's **artwork**, `Engrave jig 2x3 artwork`:
+what is engraved on each part (serial numbers, a text, a logo), in the jig's own frame, and the
+crosshairs again on T1. The jig is cut from sheet; the artwork is engraved on the parts the jig
+holds. The exporter keeps them apart:
+
+- the artwork's scoring goes on a layer of its own, **Jig artwork**, C06, cyan, with the profile's
+  score settings, its output off;
+- it goes over its jig wherever the jig goes: on the jig in rows, on each placement of the jig
+  where the design lays it, on the jig's place on a layout sheet. Its own placement in the
+  design is not used;
+- the crosshairs scored on the jig stay on the score layer, C01, and are cut with it; the
+  artwork's crosshairs stay on T1, never cut.
+
+So the project cuts the jig as it opens. Leave the jig on the bed, drop a part in each pocket,
+then turn **Jig artwork**'s output on and the jig's layers off, set its power for the parts'
+material, and engrave (with Print and Cut on the two crosshairs, or the jig in the bed's origin
+corner). The artwork's targets on T1 are LightBurn's to show and never cut.
+
+An artwork is told by its name, `<jig> artwork` (a second jig's `Engrave jig 2x3 artwork (2)`,
+its jig `Engrave jig 2x3 (2)`), and by having nothing cut. When its jig is written nowhere (renamed,
+or standing on its edge), it is placed as a part of its own, still on its layer.
+
 ## Layers and settings
 
 The design's **laser profile** sets each layer: OmiLaser's `laser_*` parameters, which its
@@ -107,7 +162,7 @@ the design's profile is the one source.)
 The layers run in this order, which the project's priorities set: engraving, scoring, the cut
 layers with settings of their own, then the main cut, so parts don't drop out of the sheet before
 their slits and holes are cut (within a layer, LightBurn's **Cut inner shapes first** optimisation
-puts holes before outlines). Engraving fills all the layer's shapes together, so a hole in an
+puts holes before outlines), then a jig's artwork, its output off. Engraving fills all the layer's shapes together, so a hole in an
 engraved region (the middle of an **O**) stays unburnt.
 
 **Kerf, made up once.** `laser_kerf_in` says where:
@@ -120,7 +175,10 @@ engraved region (the middle of an **O**) stays unburnt.
   gets no kerf offset at all, and a warning.
 
 A sketch with settings of its own takes the next free layer, C03 onwards; when LightBurn's 30 run
-out, the rest go on their role's layer, with a warning.
+out, the rest go on their role's layer, with a warning. A jig's artwork is on C06, cyan, kept
+apart from the profile's layers, from the C03 green and C07 OmiLaser's DXF profile uses, and from
+T1's orange; in a design with an artwork, sketches with settings of their own skip C06. When the
+profile puts a role on C06, the artwork takes the first free layer.
 
 ## The laser SVG
 
@@ -128,8 +186,10 @@ One page in millimetres: `width` and `height` in mm, matching the viewBox, so it
 whatever DPI a program assumes (SolidCraft reads it back at size, too). The page is the box round
 the parts with 1 mm to spare. Each role is drawn in its layer's exact LightBurn colour, so
 LightBurn puts it on that layer: cuts as red strokes (#FF0000, C02), scores as blue strokes
-(#0000FF, C01), engraving as black fills (#000000, C00, even-odd, so holes stay open). The same
-colours suit **K40 Whisperer**: red is cut, blue is engraved as a vector, black is rastered.
+(#0000FF, C01), engraving as black fills (#000000, C00, even-odd, so holes stay open), and a jig's
+artwork as cyan strokes (#00E0E0, C06). The same colours suit **K40 Whisperer**: red is cut, blue is
+engraved as a vector, black is rastered; it rasters the artwork's cyan too, so recolour it blue to
+score it as a vector.
 
 An SVG carries no settings: set them in your laser software. Notes are left out, since other
 programs would engrave them. A design that makes up the kerf on the layer exports its outlines as
@@ -152,6 +212,8 @@ profile and each layer's settings. It warns about:
   see **Centerlines** above);
 - a part larger than the sheet, or one that lies nowhere flat and face up (in **Where the design
   lays them**);
+- a part standing on its edge or face down on a layout sheet, or a layout sheet that lies nowhere
+  flat and face up (in **Where the design lays them**);
 - a profile setting out of its range, cutting, scoring or engraving on a tool layer (the role's own
   layer is used), two roles on one layer, notes on a layer LightBurn would cut (its output is turned
   off), or on a layer cutting, scoring or engraving uses (the notes go on T1);
@@ -179,7 +241,8 @@ from public repositories: LightBurn 0.9.24, 1.0.02, 1.0.06, 1.1.03, 1.3.00, 1.3.
   and `c1x…c1y…` in, `c0x1`/`c1x1` for none; `PrimList` of `L<a> <b>` and `B<a> <b>`, or
   `LineClosed` for a polygon; an open polyline has its lines written out, `L0 1L1 2`, as
   LightBurn 1.0.06, 1.1.03 and 1.3.00 save one, where 0.9.24 wrote `LineOpen`), `Ellipse` (`Rx`,
-  `Ry`), `Rect` (`W`, `H`, `Cr`) and `Group`, each with its `XForm`;
+  `Ry`), `Rect` (`W`, `H`, `Cr`) and `Group`, each with its `XForm`; a layout sheet's `Group`
+  holds its parts' groups among its `Children`, a group of groups;
 - `Notes` last; a setting or shape added after it is silently dropped.
 
 ## Source
