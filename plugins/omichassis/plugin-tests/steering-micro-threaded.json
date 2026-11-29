@@ -27,7 +27,441 @@
       "body_count": 27,
       "total": {
         "volume_mm3": 24859.01
-      }
+      },
+      "bodies": [
+        {
+          "name": "Micro servo (reference)",
+          "volume_mm3": 7530.475,
+          "bbox": {
+            "min": [
+              -21.6979,
+              -33.45,
+              14.0
+            ],
+            "max": [
+              10.5021,
+              -21.55,
+              45.0
+            ]
+          }
+        },
+        {
+          "name": "Servo saver 21T",
+          "volume_mm3": 1627.705,
+          "bbox": {
+            "min": [
+              -18.5979,
+              -38.8,
+              41.5
+            ],
+            "max": [
+              19.4021,
+              -16.2,
+              46.5
+            ]
+          }
+        },
+        {
+          "name": "Bellcrank",
+          "volume_mm3": 1330.075,
+          "bbox": {
+            "min": [
+              -18.5979,
+              23.5,
+              41.5
+            ],
+            "max": [
+              19.4021,
+              31.5,
+              46.5
+            ]
+          }
+        },
+        {
+          "name": "Bellcrank post",
+          "volume_mm3": 1258.925,
+          "bbox": {
+            "min": [
+              -15.0979,
+              22.0,
+              30.2
+            ],
+            "max": [
+              15.9021,
+              33.0,
+              41.2
+            ]
+          }
+        },
+        {
+          "name": "Pivot ball 4.8 (reference)",
+          "volume_mm3": 141.2735,
+          "bbox": {
+            "min": [
+              -17.3479,
+              -30.25,
+              40.5
+            ],
+            "max": [
+              -11.8479,
+              -24.75,
+              53.3
+            ]
+          }
+        },
+        {
+          "name": "Pivot ball 4.8 (reference) (Pivot ball 4.8 (reference):2)",
+          "volume_mm3": 141.2735,
+          "bbox": {
+            "min": [
+              12.6521,
+              -30.25,
+              40.5
+            ],
+            "max": [
+              18.1521,
+              -24.75,
+              53.3
+            ]
+          }
+        },
+        {
+          "name": "Pivot ball 4.8 (reference) (Pivot ball 4.8 (reference):3)",
+          "volume_mm3": 141.2735,
+          "bbox": {
+            "min": [
+              -17.3479,
+              24.75,
+              40.5
+            ],
+            "max": [
+              -11.8479,
+              30.25,
+              53.3
+            ]
+          }
+        },
+        {
+          "name": "Pivot ball 4.8 (reference) (Pivot ball 4.8 (reference):4)",
+          "volume_mm3": 141.2735,
+          "bbox": {
+            "min": [
+              12.6521,
+              24.75,
+              40.5
+            ],
+            "max": [
+              18.1521,
+              30.25,
+              53.3
+            ]
+          }
+        },
+        {
+          "name": "Drag link end 4.8 snap M3",
+          "volume_mm3": 524.2162,
+          "bbox": {
+            "min": [
+              11.2271,
+              -31.675,
+              47.8894
+            ],
+            "max": [
+              19.5771,
+              -15.0908,
+              54.675
+            ]
+          }
+        },
+        {
+          "name": "Drag link end 4.8 snap M3 (Drag link end 4.8 snap M3:2)",
+          "volume_mm3": 524.2162,
+          "bbox": {
+            "min": [
+              11.2271,
+              15.0908,
+              47.8894
+            ],
+            "max": [
+              19.5771,
+              31.675,
+              54.675
+            ]
+          }
+        },
+        {
+          "name": "M3 rod 44.18 (drag link) (reference)",
+          "volume_mm3": 312.302,
+          "bbox": {
+            "min": [
+              13.9021,
+              -22.0908,
+              49.4
+            ],
+            "max": [
+              16.9021,
+              22.0908,
+              52.4
+            ]
+          }
+        },
+        {
+          "name": "Tie rod end 4.8 snap M3",
+          "volume_mm3": 524.2162,
+          "bbox": {
+            "min": [
+              -18.7729,
+              23.325,
+              47.8894
+            ],
+            "max": [
+              -10.4229,
+              39.9092,
+              54.675
+            ]
+          }
+        },
+        {
+          "name": "Tie rod end 4.8 snap M3 (Tie rod end 4.8 snap M3:2)",
+          "volume_mm3": 524.2162,
+          "bbox": {
+            "min": [
+              -18.7729,
+              64.1411,
+              47.8894
+            ],
+            "max": [
+              -10.4229,
+              80.7253,
+              54.675
+            ]
+          }
+        },
+        {
+          "name": "M3 rod 38.23 (tie rod) (reference)",
+          "volume_mm3": 270.2459,
+          "bbox": {
+            "min": [
+              -16.0979,
+              32.9092,
+              49.4
+            ],
+            "max": [
+              -13.0979,
+              71.1411,
+              52.4
+            ]
+          }
+        },
+        {
+          "name": "Tie rod end 4.8 snap M3 (Tie rod end 4.8 snap M3:3)",
+          "volume_mm3": 524.2162,
+          "bbox": {
+            "min": [
+              -18.7729,
+              -39.9092,
+              47.8894
+            ],
+            "max": [
+              -10.4229,
+              -23.325,
+              54.675
+            ]
+          }
+        },
+        {
+          "name": "Tie rod end 4.8 snap M3 (Tie rod end 4.8 snap M3:4)",
+          "volume_mm3": 524.2162,
+          "bbox": {
+            "min": [
+              -18.7729,
+              -80.7253,
+              47.8894
+            ],
+            "max": [
+              -10.4229,
+              -64.1411,
+              54.675
+            ]
+          }
+        },
+        {
+          "name": "M3 rod 38.23 (tie rod) (reference) (M3 rod 38.23 (tie rod) (reference):2)",
+          "volume_mm3": 270.2459,
+          "bbox": {
+            "min": [
+              -16.0979,
+              -71.1411,
+              49.4
+            ],
+            "max": [
+              -13.0979,
+              -32.9092,
+              52.4
+            ]
+          }
+        },
+        {
+          "name": "Knuckle left",
+          "volume_mm3": 3578.494,
+          "bbox": {
+            "min": [
+              -18.5979,
+              72.5503,
+              29.6404
+            ],
+            "max": [
+              7.9926,
+              83.1503,
+              55.3596
+            ]
+          }
+        },
+        {
+          "name": "Stub axle 5 x 17.4",
+          "volume_mm3": 272.0083,
+          "bbox": {
+            "min": [
+              -2.5,
+              72.5503,
+              40.0
+            ],
+            "max": [
+              1.75,
+              89.9503,
+              45.0
+            ]
+          }
+        },
+        {
+          "name": "Pivot ball 4.8 (reference) (Pivot ball 4.8 (reference):5)",
+          "volume_mm3": 141.2735,
+          "bbox": {
+            "min": [
+              -5.2478,
+              77.25,
+              48.1484
+            ],
+            "max": [
+              0.6244,
+              82.75,
+              61.0508
+            ]
+          }
+        },
+        {
+          "name": "Pivot ball 4.8 (reference) (Pivot ball 4.8 (reference):6)",
+          "volume_mm3": 141.2735,
+          "bbox": {
+            "min": [
+              -0.6244,
+              77.25,
+              23.9492
+            ],
+            "max": [
+              5.2478,
+              82.75,
+              36.8516
+            ]
+          }
+        },
+        {
+          "name": "Pivot ball 4.8 (reference) (Pivot ball 4.8 (reference):7)",
+          "volume_mm3": 141.2735,
+          "bbox": {
+            "min": [
+              -17.3479,
+              73.8003,
+              40.5
+            ],
+            "max": [
+              -11.8479,
+              79.3003,
+              53.3
+            ]
+          }
+        },
+        {
+          "name": "Knuckle right",
+          "volume_mm3": 3578.494,
+          "bbox": {
+            "min": [
+              -18.5979,
+              -83.1503,
+              29.6404
+            ],
+            "max": [
+              7.9926,
+              -72.5503,
+              55.3596
+            ]
+          }
+        },
+        {
+          "name": "Stub axle 5 x 17.4 (Stub axle 5 x 17.4:2)",
+          "volume_mm3": 272.0083,
+          "bbox": {
+            "min": [
+              -1.75,
+              -89.9503,
+              40.0
+            ],
+            "max": [
+              2.5,
+              -72.5503,
+              45.0
+            ]
+          }
+        },
+        {
+          "name": "Pivot ball 4.8 (reference) (Pivot ball 4.8 (reference):8)",
+          "volume_mm3": 141.2735,
+          "bbox": {
+            "min": [
+              -5.2478,
+              -82.75,
+              48.1484
+            ],
+            "max": [
+              0.6244,
+              -77.25,
+              61.0508
+            ]
+          }
+        },
+        {
+          "name": "Pivot ball 4.8 (reference) (Pivot ball 4.8 (reference):9)",
+          "volume_mm3": 141.2735,
+          "bbox": {
+            "min": [
+              -0.6244,
+              -82.75,
+              23.9856
+            ],
+            "max": [
+              5.2478,
+              -77.25,
+              36.8516
+            ]
+          }
+        },
+        {
+          "name": "Pivot ball 4.8 (reference) (Pivot ball 4.8 (reference):10)",
+          "volume_mm3": 141.2735,
+          "bbox": {
+            "min": [
+              -17.3479,
+              -79.3003,
+              40.5
+            ],
+            "max": [
+              -11.8479,
+              -73.8003,
+              53.3
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

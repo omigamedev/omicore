@@ -5,6 +5,7 @@
     "kingpins": 400
   },
   "expect": {
-    "error": "invalid_input"
+    "error": "invalid_input",
+    "message": "leaves the drag link 295 mm long, longer than the 250 mm a link can be: closer kingpins, or longer steering arms"
   }
 }

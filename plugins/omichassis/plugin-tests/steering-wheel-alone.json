@@ -8,6 +8,9 @@
   "expect": {
     "reply": {
       "result": {
+        "linkage": {
+          "balls_height_mm": 68.0
+        },
         "print_faces": [
           "Servo saver 25T",
           "Bellcrank",
