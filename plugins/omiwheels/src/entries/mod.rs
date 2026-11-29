@@ -200,7 +200,7 @@ pub(crate) fn insert_field() -> Field {
 /// The hex choice, which the rim's hex drive and the hub share, so the two fit with their defaults.
 pub(crate) fn hex_field(help: &'static str) -> Field {
     const HEXES: [Opt; 6] = [
-        opt("auto", "From the class").tip("The class's hex; from the scale, the bought hex nearest a 1/10 car's 12 mm: 17 at 1/8, 12 at 1/10 and 1/12, 7 from 1/16 down"),
+        opt("auto", "Auto").tip("A rim's class's hex. From the scale, and on a hub, the bought hex nearest a 1/10 car's 12 mm: 17 at 1/8, 12 from 1/9 to 1/12, 7 from 1/13 down"),
         opt("7", "7 mm").tip("1/24 micro crawlers: a 4 mm axle, 3 mm thick"),
         opt("12", "12 mm").tip("1/10 cars and trucks: a 5 mm axle, a 2 × 10 pin and an M4 wheel nut"),
         opt("14", "14 mm").tip("Some 1/10 monster trucks"),

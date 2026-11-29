@@ -51,7 +51,7 @@ pub fn rim() -> Entry {
             .help("Each spoke's width in mm. 0: a third of the room each spoke has, halfway out")
             .when(When::Is("face", "spokes")),
         choice("drive", "Drive", "hex", &DRIVES).help("How the axle turns the wheel: a bought wheel hex in a pocket, or a pin across the axle in a slot").link(readme::DRIVE).section("Drive"),
-        hex_field("The wheel hex the rim's pocket takes, across its flats: the hub command makes one. The pocket is 0.15 mm larger, from the printer's snug fit").when(When::Is("drive", "hex")),
+        hex_field("The wheel hex the rim's pocket takes, across its flats: the hub command makes one. Auto: the class's. The pocket is larger by the printer's snug fit and hole compensation, 0.35 mm on the P2S").when(When::Is("drive", "hex")),
         num("axle", "Axle Ø (mm, 0 = from the scale)", 0.0, 0.0, 30.0).help("The axle the wheel turns with, in mm. 0: 5 at 1/10, at least 2").when(pin()),
         num("pin_diameter", "Pin Ø (mm, 0 = from the scale)", 0.0, 0.0, 8.0).help("The pin across the axle, in mm. 0: 2 at 1/10, at least 1").when(pin()),
         num("pin_length", "Pin length (mm, 0 = from the scale)", 0.0, 0.0, 60.0).help("The pin's length, in mm. 0: 10 at 1/10, at least 4").when(pin()),

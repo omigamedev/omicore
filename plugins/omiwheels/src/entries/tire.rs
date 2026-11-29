@@ -35,7 +35,7 @@ pub fn tire() -> Entry {
             .help("How far the lugs or ribs stand out, in mm. 0: the class's, 2 on a 1/10 buggy, crawler lugs taller")
             .when(When::OneOf("tread", &["ribs", "blocks", "chevrons", "crawler"])),
         int("lugs", "Lugs round the tire (0 = from the size)", 0, 0, 90)
-            .help("How many times the tread's lugs repeat round the tire, 8 to 90. 0: about one every third of the tire's width (half for crawler lugs)")
+            .help("How many times the tread's lugs repeat round the tire, 8 to 90. 0: one every 0.3 of the tire's width round the tread, every 0.5 for crawler lugs")
             .when(lugged()),
         num("tread_layer", "Tread layer (mm)", 1.2, 0.84, 3.0)
             .help("The solid TPU under the tread, over the insert, in mm. 1 to 1.5 is usual")

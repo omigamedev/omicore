@@ -45,7 +45,7 @@ pub fn hub() -> Entry {
     let styled = |styles: &'static [&'static str]| When::OneOf("style", styles);
     let mut f = vec![
         choice("style", "Style", "pinned", &STYLES).help("What the hub is, and how it holds on its shaft").link(readme::HUBS).section("Hub"),
-        hex_field("The hex across its flats; a rim's pocket of the same size takes it. From the class: the bought hex for the design's scale, 12 at 1/10"),
+        hex_field("The hex across its flats; a rim's pocket of the same size takes it. Auto: the bought hex for the design's scale, 12 at 1/10"),
         num("thickness", "Hex thickness (mm, 0 = from the hex)", 0.0, 0.0, 40.0).help("How long the hex is along its axis, in mm: it sets how far out the wheel sits. 0: the hex's, 6 on a 12 mm"),
     ];
     let mut bore = bore_fields(&BORE, "Bore (mm, 0 = from the hex)");

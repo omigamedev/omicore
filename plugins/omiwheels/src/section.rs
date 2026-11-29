@@ -64,8 +64,8 @@ impl Hex {
     }
 
     /// The bought hex a model at `scale` takes: of the three that bought wheels have (7, 12 and 17
-    /// mm), the one nearest the 1/10 model's 12 mm at this scale. 17 at 1/8, 12 from 1/9 to 1/13,
-    /// 7 at 1/16 and smaller.
+    /// mm), the one nearest the 1/10 model's 12 mm at this scale. 17 at 1/8 (and larger), 12 from
+    /// 1/9 to 1/12, 7 from 1/13 down.
     pub fn for_scale(scale: Scale) -> Hex {
         let want = 12.0 * scale.factor();
         let mut best = HEXES[1];
