@@ -1,0 +1,26 @@
+{
+  "entry": "block",
+  "description": "A bent beam, its second arm turned 53.13 degrees for a 3-4-5 triangle",
+  "params": {
+    "kind": "bent",
+    "holes": 4,
+    "holes_b": 5,
+    "angle": 53.13
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Bent beam 4-5 x 10 53.13°"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 3726.652
+      }
+    },
+    "tolerance": 0.001
+  }
+}

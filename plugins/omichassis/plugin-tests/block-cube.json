@@ -1,0 +1,23 @@
+{
+  "entry": "block",
+  "description": "A cube connector, a hole along each axis",
+  "params": {
+    "kind": "cube"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Cube connector 10"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 365.9781
+      }
+    },
+    "tolerance": 0.001
+  }
+}
