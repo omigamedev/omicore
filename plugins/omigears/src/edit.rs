@@ -26,7 +26,7 @@ pub fn older(entry: &str, format: u64, map: &mut Map<String, Value>, declared: &
     if format < 2 {
         before_parts(entry, map, declared);
     }
-    let printed = declared.field("fit").is_some() && map.get("fit").and_then(Value::as_str).is_none_or(|fit| fit == "print");
+    let printed = format < 3 && declared.field("fit").is_some() && map.get("fit").and_then(Value::as_str).is_none_or(|fit| fit == "print");
     if !printed {
         return None;
     }

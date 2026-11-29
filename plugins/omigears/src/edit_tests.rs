@@ -526,4 +526,8 @@ fn a_printed_gear_recorded_by_0_50_3_keeps_its_holes_as_they_were_made() {
     assert_eq!(old("pulley", json!({})), (json!({"fit": "custom", "clearance": 0.2}), true));
     assert_eq!(old("spur", json!({"fit": "exact", "bore": 5})), (json!({"fit": "exact", "bore": 5}), false));
     assert_eq!(old("spur", json!({"fit": "custom", "clearance": 0.1})), (json!({"fit": "custom", "clearance": 0.1}), false));
+    // A record of this version's format is read as it is, whatever format comes after it.
+    let mut map = json!({"bore": 5}).as_object().cloned().unwrap();
+    assert_eq!(older("spur", 3, &mut map, &entries::find("spur").unwrap()), None);
+    assert_eq!(Value::Object(map), json!({"bore": 5}));
 }

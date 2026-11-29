@@ -221,7 +221,9 @@ they are laid over the recorded ones.
   fields that control its inputs too (OmiPrint's test pieces: `"mode": "pieces"`).
 - A record keeps its format (`v`). When what an entry makes of its inputs changes, bump
   `omicore::edit`'s `FORMAT` and spell the older records' inputs out in `.older(...)`, which may
-  say what it kept in the edit's reply: OmiGears keeps 0.50.3's printed fits as a Custom fit.
+  say what it kept in the edit's reply: OmiGears keeps 0.50.3's printed fits as a Custom fit. The
+  format is every plugin's, so `.older` names the formats it changes by number (`format < 3`),
+  never "older than now".
 - `omicore::fake::passed(&plugin_json(), entry, &params)` gives what SolidCraft hands an entry
   without a hook for a script's call: test scripted edits through it.
 
