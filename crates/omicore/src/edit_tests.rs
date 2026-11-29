@@ -147,7 +147,7 @@ fn bracket(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let s = run.sketch(&Sketch::of(format!("{name} profile"), Plane::Across(0.0), &[rect(30.0, 10.0)]))?;
     run.feature("solid.extrude", json!({"sketch": s, "distance": h, "operation": "new", "name": name, "body_name": name}))?;
     let body = run.body();
-    run.feature("solid.chamfer", json!({"edges": [run.world([15.0, 0.0, 0.0])], "distance": 0.5, "body": body, "name": format!("{name} chamfer")}))?;
+    run.feature("solid.chamfer", json!({"edges": [run.world([15.0, 0.0, 0.0])], "distance": h / 20.0, "body": body, "name": format!("{name} chamfer")}))?;
     run.print_face([15.0, 5.0, 0.0])?;
     run.place(i, Place::shift([0.0, 0.0, lift]));
     let mut out = json!({"body": name});
@@ -263,8 +263,17 @@ fn a_run_is_recorded_and_edit_reopens_its_form() {
     assert_eq!(out["record"], json!("1"));
     let record = &h.storage["records"]["1"];
     assert_eq!((record["entry"].clone(), record["v"].clone(), record["params"].clone()), (json!("plate"), json!(3), json!({"width": 40, "holes": 1})));
+    // Each sketch and feature with the fingerprint of what the run asked for: a sketch's, of all
+    // it draws and of its plane.
+    let mut steps = record["steps"].clone();
+    for (i, step) in steps.as_array_mut().unwrap().iter_mut().enumerate() {
+        let sum = step.as_object_mut().unwrap().remove("sum");
+        let sketch = step.get("sketch").is_some();
+        let len = sum.as_ref().and_then(Value::as_str).map(str::len);
+        assert_eq!(len, [None, Some(25), Some(16), Some(25), Some(16)][i], "{step}: {sum:?} (sketch: {sketch})");
+    }
     assert_eq!(
-        record["steps"],
+        steps,
         json!([
             {"part": 1, "occurrence": 2, "name": "Plate 40"},
             {"sketch": 3, "name": "Plate 40 profile"},
@@ -301,19 +310,23 @@ fn an_edit_changes_the_part_in_place() {
     go(&mut h, "plate", json!({"width": 40, "holes": 1}));
     let later = h.add_later("Cover");
     h.forget_calls();
-    let out = go(&mut h, "plate", json!({"width": 50, "op": "1"}));
+    let out = go(&mut h, "plate", json!({"width": 50, "thickness": 6, "op": "1"}));
     assert_eq!((out["edited"].clone(), out["record"].clone(), out["body"].clone()), (json!("in place"), json!("1"), json!("Plate 50")));
     // Nothing new: the component, the sketches and the extrudes are the ones there were.
     assert!(h.args("component.create").is_empty() && h.args("component.activate").is_empty());
     assert_eq!(h.features(), ["Plate 50 profile", "Plate 50", "Plate 50 hole 0 profile", "Plate 50 hole 0", "Cover"]);
     assert_eq!(h.timeline.iter().map(|f| f.id).collect::<Vec<_>>(), [3, 4, 5, 6, later]);
     assert_eq!((h.comps[0].name.as_str(), h.bodies()[0].clone()), ("Plate 50", ("Plate 50".to_string(), 4)));
-    // The sketches took fresh ones' contents, the extrudes their new inputs under the old names.
+    // The sketches took fresh ones' contents, which go together at the end; the hole's moved to
+    // the plate's new top, the profile's stays on its plane. The extrudes took their new inputs
+    // under the old names.
     let replace = h.args("sketch.replace");
     assert_eq!((replace.len(), replace[0]["sketch"].clone(), replace[0]["keep_ids"].clone()), (2, json!(3), json!(true)));
-    assert_eq!(h.args("sketch.redefine")[1], &json!({"sketch": 5, "flip": false, "author_path": [2], "plane": "XY", "offset": "5"}));
+    let drawn: Vec<Value> = replace.iter().map(|r| r["from"].clone()).collect();
+    assert_eq!(h.args("timeline.delete"), [&json!({"features": drawn})]);
+    assert_eq!(h.args("sketch.redefine"), [&json!({"sketch": 5, "flip": false, "author_path": [2], "plane": "XY", "offset": "6"})]);
     let redefine = h.args("timeline.redefine");
-    assert_eq!((redefine[0]["feature"].clone(), redefine[0]["params"]["body_name"].clone(), redefine[0]["params"]["distance"].clone()), (json!(4), json!("Plate 40"), json!(5.0)));
+    assert_eq!((redefine[0]["feature"].clone(), redefine[0]["params"]["body_name"].clone(), redefine[0]["params"]["distance"].clone()), (json!(4), json!("Plate 40"), json!(6.0)));
     assert_eq!(redefine[1]["params"]["targets"], json!(["Plate 40"]), "the cut finds the body by the name it has");
     assert_eq!(h.timeline[0].args["sketch"]["points"][1]["pos"], json!([50.0, 0.0]), "the origin is the outline's first corner");
     // Rolled back before the part, forward once; names change when every body is back.
@@ -324,14 +337,50 @@ fn an_edit_changes_the_part_in_place() {
     assert_eq!(h.marker, None);
     // The record's new inputs, its steps, and their names as the plugin gave them; one write.
     let record = &h.storage["records"]["1"];
-    assert_eq!(record["params"], json!({"width": 50, "holes": 1}));
-    assert_eq!(record["steps"][2], json!({"feature": 4, "command": "solid.extrude", "body": "Plate 50", "name": "Plate 50"}));
+    assert_eq!(record["params"], json!({"width": 50, "thickness": 6, "holes": 1}));
+    assert_eq!((record["steps"][2]["feature"].clone(), record["steps"][2]["body"].clone(), record["steps"][2]["name"].clone()), (json!(4), json!("Plate 50"), json!("Plate 50")));
     assert_eq!(h.args("storage.patch").len(), 1);
     // Its print face, marked again once it is where it ends.
     assert_eq!(h.print_faces.last().map(|(b, _, p)| (b.clone(), p.clone())), Some(("Plate 50".to_string(), json!([25.0, 10.0, 0.0]))));
     // The data was read once, in one piece.
     assert_eq!(h.names().iter().filter(|c| **c == "storage.get-document").count(), 1);
     assert!(h.args("storage.get").is_empty());
+}
+
+#[test]
+fn an_edit_leaves_what_the_run_asks_for_as_before_alone() {
+    let mut h = Fake::default();
+    go(&mut h, "plate", json!({"width": 40, "holes": 2}));
+    // The same inputs: nothing is drawn, replaced or redefined.
+    h.forget_calls();
+    assert_eq!(go(&mut h, "plate", json!({"op": "1"}))["edited"], json!("in place"));
+    for command in ["timeline.add", "sketch.replace", "sketch.redefine", "timeline.redefine", "timeline.delete"] {
+        assert!(h.args(command).is_empty(), "{command}: {:?}", h.args(command));
+    }
+    // A wider plate: its outline drawn anew on its plane; its extrude, and the holes, the same as
+    // they were but for their names, are left as they are and renamed.
+    h.forget_calls();
+    go(&mut h, "plate", json!({"width": 50, "op": "1"}));
+    assert_eq!((h.args("sketch.replace").len(), h.args("sketch.redefine").len()), (1, 0));
+    assert_eq!(h.args("sketch.replace")[0]["sketch"], json!(3));
+    assert!(h.args("timeline.redefine").is_empty());
+    assert_eq!(h.features(), ["Plate 50 profile", "Plate 50", "Plate 50 hole 0 profile", "Plate 50 hole 0", "Plate 50 hole 1 profile", "Plate 50 hole 1"]);
+    assert_eq!(h.bodies()[0].0, "Plate 50");
+    // Thicker: the extrudes take their new depth.
+    h.forget_calls();
+    go(&mut h, "plate", json!({"thickness": 6, "op": "1"}));
+    let redefined: Vec<Value> = h.args("timeline.redefine").iter().map(|r| r["feature"].clone()).collect();
+    assert_eq!(redefined, [json!(4), json!(6), json!(8)]);
+    // A record from before fingerprints changes every step, and keeps their fingerprints from then.
+    let mut old = h.storage["records"]["1"].clone();
+    for step in old["steps"].as_array_mut().unwrap() {
+        step.as_object_mut().unwrap().remove("sum");
+    }
+    h.storage["records"]["1"] = old;
+    h.forget_calls();
+    go(&mut h, "plate", json!({"op": "1"}));
+    assert_eq!((h.args("sketch.replace").len(), h.args("timeline.redefine").len(), h.args("timeline.delete").len()), (3, 3, 1));
+    assert!(h.storage["records"]["1"]["steps"].as_array().unwrap().iter().skip(1).all(|s| s["sum"].is_string()));
 }
 
 #[test]
@@ -858,9 +907,9 @@ fn renames_wait_for_each_other_and_leave_what_is_taken() {
 fn records_read_back_as_written() {
     let steps = vec![
         Step::Part { component: 1, occurrence: 2, at: None, name: Some("Gear".into()) },
-        Step::Sketch { id: 3, name: None },
-        Step::Feature { id: 4, command: "solid.extrude".into(), body: Some("Gear".into()), name: Some("Gear".into()) },
-        Step::Feature { id: 5, command: "solid.extrude".into(), body: None, name: None },
+        Step::Sketch { id: 3, name: None, sum: Some("0123456789abcdef/01234567".into()) },
+        Step::Feature { id: 4, command: "solid.extrude".into(), body: Some("Gear".into()), name: Some("Gear".into()), sum: Some("fedcba9876543210".into()) },
+        Step::Feature { id: 5, command: "solid.extrude".into(), body: None, name: None, sum: None },
         Step::Part { component: 6, occurrence: 7, at: Some(Place::shift([50.0, 0.0, 0.0]).matrix()), name: None },
         Step::Copy { of: 6, occurrence: 8, at: Some(Place::about_z(1.0).matrix()) },
         Step::Joint { id: 9, name: Some("Gear axis".into()) },
