@@ -19,6 +19,14 @@
   },
   "design": "plate.sc",
   "expect": {
+    "reply": {
+      "result": {
+        "type": "pilot",
+        "hole": {
+          "screw": "M3"
+        }
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {

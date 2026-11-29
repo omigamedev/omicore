@@ -18,6 +18,20 @@
   },
   "design": "plate.sc",
   "expect": {
+    "reply": {
+      "result": {
+        "type": "counterbore",
+        "hole": {
+          "counterbore_mm": {
+            "depth": 3.6,
+            "diameter": 6.7
+          }
+        },
+        "print_notes": [
+          "the counterbore opens downwards: two bridge layers 0.2 mm thick over it, a slot then a square, carry the screw hole"
+        ]
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {

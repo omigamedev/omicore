@@ -20,6 +20,11 @@
   },
   "design": "plate.sc",
   "expect": {
+    "reply": {
+      "result": {
+        "type": "nut"
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {

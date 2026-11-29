@@ -17,6 +17,16 @@
   },
   "design": "plate-on-its-side.sc",
   "expect": {
+    "reply": {
+      "result": {
+        "type": "clearance",
+        "picks": [
+          {
+            "facing": "side"
+          }
+        ]
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {

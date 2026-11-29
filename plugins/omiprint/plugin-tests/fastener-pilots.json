@@ -18,6 +18,14 @@
   },
   "design": "plate.sc",
   "expect": {
+    "reply": {
+      "result": {
+        "type": "pilot",
+        "hole": {
+          "screw": "PT 3"
+        }
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {

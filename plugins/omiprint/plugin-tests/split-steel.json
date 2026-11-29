@@ -15,6 +15,7 @@
     "reply": {
       "result": {
         "passed": true,
+        "joint": "steel dowels",
         "print_faces": [
           "Beam A1",
           "Beam A2"

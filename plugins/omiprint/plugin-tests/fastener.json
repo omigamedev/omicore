@@ -20,7 +20,12 @@
     "reply": {
       "result": {
         "type": "clearance",
-        "holes": 1
+        "holes": 1,
+        "picks": [
+          {
+            "facing": "up"
+          }
+        ]
       }
     },
     "model": {

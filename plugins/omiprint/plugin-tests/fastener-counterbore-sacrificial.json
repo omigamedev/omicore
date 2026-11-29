@@ -20,6 +20,20 @@
   },
   "design": "plate.sc",
   "expect": {
+    "reply": {
+      "result": {
+        "type": "counterbore",
+        "hole": {
+          "counterbore_mm": {
+            "depth": 3.2,
+            "diameter": 7.2
+          }
+        },
+        "print_notes": [
+          "one solid layer 0.2 mm thick closes the counterbore: drill it through after printing"
+        ]
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {
