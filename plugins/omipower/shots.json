@@ -1,0 +1,83 @@
+{
+  "shots": [
+    {
+      "name": "omipower-landscape",
+      "parts": [
+        {"entry": "battery", "params": {"cell": "aa", "series": 4, "cover": "lid"}, "move": {"translate": [-62, 48, 0]}},
+        {"entry": "motor-mount", "params": {"style": "bracket", "slot": 3}, "move": {"translate": [62, 62, 0]}},
+        {"entry": "servo-mount", "params": {"horn": "printed"}, "move": {"translate": [72, -46, 0]}},
+        {"entry": "battery", "params": {"cell": "18650-flat", "contact": "spring", "wire_exit": "side"}, "move": {"translate": [-58, -52, 0]}}
+      ],
+      "colours": {
+        "Battery holder *": "blue", "Battery lid *": "orange",
+        "Motor bracket *": "blue", "* motor (reference)": "steel",
+        "Servo mount *": "blue", "* servo (reference)": "graphite", "Servo horn *": "orange"
+      },
+      "camera": {"yaw": -25, "pitch": 42, "fill": 0.94}
+    },
+    {
+      "name": "battery-holder",
+      "parts": [{"entry": "battery", "params": {"cell": "aa", "series": 2}}],
+      "colours": {"Battery holder *": "blue"},
+      "camera": {"yaw": -32, "pitch": 48}
+    },
+    {
+      "name": "battery-kinds",
+      "parts": [
+        {"entry": "battery", "params": {"cell": "aaa", "series": 4, "layout": "line", "contact": "spring", "cover": "strap"}, "move": {"translate": [0, 70, 0]}},
+        {"entry": "battery", "params": {"cell": "18650-flat", "series": 2, "parallel": 2, "contact": "spring", "grid": "toy"}, "move": {"translate": [-55, -12, 0]}},
+        {"entry": "battery", "params": {"cell": "9v", "series": 2}, "move": {"translate": [62, -10, 0]}},
+        {"entry": "battery", "params": {"cell": "cr2032", "series": 2, "parallel": 2}, "move": {"translate": [-40, -95, 0]}},
+        {"entry": "battery", "params": {"cell": "c", "series": 1, "contact": "leaf", "leaf_free": 3.5, "leaf_travel": 2.5}, "move": {"translate": [60, -95, 0]}}
+      ],
+      "colours": {"Battery holder *": "blue"},
+      "camera": {"yaw": -25, "pitch": 50, "fill": 0.94}
+    },
+    {
+      "name": "battery-lid",
+      "parts": [{"entry": "battery", "params": {"cell": "18650-any", "series": 2, "contact": "spring", "cover": "lid"}}],
+      "colours": {"Battery holder *": "blue", "Battery lid *": "orange"},
+      "camera": {"yaw": -35, "pitch": 35}
+    },
+    {
+      "name": "motor-bracket",
+      "parts": [{"entry": "motor-mount", "params": {"style": "bracket", "slot": 3}}],
+      "colours": {"Motor bracket *": "blue", "* motor (reference)": "steel"},
+      "camera": {"yaw": -62, "pitch": 26}
+    },
+    {
+      "name": "motor-plate",
+      "parts": [{"entry": "motor-mount", "params": {"motor": "37d"}}],
+      "colours": {"Motor plate *": "blue", "* motor (reference)": "steel"},
+      "camera": {"yaw": -30, "pitch": 38}
+    },
+    {
+      "name": "motor-clamp",
+      "parts": [
+        {"entry": "motor-mount", "params": {"motor": "280", "style": "clamp"}, "move": {"translate": [-32, 0, 0]}},
+        {"entry": "motor-mount", "params": {"motor": "tt", "style": "clamp"}, "move": {"translate": [24, 0, 0]}}
+      ],
+      "colours": {"Motor clamp *": "blue", "Motor cradle *": "blue", "* motor (reference)": "steel"},
+      "camera": {"yaw": -30, "pitch": 38}
+    },
+    {
+      "name": "servo-mount",
+      "parts": [
+        {"entry": "servo-mount", "params": {"horn": "printed"}, "move": {"translate": [-40, 0, 0]}},
+        {"entry": "servo-mount", "params": {"servo": "micro", "style": "bracket", "horn": "adaptor"}, "move": {"translate": [40, 0, 0]}}
+      ],
+      "colours": {"Servo mount *": "blue", "Servo bracket *": "blue", "* servo (reference)": "graphite", "Servo horn *": "orange"},
+      "camera": {"yaw": -30, "pitch": 32}
+    },
+    {
+      "name": "tray",
+      "parts": [
+        {"entry": "tray", "params": {}, "move": {"translate": [0, 42, 0]}},
+        {"entry": "tray", "params": {"pack": "2s-shorty", "style": "box", "lead_notch": "side"}, "move": {"translate": [-25, -42, 0]}},
+        {"entry": "tray", "params": {"pack": "esc", "style": "box", "straps": 0}, "move": {"translate": [62, -42, 0]}}
+      ],
+      "colours": {"Battery tray *": "blue", "Battery box *": "blue", "Electronics box *": "blue", "Battery lid *": "orange", "Electronics lid *": "orange"},
+      "camera": {"yaw": -30, "pitch": 45}
+    }
+  ]
+}

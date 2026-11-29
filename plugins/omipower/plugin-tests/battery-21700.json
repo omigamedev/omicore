@@ -1,0 +1,18 @@
+{
+  "entry": "battery",
+  "description": "One 21700 on a coil spring, its plates 15 × 15",
+  "params": {
+    "cell": "21700",
+    "series": 1,
+    "contact": "spring"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 14816.88
+      }
+    },
+    "tolerance": 0.001
+  }
+}

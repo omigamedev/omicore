@@ -1,0 +1,10 @@
+{
+  "entry": "motor-mount",
+  "description": "An M3 × 10 through a 4 mm plate would reach 6 mm into an RS-540, which allows 5: refused",
+  "params": {
+    "screw_length": 10
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

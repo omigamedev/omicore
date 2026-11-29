@@ -1,0 +1,568 @@
+//! The commands each entry sends, checked against omicore's fake host, which keeps a small model
+//! of a SolidCraft design and answers from it where the plugin reads the answer.
+
+use super::*;
+use omicore::fake::Plugin;
+use serde_json::{json, Value};
+
+/// OmiPower, as the fake host sees it.
+pub(crate) struct Power;
+
+impl Plugin for Power {
+    const COMMANDS: &'static [&'static str] = &COMMANDS;
+}
+
+/// The fake host, holding OmiPower to the commands its manifest lists.
+pub(crate) type Fake = omicore::fake::Fake<Power>;
+
+fn build(h: &mut Fake, entry: &str, params: Value) -> Result<Value, Failure> {
+    entries::execute(h, entry, &params)
+}
+
+/// Builds `entry` with `params` in a new design, or panics with why it could not.
+fn built(entry: &str, params: Value) -> (Fake, Value) {
+    let mut h = Fake::default();
+    let out = build(&mut h, entry, params.clone()).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"));
+    (h, out)
+}
+
+/// The field a refusal names, after checking that nothing was asked of the design but its
+/// settings.
+fn refused(entry: &str, params: Value) -> &'static str {
+    let mut h = Fake::default();
+    match build(&mut h, entry, params.clone()) {
+        Err(Failure::Input(field, why)) => {
+            assert!(h.names().iter().all(|c| *c == "parameters.list"), "{entry} {params}: refused after {:?}", h.names());
+            assert!(!why.is_empty());
+            field
+        }
+        other => panic!("{entry} {params}: {other:?}"),
+    }
+}
+
+/// The names of the features of the timeline.
+fn features(h: &Fake) -> Vec<String> {
+    h.features().into_iter().map(str::to_owned).collect()
+}
+
+/// The sketch named `<part> <what> profile`.
+fn sketch<'a>(h: &'a Fake, what: &str) -> &'a Value {
+    h.sketches().into_iter().find(|s| s["name"].as_str().is_some_and(|n| n.ends_with(&format!(" {what} profile")))).unwrap_or_else(|| panic!("no {what} sketch in {:?}", features(h)))
+}
+
+/// The extrusion named `<part> <what>`.
+fn extrusion<'a>(h: &'a Fake, what: &str) -> &'a Value {
+    h.args("solid.extrude").into_iter().find(|a| a["name"].as_str().is_some_and(|n| n.ends_with(&format!(" {what}")))).unwrap_or_else(|| panic!("no {what} extrusion in {:?}", features(h)))
+}
+
+fn curves(sketch: &Value, kind: &str) -> usize {
+    sketch["sketch"]["curves"].as_array().unwrap().iter().filter(|c| c["type"] == json!(kind)).count()
+}
+
+#[test]
+fn the_manifest_is_written_from_the_entries() {
+    let text = plugin_json();
+    let m: Value = serde_json::from_str(&text).unwrap();
+    let names: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["battery", "tray", "motor-mount", "servo-mount"]);
+    assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
+    assert!(names.len() <= 32);
+    assert_eq!((&m["id"], &m["name"], &m["version"]), (&json!("omipower"), &json!("OmiPower"), &json!("0.51.0")));
+    assert_eq!(m["min_host_version"], json!("0.51.0"));
+    assert_eq!(m["updates"], json!({"github": "omigamedev/omipower"}));
+    assert_eq!(m["runtime"]["commands"], json!(COMMANDS));
+    let mut sorted = COMMANDS.to_vec();
+    sorted.sort_unstable();
+    assert_eq!(sorted, COMMANDS, "the commands are listed sorted");
+    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Power", "icon": "icons/power.svg", "entries": ["battery", "tray"]}, {"label": "Mounts", "icon": "icons/mounts.svg", "entries": ["motor-mount", "servo-mount"]}]));
+    // Every field, its shared definition inlined as SolidCraft inlines it, is the field as its
+    // entry declares it.
+    for (entry, written) in entries::all().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
+        for field in &entry.fields {
+            let property = &written["input_schema"]["properties"][field.key];
+            let mut full = match property.get("$ref").and_then(Value::as_str) {
+                Some(r) => m["$defs"][r.strip_prefix("#/$defs/").unwrap()].clone(),
+                None => json!({}),
+            };
+            for (k, v) in property.as_object().unwrap().iter().filter(|(k, _)| *k != "$ref") {
+                full[k] = v.clone();
+            }
+            assert_eq!(full, field.schema(), "{}.{}", entry.name, field.key);
+        }
+    }
+    // Every entry builds with its defaults, and its printed parts are marked to print on a face.
+    for entry in entries::all() {
+        let (h, out) = built(entry.name, json!({}));
+        assert!(out["components"].as_array().is_some_and(|c| !c.is_empty()), "{}", entry.name);
+        assert!(!h.print_faces.is_empty(), "{}", entry.name);
+    }
+}
+
+#[test]
+fn every_field_explains_itself_and_every_picture_is_in_the_package() {
+    let mut named = std::collections::BTreeSet::new();
+    for entry in entries::all() {
+        for field in &entry.fields {
+            assert!(!field.help.is_empty(), "{}.{} has no help", entry.name, field.key);
+            if let Some(url) = field.link {
+                assert!(url.starts_with("https://github.com/omigamedev/omipower#") && url.len() > 39, "{}.{}: {url}", entry.name, field.key);
+            }
+            if let schema::Ty::Choice { options, .. } = &field.ty {
+                let pictured = options.iter().filter(|o| o.image.is_some()).count();
+                assert!(pictured == 0 || pictured == options.len(), "{}.{}: {pictured} of {} options have a picture", entry.name, field.key, options.len());
+                named.extend(options.iter().filter_map(|o| o.image));
+            }
+        }
+    }
+    // The choices of shapes are shown: cells, layouts, contacts, motors, servos and packs.
+    for (entry, key) in [("battery", "cell"), ("battery", "layout"), ("battery", "contact"), ("motor-mount", "motor"), ("servo-mount", "servo"), ("tray", "pack")] {
+        let e = entries::find(entry).unwrap();
+        let schema::Ty::Choice { options, .. } = &e.field(key).unwrap().ty else { panic!() };
+        assert!(options.iter().all(|o| o.image.is_some() && !o.tip.is_empty()), "{entry}.{key}");
+    }
+    // What SolidCraft takes: at most 256 pictures, each a PNG of at most 512 KiB and 1024 x 1024.
+    assert!(named.len() <= 256, "{} pictures", named.len());
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pictures");
+    for path in &named {
+        let name = path.strip_prefix("pictures/").unwrap_or_else(|| panic!("{path} is not under pictures/"));
+        assert!(name.ends_with(".png") && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)), "{path}");
+        let bytes = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{path}: {e} (tools/make_pictures.py draws it)"));
+        assert!(bytes.len() <= 512 * 1024, "{path} is {} bytes", bytes.len());
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "{path} is not a PNG");
+        let side = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+        assert!((1..=1024).contains(&side(16)) && (1..=1024).contains(&side(20)), "{path} is {} x {}", side(16), side(20));
+    }
+    // The package carries only the pictures the forms show.
+    for file in std::fs::read_dir(&dir).unwrap() {
+        let name = file.unwrap().file_name().into_string().unwrap();
+        assert!(named.contains(format!("pictures/{name}").as_str()), "pictures/{name} is shown by no option");
+    }
+    // Every entry's and group's icon is in the package.
+    let icons = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("icons");
+    for icon in entries::all().iter().map(|e| e.icon).chain(["icons/power.svg", "icons/mounts.svg"]) {
+        let svg = std::fs::read_to_string(icons.join(icon.strip_prefix("icons/").unwrap())).unwrap_or_else(|e| panic!("{icon}: {e} (tools/make_icons.py draws it)"));
+        assert!(svg.contains(r#"viewBox="0 0 64 64""#) && !svg.contains("<text") && svg.len() <= 64 * 1024, "{icon}");
+    }
+}
+
+/// SolidCraft reads a controlling field that a script leaves out as missing, matching neither `eq`
+/// nor `in`; the plugin reads it as its default. No field may show at its controllers' defaults
+/// and be dropped from a script that leaves them out.
+#[test]
+fn no_field_is_lost_by_a_script_that_leaves_its_controller_out() {
+    for entry in entries::all() {
+        assert!(schema::dropped_when_left_out(&entry).is_empty(), "{}: {:?}", entry.name, schema::dropped_when_left_out(&entry));
+    }
+}
+
+#[test]
+fn every_help_link_opens_a_section_of_the_readme() {
+    // GitHub's anchors: a heading in lower case, without its punctuation, spaces made hyphens.
+    let readme = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("publish/README.md")).unwrap();
+    let anchors: Vec<String> = readme
+        .lines()
+        .filter_map(|l| l.strip_prefix('#'))
+        .map(|h| h.trim_start_matches('#').trim().to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-' || *c == '_').collect::<String>().replace(' ', "-"))
+        .collect();
+    let mut linked = 0;
+    for entry in entries::all() {
+        for field in &entry.fields {
+            if let Some(url) = field.link {
+                let anchor = url.rsplit_once('#').unwrap().1;
+                assert!(anchors.iter().any(|a| a == anchor), "{}.{}: no section #{anchor} in publish/README.md", entry.name, field.key);
+                linked += 1;
+            }
+        }
+    }
+    assert!(linked >= 10, "{linked} links");
+}
+
+#[test]
+fn a_battery_holder_is_one_component_with_cradles_contacts_and_printed_springs() {
+    let (h, out) = built("battery", json!({}));
+    let names = h.names();
+    assert_eq!(&names[..5], ["parameters.list", "document.inspect", "component.list", "plugin.preview", "component.create"]);
+    assert_eq!(out["components"], json!(["Battery holder 2xAA"]));
+    assert_eq!(h.args("component.create")[0], &json!({"name": "Battery holder 2xAA", "parent": 0, "grounded": false}));
+    // The body, its base with the grid's holes, the cradles along X, the springs' cavities and the
+    // springs themselves, the plates' slots, the wires' holes, then the bed chamfer.
+    assert_eq!(
+        features(&h),
+        [
+            "Battery holder 2xAA body profile",
+            "Battery holder 2xAA body",
+            "Battery holder 2xAA base profile",
+            "Battery holder 2xAA base",
+            "Battery holder 2xAA cradles profile",
+            "Battery holder 2xAA cradles",
+            "Battery holder 2xAA spring cavities profile",
+            "Battery holder 2xAA spring cavities",
+            "Battery holder 2xAA printed springs profile",
+            "Battery holder 2xAA printed springs",
+            "Battery holder 2xAA contact slots profile",
+            "Battery holder 2xAA contact slots",
+            "Battery holder 2xAA wire exit -X profile",
+            "Battery holder 2xAA wire exit -X",
+            "Battery holder 2xAA bed chamfer",
+        ]
+    );
+    // Two cradles, each a circle's arc and the slot above it, on the plane square to X.
+    let cradles = sketch(&h, "cradles");
+    assert_eq!(cradles["plane"]["plane"]["x_dir"], json!([0.0, 1.0, 0.0]));
+    assert_eq!(curves(cradles, "arc"), 2);
+    let cut = extrusion(&h, "cradles");
+    assert_eq!((cut["operation"].clone(), cut["targets"].clone()), (json!("cut"), json!(["Battery holder 2xAA"])));
+    // From one end face to the other: 50.5 + the flexure's stand less what the longest cell presses it.
+    let length = out["pocket"]["length_mm"].as_f64().unwrap();
+    assert_eq!(cut["distance"].as_f64().unwrap(), length);
+    assert_eq!(cut["start_offset"].as_f64().unwrap(), -length / 2.0);
+    // One printed spring at each row's − end: two, one at each end.
+    assert_eq!(curves(sketch(&h, "printed springs"), "line"), 2 * 18);
+    // 1.0 of spread and 0.5 of preload, of the flexure's 2.0: 0.5 of slack, shared out.
+    assert_eq!(out["spring_check"], json!({"cells_in_line": 1, "spread_mm": 1.0, "preload_mm": 0.5, "needed_mm": 1.5, "travel_mm": 2.0, "slack_mm": 0.5, "pressed_mm": [0.75, 1.75]}));
+    // The bridge at +X across both rows; the pack's − and + ends at −X.
+    let roles: Vec<(&str, &str)> = out["plates"].as_array().unwrap().iter().map(|p| (p["end"].as_str().unwrap(), p["role"].as_str().unwrap())).collect();
+    assert_eq!(roles, [("-X", "pack −"), ("-X", "pack +"), ("+X", "bridge")]);
+    assert_eq!(out["volts"], json!(3.0));
+    // It prints on its base, its bed edge chamfered 0.4.
+    assert_eq!(h.print_faces.len(), 1);
+    assert_eq!(h.print_faces[0].2[2], json!(0.0));
+    assert_eq!(h.args("solid.chamfer")[0]["distance"], json!(0.4));
+    // The grid's holes: three a flange, 4.8 + 0.2 across, two rows a whole number of pitches apart.
+    assert_eq!(out["base"]["grid_holes"], json!(6));
+    assert_eq!(out["grid"], json!({"grid": "omi", "pitch_mm": 10.0, "hole_mm": 4.8, "hole_drawn_mm": 5.0}));
+    assert_eq!(curves(sketch(&h, "base"), "circle"), 6);
+}
+
+#[test]
+fn every_cell_builds_its_holder() {
+    for cell in cells::CELLS.iter().map(|c| c.key).chain(["custom"]) {
+        // Li-ion cells take a bought spring: a printed one is refused for them, and for D cells,
+        // whose 2 mm of spread and preload ask more than it gives.
+        let contact = if cell == "d" || matches!(cells::cell(cell).map(|c| c.chemistry), Some(cells::Chemistry::LithiumIon | cells::Chemistry::Lithium)) { "spring" } else { "flexure" };
+        let (h, out) = built("battery", json!({"cell": cell, "contact": contact}));
+        assert_eq!(h.print_faces.len(), 1, "{cell}");
+        assert!(out["size_mm"].as_array().is_some(), "{cell}");
+    }
+    // 9V blocks lie in pockets with room for their clips; coin cells stack under a strip.
+    let (h, out) = built("battery", json!({"cell": "9v", "series": 3}));
+    assert_eq!(curves(sketch(&h, "pockets"), "line"), 3 * 4);
+    assert_eq!(out["volts"], json!(27.0));
+    let (h, out) = built("battery", json!({"cell": "cr2032", "series": 2, "parallel": 3}));
+    assert_eq!(curves(sketch(&h, "pockets"), "circle"), 3);
+    assert_eq!(out["spring_check"]["cells_in_line"], json!(2));
+    assert_eq!(out["components"], json!(["Battery holder 2S3P CR2032"]));
+}
+
+#[test]
+fn cells_in_line_share_one_cradle_and_add_their_spreads() {
+    let (h, out) = built("battery", json!({"layout": "line", "series": 4, "contact": "spring"}));
+    assert_eq!(curves(sketch(&h, "cradles"), "arc"), 1);
+    // Four AA in line: 4 × 1.0 of spread; the spring from the cell, free 2 + 7 (1.5 × 4.5, to
+    // the half millimetre above).
+    assert_eq!(out["spring_check"]["spread_mm"], json!(4.0));
+    assert_eq!(out["spring_check"]["travel_mm"], json!(7.0));
+    // No printed springs: plates in both end walls, one contact at each end.
+    assert!(!features(&h).iter().any(|f| f.contains("printed springs")));
+    assert_eq!(out["plates"].as_array().unwrap().len(), 2);
+    let length = out["pocket"]["length_mm"].as_f64().unwrap();
+    // 4 × 50.5 and the spring at its longest cells: solid 2 + half the slack (2.5).
+    assert!((length - (4.0 * 50.5 + 2.0 + 1.25)).abs() < 1e-9, "{length}");
+}
+
+#[test]
+fn side_by_side_series_alternate_and_parallel_rows_share_contacts() {
+    let (_, out) = built("battery", json!({"series": 3, "parallel": 2, "contact": "spring"}));
+    assert_eq!(out["cells"], json!(6));
+    let plates = out["plates"].as_array().unwrap();
+    // −X: the pack's − end (rows 0–1), a bridge (rows 2–5); +X: a bridge (rows 0–3), the pack's + end (rows 4–5).
+    let spans: Vec<(&str, Value)> = plates.iter().map(|p| (p["end"].as_str().unwrap(), p["rows"].clone())).collect();
+    assert_eq!(spans, [("-X", json!([0, 1])), ("-X", json!([2, 5])), ("+X", json!([0, 3])), ("+X", json!([4, 5]))]);
+    // A plate across several rows is as wide as they are apart and one plate more.
+    let pitch = 14.5 + 0.35 + 0.2 + 1.6;
+    assert!((plates[1]["width_mm"].as_f64().unwrap() - (10.0 + 3.0 * pitch)).abs() < 1e-6);
+}
+
+#[test]
+fn the_contacts_are_sized_to_the_metal() {
+    // A plate 12 × 8 × 0.3: its slot 0.3 + 0.1 + the 0.2 of hole compensation thick.
+    let (h, out) = built("battery", json!({"plate_width": 12, "plate_height": 8, "plate_thickness": 0.3, "contact": "spring", "spring_od": 6, "spring_free": 9, "spring_solid": 2.5}));
+    assert_eq!(out["pocket"]["slot_mm"], json!(0.6));
+    assert!(out["hardware"].as_array().unwrap().iter().any(|h| h.as_str().unwrap().contains("coil spring Ø6 × 9 free, 2.5 solid")));
+    // The slots stand from the plates' foot, the axis less half their height.
+    let foot = out["pocket"]["axis_height_mm"].as_f64().unwrap() - 4.0;
+    assert_eq!(sketch(&h, "contact slots")["plane"]["distance"], json!(format!("{}", (foot * 1e6).round() / 1e6)));
+    // A leaf contact's travel covers the spread too.
+    let (_, out) = built("battery", json!({"contact": "leaf", "leaf_free": 3, "leaf_travel": 2}));
+    assert_eq!(out["spring_check"]["travel_mm"], json!(2.0));
+}
+
+#[test]
+fn wires_leave_by_the_ends_the_sides_or_the_floor() {
+    let (h, _) = built("battery", json!({"wire_exit": "side", "contact": "spring"}));
+    // Teardrops along Y, on planes square to it, pointing up.
+    let exits: Vec<&Value> = h.sketches().into_iter().filter(|s| s["name"].as_str().unwrap().contains("wire exit")).collect();
+    assert_eq!(exits.len(), 2);
+    assert!(exits.iter().all(|s| s["plane"]["plane"]["y_dir"] == json!([0.0, 0.0, 1.0]) && s["plane"]["plane"]["x_dir"] == json!([1.0, 0.0, 0.0])));
+    let (h, _) = built("battery", json!({"wire_exit": "bottom", "contact": "spring"}));
+    let slots = sketch(&h, "wire exits");
+    assert_eq!(curves(slots, "line"), 2 * 4);
+    assert_eq!(slots["plane"]["distance"], json!("-0.5"));
+}
+
+#[test]
+fn a_slide_lid_is_a_part_of_its_own_that_slides() {
+    let (h, out) = built("battery", json!({"cover": "lid"}));
+    assert_eq!(out["components"], json!(["Battery holder 2xAA", "Battery lid 2xAA"]));
+    assert!(features(&h).iter().any(|f| f.ends_with("lid grooves")));
+    // The lid lies in its grooves, its print face its underside, and slides along X.
+    assert_eq!(h.print_faces.len(), 2);
+    let joints = h.args("joint.as_built");
+    assert_eq!(joints.len(), 1);
+    assert_eq!(joints[0]["type"], json!("slider"));
+    let moved: Vec<f64> = h.args("occurrence.move")[0]["to_matrix"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    assert!(moved[11] > 15.0, "the lid sits over the cells: {moved:?}");
+    // Straps instead: slots either side in the base.
+    let (h, out) = built("battery", json!({"cover": "strap", "strap_width": 25}));
+    assert_eq!(out["base"]["strap_slots"], json!(2));
+    assert!(curves(sketch(&h, "base"), "line") >= 4 + 2 * 4);
+}
+
+/// A design whose parameters are `params`, `(name, value)`: a text for a string, a number else.
+fn design(params: &[(&str, Value)]) -> Fake {
+    let mut h = Fake::default();
+    for (name, value) in params {
+        match value.as_str() {
+            Some(text) => h.set_param(name, text, "text"),
+            None => h.set_param(name, &value.to_string(), if *name == "omi_scale" { "" } else { "mm" }),
+        }
+    }
+    h
+}
+
+#[test]
+fn the_grid_follows_the_scale_or_stays_at_8_mm() {
+    // At 1/16 the Omi grid is 6.5 apart, its holes 3.0 + 0.2.
+    let mut h = design(&[("omi_scale", json!(16))]);
+    let out = build(&mut h, "tray", json!({})).unwrap();
+    assert_eq!(out["grid"], json!({"grid": "omi", "pitch_mm": 6.5, "hole_mm": 3.0, "hole_drawn_mm": 3.2}));
+    // The toy grid stays 8 apart at any scale.
+    let mut h = design(&[("omi_scale", json!(16))]);
+    let out = build(&mut h, "tray", json!({"grid": "toy"})).unwrap();
+    assert_eq!(out["grid"], json!({"grid": "toy", "pitch_mm": 8.0, "hole_mm": 4.8, "hole_drawn_mm": 5.0}));
+    let (h, out) = built("tray", json!({"grid": "none"}));
+    assert!(out.get("grid").is_none() && !features(&h).iter().any(|f| f.contains("grid holes")));
+    // Bought parts never scale: a 1/16 holder for AA is a 1/10 one, but for its grid.
+    let mut h = design(&[("omi_scale", json!(16))]);
+    let small = build(&mut h, "battery", json!({})).unwrap();
+    let (_, large) = built("battery", json!({}));
+    assert_eq!(small["pocket"], large["pocket"]);
+    // A printed horn's arm follows the scale: 15 at 1/10, 12.5 at 1/12; but never inside its hub,
+    // whose spline is the servo's: 5.4 + 3 at 1/28.
+    let mut h = design(&[("omi_scale", json!(12))]);
+    let out = build(&mut h, "servo-mount", json!({"horn": "printed"})).unwrap();
+    assert_eq!(out["horn"]["arm_mm"], json!(12.5));
+    let mut h = design(&[("omi_scale", json!(28))]);
+    let out = build(&mut h, "servo-mount", json!({"horn": "printed"})).unwrap();
+    assert_eq!(out["horn"]["arm_mm"], json!(8.4));
+}
+
+#[test]
+fn parts_follow_the_designs_printer() {
+    // No hole compensation: the plates' slots are T + 0.1, the grid's holes 4.8.
+    let mut h = design(&[("print_hole_comp", json!(0.0))]);
+    let out = build(&mut h, "battery", json!({})).unwrap();
+    assert_eq!(out["pocket"]["slot_mm"], json!(0.6));
+    assert_eq!(out["grid"]["hole_drawn_mm"], json!(4.8));
+    // A shallow overhang limit refuses lips that wrap further.
+    let mut h = design(&[("print_overhang", json!(40))]);
+    assert!(matches!(build(&mut h, "battery", json!({"lips": 42})), Err(Failure::Input("lips", _))));
+    // A longer bridge lets a bracket's slots be longer.
+    let mut h = design(&[("print_bridge", json!(10))]);
+    assert!(build(&mut h, "motor-mount", json!({"style": "bracket", "slot": 6})).is_ok());
+    // A thick nozzle needs thicker walls.
+    let mut h = design(&[("print_nozzle", json!(1.0)), ("print_layer", json!(0.5))]);
+    assert!(matches!(build(&mut h, "battery", json!({"wall": 1.6})), Err(Failure::Input("wall", _))));
+    // PLA near a motor is warned of.
+    let mut h = design(&[("print_material", json!("PLA"))]);
+    let out = build(&mut h, "motor-mount", json!({})).unwrap();
+    assert!(out["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().contains("PLA")));
+}
+
+#[test]
+fn a_motor_mount_bolts_the_face_and_checks_the_screws() {
+    let (h, out) = built("motor-mount", json!({}));
+    assert_eq!(out["components"], json!(["Motor plate 540", "540 motor (reference)"]));
+    // The plate is one sketch: its outline, two slotted screw holes, the slotted relief and a ring
+    // of grid holes.
+    let plate = sketch(&h, "plate");
+    assert_eq!(curves(plate, "arc"), 4 + 2 * 2 + 2);
+    assert_eq!(extrusion(&h, "plate")["distance"], json!(4.0));
+    // A 4 mm plate on an RS-540 takes M3 × 8 at most: 4 mm into the motor of the 5 it allows.
+    assert_eq!(out["screws"], json!({"screw": "M3 × 8", "reaches_in_mm": 4.0, "drawing_allows_mm": 5.0, "least_mm": 1.5}));
+    assert_eq!(out["slot"]["pinions_covered"]["module 0.6"], json!(13.333333));
+    // The motor is a reference, not printed: one print face, the plate's.
+    assert_eq!(h.print_faces.len(), 1);
+    assert!(h.print_faces[0].0.starts_with("Motor plate"));
+    assert_eq!(h.args("solid.cylinder").len(), 3, "body, boss and shaft");
+    // Without it, the mount alone.
+    let (h, out) = built("motor-mount", json!({"reference": false}));
+    assert_eq!(out["components"], json!(["Motor plate 540"]));
+    assert!(h.args("solid.cylinder").is_empty());
+}
+
+#[test]
+fn every_motor_takes_the_mounts_that_suit_it() {
+    for m in motors::MOTORS.iter().map(|m| m.key).chain(["custom"]) {
+        for style in ["plate", "bracket", "clamp"] {
+            let params = json!({"motor": m, "style": style, "thickness": 4});
+            let mut h = Fake::default();
+            match build(&mut h, "motor-mount", params.clone()) {
+                Ok(out) => assert_eq!(h.print_faces.len(), 1, "{params}: {out}"),
+                Err(Failure::Input(field, why)) => {
+                    let motor = motors::motor(m);
+                    let ok = matches!(field, "style") && (style != "clamp") == motor.is_some_and(|m| !m.bolts()) || style == "clamp" && motor.is_some_and(|m| m.kind == motors::Kind::Outrunner);
+                    assert!(ok, "{params}: {field}: {why}");
+                }
+                Err(e) => panic!("{params}: {e:?}"),
+            }
+        }
+    }
+}
+
+#[test]
+fn brackets_lay_their_holes_flat_and_clamps_wrap_the_body() {
+    let (h, out) = built("motor-mount", json!({"style": "bracket", "slot": 3}));
+    // The face plate stands across X: its holes and relief are pointed teardrops slotted along Y.
+    let face = sketch(&h, "face");
+    assert_eq!(face["plane"]["plane"]["x_dir"], json!([0.0, 1.0, 0.0]));
+    assert_eq!(curves(face, "arc"), 2 * 3);
+    assert!(features(&h).iter().any(|f| f.ends_with("gusset +Y")));
+    assert_eq!(out["axis_height_mm"], json!(4.0 + 1.0 + 17.9));
+    // The motor turned to lie along X, its face at the plate.
+    let moved: Vec<f64> = h.args("occurrence.move")[0]["to_matrix"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    assert_eq!((moved[2], moved[6], moved[10]), (1.0, 0.0, 0.0), "its axis along X");
+    let (h, out) = built("motor-mount", json!({"style": "clamp", "motor": "130"}));
+    assert_eq!(curves(sketch(&h, "cradle"), "arc"), 1);
+    assert_eq!(out["hardware"], json!(["1 × cable tie 4 mm wide round the motor and the base"]));
+    let (_, out) = built("motor-mount", json!({"style": "clamp", "motor": "tt"}));
+    assert_eq!(out["hardware"], json!(["2 × M3 × 30 screw through the gearbox, with 2 × M3 nut"]));
+}
+
+#[test]
+fn a_servo_stands_on_posts_or_drops_through_a_bracket() {
+    let (h, out) = built("servo-mount", json!({}));
+    assert_eq!(out["components"], json!(["Servo mount standard", "Standard servo (reference)"]));
+    // Four printed pins under the standard's four ear holes, on posts 26.5 high.
+    assert_eq!(curves(sketch(&h, "pins"), "circle"), 4);
+    assert_eq!(out["posts_mm"]["height"], json!(26.5));
+    assert!(features(&h).iter().any(|f| f.ends_with("wire notch")));
+    // Its own screws instead: pilot holes.
+    let (h, out) = built("servo-mount", json!({"fixing": "screws", "servo": "micro"}));
+    assert_eq!(curves(sketch(&h, "pilot holes"), "circle"), 2);
+    assert_eq!(out["hardware"][0], json!("2 × the servo's own self-tapping screw (Ø2.2)"));
+    let (h, out) = built("servo-mount", json!({"style": "bracket"}));
+    assert!(features(&h).iter().any(|f| f.ends_with("leg holes")));
+    assert_eq!(out["cut_out_mm"], json!([41.0, 21.0]));
+}
+
+#[test]
+fn a_printed_horn_fits_the_spline_and_turns() {
+    let (h, out) = built("servo-mount", json!({"horn": "printed"}));
+    assert_eq!(out["components"], json!(["Servo mount standard", "Servo horn 25T", "Standard servo (reference)"]));
+    // 25 teeth: a 50-point serration, opened by the hole compensation and the calibration.
+    assert_eq!(curves(sketch(&h, "spline"), "line"), 50);
+    assert_eq!(out["horn"]["bore_mm"], json!(6.3));
+    assert_eq!(out["horn"]["holes_at_mm"], json!([15.0, 12.0, 9.0]));
+    let joints = h.args("joint.as_built");
+    assert_eq!((joints.len(), joints[0]["type"].clone()), (1, json!("revolute")));
+    // A micro's usual spline is its own.
+    let (_, out) = built("servo-mount", json!({"horn": "printed", "servo": "micro"}));
+    assert_eq!(out["horn"]["spline"], json!("21T Ø5.0"));
+    let (_, out) = built("servo-mount", json!({"horn": "adaptor"}));
+    assert!(out["horn_plate"]["grid_holes"].as_u64().unwrap() >= 2);
+}
+
+#[test]
+fn a_tray_holds_its_pack_with_straps_and_a_box_has_a_lid() {
+    let (h, out) = built("tray", json!({}));
+    assert_eq!(out["components"], json!(["Battery tray 2S"]));
+    // 139 × 47 and the printer's loose fit, 0.55.
+    assert_eq!(out["inside_mm"], json!([139.55, 47.55, 8.0]));
+    assert_eq!(curves(sketch(&h, "strap flanges"), "line"), 4 + 2 * 2 * 4);
+    assert!(out["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().contains("3.80 V")));
+    // A small pack takes the straps that fit along it.
+    let (_, out) = built("tray", json!({"pack": "esc"}));
+    assert_eq!(out["notes"], json!(["1 of the 2 straps asked for fit along the pack"]));
+    let (h, out) = built("tray", json!({"pack": "receiver", "style": "box", "straps": 0}));
+    assert_eq!(out["components"], json!(["Electronics box receiver", "Electronics lid receiver"]));
+    assert!(out.get("notes").is_none(), "no LiPo notes for a receiver");
+    assert_eq!(h.args("joint.as_built").len(), 1);
+}
+
+#[test]
+fn inputs_are_refused_before_anything_is_built() {
+    for (entry, params, field) in [
+        // A printed spring is for alkaline and NiMH cells.
+        ("battery", json!({"cell": "18650-flat"}), "contact"),
+        // The spring must cover the spread: 18650s from flat to protected need 6.8.
+        ("battery", json!({"cell": "18650-any", "contact": "spring", "spring_free": 7, "spring_solid": 2}), "spring_free"),
+        ("battery", json!({"cell": "aaa", "flex_travel": 1.5}), "flex_travel"),
+        ("battery", json!({"cell": "d"}), "contact"),
+        ("battery", json!({"contact": "leaf", "leaf_free": 2, "leaf_travel": 3}), "leaf_travel"),
+        ("battery", json!({"contact": "spring", "spring_free": 5, "spring_solid": 5}), "spring_solid"),
+        ("battery", json!({"contact": "spring", "spring_od": 16}), "spring_od"),
+        ("battery", json!({"lips": 50}), "lips"),
+        ("battery", json!({"plate_width": 30}), "plate_width"),
+        ("battery", json!({"plate_width": 2}), "plate_width"),
+        ("battery", json!({"plate_height": 20}), "plate_height"),
+        ("battery", json!({"cell": "custom", "cell_length": 40, "cell_length_min": 41}), "cell_length_min"),
+        ("battery", json!({"wall": 0.8}), "wall"),
+        ("battery", json!({"cover": "lid", "wall": 1.2}), "cover"),
+        ("battery", json!({"series": 9}), "series"),
+        ("battery", json!({"cell": "cr2032", "leaf_free": 1, "leaf_travel": 1.5}), "leaf_travel"),
+        // The screws stay within the motor's drawing.
+        ("motor-mount", json!({"screw_length": 10}), "screw_length"),
+        ("motor-mount", json!({"motor": "37d", "screw_length": 8}), "screw_length"),
+        ("motor-mount", json!({"motor": "130"}), "style"),
+        ("motor-mount", json!({"motor": "tt", "style": "bracket"}), "style"),
+        ("motor-mount", json!({"motor": "2212", "style": "clamp"}), "style"),
+        ("motor-mount", json!({"style": "bracket", "slot": 6}), "slot"),
+        ("motor-mount", json!({"style": "clamp", "lips": 50}), "lips"),
+        ("motor-mount", json!({"motor": "custom", "hole_spacing": 10, "boss": 12}), "boss"),
+        ("servo-mount", json!({"horn": "printed", "arm": 4}), "arm"),
+        ("servo-mount", json!({"servo": "giant"}), "servo"),
+        ("tray", json!({"rail_height": 30}), "rail_height"),
+        ("tray", json!({"pack": "esc", "strap_width": 40}), "strap_width"),
+        ("tray", json!({"pack": "custom", "pack_length": 20, "pack_width": 15, "pack_height": 10, "lead_notch": "side", "straps": 0}), "lead_notch"),
+        ("tray", json!({"style": "box", "wall": 1.2}), "style"),
+    ] {
+        assert_eq!(refused(entry, params.clone()), field, "{entry} {params}");
+    }
+}
+
+#[test]
+fn a_preview_leaves_out_the_chamfers_and_the_print_faces() {
+    for entry in entries::all() {
+        let mut h = Fake { preview: true, ..Fake::default() };
+        build(&mut h, entry.name, json!({})).unwrap();
+        assert!(h.args("solid.chamfer").is_empty() && h.print_faces.is_empty(), "{}", entry.name);
+    }
+}
+
+/// SolidCraft 0.51.2 fails a chamfer picked in a component placed away from the origin, so the
+/// parts go into the design itself, and the component that was active is active again.
+#[test]
+fn the_parts_go_into_the_design_and_the_active_component_stays_active() {
+    for entry in entries::all() {
+        let mut h = Fake::default();
+        let chassis = h.run("component.create", json!({"name": "Chassis", "parent": 0, "grounded": false})).unwrap()["component"].as_u64().unwrap();
+        build(&mut h, entry.name, json!({})).unwrap();
+        let made = h.args("component.create");
+        assert!(made.len() > 1 && made[1..].iter().all(|a| a["parent"] == json!(0)), "{}: {made:?}", entry.name);
+        let activated = h.args("component.activate");
+        assert_eq!(activated.first().copied(), Some(&json!({"component": "root"})), "{}", entry.name);
+        assert_eq!(activated.last().copied(), Some(&json!({"component": chassis})), "{}", entry.name);
+        assert_eq!(h.active, chassis, "{}", entry.name);
+    }
+}

@@ -111,6 +111,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "omipower"
+version = "0.51.0"
+dependencies = [
+ "omicore",
+ "serde_json",
+ "wit-bindgen",
+]
+
+[[package]]
 name = "omiprint"
 version = "0.51.0"
 dependencies = [

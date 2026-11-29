@@ -1,0 +1,25 @@
+{
+  "entry": "battery",
+  "description": "AA in 2S2P on leaf contacts, the wires down through the floor, on the 8 mm toy grid",
+  "params": {
+    "series": 2,
+    "parallel": 2,
+    "contact": "leaf",
+    "wire_exit": "bottom",
+    "grid": "toy"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "cells": 4
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 23466.71
+      }
+    },
+    "tolerance": 0.001
+  }
+}

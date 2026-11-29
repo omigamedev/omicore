@@ -1,0 +1,16 @@
+{
+  "entry": "motor-mount",
+  "description": "A 22xx outrunner's plate: the 16 × 19 cross slotted, the rear shaft's relief",
+  "params": {
+    "motor": "2212"
+  },
+  "expect": {
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 23568.72
+      }
+    },
+    "tolerance": 0.001
+  }
+}
