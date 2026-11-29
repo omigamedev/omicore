@@ -67,7 +67,7 @@ const LAYERS: [Opt; 32] = [
 
 /// The test pieces, each drawn.
 const PIECES: [Opt; 6] = [
-    opt("all", "All of them").image("pictures/piece-all.png").tip("Every test piece, side by side: one job to cut on the sheet you will use"),
+    opt("all", "All of them").image("pictures/piece-all.png").tip("Every test piece, in rows that fit a 400 mm bed: one job to cut on the sheet you will use"),
     opt("kerf", "Kerf comb").image("pictures/piece-kerf.png").tip("Ten strips in a frame, cut as drawn: push them to the left and read the vernier; the kerf is the reading over ten"),
     opt("fits", "Fit ladder").image("pictures/piece-fits.png").tip("Slots 0.20 mm narrower to 0.20 wider than the sheet, and tabs 0 to 0.30 narrower than a finger: what your sheet slides into, and the play joints want"),
     opt("holes", "Hole gauge").image("pictures/piece-holes.png").tip("Holes for 2, 3 and 4 mm pins in 0.05 steps, M3 clearance holes, and seats for 6 to 13 mm bearings"),

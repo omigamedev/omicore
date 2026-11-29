@@ -113,9 +113,9 @@ blue score and black fill also suit K40 Whisperer.
 
 ## Test pieces
 
-**Laser profile › Make test pieces** lays out the pieces drawn with the design's profile, side by
-side, each scoring its own numbers. Cut them on the sheet you will use, read them, and save what
-you read in the profile.
+**Laser profile › Make test pieces** lays out the pieces drawn with the design's profile, in rows
+no wider than 320 mm so that a set fits a diode laser's bed, each scoring its own numbers. Cut
+them on the sheet you will use, read them, and save what you read in the profile.
 
 ![The test pieces: the kerf comb, the fit ladder's slots and tabs, the hole gauge, the finger-joint pair and the engraving grid](images/test-pieces.png)
 
