@@ -489,7 +489,8 @@ pub fn plan(spec: &Spec) -> Result<Plan, Refusal> {
             let notch = Aabb::new([b.lo[0], bend_y, bend_z], [b.hi[0], yo + 1.0, walls + 1.0]);
             cuts[k].push(slabs[k].frame.rect(&notch));
         }
-        // Rows of slits across the back panel's hinge, each row's slits halfway along the last's.
+        // Rows of slits across the back panel's hinge, each row's slits halfway along the last's:
+        // the even rows a bridge in from each edge at least, the odd ones running out through both.
         let k = index("back").expect("the back");
         let width = panel_rect(&slabs[k]).width();
         let pitch = (0.5 * t).max(1.2);
@@ -501,7 +502,11 @@ pub fn plan(spec: &Spec) -> Result<Plan, Refusal> {
             let shift = if r % 2 == 0 { bridge } else { bridge - (slit + bridge) / 2.0 };
             let mut a = shift;
             while a < width - bridge {
-                let (s0, s1) = (a.max(0.0), (a + slit).min(if r % 2 == 0 { width - bridge } else { width }));
+                // An odd row's last slit carries on out through the edge, as its first does, where
+                // stopping short it would leave a sliver of any width up to two bridges.
+                let last = a + slit + bridge >= width - bridge;
+                let end = if r % 2 == 0 { (a + slit).min(width - bridge) } else if last { width } else { a + slit };
+                let (s0, s1) = (a.max(0.0), end);
                 if s1 - s0 > 1.0 {
                     lines[k].push(Piece::Line(vec![[s0, v], [s1, v]]));
                 }
@@ -875,6 +880,44 @@ mod tests {
             match back.label {
                 Some((at, h)) => assert!(at[1] + h + 1.0 < slits - t, "{t} mm, {z} high: the label from {} to {} meets the slits from {slits}", at[1], at[1] + h),
                 None => assert!(z < 20.0, "{t} mm, {z} high: no label"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_living_hinges_slits_leave_no_sliver_at_the_edges() {
+        // Every width a back can be: each row's slits a bridge apart; an even row's a bridge in from
+        // each edge at least, an odd row's out through both (a box 40.2 long in 3 mm left 0.2).
+        let mut widths: Vec<f64> = (0..560).map(|i| 9.0 + 0.2 * f64::from(i)).collect();
+        widths.push(40.2);
+        for t in [1.5, 2.0, 3.0] {
+            for &x in &widths {
+                let mut s = spec(Style::Finger, Lid::Hinge);
+                (s.t, s.finger, s.inside[0]) = (t, 2.0 * t, x.max(3.0 * t));
+                let p = plan(&s).unwrap();
+                let back = p.panels.iter().find(|q| q.key == "back").unwrap();
+                let (width, bridge) = (back.size[0], t.max(2.0));
+                let mut rows: Vec<(f64, Vec<(f64, f64)>)> = Vec::new();
+                for l in &back.lines {
+                    let Piece::Line(pts) = l else { panic!("{l:?}") };
+                    let (a, b) = (pts[0][0].min(pts[1][0]), pts[0][0].max(pts[1][0]));
+                    match rows.iter_mut().find(|(v, _)| (*v - pts[0][1]).abs() < 1e-9) {
+                        Some((_, slits)) => slits.push((a, b)),
+                        None => rows.push((pts[0][1], vec![(a, b)])),
+                    }
+                }
+                rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+                for (r, (_, slits)) in rows.iter_mut().enumerate() {
+                    slits.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    let at = format!("{t} mm, {width} wide, row {r}: {slits:?}");
+                    assert!(slits.windows(2).all(|w| w[1].0 - w[0].1 >= bridge - 1e-9), "{at}");
+                    let (left, right) = (slits[0].0, width - slits[slits.len() - 1].1);
+                    if r % 2 == 1 {
+                        assert!(left.abs() < 1e-9 && right.abs() < 1e-9, "{at}");
+                    } else {
+                        assert!(left >= bridge - 1e-9 && right >= bridge - 1e-9, "{at}");
+                    }
+                }
             }
         }
     }
