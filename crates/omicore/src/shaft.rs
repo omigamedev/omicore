@@ -329,8 +329,13 @@ pub fn lying_bore(bore: &Bore, centre: P, layer: f64) -> Outline {
             let half = (b + bore.clearance) / 2.0;
             let top = r + t + bore.clearance / 2.0;
             let y = 2.0 * r * FRAC_1_SQRT_2 - half;
-            if y >= top || half >= r * FRAC_1_SQRT_2 {
+            if half >= r * FRAC_1_SQRT_2 {
                 return bore.outline(centre, 0.0);
+            }
+            if y >= top {
+                // A large bore's 45° lines reach the keyway's top before its sides: the ceiling
+                // is at its top, across it and a little past it.
+                return at(vec![under, Piece::Line(roof(top))]);
             }
             at(vec![under, Piece::Line(vec![right, [half, y], [half, top], [-half, top], [-half, y], left])])
         }
@@ -350,7 +355,13 @@ pub fn lying_bridge(bore: &Bore) -> f64 {
         Shape::Round => crate::kit::teardrop_flat(r),
         Shape::Square => 0.0,
         Shape::Hex => crate::kit::hex_bridge(bore.size + bore.clearance),
-        Shape::Keyway => bore.key().0 + bore.clearance,
+        Shape::Keyway => {
+            // The keyway's width, or the roof's ceiling where its 45° lines reach the keyway's top
+            // outside it ([`lying_bore`]).
+            let (b, t) = bore.key();
+            let top = r + t + bore.clearance / 2.0;
+            (b + bore.clearance).max(2.0 * (2.0 * r * FRAC_1_SQRT_2 - top))
+        }
         Shape::D | Shape::DoubleD => {
             let top = lying_bore(bore, [0.0, 0.0], 0.0).iter().flat_map(|p| p.sample(0.01)).map(|p| p[1]).fold(f64::MIN, f64::max);
             let flat: Vec<f64> = lying_bore(bore, [0.0, 0.0], 0.0).iter().flat_map(|p| p.sample(0.01)).filter(|p| (p[1] - top).abs() < 1e-9).map(|p| p[0]).collect();
@@ -579,7 +590,20 @@ mod tests {
     #[test]
     fn a_lying_bore_has_45_degree_roofs_and_short_bridges() {
         let c = 0.35;
-        for (shape, size, flat) in [(Shape::Round, 6.0, 0.0), (Shape::Round, 3.0, 0.0), (Shape::D, 5.0, 4.5), (Shape::DoubleD, 6.0, 0.0), (Shape::DoubleD, 6.0, 5.0), (Shape::Hex, 6.0, 0.0), (Shape::Square, 6.0, 0.0), (Shape::Keyway, 8.0, 0.0)] {
+        // Keyways of 75 and 150 mm: past about 72 mm (65 without clearance) the 45° lines reach the
+        // keyway's top before its sides.
+        for (shape, size, flat) in [
+            (Shape::Round, 6.0, 0.0),
+            (Shape::Round, 3.0, 0.0),
+            (Shape::D, 5.0, 4.5),
+            (Shape::DoubleD, 6.0, 0.0),
+            (Shape::DoubleD, 6.0, 5.0),
+            (Shape::Hex, 6.0, 0.0),
+            (Shape::Square, 6.0, 0.0),
+            (Shape::Keyway, 8.0, 0.0),
+            (Shape::Keyway, 75.0, 0.0),
+            (Shape::Keyway, 150.0, 0.0),
+        ] {
             let bore = Bore { shape, size, flat, clearance: c };
             let o = lying_bore(&bore, [0.0, 0.0], 0.2);
             assert_eq!(loops(&o, 0.01).len(), 1, "{shape:?}");
@@ -606,6 +630,12 @@ mod tests {
         assert!((lying_bridge(&Bore::round(6.0, c)) - 0.828 * 3.175).abs() < 0.01);
         // A hex's top flat, af / √3.
         assert!((lying_bridge(&Bore { shape: Shape::Hex, size: 6.0, flat: 0.0, clearance: c }) - 6.35 / 3f64.sqrt()).abs() < 1e-9);
+        // A keyway's own width; a 75 mm one's roof meets its top a little outside it, and the
+        // ceiling there is the bridge: 2 (r √2 − top), with r 37.675 and the top at 42.75.
+        assert!((lying_bridge(&Bore { shape: Shape::Keyway, size: 8.0, flat: 0.0, clearance: c }) - 2.35).abs() < 1e-9);
+        let large = Bore { shape: Shape::Keyway, size: 75.0, flat: 0.0, clearance: c };
+        assert!((lying_bridge(&large) - 2.0 * (37.675 * 2f64.sqrt() - 42.75)).abs() < 1e-9 && lying_bridge(&large) > 20.35);
+        assert!((highest(&lying_bore(&large, [0.0, 0.0], 0.2)) - 42.75).abs() < 1e-9);
         assert!(lying_bore(&Bore::NONE, [0.0, 0.0], 0.2).is_empty());
     }
 
