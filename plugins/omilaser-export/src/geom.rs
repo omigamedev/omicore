@@ -660,15 +660,44 @@ fn de_boor(p: &[P], w: &[f64], d: usize, k: &[f64], t: f64) -> P {
 /// Points nearer than this (mm) are one point where curves meet.
 pub const JOIN: f64 = 1e-4;
 
+/// Whether a piece from `from` is shorter than [`JOIN`]: a speck no laser cuts, which joined to
+/// nothing would close on itself, an arc so short all the way round its circle (an arc that ends
+/// where it starts goes all the way round, as SolidCraft draws one).
+fn speck(from: P, s: &Seg) -> bool {
+    let length = match *s {
+        Seg::Line(to) => dist(from, to),
+        Seg::Arc { c, to, ccw } => {
+            let (r, _, sweep) = arc_angles(from, c, to, ccw);
+            r * sweep.abs()
+        }
+        // Its control polygon, never shorter than the curve.
+        Seg::Cubic(c1, c2, to) => dist(from, c1) + dist(c1, c2) + dist(c2, to),
+    };
+    length < JOIN
+}
+
+/// An open path without its specks: `None` when nothing else is left.
+fn without_specks(p: Path) -> Option<Path> {
+    let mut at = p.start;
+    let mut segs = Vec::with_capacity(p.segs.len());
+    for s in p.segs {
+        if !speck(at, &s) {
+            at = s.end();
+            segs.push(s);
+        }
+    }
+    (!segs.is_empty()).then_some(Path { segs, ..p })
+}
+
 /// Joins open paths end to end into the longest runs they make, closing those that come back to
 /// their start; closed shapes are kept as they are. A point where three or more meet starts a new
-/// run for the curves left over.
+/// run for the curves left over. Pieces shorter than [`JOIN`] are left out first.
 pub fn chain(shapes: Vec<Shape>) -> Vec<Shape> {
     let mut out = Vec::new();
     let mut open: Vec<Option<Path>> = Vec::new();
     for s in shapes {
         match s {
-            Shape::Path(p) if !p.closed => open.push(Some(p)),
+            Shape::Path(p) if !p.closed => open.extend(without_specks(p).map(Some)),
             other => out.push(other),
         }
     }
@@ -908,6 +937,24 @@ mod tests {
         assert!(near(b.min, [0.0, 0.0]) && near(b.max, [40.0, 20.0]), "{b:?}");
         let Shape::Path(stroke) = &joined[2] else { panic!() };
         assert!(!stroke.closed);
+    }
+
+    #[test]
+    fn specks_are_left_out_before_curves_are_joined() {
+        let path = |start: P, segs: Vec<Seg>| Shape::Path(Path { start, segs, closed: false });
+        // An arc a hundred-thousandth of a millimetre long: its ends within JOIN of each other, it
+        // must not close into a whole circle of its radius.
+        let a: f64 = 1e-6;
+        assert_eq!(chain(vec![path([10.0, 0.0], vec![Seg::Arc { c: [0.0, 0.0], to: [10.0 * a.cos(), 10.0 * a.sin()], ccw: true }])]), vec![]);
+        // A line as short goes too; a speck inside a stroke leaves the rest of it.
+        assert_eq!(chain(vec![path([0.0, 0.0], vec![Seg::Line([0.00005, 0.0])])]), vec![]);
+        let stroke = chain(vec![path([0.0, 0.0], vec![Seg::Line([5.0, 0.0]), Seg::Line([5.0, 0.00005]), Seg::Line([10.0, 0.0])])]);
+        assert_eq!(stroke, vec![path([0.0, 0.0], vec![Seg::Line([5.0, 0.0]), Seg::Line([10.0, 0.0])])]);
+        // An arc that goes nearly all the way round, its ends as near, is a circle.
+        let round = chain(vec![path([10.0, 0.0], vec![Seg::Arc { c: [0.0, 0.0], to: [10.0 * a.cos(), -10.0 * a.sin()], ccw: true }])]);
+        let [Shape::Path(p)] = &round[..] else { panic!("{round:?}") };
+        let b = round[0].bounds();
+        assert!(p.closed && near(b.min, [-10.0, -10.0]) && near(b.max, [10.0, 10.0]), "{b:?}");
     }
 
     #[test]
