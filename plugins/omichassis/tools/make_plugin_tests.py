@@ -112,6 +112,7 @@ cases = [
     ("bracket-bumper", "bracket", "A TPU bumper 5 pitches long", {"kind": "bumper", "holes": 5}),
     ("bracket-scale-8", "bracket", "From the scale in a 1/8 design", {}, "scale-8.sc"),
     ("bracket-refused", "bracket", "A gusset plate with a leg of one hole is refused", {"kind": "gusset", "holes": 1}, None, None, "invalid_input"),
+    ("bracket-channel-narrow-refused", "bracket", "A U channel 3 mm inside is refused: its walls would stand over its base's 5 mm holes", {"kind": "channel", "inside": 3}, None, None, "invalid_input"),
 ]
 
 chassis.write(designs, cases, only=sys.argv[1:], faces=printed)

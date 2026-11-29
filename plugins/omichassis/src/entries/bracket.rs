@@ -98,7 +98,9 @@ pub fn entry() -> Entry {
             .help("A channel's walls (a beam's width), a tower's plate (50 at 1/10), a body post (60 at 1/10) or the steering post's boss (8), in mm")
             .section("Sizes")
             .when(When::OneOf("kind", &["channel", "tower", "post", "steering"])),
-        num("inside", "Inside (mm, 0 = a beam on edge)", 0.0, 0.0, 100.0).help("Between a channel's walls, in mm. 0: a grid beam's thickness and the profile's sliding fit").when(kind("channel")),
+        num("inside", "Inside (mm, 0 = a beam on edge)", 0.0, 0.0, 100.0)
+            .help("Between a channel's walls, in mm, at least its base's holes and a printed line beside each. 0: a grid beam's thickness and the profile's sliding fit")
+            .when(kind("channel")),
         num("tube", "Tube Ø (mm, 0 = from the scale)", 0.0, 0.0, 30.0).help("The tube the clamp holds, in mm: 8 at 1/10. Its bore takes the profile's snug fit").when(kind("clamp")),
         num("post_diameter", "Post Ø (mm, 0 = from the scale)", 0.0, 0.0, 20.0).help("The body post, in mm: 6 at 1/10, what body clips and post kits take").when(kind("post")),
         choice("servo", "Servo", "standard", &SERVOS).help("The servo the mount holds, its case and ears from the makers' drawings").link(readme::BRACKETS).when(kind("servo")),
@@ -378,6 +380,11 @@ fn l_of(kind: &str, grid: &Grid, holes: &Holes, t: f64, edge: f64, fillet: f64, 
 fn channel_of(p: &Params, ctx: &Ctx, grid: &Grid, toy: bool, holes: &Holes, edge: f64, count: u32) -> Result<Channel, Failure> {
     let pr = &ctx.printer;
     let inside = if p.num("inside") > 0.0 { p.num("inside") } else { beam_thickness(grid, toy, ctx) + pr.hole_comp + pr.fit_sliding };
+    // The walls stand clear of the base's holes, a printed line of the base's top beside each.
+    let clear = holes.diameter + 2.0 * pr.line;
+    if inside < clear - 1e-9 {
+        return Err(Failure::Input("inside", format!("is {} mm: the walls would stand over the base's {} mm holes; {} mm or more", mm(inside), mm(holes.diameter), mm(clear))));
+    }
     // The walls' holes where a grid beam standing on edge on the base has its own, half its width
     // up, whatever the walls' height; their centres r + 1.35 under the top. The walls are a beam's
     // width tall, or taller for that.
@@ -874,6 +881,29 @@ mod tests {
         }
         // Walls too low for holes there are refused.
         assert!(matches!(plan_at(json!({"kind": "channel", "grid": "toy", "height": 7.2}), 10.0), Err(Failure::Input("height", _))));
+    }
+
+    #[test]
+    fn a_channel_s_walls_stand_clear_of_its_base_s_holes() {
+        // Between the walls a line of the base's top at least beside each hole: a beam's room
+        // from the scale leaves that with every fixing, on both grids, from 1/8 to 1/28.
+        for n in [8.0, 10.0, 16.0, 28.0] {
+            for grid in ["omi", "toy"] {
+                for fixing in ["grid", "screw", "pilot"] {
+                    let values = json!({"kind": "channel", "grid": grid, "fixing": fixing, "screw": "M2"});
+                    let plan = plan_at(values.clone(), n).unwrap_or_else(|e| panic!("1/{n} {values}: {e:?}"));
+                    let Shape::Channel(ch) = &plan.shape else { panic!() };
+                    assert!(ch.inside / 2.0 - plan.holes.diameter / 2.0 >= 0.42 - 1e-9, "1/{n} {values}: {ch:?}");
+                }
+            }
+        }
+        // 3 mm between the walls over 5 mm grid holes: refused, before anything is made; 5.84
+        // leaves a line beside each.
+        let mut h = crate::tests::Fake::default();
+        assert!(matches!(super::super::execute(&mut h, "bracket", &json!({"kind": "channel", "inside": 3})), Err(Failure::Input("inside", _))));
+        assert!(h.names().iter().all(|c| ["parameters.list", "plugin.preview"].contains(c)), "{:?}", h.names());
+        assert!(matches!(plan_at(json!({"kind": "channel", "inside": 5.8}), 10.0), Err(Failure::Input("inside", _))));
+        assert!(plan_at(json!({"kind": "channel", "inside": 5.84}), 10.0).is_ok());
     }
 
     #[test]
