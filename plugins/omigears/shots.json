@@ -4,11 +4,11 @@
       "name": "omigears-landscape",
       "parts": [
         {"entry": "planetary", "params": {"sun_bore": 6, "sun_bore_shape": "hex", "planet_bore": 5}},
-        {"entry": "herringbone", "params": {"mate_teeth": 30, "bore": 8, "bore_shape": "d", "mate_bore": 10}, "move": {"translate": [-125, 95, 0]}},
-        {"entry": "worm", "params": {"wheel_teeth": 30, "plane": "XZ", "bore": 6, "wheel_bore": 8}, "move": {"translate": [55, 55, 12]}},
-        {"entry": "cycloidal-drive", "params": {"disc_bore": 12, "output_holes": 6}, "move": {"translate": [-122, -22, 0]}},
-        {"entry": "rack", "params": {"teeth": 14, "bore": 6, "bore_shape": "square"}, "move": {"translate": [-105, -118, 0]}},
-        {"entry": "bevel", "params": {"bore": 8, "mate": true, "mate_bore": 8}, "move": {"axis": [0, 0, 1], "angle": "110 deg", "translate": [80, -88, 0]}}
+        {"entry": "herringbone", "params": {"mate_teeth": 30, "bore": 8, "bore_shape": "d", "mate_bore": 10}, "move": {"translate": [-110, 85, 0]}},
+        {"entry": "worm", "params": {"wheel_teeth": 30, "plane": "XZ", "bore": 6, "wheel_bore": 8}, "move": {"translate": [30, 70, 12]}},
+        {"entry": "cycloidal-drive", "params": {"disc_bore": 12, "output_holes": 6}, "move": {"translate": [-100, -5, 0]}},
+        {"entry": "rack", "params": {"teeth": 14, "bore": 6, "bore_shape": "square"}, "move": {"translate": [-85, -110, 0]}},
+        {"entry": "bevel", "params": {"bore": 8, "mate": true, "mate_bore": 8}, "move": {"axis": [0, 0, 1], "angle": "110 deg", "translate": [72, -78, 0]}}
       ],
       "colours": {
         "Sun *": "orange", "Planet *": "blue", "Ring *": "silver",
