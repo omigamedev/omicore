@@ -4,13 +4,15 @@
 #
 #   ./build.sh [--plugin <id>] [--out <dir>] [--test]
 #
-# <id> is a crate under plugins/ (default: omigears); the zip goes to <dir> (default: this folder).
-# The plugin repositories call it as `core/build.sh --plugin <id> --out <their folder>`.
+# <id> is a crate under plugins/ (default: omigears); the zip goes to <dir> (default: this folder),
+# which, given relative, is taken from the folder build.sh is run in. The plugin repositories call
+# it as `core/build.sh --plugin <id> --out .`, which writes their zip into their own folder.
 # Needs: rustup target add wasm32-unknown-unknown; cargo install wasm-tools; Python 3.
 # With solidcraft-cli on the PATH (or SOLIDCRAFT_CLI set to it), it also checks the package as
 # Install does; --test then runs the plugin's plugin-tests/ through the real host too.
 # Everything else it writes goes under target/omi/<id>/, so the repository stays as it was.
 set -euo pipefail
+CALLER="$PWD"
 cd "$(dirname "$0")"
 ROOT="$PWD"
 
@@ -26,8 +28,8 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -d "plugins/$PLUGIN" ] || { echo "plugins/$PLUGIN does not exist; the plugins are: $(ls plugins | tr '\n' ' ')" >&2; exit 2; }
-mkdir -p "$OUT"
-OUT="$(cd "$OUT" && pwd)"
+# From the caller's folder: a relative --out is the caller's, not this one's.
+OUT="$(cd "$CALLER" && mkdir -p "$OUT" && cd "$OUT" && pwd)"
 
 # A Python that runs: on Windows `python3` may be the Microsoft Store's placeholder.
 PY=""
