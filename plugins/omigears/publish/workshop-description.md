@@ -60,7 +60,8 @@ added after it are rebuilt on the new gear, and a pair you moved stays where you
 Every gear previews as you type, herringbone, worm, bevel and hypoid gears too. Each part marks
 the face it prints on, printed holes take their fit from the design's printer profile, and teeth
 can be sized by a diametral pitch, 32P, 48P or 64P, or by Tamiya's module 0.6, as RC cars' gears
-are.
+are. Every printed part prints without support on its print face: a printed worm comes in two
+halves laid on their cut, and a bevel pinion's back cone leans 45°.
 
 ## Install
 
