@@ -529,7 +529,8 @@ pub fn held_back(entry: &Entry, key: &str, given: &Value, values: &Value) -> Vec
     let mut out: Vec<Held> = Vec::new();
     for part in parts {
         let Some(controller) = part.key().and_then(|k| entry.field(k)) else { continue };
-        if given.get(controller.key).is_some_and(|v| !v.is_null()) || !controller.shows_as_read(entry, values, 0) {
+        // A pick is left out of a form that Edit opens, and is the call's to give.
+        if matches!(controller.ty, Ty::Pick { .. }) || given.get(controller.key).is_some_and(|v| !v.is_null()) || !controller.shows_as_read(entry, values, 0) {
             continue;
         }
         let is = match controller.value(entry, values, 0) {
