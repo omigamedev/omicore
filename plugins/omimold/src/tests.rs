@@ -3,6 +3,7 @@
 
 use super::*;
 use omicore::fake::Plugin;
+use omicore::schema;
 use serde_json::{json, Value};
 
 /// OmiMold, as the fake host sees it.
@@ -31,11 +32,377 @@ fn with_part() -> Fake {
     h
 }
 
+/// `params` with the part picked.
+fn on_part(mut params: Value) -> Value {
+    params["part"] = body("Part");
+    params
+}
+
+/// Builds `entry` with `params` round the part, or panics with why it could not.
+fn built(entry: &str, params: Value) -> (Fake, Value) {
+    let mut h = with_part();
+    let out = run(&mut h, entry, params.clone()).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"));
+    (h, out)
+}
+
+/// The field a refusal names, after checking that it built nothing.
+fn refused(entry: &str, params: Value) -> &'static str {
+    let mut h = with_part();
+    let before = h.features().len();
+    match run(&mut h, entry, params.clone()) {
+        Err(Failure::Input(field, why)) => {
+            assert_eq!(h.features().len(), before, "{entry} {params}: refused after building {:?}", h.features());
+            assert!(!why.is_empty());
+            field
+        }
+        other => panic!("{entry} {params}: {other:?}"),
+    }
+}
+
+/// The radii of the circles of the sketch called `name`.
+fn radii(h: &Fake, name: &str) -> Vec<f64> {
+    let names: Vec<&Value> = h.sketches().into_iter().map(|s| &s["name"]).collect();
+    let s = h.sketches().into_iter().find(|s| s["name"] == json!(name)).unwrap_or_else(|| panic!("no sketch `{name}` in {names:?}"));
+    s["sketch"]["curves"].as_array().unwrap().iter().filter(|c| c["type"] == json!("circle")).map(|c| c["r"].as_f64().unwrap()).collect()
+}
+
+/// The names of the extrusions and other features sent, in order.
+fn feature_names(h: &Fake) -> Vec<String> {
+    h.features().into_iter().map(str::to_owned).collect()
+}
+
+fn texts(v: &Value) -> Vec<&str> {
+    v.as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect()
+}
+
+#[test]
+fn the_manifest_is_written_from_the_entries() {
+    let text = plugin_json();
+    let m: Value = serde_json::from_str(&text).unwrap();
+    let names: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["mold", "mold-box", "ring-mold", "mold-check"]);
+    assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
+    assert!(names.len() <= 32);
+    assert_eq!((&m["id"], &m["name"], &m["version"]), (&json!("omimold"), &json!("OmiMold"), &json!("0.51.0")));
+    assert_eq!(m["min_host_version"], json!("0.51.0"));
+    assert_eq!(m["updates"], json!({"github": "omigamedev/omimold"}));
+    assert_eq!(m["runtime"]["commands"], json!(COMMANDS));
+    let mut sorted = COMMANDS.to_vec();
+    sorted.sort_unstable();
+    assert_eq!(sorted, COMMANDS, "the commands are listed sorted");
+    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Mold", "icon": "icons/molds.svg", "entries": ["mold", "mold-box", "ring-mold", "mold-check"]}]));
+    // The check reads the design; the others build.
+    let effects: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["effect"].as_str().unwrap()).collect();
+    assert_eq!(effects[3], "read", "{effects:?}");
+    assert!(effects[..3].iter().all(|e| *e != "read"), "{effects:?}");
+    // Every field, its shared definition inlined as SolidCraft inlines it, is the field as its
+    // entry declares it.
+    for (entry, written) in entries::all().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
+        for field in &entry.fields {
+            let property = &written["input_schema"]["properties"][field.key];
+            let mut full = match property.get("$ref").and_then(Value::as_str) {
+                Some(r) => m["$defs"][r.strip_prefix("#/$defs/").unwrap()].clone(),
+                None => json!({}),
+            };
+            for (k, v) in property.as_object().unwrap().iter().filter(|(k, _)| *k != "$ref") {
+                full[k] = v.clone();
+            }
+            assert_eq!(full, field.schema(), "{}.{}", entry.name, field.key);
+        }
+    }
+    // Every building entry builds with its defaults, and its printed pieces are marked to print
+    // on a face.
+    for (entry, params) in [("mold", on_part(json!({}))), ("mold-box", on_part(json!({}))), ("ring-mold", json!({"source": "numbers"}))] {
+        let (h, out) = built(entry, params);
+        assert!(out["components"].as_array().is_some_and(|c| !c.is_empty()), "{entry}");
+        assert!(!h.print_faces.is_empty(), "{entry}");
+        assert!(out["print_faces"].as_array().is_some_and(|f| !f.is_empty()), "{entry}: {out}");
+    }
+}
+
+#[test]
+fn every_field_explains_itself_and_every_picture_is_in_the_package() {
+    let mut named = std::collections::BTreeSet::new();
+    for entry in entries::all() {
+        for field in &entry.fields {
+            assert!(!field.help.is_empty(), "{}.{} has no help", entry.name, field.key);
+            if let Some(url) = field.link {
+                assert!(url.starts_with("https://github.com/omigamedev/omimold#") && url.len() > 38, "{}.{}: {url}", entry.name, field.key);
+            }
+            if let schema::Ty::Choice { options, .. } = &field.ty {
+                assert!(options.iter().all(|o| !o.tip.is_empty()), "{}.{}: an option has no tooltip", entry.name, field.key);
+                let pictured = options.iter().filter(|o| o.image.is_some()).count();
+                assert!(pictured == 0 || pictured == options.len(), "{}.{}: {pictured} of {} options have a picture", entry.name, field.key, options.len());
+                named.extend(options.iter().filter_map(|o| o.image));
+            }
+        }
+    }
+    // The choices of shapes are shown: partings, pieces, keys, fills, vents, clamps, mould box
+    // styles, holds and walls, ring splits and cores, and the check's moulds.
+    for (entry, key) in [
+        ("mold", "parting"),
+        ("mold", "pieces"),
+        ("mold", "key"),
+        ("mold", "fill"),
+        ("mold", "vents"),
+        ("mold", "clamp"),
+        ("mold-box", "style"),
+        ("mold-box", "hold"),
+        ("mold-box", "walls"),
+        ("ring-mold", "split"),
+        ("ring-mold", "core"),
+        ("mold-check", "kind"),
+        ("mold-check", "parting"),
+    ] {
+        let e = entries::find(entry).unwrap();
+        let schema::Ty::Choice { options, .. } = &e.field(key).unwrap().ty else { panic!("{entry}.{key}") };
+        assert!(options.iter().all(|o| o.image.is_some()), "{entry}.{key}");
+    }
+    // What SolidCraft takes: at most 256 pictures, each a PNG of at most 512 KiB and 1024 x 1024.
+    assert!(named.len() <= 256, "{} pictures", named.len());
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pictures");
+    for path in &named {
+        let name = path.strip_prefix("pictures/").unwrap_or_else(|| panic!("{path} is not under pictures/"));
+        assert!(name.ends_with(".png") && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)), "{path}");
+        let bytes = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{path}: {e} (tools/make_pictures.py draws it)"));
+        assert!(bytes.len() <= 512 * 1024, "{path} is {} bytes", bytes.len());
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "{path} is not a PNG");
+        let side = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+        assert!((1..=1024).contains(&side(16)) && (1..=1024).contains(&side(20)), "{path} is {} x {}", side(16), side(20));
+    }
+    // The package carries only the pictures the forms show.
+    for file in std::fs::read_dir(&dir).unwrap() {
+        let name = file.unwrap().file_name().into_string().unwrap();
+        assert!(named.contains(format!("pictures/{name}").as_str()), "pictures/{name} is shown by no option");
+    }
+    // Every entry's and the group's icon is in the package.
+    let icons = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("icons");
+    for icon in entries::all().iter().map(|e| e.icon).chain(["icons/molds.svg"]) {
+        let svg = std::fs::read_to_string(icons.join(icon.strip_prefix("icons/").unwrap())).unwrap_or_else(|e| panic!("{icon}: {e} (tools/make_icons.py draws it)"));
+        assert!(svg.contains(r#"viewBox="0 0 64 64""#) && !svg.contains("<text") && svg.len() <= 64 * 1024, "{icon}");
+    }
+}
+
+/// SolidCraft reads a controlling field that a script leaves out as missing, matching neither `eq`
+/// nor `in`; the plugin reads it as its default. No field may show at its controllers' defaults
+/// and be dropped from a script that leaves them out.
+#[test]
+fn no_field_is_lost_by_a_script_that_leaves_its_controller_out() {
+    for entry in entries::all() {
+        assert!(schema::dropped_when_left_out(&entry).is_empty(), "{}: {:?}", entry.name, schema::dropped_when_left_out(&entry));
+    }
+}
+
+#[test]
+fn every_help_link_opens_a_section_of_the_readme() {
+    // GitHub's anchors: a heading in lower case, without its punctuation, spaces made hyphens.
+    let readme = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("publish/README.md")).unwrap();
+    let anchors: Vec<String> = readme
+        .lines()
+        .filter_map(|l| l.strip_prefix('#'))
+        .map(|h| h.trim_start_matches('#').trim().to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-' || *c == '_').collect::<String>().replace(' ', "-"))
+        .collect();
+    let mut linked = std::collections::BTreeSet::new();
+    for entry in entries::all() {
+        for field in &entry.fields {
+            if let Some(url) = field.link {
+                let anchor = url.rsplit_once('#').unwrap().1;
+                assert!(anchors.iter().any(|a| a == anchor), "{}.{}: no section #{anchor} in publish/README.md", entry.name, field.key);
+                linked.insert(anchor);
+            }
+        }
+    }
+    // Every section the readme module names is linked from a field.
+    assert_eq!(linked.len(), 12, "{linked:?}");
+}
+
 #[test]
 fn a_mold_round_a_part_is_two_pieces_each_on_its_print_face() {
-    let mut h = with_part();
-    let out = run(&mut h, "mold", json!({"part": body("Part")})).unwrap();
+    let (h, out) = built("mold", on_part(json!({})));
     assert_eq!(out["pieces"], json!(["Part mold top", "Part mold bottom"]));
     assert_eq!(out["print_faces"], json!(["Part mold top", "Part mold bottom"]));
     assert_eq!(out["components"], json!(["Part mold top", "Part mold bottom"]));
+    // Each half is a block cut by a copy of the part, which the cut consumes.
+    let combines = h.args("solid.combine");
+    assert_eq!(combines.len(), 2, "{combines:?}");
+    assert!(combines.iter().all(|c| c["operation"] == json!("cut") && c["keep_tools"] == json!(false)), "{combines:?}");
+    assert_eq!(h.args("solid.move").into_iter().filter(|m| m["copy"] == json!(true)).count(), 2);
+    // Pull along Z (the least undercut, the shortest), parted where the block is widest.
+    assert_eq!(out["pull"], json!([0.0, 0.0, 1.0]));
+    assert_eq!(out["undercut_mm2"], json!({"top": 0.0, "bottom": 0.0}));
+    let names = feature_names(&h);
+    for want in ["Part mold top keys", "Part mold bottom keys", "Part mold bottom screw holes", "Part mold top counterbores", "Part mold bottom nut traps", "Part mold top pry slots"] {
+        assert!(names.iter().any(|n| n == want), "no {want} in {names:?}");
+    }
 }
+
+#[test]
+fn keys_seat_with_the_snug_fit_and_screws_pass_with_the_loose_one() {
+    // The default printer: 0.2 mm hole compensation, a snug fit of 0.15 and a loose one of 0.55,
+    // each on the diameter.
+    let (h, out) = built("mold", on_part(json!({})));
+    let (keys, sockets) = (radii(&h, "Part mold bottom keys sketch"), radii(&h, "Part mold top keys sketch"));
+    assert!(!keys.is_empty() && keys.len() == sockets.len(), "{keys:?} {sockets:?}");
+    assert!(keys.iter().all(|r| (r - 3.0).abs() < 1e-9), "6 mm keys: {keys:?}");
+    assert!(sockets.iter().all(|r| (r - (3.0 + (0.2 + 0.15) / 2.0)).abs() < 1e-6), "sockets {sockets:?}");
+    let holes = radii(&h, "Part mold bottom screw holes sketch");
+    assert!(!holes.is_empty());
+    assert!(holes.iter().all(|r| (r - (3.0 + 0.2 + 0.55) / 2.0).abs() < 1e-6), "M3 holes {holes:?}");
+    assert_eq!(out["keys"]["kind"], json!("cone"));
+    // A key clearance given is the fit itself, on top of the compensation.
+    let (h, _) = built("mold", on_part(json!({"key_clearance": 0.3})));
+    assert!(radii(&h, "Part mold top keys sketch").iter().all(|r| (r - (3.0 + 0.25)).abs() < 1e-6));
+    // M4 screws.
+    let (h, _) = built("mold", on_part(json!({"clamp": "m4"})));
+    assert!(radii(&h, "Part mold bottom screw holes sketch").iter().all(|r| (r - (4.0 + 0.75) / 2.0).abs() < 1e-6));
+}
+
+#[test]
+fn a_mold_in_three_or_four_pieces_splits_a_half_across_the_part() {
+    let (_, out) = built("mold", on_part(json!({"pieces": "3"})));
+    assert_eq!(out["pieces"].as_array().unwrap().len(), 3, "{}", out["pieces"]);
+    assert_eq!(out["print_faces"].as_array().unwrap().len(), 3);
+    let (_, out) = built("mold", on_part(json!({"pieces": "4", "key": "hemisphere", "layout": "print"})));
+    assert_eq!(out["pieces"].as_array().unwrap().len(), 4, "{}", out["pieces"]);
+    assert!(out["keys"]["across_the_split"].as_u64().unwrap() > 0, "{}", out["keys"]);
+}
+
+#[test]
+fn a_mold_filled_from_the_top_vents_its_high_points_and_takes_a_rim_key() {
+    let (h, out) = built("mold", on_part(json!({"fill": "top", "key": "rim", "clamp": "clamps"})));
+    assert_eq!(out["sprue"]["fill"], json!("top"));
+    assert_eq!(out["keys"]["kind"], json!("rim"));
+    // The sprue goes in through the top piece, with a vent at each high point it does not reach.
+    let openings = radii(&h, "Part mold top openings sketch");
+    assert_eq!(openings.iter().filter(|r| (*r - 5.0).abs() < 1e-9).count(), 1, "{openings:?}");
+    assert_eq!(openings.iter().filter(|r| (*r - 0.75).abs() < 1e-9).count() as u64, out["vents"]["count"].as_u64().unwrap(), "{openings:?}");
+    assert!(h.args("solid.cone").iter().any(|c| c["name"] == json!("Part mold top pour cup")));
+    // Clamped, not screwed: no screw holes.
+    assert!(!feature_names(&h).iter().any(|n| n.ends_with("screw holes")));
+}
+
+#[test]
+fn a_rigid_casting_grows_its_cavity_by_its_shrinkage() {
+    let (h, out) = built("mold", on_part(json!({"material": "smoothcast300"})));
+    let scales = h.args("solid.scale");
+    assert_eq!(scales.len(), 2, "each half's copy of the part");
+    let s = 1.0 / (1.0 - 0.01);
+    assert!(scales.iter().all(|a| (a["factor"].as_f64().or_else(|| a["scale"].as_f64()).unwrap() - s).abs() < 1e-6), "{scales:?}");
+    assert!((out["shrinkage"]["cavity_scale"].as_f64().unwrap() - s).abs() < 1e-6);
+    // Not made up: no scale.
+    let (h, _) = built("mold", on_part(json!({"material": "smoothcast300", "compensate": false})));
+    assert!(h.args("solid.scale").is_empty());
+}
+
+#[test]
+fn a_mold_refuses_what_it_cannot_make_before_it_builds() {
+    assert_eq!(refused("mold", json!({})), "part");
+    assert_eq!(refused("mold", on_part(json!({"key": "rim", "pieces": "3"}))), "key");
+    assert_eq!(refused("mold", on_part(json!({"parting": "offset", "parting_offset": 50}))), "parting_offset");
+    assert_eq!(refused("mold", on_part(json!({"pull": "face"}))), "pull_face");
+    assert_eq!(refused("mold", on_part(json!({"parting": "face"}))), "parting_face");
+    // A parting face across the part's end leaves one open piece.
+    assert_eq!(refused("mold", on_part(json!({"parting": "face", "parting_face": [{"type": "face", "body": "Part", "point": [20.0, 15.0, 20.0]}]}))), "parting_face");
+}
+
+#[test]
+fn a_mold_box_holds_silicone_round_the_master_and_says_how_much() {
+    let (h, out) = built("mold-box", on_part(json!({})));
+    assert_eq!(out["style"], json!("cut"));
+    // 13 mm of silicone round the 40 x 30 x 20 master's sides, over its top and under it.
+    assert_eq!(out["box_inside_mm"], json!([66.0, 56.0, 46.0]));
+    let silicone = out["silicone_volume_cm3"].as_f64().unwrap();
+    let boxed = 66.0 * 56.0 * 46.0 - 40.0 * 30.0 * 20.0;
+    // Less the sprue post's and pins' room, no more than a few cm³.
+    assert!(silicone < boxed / 1000.0 && silicone > boxed / 1000.0 - 5.0, "{silicone} of {}", boxed / 1000.0);
+    assert!(out["mix"].is_object(), "{}", out["mix"]);
+    assert!(!h.print_faces.is_empty());
+    // Two halves, keyed; an open-faced one with laser walls laid flat.
+    let (_, two) = built("mold-box", on_part(json!({"style": "two"})));
+    assert_eq!(two["style"], json!("two-part"));
+    let (h, one) = built("mold-box", on_part(json!({"style": "one", "walls": "laser", "wall_t": 3})));
+    assert_eq!(one["style"], json!("one-part"));
+    assert!(h.args("solid.finger_joint").len() >= 3, "{:?}", h.names());
+}
+
+#[test]
+fn a_mold_box_refuses_walls_too_thin_to_cut() {
+    assert_eq!(refused("mold-box", json!({})), "part");
+    assert_eq!(refused("mold-box", on_part(json!({"walls": "laser", "wall_t": 1.5}))), "wall_t");
+}
+
+#[test]
+fn a_ring_mold_casts_a_tire_drawn_from_its_sizes() {
+    let mut h = Fake::default();
+    let out = run(&mut h, "ring-mold", json!({"source": "numbers"})).unwrap();
+    assert_eq!(out["tire_mm"], json!({"outside": 85.0, "inside": 56.0, "width": 35.0}));
+    assert_eq!(out["split"], json!("equator"));
+    assert!(out["pieces"].as_array().unwrap().len() >= 3, "{}", out["pieces"]);
+    assert!(feature_names(&h).iter().any(|n| n.starts_with("Cast tire")), "{:?}", feature_names(&h));
+    let mut h = Fake::default();
+    let out = run(&mut h, "ring-mold", json!({"source": "numbers", "split": "3", "layout": "open"})).unwrap();
+    assert_eq!(out["split"], json!("3 sectors"));
+    assert_eq!(texts(&out["print_faces"]).len(), out["pieces"].as_array().unwrap().len());
+}
+
+#[test]
+fn a_ring_mold_refuses_a_tire_it_cannot_cast() {
+    assert_eq!(refused("ring-mold", json!({})), "part");
+    assert_eq!(refused("ring-mold", json!({"source": "numbers", "bore": 90})), "bore");
+    assert_eq!(refused("ring-mold", json!({"source": "numbers", "core": "diameter", "core_d": 90})), "core_d");
+    assert_eq!(refused("ring-mold", json!({"part": body("Part"), "core": "rim"})), "rim");
+}
+
+/// The commands a check may send: it reads, and changes nothing.
+const READS: [&str; 8] = ["body.print_faces", "component.list", "document.inspect", "inspect.classify_points", "inspect.measure", "model.faces", "model.mesh", "parameters.list"];
+
+#[test]
+fn a_check_reads_the_part_and_ranks_what_it_finds() {
+    let (h, out) = built("mold-check", on_part(json!({"material": "smoothcast300"})));
+    assert_eq!(h.features(), ["Part"], "it adds nothing");
+    assert!(h.names().iter().all(|c| READS.contains(c)), "{:?}", h.names());
+    // A rigid casting in a box with square walls: draft too small all round, an error; its flat
+    // top an air trap with no vent picked, a warning.
+    let findings = out["findings"].as_array().unwrap();
+    assert_eq!(findings[0]["severity"], json!("error"));
+    assert!(findings[0]["what"].as_str().unwrap().contains("too little draft"), "{}", findings[0]);
+    assert!(findings.iter().any(|f| f["what"].as_str().unwrap().starts_with("air trap") && f["severity"] == json!("warning")));
+    let ranks: Vec<u64> = findings.iter().map(|f| f["rank"].as_u64().unwrap()).collect();
+    assert_eq!(ranks, (1..=findings.len() as u64).collect::<Vec<_>>());
+    let order: Vec<&str> = findings.iter().map(|f| f["severity"].as_str().unwrap()).collect();
+    let mut sorted = order.clone();
+    sorted.sort_by_key(|s| ["error", "warning", "note"].iter().position(|x| x == s));
+    assert_eq!(order, sorted, "errors, then warnings, then notes");
+    assert_eq!(out["draft_analysis"]["params"], json!({"pull": [0.0, 0.0, 1.0], "angle": 1.0}));
+    // A urethane rubber needs no draft: the only finding left is the trap.
+    let (_, out) = built("mold-check", on_part(json!({})));
+    assert!(out["findings"].as_array().unwrap().iter().all(|f| !f["what"].as_str().unwrap().contains("draft")), "{}", out["findings"]);
+}
+
+#[test]
+fn a_check_of_the_pieces_finds_an_unvented_trap_and_a_thin_wall() {
+    // Two blocks round the part, as a mould's pieces; neither has a vent over the part's top. The
+    // top block stands 1 mm clear of the part's sides, under the 3 mm a printed mould needs.
+    let mut h = with_part();
+    h.add_block("Top", 0, [-1.0, -1.0, 10.0], [41.0, 31.0, 30.0]);
+    h.add_block("Bottom", 0, [-10.0, -10.0, -10.0], [50.0, 40.0, 10.0]);
+    let out = run(&mut h, "mold-check", on_part(json!({"with_pieces": true, "pieces": [{"type": "body", "name": "Top"}, {"type": "body", "name": "Bottom"}]}))).unwrap();
+    assert_eq!(h.features(), ["Part", "Top", "Bottom"], "it adds nothing");
+    assert!(h.names().iter().all(|c| READS.contains(c)), "{:?}", h.names());
+    let whats: Vec<&str> = out["findings"].as_array().unwrap().iter().map(|f| f["what"].as_str().unwrap()).collect();
+    assert!(whats.contains(&"air trap: a high point with no vent over it"), "{whats:?}");
+    assert!(whats.contains(&"the mould's wall is thinner than the least round the cavity"), "{whats:?}");
+    // Each block lies flat on a face, with nothing hanging over: no support.
+    let pieces = out["pieces_checked"].as_array().unwrap();
+    assert_eq!(pieces.len(), 2);
+    assert!(pieces.iter().all(|p| p["overhang_mm2"] == json!(0.0)), "{pieces:?}");
+    // Neither has a print face: a note each.
+    assert_eq!(whats.iter().filter(|w| w.ends_with("has no print face")).count(), 2, "{whats:?}");
+}
+
+#[test]
+fn a_check_refuses_without_a_part_or_its_pieces() {
+    assert_eq!(refused("mold-check", json!({})), "part");
+    assert_eq!(refused("mold-check", on_part(json!({"with_pieces": true}))), "pieces");
+}
+

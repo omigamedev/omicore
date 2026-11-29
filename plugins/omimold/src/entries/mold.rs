@@ -363,8 +363,8 @@ pub fn plan(a: &Asked, cavity: &Mesh, op: &Opening, ctx: &Ctx, scale_by: f64, ce
         _ => None,
     };
     let bolt_site = screw.map_or(0.0, |size| {
-        let cb = hardware::counterbore(size, Head::Iso4762).map_or(0.0, |c| c.diameter) + pr.hole_comp;
-        let nut = hardware::nut_pocket(size, Nut::Iso4032, NutEntry::Face, pr.layer).map_or(0.0, |n| n.across_corners) + pr.hole_comp;
+        let cb = hardware::compensated(hardware::counterbore(size, Head::Iso4762).map_or(0.0, |c| c.diameter), pr.hole_comp);
+        let nut = hardware::compensated(hardware::nut_pocket(size, Nut::Iso4032, NutEntry::Face, pr.layer).map_or(0.0, |n| n.across_corners), pr.hole_comp);
         cb.max(nut)
     });
     let key_site = match a.key {
@@ -507,8 +507,11 @@ pub fn plan(a: &Asked, cavity: &Mesh, op: &Opening, ctx: &Ctx, scale_by: f64, ce
             let flange = m.clamp(3.0, 8.0);
             let cb = hardware::counterbore(size, Head::Iso4762).unwrap();
             let nut = hardware::nut_pocket(size, Nut::Iso4032, NutEntry::Face, pr.layer).unwrap();
-            let head_d = cb.diameter + pr.hole_comp;
-            let af = nut.across_flats + pr.hole_comp;
+            // Their room is in omicore::hardware's sizes (a counterbore is HEAD_ROOM wider than
+            // the head, a pocket wider than the nut), so they take only the compensation, as
+            // OmiPrint draws them; the screw's hole is the loose fit's.
+            let head_d = hardware::compensated(cb.diameter, pr.hole_comp);
+            let af = hardware::compensated(nut.across_flats, pr.hole_comp);
             let up_room = top - h - flange;
             let head = (up_room >= cb.depth).then(|| (head_d, round(top - pr.snap_up(top - h - flange))));
             let down_room = h - bottom - flange;

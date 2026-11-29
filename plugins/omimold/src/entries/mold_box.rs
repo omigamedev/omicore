@@ -53,8 +53,8 @@ pub fn entry() -> Entry {
         int("keys", "Keys", 4, 3, 8).help("How many keys the two halves lock with: pits in the parting block, which the first pour fills").when(When::Is("style", "two")),
         num("zipper", "Cut depth (mm)", 3.0, 1.0, 4.0)
             .help("How deep each pass of the knife goes when you cut the block open, in mm: 3 to 4, in hills and valleys no wider than that")
-            .when(When::Is("style", "cut")),
-        choice("hold", "Master held", "sprue", &HOLDS).help("What holds the master off the floor: they become the pour channel and the vents").section("Pouring").when(When::Is("style", "cut")).link(readme::POUR),
+            .when(When::NoneOf("style", &["one", "two"])),
+        choice("hold", "Master held", "sprue", &HOLDS).help("What holds the master off the floor: they become the pour channel and the vents").section("Pouring").when(When::NoneOf("style", &["one", "two"])).link(readme::POUR),
         num("sprue", "Sprue Ø (mm)", 8.0, 4.0, 20.0).help("The pour channel's diameter, in mm: a printed post or rod the silicone forms round").when(not_one()),
         num("vent_d", "Vent pin Ø (mm)", 2.0, 1.5, 4.0).help("The vent pins' and rods' diameter, in mm: 2 prints well standing up").when(not_one()),
         choice("walls", "Walls", "printed", &WALLS).help("A printed frame and floor, or plates to cut on a laser").section("Box").link(readme::LASER),

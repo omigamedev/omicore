@@ -424,33 +424,51 @@ pub struct Sample {
     pub out: V3,
 }
 
-/// Up to `most` places spread over the part's surface.
+/// Up to `most` places spread evenly over the part's surface: the middles of the triangles each
+/// face is cut into, about as many to a face as its share of the area.
 pub fn wall_samples(m: &Mesh, wall: f64, most: usize) -> Vec<Sample> {
-    let faces: Vec<usize> = (0..m.triangles.len()).filter(|&t| m.normal(t).is_some()).collect();
-    let step = (faces.len() / most.max(1)).max(1);
-    faces
-        .iter()
-        .step_by(step)
-        .take(most)
-        .filter_map(|&t| {
-            let n = m.normal(t)?;
-            let on = m.centroid(t);
-            Some(Sample { on, normal: n, out: add(on, scale(n, wall)) })
-        })
-        .collect()
+    let area = m.area();
+    if area <= 0.0 || most == 0 {
+        return Vec::new();
+    }
+    let cell = area / most as f64;
+    let mut out = Vec::new();
+    for t in 0..m.triangles.len() {
+        let Some(n) = m.normal(t) else { continue };
+        let [a, b, c] = m.corners(t);
+        let k = ((m.triangle_area(t) / cell).sqrt().ceil() as usize).max(1);
+        let at = |u: f64, v: f64| add(a, add(scale(sub(b, a), u / k as f64), scale(sub(c, a), v / k as f64)));
+        for i in 0..k {
+            for j in 0..k - i {
+                let (i, j) = (i as f64, j as f64);
+                let mut middles = vec![at(i + 1.0 / 3.0, j + 1.0 / 3.0)];
+                if i + j + 1.0 < k as f64 {
+                    middles.push(at(i + 2.0 / 3.0, j + 2.0 / 3.0));
+                }
+                out.extend(middles.into_iter().map(|on| Sample { on, normal: n, out: add(on, scale(n, wall)) }));
+            }
+        }
+    }
+    if out.len() > most {
+        let step = out.len() as f64 / most as f64;
+        out = (0..most).map(|i| out[(i as f64 * step) as usize]).collect();
+    }
+    out
 }
 
-/// Four points round a sample's outer point, `reach` from it square to its normal: when any is in
-/// the mould, the outer point lies in a sprue, a vent or a hole, which the mould runs on past.
+/// Four points round a sample's outer point, `reach` from it square to its normal, in two
+/// opposite pairs: when both of a pair are in the mould, the outer point lies in a channel
+/// between them (a sprue, a vent, a runner or a hole), which the mould runs on past.
 pub fn beside(s: &Sample, reach: f64) -> [V3; 4] {
     let f = Frame::along(s.normal);
     [f.u, scale(f.u, -1.0), f.v, scale(f.v, -1.0)].map(|d| add(s.out, scale(d, reach)))
 }
 
-/// The samples whose outer point is in no piece (`inside` false) and none of whose four points
-/// beside it are (`near`, four to each such sample in turn): where the mould is too thin.
+/// The samples whose outer point is in no piece (`inside` false) and not in a channel (`near`,
+/// four to each such sample in turn, as [`beside`] gives them): where the mould is too thin.
 pub fn thin_places(samples: &[Sample], inside: &[bool], near: &[bool]) -> Vec<V3> {
-    samples.iter().zip(inside).filter(|(_, i)| !**i).enumerate().filter(|(k, _)| !near.get(k * 4..k * 4 + 4).is_some_and(|b| b.iter().any(|x| *x))).map(|(_, (s, _))| s.on).collect()
+    let channel = |k: usize| near.get(k * 4..k * 4 + 4).is_some_and(|b| (b[0] && b[1]) || (b[2] && b[3]));
+    samples.iter().zip(inside).filter(|(_, i)| !**i).enumerate().filter(|(k, _)| !channel(*k)).map(|(_, (s, _))| s.on).collect()
 }
 
 /// How a piece prints lying with `up` up: the area that overhangs past `limit`° from vertical,
@@ -813,7 +831,11 @@ mod tests {
     fn thin_walls_are_told_from_the_channels_through_the_mould() {
         let m = cube([0.0, 0.0, 0.0], [40.0, 30.0, 10.0]);
         let samples = wall_samples(&m, 3.0, 256);
-        assert_eq!(samples.len(), 12, "a sample on each triangle");
+        assert!(samples.len() > 100 && samples.len() <= 256, "{}", samples.len());
+        // Spread over every face, about as its area: the 40 x 30 top and bottom hold the most.
+        let on = |axis: usize, at: f64| samples.iter().filter(|s| (s.on[axis] - at).abs() < 1e-9).count();
+        let (top, end) = (on(2, 10.0), on(0, 40.0));
+        assert!(top > 0 && end > 0 && top > end, "{top} on the top, {end} on an end");
         for s in &samples {
             assert!((norm(sub(s.out, s.on)) - 3.0).abs() < 1e-9);
             for q in beside(s, 6.0) {
@@ -821,10 +843,11 @@ mod tests {
                 assert!((norm(sub(q, s.out)) - 6.0).abs() < 1e-9);
             }
         }
-        // Three samples' outer points are in no piece: the first with mould beside it (a vent),
-        // the others with none (the mould ends there).
+        // Three samples' outer points are in no piece: the first between mould on both sides (a
+        // vent), the second with mould on one side only (the other piece, past the parting), the
+        // third with none (the mould ends there).
         let inside: Vec<bool> = (0..samples.len()).map(|i| i >= 3).collect();
-        let near = [false, true, false, false, false, false, false, false, false, false, false, false];
+        let near = [false, false, true, true, true, false, false, false, false, false, false, false];
         assert_eq!(thin_places(&samples, &inside, &near), vec![samples[1].on, samples[2].on]);
     }
 
