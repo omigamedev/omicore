@@ -95,6 +95,13 @@ impl Fit {
         !matches!(p.choice("fit"), "exact" | "custom")
     }
 
+    /// Whether the part is 3D printed, so its shape must print without supports: with the
+    /// printer profile's fits, or with a custom fit for a printer of one's own. A machined part
+    /// (Exact) keeps the shapes that only print over air.
+    pub fn made_by_printing(&self) -> bool {
+        self.name != "exact"
+    }
+
     pub fn describe(&self) -> Value {
         json!({"made_by": self.name, "backlash_mm": self.backlash, "bore_clearance_mm": self.clearance, "running_clearance_mm": self.running})
     }
@@ -326,6 +333,45 @@ impl Bore {
         crate::outline::moved(&pieces, Move::at(turn, centre))
     }
 
+    /// The bore's outline about `centre` in a part split in two along a plane through the bore's
+    /// axis, each half printed lying on its cut: the cut along X, one half's print direction +Y
+    /// and the other's −Y. So no roof leans more than 45° from vertical, either way up:
+    /// - a round bore is a teardrop both ways ([`crate::kit::teardrop`]): pointed under 5 mm,
+    ///   flat-topped from 5 mm, a bridge 0.83 × its radius wide; one of 3 mm or less stays round;
+    /// - a flat stays a flat roof, a bridge, where the circle meets it within 45° of vertical;
+    ///   past that the circle runs on to it at 45°: a D's flat (+Y) and a double D's;
+    /// - a keyway (+Y) keeps its slot, the circle's shoulders beside it rising to it at 45°;
+    /// - a hexagon already lies with a flat on top, and a square is turned 45°, a diamond.
+    ///
+    /// The flats and the keyway face +Y, as [`Bore::outline`] draws them unturned. Nothing when
+    /// there is no bore.
+    pub fn lying_outline(&self, centre: P) -> Outline {
+        if !self.is_some() {
+            return Vec::new();
+        }
+        let r = self.drawn() / 2.0;
+        if self.drawn() <= LYING_ROUND {
+            return self.outline(centre, 0.0);
+        }
+        // A round roof's height: a point under 5 mm, flat-topped from 5 mm.
+        let round = Roof::Up(if self.drawn() < LYING_POINTED { std::f64::consts::SQRT_2 * r } else { r });
+        let pieces = match self.shape {
+            Shape::Round => lying_round(r, round, round),
+            Shape::D => lying_round(r, Roof::Up((self.flat_drawn() - self.drawn() / 2.0).min(r * 0.999)), round),
+            Shape::DoubleD => {
+                let flat = Roof::Up((self.flat_drawn() / 2.0).min(r * 0.999));
+                lying_round(r, flat, flat)
+            }
+            Shape::Keyway => {
+                let (b, t) = self.key();
+                lying_round(r, Roof::Slot { half: (b + self.clearance) / 2.0, top: r + t + self.clearance / 2.0 }, round)
+            }
+            Shape::Hex => return self.outline(centre, 0.0),
+            Shape::Square => return self.outline(centre, PI / 4.0),
+        };
+        crate::outline::moved(&pieces, Move::at(0.0, centre))
+    }
+
     pub fn describe(&self) -> Value {
         if !self.is_some() {
             return Value::Null;
@@ -350,6 +396,58 @@ impl Bore {
         }
         out
     }
+}
+
+/// A bore lying flat of this drawn size or less prints round (the plan, section 5.1).
+const LYING_ROUND: f64 = 3.0;
+/// A teardrop under this drawn size is pointed; one of it or more is flat-topped
+/// ([`crate::kit::Tip`]).
+const LYING_POINTED: f64 = 5.0;
+
+/// What closes a lying bore's circle on one side, as if that side were on top (+Y).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Roof {
+    /// A flat this high, or a point at √2 r: the circle runs on to it at 45° from where it would
+    /// lean further, or meets it within 45° of vertical.
+    Up(f64),
+    /// A keyway's slot, `half` wide each side of the axis, its top this high.
+    Slot { half: f64, top: f64 },
+}
+
+/// Where the circle of radius `r` stops below `roof`, as an angle from +X up to at most 45°, and
+/// the run over the top from there to its mirror image, right to left.
+fn roof_run(r: f64, roof: Roof) -> (f64, Vec<P>) {
+    let corner = std::f64::consts::FRAC_PI_4;
+    // Where a 45° side from the circle's 45° point reaches height `h`: x = √2 r − h.
+    let across = |h: f64| std::f64::consts::SQRT_2 * r - h;
+    match roof {
+        Roof::Up(h) if h <= r * corner.sin() => {
+            let a = (h / r).asin();
+            (a, vec![polar(r, a), polar(r, PI - a)])
+        }
+        Roof::Up(h) if across(h) < 1e-9 => (corner, vec![polar(r, corner), [0.0, h], polar(r, PI - corner)]),
+        Roof::Up(h) => (corner, vec![polar(r, corner), [across(h), h], [-across(h), h], polar(r, PI - corner)]),
+        Roof::Slot { half, top } if half >= r * corner.cos() => {
+            let a = (half / r).acos();
+            (a, vec![polar(r, a), [half, top], [-half, top], polar(r, PI - a)])
+        }
+        Roof::Slot { half, top } if across(half) <= top => {
+            (corner, vec![polar(r, corner), [half, across(half)], [half, top], [-half, top], [-half, across(half)], polar(r, PI - corner)])
+        }
+        Roof::Slot { top, .. } => roof_run(r, Roof::Up(top)),
+    }
+}
+
+/// A circle of radius `r` about the origin closed by `top` on +Y and `bottom` on −Y: the two
+/// arcs at its sides, each within 45° of vertical, and the runs over its top and under its bottom.
+fn lying_round(r: f64, top: Roof, bottom: Roof) -> Outline {
+    let (a_top, over) = roof_run(r, top);
+    let (a_bottom, under) = roof_run(r, bottom);
+    // The run under the bottom, mirrored from the top, left to right: its ends exactly the arcs'.
+    let mut under: Vec<P> = under.iter().rev().map(|p| [p[0], -p[1]]).collect();
+    let last = under.len() - 1;
+    (under[0], under[last]) = (polar(r, PI + a_bottom), polar(r, -a_bottom));
+    vec![arc(r, -a_bottom, a_top), Piece::Line(over), arc(r, PI - a_top, PI + a_bottom), Piece::Line(under)]
 }
 
 /// A boss on a gear's face, round the bore, for a set screw or simply more grip on the shaft.
@@ -451,6 +549,68 @@ mod tests {
     }
 
     #[test]
+    fn a_bore_lying_down_has_no_roof_past_45_degrees_either_way_up() {
+        use crate::outline::clearance;
+        let shapes = [
+            bore(Shape::Round, 5.0),
+            bore(Shape::Round, 4.0),
+            bore(Shape::Round, 12.0),
+            Bore { flat: 4.5, ..bore(Shape::D, 5.0) },
+            Bore { flat: 4.0, ..bore(Shape::D, 8.0) },
+            bore(Shape::DoubleD, 5.0),
+            Bore { flat: 4.6, ..bore(Shape::DoubleD, 5.0) },
+            bore(Shape::Keyway, 8.0),
+            bore(Shape::Keyway, 20.0),
+            bore(Shape::Hex, 5.0),
+            bore(Shape::Square, 5.0),
+        ];
+        for b in shapes.map(|b| Bore { clearance: 0.35, ..b }) {
+            let lying = b.lying_outline([0.0, 0.0]);
+            let pts = &loops(&lying, 0.01)[..];
+            assert_eq!(pts.len(), 1, "{b:?}: one closed loop");
+            let pts = &pts[0];
+            // The shaft goes in: the bore as drawn lies within it (a square turned 45°).
+            let turn = if b.shape == Shape::Square { PI / 4.0 } else { 0.0 };
+            for q in b.outline([0.0, 0.0], turn).iter().flat_map(|p| p.sample(0.01)) {
+                assert!(clearance(&lying, q) > -1e-6, "{b:?}: {q:?} lies outside");
+            }
+            // Each side of the loop either leans 45° from vertical or less, or is the flat at the
+            // very top or bottom: a bridge.
+            let (top, bottom) = pts.iter().fold((f64::MIN, f64::MAX), |(t, l), p| (t.max(p[1]), l.min(p[1])));
+            for k in 0..pts.len() {
+                let (p, q) = (pts[k], pts[(k + 1) % pts.len()]);
+                let (dx, dy) = ((q[0] - p[0]).abs(), (q[1] - p[1]).abs());
+                let flat = dy < 1e-9 && ((p[1] - top).abs() < 1e-9 || (p[1] - bottom).abs() < 1e-9);
+                assert!(flat || dx <= dy * (1.0 + 1e-6) + 1e-9, "{b:?}: {p:?} to {q:?} leans {:.2} degrees", dx.atan2(dy).to_degrees());
+            }
+        }
+        // A round bore of 5 mm and more is flat-topped, its flat 0.83 × its radius wide; under
+        // 5 mm it comes to a point √2 × its radius up; 3 mm or less stays round.
+        let lying = |b: Bore| b.lying_outline([0.0, 0.0]);
+        let top = |o: &Outline| o.iter().flat_map(|p| p.sample(0.01)).map(|p| p[1]).fold(f64::MIN, f64::max);
+        let r = 5.35 / 2.0;
+        let five = lying(Bore { clearance: 0.35, ..bore(Shape::Round, 5.0) });
+        assert!((top(&five) - r).abs() < 1e-9);
+        let flat: Vec<P> = five.iter().flat_map(|p| p.sample(0.01)).filter(|p| (p[1] - r).abs() < 1e-9).collect();
+        let width = flat.iter().map(|p| p[0]).fold(f64::MIN, f64::max) - flat.iter().map(|p| p[0]).fold(f64::MAX, f64::min);
+        assert!((width - crate::kit::teardrop_flat(r)).abs() < 1e-9, "{width}");
+        let four = lying(Bore { clearance: 0.35, ..bore(Shape::Round, 4.0) });
+        assert!((top(&four) - std::f64::consts::SQRT_2 * 4.35 / 2.0).abs() < 1e-9);
+        assert_eq!(lying(Bore { clearance: 0.35, ..bore(Shape::Round, 2.5) }), vec![Piece::Circle { c: [0.0, 0.0], r: 2.85 / 2.0 }]);
+        // A D keeps its flat on top, wider where the circle met it past 45°, and its round side
+        // flat-topped too, 5.35 mm across; a 4 mm D's comes to a point.
+        let d = lying(Bore { clearance: 0.35, flat: 4.5, ..bore(Shape::D, 5.0) });
+        let bottom = |o: &Outline| o.iter().flat_map(|p| p.sample(0.01)).map(|p| p[1]).fold(f64::MAX, f64::min);
+        assert!((top(&d) - (4.85 - r)).abs() < 1e-9 && (bottom(&d) + r).abs() < 1e-9);
+        let small = lying(Bore { clearance: 0.35, flat: 3.5, ..bore(Shape::D, 4.0) });
+        assert!((bottom(&small) + std::f64::consts::SQRT_2 * 4.35 / 2.0).abs() < 1e-9);
+        // Placed about a centre, and nothing without a bore.
+        let moved = Bore { clearance: 0.35, ..bore(Shape::Round, 5.0) }.lying_outline([10.0, 0.0]);
+        assert!((reach(&moved) - (10.0 + r)).abs() < 1e-6);
+        assert!(Bore::NONE.lying_outline([0.0, 0.0]).is_empty());
+    }
+
+    #[test]
     fn a_bore_must_leave_a_wall_and_a_flat_must_be_on_the_shaft() {
         assert!(bore(Shape::Round, 8.0).check(&BORE, 10.0).is_ok());
         assert!(matches!(bore(Shape::Round, 18.0).check(&BORE, 10.0), Err(Failure::Input("bore", _))));
@@ -493,5 +653,8 @@ mod tests {
         let printed = |values: Value| Fit::printed(&Params::check(&e, &values).unwrap());
         assert!(printed(json!({})) && printed(json!({"fit": "print"})));
         assert!(!printed(json!({"fit": "exact"})) && !printed(json!({"fit": "custom"})));
+        // A custom fit is a printer's of one's own: its part prints as a printed one does.
+        let made = |values: Value| fit(values, &Printer::default()).made_by_printing();
+        assert!(made(json!({})) && made(json!({"fit": "custom"})) && !made(json!({"fit": "exact"})));
     }
 }

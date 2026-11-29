@@ -95,6 +95,11 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if notch == "side" && inner[0] < NOTCH + 8.0 {
         return Err(Failure::Input("lead_notch", format!("a side notch needs a pack {} mm long or more", mm(NOTCH + 8.0))));
     }
+    // An end notch leaves a wall's thickness of end wall either side of it, so the wall keeps its
+    // corners and the pack's end bears on them. // proposal: the wall's thickness
+    if notch == "end" && inner[1] < NOTCH + 2.0 * wall {
+        return Err(Failure::Input("lead_notch", format!("an end notch, {} mm wide, needs a pack {} mm wide or more: choose the side notch or none", mm(NOTCH), mm(round(NOTCH + 2.0 * wall)))));
+    }
     // As many straps as asked for and fit along the pack, each with 4 mm beside it.
     let asked = p.int("straps");
     let strap = p.num("strap_width");

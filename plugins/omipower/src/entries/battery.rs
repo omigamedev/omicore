@@ -1,6 +1,7 @@
 //! Battery holders (plan, section 6.2, `battery`). Cylindrical cells lie along X in cradles whose
 //! walls wrap over them, side by side or end to end, with a metal contact at each end of each row:
-//! a plate in a slot 0.1 mm wider than the metal where the cell's + end is, and at its − end a
+//! a plate in a slot 0.1 mm wider than the metal where the cell's + end is, flush with the face the
+//! cell bears on when the cell pushes it home, and at its − end a
 //! compliant contact that takes up the cells' length spread: a spring printed with the holder (a
 //! zig-zag flexure pushing a plate), a bought coil spring on its plate, or a bought leaf contact.
 //! Side-by-side cells in series alternate, and a bridging contact joins every other end. 9V blocks
@@ -245,7 +246,9 @@ struct Holder {
     flex: Option<Flex>,
     exit: Exit,
     cover: Cover,
+    /// The straps' width, and how many go round the holder.
     strap: f64,
+    straps: u32,
     grid: Option<(Grid, f64)>,
     grid_name: &'static str,
     /// The body's outside, and the base plate under it (when it has flanges).
@@ -284,6 +287,9 @@ impl Holder {
         if h < 3.0 {
             return Err(Failure::Input("plate_height", "must be 3 mm or more, or 0 to make it square".into()));
         }
+        // The plates' slots: the metal and 0.1, and the hole compensation more. Each slot's back
+        // lies the metal's thickness behind the face the cells bear on, the end wall's or a printed
+        // spring's pusher's, so a plate the cell pushes home is flush with it ([`Holder::slot_at`]).
         let slot = t + 0.1 + printer.hole_comp;
         // The outer rows' slots keep two lines of side wall.
         if (w + 0.2) / 2.0 > r + wall - printer.min_wall() + 1e-9 {
@@ -353,13 +359,23 @@ impl Holder {
             }
             _ => None,
         };
-        // How long the compliant contact is with the longest cells in: from the plate's face, or
-        // from the end wall's face for a flexure.
+        // A plate on a printed spring stands in a slot in its pusher, as wide as the cradle less the
+        // gap round it, which keeps two lines of wall either side of the plate.
+        if flex.is_some() && (w + 0.2) / 2.0 > r - printer.gap - printer.min_wall() + 1e-9 {
+            return Err(Failure::Input(
+                "plate_width",
+                format!("is {} mm: its slot in the printed spring's pusher, {} mm wide, would leave it less than two printed lines ({} mm) of wall either side", mm(w), mm(round(2.0 * (r - printer.gap))), mm(round(printer.min_wall()))),
+            ));
+        }
+        // How long the compliant contact is with the longest cells in: from its plate's face, or
+        // for a flexure, its pusher's face, which its plate is flush with, from the end wall's.
         let stand = match (contact, flex) {
             (Contact::Spring { free, .. }, _) | (Contact::Leaf { free, .. }, _) => free,
             (_, Some(f)) => f.free,
             _ => 0.0,
         };
+        // Between the plates' faces, flush with the end walls' (or the pushers'): the longest cells
+        // and the contact pressed by them.
         let length = f64::from(in_line) * cell.length + stand - travel.pressed.1;
         let end = slot + wall.max(1.6);
         let open_top = (zc + r * lips.to_radians().sin() + 1.2).max(zc + h / 2.0 + 1.0);
@@ -392,6 +408,7 @@ impl Holder {
         let grid_name = if p.choice("grid") == "toy" { "toy" } else { "omi" };
         let grid = Grid::of(p.choice("grid"), s.scale).map(|g| (g, g.drawn(printer.hole_comp)));
         let strap = p.num("strap_width");
+        let straps = if cover == Cover::Strap { strap_count(outside[0], strap)? } else { 0 };
         let mut holder = Holder {
             cell,
             series,
@@ -416,12 +433,13 @@ impl Holder {
             exit,
             cover,
             strap,
+            straps,
             grid,
             grid_name,
             outside,
             base: None,
         };
-        holder.base = base_plate(holder.outside, holder.grid, cover == Cover::Strap, strap);
+        holder.base = base_plate(holder.outside, holder.grid, straps, strap);
         Ok(holder)
     }
 
@@ -447,6 +465,16 @@ impl Holder {
     /// Whether row `i`'s − end at `end` has a printed flexure.
     fn flexure_at(&self, i: usize, end: End) -> bool {
         self.flex.is_some() && !self.plus_at(i, end)
+    }
+
+    /// Where a plate's slot lies along X at a face the cells bear on, at `face`, going into it
+    /// along `into` (−1 at −X, 1 at +X): its back the metal's thickness behind the face, so a plate
+    /// the cell pushes home stands flush with it, and its room, 0.1 and the hole compensation, in
+    /// front of it, where the cell is. The slot's sides hold the plate's edges through all its
+    /// thickness.
+    fn slot_at(&self, face: f64, into: f64) -> (f64, f64) {
+        let t = self.plate[2];
+        (face - into * (self.slot - t), face + into * t)
     }
 
     fn build(&self, host: &mut dyn Host, printer: &Printer) -> Result<Value, Failure> {
@@ -518,7 +546,8 @@ impl Holder {
         terminals
             .map(|g| {
                 let into = if g.end == End::A { -1.0 } else { 1.0 };
-                centred([self.face(g.end) + into * self.slot / 2.0, self.row_y(g.rows.0)], [self.slot + 0.4, 3.2])
+                // Under the plate, flush with the end wall's face ([`Holder::slot_at`]).
+                centred([self.face(g.end) + into * self.plate[2] / 2.0, self.row_y(g.rows.0)], [self.slot + 0.4, 3.2])
             })
             .collect()
     }
@@ -554,8 +583,8 @@ impl Holder {
         }
         // The contact plates' slots, from the plates' foot up through the top.
         let foot = self.zc - self.plate[1] / 2.0;
-        extrude(run, name, "contact slots", Plane::Across(foot), &self.slots(printer), 0.0, self.top + 1.0 - foot, Op::Cut)?;
-        self.exits(run, name)?;
+        extrude(run, name, "contact slots", Plane::Across(foot), &self.slots(), 0.0, self.top + 1.0 - foot, Op::Cut)?;
+        self.exits(run, name, printer)?;
         if let Some(lid) = &self.lid {
             lid.cut(run, name, self.top)?;
         }
@@ -563,9 +592,9 @@ impl Holder {
         finish_part(run, name, &[[0.0, -half_y, 0.0]], face, printer, preview)
     }
 
-    /// The slots of every contact plate seen from above: in the end walls, and in the flexures'
-    /// pushers. A contact across several rows has one slot across them.
-    fn slots(&self, printer: &Printer) -> Vec<Piece> {
+    /// The slots of every contact plate seen from above ([`Holder::slot_at`]): in the end walls,
+    /// and in the flexures' pushers. A contact across several rows has one slot across them.
+    fn slots(&self) -> Vec<Piece> {
         let half = (self.plate[0] + 0.2) / 2.0;
         let mut out = Vec::new();
         for g in groups(self.series, self.parallel, self.inline) {
@@ -574,20 +603,21 @@ impl Holder {
             // The rows the plate reaches in the wall: all of them but the flexures'.
             let fixed: Vec<usize> = (g.rows.0..=g.rows.1).filter(|&i| !self.flexure_at(i, g.end)).collect();
             if let (Some(&first), Some(&last)) = (fixed.first(), fixed.last()) {
-                out.push(rect([face - into * 0.05, self.row_y(first) - half], [face + into * self.slot, self.row_y(last) + half]));
+                let (front, back) = self.slot_at(face, into);
+                out.push(rect([front, self.row_y(first) - half], [back, self.row_y(last) + half]));
             }
             for i in (g.rows.0..=g.rows.1).filter(|&i| self.flexure_at(i, g.end)) {
                 let f = self.flex.unwrap();
-                let pusher = face - into * f.free;
-                let w = half.min(self.r - printer.gap - 0.01);
-                out.push(rect([pusher - into * 0.1, self.row_y(i) - w], [pusher + into * self.slot, self.row_y(i) + w]));
+                // As wide as the plate's slot in the wall: plan() made sure the pusher holds it.
+                let (front, back) = self.slot_at(face - into * f.free, into);
+                out.push(rect([front, self.row_y(i) - half], [back, self.row_y(i) + half]));
             }
         }
         out
     }
 
     /// The holes the pack's wires leave by, at its two end contacts.
-    fn exits(&self, run: &mut Run, name: &str) -> Result<(), Failure> {
+    fn exits(&self, run: &mut Run, name: &str, printer: &Printer) -> Result<(), Failure> {
         let rw: f64 = (2.0 + 0.2) / 2.0;
         let z = self.zc - self.plate[1] / 2.0 + rw.max(1.5) + 0.3;
         let ox = self.outside[0] / 2.0;
@@ -599,10 +629,12 @@ impl Holder {
                     if holes.is_empty() {
                         continue;
                     }
-                    let face = self.face(end);
+                    // From outside to the back of the plate's slot, the metal's thickness behind the
+                    // end wall's face.
+                    let (face, t) = (self.face(end), self.plate[2]);
                     let (from, to) = match end {
-                        End::A => (-ox - 0.5, face - self.slot + 0.05),
-                        End::B => (face + self.slot - 0.05, ox + 0.5),
+                        End::A => (-ox - 0.5, face - t + 0.05),
+                        End::B => (face + t - 0.05, ox + 0.5),
                     };
                     // A flexure's end wall has no slot: the hole reaches its cavity.
                     let (from, to) = match end {
@@ -620,7 +652,12 @@ impl Holder {
                     let row = if low { 0 } else { self.rows - 1 };
                     let face = self.face(g.end);
                     let into = if g.end == End::A { -1.0 } else { 1.0 };
-                    let x = if self.flexure_at(row, g.end) { face - into * self.flex.unwrap().free / 2.0 } else { face + into * self.slot / 2.0 };
+                    // Beside the plate: in the wall, or in front of a printed spring's pusher, past
+                    // its cavity, so the hole leaves the spring whole.
+                    let x = match self.flex {
+                        Some(f) if self.flexure_at(row, g.end) => face - into * (f.free + printer.gap + rw),
+                        _ => face + into * self.plate[2] / 2.0,
+                    };
                     let hole = teardrop([x, z], rw, 0.0);
                     let y = self.row_y(row);
                     let (plane, depth) = if low { (xz(y), y + oy + 0.5) } else { (xz(oy + 0.5), oy + 0.5 - y) };
@@ -667,7 +704,7 @@ impl Holder {
         }
         hardware.push("2 × wire to the pack's + and − contacts".into());
         if self.cover == Cover::Strap {
-            hardware.push(format!("1 × hook-and-loop strap {} mm wide round the holder and its cells", mm(self.strap)));
+            hardware.push(format!("{} × hook-and-loop strap {} mm wide round the holder and its cells", self.straps, mm(self.strap)));
         }
         let tr = &self.travel;
         let mut out = json!({
@@ -707,7 +744,9 @@ impl Holder {
         if let Some(base) = &self.base {
             out["base"] = base.describe();
         }
-        let mut notes = Vec::new();
+        // A plate stands flush with the face its cell bears on, within the cell's end: a lip in
+        // front of it would take the cell's end instead.
+        let mut notes = vec!["a drop of glue on each plate's back keeps it in its slot with the cells out: it stands flush with the face its cell bears on, where no lip can hold it".to_string()];
         if self.cell.chemistry == Chemistry::LithiumIon {
             notes.push("spring holders suit about 2 to 3 A a cell: above that the springs heat up and soften, so weld the cells into a pack with a BMS".to_string());
         }
@@ -786,10 +825,21 @@ fn base_thickness(top: f64) -> f64 {
     3.0_f64.min(top)
 }
 
+/// How many straps go round a body `length` long, `width` wide each: two along one longer than
+/// 90 mm, one along a shorter one, and no more than fit with 4 mm beside each, as a tray's do, so
+/// their slots stay within the body's length and apart. Refused when not one fits.
+fn strap_count(length: f64, width: f64) -> Result<u32, Failure> {
+    let fit = (length / (width + 4.0)).floor() as u32;
+    if fit == 0 {
+        return Err(Failure::Input("strap_width", format!("is {} mm: no strap that wide fits along the holder, {} mm long, with 4 mm beside it", mm(width), mm(round(length)))));
+    }
+    Ok(if length > 90.0 { 2 } else { 1 }.min(fit))
+}
+
 /// The base plate under a body `outside` long and wide: flanges at its ends with the grid's holes,
-/// and at its sides with slots for a strap. None when it has neither.
-fn base_plate(outside: [f64; 2], grid: Option<(Grid, f64)>, strap: bool, strap_width: f64) -> Option<Base> {
-    if grid.is_none() && !strap {
+/// and at its sides with slots for `straps` straps ([`strap_count`]). None when it has neither.
+fn base_plate(outside: [f64; 2], grid: Option<(Grid, f64)>, straps: u32, strap_width: f64) -> Option<Base> {
+    if grid.is_none() && straps == 0 {
         return None;
     }
     let mut base = Base { half: [outside[0] / 2.0, outside[1] / 2.0], corner: 3.0, ..Base::default() };
@@ -799,9 +849,8 @@ fn base_plate(outside: [f64; 2], grid: Option<(Grid, f64)>, strap: bool, strap_w
         base.hole = hole;
         base.half[0] = reach;
     }
-    if strap {
-        let count = if outside[0] > 90.0 { 2 } else { 1 };
-        let (slots, reach) = strap_slots(&strap_places(outside[0], count), outside[1] / 2.0, strap_width);
+    if straps > 0 {
+        let (slots, reach) = strap_slots(&strap_places(outside[0], straps), outside[1] / 2.0, strap_width);
         base.slots = slots;
         base.half[1] = reach;
     }
@@ -834,7 +883,9 @@ fn nine_volt(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Resul
         _ => (floor + 0.65 * pd, None),
     };
     let grid = Grid::of(p.choice("grid"), s.scale).map(|g| (g, g.drawn(printer.hole_comp)));
-    let base = base_plate(outside, grid, cover == Cover::Strap, p.num("strap_width"));
+    let strap = p.num("strap_width");
+    let straps = if cover == Cover::Strap { strap_count(outside[0], strap)? } else { 0 };
+    let base = base_plate(outside, grid, straps, strap);
     let what = format!("{rows}x9V");
     let stem = format!("Battery holder {what}");
     let lid_stem = format!("Battery lid {what}");
@@ -894,9 +945,26 @@ fn nine_volt(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Resul
     Ok(out)
 }
 
+/// How far a coin holder's lips reach in over each edge of its spring strip. // proposal
+const STRIP_LIP: f64 = 1.5;
+
+/// A coin holder's strip slot about `y` seen along X (u along Y, v up): `width` wide and `slot`
+/// tall from `ends`, and over it two lips with 45° undersides reaching `lip` in over the strip's
+/// edges, the channel between them rising through the top at `top`; or, when the lips would leave
+/// no channel, a 45° roof meeting `width` / 2 over the slot. Either holds the strip's ends down
+/// against its bow, and prints without support: a flat roof would bridge the strip's width.
+fn strip_slot(y: f64, width: f64, ends: f64, slot: f64, lip: f64, top: f64) -> Piece {
+    let (a, z) = (width / 2.0, ends + slot);
+    if lip >= a - 1e-9 {
+        return polygon(&[[y - a, ends], [y + a, ends], [y + a, z], [y, z + a], [y - a, z]]);
+    }
+    polygon(&[[y - a, ends], [y + a, ends], [y + a, z], [y + a - lip, z + lip], [y + a - lip, top], [y - a + lip, top], [y - a + lip, z + lip], [y - a, z]])
+}
+
 /// A holder of coin cells: `parallel` round pockets in a row, each a stack of `series` cells on a
-/// contact plate, under a strip whose ends sit in slots through the rim and whose bow presses the
-/// stack (the leaf's height and travel). A hole under each stack pushes it out.
+/// contact plate, under a strip whose bow presses the stack (the leaf's height and travel) and whose
+/// ends sit in slots through the rim, under 45° lips ([`strip_slot`]). A hole under each stack
+/// pushes it out.
 fn coin(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Result<Value, Failure> {
     let printer = &s.printer;
     let (series, parallel) = (p.int("series"), p.int("parallel"));
@@ -916,16 +984,20 @@ fn coin(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Result<Val
         return Err(Failure::Input("plate_width", format!("is {} mm: the strip is wider than the pocket, {} mm across", mm(w), mm(round(2.0 * r)))));
     }
     let slot = t + 0.1 + printer.hole_comp;
-    // The strip's ends rest where its bow, pushed up by the tallest stack, meets the stack's top.
+    // The strip's ends rest where its bow, pushed up by the tallest stack, meets the stack's top,
+    // under lips over its edges whose tips keep 0.8 of rim above them, or a 45° roof when the
+    // lips would leave the channel between them less than a printed line either side.
     let stack = floor + t + f64::from(series) * cell.length;
     let ends = stack + free - check.pressed.1;
-    let top = ends + slot + 0.8;
+    let strip_w = w + 0.2;
+    let lip = if strip_w / 2.0 - STRIP_LIP < printer.min_feature() { strip_w / 2.0 } else { STRIP_LIP };
+    let top = ends + slot + lip + 0.8;
     let pitch = 2.0 * r + wall;
     let rows = parallel as usize;
     let ys: Vec<f64> = (0..rows).map(|i| (i as f64 - (rows as f64 - 1.0) / 2.0) * pitch).collect();
     let outside = [2.0 * r + 2.0 * wall, rows as f64 * pitch + wall];
     let grid = Grid::of(p.choice("grid"), s.scale).map(|g| (g, g.drawn(printer.hole_comp)));
-    let base = base_plate(outside, grid, false, 0.0);
+    let base = base_plate(outside, grid, 0, 0.0);
     let what = if parallel > 1 { format!("{series}S{parallel}P CR2032") } else { format!("{series}xCR2032") };
     let stem = format!("Battery holder {what}");
     let [ox, oy] = outside;
@@ -945,9 +1017,10 @@ fn coin(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Result<Val
     }
     let pockets: Vec<Piece> = ys.iter().map(|&y| circle([0.0, y], r)).collect();
     extrude(&mut run, &name, "pockets", Plane::Across(floor), &pockets, 0.0, top + 1.0 - floor, Op::Cut)?;
-    // The strip's slots through the rim at ±X, and the holes under each stack.
-    let strips: Vec<Piece> = ys.iter().flat_map(|&y| [rect([r - 0.5, y - (w + 0.2) / 2.0], [ox / 2.0 + 0.5, y + (w + 0.2) / 2.0]), rect([-ox / 2.0 - 0.5, y - (w + 0.2) / 2.0], [-r + 0.5, y + (w + 0.2) / 2.0])]).collect();
-    extrude(&mut run, &name, "strip slots", Plane::Across(ends), &strips, 0.0, top + 1.0 - ends, Op::Cut)?;
+    // The strip's slots along X, across the pocket and through the rim either side, so the strip
+    // passes from the pocket into the rim at its whole width; and the holes under each stack.
+    let strips: Vec<Piece> = ys.iter().map(|&y| strip_slot(y, strip_w, ends, slot, lip, top + 1.0)).collect();
+    extrude(&mut run, &name, "strip slots", yz(), &strips, -ox / 2.0 - 0.5, ox + 1.0, Op::Cut)?;
     extrude(&mut run, &name, "push holes", Plane::Across(-0.5), &under, 0.0, floor + 1.0, Op::Cut)?;
     let half_y = base.as_ref().map_or(oy / 2.0, |b| b.half[1]);
     finish_part(&mut run, &name, &[[0.0, -half_y, 0.0]], face, printer, preview)?;
@@ -959,7 +1032,7 @@ fn coin(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Result<Val
         "parallel": parallel,
         "volts": round(f64::from(series) * cell.volts),
         "spring_check": {"cells_in_line": series, "spread_mm": round(check.spread), "preload_mm": PRELOAD, "needed_mm": round(check.needed), "travel_mm": round(check.travel), "slack_mm": round(check.slack), "pressed_mm": [round(check.pressed.0), round(check.pressed.1)]},
-        "pocket": {"diameter_mm": round(2.0 * r), "strip_ends_mm": round(ends), "slot_mm": round(slot)},
+        "pocket": {"diameter_mm": round(2.0 * r), "strip_ends_mm": round(ends), "slot_mm": round(slot), "strip_lips_mm": round(lip)},
         "size_mm": [round(ox), round(oy), round(top)],
         "hardware": [format!("{rows} × contact plate {} wide × {} under each stack, its tab down through the floor", mm(w), mm(t)), format!("{rows} × spring strip {} wide × {}, about {} mm long, bowed {} mm down in its middle", mm(w), mm(t), mm((ox + 4.0).round()), mm(free))],
         "print": {"face": "the base, open side up", "material": printer.material},

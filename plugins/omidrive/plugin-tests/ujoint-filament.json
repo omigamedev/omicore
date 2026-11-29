@@ -1,0 +1,66 @@
+{
+  "entry": "ujoint",
+  "description": "Holes for 1.75 mm filament pins: the flat it lies on passes two lines of wall under the lower ears' holes",
+  "params": {
+    "pins": "filament"
+  },
+  "expect": {
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 6699.442
+      },
+      "bodies": [
+        {
+          "name": "U-joint yoke A 19.5",
+          "volume_mm3": 3226.163,
+          "bbox": {
+            "min": [
+              -9.75,
+              -6.8539,
+              0.0
+            ],
+            "max": [
+              9.75,
+              9.75,
+              25.7
+            ]
+          }
+        },
+        {
+          "name": "U-joint cross 19.5",
+          "volume_mm3": 247.1166,
+          "bbox": {
+            "min": [
+              -7.3539,
+              -6.8539,
+              18.55
+            ],
+            "max": [
+              7.3539,
+              7.3539,
+              22.45
+            ]
+          }
+        },
+        {
+          "name": "U-joint yoke B 19.5",
+          "volume_mm3": 3226.163,
+          "bbox": {
+            "min": [
+              -9.75,
+              -6.8539,
+              15.3
+            ],
+            "max": [
+              9.75,
+              9.75,
+              41.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

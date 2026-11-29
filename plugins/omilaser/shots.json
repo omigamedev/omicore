@@ -15,7 +15,7 @@
         {"entry": "laser", "params": {"mode": "pieces"}}
       ],
       "colours": {"*": "yellow"},
-      "camera": {"yaw": -12, "pitch": 62, "fov": 20, "fill": 0.92}
+      "camera": {"yaw": -18, "pitch": 52, "fov": 20, "fill": 0.9}
     },
     {
       "name": "deck",

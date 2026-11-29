@@ -1,0 +1,82 @@
+{
+  "entry": "mold",
+  "description": "A rim round the driver's cavity for a key, filled from the bottom, held by spring clamps: the rim's ridge runs across the sprue's mouth, and the sprue is cut through it",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Driver"
+      }
+    ],
+    "key": "rim",
+    "clamp": "clamps"
+  },
+  "design": "driver.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Driver mold top",
+          "Driver mold bottom"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 145922.8
+      },
+      "bodies": [
+        {
+          "name": "Driver",
+          "volume_mm3": 8248.815,
+          "bbox": {
+            "min": [
+              -14.0,
+              -14.0,
+              0.0
+            ],
+            "max": [
+              14.0,
+              14.0,
+              30.0
+            ]
+          }
+        },
+        {
+          "name": "Driver mold top",
+          "volume_mm3": 77686.99,
+          "bbox": {
+            "min": [
+              0.085,
+              -27.9919,
+              -14.0
+            ],
+            "max": [
+              26.0081,
+              27.9919,
+              44.0
+            ]
+          }
+        },
+        {
+          "name": "Driver mold bottom",
+          "volume_mm3": 59987.02,
+          "bbox": {
+            "min": [
+              -19.9919,
+              -27.9919,
+              -14.0
+            ],
+            "max": [
+              0.995,
+              27.9919,
+              44.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

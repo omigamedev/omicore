@@ -14,7 +14,7 @@
 //! - **Engraving grid**: squares engraved at 20 to 100 % power and half to twice the profile's
 //!   speed, each with its own settings.
 
-use crate::entries::{round, row, Ctx};
+use crate::entries::{round, rows, Ctx};
 use omicore::laser::font::Align;
 use omicore::laser::panel::{region, segments, Rect};
 use omicore::laser::{self as lz, Drawing, Setting, Sheet};
@@ -156,6 +156,9 @@ pub fn fit_tabs(finger: f64) -> Drawing {
 /// The bearing outside diameters the hole gauge seats: MR63, 683, MR85, 623 and 624.
 pub const BEARING_SEATS: [f64; 5] = [6.0, 7.0, 8.0, 10.0, 13.0];
 
+/// The widest row the test pieces are laid in, mm: a set fits a diode laser's bed of 400 mm or so.
+pub const BED_ROW: f64 = 320.0;
+
 /// The hole gauge: rows of holes, each labelled, 104 × 90.
 pub fn hole_gauge() -> Drawing {
     let (w, h) = (104.0, 90.0);
@@ -277,7 +280,8 @@ pub fn build(host: &mut dyn Host, ctx: &Ctx, which: &Which, play: f64) -> Result
     let mut run = Run::start_in_design(host, &stems, "XY")?.previewing(ctx.preview);
     lz::make_rule(&mut run, &sheet, ctx.profile.material_row().name)?;
     let sizes: Vec<[f64; 2]> = parts.iter().map(|(_, _, s)| *s).collect();
-    let at = row(&sizes, 10.0, 0.0);
+    // In rows no wider than 320 mm, so that a set fits a diode laser's bed of 400 mm or so.
+    let at = rows(&sizes, 10.0, BED_ROW);
     let mut names = Vec::new();
     for ((stem, drawing, _), corner) in parts.iter().zip(at) {
         let (k, name) = run.part(stem)?;
@@ -298,6 +302,23 @@ pub fn build(host: &mut dyn Host, ctx: &Ctx, which: &Which, play: f64) -> Result
 mod tests {
     use super::*;
     use omicore::outline::{enclosed_area, loops, P};
+
+    #[test]
+    fn a_set_of_test_pieces_fits_a_400_mm_bed_in_rows() {
+        // The pieces of a 3 mm sheet, as build lays them: the slot bar 10 pitches of 12 and 16.
+        let sizes = [[76.0, 38.0], [136.0, 28.0], [100.0, 24.0], [104.0, 90.0], [40.0, 33.0], [40.0, 33.0], [68.0, 65.0]];
+        let at = crate::entries::rows(&sizes, 10.0, BED_ROW);
+        let boxes: Vec<[f64; 4]> = at.iter().zip(&sizes).map(|(a, s)| [a[0], a[1], a[0] + s[0], a[1] + s[1]]).collect();
+        let extent = |k: usize| boxes.iter().map(|b| b[k + 2]).fold(f64::MIN, f64::max) - boxes.iter().map(|b| b[k]).fold(f64::MAX, f64::min);
+        assert!(extent(0) <= BED_ROW && extent(1) < 300.0, "{} × {}", extent(0), extent(1));
+        for (i, a) in boxes.iter().enumerate() {
+            for b in &boxes[i + 1..] {
+                assert!(a[2] + 10.0 <= b[0] + 1e-9 || b[2] + 10.0 <= a[0] + 1e-9 || a[3] + 10.0 <= b[1] + 1e-9 || b[3] + 10.0 <= a[1] + 1e-9, "{a:?} and {b:?} are closer than the gap");
+            }
+        }
+        // The joint pair side by side, the comb and the slot bar in the first row.
+        assert_eq!((at[4][1], at[0][1]), (at[5][1], at[1][1]));
+    }
 
     #[test]
     fn the_kerf_comb_reads_ten_kerfs() {

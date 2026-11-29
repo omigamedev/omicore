@@ -203,6 +203,38 @@ pub(crate) fn short(x: f64) -> String {
     format!("{}", (x * 100.0).round() / 100.0)
 }
 
+/// Where parts of `sizes` lie, in order, in rows no wider than `width` (a part wider than that has
+/// a row of its own): each row centred on x = 0 as [`row`] lays it, the first along y = 0 and each
+/// next one `gap` below the one before. The corners of their boxes.
+pub(crate) fn rows(sizes: &[[f64; 2]], gap: f64, width: f64) -> Vec<[f64; 2]> {
+    let mut lines: Vec<Vec<usize>> = Vec::new();
+    let mut used = 0.0;
+    for (k, s) in sizes.iter().enumerate() {
+        match lines.last_mut() {
+            Some(line) if used + gap + s[0] <= width => {
+                line.push(k);
+                used += gap + s[0];
+            }
+            _ => {
+                lines.push(vec![k]);
+                used = s[0];
+            }
+        }
+    }
+    let mut at = vec![[0.0; 2]; sizes.len()];
+    let mut y = 0.0;
+    for (r, line) in lines.iter().enumerate() {
+        let these: Vec<[f64; 2]> = line.iter().map(|&k| sizes[k]).collect();
+        if r > 0 {
+            y -= gap + these.iter().map(|s| s[1]).fold(0.0, f64::max);
+        }
+        for (&k, corner) in line.iter().zip(row(&these, gap, y)) {
+            at[k] = corner;
+        }
+    }
+    at
+}
+
 /// Where parts of these sizes go side by side, `gap` apart, left to right and centred on x = 0,
 /// their lower edges on `y`: each one's lower left corner.
 pub(crate) fn row(sizes: &[[f64; 2]], gap: f64, y: f64) -> Vec<[f64; 2]> {

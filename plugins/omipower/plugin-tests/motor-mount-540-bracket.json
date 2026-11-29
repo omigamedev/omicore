@@ -1,6 +1,6 @@
 {
   "entry": "motor-mount",
-  "description": "An RS-540 on an L-bracket: teardrop slots in the standing face, gussets, grid holes in the base",
+  "description": "An RS-540 on an L-bracket: teardrop slots rising up the standing face across its two screws, gussets, grid holes in the base",
   "params": {
     "style": "bracket",
     "slot": 3
@@ -16,7 +16,7 @@
     "model": {
       "body_count": 2,
       "total": {
-        "volume_mm3": 64307.64
+        "volume_mm3": 63586.88
       }
     },
     "tolerance": 0.001

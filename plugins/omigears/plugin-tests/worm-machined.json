@@ -1,0 +1,23 @@
+{
+  "entry": "worm",
+  "description": "Machined: one piece, standing on an end",
+  "params": {
+    "fit": "exact"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Worm m2 x1 RH"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 11318.95
+      }
+    },
+    "tolerance": 0.001
+  }
+}

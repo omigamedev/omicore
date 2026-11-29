@@ -12,7 +12,7 @@
 //! box less the master, and what to mix.
 
 use super::{casting, casting_options, form, mix_reply, note, part_field, picked_body, read_body, readme, round, round2, short, Ctx, Fit};
-use crate::geom::{air_traps, best_parting, Frame};
+use crate::geom::{air_traps, best_parting, best_parting_by, Frame};
 use crate::materials::{self, Casting, Family, Surface};
 use omicore::mesh::{High, Mesh};
 use omicore::model::Run;
@@ -136,11 +136,14 @@ pub struct Rod {
 /// The box worked out.
 #[derive(Clone, Debug)]
 pub struct Plan {
-    /// The silicone's box: x and y, and its floor and fill line.
+    /// The silicone's box, the frame's inside as it is built: x and y, and its floor and fill line.
     pub x: (f64, f64),
     pub y: (f64, f64),
     pub floor: f64,
     pub fill: f64,
+    /// The room the frame stands round the silicone asked for with, each side: a sliding fit's, so
+    /// the parting block, the silicone asked for round the master, slides into the frame.
+    pub room: f64,
     /// Where a two-part mould parts.
     pub h: Option<f64>,
     /// The sprue and vent posts under the master (cut), or rods over it (two-part).
@@ -163,17 +166,22 @@ pub fn silicone_volume(x: (f64, f64), y: (f64, f64), z0: f64, z1: f64, master: &
     boxed - inside - rods
 }
 
+/// How much more a mm² of undercut in the printed parting block weighs than one in the silicone
+/// half over it, when the two-part mould chooses where it parts: the block cannot give at all.
+const RIGID: f64 = 1e4;
+
 /// A hemisphere's volume: a key's bump or pit.
 fn hemisphere(r: f64) -> f64 {
     2.0 / 3.0 * PI * r * r * r
 }
 
-/// Works the box out round the master's mesh `m`.
-pub fn plan(a: &Asked, m: &Mesh) -> Result<Plan, Failure> {
+/// Works the box out round the master's mesh `m`, its frame standing `room` further out each side
+/// than the silicone asked for round the sides.
+pub fn plan(a: &Asked, m: &Mesh, room: f64) -> Result<Plan, Failure> {
     let (lo, hi) = m.bounds().ok_or_else(|| Failure::Input("part", "has no mesh".into()))?;
     let up = [0.0, 0.0, 1.0];
-    let x = (lo[0] - a.sides, hi[0] + a.sides);
-    let y = (lo[1] - a.sides, hi[1] + a.sides);
+    let x = (lo[0] - a.sides - room, hi[0] + a.sides + room);
+    let y = (lo[1] - a.sides - room, hi[1] + a.sides + room);
     let floor = lo[2] - a.under;
     let fill = hi[2] + a.top;
     let mut warnings = Vec::new();
@@ -206,9 +214,20 @@ pub fn plan(a: &Asked, m: &Mesh) -> Result<Plan, Failure> {
             }
         }
         Style::Two => {
-            let cut = best_parting(m, up, 1.0).ok_or_else(|| Failure::Input("part", "is too thin to part in two".into()))?;
-            if cut.undercut() > 1.0 {
-                warnings.push(format!("the master has {:.0} mm² that catches either half at its widest section: silicone stretches past small undercuts, but tears on deep ones", cut.undercut()));
+            // The printed parting block that holds the master's lower half is rigid: it parts where
+            // nothing below faces up, which would lock the block round the master, and else where
+            // least catches the first pour's silicone.
+            let cut = best_parting_by(m, up, 1.0, (1.0, RIGID)).ok_or_else(|| Failure::Input("part", "is too thin to part in two".into()))?;
+            if cut.lower > 1.0 {
+                return Err(Failure::Input(
+                    "style",
+                    format!("two-part leaves {:.0} mm² of the master facing up below its parting, wherever it parts: the printed parting block that holds its lower half would lock round it. Turn the master over, or pour it in one and cut it open (Mold: One pour, cut open)", cut.lower),
+                ));
+            }
+            let widest = best_parting(m, up, 1.0).map_or(cut.h, |b| b.h);
+            if cut.upper > 1.0 {
+                let moved = if (widest - cut.h).abs() > 0.05 { format!(" (parted {:.1} mm up, off its widest section at {widest:.1} mm, so that the parting block comes off)", cut.h) } else { String::new() };
+                warnings.push(format!("the master has {:.0} mm² above its parting that faces down{moved}: the first pour's silicone stretches past small undercuts there, but tears on deep ones", cut.upper));
             }
             h = Some(cut.h);
             // The sprue and vents rise from the master's high points through the first pour.
@@ -244,7 +263,7 @@ pub fn plan(a: &Asked, m: &Mesh) -> Result<Plan, Failure> {
         }
         _ => vec![silicone_volume(x, y, floor, fill, m, &rods)],
     };
-    Ok(Plan { x, y, floor, fill, h, rods, keys, key_r, pours, warnings })
+    Ok(Plan { x, y, floor, fill, room, h, rods, keys, key_r, pours, warnings })
 }
 
 /// How deep the floor's groove is, that the printed frame stands in.
@@ -285,6 +304,7 @@ fn rods_body(run: &mut Run, name: &str, rods: &[Rod], floor: f64) -> Result<(), 
 }
 
 /// Extrudes a new body from `shapes` on the level `z0` up to `z1`, in the run's open part.
+#[allow(clippy::too_many_arguments)]
 fn slab(run: &mut Run, name: &str, label: &str, shapes: &[Shape], z0: f64, z1: f64, op: &str, target: Option<&str>) -> Result<String, Failure> {
     let s = run.sketch(&Sketch::of(format!("{name} {label} sketch"), Frame::Z.level(z0), shapes))?;
     let mut args = json!({"sketch": s, "distance": round(z1 - z0), "operation": op, "name": format!("{name} {label}")});
@@ -305,11 +325,14 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let name = picked_body(p, "part")?.ok_or_else(|| Failure::Input("part", "pick the master to pour silicone round".into()))?;
     let ctx = Ctx::read(host, true)?;
     let body = read_body(host, "part", &name)?;
-    let plan = plan(&a, &body.mesh)?;
     let t = a.wall_t;
+    // The frame stands round the silicone asked for with a sliding fit's room, and in the floor's
+    // groove with the same; its inside is the silicone's box.
     let fit = ctx.fit(Fit::Sliding) / 2.0;
-    // The frame stands round the silicone with a sliding fit's room.
-    let (fx, fy) = (grow(plan.x, fit), grow(plan.y, fit));
+    let plan = plan(&a, &body.mesh, fit)?;
+    // The parting block's pocket round the master, each side.
+    let pocket = ctx.fit(Fit::Snug) / 2.0;
+    let (fx, fy) = (plan.x, plan.y);
     let (ox, oy) = (grow(fx, t), grow(fy, t));
     let fb = plan.floor;
     let frame_top = plan.fill + FREEBOARD;
@@ -408,9 +431,12 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     // The two-part style: the parting block, and the rods over the master.
     if let (Style::Two, Some(h)) = (a.style, plan.h) {
         let (_, bname) = run.part(&block_stem)?;
-        let (bx, by) = (grow(plan.x, -0.0), grow(plan.y, -0.0));
+        // The block slides into the frame.
+        let (bx, by) = (grow(plan.x, -plan.room), grow(plan.y, -plan.room));
         let block = slab(&mut run, &bname, "block", &[rect(bx, by)], fb, h, "new", None)?;
-        run.feature("solid.combine", json!({"target": block, "tools": [name], "keep_tools": true, "operation": "cut", "name": format!("{bname} master")}))?;
+        // The printed master sits in a printed pocket with the profile's snug fit: it drops in
+        // and lifts out, and the silicone can't run under it.
+        run.feature("solid.combine", json!({"target": block, "tools": [name], "keep_tools": true, "operation": "cut", "offset": round(pocket), "name": format!("{bname} master")}))?;
         for (i, k) in plan.keys.iter().enumerate() {
             run.feature("solid.sphere", json!({"radius": round(plan.key_r), "center": [round(k[0]), round(k[1]), round(h)], "operation": "cut", "targets": [block], "name": format!("{bname} key {}", i + 1)}))?;
         }
@@ -473,6 +499,10 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         "safety": materials::safety(&a.silicone),
         "settings": ctx.describe(),
     });
+    if let Some(h) = plan.h {
+        out["parting_mm"] = json!(round2(h));
+        out["parting_block"] = json!({"pocket_clearance_mm": round2(pocket), "fit": "snug, each side"});
+    }
     if plan.pours.len() == 2 {
         out["pours_cm3"] = json!({"first_top_half": round2(plan.pours[0] / 1000.0), "second_bottom_half": round2(plan.pours[1] / 1000.0)});
         out["mix_each_pour"] = json!([mix_reply(&a.silicone, plan.pours[0]), mix_reply(&a.silicone, plan.pours[1])]);
@@ -567,7 +597,7 @@ mod tests {
     #[test]
     fn a_one_part_box_starts_at_the_masters_bottom() {
         let m = cube([0.0, 0.0, 0.0], [20.0, 20.0, 10.0]);
-        let p = plan(&asked(Style::One), &m).unwrap();
+        let p = plan(&asked(Style::One), &m, 0.0).unwrap();
         assert_eq!((p.floor, p.fill), (0.0, 23.0));
         assert!(p.rods.is_empty() && p.warnings.is_empty());
         assert!((p.pours[0] - (46.0 * 46.0 * 23.0 - 4000.0)).abs() < 1e-6);
@@ -577,9 +607,19 @@ mod tests {
     }
 
     #[test]
+    fn the_silicone_fills_the_frame_with_its_room() {
+        // A frame standing 0.275 further out each side than the 13 mm asked for: the silicone is
+        // the box it stands round, and the volume is that box's.
+        let m = cube([0.0, 0.0, 0.0], [20.0, 20.0, 10.0]);
+        let p = plan(&asked(Style::One), &m, 0.275).unwrap();
+        assert_eq!((p.x, p.y, p.room), ((-13.275, 33.275), (-13.275, 33.275), 0.275));
+        assert!((p.pours[0] - (46.55 * 46.55 * 23.0 - 4000.0)).abs() < 1e-6, "{}", p.pours[0]);
+    }
+
+    #[test]
     fn a_cut_box_hangs_the_master_on_its_sprue_and_pins() {
         let m = cube([0.0, 0.0, 0.0], [20.0, 20.0, 10.0]);
-        let p = plan(&asked(Style::Cut), &m).unwrap();
+        let p = plan(&asked(Style::Cut), &m, 0.0).unwrap();
         assert_eq!(p.floor, -13.0);
         assert_eq!(p.rods.len(), 1);
         let r = p.rods[0];
@@ -592,7 +632,7 @@ mod tests {
     fn a_two_part_box_parts_the_master_and_keys_the_halves() {
         let m = cube([0.0, 0.0, 0.0], [20.0, 20.0, 10.0]);
         let a = asked(Style::Two);
-        let p = plan(&a, &m).unwrap();
+        let p = plan(&a, &m, 0.0).unwrap();
         assert_eq!(p.h, Some(5.0));
         assert_eq!(p.keys.len(), 4);
         // The sprue rod rises from the master's top through the first pour.
@@ -607,13 +647,51 @@ mod tests {
         assert!(gaps.iter().fold(f64::MIN, |a, b| a.max(*b)) - gaps.iter().fold(f64::MAX, |a, b| a.min(*b)) > 1.0, "{gaps:?}");
     }
 
+    /// A driver figure as tests/driver.sc draws it: shoulders Ø28 and 6 tall, a neck Ø10, a head Ø20
+    /// round z = 20; revolved about Z.
+    fn driver() -> Mesh {
+        let mut section = vec![[0.001, 0.0], [14.0, 0.0], [14.0, 6.0], [5.0, 6.0]];
+        // The head from where the neck meets it, 60° under its equator, to its top.
+        section.extend((0..=15).map(|k| {
+            let a = (-60.0 + 10.0 * k as f64).to_radians();
+            [(10.0 * a.cos()).max(0.001), 20.0 + 10.0 * a.sin()]
+        }));
+        crate::geom::revolved(&section, 48)
+    }
+
+    #[test]
+    fn a_two_part_box_parts_where_its_block_comes_off_the_master() {
+        // Widest at its head's equator, the driver would leave its shoulders' top (537 mm²) facing
+        // up in the parting block's half: a printed block would lock round them. It parts in its
+        // shoulders instead, the head's underside over the parting for the silicone to stretch past.
+        let m = driver();
+        let widest = best_parting(&m, [0.0, 0.0, 1.0], 1.0).unwrap();
+        assert!(widest.h > 19.0 && widest.h < 21.0 && widest.lower > 500.0, "{widest:?}");
+        let p = plan(&asked(Style::Two), &m, 0.0).unwrap();
+        let h = p.h.unwrap();
+        let cut = crate::geom::undercuts(&m, [0.0, 0.0, 1.0], h);
+        assert!(h > 1.0 && h < 6.0 && cut.lower < 1e-6 && cut.upper > 500.0, "{cut:?}");
+        assert!(p.warnings.iter().any(|w| w.contains("so that the parting block comes off")), "{:?}", p.warnings);
+        // A cone standing on its base faces up below any parting: no block comes off it. Its side
+        // in 30 rows, so that some lie under the least parting.
+        let mut side = vec![[0.001, 0.0]];
+        side.extend((0..=30).map(|k| [(10.0 - k as f64 / 3.0).max(0.001), 0.5 * k as f64]));
+        let cone = crate::geom::revolved(&side, 48);
+        assert!(matches!(plan(&asked(Style::Two), &cone, 0.0), Err(Failure::Input("style", _))));
+        // Turned over, it lifts out of the block, which holds all but its top millimetre.
+        let over = Mesh { positions: cone.positions.iter().map(|p| [p[0], -p[1], 15.0 - p[2]]).collect(), triangles: cone.triangles.clone() };
+        let p = plan(&asked(Style::Two), &over, 0.0).unwrap();
+        let cut = crate::geom::undercuts(&over, [0.0, 0.0, 1.0], p.h.unwrap());
+        assert!(cut.lower < 1e-6 && p.h.unwrap() > 13.0, "{cut:?}");
+    }
+
     #[test]
     fn a_master_that_does_not_stand_flat_is_warned_of() {
         // A cube stood on its edge has no flat bottom: here, one turned 45° about X.
         let c = cube([-5.0, -5.0, -5.0], [5.0, 5.0, 5.0]);
         let (s, k) = (std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2);
         let turned = Mesh { positions: c.positions.iter().map(|p| [p[0], k * p[1] - s * p[2], s * p[1] + k * p[2]]).collect(), triangles: c.triangles.clone() };
-        let p = plan(&asked(Style::One), &turned).unwrap();
+        let p = plan(&asked(Style::One), &turned, 0.0).unwrap();
         assert!(p.warnings.iter().any(|w| w.contains("flat on its bottom")), "{:?}", p.warnings);
     }
 }

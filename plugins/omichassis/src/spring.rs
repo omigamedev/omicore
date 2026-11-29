@@ -1,5 +1,6 @@
 //! Coil springs, apart from SolidCraft: the rate of a printed spring of diamond wire or of a bought
-//! round-wire one, its pitch and its solid length, and the plastics a spring prints in.
+//! round-wire one, its pitch and its solid length, the plastics a spring prints in, and what a
+//! corner's mass does on it: the wheel rate, the ride frequency and the sag.
 //!
 //! A close-coiled helical spring deflects by twisting its wire: a force F twists the wire by the
 //! torque F·D/2 along its length π·D·n, so it deflects δ = F·π·D³·n / (4·G·J), and its rate is
@@ -129,6 +130,21 @@ pub fn ride_frequency(wheel_rate: f64, grams: f64) -> f64 {
     (wheel_rate * 1000.0 / (grams / 1000.0)).sqrt() / (2.0 * PI)
 }
 
+/// Standard gravity, m/s².
+pub const GRAVITY: f64 = 9.806_65;
+
+/// What a corner of `grams` weighs at the shock through an installation ratio (spring travel over
+/// wheel travel), N: by virtual work the shock carries the wheel's load over the ratio.
+pub fn load_at_shock(grams: f64, ratio: f64) -> f64 {
+    grams / 1000.0 * GRAVITY / ratio
+}
+
+/// How far a spring of `rate` (N/mm), compressed `preload` mm already, compresses more under
+/// `load` (N): none while the preload holds it. Unbounded: past the stroke it is on its stop.
+pub fn static_sag(rate: f64, preload: f64, load: f64) -> f64 {
+    (load / rate - preload).max(0.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,5 +203,16 @@ mod tests {
         let w = wheel_rate(0.4, 0.6);
         assert!(near(w, 0.144, 1e-12));
         assert!(near(ride_frequency(w, 400.0), 360f64.sqrt() / (2.0 * PI), 1e-12) && near(ride_frequency(w, 400.0), 3.02, 0.005));
+    }
+
+    #[test]
+    fn a_corner_sags_its_load_over_the_rate_less_the_preload() {
+        // 400 g weighs 3.92 N at the wheel; through a ratio of 0.6 the shock carries 6.54 N.
+        let load = load_at_shock(400.0, 0.6);
+        assert!(near(load, 0.4 * 9.806_65 / 0.6, 1e-12) && near(load, 6.54, 0.005));
+        // On 0.5 N/mm preloaded 2.95 mm (1.475 N): 13.07 − 2.95 = 10.12 mm more.
+        assert!(near(static_sag(0.5, 2.95, load), load / 0.5 - 2.95, 1e-12));
+        // A preload that holds the corner leaves it fully extended.
+        assert_eq!(static_sag(5.0, 2.95, load), 0.0);
     }
 }

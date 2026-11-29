@@ -1,0 +1,106 @@
+{
+  "entry": "split",
+  "description": "The beam cut along a straight line of a sketch of the user's own, across it 150 mm along: the plane through the line along the sketch's normal; joined by dowels, whose sketches hide themselves behind their holes while the user's sketch still shows (checked as the case is written)",
+  "params": {
+    "body": [
+      {
+        "type": "body",
+        "name": "Beam"
+      }
+    ],
+    "mode": "planes",
+    "cuts": [
+      {
+        "type": "external_sketch_curve",
+        "sketch": 2,
+        "id": "l1"
+      }
+    ]
+  },
+  "design": "beam-sketched.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "print_faces": [
+          "Beam A1",
+          "Beam A2",
+          "Beam pin Ø5 × 14.6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 4,
+      "total": {
+        "volume_mm3": 959621.7
+      },
+      "bodies": [
+        {
+          "name": "Beam A1",
+          "volume_mm3": 359581.6,
+          "bbox": {
+            "min": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              150.0,
+              60.0,
+              40.0
+            ]
+          }
+        },
+        {
+          "name": "Beam A2",
+          "volume_mm3": 599581.6,
+          "bbox": {
+            "min": [
+              150.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              400.0,
+              60.0,
+              40.0
+            ]
+          }
+        },
+        {
+          "name": "Beam pin Ø5 × 14.6",
+          "volume_mm3": 229.2879,
+          "bbox": {
+            "min": [
+              142.7,
+              48.7903,
+              29.6786
+            ],
+            "max": [
+              157.3,
+              53.7903,
+              33.1786
+            ]
+          }
+        },
+        {
+          "name": "Beam pin Ø5 × 14.6 (Beam pin Ø5 × 14.6:2)",
+          "volume_mm3": 229.2879,
+          "bbox": {
+            "min": [
+              142.7,
+              6.2097,
+              6.8214
+            ],
+            "max": [
+              157.3,
+              11.2097,
+              10.3214
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

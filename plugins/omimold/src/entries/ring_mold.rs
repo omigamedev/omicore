@@ -13,7 +13,7 @@
 //! tread's ribs and lugs on their walls; the core on its end.
 
 use super::{casting, custom_fields, form, mix_reply, note, picked_body, readme, round, round2, short, Ctx, Fit};
-use crate::geom::{air_traps, fill_section, outer_wall, revolved, ring, round_axis, tread_band, Frame};
+use crate::geom::{air_traps, fill_section, fill_volume, outer_wall, revolved, ring, ring_undercuts, round_axis, tread_band, Frame, RingUndercut};
 use crate::materials::{self, Casting, Surface};
 use omicore::kit;
 use omicore::mesh::{add, scale, sub, Mesh};
@@ -264,9 +264,11 @@ pub struct Plan {
     pub key_r: f64,
     pub key_h: f64,
     pub key_gap: f64,
-    /// The core's pins: radius and height; the core's holes' radius.
+    /// The core's pins: radius and height; the core's holes' radius, and whether one hole goes
+    /// through it for both pins (a core too short for a hole in each end).
     pub pin: (f64, f64),
     pub pin_hole: f64,
+    pub pin_through: bool,
     /// The gate and vents: the radius they stand at, the gate's angle, the vents' angles.
     pub ring_at: f64,
     pub gate_angle: f64,
@@ -275,13 +277,23 @@ pub struct Plan {
     pub vent_d: f64,
     /// The pour cup: its radius at the top and its depth.
     pub funnel: Option<(f64, f64)>,
-    /// The section the casting fills inside the tire, (radius, height).
+    /// The section the casting fills inside the tire, (radius, height), and what it adds to the
+    /// tire's own volume, mm³: all of it but where it overlaps the tire, or a rim cast in.
     pub fill: Vec<P>,
+    pub fill_volume: f64,
+    /// What faces against each piece's pull on the casting.
+    pub undercut: RingUndercut,
     pub warnings: Vec<String>,
 }
 
 /// The least plastic round a key or a hole, mm.
 const MEAT: f64 = 1.7;
+
+/// The core's pins: the room past a pin's end in its hole, the gap between the two pins' ends in
+/// a hole through the core, and the least a pin reaches in to centre it, mm.
+const PIN_END: f64 = 0.4;
+const PIN_GAP: f64 = 1.0;
+const PIN_LEAST: f64 = 1.5;
 
 /// Where the first sector starts, radians from u: off the seam a revolved tire has at 0 (and off
 /// the quarter turns), where a cut face lying along the seam leaves the kernel an edge it refuses.
@@ -322,21 +334,26 @@ pub fn plan(a: &Asked, m: &Mesh, frame: Frame, ctx: &Ctx, stem: &str) -> Result<
     let key_at = outer + band / 2.0;
     let bottom = round(z0 - a.wall);
     let top = round(z1 + a.wall);
-    // Where it splits: the equator, or round the tread's band.
-    let mut sectors = a.sectors;
-    let split = if sectors == 0 {
-        let mid = round((z0 + z1) / 2.0);
-        (mid, mid)
-    } else {
+    // Where it splits: the equator, or round the tread's band; none for sectors when the tread has
+    // no band to stand round.
+    let split_for = |sectors: u32| -> Option<(f64, f64)> {
+        if sectors == 0 {
+            let mid = round((z0 + z1) / 2.0);
+            return Some((mid, mid));
+        }
         let depth = (0.15 * (outer - inner)).max(1.0);
         match tread_band(m, &frame, [0.0, 0.0], outer, depth) {
-            Some((s0, s1)) if s1 - s0 >= 2.0 => (round(s0.max(z0 + 1.0)), round(s1.min(z1 - 1.0))),
-            _ => {
-                warnings.push("the tread has no band to split into sectors: the mold splits at the equator".into());
-                sectors = 0;
-                let mid = round((z0 + z1) / 2.0);
-                (mid, mid)
-            }
+            Some((s0, s1)) if s1 - s0 >= 2.0 => Some((round(s0.max(z0 + 1.0)), round(s1.min(z1 - 1.0)))),
+            _ => None,
+        }
+    };
+    let mut sectors = a.sectors;
+    let split = match split_for(sectors) {
+        Some(s) => s,
+        None => {
+            warnings.push("the tread has no band to split into sectors: the mold splits at the equator".into());
+            sectors = 0;
+            split_for(0).unwrap_or_default()
         }
     };
     // The pieces, bottom up.
@@ -368,10 +385,19 @@ pub fn plan(a: &Asked, m: &Mesh, frame: Frame, ctx: &Ctx, stem: &str) -> Result<
             }
         }
     }
-    // The core's pins and the holes they go in.
+    // The core's pins and the holes they go in: a hole in each end, the bottom one ended with a 90°
+    // cone as the core prints on that end, when the core is long enough for both with plastic
+    // between them; else one hole through it, each pin reaching in short of half way.
     let pin_r = core.map_or(0.0, |c| (0.15 * c).clamp(2.0, 5.0));
-    let pin_h = ((z1 - z0) / 4.0).clamp(3.0, 8.0);
     let pin_hole = pin_r + ctx.fit(Fit::Snug) / 2.0;
+    let length = z1 - z0;
+    let pin_h = (length / 4.0).clamp(3.0, 8.0);
+    let pin_through = 2.0 * (pin_h + PIN_END) + kit::end_cone_height(pin_hole) + MEAT > length;
+    let pin_h = if pin_through { pin_h.min((length - PIN_GAP) / 2.0) } else { pin_h };
+    if core.is_some() && pin_h < PIN_LEAST {
+        let field = if a.numbers.is_some() { "width" } else { "part" };
+        return Err(Failure::Input(field, format!("is {length:.1} mm wide: too narrow for the pins that centre the core, which take {:.1} mm", 2.0 * PIN_LEAST + PIN_GAP)));
+    }
     // The gate and the vents round the tire's top.
     let traps = air_traps(m, frame.w, split.1 + 0.3, 3.0, 4);
     let ring_at = match traps.first() {
@@ -399,6 +425,29 @@ pub fn plan(a: &Asked, m: &Mesh, frame: Frame, ctx: &Ctx, stem: &str) -> Result<
     let zs: Vec<f64> = (0..=n).map(|k| z0 + step * k as f64).collect();
     let walls = outer_wall(m, &frame, [0.0, 0.0], &zs);
     let fill = fill_section(hub, z0, step, &walls, 0.3);
+    // A rim cast onto stands where the tire's inside is: the fill from the hub out to it is the
+    // rim's room, not the casting's.
+    let from = if a.core == Core::Rim { inner } else { hub };
+    let fill_volume = fill_volume(m, &frame, [0.0, 0.0], &fill, from, step / 4.0);
+    // What catches the base and the lid as they pull off along the axis, and the sectors as they
+    // pull outwards: a tread's grooves, or lugs that stop short of the split. A rigid casting
+    // can't come out past them; a rubber stretches out of shallow ones.
+    let caught = |sectors: u32, split: (f64, f64)| ring_undercuts(m, &frame, &fill, from, split, sectors, SECTOR_START);
+    let undercut = caught(sectors, split);
+    if undercut.total() > 1.0 {
+        let frees = [0, 2, 3, 4].into_iter().filter(|n| *n != sectors).find(|n| split_for(*n).is_some_and(|s| caught(*n, s).total() <= 1.0));
+        let fix = match frees {
+            Some(0) => "Split: At the equator frees it".to_string(),
+            Some(n) => format!("Split: {n} sectors frees it"),
+            None => "no split frees it".to_string(),
+        };
+        let which: Vec<String> = [(undercut.base, "the base"), (undercut.sectors, "the sectors"), (undercut.lid, "the lid")].iter().filter(|(area, _)| *area > 1.0).map(|(area, piece)| format!("{piece} ({area:.0} mm²)")).collect();
+        let which = which.join(" and ");
+        if a.material.family.is_rigid() {
+            return Err(Failure::Input("split", format!("leaves the tire facing against the pull of {which}: {}, rigid, can't come out of them. {fix}, or cast a urethane rubber", a.material.name)));
+        }
+        warnings.push(format!("the tire faces against the pull of {which} (grooves, or lugs short of the split): {} stretches out of shallow ones, but tears on deep ones. {fix}", a.material.name));
+    }
     Ok(Plan {
         frame,
         inner,
@@ -420,6 +469,7 @@ pub fn plan(a: &Asked, m: &Mesh, frame: Frame, ctx: &Ctx, stem: &str) -> Result<
         key_gap,
         pin: (pin_r, pin_h),
         pin_hole,
+        pin_through,
         ring_at,
         gate_angle,
         vents,
@@ -427,6 +477,8 @@ pub fn plan(a: &Asked, m: &Mesh, frame: Frame, ctx: &Ctx, stem: &str) -> Result<
         vent_d: a.vent_d,
         funnel,
         fill,
+        fill_volume,
+        undercut,
         warnings,
     })
 }
@@ -523,6 +575,7 @@ fn placements(plan: &Plan, layout: &str, beside: f64) -> Vec<Place> {
 }
 
 /// The commands that build one piece where `place` puts it.
+#[allow(clippy::too_many_arguments)]
 fn build_piece(run: &mut Run, plan: &Plan, piece: &RPiece, place: &Place, tire: &str, rim: Option<&str>, scale_by: f64, centre: V3) -> Result<Value, Failure> {
     let f = plan.frame.placed(place);
     let (_, name) = run.part(&piece.stem)?;
@@ -561,9 +614,13 @@ fn build_piece(run: &mut Run, plan: &Plan, piece: &RPiece, place: &Place, tire: 
     let body = extrude(run, "", s, Some(z1 - z0), false, "new", None, None)?;
     let body_ref = body.clone();
     let target = Some(body_ref.as_str());
-    if piece.kind == Kind::Core {
+    if piece.kind == Kind::Core && plan.pin_through {
+        // One hole through it for both pins: it prints standing, nothing over it.
+        let s = sk(run, "pin holes", f.level(z0), &[circle(plan.pin_hole)])?;
+        extrude(run, "pin hole", s, None, false, "cut", target, None)?;
+    } else if piece.kind == Kind::Core {
         // Holes for the pins at both ends: the bottom one's end a 90° cone, as it prints on the bed.
-        let depth = plan.pin.1 + 0.4;
+        let depth = plan.pin.1 + PIN_END;
         let s = sk(run, "pin holes", f.level(z0), &[circle(plan.pin_hole)])?;
         extrude(run, "pin hole", s, Some(depth), false, "cut", target, None)?;
         run.feature("solid.cone", json!({"radius": round(plan.pin_hole), "height": round(kit::end_cone_height(plan.pin_hole)), "base": super::v3(f.world([0.0, 0.0, z0 + depth])), "axis": f.w.map(round), "operation": "cut", "targets": [body], "name": format!("{name} pin hole end")}))?;
@@ -705,20 +762,8 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         run.progress(i as f32 / plan.pieces.len() as f32, &piece.stem);
         built.push(build_piece(&mut run, &plan, piece, place, &tire_body, rim.as_deref(), s, centre)?);
     }
-    // The casting: the tire, and what it fills inside, by Pappus's rule for the fill.
-    let fill_volume = {
-        let pts = &plan.fill;
-        let (mut area, mut moment) = (0.0, 0.0);
-        for i in 0..pts.len() {
-            let (p, q) = (pts[i], pts[(i + 1) % pts.len()]);
-            let cross = p[0] * q[1] - q[0] * p[1];
-            area += cross / 2.0;
-            moment += (p[0] + q[0]) * cross / 6.0;
-        }
-        // The fill reaches 0.3 into the tire; most of it is the tire's own.
-        (2.0 * PI * moment.abs()).max(0.0) * if area.abs() > 0.0 { 1.0 } else { 0.0 }
-    };
-    let cast = volume * s.powi(3) + fill_volume * 0.85;
+    // The casting: the tire, and what it fills inside.
+    let cast = volume * s.powi(3) + plan.fill_volume;
     let pour = cast + PI * (plan.gate_d / 2.0).powi(2) * (plan.top - plan.z1) + plan.vents.len() as f64 * PI * (plan.vent_d / 2.0).powi(2) * (plan.top - plan.z1);
     let surface = Surface::printed(&ctx.printer.material);
     let pairing = materials::pair(&a.material, surface);
@@ -728,6 +773,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         "axis": world(plan.frame.w),
         "tire_mm": {"outside": round2(2.0 * plan.outer), "inside": round2(2.0 * plan.inner), "width": round2(plan.z1 - plan.z0)},
         "split": if plan.sectors == 0 { "equator".to_string() } else { format!("{} sectors", plan.sectors) },
+        "undercut_mm2": {"base": round2(plan.undercut.base), "sectors": round2(plan.undercut.sectors), "lid": round2(plan.undercut.lid)},
         "core": match (a.core, plan.core) { (Core::Rim, _) => json!({"rim": rim}), (_, Some(c)) => json!({"diameter_mm": round2(2.0 * c)}), _ => Value::Null },
         "mold_mm": {"diameter": round2(2.0 * plan.r_out), "height": round2(plan.top - plan.bottom)},
         "pieces": built,
@@ -868,6 +914,49 @@ mod tests {
     }
 
     #[test]
+    fn grooves_round_the_tread_catch_a_mold_split_at_the_equator() {
+        // Three V grooves, 1.5 deep and 3 wide: pulled along the axis, the base catches on the
+        // lower flanks of the two in its half, the lid on the upper flanks of the two in its; each
+        // flank is pi (42.5 + 41) 1.5 √2 = 556.5 mm².
+        let m = revolved(&buggy().points(), 96);
+        let p = plan(&asked(0), &m, Frame::Z, &ctx(), "T").unwrap();
+        assert!((p.undercut.base - 1112.7).abs() < 2.0 && (p.undercut.lid - 1112.7).abs() < 2.0 && p.undercut.sectors == 0.0, "{:?}", p.undercut);
+        assert!(p.warnings.iter().any(|w| w.starts_with("the tire faces against the pull of the base (1112 mm²) and the lid (1112 mm²)") && w.ends_with("Split: 2 sectors frees it")), "{:?}", p.warnings);
+        // Sectors pull outwards, off the grooves' flanks, and the base and the lid hold only the
+        // shoulders' edges.
+        for sectors in [2, 3, 4] {
+            let p = plan(&asked(sectors), &m, Frame::Z, &ctx(), "T").unwrap();
+            assert!(p.undercut.total() < 1e-9, "{sectors}: {:?}", p.undercut);
+        }
+        // A slick tire has none.
+        let slick = revolved(&Numbers { grooves: 0, ..buggy() }.points(), 96);
+        assert!(plan(&asked(0), &slick, Frame::Z, &ctx(), "T").unwrap().undercut.total() < 1e-9);
+        // A rigid casting can't come out of the grooves: refused, naming the split that frees it.
+        let rigid = Asked { material: *materials::find("smoothcast300").unwrap(), ..asked(0) };
+        match plan(&rigid, &m, Frame::Z, &ctx(), "T") {
+            Err(Failure::Input("split", why)) => assert!(why.contains("Smooth-Cast 300, rigid") && why.contains("Split: 2 sectors frees it"), "{why}"),
+            other => panic!("{other:?}"),
+        }
+        assert!(plan(&Asked { sectors: 3, ..rigid }, &m, Frame::Z, &ctx(), "T").is_ok());
+    }
+
+    #[test]
+    fn a_narrow_tires_core_takes_short_pins_through_one_hole() {
+        // The buggy tire's core, 35 long, has a hole 8.4 deep in each end for 8 mm pins, the bottom
+        // one ended with a cone, and plastic between them.
+        let m = revolved(&buggy().points(), 96);
+        let p = plan(&asked(0), &m, Frame::Z, &ctx(), "T").unwrap();
+        assert!(!p.pin_through && p.pin.1 == 8.0, "{:?}", p.pin);
+        assert!(2.0 * (p.pin.1 + PIN_END) + kit::end_cone_height(p.pin_hole) + MEAT <= p.z1 - p.z0);
+        // A tire 5 wide has room for no two such holes: the pins, each 3 long, would meet in its
+        // core. One hole goes through it, and each pin reaches 2 in, a millimetre short of the other.
+        let narrow = Numbers { diameter: 30.0, width: 5.0, bore: 16.0, shoulder: 1.0, grooves: 0 };
+        let p = plan(&asked(0), &revolved(&narrow.points(), 96), Frame::Z, &ctx(), "T").unwrap();
+        assert!(2.0 * p.pin.1 + 1.0 <= p.z1 - p.z0 + 1e-9, "{:?} in {}", p.pin, p.z1 - p.z0);
+        assert!(p.pin_through && (p.pin.1 - 2.0).abs() < 1e-9, "{:?}", p.pin);
+    }
+
+    #[test]
     fn a_hollow_tire_is_filled_from_the_core_to_its_outer_wall() {
         // A C section open to the inside, as a tire with an insert's hollow.
         let section = [[28.0, 0.0], [42.0, 0.0], [42.0, 30.0], [28.0, 30.0], [28.0, 28.0], [40.0, 28.0], [40.0, 2.0], [28.0, 2.0]];
@@ -875,6 +964,9 @@ mod tests {
         let p = plan(&asked(0), &m, Frame::Z, &ctx(), "T").unwrap();
         assert!(p.fill.len() >= 4);
         assert!(p.fill.iter().any(|q| q[0] > 40.0));
+        // The hollow's ceiling faces down over the lid's half, and its floor up in the base's, but
+        // both are inside the casting: nothing catches.
+        assert!(p.undercut.total() < 1e-9, "{:?}", p.undercut);
     }
 
     #[test]

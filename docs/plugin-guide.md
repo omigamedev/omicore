@@ -100,7 +100,9 @@ runs as a job, and its fields, built with `num`, `above`, `int`, `choice`, `flag
   again afterwards.
 - `run.sketch(...)` and `run.feature("solid.extrude" | "solid.revolve" | …, args)`.
 - `run.place(part, Place)` puts the part's component in the design; `run.again(part, place)` adds
-  another placement of the same component (four wheels, a hundred track links).
+  another placement of the same component (four wheels, a hundred track links), two host calls
+  each with its move. `run.again_by(part, shift)` copies a part already in its place, shifted and
+  turned as it is, in one call: a long row of copies, such as a track's straight runs.
 - Parts that move get joints: `run.turns`, `run.turns_on`, `run.slides`, `run.fixed`, and couplings
   with `run.geared` and `run.racked`. A joint about or along another line takes it in the set's
   frame, where the parts are placed (`run.turns_about(part, on, point, axis, limits)`,
@@ -119,6 +121,13 @@ runs as a job, and its fields, built with `num`, `above`, `int`, `choice`, `flag
 - Use `omicore::hardware` for every screw, insert, nut and bearing: its holes, pockets, bosses
   and counterbores, with the printer's hole compensation.
 - Chamfer edges that face the bed; fillet only upward and vertical edges.
+- A part that overhangs whichever way it stands is printed split, each piece laid on its cut,
+  with pins to line the pieces up: a printed worm is two halves cut along its axis, and
+  `omicore::bore::Bore::lying_outline` draws a bore through the cut so it prints either way up. A
+  printed part may take another shape than a machined one where that shape only prints over air
+  (`Fit::made_by_printing`): a bevel pinion's back cone at 45° (`omicore::gear::Blank::printable`).
+  `tools/print_audit.py` checks every OmiGears part with OmiPrint's print check
+  ([what it found](audits/omigears-support-free.md)).
 - Mark each part's print face, so a 3MF or STL export (`lay_on_print_faces`) or a slicer lays it
   flat: `run.print_face(point)?` once the part's body is complete, `point` well inside the flat
   face it prints on, in the part's own frame (`body.print_face` takes it in the design's, which
@@ -234,7 +243,9 @@ Export keeps them apart.
   set `preview` for a form's preview; `print_faces` holds the marks (each body, its face and the
   point that marked it), and `sketch(name)` reads back what a sketch drew. A command the fake
   doesn't know yet is added to it in omicore. An ordinary entry has 256 host calls: test the
-  largest inputs.
+  largest inputs. SolidCraft 0.51.2 counts each progress report (`run.progress`, and the one
+  `run.finish` makes) as a host call too, which the fake does not record; asking whether the run
+  was cancelled is free.
 - **Host tests** in SolidCraft: `plugin-tests/*.json` cases, written by the plugin's
   `tools/make_plugin_tests.py` with `tools/plugin_tests.py`, each giving the bodies and volumes
   to expect, and the reply's `print_faces` (`write(…, faces=…)` names the parts each case lays on

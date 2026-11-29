@@ -725,66 +725,28 @@ pub fn sketch_pieces(feature: &Value) -> crate::outline::Outline {
     out
 }
 
-/// What `sketch.inspect` answers for a sketch of the timeline: its plane in the world (an origin
-/// plane, one offset from it, or a custom one; its component taken where it was made), its curves
-/// with their positions, and one profile holding every curve when they close (the fake tells no
-/// holes from outlines).
-fn sketch_inspected(f: &Feat) -> Value {
-    let sketch = &f.args["sketch"];
-    let points: Vec<[f64; 2]> = sketch["points"].as_array().into_iter().flatten().map(|p| [p["pos"][0].as_f64().unwrap_or(0.0), p["pos"][1].as_f64().unwrap_or(0.0)]).collect();
-    let at = |v: &Value| v.as_u64().and_then(|i| points.get(i as usize)).copied().map(|p| json!(p));
-    let mut curves = Vec::new();
-    let mut ids = Vec::new();
-    for c in sketch["curves"].as_array().into_iter().flatten() {
-        let id = c["id"].clone();
-        let mut out = json!({"id": id, "type": c["type"], "construction": c["construction"]});
-        match c["type"].as_str() {
-            Some("line") => {
-                out["start_at"] = at(&c["a"]).unwrap_or(Value::Null);
-                out["end_at"] = at(&c["b"]).unwrap_or(Value::Null);
-            }
-            Some("arc") => {
-                out["center_at"] = at(&c["c"]).unwrap_or(Value::Null);
-                out["start_at"] = at(&c["a"]).unwrap_or(Value::Null);
-                out["end_at"] = at(&c["b"]).unwrap_or(Value::Null);
-            }
-            Some("circle") => {
-                out["center_at"] = at(&c["c"]).unwrap_or(Value::Null);
-                out["radius"] = c["r"].clone();
-            }
-            Some("spline") => {
-                out["points_at"] = json!(c["pts"].as_array().into_iter().flatten().filter_map(at).collect::<Vec<_>>());
-                out["periodic"] = json!(c["periodic"] == json!(true));
-            }
-            _ => {}
-        }
-        if c["construction"] != json!(true) {
-            ids.push(id);
-        }
-        curves.push(out);
-    }
-    let pieces = sketch_pieces(&f.args);
-    let closes = !pieces.is_empty() && crate::laser::kerf::loops(&pieces).is_ok();
-    let profiles = if closes { vec![json!({"index": 0, "curves": ids, "holes": [], "area_mm2": crate::outline::enclosed_area(&pieces, 0.01)})] } else { Vec::new() };
-    let plane = &f.args["plane"];
-    let (o, x, y): ([f64; 3], [f64; 3], [f64; 3]) = match plane["type"].as_str() {
-        Some("custom") => {
-            let g = |k: &str| point(&plane["plane"][k]).unwrap_or([0.0; 3]);
-            (g("origin"), g("x_dir"), g("y_dir"))
-        }
-        _ => {
-            let base = if plane["type"] == json!("offset") { &plane["base"] } else { plane };
-            let (x, y) = match base["name"].as_str() {
-                Some("XZ") => ([1.0, 0.0, 0.0], [0.0, 0.0, -1.0]),
-                Some("YZ") => ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]),
-                _ => ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
-            };
-            let d = plane["distance"].as_str().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
-            let n = cross3(x, y);
-            (n.map(|v| v * d), x, y)
-        }
+/// The plane a sketch feature lies on, as [`crate::sketch::Sketch`] writes one: its origin and its
+/// sketch x and y, in its component's frame. An origin plane takes SolidCraft's axes (XY: +X, +Y;
+/// XZ: +X, −Z; YZ: +Y, +Z); an offset one moves along its base's normal.
+fn sketch_frame(plane: &Value) -> ([f64; 3], [f64; 3], [f64; 3]) {
+    let origin_plane = |name: &str| match name {
+        "XZ" => ([0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]),
+        "YZ" => ([0.0; 3], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]),
+        _ => ([0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
     };
-    json!({"id": f.id, "name": f.name, "curves": curves, "profiles": profiles, "plane": {"origin": o, "x_dir": x, "y_dir": y}, "world_plane": {"origin": o, "x_dir": x, "y_dir": y}})
+    match plane["type"].as_str() {
+        Some("custom") => {
+            let p = &plane["plane"];
+            (point(&p["origin"]).unwrap_or([0.0; 3]), point(&p["x_dir"]).unwrap_or([1.0, 0.0, 0.0]), point(&p["y_dir"]).unwrap_or([0.0, 1.0, 0.0]))
+        }
+        Some("offset") => {
+            let (o, x, y) = origin_plane(plane["base"]["name"].as_str().unwrap_or("XY"));
+            let d = plane["distance"].as_str().and_then(|d| d.trim().parse::<f64>().ok()).or_else(|| plane["distance"].as_f64()).unwrap_or(0.0);
+            let n = cross3(x, y);
+            ([0, 1, 2].map(|k| o[k] + d * n[k]), x, y)
+        }
+        _ => origin_plane(plane["name"].as_str().unwrap_or("XY")),
+    }
 }
 
 /// A point given as `[x, y, z]` or `{"point": [x, y, z]}`.
@@ -1219,8 +1181,26 @@ impl<P: Plugin> Host for Fake<P> {
                 json!({"deleted": [id], "features": features})
             }
             "occurrence.copy" => {
-                let (component, occurrence) = (args["component"].as_u64().unwrap(), self.id());
-                self.comps.iter_mut().find(|c| c.id == component).expect("a copy of a component there is").placed.push((occurrence, None));
+                // As SolidCraft copies: the placement named, or the component's first, where it is
+                // now, shifted by `translate` along its parent's axes.
+                let source = match args.get("occurrence").and_then(Value::as_u64) {
+                    Some(occurrence) => occurrence,
+                    None => {
+                        let component = args["component"].as_u64().unwrap();
+                        self.comps.iter().find(|c| c.id == component).expect("a copy of a component there is").placed[0].0
+                    }
+                };
+                let component = self.comps.iter().find(|c| c.placed.iter().any(|(o, _)| *o == source)).expect("a copy of a placement there is").id;
+                let mut at = self.placement(source);
+                if let Some(shift) = args.get("translate").and_then(Value::as_array) {
+                    let mut m = at.unwrap_or_else(|| vec![1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+                    for (i, v) in shift.iter().enumerate().take(3) {
+                        m[4 * i + 3] += v.as_f64().unwrap_or(0.0);
+                    }
+                    at = Some(m);
+                }
+                let occurrence = self.id();
+                self.comps.iter_mut().find(|c| c.id == component).unwrap().placed.push((occurrence, at));
                 json!({"component": component, "occurrence": occurrence})
             }
             "occurrence.move" => {
@@ -1403,10 +1383,54 @@ impl<P: Plugin> Host for Fake<P> {
                 self.editing = None;
                 Value::Null
             }
+            "timeline.inspect" => {
+                // A feature's definition, as the command that made it was given (an extrude's
+                // `sketch`), where SolidCraft gives its own form of it.
+                let Some(f) = self.timeline.iter().find(|f| args["feature"].as_u64() == Some(f.id) || args["feature"].as_str() == Some(f.name.as_str())) else { return fail("no such feature".into()) };
+                json!({"id": f.id, "name": f.name, "type": f.kind, "definition": f.args})
+            }
             "sketch.inspect" => {
-                let key = &args["sketch"];
-                let Some(f) = self.timeline.iter().find(|f| f.kind == "sketch" && (key.as_u64() == Some(f.id) || key.as_str() == Some(f.name.as_str()))) else { return fail("no such sketch".into()) };
-                sketch_inspected(f)
+                // A sketch added whole with timeline.add, or made with sketch.create and drawn by
+                // sketch.project, as SolidCraft describes one: its plane in its component's frame
+                // and in the world (its component's first placement), its points by id with where
+                // each is in the world, its curves by their ends' ids and where those lie in the
+                // sketch, a circle's radius, and one profile holding every drawn curve when they
+                // close (the fake tells no holes from outlines).
+                let Some(f) = self.timeline.iter().find(|f| f.kind == "sketch" && (args["sketch"].as_u64() == Some(f.id) || args["sketch"].as_str() == Some(f.name.as_str()))) else { return fail("no such sketch".into()) };
+                let (o, x, y) = sketch_frame(&f.args["plane"]);
+                let place = self.comps.iter().find(|c| c.id == f.component).and_then(|c| c.placed.first()).and_then(|(_, m)| m.as_ref()).map(|m| crate::model::Place { x: [m[0], m[4], m[8]], y: [m[1], m[5], m[9]], z: [m[2], m[6], m[10]], at: [m[3], m[7], m[11]] }).unwrap_or(crate::model::Place::HOME);
+                let sketch = &f.args["sketch"];
+                let ids: Vec<String> = sketch["points"].as_array().into_iter().flatten().map(|p| p["id"].as_str().unwrap_or_default().to_owned()).collect();
+                let pos: Vec<[f64; 2]> = sketch["points"].as_array().into_iter().flatten().map(|p| [p["pos"][0].as_f64().unwrap_or(0.0), p["pos"][1].as_f64().unwrap_or(0.0)]).collect();
+                let points: Vec<Value> = ids
+                    .iter()
+                    .zip(&pos)
+                    .map(|(id, at)| {
+                        let local = [0, 1, 2].map(|k| o[k] + at[0] * x[k] + at[1] * y[k]);
+                        json!({"id": id, "at": at, "world": place.point(local)})
+                    })
+                    .collect();
+                let end = |i: &Value| i.as_u64().and_then(|i| ids.get(i as usize)).cloned();
+                let at = |i: &Value| i.as_u64().and_then(|i| pos.get(i as usize)).copied().map_or(Value::Null, |p| json!(p));
+                let mut curves = Vec::new();
+                let mut drawn = Vec::new();
+                for c in sketch["curves"].as_array().into_iter().flatten() {
+                    if c["construction"] != json!(true) {
+                        drawn.push(c["id"].clone());
+                    }
+                    curves.push(match c["type"].as_str() {
+                        Some("line") => json!({"id": c["id"], "type": "line", "start": end(&c["a"]), "end": end(&c["b"]), "start_at": at(&c["a"]), "end_at": at(&c["b"]), "construction": c["construction"]}),
+                        Some("arc") => json!({"id": c["id"], "type": "arc", "center": end(&c["c"]), "start": end(&c["a"]), "end": end(&c["b"]), "center_at": at(&c["c"]), "start_at": at(&c["a"]), "end_at": at(&c["b"]), "construction": c["construction"]}),
+                        Some("circle") => json!({"id": c["id"], "type": "circle", "center": end(&c["c"]), "center_at": at(&c["c"]), "radius": c["r"], "construction": c["construction"]}),
+                        Some("spline") => json!({"id": c["id"], "type": "spline", "points_at": c["pts"].as_array().into_iter().flatten().map(at).collect::<Vec<_>>(), "periodic": c["periodic"] == json!(true), "construction": c["construction"]}),
+                        other => json!({"id": c["id"], "type": other}),
+                    });
+                }
+                let pieces = sketch_pieces(&f.args);
+                let closes = !pieces.is_empty() && crate::laser::kerf::loops(&pieces).is_ok();
+                let profiles = if closes { vec![json!({"index": 0, "curves": drawn, "holes": [], "area_mm2": crate::outline::enclosed_area(&pieces, 0.01)})] } else { Vec::new() };
+                let frame = |o: [f64; 3], x: [f64; 3], y: [f64; 3]| json!({"origin": o, "x_dir": x, "y_dir": y});
+                json!({"id": f.id, "name": f.name, "plane": frame(o, x, y), "world_plane": frame(place.point(o), place.direction(x), place.direction(y)), "curves": curves, "points": points, "profiles": profiles})
             }
             "plugin.preview" => json!({"preview": self.preview}),
             "storage.get" => json!({"document": self.storage, "read_only": self.read_only}),
@@ -1759,11 +1783,54 @@ mod tests {
         assert!(h.run("sketch.inspect", json!({"sketch": made["sketch"]})).is_err());
     }
 
+    #[test]
+    fn a_copy_lies_where_its_placement_lies_shifted_along_its_parents_axes() {
+        let mut h = Fake::<Holes>::default();
+        // A link turned a quarter turn about Y, 10 along X and 5 up.
+        let turned = vec![0.0, 0.0, 1.0, 10.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 5.0];
+        let (link, first) = h.add_component("Link", Some(turned.clone()));
+        // A copy of the component is a copy of its first placement, as it lies.
+        let same = h.run("occurrence.copy", json!({"component": link})).unwrap()["occurrence"].as_u64().unwrap();
+        assert_eq!(h.placement(same), Some(turned.clone()));
+        // One of a placement, shifted: turned as it is, 7 further along X.
+        let next = h.run("occurrence.copy", json!({"occurrence": first, "translate": [7.0, 0.0, 0.0]})).unwrap();
+        assert_eq!(next["component"], json!(link));
+        let at = h.placement(next["occurrence"].as_u64().unwrap()).unwrap();
+        assert_eq!((&at[..3], at[3], at[11]), (&turned[..3], 17.0, 5.0));
+        // A placement where it was made, shifted: the shift alone.
+        let (plain, _) = h.add_component("Plain", None);
+        let moved = h.run("occurrence.copy", json!({"component": plain, "translate": [0.0, 3.0, 0.0]})).unwrap()["occurrence"].as_u64().unwrap();
+        assert_eq!(h.placement(moved), Some(vec![1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 3.0, 0.0, 0.0, 1.0, 0.0]));
+    }
+
     /// A plugin that marks print faces and renames bodies.
     struct Renamer;
 
     impl Plugin for Renamer {
         const COMMANDS: &'static [&'static str] = &["body.print_face", "body.rename", "solid.extrude"];
+    }
+
+    #[test]
+    fn a_sketch_and_the_extrude_made_from_it_are_described_as_solidcraft_describes_them() {
+        struct Reads;
+        impl Plugin for Reads {
+            const COMMANDS: &'static [&'static str] = &["sketch.inspect", "solid.extrude", "timeline.add", "timeline.inspect"];
+        }
+        let mut h = Fake::<Reads>::default();
+        let plane = crate::sketch::Plane::Custom { origin: [0.0, 0.0, 5.0], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0] };
+        let sketch = crate::sketch::Sketch::of("Profile", plane, &[crate::outline::Piece::Line(vec![[0.0, 0.0], [10.0, 0.0]])]);
+        let id = h.run("timeline.add", json!({"feature": sketch.feature(0)})).unwrap()["feature"].clone();
+        let made = h.run("solid.extrude", json!({"sketch": id, "distance": 4, "name": "Bar"})).unwrap();
+        // The extrude's definition names its sketch.
+        assert_eq!(h.run("timeline.inspect", json!({"feature": made["feature"]})).unwrap()["definition"]["sketch"], id);
+        assert!(h.run("timeline.inspect", json!({"feature": 99})).is_err());
+        // The sketch's plane, and its line by the ids of its ends, each where it is in the world.
+        let s = h.run("sketch.inspect", json!({"sketch": id})).unwrap();
+        assert_eq!(s["plane"], json!({"origin": [0.0, 0.0, 5.0], "x_dir": [0.0, 1.0, 0.0], "y_dir": [0.0, 0.0, 1.0]}));
+        let line = &s["curves"][0];
+        assert_eq!(line["type"], json!("line"));
+        let world = |end: &Value| s["points"].as_array().unwrap().iter().find(|p| p["id"] == *end).unwrap()["world"].clone();
+        assert_eq!((world(&line["start"]), world(&line["end"])), (json!([0.0, 0.0, 5.0]), json!([0.0, 10.0, 5.0])));
     }
 
     #[test]

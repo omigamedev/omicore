@@ -1,0 +1,130 @@
+{
+  "entry": "split",
+  "description": "The rail's second placement, in a component turned a quarter about Z: cut across from a copy in the design, the pieces named after the rail",
+  "params": {
+    "body": [
+      {
+        "type": "body",
+        "name": "Rail (Rail:2)"
+      }
+    ]
+  },
+  "design": "rail-turned.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "print_faces": [
+          "Rail A1",
+          "Rail A2",
+          "Rail pin Ø5 × 14.6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 6,
+      "total": {
+        "volume_mm3": 719646.7
+      },
+      "bodies": [
+        {
+          "name": "Rail",
+          "volume_mm3": 240000.0,
+          "bbox": {
+            "min": [
+              70.0,
+              50.0,
+              0.0
+            ],
+            "max": [
+              100.0,
+              450.0,
+              20.0
+            ]
+          }
+        },
+        {
+          "name": "Rail (Rail:2)",
+          "volume_mm3": 240000.0,
+          "bbox": {
+            "min": [
+              130.0,
+              50.0,
+              0.0
+            ],
+            "max": [
+              160.0,
+              450.0,
+              20.0
+            ]
+          }
+        },
+        {
+          "name": "Rail A1",
+          "volume_mm3": 119594.1,
+          "bbox": {
+            "min": [
+              130.0,
+              50.0,
+              0.0
+            ],
+            "max": [
+              160.0,
+              250.0,
+              20.0
+            ]
+          }
+        },
+        {
+          "name": "Rail A2",
+          "volume_mm3": 119594.1,
+          "bbox": {
+            "min": [
+              130.0,
+              250.0,
+              0.0
+            ],
+            "max": [
+              160.0,
+              450.0,
+              20.0
+            ]
+          }
+        },
+        {
+          "name": "Rail pin Ø5 × 14.6",
+          "volume_mm3": 229.2879,
+          "bbox": {
+            "min": [
+              149.0625,
+              242.7,
+              6.4318
+            ],
+            "max": [
+              154.0625,
+              257.3,
+              9.9318
+            ]
+          }
+        },
+        {
+          "name": "Rail pin Ø5 × 14.6 (Rail pin Ø5 × 14.6:2)",
+          "volume_mm3": 229.2879,
+          "bbox": {
+            "min": [
+              135.9375,
+              242.7,
+              10.0682
+            ],
+            "max": [
+              140.9375,
+              257.3,
+              13.5682
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

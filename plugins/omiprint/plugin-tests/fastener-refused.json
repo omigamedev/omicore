@@ -18,6 +18,7 @@
   },
   "design": "plate.sc",
   "expect": {
-    "error": "invalid_input"
+    "error": "invalid_input",
+    "message": "a printed thread must stand upright: its axis here lies 90° from vertical. Pick a face that looks up or down when printed, or use an insert or a nut"
   }
 }

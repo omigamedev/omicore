@@ -1,0 +1,24 @@
+{
+  "entry": "motor-mount",
+  "description": "An N20 gearmotor in a snap clamp: its can in the cradle, its 12 × 10 gearbox past the clamp's end",
+  "params": {
+    "motor": "n20",
+    "style": "clamp"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Motor clamp N20"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 7009.486
+      }
+    },
+    "tolerance": 0.001
+  }
+}
