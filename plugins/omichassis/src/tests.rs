@@ -663,16 +663,20 @@ fn an_angle_bracket_lies_on_its_leg_its_standing_holes_teardrops() {
 #[test]
 fn a_shock_tower_takes_the_shocks_eyes_on_the_arms_m3_pilots() {
     let (h, out) = built("bracket", json!({"kind": "tower"}));
-    assert_eq!(out["components"], json!(["Shock tower 3 x 50"]));
+    // The tower, and the standoffs its shocks' eyes go on, both printed.
+    assert_eq!(out["components"], json!(["Shock tower 3 x 50", "Shock standoff 13.2"]));
+    assert_eq!(out["print_faces"], out["components"]);
     // Three rows of three M3 pilots, as the arms' shock holes, round under 3 mm.
     assert_eq!(out["tower_mm"]["shock_holes"], json!(9));
     assert_eq!(out["tower_mm"]["shock_pilot"], json!(geometry::round(parts::pilot(hardware::Size::M3, 0.2))));
     let holes = h.sketch("Shock tower 3 x 50 standing holes profile").unwrap();
     assert!(holes.iter().all(|p| matches!(p, omicore::outline::Piece::Circle { .. })));
-    // A shock's eye on a screw long enough for it, a washer and the 4.6 plate.
+    // A shock's eye on a screw long enough for it, a washer, its standoff and the 4.6 plate.
     let hardware = out["hardware"].as_array().unwrap();
-    assert!(hardware[0].as_str().unwrap().starts_with("M3 × 12 screws through the shocks' eyes"), "{hardware:?}");
-    assert!(depth_in(&h, "Shock tower 3 x 50 lying leg foot profile") >= omicore::kit::PRINT_FACE_MARGIN);
+    assert!(hardware[0].as_str().unwrap().starts_with("M3 × 30 screws, one through each shock's eye, a washer and its printed standoff"), "{hardware:?}");
+    let pieces = h.sketch("Shock tower 3 x 50 lying leg foot profile").unwrap();
+    let at = &h.print_faces[0].2;
+    assert!(omicore::outline::clearance(&pieces, [num(&at[0]), num(&at[1])]) >= omicore::kit::PRINT_FACE_MARGIN);
 }
 
 #[test]

@@ -334,7 +334,7 @@ as the blocks:
 | **Gusset plate** | A flat triangle with holes along two legs at 90° and on the grid between them |
 | **Tube clamp** | A split ring holding an 8 mm tube upright (1/10), the snug fit in its bore, on a tab of two holes; an M3 screw across the split, its nut in a pocket |
 | **Body post** | A 6 mm post 60 mm tall (1/10) on a base of two holes, a 45° foot, and holes across it every 5 mm for the body's clips |
-| **Shock tower** | A plate 50 mm tall (1/10) on a foot of holes, 3 rows of M3 pilots along its top for the shocks' eyes or ball studs, a gusset at each end. It grows to hold the rows you ask for |
+| **Shock tower** | A plate 50 mm tall (1/10) on a foot of holes, 3 rows of M3 pilots along its top for the shocks' eyes or ball studs, a gusset at each end, and two printed standoffs that hold the shocks clear of the plate. It grows to hold the rows you ask for |
 | **Servo mount** | A base and two posts under a standard or micro servo's ears, the case between them with the loose fit, pilots for the servo's own screws; the base's holes in rows either side of the case |
 | **Steering post** | The steering's own bellcrank post: a boss 8 mm tall with an M3 pilot, on a base of the grid's holes |
 | **Bumper** | A flat bar with round ends, two holes on its middle, 6 mm thick: print it in TPU |
@@ -351,10 +351,14 @@ An angle bracket and a tower print on their **lying leg**, the standing leg's ho
 gusset plate and a bumper flat; a clamp, a post and the mounts standing on their bases. A post
 printed standing is weakest across its layers at its foot: print it in PETG or nylon, 4 walls.
 
-A tower's pilots are the arms' shock holes: the shock's **eye** takes an M3 screw through it into
-the pilot (the reply names its length), and its **ball cup** a ball stud screwed into it. The
-servo mount fits the same servos the steering drives, and **Show the bought parts** places the
-servo on it.
+A tower's pilots are the arms' shock holes. Bolted flat, a shock would lie against the plate, so
+its **eye** takes an M3 screw through it, a washer and a printed **standoff** into the pilot: the
+standoff holds the shock's axis half its widest diameter and a millimetre from the plate, 17 mm at
+1/10 for the 32 mm shock the shock command makes there, or for the **Shocks' Ø** you give (a
+shock's reply gives its `widest_mm`). The run makes two, on the top row's outer pilots, and the
+reply names the screw, M3 × 30 at 1/10. A shock with a ball cup at its top needs its ball stud as
+far out. The servo mount fits the same servos the steering drives, and **Show the bought parts**
+places the servo on it.
 
 ## Fits and printing
 

@@ -726,10 +726,27 @@ fn spring_of(p: &Params, ctx: &Ctx, thread: &Thread, body_r: f64, z_end: f64, to
     Ok(spring)
 }
 
+/// How far from its axis the shock the form makes by default reaches, at the design's scale and
+/// with its printer: what a tower's standoffs hold its shocks clear of the plate by.
+pub fn default_widest(ctx: &Ctx) -> Result<f64, Failure> {
+    let (e, values) = (entry(), json!({}));
+    Ok(plan(&Params::check(&e, &values)?, ctx)?.widest())
+}
+
 impl Plan {
     /// The installed length of the spring and of the shock, extended and compressed.
     pub fn lengths(&self) -> ([f64; 2], [f64; 2]) {
         ([self.length, self.length - self.stroke], [self.spring.installed, self.spring.installed - self.stroke])
+    }
+
+    /// How far the shock reaches from its axis at most: its collar, its spring, the lower end's
+    /// perch, the cap, the body or an end.
+    pub fn widest(&self) -> f64 {
+        let end = |e: &End| match e {
+            End::Cup(cup) => cup.outer(),
+            End::Eye => self.eye.outer,
+        };
+        [self.cap_out, self.collar_r, self.perch_r, self.spring.outer, self.body_r, end(&self.upper), end(&self.lower)].into_iter().fold(0.0, f64::max)
     }
 
     /// The cap's foot on the shock.
@@ -1251,6 +1268,8 @@ fn describe(out: &mut Value, plan: &Plan, ctx: &Ctx) {
         }),
     };
     out["ends"] = json!({"upper": end(&plan.upper), "lower": end(&plan.lower), "mounts_apart_mm": round(plan.length)});
+    // Its widest, the collar or the perch: what a tower's standoffs must hold clear of the plate.
+    out["widest_mm"] = json!(round(2.0 * plan.widest()));
     let mut hardware: Vec<String> = Vec::new();
     if !plan.shaft.printed {
         hardware.push(format!("1 × steel rod Ø{} × {} (or piano wire), glued into the piston and the lower end", mm(plan.shaft.diameter), mm(plan.shaft_len)));
