@@ -841,7 +841,8 @@ fn nine_volt(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Resul
         lid.cut(&mut run, &name, top)?;
     }
     let half_y = base.as_ref().map_or(oy / 2.0, |b| b.half[1]);
-    finish_part(&mut run, &name, &[[0.0, -half_y, 0.0]], [-ox / 2.0 + wall / 2.0, -oy / 2.0 + wall / 2.0, 0.0], printer, preview)?;
+    // The print face, under the middle of the −X end wall: clear of the rounded corners' chamfer.
+    finish_part(&mut run, &name, &[[0.0, -half_y, 0.0]], [-ox / 2.0 + wall / 2.0, 0.0, 0.0], printer, preview)?;
     let body = run.body();
     let mut lid_index = None;
     if let Some(lid) = &lid {
