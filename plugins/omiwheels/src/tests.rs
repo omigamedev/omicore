@@ -121,6 +121,29 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
 }
 
 #[test]
+fn every_help_link_opens_a_section_of_the_readme() {
+    // GitHub's anchors: a heading in lower case, without its punctuation, spaces made hyphens.
+    let readme = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("publish/README.md")).unwrap();
+    let anchors: Vec<String> = readme
+        .lines()
+        .filter_map(|l| l.strip_prefix('#'))
+        .map(|h| h.trim_start_matches('#').trim().to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-' || *c == '_').collect::<String>().replace(' ', "-"))
+        .collect();
+    let mut linked = std::collections::BTreeSet::new();
+    for entry in entries::all() {
+        for field in &entry.fields {
+            if let Some(url) = field.link {
+                let anchor = url.rsplit_once('#').unwrap().1;
+                assert!(anchors.iter().any(|a| a == anchor), "{}.{}: no section #{anchor} in publish/README.md", entry.name, field.key);
+                linked.insert(anchor);
+            }
+        }
+    }
+    // Every section the readme module names is linked from some field.
+    assert_eq!(linked.len(), 10, "{linked:?}");
+}
+
+#[test]
 fn a_rim_is_one_revolve_with_its_face_drive_bridges_and_vents_cut() {
     let mut h = Fake::default();
     let out = build(&mut h, "rim", json!({})).unwrap();
