@@ -207,10 +207,14 @@ How it looks:
   the facets round it on the same smooth surface, each counted once, so a stray facet of a 45°
   chamfer passes a 46.4° limit, while a steep strip, however narrow, is judged by its own lean.
 - **Walls and gaps**: rays cast into the body from its surface find walls and floors thinner than
-  their limit, and rays cast out of it find faces that come back closer than the gap. Only faces
-  that look within 25° of opposite ways count: where faces meet at a sharper angle, the part narrows
-  to an edge, which prints layer by layer as it is. A thin spot smaller than a line square is too
-  small to print at all. Faces that close in to an inside corner, such as a thread's flank and the
+  their limit, and rays cast out of it find faces that come back closer than the gap. They start at
+  every triangle's middle and, on the longest triangles, at three more points, up to 12000 a body
+  (a run of many bodies shares its fuel out among them). Faces that look within 25° of opposite
+  ways count, and so do a wall's sides that close in on each other, as a gear tooth's flanks do,
+  where the wall ends in a face of its own short of where they would meet, a tooth's tip land:
+  thinner than two lines there, the tooth's tip is thin. Where faces meet at a sharper angle in an
+  edge, the part narrows to nothing, which prints layer by layer as it is. A thin spot smaller than
+  a line square is too small to print at all. Faces that close in to an inside corner, such as a thread's flank and the
   chamfer at the worm's end, meet there: a ray that meets the other face at no distance (under a
   hundredth of a millimetre), or on a triangle touching its own, finds no gap, and a gap no bigger
   than a speck (0.01 mm²) leaves nothing to fuse. With **Gaps between the bodies**, it does the

@@ -1,0 +1,45 @@
+{
+  "entry": "print-check",
+  "description": "OmiGears' 64P spur of 40 teeth: towards their tips its teeth are thinner than a printed line, where their flanks close in on each other to a narrow land, which the check finds though the flanks are far from parallel",
+  "params": {},
+  "design": "spur-64p.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": false,
+        "checked": 1,
+        "bodies": [
+          {
+            "body": "Spur gear z40 64P",
+            "errors": 1
+          }
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 578.4974
+      },
+      "bodies": [
+        {
+          "name": "Spur gear z40 64P",
+          "volume_mm3": 578.4974,
+          "bbox": {
+            "min": [
+              -8.3344,
+              -8.3344,
+              0.0
+            ],
+            "max": [
+              8.3344,
+              8.3344,
+              3.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

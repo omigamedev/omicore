@@ -530,6 +530,10 @@ const MOST_LOG_LINES: usize = 48;
 /// The most faces a run lists for a body: `model.faces`' reply on more would be over the 1 MiB a
 /// command's reply to a plugin may be, which ends the run.
 const MOST_FACES: f64 = 2400.0;
+/// The points of the bodies' surfaces the walls-and-gaps pass casts from in one run, shared among
+/// its bodies, each at most `analysis::SAMPLES`. A run has 10 billion fuel; checking a 64P spur of
+/// 5000 triangles from 12000 points takes about 0.7 billion of it, its walls and gaps about half.
+const RUN_SAMPLES: usize = 48_000;
 
 /// A host that counts the calls a run makes, as SolidCraft 0.51.2 does: commands, lines for the
 /// Messages panel and progress reports. Asking whether the run was cancelled is free.
@@ -682,7 +686,9 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         let hints = Hints { cylinders: cylinders(host, &body.world, &faces, stand.up, &mesh), probe: probe_of(&body.world).or_else(|| probe_of(&body.def)) };
         let world = body.world.clone();
         let classified = !counts.mesh_body;
-        let report = analysis::check(&mesh, stand.up, stand.bed, &lim, &hints, passes, &mut |pts: &[V3]| if classified { faces_at(host, &world, pts) } else { vec![None; pts.len()] });
+        // Its walls and gaps from its share of the points the run's fuel allows.
+        let samples = (RUN_SAMPLES / n).min(analysis::SAMPLES);
+        let report = analysis::check_sampled(&mesh, stand.up, stand.bed, &lim, &hints, passes, samples, &mut |pts: &[V3]| if classified { faces_at(host, &world, pts) } else { vec![None; pts.len()] });
         // The ways it could stand, when it was asked or when it needs support as it stands.
         let ranked = if way == "best" || report.errors() > 0 { analysis::orientations(&mesh, &lim, p.flag("lying")) } else { Vec::new() };
         checked.push(Checked { body, stand, report, ranked, flats: faces.flats, chord: tolerance, fine: fine_chord(diag) });

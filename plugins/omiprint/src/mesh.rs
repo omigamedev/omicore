@@ -136,14 +136,22 @@ impl Mesh {
     }
 
     /// For each triangle and each of its edges (corner k to corner k + 1), the triangle across it.
+    /// The edges are found in a sorted list, not hashed: a plugin's hashing is slow, and a body's
+    /// check asks for them on every way up it tries.
     pub fn neighbours(&self) -> Vec<[Option<usize>; 3]> {
-        let mut by_edge: HashMap<(u32, u32), usize> = HashMap::with_capacity(self.t.len() * 3);
+        let mut by_edge: Vec<(u32, u32, usize)> = Vec::with_capacity(self.t.len() * 3);
         for (i, t) in self.t.iter().enumerate() {
             for k in 0..3 {
-                by_edge.insert((t[k], t[(k + 1) % 3]), i);
+                by_edge.push((t[k], t[(k + 1) % 3], i));
             }
         }
-        self.t.iter().map(|t| [0, 1, 2].map(|k| by_edge.get(&(t[(k + 1) % 3], t[k])).copied())).collect()
+        // The last of an edge's triangles, as a map's last insert would be.
+        by_edge.sort_unstable();
+        let across = |a: u32, b: u32| {
+            let end = by_edge.partition_point(|e| (e.0, e.1) <= (a, b));
+            (end > 0 && (by_edge[end - 1].0, by_edge[end - 1].1) == (a, b)).then(|| by_edge[end - 1].2)
+        };
+        self.t.iter().map(|t| [0, 1, 2].map(|k| across(t[(k + 1) % 3], t[k]))).collect()
     }
 
     /// Only the corners the triangles use, renumbered.

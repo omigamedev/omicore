@@ -193,6 +193,9 @@ fixtures = {
 # - worm-30.sc: OmiGears' worm at a 30° pressure angle (`pressure_angle` 30, the rest its
 #   defaults), two halves lying on their cut, where each thread's flank closes in to the end
 #   chamfer at a sharp inside corner.
+# - spur-64p.sc: OmiGears' spur gear of 40 teeth at 64 diametral pitch, 3 mm thick (`tooth_size`
+#   64p, `teeth` 40, `thickness` 3), its teeth 0.6 mm thick at the pitch circle and 0.2 mm at their
+#   tip lands.
 
 # The nut trap in the bracket whose component and design hold sketches of the user's own.
 USER_SKETCH = ("fastener-user-sketch", "fastener", "The nut trap in a bracket whose component holds a sketch of the user's own, as does the design: the run hides no Sketches folder, so both stay shown, and its own sketches hide themselves behind their cuts (checked as the case is written)", {"type": "nut", "faces": [face([110, 60, 10], TOP, "Bracket")]}, "bracket-sketched.sc",
@@ -263,6 +266,8 @@ cases = [
      {"bodies": [{"body": "Slab", "up": [-1.0, 0.0, 0.0], "height_mm": 60.0}]}, None),
     ("print-check-sieve", "print-check", "A sieve plate of 625 holes, whose mesh at the chord a body of its size is best checked at would be more than SolidCraft hands a plugin: checked on the finest mesh that fits, which the reply says, instead of the run ending", {}, "sieve.sc",
      {"passed": True, "checked": 1}, None),
+    ("print-check-thin-teeth", "print-check", "OmiGears' 64P spur of 40 teeth: towards their tips its teeth are thinner than a printed line, where their flanks close in on each other to a narrow land, which the check finds though the flanks are far from parallel", {}, "spur-64p.sc",
+     {"passed": False, "checked": 1, "bodies": [{"body": "Spur gear z40 64P", "errors": 1}]}, None),
     ("print-check-worm-corners", "print-check", "OmiGears' worm at a 30 degree pressure angle, its two halves lying on their cut: where a thread's flank closes in to the end chamfer the faces meet, which is no gap that fuses, so both print without support", {}, "worm-30.sc",
      {"passed": True, "checked": 2}, None),
     ("print-check-turned", "print-check", "The bracket's second placement, in a component turned a quarter about Z: its mesh read in the component and placed in the world, it prints without support", {"bodies": body("Bracket (Bracket:2)")}, "bracket-turned.sc",
