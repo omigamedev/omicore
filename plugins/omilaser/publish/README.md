@@ -302,6 +302,9 @@ They are starting values: the hole gauge among the [test pieces](#test-pieces) t
 lies on (the face it printed on): its footprint seen from above, the convex hull of its mesh, is cut
 through a plate as a pocket, rows by columns of them, so the parts sit on the laser's bed at known
 places, every engraved face at the part's height. The reply gives that height: focus there once.
+SolidCraft hands a plugin at most 8192 points of a body's mesh: a detailed part is read coarser
+than 0.05 mm and its pockets made that much larger all round (the reply says so), and one too
+detailed even at 3.2 mm, a dense imported mesh, is refused.
 
 ![An engraving jig of six pockets with its two crosshairs, a printed tag in five of them](images/engrave-jig.png)
 

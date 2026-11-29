@@ -10,7 +10,7 @@ use super::{form, note, readme, round, round2, sheet_field, Ctx};
 use crate::pockets::{self, crosshair, serial, Grid};
 use crate::sketches;
 use omicore::laser::{self as lz, font, role_name, Drawing, Qualifier, Role};
-use omicore::mesh::{cross, dot, norm, scale, sub, unit};
+use omicore::mesh::{cross, dot, norm, scale, sub, unit, TOLERANCES};
 use omicore::model::{Run, V3};
 use omicore::outline::{moved, Move, Outline, Piece, P};
 use omicore::schema::{choice, int, num, opt, pick, picks, text, Entry, Opt, Params, When};
@@ -33,6 +33,33 @@ const REGISTRATION: [Opt; 3] = [
 
 /// A camera mark's radius: LightBurn's Camera Print and Cut finds dots about 5 mm across best.
 const DOT: f64 = 2.5;
+
+/// How many points of a body's mesh a jig asks SolidCraft for at most: it hands a plugin 8192, and
+/// refuses more, which ends the run.
+const MESH_POINTS: f64 = 6000.0;
+
+/// The finest of omicore's mesh tolerances at which the mesh of the body `measured` describes
+/// (`inspect.measure`'s) keeps under [`MESH_POINTS`]: its corners, and each curved face's two
+/// edges cut into as many chords as a circle as large as the body takes. None: not even the
+/// coarsest does.
+fn mesh_tolerance(measured: &Value) -> Option<f64> {
+    let Some(b) = measured.pointer("/bodies/0") else { return Some(TOLERANCES[0]) };
+    let count = |v: Option<&Value>| v.and_then(Value::as_f64).unwrap_or(0.0);
+    let corners = count(b.get("vertices"));
+    let curved = (count(b.get("faces")) - count(b.pointer("/face_types/plane"))).max(0.0);
+    let corner = |k: &str| -> Option<V3> {
+        let a = b.pointer(&format!("/bbox/{k}"))?.as_array()?;
+        Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
+    };
+    let r = match (corner("min"), corner("max")) {
+        (Some(lo), Some(hi)) => (norm(sub(hi, lo)) / 2.0).max(1.0),
+        _ => 1.0,
+    };
+    TOLERANCES.into_iter().find(|&t| {
+        let chords = (std::f64::consts::PI / (1.0 - (t / r).min(1.0)).acos()).ceil();
+        corners + curved * 2.0 * chords <= MESH_POINTS
+    })
+}
 
 pub fn entry() -> Entry {
     let fields = vec![
@@ -100,10 +127,16 @@ pub fn footprint(points: &[V3], up: V3, base: V3) -> Result<Footprint, String> {
 }
 
 /// The body the pick names, and the way up and a point on the face it lies on: a picked face's
-/// (`model.faces`), or, for a picked body, the design's Z and its lowest point.
+/// (`model.faces`), or, for a picked body, the design's Z and its lowest point. A body the design
+/// lacks is refused before anything reads it: SolidCraft ends a run at the first command that
+/// fails, even one the plugin would catch.
 fn lies_on(host: &mut dyn Host, p: &Params) -> Result<(String, Option<(V3, V3)>), Failure> {
     let picked = p.raw("part").and_then(Value::as_array).and_then(|a| a.first()).cloned().ok_or_else(|| Failure::Input("part", "pick the printed part, or the face it lies on".into()))?;
     let body = picked.get("name").or_else(|| picked.get("body")).and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or_else(|| Failure::Input("part", format!("the pick names no body: {picked}")))?.to_owned();
+    let listed = host.run("inspect.measure", json!({"names_only": true}))?;
+    if !listed.get("bodies").and_then(Value::as_array).into_iter().flatten().any(|b| b.get("name").and_then(Value::as_str) == Some(body.as_str())) {
+        return Err(Failure::Input("part", format!("there is no body called `{body}`: pick a printed part")));
+    }
     if picked.get("type").and_then(Value::as_str) != Some("face") {
         return Ok((body, None));
     }
@@ -149,12 +182,15 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let ctx = Ctx::read(host)?;
     let sheet = ctx.sheet(p);
     let (body, face) = lies_on(host, p)?;
-    let measured = host.run("inspect.measure", json!({"bodies": [body]})).map_err(|_| Failure::Input("part", format!("there is no body called `{body}`: pick a printed part")))?;
+    let measured = host.run("inspect.measure", json!({"bodies": [body]}))?;
     if measured.pointer("/bodies/0/closed").and_then(Value::as_bool) == Some(false) {
         return Err(Failure::Input("part", format!("`{body}` is not a closed solid")));
     }
+    // Its mesh at a tolerance SolidCraft won't refuse: a coarser one reads the footprint up to
+    // that much small where it is curved, which the pockets' clearance makes up.
+    let tolerance = mesh_tolerance(&measured).ok_or_else(|| Failure::Input("part", format!("`{body}` is too detailed to read: SolidCraft hands a plugin at most 8192 points of a body's mesh")))?;
     let comps = host.run("component.list", json!({"compact": true}))?;
-    let mesh = omicore::mesh::read(host, &body, &comps, 0.05)?;
+    let mesh = omicore::mesh::read(host, &body, &comps, tolerance)?;
     let (up, base, lies) = match face {
         Some((up, at)) => (up, at, "on the face picked"),
         None => {
@@ -170,8 +206,11 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         return Err(Failure::Input("border", format!("is too narrow for {} mm camera marks: make it at least {} mm", 2.0 * DOT, 2.0 * DOT + 3.0)));
     }
     // The pocket, about its middle: rounded at its corners by the clearance, unless the kerf the
-    // geometry makes up would take more than that off a round (it is then mitred).
-    let pocket = if clearance > sheet.grow + 0.005 { pockets::grown(&foot.hull, clearance) } else { pockets::grown_mitred(&foot.hull, clearance) };
+    // geometry makes up would take more than that off a round (it is then mitred). A mesh read
+    // coarser than the finest lies up to its tolerance inside a curved outline: that much more.
+    let coarser = tolerance - TOLERANCES[0];
+    let play = clearance + coarser.max(0.0);
+    let pocket = if play > sheet.grow + 0.005 { pockets::grown(&foot.hull, play) } else { pockets::grown_mitred(&foot.hull, play) };
     let (lo, hi) = pockets::bounds(&pocket.iter().flat_map(|q| q.sample(0.05)).collect::<Vec<_>>());
     let centre = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
     let grid = Grid { rows: p.int("rows"), columns: p.int("columns"), pocket: [hi[0] - lo[0], hi[1] - lo[1]], spacing: p.num("spacing"), border };
@@ -222,6 +261,14 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         "sketch" => {
             let picked = p.raw("artwork_sketch").and_then(Value::as_array).and_then(|a| a.first()).cloned().ok_or_else(|| Failure::Input("artwork_sketch", "pick a profile or a curve of the sketch to engrave".into()))?;
             let id = picked.get("sketch").cloned().ok_or_else(|| Failure::Input("artwork_sketch", format!("the pick names no sketch: {picked}")))?;
+            // A sketch the design lacks is refused before it is read, as a run ends at a failed read:
+            // SolidCraft lists the design's sketches (a host that doesn't, its timeline's features).
+            let design = host.run("document.inspect", json!({"measure": false, "timeline": "summary", "bodies": false}))?;
+            let listed = design.get("sketches").filter(|v| v.is_array()).or_else(|| design.get("timeline"));
+            let there = listed.and_then(Value::as_array).into_iter().flatten().any(|s| s.get("id") == Some(&id) || s.get("name") == Some(&id));
+            if !there {
+                return Err(Failure::Input("artwork_sketch", format!("the design has no sketch {id}: pick one of its sketches")));
+            }
             let drawn = sketches::pieces(&host.run("sketch.inspect", json!({"sketch": id}))?);
             let (alo, ahi) = sketches::reach(&drawn).ok_or_else(|| Failure::Input("artwork_sketch", "the sketch draws nothing".into()))?;
             let mid = [(alo[0] + ahi[0]) / 2.0, (alo[1] + ahi[1]) / 2.0];
@@ -318,6 +365,12 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     });
     if ctx.profile.machine == lz::profile::Machine::Diode {
         notes.push("A blue diode won't mark white or clear filament: print the parts in a dark or warm colour".into());
+    }
+    if coarser > 1e-9 {
+        notes.push(format!(
+            "`{body}` is detailed: its mesh was read at {tolerance} mm (SolidCraft hands a plugin at most 8192 points of one), so its pockets were made {} mm larger all round for it to fit",
+            round2(coarser)
+        ));
     }
     note(&mut out, "notes", notes);
     if !ctx.printer_warnings.is_empty() {
@@ -464,6 +517,66 @@ mod tests {
         assert_eq!(refused(on_part(json!({"artwork": "sketch"}))), "artwork_sketch");
         assert_eq!(refused(on_part(json!({"columns": 20, "rows": 20, "spacing": 50}))), "columns");
         assert_eq!(refused(json!({"part": [{"type": "body", "name": "Nothing"}]})), "part");
+    }
+
+    /// The part, and a five-pointed star 14 mm across sketched 40 mm up: the host cases' logo.
+    fn with_logo() -> Fake {
+        let mut h = with_part();
+        let star = (0..10).map(|k| {
+            let r = if k % 2 == 0 { 7.0 } else { 3.0 };
+            let t = std::f64::consts::FRAC_PI_2 + f64::from(k) * std::f64::consts::PI / 5.0;
+            json!({"id": format!("p{}", k + 1), "pos": [r * t.cos(), r * t.sin()], "fixed": true})
+        });
+        let points: Vec<Value> = std::iter::once(json!({"id": "origin", "pos": [0.0, 0.0], "fixed": true})).chain(star).collect();
+        let curves: Vec<Value> = (0..10).map(|i| json!({"id": format!("l{}", i + 1), "type": "line", "a": i + 1, "b": (i + 1) % 10 + 1, "construction": false, "fixed": true})).collect();
+        let plane = json!({"type": "offset", "base": {"type": "origin", "name": "XY"}, "distance": "40"});
+        let sketch = json!({"points": points, "curves": curves, "constraints": [], "counters": {"p": 10, "l": 10}});
+        h.run("timeline.add", json!({"feature": {"type": "sketch", "name": "Logo", "plane": plane, "sketch": sketch}})).unwrap();
+        h
+    }
+
+    #[test]
+    fn a_sketch_is_scored_on_every_part_as_large_as_it_is_drawn() {
+        let mut h = with_logo();
+        let out = execute(&mut h, "engrave-jig", &on_part(json!({"artwork": "sketch", "artwork_sketch": [{"type": "profile", "sketch": "Logo", "index": 0}]}))).unwrap();
+        // The star's points 7 mm out, at 90° and every 72° on: 13.31 across and 12.66 tall.
+        assert_eq!(out["artwork_mm"], json!([13.31, 12.66]));
+        assert_eq!(h.sketch("Engrave jig 2x3 artwork laser score").unwrap().len(), 60);
+    }
+
+    #[test]
+    fn a_body_or_sketch_the_design_lacks_is_refused_before_any_command_names_it() {
+        // SolidCraft ends a run at the first command that fails, even one the plugin catches: no
+        // command may name a body or a sketch that is not there.
+        for params in [
+            json!({"part": [{"type": "body", "name": "Nothing"}]}),
+            json!({"part": [{"type": "face", "body": "Nothing", "point": [0.0, 0.0, 0.0]}]}),
+            on_part(json!({"artwork": "sketch", "artwork_sketch": [{"type": "profile", "sketch": "Nothing", "index": 0}]})),
+        ] {
+            let mut h = with_logo();
+            let before = h.features().len();
+            let field = match execute(&mut h, "engrave-jig", &params) {
+                Err(Failure::Input(field, _)) => field,
+                other => panic!("{params}: {other:?}"),
+            };
+            assert!(["part", "artwork_sketch"].contains(&field), "{field}");
+            assert_eq!(h.features().len(), before);
+            assert!(!h.calls.iter().any(|(_, a)| a.to_string().contains("Nothing")), "{params}: {:?}", h.calls);
+        }
+    }
+
+    #[test]
+    fn a_detailed_part_is_read_coarser_and_one_past_any_tolerance_refused() {
+        let body = |faces: f64, planes: f64, vertices: f64, size: f64| json!({"bodies": [{"faces": faces, "face_types": {"plane": planes}, "vertices": vertices, "bbox": {"min": [0.0, 0.0, 0.0], "max": [size, size, size / 4.0]}}]});
+        // The tag: planes only. The knob: two round faces, 22 mm. A host that tells nothing: the finest.
+        assert_eq!(mesh_tolerance(&body(6.0, 6.0, 8.0, 30.0)), Some(0.05));
+        assert_eq!(mesh_tolerance(&body(5.0, 3.0, 4.0, 22.0)), Some(0.05));
+        assert_eq!(mesh_tolerance(&json!({"bodies": [{"closed": true}]})), Some(0.05));
+        // A 150 mm part of 40 round faces: each circle taken as large as the part (108 mm, half its
+        // box's diagonal) takes 103 chords at 0.05 mm, 52 at 0.2.
+        assert_eq!(mesh_tolerance(&body(50.0, 10.0, 100.0, 150.0)), Some(0.2));
+        // An imported mesh of 9000 points: nothing SolidCraft would hand over.
+        assert_eq!(mesh_tolerance(&body(18000.0, 18000.0, 9000.0, 50.0)), None);
     }
 
     #[test]
