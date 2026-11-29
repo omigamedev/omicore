@@ -10,7 +10,7 @@
   "description": "Every part is a component with its print face marked; pairs and gearboxes come in mesh and joined to turn together. Holes fit your printer profile; 32P, 48P and 64P teeth. Based on Gears by bbonsen.",
   "category": "generators",
   "tags": ["gears", "gearbox", "3d-printing", "involute", "helical", "bevel", "worm", "planetary", "cycloidal", "pulley"],
-  "permissions": ["commands:body", "commands:browser", "commands:component", "commands:document", "commands:joint", "commands:occurrence", "commands:parameters", "commands:plugin", "commands:sketch", "commands:solid", "commands:storage", "commands:timeline"],
+  "permissions": ["commands:body", "commands:browser", "commands:component", "commands:document", "commands:joint", "commands:model", "commands:occurrence", "commands:parameters", "commands:plugin", "commands:sketch", "commands:solid", "commands:storage", "commands:timeline"],
   "files": [
     { "asset": "omigears-0.51.0.zip", "role": "package" },
     { "path": "images/omigears-landscape.png", "role": "image" },

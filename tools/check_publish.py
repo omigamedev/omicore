@@ -165,6 +165,25 @@ def built_manifest(plugin):
         return None, f"{plugin}-manifest printed no JSON: {e}"
 
 
+def manifest_commands(manifest):
+    """Every host command the manifest's entries list (`"commands": [...]`), wherever they are."""
+    found = set()
+
+    def walk(value):
+        if isinstance(value, dict):
+            for key, inner in value.items():
+                if key == "commands" and isinstance(inner, list) and all(isinstance(x, str) for x in inner):
+                    found.update(inner)
+                else:
+                    walk(inner)
+        elif isinstance(value, list):
+            for inner in value:
+                walk(inner)
+
+    walk(manifest)
+    return found
+
+
 def shot_list(plugin):
     """shots.json's shots as tools/shots.py makes them: (name, kind, width, height), or why not."""
     spec, why = read_json(ROOT / "plugins" / plugin / "shots.json")
@@ -373,7 +392,15 @@ class Plugin:
         packages = [f.get("asset") for f in listing.get("files", []) if isinstance(f, dict) and f.get("role") == "package"]
         if packages != [zip_name]:
             problems.append(f"the listing's package is {', '.join(map(str, packages)) or 'missing'}, not {zip_name}, the zip build.sh makes")
-        return problems, f"id, name, version, min_app_version and the package, {zip_name}, are the crate's"
+        # The listing's permissions say which command groups the plugin runs: those of every
+        # command its entries list in the manifest, no more and no fewer.
+        groups = {name.split(".", 1)[0] for name in manifest_commands(manifest)}
+        listed = {p.split(":", 1)[1] for p in listing.get("permissions", []) if isinstance(p, str) and p.startswith("commands:")}
+        if groups - listed:
+            problems.append(f"the listing's permissions leave out the command groups {', '.join(sorted(groups - listed))}, which the manifest's entries run")
+        if listed - groups:
+            problems.append(f"the listing's permissions name the command groups {', '.join(sorted(listed - groups))}, which no entry of the manifest runs")
+        return problems, f"id, name, version, min_app_version, the package, {zip_name}, and the {len(groups)} command groups are the crate's"
 
 
 def main():

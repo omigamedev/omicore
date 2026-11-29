@@ -10,7 +10,7 @@
   "description": "Rims, tires, hubs and tracks sized by RC class or the design's scale, fitted to your printer, placed and joined. Pinned or snap track links, sprockets on wheel hexes, bearings.",
   "category": "generators",
   "tags": ["rc", "rc-cars", "wheels", "tires", "rims", "tank-tracks", "tpu", "3d-printing", "support-free", "robotics"],
-  "permissions": ["commands:body", "commands:browser", "commands:component", "commands:document", "commands:joint", "commands:occurrence", "commands:parameters", "commands:plugin", "commands:solid", "commands:timeline"],
+  "permissions": ["commands:body", "commands:browser", "commands:component", "commands:document", "commands:joint", "commands:model", "commands:occurrence", "commands:parameters", "commands:plugin", "commands:sketch", "commands:solid", "commands:storage", "commands:timeline"],
   "files": [
     { "asset": "omiwheels-0.51.0.zip", "role": "package" },
     { "path": "images/omiwheels-landscape.png", "role": "image" },

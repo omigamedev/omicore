@@ -10,7 +10,7 @@
   "description": "Checks bodies for overhangs, bridges and thin walls, with fixes. Draws fastener holes that print without support. Splits parts too big for the bed into pieces joined by dowels or keys.",
   "category": "generators",
   "tags": ["3d-printing", "support-free", "print-check", "overhangs", "fasteners", "threaded-inserts", "nut-traps", "split", "printer-profile", "calibration"],
-  "permissions": ["commands:appearance", "commands:body", "commands:browser", "commands:component", "commands:document", "commands:inspect", "commands:model", "commands:occurrence", "commands:parameters", "commands:plugin", "commands:sketch", "commands:solid", "commands:timeline"],
+  "permissions": ["commands:appearance", "commands:body", "commands:browser", "commands:component", "commands:document", "commands:inspect", "commands:joint", "commands:model", "commands:occurrence", "commands:parameters", "commands:plugin", "commands:sketch", "commands:solid", "commands:storage", "commands:timeline"],
   "files": [
     { "asset": "omiprint-0.51.0.zip", "role": "package" },
     { "path": "images/omiprint-landscape.png", "role": "image" },
