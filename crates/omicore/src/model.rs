@@ -521,12 +521,16 @@ impl<'h> Run<'h> {
         self.joints[joint.0].name = Some(name.to_owned());
     }
 
-    /// Parts `a` and `b`, both turning, are geared: `b` turns `ra / rb` as far as `a`.
+    /// Parts `a` and `b`, both turning, are geared: `b` turns `ra / rb` as far as `a`. The
+    /// coupling is between their turning joints (each part's last, when it has several), whatever
+    /// other joints they have; [`Run::finish`] refuses a part that has none.
     pub fn geared(&mut self, a: usize, b: usize, ra: f64, rb: f64, internal: bool, reverse: bool) {
         self.links.push(Link::Gear { a, b, ra, rb, internal, reverse });
     }
 
-    /// The pinion `a` (turning) drives the rack `b` (sliding) at pitch radius `radius`.
+    /// The pinion `a` (turning) drives the rack `b` (sliding) at pitch radius `radius`: the
+    /// pinion's turning joint and the rack's sliding joint (each part's last, when it has several);
+    /// [`Run::finish`] refuses a part that has none.
     pub fn racked(&mut self, a: usize, b: usize, radius: f64, reverse: bool) {
         self.links.push(Link::Rack { a, b, radius, reverse });
     }
@@ -549,7 +553,10 @@ impl<'h> Run<'h> {
                 self.host.run("occurrence.move", json!({"occurrence": part.occurrence, "to_matrix": place.matrix()}))?;
             }
         }
-        let mut names: Vec<Option<String>> = vec![None; self.parts.len()];
+        // Each part's turning joint and its sliding joint (the last made, when it has more than
+        // one): what a gear's coupling and a rack's drive.
+        let mut turning: Vec<Option<String>> = vec![None; self.parts.len()];
+        let mut sliding: Vec<Option<String>> = vec![None; self.parts.len()];
         // Every joint made, with the part it moves.
         let mut made: Vec<(usize, String)> = Vec::new();
         // Joints hold a part to the design itself, so they are made only for parts placed in it.
@@ -600,17 +607,27 @@ impl<'h> Run<'h> {
                     args["limits"] = json!([[least, most]]);
                 }
                 self.host.run("joint.as_built", args)?;
-                made.push((joint.part, name.clone()));
-                names[joint.part] = Some(name);
+                match joint.motion {
+                    Motion::Turn => turning[joint.part] = Some(name.clone()),
+                    Motion::Slide => sliding[joint.part] = Some(name.clone()),
+                    Motion::Fixed | Motion::Ball => {}
+                }
+                made.push((joint.part, name));
             }
+            let parts = &self.parts;
+            // A coupling drives a joint of the motion it couples, or there is none to make.
+            let joint = |of: &[Option<String>], i: usize, command: &str, motion: &str| {
+                of[i].clone().ok_or_else(|| Failure::Command(command.into(), format!("{} has no {motion} joint to couple", parts[i].name)))
+            };
             for link in &self.links {
-                let joint = |i: usize| names[i].clone().ok_or_else(|| Failure::Command("joint.gear".into(), "a coupled part has no joint".into()));
                 match *link {
                     Link::Gear { a, b, ra, rb, internal, reverse } => {
-                        self.host.run("joint.gear", json!({"a": joint(a)?, "b": joint(b)?, "ra": ra, "rb": rb, "internal": internal, "reverse": reverse}))?;
+                        let (a, b) = (joint(&turning, a, "joint.gear", "turning")?, joint(&turning, b, "joint.gear", "turning")?);
+                        self.host.run("joint.gear", json!({"a": a, "b": b, "ra": ra, "rb": rb, "internal": internal, "reverse": reverse}))?;
                     }
                     Link::Rack { a, b, radius, reverse } => {
-                        self.host.run("joint.rack_pinion", json!({"a": joint(a)?, "b": joint(b)?, "radius": radius, "reverse": reverse}))?;
+                        let (a, b) = (joint(&turning, a, "joint.rack_pinion", "turning")?, joint(&sliding, b, "joint.rack_pinion", "sliding")?);
+                        self.host.run("joint.rack_pinion", json!({"a": a, "b": b, "radius": radius, "reverse": reverse}))?;
                     }
                 }
             }
@@ -1049,6 +1066,61 @@ mod tests {
         assert_eq!((joints[0]["at"]["point"].clone(), joints[0]["at"]["z"].clone()), (json!([0.0, 0.0, 0.0]), json!([1.0, 0.0, 0.0])));
         assert_eq!((joints[1]["at"]["point"].clone(), joints[1]["at"]["z"].clone()), (json!([10.0, 0.0, 0.0]), json!([0.0, 1.0, 0.0])));
         assert_eq!(joints[1]["limits"], json!([[-5.0, 5.0]]));
+    }
+
+    /// A plugin that couples its parts' joints.
+    struct Coupler;
+
+    impl crate::fake::Plugin for Coupler {
+        const COMMANDS: &'static [&'static str] =
+            &["browser.visibility", "component.activate", "component.create", "component.list", "document.inspect", "joint.as_built", "joint.gear", "joint.rack_pinion"];
+    }
+
+    #[test]
+    fn a_gear_couples_turning_joints_and_a_rack_its_sliding_one() {
+        use crate::fake::Fake;
+        let mut h = Fake::<Coupler>::default();
+        let stems = ["Pinion", "Rack", "Gear"].map(String::from);
+        let mut run = Run::start(&mut h, &stems, "XY").unwrap();
+        let (pinion, _) = run.part("Pinion").unwrap();
+        let (rack, _) = run.part("Rack").unwrap();
+        let (gear, _) = run.part("Gear").unwrap();
+        run.turns(pinion);
+        // The rack slides, and swings on its last joint; the gear turns, and slides on its last.
+        run.slides(rack);
+        run.turns_about(rack, None, [0.0; 3], [1.0, 0.0, 0.0], Some((-5.0, 5.0)));
+        run.turns(gear);
+        run.slides_on(gear, None, Some((0.0, 2.0)));
+        run.geared(pinion, gear, 10.0, 20.0, false, false);
+        run.racked(pinion, rack, 5.0, false);
+        run.finish(&mut json!({})).unwrap();
+        assert_eq!((h.args("joint.gear")[0]["a"].clone(), h.args("joint.gear")[0]["b"].clone()), (json!("Pinion axis"), json!("Gear axis")));
+        assert_eq!((h.args("joint.rack_pinion")[0]["a"].clone(), h.args("joint.rack_pinion")[0]["b"].clone()), (json!("Pinion axis"), json!("Rack slide")));
+        // A part with no joint of the motion its coupling drives is refused.
+        for (rack_slides, gear_turns, command) in [(false, true, "joint.rack_pinion"), (true, false, "joint.gear")] {
+            let mut h = Fake::<Coupler>::default();
+            let mut run = Run::start(&mut h, &stems, "XY").unwrap();
+            let (pinion, _) = run.part("Pinion").unwrap();
+            let (rack, _) = run.part("Rack").unwrap();
+            let (gear, _) = run.part("Gear").unwrap();
+            run.turns(pinion);
+            if rack_slides {
+                run.slides(rack);
+            } else {
+                run.fixed(rack);
+            }
+            if gear_turns {
+                run.turns(gear);
+            } else {
+                run.ball(gear, None, [0.0; 3]);
+            }
+            run.geared(pinion, gear, 10.0, 20.0, false, false);
+            run.racked(pinion, rack, 5.0, false);
+            match run.finish(&mut json!({})) {
+                Err(Failure::Command(c, why)) => assert!(c == command && why.contains(if rack_slides { "Gear has no turning joint" } else { "Rack has no sliding joint" }), "{c}: {why}"),
+                other => panic!("{command}: {other:?}"),
+            }
+        }
     }
 
     #[test]
