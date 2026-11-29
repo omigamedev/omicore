@@ -1,0 +1,29 @@
+{
+  "entry": "fastener",
+  "description": "The nut trap in a bracket whose component holds a sketch of the user's own, as does the design: the run hides no Sketches folder, so both stay shown, and its own sketches hide themselves behind their cuts (checked as the case is written)",
+  "params": {
+    "type": "nut",
+    "faces": [
+      {
+        "type": "face",
+        "body": "Bracket",
+        "index": 0,
+        "point": [
+          110,
+          60,
+          10
+        ]
+      }
+    ]
+  },
+  "design": "bracket-sketched.sc",
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 7841.766
+      }
+    },
+    "tolerance": 0.001
+  }
+}
