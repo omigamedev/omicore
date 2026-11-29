@@ -126,6 +126,29 @@ fixtures = {
     ],
 }
 
+# The nut trap in the bracket whose component and design hold sketches of the user's own.
+USER_SKETCH = ("fastener-user-sketch", "fastener", "The nut trap in a bracket whose component holds a sketch of the user's own, as does the design: the run hides no Sketches folder, so both stay shown, and its own sketches hide themselves behind their cuts (checked as the case is written)", {"type": "nut", "faces": [face([110, 60, 10], TOP, "Bracket")]}, "bracket-sketched.sc",
+               None, None)
+
+
+def check_sketches(case, user, only):
+    """Which sketches show after a run, which SolidCraft's plugin test does not look at: `case`
+    runs once more as it is written, from the steps of its design, and the user's sketches named in
+    `user` must show after it, while every sketch its entry drew stays hidden."""
+    name, entry, _, params, design, *_ = case
+    if only and name not in only:
+        return
+    *_, inspected = omiprint.run(fixtures[design] + [run(entry, params), cmd("document.inspect", measure=False, timeline=False, bodies=False)])
+    shown = {s["name"]: s["visible"] for s in inspected["sketches"]}
+    hidden = [s for s in user if not shown.get(s)]
+    drawn = [s for s, visible in shown.items() if visible and s not in user]
+    if hidden or drawn:
+        raise AssertionError(f"{name}: after the run the user's {hidden} are hidden, and the run's {drawn} show")
+    print(name, "sketches:", shown)
+
+
+check_sketches(USER_SKETCH, ["Bracket outline", "Design outline"], sys.argv[1:])
+
 # (file, entry, description, params, design, expected reply values, expected error, boxes)
 cases = [
     ("printer", "printer", "Defaults: a Bambu Lab P2S with a 0.4 mm nozzle, written as 19 parameters; nothing is modelled", {}, None,
@@ -219,31 +242,9 @@ cases = [
      None, None),
     ("fastener-component", "fastener", "An M3 nut trap in the top of a bracket placed in the design: built in the bracket's component", {"type": "nut", "faces": [face([110, 60, 10], TOP, "Bracket")]}, "bracket.sc",
      None, None),
-    ("fastener-user-sketch", "fastener", "The nut trap in a bracket whose component holds a sketch of the user's own, as does the design: the run hides no Sketches folder, so both stay shown, and its own sketches hide themselves behind their cuts (checked as the case is written)", {"type": "nut", "faces": [face([110, 60, 10], TOP, "Bracket")]}, "bracket-sketched.sc",
-     None, None),
+    USER_SKETCH,
     ("fastener-refused", "fastener", "A printed thread lying in a wall is refused before anything changes", {"type": "tapped", "faces": [WALL_AT(20, 8)]}, "plate.sc", None, "invalid_input"),
     ("fastener-off-the-face", "fastener", "A grid that runs off the picked face is refused", {"pattern": "grid", "columns": 6, "pitch_x": 20, "faces": [TOP_AT(45, 30)]}, "plate.sc", None, "invalid_input"),
 ]
 
-# Which sketches show after a run, which SolidCraft's plugin test does not look at: each case named
-# here runs once more as it is written, from the steps of its design, and the user's sketches named
-# must show after it, while every sketch its entry drew stays hidden.
-USER_SKETCHES = {"fastener-user-sketch": ["Bracket outline", "Design outline"]}
-
-
-def check_sketches(only):
-    for name, entry, _, params, design, *_ in cases:
-        if name not in USER_SKETCHES or (only and name not in only):
-            continue
-        *_, inspected = omiprint.run(fixtures[design] + [run(entry, params), cmd("document.inspect", measure=False, timeline=False, bodies=False)])
-        shown = {s["name"]: s["visible"] for s in inspected["sketches"]}
-        user = USER_SKETCHES[name]
-        hidden = [s for s in user if not shown.get(s)]
-        drawn = [s for s, visible in shown.items() if visible and s not in user]
-        if hidden or drawn:
-            raise AssertionError(f"{name}: after the run the user's {hidden} are hidden, and the run's {drawn} show")
-        print(name, "sketches:", shown)
-
-
-check_sketches(sys.argv[1:])
 omiprint.write(fixtures, cases, only=sys.argv[1:])
