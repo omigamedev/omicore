@@ -18,7 +18,25 @@
       "body_count": 1,
       "total": {
         "volume_mm3": 12310.38
-      }
+      },
+      "bodies": [
+        {
+          "name": "Spur gear z20 m2",
+          "volume_mm3": 12310.38,
+          "bbox": {
+            "min": [
+              -22.0,
+              -22.0,
+              0.0
+            ],
+            "max": [
+              22.0,
+              22.0,
+              15.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

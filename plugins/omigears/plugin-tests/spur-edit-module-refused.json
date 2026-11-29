@@ -7,6 +7,7 @@
   },
   "design": "recorded-spur-48p.sc",
   "expect": {
-    "error": "invalid_input"
+    "error": "invalid_input",
+    "message": "does not apply to this gear as it was made: it applies when tooth_size is module, and its tooth_size is 48p. Give tooth_size with it"
   }
 }
