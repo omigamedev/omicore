@@ -58,10 +58,20 @@ pub enum Ty {
 }
 
 /// When a field shows. A field that does not show is left out of the run, so it takes its default.
+///
+/// SolidCraft reads a controlling field that a script leaves out as missing, and a missing field
+/// matches neither `Is` nor `OneOf`; [`Params`] reads it as its default. They agree when the
+/// condition fails for the controller's default. A condition that holds for the default is
+/// written as [`When::NoneOf`] the other values, which a missing field passes too: "the contact is
+/// the printed spring", the default, is `NoneOf("contact", &["spring", "leaf"])`, so a script that
+/// sets the spring's travel without naming the contact keeps it.
 #[derive(Clone, Debug)]
 pub enum When {
     Is(&'static str, &'static str),
     OneOf(&'static str, &'static [&'static str]),
+    /// The field is none of these: SolidCraft's `{"not": {"field": …, "in": […]}}`, which a missing
+    /// field passes.
+    NoneOf(&'static str, &'static [&'static str]),
     NonZero(&'static str),
     On(&'static str),
     All(Vec<When>),
@@ -74,6 +84,7 @@ impl When {
         match self {
             When::Is(field, value) => json!({"field": field, "eq": value}),
             When::OneOf(field, values) => json!({"field": field, "in": values}),
+            When::NoneOf(field, values) => json!({"not": {"field": field, "in": values}}),
             When::NonZero(field) => json!({"not": {"field": field, "eq": 0}}),
             When::On(field) => json!({"field": field, "eq": true}),
             When::All(all) => json!({"all": all.iter().map(When::json).collect::<Vec<_>>()}),
@@ -87,6 +98,7 @@ impl When {
         match self {
             When::Is(field, value) => read(field).is_some_and(|v| v.as_str() == Some(value)),
             When::OneOf(field, among) => read(field).is_some_and(|v| v.as_str().is_some_and(|s| among.contains(&s))),
+            When::NoneOf(field, among) => !read(field).is_some_and(|v| v.as_str().is_some_and(|s| among.contains(&s))),
             When::NonZero(field) => read(field).is_some_and(|v| v.as_f64().is_some_and(|x| x != 0.0)),
             When::On(field) => read(field).is_some_and(|v| v.as_bool() == Some(true)),
             When::All(all) => all.iter().all(|w| w.holds(entry, values, depth)),
@@ -514,6 +526,19 @@ mod tests {
         assert!(Params::check(&e, &json!({"bore_shape": "star"})).is_ok());
         let shown = json!({"bore": 5, "bore_shape": "hex"});
         assert_eq!(Params::check(&e, &shown).unwrap().choice("bore_shape"), "hex");
+    }
+
+    #[test]
+    fn a_field_shown_for_its_controllers_default_is_written_as_none_of_the_others() {
+        let mut e = sample();
+        e.fields.push(choice("kind", "Kind", "plain", &[opt("plain", "Plain"), opt("spring", "Spring"), opt("leaf", "Leaf")]));
+        e.fields.push(num("travel", "Travel (mm)", 1.5, 0.0, 2.0).when(When::NoneOf("kind", &["spring", "leaf"])));
+        let f = e.field("travel").unwrap();
+        assert_eq!(f.schema()["x-solidcraft-visible-when"], json!({"not": {"field": "kind", "in": ["spring", "leaf"]}}));
+        // The default kind, given or left out, shows it; another kind hides it.
+        assert_eq!(Params::check(&e, &json!({"travel": 1.0})).unwrap().num("travel"), 1.0);
+        assert_eq!(Params::check(&e, &json!({"kind": "plain", "travel": 1.0})).unwrap().num("travel"), 1.0);
+        assert_eq!(Params::check(&e, &json!({"kind": "leaf", "travel": 1.0})).unwrap().num("travel"), 1.5);
     }
 
     #[test]
