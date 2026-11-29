@@ -185,7 +185,7 @@ end's slide and the spring closes up. The spring to print stands beside the shoc
 | **Friction** (default) | An O-ring in a groove round the piston drags on the bore; the cap is vented. Works on a printed shaft |
 | **Oil** | Silicone oil through holes in the piston (3 of 1.4 mm in a 12 mm bore: more or larger holes damp less), an O-ring sealing the steel rod in the body's floor, and over the oil a bought **bladder** under a vented cap or an **air gap** bled through an M2 screw |
 | **Air** | A sealed cap: the air over an O-ring piston springs and damps; the steel rod sealed by an O-ring |
-| **Spring only** | No damping: the piston only guides the shaft, its vents letting the air by |
+| **Spring only** | No damping: the piston only guides the shaft, two vents letting the air by with two lines of wall round each; a piston too small for that has none, and the air passes round its loose fit |
 
 A **printed shaft** (4 mm at 1/10) prints lying on a flat; the D that flat makes keys it into the
 piston and the lower end, held snug. A **steel rod** (3 mm at 1/10, or piano wire) is pressed and

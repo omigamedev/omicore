@@ -81,6 +81,8 @@ cases = [
     ("shock-bought-spring", "shock", "A bought steel spring, shown as a reference, the collar set for its preload", {"spring": "bought"}),
     ("shock-in-place", "shock", "The spring printed round the body, in the same print", {"spring_print": "in_place"}),
     ("shock-scale-8", "shock", "From the scale in a 1/8 design", {}, "scale-8.sc"),
+    ("shock-spring-only-small-bore", "shock", "A spring-only shock with a 6 mm bore round a 3 mm printed shaft: its piston's 1 mm ring has no room for vents walled by two lines, so it has none",
+     {"damper": "none", "bore": 6, "shaft_diameter": 3}, None, {"piston": {"diameter_mm": 5.45, "thickness_mm": 2.4, "vents": {"count": 0}}}),
     ("shock-refused", "shock", "A shock shorter than 48 mm is refused", {"length": 40}, None, None, "invalid_input"),
     ("block", "block", "Defaults: a beam of 9 holes on the Omi grid, 10 mm apart at 1/10", {}, None, None, None, True),
     ("block-corner-toy", "block", "A corner of 3 and 4 holes on the 8 mm toy grid", {"kind": "corner", "grid": "toy", "holes": 3, "holes_b": 4}),

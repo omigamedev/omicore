@@ -481,8 +481,12 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
             Some((n, hole, at))
         }
         Damper::None => {
-            let hole = ((piston_r - hole_r) * 0.6).max(1.0);
-            Some((2, hole, (hole_r + piston_r) / 2.0))
+            // Two vents between the shaft's hole and the rim, two lines of wall either side as the
+            // oil's holes keep: 0.6 of the room there, in tenths, a millimetre at least. A piston
+            // too small for that has none, and the air passes round its loose fit.
+            let room = piston_r - hole_r - 2.0 * pr.min_wall();
+            let hole = ((0.6 * (piston_r - hole_r)).min(room) * 10.0 + 1e-9).floor() / 10.0;
+            (hole >= 1.0 - 1e-9).then_some((2, hole, (hole_r + piston_r) / 2.0))
         }
         _ => None,
     };
@@ -1107,10 +1111,11 @@ fn describe(out: &mut Value, plan: &Plan, p: &Params, ctx: &Ctx) {
     out["collar"] = json!({"screws_down_mm": round(plan.collar_down), "outside_mm": round(2.0 * plan.collar_r)});
     out["shaft"] = json!({"kind": if plan.shaft.printed { "printed" } else { "steel rod" }, "diameter_mm": round(plan.shaft.diameter), "length_mm": round(plan.shaft_len), "slides_in_mm": round(shaft_slide(&plan.shaft, ctx))});
     out["piston"] = json!({"diameter_mm": round(2.0 * plan.piston_r), "thickness_mm": round(plan.piston_t)});
-    if let Some((n, hole, _)) = plan.piston_holes {
-        if plan.damper == Damper::Oil {
-            out["piston"]["holes"] = json!({"count": n, "diameter_drawn_mm": round(hole)});
-        }
+    match (plan.damper, plan.piston_holes) {
+        (Damper::Oil, Some((n, hole, _))) => out["piston"]["holes"] = json!({"count": n, "diameter_drawn_mm": round(hole)}),
+        (Damper::None, Some((n, hole, _))) => out["piston"]["vents"] = json!({"count": n, "diameter_drawn_mm": round(hole)}),
+        (Damper::None, None) => out["piston"]["vents"] = json!({"count": 0}),
+        _ => {}
     }
     let end = |e: &End| match e {
         End::Eye => json!({"kind": "eye", "hole_mm": round(plan.eye.hole), "screw": "M3", "width_mm": round(plan.eye.width)}),
@@ -1170,6 +1175,9 @@ fn describe(out: &mut Value, plan: &Plan, p: &Params, ctx: &Ctx) {
     }
     if plan.damper == Damper::Oil {
         notes.push("fill with the shaft fully out, bleed the air, then fit the bladder or leave the gap and screw the cap on".into());
+    }
+    if plan.damper == Damper::None && plan.piston_holes.is_none() {
+        notes.push("the piston is too small for vents with two lines of wall round them: it has none, and the air passes round its loose fit".into());
     }
     note(out, "notes", &notes);
 }
@@ -1307,6 +1315,33 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_spring_only_piston_keeps_two_lines_of_wall_round_its_vents() {
+        // Between the shaft's hole and the rim, as the oil piston's holes: two lines (0.84 mm) of
+        // wall either side of each vent, or no vents. A 6 mm bore round a 3 mm printed shaft has
+        // a ring 1.05 mm wide: no vents (a 1 mm vent left 0.025 mm either side).
+        let wall = Ctx::defaults().printer.min_wall();
+        for n in [8.0, 10.0, 12.0, 16.0, 28.0] {
+            for values in [json!({"damper": "none"}), json!({"damper": "none", "shaft": "steel"}), json!({"damper": "none", "bore": 6, "shaft_diameter": 3}), json!({"damper": "none", "bore": 10, "shaft_diameter": 4, "length": 80})] {
+                let plan = plan_at(values.clone(), n).unwrap_or_else(|e| panic!("1/{n} {values}: {e:?}"));
+                if let Some((count, hole, at)) = plan.piston_holes {
+                    assert!(count == 2 && hole >= 1.0 - 1e-9, "1/{n} {values}: {hole}");
+                    assert!(at - hole / 2.0 - plan.hole_r >= wall - 1e-9 && plan.piston_r - at - hole / 2.0 >= wall - 1e-9, "1/{n} {values}: {hole} at {at}");
+                }
+            }
+        }
+        assert_eq!(plan_at(json!({"damper": "none", "bore": 6, "shaft_diameter": 3}), 10.0).unwrap().piston_holes, None);
+        // At 1/10 the ring is 3.55 wide: two vents of 1.8, as wide as the walls leave.
+        let vents = plan_at(json!({"damper": "none"}), 10.0).unwrap().piston_holes.unwrap();
+        assert!((vents.1 - 1.8).abs() < 1e-9, "{vents:?}");
+        // Built without vents, the reply says so.
+        let mut h = crate::tests::Fake::default();
+        let out = super::super::execute(&mut h, "shock", &json!({"damper": "none", "bore": 6, "shaft_diameter": 3})).unwrap();
+        assert_eq!(out["piston"]["vents"], json!({"count": 0}));
+        assert!(!h.features().iter().any(|f| f.ends_with("piston 95 holes")), "{:?}", h.features());
+        assert!(out["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().contains("too small for vents")), "{}", out["notes"]);
     }
 
     #[test]
