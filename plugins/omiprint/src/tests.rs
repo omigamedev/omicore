@@ -1141,9 +1141,26 @@ fn a_long_beam_is_cut_once_and_joined_by_printed_dowels() {
     assert_eq!(h.args("occurrence.copy").len(), sites - 1);
     assert_eq!(out["joint_sizes"], json!({"pin_mm": 5.0, "hole_mm": 5.35, "depth_each_side_mm": 7.8}));
     assert!(out["glue"].as_str().unwrap().starts_with("CA or epoxy"));
-    // Its sketches hidden by their folder; one line for each piece in the Messages panel.
-    assert!(h.args("browser.visibility").iter().any(|v| v["tree_folders"] == json!(["c0/sketches"])));
+    // Its sketches hide themselves behind their cuts; one line for each piece in the Messages panel.
+    split_hides_no_sketches_folder(&h);
     assert!(h.messages.iter().any(|(_, m)| m.starts_with("Beam A1: prints without support")));
+}
+
+/// A split hides no Sketches folder of the design, which would hide the user's own sketches in it
+/// too (#59): every sketch it draws is the profile of an extrude or a revolve after it, which
+/// SolidCraft hides it for. (The printed pins' own component hides its folder, as every Omi part's
+/// does.)
+fn split_hides_no_sketches_folder(h: &Fake) {
+    for v in h.args("browser.visibility") {
+        let folders: Vec<&str> = v["tree_folders"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        assert!(!folders.contains(&"c0/sketches"), "{v}");
+    }
+    assert!(!h.sketches().is_empty());
+    for drawn in h.sketches() {
+        let i = h.timeline.iter().position(|f| f.kind == "sketch" && json!(f.name) == drawn["name"]).unwrap();
+        let used = h.timeline[i + 1..].iter().any(|f| matches!(f.kind.as_str(), "solid.extrude" | "solid.revolve") && f.args["sketch"] == json!(h.timeline[i].id));
+        assert!(used, "the sketch {} is the profile of no extrude or revolve after it, so SolidCraft would show it", drawn["name"]);
+    }
 }
 
 #[test]
@@ -1184,6 +1201,7 @@ fn a_plate_too_thin_for_dowels_is_refused_and_a_jigsaw_edge_joins_it() {
     // planned 12 mm short of the bed, and each fits it.
     assert_eq!((out["bed_mm"].clone(), out["planned_bed_mm"].clone()), (json!([250.0, 250.0, 253.0]), json!([238.0, 238.0, 241.0])));
     assert_eq!(out["fit_bed"], json!(true));
+    split_hides_no_sketches_folder(&h);
 }
 
 #[test]
@@ -1207,6 +1225,7 @@ fn keys_steel_pins_and_magnets_build_their_own_way() {
     // The piece with the keys does not stand on them.
     let a1 = out["pieces"].as_array().unwrap().iter().find(|p| p["name"] == "Beam A1").unwrap();
     assert!(!a1["standing"].as_str().unwrap().contains("A1"), "{a1}");
+    split_hides_no_sketches_folder(&h);
     // Steel dowels: holes only, and the pins to buy.
     let mut h = beam();
     let out = run(&mut h, "split", json!({"body": body_pick("Beam"), "joint": "steel", "steel": "5"})).unwrap();

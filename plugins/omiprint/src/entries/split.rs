@@ -382,17 +382,16 @@ fn children(part: &Mesh, cuts: &[Cut]) -> Vec<Vec<Mesh>> {
     out
 }
 
-/// The sketch plane through `origin` with axes `x` and `y`, in the design itself.
-fn sketch_in_design(host: &mut dyn Host, name: &str, origin: V3, x: V3, y: V3, outline: &[omicore::outline::Piece], sketches: &mut Vec<Value>) -> Result<Value, Failure> {
+/// The sketch plane through `origin` with axes `x` and `y`, in the design itself. Each is the
+/// profile of the extrude or the revolve that follows it, which SolidCraft hides it for.
+fn sketch_in_design(host: &mut dyn Host, name: &str, origin: V3, x: V3, y: V3, outline: &[omicore::outline::Piece]) -> Result<Value, Failure> {
     let mut feature = Sketch::of(name, Plane::Across(0.0), outline).feature(0);
     feature["plane"] = crate::geom::plane(&Place::HOME, origin, x, y);
     let reply = host.run("timeline.add", json!({ "feature": feature }))?;
     if let Some(e) = reply.get("error").filter(|e| !e.is_null()) {
         return Err(Failure::Command("timeline.add".into(), format!("the sketch {name} could not be added: {e}")));
     }
-    let id = reply.get("feature").filter(|f| f.is_u64()).cloned().unwrap_or_else(|| json!(name));
-    sketches.push(id.clone());
-    Ok(id)
+    Ok(reply.get("feature").filter(|f| f.is_u64()).cloned().unwrap_or_else(|| json!(name)))
 }
 
 /// The body names a feature made, from its reply.
@@ -635,7 +634,6 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
 
     // ---- the joints ------------------------------------------------------------------------------
     host.progress(0.55, "joints");
-    let mut sketches: Vec<Value> = Vec::new();
     let mut hardware: Vec<String> = Vec::new();
     let mut seams_out: Vec<Value> = Vec::new();
     let root = Body { world: source.clone(), def: source.clone(), component: 0, occurrence: None, place: Place::HOME, path: Vec::new() };
@@ -650,14 +648,14 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
                 let profile = joints::hole_profile(&joint);
                 for (i, site) in s.sites.iter().enumerate() {
                     let name = format!("{tag} hole {}", i + 1);
-                    let sk = sketch_in_design(host, &format!("{name} sketch"), *site, s.e1, s.n, &[polygon(&profile)], &mut sketches)?;
+                    let sk = sketch_in_design(host, &format!("{name} sketch"), *site, s.e1, s.n, &[polygon(&profile)])?;
                     host.run("solid.revolve", json!({"sketch": sk, "axis": {"origin": v3(*site), "dir": unit_v3(s.n)}, "operation": "cut", "targets": [below, above], "name": name}))?;
                 }
             }
             Kind::Key => {
                 let origin = scale(s.n, s.o);
                 let squares: Vec<omicore::outline::Piece> = s.sites.iter().map(|q| polygon(&joints::key_square([dot(*q, s.e1), dot(*q, s.e2)], joint.size))).collect();
-                let sk = sketch_in_design(host, &format!("{tag} keys sketch"), origin, s.e1, s.e2, &squares, &mut sketches)?;
+                let sk = sketch_in_design(host, &format!("{tag} keys sketch"), origin, s.e1, s.e2, &squares)?;
                 let reply = host.run("solid.extrude", json!({"sketch": sk, "distance": joint.depth, "taper": "-45 deg", "operation": "new", "name": format!("{tag} keys"), "body_name": format!("{tag} keys")}))?;
                 let keys = created(&reply);
                 host.run("solid.combine", json!({"target": above, "tools": keys, "operation": "cut", "keep_tools": true, "offset": joint.side, "name": format!("{tag} key pockets")}))?;
@@ -670,7 +668,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
                 let centre = scale(centre, 1.0 / s.room.len().max(1) as f64);
                 let (lo_s, hi_s) = s.room.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), q| (l.min(dot(*q, slide)), h.max(dot(*q, slide))));
                 let length = (hi_s - lo_s) + 4.0 * printer.line + 20.0;
-                let sk = sketch_in_design(host, &format!("{tag} tongue sketch"), centre, w, s.n, &[polygon(&joints::tongue(joint.depth))], &mut sketches)?;
+                let sk = sketch_in_design(host, &format!("{tag} tongue sketch"), centre, w, s.n, &[polygon(&joints::tongue(joint.depth))])?;
                 let reply = host.run("solid.extrude", json!({"sketch": sk, "distance": round(length), "direction": "symmetric", "operation": "new", "name": format!("{tag} tongue"), "body_name": format!("{tag} tongue")}))?;
                 let tongue = created(&reply);
                 host.run("solid.combine", json!({"target": tongue[0], "tools": [above], "operation": "intersect", "keep_tools": true, "name": format!("{tag} tongue trimmed")}))?;
@@ -715,7 +713,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
                         continue;
                     }
                     let side = if way > 0.0 { "out" } else { "in" };
-                    let sk = sketch_in_design(host, &format!("{tag} tabs {side} sketch"), origin, along, s.n, &mine, &mut sketches)?;
+                    let sk = sketch_in_design(host, &format!("{tag} tabs {side} sketch"), origin, along, s.n, &mine)?;
                     let reply = host.run("solid.extrude", json!({"sketch": sk, "distance": round(thick), "direction": "symmetric", "operation": "new", "name": format!("{tag} tabs {side}"), "body_name": format!("{tag} tabs {side}")}))?;
                     let tabs = created(&reply);
                     for t in &tabs {
@@ -756,7 +754,6 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
                                 let name = if j == 0 { format!("{tag} screw {}", i + 1) } else { format!("{tag} screw {} {label}", i + 1) };
                                 b.cut_into(&root, &face, &name, cut, &[below.clone(), above.clone()])?;
                             }
-                            sketches.extend(b.sketches);
                             screws_made += 1;
                         }
                     }
@@ -790,9 +787,8 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         }
         seams_out.push(seam);
     }
-    if !sketches.is_empty() {
-        host.run("browser.visibility", json!({"visible": false, "tree_folders": ["c0/sketches"]}))?;
-    }
+    // Each sketch drawn here is the profile of the extrude or the revolve after it, which SolidCraft
+    // hides it for: no Sketches folder is hidden, which would hide the user's own sketches too (#59).
 
     // ---- the pieces as components, named by their seams ----------------------------------------
     host.progress(0.7, "pieces");

@@ -431,7 +431,9 @@ The cut faces' edges get a **0.5 × 45° chamfer**: it takes the elephant's foot
 on its cut face, and leaves a groove at the seam to fill. **Pieces apart** moves the pieces away
 from the part's middle, to see the seams. A part in a component placed away from the design's
 origin is copied into the design and cut there, the original hidden: from a plugin, SolidCraft
-0.51.2's features picked by points fail in such a component.
+0.51.2's features picked by points fail in such a component. The sketches the joints are cut and
+added from hide themselves, as SolidCraft hides a sketch that a later extrude or revolve uses;
+Split hides no sketch of yours.
 
 ## Building from source
 
