@@ -1,13 +1,16 @@
 {
   "entry": "motor-mount",
-  "description": "A Pololu 37D's plate: six M3 holes on Ø31 and the relief on its offset shaft, slotted 1.5 mm of the 2 its holes beside the relief allow",
+  "description": "A Pololu 37D's plate at the defaults: six M3 holes on Ø31 and the relief on its offset shaft, slotted the 2 mm its holes beside the relief allow",
   "params": {
-    "motor": "37d",
-    "slot": 1.5
+    "motor": "37d"
   },
   "expect": {
     "reply": {
       "result": {
+        "slot": {
+          "mm": 2.0,
+          "longest_that_fits": true
+        },
         "print_faces": [
           "Motor plate 37D"
         ]
@@ -16,8 +19,42 @@
     "model": {
       "body_count": 2,
       "total": {
-        "volume_mm3": 71453.1
-      }
+        "volume_mm3": 71384.3
+      },
+      "bodies": [
+        {
+          "name": "Motor plate 37D",
+          "volume_mm3": 11269.69,
+          "bbox": {
+            "min": [
+              -28.5,
+              -29.5,
+              0.0
+            ],
+            "max": [
+              30.5,
+              29.5,
+              4.0
+            ]
+          }
+        },
+        {
+          "name": "37D motor (reference)",
+          "volume_mm3": 60114.61,
+          "bbox": {
+            "min": [
+              -18.5,
+              -18.5,
+              -54.7
+            ],
+            "max": [
+              18.5,
+              18.5,
+              28.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }
