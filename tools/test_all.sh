@@ -14,7 +14,7 @@
 # target/omi/test-all/. Exits 1 when a unit test, a build or a host case failed.
 # docs/plugin-guide.md (Tests) has how to run it every night.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 2
 
 PLUGINS=()
 for id in "$@"; do
