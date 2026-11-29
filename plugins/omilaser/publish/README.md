@@ -275,9 +275,9 @@ warned about: they burn thin and char.
 The teeth turn; the pins and the bore stay put, so every layer lines up on them. Glue the layers in
 order, 1 at the bottom.
 
-A tall stack takes a while to apply: SolidCraft reads each layer as sheet metal, some 20 to 30
-seconds a layer of 24 teeth (its curved flanks take longest). The preview leaves that out, so the
-form follows your changes at once.
+A tall stack takes a while to apply: SolidCraft reads each layer as sheet metal, some 20 to 40
+seconds a layer of a 24-tooth gear, and up to three minutes a layer of a 60-tooth ring (the curved
+flanks take longest). The preview leaves that out, so the form follows your changes at once.
 
 ### Bores and pins
 
