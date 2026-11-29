@@ -16,16 +16,16 @@ a scratch plugins folder of its own (solidcraft-cli run --plugins-dir), never So
 SolidCraft's plugin test runs one plugin's entry a case, so this two-plugin check is a script, not
 host cases.
 
-For each body the print check stands on its print face: the reply's `up`. Where the check cannot
-find the face SolidCraft marked (it names faces differently from body.print_faces on some bodies
-made of several features, and then stands the body as it lies, +Z up), the script works out the
-print direction itself, as OmiGears draws its parts (each on its own XY plane, its print face on
-the bottom; a printed worm's halves on their cut, +Y and -Y), turns the body's placement so that
-direction is +Z, and checks it again as it lies.
+For each body the print check stands on its print face: the reply's `up`. The script checks that
+direction against the one OmiGears draws its parts in (each on its own XY plane, its print face on
+the bottom; a printed worm's halves on their cut, +Y and -Y), turned by the body's placement. Should
+the check not find the face SolidCraft marked (and stand the body as it lies, +Z up, as OmiPrint
+did on bodies made of several features before it matched print faces by their geometry), the script
+turns the body's placement so that direction is +Z, and checks it again as it lies.
 
-Exit status 0 when no body has an error but those ACCEPTED lists, each with its reason (one of the
-print check's false positives, or a real limit OmiGears' reply warns of); 1 otherwise, or when a
-case fails to run. Warnings are reported, not failed. docs/audits/omigears-support-free.md is what
+Exit status 0 when no body has an error but those ACCEPTED lists, each with its reason (a real
+limit, which OmiGears' reply warns of, or a part that is not printed; a false positive of the print
+check, until OmiPrint fixes it); 1 otherwise, or when a case fails to run. Warnings are reported, not failed. docs/audits/omigears-support-free.md is what
 this audit found.
 
 Needs Python 3.8, and solidcraft-cli on the PATH or named by SOLIDCRAFT_CLI."""
@@ -140,8 +140,8 @@ ACCEPTED = [
     ("pulley*", "Pulley GT2 2 mm *", "wall",
      "real, and the belt's: a GT2 2 mm pulley's lands are 0.4-0.6 mm wide once the grooves take the printing room, under one or two printed lines; the reply warns"),
     ("pulley*", "Pulley MXL *", "wall", "real, and the belt's: an MXL pulley's lands are about 0.3 mm wide; the reply warns"),
-    ("worm-pa30", "Worm * half *", "gap",
-     "a print-check false positive: a zero-width gap of a few hundredths of a mm2 where a thread's flank meets the end chamfer in a sharp inside corner; a corner does not fuse"),
+    ("*64p", "* 64P", "wall",
+     "real: 64P teeth are about 0.6 mm thick at the pitch circle and 0.2 mm at the tips, under one printed line towards the tips; the spur's reply warns, the internal gear's of its pinion does not yet"),
     ("worm-exact", "Worm m2 x1 RH", "overhang", "machined (Made by: Machining): one piece standing on an end, not printed; a printed worm is two halves"),
     ("ratchet-35", "Pawl *", "wall",
      "real: 35 teeth round 50 mm leave the pawl's tip a finger thinner than a printed line at its heel; the reply warns, and fewer or higher teeth make it thicker"),
