@@ -8,7 +8,7 @@ default, takes a tolerance per case (`Case.tolerance`), and notes, as it writes 
 case whose expectations hold for what a sibling makes. None of the cases has been regenerated
 yet: tighten these once the branches regenerating their plugins' cases have landed.
 
-Found at `c12fc99` (batch-2): 59 pairs of cases of one entry with the same body count and total
+Found at `b25ec84` (batch-2): 60 pairs of cases of one entry with the same body count and total
 volumes within 0.2 % of each other. The pairs with their volumes come from the cases as they are;
 what per-body expectations change was measured by writing the cases of OmiPrint, and those of the
 pairs below of OmiGears, OmiDrive and OmiMold, with the new generator into scratch folders
@@ -57,7 +57,10 @@ Each case below passes what the cases after it make. A tolerance of 1e-5 parts e
   `fastener-inserts` and `fastener` (0.037 %; `type`, `holes`), and OmiMold `ring-mold-rim` and
   `ring-mold` (0.055 %; the faces they print on).
 - The same model by design: OmiGears `spur-edit-mate` and `spur-pair` (0 %). The edit's reply
-  (`edited`) tells it from the pair, but `spur-pair` passes what the edit makes.
+  (`edited`) tells it from the pair, but `spur-pair` passes what the edit makes. OmiPrint
+  `fastener-user-sketch` and `fastener-component` (0 %): the same nut trap, in a bracket that has
+  sketches of the user's own or not; what tells them apart, the sketches left showing, OmiPrint's
+  `make_plugin_tests.py` checks as it writes the cases, since plugin test does not look at it.
 - More than 0.1 % apart, so beyond the tolerance, though closer than twice it: OmiGears
   `planetary-gearbox-edit` and `planetary-gearbox-two-stages` (0.107 %), and 19 more OmiPrint
   `fastener` pairs (0.11 % to 0.20 %), which a tolerance of 1e-5 for those cases keeps apart.
