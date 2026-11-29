@@ -297,6 +297,52 @@ fn the_contacts_are_sized_to_the_metal() {
     assert_eq!(out["spring_check"]["travel_mm"], json!(2.0));
 }
 
+/// A plate the cell pushes home stands flush with the face the cell bears on, the end wall's or
+/// its printed spring's pusher's: its slot's back lies the metal's thickness behind that face, and
+/// the slot's room in front of it. The interior length and the spring check run between those
+/// faces. The slots lay 0.1 + the hole compensation deeper, so a flat end met plastic and the plate
+/// rattled loose, and a coil spring stood 0.6 mm further from its cell than the check counted.
+#[test]
+fn a_cell_pushes_its_plate_home_flush_with_the_face_it_bears_on() {
+    for params in [json!({}), json!({"series": 3, "parallel": 2}), json!({"contact": "spring", "plate_thickness": 0.3}), json!({"layout": "line", "series": 2, "contact": "leaf", "leaf_travel": 3}), json!({"cell": "c", "plate_thickness": 1.0})] {
+        let (h, out) = built("battery", params.clone());
+        let length = out["pocket"]["length_mm"].as_f64().unwrap();
+        let slot = out["pocket"]["slot_mm"].as_f64().unwrap();
+        let t = params["plate_thickness"].as_f64().unwrap_or(0.5);
+        // The faces the cells bear on, and which way is into them.
+        let mut faces = vec![(-length / 2.0, -1.0), (length / 2.0, 1.0)];
+        if let Some(free) = out["flexure"]["stands_mm"].as_f64() {
+            faces.extend([(-length / 2.0 + free, -1.0), (length / 2.0 - free, 1.0)]);
+        }
+        let outline = h.sketch(&format!("{} contact slots profile", out["body"].as_str().unwrap())).unwrap();
+        for slot_loop in omicore::outline::loops(&outline, 0.05) {
+            let (x0, x1) = slot_loop.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p[0]), hi.max(p[0])));
+            let (face, into) = *faces.iter().min_by(|a, b| ((x0 + x1) / 2.0 - a.0).abs().total_cmp(&((x0 + x1) / 2.0 - b.0).abs())).unwrap();
+            let (back, front) = (face + into * t, face - into * (slot - t));
+            assert!((x0 - back.min(front)).abs() < 1e-6 && (x1 - back.max(front)).abs() < 1e-6, "{params}: a slot at {x0}..{x1} for the face at {face}: {back} behind it");
+        }
+        // The interior runs between the faces: the longest cells and the contact as they press it,
+        // a flexure's pusher's face from the end wall's, a leaf from its plate's.
+        let pressed = out["spring_check"]["pressed_mm"][1].as_f64().unwrap();
+        let in_line = out["spring_check"]["cells_in_line"].as_f64().unwrap();
+        let cell = if params["cell"] == json!("c") { 50.0 } else { 50.5 };
+        let stand = match params["contact"].as_str() {
+            Some("leaf") => Some(3.5),
+            Some(_) => None,
+            None => out["flexure"]["stands_mm"].as_f64(),
+        };
+        if let Some(stand) = stand {
+            assert!((length - (in_line * cell + stand - pressed)).abs() < 1e-6, "{params}: {length}");
+        }
+    }
+    // A wire through the end wall reaches the back of its plate's slot, the metal behind the face.
+    let (h, out) = built("battery", json!({"contact": "spring", "series": 1}));
+    let length = out["pocket"]["length_mm"].as_f64().unwrap();
+    let exit = extrusion(&h, "wire exit -X");
+    let reach = exit["start_offset"].as_f64().unwrap() + exit["distance"].as_f64().unwrap();
+    assert!((reach - (-length / 2.0 - 0.5 + 0.05)).abs() < 1e-6, "{reach}");
+}
+
 #[test]
 fn wires_leave_by_the_ends_the_sides_or_the_floor() {
     let (h, _) = built("battery", json!({"wire_exit": "side", "contact": "spring"}));

@@ -1,6 +1,7 @@
 //! Battery holders (plan, section 6.2, `battery`). Cylindrical cells lie along X in cradles whose
 //! walls wrap over them, side by side or end to end, with a metal contact at each end of each row:
-//! a plate in a slot 0.1 mm wider than the metal where the cell's + end is, and at its − end a
+//! a plate in a slot 0.1 mm wider than the metal where the cell's + end is, flush with the face the
+//! cell bears on when the cell pushes it home, and at its − end a
 //! compliant contact that takes up the cells' length spread: a spring printed with the holder (a
 //! zig-zag flexure pushing a plate), a bought coil spring on its plate, or a bought leaf contact.
 //! Side-by-side cells in series alternate, and a bridging contact joins every other end. 9V blocks
@@ -284,6 +285,9 @@ impl Holder {
         if h < 3.0 {
             return Err(Failure::Input("plate_height", "must be 3 mm or more, or 0 to make it square".into()));
         }
+        // The plates' slots: the metal and 0.1, and the hole compensation more. Each slot's back
+        // lies the metal's thickness behind the face the cells bear on, the end wall's or a printed
+        // spring's pusher's, so a plate the cell pushes home is flush with it ([`Holder::slot_at`]).
         let slot = t + 0.1 + printer.hole_comp;
         // The outer rows' slots keep two lines of side wall.
         if (w + 0.2) / 2.0 > r + wall - printer.min_wall() + 1e-9 {
@@ -361,13 +365,15 @@ impl Holder {
                 format!("is {} mm: its slot in the printed spring's pusher, {} mm wide, would leave it less than two printed lines ({} mm) of wall either side", mm(w), mm(round(2.0 * (r - printer.gap))), mm(round(printer.min_wall()))),
             ));
         }
-        // How long the compliant contact is with the longest cells in: from the plate's face, or
-        // from the end wall's face for a flexure.
+        // How long the compliant contact is with the longest cells in: from its plate's face, or
+        // for a flexure, its pusher's face, which its plate is flush with, from the end wall's.
         let stand = match (contact, flex) {
             (Contact::Spring { free, .. }, _) | (Contact::Leaf { free, .. }, _) => free,
             (_, Some(f)) => f.free,
             _ => 0.0,
         };
+        // Between the plates' faces, flush with the end walls' (or the pushers'): the longest cells
+        // and the contact pressed by them.
         let length = f64::from(in_line) * cell.length + stand - travel.pressed.1;
         let end = slot + wall.max(1.6);
         let open_top = (zc + r * lips.to_radians().sin() + 1.2).max(zc + h / 2.0 + 1.0);
@@ -457,6 +463,15 @@ impl Holder {
         self.flex.is_some() && !self.plus_at(i, end)
     }
 
+    /// Where a plate's slot lies along X at a face the cells bear on, at `face`, going into it
+    /// along `into` (−1 at −X, 1 at +X): its back the metal's thickness behind the face, so a plate
+    /// the cell pushes home stands flush with it, and its room, 0.1 and the hole compensation, in
+    /// front of it, where the cell is. The slot's sides grip the plate's edges all through it.
+    fn slot_at(&self, face: f64, into: f64) -> (f64, f64) {
+        let t = self.plate[2];
+        (face - into * (self.slot - t), face + into * t)
+    }
+
     fn build(&self, host: &mut dyn Host, printer: &Printer) -> Result<Value, Failure> {
         let n = self.series * self.parallel;
         let what = if self.parallel > 1 { format!("{}S{}P {}", self.series, self.parallel, self.cell.tag()) } else { format!("{}x{}", n, self.cell.tag()) };
@@ -526,7 +541,8 @@ impl Holder {
         terminals
             .map(|g| {
                 let into = if g.end == End::A { -1.0 } else { 1.0 };
-                centred([self.face(g.end) + into * self.slot / 2.0, self.row_y(g.rows.0)], [self.slot + 0.4, 3.2])
+                // Under the plate, flush with the end wall's face ([`Holder::slot_at`]).
+                centred([self.face(g.end) + into * self.plate[2] / 2.0, self.row_y(g.rows.0)], [self.slot + 0.4, 3.2])
             })
             .collect()
     }
@@ -571,8 +587,8 @@ impl Holder {
         finish_part(run, name, &[[0.0, -half_y, 0.0]], face, printer, preview)
     }
 
-    /// The slots of every contact plate seen from above: in the end walls, and in the flexures'
-    /// pushers. A contact across several rows has one slot across them.
+    /// The slots of every contact plate seen from above ([`Holder::slot_at`]): in the end walls,
+    /// and in the flexures' pushers. A contact across several rows has one slot across them.
     fn slots(&self) -> Vec<Piece> {
         let half = (self.plate[0] + 0.2) / 2.0;
         let mut out = Vec::new();
@@ -582,13 +598,14 @@ impl Holder {
             // The rows the plate reaches in the wall: all of them but the flexures'.
             let fixed: Vec<usize> = (g.rows.0..=g.rows.1).filter(|&i| !self.flexure_at(i, g.end)).collect();
             if let (Some(&first), Some(&last)) = (fixed.first(), fixed.last()) {
-                out.push(rect([face - into * 0.05, self.row_y(first) - half], [face + into * self.slot, self.row_y(last) + half]));
+                let (front, back) = self.slot_at(face, into);
+                out.push(rect([front, self.row_y(first) - half], [back, self.row_y(last) + half]));
             }
             for i in (g.rows.0..=g.rows.1).filter(|&i| self.flexure_at(i, g.end)) {
                 let f = self.flex.unwrap();
-                let pusher = face - into * f.free;
                 // As wide as the plate's slot in the wall: plan() made sure the pusher holds it.
-                out.push(rect([pusher - into * 0.1, self.row_y(i) - half], [pusher + into * self.slot, self.row_y(i) + half]));
+                let (front, back) = self.slot_at(face - into * f.free, into);
+                out.push(rect([front, self.row_y(i) - half], [back, self.row_y(i) + half]));
             }
         }
         out
@@ -607,10 +624,12 @@ impl Holder {
                     if holes.is_empty() {
                         continue;
                     }
-                    let face = self.face(end);
+                    // From outside to the back of the plate's slot, the metal's thickness behind the
+                    // end wall's face.
+                    let (face, t) = (self.face(end), self.plate[2]);
                     let (from, to) = match end {
-                        End::A => (-ox - 0.5, face - self.slot + 0.05),
-                        End::B => (face + self.slot - 0.05, ox + 0.5),
+                        End::A => (-ox - 0.5, face - t + 0.05),
+                        End::B => (face + t - 0.05, ox + 0.5),
                     };
                     // A flexure's end wall has no slot: the hole reaches its cavity.
                     let (from, to) = match end {
@@ -628,7 +647,7 @@ impl Holder {
                     let row = if low { 0 } else { self.rows - 1 };
                     let face = self.face(g.end);
                     let into = if g.end == End::A { -1.0 } else { 1.0 };
-                    let x = if self.flexure_at(row, g.end) { face - into * self.flex.unwrap().free / 2.0 } else { face + into * self.slot / 2.0 };
+                    let x = if self.flexure_at(row, g.end) { face - into * self.flex.unwrap().free / 2.0 } else { face + into * self.plate[2] / 2.0 };
                     let hole = teardrop([x, z], rw, 0.0);
                     let y = self.row_y(row);
                     let (plane, depth) = if low { (xz(y), y + oy + 0.5) } else { (xz(oy + 0.5), oy + 0.5 - y) };
@@ -715,7 +734,9 @@ impl Holder {
         if let Some(base) = &self.base {
             out["base"] = base.describe();
         }
-        let mut notes = Vec::new();
+        // A plate stands flush with the face its cell bears on, within the cell's end: a lip in
+        // front of it would take the cell's end instead.
+        let mut notes = vec!["a drop of glue on each plate's back keeps it in its slot with the cells out: it stands flush with the face its cell bears on, where no lip can hold it".to_string()];
         if self.cell.chemistry == Chemistry::LithiumIon {
             notes.push("spring holders suit about 2 to 3 A a cell: above that the springs heat up and soften, so weld the cells into a pack with a BMS".to_string());
         }
