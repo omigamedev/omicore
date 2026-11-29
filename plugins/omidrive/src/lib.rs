@@ -14,7 +14,7 @@ pub mod cardan;
 pub mod entries;
 
 /// The host commands the plugin may call: the manifest's `runtime.commands`.
-pub const COMMANDS: [&str; 17] = [
+pub const COMMANDS: [&str; 16] = [
     "body.print_face",
     "browser.visibility",
     "component.activate",
@@ -29,7 +29,6 @@ pub const COMMANDS: [&str; 17] = [
     "plugin.preview",
     "shaft_spline.insert",
     "solid.extrude",
-    "solid.pattern.circular",
     "solid.revolve",
     "timeline.add",
 ];

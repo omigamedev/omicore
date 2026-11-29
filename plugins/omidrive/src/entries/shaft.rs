@@ -55,11 +55,11 @@ const SIZE_KEYS: [&str; 5] = ["size_2", "size_3", "size_4", "size_5", "size_6"];
 const LENGTH_KEYS: [&str; 5] = ["length_2", "length_3", "length_4", "length_5", "length_6"];
 const PROFILE_TITLES: [&str; 5] = ["Segment 2 profile", "Segment 3 profile", "Segment 4 profile", "Segment 5 profile", "Segment 6 profile"];
 const SIZE_TITLES: [&str; 5] = [
-    "Segment 2 size (mm, 0 = 1 less)",
-    "Segment 3 size (mm, 0 = 1 less)",
-    "Segment 4 size (mm, 0 = 1 less)",
-    "Segment 5 size (mm, 0 = 1 less)",
-    "Segment 6 size (mm, 0 = 1 less)",
+    "Segment 2 size (mm, 0 = a step less)",
+    "Segment 3 size (mm, 0 = a step less)",
+    "Segment 4 size (mm, 0 = a step less)",
+    "Segment 5 size (mm, 0 = a step less)",
+    "Segment 6 size (mm, 0 = a step less)",
 ];
 const LENGTH_TITLES: [&str; 5] = [
     "Segment 2 length (mm, 0 = from the scale)",
@@ -88,7 +88,7 @@ pub fn entry() -> Entry {
     for i in 0..5 {
         let shown = || When::All(vec![When::Is("kind", "stepped"), When::OneOf("segments", SHOWN[i])]);
         f.push(choice(PROFILE_KEYS[i], PROFILE_TITLES[i], "round", &PROFILES).help("This segment's section. Every segment lies on the flat the smallest needs, so the shaft prints in one piece").when(shown()));
-        f.push(num(SIZE_KEYS[i], SIZE_TITLES[i], 0.0, 0.0, 30.0).help("This segment's diameter or width across flats, in mm. 0: 1 mm less than the segment before, a shoulder that stops a bearing or a gear").when(shown()));
+        f.push(num(SIZE_KEYS[i], SIZE_TITLES[i], 0.0, 0.0, 30.0).help("This segment's diameter or width across flats, in mm. 0: a millimetre less than the segment before at 1/10, scaled, and 2 at least: a shoulder that stops a bearing or a gear").when(shown()));
         f.push(num(LENGTH_KEYS[i], LENGTH_TITLES[i], 0.0, 0.0, 300.0).help("This segment's length, in mm. 0: 10 at 1/10, scaled").when(shown()));
     }
     f.extend([
