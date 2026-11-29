@@ -34,33 +34,6 @@ const REGISTRATION: [Opt; 3] = [
 /// A camera mark's radius: LightBurn's Camera Print and Cut finds dots about 5 mm across best.
 const DOT: f64 = 2.5;
 
-/// How many points of a body's mesh a jig asks SolidCraft for at most: it hands a plugin 8192, and
-/// refuses more, which ends the run.
-const MESH_POINTS: f64 = 6000.0;
-
-/// The finest of omicore's mesh tolerances at which the mesh of the body `measured` describes
-/// (`inspect.measure`'s) keeps under [`MESH_POINTS`]: its corners, and each curved face's two
-/// edges cut into as many chords as a circle as large as the body takes. None: not even the
-/// coarsest does.
-fn mesh_tolerance(measured: &Value) -> Option<f64> {
-    let Some(b) = measured.pointer("/bodies/0") else { return Some(TOLERANCES[0]) };
-    let count = |v: Option<&Value>| v.and_then(Value::as_f64).unwrap_or(0.0);
-    let corners = count(b.get("vertices"));
-    let curved = (count(b.get("faces")) - count(b.pointer("/face_types/plane"))).max(0.0);
-    let corner = |k: &str| -> Option<V3> {
-        let a = b.pointer(&format!("/bbox/{k}"))?.as_array()?;
-        Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
-    };
-    let r = match (corner("min"), corner("max")) {
-        (Some(lo), Some(hi)) => (norm(sub(hi, lo)) / 2.0).max(1.0),
-        _ => 1.0,
-    };
-    TOLERANCES.into_iter().find(|&t| {
-        let chords = (std::f64::consts::PI / (1.0 - (t / r).min(1.0)).acos()).ceil();
-        corners + curved * 2.0 * chords <= MESH_POINTS
-    })
-}
-
 pub fn entry() -> Entry {
     let fields = vec![
         // Optional for Edit part, whose form opens without it and keeps the part picked; a new
@@ -189,11 +162,11 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if measured.pointer("/bodies/0/closed").and_then(Value::as_bool) == Some(false) {
         return Err(Failure::Input("part", format!("`{body}` is not a closed solid")));
     }
-    // Its mesh at a tolerance SolidCraft won't refuse: a coarser one reads the footprint up to
-    // that much small where it is curved, which the pockets' clearance makes up.
-    let tolerance = mesh_tolerance(&measured).ok_or_else(|| Failure::Input("part", format!("`{body}` is too detailed to read: SolidCraft hands a plugin at most 8192 points of a body's mesh")))?;
+    // Its mesh at the finest chord SolidCraft will hand over (omicore's rule): a coarser one
+    // reads the footprint up to that much small where it is curved, which the pockets' clearance
+    // makes up. A part too detailed for any is refused before anything is asked.
     let comps = host.run("component.list", json!({"compact": true}))?;
-    let mesh = omicore::mesh::read(host, &body, &comps, tolerance)?;
+    let (mesh, tolerance) = omicore::mesh::read(host, "part", &body, measured.pointer("/bodies/0").unwrap_or(&Value::Null), &comps, TOLERANCES[0])?;
     let (up, base, lies) = match face {
         Some((up, at)) => (up, at, "on the face picked"),
         None => {
@@ -371,7 +344,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     }
     if coarser > 1e-9 {
         notes.push(format!(
-            "`{body}` is detailed: its mesh was read at {tolerance} mm (SolidCraft hands a plugin at most 8192 points of one), so its pockets were made {} mm larger all round for it to fit",
+            "`{body}` is detailed: its mesh was read at {tolerance} mm (SolidCraft hands a plugin at most 16384 triangles of one), so its pockets were made {} mm larger all round for it to fit",
             round2(coarser)
         ));
     }
@@ -568,18 +541,59 @@ mod tests {
         }
     }
 
+    /// The chords `model.mesh` was asked at.
+    fn mesh_chords(h: &Fake) -> Vec<f64> {
+        h.calls.iter().filter(|(c, _)| c == "model.mesh").map(|(_, a)| a["tolerance"].as_f64().unwrap()).collect()
+    }
+
     #[test]
-    fn a_detailed_part_is_read_coarser_and_one_past_any_tolerance_refused() {
-        let body = |faces: f64, planes: f64, vertices: f64, size: f64| json!({"bodies": [{"faces": faces, "face_types": {"plane": planes}, "vertices": vertices, "bbox": {"min": [0.0, 0.0, 0.0], "max": [size, size, size / 4.0]}}]});
-        // The tag: planes only. The knob: two round faces, 22 mm. A host that tells nothing: the finest.
-        assert_eq!(mesh_tolerance(&body(6.0, 6.0, 8.0, 30.0)), Some(0.05));
-        assert_eq!(mesh_tolerance(&body(5.0, 3.0, 4.0, 22.0)), Some(0.05));
-        assert_eq!(mesh_tolerance(&json!({"bodies": [{"closed": true}]})), Some(0.05));
-        // A 150 mm part of 40 round faces: each circle taken as large as the part (108 mm, half its
-        // box's diagonal) takes 103 chords at 0.05 mm, 52 at 0.2.
-        assert_eq!(mesh_tolerance(&body(50.0, 10.0, 100.0, 150.0)), Some(0.2));
-        // An imported mesh of 9000 points: nothing SolidCraft would hand over.
-        assert_eq!(mesh_tolerance(&body(18000.0, 18000.0, 9000.0, 50.0)), None);
+    fn a_detailed_part_is_read_once_coarser_and_one_past_any_chord_refused() {
+        // The tag, a box: at the finest chord.
+        let (h, _) = built(on_part(json!({"rows": 1, "columns": 1})));
+        assert_eq!(mesh_chords(&h), [TOLERANCES[0]]);
+        // A ball 300 mm across: its mesh at 0.05 mm is past what SolidCraft hands a plugin, which
+        // would end the run. It is read once, at the coarser chord chosen before asking, and its
+        // pocket grown by the difference.
+        let mut h = Fake::default();
+        h.add_ball("Ball", 0, [0.0, 0.0, 150.0], 150.0);
+        let out = execute(&mut h, "engrave-jig", &json!({"part": [{"type": "body", "name": "Ball"}], "rows": 1, "columns": 1, "artwork": "none"})).unwrap();
+        let asked = mesh_chords(&h);
+        assert!(asked.len() == 1 && asked[0] > TOLERANCES[0], "{asked:?}");
+        assert!(out["notes"].to_string().contains(&format!("read at {} mm", asked[0])), "{out}");
+        // A scanned part of more corners than SolidCraft hands over, each in its mesh at any chord:
+        // refused, naming it, before any mesh is asked.
+        let n = 72;
+        let mut positions = vec![[0.0, 0.0, 0.0]];
+        for i in 1..n {
+            let lat = std::f64::consts::PI * i as f64 / n as f64;
+            for j in 0..2 * n {
+                let lon = std::f64::consts::PI * j as f64 / n as f64;
+                positions.push([30.0 * lat.sin() * lon.cos(), 30.0 * lat.sin() * lon.sin(), 30.0 - 30.0 * lat.cos()]);
+            }
+        }
+        positions.push([0.0, 0.0, 60.0]);
+        let ring = |i: usize, j: usize| (1 + (i - 1) * 2 * n + j % (2 * n)) as u32;
+        let top = (positions.len() - 1) as u32;
+        let mut triangles = Vec::new();
+        for j in 0..2 * n {
+            triangles.push([0, ring(1, j + 1), ring(1, j)]);
+            triangles.push([top, ring(n - 1, j), ring(n - 1, j + 1)]);
+        }
+        for i in 1..n - 1 {
+            for j in 0..2 * n {
+                triangles.push([ring(i, j), ring(i, j + 1), ring(i + 1, j + 1)]);
+                triangles.push([ring(i, j), ring(i + 1, j + 1), ring(i + 1, j)]);
+            }
+        }
+        assert!(positions.len() > 8192);
+        let mut h = Fake::default();
+        h.add_mesh("Scan", 0, positions, triangles, vec![json!({"name": "F1:scan", "plane_normal": null, "point": [0.0, 0.0, 0.0]})]);
+        let before = h.features().len();
+        match execute(&mut h, "engrave-jig", &json!({"part": [{"type": "body", "name": "Scan"}]})) {
+            Err(Failure::Input("part", why)) => assert!(why.contains("`Scan` is too detailed"), "{why}"),
+            other => panic!("{other:?}"),
+        }
+        assert!(mesh_chords(&h).is_empty() && h.features().len() == before);
     }
 
     #[test]

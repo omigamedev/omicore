@@ -2,7 +2,8 @@
 //! and keeps a small model of the design they make: components and their placements, the
 //! timeline's sketches and features with its history marker, the bodies the features make, joints
 //! and their couplings, the plugin's own data in the design (`storage@0.1`), the design's user
-//! parameters, bodies a test gives the shape of a box (so that face and mesh queries have answers), the
+//! parameters, bodies a test gives the shape of a box, a triangle mesh or a ball (so that face and
+//! mesh queries have answers, and `model.mesh` refuses a mesh past SolidCraft's budget), the
 //! faces bodies are marked to print on, the box round each body the plugin builds where it can
 //! follow the features (so that a print face given off its part fails), sketches read back
 //! (`sketch.inspect`) and boxes projected into a sketch (`sketch.project`), and whether the run is
@@ -259,6 +260,64 @@ fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
+
+/// A ball a test made, in world coordinates: one round face, so that its mesh, unlike a box's,
+/// grows as the chord asked for shrinks. `inspect.measure` counts it as SolidCraft counts a
+/// sphere, and `model.mesh` gives it in bands whose chords sag at most the tolerance asked, or
+/// refuses it past SolidCraft's budget.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ball {
+    /// Its name, and the feature that made it.
+    pub name: String,
+    pub feature: u64,
+    pub centre: [f64; 3],
+    pub radius: f64,
+}
+
+impl Ball {
+    /// Its mesh at `chord`: bands of latitude, each turn cut into twice as many chords, as many
+    /// as keep each chord within `chord` of the sphere; a triangle fan at each pole.
+    fn mesh(&self, chord: f64) -> (Vec<[f64; 3]>, Vec<[u32; 3]>) {
+        let step = 2.0 * (1.0 - (chord / self.radius).min(1.0)).acos();
+        let n = ((std::f64::consts::PI / step.max(1e-9)).ceil() as usize).clamp(2, 1 << 12);
+        let (c, r) = (self.centre, self.radius);
+        let mut p = vec![[c[0], c[1], c[2] - r]];
+        for i in 1..n {
+            let lat = -std::f64::consts::FRAC_PI_2 + std::f64::consts::PI * i as f64 / n as f64;
+            for j in 0..2 * n {
+                let lon = std::f64::consts::PI * j as f64 / n as f64;
+                p.push([c[0] + r * lat.cos() * lon.cos(), c[1] + r * lat.cos() * lon.sin(), c[2] + r * lat.sin()]);
+            }
+        }
+        p.push([c[0], c[1], c[2] + r]);
+        let top = (p.len() - 1) as u32;
+        let ring = |i: usize, j: usize| (1 + (i - 1) * 2 * n + j % (2 * n)) as u32;
+        let mut t = Vec::new();
+        for j in 0..2 * n {
+            t.push([0, ring(1, j + 1), ring(1, j)]);
+            t.push([top, ring(n - 1, j), ring(n - 1, j + 1)]);
+        }
+        for i in 1..n - 1 {
+            for j in 0..2 * n {
+                t.push([ring(i, j), ring(i, j + 1), ring(i + 1, j + 1)]);
+                t.push([ring(i, j), ring(i + 1, j + 1), ring(i + 1, j)]);
+            }
+        }
+        (p, t)
+    }
+
+    /// The triangles and corners of its mesh at `chord`, without making it.
+    fn counts(&self, chord: f64) -> (usize, usize) {
+        let step = 2.0 * (1.0 - (chord / self.radius).min(1.0)).acos();
+        let n = ((std::f64::consts::PI / step.max(1e-9)).ceil() as usize).clamp(2, 1 << 12);
+        (4 * n * (n - 1), 2 + 2 * n * (n - 1))
+    }
+}
+
+/// The most triangles and distinct corners `model.mesh` hands a plugin: SolidCraft refuses a
+/// request for more, and SolidCraft 0.51.2 ends the run that made it.
+const MESH_TRIANGLES: usize = 16384;
+const MESH_CORNERS: usize = 8192;
 
 impl MeshBody {
     fn corners(&self, t: [u32; 3]) -> [[f64; 3]; 3] {
@@ -571,6 +630,8 @@ pub struct Fake<P> {
     /// The bodies a test gave as triangle meshes, so that the queries a box answers have answers
     /// for other shapes too.
     pub meshes: Vec<MeshBody>,
+    /// The balls a test made, whose mesh grows as the chord shrinks ([`Ball`]).
+    pub balls: Vec<Ball>,
     /// The placements that are grounded: SolidCraft moves none of them.
     pub grounded: Vec<u64>,
     /// The run is a dialog's preview: `plugin.preview` answers `{"preview": true}`.
@@ -607,6 +668,7 @@ impl<P> Default for Fake<P> {
             messages: Vec::new(),
             hidden: Vec::new(),
             meshes: Vec::new(),
+            balls: Vec::new(),
             grounded: Vec::new(),
             preview: false,
             extents: Vec::new(),
@@ -693,6 +755,19 @@ impl<P> Fake<P> {
 
     fn mesh_body(&self, body: &str) -> Option<&MeshBody> {
         self.meshes.iter().find(|m| m.name == body)
+    }
+
+    /// A ball of the user's own (see [`Ball`]), named `name` (its feature and its body), about
+    /// `centre` in the world, in `component` (0: the design itself), after everything there is.
+    pub fn add_ball(&mut self, name: &str, component: u64, centre: [f64; 3], radius: f64) -> u64 {
+        let id = self.id();
+        self.timeline.push(Feat { id, name: name.into(), component, kind: "solid.sphere".into(), body: Some(name.into()), args: Value::Null, error: None });
+        self.balls.push(Ball { name: name.into(), feature: id, centre, radius });
+        id
+    }
+
+    fn ball(&self, body: &str) -> Option<&Ball> {
+        self.balls.iter().find(|b| b.name == body)
     }
 
     /// The placement a body's component was made at (none: where it was made, or the design).
@@ -1260,15 +1335,56 @@ impl<P: Plugin> Fake<P> {
                         continue;
                     }
                     let mut b = json!({"name": n, "closed": true});
+                    // Its counts, as SolidCraft's are: a box's, a sphere's, and those of a body a
+                    // test gave as a mesh, which stands for a solid of that shape: the faces
+                    // `model.faces` lists, with no more corners than its mesh's and an edge for
+                    // each side its triangles share.
                     if let Some(block) = self.block(d) {
-                        let volume: f64 = (0..3).map(|i| block.max[i] - block.min[i]).product();
+                        let s = [0, 1, 2].map(|i| block.max[i] - block.min[i]);
                         b["bbox"] = json!({"min": block.min, "max": block.max});
-                        b["volume_mm3"] = json!(volume);
+                        b["volume_mm3"] = json!(s[0] * s[1] * s[2]);
+                        b["area_mm2"] = json!(2.0 * (s[0] * s[1] + s[1] * s[2] + s[2] * s[0]));
                         b["center_of_mass"] = json!([0, 1, 2].map(|i| (block.min[i] + block.max[i]) / 2.0));
+                        b["vertices"] = json!(8);
+                        b["edges"] = json!(12);
+                        b["faces"] = json!(6);
+                        b["face_types"] = json!({"plane": 6});
+                        b["measured_by"] = json!("smlib");
                     } else if let Some(m) = self.mesh_body(d) {
                         let (lo, hi) = m.bbox();
+                        let area: f64 = m.triangles.iter().map(|t| m.normal(*t).1).sum();
                         b["bbox"] = json!({"min": lo, "max": hi});
                         b["volume_mm3"] = json!(m.volume());
+                        b["area_mm2"] = json!(area);
+                        let faces = m.listed_faces();
+                        let mut types = serde_json::Map::new();
+                        for f in &faces {
+                            let kind = if f.get("plane_normal").is_some_and(|n| !n.is_null()) {
+                                "plane"
+                            } else if f.get("cylinder").is_some_and(|c| !c.is_null()) {
+                                "cylinder"
+                            } else {
+                                "other"
+                            };
+                            let n = types.get(kind).and_then(Value::as_u64).unwrap_or(0);
+                            types.insert(kind.into(), json!(n + 1));
+                        }
+                        b["vertices"] = json!(m.positions.len());
+                        b["edges"] = json!(m.triangles.len() * 3 / 2);
+                        b["faces"] = json!(faces.len());
+                        b["face_types"] = Value::Object(types);
+                        b["measured_by"] = json!("smlib");
+                    } else if let Some(ball) = self.ball(d) {
+                        let (c, r) = (ball.centre, ball.radius);
+                        b["bbox"] = json!({"min": c.map(|x| x - r), "max": c.map(|x| x + r)});
+                        b["volume_mm3"] = json!(4.0 / 3.0 * std::f64::consts::PI * r.powi(3));
+                        b["area_mm2"] = json!(4.0 * std::f64::consts::PI * r * r);
+                        b["center_of_mass"] = json!(c);
+                        b["vertices"] = json!(2);
+                        b["edges"] = json!(1);
+                        b["faces"] = json!(1);
+                        b["face_types"] = json!({"sphere": 1});
+                        b["measured_by"] = json!("smlib");
                     }
                     bodies.push(b);
                 }
@@ -1310,9 +1426,31 @@ impl<P: Plugin> Fake<P> {
             }
             "model.mesh" => {
                 let body = args["body"].as_str().unwrap_or_default();
-                let (positions, triangles) = match (self.block(body), self.mesh_body(body)) {
-                    (Some(block), _) => block.mesh(),
-                    (_, Some(m)) => (m.positions.clone(), m.triangles.clone()),
+                let chord = args.get("tolerance").and_then(Value::as_f64).unwrap_or(0.05);
+                if !(chord.is_finite() && chord > 0.0) {
+                    return fail("invalid parameters for `model.mesh`: tolerance must be finite and positive".into());
+                }
+                // SolidCraft refuses a mesh past its transfer budget, before it builds it.
+                let (triangles, corners) = match (self.mesh_body(body), self.ball(body)) {
+                    (Some(m), _) => {
+                        let mut seen: Vec<[u64; 3]> = m.positions.iter().map(|p| p.map(|c| (c + 0.0).to_bits())).collect();
+                        seen.sort_unstable();
+                        seen.dedup();
+                        (m.triangles.len(), seen.len())
+                    }
+                    (_, Some(b)) => b.counts(chord),
+                    _ => (0, 0),
+                };
+                if triangles > MESH_TRIANGLES {
+                    return fail(format!("invalid parameters for `model.mesh`: mesh exceeds the plugin transfer budget: {triangles} triangles, at most {MESH_TRIANGLES}"));
+                }
+                if corners > MESH_CORNERS {
+                    return fail(format!("invalid parameters for `model.mesh`: mesh exceeds the plugin transfer budget: more than {MESH_CORNERS} distinct vertices"));
+                }
+                let (positions, triangles) = match (self.block(body), self.mesh_body(body), self.ball(body)) {
+                    (Some(block), _, _) => block.mesh(),
+                    (_, Some(m), _) => (m.positions.clone(), m.triangles.clone()),
+                    (_, _, Some(b)) => b.mesh(chord),
                     _ => return fail(format!("no body `{body}` the fake knows the shape of")),
                 };
                 // Positions in the frame of the body's component, as SolidCraft gives them.

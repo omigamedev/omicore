@@ -409,28 +409,201 @@ fn polygon_area_centroid(pts: &[V3]) -> (f64, V3) {
     }
 }
 
-/// The chord tolerances [`read`] tries, mm: SolidCraft gives at most 8192 positions and 16384
-/// triangles, so a large or detailed body is read again more coarsely.
+/// The chord tolerances [`read`] chooses from, mm, finest first.
 pub const TOLERANCES: [f64; 4] = [0.05, 0.2, 0.8, 3.2];
 
-/// Reads `body`'s mesh (`model.mesh`) in the design's coordinates. SolidCraft gives it in the
-/// coordinates of the component that holds the body, which `components` (`component.list`'s reply)
-/// places. Tried at each of [`TOLERANCES`] from `finest` on until one fits SolidCraft's limits.
-/// Plugins that read meshes list `model.mesh` in their manifest.
-pub fn read(host: &mut dyn Host, body: &str, components: &Value, finest: f64) -> Result<Mesh, Failure> {
-    let mut last = None;
-    for tolerance in TOLERANCES.into_iter().filter(|t| *t >= finest - 1e-12) {
-        match host.run("model.mesh", json!({"body": body, "tolerance": tolerance})) {
-            Ok(reply) => {
-                let mesh = Mesh::from_reply(&reply).ok_or_else(|| Failure::Command("model.mesh".into(), format!("the mesh of `{body}` does not read")))?;
-                let component = reply.get("component").and_then(Value::as_u64).unwrap_or(0);
-                return Ok(mesh.placed(&crate::model::placement_of(components, component)));
-            }
-            Err(Failure::Command(command, why)) => last = Some(Failure::Command(command, why)),
-            Err(other) => return Err(other),
+/// The most triangles `model.mesh` hands a plugin, and the most distinct corners: SolidCraft
+/// 0.51's transfer budget. It refuses a request for a bigger mesh, and SolidCraft 0.51.2 ends the
+/// run that made a refused request, even one the plugin would catch: no coarser request can follow
+/// it, so every request must be for a mesh that fits. A closed mesh has about two triangles for
+/// each corner, so the two limits come together.
+pub const MOST_TRIANGLES: f64 = 16384.0;
+pub const MOST_CORNERS: f64 = 8192.0;
+
+/// The safety margin on [`Detail::triangles`]: a chord is asked for only when its estimate, this
+/// many times over, still fits [`MOST_TRIANGLES`]. Of the meshes measured to set the estimate's
+/// weights, all but one that came out over the budget were estimated past it with this margin
+/// (the one is in [`Detail::triangles`]).
+pub const MARGIN: f64 = 1.5;
+
+// The estimate's weights ([`Detail::triangles`]): triangles for each corner, each edge and the
+// body, and for its bent area and its round faces.
+const PER_CORNER: f64 = 2.0;
+const PER_EDGE: f64 = 2.0;
+const PER_BODY: f64 = 64.0;
+const BENT: f64 = 0.5;
+/// How much of [`BENT`] a body of cylinders and cones gets, whose faces curve one way only.
+const SINGLY: f64 = 0.2;
+const ROUND: f64 = 0.5;
+/// The coarsest chord the weights were measured at (mm). A coarser one is estimated as this one:
+/// past it a mesh hardly thins, each circle being down to its least chords (a quarter turn each),
+/// where the estimate would go on falling.
+const COARSEST_MEASURED: f64 = 6.4;
+
+/// How detailed a body is, as `inspect.measure` tells before anything meshes it: its corners,
+/// edges and faces, how many of its faces are curved and of which kinds, its area, its volume and
+/// its box. Each is none where the reply gives none.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Detail {
+    pub vertices: Option<f64>,
+    pub edges: Option<f64>,
+    pub faces: Option<f64>,
+    /// Its faces that are not planes: none when the reply gives no kinds of face.
+    pub curved: Option<f64>,
+    /// Some face may curve two ways (a sphere, or SolidCraft's `other`: a torus, a spline, a
+    /// sweep): its triangles shrink both ways as the chord does, where a cylinder's or a cone's
+    /// only shrink round it.
+    pub doubly: bool,
+    /// A mesh body: its triangles are its faces, the same at every chord.
+    pub mesh_body: bool,
+    pub area: Option<f64>,
+    pub volume: Option<f64>,
+    /// Its box's diagonal, and the middle one of its box's three sides (mm).
+    pub size: Option<f64>,
+    pub middle: Option<f64>,
+}
+
+impl Detail {
+    /// `inspect.measure`'s entry for one body (an element of its `bodies`).
+    pub fn of(measured: &Value) -> Detail {
+        let number = |key: &str| measured.get(key).and_then(Value::as_f64).filter(|x| x.is_finite());
+        let types = measured.get("face_types").and_then(Value::as_object);
+        let corner = |key: &str| -> Option<V3> {
+            let a = measured.get("bbox")?.get(key)?.as_array()?;
+            Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
+        };
+        let sides = corner("min").zip(corner("max")).map(|(lo, hi)| {
+            let mut s = [0, 1, 2].map(|i| (hi[i] - lo[i]).abs());
+            s.sort_by(f64::total_cmp);
+            s
+        });
+        let count = |kind: &str| types.and_then(|t| t.get(kind)).and_then(Value::as_f64).unwrap_or(0.0);
+        Detail {
+            vertices: number("vertices"),
+            edges: number("edges"),
+            faces: number("faces"),
+            curved: types.map(|t| t.iter().filter(|(k, _)| k.as_str() != "plane").filter_map(|(_, n)| n.as_f64()).sum()),
+            doubly: ["sphere", "torus", "other"].iter().any(|k| count(k) > 0.0),
+            mesh_body: measured.get("measured_by").and_then(Value::as_str) == Some("mesh") || types.is_some_and(|t| t.contains_key("mesh")),
+            area: number("area_mm2"),
+            volume: number("volume_mm3"),
+            size: sides.map(norm),
+            middle: sides.map(|s| s[1]),
         }
     }
-    Err(last.unwrap_or_else(|| Failure::Command("model.mesh".into(), format!("`{body}` has no mesh"))))
+
+    /// No chord makes its mesh fit SolidCraft's budget: more corners than [`MOST_CORNERS`] (its
+    /// mesh has each of them), or a mesh body of more triangles than [`MOST_TRIANGLES`].
+    pub fn too_detailed(&self) -> bool {
+        self.vertices.is_some_and(|v| v > MOST_CORNERS) || self.mesh_body && self.faces.is_some_and(|f| f > MOST_TRIANGLES)
+    }
+
+    /// About how many triangles `model.mesh` gives of it at `chord` (mm), before the [`MARGIN`];
+    /// none when the reply did not tell enough (a mesh body: its own triangles).
+    ///
+    /// SolidCraft's mesher samples every edge once and divides a curved face until no chord sags
+    /// more than the tolerance; a flat face gets no inner points. So the mesh is two triangles a
+    /// corner, a few more along each edge, and, on curved faces, triangles about as long as the
+    /// chord that sags the tolerance on their radius, √(8 r t): many more where the radius is
+    /// small or the face curves both ways. The estimate takes 2 a corner and 2 an edge, 64 for the
+    /// body, and for its curved faces half its bent area, A^1.5 / (t √(m V)) (the area over its
+    /// radius and the chord: the radius taken as the mean of the box's middle side m and the
+    /// body's thickness V / A, so a thin tube and a solid ball both come out as round as they
+    /// are), a fifth of that for cylinders and cones only, and half of √(D / t) a curved face (D
+    /// the box's diagonal), for bodies of many small holes and fillets.
+    ///
+    /// Its weights were set on the meshes SolidCraft 0.51.2 gave at chords from 0.02 to 6.4 mm of
+    /// 238 bodies: every body of every Omi plugin's host cases (gears, worms, chassis parts, molds,
+    /// laser parts, printed test pieces) and spheres, tori, cones, rods, tubes, filleted boxes and
+    /// plates of up to 1600 holes from 2 to 800 mm. With the [`MARGIN`], none of their meshes over
+    /// the budget is asked for but one, every body that meshes at 3.2 mm fits at some chord of
+    /// [`TOLERANCES`], and 17 of them are read one chord coarser than the finest that would have
+    /// fitted (large gears, a sieve, cast tires). The one is OmiDrive's 60 mm splined shaft, whose
+    /// mesh jumps from 2712 triangles at 0.1 mm to 40450 at 0.09, where SolidCraft's mesher
+    /// changes how it fills the splines' faces: no count `inspect.measure` gives tells it coming.
+    pub fn triangles(&self, chord: f64) -> Option<f64> {
+        if self.mesh_body {
+            return self.faces;
+        }
+        let curved = self.curved?;
+        let base = PER_CORNER * self.vertices? + PER_EDGE * self.edges? + PER_BODY;
+        if curved == 0.0 {
+            return Some(base);
+        }
+        let (area, volume, size, middle) = (self.area?, self.volume?, self.size?, self.middle?);
+        if !(volume > 0.0 && middle > 0.0 && size > 0.0 && chord > 0.0) {
+            return None;
+        }
+        let chord = chord.min(COARSEST_MEASURED);
+        let bent = area.powf(1.5) / (chord * (middle * volume).sqrt()) * if self.doubly { 1.0 } else { SINGLY };
+        Some(base + BENT * bent + ROUND * curved * (size / chord).sqrt())
+    }
+
+    /// Whether its mesh at `chord` fits SolidCraft's budget with the [`MARGIN`]; a mesh body's
+    /// own triangles fit as they are. None when [`Detail::triangles`] can't tell.
+    pub fn fits(&self, chord: f64) -> Option<bool> {
+        if self.too_detailed() {
+            return Some(false);
+        }
+        if self.mesh_body {
+            return self.faces.map(|f| f <= MOST_TRIANGLES);
+        }
+        self.triangles(chord).map(|n| n * MARGIN <= MOST_TRIANGLES)
+    }
+
+    /// The finest chord from `fine` to `coarse` (mm) whose estimate ([`Detail::triangles`]),
+    /// [`MARGIN`] times over, is within `budget` triangles: none when even `coarse`'s is not, or
+    /// when the estimate can't tell. For a caller that chooses any chord, not one of
+    /// [`TOLERANCES`].
+    pub fn finest_within(&self, fine: f64, coarse: f64, budget: f64) -> Option<f64> {
+        let within = |t: f64| !self.too_detailed() && self.triangles(t).is_some_and(|n| n * MARGIN <= budget);
+        if !within(coarse) {
+            return None;
+        }
+        if within(fine) {
+            return Some(fine);
+        }
+        // The estimate grows as the chord shrinks: halve the ratio between the two in steps.
+        let (mut lo, mut hi) = (fine.ln(), coarse.ln());
+        for _ in 0..40 {
+            let mid = 0.5 * (lo + hi);
+            if within(mid.exp()) {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        Some(hi.exp())
+    }
+}
+
+/// The chord [`read`] asks a body's mesh at: the finest of [`TOLERANCES`] from `finest` on that
+/// `detail` says fits SolidCraft's budget ([`Detail::fits`]), or the coarsest of them when it can't
+/// tell. None when none fits.
+pub fn chord(detail: &Detail, finest: f64) -> Option<f64> {
+    let ladder: Vec<f64> = TOLERANCES.into_iter().filter(|t| *t >= finest - 1e-12).collect();
+    match ladder.iter().map(|&t| (t, detail.fits(t))).find(|(_, fits)| *fits != Some(false)) {
+        Some((t, Some(true))) => Some(t),
+        Some((_, None)) => ladder.last().copied(),
+        _ => None,
+    }
+}
+
+/// Reads `body`'s mesh (`model.mesh`) in the design's coordinates, and the chord it was read at.
+/// SolidCraft gives it in the coordinates of the component that holds the body, which
+/// `components` (`component.list`'s reply) places. The chord is chosen before the one request, as
+/// [`chord`] does from `measured` (the body's entry in `inspect.measure`'s reply): the finest of
+/// [`TOLERANCES`] from `finest` on that SolidCraft will hand over. A body too detailed for any is
+/// refused for the form's field `key`, naming it, and nothing is asked. Plugins that read meshes
+/// list `inspect.measure` and `model.mesh` in their manifest.
+pub fn read(host: &mut dyn Host, key: &'static str, body: &str, measured: &Value, components: &Value, finest: f64) -> Result<(Mesh, f64), Failure> {
+    let tolerance = chord(&Detail::of(measured), finest).ok_or_else(|| {
+        Failure::Input(key, format!("`{body}` is too detailed to read: its mesh would hold more than the {MOST_TRIANGLES} triangles SolidCraft hands a plugin, even at a chord of {} mm", TOLERANCES[TOLERANCES.len() - 1]))
+    })?;
+    let reply = host.run("model.mesh", json!({"body": body, "tolerance": tolerance}))?;
+    let mesh = Mesh::from_reply(&reply).ok_or_else(|| Failure::Command("model.mesh".into(), format!("the mesh of `{body}` does not read")))?;
+    let component = reply.get("component").and_then(Value::as_u64).unwrap_or(0);
+    Ok((mesh.placed(&crate::model::placement_of(components, component)), tolerance))
 }
 
 #[cfg(test)]
@@ -617,17 +790,132 @@ mod tests {
     struct Reader;
 
     impl crate::fake::Plugin for Reader {
-        const COMMANDS: &'static [&'static str] = &["component.list", "model.mesh"];
+        const COMMANDS: &'static [&'static str] = &["component.list", "inspect.measure", "model.mesh"];
+    }
+
+    /// `inspect.measure`'s entry for `body`, and `component.list`'s reply.
+    fn measured(h: &mut crate::fake::Fake<Reader>, body: &str) -> (Value, Value) {
+        let m = h.run("inspect.measure", json!({"bodies": [body]})).unwrap();
+        (m["bodies"][0].clone(), h.run("component.list", json!({"compact": true})).unwrap())
+    }
+
+    /// The chords `model.mesh` was asked at.
+    fn asked(h: &crate::fake::Fake<Reader>) -> Vec<f64> {
+        h.calls.iter().filter(|(c, _)| c == "model.mesh").map(|(_, a)| a["tolerance"].as_f64().unwrap()).collect()
     }
 
     #[test]
     fn a_mesh_is_read_in_the_designs_coordinates() {
         let mut h = crate::fake::Fake::<Reader>::default();
         h.add_block("Plate", 0, [10.0, 0.0, 0.0], [50.0, 30.0, 10.0]);
-        let comps = h.run("component.list", json!({"compact": true})).unwrap();
-        let m = read(&mut h, "Plate", &comps, 0.05).unwrap();
+        let (plate, comps) = measured(&mut h, "Plate");
+        let (m, chord) = read(&mut h, "part", "Plate", &plate, &comps, 0.05).unwrap();
         assert_eq!(m.bounds(), Some(([10.0, 0.0, 0.0], [50.0, 30.0, 10.0])));
         assert!((m.volume() - 12000.0).abs() < 1e-9);
-        assert!(read(&mut h, "Lid", &comps, 0.05).is_err());
+        assert_eq!(chord, 0.05);
+        // A body the design lacks: SolidCraft's refusal.
+        assert!(read(&mut h, "part", "Lid", &Value::Null, &comps, 0.05).is_err());
+    }
+
+    #[test]
+    fn a_small_body_is_read_at_the_finest_chord_asked() {
+        // A 20 mm ball: a few thousand triangles at 0.05 mm, read there, in one request.
+        let mut h = crate::fake::Fake::<Reader>::default();
+        h.add_ball("Ball", 0, [0.0, 0.0, 10.0], 10.0);
+        let (ball, comps) = measured(&mut h, "Ball");
+        let (m, chord) = read(&mut h, "part", "Ball", &ball, &comps, 0.05).unwrap();
+        assert_eq!((chord, asked(&h)), (0.05, vec![0.05]));
+        let ball_volume = 4.0 / 3.0 * PI * 1000.0;
+        assert!(m.volume() < ball_volume && m.volume() > 0.95 * ball_volume, "{}", m.volume());
+        // Asked no finer than the caller's finest: 0.2 mm for a mold's piece.
+        let (_, chord) = read(&mut h, "pieces", "Ball", &ball, &comps, 0.2).unwrap();
+        assert_eq!(chord, 0.2);
+        // A box meshes the same at every chord: the finest.
+        h.add_block("Plate", 0, [0.0, 0.0, 0.0], [400.0, 300.0, 10.0]);
+        let (plate, comps) = measured(&mut h, "Plate");
+        assert_eq!(read(&mut h, "part", "Plate", &plate, &comps, 0.05).unwrap().1, 0.05);
+    }
+
+    #[test]
+    fn a_large_body_is_read_once_at_a_coarser_chord_chosen_before_asking() {
+        // An 800 mm ball: at 0.05 mm its mesh is far past what SolidCraft hands a plugin, which
+        // refuses it and ends the run. The chord is chosen before the one request.
+        let mut h = crate::fake::Fake::<Reader>::default();
+        h.add_ball("Globe", 0, [0.0, 0.0, 0.0], 400.0);
+        assert!(h.run("model.mesh", json!({"body": "Globe", "tolerance": 0.05})).is_err(), "the fake refuses it at 0.05 mm, as SolidCraft does");
+        h.calls.clear();
+        let (globe, comps) = measured(&mut h, "Globe");
+        let (m, chord) = read(&mut h, "part", "Globe", &globe, &comps, 0.05).unwrap();
+        assert!(chord > 0.05 && TOLERANCES.contains(&chord), "{chord}");
+        assert_eq!(asked(&h), [chord]);
+        assert!(m.triangles.len() as f64 <= MOST_TRIANGLES && m.positions.len() as f64 <= MOST_CORNERS);
+        // The finest that fits: the next finer would not have.
+        let finer = TOLERANCES[TOLERANCES.iter().position(|&t| t == chord).unwrap() - 1];
+        assert_eq!(Detail::of(&globe).fits(finer), Some(false));
+    }
+
+    #[test]
+    fn a_body_too_detailed_for_any_chord_is_refused_by_name_before_any_mesh_is_asked() {
+        // A scanned part of one face and 10226 corners: every corner is in its mesh, at any chord,
+        // and SolidCraft hands a plugin 8192.
+        let mut h = crate::fake::Fake::<Reader>::default();
+        let s = sphere([0.0; 3], 30.0, 72);
+        assert!(s.positions.len() > 10000);
+        let face = json!({"name": "F1:scan", "plane_normal": null, "point": [0.0, 0.0, -30.0]});
+        h.add_mesh("Scan", 0, s.positions.clone(), s.triangles.iter().map(|t| t.map(|i| i as u32)).collect(), vec![face]);
+        let (scan, comps) = measured(&mut h, "Scan");
+        match read(&mut h, "part", "Scan", &scan, &comps, 0.05) {
+            Err(Failure::Input("part", why)) => assert!(why.contains("`Scan` is too detailed"), "{why}"),
+            other => panic!("{:?}", other.map(|(m, t)| (m.triangles.len(), t))),
+        }
+        assert!(asked(&h).is_empty());
+        // So is a mesh body (an imported STL) of more triangles than SolidCraft hands over: its
+        // triangles are its faces, at every chord.
+        let stl = json!({"vertices": 8000, "edges": 30000, "faces": 20000, "face_types": {"mesh": 20000}, "measured_by": "mesh"});
+        assert_eq!(chord(&Detail::of(&stl), 0.05), None);
+        let stl = json!({"vertices": 5000, "edges": 15000, "faces": 10000, "face_types": {"mesh": 10000}, "measured_by": "mesh"});
+        assert_eq!(chord(&Detail::of(&stl), 0.05), Some(0.05));
+        // And a small scanned part is read at the finest chord.
+        let small = sphere([0.0; 3], 30.0, 24);
+        h.add_mesh("Pebble", 0, small.positions, small.triangles.iter().map(|t| t.map(|i| i as u32)).collect(), Vec::new());
+        let (pebble, comps) = measured(&mut h, "Pebble");
+        assert_eq!(read(&mut h, "part", "Pebble", &pebble, &comps, 0.05).unwrap().1, 0.05);
+    }
+
+    #[test]
+    fn the_estimate_follows_what_solidcraft_gave() {
+        // Bodies SolidCraft 0.51.2 meshed: inspect.measure's entry, and the triangles model.mesh
+        // gave at 0.05 mm (none: refused, over the budget).
+        let body = |v: f64, e: f64, f: f64, types: Value, a: f64, vol: f64, max: [f64; 3]| json!({"vertices": v, "edges": e, "faces": f, "face_types": types, "area_mm2": a, "volume_mm3": vol, "bbox": {"min": [0, 0, 0], "max": max}});
+        let cases = [
+            // OmiMold's driver: 2486 triangles at 0.05.
+            ("driver", body(6.0, 8.0, 5.0, json!({"cylinder": 2, "plane": 2, "sphere": 1}), 3021.0, 8249.0, [28.0, 28.0, 30.0]), Some(2486.0)),
+            // A 100 mm ball: 16128 triangles at 0.05, just within the budget.
+            ("ball", body(2.0, 1.0, 1.0, json!({"sphere": 1}), 31416.0, 523599.0, [100.0, 100.0, 100.0]), Some(16128.0)),
+            // A 300 mm ball: refused at 0.05 (32032 triangles).
+            ("globe", body(2.0, 1.0, 1.0, json!({"sphere": 1}), 282743.0, 14137167.0, [300.0, 300.0, 300.0]), None),
+            // A 200 mm plate of 400 holes 6 mm across: refused at 0.2 (34322 triangles); 14476 at
+            // 0.8.
+            ("holes", body(808.0, 1212.0, 406.0, json!({"cylinder": 400, "plane": 6}), 107_419.0, 172_142.0, [200.0, 200.0, 6.0]), None),
+        ];
+        for (name, m, real) in &cases {
+            let (d, real) = (Detail::of(m), *real);
+            let t = if *name == "holes" { 0.2 } else { 0.05 };
+            // What it says fits, fits.
+            if d.fits(t) == Some(true) {
+                assert!(real.is_some_and(|n| n <= MOST_TRIANGLES), "{name}: {}", d.triangles(t).unwrap());
+            }
+        }
+        // The driver and the 100 mm ball are read at 0.05, the globe and the plate coarser.
+        let chords: Vec<Option<f64>> = cases.iter().map(|(_, m, _)| chord(&Detail::of(m), 0.05)).collect();
+        assert_eq!(chords, [Some(0.05), Some(0.05), Some(0.2), Some(0.8)]);
+        // Not told enough: the coarsest chord.
+        assert_eq!(chord(&Detail::of(&json!({"name": "Thing"})), 0.05), Some(3.2));
+        // Any chord: the finest within a budget, between two.
+        let d = Detail::of(&cases[1].1);
+        let t = d.finest_within(0.02, 10.0, MOST_TRIANGLES).unwrap();
+        assert!(t > 0.02 && t < 0.05 && (d.triangles(t).unwrap() * MARGIN - MOST_TRIANGLES).abs() < 1.0, "{t}");
+        assert_eq!(d.finest_within(0.02, 10.0, 10.0), None);
+        assert_eq!(d.finest_within(5.0, 10.0, MOST_TRIANGLES), Some(5.0));
     }
 }

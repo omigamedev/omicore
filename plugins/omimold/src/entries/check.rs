@@ -658,9 +658,12 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         if !a.silicone_mould {
             let comps = host.run("component.list", json!({"compact": true}))?;
             let marks = host.run("body.print_faces", json!({ "bodies": pieces }))?;
+            // How detailed each piece is, for the chord its mesh is read at (up to 0.2 mm).
+            let measured = host.run("inspect.measure", json!({ "bodies": pieces }))?;
             let (limit, bridge) = (ctx.printer.overhang, ctx.printer.bridge);
             for piece in &pieces {
-                let pm = omicore::mesh::read(host, piece, &comps, 0.2)?;
+                let entry = measured.get("bodies").and_then(Value::as_array).into_iter().flatten().find(|b| b.get("name").and_then(Value::as_str) == Some(piece.as_str())).cloned().unwrap_or(Value::Null);
+                let (pm, _) = omicore::mesh::read(host, "pieces", piece, &entry, &comps, 0.2)?;
                 let flats = flat_faces(host, piece, 6)?;
                 let best = flats.iter().map(|&(n, at)| (n, at, overhang(&pm, scale(n, -1.0), limit, bridge))).min_by(|x, y| x.2 .0.total_cmp(&y.2 .0));
                 let status = marks.get("bodies").and_then(Value::as_array).into_iter().flatten().find(|b| b.get("body").and_then(Value::as_str) == Some(piece.as_str())).and_then(|b| b.get("status")).and_then(Value::as_str).unwrap_or("none").to_owned();

@@ -375,8 +375,9 @@ pub(crate) struct Body {
     pub mesh: Mesh,
 }
 
-/// Reads the picked body: `inspect.measure` (that it is a closed solid, its volume),
-/// `component.list` (where its component is) and `model.mesh`.
+/// Reads the picked body: `inspect.measure` (that it is a closed solid, its volume, and how
+/// detailed it is), `component.list` (where its component is) and `model.mesh`, at the finest chord
+/// up to 0.05 mm whose mesh SolidCraft will hand over.
 pub(crate) fn read_body(host: &mut dyn Host, key: &'static str, name: &str) -> Result<Body, Failure> {
     let measured = host.run("inspect.measure", json!({ "bodies": [name] })).map_err(|_| Failure::Input(key, format!("there is no body called `{name}`: pick a solid body")))?;
     let b = measured.get("bodies").and_then(Value::as_array).and_then(|b| b.first()).cloned().unwrap_or(Value::Null);
@@ -384,7 +385,7 @@ pub(crate) fn read_body(host: &mut dyn Host, key: &'static str, name: &str) -> R
         return Err(Failure::Input(key, format!("`{name}` is not a closed solid: a mold needs a body with an inside")));
     }
     let comps = host.run("component.list", json!({"compact": true}))?;
-    let mesh = omicore::mesh::read(host, name, &comps, 0.05)?;
+    let (mesh, _) = omicore::mesh::read(host, key, name, &b, &comps, 0.05)?;
     let volume = b.get("volume_mm3").and_then(Value::as_f64).unwrap_or_else(|| mesh.volume());
     if mesh.triangles.is_empty() || volume <= 0.0 {
         return Err(Failure::Input(key, format!("`{name}` has no volume: pick a solid body")));
