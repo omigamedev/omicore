@@ -15,7 +15,7 @@ pub mod section;
 pub mod track;
 
 /// The host commands the plugin may call: the manifest's `runtime.commands`.
-pub const COMMANDS: [&str; 14] = [
+pub const COMMANDS: [&str; 17] = [
     "body.print_face",
     "browser.visibility",
     "component.activate",
@@ -23,11 +23,14 @@ pub const COMMANDS: [&str; 14] = [
     "component.list",
     "document.inspect",
     "joint.as_built",
+    "joint.gear",
+    "occurrence.copy",
     "occurrence.move",
     "parameters.list",
     "plugin.preview",
     "solid.extrude",
     "solid.pattern.circular",
+    "solid.pattern.rectangular",
     "solid.revolve",
     "timeline.add",
 ];

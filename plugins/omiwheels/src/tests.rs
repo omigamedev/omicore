@@ -79,10 +79,10 @@ fn the_manifest_is_written_from_the_entries() {
     let m: Value = serde_json::from_str(&text).unwrap();
     assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
     let names: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["rim", "tire", "hub"]);
-    assert_eq!((&m["id"], &m["name"], &m["version"], &m["min_host_version"]), (&json!("omiwheels"), &json!("OmiWheels"), &json!("0.51.0"), &json!("0.51.0")));
+    assert_eq!(names, ["rim", "tire", "hub", "track"]);
+    assert_eq!((&m["id"], &m["name"], &m["version"], &m["min_host_version"]), (&json!("omiwheels"), &json!("OmiWheels"), &json!(env!("CARGO_PKG_VERSION")), &json!("0.51.0")));
     assert_eq!(m["updates"], json!({"github": "omigamedev/omiwheels"}));
-    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Wheels", "icon": "icons/wheels.svg", "entries": ["rim", "tire", "hub"]}]));
+    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Wheels", "icon": "icons/wheels.svg", "entries": ["rim", "tire", "hub", "track"]}]));
     // The commands it may call, sorted, as the guide asks.
     let mut sorted = COMMANDS.to_vec();
     sorted.sort_unstable();
@@ -126,8 +126,9 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
             }
         }
     }
-    // Every choice of shapes is shown: faces, drives, beadlocks, treads, inserts and hub styles.
-    for key in ["face", "drive", "beadlock", "tread", "insert", "style"] {
+    // Every choice of shapes is shown: faces, drives, beadlocks, treads, inserts and hub styles;
+    // a track's links, pins, grousers and sprocket drives.
+    for key in ["face", "drive", "beadlock", "tread", "insert", "style", "link", "pin", "grousers", "sprocket"] {
         let pictured = entries::all().iter().flat_map(|e| e.fields.clone()).any(|f| f.key == key && matches!(&f.ty, schema::Ty::Choice { options, .. } if options.iter().all(|o| o.image.is_some())));
         assert!(pictured, "{key} has no pictures");
     }
@@ -151,7 +152,7 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
         let name = file.unwrap().file_name().into_string().unwrap();
         assert!(named.contains(format!("pictures/{name}").as_str()), "pictures/{name} is shown by no option");
     }
-    for icon in ["icons/rim.svg", "icons/tire.svg", "icons/hub.svg", "icons/wheels.svg"] {
+    for icon in ["icons/rim.svg", "icons/tire.svg", "icons/hub.svg", "icons/track.svg", "icons/wheels.svg"] {
         let svg = std::fs::read_to_string(root.join(icon)).unwrap_or_else(|e| panic!("{icon}: {e} (tools/make_icons.py draws it)"));
         assert!(svg.contains("viewBox=\"0 0 64 64\"") && !svg.contains("<text") && svg.len() < 64 * 1024, "{icon}");
     }
@@ -201,7 +202,7 @@ fn every_help_link_opens_a_section_of_the_readme() {
         }
     }
     // Every section the readme module names is linked from some field.
-    assert_eq!(linked.len(), 10, "{linked:?}");
+    assert_eq!(linked.len(), 15, "{linked:?}");
 }
 
 #[test]
@@ -610,6 +611,7 @@ fn every_input_of_every_entry_can_change_without_the_plugin_failing() {
         let bases = match entry.name {
             "rim" => vec![json!({}), json!({"tire": true, "beadlock": "ring"}), json!({"drive": "pin", "face": "holes"}), json!({"face": "dish", "offset": 12})],
             "tire" => vec![json!({}), json!({"beadlock": "ring", "tread": "crawler"}), json!({"insert": "foam", "tread": "ribs"})],
+            "track" => vec![json!({}), json!({"link": "snap", "sprocket": "pin", "bearing": "ball"}), json!({"pin": "printed", "centre": 120}), json!({"parts": "link", "horns": false})],
             _ => vec![json!({}), json!({"style": "clamp", "nut": "nut"}), json!({"style": "adaptor", "bore_shape": "d"}), json!({"style": "free", "bearing": "ball", "thickness": 8})],
         };
         for base in bases {
@@ -629,4 +631,304 @@ fn every_input_of_every_entry_can_change_without_the_plugin_failing() {
         }
     }
     assert!(runs > 600, "{runs}");
+}
+
+// ---- track -------------------------------------------------------------------------------------
+
+/// The track's plan for `params`, in a design like `h`'s (its parameters read from a copy).
+fn track_plan(h: &Fake, params: Value) -> Result<entries::track::TrackPlan, Failure> {
+    let entry = entries::find("track").unwrap();
+    let p = schema::Params::check(&entry, &params)?;
+    let mut probe = Fake { params: h.params.clone(), preview: h.preview, ..Fake::default() };
+    let ctx = entries::Ctx::read(&mut probe)?;
+    entries::track::plan(&p, &ctx)
+}
+
+/// The host calls the plan says the run makes, in `h`'s design.
+fn planned_calls(h: &Fake, params: Value) -> usize {
+    let plan = track_plan(h, params).unwrap();
+    let mut probe = Fake { params: h.params.clone(), ..Fake::default() };
+    let ctx = entries::Ctx::read(&mut probe).unwrap();
+    plan.calls(h.preview, ctx.bed_chamfer(), ctx.printer.layer)
+}
+
+/// Where a placement puts the point `p` of its part: its matrix applied.
+fn moved(m: &[f64], p: [f64; 3]) -> [f64; 3] {
+    [0, 1, 2].map(|i| m[4 * i] * p[0] + m[4 * i + 1] * p[1] + m[4 * i + 2] * p[2] + m[4 * i + 3])
+}
+
+#[test]
+fn a_track_is_one_link_placed_round_the_loop_with_its_wheels_geared_to_the_sprocket() {
+    let mut h = Fake::default();
+    let out = build(&mut h, "track", json!({})).unwrap();
+    // 1/10: an 11 mm pitch, 40 wide, 12 teeth, 200 mm asked between the axles: 18 pitches, 48 links.
+    assert_eq!(out["links"], json!(48));
+    assert_eq!(out["centre_distance_mm"], json!({"asked": 200.0, "built": 198.0}));
+    assert_eq!(out["components"], json!(["Track link 11 x 40", "Track sprocket 12T 11", "Track idler 34.45", "Road wheel 30", "Track tensioner 11"]));
+    // 11 / sin 15°, the research notes' 42.5 mm; the idler's rim under the links' middles.
+    assert_eq!(out["sprocket"]["pitch_diameter_mm"], json!(42.500736));
+    assert_eq!(out["idler"]["diameter_mm"], json!(34.452558));
+    // One link component, placed 48 times: its pins on the loop, a pitch apart, round the sprocket
+    // and the idler, the runs level.
+    let link = &h.comps[0];
+    assert_eq!(link.placed.len(), 48);
+    let r = 3.3;
+    let pins: Vec<[f64; 3]> = link.placed.iter().map(|(o, _)| moved(&h.placement(*o).unwrap(), [0.0, 0.0, r])).collect();
+    let far: Vec<[f64; 3]> = link.placed.iter().map(|(o, _)| moved(&h.placement(*o).unwrap(), [11.0, 0.0, r])).collect();
+    let radius = 42.500736 / 2.0;
+    for (a, b) in pins.iter().zip(&far) {
+        assert!(a[1].abs() < 1e-9 && b[1].abs() < 1e-9, "on the track's middle: {a:?}");
+        // Pin B of one link is pin A of another: every pin is shared by two links.
+        assert!(pins.iter().any(|p| (0..3).all(|i| (p[i] - b[i]).abs() < 1e-5)), "{b:?} is no link's pin A");
+        let on_sprocket = (a[0].hypot(a[2]) - radius).abs() < 1e-5;
+        let on_idler = ((a[0] - 198.0).hypot(a[2]) - radius).abs() < 1e-5;
+        let on_run = (a[2].abs() - radius).abs() < 1e-5 && (-1e-6..=198.0 + 1e-6).contains(&a[0]);
+        assert!(on_sprocket || on_idler || on_run, "{a:?} is off the loop");
+    }
+    // The straight runs' links are copies made in one call each.
+    let copies = h.args("occurrence.copy");
+    assert_eq!(copies.len(), 47 + 4);
+    assert_eq!(copies.iter().filter(|c| c.get("translate").is_some()).count(), 17 + 17 + 4);
+    // The sprocket turns, the tensioner slides, the idler turns on it, and five road wheels turn,
+    // each geared to the sprocket.
+    let joints = h.args("joint.as_built");
+    let kinds: Vec<&str> = joints.iter().map(|j| j["type"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["revolute", "slider", "revolute", "revolute", "revolute", "revolute", "revolute", "revolute"]);
+    let occ = |part: usize| h.comps[part].placed[0].0;
+    assert_eq!((joints[2]["a"].clone(), joints[2]["b"].clone()), (json!(occ(4)), json!(occ(2))), "the idler on the tensioner");
+    assert_eq!(h.links.len(), 6);
+    let gears = h.args("joint.gear");
+    assert!(gears.iter().all(|g| g["internal"] == json!(true) && g["a"] == json!("Track sprocket 12T 11 axis")), "{gears:?}");
+    assert_eq!((gears[0]["ra"].clone(), gears[0]["rb"].clone(), gears[1]["rb"].clone()), (json!(21.250368), json!(21.250368), json!(15.0)));
+    let road = &out["road_wheels"];
+    assert_eq!((road["count"].clone(), road["diameter_mm"].clone()), (json!(5), json!(30.0)));
+    // Every part printed, each marked to print on its face; the run fits SolidCraft's 256 calls,
+    // and is what the plan counted.
+    assert_eq!(out["print_faces"], out["bodies"]);
+    assert_eq!(out["bodies"].as_array().unwrap().len(), 5);
+    assert!(h.calls.len() <= 256 && h.calls.len() == planned_calls(&Fake::default(), json!({})), "{} calls, {} planned", h.calls.len(), planned_calls(&Fake::default(), json!({})));
+    assert!(out["motion_note"].as_str().unwrap().contains("Drive Joints"));
+    // Filament pins: bought, one a link.
+    assert!(out["hardware"][0].as_str().unwrap().starts_with("48 pins of 1.75 mm filament"), "{}", out["hardware"]);
+}
+
+#[test]
+fn a_link_is_its_side_less_its_neighbours_knuckles_with_teardrop_holes_tight_and_loose() {
+    let mut h = Fake::default();
+    let out = build(&mut h, "track", json!({"parts": "link"})).unwrap();
+    assert_eq!(out["components"], json!(["Track link 11 x 40"]));
+    let features: Vec<&str> = h.timeline.iter().filter(|f| f.kind != "sketch").map(|f| f.name.as_str()).collect();
+    assert_eq!(features, ["Track link 11 x 40", "Track link 11 x 40 knuckles", "Track link 11 x 40 bevels", "Track link 11 x 40 window", "Track link 11 x 40 horn", "Track link 11 x 40 horns"]);
+    // The holes: 1.75 filament, pressed into the centre knuckle (−0.05 + 0.2) and turning in the
+    // outer knuckles (+0.35 + 0.2).
+    let hinge = &out["link"]["hinge"];
+    assert_eq!((hinge["tight_hole_mm"].clone(), hinge["loose_hole_mm"].clone()), (json!(1.9), json!(2.3)));
+    // The bevels are the knuckles' room, 0.4 larger at the bed and cut 45° up to it.
+    let bevel = made(&h, "solid.extrude").into_iter().find(|f| f.name.ends_with("bevels")).unwrap();
+    assert_eq!((bevel.args["taper"].clone(), bevel.args["distance"].clone()), (json!("-45 deg"), json!(0.4)));
+    // The horn is drawn once and repeated at the other edge.
+    let horns = made(&h, "solid.pattern.rectangular")[0];
+    assert_eq!((horns.args["count1"].clone(), horns.args["spacing1"].clone(), horns.args["dir1"].clone()), (json!(2), json!(36.0), json!([0.0, 1.0, 0.0])));
+    // Printed on its outer face, deep in a pad of an outer knuckle.
+    let (_, _, at) = &h.print_faces[0];
+    assert_eq!(at[2], json!(0.0));
+    assert!(num(&at[1]) > 10.0, "{at}");
+    // No other part, no joint, and nothing moved: the link lies as it prints.
+    assert!(h.joints.is_empty() && h.args("occurrence.move").is_empty());
+    assert_eq!(h.calls.len(), planned_calls(&Fake::default(), json!({"parts": "link"})));
+    // A printed pin lies beside it.
+    let mut h = Fake::default();
+    let out = build(&mut h, "track", json!({"parts": "link", "pin": "printed"})).unwrap();
+    assert_eq!(out["components"], json!(["Track link 11 x 40", "Track pin 3 x 39"]));
+    assert_eq!((out["link"]["hinge"]["tight_hole_mm"].clone(), out["link"]["pin"]["count"].clone()), (json!(3.15), json!(48)));
+    assert_eq!(h.args("occurrence.move").len(), 1);
+    assert_eq!(h.calls.len(), planned_calls(&Fake::default(), json!({"parts": "link", "pin": "printed"})));
+}
+
+#[test]
+fn every_kind_of_track_builds_in_the_calls_its_plan_counts() {
+    for params in [
+        json!({"link": "snap"}),
+        json!({"pin": "filament3"}),
+        json!({"pin": "printed"}),
+        json!({"pin": "steel", "grousers": "double"}),
+        json!({"grousers": "flat", "horns": false}),
+        json!({"sprocket": "pin", "teeth": 16}),
+        json!({"bearing": "ball"}),
+        json!({"tensioner": false, "wheels": 3, "wheel": 24}),
+        json!({"wheels": 1}),
+        json!({"plane": "XY"}),
+        json!({"plane": "YZ", "joints": false}),
+        json!({"teeth": 8, "pitch": 14, "width": 60, "centre": 300}),
+        json!({"hex": "17", "teeth": 20}),
+        json!({"pitch": 7, "width": 24, "centre": 120, "teeth": 14}),
+        json!({"link": "snap", "parts": "link", "plane": "YZ"}),
+    ] {
+        let mut h = Fake::default();
+        let out = build(&mut h, "track", params.clone()).unwrap_or_else(|e| panic!("{params}: {e:?}"));
+        assert!(h.calls.len() <= 256, "{params}: {} calls", h.calls.len());
+        assert_eq!(h.calls.len(), planned_calls(&Fake::default(), params.clone()), "{params}");
+        assert_eq!(out["print_faces"], out["bodies"], "{params}");
+        assert!(out.get("warnings").is_none(), "{params}: {}", out["warnings"]);
+    }
+    // Snap links: studs on the arms, repeated across; their hole a teardrop over the stud's sweep.
+    let mut h = Fake::default();
+    let out = build(&mut h, "track", json!({"link": "snap"})).unwrap();
+    assert_eq!(out["link"]["hinge"]["type"], json!("snap"));
+    assert!(h.timeline.iter().any(|f| f.name == "Track link 11 x 40 studs"));
+    assert!(out["link"]["hinge"]["advice"].as_str().is_some_and(|a| a.contains("nylon or TPU")));
+    // A pin drive: a slot across the hub; a 17 mm hex on a 20-tooth sprocket.
+    let mut h = Fake::default();
+    let out = build(&mut h, "track", json!({"sprocket": "pin"})).unwrap();
+    assert_eq!(out["sprocket"]["drive"]["type"], json!("pin"));
+    assert!(h.timeline.iter().any(|f| f.name.ends_with("pin slot")) && !h.timeline.iter().any(|f| f.name.contains("bridge")));
+    let mut h = Fake::default();
+    let out = build(&mut h, "track", json!({"hex": "17", "teeth": 20})).unwrap();
+    assert_eq!(out["sprocket"]["drive"]["hex_mm"], json!(17.0));
+    // Ball bearings: two 624s in each wheel, seated from the inner side.
+    let mut h = Fake::default();
+    let out = build(&mut h, "track", json!({"bearing": "ball"})).unwrap();
+    assert_eq!(out["idler"]["bearings"]["bearing"], json!("624"));
+    assert!(out["hardware"].as_array().unwrap().iter().any(|v| v.as_str().unwrap().starts_with("12 × bearing 624")));
+    // Without a tensioner the idler turns on its own axle; without joints nothing is joined.
+    let mut h = Fake::default();
+    build(&mut h, "track", json!({"tensioner": false})).unwrap();
+    assert_eq!(h.args("joint.as_built").len(), 7);
+    let mut h = Fake::default();
+    build(&mut h, "track", json!({"joints": false})).unwrap();
+    assert!(h.joints.is_empty() && h.links.is_empty());
+}
+
+#[test]
+fn the_longest_track_one_run_builds_takes_at_most_256_calls_and_a_longer_one_is_refused() {
+    for pin in ["filament", "printed"] {
+        // Lengthen the track a pitch at a time until it is refused.
+        let mut longest = 0.0;
+        for k in 4..200 {
+            let centre = 11.0 * f64::from(k);
+            match track_plan(&Fake::default(), json!({"pin": pin, "centre": centre})) {
+                Ok(_) => longest = centre,
+                Err(Failure::Input("centre", why)) => {
+                    assert!(why.contains("a run has 256"), "{why}");
+                    break;
+                }
+                Err(e) => panic!("{pin} {centre}: {e:?}"),
+            }
+        }
+        let mut h = Fake::default();
+        let out = build(&mut h, "track", json!({"pin": pin, "centre": longest})).unwrap();
+        assert!(h.calls.len() <= 256 && h.calls.len() > 230, "{pin}: {} calls for {} links", h.calls.len(), out["links"]);
+        assert_eq!(h.calls.len(), planned_calls(&Fake::default(), json!({"pin": pin, "centre": longest})));
+        let links = out["links"].as_u64().unwrap();
+        assert!(if pin == "printed" { links >= 70 } else { links >= 150 }, "{pin}: {links} links");
+        // A preview of it takes fewer.
+        let mut h = Fake { preview: true, ..Fake::default() };
+        build(&mut h, "track", json!({"pin": pin, "centre": longest})).unwrap();
+        assert!(h.calls.len() < 256);
+    }
+}
+
+#[test]
+fn a_track_preview_leaves_out_print_faces_joints_bevels_and_bridges() {
+    let mut h = Fake { preview: true, ..Fake::default() };
+    let out = build(&mut h, "track", json!({"pin": "printed"})).unwrap();
+    assert!(h.args("body.print_face").is_empty() && h.joints.is_empty() && h.links.is_empty());
+    assert!(!h.timeline.iter().any(|f| f.name.contains("bridge") || f.name.ends_with("bevels")));
+    assert_eq!(out["components"].as_array().unwrap().len(), 6);
+    let probe = Fake { preview: true, ..Fake::default() };
+    assert_eq!(h.calls.len(), planned_calls(&probe, json!({"pin": "printed"})));
+}
+
+#[test]
+fn track_inputs_are_refused_before_anything_is_built() {
+    for (params, field) in [
+        (json!({"pitch": 4}), "pitch"),
+        (json!({"width": 8}), "width"),
+        (json!({"barrel": 3}), "barrel"),
+        (json!({"barrel": 9}), "barrel"),
+        (json!({"pin": "steel", "barrel": 3.5}), "barrel"),
+        (json!({"teeth": 13}), "teeth"),
+        (json!({"wheels": 9}), "wheels"),
+        (json!({"wheel": 40}), "wheel"),
+        (json!({"centre": 30}), "centre"),
+        (json!({"centre": 1000}), "centre"),
+        (json!({"pin": "printed", "centre": 600}), "centre"),
+        (json!({"hex": "24", "teeth": 8}), "hex"),
+        (json!({"sprocket": "pin", "drive_pin": 6, "drive_axle": 5}), "drive_pin"),
+        (json!({"sprocket": "pin", "drive_pin_length": 5, "drive_axle": 5}), "drive_pin_length"),
+        (json!({"bearing": "ball", "axle": 12, "wheel": 20}), "bearing"),
+        (json!({"width": 14, "pitch": 8}), "width"),
+        (json!({"pitch": 6}), "pitch"),
+        (json!({"link": "snap", "barrel": 3.4}), "barrel"),
+    ] {
+        let mut h = Fake::default();
+        match build(&mut h, "track", params.clone()) {
+            Err(Failure::Input(f, _)) => assert_eq!(f, field, "{params}"),
+            other => panic!("{params}: {other:?}"),
+        }
+        assert!(nothing_built(&h), "{params}: {:?}", h.names());
+    }
+}
+
+#[test]
+fn every_track_part_prints_deep_in_its_flat_face() {
+    use omicore::outline::{clearance, Piece};
+    for ef in ["0 mm", "0.2 mm", "0.3 mm"] {
+        for params in [json!({}), json!({"link": "snap", "pin": "printed", "bearing": "ball"}), json!({"pitch": 7, "width": 16, "teeth": 10, "centre": 80, "wheel": 12, "hex": "7"})] {
+            let mut h = Fake::default();
+            h.set_param("print_elephant_foot", ef, "mm");
+            let out = build(&mut h, "track", params.clone()).unwrap_or_else(|e| panic!("{ef} {params}: {e:?}"));
+            assert_eq!(out["print_faces"], out["bodies"], "{ef} {params}");
+            for (body, _, at) in &h.print_faces {
+                let p = [num(&at[0]), num(&at[1])];
+                assert_eq!(num(&at[2]), 0.0, "{body}: on the bed");
+                // The wheels: on the ring between the bore's chamfered mouth and the rim's chamfer.
+                let face: Vec<Piece> = if body.starts_with("Track link") {
+                    // The link: inside its side's foot along it, clear of its grooves, the knuckles' room
+                    // and the window.
+                    let side = h.sketch(&format!("{body} side")).unwrap();
+                    assert!(clearance(&side, [p[0], 0.2]) > 0.0, "{body}: over the bed at {p:?}");
+                    let cuts = h.sketch(&format!("{body} knuckles profile")).unwrap();
+                    let depth = -clearance(&cuts, p);
+                    assert!(depth >= omicore::kit::PRINT_FACE_MARGIN, "{body}: {p:?} is {depth} from the knuckles' room");
+                    continue;
+                } else if body.starts_with("Track sprocket") {
+                    let mut f = h.sketch(&format!("{body} teeth")).unwrap();
+                    f.push(Piece::Circle { c: [0.0, 0.0], r: num(&out["sprocket"]["drive"]["nut_recess_mm"]["diameter"]).max(num(&out["sprocket"]["drive"]["axle_hole_mm"])) / 2.0 });
+                    f
+                } else if body.starts_with("Track tensioner") {
+                    let mut f = h.sketch(&format!("{body} foot profile")).unwrap();
+                    f.extend(h.sketch(&format!("{body} holes profile")).unwrap());
+                    f
+                } else {
+                    continue;
+                };
+                let depth = clearance(&face, p);
+                assert!(depth >= omicore::kit::PRINT_FACE_MARGIN - 1e-6, "{ef} {params}: {body}'s print face at {p:?} is {depth:.3} deep");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_track_follows_the_designs_scale_and_its_printers_fits() {
+    for n in [8, 10, 12, 16, 18, 24, 28] {
+        for params in [json!({}), json!({"link": "snap"}), json!({"pin": "printed", "bearing": "ball"}), json!({"sprocket": "pin"})] {
+            let mut h = Fake::default();
+            h.set_param("omi_scale", &n.to_string(), "");
+            let out = build(&mut h, "track", params.clone()).unwrap_or_else(|e| panic!("1/{n} {params}: {e:?}"));
+            assert!(h.calls.len() <= 256, "1/{n} {params}: {} calls", h.calls.len());
+            assert_eq!(out["print_faces"], out["bodies"], "1/{n} {params}");
+        }
+    }
+    // At 1/16 the pitch is 7, the track 25 wide, and the hex the 7 mm one.
+    let mut h = Fake::default();
+    h.set_param("omi_scale", "16", "");
+    let out = build(&mut h, "track", json!({})).unwrap();
+    assert_eq!((out["link"]["pitch_mm"].clone(), out["link"]["width_mm"].clone(), out["sprocket"]["drive"]["hex_mm"].clone()), (json!(7.0), json!(25.0), json!(7.0)));
+    // No hole compensation: the holes are the pin and its fit.
+    let mut h = Fake::default();
+    h.set_param("print_hole_comp", "0 mm", "mm");
+    let out = build(&mut h, "track", json!({"parts": "link"})).unwrap();
+    assert_eq!((out["link"]["hinge"]["tight_hole_mm"].clone(), out["link"]["hinge"]["loose_hole_mm"].clone()), (json!(1.7), json!(2.1)));
 }
