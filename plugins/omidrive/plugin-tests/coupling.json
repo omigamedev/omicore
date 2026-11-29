@@ -1,0 +1,39 @@
+{
+  "entry": "coupling",
+  "description": "Defaults: a rigid sleeve from a 5 mm D shaft to a 6 mm hex, a set screw on each",
+  "params": {},
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Coupling sleeve 15 x 17.5"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 2541.282
+      },
+      "bodies": [
+        {
+          "name": "Coupling sleeve 15 x 17.5",
+          "volume_mm3": 2541.282,
+          "bbox": {
+            "min": [
+              -7.5,
+              -7.5,
+              0.0
+            ],
+            "max": [
+              7.5,
+              7.5,
+              17.5
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

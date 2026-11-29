@@ -1,0 +1,11 @@
+{
+  "entry": "adaptor",
+  "description": "A bearing whose bore leaves no wall round the shaft is refused",
+  "params": {
+    "kind": "bearing",
+    "bearing": "MR63"
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

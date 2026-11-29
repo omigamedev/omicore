@@ -1,0 +1,11 @@
+{
+  "entry": "coupling",
+  "description": "A cross pin too thick for its ball is refused",
+  "params": {
+    "kind": "dogbone",
+    "pin": 5
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

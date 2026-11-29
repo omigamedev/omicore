@@ -1,0 +1,17 @@
+{
+  "entry": "adaptor",
+  "description": "A hex sleeve with a hole across it for the gear's set screw",
+  "params": {
+    "kind": "sleeve",
+    "hold": "set_screw"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 387.7038
+      }
+    },
+    "tolerance": 0.001
+  }
+}

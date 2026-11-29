@@ -1,0 +1,24 @@
+{
+  "entry": "shaft",
+  "description": "An 8 mm splined shaft: SolidCraft's Shaft Spline, its master tooth on top, on a flat at 0.9 of its radius",
+  "params": {
+    "profile": "spline",
+    "size": 8
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Shaft spline 8 x 60"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 2290.528
+      }
+    },
+    "tolerance": 0.001
+  }
+}

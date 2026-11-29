@@ -1,0 +1,17 @@
+{
+  "entry": "bearing",
+  "description": "An MR105's seat, shielded, in an insert",
+  "params": {
+    "kind": "seat",
+    "bearing": "MR105"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 414.1457
+      }
+    },
+    "tolerance": 0.001
+  }
+}
