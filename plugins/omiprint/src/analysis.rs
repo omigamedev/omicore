@@ -646,19 +646,39 @@ fn probe_point(mesh: &Mesh, tris: &[usize]) -> V3 {
     mesh.p[best as usize]
 }
 
-/// A flat ceiling, as [`bridge`] reads the others: its height along up, and how far it reaches
-/// along the print axes, `u` and `v`.
+/// A flat ceiling, as [`bridge`] reads the others: its height along up, and its triangles laid
+/// flat in the print axes, `u` and `v`, with the box round them.
 struct Ceiling {
     z: f64,
-    u: (f64, f64),
-    v: (f64, f64),
+    flat: Vec<[[f64; 2]; 3]>,
+    lo: [f64; 2],
+    hi: [f64; 2],
 }
 
 impl Ceiling {
     fn of(mesh: &Mesh, g: &Patch, up: V3) -> Ceiling {
         let (u, v) = print_axes(up);
-        let range = |d: V3| g.tris.iter().flat_map(|&i| mesh.corners(i)).map(|q| dot(q, d)).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| (lo.min(x), hi.max(x)));
-        Ceiling { z: dot(mesh.p[mesh.t[g.tris[0]][0] as usize], up), u: range(u), v: range(v) }
+        let flat: Vec<[[f64; 2]; 3]> = g.tris.iter().map(|&i| mesh.corners(i).map(|q| [dot(q, u), dot(q, v)])).collect();
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for q in flat.iter().flatten() {
+            for k in 0..2 {
+                lo[k] = lo[k].min(q[k]);
+                hi[k] = hi[k].max(q[k]);
+            }
+        }
+        Ceiling { z: dot(mesh.p[mesh.t[g.tris[0]][0] as usize], up), flat, lo, hi }
+    }
+
+    /// Whether the point `p`, laid flat in the print axes, is on it or within `d` of it.
+    fn reaches(&self, p: [f64; 2], d: f64) -> bool {
+        if (0..2).any(|k| p[k] < self.lo[k] - d || p[k] > self.hi[k] + d) {
+            return false;
+        }
+        self.flat.iter().any(|t| {
+            let side = |a: [f64; 2], b: [f64; 2]| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+            let s = [side(t[0], t[1]), side(t[1], t[2]), side(t[2], t[0])];
+            s.iter().all(|&x| x >= 0.0) || s.iter().all(|&x| x <= 0.0) || (0..3).any(|k| crate::mesh::to_segment(p, t[k], t[(k + 1) % 3]) <= d)
+        })
     }
 }
 
@@ -694,9 +714,15 @@ fn bridge(mesh: &Mesh, near: &[[Option<usize>; 3]], g: &Patch, up: V3, bed: f64,
     // bridge layers, which span the void from rim to rim whatever its width (the plan, 5.1, has
     // them for every pocket and seat over a void), and sag only where it is wider than the printer
     // bridges: past twice the limit, a warning.
-    let over = |q: V3| {
-        let (qu, qv, m) = (dot(q, u), dot(q, v), lim.line);
-        ceilings.iter().any(|c| (c.z - z - lim.layer).abs() <= 0.5 * lim.layer && qu >= c.u.0 - m && qu <= c.u.1 + m && qv >= c.v.0 - m && qv <= c.v.1 + m)
+    // The next layer up bridges across from a run where it reaches one of the run's points, a line
+    // apart between its ends, to within a line.
+    let next_layer_over = |a: V3, b: V3, length: f64| {
+        let steps = ((length / lim.line).ceil() as usize).clamp(2, 400);
+        (1..steps).any(|k| {
+            let q = crate::geom::add(a, scale(sub(b, a), k as f64 / steps as f64));
+            let p = [dot(q, u), dot(q, v)];
+            ceilings.iter().any(|c| (c.z - z - lim.layer).abs() <= 0.5 * lim.layer && c.reaches(p, lim.line))
+        })
     };
     let mut layered = 0.0f64;
     let carried: Vec<(V3, V3)> = carried_runs(mesh, &next, lim.line)
@@ -705,7 +731,7 @@ fn bridge(mesh: &Mesh, near: &[[Option<usize>; 3]], g: &Patch, up: V3, bed: f64,
             if *length <= 2.0 * lim.bridge + 1e-6 {
                 return true;
             }
-            let bridged = [0.25, 0.5, 0.75].iter().any(|f| over(crate::geom::add(*a, scale(sub(*b, *a), *f))));
+            let bridged = next_layer_over(*a, *b, *length);
             if bridged {
                 layered = layered.max(*length);
             }
@@ -1834,6 +1860,21 @@ mod tests {
         let slot = cells(&lines, &lines, &zs, |c| !(c[2] == 0 && pocket(c) || c[2] >= 1 && pocket(c) && c[1] == 2));
         let r = check(&slot, UP, 0.0, &limits(), &Hints::default(), Passes { walls: false, slices: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
         assert!(r.problems.iter().any(|p| p.kind == "bridge" && p.severity == Severity::Error && p.value == 14.0), "{:?}", r.problems);
+    }
+
+    #[test]
+    fn a_wide_hanging_hole_is_known_by_the_layer_over_its_slot() {
+        // As above, the hole 8 x 8: the first layer's slot is 8 mm wide across the 14 mm pocket,
+        // and the second layer's bridges, across the slot either side of the square, reach only
+        // its last 3 mm at each end, the square between them. The first layer is a bridge layer
+        // all the same, and sags.
+        let lines = [0.0, 8.0, 11.0, 19.0, 22.0, 30.0];
+        let zs = [0.0, 3.0, 3.2, 3.4, 10.0];
+        let pocket = |c: [usize; 3]| (1..=3).contains(&c[0]) && (1..=3).contains(&c[1]);
+        let hung = cells(&lines, &lines, &zs, |c| !(c[2] == 0 && pocket(c) || c[2] == 1 && pocket(c) && c[1] == 2 || c[2] >= 2 && c[0] == 2 && c[1] == 2));
+        let r = check(&hung, UP, 0.0, &limits(), &Hints::default(), Passes { walls: false, slices: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
+        assert_eq!(r.errors(), 0, "{:?}", r.problems);
+        assert_eq!(r.problems.iter().filter(|p| p.what.contains("bridge layers") && p.value == 14.0).count(), 2, "{:?}", r.problems);
     }
 
     #[test]
