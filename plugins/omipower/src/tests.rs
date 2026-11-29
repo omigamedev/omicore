@@ -652,6 +652,22 @@ fn brackets_lay_their_holes_flat_and_clamps_wrap_the_body() {
     let (h, out) = built("motor-mount", json!({"style": "clamp", "motor": "130"}));
     assert_eq!(curves(sketch(&h, "cradle"), "arc"), 1);
     assert_eq!(out["hardware"], json!(["1 × cable tie 4 mm wide round the motor and the base"]));
+    // An N20's can goes in the cradle and its 12 × 10 gearbox past the block's end, turned so the
+    // can's flats lie top and bottom under the lips: its gearbox stood 2.6 mm into the round cradle.
+    for n20 in ["n20", "n20-clone"] {
+        let (h, out) = built("motor-mount", json!({"style": "clamp", "motor": n20}));
+        let block = h.sketch(&format!("{} cradle block profile", out["body"].as_str().unwrap())).unwrap();
+        let half = omicore::outline::loops(&block, 0.05)[0].iter().map(|p| p[0]).fold(f64::MIN, f64::max);
+        let moved: Vec<f64> = h.args("occurrence.move").last().unwrap()["to_matrix"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        // The motor's face, at its +X end: the gearbox from 9 behind it, the can from there to 25.6.
+        let face = moved[3];
+        assert!(face - 9.0 >= half + 0.5 - 1e-9 && face - 25.6 <= -half, "{n20}: the face at {face}, the block to {half}");
+        // Its axis along X, its face's x (the gearbox's 12) along Y, its y (the 10) up.
+        assert_eq!([moved[2], moved[6], moved[10]], [1.0, 0.0, 0.0], "{n20}");
+        assert_eq!([moved[0], moved[4], moved[8]], [0.0, 1.0, 0.0], "{n20}");
+        assert_eq!(out["cradle_mm"]["length"], json!(2.0 * half));
+        assert!(out["notes"][0].as_str().unwrap().contains("gearbox past the clamp's +X end"), "{n20}");
+    }
     let (_, out) = built("motor-mount", json!({"style": "clamp", "motor": "tt"}));
     assert_eq!(out["hardware"], json!(["2 × M3 × 30 screw through the gearbox, with 2 × M3 nut"]));
 }

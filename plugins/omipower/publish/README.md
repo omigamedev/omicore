@@ -146,10 +146,11 @@ The motors, from their makers' drawings:
 **Mounts**: a **face plate** (the motor's face against its underside, its shaft up through it,
 grid holes round it), an **L-bracket** (a base with grid holes, a standing face plate and two 45°
 gussets, the motor lying along X over the base and sliding up the face towards its gear), or a
-**clamp** (a cradle whose walls snap over the
-body, with slots for a cable tie) for cans whose faces have no holes, N20s and TTs. A TT's clamp is
-a cradle of two walls with its screws' holes. Outrunners bolt by their back to a plate or a
-bracket. **Keep the vents clear** widens the boss relief to the screws on vented cans.
+**clamp** (a cradle whose walls snap over the body, with slots for a cable tie) for cans whose
+faces have no holes, N20s and TTs. An N20's round can goes in the cradle, its flats top and bottom
+so the lips hold its round sides, and its 12 × 10 gearbox past the clamp's end. A TT's clamp is a
+cradle of two walls with its screws' holes. Outrunners bolt by their back to a plate or a bracket.
+**Keep the vents clear** widens the boss relief to the screws on vented cans.
 
 ### Screw depth and mesh slots
 

@@ -415,14 +415,30 @@ fn cradle_room(printer: &Printer) -> f64 {
     printer.fit_sliding + printer.hole_comp
 }
 
+/// A gearmotor's box gearbox, when it has one: its width, height and length from the face (the
+/// N20's, 12 × 10 × 9 in Pololu's drawing, as long for every ratio but 1000:1). The can behind it
+/// is as wide as it is, but round, with flats 10 apart.
+fn box_gearbox(m: &Motor) -> Option<[f64; 3]> {
+    m.key.starts_with("n20").then_some([12.0, 10.0, 9.0])
+}
+
+/// The room left between a clamp's cradle and a gearbox standing past it. // proposal
+const GEARBOX_ROOM: f64 = 0.5;
+
 /// A clamp: a cradle block whose walls snap over the motor's body (it lies along X), on a base with
-/// slots either side for a cable tie round it, and the grid's holes in its ends.
+/// slots either side for a cable tie round it, and the grid's holes in its ends. A gearmotor with
+/// a box gearbox (an N20) lies with its can in the cradle, no longer than the can, and its gearbox
+/// past the block's +X end: the box's corners would not go in a round cradle.
 fn clamp(host: &mut dyn Host, m: &Motor, printer: &Printer, grid: Option<Grid>, show: bool, lips: f64, out: &mut Value) -> Result<String, Failure> {
     let r = (m.diameter + cradle_room(printer)) / 2.0;
     let (wall, foot) = (2.4, 3.0);
     let axis = foot + r;
     let top = axis + r * lips.to_radians().sin() + 1.2;
-    let long = (0.5 * m.length).clamp(10.0, 30.0);
+    let gearbox = box_gearbox(m);
+    let mut long = (0.5 * m.length).clamp(10.0, 30.0);
+    if let Some([_, _, deep]) = gearbox {
+        long = long.min(m.length - deep - 2.0 * GEARBOX_ROOM);
+    }
     let half_w = r + wall;
     let (slots, reach_y) = strap_slots(&[0.0], half_w, 4.0);
     let mut base = Base { half: [long / 2.0 + 4.0, reach_y], corner: 3.0, slots, ..Base::default() };
@@ -446,13 +462,22 @@ fn clamp(host: &mut dyn Host, m: &Motor, printer: &Printer, grid: Option<Grid>, 
     finish_part(&mut run, &name, &[[0.0, -base.half[1], 0.0]], [0.0, -half_w + 1.0, 0.0], printer, preview)?;
     let body = run.body();
     if show {
-        reference(&mut run, m, Place::about_y(FRAC_PI_2).then(&Place::shift([m.length / 2.0, 0.0, axis])))?;
+        let place = match gearbox {
+            // Turned about its axis so its can's flats lie top and bottom, its round sides under
+            // the lips, and its face past the block, the gearbox clear of it.
+            Some([_, _, deep]) => Place::about_z(FRAC_PI_2).then(&Place::about_y(FRAC_PI_2)).then(&Place::shift([long / 2.0 + GEARBOX_ROOM + deep, 0.0, axis])),
+            None => Place::about_y(FRAC_PI_2).then(&Place::shift([m.length / 2.0, 0.0, axis])),
+        };
+        reference(&mut run, m, place)?;
     }
     out["body"] = json!(body);
-    out["cradle_mm"] = json!({"diameter": round(2.0 * r), "axis_height": round(axis), "lips_deg": lips});
+    out["cradle_mm"] = json!({"diameter": round(2.0 * r), "axis_height": round(axis), "lips_deg": lips, "length": round(long)});
     out["size_mm"] = json!([round(2.0 * base.half[0]), round(2.0 * base.half[1]), round(top)]);
     out["grid_holes"] = json!(base.holes.len());
     out["hardware"] = json!(["1 × cable tie 4 mm wide round the motor and the base"]);
+    if gearbox.is_some() {
+        out["notes"] = json!([format!("the {}'s can goes in the cradle, its flats top and bottom so the lips hold its round sides, and its gearbox past the clamp's +X end", m.name)]);
+    }
     run.finish(out)?;
     Ok("the base, the cradle open side up".into())
 }
@@ -548,10 +573,10 @@ fn reference(run: &mut Run, m: &Motor, place: Place) -> Result<(), Failure> {
             cylinder(run, "shaft", m.shaft.0, -m.length - m.shaft.1, -m.length + 0.1, shaft_at, false)?;
         }
         _ => {
-            if m.key.starts_with("n20") {
+            if let Some([w, h, deep]) = box_gearbox(m) {
                 // The 12 × 10 gearbox, then its can.
-                run.feature("solid.box", json!({"length": 12.0, "width": 10.0, "height": 9.0, "corner": [-6.0, -5.0, -9.0], "operation": "new", "name": format!("{name} gearbox"), "body_name": name}))?;
-                cylinder(run, "can", m.diameter, -m.length, -8.9, [0.0, 0.0], false)?;
+                run.feature("solid.box", json!({"length": w, "width": h, "height": deep, "corner": [-w / 2.0, -h / 2.0, -deep], "operation": "new", "name": format!("{name} gearbox"), "body_name": name}))?;
+                cylinder(run, "can", m.diameter, -m.length, -deep + 0.1, [0.0, 0.0], false)?;
             } else {
                 cylinder(run, "body", m.diameter, -m.length, 0.0, [0.0, 0.0], true)?;
             }
