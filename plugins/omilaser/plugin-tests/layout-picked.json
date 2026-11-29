@@ -20,7 +20,73 @@
       "body_count": 4,
       "total": {
         "volume_mm3": 6929.396
-      }
+      },
+      "bodies": [
+        {
+          "name": "Gear z12 m2 layer 1",
+          "volume_mm3": 1213.719,
+          "bbox": {
+            "min": [
+              -14.05,
+              -14.05,
+              0.0
+            ],
+            "max": [
+              14.05,
+              14.05,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Gear z12 m2 layer 2",
+          "volume_mm3": 1213.668,
+          "bbox": {
+            "min": [
+              -14.05,
+              -14.05,
+              3.0
+            ],
+            "max": [
+              14.05,
+              14.05,
+              6.0
+            ]
+          }
+        },
+        {
+          "name": "Grid plate 4 x 3",
+          "volume_mm3": 3288.341,
+          "bbox": {
+            "min": [
+              -20.05,
+              -15.05,
+              0.0
+            ],
+            "max": [
+              20.05,
+              15.05,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Gear z12 m2 layer 2 (Layout sheet 1:1/Gear z12 m2 layer 2:2)",
+          "volume_mm3": 1213.668,
+          "bbox": {
+            "min": [
+              63.05,
+              -12.05,
+              0.0
+            ],
+            "max": [
+              91.15,
+              16.05,
+              3.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

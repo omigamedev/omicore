@@ -15,6 +15,10 @@
       "result": {
         "print_faces": [
           "Engrave jig 2x3"
+        ],
+        "artwork_mm": [
+          10.0,
+          6.67
         ]
       }
     },

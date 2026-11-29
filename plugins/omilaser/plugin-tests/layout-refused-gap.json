@@ -6,6 +6,7 @@
   },
   "design": "laser-parts.sc",
   "expect": {
-    "error": "invalid_input"
+    "error": "invalid_input",
+    "message": "is narrower than the 0.1 mm kerf: two parts' cuts would run into each other"
   }
 }

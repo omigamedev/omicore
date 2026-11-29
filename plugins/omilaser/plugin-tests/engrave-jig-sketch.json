@@ -1,6 +1,6 @@
 {
   "entry": "engrave-jig",
-  "description": "A sketched star scored on every tag",
+  "description": "A sketched star scored on every tag: the jig as the defaults make it, the artwork the star's size",
   "params": {
     "part": [
       {
@@ -23,6 +23,10 @@
       "result": {
         "print_faces": [
           "Engrave jig 2x3"
+        ],
+        "artwork_mm": [
+          13.31,
+          12.66
         ]
       }
     },
@@ -30,7 +34,57 @@
       "body_count": 3,
       "total": {
         "volume_mm3": 22461.64
-      }
+      },
+      "bodies": [
+        {
+          "name": "Tag",
+          "volume_mm3": 4800.0,
+          "bbox": {
+            "min": [
+              100.0,
+              50.0,
+              0.0
+            ],
+            "max": [
+              130.0,
+              70.0,
+              8.0
+            ]
+          }
+        },
+        {
+          "name": "Knob",
+          "volume_mm3": 2481.858,
+          "bbox": {
+            "min": [
+              149.0,
+              49.0,
+              0.0
+            ],
+            "max": [
+              171.0,
+              71.0,
+              10.0
+            ]
+          }
+        },
+        {
+          "name": "Engrave jig 2x3",
+          "volume_mm3": 15179.78,
+          "bbox": {
+            "min": [
+              -0.05,
+              -0.05,
+              0.0
+            ],
+            "max": [
+              125.25,
+              69.85,
+              3.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }
