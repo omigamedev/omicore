@@ -237,11 +237,11 @@ How it looks:
   is still thin where it is thicker than that. A wall is thin both ways: a ray from the far side,
   back along its own normal, meets the near side again; one from a face across a corner of the
   body to a face beside it (a thread's flank by its root, to a worm's end face) runs on through the
-  body, and finds no wall. A thin spot smaller than a line square is too small to print at all. Faces that close in to an inside corner, such as a thread's flank and the
-  chamfer at the worm's end, meet there: a ray that meets the other face at no distance, or on a
-  triangle touching its own, finds no gap, and a gap no bigger than a speck (0.01 mm²) leaves
-  nothing to fuse. With **Gaps between the bodies**, it does the same between bodies printed
-  together, in place.
+  body, and finds no wall. A thin spot smaller than a line square is too small to print at all.
+  Faces that close in to an inside corner, such as a thread's flank and the chamfer at the worm's
+  end, meet there: a ray that meets the other face at no distance, or on a triangle touching its
+  own, finds no gap, and a gap no bigger than a speck (0.01 mm²) leaves nothing to fuse. With
+  **Gaps between the bodies**, it does the same between bodies printed together, in place.
 - **The slice pass** slices the body at layer steps, each slice drawn on a grid of cells: material
   with nothing under it in the slice below, within the overhang's reach, and touching nothing that
   has, starts in mid-air. A slice that repeats the one below is skipped, so a tall part is checked in
