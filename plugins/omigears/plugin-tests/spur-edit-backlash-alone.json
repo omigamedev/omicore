@@ -1,0 +1,30 @@
+{
+  "entry": "spur",
+  "description": "The recorded custom-fit spur given only a new backlash: SolidCraft keeps it, though the fit it hangs off is left to the record",
+  "params": {
+    "backlash": 0.3,
+    "op": "1"
+  },
+  "design": "recorded-spur-custom.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "in place",
+        "record": "1",
+        "fit": {
+          "made_by": "custom",
+          "backlash_mm": 0.3,
+          "bore_clearance_mm": 0.1,
+          "running_clearance_mm": 0.2
+        }
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 11826.04
+      }
+    },
+    "tolerance": 0.001
+  }
+}

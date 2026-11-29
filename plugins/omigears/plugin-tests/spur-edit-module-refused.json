@@ -1,0 +1,12 @@
+{
+  "entry": "spur",
+  "description": "The recorded 48P spur given only a module, which its tooth size leaves unread: refused, naming the tooth size to give with it",
+  "params": {
+    "module": 1,
+    "op": "1"
+  },
+  "design": "recorded-spur-48p.sc",
+  "expect": {
+    "error": "invalid_input"
+  }
+}

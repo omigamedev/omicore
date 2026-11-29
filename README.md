@@ -108,8 +108,10 @@ and OmiPower case does, so a print face SolidCraft refuses fails it. A plugin's
 `tools/make_plugin_tests.py` lists its cases and the designs they start from, and
 `tools/plugin_tests.py` writes them from the built plugin, in a scratch plugins folder; run it
 when a profile or a default changes, and read the diff. OmiGears' edit cases start from designs
-that hold recorded gears (`recorded-*.sc`): a spur, a herringbone, a bevel pair, a pair the user
-moved, a gearbox with its sun turned, and a spur recorded by OmiGears 0.50.2; printed spurs
+that hold recorded gears (`recorded-*.sc`): saved by OmiGears 0.50.3, and kept so, a spur, a
+herringbone, a bevel pair, a pair the user moved and a gearbox with its sun turned; a spur
+recorded by OmiGears 0.50.2; and, saved by this build, a spur with a custom fit and one sized by a
+diametral pitch, which scripts edit giving one input; printed spurs
 start from designs whose printer profile makes holes 0.35 mm small (`printer-profile.sc`) or
 leaves them to the slicer (`slicer-compensates.sc`). OmiWheels', OmiPower's and OmiPrint's edit
 cases start from designs saved after their runs, some moved, renamed or turned on their joints (a

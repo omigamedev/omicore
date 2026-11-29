@@ -1,6 +1,6 @@
 {
   "entry": "planetary-gearbox",
-  "description": "The recorded gearbox, its sun turned 100 degrees, given a second stage: the output stays the same component",
+  "description": "The recorded gearbox, its sun turned 100 degrees, given a second stage: the output stays the same component, and the fits are those 0.50.3 printed",
   "params": {
     "stages": 2,
     "op": "1"
@@ -16,7 +16,7 @@
     "model": {
       "body_count": 10,
       "total": {
-        "volume_mm3": 87576.08
+        "volume_mm3": 86917.57
       }
     },
     "tolerance": 0.001

@@ -1,6 +1,6 @@
 {
   "entry": "spur",
-  "description": "The recorded spur given a bore and a hub: other steps, built again in the same component",
+  "description": "The recorded spur given a bore and a hub: other steps, built again in the same component, the bore 0.2 mm larger as 0.50.3 printed its bores",
   "params": {
     "bore": 6,
     "hub": 5,
@@ -17,7 +17,7 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 12288.2
+        "volume_mm3": 12310.38
       }
     },
     "tolerance": 0.001

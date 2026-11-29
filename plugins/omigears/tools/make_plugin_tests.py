@@ -15,16 +15,15 @@ from plugin_tests import PluginTests, cmd  # noqa: E402
 omigears = PluginTests("omigears")
 gear = omigears.entry
 
-
-T = [0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 100]  # a quarter turn about Z, then 100 up
-
-# The designs edit cases start from: (file, steps).
+# The designs edit cases start from: (file, steps). Older versions' designs are kept as they saved
+# them, and no build here makes them again: OmiGears 0.50.3's recorded-spur.sc (its defaults),
+# recorded-herringbone.sc, recorded-bevel.sc, recorded-pair-moved.sc (a spur and its 30-tooth mate,
+# unjoined, turned a quarter and lifted 100 mm) and recorded-gearbox.sc (a planetary gearbox, its
+# sun turned 100 degrees), and OmiGears 0.50.2's recorded-spur-0.50.2.sc.
 fixtures = {
-    "recorded-spur.sc": [gear("spur", {})],
-    "recorded-herringbone.sc": [gear("herringbone", {})],
-    "recorded-bevel.sc": [gear("bevel", {})],
-    "recorded-pair-moved.sc": [gear("spur", {"mate_teeth": 30, "joints": False}), cmd("occurrence.move", occurrence=2, matrix=T), cmd("occurrence.move", occurrence=6, matrix=T)],
-    "recorded-gearbox.sc": [gear("planetary-gearbox", {}), cmd("joint.drive", joint="Gearbox sun z12/18/48 m1.5 axis", value=100)],
+    # This build's: a spur with a custom fit and a D bore, and one sized by a diametral pitch.
+    "recorded-spur-custom.sc": [gear("spur", {"fit": "custom", "backlash": 0.05, "clearance": 0.1, "bore": 5, "bore_shape": "d"})],
+    "recorded-spur-48p.sc": [gear("spur", {"tooth_size": "48p"})],
     # A printer profile whose holes come out 0.35 mm small, as OmiPrint's printer command writes it.
     "printer-profile.sc": [cmd("parameters.add", name="print_hole_comp", expression="0.35 mm", unit="mm", comment="Added to every printed hole's diameter")],
     # A slicer that compensates holes itself: no hole compensation in the profile.
@@ -53,9 +52,12 @@ cases = [
     ("spur-again", "spur", "A design that already has a feature and a body named Spur gear z20 m2 (a 10 mm box)", {}, "taken-names.sc", None, None),
     ("spur-refused", "spur", "Too few teeth is refused before anything is built", {"teeth": 3}, None, None, "invalid_input"),
     ("spur-edit-in-place", "spur", "The recorded spur (record 1, z20) changed to 24 teeth: the same component, sketch and extrude", {"teeth": 24, "op": "1"}, "recorded-spur.sc", {"edited": "in place", "record": "1"}, None),
-    ("spur-edit-rebuilt", "spur", "The recorded spur given a bore and a hub: other steps, built again in the same component", {"bore": 6, "hub": 5, "op": "1"}, "recorded-spur.sc", {"edited": "rebuilt", "record": "1"}, None),
+    ("spur-edit-rebuilt", "spur", "The recorded spur given a bore and a hub: other steps, built again in the same component, the bore 0.2 mm larger as 0.50.3 printed its bores", {"bore": 6, "hub": 5, "op": "1"}, "recorded-spur.sc", {"edited": "rebuilt", "record": "1"}, None),
     ("spur-edit-mate", "spur", "The recorded spur given a mating gear: a second component, in mesh and joined", {"mate_teeth": 30, "op": "1"}, "recorded-spur.sc", {"edited": "rebuilt", "record": "1"}, None),
     ("spur-edit-old-record", "spur", "A spur recorded by OmiGears 0.50.2, which drew gears in the design itself: rebuilt as a component", {"teeth": 24, "op": "1"}, "recorded-spur-0.50.2.sc", {"edited": "rebuilt", "record": "1"}, None),
+    ("spur-edit-0.50.3-fit", "spur", "The spur OmiGears 0.50.3 printed, given a 5 mm bore: 0.2 mm larger, as 0.50.3 printed its bores, kept as a custom fit", {"bore": 5, "op": "1"}, "recorded-spur.sc", {"record": "1", "fit": {"made_by": "custom", "backlash_mm": 0.1, "bore_clearance_mm": 0.2, "running_clearance_mm": 0.3}}, None),
+    ("spur-edit-backlash-alone", "spur", "The recorded custom-fit spur given only a new backlash: SolidCraft keeps it, though the fit it hangs off is left to the record", {"backlash": 0.3, "op": "1"}, "recorded-spur-custom.sc", {"edited": "in place", "record": "1", "fit": {"made_by": "custom", "backlash_mm": 0.3, "bore_clearance_mm": 0.1, "running_clearance_mm": 0.2}}, None),
+    ("spur-edit-module-refused", "spur", "The recorded 48P spur given only a module, which its tooth size leaves unread: refused, naming the tooth size to give with it", {"module": 1, "op": "1"}, "recorded-spur-48p.sc", None, "invalid_input"),
     ("spur-edit-unknown-record", "spur", "An op that names no gear of the design is refused", {"op": "7"}, "recorded-spur.sc", None, "invalid_input"),
     ("pair-edit-moved", "spur", "A pair the user moved (a quarter turn and 100 mm up): the mate changes to 40 teeth and stays in mesh where the pair is", {"mate_teeth": 40, "op": "1"}, "recorded-pair-moved.sc", {"edited": "in place", "record": "1"}, None),
     ("edit-gear", "edit", "Edit gear finds the picked spur's record and asks for the spur's form; outside the app SolidCraft answers that the form needs it", {"gear": [{"type": "body", "name": "Spur gear z20 m2"}]}, "recorded-spur.sc", None, "interactive_required"),
@@ -72,7 +74,7 @@ cases = [
     ("bevel-single", "bevel", "One bevel gear, for a 40-tooth mate that is not built", {"mate": False, "mate_teeth": 40}, None, None, None),
     ("bevel-flat", "bevel", "A 30-tooth gear and its 10-tooth pinion: full-depth teeth on a flat cone", {"teeth": 30, "mate_teeth": 10}, None, None, None),
     ("bevel-edit", "bevel", "The recorded bevel pair changed to 30 and 15 teeth, in place", {"teeth": 30, "mate_teeth": 15, "op": "1"}, "recorded-bevel.sc", {"edited": "in place", "record": "1"}, None),
-    ("bevel-edit-bore", "bevel", "The recorded bevel pair given a 6 mm bore: the bore is part of the blank, so the edit is in place", {"bore": 6, "op": "1"}, "recorded-bevel.sc", {"edited": "in place", "record": "1"}, None),
+    ("bevel-edit-bore", "bevel", "The recorded bevel pair given a 6 mm bore: the bore is part of the blank, so the edit is in place, the bore 0.2 mm larger as 0.50.3 printed its bores", {"bore": 6, "op": "1"}, "recorded-bevel.sc", {"edited": "in place", "record": "1"}, None),
     ("hypoid-gear", "hypoid", "Defaults: the gear of a hypoid pair", {}, None, faces("Hypoid gear z37:11 m2 E8 RH"), None),
     ("hypoid-pinion", "hypoid", "The pinion of the same pair", {"member": "pinion"}, None, faces("Hypoid pinion z37:11 m2 E8 LH"), None),
     ("worm", "worm", "Defaults: a single-start worm, standing on an end", {}, None, faces("Worm m2 x1 RH"), None),
@@ -84,7 +86,7 @@ cases = [
     ("planetary", "planetary", "Defaults: sun 12, three planets of 18 (placements of one component), ring 48", {}, None, faces("Sun z12/18/48 m2", "Planet z12/18/48 m2", "Ring z12/18/48 m2"), None),
     ("planetary-gearbox", "planetary-gearbox", "Defaults: one stage, 5:1, ring housing, sun, three planets and the output carrier", {}, None, faces("Gearbox ring z12/18/48 m1.5", "Gearbox sun z12/18/48 m1.5", "Gearbox planet z12/18/48 m1.5", "Gearbox output z12/18/48 m1.5"), None),
     ("planetary-gearbox-two-stages", "planetary-gearbox", "Two stages in one ring, 25:1, a D bore for a motor and a hexagonal output shaft", {"stages": 2, "bore": 5, "bore_shape": "d", "output_shape": "hex"}, None, None, None),
-    ("planetary-gearbox-edit", "planetary-gearbox", "The recorded gearbox, its sun turned 100 degrees, given a second stage: the output stays the same component", {"stages": 2, "op": "1"}, "recorded-gearbox.sc", {"edited": "rebuilt", "record": "1"}, None),
+    ("planetary-gearbox-edit", "planetary-gearbox", "The recorded gearbox, its sun turned 100 degrees, given a second stage: the output stays the same component, and the fits are those 0.50.3 printed", {"stages": 2, "op": "1"}, "recorded-gearbox.sc", {"edited": "rebuilt", "record": "1"}, None),
     ("gear-train", "gear-train", "Defaults: two stages of 12:36, 9:1, between two plates", {}, None, faces("Train pinion z12 m2", "Train output gear z36 m2", "Train compound gear z36/12 m2", "Train plate z12/36 m2"), None),
     ("gear-train-four-stages", "gear-train", "Four stages of 10:30, 81:1, without plates", {"stages": 4, "pinion_teeth": 10, "gear_teeth": 30, "module": 1.5, "frame": False}, None, None, None),
     ("gear-train-plates", "gear-train", "The plates' thickness given without Build the two plates, which is on unless turned off: kept", {"plate": 6}, None, None, None),
