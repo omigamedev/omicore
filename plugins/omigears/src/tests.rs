@@ -329,6 +329,31 @@ fn a_printed_gear_is_told_what_a_nozzle_makes_of_it() {
 }
 
 #[test]
+fn a_printed_ring_and_its_pinion_are_told_what_a_nozzle_makes_of_them() {
+    let warnings = |out: &Value| -> Vec<String> { out["warnings"].as_array().unwrap().iter().map(|w| w.as_str().unwrap().to_owned()).collect() };
+    // A 64P ring and its 20-tooth pinion: what a 64P spur pair is told, the module once, and the
+    // pinion's tips, the narrower, as a spur's.
+    let mut h = Fake::default();
+    let out = build(&mut h, "internal", json!({"tooth_size": "64p", "pinion_teeth": 20})).unwrap();
+    let mut h = Fake::default();
+    let spur = build(&mut h, "spur", json!({"tooth_size": "64p"})).unwrap();
+    assert_eq!(warnings(&out), warnings(&spur), "{}", out["warnings"]);
+    assert_eq!(warnings(&out).len(), 2, "{}", out["warnings"]);
+    assert!(warnings(&out)[0].contains("module 0.396875 is small for a 0.4 mm nozzle"), "{}", out["warnings"]);
+    assert!(warnings(&out)[1].contains("less than one printed line"), "{}", out["warnings"]);
+    // A 64P ring alone: its own tips, wider than a pinion's, still under a line.
+    let mut h = Fake::default();
+    let alone = warnings(&build(&mut h, "internal", json!({"tooth_size": "64p"})).unwrap());
+    assert_eq!(alone.len(), 2, "{alone:?}");
+    assert!(alone[1].contains("less than one printed line") && alone[1] != warnings(&out)[1], "{alone:?}");
+    // Machined, or of module 2, nothing is said.
+    for params in [json!({"tooth_size": "64p", "pinion_teeth": 20, "fit": "exact"}), json!({"pinion_teeth": 20}), json!({})] {
+        let mut h = Fake::default();
+        assert_eq!(build(&mut h, "internal", params.clone()).unwrap()["warnings"], json!([]), "{params}");
+    }
+}
+
+#[test]
 fn a_printed_bore_takes_the_hole_compensation_and_a_fit_class_from_the_designs_printer() {
     let near = |v: &Value, x: f64| (v.as_f64().unwrap() - x).abs() < 1e-9;
     // A design without the printer's parameters takes the P2S's: a bore on its shaft the hole

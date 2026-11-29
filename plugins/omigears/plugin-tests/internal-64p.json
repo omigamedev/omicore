@@ -1,0 +1,59 @@
+{
+  "entry": "internal",
+  "description": "A 64P ring and its 20-tooth pinion, printed: the reply says what a 0.4 mm nozzle makes of their teeth, as a spur's does, the pinion's tips the narrower",
+  "params": {
+    "tooth_size": "64p",
+    "pinion_teeth": 20
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "warnings": [
+          "module 0.396875 is small for a 0.4 mm nozzle: 1 or more prints cleanly, 1.5 to 2 best (or use a 0.25 mm nozzle)",
+          "the teeth's tips are 0.17 mm wide, less than one printed line (0.45 mm), so they print rounded: use a larger module or more teeth"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 1749.754
+      },
+      "bodies": [
+        {
+          "name": "Internal gear z60 64P",
+          "volume_mm3": 1283.574,
+          "bbox": {
+            "min": [
+              -13.593,
+              -13.593,
+              0.0
+            ],
+            "max": [
+              13.593,
+              13.593,
+              10.0
+            ]
+          }
+        },
+        {
+          "name": "Pinion z20 64P",
+          "volume_mm3": 466.1797,
+          "bbox": {
+            "min": [
+              3.5719,
+              -4.3656,
+              0.0
+            ],
+            "max": [
+              12.3031,
+              4.3656,
+              10.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

@@ -71,6 +71,10 @@ cases = [
     ("herringbone-edit-thickness", "herringbone", "The recorded herringbone made 30 mm wide: its sketches move to the new mid-width", {"thickness": 30, "op": "1"}, "recorded-herringbone.sc", {"edited": "in place", "record": "1"}, None),
     ("internal", "internal", "Defaults: a 60-tooth ring", {}, None, faces("Internal gear z60 m2"), None),
     ("internal-pinion", "internal", "A ring with a 20-tooth pinion in mesh inside it", {"pinion_teeth": 20, "bore": 6}, None, None, None),
+    ("internal-64p", "internal", "A 64P ring and its 20-tooth pinion, printed: the reply says what a 0.4 mm nozzle makes of their teeth, as a spur's does, the pinion's tips the narrower", {"tooth_size": "64p", "pinion_teeth": 20}, None, {"warnings": [
+        "module 0.396875 is small for a 0.4 mm nozzle: 1 or more prints cleanly, 1.5 to 2 best (or use a 0.25 mm nozzle)",
+        "the teeth's tips are 0.17 mm wide, less than one printed line (0.45 mm), so they print rounded: use a larger module or more teeth",
+    ]}, None),
     ("rack", "rack", "Defaults: a rack and its 16-tooth pinion", {}, None, faces("Rack m2 x20", "Pinion z16 m2"), None),
     ("rack-only", "rack", "A rack alone", {"pinion_teeth": 0, "teeth": 12}, None, None, None),
     ("bevel", "bevel", "Defaults: two 20-tooth mitre gears in mesh at 90 degrees, each laid on its back", {}, None, faces("Bevel gear z20:20 m2", "Bevel gear z20:20 m2 mate"), None),

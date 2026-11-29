@@ -204,8 +204,8 @@ real parts in `plugins/omiprint/plugin-tests`.
 - **Small teeth** (module under 1, 64P, a module 0.5 worm) print, with walls under two lines, and
   64P teeth under one towards their tips (errors, now that the print check finds them): the spur's
   and the worm's replies say a module that small suits a finer nozzle, and how wide the tips are.
-  The internal gear's reply says nothing of its 64P pinion's small teeth; it could, as the spur's
-  does.
+  The internal gear's reply, which said nothing of its 64P pinion's small teeth, now says the same
+  of its ring and pinion, the narrower tips the ones it gives.
 - **The gearbox's output shaft**: it prints standing on its carrier without support; making a steel
   insert its default (the plan, 6.1) is about strength in torsion and adds an input, so it is left
   to the gearbox work.
