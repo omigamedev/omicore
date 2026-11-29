@@ -1,0 +1,28 @@
+[package]
+name = "omimold"
+version = "0.51.0"
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository = "https://github.com/omigamedev/omimold"
+description = "OmiMold, a SolidCraft plugin: printed moulds for casting resin and rubber, silicone mould boxes round a printed master, tire ring moulds, and a mould check (craft:plugin@0.2.0)"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Named after the plugin: build.sh runs `--example omimold-manifest`, and examples of one name in
+# two crates of the workspace would overwrite each other.
+[[example]]
+name = "omimold-manifest"
+path = "examples/manifest.rs"
+
+[dependencies]
+omicore.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen.workspace = true
+
+[dev-dependencies]
+omicore = { workspace = true, features = ["fake"] }
