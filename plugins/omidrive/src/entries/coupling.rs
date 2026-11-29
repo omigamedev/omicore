@@ -766,7 +766,7 @@ fn build_disc(run: &mut Run, plan: &Plan, name: &str) -> Result<(), Failure> {
 
 /// A dogbone's cup, standing, mouth up: the shaft's bore under a floor, the cavity the ball plunges
 /// in, two slots for its pin along ±Y (round holes on a CVD's), and the mouth opened for the angle.
-fn build_cup(run: &mut Run, plan: &Plan, b: &Bone, end: usize, cvd: bool) -> Result<(), Failure> {
+pub(crate) fn build_cup(run: &mut Run, plan: &Plan, b: &Bone, end: usize, cvd: bool) -> Result<(), Failure> {
     let name = run.body();
     let r = b.cup_out;
     extrude(run, &name, "body", Plane::Across(0.0), &[circle([0.0, 0.0], r)], b.height, Op::New, json!({}))?;

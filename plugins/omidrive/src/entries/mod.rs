@@ -3,8 +3,12 @@
 //! orientation it marks: shafts and yokes lying on their side, the rest standing on an end face.
 
 pub mod adaptor;
+pub mod axle;
 pub mod bearing;
 pub mod coupling;
+pub mod differential;
+pub mod gearbox;
+pub mod gears;
 pub mod shaft;
 pub mod ujoint;
 
@@ -19,7 +23,7 @@ use serde_json::{json, Value};
 
 /// Every entry, in the Drive menu's order.
 pub fn all() -> Vec<Entry> {
-    vec![shaft::entry(), ujoint::entry(), coupling::entry(), bearing::entry(), adaptor::entry()]
+    vec![shaft::entry(), ujoint::entry(), coupling::entry(), bearing::entry(), adaptor::entry(), differential::entry(), gearbox::entry(), axle::entry()]
 }
 
 pub fn find(name: &str) -> Option<Entry> {
@@ -39,6 +43,9 @@ pub fn execute(host: &mut dyn Host, entry: &str, values: &Value) -> Result<Value
         "coupling" => coupling::build(host, &p, &ctx),
         "bearing" => bearing::build(host, &p, &ctx),
         "adaptor" => adaptor::build(host, &p, &ctx),
+        "differential" => differential::build_entry(host, &p, &ctx),
+        "gearbox" => gearbox::build(host, &p, &ctx),
+        "axle" => axle::build(host, &p, &ctx),
         _ => Err(Failure::Input("entry", "unknown entry".into())),
     }
 }
@@ -144,6 +151,12 @@ pub(crate) mod readme {
     pub const HOUSINGS: &str = section!("housings");
     pub const ADAPTORS: &str = section!("adaptors");
     pub const PRINTING: &str = section!("fits-and-printing");
+    pub const DIFFERENTIALS: &str = section!("differentials");
+    pub const OUTDRIVES: &str = section!("outdrives");
+    pub const GEARBOXES: &str = section!("gearboxes");
+    pub const SLIPPERS: &str = section!("slipper-clutches");
+    pub const AXLES: &str = section!("axles");
+    pub const PORTALS: &str = section!("portal-axles");
 }
 
 /// An entry of the Drive group.
@@ -153,6 +166,9 @@ pub(crate) fn entry(name: &'static str, title: &'static str, ribbon: &'static st
         "ujoint" => "icons/ujoint.svg",
         "coupling" => "icons/coupling.svg",
         "bearing" => "icons/bearing.svg",
+        "differential" => "icons/differential.svg",
+        "gearbox" => "icons/gearbox.svg",
+        "axle" => "icons/axle.svg",
         _ => "icons/adaptor.svg",
     };
     Entry { name, title, ribbon, group: "Drive", icon, job: false, read: false, hook: false, fields }
@@ -321,6 +337,48 @@ pub(crate) fn warn(out: &mut Value, notes: &[String]) {
     }
     if !all.is_empty() {
         out["warnings"] = json!(all);
+    }
+}
+
+/// Parts held where they are on another, as [`Run::fixed_on`] holds one, made with one
+/// `joint.rigid_group` a group after the run's own joints instead of a joint each: a case's other
+/// half, its ring and its pins cost one host call. Each group is its holder's occurrence first.
+#[derive(Default)]
+pub(crate) struct Held {
+    groups: Vec<(String, Vec<u64>, Vec<String>)>,
+}
+
+impl Held {
+    /// `parts` held where they are on `on`, both parts of `run`.
+    pub(crate) fn hold(&mut self, run: &Run, on: usize, parts: &[usize]) {
+        let all = run.parts();
+        let held: Vec<usize> = parts.iter().copied().filter(|&p| p != on).collect();
+        if held.is_empty() {
+            return;
+        }
+        let mut occurrences = vec![all[on].occurrence];
+        occurrences.extend(held.iter().map(|&p| all[p].occurrence));
+        let mut names: Vec<String> = Vec::new();
+        for &p in &held {
+            if !names.contains(&all[p].name) {
+                names.push(all[p].name.clone());
+            }
+        }
+        self.groups.push((all[on].name.clone(), occurrences, names));
+    }
+
+    /// Makes the groups, after [`Run::finish`] made the run's own joints, and says in `out`'s
+    /// `held` what holds what.
+    pub(crate) fn make(&self, host: &mut dyn Host, out: &mut Value) -> Result<(), Failure> {
+        let mut said = Vec::new();
+        for (on, occurrences, names) in &self.groups {
+            host.run("joint.rigid_group", json!({"occurrences": occurrences}))?;
+            said.push(json!({"on": on, "parts": names, "joints": occurrences.len() - 1}));
+        }
+        if !said.is_empty() {
+            out["held"] = json!(said);
+        }
+        Ok(())
     }
 }
 

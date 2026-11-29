@@ -1,8 +1,8 @@
 # OmiDrive: a SolidCraft plugin
 
 The driveline of a printed RC model or robot. OmiDrive makes shafts, universal joints, couplings,
-bearings and adaptors, each part a component that prints without supports in the orientation it
-marks, joined so that SolidCraft's motion turns and slides it. Its commands sit behind one button,
+bearings, adaptors, differentials, gearboxes and axles, each part a component that prints without
+supports in the orientation it marks, joined so that SolidCraft's motion turns and slides it. Its commands sit behind one button,
 **Drive**, in the Plugins group on the Model tab, and in the Plugins menu:
 
 | Entry | What it makes |
@@ -12,6 +12,9 @@ marks, joined so that SolidCraft's motion turns and slides it. Its commands sit 
 | `coupling` | **Coupling**: rigid sleeves, clamps, jaw couplings with a TPU spider, Oldham couplings, drive dogs, dogbones with their cups, and CVDs |
 | `bearing` | **Bearing**: roller and ball bearings printed in place, bushings, thrust washers and seats for bought bearings, in pillow blocks, flanges or inserts on the grid |
 | `adaptor` | **Adaptor**: shaft and bearing sleeves, ball-stud bosses and spring perches, joining a bought part to a printed one |
+| `differential` | **Differential**: open bevel differentials of 2, 3 or 4 spiders and locked spools, a bevel ring at the side or a spur ring at the centre, with outdrives for the driveline's dogbones and hexes |
+| `gearbox` | **Gearbox**: a motor's pinion and spur, an optional slipper clutch, idlers and a differential output in a split or open housing, with the ratio, speed, torque and slip torque worked out |
+| `axle` | **Axle**: live and portal beam axles with the differential inside, dead beams, and driven stub axles for OmiChassis' knuckles, ending in OmiWheels' hexes |
 
 ![A driveshaft of two universal joints and a telescoping shaft, bent, made by OmiDrive](images/omidrive-landscape.png)
 
@@ -28,8 +31,9 @@ targets: 0.51.0 is built for SolidCraft 0.51 and tested on 0.51.2.
 Download `omidrive-0.51.0.zip` from the
 [latest release](https://github.com/omigamedev/omidrive/releases/latest). In SolidCraft (desktop),
 open **Preferences > Plugins > Install plugin…** and pick it. The review lists the SolidCraft
-commands it may use (sketches, extrudes, revolves, Shaft Spline, components, joints, the design's
-parameters and print faces); it asks for no file or network access. OmiDrive's plugin id is
+commands it may use (sketches, extrudes, revolves, lofts, coils, Shaft Spline, components, joints
+and their couplings, the design's parameters and print faces); it asks for no file or network
+access. OmiDrive's plugin id is
 `omidrive`, so its commands are `omidrive.shaft`, `omidrive.ujoint` and so on.
 
 **Updates.** SolidCraft looks for newer versions itself, at each start and once a day, among the
@@ -247,6 +251,124 @@ slit, or glue. Wheel hexes, set-screw, servo and flange hubs are OmiWheels' `hub
 
 ![A motor shaft's hex sleeve, a 608's bearing sleeve, a ball-stud boss and a spring perch](images/adaptors.png)
 
+## Differentials
+
+An **open** differential is a case turning on its outdrive shafts, two side gears keyed to them and
+2, 3 or 4 spider gears on a cross between them: in a turn the outer wheel runs faster than the
+inner, the case at their mean. A **locked** one (a spool) keys both outdrives into the case.
+
+- **Spiders**: 2 always go together; 3 need side gears whose teeth, twice over, 3 divides (15 or
+  18), 4 an even number. The spiders and side gears are straight bevels, their cones
+  atan(spider / side) and atan(side / spider): 32° and 58° for 10 and 16 teeth.
+- **Cross**: a printed cross of 2 or 4 arms (a Y of 3), lying on its flat, or bought steel rod: one
+  rod through and two half pins for 4 spiders. Its grooves in both halves of the case hold it.
+- **Case**: two halves standing on their outer ends, the cavity and the cross's grooves open
+  upwards, the flange's underside a 45° cone; printed pins (or steel dowels) join them.
+- **Ring and pinion**: a **bevel ring at the side**, pinned to case half A and printed on its back,
+  driven by a bevel pinion at 90° (an axle's layout: 40 / 13 = 3.08 by default), or a **spur ring
+  at the centre** between the halves, driven by a gear beside it (a gearbox's). Their module
+  grows from 1 at 1/10 until the ring clears the case.
+
+Every gear prints without supports: side gears and the ring on their back faces, the spiders and a
+bevel pinion upside down on a flat cut across their toes. The case turns on a revolute joint, the
+pinion drives it through a coupling, and each side gear and spider turns on the case: drive the
+pinion's joint and both outdrives turn; drive side gear A on its case and the outdrives turn
+opposite ways, the spiders spinning at (ω_A − ω_B) / 2 × side / spider. The case's other half, its
+ring, cross and pins are held to half A in one rigid group.
+
+![A differential cut open: its case, cross, spiders, side gears and ring](images/differential.png)
+
+![The differential turning, its outdrives at different speeds](images/differential-turning.gif)
+
+## Outdrives
+
+The outdrives are D shafts lying on their flats, out through a bearing each beside the case:
+
+- **Dogbone cup**: the Coupling command's cup, bored for the shaft, its dogbone plunging in it.
+  The reply gives the angle its dogbone leans before it meets the cup, as the Coupling command
+  reports it.
+- **Hex**: a hex end for a hex bore (a coupling, a universal joint's yoke).
+- **D shaft**: a plain D end for a set-screw hub.
+
+## Gearboxes
+
+A motor's **pinion** drives the **spur** on the top shaft outside the box; inside, the top gear
+drives 0 to 3 **idlers** and the last of them the differential's spur ring. Each idler turns the
+output the other way and none changes the ratio: 1 makes a 3-gear box, 2 a 4-gear one. The ratio
+is spur / pinion × output / top (60 / 15 × 52 / 20 = 10.4 by default), and the reply gives the
+output's speed and the car's top speed from the motor's kV, the battery and the tires, and the
+torque multiplier less 5 % at each mesh.
+
+The pinion and spur are sized by **module** or by RC cars' **diametral pitch** (32P, 48P, 64P).
+Half A's floor is the **motor's plate**, recessed under its face, its holes slotted along the mesh
+for pinions of ten teeth fewer or more: the motors are omicore's table, which OmiPower's mounts
+share. A box without idlers sets the differential so close to the top shaft that a large spur
+would reach its outdrive; that is refused.
+
+The **housing** is two **split halves**, a floor and walls round the gears each, joined by printed
+pins or M3 screws at four corners, or an **open frame**: two plates on four posts on the Omi grid,
+the gears in the open. The shafts run in bought bearings from omicore's table (or printed
+bushings), their seats in the floors; the idlers turn on posts. Each part prints flat.
+
+![A gearbox with its slipper clutch, the motor's plate under the pinion](images/gearbox.png)
+
+## Slipper clutches
+
+A slipper clutch lets the spur slip on its shaft past a torque, so a landing or a stall does not
+strip the gears. The spur turns free on the hub's boss between TPU **pads** (one, a thrust washer
+on its other face, or two), squeezed by a **pressure plate** and a **spring** that a screw on the
+shaft's end compresses. The slip torque is T = n μ F r: n friction faces, μ = 0.35 for TPU on
+steel washers, F the spring's force (its rate times its squeeze), r the pads' mean radius.
+
+The spring is **printed** (a coil of diamond wire, standing on its base ring, every face at 45°,
+its rate k = G a⁴ / (5.586 D³ n) for its square wire) or **bought**, its rate from its maker's
+sheet. The reply gives the spring's force and the slip torque at the spur, at the motor and at the
+output.
+
+## Axles
+
+A **live beam** carries the differential in its middle: its bevel ring at the side, the pinion's
+shaft forward in two bearings back to back in the neck, held there by the pinion's thrust (a
+straight bevel's is always away from its apex) through a shim washer. The half-shafts run from the
+side gears out through the tubes to two bearings at each end, where OmiWheels' **pinned hex** goes
+on: its pin through the shaft's cross hole, an M3 screw and washer in its end.
+
+The housing splits on the plane through the axle and the pinion into an upper and a lower half,
+each printed on that face: its domes rise from the bed, and every hollow inside is roofed at 45°,
+the differential's chamber up to a short flat. Four **M3 screws** join the halves through bosses
+beside the tubes, so the housing opens to service the differential. The pumpkin is round and low.
+
+- **Link mounts**: lugs under the tubes for the lower links, with one upper lug on the pumpkin for
+  a 3-link, an upper **fin** whose ends the two upper links screw into for a 4-link, or a lug for a
+  panhard bar.
+- **Dead beam**: no differential: stubs pressed into its ends carry OmiWheels' free-turning hubs.
+- **Stub axle**: a driven stub for an independent corner, through OmiChassis' **knuckle**'s two
+  bearings (give the knuckle's thickness), the Coupling command's dogbone cup on its inner end.
+
+The track grows from 190 mm at 1/10 until the differential and the ends fit; a track you type is
+used as it is. The tubes, the end housings and the wheel hex follow the scale. Drive the pinion's
+joint and both wheel ends turn; drive side gear A on its case and they turn opposite ways.
+
+![A live beam axle with a 4-link's mounts](images/axle-beam.png)
+
+## Portal axles
+
+A **portal** axle ends in a gear box at each wheel: the half-shaft's gear drives the wheel's gear
+below it, by m (z₁ + z₂) / 2 (18 mm for 12 and 24 teeth of module 1), raising the axle that much
+off the ground and reducing the speed by z₂ / z₁ more: 2:1 by default, the axle's whole ratio the
+ring and pinion's times it.
+
+Each box is two parts: the **box** outboard, printed on its floor, the wheel's stub out through it,
+and its **cover** inboard, printed on its face to the gears, screwed to the box by three M2 screws.
+Each shaft runs in a bearing in each. The cover's **spigot**, pointed above and below as the
+housing's hollows are, sits in the housing's end, so the box cannot turn about the axle.
+
+The wheel's stub turns on its own joint, coupled to the half-shaft's: the half-shaft turns in the
+housing as well as with its side gear, a loop through the case that SolidCraft moves as a whole,
+so the stub follows the case's turn and the differential's together.
+
+![A portal axle: the box and cover at each end, the wheel's stub below the half-shaft](images/axle-portal.png)
+
 ## Fits and printing
 
 Every printed fit is the printer profile's hole compensation plus a fit class: press, snug,
@@ -262,7 +384,23 @@ on their print faces.
 A form's live preview leaves out print faces and joints. Placement: **Plane** puts the part's axis
 along Z (XY), Y (XZ) or X (YZ); on YZ a universal joint lies as it prints.
 
+## Source
+
+OmiDrive is built from [omicore](https://github.com/omigamedev/omicore), the code all the Omi
+plugins share, held here in `core/` and pinned to the commit each release is built from:
+`plugins/omidrive/` there holds its commands, forms, icons, pictures and tests.
+
+```bash
+git clone --recursive https://github.com/omigamedev/omidrive
+cd omidrive
+./build.sh          # builds omidrive-<version>.zip from core/
+```
+
+`./build.sh` calls `core/build.sh --plugin omidrive --out .`: it writes the manifest from the forms,
+builds the WebAssembly component, checks the package with SolidCraft's own `plugin check`, and
+with `--test` runs the host cases of `plugin-tests/` in a headless SolidCraft.
+
 ## Licence
 
-MIT. OmiDrive is built on [omicore](https://github.com/omigamedev/omicore), the Omi plugins' shared
-library.
+[MIT](LICENSE). OmiDrive is built on [omicore](https://github.com/omigamedev/omicore), the Omi
+plugins' shared library.

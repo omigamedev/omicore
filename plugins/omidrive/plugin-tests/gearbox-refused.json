@@ -1,0 +1,11 @@
+{
+  "entry": "gearbox",
+  "description": "No idler puts the differential's outdrive cup inside the 60-tooth spur's reach: refused",
+  "params": {
+    "idlers": 0
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "gives a spur 62 mm across, which reaches the differential's outdrive 36 mm from the top shaft: an idler, fewer spur teeth or a finer pitch"
+  }
+}

@@ -11,10 +11,11 @@
 pub use omicore::{bore, grid, hardware, kit, manifest, model, outline, schema, settings, shaft, sketch, Failure, Host};
 
 pub mod cardan;
+pub mod drive;
 pub mod entries;
 
 /// The host commands the plugin may call: the manifest's `runtime.commands`.
-pub const COMMANDS: [&str; 16] = [
+pub const COMMANDS: [&str; 19] = [
     "body.print_face",
     "browser.visibility",
     "component.activate",
@@ -23,12 +24,15 @@ pub const COMMANDS: [&str; 16] = [
     "document.inspect",
     "joint.as_built",
     "joint.gear",
+    "joint.rigid_group",
     "occurrence.copy",
     "occurrence.move",
     "parameters.list",
     "plugin.preview",
     "shaft_spline.insert",
+    "solid.coil",
     "solid.extrude",
+    "solid.loft",
     "solid.revolve",
     "timeline.add",
 ];

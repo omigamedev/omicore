@@ -1,0 +1,58 @@
+{
+  "entry": "axle",
+  "description": "A driven stub axle for OmiChassis' knuckle, the Coupling command's dogbone cup on its inner end",
+  "params": {
+    "kind": "stub"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Stub axle d 5 x 23.9",
+          "Stub axle cup 5"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 4997.306
+      },
+      "bodies": [
+        {
+          "name": "Stub axle d 5 x 23.9",
+          "volume_mm3": 347.9673,
+          "bbox": {
+            "min": [
+              -2.5,
+              0.0,
+              -2.0
+            ],
+            "max": [
+              2.5,
+              23.9,
+              1.7678
+            ]
+          }
+        },
+        {
+          "name": "Stub axle cup 5",
+          "volume_mm3": 4649.339,
+          "bbox": {
+            "min": [
+              -8.75,
+              -20.675,
+              -8.75
+            ],
+            "max": [
+              8.75,
+              7.0,
+              8.75
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}
