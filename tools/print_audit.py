@@ -124,8 +124,8 @@ CASES = [
     ("sprocket-06b-6", "sprocket", {"chain": "06b", "teeth": 6}),
     ("ratchet", "ratchet", {}),
     ("ratchet-cw-hub", "ratchet", {"direction": "cw", "bore": 6, "hub": 5, "teeth": 30, "diameter": 80}),
-    ("ratchet-39", "ratchet", {"teeth": 39}),
-    ("ratchet-80-machined", "ratchet", {"teeth": 80, "fit": "exact"}),
+    ("ratchet-28", "ratchet", {"teeth": 28}),
+    ("ratchet-35", "ratchet", {"teeth": 35}),
     ("geneva", "geneva", {}),
     ("geneva-3", "geneva", {"slots": 3}),
     ("geneva-12", "geneva", {"slots": 12, "centre_distance": 60, "bore": 4}),
@@ -141,6 +141,8 @@ ACCEPTED = [
     ("worm-pa30", "Worm * half *", "gap",
      "a print-check false positive: a zero-width gap of a few hundredths of a mm2 where a thread's flank meets the end chamfer in a sharp inside corner; a corner does not fuse"),
     ("worm-exact", "Worm m2 x1 RH", "overhang", "machined (Made by: Machining): one piece standing on an end, not printed; a printed worm is two halves"),
+    ("ratchet-35", "Pawl *", "wall",
+     "real: 35 teeth round 50 mm leave the pawl's tip a finger thinner than a printed line at its heel; the reply warns, and fewer or higher teeth make it thicker"),
 ]
 
 # The direction each body prints upwards, in its own frame: OmiGears draws every part on its own
