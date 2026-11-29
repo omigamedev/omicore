@@ -6,7 +6,7 @@
 use super::*;
 use crate::model::{Place, Run};
 use crate::outline::{polygon, Piece};
-use crate::schema::{choice, flag, int, num, opt, picks, Params};
+use crate::schema::{choice, flag, int, num, opt, picks, Params, When};
 use crate::sketch::{Plane, Sketch};
 use std::f64::consts::FRAC_PI_2;
 
@@ -61,6 +61,8 @@ fn forms() -> Vec<Entry> {
                 flag("mate", "A mate beside it", false).help("m"),
                 flag("joints", "Joints", true).help("j"),
                 choice("plane", "Plane", "XY", &[opt("XY", "XY"), opt("XZ", "XZ")]).help("p"),
+                choice("edge", "Edge", "square", &[opt("square", "Square"), opt("round", "Round")]).help("e"),
+                num("radius", "Corner radius (mm)", 2.0, 0.5, 10.0).help("r").when(When::Is("edge", "round")),
             ],
         ),
         entry("bracket", vec![num("height", "Height (mm)", 10.0, 1.0, 100.0).help("h"), num("lift", "Lift (mm)", 20.0, 0.0, 100.0).help("l")]),
@@ -122,6 +124,9 @@ fn plate(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         }
     }
     let mut out = json!({"body": made});
+    if p.choice("edge") == "round" {
+        out["radius"] = json!(p.num("radius"));
+    }
     run.finish(&mut out)?;
     Ok(out)
 }
@@ -251,7 +256,7 @@ fn a_run_is_recorded_and_edit_reopens_its_form() {
     let out = go(&mut h, "plate", json!({"width": 40, "holes": 1}));
     assert_eq!(out["record"], json!("1"));
     let record = &h.storage["records"]["1"];
-    assert_eq!((record["entry"].clone(), record["v"].clone(), record["params"].clone()), (json!("plate"), json!(2), json!({"width": 40, "holes": 1})));
+    assert_eq!((record["entry"].clone(), record["v"].clone(), record["params"].clone()), (json!("plate"), json!(3), json!({"width": 40, "holes": 1})));
     assert_eq!(
         record["steps"],
         json!([
@@ -683,6 +688,84 @@ fn an_op_that_names_no_part_is_refused_and_newer_data_is_left_alone() {
 }
 
 #[test]
+fn a_scripts_edit_keeps_an_input_whose_controller_it_leaves_to_the_record() {
+    let mut h = Fake::default();
+    go(&mut h, "plate", json!({"edge": "round", "radius": 3}));
+    // A script gives the radius alone: SolidCraft, reading the manifest's conditions, hands it to
+    // the edit, which finds the edge round in the record.
+    let script = json!({"radius": 5, "op": "1"});
+    let passed = crate::fake::passed(&EDIT.manifest(&TOY_COMMANDS, false), "plate", &script);
+    assert_eq!(passed, script);
+    let out = go(&mut h, "plate", passed);
+    assert_eq!((out["edited"].clone(), out["radius"].clone()), (json!("in place"), json!(5.0)));
+    // Written as declared, the condition loses it: the edge is missing from the call.
+    let declared = manifest::manifest(&META, &forms(), &TOY_COMMANDS, false);
+    assert_eq!(crate::fake::passed(&declared, "plate", &script), json!({"op": "1"}));
+    // The form is drawn as declared: the radius shows for a round edge only.
+    let written = |values: Value| crate::fake::passed(&EDIT.manifest(&TOY_COMMANDS, false), "plate", &values);
+    assert_eq!(written(json!({"edge": "square", "radius": 4})), json!({"edge": "square"}));
+    assert_eq!(written(json!({"edge": "round", "radius": 4})), json!({"edge": "round", "radius": 4}));
+}
+
+#[test]
+fn an_input_the_recorded_inputs_leave_unread_is_refused() {
+    let mut h = Fake::default();
+    go(&mut h, "plate", json!({"width": 50}));
+    h.forget_calls();
+    // A square plate's corner radius would go unread: refused before anything is asked of the
+    // design, with what to give with it.
+    match EDIT.execute(&mut h, "plate", &json!({"radius": 5, "op": "1"})) {
+        Err(Failure::Input("radius", why)) => assert_eq!(why, "does not apply to this part as it was made: it applies when edge is round, and its edge is square. Give edge with it"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(h.names(), ["storage.get-document"]);
+    // Given with the edge it applies; an edge the call makes square itself leaves it unread, as a
+    // new run would.
+    assert_eq!(go(&mut h, "plate", json!({"edge": "round", "radius": 5, "op": "1"}))["radius"], json!(5.0));
+    assert!(go(&mut h, "plate", json!({"edge": "square", "radius": 4, "op": "1"})).get("radius").is_none());
+    // The form Edit opens gives every field that shows: nothing in it is refused.
+    h.forms.clear();
+    go(&mut h, "edit", json!({"part": [{"type": "body", "name": "Plate 50"}]}));
+    let form = h.forms[0].1.clone();
+    assert_eq!(form["radius"], json!(4), "kept from before the edge was made square");
+    assert_eq!(go(&mut h, "plate", form)["edited"], json!("in place"));
+    // A new run reads what shows and leaves the rest, as before.
+    assert!(go(&mut h, "plate", json!({"radius": 5})).get("radius").is_none());
+}
+
+/// The toy plugin's records of an older format: a plate made before format 3 was 30 wide unless
+/// its record said otherwise.
+fn older(entry: &str, format: u64, map: &mut Map<String, Value>, _: &Entry) -> Option<String> {
+    (entry == "plate" && format < 3 && !map.contains_key("width")).then(|| {
+        map.insert("width".into(), json!(30));
+        "made 30 wide".to_string()
+    })
+}
+
+#[test]
+fn an_older_records_inputs_are_spelled_out_and_an_edit_that_keeps_them_says_so() {
+    let old = Edit::new(&META, &["plate", "bracket", "drill", "cut"], forms, run).older(older);
+    let mut h = Fake::default();
+    old.execute(&mut h, "plate", &json!({})).unwrap();
+    h.storage["records"]["1"]["v"] = json!(2);
+    // The form opens with them, and Edit says what they are.
+    let opened = old.execute(&mut h, "edit", &json!({"part": [{"type": "body", "name": "Plate 40"}]})).unwrap();
+    assert_eq!((h.forms[0].1.clone(), opened["warnings"].clone()), (json!({"width": 30, "op": "1"}), json!(["made 30 wide"])));
+    // An edit that keeps them says so too, and records them in this format.
+    let out = old.execute(&mut h, "plate", &json!({"thickness": 6, "op": "1"})).unwrap();
+    assert_eq!((out["body"].clone(), out["edited"].clone(), out["warnings"].clone()), (json!("Plate 30"), json!("in place"), json!(["made 30 wide"])));
+    let record = &h.storage["records"]["1"];
+    assert_eq!((record["v"].clone(), record["params"].clone()), (json!(3), json!({"width": 30, "thickness": 6})));
+    // Read again, the record has nothing older to say.
+    assert!(old.execute(&mut h, "plate", &json!({"thickness": 7, "op": "1"})).unwrap().get("warnings").is_none());
+    // An input given over what was spelled out has the last word, and nothing is said.
+    h.storage["records"]["1"]["v"] = json!(2);
+    h.storage["records"]["1"]["params"] = json!({});
+    let out = old.execute(&mut h, "plate", &json!({"width": 45, "op": "1"})).unwrap();
+    assert_eq!((out["body"].clone(), out.get("warnings")), (json!("Plate 45"), None));
+}
+
+#[test]
 fn an_edits_hook_defaults_every_field_to_its_recorded_value() {
     // A plugin's own hook: a hint on the width, and a default the record overrides.
     fn own(_: &mut dyn Host, _: &str, _: &Value) -> Result<Value, Failure> {
@@ -753,7 +836,8 @@ fn records_read_back_as_written() {
     let record = Record { entry: "spur".into(), params: json!({"teeth": 20}), steps: steps.clone(), home: 12, format: FORMAT, picked: vec![("Plate".into(), 3)], undo: Some(undo.clone()) };
     let back = Record::from_json(&record.to_json()).unwrap();
     assert_eq!((back.steps, back.home, back.format, back.entry.as_str(), back.picked, back.undo), (steps, 12, FORMAT, "spur", vec![("Plate".to_string(), 3)], Some(undo)));
-    // OmiGears 0.51.0's records, without names; and 0.50.2's, without a format or a home.
+    // OmiGears 0.50.3's records, of format 2 and without names; and 0.50.2's, without a format or a
+    // home.
     let older = Record::from_json(&json!({"v": 2, "entry": "spur", "params": {}, "steps": [{"part": 1, "occurrence": 2}, {"joint": 9}]})).unwrap();
     assert_eq!(older.steps, [Step::Part { component: 1, occurrence: 2, at: None, name: None }, Step::Joint { id: 9, name: None }]);
     let old = Record::from_json(&json!({"entry": "spur", "params": {}, "steps": [{"sketch": 1}, {"feature": 2, "command": "solid.extrude"}]})).unwrap();

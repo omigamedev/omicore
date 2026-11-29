@@ -46,10 +46,9 @@ fn the_manifest_is_written_from_the_entries() {
     // The commands are listed in order, each once.
     assert!(COMMANDS.windows(2).all(|w| w[0] < w[1]), "{COMMANDS:?}");
     // Every field, its shared definition inlined as SolidCraft inlines it (the keys beside `$ref`
-    // over the definition's), is the field as its entry declares it.
-    let mut declared = entries::all();
-    declared.push(EDIT.entry());
-    for (entry, written) in declared.iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
+    // over the definition's), is the field as its entry declares it, its condition as an editable
+    // entry's is written (`Edit::written`).
+    for (entry, written) in EDIT.written().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
         for field in &entry.fields {
             let property = &written["input_schema"]["properties"][field.key];
             let mut full = match property.get("$ref").and_then(Value::as_str) {

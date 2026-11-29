@@ -77,8 +77,8 @@ fn the_manifest_is_written_from_the_entries() {
     assert_eq!(sorted, COMMANDS, "the commands are listed sorted");
     assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Power", "icon": "icons/power.svg", "entries": ["battery", "tray", "edit"]}, {"label": "Mounts", "icon": "icons/mounts.svg", "entries": ["motor-mount", "servo-mount"]}]));
     // Every field, its shared definition inlined as SolidCraft inlines it, is the field as its
-    // entry declares it.
-    for (entry, written) in entries::all().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
+    // entry declares it, its condition as an editable entry's is written (`Edit::written`).
+    for (entry, written) in EDIT.written().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
         for field in &entry.fields {
             let property = &written["input_schema"]["properties"][field.key];
             let mut full = match property.get("$ref").and_then(Value::as_str) {
@@ -736,6 +736,23 @@ fn mounts_and_trays_change_in_place_or_are_built_again_in_their_components() {
         assert_eq!(h.joints.len(), fresh.joints.len(), "{entry} {whole}: joints, {joints} before");
         assert_eq!(out["components"], made["components"], "{entry} {whole}");
         assert_eq!(h.bodies().len(), fresh.bodies().len(), "{entry} {whole}");
+    }
+}
+
+#[test]
+fn a_scripts_edit_changes_a_custom_cells_size_alone_and_an_aa_holder_refuses_one() {
+    let mut h = Fake::default();
+    edit(&mut h, "battery", json!({"cell": "custom", "cell_diameter": 14.5, "cell_length": 50}));
+    // The diameter alone: SolidCraft hands it on, the record says the cell is custom.
+    let script = json!({"cell_diameter": 16, "op": "1"});
+    assert_eq!(omicore::fake::passed(&plugin_json(), "battery", &script), script);
+    edit(&mut h, "battery", script);
+    assert_eq!(h.storage["records"]["1"]["params"]["cell_diameter"], json!(16));
+    // An AA holder reads no cell size: refused before anything changes, with the field to give.
+    edit(&mut h, "battery", json!({}));
+    match EDIT.execute(&mut h, "battery", &json!({"cell_diameter": 16, "op": "2"})) {
+        Err(omicore::Failure::Input("cell_diameter", why)) => assert!(why.contains("when cell is custom, and its cell is aa. Give cell with it"), "{why}"),
+        other => panic!("{other:?}"),
     }
 }
 

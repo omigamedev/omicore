@@ -797,6 +797,57 @@ impl<P> Fake<P> {
     }
 }
 
+/// The inputs SolidCraft hands `entry` of the plugin whose `plugin.json` is `manifest` when a
+/// script calls it with `params`, for an entry without a dialog hook: those whose conditions
+/// (`x-solidcraft-visible-when`) hold as SolidCraft reads the call. A field the call leaves out,
+/// or one hidden by its own condition, is missing, and matches neither `eq` nor `in`. Inputs the
+/// entry does not declare (`op`) pass as they are.
+pub fn passed(manifest: &str, entry: &str, params: &Value) -> Value {
+    let m: Value = serde_json::from_str(manifest).expect("the manifest is JSON");
+    let schema = m["runtime"]["entries"].as_array().and_then(|all| all.iter().find(|e| e["name"] == json!(entry))).unwrap_or_else(|| panic!("the manifest has no entry {entry}"));
+    // Each property with its definition inlined, as SolidCraft inlines a `$ref`.
+    let mut properties = serde_json::Map::new();
+    for (key, property) in schema["input_schema"]["properties"].as_object().into_iter().flatten() {
+        let mut full = property.get("$ref").and_then(Value::as_str).and_then(|r| m["$defs"].get(r.trim_start_matches("#/$defs/"))).and_then(Value::as_object).cloned().unwrap_or_default();
+        full.extend(property.as_object().into_iter().flatten().filter(|(k, _)| *k != "$ref").map(|(k, v)| (k.clone(), v.clone())));
+        properties.insert(key.clone(), Value::Object(full));
+    }
+    fn equal(a: &Value, b: &Value) -> bool {
+        match (a.as_f64(), b.as_f64()) {
+            (Some(x), Some(y)) => x == y,
+            _ => a == b,
+        }
+    }
+    fn holds(condition: &Value, properties: &serde_json::Map<String, Value>, values: &Value, depth: u8) -> bool {
+        if let Some(all) = condition.get("all").and_then(Value::as_array) {
+            return all.iter().all(|c| holds(c, properties, values, depth));
+        }
+        if let Some(any) = condition.get("any").and_then(Value::as_array) {
+            return any.iter().any(|c| holds(c, properties, values, depth));
+        }
+        if let Some(not) = condition.get("not") {
+            return !holds(not, properties, values, depth);
+        }
+        let key = condition["field"].as_str().unwrap_or_default();
+        let value = values.get(key).filter(|v| !v.is_null()).filter(|_| shows(key, properties, values, depth + 1));
+        match (condition.get("eq"), condition.get("in").and_then(Value::as_array)) {
+            (Some(eq), _) => value.is_some_and(|v| equal(v, eq)),
+            (_, Some(among)) => value.is_some_and(|v| among.iter().any(|x| equal(v, x))),
+            _ => false,
+        }
+    }
+    fn shows(key: &str, properties: &serde_json::Map<String, Value>, values: &Value, depth: u8) -> bool {
+        depth > 16 || properties.get(key).and_then(|p| p.get("x-solidcraft-visible-when")).is_none_or(|c| holds(c, properties, values, depth))
+    }
+    let mut out = serde_json::Map::new();
+    for (key, value) in params.as_object().into_iter().flatten() {
+        if !properties.contains_key(key) || shows(key, &properties, params, 0) {
+            out.insert(key.clone(), value.clone());
+        }
+    }
+    Value::Object(out)
+}
+
 /// JSON merge patch: objects merge, `null` deletes, anything else replaces.
 fn merge_patch(into: &mut Value, patch: &Value) {
     match patch {

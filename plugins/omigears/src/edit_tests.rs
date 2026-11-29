@@ -43,7 +43,7 @@ fn a_gear_is_recorded_and_edit_gear_reopens_its_form() {
     let out = run(&mut h, "spur", json!({"teeth": 24, "bore": 5}));
     assert_eq!(out["record"], json!("1"));
     let record = &h.storage["records"]["1"];
-    assert_eq!((record["entry"].clone(), record["v"].clone()), (json!("spur"), json!(2)));
+    assert_eq!((record["entry"].clone(), record["v"].clone()), (json!("spur"), json!(3)));
     assert_eq!(record["params"], json!({"teeth": 24, "bore": 5}));
     assert_eq!(
         record["steps"],
@@ -297,13 +297,15 @@ fn a_gear_from_before_parts_is_rebuilt_as_a_part() {
     assert_eq!(h.features(), ["Spur gear z22 m2 profile", "Spur gear z22 m2"]);
     assert_eq!(out["fit"], json!({"made_by": "custom", "backlash_mm": 0.0, "bore_clearance_mm": 0.0, "running_clearance_mm": 0.1}));
     let record = &h.storage["records"]["1"];
-    assert_eq!(record["v"], json!(2));
+    assert_eq!(record["v"], json!(3));
     assert!(record["params"].get("flank_points").is_none());
     assert_eq!(record["steps"][0], json!({"part": 3, "occurrence": 4, "name": "Spur gear z22 m2"}));
+    // Its fits were its own: nothing to say of 0.50.3's printed holes.
+    assert!(out.get("warnings").is_none_or(|w| !w.to_string().contains("OmiGears 0.50")), "{out}");
     // What other entries' old inputs meant.
     let old = |entry: &str, params: Value| {
         let mut map = params.as_object().cloned().unwrap();
-        older(entry, &mut map, &entries::find(entry).unwrap());
+        assert_eq!(older(entry, 1, &mut map, &entries::find(entry).unwrap()), None);
         Value::Object(map)
     };
     assert_eq!(old("bevel", json!({}))["mate"], json!(false));
@@ -431,4 +433,58 @@ fn a_step_of_the_gear_that_fails_undoes_the_edit() {
         Err(Failure::Command(name, why)) => assert!(name.starts_with("Spur gear") && why.contains("the profile is open"), "{name}: {why}"),
         other => panic!("{other:?}"),
     }
+}
+
+/// What SolidCraft hands `entry` for a script's call, as it reads OmiGears' `plugin.json`.
+fn passed(entry: &str, script: &Value) -> Value {
+    omicore::fake::passed(&crate::plugin_json(), entry, script)
+}
+
+#[test]
+fn a_scripts_edit_keeps_the_inputs_whose_controllers_the_record_holds() {
+    // A custom fit and a D bore: the backlash, the bore clearance and the flat, given alone, reach
+    // the edit, which finds the fit and the shape in the record.
+    let mut h = Fake::default();
+    run(&mut h, "spur", json!({"fit": "custom", "backlash": 0.05, "clearance": 0.1, "bore": 5, "bore_shape": "d"}));
+    for script in [json!({"backlash": 0.3, "op": "1"}), json!({"clearance": 0.25, "op": "1"}), json!({"bore_flat": 4.2, "op": "1"})] {
+        assert_eq!(passed("spur", &script), script, "SolidCraft keeps it");
+        run(&mut h, "spur", script);
+    }
+    let out = run(&mut h, "spur", json!({"teeth": 22, "op": "1"}));
+    assert_eq!(out["fit"], json!({"made_by": "custom", "backlash_mm": 0.3, "bore_clearance_mm": 0.25, "running_clearance_mm": 0.35}));
+    assert_eq!(out["bore"]["across_flat_mm"], json!(4.2));
+    // Written as declared, their conditions lose them: the fit is missing from the call.
+    let mut declared = entries::all();
+    declared.push(EDIT.entry());
+    let as_declared = omicore::manifest::manifest(&crate::META, &declared, &EDIT.commands(&crate::COMMANDS), false);
+    assert_eq!(omicore::fake::passed(&as_declared, "spur", &json!({"backlash": 0.3, "op": "1"})), json!({"op": "1"}));
+    // A custom chain's pitch, rollers and width.
+    let mut h = Fake::default();
+    run(&mut h, "sprocket", json!({"chain": "custom"}));
+    for script in [json!({"roller_diameter": 6.35, "op": "1"}), json!({"pitch": 9.525, "op": "1"}), json!({"inner_width": 5.72, "op": "1"})] {
+        assert_eq!(passed("sprocket", &script), script, "SolidCraft keeps it");
+        run(&mut h, "sprocket", script);
+    }
+    let out = run(&mut h, "sprocket", json!({"teeth": 20, "op": "1"}));
+    assert_eq!((out["chain"].clone(), out["pitch_mm"].clone(), out["roller_diameter_mm"].clone()), (json!("custom"), json!(9.525), json!(6.35)));
+    assert_eq!(h.storage["records"]["1"]["params"]["inner_width"], json!(5.72));
+}
+
+#[test]
+fn an_edit_refuses_an_input_the_recorded_inputs_leave_unread() {
+    // A 48P gear given a module alone: the tooth size in the record leaves the module unread.
+    let mut h = Fake::default();
+    run(&mut h, "spur", json!({"tooth_size": "48p"}));
+    h.forget_calls();
+    match EDIT.execute(&mut h, "spur", &json!({"module": 1, "op": "1"})) {
+        Err(Failure::Input("module", why)) => assert_eq!(why, "does not apply to this gear as it was made: it applies when tooth_size is module, and its tooth_size is 48p. Give tooth_size with it"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(h.names(), ["storage.get-document"], "refused before anything is asked of the design");
+    // Given with the tooth size it asks for, the module applies.
+    let out = run(&mut h, "spur", json!({"tooth_size": "module", "module": 1, "op": "1"}));
+    assert_eq!((out["edited"].clone(), out["body"].clone()), (json!("in place"), json!("Spur gear z20 m1")));
+    // A printed gear's backlash, without the custom fit that would read it.
+    assert_eq!(refused(&mut h, "spur", json!({"backlash": 0.3, "op": "1"})), "backlash");
+    assert_eq!(run(&mut h, "spur", json!({"fit": "custom", "backlash": 0.3, "op": "1"}))["fit"]["backlash_mm"], json!(0.3));
 }

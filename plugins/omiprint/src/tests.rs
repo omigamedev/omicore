@@ -63,8 +63,10 @@ fn the_manifest_is_written_from_the_entries() {
     sorted.sort_unstable();
     assert_eq!(sorted, COMMANDS, "sorted");
     // Every field, its shared definition inlined as SolidCraft inlines it, is the field as its entry
-    // declares it.
-    for (entry, written) in entries::all().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
+    // declares it, its condition as an editable entry's is written (`Edit::written`): the hooked
+    // printer's as declared.
+    assert_eq!(EDIT.written()[0].fields.iter().map(|f| f.schema()).collect::<Vec<_>>(), entries::all()[0].fields.iter().map(|f| f.schema()).collect::<Vec<_>>());
+    for (entry, written) in EDIT.written().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
         for field in &entry.fields {
             let property = &written["input_schema"]["properties"][field.key];
             let mut full = match property.get("$ref").and_then(Value::as_str) {

@@ -51,7 +51,7 @@
 
 use crate::manifest::{self, Meta};
 use crate::model::{path_of, placement_of, world_of, Place, V3};
-use crate::schema::{pick, Entry, Params, Ty};
+use crate::schema::{self, pick, Entry, Params, Ty};
 use crate::{Failure, Host};
 use serde_json::{json, Map, Value};
 
@@ -60,9 +60,14 @@ use serde_json::{json, Map, Value};
 /// SolidCraft keeps them from the form to Apply.
 pub const OP: &str = "op";
 
-/// The records' format: 2 has parts. A record without one is from OmiGears 0.50.2, which drew
-/// every gear in the design itself ([`Edit::older`] says what its inputs meant).
-const FORMAT: u64 = 2;
+/// The records' format. 2 has parts; 3 has inputs that mean what this version's entries make of
+/// them. A record without one is from OmiGears 0.50.2, which drew every gear in the design itself,
+/// and one of format 2 from OmiGears 0.50.3, whose printed holes took fixed fits: [`Edit::older`]
+/// says what their inputs meant.
+const FORMAT: u64 = 3;
+
+/// The first format whose records have parts, which an edit can change in place.
+const PARTS: u64 = 2;
 
 /// The most bytes one read of the data returns.
 const PIECE: u32 = 1 << 20;
@@ -119,9 +124,10 @@ pub const READS: [&str; 12] = [
 /// SolidCraft 0.51.2 misplaces such picks in a component placed away from the origin.
 const BY_POINTS: [&str; 5] = ["solid.chamfer", "solid.fillet", "solid.hole", "solid.pattern.circular", "solid.pattern.rectangular"];
 
-/// What one of a plugin's runs does to an existing input when an older record's inputs are read:
-/// the entry, the recorded inputs, and its form.
-pub type Older = fn(&str, &mut Map<String, Value>, &Entry);
+/// What a record of an older format ([`FORMAT`]) meant, spelled out in this version's inputs:
+/// given the entry, the record's format, its inputs and the entry's form, it changes the inputs,
+/// and says what an edit that keeps them tells the user, if anything.
+pub type Older = fn(&str, u64, &mut Map<String, Value>, &Entry) -> Option<String>;
 
 /// A plugin's declaration of Edit: which of its entries are editable. The rest of it (its name and
 /// its forms, how it runs an entry) the plugin has already; the words of the `edit` entry have
@@ -145,7 +151,7 @@ pub struct Edit {
     pub help: &'static str,
     /// The section of the plugin's README the pick links to.
     pub anchor: &'static str,
-    /// What a record from before parts (format 1) meant, spelled out (OmiGears 0.50.2's).
+    /// What a record of an older format meant, spelled out (OmiGears 0.50.2's and 0.50.3's).
     pub older: Option<Older>,
 }
 
@@ -180,7 +186,8 @@ impl Edit {
         self
     }
 
-    /// What a record from before parts meant: `older` adds the inputs such a record leaves out.
+    /// What a record of an older format meant: `older` spells out its inputs as this version reads
+    /// them.
     pub const fn older(mut self, older: Older) -> Edit {
         self.older = Some(older);
         self
@@ -213,11 +220,25 @@ impl Edit {
         all
     }
 
-    /// The plugin's `plugin.json`: its entries, then `edit`; its commands and Edit's.
+    /// The plugin's `plugin.json`: its entries as [`Edit::written`], and its commands and Edit's.
     pub fn manifest(&self, commands: &[&str], hooks: bool) -> String {
+        manifest::manifest(self.meta, &self.written(), &self.commands(commands), hooks)
+    }
+
+    /// The plugin's entries as its manifest has them, then `edit`. An editable entry's conditions
+    /// are written lenient ([`schema::lenient`]): SolidCraft drops a call's input whose condition
+    /// fails as it reads the call, and a script that edits a part leaves the fields the condition
+    /// names to the record, which SolidCraft does not see. The form shows the same. An entry with a
+    /// dialog hook is written as declared: SolidCraft gives each field a script leaves out its
+    /// default before it reads the conditions, so a script that edits it gives the fields that
+    /// control its inputs.
+    pub fn written(&self) -> Vec<Entry> {
         let mut entries = (self.forms)();
+        for entry in entries.iter_mut().filter(|e| self.entries.contains(&e.name) && !e.hook) {
+            *entry = schema::lenient(entry);
+        }
         entries.push(self.entry());
-        manifest::manifest(self.meta, &entries, &self.commands(commands), hooks)
+        entries
     }
 
     /// Runs `entry`: `edit`, which opens the form of the part picked; an editable entry, which makes
@@ -276,7 +297,7 @@ impl Edit {
         }
         let Some(record) = Store::load(host)?.get(&key).filter(|r| r.entry == entry) else { return Ok(patches) };
         let declared = self.declared(entry)?;
-        let recorded = self.merged(&record, &json!({}), &declared);
+        let (recorded, _) = self.merged(&record, &json!({}), &declared);
         if let Some(map) = patches.as_object_mut() {
             for field in declared.fields.iter().filter(|f| !matches!(f.ty, Ty::Pick { .. })) {
                 let Some(value) = recorded.get(field.key).filter(|v| !v.is_null()) else { continue };
@@ -294,13 +315,18 @@ impl Edit {
         (self.forms)().into_iter().find(|e| e.name == entry).ok_or_else(|| Failure::Input("entry", format!("{} has no entry `{entry}`", self.meta.name)))
     }
 
-    /// The inputs an edit runs with: the recorded ones (spelled out, for a record from before
-    /// parts) with `given` laid over them, less what the entry no longer declares.
-    fn merged(&self, record: &Record, given: &Value, declared: &Entry) -> Value {
+    /// The inputs an edit runs with: the recorded ones (spelled out, for a record of an older
+    /// format) with `given` laid over them, less what the entry no longer declares; and what the
+    /// edit says of an older record's inputs, while `given` keeps them.
+    fn merged(&self, record: &Record, given: &Value, declared: &Entry) -> (Value, Option<String>) {
         let mut params = record.params.clone();
+        let mut note = None;
+        let mut spelled = Map::new();
         if record.format < FORMAT {
             if let (Some(older), Some(map)) = (self.older, params.as_object_mut()) {
-                older(&record.entry, map, declared);
+                let before = map.clone();
+                note = older(&record.entry, record.format, map, declared);
+                spelled = map.iter().filter(|(k, v)| before.get(*k) != Some(*v)).map(|(k, v)| (k.clone(), v.clone())).collect();
             }
         }
         if let (Some(map), Some(new)) = (params.as_object_mut(), given.as_object()) {
@@ -309,7 +335,9 @@ impl Edit {
             }
             map.retain(|k, _| declared.field(k).is_some());
         }
-        params
+        // Inputs given over those the older record's were spelled out as have the last word.
+        let kept = spelled.iter().all(|(k, v)| params.get(k) == Some(v));
+        (params, note.filter(|_| kept))
     }
 
     /// Makes what `entry` makes and records it under `key`; `before` is the record it replaces.
@@ -376,7 +404,7 @@ impl Edit {
             Failure::Input(self.pick, format!("{body} has no {name} inputs to edit: {name} did not make it, or made it before it kept records. To change what {name} cut into it, pick one of the faces it cut"))
         })?;
         let declared = self.declared(&record.entry)?;
-        let mut form = self.merged(&record, &json!({}), &declared);
+        let (mut form, note) = self.merged(&record, &json!({}), &declared);
         if let Some(map) = form.as_object_mut() {
             // A pick is checked against the geometry as it is now, which the run changed: the form
             // opens without the recorded picks, and the edit keeps them unless new ones are picked.
@@ -388,15 +416,52 @@ impl Edit {
         out.insert(noun.into(), json!(body));
         out.insert("entry".into(), json!(record.entry));
         out.insert("record".into(), json!(key));
-        Ok(Value::Object(out))
+        let mut out = Value::Object(out);
+        if let Some(note) = note {
+            warn(&mut out, note);
+        }
+        Ok(out)
     }
 
     /// Changes the parts of `record` to `given`, laid over its recorded inputs.
     fn edit(&self, host: &mut dyn Host, key: &str, record: &Record, given: &Value, before: Option<&Value>) -> Result<Value, Failure> {
         let declared = self.declared(&record.entry)?;
-        let mut inputs = self.merged(record, given, &declared);
-        // Every input is checked against the form before anything is asked of the design.
+        let (inputs, note) = self.merged(record, given, &declared);
+        // Every input is checked against the form before anything is asked of the design, and one
+        // the record's inputs would leave unread is refused.
+        self.unread(&declared, given, &inputs)?;
         Params::check(&declared, &inputs)?;
+        let mut out = self.changed(host, key, record, &declared, inputs, before)?;
+        if let Some(note) = note {
+            warn(&mut out, note);
+        }
+        Ok(out)
+    }
+
+    /// Refuses an input the call `given` gives that `inputs`, the recorded ones with the call's
+    /// laid over them, would leave unread because of fields the call left to the record: the part
+    /// would stay as it was, and the reply say it changed. A form's call gives every field that
+    /// shows, so only a script's is refused: it is told which fields to give with it.
+    fn unread(&self, declared: &Entry, given: &Value, inputs: &Value) -> Result<(), Failure> {
+        let noun = self.noun;
+        for field in declared.fields.iter().filter(|f| !matches!(f.ty, Ty::Pick { .. })) {
+            if given.get(field.key).is_none_or(Value::is_null) {
+                continue;
+            }
+            let held = schema::held_back(declared, field.key, given, inputs);
+            if held.is_empty() {
+                continue;
+            }
+            let wants: Vec<&str> = held.iter().map(|h| h.wants.as_str()).collect();
+            let is: Vec<String> = held.iter().map(|h| format!("its {} is {}", h.field, h.is)).collect();
+            let give: Vec<&str> = held.iter().map(|h| h.field).collect();
+            return Err(Failure::Input(field.key, format!("does not apply to this {noun} as it was made: it applies when {}, and {}. Give {} with it", wants.join(" and "), is.join(" and "), give.join(" and "))));
+        }
+        Ok(())
+    }
+
+    /// Changes the parts of `record` to `inputs`, checked.
+    fn changed(&self, host: &mut dyn Host, key: &str, record: &Record, declared: &Entry, mut inputs: Value, before: Option<&Value>) -> Result<Value, Failure> {
         let design = host.run("document.inspect", json!({"measure": false, "timeline": "summary", "bodies": true}))?;
         if record.undo.is_some() {
             return self.remake(host, key, record, &declared, inputs, &design, before);
@@ -485,7 +550,7 @@ impl Edit {
         let mut doomed_steps: Vec<u64> = Vec::new();
         let loose_mode = if loose.is_empty() {
             Mode::Fresh
-        } else if record.format >= FORMAT && kinds(&loose) == plan.loose.kinds && loose.iter().all(alive) {
+        } else if record.format >= PARTS && kinds(&loose) == plan.loose.kinds && loose.iter().all(alive) {
             Mode::InPlace
         } else {
             doomed_steps.extend(loose.iter().filter(|s| alive(s)).filter_map(Step::timeline_id));
@@ -513,7 +578,7 @@ impl Edit {
             modes.push(mode);
         }
         doomed_components.extend(old.iter().enumerate().filter(|(j, p)| !matched.contains(&Some(*j)) && there.contains(&p.component)).map(|(_, p)| p.component));
-        let in_place = record.format >= FORMAT
+        let in_place = record.format >= PARTS
             && loose_mode != Mode::Rebuild
             && modes.iter().all(|m| *m == Mode::InPlace)
             && doomed_components.is_empty()
