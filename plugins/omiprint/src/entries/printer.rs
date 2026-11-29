@@ -97,7 +97,7 @@ pub fn entry() -> Entry {
             .when(pieces()),
         num("pin", "Pin for the press-fit ladder (mm)", 5.0, 1.0, 30.0)
             .help("The diameter of the steel pin, dowel or drill bit you will press in, in mm. 3 or 5 are common")
-            .when(pieces().and(When::On("press"))),
+            .when(pieces().and(When::NotOff("press"))),
         flag("fan", "Overhang fan", true).help("Wedges whose undersides lean 35° to 75° from vertical, in steps of 5°: the steepest that prints clean is your overhang limit").when(pieces()),
         flag("bridge_ladder", "Bridge ladder", true).help("Flat bridges of 5 to 20 mm in steps of 2.5 between pillars: the longest that does not sag is your longest bridge").when(pieces()),
         flag("gap_card", "Gap card", true)

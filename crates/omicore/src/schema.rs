@@ -62,12 +62,13 @@ pub enum Ty {
 ///
 /// SolidCraft reads a controlling field that a script leaves out as missing, and a missing field
 /// matches neither `Is`, `OneOf` nor `On`; [`Params`] reads it as its default. They agree when the
-/// condition fails for the controller's default. A condition that holds for the default is
-/// written so that a missing field passes it too: [`When::NoneOf`] the other values for a choice
-/// ("the contact is the printed spring", the default, is `NoneOf("contact", &["spring",
-/// "leaf"])`, so a script that sets the spring's travel without naming the contact keeps it), and
-/// [`When::NotOff`] for a flag that defaults to on (a mate's bore shows `NotOff("mate")`).
-/// [`dropped_when_left_out`] finds the fields written otherwise.
+/// clause fails for the controller's default. A clause that holds for the default is written so
+/// that a missing field passes it too, wherever it stands in the condition (inside an `All` or an
+/// `Any` as well): [`When::NoneOf`] the other values for a choice ("the contact is the printed
+/// spring", the default, is `NoneOf("contact", &["spring", "leaf"])`, so a script that sets the
+/// spring's travel without naming the contact keeps it), and [`When::NotOff`] for a flag that
+/// defaults to on (a mate's bore shows `NotOff("mate")`). [`dropped_when_left_out`] finds the
+/// fields written otherwise.
 #[derive(Clone, Debug)]
 pub enum When {
     Is(&'static str, &'static str),
@@ -116,14 +117,20 @@ impl When {
         }
     }
 
-    /// Whether the condition holds as SolidCraft reads it for a script that leaves out every field
-    /// it names: a missing field matches neither `eq` nor `in`, and `not` turns that over.
-    fn holds_left_out(&self) -> bool {
+    /// Whether a clause of the condition holds for its controller's default but fails for the
+    /// controller left out: an `Is`, `OneOf` or `On` that takes the default. SolidCraft fills in
+    /// no defaults before it reads a condition, so a missing field matches neither `eq` nor `in`
+    /// (`not` turns that over: `NoneOf`, `NonZero` and `NotOff` pass it). Such a clause hides the
+    /// field from SolidCraft, where [`Params`] shows it, whenever the rest of the condition holds:
+    /// in an `All` that fails at the defaults too, once a script gives the fields it also names.
+    fn drops_left_out(&self, entry: &Entry) -> bool {
+        let default = |field: &str| entry.field(field).map(Field::default);
         match self {
-            When::Is(..) | When::OneOf(..) | When::On(_) => false,
-            When::NoneOf(..) | When::NonZero(_) | When::NotOff(_) => true,
-            When::All(all) => all.iter().all(When::holds_left_out),
-            When::Any(any) => any.iter().any(When::holds_left_out),
+            When::Is(field, value) => default(field).is_some_and(|d| d.as_str() == Some(value)),
+            When::OneOf(field, among) => default(field).is_some_and(|d| d.as_str().is_some_and(|s| among.contains(&s))),
+            When::On(field) => default(field).is_some_and(|d| d.as_bool() == Some(true)),
+            When::NoneOf(..) | When::NonZero(_) | When::NotOff(_) => false,
+            When::All(all) | When::Any(all) => all.iter().any(|w| w.drops_left_out(entry)),
         }
     }
 
@@ -357,14 +364,16 @@ pub fn picks(key: &'static str, title: &'static str, accept: &'static [&'static 
     Field::new(key, title, Ty::Pick { accept, max: max.max(1), required: true })
 }
 
-/// The fields of `entry` whose values a script loses when it leaves out the fields that control
-/// them: each shows at its controllers' defaults, as [`Params`] reads them, so its value matters,
-/// but SolidCraft reads a controller left out as missing and hides the field (see [`When`]).
-/// Write such a field's condition as [`When::NoneOf`] the other values, or [`When::NotOff`] its
-/// flag. A plugin's tests check that none of its entries has one.
+/// The fields of `entry` whose values a script loses when it leaves out a field that controls
+/// them: a clause of the field's condition holds for its controller's default, as [`Params`]
+/// reads a field left out, but SolidCraft reads that controller as missing and hides the field
+/// (see [`When`]). Clause by clause, since SolidCraft fills in no defaults: `All(Is("kind",
+/// "stepped"), OneOf("segments", ["2", "3"]))` with 3 segments by default drops the segment a
+/// script gives with its kind but not its count, though it hides the segment at the defaults.
+/// Write such a clause as [`When::NoneOf`] the other values, or [`When::NotOff`] its flag. A
+/// plugin's tests check that none of its entries has one.
 pub fn dropped_when_left_out(entry: &Entry) -> Vec<&'static str> {
-    let defaults = json!({});
-    entry.fields.iter().filter(|f| f.when.as_ref().is_some_and(|w| !w.holds_left_out()) && f.shows(entry, &defaults, 0)).map(|f| f.key).collect()
+    entry.fields.iter().filter(|f| f.when.as_ref().is_some_and(|w| w.drops_left_out(entry))).map(|f| f.key).collect()
 }
 
 /// The largest length a field takes, mm.
@@ -676,6 +685,37 @@ mod tests {
             ..sample()
         };
         assert_eq!(dropped_when_left_out(&e), ["a", "b"]);
+    }
+
+    #[test]
+    fn a_clause_that_takes_its_controllers_default_drops_its_field_wherever_it_stands() {
+        // SolidCraft fills in no defaults: a script that gives `kind` and `a` but leaves the count
+        // out has `a` hidden there (a missing count matches no `in`), though the plugin reads the
+        // count as 3 and shows `a`. That the condition fails at the defaults (the kind is plain)
+        // does not save it.
+        let kinds = [opt("plain", "Plain"), opt("stepped", "Stepped")];
+        let counts = [opt("2", "2"), opt("3", "3"), opt("4", "4")];
+        let stepped = || When::Is("kind", "stepped");
+        let e = Entry {
+            fields: vec![
+                choice("kind", "Kind", "plain", &kinds),
+                choice("segments", "Segments", "3", &counts),
+                flag("press", "Press-fit ladder", true),
+                num("a", "A", 0.0, 0.0, 9.0).when(When::All(vec![stepped(), When::OneOf("segments", &["3", "4"])])),
+                num("b", "B", 0.0, 0.0, 9.0).when(When::All(vec![stepped(), When::NoneOf("segments", &["2"])])),
+                num("c", "C", 0.0, 0.0, 9.0).when(stepped().and(When::On("press"))),
+                num("d", "D", 0.0, 0.0, 9.0).when(stepped().and(When::NotOff("press"))),
+                num("e", "E", 0.0, 0.0, 9.0).when(When::Any(vec![When::Is("kind", "plain"), When::Is("segments", "4")])),
+                num("f", "F", 0.0, 0.0, 9.0).when(When::All(vec![stepped(), When::OneOf("segments", &["4"])])),
+            ],
+            ..sample()
+        };
+        assert_eq!(dropped_when_left_out(&e), ["a", "c", "e"]);
+        // Written as none of the other counts, or not off, the plugin and SolidCraft agree.
+        let given = json!({"kind": "stepped", "a": 5, "b": 5, "c": 5, "d": 5});
+        let p = Params::check(&e, &given).unwrap();
+        assert!(p.given("a") && p.given("b") && p.given("c") && p.given("d"));
+        assert_eq!(e.field("b").unwrap().schema()["x-solidcraft-visible-when"], json!({"all": [{"field": "kind", "eq": "stepped"}, {"not": {"field": "segments", "in": ["2"]}}]}));
     }
 
     #[test]
