@@ -439,9 +439,10 @@ pub fn check(mesh: &Mesh, up: V3, bed: f64, lim: &Limits, hints: &Hints, passes:
     // ---- the slice pass -------------------------------------------------------------------------
     if passes.slices {
         let found = slices(mesh, up, bed, lim);
+        let step = slice_step(mesh, up, bed, lim);
         for p in found {
-            // What the face pass found already explains it.
-            let explained = problems.iter().any(|q| (0..3).all(|k| p.at[k] >= q.lo[k] - 1.0 && p.at[k] <= q.hi[k] + 1.0));
+            // A region the face pass found facing down where it starts explains it.
+            let explained = problems.iter().any(|q| explains(q, &p, up, step));
             if !explained {
                 problems.push(p);
             }
@@ -971,6 +972,30 @@ pub fn gaps_between(meshes: &[&Mesh], up: V3, lim: &Limits) -> Vec<(usize, usize
         .collect()
 }
 
+/// The kinds of problem the face pass finds where the part faces down: one of them, where material
+/// starts in mid-air, is what starts there. A thin wall, a floor or a gap is not, and their boxes
+/// can span the part.
+const FACING_DOWN: [&str; 8] = ["overhang", "shelf", "island", "bridge", "hanging-hole", "hole", "fillet", "boss"];
+
+/// Whether the face pass's problem `q` is what the slice pass found starting in mid-air at `p`: a
+/// region facing down whose box holds the start, within a millimetre, and whose lowest point is
+/// where it starts, within a slice and that millimetre.
+fn explains(q: &Problem, p: &Problem, up: V3, step: f64) -> bool {
+    if !FACING_DOWN.contains(&q.kind) {
+        return false;
+    }
+    let within = (0..3).all(|k| p.at[k] >= q.lo[k] - 1.0 && p.at[k] <= q.hi[k] + 1.0);
+    let corner = |c: usize| [0, 1, 2].map(|k| if c >> k & 1 == 0 { q.lo[k] } else { q.hi[k] });
+    let lowest = (0..8).map(|c| dot(corner(c), up)).fold(f64::INFINITY, f64::min);
+    within && dot(p.at, up) <= lowest + step + 1.0
+}
+
+/// How far apart the slice pass's slices are: a layer, or a three-hundredth of the body's height.
+fn slice_step(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> f64 {
+    let (lo, hi) = mesh.range(up);
+    lim.layer.max((hi - bed.min(lo)) / 300.0)
+}
+
 /// The slice pass: the body sliced at layer steps, each slice drawn on a grid of cells; material
 /// with nothing under it in the slice below, and touching nothing that has, starts in mid-air.
 fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
@@ -982,7 +1007,7 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
     if height <= lim.layer {
         return Vec::new();
     }
-    let step = lim.layer.max(height / 300.0);
+    let step = slice_step(mesh, up, bed, lim);
     let cell = 0.2f64.max((uh - ul).max(vh - vl) / 200.0);
     let nx = ((uh - ul) / cell).ceil() as usize + 3;
     let ny = ((vh - vl) / cell).ceil() as usize + 3;
@@ -1426,6 +1451,23 @@ mod tests {
         let base = cuboid([-1.0, -1.0, 0.0], [1.0, 1.0, 1.0]);
         let m = join(&[block, cone, base]);
         let r = check(&m, UP, 0.0, &limits(), &Hints::default(), Passes { walls: false, slices: true }, &mut |pts: &[V3]| vec![None; pts.len()]);
+        assert!(r.problems.iter().any(|p| p.kind == "mid-air" && (p.value - 10.0).abs() < 1.0), "{:?}", kinds(&r));
+    }
+
+    #[test]
+    fn a_thin_wall_beside_a_point_in_mid_air_does_not_hide_it() {
+        // The cone point hanging under a block, and beside it a fin 0.6 mm thick on the bed, 0.8 mm
+        // from the cone's axis and 11 tall: a thin wall, a warning whose box holds the point.
+        let block = cuboid([-10.0, -10.0, 20.0], [10.0, 10.0, 24.0]);
+        let mut cone = cylinder([0.0, 0.0, 10.0], [0.0, 0.0, 20.0], 10.0 * 30f64.to_radians().tan(), 32);
+        for k in 0..32 {
+            cone.p[k] = [0.0, 0.0, 10.0];
+        }
+        let fin = cuboid([-15.0, 0.8, 0.0], [15.0, 1.4, 11.0]);
+        let r = run(&join(&[block, cone, fin]), &Hints::default());
+        let wall = r.problems.iter().find(|p| p.kind == "wall").unwrap_or_else(|| panic!("{:?}", kinds(&r)));
+        assert!(wall.severity == Severity::Warning && wall.lo[1] - 1.0 <= 0.0 && wall.hi[2] >= 10.0, "{wall:?}");
+        // The point still starts in mid-air: an error of its own.
         assert!(r.problems.iter().any(|p| p.kind == "mid-air" && (p.value - 10.0).abs() < 1.0), "{:?}", kinds(&r));
     }
 
