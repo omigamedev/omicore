@@ -53,7 +53,7 @@ const THREADS: [Opt; 6] = [opt("m1.6", "M1.6"), opt("m2", "M2"), opt("m2.5", "M2
 
 pub fn entry() -> Entry {
     let custom = || When::Is("motor", "custom");
-    let faced = || When::OneOf("style", &["plate", "bracket"]);
+    let faced = || When::NoneOf("style", &["clamp"]);
     let fields = vec![
         choice("motor", "Motor", "540", &MOTORS).help("The motor, as its maker draws it: its face holes, its boss, and how deep its screws may go").link(readme::MOTORS).section("Motor"),
         above("motor_diameter", "Body Ø (mm)", 36.0, 0.0, 200.0).help("Your motor's largest diameter, in mm").when(custom()),

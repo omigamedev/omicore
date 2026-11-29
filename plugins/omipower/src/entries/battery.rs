@@ -41,10 +41,9 @@ const CELL_OPTIONS: [Opt; 14] = [
     opt("custom", "Custom").tip("A cylindrical cell of your own: its largest diameter and its longest and shortest length").image("pictures/cell-custom.png"),
 ];
 
-/// The cylindrical cells' keys: the custom cell is one.
-const CYLINDERS: [&str; 12] = ["aa", "aaa", "c", "d", "14500", "16340", "18650-flat", "18650-button", "18650-protected", "18650-any", "21700", "custom"];
-/// The cells a cover goes over: all but the coin cell, which its contact holds.
-const COVERED: [&str; 13] = ["aa", "aaa", "c", "d", "9v", "14500", "16340", "18650-flat", "18650-button", "18650-protected", "18650-any", "21700", "custom"];
+/// The cells that are not cylinders: a field for cylinders shows for none of them, so that it
+/// shows too when a script leaves the cell out (the default, AA, is a cylinder).
+const NOT_CYLINDERS: [&str; 2] = ["9v", "cr2032"];
 
 const LAYOUTS: [Opt; 2] = [
     opt("side", "Side by side").tip("Each cell in a cradle of its own beside the last: series cells alternate, and a bridging contact joins every other end").image("pictures/layout-side.png"),
@@ -70,10 +69,10 @@ const EXITS: [Opt; 3] = [
 ];
 
 pub fn entry() -> Entry {
-    let cylinders = || When::OneOf("cell", &CYLINDERS);
+    let cylinders = || When::NoneOf("cell", &NOT_CYLINDERS);
     let custom = || When::Is("cell", "custom");
     let coin = || When::Is("cell", "cr2032");
-    let plates = || cylinders().or(coin());
+    let plates = || When::NoneOf("cell", &["9v"]);
     let contact = |kind: &'static str| cylinders().and(When::Is("contact", kind));
     let fields = vec![
         choice("cell", "Cell", "aa", &CELL_OPTIONS)
@@ -101,7 +100,7 @@ pub fn entry() -> Entry {
             .when(cylinders()),
         num("flex_travel", "Flexure travel (mm)", 2.0, cells::FLEXURE_TRAVEL.0, cells::FLEXURE_TRAVEL.1)
             .help("How far the printed spring is made to give, in mm: 1 to 2 mm prints and flexes well in PETG. It must cover the cells' spread and 0.5 mm of preload")
-            .when(contact("flexure")),
+            .when(cylinders().and(When::NoneOf("contact", &["spring", "leaf"]))),
         num("spring_od", "Spring outside Ø (mm, 0 = from the cell)", 0.0, 0.0, 40.0).help("Your coil spring's outside diameter, in mm. 0: about half the cell's diameter, 7 for AA").when(contact("spring")),
         num("spring_free", "Spring free length (mm, 0 = from the cell)", 0.0, 0.0, 60.0)
             .help("Your coil spring's length unloaded, in mm, from its plate. 0 picks one that covers the cells' spread with room to spare")
@@ -118,7 +117,7 @@ pub fn entry() -> Entry {
             .help("How far the walls wrap over the cells, in degrees above their middle, so that they snap in and stay: 15 to 25. It is their overhang, so it stays within the printer's limit")
             .link(readme::HOLDER)
             .when(cylinders()),
-        choice("cover", "Cover", "none", &COVERS).help("What keeps the cells in besides the lips").link(readme::HOLDER).when(When::OneOf("cell", &COVERED)),
+        choice("cover", "Cover", "none", &COVERS).help("What keeps the cells in besides the lips").link(readme::HOLDER).when(When::NoneOf("cell", &["cr2032"])),
         above("strap_width", "Strap width (mm)", 20.0, 0.0, 50.0).help("The width of your strap, in mm: its slots are 1 mm wider and 3 mm across").when(When::Is("cover", "strap")),
         grid_field("Mounting"),
     ];

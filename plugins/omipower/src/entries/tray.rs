@@ -48,7 +48,7 @@ pub fn entry() -> Entry {
         num("clearance", "Clearance (mm, 0 = from the printer)", 0.0, 0.0, 2.0)
             .help("Room added to the pack's length and width, in mm. 0 takes the printer profile's loose fit, 0.55 by default; the visual plan's 0.5 is about the same"),
         choice("style", "Style", "tray", &STYLES).help("An open tray held by straps, or a closed box with a slide lid").link(readme::TRAYS).section("Tray"),
-        num("rail_height", "Rails (mm)", 8.0, 2.0, 100.0).help("How high the rails stand above the floor round a tray's pack, in mm: a third of the pack's height or so").when(When::Is("style", "tray")),
+        num("rail_height", "Rails (mm)", 8.0, 2.0, 100.0).help("How high the rails stand above the floor round a tray's pack, in mm: a third of the pack's height or so").when(When::NoneOf("style", &["box"])),
         choice("lead_notch", "Lead notch", "end", &NOTCHES).help("Where the pack's leads leave: a notch in the +X end wall, or in the side near it"),
         wall_field(2.0),
         floor_field(2.0),

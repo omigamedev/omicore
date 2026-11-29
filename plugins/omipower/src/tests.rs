@@ -145,6 +145,46 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
     }
 }
 
+/// SolidCraft reads a controlling field that a script leaves out as missing, matching neither `eq`
+/// nor `in`; the plugin reads it as its default. Every condition must come out the same both ways.
+#[test]
+fn conditions_hold_alike_for_a_controller_left_out_and_its_default() {
+    fn host(c: &Value) -> bool {
+        // SolidCraft's reading with every controller missing.
+        if let Some(all) = c.get("all") {
+            return all.as_array().unwrap().iter().all(host);
+        }
+        if let Some(any) = c.get("any") {
+            return any.as_array().unwrap().iter().any(host);
+        }
+        if let Some(not) = c.get("not") {
+            return !host(not);
+        }
+        false
+    }
+    for entry in entries::all() {
+        for field in &entry.fields {
+            let Some(when) = field.schema().get("x-solidcraft-visible-when").cloned() else { continue };
+            // The plugin's reading with every controller at its default: the field shows when it
+            // is read as given.
+            let given = json!({ field.key: default_of(field) });
+            let shown = schema::Params::check(&entry, &given).unwrap().given(field.key);
+            assert_eq!(host(&when), shown, "{}.{}: {when}", entry.name, field.key);
+        }
+    }
+}
+
+/// A field's default, as JSON.
+fn default_of(field: &schema::Field) -> Value {
+    match &field.ty {
+        schema::Ty::Num { default, .. } => json!(default),
+        schema::Ty::Int { default, .. } => json!(default),
+        schema::Ty::Choice { default, .. } => json!(default),
+        schema::Ty::Flag { default } => json!(default),
+        schema::Ty::Pick { .. } => json!([]),
+    }
+}
+
 #[test]
 fn a_battery_holder_is_one_component_with_cradles_contacts_and_printed_springs() {
     let (h, out) = built("battery", json!({}));
