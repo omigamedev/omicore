@@ -29,19 +29,20 @@ plugin names cannot be expected: SolidCraft leaves it out of the message, and a 
 only the error's kind and its message.
 
 Nothing is written until every case has run. A case that cannot be written (its entry or one of
-its features fails, its reply lacks a value it expects) is reported, and when any is, the tests
-folder is left as it was and the script exits non-zero; so does a case named on the command line
-that the list does not have. Then each case's file is replaced in one step, and, when every case
-is written, the files of cases no longer listed go last.
+its features fails, its reply lacks a value it expects, an error case's entry succeeds) is
+reported, and when any is, the tests folder is left as it was and the script exits non-zero; so
+does a case named on the command line that the list does not have. Then each case's file is
+replaced in one step, and, when every case is written, the files of cases no longer listed go last.
 
 `make_plugin_tests.py --into <folder> [case ...]` writes into that folder instead of the plugin's
 plugin-tests/, making there the designs the cases need: to see what would change (diff -r) and
 leave the cases as they are.
 
 write's `faces`, a function from a case's reply to the bodies it should have laid on a print face
-(OmiWheels: its `bodies`), makes every case expect its reply's `print_faces` too: the run stops
-when SolidCraft laid any other, and from then on a face SolidCraft refuses (the part keeps none and
-the reply warns) fails the case.
+(OmiWheels: its `bodies`), makes every case expect its reply's `print_faces` too (a run that prints
+nothing, only bought parts shown, names none): a case where SolidCraft laid any other cannot be
+written, and from then on a face SolidCraft refuses (the part keeps none and the reply warns) fails
+the case.
 
 Every run is a headless `solidcraft-cli run` with a scratch plugins folder (--plugins-dir) made for
 these tests and removed after them: the plugins the user installed are never used or changed. The
