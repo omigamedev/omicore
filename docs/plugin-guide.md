@@ -328,10 +328,14 @@ with no body: its `Layout sheet <k> laser note` sketch holds the sheet's outline
 its label, and inside it is a placement of each part laid on that sheet (a copy of the part's
 component, its transform the part's place on the sheet, flat). The parts' role sketches are their
 components' own, so a sheet is written by its placements, each part's roles where its placement
-puts them. An `engrave-jig` makes, beside its jig plate, `<jig> artwork`: a component with no body
-whose `laser score` and `laser note` sketches lie at the engraved parts' height in the jig's own
-frame. It is engraved on the parts the jig holds, not cut from sheet, and its placement is the
-jig's.
+puts them. OmiLaser Export writes a design that has such sheets from them, sheet by sheet, and
+leaves out the parts' other placements (where they were made), so nothing is cut twice. An
+`engrave-jig` makes, beside its jig plate, `<jig> artwork`: a component with no body whose
+`laser score` and `laser note` sketches lie at the engraved parts' height in the jig's own frame.
+It is engraved on the parts the jig holds, not cut from sheet, and its placement is the jig's. A
+run's suffix goes after both names (`Engrave jig 2x3 (2)` and `Engrave jig 2x3 artwork (2)`), as
+after `Layout sheet <k>`. OmiLaser Export finds them by these names: it scores the artwork on a
+layer of its own (C06, its output off) over the jig, wherever the jig goes.
 
 **Kerf.** The profile's `laser_kerf_in` says where the kerf is made up, never twice. `geometry`:
 every `laser cut` contour is already the laser's path (outlines out, holes in by half the kerf),

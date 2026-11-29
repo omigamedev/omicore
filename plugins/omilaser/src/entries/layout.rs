@@ -256,7 +256,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         &mut out,
         "notes",
         [
-            "Each sheet holds a placement of each part laid on it, its cut, score and engrave sketches in place. OmiLaser Export's placement Where the design lays them writes every part lying flat and face up where it lies: the sheets, and left of them the parts where they were made, where those lie flat too: delete those in LightBurn".to_string(),
+            "Each sheet holds a placement of each part laid on it, its cut, score and engrave sketches in place. OmiLaser Export writes the sheets, each a group with its parts where they lie on it, and leaves out the parts where they were made, so nothing is cut twice".to_string(),
             "The sheets' outlines and labels are notes, on LightBurn's tool layer: never cut".to_string(),
             format!("Parts are laid by their boxes, {} mm apart: move them closer by hand where their shapes allow", short(gap)),
         ],

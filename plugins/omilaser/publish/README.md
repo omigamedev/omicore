@@ -115,8 +115,9 @@ what your machine wants.
 ### LightBurn layers
 
 The layer OmiLaser Export puts each role on: cuts on C02 (red), score lines on C01 (blue), filled
-regions on C00 (black), guides on the T1 tool layer, which is never sent to the laser. Red cut,
-blue score and black fill also suit K40 Whisperer.
+regions on C00 (black), guides on the T1 tool layer, which is never sent to the laser, and an
+engraving jig's artwork on C06 (cyan), its output off until you turn it on. Red cut, blue score
+and black fill also suit K40 Whisperer.
 
 ## Test pieces
 
@@ -343,13 +344,14 @@ dark or warm colour.
 
 ### Registration
 
-Export with OmiLaser Export's placement **Where the design lays them**: the jig and its artwork come
-as two parts, the artwork over the jig's pockets, its lines on the score layer as the crosshairs
-are. Keep the jig alone for the first job and the artwork alone for the second.
+Export with OmiLaser Export, in either placement: the artwork comes over the jig's pockets, on a
+layer of its own, **Jig artwork** (C06, cyan), its output off, so the project cuts the jig as it
+opens; the crosshairs scored on the jig stay on the score layer.
 
 1. Cut the jig (its pockets, its marks), and leave it where it lies on the bed.
 2. Drop a part in each pocket.
-3. Engrave the artwork:
+3. Turn **Jig artwork**'s output on and the jig's layers off, set its power for the parts'
+   material, and engrave the artwork:
    - **Two crosshairs**, scored on the jig at two opposite corners: LightBurn's **Print and Cut**
      (Laser Tools › Print and Cut) on a gantry laser: jog the laser to each crosshair, and it lines
      the artwork up on them wherever the jig lies.
@@ -375,11 +377,11 @@ holding a placement of each part laid on it. The parts' cut, score and engrave s
 own components', so each role is in place on the sheet. Move parts closer by hand where their
 shapes allow.
 
-To cut the sheets, export with OmiLaser Export's placement **Where the design lays them**: it
-writes every part lying flat and face up where it lies, the sheets' parts and outlines, and, left
-of them, the parts where they were made wherever those lie flat too (a box laid out flat, a gear's
-layers on top of each other). Delete those in LightBurn before you cut. Its other placement, **In
-rows on the sheet**, lays each part out once by itself, without Layout.
+To cut the sheets, export with OmiLaser Export: it writes each sheet as a group, its outline and
+label on the tool layer and its parts where they lie on it, and leaves out the parts where they
+were made, so nothing is cut twice. **In rows on the sheet** puts the sheets side by side from
+the origin, **Where the design lays them** where they lie in the design; parts on no sheet go
+beside them. An engraving jig laid on a sheet takes its artwork with it.
 
 ## The LightBurn DXF profile
 
