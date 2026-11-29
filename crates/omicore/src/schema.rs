@@ -134,6 +134,14 @@ impl When {
         }
     }
 
+    /// Calls `f` with each field the condition names, clause by clause.
+    fn controllers(&self, f: &mut dyn FnMut(&'static str)) {
+        match self {
+            When::Is(c, _) | When::OneOf(c, _) | When::NoneOf(c, _) | When::NonZero(c) | When::On(c) | When::NotOff(c) => f(c),
+            When::All(all) | When::Any(all) => all.iter().for_each(|w| w.controllers(f)),
+        }
+    }
+
     /// What SolidCraft refuses in the condition of `entry`'s field `key`, clause by clause: a
     /// clause on a field the entry lacks or on one that is not a value (a pick), or on a value its
     /// field cannot take, which SolidCraft checks against the field's schema as it loads the
@@ -412,10 +420,121 @@ pub fn picks(key: &'static str, title: &'static str, accept: &'static [&'static 
 /// (see [`When`]). Clause by clause, since SolidCraft fills in no defaults: `All(Is("kind",
 /// "stepped"), OneOf("segments", ["2", "3"]))` with 3 segments by default drops the segment a
 /// script gives with its kind but not its count, though it hides the segment at the defaults.
-/// Write such a clause as [`When::NoneOf`] the other values, or [`When::NotOff`] its flag. A
-/// plugin's tests check that none of its entries has one.
+/// Write such a clause as [`When::NoneOf`] the other values, or [`When::NotOff`] its flag.
+///
+/// And every field the plugin reads from a script that SolidCraft drops from it ([`as_sent`]),
+/// playing each script that gives the field and leaves out each of its condition's fields or
+/// gives it each of its values: a field whose controller SolidCraft hands over though the plugin
+/// reads it hidden (its own controller left out) is found so too. A plugin's tests check that
+/// none of its entries has one.
 pub fn dropped_when_left_out(entry: &Entry) -> Vec<&'static str> {
-    entry.fields.iter().filter(|f| f.when.as_ref().is_some_and(|w| w.drops_left_out(entry))).map(|f| f.key).collect()
+    let lost = lost_from_scripts(entry);
+    entry.fields.iter().filter(|f| f.when.as_ref().is_some_and(|w| w.drops_left_out(entry)) || lost.contains(&f.key)).map(|f| f.key).collect()
+}
+
+/// What SolidCraft hands `entry` of a script's `params`, as it reads the form's conditions
+/// (`x-solidcraft-visible-when`; craft-plugin's `visible_values`): a field whose condition fails
+/// is dropped, each condition read once the fields it names are settled, so a field dropped is
+/// missing to the fields it controls. A missing field matches no `eq` and no `in`, and `not`
+/// turns that over; a pick (a list) matches neither. SolidCraft fills in no defaults first.
+pub fn as_sent(entry: &Entry, params: &Value) -> Value {
+    /// Every field a condition names.
+    fn named(c: &Value, out: &mut Vec<String>) {
+        out.extend(c.get("field").and_then(Value::as_str).map(str::to_owned));
+        for inner in ["all", "any"].iter().filter_map(|k| c.get(*k).and_then(Value::as_array)).flatten().chain(c.get("not")) {
+            named(inner, out);
+        }
+    }
+    /// Whether the condition holds for the scalar `values` there are.
+    fn holds(c: &Value, values: &Map<String, Value>) -> bool {
+        let same = |a: &Value, b: &Value| a == b || a.as_f64().zip(b.as_f64()).is_some_and(|(x, y)| x == y);
+        if let Some(all) = c.get("all").and_then(Value::as_array) {
+            return all.iter().all(|c| holds(c, values));
+        }
+        if let Some(any) = c.get("any").and_then(Value::as_array) {
+            return any.iter().any(|c| holds(c, values));
+        }
+        if let Some(not) = c.get("not") {
+            return !holds(not, values);
+        }
+        let given = c.get("field").and_then(Value::as_str).and_then(|f| values.get(f));
+        match (c.get("eq"), c.get("in").and_then(Value::as_array)) {
+            (Some(eq), _) => given.is_some_and(|v| same(v, eq)),
+            (_, Some(among)) => given.is_some_and(|v| among.iter().any(|a| same(v, a))),
+            _ => false,
+        }
+    }
+    let mut values = params.as_object().cloned().unwrap_or_default();
+    let mut left: Vec<(&str, Value, Vec<String>)> = entry
+        .fields
+        .iter()
+        .filter_map(|f| {
+            let c = f.when.as_ref()?.json();
+            let mut names = Vec::new();
+            named(&c, &mut names);
+            Some((f.key, c, names))
+        })
+        .collect();
+    // Controllers first; conditions that loop, which SolidCraft refuses, are left as they are.
+    while let Some(ready) = left.iter().position(|(_, _, names)| names.iter().all(|n| !left.iter().any(|(k, _, _)| k == n))) {
+        let (key, c, _) = left.remove(ready);
+        let scalars: Map<String, Value> = values.iter().filter(|(_, v)| !v.is_array() && !v.is_object()).map(|(k, v)| (k.clone(), v.clone())).collect();
+        if !holds(&c, &scalars) {
+            values.remove(key);
+        }
+    }
+    Value::Object(values)
+}
+
+/// The fields of `entry` that [`Params`] reads from some script and SolidCraft drops from it
+/// ([`as_sent`]): each field with a condition, given, under every combination of its condition's
+/// fields, each left out or given each of its values (a choice's options, a flag's two, a
+/// number's least and most).
+fn lost_from_scripts(entry: &Entry) -> Vec<&'static str> {
+    let candidates = |f: &Field| -> Vec<Value> {
+        let mut out = vec![Value::Null];
+        match &f.ty {
+            Ty::Choice { options, .. } => out.extend(options.iter().map(|o| json!(o.value))),
+            Ty::Flag { .. } => out.extend([json!(true), json!(false)]),
+            Ty::Num { min, max, .. } => out.extend([json!(min), json!(max)].into_iter().filter(|v| v.as_f64().is_some())),
+            Ty::Int { min, max, .. } => out.extend([json!(min), json!(max)]),
+            Ty::Pick { .. } => {}
+        }
+        out
+    };
+    let mut lost = Vec::new();
+    for field in entry.fields.iter() {
+        let Some(when) = &field.when else { continue };
+        let mut controllers: Vec<&Field> = Vec::new();
+        when.controllers(&mut |key| {
+            if let Some(c) = entry.field(key).filter(|c| !controllers.iter().any(|k| k.key == c.key)) {
+                controllers.push(c);
+            }
+        });
+        let own = match &field.ty {
+            Ty::Pick { .. } => json!([]),
+            _ => field.default(),
+        };
+        let choices: Vec<Vec<Value>> = controllers.iter().map(|c| candidates(c)).collect();
+        let mut at = vec![0usize; choices.len()];
+        loop {
+            let mut script = json!({ field.key: own.clone() });
+            for (k, c) in controllers.iter().enumerate() {
+                if !choices[k][at[k]].is_null() {
+                    script[c.key] = choices[k][at[k]].clone();
+                }
+            }
+            if Params::check(entry, &script).is_ok_and(|p| p.given(field.key)) && as_sent(entry, &script).get(field.key).is_none() {
+                lost.push(field.key);
+                break;
+            }
+            // The next combination.
+            let Some(k) = (0..at.len()).find(|&k| at[k] + 1 < choices[k].len()) else { break };
+            at[k] += 1;
+            at[..k].iter_mut().for_each(|i| *i = 0);
+        }
+    }
+    lost
 }
 
 /// The values of `values` that the field `controller`, of type `ty`, cannot take, said at `at`:
@@ -789,6 +908,37 @@ mod tests {
         let p = Params::check(&e, &given).unwrap();
         assert!(p.given("a") && p.given("b") && p.given("c") && p.given("d"));
         assert_eq!(e.field("b").unwrap().schema()["x-solidcraft-visible-when"], json!({"all": [{"field": "kind", "eq": "stepped"}, {"not": {"field": "segments", "in": ["2"]}}]}));
+    }
+
+    #[test]
+    fn solidcraft_hands_over_only_the_fields_whose_conditions_hold_with_no_defaults_filled_in() {
+        let kinds = [opt("plain", "Plain"), opt("spring", "Spring")];
+        let shapes = [opt("round", "Round"), opt("hex", "Hexagon")];
+        let e = Entry {
+            fields: vec![
+                choice("kind", "Kind", "plain", &kinds),
+                num("bore", "Bore", 0.0, 0.0, 9.0),
+                choice("shape", "Shape", "round", &shapes).when(When::NonZero("bore")),
+                num("a", "A", 1.0, 0.0, 9.0).when(When::Is("kind", "plain")),
+                num("b", "B", 1.0, 0.0, 9.0).when(When::NoneOf("kind", &["spring"])),
+                // On a field that may itself be dropped.
+                num("c", "C", 1.0, 0.0, 9.0).when(When::NoneOf("shape", &["hex"])),
+                picks("faces", "Faces", &["face"], 2).optional().when(When::Is("kind", "spring")),
+            ],
+            ..sample()
+        };
+        // The kind left out: an `eq` on it fails, a `not in` holds.
+        assert_eq!(as_sent(&e, &json!({"a": 2, "b": 2})), json!({"b": 2}));
+        assert_eq!(as_sent(&e, &json!({"kind": "plain", "a": 2, "b": 2})), json!({"kind": "plain", "a": 2, "b": 2}));
+        // A bore of 0 hides the shape, and the shape dropped is missing to what it controls.
+        assert_eq!(as_sent(&e, &json!({"bore": 0, "shape": "hex", "c": 2})), json!({"bore": 0, "c": 2}));
+        assert_eq!(as_sent(&e, &json!({"bore": 3, "shape": "hex", "c": 2})), json!({"bore": 3, "shape": "hex"}));
+        // A pick is dropped as any field is.
+        assert_eq!(as_sent(&e, &json!({"faces": [{"type": "face"}]})), json!({}));
+        // The plugin reads `a` from a script that leaves the kind out, and `c` from one that gives
+        // a hexagon but no bore (the shape hidden to it, so round), where SolidCraft hands the
+        // hexagon over and drops `c`: no clause of `c`'s takes its field's default.
+        assert_eq!(dropped_when_left_out(&e), ["a", "c"]);
     }
 
     #[test]

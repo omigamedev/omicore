@@ -62,8 +62,10 @@ runs as a job, and its fields, built with `num`, `above`, `int`, `choice`, `flag
   controller's default is written so that a missing field passes it too, wherever it stands (in
   an `All` that fails at the defaults as well): `When::NoneOf` the other values for a choice,
   `When::NotOff` for a flag that defaults to on (a mate's bore, `NotOff("mate")`).
-  `schema::dropped_when_left_out` checks clause by clause and lists the fields written otherwise,
-  and each plugin's tests find none in its entries.
+  `schema::dropped_when_left_out` checks clause by clause, and plays every script that gives a
+  field with its condition's fields left out or set (`schema::as_sent` hands it over as
+  SolidCraft does): it lists every field the plugin would read from a script that SolidCraft
+  drops, and each plugin's tests find none in its entries.
 - **Sizes follow the scale.** A form's defaults are fixed in `plugin.json`, so a size that
   depends on the model's scale defaults to 0, "from the scale", and its title says so: "Diameter
   (mm, 0 = from the scale)". The command reads `omicore::settings::read` once and turns the
