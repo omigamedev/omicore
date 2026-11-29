@@ -11,7 +11,7 @@
 //! max(1, t/2) and its gussets leaning 45°; a channel on its base, opening upward; a gusset plate
 //! and a bumper flat; a clamp, a post and the mounts standing on their bases.
 
-use super::block::beam_thickness;
+use super::block::{beam_thickness, beam_width};
 use super::shock::Eye;
 use super::steering::{build_post, build_servo, servo_stem};
 use super::{declare, extrude, mm, note, readme, reference_field, revolve, slab, Ctx, Hand, Op};
@@ -132,13 +132,15 @@ pub struct L {
     pub gusset: Option<(f64, f64)>,
 }
 
-/// A channel along X: its holes' x, the room between its walls and their height.
+/// A channel along X: its holes' x, the room between its walls, their height and how high their
+/// holes are, all above the base's top.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Channel {
     pub width: f64,
     pub xs: Vec<f64>,
     pub inside: f64,
     pub height: f64,
+    pub level: f64,
 }
 
 /// A tube clamp: its ring about the origin, the tab's holes behind it (−Y), the split and the
@@ -376,14 +378,17 @@ fn l_of(kind: &str, grid: &Grid, holes: &Holes, t: f64, edge: f64, fillet: f64, 
 fn channel_of(p: &Params, ctx: &Ctx, grid: &Grid, toy: bool, holes: &Holes, edge: f64, count: u32) -> Result<Channel, Failure> {
     let pr = &ctx.printer;
     let inside = if p.num("inside") > 0.0 { p.num("inside") } else { beam_thickness(grid, toy, ctx) + pr.hole_comp + pr.fit_sliding };
-    // The walls' holes half way up, their centres r + 1.35 under the top.
-    let least = holes.diameter + 2.0 * EDGE;
-    let height = if p.num("height") > 0.0 { p.num("height") } else { (0.9 * grid.pitch).max(least) };
+    // The walls' holes where a grid beam standing on edge on the base has its own, half its width
+    // up, whatever the walls' height; their centres r + 1.35 under the top. The walls are a beam's
+    // width tall, or taller for that.
+    let level = beam_width(grid) / 2.0;
+    let least = level + holes.diameter / 2.0 + EDGE;
+    let height = if p.num("height") > 0.0 { p.num("height") } else { beam_width(grid).max(least) };
     if height < least - 1e-9 {
-        return Err(Failure::Input("height", format!("is {} mm: the walls' {} mm holes need {} mm", mm(height), mm(holes.diameter), mm(least))));
+        return Err(Failure::Input("height", format!("is {} mm: the walls' {} mm holes, {} mm up where a beam on edge has its holes, need {} mm", mm(height), mm(holes.diameter), mm(level), mm(least))));
     }
     let xs = grid.row(count as usize);
-    Ok(Channel { width: f64::from(count - 1) * grid.pitch + 2.0 * edge, xs, inside, height })
+    Ok(Channel { width: f64::from(count - 1) * grid.pitch + 2.0 * edge, xs, inside, height, level })
 }
 
 fn clamp_of(p: &Params, ctx: &Ctx, grid: &Grid, edge: f64) -> Clamp {
@@ -626,7 +631,7 @@ fn build_channel(run: &mut Run, name: &str, ctx: &Ctx, plan: &Plan, ch: &Channel
     for (what, y0) in [("wall a", ch.inside / 2.0), ("wall b", -half)] {
         extrude(run, name, what, Hand::DRAWN, Plane::Across(t - 0.01), &[rect([-w, y0], [w, y0 + t])], 0.0, ch.height + 0.01, Op::Join, json!({}))?;
     }
-    let level_holes: Vec<P> = ch.xs.iter().map(|&x| [x, t + ch.height / 2.0]).collect();
+    let level_holes: Vec<P> = ch.xs.iter().map(|&x| [x, t + ch.level]).collect();
     holes_along_y(run, name, "wall holes", ctx, &level_holes, plan.holes.diameter, half + 0.5, 2.0 * half + 1.0)?;
     out["channel_mm"] = json!({"length": round(ch.width), "inside": round(ch.inside), "walls": round(ch.height), "outside": round(2.0 * half)});
     Ok(at)
@@ -836,6 +841,39 @@ mod tests {
                 assert!((ch.inside - beam - 0.2 - 0.35).abs() < 1e-9, "1/{n} {layer} {grid}: {} for a {beam} mm beam", ch.inside);
             }
         }
+    }
+
+    #[test]
+    fn a_channel_s_wall_holes_line_up_with_a_beam_on_edge_however_tall_its_walls() {
+        // A grid beam standing on edge on the base has its holes half its width up: 4.5 at 1/10,
+        // 3.6 on the toy grid (whose walls grow to 7.45 for their holes' edge), 2.475 at 1/18,
+        // 2.25 at 1/24 and 1/28; the walls' holes are there, whatever height the walls are.
+        for n in [10.0, 18.0, 24.0, 28.0] {
+            for grid in ["omi", "toy"] {
+                for height in [0.0, 25.0] {
+                    let values = json!({"kind": "channel", "grid": grid, "height": height});
+                    let plan = plan_at(values.clone(), n).unwrap();
+                    let Shape::Channel(ch) = &plan.shape else { panic!() };
+                    let block = super::super::block::entry();
+                    let beam = super::super::block::plan(&Params::check(&block, &json!({"grid": grid})).unwrap(), &ctx_at(n)).unwrap();
+                    assert!((ch.level - beam.width / 2.0).abs() < 1e-9, "1/{n} {values}: {} for {}", ch.level, beam.width);
+                    assert!(ch.height - ch.level >= plan.holes.diameter / 2.0 + EDGE - 1e-9 && ch.height >= beam.width - 1e-9, "1/{n} {values}: {ch:?}");
+                    // As the run draws them: the holes' centres that high over the base's top.
+                    let mut h = crate::tests::Fake::default();
+                    h.set_param("omi_scale", &n.to_string(), "");
+                    let out = super::super::execute(&mut h, "bracket", &values).unwrap();
+                    let name = out["components"][0].as_str().unwrap().to_string();
+                    let pieces = h.sketch(&format!("{name} wall holes profile")).unwrap();
+                    let centres: Vec<P> = pieces.iter().filter_map(|p| match p {
+                        Piece::Circle { c, .. } | Piece::Arc { c, .. } => Some(*c),
+                        _ => None,
+                    }).collect();
+                    assert!(!centres.is_empty() && centres.iter().all(|c| (c[1] - plan.thickness - beam.width / 2.0).abs() < 1e-6), "1/{n} {values}: {centres:?}");
+                }
+            }
+        }
+        // Walls too low for holes there are refused.
+        assert!(matches!(plan_at(json!({"kind": "channel", "grid": "toy", "height": 7.2}), 10.0), Err(Failure::Input("height", _))));
     }
 
     #[test]

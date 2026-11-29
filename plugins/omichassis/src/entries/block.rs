@@ -106,6 +106,11 @@ pub fn grid_of(p: &Params, ctx: &Ctx) -> Grid {
     Grid { pitch: if p.num("pitch") > 0.0 { p.num("pitch") } else { g.pitch }, hole: if p.num("hole") > 0.0 { p.num("hole") } else { g.hole } }
 }
 
+/// A beam's width on `grid`: 0.9 of the pitch, its holes along its middle.
+pub fn beam_width(grid: &Grid) -> f64 {
+    0.9 * grid.pitch
+}
+
 /// A beam's thickness on `grid` as it prints: 0.7 of the Omi grid's pitch, a toy's 7.2 on its
 /// 8 mm grid, raised to whole layers as the beam is. What goes through or between beams (a pin, a
 /// channel's walls) is sized from it.
@@ -125,7 +130,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         return Err(Failure::Input("hole", format!("is {} mm: the grid's holes are 2.5 mm or more", mm(grid.hole))));
     }
     let hole = grid.drawn(pr.hole_comp);
-    let width = 0.9 * grid.pitch;
+    let width = beam_width(&grid);
     // Between neighbouring holes, two lines of wall at least.
     if hole + pr.min_wall() > grid.pitch + 1e-9 || hole + 2.0 * pr.min_wall() > width + 1e-9 {
         let field = if p.num("hole") > 0.0 { "hole" } else { "pitch" };

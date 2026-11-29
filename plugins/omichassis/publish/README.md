@@ -321,7 +321,7 @@ as the blocks:
 | Bracket | What it is |
 |---|---|
 | **Angle bracket** (default) | An L of two legs, 3 holes along each and 1 across, a fillet inside at half its thickness (1 mm at least) and a 45° gusset at each end |
-| **U channel** | A base and two walls, holes through all three: it holds a grid beam on edge between its walls (0.7 of the pitch and the sliding fit), or an eye on a pin across |
+| **U channel** | A base and two walls, holes through all three: it holds a grid beam on edge between its walls (0.7 of the pitch and the sliding fit), the walls' holes where the beam's are, or an eye on a pin across |
 | **Gusset plate** | A flat triangle with holes along two legs at 90° and on the grid between them |
 | **Tube clamp** | A split ring holding an 8 mm tube upright (1/10), the snug fit in its bore, on a tab of two holes; an M3 screw across the split, its nut in a pocket |
 | **Body post** | A 6 mm post 60 mm tall (1/10) on a base of two holes, a 45° foot, and holes across it every 5 mm for the body's clips |

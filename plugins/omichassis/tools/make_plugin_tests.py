@@ -102,6 +102,7 @@ cases = [
     ("bracket-screws-wide", "bracket", "An angle bracket two holes wide for M3 screws, 4.6 mm thick", {"fixing": "screw", "across": 2}),
     ("bracket-tower", "bracket", "A shock tower 50 mm tall, three rows of M3 pilots for the shocks' eyes", {"kind": "tower"}),
     ("bracket-channel", "bracket", "A U channel holding a grid beam on edge", {"kind": "channel"}),
+    ("bracket-channel-toy", "bracket", "A U channel on the toy grid: its walls 7.45 mm tall for their holes' edge, the holes 3.6 mm up, where a 7.2 mm beam's are", {"kind": "channel", "grid": "toy"}),
     ("bracket-gusset-toy", "bracket", "A gusset plate on the toy grid", {"kind": "gusset", "grid": "toy"}),
     ("bracket-clamp", "bracket", "A tube clamp for an 8 mm tube, split, an M3 screw and nut across", {"kind": "clamp"}),
     ("bracket-post", "bracket", "A 6 mm body post, 60 mm tall, holes for its clips", {"kind": "post"}),
