@@ -1,0 +1,10 @@
+{
+  "entry": "ratchet",
+  "description": "60 teeth round 50 mm leave a printed pawl, 0.55 mm off them, no room for its tip: refused before anything is built",
+  "params": {
+    "teeth": 60
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}
