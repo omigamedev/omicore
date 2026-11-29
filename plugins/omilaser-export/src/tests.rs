@@ -1,0 +1,241 @@
+//! The exporter run whole against a host that answers as SolidCraft 0.51.2 answered for a small
+//! design (`document.inspect`, `component.list`, `parameters.list`, `sketch.inspect`), and the
+//! manifest it ships with.
+
+use crate::export::{self, NO_PARTS};
+use omicore::{Failure, Host, Level};
+use serde_json::{json, Value};
+
+/// A host that answers each command with what it was given for it; `sketch.inspect` by the
+/// sketch's id.
+#[derive(Default)]
+pub struct Canned {
+    pub replies: Vec<(String, Value)>,
+    pub sketches: Vec<(u64, Value)>,
+    pub logs: Vec<String>,
+    pub calls: Vec<String>,
+}
+
+impl Host for Canned {
+    fn run(&mut self, command: &str, args: Value) -> Result<Value, Failure> {
+        self.calls.push(command.to_owned());
+        assert!(crate::COMMANDS.contains(&command), "{command} is not in the manifest's commands");
+        if command == "sketch.inspect" {
+            let id = args["sketch"].as_u64().expect("sketches are read by id");
+            return self.sketches.iter().find(|(i, _)| *i == id).map(|(_, r)| r.clone()).ok_or_else(|| Failure::Command(command.into(), format!("no sketch {id}")));
+        }
+        self.replies.iter().find(|(c, _)| c == command).map(|(_, r)| r.clone()).ok_or_else(|| Failure::Command(command.into(), "not canned".into()))
+    }
+    fn progress(&mut self, fraction: f32, _message: &str) {
+        assert!((0.0..=1.0).contains(&fraction));
+    }
+    fn cancelled(&mut self) -> bool {
+        false
+    }
+    fn open_form(&mut self, _entry: &str, _params: &Value) -> Result<(), Failure> {
+        panic!("an exporter opens no form")
+    }
+    fn log(&mut self, level: Level, message: &str) {
+        assert_eq!(level, Level::Warn);
+        self.logs.push(message.to_owned());
+    }
+}
+
+fn plane(z: f64) -> Value {
+    json!({"origin": [0.0, 0.0, z], "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, 1.0, 0.0]})
+}
+
+fn line(a: [f64; 2], b: [f64; 2]) -> Value {
+    json!({"type": "line", "construction": false, "start_at": a, "end_at": b})
+}
+
+/// A design of two parts as OmiLaser makes them: a deck (an outline with a rounded corner and a
+/// hole, a fold line and a wavy score, an engraved patch with settings of its own) and a wheel.
+pub fn deck_and_wheel() -> Canned {
+    let identity = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+    let moved = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [60.0, 0.0, 0.0, 1.0]];
+    let text = |n: &str, t: &str| json!({"name": n, "expression": t, "text": t, "unit": "text", "value": null});
+    let number = |n: &str, v: f64| json!({"name": n, "value": v, "unit": ""});
+    let mut h = Canned::default();
+    h.replies = vec![
+        (
+            "document.inspect".into(),
+            json!({"name": "Rover deck", "sketches": [
+                {"id": 3, "name": "Deck laser cut", "status": "solved"},
+                {"id": 4, "name": "Deck outline", "status": "solved"},
+                {"id": 5, "name": "Deck laser score", "status": "solved"},
+                {"id": 6, "name": "Deck laser engrave 40% 30 mm/s", "status": "solved"},
+                {"id": 9, "name": "Wheel laser cut", "status": "solved"},
+            ]}),
+        ),
+        (
+            "component.list".into(),
+            json!({"components": [
+                {"id": 0, "name": "Rover deck", "parent": null, "sketches": [], "occurrences": []},
+                {"id": 1, "name": "Deck", "parent": 0, "sketches": ["Deck laser cut", "Deck outline", "Deck laser score", "Deck laser engrave 40% 30 mm/s"],
+                 "occurrences": [{"id": 2, "component": 1, "parent": 0, "name": "Deck:1", "transform": identity}]},
+                {"id": 7, "name": "Wheel", "parent": 0, "sketches": ["Wheel laser cut"],
+                 "occurrences": [{"id": 8, "component": 7, "parent": 0, "name": "Wheel:1", "transform": moved}]},
+            ]}),
+        ),
+        (
+            "parameters.list".into(),
+            json!({"parameters": [
+                text("laser_machine", "diode"), number("laser_watts", 10.0), number("laser_kerf", 0.1), text("laser_kerf_in", "geometry"),
+                text("laser_material", "plywood"), number("laser_sheet", 3.0),
+                number("laser_cut_power", 100.0), number("laser_cut_speed", 3.0), number("laser_cut_passes", 2.0),
+                number("laser_score_power", 80.0), number("laser_score_speed", 30.0), number("laser_score_passes", 1.0),
+                number("laser_engrave_power", 90.0), number("laser_engrave_speed", 60.0), number("laser_engrave_passes", 1.0),
+                number("laser_engrave_interval", 0.1),
+                text("laser_layer_cut", "C02"), text("laser_layer_score", "C01"), text("laser_layer_engrave", "C00"), text("laser_layer_note", "T1"),
+                number("width", 40.0),
+            ]}),
+        ),
+    ];
+    h.sketches = vec![
+        (
+            3,
+            json!({"name": "Deck laser cut", "status": "solved", "plane": plane(0.0), "curves": [
+                line([0.0, 0.0], [35.0, 0.0]),
+                {"type": "arc", "construction": false, "center_at": [35.0, 5.0], "start_at": [35.0, 0.0], "end_at": [40.0, 5.0], "radius": 5.0},
+                line([40.0, 5.0], [40.0, 20.0]), line([40.0, 20.0], [0.0, 20.0]), line([0.0, 20.0], [0.0, 0.0]),
+                {"type": "circle", "construction": false, "center_at": [10.0, 10.0], "radius": 1.6},
+            ]}),
+        ),
+        (
+            5,
+            json!({"name": "Deck laser score", "status": "solved", "plane": plane(3.0), "curves": [
+                line([20.0, 2.0], [20.0, 18.0]),
+                {"type": "spline", "construction": false, "control": false, "degree": 3, "periodic": false, "points_at": [[25.0, 4.0], [28.0, 8.0], [31.0, 6.0], [34.0, 12.0]], "tangent_handles": []},
+            ]}),
+        ),
+        (
+            6,
+            json!({"name": "Deck laser engrave 40% 30 mm/s", "status": "solved", "plane": plane(3.0), "curves": [
+                {"type": "spline", "construction": false, "control": false, "degree": 3, "periodic": true, "points_at": [[25.0, 12.0], [30.0, 12.0], [30.0, 17.0], [25.0, 17.0], [25.0, 12.0]], "tangent_handles": []},
+            ]}),
+        ),
+        (9, json!({"name": "Wheel laser cut", "status": "solved", "plane": plane(0.0), "curves": [{"type": "circle", "construction": false, "center_at": [0.0, 0.0], "radius": 15.0}]})),
+    ];
+    h
+}
+
+fn text(bytes: Vec<u8>) -> String {
+    String::from_utf8(bytes).expect("UTF-8")
+}
+
+#[test]
+fn the_manifest_declares_two_export_slots_and_only_read_commands() {
+    let m: Value = serde_json::from_str(&crate::plugin_json()).expect("plugin.json is JSON");
+    assert_eq!((&m["id"], &m["name"], &m["version"], &m["min_host_version"]), (&json!("omilaser-export"), &json!("OmiLaser Export"), &json!("0.51.0"), &json!("0.51.0")));
+    assert_eq!((&m["capabilities"], &m["updates"]), (&json!(["formats@0.2"]), &json!({"github": "omigamedev/omilaser-export"})));
+    assert_eq!(m["runtime"]["module"], json!("omilaser-export.wasm"));
+    assert_eq!(m["runtime"]["commands"], json!(crate::COMMANDS));
+    let entries = m["runtime"]["entries"].as_array().unwrap();
+    let slots: Vec<(&str, &str, &Value)> = entries.iter().map(|e| (e["name"].as_str().unwrap(), e["label"].as_str().unwrap(), &e["extensions"])).collect();
+    assert_eq!(slots, vec![("lbrn2", "LightBurn project", &json!(["lbrn2"])), ("svg", "Laser SVG", &json!(["svg"]))]);
+    assert!(entries.iter().all(|e| e["kind"] == json!("exporter")));
+    assert!(m["description"].as_str().unwrap().len() <= 240, "SolidCraft takes descriptions of at most 240 characters");
+    // A script that leaves the placement out keeps the sheet's size and gap.
+    for s in export::slots() {
+        assert!(omicore::schema::dropped_when_left_out(&s.entry).is_empty(), "{}", s.entry.name);
+    }
+}
+
+#[test]
+fn a_lightburn_project_has_each_role_on_its_layer_with_the_profiles_settings() {
+    let mut h = deck_and_wheel();
+    let lbrn = text(export::export(&mut h, "lbrn2", &json!({})).unwrap());
+    // Engraving first (the patch's own settings on a free layer), scoring, then the cut, then T1.
+    let settings: Vec<&str> = lbrn.match_indices("<CutSetting type=").map(|(i, _)| &lbrn[i + 18..i + 22]).collect();
+    assert_eq!(settings, ["Scan", "Cut\"", "Cut\"", "Tool"], "{lbrn}");
+    for expected in [
+        "<index Value=\"3\"/>\n        <name Value=\"Engrave 40% 30 mm/s\"/>\n        <minPower Value=\"40\"/>\n        <maxPower Value=\"40\"/>\n        <speed Value=\"30\"/>",
+        "<index Value=\"1\"/>\n        <name Value=\"Score\"/>\n        <minPower Value=\"80\"/>\n        <maxPower Value=\"80\"/>\n        <speed Value=\"30\"/>",
+        "<index Value=\"2\"/>\n        <name Value=\"Cut\"/>\n        <minPower Value=\"100\"/>\n        <maxPower Value=\"100\"/>\n        <speed Value=\"3\"/>\n        <kerf Value=\"0\"/>\n        <priority Value=\"2\"/>\n        <numPasses Value=\"2\"/>",
+        "<index Value=\"30\"/>\n        <name Value=\"T1\"/>",
+    ] {
+        assert!(lbrn.contains(expected), "{expected}\n{lbrn}");
+    }
+    // Two parts, each a group: the deck's outline (5 pieces, the arc as two Béziers), its hole,
+    // its fold line and wave, the engraved patch; the wheel. The sketch named otherwise is not read.
+    assert_eq!(lbrn.matches("<Shape Type=\"Group\">").count(), 2);
+    assert_eq!(lbrn.matches("CutIndex=\"2\"").count(), 3, "outline, hole, wheel");
+    assert_eq!(lbrn.matches("CutIndex=\"1\"").count(), 2, "fold line and wave");
+    assert_eq!(lbrn.matches("CutIndex=\"3\"").count(), 1, "the patch");
+    // The outline: a line, the quarter round corner as two Béziers, three lines back to the start.
+    assert!(lbrn.contains("<PrimList>L0 1B1 2B2 3L3 4L4 5L5 0</PrimList>"), "the outline with its rounded corner:\n{lbrn}");
+    assert!(!h.calls.iter().any(|c| c == "sketch.inspect") || !lbrn.contains("Deck outline"));
+    // One sheet's outline on T1; no warnings, so the notes don't show on opening.
+    assert_eq!(lbrn.matches("<Shape Type=\"Rect\" CutIndex=\"30\" W=\"400\" H=\"400\" Cr=\"0\">").count(), 1);
+    assert!(lbrn.contains("<Notes ShowOnLoad=\"0\" Notes=\"OmiLaser Export 0.51.0: Rover deck&#10;Parts: Deck, Wheel (in rows on 1 sheet of 400 × 400 mm, 3 mm apart)"), "{lbrn}");
+    assert!(h.logs.is_empty(), "{:?}", h.logs);
+}
+
+#[test]
+fn rows_start_at_the_sheets_lower_left_corner_and_keep_the_parts_apart() {
+    let mut h = deck_and_wheel();
+    let lbrn = text(export::export(&mut h, "lbrn2", &json!({"placement": "rows", "gap": 5, "notes": false})).unwrap());
+    // The wheel (30 mm tall) first at the corner, its centre 5 + 15 in; the deck to its right.
+    assert!(lbrn.contains("<Shape Type=\"Ellipse\" CutIndex=\"2\" Rx=\"15\" Ry=\"15\">\n                <XForm>1 0 0 1 20 20</XForm>"), "{lbrn}");
+    // The deck from x = 5 + 30 + 5 = 40; its corner's arc leaves the second vertex.
+    assert!(lbrn.contains("<VertList>V40 5c0x1c1x1V75 5c0x76.3261c0y5c1x1V78.5355 6.4645"), "{lbrn}");
+    assert!(!lbrn.contains("type=\"Tool\"") && !lbrn.contains("Type=\"Rect\""));
+}
+
+#[test]
+fn as_the_design_lays_them_the_parts_keep_their_places() {
+    let mut h = deck_and_wheel();
+    let lbrn = text(export::export(&mut h, "lbrn2", &json!({"placement": "design"})).unwrap());
+    // The wheel lies at x = 60 in the design; the deck at the origin.
+    assert!(lbrn.contains("Rx=\"15\" Ry=\"15\">\n                <XForm>1 0 0 1 60 0</XForm>"), "{lbrn}");
+    assert!(lbrn.contains("<VertList>V0 0c0x1c1x1V35 0c0x36.3261c0y0c1x1"), "{lbrn}");
+    // No sheets, so no outline; the notes say where the parts went.
+    assert!(!lbrn.contains("Type=\"Rect\"") && lbrn.contains("(2 placements, where the design lays them flat)"));
+}
+
+#[test]
+fn the_svg_is_in_millimetres_with_red_cuts_blue_scores_and_black_fills() {
+    let mut h = deck_and_wheel();
+    let svg = text(export::export(&mut h, "svg", &json!({"placement": "design"})).unwrap());
+    // The page round both parts, 1 mm round: x from the deck's 0 to the wheel's 60 + 15, y from
+    // the wheel's -15 to the deck's 20: 77 × 37 mm, its viewBox in the same millimetres.
+    assert!(svg.contains("width=\"77mm\" height=\"37mm\" viewBox=\"0 0 77 37\""), "{svg}");
+    assert_eq!(svg.matches("<path fill=\"none\" stroke=\"#FF0000\" stroke-width=\"0.1\"").count(), 2);
+    assert_eq!(svg.matches("<path fill=\"none\" stroke=\"#0000FF\" stroke-width=\"0.1\"").count(), 1);
+    assert_eq!(svg.matches("<path fill=\"#000000\" fill-rule=\"evenodd\" stroke=\"none\"").count(), 1);
+    // The deck's corner (0, 0) is the page's (1, 21): Y down from the top at y = 20.
+    // The rounded corner turns clockwise on the page, as Y runs down it: sweep flag 0.
+    assert!(svg.contains(" M1 21 L36 21 A5 5 0 0 0 41 16 L41 1 L1 1 L1 21Z"), "{svg}");
+    assert!(svg.contains("<title>Deck</title>") && svg.contains("<title>Wheel</title>"));
+}
+
+#[test]
+fn a_design_without_laser_parts_is_refused_in_plain_words() {
+    let mut h = deck_and_wheel();
+    h.replies[0].1 = json!({"name": "Gearbox", "sketches": [{"id": 3, "name": "Housing outline"}]});
+    match export::export(&mut h, "lbrn2", &json!({})) {
+        Err(Failure::Unsupported(why)) => assert_eq!(why, NO_PARTS),
+        other => panic!("{other:?}"),
+    }
+    // An unknown slot and a bad option are refused too.
+    assert!(matches!(export::export(&mut deck_and_wheel(), "dxf", &json!({})), Err(Failure::Input("format", _))));
+    assert!(matches!(export::export(&mut deck_and_wheel(), "svg", &json!({"gap": -1})), Err(Failure::Input("gap", _))));
+}
+
+#[test]
+fn what_cant_be_placed_is_told_in_the_file_and_the_log() {
+    let mut h = deck_and_wheel();
+    // A score sketch standing up in its part, a role written wrong, an open engraved contour.
+    h.replies[0].1["sketches"].as_array_mut().unwrap().push(json!({"id": 11, "name": "Deck laser cut 3 passes"}));
+    h.replies[0].1["sketches"].as_array_mut().unwrap().push(json!({"id": 12, "name": "Wheel laser engrave"}));
+    h.replies[1].1["components"][2]["sketches"].as_array_mut().unwrap().push(json!("Wheel laser engrave"));
+    h.sketches.push((12, json!({"name": "Wheel laser engrave", "status": "solved", "plane": plane(3.0), "curves": [line([0.0, 0.0], [5.0, 5.0])]})));
+    let lbrn = text(export::export(&mut h, "lbrn2", &json!({"sheet_width": 50, "sheet_height": 50})).unwrap());
+    assert!(h.logs.iter().any(|w| w.contains("`Deck laser cut 3 passes` names a laser role, but passes need the power and speed")), "{:?}", h.logs);
+    assert!(h.logs.iter().any(|w| w.contains("`Wheel laser engrave` has an open contour, which can't be filled")), "{:?}", h.logs);
+    // The deck (40 × 20) and the wheel (30 × 30) don't fit side by side on a 50 mm sheet.
+    assert!(lbrn.contains("in rows on 2 sheets of 50 × 50 mm"), "{lbrn}");
+    // The notes carry the warnings and show as the project opens.
+    assert!(lbrn.contains("<Notes ShowOnLoad=\"1\"") && lbrn.contains("Warnings:&#10;  - "), "{lbrn}");
+}
