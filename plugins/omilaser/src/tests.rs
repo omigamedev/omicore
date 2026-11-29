@@ -909,7 +909,7 @@ fn an_edit_stays_within_the_host_calls_a_run_has() {
     // laminated gear of 24 teeth (its three layers about 80), the largest jig and the test pieces
     // (about 40). A gear's teeth or module rename and redraw every layer, about 22 calls a layer:
     // 11 layers come nearest (about 245); 12, or a compound gear of more than 11 in all, run out,
-    // as the README says, and so do its others inputs on 16 layers.
+    // as the README says.
     for (entry, first, changes, most) in [
         ("box", json!({"lid": "hinge"}), vec![json!({"height": 40}), json!({"length": 100}), json!({"finger": 3}), json!({"play": 0.1}), json!({"label": "none"})], 120),
         ("box", json!({"style": "tab", "lid": "lift", "grid": "toy"}), vec![json!({"height": 40}), json!({"length": 120}), json!({"play": 0.1})], 125),
@@ -926,6 +926,21 @@ fn an_edit_stays_within_the_host_calls_a_run_has() {
             let calls = counted(&mut h, entry, merged(&merged(&first, &change), &json!({"op": "1"})));
             assert!(calls <= most, "{entry} {first} + {change}: {calls} host calls");
         }
+    }
+    // Every part drawn again, its inputs as they were, for another laser profile: every test piece
+    // for its kerf (about 70), a box and a gear for their sheet or kerf (under 90).
+    for (entry, first, profile, most) in [
+        ("laser", json!({"mode": "pieces"}), json!({"kerf": 0.15}), 80),
+        ("box", json!({"lid": "hinge"}), json!({"sheet": 2.5}), 100),
+        ("box", json!({"lid": "hinge"}), json!({"kerf": 0.15}), 70),
+        ("gear-plate", json!({}), json!({"sheet": 2.5}), 70),
+        ("gear-plate", json!({"layers": 8}), json!({"kerf": 0.15}), 80),
+    ] {
+        let mut h = with_parts();
+        edit(&mut h, entry, first.clone());
+        edit(&mut h, "laser", profile.clone());
+        let calls = counted(&mut h, entry, merged(&first, &json!({"op": "1"})));
+        assert!(calls <= most, "{entry} {first} after {profile}: {calls} host calls");
     }
 }
 
