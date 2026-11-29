@@ -84,6 +84,7 @@ cases = [
     ("cycloidal", "cycloidal", "Defaults: a 60-tooth wheel and its 10-leaf pinion", {}, None, faces("Cycloidal gear z60 m1", "Cycloidal gear z10 m1"), None),
     ("cycloidal-mate-bore", "cycloidal", "The mate's bore given without Build the mating gear, which is on unless turned off: kept", {"mate_bore": 5}, None, None, None),
     ("planetary", "planetary", "Defaults: sun 12, three planets of 18 (placements of one component), ring 48", {}, None, faces("Sun z12/18/48 m2", "Planet z12/18/48 m2", "Ring z12/18/48 m2"), None),
+    ("planetary-exact", "planetary", "Machined, with 3 mm planet bores: drawn 3 mm, as 0.50.3 drew them", {"fit": "exact", "planet_bore": 3}, None, {"fit": {"made_by": "exact", "backlash_mm": 0.0, "bore_clearance_mm": 0.0, "running_clearance_mm": 0.0}}, None),
     ("planetary-gearbox", "planetary-gearbox", "Defaults: one stage, 5:1, ring housing, sun, three planets and the output carrier", {}, None, faces("Gearbox ring z12/18/48 m1.5", "Gearbox sun z12/18/48 m1.5", "Gearbox planet z12/18/48 m1.5", "Gearbox output z12/18/48 m1.5"), None),
     ("planetary-gearbox-two-stages", "planetary-gearbox", "Two stages in one ring, 25:1, a D bore for a motor and a hexagonal output shaft", {"stages": 2, "bore": 5, "bore_shape": "d", "output_shape": "hex"}, None, None, None),
     ("planetary-gearbox-edit", "planetary-gearbox", "The recorded gearbox, its sun turned 100 degrees, given a second stage: the output stays the same component", {"stages": 2, "op": "1"}, "recorded-gearbox.sc", {"edited": "rebuilt", "record": "1"}, None),
@@ -92,6 +93,7 @@ cases = [
     ("gear-train-plates", "gear-train", "The plates' thickness given without Build the two plates, which is on unless turned off: kept", {"plate": 6}, None, None, None),
     ("cycloidal-drive", "cycloidal-drive", "Defaults: an 11-lobe disc in a 12-pin housing", {}, None, faces("Cycloid disc 12 pins", "Pin housing 12 pins"), None),
     ("cycloidal-reducer", "cycloidal-reducer", "Defaults: 11:1, housing, disc, eccentric and output plate", {}, None, faces("Reducer housing 12 pins", "Reducer disc 12 pins", "Reducer eccentric 12 pins", "Reducer output 12 pins"), None),
+    ("cycloidal-reducer-bearing", "cycloidal-reducer", "A 608 bearing on an 8 mm journal, pressed into the disc: the disc's hole is the bearing's seat, 22.15 mm with the P2S's press fit", {"bearing": 22, "journal": 8}, None, {"bearing_mm": 22, "disc_bore_mm": 22.15}, None),
     ("cycloidal-reducer-refused", "cycloidal-reducer", "An input bore too large for the journal is refused", {"bore": 12}, None, None, "invalid_input"),
     ("pulley", "pulley", "Defaults: GT2 2 mm, 20 teeth, both flanges, the upper one sloped to print without support", {}, None, faces("Pulley GT2 2 mm z20"), None),
     ("pulley-htd", "pulley", "HTD 5M, 24 teeth, no flanges, an 8 mm bore", {"belt": "htd_5m", "teeth": 24, "belt_width": 15, "flanges": "none", "bore": 8}, None, None, None),
@@ -102,6 +104,7 @@ cases = [
     ("ratchet-pawl-pivot", "ratchet", "The pawl's pivot hole given without Build the pawl too, which is on unless turned off: kept", {"pawl_pivot": 5}, None, None, None),
     ("ratchet-clockwise", "ratchet", "Turning freely clockwise, 30 teeth, no pawl", {"teeth": 30, "direction": "cw", "pawl": False, "diameter": 80, "bore": 8}, None, None, None),
     ("ratchet-refused", "ratchet", "60 teeth round 50 mm leave a printed pawl, 0.55 mm off them, no room for its tip: refused before anything is built", {"teeth": 60}, None, None, "invalid_input"),
+    ("ratchet-exact", "ratchet", "Machined: the pawl's 3 mm pivot hole drawn 0.05 mm larger, as 0.50.3 drew it", {"fit": "exact"}, None, {"fit": {"made_by": "exact", "backlash_mm": 0.0, "bore_clearance_mm": 0.0, "running_clearance_mm": 0.05}}, None),
     ("geneva", "geneva", "Defaults: six slots, 40 mm between the axes", {}, None, faces("Geneva driver 6 slots c40", "Geneva wheel 6 slots c40"), None),
     ("geneva-four-slots", "geneva", "Four slots, both parts bored", {"slots": 4, "centre_distance": 50, "bore": 5, "driver_bore": 4}, None, None, None),
 ]

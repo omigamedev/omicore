@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- OmiLaser Export 0.51.0: rover
+Parts: Deck, Wheel, Kerf comb, Hinge, Engrave grid (5 placements, where the design lays them flat)
+Laser profile: diode, 10 W, plywood, 3 mm sheet, kerf 0.1 mm made up in the geometry
+Colours: cut #FF0000 (C02), score #0000FF (C01), engrave #000000 (C00) filled; notes left out
+Warnings:
+  - The part `Fin` was left out: it stands on its edge wherever it is placed -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="212mm" height="132mm" viewBox="0 0 212 132">
+  <title>rover</title>
+  <desc>OmiLaser Export 0.51.0: rover&#10;Parts: Deck, Wheel, Kerf comb, Hinge, Engrave grid (5 placements, where the design lays them flat)&#10;Laser profile: diode, 10 W, plywood, 3 mm sheet, kerf 0.1 mm made up in the geometry&#10;Colours: cut #FF0000 (C02), score #0000FF (C01), engrave #000000 (C00) filled; notes left out&#10;Warnings:&#10;  - The part `Fin` was left out: it stands on its edge wherever it is placed</desc>
+  <g id="part-1">
+    <title>Deck</title>
+    <path fill="none" stroke="#FF0000" stroke-width="0.1" d="M10.6 123 A1.6 1.6 0 0 1 7.4 123 A1.6 1.6 0 0 1 10.6 123Z M114.6 123 A1.6 1.6 0 0 1 111.4 123 A1.6 1.6 0 0 1 114.6 123Z M10.6 69 A1.6 1.6 0 0 1 7.4 69 A1.6 1.6 0 0 1 10.6 69Z M114.6 69 A1.6 1.6 0 0 1 111.4 69 A1.6 1.6 0 0 1 114.6 69Z M7 131 L115 131 A6 6 0 0 0 121 125 L121 67 A6 6 0 0 0 115 61 L7 61 A6 6 0 0 0 1 67 L1 125 A6 6 0 0 0 7 131Z M46 116 L76 116 A3 3 0 0 0 76 110 L46 110 A3 3 0 0 0 46 116Z M49 91 L73 91 L73 79 L49 79 L49 91Z"/>
+    <path fill="none" stroke="#0000FF" stroke-width="0.1" d="M61 127 L61 117 M11 101 L15 105 L19 101 L15 97 L11 101Z M22 105 L22 97 L26 101 L30 97 L30 105 M33 105 L33 97"/>
+    <path fill="#000000" fill-rule="evenodd" stroke="none" d="M89 101 C91.4839 104.0192 96.5626 104.4903 101 103 C105.1267 101.614 108.6989 98.5316 109 95 C109.3408 91.0025 105.4907 86.4296 101 85 C96.5644 83.5879 91.504 85.2425 89 89 C86.6245 92.5647 86.5499 98.0219 89 101Z M27 79 A6 6 0 0 1 15 79 A6 6 0 0 1 27 79Z M24 79 A3 3 0 0 1 18 79 A3 3 0 0 1 24 79Z"/>
+  </g>
+  <g id="part-2">
+    <title>Wheel</title>
+    <path fill="none" stroke="#FF0000" stroke-width="0.1" d="M186 96 A25 25 0 0 1 136 96 A25 25 0 0 1 186 96Z M165 82 A4 4 0 0 1 157 82 A4 4 0 0 1 165 82Z M151.6852 91.6738 A4 4 0 0 1 143.6852 91.6738 A4 4 0 0 1 151.6852 91.6738Z M156.771 107.3262 A4 4 0 0 1 148.771 107.3262 A4 4 0 0 1 156.771 107.3262Z M173.229 107.3262 A4 4 0 0 1 165.229 107.3262 A4 4 0 0 1 173.229 107.3262Z M178.3148 91.6738 A4 4 0 0 1 170.3148 91.6738 A4 4 0 0 1 178.3148 91.6738Z M167.9282 96 L164.4641 90 L157.5359 90 L154.0718 96 L157.5359 102 L164.4641 102 L167.9282 96Z"/>
+    <path fill="none" stroke="#0000FF" stroke-width="0.1" d="M182 96 A21 21 0 0 1 140 96 A21 21 0 0 1 182 96Z"/>
+  </g>
+  <g id="part-3">
+    <title>Kerf comb</title>
+    <path fill="none" stroke="#FF0000" stroke-width="0.1" d="M1 41 L71 41 L71 21 L65 21 L65 33 L62 33 L62 21 L52 21 L52 33 L49.05 33 L49.05 21 L39.05 21 L39.05 33 L36.15 33 L36.15 21 L26.15 21 L26.15 33 L23.3 33 L23.3 21 L13.3 21 L13.3 33 L10.5 33 L10.5 21 L1 21 L1 41Z"/>
+    <path fill="none" stroke="#0000FF" stroke-width="0.1" d="M63.5 38 L63.5 35 M50.525 38 L50.525 35 M37.6 38 L37.6 35 M24.725 38 L24.725 35 M11.9 38 L11.9 35"/>
+  </g>
+  <g id="part-4">
+    <title>Hinge</title>
+    <path fill="none" stroke="#FF0000" stroke-width="0.1" d="M94 41 L148 41 A3 3 0 0 0 151 38 L151 4 A3 3 0 0 0 148 1 L94 1 A3 3 0 0 0 91 4 L91 38 A3 3 0 0 0 94 41Z M113 32 L113 10 M115.5 37 L115.5 23 M115.5 19 L115.5 5 M118 32 L118 10 M120.5 37 L120.5 23 M120.5 19 L120.5 5 M123 32 L123 10 M125.5 37 L125.5 23 M125.5 19 L125.5 5 M128 32 L128 10"/>
+  </g>
+  <g id="part-5">
+    <title>Engrave grid</title>
+    <path fill="none" stroke="#FF0000" stroke-width="0.1" d="M163 41 L209 41 A2 2 0 0 0 211 39 L211 21 A2 2 0 0 0 209 19 L163 19 A2 2 0 0 0 161 21 L161 39 A2 2 0 0 0 163 41Z"/>
+    <path fill="none" stroke="#0000FF" stroke-width="0.1" d="M165 37 L173 37 M176.5 37 L184.5 37 M188 37 L196 37 M199.5 37 L207.5 37"/>
+    <path fill="#000000" fill-rule="evenodd" stroke="none" d="M165 33 L173 33 L173 25 L165 25 L165 33Z M176.5 33 L184.5 33 L184.5 25 L176.5 25 L176.5 33Z M188 33 L196 33 L196 25 L188 25 L188 33Z M199.5 33 L207.5 33 L207.5 25 L199.5 25 L199.5 33Z"/>
+  </g>
+</svg>

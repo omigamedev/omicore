@@ -1,0 +1,13 @@
+{
+  "entry": "svg",
+  "description": "OmiLaser's grid plate and deck as an SVG",
+  "params": {},
+  "design": "omilaser-plates.sc",
+  "expect": {
+    "reply": {
+      "format": "omilaser-export.svg",
+      "plugin": "OmiLaser Export",
+      "bytes": 16879
+    }
+  }
+}

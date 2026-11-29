@@ -30,6 +30,17 @@ pub(crate) fn print_points(h: &Fake) -> Vec<(String, [f64; 3])> {
     h.print_faces.iter().map(|(body, _, p)| (body.clone(), [0, 1, 2].map(|i| p[i].as_f64().unwrap_or(f64::NAN)))).collect()
 }
 
+/// The radii of the circles of the sketch whose name ends with `sketch`, in its order.
+fn circles(h: &Fake, sketch: &str) -> Vec<f64> {
+    let sketch = h.timeline.iter().find(|f| f.name.ends_with(sketch)).unwrap_or_else(|| panic!("no {sketch}"));
+    sketch.args["sketch"]["curves"].as_array().unwrap().iter().filter(|c| c["type"] == json!("circle")).map(|c| c["r"].as_f64().unwrap()).collect()
+}
+
+/// The radius of the first circle of the sketch whose name ends with `sketch`: a part's bore.
+fn circle(h: &Fake, sketch: &str) -> f64 {
+    circles(h, sketch)[0]
+}
+
 #[test]
 fn the_manifest_is_written_from_the_entries() {
     let text = plugin_json();
@@ -320,7 +331,6 @@ fn a_printed_gear_is_told_what_a_nozzle_makes_of_it() {
 #[test]
 fn a_printed_bore_takes_the_hole_compensation_and_a_fit_class_from_the_designs_printer() {
     let near = |v: &Value, x: f64| (v.as_f64().unwrap() - x).abs() < 1e-9;
-    let circle = |h: &Fake, sketch: &str| h.timeline.iter().find(|f| f.name.ends_with(sketch)).unwrap_or_else(|| panic!("no {sketch}")).args["sketch"]["curves"].as_array().unwrap().iter().find(|c| c["type"] == json!("circle")).unwrap()["r"].as_f64().unwrap();
     // A design without the printer's parameters takes the P2S's: a bore on its shaft the hole
     // compensation and the snug fit, 0.2 + 0.15 (the plan, section 4.4).
     let mut h = Fake::default();
@@ -374,8 +384,127 @@ fn a_printed_bore_takes_the_hole_compensation_and_a_fit_class_from_the_designs_p
     // A profile with a value no printer has refuses the run, naming the parameter, before anything changes.
     let mut h = Fake::default();
     h.set_param("print_hole_comp", "5 mm", "mm");
-    assert!(matches!(build(&mut h, "spur", json!({})), Err(Failure::Input("print_hole_comp", _))));
+    assert!(matches!(build(&mut h, "spur", json!({})), Err(Failure::Input("fit", why)) if why.contains("print_hole_comp")));
     assert!(untouched(&h));
+}
+
+#[test]
+fn a_bad_profile_parameter_refuses_only_the_parts_whose_holes_take_it() {
+    // A scale, a bed and a material no printer has: a gear uses none of them, so it is made with
+    // the P2S's fits, and the reply names each.
+    let bad = || {
+        let mut h = Fake::default();
+        h.set_param("omi_scale", "200", "");
+        h.set_param("print_bed_x", "5 mm", "mm");
+        h.set_param("print_material", "", "text");
+        h
+    };
+    let named = |out: &Value| {
+        let warnings: Vec<&str> = out["warnings"].as_array().unwrap().iter().map(|w| w.as_str().unwrap()).collect();
+        ["omi_scale", "print_bed_x", "print_material"].iter().all(|name| warnings.iter().any(|w| w.starts_with(&format!("the design's {name} ")) && w.contains("does not use it")))
+    };
+    let mut h = bad();
+    let out = build(&mut h, "spur", json!({"bore": 5})).unwrap();
+    assert_eq!(out["fit"], json!({"made_by": "print", "backlash_mm": 0.1, "bore_clearance_mm": 0.35, "running_clearance_mm": 0.55}));
+    assert!(named(&out), "{}", out["warnings"]);
+    // A preview and a set are made so too, and a design without bad parameters warns of none.
+    let mut h = bad();
+    h.preview = true;
+    assert!(named(&build(&mut h, "spur", json!({})).unwrap()));
+    let mut h = bad();
+    assert!(named(&build(&mut h, "planetary-gearbox", json!({})).unwrap()));
+    let mut h = Fake::default();
+    assert_eq!(build(&mut h, "spur", json!({})).unwrap()["warnings"], json!([]));
+    // The hole compensation and the fits a printed part's holes take: a bad one refuses the run,
+    // named in the message and blamed on Made by, which can leave the profile unread, before
+    // anything changes.
+    for (name, value) in [("print_hole_comp", "5 mm"), ("print_fit_press", "3 mm"), ("print_fit_snug", "x"), ("print_fit_sliding", "9 mm")] {
+        let mut h = Fake::default();
+        h.set_param(name, value, "mm");
+        match build(&mut h, "spur", json!({})) {
+            Err(Failure::Input("fit", why)) => assert!(why.starts_with(&format!("the design's {name} ")), "{name}: {why}"),
+            other => panic!("{name}: {other:?}"),
+        }
+        assert!(untouched(&h), "{name}");
+        let mut h = Fake::default();
+        h.set_param(name, value, "mm");
+        assert!(build(&mut h, "spur", json!({"fit": "custom"})).is_ok(), "{name}");
+    }
+}
+
+#[test]
+fn a_machined_or_custom_part_turns_on_the_holes_it_had_before_the_fit_classes() {
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    let with = |fit: &Value, extra: Value| {
+        let mut params = fit.clone();
+        params.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        params
+    };
+    for (fit, clearance) in [(json!({"fit": "exact"}), 0.0), (json!({"fit": "custom", "clearance": 0.1}), 0.1), (json!({"fit": "custom", "clearance": 0.02}), 0.02)] {
+        // A planetary set's planets: the bore clearance alone, as 0.50.3 drew them.
+        let mut h = Fake::default();
+        let out = build(&mut h, "planetary", with(&fit, json!({"planet_bore": 3}))).unwrap();
+        assert!(near(circle(&h, "Planet z12/18/48 m2 profile"), (3.0 + clearance) / 2.0), "{fit}");
+        assert!(near(out["fit"]["running_clearance_mm"].as_f64().unwrap(), clearance), "{fit}: {}", out["fit"]);
+        // A pawl on its pivot: the bore clearance, and never less than 0.05 mm.
+        let play = clearance.max(0.05);
+        let mut h = Fake::default();
+        let out = build(&mut h, "ratchet", fit.clone()).unwrap();
+        assert!(near(out["pawl"]["pivot_hole_mm"].as_f64().unwrap(), 3.0 + play), "{fit}: {}", out["pawl"]);
+        assert!(near(circle(&h, "Pawl z16 d50 profile"), (3.0 + play) / 2.0), "{fit}");
+        assert!(near(out["fit"]["running_clearance_mm"].as_f64().unwrap(), play), "{fit}: {}", out["fit"]);
+        // A gearbox's planets, a gear train's compound gears and a reducer's disc: 0.1 mm more, as
+        // they always had.
+        let mut h = Fake::default();
+        build(&mut h, "planetary-gearbox", fit.clone()).unwrap();
+        assert!(near(circle(&h, "planet z12/18/48 m1.5 profile"), (3.0 + clearance + 0.1) / 2.0), "{fit}");
+        let mut h = Fake::default();
+        build(&mut h, "gear-train", with(&fit, json!({"frame": false}))).unwrap();
+        assert!(near(circle(&h, "Train compound gear z36/12 m2 gear profile"), (5.0 + clearance + 0.1) / 2.0), "{fit}");
+        let mut h = Fake::default();
+        let out = build(&mut h, "cycloidal-reducer", fit.clone()).unwrap();
+        assert!(near(out["disc_bore_mm"].as_f64().unwrap(), 15.0 + clearance + 0.1), "{fit}: {}", out["disc_bore_mm"]);
+    }
+    // A printed pawl keeps the 0.05 mm too, on a profile whose fits leave less.
+    let mut h = Fake::default();
+    h.set_param("print_hole_comp", "0 mm", "mm");
+    h.set_param("print_fit_sliding", "0 mm", "mm");
+    let out = build(&mut h, "ratchet", json!({})).unwrap();
+    assert!(near(out["pawl"]["pivot_hole_mm"].as_f64().unwrap(), 3.05), "{}", out["pawl"]);
+}
+
+#[test]
+fn a_pin_pressed_into_a_printed_plate_takes_the_press_fit() {
+    // The plate's outline, then a hole for each pin.
+    let pin_holes = |h: &Fake, sketch: &str| circles(h, sketch)[1..].to_vec();
+    let near = |holes: &[f64], r: f64| !holes.is_empty() && holes.iter().all(|x| (x - r).abs() < 1e-9);
+    let loose = || {
+        let mut h = Fake::default();
+        h.set_param("print_hole_comp", "0.35 mm", "mm");
+        h
+    };
+    // The planets' pins in their carriers: the hole compensation and the press fit, 0.2 − 0.05 on
+    // the P2S, 0.35 − 0.05 on a printer whose holes come out 0.35 mm small. Every carrier is the
+    // same part, the output's plate too.
+    for (mut h, room) in [(Fake::default(), 0.15), (loose(), 0.3)] {
+        build(&mut h, "planetary-gearbox", json!({"stages": 2})).unwrap();
+        for plate in ["Gearbox output z12/18/48 m1.5 plate profile", "Gearbox carrier z12/18/48 m1.5 plate profile"] {
+            let holes = pin_holes(&h, plate);
+            assert!(holes.len() == 3 && near(&holes, (3.0 + room) / 2.0), "{plate}: {holes:?}");
+        }
+        // The output pins in the cycloidal reducer's output plate.
+        build(&mut h, "cycloidal-reducer", json!({})).unwrap();
+        let holes = pin_holes(&h, "Reducer output 12 pins plate profile");
+        assert!(holes.len() == 6 && near(&holes, (5.0 + room) / 2.0), "{holes:?}");
+    }
+    // A machined or custom plate's holes are the pins' size, as they were.
+    for fit in [json!({"fit": "exact"}), json!({"fit": "custom", "clearance": 0.3})] {
+        let mut h = Fake::default();
+        build(&mut h, "planetary-gearbox", fit.clone()).unwrap();
+        assert!(near(&pin_holes(&h, "Gearbox output z12/18/48 m1.5 plate profile"), 1.5), "{fit}");
+        build(&mut h, "cycloidal-reducer", fit.clone()).unwrap();
+        assert!(near(&pin_holes(&h, "Reducer output 12 pins plate profile"), 2.5), "{fit}");
+    }
 }
 
 #[test]
@@ -462,6 +591,34 @@ fn teeth_can_be_sized_by_a_diametral_pitch_or_tamiyas_module() {
     for name in ["worm", "worm-wheel", "bevel", "hypoid", "cycloidal"] {
         assert!(entries::find(name).unwrap().field("tooth_size").is_none(), "{name}");
     }
+}
+
+#[test]
+fn a_slanted_gears_diametral_pitch_is_its_normal_pitch_and_says_so() {
+    // 20 teeth of 48P at 20 degrees: square to the teeth the module is 25.4 / 48, so the gear is
+    // 20 / 48 / cos 20° inches across, and across the axis its pitch is 48 cos 20°, 45.1 teeth per
+    // inch of pitch diameter.
+    let cos = 20f64.to_radians().cos();
+    for entry in ["helical", "herringbone"] {
+        let mut h = Fake::default();
+        let out = build(&mut h, entry, json!({"tooth_size": "48p"})).unwrap();
+        assert!((out["pitch_diameter_mm"].as_f64().unwrap() - 20.0 * 25.4 / 48.0 / cos).abs() < 1e-9, "{entry}: {}", out["pitch_diameter_mm"]);
+        assert_eq!((out["diametral_pitch"].clone(), out["normal_diametral_pitch"].clone()), (json!(48), json!(48)), "{entry}");
+        assert!((out["transverse_diametral_pitch"].as_f64().unwrap() - 48.0 * cos).abs() < 1e-6, "{entry}: {}", out["transverse_diametral_pitch"]);
+        // The form says so: the choice's help, and each pitch's tip.
+        let field = entries::find(entry).unwrap().field("tooth_size").unwrap().schema();
+        assert!(field["description"].as_str().unwrap().contains("normal diametral pitch P"), "{entry}: {}", field["description"]);
+        for option in field["oneOf"].as_array().unwrap().iter().filter(|o| o["const"].as_str().unwrap().ends_with('p')) {
+            assert!(option["description"].as_str().unwrap().contains("square to the teeth when they slant"), "{entry}: {option}");
+        }
+    }
+    // A spur gear's is teeth per inch of pitch diameter, the only one it has.
+    let mut h = Fake::default();
+    let out = build(&mut h, "spur", json!({"tooth_size": "48p"})).unwrap();
+    assert_eq!(out["diametral_pitch"], json!(48));
+    assert!(out.get("normal_diametral_pitch").is_none() && out.get("transverse_diametral_pitch").is_none());
+    let field = entries::find("spur").unwrap().field("tooth_size").unwrap().schema();
+    assert!(!field["description"].as_str().unwrap().contains("normal"), "{}", field["description"]);
 }
 
 #[test]
@@ -733,6 +890,39 @@ fn a_cycloidal_reducer_turns_its_disc_on_the_eccentric() {
         }
         assert!(untouched(&h), "{params}");
     }
+}
+
+#[test]
+fn a_cycloidal_reducers_disc_on_a_ball_bearing_takes_the_bearings_press_fit() {
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    // On the journal alone the disc's hole takes the sliding fit, 15 + 0.55 on the P2S.
+    let mut h = Fake::default();
+    let out = build(&mut h, "cycloidal-reducer", json!({})).unwrap();
+    assert!(near(circle(&h, "Reducer disc 12 pins profile"), 15.55 / 2.0) && near(out["disc_bore_mm"].as_f64().unwrap(), 15.55), "{}", out["disc_bore_mm"]);
+    assert!(out.get("bearing_mm").is_none());
+    // A 608 on an 8 mm journal: the disc's hole is the bearing's seat, 22 + 0.15 on the P2S, as the
+    // cycloidal drive's disc bore for it is; the eccentric's journal is the bearing's bore.
+    let mut h = Fake::default();
+    let out = build(&mut h, "cycloidal-reducer", json!({"bearing": 22, "journal": 8})).unwrap();
+    assert!(near(circle(&h, "Reducer disc 12 pins profile"), 22.15 / 2.0) && near(out["disc_bore_mm"].as_f64().unwrap(), 22.15), "{}", out["disc_bore_mm"]);
+    assert!(near(circle(&h, "Reducer eccentric 12 pins journal profile"), 4.0));
+    assert_eq!((out["bearing_mm"].clone(), out["journal_mm"].clone()), (json!(22.0), json!(8.0)));
+    assert!(out["assembly_note"].as_str().unwrap().contains("pressed onto a ball bearing of 22 mm outside"), "{}", out["assembly_note"]);
+    let mut h = Fake::default();
+    let drive = build(&mut h, "cycloidal-drive", json!({"disc_bore": 22})).unwrap();
+    assert!(near(drive["disc_bore"]["drawn_mm"].as_f64().unwrap(), 22.15), "{}", drive["disc_bore"]);
+    // Machined, the seat is the bearing's size; custom, it takes the bore clearance, as the drive's.
+    for (fit, clearance) in [(json!({"fit": "exact"}), 0.0), (json!({"fit": "custom", "clearance": 0.1}), 0.1)] {
+        let mut params = json!({"bearing": 22, "journal": 8});
+        params.as_object_mut().unwrap().extend(fit.as_object().unwrap().clone());
+        let mut h = Fake::default();
+        let out = build(&mut h, "cycloidal-reducer", params).unwrap();
+        assert!(near(out["disc_bore_mm"].as_f64().unwrap(), 22.0 + clearance), "{fit}: {}", out["disc_bore_mm"]);
+    }
+    // A bearing no larger than the journal, which is its bore, is refused before anything changes.
+    let mut h = Fake::default();
+    assert!(matches!(build(&mut h, "cycloidal-reducer", json!({"bearing": 15})), Err(Failure::Input("bearing", _))));
+    assert!(untouched(&h));
 }
 
 /// Other values for a field than its default: every choice, the other state of a flag, and for a

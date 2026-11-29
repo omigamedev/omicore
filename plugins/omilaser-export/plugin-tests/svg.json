@@ -1,0 +1,13 @@
+{
+  "entry": "svg",
+  "description": "Defaults: red cuts, blue scores, black fills, in mm",
+  "params": {},
+  "design": "rover.sc",
+  "expect": {
+    "reply": {
+      "format": "omilaser-export.svg",
+      "plugin": "OmiLaser Export",
+      "bytes": 4262
+    }
+  }
+}

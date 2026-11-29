@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "omilaser-export",
+  "name": "OmiLaser Export",
+  "kind": "plugin",
+  "version": "0.51.0",
+  "licence": "MIT",
+  "min_app_version": "0.51.0",
+  "summary": "Export your laser parts to LightBurn: a .lbrn2 project with cut, score and engrave each on its layer and the speed and power set, or a laser SVG in mm.",
+  "description": "Finds OmiLaser's parts by their sketch names. Cut C02, score C01, fill C00, notes on T1; the kerf made up once; parts in rows on your sheet or where the design lays them.",
+  "category": "productivity",
+  "tags": ["laser-cutting", "lightburn", "svg", "export", "diode-laser", "engraving", "kerf", "k40-whisperer", "rc", "omilaser"],
+  "permissions": ["commands:component", "commands:document", "commands:parameters", "commands:sketch"],
+  "files": [
+    { "asset": "omilaser-export-0.51.0.zip", "role": "package" },
+    { "path": "images/omilaser-export-landscape.png", "role": "image" },
+    { "path": "images/laser-parts-in-solidcraft.png", "role": "image" }
+  ]
+}

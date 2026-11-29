@@ -34,6 +34,12 @@ def faces(*bodies):
     return {"print_faces": list(bodies)}
 
 
+def outline(name, corners):
+    """A sketch of the user's own on XY, in the active component: a closed run of lines that no
+    feature uses, so it shows."""
+    return [cmd("sketch.create", plane="XY", name=name), cmd("sketch.line", points=corners, closed=True), cmd("sketch.finish")]
+
+
 PLATE = cmd("solid.box", length=90, width=60, height=16, corner=[0, 0, 0], name="Plate", body_name="Plate")
 TOP_AT = lambda x, y: face([x, y, 16], TOP)  # noqa: E731
 BED_AT = lambda x, y: face([x, y, 0], BOTTOM)  # noqa: E731
@@ -43,6 +49,9 @@ WALL_AT = lambda x, z: face([x, 0, z], FRONT)  # noqa: E731
 PIECES = ["Hole ladder 2-10 mm +0.2", "Press-fit ladder 5 mm -0.15 to +0.15", "Overhang fan 35-75 deg", "Bridge ladder 5-20 mm", "Gap card 0.15-0.5 mm card"] + [
     f"Gap card 0.15-0.5 mm coin {g}" for g in ("0.15", "0.2", "0.25", "0.3", "0.35", "0.4", "0.5")]
 PIN = "pin Ø5 × 14.6"
+# The support-free sampler, made alone.
+SAMPLER = "Support-free sampler M3"
+SAMPLER_ONLY = {"mode": "pieces", "ladder": False, "press": False, "fan": False, "bridge_ladder": False, "gap_card": False, "sampler": True}
 
 # The designs the cases start from: (file, steps).
 fixtures = {
@@ -57,6 +66,18 @@ fixtures = {
         cmd("component.activate", component="root"),
         cmd("occurrence.move", occurrence=2, to_matrix=[1, 0, 0, 100, 0, 1, 0, 50, 0, 0, 1, 0]),
     ],
+    # The bracket with sketches of the user's own: an outline beside it in its component, and one
+    # in the design.
+    "bracket-sketched.sc": [
+        cmd("component.create", name="Bracket", grounded=False),
+        cmd("solid.box", length=40, width=20, height=10, corner=[0, 0, 0], name="Bracket box", body_name="Bracket"),
+        *outline("Bracket outline", [[0, -15], [40, -15], [40, -5], [0, -5]]),
+        cmd("component.activate", component="root"),
+        cmd("occurrence.move", occurrence=2, to_matrix=[1, 0, 0, 100, 0, 1, 0, 50, 0, 0, 1, 0]),
+        *outline("Design outline", [[0, 0], [30, 0], [30, 20], [0, 20]]),
+    ],
+    # A design whose profile's elephant's foot is 2 mm, the most it takes.
+    "big-foot.sc": [cmd("parameters.add", name="print_elephant_foot", expression="2 mm", unit="mm")],
     # A design whose profile holds a 0.6 mm nozzle and a 5 mm layer.
     "bad-profile.sc": [
         cmd("parameters.add", name="print_nozzle", expression="0.6 mm", unit="mm"),
@@ -82,6 +103,8 @@ fixtures = {
     ],
     # The printer's test pieces.
     "test-pieces.sc": [run("printer", {"mode": "pieces"})],
+    # The printer's support-free sampler alone: each shape of omicore's kit in one block.
+    "sampler.sc": [run("printer", SAMPLER_ONLY)],
     # A beam 400 x 60 x 40, too long for the bed.
     "beam.sc": [cmd("solid.box", length=400, width=60, height=40, corner=[0, 0, 0], name="Beam", body_name="Beam")],
     # The beam, and a thin marker standing across it 120 mm along: its face is where to cut.
@@ -103,6 +126,29 @@ fixtures = {
     ],
 }
 
+# The nut trap in the bracket whose component and design hold sketches of the user's own.
+USER_SKETCH = ("fastener-user-sketch", "fastener", "The nut trap in a bracket whose component holds a sketch of the user's own, as does the design: the run hides no Sketches folder, so both stay shown, and its own sketches hide themselves behind their cuts (checked as the case is written)", {"type": "nut", "faces": [face([110, 60, 10], TOP, "Bracket")]}, "bracket-sketched.sc",
+               None, None)
+
+
+def check_sketches(case, user, only):
+    """Which sketches show after a run, which SolidCraft's plugin test does not look at: `case`
+    runs once more as it is written, from the steps of its design, and the user's sketches named in
+    `user` must show after it, while every sketch its entry drew stays hidden."""
+    name, entry, _, params, design, *_ = case
+    if only and name not in only:
+        return
+    *_, inspected = omiprint.run(fixtures[design] + [run(entry, params), cmd("document.inspect", measure=False, timeline=False, bodies=False)])
+    shown = {s["name"]: s["visible"] for s in inspected["sketches"]}
+    hidden = [s for s in user if not shown.get(s)]
+    drawn = [s for s, visible in shown.items() if visible and s not in user]
+    if hidden or drawn:
+        raise AssertionError(f"{name}: after the run the user's {hidden} are hidden, and the run's {drawn} show")
+    print(name, "sketches:", shown)
+
+
+check_sketches(USER_SKETCH, ["Bracket outline", "Design outline"], sys.argv[1:])
+
 # (file, entry, description, params, design, expected reply values, expected error, boxes)
 cases = [
     ("printer", "printer", "Defaults: a Bambu Lab P2S with a 0.4 mm nozzle, written as 19 parameters; nothing is modelled", {}, None,
@@ -116,6 +162,10 @@ cases = [
      faces(*PIECES), None, True),
     ("printer-press-fit", "printer", "The press-fit ladder alone, for a 3 mm pin", {"mode": "pieces", "ladder": False, "pin": 3, "fan": False, "bridge_ladder": False, "gap_card": False}, None,
      faces("Press-fit ladder 3 mm -0.15 to +0.15"), None, True),
+    ("printer-big-foot", "printer", "The two ladders for a profile whose elephant's foot is 2 mm: their feet chamfered 0.6 mm and their holes 0.5, no more, and each still laid on its bottom", {"mode": "pieces", "fan": False, "bridge_ladder": False, "gap_card": False}, "big-foot.sc",
+     faces("Hole ladder 2-10 mm +0.2", "Press-fit ladder 5 mm -0.15 to +0.15"), None, True),
+    ("printer-sampler", "printer", "The support-free sampler alone: a block with a pointed and a truncated teardrop and a hexagon lying down, a counterbore, a nut pocket and an insert pocket opening on the bed with the screw hole hung over each on four bridge layers, a blind hole ended by a 90 degree cone, and 45 degree chamfers on the bed; laid on its bottom", SAMPLER_ONLY, None,
+     faces(SAMPLER), None, True),
     ("print-check", "print-check", "Defaults: a plate on the bed prints without support, and the check changes nothing", {}, "plate.sc",
      {"passed": True, "checked": 1}, None),
     ("print-check-shelf", "print-check", "A shelf held on one side 30 mm above the bed needs support", {}, "shelf.sc",
@@ -130,6 +180,8 @@ cases = [
      {"passed": True, "checked": 1}, None),
     ("print-check-test-pieces", "print-check", "The printer's test pieces all print without support: what the fan, the ladder and the card measure is theirs to measure", {}, "test-pieces.sc",
      {"passed": True, "checked": 12}, None),
+    ("print-check-sampler", "print-check", "The support-free sampler, each shape of omicore's kit in one block, prints without support: the check finds no problem at all, not even a warning (#9)", {}, "sampler.sc",
+     {"passed": True, "checked": 1, "bodies": [{"body": SAMPLER, "status": "prints without support", "errors": 0, "warnings": 0, "problems": []}]}, None),
     ("split", "split", "Defaults: a beam 400 mm long cut once to fit the bed, joined by two printed dowels; each piece stands on its cut face, the pins lie on a flat", {"body": body("Beam")}, "beam.sc",
      {"passed": True, "fit_bed": True, **faces("Beam A1", "Beam A2", f"Beam {PIN}")}, None, True),
     ("split-steel", "split", "The beam joined by two pressed 4 mm steel dowels", {"body": body("Beam"), "joint": "steel"}, "beam.sc",
@@ -190,6 +242,7 @@ cases = [
      None, None),
     ("fastener-component", "fastener", "An M3 nut trap in the top of a bracket placed in the design: built in the bracket's component", {"type": "nut", "faces": [face([110, 60, 10], TOP, "Bracket")]}, "bracket.sc",
      None, None),
+    USER_SKETCH,
     ("fastener-refused", "fastener", "A printed thread lying in a wall is refused before anything changes", {"type": "tapped", "faces": [WALL_AT(20, 8)]}, "plate.sc", None, "invalid_input"),
     ("fastener-off-the-face", "fastener", "A grid that runs off the picked face is refused", {"pattern": "grid", "columns": 6, "pitch_x": 20, "faces": [TOP_AT(45, 30)]}, "plate.sc", None, "invalid_input"),
 ]

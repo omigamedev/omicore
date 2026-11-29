@@ -19,7 +19,7 @@ in this repository, which it holds as a git submodule (`core/`).
 | OmiPower | [omipower](https://github.com/omigamedev/omipower) | `battery`, `motor-mount`, `servo-mount`, `tray` | planned |
 | OmiMold | [omimold](https://github.com/omigamedev/omimold) | `mold`, `mold-box`, `ring-mold`, `mold-check` | built (0.51.0, unreleased) |
 | OmiLaser | [omilaser](https://github.com/omigamedev/omilaser) | `laser`, `plate`, `box`, `gear-plate`, `engrave-jig`, `layout` | planned |
-| OmiLaser Export | [omilaser-export](https://github.com/omigamedev/omilaser-export) | an exporter: LightBurn projects (`.lbrn2`) and laser SVGs | planned |
+| OmiLaser Export | [omilaser-export](https://github.com/omigamedev/omilaser-export) | an exporter: LightBurn projects (`.lbrn2`) and laser SVGs | built (0.51.0, unreleased) |
 
 **Why several plugins.** A SolidCraft plugin holds at most 32 commands and a 64 KiB manifest, and
 SolidCraft has no dependencies between plugins. It also allows one kind of entry per plugin, so
@@ -49,10 +49,18 @@ A Cargo workspace: the shared code in one crate, and a crate for each plugin.
 crates/omicore/   the shared code every plugin compiles in
 plugins/<id>/     a plugin: its commands, its forms, icons, pictures, host tests and tools
 tools/            the licence list every package carries, the writer of every plugin's host tests, the
-                  plugins' Workshop pictures (shots.py) and OmiGears' support-free audit (print_audit.py)
+                  plugins' Workshop pictures (shots.py), the check of their publishing drafts
+                  (check_publish.py), every test of every plugin at once (test_all.sh) and
+                  OmiGears' support-free audit (print_audit.py)
+templates/        the GitHub workflows of a plugin repository: CI, and the release from a tag
 wit/              SolidCraft's plugin interface
 build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 ```
+
+CI (`.github/workflows/ci.yml`) runs the unit tests, builds every plugin and checks the
+publishing drafts on every push and pull request. GitHub's runners have no SolidCraft, so the host
+tests run on a machine with SolidCraft: `tools/test_all.sh` runs every test of every plugin and
+prints one table of the results ([the plugin guide](docs/plugin-guide.md#tests)).
 
 | Where | What is in it |
 |---|---|
@@ -63,7 +71,7 @@ build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 | `crates/omicore/src/shaft.rs` | Shafts' sections as they print lying on a flat, the bores that take them lying down, standard shafts, E-clips and torsion |
 | `crates/omicore/src/model.rs` | A run: components, placements, joints and couplings, and each part's print face |
 | `crates/omicore/src/mesh.rs` | A body's triangle mesh as `model.mesh` gives it: areas, volumes (below a plane too), the faces facing a way, high points, regions, rays and thicknesses |
-| `crates/omicore/src/lib.rs` | The host interface, and `command_plugin!`, the WebAssembly component a command plugin exports |
+| `crates/omicore/src/lib.rs` | The host interface, and `command_plugin!`, the WebAssembly component a command plugin exports, and `exporter_plugin!`, an exporter's (File › Export) |
 | `crates/omicore/src/fake.rs` | The fake SolidCraft host every plugin's native tests run against (the `fake` feature): components, the timeline, bodies, joints, the plugin's data, the design's parameters, box-shaped and meshed bodies whose faces, meshes, points and splits it answers for, print faces, hidden bodies, the Messages panel's lines, and whether a run is a preview |
 | `tools/plugin_tests.py` | Writes a plugin's host tests from what its built zip makes in a headless SolidCraft |
 | `tools/print_audit.py` | OmiGears' support-free audit: every entry, at its defaults and its hardest inputs, then OmiPrint's print check on each part standing on its print face ([what it found](docs/audits/omigears-support-free.md)) |
@@ -80,13 +88,19 @@ build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 | `plugins/omimold/src/entries/` | OmiMold's commands: printed molds, silicone mold boxes, tire ring molds, and the mold check |
 | `plugins/omidrive/src/cardan.rs` | A universal joint's motion: its output angle and speed at a bend, the ripple, a double joint's error and Spicer's advisory |
 | `plugins/omidrive/src/entries/` | OmiDrive's commands: shafts and telescoping pairs, universal joints, couplings, bearings and their housings, and adaptors |
+| `plugins/omilaser-export/src/roles.rs` | The role names laser parts' sketches carry (`<part> laser cut` and so on), which is how the exporter finds them |
+| `plugins/omilaser-export/src/lbrn2.rs`, `svg.rs` | The LightBurn project and the laser SVG, and what the `.lbrn2` element names were checked against |
+| `plugins/omilaser-export/src/geom.rs`, `plan.rs`, `layout.rs` | Sketch curves made into paths (fit splines as SolidCraft draws them), the LightBurn layers and their settings, and the parts' placement on sheets |
 
 `./build.sh --plugin <id>` writes the plugin's `plugin.json` (`cargo run -p <id> --example
 <id>-manifest`), runs the tests of omicore and the plugin, builds the component, and zips the
-package: the manifest, the component, the licence, `THIRD-PARTY-LICENSES.txt`, the plugin's
-`icons/*.svg` and its `pictures/`, when it has any. Everything but the zip goes under
-`target/omi/<id>/`. When it finds `solidcraft-cli` (on the `PATH`, or named by `SOLIDCRAFT_CLI`;
-Windows installs it in `C:\Program Files\SolidCraft`), it checks the package as Install does.
+package: the manifest, the component, the licence, `THIRD-PARTY-LICENSES.txt`, and the icons and
+pictures the manifest names, from the plugin's `icons/` and `pictures/` or omicore's (one in
+neither fails the build). Everything else goes under `target/omi/<id>/`, and a copy of the zip
+too: the package `tools/plugin_tests.py` and `tools/shots.py` install, whatever `--out` was, and
+only while its version is the crate's. A relative `--out` is taken from the folder `build.sh` is
+run in. When it finds `solidcraft-cli` (on the `PATH`, or named by `SOLIDCRAFT_CLI`; Windows
+installs it in `C:\Program Files\SolidCraft`), it checks the package as Install does.
 SolidCraft reads at most 64 KiB of manifest and 32 entries; a unit test fails past either. The
 manifest defines a field that several entries ask for once, under `$defs`, and each entry writes
 beside its reference only what it has otherwise (another default, title or condition).
@@ -101,8 +115,10 @@ the package, within SolidCraft's limits.
 
 A plugin's `plugin-tests/` holds cases for `solidcraft-cli plugin test`, which installs the package in a
 scratch folder and runs each entry in SolidCraft's own modelling kernel. Each case gives the
-bodies and the volume to expect, to 0.1 %, and any values of the reply it names: what the entry
-made in SolidCraft when the case was written, so a change to a profile shows. An OmiGears or
+bodies and the volume to expect (each body's name, volume and box too, as cases are written now),
+to 0.1 % or its own tolerance, and any values of the reply it names, and a case of an
+input the entry refuses gives the reason it refuses it: what the entry made or said in SolidCraft
+when the case was written, so a change to a profile shows. An OmiGears or
 OmiDrive entry's defaults case names the parts SolidCraft laid on a print face, and every OmiWheels
 and OmiPower case does, so a print face SolidCraft refuses fails it. A plugin's
 `tools/make_plugin_tests.py` lists its cases and the designs they start from, and
@@ -112,15 +128,20 @@ that hold recorded gears (`recorded-*.sc`): a spur, a herringbone, a bevel pair,
 moved, a gearbox with its sun turned, and a spur recorded by OmiGears 0.50.2; printed spurs
 start from designs whose printer profile makes holes 0.35 mm small (`printer-profile.sc`) or
 leaves them to the slicer (`slicer-compensates.sc`).
-With `--test`, a case that fails, or an entry no case covers, fails the build.
+With `--test`, a case that fails, or an entry no case covers, fails the build, and so does a
+missing `solidcraft-cli`. An exporter's case exports a design from its `plugin-tests/` and
+expects the reply's format and the file's size in bytes, which the exporter writes the same each
+time; OmiLaser Export keeps the files its cases write in `exports/`.
 
 `python tools/shots.py <id>` makes a plugin's pictures with SolidCraft itself, from its
 `shots.json`: the images of its Workshop listing (the first is the cover) and the animations of
 its README. Each is a scene the built zip makes in a headless design, in a scratch plugins folder,
 coloured from one shared palette, framed on its outline and path traced, or drawn with edges as
-the app draws it. Run it after `./build.sh --plugin <id>`, which empties `target/omi/<id>/`; the
-pictures go to `target/omi/<id>/images/`, with `contact-sheet.png` beside them, and at a release
-to the plugin repository's `images/`. The script's own help describes `shots.json`.
+the app draws it. Run it after `./build.sh --plugin <id>`, which renews only the package and its
+zip in `target/omi/<id>/`: a shot's old image is deleted before it is made instead, and an image no
+shot names is reported. The pictures go to `target/omi/<id>/images/`, with `contact-sheet.png`
+beside them, and at a release to the plugin repository's `images/`. The script's own help
+describes `shots.json`.
 
 `host-check/` runs the packaged component inside SolidCraft's real runtime crate
 (`craft-plugin-wasm`) with a host that records each command, and tries the largest inputs the
@@ -152,8 +173,10 @@ OmiGears, and omigears' `build.sh` falls back to it.
 To release a plugin: set its version here and push; in its repository, move `core/` to that commit,
 set the version in `solidcraft-workshop.json`, write the release notes, run `./build.sh --test`,
 then tag `v<version>` and publish the release with the zip (each repository's README has the
-commands). A plugin's version follows the SolidCraft release it targets: 0.51.z for SolidCraft
-0.51.
+commands). With `templates/plugin-repo/.github/workflows/` copied into the repository, pushing the
+tag is the last step: its release workflow builds the zip from `core/`, checks it and the listing,
+and attaches it to the release ([the plugin guide](docs/plugin-guide.md#publishing-in-the-plugins-own-repository)). A
+plugin's version follows the SolidCraft release it targets: 0.51.z for SolidCraft 0.51.
 
 ## How SolidCraft plugins work
 
@@ -170,6 +193,10 @@ commands). A plugin's version follows the SolidCraft release it targets: 0.51.z 
   the design as you type.
 - A plugin can keep its own data in the design (`storage@0.1`) and ask for a form to open, filled
   in, after its run (`forms@0.1`); Edit gear is built from those two.
+- An exporter (`formats@0.2`) adds File › Export entries: SolidCraft calls its
+  `export-file(slot, options)`, the plugin reads the design with read-only commands on a copy that
+  is thrown away, and returns the file's bytes, which SolidCraft writes where the user chose. It
+  reaches no file, opens no form, and in 0.51 can't read plugin data or per-user settings.
 - A plugin holds at most 32 entries and a manifest of at most 64 KiB, and its entries are all
   commands, all importers or all exporters. SolidCraft has no dependencies between plugins: one
   plugin can run another only with the user's `plugin` permission and that plugin's exact

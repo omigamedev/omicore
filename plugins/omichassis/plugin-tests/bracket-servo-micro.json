@@ -1,0 +1,25 @@
+{
+  "entry": "bracket",
+  "description": "A micro servo's mount on pilot holes",
+  "params": {
+    "kind": "servo",
+    "servo": "micro",
+    "fixing": "pilot"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Servo mount micro"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 13409.43
+      }
+    },
+    "tolerance": 0.001
+  }
+}
