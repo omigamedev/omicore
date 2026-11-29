@@ -263,21 +263,18 @@ pub fn draft_findings(m: &Mesh, w: V3, h: f64, least: f64, warn: f64) -> Vec<Fin
     }
     let below = warn.max(least).to_radians().sin();
     let square = SQUARE.to_radians().sin();
-    let chosen: Vec<bool> = (0..m.triangles.len())
-        .map(|t| {
-            m.normal(t).is_some_and(|n| {
-                let along = if dot(m.centroid(t), w) > h { dot(n, w) } else { -dot(n, w) };
-                along >= -square && along < below
-            })
-        })
-        .collect();
+    // How far each face leans the way its half pulls: negative for one leaning the other way, though
+    // within square.
+    let along = |t: usize| m.normal(t).map(|n| if dot(m.centroid(t), w) > h { dot(n, w) } else { -dot(n, w) });
+    let chosen: Vec<bool> = (0..m.triangles.len()).map(|t| along(t).is_some_and(|a| a >= -square && a < below)).collect();
     let mut out = Vec::new();
     for region in m.regions(&chosen) {
         let (area, at, bbox) = region_measure(m, &region);
         if area < 1.0 {
             continue;
         }
-        let least_found = region.iter().filter_map(|&t| m.normal(t)).map(|n| dot(n, w).abs().clamp(0.0, 1.0).asin().to_degrees()).fold(f64::MAX, f64::min);
+        // Signed: a face 0.9° the wrong way has −0.9° of draft, not 0.9°.
+        let least_found = region.iter().filter_map(|&t| along(t)).map(|a| a.clamp(-1.0, 1.0).asin().to_degrees()).fold(f64::MAX, f64::min);
         let severity = if least_found < least { Severity::Error } else { Severity::Warning };
         out.push(Finding {
             severity,
@@ -784,6 +781,35 @@ mod tests {
         for up in [UP, [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]] {
             assert_eq!(overhang(&m, up, 45.0, 10.0).0, 0.0, "{up:?}");
         }
+    }
+
+    /// A block from `lo` to `hi` whose top is grown by `grow` all round: its walls lean out as they
+    /// rise (in as they rise for a negative `grow`).
+    fn frustum(lo: V3, hi: V3, grow: f64) -> Mesh {
+        let mut m = cube(lo, hi);
+        for p in m.positions.iter_mut().filter(|p| p[2] == hi[2]) {
+            p[0] += if p[0] == hi[0] { grow } else { -grow };
+            p[1] += if p[1] == hi[1] { grow } else { -grow };
+        }
+        m
+    }
+
+    #[test]
+    fn a_face_leaning_the_wrong_way_has_negative_draft() {
+        // A block 10 tall whose walls lean out 0.9° as they rise, parted under it: every wall is in
+        // the top half, which pulls up, and leans 0.9° the wrong way, inside square, so no undercut.
+        let lean = 10.0 * 0.9f64.to_radians().tan();
+        let m = frustum([0.0, 0.0, 0.0], [20.0, 20.0, 10.0], lean);
+        let d = draft_findings(&m, UP, -1.0, 0.5, 3.0);
+        assert_eq!(d.len(), 1);
+        assert!(d[0].value.ends_with("at -0.9° of draft"), "{}", d[0].value);
+        assert_eq!(d[0].severity, Severity::Error, "less than the 0.5° asked for");
+        // Leaning in as they rise, the walls have 0.9° of draft: enough for 0.5°, short of 3°.
+        let m = frustum([0.0, 0.0, 0.0], [20.0, 20.0, 10.0], -lean);
+        let d = draft_findings(&m, UP, -1.0, 0.5, 3.0);
+        assert_eq!(d.len(), 1);
+        assert!(d[0].value.ends_with("at 0.9° of draft"), "{}", d[0].value);
+        assert_eq!(d[0].severity, Severity::Warning);
     }
 
     #[test]
