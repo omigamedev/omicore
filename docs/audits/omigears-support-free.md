@@ -19,7 +19,7 @@ repository, on branch `omigears-audit` (from `batch-2`).
   under two layers, gaps under 0.3 mm (0.4 mm one above the other), islands, holes lying flat that
   are not teardrops, downward fillets, and material starting in mid-air.
 - **Before**, three kinds of part needed support or would not print:
-  1. **every worm**, standing on an end: its thread's lower flanks face down at 70–71.5° from
+  1. **every worm**, standing on an end: its thread's lower flanks face down at 69.7–71.5° from
      vertical (1765 mm² on the default worm), and where the thread runs out at each end it leaves
      a sliver 0.03–0.09 mm thick;
   2. **every cone gear with fewer teeth than its mate** (a bevel pinion, the hypoid pinion),
@@ -27,12 +27,13 @@ repository, on branch `omigears-audit` (from `batch-2`).
   3. **GT2 2 mm and MXL pulleys**: their teeth (the lands between the belt's grooves) are 0.4 mm
      and 0.29 mm wide, under one printed line.
 
-  The audit also ran into two OmiGears bugs that are not print problems: a ratchet with fine teeth
-  failed outright (its pawl's outline crossed itself), and every printed bevel and hypoid gear
+  The audit also ran into two OmiGears bugs that are not print problems: a ratchet with many small
+  teeth failed outright (its pawl's outline crossed itself), and every printed bevel and hypoid gear
   without a bore had a 0.35 mm hole along its axis.
 - **After**, every case prints without support. The errors left are the fine pulleys' thin teeth,
-  which the belt sets (the reply now warns), and one false positive of the print check. The
-  machined worm (Made by: Machining) stays one piece on an end, as it is not printed.
+  which the belt sets, and the thin tip of a pawl in many small teeth (the replies now warn of
+  both), and one false positive of the print check. The machined worm (Made by: Machining) stays
+  one piece on an end, as it is not printed.
 
 `python tools/print_audit.py` repeats the audit (see [Repeating it](#repeating-it)).
 
@@ -57,7 +58,7 @@ repository, on branch `omigears-audit` (from `batch-2`).
 | Cycloidal reducer | 3: defaults, a bore and a D output, 16 pins with a hex output | Nothing | — | — |
 | Timing pulley | 11: GT2 2 mm with both flanges, the lower one with a hub, none at 40 teeth, on XZ with a hub; GT2 3 mm with a hub; HTD 3M and 5M; T2.5, T5, XL; MXL at 12 teeth | GT2 2 mm: walls 0.4 mm (errors) between the grooves; MXL: 0.29 mm (error); GT2 3 mm 0.73 and HTD 3M 0.6 (warnings). The sloped upper flange prints | The reply warns when the teeth are thinner than two lines ([fix 4](#fixes)) | The thin teeth: the belt's grooves set them, and a printed groove needs its room. A finer nozzle prints them solid |
 | Chain sprocket | 4: defaults, a bicycle chainring with a hub, 04B at 9 teeth, 06B at 6 | Nothing | — | — |
-| Ratchet and pawl | 4: defaults, clockwise with a hub, 39 teeth printed, 80 machined | 200 teeth round 120 mm: the run failed, before the check | A pawl that has no room in the teeth is refused before anything is built ([fix 5](#fixes)) | — |
+| Ratchet and pawl | 4: defaults, clockwise with a hub, 28 and 35 teeth | 200 teeth round 120 mm, and 45 round 50: the run failed, before the check. Once that was refused, 39 teeth round 50 mm left the pawl's tip 0.15 mm thick at its heel (error) | A pawl whose arm would cross itself is refused before anything is built, and a printed one says when its tip is thinner than two lines ([fix 5](#fixes)) | The thin tip of a pawl in many small teeth (under one line from 29 teeth round 50 mm): the teeth set it; the reply warns |
 | Geneva drive | 5: defaults, 3, 12 and 4 slots, bored, on YZ | Nothing | — | — |
 
 ## Tooth flanks
@@ -117,8 +118,9 @@ changes rewritten (`plugins/omigears/tools/make_plugin_tests.py`).
    inside the root out past the tips, so the thread runs out to a firm edge instead of a sliver
    thinner than a layer. A bore that fits the core round but not as a teardrop is refused for a
    printed worm. A printed worm's reply notes a small module and narrow thread tips, as a gear's
-   does. A machined worm stays one piece, standing on an end. Edits keep working in place: the
-   two halves are made of the same kinds of steps whatever the inputs.
+   does. A machined worm stays one piece, standing on an end. Edit gear changes a printed worm in
+   place, both halves (checked against the fake host: a new module); an edit that adds or loses
+   its pins, or changes how it is made, rebuilds it.
 4. **A printed pulley says when its teeth are thinner than two printed lines**
    (`omicore::mech::Pulley::tooth_width`, a land measured a quarter of the grooves' depth under
    the outside). GT2 2 mm and MXL pulleys have them under one line; GT2 3 mm and HTD 3M under two.
@@ -127,7 +129,11 @@ changes rewritten (`plugins/omigears/tools/make_plugin_tests.py`).
    tip's corner past where its sides end, and an arm long enough to clear many small teeth crosses
    itself at the tip; SolidCraft made either into a body it could not lay on a print face, and the
    run failed (a printed ratchet of 45 teeth round 50 mm, a machined one of 200 round 120). Round
-   50 mm, a printed pawl now fits up to 39 teeth, a machined one up to 80.
+   50 mm, a printed pawl now fits up to 39 teeth, a machined one up to 80. Short of crossing, such
+   an arm leaves the tip nearly along the back of the tooth behind, and the tip's heel a finger
+   between the two: `Pawl::neck` gives its thickness (1.7 mm on the default, 16 teeth round
+   50 mm; under two printed lines from 22 teeth, under one from 29), the reply gives it as the
+   pawl's `tip_mm`, and a printed ratchet warns under two lines, as a pulley does.
 
 ## The print check's false positives, for OmiPrint
 
@@ -155,7 +161,7 @@ None of these changed OmiGears.
    it does `body.print_face` with no face at its point), so `read_mesh`'s coarser retries never
    run. It could ask for a coarser tolerance from the body's size and face count first.
 4. **Thin teeth it misses** (false negatives, not false positives): a 64P spur of 40 teeth
-   (`Spur gear z40 64P`), its teeth 0.62 mm thick at the pitch circle and 0.2 mm at the tips,
+   (`Spur gear z40 64P`), its teeth about 0.5 mm thick at the pitch circle and 0.2 mm at the tips,
    shows no thin wall at all, and the module 0.5 spur's thinnest is 0.77 mm, its tips 0.26 mm
    wide. The walls pass casts from at most the 6000 largest triangles, each from its middle only,
    which on a tooth's flank lies well below the tip.
@@ -164,6 +170,10 @@ None of these changed OmiGears.
 
 - **Fine pulleys' teeth** (GT2 2 mm, MXL; GT2 3 mm and HTD 3M as warnings): set by the belt, and
   thinned by the room a printed groove needs. The reply says so; a 0.25 mm nozzle prints them.
+- **A pawl's thin tip in many small teeth** (under one line from 29 teeth round 50 mm, under two
+  from 22): its heel follows the back of the tooth behind, and the arm that clears the teeth runs
+  along it. The reply says so; fewer, higher teeth or a larger wheel thicken it. The finger is the
+  ramp that lifts the pawl, not the face that holds the load.
 - **Short worms** (under four times the thread's depth, about 3 leads) keep flat ends, so their
   thread's run-out slivers stay; **worms with little core** (module 1 and under, at q = 10) have no
   room for pins and are glued along a rod through the bore, or by eye.
@@ -174,6 +184,11 @@ None of these changed OmiGears.
   to the gearbox work.
 - **The worm wheel's throat and crowned spurs**, which the issue asked to check: the wheel has no
   throat (it is a helical gear), and the most a crowned spur's flanks lean is under 5°.
+- **For omicore:** SolidCraft 0.51.2 ends a plugin's run when `body.print_face` finds no face at its
+  point (an invalid-parameters error), so `Run::print_face`'s path that warns and makes the part
+  all the same never runs for it: the ratchets above failed rather than warned. A print face's
+  point off its part fails the whole run, so the unit tests that check each point against what the
+  part drew are what keeps that from happening.
 
 ## Repeating it
 
