@@ -65,10 +65,10 @@ the laser's power, and one you set stays as you set it.
 | Laser | blue diode, 450 nm | diode · CO2 · fibre |
 | Optical power | 10 W | 1–200 W; 5–40 for a diode module |
 | Material | birch plywood | the table below |
-| Thickness | 3 mm (the material's usual) | measure your sheet: 3 mm plywood is 2.8 to 3.2 |
-| Kerf | 0.10 mm (0.20 on CO2) | the kerf comb measures yours |
+| Thickness | 3 mm (the material's usual) | 0.05–20: measure your sheet, 3 mm plywood is 2.8 to 3.2 |
+| Kerf | 0.10 mm (0.20 on CO2) | 0.01–1: the kerf comb measures yours |
 | Kerf made up | in the parts' outlines | outlines · LightBurn's layer |
-| Power, speed and passes | the material table's | power in %, speed in mm/s |
+| Power, speed and passes | the material table's | power 1–100 %, speed 0.1–2000 mm/s, passes 1–50 |
 | LightBurn layers | C02 cut · C01 score · C00 engrave · T1 notes | any of C00–C29, T1, T2 |
 
 ### Kerf

@@ -220,6 +220,32 @@ fn the_forms_open_with_the_designs_profile() {
 }
 
 #[test]
+fn what_the_laser_form_saves_the_profile_reads() {
+    // Under the reader's floors, a number the form took was saved, and every laser part then
+    // refused the design's profile: the form refuses it, naming its field, and saves nothing.
+    for (field, v) in [("kerf", 0.005), ("sheet", 0.03), ("cut_power", 0.5), ("score_speed", 0.05), ("interval", 0.005)] {
+        let mut h = Fake::default();
+        assert_eq!(refused_in(&mut h, "laser", json!({ field: v })), field);
+        assert!(h.param("laser_kerf").is_none(), "{field} = {v}: the profile was saved");
+    }
+    // Every number the profile's fields take, from the least to the most: what is saved reads back.
+    let e = entries::find("laser").unwrap();
+    for field in e.fields.iter().filter(|f| f.when.as_ref().is_some_and(|_| f.key != "play")) {
+        let values: Vec<f64> = match field.ty {
+            schema::Ty::Num { min, max, .. } => [0.0, 0.001, 0.005, 0.009, 0.01, 0.03, 0.05, 0.09, 0.1, 0.5, 0.99, 1.0, 1.5, 50.0, 200.0, 2000.0].into_iter().filter(|v| (min..=max).contains(v)).collect(),
+            schema::Ty::Int { min, max, .. } => vec![f64::from(min), f64::from(max)],
+            _ => continue,
+        };
+        for v in values {
+            let mut h = Fake::default();
+            if run(&mut h, "laser", json!({ field.key: v })).is_ok() {
+                omicore::laser::read(&mut h).unwrap_or_else(|e| panic!("{} = {v} was saved, and then: {e:?}", field.key));
+            }
+        }
+    }
+}
+
+#[test]
 fn the_test_pieces_cut_and_score_their_own_numbers() {
     let (h, out) = built("laser", json!({"mode": "pieces"}));
     assert_eq!(texts(&out["pieces"]), ["Kerf comb", "Fit ladder slots", "Fit ladder tabs", "Hole gauge", "Finger joint A", "Finger joint B", "Engrave grid"]);

@@ -91,25 +91,25 @@ pub fn entry() -> Entry {
     let setting = |key: &'static str, title: &'static str, max: f64, help: &'static str| num(key, title, 0.0, 0.0, max).help(help);
     let profile_fields: Vec<Field> = vec![
         choice("machine", "Laser", "diode", &MACHINES).help("The kind of laser. The defaults are a blue diode's; a CO2 laser's kerf starts at 0.2 mm").section("Laser"),
-        num("watts", "Optical power (W)", 10.0, 1.0, 200.0)
+        num("watts", "Optical power (W)", 10.0, lp::WATTS[0], lp::WATTS[1])
             .help("The laser's optical (output) power in W, not what it draws: 5 to 40 for a diode module. The material table is xTool's at 10 W; cutting speeds scale with the power, engraving powers against it"),
         choice("material", "Material", "plywood", &materials).help("The sheet the parts are cut from: it sets the usual thickness and the power and speed of each role. Never PVC, vinyl, ABS, polycarbonate (Lexan) or the other blocked sheets").section("Sheet").link(readme::MATERIALS),
-        num("sheet", "Thickness (mm, 0 = the material's usual)", 0.0, 0.0, 20.0)
-            .help("The sheet's thickness, in mm: measure it with calipers, since 3 mm plywood is 2.8 to 3.2. Every joint is drawn for it. 0 takes the material's usual: 3 for plywood, MDF, acrylic, felt and cork"),
-        num("kerf", "Kerf (mm, 0 = the laser's usual)", 0.0, 0.0, 1.0)
-            .help("The width the beam burns away, in mm: the kerf comb measures it. 0 takes the laser's usual: 0.10 on a diode, 0.20 on a CO2 laser. Half of it is made up on each side of every cut")
+        num("sheet", "Thickness (mm, 0 = the material's usual)", 0.0, 0.0, lp::SHEET[1])
+            .help("The sheet's thickness, in mm, from 0.05: measure it with calipers, since 3 mm plywood is 2.8 to 3.2. Every joint is drawn for it. 0 takes the material's usual: 3 for plywood, MDF, acrylic, felt and cork"),
+        num("kerf", "Kerf (mm, 0 = the laser's usual)", 0.0, 0.0, lp::KERF[1])
+            .help("The width the beam burns away, in mm, from 0.01: the kerf comb measures it. 0 takes the laser's usual: 0.10 on a diode, 0.20 on a CO2 laser. Half of it is made up on each side of every cut")
             .link(readme::KERF),
         choice("kerf_in", "Kerf made up", "geometry", &KERF_IN).help("Where the kerf is made up: in the parts' outlines, which suits every laser program, or by LightBurn's kerf offset on the cut layer. Never both").link(readme::KERF),
-        setting("cut_power", "Cutting power (%, 0 = the table's)", 100.0, "The cutting layer's power, in %. 0 takes the material table's for your laser's power")
+        setting("cut_power", "Cutting power (%, 0 = the table's)", lp::POWER[1], "The cutting layer's power, in %, from 1. 0 takes the material table's for your laser's power")
             .section("Power and speed")
             .link(readme::SETTINGS),
-        setting("cut_speed", "Cutting speed (mm/s, 0 = the table's)", 2000.0, "How fast the head moves while cutting, in mm/s (LightBurn's own unit in its files; × 60 for mm/min). 3 mm/s for 3 mm plywood at 10 W"),
-        int("cut_passes", "Cutting passes (0 = the table's)", 0, 0, 50).help("How many times each cut is run: two at 10 W in 3 mm plywood. More, faster passes char less and keep the kerf narrower"),
-        setting("score_power", "Scoring power (%, 0 = the table's)", 100.0, "The power of the lines marked but not cut (labels, scales), in %"),
-        setting("score_speed", "Scoring speed (mm/s, 0 = the table's)", 2000.0, "How fast score lines are run, in mm/s"),
-        setting("engrave_power", "Engraving power (%, 0 = the table's)", 100.0, "The power of the regions filled, in %: the engraving grid finds the one that looks right"),
-        setting("engrave_speed", "Engraving speed (mm/s, 0 = the table's)", 2000.0, "How fast the head sweeps while filling, in mm/s"),
-        num("interval", "Engraving line interval (mm, 0 = 0.1)", 0.0, 0.0, 1.0).help("How far apart a fill's lines are, in mm: 0.1 suits a diode's spot. 0 takes 0.1"),
+        setting("cut_speed", "Cutting speed (mm/s, 0 = the table's)", lp::SPEED[1], "How fast the head moves while cutting, in mm/s, from 0.1 (LightBurn's own unit in its files; × 60 for mm/min). 3 mm/s for 3 mm plywood at 10 W"),
+        int("cut_passes", "Cutting passes (0 = the table's)", 0, 0, lp::PASSES[1] as u32).help("How many times each cut is run: two at 10 W in 3 mm plywood. More, faster passes char less and keep the kerf narrower"),
+        setting("score_power", "Scoring power (%, 0 = the table's)", lp::POWER[1], "The power of the lines marked but not cut (labels, scales), in %, from 1"),
+        setting("score_speed", "Scoring speed (mm/s, 0 = the table's)", lp::SPEED[1], "How fast score lines are run, in mm/s, from 0.1"),
+        setting("engrave_power", "Engraving power (%, 0 = the table's)", lp::POWER[1], "The power of the regions filled, in %, from 1: the engraving grid finds the one that looks right"),
+        setting("engrave_speed", "Engraving speed (mm/s, 0 = the table's)", lp::SPEED[1], "How fast the head sweeps while filling, in mm/s, from 0.1"),
+        num("interval", "Engraving line interval (mm, 0 = 0.1)", 0.0, 0.0, lp::INTERVAL[1]).help("How far apart a fill's lines are, in mm, from 0.01: 0.1 suits a diode's spot. 0 takes 0.1"),
         choice("layer_cut", "Cut layer", "C02", &LAYERS).help("The LightBurn layer OmiLaser Export puts cuts on: C02 red by default, as the plan and K40 Whisperer read red").section("LightBurn layers").link(readme::LAYERS),
         choice("layer_score", "Score layer", "C01", &LAYERS).help("The LightBurn layer score lines go on: C01 blue by default (K40 Whisperer's vector engrave)"),
         choice("layer_engrave", "Engrave layer", "C00", &LAYERS).help("The LightBurn layer filled regions go on: C00 black by default (K40 Whisperer's raster)"),
@@ -184,7 +184,29 @@ fn wanted(p: &Params, current: &Profile) -> Profile {
     out
 }
 
+/// The profile's numbers the form gives, each with the range the profile is read in.
+const NUMBERS: [(&str, [f64; 2]); 9] = [
+    ("sheet", lp::SHEET),
+    ("kerf", lp::KERF),
+    ("cut_power", lp::POWER),
+    ("cut_speed", lp::SPEED),
+    ("score_power", lp::POWER),
+    ("score_speed", lp::SPEED),
+    ("engrave_power", lp::POWER),
+    ("engrave_speed", lp::SPEED),
+    ("interval", lp::INTERVAL),
+];
+
 fn save(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
+    // A number is 0, for the table's, or one the profile is read with: one under the reader's floor
+    // is refused here, naming its field, where saved it would have every laser part refuse the
+    // design's profile until it was saved again.
+    for (key, [lo, hi]) in NUMBERS {
+        let v = p.num(key);
+        if p.given(key) && v != 0.0 && !(lo - 1e-12..=hi + 1e-12).contains(&v) {
+            return Err(Failure::Input(key, format!("is {v}; it must be 0, which takes the usual, or from {lo} to {hi}")));
+        }
+    }
     let listed = host.run("parameters.list", json!({"filter": "user"}))?;
     let (current, bad) = lp::parse(&listed);
     let new = wanted(p, &current);

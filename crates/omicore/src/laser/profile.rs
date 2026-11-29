@@ -348,6 +348,16 @@ impl Profile {
     }
 }
 
+/// The range each number of the profile is read in, from its floor to its ceiling: [`parse`] takes
+/// one outside it for bad. The laser form takes the same, its 0 standing for the table's.
+pub const WATTS: [f64; 2] = [1.0, 200.0];
+pub const KERF: [f64; 2] = [0.01, 1.0];
+pub const SHEET: [f64; 2] = [0.05, 20.0];
+pub const INTERVAL: [f64; 2] = [0.01, 1.0];
+pub const POWER: [f64; 2] = [1.0, 100.0];
+pub const SPEED: [f64; 2] = [0.1, 2000.0];
+pub const PASSES: [f64; 2] = [1.0, 50.0];
+
 /// A parameter's text, as SolidCraft gives a text parameter: unquoted, or its expression quoted.
 fn text_of(p: &Value) -> String {
     let t = p.get("text").or_else(|| p.get("expression")).and_then(Value::as_str).unwrap_or("");
@@ -383,7 +393,7 @@ pub fn parse(reply: &Value) -> (Profile, Vec<(&'static str, String)>) {
             (None, None) => bad.push(("laser_material", format!("is `{t}`; it must be one of: {}", MATERIALS.iter().map(|m| m.key).collect::<Vec<_>>().join(", ")))),
         }
     }
-    let mut number = |name: &'static str, lo: f64, hi: f64| -> Option<f64> {
+    let mut number = |name: &'static str, [lo, hi]: [f64; 2]| -> Option<f64> {
         let p = find(name)?;
         found.push(name.into());
         match p.get("value").and_then(Value::as_f64) {
@@ -401,15 +411,15 @@ pub fn parse(reply: &Value) -> (Profile, Vec<(&'static str, String)>) {
             }
         }
     };
-    let watts = number("laser_watts", 1.0, 200.0).unwrap_or(REFERENCE_WATTS);
+    let watts = number("laser_watts", WATTS).unwrap_or(REFERENCE_WATTS);
     let mut prof = Profile::for_material(row, machine, watts);
-    if let Some(k) = number("laser_kerf", 0.01, 1.0) {
+    if let Some(k) = number("laser_kerf", KERF) {
         prof.kerf = k;
     }
-    if let Some(s) = number("laser_sheet", 0.05, 20.0) {
+    if let Some(s) = number("laser_sheet", SHEET) {
         prof.sheet = s;
     }
-    if let Some(i) = number("laser_engrave_interval", 0.01, 1.0) {
+    if let Some(i) = number("laser_engrave_interval", INTERVAL) {
         prof.interval = i;
     }
     for (role, setting) in [("cut", &mut prof.cut), ("score", &mut prof.score), ("engrave", &mut prof.engrave)] {
@@ -418,13 +428,13 @@ pub fn parse(reply: &Value) -> (Profile, Vec<(&'static str, String)>) {
             "score" => ("laser_score_power", "laser_score_speed", "laser_score_passes"),
             _ => ("laser_engrave_power", "laser_engrave_speed", "laser_engrave_passes"),
         };
-        if let Some(v) = number(pn, 1.0, 100.0) {
+        if let Some(v) = number(pn, POWER) {
             setting.power = v;
         }
-        if let Some(v) = number(sn, 0.1, 2000.0) {
+        if let Some(v) = number(sn, SPEED) {
             setting.speed = v;
         }
-        if let Some(v) = number(nn, 1.0, 50.0) {
+        if let Some(v) = number(nn, PASSES) {
             setting.passes = v.round() as u32;
         }
     }
