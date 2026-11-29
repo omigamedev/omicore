@@ -183,7 +183,20 @@ def frame():
     return dw
 
 
-ICONS = {"balljoint": balljoint, "arm": arm, "knuckle": knuckle, "shock": shock, "steering": steering, "block": block, "bracket": bracket, "corners": corners, "frame": frame}
+def edit():
+    """Edit part: a suspension arm already made, all of it in grey, and SolidCraft's edit pencil
+    over it, as OmiGears' Edit gear draws its gear."""
+    dw = kit.Drawing("Edit part")
+    kit.cylinder(dw, "x", (-1.25, -1.05, 0.3), 0.3, 0, 2.5, PASSIVE)
+    plate = [(-1.1, -0.85), (1.1, -0.85), (0.4, 1.05), (-0.4, 1.05)]
+    kit.prism(dw, [(0, plate), (0.26, plate)], PASSIVE, bore=(0.2, (0.0, 0.0)))
+    kit.cylinder(dw, "z", (0, 1.15, 0), 0.5, 0, 0.46, PASSIVE)
+    sphere(dw, (0, 1.15, 0.62), 0.36, PASSIVE)
+    kit.pencil(dw, (-0.15, 0.95), 1.95, 0.5, 45)
+    return dw
+
+
+ICONS = {"balljoint": balljoint, "arm": arm, "knuckle": knuckle, "shock": shock, "steering": steering, "block": block, "bracket": bracket, "corners": corners, "frame": frame, "edit": edit}
 
 
 def main() -> None:
