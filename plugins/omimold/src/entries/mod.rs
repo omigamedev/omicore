@@ -148,9 +148,9 @@ pub(crate) fn picked_face(p: &Params, key: &'static str) -> Result<Option<FacePi
     Ok(Some(FacePick { body: body.to_owned(), index: first.get("index").and_then(Value::as_u64), point }))
 }
 
-/// A picked face's direction from `model.faces`: a flat face's normal, a round face's axis; and a
-/// point on it. Refused for any other face.
-pub(crate) fn face_direction(host: &mut dyn Host, key: &'static str, face: &FacePick) -> Result<(V3, V3), Failure> {
+/// A picked face's direction from `model.faces`: a flat face's normal, a round face's axis (unless
+/// `flat` asks for a flat face); and a point on it. Refused for any other face.
+pub(crate) fn face_direction(host: &mut dyn Host, key: &'static str, face: &FacePick, flat: bool) -> Result<(V3, V3), Failure> {
     let reply = host.run("model.faces", json!({"body": face.body}))?;
     let faces = reply.get("faces").and_then(Value::as_array).cloned().unwrap_or_default();
     let as_v3 = |v: &Value| -> Option<V3> {
@@ -173,6 +173,9 @@ pub(crate) fn face_direction(host: &mut dyn Host, key: &'static str, face: &Face
     let point = face.point.or_else(|| found.get("point").and_then(as_v3)).unwrap_or([0.0; 3]);
     if let Some(n) = found.get("plane_normal").and_then(as_v3).and_then(unit) {
         return Ok((n, point));
+    }
+    if flat {
+        return Err(Failure::Input(key, "is not flat: the halves meet in a plane, so pick a flat face of the part".into()));
     }
     if let Some(axis) = found.get("cylinder").and_then(|c| c.get("axis")).and_then(as_v3).and_then(unit) {
         return Ok((axis, point));
@@ -283,7 +286,7 @@ pub(crate) fn opening(host: &mut dyn Host, p: &Params, m: &Mesh, inset: f64) -> 
     // A picked parting face sets the pull, unless the pull is given.
     let parting_face = if p.choice("parting") == "face" {
         let f = picked_face(p, "parting_face")?.ok_or_else(|| Failure::Input("parting_face", "pick the flat face the mould parts at".into()))?;
-        Some(face_direction(host, "parting_face", &f)?)
+        Some(face_direction(host, "parting_face", &f, true)?)
     } else {
         None
     };
@@ -291,7 +294,7 @@ pub(crate) fn opening(host: &mut dyn Host, p: &Params, m: &Mesh, inset: f64) -> 
     let (w, pull): (V3, &'static str) = match p.choice("pull") {
         "face" => {
             let f = picked_face(p, "pull_face")?.ok_or_else(|| Failure::Input("pull_face", "pick the face the mould pulls along".into()))?;
-            (face_direction(host, "pull_face", &f)?.0, "along the picked face")
+            (face_direction(host, "pull_face", &f, false)?.0, "along the picked face")
         }
         "auto" if parting_face.is_some() => (parting_face.unwrap().0, "square to the parting face"),
         "auto" => {

@@ -20,7 +20,7 @@ pub mod materials;
 use omicore::manifest;
 
 /// The host commands the plugin may call: the manifest's `runtime.commands`.
-pub const COMMANDS: [&str; 26] = [
+pub const COMMANDS: [&str; 22] = [
     "body.print_face",
     "body.print_faces",
     "browser.visibility",
@@ -29,16 +29,13 @@ pub const COMMANDS: [&str; 26] = [
     "component.list",
     "document.inspect",
     "inspect.classify_points",
-    "inspect.draft",
     "inspect.measure",
     "model.faces",
     "model.mesh",
-    "occurrence.move",
     "parameters.list",
     "plugin.preview",
     "solid.combine",
     "solid.cone",
-    "solid.cylinder",
     "solid.extrude",
     "solid.finger_joint",
     "solid.move",
@@ -46,7 +43,6 @@ pub const COMMANDS: [&str; 26] = [
     "solid.scale",
     "solid.sphere",
     "timeline.add",
-    "view.fit",
 ];
 
 pub const DESCRIPTION: &str = "Molds for casting resin and rubber: two-part printed molds round any body, with keys, sprue, vents and clamp screws; silicone mold boxes round a printed master; ring molds for tires; and a mold check.";
