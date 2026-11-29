@@ -1,0 +1,11 @@
+{
+  "entry": "shaft",
+  "description": "A cross hole 0.2 mm from the end would cut through it: refused",
+  "params": {
+    "end_a": "cross_hole",
+    "inset": 0.2
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

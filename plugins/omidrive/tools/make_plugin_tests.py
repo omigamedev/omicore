@@ -42,6 +42,7 @@ cases = [
     ("shaft-steel", "shaft", "A bought 5 mm steel rod with an E-clip groove: a reference body, its cut length in the reply", {"material": "steel", "profile": "round", "size": 5, "end_a": "groove"}, None, None, None),
     ("shaft-scale-24", "shaft", "From the scale in a 1/24 design: a 3 mm hex 25 long", {}, "scale-24.sc", {"length_mm": 25.0}, None),
     ("shaft-refused", "shaft", "A round slip shaft would turn in its tube: refused", {"kind": "telescoping", "profile": "round"}, None, None, "invalid_input"),
+    ("shaft-inset-refused", "shaft", "A cross hole 0.2 mm from the end would cut through it: refused", {"end_a": "cross_hole", "inset": 0.2}, None, None, "invalid_input"),
     ("ujoint", "ujoint", "Defaults: a single joint for 6 mm hex shafts, printed in place lying on its side, set screws", {}, None, faces("U-joint yoke A 13", "U-joint cross 13", "U-joint yoke B 13"), None, True),
     ("ujoint-bent", "ujoint", "A single joint bent 30 degrees, its output on a revolute closing the loop", {"angle": 30}, None, None, None),
     ("ujoint-double", "ujoint", "A double joint bent 40 degrees, 20 at each cross, its centre yoke in phase", {"kind": "double", "angle": 40}, None, faces("U-joint yoke A 13", "U-joint cross 1 13", "U-joint centre yoke 13", "U-joint cross 2 13", "U-joint yoke B 13"), None),

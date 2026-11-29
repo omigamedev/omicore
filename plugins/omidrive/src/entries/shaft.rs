@@ -374,6 +374,15 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         };
         e.inset = if p.num("inset") > 0.0 { p.num("inset") } else { round(auto) };
         if matches!(e.kind, End::CrossHole | End::Groove) {
+            // From the end: a wall of two printed lines round a cross hole, DIN 6799's shoulder n
+            // before a groove.
+            let (least, what) = match (e.kind, clip) {
+                (End::Groove, Some(c)) => (c.margin + c.width / 2.0, format!("DIN 6799 keeps the E-clip's {} mm groove {} from the end", short(c.width), short(c.margin))),
+                _ => (pin_hole / 2.0 + ctx.printer.min_wall(), format!("its {} mm hole needs a {:.2} mm wall to the end", short(pin_hole), ctx.printer.min_wall())),
+            };
+            if e.inset < least - 1e-9 {
+                return Err(Failure::Input("inset", format!("is {} mm at the {} end; {what}, its middle {least:.2} in at least", e.inset, if k == 0 { "start" } else { "far" })));
+            }
             let need = e.inset + pin_hole.max(clip.map_or(0.0, |c| c.width)) / 2.0 + 0.5;
             if need > e.room + 1e-9 {
                 let field = if p.num("inset") > 0.0 { "inset" } else { "length" };
@@ -804,6 +813,35 @@ fn build_tube(run: &mut Run, plan: &Plan, t: &Tele, ctx: &Ctx, name: &str) -> Re
 mod tests {
     use super::*;
     use crate::tests::{build, Fake};
+
+    fn plan_of(v: Value) -> Result<Plan, Failure> {
+        let e = entry();
+        let p = Params::check(&e, &v).unwrap();
+        plan(&p, &Ctx::defaults())
+    }
+
+    #[test]
+    fn a_cross_hole_or_a_groove_keeps_its_shoulder_to_the_end() {
+        let field = |v: Value| match plan_of(v.clone()) {
+            Err(Failure::Input(f, _)) => f,
+            other => panic!("{v}: {other:?}"),
+        };
+        // A cross hole keeps two printed lines of wall to the end it is near: a 2 mm pin's hole,
+        // drawn 2.15, 1.915 from it at least.
+        let auto = plan_of(json!({"end_a": "cross_hole", "pin": 2})).unwrap();
+        let least = auto.pin_hole / 2.0 + Ctx::defaults().printer.min_wall();
+        assert!(auto.ends[0].inset >= least);
+        assert_eq!(field(json!({"end_a": "cross_hole", "pin": 2, "inset": 0.2})), "inset");
+        assert_eq!(field(json!({"end_b": "cross_hole", "pin": 2, "inset": least - 0.01})), "inset");
+        assert!(plan_of(json!({"end_b": "cross_hole", "pin": 2, "inset": least + 0.01})).is_ok());
+        // An E-clip's groove keeps DIN 6799's shoulder n to the end: on 5 mm, n 1.2 before a groove
+        // 0.74 wide, its middle 1.57 from the end.
+        let steel = |inset: f64| json!({"material": "steel", "profile": "round", "size": 5, "end_a": "groove", "inset": inset});
+        assert_eq!(plan_of(steel(0.0)).unwrap().ends[0].inset, 1.57);
+        assert_eq!(field(steel(0.5)), "inset");
+        assert_eq!(field(steel(1.56)), "inset");
+        assert!(plan_of(steel(1.6)).is_ok());
+    }
 
     #[test]
     fn a_slip_shaft_lies_inside_its_tubes_bore_as_it_is_placed() {
