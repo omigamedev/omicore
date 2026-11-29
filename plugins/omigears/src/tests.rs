@@ -402,6 +402,42 @@ fn a_preview_builds_the_slow_gears_lighter_and_marks_no_print_faces() {
 }
 
 #[test]
+fn teeth_can_be_sized_by_a_diametral_pitch_or_tamiyas_module() {
+    let mut h = Fake::default();
+    let out = build(&mut h, "spur", json!({"tooth_size": "48p", "teeth": 24, "mate_teeth": 72, "module": 3})).unwrap();
+    // 48 teeth per inch of pitch diameter: 24 teeth are half an inch across; the module typed is
+    // not the size.
+    assert!((out["pitch_diameter_mm"].as_f64().unwrap() - 12.7).abs() < 1e-9, "{}", out["pitch_diameter_mm"]);
+    assert!((out["module_mm"].as_f64().unwrap() - 25.4 / 48.0).abs() < 1e-12);
+    assert_eq!((out["diametral_pitch"].clone(), out["components"].clone()), (json!(48), json!(["Spur gear z24 48P", "Spur gear z72 48P"])));
+    assert!((out["centre_distance_mm"].as_f64().unwrap() - 25.4).abs() < 1e-9, "two inches of pitch diameter, an inch apart");
+    // Tamiya's module 0.6.
+    let mut h = Fake::default();
+    let out = build(&mut h, "spur", json!({"tooth_size": "tamiya", "teeth": 20})).unwrap();
+    assert_eq!((out["module_mm"].clone(), out["components"].clone()), (json!(0.6), json!(["Spur gear z20 m0.6"])));
+    assert!(out.get("diametral_pitch").is_none());
+    // Every entry that takes it, and each size (a gear train on shafts that fit its fine teeth).
+    for entry in entries::all().iter().filter(|e| e.field("tooth_size").is_some()) {
+        for (size, module) in entries::TOOTH_SIZES {
+            let mut params = json!({"tooth_size": size});
+            if entry.name == "gear-train" {
+                params["shaft"] = json!(1.5);
+            }
+            let mut h = Fake::default();
+            let out = build(&mut h, entry.name, params).unwrap_or_else(|e| panic!("{} {size}: {e:?}", entry.name));
+            assert_eq!(out["module_mm"], json!(module), "{} {size}", entry.name);
+        }
+    }
+    // A module given alone is the size, as before there was a choice.
+    let mut h = Fake::default();
+    assert_eq!(build(&mut h, "rack", json!({"module": 1.25})).unwrap()["module_mm"], json!(1.25));
+    // The worm, the wheel, the bevel and the cycloidal gears keep a module of their own.
+    for name in ["worm", "worm-wheel", "bevel", "hypoid", "cycloidal"] {
+        assert!(entries::find(name).unwrap().field("tooth_size").is_none(), "{name}");
+    }
+}
+
+#[test]
 fn a_field_sent_without_the_flag_or_choice_it_hangs_off_is_kept() {
     // SolidCraft drops a field whose condition fails, and a controlling field a script leaves out
     // matches nothing: a mate's bore, a pawl's pivot or the plates' thickness would be lost on a

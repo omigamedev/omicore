@@ -1,7 +1,7 @@
 //! Cylindrical involute gears: spur, helical and herringbone, each with an optional mating gear in
 //! mesh, and the worm wheel, which is a helical gear sized for its worm.
 
-use super::{add_hub, blame, bore_reach, deg, entry, hand_field, hand_name, hand_tag, merge, mods_fields, on_base, place_fields, print_notes, readme, refuse, round, slab, tooth_fields, warn};
+use super::{add_hub, blame, bore_reach, deg, diametral_pitch, entry, hand_field, hand_name, hand_tag, merge, module_of, mods_fields, on_base, place_fields, print_notes, readme, refuse, round, size_tag, slab, tooth_fields, warn};
 use super::{Context, FACE_WIDTH, HANDS, HERRINGBONE_HANDS, TEETH};
 use crate::bore::{bore_fields, fit_fields, hub_fields, Bore, Hub, BORE, MATE_BORE};
 use crate::gear::{Mods, SpurGear, Worm};
@@ -312,8 +312,9 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Res
         _ => Style::Helical,
     };
     let wheel_of_worm = entry == "worm-wheel";
-    let module = p.num("module");
-    let tag = format!("m{module}");
+    // A worm wheel's module is its worm's axial module; the others' may be a tooth size chosen.
+    let module = if wheel_of_worm { p.num("module") } else { module_of(p) };
+    let tag = if wheel_of_worm { format!("m{module}") } else { size_tag(p, module) };
     let fit = ctx.fit(p, module);
     let right = style == Style::Straight || p.choice("hand") == "right";
     let (gear, extra) = if wheel_of_worm {
@@ -387,6 +388,9 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Res
     run.progress(0.05, "gear");
     let first = wheel.build(&mut run, 0.0)?;
     let mut out = wheel.describe();
+    if let Some(dp) = (!wheel_of_worm).then(|| diametral_pitch(p)).flatten() {
+        out["diametral_pitch"] = json!(dp);
+    }
     let mut bodies = vec![run.body()];
     if let Some(m) = &mate {
         run.progress(0.5, "mating gear");

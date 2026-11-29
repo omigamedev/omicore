@@ -1,7 +1,7 @@
 //! A straight rack, and optionally the spur pinion that runs on it.
 
 use super::cylindrical::{mods_of, Style, Wheel};
-use super::{blame, entry, mods_fields, place_fields, readme, refuse, slab, Context, FACE_WIDTH, PRESSURE_ANGLE};
+use super::{blame, diametral_pitch, entry, module_fields, module_of, mods_fields, place_fields, readme, refuse, size_tag, slab, Context, FACE_WIDTH, PRESSURE_ANGLE};
 use crate::bore::{bore_fields, fit_fields, Bore, BORE};
 use crate::gear::{Rack, SpurGear};
 use crate::model::Place;
@@ -12,9 +12,11 @@ use std::f64::consts::PI;
 
 pub fn rack() -> Entry {
     let pinion = || When::NonZero("pinion_teeth");
-    let mut f = vec![
-        int("teeth", "Rack teeth", 20, 1, 500).help("How many teeth the rack has: it is π × module × teeth long. 10 to 50 is usual"),
+    let mut f = vec![int("teeth", "Rack teeth", 20, 1, 500).help("How many teeth the rack has: it is π × module × teeth long. 10 to 50 is usual")];
+    f.extend(module_fields(
         num("module", "Module (mm)", 2.0, 0.1, 50.0).help("The tooth size in mm: the rack's teeth are π × module apart, and its pinion has the same module. 1.5 to 2 prints best"),
+    ));
+    f.extend([
         num("pressure_angle", "Pressure angle (°)", 20.0, 10.0, 30.0).help(PRESSURE_ANGLE),
         above("thickness", "Face width (mm)", 10.0, 0.0, FAR).help(FACE_WIDTH),
         num("back", "Bar depth below the teeth (mm, 0 = auto)", 0.0, 0.0, FAR).help("The bar's depth under the tooth roots, in mm. Automatic: 2.5 × module"),
@@ -22,7 +24,7 @@ pub fn rack() -> Entry {
             .help("Builds the spur pinion over the middle of the rack, in mesh, with this many teeth. 0: the rack alone; 12 to 20 is usual")
             .link(readme::RINGS)
             .section("Pinion"),
-    ];
+    ]);
     f.extend(bore_fields(&BORE, "Pinion's bore (mm, 0 = none)").into_iter().map(|x| x.when(pinion())));
     f.extend(mods_fields(true, Some(pinion())));
     f.extend(fit_fields(Some("Backlash (mm)")));
@@ -31,8 +33,8 @@ pub fn rack() -> Entry {
 }
 
 pub fn build(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Failure> {
-    let module = p.num("module");
-    let tag = format!("m{module}");
+    let module = module_of(p);
+    let tag = size_tag(p, module);
     let fit = ctx.fit(p, module);
     let back = p.num("back");
     let r = Rack { teeth: p.int("teeth"), module, pressure_angle: p.num("pressure_angle"), backlash: fit.backlash, back: if back > 0.0 { back } else { 2.5 * module } };
@@ -65,6 +67,9 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Fa
         "face_width_mm": thickness,
         "pitch_line": "the rack lies along its component's X with its pitch line on y = 0: tips at y = module, roots at y = -1.25 x module, the bar's back below",
     });
+    if let Some(dp) = diametral_pitch(p) {
+        out["diametral_pitch"] = json!(dp);
+    }
     if let Some(wheel) = &pinion {
         run.progress(0.5, "pinion");
         let index = wheel.build(&mut run, 0.0)?;

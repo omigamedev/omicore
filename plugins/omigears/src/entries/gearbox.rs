@@ -8,7 +8,7 @@
 use super::cycloid::{between_holes, drive_fields, OUTPUT_PIN};
 use super::cylindrical::{Style, Wheel};
 use super::ring::{ring_part, rim_of, Set, PLANETS, PLANET_TEETH, RIM_HELP, SUN_TEETH};
-use super::{blame, bore_reach, disc_fit_fields, entry, on_base, place_fields, print_notes, readme, refuse, round, slab, tooth_fields, warn, Context, FACE_WIDTH, MODULE, PRESSURE_ANGLE};
+use super::{blame, bore_reach, diametral_pitch, disc_fit_fields, entry, module_fields, module_of, on_base, place_fields, print_notes, readme, refuse, round, size_tag, slab, tooth_fields, warn, Context, FACE_WIDTH, MODULE, PRESSURE_ANGLE};
 use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, Fit, Shape, BORE};
 use crate::gear::{CycloidalDrive, Mods, Planetary, SpurGear};
 use crate::model::{Place, Run};
@@ -54,14 +54,16 @@ pub fn planetary_gearbox() -> Entry {
         int("stages", "Stages", 1, 1, 4)
             .help("How many stages stand one over the other in the ring, each reducing again by 1 + ring / sun teeth: 2 stages of 5:1 make 25:1")
             .link(readme::GEARBOX),
-        num("module", "Module (mm)", 1.5, 0.1, 50.0).help(MODULE),
+    ];
+    f.extend(module_fields(num("module", "Module (mm)", 1.5, 0.1, 50.0).help(MODULE)));
+    f.extend([
         num("pressure_angle", "Pressure angle (°)", 20.0, 14.5, 30.0).help(PRESSURE_ANGLE),
         above("thickness", "Face width of a stage (mm)", 8.0, 0.0, FAR).help("The width of each stage's gears, in mm; the ring is as tall as the stages. 6 to 12 × module is usual"),
         num("rim", "Rim (mm, 0 = auto)", 0.0, 0.0, FAR).help(RIM_HELP),
         above("planet_pin", "Planet pins (mm)", 3.0, 0.0, FAR)
             .help("Each planet turns on a steel pin or screw of this diameter, in mm, held in its carrier's holes. 3 takes M3 screws")
             .link(readme::GEARBOX),
-    ];
+    ]);
     f.extend(bore_fields(&BORE, "Sun's bore (mm, 0 = none)").into_iter().enumerate().map(|(i, x)| if i == 0 { x.section("Input") } else { x }));
     f.extend(output_fields());
     f.extend(fit_fields(Some("Backlash (mm)")));
@@ -137,7 +139,7 @@ fn plate_with(run: &mut Run, name: &str, plate: &[Piece], thickness: f64, top: &
 }
 
 fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Failure> {
-    let module = p.num("module");
+    let module = module_of(p);
     let fit = ctx.fit(p, module);
     let set = Set::of(Planetary {
         sun_teeth: p.int("sun_teeth"),
@@ -154,7 +156,7 @@ fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     let g = &set.p;
     let (stages, face, plate, gap) = (p.int("stages") as usize, p.num("thickness"), p.num("carrier"), axial_gap(&fit));
     let wheel = |stem: String, teeth: u32, bore: Bore| Wheel { stem, gear: g.spur(teeth), style: Style::Straight, right: true, thickness: face, crowning: 0.0, bore, hub: None };
-    let tag = format!("z{}/{}/{} m{}", g.sun_teeth, g.planet_teeth, g.ring_teeth(), module);
+    let tag = format!("z{}/{}/{} {}", g.sun_teeth, g.planet_teeth, g.ring_teeth(), size_tag(p, module));
     let sun = wheel(format!("Gearbox sun {tag}"), g.sun_teeth, Bore::of(p, &BORE, &fit));
     sun.check(&BORE).map_err(blame("teeth", "sun_teeth"))?;
     // A planet runs on its pin: the fit's clearance and a little more.
@@ -290,6 +292,9 @@ fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     if sun.bore.is_some() {
         out["bore"] = sun.bore.describe();
     }
+    if let Some(dp) = diametral_pitch(p) {
+        out["diametral_pitch"] = json!(dp);
+    }
     if fit.name == "print" {
         let land = |teeth: u32| g.spur(teeth).tooth().map_or(0.0, |t| 2.0 * t.tip.0 * t.tip.1);
         warn(&mut out, print_notes(module, land(g.sun_teeth).min(land(g.planet_teeth))));
@@ -299,8 +304,8 @@ fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
 }
 
 fn build_train(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Failure> {
-    let module = p.num("module");
-    let tag = format!("m{module}");
+    let module = module_of(p);
+    let tag = size_tag(p, module);
     let fit = ctx.fit(p, module);
     let (zp, zg, stages) = (p.int("pinion_teeth"), p.int("gear_teeth"), p.int("stages") as usize);
     let (face, gap) = (p.num("thickness"), axial_gap(&fit));
@@ -427,6 +432,9 @@ fn build_train(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, 
         "pinion": pinion.describe(),
         "fit": fit.describe(),
     });
+    if let Some(dp) = diametral_pitch(p) {
+        out["diametral_pitch"] = json!(dp);
+    }
     if fit.name == "print" {
         warn(&mut out, print_notes(module, gear(zp).tooth().map_or(0.0, |t| 2.0 * t.tip.0 * t.tip.1)));
     }
