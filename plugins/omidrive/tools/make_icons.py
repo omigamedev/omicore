@@ -139,7 +139,19 @@ def differential():
     return dw
 
 
-ICONS = {"shaft": shaft, "ujoint": ujoint, "coupling": coupling, "bearing": bearing, "adaptor": adaptor, "differential": differential, "drive": drive}
+def gearbox():
+    """A gearbox: its housing, the spur on top and the motor's pinion meshing with it."""
+    dw = kit.Drawing("Gearbox")
+    hull = [kit.polar(0.85, math.pi / 2 + math.pi * k / 16, (-0.75, 0)) for k in range(17)] + [kit.polar(0.85, -math.pi / 2 + math.pi * k / 16, (0.75, 0)) for k in range(17)]
+    kit.prism(dw, [(0.0, hull), (0.85, hull)], ACTIVE)
+    spur = kit.gear(22, 0.8, 0.7, c=(-0.75, 0))
+    kit.prism(dw, [(0.85, spur), (1.12, spur)], PASSIVE)
+    pinion = kit.gear(9, 0.34, 0.26, c=(0.37, 0))
+    kit.prism(dw, [(0.85, pinion), (1.12, pinion)], PASSIVE)
+    return dw
+
+
+ICONS = {"shaft": shaft, "ujoint": ujoint, "coupling": coupling, "bearing": bearing, "adaptor": adaptor, "differential": differential, "gearbox": gearbox, "drive": drive}
 
 
 def main() -> None:

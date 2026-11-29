@@ -6,6 +6,7 @@ pub mod adaptor;
 pub mod bearing;
 pub mod coupling;
 pub mod differential;
+pub mod gearbox;
 pub mod gears;
 pub mod shaft;
 pub mod ujoint;
@@ -21,7 +22,7 @@ use serde_json::{json, Value};
 
 /// Every entry, in the Drive menu's order.
 pub fn all() -> Vec<Entry> {
-    vec![shaft::entry(), ujoint::entry(), coupling::entry(), bearing::entry(), adaptor::entry(), differential::entry()]
+    vec![shaft::entry(), ujoint::entry(), coupling::entry(), bearing::entry(), adaptor::entry(), differential::entry(), gearbox::entry()]
 }
 
 pub fn find(name: &str) -> Option<Entry> {
@@ -42,6 +43,7 @@ pub fn execute(host: &mut dyn Host, entry: &str, values: &Value) -> Result<Value
         "bearing" => bearing::build(host, &p, &ctx),
         "adaptor" => adaptor::build(host, &p, &ctx),
         "differential" => differential::build_entry(host, &p, &ctx),
+        "gearbox" => gearbox::build(host, &p, &ctx),
         _ => Err(Failure::Input("entry", "unknown entry".into())),
     }
 }
@@ -149,6 +151,8 @@ pub(crate) mod readme {
     pub const PRINTING: &str = section!("fits-and-printing");
     pub const DIFFERENTIALS: &str = section!("differentials");
     pub const OUTDRIVES: &str = section!("outdrives");
+    pub const GEARBOXES: &str = section!("gearboxes");
+    pub const SLIPPERS: &str = section!("slipper-clutches");
 }
 
 /// An entry of the Drive group.
@@ -159,6 +163,7 @@ pub(crate) fn entry(name: &'static str, title: &'static str, ribbon: &'static st
         "coupling" => "icons/coupling.svg",
         "bearing" => "icons/bearing.svg",
         "differential" => "icons/differential.svg",
+        "gearbox" => "icons/gearbox.svg",
         _ => "icons/adaptor.svg",
     };
     Entry { name, title, ribbon, group: "Drive", icon, job: false, read: false, hook: false, fields }

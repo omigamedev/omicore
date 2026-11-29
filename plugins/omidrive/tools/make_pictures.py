@@ -413,6 +413,64 @@ def diff_scene(layout="side", kind="open", outdrive=None):
     return s
 
 
+def slipper_scene(kind):
+    """A spur on its shaft, standing: with one or two TPU pads, the plate and the spring over it."""
+    s = pics.Scene()
+    rod(s.body(), "z", (0, 0, 0), 0.22, -0.9, 0.0, STEEL)
+    if kind == "none":
+        spur(s.body(), "z", (0, 0, 0), 1.6, 0.0, 0.35, 40, BLUE, bore=0.22)
+        rod(s.body(), "z", (0, 0, 0), 0.22, 0.35, 1.6, STEEL)
+        return s
+    # Drawn apart up the shaft, so every pad shows: the hub's disc, the pads either side of the
+    # spur, the pressure plate, the spring.
+    rod(s.body(), "z", (0, 0, 0), 1.1, -0.25, 0.0, GREY)
+    z = 0.0
+    if kind == "dual":
+        kit.ring(s.body(), 1.1, 0.45, 0.12, TPU)
+        z = 0.12
+    spur(s.body(), "z", (0, 0, z + 0.5), 1.6, 0.0, 0.35, 40, BLUE, bore=0.45)
+    z += 0.5 + 0.35 + 0.22
+    kit.cylinder(s.body(), "z", (0, 0, z), 1.1, 0.0, 0.12, TPU)
+    z += 0.12 + 0.22
+    rod(s.body(), "z", (0, 0, z), 0.8, 0.0, 0.18, GREY)
+    z += 0.18
+    helix = []
+    for i in range(200):
+        a = TAU * 3.0 * i / 200
+        helix.append((0.55 * math.cos(a), -0.55 * math.sin(a), z + 0.05 + 0.9 * i / 200))
+    s.mark(helix, lambda at: [poly([at(p) for p in helix], stroke=STEEL[2], width=LINE + 4, closed=False)])
+    rod(s.body(), "z", (0, 0, 0), 0.22, z, z + 1.2, STEEL)
+    return s
+
+
+def stadium(r, half, c=(0.0, 0.0), n=16):
+    """Two half circles of radius r, their centres `half` either side of c along u."""
+    pts = [kit.polar(r, math.pi / 2 + math.pi * k / n, (c[0] - half, c[1])) for k in range(n + 1)]
+    pts += [kit.polar(r, -math.pi / 2 + math.pi * k / n, (c[0] + half, c[1])) for k in range(n + 1)]
+    return pts
+
+
+def gearbox_scene(housing):
+    s = pics.Scene()
+    if housing == "halves":
+        kit.prism(s.body(), [(0.0, stadium(0.95, 0.9)), (0.62, stadium(0.95, 0.9))], BLUE)
+        kit.prism(s.body(), [(0.72, stadium(0.95, 0.9)), (1.34, stadium(0.95, 0.9))], BLUE)
+        top = s.body()
+        for x, y in [(-1.55, -0.6), (1.55, -0.6), (1.55, 0.6), (-1.55, 0.6)]:
+            top.face([[kit.Arc("z", (x, y, 1.34), 0.1, 0, TAU)]], INK)
+        spur(s.body(), "z", (-0.9, 0, 1.34), 0.9, 0.0, 0.22, 30, GREY)
+    else:
+        kit.prism(s.body(), [(0.0, stadium(0.95, 0.9)), (0.16, stadium(0.95, 0.9))], BLUE)
+        for x, y in [(-1.55, -0.6), (1.55, -0.6)]:
+            rod(s.body(), "z", (x, y, 0), 0.13, 0.16, 1.2, BLUE)
+        spur(s.body(), "z", (-0.9, 0, 0.45), 0.8, 0.0, 0.3, 26, GREY)
+        spur(s.body(), "z", (0.5, 0, 0.45), 0.62, 0.0, 0.3, 20, GREY)
+        for x, y in [(-1.55, 0.6), (1.55, 0.6)]:
+            rod(s.body(), "z", (x, y, 0), 0.13, 0.16, 1.2, BLUE)
+        kit.prism(s.body(), [(1.2, stadium(0.95, 0.9)), (1.36, stadium(0.95, 0.9))], BLUE)
+    return s
+
+
 # ---- all of them -----------------------------------------------------------------------------------
 
 def pictures():
@@ -432,6 +490,8 @@ def pictures():
     out.update(pics.scenes({"diff-side": (diff_scene("side"), "A bevel ring at the side"), "diff-centre": (diff_scene("centre"), "A spur ring at the centre")}))
     out.update(pics.scenes({"diff-open": (diff_scene(None, "open"), "Spiders between side gears"), "diff-spool": (diff_scene("side", "spool"), "A locked spool")}))
     out.update(pics.scenes({f"outdrive-{k}": (diff_scene("side", "open", k), t) for k, t in [("cup", "A dogbone cup"), ("hex", "A hex end"), ("d", "A D end")]}))
+    out.update(pics.scenes({f"slipper-{k}": (slipper_scene(k), t) for k, t in [("none", "The spur keyed"), ("single", "One TPU pad"), ("dual", "Two TPU pads")]}))
+    out.update(pics.scenes({f"gearbox-{k}": (gearbox_scene(k), t) for k, t in [("halves", "Split halves"), ("frame", "An open frame")]}))
     return out
 
 

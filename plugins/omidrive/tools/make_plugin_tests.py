@@ -87,6 +87,13 @@ cases = [
     ("differential-three", "differential", "Three spiders on a printed Y, between 18-tooth side gears, hex outdrives", {"diff": "open", "spiders": "3", "side_teeth": 18, "outdrive": "hex"}, None, None, None),
     ("differential-steel", "differential", "Two spiders on a bought steel cross pin, steel dowels joining the case, D outdrives", {"diff": "open", "spiders": "2", "steel_pin": True, "outdrive": "d"}, None, None, None),
     ("differential-refused", "differential", "Three spiders between 16-tooth side gears do not go together: refused", {"diff": "open", "spiders": "3"}, None, None, "invalid_input"),
+    ("gearbox", "gearbox", "Defaults: a 540 motor's 15-tooth pinion, a 60-tooth spur, one idler and an open differential in split halves: 10.4:1",
+     {}, None, faces("Gearbox half A", "Gearbox half B", "Gearbox top shaft d 5 x 46.8", "Gearbox top gear z20 m1", "Gearbox idler z26 m1", "Gearbox spacer 5 x 11.2", "Gearbox diff case 39.27", "Gearbox diff spur ring z52 m1", "Gearbox diff side gear z16 m1.25", "Gearbox diff spider z10 m1.25", "Gearbox diff cross 4 x 3", "Gearbox diff outdrive d 5 x 24.8", "Gearbox diff cup 17.5", "Gearbox diff case pin 2.5 x 13.2", "Gearbox pinion z15 m1", "Gearbox spur z60 m1"), None, True),
+    ("gearbox-slipper", "gearbox", "A dual-pad slipper clutch on the spur: TPU pads, a pressure plate and a printed diamond-wire spring",
+     {"slipper": "dual"}, None, faces("Gearbox half A", "Gearbox half B", "Gearbox top shaft d 5 x 80.17", "Gearbox top gear z20 m1", "Gearbox idler z26 m1", "Gearbox spacer 5 x 11.2", "Gearbox diff case 39.27", "Gearbox diff spur ring z52 m1", "Gearbox diff side gear z16 m1.25", "Gearbox diff spider z10 m1.25", "Gearbox diff cross 4 x 3", "Gearbox diff outdrive d 5 x 24.8", "Gearbox diff cup 17.5", "Gearbox diff case pin 2.5 x 13.2", "Gearbox pinion z15 m1", "Gearbox spur z60 m1", "Gearbox slipper hub 47.6", "Gearbox slipper pad 46", "Gearbox slipper plate 47.6", "Gearbox slipper spring 10.24 x 25.97"), None),
+    ("gearbox-frame", "gearbox", "An open frame on the Omi grid, two idlers, a single-pad slipper with a bought spring, a spool output with hex outdrives",
+     {"housing": "frame", "idlers": 2, "slipper": "single", "bought_spring": True, "diff": "spool", "outdrive": "hex"}, None, None, None),
+    ("gearbox-refused", "gearbox", "No idler puts the differential's outdrive cup inside the 60-tooth spur's reach: refused", {"idlers": 0}, None, None, "invalid_input"),
 ]
 
 drive.write(designs, cases, only=sys.argv[1:])

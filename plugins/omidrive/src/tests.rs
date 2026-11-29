@@ -31,7 +31,7 @@ fn num(v: &Value) -> f64 {
     v.as_f64().unwrap_or_else(|| panic!("{v} is not a number"))
 }
 
-const ENTRIES: [&str; 6] = ["shaft", "ujoint", "coupling", "bearing", "adaptor", "differential"];
+const ENTRIES: [&str; 7] = ["shaft", "ujoint", "coupling", "bearing", "adaptor", "differential", "gearbox"];
 
 #[test]
 fn the_manifest_is_written_from_the_entries() {
@@ -185,6 +185,8 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
         ("differential", "layout"),
         ("differential", "diff"),
         ("differential", "outdrive"),
+        ("gearbox", "housing"),
+        ("gearbox", "slipper"),
     ] {
         let e = entries::find(entry).unwrap();
         let f = e.fields.iter().find(|f| f.key == key).unwrap_or_else(|| panic!("{entry}.{key}"));
@@ -210,7 +212,7 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
         let name = file.unwrap().file_name().into_string().unwrap();
         assert!(named.contains(format!("pictures/{name}").as_str()), "pictures/{name} is shown by no option");
     }
-    for icon in ["icons/shaft.svg", "icons/ujoint.svg", "icons/coupling.svg", "icons/bearing.svg", "icons/adaptor.svg", "icons/differential.svg", "icons/drive.svg"] {
+    for icon in ["icons/shaft.svg", "icons/ujoint.svg", "icons/coupling.svg", "icons/bearing.svg", "icons/adaptor.svg", "icons/differential.svg", "icons/gearbox.svg", "icons/drive.svg"] {
         let svg = std::fs::read_to_string(root.join(icon)).unwrap_or_else(|e| panic!("{icon}: {e} (tools/make_icons.py draws it)"));
         assert!(svg.contains("viewBox=\"0 0 64 64\"") && !svg.contains("<text") && svg.len() < 64 * 1024, "{icon}");
     }
@@ -236,7 +238,7 @@ fn every_help_link_opens_a_section_of_the_readme() {
         }
     }
     // Every section the readme module names is linked from some field.
-    assert_eq!(linked.len(), 17, "{linked:?}");
+    assert_eq!(linked.len(), 19, "{linked:?}");
 }
 
 #[test]
@@ -444,6 +446,9 @@ fn inputs_are_refused_before_anything_is_built() {
         ("differential", json!({"spiders": "3"}), "side_teeth"),
         ("differential", json!({"spiders": "3", "side_teeth": 18, "steel_pin": true}), "steel_pin"),
         ("differential", json!({"layout": "centre", "ring_teeth": 30, "ring_module": 1}), "ring_teeth"),
+        ("gearbox", json!({"idlers": 0}), "spur_teeth"),
+        ("gearbox", json!({"slipper": "single", "preload": 20}), "preload"),
+        ("gearbox", json!({"motor": "tt"}), "motor"),
     ] {
         let mut h = Fake::default();
         match build(&mut h, entry, params.clone()) {
@@ -495,6 +500,8 @@ fn every_entry_builds_at_every_scale() {
             ("adaptor", json!({"kind": "ball_stud"})),
             ("differential", json!({})),
             ("differential", json!({"layout": "centre"})),
+            ("gearbox", json!({})),
+            ("gearbox", json!({"slipper": "dual"})),
         ] {
             let mut h = Fake::default();
             h.set_param("omi_scale", &n.to_string(), "");
@@ -525,6 +532,8 @@ fn the_largest_inputs_stay_within_a_runs_host_calls() {
         ("bearing", json!({"kind": "ball", "bore": 60, "housing": "flange", "bolts": "4"})),
         ("differential", json!({"steel_pin": true, "spiders": "4"})),
         ("differential", json!({"layout": "centre", "steel_pin": true})),
+        ("gearbox", json!({"idlers": 3, "slipper": "dual", "steel_pin": true})),
+        ("gearbox", json!({"idlers": 3, "slipper": "dual", "outdrive": "hex", "housing": "frame"})),
     ] {
         let mut h = Fake::default();
         build(&mut h, entry, params.clone()).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"));
@@ -561,6 +570,7 @@ fn every_input_of_every_entry_can_change_without_the_plugin_failing() {
             "bearing" => vec![json!({}), json!({"kind": "ball", "housing": "pillow"}), json!({"kind": "seat", "housing": "flange"}), json!({"kind": "bushing"})],
             "adaptor" => vec![json!({}), json!({"kind": "bearing"}), json!({"kind": "ball_stud"}), json!({"kind": "spring_perch"})],
             "differential" => vec![json!({}), json!({"layout": "centre"}), json!({"diff": "spool"})],
+            "gearbox" => vec![json!({}), json!({"slipper": "dual"}), json!({"housing": "frame", "idlers": 2})],
             _ => vec![json!({})],
         };
         for base in bases {
@@ -606,4 +616,29 @@ fn a_differential_drives_its_case_and_lets_its_outdrives_differ() {
     let out = build(&mut h, "differential", json!({"diff": "spool"})).unwrap();
     assert!(out["components"].as_array().unwrap().iter().all(|c| !c.as_str().unwrap().contains("spider")));
     assert_eq!(h.args("joint.gear").len(), 1);
+}
+
+#[test]
+fn a_gearbox_reports_its_ratio_speed_torque_and_slipper_force() {
+    let mut h = Fake::default();
+    let out = build(&mut h, "gearbox", json!({"slipper": "single", "bought_spring": true, "spring_rate": 10, "preload": 2})).unwrap();
+    let g = &out["gearbox"];
+    // 60 / 15 × 52 / 20.
+    assert_eq!(g["ratio"], json!(10.4));
+    assert!((num(&g["output_speed_rpm"]) - 3000.0 * 7.4 / 10.4).abs() < 1e-3, "{g}");
+    // One idler: two meshes inside, and the spur's: three, each losing its share.
+    assert!((num(&g["torque"]["multiplier"]) - 10.4 * drive::MESH_EFFICIENCY.powi(3)).abs() < 1e-3);
+    // 10 N/mm squeezed 2 mm: 20 N, slipping at n μ F r.
+    let sl = &g["slipper"];
+    assert_eq!(sl["spring"]["force_n"], json!(20.0));
+    let r = num(&sl["pad_mean_radius_mm"]);
+    assert!((num(&sl["slip_torque_nm"]) - drive::slip_torque(1, drive::PAD_FRICTION, 20.0, r)).abs() < 1e-6);
+    // The pinion drives the top shaft, the top gear the idler, the idler the differential.
+    assert!(h.args("joint.gear").len() >= 3);
+    // A printed spring's force follows its rate, worked from the wire.
+    let mut h = Fake::default();
+    let out = build(&mut h, "gearbox", json!({"slipper": "dual"})).unwrap();
+    let sp = &out["gearbox"]["slipper"]["spring"];
+    assert!((num(&sp["force_n"]) - num(&sp["rate_n_per_mm"]) * num(&sp["squeeze_mm"])).abs() < 0.01, "{sp}");
+    assert_eq!(out["gearbox"]["slipper"]["faces"], json!(2));
 }

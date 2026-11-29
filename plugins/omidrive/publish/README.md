@@ -1,8 +1,8 @@
 # OmiDrive: a SolidCraft plugin
 
 The driveline of a printed RC model or robot. OmiDrive makes shafts, universal joints, couplings,
-bearings, adaptors and differentials, each part a component that prints without supports in
-the orientation it marks, joined so that SolidCraft's motion turns and slides it. Its commands sit behind one button,
+bearings, adaptors, differentials and gearboxes, each part a component that prints without
+supports in the orientation it marks, joined so that SolidCraft's motion turns and slides it. Its commands sit behind one button,
 **Drive**, in the Plugins group on the Model tab, and in the Plugins menu:
 
 | Entry | What it makes |
@@ -13,6 +13,7 @@ the orientation it marks, joined so that SolidCraft's motion turns and slides it
 | `bearing` | **Bearing**: roller and ball bearings printed in place, bushings, thrust washers and seats for bought bearings, in pillow blocks, flanges or inserts on the grid |
 | `adaptor` | **Adaptor**: shaft and bearing sleeves, ball-stud bosses and spring perches, joining a bought part to a printed one |
 | `differential` | **Differential**: open bevel differentials of 2, 3 or 4 spiders and locked spools, a bevel ring at the side or a spur ring at the centre, with outdrives for the driveline's dogbones and hexes |
+| `gearbox` | **Gearbox**: a motor's pinion and spur, an optional slipper clutch, idlers and a differential output in a split or open housing, with the ratio, speed, torque and slip torque worked out |
 
 ![A driveshaft of two universal joints and a telescoping shaft, bent, made by OmiDrive](images/omidrive-landscape.png)
 
@@ -29,8 +30,9 @@ targets: 0.51.0 is built for SolidCraft 0.51 and tested on 0.51.2.
 Download `omidrive-0.51.0.zip` from the
 [latest release](https://github.com/omigamedev/omidrive/releases/latest). In SolidCraft (desktop),
 open **Preferences > Plugins > Install plugin…** and pick it. The review lists the SolidCraft
-commands it may use (sketches, extrudes, revolves, lofts, Shaft Spline, components, joints and
-their couplings, the design's parameters and print faces); it asks for no file or network access. OmiDrive's plugin id is
+commands it may use (sketches, extrudes, revolves, lofts, coils, Shaft Spline, components, joints
+and their couplings, the design's parameters and print faces); it asks for no file or network
+access. OmiDrive's plugin id is
 `omidrive`, so its commands are `omidrive.shaft`, `omidrive.ujoint` and so on.
 
 **Updates.** SolidCraft looks for newer versions itself, at each start and once a day, among the
@@ -286,6 +288,41 @@ The outdrives are D shafts lying on their flats, out through a bearing each besi
   reports it.
 - **Hex**: a hex end for a hex bore (a coupling, a universal joint's yoke).
 - **D shaft**: a plain D end for a set-screw hub.
+
+## Gearboxes
+
+A motor's **pinion** drives the **spur** on the top shaft outside the box; inside, the top gear
+drives 0 to 3 **idlers** and the last of them the differential's spur ring. Each idler turns the
+output the other way and none changes the ratio: 1 makes a 3-gear box, 2 a 4-gear one. The ratio
+is spur / pinion × output / top (60 / 15 × 52 / 20 = 10.4 by default), and the reply gives the
+output's speed and the car's top speed from the motor's kV, the battery and the tires, and the
+torque multiplier less 5 % at each mesh.
+
+The pinion and spur are sized by **module** or by RC cars' **diametral pitch** (32P, 48P, 64P).
+Half A's floor is the **motor's plate**, recessed under its face, its holes slotted along the mesh
+for pinions of ten teeth fewer or more: the motors are omicore's table, which OmiPower's mounts
+share. A box without idlers sets the differential so close to the top shaft that a large spur
+would reach its outdrive; that is refused.
+
+The **housing** is two **split halves**, a floor and walls round the gears each, joined by printed
+pins or M3 screws at four corners, or an **open frame**: two plates on four posts on the Omi grid,
+the gears in the open. The shafts run in bought bearings from omicore's table (or printed
+bushings), their seats in the floors; the idlers turn on posts. Each part prints flat.
+
+![A gearbox with its slipper clutch, the motor's plate under the pinion](images/gearbox.png)
+
+## Slipper clutches
+
+A slipper clutch lets the spur slip on its shaft past a torque, so a landing or a stall does not
+strip the gears. The spur turns free on the hub's boss between TPU **pads** (one, a thrust washer
+on its other face, or two), squeezed by a **pressure plate** and a **spring** that a screw on the
+shaft's end compresses. The slip torque is T = n μ F r: n friction faces, μ = 0.35 for TPU on
+steel washers, F the spring's force (its rate times its squeeze), r the pads' mean radius.
+
+The spring is **printed** (a coil of diamond wire, standing on its base ring, every face at 45°,
+its rate k = G a⁴ / (5.586 D³ n) for its square wire) or **bought**, its rate from its maker's
+sheet. The reply gives the spring's force and the slip torque at the spur, at the motor and at the
+output.
 
 ## Fits and printing
 
