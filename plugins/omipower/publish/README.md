@@ -152,7 +152,11 @@ and the reply names the longest sold that fits. A screw must also hold by three 
 
 The **mesh slot** lets the motor slide towards its gear: a pinion change moves the centre distance
 by m·Δz/2, so a 3 mm slot covers 15 to 25 teeth at module 0.6. The reply gives the pinion range a
-slot covers at module 0.6, 32P, 48P and module 1. A bracket's slots lie flat, so they are pointed
+slot covers at module 0.6, 32P, 48P and module 1. Each screw's slot keeps a wall of one printed
+line at least between it, the boss relief and the other screws' slots, so the screw's head keeps
+its seat; a longer slot is refused, naming the longest the face takes. A pair of screws lies across
+the slot and takes any length, but holes on the slot's line close in on the relief as it grows: a
+2845 takes 0.3 mm, a 22xx 1.3, a 28xx 1.8, a 4274 or a 37D 2. A bracket's slots lie flat, so they are pointed
 teardrops no longer than the printer's longest bridge.
 
 Print motor mounts in PETG, ASA or PC: motors run up to 77 °C, above PLA's softening point, and the

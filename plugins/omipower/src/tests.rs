@@ -413,9 +413,10 @@ fn a_motor_mount_bolts_the_face_and_checks_the_screws() {
 
 #[test]
 fn every_motor_takes_the_mounts_that_suit_it() {
+    // Round holes: how long a slot each face takes is every_face_keeps_a_seat_round_its_screws'.
     for m in motors::MOTORS.iter().map(|m| m.key).chain(["custom"]) {
         for style in ["plate", "bracket", "clamp"] {
-            let params = json!({"motor": m, "style": style, "thickness": 4});
+            let params = json!({"motor": m, "style": style, "thickness": 4, "slot": 0});
             let mut h = Fake::default();
             match build(&mut h, "motor-mount", params.clone()) {
                 Ok(out) => assert_eq!(h.print_faces.len(), 1, "{params}: {out}"),
@@ -428,6 +429,84 @@ fn every_motor_takes_the_mounts_that_suit_it() {
             }
         }
     }
+}
+
+/// The closed loops a sketch of the part being built draws, as polygons, largest first: a plate's
+/// outline, then the openings cut through it.
+fn drawn_loops(h: &Fake, name: &str) -> Vec<Vec<omicore::outline::P>> {
+    use omicore::outline::{area, loops};
+    let outline = h.sketch(name).unwrap_or_else(|| panic!("no sketch {name} in {:?}", features(h)));
+    let mut found = loops(&outline, 0.05);
+    found.sort_by(|a, b| area(b).abs().total_cmp(&area(a).abs()));
+    found
+}
+
+/// The wall between two of [`drawn_loops`]' openings ([`shapes::gap`]), or none when their boxes lie
+/// a millimetre apart or more.
+fn wall_between(a: &[omicore::outline::P], b: &[omicore::outline::P]) -> Option<f64> {
+    let span = |l: &[omicore::outline::P], i: usize| l.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p[i]), hi.max(p[i])));
+    let apart = (0..2).map(|i| {
+        let ((a0, a1), (b0, b1)) = (span(a, i), span(b, i));
+        (b0 - a1).max(a0 - b1)
+    });
+    if apart.fold(f64::MIN, f64::max) >= 1.0 {
+        return None;
+    }
+    Some(shapes::gap(&[omicore::outline::polygon(a)], &[omicore::outline::polygon(b)]))
+}
+
+/// Every face a motor bolts to keeps a wall of one printed line at least round each screw's slot:
+/// between it and the boss relief, the other screws' slots and the grid's holes, so each slot stays
+/// closed and narrower than its screw's head, which bears all round it. A slot too long for that is
+/// refused, naming the longest that keeps it, which builds. The 2845's screws on the slot's line ran
+/// into its relief at the default 4 mm, and the 22xx's, the 28xx's, the 4274's and the 37D's.
+#[test]
+fn every_face_keeps_a_seat_round_its_screws() {
+    let web = omicore::settings::Printer::default().min_feature() - 0.02;
+    let seated = |params: &Value, what: &str| -> Result<(), (&'static str, String)> {
+        let mut h = Fake::default();
+        let out = match build(&mut h, "motor-mount", params.clone()) {
+            Ok(out) => out,
+            Err(Failure::Input(field, why)) => return Err((field, why)),
+            Err(e) => panic!("{params}: {e:?}"),
+        };
+        let loops = drawn_loops(&h, &format!("{} {what} profile", out["body"].as_str().unwrap()));
+        for (i, a) in loops.iter().enumerate().skip(1) {
+            for b in &loops[i + 1..] {
+                if let Some(wall) = wall_between(a, b) {
+                    assert!(wall >= web, "{params}: two openings in its {what} {wall:.3} mm apart");
+                }
+            }
+        }
+        Ok(())
+    };
+    for m in motors::MOTORS.iter().filter(|m| m.bolts()).map(|m| m.key).chain(["custom"]) {
+        for (style, what) in [("plate", "plate")] {
+            for slot in [0.0, 1.0, 4.0, 8.0] {
+                let params = json!({"motor": m, "style": style, "slot": slot, "reference": false});
+                match seated(&params, what) {
+                    Ok(()) => {}
+                    Err(("slot", why)) => {
+                        // The longest it names builds, and a little longer is refused.
+                        let longest: f64 = why.rsplit("; ").next().unwrap().trim_end_matches(" mm at most").parse().unwrap_or_else(|_| panic!("{params}: {why}"));
+                        assert!(longest < slot, "{params}: {why}");
+                        seated(&json!({"motor": m, "style": style, "slot": longest, "reference": false}), what).unwrap_or_else(|e| panic!("{params}: {longest} mm: {e:?}"));
+                        assert_eq!(seated(&json!({"motor": m, "style": style, "slot": longest + 0.2, "reference": false}), what).map_err(|e| e.0), Err("slot"), "{params}: {why}");
+                    }
+                    Err(e) => panic!("{params}: {e:?}"),
+                }
+            }
+        }
+    }
+    // The defaults put a 2845's two holes 8 from its axis, on the slot's line, 0.8 from its relief
+    // as round holes: 0.3 mm of slot at most.
+    let why = match build(&mut Fake::default(), "motor-mount", json!({"motor": "2845"})) {
+        Err(Failure::Input("slot", why)) => why,
+        other => panic!("{other:?}"),
+    };
+    assert!(why.ends_with("; 0.3 mm at most"), "{why}");
+    assert_eq!(refused("motor-mount", json!({"motor": "2212"})), "slot");
+    assert_eq!(refused("motor-mount", json!({"motor": "37d"})), "slot");
 }
 
 #[test]

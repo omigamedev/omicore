@@ -3,7 +3,7 @@
 //! geometry; sizes in mm, drawn after hole compensation.
 
 use crate::kit::{tearslot, Tip};
-use crate::outline::{moved, polygon, Move, Outline, Piece, P};
+use crate::outline::{deepest, loops, moved, polygon, Move, Outline, Piece, P};
 
 /// A rectangle from corner `a` to corner `b`.
 pub fn rect(a: P, b: P) -> Piece {
@@ -96,6 +96,20 @@ pub fn triangle(c: P, a: f64, b: f64) -> Piece {
     polygon(&[c, [c[0] + a, c[1]], [c[0], c[1] + b]])
 }
 
+/// How far apart the regions two outlines bound lie at their nearest: the wall a part keeps between
+/// two holes cut through it. 0 when they touch, less when they overlap. Each outline's corners, and
+/// points every 0.01 rad along its arcs, are measured against the other's edges as they are: exact
+/// between straight edges, and near an arc within a micrometre, the distance being at its least
+/// there.
+pub fn gap(a: &[Piece], b: &[Piece]) -> f64 {
+    let one_way = |from: &[Piece], to: &[Piece]| {
+        let points: Vec<P> = loops(from, 0.01).into_iter().flatten().collect();
+        // The point of one deepest in the other, or nearest it from outside.
+        deepest(to, &points).map_or(f64::INFINITY, |(_, depth)| -depth)
+    };
+    one_way(a, b).min(one_way(b, a))
+}
+
 /// The outline's pieces mirrored in the line x = `x`: a part's other end.
 pub fn mirror_x(pieces: &[Piece], x: f64) -> Outline {
     let flip = |p: &P| [2.0 * x - p[0], p[1]];
@@ -162,6 +176,25 @@ mod tests {
         // (Sampled along its arcs, so to a micrometre.)
         assert!((xs.iter().fold(f64::MIN, |a, &b| a.max(b)) - 4.0).abs() < 1e-3);
         assert!((xs.iter().fold(f64::MAX, |a, &b| a.min(b)) + 1.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_gap_between_two_holes_is_the_wall_left_between_them() {
+        let near = |a: f64, b: f64| (a - b).abs() < 0.02;
+        // Two circles 10 apart, radii 3 and 2: 5 of wall; one inside the other overlaps.
+        assert!(near(gap(&[circle([0.0, 0.0], 3.0)], &[circle([10.0, 0.0], 2.0)]), 5.0));
+        assert!(gap(&[circle([0.0, 0.0], 3.0)], &[circle([0.5, 0.0], 1.0)]) < 0.0);
+        // Two slots side by side, 6 apart, radius 1.5: 3 of wall, however long they are.
+        assert!(near(gap(&slot([0.0, 0.0], 1.5, 4.0), &slot([0.0, 6.0], 1.5, 4.0)), 3.0));
+        // In line, 10 apart: a slot 4 long leaves 10 − 4 − 3.
+        assert!(near(gap(&slot([0.0, 0.0], 1.5, 4.0), &slot([10.0, 0.0], 1.5, 4.0)), 3.0));
+        assert!(gap(&slot([0.0, 0.0], 1.5, 8.0), &slot([10.0, 0.0], 1.5, 8.0)) < 0.0);
+        // Between straight edges it is exact: two squares 1 apart, corner to edge.
+        let (a, b) = ([rect([0.0, 0.0], [2.0, 2.0])], [rect([3.0, 1.0], [5.0, 3.0])]);
+        assert!((gap(&a, &b) - 1.0).abs() < 1e-9 && (gap(&b, &a) - 1.0).abs() < 1e-9);
+        // A teardrop's point above a circle.
+        let point = teardrop([0.0, 0.0], 2.0, 0.0);
+        assert!(near(gap(&point, &[circle([0.0, 6.0], 1.0)]), 5.0 - 2.0 * 2f64.sqrt()));
     }
 
     #[test]

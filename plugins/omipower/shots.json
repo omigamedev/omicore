@@ -47,7 +47,7 @@
     },
     {
       "name": "motor-plate",
-      "parts": [{"entry": "motor-mount", "params": {"motor": "37d"}}],
+      "parts": [{"entry": "motor-mount", "params": {"motor": "37d", "slot": 1.5}}],
       "colours": {"Motor plate *": "blue", "* motor (reference)": "steel"},
       "camera": {"yaw": -30, "pitch": 38}
     },

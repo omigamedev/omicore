@@ -12,7 +12,7 @@ use super::{end_flanges, extrude, finish_part, grid_field, material_notes, mm, n
 use crate::grid::Grid;
 use crate::model::{Place, Run};
 use crate::motors::{self, Face, Kind, Motor, Thread};
-use crate::outline::{Piece, P};
+use crate::outline::{Outline, Piece, P};
 use crate::schema::{above, choice, flag, num, opt, Entry, Opt, Params, When};
 use crate::settings::Printer;
 use crate::shapes::{circle, cradle, rect, rounded, slot, teardrop, teardrop_top, triangle};
@@ -116,6 +116,75 @@ fn face_cut(m: &Motor, printer: &Printer, vents: bool) -> FaceCut {
     FaceCut { holes: m.holes(), hole_r, relief: [0.0, m.offset], relief_r }
 }
 
+/// What a face plate cuts through itself for the motor's face, as drawn: each screw's hole and the
+/// boss relief, about the face's centre, slotted `slot_len` along +X.
+fn plate_openings(cut: &FaceCut, slot_len: f64) -> Vec<Outline> {
+    let mut out: Vec<Outline> = cut.holes.iter().map(|&h| slot(h, cut.hole_r, slot_len)).collect();
+    out.push(slot(cut.relief, cut.relief_r, slot_len));
+    out
+}
+
+/// The thinnest wall a face leaves between the openings it cuts: between each screw's slot and the
+/// boss relief, and between the screws' slots.
+fn thinnest_web(openings: &[Outline]) -> f64 {
+    let mut thinnest = f64::INFINITY;
+    for (i, a) in openings.iter().enumerate() {
+        for b in &openings[i + 1..] {
+            thinnest = thinnest.min(crate::shapes::gap(a, b));
+        }
+    }
+    thinnest
+}
+
+/// The thinnest wall a face may leave round a screw's slot: one printed line, so the slot stays
+/// closed and narrower than the screw's head, which bears on the face all round it.
+fn least_web(printer: &Printer) -> f64 {
+    printer.min_feature()
+}
+
+/// The longest mesh slot, up to `asked`, whose openings (`openings` of the slot's length) keep the
+/// least web between them: `asked` when it does, a shorter one to a tenth of a millimetre below it,
+/// none when even round holes would not.
+fn longest_slot(openings: impl Fn(f64) -> Vec<Outline>, web: f64, asked: f64) -> Option<f64> {
+    let fits = |l: f64| thinnest_web(&openings(l)) + 1e-9 >= web;
+    if fits(asked) {
+        return Some(asked);
+    }
+    if !fits(0.0) {
+        return None;
+    }
+    let (mut short, mut long) = (0.0, asked);
+    for _ in 0..16 {
+        let mid = (short + long) / 2.0;
+        if fits(mid) {
+            short = mid;
+        } else {
+            long = mid;
+        }
+    }
+    Some((short * 10.0 + 1e-9).floor() / 10.0)
+}
+
+/// Refuses a mesh slot so long that a screw's slot runs into the boss relief or another screw's,
+/// leaving its head no wall to bear on, and names the longest that keeps them apart. A face whose
+/// holes lie that close to the relief even as round holes is refused by its motor (or a custom
+/// motor's boss).
+fn check_seats(m: &Motor, printer: &Printer, slot_len: f64, openings: impl Fn(f64) -> Vec<Outline>) -> Result<(), Failure> {
+    let web = least_web(printer);
+    match longest_slot(openings, web, slot_len) {
+        Some(l) if l + 1e-9 >= slot_len => Ok(()),
+        Some(l) => Err(Failure::Input(
+            "slot",
+            format!("is {} mm: slotted that far, the screw holes of the {} would run into its boss relief or one another, leaving the screws' heads no seat; {} mm at most", mm(slot_len), m.name, mm(l)),
+        )),
+        None if m.key == "custom" => Err(Failure::Input("boss", format!("is {} mm: its relief would leave the face's screw holes less than one printed line ({} mm) of wall", mm(m.boss.0), mm(round(web))))),
+        None => Err(Failure::Input(
+            "motor",
+            format!("the {}'s screw holes lie so close to its boss that the relief would leave them less than one printed line ({} mm) of wall with this printer's hole compensation", m.name, mm(round(web))),
+        )),
+    }
+}
+
 pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let s = settings(host)?;
     let printer = &s.printer;
@@ -163,6 +232,9 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             let length = p.num("screw_length");
             let screws = motors::screws(&m, t, length).map_err(|why| Failure::Input(if length > 0.0 { "screw_length" } else { "thickness" }, why))?;
             let cut = face_cut(&m, printer, p.flag("vents"));
+            if style == "plate" {
+                check_seats(&m, printer, slot_len, |l| plate_openings(&cut, l))?;
+            }
             let hardware = vec![format!("{} × {} socket or pan head screw", m.holes().len(), screws.name())];
             let mut faced = json!({
                 "plate_mm": t,
@@ -229,10 +301,7 @@ fn plate(host: &mut dyn Host, m: &Motor, printer: &Printer, cut: &FaceCut, t: f6
         None => (Vec::new(), 0.0, [(d + slot_len) / 2.0 + 4.0, d / 2.0 + 4.0]),
     };
     let mut pieces = rounded([centre[0] - half[0], -half[1]], [centre[0] + half[0], half[1]], 3.0);
-    for h in &cut.holes {
-        pieces.extend(slot(*h, cut.hole_r, slot_len));
-    }
-    pieces.extend(slot(cut.relief, cut.relief_r, slot_len));
+    pieces.extend(plate_openings(cut, slot_len).into_iter().flatten());
     pieces.extend(holes.iter().map(|&c| circle(c, hole / 2.0)));
     let stem = format!("Motor plate {}", short_name(m));
     let mut stems = vec![stem.clone()];
