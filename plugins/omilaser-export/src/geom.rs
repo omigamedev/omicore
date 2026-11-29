@@ -880,7 +880,7 @@ struct Pieces {
 impl Pieces {
     fn new(paths: Vec<Path>) -> Pieces {
         let n = paths.len();
-        let end = |k: usize| if k % 2 == 0 { paths[k / 2].start } else { paths[k / 2].end() };
+        let end = |k: usize| if k.is_multiple_of(2) { paths[k / 2].start } else { paths[k / 2].end() };
         let cell = |p: P| ((p[0] / JOIN).round() as i64, (p[1] / JOIN).round() as i64);
         // Ends in one set when nearer than JOIN, through any number of others.
         let mut parent: Vec<usize> = (0..2 * n).collect();
@@ -1129,7 +1129,8 @@ impl Pieces {
 ///
 /// Contours come first, and never take in a stroke, which would open them: where three pieces or
 /// more meet, each group of pieces that close is walked round its outside, which is its contour
-/// (or its contours, where they touch at a corner), and what is left inside is taken again. A
+/// (or its contours, where they touch at a corner), and what is left inside is taken again; closed
+/// shapes drawn side by side, each with its own copy of the side they share, stay apart. A
 /// piece no loop runs through (a line from a contour to nowhere, an axis drawn across one between
 /// two of its corners once the outline is taken, a line between two contours) is a stroke, and
 /// the strokes are joined end to end into the longest runs they make: where three or more meet,

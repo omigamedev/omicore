@@ -61,8 +61,11 @@ pub const NO_PARTS: &str = "the design has no laser parts. OmiLaser Export write
 /// an axis or a centre line drawn across it would be, since SolidCraft does not tell an exporter
 /// which lines are centerlines.
 fn lines_across(s: &RoleSketch) -> usize {
+    if s.role.role != Role::Cut {
+        return 0;
+    }
     let closed: Vec<Shape> = s.shapes.iter().filter(|x| x.closed()).cloned().collect();
-    if s.role.role != Role::Cut || closed.is_empty() {
+    if closed.is_empty() {
         return 0;
     }
     s.shapes.iter().filter(|x| matches!(x, Shape::Path(p) if !p.closed && geom::runs_inside(p, &closed))).count()
