@@ -287,7 +287,7 @@ impl<'h> Run<'h> {
         let body = self.body();
         let at = self.world(p).map(|v| (v * 1e6).round() / 1e6 + 0.0);
         match self.host.run("body.print_face", json!({"body": body, "point": at})) {
-            Ok(reply) => match reply.get("face").and_then(Value::as_str).filter(|face| face.contains("blend(")) {
+            Ok(reply) => match reply.get("face").and_then(Value::as_str).filter(|face| is_blend(face)) {
                 Some(face) => match self.host.run("body.print_face", json!({"body": body})) {
                     Ok(_) => self.warnings.push(format!("{body} has no print face: the point {at:?} lies on a chamfer ({face}), which would lay the part tilted")),
                     Err(Failure::Command(_, why)) => self.warnings.push(format!("{body}'s print face is a chamfer ({face}), which lays the part tilted, and clearing it failed: {why}")),
@@ -553,6 +553,13 @@ pub fn placement_of(list: &Value, id: u64) -> Place {
         at = c.get("parent").and_then(Value::as_u64).unwrap_or(0);
     }
     place
+}
+
+/// Whether SolidCraft's persistent name `face` names a chamfer's or a fillet's face:
+/// `F<feature>:blend(<edge>)`, maybe a piece of one (`#…`) or a copy (`@…`). A face whose piece
+/// qualifier only names a blend beside it, `F1:-z#[F2:blend(…)]`, is not one.
+fn is_blend(face: &str) -> bool {
+    face.split_once(':').is_some_and(|(feature, role)| feature.starts_with('F') && role.starts_with("blend("))
 }
 
 /// How `component.activate` names component `id`: the design itself is `"root"`.
@@ -912,6 +919,9 @@ mod tests {
         assert!(h.0.print_faces.is_empty() && out.get("print_faces").is_none());
         let warning = out["warnings"][0].as_str().unwrap();
         assert!(warning.starts_with("Tray has no print face") && warning.contains("F2:blend(F1:-y|F1:-z)"), "{warning}");
+        // A chamfer's face, a piece of one or a copy of one; not a face beside one.
+        assert!(is_blend("F2:blend(F1:-y|F1:-z)") && is_blend("F12:blend(F3:side:l1|F3:start)#2") && is_blend("F2:blend(F1:-y|F1:-z)@F5.1"));
+        assert!(!is_blend("F1:-z") && !is_blend("F1:-z#[F2:blend(F1:-y|F1:-z),F1:-x]") && !is_blend("F3:start") && !is_blend("print face"));
     }
 
     #[test]
