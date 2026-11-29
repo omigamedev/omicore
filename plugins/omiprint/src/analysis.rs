@@ -787,7 +787,7 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
         return Vec::new();
     }
     let step = lim.layer.max(height / 300.0);
-    let cell = 0.2f64.max((uh - ul).max(vh - vl) / 300.0);
+    let cell = 0.2f64.max((uh - ul).max(vh - vl) / 200.0);
     let nx = ((uh - ul) / cell).ceil() as usize + 3;
     let ny = ((vh - vl) / cell).ceil() as usize + 3;
     let (x0, y0) = (ul - cell, vl - cell);
@@ -797,16 +797,22 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
         let h = mesh.corners(i).map(|q| dot(q, up));
         (h[0].min(h[1]).min(h[2]), h[0].max(h[1]).max(h[2]))
     }).collect();
+    // Triangles that stand upright: a slice that meets only these, and the same ones as the slice
+    // below, is the same section.
+    let upright: Vec<bool> = (0..mesh.t.len()).map(|i| dot(mesh.normal(i), up).abs() < 1e-9).collect();
     let mut below: Option<Vec<bool>> = None;
+    let mut met_below: Vec<usize> = Vec::new();
     let mut out = Vec::new();
     let mut z = bed.max(lo) + step / 2.0;
     while z < hi {
+        let met: Vec<usize> = (0..mesh.t.len()).filter(|&i| spans[i].0 <= z && spans[i].1 >= z).collect();
+        if below.is_some() && met == met_below && met.iter().all(|&i| upright[i]) {
+            z += step;
+            continue;
+        }
         // The slice's segments, then each row of cells filled between its crossings.
         let mut segs: Vec<([f64; 2], [f64; 2])> = Vec::new();
-        for i in 0..mesh.t.len() {
-            if spans[i].0 > z || spans[i].1 < z {
-                continue;
-            }
+        for &i in &met {
             let c = mesh.corners(i);
             let h = c.map(|q| dot(q, up) - z);
             let mut pts: Vec<[f64; 2]> = Vec::new();
@@ -841,7 +847,9 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
                 }
             }
         }
-        if let Some(prev) = &below {
+        // A slice with material only where the slice below has it holds all of it.
+        let grows = below.as_ref().is_some_and(|prev| grid.iter().zip(prev).any(|(g, p)| *g && !*p));
+        if let Some(prev) = below.as_ref().filter(|_| grows) {
             // Held: on or beside material in the slice below, within the overhang's reach (a
             // square's reach: the slice below dilated along its rows, then its columns).
             let held = dilate(prev, nx, ny, reach);
@@ -916,6 +924,7 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
             }
         }
         below = Some(grid);
+        met_below = met;
         z += step;
     }
     out
@@ -925,31 +934,37 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
 /// cell is set when any within `reach` along both rows and columns is. Two passes of running
 /// counts, so it takes the same time whatever the reach.
 fn dilate(cells: &[bool], nx: usize, ny: usize, reach: usize) -> Vec<bool> {
-    let along = |get: &dyn Fn(usize) -> bool, n: usize, set: &mut dyn FnMut(usize, bool)| {
-        // A window of 2 reach + 1 cells, its count of set cells kept as it slides.
-        let mut count = 0usize;
-        for i in 0..(reach.min(n.saturating_sub(1)) + 1).min(n) {
-            count += get(i) as usize;
-        }
-        for i in 0..n {
-            set(i, count > 0);
-            if i + reach + 1 < n {
-                count += get(i + reach + 1) as usize;
-            }
-            if i >= reach {
-                count -= get(i - reach) as usize;
-            }
-        }
-    };
     let mut rows = vec![false; nx * ny];
     for j in 0..ny {
-        along(&|x| cells[j * nx + x], nx, &mut |x, on| rows[j * nx + x] = on);
+        grow_line(cells, &mut rows, j * nx, 1, nx, reach);
     }
     let mut out = vec![false; nx * ny];
     for x in 0..nx {
-        along(&|j| rows[j * nx + x], ny, &mut |j, on| out[j * nx + x] = on);
+        grow_line(&rows, &mut out, x, nx, ny, reach);
     }
     out
+}
+
+/// One line of `cells`, `n` long from `start`, `stride` apart, grown by `reach` into `out`: a
+/// window of 2 reach + 1 cells slides along it, its count of set cells kept as it goes.
+fn grow_line(cells: &[bool], out: &mut [bool], start: usize, stride: usize, n: usize, reach: usize) {
+    if n == 0 {
+        return;
+    }
+    let at = |i: usize| start + i * stride;
+    let mut count = 0usize;
+    for i in 0..=reach.min(n - 1) {
+        count += cells[at(i)] as usize;
+    }
+    for i in 0..n {
+        out[at(i)] = count > 0;
+        if i + reach + 1 < n {
+            count += cells[at(i + reach + 1)] as usize;
+        }
+        if i >= reach {
+            count -= cells[at(i - reach)] as usize;
+        }
+    }
 }
 
 /// One way the body could stand, and how well it would print so.
@@ -1242,14 +1257,23 @@ mod tests {
             [30.0 + 5.0 * a.cos(), 20.0 + 5.0 * a.sin()]
         }).collect();
         let m = with_hole([0.0, 0.0, 0.0], [60.0, 40.0, 200.0], &ring);
-        let none = &mut |pts: &[V3]| vec![None; pts.len()];
-        for passes in [Passes { walls: false, slices: false }, Passes { walls: true, slices: false }, Passes { walls: false, slices: true }] {
-            let t = std::time::Instant::now();
-            check(&m, UP, 0.0, &limits(), &Hints::default(), passes, none);
-            eprintln!("{passes:?}: {:?}", t.elapsed());
-        }
         let t = std::time::Instant::now();
         let r = run(&m, &Hints::default());
+        let took = t.elapsed();
+        assert!(r.errors() == 0, "{:?}", r.problems);
+        assert!(took.as_millis() < 50, "took {took:?}");
+        // A cone 150 tall widening from Ø40 to Ø120, its sides 15° from upright: every slice
+        // grows on the one below, so each is drawn and searched in full.
+        let ring: Vec<[f64; 2]> = (0..64).map(|k| {
+            let a = std::f64::consts::TAU * k as f64 / 64.0;
+            [20.0 * a.cos(), 20.0 * a.sin()]
+        }).collect();
+        let mut cone = crate::mesh::prism(&ring, 0.0, 150.0);
+        for q in cone.p.iter_mut().filter(|q| q[2] > 1.0) {
+            *q = [q[0] * 3.0, q[1] * 3.0, q[2]];
+        }
+        let t = std::time::Instant::now();
+        let r = run(&cone, &Hints::default());
         let took = t.elapsed();
         assert!(r.errors() == 0, "{:?}", r.problems);
         assert!(took.as_millis() < 400, "took {took:?}");
