@@ -237,6 +237,9 @@ DESIGNS = {
     "rover-kerf-on-layer.sc": rover("layer"),
     "no-laser-parts.sc": no_laser_parts(),
 }
+# omilaser-plates.sc is not written here: OmiLaser itself made it (its branch omilaser-1 at c0a2664,
+# omilaser.laser, omilaser.plate and omilaser.plate with kind deck, all with their defaults), so the
+# cases on it export laser parts exactly as OmiLaser builds and names them.
 
 # (case, slot, what it shows, options, design, error kind and message it expects instead)
 CASES = [
@@ -248,6 +251,8 @@ CASES = [
     ("svg", "svg", "Defaults: red cuts, blue scores, black fills, in mm", {}, "rover.sc", None),
     ("svg-as-placed", "svg", "Where the design lays the parts flat", {"placement": "design"}, "rover.sc", None),
     ("svg-kerf-on-layer", "svg", "The kerf on the layer can't go in an SVG: the outlines as drawn, and a warning", {}, "rover-kerf-on-layer.sc", None),
+    ("lbrn2-omilaser-plates", "lbrn2", "A grid plate and a deck made by OmiLaser itself, with its laser profile: 96 and 86 M3 holes, a servo window, strap slots, labels scored in its single-stroke font", {}, "omilaser-plates.sc", None),
+    ("svg-omilaser-plates", "svg", "OmiLaser's grid plate and deck as an SVG", {}, "omilaser-plates.sc", None),
     ("lbrn2-refused-no-laser-parts", "lbrn2", "A design whose sketches name no laser part: refused, saying how OmiLaser names them", {}, "no-laser-parts.sc", ("unsupported", "the design has no laser parts")),
     ("svg-refused-empty-design", "svg", "An empty design: refused", {}, None, ("unsupported", "the design has no laser parts")),
 ]
