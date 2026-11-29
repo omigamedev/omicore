@@ -1,20 +1,24 @@
 # OmiPrint: a SolidCraft plugin
 
 3D-printing tools for SolidCraft. OmiPrint sets the printer profile every Omi plugin reads, makes
-the test pieces that tune it, and puts screw holes, insert pockets and nut traps on any face of any
-body, drawn so that they print without support. Its commands sit behind one button, **Print**, in
-the Plugins group on the Model tab, and in the Plugins menu:
+the test pieces that tune it, checks whether a body prints without support, puts screw holes,
+insert pockets and nut traps on any face of any body, drawn so that they print without support, and
+splits a part too big for the bed into pieces that fit, joined again. Its commands sit behind one
+button, **Print**, in the Plugins group on the Model tab, and in the Plugins menu:
 
 | Entry | What it does |
 |---|---|
 | `printer` | **Printer profile**: saves the printer profile into the design, or makes the calibration test pieces that tune it |
+| `print-check` | **Print check**: whether each body prints without support as it stands, what would not and where, and the fixes; it can find the best way up and mark it as the print face |
 | `fastener` | **Fastener holes**: clearance holes, counterbores, countersinks, heat-set insert pockets, nut traps, self-tapping pilots, printed threads and slots, on faces you pick, singly or in grids and circles |
+| `split` | **Split**: a part cut to fit the bed, along planes you place or in a grid, joined by dowels, pins, keys, a dovetail, jigsaw edges, a screwed lap, magnets or glue; each piece a component that stands on its cut face to print |
 
 ![A plate with every kind of fastener hole OmiPrint makes](images/omiprint-landscape.png)
 
 Everything OmiPrint makes is ordinary SolidCraft modelling: holes (`solid.hole`), sketches and
-extrudes, revolves and patterns, named after the hole ("M3 counterbore", "M3 counterbore bevel").
-A run is a single undo step. The plugin needs no file, network or settings access.
+extrudes, revolves and patterns, splits and combines, named after what they make ("M3
+counterbore", "Beam cut 1"). A run is a single undo step. The plugin needs no file, network or
+settings access.
 
 The pictures here are SolidCraft's own renders of what OmiPrint made.
 
@@ -26,10 +30,10 @@ targets: 0.51.0 is built for SolidCraft 0.51 and tested on 0.51.2.
 Download `omiprint-0.51.0.zip` from the
 [latest release](https://github.com/omigamedev/omiprint/releases/latest). In SolidCraft
 (desktop), open **Preferences > Plugins > Install plugin…** and pick it. The review lists the
-SolidCraft commands it may use (sketches, solids, holes, patterns, components, the design's
-parameters, faces and print faces); it asks for no file or network access, and its fuel and memory
-requests fit SolidCraft's default limits. OmiPrint's plugin id is `omiprint`, so its commands are
-`omiprint.printer` and `omiprint.fastener`.
+SolidCraft commands it may use (sketches, solids, holes, patterns, splits, components, the design's
+parameters, meshes, faces and print faces); it asks for no file or network access, and its fuel and
+memory requests fit SolidCraft's default limits. OmiPrint's plugin id is `omiprint`, so its
+commands are `omiprint.printer`, `omiprint.print-check`, `omiprint.fastener` and `omiprint.split`.
 
 **Updates.** SolidCraft looks for newer versions itself, at each start and once a day, among the
 releases of [omigamedev/omiprint](https://github.com/omigamedev/omiprint). A newer one shows
@@ -156,14 +160,14 @@ The limits come from the printer profile, and the form can override each one.
 
 | Problem | When | Severity |
 |---|---|---|
-| **Overhang** | A face leans further from vertical than the overhang limit (46.4° for a 0.4 mm nozzle on 0.2 mm layers), off the bed | error |
+| **Overhang** | A face leans further from vertical than the overhang limit (46.4° for a 0.4 mm nozzle on 0.2 mm layers), off the bed | error; a warning for a strip reaching no more than two lines out, such as a printed thread's flank, which prints because it is small |
 | **Bridge** | A flat ceiling held on two opposite sides spans more than the longest bridge (5 mm) | warning up to twice the limit, error past it |
 | **Shelf** | A flat ceiling held on one side only: it starts in the air | error |
 | **Island** | A flat ceiling held by nothing: it starts in mid-air | error |
 | **Hole hanging over a void** | A hole goes on up over a pocket that opens downwards, with no bridge layers | error |
 | **Hole lying down** | A round hole over 3 mm whose axis lies further from vertical than the limit, not a teardrop | warning up to the bridge limit across, error past it |
 | **Downward fillet**, **boss lying down** | A rounded edge, or a round boss, whose underside faces down past the limit | warning when it overhangs for two layers or less, error past that |
-| **Thin wall**, **thin floor** | A wall thinner than two lines (one line: error), a floor or roof thinner than two layers (one layer: error) | warning or error |
+| **Thin wall**, **thin floor** | A wall thinner than two lines (one line: error), a floor or roof thinner than two layers (one layer: error), between faces that look nearly opposite ways | warning or error |
 | **Gap** | Faces closer than the print-in-place gap side by side (0.3 mm), or two layers one over the other: they fuse | error |
 | **Mid-air** | The slice pass: material that starts in mid-air though no face leans too far, such as a cone's point or a ridge facing down | error |
 | **Below the bed** | Part of the body reaches below the face it stands on | error |
@@ -173,20 +177,31 @@ How it looks:
 - **The face pass** reads the body's mesh, as SolidCraft tessellates it, and flags every triangle
   that faces down past the limit, off the bed. Flagged triangles that touch are one region.
 - **Each region is classified.** A flat one is a bridge if chords across it end on edges held from
-  below at both ends in some direction, and its span is the longest chord in the best direction.
-  The body's cylinders (`model.faces`) tell holes from bosses, and a point on the top of each hole's
-  circle tells a round hole from a teardrop. A curved region on a face SolidCraft names `blend` is a
-  fillet.
+  below at both ends in some direction (every 15°, and along its own longest edges), and its span
+  is the longest chord in the best direction. A free edge that runs straight, or in one gentle
+  curve, from a held edge to a held edge is a bridge of its own: the line printed over it is held at
+  both ends, so it carries the ceiling beside it, as across the slot of Fastener's bridge layers or
+  a nut slot's mouth. A sliver within a line of its held edges, and a hole whose edge is never
+  further from them than a bridge layer's square leaves it, are carried too. The body's cylinders
+  (`model.faces`) tell holes from bosses, and a point on the top of each hole's circle tells a round
+  hole from a teardrop. A curved region on a face SolidCraft names `blend` is a fillet.
+- **Facets are read as the surface they cut.** A cone or a plane cut into small facets, such as a
+  hole's 45° chamfer, has facets either side of its own lean: when its facets lean within 4° of one
+  another, the surface is judged by their mean, so a 45° chamfer passes a 46.4° limit.
 - **Walls and gaps**: rays cast into the body from its surface find walls and floors thinner than
-  their limit, and rays cast out of it find faces that come back closer than the gap. With **Gaps
-  between the bodies**, it does the same between bodies printed together, in place.
+  their limit, and rays cast out of it find faces that come back closer than the gap. Only faces
+  that look within 25° of opposite ways count: where faces meet at a sharper angle, the part narrows
+  to an edge, which prints layer by layer as it is. A thin spot smaller than a line square is too
+  small to print at all. With **Gaps between the bodies**, it does the same between bodies printed
+  together, in place.
 - **The slice pass** slices the body at layer steps, each slice drawn on a grid of cells: material
   with nothing under it in the slice below, within the overhang's reach, and touching nothing that
-  has, starts in mid-air.
+  has, starts in mid-air. A slice that repeats the one below is skipped, so a tall part is checked in
+  a moment.
 
-OmiPrint's own test pieces probe past your limits on purpose: the overhang fan's steep wedges, the
-bridge ladder's long bridges and the gap card's narrow gaps are reported as what they measure, not
-as problems, so the pieces pass.
+Every hole Fastener makes, and every one of OmiPrint's test pieces, passes. The test pieces probe
+past your limits on purpose: the overhang fan's steep wedges, the bridge ladder's long bridges and
+the gap card's narrow gaps are reported as what they measure, not as problems.
 
 ## Fastener holes
 
@@ -329,7 +344,7 @@ for two connectors, a plate joint on a part that is no plate, more pieces than o
 
 | Where to cut | What it does |
 |---|---|
-| **Fit the bed** | Finds the fewest cuts that make every piece fit the printer profile's bed, its usable volume (250 × 250 × 253 mm on a P2S, the bed less its margins), standing on its cut face. A part that fits already is refused: nothing to split |
+| **Fit the bed** | Finds the fewest cuts that make every piece fit the printer profile's bed, its usable volume (250 × 250 × 253 mm on a P2S, the bed less its margins), standing on its cut face. A joint that reaches past the cut (keys, a tongue, jigsaw tabs, a lap) is allowed for: the pieces are planned on a bed short of twice its reach, since a piece between two seams reaches past both. A part that fits already is refused: nothing to split |
 | **Along lines you draw** | Up to six cuts: flat faces you pick (their planes), or straight lines of a sketch (the plane through each, along the sketch's normal). Each cuts every piece it crosses |
 | **A grid, for plates** | Cuts a plate (up to 25 mm thick) into even tiles square to its face, as few as fit the bed or the columns and rows you set |
 
@@ -354,19 +369,20 @@ SIGGRAPH Asia 2012), not its code:
 | Joint | What is made | Sizes (P2S profile, defaults) |
 |---|---|---|
 | **Printed dowels** (default) | A hole square to the cut in each piece, its end a 90° cone and its mouth chamfered 0.4 mm; separate pins, printed lying on one of two flats, their ends chamfered 0.5 mm, a component placed in their holes | Ø5 (3–12); the hole Ø5 + the snug fit + the hole compensation (5.35); 1.5 Ø into each piece, the hole 0.3 deeper; the pin 2 × 7.5 − 0.4 = 14.6 long |
-| **Steel dowels** | The same holes, for bought dowel pins (ISO 8734 or 2338): pressed (the press fit, a 0.5 mm lead-in) or glued (snug) | Ø3, 4, 5 or 6; the standard length nearest 2 × 1.5 Ø |
+| **Steel dowels** | The same holes, for bought dowel pins (ISO 8734 or 2338): pressed (the press fit, a 0.5 mm lead-in) or glued (snug) | Ø3, 4, 5 or 6; the shortest standard length that reaches 1.5 Ø into each piece (Ø4: 12, Ø5: 16) |
 | **Filament pins** | The same holes, for pieces of 1.75 mm filament, glued: they line the pieces up and hold nothing | the hole 1.75 + snug + compensation (2.1), 4 mm or more into each piece |
 | **Keys** | Square keys with 45° sides on one piece's cut face, joined to it, in pockets cut with clearance in the other | 6 mm wide, as tall as leaves a 1 mm top; (compensation + fit) / 2 clearance each side |
 | **Sliding dovetail** | A tongue on one piece, wider at its end (1:6 flanks), in a groove in the other, sliding along the way the part prints, so both pieces print with the profile in their layers | 5 mm deep, 10 mm wide at its root; the sliding fit |
-| **Jigsaw edge** | Dovetail tabs along the cut of a plate printed flat, alternately into either piece; each piece prints flat, its tabs' walls upright | a 15 mm pitch (10–30): necks 0.35 × the pitch (more than three lines), ends 0.55 ×, 0.4 × deep |
-| **Screwed lap** | The plate halved in thickness over an overlap (three times its thickness at least), the halves screwed through: a clearance hole through both, and a nut trap with bridge layers in the lower half where it is thick enough (OmiPrint's fastener holes) | M3, M4 or M5; two screws at least, about ten diameters apart |
+| **Jigsaw edge** | Dovetail tabs along the cut of a plate printed flat, alternately into either piece, kept clear of the plate's holes near the cut; each piece prints flat, its tabs' walls upright | a 15 mm pitch (10–30): necks 0.35 × the pitch (more than three lines), ends 0.55 ×, 0.4 × deep |
+| **Screwed lap** | The plate halved in thickness over an overlap (three times its thickness at least), the halves screwed through: a clearance hole through both, and a nut trap with bridge layers in the lower half where that half holds the pocket and two layers over it (OmiPrint's fastener holes), else a washer and a nut | M3, M4 or M5; two screws at least, about ten diameters apart, of the standard length (ISO 4762) that passes both halves and the nut |
 | **Magnets** | A pocket for a disc magnet in each cut face, its end a 90° cone | Ø5 × 2 to Ø12 × 3; the pocket snug, a tenth deeper, in whole layers |
 | **Glue** | Nothing: a butt joint, its edges chamfered | |
 
 **Placement:** at least two connectors on each part of each seam, so a round pin can't turn the
 pieces about it; about ten diameters apart (or the number you set), spread, not in a line, when
 the section allows; each hole's edge at least its diameter, and two perimeters and a millimetre,
-from the section's outline; clear of the other cuts and of the no-cut zones.
+from the section's outline, and as far from the next hole; clear of the other cuts (a plane that
+cuts several pieces is one cut for this) and of the no-cut zones.
 
 The reply suggests a **glue** for the profile's material: CA, epoxy or an acetone weld for PLA; CA
 or epoxy for PETG (no hobby solvent touches it); an acetone weld or CA for ABS and ASA. Near motors
@@ -388,7 +404,9 @@ Split checks it standing so, as **Print check** does; when it would need support
 piece's other cut faces, then the best ways the orientation search finds, and marks the piece's
 print face on the first that prints without support. A plate joined by a jigsaw edge or a lap
 prints flat (a lap's upper piece upside down, its step facing up), and a dovetail's pieces upright.
-The reply gives each piece's way up and its check.
+Each piece, as made, keys, tongue or tabs and all, is measured against the bed standing so. The
+reply gives each piece's size, way up, check and whether it fits, and lists in `print_faces` the
+bodies it marked to print, the pins' too.
 
 The cut faces' edges get a **0.5 × 45° chamfer**: it takes the elephant's foot of a piece standing
 on its cut face, and leaves a groove at the seam to fill. **Pieces apart** moves the pieces away
