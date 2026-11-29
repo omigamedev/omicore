@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Fastener holes</title>
+  <path d="M58 35.15L32 50.16L32 43.86L58 28.85ZM32 50.16L6 35.15L6 28.85L32 43.86ZM32 13.84L58 28.85L32 43.86L6 28.85Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M58 35.15L32 50.16L32 43.86L58 28.85Z" fill="#8e9faf"/>
+  <path d="M58 35.15L32 50.16" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 50.16L6 35.15L6 28.85L32 43.86Z" fill="#b8c3cf"/>
+  <path d="M32 50.16L6 35.15" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 13.84L58 28.85L32 43.86L6 28.85Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M38.5 32.6A9.19 5.31 0 0 1 25.5 25.09A9.19 5.31 0 0 1 38.5 32.6Z" fill="#8e9faf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M35.12 30.65A4.41 2.55 0 0 1 28.88 27.05A4.41 2.55 0 0 1 35.12 30.65Z" fill="#34465b"/>
+  <path d="M35.68 28.85A3.68 2.12 0 0 1 33.29 30.84L33.29 25.43A3.68 2.12 0 0 0 35.68 23.44Z" fill="#236ead"/>
+  <path d="M33.29 30.84A3.68 2.12 0 0 1 28.32 28.85L28.32 23.44A3.68 2.12 0 0 0 33.29 25.43Z" fill="#328bd3"/>
+  <path d="M35.68 28.85A3.68 2.12 0 0 1 28.32 28.85L28.32 23.44A3.68 2.12 0 0 0 35.68 23.44Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M39.72 23.44A7.72 4.46 0 0 1 34.7 27.62L34.7 22.52A7.72 4.46 0 0 0 39.72 18.34Z" fill="#236ead"/>
+  <path d="M34.7 27.62A7.72 4.46 0 0 1 24.28 23.44L24.28 18.34A7.72 4.46 0 0 0 34.7 22.52Z" fill="#328bd3"/>
+  <path d="M39.72 23.44A7.72 4.46 0 0 1 24.28 23.44L24.28 18.34A7.72 4.46 0 0 0 39.72 18.34Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M37.46 21.49A7.72 4.46 0 0 1 26.54 15.19A7.72 4.46 0 0 1 37.46 21.49Z" fill="#b9ddf8" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M34.21 19.62L31.19 20.08L28.98 18.81L29.79 17.06L32.81 16.6L35.02 17.87Z" fill="#236ead" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
