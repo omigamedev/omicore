@@ -268,7 +268,13 @@ impl<'h> Run<'h> {
     /// through `p`, a point of the part's own frame as it is drawn before [`Run::finish`] places
     /// it, sent in the design's coordinates ([`Run::world`]). An STL or 3MF export that lays bodies
     /// on their print faces, or a slicer, then lays the part on it, face down. Call it once the
-    /// part's body is complete, with `p` well inside a flat face, away from its edges.
+    /// part's body is complete, with `p` well inside a flat face, away from its edges, its
+    /// chamfers and its holes ([`crate::kit::print_point`] finds one).
+    ///
+    /// SolidCraft takes the face nearest the point. It refuses a curved one (a revolved chamfer, a
+    /// hole's wall), and replies with the name of the face it took: one named for a blend (a
+    /// chamfer's flat bevel) would lay the part tilted, so its mark is cleared again. Either way the
+    /// part keeps no print face, and its `warnings` say why.
     ///
     /// A preview marks nothing ([`Run::preview`]). [`Run::finish`] lists the bodies marked in the
     /// reply's `print_faces`, and a face SolidCraft refuses in its `warnings`: the part is made all
@@ -281,7 +287,14 @@ impl<'h> Run<'h> {
         let body = self.body();
         let at = self.world(p).map(|v| (v * 1e6).round() / 1e6 + 0.0);
         match self.host.run("body.print_face", json!({"body": body, "point": at})) {
-            Ok(_) => self.print_faces.push(body),
+            Ok(reply) => match reply.get("face").and_then(Value::as_str).filter(|face| face.contains("blend(")) {
+                Some(face) => match self.host.run("body.print_face", json!({"body": body})) {
+                    Ok(_) => self.warnings.push(format!("{body} has no print face: the point {at:?} lies on a chamfer ({face}), which would lay the part tilted")),
+                    Err(Failure::Command(_, why)) => self.warnings.push(format!("{body}'s print face is a chamfer ({face}), which lays the part tilted, and clearing it failed: {why}")),
+                    Err(other) => return Err(other),
+                },
+                None => self.print_faces.push(body),
+            },
             Err(Failure::Command(_, why)) => self.warnings.push(format!("{body} has no print face: {why}")),
             Err(other) => return Err(other),
         }
@@ -861,6 +874,44 @@ mod tests {
         h.run("occurrence.move", json!({"occurrence": fixture["occurrence"], "to_matrix": Place::shift([0.0, 0.0, 100.0]).matrix()})).unwrap();
         plate(&mut h, None, [3.0, 4.0, 0.0]);
         assert_eq!(h.print_faces[0].2, json!([3.0, 4.0, 100.0]));
+    }
+
+    /// SolidCraft 0.51.2 as it answers a point over a bed chamfer that `solid.chamfer` cut: it takes
+    /// the chamfer's flat bevel, named for the blend of the edge it replaced.
+    struct Chamfered(Fake);
+
+    impl Host for Chamfered {
+        fn run(&mut self, command: &str, args: Value) -> Result<Value, Failure> {
+            let marks = command == "body.print_face" && args.get("point").is_some();
+            let mut reply = self.0.run(command, args)?;
+            if marks {
+                reply["face"] = json!("F2:blend(F1:-y|F1:-z)");
+            }
+            Ok(reply)
+        }
+        fn progress(&mut self, _: f32, _: &str) {}
+        fn cancelled(&mut self) -> bool {
+            false
+        }
+        fn open_form(&mut self, _: &str, _: &Value) -> Result<(), Failure> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_print_face_on_a_chamfer_is_cleared_and_warned_of() {
+        let mut h = Chamfered(Fake::default());
+        let mut run = Run::start(&mut h, &["Tray".to_string()], "XY").unwrap();
+        run.part("Tray").unwrap();
+        run.feature("solid.extrude", json!({"operation": "new", "name": "Tray", "body_name": "Tray"})).unwrap();
+        run.print_face([0.3, 0.0, 0.0]).unwrap();
+        let mut out = json!({});
+        run.finish(&mut out).unwrap();
+        // Marked, then cleared: the part lies as drawn, and the reply says why.
+        assert_eq!(h.0.args("body.print_face"), [&json!({"body": "Tray", "point": [0.3, 0.0, 0.0]}), &json!({"body": "Tray"})]);
+        assert!(h.0.print_faces.is_empty() && out.get("print_faces").is_none());
+        let warning = out["warnings"][0].as_str().unwrap();
+        assert!(warning.starts_with("Tray has no print face") && warning.contains("F2:blend(F1:-y|F1:-z)"), "{warning}");
     }
 
     #[test]
