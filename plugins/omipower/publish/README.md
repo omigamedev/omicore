@@ -112,7 +112,8 @@ above that, weld the cells into a pack with a BMS.
   front of its pusher, clear of the spring.
 - **9V blocks** lie in pockets with 10 mm for their snap clips and a slot for the clip's wires.
   **Coin cells** stack in round pockets on a plate, under a spring strip whose ends sit in slots
-  through the rim; a hole under each stack pushes it out.
+  through the rim, held down against the strip's bow by lips with 45° undersides over its edges
+  (a narrow strip under a 45° roof); a hole under each stack pushes it out.
 - Walls (1.6 mm), floor (1.2 mm) and the base's grid flanges are yours to set.
 
 ## Motor mounts

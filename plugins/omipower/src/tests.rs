@@ -365,6 +365,40 @@ fn wires_leave_by_the_ends_the_sides_or_the_floor() {
     assert_eq!(slots["plane"]["distance"], json!("-0.5"));
 }
 
+/// A coin holder's spring strip is held down at its ends, against its bow, by the rim over its
+/// edges: each strip slot, cut along X across the pocket and through the rim either side, rises
+/// from the strip's floor to two lips with 45° undersides and a channel between them narrower than
+/// the strip, or for a narrow strip to a 45° roof. The slots rose open through the top, so the
+/// stack's push lifted the strip out; and they began 0.5 inside the pocket, whose curve left rim in
+/// the strip's way at its edges.
+#[test]
+fn a_coin_holders_strip_is_held_down_under_lips() {
+    use omicore::outline::clearance;
+    for (params, w) in [(json!({"cell": "cr2032"}), 14.0), (json!({"cell": "cr2032", "parallel": 3, "series": 1, "plate_width": 5}), 5.0), (json!({"cell": "cr2032", "plate_width": 3}), 3.0)] {
+        let (h, out) = built("battery", params.clone());
+        let body = out["body"].as_str().unwrap();
+        let (ends, slot) = (out["pocket"]["strip_ends_mm"].as_f64().unwrap(), out["pocket"]["slot_mm"].as_f64().unwrap());
+        let (ox, top) = (out["size_mm"][0].as_f64().unwrap(), out["size_mm"][2].as_f64().unwrap());
+        // Along X through the whole holder: the pocket and both rims.
+        assert_eq!(sketch(&h, "strip slots")["plane"]["plane"]["x_dir"], json!([0.0, 1.0, 0.0]), "{params}");
+        let cut = extrusion(&h, "strip slots");
+        assert!((cut["start_offset"].as_f64().unwrap() + ox / 2.0 + 0.5).abs() < 1e-6 && (cut["distance"].as_f64().unwrap() - ox - 1.0).abs() < 1e-6, "{params}");
+        let profile = h.sketch(&format!("{body} strip slots profile")).unwrap();
+        let rows = params["parallel"].as_u64().unwrap_or(1);
+        let pitch = out["pocket"]["diameter_mm"].as_f64().unwrap() + 1.6;
+        for i in 0..rows {
+            let y = (i as f64 - (rows as f64 - 1.0) / 2.0) * pitch;
+            // The strip lies in its slot, under rim over its edges all the way up.
+            assert!(clearance(&profile, [y, ends + 0.25]) > 0.0, "{params}: row {i}");
+            for z in [ends + slot + 0.2, (ends + slot + top) / 2.0, top - 0.1] {
+                for side in [-1.0, 1.0] {
+                    assert!(clearance(&profile, [y + side * (w / 2.0 - 0.05), z]) < 0.0, "{params}: row {i}: open over the strip's edge at {z}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_slide_lid_is_a_part_of_its_own_that_slides() {
     let (h, out) = built("battery", json!({"cover": "lid"}));

@@ -928,9 +928,26 @@ fn nine_volt(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Resul
     Ok(out)
 }
 
+/// How far a coin holder's lips reach in over each edge of its spring strip. // proposal
+const STRIP_LIP: f64 = 1.5;
+
+/// A coin holder's strip slot about `y` seen along X (u along Y, v up): `width` wide and `slot`
+/// tall from `ends`, and over it two lips with 45° undersides reaching `lip` in over the strip's
+/// edges, the channel between them rising through the top at `top`; or, when the lips would leave
+/// no channel, a 45° roof meeting `width` / 2 over the slot. Either holds the strip's ends down
+/// against its bow, and prints without support: a flat roof would bridge the strip's width.
+fn strip_slot(y: f64, width: f64, ends: f64, slot: f64, lip: f64, top: f64) -> Piece {
+    let (a, z) = (width / 2.0, ends + slot);
+    if lip >= a - 1e-9 {
+        return polygon(&[[y - a, ends], [y + a, ends], [y + a, z], [y, z + a], [y - a, z]]);
+    }
+    polygon(&[[y - a, ends], [y + a, ends], [y + a, z], [y + a - lip, z + lip], [y + a - lip, top], [y - a + lip, top], [y - a + lip, z + lip], [y - a, z]])
+}
+
 /// A holder of coin cells: `parallel` round pockets in a row, each a stack of `series` cells on a
-/// contact plate, under a strip whose ends sit in slots through the rim and whose bow presses the
-/// stack (the leaf's height and travel). A hole under each stack pushes it out.
+/// contact plate, under a strip whose bow presses the stack (the leaf's height and travel) and whose
+/// ends sit in slots through the rim, under 45° lips ([`strip_slot`]). A hole under each stack
+/// pushes it out.
 fn coin(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Result<Value, Failure> {
     let printer = &s.printer;
     let (series, parallel) = (p.int("series"), p.int("parallel"));
@@ -950,10 +967,14 @@ fn coin(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Result<Val
         return Err(Failure::Input("plate_width", format!("is {} mm: the strip is wider than the pocket, {} mm across", mm(w), mm(round(2.0 * r)))));
     }
     let slot = t + 0.1 + printer.hole_comp;
-    // The strip's ends rest where its bow, pushed up by the tallest stack, meets the stack's top.
+    // The strip's ends rest where its bow, pushed up by the tallest stack, meets the stack's top,
+    // under lips over its edges whose tips keep 0.8 of rim above them, or a 45° roof when the
+    // lips would leave the channel between them less than a printed line either side.
     let stack = floor + t + f64::from(series) * cell.length;
     let ends = stack + free - check.pressed.1;
-    let top = ends + slot + 0.8;
+    let strip_w = w + 0.2;
+    let lip = if strip_w / 2.0 - STRIP_LIP < printer.min_feature() { strip_w / 2.0 } else { STRIP_LIP };
+    let top = ends + slot + lip + 0.8;
     let pitch = 2.0 * r + wall;
     let rows = parallel as usize;
     let ys: Vec<f64> = (0..rows).map(|i| (i as f64 - (rows as f64 - 1.0) / 2.0) * pitch).collect();
@@ -979,9 +1000,10 @@ fn coin(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Result<Val
     }
     let pockets: Vec<Piece> = ys.iter().map(|&y| circle([0.0, y], r)).collect();
     extrude(&mut run, &name, "pockets", Plane::Across(floor), &pockets, 0.0, top + 1.0 - floor, Op::Cut)?;
-    // The strip's slots through the rim at ±X, and the holes under each stack.
-    let strips: Vec<Piece> = ys.iter().flat_map(|&y| [rect([r - 0.5, y - (w + 0.2) / 2.0], [ox / 2.0 + 0.5, y + (w + 0.2) / 2.0]), rect([-ox / 2.0 - 0.5, y - (w + 0.2) / 2.0], [-r + 0.5, y + (w + 0.2) / 2.0])]).collect();
-    extrude(&mut run, &name, "strip slots", Plane::Across(ends), &strips, 0.0, top + 1.0 - ends, Op::Cut)?;
+    // The strip's slots along X, across the pocket and through the rim either side, so the strip
+    // passes from the pocket into the rim at its whole width; and the holes under each stack.
+    let strips: Vec<Piece> = ys.iter().map(|&y| strip_slot(y, strip_w, ends, slot, lip, top + 1.0)).collect();
+    extrude(&mut run, &name, "strip slots", yz(), &strips, -ox / 2.0 - 0.5, ox + 1.0, Op::Cut)?;
     extrude(&mut run, &name, "push holes", Plane::Across(-0.5), &under, 0.0, floor + 1.0, Op::Cut)?;
     let half_y = base.as_ref().map_or(oy / 2.0, |b| b.half[1]);
     finish_part(&mut run, &name, &[[0.0, -half_y, 0.0]], face, printer, preview)?;
@@ -993,7 +1015,7 @@ fn coin(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Result<Val
         "parallel": parallel,
         "volts": round(f64::from(series) * cell.volts),
         "spring_check": {"cells_in_line": series, "spread_mm": round(check.spread), "preload_mm": PRELOAD, "needed_mm": round(check.needed), "travel_mm": round(check.travel), "slack_mm": round(check.slack), "pressed_mm": [round(check.pressed.0), round(check.pressed.1)]},
-        "pocket": {"diameter_mm": round(2.0 * r), "strip_ends_mm": round(ends), "slot_mm": round(slot)},
+        "pocket": {"diameter_mm": round(2.0 * r), "strip_ends_mm": round(ends), "slot_mm": round(slot), "strip_lips_mm": round(lip)},
         "size_mm": [round(ox), round(oy), round(top)],
         "hardware": [format!("{rows} × contact plate {} wide × {} under each stack, its tab down through the floor", mm(w), mm(t)), format!("{rows} × spring strip {} wide × {}, about {} mm long, bowed {} mm down in its middle", mm(w), mm(t), mm((ox + 4.0).round()), mm(free))],
         "print": {"face": "the base, open side up", "material": printer.material},
