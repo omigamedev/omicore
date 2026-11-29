@@ -30,6 +30,7 @@ pub mod gear;
 pub mod grid;
 pub mod hardware;
 pub mod kit;
+pub mod laser;
 pub mod manifest;
 pub mod mech;
 pub mod mesh;
