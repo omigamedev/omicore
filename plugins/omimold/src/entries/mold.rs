@@ -226,6 +226,12 @@ impl Block {
         at[0] >= self.u.0 - 1e-9 && at[0] <= self.u.1 + 1e-9
     }
 
+    /// Whether a circle about (u, v) of radius `r` reaches into this piece: a hole across the split
+    /// is cut in both pieces it crosses.
+    pub fn reaches(&self, at: [f64; 2], r: f64) -> bool {
+        at[0] + r > self.u.0 + 1e-9 && at[0] - r < self.u.1 - 1e-9
+    }
+
     /// The face it prints on: the bottom's bottom, the top's top.
     pub fn bed(&self) -> f64 {
         match self.half {
@@ -669,7 +675,7 @@ impl Plan {
             let r = s.nut.map_or(s.hole / 2.0, |(af, _)| hardware::hex_corners(af) / 2.0);
             out.extend(s.sites.iter().map(|p| (p[0], p[1], r)));
         }
-        out.retain(|o| piece.holds([o.0, o.1]) || (o.0 - piece.u.0).abs() < o.2 || (o.0 - piece.u.1).abs() < o.2);
+        out.retain(|o| piece.reaches([o.0, o.1], o.2));
         out
     }
 
@@ -855,11 +861,13 @@ fn build_piece(run: &mut Run, plan: &Plan, piece: &Block, place: &Place, part: &
         }
     }
     // The openings through the top, beside the cavity: a bottom fill's sprue and the screws' holes,
-    // at once.
+    // at once. The sprue, the vents and the cup are cut in each piece they reach into: one across
+    // the split is cut in both.
     let screws = plan.screws.as_ref();
+    let sprue_here = piece.reaches(plan.sprue, plan.sprue_d / 2.0);
     if top {
         let mut through: Vec<Shape> = Vec::new();
-        if plan.sprue_into.is_none() && piece.holds(plan.sprue) {
+        if plan.sprue_into.is_none() && sprue_here {
             through.extend(Builder::circles(&[plan.sprue], plan.sprue_d / 2.0));
         }
         if let Some(s) = screws {
@@ -873,11 +881,11 @@ fn build_piece(run: &mut Run, plan: &Plan, piece: &Block, place: &Place, part: &
         // Down into the cavity, each only to the high point it opens on, so that beside a fin or a
         // peak narrower than itself the mould stays whole: a top fill's sprue, and the vents, those
         // that end as deep in one cut.
-        if let (Some(end), true) = (plan.sprue_into, piece.holds(plan.sprue)) {
+        if let (Some(end), true) = (plan.sprue_into, sprue_here) {
             let s = b.sketch("sprue", f.level(piece.w.1), &Builder::circles(&[plan.sprue], plan.sprue_d / 2.0))?;
             b.extrude("sprue", s, Some(piece.w.1 - end), true, "cut", None)?;
         }
-        let vents: Vec<[f64; 3]> = plan.vents.iter().copied().filter(|v| piece.holds([v[0], v[1]])).collect();
+        let vents: Vec<[f64; 3]> = plan.vents.iter().copied().filter(|v| piece.reaches([v[0], v[1]], plan.vent_d / 2.0)).collect();
         let mut ends: Vec<f64> = vents.iter().map(|v| v[2]).collect();
         ends.sort_by(f64::total_cmp);
         ends.dedup();
@@ -887,7 +895,7 @@ fn build_piece(run: &mut Run, plan: &Plan, piece: &Block, place: &Place, part: &
             let s = b.sketch(&label, f.level(piece.w.1), &Builder::circles(&at, plan.vent_d / 2.0))?;
             b.extrude(&label, s, Some(piece.w.1 - end), true, "cut", None)?;
         }
-        if let Some((c, r_top, depth)) = plan.funnel.filter(|(c, _, _)| piece.holds(*c)) {
+        if let Some((c, r_top, depth)) = plan.funnel.filter(|(c, r_top, depth)| piece.reaches(*c, r_top + 0.5 * (r_top - plan.sprue_d / 2.0) / depth)) {
             // Started half a millimetre over the face, so it cuts the face cleanly.
             let lean = (r_top - plan.sprue_d / 2.0) / depth;
             b.run.feature(
@@ -897,14 +905,17 @@ fn build_piece(run: &mut Run, plan: &Plan, piece: &Block, place: &Place, part: &
         }
     } else if let Some(run) = plan.runner {
         // The sprue on down to the runner, and the runner to the lowest point.
-        if piece.holds(plan.sprue) {
+        if sprue_here {
             let s = b.sketch("sprue", f.level(h), &Builder::circles(&[plan.sprue], plan.sprue_d / 2.0))?;
             b.extrude("sprue", s, Some(h - run.floor), true, "cut", None)?;
         }
     }
     if let Some(run) = plan.runner {
-        let (a0, a1) = (run.from[0].min(run.to[0]), run.from[0].max(run.to[0]));
-        let crosses = a1 >= piece.u.0 - 1e-9 && a0 <= piece.u.1 + 1e-9;
+        // Its reach across: half its width either side, and the half millimetre it runs on past the
+        // lowest point.
+        let side = run.d / 2.0 + 0.5;
+        let (a0, a1) = (run.from[0].min(run.to[0]) - side, run.from[0].max(run.to[0]) + side);
+        let crosses = a1 > piece.u.0 + 1e-9 && a0 < piece.u.1 - 1e-9;
         let reaches = !top || run.top() > h;
         if crosses && reaches {
             let r = run.d / 2.0;

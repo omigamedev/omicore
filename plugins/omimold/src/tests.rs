@@ -325,6 +325,36 @@ fn a_sprue_and_vents_from_the_top_stop_at_their_high_points() {
     assert_eq!(depth_of(&h, "Part mold top vents 2"), 40.0 - 19.5);
 }
 
+#[test]
+fn a_sprue_across_the_split_is_cut_in_both_pieces_it_crosses() {
+    // A pyramid on a 40 x 30 base, its apex at (20.5, 15, 20), filled from the top in four pieces:
+    // the split is at u = 20, half a millimetre beside the apex the sprue drops into, so the sprue
+    // (Ø10) and its cup reach into both top pieces, and so does a vent (Ø1.5) at the apex.
+    let pyramid = |h: &mut Fake| {
+        let positions = vec![[0.0, 0.0, 0.0], [40.0, 0.0, 0.0], [40.0, 30.0, 0.0], [0.0, 30.0, 0.0], [20.5, 15.0, 20.0]];
+        let triangles = vec![[0, 2, 1], [0, 3, 2], [0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]];
+        h.add_mesh("Part", 0, positions, triangles, Vec::new());
+    };
+    let mut h = Fake::default();
+    pyramid(&mut h);
+    let out = run(&mut h, "mold", on_part(json!({"pieces": "4", "fill": "top", "pull": "z", "clamp": "clamps"}))).unwrap();
+    assert_eq!(out["pieces"], json!(["Part mold top left", "Part mold top right", "Part mold bottom left", "Part mold bottom right"]));
+    let names = feature_names(&h);
+    for side in ["left", "right"] {
+        for cut in ["sprue", "pour cup"] {
+            let want = format!("Part mold top {side} {cut}");
+            assert!(names.contains(&want), "no {want} in {names:?}");
+        }
+    }
+    // Filled from the bottom, the apex's vent is cut in both.
+    let mut h = Fake::default();
+    pyramid(&mut h);
+    run(&mut h, "mold", on_part(json!({"pieces": "4", "pull": "z", "clamp": "clamps"}))).unwrap();
+    for side in ["left", "right"] {
+        assert_eq!(radii(&h, &format!("Part mold top {side} vents sketch")), [0.75], "{side}");
+    }
+}
+
 /// How far the extrusion called `name` reaches.
 fn depth_of(h: &Fake, name: &str) -> f64 {
     let e = h.args("solid.extrude").into_iter().find(|e| e["name"] == json!(name)).unwrap_or_else(|| panic!("no {name} in {:?}", feature_names(h)));
