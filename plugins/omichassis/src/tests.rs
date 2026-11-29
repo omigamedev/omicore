@@ -1,0 +1,567 @@
+//! The commands each entry sends, checked against omicore's fake host, which keeps a small model
+//! of a SolidCraft design and answers from it where the plugin reads the answer.
+
+use super::*;
+use omicore::fake::Plugin;
+use serde_json::{json, Value};
+
+/// OmiChassis, as the fake host sees it.
+pub(crate) struct Chassis;
+
+impl Plugin for Chassis {
+    const COMMANDS: &'static [&'static str] = &COMMANDS;
+}
+
+/// The fake host, holding OmiChassis to the commands its manifest lists.
+pub(crate) type Fake = omicore::fake::Fake<Chassis>;
+
+fn build(h: &mut Fake, entry: &str, params: Value) -> Result<Value, Failure> {
+    entries::execute(h, entry, &params)
+}
+
+/// Builds `entry` with `params` in a new design, or panics with why it could not.
+fn built(entry: &str, params: Value) -> (Fake, Value) {
+    let mut h = Fake::default();
+    let out = build(&mut h, entry, params.clone()).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"));
+    (h, out)
+}
+
+/// The field a refusal names, after checking that nothing was asked of the design but its
+/// settings and whether the run is a preview.
+fn refused(entry: &str, params: Value) -> &'static str {
+    let mut h = Fake::default();
+    match build(&mut h, entry, params.clone()) {
+        Err(Failure::Input(field, why)) => {
+            assert!(h.names().iter().all(|c| ["parameters.list", "plugin.preview"].contains(c)), "{entry} {params}: refused after {:?}", h.names());
+            assert!(!why.is_empty());
+            field
+        }
+        other => panic!("{entry} {params}: {other:?}"),
+    }
+}
+
+/// The names of the features of the timeline.
+fn features(h: &Fake) -> Vec<String> {
+    h.features().into_iter().map(str::to_owned).collect()
+}
+
+/// The joints made, with their arguments.
+fn joints(h: &Fake) -> Vec<&Value> {
+    h.args("joint.as_built")
+}
+
+fn kinds(h: &Fake, kind: &str) -> usize {
+    joints(h).iter().filter(|j| j["type"] == json!(kind)).count()
+}
+
+fn num(v: &Value) -> f64 {
+    v.as_f64().unwrap_or_else(|| panic!("{v} is not a number"))
+}
+
+#[test]
+fn the_manifest_is_written_from_the_entries() {
+    let text = plugin_json();
+    let m: Value = serde_json::from_str(&text).unwrap();
+    let names: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["balljoint", "arm", "knuckle", "steering"]);
+    assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
+    assert_eq!((&m["id"], &m["name"], &m["version"]), (&json!("omichassis"), &json!("OmiChassis"), &json!("0.51.0")));
+    assert_eq!(m["min_host_version"], json!("0.51.0"));
+    assert_eq!(m["updates"], json!({"github": "omigamedev/omichassis"}));
+    assert_eq!(m["runtime"]["commands"], json!(COMMANDS));
+    let mut sorted = COMMANDS.to_vec();
+    sorted.sort_unstable();
+    assert_eq!(sorted, COMMANDS, "the commands are listed sorted");
+    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Corners", "icon": "icons/corners.svg", "entries": ["balljoint", "arm", "knuckle", "steering"]}]));
+    // Every field, its shared definition inlined as SolidCraft inlines it, is the field as its
+    // entry declares it.
+    for (entry, written) in entries::all().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
+        for field in &entry.fields {
+            let property = &written["input_schema"]["properties"][field.key];
+            let mut full = match property.get("$ref").and_then(Value::as_str) {
+                Some(r) => m["$defs"][r.strip_prefix("#/$defs/").unwrap()].clone(),
+                None => json!({}),
+            };
+            for (k, v) in property.as_object().unwrap().iter().filter(|(k, _)| *k != "$ref") {
+                full[k] = v.clone();
+            }
+            assert_eq!(full, field.schema(), "{}.{}", entry.name, field.key);
+        }
+    }
+    // Every entry builds with its defaults, and each of its printed parts is marked to print on a
+    // face: the reply names them.
+    for entry in entries::all() {
+        let (h, out) = built(entry.name, json!({}));
+        assert!(out["components"].as_array().is_some_and(|c| !c.is_empty()), "{}", entry.name);
+        assert!(!h.print_faces.is_empty(), "{}", entry.name);
+        assert_eq!(out["print_faces"].as_array().unwrap().len(), h.print_faces.len(), "{}", entry.name);
+    }
+}
+
+#[test]
+fn every_field_explains_itself_and_every_picture_is_in_the_package() {
+    let mut named = std::collections::BTreeSet::new();
+    for entry in entries::all() {
+        for field in &entry.fields {
+            assert!(!field.help.is_empty(), "{}.{} has no help", entry.name, field.key);
+            if let Some(url) = field.link {
+                assert!(url.starts_with("https://github.com/omigamedev/omichassis#") && url.len() > 41, "{}.{}: {url}", entry.name, field.key);
+            }
+            if let schema::Ty::Choice { options, .. } = &field.ty {
+                let pictured = options.iter().filter(|o| o.image.is_some()).count();
+                assert!(pictured == 0 || pictured == options.len(), "{}.{}: {pictured} of {} options have a picture", entry.name, field.key, options.len());
+                named.extend(options.iter().filter_map(|o| o.image));
+            }
+        }
+    }
+    // The choices of shapes are shown, each option with its tip.
+    for (entry, key) in [
+        ("balljoint", "kind"),
+        ("balljoint", "ball"),
+        ("balljoint", "cup"),
+        ("balljoint", "rod"),
+        ("arm", "type"),
+        ("arm", "outer"),
+        ("arm", "pin"),
+        ("arm", "bushing"),
+        ("knuckle", "type"),
+        ("knuckle", "pivot"),
+        ("knuckle", "axle"),
+        ("knuckle", "steer"),
+        ("steering", "mechanism"),
+    ] {
+        let e = entries::find(entry).unwrap();
+        let schema::Ty::Choice { options, .. } = &e.field(key).unwrap().ty else { panic!("{entry}.{key}") };
+        assert!(options.iter().all(|o| o.image.is_some() && !o.tip.is_empty()), "{entry}.{key}");
+    }
+    // What SolidCraft takes: at most 256 pictures, each a PNG of at most 512 KiB and 1024 x 1024.
+    assert!(named.len() <= 256, "{} pictures", named.len());
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pictures");
+    for path in &named {
+        let name = path.strip_prefix("pictures/").unwrap_or_else(|| panic!("{path} is not under pictures/"));
+        assert!(name.ends_with(".png") && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)), "{path}");
+        let bytes = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{path}: {e} (tools/make_pictures.py draws it)"));
+        assert!(bytes.len() <= 512 * 1024, "{path} is {} bytes", bytes.len());
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "{path} is not a PNG");
+        let side = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+        assert!((1..=1024).contains(&side(16)) && (1..=1024).contains(&side(20)), "{path} is {} x {}", side(16), side(20));
+    }
+    // The package carries only the pictures the forms show.
+    for file in std::fs::read_dir(&dir).unwrap() {
+        let name = file.unwrap().file_name().into_string().unwrap();
+        assert!(named.contains(format!("pictures/{name}").as_str()), "pictures/{name} is shown by no option");
+    }
+    // Every entry's and the group's icon is in the package.
+    let icons = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("icons");
+    for icon in entries::all().iter().map(|e| e.icon).chain(["icons/corners.svg"]) {
+        let svg = std::fs::read_to_string(icons.join(icon.strip_prefix("icons/").unwrap())).unwrap_or_else(|e| panic!("{icon}: {e} (tools/make_icons.py draws it)"));
+        assert!(svg.contains(r#"viewBox="0 0 64 64""#) && !svg.contains("<text") && svg.len() <= 64 * 1024, "{icon}");
+    }
+}
+
+/// SolidCraft reads a controlling field that a script leaves out as missing, matching neither `eq`
+/// nor `in`; the plugin reads it as its default. No field may show at its controllers' defaults
+/// and be dropped from a script that leaves them out.
+#[test]
+fn no_field_is_lost_by_a_script_that_leaves_its_controller_out() {
+    for entry in entries::all() {
+        assert!(schema::dropped_when_left_out(&entry).is_empty(), "{}: {:?}", entry.name, schema::dropped_when_left_out(&entry));
+    }
+}
+
+#[test]
+fn every_help_link_opens_a_section_of_the_readme() {
+    // GitHub's anchors: a heading in lower case, without its punctuation, spaces made hyphens.
+    let readme = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("publish/README.md")).unwrap();
+    let anchors: Vec<String> = readme
+        .lines()
+        .filter_map(|l| l.strip_prefix('#'))
+        .map(|h| h.trim_start_matches('#').trim().to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-' || *c == '_').collect::<String>().replace(' ', "-"))
+        .collect();
+    let mut linked = std::collections::BTreeSet::new();
+    for entry in entries::all() {
+        for field in &entry.fields {
+            if let Some(url) = field.link {
+                let anchor = url.rsplit_once('#').unwrap().1;
+                assert!(anchors.iter().any(|a| a == anchor), "{}.{}: no section #{anchor} in publish/README.md", entry.name, field.key);
+                linked.insert(anchor);
+            }
+        }
+    }
+    // Every section the forms know of is linked from some field.
+    assert_eq!(linked.len(), 14, "{linked:?}");
+}
+
+// ---- ball joints ---------------------------------------------------------------------------------
+
+#[test]
+fn a_rod_end_is_a_cup_on_a_shank_with_its_ball_stud_in_it() {
+    let (h, out) = built("balljoint", json!({}));
+    assert_eq!(out["components"], json!(["Rod end 6 snap M3", "Ball stud 6"]));
+    assert_eq!(out["print_faces"], out["components"]);
+    // The seat: the ball, the hole compensation and the profile's snug fit, 6 + 0.2 + 0.15.
+    assert_eq!(out["cup"]["seat_mm"], json!(6.35));
+    assert_eq!(out["cup"]["seat_fit_mm"], json!(0.15));
+    // The lip leans within the overhang limit, and the ball swings 10° and more.
+    assert!(num(&out["cup"]["lip_overhang_deg"]) <= 46.4);
+    assert!(num(&out["cup"]["misalignment_deg"]) >= 10.0);
+    // The cup and its seat turned about Z, the fingers' slots cut down from the lip.
+    let f = features(&h);
+    for what in ["cup", "seat", "fingers"] {
+        assert!(f.iter().any(|n| n == &format!("Rod end 6 snap M3 {what}")), "{what}: {f:?}");
+    }
+    // The rod end turns on a ball joint about the ball's centre; the stud is held to the design.
+    assert_eq!((kinds(&h, "ball"), kinds(&h, "rigid")), (1, 1));
+    let ball = joints(&h).into_iter().find(|j| j["type"] == json!("ball")).unwrap();
+    assert_eq!(num(&ball["at"]["point"][2]), 4.375);
+}
+
+#[test]
+fn a_seat_fits_its_ball_by_the_profile_s_fit_class() {
+    for (seat, fit) in [("snug", 0.15), ("sliding", 0.35), ("press", -0.05)] {
+        let (_, out) = built("balljoint", json!({"seat": seat}));
+        assert_eq!(out["cup"]["seat_fit_mm"], json!(fit), "{seat}");
+        assert!((num(&out["cup"]["seat_mm"]) - (6.0 + 0.2 + fit)).abs() < 1e-9, "{seat}");
+    }
+    // A printer that takes more compensation draws the seat larger by as much.
+    let mut h = Fake::default();
+    h.set_param("print_hole_comp", "0.35 mm", "mm");
+    let out = build(&mut h, "balljoint", json!({})).unwrap();
+    assert!((num(&out["cup"]["seat_mm"]) - (6.0 + 0.35 + 0.15)).abs() < 1e-9, "{}", out["cup"]);
+}
+
+#[test]
+fn a_screwed_cup_has_a_ring_that_holds_the_ball() {
+    let (h, out) = built("balljoint", json!({"cup": "screwed"}));
+    assert_eq!(out["components"], json!(["Rod end 6 screwed M3", "Cup ring 6", "Ball stud 6"]));
+    assert_eq!(out["cup"]["retainer"], json!("screwed ring"));
+    assert!(out["hardware"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().contains("M2 × 6 screw for the ring")));
+    // The ring is held on its cup.
+    assert_eq!(kinds(&h, "rigid"), 2);
+    assert_eq!(h.print_faces.len(), 3);
+}
+
+#[test]
+fn a_printed_link_is_one_part_with_a_cup_at_each_end() {
+    let (h, out) = built("balljoint", json!({"kind": "link", "length": 60}));
+    assert_eq!(out["components"], json!(["Link 6 x 60", "Ball stud 6"]));
+    let f = features(&h);
+    for what in ["cup A", "cup B", "seat A", "seat B", "fingers A", "fingers B"] {
+        assert!(f.iter().any(|n| n == &format!("Link 6 x 60 {what}")), "{what}: {f:?}");
+    }
+    // Its balls a link's length apart: the link swings on the first, the second in its cup.
+    let balls: Vec<&Value> = joints(&h).into_iter().filter(|j| j["type"] == json!("ball")).collect();
+    assert_eq!(balls.len(), 2);
+    let x: Vec<f64> = balls.iter().map(|j| num(&j["at"]["point"][0])).collect();
+    assert_eq!((x[0] - x[1]).abs(), 60.0, "{x:?}");
+}
+
+#[test]
+fn a_turnbuckle_link_on_bought_balls_shows_them_and_lists_the_rod() {
+    let (_, out) = built("balljoint", json!({"kind": "link", "rod": "turnbuckle", "ball": "bought"}));
+    let components = out["components"].as_array().unwrap();
+    assert!(components.iter().any(|c| c.as_str().unwrap().starts_with("M3 turnbuckle")));
+    assert!(components.iter().any(|c| c == "Pivot ball 4.8 (reference)"));
+    // Only the rod ends print.
+    assert_eq!(out["print_faces"], json!(["Rod end 4.8 snap M3"]));
+    let (_, out) = built("balljoint", json!({"kind": "link", "rod": "turnbuckle", "ball": "bought", "reference": false}));
+    assert_eq!(out["components"], json!(["Rod end 4.8 snap M3"]));
+}
+
+#[test]
+fn a_ball_stud_prints_on_its_flange_its_face_off_the_screw_s_pilot() {
+    for d in [4.8, 6.0, 9.0] {
+        let (h, out) = built("balljoint", json!({"kind": "stud", "diameter": d}));
+        assert_eq!(out["components"].as_array().unwrap().len(), 1);
+        let face = &h.print_faces[0].2;
+        assert_eq!(num(&face[2]), 0.0);
+        let r = num(&face[0]).hypot(num(&face[1]));
+        assert!(r > 1.5 && r < d, "{d}: {r}");
+    }
+}
+
+#[test]
+fn ball_joints_refuse_what_cannot_be_printed() {
+    assert_eq!(refused("balljoint", json!({"diameter": 4})), "diameter");
+    assert_eq!(refused("balljoint", json!({"kind": "link", "length": 8})), "length");
+    assert_eq!(refused("balljoint", json!({"kind": "stud", "ball": "bought"})), "ball");
+}
+
+// ---- arms ----------------------------------------------------------------------------------------
+
+#[test]
+fn a_lower_arm_swings_on_its_pin_in_its_mount() {
+    let (h, out) = built("arm", json!({}));
+    assert_eq!(out["components"], json!(["Lower arm 70", "Arm mount 30", "Hinge pin 3 x 41.6"]));
+    assert_eq!(out["print_faces"], out["components"]);
+    // The pin is held in the mount's ears snug and turns in the arm's bore sliding: 3 + 0.2 + the
+    // profile's fit.
+    assert_eq!(out["pivot"]["held_in_mm"], json!(3.35));
+    assert_eq!(out["pivot"]["bore_mm"], json!(3.55));
+    // The cup at the outer end, as a ball joint's.
+    assert_eq!(out["cup"]["seat_mm"], json!(6.35));
+    // It swings ±30° about the pin, along X at the mount's pin height.
+    let axis = joints(&h).into_iter().find(|j| j["type"] == json!("revolute")).unwrap();
+    assert_eq!(axis["limits"], json!([[-30.0, 30.0]]));
+    assert_eq!(num(&axis["at"]["point"][2]), num(&out["mount"]["pin_height_mm"]));
+    assert_eq!(out["mount"]["grid_holes"], json!(4));
+    assert_eq!(out["shock_holes_mm"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn an_upper_arm_prints_upside_down_and_its_cup_opens_down() {
+    let (h, out) = built("arm", json!({"type": "upper"}));
+    assert_eq!(out["length_mm"], json!(55.0));
+    assert!(out["print"]["orientation"].as_str().unwrap().contains("upside down"));
+    // Placed turned over: its matrix's Z column points down.
+    let arm = h.comps.iter().find(|c| c.name == "Upper arm 55").unwrap();
+    let m = h.placement(arm.placed[0].0).unwrap();
+    assert!(m[10] < -0.99, "{m:?}");
+}
+
+#[test]
+fn a_trailing_arm_carries_the_axle_and_swings_across_the_car() {
+    let (h, out) = built("arm", json!({"type": "trailing"}));
+    assert_eq!(out["components"], json!(["Trailing arm 80", "Arm mount 16", "Hinge pin 3 x 27.6"]));
+    // The axle turns in the arm's bore: 5 + 0.2 + the sliding fit.
+    assert_eq!(out["axle"]["hole_mm"], json!(5.55));
+    assert_eq!(out["pivot"]["axis"]["direction"], json!([0.0, 1.0, 0.0]));
+    assert!(out["print"]["orientation"].as_str().unwrap().contains("on its side"));
+    assert_eq!(h.print_faces.len(), 3);
+}
+
+#[test]
+fn a_pin_clevis_takes_a_steel_pin_and_the_bore_bearings() {
+    let (h, out) = built("arm", json!({"outer": "pin", "bushing": "bearing", "pin": "steel"}));
+    // A steel pin is bought: no printed pin part.
+    assert_eq!(out["components"], json!(["Lower arm 70", "Arm mount 30"]));
+    assert_eq!(out["clevis"]["pin_hole_mm"], json!(3.35));
+    // A flanged bearing's seat at each end of the pin's bore.
+    let f = features(&h);
+    assert!(f.iter().any(|n| n == "Lower arm 70 front seat") && f.iter().any(|n| n == "Lower arm 70 rear seat"), "{f:?}");
+}
+
+#[test]
+fn arms_refuse_what_cannot_be_printed() {
+    assert_eq!(refused("arm", json!({"length": 12})), "length");
+    assert_eq!(refused("arm", json!({"thickness": 1})), "thickness");
+    assert_eq!(refused("arm", json!({"pin": "screw", "pin_diameter": 2.5})), "pin_diameter");
+    assert_eq!(refused("arm", json!({"pin_diameter": 2})), "pin_diameter");
+    assert_eq!(refused("arm", json!({"shocks": 6, "length": 40})), "shocks");
+}
+
+// ---- knuckles ------------------------------------------------------------------------------------
+
+#[test]
+fn a_knuckle_gives_its_scrub_radius_and_trail() {
+    let (h, out) = built("knuckle", json!({}));
+    assert_eq!(out["components"], json!(["Knuckle left", "Stub axle 5 x 20.2", "Ball stud 6"]));
+    // 10° of caster and no KPI: the trail is r tan 10°, the scrub the wheel's offset.
+    assert!((num(&out["trail_mm"]) - 42.5 * 10f64.to_radians().tan()).abs() < 0.01, "{}", out["trail_mm"]);
+    assert_eq!(out["scrub_radius_mm"], out["kingpin_offset_mm"]);
+    // KPI takes r tan λ off the scrub.
+    let (_, kpi) = built("knuckle", json!({"kpi": 8}));
+    let d = num(&kpi["kingpin_offset_mm"]);
+    assert!((num(&kpi["scrub_radius_mm"]) - (d - 42.5 * 8f64.to_radians().tan())).abs() < 0.01, "{kpi}");
+    // The stub is pressed in (5 + 0.2 − 0.05) and the knuckle steers ±30° about its axis.
+    assert_eq!(out["axle"]["hole_mm"], json!(5.15));
+    let axis = joints(&h).into_iter().find(|j| j["type"] == json!("revolute")).unwrap();
+    assert_eq!(axis["limits"], json!([[-30.0, 30.0]]));
+    // Three ball studs: top, bottom and the steering arm's, one part placed three times.
+    assert_eq!(h.comps.iter().find(|c| c.name == "Ball stud 6").unwrap().placed.len(), 3);
+}
+
+#[test]
+fn a_right_knuckle_is_the_left_one_mirrored() {
+    let (_, left) = built("knuckle", json!({"kpi": 6}));
+    let (_, right) = built("knuckle", json!({"kpi": 6, "side": "right"}));
+    assert_eq!(right["components"][0], json!("Knuckle right"));
+    let (l, r) = (&left["wheel"]["centre_mm"], &right["wheel"]["centre_mm"]);
+    assert_eq!((num(&l[0]), num(&l[1]), num(&l[2])), (num(&r[0]), -num(&r[1]), num(&r[2])));
+    assert_eq!(left["scrub_radius_mm"], right["scrub_radius_mm"]);
+    let (la, ra) = (&left["steering_arm"]["ball_mm"], &right["steering_arm"]["ball_mm"]);
+    assert!((num(&la[1]) + num(&ra[1])).abs() < 1e-6 && (num(&la[0]) - num(&ra[0])).abs() < 1e-6, "{la} {ra}");
+}
+
+#[test]
+fn bearing_seats_are_a_press_fit_and_the_axle_passes_clear() {
+    let (h, out) = built("knuckle", json!({"axle": "bearings"}));
+    assert_eq!(out["axle"]["bearing"], json!("MR115"));
+    assert_eq!(out["axle"]["seat_mm"], json!(11.15));
+    assert_eq!(out["axle"]["bore_mm"], json!(5.75));
+    assert!(features(&h).iter().any(|f| f.ends_with("axle seats")));
+    assert!(out["hardware"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().contains("MR115")));
+}
+
+#[test]
+fn a_kingpin_knuckle_turns_in_its_c_hub() {
+    let (h, out) = built("knuckle", json!({"pivot": "kingpin"}));
+    assert_eq!(out["components"], json!(["Knuckle left", "C-hub left", "Kingpin 3 x 34.8", "Stub axle 5 x 21", "Ball stud 6"]));
+    // The C-hub holds the pin snug; the knuckle turns on it sliding.
+    assert_eq!(out["c_hub"]["kingpin_hole_mm"], json!(3.35));
+    assert_eq!(out["c_hub"]["pin_bore_mm"], json!(3.55));
+    assert_eq!(h.print_faces.len(), 5);
+}
+
+#[test]
+fn a_rear_carrier_does_not_steer() {
+    let (h, out) = built("knuckle", json!({"type": "rear", "pivot": "pin"}));
+    assert_eq!(out["components"], json!(["Hub carrier left", "Stub axle 5 x 14.8", "Ball stud 6"]));
+    assert_eq!(kinds(&h, "revolute"), 0);
+    assert_eq!(out["hinge_pin"]["bore_mm"], json!(3.55));
+}
+
+#[test]
+fn knuckles_refuse_what_cannot_steer_or_be_printed() {
+    assert_eq!(refused("knuckle", json!({"pivot": "pin"})), "pivot");
+    assert_eq!(refused("knuckle", json!({"type": "rear", "pivot": "kingpin"})), "pivot");
+    assert_eq!(refused("knuckle", json!({"pivot": "kingpin", "axle": "bearings"})), "axle");
+    assert_eq!(refused("knuckle", json!({"offset": -30})), "offset");
+}
+
+// ---- steering ------------------------------------------------------------------------------------
+
+#[test]
+fn the_steering_reply_gives_the_wheels_angles_over_the_range_and_the_ackermann_error() {
+    let (_, out) = built("steering", json!({}));
+    let a = &out["ackermann"];
+    // L 260 and w 160 at 1/10: the textbook arm angle is atan(w / 2L).
+    assert_eq!(a["textbook_angle_deg"], json!(((80f64 / 260.0).atan().to_degrees() * 10.0).round() / 10.0));
+    let range = a["range"].as_array().unwrap();
+    assert_eq!(range.len(), 6);
+    // Each step: the inside wheel's angle, the outside one's and the ideal outside one for
+    // Ackermann, cot δo − cot δi = w / L, and the error between them.
+    for row in range {
+        let inside = num(&row["inside_deg"]).to_radians();
+        let ideal = (1.0 / (1.0 / inside.tan() + 160.0 / 260.0)).atan().to_degrees();
+        assert!((num(&row["ideal_outside_deg"]) - ideal).abs() < 0.06, "{row}");
+        assert!((num(&row["outside_deg"]) - num(&row["ideal_outside_deg"]) - num(&row["error_deg"])).abs() < 0.11, "{row}");
+    }
+    assert_eq!(range.last().unwrap()["inside_deg"], json!(30.0));
+    // Solved for 100 %: the outside wheel within half a degree of Ackermann's over the range.
+    assert!(num(&a["worst_error_deg"]) < 0.5, "{a}");
+    assert!(num(&a["turning_radius_mm"]) > 400.0 && num(&a["turning_radius_mm"]) < 700.0, "{a}");
+}
+
+#[test]
+fn parallel_steering_turns_both_wheels_alike_and_anti_ackermann_the_outside_one_more() {
+    let (_, out) = built("steering", json!({"ackermann": 0}));
+    for row in out["ackermann"]["range"].as_array().unwrap() {
+        assert!((num(&row["inside_deg"]) - num(&row["outside_deg"])).abs() < 0.6, "{row}");
+    }
+    let (_, out) = built("steering", json!({"ackermann": -30}));
+    let last = out["ackermann"]["range"].as_array().unwrap().last().unwrap().clone();
+    assert!(num(&last["outside_deg"]) > num(&last["inside_deg"]), "{last}");
+}
+
+#[test]
+fn a_bellcrank_linkage_closes_its_loops_through_the_saver_and_the_knuckles() {
+    let (h, out) = built("steering", json!({}));
+    let components: Vec<&str> = out["components"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
+    for part in ["Servo saver 25T", "Bellcrank", "Bellcrank post", "Knuckle left", "Knuckle right", "Standard servo (reference)"] {
+        assert!(components.contains(&part), "{part}: {components:?}");
+    }
+    // The tie rods and the drag link are the ball joint's printed links.
+    assert!(components.iter().any(|c| c.starts_with("Tie rod 6 x")) && components.contains(&"Drag link 6 x 55"), "{components:?}");
+    // The saver, the bellcrank and both knuckles turn; each link swings on a ball at each end.
+    assert_eq!(kinds(&h, "revolute"), 4);
+    assert_eq!(kinds(&h, "ball"), 6);
+    // Every joint's name is its own.
+    let names: std::collections::BTreeSet<&str> = joints(&h).iter().map(|j| j["name"].as_str().unwrap()).collect();
+    assert_eq!(names.len(), joints(&h).len());
+    // The knuckles' stub axle is one part placed twice.
+    assert_eq!(h.comps.iter().find(|c| c.name.starts_with("Stub axle")).unwrap().placed.len(), 2);
+    assert_eq!(out["servo"]["saver"]["spline"], json!("25T Ø6.0 (Futaba)"));
+    // The saver's spline: Ø6 + 0.2 of compensation + 0.1 of calibration.
+    assert_eq!(out["servo"]["saver"]["bore_mm"], json!(6.3));
+}
+
+#[test]
+fn a_rack_slides_on_its_rail_coupled_to_the_pinion() {
+    let (h, out) = built("steering", json!({"mechanism": "rack"}));
+    assert_eq!(out["mechanism"], json!("rack"));
+    assert_eq!(kinds(&h, "slider"), 1);
+    assert_eq!(h.args("joint.rack_pinion").len(), 1);
+    let rack = &out["linkage"]["rack_mm"];
+    assert_eq!(rack["balls_apart"], json!(55.0));
+    // The servo turns the pinion as far as the rack's travel over its pitch radius.
+    let travel = num(&rack["travel_each_way"]);
+    let pitch_r = num(&out["linkage"]["pinion"]["pitch_radius_mm"]);
+    assert!((num(&out["servo"]["turn_each_way_deg"]) - (travel / pitch_r).to_degrees()).abs() < 0.06);
+    assert!(out["linkage"]["rail"]["grid_holes"].as_u64().unwrap() >= 2);
+}
+
+#[test]
+fn without_knuckles_the_reply_says_what_arms_to_give_them() {
+    let (_, out) = built("steering", json!({"knuckles": false}));
+    assert!(!out["components"].as_array().unwrap().iter().any(|c| c.as_str().unwrap().starts_with("Knuckle")));
+    let notes = out["notes"].as_array().unwrap();
+    assert!(notes.iter().any(|n| n.as_str().unwrap().starts_with("give your knuckles 15 mm steering arms")), "{notes:?}");
+}
+
+#[test]
+fn a_bought_horn_screws_to_the_saver_and_a_micro_servo_takes_its_spline() {
+    let (h, out) = built("steering", json!({"horn": "bought", "horn_radius": 7.5}));
+    assert_eq!(out["servo"]["saver"]["horn_screws_at_mm"], json!(7.5));
+    assert!(out["components"].as_array().unwrap().iter().any(|c| c == "Servo saver horn"));
+    assert!(!features(&h).iter().any(|f| f.ends_with("spline")));
+    let (_, out) = built("steering", json!({"servo": "micro"}));
+    assert_eq!(out["servo"]["saver"]["spline"], json!("21T Ø5.0"));
+}
+
+#[test]
+fn steering_refuses_what_the_servo_or_the_car_cannot_take() {
+    assert_eq!(refused("steering", json!({"kingpins": 90})), "kingpins");
+    assert_eq!(refused("steering", json!({"arm": 40})), "kingpins");
+    assert_eq!(refused("steering", json!({"mechanism": "rack", "arm": 40, "kingpins": 400, "lock": 45})), "arm");
+}
+
+// ---- every entry ---------------------------------------------------------------------------------
+
+#[test]
+fn a_preview_leaves_out_the_print_faces_the_joints_and_the_bought_parts() {
+    for entry in entries::all() {
+        let mut h = Fake { preview: true, ..Fake::default() };
+        let out = build(&mut h, entry.name, json!({})).unwrap();
+        assert!(h.print_faces.is_empty(), "{}", entry.name);
+        assert!(joints(&h).is_empty(), "{}", entry.name);
+        assert!(!out["components"].as_array().unwrap().iter().any(|c| c.as_str().unwrap().contains("(reference)")), "{}", entry.name);
+    }
+}
+
+#[test]
+fn parts_go_into_the_design_whatever_component_is_active() {
+    for entry in entries::all() {
+        let mut h = Fake::default();
+        let (holder, _) = h.add_component("Chassis", None);
+        h.active = holder;
+        build(&mut h, entry.name, json!({})).unwrap();
+        assert!(h.comps.iter().filter(|c| c.id != holder).all(|c| c.parent == 0), "{}", entry.name);
+        assert_eq!(h.active, holder, "{}: the active component again after the run", entry.name);
+        assert!(!h.print_faces.is_empty());
+    }
+}
+
+#[test]
+fn the_largest_linkage_stays_within_its_host_calls() {
+    let (h, _) = built("steering", json!({"rod": "turnbuckle", "ball": "bought"}));
+    assert!(h.calls.len() < 400, "{} calls", h.calls.len());
+    let (h, _) = built("steering", json!({}));
+    assert!(h.calls.len() < 300, "{} calls", h.calls.len());
+}
+
+#[test]
+fn every_print_face_lies_on_its_part_s_bed() {
+    for (entry, params) in [
+        ("balljoint", json!({"kind": "link", "cup": "screwed"})),
+        ("arm", json!({"type": "trailing"})),
+        ("knuckle", json!({"pivot": "kingpin"})),
+        ("steering", json!({"mechanism": "rack"})),
+        ("steering", json!({})),
+    ] {
+        let (h, _) = built(entry, params.clone());
+        for (body, _, at) in &h.print_faces {
+            assert_eq!(num(&at[2]), 0.0, "{entry} {params}: {body}");
+        }
+    }
+}
