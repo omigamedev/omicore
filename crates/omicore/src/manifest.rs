@@ -70,35 +70,48 @@ fn likeness(property: &Map<String, Value>) -> Option<String> {
     (description.len() >= SHARED_DESCRIPTION).then(|| format!("{} {description}", property.get("type").unwrap_or(&Value::Null)))
 }
 
-/// Definitions that fields of different keys share: among the keys with no definition of their
-/// own whose every use is the same field, those alike ([`likeness`]) are defined once, under the
-/// first one's key, when that makes the manifest shorter.
-fn shared_definitions(uses: &[(&'static str, Vec<Map<String, Value>>)], keyed: &[Def]) -> Vec<Def> {
-    let mut groups: Vec<(String, Vec<(&'static str, &Map<String, Value>)>)> = Vec::new();
+/// How long a key's fields are as written now: against its own definition `def`, when it has one
+/// (the definition's own line counted too), else plainly.
+fn written_size(all: &[Map<String, Value>], def: Option<&Def>) -> usize {
+    match def {
+        Some(d) => d.name.len() + 5 + size(&d.def) + all.iter().map(|u| size(&written(&d.name, Some(&d.def), u))).sum::<usize>(),
+        None => all.iter().map(size).sum(),
+    }
+}
+
+/// The definitions once fields of different keys share them: keys alike ([`likeness`]), each by
+/// its own definition when it has one or else by its every use being the same field, are defined
+/// once, under the first one's key, when that makes the manifest shorter than their own
+/// definitions do (a coupling's two bores' shapes and a shaft's bore's, say).
+fn shared_definitions(uses: &[(&'static str, Vec<Map<String, Value>>)], keyed: Vec<Def>) -> Vec<Def> {
+    let mut groups: Vec<(String, Vec<&'static str>)> = Vec::new();
     for (key, all) in uses {
-        if keyed.iter().any(|d| d.keys.contains(key)) || !all.iter().all(|u| u == &all[0]) {
-            continue;
-        }
-        let Some(like) = likeness(&all[0]) else { continue };
+        let like = match keyed.iter().find(|d| d.keys.contains(key)) {
+            Some(d) => likeness(&d.def),
+            None if all.iter().all(|u| u == &all[0]) => likeness(&all[0]),
+            None => None,
+        };
+        let Some(like) = like else { continue };
         match groups.iter_mut().find(|(l, _)| *l == like) {
-            Some((_, members)) => members.push((key, &all[0])),
-            None => groups.push((like, vec![(key, &all[0])])),
+            Some((_, members)) => members.push(key),
+            None => groups.push((like, vec![key])),
         }
     }
-    let mut out = Vec::new();
+    let mut defs = keyed;
     for (_, members) in groups.into_iter().filter(|(_, m)| m.len() > 1) {
-        let name = members[0].0.to_string();
-        let maps: Vec<&Map<String, Value>> = members.iter().map(|(_, m)| *m).collect();
+        let fields = |key: &str| uses.iter().find(|(k, _)| *k == key).map_or(&[][..], |(_, all)| all.as_slice());
+        let name = members[0].to_string();
+        let maps: Vec<&Map<String, Value>> = members.iter().flat_map(|k| fields(k)).collect();
         let def = consensus(&maps);
-        // Each key's fields, as many as its entries have, written plainly or against the definition.
-        let count = |key: &str| uses.iter().find(|(k, _)| *k == key).map_or(0, |(_, all)| all.len());
-        let plain: usize = members.iter().map(|(k, m)| count(k) * size(m)).sum();
-        let cost = name.len() + 5 + size(&def) + members.iter().map(|(k, m)| count(k) * size(&written(&name, Some(&def), m))).sum::<usize>();
-        if !def.is_empty() && cost < plain {
-            out.push(Def { name, keys: members.iter().map(|(k, _)| *k).collect(), def });
+        let now: usize = members.iter().map(|k| written_size(fields(k), defs.iter().find(|d| d.keys.contains(k)))).sum();
+        let merged = Def { name, keys: members.clone(), def };
+        let shared: usize = written_size(&maps.iter().map(|m| (*m).clone()).collect::<Vec<_>>(), Some(&merged));
+        if !merged.def.is_empty() && shared < now {
+            defs.retain(|d| !d.keys.iter().any(|k| members.contains(k)));
+            defs.push(merged);
         }
     }
-    out
+    defs
 }
 
 /// The keys every one of `group` has, each with the value most of them give it (the first such,
@@ -153,10 +166,8 @@ fn shared<'a>(entries: impl Iterator<Item = &'a Entry>) -> Vec<Def> {
             None => uses.push((field.key, vec![property(field)])),
         }
     }
-    let mut defs: Vec<Def> = uses.iter().filter_map(|(key, all)| definition(key, all).map(|def| Def { name: key.to_string(), keys: vec![*key], def })).collect();
-    let shared = shared_definitions(&uses, &defs);
-    defs.extend(shared);
-    defs
+    let keyed: Vec<Def> = uses.iter().filter_map(|(key, all)| definition(key, all).map(|def| Def { name: key.to_string(), keys: vec![*key], def })).collect();
+    shared_definitions(&uses, keyed)
 }
 
 /// An entry's properties as written, one a line in declared order, and the keys its form needs.
@@ -447,6 +458,34 @@ mod tests {
         // Inlined, every field is as declared.
         for field in &e.fields {
             assert_eq!(expand(&m, &props[field.key]), Value::Object(property(field)), "{}", field.key);
+        }
+    }
+
+    #[test]
+    fn keys_alike_that_each_have_a_definition_share_one() {
+        // A coupling's two bores' shapes and an adaptor's bore's: three keys of the same choices,
+        // each in two entries, so each would have a definition of its own.
+        const SHAPES: [crate::schema::Opt; 3] = [
+            opt("round", "Round").tip("A plain hole, held by a set screw or a press fit").image("pictures/round.png"),
+            opt("d", "D").tip("A flat a set screw bears on").image("pictures/d.png"),
+            opt("hex", "Hexagon").tip("Six flats, sized across them").image("pictures/hex.png"),
+        ];
+        let shape = |key: &'static str, title: &'static str| choice(key, title, "round", &SHAPES).help("The bore's shape, as the shaft that goes in it has it");
+        let coupling = |name: &'static str| Entry { name, fields: vec![shape("bore_a_shape", "Bore A"), shape("bore_b_shape", "Bore B")], ..sample() };
+        let adaptor = |name: &'static str| Entry { name, fields: vec![shape("bore_shape", "Bore")], ..sample() };
+        let entries = [coupling("coupling"), coupling("ujoint"), adaptor("adaptor"), adaptor("bearing")];
+        let text = manifest(&META, &entries, &[], false);
+        let m: Value = serde_json::from_str(&text).unwrap();
+        // The choices are written once, under the first key, each field referring to them with
+        // its own title.
+        assert_eq!(text.matches("pictures/hex.png").count(), 1, "{text}");
+        assert_eq!(m["$defs"].as_object().unwrap().len(), 1, "{}", m["$defs"]);
+        for (k, entry) in entries.iter().enumerate() {
+            let props = &m["runtime"]["entries"][k]["input_schema"]["properties"];
+            for field in &entry.fields {
+                assert_eq!(props[field.key]["$ref"], json!("#/$defs/bore_a_shape"), "{}.{}", entry.name, field.key);
+                assert_eq!(expand(&m, &props[field.key]), Value::Object(property(field)), "{}.{}", entry.name, field.key);
+            }
         }
     }
 
