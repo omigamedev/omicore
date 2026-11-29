@@ -51,9 +51,12 @@ struct Part {
     thickness: f64,
 }
 
+/// A laser part as the design lists it: its name, its cut sketch's, its component and its bodies.
+type Found = (String, String, u64, Vec<String>);
+
 /// The design's laser parts: each `<part> laser cut` sketch whose part has a component of its
 /// name. Returns them, and the cut sketches whose component was not found.
-fn parts_in(host: &mut dyn Host) -> Result<(Vec<(String, String, u64, Vec<String>)>, Vec<String>), Failure> {
+fn parts_in(host: &mut dyn Host) -> Result<(Vec<Found>, Vec<String>), Failure> {
     let design = host.run("document.inspect", json!({"measure": false, "timeline": "summary", "bodies": false}))?;
     let comps = host.run("component.list", json!({"compact": true}))?;
     let components = comps.get("components").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -65,7 +68,7 @@ fn parts_in(host: &mut dyn Host) -> Result<(Vec<(String, String, u64, Vec<String
     for s in listed {
         let Some(sketch) = s.get("name").and_then(Value::as_str) else { continue };
         let Some((part, Role::Cut, _)) = parse_role_name(sketch) else { continue };
-        if found.iter().any(|(p, ..): &(String, String, u64, Vec<String>)| *p == part) {
+        if found.iter().any(|(p, ..): &Found| *p == part) {
             continue;
         }
         let comp = components.iter().find(|c| c.get("name").and_then(Value::as_str) == Some(part.as_str()));
@@ -291,7 +294,7 @@ mod tests {
         assert_eq!(copies.len(), 3);
         let sheet_component = h.comps.iter().find(|c| c.name == "Layout sheet 1").unwrap().id;
         assert!(copies.iter().all(|c| c["parent"] == json!(sheet_component)));
-        let moves: Vec<Vec<f64>> = h.args("occurrence.move").iter().filter(|m| copies.len() > 0 && m["to_matrix"].as_array().unwrap().len() == 12).map(|m| m["to_matrix"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect()).collect();
+        let moves: Vec<Vec<f64>> = h.args("occurrence.move").iter().map(|m| m["to_matrix"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect()).collect();
         let xs: Vec<f64> = moves.iter().take(3).map(|m| m[3]).collect();
         assert!((xs[0] - (3.0 + 26.05)).abs() < 1e-6, "{xs:?}");
         assert!((xs[1] - xs[0] - (52.1 + 2.0)).abs() < 1e-6, "{xs:?}");

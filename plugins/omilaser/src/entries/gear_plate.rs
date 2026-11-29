@@ -310,7 +310,9 @@ fn reply(s: &Stack, ctx: &Ctx, sheet: &Sheet, p: &Params) -> Value {
         out["steps"] = json!({"style": p.choice("style"), "helix_deg": s.helix, "hand": if s.style == Style::Helical { if s.left { "left" } else { "right" } } else { "both" }, "turn_per_layer_deg": per_layer});
         if s.kind == Kind::Rack {
             out["steps"]["move_per_layer_mm"] = json!(round2(s.step(0).abs()));
-            out["steps"].as_object_mut().map(|o| o.remove("turn_per_layer_deg"));
+            if let Some(o) = out["steps"].as_object_mut() {
+                o.remove("turn_per_layer_deg");
+            }
         }
     }
     if s.bore.is_some() {
@@ -535,6 +537,5 @@ mod tests {
         let (_, out) = built(json!({"pin_fit": "press", "bore_fit": "sliding"}));
         assert_eq!(out["pins"]["hole_mm"], json!(2.9));
         assert_eq!(out["bore"]["allowance_mm"], json!(0.15));
-        assert!(crate::gearing::MAX_LAYERS >= 12);
     }
 }
