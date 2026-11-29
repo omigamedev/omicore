@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "id": "omigears",
+  "name": "OmiGears",
+  "kind": "plugin",
+  "version": "0.51.0",
+  "licence": "MIT",
+  "min_app_version": "0.51.0",
+  "summary": "Gears, pairs and gearboxes as components: involute, bevel, worm, planetary and cycloidal gears, pulleys, sprockets, ratchets and Geneva drives.",
+  "description": "Every part is a component with its print face marked; pairs and gearboxes come in mesh and joined to turn together. Holes fit your printer profile; 32P, 48P and 64P teeth. Based on Gears by bbonsen.",
+  "category": "generators",
+  "tags": ["gears", "gearbox", "3d-printing", "involute", "helical", "bevel", "worm", "planetary", "cycloidal", "pulley"],
+  "permissions": ["commands:body", "commands:browser", "commands:component", "commands:document", "commands:joint", "commands:occurrence", "commands:parameters", "commands:plugin", "commands:sketch", "commands:solid", "commands:storage", "commands:timeline"],
+  "files": [
+    { "asset": "omigears-0.51.0.zip", "role": "package" },
+    { "path": "images/omigears-landscape.png", "role": "image" },
+    { "path": "images/planetary.png", "role": "image" },
+    { "path": "images/planetary-gearbox.png", "role": "image" },
+    { "path": "images/gear-train.png", "role": "image" },
+    { "path": "images/herringbone.png", "role": "image" },
+    { "path": "images/worm.png", "role": "image" },
+    { "path": "images/bevel.png", "role": "image" },
+    { "path": "images/cycloidal-drive.png", "role": "image" },
+    { "path": "images/rack.png", "role": "image" },
+    { "path": "images/cycloidal.png", "role": "image" },
+    { "path": "images/internal.png", "role": "image" }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "entry": "ujoint",
+  "description": "A joint for 16 mm shafts printed in place: the two yokes' 8 mm lower pins end short of each other in the ring's corner",
+  "params": {
+    "bore_a": 16,
+    "bore_b": 16
+  },
+  "expect": {
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 26393.56
+      },
+      "bodies": [
+        {
+          "name": "U-joint yoke A 32",
+          "volume_mm3": 12209.79,
+          "bbox": {
+            "min": [
+              -16.0,
+              -9.2581,
+              0.0
+            ],
+            "max": [
+              16.0,
+              16.0,
+              41.65
+            ]
+          }
+        },
+        {
+          "name": "U-joint cross 32",
+          "volume_mm3": 1973.992,
+          "bbox": {
+            "min": [
+              -13.0108,
+              -9.2581,
+              29.25
+            ],
+            "max": [
+              13.0108,
+              13.0108,
+              40.25
+            ]
+          }
+        },
+        {
+          "name": "U-joint yoke B 32",
+          "volume_mm3": 12209.79,
+          "bbox": {
+            "min": [
+              -16.0,
+              -9.2581,
+              27.85
+            ],
+            "max": [
+              16.0,
+              16.0,
+              69.5
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}
