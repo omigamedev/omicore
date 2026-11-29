@@ -24,6 +24,8 @@ fixtures = {
     # This build's: a spur with a custom fit and a D bore, and one sized by a diametral pitch.
     "recorded-spur-custom.sc": [gear("spur", {"fit": "custom", "backlash": 0.05, "clearance": 0.1, "bore": 5, "bore_shape": "d"})],
     "recorded-spur-48p.sc": [gear("spur", {"tooth_size": "48p"})],
+    # This build's spur with a 5 mm bore: an edit of its teeth draws its sketch with other curves.
+    "recorded-spur-bore.sc": [gear("spur", {"bore": 5})],
     # A printer profile whose holes come out 0.35 mm small, as OmiPrint's printer command writes it.
     "printer-profile.sc": [cmd("parameters.add", name="print_hole_comp", expression="0.35 mm", unit="mm", comment="Added to every printed hole's diameter")],
     # A slicer that compensates holes itself: no hole compensation in the profile.
@@ -52,6 +54,7 @@ cases = [
     ("spur-again", "spur", "A design that already has a feature and a body named Spur gear z20 m2 (a 10 mm box)", {}, "taken-names.sc", None, None),
     ("spur-refused", "spur", "Too few teeth is refused before anything is built", {"teeth": 3}, None, None, "invalid_input"),
     ("spur-edit-in-place", "spur", "The recorded spur (record 1, z20) changed to 24 teeth: the same component, sketch and extrude", {"teeth": 24, "op": "1"}, "recorded-spur.sc", {"edited": "in place", "record": "1"}, None),
+    ("spur-edit-teeth", "spur", "This build's spur with a 5 mm bore changed to 24 teeth: its sketch drawn with other curves, so its extrude is redefined to find its profile again, in place", {"teeth": 24, "op": "1"}, "recorded-spur-bore.sc", {"edited": "in place", "record": "1"}, None),
     ("spur-edit-rebuilt", "spur", "The recorded spur given a bore and a hub: other steps, built again in the same component, the bore 0.2 mm larger as 0.50.3 printed its bores", {"bore": 6, "hub": 5, "op": "1"}, "recorded-spur.sc", {"edited": "rebuilt", "record": "1"}, None),
     ("spur-edit-mate", "spur", "The recorded spur given a mating gear: a second component, in mesh and joined", {"mate_teeth": 30, "op": "1"}, "recorded-spur.sc", {"edited": "rebuilt", "record": "1"}, None),
     ("spur-edit-old-record", "spur", "A spur recorded by OmiGears 0.50.2, which drew gears in the design itself: rebuilt as a component", {"teeth": 24, "op": "1"}, "recorded-spur-0.50.2.sc", {"edited": "rebuilt", "record": "1"}, None),

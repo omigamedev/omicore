@@ -62,7 +62,7 @@ pub const EDITABLE: [&str; 8] = ["shaft", "ujoint", "coupling", "bearing", "adap
 /// Edit part: omicore's record and Edit flow ([`omicore::edit`]) for every entry. Its joints go in
 /// one call: a gearbox's or an axle's rigid groups hold many parts. A gear drawn with other teeth
 /// (its bore in the same sketch) has its extrude redefined, so that SolidCraft finds its profile.
-pub const EDIT: omicore::edit::Edit = omicore::edit::Edit::new(&META, &EDITABLE, entries::all, entries::execute).joints_at_once().redefine_reshaped();
+pub const EDIT: omicore::edit::Edit = omicore::edit::Edit::new(&META, &EDITABLE, entries::all, entries::execute).joints_at_once();
 
 /// `plugin.json`, written from the entries' declarations.
 pub fn plugin_json() -> String {

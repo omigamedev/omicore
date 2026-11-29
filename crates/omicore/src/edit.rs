@@ -185,9 +185,6 @@ pub struct Edit {
     /// Whether an edit deletes the record's joints in one call ([`AT_ONCE`]) rather than one call
     /// each ([`Edit::joints_at_once`]).
     pub joints_at_once: bool,
-    /// Whether an edit redefines a feature on a sketch whose curves changed, its own inputs as they
-    /// were ([`Edit::redefine_reshaped`]).
-    pub redefine_reshaped: bool,
 }
 
 /// The command that deletes several joints in one call (`{"joints": [ids]}`), which a plugin whose
@@ -211,7 +208,6 @@ impl Edit {
             anchor: "editing-a-part",
             older: None,
             joints_at_once: false,
-            redefine_reshaped: false,
         }
     }
 
@@ -240,17 +236,6 @@ impl Edit {
     /// manifest then lists [`AT_ONCE`] with Edit's commands ([`Edit::commands`]).
     pub const fn joints_at_once(mut self) -> Edit {
         self.joints_at_once = true;
-        self
-    }
-
-    /// An edit redefines a feature on a sketch whose curves changed (other curves, or meeting
-    /// otherwise: a gear's teeth more or fewer, its bore in the same sketch), though the feature's
-    /// own inputs are as they were, so that SolidCraft finds its profile again. Left as it was,
-    /// such a feature keeps the curves of the profile it was made from, and SolidCraft 0.51.2
-    /// fails it when the history rolls forward ("unknown complete source profile"). A sketch
-    /// redrawn with the same curves at other sizes leaves the features on it alone either way.
-    pub const fn redefine_reshaped(mut self) -> Edit {
-        self.redefine_reshaped = true;
         self
     }
 
@@ -671,7 +656,6 @@ impl Edit {
             host: &mut *host,
             plugin: self.meta.name,
             noun: self.noun,
-            redefine_reshaped: self.redefine_reshaped,
             old: old.clone(),
             loose: loose.clone(),
             modes,
@@ -1811,7 +1795,10 @@ fn sketch_sum(args: &Value) -> String {
 /// What [`sketch_sum`] says of a sketch drawn as `now`, against the recorded `was`: whether
 /// anything changed, whether its plane did, and whether its curves are other ones or meet
 /// otherwise (a gear's teeth more or fewer), which leaves the features built on it profiles that
-/// are not there ([`Edit::redefine_reshaped`]). A record from before the curves were fingerprinted
+/// are not there, so an edit redefines them, their own inputs as they were: left as they were,
+/// SolidCraft 0.51.2 fails them when the history rolls forward ("unknown complete source
+/// profile"). A sketch redrawn with the same curves at other sizes leaves the features on it
+/// alone. A record from before the curves were fingerprinted
 /// says nothing of them: any change is taken for one.
 fn sketch_changes(was: Option<&str>, now: &str) -> (bool, bool, bool) {
     let Some(was) = was else { return (true, true, true) };
@@ -2032,8 +2019,6 @@ struct Editor<'a> {
     host: &'a mut dyn Host,
     plugin: &'static str,
     noun: &'static str,
-    /// Whether a feature on a sketch whose curves changed is redefined ([`Edit::redefine_reshaped`]).
-    redefine_reshaped: bool,
     old: Vec<OldPart>,
     loose: Vec<Step>,
     modes: Vec<Mode>,
@@ -2267,7 +2252,7 @@ impl Editor<'_> {
         let name = args.pointer("/feature/name").and_then(Value::as_str).unwrap_or_default().to_owned();
         let sum = sketch_sum(&args);
         let (changed, moved, reshaped) = sketch_changes(was.as_deref(), &sum);
-        if reshaped && self.redefine_reshaped {
+        if reshaped {
             self.reshaped.push(old);
         }
         if changed {
@@ -2325,8 +2310,8 @@ impl Editor<'_> {
             return Err(self.drift(command));
         }
         let sum = fingerprint(&args);
-        // A feature on a sketch whose curves changed finds its profile again, for a plugin that
-        // asks (Edit::redefine_reshaped).
+        // A feature on a sketch whose curves changed is redefined, so that it finds its profile
+        // again (see sketch_changes).
         let changed = was.as_deref() != Some(sum.as_str()) || on_sketches(&args, &self.reshaped);
         if changed && BY_POINTS.contains(&command) {
             self.sync()?;

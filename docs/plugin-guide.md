@@ -204,11 +204,10 @@ omicore::command_plugin!(edit = crate::EDIT);
   `gear` pick) and `.older(…)` reads records older than parts; neither is needed.
   `.joints_at_once()` deletes an edited record's joints in one `selection.delete` instead of one
   call each, which the manifest then lists: for parts many joints hold (OmiDrive's rigid groups),
-  with `const JOINTS_AT_ONCE: bool = true;` in the fake's marker. `.redefine_reshaped()`
-  redefines a feature whose sketch an edit draws with other curves (a gear's teeth more or fewer,
-  its bore in the same sketch) though its own inputs are as they were: left alone, SolidCraft
-  0.51.2 fails it as the history rolls forward ("unknown complete source profile"). OmiDrive sets
-  both.
+  with `const JOINTS_AT_ONCE: bool = true;` in the fake's marker. OmiDrive sets it. Every plugin's
+  edit redefines a feature whose sketch it draws with other curves (a gear's teeth more or fewer,
+  its bore in the same sketch) though the feature's own inputs are as they were: left alone,
+  SolidCraft 0.51.2 fails it as the history rolls forward ("unknown complete source profile").
 - A plugin with a dialog hook names it beside Edit,
   `omicore::command_plugin!(edit = crate::EDIT, hook = crate::entries::update_fields)`.
   SolidCraft fills the inputs a script leaves out of a hooked form with their defaults before the

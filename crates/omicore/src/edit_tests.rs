@@ -675,24 +675,21 @@ fn a_rigid_group_and_a_spline_are_recorded_and_changed_again_where_the_parts_wer
 
 #[test]
 fn a_feature_on_a_sketch_whose_curves_changed_is_redefined_to_find_its_profile_again() {
-    let reshaping = Edit::new(&META, &["kit"], forms, run).redefine_reshaped();
     let extrudes = |h: &Fake| h.args("timeline.redefine").into_iter().filter(|r| r["command"] == json!("solid.extrude")).count();
-    for (edit, redefined) in [(&reshaping, 1), (&EDIT, 0)] {
-        let mut h = Fake::default();
-        edit.execute(&mut h, "kit", &json!({"sides": 6})).unwrap();
-        // Eight sides for six: other curves, and the extrude on them is redefined, its own inputs
-        // as they were, for a plugin that asks.
-        h.forget_calls();
-        edit.execute(&mut h, "kit", &json!({"sides": 8, "op": "1"})).unwrap();
-        assert_eq!(h.args("sketch.replace").len(), 1);
-        assert_eq!(extrudes(&h), redefined);
-        // A longer collar: the shaft's sketch and extrude are left alone, the collar's extrude
-        // redefined for its own new length.
-        h.forget_calls();
-        edit.execute(&mut h, "kit", &json!({"collar": 10, "op": "1"})).unwrap();
-        assert!(h.args("sketch.replace").is_empty());
-        assert_eq!(extrudes(&h), 1);
-    }
+    let mut h = Fake::default();
+    EDIT.execute(&mut h, "kit", &json!({"sides": 6})).unwrap();
+    // Eight sides for six: other curves, and the extrude on them is redefined, its own inputs as
+    // they were.
+    h.forget_calls();
+    EDIT.execute(&mut h, "kit", &json!({"sides": 8, "op": "1"})).unwrap();
+    assert_eq!(h.args("sketch.replace").len(), 1);
+    assert_eq!(extrudes(&h), 1);
+    // A longer collar: the shaft's sketch and extrude are left alone, the collar's extrude
+    // redefined for its own new length.
+    h.forget_calls();
+    EDIT.execute(&mut h, "kit", &json!({"collar": 10, "op": "1"})).unwrap();
+    assert!(h.args("sketch.replace").is_empty());
+    assert_eq!(extrudes(&h), 1);
     // A sketch drawn at another size with the same curves leaves the feature on it its profile.
     assert_eq!(sketch_changes(Some("a/p/s"), "b/p/s"), (true, false, false));
     assert_eq!(sketch_changes(Some("a/p/s"), "b/q/t"), (true, true, true));

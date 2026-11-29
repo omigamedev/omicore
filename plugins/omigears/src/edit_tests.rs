@@ -92,11 +92,15 @@ fn an_edit_changes_the_gear_in_place() {
     assert_eq!(h.comps[0].name, "Spur gear z24 m2");
     assert_eq!(h.bodies()[0], ("Spur gear z24 m2".to_string(), 4));
     // The sketch took a fresh one's contents, which then went, and stays on its plane. The
-    // extrude, asked for as before but for its name, is left as it is and renamed.
+    // extrude, on other curves now (24 teeth for 20), is redefined with its inputs as they were,
+    // so that SolidCraft finds its profile again, and renamed.
     let replace = h.args("sketch.replace")[0];
     assert_eq!((replace["sketch"].clone(), replace["keep_ids"].clone()), (json!(3), json!(true)));
     assert_eq!(h.args("timeline.delete")[0], &json!({"features": [replace["from"]]}));
-    assert!(h.args("sketch.redefine").is_empty() && h.args("timeline.redefine").is_empty());
+    assert!(h.args("sketch.redefine").is_empty());
+    let reshaped = h.args("timeline.redefine");
+    assert_eq!(reshaped.len(), 1);
+    assert_eq!((reshaped[0]["feature"].clone(), reshaped[0]["command"].clone()), (json!(4), json!("solid.extrude")));
     let splines = h.timeline[0].args["sketch"]["curves"].as_array().unwrap().iter().filter(|c| c["type"] == json!("spline")).count();
     assert_eq!(splines, 48, "two flanks for each of 24 teeth");
     // All of it with the history rolled back to before the gear, and forward again once; names
