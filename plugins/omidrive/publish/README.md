@@ -196,8 +196,13 @@ Set screws tap their own thread (ISO 4029, cup point); clamp screws are socket h
 
 - **Roller bearing, printed in place**: races and rollers standing on the bed, each roller held in
   the races' grooves by a 45° ridge round its middle, the print-in-place gap square to every face.
-- **Ball bearing, printed in place**: each ball on the flat where its round leans 45°, in 90° V
-  grooves with lips; as wide as its balls need.
+- **Ball bearing, printed in place**: each ball on the flat where its round leans 45°, in round
+  grooves the print-in-place gap off it, from the bed round to where it leans 45°, roofed at 45°
+  up to lips over it; as wide as its balls need. A ball turns any way in its grooves and is
+  narrowest across its flat, (1 + 1/√2) times its radius: under it the grooves meet the bed, and
+  over it the lips stand, closer than that, so the races hold it in either way up. That takes
+  balls large against the gap, 8.8 mm at a 0.4 mm gap, and a bearing larger round its shaft than
+  a roller bearing: 30.5 mm round 6 mm at 0.4, 26.5 at 0.3.
 - **Plain bushing** and **thrust washer**: a sliding fit; a shaft that is not round turns on its
   corners' circle.
 - **Seat for a bought bearing**: a pocket of the catalogue bearing's outside Ø with the hole

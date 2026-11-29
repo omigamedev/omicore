@@ -443,7 +443,7 @@ fn the_largest_inputs_stay_within_a_runs_host_calls() {
         ("coupling", json!({"kind": "clamp"})),
         ("coupling", json!({"kind": "jaw", "jaws": "4"})),
         ("bearing", json!({"rollers": 0, "housing": "pillow", "outside": 80, "bore": 60})),
-        ("bearing", json!({"kind": "ball", "outside": 150, "housing": "flange", "bolts": "4"})),
+        ("bearing", json!({"kind": "ball", "bore": 60, "housing": "flange", "bolts": "4"})),
     ] {
         let mut h = Fake::default();
         build(&mut h, entry, params.clone()).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"));

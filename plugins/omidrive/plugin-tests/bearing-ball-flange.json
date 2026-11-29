@@ -1,0 +1,18 @@
+{
+  "entry": "bearing",
+  "description": "A printed ball bearing round a 10 mm shaft in a four-bolt flange",
+  "params": {
+    "kind": "ball",
+    "bore": 10,
+    "housing": "flange"
+  },
+  "expect": {
+    "model": {
+      "body_count": 9,
+      "total": {
+        "volume_mm3": 18672.11
+      }
+    },
+    "tolerance": 0.001
+  }
+}

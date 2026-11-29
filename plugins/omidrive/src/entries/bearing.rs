@@ -4,17 +4,18 @@
 //!
 //! Everything prints standing on its end face, the axis vertical: the rollers stand on the bed,
 //! held in the races by a 45° ridge round their middle; printed balls stand on a flat where their
-//! round leans 45°, in V grooves; a bought bearing's pocket opens upwards onto its backing lip.
+//! round leans 45°, in round grooves that close under them and lips over them; a bought bearing's
+//! pocket opens upwards onto its backing lip.
 //! A pillow block prints on its side face for the same reason, its mounting holes teardrops.
 
-use super::{bore_fields, bore_of, check_flat, circle, extrude, place_fields, readme, revolve, revolve_pieces, round, scaled, shape_key, short, warn, BoreKeys, Ctx, Op};
+use super::{bore_fields, bore_of, check_flat, circle, extrude, place_fields, readme, revolve, revolve_pieces, round, scaled, shape_key, short, tidy, warn, BoreKeys, Ctx, Op};
 use crate::{Failure, Host};
 use omicore::bore::Bore;
 use omicore::grid::{grid_field, Grid};
 use omicore::hardware::{self, Bearing, Clearance, Size, BEARINGS};
 use omicore::kit::{teardrop, Tip};
 use omicore::model::{Place, Run};
-use omicore::outline::{moved, polar, Move, Piece, P};
+use omicore::outline::{moved, polar, polygon, Move, Piece, P};
 use omicore::schema::{choice, flag, num, opt, Entry, Opt, Params, When};
 use omicore::sketch::Plane;
 use serde_json::{json, Value};
@@ -22,7 +23,7 @@ use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, SQRT_2};
 
 const KINDS: [Opt; 5] = [
     opt("roller", "Roller bearing, printed in place").tip("Races and rollers printed together, each roller held by a 45° ridge in grooves: break it free and it turns").image("pictures/bearing-roller.png"),
-    opt("ball", "Ball bearing, printed in place").tip("Races and balls printed together, each ball on a flat where it leans 45°, in V grooves: low and light").image("pictures/bearing-ball.png"),
+    opt("ball", "Ball bearing, printed in place").tip("Races and balls printed together, each ball on a flat where it leans 45°, in round grooves that hold it in above and below: low, and larger round a shaft than rollers, its balls large against the gap").image("pictures/bearing-ball.png"),
     opt("bushing", "Plain bushing").tip("A sleeve the shaft turns in with a sliding fit: for slow pivots").image("pictures/bearing-bushing.png"),
     opt("thrust", "Thrust washer").tip("A flat washer between a turning part and a fixed one, taking the push along the shaft").image("pictures/bearing-thrust.png"),
     opt("seat", "Seat for a bought bearing").tip("A pocket a catalogue bearing presses into, on a backing lip: for motor-speed shafts").image("pictures/bearing-seat.png"),
@@ -70,14 +71,14 @@ pub fn entry() -> Entry {
             .when(When::Is("kind", "seat")),
         flag("shielded", "Shielded (ZZ or 2RS)", true).help("A shielded bearing is wider than an open one in most small sizes: the pocket takes its width").when(When::Is("kind", "seat")),
         num("outside", "Outside Ø (mm, 0 = from the scale)", 0.0, 0.0, 150.0)
-            .help("The bearing's or washer's outside diameter, in mm. 0: 22 at 1/10, scaled, and at least the bore and 8")
+            .help("The bearing's or washer's outside diameter, in mm. 0: 22 at 1/10, scaled, and at least the bore and 8; a printed ball bearing as large as holds its balls in at the gap, 30.5 round a 6 mm shaft at 0.4")
             .when(printed.clone()),
         num("width", "Width (mm, 0 = from the scale)", 0.0, 0.0, 40.0)
             .help("Along the shaft, in mm: a washer's thickness. 0: 7 at 1/10 scaled (a washer 1.5); a ball bearing is as wide as its balls need")
             .when(printed.clone()),
         num("rollers", "Rollers or balls (0 = as many as fit)", 0.0, 0.0, 32.0).help("How many rolling elements: as many as fit round the races when 0. 6 to 32").when(When::NoneOf("kind", &["bushing", "thrust", "seat"])),
         num("gap", "Print-in-place gap (mm, 0 = from the printer)", 0.0, 0.0, 0.6)
-            .help("The gap between the races and the rollers or balls, in mm: the printer profile's when 0. 0.2 to 0.6; the 45° faces get √2 of it radially")
+            .help("The gap between the races and the rollers or balls, in mm: the printer profile's when 0. 0.2 to 0.6; a roller's 45° faces get √2 of it radially, a ball has it all round")
             .link(readme::PRINTING)
             .when(When::NoneOf("kind", &["bushing", "thrust", "seat"])),
     ];
@@ -128,8 +129,42 @@ pub struct Rolling {
     pub ridge: f64,
     pub centre: f64,
     pub count: u32,
-    /// The gap measured square to the 45° faces, and radially there.
+    /// A roller's gap measured radially at its 45° faces (√2 of the gap square to them); a ball's,
+    /// square to its round.
     pub gap: f64,
+}
+
+impl Rolling {
+    /// Where a ball's grooves, the gap off its round, meet the bed: this far either side of its
+    /// middle.
+    pub fn bed_reach(&self) -> f64 {
+        ((self.radius + self.gap).powi(2) - self.centre * self.centre).sqrt()
+    }
+
+    /// How far either side of a ball's middle the lips over it stand: 0.75 of its radius, or
+    /// where its groove's round leans 45°, when that is nearer.
+    pub fn lip(&self) -> f64 {
+        (0.75 * self.radius).min((self.radius + self.gap) * FRAC_1_SQRT_2)
+    }
+}
+
+/// How much narrower than a printed ball the openings under and over it are, at the least, mm:
+/// printing's error either side.
+const HOLD: f64 = 0.2;
+
+/// The least radius of a printed ball that its races hold in from below at the print-in-place
+/// `gap`. It stands on the flat where its round leans 45°, its centre rb / √2 over the bed. A
+/// groove the gap off its round meets the bed √((rb + gap)² − rb² / 2) from its middle, and no
+/// groove that keeps the gap comes nearer it there; turning any way in its races, the ball is
+/// narrowest across its flat, (1 + 1/√2) rb. The opening between the two grooves is `HOLD` less
+/// than that from this radius on: the larger root of (k² − ½) rb² − (2 gap + k HOLD) rb − (gap² −
+/// HOLD² / 4), k = (1 + 1/√2) / 2.
+pub fn held_ball(gap: f64) -> f64 {
+    let k = (1.0 + FRAC_1_SQRT_2) / 2.0;
+    let a = k * k - 0.5;
+    let b = 2.0 * gap + k * HOLD;
+    let c = gap * gap - HOLD * HOLD / 4.0;
+    (b + (b * b + 4.0 * a * c).sqrt()) / (2.0 * a)
 }
 
 #[derive(Clone, Debug)]
@@ -255,8 +290,10 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
             }
             let gr = gap * SQRT_2;
             let given = p.num("outside");
-            // What the rolling elements need round the shaft, 2 mm across at least.
-            let needed = if kind == Kind::Roller { 2.0 * (reach + 2.0 * wall + 2.0 * (1.0 + gr + 0.8)) } else { 2.0 * (reach + 2.0 * wall + 2.0 * SQRT_2 * (1.0 + gap)) };
+            // What the rolling elements need round the shaft: rollers 2 mm across at least, balls
+            // as large as their races hold in at this gap.
+            let held = held_ball(gap).max(1.0);
+            let needed = if kind == Kind::Roller { 2.0 * (reach + 2.0 * wall + 2.0 * (1.0 + gr + 0.8)) } else { 2.0 * (reach + 2.0 * wall + 2.0 * (held + gap)) };
             let od = if given > 0.0 { given } else { (ctx.scale.size(22.0, 8.0, 0.5).max(shaft.size + 8.0).max(needed) * 2.0).ceil() / 2.0 };
             let r = od / 2.0;
             // Between the inner race's wall round the bore and the outer race's wall: the rolling
@@ -278,16 +315,19 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
                 let pitch = reach + wall + ridge + gr + rr;
                 (Rolling { pitch, radius: rr, ridge, centre: width / 2.0, count: 0, gap: gr }, width)
             } else {
-                let rb = room / (2.0 * SQRT_2) - gap;
-                if rb < 1.0 {
-                    return Err(Failure::Input("outside", format!("is {od} mm; balls 2 mm across need at least {:.1} round the {:.1} mm shaft", 2.0 * (reach + 2.0 * wall + 2.0 * SQRT_2 * (1.0 + gap)), 2.0 * reach)));
+                // Each ball in round grooves the gap off it from the bed round to where it leans
+                // 45°, roofed at 45° from there up to lips over it: the room takes the largest ball,
+                // which the grooves' edges on the bed hold in from below when it is `held` at least.
+                let rb = room / 2.0 - gap;
+                if rb < held - 1e-9 {
+                    return Err(Failure::Input("outside", format!("is {od} mm; balls their races hold in at a {gap} mm gap are {:.1} mm across at least, which need {:.1} round the {:.1} mm shaft", 2.0 * held, needed, 2.0 * reach)));
                 }
                 let centre = rb * FRAC_1_SQRT_2;
                 let width = round(centre + rb + 0.8);
                 if p.num("width") > 0.0 && (p.num("width") - width).abs() > 1e-6 {
                     warnings.push(format!("a printed ball bearing is as wide as its balls need: {width} mm"));
                 }
-                let pitch = reach + wall + SQRT_2 * (rb + gap);
+                let pitch = reach + wall + rb + gap;
                 (Rolling { pitch, radius: rb, ridge: 0.0, centre, count: 0, gap }, width)
             };
             let across = 2.0 * (rolling.radius + rolling.ridge) + gap.max(0.5);
@@ -483,9 +523,9 @@ fn build_outer(run: &mut Run, plan: &Plan, name: &str) -> Result<(), Failure> {
         (_, Some(r)) => {
             // The outer race: everything inside its running surface goes, and over the bearing,
             // where the housing is thicker, all inside the race's widest.
-            revolve(run, name, "race", &outer_race_cut(plan, &r), Op::Cut)?;
+            revolve_pieces(run, name, "race", &outer_race_cut(plan, &r), Op::Cut)?;
             if t > plan.width + 1e-9 {
-                let widest = outer_race_cut(plan, &r).iter().map(|q| q[0]).fold(0.0, f64::max);
+                let widest = outer_race_cut(plan, &r).iter().flat_map(|q| q.sample(1e-3)).map(|q| q[0]).fold(0.0, f64::max);
                 extrude(run, name, "over the race", Plane::Across(plan.width), &[circle([0.0, 0.0], widest)], t - plan.width + 0.5, Op::Cut, json!({}))?;
             }
         }
@@ -552,58 +592,71 @@ fn outer_race_bottom(r: &Rolling, chamfer: f64) -> f64 {
     if r.ridge > 0.0 {
         r.pitch + r.radius + r.gap + chamfer
     } else {
-        // The V's lower flank reaches the bed at the apex less the ball's centre height.
-        r.pitch + SQRT_2 * (r.radius + r.gap) - r.centre
+        // A ball's groove meets the bed.
+        r.pitch + r.bed_reach()
     }
 }
 
+/// A ball's groove in one race, in the section through the ball and the axis, `side` +1 for the
+/// outer race and −1 for the inner: from the bed (z = 0), a round the gap off the ball, about its
+/// centre, out to where it leans 45° over the ball; a 45° roof from there; the lip over the ball;
+/// and the race's top, `top`. Returns the round, and the run of lines from its upper end. Nothing
+/// overhangs more than 45°, and the round's ends on the bed are as near the ball's middle as the
+/// gap lets them come, so that the two races hold the ball in under it ([`held_ball`]).
+fn ball_groove(r: &Rolling, side: f64, top: f64) -> (Piece, Vec<P>) {
+    let g = r.radius + r.gap;
+    let centre = [r.pitch, r.centre];
+    let bed = [r.pitch + side * r.bed_reach(), 0.0];
+    let lean = [r.pitch + side * g * FRAC_1_SQRT_2, r.centre + g * FRAC_1_SQRT_2];
+    // The roof runs at 45° along x ± z = apex ± centre, apex where it would meet the ball's
+    // middle height; it reaches the lip this far over the centre.
+    let apex = r.pitch + side * SQRT_2 * g;
+    let lip = r.pitch + side * r.lip();
+    let rise = side * (apex - lip);
+    let mut run = vec![lean];
+    if r.centre + rise < top {
+        run.extend([[lip, r.centre + rise], [lip, top]]);
+    } else {
+        run.push([apex - side * (top - r.centre), top]);
+    }
+    // Counter-clockwise: up the outer race's round, down the inner's.
+    let round = if side > 0.0 { Piece::Arc { c: centre, a: bed, b: lean } } else { Piece::Arc { c: centre, a: lean, b: bed } };
+    (round, run)
+}
+
 /// The section revolved and cut to make the outer race: from the axis out to its running
-/// surface. A roller's: a groove for its ridge; a ball's: a 90° V round its centre, with lips.
-fn outer_race_cut(plan: &Plan, r: &Rolling) -> Vec<P> {
+/// surface. A roller's: a groove for its ridge; a ball's: its round groove ([`ball_groove`]).
+fn outer_race_cut(plan: &Plan, r: &Rolling) -> Vec<Piece> {
     let w = plan.width;
     if r.ridge > 0.0 {
         let s = r.pitch + r.radius + r.gap;
         let (z1, h, c) = (r.centre - r.ridge, r.ridge, plan.chamfer);
-        vec![[0.0, -0.5], [s + c + 0.5, -0.5], [s, c], [s, z1], [s + h, z1 + h], [s, z1 + 2.0 * h], [s, w + 0.5], [0.0, w + 0.5]]
+        vec![polygon(&tidy(&[[0.0, -0.5], [s + c + 0.5, -0.5], [s, c], [s, z1], [s + h, z1 + h], [s, z1 + 2.0 * h], [s, w + 0.5], [0.0, w + 0.5]]))]
     } else {
-        let apex = r.pitch + SQRT_2 * (r.radius + r.gap);
-        let lip = r.pitch + 0.75 * r.radius;
-        let d = apex - lip;
-        let mut pts = vec![[0.0, -0.5], [apex - r.centre - 0.5, -0.5], [apex, r.centre]];
-        if r.centre + d < w {
-            pts.extend([[lip, r.centre + d], [lip, w + 0.5]]);
-        } else {
-            pts.push([apex - (w + 0.5 - r.centre), w + 0.5]);
-        }
-        pts.push([0.0, w + 0.5]);
-        pts
+        let (round, mut run) = ball_groove(r, 1.0, w + 0.5);
+        let bed = r.pitch + r.bed_reach();
+        run.extend([[0.0, w + 0.5], [0.0, -0.5], [bed, -0.5], [bed, 0.0]]);
+        vec![round, Piece::Line(run)]
     }
 }
 
 /// The inner race: revolved from the axis out to its running surface, its bore cut through.
 fn build_inner(run: &mut Run, plan: &Plan, r: &Rolling, name: &str) -> Result<(), Failure> {
     let w = plan.width;
-    let section: Vec<P> = if r.ridge > 0.0 {
+    // The section, and where its face on the bed ends.
+    let (section, outer_edge) = if r.ridge > 0.0 {
         let s = r.pitch - r.radius - r.gap;
         let (z1, h, c) = (r.centre - r.ridge, r.ridge, plan.chamfer);
-        vec![[0.0, 0.0], [s - c, 0.0], [s, c], [s, z1], [s - h, z1 + h], [s, z1 + 2.0 * h], [s, w], [0.0, w]]
+        (vec![polygon(&tidy(&[[0.0, 0.0], [s - c, 0.0], [s, c], [s, z1], [s - h, z1 + h], [s, z1 + 2.0 * h], [s, w], [0.0, w]]))], s - c)
     } else {
-        let apex = r.pitch - SQRT_2 * (r.radius + r.gap);
-        let lip = r.pitch - 0.75 * r.radius;
-        let d = lip - apex;
-        let mut pts = vec![[0.0, 0.0], [(apex + r.centre).min(lip), 0.0], [apex, r.centre]];
-        if r.centre + d < w {
-            pts.extend([[lip, r.centre + d], [lip, w]]);
-        } else {
-            pts.push([apex + (w - r.centre), w]);
-        }
-        pts.push([0.0, w]);
-        pts
+        let (round, mut lines) = ball_groove(r, -1.0, w);
+        let bed = r.pitch - r.bed_reach();
+        lines.extend([[0.0, w], [0.0, 0.0], [bed, 0.0]]);
+        (vec![round, Piece::Line(lines)], bed)
     };
-    revolve(run, name, "race", &section, Op::New)?;
+    revolve_pieces(run, name, "race", &section, Op::New)?;
     extrude(run, name, "bore", Plane::Across(-0.5), &plan.bore.outline([0.0, 0.0], 0.0), w + 1.0, Op::Cut, json!({}))?;
     let inner_edge = plan.bore.reach();
-    let outer_edge = section[1][0];
     // On −X, away from a D's flat or a keyway on +Y.
     run.print_face([-round((inner_edge + outer_edge) / 2.0), 0.0, 0.0])?;
     Ok(())
@@ -640,6 +693,11 @@ fn bearing_reply(plan: &Plan) -> Value {
             "gap_mm": round(if r.ridge > 0.0 { r.gap / SQRT_2 } else { r.gap }),
             "suits": "pivots, wheels and slow shafts: at motor speed a bought bearing's seat lasts",
         });
+        if r.ridge == 0.0 {
+            // A ball turns any way in its grooves: across its flat it is narrowest, and the races
+            // close narrower than that under it and over it.
+            v["rolling"]["held_in_mm"] = json!({"ball_across_its_flat": round((1.0 + FRAC_1_SQRT_2) * r.radius), "opening_under": round(2.0 * r.bed_reach()), "opening_over": round(2.0 * r.lip())});
+        }
     }
     if let Some(b) = plan.bought {
         v["bought"] = json!({"name": b.name, "bore_mm": b.bore, "outside_mm": b.outer, "width_mm": plan.bought_width, "pocket_drawn_mm": round(plan.pocket), "lip_hole_mm": round(plan.lip), "press": "the printer's press fit, on top of the hole compensation"});
@@ -698,16 +756,30 @@ mod tests {
     }
 
     #[test]
-    fn a_ball_bearing_stands_its_balls_on_their_45_degree_flat() {
+    fn a_ball_bearing_stands_its_balls_on_their_45_degree_flat_in_grooves_that_hold_them() {
         let p = plan_of(json!({"kind": "ball"})).unwrap();
         let r = p.rolling.unwrap();
         assert!((r.centre - r.radius * FRAC_1_SQRT_2).abs() < 1e-12);
-        // The V's flanks lie the gap off the ball, square to them.
-        let apex = r.pitch + SQRT_2 * (r.radius + r.gap);
-        assert!(((apex - r.pitch) * FRAC_1_SQRT_2 - r.radius - r.gap).abs() < 1e-9);
-        // The lips stay clear of the ball.
-        assert!(0.75 * r.radius < r.radius + r.gap);
+        // The grooves' bottoms lie the gap off the ball and leave each race its wall.
+        let wall = 1.2 - 1e-9;
+        assert!(r.pitch - r.radius - r.gap - p.bore.reach() >= wall);
+        assert!(p.radius - (r.pitch + r.radius + r.gap) >= wall);
+        // Under the ball the grooves meet the bed, over it the lips stand, both closer than the
+        // ball is across its flat, by HOLD at least.
+        let across = (1.0 + FRAC_1_SQRT_2) * r.radius;
+        assert!(2.0 * r.bed_reach() + HOLD <= across + 1e-9 && 2.0 * r.lip() + HOLD <= across);
         assert!(p.width >= r.centre + r.radius);
+        // At the printer's 0.4 mm gap the races hold balls 8.8 mm across: round a 6 mm shaft, a
+        // bearing 30.5 across, which a typed 22 is refused for.
+        assert!((held_ball(0.4) - 4.3965).abs() < 1e-4);
+        let opening = 2.0 * ((held_ball(0.4) + 0.4).powi(2) - held_ball(0.4).powi(2) / 2.0).sqrt();
+        assert!((opening + HOLD - (1.0 + FRAC_1_SQRT_2) * held_ball(0.4)).abs() < 1e-9);
+        assert_eq!(p.radius, 15.25);
+        assert!(matches!(plan_of(json!({"kind": "ball", "outside": 22})), Err(Failure::Input("outside", _))));
+        assert!(plan_of(json!({"kind": "ball", "outside": 30.5})).is_ok());
+        // A smaller gap holds smaller balls: 26.5 across at 0.3, 22.5 at 0.2.
+        let at = |gap: f64| plan_of(json!({"kind": "ball", "gap": gap})).unwrap().radius;
+        assert_eq!((at(0.3), at(0.2)), (13.25, 11.25));
     }
 
     #[test]
@@ -791,6 +863,58 @@ mod tests {
         let edge = plan_of(json!({"bore": 2, "outside": 40})).unwrap();
         assert_eq!(edge.rolling.unwrap().count, 3);
         assert!(matches!(plan_of(json!({"bore": 2, "outside": 40, "rollers": 4})), Err(Failure::Input("rollers", _))));
+    }
+
+    #[test]
+    fn printed_balls_are_free_in_their_races_and_held_in_above_and_below() {
+        // In the section through a ball and the axis, as the races are drawn: every point of both
+        // races' running surfaces keeps the gap from the ball (its round over the flat it stands
+        // on), and both under and over its middle the races close to an opening narrower than the
+        // ball is across its flat, the narrowest it is whichever way it has turned, by 0.2 mm.
+        use crate::tests::{build, Fake};
+        use omicore::outline::loops;
+        let mut seen = 0;
+        for v in [json!({"kind": "ball"}), json!({"kind": "ball", "gap": 0.3}), json!({"kind": "ball", "gap": 0.6}), json!({"kind": "ball", "bore": 2}), json!({"kind": "ball", "bore": 20}), json!({"kind": "ball", "outside": 60}), json!({"kind": "ball", "housing": "flange", "bore": 10})] {
+            let p = plan_of(v.clone()).unwrap_or_else(|e| panic!("{v}: {e:?}"));
+            let r = p.rolling.unwrap();
+            let mut h = Fake::default();
+            build(&mut h, "bearing", v.clone()).unwrap();
+            let section = |inner: bool| {
+                let f = h.timeline.iter().find(|f| f.kind == "sketch" && f.name.ends_with(" race profile") && f.name.contains("inner race") == inner).unwrap();
+                loops(&omicore::fake::sketch_pieces(&f.args), 0.002).swap_remove(0)
+            };
+            let (outer, inner) = (section(false), section(true));
+            // How far out a section reaches at a height: the outer race's cut, the inner race's body.
+            let out_at = |l: &[P], z: f64| (0..l.len()).filter_map(|i| {
+                let (a, b) = (l[i], l[(i + 1) % l.len()]);
+                ((a[1] - z) * (b[1] - z) <= 0.0 && (a[1] - b[1]).abs() > 1e-12).then(|| a[0] + (z - a[1]) * (b[0] - a[0]) / (b[1] - a[1]))
+            }).fold(f64::MIN, f64::max);
+            // The ball as drawn: its round, standing on its flat.
+            let ball = h.sketch(&h.timeline.iter().find(|f| f.kind == "sketch" && f.name.starts_with("Ball ") && !f.name.starts_with("Ball bearing") && f.name.ends_with(" body profile")).unwrap().name).unwrap();
+            let (rb, zc) = ball.iter().find_map(|q| match q { Piece::Arc { c, a, .. } => Some(((a[0] - c[0]).hypot(a[1] - c[1]), c[1])), _ => None }).unwrap();
+            let flat = (rb * rb - zc * zc).sqrt();
+            let across = zc + rb;
+            let to_ball = |q: P| {
+                let (dx, dz) = (q[0] - r.pitch, q[1] - zc);
+                let d = dx.hypot(dz);
+                let round = if zc + rb * dz / d >= 0.0 { d - rb } else { f64::MAX };
+                let rim = |x: f64| (q[0] - x).hypot(q[1]);
+                let floor = if (q[0] - r.pitch).abs() <= flat { q[1] } else { rim(r.pitch - flat).min(rim(r.pitch + flat)) };
+                round.min(floor)
+            };
+            for (l, name) in [(&outer, "outer"), (&inner, "inner")] {
+                for q in l.iter().filter(|q| q[1] >= 0.0 && q[1] <= p.width && q[0] > 1e-6) {
+                    assert!(to_ball(*q) >= r.gap - 1e-6, "{v}: the {name} race at {q:?} is {:.3} from the ball", to_ball(*q));
+                }
+            }
+            let opening = |z: f64| out_at(&outer, z) - out_at(&inner, z);
+            let under = (0..=200).map(|k| opening(zc * f64::from(k) / 200.0)).fold(f64::MAX, f64::min);
+            let over = (0..=200).map(|k| opening(zc + (p.width - zc) * f64::from(k) / 200.0)).fold(f64::MAX, f64::min);
+            assert!(under + 0.2 <= across + 1e-6, "{v}: the races open {under:.3} under a ball {across:.3} across its flat");
+            assert!(over + 0.2 <= across + 1e-6, "{v}: the races open {over:.3} over a ball {across:.3} across its flat");
+            seen += 1;
+        }
+        assert_eq!(seen, 7);
     }
 
     #[test]
