@@ -172,18 +172,18 @@ screws and inserts, steel pins and shafts, bearings, springs, pivot balls.
   cron:
 
   ```
-  0 3 * * * cd ~/omi-nightly && git pull --ff-only && tools/test_all.sh > target/omi/nightly.log 2>&1
+  0 3 * * * cd ~/omi-nightly && mkdir -p target/omi && { git pull --ff-only && tools/test_all.sh; } > target/omi/nightly.log 2>&1
   ```
 
   or, on Windows, a task in Task Scheduler, made in PowerShell:
 
   ```powershell
   $run = New-ScheduledTaskAction -Execute "C:\Program Files\Git\bin\bash.exe" `
-      -Argument '-lc "cd /d/omi-nightly && git pull --ff-only && tools/test_all.sh > target/omi/nightly.log 2>&1"'
+      -Argument '-lc "cd /d/omi-nightly && mkdir -p target/omi && { git pull --ff-only && tools/test_all.sh; } > target/omi/nightly.log 2>&1"'
   Register-ScheduledTask -TaskName "Omi nightly tests" -Action $run -Trigger (New-ScheduledTaskTrigger -Daily -At 3am)
   ```
 
-  The log ends with the table.
+  `target/omi/nightly.log` ends with the table.
 
 ## Pictures
 
