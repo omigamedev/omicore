@@ -112,10 +112,10 @@ that hold recorded gears (`recorded-*.sc`): a spur, a herringbone, a bevel pair,
 moved, a gearbox with its sun turned, and a spur recorded by OmiGears 0.50.2; printed spurs
 start from designs whose printer profile makes holes 0.35 mm small (`printer-profile.sc`) or
 leaves them to the slicer (`slicer-compensates.sc`). OmiWheels', OmiPower's and OmiPrint's edit
-cases start from designs saved after their runs, moved and their joints turned (a rim, a wheel,
-a hub; a battery holder with its lid slid open, a servo mount; test pieces, a plate's hole, a
-split beam), and each plugin's `edit-part` case expects `interactive_required`: headless
-SolidCraft opens no form.
+cases start from designs saved after their runs, some moved, renamed or turned on their joints (a
+rim moved, a rim renamed, a wheel, a hub; a battery holder with its lid slid open, a servo mount;
+test pieces, a plate's hole, a split beam), and each plugin's `edit-part` case expects
+`interactive_required`: headless SolidCraft opens no form.
 With `--test`, a case that fails, or an entry no case covers, fails the build.
 
 `python tools/shots.py <id>` makes a plugin's pictures with SolidCraft itself, from its
