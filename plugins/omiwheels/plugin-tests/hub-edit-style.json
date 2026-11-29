@@ -1,0 +1,45 @@
+{
+  "entry": "hub",
+  "description": "The recorded pinned hub made a clamping hex: built again in its component, its printed pin gone with its own",
+  "params": {
+    "style": "clamp",
+    "op": "1"
+  },
+  "design": "recorded-hub.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "rebuilt",
+        "record": "1",
+        "print_faces": [
+          "Clamping hub 12 x 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 2811.59
+      },
+      "bodies": [
+        {
+          "name": "Clamping hub 12 x 6",
+          "volume_mm3": 2811.59,
+          "bbox": {
+            "min": [
+              -9.825,
+              -9.825,
+              0.0
+            ],
+            "max": [
+              9.8123,
+              9.825,
+              14.8
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

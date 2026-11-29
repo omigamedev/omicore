@@ -72,5 +72,27 @@ cases = [
     ("hub-refused-bore", "hub", "A bore whose chamfered mouth leaves a 7 mm hex's foot no flat ring to print on is refused", {"style": "free", "hex": "7", "bore": 5}, None, None, "invalid_input"),
 ]
 
+# Edit part. The designs edits start from: a rim the user turned a quarter and lifted 100 mm, a
+# wheel whose rim turned 90 degrees on its joint, and a pinned hub with its printed pin. Each edit
+# gives `op`, the record's key, and the inputs it changes, with any input that controls them.
+T = [0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 100]  # a quarter turn about Z, then 100 up
+designs.update({
+    "recorded-rim-moved.sc": [wheels.entry("rim", {}), cmd("occurrence.move", occurrence=2, to_matrix=T)],
+    "recorded-wheel.sc": [wheels.entry("rim", {"tire": True}), cmd("joint.drive", joint="Rim 55.9 x 30 axis", value=90)],
+    "recorded-hub.sc": [wheels.entry("hub", {})],
+})
+# The joints a wheel 35 wide has, which the edited one is made again with.
+WHEEL_35 = wheels.measure("rim", {"tire": True, "width": 35})["reply"]["joints"] if not sys.argv[1:] or "rim-edit-wheel" in sys.argv[1:] else []
+cases += [
+    ("rim-edit-moved", "rim", "The recorded rim, which the user turned a quarter and lifted 100 mm, made 35 wide: its component, sketches and features changed in place, where the user put it", {"width": 35, "op": "1"}, "recorded-rim-moved.sc",
+     {"edited": "in place", "record": "1", "components": ["Rim 55.9 x 35"]}, None, True),
+    ("rim-edit-wheel", "rim", "The recorded wheel, its rim turned 90 degrees on its joint, made 35 wide: rim, tire and insert changed in place, joined again, the rim turned as it was", {"tire": True, "width": 35, "op": "1"}, "recorded-wheel.sc",
+     {"edited": "in place", "record": "1", "joints": WHEEL_35}, None, True),
+    ("hub-edit-style", "hub", "The recorded pinned hub made a clamping hex: built again in its component, its printed pin gone with its own", {"style": "clamp", "op": "1"}, "recorded-hub.sc",
+     {"edited": "rebuilt", "record": "1"}, None, True),
+    ("edit-part", "edit", "Edit part finds the picked rim's record and asks for the rim's form; outside the app SolidCraft answers that the form needs it", {"part": [{"type": "body", "name": "Rim 55.9 x 30"}]}, "recorded-rim-moved.sc",
+     None, "interactive_required"),
+]
+
 # Every part OmiWheels makes is printed: each body the reply lists lies on a print face.
 wheels.write(designs, cases, only=sys.argv[1:], faces=lambda reply: reply.get("bodies", []))

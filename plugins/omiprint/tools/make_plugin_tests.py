@@ -194,4 +194,25 @@ cases = [
     ("fastener-off-the-face", "fastener", "A grid that runs off the picked face is refused", {"pattern": "grid", "columns": 6, "pitch_x": 20, "faces": [TOP_AT(45, 30)]}, "plate.sc", None, "invalid_input"),
 ]
 
+# Edit part. The designs edits start from: two test pieces laid out on the bed, the plate with an
+# M3 clearance hole through its top, and the beam split once, glued. Each edit gives `op`, the
+# record's key, and the inputs it changes, with any input that controls them.
+fixtures.update({
+    "recorded-pieces.sc": [run("printer", {"mode": "pieces", "fan": False, "bridge_ladder": False, "gap_card": False})],
+    "recorded-fastener.sc": [PLATE, run("fastener", {"faces": [TOP_AT(20, 20)]})],
+    "recorded-split.sc": [fixtures["beam.sc"][0], run("split", {"body": body("Beam"), "joint": "glue"})],
+})
+cases += [
+    ("printer-edit-pieces", "printer", "The recorded test pieces' press-fit ladder made for a 3 mm pin: both pieces changed in place where they lie, their chamfers changed at their origins", {"mode": "pieces", "press": True, "pin": 3, "op": "1"}, "recorded-pieces.sc",
+     {"edited": "in place", "record": "1", **faces("Hole ladder 2-10 mm +0.2", "Press-fit ladder 3 mm -0.15 to +0.15")}, None, True),
+    ("fastener-edit-size", "fastener", "The recorded M3 clearance hole made M4: the same features redefined where they are in the plate's history, at the same place", {"size": "M4", "op": "1"}, "recorded-fastener.sc",
+     {"edited": "in place", "record": "1", "holes": 1}, None, True),
+    ("fastener-edit-type", "fastener", "The recorded hole made a counterbore: other steps, cut again where the hole was in the plate's history", {"type": "counterbore", "op": "1"}, "recorded-fastener.sc",
+     {"edited": "rebuilt", "record": "1", "type": "counterbore"}, None, True),
+    ("split-edit-keys", "split", "The recorded beam, split once and glued, keyed instead: put back together, its name back, and split again", {"joint": "key", "op": "1"}, "recorded-split.sc",
+     {"edited": "rebuilt", "record": "1", "joint": "keys", **faces("Beam A1", "Beam A2")}, None, True),
+    ("edit-part", "edit", "Edit part finds the picked hole ladder's record and asks for the printer's form; outside the app SolidCraft answers that the form needs it", {"part": [{"type": "body", "name": "Hole ladder 2-10 mm +0.2"}]}, "recorded-pieces.sc",
+     None, "interactive_required"),
+]
+
 omiprint.write(fixtures, cases, only=sys.argv[1:])

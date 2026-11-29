@@ -1,0 +1,16 @@
+{
+  "entry": "edit",
+  "description": "Edit part finds the picked holder's record and asks for its form; outside the app SolidCraft answers that the form needs it",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Battery holder 2xAA"
+      }
+    ]
+  },
+  "design": "recorded-holder-moved.sc",
+  "expect": {
+    "error": "interactive_required"
+  }
+}
