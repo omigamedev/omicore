@@ -4,12 +4,15 @@
 //!
 //! A run reads the inputs and refuses what cannot be made, then reads the design: the printer
 //! profile, which component holds each picked body and where it is placed, the body's print face,
-//! the picked face's normal, how much part the hole's axis passes through, and for a pattern that
-//! every hole lands on the picked face. It plans each hole ([`crate::holes::plan`]) and refuses
-//! what would not print or fit, all before it changes the design. Then it builds each hole in the
-//! component of its body, and patterns it.
+//! its shape (its mesh, `model.mesh`), the picked face's normal, and for a pattern that every hole
+//! lands on the picked face. On the shape it measures how much part the hole's axis passes through
+//! before it first comes out, however narrow the gap it comes out into, and where a side slot comes
+//! out. It plans each hole ([`crate::holes::plan`]) and refuses what would not print or fit, all
+//! before it changes the design. Then it builds each hole in the component of its body, and
+//! patterns it.
 
-use super::check::{faces_of, print_face_flat};
+use super::check::{faces_of, print_face_flat, read_mesh};
+use crate::mesh::{Grid, Mesh};
 use super::{form, note, readme};
 use crate::geom::{self, round, unit_v3, v3, Facing, Frame, V3};
 use crate::holes::{self, Bridges, Cut, Kind, Pilot, Plan, Recess, Site, SlotWay, Spec, THREADS};
@@ -442,14 +445,33 @@ struct Found {
     along: Option<P>,
 }
 
-/// The first sample of `results` that is not in the part: its index.
-fn first_out(results: &[Value]) -> Option<usize> {
-    results.iter().position(|r| r.get("class").and_then(Value::as_str) == Some("outside"))
+/// A picked body's shape, read once for all its picks: its mesh in the world, as print-check reads
+/// one, and the grid rays are cast through it by.
+pub(crate) struct Shape {
+    mesh: Mesh,
+    grid: Grid,
 }
 
-/// Reads what the plan needs at one pick: the face's normal there, the hole's site and, for a pattern,
-/// that every hole lands on the picked face.
-fn find(host: &mut dyn Host, a: &Asked, p: &Printer, body: Body, up: Up, at: V3, diag: f64) -> Result<Found, Failure> {
+impl Shape {
+    pub(crate) fn of(mesh: Mesh) -> Shape {
+        let grid = Grid::new(&mesh);
+        Shape { mesh, grid }
+    }
+
+    /// How far the ray from `from` along the unit `dir` runs before it leaves the part, as the mesh
+    /// has it: to the nearest triangle it meets that faces the way it goes, whatever it met before
+    /// (the face it starts on). None: it does not leave within `max`.
+    pub(crate) fn leaves(&self, from: V3, dir: V3, max: f64) -> Option<f64> {
+        self.grid.cast(&self.mesh, from, dir, max, &|i| geom::dot(self.mesh.normal(i), dir) > 0.0).map(|(t, _)| t)
+    }
+}
+
+/// Reads what the plan needs at one pick: the face's normal there, the hole's site from the body's
+/// shape (how much part its axis passes through before it first comes out, however narrow the gap
+/// it comes out into, and where a side slot comes out) and, for a pattern, that every hole lands on
+/// the picked face.
+#[allow(clippy::too_many_arguments)]
+fn find(host: &mut dyn Host, a: &Asked, p: &Printer, body: Body, up: Up, at: V3, diag: f64, shape: &Shape) -> Result<Found, Failure> {
     let refuse = |why: String| Failure::Input("faces", why);
     let on = host.run("inspect.classify_points", json!({"body": body.world, "points": [v3(at)], "face": v3(at)}))?;
     let first = on.get("results").and_then(|r| r.get(0)).cloned().unwrap_or(Value::Null);
@@ -474,47 +496,35 @@ fn find(host: &mut dyn Host, a: &Asked, p: &Printer, body: Body, up: Up, at: V3,
         }
         None => vec![[0.0, 1.0], [1.0, 0.0], [-1.0, 0.0], [0.0, -1.0]],
     };
-    let reach = if ways.len() == 1 { 128 } else { 32 };
-    let pocket = match a.kind {
-        Kind::Nut(nut, NutEntry::Slot) => omicore::hardware::nut_pocket(a.spec.size, nut, NutEntry::Slot, p.layer).map_or(0.0, |k| k.depth),
-        _ => 0.0,
+    let reach = if ways.len() == 1 { 128.0 } else { 32.0 };
+    let (pocket, width) = match a.kind {
+        Kind::Nut(nut, NutEntry::Slot) => omicore::hardware::nut_pocket(a.spec.size, nut, NutEntry::Slot, p.layer).map_or((0.0, 0.0), |k| (k.depth, omicore::hardware::compensated(k.across_flats, p.hole_comp))),
+        _ => (0.0, 0.0),
     };
     let mid = a.spec.nut_depth + pocket / 2.0;
-    // The axis, out to the far side of the body's box, and the slot's ways, a millimetre a step.
-    let steps = 255 - ways.len() * reach;
-    let step = (diag + 1.0) / steps as f64;
-    let mut points: Vec<Value> = (1..=steps).map(|k| v3(frame.point(0.0, 0.0, k as f64 * step))).collect();
-    for w in &ways {
-        points.extend((1..=reach).map(|k| v3(frame.point(w[0] * k as f64, w[1] * k as f64, mid))));
-    }
-    let sampled = host.run("inspect.classify_points", json!({"body": body.world, "points": points}))?;
-    let results: Vec<Value> = sampled.get("results").and_then(Value::as_array).cloned().unwrap_or_default();
-    let out = first_out(&results[..steps.min(results.len())]).ok_or_else(|| refuse(format!("the hole's axis never leaves `{}`: is it a closed solid?", body.world)))?;
-    // Between the last sample in the part and the first out of it, finer.
-    let (a0, a1) = (out as f64 * step, (out + 1) as f64 * step);
-    let fine: Vec<Value> = (1..=64).map(|k| v3(frame.point(0.0, 0.0, a0 + (a1 - a0) * k as f64 / 64.0))).collect();
-    let refined = host.run("inspect.classify_points", json!({"body": body.world, "points": fine}))?;
-    let fine_results: Vec<Value> = refined.get("results").and_then(Value::as_array).cloned().unwrap_or_default();
-    let mut thickness = round(a0 + (a1 - a0) * (first_out(&fine_results).unwrap_or(63) + 1) as f64 / 64.0);
+    // The axis, into the part: where it first comes out of it, out to the far side of its box.
+    let down = geom::scale(frame.n, -1.0);
+    let out = shape.leaves(at, down, diag + 1.0).ok_or_else(|| refuse(format!("the hole's axis never leaves `{}`: is it a closed solid?", body.world)))?;
     // Through to the bed: there exactly.
-    let exit_on_bed = facing == Facing::Up && level && (thickness - height).abs() <= (a1 - a0) / 32.0 + 0.01;
-    if exit_on_bed {
-        thickness = round(height);
-    }
+    let exit_on_bed = facing == Facing::Up && level && (out - height).abs() <= 0.02;
+    let thickness = round(if exit_on_bed { height } else { out });
     let slot = if side_slot {
+        // Each way the slot could run, from the nut's middle: where its middle and both its sides
+        // come out of the part, the farthest of them, within its reach; the nearest way that does.
+        let side = (width / 2.0 - 0.05).max(0.0);
         let mut best: Option<SlotWay> = None;
-        for (i, w) in ways.iter().enumerate() {
-            let tail = &results[steps + i * reach..(steps + (i + 1) * reach).min(results.len())];
-            if let Some(k) = first_out(tail) {
-                let way = SlotWay { dir: *w, out: (k + 1) as f64 };
+        for w in &ways {
+            let across = [-w[1], w[0]];
+            let outs: Option<Vec<f64>> = [-side, 0.0, side].iter().map(|s| shape.leaves(frame.point(across[0] * s, across[1] * s, mid), frame.dir(*w), reach)).collect();
+            if let Some(outs) = outs {
+                let way = SlotWay { dir: *w, out: round(outs.iter().copied().fold(0.0, f64::max)) };
                 if best.is_none_or(|b| way.out < b.out) {
                     best = Some(way);
                 }
             }
         }
         if best.is_none() {
-            let far = if ways.len() == 1 { 128 } else { 32 };
-            return Err(Failure::Input("slot_to", format!("no side of the part lies within {far} mm of the hole that way: pick another way, or a nut from the face")));
+            return Err(Failure::Input("slot_to", format!("no side of the part lies within {reach} mm of the hole that way: pick another way, or a nut from the face")));
         }
         best
     } else {
@@ -726,13 +736,22 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         };
         ups.push((up, diag));
     }
+    // Each body's shape, which every hole's site is measured on.
+    let mut shapes: Vec<Shape> = Vec::new();
+    for (body, (_, diag)) in bodies.iter().zip(&ups) {
+        let mesh = read_mesh(host, body, *diag).map_err(|e| match e {
+            Failure::Input(_, why) => Failure::Input("faces", why),
+            other => other,
+        })?;
+        shapes.push(Shape::of(mesh));
+    }
     // Every pick, read and planned before anything changes.
     let mut found = Vec::new();
     let mut plans: Vec<Plan> = Vec::new();
     for (body_name, at) in &a.picks {
         let i = worlds.iter().position(|w| w == body_name).unwrap();
         let (up, diag) = ups[i];
-        let f = find(host, &a, &printer, bodies[i].clone(), up, *at, diag)?;
+        let f = find(host, &a, &printer, bodies[i].clone(), up, *at, diag, &shapes[i])?;
         let mut spec = a.spec;
         if let (Kind::Slot { length, .. }, Some(along)) = (spec.kind, f.along) {
             spec.kind = Kind::Slot { length, along };

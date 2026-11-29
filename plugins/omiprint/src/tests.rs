@@ -49,7 +49,10 @@ fn extruded(h: &mut Fake, name: &str, (lo, hi): ([f64; 3], [f64; 3]), (x, y): ([
 
 /// The commands that change the design.
 fn edits(h: &Fake) -> Vec<&str> {
-    h.names().into_iter().filter(|c| !matches!(*c, "parameters.list" | "document.inspect" | "component.list" | "inspect.measure" | "inspect.classify_points" | "body.print_faces" | "model.faces")).collect()
+    h.names()
+        .into_iter()
+        .filter(|c| !matches!(*c, "parameters.list" | "document.inspect" | "component.list" | "inspect.measure" | "inspect.classify_points" | "body.print_faces" | "model.faces" | "model.mesh" | "timeline.inspect" | "sketch.inspect"))
+        .collect()
 }
 
 #[test]
@@ -748,12 +751,12 @@ fn inserts_pilots_threads_and_slots_take_their_sizes_from_the_tables() {
 fn a_nut_slid_in_from_the_side_runs_to_the_nearest_side() {
     let mut h = plate();
     let out = run(&mut h, "fastener", json!({"type": "nut", "entry": "slot", "nut_depth": 3, "faces": [face("Plate", [25.0, 50.0, 16.0])]})).unwrap();
-    // The nearest side is +Y, 10 mm away: the slot runs a millimetre past it, a mm a step.
-    assert_eq!(out["hole"]["slot_mm"], json!({"width": 6.0, "height": 2.8, "from": 3.0, "length": 12.0}));
+    // The nearest side is +Y, 10 mm away: the slot runs a millimetre past it.
+    assert_eq!(out["hole"]["slot_mm"], json!({"width": 6.0, "height": 2.8, "from": 3.0, "length": 11.0}));
     let slot = h.sketches()[0];
     assert_eq!(slot["plane"]["plane"]["origin"], json!([25.0, 50.0, 13.0]));
     let ys: Vec<f64> = slot["sketch"]["points"].as_array().unwrap().iter().map(|p| p["pos"][1].as_f64().unwrap()).collect();
-    assert!(ys.iter().any(|y| (y - 12.0).abs() < 1e-9), "{ys:?}");
+    assert!(ys.iter().any(|y| (y - 11.0).abs() < 1e-9), "{ys:?}");
     // The bridge layers over the slot lie between it and the face.
     let layers: Vec<f64> = h.sketches()[1..5].iter().map(|s| s["plane"]["plane"]["origin"][2].as_f64().unwrap()).collect();
     assert_eq!(layers, [13.2, 13.4, 13.6, 13.8]);
@@ -761,7 +764,7 @@ fn a_nut_slid_in_from_the_side_runs_to_the_nearest_side() {
     // Asked to run -X, it does.
     let mut h = plate();
     let out = run(&mut h, "fastener", json!({"type": "nut", "entry": "slot", "slot_to": "-x", "faces": [face("Plate", [25.0, 30.0, 16.0])]})).unwrap();
-    assert_eq!(out["hole"]["slot_mm"]["length"], json!(27.0));
+    assert_eq!(out["hole"]["slot_mm"]["length"], json!(26.0));
     // Along the screw, it can't.
     let mut h = plate();
     assert!(matches!(run(&mut h, "fastener", json!({"type": "nut", "entry": "slot", "slot_to": "+z", "faces": [face("Plate", [25.0, 30.0, 16.0])]})), Err(Failure::Input("slot_to", _))));
@@ -792,6 +795,29 @@ fn patterns_are_solidcrafts_own_and_start_at_their_first_hole() {
     let off = run(&mut h, "fastener", json!({"pattern": "grid", "columns": 5, "pitch_x": 30, "faces": [face("Plate", [45.0, 30.0, 16.0])]}));
     assert!(matches!(off, Err(Failure::Input("pattern", _))), "{off:?}");
     assert!(edits(&h).is_empty(), "{:?}", h.names());
+}
+
+#[test]
+fn a_narrow_gap_under_the_face_is_where_the_part_ends() {
+    // A plate 600 x 60 x 16 with a gap 2 mm tall inside it, 5 mm under its top: an insert's pocket,
+    // 6.7 mm deep, would break into it. Points sampled along the axis 2.4 mm apart, as far as the
+    // plate's box reaches, stepped over the gap; the body's shape does not.
+    let outer = mesh::cuboid([0.0; 3], [600.0, 60.0, 16.0]);
+    let mut gap = mesh::cuboid([10.0, 10.0, 9.0], [590.0, 50.0, 11.0]);
+    for t in gap.t.iter_mut() {
+        t.swap(1, 2);
+    }
+    let hollow = mesh::join(&[outer, gap]);
+    let mut h = Fake::default();
+    h.add_mesh("Plate", 0, hollow.p, hollow.t, vec![]);
+    match run(&mut h, "fastener", json!({"type": "insert", "faces": [face("Plate", [300.0, 30.0, 16.0])]})) {
+        Err(Failure::Input("faces", why)) => assert!(why.contains("5.00 mm thick"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(edits(&h).is_empty(), "{:?}", h.names());
+    // A clearance hole goes through, and the reply says how much part there is above the gap.
+    let out = run(&mut h, "fastener", json!({"faces": [face("Plate", [300.0, 30.0, 16.0])]})).unwrap();
+    assert_eq!(out["picks"][0]["thickness_mm"], json!(5.0));
 }
 
 #[test]
