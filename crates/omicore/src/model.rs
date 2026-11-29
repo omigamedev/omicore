@@ -153,6 +153,8 @@ enum Link {
     Gear { a: usize, b: usize, ra: f64, rb: f64, internal: bool, reverse: bool },
     /// The rack `b` travels `radius` times the turn of the pinion `a`.
     Rack { a: usize, b: usize, radius: f64, reverse: bool },
+    /// `b`'s joint goes `ratio` times as far as `a`'s, in their own units (mm or degrees).
+    Motion { a: usize, b: usize, ratio: f64 },
 }
 
 /// Every name a run gives (components, sketches, features, bodies) is one of the stems it was
@@ -430,6 +432,14 @@ impl<'h> Run<'h> {
         self.joints.push(Joint { part, motion: Motion::Slide, on, at: None, limits });
     }
 
+    /// Part `part` slides along the line through `point` along `axis`, given in the set's frame
+    /// where the parts are placed (a shock's rod in its body), on part `on`, or on the design
+    /// itself: [`Run::turns_about`]'s slider. `limits` keeps its travel between the two distances
+    /// (mm), from where it is built, positive along `axis`.
+    pub fn slides_about(&mut self, part: usize, on: Option<usize>, point: V3, axis: V3, limits: Option<(f64, f64)>) {
+        self.joints.push(Joint { part, motion: Motion::Slide, on, at: Some((point, axis)), limits });
+    }
+
     /// Part `part` stays where it is: a housing.
     pub fn fixed(&mut self, part: usize) {
         self.joints.push(Joint { part, motion: Motion::Fixed, on: None, at: None, limits: None });
@@ -448,6 +458,14 @@ impl<'h> Run<'h> {
     /// The pinion `a` (turning) drives the rack `b` (sliding) at pitch radius `radius`.
     pub fn racked(&mut self, a: usize, b: usize, radius: f64, reverse: bool) {
         self.links.push(Link::Rack { a, b, radius, reverse });
+    }
+
+    /// Part `b`'s joint follows part `a`'s, `ratio` times as far, in their own units
+    /// (`joint.motion_link`): a coil of a spring sliding a share of the rod's travel, so the
+    /// spring shortens as the rod goes in. Each part's last joint is the one linked; driving `a`'s
+    /// moves `b`. The plugin lists `joint.motion_link` in its manifest.
+    pub fn linked(&mut self, a: usize, b: usize, ratio: f64) {
+        self.links.push(Link::Motion { a, b, ratio });
     }
 
     pub fn parts(&self) -> &[Part] {
@@ -523,6 +541,10 @@ impl<'h> Run<'h> {
                     }
                     Link::Rack { a, b, radius, reverse } => {
                         self.host.run("joint.rack_pinion", json!({"a": joint(a)?, "b": joint(b)?, "radius": radius, "reverse": reverse}))?;
+                    }
+                    Link::Motion { a, b, ratio } => {
+                        let ratio = (ratio * 1e9).round() / 1e9 + 0.0;
+                        self.host.run("joint.motion_link", json!({"a": joint(a)?, "b": joint(b)?, "ratio": ratio}))?;
                     }
                 }
             }
@@ -820,6 +842,55 @@ mod tests {
         assert_eq!(joints[2]["at"], json!({"occurrence": 6, "point": [0.0, 10.0, -60.0]}));
         assert!(joints[2].get("limits").is_none() && joints[0].get("at").is_none());
         assert_eq!(out["joints"], json!(["Mount mount", "Arm axis", "Upright ball"]));
+    }
+
+    /// A plugin that slides parts along lines and links their joints.
+    struct Sliders;
+
+    impl crate::fake::Plugin for Sliders {
+        const COMMANDS: &'static [&'static str] = &[
+            "browser.visibility",
+            "component.activate",
+            "component.create",
+            "component.list",
+            "document.inspect",
+            "joint.as_built",
+            "joint.motion_link",
+            "occurrence.copy",
+            "occurrence.move",
+        ];
+    }
+
+    #[test]
+    fn a_part_slides_along_a_given_line_and_another_follows_it_by_a_ratio() {
+        use crate::fake::Fake;
+        let mut h = Fake::<Sliders>::default();
+        let stems: Vec<String> = ["Body", "Rod", "Coil"].iter().map(|s| s.to_string()).collect();
+        // On the XZ plane: the set's Z lies along the design's +Y.
+        let mut run = Run::start(&mut h, &stems, "XZ").unwrap();
+        let (body, _) = run.part("Body").unwrap();
+        let (rod, _) = run.part("Rod").unwrap();
+        let (coil, _) = run.part("Coil").unwrap();
+        let other = run.again(coil, Place::shift([0.0, 0.0, 10.0])).unwrap();
+        run.fixed(body);
+        // The rod slides up the set's Z on the body, 30 mm at most; the coils follow it.
+        run.slides_about(rod, Some(body), [0.0, 0.0, 5.0], [0.0, 0.0, 1.0], Some((0.0, 30.0)));
+        run.slides_about(coil, Some(body), [0.0; 3], [0.0, 0.0, 1.0], None);
+        run.slides_about(other, Some(body), [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], None);
+        run.linked(rod, coil, 0.75);
+        run.linked(rod, other, 0.25);
+        let mut out = json!({});
+        run.finish(&mut out).unwrap();
+        let joints = h.args("joint.as_built");
+        assert_eq!(joints.len(), 4);
+        assert_eq!(joints[1]["type"], json!("slider"));
+        assert_eq!(joints[1]["at"], json!({"occurrence": 4, "point": [0.0, 5.0, 0.0], "z": [0.0, 1.0, 0.0]}));
+        assert_eq!(joints[1]["limits"], json!([[0.0, 30.0]]));
+        assert!(joints[2].get("limits").is_none());
+        // The second placement of the coil has a name of its own, which its link names.
+        let links = h.args("joint.motion_link");
+        assert_eq!(links, [&json!({"a": "Rod slide", "b": "Coil slide", "ratio": 0.75}), &json!({"a": "Rod slide", "b": "Coil slide 4", "ratio": 0.25})]);
+        assert_eq!(h.links.len(), 2);
     }
 
     #[test]
