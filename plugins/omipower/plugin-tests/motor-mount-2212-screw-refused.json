@@ -1,0 +1,13 @@
+{
+  "entry": "motor-mount",
+  "description": "An M3 × 16 through a 4 mm plate would reach 12 mm into a 22xx outrunner, whose drawing gives no depth, so 4.5 at most: refused",
+  "params": {
+    "motor": "2212",
+    "thickness": 4,
+    "screw_length": 16,
+    "slot": 1
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

@@ -211,23 +211,31 @@ pub fn least_engagement(t: Thread) -> f64 {
     3.0 * t.pitch
 }
 
+/// The furthest a screw may reach into a motor's face: the drawing's usable screw length, or
+/// without one 1.5 × the screw's diameter. // proposal: the 1.5 × d
+pub fn most_engagement(m: &Motor) -> f64 {
+    m.depth.unwrap_or(1.5 * m.thread.d)
+}
+
 /// The screw-depth check of a motor bolted through `grip` mm of plate. `length` is the screw the
 /// user has (0: the longest sold that fits). A screw reaching further into the motor than its
 /// drawing allows is refused, as is one too short to hold by three threads. Without a limit from
-/// the drawing, a chosen screw reaches in at most 1.5 × its diameter.
+/// the drawing, a screw reaches in at most 1.5 × its diameter, chosen or not.
 pub fn screws(m: &Motor, grip: f64, length: f64) -> Result<Screws, String> {
     let t = m.thread;
     let least = least_engagement(t);
-    let most = m.depth.unwrap_or(1.5 * t.d);
+    let most = most_engagement(m);
     if length > 0.0 {
         let engagement = length - grip;
-        if let Some(limit) = m.depth {
-            if engagement > limit + 1e-9 {
-                return Err(format!(
-                    "an {} × {} through {} mm of plate reaches {} mm into the {}, whose drawing allows {}: use {} or shorter, or a plate {} mm thick",
-                    t.name, short(length), short(grip), short(engagement), m.name, short(limit), longest(t, grip + limit).map_or("none".into(), |l| format!("{} × {}", t.name, short(l))), short(length - limit)
-                ));
-            }
+        if engagement > most + 1e-9 {
+            let allows = match m.depth {
+                Some(limit) => format!("whose drawing allows {}", short(limit)),
+                None => format!("whose drawing gives no depth, so {} at most (1.5 × the screw's diameter)", short(most)),
+            };
+            return Err(format!(
+                "an {} × {} through {} mm of plate reaches {} mm into the {}, {allows}: use {} or shorter, or a plate {} mm thick",
+                t.name, short(length), short(grip), short(engagement), m.name, longest(t, grip + most).map_or("none".into(), |l| format!("{} × {}", t.name, short(l))), short(length - most)
+            ));
         }
         if engagement + 1e-9 < least {
             return Err(format!("an {} × {} through {} mm of plate holds by {} mm, less than three threads ({} mm): use a longer screw", t.name, short(length), short(grip), short(engagement.max(0.0)), short(least)));
@@ -287,9 +295,15 @@ mod tests {
         assert_eq!(screws(&p37, 4.0, 0.0).unwrap().length, 6.0);
         // Too short to hold: three threads of M3 is 1.5.
         assert!(screws(&rs540, 4.0, 5.0).unwrap_err().contains("less than three threads"));
-        // No drawing limit: at most 1.5 × d in.
+        // No drawing limit: at most 1.5 × d in, the longest that fits or the one chosen. An M3 × 16
+        // through a 4 mm plate reached 12 mm into a 22xx outrunner, whose drawing gives no depth.
         let bl = motor("3650").unwrap();
         assert_eq!(screws(&bl, 4.0, 0.0).unwrap().length, 8.0);
+        let outrunner = motor("2212").unwrap();
+        let why = screws(&outrunner, 4.0, 16.0).unwrap_err();
+        assert!(why.contains("reaches 12 mm") && why.contains("4.5 at most") && why.contains("M3 × 8 or shorter"), "{why}");
+        assert_eq!(screws(&outrunner, 4.0, 8.0).unwrap().engagement, 4.0);
+        assert!(screws(&outrunner, 4.0, 10.0).is_err());
         // A plate too thick for any screw that keeps to the 37D's 3 mm: none is sold between.
         assert!(screws(&p37, 4.5, 0.0).is_ok());
         assert!(screws(&Motor { depth: Some(1.0), ..p37 }, 4.5, 0.0).is_err());
