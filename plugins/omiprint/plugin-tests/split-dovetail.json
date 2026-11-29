@@ -1,0 +1,32 @@
+{
+  "entry": "split",
+  "description": "The beam joined by a sliding dovetail, its tongue and groove upright as both pieces print",
+  "params": {
+    "body": [
+      {
+        "type": "body",
+        "name": "Beam"
+      }
+    ],
+    "joint": "dovetail"
+  },
+  "design": "beam.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "print_faces": [
+          "Beam A1",
+          "Beam A2"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 959704.0
+      }
+    },
+    "tolerance": 0.001
+  }
+}

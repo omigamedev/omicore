@@ -1,0 +1,67 @@
+{
+  "entry": "split",
+  "description": "A chassis plate 320 x 120 x 5 cut to fit the bed with a jigsaw edge, its tabs clear of the mounting holes; both pieces print flat",
+  "params": {
+    "body": [
+      {
+        "type": "body",
+        "name": "Chassis"
+      }
+    ],
+    "joint": "jigsaw"
+  },
+  "design": "chassis.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "fit_bed": true,
+        "print_faces": [
+          "Chassis A1",
+          "Chassis A2"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 191266.2
+      },
+      "bodies": [
+        {
+          "name": "Chassis A1",
+          "volume_mm3": 50806.27,
+          "bbox": {
+            "min": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              91.0,
+              120.0,
+              5.0
+            ]
+          }
+        },
+        {
+          "name": "Chassis A2",
+          "volume_mm3": 140459.9,
+          "bbox": {
+            "min": [
+              79.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              320.0,
+              120.0,
+              5.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

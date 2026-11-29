@@ -1,0 +1,26 @@
+{
+  "entry": "print-check",
+  "description": "The shelf's best way up is on its side: it prints so, and that face is marked as its print face",
+  "params": {
+    "up": "best",
+    "set_face": true
+  },
+  "design": "shelf.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "print_faces": [
+          "Shelf"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 20000.0
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -24,7 +24,25 @@ def face(point, index, body="Plate"):
     return {"type": "face", "body": body, "index": index, "point": point}
 
 
+def body(name):
+    """A body picked in the viewport, as the form sends it."""
+    return [{"type": "body", "name": name}]
+
+
+def faces(*bodies):
+    """What a case's reply holds when each of these bodies was laid on a print face."""
+    return {"print_faces": list(bodies)}
+
+
 PLATE = cmd("solid.box", length=90, width=60, height=16, corner=[0, 0, 0], name="Plate", body_name="Plate")
+TOP_AT = lambda x, y: face([x, y, 16], TOP)  # noqa: E731
+BED_AT = lambda x, y: face([x, y, 0], BOTTOM)  # noqa: E731
+WALL_AT = lambda x, z: face([x, 0, z], FRONT)  # noqa: E731
+
+# The test pieces' bodies, each marked to print on its bottom.
+PIECES = ["Hole ladder 2-10 mm +0.2", "Press-fit ladder 5 mm -0.15 to +0.15", "Overhang fan 35-75 deg", "Bridge ladder 5-20 mm", "Gap card 0.15-0.5 mm card"] + [
+    f"Gap card 0.15-0.5 mm coin {g}" for g in ("0.15", "0.2", "0.25", "0.3", "0.35", "0.4", "0.5")]
+PIN = "pin Ø5 × 14.6"
 
 # The designs the cases start from: (file, steps).
 fixtures = {
@@ -44,11 +62,46 @@ fixtures = {
         cmd("parameters.add", name="print_nozzle", expression="0.6 mm", unit="mm"),
         cmd("parameters.add", name="print_layer", expression="5 mm", unit="mm"),
     ],
+    # A wall 40 x 10 x 40 with a shelf 20 deep sticking out of it 30 mm above the bed.
+    "shelf.sc": [
+        cmd("solid.box", length=40, width=10, height=40, corner=[0, 0, 0], name="Shelf", body_name="Shelf"),
+        cmd("solid.box", length=40, width=20, height=5, corner=[0, 10, 30], name="Shelf arm", operation="join", targets=["Shelf"]),
+    ],
+    # The plate with a round 8 mm hole lying along Y through its middle.
+    "plate-bored.sc": [PLATE, cmd("solid.cylinder", diameter=8, height=70, base=[45, -5, 8], axis="Y", name="Bore", operation="cut", targets=["Plate"])],
+    # The plate drilled by Fastener: a counterbore and a nut trap on the bed, an insert and a
+    # countersink in the top, an M5 teardrop and a square nut in the front wall.
+    "plate-drilled.sc": [
+        PLATE,
+        run("fastener", {"type": "counterbore", "faces": [BED_AT(20, 20)]}),
+        run("fastener", {"type": "nut", "faces": [BED_AT(45, 30)]}),
+        run("fastener", {"type": "insert", "faces": [TOP_AT(70, 40)]}),
+        run("fastener", {"size": "M5", "faces": [WALL_AT(20, 8)]}),
+        run("fastener", {"type": "nut", "size": "M4", "nut": "din562", "faces": [WALL_AT(60, 8)]}),
+        run("fastener", {"type": "countersink", "faces": [TOP_AT(70, 15)]}),
+    ],
+    # The printer's test pieces.
+    "test-pieces.sc": [run("printer", {"mode": "pieces"})],
+    # A beam 400 x 60 x 40, too long for the bed.
+    "beam.sc": [cmd("solid.box", length=400, width=60, height=40, corner=[0, 0, 0], name="Beam", body_name="Beam")],
+    # The beam, and a thin marker standing across it 120 mm along: its face is where to cut.
+    "beam-marked.sc": [
+        cmd("solid.box", length=400, width=60, height=40, corner=[0, 0, 0], name="Beam", body_name="Beam"),
+        cmd("solid.box", length=1, width=80, height=60, corner=[120, -10, -10], name="Marker", body_name="Marker"),
+    ],
+    # A chassis plate 320 x 120 x 5 with a row of nine M4 mounting holes.
+    "chassis.sc": [cmd("solid.box", length=320, width=120, height=5, corner=[0, 0, 0], name="Chassis", body_name="Chassis")] + [
+        cmd("solid.cylinder", diameter=4.2, height=10, base=[20 + 35 * k, 60, -1], name=f"Mount {k + 1}", operation="cut", targets=["Chassis"]) for k in range(9)],
+    # A slab 600 x 400 x 6.
+    "slab.sc": [cmd("solid.box", length=600, width=400, height=6, corner=[0, 0, 0], name="Slab", body_name="Slab")],
+    # A rail 400 x 30 x 20 drawn about its own origin in a component placed 100 along X and 50 along Y.
+    "rail.sc": [
+        cmd("component.create", name="Rail", grounded=False),
+        cmd("solid.box", length=400, width=30, height=20, corner=[0, 0, 0], name="Rail box", body_name="Rail"),
+        cmd("component.activate", component="root"),
+        cmd("occurrence.move", occurrence=2, to_matrix=[1, 0, 0, 100, 0, 1, 0, 50, 0, 0, 1, 0]),
+    ],
 }
-
-TOP_AT = lambda x, y: face([x, y, 16], TOP)  # noqa: E731
-BED_AT = lambda x, y: face([x, y, 0], BOTTOM)  # noqa: E731
-WALL_AT = lambda x, z: face([x, 0, z], FRONT)  # noqa: E731
 
 # (file, entry, description, params, design, expected reply values, expected error, boxes)
 cases = [
@@ -58,9 +111,49 @@ cases = [
      {"repaired": [{"parameter": "print_layer", "was": "is 5; it must be from 0.02 to 1.2"}], "thinnest_wall_mm": 1.26}, None),
     ("printer-refused", "printer", "A layer thicker than 0.8 x the nozzle is refused before anything is written", {"layer": 0.4}, None, None, "invalid_input"),
     ("printer-pieces", "printer", "The five test pieces as components, laid out on the bed, every body marked to print on its bottom", {"mode": "pieces"}, None,
-     None, None, True),
+     faces(*PIECES), None, True),
+    ("printer-pieces-bracket", "printer", "The test pieces in a design whose bracket is placed 100 mm along X and 50 along Y: made in the design itself, their chamfers on their own bodies, every one marked to print", {"mode": "pieces"}, "bracket.sc",
+     faces(*PIECES), None, True),
     ("printer-press-fit", "printer", "The press-fit ladder alone, for a 3 mm pin", {"mode": "pieces", "ladder": False, "pin": 3, "fan": False, "bridge_ladder": False, "gap_card": False}, None,
-     None, None, True),
+     faces("Press-fit ladder 3 mm -0.15 to +0.15"), None, True),
+    ("print-check", "print-check", "Defaults: a plate on the bed prints without support, and the check changes nothing", {}, "plate.sc",
+     {"passed": True, "checked": 1}, None),
+    ("print-check-shelf", "print-check", "A shelf held on one side 30 mm above the bed needs support", {}, "shelf.sc",
+     {"passed": False, "checked": 1}, None),
+    ("print-check-best", "print-check", "The shelf's best way up is on its side: it prints so, and that face is marked as its print face", {"up": "best", "set_face": True}, "shelf.sc",
+     {"passed": True, **faces("Shelf")}, None),
+    ("print-check-marks", "print-check", "The shelf's problem marked by a red sphere, in a component of its own", {"marks": True}, "shelf.sc",
+     {"passed": False, "marks": {"component": "Print check marks", "count": 1}}, None),
+    ("print-check-hole", "print-check", "A round 8 mm hole lying down needs a teardrop", {}, "plate-bored.sc",
+     {"passed": False}, None),
+    ("print-check-fasteners", "print-check", "Fastener's holes in one plate (a counterbore and a nut trap on the bed over bridge layers, an insert, a countersink, an M5 teardrop and a square nut in the wall) all print without support", {}, "plate-drilled.sc",
+     {"passed": True, "checked": 1}, None),
+    ("print-check-test-pieces", "print-check", "The printer's test pieces all print without support: what the fan, the ladder and the card measure is theirs to measure", {}, "test-pieces.sc",
+     {"passed": True, "checked": 12}, None),
+    ("split", "split", "Defaults: a beam 400 mm long cut once to fit the bed, joined by two printed dowels; each piece stands on its cut face, the pins lie on a flat", {"body": body("Beam")}, "beam.sc",
+     {"passed": True, "fit_bed": True, **faces("Beam A1", "Beam A2", f"Beam {PIN}")}, None, True),
+    ("split-steel", "split", "The beam joined by two pressed 4 mm steel dowels", {"body": body("Beam"), "joint": "steel"}, "beam.sc",
+     {"passed": True, **faces("Beam A1", "Beam A2")}, None),
+    ("split-keys", "split", "The beam joined by square keys on one cut face, in pockets in the other", {"body": body("Beam"), "joint": "key"}, "beam.sc",
+     {"passed": True, **faces("Beam A1", "Beam A2")}, None),
+    ("split-dovetail", "split", "The beam joined by a sliding dovetail, its tongue and groove upright as both pieces print", {"body": body("Beam"), "joint": "dovetail"}, "beam.sc",
+     {"passed": True, **faces("Beam A1", "Beam A2")}, None),
+    ("split-magnets", "split", "The beam held by 6 x 3 disc magnets in pockets in both cut faces", {"body": body("Beam"), "joint": "magnet"}, "beam.sc",
+     {"passed": True, **faces("Beam A1", "Beam A2")}, None),
+    ("split-apart", "split", "The beam cut to glue, its pieces moved 20 mm apart", {"body": body("Beam"), "joint": "glue", "apart": 20}, "beam.sc",
+     {"passed": True, **faces("Beam A1", "Beam A2")}, None, True),
+    ("split-planes", "split", "The beam cut along a face picked on a marker standing across it, 120 mm along", {"body": body("Beam"), "mode": "planes", "joint": "glue", "cuts": [face([120, 30, 20], LEFT, "Marker")]}, "beam-marked.sc",
+     {"passed": True, **faces("Beam A1", "Beam A2")}, None, True),
+    ("split-jigsaw", "split", "A chassis plate 320 x 120 x 5 cut to fit the bed with a jigsaw edge, its tabs clear of the mounting holes; both pieces print flat", {"body": body("Chassis"), "joint": "jigsaw"}, "chassis.sc",
+     {"passed": True, "fit_bed": True, **faces("Chassis A1", "Chassis A2")}, None, True),
+    ("split-lap", "split", "The chassis plate halved over a lap and screwed through it with M3 screws", {"body": body("Chassis"), "joint": "lap"}, "chassis.sc",
+     {"passed": True, **faces("Chassis A1", "Chassis A2")}, None),
+    ("split-grid", "split", "A slab 600 x 400 x 6 in a grid of six tiles that each fit the bed, to glue", {"body": body("Slab"), "mode": "grid", "joint": "glue"}, "slab.sc",
+     {"passed": True, "fit_bed": True}, None),
+    ("split-component", "split", "A rail 400 mm long in a component placed away from the origin: cut from a copy in the design, the rail hidden", {"body": body("Rail")}, "rail.sc",
+     {"passed": True, **faces("Rail A1", "Rail A2", f"Rail {PIN}")}, None),
+    ("split-fits", "split", "A plate that fits the bed is refused: nothing to split", {"body": body("Plate")}, "plate.sc", None, "invalid_input"),
+    ("split-refused", "split", "A jigsaw edge on a beam, which is no plate, is refused before anything changes", {"body": body("Beam"), "joint": "jigsaw"}, "beam.sc", None, "invalid_input"),
     ("fastener", "fastener", "Defaults: an M3 clearance hole through the plate's top, its mouth bevelled and its foot chamfered on the bed", {"faces": [TOP_AT(20, 20)]}, "plate.sc",
      {"type": "clearance", "holes": 1}, None),
     ("fastener-grid", "fastener", "A grid of 3 x 2 M4 clearance holes, 12 by 10 mm, centred on the pick", {"size": "M4", "pattern": "grid", "columns": 3, "rows": 2, "pitch_x": 12, "pitch_y": 10, "faces": [TOP_AT(45, 30)]}, "plate.sc",

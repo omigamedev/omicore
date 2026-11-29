@@ -1,0 +1,99 @@
+{
+  "entry": "split",
+  "description": "Defaults: a beam 400 mm long cut once to fit the bed, joined by two printed dowels; each piece stands on its cut face, the pins lie on a flat",
+  "params": {
+    "body": [
+      {
+        "type": "body",
+        "name": "Beam"
+      }
+    ]
+  },
+  "design": "beam.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "fit_bed": true,
+        "print_faces": [
+          "Beam A1",
+          "Beam A2",
+          "Beam pin Ø5 × 14.6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 4,
+      "total": {
+        "volume_mm3": 959621.7
+      },
+      "bodies": [
+        {
+          "name": "Beam A1",
+          "volume_mm3": 479581.6,
+          "bbox": {
+            "min": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              200.0,
+              60.0,
+              40.0
+            ]
+          }
+        },
+        {
+          "name": "Beam A2",
+          "volume_mm3": 479581.6,
+          "bbox": {
+            "min": [
+              200.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              400.0,
+              60.0,
+              40.0
+            ]
+          }
+        },
+        {
+          "name": "Beam pin Ø5 × 14.6",
+          "volume_mm3": 229.2879,
+          "bbox": {
+            "min": [
+              192.7,
+              48.7903,
+              29.6786
+            ],
+            "max": [
+              207.3,
+              53.7903,
+              33.1786
+            ]
+          }
+        },
+        {
+          "name": "Beam pin Ø5 × 14.6 (Beam pin Ø5 × 14.6:2)",
+          "volume_mm3": 229.2879,
+          "bbox": {
+            "min": [
+              192.7,
+              6.2097,
+              6.8214
+            ],
+            "max": [
+              207.3,
+              11.2097,
+              10.3214
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}
