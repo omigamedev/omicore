@@ -331,6 +331,17 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
                 s.z = (bottom + thickness + length) / 2.0;
             }
             bore.check(&BORE, radius)?;
+            // Wherever the bore shares a height with the hex, the hex's flats must leave it a wall
+            // too: a clamp's or a set screw's bore runs through the hex, and an adaptor's comes down
+            // to the floor over its wheel screw, inside the hex when the hex is thicker than that.
+            let from = wheel.map_or(0.0, |(_, hole, depth)| depth + hole / 2.0 + 1.0);
+            if from < thickness {
+                let runs = if wheel.is_some() { format!("which the shaft's bore comes down into, to {from:.2} mm from the hex's end: a hex at most that thick keeps it out, or a smaller shaft fits") } else { "which the bore runs through".into() };
+                bore.check(&BORE, af / 2.0).map_err(|e| match e {
+                    Failure::Input(field, why) => Failure::Input(field, format!("{why} at the {af} mm hex's flats, {runs}")),
+                    other => other,
+                })?;
+            }
         }
     }
     plan.bore = bore;

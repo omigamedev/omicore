@@ -80,6 +80,7 @@ cases = [
     ("hub-7-bore-4.5", "hub", "A 7 mm hex on a 4.5 mm axle: its print face on the flat ring between the foot's chamfer and the bore's mouth", {"hex": "7", "bore": 4.5}, None, None, None),
     ("hub-pin-without-style", "hub", "A 3 mm pin given without the style, which is pinned unless set otherwise: kept, a 3.35 mm slot", {"pin_diameter": 3}, None, {"pin_slot_mm": {"width": 3.35, "depth": 3.2}}, None),
     ("hub-refused-bore", "hub", "A bore whose chamfered mouth leaves a 7 mm hex's foot no flat ring to print on is refused", {"style": "free", "hex": "7", "bore": 5}, None, None, "invalid_input"),
+    ("hub-adaptor-refused-bore", "hub", "An adaptor's 12 mm hex 12 thick on a 12 mm shaft is refused: the shaft's bore would come down into the hex, past the floor over its wheel screw, through its flats", {"style": "adaptor", "hex": "12", "thickness": 12, "bore": 12}, None, None, "invalid_input"),
 ]
 
 # Every part OmiWheels makes is printed: each body the reply lists lies on a print face.

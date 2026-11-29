@@ -223,7 +223,7 @@ overhang limit, when that is less), and its screw goes across it above the cone.
 |---|---|---|
 | Hex | Auto: the bought hex for the design's scale, 12 at 1/10 | 7, 12, 14, 17 or 24 mm across flats |
 | Hex thickness | the hex's, 6 on a 12 mm | It sets how far out the wheel sits |
-| Bore, its shape and flat | the hex's axle, 5 on a 12 mm; an adaptor's 6 at 1/10 | Round, D, double D, hexagon, square or keyway, with the printer's snug fit (sliding on a free hex) |
+| Bore, its shape and flat | the hex's axle, 5 on a 12 mm; an adaptor's 6 at 1/10 | Round, D, double D, hexagon, square or keyway, with the printer's snug fit (sliding on a free hex). Wherever it runs through the hex, or into an adaptor's hex thicker than the floor over its wheel screw, it must leave the hex's flats a wall |
 | Pin Ø, length | the hex's, 2 × 10 | |
 | Screw | from the hex: M2 on 7 mm, M3 on 12 and 14, M4 on 17, M5 on 24 | |
 | Collar length | as short as the screw allows above the collar's cone | Over the hex, the cone included. An adaptor's grips its shaft 1.6 times the shaft's diameter |

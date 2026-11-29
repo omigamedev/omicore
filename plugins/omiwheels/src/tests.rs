@@ -502,6 +502,25 @@ fn hubs_of_every_style() {
     let cone = made(&h, "solid.extrude").into_iter().find(|f| f.name.ends_with("wheel screw end")).unwrap();
     assert_eq!(cone.args["taper"], json!("-45 deg"));
     assert!(num(&out["wheel_screw"]["shaft_bore_depth_mm"]) >= 1.6 * 6.0 - 1e-9);
+    // A hex thicker than the floor over its wheel screw takes the shaft's bore into it, inside its
+    // flats; a bore that would cut them is refused, and the refusal says where it enters.
+    let mut h = Fake::default();
+    let out = build(&mut h, "hub", json!({"style": "adaptor", "thickness": 12})).unwrap();
+    let from: f64 = h.timeline.iter().find(|f| f.name == "Wheel adaptor 12 x 12 shaft bore profile").unwrap().args["plane"]["distance"].as_str().unwrap().parse().unwrap();
+    assert!(from < 12.0 && num(&out["bore"]["drawn_mm"]) / 2.0 < 0.9 * 6.0, "{from}");
+    let mut h = Fake::default();
+    match build(&mut h, "hub", json!({"style": "adaptor", "thickness": 12, "bore": 12})) {
+        Err(Failure::Input("bore", why)) => assert!(why.contains("12 mm hex's flats") && why.contains("to 10.83 mm from the hex's end"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    // A clamp's and a set screw's bore runs through their hex: its flats leave it a wall too.
+    for style in ["clamp", "setscrew"] {
+        let mut h = Fake::default();
+        match build(&mut h, "hub", json!({"style": style, "bore": 10.6})) {
+            Err(Failure::Input("bore", why)) => assert!(why.contains("hex's flats"), "{style}: {why}"),
+            other => panic!("{style}: {other:?}"),
+        }
+    }
     // Free-turning: on a bushing, or on two bearings with the lower seat bridged.
     let mut h = Fake::default();
     let out = build(&mut h, "hub", json!({"style": "free", "bearing": "ball", "thickness": 7})).unwrap();
@@ -659,6 +678,9 @@ fn inputs_are_refused_before_anything_is_built() {
         // A bore whose chamfered mouth leaves the 7 mm hex's foot no flat ring to print on.
         ("hub", json!({"style": "free", "hex": "7", "bore": 5}), "bore"),
         ("hub", json!({"style": "setscrew", "collar": 3}), "collar"),
+        // An adaptor's shaft bore comes down to the floor over its wheel screw, 10.83 mm from the
+        // hex's end: in a hex 12 thick it enters the hex, and a 12 mm shaft's bore cuts its flats.
+        ("hub", json!({"style": "adaptor", "hex": "12", "thickness": 12, "bore": 12}), "bore"),
     ] {
         let mut h = Fake::default();
         match build(&mut h, entry, params.clone()) {
