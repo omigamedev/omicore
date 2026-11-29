@@ -170,14 +170,21 @@ pub fn read(name: &str) -> Read {
     if as_drawn || setting.is_some() {
         return looks_like_a_role(rest, "the qualifiers must follow the role: <part> laser <role> as drawn <power>% <speed> mm/s");
     }
-    Read::NotARole
+    // Words after the role that are no qualifier: a copy's number, a setting written together.
+    looks_like_a_role(rest, "its name goes on after the role, where only as drawn, <power>% <speed> mm/s and <n> passes may follow")
 }
 
-/// `Malformed(why)` when `rest` still holds a laser role's words, else `NotARole`: a sketch named
-/// "Gear 50% 30 mm/s" is no laser part's, one named "Plate laser cut 3 passes" is, written wrong.
+/// `Malformed(why)` when `rest` still holds a laser role's words after a part's name, else
+/// `NotARole`: a sketch named "Gear 50% 30 mm/s" or "Laser cutter bed" is no laser part's, one named
+/// "Plate laser cut 3 passes" or "Plate laser cut 2" is, written wrong. The words must be whole:
+/// no letter runs on after them ("laser cutter", "laser engraved").
 fn looks_like_a_role(rest: &str, why: &'static str) -> Read {
     let lower = rest.to_ascii_lowercase();
-    if Role::MATCH_ORDER.iter().any(|r| lower.contains(r.words())) {
+    let named = Role::MATCH_ORDER.iter().any(|r| {
+        let words = format!(" {}", r.words());
+        lower.match_indices(&words).any(|(i, w)| !lower[..i].trim().is_empty() && !lower[i + w.len()..].starts_with(|c: char| c.is_ascii_alphabetic()))
+    });
+    if named {
         Read::Malformed(why)
     } else {
         Read::NotARole
@@ -245,9 +252,31 @@ mod tests {
 
     #[test]
     fn names_that_name_no_role_are_not_parts() {
-        for name in ["Deck", "Deck outline", "laser cut", "Deck laser", "Deck laser cutter", "Deck laser cut 2", "Gear 50% 30 mm/s", "Deck laser engraved"] {
+        for name in [
+            "Deck",
+            "Deck outline",
+            "laser cut",
+            "Deck laser",
+            "Deck laser cutter",
+            "Gear 50% 30 mm/s",
+            "Deck laser engraved",
+            // The words of a role that start the name, or run on into a longer word, name none.
+            "Laser cut plate outline",
+            "Laser cutter bed 40% 30 mm/s",
+            "Deck laser cuts",
+        ] {
             assert_eq!(parse(name), None, "{name}");
             assert_eq!(read(name), Read::NotARole, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_role_with_words_after_it_is_told_apart() {
+        // A copy's number, a setting written together, a note after the role: each names a part's
+        // role, so the exporter warns rather than leave the sketch out without a word.
+        for name in ["Deck laser cut 2", "Deck laser cut (1)", "Deck laser engrave 40% 30mm/s", "Deck laser score old", "Deck laser cut lines v2", "Deck laser cut-2"] {
+            assert_eq!(parse(name), None, "{name}");
+            assert!(matches!(read(name), Read::Malformed(why) if why.starts_with("its name goes on after the role")), "{name}: {:?}", read(name));
         }
     }
 

@@ -3,11 +3,12 @@
 //! the exporter could not place goes in the file's notes, where the user reads it (LightBurn shows
 //! a project's notes as it opens), and in SolidCraft's log.
 
+use crate::geom::{self, Shape};
 use crate::layout::{self, Layout};
 use crate::lbrn2::{self, Drawn, Item};
 use crate::plan::{self, Mode, Plan};
 use crate::profile::{self, KerfIn, Profile};
-use crate::read::{self, Design};
+use crate::read::{self, Design, RoleSketch};
 use crate::roles::{plain, Role};
 use crate::svg;
 use omicore::manifest::Slot;
@@ -56,13 +57,29 @@ pub fn slots() -> Vec<Slot> {
 /// support <file>: ".
 pub const NO_PARTS: &str = "the design has no laser parts. OmiLaser Export writes the sketches OmiLaser names after their part and their role, such as `Deck laser cut`, `Deck laser score` and `Deck laser engrave`";
 
+/// Of a cut sketch's open paths, how many run inside its closed contours: cut through the part, as
+/// an axis or a centre line drawn across it would be, since SolidCraft does not tell an exporter
+/// which lines are centerlines.
+fn lines_across(s: &RoleSketch) -> usize {
+    if s.role.role != Role::Cut {
+        return 0;
+    }
+    let closed: Vec<Shape> = s.shapes.iter().filter(|x| x.closed()).cloned().collect();
+    if closed.is_empty() {
+        return 0;
+    }
+    s.shapes.iter().filter(|x| matches!(x, Shape::Path(p) if !p.closed && geom::runs_inside(p, &closed))).count()
+}
+
 /// Each placed part's shapes on their layers, in the file's coordinates, and why any were left out.
 fn draw(design: &Design, layout: &Layout, plan: &Plan, profile: &Profile, svg: bool, warnings: &mut Vec<String>) -> Vec<Drawn> {
+    // Each sketch's lines across its outline, counted once however many times its part is placed.
+    let lines: Vec<Vec<usize>> = design.parts.iter().map(|p| p.sketches.iter().map(lines_across).collect()).collect();
     let mut out = Vec::new();
     for placed in &layout.placed {
         let part = &design.parts[placed.part];
         let mut items = Vec::new();
-        for s in &part.sketches {
+        for (k, s) in part.sketches.iter().enumerate() {
             let Some(layer) = plan.layer_of(profile, s) else { continue };
             if svg && layer.role == Role::Note {
                 continue;
@@ -80,6 +97,15 @@ fn draw(design: &Design, layout: &Layout, plan: &Plan, profile: &Profile, svg: b
                 }
                 items.push(Item { layer: layer.layer, role: layer.role, shape: shape.mapped(&placed.map) });
             }
+            let across = lines[placed.part][k];
+            if across > 0 {
+                let what = if across == 1 { "a line that runs".to_string() } else { format!("{across} lines that run") };
+                warnings.push(format!(
+                    "The sketch `{}` has {what} inside its outline, cut through the part. SolidCraft does not tell an exporter which lines are centerlines: make an axis or a centre line a construction line, or draw it in a laser score or laser note sketch",
+                    s.name
+                ));
+            }
+            let open = open - across;
             if open > 0 {
                 let what = if open == 1 { "an open contour".to_string() } else { format!("{open} open contours") };
                 warnings.push(if layer.mode == Mode::Fill {
