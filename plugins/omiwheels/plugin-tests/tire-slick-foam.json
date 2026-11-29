@@ -1,0 +1,17 @@
+{
+  "entry": "tire",
+  "description": "A slick tire, hollow for a bought foam insert",
+  "params": {
+    "tread": "slick",
+    "insert": "foam"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 81314.95
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "entry": "rim",
+  "description": "Defaults: a 1/10 buggy rim from the scale, six spokes, a 12 mm hex drive over the wheel nut's recess, four vents",
+  "params": {},
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 14918.28
+      },
+      "bodies": [
+        {
+          "name": "Rim 55.9 x 30",
+          "volume_mm3": 14918.28,
+          "bbox": {
+            "min": [
+              -30.25,
+              -30.25,
+              0.0
+            ],
+            "max": [
+              30.25,
+              30.25,
+              30.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

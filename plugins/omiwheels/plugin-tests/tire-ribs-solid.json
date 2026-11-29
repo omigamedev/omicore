@@ -1,0 +1,17 @@
+{
+  "entry": "tire",
+  "description": "Ribs round a solid tire",
+  "params": {
+    "tread": "ribs",
+    "insert": "solid"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 102626.2
+      }
+    },
+    "tolerance": 0.001
+  }
+}

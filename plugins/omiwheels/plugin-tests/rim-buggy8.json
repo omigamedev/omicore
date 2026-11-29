@@ -1,0 +1,19 @@
+{
+  "entry": "rim",
+  "description": "A 1/8 buggy rim on a 17 mm hex, with a slick tire on foam",
+  "params": {
+    "class": "buggy8",
+    "tire": true,
+    "tread": "slick",
+    "insert": "foam"
+  },
+  "expect": {
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 174379.8
+      }
+    },
+    "tolerance": 0.001
+  }
+}
