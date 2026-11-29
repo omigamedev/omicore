@@ -232,7 +232,10 @@ What a run must do for its parts to edit well, all of which `Run` does already:
   component; `run.again_by`'s one-call copy names the placement it copies, which an edit does not
   follow yet, so an entry that uses it (OmiWheels' track) is left out of the editable ones.
 - Leave out an entry whose run is near its 256 host calls: an edit takes more than a run, about
-  ten calls of its own and four for each sketch it changes in place, where a run takes one.
+  ten calls of its own, two for each joint (deleted and made again), and two or three for each
+  sketch it changes in place, where a run takes one; a sketch or feature the new inputs leave as
+  it was, but for its name, takes none. Test an edit of the largest inputs, one size changed at a
+  time, against the fake (OmiChassis' steering: 140 to 200 calls).
 - Name everything from the inputs (`Run` adds the suffix): names follow the inputs on an edit,
   except names the user gave.
 - Give points and axes in the design's coordinates through `run.world` and `run.axis`: an edit
