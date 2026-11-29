@@ -549,7 +549,9 @@ fn the_largest_inputs_stay_within_a_runs_host_calls() {
         ("differential", json!({"layout": "centre", "steel_pin": true})),
         ("gearbox", json!({"idlers": 3, "slipper": "dual", "steel_pin": true})),
         ("gearbox", json!({"idlers": 3, "slipper": "dual", "outdrive": "hex", "housing": "frame"})),
+        ("gearbox", json!({"idlers": 3, "slipper": "dual", "spiders": "4", "outdrive": "cup"})),
         ("axle", json!({"kind": "portal", "steel_pin": true, "links": "4link"})),
+        ("axle", json!({"kind": "portal", "steel_pin": true, "links": "4link", "pinion_teeth": 20, "bushings": true})),
         ("axle", json!({"kind": "portal", "steel_pin": true, "links": "panhard", "portal_in": 13, "portal_out": 29})),
         ("axle", json!({"steel_pin": true, "links": "4link"})),
     ] {
