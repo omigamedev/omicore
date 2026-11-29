@@ -102,8 +102,9 @@ pub struct HubPlan {
     pub bore: Bore,
     /// The pin: diameter, length, the slot's width and depth, and whether it is printed.
     pub pin: Option<(f64, f64, f64, f64, bool)>,
-    /// The collar's radius and length.
-    pub collar: Option<(f64, f64)>,
+    /// The collar's radius and length over the hex, and how much of that length is the cone it
+    /// stands on, from the hex's flats out to its radius.
+    pub collar: Option<(f64, f64, f64)>,
     pub screw: Option<Screw>,
     /// The adaptor's wheel screw, into the hex's end: its size, the hole as drawn and its depth.
     pub wheel_screw: Option<(Size, f64, f64)>,
@@ -144,6 +145,40 @@ fn foot(af: f64, mouth: f64, ce: f64) -> Vec<Piece> {
 /// The deepest point of that ring towards a corner of the foot (+X), where it is widest.
 fn foot_point(af: f64, mouth: f64, ce: f64) -> Option<(P, f64)> {
     omicore::kit::print_point(&foot(af, mouth, ce), [0.0, 0.0], [(af - 2.0 * ce) / 3f64.sqrt(), 0.0])
+}
+
+/// Flat washers an adaptor's wheel screw takes under its head, smallest first for each size: the
+/// screw, the washer's inside and outside diameters, and what it is sold as. ISO 7089 is the normal
+/// series (DIN 125), ISO 7093-1 the large (DIN 9021); fender (penny) washers follow no standard,
+/// and these are their usual sizes.
+pub const WASHERS: [(Size, f64, f64, &str); 9] = [
+    (Size::M2, 2.2, 5.0, "ISO 7089"),
+    (Size::M4, 4.3, 9.0, "ISO 7089"),
+    (Size::M4, 4.3, 12.0, "ISO 7093"),
+    (Size::M5, 5.3, 10.0, "ISO 7089"),
+    (Size::M5, 5.3, 15.0, "ISO 7093"),
+    (Size::M5, 5.3, 20.0, "fender washer"),
+    (Size::M6, 6.4, 12.0, "ISO 7089"),
+    (Size::M6, 6.4, 18.0, "ISO 7093"),
+    (Size::M6, 6.4, 25.0, "fender washer"),
+];
+
+/// How far inside the hex's flats a collar's cone starts on the hex's top: a circle as far out as
+/// the flats would touch all six of them, a boolean SolidCraft can only just resolve.
+pub const CONE_INSET: f64 = 0.1;
+
+/// A flat washer: its inside and outside diameters, and what it is sold as.
+pub type Washer = (f64, f64, &'static str);
+
+/// The washer under an adaptor's wheel screw `size`, for a wheel whose centre hole is `hole`
+/// across: the smallest of [`WASHERS`] that spans the hole with a ring round it at least a quarter
+/// of the screw's diameter wide, 0.75 mm at least, to bear on. A plain washer does on 7 to 14 mm
+/// hexes; the 17 and 24 mm ones' wheels have their M12 and M17 nuts' clearance holes, 13 and 18 mm
+/// across, which only a fender washer spans.
+pub fn washer(size: Size, hole: f64) -> Washer {
+    let ring = (size.diameter() / 4.0).max(0.75);
+    let sized = || WASHERS.iter().filter(|w| w.0 == size);
+    sized().find(|w| w.2 >= hole + 2.0 * ring - 1e-9).or_else(|| sized().next_back()).map_or((size.diameter() + 0.3, 2.0 * size.diameter(), "washer"), |w| (w.1, w.2, w.3))
 }
 
 /// The screw a hex takes, unless the form names one.
@@ -258,6 +293,13 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
                     ((reach + wall).max(corners), least)
                 }
             };
+            // The collar is wider than the hex it stands on, which prints under it: it rises from
+            // just inside the hex's flats on a cone leaning as the slopes do (45°, or the
+            // printer's overhang limit when that is less), and its screw goes across it above the
+            // cone.
+            let radius = round(radius);
+            let cone = (radius - (af / 2.0 - CONE_INSET)) / ctx.lean().tan();
+            let least = least + cone;
             // An adaptor's wheel screw goes into the hex's end, M4 on a 12 mm hex as Pololu's adaptors
             // have it, 2 d deep; the shaft's bore comes down from the collar's top, 1.6 times the
             // shaft deep, and a floor of 1 mm over the screw's cone parts them.
@@ -277,7 +319,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
             };
             let length = if p.num("collar") > 0.0 { p.num("collar") } else { ctx.layers(wanted) };
             if length < least - 1e-9 {
-                return Err(Failure::Input("collar", format!("is {length} mm, too short for an {} screw across it: at least {least:.1}", size.name())));
+                return Err(Failure::Input("collar", format!("is {length} mm, too short for an {} screw across it over the {cone:.2} mm cone it stands on: at least {:.1}", size.name(), (10.0 * least - 1e-9).ceil() / 10.0)));
             }
             if let Some((ws, hole, depth)) = wheel {
                 let bore_depth = thickness + length - (depth + hole / 2.0 + 1.0);
@@ -286,13 +328,25 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
                 }
                 plan.wheel_screw = Some((ws, hole, depth));
             }
-            plan.collar = Some((round(radius), length));
-            // The screw across the collar's middle, or the shaft bore's middle in an adaptor.
-            let bottom = wheel.map_or(thickness, |(_, hole, depth)| (depth + hole / 2.0 + 1.0).max(thickness));
+            plan.collar = Some((radius, length, cone));
+            // The screw across the middle of the collar over its cone, or of the shaft's bore in
+            // an adaptor when that starts higher.
+            let bottom = wheel.map_or(thickness, |(_, hole, depth)| (depth + hole / 2.0 + 1.0).max(thickness)).max(thickness + cone);
             if let Some(s) = plan.screw.as_mut() {
                 s.z = (bottom + thickness + length) / 2.0;
             }
             bore.check(&BORE, radius)?;
+            // Wherever the bore shares a height with the hex, the hex's flats must leave it a wall
+            // too: a clamp's or a set screw's bore runs through the hex, and an adaptor's comes down
+            // to the floor over its wheel screw, inside the hex when the hex is thicker than that.
+            let from = wheel.map_or(0.0, |(_, hole, depth)| depth + hole / 2.0 + 1.0);
+            if from < thickness {
+                let runs = if wheel.is_some() { format!("which the shaft's bore comes down into, to {from:.2} mm from the hex's end: a hex at most that thick keeps it out, or a smaller shaft fits") } else { "which the bore runs through".into() };
+                bore.check(&BORE, af / 2.0).map_err(|e| match e {
+                    Failure::Input(field, why) => Failure::Input(field, format!("{why} at the {af} mm hex's flats, {runs}")),
+                    other => other,
+                })?;
+            }
         }
     }
     plan.bore = bore;
@@ -378,19 +432,26 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         "settings": ctx.describe(),
     });
     let mut hardware: Vec<String> = Vec::new();
-    // The collar, and the screw across it.
-    if let Some((radius, length)) = plan.collar {
+    // The collar, on the cone that carries it out from the hex's flats, and the screw across it.
+    if let Some((radius, length, cone)) = plan.collar {
         run.progress(0.3, "collar");
+        // The cone: a circle just inside the hex's flats on its top, tapered out to the collar.
+        // The bore through the hex goes on through it, cut after (a taper would narrow it too).
+        let s = run.sketch(&Sketch::of(format!("{name} collar cone profile"), Plane::Across(t), &[Piece::Circle { c: [0.0, 0.0], r: round(af / 2.0 - CONE_INSET) }]))?;
+        run.feature("solid.extrude", json!({"sketch": s, "distance": round(cone), "taper": format!("{} deg", round(ctx.lean().to_degrees())), "operation": "join", "targets": [body], "name": format!("{name} collar cone")}))?;
+        if !through.is_empty() {
+            cut(&mut run, "collar cone bore", Plane::Across(t), &through, cone + 0.5, json!({}))?;
+        }
         let mut pieces = vec![Piece::Circle { c: [0.0, 0.0], r: radius }];
         if plan.style != Style::Adaptor {
             pieces.extend(through.iter().cloned());
         }
-        let s = run.sketch(&Sketch::of(format!("{name} collar profile"), Plane::Across(t), &pieces))?;
-        run.feature("solid.extrude", json!({"sketch": s, "distance": round(length), "operation": "join", "targets": [body], "name": format!("{name} collar")}))?;
-        out["collar_mm"] = json!({"diameter": round(2.0 * radius), "length": length});
+        let s = run.sketch(&Sketch::of(format!("{name} collar profile"), Plane::Across(t + cone), &pieces))?;
+        run.feature("solid.extrude", json!({"sketch": s, "distance": round(length - cone), "operation": "join", "targets": [body], "name": format!("{name} collar")}))?;
+        out["collar_mm"] = json!({"diameter": round(2.0 * radius), "length": length, "cone": round(cone)});
     }
     if let Some(sc) = plan.screw {
-        let (radius, length) = plan.collar.unwrap_or((af, t));
+        let (radius, length, _) = plan.collar.unwrap_or((af, t, 0.0));
         let size = sc.size;
         let d = size.diameter();
         let clear = hardware::compensated(size.clearance(Clearance::Medium), pr.hole_comp) / 2.0;
@@ -457,8 +518,17 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         cut(&mut run, "wheel screw", Plane::Across(ce), &[Piece::Circle { c: [0.0, 0.0], r: round(hole / 2.0) }], depth - ce, json!({}))?;
         cut(&mut run, "wheel screw end", Plane::Across(depth), &[Piece::Circle { c: [0.0, 0.0], r: round(hole / 2.0) }], round(hole / 2.0 - 0.05), json!({"taper": "-45 deg"}))?;
         let l = [6.0, 8.0, 10.0, 12.0, 16.0, 20.0].into_iter().find(|l| *l >= depth + 2.0).unwrap_or(20.0);
-        hardware.push(format!("1 × {} × {l} screw through the wheel's centre, with a washer", ws.name()));
-        out["wheel_screw"] = json!({"size": ws.name(), "thread_depth_mm": round(depth), "shaft_bore_depth_mm": round(top - floor)});
+        hardware.push(format!("1 × {} × {l} screw through the wheel's centre", ws.name()));
+        // Under its head, a washer that spans the wheel's centre hole: the axle's clearance hole
+        // for the hex's wheel nut, which a plain washer falls through on the larger hexes.
+        let centre = plan.hex.axle_hole;
+        let (inside, outside, kind) = washer(ws, centre);
+        let what = if kind == "fender washer" { kind.to_string() } else { format!("washer ({kind})") };
+        hardware.push(format!("1 × {} {what}, {} × {} mm, under its head: it spans the wheel's {} mm centre hole, the clearance for an {} axle", ws.name(), short(inside), short(outside), short(centre), plan.hex.nut));
+        out["wheel_screw"] = json!({
+            "size": ws.name(), "thread_depth_mm": round(depth), "shaft_bore_depth_mm": round(top - floor),
+            "washer": {"inside_mm": inside, "outside_mm": outside, "kind": kind, "spans_mm": centre},
+        });
     }
     // The pin's slot across the hex's top, along Y.
     if let Some((_, _, slot, depth, _)) = plan.pin {

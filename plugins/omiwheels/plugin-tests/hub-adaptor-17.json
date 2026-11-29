@@ -1,0 +1,35 @@
+{
+  "entry": "hub",
+  "description": "A wheel adaptor for a 17 mm hex wheel: its M5 screw takes a 20 mm fender washer, which spans the wheel's 13 mm centre hole, the M12 axle's clearance",
+  "params": {
+    "style": "adaptor",
+    "hex": "17"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "wheel_screw": {
+          "size": "M5",
+          "thread_depth_mm": 10.0,
+          "shaft_bore_depth_mm": 9.703109,
+          "washer": {
+            "inside_mm": 5.3,
+            "outside_mm": 20.0,
+            "kind": "fender washer",
+            "spans_mm": 13.0
+          }
+        },
+        "print_faces": [
+          "Wheel adaptor 17 x 8"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 6336.724
+      }
+    },
+    "tolerance": 0.001
+  }
+}
