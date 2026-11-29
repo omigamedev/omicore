@@ -1,19 +1,20 @@
 {
   "entry": "worm",
-  "description": "Defaults: a single-start worm, standing on an end",
+  "description": "Defaults: a single-start worm, printed in two halves, each laid on its cut along the axis, its ends chamfered",
   "params": {},
   "expect": {
     "reply": {
       "result": {
         "print_faces": [
-          "Worm m2 x1 RH"
+          "Worm m2 x1 RH half 1",
+          "Worm m2 x1 RH half 2"
         ]
       }
     },
     "model": {
-      "body_count": 1,
+      "body_count": 2,
       "total": {
-        "volume_mm3": 11785.54
+        "volume_mm3": 11123.23
       }
     },
     "tolerance": 0.001

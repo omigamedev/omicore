@@ -6,9 +6,9 @@
   },
   "expect": {
     "model": {
-      "body_count": 2,
+      "body_count": 3,
       "total": {
-        "volume_mm3": 48610.4
+        "volume_mm3": 47948.08
       }
     },
     "tolerance": 0.001
