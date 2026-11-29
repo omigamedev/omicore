@@ -383,7 +383,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     match plan.kind {
         Kind::Rigid | Kind::Clamp => {
             let stem = format!("Coupling {} {od} x {}", if plan.kind == Kind::Rigid { "sleeve" } else { "clamp" }, short(plan.length));
-            let mut run = ctx.start(host, &[stem.clone()], p.choice("plane"))?;
+            let mut run = ctx.start(host, std::slice::from_ref(&stem), p.choice("plane"))?;
             let (part, name) = run.part(&stem)?;
             build_sleeve(&mut run, &plan, &name, &mut out)?;
             if joints {
@@ -544,6 +544,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
 
 /// A bore from the end at `z0`, `depth` deep into the part (upwards, or down from the top with
 /// `down`), ending in a 90° cone when it ends inside the part facing the bed.
+#[allow(clippy::too_many_arguments)]
 fn bore_cut(run: &mut Run, name: &str, what: &str, bore: &Bore, z0: f64, depth: f64, down: bool, cone: bool) -> Result<(), Failure> {
     let extra = if down { json!({"direction": "negative"}) } else { json!({}) };
     extrude(run, name, what, Plane::Across(z0), &bore.outline([0.0, 0.0], 0.0), depth, Op::Cut, extra)?;

@@ -808,7 +808,7 @@ mod tests {
     #[test]
     fn the_print_face_point_keeps_clear_of_the_fixing_holes() {
         let z = print_face_z(0.0, 8.2, &[(3.6, 1.4)]);
-        assert!((z - 3.6).abs() > 1.4 + 0.5 && z >= 1.0 && z <= 7.2);
+        assert!((z - 3.6).abs() > 1.4 + 0.5 && (1.0..=7.2).contains(&z));
         assert_eq!(print_face_z(0.0, 10.0, &[]), 5.0);
     }
 }

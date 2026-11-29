@@ -269,7 +269,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         Kind::BallStud => format!("Ball-stud boss {}", plan.thread.name()),
         Kind::SpringPerch => format!("Spring perch {} on {inside}", short(plan.spring.0)),
     };
-    let mut run = ctx.start(host, &[stem.clone()], p.choice("plane"))?;
+    let mut run = ctx.start(host, std::slice::from_ref(&stem), p.choice("plane"))?;
     let (_, name) = run.part(&stem)?;
     let mut out = json!({"kind": p.choice("kind"), "settings": ctx.describe()});
     let r_in = plan.bore.reach();

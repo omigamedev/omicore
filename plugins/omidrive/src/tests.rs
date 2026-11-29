@@ -427,8 +427,7 @@ fn every_entry_builds_at_every_scale() {
 #[test]
 fn a_preview_leaves_out_print_faces_and_joints() {
     for entry in ENTRIES {
-        let mut h = Fake::default();
-        h.preview = true;
+        let mut h = Fake { preview: true, ..Fake::default() };
         let out = build(&mut h, entry, json!({})).unwrap();
         assert!(h.args("body.print_face").is_empty() && h.joints.is_empty(), "{entry}");
         assert!(out["components"].as_array().is_some_and(|c| !c.is_empty()));
