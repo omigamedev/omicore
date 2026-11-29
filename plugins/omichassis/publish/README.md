@@ -70,6 +70,12 @@ snug (the default, 0.15 mm on the P2S: it turns with little play), sliding (0.35
 freely) or press (−0.05: a little friction holds it where it is put). Cups open upward as they
 print; the seat's floor is a cone, the mouth flared.
 
+The reply's **misalignment** is how far the ball swings every way before its neck meets the lip,
+or its stud's flange (a bought ball's shoulder) meets the cup's top: 22° for a 6 mm ball in a snap
+cup, 12° in a screwed one. A printed stud has two millimetres of neck under its cone for that, and
+a rod end's shank, which rises past its cup round the rod, is cut back round the cup clear of the
+flange.
+
 ### Links and turnbuckles
 
 A **printed rod** makes the link one part, a bar between two cups: a fixed length, so print
@@ -233,7 +239,10 @@ screws down the thread for more. A spring that would go solid before the stroke 
 The tie rods and the drag link are the ball joint's links, printed or on threaded rods, and with
 **Build the knuckles too** the linkage makes both front knuckles, mirrored, with the solved
 steering arms. Every link swings on a ball at each end, so the loops close through the saver, the
-bellcranks and the knuckles: drive the saver's joint and both wheels steer.
+bellcranks and the knuckles: drive the saver's joint and both wheels steer. KPI tilts the steering
+arms' ball studs against the tie rods' cups, and caster turns them further as the knuckles steer:
+the reply's `tie_rod_cups_deg` gives that tilt at full lock and how far the cups let the balls
+swing, and a linkage whose cups would bind is refused.
 
 ![The saver driven: both knuckles steer, the inside one further](images/steering-motion.gif)
 

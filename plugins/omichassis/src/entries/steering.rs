@@ -468,6 +468,18 @@ fn build_bellcranks(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> 
     let tie = (crate::geometry::norm(sub(arm_l, out_l)) + crate::geometry::norm(sub(arm_r, out_r))) / 2.0;
     let tie_plan = link_plan(p, ctx, tie, "Tie rod")?;
     let drag_plan = link_plan(p, ctx, 2.0 * half, "Drag link")?;
+    // The tie rods' cups take the arms' studs as caster and KPI tilt them, every way to the lock.
+    let tilt = match &knuckles {
+        Some(k) => {
+            let output = |input: f64, right: bool| {
+                let (pivot, ball) = if right { (pr_, out_r) } else { (pl, out_l) };
+                let pivot = [pivot[0], pivot[1], z_ball];
+                add(pivot, crate::geometry::rotate(sub(ball, pivot), [0.0, 0.0, 1.0], input))
+            };
+            Some(check_tilt(p, ctx, plan, k, &tie_plan, &output)?)
+        }
+        None => None,
+    };
     // The stems.
     let saver_name = saver_stem(&plan.saver, false);
     let mut stems = vec![saver_name.clone(), "Bellcrank".to_string(), "Bellcrank post".to_string(), servo_stem(&plan.servo), balljoint::stud_stem(&ball)];
@@ -614,6 +626,9 @@ fn build_bellcranks(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> 
         "tie_rods_mm": round(tie),
         "balls_height_mm": round(z_ball),
     });
+    if let Some((tilt, swing)) = tilt {
+        out["linkage"]["tie_rod_cups_deg"] = json!({"tilt_to_lock": deg(tilt), "swing": deg(swing)});
+    }
     out["servo"] = json!({"servo": plan.servo.name, "turn_each_way_deg": deg(plan.throw), "saver": saver_description(&plan.saver)});
     if let Some((kl, _)) = &knuckles {
         let mut k = json!({});
@@ -661,6 +676,47 @@ pub fn saver_description(s: &Saver) -> Value {
         v["horn_screws_at_mm"] = json!(round(r));
     }
     v
+}
+
+/// How far the tie rods' cups must let their balls swing over a left turn to the lock, degrees,
+/// the cups square to the rods as the links are built: at the knuckles, against the steering
+/// arms' studs, which stand up the knuckles' Y, tilted by the KPI and turned with the knuckles
+/// about their steering axes, which caster leans; at the drive, against its upright studs as the
+/// rods tilt. Each knuckle turns as the range has it, and `inner(input, right)` is where the drive
+/// puts a tie rod's inner ball. A right turn is the left one mirrored.
+pub(super) fn tie_rod_tilt(plan: &Plan, knuckles: &(Knuckle, Knuckle), rise: f64, inner: &dyn Fn(f64, bool) -> V3) -> f64 {
+    let up = [0.0, 0.0, 1.0];
+    let angle = |a: V3, b: V3| crate::geometry::dot(a, b).clamp(-1.0, 1.0).acos().to_degrees();
+    let rest = ackermann::Point { input: 0.0, inner: 0.0, outer: 0.0, ideal: 0.0, percent: 0.0, error: 0.0 };
+    let mut most: f64 = 0.0;
+    for pt in std::iter::once(&rest).chain(&plan.range) {
+        for (k, y, turn, right) in [(&knuckles.0, plan.kingpins / 2.0, pt.inner, false), (&knuckles.1, -plan.kingpins / 2.0, pt.outer, true)] {
+            let place = k.to_car().then(&Place::shift([0.0, y, 0.0]));
+            let (axis, q) = (k.car_dir(k.k()), place.point(k.hand().point(k.q())));
+            let seat = k.arm_seat().expect("a front knuckle's arm");
+            let (ball, stud) = (place.point(k.hand().point(add(seat, [0.0, rise, 0.0]))), place.direction(k.hand().point([0.0, 1.0, 0.0])));
+            let t = turn.to_radians();
+            let ball = add(q, crate::geometry::rotate(sub(ball, q), axis, t));
+            let stud = crate::geometry::rotate(stud, axis, t);
+            let rod = unit(sub(ball, inner(pt.input, right)));
+            let square = unit(sub(up, scale(rod, crate::geometry::dot(up, rod))));
+            most = most.max(angle(stud, square)).max(angle(up, square));
+        }
+    }
+    most
+}
+
+/// The tie rods' cups must let their balls swing as far as the knuckles tilt the arms' studs
+/// against them ([`tie_rod_tilt`]): that tilt and the cups' swing, or a refusal naming the KPI (or
+/// the caster, without KPI).
+pub(super) fn check_tilt(p: &Params, ctx: &Ctx, plan: &Plan, knuckles: &(Knuckle, Knuckle), tie: &balljoint::Plan, inner: &dyn Fn(f64, bool) -> V3) -> Result<(f64, f64), Failure> {
+    let tilt = tie_rod_tilt(plan, knuckles, tie.ball.rise(), inner);
+    let swing = balljoint::swing(&tie.cup.expect("a link's cups"), &tie.ball, ctx);
+    if tilt > swing {
+        let field = if p.num("kpi") > 0.0 { "kpi" } else { "caster" };
+        return Err(Failure::Input(field, format!("tilts the steering arms' ball studs {:.1}° against their tie rods' cups by full lock, past the {:.1}° the cups let them swing: less KPI or caster, or a smaller lock", tilt, swing)));
+    }
+    Ok((tilt, swing))
 }
 
 /// The point a rack's or a bellcrank's ball stud stands at, its ball's centre `rise` above.

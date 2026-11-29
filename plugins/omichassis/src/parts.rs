@@ -129,6 +129,52 @@ pub fn pilot(size: Size, hole_comp: f64) -> f64 {
     machine_screw_cad_hole(size, ENGAGEMENT, hole_comp).unwrap_or(size.diameter())
 }
 
+/// How long a printed stud's neck is between its flange and the cone under its ball: long enough
+/// that the flange stays clear of a cup's top through the swing the cup's lip allows (22° for a
+/// 6 mm ball in a snap cup, 12° in a screwed one).
+pub const STUD_NECK: f64 = 2.0;
+
+/// What stands under a ball on its part, which a cup's top can meet as the ball swings: a printed
+/// stud's flange, or a bought ball's shoulder. Its radius, how far its face towards the ball lies
+/// from the ball's centre, and how thick it is along the ball's axis.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shoulder {
+    pub radius: f64,
+    pub below: f64,
+    pub height: f64,
+}
+
+impl Shoulder {
+    /// Its section's corners through the ball's axis, both sides: (out from the axis, along it from
+    /// the ball's centre).
+    fn corners(&self) -> [P; 4] {
+        let (r, a, b) = (self.radius, self.below, self.below + self.height);
+        [[r, a], [-r, a], [-r, b], [r, b]]
+    }
+
+    /// Its section's corners, the ball tilted `tilt` radians, in the cup's frame: (out from the
+    /// cup's axis, up from the ball's centre).
+    fn tilted(&self, tilt: f64) -> [P; 4] {
+        let (s, c) = tilt.sin_cos();
+        self.corners().map(|p| [p[0] * c + p[1] * s, -p[0] * s + p[1] * c])
+    }
+
+    /// Whether, the ball tilted `tilt` radians, the shoulder meets material that lies below
+    /// `top(x)` over the ball's centre at `x` out from the cup's axis, and whose corners pointing
+    /// into the free space are `corners`: one of its corners is in that material, or one of the
+    /// material's is in it.
+    fn meets(&self, tilt: f64, top: &dyn Fn(f64) -> f64, corners: &[P]) -> bool {
+        if self.tilted(tilt).iter().any(|q| q[1] <= top(q[0].abs())) {
+            return true;
+        }
+        let (s, c) = tilt.sin_cos();
+        corners.iter().flat_map(|&p| [p, [-p[0], p[1]]]).any(|p| {
+            let (r, a) = (p[0] * c - p[1] * s, p[0] * s + p[1] * c);
+            r.abs() <= self.radius && a >= self.below && a <= self.below + self.height
+        })
+    }
+}
+
 /// A ball stud printed standing on its flange: the ball on a 45° cone, a neck, and the flange on
 /// the bed; a pilot hole comes up its axis from the bed for the screw that holds it, ending in a
 /// 90° cone under the ball's top. Its axis is the part's Z.
@@ -159,8 +205,7 @@ impl Stud {
             (neck <= 0.76 * r).then(|| {
                 let flange = (r + 0.5).max(neck + 1.5);
                 let flange_height = 1.6;
-                // A millimetre of neck between the flange and the cone.
-                let centre = flange_height + 1.0 + SQRT_2 * r - neck;
+                let centre = flange_height + STUD_NECK + SQRT_2 * r - neck;
                 Stud { ball, thread, pilot, neck, flange, flange_height, centre }
             })
         })
@@ -168,6 +213,11 @@ impl Stud {
 
     pub fn radius(&self) -> f64 {
         self.ball / 2.0
+    }
+
+    /// Its flange, which a cup's top can meet as the ball swings.
+    pub fn shoulder(&self) -> Shoulder {
+        Shoulder { radius: self.flange, below: self.centre - self.flange_height, height: self.flange_height }
     }
 
     /// The top of the ball.
@@ -366,6 +416,72 @@ impl Cup {
             .fold(90.0, f64::min)
     }
 
+    /// How far a ball whose part has `shoulder` under it tilts from the cup's axis before the
+    /// shoulder meets the cup's top, degrees, every way. The top as printed, its holes
+    /// `hole_comp` / 2 nearer the axis: the lip's 45° mouth up to its rim, then flat at the cup's
+    /// top, or at `around`'s height (above the bed) from its radius (as drawn) out, where the part
+    /// the cup is in rises round it. Found every quarter degree, then by halves to a hundredth.
+    pub fn shoulder_swing(&self, shoulder: &Shoulder, line: f64, hole_comp: f64, around: Option<(f64, f64)>) -> f64 {
+        let [(lip, lip_h), (rim, top)] = self.edges(line).map(|(r, h)| (r - hole_comp / 2.0, h));
+        let beyond = around.map(|(r, h)| (r - hole_comp / 2.0, (h - self.centre()).max(top)));
+        let height = |x: f64| match beyond {
+            _ if x < lip => f64::NEG_INFINITY,
+            _ if x < rim => lip_h + (x - lip),
+            Some((r, h)) if x >= r => h,
+            _ => top,
+        };
+        let mut corners = vec![[lip, lip_h], [rim, top]];
+        corners.extend(beyond.map(|(r, h)| [r, h]));
+        let meets = |deg: f64| shoulder.meets(deg.to_radians(), &height, &corners);
+        if meets(0.0) {
+            return 0.0;
+        }
+        let mut free = 0.0;
+        for k in 1..=360 {
+            let at = f64::from(k) / 4.0;
+            if meets(at) {
+                let mut hit = at;
+                while hit - free > 0.005 {
+                    let mid = (free + hit) / 2.0;
+                    if meets(mid) {
+                        hit = mid;
+                    } else {
+                        free = mid;
+                    }
+                }
+                return free;
+            }
+            free = at;
+        }
+        90.0
+    }
+
+    /// The radius, as drawn, out to which a part that rises to `around` (above the bed) round the
+    /// cup is cut back to the cup's top, so that a ball whose part has `shoulder` under it swings
+    /// `swing` degrees before the shoulder meets the part: as far out as any of the shoulder comes
+    /// below the part's top, tilted that far or less, and `clear` more. The cut is a hole, drawn
+    /// `hole_comp` larger; it opens the mouth's rim at least.
+    pub fn relief(&self, shoulder: &Shoulder, swing: f64, around: f64, line: f64, clear: f64, hole_comp: f64) -> f64 {
+        let h = around - self.centre();
+        let mut reach: f64 = 0.0;
+        let steps = (swing.max(0.0) * 4.0).ceil() as u32;
+        for k in 0..=steps {
+            let q = shoulder.tilted((f64::from(k) / 4.0).min(swing).to_radians());
+            for i in 0..4 {
+                let (a, b) = (q[i], q[(i + 1) % 4]);
+                if a[1] <= h {
+                    reach = reach.max(a[0].abs());
+                }
+                if (a[1] - h) * (b[1] - h) < 0.0 {
+                    let t = (h - a[1]) / (b[1] - a[1]);
+                    reach = reach.max((a[0] + t * (b[0] - a[0])).abs());
+                }
+            }
+        }
+        let [_, (rim, _)] = self.edges(line);
+        (reach + clear + hole_comp / 2.0).max(rim)
+    }
+
     /// The slots that part a snap cup's fingers, seen from above: one every 360°/n from `first`
     /// radians, each `width` wide, from inside the lip out through the wall.
     pub fn slots(&self, first: f64, width: f64) -> Vec<Piece> {
@@ -434,11 +550,11 @@ mod tests {
         assert_eq!(Stud::new(4.8, 0.2, 0.42).unwrap().thread, Size::M2);
         assert_eq!(Stud::new(5.8, 0.2, 0.42).unwrap().thread, Size::M2_5);
         assert!(Stud::new(4.0, 0.2, 0.42).is_none());
-        // The cone touches the ball 45° below its equator and meets the neck a millimetre above the
-        // flange.
+        // The cone touches the ball 45° below its equator and meets the neck two millimetres above
+        // the flange.
         let (touch, foot) = s.cone();
         assert!(near((touch[0]).hypot(touch[1] - s.centre), 3.0, 1e-12));
-        assert!(near(foot[0], s.neck, 1e-12) && near(foot[1], s.flange_height + 1.0, 1e-9));
+        assert!(near(foot[0], s.neck, 1e-12) && near(foot[1], s.flange_height + STUD_NECK, 1e-9));
         assert!(near(touch[0] - foot[0], touch[1] - foot[1], 1e-12), "45°");
         let p = s.profile(0.4);
         assert!(one_loop(&p));
@@ -465,6 +581,34 @@ mod tests {
         let tall = c.with_height(8.0);
         assert!(tall.misalignment(2.25, 0.42, 0.2) < want);
         assert_eq!(c.slots(PI / 4.0, 0.84).len(), 4);
+    }
+
+    #[test]
+    fn a_stud_s_flange_meets_the_cup_s_top_where_its_corner_comes_down_to_it() {
+        // A 6 mm stud's flange, 3.75 in radius, 1.6 thick, its face 3.99 from the ball's centre, in
+        // a snap cup whose top is 1.89 over the centre, flat from 3.68 out. The flange's corner is
+        // past the rim already; tilted θ it comes down to the top where
+        // 3.99 cos θ − 3.75 sin θ = 1.89: acos(1.89 / 5.48) − atan(3.75 / 3.99), 26.6°.
+        let stud = Stud::new(6.0, 0.2, 0.42).unwrap();
+        let s = stud.shoulder();
+        assert!(near(s.radius, 3.75, 0.01) && near(s.below, STUD_NECK + 3.0 * SQRT_2 - stud.neck, 1e-9) && s.height == 1.6);
+        let cup = Cup::new(6.0, 0.15, 0.25, Retainer::Snap { fingers: 4 }, 1.2, 0.0);
+        let [_, (rim, top)] = cup.edges(0.42);
+        assert!(s.radius > rim, "{rim}");
+        let want = ((top - 0.0) / s.radius.hypot(s.below)).acos().to_degrees() - s.radius.atan2(s.below).to_degrees();
+        let swing = cup.shoulder_swing(&s, 0.42, 0.0, None);
+        assert!(near(swing, want, 0.02) && near(want, 26.6, 0.1), "{swing} against {want}");
+        // A part rising 3.01 over the ball's centre round the cup takes most of that away, unless
+        // it is cut back round the cup as far as the flange reaches below it.
+        let around = cup.centre() + 3.01;
+        let raised = cup.shoulder_swing(&s, 0.42, 0.0, Some((rim, around)));
+        assert!(raised < 15.0, "{raised}");
+        let r = cup.relief(&s, swing, around, 0.42, 0.0, 0.0);
+        assert!(near(cup.shoulder_swing(&s, 0.42, 0.0, Some((r, around))), swing, 0.01), "{r}");
+        assert!(cup.shoulder_swing(&s, 0.42, 0.0, Some((r - 0.3, around))) < swing - 0.1);
+        // A flange that sits in the mouth below a raised top meets its rim as soon as it tilts.
+        let deep = Shoulder { radius: 3.75, below: 2.99, height: 1.6 };
+        assert!(cup.with_height(cup.centre() + 3.01).shoulder_swing(&deep, 0.42, 0.2, None) < 2.0);
     }
 
     #[test]

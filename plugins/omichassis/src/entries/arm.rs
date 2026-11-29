@@ -538,7 +538,7 @@ fn a_arm(run: &mut Run, name: &str, ctx: &Ctx, plan: &Plan, out: &mut Value) -> 
             "seat_mm": round(2.0 * cup.seat),
             "opening_mm": round(2.0 * cup.lip),
             "ball_centre_mm": round(cup.centre()),
-            "misalignment_deg": deg(cup.misalignment(ball.neck(), pr.line, pr.hole_comp)),
+            "misalignment_deg": deg(super::balljoint::swing(cup, ball, ctx)),
         });
     }
     run.print_face(A_ARM_FACE)?;

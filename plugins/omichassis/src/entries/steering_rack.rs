@@ -170,6 +170,11 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> Result<
     let seat_r = [x_t, -r.half, z_ball];
     let tie = (crate::geometry::norm(sub(arm_l, seat_l)) + crate::geometry::norm(sub(arm_r, seat_r))) / 2.0;
     let tie_plan = super::steering::link_plan(p, ctx, tie, "Tie rod")?;
+    // The tie rods' cups take the arms' studs as caster and KPI tilt them, every way to the lock.
+    let tilt = match &knuckles {
+        Some(k) => Some(super::steering::check_tilt(p, ctx, plan, k, &tie_plan, &|input: f64, right: bool| add(if right { seat_r } else { seat_l }, [0.0, input, 0.0]))?),
+        None => None,
+    };
     let saver_name = super::steering::saver_stem(&plan.saver, true);
     let rack_stem = format!("Steering rack m{} x{}", mm(MODULE), r.teeth);
     let rail_stem = "Rack rail".to_string();
@@ -276,6 +281,9 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> Result<
         "rail": {"length_mm": round(2.0 * (r.groove - r.travel - 1.0)), "grid_holes": holes},
         "balls_height_mm": round(z_ball),
     });
+    if let Some((tilt, swing)) = tilt {
+        out["linkage"]["tie_rod_cups_deg"] = json!({"tilt_to_lock": deg(tilt), "swing": deg(swing)});
+    }
     let servo_turn = (r.travel / pitch_r).to_degrees();
     out["servo"] = json!({"servo": plan.servo.name, "turn_each_way_deg": deg(servo_turn), "saver": saver_description(&plan.saver)});
     if let Some((kl, _)) = &knuckles {

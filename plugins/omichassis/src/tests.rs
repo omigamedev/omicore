@@ -866,6 +866,27 @@ fn steering_refuses_what_the_servo_or_the_car_cannot_take() {
     assert_eq!(refused("steering", json!({"mechanism": "rack", "arm": 40, "kingpins": 400, "lock": 45})), "arm");
 }
 
+#[test]
+fn the_tie_rods_cups_take_the_arms_studs_as_kpi_and_caster_tilt_them() {
+    // KPI tilts the arms' studs against the tie rods' cups, and caster turns them further as the
+    // knuckles steer: the cups let them swing that far, or the steering is refused.
+    for mechanism in ["bellcrank", "rack"] {
+        let (_, out) = built("steering", json!({"mechanism": mechanism}));
+        let cups = &out["linkage"]["tie_rod_cups_deg"];
+        let (tilt, swing) = (num(&cups["tilt_to_lock"]), num(&cups["swing"]));
+        assert!(tilt > 1.0 && tilt <= swing && swing >= 15.0, "{mechanism}: {cups}");
+        let (_, kpi) = built("steering", json!({"mechanism": mechanism, "kpi": 8, "caster": 15}));
+        let more = num(&kpi["linkage"]["tie_rod_cups_deg"]["tilt_to_lock"]);
+        assert!(more > 8.0 && more > tilt && more <= swing, "{mechanism}: {more}");
+        assert_eq!(refused("steering", json!({"mechanism": mechanism, "kpi": 15, "caster": 30})), "kpi");
+        assert_eq!(refused("steering", json!({"mechanism": mechanism, "caster": 30, "lock": 45, "ackermann": 0})), "caster");
+    }
+    // The cups' swing the reply gives is the ball joint's, its stud's flange against the cup's top.
+    let (_, link) = built("balljoint", json!({"kind": "link"}));
+    let (_, steering) = built("steering", json!({}));
+    assert_eq!(steering["linkage"]["tie_rod_cups_deg"]["swing"], link["cup"]["misalignment_deg"]);
+}
+
 // ---- every entry ---------------------------------------------------------------------------------
 
 #[test]

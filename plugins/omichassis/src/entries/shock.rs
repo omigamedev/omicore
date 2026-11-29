@@ -1060,7 +1060,6 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
 /// What the shock's reply says: its lengths and travel, the spring and its rate, the wheel's
 /// rate and ride frequency, the parts' sizes, the hardware and the notes.
 fn describe(out: &mut Value, plan: &Plan, p: &Params, ctx: &Ctx) {
-    let pr = &ctx.printer;
     let (shock, fitted) = plan.lengths();
     out["length_mm"] = json!({"extended": round(shock[0]), "compressed": round(shock[1])});
     out["travel_mm"] = json!(round(plan.stroke));
@@ -1119,7 +1118,7 @@ fn describe(out: &mut Value, plan: &Plan, p: &Params, ctx: &Ctx) {
             "ball_mm": plan.ball.map(|b| round(b.diameter())),
             "seat_mm": round(2.0 * cup.seat),
             "opening_mm": round(2.0 * cup.lip),
-            "misalignment_deg": plan.ball.map(|b| deg(cup.misalignment(b.neck(), pr.line, pr.hole_comp))),
+            "misalignment_deg": plan.ball.map(|b| deg(balljoint::swing(cup, &b, ctx))),
         }),
     };
     out["ends"] = json!({"upper": end(&plan.upper), "lower": end(&plan.lower), "mounts_apart_mm": round(plan.length)});
