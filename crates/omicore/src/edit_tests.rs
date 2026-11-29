@@ -85,7 +85,15 @@ fn forms() -> Vec<Entry> {
         entry("bracket", vec![num("height", "Height (mm)", 10.0, 1.0, 100.0).help("h"), num("lift", "Lift (mm)", 20.0, 0.0, 100.0).help("l")]),
         entry("drill", vec![picks("faces", "Faces", &["face"], 4).optional().help("f"), num("diameter", "Diameter (mm)", 3.0, 0.5, 20.0).help("d"), int("count", "Holes round", 1, 1, 12).help("n")]),
         entry("cut", vec![pick("body", "Body", &["body"]).optional().help("b"), num("at", "Cut at", 0.5, 0.05, 0.95).help("a")]),
-        entry("kit", vec![int("teeth", "Spline teeth", 12, 6, 40).help("t"), num("lift", "Lift (mm)", 0.0, 0.0, 100.0).help("l"), num("collar", "Collar (mm)", 8.0, 2.0, 30.0).help("c")]),
+        entry(
+            "kit",
+            vec![
+                int("teeth", "Spline teeth", 12, 6, 40).help("t"),
+                num("lift", "Lift (mm)", 0.0, 0.0, 100.0).help("l"),
+                num("collar", "Collar (mm)", 8.0, 2.0, 30.0).help("c"),
+                int("sides", "Shaft's sides (0 = round)", 0, 0, 12).help("s"),
+            ],
+        ),
         entry("measure", vec![]),
     ]
 }
@@ -172,14 +180,19 @@ fn bracket(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     Ok(out)
 }
 
-/// A shaft 40 long, a spline cut into it by a point on its round, turning on the design, and a
-/// collar `collar` long held on it by a rigid group, both placed `lift` up.
+/// A shaft 40 long, round or of `sides` sides, a spline cut into it by a point on its round,
+/// turning on the design, and a collar `collar` long held on it by a rigid group, both placed
+/// `lift` up.
 fn kit(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let (teeth, lift) = (p.int("teeth"), p.num("lift"));
     let stems = [format!("Kit {teeth}"), format!("Kit {teeth} collar")];
     let mut run = Run::start(host, &stems, "XY")?;
     let (a, name) = run.part(&stems[0])?;
-    let s = run.sketch(&Sketch::of(format!("{name} profile"), Plane::Across(0.0), &[Piece::Circle { c: [0.0, 0.0], r: 5.0 }]))?;
+    let section = match p.int("sides") {
+        0 => Piece::Circle { c: [0.0, 0.0], r: 5.0 },
+        n => polygon(&(0..n).map(|k| f64::from(k) * std::f64::consts::TAU / f64::from(n)).map(|t| [5.0 * t.cos(), 5.0 * t.sin()]).collect::<Vec<_>>()),
+    };
+    let s = run.sketch(&Sketch::of(format!("{name} profile"), Plane::Across(0.0), &[section]))?;
     run.feature("solid.extrude", json!({"sketch": s, "distance": 40.0, "operation": "new", "name": name, "body_name": name}))?;
     let body = run.body();
     let face = run.world([5.0, 0.0, 1.0]);
@@ -308,13 +321,13 @@ fn a_run_is_recorded_and_edit_reopens_its_form() {
     let record = &h.storage["records"]["1"];
     assert_eq!((record["entry"].clone(), record["v"].clone(), record["params"].clone()), (json!("plate"), json!(3), json!({"width": 40, "holes": 1})));
     // Each sketch and feature with the fingerprint of what the run asked for: a sketch's, of all
-    // it draws and of its plane.
+    // it draws, of its plane and of its curves.
     let mut steps = record["steps"].clone();
     for (i, step) in steps.as_array_mut().unwrap().iter_mut().enumerate() {
         let sum = step.as_object_mut().unwrap().remove("sum");
         let sketch = step.get("sketch").is_some();
         let len = sum.as_ref().and_then(Value::as_str).map(str::len);
-        assert_eq!(len, [None, Some(25), Some(16), Some(25), Some(16)][i], "{step}: {sum:?} (sketch: {sketch})");
+        assert_eq!(len, [None, Some(34), Some(16), Some(34), Some(16)][i], "{step}: {sum:?} (sketch: {sketch})");
     }
     assert_eq!(
         steps,
@@ -658,6 +671,34 @@ fn a_rigid_group_and_a_spline_are_recorded_and_changed_again_where_the_parts_wer
     assert!(first("occurrence.move") < first("timeline.redefine"));
     near(at(&h, shaft).at, [50.0, 0.0, 0.0]);
     near(at(&h, collar).at, [50.0, 0.0, 20.0]);
+}
+
+#[test]
+fn a_feature_on_a_sketch_whose_curves_changed_is_redefined_to_find_its_profile_again() {
+    let reshaping = Edit::new(&META, &["kit"], forms, run).redefine_reshaped();
+    let extrudes = |h: &Fake| h.args("timeline.redefine").into_iter().filter(|r| r["command"] == json!("solid.extrude")).count();
+    for (edit, redefined) in [(&reshaping, 1), (&EDIT, 0)] {
+        let mut h = Fake::default();
+        edit.execute(&mut h, "kit", &json!({"sides": 6})).unwrap();
+        // Eight sides for six: other curves, and the extrude on them is redefined, its own inputs
+        // as they were, for a plugin that asks.
+        h.forget_calls();
+        edit.execute(&mut h, "kit", &json!({"sides": 8, "op": "1"})).unwrap();
+        assert_eq!(h.args("sketch.replace").len(), 1);
+        assert_eq!(extrudes(&h), redefined);
+        // A longer collar: the shaft's sketch and extrude are left alone, the collar's extrude
+        // redefined for its own new length.
+        h.forget_calls();
+        edit.execute(&mut h, "kit", &json!({"collar": 10, "op": "1"})).unwrap();
+        assert!(h.args("sketch.replace").is_empty());
+        assert_eq!(extrudes(&h), 1);
+    }
+    // A sketch drawn at another size with the same curves leaves the feature on it its profile.
+    assert_eq!(sketch_changes(Some("a/p/s"), "b/p/s"), (true, false, false));
+    assert_eq!(sketch_changes(Some("a/p/s"), "b/q/t"), (true, true, true));
+    assert_eq!(sketch_changes(Some("a/p"), "b/p/s"), (true, false, true), "a record from before the curves were fingerprinted");
+    assert_eq!(sketch_changes(Some("a/p/s"), "a/p/s"), (false, false, false));
+    assert!(on_sketches(&json!({"sections": [{"sketch": 7}, {"point": [0, 0, 1]}]}), &[7]) && !on_sketches(&json!({"sketch": 8}), &[7]));
 }
 
 #[test]

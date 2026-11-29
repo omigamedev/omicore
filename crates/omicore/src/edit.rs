@@ -185,6 +185,9 @@ pub struct Edit {
     /// Whether an edit deletes the record's joints in one call ([`AT_ONCE`]) rather than one call
     /// each ([`Edit::joints_at_once`]).
     pub joints_at_once: bool,
+    /// Whether an edit redefines a feature on a sketch whose curves changed, its own inputs as they
+    /// were ([`Edit::redefine_reshaped`]).
+    pub redefine_reshaped: bool,
 }
 
 /// The command that deletes several joints in one call (`{"joints": [ids]}`), which a plugin whose
@@ -208,6 +211,7 @@ impl Edit {
             anchor: "editing-a-part",
             older: None,
             joints_at_once: false,
+            redefine_reshaped: false,
         }
     }
 
@@ -236,6 +240,17 @@ impl Edit {
     /// manifest then lists [`AT_ONCE`] with Edit's commands ([`Edit::commands`]).
     pub const fn joints_at_once(mut self) -> Edit {
         self.joints_at_once = true;
+        self
+    }
+
+    /// An edit redefines a feature on a sketch whose curves changed (other curves, or meeting
+    /// otherwise: a gear's teeth more or fewer, its bore in the same sketch), though the feature's
+    /// own inputs are as they were, so that SolidCraft finds its profile again. Left as it was,
+    /// such a feature keeps the curves of the profile it was made from, and SolidCraft 0.51.2
+    /// fails it when the history rolls forward ("unknown complete source profile"). A sketch
+    /// redrawn with the same curves at other sizes leaves the features on it alone either way.
+    pub const fn redefine_reshaped(mut self) -> Edit {
+        self.redefine_reshaped = true;
         self
     }
 
@@ -656,6 +671,7 @@ impl Edit {
             host: &mut *host,
             plugin: self.meta.name,
             noun: self.noun,
+            redefine_reshaped: self.redefine_reshaped,
             old: old.clone(),
             loose: loose.clone(),
             modes,
@@ -690,6 +706,7 @@ impl Edit {
             temporaries: 0,
             drawn: Vec::new(),
             moved: Vec::new(),
+            reshaped: Vec::new(),
             parked: Vec::new(),
             settled: false,
         };
@@ -1764,23 +1781,56 @@ fn fnv(v: &Value) -> u64 {
     v.to_string().bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 
-/// A sketch's fingerprint: all it draws but its name, then its plane (`<all>/<plane>`). A sketch
-/// drawn anew on the plane it was on keeps its place there (no `sketch.redefine`).
+/// A sketch's fingerprint: all it draws but its name, then its plane, then its curves' ids and how
+/// they meet, without where they are (`<all>/<plane>/<curves>`). A sketch drawn anew on the plane
+/// it was on keeps its place there (no `sketch.redefine`); one whose curves are the same ones,
+/// meeting at the same points, leaves the features built on it their profiles.
 fn sketch_sum(args: &Value) -> String {
     let mut drawn = args.clone();
     if let Some(feature) = drawn.get_mut("feature").and_then(Value::as_object_mut) {
         feature.remove("name");
     }
-    format!("{:016x}/{:08x}", fnv(&drawn), fnv(args.pointer("/feature/plane").unwrap_or(&Value::Null)) as u32)
+    let curves: Vec<Value> = args
+        .pointer("/feature/sketch/curves")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|c| {
+            let mut kept = Map::new();
+            for key in ["id", "type", "a", "b", "c", "pts", "construction"] {
+                if let Some(v) = c.get(key) {
+                    kept.insert(key.into(), v.clone());
+                }
+            }
+            Value::Object(kept)
+        })
+        .collect();
+    format!("{:016x}/{:08x}/{:08x}", fnv(&drawn), fnv(args.pointer("/feature/plane").unwrap_or(&Value::Null)) as u32, fnv(&Value::Array(curves)) as u32)
 }
 
 /// What [`sketch_sum`] says of a sketch drawn as `now`, against the recorded `was`: whether
-/// anything changed, and whether its plane did.
-fn sketch_changes(was: Option<&str>, now: &str) -> (bool, bool) {
-    let Some(was) = was else { return (true, true) };
-    let (a, p) = was.split_once('/').unwrap_or((was, ""));
-    let (b, q) = now.split_once('/').unwrap_or((now, ""));
-    (a != b, a != b && (p.is_empty() || p != q))
+/// anything changed, whether its plane did, and whether its curves are other ones or meet
+/// otherwise (a gear's teeth more or fewer), which leaves the features built on it profiles that
+/// are not there ([`Edit::redefine_reshaped`]). A record from before the curves were fingerprinted
+/// says nothing of them: any change is taken for one.
+fn sketch_changes(was: Option<&str>, now: &str) -> (bool, bool, bool) {
+    let Some(was) = was else { return (true, true, true) };
+    let mut old = was.split('/');
+    let mut new = now.split('/');
+    let (a, b) = (old.next().unwrap_or(""), new.next().unwrap_or(""));
+    let (p, q) = (old.next().unwrap_or(""), new.next().unwrap_or(""));
+    let (s, t) = (old.next().unwrap_or(""), new.next().unwrap_or(""));
+    let changed = a != b;
+    (changed, changed && (p.is_empty() || p != q), changed && (s.is_empty() || s != t))
+}
+
+/// Whether `args`, a feature's inputs, name one of the sketches `ids` (`sketch`, a loft's sections').
+fn on_sketches(args: &Value, ids: &[u64]) -> bool {
+    match args {
+        Value::Object(map) => map.iter().any(|(k, v)| (k == "sketch" && v.as_u64().is_some_and(|id| ids.contains(&id))) || on_sketches(v, ids)),
+        Value::Array(items) => items.iter().any(|v| on_sketches(v, ids)),
+        _ => false,
+    }
 }
 
 /// Passes every command on, noting the parts, sketches, features and joints it makes, and what it
@@ -1982,6 +2032,8 @@ struct Editor<'a> {
     host: &'a mut dyn Host,
     plugin: &'static str,
     noun: &'static str,
+    /// Whether a feature on a sketch whose curves changed is redefined ([`Edit::redefine_reshaped`]).
+    redefine_reshaped: bool,
     old: Vec<OldPart>,
     loose: Vec<Step>,
     modes: Vec<Mode>,
@@ -2048,6 +2100,8 @@ struct Editor<'a> {
     parked: Vec<(u64, Vec<f64>)>,
     /// Where the edit has moved placements to, in order: the rest are where `components` has them.
     moved: Vec<(u64, Vec<f64>)>,
+    /// The record's sketches whose curves changed: the features on them are redefined.
+    reshaped: Vec<u64>,
     /// Whether every part has gone to its place.
     settled: bool,
 }
@@ -2208,11 +2262,14 @@ impl Editor<'_> {
 
     /// Redefines the record's sketch `old` (recorded with the fingerprint `was`) with what the run
     /// draws now: left as it is when that is what it drew before, moved to its new plane only when
-    /// that changed.
+    /// that changed; one whose curves changed is noted, so that the features on it are redefined.
     fn sketch_in_place(&mut self, command: &str, args: Value, old: u64, given: Option<String>, was: Option<String>) -> Result<Value, Failure> {
         let name = args.pointer("/feature/name").and_then(Value::as_str).unwrap_or_default().to_owned();
         let sum = sketch_sum(&args);
-        let (changed, moved) = sketch_changes(was.as_deref(), &sum);
+        let (changed, moved, reshaped) = sketch_changes(was.as_deref(), &sum);
+        if reshaped && self.redefine_reshaped {
+            self.reshaped.push(old);
+        }
         if changed {
             if args.pointer("/feature/component").is_none() {
                 self.sync()?;
@@ -2268,7 +2325,9 @@ impl Editor<'_> {
             return Err(self.drift(command));
         }
         let sum = fingerprint(&args);
-        let changed = was.as_deref() != Some(sum.as_str());
+        // A feature on a sketch whose curves changed finds its profile again, for a plugin that
+        // asks (Edit::redefine_reshaped).
+        let changed = was.as_deref() != Some(sum.as_str()) || on_sketches(&args, &self.reshaped);
         if changed && BY_POINTS.contains(&command) {
             self.sync()?;
         }
