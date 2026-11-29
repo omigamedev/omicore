@@ -152,7 +152,21 @@
           "params": {
             "plane": "YZ",
             "kind": "double",
-            "angle": 40
+            "angle": 40,
+            "joints": false
+          },
+          "move": {
+            "axis": [
+              1,
+              0,
+              0
+            ],
+            "angle": "42 deg",
+            "translate": [
+              0,
+              0,
+              7.3
+            ]
           }
         },
         {
@@ -164,29 +178,12 @@
             "size": 8,
             "length": 90,
             "joints": false
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Slip tube hex 12.3 x 44.5:1",
-            "space": "world",
+          },
+          "move": {
             "translate": [
               -2,
-              28,
-              0
-            ]
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Slip shaft spline 8 x 77.5:1",
-            "space": "world",
-            "translate": [
-              -2,
-              28,
-              0
+              36,
+              6.2
             ]
           }
         }
