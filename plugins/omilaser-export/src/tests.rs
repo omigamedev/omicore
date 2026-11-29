@@ -223,6 +223,31 @@ fn a_design_without_laser_parts_is_refused_in_plain_words() {
 }
 
 #[test]
+fn a_line_across_a_cut_outline_is_warned_about_and_the_outline_stays_closed() {
+    let mut h = deck_and_wheel();
+    // A centre line across the deck and an axis between two of its corners, drawn first: SolidCraft
+    // reads a centerline back as an ordinary line, so the exporter can't tell one.
+    let curves = h.sketches[0].1["curves"].as_array_mut().unwrap();
+    curves.insert(0, line([20.0, -5.0], [20.0, 25.0]));
+    curves.insert(0, line([0.0, 0.0], [40.0, 20.0]));
+    let lbrn = text(export::export(&mut h, "lbrn2", &json!({})).unwrap());
+    // The outline closed as before; the two lines cut as drawn, strokes of their own.
+    assert!(lbrn.contains("<PrimList>L0 1B1 2B2 3L3 4L4 5L5 0</PrimList>"), "{lbrn}");
+    assert_eq!(lbrn.matches("CutIndex=\"2\"").count(), 5, "outline, hole, two lines, wheel");
+    assert!(
+        h.logs.iter().any(|w| w.contains("`Deck laser cut` has 2 lines that run inside its outline, cut through the part. SolidCraft does not tell an exporter which lines are centerlines")),
+        "{:?}",
+        h.logs
+    );
+    assert!(!h.logs.iter().any(|w| w.contains("open contour")), "{:?}", h.logs);
+    // A line beside the part is cut as a line, and told as one.
+    let mut h = deck_and_wheel();
+    h.sketches[0].1["curves"].as_array_mut().unwrap().push(line([45.0, 0.0], [45.0, 20.0]));
+    export::export(&mut h, "lbrn2", &json!({})).unwrap();
+    assert_eq!(h.logs, ["The sketch `Deck laser cut` has an open contour: cut as a line, with no kerf offset. Close it to cut it as an outline"]);
+}
+
+#[test]
 fn notes_on_the_cut_layer_go_on_t1_and_are_never_cut() {
     let mut h = deck_and_wheel();
     // The profile puts notes on C02, the cut layer.

@@ -74,7 +74,17 @@ box): its sketches are read once, in the part's own frame.
 The sketches' lines, arcs, circles, ellipses and splines are written exactly: arcs as Béziers of
 at most 45°, which stay within 4.2 millionths of their radius of the circle; fit splines as the
 same cubic pieces SolidCraft draws through their points; control splines and conics closely
-followed by short lines. Curves that meet end to end are joined into contours.
+followed by short lines. Curves that meet end to end are joined into contours. Where three or more
+meet, the contour is the outside of what they enclose, and a line no contour needs (an axis from
+corner to corner, a line out of the outline) is cut as a line of its own: it never opens the
+contour it touches.
+
+**Centerlines.** SolidCraft 0.51 does not tell an exporter which lines are centerlines:
+`sketch.inspect` says whether a curve is construction, and a centerline is not. So a centerline in
+a laser sketch is exported as the line it is drawn as, and in `<part> laser cut` a mirror axis or a
+centre line is cut through the part. Make such lines construction lines, or draw a centre line you
+want marked in the part's `laser score` sketch. The exporter warns about a line that runs inside a
+cut sketch's outline.
 
 ## Layers and settings
 
@@ -138,6 +148,8 @@ profile and each layer's settings. It warns about:
 - a sketch that does not lie flat in its part, or holds curves it can't follow;
 - an open contour on the engrave layer (it can't be filled: left out) or the cut layer (cut as a
   line, with no kerf offset);
+- a line that runs inside a cut sketch's outline, which is cut through the part (a centerline, say:
+  see **Centerlines** above);
 - a part larger than the sheet, or one that lies nowhere flat and face up (in **Where the design
   lays them**);
 - a profile setting out of its range, cutting, scoring or engraving on a tool layer (the role's own

@@ -689,6 +689,91 @@ fn without_specks(p: Path) -> Option<Path> {
     (!segs.is_empty()).then_some(Path { segs, ..p })
 }
 
+/// Points along a path, its curves followed by short lines: an arc by its Béziers, each Bézier by
+/// sixteen.
+fn flatten(p: &Path) -> Vec<P> {
+    let follow = |out: &mut Vec<P>, mut from: P, cubics: &[(P, P, P)]| {
+        for &(c1, c2, to) in cubics {
+            out.extend((1..=16).map(|k| cubic_at(from, c1, c2, to, f64::from(k) / 16.0)));
+            from = to;
+        }
+    };
+    let mut out = vec![p.start];
+    let mut at = p.start;
+    for s in &p.segs {
+        match *s {
+            Seg::Line(to) => out.push(to),
+            Seg::Arc { c, to, ccw } => follow(&mut out, at, &arc_cubics(at, c, to, ccw)),
+            Seg::Cubic(c1, c2, to) => follow(&mut out, at, &[(c1, c2, to)]),
+        }
+        at = s.end();
+    }
+    out
+}
+
+/// The distance from `q` to the segment from `a` to `b`.
+fn segment_distance(q: P, a: P, b: P) -> f64 {
+    let ab = sub(b, a);
+    let length2 = ab[0] * ab[0] + ab[1] * ab[1];
+    let t = if length2 > 0.0 { ((q[0] - a[0]) * ab[0] + (q[1] - a[1]) * ab[1]) / length2 } else { 0.0 };
+    dist(q, add(a, mul(ab, t.clamp(0.0, 1.0))))
+}
+
+/// Whether an open path runs inside what closed shapes enclose (even-odd, so a hole's inside is
+/// not), farther than a thousandth of a millimetre from their edges: a line a cut sketch cuts
+/// through its part, as an axis or a centre line drawn across the part would be.
+pub fn runs_inside(open: &Path, closed: &[Shape]) -> bool {
+    const EDGE: f64 = 1e-3;
+    // A circle as itself, anything else as the polygon of points along its edge.
+    let rings: Vec<Result<(P, f64), Vec<P>>> = closed
+        .iter()
+        .map(|s| match *s {
+            Shape::Circle { c, r } => Ok((c, r)),
+            Shape::Ellipse { c, rx, ry, angle } => {
+                let (sin, cos) = angle.sin_cos();
+                Err((0..256)
+                    .map(|i| {
+                        let t = TAU * f64::from(i) / 256.0;
+                        let (x, y) = (rx * t.cos(), ry * t.sin());
+                        [c[0] + x * cos - y * sin, c[1] + x * sin + y * cos]
+                    })
+                    .collect())
+            }
+            Shape::Path(ref p) => Err(flatten(p)),
+        })
+        .collect();
+    let inside = |q: P| -> bool {
+        let mut odd = false;
+        for ring in &rings {
+            match ring {
+                Ok((c, r)) => {
+                    let d = dist(q, *c);
+                    if (d - r).abs() < EDGE {
+                        return false;
+                    }
+                    odd ^= d < *r;
+                }
+                Err(v) => {
+                    for (a, b) in v.iter().zip(v.iter().cycle().skip(1)) {
+                        if segment_distance(q, *a, *b) < EDGE {
+                            return false;
+                        }
+                        if (a[1] > q[1]) != (b[1] > q[1]) && q[0] < a[0] + (q[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]) {
+                            odd = !odd;
+                        }
+                    }
+                }
+            }
+        }
+        odd
+    };
+    // Along the path, a point at least every quarter of a millimetre.
+    flatten(open).windows(2).any(|w| {
+        let n = (dist(w[0], w[1]) / 0.25).ceil().clamp(1.0, 4096.0) as usize;
+        (0..n).any(|k| inside(add(w[0], mul(sub(w[1], w[0]), (k as f64 + 0.5) / n as f64))))
+    })
+}
+
 /// The area a path sweeps about the origin, ∫ (x dy − y dx) / 2 along it: round a loop, the area
 /// the loop encloses, counter-clockwise positive.
 fn swept(p: &Path) -> f64 {
@@ -1349,6 +1434,34 @@ mod tests {
         }).collect();
         assert_eq!(closed, [4, 3, 4], "{joined:#?}");
         assert_eq!(joined.iter().filter(|s| !s.closed()).count(), 1, "the line between the squares");
+    }
+
+    #[test]
+    fn a_line_inside_an_outline_is_told_from_one_outside_it() {
+        let square = |x0: f64, y0: f64, w: f64| {
+            Shape::Path(Path { start: [x0, y0], segs: vec![Seg::Line([x0 + w, y0]), Seg::Line([x0 + w, y0 + w]), Seg::Line([x0, y0 + w]), Seg::Line([x0, y0])], closed: true })
+        };
+        let open = |a: P, b: P| Path { start: a, segs: vec![Seg::Line(b)], closed: false };
+        // A plate with a square window and a round hole.
+        let plate = vec![square(0.0, 0.0, 40.0), square(5.0, 5.0, 10.0), Shape::Circle { c: [30.0, 30.0], r: 5.0 }];
+        // An axis past the outline at both ends, and one between two of its corners.
+        assert!(runs_inside(&open([20.0, -5.0], [20.0, 45.0]), &plate));
+        assert!(runs_inside(&open([0.0, 0.0], [40.0, 40.0]), &plate));
+        // Outside it, along its edge, or in a hole: not in the part.
+        assert!(!runs_inside(&open([-5.0, -5.0], [-5.0, 45.0]), &plate));
+        assert!(!runs_inside(&open([0.0, 0.0], [40.0, 0.0]), &plate));
+        assert!(!runs_inside(&open([7.0, 7.0], [13.0, 13.0]), &plate));
+        assert!(!runs_inside(&open([27.0, 30.0], [33.0, 30.0]), &plate));
+        // Out of a hole into the part: in it.
+        assert!(runs_inside(&open([10.0, 10.0], [10.0, 20.0]), &plate));
+        // A curved outline: a line across it, and one that touches it.
+        let round = vec![Shape::Path(Path {
+            start: [10.0, 0.0],
+            segs: vec![Seg::Arc { c: [0.0, 0.0], to: [-10.0, 0.0], ccw: true }, Seg::Arc { c: [0.0, 0.0], to: [10.0, 0.0], ccw: true }],
+            closed: true,
+        })];
+        assert!(runs_inside(&open([-20.0, 1.0], [20.0, 1.0]), &round));
+        assert!(!runs_inside(&open([-20.0, 10.0], [20.0, 10.0]), &round));
     }
 
     #[test]
