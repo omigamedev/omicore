@@ -430,6 +430,23 @@ fn an_arm_s_pin_from_the_scale_is_one_its_parts_take() {
 }
 
 #[test]
+fn a_short_arm_s_shock_holes_start_further_in_and_one_from_the_scale_has_room_for_them() {
+    // At 1/10 the holes run from 55 % of the arm to 85 %, as before.
+    let (_, out) = built("arm", json!({}));
+    assert_eq!(out["shock_holes_mm"], json!([38.5, 49.0, 59.5]));
+    // At 1/20 the scale's 35 mm arm leaves them too close together from 55 %: they start further
+    // in. At 1/28 its 25 mm leaves them too close even from 40 %: the arm is as long as they need.
+    for (n, length) in [(20, 35.0), (28, 28.0)] {
+        let (_, out) = built_at(n, "arm", json!({}));
+        assert_eq!(num(&out["length_mm"]), length, "1/{n}");
+        let holes: Vec<f64> = out["shock_holes_mm"].as_array().unwrap().iter().map(num).collect();
+        assert_eq!(holes.len(), 3, "1/{n}");
+        assert!(holes[0] >= 0.4 * length - 1e-6 && holes[0] < 0.55 * length, "1/{n}: {holes:?}");
+        assert!(holes.windows(2).all(|w| w[1] - w[0] >= 4.5 - 1e-6), "1/{n}: {holes:?}");
+    }
+}
+
+#[test]
 fn a_thick_arm_s_cup_is_no_deeper_than_its_ball_stud_lets_it_swing() {
     // The plate stands round the cup, so a thick one raises the cup's top past the knuckle's ball
     // stud's flange: refused, under the thickness.

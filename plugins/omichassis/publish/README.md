@@ -109,9 +109,10 @@ bearing at each end of each bore (a press fit). The mount's ears hold the pin sn
 ### Shock holes and ball seats
 
 Up to six holes along the arm, from 55 % of its length to clear of its outer end, take the shock's
-lower ball stud or an M3 screw. A ball cup at the outer end is the ball joint's: the same seat fit
-and lip. A **pin clevis** instead has two lugs and a pin across them, for a C-hub's or a hub
-carrier's boss.
+lower ball stud or an M3 screw; where that puts them too close together on a short arm they start
+as far in as 40 %, and an arm's length from the scale is long enough for them. A ball cup at the
+outer end is the ball joint's: the same seat fit and lip. A **pin clevis** instead has two lugs and
+a pin across them, for a C-hub's or a hub carrier's boss.
 
 ### Pivot mounts and the grid
 
