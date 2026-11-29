@@ -1,0 +1,1015 @@
+{
+  "shots": [
+    {
+      "name": "omichassis-landscape",
+      "parts": [
+        {
+          "entry": "steering",
+          "params": {
+            "reference": false
+          }
+        },
+        {
+          "entry": "arm",
+          "params": {
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Lower arm 70:1",
+            "space": "world",
+            "translate": [
+              2.881185,
+              10,
+              17.228
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Arm mount 30:1",
+            "space": "world",
+            "translate": [
+              2.881185,
+              10,
+              17.228
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Hinge pin 3 x 41.6:1",
+            "space": "world",
+            "translate": [
+              2.881185,
+              10,
+              17.228
+            ]
+          }
+        },
+        {
+          "entry": "arm",
+          "params": {
+            "type": "upper",
+            "mount": false,
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Upper arm 55:1",
+            "space": "world",
+            "translate": [
+              -2.881185,
+              25,
+              57.145
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Hinge pin 3 x 33:1",
+            "space": "world",
+            "translate": [
+              -2.881185,
+              25,
+              57.145
+            ]
+          }
+        },
+        {
+          "entry": "arm",
+          "params": {
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Lower arm 70 (2):1",
+            "space": "world",
+            "axis": [
+              0,
+              0,
+              1
+            ],
+            "angle": "180 deg"
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Lower arm 70 (2):1",
+            "space": "world",
+            "translate": [
+              2.881185,
+              -10,
+              17.228
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Arm mount 30 (2):1",
+            "space": "world",
+            "axis": [
+              0,
+              0,
+              1
+            ],
+            "angle": "180 deg"
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Arm mount 30 (2):1",
+            "space": "world",
+            "translate": [
+              2.881185,
+              -10,
+              17.228
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Hinge pin 3 x 41.6 (2):1",
+            "space": "world",
+            "axis": [
+              0,
+              0,
+              1
+            ],
+            "angle": "180 deg"
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Hinge pin 3 x 41.6 (2):1",
+            "space": "world",
+            "translate": [
+              2.881185,
+              -10,
+              17.228
+            ]
+          }
+        },
+        {
+          "entry": "arm",
+          "params": {
+            "type": "upper",
+            "mount": false,
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Upper arm 55 (2):1",
+            "space": "world",
+            "axis": [
+              0,
+              0,
+              1
+            ],
+            "angle": "180 deg"
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Upper arm 55 (2):1",
+            "space": "world",
+            "translate": [
+              -2.881185,
+              -25,
+              57.145
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Hinge pin 3 x 33 (2):1",
+            "space": "world",
+            "axis": [
+              0,
+              0,
+              1
+            ],
+            "angle": "180 deg"
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Hinge pin 3 x 33 (2):1",
+            "space": "world",
+            "translate": [
+              -2.881185,
+              -25,
+              57.145
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Knuckle *": "orange",
+        "Servo saver *": "blue",
+        "Bellcrank*": "blue",
+        "Drag link *": "silver",
+        "Tie rod *": "silver",
+        "Ball stud *": "steel",
+        "Stub axle *": "steel",
+        "Lower arm *": "graphite",
+        "Upper arm *": "graphite",
+        "Arm mount *": "teal",
+        "Hinge pin *": "steel"
+      },
+      "camera": {
+        "yaw": -150,
+        "pitch": 26,
+        "fov": 24,
+        "fill": 0.94
+      }
+    },
+    {
+      "name": "front-corner",
+      "parts": [
+        {
+          "entry": "knuckle",
+          "params": {}
+        },
+        {
+          "entry": "arm",
+          "params": {
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Lower arm 70:1",
+            "space": "world",
+            "translate": [
+              2.881185,
+              -70,
+              17.228
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Arm mount 30:1",
+            "space": "world",
+            "translate": [
+              2.881185,
+              -70,
+              17.228
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Hinge pin 3 x 41.6:1",
+            "space": "world",
+            "translate": [
+              2.881185,
+              -70,
+              17.228
+            ]
+          }
+        },
+        {
+          "entry": "arm",
+          "params": {
+            "type": "upper",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Upper arm 55 (2):1",
+            "space": "world",
+            "translate": [
+              -2.881185,
+              -55,
+              52.588
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Arm mount 30 (2):1",
+            "space": "world",
+            "translate": [
+              -2.881185,
+              -55,
+              52.588
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Hinge pin 3 x 41.6 (2):1",
+            "space": "world",
+            "translate": [
+              -2.881185,
+              -55,
+              52.588
+            ]
+          }
+        },
+        {
+          "command": "solid.cylinder",
+          "params": {
+            "diameter": 85,
+            "height": 32,
+            "base": [
+              0,
+              12,
+              42.5
+            ],
+            "axis": "Y",
+            "operation": "new",
+            "name": "Wheel",
+            "body_name": "Wheel"
+          }
+        }
+      ],
+      "colours": {
+        "Knuckle *": "orange",
+        "Ball stud *": "steel",
+        "Stub axle *": "steel",
+        "Lower arm *": "blue",
+        "Upper arm *": "blue",
+        "Arm mount *": "teal",
+        "Hinge pin *": "steel"
+      },
+      "body_colours": {
+        "Wheel": "graphite"
+      },
+      "camera": {
+        "yaw": 35,
+        "pitch": 22,
+        "fov": 24
+      }
+    },
+    {
+      "name": "steering-bellcrank",
+      "parts": [
+        {
+          "entry": "steering",
+          "params": {}
+        }
+      ],
+      "colours": {
+        "Knuckle *": "orange",
+        "Servo saver *": "blue",
+        "Bellcrank*": "blue",
+        "Drag link *": "silver",
+        "Tie rod *": "silver",
+        "Ball stud *": "steel",
+        "Stub axle *": "steel",
+        "Standard servo *": "graphite"
+      },
+      "camera": {
+        "yaw": -125,
+        "pitch": 40,
+        "fov": 24
+      }
+    },
+    {
+      "name": "steering-rack",
+      "parts": [
+        {
+          "entry": "steering",
+          "params": {
+            "mechanism": "rack"
+          }
+        }
+      ],
+      "colours": {
+        "Knuckle *": "orange",
+        "Servo saver *": "blue",
+        "Steering rack *": "blue",
+        "Rack rail": "teal",
+        "Tie rod *": "silver",
+        "Ball stud *": "steel",
+        "Stub axle *": "steel",
+        "Standard servo *": "graphite"
+      },
+      "camera": {
+        "yaw": -125,
+        "pitch": 40,
+        "fov": 24
+      }
+    },
+    {
+      "name": "steering-motion",
+      "kind": "animation",
+      "parts": [
+        {
+          "entry": "steering",
+          "params": {}
+        }
+      ],
+      "colours": {
+        "Knuckle *": "orange",
+        "Servo saver *": "blue",
+        "Bellcrank*": "blue",
+        "Drag link *": "silver",
+        "Tie rod *": "silver",
+        "Ball stud *": "steel",
+        "Stub axle *": "steel",
+        "Standard servo *": "graphite"
+      },
+      "camera": {
+        "yaw": -90,
+        "pitch": 70,
+        "fov": 24
+      },
+      "drive": {
+        "joint": "Servo saver 25T axis",
+        "from": -24,
+        "to": 24
+      },
+      "width": 960,
+      "height": 720,
+      "frames": 48,
+      "fps": 16
+    },
+    {
+      "name": "ball-joints",
+      "parts": [
+        {
+          "entry": "balljoint",
+          "params": {
+            "kind": "stud",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball stud 6:1",
+            "space": "world",
+            "translate": [
+              -62,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "balljoint",
+          "params": {
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Rod end 6 snap M3 (2):1",
+            "space": "world",
+            "translate": [
+              -30,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball stud 6 (2):1",
+            "space": "world",
+            "translate": [
+              -30,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "balljoint",
+          "params": {
+            "cup": "screwed",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Rod end 6 screwed M3 (3):1",
+            "space": "world",
+            "translate": [
+              12,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Cup ring 6 (3):1",
+            "space": "world",
+            "translate": [
+              12,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball stud 6 (3):1",
+            "space": "world",
+            "translate": [
+              12,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "balljoint",
+          "params": {
+            "kind": "link",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Link 6 x 50 (4):1",
+            "space": "world",
+            "translate": [
+              -55,
+              36,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball stud 6 (4):1",
+            "space": "world",
+            "translate": [
+              -55,
+              36,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball stud 6 (4):2",
+            "space": "world",
+            "translate": [
+              -55,
+              36,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "balljoint",
+          "params": {
+            "kind": "link",
+            "rod": "turnbuckle",
+            "ball": "bought",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Rod end 4.8 snap M3:1",
+            "space": "world",
+            "translate": [
+              12,
+              36,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Rod end 4.8 snap M3:2",
+            "space": "world",
+            "translate": [
+              12,
+              36,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "M3 turnbuckle 39.65 (reference):1",
+            "space": "world",
+            "translate": [
+              12,
+              36,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Pivot ball 4.8 (reference):1",
+            "space": "world",
+            "translate": [
+              12,
+              36,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Pivot ball 4.8 (reference):2",
+            "space": "world",
+            "translate": [
+              12,
+              36,
+              0
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Rod end *": "blue",
+        "Link *": "blue",
+        "Cup ring *": "orange",
+        "Ball stud *": "orange",
+        "Pivot ball *": "steel",
+        "M3 turnbuckle *": "steel"
+      },
+      "camera": {
+        "yaw": -30,
+        "pitch": 42,
+        "fov": 22,
+        "fill": 0.94
+      }
+    },
+    {
+      "name": "arms",
+      "parts": [
+        {
+          "entry": "arm",
+          "params": {
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Lower arm 70:1",
+            "space": "world",
+            "translate": [
+              -60,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Arm mount 30:1",
+            "space": "world",
+            "translate": [
+              -60,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Hinge pin 3 x 41.6:1",
+            "space": "world",
+            "translate": [
+              -60,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "arm",
+          "params": {
+            "type": "upper",
+            "joints": false
+          }
+        },
+        {
+          "entry": "arm",
+          "params": {
+            "outer": "pin",
+            "bushing": "bearing",
+            "pin": "steel",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Lower arm 70 (3):1",
+            "space": "world",
+            "translate": [
+              60,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Arm mount 30 (3):1",
+            "space": "world",
+            "translate": [
+              60,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "arm",
+          "params": {
+            "type": "trailing",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Trailing arm 80:1",
+            "space": "world",
+            "translate": [
+              190,
+              35,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Arm mount 16:1",
+            "space": "world",
+            "translate": [
+              190,
+              35,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Hinge pin 3 x 27.6:1",
+            "space": "world",
+            "translate": [
+              190,
+              35,
+              0
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Lower arm *": "blue",
+        "Upper arm *": "blue",
+        "Trailing arm *": "blue",
+        "Arm mount *": "teal",
+        "Hinge pin *": "orange"
+      },
+      "camera": {
+        "yaw": -30,
+        "pitch": 40,
+        "fov": 22,
+        "fill": 0.94
+      }
+    },
+    {
+      "name": "knuckles",
+      "parts": [
+        {
+          "entry": "knuckle",
+          "params": {
+            "joints": false
+          }
+        },
+        {
+          "entry": "knuckle",
+          "params": {
+            "pivot": "kingpin",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Knuckle left (2):1",
+            "space": "world",
+            "translate": [
+              70,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "C-hub left (2):1",
+            "space": "world",
+            "translate": [
+              70,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Kingpin 3 x 34.8 (2):1",
+            "space": "world",
+            "translate": [
+              70,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Stub axle 5 x 21 (2):1",
+            "space": "world",
+            "translate": [
+              70,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball stud 6 (2):1",
+            "space": "world",
+            "translate": [
+              70,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "knuckle",
+          "params": {
+            "type": "rear",
+            "pivot": "pin",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Hub carrier left (3):1",
+            "space": "world",
+            "translate": [
+              140,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Stub axle 5 x 14.8 (3):1",
+            "space": "world",
+            "translate": [
+              140,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball stud 6 (3):1",
+            "space": "world",
+            "translate": [
+              140,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "knuckle",
+          "params": {
+            "axle": "bearings",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Knuckle left (4):1",
+            "space": "world",
+            "translate": [
+              -70,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball stud 6 (4):1",
+            "space": "world",
+            "translate": [
+              -70,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball stud 6 (4):2",
+            "space": "world",
+            "translate": [
+              -70,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Ball stud 6 (4):3",
+            "space": "world",
+            "translate": [
+              -70,
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Knuckle *": "orange",
+        "Hub carrier *": "orange",
+        "C-hub *": "blue",
+        "Kingpin *": "steel",
+        "Ball stud *": "steel",
+        "Stub axle *": "steel"
+      },
+      "camera": {
+        "yaw": 30,
+        "pitch": 25,
+        "fov": 22,
+        "fill": 0.94
+      }
+    }
+  ]
+}
