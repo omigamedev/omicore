@@ -1,0 +1,23 @@
+{
+  "entry": "bracket",
+  "description": "A shock tower 50 mm tall, three rows of M3 pilots for the shocks' eyes",
+  "params": {
+    "kind": "tower"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Shock tower 3 x 50"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 10627.61
+      }
+    },
+    "tolerance": 0.001
+  }
+}
