@@ -22,7 +22,9 @@
 //! - [`settings`]: the scale and the printer profile every plugin reads from the design.
 //! - [`edit`]: the record every run leaves in the design, and the `edit` entry that reopens a
 //!   part's form and changes the part in place.
-//! - [`command_plugin!`]: the WebAssembly component a command plugin exports.
+//! - [`command_plugin!`]: the WebAssembly component a command plugin exports;
+//!   [`exporter_plugin!`]: an exporter's (File › Export), whose manifest
+//!   [`manifest::exporter`] writes.
 //! - `fake`: a fake SolidCraft host for the plugins' native tests, with the `fake` feature.
 
 pub mod bore;
@@ -54,6 +56,9 @@ pub enum Failure {
     Input(&'static str, String),
     Command(String, String),
     Cancelled,
+    /// The input is valid, but the plugin does not handle it: a design with nothing it can write,
+    /// say. The text says what, in the user's words; SolidCraft shows it with the plugin's name.
+    Unsupported(String),
 }
 
 /// How much a message logged with [`Host::log`] matters: SolidCraft's Messages panel shows each,
@@ -205,6 +210,7 @@ macro_rules! command_plugin {
                         Err(PluginError::CommandFailed(CommandFailure { command, reason }))
                     }
                     Err(Failure::Cancelled) => Err(PluginError::Cancelled),
+                    Err(Failure::Unsupported(reason)) => Err(PluginError::Unsupported(reason)),
                 }
             }
 
@@ -224,6 +230,82 @@ macro_rules! command_plugin {
                     }
                 }
             )?
+
+            export!(Plugin);
+        }
+    };
+}
+
+/// The WebAssembly component of an exporter plugin (`craft:plugin@0.2.0`, world
+/// `exporter-plugin`, capability `formats@0.2`): `export-file(slot, options)` parses the options
+/// the slot's form gave, runs `$export(&mut host, slot, &options)` and hands its bytes to
+/// SolidCraft, which writes them where the user chose. Call it once, at the plugin crate's root:
+///
+/// ```ignore
+/// omicore::exporter_plugin!(crate::export::export);
+/// ```
+///
+/// An exporter reads the design through the read-only commands its manifest lists, on a copy of
+/// the design that is thrown away; it reaches no file and opens no form, so its host's
+/// [`Host::open_form`] fails. Its log lines go to SolidCraft's log only: what the user must read
+/// goes in the file it writes. The plugin crate depends on `serde_json`, and on `wit-bindgen` for
+/// `wasm32`; the WIT files are the workspace's `wit/`, two folders up from the plugin crate.
+#[macro_export]
+macro_rules! exporter_plugin {
+    ($export:path) => {
+        #[cfg(target_arch = "wasm32")]
+        mod component {
+            wit_bindgen::generate!({ world: "exporter-plugin", path: "../../wit" });
+
+            use craft::plugin::types::{CommandFailure, FieldFailure, PluginError};
+            use craft::plugin::{commands, control, log};
+            use serde_json::Value;
+            use $crate::{Failure, Host};
+
+            struct Wasm;
+            impl Host for Wasm {
+                fn run(&mut self, command: &str, args: Value) -> Result<Value, Failure> {
+                    match commands::run(command, &args.to_string()) {
+                        Ok(text) => Ok(serde_json::from_str(&text).unwrap_or(Value::Null)),
+                        Err(e) => Err(Failure::Command(command.to_string(), format!("{e:?}"))),
+                    }
+                }
+                fn progress(&mut self, fraction: f32, message: &str) {
+                    control::progress(fraction, message);
+                }
+                fn cancelled(&mut self) -> bool {
+                    control::cancelled()
+                }
+                fn open_form(&mut self, _entry: &str, _params: &Value) -> Result<(), Failure> {
+                    Err(Failure::Command("forms.open".into(), "an exporter opens no form".into()))
+                }
+                fn log(&mut self, level: $crate::Level, message: &str) {
+                    let level = match level {
+                        $crate::Level::Info => log::Level::Info,
+                        $crate::Level::Warn => log::Level::Warn,
+                        $crate::Level::Error => log::Level::Error,
+                    };
+                    log::log(level, message);
+                }
+            }
+
+            struct Plugin;
+            impl exports::craft::plugin::formats_provider::Guest for Plugin {
+                fn export_file(slot: String, options: String) -> Result<Vec<u8>, PluginError> {
+                    let options: Value = serde_json::from_str(&options)
+                        .map_err(|e| PluginError::InvalidInput(FieldFailure { field: "options".into(), reason: e.to_string() }))?;
+                    match $export(&mut Wasm, &slot, &options) {
+                        Ok(bytes) => Ok(bytes),
+                        Err(Failure::Input(field, reason)) => Err(PluginError::InvalidInput(FieldFailure { field: field.into(), reason })),
+                        Err(Failure::Command(command, reason)) => {
+                            log::log(log::Level::Error, &format!("{command} failed: {reason}"));
+                            Err(PluginError::CommandFailed(CommandFailure { command, reason }))
+                        }
+                        Err(Failure::Cancelled) => Err(PluginError::Cancelled),
+                        Err(Failure::Unsupported(reason)) => Err(PluginError::Unsupported(reason)),
+                    }
+                }
+            }
 
             export!(Plugin);
         }

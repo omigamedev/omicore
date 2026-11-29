@@ -72,7 +72,7 @@ pub fn build(host: &mut dyn Host, entry: &str, values: &Value) -> Result<Value, 
     let declared = find(entry).ok_or_else(|| Failure::Input("entry", "unknown entry".into()))?;
     let p = Params::check(&declared, values)?;
     let ctx = Context::read(host, &p)?;
-    match entry {
+    let mut out = match entry {
         "spur" | "helical" | "herringbone" | "worm-wheel" => cylindrical::build(host, entry, &p, &ctx),
         "internal" | "planetary" => ring::build(host, entry, &p, &ctx),
         "rack" => rack::build(host, &p, &ctx),
@@ -82,12 +82,17 @@ pub fn build(host: &mut dyn Host, entry: &str, values: &Value) -> Result<Value, 
         "pulley" | "sprocket" | "ratchet" | "geneva" => mech::build(host, entry, &p, &ctx),
         "planetary-gearbox" | "gear-train" | "cycloidal-reducer" => gearbox::build(host, entry, &p, &ctx),
         _ => Err(Failure::Input("entry", "unknown entry".into())),
-    }
+    }?;
+    warn(&mut out, ctx.warnings);
+    Ok(out)
 }
 
 /// The commands a run reads before it builds: they change nothing, so a refusal after them still
 /// leaves the design as it was.
 pub const READS: [&str; 2] = ["plugin.preview", "parameters.list"];
+
+/// The printer profile's parameters a printed part's fit is made of ([`Fit::of`]).
+const FIT_PARAMETERS: [&str; 4] = ["print_hole_comp", "print_fit_press", "print_fit_snug", "print_fit_sliding"];
 
 /// What a run knows besides its inputs: whether it is a form's preview, and the printer.
 pub struct Context {
@@ -97,15 +102,31 @@ pub struct Context {
     /// The printer profile, from the design's parameters when the part is printed (the defaults,
     /// unused, otherwise).
     pub printer: Printer,
+    /// What the reply warns of: the profile's parameters that are no use, which the part does not
+    /// read.
+    pub warnings: Vec<String>,
 }
 
 impl Context {
     /// Asks the design whether this run is a preview, and, for a printed part, reads the printer
-    /// profile: one `parameters.list`.
+    /// profile: one `parameters.list`. A parameter too bad to use refuses the run, naming it, only
+    /// when the part's fit is made of it (the hole compensation, the press, snug and sliding fits);
+    /// another keeps its default, which a gear never reads, and the reply warns of it.
     fn read(host: &mut dyn Host, p: &Params) -> Result<Context, Failure> {
         let preview = host.run("plugin.preview", json!({}))?.get("preview").and_then(Value::as_bool).unwrap_or(false);
-        let printer = if Fit::printed(p) { settings::read(host)?.printer } else { Printer::default() };
-        Ok(Context { preview, printer })
+        let (mut printer, mut warnings) = (Printer::default(), Vec::new());
+        if Fit::printed(p) {
+            let (s, bad) = settings::parse(&host.run("parameters.list", json!({"filter": "user"}))?);
+            for (name, why) in bad {
+                if FIT_PARAMETERS.contains(&name) {
+                    let why = format!("the design's {name} {why}, and a printed part's holes take it: OmiPrint's Printer profile repairs it, or Machining or Custom leaves it unread");
+                    return Err(Failure::Input("fit", why));
+                }
+                warnings.push(format!("the design's {name} {why}: the gear does not use it, and OmiPrint's Printer profile repairs it"));
+            }
+            printer = s.printer;
+        }
+        Ok(Context { preview, printer, warnings })
     }
 
     /// The fit the inputs ask for: a printed part's holes take the printer's hole compensation and
@@ -222,21 +243,28 @@ pub(crate) const PRESSURE_ANGLE: &str = "The flanks' slope in degrees: 20 is sta
 /// The help of a gear's face width.
 pub(crate) const FACE_WIDTH: &str = "The gear's width along its axis, in mm; a mate has the same. 6 to 12 × module is usual";
 
-/// Teeth, their size and pressure angle: what every involute gear starts with.
+/// Teeth, their size and pressure angle: what every involute gear starts with. A slanted gear's
+/// (`normal`) are square to its teeth.
 pub(crate) fn tooth_fields(teeth: u32, normal: bool) -> Vec<Field> {
     let mut f = vec![int("teeth", "Teeth", teeth, 6, 150).help(TEETH)];
-    f.extend(module_fields(if normal {
+    let sized = module_fields(if normal {
         num("module", "Normal module (mm)", 2.0, 0.1, 50.0)
             .help("The tooth size in mm, square to the slanted teeth: the pitch diameter is module × teeth / cos(helix angle). Mates have the same. 1.5 to 2 prints best")
     } else {
         num("module", "Module (mm)", 2.0, 0.1, 50.0).help(MODULE)
-    }));
+    });
+    f.extend(sized.into_iter().map(|x| if normal && x.key == "tooth_size" { x.help(NORMAL_TOOTH_SIZE) } else { x }));
     f.push(num("pressure_angle", if normal { "Normal pressure angle (°)" } else { "Pressure angle (°)" }, 20.0, 10.0, 35.0).help(PRESSURE_ANGLE));
     f
 }
 
+/// The help of a slanted gear's Tooth size: its module and its diametral pitch are normal.
+const NORMAL_TOOTH_SIZE: &str = "How the teeth are sized, square to the slanted teeth: by a normal module in mm, or by a normal diametral pitch P (normal module = 25.4 / P), as RC cars' gears are. Across the axis the pitch is P × cos(helix angle) teeth per inch of pitch diameter. Gears in mesh have the same";
+
 /// The tooth sizes besides a module typed in mm, as the Tooth size choice offers them: three
 /// diametral pitches P, teeth per inch of pitch diameter (module = 25.4 / P), and Tamiya's module.
+/// A helical or herringbone gear's are normal, square to its teeth, as its module is: its pitch
+/// across the axis, teeth per inch of its pitch diameter, is P × cos(helix angle).
 pub(crate) const TOOTH_SIZES: [(&str, f64); 4] = [("32p", 25.4 / 32.0), ("48p", 25.4 / 48.0), ("64p", 25.4 / 64.0), ("tamiya", 0.6)];
 
 /// The Tooth size choice's values that give the module themselves.
@@ -244,11 +272,13 @@ const SIZED: [&str; 4] = ["32p", "48p", "64p", "tamiya"];
 
 /// The Tooth size choice, and `module`, which shows while the choice leaves the size to it.
 pub(crate) fn module_fields(module: Field) -> Vec<Field> {
+    // Every form shares the options: a pitch is square to the teeth, which on straight teeth is
+    // across the axis too.
     const SIZES: [Opt; 5] = [
         opt("module", "Module").tip("The module typed below, in mm").image("pictures/tooth-module.png"),
-        opt("32p", "32P (module 0.794)").tip("32 teeth per inch of pitch diameter: coarse RC car gears").image("pictures/tooth-32p.png"),
-        opt("48p", "48P (module 0.529)").tip("48 teeth per inch of pitch diameter: most RC cars' pinions and spurs").image("pictures/tooth-48p.png"),
-        opt("64p", "64P (module 0.397)").tip("64 teeth per inch of pitch diameter: fine RC car gears").image("pictures/tooth-64p.png"),
+        opt("32p", "32P (module 0.794)").tip("32 teeth per inch of pitch diameter, square to the teeth when they slant: coarse RC car gears").image("pictures/tooth-32p.png"),
+        opt("48p", "48P (module 0.529)").tip("48 teeth per inch of pitch diameter, square to the teeth when they slant: most RC cars' pinions and spurs").image("pictures/tooth-48p.png"),
+        opt("64p", "64P (module 0.397)").tip("64 teeth per inch of pitch diameter, square to the teeth when they slant: fine RC car gears").image("pictures/tooth-64p.png"),
         opt("tamiya", "Tamiya module 0.6").tip("The 0.6 module of Tamiya's pinions and spur gears").image("pictures/tooth-tamiya.png"),
     ];
     vec![

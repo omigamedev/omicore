@@ -1,0 +1,53 @@
+{
+  "entry": "shaft",
+  "description": "A square slip shaft, printed on a face, placed turned 45 degrees in its tube's diamond bore",
+  "params": {
+    "kind": "telescoping",
+    "profile": "square",
+    "size": 6,
+    "length": 80
+  },
+  "expect": {
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 6434.561
+      },
+      "bodies": [
+        {
+          "name": "Slip tube hex 12.5 x 38.5",
+          "volume_mm3": 3913.92,
+          "bbox": {
+            "min": [
+              -7.2169,
+              -6.25,
+              0.0
+            ],
+            "max": [
+              7.2169,
+              6.25,
+              38.5
+            ]
+          }
+        },
+        {
+          "name": "Slip shaft square 6 x 70.5",
+          "volume_mm3": 2520.641,
+          "bbox": {
+            "min": [
+              -4.2426,
+              -4.2426,
+              9.5
+            ],
+            "max": [
+              4.2426,
+              4.2426,
+              80.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}
