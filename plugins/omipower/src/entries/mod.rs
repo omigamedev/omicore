@@ -105,6 +105,7 @@ pub(crate) enum Op {
 /// The part being built gets `pieces`, drawn on `plane`, extruded `distance` along the plane's
 /// normal from `from` along it: its body, or joined to it, or cut from it. The sketch is named
 /// `<part> <what> profile` and the feature `<part> <what>`. Nothing for no pieces.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn extrude(run: &mut Run, part: &str, what: &str, plane: Plane, pieces: &[Piece], from: f64, distance: f64, op: Op) -> Result<(), Failure> {
     if pieces.is_empty() {
         return Ok(());

@@ -442,7 +442,7 @@ impl Holder {
 
     /// Whether row `i`'s cells have their + end at `end`.
     fn plus_at(&self, i: usize, end: End) -> bool {
-        let plus_at_b = self.inline || (i / self.parallel as usize) % 2 == 0;
+        let plus_at_b = self.inline || (i / self.parallel as usize).is_multiple_of(2);
         plus_at_b == (end == End::B)
     }
 
@@ -729,10 +729,10 @@ fn flexure(f: &Flex, half: f64, face: f64, y: f64) -> Vec<P> {
     pts.iter().map(|q| [round(face + q[0]), round(y + q[1])]).collect()
 }
 
-/// The contacts of `series` × `parallel` cells. Side by side, the parallel groups alternate, their
-/// + ends at +X first: a bridge joins each pair at +X, the next pair at −X, and the pack's ends
-/// are the first group's − end and the last group's free end. End to end, the rows lie alike: one
-/// contact across them at each end.
+/// The contacts of `series` × `parallel` cells. Side by side, the parallel groups alternate, the
+/// first group's + end at +X: a bridge joins each pair at +X, the next pair at −X, and the pack's
+/// ends are the first group's − end and the last group's free end. End to end, the rows lie alike:
+/// one contact across them at each end.
 fn groups(series: u32, parallel: u32, inline: bool) -> Vec<Group> {
     let p = parallel as usize;
     if inline {
@@ -904,7 +904,7 @@ fn coin(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Result<Val
     let base = base_plate(outside, grid, false, 0.0);
     let what = if parallel > 1 { format!("{series}S{parallel}P CR2032") } else { format!("{series}xCR2032") };
     let stem = format!("Battery holder {what}");
-    let mut run = Run::start(host, &[stem.clone()], "XY")?;
+    let mut run = Run::start(host, std::slice::from_ref(&stem), "XY")?;
     let preview = run.preview()?;
     let (_, name) = run.part(&stem)?;
     let [ox, oy] = outside;

@@ -52,6 +52,7 @@ pub struct Cell {
     pub volts: f64,
 }
 
+#[allow(clippy::too_many_arguments)]
 const fn cylinder(key: &'static str, name: &'static str, diameter: f64, length: f64, length_min: f64, button: Option<(f64, f64)>, chemistry: Chemistry, volts: f64) -> Cell {
     Cell { key, name, form: Form::Cylinder, diameter, length, length_min, depth: 0.0, button, chemistry, volts }
 }

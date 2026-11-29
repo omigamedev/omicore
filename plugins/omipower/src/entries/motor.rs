@@ -273,7 +273,7 @@ fn bracket(host: &mut dyn Host, m: &Motor, printer: &Printer, cut: &FaceCut, t: 
     }
     face.extend(teardrop([cut.relief[1], axis - cut.relief[0]], cut.relief_r, slot_len));
     let length = (0.6 * m.length).max(20.0);
-    let gusset = (0.7 * length).min(0.7 * (face_top - t)).min(15.0).max(4.0);
+    let gusset = (0.7 * length).min(0.7 * (face_top - t)).clamp(4.0, 15.0);
     let (holes, hole) = match grid {
         Some(g) => {
             let hole = g.drawn(printer.hole_comp);

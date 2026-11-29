@@ -233,7 +233,7 @@ fn bracket(run: &mut Run, name: &str, s: &Servo, t: f64, pins: bool, pin: f64, p
     extrude(run, name, "leg", Plane::Across(0.0), &[rect([-half_x, y0], [half_x, y0 + t])], 0.0, leg, Op::Join)?;
     let gusset = (leg - t).min(y1 - y0 - t - 2.0).min(12.0) * 0.8;
     let web = triangle([y0 + t - 0.2, t - 0.2], gusset + 0.2, gusset + 0.2);
-    extrude(run, name, "gusset -X", yz(), &[web.clone()], -half_x, gusset_t, Op::Join)?;
+    extrude(run, name, "gusset -X", yz(), std::slice::from_ref(&web), -half_x, gusset_t, Op::Join)?;
     extrude(run, name, "gusset +X", yz(), &[web], half_x - gusset_t, gusset_t, Op::Join)?;
     if pins {
         extrude(run, name, "pins", Plane::Across(t - 0.01), &s.ear_holes().iter().map(|&c| circle(c, pin / 2.0)).collect::<Vec<_>>(), 0.0, s.ear_thickness + 1.01, Op::Join)?;

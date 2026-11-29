@@ -88,6 +88,7 @@ pub struct Motor {
     pub vents: bool,
 }
 
+#[allow(clippy::too_many_arguments)]
 const fn can(key: &'static str, name: &'static str, diameter: f64, flats: f64, length: f64, face: Face, thread: Thread, boss: (f64, f64), shaft: (f64, f64), depth: Option<f64>, vents: bool) -> Motor {
     Motor { key, name, kind: Kind::Can, diameter, flats, length, face, thread, boss, shaft, offset: 0.0, depth, vents }
 }
@@ -241,7 +242,7 @@ pub fn screws(m: &Motor, grip: f64, length: f64) -> Result<Screws, String> {
 
 /// The longest screw sold no longer than `at_most`.
 pub fn longest(t: Thread, at_most: f64) -> Option<f64> {
-    LENGTHS.iter().copied().filter(|&l| l <= at_most + 1e-9 && l >= t.d).last()
+    LENGTHS.iter().copied().rev().find(|&l| l <= at_most + 1e-9 && l >= t.d)
 }
 
 /// How many pinion teeth a mesh slot `slot` long covers at `module`: the centre distance moves

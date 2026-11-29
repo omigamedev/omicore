@@ -135,7 +135,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let [ox, oy] = outer;
     extrude(&mut run, &name, "body", Plane::Across(0.0), &rounded([-ox / 2.0, -oy / 2.0], [ox / 2.0, oy / 2.0], wall.min(3.0)), 0.0, top, Op::New)?;
     if straps > 0 {
-        extrude(&mut run, &name, "strap flanges", Plane::Across(0.0), &base.outline(), 0.0, floor.min(3.0).max(2.0).min(top), Op::Join)?;
+        extrude(&mut run, &name, "strap flanges", Plane::Across(0.0), &base.outline(), 0.0, floor.clamp(2.0, 3.0).min(top), Op::Join)?;
     }
     let [ix, iy] = inner;
     extrude(&mut run, &name, "pocket", Plane::Across(floor), &[rect([-ix / 2.0, -iy / 2.0], [ix / 2.0, iy / 2.0])], 0.0, top + 1.0 - floor, Op::Cut)?;
