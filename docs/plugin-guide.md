@@ -205,8 +205,25 @@ What a run must do for its parts to edit well, all of which `Run` does already:
   that only adds features to a user's body (holes) is changed in place like a part.
 
 A script edits a part by running its entry with `op`, the record's key, and the inputs it changes:
-they are laid over the recorded ones. SolidCraft drops an input whose controlling field the script
-leaves out, as for any script, so give those too.
+they are laid over the recorded ones.
+
+- SolidCraft drops a call's input whose condition fails as it reads the call, and a script that
+  edits leaves the fields the condition names to the record. So `Edit::written` writes an editable
+  entry's conditions lenient (`schema::lenient`): each part a missing field fails (`Is`, `OneOf`,
+  `On`) is written as its complement, which a missing field passes, joined with its field's own
+  condition, so that the form shows what it showed. The manifest's tests compare each field with
+  `EDIT.written()`, not with the entries as declared.
+- An input that the recorded inputs would leave unread (a module for a gear sized by a pitch) is
+  refused before anything changes, naming the fields to give with it (`schema::held_back`). A
+  form's call gives every field that shows, so only a script's can be refused.
+- An entry with a dialog hook is written as declared: SolidCraft gives each field a script leaves
+  out its default before it reads the conditions, so a script that edits through it gives the
+  fields that control its inputs too (OmiPrint's test pieces: `"mode": "pieces"`).
+- A record keeps its format (`v`). When what an entry makes of its inputs changes, bump
+  `omicore::edit`'s `FORMAT` and spell the older records' inputs out in `.older(...)`, which may
+  say what it kept in the edit's reply: OmiGears keeps 0.50.3's printed fits as a Custom fit.
+- `omicore::fake::passed(&plugin_json(), entry, &params)` gives what SolidCraft hands an entry
+  without a hook for a script's call: test scripted edits through it.
 
 ## Tests
 
