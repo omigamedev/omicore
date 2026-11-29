@@ -1177,7 +1177,8 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
 }
 
 /// What the shock's reply says: its lengths and travel, the spring and its rate, the wheel's
-/// rate and ride frequency, the parts' sizes, the hardware and the notes.
+/// rate, the ride frequency and the corner's sag (warning when the spring is too soft for it),
+/// the parts' sizes, the hardware and the notes.
 fn describe(out: &mut Value, plan: &Plan, ctx: &Ctx) {
     let pr = &ctx.printer;
     let (shock, fitted) = plan.lengths();

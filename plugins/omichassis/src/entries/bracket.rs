@@ -406,10 +406,10 @@ fn l_of(kind: &str, grid: &Grid, holes: &Holes, t: f64, edge: f64, fillet: f64, 
     Ok(L { width, lying, lying_len, standing, upright, upright_d, gusset, standoff: None })
 }
 
-/// A tower's standoffs, for shocks `widest` across (none given: the shock the shock command makes
-/// at the design's scale): long enough that, on an eye of an M3 screw and its washer, the shock
-/// clears the plate by [`SHOCK_CLEARANCE`]; their bore the screw's clearance hole. None for shocks
-/// thin enough to clear it on their eye alone.
+/// A tower's standoffs, for shocks as wide as the form's `shock_diameter` (0: the shock the shock
+/// command makes at the design's scale): long enough that, on an eye of an M3 screw and its
+/// washer, the shock clears the plate by [`SHOCK_CLEARANCE`]; their bore the screw's clearance
+/// hole. None for shocks thin enough to clear it on their eye alone.
 fn standoff_of(p: &Params, ctx: &Ctx) -> Result<Option<Standoff>, Failure> {
     let clears = if p.num("shock_diameter") > 0.0 {
         p.num("shock_diameter")

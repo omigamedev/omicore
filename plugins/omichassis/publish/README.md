@@ -215,13 +215,13 @@ modulus (PETG 650 N/mm², PLA 1100, ASA 700, nylon 460, TPU 95A 9), J = 0.1406·
 diamond's square of side a = wire / √2, D the mean diameter and n the active coils. The moduli are
 typical of parts printed solid: print the spring at 100 % infill, load it and correct the
 material if it differs. Unless you give them, the **coils** and the **wire** are sized for the
-**corner mass** (400 g at 1/10, with the scale's cube) through the installation ratio: the most
-coils, 6 at most, that carry it a third of the way into the stroke with a wire thick enough yet
-keeping half a millimetre (or a tenth of the wire) between every coil at full stroke, and the
-thinnest wire that does: 4 coils of 5.7 mm at 1/10, 0.54 N/mm. Where no spring that fits can, it
-is the stiffest that fits, and the reply warns if that is too soft. Without a ratio there is
-no corner to carry: 6 coils of a 4 mm wire at 1/10. **Print it** on its own, or **in place**
-round the body in the same print, the print-in-place gap between them.
+**corner mass** (400 g at 1/10, with the scale's cube) through the installation ratio, to carry it
+a third of the way into the stroke: as many coils as can, 6 at most, on a wire that keeps half a
+millimetre (or a tenth of the wire) between every coil at full stroke, and the thinnest wire that
+does it: 4 coils of 5.7 mm at 1/10, 0.54 N/mm. Where no spring that fits can, it is the stiffest
+that fits, and the reply warns if that is too soft. Without a ratio there is no corner to carry:
+6 coils of a 4 mm wire at 1/10. **Print it** on its own, or **in place** round the body in the
+same print, the print-in-place gap between them.
 
 A **bought spring** is given by its wire, outside diameter, free length and **rate** (from its
 maker: 1 lb/in is 0.175 N/mm); its inside must clear the body's thread. The **preload** (10 % of
