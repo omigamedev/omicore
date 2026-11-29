@@ -27,9 +27,6 @@ pub enum KerfIn {
     Layer,
 }
 
-/// The kerf R3.4 starts from on a diode laser, mm, when the design names no `laser_kerf`.
-pub const DEFAULT_KERF: f64 = 0.10;
-
 /// A LightBurn layer: C00 to C29, or the tool layers T1 and T2, which are never cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Layer(pub u32);
@@ -146,12 +143,13 @@ impl Profile {
         }
     }
 
-    /// The kerf offset LightBurn's cut layer takes, mm: half the kerf when the layer makes it up,
-    /// else none (the outlines already follow the laser's path).
+    /// The kerf offset LightBurn's cut layer takes, mm: half the design's kerf when the layer makes
+    /// it up, else none (the outlines already follow the laser's path). A design that has the
+    /// layer make it up but gives no kerf it can use gets none either, and a warning ([`parse`]).
     pub fn layer_kerf(&self) -> f64 {
-        match self.kerf_in {
-            KerfIn::Geometry => 0.0,
-            KerfIn::Layer => self.kerf.unwrap_or(DEFAULT_KERF) / 2.0,
+        match (self.kerf_in, self.kerf) {
+            (KerfIn::Layer, Some(kerf)) => kerf / 2.0,
+            _ => 0.0,
         }
     }
 
@@ -173,12 +171,12 @@ impl Profile {
         if let Some(s) = self.sheet {
             words.push(format!("{} mm sheet", plain(s)));
         }
-        let kerf = self.kerf.unwrap_or(DEFAULT_KERF);
-        let kerf = match self.kerf_in {
-            KerfIn::Geometry => format!("kerf {} mm made up in the geometry", plain(kerf)),
-            KerfIn::Layer => format!("kerf {} mm made up by the cut layer's kerf offset of {} mm", plain(kerf), plain(kerf / 2.0)),
-        };
-        words.push(kerf);
+        words.push(match (self.kerf_in, self.kerf) {
+            (KerfIn::Geometry, Some(kerf)) => format!("kerf {} mm made up in the geometry", plain(kerf)),
+            (KerfIn::Geometry, None) => "the kerf made up in the geometry".into(),
+            (KerfIn::Layer, Some(kerf)) => format!("kerf {} mm made up by the cut layer's kerf offset of {} mm", plain(kerf), plain(kerf / 2.0)),
+            (KerfIn::Layer, None) => "the kerf to be made up on the cut layer, but none given: no kerf offset".into(),
+        });
         words.join(", ")
     }
 }
@@ -249,6 +247,13 @@ pub fn parse(reply: &Value) -> (Profile, Vec<String>) {
             "layer" => prof.kerf_in = KerfIn::Layer,
             t => warnings.push(format!("The design's laser_kerf_in is `{t}`; it must be geometry or layer, so the kerf is taken as made up in the geometry")),
         }
+    }
+    // A kerf the layer is to make up, but none to make up: no offset rather than one the design
+    // never gave.
+    if prof.kerf_in == KerfIn::Layer && prof.kerf.is_none() {
+        warnings.push(
+            "The design makes up the kerf on the cut layer (laser_kerf_in is layer), but gives no laser_kerf it can use, so the cut layer has no kerf offset: set laser_kerf, or the kerf offset in LightBurn".into(),
+        );
     }
     for (i, name) in ["laser_layer_cut", "laser_layer_score", "laser_layer_engrave", "laser_layer_note"].iter().enumerate() {
         // Cutting, scoring and engraving need a layer LightBurn outputs: its tool layers it never does.
@@ -349,6 +354,23 @@ mod tests {
         assert_eq!(warnings.len(), 5, "{warnings:?}");
         assert!(warnings.iter().any(|w| w.contains("laser_cut_power is 150")));
         assert!(warnings.iter().any(|w| w.contains("score and engrave on one LightBurn layer, C01")));
+    }
+
+    #[test]
+    fn the_layers_kerf_offset_is_half_the_designs_kerf_or_none() {
+        // A kerf out of its range is left out: the layer then makes up none, as the warning says.
+        let (p, warnings) = parse(&reply(&[("laser_kerf_in", json!("layer")), ("laser_kerf", json!(0))]));
+        assert_eq!((p.kerf, p.kerf_in, p.layer_kerf()), (None, KerfIn::Layer, 0.0));
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(warnings[0].contains("laser_kerf is 0; it must be from 0.01 to 1, so it was left out"), "{warnings:?}");
+        assert!(warnings[1].contains("gives no laser_kerf it can use, so the cut layer has no kerf offset"), "{warnings:?}");
+        assert_eq!(p.describe(), "the kerf to be made up on the cut layer, but none given: no kerf offset");
+        // A design without laser_kerf is told the same.
+        let (p, warnings) = parse(&reply(&[("laser_kerf_in", json!("layer")), ("laser_watts", json!(10))]));
+        assert_eq!((p.layer_kerf(), warnings.len()), (0.0, 1), "{warnings:?}");
+        // In the geometry the layer makes up none, and there is nothing to say.
+        let (p, warnings) = parse(&reply(&[("laser_kerf_in", json!("geometry"))]));
+        assert_eq!((p.layer_kerf(), warnings.len(), p.describe()), (0.0, 0, "the kerf made up in the geometry".to_string()));
     }
 
     #[test]

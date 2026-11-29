@@ -105,7 +105,9 @@ engraved region (the middle of an **O**) stays unburnt.
 - `geometry` (OmiLaser's default): the contours already follow the laser's path, outlines out and
   holes in by half the kerf, so every cut layer's kerf offset is 0;
 - `layer`: the contours are as drawn, and the cut layer takes LightBurn's kerf offset of half
-  `laser_kerf`; cut lines and sketches cut `as drawn` go on a cut layer of their own with none.
+  `laser_kerf`; cut lines and sketches cut `as drawn` go on a cut layer of their own with none. A
+  design with no `laser_kerf` the exporter can use (none, or one out of its range, 0.01 to 1 mm)
+  gets no kerf offset at all, and a warning.
 
 A sketch with settings of its own takes the next free layer, C03 onwards; when LightBurn's 30 run
 out, the rest go on their role's layer, with a warning.
