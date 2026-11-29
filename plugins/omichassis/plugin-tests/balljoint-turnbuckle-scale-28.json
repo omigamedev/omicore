@@ -1,0 +1,110 @@
+{
+  "entry": "balljoint",
+  "description": "Two rod ends on a turnbuckle for bought balls in a 1/28 design: 27 mm ball to ball, as long as their ends need, where the scale's is 18",
+  "params": {
+    "kind": "link",
+    "rod": "turnbuckle",
+    "ball": "bought",
+    "bought_ball": "auto"
+  },
+  "design": "scale-28.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "length_mm": 27.0,
+        "print_faces": [
+          "Rod end 4.8 snap M3"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 5,
+      "total": {
+        "volume_mm3": 1445.361
+      },
+      "bodies": [
+        {
+          "name": "Rod end 4.8 snap M3",
+          "volume_mm3": 524.2162,
+          "bbox": {
+            "min": [
+              -4.175,
+              -4.175,
+              0.0
+            ],
+            "max": [
+              12.4092,
+              4.175,
+              6.7856
+            ]
+          }
+        },
+        {
+          "name": "Rod end 4.8 snap M3 (Rod end 4.8 snap M3:2)",
+          "volume_mm3": 524.2162,
+          "bbox": {
+            "min": [
+              14.5908,
+              -4.175,
+              0.0
+            ],
+            "max": [
+              31.175,
+              4.175,
+              6.7856
+            ]
+          }
+        },
+        {
+          "name": "M3 turnbuckle 16.18 (reference)",
+          "volume_mm3": 114.3817,
+          "bbox": {
+            "min": [
+              5.4092,
+              -1.5,
+              2.275
+            ],
+            "max": [
+              21.5908,
+              1.5,
+              5.275
+            ]
+          }
+        },
+        {
+          "name": "Pivot ball 4.8 (reference)",
+          "volume_mm3": 141.2735,
+          "bbox": {
+            "min": [
+              -2.75,
+              -2.75,
+              1.375
+            ],
+            "max": [
+              2.75,
+              2.75,
+              14.175
+            ]
+          }
+        },
+        {
+          "name": "Pivot ball 4.8 (reference) (Pivot ball 4.8 (reference):2)",
+          "volume_mm3": 141.2735,
+          "bbox": {
+            "min": [
+              24.25,
+              -2.75,
+              1.375
+            ],
+            "max": [
+              29.75,
+              2.75,
+              14.175
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,1183 @@
+//! The axle: a live beam with the differential inside and its half-shafts in the tubes, a portal
+//! beam whose ends drop the wheels on a gear pair, a dead beam whose stubs carry free-turning
+//! hubs, or a driven stub axle for an independent corner. The plan, section 6.2, `axle`; the
+//! visual plan's `p-axle` card.
+//!
+//! The beam's housing splits on the plane through the axle and the pinion, in an upper and a lower
+//! half that each print on that face: their domes rise from the bed, and every hollow inside (the
+//! differential's chamber, the bearings' seats, the half-shafts' bore, the pinion's) is drawn with
+//! a pointed roof, 45° each side, as a teardrop's, so nothing bridges. Four M3 screws join the
+//! halves through bosses beside the tubes, so the housing opens to service the differential. The
+//! differential is the differential command's, its bevel ring at the side; its pinion runs on a
+//! shaft in two bearings back to back in the neck. The half-shafts are D shafts lying on their
+//! flat, on the wheel hex's axle (5 mm on a 12 mm hex): OmiWheels' pinned hex goes on their ends,
+//! its pin through their cross hole and a screw and washer in their end; at the wheel end they run
+//! in two bearings, the largest the table has for their bore, as OmiChassis' knuckle takes them.
+//! Link mounts stand on the halves: lugs for 3- and 4-link suspensions and a panhard bar.
+//!
+//! A portal's half-shaft ends in a gear box at each end: the box (its floor outboard, the wheel's
+//! stub through it) and its cover (inboard), screwed together, each shaft in a bearing in each.
+//! The cover's spigot, pointed above and below as the housing's hollows are, sits in the
+//! housing's end, so the box cannot turn about the axle.
+//!
+//! The axle's frame: the axle along Z, the pinion forward along +X, down along +Y; on the XZ plane
+//! (its default) the axle runs along the design's Y, its pinion forward along X, up along Z.
+
+use super::differential::{self, bearing_for, largest_bearing_for, spin_for, Diff, Layout, Outdrive};
+use omicore::hardware::BEARINGS;
+use super::gears::Spur;
+use super::{circle, extrude, readme, round, short, warn, Ctx, Held, Op};
+use crate::drive;
+use crate::{Failure, Host};
+use omicore::bore::print_backlash;
+use omicore::hardware::{self, Bearing, Clearance, Size};
+use omicore::kit::{teardrop, Tip};
+use omicore::model::{Place, Run};
+use omicore::outline::{moved, Move, Piece, P};
+use omicore::schema::{choice, flag, int, num, opt, Entry, Opt, Params, When};
+use omicore::shaft::{Profile, Section};
+use omicore::sketch::{Plane, Sketch};
+use omicore::wheel::{Hex, HEXES};
+use serde_json::{json, Value};
+use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, SQRT_2};
+
+const KINDS: [Opt; 4] = [
+    opt("beam", "Live beam").tip("The differential inside, half-shafts out to the wheels").image("pictures/axle-beam.png"),
+    opt("portal", "Portal beam").tip("Ends that drop the wheels on gears: more clearance, more reduction").image("pictures/axle-portal.png"),
+    opt("dead", "Dead beam").tip("Stubs at its ends for free-turning hubs: an undriven axle").image("pictures/axle-dead.png"),
+    opt("stub", "Stub axle").tip("A driven stub in a knuckle's bearings, a dogbone cup inboard").image("pictures/axle-stub.png"),
+];
+
+const LINKS: [Opt; 4] = [
+    opt("none", "None").tip("No mounts").image("pictures/links-none.png"),
+    opt("3link", "3-link").tip("Two lower lugs and one upper").image("pictures/links-3link.png"),
+    opt("4link", "4-link").tip("Two lower lugs and an upper fin, a link screwed into each end").image("pictures/links-4link.png"),
+    opt("panhard", "Panhard").tip("Two lower lugs and a panhard bar's").image("pictures/links-panhard.png"),
+];
+
+/// The planes the other commands' parts lie on, whose choices the axle shares.
+const PLANES: [Opt; 3] = [opt("XY", "XY (axis along Z)"), opt("XZ", "XZ (axis along Y)"), opt("YZ", "YZ (axis along X)")];
+
+const HEX: [Opt; 6] = [
+    opt("auto", "From the scale").tip("The hex nearest 12 mm at 1/10"),
+    opt("7", "7 mm (Ø4 axle)").tip("1/24"),
+    opt("12", "12 mm (Ø5 axle)").tip("1/10"),
+    opt("14", "14 mm (Ø5 axle)").tip("1/10 monster trucks"),
+    opt("17", "17 mm (Ø8 axle)").tip("1/8"),
+    opt("24", "24 mm (Ø12 axle)").tip("1/5 and large monster trucks"),
+];
+
+pub fn entry() -> Entry {
+    let beam = || When::NoneOf("kind", &["stub"]);
+    let live = || When::NoneOf("kind", &["dead", "stub"]);
+    let portal = || When::Is("kind", "portal");
+    let mut f = vec![
+        choice("kind", "Axle", "beam", &KINDS).help("A live, portal or dead beam, or a driven stub for a knuckle").link(readme::AXLES).section("Axle"),
+        num("track", "Track (mm, 0 = from the scale)", 0.0, 0.0, 400.0).help("Hex face to hex face, in mm. 0: 190 at 1/10, scaled").when(beam()),
+        num("tube", "Tube Ø (mm, 0 = from the scale)", 0.0, 0.0, 40.0).help("The tubes' outside, in mm. 0: 16 at 1/10, scaled").when(beam()),
+        choice("hex", "Wheel hex", "auto", &HEX).help("OmiWheels' hex on the ends: the shafts follow it, 5 mm on a 12 mm hex").link(readme::AXLES),
+        choice("links", "Link mounts", "4link", &LINKS).help("What the suspension's links mount to, on M3").when(beam()),
+        num("knuckle", "Knuckle (mm, 0 = its bearings')", 0.0, 0.0, 40.0).help("OmiChassis' knuckle's thickness, in mm, that the stub runs through. 0: its two bearings and 2.4").when(When::Is("kind", "stub")),
+        int("portal_in", "Portal gear on the half-shaft", 12, 8, 40).help("The half-shaft's gear: 12 to 24 makes 2:1").link(readme::PORTALS).when(portal()).section("Portal"),
+        int("portal_out", "Portal gear on the wheel", 24, 8, 60).help("The wheel's gear, m (z₁ + z₂) / 2 below").when(portal()),
+        num("portal_module", "Portal module (mm, 0 = from the scale)", 0.0, 0.0, 3.0).help("In mm. 0: 1 at 1/10, scaled").when(portal()),
+    ];
+    f.extend(differential::ring_fields(Some(live())));
+    f.extend(differential::inside_fields(Some(live())).into_iter().enumerate().map(|(i, x)| if i == 0 { x.section("Differential") } else { x }));
+    f.extend([
+        flag("bushings", "Printed bushings", false).help("Printed bushings instead of ball bearings: for slow axles").link(readme::AXLES).section("Build").when(beam()),
+        flag("steel_shafts", "Steel shafts", false).help("Bought steel D shafts instead of printed ones"),
+        choice("plane", "Plane", "XZ", &PLANES).help("XZ runs the axle along Y, its pinion along X, up along Z").section("Placement"),
+        flag("joints", "Joints: the wheels turn", true).help("Drive the pinion and the wheels turn; drive side gear A on its case to differentiate"),
+    ]);
+    super::entry("axle", "Axle", "Axle", f)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Beam,
+    Portal,
+    Dead,
+    Stub,
+}
+
+/// A lug the links bolt to: where its middle is along the axle, which way it points (+1 down, −1
+/// up), and whether its bolt runs fore and aft (a panhard bar's) or across.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lug {
+    pub z: f64,
+    pub dir: f64,
+    pub fore_aft: bool,
+    /// From the axle's axis to the lug's root: the tube's radius, or the pumpkin's peak.
+    pub root: f64,
+    /// Along the axle: a plate's thickness, or a fin's length, whose ends the 4-link's upper links
+    /// screw into.
+    pub length: f64,
+    /// A fin's hole is for M3 screws to cut their thread in, a plate's for a bolt through.
+    pub threaded: bool,
+}
+
+/// A portal's gear drop, the +Z end's (the −Z end's is turned half round about the vertical).
+#[derive(Clone, Debug)]
+pub struct Portal {
+    pub upper: Spur,
+    pub lower: Spur,
+    /// How far below the half-shaft (along +Y) the wheel's axis is.
+    pub drop: f64,
+    /// The outline of the box and its cover: its radii round the half-shaft's axis and the wheel's,
+    /// and the box's wall.
+    pub r_up: f64,
+    pub r_down: f64,
+    pub wall: f64,
+    /// Along the axle: the box's floor (outboard), the gears' chamber, the cover's plate (inboard).
+    pub floor: f64,
+    pub depth: f64,
+    pub cover: f64,
+    /// The cover's face to the chamber; the housing ends a cover's thickness inboard of it.
+    pub z_c: f64,
+    /// The cover's spigot in the housing's end: its radius (pointed above and below) and length,
+    /// and the socket's radius.
+    pub spigot_r: f64,
+    pub spigot_l: f64,
+    pub socket_r: f64,
+    pub bearing: Bearing,
+    /// The bearings' seats, and the lips they stop at.
+    pub seat: f64,
+    pub lip: f64,
+    /// The M2 screws that join the box and its cover, round the wheel's axis: where, the box's
+    /// pilot and the cover's clearance.
+    pub screws: Vec<P>,
+    pub pilot: f64,
+    pub clear: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Neck {
+    pub chamber_r: f64,
+    pub chamber_end: f64,
+    /// The pocket its two bearings sit in back to back.
+    pub pocket: (f64, f64),
+    pub end: f64,
+    pub r: f64,
+    pub shaft: Section,
+    pub shaft_from: f64,
+    pub shaft_to: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Plan {
+    pub kind: Kind,
+    pub hex: Hex,
+    pub track: f64,
+    pub tube: f64,
+    pub shaft: Section,
+    pub steel: bool,
+    pub bushings: bool,
+    pub diff: Option<Diff>,
+    /// Where the hex's inner face is, less half a millimetre: the housing's end, or a portal box's
+    /// floor's outer face.
+    pub end: f64,
+    /// The housing's ends along the axle, and its end housings' radius and length.
+    pub house: f64,
+    pub end_r: f64,
+    pub end_l: f64,
+    pub wheel_bearing: Bearing,
+    pub diff_bearing: Bearing,
+    /// The half-shafts' bore through the housing, before its roof.
+    pub bore: f64,
+    /// The differential's chamber along the axle, its radius, and the pumpkin's outside.
+    pub chamber: (f64, f64),
+    pub chamber_r: f64,
+    pub pumpkin: (f64, f64),
+    pub pumpkin_r: f64,
+    /// Where the pinion's axis crosses the axle.
+    pub z_apex: f64,
+    pub pinion_bearing: Option<Bearing>,
+    pub neck: Option<Neck>,
+    pub lugs: Vec<Lug>,
+    /// The bosses beside the tubes the M3 screws join the halves through: where, their radius, the
+    /// upper half's clearance, the lower's pilot, and the screws' length.
+    pub bosses: Vec<P>,
+    pub boss_r: f64,
+    pub boss_clear: f64,
+    pub boss_pilot: f64,
+    pub screw: f64,
+    /// The half-shafts (or the dead axle's stubs): from `inner` out to `outer` along the axle.
+    pub inner: f64,
+    pub outer: f64,
+    /// A stub axle's knuckle's thickness, and the Coupling command's dogbone cup on its inner end.
+    pub knuckle: f64,
+    pub cup: Option<(super::coupling::Plan, super::coupling::Bone)>,
+    pub portal: Option<Portal>,
+    pub warnings: Vec<String>,
+}
+
+/// The hex the form asks for.
+fn hex_of(p: &Params, ctx: &Ctx) -> Hex {
+    match p.choice("hex") {
+        "auto" => Hex::for_scale(ctx.scale),
+        s => Hex::find(s.parse().unwrap_or(12.0)).unwrap_or(HEXES[1]),
+    }
+}
+
+/// A teardrop's half on one side of the split, pointing away from it: `up` +Y, else −Y. A
+/// pointed roof at 45° each side, as the halves print on the split face.
+fn half_tear(r: f64, up: bool) -> Vec<Piece> {
+    let c = r * FRAC_1_SQRT_2;
+    let pieces = vec![
+        Piece::Arc { c: [0.0, 0.0], a: [round(r), 0.0], b: [round(c), round(c)] },
+        Piece::Line(vec![[round(c), round(c)], [0.0, round(SQRT_2 * r)], [round(-c), round(c)]]),
+        Piece::Arc { c: [0.0, 0.0], a: [round(-c), round(c)], b: [round(-r), 0.0] },
+        Piece::Line(vec![[round(-r), 0.0], [round(r), 0.0]]),
+    ];
+    if up {
+        pieces
+    } else {
+        pieces.iter().map(Piece::mirrored).collect()
+    }
+}
+
+/// A teardrop's half as [`half_tear`], its point cut flat at `cap` from the split where it would
+/// reach further: a short bridge, where a round housing leaves no room for the whole point.
+fn half_tear_capped(r: f64, cap: f64, up: bool) -> Vec<Piece> {
+    let apex = SQRT_2 * r;
+    let c = r * FRAC_1_SQRT_2;
+    if cap >= apex - 1e-9 || cap <= c {
+        return half_tear(r, up);
+    }
+    let x = round(apex - cap);
+    let pieces = vec![
+        Piece::Arc { c: [0.0, 0.0], a: [round(r), 0.0], b: [round(c), round(c)] },
+        Piece::Line(vec![[round(c), round(c)], [x, round(cap)], [-x, round(cap)], [round(-c), round(c)]]),
+        Piece::Arc { c: [0.0, 0.0], a: [round(-c), round(c)], b: [round(-r), 0.0] },
+        Piece::Line(vec![[round(-r), 0.0], [round(r), 0.0]]),
+    ];
+    if up {
+        pieces
+    } else {
+        pieces.iter().map(Piece::mirrored).collect()
+    }
+}
+
+/// Both halves' teardrops together: a circle pointed at 45° above and below, the shape a portal
+/// cover's spigot has to sit in the housing's end without turning.
+fn lemon(r: f64) -> Vec<Piece> {
+    let c = round(r * FRAC_1_SQRT_2);
+    let apex = round(SQRT_2 * r);
+    vec![
+        Piece::Arc { c: [0.0, 0.0], a: [c, -c], b: [c, c] },
+        Piece::Line(vec![[c, c], [0.0, apex], [-c, c]]),
+        Piece::Arc { c: [0.0, 0.0], a: [-c, c], b: [-c, -c] },
+        Piece::Line(vec![[-c, -c], [0.0, -apex], [c, -c]]),
+    ]
+}
+
+/// The turn of the wheel's gear (`z2` teeth), its axis along +Y from the half-shaft's (`z1`), at
+/// which its teeth go between the half-shaft gear's, that gear turned by `upper`: where one has a
+/// tooth's middle at their contact the other has a gap's. Both turns are of a tooth's middle,
+/// about +Z from +X.
+pub fn mesh_turn(z1: u32, z2: u32, upper: f64) -> f64 {
+    let (z1, z2) = (f64::from(z1), f64::from(z2));
+    let pitch = 2.0 * PI / z2;
+    (pitch * (z1 / 4.0 - upper * z1 / (2.0 * PI) - 0.5 - z2 / 4.0)).rem_euclid(pitch)
+}
+
+/// The longest standard screw no longer than `most`, and at least `need` when one is.
+fn screw_between(need: f64, most: f64) -> f64 {
+    let l = super::screw_length(need);
+    if l <= most + 1e-9 {
+        l
+    } else {
+        super::SCREW_LENGTHS.into_iter().filter(|x| *x <= most + 1e-9).fold(super::SCREW_LENGTHS[0], f64::max)
+    }
+}
+
+/// The axle the form asks for. A track from the scale grows, a scale's step at a time, until the
+/// differential and the ends fit; one typed is refused when they do not.
+pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
+    if p.num("track") > 0.0 {
+        return plan_on(p, ctx, p.num("track"));
+    }
+    let mut track = ctx.scale.size(190.0, 40.0, 1.0);
+    loop {
+        match plan_on(p, ctx, track) {
+            Err(Failure::Input("track", _)) if track < 400.0 => track = round(track + ctx.scale.size(10.0, 4.0, 1.0)),
+            other => return other,
+        }
+    }
+}
+
+/// The axle on a track of `track` mm.
+fn plan_on(p: &Params, ctx: &Ctx, track: f64) -> Result<Plan, Failure> {
+    let pr = &ctx.printer;
+    let mut warnings = Vec::new();
+    let kind = match p.choice("kind") {
+        "portal" => Kind::Portal,
+        "dead" => Kind::Dead,
+        "stub" => Kind::Stub,
+        _ => Kind::Beam,
+    };
+    let hex = hex_of(p, ctx);
+    let s = hex.axle;
+    let shaft = Section::new(Profile::D, s, 0.0);
+    // A stub axle's bearings are OmiChassis' knuckle's, the largest for the axle; a beam's own, at
+    // its ends, are the ones nearest 2.2 times the axle across (MR115 on 5 mm, 684 on 4).
+    let wheel_bearing = if kind == Kind::Stub {
+        largest_bearing_for(s)
+    } else {
+        BEARINGS.iter().filter(|b| (b.bore - s).abs() < 1e-9).min_by(|a, b| (a.outer - 2.2 * s).abs().total_cmp(&(b.outer - 2.2 * s).abs())).copied()
+    }
+    .ok_or_else(|| Failure::Input("hex", format!("finds no bearing for its {s} mm axle in the table")))?;
+    let diff_bearing = bearing_for(s).unwrap_or(wheel_bearing);
+    let steel = p.flag("steel_shafts");
+    let bushings = p.flag("bushings") && kind != Kind::Stub;
+    let bore = round((s + pr.fit_loose + pr.hole_comp) / 2.0 + 0.5);
+    // A tube from the scale is at least the bore and a 2 mm wall; one typed is checked below.
+    let given_tube = p.num("tube");
+    let tube = round(if given_tube > 0.0 { given_tube / 2.0 } else { (ctx.scale.size(16.0, 8.0, 0.5) / 2.0).max(bore + 2.0) });
+    if kind != Kind::Stub && tube < bore + 2.0 {
+        return Err(Failure::Input("tube", format!("is {} mm: the half-shafts' {} mm bore needs a tube of {} at least", short(2.0 * tube), short(2.0 * bore), short(2.0 * (bore + 2.0)))));
+    }
+    // The wheel end: the hex's outer face at half the track; the housing (or the portal box's
+    // floor) ends half a millimetre inside its inner face.
+    let end = round(track / 2.0 - hex.thickness - 0.5);
+    let b_w = wheel_bearing.width_shielded;
+    let wall = 2.4f64.max(5.0 * pr.line);
+    let knuckle = if p.num("knuckle") > 0.0 { p.num("knuckle") } else { round(2.0 * b_w + 2.4) };
+    let m3_clear = hardware::compensated(Size::M3.clearance(Clearance::Medium), pr.hole_comp);
+    let m3_pilot = hardware::machine_screw_cad_hole(Size::M3, hardware::ENGAGEMENT, pr.hole_comp).unwrap_or(2.6);
+    let mut plan = Plan {
+        kind,
+        hex,
+        track,
+        tube,
+        shaft,
+        steel,
+        bushings,
+        diff: None,
+        end,
+        house: end,
+        end_r: round((SQRT_2 * ctx.press(if kind == Kind::Dead { s } else { wheel_bearing.outer }) / 2.0 + wall).max(tube)),
+        end_l: ctx.layers(2.0 * b_w + 1.2),
+        wheel_bearing,
+        diff_bearing,
+        bore,
+        chamber: (0.0, 0.0),
+        chamber_r: 0.0,
+        pumpkin: (0.0, 0.0),
+        pumpkin_r: 0.0,
+        z_apex: 0.0,
+        pinion_bearing: None,
+        neck: None,
+        lugs: Vec::new(),
+        bosses: Vec::new(),
+        boss_r: round(m3_clear / 2.0 + 2.0),
+        boss_clear: round(m3_clear),
+        boss_pilot: round(m3_pilot),
+        screw: 0.0,
+        inner: 0.0,
+        outer: round(track / 2.0 - 0.3),
+        knuckle,
+        cup: None,
+        portal: None,
+        warnings: Vec::new(),
+    };
+    if pr.material.as_str() == "PLA" {
+        warnings.push("an axle carries the car's weight and its gears heat as they work: PETG, nylon or PC, not PLA".into());
+    }
+    if kind == Kind::Stub {
+        let entry = super::coupling::entry();
+        let values = json!({"kind": "dogbone", "bore_a": s, "bore_a_shape": "d", "bore_b": s, "bore_b_shape": "d", "fix": "set_screw"});
+        let cp = Params::check(&entry, &values)?;
+        let cup = super::coupling::plan(&cp, ctx)?;
+        let bone = cup.bone.ok_or_else(|| Failure::Input("hex", "makes no dogbone cup".into()))?;
+        warnings.extend(cup.warnings.iter().cloned());
+        plan.cup = Some((cup, bone));
+        plan.warnings = warnings;
+        return Ok(plan);
+    }
+    // A portal's box and cover at each end: the box's floor half a millimetre inside the hex, the
+    // gears' chamber, the cover, then the housing's end with the cover's spigot in it.
+    if kind == Kind::Portal {
+        let (z1, z2) = (p.int("portal_in"), p.int("portal_out"));
+        let m = differential::module_of(p.num("portal_module"), ctx, 1.0);
+        let face = ctx.layers(6.0 * m);
+        let key = shaft.bore(pr.fit_snug + pr.hole_comp);
+        let upper = Spur::new(format!("Axle portal gear z{z1} m{}", short(m)), z1, m, 20.0, print_backlash(m), face, key);
+        let lower = Spur::new(format!("Axle portal gear z{z2} m{}", short(m)), z2, m, 20.0, print_backlash(m), face, key);
+        // Each gear drawable, and a wall of 0.9 mm between its D bore and its roots.
+        for (gear, field, z) in [(&upper, "portal_in", z1), (&lower, "portal_out", z2)] {
+            gear.check(field, field, 0.0)?;
+            if key.reach() + 0.9 > gear.root() {
+                return Err(Failure::Input(field, format!("is {z}: at module {} its roots are {} mm from its axis, too close round the {} mm shaft; more teeth or a coarser module", short(m), short(round(gear.root())), short(s))));
+            }
+        }
+        let drop = round(drive::portal_drop(m, z1, z2));
+        let bearing = diff_bearing;
+        let bw = bearing.width_shielded;
+        let seat = round(if bushings { (s + pr.fit_sliding + pr.hole_comp) / 2.0 } else { ctx.press(bearing.outer) / 2.0 });
+        let lip = round(if bushings { seat } else { (bearing.outer - 1.5) / 2.0 });
+        if drop < 2.0 * seat + 1.6 {
+            return Err(Failure::Input("portal_in", format!("and portal_out drop the wheel {} mm: its bearing's seat and the half-shaft's need {} between their axes; more teeth or a coarser module", short(drop), short(2.0 * seat + 1.6))));
+        }
+        let floor = ctx.layers(bw + 1.2);
+        let cover = ctx.layers(bw + 1.2);
+        let depth = round(face + 1.0);
+        let z_c = round(end - floor - depth);
+        let house = round(z_c - cover);
+        let spigot_r = round((lip + 2.0).max(bore + 2.4));
+        let spigot_l = round((2.0 * bw).max(6.0));
+        let socket_r = round(spigot_r + (pr.fit_snug + pr.hole_comp) / 2.0);
+        let end_r = round(socket_r * SQRT_2 + wall);
+        let end_l = ctx.layers(spigot_l + 1.5);
+        let pilot = hardware::machine_screw_cad_hole(Size::M2, hardware::ENGAGEMENT, pr.hole_comp).unwrap_or(1.8);
+        let clear = hardware::compensated(Size::M2.clearance(Clearance::Medium), pr.hole_comp);
+        let wall_p = round((pilot + 2.4).max(wall));
+        let r_up = round((upper.tip() + 1.0 + wall_p).max(end_r).max(seat + wall_p));
+        let r_down = round((lower.tip() + 1.0 + wall_p).max(seat + wall_p));
+        let at = round(r_down - wall_p / 2.0);
+        let screws = vec![[at, drop], [-at, drop], [0.0, round(drop + at)]];
+        plan.house = house;
+        plan.end_r = end_r;
+        plan.end_l = end_l;
+        plan.portal = Some(Portal { upper, lower, drop, r_up, r_down, wall: wall_p, floor, depth, cover, z_c, spigot_r, spigot_l, socket_r, bearing, seat, lip, screws, pilot: round(pilot), clear: round(clear) });
+    }
+    let (house, end_l) = (plan.house, plan.end_l);
+    if matches!(kind, Kind::Beam | Kind::Portal) {
+        let mut spec = differential::inside_spec(p, ctx);
+        spec.layout = Layout::Side;
+        spec.ring_teeth = p.int("ring_teeth");
+        spec.ring_module = p.num("ring_module");
+        spec.pinion_teeth = Some(p.int("pinion_teeth"));
+        spec.outdrive = Outdrive::Shafts;
+        spec.shaft = s;
+        spec.outboard = 0.0;
+        spec.tag = "Axle diff";
+        spec.pinion_bearings = true;
+        let d = differential::plan(&spec, ctx)?;
+        let differential::Ring::Bevel(ring) = &d.ring else { unreachable!() };
+        let Some(differential::Ring::Bevel(pinion)) = &d.pinion else { unreachable!() };
+        let c = &d.case;
+        // The chamber round the case and the ring, its ends at the carrier bearings on the
+        // half-shafts, which the case's ends bear on.
+        let z0 = -(c.h[0] + ring.height() + 0.5);
+        let z1 = c.h[1] + 0.5;
+        let chamber_r = round(ring.outside().max(c.flange.0) + 1.5);
+        let pb = d.bearing.width_shielded;
+        plan.diff_bearing = d.bearing;
+        plan.chamber = (round(z0), round(z1));
+        plan.chamber_r = chamber_r;
+        plan.pumpkin = (round(z0 - pb - 1.2), round(z1 + pb + 1.2));
+        // A round pumpkin, low under the differential: its chamber's 45° roof stops at a short flat
+        // a wall inside it.
+        plan.pumpkin_r = round(chamber_r + wall + 3.0);
+        let tube_from = |z: f64| z.abs() + ctx.scale.size(5.0, 2.0, 0.5) <= house - end_l;
+        if !tube_from(plan.pumpkin.0) || !tube_from(plan.pumpkin.1) {
+            return Err(Failure::Input("track", format!("is {} mm: the differential's housing alone is {} long and the ends need {} each; a wider track", short(track), short(plan.pumpkin.1 - plan.pumpkin.0), short(end - house + end_l + 5.0))));
+        }
+        // The pinion's neck at the ring's apex, along +X: its chamber round the pinion, then its
+        // shaft's two bearings back to back in one pocket against the neck's outer wall. The
+        // pinion's thrust, which a straight bevel's always is, away from its apex, holds them
+        // there through a shim washer behind it.
+        let shaft_d = d.pinion_bore.size;
+        let pinion_bearing = largest_bearing_for(shaft_d).ok_or_else(|| Failure::Input("pinion_teeth", format!("gives the pinion a {} mm shaft that no bearing of the table takes", short(shaft_d))))?;
+        let pbw = pinion_bearing.width_shielded;
+        let chamber_end = round(pinion.apex() + 0.5);
+        let pocket = (chamber_end, round(chamber_end + 2.0 * pbw));
+        let neck_end = round(pocket.1 + 1.2);
+        let neck = Neck {
+            chamber_r: round(pinion.outside() + 1.0),
+            chamber_end,
+            pocket,
+            end: neck_end,
+            r: round((pinion_bearing.outer / 2.0 + wall).max(pinion.outside() + 1.0 + wall)),
+            shaft: Section::new(Profile::D, shaft_d, 0.0),
+            shaft_from: round(pinion.apex() - pinion.height() + 0.5),
+            shaft_to: round(neck_end + (2.0 * shaft_d).max(10.0)),
+        };
+        if neck.pocket.1 < plan.pumpkin_r + 0.5 {
+            return Err(Failure::Input("pinion_teeth", format!("puts the pinion's bearings inside the pumpkin: its {} mm reach is less than the housing's {} mm; a larger pinion", short(neck.pocket.1), short(plan.pumpkin_r))));
+        }
+        plan.z_apex = round(-c.h[0] - ring.apex());
+        plan.pinion_bearing = Some(pinion_bearing);
+        plan.neck = Some(neck);
+        plan.inner = d.stubs.first().map_or_else(|| inner_of(&d), |st| st.inner);
+        plan.diff = Some(d);
+    } else {
+        // A dead beam's stubs are pressed into its ends.
+        plan.inner = round(house - end_l);
+    }
+    // Lugs for the links: the lower ones on the tubes, the upper on the pumpkin; and the bosses
+    // the screws join the halves through, beside the tubes outboard of the lower lugs.
+    // The lower lugs and the bosses beside them midway along the tubes, outside the pumpkin's
+    // longer side, the same either side.
+    let tube_end = house - end_l;
+    let pumpkin_reach = plan.pumpkin.1.max(-plan.pumpkin.0).max(0.0);
+    let z_l = round((pumpkin_reach + tube_end) / 2.0);
+    let (root_low, root_up) = (tube, plan.pumpkin_r.max(tube));
+    let thick = ctx.layers(ctx.scale.size(3.0, 2.4, 0.2));
+    let lug = |z: f64, dir: f64, fore_aft: bool, root: f64| Lug { z, dir, fore_aft, root, length: thick, threaded: false };
+    let lower_pair = [lug(-z_l, 1.0, false, root_low), lug(z_l, 1.0, false, root_low)];
+    plan.lugs = match (p.choice("links"), kind) {
+        ("none", _) => Vec::new(),
+        ("3link" | "4link", Kind::Dead) => vec![lower_pair[0], lower_pair[1], lug(-z_l, -1.0, false, root_low), lug(z_l, -1.0, false, root_low)],
+        ("3link", _) => vec![lower_pair[0], lower_pair[1], lug(round((plan.pumpkin.0 + plan.pumpkin.1) / 2.0), -1.0, false, root_up)],
+        ("4link", _) => {
+            // One fin along the pumpkin's peak, the two upper links screwed into its ends.
+            let fin = Lug { length: round(plan.pumpkin.1 - plan.pumpkin.0 - 8.0), threaded: true, ..lug(round((plan.pumpkin.0 + plan.pumpkin.1) / 2.0), -1.0, false, root_up) };
+            vec![lower_pair[0], lower_pair[1], fin]
+        }
+        _ => {
+            // A panhard bar's at the −Z tube's end, by its end housing.
+            let w = ctx.scale.size(8.0, 6.0, 0.5);
+            let z = round(-tube_end + w / 2.0 + 0.5);
+            if z + w / 2.0 > -pumpkin_reach {
+                return Err(Failure::Input("links", format!("is a panhard, whose lug finds no room on a {} mm tube between the pumpkin and the end: a wider track", short(round(tube_end - pumpkin_reach)))));
+            }
+            vec![lower_pair[0], lower_pair[1], lug(z, -1.0, true, root_low)]
+        }
+    };
+    // Beside the tubes, their round clear of the lugs' plates under them.
+    let bx = round((tube + plan.boss_r - 0.5).max(ctx.scale.size(8.0, 6.0, 0.5) / 2.0 + plan.boss_r + 0.5));
+    plan.bosses = vec![[bx, -z_l], [-bx, -z_l], [bx, z_l], [-bx, z_l]];
+    plan.screw = screw_between(tube + (tube - 1.0).min(9.0), 2.0 * tube - 0.5);
+    plan.warnings = warnings;
+    Ok(plan)
+}
+
+/// Where a live axle's half-shafts start: in the side gears' hubs.
+fn inner_of(d: &Diff) -> f64 {
+    match (&d.side_hub, &d.cross, &d.side) {
+        (Some(_), Some(c), _) => round(c.pin / 2.0 + 1.1),
+        (None, _, Some(side)) => round(side.apex() - side.front_z() + 0.3),
+        _ => 0.5,
+    }
+}
+
+pub fn stems(a: &Plan) -> Vec<String> {
+    let steel = if a.steel { " (steel)" } else { "" };
+    let mut out = Vec::new();
+    if a.kind == Kind::Stub {
+        out.push(format!("Stub axle d {} x {}{steel}", short(a.shaft.size), short(stub_length(a))));
+        out.push(format!("Stub axle cup {}", short(a.shaft.size)));
+        return out;
+    }
+    out.push("Axle housing upper".to_string());
+    out.push("Axle housing lower".to_string());
+    if let Some(d) = &a.diff {
+        out.extend(differential::stems(d));
+    }
+    let what = if a.kind == Kind::Dead { "Axle stub" } else { "Half-shaft" };
+    out.push(format!("{what} d {} x {}{steel}", short(a.shaft.size), short(half_shaft_length(a))));
+    if let Some(n) = &a.neck {
+        out.push(format!("Axle pinion shaft d {} x {}{steel}", short(n.shaft.size), short(n.shaft_to - n.shaft_from)));
+    }
+    if let Some(po) = &a.portal {
+        out.push(format!("Axle portal cover {}", short(po.drop)));
+        out.push(format!("Axle portal box {}", short(po.drop)));
+        out.push(po.upper.stem.clone());
+        if po.lower.gear.teeth != po.upper.gear.teeth {
+            out.push(po.lower.stem.clone());
+        }
+        out.push(format!("Axle wheel stub d {} x {}{steel}", short(a.shaft.size), short(wheel_stub_length(a, po))));
+    }
+    out
+}
+
+/// A half-shaft: from its side gear's hub out to the hex's outer face, or to its bearing in the
+/// portal box's floor; a dead axle's stub from the bottom of its seat in the housing's end out.
+fn half_shaft_length(a: &Plan) -> f64 {
+    match &a.portal {
+        Some(po) => round(a.end - po.floor + po.bearing.width_shielded - 0.3 - a.inner),
+        None => round(a.outer - a.inner),
+    }
+}
+
+/// Where a portal's wheel stub starts: in its bearing in the cover.
+fn wheel_stub_from(po: &Portal) -> f64 {
+    round(po.z_c - po.bearing.width_shielded + 0.3)
+}
+
+/// A portal's wheel stub: from its bearing in the cover out through the box's floor and the hex.
+fn wheel_stub_length(a: &Plan, po: &Portal) -> f64 {
+    round(a.outer - wheel_stub_from(po))
+}
+
+/// A driven stub axle: in the cup's bore, through the knuckle with a gap either side, and through
+/// the hex but for 0.3 mm.
+fn stub_length(a: &Plan) -> f64 {
+    round(stub_cup_depth(a) + 0.5 + a.knuckle + 0.3 + a.hex.thickness - 0.3)
+}
+
+/// How far the stub goes into its cup: the dogbone cup's bore, as the Coupling command bores it,
+/// but for half a millimetre.
+fn stub_cup_depth(a: &Plan) -> f64 {
+    a.cup.as_ref().map_or(6.0, |(c, _)| round(c.depths[0] - 0.5))
+}
+
+/// What a portal's build made at each end, the −Z end's first.
+struct PortalParts {
+    covers: [usize; 2],
+    boxes: [usize; 2],
+    uppers: [usize; 2],
+    lowers: [usize; 2],
+    stubs: [usize; 2],
+}
+
+pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failure> {
+    let a = plan(p, ctx)?;
+    let joints = p.flag("joints") && !ctx.preview;
+    let stems = stems(&a);
+    let mut out = json!({"settings": ctx.describe()});
+    let mut held = Held::default();
+    let mut run = ctx.start(host, &stems, p.choice("plane"))?;
+    let mut names = stems.iter();
+    let mut next = || names.next().cloned().unwrap_or_default();
+    if a.kind == Kind::Stub {
+        build_stub_axle(&mut run, ctx, &a, joints, &mut held, &mut next, &mut out)?;
+        run.finish(&mut out)?;
+        held.make(host, &mut out)?;
+        return Ok(out);
+    }
+    // The housing's halves, each built in the axle's own frame, its split face on the bed.
+    let (upper, _) = run.part(&next())?;
+    build_half(&mut run, ctx, &a, false)?;
+    let (lower, _) = run.part(&next())?;
+    build_half(&mut run, ctx, &a, true)?;
+    // The differential in the middle, turning on the lower half.
+    let parts = match &a.diff {
+        Some(d) => {
+            let parts = differential::build(&mut run, ctx, d, Place::HOME, Some(lower), joints, &mut out)?;
+            for _ in differential::stems(d) {
+                next();
+            }
+            Some(parts)
+        }
+        None => None,
+    };
+    // The half-shafts (or the dead axle's stubs), their flats where the side gears' keys are.
+    let (shaft, _) = run.part(&next())?;
+    build_half_shaft(&mut run, ctx, &a)?;
+    let flats = match &a.diff {
+        Some(d) => {
+            let s = differential::side_places(d);
+            [s[0].direction([0.0, 1.0, 0.0]), s[1].direction([0.0, 1.0, 0.0])]
+        }
+        None => [[0.0, 1.0, 0.0], [0.0, 1.0, 0.0]],
+    };
+    let orient = [Place::about_x(PI), Place::HOME];
+    let mut shafts = Vec::new();
+    for k in 0..2 {
+        let z = if k == 0 { -a.inner } else { a.inner };
+        let place = Place::about_z(spin_for(&orient[k], flats[k])).then(&orient[k]).then(&Place::shift([0.0, 0.0, z]));
+        if k == 0 {
+            run.place(shaft, place);
+            shafts.push(shaft);
+        } else {
+            shafts.push(run.again(shaft, place)?);
+        }
+    }
+    // The pinion's shaft, along +X through the pinion and its two bearings.
+    let mut pinion_shaft = None;
+    if let (Some(n), Some(d)) = (&a.neck, &a.diff) {
+        let (ps, name) = run.part(&next())?;
+        let bed = n.shaft.bed(ctx.lean());
+        let length = round(n.shaft_to - n.shaft_from);
+        if a.steel {
+            extrude(&mut run, &name, "shaft", Plane::Across(0.0), &n.shaft.bore(0.0).outline([0.0, 0.0], 0.0), length, Op::New, json!({}))?;
+        } else {
+            extrude(&mut run, &name, "shaft", Plane::Across(0.0), &n.shaft.outline(bed), length, Op::New, json!({}))?;
+            run.print_face([0.0, round(bed), round(length / 2.0)])?;
+        }
+        // Its own Z along +X, its flat where the pinion's bore has it.
+        let Some(differential::Ring::Bevel(pin)) = &d.pinion else { unreachable!() };
+        let zp = f64::from(pin.gear.teeth);
+        let pinion_place = Place::about_z(PI / zp).then(&Place::about_y(-FRAC_PI_2)).then(&Place::shift([pin.apex(), 0.0, a.z_apex]));
+        let flat = pinion_place.direction([0.0, 1.0, 0.0]);
+        let orient = Place::about_y(FRAC_PI_2);
+        run.place(ps, Place::about_z(spin_for(&orient, flat)).then(&orient).then(&Place::shift([n.shaft_from, 0.0, a.z_apex])));
+        pinion_shaft = Some(ps);
+    }
+    // The portals' covers, boxes, gears and the wheels' stubs.
+    let mut portal = None;
+    if let Some(po) = &a.portal {
+        portal = Some(build_portal(&mut run, ctx, &a, po, &flats, &mut next)?);
+    }
+    if joints {
+        // The housing stays where it is, and with it the portals' covers and boxes, and a dead
+        // axle's stubs pressed in its ends.
+        run.fixed(lower);
+        let mut on_housing = vec![upper];
+        if let Some(pp) = &portal {
+            on_housing.extend(pp.covers);
+            on_housing.extend(pp.boxes);
+        }
+        match &parts {
+            Some(parts) => {
+                held.hold(&run, parts.case, &parts.held);
+                // Each half-shaft (and its portal gear) turns with its side gear, or the case.
+                for k in 0..2 {
+                    let mut with = vec![shafts[k]];
+                    if let Some(pp) = &portal {
+                        with.push(pp.uppers[k]);
+                    }
+                    held.hold(&run, parts.sides[k], &with);
+                }
+                if let (Some(ps), Some(pinion)) = (pinion_shaft, parts.pinion) {
+                    held.hold(&run, pinion, &[ps]);
+                }
+            }
+            None => on_housing.extend(&shafts),
+        }
+        held.hold(&run, lower, &on_housing);
+        if let (Some(po), Some(pp)) = (&a.portal, &portal) {
+            for k in 0..2 {
+                // The half-shaft turns in its housing as well as with its side gear, a loop
+                // through the case that SolidCraft moves as a whole: its joint's value is the
+                // wheel end's own turn, the case's and the differential's together, and the wheel's
+                // stub follows it the other way, z₁ / z₂ as far.
+                let own = run.turns_about_own(shafts[k], Some(lower), [0.0; 3], [0.0, 0.0, 1.0]);
+                run.name_joint(own, &format!("{} turn {}", run.parts()[shafts[k]].name, if k == 0 { "A" } else { "B" }));
+                run.turns_on(pp.stubs[k], lower);
+                held.hold(&run, pp.stubs[k], &[pp.lowers[k]]);
+                run.geared(shafts[k], pp.stubs[k], f64::from(po.upper.gear.teeth), f64::from(po.lower.gear.teeth), false, false);
+            }
+        }
+    }
+    describe(&a, &mut out);
+    run.finish(&mut out)?;
+    held.make(host, &mut out)?;
+    if out.get("joints").is_some() {
+        out["motion_note"] = json!(match a.kind {
+            Kind::Dead => "the housing stays where it is: OmiWheels' free-turning hubs turn on the stubs",
+            Kind::Portal => "drive the pinion's joint: the case, both half-shafts and both wheel stubs turn; drive side gear A's joint on its case and the wheel ends turn opposite ways",
+            _ => "drive the pinion's joint: the case and both half-shafts turn; drive side gear A's joint on its case and the wheel ends turn opposite ways",
+        });
+    }
+    Ok(out)
+}
+
+/// A housing half, in the axle's frame, on one side of the split (`down`: +Y, the lower): the
+/// tubes and end housings and the pumpkin, the neck half round its axis, the bosses with their
+/// screws' holes (the upper's clearance, the lower's pilot), the lugs on its side, and the hollows
+/// with their pointed roofs.
+fn build_half(run: &mut Run, ctx: &Ctx, a: &Plan, down: bool) -> Result<(), Failure> {
+    let pr = &ctx.printer;
+    let name = run.body();
+    let sign = if down { 1.0 } else { -1.0 };
+    let tear = |r: f64| half_tear(r, down);
+    // The tubes, the end housings and the pumpkin: half round the axle, through the half's side.
+    let (h, el, er, t) = (a.house, a.end_l, a.end_r, a.tube);
+    let mut profile = vec![[0.0, -h], [er, -h], [er, -h + el], [t, -h + el]];
+    if a.diff.is_some() {
+        profile.extend([[t, a.pumpkin.0], [a.pumpkin_r, a.pumpkin.0], [a.pumpkin_r, a.pumpkin.1], [t, a.pumpkin.1]]);
+    }
+    profile.extend([[t, h - el], [er, h - el], [er, h], [0.0, h]]);
+    let profile: Vec<P> = profile.into_iter().map(|p| [round(p[0]), round(p[1])]).collect();
+    // SolidCraft's revolve turns its profile from the sketch's x towards −Y about +Z: from −X it
+    // sweeps the lower half (+Y), from +X the upper.
+    let plane = if down { Plane::AxialAt(PI) } else { Plane::Axial };
+    let sketch = run.sketch(&Sketch::of(format!("{name} body profile"), plane, &[omicore::outline::polygon(&profile)]))?;
+    run.feature("solid.revolve", json!({"sketch": sketch, "axis": "y", "angle": "180 deg", "operation": "new", "name": format!("{name} body"), "body_name": name}))?;
+    if let Some(n) = &a.neck {
+        // The neck, half round its axis along +X: round the pinion's chamber, then its bearings,
+        // its outer wall with the shaft's bore through it (beyond the pumpkin, so no cut).
+        let nb = (n.shaft.size + pr.fit_loose + pr.hole_comp) / 2.0 + 0.3;
+        let prof: Vec<P> = [[0.0, 0.0], [n.chamber_r + 2.4, 0.0], [n.chamber_r + 2.4, n.chamber_end], [n.r, n.chamber_end], [n.r, n.end], [nb, n.end], [nb, n.pocket.1], [0.0, n.pocket.1]].into_iter().map(|p| [round(p[0]), round(p[1])]).collect();
+        // About +X, from +Z it sweeps through +Y (the lower half), from −Z through −Y.
+        let radial = if down { [0.0, 0.0, 1.0] } else { [0.0, 0.0, -1.0] };
+        let plane = Plane::Custom { origin: [0.0, 0.0, a.z_apex], x: radial, y: [1.0, 0.0, 0.0] };
+        let sketch = run.sketch(&Sketch::of(format!("{name} neck profile"), plane, &[omicore::outline::polygon(&prof)]))?;
+        let body = run.body();
+        run.feature("solid.revolve", json!({"sketch": sketch, "axis": "y", "angle": "180 deg", "operation": "join", "targets": [body], "name": format!("{name} neck")}))?;
+    }
+    // The bosses beside the tubes, from the split out to the tubes' height, the screws' holes
+    // through them: the upper half's for their clearance, the lower's for their thread.
+    let split = Plane::Custom { origin: [0.0, 0.0, 0.0], x: [1.0, 0.0, 0.0], y: [0.0, 0.0, -sign] };
+    let hole = if down { a.boss_pilot } else { a.boss_clear };
+    let mut bosses = Vec::new();
+    for b in &a.bosses {
+        let at = [b[0], -sign * b[1]];
+        bosses.push(circle(at, a.boss_r));
+        bosses.push(circle(at, hole / 2.0));
+    }
+    extrude(run, &name, "bosses", split, &bosses, a.tube, Op::Join, json!({}))?;
+    // The lugs for the links on this half's side.
+    let w = ctx.scale.size(8.0, 6.0, 0.5);
+    let thick = ctx.layers(ctx.scale.size(3.0, 2.4, 0.2));
+    for (k, lug) in a.lugs.iter().filter(|l| (l.dir > 0.0) == down).enumerate() {
+        let lug_hole = if lug.threaded { a.boss_pilot } else { a.boss_clear };
+        let reach = lug.root + ctx.scale.size(7.0, 5.0, 0.5);
+        let top = round(reach - w / 2.0);
+        let mut pieces = vec![
+            Piece::Line(vec![[round(-w / 2.0), 0.0], [round(w / 2.0), 0.0], [round(w / 2.0), top]]),
+            Piece::Arc { c: [0.0, top], a: [round(w / 2.0), top], b: [round(-w / 2.0), top] },
+            Piece::Line(vec![[round(-w / 2.0), top], [round(-w / 2.0), 0.0]]),
+        ];
+        // The bolt's hole, pointed upwards as the half prints, whichever way the lug points.
+        pieces.extend(moved(&teardrop(lug_hole / 2.0, Tip::Pointed, pr.layer / 2.0), Move::at(0.0, [0.0, top])));
+        if lug.fore_aft {
+            // A panhard bar's: the lug's plate along the axle, its bolt fore and aft.
+            let plane = Plane::Custom { origin: [round(-thick / 2.0), 0.0, lug.z], x: [0.0, 0.0, 1.0], y: [0.0, sign, 0.0] };
+            let dir = if down { json!({"direction": "negative"}) } else { json!({}) };
+            extrude(run, &name, &format!("lug {}", k + 1), plane, &pieces, thick, Op::Join, dir)?;
+        } else {
+            let pieces = if down { pieces } else { pieces.iter().map(Piece::mirrored).collect() };
+            extrude(run, &name, &format!("lug {}", k + 1), Plane::Across(round(lug.z - lug.length / 2.0)), &pieces, lug.length, Op::Join, json!({}))?;
+        }
+    }
+    // The hollows along the axle: the half-shafts' bore, the ends' seats (a portal's: the socket
+    // its cover's spigot sits in), and round the differential its chamber and its carrier
+    // bearings' seats.
+    extrude(run, &name, "bore", Plane::Across(round(-h - 1.0)), &tear(a.bore), round(2.0 * h + 2.0), Op::Cut, json!({}))?;
+    let (seat, length) = match (a.kind, &a.portal) {
+        (_, Some(po)) => (po.socket_r, round(po.spigot_l + 0.3)),
+        (Kind::Dead, _) => (round(ctx.press(a.shaft.size) / 2.0), el),
+        _ if a.bushings => (round((a.shaft.size + pr.fit_sliding + pr.hole_comp) / 2.0), round(2.0 * a.wheel_bearing.width_shielded)),
+        _ => (round(ctx.press(a.wheel_bearing.outer) / 2.0), round(2.0 * a.wheel_bearing.width_shielded)),
+    };
+    for (k, z) in [-h - 1.0, h - length].into_iter().enumerate() {
+        extrude(run, &name, &format!("end seat {}", k + 1), Plane::Across(round(z)), &tear(seat), length + 1.0, Op::Cut, json!({}))?;
+    }
+    if let Some(d) = &a.diff {
+        let wall = a.pumpkin_r - a.chamber_r - 3.0;
+        extrude(run, &name, "chamber", Plane::Across(a.chamber.0), &half_tear_capped(a.chamber_r, a.pumpkin_r - wall, down), a.chamber.1 - a.chamber.0, Op::Cut, json!({}))?;
+        // The carrier bearings' seats either side, in one cut through the chamber: each bearing
+        // stops at the pumpkin's end, the case's end bearing on its inner ring.
+        let seat = if a.bushings { a.bore } else { round(ctx.press(d.bearing.outer) / 2.0) };
+        let pb = d.bearing.width_shielded;
+        extrude(run, &name, "carrier seats", Plane::Across(round(a.chamber.0 - pb)), &tear(seat), round(a.chamber.1 - a.chamber.0 + 2.0 * pb), Op::Cut, json!({}))?;
+    }
+    if let (Some(n), Some(pb)) = (&a.neck, a.pinion_bearing) {
+        // Along +X: the pinion's chamber and its bearings' pocket. The sketches' y is the side away
+        // from the split.
+        let radial = if down { [0.0, 0.0, -1.0] } else { [0.0, 0.0, 1.0] };
+        let at = |x: f64| Plane::Custom { origin: [round(x), 0.0, a.z_apex], x: radial, y: [0.0, sign, 0.0] };
+        let up = |r: f64| half_tear(r, true);
+        extrude(run, &name, "pinion chamber", at(0.0), &up(n.chamber_r), n.chamber_end, Op::Cut, json!({}))?;
+        let seat = if a.bushings { round((n.shaft.size + pr.fit_sliding + pr.hole_comp) / 2.0) } else { round(ctx.press(pb.outer) / 2.0) };
+        extrude(run, &name, "pinion bearings", at(round(n.pocket.0 - 0.01)), &up(seat), round(n.pocket.1 - n.pocket.0 + 0.01), Op::Cut, json!({}))?;
+    }
+    // It prints on its split face: a point there on a tube's wall, between the bore and the
+    // outside, midway along the tube.
+    let z = round((a.pumpkin.1.max(0.0) + h - el) / 2.0 + thick / 2.0 + 1.5);
+    run.print_face([round((a.bore + t) / 2.0), 0.0, z])?;
+    Ok(())
+}
+
+/// A D shaft lying on its flat as it prints, `length` long from its inner end out, or a bought
+/// steel one: with `pin`, the cross hole at that distance for the wheel hex's drive pin; with
+/// `pilot`, the hole in its outer end for the screw that holds the hex.
+fn build_d(run: &mut Run, ctx: &Ctx, a: &Plan, length: f64, pin: Option<f64>, pilot: bool) -> Result<(), Failure> {
+    let pr = &ctx.printer;
+    let name = run.body();
+    let s = a.shaft;
+    let bed = s.bed(ctx.lean());
+    if a.steel {
+        extrude(run, &name, "shaft", Plane::Across(0.0), &s.bore(0.0).outline([0.0, 0.0], 0.0), length, Op::New, json!({}))?;
+    } else {
+        extrude(run, &name, "shaft", Plane::Across(0.0), &s.outline(bed), length, Op::New, json!({}))?;
+    }
+    if let Some(z) = pin {
+        // Across the shaft along Y, upright as it prints.
+        let hole = ctx.press(a.hex.pin.0);
+        extrude(run, &name, "pin hole", Plane::Facing(FRAC_PI_2, s.size), &[circle([0.0, round(z)], round(hole / 2.0))], 2.0 * s.size, Op::Cut, json!({"direction": "negative"}))?;
+    }
+    if pilot {
+        let screw = if s.size >= 5.0 { Size::M3 } else { Size::M2 };
+        let pilot = hardware::machine_screw_cad_hole(screw, hardware::ENGAGEMENT, pr.hole_comp).unwrap_or(2.5);
+        let depth = round(8.0f64.min(length / 2.0));
+        extrude(run, &name, "end pilot", Plane::Across(round(length + 0.5)), &[circle([0.0, 0.0], round(pilot / 2.0))], depth + 0.5, Op::Cut, json!({"direction": "negative"}))?;
+    }
+    if !a.steel {
+        run.print_face([0.0, round(bed), round(length / 4.0)])?;
+    }
+    Ok(())
+}
+
+/// Where the hex's drive pin's middle is along the axle: its slot in the hex's inner face is a
+/// pin deep, so half a pin inside that face.
+fn hex_pin_at(a: &Plan) -> f64 {
+    a.track / 2.0 - a.hex.thickness + a.hex.pin.0 / 2.0
+}
+
+/// A half-shaft (or a dead axle's stub): a live beam's with the hex's pin hole and the end screw's
+/// pilot, a dead beam's with the pilot (its free hub turns on it), a portal's plain.
+fn build_half_shaft(run: &mut Run, ctx: &Ctx, a: &Plan) -> Result<(), Failure> {
+    let length = half_shaft_length(a);
+    match a.kind {
+        Kind::Portal => build_d(run, ctx, a, length, None, false),
+        Kind::Dead => build_d(run, ctx, a, length, None, true),
+        _ => build_d(run, ctx, a, length, Some(hex_pin_at(a) - a.inner), true),
+    }
+}
+
+/// The outline of a portal's box and cover round the half-shaft's axis (the origin) and the
+/// wheel's below it (+Y), `grow` out from it: the hull of their two circles.
+fn hull(po: &Portal, grow: f64) -> Vec<Piece> {
+    let (r1, r2, d) = (po.r_up + grow, po.r_down + grow, po.drop);
+    // The tangents meet the circles where their radius leans past ±X by asin((r2 − r1) / d).
+    let lean = ((r2 - r1) / d).clamp(-0.999, 0.999).asin();
+    let at = |c: P, r: f64, angle: f64| [round(c[0] + r * angle.cos()), round(c[1] + r * angle.sin())];
+    let (c1, c2) = ([0.0, 0.0], [0.0, d]);
+    vec![
+        Piece::Arc { c: c2, a: at(c2, r2, -lean), b: at(c2, r2, PI + lean) },
+        Piece::Line(vec![at(c2, r2, PI + lean), at(c1, r1, PI + lean)]),
+        Piece::Arc { c: c1, a: at(c1, r1, PI + lean), b: at(c1, r1, -lean) },
+        Piece::Line(vec![at(c1, r1, -lean), at(c2, r2, -lean)]),
+    ]
+}
+
+/// A portal's parts, built once and placed at both ends: the cover (inboard, its spigot in the
+/// housing's end), the box (outboard, the wheel's stub through its floor), the half-shaft's gear
+/// on its D, the wheel's gear meshing with it, and the wheel's stub.
+fn build_portal(run: &mut Run, ctx: &Ctx, a: &Plan, po: &Portal, flats: &[[f64; 3]; 2], next: &mut dyn FnMut() -> String) -> Result<PortalParts, Failure> {
+    let bw = po.bearing.width_shielded;
+    let axes = |r: f64| vec![circle([0.0, 0.0], r), circle([0.0, po.drop], r)];
+    let top = [0.0, round(-po.r_up + po.wall / 2.0), 0.0];
+    // The cover, printed on its face to the chamber, its spigot up: the bearings' seats from that
+    // face, stopping at their lips, the screws' clearance through.
+    let (cover, name) = run.part(&next())?;
+    let mut plate = hull(po, 0.0);
+    plate.extend(axes(po.lip));
+    plate.extend(po.screws.iter().map(|s| circle(*s, po.clear / 2.0)));
+    extrude(run, &name, "plate", Plane::Across(0.0), &plate, po.cover, Op::New, json!({}))?;
+    let mut spigot = lemon(po.spigot_r);
+    spigot.push(circle([0.0, 0.0], po.lip));
+    extrude(run, &name, "spigot", Plane::Across(po.cover), &spigot, po.spigot_l, Op::Join, json!({}))?;
+    if !a.bushings {
+        extrude(run, &name, "seats", Plane::Across(0.0), &axes(po.seat), bw, Op::Cut, json!({}))?;
+    }
+    run.print_face(top)?;
+    // The box, printed on its floor: the bearings' seats from the chamber's side down to their
+    // lips, the screws' pilots through.
+    let (bx, name) = run.part(&next())?;
+    let mut body = hull(po, 0.0);
+    body.extend(axes(po.lip));
+    body.extend(po.screws.iter().map(|s| circle(*s, po.pilot / 2.0)));
+    extrude(run, &name, "body", Plane::Across(0.0), &body, po.floor + po.depth, Op::New, json!({}))?;
+    extrude(run, &name, "chamber", Plane::Across(po.floor), &hull(po, -po.wall), po.depth + 0.5, Op::Cut, json!({}))?;
+    if !a.bushings {
+        extrude(run, &name, "seats", Plane::Across(po.floor), &axes(po.seat), bw, Op::Cut, json!({"direction": "negative"}))?;
+    }
+    run.print_face(top)?;
+    // The gears: built with a tooth on +X, each placed turned so the half-shaft's gear's D lies on
+    // its shaft's flat and the wheel's gear meshes with it.
+    let (up, _) = po.upper.build(run, 0.0)?;
+    next();
+    run.print_face(po.upper.print_point(PI))?;
+    let lo = if po.lower.gear.teeth == po.upper.gear.teeth {
+        up
+    } else {
+        let (lo, _) = po.lower.build(run, 0.0)?;
+        next();
+        run.print_face(po.lower.print_point(PI))?;
+        lo
+    };
+    // The wheel's stub: in its bearing in the cover, out through the box's floor and the hex.
+    let (st, _) = run.part(&next())?;
+    let from = wheel_stub_from(po);
+    build_d(run, ctx, a, wheel_stub_length(a, po), Some(hex_pin_at(a) - from), true)?;
+    let mid = round(po.z_c + po.depth / 2.0 - po.upper.face / 2.0);
+    let mut made = PortalParts { covers: [0; 2], boxes: [0; 2], uppers: [0; 2], lowers: [0; 2], stubs: [0; 2] };
+    let mut placed: Vec<usize> = Vec::new();
+    for k in 0..2 {
+        let side = if k == 0 { Place::about_y(PI) } else { Place::HOME };
+        // The half-shaft's gear: its D's flat (its own +Y) on the shaft's; its tooth's turn as seen
+        // from +Z, the far end turned over.
+        let spin = spin_for(&side, flats[k]);
+        let tooth = if k == 0 { PI - spin } else { spin };
+        let mesh = mesh_turn(po.upper.gear.teeth, po.lower.gear.teeth, tooth);
+        let turn = if k == 0 { PI - mesh } else { mesh };
+        let lower_flat = side.direction(Place::about_z(turn).direction([0.0, 1.0, 0.0]));
+        let places = [
+            (cover, Place::about_y(PI).then(&Place::shift([0.0, 0.0, po.z_c]))),
+            (bx, Place::about_y(PI).then(&Place::shift([0.0, 0.0, a.end]))),
+            (up, Place::about_z(spin).then(&Place::shift([0.0, 0.0, mid]))),
+            (lo, Place::about_z(turn).then(&Place::shift([0.0, po.drop, mid]))),
+            (st, Place::about_z(spin_for(&side, lower_flat)).then(&Place::shift([0.0, po.drop, from]))),
+        ];
+        let mut each = [0; 5];
+        for (j, (part, place)) in places.into_iter().enumerate() {
+            let place = place.then(&side);
+            each[j] = if placed.contains(&part) {
+                run.again(part, place)?
+            } else {
+                run.place(part, place);
+                placed.push(part);
+                part
+            };
+        }
+        made.covers[k] = each[0];
+        made.boxes[k] = each[1];
+        made.uppers[k] = each[2];
+        made.lowers[k] = each[3];
+        made.stubs[k] = each[4];
+    }
+    Ok(made)
+}
+
+/// A driven stub for an independent corner: a D lying on its flat, its inner end in the
+/// coupling's dogbone cup, through the knuckle's two bearings, the hex's pin hole and the end
+/// screw's pilot outboard.
+fn build_stub_axle(run: &mut Run, ctx: &Ctx, a: &Plan, joints: bool, held: &mut Held, next: &mut dyn FnMut() -> String, out: &mut Value) -> Result<(), Failure> {
+    let s = a.shaft;
+    let length = stub_length(a);
+    let (stub, _) = run.part(&next())?;
+    let in_cup = stub_cup_depth(a);
+    let pin = in_cup + 0.5 + a.knuckle + 0.3 + a.hex.pin.0 / 2.0;
+    build_d(run, ctx, a, length, Some(pin), true)?;
+    // The cup, bored for the stub's D, on its inner end, its mouth inboard: its bore, `depths[0]`
+    // deep from its bottom, takes the stub's first `in_cup`.
+    let Some((plan, bone)) = &a.cup else { unreachable!() };
+    let (cup, _) = run.part(&next())?;
+    super::coupling::build_cup(run, plan, bone, 0, false)?;
+    run.place(cup, Place::about_x(PI).then(&Place::shift([0.0, 0.0, in_cup])));
+    if joints {
+        run.turns(stub);
+        held.hold(run, stub, &[cup]);
+    }
+    let b = a.wheel_bearing;
+    let screw = if s.size >= 5.0 { "M3" } else { "M2" };
+    let mut hw = vec![format!("1 × {screw} × 6 screw and washer into the stub's end, holding the hex"), format!("1 × Ø{} × {} steel pin for the hex", short(a.hex.pin.0), short(a.hex.pin.1)), format!("2 × bearing {}ZZ in the knuckle", b.name)];
+    if let Some(sc) = plan.screw {
+        hw.push(format!("1 × {} × {} set screw in the cup, onto the stub's flat", sc.size.name(), short(super::screw_length(plan.radius - plan.bores[0].reach() - 0.5))));
+    }
+    if let Some(o) = out.as_object_mut() {
+        o.insert("axle".into(), json!({
+            "kind": "stub axle",
+            "shaft": format!("D {}", short(s.size)), "length_mm": length,
+            "knuckle_mm": a.knuckle,
+            "bearings": format!("2 × {}ZZ ({} × {} × {}) in the knuckle: OmiChassis' knuckle with Bearing seats takes them", b.name, b.bore, b.outer, b.width_shielded),
+            "wheel_hex": format!("{} mm: OmiWheels' pinned hex, its {} × {} pin through the cross hole", short(a.hex.af), short(a.hex.pin.0), short(a.hex.pin.1)),
+            "cup": {"what": format!("the Coupling command's dogbone cup, bored D {}", short(s.size)), "outside_diameter_mm": round(2.0 * bone.cup_out), "angle_room_deg": round(bone.angle_room)},
+            "hardware": hw,
+        }));
+    }
+    warn(out, &a.warnings);
+    Ok(())
+}
+
+fn describe(a: &Plan, out: &mut Value) {
+    let mut v = json!({
+        "kind": match a.kind { Kind::Beam => "live beam", Kind::Portal => "portal beam", Kind::Dead => "dead beam", Kind::Stub => "stub axle" },
+        "track_mm": a.track,
+        "tube_mm": round(2.0 * a.tube),
+        "housing_length_mm": round(2.0 * a.house),
+        "wheel_hex": {"across_flats_mm": a.hex.af, "axle_mm": a.hex.axle, "pin": format!("{} × {}", short(a.hex.pin.0), short(a.hex.pin.1)), "held_by": format!("a {} screw and washer into the shaft's end (the hex's {} nut thread is not printed)", if a.shaft.size >= 5.0 { "M3" } else { "M2" }, a.hex.nut)},
+    });
+    let mut ratio = 1.0;
+    if let Some(d) = &a.diff {
+        let zp = d.spec.pinion_teeth.unwrap_or(1);
+        ratio = f64::from(d.spec.ring_teeth) / f64::from(zp);
+        v["ring_and_pinion"] = json!(format!("{} / {} = {}", d.spec.ring_teeth, zp, short(round(ratio))));
+        v["pinion_shaft"] = a.neck.as_ref().map_or(Value::Null, |n| json!({"shaft": format!("D {}", short(n.shaft.size)), "bearings": "two back to back in the neck", "input_beyond_neck_mm": round(n.shaft_to - n.end)}));
+    }
+    if let Some(po) = &a.portal {
+        let pr = drive::train_ratio(&[(po.upper.gear.teeth, po.lower.gear.teeth)]);
+        v["portal"] = json!({
+            "gears": format!("{} → {}", po.upper.gear.teeth, po.lower.gear.teeth), "ratio": round(pr), "module_mm": po.upper.gear.module,
+            "drop_mm": po.drop, "ground_clearance_gained_mm": po.drop,
+            "box": "the box outboard and its cover inboard, three M2 screws through the cover; the cover's spigot, pointed above and below, sits in the housing's end and keeps the box from turning",
+        });
+        ratio *= pr;
+    }
+    if a.diff.is_some() {
+        v["overall_ratio"] = json!(round(ratio));
+        v["overall_note"] = json!("the ring and pinion times the portals: the axle's whole reduction, which the gearbox's multiplies");
+    }
+    let mut hw = Vec::new();
+    match a.kind {
+        Kind::Dead => hw.push(format!("the stubs press into the housing's ends: OmiWheels' free-turning {} mm hex turns on each, held by a screw and washer in its end", short(a.hex.af))),
+        _ => {
+            if !a.bushings {
+                match &a.portal {
+                    Some(po) => hw.push(format!("8 × bearing {}ZZ ({} × {} × {}) in the portals, one in each box and one in each cover for each shaft", po.bearing.name, po.bearing.bore, po.bearing.outer, po.bearing.width_shielded)),
+                    None => hw.push(format!("4 × bearing {}ZZ ({} × {} × {}) at the wheel ends, two back to back each", a.wheel_bearing.name, a.wheel_bearing.bore, a.wheel_bearing.outer, a.wheel_bearing.width_shielded)),
+                }
+                hw.push(format!("2 × bearing {}ZZ on the half-shafts beside the differential's case", a.diff_bearing.name));
+                if let Some(pb) = a.pinion_bearing {
+                    hw.push(format!("2 × bearing {}ZZ ({} × {} × {}) on the pinion's shaft", pb.name, pb.bore, pb.outer, pb.width_shielded));
+                }
+            }
+            hw.push(format!("2 × Ø{} × {} steel pins for the wheel hexes", short(a.hex.pin.0), short(a.hex.pin.1)));
+            hw.push(format!("2 × {} × 6 screws and washers holding the hexes", if a.shaft.size >= 5.0 { "M3" } else { "M2" }));
+        }
+    }
+    hw.push(format!("4 × M3 × {} screws joining the halves, through the upper's bosses into the lower's", short(a.screw)));
+    if let Some(po) = &a.portal {
+        let need = po.cover + (po.floor + po.depth - 1.0).min(8.0);
+        hw.push(format!("6 × M2 × {} screws joining each box to its cover", short(screw_between(need, po.cover + po.floor + po.depth - 0.5))));
+    }
+    let bolted = a.lugs.iter().filter(|l| !l.threaded).count();
+    if bolted > 0 {
+        hw.push(format!("{bolted} × M3 bolts and nylock nuts for the links' rod ends"));
+    }
+    if a.lugs.iter().any(|l| l.threaded) {
+        hw.push("2 × M3 screws into the upper fin's ends, through the upper links' rod ends".to_string());
+    }
+    if let (Some(n), false) = (&a.neck, a.bushings) {
+        hw.push(format!("1 × shim washer {} × {} × 0.5 between the pinion and its inner bearing, which turns with it", short(n.shaft.size), short(n.shaft.size + 3.0)));
+    }
+    v["hardware"] = json!(hw);
+    v["print"] = json!({
+        "housing": if a.diff.is_some() { format!("each half on its split face: its domes rise from the bed and every hollow inside is roofed at 45°, the differential's chamber up to a {} mm flat, its one bridge", short(round(2.0 * (SQRT_2 * a.chamber_r - (a.chamber_r + 3.0))))) } else { "each half on its split face: its domes rise from the bed, every hollow inside roofed at 45°, so nothing bridges".to_string() },
+        "shafts": "lying on their flats, the pin holes upright",
+        "portals": "the boxes on their floors, the covers on their faces to the gears with the spigots up, the gears flat",
+        "differential": "as the Differential command prints its parts",
+    });
+    v["interfaces"] = json!(match a.kind {
+        Kind::Dead => format!("the stubs take OmiWheels' free-turning {} mm hex", short(a.hex.af)),
+        _ => format!("the ends take OmiWheels' pinned {} mm hex: its pin through the shaft's cross hole, a screw in the shaft's end", short(a.hex.af)),
+    });
+    if let Some(o) = out.as_object_mut() {
+        o.insert("axle".into(), v);
+    }
+    warn(out, &a.warnings);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plan_of(v: Value) -> Result<Plan, Failure> {
+        let e = entry();
+        let p = Params::check(&e, &v).unwrap();
+        plan(&p, &Ctx::defaults())
+    }
+
+    #[test]
+    fn a_portals_gears_mesh_tooth_to_gap() {
+        // Equal gears, the upper's tooth at the contact: the lower's gap is there.
+        for z in [12u32, 13, 24] {
+            let t = mesh_turn(z, z, FRAC_PI_2);
+            let gap = (-FRAC_PI_2 - t) * f64::from(z) / (2.0 * PI);
+            assert!(((gap - 0.5).rem_euclid(1.0)).min((0.5 - gap).rem_euclid(1.0)) < 1e-9, "z{z}: {gap}");
+        }
+        // Turning the upper by a turns the lower back by a z1 / z2.
+        let (z1, z2) = (12u32, 24u32);
+        let d = mesh_turn(z1, z2, 0.3) - mesh_turn(z1, z2, 0.0);
+        let pitch = 2.0 * PI / f64::from(z2);
+        assert!(((d + 0.3 * 12.0 / 24.0).rem_euclid(pitch)).min((-(d + 0.15)).rem_euclid(pitch)) < 1e-9);
+    }
+
+    #[test]
+    fn the_housing_follows_the_track_and_the_portal_its_gears() {
+        let beam = plan_of(json!({})).unwrap();
+        assert_eq!(beam.track, 190.0);
+        // 12 mm hexes 6 thick: the housing ends half a millimetre inside them.
+        assert_eq!(beam.house, 95.0 - 6.0 - 0.5);
+        let portal = plan_of(json!({"kind": "portal"})).unwrap();
+        let po = portal.portal.as_ref().unwrap();
+        // m1, 12 and 24 teeth: 18 mm of drop.
+        assert_eq!(po.drop, 18.0);
+        assert!(portal.house < beam.house - po.depth);
+        assert!(plan_of(json!({"kind": "portal", "track": 100})).is_err());
+    }
+
+    #[test]
+    fn a_stub_axle_reaches_from_its_cup_through_the_knuckle_and_the_hex() {
+        let a = plan_of(json!({"kind": "stub", "knuckle": 12})).unwrap();
+        assert_eq!(stub_length(&a), round(stub_cup_depth(&a) + 0.5 + 12.0 + 6.0));
+    }
+}

@@ -4,8 +4,8 @@ the options' `x-solidcraft-image`): technical diagrams on a light card, 512 x 38
 palette, which reads on SolidCraft's light and dark dialogs. Each is written as SVG to
 target/pictures/omipower/ and turned into PNG by Inkscape (on the PATH, or named by INKSCAPE).
 
-The parts and the bought parts are drawn to scale from the tables the plugin uses (src/cells.rs,
-src/motors.rs, src/servos.rs, src/packs.rs), the pictures of one choice at one scale, so that their
+The parts and the bought parts are drawn to scale from the tables the plugin uses (omicore's
+battery.rs, motor.rs and servo.rs), the pictures of one choice at one scale, so that their
 sizes compare: what the option is about in blue, what is around it in grey, sizes in orange. The 3-D
 scenes are built with make_icons.py's bodies, in the icons' projection.
 usage: python3 tools/make_pictures.py [name ...]"""
@@ -156,7 +156,7 @@ def scenes(pictures, box=(40, 70, W - 40, H - 30)):
 
 # ---- cells ---------------------------------------------------------------------------------------
 
-# The cells of src/cells.rs: (diameter, longest, shortest, button (Ø, height) or None).
+# The cells of omicore's battery.rs: (diameter, longest, shortest, button (Ø, height) or None).
 CELLS = {
     "aa": ("AA", 14.5, 50.5, 49.5, (5.5, 1.0)),
     "aaa": ("AAA", 10.5, 44.5, 43.3, (3.8, 0.8)),
@@ -426,7 +426,7 @@ def tray_pictures():
 
 # ---- motors ----------------------------------------------------------------------------------------
 
-# The motors of src/motors.rs, as their faces: (body Ø, flats, face: ("pair", s) / ("circle", n, d) /
+# The motors of omicore's motor.rs, as their faces: (body Ø, flats, face: ("pair", s) / ("circle", n, d) /
 # ("cross", a, b) / None, thread, boss Ø, shaft Ø, shaft offset, label).
 MOTORS = {
     "n20": ("box", 12.0, 10.0, ("pair", 9.0), "M1.6", 4.0, 3.0, 0.0, "2 × M1.6, 9.0 apart"),

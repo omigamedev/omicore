@@ -39,8 +39,12 @@ shots.json:
      "kind": "render",                     render (path traced), snapshot (edges) or animation
      "width": 1600, "height": 1200,
      "transparent": false,                 no background, and no ground for shadows
+     "section": "y=0.01,flip",             snapshots only: cut open as `solidcraft-cli snapshot
+                                           --section` cuts, so the inside shows
      "exposure": 0, "samples": 256,        EV and samples per pixel, renders only
      "drive": {"joint": "Spur gear z20*", "from": 0, "to": 360},   animations: a joint name pattern
+     "drives": [{"joint": "Pinion*", "from": 0, "to": 720}, {...}], or several joints at once, each
+                                           turned evenly over the frames (a motion study's keys)
      "frames": 72, "fps": 24}]}
 
 camera, kind, width, height, transparent, exposure, samples, frames and fps show their defaults;
@@ -360,22 +364,33 @@ def make(session: Session, shot: dict, images: Path) -> Path:
     # Drawn in the run's own folder, then put among the images whole.
     if kind == "animation":
         drawn = session.work / f"{name}.gif"
-        drive = shot["drive"]
-        joints = [j for j in built["joints"] if fnmatch.fnmatchcase(j, drive["joint"])]
-        if len(joints) != 1:
-            raise Failed(f"drive {drive['joint']!r} matches {len(joints)} of the joints: {', '.join(built['joints'])}")
         frames = shot["frames"]
-        end = drive["from"] + (drive["to"] - drive["from"]) * (frames - 1) / frames
-        session.run(f"{name}-animate", [{"command": "motion.export_animation", "params": {
-            "joint": joints[0], "from": drive["from"], "to": end, "samples": frames, "path": str(drawn),
-            "width": width, "height": height, "camera": camera, "fps": shot["fps"], "grid": False, "axes": False}}], design=design)
+        drives = shot.get("drives") or [shot["drive"]]
+        named = []
+        for drive in drives:
+            joints = [j for j in built["joints"] if fnmatch.fnmatchcase(j, drive["joint"])]
+            if len(joints) != 1:
+                raise Failed(f"drive {drive['joint']!r} matches {len(joints)} of the joints: {', '.join(built['joints'])}")
+            # From `from` up to, not including, `to`: a whole period loops without a repeated frame.
+            named.append((joints[0], drive["from"], drive["from"] + (drive["to"] - drive["from"]) * (frames - 1) / frames))
+        view = {"width": width, "height": height, "camera": camera, "fps": shot["fps"], "grid": False, "axes": False}
+        if len(named) == 1:
+            joint, start, end = named[0]
+            steps = [{"command": "motion.export_animation", "params": {"joint": joint, "from": start, "to": end, "samples": frames, "path": str(drawn), **view}}]
+        else:
+            # Several joints at once: a motion study keyed at its first and last frames.
+            keys = [{"joint": joint, "points": [[0, start], [frames - 1, end]]} for joint, start, end in named]
+            steps = [{"command": "motion.study", "params": {"name": name, "steps": frames - 1, "keys": keys}},
+                     {"command": "motion.export_animation", "params": {"study": name, "samples": frames, "path": str(drawn), **view}}]
+        session.run(f"{name}-animate", steps, design=design)
         return put(drawn, images / drawn.name)
     drawn = session.work / f"{name}.png"
     if kind == "render":
         session.picture("render", design, "--setup", SETUP, "--out", drawn, "--overwrite", "--timeout", 3600)
     else:
         session.picture("snapshot", design, "--view", SETUP, "--out", drawn, "--width", width, "--height", height,
-                        "--no-grid", "--no-axes", "--quality", "fine", *(["--transparent"] if shot["transparent"] else []))
+                        "--no-grid", "--no-axes", "--quality", "fine", *(["--transparent"] if shot["transparent"] else []),
+                        *(["--section", shot["section"]] if shot.get("section") else []))
     return put(drawn, images / drawn.name)
 
 
@@ -434,8 +449,8 @@ def main() -> None:
             sys.exit(f"a shot needs a name and parts: {json.dumps(shot)[:200]}")
         if shot["kind"] not in KINDS:
             sys.exit(f"{shot['name']}: kind {shot['kind']!r} is none of {', '.join(KINDS)}")
-        if shot["kind"] == "animation" and "drive" not in shot:
-            sys.exit(f"{shot['name']}: an animation needs a drive")
+        if shot["kind"] == "animation" and "drive" not in shot and not shot.get("drives"):
+            sys.exit(f"{shot['name']}: an animation needs a drive or drives")
     unknown = set(args.shots) - {s["name"] for s in shots}
     if unknown:
         sys.exit(f"no such shot: {', '.join(sorted(unknown))}")

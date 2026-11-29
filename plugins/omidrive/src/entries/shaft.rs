@@ -47,8 +47,11 @@ const ENDS: [Opt; 4] = [
 /// The choice of how many segments a stepped shaft has.
 const SEGMENTS: [Opt; 5] = [opt("2", "2"), opt("3", "3"), opt("4", "4"), opt("5", "5"), opt("6", "6")];
 
-/// For segment `i + 2`, the counts that show it.
-const SHOWN: [&[&str]; 5] = [&["2", "3", "4", "5", "6"], &["3", "4", "5", "6"], &["4", "5", "6"], &["5", "6"], &["6"]];
+/// For segment `i + 2`, the counts that hide it. SolidCraft reads a count a script leaves out as
+/// missing, which matches no `in`: a segment's fields are shown unless the count is one of these,
+/// so a script that gives segment 2's or 3's size without the count (which is 3 by default) keeps
+/// it. Segment 2 shows whatever the count.
+const HIDDEN: [&[&str]; 5] = [&[], &["2"], &["2", "3"], &["2", "3", "4"], &["2", "3", "4", "5"]];
 
 const PROFILE_KEYS: [&str; 5] = ["profile_2", "profile_3", "profile_4", "profile_5", "profile_6"];
 const SIZE_KEYS: [&str; 5] = ["size_2", "size_3", "size_4", "size_5", "size_6"];
@@ -86,7 +89,7 @@ pub fn entry() -> Entry {
         choice("segments", "Segments", "3", &SEGMENTS).help("How many segments the stepped shaft has, the first being the Shaft section's").when(kind("stepped")).section("Steps"),
     ];
     for i in 0..5 {
-        let shown = || When::All(vec![When::Is("kind", "stepped"), When::OneOf("segments", SHOWN[i])]);
+        let shown = || if HIDDEN[i].is_empty() { When::Is("kind", "stepped") } else { When::All(vec![When::Is("kind", "stepped"), When::NoneOf("segments", HIDDEN[i])]) };
         f.push(choice(PROFILE_KEYS[i], PROFILE_TITLES[i], "round", &PROFILES).help("This segment's section. Every segment lies on the flat the smallest needs, so the shaft prints in one piece").when(shown()));
         f.push(num(SIZE_KEYS[i], SIZE_TITLES[i], 0.0, 0.0, 30.0).help("This segment's diameter or width across flats, in mm. 0: a millimetre less than the segment before at 1/10, scaled, and 2 at least: a shoulder that stops a bearing or a gear").when(shown()));
         f.push(num(LENGTH_KEYS[i], LENGTH_TITLES[i], 0.0, 0.0, 300.0).help("This segment's length, in mm. 0: 10 at 1/10, scaled").when(shown()));

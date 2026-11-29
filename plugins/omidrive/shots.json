@@ -1414,6 +1414,170 @@
         "fov": 16,
         "fill": 0.95
       }
+    },
+    {
+      "name": "differential",
+      "parts": [
+        {
+          "entry": "differential",
+          "params": {
+            "plane": "XZ"
+          }
+        }
+      ],
+      "colours": {
+        "Diff case *": "silver",
+        "Diff ring *": "blue",
+        "Diff pinion *": "orange",
+        "Diff side gear *": "teal",
+        "Diff spider *": "yellow",
+        "Diff cross*": "red",
+        "Diff outdrive *": "graphite",
+        "Diff cup *": "silver",
+        "Diff case pin *": "steel"
+      },
+      "camera": {
+        "yaw": -32,
+        "pitch": 52,
+        "fov": 20,
+        "fill": 0.9
+      },
+      "kind": "snapshot",
+      "section": "z=0.01"
+    },
+    {
+      "name": "differential-turning",
+      "parts": [
+        {
+          "entry": "differential",
+          "params": {
+            "plane": "XZ"
+          }
+        }
+      ],
+      "colours": {
+        "Diff case *": "silver",
+        "Diff ring *": "blue",
+        "Diff pinion *": "orange",
+        "Diff side gear *": "teal",
+        "Diff spider *": "yellow",
+        "Diff cross*": "red",
+        "Diff outdrive *": "graphite",
+        "Diff cup *": "silver",
+        "Diff case pin *": "steel"
+      },
+      "camera": {
+        "yaw": -32,
+        "pitch": 30,
+        "fov": 20,
+        "fill": 0.85
+      },
+      "kind": "animation",
+      "width": 800,
+      "height": 600,
+      "drives": [
+        {
+          "joint": "Diff pinion * axis",
+          "from": 0,
+          "to": 1107.6923
+        },
+        {
+          "joint": "Diff side gear * axis",
+          "from": 0,
+          "to": 180
+        }
+      ],
+      "frames": 72,
+      "fps": 24
+    },
+    {
+      "name": "gearbox",
+      "parts": [
+        {
+          "entry": "gearbox",
+          "params": {
+            "slipper": "dual",
+            "joints": false
+          },
+          "move": {
+            "axis": [
+              1,
+              0,
+              0
+            ],
+            "angle": "180 deg"
+          }
+        }
+      ],
+      "colours": {
+        "Gearbox half *": "blue",
+        "Gearbox spur *": "orange",
+        "Gearbox pinion *": "yellow",
+        "Gearbox top gear *": "orange",
+        "Gearbox idler *": "yellow",
+        "Gearbox top shaft *": "steel",
+        "Gearbox spacer *": "silver",
+        "Gearbox slipper hub *": "silver",
+        "Gearbox slipper pad *": "teal",
+        "Gearbox slipper plate *": "silver",
+        "Gearbox slipper spring *": "red",
+        "Gearbox diff *": "silver",
+        "Gearbox diff cup *": "graphite"
+      },
+      "camera": {
+        "yaw": -30,
+        "pitch": 38,
+        "fov": 20,
+        "fill": 0.9
+      }
+    },
+    {
+      "name": "axle-beam",
+      "parts": [
+        {
+          "entry": "axle",
+          "params": {}
+        }
+      ],
+      "colours": {
+        "Axle housing *": "blue",
+        "Half-shaft *": "graphite",
+        "Axle pinion shaft *": "steel",
+        "Axle diff *": "silver"
+      },
+      "camera": {
+        "yaw": -62,
+        "pitch": 24,
+        "fov": 18,
+        "fill": 0.92
+      }
+    },
+    {
+      "name": "axle-portal",
+      "parts": [
+        {
+          "entry": "axle",
+          "params": {
+            "kind": "portal"
+          }
+        }
+      ],
+      "colours": {
+        "Axle housing *": "blue",
+        "Half-shaft *": "graphite",
+        "Axle pinion shaft *": "steel",
+        "Axle diff *": "silver",
+        "Axle portal box *": "orange",
+        "Axle portal cover *": "orange",
+        "Axle portal gear *": "yellow",
+        "Axle wheel stub *": "graphite"
+      },
+      "camera": {
+        "yaw": -62,
+        "pitch": 18,
+        "fov": 18,
+        "fill": 0.92
+      }
     }
   ]
 }

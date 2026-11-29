@@ -142,6 +142,25 @@ mod tests {
     }
 
     #[test]
+    fn rows_match_the_drawings_and_hitecs_sheet() {
+        // The 9 g micro (the battery notes, section 6): RM001-S's 23.1 × 11.9 case, 26.0 high, its
+        // ear holes 27.9 apart and the ears' underside 15.8 up; SG90's 32.2 over the ears and 31
+        // high overall.
+        let micro = servo("micro").unwrap();
+        assert_eq!((micro.body, micro.height, micro.holes, micro.ear_height, micro.ear_span, micro.output[1]), ([23.1, 11.9], 26.0, [27.9, 0.0], 15.8, 32.2, 31.0));
+        // The standard: Power HD's holes 49.5 × 10, the S3003's 36.1 high, Futaba's 25T.
+        let standard = servo("standard").unwrap();
+        assert_eq!((standard.holes, standard.height, standard.spline), ([49.5, 10.0], 36.1, "25t"));
+        // Hitec's horn and spline sheet: 15T Ø4.0, 21T Ø5.0, micro 25T Ø5.0, H24T Ø5.76, 25T Ø6.0;
+        // and JR's 23 teeth.
+        for (key, teeth, diameter) in [("15t", 15, 4.0), ("21t", 21, 5.0), ("25t-micro", 25, 5.0), ("24t", 24, 5.76), ("25t", 25, 6.0)] {
+            let s = spline(key).unwrap();
+            assert_eq!((s.teeth, s.diameter), (teeth, diameter), "{key}");
+        }
+        assert_eq!(spline("23t").unwrap().teeth, 23);
+    }
+
+    #[test]
     fn a_spline_bore_alternates_roots_and_tips() {
         let s = spline("25t").unwrap();
         let pts = s.bore(0.2);

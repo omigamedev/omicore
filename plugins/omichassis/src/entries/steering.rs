@@ -55,11 +55,11 @@ pub fn entry() -> Entry {
         choice("mechanism", "Linkage", "bellcrank", &MECHANISMS).help("What the servo drives the tie rods through: a bellcrank pair with a drag link, or a rack and pinion").link(readme::STEERING).section("Steering"),
         num("wheelbase", "Wheelbase L (mm, 0 = from the scale)", 0.0, 0.0, 600.0).help("From the front axle to the rear axle, in mm. 0: 260 at 1/10").link(readme::ACKERMANN),
         num("kingpins", "Kingpin distance w (mm, 0 = from the scale)", 0.0, 0.0, 400.0)
-            .help("From one steering axis to the other, across the car, in mm: the track at the kingpins, not the wheels'. 0: 160 at 1/10")
+            .help("From one steering axis to the other, across the car, in mm: the track at the kingpins, not the wheels'. 0: 160 at 1/10, and at least what the linkage needs: nine steering arms and 12 mm, and for a rack its rail's room past the travel")
             .link(readme::ACKERMANN),
         num("ackermann", "Ackermann (%)", 100.0, -50.0, 150.0).help("How far the inside wheel turns past the outside one: 100 is Ackermann's, every wheel round one centre; 0 parallel; below 0 anti-Ackermann, for racing").link(readme::ACKERMANN),
         num("lock", "Lock (°)", 30.0, 10.0, 45.0).help("How far the inside wheel steers at full lock, degrees: the range the arms are solved over and the reply's table runs to"),
-        num("arm", "Steering arm (mm, 0 = from the scale)", 0.0, 0.0, 50.0).help("From the kingpin to the tie rod's ball, in mm: the knuckles' arms and the bellcranks' output arms. 0: 15 at 1/10").link(readme::STEERING),
+        num("arm", "Steering arm (mm, 0 = from the scale)", 0.0, 0.0, 50.0).help("From the kingpin to the tie rod's ball, in mm: the knuckles' arms and the bellcranks' output arms. 0: 15 at 1/10, and with bellcranks long enough to put the servo saver's ball seats past its spokes, 12 on a standard servo's 25T spline").link(readme::STEERING),
         always(knuckle::entry().field("steer").expect("the knuckle's tie rod").clone()),
         choice("servo", "Servo", "standard", &SERVOS).help("The servo the saver goes on, from its makers' drawings").link(readme::SAVER).section("Servo saver"),
         choice("horn", "Saver on the servo", "printed", &HORNS).help("How the saver holds the servo's output: a printed spline, or the servo's own horn screwed to it").link(readme::SAVER),
@@ -192,42 +192,67 @@ fn half_of(kingpins: f64, arm: f64) -> f64 {
     kingpins / 2.0 - 3.5 * arm
 }
 
+/// The kingpin distance that puts the inner balls `half` from the middle.
+fn kingpins_for(half: f64, arm: f64) -> f64 {
+    2.0 * (half + 3.5 * arm)
+}
+
+/// `least`, rounded up to the step a size from the scale is rounded to.
+fn up_to(least: f64, step: f64) -> f64 {
+    (least / step - 1e-9).ceil() * step
+}
+
 pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     let rack = p.choice("mechanism") == "rack";
-    let kingpins = super::sized(p.num("kingpins"), 160.0, 40.0, 1.0, ctx.scale);
     let wheelbase = super::sized(p.num("wheelbase"), 260.0, 60.0, 1.0, ctx.scale);
-    let arm = super::sized(p.num("arm"), 15.0, 5.0, 0.5, ctx.scale);
+    let servo = servo::servo(p.choice("servo")).ok_or_else(|| Failure::Input("servo", "is not a servo the saver knows".into()))?;
+    let saver = saver_of(p, ctx, &servo)?;
+    let ball = balljoint::ball_of(p, ctx)?;
+    // The saver is the right bellcrank: its arms' ball seats stand past its spokes, on its arms,
+    // their pilots walled, so the spokes bend between the servo and the linkage. Arms from the
+    // scale reach that far.
+    let least = saver.inner + pilot(ball.thread(), ctx.printer.hole_comp) / 2.0 + SEAT_WALL;
+    let arm = super::sized(p.num("arm"), 15.0, if rack { 5.0 } else { up_to(least.max(5.0), 0.5) }, 0.5, ctx.scale);
+    // The bellcranks (or the rack's balls) an arm and 6 mm from the middle, or more: kingpins from
+    // the scale are as far apart as that needs.
+    let least_kingpins = kingpins_for(arm + 6.0, arm);
+    let mut kingpins = super::sized(p.num("kingpins"), 160.0, up_to(least_kingpins.max(40.0), 1.0), 1.0, ctx.scale);
     let (target, lock) = (p.num("ackermann"), p.num("lock"));
     let behind = p.choice("steer") != "front";
-    let half = half_of(kingpins, arm);
-    // The bellcranks (or the rack's balls) an arm and 6 mm from the middle, or more.
-    if half < arm + 6.0 {
-        return Err(Failure::Input("kingpins", format!("is {} mm: with {} mm arms the linkage needs {} mm or more between the kingpins", mm(kingpins), mm(arm), mm(9.0 * arm + 12.0))));
-    }
-    let drive = if rack { Drive::Rack { half } } else { Drive::Bellcranks { half, arm } };
-    let ball = balljoint::ball_of(p, ctx)?;
     // The knuckles' arms' balls stand up their knuckles, which caster and KPI lean with their
     // steering axes: the linkage is solved for the balls where they are. Knuckles of your own are
     // taken as upright.
     let lean = if p.flag("knuckles") { Lean::of(Axis { caster: p.num("caster"), kpi: p.num("kpi") }, knuckle::ARM_HEIGHT / 2.0 + ball.rise()) } else { Lean::UPRIGHT };
-    let start = Linkage { kingpins, wheelbase, arm, beta: 20.0, behind, drive, lean };
-    let linkage = start
-        .solved(target, lock)
-        .ok_or_else(|| Failure::Input("lock", format!("is {}°, and no steering arm angle reaches it with {} mm arms: a smaller lock, or a lower Ackermann", deg(lock), mm(arm))))?;
     let steps = (lock / 5.0).round().max(2.0) as u32;
-    let range = linkage.range(lock, steps).ok_or_else(|| Failure::Input("lock", "is out of the linkage's reach".into()))?;
-    let servo = servo::servo(p.choice("servo")).ok_or_else(|| Failure::Input("servo", "is not a servo the saver knows".into()))?;
-    let saver = saver_of(p, ctx, &servo)?;
-    let full = range.last().map_or(0.0, |pt| pt.input.abs());
+    let mut widened = 0;
+    let (linkage, range, full) = loop {
+        let half = half_of(kingpins, arm);
+        if half < arm + 6.0 - 1e-9 {
+            return Err(Failure::Input("kingpins", format!("is {} mm: with {} mm arms the linkage needs {} mm or more between the kingpins", mm(kingpins), mm(arm), mm(least_kingpins))));
+        }
+        let drive = if rack { Drive::Rack { half } } else { Drive::Bellcranks { half, arm } };
+        let start = Linkage { kingpins, wheelbase, arm, beta: 20.0, behind, drive, lean };
+        let linkage = start
+            .solved(target, lock)
+            .ok_or_else(|| Failure::Input("lock", format!("is {}°, and no steering arm angle reaches it with {} mm arms: a smaller lock, or a lower Ackermann", deg(lock), mm(arm))))?;
+        let range = linkage.range(lock, steps).ok_or_else(|| Failure::Input("lock", "is out of the linkage's reach".into()))?;
+        let full = range.last().map_or(0.0, |pt| pt.input.abs());
+        // A rack's rail holds past its travel between the groove's ends: kingpins from the scale
+        // are as far apart as that needs too, the linkage solved again for them.
+        let need = kingpins_for(super::steering_rack::least_half(full), arm);
+        if rack && p.num("kingpins") <= 0.0 && kingpins < need - 1e-9 && widened < 8 {
+            kingpins = up_to(need, 1.0);
+            widened += 1;
+            continue;
+        }
+        break (linkage, range, full);
+    };
     let throw = if rack { full } else { full.to_degrees() };
     // The servo turns the saver: a bellcrank turns with it, a rack moves the pinion's radius per radian.
     let servo_turn = if rack { (full / pinion_of(&saver).1).to_degrees() } else { throw };
     if servo_turn > 60.0 {
         return Err(Failure::Input("arm", format!("needs the servo to turn {}° each way to reach the lock, and servos turn about 45°: shorter steering arms, or a smaller lock", deg(servo_turn))));
     }
-    // The saver is the right bellcrank: its arms' ball seats stand past its spokes, on its arms,
-    // their pilots walled, so the spokes bend between the servo and the linkage.
-    let least = saver.inner + pilot(ball.thread(), ctx.printer.hole_comp) / 2.0 + SEAT_WALL;
     if !rack && arm < least - 1e-9 {
         let what = if saver.horn.is_some() { "screwed to a bought horn" } else { "on its spline" };
         return Err(Failure::Input("arm", format!("puts the bellcranks' balls {} mm from the servo saver's axis, inside its spokes: the saver {what} takes them {} mm out or more: longer steering arms, or the rack", mm(arm), mm(least))));

@@ -31,7 +31,7 @@ fn num(v: &Value) -> f64 {
     v.as_f64().unwrap_or_else(|| panic!("{v} is not a number"))
 }
 
-const ENTRIES: [&str; 5] = ["shaft", "ujoint", "coupling", "bearing", "adaptor"];
+const ENTRIES: [&str; 8] = ["shaft", "ujoint", "coupling", "bearing", "adaptor", "differential", "gearbox", "axle"];
 
 #[test]
 fn the_manifest_is_written_from_the_entries() {
@@ -80,6 +80,77 @@ fn no_field_is_dropped_when_a_script_leaves_its_controller_out() {
     }
 }
 
+/// Whether `when` holds as SolidCraft reads a script's `values`: a field the script leaves out is
+/// missing, which matches neither `eq` nor `in`, and a `not` turns that over.
+fn holds_in_solidcraft(when: &schema::When, values: &Value) -> bool {
+    use schema::When::*;
+    let given = |key: &str| values.get(key).filter(|v| !v.is_null()).cloned();
+    match when {
+        Is(field, value) => given(field).is_some_and(|v| v.as_str() == Some(value)),
+        OneOf(field, among) => given(field).is_some_and(|v| v.as_str().is_some_and(|s| among.contains(&s))),
+        NoneOf(field, among) => !given(field).is_some_and(|v| v.as_str().is_some_and(|s| among.contains(&s))),
+        NonZero(field) => !given(field).is_some_and(|v| v.as_f64() == Some(0.0)),
+        On(field) => given(field).is_some_and(|v| v.as_bool() == Some(true)),
+        NotOff(field) => !given(field).is_some_and(|v| v.as_bool() == Some(false)),
+        All(all) => all.iter().all(|w| holds_in_solidcraft(w, values)),
+        Any(any) => any.iter().any(|w| holds_in_solidcraft(w, values)),
+    }
+}
+
+/// The clauses of `when` that name what a field's controller shows it at, and hold at the
+/// controller's default: SolidCraft drops the field when a script leaves that controller out,
+/// though the plugin reads the controller as its default and the field as given.
+fn clauses_holding_at_default(entry: &schema::Entry, when: &schema::When, out: &mut Vec<String>) {
+    use schema::When::*;
+    let default_choice = |key: &str| match entry.field(key).map(|f| &f.ty) {
+        Some(schema::Ty::Choice { default, .. }) => Some(*default),
+        _ => None,
+    };
+    match when {
+        Is(field, value) if default_choice(field) == Some(*value) => out.push(format!("Is({field}, {value})")),
+        OneOf(field, among) if default_choice(field).is_some_and(|d| among.contains(&d)) => out.push(format!("OneOf({field}, {among:?})")),
+        On(field) if matches!(entry.field(field).map(|f| &f.ty), Some(schema::Ty::Flag { default: true })) => out.push(format!("On({field})")),
+        All(all) | Any(all) => all.iter().for_each(|w| clauses_holding_at_default(entry, w, out)),
+        _ => {}
+    }
+}
+
+#[test]
+fn no_clause_of_a_condition_holds_at_its_controllers_default() {
+    // Clause by clause, inside an All or an Any too: a clause that holds at its controller's
+    // default is written as NoneOf the other values, or NotOff its flag.
+    for entry in entries::all() {
+        for field in &entry.fields {
+            let mut wrong = Vec::new();
+            if let Some(when) = &field.when {
+                clauses_holding_at_default(&entry, when, &mut wrong);
+            }
+            assert!(wrong.is_empty(), "{}.{}: {wrong:?}", entry.name, field.key);
+        }
+    }
+}
+
+#[test]
+fn a_stepped_shaft_keeps_the_steps_a_script_gives_without_their_count() {
+    // The count is 3 by default: a script that gives segment 2's size and segment 3's profile but
+    // leaves the count out keeps them, in SolidCraft's reading of the form and in the plugin's.
+    let script = json!({"kind": "stepped", "size_2": 8, "profile_3": "hex", "size_3": 5});
+    let shaft = entries::find("shaft").unwrap();
+    for key in ["size_2", "profile_3", "size_3"] {
+        let when = shaft.field(key).unwrap().when.as_ref().unwrap();
+        assert!(holds_in_solidcraft(when, &script), "SolidCraft drops {key}");
+    }
+    // Segment 4 shows for 4 segments and more: given without the count, the plugin builds 3.
+    assert!(!holds_in_solidcraft(shaft.field("size_4").unwrap().when.as_ref().unwrap(), &json!({"kind": "stepped", "segments": "3"})));
+    assert!(holds_in_solidcraft(shaft.field("size_4").unwrap().when.as_ref().unwrap(), &json!({"kind": "stepped", "segments": "4"})));
+    let mut h = Fake::default();
+    let out = build(&mut h, "shaft", script).unwrap();
+    let sizes: Vec<f64> = out["sections"].as_array().unwrap().iter().map(|s| num(&s["size_mm"])).collect();
+    assert_eq!(sizes.len(), 3, "{out}");
+    assert_eq!((sizes[1], sizes[2]), (8.0, 5.0));
+    assert_eq!(out["sections"][2]["profile"], json!("hex"));
+}
+
 #[test]
 fn every_field_explains_itself_and_every_picture_is_in_the_package() {
     let mut named = std::collections::BTreeSet::new();
@@ -111,6 +182,13 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
         ("adaptor", "kind"),
         ("adaptor", "outside"),
         ("adaptor", "hold"),
+        ("differential", "layout"),
+        ("differential", "diff"),
+        ("differential", "outdrive"),
+        ("gearbox", "housing"),
+        ("gearbox", "slipper"),
+        ("axle", "kind"),
+        ("axle", "links"),
     ] {
         let e = entries::find(entry).unwrap();
         let f = e.fields.iter().find(|f| f.key == key).unwrap_or_else(|| panic!("{entry}.{key}"));
@@ -136,7 +214,7 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
         let name = file.unwrap().file_name().into_string().unwrap();
         assert!(named.contains(format!("pictures/{name}").as_str()), "pictures/{name} is shown by no option");
     }
-    for icon in ["icons/shaft.svg", "icons/ujoint.svg", "icons/coupling.svg", "icons/bearing.svg", "icons/adaptor.svg", "icons/drive.svg"] {
+    for icon in ["icons/shaft.svg", "icons/ujoint.svg", "icons/coupling.svg", "icons/bearing.svg", "icons/adaptor.svg", "icons/differential.svg", "icons/gearbox.svg", "icons/axle.svg", "icons/drive.svg"] {
         let svg = std::fs::read_to_string(root.join(icon)).unwrap_or_else(|e| panic!("{icon}: {e} (tools/make_icons.py draws it)"));
         assert!(svg.contains("viewBox=\"0 0 64 64\"") && !svg.contains("<text") && svg.len() < 64 * 1024, "{icon}");
     }
@@ -162,7 +240,7 @@ fn every_help_link_opens_a_section_of_the_readme() {
         }
     }
     // Every section the readme module names is linked from some field.
-    assert_eq!(linked.len(), 15, "{linked:?}");
+    assert_eq!(linked.len(), 21, "{linked:?}");
 }
 
 #[test]
@@ -367,6 +445,16 @@ fn inputs_are_refused_before_anything_is_built() {
         ("adaptor", json!({"kind": "sleeve", "outside_size": 5}), "outside_size"),
         ("adaptor", json!({"kind": "bearing", "bearing": "MR63"}), "bearing"),
         ("adaptor", json!({"kind": "spring_perch", "spring_id": 4}), "spring_id"),
+        ("differential", json!({"spiders": "3"}), "side_teeth"),
+        ("differential", json!({"spiders": "3", "side_teeth": 18, "steel_pin": true}), "steel_pin"),
+        ("differential", json!({"layout": "centre", "ring_teeth": 30, "ring_module": 1}), "ring_teeth"),
+        ("gearbox", json!({"idlers": 0}), "spur_teeth"),
+        ("gearbox", json!({"slipper": "single", "preload": 20}), "preload"),
+        ("gearbox", json!({"motor": "tt"}), "motor"),
+        ("axle", json!({"tube": 8}), "tube"),
+        ("axle", json!({"track": 80}), "track"),
+        ("axle", json!({"kind": "portal", "track": 130}), "track"),
+        ("axle", json!({"kind": "portal", "portal_in": 8, "portal_out": 8, "portal_module": 0.8}), "portal_in"),
     ] {
         let mut h = Fake::default();
         match build(&mut h, entry, params.clone()) {
@@ -416,6 +504,14 @@ fn every_entry_builds_at_every_scale() {
             ("bearing", json!({"kind": "seat", "housing": "pillow"})),
             ("adaptor", json!({})),
             ("adaptor", json!({"kind": "ball_stud"})),
+            ("differential", json!({})),
+            ("differential", json!({"layout": "centre"})),
+            ("gearbox", json!({})),
+            ("gearbox", json!({"slipper": "dual"})),
+            ("axle", json!({})),
+            ("axle", json!({"kind": "portal"})),
+            ("axle", json!({"kind": "dead"})),
+            ("axle", json!({"kind": "stub"})),
         ] {
             let mut h = Fake::default();
             h.set_param("omi_scale", &n.to_string(), "");
@@ -444,6 +540,13 @@ fn the_largest_inputs_stay_within_a_runs_host_calls() {
         ("coupling", json!({"kind": "jaw", "jaws": "4"})),
         ("bearing", json!({"rollers": 0, "housing": "pillow", "outside": 80, "bore": 60})),
         ("bearing", json!({"kind": "ball", "bore": 60, "housing": "flange", "bolts": "4"})),
+        ("differential", json!({"steel_pin": true, "spiders": "4"})),
+        ("differential", json!({"layout": "centre", "steel_pin": true})),
+        ("gearbox", json!({"idlers": 3, "slipper": "dual", "steel_pin": true})),
+        ("gearbox", json!({"idlers": 3, "slipper": "dual", "outdrive": "hex", "housing": "frame"})),
+        ("axle", json!({"kind": "portal", "steel_pin": true, "links": "4link"})),
+        ("axle", json!({"kind": "portal", "steel_pin": true, "links": "panhard", "portal_in": 13, "portal_out": 29})),
+        ("axle", json!({"steel_pin": true, "links": "4link"})),
     ] {
         let mut h = Fake::default();
         build(&mut h, entry, params.clone()).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"));
@@ -478,7 +581,11 @@ fn every_input_of_every_entry_can_change_without_the_plugin_failing() {
             "ujoint" => vec![json!({}), json!({"kind": "double", "angle": 20}), json!({"pins": "steel", "fix": "cross_pin"})],
             "coupling" => vec![json!({}), json!({"kind": "jaw"}), json!({"kind": "oldham"}), json!({"kind": "dogbone"}), json!({"kind": "clamp"})],
             "bearing" => vec![json!({}), json!({"kind": "ball", "housing": "pillow"}), json!({"kind": "seat", "housing": "flange"}), json!({"kind": "bushing"})],
-            _ => vec![json!({}), json!({"kind": "bearing"}), json!({"kind": "ball_stud"}), json!({"kind": "spring_perch"})],
+            "adaptor" => vec![json!({}), json!({"kind": "bearing"}), json!({"kind": "ball_stud"}), json!({"kind": "spring_perch"})],
+            "differential" => vec![json!({}), json!({"layout": "centre"}), json!({"diff": "spool"})],
+            "gearbox" => vec![json!({}), json!({"slipper": "dual"}), json!({"housing": "frame", "idlers": 2})],
+            "axle" => vec![json!({}), json!({"kind": "portal"}), json!({"kind": "dead"}), json!({"kind": "stub"})],
+            _ => vec![json!({})],
         };
         for base in bases {
             for field in &entry.fields {
@@ -497,4 +604,78 @@ fn every_input_of_every_entry_can_change_without_the_plugin_failing() {
         }
     }
     assert!(runs > 1000, "{runs}");
+}
+
+#[test]
+fn a_differential_drives_its_case_and_lets_its_outdrives_differ() {
+    let mut h = Fake::default();
+    let out = build(&mut h, "differential", json!({})).unwrap();
+    let d = &out["differential"];
+    // Four spiders between 16-tooth side gears: twice 16 shares out among four.
+    assert_eq!(d["spiders"]["assembly"], json!("2 × 16 ÷ 4 = 8, whole"));
+    assert_eq!(d["ratio"], json!(3.076923));
+    // Revolutes for the case, the pinion, both side gears and the four spiders; couplings from the
+    // pinion to the case, and from side gear A to side gear B and to each spider.
+    let joints = h.args("joint.as_built");
+    assert_eq!(joints.iter().filter(|j| j["type"] == json!("revolute")).count(), 8);
+    assert_eq!(h.args("joint.gear").len(), 6);
+    // The case's other half, the ring, the cross and the eight pins, held on half A by one group.
+    let groups = h.args("joint.rigid_group");
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0]["occurrences"].as_array().unwrap().len(), 1 + 2 + 1 + 8);
+    // The dogbone that plunges in its cups leans as far as Bone::room lets it.
+    assert!(num(&d["outdrives"]["cup"]["angle_room_deg"]) >= 20.0, "{d}");
+    // A spool: no spiders, the outdrives keyed in the case, nothing to couple but the pinion.
+    let mut h = Fake::default();
+    let out = build(&mut h, "differential", json!({"diff": "spool"})).unwrap();
+    assert!(out["components"].as_array().unwrap().iter().all(|c| !c.as_str().unwrap().contains("spider")));
+    assert_eq!(h.args("joint.gear").len(), 1);
+}
+
+#[test]
+fn a_gearbox_reports_its_ratio_speed_torque_and_slipper_force() {
+    let mut h = Fake::default();
+    let out = build(&mut h, "gearbox", json!({"slipper": "single", "bought_spring": true, "spring_rate": 10, "preload": 2})).unwrap();
+    let g = &out["gearbox"];
+    // 60 / 15 × 52 / 20.
+    assert_eq!(g["ratio"], json!(10.4));
+    assert!((num(&g["output_speed_rpm"]) - 3000.0 * 7.4 / 10.4).abs() < 1e-3, "{g}");
+    // One idler: two meshes inside, and the spur's: three, each losing its share.
+    assert!((num(&g["torque"]["multiplier"]) - 10.4 * drive::MESH_EFFICIENCY.powi(3)).abs() < 1e-3);
+    // 10 N/mm squeezed 2 mm: 20 N, slipping at n μ F r.
+    let sl = &g["slipper"];
+    assert_eq!(sl["spring"]["force_n"], json!(20.0));
+    let r = num(&sl["pad_mean_radius_mm"]);
+    assert!((num(&sl["slip_torque_nm"]) - drive::slip_torque(1, drive::PAD_FRICTION, 20.0, r)).abs() < 1e-6);
+    // The pinion drives the top shaft, the top gear the idler, the idler the differential.
+    assert!(h.args("joint.gear").len() >= 3);
+    // A printed spring's force follows its rate, worked from the wire.
+    let mut h = Fake::default();
+    let out = build(&mut h, "gearbox", json!({"slipper": "dual"})).unwrap();
+    let sp = &out["gearbox"]["slipper"]["spring"];
+    assert!((num(&sp["force_n"]) - num(&sp["rate_n_per_mm"]) * num(&sp["squeeze_mm"])).abs() < 0.01, "{sp}");
+    assert_eq!(out["gearbox"]["slipper"]["faces"], json!(2));
+}
+
+#[test]
+fn an_axle_turns_both_wheel_ends_through_its_differential() {
+    let mut h = Fake::default();
+    let out = build(&mut h, "axle", json!({})).unwrap();
+    let a = &out["axle"];
+    assert_eq!(a["ring_and_pinion"], json!("40 / 13 = 3.08"));
+    // The halves join with four M3 screws; the half-shafts turn with their side gears.
+    assert!(a["hardware"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().starts_with("4 × M3")));
+    assert!(h.args("joint.rigid_group").len() >= 4);
+    // A portal's wheel stubs follow the half-shafts' own turns, 12 to 24, a loop through the case.
+    let mut h = Fake::default();
+    let out = build(&mut h, "axle", json!({"kind": "portal"})).unwrap();
+    let portal = h.args("joint.gear").into_iter().filter(|g| g["ra"] == json!(12.0) && g["rb"] == json!(24.0)).count();
+    assert_eq!(portal, 2);
+    assert_eq!(out["axle"]["portal"]["drop_mm"], json!(18.0));
+    assert!((num(&out["axle"]["overall_ratio"]) - 40.0 / 13.0 * 2.0).abs() < 1e-3);
+    // A stub axle: a stub and its cup, turning on the design.
+    let mut h = Fake::default();
+    let out = build(&mut h, "axle", json!({"kind": "stub"})).unwrap();
+    assert_eq!(out["components"].as_array().unwrap().len(), 2);
+    assert!(num(&out["axle"]["cup"]["angle_room_deg"]) >= 20.0);
 }

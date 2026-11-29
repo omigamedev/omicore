@@ -261,13 +261,10 @@ pub(crate) fn tooth_fields(teeth: u32, normal: bool) -> Vec<Field> {
 /// The help of a slanted gear's Tooth size: its module and its diametral pitch are normal.
 const NORMAL_TOOTH_SIZE: &str = "How the teeth are sized, square to the slanted teeth: by a normal module in mm, or by a normal diametral pitch P (normal module = 25.4 / P), as RC cars' gears are. Across the axis the pitch is P × cos(helix angle) teeth per inch of pitch diameter. Gears in mesh have the same";
 
-/// The tooth sizes besides a module typed in mm, as the Tooth size choice offers them: three
-/// diametral pitches P, teeth per inch of pitch diameter (module = 25.4 / P), and Tamiya's module.
-/// A helical or herringbone gear's are normal, square to its teeth, as its module is: its pitch
-/// across the axis, teeth per inch of its pitch diameter, is P × cos(helix angle).
-pub(crate) const TOOTH_SIZES: [(&str, f64); 4] = [("32p", 25.4 / 32.0), ("48p", 25.4 / 48.0), ("64p", 25.4 / 64.0), ("tamiya", 0.6)];
-
-/// The Tooth size choice's values that give the module themselves.
+/// The Tooth size choice's values that give the module themselves: omicore's tooth sizes
+/// ([`crate::gear::TOOTH_SIZES`]), three diametral pitches P and Tamiya's module. A helical or
+/// herringbone gear's are normal, square to its teeth, as its module is: its pitch across the axis,
+/// teeth per inch of its pitch diameter, is P × cos(helix angle).
 const SIZED: [&str; 4] = ["32p", "48p", "64p", "tamiya"];
 
 /// The Tooth size choice, and `module`, which shows while the choice leaves the size to it.
@@ -291,18 +288,12 @@ pub(crate) fn module_fields(module: Field) -> Vec<Field> {
 
 /// The module the inputs give: typed, or the one the Tooth size chosen stands for.
 pub(crate) fn module_of(p: &Params) -> f64 {
-    let size = p.choice("tooth_size");
-    TOOTH_SIZES.iter().find(|(key, _)| *key == size).map_or_else(|| p.num("module"), |(_, module)| *module)
+    crate::gear::tooth_size(p.choice("tooth_size")).map_or_else(|| p.num("module"), |s| s.module)
 }
 
 /// The diametral pitch the inputs give the teeth as, if any.
 pub(crate) fn diametral_pitch(p: &Params) -> Option<u32> {
-    match p.choice("tooth_size") {
-        "32p" => Some(32),
-        "48p" => Some(48),
-        "64p" => Some(64),
-        _ => None,
-    }
+    crate::gear::tooth_size(p.choice("tooth_size")).and_then(|s| s.diametral_pitch)
 }
 
 /// The teeth's size in a part's name: the module, `m2`, or the pitch it was given as, `48P`.

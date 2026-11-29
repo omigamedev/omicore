@@ -1,5 +1,5 @@
 OmiDrive makes the driveline of a printed RC model or robot: shafts, universal joints, couplings,
-bearings and adaptors. Each part is a component, sized for your printer, that prints without
+bearings, adaptors, differentials, gearboxes and axles. Each part is a component, sized for your printer, that prints without
 supports in the orientation it marks, and parts that move are joined so they turn and slide. Its
 commands sit behind one button in the Model tab's Plugins group: **Drive**.
 
@@ -45,6 +45,31 @@ building-block grid.
 
 Shaft sleeves (a motor's D shaft to a hex), bearing sleeves, ball-stud bosses and spring perches:
 one bought part joined to one printed interface.
+
+## Differentials
+
+Open differentials of 2, 3 or 4 bevel spiders and locked spools, a bevel ring at the side and its
+pinion or a spur ring at the centre, with dogbone cups, hex or D outdrives. Every gear prints
+without supports; drive the pinion and the case turns, drive a side gear and the outdrives turn
+opposite ways.
+
+![A differential cut open](images/differential.png)
+
+## Gearboxes
+
+A motor's pinion and spur, idlers and a differential output in split halves or an open frame, the
+motor's plate slotted for other pinions, and a slipper clutch with TPU pads and a printed spring.
+The reply gives the ratio, the output and top speeds, the torque and the slip torque.
+
+![A gearbox with its slipper clutch](images/gearbox.png)
+
+## Axles
+
+Live and portal beam axles with the differential inside, printed in two halves on their split face
+and screwed together; dead beams; driven stub axles for OmiChassis' knuckles. They end in OmiWheels'
+wheel hexes and carry lugs for 3- and 4-link suspensions or a panhard bar.
+
+![A portal axle](images/axle-portal.png)
 
 Everything is printed by default; wherever a bought part could go, the form offers it and the reply
 lists what to buy. OmiDrive asks for no file or network access.
