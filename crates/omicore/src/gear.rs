@@ -73,6 +73,34 @@ pub struct Circles {
 pub const MIN_TEETH: u32 = 6;
 pub const MAX_TEETH: u32 = 150;
 
+/// A tooth size given by name rather than as a module in mm: a diametral pitch P, teeth per inch
+/// of pitch diameter (module = 25.4 / P), or Tamiya's module.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ToothSize {
+    /// Its key in a form: `48p`.
+    pub key: &'static str,
+    /// The module it stands for, mm. A helical or herringbone gear's is normal, square to its
+    /// teeth, as its module is.
+    pub module: f64,
+    /// Its diametral pitch P; none for a module.
+    pub diametral_pitch: Option<u32>,
+}
+
+/// The plan's gear pitches (section 4.3): RC cars' diametral pitches 32P, 48P and 64P, and
+/// Tamiya's module 0.6, about 42.3P, which meshes with none of them. The RC notes (drivetrain.md,
+/// section 6): module = 25.4 / P, so 32P ≈ m 0.794, 48P ≈ m 0.529 and 64P ≈ m 0.397.
+pub const TOOTH_SIZES: [ToothSize; 4] = [
+    ToothSize { key: "32p", module: 25.4 / 32.0, diametral_pitch: Some(32) },
+    ToothSize { key: "48p", module: 25.4 / 48.0, diametral_pitch: Some(48) },
+    ToothSize { key: "64p", module: 25.4 / 64.0, diametral_pitch: Some(64) },
+    ToothSize { key: "tamiya", module: 0.6, diametral_pitch: None },
+];
+
+/// The tooth size a key names: `32p`, `48p`, `64p` or `tamiya`.
+pub fn tooth_size(key: &str) -> Option<ToothSize> {
+    TOOTH_SIZES.iter().find(|s| s.key == key).copied()
+}
+
 /// How far Automatic points let a flank stray from its true curve: 1% of the module (of the
 /// eccentricity for a cycloidal disc's lobes).
 pub const AUTO_TOLERANCE: f64 = 0.01;
@@ -1427,6 +1455,25 @@ mod tests {
 
     fn polar(p: [f64; 2]) -> (f64, f64) {
         (p[0].hypot(p[1]), p[1].atan2(p[0]).rem_euclid(2.0 * PI))
+    }
+
+    #[test]
+    fn tooth_sizes_are_the_rc_pitches() {
+        // The RC notes (drivetrain.md, section 6): 32P ≈ m 0.794, 48P ≈ m 0.529, 64P ≈ m 0.397, and
+        // Tamiya's m 0.6 ≈ 42.3P.
+        for (key, module, pitch) in [("32p", 0.794, Some(32)), ("48p", 0.529, Some(48)), ("64p", 0.397, Some(64)), ("tamiya", 0.6, None)] {
+            let s = tooth_size(key).unwrap();
+            assert!((s.module - module).abs() < 0.0005 && s.diametral_pitch == pitch, "{key}: {s:?}");
+            if let Some(p) = pitch {
+                assert_eq!(s.module, 25.4 / f64::from(p), "{key}");
+            }
+        }
+        assert!((25.4 / tooth_size("tamiya").unwrap().module - 42.3).abs() < 0.05);
+        // Tamiya's module meshes with none of the pitches: the nearest, 48P, is 12 % finer.
+        for s in TOOTH_SIZES.iter().filter(|s| s.diametral_pitch.is_some()) {
+            assert!((s.module / 0.6 - 1.0).abs() > 0.1, "{}", s.key);
+        }
+        assert_eq!(tooth_size("module"), None);
     }
 
     #[test]
