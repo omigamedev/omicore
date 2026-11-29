@@ -1268,7 +1268,7 @@ impl<P: Plugin> Host for Fake<P> {
                 self.joints.push(Joined { id, name: name.clone().unwrap_or_default(), b: args["b"].as_u64().unwrap(), value: 0.0 });
                 json!({"joint": id, "name": name})
             }
-            "joint.gear" | "joint.rack_pinion" => {
+            "joint.gear" | "joint.rack_pinion" | "joint.motion_link" => {
                 let (a, b) = (self.joint(&args["a"]).expect("the driving joint"), self.joint(&args["b"]).expect("the driven joint"));
                 self.links.push((self.joints[a].id, self.joints[b].id));
                 json!({"link": self.links.len() - 1})

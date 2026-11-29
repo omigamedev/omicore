@@ -1,0 +1,23 @@
+{
+  "entry": "bracket",
+  "description": "A standard servo's mount, and the servo on it as a reference",
+  "params": {
+    "kind": "servo"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Servo mount standard"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 43561.94
+      }
+    },
+    "tolerance": 0.001
+  }
+}

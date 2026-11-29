@@ -1,0 +1,13 @@
+{
+  "entry": "svg",
+  "description": "The kerf on the layer can't go in an SVG: the outlines as drawn, and a warning",
+  "params": {},
+  "design": "rover-kerf-on-layer.sc",
+  "expect": {
+    "reply": {
+      "format": "omilaser-export.svg",
+      "plugin": "OmiLaser Export",
+      "bytes": 4814
+    }
+  }
+}

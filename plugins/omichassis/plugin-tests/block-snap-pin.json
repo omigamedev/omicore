@@ -1,0 +1,25 @@
+{
+  "entry": "block",
+  "description": "A snap pin through three beams, printed lying on its flat",
+  "params": {
+    "kind": "pin",
+    "pin": "snap",
+    "span": 3
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Snap pin 4.45 x 23.4"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 307.0584
+      }
+    },
+    "tolerance": 0.001
+  }
+}

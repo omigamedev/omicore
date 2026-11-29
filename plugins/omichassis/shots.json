@@ -1010,6 +1010,387 @@
         "fov": 22,
         "fill": 0.94
       }
+    },
+    {
+      "name": "shocks",
+      "parts": [
+        {
+          "entry": "shock",
+          "params": {}
+        },
+        {
+          "command": "joint.drive",
+          "params": {
+            "joint": "Shock end 95 slide",
+            "value": 20
+          }
+        },
+        {
+          "entry": "shock",
+          "params": {
+            "damper": "oil",
+            "shaft": "steel",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              -85,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "shock",
+          "params": {
+            "damper": "air",
+            "shaft": "steel",
+            "upper_end": "cup",
+            "lower_end": "cup",
+            "spring": "bought",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              -150,
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Shock body *": "blue",
+        "Shock cap *": "orange",
+        "Shock collar *": "orange",
+        "Shock end *": "orange",
+        "Shock piston *": "teal",
+        "Shock shaft *": "steel",
+        "Steel rod *": "steel",
+        "Spring *": "red"
+      },
+      "camera": {
+        "yaw": -20,
+        "pitch": 18,
+        "fov": 22,
+        "fill": 0.92
+      }
+    },
+    {
+      "name": "shock-motion",
+      "kind": "animation",
+      "parts": [
+        {
+          "entry": "shock",
+          "params": {}
+        }
+      ],
+      "colours": {
+        "Shock body *": "blue",
+        "Shock cap *": "orange",
+        "Shock collar *": "orange",
+        "Shock end *": "orange",
+        "Shock piston *": "teal",
+        "Shock shaft *": "steel",
+        "Spring *": "red"
+      },
+      "camera": {
+        "yaw": -25,
+        "pitch": 15,
+        "fov": 22,
+        "fill": 0.9
+      },
+      "drive": {
+        "joint": "Shock end 95 slide",
+        "from": 0,
+        "to": 29.5
+      },
+      "width": 960,
+      "height": 720,
+      "frames": 40,
+      "fps": 16
+    },
+    {
+      "name": "grid-frame",
+      "parts": [
+        {
+          "entry": "block",
+          "params": {
+            "kind": "plate",
+            "holes": 9,
+            "holes_b": 5
+          }
+        },
+        {
+          "entry": "block",
+          "params": {},
+          "move": {
+            "translate": [
+              0,
+              -20,
+              3
+            ]
+          }
+        },
+        {
+          "entry": "block",
+          "params": {},
+          "move": {
+            "translate": [
+              0,
+              20,
+              3
+            ]
+          }
+        },
+        {
+          "entry": "block",
+          "params": {
+            "holes": 5
+          },
+          "move": [
+            {
+              "axis": [
+                0,
+                0,
+                1
+              ],
+              "angle": "90 deg"
+            },
+            {
+              "translate": [
+                -40,
+                0,
+                10
+              ]
+            }
+          ]
+        },
+        {
+          "entry": "block",
+          "params": {
+            "holes": 5
+          },
+          "move": [
+            {
+              "axis": [
+                0,
+                0,
+                1
+              ],
+              "angle": "90 deg"
+            },
+            {
+              "translate": [
+                40,
+                0,
+                10
+              ]
+            }
+          ]
+        },
+        {
+          "entry": "block",
+          "params": {
+            "kind": "tee",
+            "holes": 5,
+            "holes_b": 3
+          },
+          "move": [
+            {
+              "axis": [
+                0,
+                0,
+                1
+              ],
+              "angle": "90 deg"
+            },
+            {
+              "translate": [
+                0,
+                0,
+                10
+              ]
+            }
+          ]
+        },
+        {
+          "entry": "block",
+          "params": {
+            "kind": "cube"
+          },
+          "move": {
+            "translate": [
+              40,
+              -20,
+              17
+            ]
+          }
+        },
+        {
+          "entry": "block",
+          "params": {
+            "kind": "cube"
+          },
+          "move": {
+            "translate": [
+              40,
+              20,
+              17
+            ]
+          }
+        },
+        {
+          "entry": "block",
+          "params": {
+            "kind": "pin",
+            "span": 3
+          },
+          "move": [
+            {
+              "axis": [
+                0,
+                1,
+                0
+              ],
+              "angle": "-90 deg"
+            },
+            {
+              "translate": [
+                -38.3025,
+                -20,
+                13.5
+              ]
+            }
+          ]
+        },
+        {
+          "entry": "block",
+          "params": {
+            "kind": "pin",
+            "span": 3
+          },
+          "move": [
+            {
+              "axis": [
+                0,
+                1,
+                0
+              ],
+              "angle": "-90 deg"
+            },
+            {
+              "translate": [
+                -38.3025,
+                20,
+                13.5
+              ]
+            }
+          ]
+        }
+      ],
+      "colours": {
+        "Plate *": "graphite",
+        "Beam *": "blue",
+        "Tee *": "orange",
+        "Cube connector *": "teal",
+        "Friction pin *": "red"
+      },
+      "camera": {
+        "yaw": -35,
+        "pitch": 32,
+        "fov": 22,
+        "fill": 0.92
+      }
+    },
+    {
+      "name": "brackets",
+      "parts": [
+        {
+          "entry": "bracket",
+          "params": {
+            "kind": "servo"
+          }
+        },
+        {
+          "entry": "bracket",
+          "params": {
+            "kind": "tower"
+          },
+          "move": {
+            "translate": [
+              75,
+              5,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "bracket",
+          "params": {},
+          "move": {
+            "translate": [
+              -62,
+              10,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "bracket",
+          "params": {
+            "kind": "channel"
+          },
+          "move": {
+            "translate": [
+              -62,
+              -55,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "bracket",
+          "params": {
+            "kind": "gusset"
+          },
+          "move": {
+            "translate": [
+              -12,
+              -78,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "bracket",
+          "params": {
+            "kind": "clamp"
+          },
+          "move": {
+            "translate": [
+              50,
+              -60,
+              0
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Angle bracket *": "blue",
+        "Shock tower *": "orange",
+        "Servo mount *": "blue",
+        "Standard servo *": "graphite",
+        "U channel *": "teal",
+        "Gusset plate *": "orange",
+        "Tube clamp *": "teal"
+      },
+      "camera": {
+        "yaw": -30,
+        "pitch": 34,
+        "fov": 22,
+        "fill": 0.92
+      }
     }
   ]
 }

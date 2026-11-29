@@ -142,20 +142,12 @@ fn definition(key: &str, uses: &[Map<String, Value>]) -> Option<Map<String, Valu
     best.map(|(_, def)| def)
 }
 
-/// The manifest as text. `entries` in menu order; `commands` the host commands the plugin may
-/// call. A field that two entries or more ask for is defined once under `$defs`, with what its
-/// uses have in common (its heading and its condition too, when they share them), and each use
-/// refers to it and writes beside the reference only what it has otherwise. Fields of different
-/// keys with the same choices, or the same long description, share a definition the same way,
-/// named after the first of them. Properties are written
-/// one a line, in declared order (SolidCraft draws them in that order), and without indentation:
-/// SolidCraft reads at most 64 KiB of manifest. The plugin asks for `dialog@0.1` when `hooks`
-/// says so or an entry has a dialog hook (`Entry::hook`), which the entry then declares.
-pub fn manifest(meta: &Meta, entries: &[Entry], commands: &[&str], hooks: bool) -> String {
-    let hooks = hooks || entries.iter().any(|e| e.hook);
+/// The definitions the fields of `entries` share (see [`manifest`]): each key's own, then those
+/// that fields of different keys share.
+fn shared<'a>(entries: impl Iterator<Item = &'a Entry>) -> Vec<Def> {
     // Every field as its forms have it, by key, the keys in the order they first come.
     let mut uses: Vec<(&'static str, Vec<Map<String, Value>>)> = Vec::new();
-    for field in entries.iter().flat_map(|e| &e.fields) {
+    for field in entries.flat_map(|e| &e.fields) {
         match uses.iter_mut().find(|(k, _)| *k == field.key) {
             Some((_, all)) => all.push(property(field)),
             None => uses.push((field.key, vec![property(field)])),
@@ -164,20 +156,60 @@ pub fn manifest(meta: &Meta, entries: &[Entry], commands: &[&str], hooks: bool) 
     let mut defs: Vec<Def> = uses.iter().filter_map(|(key, all)| definition(key, all).map(|def| Def { name: key.to_string(), keys: vec![*key], def })).collect();
     let shared = shared_definitions(&uses, &defs);
     defs.extend(shared);
+    defs
+}
+
+/// An entry's properties as written, one a line in declared order, and the keys its form needs.
+fn properties(entry: &Entry, defs: &[Def]) -> (Vec<String>, Vec<&'static str>) {
+    let mut props = Vec::new();
+    let mut required = Vec::new();
+    for field in &entry.fields {
+        let v = match defs.iter().find(|d| d.keys.contains(&field.key)) {
+            Some(d) => Value::Object(written(&d.name, Some(&d.def), &property(field))),
+            None => Value::Object(property(field)),
+        };
+        if field.required() {
+            required.push(field.key);
+        }
+        props.push(format!("{}: {v}", json!(field.key)));
+    }
+    (props, required)
+}
+
+/// The manifest's first lines: the plugin itself, its capabilities and its updates.
+fn head(meta: &Meta, capabilities: &[&str], defs: &[Def]) -> String {
+    let mut out = String::from("{\n");
+    for (key, value) in [
+        ("id", json!(meta.id)),
+        ("name", json!(meta.name)),
+        ("version", json!(meta.version)),
+        ("description", json!(meta.description)),
+        ("min_host_version", json!(meta.min_host_version)),
+        ("capabilities", json!(capabilities)),
+        ("updates", json!({"github": meta.updates})),
+    ] {
+        out.push_str(&format!("{}: {value},\n", json!(key)));
+    }
+    let defs: Vec<String> = defs.iter().map(|d| format!("{}: {}", json!(d.name), Value::Object(d.def.clone()))).collect();
+    out.push_str(&format!("\"$defs\": {{\n{}\n}},\n", defs.join(",\n")));
+    out
+}
+
+/// The manifest as text. `entries` in menu order; `commands` the host commands the plugin may
+/// call. A field that two entries or more ask for is defined once under `$defs`, with what its
+/// uses have in common (its heading and its condition too, when they share them), and each use
+/// refers to it and writes beside the reference only what it has otherwise. Fields of different
+/// keys with the same choices, or the same long description, share a definition the same way,
+/// named after the first of them. Properties are written one a line, in declared order
+/// (SolidCraft draws them in that order), and without indentation: SolidCraft reads at most
+/// 64 KiB of manifest. The plugin asks for `dialog@0.1` when `hooks` says so or an entry has a
+/// dialog hook (`Entry::hook`), which the entry then declares.
+pub fn manifest(meta: &Meta, entries: &[Entry], commands: &[&str], hooks: bool) -> String {
+    let hooks = hooks || entries.iter().any(|e| e.hook);
+    let defs = shared(entries.iter());
     let mut texts = Vec::new();
     for entry in entries {
-        let mut props = Vec::new();
-        let mut required = Vec::new();
-        for field in &entry.fields {
-            let v = match defs.iter().find(|d| d.keys.contains(&field.key)) {
-                Some(d) => Value::Object(written(&d.name, Some(&d.def), &property(field))),
-                None => Value::Object(property(field)),
-            };
-            if field.required() {
-                required.push(field.key);
-            }
-            props.push(format!("{}: {v}", json!(field.key)));
-        }
+        let (props, required) = properties(entry, &defs);
         let job = if entry.job { ", \"job\": true" } else { "" };
         let hook = if entry.hook { ", \"dialog_hook\": true" } else { "" };
         let effect = if entry.read { "read" } else { "edit" };
@@ -205,20 +237,7 @@ pub fn manifest(meta: &Meta, entries: &[Entry], commands: &[&str], hooks: bool) 
     if hooks {
         capabilities.push("dialog@0.1");
     }
-    let defs: Vec<String> = defs.iter().map(|d| format!("{}: {}", json!(d.name), Value::Object(d.def.clone()))).collect();
-    let mut out = String::from("{\n");
-    for (key, value) in [
-        ("id", json!(meta.id)),
-        ("name", json!(meta.name)),
-        ("version", json!(meta.version)),
-        ("description", json!(meta.description)),
-        ("min_host_version", json!(meta.min_host_version)),
-        ("capabilities", json!(capabilities)),
-        ("updates", json!({"github": meta.updates})),
-    ] {
-        out.push_str(&format!("{}: {value},\n", json!(key)));
-    }
-    out.push_str(&format!("\"$defs\": {{\n{}\n}},\n", defs.join(",\n")));
+    let mut out = head(meta, &capabilities, &defs);
     out.push_str(&format!("\"runtime\": {{\n\"module\": {},\n", json!(format!("{}.wasm", meta.id))));
     out.push_str(&format!("\"commands\": {},\n", json!(commands)));
     out.push_str("\"data_format\": 1,\n");
@@ -237,10 +256,53 @@ pub fn manifest(meta: &Meta, entries: &[Entry], commands: &[&str], hooks: bool) 
     out
 }
 
+/// One File › Export slot of an exporter plugin: its form, an [`Entry`] whose `name` is the slot's
+/// and whose `title` is the label File › Export shows ("Export <label> (.ext)…"), and the file
+/// extensions it writes, lowercase without the dot. The entry's ribbon, group, icon and flags are
+/// not used.
+pub struct Slot {
+    pub entry: Entry,
+    pub extensions: &'static [&'static str],
+}
+
+/// An exporter plugin's manifest as text (capability `formats@0.2`, world `exporter-plugin`):
+/// `slots` in the Export list's order, `commands` the read-only commands it reads the design with.
+/// Fields are written as [`manifest`] writes them, a field two slots share defined once.
+pub fn exporter(meta: &Meta, slots: &[Slot], commands: &[&str]) -> String {
+    let defs = shared(slots.iter().map(|s| &s.entry));
+    let mut texts = Vec::new();
+    for slot in slots {
+        let entry = &slot.entry;
+        let (props, required) = properties(entry, &defs);
+        let mut text = format!(
+            "{{\"name\": {}, \"kind\": \"exporter\", \"extensions\": {}, \"label\": {},\n",
+            json!(entry.name),
+            json!(slot.extensions),
+            json!(entry.title)
+        );
+        text.push_str("\"input_schema\": {\"type\": \"object\"");
+        if entry.fields.len() > 1 {
+            text.push_str(", \"x-solidcraft-field-order\": \"declared\", \"x-solidcraft-sections\": \"collapsible\"");
+        }
+        text.push_str(&format!(",\n\"properties\": {{\n{}\n}}", props.join(",\n")));
+        if !required.is_empty() {
+            text.push_str(&format!(",\n\"required\": {}", json!(required)));
+        }
+        text.push_str("}}");
+        texts.push(text);
+    }
+    let mut out = head(meta, &["formats@0.2"], &defs);
+    out.push_str(&format!("\"runtime\": {{\n\"module\": {},\n", json!(format!("{}.wasm", meta.id))));
+    out.push_str(&format!("\"commands\": {},\n", json!(commands)));
+    out.push_str("\"limits\": {\"fuel\": 10000000000, \"memory_mib\": 64, \"deadline_ms\": 30000},\n");
+    out.push_str(&format!("\"entries\": [\n{}\n]\n}}\n}}\n", texts.join(",\n")));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::schema::{above, choice, flag, int, num, opt, When, FAR};
+    use crate::schema::{above, choice, flag, int, num, opt, Field, When, FAR};
 
     const META: Meta = Meta {
         id: "sample",
@@ -432,6 +494,40 @@ mod tests {
         let schema = &m["runtime"]["entries"][0]["input_schema"];
         assert_eq!((&schema["x-solidcraft-field-order"], &schema["x-solidcraft-sections"]), (&json!("declared"), &json!("collapsible")));
         assert!(schema.get("additionalProperties").is_none(), "a check takes no record");
+    }
+
+    #[test]
+    fn an_exporter_declares_its_slots_and_asks_only_for_formats() {
+        let form = |name, title, extra: Vec<Field>| {
+            let mut fields = vec![choice("placement", "Placement", "rows", &[opt("rows", "In rows"), opt("design", "As placed")]), num("gap", "Gap (mm)", 3.0, 0.0, 50.0).when(When::Is("placement", "rows"))];
+            fields.extend(extra);
+            Entry { name, title, fields, ..sample() }
+        };
+        let slots = [
+            Slot { entry: form("lbrn2", "LightBurn project", vec![flag("notes", "Notes", true)]), extensions: &["lbrn2"] },
+            Slot { entry: form("svg", "Laser SVG", vec![]), extensions: &["svg"] },
+        ];
+        let text = exporter(&META, &slots, &["document.inspect", "sketch.inspect"]);
+        let m: Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+        assert_eq!(m["capabilities"], json!(["formats@0.2"]));
+        assert_eq!(m["runtime"]["commands"], json!(["document.inspect", "sketch.inspect"]));
+        assert!(m["runtime"].get("ribbon_groups").is_none() && m["runtime"].get("data_format").is_none());
+        let entries = m["runtime"]["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 2);
+        let lbrn = &entries[0];
+        assert_eq!((&lbrn["name"], &lbrn["kind"], &lbrn["extensions"], &lbrn["label"]), (&json!("lbrn2"), &json!("exporter"), &json!(["lbrn2"]), &json!("LightBurn project")));
+        // An exporter's entry has no effect, slots, icon or job: SolidCraft refuses what it does not know.
+        for key in ["effect", "slots", "job", "dialog_hook"] {
+            assert!(lbrn.get(key).is_none(), "{key}");
+        }
+        let schema = &lbrn["input_schema"];
+        assert!(schema.get("x-solidcraft-icon").is_none() && schema.get("additionalProperties").is_none());
+        assert_eq!(schema["x-solidcraft-field-order"], json!("declared"));
+        // The fields both slots ask for are defined once.
+        assert_eq!(schema["properties"]["placement"], json!({"$ref": "#/$defs/placement"}));
+        assert_eq!(m["$defs"]["gap"]["x-solidcraft-visible-when"], json!({"field": "placement", "eq": "rows"}));
+        assert_eq!(schema["properties"]["notes"]["type"], json!("boolean"));
+        assert!(entries[1]["input_schema"]["properties"].get("notes").is_none());
     }
 
     #[test]

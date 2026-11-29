@@ -71,7 +71,7 @@ pub fn entry() -> Entry {
         num("bridge", "Longest bridge (mm)", 5.0, 0.0, 100.0)
             .help("The longest flat span that prints across air without sagging, in mm. 5 is safe, 10 on a tuned printer; the bridge ladder finds yours"),
         num("elephant_foot", "Elephant's foot (mm)", 0.2, 0.0, 2.0)
-            .help("How far the first layers spread on the bed, in mm. Edges on the bed get a 45° chamfer about twice this, and holes opening on the bed one and a half times it"),
+            .help("How far the first layers spread on the bed, in mm. Edges on the bed get a 45° chamfer twice this, 0.3 to 0.6 mm, and holes opening on the bed one and a half times it, 0.3 to 0.5"),
         num("gap", "Print-in-place gap (mm)", 0.3, 0.05, 2.0)
             .help("The room left between parts printed together that must come apart and move, side by side, in mm. 0.30 in PLA, 0.35 to 0.40 in PETG; the gap card finds yours")
             .section("Print in place"),
@@ -95,13 +95,18 @@ pub fn entry() -> Entry {
         flag("press", "Press-fit ladder", true)
             .help("Seven holes for one pin, from 0.15 mm tight to 0.15 mm loose in steps of 0.05, each with a 0.5 mm lead-in: the one that holds the pin is your press fit")
             .when(pieces()),
+        // The ladder is made by default: a script that names the pin and leaves `press` out keeps
+        // it, as `NotOff` lets a missing flag through and `On` does not.
         num("pin", "Pin for the press-fit ladder (mm)", 5.0, 1.0, 30.0)
             .help("The diameter of the steel pin, dowel or drill bit you will press in, in mm. 3 or 5 are common")
-            .when(pieces().and(When::On("press"))),
+            .when(pieces().and(When::NotOff("press"))),
         flag("fan", "Overhang fan", true).help("Wedges whose undersides lean 35° to 75° from vertical, in steps of 5°: the steepest that prints clean is your overhang limit").when(pieces()),
         flag("bridge_ladder", "Bridge ladder", true).help("Flat bridges of 5 to 20 mm in steps of 2.5 between pillars: the longest that does not sag is your longest bridge").when(pieces()),
         flag("gap_card", "Gap card", true)
             .help("Coins printed in place in a card, held by a 45° rim, with gaps of 0.15 to 0.5 mm: the smallest whose coin turns free is your print-in-place gap")
+            .when(pieces()),
+        flag("sampler", "Support-free sampler", false)
+            .help("A block with each shape the Omi plugins draw so that a part prints without support: teardrops and a hexagon lying down, a counterbore, a nut pocket and an insert pocket opening on the bed with the screw hole carried over each on four bridge layers, a blind hole ended by a 90° cone, and 45° chamfers. Print it once, with no support")
             .when(pieces()),
     ]);
     form("printer", "Printer profile", "Printer", true, fields)
@@ -249,8 +254,8 @@ fn profile(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
 }
 
 fn test_pieces(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
-    let which = Pieces { ladder: p.flag("ladder"), press: p.flag("press").then(|| p.num("pin")), fan: p.flag("fan"), bridges: p.flag("bridge_ladder"), gaps: p.flag("gap_card") };
-    if !(which.ladder || which.press.is_some() || which.fan || which.bridges || which.gaps) {
+    let which = Pieces { ladder: p.flag("ladder"), press: p.flag("press").then(|| p.num("pin")), fan: p.flag("fan"), bridges: p.flag("bridge_ladder"), gaps: p.flag("gap_card"), sampler: p.flag("sampler") };
+    if !(which.ladder || which.press.is_some() || which.fan || which.bridges || which.gaps || which.sampler) {
         return Err(Failure::Input("ladder", "choose at least one test piece".into()));
     }
     let listed = host.run("parameters.list", json!({"filter": "user"}))?;

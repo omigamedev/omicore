@@ -1,7 +1,7 @@
 //! Mechanisms that go with gears: a ratchet and its pawl, a Geneva drive, a chain sprocket.
 
 use super::{add_hub, bore_reach, entry, merge, on_base, place_fields, readme, refuse, round, slab, Context};
-use crate::bore::{bore_fields, fit_fields, hub_fields, Bore, BoreKeys, Hub, BORE};
+use crate::bore::{bore_fields, fit_fields, hub_fields, Bore, BoreKeys, Fit, Hub, BORE};
 use crate::mech::{Belt, Geneva, Pulley, Ratchet, Sprocket, BELTS, CHAINS};
 use crate::model::{Place, Run};
 use crate::outline::Piece;
@@ -229,7 +229,10 @@ fn build_ratchet(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value
     bore.check(&BORE, r.root_radius())?;
     let hub = Hub::of(p, &bore, r.root_radius())?;
     // The pawl turns on its pivot: its hole takes the fit's running clearance, and it stands as
-    // far off the teeth it does not bear on.
+    // far off the teeth it does not bear on. That is the sliding fit when printed, and a machined
+    // or custom pawl's bore clearance, as before 0.51; at least 0.05 mm either way.
+    let turning = if fit.name == "print" { fit.running } else { fit.clearance };
+    let fit = Fit { running: turning.max(0.05), ..fit };
     let pawl = if p.flag("pawl") { Some(r.pawl(p.num("pawl_pivot"), fit.running).map_err(refuse)?) } else { None };
     let tag = format!("z{} d{}", r.teeth, short(r.diameter));
     let (stem, pawl_stem) = (format!("Ratchet {tag}"), format!("Pawl {tag}"));

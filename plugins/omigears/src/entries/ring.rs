@@ -2,7 +2,7 @@
 
 use super::cylindrical::{mods_of, Style, Wheel};
 use super::{blame, diametral_pitch, entry, merge, module_fields, module_of, mods_fields, on_base, place_fields, print_notes, readme, refuse, size_tag, slab, warn, Context, FACE_WIDTH, MODULE, PRESSURE_ANGLE};
-use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, BORE};
+use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, Fit, BORE};
 use crate::gear::{InternalGear, Mods, Planetary, SpurGear};
 use crate::model::{Place, Run};
 use crate::outline::Piece;
@@ -213,6 +213,9 @@ fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     let sun = Wheel { stem: format!("Sun {tag}"), gear: g.spur(g.sun_teeth), style: Style::Straight, right: true, thickness, crowning: 0.0, bore: Bore::of(p, &SUN_BORE, &fit), hub: None };
     sun.check(&SUN_BORE).map_err(blame("teeth", "sun_teeth"))?;
     const PLANET_BORE: BoreKeys = BoreKeys { size: "planet_bore", shape: "planet_bore", flat: "planet_bore" };
+    // A planet turns on its pin: the sliding fit when printed. A machined or custom planet's bore
+    // takes the bore clearance alone, as it did before 0.51, and the reply's fit says so.
+    let fit = if fit.name == "print" { fit } else { Fit { running: fit.clearance, ..fit } };
     let planet = Wheel { stem: format!("Planet {tag}"), gear: g.spur(g.planet_teeth), style: Style::Straight, right: true, thickness, crowning: 0.0, bore: Bore::round(p.num("planet_bore"), fit.running), hub: None };
     planet.check(&PLANET_BORE).map_err(blame("teeth", "planet_teeth"))?;
     let ring = g.ring();

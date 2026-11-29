@@ -1,0 +1,10 @@
+{
+  "entry": "shock",
+  "description": "A shock shorter than 48 mm is refused",
+  "params": {
+    "length": 40
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

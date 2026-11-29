@@ -1,0 +1,24 @@
+{
+  "entry": "bracket",
+  "description": "A gusset plate on the toy grid",
+  "params": {
+    "kind": "gusset",
+    "grid": "toy"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Gusset plate 3-3 x 8"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 822.6405
+      }
+    },
+    "tolerance": 0.001
+  }
+}

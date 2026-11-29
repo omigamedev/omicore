@@ -1,0 +1,13 @@
+{
+  "entry": "lbrn2",
+  "description": "Defaults: the rover's parts in rows on a 400 × 400 mm sheet, each role on its LightBurn layer with the profile's settings, notes and the sheet on T1",
+  "params": {},
+  "design": "rover.sc",
+  "expect": {
+    "reply": {
+      "format": "omilaser-export.lbrn2",
+      "plugin": "OmiLaser Export",
+      "bytes": 17561
+    }
+  }
+}
