@@ -6,7 +6,11 @@
   "expect": {
     "reply": {
       "result": {
-        "hex_mm": 7.0
+        "hex_mm": 7.0,
+        "print_faces": [
+          "Hex hub 7 x 3",
+          "Hub pin 1.5 x 6"
+        ]
       }
     },
     "model": {

@@ -5,7 +5,10 @@
   "expect": {
     "reply": {
       "result": {
-        "pack": "2S LiPo, standard hard case"
+        "pack": "2S LiPo, standard hard case",
+        "print_faces": [
+          "Battery tray 2S"
+        ]
       }
     },
     "model": {

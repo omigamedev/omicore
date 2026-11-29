@@ -5,6 +5,13 @@
     "motor": "2212"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Motor plate Outrunner 22xx"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

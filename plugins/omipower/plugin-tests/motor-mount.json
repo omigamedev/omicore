@@ -5,7 +5,10 @@
   "expect": {
     "reply": {
       "result": {
-        "motor": "540 can (RS-540)"
+        "motor": "540 can (RS-540)",
+        "print_faces": [
+          "Motor plate 540"
+        ]
       }
     },
     "model": {

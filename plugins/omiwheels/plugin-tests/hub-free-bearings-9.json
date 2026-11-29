@@ -1,0 +1,30 @@
+{
+  "entry": "hub",
+  "description": "A free-turning 12 mm hex 9 thick on two MR105 bearings: its print face on the foot's flat ring, clear of the seat's chamfered mouth",
+  "params": {
+    "style": "free",
+    "bearing": "ball",
+    "thickness": 9
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "bearings": {
+          "bearing": "MR105",
+          "seat_mm": 10.15,
+          "note": "press them in, one at each face"
+        },
+        "print_faces": [
+          "Free hub 12 x 9"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 435.6307
+      }
+    },
+    "tolerance": 0.001
+  }
+}

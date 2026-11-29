@@ -8,7 +8,11 @@
   "expect": {
     "reply": {
       "result": {
-        "bead_seat_mm": 23.3
+        "bead_seat_mm": 23.3,
+        "print_faces": [
+          "Rim 23.3 x 12.5",
+          "Tire 35 x 15.5"
+        ]
       }
     },
     "model": {

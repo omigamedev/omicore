@@ -6,6 +6,13 @@
     "style": "clamp"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Motor clamp 280"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

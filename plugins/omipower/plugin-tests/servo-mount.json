@@ -3,6 +3,13 @@
   "description": "Defaults: a standard servo on two posts, printed pins under its four ear holes, the servo shown",
   "params": {},
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Servo mount standard"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

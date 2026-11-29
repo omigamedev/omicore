@@ -9,7 +9,10 @@
   "expect": {
     "reply": {
       "result": {
-        "cells": 4
+        "cells": 4,
+        "print_faces": [
+          "Battery holder 2S2P CR2032"
+        ]
       }
     },
     "model": {

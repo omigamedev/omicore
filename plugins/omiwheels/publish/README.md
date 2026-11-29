@@ -236,11 +236,13 @@ walls, gaps and the overhang limit don't scale.
 | The gap round a printed insert | the print-in-place gap | 0.3 |
 | Slopes that face down | the overhang limit, at most 45° | 45° |
 | Thin flat parts (faces, the beadlock ring) | whole layers | 0.2 |
-| Bed edges and hole mouths on the bed | a chamfer twice the elephant's foot | 0.4 |
+| Bed edges and hole mouths on the bed | a chamfer twice the elephant's foot, 0.3 to 0.6 mm | 0.4 |
 
 Every part marks its print face (`body.print_face`), so **File › Send to Slicer** lays it on the
-bed the way it was drawn to print (as do STL and 3MF exports with `lay_on_print_faces`). The
-replies give each part's material and settings:
+bed the way it was drawn to print (as do STL and 3MF exports with `lay_on_print_faces`). The mark
+goes well inside the flat face the part stands on, clear of its chamfers and holes; a hub whose
+bore leaves its hex no flat ring between them is refused. The replies give each part's material
+and settings:
 
 - **Rims**: PETG, ASA or nylon, 4 walls, 30 to 40 % infill.
 - **Tires**: TPU 95A (85A on a direct-drive printer grips better), 3 walls, slowly.

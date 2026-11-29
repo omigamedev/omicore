@@ -1,10 +1,16 @@
 {
   "entry": "spur",
-  "description": "Defaults: 20 teeth, module 2, drawn for printing, laid on its bottom face",
+  "description": "Defaults: 20 teeth, module 2, drawn for printing with the P2S's fits, laid on its bottom face",
   "params": {},
   "expect": {
     "reply": {
       "result": {
+        "fit": {
+          "made_by": "print",
+          "backlash_mm": 0.1,
+          "bore_clearance_mm": 0.35,
+          "running_clearance_mm": 0.55
+        },
         "print_faces": [
           "Spur gear z20 m2"
         ]

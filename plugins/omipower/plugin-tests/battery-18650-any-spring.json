@@ -9,7 +9,10 @@
   "expect": {
     "reply": {
       "result": {
-        "cell": "18650, any (flat to protected)"
+        "cell": "18650, any (flat to protected)",
+        "print_faces": [
+          "Battery holder 1x18650"
+        ]
       }
     },
     "model": {

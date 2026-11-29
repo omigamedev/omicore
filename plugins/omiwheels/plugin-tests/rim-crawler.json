@@ -9,6 +9,16 @@
     "tread": "crawler"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Rim 48.3 x 26.5",
+          "Beadlock ring 48.3",
+          "Tire 108 x 29.5",
+          "Tire insert 108 x 29.5"
+        ]
+      }
+    },
     "model": {
       "body_count": 4,
       "total": {

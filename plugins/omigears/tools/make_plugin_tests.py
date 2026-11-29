@@ -27,6 +27,8 @@ fixtures = {
     "recorded-gearbox.sc": [gear("planetary-gearbox", {}), cmd("joint.drive", joint="Gearbox sun z12/18/48 m1.5 axis", value=100)],
     # A printer profile whose holes come out 0.35 mm small, as OmiPrint's printer command writes it.
     "printer-profile.sc": [cmd("parameters.add", name="print_hole_comp", expression="0.35 mm", unit="mm", comment="Added to every printed hole's diameter")],
+    # A slicer that compensates holes itself: no hole compensation in the profile.
+    "slicer-compensates.sc": [cmd("parameters.add", name="print_hole_comp", expression="0 mm", unit="mm", comment="Added to every printed hole's diameter")],
 }
 
 
@@ -37,9 +39,10 @@ def faces(*bodies):
 # (file, entry, description, params, design, expected reply values, expected error). Each entry's
 # defaults case also expects its parts' print faces: SolidCraft marked the face each lies on.
 cases = [
-    ("spur", "spur", "Defaults: 20 teeth, module 2, drawn for printing, laid on its bottom face", {}, None, faces("Spur gear z20 m2"), None),
+    ("spur", "spur", "Defaults: 20 teeth, module 2, drawn for printing with the P2S's fits, laid on its bottom face", {}, None, {"fit": {"made_by": "print", "backlash_mm": 0.1, "bore_clearance_mm": 0.35, "running_clearance_mm": 0.55}, **faces("Spur gear z20 m2")}, None),
     ("spur-48p", "spur", "Sized by a diametral pitch: a 24-tooth 48P pinion and its 72-tooth spur, half an inch and an inch and a half across", {"tooth_size": "48p", "teeth": 24, "mate_teeth": 72}, None, {"diametral_pitch": 48, **faces("Spur gear z24 48P", "Spur gear z72 48P")}, None),
-    ("spur-printer-profile", "spur", "In a design whose printer makes holes 0.35 mm small (print_hole_comp): the printed bore is 0.35 mm larger, the backlash as before", {"bore": 5}, "printer-profile.sc", {"fit": {"made_by": "print", "backlash_mm": 0.1, "bore_clearance_mm": 0.35}}, None),
+    ("spur-printer-profile", "spur", "In a design whose printer makes holes 0.35 mm small (print_hole_comp): the printed bore takes that and the snug fit, 0.5 mm larger, the backlash as before", {"bore": 5}, "printer-profile.sc", {"fit": {"made_by": "print", "backlash_mm": 0.1, "bore_clearance_mm": 0.5, "running_clearance_mm": 0.7}}, None),
+    ("spur-slicer-compensates", "spur", "In a design whose slicer compensates holes (print_hole_comp 0): the printed bore still takes the snug fit, 0.15 mm", {"bore": 5}, "slicer-compensates.sc", {"fit": {"made_by": "print", "backlash_mm": 0.1, "bore_clearance_mm": 0.15, "running_clearance_mm": 0.35}}, None),
     ("spur-exact", "spur", "Drawn at its nominal size: no backlash, no bore clearance", {"fit": "exact"}, None, None, None),
     ("spur-pair", "spur", "A 20-tooth gear and its 30-tooth mate, in mesh, each a component, joined to turn together", {"mate_teeth": 30}, None, None, None),
     ("spur-modified", "spur", "Profile shift, a larger root fillet and tip relief", {"teeth": 12, "profile_shift": 0.3, "root_fillet": 0.4, "tip_relief": 0.05}, None, None, None),

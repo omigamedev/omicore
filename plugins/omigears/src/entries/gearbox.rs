@@ -159,10 +159,10 @@ fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     let tag = format!("z{}/{}/{} {}", g.sun_teeth, g.planet_teeth, g.ring_teeth(), size_tag(p, module));
     let sun = wheel(format!("Gearbox sun {tag}"), g.sun_teeth, Bore::of(p, &BORE, &fit));
     sun.check(&BORE).map_err(blame("teeth", "sun_teeth"))?;
-    // A planet runs on its pin: the fit's clearance and a little more.
+    // A planet turns on its pin: the fit's running clearance, a sliding fit when printed.
     const PIN: BoreKeys = BoreKeys { size: "planet_pin", shape: "planet_pin", flat: "planet_pin" };
     let pin = p.num("planet_pin");
-    let planet = wheel(format!("Gearbox planet {tag}"), g.planet_teeth, Bore::round(pin, fit.clearance + 0.1));
+    let planet = wheel(format!("Gearbox planet {tag}"), g.planet_teeth, Bore::round(pin, fit.running));
     planet.check(&PIN).map_err(blame("teeth", "planet_teeth"))?;
     let ring = g.ring();
     ring.bore_outline(set.ring_turn).map_err(refuse)?;
@@ -316,7 +316,7 @@ fn build_train(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, 
     const SHAFT: BoreKeys = BoreKeys { size: "shaft", shape: "shaft", flat: "shaft" };
     const OUTPUT: BoreKeys = BoreKeys { size: "output_bore", shape: "bore_shape", flat: "bore_flat" };
     let shaft = p.num("shaft");
-    let running = Bore::round(shaft, fit.clearance + 0.1);
+    let running = Bore::round(shaft, fit.running);
     let input = Bore::of(p, &BORE, &fit);
     let pinion = wheel(format!("Train pinion z{zp} {tag}"), zp, input);
     pinion.check(&BORE).map_err(blame("teeth", "pinion_teeth"))?;
@@ -464,7 +464,8 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
         return Err(Failure::Input("bore", format!("is too large for the journal: {:.3} mm from the axis is the most that leaves a wall where the journal is thinnest", journal / 2.0 - e - 1.2)));
     }
     bore.check(&BORE, journal)?;
-    let running = Bore::round(journal, fit.clearance + 0.1);
+    // The disc turns on the journal: the fit's running clearance.
+    let running = Bore::round(journal, fit.running);
     // The output pins' holes: the pin and twice the eccentricity, midway between the journal and
     // the lobes' valleys.
     let (count, out_pin) = (p.int("output_pins"), p.num("output_pin_diameter"));

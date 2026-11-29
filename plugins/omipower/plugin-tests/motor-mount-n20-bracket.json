@@ -6,6 +6,13 @@
     "style": "bracket"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Motor bracket N20"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {
