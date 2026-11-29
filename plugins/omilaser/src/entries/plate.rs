@@ -44,8 +44,8 @@ const TRACES: [Opt; 2] = [
 
 const VIEWS: [Opt; 3] = [
     opt("top", "From above").tip("A picked body seen from above, along -Z: its outline on XY"),
-    opt("side", "From the side").tip("A picked body seen from the side, along -X: wheel arches and the trim line along the sill"),
-    opt("front", "From the front").tip("A picked body seen from the front, along +Y: the windscreen and the front's trim line"),
+    opt("side", "From the side").tip("A picked body seen from its side, along Y (the Omi vehicles face +X): wheel arches and the trim line along the sill"),
+    opt("front", "From the front").tip("A picked body seen from its front, along X: the windscreen and the front's trim line"),
 ];
 
 pub fn entry() -> Entry {
@@ -273,13 +273,14 @@ fn template(host: &mut dyn Host, p: &Params, sheet: &lz::Sheet) -> Result<Planne
         let measured = host.run("inspect.measure", json!({"bodies": [body]}))?;
         let bbox = measured.pointer("/bodies/0/bbox").cloned().unwrap_or(Value::Null);
         let get = |k: &str, i: usize| bbox.get(k).and_then(|v| v.get(i)).and_then(Value::as_f64).unwrap_or(0.0);
-        let view = p.choice("view");
-        let read = plates::silhouette(host, "source", &body, plates::view_plane(view))?;
-        // Beside the body, on the side it is seen from.
-        let along = match view {
-            "top" => get("min", 2) - 10.0 - sheet.t,
-            "front" => get("min", 1) - 10.0 - sheet.t,
-            _ => get("max", 0) + 10.0,
+        let plane = plates::view_plane(p.choice("view"));
+        let read = plates::silhouette(host, "source", &body, plane)?;
+        // Beside the body, on the side it is seen from, along the sketch's normal: under it (XY,
+        // +Z), to its right (XZ, +Y) or before its nose (YZ, +X).
+        let along = match plane {
+            "XZ" => get("min", 1) - 10.0 - sheet.t,
+            "YZ" => get("max", 0) + 10.0,
+            _ => get("min", 2) - 10.0 - sheet.t,
         };
         (read, body, along)
     };

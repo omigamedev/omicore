@@ -192,11 +192,15 @@ pub fn face_outline(host: &mut dyn Host, field: &'static str, body: &str, index:
     let found = index
         .and_then(|i| faces.iter().find(|f| f.get("index").and_then(Value::as_u64) == Some(i)))
         .or_else(|| {
+            // Without an index: a flat face whose plane holds the point, the nearest of them; then
+            // any face, by how near its own point is.
             let at = point?;
-            faces.iter().min_by(|a, b| {
-                let dd = |f: &Value| f.get("point").and_then(v3).map_or(f64::MAX, |q| dot(sub(q, at), sub(q, at)));
-                dd(a).total_cmp(&dd(b))
-            })
+            let off_plane = |f: &Value| match (f.get("plane_normal").and_then(v3), f.get("point").and_then(v3)) {
+                (Some(n), Some(q)) => dot(sub(at, q), unit(n)).abs() > 1e-3,
+                _ => true,
+            };
+            let near = |f: &Value| f.get("point").and_then(v3).map_or(f64::MAX, |q| dot(sub(q, at), sub(q, at)));
+            faces.iter().min_by(|a, b| (off_plane(a), near(a)).partial_cmp(&(off_plane(b), near(b))).unwrap_or(std::cmp::Ordering::Equal))
         })
         .ok_or_else(|| Failure::Input(field, format!("`{body}` has no such face")))?;
     let Some(n) = found.get("plane_normal").and_then(v3).map(unit) else {
@@ -369,9 +373,10 @@ pub fn window(pieces: &[Piece], margin: f64) -> Outline {
 
 /// The planes a silhouette is seen on, and how far round a template lies from the body.
 pub fn view_plane(view: &str) -> &'static str {
+    // The Omi vehicles face +X, Y to their left: a body's side is seen on XZ, its front on YZ.
     match view {
-        "front" => "XZ",
-        "side" => "YZ",
+        "side" => "XZ",
+        "front" => "YZ",
         _ => "XY",
     }
 }
