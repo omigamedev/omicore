@@ -231,12 +231,15 @@ How it looks:
   ways count, and so do a wall's sides that close in on each other, as a gear tooth's flanks do,
   where the wall ends in a face of its own short of where they would meet, a tooth's tip land:
   thinner than two lines there, the tooth's tip is thin. Where faces meet at a sharper angle in an
-  edge, the part narrows to nothing, which prints layer by layer as it is. A thin spot smaller than
-  a line square is too small to print at all. Faces that close in to an inside corner, such as a thread's flank and the
-  chamfer at the worm's end, meet there: a ray that meets the other face at no distance (under a
-  hundredth of a millimetre), or on a triangle touching its own, finds no gap, and a gap no bigger
-  than a speck (0.01 mm²) leaves nothing to fuse. With **Gaps between the bodies**, it does the
-  same between bodies printed together, in place.
+  edge, the part narrows to nothing, which prints layer by layer as it is. So does a knife edge, as
+  where an end chamfer grazes a thread's flank: a ray from beside the edge meets the other side at
+  no distance (under a hundredth of a millimetre), and finds no wall; a fin that tapers to an edge
+  is still thin where it is thicker than that. A thin spot smaller than a line square is too small
+  to print at all. Faces that close in to an inside corner, such as a thread's flank and the
+  chamfer at the worm's end, meet there: a ray that meets the other face at no distance, or on a
+  triangle touching its own, finds no gap, and a gap no bigger than a speck (0.01 mm²) leaves
+  nothing to fuse. With **Gaps between the bodies**, it does the same between bodies printed
+  together, in place.
 - **The slice pass** slices the body at layer steps, each slice drawn on a grid of cells: material
   with nothing under it in the slice below, within the overhang's reach, and touching nothing that
   has, starts in mid-air. A slice that repeats the one below is skipped, so a tall part is checked in

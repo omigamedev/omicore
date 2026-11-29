@@ -906,11 +906,13 @@ fn bridge(mesh: &Mesh, near: &[[Option<usize>; 3]], g: &Patch, up: V3, bed: f64,
     }
 }
 
-/// Faces closer than this (mm) do not leave a gap between them: they meet, as two faces closing in
-/// to an inside corner do (a thread's flank and an end chamfer), where a ray from one meets the
-/// other across the corner at no distance. A hundredth of a millimetre, a twentieth of a layer: far
-/// under any print-in-place gap.
-pub const NEAR_ZERO_GAP: f64 = 0.01;
+/// Faces closer than this (mm) leave neither a gap nor a wall between them: they meet. Two faces
+/// closing in to an inside corner do (a thread's flank and an end chamfer), where a ray out of one
+/// meets the other across the corner at no distance; so do the two sides of a knife edge (where an
+/// end chamfer grazes a thread's flank), a ray into the body from beside the edge meeting the other
+/// side at once. A hundredth of a millimetre, a twentieth of a layer: far under any print-in-place
+/// gap or printed line. A wall that only tapers to an edge is still found where it is thicker.
+pub const NEAR_ZERO: f64 = 0.01;
 
 /// A gap smaller in area than this (mm²) is a speck, under any line a printer lays: none to fuse.
 pub const SPECK: f64 = 0.01;
@@ -985,7 +987,7 @@ fn walls_and_gaps(mesh: &Mesh, up: V3, lim: &Limits, samples: usize) -> Vec<Prob
             // A floor or a roof: the face across, nearly opposite.
             let facing = |j: usize| j != i && dot(normals[j], n) < opposite;
             if let Some((t, _)) = grid.cast(mesh, from, scale(n, -1.0), reach, &facing) {
-                if t < 2.0 * lim.layer - 1e-6 {
+                if t < 2.0 * lim.layer - 1e-6 && t >= NEAR_ZERO {
                     keep(i, "floor", if t < lim.layer - 1e-6 { Severity::Error } else { Severity::Warning }, t, 2.0 * lim.layer);
                 }
             }
@@ -995,7 +997,7 @@ fn walls_and_gaps(mesh: &Mesh, up: V3, lim: &Limits, samples: usize) -> Vec<Prob
             let across = |j: usize| j != i && dot(normals[j], n) < narrowing;
             if let Some((t, j)) = grid.cast(mesh, from, scale(n, -1.0), reach, &across) {
                 let m = normals[j];
-                let thin = t < lim.wall - 1e-6 && (dot(m, n) < opposite || blunt(mesh, &grid, from, n, sub(from, scale(n, t)), m));
+                let thin = t < lim.wall - 1e-6 && t >= NEAR_ZERO && (dot(m, n) < opposite || blunt(mesh, &grid, from, n, sub(from, scale(n, t)), m));
                 if thin {
                     keep(i, "wall", if t < lim.line - 1e-6 { Severity::Error } else { Severity::Warning }, t, lim.wall);
                 }
@@ -1008,7 +1010,7 @@ fn walls_and_gaps(mesh: &Mesh, up: V3, lim: &Limits, samples: usize) -> Vec<Prob
         let corner = |j: usize| mesh.t[j].iter().any(|k| mesh.t[i].contains(k));
         let apart = |j: usize| j != i && dot(normals[j], n) < opposite && !corner(j);
         if let Some((t, j)) = grid.cast(mesh, from, n, gap * 1.01, &apart) {
-            if t < gap - 1e-6 && t >= NEAR_ZERO_GAP && !inside_corner(mesh, &grid, from, n, crate::geom::add(from, scale(n, t)), normals[j]) {
+            if t < gap - 1e-6 && t >= NEAR_ZERO && !inside_corner(mesh, &grid, from, n, crate::geom::add(from, scale(n, t)), normals[j]) {
                 keep(i, "gap", Severity::Error, t, gap);
             }
         }
@@ -1691,6 +1693,22 @@ mod tests {
         let r = check(&upright(&slot, 20.0), UP, 0.0, &limits(), &Hints::default(), Passes { walls: true, slices: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
         let gap = r.problems.iter().find(|p| p.kind == "gap").unwrap_or_else(|| panic!("{:?}", kinds(&r)));
         assert!((gap.value - 0.2).abs() < 1e-6, "{gap:?}");
+    }
+
+    #[test]
+    fn the_two_sides_of_a_knife_edge_are_no_wall() {
+        // A block 20 x 20 x 10 with a knife edge along its top, 0.03 mm tall and 0.0053 mm wide at
+        // its foot, its sides 10° apart: what is left where an end chamfer grazes a thread's flank
+        // (the steepest worm's, 3 starts on q = 5.2). A ray from either side meets the other at
+        // once, under 0.01 mm: the sides meet there, in an edge, and leave no wall to print.
+        let knife = |foot: f64, tall: f64| vec![[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [10.0 + foot, 10.0], [10.0 + foot / 2.0, 10.0 + tall], [10.0, 10.0], [0.0, 10.0]];
+        let r = run(&upright(&knife(0.0053, 0.03), 20.0), &Hints::default());
+        assert!(!r.problems.iter().any(|p| p.kind == "wall"), "{:?}", r.problems.iter().filter(|p| p.kind == "wall").collect::<Vec<_>>());
+        // A fin 3 mm tall that tapers to an edge from 0.5 mm at its foot is thin where it is
+        // thicker than that.
+        let r = run(&upright(&knife(0.5, 3.0), 20.0), &Hints::default());
+        let wall = r.problems.iter().find(|p| p.kind == "wall").unwrap_or_else(|| panic!("{:?}", kinds(&r)));
+        assert!(wall.severity == Severity::Error && wall.value >= NEAR_ZERO && wall.value < 0.5, "{wall:?}");
     }
 
     #[test]

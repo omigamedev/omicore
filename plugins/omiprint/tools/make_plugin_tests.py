@@ -193,6 +193,9 @@ fixtures = {
 # - worm-30.sc: OmiGears' worm at a 30° pressure angle (`pressure_angle` 30, the rest its
 #   defaults), two halves lying on their cut, where each thread's flank closes in to the end
 #   chamfer at a sharp inside corner.
+# - worm-steep.sc: OmiGears' steepest printed worm, 3 starts on q = 5.2 at a 10° pressure angle
+#   (`starts` 3, `diameter_factor` 5.2, `pressure_angle` 10), two halves lying on their cut, where
+#   each end chamfer grazes a thread's flank in a knife edge, its sides 10° apart.
 # - spur-64p.sc: OmiGears' spur gear of 40 teeth at 64 diametral pitch, 3 mm thick (`tooth_size`
 #   64p, `teeth` 40, `thickness` 3), its teeth 0.6 mm thick at the pitch circle and 0.2 mm at their
 #   tip lands.
@@ -275,6 +278,8 @@ cases = [
      {"passed": True, "checked": 1, "bodies": [{"body": "Rim 55.9 x 30", "errors": 0, "warnings": 2}]}, None),
     ("print-check-worm-corners", "print-check", "OmiGears' worm at a 30 degree pressure angle, its two halves lying on their cut: where a thread's flank closes in to the end chamfer the faces meet, which is no gap that fuses, so both print without support", {}, "worm-30.sc",
      {"passed": True, "checked": 2}, None),
+    ("print-check-knife-edge", "print-check", "OmiGears' steepest worm, 3 starts on q = 5.2 at a 10 degree pressure angle, its two halves lying on their cut: where an end chamfer grazes a thread's flank the two meet in a knife edge, which is no wall, so both print without support, warned of their thread's thin tips", {}, "worm-steep.sc",
+     {"passed": True, "checked": 2, "bodies": [{"body": "Worm m2 x3 RH half 1", "errors": 0}, {"body": "Worm m2 x3 RH half 2", "errors": 0}]}, None),
     ("print-check-turned", "print-check", "The bracket's second placement, in a component turned a quarter about Z: its mesh read in the component and placed in the world, it prints without support", {"bodies": body("Bracket (Bracket:2)")}, "bracket-turned.sc",
      {"passed": True, "checked": 1}, None),
     ("print-check-sampler", "print-check", "The support-free sampler, each shape of omicore's kit in one block, prints without support: the check finds no problem at all, not even a warning (#9)", {}, "sampler.sc",
