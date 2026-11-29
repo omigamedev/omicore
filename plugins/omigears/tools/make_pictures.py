@@ -696,8 +696,9 @@ def fit_picture(made_by, title):
         body.append(poly([(x, above - 36), (x, below + 32)], stroke=DIM, width=THIN, closed=False))
         body.append(head((x, above + 1), (x, above - 36)))
         body.append(head((x, below - 1), (x, below + 32)))
-    # What a bore gets over its shaft's size.
-    body.append(text((c[0], c[1] - part - 16), {"print": "+0.2 mm", "exact": "0 mm", "custom": "+ ? mm"}[made_by]))
+    # What a bore gets over its shaft's size: a printed one the P2S's hole compensation (0.2) and
+    # snug fit (0.15).
+    body.append(text((c[0], c[1] - part - 16), {"print": "+0.35 mm", "exact": "0 mm", "custom": "+ ? mm"}[made_by]))
     return card(body, title)
 
 

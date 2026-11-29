@@ -162,11 +162,12 @@ fn build_drive(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, 
     let inner = disc.iter().flat_map(|piece| piece.sample(0.1)).map(|q| q[0].hypot(q[1])).fold(f64::MAX, f64::min);
     let max_bore = 2.0 * inner - 4.0;
     let disc_bore = p.num("disc_bore");
-    if disc_bore > 0.0 && disc_bore + fit.clearance >= max_bore {
-        let why = if max_bore > 0.0 { format!("must be 0 (none) or less than {:.3} mm", max_bore - fit.clearance) } else { "must be 0: this disc leaves no room for a bore".to_string() };
+    // The disc's bore is the seat of the bearing on the eccentric: the fit's press seat.
+    if disc_bore > 0.0 && disc_bore + fit.seat >= max_bore {
+        let why = if max_bore > 0.0 { format!("must be 0 (none) or less than {:.3} mm", max_bore - fit.seat) } else { "must be 0: this disc leaves no room for a bore".to_string() };
         return Err(Failure::Input("disc_bore", why));
     }
-    let bore = Bore::round(disc_bore, fit.clearance);
+    let bore = Bore::round(disc_bore, fit.seat);
     let holes = p.int("output_holes");
     let out_pin = p.num("output_pin_diameter");
     // Automatic: the holes' circle lies midway between the bore and the lobes.
@@ -229,6 +230,10 @@ fn build_drive(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, 
         "assembly_note": "the disc is placed as it sits with the eccentric pointing along +X; the input shaft is on the housing's axis",
         "fit": fit.describe(),
     });
+    if bore.is_some() {
+        // A bearing's seat: the press fit, when printed.
+        out["disc_bore"] = bore.describe();
+    }
     run.finish(&mut out)?;
     Ok(out)
 }

@@ -108,7 +108,8 @@ impl Context {
         Ok(Context { preview, printer })
     }
 
-    /// The fit the inputs ask for: a printed bore's clearance is the printer's hole compensation.
+    /// The fit the inputs ask for: a printed part's holes take the printer's hole compensation and
+    /// a fit class on top, snug for a bore on its shaft, sliding for a hole the part turns on.
     pub fn fit(&self, p: &Params, module: f64) -> Fit {
         Fit::of(p, module, &self.printer)
     }

@@ -213,7 +213,7 @@ fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     let sun = Wheel { stem: format!("Sun {tag}"), gear: g.spur(g.sun_teeth), style: Style::Straight, right: true, thickness, crowning: 0.0, bore: Bore::of(p, &SUN_BORE, &fit), hub: None };
     sun.check(&SUN_BORE).map_err(blame("teeth", "sun_teeth"))?;
     const PLANET_BORE: BoreKeys = BoreKeys { size: "planet_bore", shape: "planet_bore", flat: "planet_bore" };
-    let planet = Wheel { stem: format!("Planet {tag}"), gear: g.spur(g.planet_teeth), style: Style::Straight, right: true, thickness, crowning: 0.0, bore: Bore::round(p.num("planet_bore"), fit.clearance), hub: None };
+    let planet = Wheel { stem: format!("Planet {tag}"), gear: g.spur(g.planet_teeth), style: Style::Straight, right: true, thickness, crowning: 0.0, bore: Bore::round(p.num("planet_bore"), fit.running), hub: None };
     planet.check(&PLANET_BORE).map_err(blame("teeth", "planet_teeth"))?;
     let ring = g.ring();
     ring.bore_outline(set.ring_turn).map_err(refuse)?;
