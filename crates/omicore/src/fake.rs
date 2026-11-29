@@ -3,7 +3,8 @@
 //! timeline's sketches and features with its history marker, the bodies the features make and the
 //! faces they print on, joints and their couplings, and the plugin's own data in the design
 //! (`storage@0.1`). It answers from that model wherever a plugin reads the answer (`plugin.preview`
-//! from [`Fake::preview`]), and answers any other command with `null`.
+//! from [`Fake::preview`], `parameters.list` from [`Fake::parameters`]), and answers any other
+//! command with `null`.
 //!
 //! A command the plugin's manifest does not list fails the test, as SolidCraft would refuse it
 //! ([`Plugin`]). When a plugin needs a command the fake does not model yet, extend the fake here in
@@ -100,6 +101,9 @@ pub struct Fake<P> {
     pub print_faces: Vec<(String, Value)>,
     /// The run is a form's live preview: `plugin.preview` answers this.
     pub preview: bool,
+    /// The design's user parameters, as `parameters.list` lists them: `{"name", "value"}` (a text
+    /// parameter's `text`). The scale and the printer profile are read from them.
+    pub parameters: Vec<Value>,
     /// The plugin under test: its type, no data.
     pub plugin: PhantomData<P>,
 }
@@ -121,6 +125,7 @@ impl<P> Default for Fake<P> {
             forms: Vec::new(),
             print_faces: Vec::new(),
             preview: false,
+            parameters: Vec::new(),
             plugin: PhantomData,
         }
     }
@@ -444,6 +449,7 @@ impl<P: Plugin> Host for Fake<P> {
                 json!({"body": body, "face": "F1:-z"})
             }
             "plugin.preview" => json!({"preview": self.preview}),
+            "parameters.list" => json!({"parameters": self.parameters}),
             "storage.get" => json!({"document": self.storage, "read_only": self.read_only}),
             "storage.patch" => {
                 assert!(!self.read_only, "a newer version's data is not written");
@@ -501,6 +507,22 @@ mod tests {
         h.run("storage.patch", json!({"patch": {"a": {"b": null}}})).unwrap();
         assert_eq!(h.storage, json!({"a": {}, "c": 2}));
         assert_eq!(h.names(), ["component.create", "timeline.add", "solid.extrude", "storage.patch", "storage.patch"]);
+    }
+
+    /// A plugin that reads the design's settings.
+    struct Reader;
+
+    impl Plugin for Reader {
+        const COMMANDS: &'static [&'static str] = &["parameters.list"];
+    }
+
+    #[test]
+    fn the_settings_are_read_from_the_designs_parameters() {
+        let mut h = Fake::<Reader>::default();
+        assert_eq!(crate::settings::read(&mut h).unwrap(), crate::settings::Settings::default());
+        h.parameters = vec![json!({"name": "omi_scale", "value": 16}), json!({"name": "print_material", "text": "ASA"})];
+        let s = crate::settings::read(&mut h).unwrap();
+        assert_eq!((s.scale.n, s.printer.material.as_str()), (16.0, "ASA"));
     }
 
     /// A plugin that marks the face its part prints on, and leaves it out of a preview.
