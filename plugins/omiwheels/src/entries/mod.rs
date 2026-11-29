@@ -48,7 +48,7 @@ pub struct Ctx {
 impl Ctx {
     /// Reads the design's settings (`parameters.list`) and the preview flag (`plugin.preview`).
     pub fn read(host: &mut dyn Host) -> Result<Ctx, Failure> {
-        let s = settings::from_parameters(&host.run("parameters.list", json!({"filter": "user"}))?)?;
+        let s = settings::read(host)?;
         let preview = host.run("plugin.preview", json!({}))?.get("preview").and_then(Value::as_bool).unwrap_or(false);
         Ok(Ctx { scale: s.scale, printer: s.printer, preview })
     }
@@ -105,7 +105,7 @@ pub(crate) fn entry(name: &'static str, title: &'static str, ribbon: &'static st
         "tire" => "icons/tire.svg",
         _ => "icons/hub.svg",
     };
-    Entry { name, title, ribbon, group: "Wheels", icon, job: false, read: false, fields }
+    Entry { name, title, ribbon, group: "Wheels", icon, job: false, read: false, hook: false, fields }
 }
 
 /// What each class is, for its option's tooltip.

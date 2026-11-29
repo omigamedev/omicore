@@ -381,31 +381,31 @@ fn inputs_are_refused_before_anything_is_built() {
 fn sizes_follow_the_designs_scale_and_fits_its_printer() {
     // At 1/24 the scaled class is a 23.3 mm wheel on a 7 mm hex, and the hub's hex follows.
     let mut h = Fake::default();
-    h.set_parameter("omi_scale", json!(24));
+    h.set_param("omi_scale", "24", "");
     let out = build(&mut h, "rim", json!({"tire": true})).unwrap();
     assert_eq!((out["bead_seat_mm"].clone(), out["width_mm"].clone(), out["drive"]["hex_mm"].clone()), (json!(23.3), json!(12.5), json!(7.0)));
     assert_eq!(out["tire"]["outside_diameter_mm"], json!(35.0));
     let mut h = Fake::default();
-    h.set_parameter("omi_scale", json!(24));
+    h.set_param("omi_scale", "24", "");
     let hub = build(&mut h, "hub", json!({})).unwrap();
     assert_eq!((hub["hex_mm"].clone(), hub["thickness_mm"].clone()), (json!(7.0), json!(3.0)));
     // A typed size is used as it is.
     let mut h = Fake::default();
-    h.set_parameter("omi_scale", json!(24));
+    h.set_param("omi_scale", "24", "");
     assert_eq!(build(&mut h, "rim", json!({"bead": 40})).unwrap()["bead_seat_mm"], json!(40.0));
     // A real class keeps its real sizes at any scale.
     let mut h = Fake::default();
-    h.set_parameter("omi_scale", json!(16));
+    h.set_param("omi_scale", "16", "");
     assert_eq!(build(&mut h, "rim", json!({"class": "crawler"})).unwrap()["bead_seat_mm"], json!(48.3));
     // The printer's fits: no hole compensation, a looser snug fit.
     let mut h = Fake::default();
-    h.set_parameter("print_hole_comp", json!(0));
-    h.set_parameter("print_fit_snug", json!(0.25));
+    h.set_param("print_hole_comp", "0 mm", "mm");
+    h.set_param("print_fit_snug", "0.25 mm", "mm");
     let out = build(&mut h, "rim", json!({})).unwrap();
     assert_eq!(out["drive"]["pocket_across_flats_mm"], json!(12.25));
     // A bad parameter is refused by its name.
     let mut h = Fake::default();
-    h.set_parameter("omi_scale", json!(0));
+    h.set_param("omi_scale", "0", "");
     assert!(matches!(build(&mut h, "rim", json!({})), Err(Failure::Input("omi_scale", _))));
 }
 
@@ -414,7 +414,7 @@ fn every_entry_builds_at_every_scale() {
     for n in [8, 10, 12, 16, 18, 24, 28] {
         for (entry, params) in [("rim", json!({})), ("rim", json!({"tire": true, "tread": "crawler"})), ("rim", json!({"drive": "pin", "face": "holes"})), ("tire", json!({})), ("tire", json!({"tread": "chevrons"})), ("tire", json!({"tread": "ribs", "insert": "solid"})), ("hub", json!({})), ("hub", json!({"style": "adaptor"}))] {
             let mut h = Fake::default();
-            h.set_parameter("omi_scale", json!(n));
+            h.set_param("omi_scale", &n.to_string(), "");
             build(&mut h, entry, params.clone()).unwrap_or_else(|e| panic!("1/{n} {entry} {params}: {e:?}"));
         }
     }

@@ -1,0 +1,29 @@
+{
+  "entry": "fastener",
+  "description": "A PT 3.0 pilot in PETG, with its relief",
+  "params": {
+    "type": "pilot",
+    "faces": [
+      {
+        "type": "face",
+        "body": "Plate",
+        "index": 0,
+        "point": [
+          20,
+          20,
+          16
+        ]
+      }
+    ]
+  },
+  "design": "plate.sc",
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 86360.54
+      }
+    },
+    "tolerance": 0.001
+  }
+}

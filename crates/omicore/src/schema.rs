@@ -1,7 +1,7 @@
 //! The forms. Every entry's inputs are declared once: their names, titles, defaults, ranges and
 //! when they show. The entries read their inputs through [`Params`], which checks each value
 //! against its declaration, and the plugin's `plugin.json` is written from the same declarations
-//! (`cargo run -p <plugin> --example manifest`), so the form SolidCraft draws and the checks the
+//! (`cargo run -p <plugin> --example <plugin>-manifest`), so the form SolidCraft draws and the checks the
 //! plugin makes cannot drift apart.
 
 use crate::Failure;
@@ -53,8 +53,8 @@ pub enum Ty {
     Int { default: u32, min: u32, max: u32 },
     Choice { default: &'static str, options: Vec<Opt> },
     Flag { default: bool },
-    /// Geometry picked in the viewport: exactly one of the kinds in `accept`.
-    Pick { accept: &'static [&'static str] },
+    /// Geometry picked in the viewport, of the kinds in `accept`: one to `max` picks.
+    Pick { accept: &'static [&'static str], max: u32 },
 }
 
 /// When a field shows. A field that does not show is left out of the run, so it takes its default.
@@ -65,6 +65,8 @@ pub enum When {
     NonZero(&'static str),
     On(&'static str),
     All(Vec<When>),
+    /// At least one of them.
+    Any(Vec<When>),
 }
 
 impl When {
@@ -75,6 +77,7 @@ impl When {
             When::NonZero(field) => json!({"not": {"field": field, "eq": 0}}),
             When::On(field) => json!({"field": field, "eq": true}),
             When::All(all) => json!({"all": all.iter().map(When::json).collect::<Vec<_>>()}),
+            When::Any(any) => json!({"any": any.iter().map(When::json).collect::<Vec<_>>()}),
         }
     }
 
@@ -87,6 +90,7 @@ impl When {
             When::NonZero(field) => read(field).is_some_and(|v| v.as_f64().is_some_and(|x| x != 0.0)),
             When::On(field) => read(field).is_some_and(|v| v.as_bool() == Some(true)),
             When::All(all) => all.iter().all(|w| w.holds(entry, values, depth)),
+            When::Any(any) => any.iter().any(|w| w.holds(entry, values, depth)),
         }
     }
 
@@ -221,7 +225,7 @@ impl Field {
                 json!({"type": "string", "title": self.title, "default": default, "oneOf": one_of})
             }
             Ty::Flag { default } => json!({"type": "boolean", "title": self.title, "default": default}),
-            Ty::Pick { accept } => json!({"type": "array", "title": self.title, "minItems": 1, "maxItems": 1, "x-solidcraft-selection": {"version": 1, "accept": accept}}),
+            Ty::Pick { accept, max } => json!({"type": "array", "title": self.title, "minItems": 1, "maxItems": max, "x-solidcraft-selection": {"version": 1, "accept": accept}}),
         };
         if !self.help.is_empty() {
             out["description"] = json!(self.help);
@@ -284,8 +288,15 @@ pub fn flag(key: &'static str, title: &'static str, default: bool) -> Field {
     Field::new(key, title, Ty::Flag { default })
 }
 
+/// One pick in the viewport, of the kinds in `accept`.
 pub fn pick(key: &'static str, title: &'static str, accept: &'static [&'static str]) -> Field {
-    Field::new(key, title, Ty::Pick { accept })
+    picks(key, title, accept, 1)
+}
+
+/// One to `max` picks in the viewport, of the kinds in `accept`: a click adds one, and clicking it
+/// again takes it out.
+pub fn picks(key: &'static str, title: &'static str, accept: &'static [&'static str], max: u32) -> Field {
+    Field::new(key, title, Ty::Pick { accept, max: max.max(1) })
 }
 
 /// The largest length a field takes, mm.
@@ -306,6 +317,10 @@ pub struct Entry {
     pub job: bool,
     /// Reads the design only (Edit gear, which opens another entry's form).
     pub read: bool,
+    /// Its form asks the plugin's dialog hook for its fields' defaults and hints as it opens and as
+    /// its values change (`dialog_hook`, capability `dialog@0.1`); scripts' omitted inputs take
+    /// the hook's defaults too.
+    pub hook: bool,
     pub fields: Vec<Field>,
 }
 
@@ -357,9 +372,10 @@ impl<'a> Params<'a> {
                         return refuse("must be true or false".into());
                     }
                 }
-                Ty::Pick { .. } => {
-                    if !v.is_array() {
-                        return refuse("must be a list of picks".into());
+                Ty::Pick { max, .. } => {
+                    let Some(picked) = v.as_array() else { return refuse("must be a list of picks".into()) };
+                    if picked.len() > *max as usize {
+                        return refuse(format!("takes at most {max} picks; {} were given", picked.len()));
                     }
                 }
             }
@@ -446,6 +462,7 @@ mod tests {
             icon: "icons/spur.svg",
             job: false,
             read: false,
+            hook: false,
             fields: vec![
                 int("teeth", "Teeth", 20, 6, 150),
                 num("module", "Module (mm)", 2.0, 0.1, 50.0),
@@ -455,6 +472,20 @@ mod tests {
                 flag("joints", "Joints", true).section("Options"),
             ],
         }
+    }
+
+    #[test]
+    fn a_pick_field_takes_one_to_its_most_picks() {
+        let face = json!({"type": "face", "body": "Plate", "index": 0, "point": [1.0, 2.0, 3.0]});
+        let e = Entry { fields: vec![picks("faces", "Faces", &["face"], 3)], ..sample() };
+        assert_eq!(e.fields[0].base()["maxItems"], json!(3));
+        assert_eq!(e.fields[0].base()["minItems"], json!(1));
+        assert!(Params::check(&e, &json!({"faces": [face.clone(), face.clone(), face.clone()]})).is_ok());
+        for bad in [json!({"faces": [face.clone(), face.clone(), face.clone(), face.clone()]}), json!({"faces": "Plate"})] {
+            assert!(matches!(Params::check(&e, &bad), Err(Failure::Input("faces", _))), "{bad}");
+        }
+        // One pick replaces the last.
+        assert_eq!(pick("gear", "Gear", &["body"]).base()["maxItems"], json!(1));
     }
 
     #[test]
@@ -485,6 +516,26 @@ mod tests {
         }
         let Err(Failure::Input(_, why)) = Params::check(&e, &json!({"thickness": 0})) else { panic!() };
         assert_eq!(why, "must be more than 0 and at most 10000");
+    }
+
+    #[test]
+    fn a_field_can_show_when_any_of_several_conditions_holds() {
+        let shown = When::Any(vec![When::Is("type", "nut"), When::All(vec![When::Is("type", "pilot"), When::Is("screw", "metric")])]);
+        assert_eq!(shown.json(), json!({"any": [{"field": "type", "eq": "nut"}, {"all": [{"field": "type", "eq": "pilot"}, {"field": "screw", "eq": "metric"}]}]}));
+        let types = [opt("nut", "Nut"), opt("pilot", "Pilot"), opt("slot", "Slot")];
+        let screws = [opt("pt30", "PT 3.0"), opt("metric", "Machine screw")];
+        let e = Entry {
+            fields: vec![choice("type", "Type", "nut", &types), choice("screw", "Screw", "pt30", &screws), num("size", "Size", 3.0, 2.0, 6.0).when(shown)],
+            ..sample()
+        };
+        for (values, given) in [
+            (json!({"type": "nut", "size": 4}), true),
+            (json!({"type": "pilot", "screw": "metric", "size": 4}), true),
+            (json!({"type": "pilot", "size": 4}), false),
+            (json!({"type": "slot", "size": 4}), false),
+        ] {
+            assert_eq!(Params::check(&e, &values).unwrap().given("size"), given, "{values}");
+        }
     }
 
     #[test]

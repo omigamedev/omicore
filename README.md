@@ -12,7 +12,7 @@ in this repository, which it holds as a git submodule (`core/`).
 | Plugin | Repository | Commands | Status |
 |---|---|---|---|
 | OmiGears | [omigears](https://github.com/omigamedev/omigears) | Gears, gear pairs and gearboxes, pulleys, sprockets, ratchets and Geneva drives | 0.50.3 released |
-| OmiPrint | [omiprint](https://github.com/omigamedev/omiprint) | `printer`, `print-check`, `fastener`, `split` | planned |
+| OmiPrint | [omiprint](https://github.com/omigamedev/omiprint) | `printer`, `print-check`, `fastener`, `split` | `printer` and `fastener` built (0.51.0, unreleased); `print-check` and `split` planned |
 | OmiWheels | [omiwheels](https://github.com/omigamedev/omiwheels) | `rim`, `tire`, `hub`, `track` | planned |
 | OmiDrive | [omidrive](https://github.com/omigamedev/omidrive) | `shaft`, `ujoint`, `coupling`, `bearing`, `adaptor`, `differential`, `gearbox`, `axle` | planned |
 | OmiChassis | [omichassis](https://github.com/omigamedev/omichassis) | `balljoint`, `arm`, `knuckle`, `shock`, `steering`, `block`, `bracket` | planned |
@@ -62,10 +62,12 @@ build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 | `crates/omicore/src/bore.rs` | Fits, bores and hubs |
 | `crates/omicore/src/model.rs` | A run: components, placements, joints and couplings |
 | `crates/omicore/src/lib.rs` | The host interface, and `command_plugin!`, the WebAssembly component a command plugin exports |
-| `crates/omicore/src/fake.rs` | The fake SolidCraft host every plugin's native tests run against (the `fake` feature): components, the timeline, bodies, joints and the plugin's data |
+| `crates/omicore/src/fake.rs` | The fake SolidCraft host every plugin's native tests run against (the `fake` feature): components, the timeline, bodies, joints, the plugin's data, the design's parameters, and box-shaped bodies whose faces it answers for |
 | `tools/plugin_tests.py` | Writes a plugin's host tests from what its built zip makes in a headless SolidCraft |
 | `plugins/omigears/src/entries/` | OmiGears' commands: each one's form and how it builds what the form asks for |
 | `plugins/omigears/src/edit.rs` | The records and Edit gear |
+| `plugins/omiprint/src/entries/` | OmiPrint's commands: the printer profile (its form filled by a dialog hook) and its test pieces, and fastener holes |
+| `plugins/omiprint/src/holes.rs` | What each kind of fastener hole cuts, in each print orientation, so that it prints without support |
 
 `./build.sh --plugin <id>` writes the plugin's `plugin.json` (`cargo run -p <id> --example
 <id>-manifest`), runs the tests of omicore and the plugin, builds the component, and zips the

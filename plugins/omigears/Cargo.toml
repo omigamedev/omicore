@@ -11,6 +11,12 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+# Named after the plugin: build.sh runs `--example omigears-manifest`, and examples of one name in
+# two crates of the workspace would overwrite each other.
+[[example]]
+name = "omigears-manifest"
+path = "examples/manifest.rs"
+
 [dependencies]
 omicore.workspace = true
 serde_json.workspace = true
@@ -20,9 +26,3 @@ wit-bindgen.workspace = true
 
 [dev-dependencies]
 omicore = { workspace = true, features = ["fake"] }
-
-# plugin.json, written from the entries (build.sh runs it): named for the plugin, so the plugins'
-# examples don't collide in target/.
-[[example]]
-name = "omigears-manifest"
-path = "examples/manifest.rs"

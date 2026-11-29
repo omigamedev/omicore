@@ -1,0 +1,25 @@
+{
+  "entry": "fastener",
+  "description": "A grid that runs off the picked face is refused",
+  "params": {
+    "pattern": "grid",
+    "columns": 6,
+    "pitch_x": 20,
+    "faces": [
+      {
+        "type": "face",
+        "body": "Plate",
+        "index": 0,
+        "point": [
+          45,
+          30,
+          16
+        ]
+      }
+    ]
+  },
+  "design": "plate.sc",
+  "expect": {
+    "error": "invalid_input"
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "shots": [
+    {
+      "name": "omiprint-landscape",
+      "parts": [
+        {"command": "solid.box", "params": {"length": 120, "width": 80, "height": 16, "corner": [0, 0, 0], "name": "Plate", "body_name": "Plate"}},
+        {"entry": "fastener", "params": {"faces": [{"type": "face", "body": "Plate", "index": 0, "point": [15, 15, 16]}]}},
+        {"entry": "fastener", "params": {"type": "counterbore", "size": "M4", "faces": [{"type": "face", "body": "Plate", "index": 0, "point": [35, 15, 16]}]}},
+        {"entry": "fastener", "params": {"type": "countersink", "size": "M4", "csk": "iso10642", "faces": [{"type": "face", "body": "Plate", "index": 0, "point": [55, 15, 16]}]}},
+        {"entry": "fastener", "params": {"type": "insert", "faces": [{"type": "face", "body": "Plate", "index": 0, "point": [75, 15, 16]}]}},
+        {"entry": "fastener", "params": {"type": "pilot", "faces": [{"type": "face", "body": "Plate", "index": 0, "point": [92, 15, 16]}]}},
+        {"entry": "fastener", "params": {"type": "tapped", "thread": "M8", "depth": 10, "faces": [{"type": "face", "body": "Plate", "index": 0, "point": [107, 15, 16]}]}},
+        {"entry": "fastener", "params": {"type": "slot", "length": 10, "faces": [{"type": "face", "body": "Plate", "index": 0, "point": [22, 40, 16]}]}},
+        {"entry": "fastener", "params": {"pattern": "grid", "columns": 3, "rows": 2, "pitch_x": 8, "pitch_y": 8, "faces": [{"type": "face", "body": "Plate", "index": 0, "point": [60, 40, 16]}]}},
+        {"entry": "fastener", "params": {"size": "M2", "pattern": "circle", "count": 6, "radius": 7, "faces": [{"type": "face", "body": "Plate", "index": 0, "point": [98, 42, 16]}]}},
+        {"entry": "fastener", "params": {"type": "nut", "entry": "slot", "nut_depth": 3, "faces": [{"type": "face", "body": "Plate", "index": 0, "point": [30, 70, 16]}]}},
+        {"entry": "fastener", "params": {"type": "counterbore", "faces": [{"type": "face", "body": "Plate", "index": 5, "point": [55, 65, 0]}]}},
+        {"entry": "fastener", "params": {"type": "nut", "faces": [{"type": "face", "body": "Plate", "index": 5, "point": [75, 65, 0]}]}},
+        {"entry": "fastener", "params": {"type": "insert", "faces": [{"type": "face", "body": "Plate", "index": 5, "point": [95, 65, 0]}]}},
+        {"entry": "fastener", "params": {"size": "M5", "depth": 10, "faces": [{"type": "face", "body": "Plate", "index": 3, "point": [25, 0, 8]}]}},
+        {"entry": "fastener", "params": {"type": "nut", "depth": 12, "faces": [{"type": "face", "body": "Plate", "index": 3, "point": [50, 0, 8]}]}},
+        {"entry": "fastener", "params": {"type": "slot", "slot_axis": "z", "length": 4, "depth": 10, "faces": [{"type": "face", "body": "Plate", "index": 3, "point": [85, 0, 8]}]}}
+      ],
+      "body_colours": {"Plate": "blue"},
+      "camera": {"yaw": -25, "pitch": 38, "fov": 22, "fill": 0.9}
+    },
+    {
+      "name": "fastener-holes-from-below",
+      "parts": [
+        {"command": "solid.box", "params": {"length": 120, "width": 80, "height": 16, "corner": [0, 0, 0], "name": "Plate", "body_name": "Plate"}},
+        {"entry": "fastener", "params": {"type": "counterbore", "faces": [{"type": "face", "body": "Plate", "index": 5, "point": [25, 40, 0]}]}},
+        {"entry": "fastener", "params": {"type": "nut", "faces": [{"type": "face", "body": "Plate", "index": 5, "point": [50, 40, 0]}]}},
+        {"entry": "fastener", "params": {"type": "insert", "faces": [{"type": "face", "body": "Plate", "index": 5, "point": [72, 40, 0]}]}},
+        {"entry": "fastener", "params": {"type": "countersink", "size": "M4", "faces": [{"type": "face", "body": "Plate", "index": 5, "point": [95, 40, 0]}]}},
+        {"entry": "fastener", "params": {"type": "counterbore", "head": "pan", "pattern": "grid", "columns": 3, "rows": 1, "pitch_x": 25, "faces": [{"type": "face", "body": "Plate", "index": 5, "point": [60, 65, 0]}]}},
+        {"entry": "fastener", "params": {"type": "pilot", "screw": "metric", "pattern": "grid", "columns": 4, "rows": 1, "pitch_x": 20, "faces": [{"type": "face", "body": "Plate", "index": 5, "point": [60, 15, 0]}]}},
+        {"command": "solid.move", "params": {"bodies": ["Plate"], "axis": [1, 0, 0], "angle": "180 deg", "origin": [0, 40, 8], "name": "Turned over to show its bed side"}}
+      ],
+      "body_colours": {"Plate": "blue"},
+      "camera": {"yaw": -20, "pitch": 48, "fov": 22, "target": [60, 40, 12], "distance": 175}
+    },
+    {
+      "name": "test-pieces",
+      "parts": [{"entry": "printer", "params": {"mode": "pieces"}}],
+      "colours": {
+        "Hole ladder *": "blue", "Press-fit ladder *": "orange", "Overhang fan *": "teal",
+        "Bridge ladder *": "yellow", "Gap card *": "silver"
+      },
+      "body_colours": {"* coin *": "orange"},
+      "camera": {"yaw": -35, "pitch": 50, "fov": 22, "fill": 0.95}
+    }
+  ]
+}

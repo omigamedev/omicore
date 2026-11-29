@@ -1,0 +1,24 @@
+{
+  "entry": "printer",
+  "description": "Defaults: a Bambu Lab P2S with a 0.4 mm nozzle, written as 19 parameters; nothing is modelled",
+  "params": {},
+  "expect": {
+    "reply": {
+      "result": {
+        "thinnest_wall_mm": 0.84,
+        "usable_bed_mm": [
+          250.0,
+          250.0,
+          253.0
+        ]
+      }
+    },
+    "model": {
+      "body_count": 0,
+      "total": {
+        "volume_mm3": 0.0
+      }
+    },
+    "tolerance": 0.001
+  }
+}
