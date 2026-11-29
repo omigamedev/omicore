@@ -128,6 +128,16 @@ fn axial_gap(fit: &Fit) -> f64 {
     fit.clearance.max(0.1) + 0.1
 }
 
+/// What the hole of a steel pin pressed into a plate takes: the press fit, when printed. A
+/// machined or custom plate's holes are the pin's size, as they always were.
+fn pressed(fit: &Fit) -> f64 {
+    if fit.name == "print" {
+        fit.seat
+    } else {
+        0.0
+    }
+}
+
 /// A plate with something on it, as the part being built: `plate` extruded `thickness` up from
 /// the part's base makes the body, and `top` extruded `height` up from the plate joins it.
 fn plate_with(run: &mut Run, name: &str, plate: &[Piece], thickness: f64, top: &[Piece], height: f64, top_name: &str) -> Result<String, Failure> {
@@ -179,7 +189,8 @@ fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     }
     let length = p.num("output_length");
     let mut carrier_plate = vec![Piece::Circle { c: [0.0, 0.0], r: plate_radius }];
-    carrier_plate.extend((0..g.planets as usize).map(|i| Piece::Circle { c: set.planet_centre(i), r: pin / 2.0 }));
+    // The pins are pressed into the carrier's holes.
+    carrier_plate.extend((0..g.planets as usize).map(|i| Piece::Circle { c: set.planet_centre(i), r: (pin + pressed(&fit)) / 2.0 }));
     // The sun of the next stage stands on a carrier: through the gap, then a stage's face.
     let next_sun = g.spur(g.sun_teeth).outline(0.0).map_err(refuse)?;
 
@@ -518,10 +529,10 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     run.print_face(on_base(bore_reach(&bore), base_radius))?;
     run.place(eccentric, Place::shift([0.0, 0.0, -gap - plate]));
     run.progress(0.8, "output");
-    // The output: a plate over the disc with a hole for each pin, and the shaft on it.
+    // The output: a plate over the disc with a hole for each pin, pressed in, and the shaft on it.
     let (output, name) = run.part(&stems[3])?;
     let mut holes = vec![Piece::Circle { c: [0.0, 0.0], r: plate_radius }];
-    holes.extend(centres.iter().map(|c| Piece::Circle { c: *c, r: out_pin / 2.0 }));
+    holes.extend(centres.iter().map(|c| Piece::Circle { c: *c, r: (out_pin + pressed(&fit)) / 2.0 }));
     bodies.push(plate_with(&mut run, &name, &holes, plate, &shaft.outline([0.0, 0.0], 0.0), p.num("output_length"), "shaft")?);
     run.print_face([0.0, 0.0, 0.0])?;
     run.place(output, Place::shift([0.0, 0.0, thickness + gap]));

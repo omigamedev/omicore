@@ -30,10 +30,15 @@ pub(crate) fn print_points(h: &Fake) -> Vec<(String, [f64; 3])> {
     h.print_faces.iter().map(|(body, _, p)| (body.clone(), [0, 1, 2].map(|i| p[i].as_f64().unwrap_or(f64::NAN)))).collect()
 }
 
+/// The radii of the circles of the sketch whose name ends with `sketch`, in its order.
+fn circles(h: &Fake, sketch: &str) -> Vec<f64> {
+    let sketch = h.timeline.iter().find(|f| f.name.ends_with(sketch)).unwrap_or_else(|| panic!("no {sketch}"));
+    sketch.args["sketch"]["curves"].as_array().unwrap().iter().filter(|c| c["type"] == json!("circle")).map(|c| c["r"].as_f64().unwrap()).collect()
+}
+
 /// The radius of the first circle of the sketch whose name ends with `sketch`: a part's bore.
 fn circle(h: &Fake, sketch: &str) -> f64 {
-    let sketch = h.timeline.iter().find(|f| f.name.ends_with(sketch)).unwrap_or_else(|| panic!("no {sketch}"));
-    sketch.args["sketch"]["curves"].as_array().unwrap().iter().find(|c| c["type"] == json!("circle")).unwrap()["r"].as_f64().unwrap()
+    circles(h, sketch)[0]
 }
 
 #[test]
@@ -422,6 +427,40 @@ fn a_machined_or_custom_part_turns_on_the_holes_it_had_before_the_fit_classes() 
     h.set_param("print_fit_sliding", "0 mm", "mm");
     let out = build(&mut h, "ratchet", json!({})).unwrap();
     assert!(near(out["pawl"]["pivot_hole_mm"].as_f64().unwrap(), 3.05), "{}", out["pawl"]);
+}
+
+#[test]
+fn a_pin_pressed_into_a_printed_plate_takes_the_press_fit() {
+    // The plate's outline, then a hole for each pin.
+    let pin_holes = |h: &Fake, sketch: &str| circles(h, sketch)[1..].to_vec();
+    let near = |holes: &[f64], r: f64| !holes.is_empty() && holes.iter().all(|x| (x - r).abs() < 1e-9);
+    let loose = || {
+        let mut h = Fake::default();
+        h.set_param("print_hole_comp", "0.35 mm", "mm");
+        h
+    };
+    // The planets' pins in their carriers: the hole compensation and the press fit, 0.2 − 0.05 on
+    // the P2S, 0.35 − 0.05 on a printer whose holes come out 0.35 mm small. Every carrier is the
+    // same part, the output's plate too.
+    for (mut h, room) in [(Fake::default(), 0.15), (loose(), 0.3)] {
+        build(&mut h, "planetary-gearbox", json!({"stages": 2})).unwrap();
+        for plate in ["Gearbox output z12/18/48 m1.5 plate profile", "Gearbox carrier z12/18/48 m1.5 plate profile"] {
+            let holes = pin_holes(&h, plate);
+            assert!(holes.len() == 3 && near(&holes, (3.0 + room) / 2.0), "{plate}: {holes:?}");
+        }
+        // The output pins in the cycloidal reducer's output plate.
+        build(&mut h, "cycloidal-reducer", json!({})).unwrap();
+        let holes = pin_holes(&h, "Reducer output 12 pins plate profile");
+        assert!(holes.len() == 6 && near(&holes, (5.0 + room) / 2.0), "{holes:?}");
+    }
+    // A machined or custom plate's holes are the pins' size, as they were.
+    for fit in [json!({"fit": "exact"}), json!({"fit": "custom", "clearance": 0.3})] {
+        let mut h = Fake::default();
+        build(&mut h, "planetary-gearbox", fit.clone()).unwrap();
+        assert!(near(&pin_holes(&h, "Gearbox output z12/18/48 m1.5 plate profile"), 1.5), "{fit}");
+        build(&mut h, "cycloidal-reducer", fit.clone()).unwrap();
+        assert!(near(&pin_holes(&h, "Reducer output 12 pins plate profile"), 2.5), "{fit}");
+    }
 }
 
 #[test]
