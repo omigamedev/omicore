@@ -12,6 +12,7 @@ pub use omicore::{manifest, model, outline, schema, sketch, Failure, Host};
 
 pub mod entries;
 pub mod section;
+pub mod track;
 
 /// The host commands the plugin may call: the manifest's `runtime.commands`.
 pub const COMMANDS: [&str; 14] = [
