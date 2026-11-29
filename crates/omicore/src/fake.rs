@@ -1452,8 +1452,9 @@ impl<P: Plugin> Fake<P> {
                 self.insert(Feat { id, name: name.clone(), component, kind: "sketch".into(), body: None, args: args["feature"].clone(), error: None });
                 json!({"feature": id, "name": name, "error": null, "warning": null})
             }
-            // A Shaft Spline is one feature too, cut into the body it targets.
-            c if c.starts_with("solid.") || c == "shaft_spline.insert" => {
+            // A Shaft Spline is one feature too, cut into the body it targets, and so is a body
+            // recognised as sheet metal, which keeps its shape.
+            c if c.starts_with("solid.") || c == "shaft_spline.insert" || c == "sheet.recognize" => {
                 if let Some(n) = &name {
                     if self.timeline.iter().any(|f| f.name.eq_ignore_ascii_case(n)) {
                         return fail(format!("another feature is called `{n}`"));
@@ -1462,6 +1463,12 @@ impl<P: Plugin> Fake<P> {
                 if let Some(unknown) = self.unknown_target(&args) {
                     return fail(format!("unknown body `{unknown}`"));
                 }
+                // The body recognised as sheet metal is there where the marker is.
+                if let Some(body) = args.get("body").and_then(Value::as_str).filter(|_| c == "sheet.recognize") {
+                    if !self.bodies().iter().any(|(b, _)| b == body) {
+                        return fail(format!("no body `{body}`"));
+                    }
+                }
                 let id = self.id();
                 let body = match args.get("body_name").and_then(Value::as_str) {
                     Some(wanted) if args["operation"] == json!("new") => Some(if self.timeline.iter().any(|f| f.body.as_deref() == Some(wanted)) { format!("Body{id}") } else { wanted.to_owned() }),
@@ -1469,7 +1476,9 @@ impl<P: Plugin> Fake<P> {
                 };
                 self.insert(Feat { id, name: name.unwrap_or_else(|| format!("Feature{id}")), component: self.active, kind: c.to_owned(), body: body.clone(), args: args.clone(), error: None });
                 let frame = self.active;
-                self.follow_extents(c, &args, body.as_deref(), frame);
+                if c != "sheet.recognize" {
+                    self.follow_extents(c, &args, body.as_deref(), frame);
+                }
                 json!({"feature": id, "created_bodies": body.into_iter().collect::<Vec<_>>()})
             }
             "timeline.redefine" => {
