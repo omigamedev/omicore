@@ -79,7 +79,8 @@ fn main() {
         ("filament3", json!({"pin": "filament3"})),
         ("printed", json!({"pin": "printed"})),
         ("steel", json!({"pin": "steel"})),
-        ("double", json!({"grousers": "double"})),
+
+
         ("flat", json!({"grousers": "flat"})),
         ("pin", json!({"sprocket": "pin"})),
     ] {

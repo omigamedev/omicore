@@ -383,7 +383,7 @@ def side_view(t, count=3):
 
 
 def grousers(g, key, title):
-    t = g["tracks"][{"bar": "pinned", "double": "double", "flat": "flat"}[key]]
+    t = g["tracks"][{"bar": "pinned", "flat": "flat"}[key]]
     body, fit, k = side_view(t)
     return card(body, title)
 
@@ -435,7 +435,7 @@ def pictures():
     out["link-snap"] = link_kind(g, "snap", "Snap links")
     for key, title in [("filament", "1.75 mm filament"), ("filament3", "2.85 mm filament"), ("printed", "A printed pin"), ("steel", "A steel pin")]:
         out[f"pin-{key}"] = pin_kind(g, key, title)
-    for key, title in [("bar", "One bar a link"), ("double", "Two bars a link"), ("flat", "A flat face")]:
+    for key, title in [("bar", "A grouser bar over every pin"), ("flat", "A flat face")]:
         out[f"grousers-{key}"] = grousers(g, key, title)
     out["sprocket-hex"] = sprocket_kind(g, "hex", "A hex drive")
     out["sprocket-pin"] = sprocket_kind(g, "pin", "A pin drive")

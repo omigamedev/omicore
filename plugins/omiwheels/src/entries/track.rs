@@ -39,9 +39,8 @@ pub fn track() -> Entry {
         opt("printed", "Printed pins").tip("Pins printed lying on a flat, one for each link, made with the track: 3 mm at 1/10").image("pictures/pin-printed.png"),
         opt("steel", "Steel pins").tip("Bought steel rod or pins, 2 mm at 1/10: the strongest. The reply gives how many and how long").image("pictures/pin-steel.png"),
     ];
-    const GROUSERS: [Opt; 3] = [
-        opt("bar", "One bar").tip("A groove across each link between its pins, so a bar of rubbing face stands across the track over every pin").image("pictures/grousers-bar.png"),
-        opt("double", "Two bars").tip("Two shallower grooves across each link: twice as many bars, for hard ground").image("pictures/grousers-double.png"),
+    const GROUSERS: [Opt; 2] = [
+        opt("bar", "Bars").tip("A groove across the middle of each link, so a bar of rubbing face stands across the track over every pin").image("pictures/grousers-bar.png"),
         opt("flat", "Flat").tip("A flat outer face: for smooth floors, or to glue TPU pads to").image("pictures/grousers-flat.png"),
     ];
     const SPROCKETS: [Opt; 2] = [
@@ -76,7 +75,7 @@ pub fn track() -> Entry {
         num("barrel", "Barrel Ø (mm, 0 = from the pitch)", 0.0, 0.0, 24.0)
             .help("The round knuckle round each pin, which the sprocket's pockets seat on, in mm; the link is as thick. 0: 0.6 of the pitch, 6.6 on an 11 mm pitch; thicker for a thick pin")
             .link(readme::TRACK_LINKS),
-        choice("grousers", "Grousers", "bar", &GROUSERS).help("The pattern across the links' outer face, which grips the ground: grooves leaning 45°, so the links print on that face").link(readme::GROUSERS),
+        choice("grousers", "Grousers", "bar", &GROUSERS).help("The pattern across the links' outer face, which grips the ground: a groove across each link, its sides leaning 30° from vertical, so the links print on that face").link(readme::GROUSERS),
         flag("horns", "Guide horns", true).help("Teeth on the inner face at both edges that keep the track on its wheels: the sprocket, idler and road wheels run between them").link(readme::GROUSERS),
         int("teeth", "Sprocket teeth", 12, 8, 30).help("How many pockets the drive sprocket has, an even number: the track wraps half of it, and the idler is its size. 12 at 1/10 is 42.5 mm across the pins").link(readme::SPROCKETS).section("Wheels"),
         choice("sprocket", "Sprocket drive", "hex", &SPROCKETS).help("How the car's axle turns the sprocket: a bought wheel hex in a pocket, as a wheel goes on, or a pin across the axle").link(readme::SPROCKETS),
@@ -177,6 +176,8 @@ pub struct TrackPlan {
     pub turned: bool,
     /// The wheels are joined to turn.
     pub joints: bool,
+    /// Why links asked for with grousers have none.
+    pub flat_note: Option<String>,
     pub warnings: Vec<String>,
 }
 
@@ -359,33 +360,29 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
             Hinge::Snap { stud, reach, hole, attach: (0.15 * pitch).max(1.5), turn: (-(10f64.to_radians()), step + 5f64.to_radians()) }
         }
     };
-    // Grooves under the link, their sides leaning 45°.
+    // The grouser groove: across the middle of the link, where all its bands lie on the bed, clear
+    // of the knuckles' bevelled ends by 0.3 mm, so no edge of a band hangs over it; its sides
+    // lean 30° from vertical (or the overhang limit), as deep as that room allows, at most 0.3 of
+    // the barrel and leaving 1.5 mm of plate over it.
     let probe = Link { pitch, width, r, outer, gap, end, window, lean, grooves: Vec::new(), horn: None, hinge: hinge.clone() };
-    let foot = probe.foot();
+    let ce = ctx.bed_chamfer();
+    let side_lean = lean.min(30f64.to_radians());
+    let room = (pitch - 2.0 * (r + end + ce + 0.3)) / 2.0;
     let grooves = match p.choice("grousers") {
         "flat" => Vec::new(),
-        "double" => {
-            let d = (0.22 * barrel).min(pitch / 3.0 - foot - 0.6).min(pitch / 6.0 - 0.4).min(barrel - 1.5);
-            if d >= 0.4 {
-                vec![(pitch / 3.0, d), (2.0 * pitch / 3.0, d)]
-            } else {
-                Vec::new()
-            }
-        }
         _ => {
-            let d = (0.3 * barrel).min(pitch / 2.0 - foot - 0.6).min(barrel - 1.5);
+            let d = ((room / side_lean.tan()).min(0.3 * barrel).min(barrel - 1.5) * 10.0).floor() / 10.0;
             if d >= 0.4 {
-                vec![(pitch / 2.0, d)]
+                vec![(round(pitch / 2.0), d, round(d * side_lean.tan()))]
             } else {
                 Vec::new()
             }
         }
     };
-    let grooves: Vec<(f64, f64)> = grooves.into_iter().map(|(x, d)| (round(x), ((d * 10.0).floor() / 10.0))).collect();
-    let mut warnings = Vec::new();
-    if p.choice("grousers") != "flat" && grooves.is_empty() {
-        warnings.push(format!("a {pitch} mm pitch leaves no room for grooves between the barrels: the links' outer face is flat"));
-    }
+    let warnings = Vec::new();
+    // A short pitch has no room for the groove between its barrels' bevelled knuckles: said in the
+    // reply, not warned of, as the scale's own pitch gives it from 1/16 down.
+    let flat_note = (p.choice("grousers") != "flat" && grooves.is_empty()).then(|| format!("a {pitch} mm pitch with {barrel} mm barrels leaves no room for a groove between them: the links' outer face is flat"));
     // Horns: their faces lean half a tooth's turn and 5° more, so two neighbours miss each other
     // round the sprocket; as tall as 0.45 of the pitch, less until their top is 1 mm long.
     let horn = if p.flag("horns") {
@@ -408,7 +405,6 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
         None
     };
     let link = Link { grooves, horn, ..probe };
-    let ce = ctx.bed_chamfer();
     if link.print_point(ce).is_none() {
         return Err(Failure::Input("width", format!("leaves the link no flat pad on the bed to print on, {} mm clear of its edges", omicore::kit::PRINT_FACE_MARGIN + ce)));
     }
@@ -550,6 +546,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
         one_link: p.choice("parts") == "link",
         turned: !frame(p.choice("plane")).is_home(),
         joints: p.flag("joints"),
+        flat_note,
         warnings,
     };
     if !plan.one_link && sprocket_point(&plan).is_none() {
@@ -969,7 +966,7 @@ fn describe_link(plan: &TrackPlan, ctx: &Ctx) -> Value {
         "outer_knuckles_mm": l.outer,
         "knuckle_gap_mm": round(l.gap),
         "window_mm": round(l.window),
-        "grooves": l.grooves.iter().map(|(x, d)| json!({"at_mm": round(*x), "depth_mm": d})).collect::<Vec<_>>(),
+        "grooves": l.grooves.iter().map(|(x, d, w)| json!({"at_mm": round(*x), "depth_mm": d, "width_mm": round(2.0 * w)})).collect::<Vec<_>>(),
         "horns_mm": l.horn.map(|(w, h, _)| json!({"width": w, "height": h, "top": round(l.horn_top())})),
     });
     match &l.hinge {
@@ -1000,6 +997,9 @@ fn describe_link(plan: &TrackPlan, ctx: &Ctx) -> Value {
         }
     }
     out["fits"] = json!({"press_mm": ctx.printer.fit_press, "sliding_mm": ctx.printer.fit_sliding, "loose_mm": ctx.printer.fit_loose, "hole_compensation_mm": ctx.printer.hole_comp});
+    if let Some(note) = &plan.flat_note {
+        out["grousers_note"] = json!(note);
+    }
     out
 }
 

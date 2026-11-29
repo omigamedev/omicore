@@ -28,7 +28,7 @@
       "parts": [
         {"entry": "track", "params": {"parts": "link", "pin": "printed"}},
         {"entry": "track", "params": {"parts": "link", "link": "snap"}, "move": {"translate": [34, 0, 0]}},
-        {"entry": "track", "params": {"parts": "link", "grousers": "double", "horns": false}, "move": [{"axis": [1, 0, 0], "angle": "180 deg"}, {"translate": [0, -52, 6.6]}]},
+        {"entry": "track", "params": {"parts": "link", "grousers": "flat", "horns": false}, "move": [{"axis": [1, 0, 0], "angle": "180 deg"}, {"translate": [0, -52, 6.6]}]},
         {"entry": "track", "params": {"parts": "link", "grousers": "bar", "horns": false, "pin": "steel"}, "move": [{"axis": [1, 0, 0], "angle": "180 deg"}, {"translate": [34, -52, 6.6]}]}
       ],
       "colours": {"Track link *": "blue", "Track pin *": "orange"},

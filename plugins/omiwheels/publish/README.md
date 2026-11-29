@@ -273,11 +273,13 @@ suggests 2.85 mm filament or steel. Printed pins are made with the track, one at
 
 ### Grousers and guide horns
 
-The **grousers** are grooves across the links' outer face, their sides leaning 45°, so the links
-still print on that face: **one bar** (a groove between the pins, a bar over every pin), **two bars**
-(two shallower grooves) or **flat**. **Guide horns** stand on the inner face at both edges, as tall
-as 0.45 of the pitch, their faces leaning so that two neighbours' horns miss each other as the
-track wraps the sprocket; the sprocket, the idler and the road wheels run between them.
+The **grousers** are **bars**: a groove across the middle of each link leaves a bar of rubbing face
+over every pin. The groove's sides lean 30° from vertical, so the links still print on that face,
+and it opens on the bed only where every band of the link lies there, so no knuckle's edge hangs
+over it: 1.6 mm deep at 1/10. Or the links are **flat**, for smooth floors or TPU pads glued on.
+**Guide horns** stand on the inner face at both edges, as tall as 0.45 of the pitch, their faces
+leaning so that two neighbours' horns miss each other as the track wraps the sprocket; the
+sprocket, the idler and the road wheels run between them.
 
 ### Sprocket, idler and road wheels
 

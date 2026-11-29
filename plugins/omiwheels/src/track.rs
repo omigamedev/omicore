@@ -81,8 +81,10 @@ pub struct Link {
     /// overhang limit when that is less.
     pub lean: f64,
     /// The grooves across the outer face, between the grousers: where along the link each runs,
-    /// and how deep it is (its sides lean 45°, so it is twice that wide on the bed).
-    pub grooves: Vec<(f64, f64)>,
+    /// how deep it is, and how far either side of that it opens on the bed. Its sides lean from
+    /// vertical by less than the overhang limit, and it opens where every band of the link lies
+    /// on the bed, so no edge of the link hangs over it.
+    pub grooves: Vec<(f64, f64, f64)>,
     /// The guide horns at the edges of the inner face: their width across the track, their height
     /// over the inner face, and how far their faces lean so that two neighbours' horns miss each
     /// other on the tightest wrap (radians).
@@ -156,8 +158,8 @@ impl Link {
         let (p, r, l) = (self.pitch, self.r, self.lean);
         let f = self.foot();
         let mut bottom = vec![[-f, 0.0]];
-        for &(x, d) in &self.grooves {
-            bottom.extend([[x - d, 0.0], [x, d], [x + d, 0.0]]);
+        for &(x, d, w) in &self.grooves {
+            bottom.extend([[x - w, 0.0], [x, d], [x + w, 0.0]]);
         }
         bottom.push([p + f, 0.0]);
         // Up the lean to where it touches barrel B, round its end and over the top, round barrel A
@@ -298,9 +300,9 @@ impl Link {
         for (x0, x1, y0, y1) in bands {
             // Split along the link by the grooves.
             let mut edges = vec![x0];
-            for &(x, d) in &self.grooves {
-                if x + d > x0 && x - d < x1 {
-                    edges.extend([x - d, x + d]);
+            for &(x, _, w) in &self.grooves {
+                if x + w > x0 && x - w < x1 {
+                    edges.extend([x - w, x + w]);
                 }
             }
             edges.push(x1);
@@ -692,7 +694,7 @@ mod tests {
             end: 0.55,
             window: 13.0,
             lean: PI / 4.0,
-            grooves: vec![(5.5, 2.0)],
+            grooves: vec![(5.5, 1.6, 0.92)],
             horn: Some((4.0, 5.0, (15.0f64 + 5.0).to_radians())),
             hinge: Hinge::Pin { pin: 1.75, tight: 1.9, loose: 2.3 },
         };
@@ -705,6 +707,7 @@ mod tests {
         // The holes lie round the pins; the pins are a pitch apart, r over the bed.
         assert!(clearance(&side, [0.0, 3.3]) < 0.0 && clearance(&side, [11.0, 3.3]) < 0.0);
         assert!(clearance(&side, [5.5, 4.5]) > 0.5, "the plate over the groove");
+        assert!(clearance(&side, [5.5, 0.8]) < 0.0 && clearance(&side, [4.4, 0.3]) > 0.0, "the groove opens 0.92 either side of its middle");
         // Cut from above: the neighbours' knuckles have room, and a band of the plate stays whole.
         let cuts = link.cuts();
         let inside = |p: P| cuts.iter().any(|c| clearance(&[polygon(c)], p) > 0.0);
@@ -722,7 +725,7 @@ mod tests {
         assert!(clearance(&window, [foot + 0.05, 0.01]) > 0.0 && clearance(&window, [foot - 0.05, 0.01]) < 0.0);
         // The print face lies on a pad of the outer band, between the groove and the feet.
         let (at, depth) = link.print_point(0.4).unwrap();
-        assert!(depth >= omicore::kit::PRINT_FACE_MARGIN && at[1] > 10.0 && !(3.5..7.5).contains(&at[0]), "{at:?} {depth}");
+        assert!(depth >= omicore::kit::PRINT_FACE_MARGIN && at[1] > 10.0 && !(4.5..6.5).contains(&at[0]), "{at:?} {depth}");
     }
 
     #[test]

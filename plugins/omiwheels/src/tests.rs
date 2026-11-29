@@ -1017,7 +1017,7 @@ fn every_kind_of_track_builds_in_the_calls_its_plan_counts() {
         json!({"link": "snap"}),
         json!({"pin": "filament3"}),
         json!({"pin": "printed"}),
-        json!({"pin": "steel", "grousers": "double"}),
+        json!({"pin": "steel", "grousers": "flat"}),
         json!({"grousers": "flat", "horns": false}),
         json!({"sprocket": "pin", "teeth": 16}),
         json!({"bearing": "ball"}),

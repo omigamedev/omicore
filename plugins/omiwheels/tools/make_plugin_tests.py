@@ -84,7 +84,7 @@ cases = [
     ("track", "track", "Defaults: a 1/10 track, 48 links of 11 mm on 1.75 mm filament pins round a 12-tooth sprocket on a 12 mm hex, an idler on its tensioner and five road wheels, geared to turn together", {}, None, {"links": 48, "centre_distance_mm": {"asked": 200.0, "built": 198.0}}, None),
     ("track-link", "track", "One link as it prints: its side, the knuckles' room and their bevels, the window and two guide horns", {"parts": "link"}, None, None, None, True),
     ("track-link-printed-pin", "track", "One link and its printed pin, lying beside it", {"parts": "link", "pin": "printed"}, None, None, None, True),
-    ("track-snap", "track", "Snap links with two grouser bars a link: studs on the arms, their hole a teardrop over the studs' sweep", {"link": "snap", "grousers": "double"}, None, None, None),
+    ("track-snap", "track", "Flat snap links: studs on the arms, their hole a teardrop over the studs' sweep", {"link": "snap", "grousers": "flat"}, None, None, None),
     ("track-snap-link", "track", "One snap link: its arms cut free by slots, the centre knuckle's lead-ins, the studs", {"link": "snap", "parts": "link"}, None, None, None, True),
     ("track-pin-drive-bearings", "track", "Steel pins, a sprocket on a pin drive, and the idler and road wheels on two 624 bearings each", {"pin": "steel", "sprocket": "pin", "bearing": "ball"}, None, None, None),
     ("track-printed-pins", "track", "Printed pins at every hinge of a 120 mm track", {"pin": "printed", "centre": 120}, None, {"links": 34}, None),
