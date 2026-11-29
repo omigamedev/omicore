@@ -209,4 +209,11 @@ the face of is laid on it and checked again. Its `ACCEPTED` list holds the error
 pass, each with its reason. It exits 1 on any other error, or a case that fails to run; `--json`
 writes every reply and finding.
 
-The last run: 80 cases, every one prints without support but for the accepted errors.
+The last run, on this branch with `batch-2` merged: 84 of 84 cases print without support. Its
+errors are those `ACCEPTED` lists: the GT2 2 mm pulleys' lands (0.4 mm, three cases) and the MXL
+pulley's (0.29 mm), the 35-tooth ratchet's pawl tip (0.26 mm), the zero-width gap on the 30° worm,
+and the machined worm, which is not printed. Its warnings: the teeth of module 0.5 and 64P gears
+(walls of 0.59–0.77 mm), a module 0.5 worm's thread (0.62 mm), the GT2 2 mm (40 teeth), GT2 3 mm
+and HTD 3M pulleys' lands (0.49–0.73 mm), the 28-tooth ratchet's pawl tip (0.54 mm), and the
+small overhangs by the root of the steepest worm (46.5–46.7°). Three bodies the check could not
+find the print face of were laid on it by the script: a pulley on XZ and a Geneva drive on YZ.
