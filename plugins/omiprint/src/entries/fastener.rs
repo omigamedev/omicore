@@ -354,17 +354,17 @@ fn ask(p: &Params) -> Result<Asked, Failure> {
 /// A picked body: its name in the world and its definition's, the component that holds it (0: the
 /// design itself), the placement it was picked through and where that placement puts it.
 #[derive(Clone, Debug)]
-struct Body {
-    world: String,
-    def: String,
-    component: u64,
-    occurrence: Option<u64>,
-    place: Place,
+pub(crate) struct Body {
+    pub(crate) world: String,
+    pub(crate) def: String,
+    pub(crate) component: u64,
+    pub(crate) occurrence: Option<u64>,
+    pub(crate) place: Place,
 }
 
 /// Finds the component that holds the body named `world`, from `inspect.measure`'s names and
 /// `component.list`'s bodies and placements.
-fn resolve(world: &str, names: &Value, comps: &Value) -> Result<Body, Failure> {
+pub(crate) fn resolve(world: &str, names: &Value, comps: &Value) -> Result<Body, Failure> {
     let def = names
         .get("bodies")
         .and_then(Value::as_array)
@@ -416,7 +416,7 @@ struct Up {
     marked: bool,
 }
 
-fn as_v3(v: &Value) -> Option<V3> {
+pub(crate) fn as_v3(v: &Value) -> Option<V3> {
     let a = v.as_array()?;
     (a.len() == 3).then(|| [0, 1, 2].map(|i| a[i].as_f64().unwrap_or(f64::NAN))).filter(|p| p.iter().all(|c| c.is_finite()))
 }

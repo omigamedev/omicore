@@ -42,17 +42,21 @@ fn the_manifest_is_written_from_the_entries() {
     let text = plugin_json();
     let m: Value = serde_json::from_str(&text).unwrap();
     let names: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["printer", "fastener"]);
+    assert_eq!(names, ENTRIES);
+    let written = |name: &str| m["runtime"]["entries"].as_array().unwrap().iter().find(|e| e["name"] == name).unwrap().clone();
     assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
     assert!(names.len() <= 32);
     assert_eq!((&m["id"], &m["version"], &m["min_host_version"], &m["updates"]["github"]), (&json!("omiprint"), &json!("0.51.0"), &json!("0.51.0"), &json!("omigamedev/omiprint")));
-    // The printer's form asks the hook for the design's values.
-    assert_eq!(m["runtime"]["entries"][0]["dialog_hook"], json!(true));
-    assert!(m["runtime"]["entries"][1].get("dialog_hook").is_none());
+    // The printer's form asks the hook for the design's values; the others have no hook.
+    assert_eq!(written("printer")["dialog_hook"], json!(true));
+    assert!(ENTRIES[1..].iter().all(|e| written(e).get("dialog_hook").is_none()));
     let caps = m["capabilities"].as_array().unwrap();
     assert!(caps.contains(&json!("dialog@0.1")) && caps.contains(&json!("forms@0.1")));
-    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Print", "icon": "icons/print.svg", "entries": ["printer", "fastener"]}]));
-    assert_eq!(m["runtime"]["commands"], json!(COMMANDS));
+    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Print", "icon": "icons/print.svg", "entries": ENTRIES}]));
+    // The print check edits nothing unless asked, but it may mark print faces: an edit.
+    assert_eq!(written("print-check")["effect"], json!("edit"));
+    assert!(written("print-check")["input_schema"].get("required").is_none(), "no body picked checks every visible one");
+    assert_eq!(m["runtime"]["commands"], json!(COMMANDS.as_slice()));
     let mut sorted = COMMANDS.to_vec();
     sorted.sort_unstable();
     assert_eq!(sorted, COMMANDS, "sorted");
@@ -72,10 +76,13 @@ fn the_manifest_is_written_from_the_entries() {
         }
     }
     // The picked faces are required, up to eight.
-    let faces = &m["runtime"]["entries"][1]["input_schema"];
+    let faces = &written("fastener")["input_schema"];
     assert_eq!(faces["required"], json!(["faces"]));
     assert_eq!(faces["properties"]["faces"]["maxItems"], json!(8));
 }
+
+/// OmiPrint's entries, in the Print menu's order.
+const ENTRIES: [&str; 3] = ["printer", "print-check", "fastener"];
 
 #[test]
 fn every_field_explains_itself_and_every_picture_is_in_the_package() {
@@ -577,4 +584,173 @@ fn every_kind_of_hole_builds_in_every_orientation() {
             }
         }
     }
+}
+
+// ---- print-check -----------------------------------------------------------------------------
+
+/// A profile drawn in XZ (x along X, y up Z) pushed `depth` along Y, as a mesh body's corners and
+/// triangles.
+fn upright(outline: &[[f64; 2]], depth: f64) -> (Vec<[f64; 3]>, Vec<[u32; 3]>) {
+    let m = mesh::prism(outline, 0.0, depth);
+    (m.p.iter().map(|q| [q[0], q[2], q[1]]).collect(), m.t.iter().map(|t| [t[0], t[2], t[1]]).collect())
+}
+
+/// A wall 5 thick and 30 tall with a shelf 20 long and 4 thick sticking out at 20 up.
+const SHELF: [[f64; 2]; 8] = [[0.0, 0.0], [5.0, 0.0], [5.0, 20.0], [25.0, 20.0], [25.0, 24.0], [5.0, 24.0], [5.0, 30.0], [0.0, 30.0]];
+
+fn shelf() -> Fake {
+    let mut h = Fake::default();
+    let (p, t) = upright(&SHELF, 10.0);
+    h.add_mesh("Shelf", 0, p, t, vec![]);
+    h
+}
+
+#[test]
+fn a_box_prints_without_support_and_the_check_changes_nothing() {
+    let mut h = plate();
+    let out = run(&mut h, "print-check", json!({})).unwrap();
+    let body = &out["bodies"][0];
+    assert_eq!((body["body"].clone(), body["status"].clone(), body["errors"].clone()), (json!("Plate"), json!("prints without support"), json!(0)));
+    assert_eq!(body["standing"], json!("+Z: it has no print face"));
+    assert_eq!(out["passed"], json!(true));
+    // Its convention, and the slicers' settings that match the profile's limit.
+    assert!(out["convention"].as_str().unwrap().contains("from vertical"));
+    assert_eq!(out["slicers"], json!({"cura_support_overhang_angle_deg": 46.4, "prusa_orca_bambu_support_threshold_deg": 43.6}));
+    // It reads only, and says so in the Messages panel.
+    assert!(edits(&h).iter().all(|c| matches!(*c, "plugin.preview" | "model.mesh")), "{:?}", edits(&h));
+    assert_eq!(h.messages, [(omicore::Level::Info, "Plate: prints without support, standing on +Z: it has no print face".to_string())]);
+}
+
+#[test]
+fn a_shelf_needs_support_and_the_best_way_up_lays_it_on_its_side() {
+    let mut h = shelf();
+    let out = run(&mut h, "print-check", json!({})).unwrap();
+    let body = &out["bodies"][0];
+    assert_eq!((body["status"].clone(), out["passed"].clone()), (json!("needs support"), json!(false)));
+    let problem = &body["problems"][0];
+    assert_eq!((problem["kind"].clone(), problem["severity"].clone()), (json!("shelf"), json!("error")));
+    assert_eq!(problem["area_mm2"], json!(200.0));
+    // Each problem says where: a point on it and the box round it.
+    assert_eq!((problem["box"]["min"][2].clone(), problem["box"]["max"][0].clone()), (json!(20.0), json!(25.0)));
+    // Turning it is the first fix, with how much better it prints so.
+    let fixes: Vec<&str> = problem["fixes"].as_array().unwrap().iter().map(|f| f.as_str().unwrap()).collect();
+    assert!(fixes[0].starts_with("turn 90° about") && fixes[0].contains("cost"), "{fixes:?}");
+    assert!(fixes.iter().any(|f| f.contains("gusset")));
+    assert!(body["ways_up"].as_array().unwrap().len() >= 2);
+    assert!(h.messages.iter().any(|(l, m)| *l == omicore::Level::Error && m.starts_with("Shelf: needs support")));
+    // The best way up: on its side, and marked so when asked.
+    let mut h = shelf();
+    let out = run(&mut h, "print-check", json!({"up": "best", "set_face": true})).unwrap();
+    let body = &out["bodies"][0];
+    assert_eq!(body["status"], json!("prints without support"), "{body}");
+    assert!(body["up"][1].as_f64().unwrap().abs() > 0.99, "it lies on a face square to Y: {}", body["up"]);
+    let marked = h.args("body.print_face");
+    assert_eq!(marked.len(), 1);
+    assert_eq!(marked[0]["point"][1].as_f64().unwrap().abs() % 10.0, 0.0, "on its front or its back: {}", marked[0]);
+    assert!(body["print_face_set"].is_string());
+}
+
+#[test]
+fn a_bodys_print_face_sets_the_way_it_stands() {
+    let mut h = plate();
+    h.run("body.print_face", json!({"body": "Plate", "point": [45.0, 0.0, 8.0]})).unwrap();
+    let out = run(&mut h, "print-check", json!({})).unwrap();
+    let body = &out["bodies"][0];
+    assert_eq!(body["standing"], json!(format!("its print face {}", h.print_faces[0].1)));
+    assert_eq!(body["up"], json!([0.0, 1.0, 0.0]));
+    assert_eq!(body["height_mm"], json!(60.0));
+    // As it lies, it is the plate on the bed.
+    let out = run(&mut h, "print-check", json!({"up": "z"})).unwrap();
+    assert_eq!(out["bodies"][0]["height_mm"], json!(16.0));
+}
+
+#[test]
+fn a_round_hole_lying_down_needs_a_teardrop() {
+    // A 40 x 20 x 20 block with a Ø6 hole along Y at x = 20, z = 10, the hole 24-sided.
+    let ring: Vec<[f64; 2]> = (0..24).map(|k| {
+        let a = std::f64::consts::TAU * k as f64 / 24.0;
+        [20.0 + 3.0 * a.cos(), 10.0 + 3.0 * a.sin()]
+    }).collect();
+    let block = mesh::with_hole([0.0, 0.0, 0.0], [40.0, 20.0, 20.0], &ring);
+    // Drilled along Z; turned so that it runs along Y.
+    let p: Vec<[f64; 3]> = block.p.iter().map(|q| [q[0], q[2], q[1]]).collect();
+    let t: Vec<[u32; 3]> = block.t.iter().map(|t| [t[0], t[2], t[1]]).collect();
+    let hole = json!({"name": "F2:side", "cylinder": {"origin": [20.0, 0.0, 10.0], "axis": [0.0, 1.0, 0.0], "radius": 3.0}, "plane_normal": null, "point": [23.0, 10.0, 10.0], "centroid": [20.0, 10.0, 10.0], "area": 377.0});
+    let mut faces: Vec<Value> = Vec::new();
+    for (name, n, point) in [("F1:-z", [0.0, 0.0, -1.0], [5.0, 5.0, 0.0]), ("F1:+z", [0.0, 0.0, 1.0], [5.0, 5.0, 20.0]), ("F1:-y", [0.0, -1.0, 0.0], [5.0, 0.0, 5.0]), ("F1:+y", [0.0, 1.0, 0.0], [5.0, 20.0, 5.0]), ("F1:-x", [-1.0, 0.0, 0.0], [0.0, 5.0, 5.0]), ("F1:+x", [1.0, 0.0, 0.0], [40.0, 5.0, 5.0])] {
+        faces.push(json!({"name": name, "plane_normal": n, "point": point, "area": 400.0}));
+    }
+    faces.push(hole);
+    let mut h = Fake::default();
+    h.add_mesh("Block", 0, p, t, faces);
+    let out = run(&mut h, "print-check", json!({"walls": false})).unwrap();
+    let problems = out["bodies"][0]["problems"].as_array().unwrap();
+    let hole = problems.iter().find(|q| q["kind"] == "hole").unwrap_or_else(|| panic!("{problems:?}"));
+    assert_eq!(hole["severity"], json!("error"));
+    assert!(hole["what"].as_str().unwrap().contains("Ø6"));
+    assert!(hole["fixes"].as_array().unwrap().iter().any(|f| f.as_str().unwrap().contains("teardrop")));
+    assert!(!problems.iter().any(|q| q["kind"] == "overhang"), "{problems:?}");
+}
+
+#[test]
+fn marks_are_spheres_in_a_component_of_their_own_and_the_preview_shows_them() {
+    let mut h = shelf();
+    let out = run(&mut h, "print-check", json!({"marks": true})).unwrap();
+    assert_eq!(out["marks"], json!({"component": "Print check marks", "count": 1}));
+    let made = h.args("component.create");
+    assert_eq!((made[0]["name"].clone(), made[0]["grounded"].clone()), (json!("Print check marks"), json!(false)));
+    let sphere = h.args("solid.sphere")[0];
+    assert_eq!(sphere["center"][2], json!(20.0), "on the shelf's underside");
+    assert_eq!(h.args("appearance.assign")[0]["color"], json!("#d1495b"));
+    assert_eq!(h.args("component.activate").last().unwrap()["component"], json!("root"));
+    // A second check marks again beside the first, and leaves the first's marks unchecked.
+    let out = run(&mut h, "print-check", json!({"marks": true})).unwrap();
+    assert_eq!(out["checked"], json!(1));
+    assert_eq!(out["marks"]["component"], json!("Print check marks (2)"));
+    // In a form's preview without marks there is nothing to show: it reads nothing.
+    let mut h = shelf();
+    h.preview = true;
+    assert_eq!(run(&mut h, "print-check", json!({})).unwrap(), json!({"preview": true}));
+    assert_eq!(h.names(), ["plugin.preview"]);
+    // With marks, the preview draws them.
+    let out = run(&mut h, "print-check", json!({"marks": true})).unwrap();
+    assert_eq!(out["marks"]["count"], json!(1));
+}
+
+#[test]
+fn hidden_bodies_are_left_out_and_picked_ones_checked() {
+    let mut h = plate();
+    let (p, t) = upright(&SHELF, 10.0);
+    h.add_mesh("Shelf", 0, p, t, vec![]);
+    h.run("browser.visibility", json!({"visible": false, "items": ["Shelf"]})).unwrap();
+    let out = run(&mut h, "print-check", json!({})).unwrap();
+    assert_eq!((out["checked"].clone(), out["passed"].clone()), (json!(1), json!(true)));
+    let out = run(&mut h, "print-check", json!({"bodies": [{"type": "body", "name": "Shelf"}]})).unwrap();
+    assert_eq!((out["bodies"][0]["body"].clone(), out["passed"].clone()), (json!("Shelf"), json!(false)));
+    for (params, field) in [(json!({"bodies": [{"type": "body", "name": "Lid"}]}), "bodies"), (json!({"overhang": 90}), "overhang")] {
+        match run(&mut h, "print-check", params.clone()) {
+            Err(Failure::Input(f, _)) => assert_eq!(f, field, "{params}"),
+            other => panic!("{params}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn the_profiles_limits_can_be_overridden_and_test_pieces_pass() {
+    // A shelf held by a 50° slope: past the 46.4° limit, within a 60° one.
+    let a = 50f64.to_radians();
+    let slope = [[0.0, 0.0], [5.0, 0.0], [5.0 + 10.0 * a.tan(), 10.0], [0.0, 10.0]];
+    let mut h = Fake::default();
+    let (p, t) = upright(&slope, 6.0);
+    h.add_mesh("Wedge", 0, p, t, vec![]);
+    assert_eq!(run(&mut h, "print-check", json!({})).unwrap()["passed"], json!(false));
+    let out = run(&mut h, "print-check", json!({"overhang": 60})).unwrap();
+    assert_eq!((out["passed"].clone(), out["limits"]["overhang_deg"].clone()), (json!(true), json!(60.0)));
+    // The overhang fan's wedges lean past the limit on purpose: what it measures.
+    let mut h = Fake::default();
+    let (p, t) = upright(&slope, 6.0);
+    h.add_mesh("Overhang fan 35-75 deg", 0, p, t, vec![]);
+    let out = run(&mut h, "print-check", json!({})).unwrap();
+    assert_eq!(out["passed"], json!(true));
+    assert_eq!(out["bodies"][0]["problems"][0]["kind"], json!("probe"));
 }

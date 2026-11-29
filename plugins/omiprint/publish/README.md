@@ -107,6 +107,87 @@ save it in the profile.
 The fan and the ladder are meant to sag past what your printer does: that is what they show.
 Nothing in them needs support to print.
 
+## Print check
+
+**Print check** tells you whether a body prints without support, the way it stands on the bed,
+and if not, what would not print, where, by how much, and what would fix it. It works on any body:
+a part an Omi plugin made, or your own. Pick the bodies to check, or none to check every visible
+body, and Apply. It changes nothing, unless you ask it to mark the print face the best way up, or to
+mark the problems.
+
+![A bracket with its problems marked, and the same bracket fixed](images/print-check.png)
+
+The report is the run's reply, and one line for each body in SolidCraft's **Messages** panel: the
+body prints without support, prints with warnings, or needs support, with each problem in turn.
+Each problem gives:
+
+- **what** it is: "a face leans 62° from vertical, past the 46.4° limit";
+- **where**: a point on it, and the box round it;
+- **its value against the limit**, and its **area** in mm²;
+- **its fixes**, best first: turning the part (with how much better it prints so), chamfering an
+  edge at 45°, making a hole a teardrop, adding bridge layers, splitting the part at a height.
+
+Turn on **Mark the problems** and each error gets a red sphere and each warning a yellow one, in a
+component of their own, **Print check marks**: the form's preview shows them as you change the
+fields, and Apply keeps them until you delete the component.
+
+### Which way up
+
+| Way up | How each body stands |
+|---|---|
+| **As marked** | On its print face, as an STL or 3MF export lays it: the face you marked with **Mark the print face**, or the one an Omi command marked. A body with no print face lies as it is, +Z up |
+| **As it lies, +Z up** | As it lies in the design, on its lowest point |
+| **Find the best** | The best of the ways it could stand: down on each of its ten largest flat faces, and along its main axes and the world's. **Mark the best as the print face** marks it, so an export lays the body so |
+
+The search re-implements the idea of Tweaker-3 (Christoph Schranz's published auto-rotation for
+FDM printing), not its code: each way up is scored by the area facing down past the limit, weighted
+by how far past it leans, over the area on the bed and its outline, so that a broad base pays for a
+little overhang. **Keep long parts lying down** adds what Tweaker-3 lacks: a long part stood on end
+breaks between its layers, so the search counts that against it and an arm or a beam stays lying
+down. The reply ranks the three best ways, each as a turn ("turn 90° about X") with its score; a
+body that needs support as it stands is given them too.
+
+### What the check looks for
+
+Angles are measured **from vertical**, as the printer profile's overhang limit is: a wall leans 0°,
+a ceiling 90°. Cura's support overhang angle is the same number; PrusaSlicer's, OrcaSlicer's and
+Bambu Studio's support threshold is measured from horizontal, 90° less it. The reply gives both.
+The limits come from the printer profile, and the form can override each one.
+
+| Problem | When | Severity |
+|---|---|---|
+| **Overhang** | A face leans further from vertical than the overhang limit (46.4° for a 0.4 mm nozzle on 0.2 mm layers), off the bed | error |
+| **Bridge** | A flat ceiling held on two opposite sides spans more than the longest bridge (5 mm) | warning up to twice the limit, error past it |
+| **Shelf** | A flat ceiling held on one side only: it starts in the air | error |
+| **Island** | A flat ceiling held by nothing: it starts in mid-air | error |
+| **Hole hanging over a void** | A hole goes on up over a pocket that opens downwards, with no bridge layers | error |
+| **Hole lying down** | A round hole over 3 mm whose axis lies further from vertical than the limit, not a teardrop | warning up to the bridge limit across, error past it |
+| **Downward fillet**, **boss lying down** | A rounded edge, or a round boss, whose underside faces down past the limit | warning when it overhangs for two layers or less, error past that |
+| **Thin wall**, **thin floor** | A wall thinner than two lines (one line: error), a floor or roof thinner than two layers (one layer: error) | warning or error |
+| **Gap** | Faces closer than the print-in-place gap side by side (0.3 mm), or two layers one over the other: they fuse | error |
+| **Mid-air** | The slice pass: material that starts in mid-air though no face leans too far, such as a cone's point or a ridge facing down | error |
+| **Below the bed** | Part of the body reaches below the face it stands on | error |
+
+How it looks:
+
+- **The face pass** reads the body's mesh, as SolidCraft tessellates it, and flags every triangle
+  that faces down past the limit, off the bed. Flagged triangles that touch are one region.
+- **Each region is classified.** A flat one is a bridge if chords across it end on edges held from
+  below at both ends in some direction, and its span is the longest chord in the best direction.
+  The body's cylinders (`model.faces`) tell holes from bosses, and a point on the top of each hole's
+  circle tells a round hole from a teardrop. A curved region on a face SolidCraft names `blend` is a
+  fillet.
+- **Walls and gaps**: rays cast into the body from its surface find walls and floors thinner than
+  their limit, and rays cast out of it find faces that come back closer than the gap. With **Gaps
+  between the bodies**, it does the same between bodies printed together, in place.
+- **The slice pass** slices the body at layer steps, each slice drawn on a grid of cells: material
+  with nothing under it in the slice below, within the overhang's reach, and touching nothing that
+  has, starts in mid-air.
+
+OmiPrint's own test pieces probe past your limits on purpose: the overhang fan's steep wedges, the
+bridge ladder's long bridges and the gap card's narrow gaps are reported as what they measure, not
+as problems, so the pieces pass.
+
 ## Fastener holes
 
 **Fastener holes** puts screw holes on any face of any body: a part an Omi plugin made, or your

@@ -1,5 +1,6 @@
 //! OmiPrint's commands: each entry's form, and how it builds what the form asks for.
 
+pub mod check;
 pub mod fastener;
 pub mod printer;
 
@@ -9,7 +10,7 @@ use serde_json::{json, Value};
 
 /// Every entry, in the Print menu's order.
 pub fn all() -> Vec<Entry> {
-    vec![printer::entry(), fastener::entry()]
+    vec![printer::entry(), check::entry(), fastener::entry()]
 }
 
 pub fn find(name: &str) -> Option<Entry> {
@@ -23,6 +24,7 @@ pub fn execute(host: &mut dyn Host, entry: &str, params: &Value) -> Result<Value
     let p = Params::check(&declared, params)?;
     match entry {
         "printer" => printer::build(host, &p),
+        "print-check" => check::build(host, &p),
         "fastener" => fastener::build(host, &p),
         _ => Err(Failure::Input("entry", format!("OmiPrint has no entry `{entry}`"))),
     }
@@ -56,12 +58,17 @@ pub(crate) mod readme {
     pub const PILOTS: &str = section!("self-tapping-screws");
     pub const THREADS: &str = section!("printed-threads");
     pub const SUPPORT_FREE: &str = section!("printing-without-supports");
+    pub const CHECK: &str = section!("print-check");
+    pub const CHECK_UP: &str = section!("which-way-up");
+    pub const CHECK_PASSES: &str = section!("what-the-check-looks-for");
 }
 
 /// An entry of the Print group, its icon named after it.
 pub(crate) fn form(name: &'static str, title: &'static str, ribbon: &'static str, hook: bool, fields: Vec<Field>) -> Entry {
     let icon = match name {
         "printer" => "icons/printer.svg",
+        "print-check" => "icons/print-check.svg",
+        "split" => "icons/split.svg",
         _ => "icons/fastener.svg",
     };
     Entry { name, title, ribbon, group: "Print", icon, job: false, read: false, hook, fields }

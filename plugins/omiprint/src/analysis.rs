@@ -74,6 +74,8 @@ pub struct Cylinder {
 pub enum Probe {
     Overhangs,
     Bridges,
+    /// The gap card: its coins' gaps, below the print-in-place gap and above it.
+    Gaps,
 }
 
 /// What the entry knows about a body beyond its mesh.
@@ -437,6 +439,7 @@ pub fn check(mesh: &Mesh, up: V3, bed: f64, lim: &Limits, hints: &Hints, passes:
             let probed = match probe {
                 Probe::Overhangs => p.kind == "overhang",
                 Probe::Bridges => p.kind == "bridge",
+                Probe::Gaps => p.kind == "gap",
             };
             if probed {
                 p.kind = "probe";
@@ -708,6 +711,66 @@ fn walls_and_gaps(mesh: &Mesh, up: V3, lim: &Limits) -> Vec<Problem> {
                 ),
             };
             Problem { kind, severity, what, at: pa.at, lo: pa.lo, hi: pa.hi, value: round2(value), limit: round2(limit), unit, area: round2(pa.area), fixes }
+        })
+        .collect()
+}
+
+/// Gaps between bodies printed together (a print-in-place hinge, a coin in its card): for each
+/// body, the places another body faces it closer than the print-in-place gap, side by side, or
+/// above or below it. Returns each problem with the index of the body it is on and the other's.
+pub fn gaps_between(meshes: &[&Mesh], up: V3, lim: &Limits) -> Vec<(usize, usize, Problem)> {
+    let all = crate::mesh::join(&meshes.iter().map(|m| (*m).clone()).collect::<Vec<_>>());
+    let mut owner = Vec::with_capacity(all.t.len());
+    for (k, m) in meshes.iter().enumerate() {
+        owner.extend(std::iter::repeat_n(k, m.t.len()));
+    }
+    let grid = Grid::new(&all);
+    let mut found: Vec<(usize, usize, f64, f64, usize)> = Vec::new();
+    let step = (all.t.len() / 12000).max(1);
+    for i in (0..all.t.len()).step_by(step) {
+        if all.tri_area(i) < 1e-6 {
+            continue;
+        }
+        let n = all.normal(i);
+        let vertical = dot(n, up).abs() >= std::f64::consts::FRAC_1_SQRT_2;
+        let gap = if vertical { lim.gap_z } else { lim.gap };
+        let me = owner[i];
+        let other = |j: usize| owner[j] != me && dot(all.normal(j), n) < -0.5;
+        if let Some((t, j)) = grid.cast(&all, all.centroid(i), n, gap * 1.01, &other) {
+            if t < gap - 1e-6 {
+                found.push((me, owner[j], t, gap, i));
+            }
+        }
+    }
+    let mut groups: Vec<(usize, usize, f64, f64, Vec<usize>)> = Vec::new();
+    for (a, b, t, gap, i) in found {
+        let c = all.centroid(i);
+        match groups.iter_mut().find(|g| g.0 == a && g.1 == b && g.4.iter().any(|&j| norm(sub(all.centroid(j), c)) < 3.0)) {
+            Some(g) => {
+                g.2 = g.2.min(t);
+                g.4.push(i);
+            }
+            None => groups.push((a, b, t, gap, vec![i])),
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(a, b, t, gap, tris)| {
+            let pa = patch(&all, tris);
+            let problem = Problem {
+                kind: "gap",
+                severity: Severity::Error,
+                what: format!("a gap of {} mm to another body printed with it, narrower than the print-in-place gap ({} mm): they fuse", round2(t), round2(gap)),
+                at: pa.at,
+                lo: pa.lo,
+                hi: pa.hi,
+                value: round2(t),
+                limit: round2(gap),
+                unit: "mm",
+                area: round2(pa.area),
+                fixes: vec![format!("move them {} mm apart or more there", round2(gap)), "or print them apart, if they are not meant to be printed together".into()],
+            };
+            (a, b, problem)
         })
         .collect()
 }
