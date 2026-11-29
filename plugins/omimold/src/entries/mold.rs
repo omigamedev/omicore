@@ -595,13 +595,15 @@ pub fn plan(a: &Asked, cavity: &Mesh, op: &Opening, ctx: &Ctx, scale_by: f64, ce
         None
     };
     // The pour cup: as wide as the sprue twice over, but within the flange, its sides leaning no
-    // more than the overhang limit, as it prints on the bed.
+    // more than the overhang limit, as it prints on the bed. Over a top fill's cavity it stays in
+    // the roof, a millimetre clear of the cavity's top, as the ring mould's does.
     let funnel = if a.funnel {
         let edge = [sprue[0] - u0, u1 - sprue[0], sprue[1] - v0, v1 - sprue[1]].into_iter().fold(f64::MAX, f64::min);
         let lean = (kit::countersink_fallback(pr.overhang) / 2.0).to_radians();
         let r_top = sprue_d.min(edge - MEAT);
         let depth = (r_top - sprue_d / 2.0) / lean.tan();
         let depth = depth.min(top - h - 2.0);
+        let depth = if a.bottom_fill { depth } else { depth.min(top - hi[2] - 1.0) };
         let r_top = sprue_d / 2.0 + depth * lean.tan();
         if r_top - sprue_d / 2.0 >= 1.0 {
             Some((sprue, round(r_top), round(depth)))
@@ -1324,6 +1326,23 @@ mod tests {
         assert_eq!(p.sprue_into, Some(9.5));
         let p = plan_for(&Asked { bottom_fill: false, clearance: 0.3, ..asked() }, &m);
         assert_eq!(p.sprue_into, Some(9.8));
+    }
+
+    #[test]
+    fn a_top_pour_cup_stays_in_the_roof_over_the_cavity() {
+        // A 3 mm wall over the plate's top: a 45° cup from Ø20 to the Ø10 sprue would be 5 deep,
+        // through the roof and into the cavity round the sprue. It stops a millimetre over it.
+        let m = cube([0.0, 0.0, 0.0], [40.0, 30.0, 10.0]);
+        let p = plan_for(&Asked { wall: 3.0, bottom_fill: false, ..asked() }, &m);
+        assert_eq!(p.top, 13.0);
+        let (_, r_top, depth) = p.funnel.unwrap();
+        assert!((depth - 2.0).abs() < 1e-9 && (r_top - 7.0).abs() < 1e-9, "{:?}", p.funnel);
+        assert!(depth <= p.top - p.hi[2] - 1.0 + 1e-9);
+        // Filled from the bottom, the cup stands over the wall and the flange, the cavity nowhere
+        // under it: as deep as its lean takes it.
+        let p = plan_for(&asked(), &m);
+        let (c, r_top, depth) = p.funnel.unwrap();
+        assert!(c[1] + r_top < p.lo[1] && (depth - (r_top - p.sprue_d / 2.0)).abs() < 1e-9, "{:?}", p.funnel);
     }
 
     #[test]
