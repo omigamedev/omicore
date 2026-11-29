@@ -488,3 +488,42 @@ fn an_edit_refuses_an_input_the_recorded_inputs_leave_unread() {
     assert_eq!(refused(&mut h, "spur", json!({"backlash": 0.3, "op": "1"})), "backlash");
     assert_eq!(run(&mut h, "spur", json!({"fit": "custom", "backlash": 0.3, "op": "1"}))["fit"]["backlash_mm"], json!(0.3));
 }
+
+#[test]
+fn a_printed_gear_recorded_by_0_50_3_keeps_its_holes_as_they_were_made() {
+    let said = |out: &Value| out.get("warnings").and_then(Value::as_array).is_some_and(|w| w.iter().any(|w| w.as_str().is_some_and(|w| w.starts_with("made by OmiGears 0.50"))));
+    let mut h = Fake::default();
+    run(&mut h, "spur", json!({"bore": 5}));
+    // As OmiGears 0.50.3 recorded it: format 2.
+    h.storage["records"]["1"]["v"] = json!(2);
+    // The form opens with the fits it was made with, as a custom fit, and Edit gear says why.
+    let opened = run(&mut h, "edit", json!({"gear": [{"type": "body", "name": "Spur gear z20 m2"}]}));
+    assert_eq!(h.forms[0].1, json!({"bore": 5, "fit": "custom", "clearance": 0.2, "backlash": 0.1, "op": "1"}));
+    assert!(said(&opened), "{opened}");
+    // A script's edit keeps them too, says so, and records them as this version reads them.
+    let out = run(&mut h, "spur", json!({"teeth": 24, "op": "1"}));
+    assert_eq!(out["edited"], json!("in place"));
+    assert_eq!(out["fit"], json!({"made_by": "custom", "backlash_mm": 0.1, "bore_clearance_mm": 0.2, "running_clearance_mm": 0.3}));
+    assert_eq!(out["bore"]["drawn_mm"], json!(5.2));
+    assert!(said(&out), "{out}");
+    let record = &h.storage["records"]["1"];
+    assert_eq!((record["v"].clone(), record["params"]["fit"].clone(), record["params"]["clearance"].clone()), (json!(3), json!("custom"), json!(0.2)));
+    assert!(!said(&run(&mut h, "spur", json!({"teeth": 26, "op": "1"}))), "the record is this version's now");
+    // Made by 3D printing, chosen in the edit: the printer profile's fits, and nothing said.
+    h.storage["records"]["1"]["v"] = json!(2);
+    h.storage["records"]["1"]["params"] = json!({"bore": 5});
+    let out = run(&mut h, "spur", json!({"fit": "print", "op": "1"}));
+    assert_eq!((out["fit"]["bore_clearance_mm"].clone(), said(&out)), (json!(0.35), false));
+    // Other entries: the module 0.50.3's printed backlash followed, and parts with no teeth in
+    // mesh; a gear it machined, or fitted by hand, was made as this version makes it.
+    let old = |entry: &str, params: Value| {
+        let mut map = params.as_object().cloned().unwrap();
+        let note = older(entry, 2, &mut map, &entries::find(entry).unwrap());
+        (Value::Object(map), note.is_some())
+    };
+    assert_eq!(old("helical", json!({"module": 3})), (json!({"module": 3, "fit": "custom", "clearance": 0.2, "backlash": 0.12}), true));
+    assert_eq!(old("cycloidal-drive", json!({})).0["backlash"], json!(0.1));
+    assert_eq!(old("pulley", json!({})), (json!({"fit": "custom", "clearance": 0.2}), true));
+    assert_eq!(old("spur", json!({"fit": "exact", "bore": 5})), (json!({"fit": "exact", "bore": 5}), false));
+    assert_eq!(old("spur", json!({"fit": "custom", "clearance": 0.1})), (json!({"fit": "custom", "clearance": 0.1}), false));
+}
