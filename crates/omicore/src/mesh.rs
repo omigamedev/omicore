@@ -296,11 +296,14 @@ impl Mesh {
                 continue;
             }
             let [a, b, c] = self.corners(t);
-            // Möller and Trumbore's test.
+            // Möller and Trumbore's test. The determinant is the ray's cosine with the triangle's
+            // normal times twice its area: a ray along the triangle's plane is left out whatever
+            // the triangle's size, and a small one is not, where a fixed 1e-12 left out every
+            // triangle under a micrometre across.
             let (e1, e2) = (sub(b, a), sub(c, a));
             let p = cross(dir, e2);
             let det = dot(e1, p);
-            if det.abs() < 1e-12 {
+            if det.abs() <= 1e-12 * norm(cross(e1, e2)) {
                 continue;
             }
             let s = sub(from, a);
@@ -544,6 +547,12 @@ mod tests {
         assert!((m.thickness(side).unwrap() - 40.0).abs() < 1e-9);
         assert_eq!(m.ray([5.0, 5.0, 20.0], UP, None), None);
         assert!((m.ray([5.0, 5.0, 20.0], [0.0, 0.0, -1.0], None).unwrap() - 10.0).abs() < 1e-9);
+        // A sliver a tenth of a micrometre across, met square on, is met; a ray along a plate's
+        // plane meets none of it.
+        let sliver = Mesh { positions: vec![[0.0, 0.0, 0.0], [1e-7, 0.0, 0.0], [0.0, 1e-7, 0.0]], triangles: vec![[0, 1, 2]] };
+        assert!((sliver.ray([2e-8, 2e-8, 1.0], [0.0, 0.0, -1.0], None).unwrap() - 1.0).abs() < 1e-9);
+        let plate = Mesh { positions: vec![[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [0.0, 100.0, 0.0]], triangles: vec![[0, 1, 2]] };
+        assert_eq!(plate.ray([-1.0, 10.0, 0.0], [1.0, 0.0, 0.0], None), None);
     }
 
     /// A plugin that reads meshes.
