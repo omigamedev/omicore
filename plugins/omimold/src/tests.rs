@@ -272,13 +272,63 @@ fn a_mold_filled_from_the_top_vents_its_high_points_and_takes_a_rim_key() {
     let (h, out) = built("mold", on_part(json!({"fill": "top", "key": "rim", "clamp": "clamps"})));
     assert_eq!(out["sprue"]["fill"], json!("top"));
     assert_eq!(out["keys"]["kind"], json!("rim"));
-    // The sprue goes in through the top piece, with a vent at each high point it does not reach.
-    let openings = radii(&h, "Part mold top openings sketch");
-    assert_eq!(openings.iter().filter(|r| (*r - 5.0).abs() < 1e-9).count(), 1, "{openings:?}");
-    assert_eq!(openings.iter().filter(|r| (*r - 0.75).abs() < 1e-9).count() as u64, out["vents"]["count"].as_u64().unwrap(), "{openings:?}");
+    // The sprue goes in through the top piece, with a vent at each high point it does not reach:
+    // the block has one, its top, which the sprue takes.
+    assert_eq!(radii(&h, "Part mold top sprue sketch"), [5.0]);
+    assert_eq!(out["vents"]["count"], json!(0));
+    assert!(!feature_names(&h).iter().any(|n| n.contains("vents")));
     assert!(h.args("solid.cone").iter().any(|c| c["name"] == json!("Part mold top pour cup")));
     // Clamped, not screwed: no screw holes.
     assert!(!feature_names(&h).iter().any(|n| n.ends_with("screw holes")));
+}
+
+/// A part of two posts, 10 x 10 and 20 and 12 tall, 10 apart: a closed mesh of two boxes.
+fn two_posts() -> Fake {
+    let mut h = Fake::default();
+    let (mut positions, mut triangles) = (Vec::new(), Vec::new());
+    for (x, top) in [(0.0, 20.0), (20.0, 12.0)] {
+        let p = |i: usize, j: usize, k: usize| [x + 10.0 * i as f64, 10.0 * j as f64, top * k as f64];
+        let shift = positions.len() as u32;
+        positions.extend([p(0, 0, 0), p(1, 0, 0), p(1, 1, 0), p(0, 1, 0), p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1)]);
+        let quads = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [2, 3, 7, 6], [1, 2, 6, 5], [0, 4, 7, 3]];
+        triangles.extend(quads.iter().flat_map(|q| [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]).map(|t: [u32; 3]| t.map(|k| k + shift)));
+    }
+    h.add_mesh("Part", 0, positions, triangles, Vec::new());
+    h
+}
+
+#[test]
+fn a_sprue_and_vents_from_the_top_stop_at_their_high_points() {
+    // Pulled along Z, parted at 6.25: filled from the top, the sprue (Ø10, as wide as the taller
+    // post) drops into its top, the vent into the shorter one's, each 0.5 into it; neither goes
+    // through the top piece down to the parting, beside the posts.
+    let mut h = two_posts();
+    let out = run(&mut h, "mold", on_part(json!({"fill": "top", "pull": "z", "clamp": "clamps"}))).unwrap();
+    assert_eq!(out["parting_mm"], json!(6.25));
+    let depth = |name: &str| {
+        let e = h.args("solid.extrude").into_iter().find(|e| e["name"] == json!(name)).unwrap_or_else(|| panic!("no {name} in {:?}", feature_names(&h)));
+        assert!(e.get("through_all").is_none() && e["direction"] == json!("negative"), "{e}");
+        e["distance"].as_f64().unwrap()
+    };
+    // The top piece stands 6 over the taller post: its top at 26.
+    assert_eq!(depth("Part mold top sprue"), 26.0 - 19.5);
+    assert_eq!(depth("Part mold top vents"), 26.0 - 11.5);
+    assert_eq!(radii(&h, "Part mold top vents sketch"), [0.75]);
+    // Filled from the bottom, the sprue runs down beside the cavity, through the top piece, which
+    // stands 40 over the bottom for the sprue's head; each post has a vent, as deep as its top.
+    let mut h = two_posts();
+    run(&mut h, "mold", on_part(json!({"pull": "z", "clamp": "clamps"}))).unwrap();
+    assert_eq!(radii(&h, "Part mold top openings sketch"), [5.0]);
+    let e = h.args("solid.extrude").into_iter().find(|e| e["name"] == json!("Part mold top openings")).unwrap();
+    assert_eq!(e["through_all"], json!(true));
+    assert_eq!(depth_of(&h, "Part mold top vents"), 40.0 - 11.5);
+    assert_eq!(depth_of(&h, "Part mold top vents 2"), 40.0 - 19.5);
+}
+
+/// How far the extrusion called `name` reaches.
+fn depth_of(h: &Fake, name: &str) -> f64 {
+    let e = h.args("solid.extrude").into_iter().find(|e| e["name"] == json!(name)).unwrap_or_else(|| panic!("no {name} in {:?}", feature_names(h)));
+    e["distance"].as_f64().unwrap_or_else(|| panic!("{name} has no distance: {e}"))
 }
 
 #[test]
