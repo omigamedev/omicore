@@ -300,4 +300,15 @@ mod tests {
         // 3 mm covers 15 to 25 teeth at module 0.6 (the notes' example): Δz 10.
         assert!((pinion_range(3.0, 0.6) - 10.0).abs() < 1e-9);
     }
+
+    #[test]
+    fn the_metric_threads_are_omicores() {
+        // M2 to M4 as omicore::hardware has them, with ISO 273's medium holes, so the motors' holes
+        // are OmiPrint's; M1.6 and M2.6, which it lacks, come from the notes.
+        use crate::hardware::{Clearance, Size};
+        for t in [M2, M2_5, M3, M4] {
+            let s = Size::from_name(t.name).unwrap();
+            assert_eq!((t.d, t.pitch, t.clearance), (s.diameter(), s.pitch(), s.clearance(Clearance::Medium)), "{}", t.name);
+        }
+    }
 }
