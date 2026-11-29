@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "omiprint",
+  "name": "OmiPrint",
+  "kind": "plugin",
+  "version": "0.51.0",
+  "licence": "MIT",
+  "min_app_version": "0.51.0",
+  "summary": "A printer profile with test pieces, and screw holes, insert pockets and nut traps on any face, drawn to print without support.",
+  "description": "Holes sized from ISO tables and your printer's hole compensation, made for the way the part prints: teardrops, bridge layers, cones. Grids, circles and the hardware to buy.",
+  "category": "generators",
+  "tags": ["3d-printing", "support-free", "fasteners", "screws", "threaded-inserts", "nut-traps", "printer-profile", "calibration", "holes"],
+  "permissions": ["commands:body", "commands:browser", "commands:component", "commands:document", "commands:inspect", "commands:model", "commands:occurrence", "commands:parameters", "commands:solid", "commands:timeline"],
+  "files": [
+    { "asset": "omiprint-0.51.0.zip", "role": "package" },
+    { "path": "images/omiprint-landscape.png", "role": "image" },
+    { "path": "images/fastener-holes-from-below.png", "role": "image" },
+    { "path": "images/test-pieces.png", "role": "image" }
+  ]
+}

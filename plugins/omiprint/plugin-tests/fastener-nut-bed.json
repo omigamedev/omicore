@@ -1,0 +1,29 @@
+{
+  "entry": "fastener",
+  "description": "An M3 nut trap opening on the bed, the screw hole carried over it on four bridge layers",
+  "params": {
+    "type": "nut",
+    "faces": [
+      {
+        "type": "face",
+        "body": "Plate",
+        "index": 5,
+        "point": [
+          20,
+          20,
+          0
+        ]
+      }
+    ]
+  },
+  "design": "plate.sc",
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 86175.56
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -68,7 +68,7 @@ pub(crate) fn entry(name: &'static str, title: &'static str, ribbon: &'static st
         "motor-mount" => "icons/motor-mount.svg",
         _ => "icons/servo-mount.svg",
     };
-    Entry { name, title, ribbon, group, icon, job: false, read: false, fields }
+    Entry { name, title, ribbon, group, icon, job: false, read: false, hook: false, fields }
 }
 
 /// The grid a part's holes are on, in a section of its own.
@@ -173,9 +173,9 @@ pub(crate) fn mm(x: f64) -> String {
     crate::motors::short(x)
 }
 
-/// The design's printer and scale: one `parameters.list`, as `omicore::settings::read` sends it.
+/// The design's printer and scale: one `parameters.list`.
 pub(crate) fn settings(host: &mut dyn Host) -> Result<Settings, Failure> {
-    crate::settings::from_parameters(&host.run("parameters.list", json!({"filter": "user"}))?)
+    crate::settings::read(host)
 }
 
 /// Adds `notes` to a reply's `notes`, once each.

@@ -1,0 +1,23 @@
+{
+  "entry": "fastener",
+  "description": "A printed thread lying in a wall is refused before anything changes",
+  "params": {
+    "type": "tapped",
+    "faces": [
+      {
+        "type": "face",
+        "body": "Plate",
+        "index": 3,
+        "point": [
+          20,
+          0,
+          8
+        ]
+      }
+    ]
+  },
+  "design": "plate.sc",
+  "expect": {
+    "error": "invalid_input"
+  }
+}

@@ -78,14 +78,29 @@ pub const UNREAD: [&str; 12] = [
 /// omicore::command_plugin!(crate::edit::execute);
 /// ```
 ///
+/// A plugin whose forms ask it for their defaults (an entry with `hook`, capability `dialog@0.1`)
+/// names its hook too, and is built in the world `command-dialog-plugin`: SolidCraft calls
+/// `$hook(&mut host, entry, &values)` with the form's values as they are, and the hook returns its
+/// patches, `{field: {default, value, hint, …}}`. The host runs only read commands in it.
+///
+/// ```ignore
+/// omicore::command_plugin!(crate::entries::execute, hook = crate::entries::update_fields);
+/// ```
+///
 /// The plugin crate depends on `serde_json`, and on `wit-bindgen` for `wasm32`; the WIT files are
 /// the workspace's `wit/`, two folders up from the plugin crate (`plugins/<id>/`).
 #[macro_export]
 macro_rules! command_plugin {
     ($execute:path) => {
+        $crate::command_plugin!(@world "command-plugin", $execute,);
+    };
+    ($execute:path, hook = $hook:path) => {
+        $crate::command_plugin!(@world "command-dialog-plugin", $execute, $hook);
+    };
+    (@world $world:literal, $execute:path, $($hook:path)?) => {
         #[cfg(target_arch = "wasm32")]
         mod component {
-            wit_bindgen::generate!({ world: "command-plugin", path: "../../wit" });
+            wit_bindgen::generate!({ world: $world, path: "../../wit" });
 
             use craft::plugin::types::{CommandFailure, FieldFailure, PluginError};
             use craft::plugin::{commands, control, forms, log};
@@ -112,25 +127,40 @@ macro_rules! command_plugin {
                 }
             }
 
+            /// A JSON object the host sent, or the WIT error for one that does not parse.
+            fn parse(field: &str, text: &str) -> Result<Value, PluginError> {
+                serde_json::from_str(text).map_err(|e| PluginError::InvalidInput(FieldFailure { field: field.into(), reason: e.to_string() }))
+            }
+
+            /// A run's result as the WIT gives it.
+            fn reply(result: Result<Value, Failure>) -> Result<String, PluginError> {
+                match result {
+                    Ok(v) => Ok(v.to_string()),
+                    Err(Failure::Input(field, reason)) => Err(PluginError::InvalidInput(FieldFailure { field: field.into(), reason })),
+                    Err(Failure::Command(command, reason)) => {
+                        log::log(log::Level::Error, &format!("{command} failed: {reason}"));
+                        Err(PluginError::CommandFailed(CommandFailure { command, reason }))
+                    }
+                    Err(Failure::Cancelled) => Err(PluginError::Cancelled),
+                }
+            }
+
             struct Plugin;
             impl exports::craft::plugin::entry::Guest for Plugin {
                 fn execute(entry: String, params: String) -> Result<String, PluginError> {
-                    let params: Value = serde_json::from_str(&params).map_err(|e| {
-                        PluginError::InvalidInput(FieldFailure { field: "params".into(), reason: e.to_string() })
-                    })?;
-                    match $execute(&mut Wasm, &entry, &params) {
-                        Ok(v) => Ok(v.to_string()),
-                        Err(Failure::Input(field, reason)) => {
-                            Err(PluginError::InvalidInput(FieldFailure { field: field.into(), reason }))
-                        }
-                        Err(Failure::Command(command, reason)) => {
-                            log::log(log::Level::Error, &format!("{command} failed: {reason}"));
-                            Err(PluginError::CommandFailed(CommandFailure { command, reason }))
-                        }
-                        Err(Failure::Cancelled) => Err(PluginError::Cancelled),
-                    }
+                    let params = parse("params", &params)?;
+                    reply($execute(&mut Wasm, &entry, &params))
                 }
             }
+
+            $(
+                impl exports::craft::plugin::dialog_provider::Guest for Plugin {
+                    fn update_fields(entry: String, values: String) -> Result<String, PluginError> {
+                        let values = parse("values", &values)?;
+                        reply($hook(&mut Wasm, &entry, &values))
+                    }
+                }
+            )?
 
             export!(Plugin);
         }

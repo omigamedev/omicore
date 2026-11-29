@@ -1,0 +1,29 @@
+{
+  "entry": "fastener",
+  "description": "An M5 clearance hole in the front wall: a truncated teardrop through the plate",
+  "params": {
+    "size": "M5",
+    "faces": [
+      {
+        "type": "face",
+        "body": "Plate",
+        "index": 3,
+        "point": [
+          20,
+          0,
+          8
+        ]
+      }
+    ]
+  },
+  "design": "plate.sc",
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 85731.48
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "entry": "printer",
+  "description": "The press-fit ladder alone, for a 3 mm pin",
+  "params": {
+    "mode": "pieces",
+    "ladder": false,
+    "pin": 3,
+    "fan": false,
+    "bridge_ladder": false,
+    "gap_card": false
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 1488.039
+      },
+      "bodies": [
+        {
+          "name": "Press-fit ladder 3 mm -0.15 to +0.15",
+          "volume_mm3": 1488.039,
+          "bbox": {
+            "min": [
+              -23.2,
+              -4.675,
+              0.0
+            ],
+            "max": [
+              23.2,
+              4.675,
+              4.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

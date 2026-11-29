@@ -1,0 +1,10 @@
+{
+  "entry": "printer",
+  "description": "A layer thicker than 0.8 x the nozzle is refused before anything is written",
+  "params": {
+    "layer": 0.4
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

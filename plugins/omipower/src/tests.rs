@@ -234,7 +234,7 @@ fn a_battery_holder_is_one_component_with_cradles_contacts_and_printed_springs()
     assert_eq!(out["volts"], json!(3.0));
     // It prints on its base, its bed edge chamfered 0.4.
     assert_eq!(h.print_faces.len(), 1);
-    assert_eq!(h.print_faces[0].1[2], json!(0.0));
+    assert_eq!(h.print_faces[0].2[2], json!(0.0));
     assert_eq!(h.args("solid.chamfer")[0]["distance"], json!(0.4));
     // The grid's holes: three a flange, 4.8 + 0.2 across, two rows a whole number of pitches apart.
     assert_eq!(out["base"]["grid_holes"], json!(6));
@@ -336,10 +336,15 @@ fn a_slide_lid_is_a_part_of_its_own_that_slides() {
     assert!(curves(sketch(&h, "base"), "line") >= 4 + 2 * 4);
 }
 
-/// A design whose parameters are `params`, `(name, value)`.
+/// A design whose parameters are `params`, `(name, value)`: a text for a string, a number else.
 fn design(params: &[(&str, Value)]) -> Fake {
     let mut h = Fake::default();
-    h.parameters = params.iter().map(|(n, v)| if v.is_string() { json!({"name": n, "text": v}) } else { json!({"name": n, "value": v}) }).collect();
+    for (name, value) in params {
+        match value.as_str() {
+            Some(text) => h.set_param(name, text, "text"),
+            None => h.set_param(name, &value.to_string(), if *name == "omi_scale" { "" } else { "mm" }),
+        }
+    }
     h
 }
 

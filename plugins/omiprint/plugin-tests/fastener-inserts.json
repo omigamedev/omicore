@@ -1,0 +1,45 @@
+{
+  "entry": "fastener",
+  "description": "Two M3 x 5.7 heat-set insert pockets: one in the top, one in the bed face with a 90 degree cone and a chamfer",
+  "params": {
+    "type": "insert",
+    "faces": [
+      {
+        "type": "face",
+        "body": "Plate",
+        "index": 0,
+        "point": [
+          20,
+          20,
+          16
+        ]
+      },
+      {
+        "type": "face",
+        "body": "Plate",
+        "index": 5,
+        "point": [
+          60,
+          20,
+          0
+        ]
+      }
+    ]
+  },
+  "design": "plate.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "holes": 2,
+        "insert_iron": "245 °C for PETG"
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 86204.03
+      }
+    },
+    "tolerance": 0.001
+  }
+}
