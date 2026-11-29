@@ -69,8 +69,8 @@ pub fn entry() -> Entry {
             .help("The face plate's thickness, in mm: the screws pass through it, so a thicker plate takes longer screws. 3 to 5 is usual")
             .link(readme::SCREWS)
             .when(faced()),
-        num("slot", "Mesh slot (mm)", 4.0, 0.0, 20.0)
-            .help("How far the motor slides towards its gear, in mm: m·Δz/2 covers a pinion range, 3 for module 0.6 and 15 to 25 teeth. 0: round holes")
+        num("slot", "Mesh slot (mm, 0 = the longest that fits, up to 4 mm)", 0.0, 0.0, 20.0)
+            .help("How far the motor slides towards its gear, in mm: m·Δz/2 covers a pinion range, 3 for module 0.6 and 15 to 25 teeth. 0 = the longest that fits, up to 4 mm: as far as each screw's slot keeps a wall round it. A longer slot you give is refused, naming the longest")
             .link(readme::SCREWS)
             .when(faced()),
         num("screw_length", "Screw length (mm, 0 = longest that fits)", 0.0, 0.0, 60.0)
@@ -187,22 +187,29 @@ fn longest_slot(openings: impl Fn(f64) -> Vec<Outline>, web: f64, asked: f64) ->
     Some((short * 10.0 + 1e-9).floor() / 10.0)
 }
 
-/// Refuses a mesh slot so long that a screw's slot runs into the boss relief or another screw's,
-/// leaving its head no wall to bear on, and names the longest that keeps them apart: on a plate, or
-/// on a bracket `t` thick (`bracket`), whose teardrops rise higher. A face whose holes lie that
-/// close to the relief even as round holes is refused by its style when a plate would take them,
-/// else by its motor (or a custom motor's boss).
-fn check_seats(m: &Motor, printer: &Printer, cut: &FaceCut, slot_len: f64, bracket: Option<f64>) -> Result<(), Failure> {
+/// The mesh slot the form's 0 asks for: the longest that fits, up to this. // proposal: the form's
+/// default before it asked for the longest
+const AUTO_SLOT: f64 = 4.0;
+
+/// The mesh slot a face is cut with, on a plate or on a bracket `t` thick (`bracket`), whose
+/// teardrops rise higher: for `asked` 0, the longest up to [`AUTO_SLOT`] that keeps each screw's
+/// seat; else `asked`, refused when it is so long that a screw's slot runs into the boss relief or
+/// another screw's, leaving its head no wall to bear on, naming the longest that keeps them apart.
+/// A face whose holes lie that close to the relief even as round holes is refused by its style
+/// when a plate would take them, else by its motor (or a custom motor's boss).
+fn mesh_slot(m: &Motor, printer: &Printer, cut: &FaceCut, asked: f64, bracket: Option<f64>) -> Result<f64, Failure> {
     let web = least_web(printer);
+    let up_to = if asked > 0.0 { asked } else { AUTO_SLOT };
     let found = match bracket {
-        Some(t) => longest_slot(|l| bracket_openings(cut, bracket_axis(m, t), l, printer), web, slot_len),
-        None => longest_slot(|l| plate_openings(cut, l), web, slot_len),
+        Some(t) => longest_slot(|l| bracket_openings(cut, bracket_axis(m, t), l, printer), web, up_to),
+        None => longest_slot(|l| plate_openings(cut, l), web, up_to),
     };
     match found {
-        Some(l) if l + 1e-9 >= slot_len => Ok(()),
+        Some(l) if asked <= 0.0 => Ok(l),
+        Some(l) if l + 1e-9 >= asked => Ok(asked),
         Some(l) => Err(Failure::Input(
             "slot",
-            format!("is {} mm: slotted that far, the screw holes of the {} would run into its boss relief or one another, leaving the screws' heads no seat; {} mm at most", mm(slot_len), m.name, mm(l)),
+            format!("is {} mm: slotted that far, the screw holes of the {} would run into its boss relief or one another, leaving the screws' heads no seat; {} mm at most", mm(asked), m.name, mm(l)),
         )),
         None if bracket.is_some() && longest_slot(|l| plate_openings(cut, l), web, 0.0).is_some() => Err(Failure::Input(
             "style",
@@ -256,16 +263,17 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         }
         _ => {
             let t = p.num("thickness");
-            let slot_len = p.num("slot");
             let length = p.num("screw_length");
             let screws = motors::screws(&m, t, length).map_err(|why| Failure::Input(if length > 0.0 { "screw_length" } else { "thickness" }, why))?;
             let cut = face_cut(&m, printer, p.flag("vents"));
-            check_seats(&m, printer, &cut, slot_len, (style == "bracket").then_some(t))?;
+            let asked = p.num("slot");
+            let slot_len = mesh_slot(&m, printer, &cut, asked, (style == "bracket").then_some(t))?;
             let hardware = vec![format!("{} × {} socket or pan head screw", m.holes().len(), screws.name())];
             let mut faced = json!({
                 "plate_mm": t,
                 "screws": {"screw": screws.name(), "reaches_in_mm": round(screws.engagement), "drawing_allows_mm": screws.limit.map(round), "least_mm": round(motors::least_engagement(m.thread))},
-                "slot": {"mm": slot_len, "pinions_covered": {"module 0.6": round(motors::pinion_range(slot_len, 0.6)), "32P (m 0.794)": round(motors::pinion_range(slot_len, 0.794)), "48P (m 0.529)": round(motors::pinion_range(slot_len, 0.529)), "module 1": round(motors::pinion_range(slot_len, 1.0))}},
+                // The slot used: the one given, or the longest that fits up to 4 mm.
+                "slot": {"mm": round(slot_len), "longest_that_fits": asked <= 0.0, "pinions_covered": {"module 0.6": round(motors::pinion_range(slot_len, 0.6)), "32P (m 0.794)": round(motors::pinion_range(slot_len, 0.794)), "48P (m 0.529)": round(motors::pinion_range(slot_len, 0.529)), "module 1": round(motors::pinion_range(slot_len, 1.0))}},
                 "relief_mm": round(2.0 * cut.relief_r),
                 "hardware": hardware,
             });

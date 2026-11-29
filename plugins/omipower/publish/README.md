@@ -162,15 +162,16 @@ you have and a screw that reaches too far is refused, naming the longest that fi
 and the reply names the longest sold that fits. A screw must also hold by three threads.
 
 The **mesh slot** lets the motor slide towards its gear: a pinion change moves the centre distance
-by m·Δz/2, so a 3 mm slot covers 15 to 25 teeth at module 0.6. The reply gives the pinion range a
-slot covers at module 0.6, 32P, 48P and module 1. Each screw's slot keeps a wall of one printed
-line at least between it, the boss relief and the other screws' slots, so the screw's head keeps
-its seat; a longer slot is refused, naming the longest the face takes. A pair of screws lies across
-the slot and takes any length, but holes on the slot's line close in on the relief as it grows: a
-2845 takes 0.3 mm, a 22xx 1.3, a 28xx 1.8, a 4274 or a 37D 2. A bracket's slots rise up its
-standing face, across the pair of screws as a plate's run across it, so the motor slides up towards
-a gear above it; its holes lie flat, so they are teardrops, their tops cut flat as low as the
-printer's longest bridge allows (a 4274 takes 1.2 mm there).
+by m·Δz/2, so a 3 mm slot covers 15 to 25 teeth at module 0.6. Each screw's slot keeps a wall of
+one printed line at least between it, the boss relief and the other screws' slots, so the screw's
+head keeps its seat. Left at 0 (the default), the slot is the longest that does, up to 4 mm; a slot
+you give that is longer is refused, naming the longest the face takes. The reply gives the slot
+used and the pinion range it covers at module 0.6, 32P, 48P and module 1. A pair of screws lies
+across the slot and takes any length, so it gets 4 mm, but holes on the slot's line close in on the
+relief as it grows: a 2845 takes 0.3 mm, a 22xx 1.3, a 28xx 1.8, a 4274 or a 37D 2. A bracket's
+slots rise up its standing face, across the pair of screws as a plate's run across it, so the motor
+slides up towards a gear above it; its holes lie flat, so they are teardrops, their tops cut flat
+as low as the printer's longest bridge allows (a 4274 takes 1.2 mm there).
 
 Print motor mounts in PETG, ASA or PC: motors run up to 77 °C, above PLA's softening point, and the
 reply warns when the printer's material is PLA.

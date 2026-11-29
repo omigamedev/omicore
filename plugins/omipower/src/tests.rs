@@ -616,15 +616,55 @@ fn every_face_keeps_a_seat_round_its_screws() {
             }
         }
     }
-    // The defaults put a 2845's two holes 8 from its axis, on the slot's line, 0.8 from its relief
-    // as round holes: 0.3 mm of slot at most.
-    let why = match build(&mut Fake::default(), "motor-mount", json!({"motor": "2845"})) {
+    // A 2845's two holes 8 from its axis lie on the slot's line, 0.8 from its relief as round
+    // holes: a 4 mm slot given is refused, naming the 0.3 it takes.
+    let why = match build(&mut Fake::default(), "motor-mount", json!({"motor": "2845", "slot": 4})) {
         Err(Failure::Input("slot", why)) => why,
         other => panic!("{other:?}"),
     };
     assert!(why.ends_with("; 0.3 mm at most"), "{why}");
-    assert_eq!(refused("motor-mount", json!({"motor": "2212"})), "slot");
-    assert_eq!(refused("motor-mount", json!({"motor": "37d"})), "slot");
+    assert_eq!(refused("motor-mount", json!({"motor": "2212", "slot": 4})), "slot");
+    assert_eq!(refused("motor-mount", json!({"motor": "37d", "slot": 4})), "slot");
+}
+
+/// Every motor builds with the form's defaults, on a plate and on a bracket: the mesh slot left at
+/// 0 is the longest that keeps each screw's seat, up to 4 mm, as the check that refuses a longer
+/// one given works it out, and the reply gives it. A 4 mm default refused the 2845, the 22xx, the
+/// 28xx, the 4274 and the 37D.
+#[test]
+fn every_motor_builds_with_the_defaults_on_a_plate_and_a_bracket() {
+    // Every one builds first; then the slot each was cut with.
+    let mut made = Vec::new();
+    for m in motors::MOTORS.iter().filter(|m| m.bolts()).map(|m| m.key).chain(["custom"]) {
+        for style in ["plate", "bracket"] {
+            let params = json!({"motor": m, "style": style});
+            let mut h = Fake::default();
+            match build(&mut h, "motor-mount", params.clone()) {
+                Ok(out) => made.push((params, h, out)),
+                Err(e) => panic!("{params}: {e:?}"),
+            }
+        }
+    }
+    for (params, h, out) in made {
+        assert_eq!(h.print_faces.len(), 1, "{params}");
+        // The longest each face takes, as every_face_keeps_a_seat_round_its_screws finds it.
+        let want = match (params["motor"].as_str().unwrap(), params["style"].as_str().unwrap()) {
+            ("2845", _) => 0.3,
+            ("2212", _) => 1.3,
+            ("2830", _) => 1.8,
+            ("4274", "bracket") => 1.2,
+            ("4274", _) | ("37d", _) => 2.0,
+            _ => 4.0,
+        };
+        assert_eq!(out["slot"]["mm"], json!(want), "{params}");
+        assert_eq!(out["slot"]["longest_that_fits"], json!(true), "{params}");
+        assert!((out["slot"]["pinions_covered"]["module 1"].as_f64().unwrap() - 2.0 * want).abs() < 1e-6, "{params}");
+        // A slot given is the slot used.
+        let mut given = params.clone();
+        given["slot"] = json!(want / 2.0);
+        let (_, out) = built("motor-mount", given.clone());
+        assert_eq!((out["slot"]["mm"].as_f64().unwrap(), out["slot"]["longest_that_fits"].clone()), (want / 2.0, json!(false)), "{given}");
+    }
 }
 
 #[test]
