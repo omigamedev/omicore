@@ -682,6 +682,24 @@ fn an_op_that_names_no_part_is_refused_and_newer_data_is_left_alone() {
 }
 
 #[test]
+fn parts_go_in_order_unless_some_go_and_then_a_part_keeps_its_namesake() {
+    let plan = |name: &str| Plan { name: Some(name.into()), ..Plan::default() };
+    let old = |component: u64, name: &str| OldPart { component, name: Some(name.into()), ..OldPart::default() };
+    let pieces = [old(1, "Hole ladder"), old(2, "Press ladder"), old(3, "Fan")];
+    // As many parts: in order, whatever they are called (a gear and its mate swapping sizes).
+    assert_eq!(matching(&[plan("Fan"), plan("Hole ladder"), plan("Press ladder")], &pieces, &[]), [Some(0), Some(1), Some(2)]);
+    // One left out: the others keep their components, and the one left out goes.
+    assert_eq!(matching(&[plan("Press ladder"), plan("Fan")], &pieces, &[]), [Some(1), Some(2)]);
+    // Renamed since, a part is known by its name now; new names fall back to the order.
+    let now = [(2, "My ladder".to_string())];
+    assert_eq!(matching(&[plan("My ladder"), plan("Fan 2")], &pieces, &now), [Some(1), Some(0)]);
+    // One more: in order, and the new part is made; a gear's new mate does not take the gear's
+    // component for sharing its old name.
+    assert_eq!(matching(&[plan("Hole ladder"), plan("Press ladder"), plan("Fan"), plan("Bridges")], &pieces, &[]), [Some(0), Some(1), Some(2), None]);
+    assert_eq!(matching(&[plan("Spur gear z30 m2"), plan("Spur gear z20 m2")], &[old(1, "Spur gear z20 m2")], &[]), [Some(0), None]);
+}
+
+#[test]
 fn renames_wait_for_each_other_and_leave_what_is_taken() {
     let item = |key: u64, now: &str, to: &str| (key, now.to_string(), to.to_string());
     let mut log = Vec::new();

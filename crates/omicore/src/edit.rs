@@ -38,10 +38,11 @@
 //! ones' place; it returns once, after the last change. The parts stay where the user put them:
 //! the placement the first part has now, against the one the run gave it, is applied to every part
 //! the edit places. Joints hold their parts still, so they are deleted before the edit and made
-//! again by it, turned as far as they were. A part whose features pick edges or faces by points
-//! (chamfers, holes) is put back at its component's origin while they change, where SolidCraft
-//! 0.51.2 picks them as a new run does. Names follow the new inputs, except those the user gave,
-//! and each part's print face is marked again once it is where it ends.
+//! again by it, turned as far as they were. A part whose features are given points or axes in the
+//! design's coordinates (chamfers and holes picked by points, patterns' axes) is put back at its
+//! component's origin while they change, where the run gives them and SolidCraft 0.51.2 takes
+//! them as it takes a new run's. Names follow the new inputs, except those the user gave, and each
+//! part's print face is marked again once it is where it ends.
 //!
 //! The data is read in pieces of 1 MiB (`storage.get-document`, [`Host::read_data`]): SolidCraft
 //! fails a run whose command result is larger, which `storage.get` of a big design's records would
@@ -112,9 +113,11 @@ const READS: [&str; 12] = [
     "timeline.inspect",
 ];
 
-/// The features that pick edges, faces or points of a body by where they are: SolidCraft 0.51.2
-/// misplaces such picks in a component placed away from the origin.
-const BY_POINTS: [&str; 3] = ["solid.chamfer", "solid.fillet", "solid.hole"];
+/// The features given points or axes in the design's coordinates: chamfers and fillets pick
+/// edges by points, a hole is placed at one, and a pattern turns about an axis or runs along
+/// directions. A run gives them where its part is built, at its component's origin, and
+/// SolidCraft 0.51.2 misplaces such picks in a component placed away from the origin.
+const BY_POINTS: [&str; 5] = ["solid.chamfer", "solid.fillet", "solid.hole", "solid.pattern.circular", "solid.pattern.rectangular"];
 
 /// What one of a plugin's runs does to an existing input when an older record's inputs are read:
 /// the entry, the recorded inputs, and its form.
@@ -339,7 +342,9 @@ impl Edit {
                 holder(&components, &body).and_then(|c| store.holding(|r| r.holds_component(c)))
             }
         };
-        let (key, record) = found.ok_or_else(|| Failure::Input(self.pick, format!("{body} has no {name} inputs to edit: {name} did not make it, or made it before it kept records")))?;
+        let (key, record) = found.ok_or_else(|| {
+            Failure::Input(self.pick, format!("{body} has no {name} inputs to edit: {name} did not make it, or made it before it kept records. To change what {name} cut into it, pick one of the faces it cut"))
+        })?;
         let declared = self.declared(&record.entry)?;
         let mut form = self.merged(&record, &json!({}), &declared);
         if let Some(map) = form.as_object_mut() {
@@ -458,8 +463,9 @@ impl Edit {
         };
         let mut modes = Vec::new();
         let mut doomed_components = Vec::new();
+        let matched = matching(&plan.parts, &old, &components_in(&components));
         for (i, plan) in plan.parts.iter().enumerate() {
-            let mode = match old.get(i).filter(|p| there.contains(&p.component)) {
+            let mode = match matched[i].map(|j| &old[j]).filter(|p| there.contains(&p.component)) {
                 None => Mode::Fresh,
                 Some(part) => {
                     if part.copies.len() != plan.copies || !part.copies.iter().all(|c| occurrences.contains(c)) {
@@ -476,7 +482,7 @@ impl Edit {
             };
             modes.push(mode);
         }
-        doomed_components.extend(old.iter().skip(plan.parts.len()).filter(|p| there.contains(&p.component)).map(|p| p.component));
+        doomed_components.extend(old.iter().enumerate().filter(|(j, p)| !matched.contains(&Some(*j)) && there.contains(&p.component)).map(|(_, p)| p.component));
         let in_place = record.format >= FORMAT
             && loose_mode != Mode::Rebuild
             && modes.iter().all(|m| *m == Mode::InPlace)
@@ -493,14 +499,14 @@ impl Edit {
             host.run("component.delete", json!({"component": component}))?;
         }
 
-        // A kept part whose features pick by points is put back at its component's origin while
-        // they change, as a new run builds it.
+        // A kept part whose features are given points or axes in the design's coordinates is put
+        // back at its component's origin while they change, as a new run builds it.
         let mut parked: Vec<(u64, Vec<f64>)> = Vec::new();
-        for (i, part) in old.iter().enumerate() {
-            let kept = matches!(modes.get(i), Some(Mode::InPlace | Mode::Rebuild));
-            let by_points = part.steps.iter().chain(&loose).any(|s| matches!(s, Step::Feature { command, .. } if BY_POINTS.contains(&command.as_str())))
-                || plan.parts.get(i).is_some_and(|p| p.kinds.iter().any(|k| BY_POINTS.contains(&k.as_str())));
-            if !kept || !by_points {
+        for (i, mode) in modes.iter().enumerate() {
+            let Some(part) = matched[i].map(|j| &old[j]).filter(|_| matches!(mode, Mode::InPlace | Mode::Rebuild)) else { continue };
+            let by_points = part.steps.iter().any(|s| matches!(s, Step::Feature { command, .. } if BY_POINTS.contains(&command.as_str())))
+                || plan.parts[i].kinds.iter().any(|k| BY_POINTS.contains(&k.as_str()));
+            if !by_points {
                 continue;
             }
             if let Some(m) = placement(&components, part.occurrence).filter(|m| !place_of(m).is_home()) {
@@ -517,6 +523,7 @@ impl Edit {
             old: old.clone(),
             loose: loose.clone(),
             modes,
+            matched,
             loose_mode,
             user,
             home,
@@ -545,9 +552,11 @@ impl Edit {
             taken_components: lower(components_in(&components)),
             aliases: Vec::new(),
             temporaries: 0,
+            parked,
+            settled: false,
         };
         let mut out = (self.run)(&mut editor, &record.entry, &inputs)?;
-        editor.place_the_rest(&parked)?;
+        editor.place_the_rest()?;
         if editor.real != active {
             editor.host.run("component.activate", json!({"component": component_arg(active)}))?;
         }
@@ -1104,9 +1113,44 @@ fn grouped(steps: &[Step]) -> (Vec<Step>, Vec<OldPart>, Vec<(u64, Option<String>
 /// design.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Plan {
+    /// The part's name, as the run asks for its component.
+    name: Option<String>,
     /// "sketch", or a feature's command.
     kinds: Vec<String>,
     copies: usize,
+}
+
+/// Which of the record's parts (`old`) each part the new run plans changes, by index (none: a part
+/// made new). They go in order, the first changing the first: a part's role is where the run makes
+/// it, and its name often follows its sizes (a gear's teeth). With fewer parts than before, a part
+/// takes first the old one of its name (as the plugin gave it, or as it is called in `names`, the
+/// design's components now), then the rest go in order: the part a run no longer makes is the one
+/// that goes, not the last.
+fn matching(plans: &[Plan], old: &[OldPart], names: &[(u64, String)]) -> Vec<Option<usize>> {
+    let mut matched = vec![None; plans.len()];
+    let mut used = vec![false; old.len()];
+    if plans.len() < old.len() {
+        for (i, plan) in plans.iter().enumerate() {
+            let Some(name) = &plan.name else { continue };
+            let same = |p: &OldPart| p.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(name)) || names.iter().any(|(id, n)| *id == p.component && n.eq_ignore_ascii_case(name));
+            if let Some(j) = (0..old.len()).find(|j| !used[*j] && same(&old[*j])) {
+                matched[i] = Some(j);
+                used[j] = true;
+            }
+        }
+    }
+    let mut next = 0;
+    for slot in matched.iter_mut().filter(|m| m.is_none()) {
+        while next < old.len() && used[next] {
+            next += 1;
+        }
+        if next < old.len() {
+            *slot = Some(next);
+            used[next] = true;
+            next += 1;
+        }
+    }
+    matched
 }
 
 struct Plans {
@@ -1598,7 +1642,7 @@ impl Host for Planner<'_> {
         let id = (1 << 40) + self.next;
         Ok(match command {
             "component.create" => {
-                self.parts.push(Plan::default());
+                self.parts.push(Plan { name: args.get("name").and_then(Value::as_str).map(str::to_owned), ..Plan::default() });
                 self.made.push(id);
                 self.next += 1;
                 json!({"component": id, "occurrence": id + 1, "name": args.get("name")})
@@ -1640,6 +1684,8 @@ struct Editor<'a> {
     old: Vec<OldPart>,
     loose: Vec<Step>,
     modes: Vec<Mode>,
+    /// The record's part each part of the run changes, by their indexes.
+    matched: Vec<Option<usize>>,
     loose_mode: Mode,
     /// The placement the user gave the parts, on top of the run's own.
     user: Place,
@@ -1693,6 +1739,10 @@ struct Editor<'a> {
     /// name it has.
     aliases: Vec<(String, String)>,
     temporaries: usize,
+    /// The parts put back at their origin while their features changed, and where each was.
+    parked: Vec<(u64, Vec<f64>)>,
+    /// Whether every part has gone to its place.
+    settled: bool,
 }
 
 impl Editor<'_> {
@@ -1711,7 +1761,7 @@ impl Editor<'_> {
     fn next_old(&mut self) -> Option<Step> {
         match self.part {
             Some(i) => {
-                let step = self.old.get(i)?.steps.get(self.cursor).cloned();
+                let step = self.matched.get(i).copied().flatten().and_then(|j| self.old.get(j))?.steps.get(self.cursor).cloned();
                 self.cursor += 1;
                 step
             }
@@ -1790,15 +1840,18 @@ impl Editor<'_> {
     /// A part the run leaves where it is made is not moved by it. A kept one that an earlier run
     /// did place, and a new one when the user has moved the parts, go where the user's placement
     /// puts such a part; one put back at its origin while its features changed goes back where it
-    /// was.
-    fn place_the_rest(&mut self, parked: &[(u64, Vec<f64>)]) -> Result<(), Failure> {
+    /// was. Done once, when the run has placed its parts: before it joins them, or at its end.
+    fn place_the_rest(&mut self) -> Result<(), Failure> {
+        if std::mem::replace(&mut self.settled, true) {
+            return Ok(());
+        }
         for (occurrence, new, was_placed) in std::mem::take(&mut self.made) {
             if self.placed.contains(&occurrence) {
                 continue;
             }
             if was_placed || new && !self.user.is_home() {
                 self.host.run("occurrence.move", json!({"occurrence": occurrence, "to_matrix": self.user.matrix()}))?;
-            } else if let Some((_, m)) = parked.iter().find(|(o, _)| *o == occurrence) {
+            } else if let Some((_, m)) = self.parked.iter().find(|(o, _)| *o == occurrence) {
                 self.host.run("occurrence.move", json!({"occurrence": occurrence, "to_matrix": m}))?;
             }
         }
@@ -1826,7 +1879,7 @@ impl Editor<'_> {
         };
         // A part placed more than once (a planet) needs the placement the sketch is drawn in.
         let path = match self.part {
-            Some(i) => self.paths.get(i).cloned().unwrap_or_default(),
+            Some(i) => self.matched.get(i).copied().flatten().and_then(|j| self.paths.get(j)).cloned().unwrap_or_default(),
             None => self.loose_path(),
         };
         let mut redefine = json!({"sketch": old, "flip": false});
@@ -1970,7 +2023,7 @@ impl Host for Editor<'_> {
                     self.occurrences.push(occurrence.unwrap_or(0));
                     return Ok(reply);
                 }
-                let part = self.old[index].clone();
+                let part = self.matched.get(index).copied().flatten().map(|j| self.old[j].clone()).ok_or_else(|| self.drift(command))?;
                 self.occurrences.push(part.occurrence);
                 // Its new features are made in it.
                 self.wanted = (part.component, json!({"component": part.component}));
@@ -2057,6 +2110,8 @@ impl Host for Editor<'_> {
                 Ok(json!({"body": body}))
             }
             "joint.as_built" | "joint.gear" | "joint.rack_pinion" => {
+                // A joint holds its parts where they are: every part goes to its place first.
+                self.place_the_rest()?;
                 let reply = self.host.run(command, args.clone())?;
                 note(&mut self.steps, command, &args, &reply);
                 Ok(reply)
