@@ -390,6 +390,12 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Res
     let mut out = wheel.describe();
     if let Some(dp) = (!wheel_of_worm).then(|| diametral_pitch(p)).flatten() {
         out["diametral_pitch"] = json!(dp);
+        if style != Style::Straight {
+            // Slanted teeth are sized square to them: across the axis, in teeth per inch of pitch
+            // diameter, the pitch is P × cos(helix angle).
+            out["normal_diametral_pitch"] = json!(dp);
+            out["transverse_diametral_pitch"] = json!(round(25.4 / wheel.gear.transverse_module()));
+        }
     }
     let mut bodies = vec![run.body()];
     if let Some(m) = &mate {

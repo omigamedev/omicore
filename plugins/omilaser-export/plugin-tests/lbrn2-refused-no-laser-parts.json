@@ -1,0 +1,10 @@
+{
+  "entry": "lbrn2",
+  "description": "A design whose sketches name no laser part: refused, saying how OmiLaser names them",
+  "params": {},
+  "design": "no-laser-parts.sc",
+  "expect": {
+    "error": "unsupported",
+    "message": "the design has no laser parts"
+  }
+}

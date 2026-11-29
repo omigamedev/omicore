@@ -1,0 +1,758 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LightBurnProject AppVersion="1.0.06" FormatVersion="1" MaterialHeight="0" MirrorX="False" MirrorY="False">
+    <CutSetting type="Cut">
+        <index Value="1"/>
+        <name Value="Score"/>
+        <minPower Value="80"/>
+        <maxPower Value="80"/>
+        <speed Value="30"/>
+        <priority Value="0"/>
+        <numPasses Value="1"/>
+    </CutSetting>
+    <CutSetting type="Cut">
+        <index Value="2"/>
+        <name Value="Cut"/>
+        <minPower Value="100"/>
+        <maxPower Value="100"/>
+        <speed Value="3"/>
+        <kerf Value="0"/>
+        <priority Value="1"/>
+        <numPasses Value="2"/>
+    </CutSetting>
+    <CutSetting type="Tool">
+        <index Value="30"/>
+        <name Value="T1"/>
+        <priority Value="2"/>
+    </CutSetting>
+    <Shape Type="Group">
+        <XForm>1 0 0 1 0 0</XForm>
+        <Children>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 8.05 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 18.05 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 28.05 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 38.05 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 48.05 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 58.05 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 68.05 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 78.05 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 88.05 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 98.05 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 108.05 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 118.05 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 8.05 18.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 18.05 18.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 28.05 18.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 38.05 18.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 48.05 18.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 58.05 18.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 68.05 18.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 78.05 18.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 88.05 18.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 98.05 18.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 108.05 18.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 118.05 18.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 8.05 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 18.05 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 28.05 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 38.05 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 48.05 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 58.05 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 68.05 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 78.05 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 88.05 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 98.05 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 108.05 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 118.05 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 8.05 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 18.05 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 28.05 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 38.05 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 48.05 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 58.05 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 68.05 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 78.05 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 88.05 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 98.05 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 108.05 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 118.05 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 8.05 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 18.05 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 28.05 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 38.05 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 48.05 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 58.05 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 68.05 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 78.05 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 88.05 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 98.05 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 108.05 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 118.05 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 8.05 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 18.05 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 28.05 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 38.05 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 48.05 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 58.05 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 68.05 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 78.05 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 88.05 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 98.05 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 108.05 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 118.05 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 8.05 68.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 18.05 68.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 28.05 68.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 38.05 68.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 48.05 68.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 58.05 68.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 68.05 68.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 78.05 68.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 88.05 68.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 98.05 68.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 108.05 68.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 118.05 68.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 8.05 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 18.05 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 28.05 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 38.05 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 48.05 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 58.05 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 68.05 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 78.05 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 88.05 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 98.05 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 108.05 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 118.05 78.05</XForm>
+            </Shape>
+            <Shape Type="Path" CutIndex="2" VertID="1" PrimID="1">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V3 6.05c0x3c0y5.2411c1x1V3.8933 3.8933c0x4.4653c0y3.3213c1x3.3213c1y4.4653V6.05 3c0x1c1x5.2411c1y3V120.05 3c0x120.8589c0y3c1x1V122.2067 3.8933c0x122.7787c0y4.4653c1x121.6347c1y3.3213V123.1 6.05c0x1c1x123.1c1y5.2411V123.1 80.05c0x123.1c0y80.8589c1x1V122.2067 82.2067c0x121.6347c0y82.7787c1x122.7787c1y81.6347V120.05 83.1c0x1c1x120.8589c1y83.1V6.05 83.1c0x5.2411c0y83.1c1x1V3.8933 82.2067c0x3.3213c0y81.6347c1x4.4653c1y82.7787V3 80.05c0x1c1x3c1y80.8589</VertList>
+                <PrimList>B0 1B1 2L2 3B3 4B4 5L5 6B6 7B7 8L8 9B9 10B10 11L11 0</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="2" PrimID="2">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V48.05 44.7167c0x1c1x1V47.2167 45.55c0x1c1x1V45.55 45.55c0x1c1x1V44.7167 44.7167c0x1c1x1V44.7167 41.3833c0x1c1x1V45.55 40.55c0x1c1x1V47.2167 40.55c0x1c1x1V48.05 41.3833c0x1c1x1V48.05 43.05c0x1c1x1V46.3833 43.05c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="3" PrimID="3">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V48.8833 40.55c0x1c1x1V48.8833 45.55c0x1c1x1V51.3833 45.55c0x1c1x1V52.2167 44.7167c0x1c1x1V52.2167 43.8833c0x1c1x1V51.3833 43.05c0x1c1x1V48.8833 43.05c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="4" PrimID="4">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V50.55 43.05c0x1c1x1V52.2167 40.55c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="5" PrimID="5">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V53.8833 45.55c0x1c1x1V55.55 45.55c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="6" PrimID="6">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V54.7167 45.55c0x1c1x1V54.7167 40.55c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="7" PrimID="7">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V53.8833 40.55c0x1c1x1V55.55 40.55c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="8" PrimID="8">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V57.2167 40.55c0x1c1x1V57.2167 45.55c0x1c1x1V59.3 45.55c0x1c1x1V60.55 44.3c0x1c1x1V60.55 41.8c0x1c1x1V59.3 40.55c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="9" PrimID="9">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V66.3833 44.7167c0x1c1x1V67.2167 45.55c0x1c1x1V67.2167 40.55c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="10" PrimID="10">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V66.3833 40.55c0x1c1x1V68.05 40.55c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="11" PrimID="11">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V69.7167 44.7167c0x1c1x1V70.55 45.55c0x1c1x1V72.2167 45.55c0x1c1x1V73.05 44.7167c0x1c1x1V73.05 43.8833c0x1c1x1V69.7167 40.55c0x1c1x1V73.05 40.55c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="12" PrimID="12">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V73.8833 40.55c0x1c1x1V77.2167 45.55c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="13" PrimID="13">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V73.8833 45.55c0x1c1x1V77.2167 40.55c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="14" PrimID="14">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V78.8833 43.05c0x1c1x1V78.05 43.8833c0x1c1x1V78.05 44.7167c0x1c1x1V78.8833 45.55c0x1c1x1V80.55 45.55c0x1c1x1V81.3833 44.7167c0x1c1x1V81.3833 43.8833c0x1c1x1V80.55 43.05c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="15" PrimID="15">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V78.8833 43.05c0x1c1x1V78.05 42.2167c0x1c1x1V78.05 41.3833c0x1c1x1V78.8833 40.55c0x1c1x1V80.55 40.55c0x1c1x1V81.3833 41.3833c0x1c1x1V81.3833 42.2167c0x1c1x1V80.55 43.05c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+        </Children>
+    </Shape>
+    <Shape Type="Group">
+        <XForm>1 0 0 1 0 0</XForm>
+        <Children>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 131.15 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 141.15 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 151.15 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 161.15 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 171.15 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 181.15 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 191.15 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 201.15 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 211.15 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 221.15 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 231.15 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 241.15 8.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 131.15 18.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 141.15 18.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 151.15 18.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 161.15 18.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 171.15 18.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 181.15 18.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 191.15 18.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 231.15 18.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 241.15 18.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 131.15 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 141.15 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 151.15 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 161.15 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 171.15 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 181.15 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 191.15 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 201.15 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 211.15 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 221.15 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 231.15 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 241.15 28.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 131.15 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 141.15 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 171.15 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 181.15 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 191.15 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 201.15 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 211.15 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 221.15 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 231.15 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 241.15 38.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 131.15 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 141.15 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 171.15 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 181.15 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 191.15 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 201.15 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 211.15 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 221.15 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 231.15 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 241.15 48.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 131.15 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 141.15 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 151.15 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 161.15 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 171.15 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 181.15 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 191.15 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 201.15 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 211.15 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 221.15 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 231.15 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 241.15 58.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 131.15 68.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 141.15 68.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 151.15 68.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 161.15 68.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 171.15 68.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 181.15 68.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 191.15 68.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 231.15 68.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 241.15 68.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 131.15 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 141.15 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 151.15 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 161.15 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 171.15 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 181.15 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 191.15 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 201.15 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 211.15 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 221.15 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 231.15 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.65" Ry="1.65">
+                <XForm>1 0 0 1 241.15 78.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.15" Ry="1.15">
+                <XForm>1 0 0 1 142.2 43.05</XForm>
+            </Shape>
+            <Shape Type="Ellipse" CutIndex="2" Rx="1.15" Ry="1.15">
+                <XForm>1 0 0 1 170.1 43.05</XForm>
+            </Shape>
+            <Shape Type="Path" CutIndex="2" VertID="16" PrimID="16">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V200.2 16.05c0x1c1x200.2c1y15.9307V200.2 18.05c0x200.2c0y18.1693c1x1V200.3318 18.3682c0x200.4162c0y18.4526c1x200.2474c1y18.2838V200.65 18.5c0x1c1x200.5307c1y18.5V221.65 18.5c0x221.7693c0y18.5c1x1V221.9682 18.3682c0x222.0526c0y18.2838c1x221.8838c1y18.4526V222.1 18.05c0x1c1x222.1c1y18.1693V222.1 16.05c0x222.1c0y15.9307c1x1V221.9682 15.7318c0x221.8838c0y15.6474c1x222.0526c1y15.8162V221.65 15.6c0x1c1x221.7693c1y15.6V200.65 15.6c0x200.5307c0y15.6c1x1V200.3318 15.7318c0x200.2474c0y15.8162c1x200.4162c1y15.6474</VertList>
+                <PrimList>L0 1B1 2B2 3L3 4B4 5B5 6L6 7B7 8B8 9L9 10B10 11B11 0</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="2" VertID="17" PrimID="17">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V200.2 68.05c0x1c1x200.2c1y67.9307V200.2 70.05c0x200.2c0y70.1693c1x1V200.3318 70.3682c0x200.4162c0y70.4526c1x200.2474c1y70.2838V200.65 70.5c0x1c1x200.5307c1y70.5V221.65 70.5c0x221.7693c0y70.5c1x1V221.9682 70.3682c0x222.0526c0y70.2838c1x221.8838c1y70.4526V222.1 70.05c0x1c1x222.1c1y70.1693V222.1 68.05c0x222.1c0y67.9307c1x1V221.9682 67.7318c0x221.8838c0y67.6474c1x222.0526c1y67.8162V221.65 67.6c0x1c1x221.7693c1y67.6V200.65 67.6c0x200.5307c0y67.6c1x1V200.3318 67.7318c0x200.2474c0y67.8162c1x200.4162c1y67.6474</VertList>
+                <PrimList>L0 1B1 2B2 3L3 4B4 5B5 6L6 7B7 8B8 9L9 10B10 11B11 0</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="2" VertID="18" PrimID="18">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V144.35 37.3c0x1c1x144.35c1y37.1807V144.35 48.8c0x144.35c0y48.9193c1x1V144.4818 49.1182c0x144.5662c0y49.2026c1x144.3974c1y49.0338V144.8 49.25c0x1c1x144.6807c1y49.25V167.5 49.25c0x167.6193c0y49.25c1x1V167.8182 49.1182c0x167.9026c0y49.0338c1x167.7338c1y49.2026V167.95 48.8c0x1c1x167.95c1y48.9193V167.95 37.3c0x167.95c0y37.1807c1x1V167.8182 36.9818c0x167.7338c0y36.8974c1x167.9026c1y37.0662V167.5 36.85c0x1c1x167.6193c1y36.85V144.8 36.85c0x144.6807c0y36.85c1x1V144.4818 36.9818c0x144.3974c0y37.0662c1x144.5662c1y36.8974</VertList>
+                <PrimList>L0 1B1 2B2 3L3 4B4 5B5 6L6 7B7 8B8 9L9 10B10 11B11 0</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="2" VertID="19" PrimID="19">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V126.1 6.05c0x126.1c0y5.2411c1x1V126.9933 3.8933c0x127.5653c0y3.3213c1x126.4213c1y4.4653V129.15 3c0x1c1x128.3411c1y3V243.15 3c0x243.9589c0y3c1x1V245.3067 3.8933c0x245.8787c0y4.4653c1x244.7347c1y3.3213V246.2 6.05c0x1c1x246.2c1y5.2411V246.2 80.05c0x246.2c0y80.8589c1x1V245.3067 82.2067c0x244.7347c0y82.7787c1x245.8787c1y81.6347V243.15 83.1c0x1c1x243.9589c1y83.1V129.15 83.1c0x128.3411c0y83.1c1x1V126.9933 82.2067c0x126.4213c0y81.6347c1x127.5653c1y82.7787V126.1 80.05c0x1c1x126.1c1y80.8589</VertList>
+                <PrimList>B0 1B1 2L2 3B3 4B4 5L5 6B6 7B7 8L8 9B9 10B10 11L11 0</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="20" PrimID="20">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V173.3167 41.3c0x1c1x1V173.3167 44.8c0x1c1x1V174.775 44.8c0x1c1x1V175.65 43.925c0x1c1x1V175.65 42.175c0x1c1x1V174.775 41.3c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="21" PrimID="21">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V178.5667 44.8c0x1c1x1V176.2333 44.8c0x1c1x1V176.2333 41.3c0x1c1x1V178.5667 41.3c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="22" PrimID="22">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V176.2333 43.05c0x1c1x1V177.9833 43.05c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="23" PrimID="23">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V181.4833 44.2167c0x1c1x1V180.9 44.8c0x1c1x1V179.7333 44.8c0x1c1x1V179.15 44.2167c0x1c1x1V179.15 41.8833c0x1c1x1V179.7333 41.3c0x1c1x1V180.9 41.3c0x1c1x1V181.4833 41.8833c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="24" PrimID="24">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V182.0667 41.3c0x1c1x1V182.0667 44.8c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="25" PrimID="25">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V184.4 44.8c0x1c1x1V182.0667 42.4667c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="26" PrimID="26">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V182.825 43.225c0x1c1x1V184.4 41.3c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="27" PrimID="27">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V188.4833 44.2167c0x1c1x1V189.0667 44.8c0x1c1x1V189.0667 41.3c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="28" PrimID="28">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V188.4833 41.3c0x1c1x1V189.65 41.3c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="29" PrimID="29">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V190.8167 44.2167c0x1c1x1V191.4 44.8c0x1c1x1V192.5667 44.8c0x1c1x1V193.15 44.2167c0x1c1x1V193.15 43.6333c0x1c1x1V190.8167 41.3c0x1c1x1V193.15 41.3c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="30" PrimID="30">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V193.7333 41.3c0x1c1x1V196.0667 44.8c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="31" PrimID="31">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V193.7333 44.8c0x1c1x1V196.0667 41.3c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="32" PrimID="32">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V197.2333 43.05c0x1c1x1V196.65 43.6333c0x1c1x1V196.65 44.2167c0x1c1x1V197.2333 44.8c0x1c1x1V198.4 44.8c0x1c1x1V198.9833 44.2167c0x1c1x1V198.9833 43.6333c0x1c1x1V198.4 43.05c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Path" CutIndex="1" VertID="33" PrimID="33">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V197.2333 43.05c0x1c1x1V196.65 42.4667c0x1c1x1V196.65 41.8833c0x1c1x1V197.2333 41.3c0x1c1x1V198.4 41.3c0x1c1x1V198.9833 41.8833c0x1c1x1V198.9833 42.4667c0x1c1x1V198.4 43.05c0x1c1x1</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+        </Children>
+    </Shape>
+    <Shape Type="Rect" CutIndex="30" W="400" H="400" Cr="0">
+        <XForm>1 0 0 1 200 200</XForm>
+    </Shape>
+    <Notes ShowOnLoad="0" Notes="OmiLaser Export 0.51.0: omilaser-parts&#10;Parts: Grid plate 12 x 8, Deck 12 x 8 (in rows on 1 sheet of 400 × 400 mm, 3 mm apart)&#10;Laser profile: diode, 10 W, plywood, 3 mm sheet, kerf 0.1 mm made up in the geometry&#10;Layers, in the order they run:&#10;  C01 Score: 80% at 30 mm/s&#10;  C02 Cut: 100% at 3 mm/s, 2 passes&#10;  T1 T1: never cut"/>
+</LightBurnProject>
