@@ -433,6 +433,37 @@ fn a_lugged_tire_is_turned_round_to_its_outside_diameter() {
     }
 }
 
+/// A wheel adaptor holds its wheel with a screw into the hex's end, under a washer that must span
+/// the wheel's centre hole: the axle's clearance hole for the hex's wheel nut, 13 mm on a 17 mm hex
+/// (an M12's) and 18 on a 24 (an M17's), which a plain M5 or M6 washer falls through.
+#[test]
+fn a_wheel_adaptors_washer_spans_its_wheels_centre_hole() {
+    use omicore::hardware::Size;
+    for (hex, class, screw, kind) in [("7", "truck", Size::M2, "ISO 7089"), ("12", "truck", Size::M4, "ISO 7089"), ("14", "truck", Size::M4, "ISO 7089"), ("17", "truck", Size::M5, "fender washer"), ("24", "monster", Size::M6, "fender washer")] {
+        // The rim for that hex: its centre hole as drawn, and the wheel nut's recess round it.
+        let mut h = Fake::default();
+        let rim = build(&mut h, "rim", json!({"hex": hex, "class": class})).unwrap();
+        let (hole, recess) = (num(&rim["drive"]["axle_hole_mm"]), num(&rim["drive"]["nut_recess_mm"]["diameter"]));
+        let mut h = Fake::default();
+        let out = build(&mut h, "hub", json!({"style": "adaptor", "hex": hex})).unwrap();
+        assert_eq!(out["wheel_screw"]["size"], json!(screw.name()), "{hex}");
+        let washer = &out["wheel_screw"]["washer"];
+        let (inside, outside) = (num(&washer["inside_mm"]), num(&washer["outside_mm"]));
+        // It spans the hole with a ring of 0.75 mm at least each side, lies in the nut's recess,
+        // and the screw passes it.
+        assert!(outside >= hole + 1.5 && outside <= recess && inside > screw.diameter(), "{hex}: a {inside} × {outside} washer over a {hole} mm hole in a {recess} mm recess");
+        assert_eq!(washer["kind"], json!(kind), "{hex}");
+        let hardware: Vec<&str> = out["hardware"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+        let line = format!("{} mm centre hole", entries::short(num(&washer["spans_mm"])));
+        assert!(hardware.iter().any(|l| l.starts_with(&format!("1 × {} ", screw.name())) && l.contains("washer") && l.contains(&line)), "{hex}: {hardware:?}");
+    }
+    // The 17 mm hex's M5 takes a 20 mm fender washer: a plain one's 10 mm would fall through its
+    // 13 mm hole, and a large one's 15 barely bear on it. The 24's M6 a 25 mm one.
+    assert_eq!(entries::hub::washer(Size::M5, 13.0), (5.3, 20.0, "fender washer"));
+    assert_eq!(entries::hub::washer(Size::M6, 18.0), (6.4, 25.0, "fender washer"));
+    assert_eq!(entries::hub::washer(Size::M4, 4.3), (4.3, 9.0, "ISO 7089"));
+}
+
 #[test]
 fn hubs_of_every_style() {
     // Pinned, with its printed pin lying in the slot, held on the hub.

@@ -147,6 +147,36 @@ fn foot_point(af: f64, mouth: f64, ce: f64) -> Option<(P, f64)> {
     omicore::kit::print_point(&foot(af, mouth, ce), [0.0, 0.0], [(af - 2.0 * ce) / 3f64.sqrt(), 0.0])
 }
 
+/// Flat washers an adaptor's wheel screw takes under its head, smallest first for each size: the
+/// screw, the washer's inside and outside diameters, and what it is sold as. ISO 7089 is the normal
+/// series (DIN 125), ISO 7093-1 the large (DIN 9021); fender (penny) washers follow no standard,
+/// and these are their usual sizes.
+const WASHERS: [(Size, f64, f64, &str); 9] = [
+    (Size::M2, 2.2, 5.0, "ISO 7089"),
+    (Size::M4, 4.3, 9.0, "ISO 7089"),
+    (Size::M4, 4.3, 12.0, "ISO 7093"),
+    (Size::M5, 5.3, 10.0, "ISO 7089"),
+    (Size::M5, 5.3, 15.0, "ISO 7093"),
+    (Size::M5, 5.3, 20.0, "fender washer"),
+    (Size::M6, 6.4, 12.0, "ISO 7089"),
+    (Size::M6, 6.4, 18.0, "ISO 7093"),
+    (Size::M6, 6.4, 25.0, "fender washer"),
+];
+
+/// A flat washer: its inside and outside diameters, and what it is sold as.
+pub type Washer = (f64, f64, &'static str);
+
+/// The washer under an adaptor's wheel screw `size`, for a wheel whose centre hole is `hole`
+/// across: the smallest of [`WASHERS`] that spans the hole with a ring round it at least a quarter
+/// of the screw's diameter wide, 0.75 mm at least, to bear on. A plain washer does on 7 to 14 mm
+/// hexes; the 17 and 24 mm ones' wheels have their M12 and M17 nuts' clearance holes, 13 and 18 mm
+/// across, which only a fender washer spans.
+pub fn washer(size: Size, hole: f64) -> Washer {
+    let ring = (size.diameter() / 4.0).max(0.75);
+    let sized = || WASHERS.iter().filter(|w| w.0 == size);
+    sized().find(|w| w.2 >= hole + 2.0 * ring - 1e-9).or_else(|| sized().last()).map_or((size.diameter() + 0.3, 2.0 * size.diameter(), "washer"), |w| (w.1, w.2, w.3))
+}
+
 /// The screw a hex takes, unless the form names one.
 fn screw_size(p: &Params, hex: &Hex) -> Size {
     Size::from_name(p.choice("screw")).unwrap_or(match hex.af as u32 {
@@ -472,8 +502,17 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         cut(&mut run, "wheel screw", Plane::Across(ce), &[Piece::Circle { c: [0.0, 0.0], r: round(hole / 2.0) }], depth - ce, json!({}))?;
         cut(&mut run, "wheel screw end", Plane::Across(depth), &[Piece::Circle { c: [0.0, 0.0], r: round(hole / 2.0) }], round(hole / 2.0 - 0.05), json!({"taper": "-45 deg"}))?;
         let l = [6.0, 8.0, 10.0, 12.0, 16.0, 20.0].into_iter().find(|l| *l >= depth + 2.0).unwrap_or(20.0);
-        hardware.push(format!("1 × {} × {l} screw through the wheel's centre, with a washer", ws.name()));
-        out["wheel_screw"] = json!({"size": ws.name(), "thread_depth_mm": round(depth), "shaft_bore_depth_mm": round(top - floor)});
+        hardware.push(format!("1 × {} × {l} screw through the wheel's centre", ws.name()));
+        // Under its head, a washer that spans the wheel's centre hole: the axle's clearance hole
+        // for the hex's wheel nut, which a plain washer falls through on the larger hexes.
+        let centre = plan.hex.axle_hole;
+        let (inside, outside, kind) = washer(ws, centre);
+        let what = if kind == "fender washer" { kind.to_string() } else { format!("washer ({kind})") };
+        hardware.push(format!("1 × {} {what}, {} × {} mm, under its head: it spans the wheel's {} mm centre hole, the clearance for an {} axle", ws.name(), short(inside), short(outside), short(centre), plan.hex.nut));
+        out["wheel_screw"] = json!({
+            "size": ws.name(), "thread_depth_mm": round(depth), "shaft_bore_depth_mm": round(top - floor),
+            "washer": {"inside_mm": inside, "outside_mm": outside, "kind": kind, "spans_mm": centre},
+        });
     }
     // The pin's slot across the hex's top, along Y.
     if let Some((_, _, slot, depth, _)) = plan.pin {

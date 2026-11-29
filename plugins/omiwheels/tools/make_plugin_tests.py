@@ -71,6 +71,7 @@ cases = [
     ("hub-clamp-layer-0.28", "hub", "A clamping hex on 0.28 mm layers: its collar stands on a cone from the hex's flats leaning 36.9 degrees, the overhang limit", {"style": "clamp"}, "layer-0.28.sc", None, None, True),
     ("hub-setscrew", "hub", "A set-screw hex on a 5 mm D shaft, the screw's nut in a slot", {"style": "setscrew", "bore_shape": "d", "nut": "nut"}, None, None, None),
     ("hub-adaptor", "hub", "A wheel adaptor for a 6 mm D motor shaft, the wheel held by an M4 screw in its end", {"style": "adaptor", "bore_shape": "d"}, None, None, None),
+    ("hub-adaptor-17", "hub", "A wheel adaptor for a 17 mm hex wheel: its M5 screw takes a 20 mm fender washer, which spans the wheel's 13 mm centre hole, the M12 axle's clearance", {"style": "adaptor", "hex": "17"}, None, {"wheel_screw": {"size": "M5", "thread_depth_mm": 10.0, "shaft_bore_depth_mm": 9.703109, "washer": {"inside_mm": 5.3, "outside_mm": 20.0, "kind": "fender washer", "spans_mm": 13.0}}}, None),
     ("hub-free", "hub", "A free-turning hex on two MR85 bearings", {"style": "free", "bearing": "ball", "thickness": 7}, None, None, None),
     ("hub-17", "hub", "A pinned 17 mm hex", {"hex": "17"}, None, None, None),
     ("hub-scale-24", "hub", "From the scale in a 1/24 design: a 7 mm hex", {}, "scale-24.sc", {"hex_mm": 7.0}, None),
