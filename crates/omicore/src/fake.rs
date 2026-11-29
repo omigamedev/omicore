@@ -1205,8 +1205,10 @@ impl<P: Plugin> Host for Fake<P> {
                     return fail(format!("another body is called `{to}`"));
                 }
                 self.timeline.iter_mut().filter(|f| f.body.as_deref() == Some(from.as_str())).for_each(|f| f.body = Some(to.clone()));
-                // A body keeps its print face under its new name.
+                // A body keeps its print face, and its shape, under its new name.
                 self.print_faces.iter_mut().filter(|(b, _, _)| *b == from).for_each(|(b, _, _)| *b = to.clone());
+                self.blocks.iter_mut().filter(|b| b.name == from).for_each(|b| b.name = to.clone());
+                self.meshes.iter_mut().filter(|m| m.name == from).for_each(|m| m.name = to.clone());
                 Value::Null
             }
             "sketch.replace" => {
