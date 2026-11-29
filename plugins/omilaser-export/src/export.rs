@@ -94,16 +94,21 @@ fn draw(design: &Design, layout: &Layout, plan: &Plan, profile: &Profile, svg: b
     out
 }
 
-/// The notes a file carries: what was exported, how, and the warnings.
-fn summary(design: &Design, layout: &Layout, plan: &Plan, profile: &Profile, svg: bool, by_design: bool, sheet: [f64; 3], warnings: &[String]) -> String {
+/// The notes a file carries: what was exported, how, and the warnings. `sheet` is the sheet's
+/// width, height and gap for parts in rows, `None` for parts where the design lays them.
+fn summary(design: &Design, layout: &Layout, plan: &Plan, profile: &Profile, svg: bool, sheet: Option<[f64; 3]>, warnings: &[String]) -> String {
     let mut lines = vec![format!("OmiLaser Export {}: {}", env!("CARGO_PKG_VERSION"), if design.name.is_empty() { "the design" } else { &design.name })];
     // The parts placed, in the design's order.
     let names: Vec<&str> = (0..design.parts.len()).filter(|i| layout.placed.iter().any(|p| p.part == *i)).map(|i| design.parts[i].name.as_str()).collect();
-    let placed = if by_design {
-        format!("{} placements, where the design lays them flat", layout.placed.len())
-    } else {
-        let sheets = layout.sheets.len();
-        format!("in rows on {sheets} sheet{} of {} × {} mm, {} mm apart", if sheets == 1 { "" } else { "s" }, plain(sheet[0]), plain(sheet[1]), plain(sheet[2]))
+    let placed = match sheet {
+        None => {
+            let n = layout.placed.len();
+            format!("{n} placement{}, where the design lays them flat", if n == 1 { "" } else { "s" })
+        }
+        Some(sheet) => {
+            let sheets = layout.sheets.len();
+            format!("in rows on {sheets} sheet{} of {} × {} mm, {} mm apart", if sheets == 1 { "" } else { "s" }, plain(sheet[0]), plain(sheet[1]), plain(sheet[2]))
+        }
     };
     lines.push(format!("Parts: {} ({placed})", names.join(", ")));
     lines.push(format!("Laser profile: {}", profile.describe()));
@@ -175,7 +180,7 @@ pub fn export<H: Host + ?Sized>(h: &mut H, slot: &str, options: &Value) -> Resul
     for w in &warnings {
         h.log(Level::Warn, w);
     }
-    let notes_text = summary(&design, &lay, &plan, &profile, svg, by_design, sheet, &warnings);
+    let notes_text = summary(&design, &lay, &plan, &profile, svg, (!by_design).then_some(sheet), &warnings);
     h.progress(0.9, "Writing the file");
     let text = if svg {
         svg::write(&design.name, &drawn, &profile, &notes_text)

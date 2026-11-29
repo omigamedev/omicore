@@ -162,9 +162,9 @@ impl Bounds {
     pub const EMPTY: Bounds = Bounds { min: [f64::INFINITY; 2], max: [f64::NEG_INFINITY; 2] };
 
     pub fn add(&mut self, p: P) {
-        for i in 0..2 {
-            self.min[i] = self.min[i].min(p[i]);
-            self.max[i] = self.max[i].max(p[i]);
+        for ((lo, hi), x) in self.min.iter_mut().zip(self.max.iter_mut()).zip(p) {
+            *lo = lo.min(x);
+            *hi = hi.max(x);
         }
     }
 
@@ -579,7 +579,7 @@ fn handle_cubics(p: &[P], handles: &[P], periodic: bool) -> Result<Vec<[P; 4]>, 
 fn control_polyline(ctrl: &[P], degree: usize, knots: &[f64], weights: &[f64], periodic: bool) -> Result<Vec<P>, String> {
     let n = ctrl.len();
     let w: Vec<f64> = if weights.len() == n { weights.to_vec() } else { vec![1.0; n] };
-    if w.iter().any(|x| !(*x > 0.0)) {
+    if w.iter().any(|x| x.is_nan() || *x <= 0.0) {
         return Err("a spline with a weight that is not positive".into());
     }
     let (pts, wts, d, knots, lo, hi) = if periodic {
@@ -697,32 +697,34 @@ pub fn chain(shapes: Vec<Shape>) -> Vec<Shape> {
         }
         None
     };
+    // Whether a run comes back to its start: a loop of two pieces or more, or one curve round.
+    let loops = |run: &Path| dist(run.start, run.end()) <= JOIN && (run.segs.len() > 1 || matches!(run.segs.first(), Some(Seg::Arc { .. }) | Some(Seg::Cubic(..))));
     for first in 0..open.len() {
         let Some(mut run) = open[first].take() else { continue };
-        // Forward from its end, then back from its start.
-        while let Some((i, is_end)) = find(&open, &ends, run.end()) {
+        // Forward from its end, then back from its start, until it closes: a contour that touches
+        // another at a corner stays a contour of its own.
+        while !loops(&run) {
+            let Some((i, is_end)) = find(&open, &ends, run.end()) else { break };
             let next = open[i].take().expect("found unused");
             let next = if is_end { next.reversed() } else { next };
             run.segs.extend(next.segs);
         }
-        while dist(run.start, run.end()) > JOIN {
+        while !loops(&run) {
             let Some((i, is_end)) = find(&open, &ends, run.start) else { break };
             let prev = open[i].take().expect("found unused");
             let mut prev = if is_end { prev } else { prev.reversed() };
             prev.segs.extend(run.segs);
             run = prev;
         }
-        if run.segs.len() > 1 || matches!(run.segs.first(), Some(Seg::Arc { .. }) | Some(Seg::Cubic(..))) {
-            if dist(run.start, run.end()) <= JOIN {
-                // Ends exactly where it starts.
-                let start = run.start;
-                if let Some(last) = run.segs.last_mut() {
-                    match last {
-                        Seg::Line(p) | Seg::Arc { to: p, .. } | Seg::Cubic(_, _, p) => *p = start,
-                    }
+        if loops(&run) {
+            // Ends exactly where it starts.
+            let start = run.start;
+            if let Some(last) = run.segs.last_mut() {
+                match last {
+                    Seg::Line(p) | Seg::Arc { to: p, .. } | Seg::Cubic(_, _, p) => *p = start,
                 }
-                run.closed = true;
             }
+            run.closed = true;
         }
         out.push(Shape::Path(run));
     }
@@ -906,5 +908,19 @@ mod tests {
         assert!(near(b.min, [0.0, 0.0]) && near(b.max, [40.0, 20.0]), "{b:?}");
         let Shape::Path(stroke) = &joined[2] else { panic!() };
         assert!(!stroke.closed);
+    }
+
+    #[test]
+    fn contours_that_touch_at_a_corner_stay_apart() {
+        // Two squares drawn as lines, sharing the corner (10, 10), the second drawn first.
+        let square = |x: f64, y: f64| -> Vec<Shape> {
+            let p = [[x, y], [x + 10.0, y], [x + 10.0, y + 10.0], [x, y + 10.0], [x, y]];
+            p.windows(2).map(|w| Shape::Path(Path { start: w[0], segs: vec![Seg::Line(w[1])], closed: false })).collect()
+        };
+        let mut lines = square(10.0, 10.0);
+        lines.extend(square(0.0, 0.0));
+        let joined = chain(lines);
+        assert_eq!(joined.len(), 2, "{joined:#?}");
+        assert!(joined.iter().all(|s| matches!(s, Shape::Path(p) if p.closed && p.segs.len() == 4)));
     }
 }

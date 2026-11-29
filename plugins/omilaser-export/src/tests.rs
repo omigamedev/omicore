@@ -56,8 +56,7 @@ pub fn deck_and_wheel() -> Canned {
     let moved = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [60.0, 0.0, 0.0, 1.0]];
     let text = |n: &str, t: &str| json!({"name": n, "expression": t, "text": t, "unit": "text", "value": null});
     let number = |n: &str, v: f64| json!({"name": n, "value": v, "unit": ""});
-    let mut h = Canned::default();
-    h.replies = vec![
+    let replies = vec![
         (
             "document.inspect".into(),
             json!({"name": "Rover deck", "sketches": [
@@ -92,7 +91,7 @@ pub fn deck_and_wheel() -> Canned {
             ]}),
         ),
     ];
-    h.sketches = vec![
+    let sketches = vec![
         (
             3,
             json!({"name": "Deck laser cut", "status": "solved", "plane": plane(0.0), "curves": [
@@ -117,7 +116,7 @@ pub fn deck_and_wheel() -> Canned {
         ),
         (9, json!({"name": "Wheel laser cut", "status": "solved", "plane": plane(0.0), "curves": [{"type": "circle", "construction": false, "center_at": [0.0, 0.0], "radius": 15.0}]})),
     ];
-    h
+    Canned { replies, sketches, ..Canned::default() }
 }
 
 fn text(bytes: Vec<u8>) -> String {
