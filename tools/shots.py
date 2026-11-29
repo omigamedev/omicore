@@ -11,12 +11,15 @@ runs the plugin's entries in a headless design (`solidcraft-cli run --plugins-di
 parts, frames them and saves the design; then pictures the saved design with `solidcraft-cli
 snapshot` or `render`, or turns a joint with `motion.export_animation`. It writes
 target/omi/<id>/images/<name>.png (.gif for an animation) and target/omi/<id>/contact-sheet.png
-with every image at once. The designs and the scripts that made them stay in target/omi/<id>/shots/
-(open a design in SolidCraft to look for a better camera). Name shots to remake only those; the
-contact sheet still shows every shot's image there is. A shot's old image is deleted before it is
-made, so one that fails leaves none, and a shot whose design has a failing feature fails; an image
-in images/ that no shot names is reported. --kind snapshot draws every shot quickly as a snapshot,
-for drafts; --samples sets the path tracer's samples per pixel of every render.
+with every image at once. A run works in a scratch folder of its own (its plugins folder, its
+scripts, designs and pictures), so two runs at once, of one plugin too, never meet: each shot's
+picture is then put into images/ whole, and the designs and the scripts that made them are copied
+into target/omi/<id>/shots/ (open a design in SolidCraft to look for a better camera). Name shots
+to remake only those; the contact sheet still shows every shot's image there is. A shot's old
+image is deleted before it is made, so one that fails leaves none, and a shot whose design has a
+failing feature fails; an image in images/ that no shot names is reported. --kind snapshot draws
+every shot quickly as a snapshot, for drafts; --samples sets the path tracer's samples per pixel
+of every render.
 
 shots.json:
 
@@ -66,6 +69,7 @@ narrower fov keeps its edge out of the picture. An animation is drawn as snapsho
 period loops without a repeated frame.
 """
 import argparse
+import atexit
 import fnmatch
 import json
 import math
@@ -73,6 +77,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -111,16 +116,17 @@ class Failed(Exception):
 
 
 class Session:
-    """A scratch plugins folder with the plugin installed, and the folder the designs go in."""
+    """A run's scratch folder, `work`, made for it alone: a plugins folder with the plugin installed,
+    and the scripts, designs and pictures the run makes there. `written` lists the scripts, their
+    results and the designs saved since keep() last copied them out."""
 
     def __init__(self, plugin: str, work: Path):
         try:
             package = built.package(plugin)
         except built.NotBuilt as e:
             raise Failed(str(e)) from None
-        self.work = work
+        self.work, self.written = work, []
         self.plugins = work / "plugins"
-        shutil.rmtree(self.plugins, ignore_errors=True)
         self.plugins.mkdir(parents=True)
         reply = self.run("install", [{"command": "plugin.install", "params": {"path": str(package)}}])[0]
         self.approval = reply["approval"]
@@ -130,6 +136,7 @@ class Session:
     def run(self, name: str, steps: list, design: Path = None, save: Path = None) -> list:
         """Runs `steps` in a new headless design (or `design`) and returns their results."""
         script, results = self.work / f"{name}.json", self.work / f"{name}.results.json"
+        self.written += [script, results, *([save] if save else [])]
         script.write_text(json.dumps(steps, indent=1), encoding="utf-8")
         results.unlink(missing_ok=True)
         args = [CLI, "run", str(script), "--results", "--json-out", str(results), "--quiet", "--plugins-dir", str(self.plugins)]
@@ -150,6 +157,23 @@ class Session:
         done = subprocess.run([CLI, *map(str, args)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if done.returncode:
             raise Failed((done.stderr or done.stdout).strip()[-1500:])
+
+    def keep(self, folder: Path) -> None:
+        """Copies the scripts, results and designs written since it last did into `folder`
+        (target/omi/<id>/shots/), for a look in SolidCraft."""
+        for path in dict.fromkeys(self.written):
+            if path.is_file():
+                put(path, folder / path.name)
+        self.written = []
+
+
+def put(source: Path, target: Path) -> Path:
+    """Copies `source` to `target` in one step, so that nothing reads half of it: another run, or
+    the contact sheet. Across drives too: the scratch folder is the system's."""
+    part = target.with_name(f".{target.name}.part")
+    shutil.copyfile(source, part)
+    os.replace(part, target)
+    return target
 
 
 def moved_occurrences(holder: str, reply, listing: dict) -> list:
@@ -333,8 +357,9 @@ def make(session: Session, shot: dict, images: Path) -> Path:
     steps.append({"command": "view.save", "params": {"name": SETUP, "camera": camera}})
     session.run(f"{name}-dress", steps, design=built_design, save=design)
 
+    # Drawn in the run's own folder, then put among the images whole.
     if kind == "animation":
-        out = images / f"{name}.gif"
+        drawn = session.work / f"{name}.gif"
         drive = shot["drive"]
         joints = [j for j in built["joints"] if fnmatch.fnmatchcase(j, drive["joint"])]
         if len(joints) != 1:
@@ -342,16 +367,16 @@ def make(session: Session, shot: dict, images: Path) -> Path:
         frames = shot["frames"]
         end = drive["from"] + (drive["to"] - drive["from"]) * (frames - 1) / frames
         session.run(f"{name}-animate", [{"command": "motion.export_animation", "params": {
-            "joint": joints[0], "from": drive["from"], "to": end, "samples": frames, "path": str(out),
+            "joint": joints[0], "from": drive["from"], "to": end, "samples": frames, "path": str(drawn),
             "width": width, "height": height, "camera": camera, "fps": shot["fps"], "grid": False, "axes": False}}], design=design)
-        return out
-    out = images / f"{name}.png"
+        return put(drawn, images / drawn.name)
+    drawn = session.work / f"{name}.png"
     if kind == "render":
-        session.picture("render", design, "--setup", SETUP, "--out", out, "--overwrite", "--timeout", 3600)
+        session.picture("render", design, "--setup", SETUP, "--out", drawn, "--overwrite", "--timeout", 3600)
     else:
-        session.picture("snapshot", design, "--view", SETUP, "--out", out, "--width", width, "--height", height,
+        session.picture("snapshot", design, "--view", SETUP, "--out", drawn, "--width", width, "--height", height,
                         "--no-grid", "--no-axes", "--quality", "fine", *(["--transparent"] if shot["transparent"] else []))
-    return out
+    return put(drawn, images / drawn.name)
 
 
 def contact_sheet(shots: list, images: Path, out: Path) -> None:
@@ -383,7 +408,9 @@ def contact_sheet(shots: list, images: Path, out: Path) -> None:
         sheet.paste(backed.convert("RGB"), (x + (cell_w - backed.width) // 2, y + (cell_h - backed.height) // 2))
         size = f"{picture.width} x {picture.height}, {path.stat().st_size / 2**20:.1f} MiB"
         draw.text((x, y + cell_h + 6), f"{path.name}  ({size})", fill=(40, 48, 60), font=font)
-    sheet.save(out)
+    part = out.with_name(f".{out.name}.part")
+    sheet.save(part, format="PNG")
+    os.replace(part, out)
     print(f"contact sheet: {out}")
 
 
@@ -419,9 +446,13 @@ def main() -> None:
         print(f"note: {stills[0]['name']}, the cover, is not 4:3; the Workshop shows it cropped to 4:3")
 
     out = ROOT / "target" / "omi" / args.plugin
-    images, work = out / "images", out / "shots"
+    images, kept = out / "images", out / "shots"
     images.mkdir(parents=True, exist_ok=True)
-    work.mkdir(parents=True, exist_ok=True)
+    kept.mkdir(parents=True, exist_ok=True)
+    # This run's own scratch folder: another run of the same plugin at the same time has its own,
+    # and neither empties the other's plugins folder or writes over its scripts and designs.
+    work = Path(tempfile.mkdtemp(prefix=f"{args.plugin}-shots-"))
+    atexit.register(shutil.rmtree, work, ignore_errors=True)
     try:
         session = Session(args.plugin, work)
     except Failed as e:
@@ -445,9 +476,12 @@ def main() -> None:
         except Failed as e:
             failed.append(shot["name"])
             print(f"{shot['name']}: {e}", file=sys.stderr)
+        finally:
+            session.keep(kept)
     contact_sheet(shots, images, out / "contact-sheet.png")
     named = {s["name"] for s in shots}
-    for stray in sorted(p for p in images.iterdir() if p.is_file() and p.stem not in named):
+    # Not the part of an image another run is still putting there.
+    for stray in sorted(p for p in images.iterdir() if p.is_file() and p.stem not in named and not p.name.startswith(".")):
         print(f"note: {stray.relative_to(ROOT).as_posix()} is no shot's (one renamed or removed?): delete it before it is published",
               file=sys.stderr)
     if failed:
