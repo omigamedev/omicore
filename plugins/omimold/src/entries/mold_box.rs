@@ -304,6 +304,7 @@ fn rods_body(run: &mut Run, name: &str, rods: &[Rod], floor: f64) -> Result<(), 
 }
 
 /// Extrudes a new body from `shapes` on the level `z0` up to `z1`, in the run's open part.
+#[allow(clippy::too_many_arguments)]
 fn slab(run: &mut Run, name: &str, label: &str, shapes: &[Shape], z0: f64, z1: f64, op: &str, target: Option<&str>) -> Result<String, Failure> {
     let s = run.sketch(&Sketch::of(format!("{name} {label} sketch"), Frame::Z.level(z0), shapes))?;
     let mut args = json!({"sketch": s, "distance": round(z1 - z0), "operation": op, "name": format!("{name} {label}")});

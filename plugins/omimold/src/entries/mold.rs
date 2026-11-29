@@ -419,10 +419,7 @@ pub fn plan(a: &Asked, cavity: &Mesh, op: &Opening, ctx: &Ctx, scale_by: f64, ce
     let mut pieces = Vec::new();
     for half in [Half::Top, Half::Bottom] {
         let w = if half == Half::Top { (h, top) } else { (bottom, h) };
-        let splits = match (a.pieces, half) {
-            (4, _) | (3, Half::Bottom) => true,
-            _ => false,
-        };
+        let splits = matches!((a.pieces, half), (4, _) | (3, Half::Bottom));
         if let (true, Some(s)) = (splits, split) {
             pieces.push(Block { half, side: Side::Left, stem: name(half, Side::Left), u: (u0, s), v: (v0, v1), w });
             pieces.push(Block { half, side: Side::Right, stem: name(half, Side::Right), u: (s, u1), v: (v0, v1), w });

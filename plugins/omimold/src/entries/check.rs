@@ -934,6 +934,7 @@ mod tests {
     #[test]
     fn directions_read_plainly() {
         assert_eq!(direction([0.0, -0.0, 1.0]), "(0, 0, 1)");
-        assert_eq!(direction([0.70710678, 0.0, -0.70710678]), "(0.707, 0, -0.707)");
+        let half = std::f64::consts::FRAC_1_SQRT_2;
+        assert_eq!(direction([half, 0.0, -half]), "(0.707, 0, -0.707)");
     }
 }

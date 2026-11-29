@@ -575,6 +575,7 @@ fn placements(plan: &Plan, layout: &str, beside: f64) -> Vec<Place> {
 }
 
 /// The commands that build one piece where `place` puts it.
+#[allow(clippy::too_many_arguments)]
 fn build_piece(run: &mut Run, plan: &Plan, piece: &RPiece, place: &Place, tire: &str, rim: Option<&str>, scale_by: f64, centre: V3) -> Result<Value, Failure> {
     let f = plan.frame.placed(place);
     let (_, name) = run.part(&piece.stem)?;
