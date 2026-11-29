@@ -1,0 +1,38 @@
+{
+  "entry": "mold",
+  "description": "Three pieces, the bottom split across the arm, laid out to print, for Smooth-Cast 300: the cavity grown 1 %",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Steering arm"
+      }
+    ],
+    "pieces": "3",
+    "material": "smoothcast300",
+    "layout": "print"
+  },
+  "design": "steering-arm.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "shrinkage": {
+          "material": "0.01 in/in (1.00 %)",
+          "cavity_scale": 1.010101
+        },
+        "print_faces": [
+          "Steering arm mold top",
+          "Steering arm mold bottom left",
+          "Steering arm mold bottom right"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 4,
+      "total": {
+        "volume_mm3": 168031.5
+      }
+    },
+    "tolerance": 0.001
+  }
+}

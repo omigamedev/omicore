@@ -1,0 +1,8 @@
+{
+  "entry": "mold",
+  "description": "No part picked is refused",
+  "params": {},
+  "expect": {
+    "error": "invalid_input"
+  }
+}

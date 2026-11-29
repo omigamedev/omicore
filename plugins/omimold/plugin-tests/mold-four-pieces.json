@@ -1,0 +1,33 @@
+{
+  "entry": "mold",
+  "description": "Four pieces, both halves split, keyed across the splits",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Steering arm"
+      }
+    ],
+    "pieces": "4"
+  },
+  "design": "steering-arm.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Steering arm mold top left",
+          "Steering arm mold top right",
+          "Steering arm mold bottom left",
+          "Steering arm mold bottom right"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 5,
+      "total": {
+        "volume_mm3": 166543.3
+      }
+    },
+    "tolerance": 0.001
+  }
+}
