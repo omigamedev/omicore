@@ -1,0 +1,363 @@
+//! The laser profile's test pieces (plan R3.4, omicore#46): cut on the sheet you will use, each
+//! scored with its own numbers, and read to tune the profile.
+//!
+//! - **Kerf comb**: ten strips in a frame, cut as drawn. Pushed to the left, every strip has moved
+//!   by the kerfs of the cuts to its left, so the last has moved ten kerfs: a vernier between it
+//!   and the frame reads that to 0.1 mm, the kerf to 0.01 (LightBurn's kerf test reads the same
+//!   way).
+//! - **Fit ladder**: slots from 0.20 mm narrower to 0.20 wider than the sheet, the tightest your
+//!   sheet slides into giving its fit; and tabs from a finger's width to 0.30 under it, the one
+//!   that goes into the slot ladder's finger notch by hand giving the play joints want.
+//! - **Hole gauge**: holes for 2, 3 and 4 mm pins in 0.05 mm steps, M3's three clearance holes,
+//!   and seats for 6 to 13 mm bearings.
+//! - **Finger-joint pair**: two plates whose fingers join at the profile's kerf and a play.
+//! - **Engraving grid**: squares engraved at 20 to 100 % power and half to twice the profile's
+//!   speed, each with its own settings.
+
+use crate::entries::{round, row, Ctx};
+use omicore::laser::font::Align;
+use omicore::laser::panel::{region, segments, Rect};
+use omicore::laser::{self as lz, Drawing, Setting, Sheet};
+use omicore::model::{Place, Run};
+use omicore::outline::{polygon, Piece};
+use omicore::{Failure, Host};
+use serde_json::{json, Value};
+
+/// A test piece.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Test {
+    Kerf,
+    Fits,
+    Holes,
+    Joint,
+    Engrave,
+}
+
+
+/// The test pieces asked for.
+pub struct Which(pub Vec<Test>);
+
+impl Which {
+    pub fn all() -> Which {
+        Which(vec![Test::Kerf, Test::Fits, Test::Holes, Test::Joint, Test::Engrave])
+    }
+
+    pub fn only(p: Test) -> Which {
+        Which(vec![p])
+    }
+}
+
+fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Piece {
+    Rect::new(x0, y0, x1, y1).piece()
+}
+
+/// A tick: a short line up or down from `y`.
+fn tick(score: &mut Vec<Piece>, x: f64, y0: f64, y1: f64) {
+    score.push(Piece::Line(vec![[x, y0], [x, y1]]));
+}
+
+/// Decimals as the pieces score them: `2.95`, `.05`, `0`.
+fn mark(x: f64) -> String {
+    let s = format!("{:.2}", x);
+    let s = s.trim_end_matches('0').trim_end_matches('.').to_string();
+    if s.is_empty() || s == "-" {
+        "0".into()
+    } else if let Some(r) = s.strip_prefix("0.") {
+        format!(".{r}")
+    } else if let Some(r) = s.strip_prefix("-0.") {
+        format!("-.{r}")
+    } else {
+        s
+    }
+}
+
+/// The kerf comb: 76 × 38, ten strips in a 60 × 20 window; the first nine 5 wide, the last 15,
+/// which carries the vernier.
+pub fn kerf_comb() -> Drawing {
+    let (x0, y0, w, h) = (8.0, 6.0, 60.0, 20.0);
+    let mut d = Drawing::cutting(vec![rect(0.0, 0.0, 76.0, 38.0)]);
+    d.as_drawn = true;
+    d.lines.push(rect(x0, y0, x0 + w, y0 + h));
+    let cuts: Vec<f64> = (1..=9).map(|k| x0 + 5.0 * f64::from(k)).collect();
+    for &x in &cuts {
+        d.lines.push(Piece::Line(vec![[x, y0], [x, y0 + h]]));
+    }
+    // The vernier's zero, on the last strip near its right end; the frame's scale above it every
+    // millimetre, the strip's below it every 0.9.
+    let zero = x0 + w - 1.5;
+    let top = y0 + h;
+    for i in 0..=13 {
+        let long = i % 5 == 0;
+        tick(&mut d.score, zero - f64::from(i), top + 0.6, top + if long { 2.6 } else { 1.8 });
+        if long {
+            d.score_text(&i.to_string(), [zero - f64::from(i), top + 3.0], 2.0, Align::Centre);
+        }
+    }
+    for j in 0..=10 {
+        let long = j % 5 == 0;
+        tick(&mut d.score, zero - 0.9 * f64::from(j), top - 0.6, top - if long { 2.6 } else { 1.8 });
+        if long {
+            d.score_text(&j.to_string(), [zero - 0.9 * f64::from(j), top - 5.0], 1.8, Align::Centre);
+        }
+    }
+    d.score_text("KERF COMB", [x0, 32.0], 3.5, Align::Left);
+    d.score_text("PUSH LEFT. KERF = READING / 10", [38.0, 1.8], 2.2, Align::Centre);
+    // A point on each piece's top: the frame, then each strip.
+    d.pieces.push([4.0, 19.0]);
+    let mut left = x0;
+    for &x in cuts.iter().chain([x0 + w].iter()) {
+        d.pieces.push([(left + x) / 2.0, y0 + 6.0]);
+        left = x;
+    }
+    d
+}
+
+/// The fit ladder's slots: nine 12 deep from the top edge, the sheet's thickness ± 0.20 in 0.05
+/// steps, and a notch a finger wide for the tabs.
+pub fn fit_slots(t: f64, finger: f64) -> Drawing {
+    let pitch = (t + 9.0).max(12.0);
+    let (depth, h) = (12.0, 28.0);
+    let length = 10.0 * pitch + 16.0;
+    let mut notches = Vec::new();
+    let mut d = Drawing::default();
+    for i in 0..10 {
+        let x = 8.0 + pitch * (f64::from(i) + 0.5);
+        let width = if i < 9 { t + (f64::from(i) - 4.0) * 0.05 } else { finger };
+        notches.push(Rect::new(x - width / 2.0, h - depth, x + width / 2.0, h + 1.0));
+        let label = if i < 9 { format!("{:.2}", width) } else { format!("TAB {:.2}", width) };
+        let size = if i < 9 { 2.5 } else { 2.0 };
+        d.score_text(&label, [x, h - depth - 4.0], size, Align::Centre);
+    }
+    d.cut = region(Rect::new(0.0, 0.0, length, h), &notches).iter().map(|l| polygon(l)).collect();
+    d.score_text(&format!("FIT LADDER: SLOTS FOR {} SHEET", mark(t)), [8.0, 3.0], 3.0, Align::Left);
+    d
+}
+
+/// The fit ladder's tabs: seven 10 tall on a spine, a finger's width less 0 to 0.30.
+pub fn fit_tabs(finger: f64) -> Drawing {
+    let (pitch, spine, h) = (12.0, 14.0, 24.0);
+    let length = 7.0 * pitch + 16.0;
+    let mut gaps = vec![Rect::new(-1.0, spine, 8.0, h + 1.0)];
+    let mut d = Drawing::default();
+    let mut last = 8.0;
+    for j in 0..7 {
+        let x = 8.0 + pitch * (f64::from(j) + 0.5);
+        let width = finger - 0.05 * f64::from(j);
+        gaps.push(Rect::new(last, spine, x - width / 2.0, h + 1.0));
+        last = x + width / 2.0;
+        d.score_text(&mark(0.05 * f64::from(j)), [x, 6.5], 2.5, Align::Centre);
+    }
+    gaps.push(Rect::new(last, spine, length + 1.0, h + 1.0));
+    d.cut = region(Rect::new(0.0, 0.0, length, h), &gaps).iter().map(|l| polygon(l)).collect();
+    d.score_text(&format!("TABS: {} LESS PLAY", mark(finger)), [8.0, 1.5], 2.5, Align::Left);
+    d
+}
+
+/// The bearing outside diameters the hole gauge seats: MR63, 683, MR85, 623 and 624.
+pub const BEARING_SEATS: [f64; 5] = [6.0, 7.0, 8.0, 10.0, 13.0];
+
+/// The hole gauge: rows of holes, each labelled, 104 × 90.
+pub fn hole_gauge() -> Drawing {
+    let (w, h) = (104.0, 90.0);
+    let mut d = Drawing::cutting(vec![rect(0.0, 0.0, w, h)]);
+    let col = |k: usize| 22.0 + 18.0 * k as f64;
+    let offsets = [-0.10, -0.05, 0.0, 0.05, 0.10];
+    for (k, o) in offsets.iter().enumerate() {
+        d.score_text(&if *o > 0.0 { format!("+{}", mark(*o)) } else { mark(*o) }, [col(k), h - 6.0], 2.0, Align::Centre);
+    }
+    for (r, pin) in [2.0, 3.0, 4.0].iter().enumerate() {
+        let y = h - 14.0 - 12.0 * r as f64;
+        d.score_text(&mark(*pin), [6.0, y - 1.5], 3.0, Align::Centre);
+        for (k, o) in offsets.iter().enumerate() {
+            d.cut.push(Piece::Circle { c: [col(k), y], r: (pin + o) / 2.0 });
+        }
+    }
+    let y = h - 50.0;
+    d.score_text("M3", [6.0, y - 1.5], 3.0, Align::Centre);
+    for (k, hole) in [3.2, 3.4, 3.6].iter().enumerate() {
+        d.cut.push(Piece::Circle { c: [col(k), y], r: hole / 2.0 });
+        d.score_text(&mark(*hole), [col(k), y - 5.0], 2.0, Align::Centre);
+    }
+    let y = h - 68.0;
+    d.score_text("BRG", [7.0, y - 1.5], 3.0, Align::Centre);
+    for (k, od) in BEARING_SEATS.iter().enumerate() {
+        d.cut.push(Piece::Circle { c: [col(k), y], r: od / 2.0 });
+        d.score_text(&mark(*od), [col(k), y - od / 2.0 - 4.0], 2.0, Align::Centre);
+    }
+    d.score_text("HOLE GAUGE", [4.0, 2.5], 2.5, Align::Left);
+    d
+}
+
+/// The finger-joint pair: two plates 40 × 30 joined along an edge by fingers a finger wide, the
+/// notches of each widened by `play`. The first has its fingers up, the second its notches down.
+pub fn joint_pair(t: f64, finger: f64, play: f64, kerf: f64) -> [Drawing; 2] {
+    let (w, h) = (40.0, 30.0);
+    let n = segments(w, finger, t);
+    let s = w / n as f64;
+    let (mut gaps_a, mut notches_b) = (Vec::new(), Vec::new());
+    for k in 0..n {
+        let (x0, x1) = (k as f64 * s - play / 2.0, (k + 1) as f64 * s + play / 2.0);
+        if k % 2 == 1 {
+            gaps_a.push(Rect::new(x0, h, x1, h + t + 1.0));
+        } else {
+            notches_b.push(Rect::new(x0, -1.0, x1, t));
+        }
+    }
+    let mut a = Drawing::default();
+    a.cut = region(Rect::new(0.0, 0.0, w, h + t), &gaps_a).iter().map(|l| polygon(l)).collect();
+    a.score_text("JOINT A", [w / 2.0, 16.0], 4.0, Align::Centre);
+    a.score_text(&format!("PLAY {}", mark(play)), [w / 2.0, 8.0], 3.0, Align::Centre);
+    let mut b = Drawing::default();
+    b.cut = region(Rect::new(0.0, 0.0, w, h + t), &notches_b).iter().map(|l| polygon(l)).collect();
+    b.score_text("JOINT B", [w / 2.0, 18.0], 4.0, Align::Centre);
+    b.score_text(&format!("KERF {}", mark(kerf)), [w / 2.0, 10.0], 3.0, Align::Centre);
+    [a, b]
+}
+
+/// The engraving grid's powers (%) across and its speeds, × the profile's engraving speed, down.
+pub const GRID_POWERS: [f64; 5] = [20.0, 40.0, 60.0, 80.0, 100.0];
+pub const GRID_SPEEDS: [f64; 5] = [0.5, 0.75, 1.0, 1.5, 2.0];
+
+/// The engraving grid: 5 × 5 squares 8 mm across, each with its own power and speed, labelled.
+pub fn engrave_grid(speed: f64) -> Drawing {
+    let (w, h) = (68.0, 65.0);
+    let mut d = Drawing::cutting(vec![rect(0.0, 0.0, w, h)]);
+    for (c, power) in GRID_POWERS.iter().enumerate() {
+        let x = 16.0 + 10.0 * c as f64;
+        d.score_text(&mark(*power), [x + 4.0, h - 7.0], 2.5, Align::Centre);
+        for (r, k) in GRID_SPEEDS.iter().enumerate() {
+            let y = h - 9.0 - 10.0 * (r as f64 + 1.0) + 2.0;
+            let s = ((speed * k) * 10.0).round() / 10.0;
+            d.cells.push((vec![rect(x, y, x + 8.0, y + 8.0)], Setting { power: *power, speed: s.max(0.1), passes: 1 }));
+            if c == 0 {
+                d.score_text(&mark(s), [14.0, y + 2.75], 2.5, Align::Right);
+            }
+        }
+    }
+    d.score_text("% ACROSS, MM/S DOWN", [4.0, 2.5], 2.5, Align::Left);
+    d
+}
+
+/// Lays out the test pieces `which` asks for, drawn with the design's profile, side by side on XY.
+pub fn build(host: &mut dyn Host, ctx: &Ctx, which: &Which, play: f64) -> Result<Value, Failure> {
+    let sheet = Sheet::of(&ctx.profile, None, ctx.preview);
+    let (t, finger) = (sheet.t, 2.0 * sheet.t);
+    let mut parts: Vec<(&'static str, Drawing, [f64; 2])> = Vec::new();
+    let mut readings = serde_json::Map::new();
+    for piece in &which.0 {
+        match piece {
+            Test::Kerf => {
+                parts.push(("Kerf comb", kerf_comb(), [76.0, 38.0]));
+                readings.insert("kerf_comb".into(), json!("cut it as drawn, then push the strips to the left: read the number on the frame's scale just left of the strip's 0, and the strip's line that meets a frame line in tenths: 1.2 is a kerf of 0.12 mm. Save it as the profile's Kerf"));
+            }
+            Test::Fits => {
+                let s = fit_slots(t, finger);
+                let pitch = (t + 9.0).max(12.0);
+                parts.push(("Fit ladder slots", s, [10.0 * pitch + 16.0, 28.0]));
+                parts.push(("Fit ladder tabs", fit_tabs(finger), [100.0, 24.0]));
+                readings.insert("fit_ladder".into(), json!(format!("slide a scrap of the sheet into the slots: the narrowest it goes into by hand is your sheet's fit; save its width as the profile's Thickness. Then push the tabs into the {} mm notch: the widest that goes in by hand is the play boxes want", mark(finger))));
+            }
+            Test::Holes => {
+                parts.push(("Hole gauge", hole_gauge(), [104.0, 90.0]));
+                readings.insert("hole_gauge".into(), json!("push a pin into each hole of its row: the smallest it goes into is a press fit, the next a sliding one; bearings take the seat they press into"));
+            }
+            Test::Joint => {
+                let [a, b] = joint_pair(t, finger, play, sheet.kerf);
+                parts.push(("Finger joint A", a, [40.0, 30.0 + t]));
+                parts.push(("Finger joint B", b, [40.0, 30.0 + t]));
+                readings.insert("finger_joint_pair".into(), json!(format!("press A's fingers into B's notches: by hand with no play is right; tight, cut it again with more play (now {} mm), loose, with less", mark(play))));
+            }
+            Test::Engrave => {
+                parts.push(("Engrave grid", engrave_grid(ctx.profile.engrave.speed), [68.0, 65.0]));
+                readings.insert("engrave_grid".into(), json!("each square has its own power (across, %) and speed (down, mm/s): the lightest one that looks as you want is your engraving setting"));
+            }
+        }
+    }
+    let stems: Vec<String> = parts.iter().map(|(s, _, _)| s.to_string()).collect();
+    let mut run = Run::start_in_design(host, &stems, "XY")?.previewing(ctx.preview);
+    lz::make_rule(&mut run, &sheet, ctx.profile.material_row().name)?;
+    let sizes: Vec<[f64; 2]> = parts.iter().map(|(_, _, s)| *s).collect();
+    let at = row(&sizes, 10.0, 0.0);
+    let mut names = Vec::new();
+    for ((stem, drawing, _), corner) in parts.iter().zip(at) {
+        let (k, name) = run.part(stem)?;
+        lz::build(&mut run, &name, drawing, &sheet, "piece")?;
+        run.place(k, Place::shift([round(corner[0]), round(corner[1]), 0.0]));
+        names.push(name);
+    }
+    let mut out = json!({
+        "pieces": names,
+        "readings": readings,
+        "laser": ctx.describe(&sheet),
+    });
+    run.finish(&mut out)?;
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use omicore::outline::{enclosed_area, loops, P};
+
+    #[test]
+    fn the_kerf_comb_reads_ten_kerfs() {
+        let d = kerf_comb();
+        assert!(d.as_drawn, "a comb that measures the kerf can't be compensated for it");
+        // The window and nine lines: ten strips, the first nine 5 wide.
+        assert_eq!(d.lines.len(), 10);
+        assert_eq!(d.pieces.len(), 11);
+        // Every strip's point lies in the window, between its cuts.
+        for (k, p) in d.pieces.iter().skip(1).enumerate() {
+            let (a, b) = (8.0 + 5.0 * k as f64, if k < 9 { 13.0 + 5.0 * k as f64 } else { 68.0 });
+            assert!(p[0] > a && p[0] < b && p[1] > 6.0 && p[1] < 26.0, "{k}: {p:?}");
+        }
+        // The frame's scale every millimetre, the strip's vernier every 0.9: ten of its steps make
+        // nine of the frame's, so they read tenths.
+        let ticks: Vec<f64> = d.score.iter().filter_map(|s| if let Piece::Line(v) = s { (v.len() == 2 && v[0][0] == v[1][0]).then_some(v[0][0]) } else { None }).collect();
+        assert!(ticks.len() >= 14 + 11, "{}", ticks.len());
+        assert!((ticks[0] - ticks[1] - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_fit_ladder_steps_by_5_hundredths_round_the_sheet() {
+        let d = fit_slots(3.0, 6.0);
+        let l = loops(&d.cut, 0.1);
+        assert_eq!(l.len(), 1);
+        // The bar less nine slots of 2.80 to 3.20 (27 wide in all) and a 6 mm notch, each 12 deep.
+        let want = 136.0 * 28.0 - 12.0 * (27.0 + 6.0);
+        assert!((enclosed_area(&d.cut, 0.01) - want).abs() < 1e-6, "{}", enclosed_area(&d.cut, 0.01));
+        let tabs = fit_tabs(6.0);
+        // A spine 100 × 14 and seven tabs of 6 down to 5.7, 10 tall.
+        let want = 100.0 * 14.0 + 10.0 * (7.0 * 6.0 - 0.05 * 21.0);
+        assert!((enclosed_area(&tabs.cut, 0.01) - want).abs() < 1e-6, "{}", enclosed_area(&tabs.cut, 0.01));
+        assert_eq!(mark(0.05), ".05");
+        assert_eq!(mark(2.95), "2.95");
+        assert_eq!(mark(3.0), "3");
+        assert_eq!(mark(-0.1), "-.1");
+    }
+
+    #[test]
+    fn the_joint_pairs_fingers_fill_each_others_notches_less_the_play() {
+        for play in [0.0, 0.1] {
+            let [a, b] = joint_pair(3.0, 6.0, play, 0.1);
+            let (aa, ab) = (enclosed_area(&a.cut, 0.01), enclosed_area(&b.cut, 0.01));
+            // 5 segments of 8: A has three fingers up, B two down; each loses its notches' play.
+            assert!((aa - (1200.0 + 3.0 * 24.0 - 2.0 * 3.0 * play)).abs() < 1e-6, "{aa}");
+            assert!((ab - (1200.0 + 2.0 * 24.0 - (3.0 * play - play) * 3.0)).abs() < 1e-6, "{ab}");
+        }
+    }
+
+    #[test]
+    fn the_engraving_grid_gives_each_square_its_settings() {
+        let d = engrave_grid(60.0);
+        assert_eq!(d.cells.len(), 25);
+        let speeds: Vec<f64> = d.cells.iter().take(5).map(|(_, s)| s.speed).collect();
+        assert_eq!(speeds, [30.0, 45.0, 60.0, 90.0, 120.0]);
+        assert!(d.cells.iter().all(|(c, s)| c.len() == 1 && s.power >= 20.0 && s.passes == 1));
+        // Every square inside the plate and clear of the others.
+        for (c, _) in &d.cells {
+            let pts: Vec<P> = c.iter().flat_map(|p| p.sample(0.1)).collect();
+            assert!(pts.iter().all(|p| p[0] > 0.0 && p[0] < 68.0 && p[1] > 0.0 && p[1] < 65.0));
+        }
+    }
+}
