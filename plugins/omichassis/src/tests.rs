@@ -406,6 +406,30 @@ fn arms_refuse_what_cannot_be_printed() {
 }
 
 #[test]
+fn an_arm_s_pin_from_the_scale_is_one_its_parts_take() {
+    // A printed pin 2.5 mm and up, a steel one 2 and up, a screw an M3 or an M4, and on bearings a
+    // flanged bearing's bore: the scale's 2 mm at 1/16 and 3.5 at 1/9 were refused.
+    let cases = [
+        (10, json!({}), 3.0),
+        (8, json!({}), 4.0),
+        (16, json!({}), 2.5),
+        (16, json!({"pin": "steel"}), 2.0),
+        (9, json!({"pin": "screw"}), 3.0),
+        (8, json!({"pin": "screw"}), 4.0),
+        (9, json!({"bushing": "bearing"}), 3.0),
+        (16, json!({"pin": "steel", "bushing": "bearing"}), 3.0),
+    ];
+    for (n, params, d) in cases {
+        let (_, out) = built_at(n, "arm", params.clone());
+        let pin = &out["pivot"]["pin"];
+        let got = if pin["kind"] == "screw" { pin["size"].as_str().unwrap().trim_start_matches('M').parse().unwrap() } else { num(&pin["diameter_mm"]) };
+        assert_eq!(got, d, "1/{n} {params}: {pin}");
+    }
+    // The rear carrier's pin is the arm's.
+    built_at(16, "knuckle", json!({"type": "rear", "pivot": "pin"}));
+}
+
+#[test]
 fn a_thick_arm_s_cup_is_no_deeper_than_its_ball_stud_lets_it_swing() {
     // The plate stands round the cup, so a thick one raises the cup's top past the knuckle's ball
     // stud's flange: refused, under the thickness.

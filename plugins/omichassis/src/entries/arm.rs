@@ -79,7 +79,7 @@ pub fn entry() -> Entry {
     }
     f.extend([
         choice("pin", "Hinge pin", "printed", &PINS).help("What the arm swings on: a printed pin, a bought steel pin or a screw").link(readme::PIVOTS).section("Pivot"),
-        num("pin_diameter", "Pin Ø (mm, 0 = from the scale)", 0.0, 0.0, 8.0).help("The hinge pin's diameter, in mm. 0: 3 at 1/10, 4 at 1/8 (Arrma's 4 mm pins). A screw pin is M3 or M4").link(readme::PIVOTS),
+        num("pin_diameter", "Pin Ø (mm, 0 = from the scale)", 0.0, 0.0, 8.0).help("The hinge pin's diameter, in mm. 0: 3 at 1/10, 4 at 1/8 (Arrma's 4 mm pins), a printed pin 2.5 or more; for a screw the M3 or the M4, and on bearings a flanged bearing's bore, whichever is nearest. A screw pin is M3 or M4").link(readme::PIVOTS),
         choice("bushing", "Arm turns in", "printed", &BUSHINGS).help("What the arm's bore turns on the pin with: the printed bore itself, or bought flanged bearings").link(readme::PIVOTS),
         num("yaw", "Pin yaw (°)", 0.0, -15.0, 15.0).help("The hinge pin turned in plan view, degrees: the arm's sweep, which sets toe as RC pin inserts do. The mount stays square to the grid").when(a_arm()),
         num("pitch", "Pin pitch (°)", 0.0, -15.0, 15.0).help("The hinge pin tilted along the car, degrees, its front up: anti-squat at the rear, kick-up at the front, as RC inserts set them").when(a_arm()),
@@ -126,7 +126,27 @@ pub struct Pivot {
 /// The pivot the form asks for. `room` is the most a bearing's outside may be.
 pub fn pivot_of(p: &Params, ctx: &Ctx) -> Result<Pivot, Failure> {
     let pr = &ctx.printer;
-    let d = sized(p.num("pin_diameter"), 3.0, 2.0, 0.5, ctx.scale);
+    // From the scale, a pin its parts take: a printed one 2.5 mm and up, a steel one 2 and up, a
+    // screw an M3 or an M4, and on flanged bearings their bore; of those, the nearest the scale's.
+    let d = if p.num("pin_diameter") > 0.0 {
+        p.num("pin_diameter")
+    } else {
+        let (screw, least) = match p.choice("pin") {
+            "screw" => (true, 3.0),
+            "steel" => (false, 2.0),
+            _ => (false, 2.5),
+        };
+        let want = 3.0 * ctx.scale.factor();
+        let bores: Vec<f64> = if p.choice("bushing") == "bearing" {
+            BEARINGS.iter().filter(|b| b.flange_shielded.is_some()).map(|b| b.bore).collect()
+        } else if screw {
+            vec![3.0, 4.0]
+        } else {
+            Vec::new()
+        };
+        let takes = |bore: &f64| *bore >= least - 1e-9 && (!screw || (bore - 3.0).abs() < 1e-9 || (bore - 4.0).abs() < 1e-9);
+        bores.into_iter().filter(takes).min_by(|a, b| (a - want).abs().total_cmp(&(b - want).abs())).unwrap_or_else(|| ctx.scale.size(3.0, least, 0.5))
+    };
     let pin = match p.choice("pin") {
         "steel" => Pin::Steel,
         "screw" => match d {

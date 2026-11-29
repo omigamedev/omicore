@@ -65,6 +65,8 @@ cases = [
      {"yaw": -15, "pitch": 15, "spacing": 40}),
     ("arm-thick", "arm", "A 7.6 mm plate, the thickest whose ball cup, rising with it, lets the knuckle's stud swing 10 degrees", {"thickness": 7.6}),
     ("arm-thick-refused", "arm", "A 12 mm plate is refused: its ball cup's top would stand past the knuckle's ball stud's flange", {"thickness": 12}, None, None, "invalid_input"),
+    ("arm-scale-16", "arm", "From the scale in a 1/16 design: a 44 mm arm on a 2.5 mm printed pin, where the scale's would be 2", {}, "scale-16.sc",
+     {"length_mm": 44.0, "pivot": {"pin": {"kind": "printed", "diameter_mm": 2.5}}}),
     ("arm-refused", "arm", "An arm too short for its two ends is refused", {"length": 12}, None, None, "invalid_input"),
     ("knuckle", "knuckle", "Defaults: a left front knuckle on two ball studs, 10 degrees of caster, a printed stub for a 12 mm hex hub", {}, None, faces("Knuckle left", "Stub axle 5 x 20.2", "Ball stud 6"), None, True),
     ("knuckle-kingpin", "knuckle", "A knuckle on a printed kingpin in its C-hub", {"pivot": "kingpin"}, None, faces("Knuckle left", "C-hub left", "Kingpin 3 x 34.8", "Stub axle 5 x 21", "Ball stud 6"), None),
