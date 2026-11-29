@@ -102,8 +102,9 @@ pub struct HubPlan {
     pub bore: Bore,
     /// The pin: diameter, length, the slot's width and depth, and whether it is printed.
     pub pin: Option<(f64, f64, f64, f64, bool)>,
-    /// The collar's radius and length.
-    pub collar: Option<(f64, f64)>,
+    /// The collar's radius and length over the hex, and how much of that length is the cone it
+    /// stands on, from the hex's flats out to its radius.
+    pub collar: Option<(f64, f64, f64)>,
     pub screw: Option<Screw>,
     /// The adaptor's wheel screw, into the hex's end: its size, the hole as drawn and its depth.
     pub wheel_screw: Option<(Size, f64, f64)>,
@@ -258,6 +259,12 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
                     ((reach + wall).max(corners), least)
                 }
             };
+            // The collar is wider than the hex it stands on, which prints under it: it rises from
+            // the hex's flats on a cone leaning as the slopes do (45°, or the printer's overhang
+            // limit when that is less), and its screw goes across it above the cone.
+            let radius = round(radius);
+            let cone = (radius - af / 2.0) / ctx.lean().tan();
+            let least = least + cone;
             // An adaptor's wheel screw goes into the hex's end, M4 on a 12 mm hex as Pololu's adaptors
             // have it, 2 d deep; the shaft's bore comes down from the collar's top, 1.6 times the
             // shaft deep, and a floor of 1 mm over the screw's cone parts them.
@@ -277,7 +284,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
             };
             let length = if p.num("collar") > 0.0 { p.num("collar") } else { ctx.layers(wanted) };
             if length < least - 1e-9 {
-                return Err(Failure::Input("collar", format!("is {length} mm, too short for an {} screw across it: at least {least:.1}", size.name())));
+                return Err(Failure::Input("collar", format!("is {length} mm, too short for an {} screw across it over the {cone:.2} mm cone it stands on: at least {:.1}", size.name(), (10.0 * least - 1e-9).ceil() / 10.0)));
             }
             if let Some((ws, hole, depth)) = wheel {
                 let bore_depth = thickness + length - (depth + hole / 2.0 + 1.0);
@@ -286,9 +293,10 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
                 }
                 plan.wheel_screw = Some((ws, hole, depth));
             }
-            plan.collar = Some((round(radius), length));
-            // The screw across the collar's middle, or the shaft bore's middle in an adaptor.
-            let bottom = wheel.map_or(thickness, |(_, hole, depth)| (depth + hole / 2.0 + 1.0).max(thickness));
+            plan.collar = Some((radius, length, cone));
+            // The screw across the middle of the collar over its cone, or of the shaft's bore in
+            // an adaptor when that starts higher.
+            let bottom = wheel.map_or(thickness, |(_, hole, depth)| (depth + hole / 2.0 + 1.0).max(thickness)).max(thickness + cone);
             if let Some(s) = plan.screw.as_mut() {
                 s.z = (bottom + thickness + length) / 2.0;
             }
@@ -378,19 +386,26 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         "settings": ctx.describe(),
     });
     let mut hardware: Vec<String> = Vec::new();
-    // The collar, and the screw across it.
-    if let Some((radius, length)) = plan.collar {
+    // The collar, on the cone that carries it out from the hex's flats, and the screw across it.
+    if let Some((radius, length, cone)) = plan.collar {
         run.progress(0.3, "collar");
+        // The cone: the hex's inscribed circle on its top, tapered out to the collar. The bore
+        // through the hex goes on through it, cut after (a taper would narrow it too).
+        let s = run.sketch(&Sketch::of(format!("{name} collar cone profile"), Plane::Across(t), &[Piece::Circle { c: [0.0, 0.0], r: round(af / 2.0) }]))?;
+        run.feature("solid.extrude", json!({"sketch": s, "distance": round(cone), "taper": format!("{} deg", round(ctx.lean().to_degrees())), "operation": "join", "targets": [body], "name": format!("{name} collar cone")}))?;
+        if !through.is_empty() {
+            cut(&mut run, "collar cone bore", Plane::Across(t), &through, cone + 0.5, json!({}))?;
+        }
         let mut pieces = vec![Piece::Circle { c: [0.0, 0.0], r: radius }];
         if plan.style != Style::Adaptor {
             pieces.extend(through.iter().cloned());
         }
-        let s = run.sketch(&Sketch::of(format!("{name} collar profile"), Plane::Across(t), &pieces))?;
-        run.feature("solid.extrude", json!({"sketch": s, "distance": round(length), "operation": "join", "targets": [body], "name": format!("{name} collar")}))?;
-        out["collar_mm"] = json!({"diameter": round(2.0 * radius), "length": length});
+        let s = run.sketch(&Sketch::of(format!("{name} collar profile"), Plane::Across(t + cone), &pieces))?;
+        run.feature("solid.extrude", json!({"sketch": s, "distance": round(length - cone), "operation": "join", "targets": [body], "name": format!("{name} collar")}))?;
+        out["collar_mm"] = json!({"diameter": round(2.0 * radius), "length": length, "cone": round(cone)});
     }
     if let Some(sc) = plan.screw {
-        let (radius, length) = plan.collar.unwrap_or((af, t));
+        let (radius, length, _) = plan.collar.unwrap_or((af, t, 0.0));
         let size = sc.size;
         let d = size.diameter();
         let clear = hardware::compensated(size.clearance(Clearance::Medium), pr.hole_comp) / 2.0;

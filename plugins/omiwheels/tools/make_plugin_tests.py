@@ -67,6 +67,7 @@ cases = [
     ("hub-steel-pin", "hub", "A pinned hex for a bought steel pin", {"style": "pinned", "pin": "steel"}, None, None, None),
     ("hub-clamp", "hub", "A clamping hex: a split collar, its M3 screw threading into the print", {"style": "clamp"}, None, None, None),
     ("hub-clamp-nut", "hub", "A clamping hex whose screw goes into a nut lying in a pocket", {"style": "clamp", "nut": "nut"}, None, None, None),
+    ("hub-clamp-layer-0.28", "hub", "A clamping hex on 0.28 mm layers: its collar stands on a cone from the hex's flats leaning 36.9 degrees, the overhang limit", {"style": "clamp"}, "layer-0.28.sc", None, None, True),
     ("hub-setscrew", "hub", "A set-screw hex on a 5 mm D shaft, the screw's nut in a slot", {"style": "setscrew", "bore_shape": "d", "nut": "nut"}, None, None, None),
     ("hub-adaptor", "hub", "A wheel adaptor for a 6 mm D motor shaft, the wheel held by an M4 screw in its end", {"style": "adaptor", "bore_shape": "d"}, None, None, None),
     ("hub-free", "hub", "A free-turning hex on two MR85 bearings", {"style": "free", "bearing": "ball", "thickness": 7}, None, None, None),

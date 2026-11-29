@@ -205,7 +205,9 @@ refuses.
 
 A hub is a wheel hex that goes into a rim's pocket. It prints **flat on the hex's end**, axis
 vertical: its bed edges chamfered, holes across it drawn as teardrops, nuts lying with a flat on
-top, and a bearing's seat over a smaller hole bridged by a hanging hole.
+top, and a bearing's seat over a smaller hole bridged by a hanging hole. A collar is wider than the
+hex under it, so it stands on a cone from the hex's flats whose side leans 45° (or the printer's
+overhang limit, when that is less), and its screw goes across it above the cone.
 
 | Style | How it holds | Bought parts, as options |
 |---|---|---|
@@ -222,7 +224,7 @@ top, and a bearing's seat over a smaller hole bridged by a hanging hole.
 | Bore, its shape and flat | the hex's axle, 5 on a 12 mm; an adaptor's 6 at 1/10 | Round, D, double D, hexagon, square or keyway, with the printer's snug fit (sliding on a free hex) |
 | Pin Ø, length | the hex's, 2 × 10 | |
 | Screw | from the hex: M2 on 7 mm, M3 on 12 and 14, M4 on 17, M5 on 24 | |
-| Collar length | as short as the screw allows | An adaptor's grips its shaft 1.6 times the shaft's diameter |
+| Collar length | as short as the screw allows above the collar's cone | Over the hex, the cone included. An adaptor's grips its shaft 1.6 times the shaft's diameter |
 
 A rim and a hub with their defaults fit each other: both take the bought hex for the design's
 scale, and the rim's pocket has the snug fit.

@@ -423,6 +423,69 @@ fn hubs_of_every_style() {
     assert!((num(&out["bore"]["drawn_mm"]) - (5.0 + 0.35 + 0.2)).abs() < 1e-9, "a sliding fit");
 }
 
+/// A collar is wider than the hex under it, which prints first: it stands on a cone from the hex's
+/// flats, its side leaning as the slopes do, so nothing of it overhangs flat; its screw, its nut
+/// and their holes go across it above the cone; the bore runs on through the cone.
+#[test]
+fn a_collar_stands_on_a_cone_from_its_hex() {
+    use omicore::outline::Piece;
+    for (layer, lean) in [(None, 45.0), (Some("0.28 mm"), 0.75f64.atan().to_degrees())] {
+        for params in [json!({"style": "clamp"}), json!({"style": "clamp", "nut": "nut"}), json!({"style": "setscrew"}), json!({"style": "setscrew", "nut": "nut", "bore_shape": "d"}), json!({"style": "adaptor"}), json!({"style": "clamp", "hex": "17"}), json!({"style": "adaptor", "hex": "24"})] {
+            let mut h = Fake::default();
+            if let Some(layer) = layer {
+                h.set_param("print_layer", layer, "mm");
+            }
+            let out = build(&mut h, "hub", params.clone()).unwrap();
+            let hub = out["body"].as_str().unwrap().to_string();
+            let (af, t) = (num(&out["hex_mm"]), num(&out["thickness_mm"]));
+            let feature = |name: &str| h.timeline.iter().find(|f| f.name == format!("{hub} {name}")).unwrap_or_else(|| panic!("{params}: no {name}"));
+            // On the hex's top, its inscribed circle, tapered out at the lean.
+            let cone = feature("collar cone");
+            assert_eq!((&cone.args["operation"], cone.args["taper"].as_str().unwrap().strip_suffix(" deg").map(|a| a.parse::<f64>().unwrap())), (&json!("join"), Some((lean * 1e6).round() / 1e6)), "{params}");
+            assert_eq!(feature("collar cone profile").args["plane"]["distance"], json!(format!("{t}")));
+            assert_eq!(h.sketch(&format!("{hub} collar cone profile")).unwrap(), vec![Piece::Circle { c: [0.0, 0.0], r: af / 2.0 }]);
+            // It reaches the collar's radius where the collar's cylinder starts.
+            let rise = num(&cone.args["distance"]);
+            let radius = num(&out["collar_mm"]["diameter"]) / 2.0;
+            assert!((af / 2.0 + rise * lean.to_radians().tan() - radius).abs() < 1e-5 && (num(&out["collar_mm"]["cone"]) - rise).abs() < 1e-9, "{params}: {}", out["collar_mm"]);
+            let from: f64 = feature("collar profile").args["plane"]["distance"].as_str().unwrap().parse().unwrap();
+            assert!((from - t - rise).abs() < 1e-6, "{params}");
+            assert!((num(&feature("collar").args["distance"]) + rise - num(&out["collar_mm"]["length"])).abs() < 1e-6);
+            // The screw, its head, its thread and its nut lie across the cylinder, above the cone.
+            let top = t + num(&out["collar_mm"]["length"]);
+            let mut crossing = 0;
+            for name in ["screw hole", "screw head", "screw thread", "screw clearance", "nut pocket", "set screw hole", "set screw thread"] {
+                if let Some(drawn) = h.sketch(&format!("{hub} {name} profile")) {
+                    let heights: Vec<f64> = drawn.iter().flat_map(|p| p.sample(0.01)).map(|p| p[1]).collect();
+                    let (lo, hi) = (heights.iter().copied().fold(f64::MAX, f64::min), heights.iter().copied().fold(f64::MIN, f64::max));
+                    assert!(lo >= t + rise - 1e-6 && hi <= top + 1e-6, "{params}: the {name} runs from {lo:.2} to {hi:.2}, and the cone rises to {:.2}", t + rise);
+                    crossing += 1;
+                }
+            }
+            assert!(crossing >= 1, "{params}");
+            if let Some(slot) = h.timeline.iter().find(|f| f.name == format!("{hub} nut slot profile")) {
+                let bottom: f64 = slot.args["plane"]["distance"].as_str().unwrap().parse().unwrap();
+                assert!(bottom >= t + rise - 1e-6, "{params}: the nut's slot starts at {bottom}");
+            }
+            // The bore goes on through the cone, but in an adaptor, bored from its ends.
+            let bore = h.timeline.iter().find(|f| f.name == format!("{hub} collar cone bore"));
+            assert_eq!(bore.is_some(), params["style"] != json!("adaptor"), "{params}");
+            if let Some(bore) = bore {
+                assert_eq!((&bore.args["operation"], feature("collar cone bore profile").args["plane"]["distance"].clone()), (&json!("cut"), json!(format!("{t}"))));
+                assert!(num(&bore.args["distance"]) > rise);
+                assert_eq!(h.sketch(&format!("{hub} collar cone bore profile")), h.sketch(&format!("{hub} collar profile")).map(|collar| collar[1..].to_vec()), "{params}: the bore as the collar has it");
+            }
+        }
+    }
+    // A collar typed too short to hold its screw over the cone is refused by its length.
+    let mut h = Fake::default();
+    match build(&mut h, "hub", json!({"style": "clamp", "collar": 9})) {
+        Err(Failure::Input("collar", why)) => assert!(why.contains("cone"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(nothing_built(&h));
+}
+
 /// Every part's print face is marked well inside the flat face it prints on, as the fake recorded
 /// what the part drew: clear of its bed chamfers, its holes' mouths and its windows, whatever the
 /// printer's elephant's foot (its chamfers are twice it, 0.3 to 0.6 mm).
