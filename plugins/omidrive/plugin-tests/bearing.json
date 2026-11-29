@@ -15,12 +15,12 @@
     "model": {
       "body_count": 11,
       "total": {
-        "volume_mm3": 1607.301
+        "volume_mm3": 1594.686
       },
       "bodies": [
         {
           "name": "Roller bearing 6x22x7",
-          "volume_mm3": 842.3825,
+          "volume_mm3": 837.7916,
           "bbox": {
             "min": [
               -11.0,
@@ -36,7 +36,7 @@
         },
         {
           "name": "Roller bearing inner race 6x22x7",
-          "volume_mm3": 347.5146,
+          "volume_mm3": 344.9804,
           "bbox": {
             "min": [
               -5.175,
@@ -52,7 +52,7 @@
         },
         {
           "name": "Roller 6x22x7",
-          "volume_mm3": 46.37817,
+          "volume_mm3": 45.76821,
           "bbox": {
             "min": [
               4.9407,
@@ -68,7 +68,7 @@
         },
         {
           "name": "Roller 6x22x7 (Roller 6x22x7:2)",
-          "volume_mm3": 46.37817,
+          "volume_mm3": 45.76821,
           "bbox": {
             "min": [
               3.2825,
@@ -84,7 +84,7 @@
         },
         {
           "name": "Roller 6x22x7 (Roller 6x22x7:3)",
-          "volume_mm3": 46.37817,
+          "volume_mm3": 45.76821,
           "bbox": {
             "min": [
               -0.9161,
@@ -100,7 +100,7 @@
         },
         {
           "name": "Roller 6x22x7 (Roller 6x22x7:4)",
-          "volume_mm3": 46.37817,
+          "volume_mm3": 45.76821,
           "bbox": {
             "min": [
               -5.6906,
@@ -116,7 +116,7 @@
         },
         {
           "name": "Roller 6x22x7 (Roller 6x22x7:5)",
-          "volume_mm3": 46.37817,
+          "volume_mm3": 45.76821,
           "bbox": {
             "min": [
               -8.8069,
@@ -132,7 +132,7 @@
         },
         {
           "name": "Roller 6x22x7 (Roller 6x22x7:6)",
-          "volume_mm3": 46.37817,
+          "volume_mm3": 45.76821,
           "bbox": {
             "min": [
               -8.8069,
@@ -148,7 +148,7 @@
         },
         {
           "name": "Roller 6x22x7 (Roller 6x22x7:7)",
-          "volume_mm3": 46.37817,
+          "volume_mm3": 45.76821,
           "bbox": {
             "min": [
               -5.6906,
@@ -164,7 +164,7 @@
         },
         {
           "name": "Roller 6x22x7 (Roller 6x22x7:8)",
-          "volume_mm3": 46.37817,
+          "volume_mm3": 45.76821,
           "bbox": {
             "min": [
               -0.9161,
@@ -180,7 +180,7 @@
         },
         {
           "name": "Roller 6x22x7 (Roller 6x22x7:9)",
-          "volume_mm3": 46.37817,
+          "volume_mm3": 45.76821,
           "bbox": {
             "min": [
               3.2825,
