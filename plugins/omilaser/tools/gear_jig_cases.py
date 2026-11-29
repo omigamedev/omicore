@@ -72,6 +72,7 @@ CASES = [
     ("gear-plate-ring", "gear-plate", "An internal ring of 60 teeth in two layers, three pins in its rim", {"kind": "ring", "teeth": 60, "layers": 2, "pins": 3}, None, faces(*layers("Ring z60 m2", 2)), None),
     ("gear-plate-rack", "gear-plate", "A stepped helical rack of 20 teeth in three layers, its teeth moved along the bar a step a layer", {"kind": "rack", "teeth": 20, "layers": 3, "style": "helical", "helix": 10}, None, faces(*layers("Rack z20 m2", 3)), None),
     ("gear-plate-hex-press", "gear-plate", "One layer of 30 teeth of module 1.5 on a 6 mm hex shaft, its bore and four 2 mm pins pressed in", {"teeth": 30, "module": 1.5, "layers": 1, "bore": 6, "bore_shape": "hex", "bore_fit": "press", "pins": 4, "pin_d": 2, "pin_fit": "press"}, None, faces("Gear z30 m1.5"), None),
+    ("gear-plate-solid", "gear-plate", "One layer of 16 teeth with no bore and no pins: a part without holes, its number scored once it is sheet metal", {"teeth": 16, "layers": 1, "bore": 0, "pins": 0}, None, faces("Gear z16 m2"), None),
     ("gear-plate-kerf-in-layer", "gear-plate", "A profile that leaves the kerf to LightBurn's layer: the teeth and holes drawn as they come out", {}, "kerf-in-layer.sc", faces(*layers(GEAR, 3)), None),
     ("gear-plate-refused-bore", "gear-plate", "A bore too big for the gear is refused before anything is built", {"bore": 40}, None, None, "invalid_input"),
     ("gear-plate-refused-pins", "gear-plate", "Pins with no room between the bore and the teeth are refused", {"teeth": 8, "pin_d": 5}, None, None, "invalid_input"),
