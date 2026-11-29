@@ -33,7 +33,7 @@ pub mod sketches;
 use omicore::manifest;
 
 /// The host commands the plugin may call: the manifest's `runtime.commands`.
-pub const COMMANDS: [&str; 26] = [
+pub const COMMANDS: [&str; 27] = [
     "body.print_face",
     "browser.visibility",
     "component.activate",
@@ -57,6 +57,7 @@ pub const COMMANDS: [&str; 26] = [
     "sketch.finish",
     "sketch.inspect",
     "sketch.project",
+    "solid.combine",
     "solid.extrude",
     "timeline.add",
     "timeline.delete",

@@ -298,6 +298,30 @@ pub struct Built {
     pub cut: Outline,
 }
 
+/// Cuts the strokes of sketch `s` from the bodies `targets`, `width` wide and `depth` deep (down
+/// from the sketch with `down`): the strokes extruded thin into a body of their own, which
+/// `solid.combine` then cuts away from each target. Not a thin extrude *cut*: once the design holds
+/// a sheet, SolidCraft 0.51.2 reads every extrude cut's profiles for the sheets it might cut, and
+/// open strokes have none, so the cut is refused ("has no closed profiles"): every part after a
+/// design's first sheet, a stack's second layer among them. Returns the bodies the cuts made: the
+/// pieces cut lines leave.
+fn thin_cut(run: &mut Run, s: Value, width: f64, depth: f64, down: bool, targets: &[String], label: &str) -> Result<Vec<String>, Failure> {
+    let mut args = json!({"sketch": s, "thin": true, "thickness": um(width), "side": "center", "distance": um(depth), "operation": "new", "name": label, "body_name": format!("{label} tool")});
+    if down {
+        args["direction"] = json!("negative");
+    }
+    let tool = run.beside("solid.extrude", args)?;
+    let mut made = Vec::new();
+    for (k, target) in targets.iter().enumerate() {
+        // The last cut uses the tool up.
+        let keep = k + 1 < targets.len();
+        let label = if targets.len() == 1 { format!("{label} cut") } else { format!("{label} cut {}", k + 1) };
+        let reply = run.modify("solid.combine", json!({"target": target, "tools": [tool], "operation": "cut", "keep_tools": keep, "name": label}))?;
+        made.extend(reply.get("created_bodies").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+    }
+    Ok(made)
+}
+
 /// Builds a laser part from `d` in the run's open part, named `name` (the part's name): its role
 /// sketches, the body extruded from the cut, the cut lines through it, the engraving and the score
 /// lines cut into its top, and then, unless the run previews, the body made sheet metal with the
@@ -314,26 +338,20 @@ pub fn build(run: &mut Run, name: &str, d: &Drawing, sheet: &Sheet, field: &'sta
     let line_width = sheet.kerf.max(0.05);
     if !d.lines.is_empty() {
         let s = run.sketch(&Sketch::of(role_name(name, Role::Lines, &Qualifier::default()), Plane::Across(0.0), &d.lines))?;
-        let reply = run.modify(
-            "solid.extrude",
-            json!({"sketch": s, "thin": true, "thickness": um(line_width), "side": "center", "distance": um(t), "operation": "cut", "targets": [body], "name": format!("{name} cut lines")}),
-        )?;
-        for b in reply.get("created_bodies").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-            if !bodies.iter().any(|x| x == b) {
-                bodies.push(b.to_owned());
+        for b in thin_cut(run, s, line_width, t, false, std::slice::from_ref(&body), &format!("{name} cut lines"))? {
+            if !bodies.iter().any(|x| *x == b) {
+                bodies.push(b);
             }
         }
     }
     let top = Plane::Across(t);
     let cut_into = |run: &mut Run, sketch: Sketch, label: String, thin: bool| -> Result<(), Failure> {
         let s = run.sketch(&sketch)?;
-        let mut args = json!({"sketch": s, "distance": um(if thin { SCORE_DEPTH.min(t / 4.0) } else { ENGRAVE_DEPTH.min(t / 3.0) }), "direction": "negative", "operation": "cut", "targets": bodies, "name": label});
         if thin {
-            args["thin"] = json!(true);
-            args["thickness"] = json!(um(sheet.kerf.max(SCORE_WIDTH)));
-            args["side"] = json!("center");
+            thin_cut(run, s, sheet.kerf.max(SCORE_WIDTH), SCORE_DEPTH.min(t / 4.0), true, &bodies, &label)?;
+            return Ok(());
         }
-        run.modify("solid.extrude", args)?;
+        run.modify("solid.extrude", json!({"sketch": s, "distance": um(ENGRAVE_DEPTH.min(t / 3.0)), "direction": "negative", "operation": "cut", "targets": bodies, "name": label}))?;
         Ok(())
     };
     if !d.engrave.is_empty() {

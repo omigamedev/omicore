@@ -1259,8 +1259,17 @@ impl<P: Plugin> Host for Fake<P> {
                     Some(wanted) if args["operation"] == json!("new") => Some(if self.timeline.iter().any(|f| f.body.as_deref() == Some(wanted)) { format!("Body{id}") } else { wanted.to_owned() }),
                     _ => None,
                 };
+                // A combine uses up its tools, unless it keeps them: their bodies are gone.
+                let mut removed = Vec::new();
+                if c == "solid.combine" && args["keep_tools"] != json!(true) {
+                    for tool in args["tools"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                        let Some(f) = self.timeline.iter_mut().find(|f| f.body.as_deref() == Some(tool)) else { return fail(format!("unknown body `{tool}`")) };
+                        f.body = None;
+                        removed.push(tool.to_owned());
+                    }
+                }
                 self.insert(Feat { id, name: name.unwrap_or_else(|| format!("Feature{id}")), component: self.active, kind: c.to_owned(), body: body.clone(), args: args.clone(), error: None });
-                json!({"feature": id, "created_bodies": body.into_iter().collect::<Vec<_>>()})
+                json!({"feature": id, "created_bodies": body.into_iter().collect::<Vec<_>>(), "removed_bodies": removed})
             }
             "timeline.redefine" => {
                 let shown = self.marker.unwrap_or(self.timeline.len());
