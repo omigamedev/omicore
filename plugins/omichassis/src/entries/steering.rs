@@ -13,14 +13,14 @@
 use super::balljoint::{self, build_ball, build_link, Ball};
 use super::knuckle::{self, Knuckle};
 use super::{declare, deg, extrude, joints_field, mm, note, readme, reference_field, slab, Ctx, Hand, Op};
-use crate::ackermann::{self, Drive, Linkage};
-use crate::geometry::{add, cross, round, scale, sub, unit, V3};
+use crate::ackermann::{self, Drive, Lean, Linkage};
+use crate::geometry::{add, cross, milli, round, scale, sub, unit, Axis, V3};
 use crate::grid::Grid;
 use crate::hardware::Size;
 use crate::model::{Place, Run};
 use crate::outline::{polygon, Piece, P};
 use crate::parts::{circle, hull, pilot};
-use crate::schema::{choice, flag, num, opt, Entry, Opt, Params, When};
+use crate::schema::{choice, flag, num, opt, Entry, Opt, Params, Ty, When};
 use crate::servo::{self, Servo, Spline};
 use crate::sketch::Plane;
 use crate::{Failure, Host};
@@ -78,7 +78,12 @@ pub fn entry() -> Entry {
     f.push(flag("knuckles", "Build the knuckles too", true).help("Makes the two front knuckles (ball-joint uprights) with the solved steering arms, so the linkage steers them. Clear it to make the linkage alone for knuckles of your own").link(readme::KNUCKLES).section("Knuckles"));
     for key in ["caster", "kpi", "axle", "hex", "wheel"] {
         let field = k.field(key).expect("the knuckle's field").clone();
-        f.push(balljoint::with_when(field, When::NotOff("knuckles")));
+        // The wheel sets where the linkage is with the knuckles or without them.
+        f.push(if key == "wheel" {
+            always(field).help("The tire's outside diameter, in mm: the knuckles' scrub radius and trail are measured at the ground, and without knuckles it sets the linkage's height, the balls 8 mm over the hub. 0: 85 at 1/10")
+        } else {
+            balljoint::with_when(field, When::NotOff("knuckles"))
+        });
     }
     f.push(crate::grid::grid_field().link(readme::STEERING).section("Mounting"));
     f.push(reference_field("Adds the servo, and any bought balls and rods, as bodies of their own: references, not printed").section("Options"));
@@ -178,6 +183,9 @@ pub struct Plan {
     pub grid: Option<Grid>,
 }
 
+/// The wall round a ball seat's pilot, on the saver's and the bellcranks' arms.
+const SEAT_WALL: f64 = 1.6;
+
 /// The inner balls' half spacing: three and a half arms in from the kingpins, so the tie rods are
 /// about three arms long.
 fn half_of(kingpins: f64, arm: f64) -> f64 {
@@ -197,7 +205,12 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         return Err(Failure::Input("kingpins", format!("is {} mm: with {} mm arms the linkage needs {} mm or more between the kingpins", mm(kingpins), mm(arm), mm(9.0 * arm + 12.0))));
     }
     let drive = if rack { Drive::Rack { half } } else { Drive::Bellcranks { half, arm } };
-    let start = Linkage { kingpins, wheelbase, arm, beta: 20.0, behind, drive };
+    let ball = balljoint::ball_of(p, ctx)?;
+    // The knuckles' arms' balls stand up their knuckles, which caster and KPI lean with their
+    // steering axes: the linkage is solved for the balls where they are. Knuckles of your own are
+    // taken as upright.
+    let lean = if p.flag("knuckles") { Lean::of(Axis { caster: p.num("caster"), kpi: p.num("kpi") }, knuckle::ARM_HEIGHT / 2.0 + ball.rise()) } else { Lean::UPRIGHT };
+    let start = Linkage { kingpins, wheelbase, arm, beta: 20.0, behind, drive, lean };
     let linkage = start
         .solved(target, lock)
         .ok_or_else(|| Failure::Input("lock", format!("is {}°, and no steering arm angle reaches it with {} mm arms: a smaller lock, or a lower Ackermann", deg(lock), mm(arm))))?;
@@ -212,7 +225,13 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     if servo_turn > 60.0 {
         return Err(Failure::Input("arm", format!("needs the servo to turn {}° each way to reach the lock, and servos turn about 45°: shorter steering arms, or a smaller lock", deg(servo_turn))));
     }
-    let ball = balljoint::ball_of(p, ctx)?;
+    // The saver is the right bellcrank: its arms' ball seats stand past its spokes, on its arms,
+    // their pilots walled, so the spokes bend between the servo and the linkage.
+    let least = saver.inner + pilot(ball.thread(), ctx.printer.hole_comp) / 2.0 + SEAT_WALL;
+    if !rack && arm < least - 1e-9 {
+        let what = if saver.horn.is_some() { "screwed to a bought horn" } else { "on its spline" };
+        return Err(Failure::Input("arm", format!("puts the bellcranks' balls {} mm from the servo saver's axis, inside its spokes: the saver {what} takes them {} mm out or more: longer steering arms, or the rack", mm(arm), mm(least))));
+    }
     let knuckle = if p.flag("knuckles") { Some(knuckle_of(p, ctx, &linkage, lock, false)?) } else { None };
     Ok(Plan { rack, kingpins, wheelbase, target, lock, arm, behind, linkage, range, throw, servo, saver, ball, knuckle, grid: Grid::of(p.choice("grid"), ctx.scale) })
 }
@@ -244,11 +263,20 @@ pub fn pinion_of(s: &Saver) -> (f64, f64) {
 pub(super) fn link_plan(p: &Params, ctx: &Ctx, length: f64, label: &str) -> Result<balljoint::Plan, Failure> {
     let values = json!({"kind": "link", "ball": p.choice("ball"), "diameter": p.num("diameter"), "bought_ball": p.choice("bought_ball"), "cup": "snap", "seat": "snug", "length": round(length), "rod": p.choice("rod")});
     let e = balljoint::entry();
-    let q = Params::check(&e, &values)?;
-    let mut plan = balljoint::plan(&q, ctx).map_err(|f| match f {
-        Failure::Input(_, why) => Failure::Input("kingpins", format!("leaves the {label} {} mm long, and it {why}", mm(length))),
+    // The kingpins' distance and the arms set the links' lengths: a link the ball joint would refuse
+    // is refused under the kingpins, the steering form's own field.
+    let what = label.to_lowercase();
+    if let Some(Ty::Num { max, .. }) = e.field("length").map(|f| &f.ty) {
+        if length > *max {
+            return Err(Failure::Input("kingpins", format!("leaves the {what} {} mm long, longer than the {} mm a link can be: closer kingpins, or longer steering arms", mm(length), mm(*max))));
+        }
+    }
+    let to_kingpins = |f: Failure| match f {
+        Failure::Input(_, why) => Failure::Input("kingpins", format!("leaves the {what} {} mm long, and it {why}", mm(length))),
         other => other,
-    })?;
+    };
+    let q = Params::check(&e, &values).map_err(to_kingpins)?;
+    let mut plan = balljoint::plan(&q, ctx).map_err(to_kingpins)?;
     plan.label = label.to_string();
     Ok(plan)
 }
@@ -414,7 +442,10 @@ pub fn describe(out: &mut Value, plan: &Plan) {
         "worst_error_deg": (worst * 100.0).round() / 100.0,
         "turning_radius_mm": lock.map(|pt| round(ackermann::turning_radius(pt.inner.to_radians(), plan.kingpins, plan.wheelbase).round())),
     });
-    out["steering_arm"] = json!({"length_mm": round(plan.arm), "angle_deg": (l.beta * 100.0).round() / 100.0, "tie_rod": if plan.behind { "behind the axle" } else { "in front" }});
+    // The arm as drawn, and its ball where the knuckle puts it, from the point of the steering axis
+    // it turns about: what the table is solved for.
+    let (ball_arm, ball_angle) = l.ball_arm();
+    out["steering_arm"] = json!({"length_mm": round(plan.arm), "angle_deg": (l.beta * 100.0).round() / 100.0, "tie_rod": if plan.behind { "behind the axle" } else { "in front" }, "ball": {"length_mm": milli(ball_arm), "angle_deg": (ball_angle * 100.0).round() / 100.0}});
 }
 
 /// The bellcrank linkage, built: the servo and its saver (the right bellcrank), the left bellcrank
@@ -468,6 +499,18 @@ fn build_bellcranks(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> 
     let tie = (crate::geometry::norm(sub(arm_l, out_l)) + crate::geometry::norm(sub(arm_r, out_r))) / 2.0;
     let tie_plan = link_plan(p, ctx, tie, "Tie rod")?;
     let drag_plan = link_plan(p, ctx, 2.0 * half, "Drag link")?;
+    // The tie rods' cups take the arms' studs as caster and KPI tilt them, every way to the lock.
+    let tilt = match &knuckles {
+        Some(k) => {
+            let output = |input: f64, right: bool| {
+                let (pivot, ball) = if right { (pr_, out_r) } else { (pl, out_l) };
+                let pivot = [pivot[0], pivot[1], z_ball];
+                add(pivot, crate::geometry::rotate(sub(ball, pivot), [0.0, 0.0, 1.0], input))
+            };
+            Some(check_tilt(p, ctx, plan, k, &tie_plan, &output)?)
+        }
+        None => None,
+    };
     // The stems.
     let saver_name = saver_stem(&plan.saver, false);
     let mut stems = vec![saver_name.clone(), "Bellcrank".to_string(), "Bellcrank post".to_string(), servo_stem(&plan.servo), balljoint::stud_stem(&ball)];
@@ -614,6 +657,9 @@ fn build_bellcranks(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> 
         "tie_rods_mm": round(tie),
         "balls_height_mm": round(z_ball),
     });
+    if let Some((tilt, swing)) = tilt {
+        out["linkage"]["tie_rod_cups_deg"] = json!({"tilt_to_lock": deg(tilt), "swing": deg(swing)});
+    }
     out["servo"] = json!({"servo": plan.servo.name, "turn_each_way_deg": deg(plan.throw), "saver": saver_description(&plan.saver)});
     if let Some((kl, _)) = &knuckles {
         let mut k = json!({});
@@ -639,7 +685,7 @@ fn build_bellcranks(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> 
     if joints {
         out["motion_note"] = json!(format!("drive the saver's joint ({}) to steer: the bellcranks, the drag link and the tie rods follow in closed loops, and both knuckles turn", out["joints"].as_array().and_then(|j| j.iter().find(|n| n.as_str().is_some_and(|s| s.starts_with("Servo saver")))).and_then(Value::as_str).unwrap_or("the saver's axis")));
     }
-    let mut notes = vec!["the linkage is solved in plan view: caster tilts the arms' paths a little, which the joints show when the saver is driven".to_string()];
+    let mut notes = vec![solved_note(plan)];
     if plan.knuckle.is_none() {
         notes.push(format!("give your knuckles {} mm steering arms at {}°, their balls at the tie rods' ends", mm(plan.arm), (l.beta * 10.0).round() / 10.0));
     }
@@ -648,6 +694,15 @@ fn build_bellcranks(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> 
     }
     note(&mut out, "notes", &notes);
     Ok(out)
+}
+
+/// What the reply says the Ackermann table is solved for.
+pub(super) fn solved_note(plan: &Plan) -> String {
+    if plan.knuckle.is_some() {
+        "the Ackermann table is the knuckles turning about their steering axes, leaned by the caster and KPI, their arms' balls where the knuckles put them".into()
+    } else {
+        "the Ackermann table is for steering axes standing upright: your knuckles' caster and KPI, and their balls' height, move it a little".into()
+    }
 }
 
 /// The saver's numbers for the reply.
@@ -661,6 +716,47 @@ pub fn saver_description(s: &Saver) -> Value {
         v["horn_screws_at_mm"] = json!(round(r));
     }
     v
+}
+
+/// How far the tie rods' cups must let their balls swing over a left turn to the lock, degrees,
+/// the cups square to the rods as the links are built: at the knuckles, against the steering
+/// arms' studs, which stand up the knuckles' Y, tilted by the KPI and turned with the knuckles
+/// about their steering axes, which caster leans; at the drive, against its upright studs as the
+/// rods tilt. Each knuckle turns as the range has it, and `inner(input, right)` is where the drive
+/// puts a tie rod's inner ball. A right turn is the left one mirrored.
+pub(super) fn tie_rod_tilt(plan: &Plan, knuckles: &(Knuckle, Knuckle), rise: f64, inner: &dyn Fn(f64, bool) -> V3) -> f64 {
+    let up = [0.0, 0.0, 1.0];
+    let angle = |a: V3, b: V3| crate::geometry::dot(a, b).clamp(-1.0, 1.0).acos().to_degrees();
+    let rest = ackermann::Point { input: 0.0, inner: 0.0, outer: 0.0, ideal: 0.0, percent: 0.0, error: 0.0 };
+    let mut most: f64 = 0.0;
+    for pt in std::iter::once(&rest).chain(&plan.range) {
+        for (k, y, turn, right) in [(&knuckles.0, plan.kingpins / 2.0, pt.inner, false), (&knuckles.1, -plan.kingpins / 2.0, pt.outer, true)] {
+            let place = k.to_car().then(&Place::shift([0.0, y, 0.0]));
+            let (axis, q) = (k.car_dir(k.k()), place.point(k.hand().point(k.q())));
+            let seat = k.arm_seat().expect("a front knuckle's arm");
+            let (ball, stud) = (place.point(k.hand().point(add(seat, [0.0, rise, 0.0]))), place.direction(k.hand().point([0.0, 1.0, 0.0])));
+            let t = turn.to_radians();
+            let ball = add(q, crate::geometry::rotate(sub(ball, q), axis, t));
+            let stud = crate::geometry::rotate(stud, axis, t);
+            let rod = unit(sub(ball, inner(pt.input, right)));
+            let square = unit(sub(up, scale(rod, crate::geometry::dot(up, rod))));
+            most = most.max(angle(stud, square)).max(angle(up, square));
+        }
+    }
+    most
+}
+
+/// The tie rods' cups must let their balls swing as far as the knuckles tilt the arms' studs
+/// against them ([`tie_rod_tilt`]): that tilt and the cups' swing, or a refusal naming the KPI (or
+/// the caster, without KPI).
+pub(super) fn check_tilt(p: &Params, ctx: &Ctx, plan: &Plan, knuckles: &(Knuckle, Knuckle), tie: &balljoint::Plan, inner: &dyn Fn(f64, bool) -> V3) -> Result<(f64, f64), Failure> {
+    let tilt = tie_rod_tilt(plan, knuckles, tie.ball.rise(), inner);
+    let swing = balljoint::swing(&tie.cup.expect("a link's cups"), &tie.ball, ctx);
+    if tilt > swing {
+        let field = if p.num("kpi") > 0.0 { "kpi" } else { "caster" };
+        return Err(Failure::Input(field, format!("tilts the steering arms' ball studs {:.1}° against their tie rods' cups by full lock, past the {:.1}° the cups let them swing: less KPI or caster, or a smaller lock", tilt, swing)));
+    }
+    Ok((tilt, swing))
 }
 
 /// The point a rack's or a bellcrank's ball stud stands at, its ball's centre `rise` above.

@@ -20,7 +20,7 @@ use crate::geometry::{add, cross, round, scale, sub, unit, Axis, Corner, V3};
 use crate::hardware::{Bearing, Size, BEARINGS};
 use crate::kit::{teardrop, Tip};
 use crate::model::{Place, Run};
-use crate::outline::{moved, polygon, Move};
+use crate::outline::{moved, polygon, Move, Piece};
 use crate::parts::{arch, circle, hull, pilot, PIN_FLAT};
 use crate::schema::{choice, num, opt, Entry, Field, Opt, Params, When};
 use crate::sketch::Plane;
@@ -168,6 +168,9 @@ fn axle_room(k: &Knuckle) -> f64 {
 
 /// The steering arm's ball seat's boss: the seat's wall round its pilot.
 const ARM_BOSS: f64 = 4.0;
+/// The steering arm's height along the knuckle's Y: its ball's seat is on its top, half of it up
+/// from the arm's middle.
+pub const ARM_HEIGHT: f64 = 8.0;
 /// The gap the C-hub leaves round the knuckle, and its spine's and jaws' thickness.
 const C_HUB_SPINE: f64 = 4.0;
 const C_HUB_JAW: f64 = 3.6;
@@ -348,16 +351,21 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Knuckle, Failure> {
         kingpin_z: 0.0,
         ends: 0.0,
         radius: 0.0,
-        arm_height: 8.0,
+        arm_height: ARM_HEIGHT,
     };
     let (thickness, kingpin_z) = depth_of(&k, ctx, p.num("thickness"))?;
     k.thickness = thickness;
     k.kingpin_z = kingpin_z;
-    let tilt = (thickness / 2.0) * k.axis.kpi.to_radians().tan();
+    // The axle leans λ through the kingpin's plane, so its mouth on the bed lies kingpin_z tan λ up
+    // the kingpin from Q, and on the outboard face less than that down it.
+    let tilt = kingpin_z * k.axis.kpi.to_radians().tan();
     k.radius = (axle_room(&k) + 2.5 + tilt).max(ctx.scale.size(6.0, 4.0, 0.5));
     k.ends = (axle_room(&k) + 3.5 + tilt).max(ctx.scale.size(12.0, 6.0, 0.5));
     if k.wheel_offset() < 0.0 {
         return Err(Failure::Input("offset", format!("puts the wheel's centre {} mm inside the knuckle's steering axis: a smaller offset", mm(-k.wheel_offset()))));
+    }
+    if knuckle_face(&k, ctx.bed_chamfer()).is_none() {
+        return Err(Failure::Input("kpi", "leaves the knuckle no flat on its inboard face between its axle and its end to print on: less KPI, or a thinner knuckle".into()));
     }
     Ok(k)
 }
@@ -487,40 +495,10 @@ pub fn build_knuckle(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, stud: 
     let c = ctx.bed_chamfer();
     let (index, name) = run.part(&stem(k))?;
     // The body: round the axle's boss and the kingpin's ends, flat at the ends.
-    let ends: Vec<[f64; 2]> = {
-        let (top, bottom) = (k.on_axis(k.ends), k.on_axis(-k.ends));
-        let mut v = vec![[0.0, 0.0], [top[0], top[1]], [bottom[0], bottom[1]]];
-        if k.pivots == Pivots::Pin {
-            let b = k.on_axis(k.pin_boss_u(k.ends - 2.0));
-            v[2] = [b[0], b[1]];
-        }
-        v
-    };
-    let r = k.radius;
-    let holes_through = k.axle != Axle::Bearings;
-    let axle_xy = [0.0, round(k.kingpin_z * k.axis.kpi.to_radians().tan())];
-    let body = |i: f64| {
-        let mut o = hull(&ends, r - i);
-        if holes_through && i > 0.0 {
-            // The axle's mouth on the bed, chamfered.
-            o.push(circle(axle_xy, k.hole / 2.0 + i));
-        }
-        o
-    };
-    slab(run, &name, "body", hand, &body, k.thickness, c, Op::New)?;
+    slab(run, &name, "body", hand, &|i: f64| body_outline(k, i), k.thickness, c, Op::New)?;
     // Flat ends square to the kingpin: the C-hub's jaws or the studs' flanges bear on them.
-    let (kk, across) = (k.k(), k.across());
-    let flat = |u: f64, outward: f64| {
-        let o = k.on_axis(u);
-        let far = 4.0 * r + 10.0;
-        let p = |a: f64, b: f64| [o[0] + kk[0] * a * outward + across[0] * b, o[1] + kk[1] * a * outward + across[1] * b];
-        polygon(&[p(0.0, -far), p(far, -far), p(far, far), p(0.0, far)])
-    };
-    let mut flats = vec![flat(k.ends, 1.0)];
-    if k.pivots != Pivots::Pin {
-        flats.push(flat(-k.ends, -1.0));
-    }
-    extrude(run, &name, "ends", hand, Plane::Across(-0.5), &flats, 0.0, k.thickness + 1.0, Op::Cut, json!({}))?;
+    let kk = k.k();
+    extrude(run, &name, "ends", hand, Plane::Across(-0.5), &flats(k), 0.0, k.thickness + 1.0, Op::Cut, json!({}))?;
     // The steering arm (or the toe link's), standing on the bed under its sloping top.
     if let Some(seat) = k.arm_seat() {
         let h = k.arm_height;
@@ -591,7 +569,7 @@ pub fn build_knuckle(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, stud: 
             run.feature("solid.revolve", json!({"sketch": sketch, "axis": {"origin": origin.map(round), "dir": hand.point(a)}, "operation": "cut", "targets": [run.body()], "name": format!("{name} axle seats")}))?;
         }
     }
-    run.print_face(hand.point(knuckle_face(k)))?;
+    run.print_face(hand.point(knuckle_face(k, c).expect("a knuckle's plan leaves it a print face")))?;
     run.place(index, place);
     let mut built = Built { knuckle: index, chub: None, studs: Vec::new(), extra: Vec::new(), arm_ball: None, ball_centres: Vec::new() };
     // The C-hub round a kingpin knuckle, and its printed kingpin.
@@ -698,13 +676,67 @@ fn stud_on(at: &V3, n: &V3, hand: Hand) -> Place {
     Place { x, y, z, at: hand.point(*at) }
 }
 
-/// Where a knuckle's print face is marked: on its inboard face, on the kingpin line halfway from
-/// the axle's hole (or its bearing's seat) to the top end's flat, so as clear of the hole's
-/// chamfered mouth as of the flat; the ends stand 3.5 mm and more past the hole.
-pub fn knuckle_face(k: &Knuckle) -> V3 {
-    let u = (axle_room(k) + k.ends) / 2.0;
-    let p = scale(k.k(), u);
-    [round(p[0]), round(p[1] + k.kingpin_z * k.axis.kpi.to_radians().tan()), 0.0]
+/// The body's outline, `inset` in from its sides: round the axle's boss and the kingpin's ends (a
+/// pin carrier's foot at its hinge boss), and the axle's mouth drawn `inset` larger where it goes
+/// through, so the foot chamfers it on the bed. In the knuckle's frame as drawn for the left.
+fn body_outline(k: &Knuckle, inset: f64) -> Vec<Piece> {
+    let (top, bottom) = (k.on_axis(k.ends), k.on_axis(-k.ends));
+    let mut centres = vec![[0.0, 0.0], [top[0], top[1]], [bottom[0], bottom[1]]];
+    if k.pivots == Pivots::Pin {
+        let b = k.on_axis(k.pin_boss_u(k.ends - 2.0));
+        centres[2] = [b[0], b[1]];
+    }
+    let mut o = hull(&centres, k.radius - inset);
+    if k.axle != Axle::Bearings && inset > 0.0 {
+        o.push(circle(axle_mouth(k), k.hole / 2.0 + inset));
+    }
+    o
+}
+
+/// What the ends' flats cut away, square to the kingpin: past the top end, and past the bottom one
+/// but on a pin carrier.
+fn flats(k: &Knuckle) -> Vec<Piece> {
+    let (kk, across) = (k.k(), k.across());
+    let flat = |u: f64, outward: f64| {
+        let o = k.on_axis(u);
+        let far = 4.0 * k.radius + 10.0;
+        let p = |a: f64, b: f64| [o[0] + kk[0] * a * outward + across[0] * b, o[1] + kk[1] * a * outward + across[1] * b];
+        polygon(&[p(0.0, -far), p(far, -far), p(far, far), p(0.0, far)])
+    };
+    let mut out = vec![flat(k.ends, 1.0)];
+    if k.pivots != Pivots::Pin {
+        out.push(flat(-k.ends, -1.0));
+    }
+    out
+}
+
+/// The centre of the axle's mouth on the bed: the axle leans λ through Q, kingpin_z over the bed.
+fn axle_mouth(k: &Knuckle) -> [f64; 2] {
+    [0.0, round(k.kingpin_z * k.axis.kpi.to_radians().tan())]
+}
+
+/// How far the axle's mouth reaches on the bed from its centre, along the kingpin: its hole and
+/// the hole's chamfer, or its bearing's seat, which leaning λ opens 1 / cos λ longer.
+fn mouth_reach(k: &Knuckle, chamfer: f64) -> f64 {
+    let room = axle_room(k);
+    let chamfered = if k.axle != Axle::Bearings { room + chamfer } else { room };
+    chamfered.max(room / k.cos_kpi())
+}
+
+/// Where a knuckle's print face is marked: on its inboard face, the point of the kingpin's line
+/// from the axle's mouth to the top end's flat that lies deepest in that face, as
+/// [`crate::kit::print_point`] finds it on the face as drawn: the body's foot, drawn in by the bed
+/// chamfer `chamfer`, cut at the ends' flats, less the axle's mouth. None when no point lies
+/// [`crate::kit::PRINT_FACE_MARGIN`] deep. In the knuckle's frame as drawn for the left.
+pub fn knuckle_face(k: &Knuckle, chamfer: f64) -> Option<V3> {
+    let mut face = body_outline(k, chamfer);
+    face.extend(flats(k));
+    // The foot's own mouth is a hole in it; the leaning hole's or seat's reach takes its place.
+    face.retain(|p| !matches!(p, Piece::Circle { .. }));
+    face.push(circle(axle_mouth(k), mouth_reach(k, chamfer)));
+    let top = k.on_axis(k.ends);
+    let (p, _) = crate::kit::print_point(&face, axle_mouth(k), [top[0], top[1]])?;
+    Some([round(p[0]), round(p[1]), 0.0])
 }
 
 /// The printed stub axle: a pin lying on its flat along +X, its pilot for the hub's screw along its
@@ -732,12 +764,9 @@ fn build_chub(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, out: &mut Val
     let hand = k.hand();
     let (index, name) = run.part(&format!("C-hub {}", side_word(k)))?;
     let g = gap(ctx);
-    // Its own frame: the knuckle's, lifted so its spine's inboard face is on the bed.
-    let lift = g + C_HUB_SPINE;
     let (kk, across) = (k.k(), k.across());
     let (_, _, held, bore) = k.pin.expect("a kingpin");
     let jaw_r = held / 2.0 * 1.42 + 2.0;
-    let jaw_top = lift + k.kingpin_z + jaw_r;
     let jaw_u = k.ends + g + C_HUB_JAW / 2.0;
     let rb = k.pin_boss_radius();
     let boss_u = -(k.ends + g + C_HUB_JAW + rb + 1.0);
@@ -747,6 +776,10 @@ fn build_chub(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, out: &mut Val
         [round(p[0]), round(p[1])]
     };
     let spine_r = jaw_r.max(rb + 1.0).max(4.0);
+    // Its own frame: the knuckle's, lifted so its spine's inboard face is on the bed, the spine
+    // set back far enough for the knuckle to steer to both locks.
+    let lift = spine_drop(k, spine_r, g) + C_HUB_SPINE;
+    let jaw_top = lift + k.kingpin_z + jaw_r;
     let centres = [xy(jaw_u), xy(-jaw_u), xy(boss_u), xy(stud_u)];
     let spine = |i: f64| hull(&centres, spine_r - i);
     slab(run, &name, "spine", hand, &spine, C_HUB_SPINE, ctx.bed_chamfer(), Op::New)?;
@@ -776,8 +809,20 @@ fn build_chub(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, out: &mut Val
     let face = scale(add(scale(kk, jaw_u), scale(kk, -jaw_u)), 0.5);
     run.print_face(hand.point([round(face[0]), round(face[1]), 0.0]))?;
     run.place(index, Place::shift([0.0, 0.0, -lift]).then(&place));
-    out["c_hub"] = json!({"jaws_apart_mm": round(2.0 * (k.ends + g)), "kingpin_hole_mm": round(held), "pin_bore_mm": round(bore), "pin_boss_length_mm": length, "camber_stud_seat": true});
+    out["c_hub"] = json!({"jaws_apart_mm": round(2.0 * (k.ends + g)), "kingpin_hole_mm": round(held), "pin_bore_mm": round(bore), "pin_boss_length_mm": length, "camber_stud_seat": true, "spine_behind_mm": round(lift - C_HUB_SPINE)});
     Ok(index)
+}
+
+/// How far behind the knuckle's inboard face the C-hub's spine lies, for a spine `spine_r` wide
+/// either side of the kingpin: the gap `gap`, and as far again as the knuckle comes towards it
+/// over that width as it steers to either lock. The knuckle's flat inboard face lies the kingpin's
+/// plane behind its kingpin, which is parallel to it; turned by the lock δ about the kingpin, it
+/// reaches kingpin_z / cos δ + spine_r · tan δ behind the kingpin at the spine's edge, and nothing
+/// of the knuckle comes further, all of it lying on the kingpin's side of that face.
+fn spine_drop(k: &Knuckle, spine_r: f64, gap: f64) -> f64 {
+    let lock = k.lock.to_radians();
+    let reach = k.kingpin_z / lock.cos() + spine_r * lock.tan();
+    (reach - k.kingpin_z).max(0.0) + gap
 }
 
 pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failure> {
@@ -951,21 +996,79 @@ mod tests {
         for (values, label) in [
             (json!({}), "defaults"),
             (json!({"axle": "bearings", "kpi": 15}), "bearings, 15° KPI"),
+            (json!({"hex": "17", "axle": "bearings", "kpi": 15}), "a 17 mm hex on bearings, 15° KPI"),
+            (json!({"kpi": 15, "thickness": 40}), "15° KPI through a 40 mm body"),
             (json!({"hex": "7", "arm": 6}), "a 7 mm hex"),
             (json!({"hex": "17", "axle": "bearings"}), "a 17 mm hex on bearings"),
             (json!({"type": "rear", "pivot": "pin", "pin": "steel"}), "a pin carrier"),
             (json!({"pivot": "kingpin", "caster": 30}), "a kingpin at 30° of caster"),
+            (json!({"pivot": "kingpin", "kpi": 15, "caster": 30, "side": "right"}), "a right kingpin knuckle, 15° KPI and 30° of caster"),
         ] {
+            let mut h = crate::tests::Fake::default();
+            h.set_param("print_elephant_foot", "0.3 mm", "mm");
+            crate::entries::execute(&mut h, "knuckle", &values).unwrap();
             let mut ctx = Ctx::defaults();
             ctx.printer.elephant_foot = 0.3;
-            let k = knuckle(&ctx, values);
-            let f = knuckle_face(&k);
-            // From the axle's mouth (its hole and chamfer, or its seat) and from the body's edge.
-            let axle = [0.0, k.kingpin_z * k.axis.kpi.to_radians().tan()];
-            let from_axle = (f[0] - axle[0]).hypot(f[1] - axle[1]) - axle_room(&k) - ctx.bed_chamfer();
-            assert!(from_axle >= 0.5, "{label}: {from_axle}");
-            let along = crate::geometry::dot([f[0], f[1] - axle[1], 0.0], k.k());
-            assert!(k.ends - along >= ctx.bed_chamfer() + 0.5 && along > 0.0, "{label}: {along} of {}", k.ends);
+            let k = knuckle(&ctx, values.clone());
+            let name = stem(&k);
+            let (_, _, at) = h.print_faces.iter().find(|(body, _, _)| *body == name).unwrap();
+            let f = [at[0].as_f64().unwrap(), at[1].as_f64().unwrap()];
+            // Deep in the knuckle's foot as the fake recorded it, short of its ends' flats.
+            let mut face = h.sketch(&format!("{name} body foot profile")).unwrap();
+            face.extend(h.sketch(&format!("{name} ends profile")).unwrap());
+            let depth = crate::outline::clearance(&face, f);
+            assert!(depth >= crate::kit::PRINT_FACE_MARGIN, "{label}: {f:?} lies {depth} into the face");
+            // Clear of the axle's mouth, its hole leaning λ through the bed.
+            let mouth = k.hand().point([axle_mouth(&k)[0], axle_mouth(&k)[1], 0.0]);
+            let clear = (f[0] - mouth[0]).hypot(f[1] - mouth[1]) - axle_room(&k) / k.cos_kpi();
+            assert!(clear >= crate::kit::PRINT_FACE_MARGIN, "{label}: {clear} from the axle's mouth");
+        }
+    }
+
+    #[test]
+    fn a_kingpin_knuckle_steers_to_both_locks_clear_of_its_c_hubs_spine() {
+        use crate::tests::{along, feature, placed};
+        for values in [
+            json!({"pivot": "kingpin"}),
+            json!({"pivot": "kingpin", "lock": 45, "caster": 30, "kpi": 15, "side": "right"}),
+            json!({"pivot": "kingpin", "arm": 30, "beta": 50, "steer": "front", "lock": 40}),
+            json!({"pivot": "kingpin", "thickness": 30}),
+        ] {
+            let mut h = crate::tests::Fake::default();
+            crate::entries::execute(&mut h, "knuckle", &values).unwrap();
+            let k = knuckle(&Ctx::defaults(), values.clone());
+            let (kn, cn) = (stem(&k), format!("C-hub {}", side_word(&k)));
+            // The C-hub's frame in the knuckle's: the same, shifted back along its Z.
+            let rel = placed(&h, &cn).then(&placed(&h, &kn).inverse());
+            let near = |a: V3, b: V3| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-9);
+            assert!(near(rel.x, [1.0, 0.0, 0.0]) && near(rel.y, [0.0, 1.0, 0.0]) && near([rel.at[0], rel.at[1], 0.0], [0.0; 3]), "{values}: {rel:?}");
+            let spine_top = rel.point([0.0, 0.0, C_HUB_SPINE])[2];
+            let spine = h.sketch(&format!("{cn} spine profile")).unwrap();
+            // The knuckle as drawn: its body's outline and its steering arm, which stand on its
+            // inboard face, short of its ends' flats.
+            let (q, kk) = (k.q(), k.hand().point(k.k()));
+            let within = |p: V3| crate::geometry::dot(sub(p, q), kk).abs() <= k.ends + 1e-6;
+            let mut points: Vec<V3> = along(&h.sketch(&format!("{kn} body profile")).unwrap()).iter().map(|p| [p[0], p[1], 0.0]).collect();
+            let y_top = feature(&h, &format!("{kn} arm profile")).args["plane"]["plane"]["origin"][1].as_f64().unwrap();
+            let depth = feature(&h, &format!("{kn} arm")).args["distance"].as_f64().unwrap();
+            for p in along(&h.sketch(&format!("{kn} arm profile")).unwrap()) {
+                points.extend((0..=4).map(|j| [p[0], y_top - depth * f64::from(j) / 4.0, p[1]]));
+            }
+            points.retain(|p| within(*p));
+            // Turned about the kingpin to either lock, none of it comes nearer the spine's top
+            // than the printer's gap.
+            let mut nearest = f64::INFINITY;
+            for step in -20..=20 {
+                let turn = (k.lock * f64::from(step) / 20.0).to_radians();
+                for p in &points {
+                    let t = add(q, crate::geometry::rotate(sub(*p, q), kk, turn));
+                    if crate::outline::clearance(&spine, [t[0], t[1]]) > 0.0 {
+                        nearest = nearest.min(t[2] - spine_top);
+                    }
+                }
+            }
+            let g = Ctx::defaults().printer.gap;
+            assert!(nearest >= g - 0.01, "{values}: {nearest} from the spine, steering ±{}°", k.lock);
         }
     }
 }

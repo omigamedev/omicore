@@ -40,8 +40,8 @@ def printed(reply):
     return [c for c in reply.get("components", []) if not c.endswith("(reference)")]
 
 
-BELLCRANK = ("Servo saver 25T", "Bellcrank", "Bellcrank post", "Ball stud 6", "Drag link 6 x 55", "Tie rod 6 x 46.27")
-KNUCKLES = ("Knuckle left", "Stub axle 5 x 20.2", "Knuckle right")
+BELLCRANK = ("Servo saver 25T", "Bellcrank", "Bellcrank post", "Ball stud 6", "Drag link 6 x 55", "Tie rod 6 x 46.92")
+KNUCKLES = ("Knuckle left", "Stub axle 5 x 19.4", "Knuckle right")
 
 # (file, entry, description, params, design, expected reply values, expected error, boxes)
 cases = [
@@ -58,22 +58,34 @@ cases = [
     ("arm-trailing", "arm", "An 80 mm trailing arm on its side, the axle's bushing in its far end", {"type": "trailing"}, None, faces("Trailing arm 80", "Arm mount 16", "Hinge pin 3 x 27.6"), None),
     ("arm-clevis-bearings", "arm", "A pin clevis at the outer end, the arm turning in flanged bearings on a steel pin", {"outer": "pin", "bushing": "bearing", "pin": "steel"}, None, faces("Lower arm 70", "Arm mount 30"), None),
     ("arm-screw-swept", "arm", "An M3 screw as the pin, turned 8 degrees and tilted 4", {"pin": "screw", "yaw": 8, "pitch": 4}, None, faces("Lower arm 70", "Arm mount 30"), None),
+    ("arm-steep-pin", "arm", "A pin turned 15 degrees and tilted 15 in a 40 mm mount, held as high as the arm swinging 30 degrees each way comes below it",
+     {"yaw": -15, "pitch": 15, "spacing": 40}),
+    ("arm-thick", "arm", "A 7.6 mm plate, the thickest whose ball cup, rising with it, lets the knuckle's stud swing 10 degrees", {"thickness": 7.6}),
+    ("arm-thick-refused", "arm", "A 12 mm plate is refused: its ball cup's top would stand past the knuckle's ball stud's flange", {"thickness": 12}, None, None, "invalid_input"),
     ("arm-refused", "arm", "An arm too short for its two ends is refused", {"length": 12}, None, None, "invalid_input"),
     ("knuckle", "knuckle", "Defaults: a left front knuckle on two ball studs, 10 degrees of caster, a printed stub for a 12 mm hex hub", {}, None, faces("Knuckle left", "Stub axle 5 x 20.2", "Ball stud 6"), None, True),
     ("knuckle-kingpin", "knuckle", "A knuckle on a printed kingpin in its C-hub", {"pivot": "kingpin"}, None, faces("Knuckle left", "C-hub left", "Kingpin 3 x 34.8", "Stub axle 5 x 21", "Ball stud 6"), None),
+    ("knuckle-kingpin-lock", "knuckle", "A kingpin knuckle steering 45 degrees each way on 30 degrees of caster and 15 of KPI: its C-hub's spine set back clear of it at both locks",
+     {"pivot": "kingpin", "lock": 45, "caster": 30, "kpi": 15}),
     ("knuckle-rear-pin", "knuckle", "A rear hub carrier on the lower arm's hinge pin, a camber stud at its top", {"type": "rear", "pivot": "pin"}, None, faces("Hub carrier left", "Stub axle 5 x 14.8", "Ball stud 6"), None),
     ("knuckle-bearings-right", "knuckle", "A right knuckle with 8 degrees of KPI and bearing seats for a driven axle", {"axle": "bearings", "side": "right", "kpi": 8}, None, faces("Knuckle right", "Ball stud 6"), None),
+    ("knuckle-bearings-17-kpi", "knuckle", "A 17 mm hex's knuckle on bearings with 15 degrees of KPI: its print face between its seat's leaning mouth and its top end's flat",
+     {"hex": "17", "axle": "bearings", "kpi": 15}),
     ("knuckle-steel-front-steer", "knuckle", "A steel stub axle, the tie rod in front of the axle, 6 degrees of caster", {"axle": "steel", "steer": "front", "caster": 6}, None, faces("Knuckle left", "Ball stud 6"), None),
     ("knuckle-scale-8", "knuckle", "From the scale in a 1/8 design: a 17 mm hex's axle", {}, "scale-8.sc", None, None),
     ("knuckle-refused", "knuckle", "A front knuckle on a hinge pin is refused: it could not steer", {"pivot": "pin"}, None, None, "invalid_input"),
     ("steering", "steering", "Defaults: bellcranks and a drag link from a standard servo's saver, solved for 100 % Ackermann, with both knuckles", {}, None, faces(*BELLCRANK, *KNUCKLES), None, True),
     ("steering-rack", "steering", "A rack and pinion, the pinion the servo saver's ring, the rack on a dovetail rail", {"mechanism": "rack"},
-     None, faces("Servo saver pinion 25T", "Steering rack m1 x8", "Rack rail", "Ball stud 6", "Tie rod 6 x 46.42", "Knuckle left", "Stub axle 5 x 20", "Knuckle right"), None),
-    ("steering-horn", "steering", "The linkage alone, its saver screwed to the servo's own horn", {"knuckles": False, "horn": "bought"},
-     None, faces("Servo saver horn", "Bellcrank", "Bellcrank post", "Ball stud 6", "Drag link 6 x 55", "Tie rod 6 x 46.27"), None),
+     None, faces("Servo saver pinion 25T", "Steering rack m1 x8", "Rack rail", "Ball stud 6", "Tie rod 6 x 47.03", "Knuckle left", "Stub axle 5 x 19.4", "Knuckle right"), None),
+    ("steering-caster-kpi", "steering", "Knuckles on 20 degrees of caster and 10 of KPI: the arms solved for their balls turning about the leaning axes, up the knuckles", {"caster": 20, "kpi": 10}),
+    ("steering-horn", "steering", "The linkage alone, its saver screwed to the servo's own horn at 7.5 mm, its 18 mm arms' ball seats past the saver's spokes",
+     {"knuckles": False, "horn": "bought", "horn_radius": 7.5, "arm": 18, "kingpins": 220}),
+    ("steering-wheel-alone", "steering", "The linkage alone for a 120 mm wheel: its balls 8 mm over the hub, 68 mm up", {"knuckles": False, "wheel": 120}, None, {"linkage": {"balls_height_mm": 68.0}}),
+    ("steering-long-link-refused", "steering", "Kingpins 400 mm apart with 15 mm arms are refused: their drag link would be 295 mm, past a ball joint's 250", {"kingpins": 400}, None, None, "invalid_input"),
+    ("steering-horn-refused", "steering", "A bought horn's saver with 15 mm arms is refused: their ball seats would fall between its spokes", {"horn": "bought"}, None, None, "invalid_input"),
     ("steering-micro-threaded", "steering", "A micro servo's 21T saver, 60 % Ackermann, the links rod ends on threaded rods and bought balls",
      {"servo": "micro", "rod": "threaded", "ball": "bought", "bought_ball": "auto", "ackermann": 60},
-     None, faces("Servo saver 21T", "Bellcrank", "Bellcrank post", "Drag link end 4.8 snap M3", "Tie rod end 4.8 snap M3", "Knuckle left", "Stub axle 5 x 17.8", "Knuckle right"), None),
+     None, faces("Servo saver 21T", "Bellcrank", "Bellcrank post", "Drag link end 4.8 snap M3", "Tie rod end 4.8 snap M3", "Knuckle left", "Stub axle 5 x 17.4", "Knuckle right"), None),
     ("steering-refused", "steering", "Kingpins too close for the steering arms are refused", {"kingpins": 90}, None, None, "invalid_input"),
     ("shock", "shock", "Defaults: a 95 mm coil-over damped by friction on a printed shaft, an eye at the top and a ball cup at the bottom, a printed diamond-wire spring sized for a 400 g corner (4 coils of 5.7 mm, sagging 9.27 mm) and its coils on the shock",
      {}, None, {"wheel": {"installation_ratio": 0.6, "wheel_rate_n_per_mm": 0.193, "corner_mass_g": 400.0, "ride_frequency_hz": 3.49, "load_at_shock_n": 6.538,

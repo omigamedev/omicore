@@ -70,6 +70,12 @@ snug (the default, 0.15 mm on the P2S: it turns with little play), sliding (0.35
 freely) or press (−0.05: a little friction holds it where it is put). Cups open upward as they
 print; the seat's floor is a cone, the mouth flared.
 
+The reply's **misalignment** is how far the ball swings every way before its neck meets the lip,
+or its stud's flange (a bought ball's shoulder) meets the cup's top: 22° for a 6 mm ball in a snap
+cup, 12° in a screwed one. A printed stud has two millimetres of neck under its cone for that, and
+a rod end's shank, which rises past its cup round the rod, is cut back round the cup clear of the
+flange.
+
 ### Links and turnbuckles
 
 A **printed rod** makes the link one part, a bar between two cups: a fixed length, so print
@@ -87,7 +93,9 @@ leave of the link's length, and how deep it goes into each.
 | **Upper A-arm** | Printed the other way up, its cup opening down onto the knuckle's upper ball. 55 mm at 1/10 |
 | **Trailing arm** | Swings about a pin across the car, the wheel's axle in its far end: printed on its side, so both bores stand upright and round |
 
-The arm swings on a revolute joint about its hinge pin, held to its mount, between −30° and 30°.
+The arm swings on a revolute joint about its hinge pin, held to its mount, between −30° and 30°;
+the mount holds the pin as high over its base as the arm's plate and boss come below it through
+that swing.
 **Pin yaw** turns the pin in plan view and **pin pitch** tilts it along the car (anti-squat and
 kick-up); the reply gives the axis.
 
@@ -235,14 +243,17 @@ screws down the thread for more. A spring that would go solid before the stroke 
 | Linkage | How the servo steers |
 |---|---|
 | **Bellcranks and drag link** (default) | Two bellcranks, the right one the servo saver on the servo's output, the left one on a post with the grid's holes, joined by a drag link: the tie rods run from their output arms |
-| **Rack and pinion** | A rack sliding across the car on a dovetail rail, its pinion the servo saver's ring: the tie rods run from the rack's ends |
+| **Rack and pinion** | A rack sliding across the car on a dovetail rail, its pinion the servo saver's ring: the tie rods run from the rack's ends. The groove under the rack is closed at its right end and open at its left, where it slides onto the rail |
 
 ![The rack and pinion](images/steering-rack.png)
 
 The tie rods and the drag link are the ball joint's links, printed or on threaded rods, and with
 **Build the knuckles too** the linkage makes both front knuckles, mirrored, with the solved
 steering arms. Every link swings on a ball at each end, so the loops close through the saver, the
-bellcranks and the knuckles: drive the saver's joint and both wheels steer.
+bellcranks and the knuckles: drive the saver's joint and both wheels steer. KPI tilts the steering
+arms' ball studs against the tie rods' cups, and caster turns them further as the knuckles steer:
+the reply's `tie_rod_cups_deg` gives that tilt at full lock and how far the cups let the balls
+swing, and a linkage whose cups would bind is refused.
 
 ![The saver driven: both knuckles steer, the inside one further](images/steering-motion.gif)
 
@@ -256,7 +267,10 @@ wheel turning more, for racing.
 
 The steering arms' angle is solved, by least squares over the range up to the **lock**, for the
 percentage asked: the textbook rule, arms pointing at the rear axle's middle, gives only about half
-of it with a linkage of the usual size. The reply's `ackermann` table gives, every 5° of the inside
+of it with a linkage of the usual size. It is solved for the knuckles as they are built: each turns
+about its steering axis, which caster leans back and KPI in, and its arm's ball stands up the
+knuckle on its stud, so the reply gives the arm's ball's own length and angle about the axis
+beside the arm's. The reply's `ackermann` table gives, every 5° of the inside
 wheel up to the lock, the outside wheel's angle, the ideal one for Ackermann, the percentage and the
 error, and the turning radius at full lock.
 
@@ -268,7 +282,10 @@ that bend when a wheel is hit and spare the servo's gears. It holds the servo's 
 adds to its diameter on top of the hole compensation: print one, try it, and raise it if it is too
 tight) or by the servo's own **bought horn**, screwed to the hub at its holes' radius. It prints
 upside down, its spline opening upward. The reply gives how far the servo turns each way to reach
-the lock; more than 60° is refused (servos turn about 45°).
+the lock; more than 60° is refused (servos turn about 45°). With bellcranks the saver is the right
+one, its arms' ball seats past its spokes: a horn's hub is larger than a spline's, so its arms
+must be longer (17 mm for a horn's holes at 7.5 mm), and arms that would put the seats between
+the spokes are refused.
 
 ## Blocks on the grid
 
