@@ -178,7 +178,7 @@ pub type Washer = (f64, f64, &'static str);
 pub fn washer(size: Size, hole: f64) -> Washer {
     let ring = (size.diameter() / 4.0).max(0.75);
     let sized = || WASHERS.iter().filter(|w| w.0 == size);
-    sized().find(|w| w.2 >= hole + 2.0 * ring - 1e-9).or_else(|| sized().last()).map_or((size.diameter() + 0.3, 2.0 * size.diameter(), "washer"), |w| (w.1, w.2, w.3))
+    sized().find(|w| w.2 >= hole + 2.0 * ring - 1e-9).or_else(|| sized().next_back()).map_or((size.diameter() + 0.3, 2.0 * size.diameter(), "washer"), |w| (w.1, w.2, w.3))
 }
 
 /// The screw a hex takes, unless the form names one.
