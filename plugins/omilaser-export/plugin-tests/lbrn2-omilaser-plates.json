@@ -1,0 +1,13 @@
+{
+  "entry": "lbrn2",
+  "description": "A grid plate and a deck made by OmiLaser itself, with its laser profile: 96 and 86 M3 holes, a servo window, strap slots, labels scored in its single-stroke font",
+  "params": {},
+  "design": "omilaser-plates.sc",
+  "expect": {
+    "reply": {
+      "format": "omilaser-export.lbrn2",
+      "plugin": "OmiLaser Export",
+      "bytes": 39877
+    }
+  }
+}
