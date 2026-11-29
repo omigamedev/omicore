@@ -1,0 +1,10 @@
+{
+  "entry": "steering",
+  "description": "A bought horn's saver with 15 mm arms is refused: their ball seats would fall between its spokes",
+  "params": {
+    "horn": "bought"
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

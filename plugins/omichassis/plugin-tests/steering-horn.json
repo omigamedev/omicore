@@ -1,9 +1,12 @@
 {
   "entry": "steering",
-  "description": "The linkage alone, its saver screwed to the servo's own horn",
+  "description": "The linkage alone, its saver screwed to the servo's own horn at 7.5 mm, its 18 mm arms' ball seats past the saver's spokes",
   "params": {
     "knuckles": false,
-    "horn": "bought"
+    "horn": "bought",
+    "horn_radius": 7.5,
+    "arm": 18,
+    "kingpins": 220
   },
   "expect": {
     "reply": {
@@ -13,15 +16,15 @@
           "Bellcrank",
           "Bellcrank post",
           "Ball stud 6",
-          "Drag link 6 x 55",
-          "Tie rod 6 x 46.27"
+          "Drag link 6 x 94",
+          "Tie rod 6 x 53.76"
         ]
       }
     },
     "model": {
       "body_count": 11,
       "total": {
-        "volume_mm3": 44256.53
+        "volume_mm3": 45367.06
       }
     },
     "tolerance": 0.001

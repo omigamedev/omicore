@@ -178,6 +178,9 @@ pub struct Plan {
     pub grid: Option<Grid>,
 }
 
+/// The wall round a ball seat's pilot, on the saver's and the bellcranks' arms.
+const SEAT_WALL: f64 = 1.6;
+
 /// The inner balls' half spacing: three and a half arms in from the kingpins, so the tie rods are
 /// about three arms long.
 fn half_of(kingpins: f64, arm: f64) -> f64 {
@@ -213,6 +216,13 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         return Err(Failure::Input("arm", format!("needs the servo to turn {}° each way to reach the lock, and servos turn about 45°: shorter steering arms, or a smaller lock", deg(servo_turn))));
     }
     let ball = balljoint::ball_of(p, ctx)?;
+    // The saver is the right bellcrank: its arms' ball seats stand past its spokes, on its arms,
+    // their pilots walled, so the spokes bend between the servo and the linkage.
+    let least = saver.inner + pilot(ball.thread(), ctx.printer.hole_comp) / 2.0 + SEAT_WALL;
+    if !rack && arm < least - 1e-9 {
+        let what = if saver.horn.is_some() { "screwed to a bought horn" } else { "on its spline" };
+        return Err(Failure::Input("arm", format!("puts the bellcranks' balls {} mm from the servo saver's axis, inside its spokes: the saver {what} takes them {} mm out or more: longer steering arms, or the rack", mm(arm), mm(least))));
+    }
     let knuckle = if p.flag("knuckles") { Some(knuckle_of(p, ctx, &linkage, lock, false)?) } else { None };
     Ok(Plan { rack, kingpins, wheelbase, target, lock, arm, behind, linkage, range, throw, servo, saver, ball, knuckle, grid: Grid::of(p.choice("grid"), ctx.scale) })
 }

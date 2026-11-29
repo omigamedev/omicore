@@ -268,7 +268,10 @@ that bend when a wheel is hit and spare the servo's gears. It holds the servo's 
 adds to its diameter on top of the hole compensation: print one, try it, and raise it if it is too
 tight) or by the servo's own **bought horn**, screwed to the hub at its holes' radius. It prints
 upside down, its spline opening upward. The reply gives how far the servo turns each way to reach
-the lock; more than 60° is refused (servos turn about 45°).
+the lock; more than 60° is refused (servos turn about 45°). With bellcranks the saver is the right
+one, its arms' ball seats past its spokes: a horn's hub is larger than a spline's, so its arms
+must be longer (17 mm for a horn's holes at 7.5 mm), and arms that would put the seats between
+the spokes are refused.
 
 ## Blocks on the grid
 

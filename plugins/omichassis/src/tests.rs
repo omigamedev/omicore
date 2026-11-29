@@ -851,7 +851,7 @@ fn without_knuckles_the_reply_says_what_arms_to_give_them() {
 
 #[test]
 fn a_bought_horn_screws_to_the_saver_and_a_micro_servo_takes_its_spline() {
-    let (h, out) = built("steering", json!({"horn": "bought", "horn_radius": 7.5}));
+    let (h, out) = built("steering", json!({"horn": "bought", "horn_radius": 7.5, "arm": 18, "kingpins": 220}));
     assert_eq!(out["servo"]["saver"]["horn_screws_at_mm"], json!(7.5));
     assert!(out["components"].as_array().unwrap().iter().any(|c| c == "Servo saver horn"));
     assert!(!features(&h).iter().any(|f| f.ends_with("spline")));
@@ -864,6 +864,30 @@ fn steering_refuses_what_the_servo_or_the_car_cannot_take() {
     assert_eq!(refused("steering", json!({"kingpins": 90})), "kingpins");
     assert_eq!(refused("steering", json!({"arm": 40})), "kingpins");
     assert_eq!(refused("steering", json!({"mechanism": "rack", "arm": 40, "kingpins": 400, "lock": 45})), "arm");
+}
+
+#[test]
+fn the_saver_s_ball_seats_stand_on_its_arms_past_its_spokes() {
+    // A bought horn's saver is larger than a spline's: a 15 mm arm's seats would fall in the
+    // pockets between its spokes, and so would a small scale's on a spline.
+    assert_eq!(refused("steering", json!({"horn": "bought"})), "arm");
+    assert_eq!(refused("steering", json!({"knuckles": false, "horn": "bought", "horn_radius": 7.5})), "arm");
+    let mut h = Fake::default();
+    h.set_param("omi_scale", "16", "");
+    assert!(matches!(build(&mut h, "steering", json!({})), Err(Failure::Input("arm", _))));
+    // Where they fit, each seat's pilot has its wall clear of the pockets.
+    for params in [json!({}), json!({"servo": "micro"}), json!({"horn": "bought", "horn_radius": 3}), json!({"knuckles": false, "horn": "bought", "horn_radius": 7.5, "arm": 18, "kingpins": 220})] {
+        let (h, out) = built("steering", params.clone());
+        let saver = out["components"].as_array().unwrap().iter().filter_map(Value::as_str).find(|c| c.starts_with("Servo saver")).unwrap().to_string();
+        let pockets = h.sketch(&format!("{saver} spokes profile")).unwrap();
+        let seats = h.sketch(&format!("{saver} seats profile")).unwrap();
+        assert_eq!(seats.len(), 2, "{params}");
+        for seat in &seats {
+            let outline::Piece::Circle { c, r } = seat else { panic!("{params}: {seat:?}") };
+            let clear = -outline::clearance(&pockets, *c) - r;
+            assert!(clear >= 1.6 - 1e-6, "{params}: a seat {clear} mm from the pockets");
+        }
+    }
 }
 
 #[test]
