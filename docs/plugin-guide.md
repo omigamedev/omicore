@@ -88,7 +88,9 @@ runs as a job, and its fields, built with `num`, `above`, `int`, `choice`, `flag
   again afterwards.
 - `run.sketch(...)` and `run.feature("solid.extrude" | "solid.revolve" | …, args)`.
 - `run.place(part, Place)` puts the part's component in the design; `run.again(part, place)` adds
-  another placement of the same component (four wheels, a hundred track links).
+  another placement of the same component (four wheels, a hundred track links), two host calls
+  each with its move. `run.again_by(part, shift)` copies a part already in its place, shifted and
+  turned as it is, in one call: a long row of copies, such as a track's straight runs.
 - Parts that move get joints: `run.turns`, `run.turns_on`, `run.slides`, `run.fixed`, and couplings
   with `run.geared` and `run.racked`. A joint about or along another line takes it in the set's
   frame, where the parts are placed (`run.turns_about(part, on, point, axis, limits)`,
