@@ -256,6 +256,19 @@ fn the_test_pieces_cut_and_score_their_own_numbers() {
     }
 }
 
+/// The order a part was scored, made sheet metal and laid on a print face in.
+fn order_of(h: &Fake, part: &str) -> Vec<&'static str> {
+    h.calls
+        .iter()
+        .filter_map(|(c, a)| match c.as_str() {
+            "sheet.recognize" if a["body"] == json!(part) => Some("recognize"),
+            "solid.extrude" if a["name"] == json!(format!("{part} scoring")) => Some("scoring"),
+            "body.print_face" if a["body"] == json!(part) => Some("print face"),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn a_grid_plate_has_a_hole_in_every_pitch_square_grown_for_the_kerf() {
     let (h, out) = built("plate", json!({}));
@@ -272,6 +285,9 @@ fn a_grid_plate_has_a_hole_in_every_pitch_square_grown_for_the_kerf() {
     let extrude = h.args("solid.extrude")[0];
     assert_eq!((extrude["distance"].clone(), extrude["body_name"].clone()), (json!(3.0), json!("Grid plate 12 x 8")));
     assert_eq!(out["print_faces"], json!(["Grid plate 12 x 8"]));
+    // A part with holes is scored before it is made sheet metal: SolidCraft 0.51.2 refuses a cut
+    // into some recognised bodies with holes.
+    assert_eq!(order_of(&h, "Grid plate 12 x 8"), ["scoring", "recognize", "print face"]);
     // The toy grid: 8 mm apart; printed pins: the grid's 4.8 and the printer's snug fit.
     let (h, out) = built("plate", json!({"grid": "toy", "holes": "pins", "columns": 5, "rows": 3}));
     assert_eq!(out["size_mm"], json!([40.0, 24.0]));
@@ -408,6 +424,11 @@ fn a_finger_box_is_its_panels_laid_flat_and_put_together() {
         assert!(r.contains(&(p.to_string(), Role::Cut, false, false)), "{p}");
     }
     assert_eq!(h.args("sheet.recognize").len(), 5);
+    // A wall without holes is scored once it is sheet metal: SolidCraft 0.51.2 fails to recognise
+    // some faces already scored (the fit ladder's slot bar). The floor's holes leave its label no
+    // room.
+    assert_eq!(order_of(&h, "Box 80 x 50 x 30 front"), ["recognize", "scoring", "print face"]);
+    assert_eq!(order_of(&h, "Box 80 x 50 x 30 floor"), ["recognize", "print face"]);
     // 8 × 5 on the Omi grid's 10 mm, each a hole's room clear of the walls.
     assert_eq!(out["mounting_holes"]["count"], json!(40));
     assert_eq!(radii(&h, "Box 80 x 50 x 30 floor laser cut").len(), 40);

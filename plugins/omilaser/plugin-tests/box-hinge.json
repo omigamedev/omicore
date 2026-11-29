@@ -1,0 +1,34 @@
+{
+  "entry": "box",
+  "description": "A living-hinge lid: the back carried on over rows of slits, shown open",
+  "params": {
+    "lid": "hinge"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "panels": [
+          "Box 80 x 50 x 30 floor",
+          "Box 80 x 50 x 30 front",
+          "Box 80 x 50 x 30 back",
+          "Box 80 x 50 x 30 left",
+          "Box 80 x 50 x 30 right"
+        ],
+        "print_faces": [
+          "Box 80 x 50 x 30 floor",
+          "Box 80 x 50 x 30 front",
+          "Box 80 x 50 x 30 back",
+          "Box 80 x 50 x 30 left",
+          "Box 80 x 50 x 30 right"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 10,
+      "total": {
+        "volume_mm3": 102679.3
+      }
+    },
+    "tolerance": 0.001
+  }
+}

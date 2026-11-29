@@ -334,10 +334,10 @@ pub struct Built {
 
 /// Builds a laser part from `d` in the run's open part, named `name` (the part's name): its role
 /// sketches, the body extruded from the cut, the cut lines through it, the engraving and the score
-/// lines cut into its top, and then, unless the run previews, the body made sheet metal with the
-/// run's rule (`sheet.recognize`, its top face the sheet's surface, so its flat pattern is seen from
-/// the laser) and laid on its bottom face to print. `field` is the input an outline that can't be
-/// grown for the kerf is blamed on.
+/// lines cut into its top, and unless the run previews, the body made sheet metal with the run's
+/// rule (`sheet.recognize`, its top face the sheet's surface, so its flat pattern is seen from the
+/// laser; a part without holes is scored after this, see below) and laid on its bottom face to
+/// print. `field` is the input an outline that can't be grown for the kerf is blamed on.
 pub fn build(run: &mut Run, name: &str, d: &Drawing, sheet: &Sheet, field: &'static str) -> Result<Built, Failure> {
     let t = sheet.t;
     let cut = if d.as_drawn || sheet.grow <= 0.0 { d.cut.clone() } else { kerf::grow(&d.cut, sheet.grow).map_err(|why| Failure::Input(field, format!("can't be cut with this kerf: {why}")))? };
@@ -374,25 +374,21 @@ pub fn build(run: &mut Run, name: &str, d: &Drawing, sheet: &Sheet, field: &'sta
         let q = Qualifier { as_drawn: false, setting: Some(*setting) };
         engrave_into(run, Sketch::of(role_name(name, Role::Engrave, &q), top, cell), format!("{name} engraving {}", k + 1))?;
     }
-    if !d.score.is_empty() {
-        let role = Sketch::of(role_name(name, Role::Score, &Qualifier::default()), top, &d.score);
-        let (s, curves) = strokes(run, &role, &d.score, &format!("{name} scoring sketch"))?;
-        let mut args = json!({
-            "sketch": s,
-            "thin": true,
-            "thickness": um(sheet.kerf.max(SCORE_WIDTH)),
-            "side": "center",
-            "distance": um(SCORE_DEPTH.min(t / 4.0)),
-            "direction": "negative",
-            "operation": "cut",
-            "targets": bodies,
-            "name": format!("{name} scoring"),
-        });
-        if let Some(curves) = curves {
-            args["curves"] = json!(curves);
-        }
-        run.modify("solid.extrude", args)?;
+    // The score lines are cut before the body is made sheet metal when its cut has holes, and after
+    // when it has none: SolidCraft 0.51.2's kernel fails either way on some parts. It fails to
+    // recognise a face scored with many strokes ("planar regions: solidcore failed": the fit
+    // ladder's slot bar, which has no holes), and refuses a cut into a recognised body with some
+    // holes ("sheet machining depth is below the supported resolution": the hole gauge, at radii
+    // with no pattern). Each part OmiLaser makes works in its order, and the flat pattern keeps the
+    // score lines as pockets in both.
+    let holed = kerf::oriented(&cut).map_or(true, |loops| loops.iter().any(|(_, hole)| *hole));
+    let scored_first = holed || sheet.preview;
+    if scored_first {
+        score(run, name, d, sheet, &bodies)?;
     }
+    // The point the part's own body is laid on to print: after cut lines part it, the body that
+    // kept the part's name may be any of the pieces.
+    let mut own: Option<P> = None;
     if !sheet.preview {
         // Each piece's top face, clear of its marks: given for a part in pieces, else found.
         let mut regions: Vec<Piece> = d.engrave.clone();
@@ -404,9 +400,6 @@ pub fn build(run: &mut Run, name: &str, d: &Drawing, sheet: &Sheet, field: &'sta
         } else {
             d.pieces.clone()
         };
-        // The point the part's own body is laid on to print: after cut lines part it, the body
-        // that kept the part's name may be any of the pieces.
-        let mut own: Option<P> = None;
         if bodies.len() == 1 {
             if let Some(p) = points.first() {
                 run.modify("sheet.recognize", json!({"body": body, "rule": sheet.rule, "face": run.world([p[0], p[1], t]).map(um)}))?;
@@ -434,11 +427,41 @@ pub fn build(run: &mut Run, name: &str, d: &Drawing, sheet: &Sheet, field: &'sta
                 }
             }
         }
-        if let Some(p) = own {
-            run.print_face([p[0], p[1], 0.0])?;
-        }
+    }
+    if !scored_first {
+        score(run, name, d, sheet, &bodies)?;
+    }
+    if let Some(p) = own {
+        run.print_face([p[0], p[1], 0.0])?;
     }
     Ok(Built { body, bodies, cut })
+}
+
+/// The score lines of `d`, a part named `name` whose bodies are `bodies`: their role sketch, and
+/// grooves a kerf wide cut along them into the top face.
+fn score(run: &mut Run, name: &str, d: &Drawing, sheet: &Sheet, bodies: &[String]) -> Result<(), Failure> {
+    if d.score.is_empty() {
+        return Ok(());
+    }
+    let t = sheet.t;
+    let role = Sketch::of(role_name(name, Role::Score, &Qualifier::default()), Plane::Across(t), &d.score);
+    let (s, curves) = strokes(run, &role, &d.score, &format!("{name} scoring sketch"))?;
+    let mut args = json!({
+        "sketch": s,
+        "thin": true,
+        "thickness": um(sheet.kerf.max(SCORE_WIDTH)),
+        "side": "center",
+        "distance": um(SCORE_DEPTH.min(t / 4.0)),
+        "direction": "negative",
+        "operation": "cut",
+        "targets": bodies,
+        "name": format!("{name} scoring"),
+    });
+    if let Some(curves) = curves {
+        args["curves"] = json!(curves);
+    }
+    run.modify("solid.extrude", args)?;
+    Ok(())
 }
 
 #[cfg(test)]

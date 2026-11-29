@@ -48,12 +48,13 @@ are `omilaser.laser`, `omilaser.plate`, `omilaser.box`, `omilaser.gear-plate`,
 releases of [omigamedev/omilaser](https://github.com/omigamedev/omilaser). A newer one shows
 **Update to …** on the plugin's card in **Preferences > Plugins**.
 
-**Exporting to LightBurn.** OmiLaser makes the parts; its companion **OmiLaser Export** writes them
-as a LightBurn project or a laser SVG, each role on its own layer with its power and speed
-(SolidCraft allows one kind of entry per plugin, so the exporter is a plugin of its own). Until
-then, SolidCraft's own **Export Flat Pattern as DXF** writes each part's flat pattern, and the
-[LightBurn DXF profile](#the-lightburn-dxf-profile) OmiLaser ships puts each role on its own
-LightBurn layer.
+**Exporting to LightBurn.** OmiLaser makes the parts; its companion
+[OmiLaser Export](https://github.com/omigamedev/omilaser-export) writes them as a LightBurn project
+or a laser SVG, each role on its own layer with its power and speed (SolidCraft allows one kind of
+entry per plugin, so the exporter is a plugin of its own). Every part is sheet metal too, so
+SolidCraft's own **Export Flat Pattern as DXF** writes its flat pattern, the score and engrave lines
+as pockets, and the [LightBurn DXF profile](#the-lightburn-dxf-profile) OmiLaser ships puts each
+role on its own LightBurn layer.
 
 ## The laser profile
 

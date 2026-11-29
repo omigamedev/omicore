@@ -1,0 +1,11 @@
+{
+  "entry": "plate",
+  "description": "A servo off the deck is refused before anything is built",
+  "params": {
+    "kind": "deck",
+    "servo_x": 80
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "entry": "box",
+  "description": "A sliding lid over a lowered front, in slots near the top of the sides",
+  "params": {
+    "lid": "slide"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "panels": [
+          "Box 80 x 50 x 30 floor",
+          "Box 80 x 50 x 30 front",
+          "Box 80 x 50 x 30 back",
+          "Box 80 x 50 x 30 left",
+          "Box 80 x 50 x 30 right",
+          "Box 80 x 50 x 30 lid"
+        ],
+        "print_faces": [
+          "Box 80 x 50 x 30 floor",
+          "Box 80 x 50 x 30 front",
+          "Box 80 x 50 x 30 back",
+          "Box 80 x 50 x 30 left",
+          "Box 80 x 50 x 30 right",
+          "Box 80 x 50 x 30 lid"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 12,
+      "total": {
+        "volume_mm3": 110969.0
+      }
+    },
+    "tolerance": 0.001
+  }
+}

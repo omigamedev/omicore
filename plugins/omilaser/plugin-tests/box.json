@@ -1,0 +1,194 @@
+{
+  "entry": "box",
+  "description": "Defaults: a finger-jointed box 80 x 50 x 30 inside in 3 mm plywood, open, 40 M3 holes on the Omi grid in its floor, each panel laid flat and placed again in the box",
+  "params": {},
+  "expect": {
+    "reply": {
+      "result": {
+        "panels": [
+          "Box 80 x 50 x 30 floor",
+          "Box 80 x 50 x 30 front",
+          "Box 80 x 50 x 30 back",
+          "Box 80 x 50 x 30 left",
+          "Box 80 x 50 x 30 right"
+        ],
+        "print_faces": [
+          "Box 80 x 50 x 30 floor",
+          "Box 80 x 50 x 30 front",
+          "Box 80 x 50 x 30 back",
+          "Box 80 x 50 x 30 left",
+          "Box 80 x 50 x 30 right"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 10,
+      "total": {
+        "volume_mm3": 76164.47
+      },
+      "bodies": [
+        {
+          "name": "Box 80 x 50 x 30 floor",
+          "volume_mm3": 12200.57,
+          "bbox": {
+            "min": [
+              -43.05,
+              -104.05,
+              0.0
+            ],
+            "max": [
+              43.05,
+              -47.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 floor (Box 80 x 50 x 30 floor:2)",
+          "volume_mm3": 12200.57,
+          "bbox": {
+            "min": [
+              -43.05,
+              -28.05,
+              0.0
+            ],
+            "max": [
+              43.05,
+              28.05,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 front",
+          "volume_mm3": 8005.264,
+          "bbox": {
+            "min": [
+              -157.05,
+              -147.05,
+              0.0
+            ],
+            "max": [
+              -70.95,
+              -113.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 front (Box 80 x 50 x 30 front:2)",
+          "volume_mm3": 8005.264,
+          "bbox": {
+            "min": [
+              -43.05,
+              -28.0,
+              -0.05
+            ],
+            "max": [
+              43.05,
+              -25.0,
+              33.05
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 back",
+          "volume_mm3": 8005.343,
+          "bbox": {
+            "min": [
+              -61.05,
+              -147.05,
+              0.0
+            ],
+            "max": [
+              25.05,
+              -113.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 back (Box 80 x 50 x 30 back:2)",
+          "volume_mm3": 8005.343,
+          "bbox": {
+            "min": [
+              -43.05,
+              25.0,
+              -0.05
+            ],
+            "max": [
+              43.05,
+              28.0,
+              33.05
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 left",
+          "volume_mm3": 4935.622,
+          "bbox": {
+            "min": [
+              34.95,
+              -147.05,
+              0.0
+            ],
+            "max": [
+              91.05,
+              -113.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 left (Box 80 x 50 x 30 left:2)",
+          "volume_mm3": 4935.622,
+          "bbox": {
+            "min": [
+              -43.0,
+              -28.05,
+              -0.05
+            ],
+            "max": [
+              -40.0,
+              28.05,
+              33.05
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 right",
+          "volume_mm3": 4935.432,
+          "bbox": {
+            "min": [
+              100.95,
+              -147.05,
+              0.0
+            ],
+            "max": [
+              157.05,
+              -113.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 right (Box 80 x 50 x 30 right:2)",
+          "volume_mm3": 4935.432,
+          "bbox": {
+            "min": [
+              40.0,
+              -28.05,
+              -0.05
+            ],
+            "max": [
+              43.0,
+              28.05,
+              33.05
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}
