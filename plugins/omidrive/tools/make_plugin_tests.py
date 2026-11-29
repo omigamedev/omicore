@@ -61,6 +61,8 @@ cases = [
     ("bearing-bushing", "bearing", "A plain bushing in a pillow block on the toy grid", {"kind": "bushing", "housing": "pillow", "grid": "toy"}, None, None, None),
     ("bearing-thrust", "bearing", "A thrust washer", {"kind": "thrust"}, None, None, None),
     ("bearing-seat-608", "bearing", "A 608 bearing's seat in a four-bolt flange on the Omi grid", {"kind": "seat", "bearing": "608", "housing": "flange"}, None, faces("Flange bearing 608"), None),
+    ("bearing-flange-thick", "bearing", "A 60 mm roller bearing in a flange thicker than it: the plate is cut through over the races", {"housing": "flange", "outside": 60}, None, None, None),
+    ("bearing-bushing-flange", "bearing", "A 2 mm bushing in a 3 mm flange: its bore runs through the plate", {"kind": "bushing", "width": 2, "housing": "flange"}, None, None, None),
     ("bearing-seat-mr105", "bearing", "An MR105's seat, shielded, in an insert", {"kind": "seat", "bearing": "MR105"}, None, None, None),
     ("bearing-refused", "bearing", "More rollers than fit are refused", {"rollers": 32}, None, None, "invalid_input"),
     ("adaptor", "adaptor", "Defaults: a 5 mm D motor shaft pressed into an 8 mm hex sleeve", {}, None, faces("Adaptor d 5 to hex 8"), None, True),

@@ -337,6 +337,9 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
             }
             _ => {
                 plan.flange = (0.25 * plan.boss).max(3.0);
+                // The boss as thick as the plate at least, so what is cut through the bearing (its
+                // races, its bore, a seat's pocket) goes through the plate too.
+                plan.thickness = plan.thickness.max(plan.flange);
                 plan.holes = match plan.bolts {
                     2 => vec![[-spacing / 2.0, 0.0], [spacing / 2.0, 0.0]],
                     3 => {
@@ -788,5 +791,35 @@ mod tests {
         let edge = plan_of(json!({"bore": 2, "outside": 40})).unwrap();
         assert_eq!(edge.rolling.unwrap().count, 3);
         assert!(matches!(plan_of(json!({"bore": 2, "outside": 40, "rollers": 4})), Err(Failure::Input("rollers", _))));
+    }
+
+    #[test]
+    fn a_flange_thicker_than_its_bearing_is_cut_through_over_it() {
+        // The flange plate is a quarter of the boss and 3 mm at least: over a thinner bearing its
+        // top closed the races, the rollers and the bore over.
+        use crate::tests::{build, Fake};
+        for v in [
+            json!({"housing": "flange", "outside": 60}),
+            json!({"housing": "flange", "outside": 50}),
+            json!({"kind": "ball", "bore": 10, "housing": "flange"}),
+            json!({"kind": "bushing", "width": 2, "housing": "flange"}),
+        ] {
+            let p = plan_of(v.clone()).unwrap();
+            let mut h = Fake::default();
+            build(&mut h, "bearing", v.clone()).unwrap();
+            let extrudes = h.args("solid.extrude");
+            let named = |end: &str| extrudes.iter().find(|a| a["name"].as_str().unwrap().ends_with(end)).map(|a| (a["name"].as_str().unwrap().to_string(), a["distance"].as_f64().unwrap()));
+            let (plate, flange) = named(" flange").unwrap();
+            let name = plate.strip_suffix(" flange").unwrap();
+            let top = flange.max(named(" boss").unwrap().1);
+            // What is cut out of the outer part's middle: the race's revolved section and the cut
+            // over it, or the bore, each from under the bed.
+            let distance = |what: &str| extrudes.iter().find(|a| a["name"] == json!(format!("{name} {what}"))).map(|a| a["distance"].as_f64().unwrap());
+            let race = h.sketch(&format!("{name} race profile")).map_or(f64::MIN, |s| s.iter().flat_map(|q| q.sample(0.1)).map(|q| q[1]).fold(f64::MIN, f64::max));
+            let over = distance("over the race").map_or(f64::MIN, |d| p.width + d);
+            let bore = distance("bore").map_or(f64::MIN, |d| d - 0.5);
+            let cut = race.max(over).max(bore);
+            assert!(cut > top + 0.1, "{v}: the part stands {top} tall, its middle is cut to {cut}");
+        }
     }
 }
