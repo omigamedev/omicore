@@ -12,7 +12,9 @@
 //! - a `Shape` per path, `Type="Path"` with its `CutIndex` (its layer), a `VertList` of vertices
 //!   `V<x> <y>`, each with its control points `c0x…c0y…` (out) and `c1x…c1y…` (in), or `c0x1`
 //!   and `c1x1` for none, and a `PrimList` of lines `L<a> <b>` and Béziers `B<a> <b>` between
-//!   vertices, or `LineClosed` and `LineOpen` for a polygon and a polyline; `Type="Ellipse"`
+//!   vertices, or `LineClosed` for a polygon (LightBurn 1.0.02 to 2.1.01 save one so); a polyline
+//!   has its lines written out, `L0 1L1 2`, as LightBurn 1.0.06, 1.1.03 and 1.3.00 save one (only
+//!   0.9.24 wrote `LineOpen`, which some readers of the format skip); `Type="Ellipse"`
 //!   with `Rx` and `Ry` for circles and ellipses; `Type="Rect"` with `W`, `H` and `Cr`; and
 //!   `Type="Group"` with its `Children`; each with its `XForm`, `a b c d e f` for
 //!   x' = a·x + c·y + e, y' = b·x + d·y + f;
@@ -135,8 +137,9 @@ pub fn vert_prim(p: &Path) -> Option<(String, String)> {
             None => verts.push_str("c1x1"),
         }
     }
-    let prims = if prims.iter().all(|(cubic, ..)| !cubic) {
-        if p.closed { "LineClosed".to_string() } else { "LineOpen".to_string() }
+    // A polygon in short; anything else, a polyline too, piece by piece, as LightBurn saves them.
+    let prims = if p.closed && prims.iter().all(|(cubic, ..)| !cubic) {
+        "LineClosed".to_string()
     } else {
         prims.iter().map(|(cubic, a, b)| format!("{}{a} {b}", if *cubic { 'B' } else { 'L' })).collect()
     };
@@ -261,13 +264,32 @@ mod tests {
 
     /// Every element and attribute name found in projects LightBurn itself saved, 0.9.24 to 2.1.01,
     /// that the writer uses (the README's "The .lbrn2 format" names the projects); with the values
-    /// of `type`, `Type` and `scanOpt` seen there.
+    /// of `type`, `Type` and `scanOpt` seen there, and the one short `PrimList` they hold besides
+    /// primitives written out (`LineOpen` only 0.9.24 wrote: 1.0.06 on write a polyline's lines).
     const SAVED_BY_LIGHTBURN: [&str; 36] = [
         "LightBurnProject", "AppVersion", "FormatVersion", "MaterialHeight", "MirrorX", "MirrorY", "CutSetting", "type", "Value", "index", "name", "minPower",
         "maxPower", "speed", "kerf", "priority", "doOutput", "numPasses", "scanOpt", "interval", "Shape", "Type", "CutIndex", "VertID", "PrimID", "XForm",
         "VertList", "PrimList", "Children", "Rx", "Ry", "W", "H", "Cr", "Notes", "ShowOnLoad",
     ];
     const VALUES_SAVED_BY_LIGHTBURN: [&str; 9] = ["Cut", "Scan", "Tool", "Path", "Ellipse", "Rect", "Group", "mergeAll", "LineClosed"];
+
+    /// A `PrimList` of primitives written out, `L0 1B1 2`, as (kind, from, to): `None` when it is
+    /// not one.
+    fn primitives(list: &str) -> Option<Vec<(char, usize, usize)>> {
+        let mut out = Vec::new();
+        let mut rest = list;
+        while let Some(kind) = rest.chars().next() {
+            if kind != 'L' && kind != 'B' {
+                return None;
+            }
+            let body = &rest[1..];
+            let end = body.find(['L', 'B']).unwrap_or(body.len());
+            let (a, b) = body[..end].split_once(' ')?;
+            out.push((kind, a.parse().ok()?, b.parse().ok()?));
+            rest = &body[end..];
+        }
+        (!out.is_empty()).then_some(out)
+    }
 
     #[test]
     fn the_writer_uses_only_names_lightburn_itself_writes() {
@@ -283,10 +305,15 @@ mod tests {
             priority: 0,
         };
         let layers = [layer(Layer(0), Mode::Fill, true), layer(Layer(2), Mode::Line, true), layer(Layer(5), Mode::Line, false), layer(Layer::T1, Mode::Tool, true)];
+        let open = |segs: Vec<Seg>| Shape::Path(Path { start: [0.0, 0.0], segs, closed: false });
         let items = vec![
             Item { layer: Layer(0), role: Role::Engrave, shape: Shape::Path(square()) },
             Item { layer: Layer(2), role: Role::Cut, shape: Shape::Ellipse { c: [1.0, 1.0], rx: 2.0, ry: 1.0, angle: 0.5 } },
-            Item { layer: Layer(5), role: Role::Note, shape: Shape::Path(Path { start: [0.0, 0.0], segs: vec![Seg::Cubic([0.0, 1.0], [1.0, 1.0], [1.0, 0.0])], closed: false }) },
+            Item { layer: Layer(5), role: Role::Note, shape: open(vec![Seg::Cubic([0.0, 1.0], [1.0, 1.0], [1.0, 0.0])]) },
+            // A stroke and a polyline, as score lines and hinge slits are.
+            Item { layer: Layer(2), role: Role::Cut, shape: open(vec![Seg::Line([5.0, 0.0])]) },
+            Item { layer: Layer(2), role: Role::Cut, shape: open(vec![Seg::Line([5.0, 0.0]), Seg::Line([5.0, 2.5]), Seg::Line([7.0, 2.5])]) },
+            Item { layer: Layer(2), role: Role::Cut, shape: Shape::Path(Path { start: [0.0, 0.0], segs: vec![Seg::Cubic([0.0, 5.0], [10.0, 5.0], [10.0, 0.0]), Seg::Line([0.0, 0.0])], closed: true }) },
         ];
         let text = write(&layers.iter().collect::<Vec<_>>(), &[Drawn { part: "P".into(), items }], &[Sheet { origin: [0.0, 0.0], size: [10.0, 10.0] }], Some(Layer::T1), "n", true);
         let mut names = Vec::new();
@@ -305,6 +332,19 @@ mod tests {
         for n in &names {
             assert!(SAVED_BY_LIGHTBURN.contains(&n.as_str()), "`{n}` is not a name LightBurn writes");
         }
+        // Each PrimList as LightBurn writes one: LineClosed, or its primitives from vertex 0 on,
+        // each from the vertex the one before reached.
+        let lists: Vec<&str> = text.split("<PrimList>").skip(1).map(|t| t.split("</PrimList>").next().unwrap_or("")).collect();
+        assert_eq!(lists.len(), 5, "{text}");
+        for list in &lists {
+            if VALUES_SAVED_BY_LIGHTBURN.contains(list) {
+                continue;
+            }
+            let prims = primitives(list).unwrap_or_else(|| panic!("`{list}` is not a PrimList LightBurn writes"));
+            assert_eq!(prims[0].1, 0, "{list}");
+            assert!(prims.windows(2).all(|w| w[1].1 == w[0].2), "{list}");
+        }
+        assert_eq!(lists, ["LineClosed", "B0 1", "L0 1", "L0 1L1 2L2 3", "B0 1L1 0"]);
         // Each layer mode and shape kind was written.
         for v in ["type=\"Scan\"", "type=\"Cut\"", "type=\"Tool\"", "Type=\"Ellipse\"", "Type=\"Path\"", "Type=\"Rect\"", "Type=\"Group\"", "<doOutput Value=\"0\"/>", "Value=\"mergeAll\""] {
             assert!(text.contains(v), "{v}\n{text}");
@@ -318,12 +358,13 @@ mod tests {
     }
 
     #[test]
-    fn a_polygon_is_line_closed_and_a_polyline_line_open() {
+    fn a_polygon_is_line_closed_and_a_polyline_its_lines() {
         let (v, p) = vert_prim(&square()).unwrap();
         assert_eq!(v, "V0 0c0x1c1x1V10 0c0x1c1x1V10 10c0x1c1x1V0 10c0x1c1x1");
         assert_eq!(p, "LineClosed");
+        // As LightBurn 1.0.06 to 1.3.00 save an open polyline: its lines one by one.
         let open = Path { start: [0.0, 0.0], segs: vec![Seg::Line([5.0, 0.0]), Seg::Line([5.0, 2.5])], closed: false };
-        assert_eq!(vert_prim(&open).unwrap(), ("V0 0c0x1c1x1V5 0c0x1c1x1V5 2.5c0x1c1x1".into(), "LineOpen".into()));
+        assert_eq!(vert_prim(&open).unwrap(), ("V0 0c0x1c1x1V5 0c0x1c1x1V5 2.5c0x1c1x1".into(), "L0 1L1 2".into()));
     }
 
     #[test]

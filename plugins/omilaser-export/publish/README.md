@@ -165,8 +165,9 @@ from public repositories: LightBurn 0.9.24, 1.0.02, 1.0.06, 1.1.03, 1.3.00, 1.3.
   `doOutput`;
 - `Shape` elements: `Path` (`VertList` vertices `V<x> <y>` with Bézier controls `c0x…c0y…` out
   and `c1x…c1y…` in, `c0x1`/`c1x1` for none; `PrimList` of `L<a> <b>` and `B<a> <b>`, or
-  `LineClosed`/`LineOpen`), `Ellipse` (`Rx`, `Ry`), `Rect` (`W`, `H`, `Cr`) and `Group`, each
-  with its `XForm`;
+  `LineClosed` for a polygon; an open polyline has its lines written out, `L0 1L1 2`, as
+  LightBurn 1.0.06, 1.1.03 and 1.3.00 save one, where 0.9.24 wrote `LineOpen`), `Ellipse` (`Rx`,
+  `Ry`), `Rect` (`W`, `H`, `Cr`) and `Group`, each with its `XForm`;
 - `Notes` last; a setting or shape added after it is silently dropped.
 
 ## Source

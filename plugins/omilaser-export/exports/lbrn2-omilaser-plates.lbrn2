@@ -323,32 +323,32 @@
             <Shape Type="Path" CutIndex="1" VertID="2" PrimID="2">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V48.05 44.7167c0x1c1x1V47.2167 45.55c0x1c1x1V45.55 45.55c0x1c1x1V44.7167 44.7167c0x1c1x1V44.7167 41.3833c0x1c1x1V45.55 40.55c0x1c1x1V47.2167 40.55c0x1c1x1V48.05 41.3833c0x1c1x1V48.05 43.05c0x1c1x1V46.3833 43.05c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6L6 7L7 8L8 9</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="3" PrimID="3">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V48.8833 40.55c0x1c1x1V48.8833 45.55c0x1c1x1V51.3833 45.55c0x1c1x1V52.2167 44.7167c0x1c1x1V52.2167 43.8833c0x1c1x1V51.3833 43.05c0x1c1x1V48.8833 43.05c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="4" PrimID="4">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V50.55 43.05c0x1c1x1V52.2167 40.55c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="5" PrimID="5">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V53.8833 45.55c0x1c1x1V55.55 45.55c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="6" PrimID="6">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V54.7167 45.55c0x1c1x1V54.7167 40.55c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="7" PrimID="7">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V53.8833 40.55c0x1c1x1V55.55 40.55c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="8" PrimID="8">
                 <XForm>1 0 0 1 0 0</XForm>
@@ -358,27 +358,27 @@
             <Shape Type="Path" CutIndex="1" VertID="9" PrimID="9">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V66.3833 44.7167c0x1c1x1V67.2167 45.55c0x1c1x1V67.2167 40.55c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1L1 2</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="10" PrimID="10">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V66.3833 40.55c0x1c1x1V68.05 40.55c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="11" PrimID="11">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V69.7167 44.7167c0x1c1x1V70.55 45.55c0x1c1x1V72.2167 45.55c0x1c1x1V73.05 44.7167c0x1c1x1V73.05 43.8833c0x1c1x1V69.7167 40.55c0x1c1x1V73.05 40.55c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="12" PrimID="12">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V73.8833 40.55c0x1c1x1V77.2167 45.55c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="13" PrimID="13">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V73.8833 45.55c0x1c1x1V77.2167 40.55c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="14" PrimID="14">
                 <XForm>1 0 0 1 0 0</XForm>
@@ -388,7 +388,7 @@
             <Shape Type="Path" CutIndex="1" VertID="15" PrimID="15">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V78.8833 43.05c0x1c1x1V78.05 42.2167c0x1c1x1V78.05 41.3833c0x1c1x1V78.8833 40.55c0x1c1x1V80.55 40.55c0x1c1x1V81.3833 41.3833c0x1c1x1V81.3833 42.2167c0x1c1x1V80.55 43.05c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6L6 7</PrimList>
             </Shape>
         </Children>
     </Shape>
@@ -687,57 +687,57 @@
             <Shape Type="Path" CutIndex="1" VertID="21" PrimID="21">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V178.5667 44.8c0x1c1x1V176.2333 44.8c0x1c1x1V176.2333 41.3c0x1c1x1V178.5667 41.3c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1L1 2L2 3</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="22" PrimID="22">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V176.2333 43.05c0x1c1x1V177.9833 43.05c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="23" PrimID="23">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V181.4833 44.2167c0x1c1x1V180.9 44.8c0x1c1x1V179.7333 44.8c0x1c1x1V179.15 44.2167c0x1c1x1V179.15 41.8833c0x1c1x1V179.7333 41.3c0x1c1x1V180.9 41.3c0x1c1x1V181.4833 41.8833c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6L6 7</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="24" PrimID="24">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V182.0667 41.3c0x1c1x1V182.0667 44.8c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="25" PrimID="25">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V184.4 44.8c0x1c1x1V182.0667 42.4667c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="26" PrimID="26">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V182.825 43.225c0x1c1x1V184.4 41.3c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="27" PrimID="27">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V188.4833 44.2167c0x1c1x1V189.0667 44.8c0x1c1x1V189.0667 41.3c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1L1 2</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="28" PrimID="28">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V188.4833 41.3c0x1c1x1V189.65 41.3c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="29" PrimID="29">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V190.8167 44.2167c0x1c1x1V191.4 44.8c0x1c1x1V192.5667 44.8c0x1c1x1V193.15 44.2167c0x1c1x1V193.15 43.6333c0x1c1x1V190.8167 41.3c0x1c1x1V193.15 41.3c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="30" PrimID="30">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V193.7333 41.3c0x1c1x1V196.0667 44.8c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="31" PrimID="31">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V193.7333 44.8c0x1c1x1V196.0667 41.3c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1</PrimList>
             </Shape>
             <Shape Type="Path" CutIndex="1" VertID="32" PrimID="32">
                 <XForm>1 0 0 1 0 0</XForm>
@@ -747,7 +747,7 @@
             <Shape Type="Path" CutIndex="1" VertID="33" PrimID="33">
                 <XForm>1 0 0 1 0 0</XForm>
                 <VertList>V197.2333 43.05c0x1c1x1V196.65 42.4667c0x1c1x1V196.65 41.8833c0x1c1x1V197.2333 41.3c0x1c1x1V198.4 41.3c0x1c1x1V198.9833 41.8833c0x1c1x1V198.9833 42.4667c0x1c1x1V198.4 43.05c0x1c1x1</VertList>
-                <PrimList>LineOpen</PrimList>
+                <PrimList>L0 1L1 2L2 3L3 4L4 5L5 6L6 7</PrimList>
             </Shape>
         </Children>
     </Shape>
