@@ -1,0 +1,31 @@
+{
+  "entry": "track",
+  "description": "Flat links without horns, no tensioner, three 24 mm road wheels, on XY",
+  "params": {
+    "grousers": "flat",
+    "horns": false,
+    "tensioner": false,
+    "wheels": 3,
+    "wheel": 24,
+    "plane": "XY"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Track link 11 x 40",
+          "Track sprocket 12T 11",
+          "Track idler 34.45",
+          "Road wheel 24"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 53,
+      "total": {
+        "volume_mm3": 195896.1
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "entry": "track",
+  "description": "A 17 mm hex given without the drive, which is a hex unless set otherwise: kept, on a 20-tooth sprocket",
+  "params": {
+    "hex": "17",
+    "teeth": 20
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "links": 56,
+        "print_faces": [
+          "Track link 11 x 40",
+          "Track sprocket 20T 11",
+          "Track idler 62.85",
+          "Road wheel 30",
+          "Track tensioner 11"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 63,
+      "total": {
+        "volume_mm3": 341143.0
+      }
+    },
+    "tolerance": 0.001
+  }
+}

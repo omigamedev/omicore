@@ -70,6 +70,21 @@ cases = [
     ("hub-7-bore-4.5", "hub", "A 7 mm hex on a 4.5 mm axle: its print face on the flat ring between the foot's chamfer and the bore's mouth", {"hex": "7", "bore": 4.5}, None, None, None),
     ("hub-pin-without-style", "hub", "A 3 mm pin given without the style, which is pinned unless set otherwise: kept, a 3.35 mm slot", {"pin_diameter": 3}, None, {"pin_slot_mm": {"width": 3.35, "depth": 3.2}}, None),
     ("hub-refused-bore", "hub", "A bore whose chamfered mouth leaves a 7 mm hex's foot no flat ring to print on is refused", {"style": "free", "hex": "7", "bore": 5}, None, None, "invalid_input"),
+    ("track", "track", "Defaults: a 1/10 track, 48 links of 11 mm on 1.75 mm filament pins round a 12-tooth sprocket on a 12 mm hex, an idler on its tensioner and five road wheels, geared to turn together", {}, None, {"links": 48, "centre_distance_mm": {"asked": 200.0, "built": 198.0}}, None),
+    ("track-link", "track", "One link as it prints: its side, the knuckles' room and their bevels, the window and two guide horns", {"parts": "link"}, None, None, None, True),
+    ("track-link-printed-pin", "track", "One link and its printed pin, lying beside it", {"parts": "link", "pin": "printed"}, None, None, None, True),
+    ("track-snap", "track", "Snap links with two grouser bars a link: studs on the arms, their hole a teardrop over the studs' sweep", {"link": "snap", "grousers": "double"}, None, None, None),
+    ("track-snap-link", "track", "One snap link: its arms cut free by slots, the centre knuckle's lead-ins, the studs", {"link": "snap", "parts": "link"}, None, None, None, True),
+    ("track-pin-drive-bearings", "track", "Steel pins, a sprocket on a pin drive, and the idler and road wheels on two 624 bearings each", {"pin": "steel", "sprocket": "pin", "bearing": "ball"}, None, None, None),
+    ("track-printed-pins", "track", "Printed pins at every hinge of a 120 mm track", {"pin": "printed", "centre": 120}, None, {"links": 34}, None),
+    ("track-flat-no-horns", "track", "Flat links without horns, no tensioner, three 24 mm road wheels, on XY", {"grousers": "flat", "horns": False, "tensioner": False, "wheels": 3, "wheel": 24, "plane": "XY"}, None, None, None),
+    ("track-17-hex", "track", "A 17 mm hex given without the drive, which is a hex unless set otherwise: kept, on a 20-tooth sprocket", {"hex": "17", "teeth": 20}, None, {"links": 56}, None),
+    ("track-longest", "track", "The longest track one run builds: 759 mm between the axles, 150 links, in all 256 host calls a run has (commands and progress reports)", {"centre": 759}, None, {"links": 150}, None),
+    ("track-longest-printed-pins", "track", "The longest track with printed pins: 308 mm, 68 links and their pins, in 253 host calls", {"pin": "printed", "centre": 308}, None, {"links": 68}, None),
+    ("track-scale-24", "track", "From the scale in a 1/24 design: a 7 mm pitch track on the 7 mm hex", {}, "scale-24.sc", None, None),
+    ("track-elephant-foot", "track", "On a printer whose first layers spread 0.3 mm: the links' bevels and the tensioner's foot 0.6 mm, every print face clear of them", {"pin": "printed", "centre": 120}, "elephant-foot-0.3.sc", None, None),
+    ("track-refused-teeth", "track", "An odd number of teeth is refused: the track wraps half the sprocket", {"teeth": 13}, None, None, "invalid_input"),
+    ("track-refused-long", "track", "A track too long for one run is refused before anything is built", {"centre": 1000}, None, None, "invalid_input"),
 ]
 
 # Every part OmiWheels makes is printed: each body the reply lists lies on a print face.

@@ -1,0 +1,41 @@
+{
+  "entry": "track",
+  "description": "One link as it prints: its side, the knuckles' room and their bevels, the window and two guide horns",
+  "params": {
+    "parts": "link"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Track link 11 x 40"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 2094.723
+      },
+      "bodies": [
+        {
+          "name": "Track link 11 x 40",
+          "volume_mm3": 2094.723,
+          "bbox": {
+            "min": [
+              -3.3,
+              -20.0,
+              0.0
+            ],
+            "max": [
+              14.3,
+              20.0,
+              11.6
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

@@ -292,10 +292,11 @@ The **tensioner** is a printed plate the idler turns on, screwed to the hull wit
 through its slots: slide it out to tension the track. It travels a pitch either way of the middle,
 so a link can be taken out or put in.
 
-**One run.** SolidCraft gives a plugin's run 256 commands. The links along the straight runs are
-copied one command each, and those round the sprocket and the idler two each, so a track of about
-170 links on filament pins, or 75 with printed pins, is the longest one run builds. A longer one is
-refused before anything is built, with how much shorter it must be.
+**One run.** SolidCraft gives a plugin's run 256 host calls, its commands and its progress
+reports. The links along the straight runs are copied one command each, and those round the
+sprocket and the idler two each, so at 1/10 a track 759 mm between the axles (150 links) on
+filament pins, or 308 mm (68 links) with printed pins, is the longest one run builds. A longer one
+is refused before anything is built, with how much shorter it must be.
 
 ## Fits and printing
 

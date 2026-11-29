@@ -1,0 +1,29 @@
+{
+  "entry": "track",
+  "description": "Steel pins, a sprocket on a pin drive, and the idler and road wheels on two 624 bearings each",
+  "params": {
+    "pin": "steel",
+    "sprocket": "pin",
+    "bearing": "ball"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Track link 11 x 40",
+          "Track sprocket 12T 11",
+          "Track idler 34.45",
+          "Road wheel 30",
+          "Track tensioner 11"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 56,
+      "total": {
+        "volume_mm3": 242449.5
+      }
+    },
+    "tolerance": 0.001
+  }
+}

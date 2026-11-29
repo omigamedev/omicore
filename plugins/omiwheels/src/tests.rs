@@ -649,7 +649,13 @@ fn planned_calls(h: &Fake, params: Value) -> usize {
     let plan = track_plan(h, params).unwrap();
     let mut probe = Fake { params: h.params.clone(), ..Fake::default() };
     let ctx = entries::Ctx::read(&mut probe).unwrap();
-    plan.calls(h.preview, ctx.bed_chamfer(), ctx.printer.layer)
+    plan.commands(h.preview, ctx.bed_chamfer(), ctx.printer.layer)
+}
+
+/// The host calls SolidCraft counts for a run that sent `h`'s commands: those and its progress
+/// reports, which the fake does not record.
+fn counted(h: &Fake, params: &Value) -> usize {
+    h.calls.len() + track_plan(&Fake::default(), params.clone()).unwrap().progress_reports()
 }
 
 /// Where a placement puts the point `p` of its part: its matrix applied.
@@ -706,7 +712,7 @@ fn a_track_is_one_link_placed_round_the_loop_with_its_wheels_geared_to_the_sproc
     // and is what the plan counted.
     assert_eq!(out["print_faces"], out["bodies"]);
     assert_eq!(out["bodies"].as_array().unwrap().len(), 5);
-    assert!(h.calls.len() <= 256 && h.calls.len() == planned_calls(&Fake::default(), json!({})), "{} calls, {} planned", h.calls.len(), planned_calls(&Fake::default(), json!({})));
+    assert!(counted(&h, &json!({})) <= 256 && h.calls.len() == planned_calls(&Fake::default(), json!({})), "{} calls, {} planned", h.calls.len(), planned_calls(&Fake::default(), json!({})));
     assert!(out["motion_note"].as_str().unwrap().contains("Drive Joints"));
     // Filament pins: bought, one a link.
     assert!(out["hardware"][0].as_str().unwrap().starts_with("48 pins of 1.75 mm filament"), "{}", out["hardware"]);
@@ -766,7 +772,7 @@ fn every_kind_of_track_builds_in_the_calls_its_plan_counts() {
     ] {
         let mut h = Fake::default();
         let out = build(&mut h, "track", params.clone()).unwrap_or_else(|e| panic!("{params}: {e:?}"));
-        assert!(h.calls.len() <= 256, "{params}: {} calls", h.calls.len());
+        assert!(counted(&h, &params) <= 256, "{params}: {} calls", h.calls.len());
         assert_eq!(h.calls.len(), planned_calls(&Fake::default(), params.clone()), "{params}");
         assert_eq!(out["print_faces"], out["bodies"], "{params}");
         assert!(out.get("warnings").is_none(), "{params}: {}", out["warnings"]);
@@ -817,10 +823,13 @@ fn the_longest_track_one_run_builds_takes_at_most_256_calls_and_a_longer_one_is_
         }
         let mut h = Fake::default();
         let out = build(&mut h, "track", json!({"pin": pin, "centre": longest})).unwrap();
-        assert!(h.calls.len() <= 256 && h.calls.len() > 230, "{pin}: {} calls for {} links", h.calls.len(), out["links"]);
-        assert_eq!(h.calls.len(), planned_calls(&Fake::default(), json!({"pin": pin, "centre": longest})));
+        let params = json!({"pin": pin, "centre": longest});
+        let host_calls = counted(&h, &params);
+        assert!(host_calls <= 256 && host_calls > 240, "{pin}: {host_calls} host calls for {} links", out["links"]);
+        assert_eq!(h.calls.len(), planned_calls(&Fake::default(), params.clone()));
         let links = out["links"].as_u64().unwrap();
-        assert!(if pin == "printed" { links >= 70 } else { links >= 150 }, "{pin}: {links} links");
+        println!("{pin} pins: the longest track is {longest} mm between the axles, {links} links, {host_calls} host calls");
+        assert!(if pin == "printed" { links >= 65 } else { links >= 145 }, "{pin}: {links} links");
         // A preview of it takes fewer.
         let mut h = Fake { preview: true, ..Fake::default() };
         build(&mut h, "track", json!({"pin": pin, "centre": longest})).unwrap();
@@ -917,7 +926,7 @@ fn a_track_follows_the_designs_scale_and_its_printers_fits() {
             let mut h = Fake::default();
             h.set_param("omi_scale", &n.to_string(), "");
             let out = build(&mut h, "track", params.clone()).unwrap_or_else(|e| panic!("1/{n} {params}: {e:?}"));
-            assert!(h.calls.len() <= 256, "1/{n} {params}: {} calls", h.calls.len());
+            assert!(h.calls.len() + 3 <= 256, "1/{n} {params}: {} calls", h.calls.len());
             assert_eq!(out["print_faces"], out["bodies"], "1/{n} {params}");
         }
     }

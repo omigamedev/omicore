@@ -1,0 +1,30 @@
+{
+  "entry": "track",
+  "description": "Printed pins at every hinge of a 120 mm track",
+  "params": {
+    "pin": "printed",
+    "centre": 120
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "links": 34,
+        "print_faces": [
+          "Track link 11 x 40",
+          "Track pin 3 x 39",
+          "Track sprocket 12T 11",
+          "Track idler 34.45",
+          "Road wheel 30",
+          "Track tensioner 11"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 73,
+      "total": {
+        "volume_mm3": 158327.3
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "entry": "track",
+  "description": "On a printer whose first layers spread 0.3 mm: the links' bevels and the tensioner's foot 0.6 mm, every print face clear of them",
+  "params": {
+    "pin": "printed",
+    "centre": 120
+  },
+  "design": "elephant-foot-0.3.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Track link 11 x 40",
+          "Track pin 3 x 39",
+          "Track sprocket 12T 11",
+          "Track idler 34.45",
+          "Road wheel 30",
+          "Track tensioner 11"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 73,
+      "total": {
+        "volume_mm3": 158155.6
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "entry": "track",
+  "description": "Defaults: a 1/10 track, 48 links of 11 mm on 1.75 mm filament pins round a 12-tooth sprocket on a 12 mm hex, an idler on its tensioner and five road wheels, geared to turn together",
+  "params": {},
+  "expect": {
+    "reply": {
+      "result": {
+        "links": 48,
+        "centre_distance_mm": {
+          "asked": 200.0,
+          "built": 198.0
+        },
+        "print_faces": [
+          "Track link 11 x 40",
+          "Track sprocket 12T 11",
+          "Track idler 34.45",
+          "Road wheel 30",
+          "Track tensioner 11"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 56,
+      "total": {
+        "volume_mm3": 250918.7
+      }
+    },
+    "tolerance": 0.001
+  }
+}

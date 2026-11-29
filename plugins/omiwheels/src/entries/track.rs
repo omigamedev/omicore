@@ -193,10 +193,27 @@ impl TrackPlan {
         }
     }
 
-    /// How many host calls the run makes, as [`build`] makes them: so a track too long for one
-    /// run is refused before anything is built. A preview leaves out the print faces, the bevels,
-    /// the bridges and the joints.
-    pub fn calls(&self, preview: bool, ce: f64, layer: f64) -> usize {
+    /// How many host calls SolidCraft counts for the run: its commands ([`TrackPlan::commands`])
+    /// and its progress reports, which count as host calls too (a request whether the run was
+    /// cancelled does not).
+    pub fn host_calls(&self, preview: bool, ce: f64, layer: f64) -> usize {
+        self.commands(preview, ce, layer) + self.progress_reports()
+    }
+
+    /// The progress reports [`build`] makes: one as it starts, one as it places the links, and
+    /// the run's last; one link alone, the first and the last.
+    pub fn progress_reports(&self) -> usize {
+        if self.one_link {
+            2
+        } else {
+            3
+        }
+    }
+
+    /// How many commands the run sends, as [`build`] sends them: so a track too long for one run
+    /// is refused before anything is built. A preview leaves out the print faces, the bevels, the
+    /// bridges and the joints.
+    pub fn commands(&self, preview: bool, ce: f64, layer: f64) -> usize {
         let full = usize::from(!preview);
         let link = &self.link;
         // The settings, the preview, and the run's start: the names taken, the active component.
@@ -532,13 +549,13 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
         warnings,
     };
     if !plan.one_link {
-        let need = plan.calls(false, ce, pr.layer);
+        let need = plan.host_calls(false, ce, pr.layer);
         if need > HOST_CALLS {
             let per = if plan.printed_pin().is_some() { 2 } else { 1 };
             let fewer = (need - HOST_CALLS).div_ceil(2 * per);
             return Err(Failure::Input(
                 "centre",
-                format!("gives {} links, which take {need} SolidCraft commands to build, and a run has {HOST_CALLS}: a centre distance {} pitches ({:.0} mm) shorter, a longer pitch{}", plan.looped.links(), fewer, f64::from(fewer as u32) * pitch, if per == 2 { ", or pins that are not printed parts" } else { "" }),
+                format!("gives {} links, which take {need} host calls to build, and a run has {HOST_CALLS}: a centre distance {} pitches ({:.0} mm) shorter, a longer pitch{}", plan.looped.links(), fewer, f64::from(fewer as u32) * pitch, if per == 2 { ", or pins that are not printed parts" } else { "" }),
             ));
         }
     }
@@ -596,7 +613,8 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         }
     }
     let mut run = Run::start(host, &stems, "XY")?.previewing(ctx.preview);
-    run.progress(0.05, "link");
+    // Progress reports count as host calls: one now, one as the links are placed, and the run's last.
+    run.progress(0.05, "parts");
     // The link: its side across the whole width, the room for its neighbours' knuckles, their
     // bevels on the bed, the window, the horns and a snap link's studs.
     let (link_part, link_name) = run.part(&link_stem)?;
@@ -643,7 +661,6 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     // The printed pin, lying on its flat.
     let mut pin_part = None;
     if let (Some((d, l)), Some(stem)) = (plan.printed_pin(), &pin_stem) {
-        run.progress(0.15, "pin");
         let (part, name) = run.part(stem)?;
         let s = run.sketch(&Sketch::of(format!("{name} section"), Plane::Facing(0.0, -l / 2.0), &pin_section(d)))?;
         run.feature("solid.extrude", json!({"sketch": s, "distance": round(l), "operation": "new", "name": name, "body_name": name}))?;
@@ -683,7 +700,6 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         return Ok(out);
     }
     // The sprocket: its teeth, its hub, and what drives it.
-    run.progress(0.25, "sprocket");
     let (sprocket_part, sprocket_name) = run.part(&sprocket_stem)?;
     let (t, height) = (plan.tooth_width, plan.height);
     let through = match plan.drive {
@@ -738,7 +754,6 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     }
     bodies.push(run.body());
     // The idler and a road wheel: revolved, their bores or bearing seats through them.
-    run.progress(0.35, "wheels");
     let wheel_part = |run: &mut Run, stem: &str, w: &Wheel| -> Result<(usize, String), Failure> {
         let (part, name) = run.part(stem)?;
         let seat = w.bearing.map(|(_, sr, depth)| (sr, depth));
@@ -762,7 +777,6 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     // The tensioner: a plate on its chamfered foot, the idler's axle hole and two slots through it.
     let tensioner_part = match &plan.tensioner {
         Some(tn) => {
-            run.progress(0.45, "tensioner");
             let (part, name) = run.part(&tensioner_stem)?;
             let outline = plate(tn.b, tn.length);
             let s = run.sketch(&Sketch::of(format!("{name} foot profile"), Plane::Across(0.0), &[closed(&tidy(&grown(&outline, -ce)))]))?;
@@ -785,7 +799,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     };
     // Placed: the links round the loop, a run's links copies of its first, each wheel's links
     // copies placed one by one; the printed pins with them.
-    run.progress(0.55, "links");
+    run.progress(0.5, "links");
     let looped = plan.looped;
     let (k, half) = (looped.k, teeth / 2);
     let place_set = |run: &mut Run, part: usize, rise: f64, is_pin: bool| -> Result<(), Failure> {

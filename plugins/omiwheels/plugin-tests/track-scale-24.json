@@ -1,0 +1,26 @@
+{
+  "entry": "track",
+  "description": "From the scale in a 1/24 design: a 7 mm pitch track on the 7 mm hex",
+  "params": {},
+  "design": "scale-24.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Track link 7 x 17",
+          "Track sprocket 12T 7",
+          "Track idler 21.92",
+          "Road wheel 13",
+          "Track tensioner 7"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 43,
+      "total": {
+        "volume_mm3": 24655.44
+      }
+    },
+    "tolerance": 0.001
+  }
+}

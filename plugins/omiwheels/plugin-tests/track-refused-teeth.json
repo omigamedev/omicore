@@ -1,0 +1,10 @@
+{
+  "entry": "track",
+  "description": "An odd number of teeth is refused: the track wraps half the sprocket",
+  "params": {
+    "teeth": 13
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

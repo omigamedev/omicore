@@ -1,0 +1,28 @@
+{
+  "entry": "track",
+  "description": "Snap links with two grouser bars a link: studs on the arms, their hole a teardrop over the studs' sweep",
+  "params": {
+    "link": "snap",
+    "grousers": "double"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Track link 11 x 40",
+          "Track sprocket 12T 11",
+          "Track idler 34.45",
+          "Road wheel 30",
+          "Track tensioner 11"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 56,
+      "total": {
+        "volume_mm3": 254236.2
+      }
+    },
+    "tolerance": 0.001
+  }
+}
