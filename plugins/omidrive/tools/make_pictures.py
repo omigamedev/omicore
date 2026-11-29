@@ -352,6 +352,67 @@ def hold_scene(kind):
     return s
 
 
+# ---- differentials, gearboxes and axles ------------------------------------------------------------
+
+def bevel(dw, axis, origin, r, w0, w1, teeth, roles, flip=False, bore=None):
+    """A bevel gear along `axis` from w0 to w1: its back face at w0 (at w1 with `flip`), its teeth
+    narrowing to 0.62 of it at the other end."""
+    p = kit.gear(teeth, r, r * 0.86)
+    small = kit.turned(p, 0, 0.62)
+    if flip:
+        levels = [(w0, small), (w1 - 0.12 * (w1 - w0), p), (w1, p)]
+    else:
+        levels = [(w0, p), (w0 + 0.12 * (w1 - w0), p), (w1, small)]
+    kit.prism(dw, levels, roles, axis=axis, origin=origin, bore=bore)
+
+
+def spur(dw, axis, origin, r, w0, w1, teeth, roles, bore=None):
+    p = kit.gear(teeth, r, r - 2.3 * r / teeth * 1.0)
+    kit.prism(dw, [(w0, p), (w1, p)], roles, axis=axis, origin=origin, bore=bore)
+
+
+def diff_scene(layout="side", kind="open", outdrive=None):
+    """A differential along x: the outdrives, the case (or the gears inside it, opened), the ring
+    and its pinion or gear. The option's subject is blue."""
+    s = pics.Scene()
+    ring_roles = BLUE if outdrive is None and kind == "open" and layout is not None else GREY
+    case_roles = BLUE if kind == "spool" else GREY
+    rod(s.body(), "x", (0, 0, 0), 0.2, -2.3, -1.0, GREY)
+    if layout == "centre":
+        rod(s.body(), "x", (0, 0, 0), 0.7, -1.0, -0.12, case_roles)
+        spur(s.body(), "x", (0, 0, 0), 1.45, -0.12, 0.12, 30, BLUE if outdrive is None else GREY)
+        rod(s.body(), "x", (0, 0, 0), 0.7, 0.12, 1.0, case_roles)
+        spur(s.body(), "x", (0, 0, 2.05), 0.6, -0.12, 0.12, 13, GREY)
+    elif kind == "open" and outdrive is None and layout is None:
+        # Opened: the side gears facing each other, the spiders between them on the cross.
+        bevel(s.body(), "x", (0, 0, 0), 0.8, -0.95, -0.35, 16, GREY)
+        rod(s.body(), "z", (0, 0, 0), 0.1, -1.0, 1.0, STEEL)
+        bevel(s.body(), "z", (0, 0, 0), 0.5, 0.3, 0.75, 10, BLUE, flip=True)
+        bevel(s.body(), "y", (0, 0, 0), 0.5, 0.3, 0.75, 10, BLUE, flip=True)
+        bevel(s.body(), "x", (0, 0, 0), 0.8, 0.35, 0.95, 16, GREY, flip=True)
+    else:
+        bevel(s.body(), "x", (0, 0, 0), 1.35, -1.45, -1.0, 30, ring_roles if layout == "side" else GREY)
+        rod(s.body(), "x", (0, 0, 0), 0.72, -1.0, 0.9, case_roles)
+        bevel(s.body(), "y", (-0.75, 0, 0), 0.5, 0.95, 1.45, 11, ring_roles if layout == "side" else GREY, flip=True)
+        rod(s.body(), "y", (-0.75, 0, 0), 0.16, 1.45, 2.3, GREY)
+    end = 1.0 if layout != "side" else 0.9
+    if outdrive == "cup":
+        rod(s.body(), "x", (0, 0, 0), 0.2, end, 1.5, GREY)
+        rod(s.body(), "x", (0, 0, 0), 0.55, 1.5, 2.6, BLUE)
+        cup = s.body()
+        cup.face([[kit.Arc("x", (2.6, 0, 0), 0.4, 0, TAU)]], BLUE[2])
+    elif outdrive == "hex":
+        rod(s.body(), "x", (0, 0, 0), 0.2, end, 1.6, GREY)
+        hex_rod(s, 1.6, 2.5, 0.5, BLUE)
+    elif outdrive == "d":
+        d = [kit.polar(0.24, a) for a in [i * TAU / 40 for i in range(40)] if math.sin(a) < 0.6] + [(-0.19, 0.144), (0.19, 0.144)]
+        rod(s.body(), "x", (0, 0, 0), 0.2, end, 1.4, GREY)
+        kit.prism(s.body(), [(1.4, [(v, u) for u, v in kit.ccw(d)]), (2.5, [(v, u) for u, v in kit.ccw(d)])], BLUE, axis="x")
+    else:
+        rod(s.body(), "x", (0, 0, 0), 0.2, end, 2.3, GREY)
+    return s
+
+
 # ---- all of them -----------------------------------------------------------------------------------
 
 def pictures():
@@ -368,6 +429,9 @@ def pictures():
     out.update(pics.scenes({f"housing-{k}": (bearing_scene("seat", k), t) for k, t in [("none", "No housing"), ("pillow", "A pillow block"), ("flange", "A flange"), ("insert", "An insert")]}))
     out.update(pics.scenes({f"adaptor-{k.replace('_', '-')}": (adaptor_scene(k), t) for k, t in [("sleeve", "A shaft sleeve"), ("bearing", "A bearing sleeve"), ("ball_stud", "A ball-stud boss"), ("spring_perch", "A spring perch")]}))
     out.update(pics.scenes({f"hold-{k.replace('_', '-')}": (hold_scene(k), t) for k, t in [("press", "A press fit"), ("set_screw", "A set screw through it"), ("clamp", "A clamp slit"), ("glue", "Glued")]}))
+    out.update(pics.scenes({"diff-side": (diff_scene("side"), "A bevel ring at the side"), "diff-centre": (diff_scene("centre"), "A spur ring at the centre")}))
+    out.update(pics.scenes({"diff-open": (diff_scene(None, "open"), "Spiders between side gears"), "diff-spool": (diff_scene("side", "spool"), "A locked spool")}))
+    out.update(pics.scenes({f"outdrive-{k}": (diff_scene("side", "open", k), t) for k, t in [("cup", "A dogbone cup"), ("hex", "A hex end"), ("d", "A D end")]}))
     return out
 
 

@@ -31,7 +31,7 @@ fn num(v: &Value) -> f64 {
     v.as_f64().unwrap_or_else(|| panic!("{v} is not a number"))
 }
 
-const ENTRIES: [&str; 5] = ["shaft", "ujoint", "coupling", "bearing", "adaptor"];
+const ENTRIES: [&str; 6] = ["shaft", "ujoint", "coupling", "bearing", "adaptor", "differential"];
 
 #[test]
 fn the_manifest_is_written_from_the_entries() {
@@ -182,6 +182,9 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
         ("adaptor", "kind"),
         ("adaptor", "outside"),
         ("adaptor", "hold"),
+        ("differential", "layout"),
+        ("differential", "diff"),
+        ("differential", "outdrive"),
     ] {
         let e = entries::find(entry).unwrap();
         let f = e.fields.iter().find(|f| f.key == key).unwrap_or_else(|| panic!("{entry}.{key}"));
@@ -207,7 +210,7 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
         let name = file.unwrap().file_name().into_string().unwrap();
         assert!(named.contains(format!("pictures/{name}").as_str()), "pictures/{name} is shown by no option");
     }
-    for icon in ["icons/shaft.svg", "icons/ujoint.svg", "icons/coupling.svg", "icons/bearing.svg", "icons/adaptor.svg", "icons/drive.svg"] {
+    for icon in ["icons/shaft.svg", "icons/ujoint.svg", "icons/coupling.svg", "icons/bearing.svg", "icons/adaptor.svg", "icons/differential.svg", "icons/drive.svg"] {
         let svg = std::fs::read_to_string(root.join(icon)).unwrap_or_else(|e| panic!("{icon}: {e} (tools/make_icons.py draws it)"));
         assert!(svg.contains("viewBox=\"0 0 64 64\"") && !svg.contains("<text") && svg.len() < 64 * 1024, "{icon}");
     }
@@ -233,7 +236,7 @@ fn every_help_link_opens_a_section_of_the_readme() {
         }
     }
     // Every section the readme module names is linked from some field.
-    assert_eq!(linked.len(), 15, "{linked:?}");
+    assert_eq!(linked.len(), 17, "{linked:?}");
 }
 
 #[test]
@@ -438,6 +441,9 @@ fn inputs_are_refused_before_anything_is_built() {
         ("adaptor", json!({"kind": "sleeve", "outside_size": 5}), "outside_size"),
         ("adaptor", json!({"kind": "bearing", "bearing": "MR63"}), "bearing"),
         ("adaptor", json!({"kind": "spring_perch", "spring_id": 4}), "spring_id"),
+        ("differential", json!({"spiders": "3"}), "side_teeth"),
+        ("differential", json!({"spiders": "3", "side_teeth": 18, "steel_pin": true}), "steel_pin"),
+        ("differential", json!({"layout": "centre", "ring_teeth": 30, "ring_module": 1}), "ring_teeth"),
     ] {
         let mut h = Fake::default();
         match build(&mut h, entry, params.clone()) {
@@ -487,6 +493,8 @@ fn every_entry_builds_at_every_scale() {
             ("bearing", json!({"kind": "seat", "housing": "pillow"})),
             ("adaptor", json!({})),
             ("adaptor", json!({"kind": "ball_stud"})),
+            ("differential", json!({})),
+            ("differential", json!({"layout": "centre"})),
         ] {
             let mut h = Fake::default();
             h.set_param("omi_scale", &n.to_string(), "");
@@ -515,6 +523,8 @@ fn the_largest_inputs_stay_within_a_runs_host_calls() {
         ("coupling", json!({"kind": "jaw", "jaws": "4"})),
         ("bearing", json!({"rollers": 0, "housing": "pillow", "outside": 80, "bore": 60})),
         ("bearing", json!({"kind": "ball", "bore": 60, "housing": "flange", "bolts": "4"})),
+        ("differential", json!({"steel_pin": true, "spiders": "4"})),
+        ("differential", json!({"layout": "centre", "steel_pin": true})),
     ] {
         let mut h = Fake::default();
         build(&mut h, entry, params.clone()).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"));
@@ -549,7 +559,9 @@ fn every_input_of_every_entry_can_change_without_the_plugin_failing() {
             "ujoint" => vec![json!({}), json!({"kind": "double", "angle": 20}), json!({"pins": "steel", "fix": "cross_pin"})],
             "coupling" => vec![json!({}), json!({"kind": "jaw"}), json!({"kind": "oldham"}), json!({"kind": "dogbone"}), json!({"kind": "clamp"})],
             "bearing" => vec![json!({}), json!({"kind": "ball", "housing": "pillow"}), json!({"kind": "seat", "housing": "flange"}), json!({"kind": "bushing"})],
-            _ => vec![json!({}), json!({"kind": "bearing"}), json!({"kind": "ball_stud"}), json!({"kind": "spring_perch"})],
+            "adaptor" => vec![json!({}), json!({"kind": "bearing"}), json!({"kind": "ball_stud"}), json!({"kind": "spring_perch"})],
+            "differential" => vec![json!({}), json!({"layout": "centre"}), json!({"diff": "spool"})],
+            _ => vec![json!({})],
         };
         for base in bases {
             for field in &entry.fields {
@@ -568,4 +580,30 @@ fn every_input_of_every_entry_can_change_without_the_plugin_failing() {
         }
     }
     assert!(runs > 1000, "{runs}");
+}
+
+#[test]
+fn a_differential_drives_its_case_and_lets_its_outdrives_differ() {
+    let mut h = Fake::default();
+    let out = build(&mut h, "differential", json!({})).unwrap();
+    let d = &out["differential"];
+    // Four spiders between 16-tooth side gears: twice 16 shares out among four.
+    assert_eq!(d["spiders"]["assembly"], json!("2 × 16 ÷ 4 = 8, whole"));
+    assert_eq!(d["ratio"], json!(3.076923));
+    // Revolutes for the case, the pinion, both side gears and the four spiders; couplings from the
+    // pinion to the case, and from side gear A to side gear B and to each spider.
+    let joints = h.args("joint.as_built");
+    assert_eq!(joints.iter().filter(|j| j["type"] == json!("revolute")).count(), 8);
+    assert_eq!(h.args("joint.gear").len(), 6);
+    // The case's other half, the ring, the cross and the eight pins, held on half A by one group.
+    let groups = h.args("joint.rigid_group");
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0]["occurrences"].as_array().unwrap().len(), 1 + 2 + 1 + 8);
+    // The dogbone that plunges in its cups leans as far as Bone::room lets it.
+    assert!(num(&d["outdrives"]["cup"]["angle_room_deg"]) >= 20.0, "{d}");
+    // A spool: no spiders, the outdrives keyed in the case, nothing to couple but the pinion.
+    let mut h = Fake::default();
+    let out = build(&mut h, "differential", json!({"diff": "spool"})).unwrap();
+    assert!(out["components"].as_array().unwrap().iter().all(|c| !c.as_str().unwrap().contains("spider")));
+    assert_eq!(h.args("joint.gear").len(), 1);
 }

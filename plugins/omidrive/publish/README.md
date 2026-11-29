@@ -1,8 +1,8 @@
 # OmiDrive: a SolidCraft plugin
 
 The driveline of a printed RC model or robot. OmiDrive makes shafts, universal joints, couplings,
-bearings and adaptors, each part a component that prints without supports in the orientation it
-marks, joined so that SolidCraft's motion turns and slides it. Its commands sit behind one button,
+bearings, adaptors and differentials, each part a component that prints without supports in
+the orientation it marks, joined so that SolidCraft's motion turns and slides it. Its commands sit behind one button,
 **Drive**, in the Plugins group on the Model tab, and in the Plugins menu:
 
 | Entry | What it makes |
@@ -12,6 +12,7 @@ marks, joined so that SolidCraft's motion turns and slides it. Its commands sit 
 | `coupling` | **Coupling**: rigid sleeves, clamps, jaw couplings with a TPU spider, Oldham couplings, drive dogs, dogbones with their cups, and CVDs |
 | `bearing` | **Bearing**: roller and ball bearings printed in place, bushings, thrust washers and seats for bought bearings, in pillow blocks, flanges or inserts on the grid |
 | `adaptor` | **Adaptor**: shaft and bearing sleeves, ball-stud bosses and spring perches, joining a bought part to a printed one |
+| `differential` | **Differential**: open bevel differentials of 2, 3 or 4 spiders and locked spools, a bevel ring at the side or a spur ring at the centre, with outdrives for the driveline's dogbones and hexes |
 
 ![A driveshaft of two universal joints and a telescoping shaft, bent, made by OmiDrive](images/omidrive-landscape.png)
 
@@ -28,8 +29,8 @@ targets: 0.51.0 is built for SolidCraft 0.51 and tested on 0.51.2.
 Download `omidrive-0.51.0.zip` from the
 [latest release](https://github.com/omigamedev/omidrive/releases/latest). In SolidCraft (desktop),
 open **Preferences > Plugins > Install plugin…** and pick it. The review lists the SolidCraft
-commands it may use (sketches, extrudes, revolves, Shaft Spline, components, joints, the design's
-parameters and print faces); it asks for no file or network access. OmiDrive's plugin id is
+commands it may use (sketches, extrudes, revolves, lofts, Shaft Spline, components, joints and
+their couplings, the design's parameters and print faces); it asks for no file or network access. OmiDrive's plugin id is
 `omidrive`, so its commands are `omidrive.shaft`, `omidrive.ujoint` and so on.
 
 **Updates.** SolidCraft looks for newer versions itself, at each start and once a day, among the
@@ -246,6 +247,45 @@ slit, or glue. Wheel hexes, set-screw, servo and flange hubs are OmiWheels' `hub
 `servo-mount`.
 
 ![A motor shaft's hex sleeve, a 608's bearing sleeve, a ball-stud boss and a spring perch](images/adaptors.png)
+
+## Differentials
+
+An **open** differential is a case turning on its outdrive shafts, two side gears keyed to them and
+2, 3 or 4 spider gears on a cross between them: in a turn the outer wheel runs faster than the
+inner, the case at their mean. A **locked** one (a spool) keys both outdrives into the case.
+
+- **Spiders**: 2 always go together; 3 need side gears whose teeth, twice over, 3 divides (15 or
+  18), 4 an even number. The spiders and side gears are straight bevels, their cones
+  atan(spider / side) and atan(side / spider): 32° and 58° for 10 and 16 teeth.
+- **Cross**: a printed cross of 2 or 4 arms (a Y of 3), lying on its flat, or bought steel rod: one
+  rod through and two half pins for 4 spiders. Its grooves in both halves of the case hold it.
+- **Case**: two halves standing on their outer ends, the cavity and the cross's grooves open
+  upwards, the flange's underside a 45° cone; printed pins (or steel dowels) join them.
+- **Ring and pinion**: a **bevel ring at the side**, pinned to case half A and printed on its back,
+  driven by a bevel pinion at 90° (an axle's layout: 40 / 13 = 3.08 by default), or a **spur ring
+  at the centre** between the halves, driven by a gear beside it (a gearbox's). Their module
+  grows from 1 at 1/10 until the ring clears the case.
+
+Every gear prints without supports: side gears and the ring on their back faces, the spiders and a
+bevel pinion upside down on a flat cut across their toes. The case turns on a revolute joint, the
+pinion drives it through a coupling, and each side gear and spider turns on the case: drive the
+pinion's joint and both outdrives turn; drive side gear A on its case and the outdrives turn
+opposite ways, the spiders spinning at (ω_A − ω_B) / 2 × side / spider. The case's other half, its
+ring, cross and pins are held to half A in one rigid group.
+
+![A differential cut open: its case, cross, spiders, side gears and ring](images/differential.png)
+
+![The differential turning, its outdrives at different speeds](images/differential-turning.gif)
+
+## Outdrives
+
+The outdrives are D shafts lying on their flats, out through a bearing each beside the case:
+
+- **Dogbone cup**: the Coupling command's cup, bored for the shaft, its dogbone plunging in it.
+  The reply gives the angle its dogbone leans before it meets the cup, as the Coupling command
+  reports it.
+- **Hex**: a hex end for a hex bore (a coupling, a universal joint's yoke).
+- **D shaft**: a plain D end for a set-screw hub.
 
 ## Fits and printing
 

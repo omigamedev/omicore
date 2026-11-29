@@ -78,6 +78,15 @@ cases = [
     ("adaptor-ball-stud", "adaptor", "An M3 ball-stud boss on a base with two Omi grid holes", {"kind": "ball_stud"}, None, None, None),
     ("adaptor-spring-perch", "adaptor", "A perch centring a 12 mm spring on a 5 mm D shaft", {"kind": "spring_perch"}, None, None, None),
     ("adaptor-refused", "adaptor", "A bearing whose bore leaves no wall round the shaft is refused", {"kind": "bearing", "bearing": "MR63"}, None, None, "invalid_input"),
+    ("differential", "differential", "Defaults: an open differential, four spiders on a printed cross, a 40-tooth bevel ring at the side and its pinion, dogbone cups on the outdrives",
+     {}, None, faces("Diff case A 39.27", "Diff case B 39.27", "Diff ring z40 m1", "Diff pinion z13 m1", "Diff side gear z16 m1.25", "Diff spider z10 m1.25", "Diff cross 4 x 3", "Diff outdrive A d 5 x 31.69", "Diff outdrive B d 5 x 22.4", "Diff cup 17.5", "Diff case pin 2.5 x 7.2"), None, True),
+    ("differential-centre", "differential", "A spur ring at the centre between the case's halves, a spur pinion beside it",
+     {"layout": "centre"}, None, faces("Diff case 39.27", "Diff spur ring z40 m1.05", "Diff pinion z13 m1.05", "Diff side gear z16 m1.25", "Diff spider z10 m1.25", "Diff cross 4 x 3", "Diff outdrive d 5 x 23.8", "Diff cup 17.5", "Diff case pin 2.5 x 13.6"), None),
+    ("differential-spool", "differential", "A locked spool: both outdrives keyed into the case, no spiders",
+     {"diff": "spool"}, None, faces("Diff spool A 39.27", "Diff spool B 39.27", "Diff ring z40 m1", "Diff pinion z13 m1", "Diff outdrive A d 5 x 28.59", "Diff outdrive B d 5 x 22.7", "Diff cup 17.5", "Diff case pin 2.5 x 7.2"), None),
+    ("differential-three", "differential", "Three spiders on a printed Y, between 18-tooth side gears, hex outdrives", {"diff": "open", "spiders": "3", "side_teeth": 18, "outdrive": "hex"}, None, None, None),
+    ("differential-steel", "differential", "Two spiders on a bought steel cross pin, steel dowels joining the case, D outdrives", {"diff": "open", "spiders": "2", "steel_pin": True, "outdrive": "d"}, None, None, None),
+    ("differential-refused", "differential", "Three spiders between 16-tooth side gears do not go together: refused", {"diff": "open", "spiders": "3"}, None, None, "invalid_input"),
 ]
 
 drive.write(designs, cases, only=sys.argv[1:])

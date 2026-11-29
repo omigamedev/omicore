@@ -116,7 +116,30 @@ def drive():
     return dw
 
 
-ICONS = {"shaft": shaft, "ujoint": ujoint, "coupling": coupling, "bearing": bearing, "adaptor": adaptor, "drive": drive}
+def bevel(dw, axis, origin, r, w0, w1, teeth, roles, flip=False):
+    """A bevel gear along `axis` from w0 to w1: its back face at w0 (w1 with `flip`), its teeth
+    narrowing to 0.62 of it at the other end."""
+    p = kit.gear(teeth, r, r * 0.86)
+    small = kit.turned(p, 0, 0.62)
+    back = w0 + 0.12 * (w1 - w0)
+    levels = [(w0, small), (w1 - 0.12 * (w1 - w0), p), (w1, p)] if flip else [(w0, p), (back, p), (w1, small)]
+    kit.prism(dw, levels, roles, axis=axis, origin=origin)
+
+
+def differential():
+    """A differential: its case along x, the bevel ring on its far end, the pinion meshing."""
+    dw = kit.Drawing("Differential")
+    kit.cylinder(dw, "x", (0, 0, 0), 0.18, -1.9, -1.2, PASSIVE)
+    bevel(dw, "x", (0, 0, 0), 1.05, -1.2, -0.75, 20, ACTIVE)
+    kit.cylinder(dw, "x", (0, 0, 0), 0.62, -0.75, 0.95, ACTIVE)
+    kit.cylinder(dw, "x", (0, 0, 0), 0.18, 0.95, 1.8, PASSIVE)
+    # The pinion in front of the ring's teeth, its axis along y.
+    bevel(dw, "y", (-0.55, 0, 0), 0.4, 0.75, 1.25, 9, PASSIVE, flip=True)
+    kit.cylinder(dw, "y", (-0.55, 0, 0), 0.14, 1.25, 1.9, PASSIVE)
+    return dw
+
+
+ICONS = {"shaft": shaft, "ujoint": ujoint, "coupling": coupling, "bearing": bearing, "adaptor": adaptor, "differential": differential, "drive": drive}
 
 
 def main() -> None:
