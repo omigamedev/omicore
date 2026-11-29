@@ -1,0 +1,77 @@
+{
+  "entry": "engrave-jig",
+  "description": "The recorded jig of two pockets round the tag and its artwork, turned a quarter and lifted 100 mm, given a third pocket: changed in place where the user put them",
+  "params": {
+    "columns": 3,
+    "op": "1"
+  },
+  "design": "recorded-engrave-jig-edit-moved.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "in place",
+        "record": "1",
+        "print_faces": [
+          "Engrave jig 1x3"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 18449.42
+      },
+      "bodies": [
+        {
+          "name": "Tag",
+          "volume_mm3": 4800.0,
+          "bbox": {
+            "min": [
+              100.0,
+              50.0,
+              0.0
+            ],
+            "max": [
+              130.0,
+              70.0,
+              8.0
+            ]
+          }
+        },
+        {
+          "name": "Knob",
+          "volume_mm3": 2481.858,
+          "bbox": {
+            "min": [
+              149.0,
+              49.0,
+              0.0
+            ],
+            "max": [
+              171.0,
+              71.0,
+              10.0
+            ]
+          }
+        },
+        {
+          "name": "Engrave jig 1x3",
+          "volume_mm3": 11167.56,
+          "bbox": {
+            "min": [
+              -44.45,
+              -0.05,
+              100.0
+            ],
+            "max": [
+              0.05,
+              125.25,
+              103.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

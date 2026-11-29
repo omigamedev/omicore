@@ -1,0 +1,63 @@
+{
+  "entry": "laser",
+  "description": "The recorded finger-joint pair, turned a quarter and lifted 100 mm, cut with 0.1 mm of play: changed in place where the user put it",
+  "params": {
+    "mode": "pieces",
+    "play": 0.1,
+    "op": "1"
+  },
+  "design": "recorded-laser-pieces-edit-moved.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "in place",
+        "record": "1",
+        "print_faces": [
+          "Finger joint A",
+          "Finger joint B"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 7602.908
+      },
+      "bodies": [
+        {
+          "name": "Finger joint A",
+          "volume_mm3": 3837.949,
+          "bbox": {
+            "min": [
+              -33.05,
+              -45.05,
+              100.0
+            ],
+            "max": [
+              0.05,
+              -4.95,
+              103.0
+            ]
+          }
+        },
+        {
+          "name": "Finger joint B",
+          "volume_mm3": 3764.959,
+          "bbox": {
+            "min": [
+              -33.05,
+              4.95,
+              100.0
+            ],
+            "max": [
+              0.05,
+              45.05,
+              103.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}
