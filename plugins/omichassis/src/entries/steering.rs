@@ -365,7 +365,7 @@ fn build_bellcrank(run: &mut Run, ctx: &Ctx, arms: &[f64], ball: &Ball, thicknes
 
 /// Builds a bellcrank's post: a base with the grid's holes either side and a boss with the pivot
 /// screw's pilot. Returns its index and how tall the boss stands.
-fn build_post(run: &mut Run, ctx: &Ctx, grid: Option<Grid>, boss: f64, stem: &str) -> Result<usize, Failure> {
+pub(super) fn build_post(run: &mut Run, ctx: &Ctx, grid: Option<Grid>, boss: f64, stem: &str) -> Result<usize, Failure> {
     let pr = &ctx.printer;
     let (index, name) = run.part(stem)?;
     let hand = Hand::DRAWN;

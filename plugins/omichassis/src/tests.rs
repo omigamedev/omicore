@@ -63,7 +63,7 @@ fn the_manifest_is_written_from_the_entries() {
     let text = plugin_json();
     let m: Value = serde_json::from_str(&text).unwrap();
     let names: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["balljoint", "arm", "knuckle", "shock", "steering", "block"]);
+    assert_eq!(names, ["balljoint", "arm", "knuckle", "shock", "steering", "block", "bracket"]);
     assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
     assert_eq!((&m["id"], &m["name"], &m["version"]), (&json!("omichassis"), &json!("OmiChassis"), &json!("0.51.0")));
     assert_eq!(m["min_host_version"], json!("0.51.0"));
@@ -74,7 +74,7 @@ fn the_manifest_is_written_from_the_entries() {
     assert_eq!(sorted, COMMANDS, "the commands are listed sorted");
     assert_eq!(
         m["runtime"]["ribbon_groups"],
-        json!([{"label": "Corners", "icon": "icons/corners.svg", "entries": ["balljoint", "arm", "knuckle", "shock", "steering"]}, {"label": "Frame", "icon": "icons/frame.svg", "entries": ["block"]}])
+        json!([{"label": "Corners", "icon": "icons/corners.svg", "entries": ["balljoint", "arm", "knuckle", "shock", "steering"]}, {"label": "Frame", "icon": "icons/frame.svg", "entries": ["block", "bracket"]}])
     );
     // Every field, its shared definition inlined as SolidCraft inlines it, is the field as its
     // entry declares it.
@@ -141,6 +141,7 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
         ("block", "kind"),
         ("block", "pin"),
         ("block", "section"),
+        ("bracket", "kind"),
     ] {
         let e = entries::find(entry).unwrap();
         let schema::Ty::Choice { options, .. } = &e.field(key).unwrap().ty else { panic!("{entry}.{key}") };
@@ -201,7 +202,7 @@ fn every_help_link_opens_a_section_of_the_readme() {
         }
     }
     // Every section the forms know of is linked from some field.
-    assert_eq!(linked.len(), 21, "{linked:?}");
+    assert_eq!(linked.len(), 22, "{linked:?}");
 }
 
 // ---- ball joints ---------------------------------------------------------------------------------
@@ -622,6 +623,118 @@ fn blocks_refuse_what_cannot_be_built_before_they_build() {
     assert_eq!(refused("block", json!({"thickness": 1})), "thickness");
 }
 
+// ---- brackets ------------------------------------------------------------------------------------
+
+/// The print point the fake recorded for `body`, and how deep it lies in the sketch `face` drew.
+fn depth_in(h: &Fake, face: &str) -> f64 {
+    let pieces = h.sketch(face).unwrap_or_else(|| panic!("no sketch {face}: {:?}", h.features()));
+    let at = &h.print_faces.last().unwrap().2;
+    omicore::outline::clearance(&pieces, [num(&at[0]), num(&at[1])])
+}
+
+#[test]
+fn an_angle_bracket_lies_on_its_leg_its_standing_holes_teardrops() {
+    let (h, out) = built("bracket", json!({}));
+    assert_eq!(out["components"], json!(["Angle bracket 3-3 x 10"]));
+    assert_eq!(out["print_faces"], out["components"]);
+    let f = features(&h);
+    for what in ["lying leg foot", "lying leg", "standing leg", "fillet", "gusset a", "gusset b", "standing holes"] {
+        assert!(f.iter().any(|n| n == &format!("Angle bracket 3-3 x 10 {what}")), "{what}: {f:?}");
+    }
+    // One hole wide, its gussets at the ends, a 1.5 fillet inside: half the 3 mm plate.
+    assert_eq!(out["legs_mm"], json!({"width": 16.0, "lying": 33.0, "standing": 33.0}));
+    assert_eq!((out["fillet_mm"].clone(), out["gussets_mm"]["legs"].clone()), (json!(1.5), json!(24.0)));
+    // The standing leg's 5 mm holes lie level: teardrops, a circle's arc and lines to the tip.
+    let holes = h.sketch("Angle bracket 3-3 x 10 standing holes profile").unwrap();
+    assert!(holes.iter().any(|p| matches!(p, omicore::outline::Piece::Line(_))), "{holes:?}");
+    // Marked on its lying leg's bed face, beside its first hole and clear of the mouths.
+    assert!(depth_in(&h, "Angle bracket 3-3 x 10 lying leg foot profile") >= omicore::kit::PRINT_FACE_MARGIN);
+    let notes = out["notes"].as_array().unwrap();
+    assert!(notes.iter().any(|n| n.as_str().unwrap().contains("grid's pins")), "{notes:?}");
+    // Screw holes: M3's clearance, a 4.6 plate and the screws and nuts to buy.
+    let (_, out) = built("bracket", json!({"fixing": "screw", "across": 2}));
+    assert_eq!(out["components"], json!(["Angle bracket 3-3 x 10 (2 wide)"]));
+    assert_eq!((out["holes"]["diameter_drawn_mm"].clone(), out["thickness_mm"].clone()), (json!(3.6), json!(4.6)));
+    assert_eq!(out["hardware"], json!(["M3 screws and nuts through its holes"]));
+}
+
+#[test]
+fn a_shock_tower_takes_the_shocks_eyes_on_the_arms_m3_pilots() {
+    let (h, out) = built("bracket", json!({"kind": "tower"}));
+    assert_eq!(out["components"], json!(["Shock tower 3 x 50"]));
+    // Three rows of three M3 pilots, as the arms' shock holes, round under 3 mm.
+    assert_eq!(out["tower_mm"]["shock_holes"], json!(9));
+    assert_eq!(out["tower_mm"]["shock_pilot"], json!(geometry::round(parts::pilot(hardware::Size::M3, 0.2))));
+    let holes = h.sketch("Shock tower 3 x 50 standing holes profile").unwrap();
+    assert!(holes.iter().all(|p| matches!(p, omicore::outline::Piece::Circle { .. })));
+    // A shock's eye on a screw long enough for it, a washer and the 4.6 plate.
+    let hardware = out["hardware"].as_array().unwrap();
+    assert!(hardware[0].as_str().unwrap().starts_with("M3 × 12 screws through the shocks' eyes"), "{hardware:?}");
+    assert!(depth_in(&h, "Shock tower 3 x 50 lying leg foot profile") >= omicore::kit::PRINT_FACE_MARGIN);
+}
+
+#[test]
+fn channels_gussets_and_bumpers_lie_flat_on_their_widest_face() {
+    let (h, out) = built("bracket", json!({"kind": "channel"}));
+    assert_eq!(out["components"], json!(["U channel 3 x 10"]));
+    // A 7 mm beam on edge between the walls, with the sliding fit and the compensation.
+    assert_eq!(out["channel_mm"], json!({"length": 30.0, "inside": 7.55, "walls": 9.0, "outside": 13.55}));
+    assert!(depth_in(&h, "U channel 3 x 10 base foot profile") >= omicore::kit::PRINT_FACE_MARGIN);
+    let (h, out) = built("bracket", json!({"kind": "gusset"}));
+    assert_eq!(out["gusset"], json!({"legs": [3, 3], "holes": 6}));
+    assert!(depth_in(&h, "Gusset plate 3-3 x 10 plate foot profile") >= omicore::kit::PRINT_FACE_MARGIN);
+    let (h, out) = built("bracket", json!({"kind": "bumper"}));
+    assert_eq!(out["print"]["material"], json!("TPU 95A"));
+    assert_eq!(out["bumper_mm"], json!({"length": 30.0, "depth": 20.0, "thickness": 6.0}));
+    assert!(depth_in(&h, "Bumper 30 bar foot profile") >= omicore::kit::PRINT_FACE_MARGIN);
+}
+
+#[test]
+fn a_tube_clamp_and_a_body_post_stand_on_their_bases() {
+    let (h, out) = built("bracket", json!({"kind": "clamp"}));
+    assert_eq!(out["components"], json!(["Tube clamp 8"]));
+    let f = features(&h);
+    for what in ["ring", "tab", "ears", "bore", "bore mouth", "split", "screw hole", "nut pocket"] {
+        assert!(f.iter().any(|n| n == &format!("Tube clamp 8 {what}")), "{what}: {f:?}");
+    }
+    assert_eq!(out["hardware"], json!(["1 × M3 × 12 screw and nut across the split"]));
+    assert!(depth_in(&h, "Tube clamp 8 tab foot profile") >= omicore::kit::PRINT_FACE_MARGIN);
+    let (h, out) = built("bracket", json!({"kind": "post"}));
+    assert_eq!(out["components"], json!(["Body post 6 x 60"]));
+    assert_eq!(out["post_mm"]["clip_holes"], json!(5));
+    assert!(depth_in(&h, "Body post 6 x 60 base foot profile") >= omicore::kit::PRINT_FACE_MARGIN);
+}
+
+#[test]
+fn a_servo_mount_holds_its_servo_and_the_steering_post_is_the_steering_s() {
+    let (h, out) = built("bracket", json!({"kind": "servo"}));
+    assert_eq!(out["components"], json!(["Servo mount standard", "Standard servo (reference)"]));
+    assert_eq!(out["print_faces"], json!(["Servo mount standard"]));
+    assert_eq!(out["servo"]["posts_apart_mm"], json!(40.95));
+    assert!(depth_in(&h, "Servo mount standard base foot profile") >= omicore::kit::PRINT_FACE_MARGIN);
+    // The servo sits on the base, its case between the posts.
+    let servo = h.comps.iter().find(|c| c.name.starts_with("Standard servo")).unwrap();
+    assert_eq!(servo.placed.len(), 1);
+    let (_, out) = built("bracket", json!({"kind": "servo", "servo": "micro", "reference": false}));
+    assert_eq!(out["components"], json!(["Servo mount micro"]));
+    // The steering post: the steering's own bellcrank post.
+    let (h, out) = built("bracket", json!({"kind": "steering"}));
+    assert_eq!(out["components"], json!(["Steering post 8"]));
+    let (s, _) = built("steering", json!({}));
+    let ours: Vec<String> = features(&h).iter().filter_map(|n| n.strip_prefix("Steering post 8 ").map(str::to_owned)).collect();
+    let theirs: Vec<String> = features(&s).iter().filter_map(|n| n.strip_prefix("Bellcrank post ").map(str::to_owned)).collect();
+    assert_eq!(ours, theirs);
+}
+
+#[test]
+fn brackets_refuse_what_cannot_be_built_before_they_build() {
+    assert_eq!(refused("bracket", json!({"kind": "gusset", "holes_b": 1})), "holes_b");
+    assert_eq!(refused("bracket", json!({"kind": "tower", "height": 30, "holes_b": 4})), "holes_b");
+    assert_eq!(refused("bracket", json!({"thickness": 1})), "thickness");
+    assert_eq!(refused("bracket", json!({"kind": "post", "post_diameter": 3})), "post_diameter");
+    assert_eq!(refused("bracket", json!({"fixing": "custom", "hole": 9})), "hole");
+}
+
 // ---- steering ------------------------------------------------------------------------------------
 
 #[test]
@@ -766,6 +879,11 @@ fn every_print_face_lies_on_its_part_s_bed() {
         ("block", json!({"kind": "bent"})),
         ("block", json!({"kind": "pin", "pin": "snap"})),
         ("block", json!({"kind": "cube", "grid": "toy"})),
+        ("bracket", json!({})),
+        ("bracket", json!({"kind": "tower", "grid": "toy"})),
+        ("bracket", json!({"kind": "clamp"})),
+        ("bracket", json!({"kind": "servo", "servo": "micro"})),
+        ("bracket", json!({"kind": "steering"})),
     ] {
         let (h, _) = built(entry, params.clone());
         for (body, _, at) in &h.print_faces {

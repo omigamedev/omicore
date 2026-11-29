@@ -208,6 +208,17 @@ pub struct Eye {
     pub width: f64,
 }
 
+impl Eye {
+    /// A shock's eye: an M3 screw's hole with the profile's sliding fit, a ring three lines (and
+    /// 1.6 mm at least) round it, as wide as the ring across. A tower's or a bracket's holes take
+    /// its screw.
+    pub fn for_m3(ctx: &Ctx) -> Eye {
+        let hole = ctx.hole(Size::M3.diameter() + ctx.printer.fit_sliding);
+        let outer = hole / 2.0 + (3.0 * ctx.printer.line).max(1.6);
+        Eye { hole, outer, width: 2.0 * outer }
+    }
+}
+
 /// The coil thread on the body's top, which the cap and the collar screw onto: a 90° ridge `base`
 /// wide along the axis and `height` deep, every `pitch`; the cap's and the collar's grooves clear it
 /// by `clearance` all round.
@@ -390,9 +401,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
 
     // The ends.
     let ball = if p.choice("upper_end") == "cup" || p.choice("lower_end") == "cup" { Some(ball_of(p, ctx)?) } else { None };
-    let eye_hole = ctx.hole(Size::M3.diameter() + pr.fit_sliding);
-    let eye_outer = eye_hole / 2.0 + (3.0 * line).max(1.6);
-    let eye = Eye { hole: eye_hole, outer: eye_outer, width: 2.0 * eye_outer };
+    let eye = Eye::for_m3(ctx);
     // The lower end: the shaft's hole from its perch face, held snug (a printed D) or pressed (a
     // steel rod), ending in a 90° cone, then a floor under its cup or its eye.
     let hold = if printed { pr.hole_comp + pr.fit_snug } else { pr.hole_comp + pr.fit_press };

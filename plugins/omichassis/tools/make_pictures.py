@@ -617,6 +617,108 @@ def section_scene(kind):
     return s
 
 
+# ---- brackets ------------------------------------------------------------------------------------
+
+def rounded(corners, r, n=8):
+    """A convex polygon's outline grown by r: its corners' arcs joined by its sides' offsets."""
+    corners = kit.ccw(list(corners))
+    out = []
+    for i, c in enumerate(corners):
+        a, b = corners[i - 1], corners[(i + 1) % len(corners)]
+        t0 = math.atan2(c[1] - a[1], c[0] - a[0]) - math.pi / 2
+        t1 = math.atan2(b[1] - c[1], b[0] - c[0]) - math.pi / 2
+        while t1 < t0:
+            t1 += TAU
+        out += [kit.polar(r, t0 + (t1 - t0) * k / n, c) for k in range(n + 1)]
+    return out
+
+
+def teardrop_on(s, x, y, z, r, roles=BLUE):
+    """A teardrop hole on a face square to Y at y, pointing up, as it prints."""
+    pts = [(x + r * math.cos(t), y, z + r * math.sin(t)) for t in (math.radians(135) + i * math.radians(270) / 24 for i in range(25))]
+    pts.append((x, y, z + math.sqrt(2) * r))
+    s.body().face([pts], roles[2])
+
+
+def holes_across(s, centres, x, r=0.16, roles=BLUE):
+    """Round holes on a face square to X at x, at (y, z) centres."""
+    dw = s.body()
+    for y, z in centres:
+        dw.face([[kit.Arc("x", (x, y, z), r, 0, TAU)]], roles[2])
+
+
+def gusset_web(s, x0, x1, t, g, roles=BLUE):
+    """A 45° web in an L's inside corner, from x0 to x1: its legs g along +y on the lying leg's top
+    (z = t) and up the standing leg's face (y = 0)."""
+    slab(s, [(0, t), (g, t), (0, t + g)], x0, x1, roles, axis="x")
+
+
+def l_bracket(s, width, lying, standing, t, lying_holes, standing_holes, gussets=True, r=0.22):
+    """An L lying on its leg along +y from the standing leg at y in [-t, 0]."""
+    w = width / 2
+    box(s, -w, -t, 0, w, 0, standing, BLUE)
+    for x, z in standing_holes:
+        teardrop_on(s, x, 0, z, r)
+    box(s, -w, -t, 0, w, lying, t, BLUE)
+    holes_on(s, lying_holes, t, r=r)
+    if gussets:
+        g = 0.8 * min(lying, standing - t)
+        gusset_web(s, -w, -w + t, t, g)
+        gusset_web(s, w - t, w, t, g)
+
+
+def bracket_scene(kind):
+    s = pics.Scene()
+    if kind == "angle":
+        l_bracket(s, 1.6, 3.1, 3.4, 0.3, [(0, 0.6 + k) for k in range(3)], [(0, 0.85 + k) for k in range(3)])
+    elif kind == "tower":
+        l_bracket(s, 3.6, 1.1, 5.0, 0.42, [(x, 0.55) for x in (-1, 0, 1)], [(x, 4.5 - k) for x in (-1, 0, 1) for k in range(3)], r=0.13)
+    elif kind == "channel":
+        box(s, -1.5, -0.7, 0, 1.5, -0.4, 1.2, BLUE)
+        box(s, -1.5, -0.7, 0, 1.5, 0.7, 0.3, BLUE)
+        holes_on(s, [(-1, 0), (0, 0), (1, 0)], 0.3)
+        box(s, -1.5, 0.4, 0, 1.5, 0.7, 1.2, BLUE)
+        for x in (-1, 0, 1):
+            teardrop_on(s, x, 0.7, 0.75, 0.22)
+    elif kind == "gusset":
+        slab(s, rounded([(0, 0), (2, 0), (0, 2)], 0.5), 0, 0.3, BLUE)
+        holes_on(s, [(0, 0), (1, 0), (2, 0), (0, 1), (0, 2), (1, 1)], 0.3, r=0.25)
+    elif kind == "clamp":
+        slab(s, stadium((-0.5, -1.25), (0.5, -1.25), 0.5), 0, 0.3, BLUE)
+        holes_on(s, [(-0.5, -1.25), (0.5, -1.25)], 0.3, r=0.25)
+        cyl(s, "z", (0, 0, 0), 0.68, 0, 1.0, BLUE, hole=0.42)
+        box(s, -0.48, 0.2, 0, 0.48, 1.18, 1.0, BLUE)
+        dw = s.body()
+        dw.face([[(-0.08, 0.36, 1.0), (0.08, 0.36, 1.0), (0.08, 1.18, 1.0), (-0.08, 1.18, 1.0)]], BLUE[2], stroke=False)
+        dw.face([[(0.08, 1.18, 0.0), (0.08, 1.18, 1.0), (-0.08, 1.18, 1.0), (-0.08, 1.18, 0.0)]], BLUE[2], stroke=False)
+        hexagon = [(0.78 + 0.3 * math.cos(a), 0.5 + 0.3 * math.sin(a)) for a in (k * math.pi / 3 for k in range(6))]
+        dw.face([[(0.48, y, z) for y, z in hexagon]], BLUE[2])
+    elif kind == "post":
+        slab(s, stadium((-1, 0), (1, 0), 0.5), 0, 0.3, BLUE)
+        holes_on(s, [(-1, 0), (1, 0)], 0.3, r=0.25)
+        cone(s, (0, 0, 0.3), 0.5, 0.3, 0.2, BLUE)
+        cyl(s, "z", (0, 0, 0.5), 0.3, 0, 3.5, BLUE)
+        dw = s.body()
+        for z in (3.6, 3.1, 2.6, 2.1):
+            dw.face([[kit.Arc("y", (0, 0.3, z), 0.11, 0, TAU)]], BLUE[2])
+    elif kind == "servo":
+        box(s, -2.75, -2.0, 0, 2.75, 2.0, 0.3, BLUE)
+        holes_on(s, [(x, y) for x in (-2, -1, 0, 1, 2) for y in (-1.5, 1.5)], 0.3, r=0.25)
+        box(s, -2.75, -1.0, 0.3, -2.05, 1.0, 2.95, BLUE)
+        box(s, -2.0, -1.0, 0.3, 2.0, 1.0, 3.9, GREY)
+        box(s, -2.72, -1.0, 2.95, 2.72, 1.0, 3.2, GREY)
+        cyl(s, "z", (-0.98, 0, 3.9), 0.45, 0, 0.5, GREY)
+        box(s, 2.05, -1.0, 0.3, 2.75, 1.0, 2.95, BLUE)
+    elif kind == "steering":
+        slab(s, stadium((-1, 0), (1, 0), 0.55), 0, 0.3, BLUE)
+        holes_on(s, [(-1, 0), (1, 0)], 0.3, r=0.25)
+        cyl(s, "z", (0, 0, 0.3), 0.45, 0, 0.8, BLUE, hole=0.13)
+    else:
+        slab(s, stadium((-1.5, 0), (1.5, 0), 1.0), 0, 0.6, BLUE)
+        holes_on(s, [(-0.5, 0), (0.5, 0)], 0.6, r=0.25)
+    return s
+
+
 # ---- all of them ---------------------------------------------------------------------------------
 
 def pictures():
@@ -649,6 +751,11 @@ def pictures():
     out.update(scenes({f"block-{k}": (block_scene(k), t) for k, t in kinds}))
     out.update(scenes({"pin-friction": (grid_pin_scene("friction"), "A friction pin"), "pin-snap": (grid_pin_scene("snap"), "A snap pin, its ends slotted"), "pin-axle": (grid_pin_scene("axle_pin"), "An axle-pin")}))
     out.update(scenes({"axle-cross": (section_scene("cross"), "A cross axle"), "axle-hex": (section_scene("hex"), "A hex axle")}))
+    brackets = [("angle", "An angle bracket and its gussets"), ("channel", "A U channel"), ("gusset", "A gusset plate"), ("clamp", "A tube clamp, split and screwed"), ("post", "A body post"),
+                ("tower", "A shock tower"), ("servo", "A servo mount and its servo"), ("steering", "The steering's bellcrank post"), ("bumper", "A TPU bumper")]
+    # Each fitted to its card: the kinds differ too much in size to share a scale.
+    for k, t in brackets:
+        out.update(scenes({f"bracket-{k}": (bracket_scene(k), t)}))
     return out
 
 

@@ -1,18 +1,23 @@
 # OmiChassis: a SolidCraft plugin
 
-The corners of an RC model, to 3D print. OmiChassis makes ball joints, rod ends and links,
-suspension arms with their pivot mounts, steering knuckles and hub carriers that take OmiWheels'
-hex hubs, and steering linkages solved for the Ackermann you ask for, driven from a servo through
-a printed servo saver. Every part is a component that prints without supports on its marked face,
-and the parts that move are joined, so SolidCraft's motion steers the wheels. Its commands sit
-behind one button, **Corners**, in the Plugins group on the Model tab, and in the Plugins menu:
+The corners and the frame of an RC model, to 3D print. OmiChassis makes ball joints, rod ends and
+links, suspension arms with their pivot mounts, steering knuckles and hub carriers that take
+OmiWheels' hex hubs, coil-over shocks with printed or bought springs, steering linkages solved for
+the Ackermann you ask for, driven from a servo through a printed servo saver, and the grid's
+blocks and brackets the rest is pinned to. Every part is a component that prints without supports
+on its marked face, and the parts that move are joined, so SolidCraft's motion steers the wheels
+and works the shocks. Its commands sit behind two buttons, **Corners** and **Frame**, in the
+Plugins group on the Model tab, and in the Plugins menu:
 
 | Entry | What it makes |
 |---|---|
 | `balljoint` | **Ball joint**: printed ball studs, rod ends with a snap or a screwed cup, links of a fixed length or on a bought threaded rod or turnbuckle, and cups for bought 4.8, 5.8 and 6.8 mm pivot balls |
 | `arm` | **Suspension arm**: lower and upper A-arms and trailing arms, on a printed, steel or screw hinge pin, in a printed bore or flanged bearings, with their pivot mount on the grid |
 | `knuckle` | **Steering knuckle**: front knuckles on ball studs or a kingpin in a C-hub, with caster, KPI and a steering arm, and rear hub carriers; a stub axle or bearing seats for OmiWheels' hex hubs |
+| `shock` | **Shock absorber**: a coil-over with a printed body, cap and collar on a 90° thread, friction, oil, air or no damping, a printed or steel shaft, eye or ball-cup ends, and a printed diamond-wire spring or a bought one, its rate worked out |
 | `steering` | **Steering linkage**: bellcranks and a drag link, or a rack and pinion, driven by a servo through a printed servo saver, the tie rods made as ball joint links, and the knuckles they steer |
+| `block` | **Grid block** (Frame): beams straight or bent, corners, tees, plates and cube connectors on the Omi or the toy grid, and friction, snap and axle pins, cross and hex axles and spacers |
+| `bracket` | **Bracket** (Frame): angle brackets with 45° gussets, U channels, gusset plates, tube clamps, body posts, shock towers, servo mounts, the steering's post and TPU bumpers, their holes on the grid |
 
 ![A front axle: two knuckles on their A-arms, the bellcranks, drag link and tie rods](images/omichassis-landscape.png)
 
@@ -303,6 +308,42 @@ on its lower arms' tips; a hex lies on a flat. Under 2.5 mm across a printed pin
 one. **Bought** makes no print but a reference of the steel rod that slides in the holes (the
 toy's own pin or axle on the toy grid), and the reply lists it.
 
+## Brackets and mounts
+
+![Brackets: an angle bracket, a shock tower, a servo mount, a channel, a gusset plate and a tube clamp](images/brackets.png)
+
+The **Frame** button's **Bracket** makes what holds the rest together, its holes on the same grid
+as the blocks:
+
+| Bracket | What it is |
+|---|---|
+| **Angle bracket** (default) | An L of two legs, 3 holes along each and 1 across, a fillet inside at half its thickness (1 mm at least) and a 45° gusset at each end |
+| **U channel** | A base and two walls, holes through all three: it holds a grid beam on edge between its walls (0.7 of the pitch and the sliding fit), or an eye on a pin across |
+| **Gusset plate** | A flat triangle with holes along two legs at 90° and on the grid between them |
+| **Tube clamp** | A split ring holding an 8 mm tube upright (1/10), the snug fit in its bore, on a tab of two holes; an M3 screw across the split, its nut in a pocket |
+| **Body post** | A 6 mm post 60 mm tall (1/10) on a base of two holes, a 45° foot, and holes across it every 5 mm for the body's clips |
+| **Shock tower** | A plate 50 mm tall (1/10) on a foot of holes, 3 rows of M3 pilots along its top for the shocks' eyes or ball studs, a gusset at each end. It grows to hold the rows you ask for |
+| **Servo mount** | A base and two posts under a standard or micro servo's ears, the case between them with the loose fit, pilots for the servo's own screws; the base's holes in rows either side of the case |
+| **Steering post** | The steering's own bellcrank post: an 8 mm boss with an M3 pilot on a base of the grid's holes |
+| **Bumper** | A flat bar with round ends, two holes on its middle, 6 mm thick: print it in TPU |
+
+The **holes** are the grid's (for its pins), clearance holes for an M2 to M4 **screw** and its nut,
+**pilots** a screw cuts its own thread in (a ball stud screws in the same way), or **custom**, the
+diameter you give. They are one pitch apart, and each centre lies at least half a pitch and its
+radius and 1.35 mm from an edge. A bracket's plates are 3 mm thick at 1/10, 2 mm at least, and by
+default 1.5 times a screw its holes take: 4.6 mm for M3, and for a tower's shock screws. Thinner
+plates with screws are built, with a note that they are light duty.
+
+An angle bracket and a tower print on their **lying leg**, the standing leg's holes teardrops
+(round under 3 mm) and the gussets' 45° sides facing up; a channel on its base, opening upward; a
+gusset plate and a bumper flat; a clamp, a post and the mounts standing on their bases. A post
+printed standing is weakest across its layers at its foot: print it in PETG or nylon, 4 walls.
+
+A tower's pilots are the arms' shock holes: the shock's **eye** takes an M3 screw through it into
+the pilot (the reply names its length), and its **ball cup** a ball stud screwed into it. The
+servo mount fits the same servos the steering drives, and **Show the bought parts** places the
+servo on it.
+
 ## Fits and printing
 
 OmiChassis reads the printer profile from the design (`print_*` parameters, written by OmiPrint's
@@ -317,6 +358,9 @@ walls, gaps and the overhang limit don't scale.
 | Arms and knuckles turning on their pins, a trailing arm's axle bushing | + the sliding fit | + 0.35 |
 | Bearing seats, a pressed-in stub axle | + the press fit | − 0.05 |
 | The axle passing between bearings | + the loose fit | + 0.55 |
+| A tube in its clamp | + the snug fit | + 0.15 |
+| A beam in a channel, a shock's eye on its screw | + the sliding fit | + 0.35 |
+| A servo's case between its posts | + the loose fit | + 0.55 |
 | Cup lips, cones, the rack's groove | the overhang limit | 46° |
 | Bed edges and hole mouths on the bed | a 45° foot, twice the elephant's foot | 0.4 |
 
