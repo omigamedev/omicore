@@ -355,6 +355,26 @@ fn a_sprue_across_the_split_is_cut_in_both_pieces_it_crosses() {
     }
 }
 
+#[test]
+fn a_rim_key_is_cut_through_where_the_bottom_sprue_crosses_it() {
+    // Round the 40 x 30 x 20 part with a 6 mm wall and an 8 mm flange, the rim's ridge stands 1.7
+    // to 4.3 mm out from the cavity on the bottom's parting face, 0.91 tall; the sprue (Ø10) stands
+    // 7 out in front, its mouth reaching to 2 out: the ridge runs right across it. The sprue is cut
+    // from over the ridge, through it, down to the runner at the part's bottom.
+    let (h, out) = built("mold", on_part(json!({"key": "rim", "clamp": "clamps"})));
+    let parting = out["parting_mm"].as_f64().unwrap();
+    let Some(omicore::outline::Piece::Circle { c, r }) = h.sketch("Part mold bottom sprue sketch").and_then(|s| s.into_iter().next()) else { panic!("no sprue") };
+    assert!((c[1] + 7.0).abs() < 1e-6 && r == 5.0 && c[1] + r > -4.3, "{c:?} {r}");
+    let sketch = h.sketches().into_iter().find(|s| s["name"] == json!("Part mold bottom sprue sketch")).unwrap();
+    let from = sketch["plane"]["plane"]["origin"][2].as_f64().unwrap();
+    assert!((from - (parting + 0.91 + 0.5)).abs() < 1e-6, "{from} over the parting at {parting}");
+    assert!((depth_of(&h, "Part mold bottom sprue") - from).abs() < 1e-6);
+    // With cone keys, which keep off the sprue, it starts at the parting face.
+    let (h, out) = built("mold", on_part(json!({"clamp": "clamps"})));
+    let sketch = h.sketches().into_iter().find(|s| s["name"] == json!("Part mold bottom sprue sketch")).unwrap();
+    assert_eq!(sketch["plane"]["plane"]["origin"][2], out["parting_mm"]);
+}
+
 /// How far the extrusion called `name` reaches.
 fn depth_of(h: &Fake, name: &str) -> f64 {
     let e = h.args("solid.extrude").into_iter().find(|e| e["name"] == json!(name)).unwrap_or_else(|| panic!("no {name} in {:?}", feature_names(h)));

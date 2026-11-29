@@ -906,10 +906,12 @@ fn build_piece(run: &mut Run, plan: &Plan, piece: &Block, place: &Place, part: &
             )?;
         }
     } else if let Some(run) = plan.runner {
-        // The sprue on down to the runner, and the runner to the lowest point.
+        // The sprue on down to the runner, and the runner to the lowest point. A rim's ridge on the
+        // parting face can run across the sprue's mouth: the sprue starts over it, and cuts it away.
         if sprue_here {
-            let s = b.sketch("sprue", f.level(h), &Builder::circles(&[plan.sprue], plan.sprue_d / 2.0))?;
-            b.extrude("sprue", s, Some(h - run.floor), true, "cut", None)?;
+            let from = h + if plan.key == Key::Rim { plan.key_h + 0.5 } else { 0.0 };
+            let s = b.sketch("sprue", f.level(from), &Builder::circles(&[plan.sprue], plan.sprue_d / 2.0))?;
+            b.extrude("sprue", s, Some(from - run.floor), true, "cut", None)?;
         }
     }
     if let Some(run) = plan.runner {
