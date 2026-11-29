@@ -94,6 +94,17 @@ cases = [
     ("gearbox-frame", "gearbox", "An open frame on the Omi grid, two idlers, a single-pad slipper with a bought spring, a spool output with hex outdrives",
      {"housing": "frame", "idlers": 2, "slipper": "single", "bought_spring": True, "diff": "spool", "outdrive": "hex"}, None, None, None),
     ("gearbox-refused", "gearbox", "No idler puts the differential's outdrive cup inside the 60-tooth spur's reach: refused", {"idlers": 0}, None, None, "invalid_input"),
+    ("axle", "axle", "Defaults: a live beam axle on a 190 mm track, the differential in a round pumpkin, half-shafts to 12 mm wheel hexes, a 4-link's mounts",
+     {}, None, faces("Axle housing upper", "Axle housing lower", "Axle diff case A 39.27", "Axle diff case B 39.27", "Axle diff ring z40 m1", "Axle diff pinion z13 m1", "Axle diff side gear z16 m1.25", "Axle diff spider z10 m1.25", "Axle diff cross 4 x 3", "Axle diff case pin 2.5 x 7.2", "Half-shaft d 5 x 92.1", "Axle pinion shaft d 4 x 29.08"), None, True),
+    ("axle-portal", "axle", "A portal axle: a box and cover at each end, the wheel's gear 18 mm below the half-shaft's, 2:1",
+     {"kind": "portal"}, None, faces("Axle housing upper", "Axle housing lower", "Axle diff case A 39.27", "Axle diff case B 39.27", "Axle diff ring z40 m1", "Axle diff pinion z13 m1", "Axle diff side gear z16 m1.25", "Axle diff spider z10 m1.25", "Axle diff cross 4 x 3", "Axle diff case pin 2.5 x 7.2", "Half-shaft d 5 x 84.4", "Axle pinion shaft d 4 x 29.08", "Axle portal cover 18", "Axle portal box 18", "Axle portal gear z12 m1", "Axle portal gear z24 m1", "Axle wheel stub d 5 x 22.1"), None),
+    ("axle-dead", "axle", "A dead beam with a 3-link's lugs, stubs pressed into its ends for free-turning hubs",
+     {"kind": "dead", "links": "3link"}, None, faces("Axle housing upper", "Axle housing lower", "Axle stub d 5 x 15.4"), None),
+    ("axle-stub", "axle", "A driven stub axle for OmiChassis' knuckle, the Coupling command's dogbone cup on its inner end",
+     {"kind": "stub"}, None, faces("Stub axle d 5 x 23.9", "Stub axle cup 5"), None),
+    ("axle-panhard-bushings", "axle", "A live beam with a panhard bar's lug, printed bushings and bought steel shafts", {"kind": "beam", "links": "panhard", "bushings": True, "steel_shafts": True}, None, None, None),
+    ("axle-scale-24", "axle", "From the scale in a 1/24 design: a 7 mm hex's 4 mm half-shafts, the track grown until the differential fits", {}, "scale-24.sc", None, None),
+    ("axle-refused", "axle", "An 8 mm tube leaves the half-shafts' bore no wall: refused", {"kind": "beam", "tube": 8}, None, None, "invalid_input"),
 ]
 
 drive.write(designs, cases, only=sys.argv[1:])

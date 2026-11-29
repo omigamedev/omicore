@@ -1,0 +1,12 @@
+{
+  "entry": "axle",
+  "description": "An 8 mm tube leaves the half-shafts' bore no wall: refused",
+  "params": {
+    "kind": "beam",
+    "tube": 8
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "is 8 mm: the half-shafts' 6.75 mm bore needs a tube of 10.75 at least"
+  }
+}

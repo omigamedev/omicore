@@ -151,7 +151,19 @@ def gearbox():
     return dw
 
 
-ICONS = {"shaft": shaft, "ujoint": ujoint, "coupling": coupling, "bearing": bearing, "adaptor": adaptor, "differential": differential, "gearbox": gearbox, "drive": drive}
+def axle():
+    """A beam axle along x: its tubes, the round pumpkin with its neck forward, wheel hexes."""
+    dw = kit.Drawing("Axle")
+    kit.prism(dw, [(-2.1, hexagon(0.55)), (-1.85, hexagon(0.55))], PASSIVE, axis="x")
+    kit.cylinder(dw, "x", (0, 0, 0), 0.26, -1.85, -0.5, ACTIVE)
+    kit.cylinder(dw, "x", (0, 0, 0), 0.72, -0.5, 0.45, ACTIVE)
+    kit.cylinder(dw, "x", (0, 0, 0), 0.26, 0.45, 1.85, ACTIVE)
+    kit.prism(dw, [(1.85, hexagon(0.55)), (2.1, hexagon(0.55))], PASSIVE, axis="x")
+    kit.cylinder(dw, "y", (0, 0, 0), 0.34, 0.5, 1.15, ACTIVE)
+    return dw
+
+
+ICONS = {"shaft": shaft, "ujoint": ujoint, "coupling": coupling, "bearing": bearing, "adaptor": adaptor, "differential": differential, "gearbox": gearbox, "axle": axle, "drive": drive}
 
 
 def main() -> None:

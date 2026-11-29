@@ -3,6 +3,7 @@
 //! orientation it marks: shafts and yokes lying on their side, the rest standing on an end face.
 
 pub mod adaptor;
+pub mod axle;
 pub mod bearing;
 pub mod coupling;
 pub mod differential;
@@ -22,7 +23,7 @@ use serde_json::{json, Value};
 
 /// Every entry, in the Drive menu's order.
 pub fn all() -> Vec<Entry> {
-    vec![shaft::entry(), ujoint::entry(), coupling::entry(), bearing::entry(), adaptor::entry(), differential::entry(), gearbox::entry()]
+    vec![shaft::entry(), ujoint::entry(), coupling::entry(), bearing::entry(), adaptor::entry(), differential::entry(), gearbox::entry(), axle::entry()]
 }
 
 pub fn find(name: &str) -> Option<Entry> {
@@ -44,6 +45,7 @@ pub fn execute(host: &mut dyn Host, entry: &str, values: &Value) -> Result<Value
         "adaptor" => adaptor::build(host, &p, &ctx),
         "differential" => differential::build_entry(host, &p, &ctx),
         "gearbox" => gearbox::build(host, &p, &ctx),
+        "axle" => axle::build(host, &p, &ctx),
         _ => Err(Failure::Input("entry", "unknown entry".into())),
     }
 }
@@ -153,6 +155,8 @@ pub(crate) mod readme {
     pub const OUTDRIVES: &str = section!("outdrives");
     pub const GEARBOXES: &str = section!("gearboxes");
     pub const SLIPPERS: &str = section!("slipper-clutches");
+    pub const AXLES: &str = section!("axles");
+    pub const PORTALS: &str = section!("portal-axles");
 }
 
 /// An entry of the Drive group.
@@ -164,6 +168,7 @@ pub(crate) fn entry(name: &'static str, title: &'static str, ribbon: &'static st
         "bearing" => "icons/bearing.svg",
         "differential" => "icons/differential.svg",
         "gearbox" => "icons/gearbox.svg",
+        "axle" => "icons/axle.svg",
         _ => "icons/adaptor.svg",
     };
     Entry { name, title, ribbon, group: "Drive", icon, job: false, read: false, hook: false, fields }

@@ -471,6 +471,63 @@ def gearbox_scene(housing):
     return s
 
 
+def axle_scene(kind="beam", links=None):
+    """An axle along x, its pinion forward along y: the option's subject blue, far parts first."""
+    s = pics.Scene()
+    body = GREY if links is not None else BLUE
+    if kind == "stub":
+        # The cup, the stub out of it, the knuckle round it, the stub on to the hex.
+        knuckle = [(v, u) for u, v in stadium(0.5, 0.3, n=10)]
+        rod(s.body(), "x", (0, 0, 0), 0.55, -2.3, -1.5, GREY)
+        rod(s.body(), "x", (0, 0, 0), 0.22, -1.5, -0.4, BLUE)
+        kit.prism(s.body(), [(-0.4, knuckle), (0.25, knuckle)], GREY, axis="x")
+        rod(s.body(), "x", (0, 0, 0), 0.22, 0.25, 1.95, BLUE)
+        kit.prism(s.body(), [(1.15, hexagon(0.75)), (1.6, hexagon(0.75))], GREY, axis="x")
+        return s
+    lower = [(-0.16, -0.2), (0.16, -0.2), (0.16, -0.78), (-0.16, -0.78)]
+    box = [(v, u) for u, v in stadium(0.42, 0.4, c=(-0.4, 0))]
+
+    def end(x0, x1, side):
+        hx = (x0 - 0.4, x0) if side < 0 else (x1, x1 + 0.4)
+        if kind == "portal":
+            if side < 0:
+                kit.prism(s.body(), [(hx[0], hexagon(0.6)), (hx[1], hexagon(0.6))], GREY, axis="x", origin=(0, 0, -0.8))
+                kit.prism(s.body(), [(x0, box), (x1, box)], BLUE, axis="x")
+            else:
+                kit.prism(s.body(), [(x0, box), (x1, box)], BLUE, axis="x")
+                kit.prism(s.body(), [(hx[0], hexagon(0.6)), (hx[1], hexagon(0.6))], GREY, axis="x", origin=(0, 0, -0.8))
+        elif side < 0:
+            kit.prism(s.body(), [(hx[0], hexagon(0.6)), (hx[1], hexagon(0.6))], GREY, axis="x")
+            rod(s.body(), "x", (0, 0, 0), 0.42, x0, x1, body)
+        else:
+            rod(s.body(), "x", (0, 0, 0), 0.42, x0, x1, body)
+            kit.prism(s.body(), [(hx[0], hexagon(0.6)), (hx[1], hexagon(0.6))], GREY, axis="x")
+
+    tube = 0.32 if kind != "dead" else 0.28
+    end(-2.5, -2.15, -1)
+    if links in ("3link", "4link", "panhard"):
+        kit.prism(s.body(), [(-1.31, lower), (-1.19, lower)], BLUE, axis="x")
+    if kind == "dead":
+        rod(s.body(), "x", (0, 0, 0), tube, -2.15, 2.15, body)
+    else:
+        rod(s.body(), "x", (0, 0, 0), tube, -2.15, -0.55, body)
+        rod(s.body(), "x", (0, 0, 0), 0.8, -0.55, 0.45, body)
+        rod(s.body(), "y", (0, 0, 0), 0.36, 0.6, 1.35, body)
+        if links in ("3link", "4link"):
+            half = 0.4 if links == "4link" else 0.08
+            fin = [(0.72, -half), (0.72, half), (1.22, half), (1.22, -half)]
+            kit.prism(s.body(), [(-0.07, fin), (0.07, fin)], BLUE, axis="y", origin=(-0.05, 0, 0))
+    if links in ("3link", "4link", "panhard"):
+        kit.prism(s.body(), [(1.19, lower), (1.31, lower)], BLUE, axis="x")
+    if kind != "dead":
+        rod(s.body(), "x", (0, 0, 0), tube, 0.45, 2.15, body)
+    if links == "panhard":
+        plate = [(0.2, 1.6), (0.2, 2.05), (0.78, 2.05), (0.78, 1.6)]
+        kit.prism(s.body(), [(-0.06, plate), (0.06, plate)], BLUE, axis="y")
+    end(2.15, 2.5, 1)
+    return s
+
+
 # ---- all of them -----------------------------------------------------------------------------------
 
 def pictures():
@@ -492,6 +549,8 @@ def pictures():
     out.update(pics.scenes({f"outdrive-{k}": (diff_scene("side", "open", k), t) for k, t in [("cup", "A dogbone cup"), ("hex", "A hex end"), ("d", "A D end")]}))
     out.update(pics.scenes({f"slipper-{k}": (slipper_scene(k), t) for k, t in [("none", "The spur keyed"), ("single", "One TPU pad"), ("dual", "Two TPU pads")]}))
     out.update(pics.scenes({f"gearbox-{k}": (gearbox_scene(k), t) for k, t in [("halves", "Split halves"), ("frame", "An open frame")]}))
+    out.update(pics.scenes({f"axle-{k}": (axle_scene(k), t) for k, t in [("beam", "A live beam"), ("portal", "A portal beam"), ("dead", "A dead beam"), ("stub", "A driven stub axle")]}))
+    out.update(pics.scenes({f"links-{k}": (axle_scene("beam", k), t) for k, t in [("none", "No link mounts"), ("3link", "A 3-link's lugs"), ("4link", "A 4-link's lugs and fin"), ("panhard", "A panhard bar's lug")]}))
     return out
 
 

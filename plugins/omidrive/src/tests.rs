@@ -31,7 +31,7 @@ fn num(v: &Value) -> f64 {
     v.as_f64().unwrap_or_else(|| panic!("{v} is not a number"))
 }
 
-const ENTRIES: [&str; 7] = ["shaft", "ujoint", "coupling", "bearing", "adaptor", "differential", "gearbox"];
+const ENTRIES: [&str; 8] = ["shaft", "ujoint", "coupling", "bearing", "adaptor", "differential", "gearbox", "axle"];
 
 #[test]
 fn the_manifest_is_written_from_the_entries() {
@@ -187,6 +187,8 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
         ("differential", "outdrive"),
         ("gearbox", "housing"),
         ("gearbox", "slipper"),
+        ("axle", "kind"),
+        ("axle", "links"),
     ] {
         let e = entries::find(entry).unwrap();
         let f = e.fields.iter().find(|f| f.key == key).unwrap_or_else(|| panic!("{entry}.{key}"));
@@ -212,7 +214,7 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
         let name = file.unwrap().file_name().into_string().unwrap();
         assert!(named.contains(format!("pictures/{name}").as_str()), "pictures/{name} is shown by no option");
     }
-    for icon in ["icons/shaft.svg", "icons/ujoint.svg", "icons/coupling.svg", "icons/bearing.svg", "icons/adaptor.svg", "icons/differential.svg", "icons/gearbox.svg", "icons/drive.svg"] {
+    for icon in ["icons/shaft.svg", "icons/ujoint.svg", "icons/coupling.svg", "icons/bearing.svg", "icons/adaptor.svg", "icons/differential.svg", "icons/gearbox.svg", "icons/axle.svg", "icons/drive.svg"] {
         let svg = std::fs::read_to_string(root.join(icon)).unwrap_or_else(|e| panic!("{icon}: {e} (tools/make_icons.py draws it)"));
         assert!(svg.contains("viewBox=\"0 0 64 64\"") && !svg.contains("<text") && svg.len() < 64 * 1024, "{icon}");
     }
@@ -238,7 +240,7 @@ fn every_help_link_opens_a_section_of_the_readme() {
         }
     }
     // Every section the readme module names is linked from some field.
-    assert_eq!(linked.len(), 19, "{linked:?}");
+    assert_eq!(linked.len(), 21, "{linked:?}");
 }
 
 #[test]
@@ -449,6 +451,10 @@ fn inputs_are_refused_before_anything_is_built() {
         ("gearbox", json!({"idlers": 0}), "spur_teeth"),
         ("gearbox", json!({"slipper": "single", "preload": 20}), "preload"),
         ("gearbox", json!({"motor": "tt"}), "motor"),
+        ("axle", json!({"tube": 8}), "tube"),
+        ("axle", json!({"track": 80}), "track"),
+        ("axle", json!({"kind": "portal", "track": 130}), "track"),
+        ("axle", json!({"kind": "portal", "portal_in": 8, "portal_out": 8, "portal_module": 0.8}), "portal_in"),
     ] {
         let mut h = Fake::default();
         match build(&mut h, entry, params.clone()) {
@@ -502,6 +508,10 @@ fn every_entry_builds_at_every_scale() {
             ("differential", json!({"layout": "centre"})),
             ("gearbox", json!({})),
             ("gearbox", json!({"slipper": "dual"})),
+            ("axle", json!({})),
+            ("axle", json!({"kind": "portal"})),
+            ("axle", json!({"kind": "dead"})),
+            ("axle", json!({"kind": "stub"})),
         ] {
             let mut h = Fake::default();
             h.set_param("omi_scale", &n.to_string(), "");
@@ -534,6 +544,9 @@ fn the_largest_inputs_stay_within_a_runs_host_calls() {
         ("differential", json!({"layout": "centre", "steel_pin": true})),
         ("gearbox", json!({"idlers": 3, "slipper": "dual", "steel_pin": true})),
         ("gearbox", json!({"idlers": 3, "slipper": "dual", "outdrive": "hex", "housing": "frame"})),
+        ("axle", json!({"kind": "portal", "steel_pin": true, "links": "4link"})),
+        ("axle", json!({"kind": "portal", "steel_pin": true, "links": "panhard", "portal_in": 13, "portal_out": 29})),
+        ("axle", json!({"steel_pin": true, "links": "4link"})),
     ] {
         let mut h = Fake::default();
         build(&mut h, entry, params.clone()).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"));
@@ -571,6 +584,7 @@ fn every_input_of_every_entry_can_change_without_the_plugin_failing() {
             "adaptor" => vec![json!({}), json!({"kind": "bearing"}), json!({"kind": "ball_stud"}), json!({"kind": "spring_perch"})],
             "differential" => vec![json!({}), json!({"layout": "centre"}), json!({"diff": "spool"})],
             "gearbox" => vec![json!({}), json!({"slipper": "dual"}), json!({"housing": "frame", "idlers": 2})],
+            "axle" => vec![json!({}), json!({"kind": "portal"}), json!({"kind": "dead"}), json!({"kind": "stub"})],
             _ => vec![json!({})],
         };
         for base in bases {
@@ -641,4 +655,27 @@ fn a_gearbox_reports_its_ratio_speed_torque_and_slipper_force() {
     let sp = &out["gearbox"]["slipper"]["spring"];
     assert!((num(&sp["force_n"]) - num(&sp["rate_n_per_mm"]) * num(&sp["squeeze_mm"])).abs() < 0.01, "{sp}");
     assert_eq!(out["gearbox"]["slipper"]["faces"], json!(2));
+}
+
+#[test]
+fn an_axle_turns_both_wheel_ends_through_its_differential() {
+    let mut h = Fake::default();
+    let out = build(&mut h, "axle", json!({})).unwrap();
+    let a = &out["axle"];
+    assert_eq!(a["ring_and_pinion"], json!("40 / 13 = 3.08"));
+    // The halves join with four M3 screws; the half-shafts turn with their side gears.
+    assert!(a["hardware"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().starts_with("4 × M3")));
+    assert!(h.args("joint.rigid_group").len() >= 4);
+    // A portal's wheel stubs follow the half-shafts' own turns, 12 to 24, a loop through the case.
+    let mut h = Fake::default();
+    let out = build(&mut h, "axle", json!({"kind": "portal"})).unwrap();
+    let portal = h.args("joint.gear").into_iter().filter(|g| g["ra"] == json!(12.0) && g["rb"] == json!(24.0)).count();
+    assert_eq!(portal, 2);
+    assert_eq!(out["axle"]["portal"]["drop_mm"], json!(18.0));
+    assert!((num(&out["axle"]["overall_ratio"]) - 40.0 / 13.0 * 2.0).abs() < 1e-3);
+    // A stub axle: a stub and its cup, turning on the design.
+    let mut h = Fake::default();
+    let out = build(&mut h, "axle", json!({"kind": "stub"})).unwrap();
+    assert_eq!(out["components"].as_array().unwrap().len(), 2);
+    assert!(num(&out["axle"]["cup"]["angle_room_deg"]) >= 20.0);
 }

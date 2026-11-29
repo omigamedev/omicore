@@ -1,7 +1,7 @@
 # OmiDrive: a SolidCraft plugin
 
 The driveline of a printed RC model or robot. OmiDrive makes shafts, universal joints, couplings,
-bearings, adaptors, differentials and gearboxes, each part a component that prints without
+bearings, adaptors, differentials, gearboxes and axles, each part a component that prints without
 supports in the orientation it marks, joined so that SolidCraft's motion turns and slides it. Its commands sit behind one button,
 **Drive**, in the Plugins group on the Model tab, and in the Plugins menu:
 
@@ -14,6 +14,7 @@ supports in the orientation it marks, joined so that SolidCraft's motion turns a
 | `adaptor` | **Adaptor**: shaft and bearing sleeves, ball-stud bosses and spring perches, joining a bought part to a printed one |
 | `differential` | **Differential**: open bevel differentials of 2, 3 or 4 spiders and locked spools, a bevel ring at the side or a spur ring at the centre, with outdrives for the driveline's dogbones and hexes |
 | `gearbox` | **Gearbox**: a motor's pinion and spur, an optional slipper clutch, idlers and a differential output in a split or open housing, with the ratio, speed, torque and slip torque worked out |
+| `axle` | **Axle**: live and portal beam axles with the differential inside, dead beams, and driven stub axles for OmiChassis' knuckles, ending in OmiWheels' hexes |
 
 ![A driveshaft of two universal joints and a telescoping shaft, bent, made by OmiDrive](images/omidrive-landscape.png)
 
@@ -323,6 +324,50 @@ The spring is **printed** (a coil of diamond wire, standing on its base ring, ev
 its rate k = G a⁴ / (5.586 D³ n) for its square wire) or **bought**, its rate from its maker's
 sheet. The reply gives the spring's force and the slip torque at the spur, at the motor and at the
 output.
+
+## Axles
+
+A **live beam** carries the differential in its middle: its bevel ring at the side, the pinion's
+shaft forward in two bearings back to back in the neck, held there by the pinion's thrust (a
+straight bevel's is always away from its apex) through a shim washer. The half-shafts run from the
+side gears out through the tubes to two bearings at each end, where OmiWheels' **pinned hex** goes
+on: its pin through the shaft's cross hole, an M3 screw and washer in its end.
+
+The housing splits on the plane through the axle and the pinion into an upper and a lower half,
+each printed on that face: its domes rise from the bed, and every hollow inside is roofed at 45°,
+the differential's chamber up to a short flat. Four **M3 screws** join the halves through bosses
+beside the tubes, so the housing opens to service the differential. The pumpkin is round and low.
+
+- **Link mounts**: lugs under the tubes for the lower links, with one upper lug on the pumpkin for
+  a 3-link, an upper **fin** whose ends the two upper links screw into for a 4-link, or a lug for a
+  panhard bar.
+- **Dead beam**: no differential: stubs pressed into its ends carry OmiWheels' free-turning hubs.
+- **Stub axle**: a driven stub for an independent corner, through OmiChassis' **knuckle**'s two
+  bearings (give the knuckle's thickness), the Coupling command's dogbone cup on its inner end.
+
+The track grows from 190 mm at 1/10 until the differential and the ends fit; a track you type is
+used as it is. The tubes, the end housings and the wheel hex follow the scale. Drive the pinion's
+joint and both wheel ends turn; drive side gear A on its case and they turn opposite ways.
+
+![A live beam axle with a 4-link's mounts](images/axle-beam.png)
+
+## Portal axles
+
+A **portal** axle ends in a gear box at each wheel: the half-shaft's gear drives the wheel's gear
+below it, by m (z₁ + z₂) / 2 (18 mm for 12 and 24 teeth of module 1), raising the axle that much
+off the ground and reducing the speed by z₂ / z₁ more: 2:1 by default, the axle's whole ratio the
+ring and pinion's times it.
+
+Each box is two parts: the **box** outboard, printed on its floor, the wheel's stub out through it,
+and its **cover** inboard, printed on its face to the gears, screwed to the box by three M2 screws.
+Each shaft runs in a bearing in each. The cover's **spigot**, pointed above and below as the
+housing's hollows are, sits in the housing's end, so the box cannot turn about the axle.
+
+The wheel's stub turns on its own joint, coupled to the half-shaft's: the half-shaft turns in the
+housing as well as with its side gear, a loop through the case that SolidCraft moves as a whole,
+so the stub follows the case's turn and the differential's together.
+
+![A portal axle: the box and cover at each end, the wheel's stub below the half-shaft](images/axle-portal.png)
 
 ## Fits and printing
 
