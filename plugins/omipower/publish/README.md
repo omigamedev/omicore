@@ -248,8 +248,14 @@ shape, the 9V clip's room.
 
 ## Building
 
-OmiPower is built from [omicore](https://github.com/omigamedev/omicore), held here as `core/`:
-`core/build.sh --plugin omipower --out .` writes `omipower-<version>.zip`, and with `--test` runs
-its host tests in SolidCraft.
+OmiPower is built from [omicore](https://github.com/omigamedev/omicore), the code all the Omi
+plugins share, held here in `core/` and pinned to the commit each release is built from:
+`plugins/omipower/` there holds its commands, forms, icons, pictures and tests.
+
+```bash
+git clone --recursive https://github.com/omigamedev/omipower
+cd omipower
+./build.sh          # builds omipower-<version>.zip from core/
+```
 
 MIT licensed.
