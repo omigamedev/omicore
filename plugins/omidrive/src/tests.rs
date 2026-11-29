@@ -302,6 +302,44 @@ fn adaptors_join_a_bought_part_to_a_printed_one() {
     }
 }
 
+/// How deep in the face its sketches drew on the bed the print face of `body` was marked.
+fn depth_in(h: &Fake, body: &str, sketches: &[String]) -> f64 {
+    let (_, _, point) = h.print_faces.iter().find(|(b, _, _)| b == body).unwrap_or_else(|| panic!("{body} has no print face: {:?}", h.print_faces));
+    assert_eq!(num(&point[2]), 0.0, "{body}: on the bed");
+    let face: Vec<omicore::outline::Piece> = sketches.iter().flat_map(|s| h.sketch(s).unwrap_or_else(|| panic!("no sketch {s}"))).collect();
+    omicore::outline::clearance(&face, [num(&point[0]), num(&point[1])])
+}
+
+/// Every standing part's print face is marked well inside the face it stands on, as the fake
+/// recorded what the part drew there: clear of its bore and holes by omicore's margin, and of its
+/// bed chamfer too, whatever the printer's elephant's foot (its chamfers are twice it, 0.3 to 0.6).
+#[test]
+fn every_standing_part_marks_its_print_face_deep_in_its_bed_face() {
+    let sketches = |name: &str, whats: &[&str]| whats.iter().map(|w| format!("{name} {w} profile")).collect::<Vec<_>>();
+    for ef in ["0 mm", "0.2 mm", "2 mm"] {
+        let chamfer = if ef == "2 mm" { 0.6 } else { 0.4 };
+        for (entry, params, body, whats, chamfered) in [
+            ("coupling", json!({}), "Coupling sleeve 15 x 17.5", vec!["body", "bore A"], true),
+            ("coupling", json!({"kind": "clamp", "bore_a": 8, "bore_b": 8}), "Coupling clamp 23 x 25", vec!["body", "bore A", "slit"], true),
+            ("coupling", json!({"kind": "jaw"}), "Coupling jaw hub A 19", vec!["base", "bore"], true),
+            ("coupling", json!({"kind": "dogbone"}), "Dogbone cup A 15", vec!["body", "bore"], true),
+            ("adaptor", json!({}), "Adaptor d 5 to hex 8", vec!["body", "bore"], false),
+            ("adaptor", json!({"kind": "bearing", "bearing": "608", "bore_shape": "hex", "bore": 5}), "Adaptor hex 5 to 608", vec!["collar", "bore"], false),
+            ("adaptor", json!({"kind": "spring_perch"}), "Spring perch 12 on d 5", vec!["flange", "bore"], false),
+            ("adaptor", json!({"kind": "ball_stud"}), "Ball-stud boss M3", vec!["base", "grid holes"], false),
+            ("bearing", json!({"kind": "seat", "bearing": "MR63"}), "Bearing seat MR63", vec!["body", "lip hole"], false),
+            ("bearing", json!({"kind": "bushing", "bore": 10}), "Bushing 10x22x7", vec!["body", "bore"], false),
+        ] {
+            let mut h = Fake::default();
+            h.set_param("print_elephant_foot", ef, "mm");
+            build(&mut h, entry, params.clone()).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"));
+            let need = omicore::kit::PRINT_FACE_MARGIN + if chamfered { chamfer } else { 0.0 };
+            let depth = depth_in(&h, body, &sketches(body, &whats));
+            assert!(depth >= need - 1e-6, "{ef} {entry} {params}: {body}'s print face is {depth:.3} mm inside its face, not {need}");
+        }
+    }
+}
+
 #[test]
 fn inputs_are_refused_before_anything_is_built() {
     for (entry, params, field) in [

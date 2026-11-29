@@ -210,7 +210,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
             let b = *BEARINGS.iter().find(|b| b.name == p.choice("bearing")).unwrap_or(&BEARINGS[12]);
             // The sleeve's outside, a light press in the bearing's bore: printed outsides need no
             // compensation.
-            let outside = Bore { shape: Shape::Round, size: b.bore + 0.05, flat: 0.0, clearance: 0.0 };
+            let outside = Bore { shape: Shape::Round, size: b.bore - pr.fit_press, flat: 0.0, clearance: 0.0 };
             if b.bore / 2.0 - reach < wall - 1e-9 {
                 return Err(Failure::Input("bearing", format!("is {}, its bore {} mm: a sleeve round the {:.2} mm the shaft reaches needs a bearing with a larger bore", b.name, b.bore, 2.0 * reach)));
             }

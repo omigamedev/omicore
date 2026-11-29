@@ -157,6 +157,9 @@ pub struct Plan {
     pub flange: f64,
     pub layer: f64,
     pub comp: f64,
+    /// The chamfer on a printed bearing's running edges at the bed, which the first layers would
+    /// spread into the gap: twice the printer's elephant's foot.
+    pub chamfer: f64,
     pub warnings: Vec<String>,
 }
 
@@ -210,6 +213,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         flange: 0.0,
         layer: pr.layer,
         comp: pr.hole_comp,
+        chamfer: ctx.bed_chamfer(),
         warnings: Vec::new(),
     };
     let reach = bore.reach();
@@ -217,9 +221,9 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         Kind::Seat => {
             let b = *BEARINGS.iter().find(|b| b.name == p.choice("bearing")).unwrap_or(&BEARINGS[4]);
             plan.bought_width = if p.flag("shielded") { b.width_shielded } else { b.width };
-            // The pocket: the outside Ø with the hole compensation, less a light press of 0.075 a
-            // side; the lip under the outer race, 1.25 in on small bearings, 2.5 on larger.
-            plan.pocket = b.outer + pr.hole_comp - 0.15;
+            // The pocket: the outside Ø with the printer's press fit on top of the hole
+            // compensation; the lip under the outer race, 1.25 in on small bearings, 2.5 on larger.
+            plan.pocket = ctx.press(b.outer);
             plan.lip = b.outer - if b.outer <= 12.0 { 1.25 } else { 2.5 };
             plan.radius = plan.pocket / 2.0;
             plan.width = plan.bought_width;
@@ -267,6 +271,9 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
                 let width = scaled(p, "width", ctx, 7.0, 2.0 * ridge + 2.0, 0.5);
                 if width < 2.0 * ridge + 2.0 {
                     return Err(Failure::Input("width", format!("is {width} mm; a roller's ridge needs {:.1}", 2.0 * ridge + 2.0)));
+                }
+                if ctx.bed_chamfer() > rr - 0.6 || ctx.bed_chamfer() > width / 2.0 - ridge - 0.5 {
+                    return Err(Failure::Input("outside", format!("is {od} mm; its {:.1} mm rollers leave no room for the {:.1} mm chamfer the printer's elephant's foot needs", 2.0 * rr, ctx.bed_chamfer())));
                 }
                 let pitch = reach + wall + ridge + gr + rr;
                 (Rolling { pitch, radius: rr, ridge, centre: width / 2.0, count: 0, gap: gr }, width)
@@ -515,7 +522,7 @@ pub fn outer_face_point(plan: &Plan) -> [f64; 3] {
     let inner = match (plan.kind, plan.rolling) {
         (Kind::Seat, _) => plan.lip / 2.0,
         (Kind::Bushing | Kind::Thrust, _) => plan.bore.reach() + 0.5,
-        (_, Some(r)) => outer_race_bottom(&r),
+        (_, Some(r)) => outer_race_bottom(&r, plan.chamfer),
         _ => 0.0,
     };
     match plan.housing {
@@ -535,9 +542,9 @@ pub fn outer_face_point(plan: &Plan) -> [f64; 3] {
 }
 
 /// The outer race's running surface at the bed: where the face the bearing stands on begins.
-fn outer_race_bottom(r: &Rolling) -> f64 {
+fn outer_race_bottom(r: &Rolling, chamfer: f64) -> f64 {
     if r.ridge > 0.0 {
-        r.pitch + r.radius + r.gap
+        r.pitch + r.radius + r.gap + chamfer
     } else {
         // The V's lower flank reaches the bed at the apex less the ball's centre height.
         r.pitch + SQRT_2 * (r.radius + r.gap) - r.centre
@@ -550,8 +557,8 @@ fn outer_race_cut(plan: &Plan, r: &Rolling) -> Vec<P> {
     let w = plan.width;
     if r.ridge > 0.0 {
         let s = r.pitch + r.radius + r.gap;
-        let (z1, h) = (r.centre - r.ridge, r.ridge);
-        vec![[0.0, -0.5], [s, -0.5], [s, z1], [s + h, z1 + h], [s, z1 + 2.0 * h], [s, w + 0.5], [0.0, w + 0.5]]
+        let (z1, h, c) = (r.centre - r.ridge, r.ridge, plan.chamfer);
+        vec![[0.0, -0.5], [s + c + 0.5, -0.5], [s, c], [s, z1], [s + h, z1 + h], [s, z1 + 2.0 * h], [s, w + 0.5], [0.0, w + 0.5]]
     } else {
         let apex = r.pitch + SQRT_2 * (r.radius + r.gap);
         let lip = r.pitch + 0.75 * r.radius;
@@ -572,8 +579,8 @@ fn build_inner(run: &mut Run, plan: &Plan, r: &Rolling, name: &str) -> Result<()
     let w = plan.width;
     let section: Vec<P> = if r.ridge > 0.0 {
         let s = r.pitch - r.radius - r.gap;
-        let (z1, h) = (r.centre - r.ridge, r.ridge);
-        vec![[0.0, 0.0], [s, 0.0], [s, z1], [s - h, z1 + h], [s, z1 + 2.0 * h], [s, w], [0.0, w]]
+        let (z1, h, c) = (r.centre - r.ridge, r.ridge, plan.chamfer);
+        vec![[0.0, 0.0], [s - c, 0.0], [s, c], [s, z1], [s - h, z1 + h], [s, z1 + 2.0 * h], [s, w], [0.0, w]]
     } else {
         let apex = r.pitch - SQRT_2 * (r.radius + r.gap);
         let lip = r.pitch - 0.75 * r.radius;
@@ -591,7 +598,8 @@ fn build_inner(run: &mut Run, plan: &Plan, r: &Rolling, name: &str) -> Result<()
     extrude(run, name, "bore", Plane::Across(-0.5), &plan.bore.outline([0.0, 0.0], 0.0), w + 1.0, Op::Cut, json!({}))?;
     let inner_edge = plan.bore.reach();
     let outer_edge = section[1][0];
-    run.print_face([round((inner_edge + outer_edge) / 2.0), 0.0, 0.0])?;
+    // On −X, away from a D's flat or a keyway on +Y.
+    run.print_face([-round((inner_edge + outer_edge) / 2.0), 0.0, 0.0])?;
     Ok(())
 }
 
@@ -600,9 +608,10 @@ fn build_inner(run: &mut Run, plan: &Plan, r: &Rolling, name: &str) -> Result<()
 fn build_element(run: &mut Run, plan: &Plan, r: &Rolling) -> Result<(), Failure> {
     let name = run.body();
     if r.ridge > 0.0 {
-        let (rr, h, z1, w) = (r.radius, r.ridge, r.centre - r.ridge, plan.width);
-        revolve(run, &name, "body", &[[0.0, 0.0], [rr, 0.0], [rr, z1], [rr + h, z1 + h], [rr, z1 + 2.0 * h], [rr, w], [0.0, w]], Op::New)?;
-        run.print_face([round(rr / 2.0), 0.0, 0.0])?;
+        let (rr, h, z1, w, c) = (r.radius, r.ridge, r.centre - r.ridge, plan.width, plan.chamfer);
+        revolve(run, &name, "body", &[[0.0, 0.0], [rr - c, 0.0], [rr, c], [rr, z1], [rr + h, z1 + h], [rr, z1 + 2.0 * h], [rr, w], [0.0, w]], Op::New)?;
+        // On its axis: the bed face is a disc, rr − c across.
+        run.print_face([0.0, 0.0, 0.0])?;
     } else {
         let (rb, zc) = (r.radius, r.centre);
         let flat = rb * FRAC_1_SQRT_2;
@@ -627,7 +636,7 @@ fn bearing_reply(plan: &Plan) -> Value {
         });
     }
     if let Some(b) = plan.bought {
-        v["bought"] = json!({"name": b.name, "bore_mm": b.bore, "outside_mm": b.outer, "width_mm": plan.bought_width, "pocket_drawn_mm": round(plan.pocket), "lip_hole_mm": round(plan.lip), "press": "0.075 mm a side, on top of the hole compensation"});
+        v["bought"] = json!({"name": b.name, "bore_mm": b.bore, "outside_mm": b.outer, "width_mm": plan.bought_width, "pocket_drawn_mm": round(plan.pocket), "lip_hole_mm": round(plan.lip), "press": "the printer's press fit, on top of the hole compensation"});
     }
     v
 }
@@ -696,9 +705,9 @@ mod tests {
     }
 
     #[test]
-    fn a_seat_takes_the_bearing_with_a_light_press_on_a_lip() {
+    fn a_seat_takes_the_bearing_with_the_press_fit_on_a_lip() {
         let p = plan_of(json!({"kind": "seat", "bearing": "MR105", "housing": "pillow"})).unwrap();
-        assert!((p.pocket - (10.0 + 0.2 - 0.15)).abs() < 1e-12);
+        assert!((p.pocket - (10.0 - 0.05 + 0.2)).abs() < 1e-12, "the press fit on top of the hole compensation");
         assert!((p.lip - 8.75).abs() < 1e-12);
         assert_eq!(p.bought_width, 4.0);
         // Two holes on the Omi grid, a whole number of pitches apart, clear of the boss.
