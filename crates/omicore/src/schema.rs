@@ -1,7 +1,7 @@
 //! The forms. Every entry's inputs are declared once: their names, titles, defaults, ranges and
 //! when they show. The entries read their inputs through [`Params`], which checks each value
 //! against its declaration, and the plugin's `plugin.json` is written from the same declarations
-//! (`cargo run -p <plugin> --example manifest`), so the form SolidCraft draws and the checks the
+//! (`cargo run -p <plugin> --example <plugin>-manifest`), so the form SolidCraft draws and the checks the
 //! plugin makes cannot drift apart.
 
 use crate::Failure;

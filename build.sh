@@ -46,7 +46,9 @@ rm -rf "target/omi/$PLUGIN"
 mkdir -p "$STAGE/icons"
 
 # The manifest is written from the entries' declarations (omicore's schema, the plugin's entries).
-cargo run --quiet -p "$PLUGIN" --example manifest > "$STAGE/plugin.json"
+# Each plugin names its example after itself: examples of one name in two crates of the workspace
+# would overwrite each other in target/debug/examples/.
+cargo run --quiet -p "$PLUGIN" --example "$PLUGIN-manifest" > "$STAGE/plugin.json"
 meta() { "$PY" -c "import json, sys; print(json.load(open(sys.argv[1], encoding='utf-8'))[sys.argv[2]])" "$STAGE/plugin.json" "$1"; }
 ID=$(meta id)
 VERSION=$(meta version)

@@ -12,7 +12,7 @@ plugins/<id>/
   src/lib.rs          META, COMMANDS, plugin_json(), omicore::command_plugin!(...)
   src/entries/        one module per group of commands: their forms and how they build
   src/tests.rs        the commands against omicore's fake host
-  examples/manifest.rs  prints plugin.json (build.sh runs it)
+  examples/manifest.rs  prints plugin.json: the example `<id>-manifest` (build.sh runs it)
   icons/              one SVG per entry, in SolidCraft's icon subset
   pictures/           PNG pictures of choices' options
   plugin-tests/       host-test cases (tools/plugin_tests.py writes them)
