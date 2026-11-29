@@ -129,7 +129,8 @@ changes rewritten (`plugins/omigears/tools/make_plugin_tests.py`).
    tip's corner past where its sides end, and an arm long enough to clear many small teeth crosses
    itself at the tip; SolidCraft made either into a body it could not lay on a print face, and the
    run failed (a printed ratchet of 45 teeth round 50 mm, a machined one of 200 round 120). Round
-   50 mm, a printed pawl now fits up to 39 teeth, a machined one up to 80. Short of crossing, such
+   50 mm, a printed pawl (0.55 mm off the teeth) now fits up to 39 teeth, a machined one (0.05 mm
+   off them) up to 89. Short of crossing, such
    an arm leaves the tip nearly along the back of the tooth behind, and the tip's heel a finger
    between the two: `Pawl::neck` gives its thickness (1.7 mm on the default, 16 teeth round
    50 mm; under two printed lines from 22 teeth, under one from 29), the reply gives it as the

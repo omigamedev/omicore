@@ -945,8 +945,9 @@ mod tests {
         // Machined, 0.1 off them, its tip fits, but the arm that clears them all is 68 mm long and
         // so thin that its sides cross at the tip.
         assert!(fine.pawl(3.0, 0.1).unwrap_err().1.contains("crosses itself"));
-        // Printed, round 50 mm, a pawl's arm stays whole up to 39 teeth; machined, up to 80.
-        for (clear, most) in [(0.55, 39), (0.1, 80)] {
+        // Round 50 mm, a printed pawl's arm (0.55 mm off the teeth) stays whole up to 39 teeth; one
+        // 0.1 mm off them up to 80, and a machined one, 0.05 off, up to 89.
+        for (clear, most) in [(0.55, 39), (0.1, 80), (0.05, 89)] {
             let fits = |z: u32| Ratchet { teeth: z, diameter: 50.0, tooth_height: 0.0, ccw: true }.pawl(3.0, clear).is_ok();
             assert!((6..=most).all(fits) && !(most + 1..=200).any(fits), "{clear}");
         }
