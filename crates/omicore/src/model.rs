@@ -704,7 +704,13 @@ impl<'h> Run<'h> {
         let joints: Vec<&String> = made.iter().map(|(_, name)| name).collect();
         if !joints.is_empty() {
             out["joints"] = json!(joints);
-            out["motion_note"] = json!("each gear turns on a revolute joint to the design; drive the first joint (Assemble > Drive Joints) and the others follow");
+            // Any plugin's parts: gears, but also racks, housings, arms and balls. A plugin says
+            // more of its own mechanism over this.
+            out["motion_note"] = json!(if self.links.is_empty() {
+                "the joints listed hold each part to the design or to the part it sits on: drive one (Assemble > Drive Joints) to move its part"
+            } else {
+                "the joints listed hold each part to the design or to the part it sits on: drive one (Assemble > Drive Joints) and the joints coupled to it follow"
+            });
         } else if !self.joints.is_empty() {
             out["motion_note"] = json!("no joints were made: the parts went into the active component, and joints hold a part to the design itself");
         }
@@ -1004,6 +1010,9 @@ mod tests {
         assert_eq!(joints[2]["at"], json!({"occurrence": 6, "point": [0.0, 10.0, -60.0]}));
         assert!(joints[2].get("limits").is_none() && joints[0].get("at").is_none());
         assert_eq!(out["joints"], json!(["Mount mount", "Arm axis", "Upright ball"]));
+        // A mount, an arm and a ball are no gears, and nothing is coupled.
+        let note = out["motion_note"].as_str().unwrap();
+        assert!(!note.contains("gear") && note.contains("drive one (Assemble > Drive Joints) to move its part"), "{note}");
     }
 
     /// A plugin that slides parts along lines and links their joints.
@@ -1222,7 +1231,9 @@ mod tests {
         run.slides_on(gear, None, Some((0.0, 2.0)));
         run.geared(pinion, gear, 10.0, 20.0, false, false);
         run.racked(pinion, rack, 5.0, false);
-        run.finish(&mut json!({})).unwrap();
+        let mut out = json!({});
+        run.finish(&mut out).unwrap();
+        assert!(out["motion_note"].as_str().unwrap().ends_with("and the joints coupled to it follow"), "{out}");
         assert_eq!((h.args("joint.gear")[0]["a"].clone(), h.args("joint.gear")[0]["b"].clone()), (json!("Pinion axis"), json!("Gear axis")));
         assert_eq!((h.args("joint.rack_pinion")[0]["a"].clone(), h.args("joint.rack_pinion")[0]["b"].clone()), (json!("Pinion axis"), json!("Rack slide")));
         // A part with no joint of the motion its coupling drives is refused.
