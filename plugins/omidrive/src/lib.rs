@@ -55,12 +55,19 @@ fn group_icon(_: &str) -> &'static str {
     "icons/drive.svg"
 }
 
+/// The entries whose parts Edit part changes: all of them.
+pub const EDITABLE: [&str; 8] = ["shaft", "ujoint", "coupling", "bearing", "adaptor", "differential", "gearbox", "axle"];
+
+/// Edit part: omicore's record and Edit flow ([`omicore::edit`]) for every entry. Its joints go in
+/// one call: a gearbox's or an axle's rigid groups hold many parts.
+pub const EDIT: omicore::edit::Edit = omicore::edit::Edit::new(&META, &EDITABLE, entries::all, entries::execute).joints_at_once();
+
 /// `plugin.json`, written from the entries' declarations.
 pub fn plugin_json() -> String {
-    manifest::manifest(&META, &entries::all(), &COMMANDS, false)
+    EDIT.manifest(&COMMANDS, false)
 }
 
-omicore::command_plugin!(crate::entries::execute);
+omicore::command_plugin!(edit = crate::EDIT);
 
 #[cfg(test)]
 mod tests;

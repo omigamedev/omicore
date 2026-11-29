@@ -10,6 +10,8 @@ pub(crate) struct Drive;
 
 impl Plugin for Drive {
     const COMMANDS: &'static [&'static str] = &COMMANDS;
+    const EDIT: bool = true;
+    const JOINTS_AT_ONCE: bool = true;
 }
 
 /// The fake host, holding OmiDrive to the commands its manifest lists.
@@ -39,16 +41,19 @@ fn the_manifest_is_written_from_the_entries() {
     let m: Value = serde_json::from_str(&text).unwrap();
     assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
     let names: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ENTRIES);
+    assert_eq!(names[..8], ENTRIES);
+    assert_eq!(names[8], "edit");
     assert!(names.len() <= 32);
     assert_eq!((&m["id"], &m["name"], &m["version"], &m["min_host_version"]), (&json!("omidrive"), &json!("OmiDrive"), &json!("0.51.0"), &json!("0.51.0")));
     assert_eq!(m["updates"], json!({"github": "omigamedev/omidrive"}));
-    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Drive", "icon": "icons/drive.svg", "entries": ENTRIES}]));
+    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Drive", "icon": "icons/drive.svg", "entries": names}]));
+    assert_eq!(m["runtime"]["commands"], json!(EDIT.commands(&COMMANDS)));
     let mut sorted = COMMANDS.to_vec();
     sorted.sort_unstable();
     assert_eq!(sorted, COMMANDS, "the commands, sorted");
-    // Every field, its shared definition inlined, is the field as its entry declares it.
-    for (entry, written) in entries::all().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
+    // Every field, its shared definition inlined, is the field as its entry declares it, its
+    // condition as an editable entry's is written (`Edit::written`).
+    for (entry, written) in EDIT.written().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
         for field in &entry.fields {
             let property = &written["input_schema"]["properties"][field.key];
             let mut full = match property.get("$ref").and_then(Value::as_str) {
@@ -75,7 +80,7 @@ fn the_manifest_is_written_from_the_entries() {
 fn no_field_is_dropped_when_a_script_leaves_its_controller_out() {
     // SolidCraft drops a field whose `when` names a field the params leave out: every field must
     // show at its controllers' defaults the way it does with them left out.
-    for entry in entries::all() {
+    for entry in entries::all().into_iter().chain([EDIT.entry()]) {
         assert!(schema::dropped_when_left_out(&entry).is_empty(), "{}: {:?}", entry.name, schema::dropped_when_left_out(&entry));
     }
 }
@@ -154,7 +159,7 @@ fn a_stepped_shaft_keeps_the_steps_a_script_gives_without_their_count() {
 #[test]
 fn every_field_explains_itself_and_every_picture_is_in_the_package() {
     let mut named = std::collections::BTreeSet::new();
-    for entry in entries::all() {
+    for entry in entries::all().into_iter().chain([EDIT.entry()]) {
         for field in &entry.fields {
             assert!(!field.help.is_empty(), "{}.{} has no help", entry.name, field.key);
             if let Some(url) = field.link {
@@ -214,7 +219,7 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
         let name = file.unwrap().file_name().into_string().unwrap();
         assert!(named.contains(format!("pictures/{name}").as_str()), "pictures/{name} is shown by no option");
     }
-    for icon in ["icons/shaft.svg", "icons/ujoint.svg", "icons/coupling.svg", "icons/bearing.svg", "icons/adaptor.svg", "icons/differential.svg", "icons/gearbox.svg", "icons/axle.svg", "icons/drive.svg"] {
+    for icon in ["icons/shaft.svg", "icons/ujoint.svg", "icons/coupling.svg", "icons/bearing.svg", "icons/adaptor.svg", "icons/differential.svg", "icons/gearbox.svg", "icons/axle.svg", "icons/drive.svg", "icons/edit.svg"] {
         let svg = std::fs::read_to_string(root.join(icon)).unwrap_or_else(|e| panic!("{icon}: {e} (tools/make_icons.py draws it)"));
         assert!(svg.contains("viewBox=\"0 0 64 64\"") && !svg.contains("<text") && svg.len() < 64 * 1024, "{icon}");
     }
@@ -230,7 +235,7 @@ fn every_help_link_opens_a_section_of_the_readme() {
         .map(|h| h.trim_start_matches('#').trim().to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-' || *c == '_').collect::<String>().replace(' ', "-"))
         .collect();
     let mut linked = std::collections::BTreeSet::new();
-    for entry in entries::all() {
+    for entry in entries::all().into_iter().chain([EDIT.entry()]) {
         for field in &entry.fields {
             if let Some(url) = field.link {
                 let anchor = url.rsplit_once('#').unwrap().1;
@@ -239,8 +244,8 @@ fn every_help_link_opens_a_section_of_the_readme() {
             }
         }
     }
-    // Every section the readme module names is linked from some field.
-    assert_eq!(linked.len(), 21, "{linked:?}");
+    // Every section the readme module names is linked from some field, Edit part's too.
+    assert_eq!(linked.len(), 22, "{linked:?}");
 }
 
 #[test]
@@ -678,4 +683,179 @@ fn an_axle_turns_both_wheel_ends_through_its_differential() {
     let out = build(&mut h, "axle", json!({"kind": "stub"})).unwrap();
     assert_eq!(out["components"].as_array().unwrap().len(), 2);
     assert!(num(&out["axle"]["cup"]["angle_room_deg"]) >= 20.0);
+}
+
+// ---- Edit part -----------------------------------------------------------------------------------
+
+/// Runs `entry` as the plugin does: through Edit, which records the run, or, given `op`, edits
+/// the parts of that record.
+fn edit(h: &mut Fake, entry: &str, params: Value) -> Value {
+    EDIT.execute(h, entry, &params).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"))
+}
+
+/// Where placement `occurrence` is, as a placement.
+fn place(h: &Fake, occurrence: u64) -> model::Place {
+    let m = h.placement(occurrence).unwrap_or_else(|| model::Place::HOME.matrix());
+    let column = |c: usize| [m[c], m[4 + c], m[8 + c]];
+    model::Place { x: column(0), y: column(1), z: column(2), at: column(3) }
+}
+
+fn close(a: model::Place, b: model::Place, what: &str) {
+    let pairs = [(a.at, b.at), (a.x, b.x), (a.y, b.y), (a.z, b.z)];
+    assert!(pairs.iter().all(|(p, q)| (0..3).all(|i| (p[i] - q[i]).abs() < 1e-6)), "{what}: {a:?} is not {b:?}");
+}
+
+/// `into` with the keys of `from` laid over it.
+fn merged(into: &Value, from: &Value) -> Value {
+    let mut out = into.clone();
+    for (k, v) in from.as_object().unwrap() {
+        out[k] = v.clone();
+    }
+    out
+}
+
+#[test]
+fn every_entry_is_editable_and_edit_part_opens_the_form_that_made_a_part() {
+    assert_eq!(EDITABLE, ENTRIES);
+    let mut h = Fake::default();
+    assert_eq!(edit(&mut h, "differential", json!({"ring_teeth": 42}))["record"], json!("1"));
+    assert_eq!(edit(&mut h, "shaft", json!({"length": 80}))["record"], json!("2"));
+    // A spider opens the differential's form, filled in; a face of the shaft the shaft's.
+    let spider = h.bodies().into_iter().map(|(b, _)| b).find(|b| b.contains("spider")).unwrap();
+    let opened = edit(&mut h, "edit", json!({"part": [{"type": "body", "name": spider}]}));
+    assert_eq!((opened["entry"].clone(), opened["record"].clone()), (json!("differential"), json!("1")));
+    assert_eq!(h.forms.last().unwrap(), &("differential".to_string(), json!({"ring_teeth": 42, "op": "1"})));
+    let shaft = h.bodies().into_iter().map(|(b, _)| b).find(|b| b.starts_with("Shaft")).unwrap();
+    let opened = edit(&mut h, "edit", json!({"part": [{"type": "face", "body": shaft, "index": 2}]}));
+    assert_eq!((opened["entry"].clone(), opened["record"].clone()), (json!("shaft"), json!("2")));
+}
+
+#[test]
+fn every_entry_is_changed_where_the_user_put_it_and_its_joints_turn_as_far_again() {
+    use model::Place;
+    for (entry, first, change) in [
+        ("shaft", json!({}), json!({"length": 80})),
+        ("shaft", json!({"kind": "telescoping", "profile": "spline", "size": 8}), json!({"travel": 25})),
+        ("ujoint", json!({"kind": "double", "angle": 20}), json!({"bore_a": 5})),
+        ("coupling", json!({"kind": "jaw"}), json!({"bore_b": 6})),
+        ("coupling", json!({"kind": "dogbone"}), json!({"length": 50})),
+        ("bearing", json!({"housing": "pillow", "rollers": 6}), json!({"outside": 26})),
+        ("bearing", json!({"kind": "seat", "housing": "flange"}), json!({"bearing": "608"})),
+        ("adaptor", json!({"kind": "bearing"}), json!({"length": 12})),
+        ("differential", json!({}), json!({"ring_teeth": 42})),
+        ("differential", json!({"layout": "centre"}), json!({"outdrive": "hex"})),
+        ("gearbox", json!({}), json!({"spur_teeth": 70})),
+        ("gearbox", json!({"slipper": "single"}), json!({"preload": 3})),
+        ("axle", json!({}), json!({"track": 220})),
+        ("axle", json!({"kind": "portal"}), json!({"portal_in": 13})),
+        ("axle", json!({"kind": "stub"}), json!({"knuckle": 12})),
+    ] {
+        let what = format!("{entry} {first} + {change}");
+        let mut h = Fake::default();
+        edit(&mut h, entry, first.clone());
+        // The user moves the whole set half a radian round and away, and turns its first joint
+        // that nothing else drives 15 degrees (a slider 2 mm).
+        let user = Place::about_z(0.5).then(&Place::shift([12.0, 34.0, 56.0]));
+        let occurrences: Vec<u64> = h.comps.iter().flat_map(|c| c.placed.iter().map(|p| p.0)).collect();
+        for o in &occurrences {
+            let at = place(&h, *o).then(&user);
+            h.put(*o, at.matrix());
+        }
+        let followers: Vec<u64> = h.links.iter().map(|(_, b)| *b).collect();
+        let turned = h.joints.iter().position(|j| (j.kind == "revolute" || j.kind == "slider") && !followers.contains(&j.id));
+        let value = |i: usize, h: &Fake| if h.joints[i].kind == "slider" { 2.0 } else { 15.0 };
+        if let Some(i) = turned {
+            h.joints[i].value = value(i, &h);
+        }
+        h.forget_calls();
+        let out = edit(&mut h, entry, merged(&change, &json!({"op": "1"})));
+        assert!(out["edited"] == json!("in place") || out["edited"] == json!("rebuilt"), "{what}: {out}");
+        // As a new run of the edited inputs makes it: its parts, bodies, joints and couplings.
+        let mut fresh = Fake::default();
+        let made = build(&mut fresh, entry, merged(&first, &change)).unwrap();
+        assert_eq!(out["components"], made["components"], "{what}");
+        assert_eq!((h.bodies().len(), h.joints.len(), h.links.len()), (fresh.bodies().len(), fresh.joints.len(), fresh.links.len()), "{what}");
+        assert_eq!(h.args("joint.rigid_group").len(), fresh.args("joint.rigid_group").len(), "{what}");
+        // Every placement where a new run puts it, then where the user put the set.
+        for c in &fresh.comps {
+            let now = h.comps.iter().find(|d| d.name == c.name).unwrap_or_else(|| panic!("{what}: no {}", c.name));
+            assert_eq!(now.placed.len(), c.placed.len(), "{what}: {}", c.name);
+            for (k, (o, _)) in c.placed.iter().enumerate() {
+                close(place(&h, now.placed[k].0), place(&fresh, *o).then(&user), &format!("{what}: {} {k}", c.name));
+            }
+        }
+        // The joint the user turned is turned as far again.
+        if let Some(i) = turned {
+            let v = value(i, &fresh);
+            assert!(h.joints.iter().any(|j| j.value == v), "{what}: {:?}", h.joints);
+        }
+        assert_eq!(out["print_faces"].as_array().map(Vec::len), made["print_faces"].as_array().map(Vec::len), "{what}");
+    }
+}
+
+#[test]
+fn a_sets_joints_go_in_one_call_and_its_rigid_groups_and_couplings_are_made_again() {
+    let mut h = Fake::default();
+    edit(&mut h, "gearbox", json!({}));
+    let old: Vec<u64> = h.joints.iter().map(|j| j.id).collect();
+    assert!(h.joints.iter().filter(|j| j.kind == "rigid").count() >= 10);
+    h.forget_calls();
+    edit(&mut h, "gearbox", json!({"spur_teeth": 70, "op": "1"}));
+    // Every joint, the rigid groups' too, in one call; then the groups and the gears made again.
+    let deleted = h.args("selection.delete");
+    assert_eq!(deleted.len(), 1);
+    let mut gone: Vec<u64> = deleted[0]["joints"].as_array().unwrap().iter().map(|j| j.as_u64().unwrap()).collect();
+    gone.sort_unstable();
+    assert_eq!(gone, old);
+    assert!(h.args("joint.delete").is_empty());
+    let mut fresh = Fake::default();
+    build(&mut fresh, "gearbox", json!({"spur_teeth": 70})).unwrap();
+    assert_eq!(h.args("joint.rigid_group"), fresh.args("joint.rigid_group"));
+    assert_eq!(h.args("joint.gear").len(), fresh.args("joint.gear").len());
+    assert!(h.joints.iter().all(|j| !old.contains(&j.id)));
+}
+
+#[test]
+fn a_shafts_spline_is_changed_in_place_with_the_shaft_at_its_origin() {
+    use model::Place;
+    let mut h = Fake::default();
+    edit(&mut h, "shaft", json!({"profile": "spline", "size": 8}));
+    let occurrence = h.comps[0].placed[0].0;
+    let user = Place::shift([40.0, 0.0, 10.0]);
+    h.put(occurrence, place(&h, occurrence).then(&user).matrix());
+    h.forget_calls();
+    let out = edit(&mut h, "shaft", json!({"length": 80, "op": "1"}));
+    assert_eq!(out["edited"], json!("in place"));
+    // No new spline: the shaft's own is redefined, with the shaft back at its origin.
+    assert!(h.args("shaft_spline.insert").is_empty());
+    let names = h.names();
+    let spline = names.iter().enumerate().position(|(i, n)| *n == "timeline.redefine" && h.calls[i].1["command"] == json!("shaft_spline.insert")).unwrap();
+    let home = names.iter().enumerate().position(|(i, n)| *n == "occurrence.move" && h.calls[i].1["to_matrix"] == json!(Place::HOME.matrix())).unwrap();
+    assert!(home < spline, "{names:?}");
+    assert_eq!(h.calls[spline].1["params"]["length"], json!(80.0));
+    close(place(&h, occurrence), user, "the shaft where the user put it");
+}
+
+#[test]
+fn an_edit_stays_within_the_host_calls_a_run_has() {
+    // SolidCraft gives a run 256 host calls. An edit deletes the joints in one call and makes
+    // them again, changes only the sketches and features that changed, and moves only the parts
+    // that move: one size of the largest sets at a time. The axle's differential's module and
+    // gears touch most of its parts, and come nearest (about 240 calls).
+    for (entry, first, changes) in [
+        ("differential", json!({"steel_pin": true, "spiders": "4"}), vec![json!({"ring_teeth": 42}), json!({"side_teeth": 18}), json!({"diff_module": 1.2}), json!({"spider_teeth": 8}), json!({"outdrive": "hex"})]),
+        ("gearbox", json!({"idlers": 3, "slipper": "dual", "steel_pin": true}), vec![json!({"spur_teeth": 70}), json!({"top_teeth": 22}), json!({"gear_module": 1.2}), json!({"diff_module": 1.2}), json!({"preload": 3})]),
+        ("axle", json!({}), vec![json!({"track": 220}), json!({"ring_teeth": 42}), json!({"diff_module": 1.2}), json!({"spider_teeth": 8}), json!({"side_teeth": 12})]),
+        ("axle", json!({"kind": "portal", "steel_pin": true, "links": "4link"}), vec![json!({"track": 220}), json!({"ring_module": 1.2}), json!({"pinion_teeth": 8}), json!({"diff_module": 1.2}), json!({"spider_teeth": 8}), json!({"portal_module": 1.2})]),
+        ("ujoint", json!({"kind": "double", "pins": "steel", "fix": "cross_pin", "angle": 40}), vec![json!({"pins": "filament"}), json!({"angle": 30})]),
+        ("bearing", json!({"kind": "ball", "bore": 60, "housing": "flange", "bolts": "4"}), vec![json!({"bore": 55}), json!({"kind": "roller"})]),
+    ] {
+        for change in changes {
+            let mut h = Fake::default();
+            edit(&mut h, entry, first.clone());
+            h.forget_calls();
+            edit(&mut h, entry, merged(&merged(&first, &change), &json!({"op": "1"})));
+            assert!(h.calls.len() <= 245, "{entry} {first} + {change}: {} host calls", h.calls.len());
+        }
+    }
 }
