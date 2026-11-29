@@ -1,0 +1,24 @@
+{
+  "entry": "battery",
+  "description": "CR2032 stacks under strips 3 mm wide, each held down at its ends by a 45° roof over its slot",
+  "params": {
+    "cell": "cr2032",
+    "plate_width": 3
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Battery holder 2xCR2032"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 3985.984
+      }
+    },
+    "tolerance": 0.001
+  }
+}

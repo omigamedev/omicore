@@ -1,0 +1,10 @@
+{
+  "entry": "motor-mount",
+  "description": "A 2845's screws on the slot's line would run into its boss relief at the default 4 mm slot, which takes 0.3: refused",
+  "params": {
+    "motor": "2845"
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}
