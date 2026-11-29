@@ -550,6 +550,34 @@ fn teeth_can_be_sized_by_a_diametral_pitch_or_tamiyas_module() {
 }
 
 #[test]
+fn a_slanted_gears_diametral_pitch_is_its_normal_pitch_and_says_so() {
+    // 20 teeth of 48P at 20 degrees: square to the teeth the module is 25.4 / 48, so the gear is
+    // 20 / 48 / cos 20° inches across, and across the axis its pitch is 48 cos 20°, 45.1 teeth per
+    // inch of pitch diameter.
+    let cos = 20f64.to_radians().cos();
+    for entry in ["helical", "herringbone"] {
+        let mut h = Fake::default();
+        let out = build(&mut h, entry, json!({"tooth_size": "48p"})).unwrap();
+        assert!((out["pitch_diameter_mm"].as_f64().unwrap() - 20.0 * 25.4 / 48.0 / cos).abs() < 1e-9, "{entry}: {}", out["pitch_diameter_mm"]);
+        assert_eq!((out["diametral_pitch"].clone(), out["normal_diametral_pitch"].clone()), (json!(48), json!(48)), "{entry}");
+        assert!((out["transverse_diametral_pitch"].as_f64().unwrap() - 48.0 * cos).abs() < 1e-6, "{entry}: {}", out["transverse_diametral_pitch"]);
+        // The form says so: the choice's help, and each pitch's tip.
+        let field = entries::find(entry).unwrap().field("tooth_size").unwrap().schema();
+        assert!(field["description"].as_str().unwrap().contains("normal diametral pitch P"), "{entry}: {}", field["description"]);
+        for option in field["oneOf"].as_array().unwrap().iter().filter(|o| o["const"].as_str().unwrap().ends_with('p')) {
+            assert!(option["description"].as_str().unwrap().contains("square to the teeth when they slant"), "{entry}: {option}");
+        }
+    }
+    // A spur gear's is teeth per inch of pitch diameter, the only one it has.
+    let mut h = Fake::default();
+    let out = build(&mut h, "spur", json!({"tooth_size": "48p"})).unwrap();
+    assert_eq!(out["diametral_pitch"], json!(48));
+    assert!(out.get("normal_diametral_pitch").is_none() && out.get("transverse_diametral_pitch").is_none());
+    let field = entries::find("spur").unwrap().field("tooth_size").unwrap().schema();
+    assert!(!field["description"].as_str().unwrap().contains("normal"), "{}", field["description"]);
+}
+
+#[test]
 fn a_field_sent_without_the_flag_or_choice_it_hangs_off_is_kept() {
     // SolidCraft drops a field whose condition fails, and a controlling field a script leaves out
     // matches nothing: a mate's bore, a pawl's pivot or the plates' thickness would be lost on a

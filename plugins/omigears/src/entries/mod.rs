@@ -222,21 +222,28 @@ pub(crate) const PRESSURE_ANGLE: &str = "The flanks' slope in degrees: 20 is sta
 /// The help of a gear's face width.
 pub(crate) const FACE_WIDTH: &str = "The gear's width along its axis, in mm; a mate has the same. 6 to 12 × module is usual";
 
-/// Teeth, their size and pressure angle: what every involute gear starts with.
+/// Teeth, their size and pressure angle: what every involute gear starts with. A slanted gear's
+/// (`normal`) are square to its teeth.
 pub(crate) fn tooth_fields(teeth: u32, normal: bool) -> Vec<Field> {
     let mut f = vec![int("teeth", "Teeth", teeth, 6, 150).help(TEETH)];
-    f.extend(module_fields(if normal {
+    let sized = module_fields(if normal {
         num("module", "Normal module (mm)", 2.0, 0.1, 50.0)
             .help("The tooth size in mm, square to the slanted teeth: the pitch diameter is module × teeth / cos(helix angle). Mates have the same. 1.5 to 2 prints best")
     } else {
         num("module", "Module (mm)", 2.0, 0.1, 50.0).help(MODULE)
-    }));
+    });
+    f.extend(sized.into_iter().map(|x| if normal && x.key == "tooth_size" { x.help(NORMAL_TOOTH_SIZE) } else { x }));
     f.push(num("pressure_angle", if normal { "Normal pressure angle (°)" } else { "Pressure angle (°)" }, 20.0, 10.0, 35.0).help(PRESSURE_ANGLE));
     f
 }
 
+/// The help of a slanted gear's Tooth size: its module and its diametral pitch are normal.
+const NORMAL_TOOTH_SIZE: &str = "How the teeth are sized, square to the slanted teeth: by a normal module in mm, or by a normal diametral pitch P (normal module = 25.4 / P), as RC cars' gears are. Across the axis the pitch is P × cos(helix angle) teeth per inch of pitch diameter. Gears in mesh have the same";
+
 /// The tooth sizes besides a module typed in mm, as the Tooth size choice offers them: three
 /// diametral pitches P, teeth per inch of pitch diameter (module = 25.4 / P), and Tamiya's module.
+/// A helical or herringbone gear's are normal, square to its teeth, as its module is: its pitch
+/// across the axis, teeth per inch of its pitch diameter, is P × cos(helix angle).
 pub(crate) const TOOTH_SIZES: [(&str, f64); 4] = [("32p", 25.4 / 32.0), ("48p", 25.4 / 48.0), ("64p", 25.4 / 64.0), ("tamiya", 0.6)];
 
 /// The Tooth size choice's values that give the module themselves.
@@ -244,11 +251,13 @@ const SIZED: [&str; 4] = ["32p", "48p", "64p", "tamiya"];
 
 /// The Tooth size choice, and `module`, which shows while the choice leaves the size to it.
 pub(crate) fn module_fields(module: Field) -> Vec<Field> {
+    // Every form shares the options: a pitch is square to the teeth, which on straight teeth is
+    // across the axis too.
     const SIZES: [Opt; 5] = [
         opt("module", "Module").tip("The module typed below, in mm").image("pictures/tooth-module.png"),
-        opt("32p", "32P (module 0.794)").tip("32 teeth per inch of pitch diameter: coarse RC car gears").image("pictures/tooth-32p.png"),
-        opt("48p", "48P (module 0.529)").tip("48 teeth per inch of pitch diameter: most RC cars' pinions and spurs").image("pictures/tooth-48p.png"),
-        opt("64p", "64P (module 0.397)").tip("64 teeth per inch of pitch diameter: fine RC car gears").image("pictures/tooth-64p.png"),
+        opt("32p", "32P (module 0.794)").tip("32 teeth per inch of pitch diameter, square to the teeth when they slant: coarse RC car gears").image("pictures/tooth-32p.png"),
+        opt("48p", "48P (module 0.529)").tip("48 teeth per inch of pitch diameter, square to the teeth when they slant: most RC cars' pinions and spurs").image("pictures/tooth-48p.png"),
+        opt("64p", "64P (module 0.397)").tip("64 teeth per inch of pitch diameter, square to the teeth when they slant: fine RC car gears").image("pictures/tooth-64p.png"),
         opt("tamiya", "Tamiya module 0.6").tip("The 0.6 module of Tamiya's pinions and spur gears").image("pictures/tooth-tamiya.png"),
     ];
     vec![
