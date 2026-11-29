@@ -173,7 +173,11 @@ A role may carry qualifiers after it, in this order, each one space apart:
 Every curve is a line, an arc, a circle or a spline (`sketch.inspect` reads them exactly), and no
 sketch holds construction curves. Parse a name from its end: the passes, the settings, `as drawn`,
 then the role (`laser cut lines` before `laser cut`); what is left is `<part>`. `omicore::laser`
-writes and parses these names (`role_name`, `parse_role_name`).
+writes and parses these names (`role_name`, `parse_role_name`). A part's other sketches are not
+roles and are left out: SolidCraft 0.51.2 refuses a thin cut from a sketch with no closed profile
+once any body of the design is sheet metal, so a `cut lines` or `score` sketch of open strokes
+alone is cut into the model from a copy beside it, `<part> cut lines sketch` or
+`<part> scoring sketch`, which also holds a 1 mm square the cut leaves out.
 
 **Kerf.** The profile's `laser_kerf_in` says where the kerf is made up, never twice. `geometry`:
 every `laser cut` contour is already the laser's path (outlines out, holes in by half the kerf),

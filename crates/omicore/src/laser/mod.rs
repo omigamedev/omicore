@@ -289,6 +289,40 @@ pub fn deepest_point(cut: &[Piece], marks: &[Piece], regions: &[Piece]) -> Optio
     (d > 0.0).then_some(([um(p[0]), um(p[1])], d))
 }
 
+/// Whether `pieces` hold a closed loop of their own: a circle, a closed spline, or a line or a fit
+/// that ends where it starts.
+fn has_loop(pieces: &[Piece]) -> bool {
+    let closes = |pts: &[P]| pts.len() > 3 && (pts[0][0] - pts[pts.len() - 1][0]).hypot(pts[0][1] - pts[pts.len() - 1][1]) < 1e-9;
+    pieces.iter().any(|piece| match piece {
+        Piece::Circle { .. } | Piece::Closed(_) => true,
+        Piece::Line(pts) | Piece::Fit(pts) => closes(pts),
+        Piece::Arc { .. } => false,
+    })
+}
+
+/// Adds `role`, a role sketch of `pieces` a thin cut follows (cut lines, score lines), and returns
+/// the sketch the cut is made from and, when it is not the role sketch, the curves it follows.
+///
+/// SolidCraft 0.51.2 refuses a thin extrude of a sketch that holds no closed profile once any body
+/// of the design is sheet metal ("has no closed profiles"), though the thin cut itself follows
+/// open curves, and naming them in `curves` does not help. A role sketch of open strokes alone (a
+/// label without a closed letter, a living hinge's slits) is added as it is, for the exporter, and
+/// the cut is made from a copy of it, `copy` (no role name, so the exporter leaves it out), which
+/// also holds a 1 mm square off to the side: the cut names the strokes' curves, so the square is
+/// not cut.
+fn strokes(run: &mut Run, role: &Sketch, pieces: &[Piece], copy: &str) -> Result<(Value, Option<Vec<Value>>), Failure> {
+    let s = run.sketch(role)?;
+    if has_loop(pieces) {
+        return Ok((s, None));
+    }
+    let mut helper = Sketch::of(copy, role.plane, pieces);
+    let curves: Vec<Value> = helper.feature(0)["sketch"]["curves"].as_array().map(|c| c.iter().map(|c| c["id"].clone()).collect()).unwrap_or_default();
+    let lo = pieces.iter().flat_map(|p| p.sample(0.5)).fold([f64::MAX; 2], |m, q| [m[0].min(q[0]), m[1].min(q[1])]);
+    let at = [lo[0] - 3.0, lo[1] - 3.0];
+    helper.add(&crate::outline::polygon(&[at, [at[0] + 1.0, at[1]], [at[0] + 1.0, at[1] + 1.0], [at[0], at[1] + 1.0]]));
+    Ok((run.sketch(&helper)?, Some(curves)))
+}
+
 /// What [`build`] made: the part's body, and every body its pieces are.
 #[derive(Clone, Debug)]
 pub struct Built {
@@ -313,11 +347,13 @@ pub fn build(run: &mut Run, name: &str, d: &Drawing, sheet: &Sheet, field: &'sta
     let mut bodies = vec![body.clone()];
     let line_width = sheet.kerf.max(0.05);
     if !d.lines.is_empty() {
-        let s = run.sketch(&Sketch::of(role_name(name, Role::Lines, &Qualifier::default()), Plane::Across(0.0), &d.lines))?;
-        let reply = run.modify(
-            "solid.extrude",
-            json!({"sketch": s, "thin": true, "thickness": um(line_width), "side": "center", "distance": um(t), "operation": "cut", "targets": [body], "name": format!("{name} cut lines")}),
-        )?;
+        let role = Sketch::of(role_name(name, Role::Lines, &Qualifier::default()), Plane::Across(0.0), &d.lines);
+        let (s, curves) = strokes(run, &role, &d.lines, &format!("{name} cut lines sketch"))?;
+        let mut args = json!({"sketch": s, "thin": true, "thickness": um(line_width), "side": "center", "distance": um(t), "operation": "cut", "targets": [body], "name": format!("{name} cut lines")});
+        if let Some(curves) = curves {
+            args["curves"] = json!(curves);
+        }
+        let reply = run.modify("solid.extrude", args)?;
         for b in reply.get("created_bodies").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
             if !bodies.iter().any(|x| x == b) {
                 bodies.push(b.to_owned());
@@ -325,26 +361,37 @@ pub fn build(run: &mut Run, name: &str, d: &Drawing, sheet: &Sheet, field: &'sta
         }
     }
     let top = Plane::Across(t);
-    let cut_into = |run: &mut Run, sketch: Sketch, label: String, thin: bool| -> Result<(), Failure> {
+    let engrave = ENGRAVE_DEPTH.min(t / 3.0);
+    let engrave_into = |run: &mut Run, sketch: Sketch, label: String| -> Result<(), Failure> {
         let s = run.sketch(&sketch)?;
-        let mut args = json!({"sketch": s, "distance": um(if thin { SCORE_DEPTH.min(t / 4.0) } else { ENGRAVE_DEPTH.min(t / 3.0) }), "direction": "negative", "operation": "cut", "targets": bodies, "name": label});
-        if thin {
-            args["thin"] = json!(true);
-            args["thickness"] = json!(um(sheet.kerf.max(SCORE_WIDTH)));
-            args["side"] = json!("center");
-        }
-        run.modify("solid.extrude", args)?;
+        run.modify("solid.extrude", json!({"sketch": s, "distance": um(engrave), "direction": "negative", "operation": "cut", "targets": bodies, "name": label}))?;
         Ok(())
     };
     if !d.engrave.is_empty() {
-        cut_into(run, Sketch::of(role_name(name, Role::Engrave, &Qualifier::default()), top, &d.engrave), format!("{name} engraving"), false)?;
+        engrave_into(run, Sketch::of(role_name(name, Role::Engrave, &Qualifier::default()), top, &d.engrave), format!("{name} engraving"))?;
     }
     for (k, (cell, setting)) in d.cells.iter().enumerate() {
         let q = Qualifier { as_drawn: false, setting: Some(*setting) };
-        cut_into(run, Sketch::of(role_name(name, Role::Engrave, &q), top, cell), format!("{name} engraving {}", k + 1), false)?;
+        engrave_into(run, Sketch::of(role_name(name, Role::Engrave, &q), top, cell), format!("{name} engraving {}", k + 1))?;
     }
     if !d.score.is_empty() {
-        cut_into(run, Sketch::of(role_name(name, Role::Score, &Qualifier::default()), top, &d.score), format!("{name} scoring"), true)?;
+        let role = Sketch::of(role_name(name, Role::Score, &Qualifier::default()), top, &d.score);
+        let (s, curves) = strokes(run, &role, &d.score, &format!("{name} scoring sketch"))?;
+        let mut args = json!({
+            "sketch": s,
+            "thin": true,
+            "thickness": um(sheet.kerf.max(SCORE_WIDTH)),
+            "side": "center",
+            "distance": um(SCORE_DEPTH.min(t / 4.0)),
+            "direction": "negative",
+            "operation": "cut",
+            "targets": bodies,
+            "name": format!("{name} scoring"),
+        });
+        if let Some(curves) = curves {
+            args["curves"] = json!(curves);
+        }
+        run.modify("solid.extrude", args)?;
     }
     if !sheet.preview {
         // Each piece's top face, clear of its marks: given for a part in pieces, else found.
@@ -357,9 +404,13 @@ pub fn build(run: &mut Run, name: &str, d: &Drawing, sheet: &Sheet, field: &'sta
         } else {
             d.pieces.clone()
         };
+        // The point the part's own body is laid on to print: after cut lines part it, the body
+        // that kept the part's name may be any of the pieces.
+        let mut own: Option<P> = None;
         if bodies.len() == 1 {
             if let Some(p) = points.first() {
                 run.modify("sheet.recognize", json!({"body": body, "rule": sheet.rule, "face": run.world([p[0], p[1], t]).map(um)}))?;
+                own = Some(*p);
             }
         } else {
             // Which body each point is on: the one whose box holds it.
@@ -377,10 +428,13 @@ pub fn build(run: &mut Run, name: &str, d: &Drawing, sheet: &Sheet, field: &'sta
                 if let Some(p) = points.iter().find(inside) {
                     let face = run.world([p[0], p[1], t]).map(um);
                     run.modify("sheet.recognize", json!({"body": n, "rule": sheet.rule, "face": face}))?;
+                    if n == body {
+                        own = Some(*p);
+                    }
                 }
             }
         }
-        if let Some(p) = points.first() {
+        if let Some(p) = own {
             run.print_face([p[0], p[1], 0.0])?;
         }
     }
