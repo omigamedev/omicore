@@ -1353,6 +1353,32 @@ fn a_piece_stands_on_a_cut_face_it_fits_the_bed_on() {
 }
 
 #[test]
+fn cuts_along_a_picked_sketch_line() {
+    // A line of a sketch of the user's own on XY, across the beam 150 mm along, picked as
+    // SolidCraft's form sends a sketch's curve (#60): the plane through it along the sketch's
+    // normal cuts the beam there.
+    let mut h = beam();
+    let line = omicore::sketch::Sketch::of("Cut line", omicore::sketch::Plane::Across(0.0), &[omicore::outline::Piece::Line(vec![[150.0, -20.0], [150.0, 80.0]]), omicore::outline::Piece::Circle { c: [300.0, 30.0], r: 5.0 }]);
+    let sketch = h.run("timeline.add", json!({"feature": line.feature(0)})).unwrap()["feature"].clone();
+    h.forget_calls();
+    let pick = |id: &str| json!([{"type": "external_sketch_curve", "sketch": sketch, "id": id}]);
+    let out = run(&mut h, "split", json!({"body": body_pick("Beam"), "mode": "planes", "joint": "glue", "cuts": pick("l1")})).unwrap();
+    let cut = h.args("solid.split_body");
+    assert_eq!(cut.len(), 1);
+    assert_eq!((cut[0]["plane"]["origin"][0].as_f64().unwrap().abs(), cut[0]["plane"]["normal"][0].as_f64().unwrap().abs()), (150.0, 1.0));
+    assert_eq!(out["seams"].as_array().unwrap().len(), 1);
+    // The sketch's circle is no line, and the sketch has no curve l9: each is refused.
+    for id in ["c1", "l9"] {
+        let mut h = beam();
+        h.run("timeline.add", json!({"feature": line.feature(0)})).unwrap();
+        match run(&mut h, "split", json!({"body": body_pick("Beam"), "mode": "planes", "joint": "glue", "cuts": pick(id)})) {
+            Err(Failure::Input("cuts", _)) => {}
+            other => panic!("{id}: {other:?}"),
+        }
+    }
+}
+
+#[test]
 fn cuts_along_picked_faces() {
     let mut h = beam();
     // A marker plate standing across the beam at x = 120: its face is where to cut.

@@ -147,6 +147,13 @@ fixtures = {
         cmd("solid.box", length=400, width=60, height=40, corner=[0, 0, 0], name="Beam", body_name="Beam"),
         cmd("solid.box", length=1, width=80, height=60, corner=[120, -10, -10], name="Marker", body_name="Marker"),
     ],
+    # The beam, and a sketch of the user's own on XY whose one line runs across it 150 mm along.
+    "beam-sketched.sc": [
+        cmd("solid.box", length=400, width=60, height=40, corner=[0, 0, 0], name="Beam", body_name="Beam"),
+        cmd("sketch.create", plane="XY", name="Cut line"),
+        cmd("sketch.line", points=[[150, -20], [150, 80]]),
+        cmd("sketch.finish"),
+    ],
     # A chassis plate 320 x 120 x 5 with a row of nine M4 mounting holes.
     "chassis.sc": [cmd("solid.box", length=320, width=120, height=5, corner=[0, 0, 0], name="Chassis", body_name="Chassis")] + [
         cmd("solid.cylinder", diameter=4.2, height=10, base=[20 + 35 * k, 60, -1], name=f"Mount {k + 1}", operation="cut", targets=["Chassis"]) for k in range(9)],
@@ -183,6 +190,12 @@ def check_sketches(case, user, only):
 
 
 check_sketches(USER_SKETCH, ["Bracket outline", "Design outline"], sys.argv[1:])
+
+# The beam cut along the line of the user's sketch, picked as SolidCraft's form sends a sketch's
+# curve (#60): the sketch by its feature id (the beam's box is 1, the sketch 2), the line by its id.
+SKETCH_LINE = ("split-sketch-line", "split", "The beam cut along a straight line of a sketch of the user's own, across it 150 mm along: the plane through the line along the sketch's normal; joined by dowels, whose sketches hide themselves behind their holes while the user's sketch still shows (checked as the case is written)", {"body": body("Beam"), "mode": "planes", "cuts": [{"type": "external_sketch_curve", "sketch": 2, "id": "l1"}]}, "beam-sketched.sc",
+               {"passed": True, **faces("Beam A1", "Beam A2", f"Beam {PIN}")}, None, True)
+check_sketches(SKETCH_LINE, ["Cut line"], sys.argv[1:])
 
 # (file, entry, description, params, design, expected reply values, expected error, boxes)
 cases = [
@@ -235,6 +248,7 @@ cases = [
      {"passed": True, **faces("Beam A1", "Beam A2")}, None, True),
     ("split-planes", "split", "The beam cut along a face picked on a marker standing across it, 120 mm along", {"body": body("Beam"), "mode": "planes", "joint": "glue", "cuts": [face([120, 30, 20], LEFT, "Marker")]}, "beam-marked.sc",
      {"passed": True, **faces("Beam A1", "Beam A2")}, None, True),
+    SKETCH_LINE,
     ("split-jigsaw", "split", "A chassis plate 320 x 120 x 5 cut to fit the bed with a jigsaw edge, its tabs clear of the mounting holes; both pieces print flat", {"body": body("Chassis"), "joint": "jigsaw"}, "chassis.sc",
      {"passed": True, "fit_bed": True, **faces("Chassis A1", "Chassis A2")}, None, True),
     ("split-lap", "split", "The chassis plate halved over a lap and screwed through it with M3 screws", {"body": body("Chassis"), "joint": "lap"}, "chassis.sc",
