@@ -481,8 +481,20 @@ impl<'h> Run<'h> {
                     Motion::Fixed => ("rigid", "mount"),
                     Motion::Ball => ("ball", "ball"),
                 };
-                let name = format!("{} {word}", part.name);
-                let name = if made.iter().any(|(_, n)| *n == name) { format!("{name} {}", joint.part + 1) } else { name };
+                // A name another joint has takes the part's number, and a count after that when
+                // the part has more joints of the kind (a link's two balls).
+                let first = format!("{} {word}", part.name);
+                let taken = |n: &str| made.iter().any(|(_, m)| m == n);
+                let name = if !taken(&first) {
+                    first
+                } else {
+                    let numbered = format!("{first} {}", joint.part + 1);
+                    if taken(&numbered) {
+                        (2..).map(|k| format!("{numbered}.{k}")).find(|n| !taken(n)).expect("a free name")
+                    } else {
+                        numbered
+                    }
+                };
                 let held_to = joint.on.map_or(0, |i| self.parts[i].occurrence);
                 let mut args = json!({"type": kind, "a": held_to, "b": part.occurrence, "name": name, "quiet": true});
                 let tidy = |v: V3| v.map(|x| if x.abs() < 1e-12 { 0.0 } else { (x * 1e9).round() / 1e9 });
@@ -838,6 +850,16 @@ mod tests {
         run.finish(&mut json!({})).unwrap();
         let names: Vec<Value> = h.args("joint.as_built").iter().map(|a| a["name"].clone()).collect();
         assert_eq!(names, [json!("Stud ball"), json!("Stud ball 2")]);
+        // A link's end on two balls, and a third: each joint's name its own.
+        let mut h = Fake::<Builder>::default();
+        let mut run = Run::start(&mut h, &stems, "XY").unwrap();
+        let (link, _) = run.part("Link").unwrap();
+        run.ball(link, None, [0.0; 3]);
+        run.ball(link, None, [50.0, 0.0, 0.0]);
+        run.ball(link, None, [90.0, 0.0, 0.0]);
+        let mut out = json!({});
+        run.finish(&mut out).unwrap();
+        assert_eq!(out["joints"], json!(["Link ball", "Link ball 1", "Link ball 1.2"]));
     }
 
     #[test]
