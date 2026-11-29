@@ -949,6 +949,20 @@ fn without_knuckles_the_reply_says_what_arms_to_give_them() {
 }
 
 #[test]
+fn the_wheel_sets_the_linkage_s_height_without_knuckles_too() {
+    // Without knuckles the balls stand 8 mm over the hub, half the wheel up: a 120 mm wheel's 68.
+    for mechanism in ["bellcrank", "rack"] {
+        let (_, out) = built("steering", json!({"mechanism": mechanism, "knuckles": false, "wheel": 120}));
+        assert_eq!(num(&out["linkage"]["balls_height_mm"]), 68.0, "{mechanism}");
+        let (_, small) = built("steering", json!({"mechanism": mechanism, "knuckles": false}));
+        assert_eq!(num(&small["linkage"]["balls_height_mm"]), 85.0 / 2.0 + 8.0, "{mechanism}");
+        // With them, the knuckles stand on the same wheel.
+        let (_, with) = built("steering", json!({"mechanism": mechanism, "wheel": 120}));
+        assert!(num(&with["linkage"]["balls_height_mm"]) > 60.0, "{mechanism}: {}", with["linkage"]);
+    }
+}
+
+#[test]
 fn a_bought_horn_screws_to_the_saver_and_a_micro_servo_takes_its_spline() {
     let (h, out) = built("steering", json!({"horn": "bought", "horn_radius": 7.5, "arm": 18, "kingpins": 220}));
     assert_eq!(out["servo"]["saver"]["horn_screws_at_mm"], json!(7.5));

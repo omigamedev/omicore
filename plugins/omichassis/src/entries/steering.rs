@@ -78,7 +78,12 @@ pub fn entry() -> Entry {
     f.push(flag("knuckles", "Build the knuckles too", true).help("Makes the two front knuckles (ball-joint uprights) with the solved steering arms, so the linkage steers them. Clear it to make the linkage alone for knuckles of your own").link(readme::KNUCKLES).section("Knuckles"));
     for key in ["caster", "kpi", "axle", "hex", "wheel"] {
         let field = k.field(key).expect("the knuckle's field").clone();
-        f.push(balljoint::with_when(field, When::NotOff("knuckles")));
+        // The wheel sets where the linkage is with the knuckles or without them.
+        f.push(if key == "wheel" {
+            always(field).help("The tire's outside diameter, in mm: the knuckles' scrub radius and trail are measured at the ground, and without knuckles it sets the linkage's height, the balls 8 mm over the hub. 0: 85 at 1/10")
+        } else {
+            balljoint::with_when(field, When::NotOff("knuckles"))
+        });
     }
     f.push(crate::grid::grid_field().link(readme::STEERING).section("Mounting"));
     f.push(reference_field("Adds the servo, and any bought balls and rods, as bodies of their own: references, not printed").section("Options"));

@@ -80,6 +80,7 @@ cases = [
     ("steering-caster-kpi", "steering", "Knuckles on 20 degrees of caster and 10 of KPI: the arms solved for their balls turning about the leaning axes, up the knuckles", {"caster": 20, "kpi": 10}),
     ("steering-horn", "steering", "The linkage alone, its saver screwed to the servo's own horn at 7.5 mm, its 18 mm arms' ball seats past the saver's spokes",
      {"knuckles": False, "horn": "bought", "horn_radius": 7.5, "arm": 18, "kingpins": 220}),
+    ("steering-wheel-alone", "steering", "The linkage alone for a 120 mm wheel: its balls 8 mm over the hub, 68 mm up", {"knuckles": False, "wheel": 120}, None, None, None, True),
     ("steering-horn-refused", "steering", "A bought horn's saver with 15 mm arms is refused: their ball seats would fall between its spokes", {"horn": "bought"}, None, None, "invalid_input"),
     ("steering-micro-threaded", "steering", "A micro servo's 21T saver, 60 % Ackermann, the links rod ends on threaded rods and bought balls",
      {"servo": "micro", "rod": "threaded", "ball": "bought", "bought_ball": "auto", "ackermann": 60},

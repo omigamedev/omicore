@@ -1,0 +1,207 @@
+{
+  "entry": "steering",
+  "description": "The linkage alone for a 120 mm wheel: its balls 8 mm over the hub, 68 mm up",
+  "params": {
+    "knuckles": false,
+    "wheel": 120
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Servo saver 25T",
+          "Bellcrank",
+          "Bellcrank post",
+          "Ball stud 6",
+          "Drag link 6 x 55",
+          "Tie rod 6 x 46.27"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 11,
+      "total": {
+        "volume_mm3": 41745.85
+      },
+      "bodies": [
+        {
+          "name": "Standard servo (reference)",
+          "volume_mm3": 30419.68,
+          "bbox": {
+            "min": [
+              -16.1466,
+              -37.6,
+              18.9079
+            ],
+            "max": [
+              38.3534,
+              -17.4,
+              60.9079
+            ]
+          }
+        },
+        {
+          "name": "Servo saver 25T",
+          "volume_mm3": 1675.652,
+          "bbox": {
+            "min": [
+              -17.6466,
+              -39.3,
+              57.4079
+            ],
+            "max": [
+              20.3534,
+              -15.7,
+              62.4079
+            ]
+          }
+        },
+        {
+          "name": "Bellcrank",
+          "volume_mm3": 1330.075,
+          "bbox": {
+            "min": [
+              -17.6466,
+              23.5,
+              57.4079
+            ],
+            "max": [
+              20.3534,
+              31.5,
+              62.4079
+            ]
+          }
+        },
+        {
+          "name": "Bellcrank post",
+          "volume_mm3": 1258.925,
+          "bbox": {
+            "min": [
+              -14.1466,
+              22.0,
+              46.1079
+            ],
+            "max": [
+              16.8534,
+              33.0,
+              57.1079
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              -17.3971,
+              -31.2506,
+              62.4079
+            ],
+            "max": [
+              -9.896,
+              -23.7494,
+              71.0
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6 (Ball stud 6:2)",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              12.6029,
+              -31.2506,
+              62.4079
+            ],
+            "max": [
+              20.104,
+              -23.7494,
+              71.0
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6 (Ball stud 6:3)",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              -17.3971,
+              23.7494,
+              62.4079
+            ],
+            "max": [
+              -9.896,
+              31.2506,
+              71.0
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6 (Ball stud 6:4)",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              12.6029,
+              23.7494,
+              62.4079
+            ],
+            "max": [
+              20.104,
+              31.2506,
+              71.0
+            ]
+          }
+        },
+        {
+          "name": "Drag link 6 x 55",
+          "volume_mm3": 2355.303,
+          "bbox": {
+            "min": [
+              11.5784,
+              -32.275,
+              66.0909
+            ],
+            "max": [
+              21.1284,
+              32.275,
+              72.375
+            ]
+          }
+        },
+        {
+          "name": "Tie rod 6 x 46.27",
+          "volume_mm3": 2026.509,
+          "bbox": {
+            "min": [
+              -18.4216,
+              22.725,
+              66.0909
+            ],
+            "max": [
+              -8.8716,
+              78.5484,
+              72.375
+            ]
+          }
+        },
+        {
+          "name": "Tie rod 6 x 46.27 (Tie rod 6 x 46.27:2)",
+          "volume_mm3": 2026.509,
+          "bbox": {
+            "min": [
+              -18.4216,
+              -78.5484,
+              66.0909
+            ],
+            "max": [
+              -8.8716,
+              -22.725,
+              72.375
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}
