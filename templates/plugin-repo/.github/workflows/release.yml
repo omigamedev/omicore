@@ -1,0 +1,85 @@
+# An Omi plugin's release, for its own repository: copy omicore's
+# templates/plugin-repo/.github/workflows/release.yml into it as .github/workflows/release.yml.
+#
+# On a tag v<version>, it checks the tag against solidcraft-workshop.json's version, builds
+# <id>-<version>.zip from the omicore pinned in core/ (core/build.sh), checks the listing against
+# the crate (core/tools/check_publish.py), and attaches the zip to the tag's GitHub release: one
+# made by hand, or else a new one, "<name> <version>", with release-notes/<version>.md as its notes.
+# A zip already attached is never replaced.
+#
+# GitHub's runners have no SolidCraft, so the host tests don't run here: run ./build.sh --test on
+# a machine with SolidCraft before tagging.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and attach the zip
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - name: Check the tag against solidcraft-workshop.json
+        id: listing
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          listing = json.load(open("solidcraft-workshop.json", encoding="utf-8"))
+          version, tag = listing["version"], os.environ["TAG"]
+          if tag != f"v{version}":
+              print(f"::error::The tag is {tag}, and solidcraft-workshop.json's version is {version}: the tag must be v{version}")
+              sys.exit(1)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"id={listing['id']}\nname={listing['name']}\nversion={version}\n")
+          PY
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      # The wasm-tools omicore's CI builds with: bump it with omicore's .github/workflows/ci.yml.
+      - uses: bytecodealliance/actions/wasm-tools/setup@v1
+        with:
+          version: "1.254.2"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Build the zip from core/
+        env:
+          ID: ${{ steps.listing.outputs.id }}
+          VERSION: ${{ steps.listing.outputs.version }}
+        run: |
+          core/build.sh --plugin "$ID" --out "$PWD"
+          if [ ! -f "$ID-$VERSION.zip" ]; then
+            echo "::error::core/ builds $(ls "$ID"-*.zip), not $ID-$VERSION.zip: move core/ to the omicore commit that has $ID $VERSION"
+            exit 1
+          fi
+      - name: Check the listing against the crate
+        run: |
+          if [ -f core/tools/check_publish.py ]; then
+            python3 core/tools/check_publish.py --listing .
+          else
+            echo "::warning::core/ has no tools/check_publish.py, so the listing was not checked: move core/ on"
+          fi
+      - name: Attach the zip to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          ID: ${{ steps.listing.outputs.id }}
+          NAME: ${{ steps.listing.outputs.name }}
+          VERSION: ${{ steps.listing.outputs.version }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$ID-$VERSION.zip"
+          else
+            gh release create "$TAG" "$ID-$VERSION.zip" --verify-tag --title "$NAME $VERSION" --notes-file "release-notes/$VERSION.md"
+          fi
+          gh release view "$TAG" --json url,assets --jq '.url, (.assets[] | "  \(.name), \(.size) bytes")'

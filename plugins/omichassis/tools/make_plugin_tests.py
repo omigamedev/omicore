@@ -6,7 +6,9 @@ default changes, and read the diff: a volume that moved is a part that changed. 
 list of cases; the workspace's tools/plugin_tests.py runs them.
 
 Every case that builds also expects its reply's print_faces: SolidCraft marked the face each
-printed part lies on (a bought part, shown as a reference body, has none).
+printed part lies on (a bought part, shown as a reference body, has none). The first cases name
+them; the rest take them from the reply, and the run stops when SolidCraft laid any but the parts
+the reply names that are not references.
 
 A field shown only when another has a value (the pivot ball when the ball is bought) is given with
 that value: SolidCraft leaves out a field whose controlling field a script does not give.
@@ -30,6 +32,12 @@ designs = {
 def faces(*bodies):
     """What a case's reply holds when each of these bodies was laid on a print face."""
     return {"print_faces": list(bodies)}
+
+
+def printed(reply):
+    """The bodies a run should have laid on print faces: every part it made but the bought ones it
+    shows, whose names end in "(reference)"."""
+    return [c for c in reply.get("components", []) if not c.endswith("(reference)")]
 
 
 BELLCRANK = ("Servo saver 25T", "Bellcrank", "Bellcrank post", "Ball stud 6", "Drag link 6 x 55", "Tie rod 6 x 46.27")
@@ -67,6 +75,38 @@ cases = [
      {"servo": "micro", "rod": "threaded", "ball": "bought", "bought_ball": "auto", "ackermann": 60},
      None, faces("Servo saver 21T", "Bellcrank", "Bellcrank post", "Drag link end 4.8 snap M3", "Tie rod end 4.8 snap M3", "Knuckle left", "Stub axle 5 x 17.8", "Knuckle right"), None),
     ("steering-refused", "steering", "Kingpins too close for the steering arms are refused", {"kingpins": 90}, None, None, "invalid_input"),
+    ("shock", "shock", "Defaults: a 95 mm coil-over damped by friction on a printed shaft, eyes at both ends, a printed diamond-wire spring and its coils on the shock", {}, None, None, None, True),
+    ("shock-oil-steel", "shock", "An oil shock on a steel rod, three holes through its piston, an O-ring sealing the rod", {"damper": "oil", "shaft": "steel"}),
+    ("shock-air-cups", "shock", "An air shock with a ball cup at each end, on a steel rod", {"damper": "air", "shaft": "steel", "upper_end": "cup", "lower_end": "cup"}),
+    ("shock-bought-spring", "shock", "A bought steel spring, shown as a reference, the collar set for its preload", {"spring": "bought"}),
+    ("shock-in-place", "shock", "The spring printed round the body, in the same print", {"spring_print": "in_place"}),
+    ("shock-scale-8", "shock", "From the scale in a 1/8 design", {}, "scale-8.sc"),
+    ("shock-refused", "shock", "A shock shorter than 48 mm is refused", {"length": 40}, None, None, "invalid_input"),
+    ("block", "block", "Defaults: a beam of 9 holes on the Omi grid, 10 mm apart at 1/10", {}, None, None, None, True),
+    ("block-corner-toy", "block", "A corner of 3 and 4 holes on the 8 mm toy grid", {"kind": "corner", "grid": "toy", "holes": 3, "holes_b": 4}),
+    ("block-bent", "block", "A bent beam, its second arm turned 53.13 degrees for a 3-4-5 triangle", {"kind": "bent", "holes": 4, "holes_b": 5, "angle": 53.13}),
+    ("block-plate", "block", "A plate of 5 by 3 holes", {"kind": "plate", "holes": 5, "holes_b": 3}),
+    ("block-cube", "block", "A cube connector, a hole along each axis", {"kind": "cube"}),
+    ("block-snap-pin", "block", "A snap pin through three beams, printed lying on its flat", {"kind": "pin", "pin": "snap", "span": 3}),
+    ("block-axle-pin", "block", "An axle-pin, half a friction pin and half a hex axle", {"kind": "pin", "pin": "axle_pin", "section": "hex"}),
+    ("block-cross-axle", "block", "A cross axle 4 pitches long", {"kind": "axle", "holes": 4}),
+    ("block-spacer-toy", "block", "A spacer on the toy grid", {"kind": "spacer", "grid": "toy"}),
+    ("block-bought-pin", "block", "A bought pin: the steel rod that slides in the holes, as a reference", {"kind": "pin", "made": "bought"}),
+    ("block-scale-8", "block", "From the scale in a 1/8 design: holes 12.5 mm apart", {}, "scale-8.sc"),
+    ("block-refused", "block", "A tee whose bar has an even number of holes is refused", {"kind": "tee", "holes": 4}, None, None, "invalid_input"),
+    ("bracket", "bracket", "Defaults: an angle bracket of two legs of 3 grid holes, a fillet inside and 45-degree gussets", {}, None, None, None, True),
+    ("bracket-screws-wide", "bracket", "An angle bracket two holes wide for M3 screws, 4.6 mm thick", {"fixing": "screw", "across": 2}),
+    ("bracket-tower", "bracket", "A shock tower 50 mm tall, three rows of M3 pilots for the shocks' eyes", {"kind": "tower"}),
+    ("bracket-channel", "bracket", "A U channel holding a grid beam on edge", {"kind": "channel"}),
+    ("bracket-gusset-toy", "bracket", "A gusset plate on the toy grid", {"kind": "gusset", "grid": "toy"}),
+    ("bracket-clamp", "bracket", "A tube clamp for an 8 mm tube, split, an M3 screw and nut across", {"kind": "clamp"}),
+    ("bracket-post", "bracket", "A 6 mm body post, 60 mm tall, holes for its clips", {"kind": "post"}),
+    ("bracket-servo", "bracket", "A standard servo's mount, and the servo on it as a reference", {"kind": "servo"}),
+    ("bracket-servo-micro", "bracket", "A micro servo's mount on pilot holes", {"kind": "servo", "servo": "micro", "fixing": "pilot"}),
+    ("bracket-steering", "bracket", "The steering's bellcrank post", {"kind": "steering"}),
+    ("bracket-bumper", "bracket", "A TPU bumper 5 pitches long", {"kind": "bumper", "holes": 5}),
+    ("bracket-scale-8", "bracket", "From the scale in a 1/8 design", {}, "scale-8.sc"),
+    ("bracket-refused", "bracket", "A gusset plate with a leg of one hole is refused", {"kind": "gusset", "holes": 1}, None, None, "invalid_input"),
 ]
 
-chassis.write(designs, cases, only=sys.argv[1:])
+chassis.write(designs, cases, only=sys.argv[1:], faces=printed)

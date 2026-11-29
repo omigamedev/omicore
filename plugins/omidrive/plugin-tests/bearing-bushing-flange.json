@@ -1,0 +1,18 @@
+{
+  "entry": "bearing",
+  "description": "A 2 mm bushing in a 3 mm flange: its bore runs through the plate",
+  "params": {
+    "kind": "bushing",
+    "width": 2,
+    "housing": "flange"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 6749.87
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "entry": "planetary",
+  "description": "Machined, with 3 mm planet bores: drawn 3 mm, as 0.50.3 drew them",
+  "params": {
+    "fit": "exact",
+    "planet_bore": 3
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "fit": {
+          "made_by": "exact",
+          "backlash_mm": 0.0,
+          "bore_clearance_mm": 0.0,
+          "running_clearance_mm": 0.0
+        }
+      }
+    },
+    "model": {
+      "body_count": 5,
+      "total": {
+        "volume_mm3": 61297.96
+      }
+    },
+    "tolerance": 0.001
+  }
+}

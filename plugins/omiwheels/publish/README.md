@@ -37,7 +37,11 @@ releases of [omigamedev/omiwheels](https://github.com/omigamedev/omiwheels). A n
 ## Classes and the scale
 
 A rim's and a tire's sizes come from its **class**. Every size field left at 0 takes the class's
-value; a size you type is used as it is.
+value; a size you type is used as it is. Left at 0, the rim's width and barrel wall also fit your
+printer: a low overhang limit steepens the lips' and ridges' slopes, and a wide nozzle thickens
+the lips and walls (two lines at least), so where the class's width is too narrow for them the rim
+is made wider, to the half millimetre, and the reply says so. A micro crawler's 12 mm rim is 13.5
+on 0.28 mm layers, whose 0.42 mm lines overhang at most 36.9°.
 
 - **From the scale** (the default) is a 1/10 buggy wheel, 2.2 in, drawn at the design's scale:
   the `omi_scale` parameter every Omi plugin reads (10 for 1/10; OmiPrint's **Printer profile**
@@ -79,7 +83,7 @@ printer's overhang limit, when that is less).
 |---|---|---|
 | Class, bead seat Ø, rim width | from the scale | See [Classes and the scale](#classes-and-the-scale) |
 | Offset | 0 | Where the hub's face sits from the rim's middle, as RC wheels are sold: positive is inboard, towards the car. At 0 the hub's face is at mid-width |
-| Barrel wall | the class's, 1.4 | The barrel's thickness under the tire, at least two printed lines |
+| Barrel wall | the class's, 1.4, or two printed lines when that is thicker | The barrel's thickness under the tire, at least two printed lines |
 | Vent holes | 4 | Holes 2 mm across through the barrel, between the ridges, so air comes and goes as the tire squashes |
 
 The reply gives the rim's numbers: bead seat, width, offset and where the hub's face lies, lips,
@@ -176,8 +180,10 @@ the rim's outer face, the ring's side.
 - **Crawler lugs**: long lugs from each side past the middle, half a step apart and leaning 15°;
   the one from the inner side ends in a 45° point.
 
-Each lug is drawn flat on a plane touching the tread over its middle, extruded in onto the tread,
-and repeated round the tire by a circular pattern.
+Each lug is drawn flat on a plane over its middle, extruded in onto the tread, and repeated round
+the tire by a circular pattern. A flat top would stand past the tire's circle towards its ends
+(0.7 mm on a buggy's chevrons), so the tire is then turned to its outside diameter: the lugs' tops
+are round, and the tire is as large as the reply says.
 
 ### Inserts
 
@@ -190,8 +196,10 @@ and repeated round the tire by a circular pattern.
 - **None (solid)**: a solid tire, its core the slicer's infill (8 to 12 % gyroid).
 
 The hollow's roof leans in at 45° so the tire prints, so the hollow is a little smaller than a
-moulded tire's. A small tire has no room for one: left at the default it is printed solid, and the
-reply says so; asked for, the form refuses.
+moulded tire's. Under the tread's shoulder its corner is cut off, so the TPU round the shoulder's
+chamfer is as thick as the thinner of the sidewall and the tread layer. A small tire has no room
+for one: left at the default it is printed solid, and the reply says so; asked for, the form
+refuses.
 
 ## Hubs
 
@@ -199,24 +207,26 @@ reply says so; asked for, the form refuses.
 
 A hub is a wheel hex that goes into a rim's pocket. It prints **flat on the hex's end**, axis
 vertical: its bed edges chamfered, holes across it drawn as teardrops, nuts lying with a flat on
-top, and a bearing's seat over a smaller hole bridged by a hanging hole.
+top, and a bearing's seat over a smaller hole bridged by a hanging hole. A collar is wider than the
+hex under it, so it stands on a cone from the hex's flats whose side leans 45° (or the printer's
+overhang limit, when that is less), and its screw goes across it above the cone.
 
 | Style | How it holds | Bought parts, as options |
 |---|---|---|
 | **Pinned** (default) | A pin through the axle sits in a slot across the hex's inner face, at least the pin's diameter deep, so the wheel nut can't drive the hex onto the bearing | The pin: printed by default (lying on a flat, a part of its own, joined to the hub), or a steel one |
 | **Clamping** | A collar split and squeezed onto the shaft by a screw across the split | The screw's thread cut in the print by default, or a nut in a pocket |
 | **Set-screw** | A collar with a set screw onto the shaft's flat | The thread in the print by default, or a nut in a slot from the collar's top |
-| **Wheel adaptor** | A motor shaft in a long collar with a set screw: 6 mm at 1/10 (a 37D gearmotor's), 3 at 1/24 (an N20's), round unless **Bore shape** says D. The wheel is held by a screw in the hex's end (M4 on a 12 mm hex), its hole ending in a 90° cone | As set-screw |
+| **Wheel adaptor** | A motor shaft in a long collar with a set screw: 6 mm at 1/10 (a 37D gearmotor's), 3 at 1/24 (an N20's), round unless **Bore shape** says D. The wheel is held by a screw in the hex's end (M4 on a 12 mm hex), its hole ending in a 90° cone, under a washer that spans the wheel's centre hole: a plain one on 7 to 14 mm hexes, and a fender washer on 17 and 24 mm ones (5.3 × 20 and 6.4 × 25), whose wheels' centre holes, 13 and 18 mm, clear their M12 and M17 axles | As set-screw; the reply names the screw and its washer |
 | **Free-turning** | Turns on a fixed axle, for wheels that are not driven | A printed bushing by default (a sliding fit), or two ball bearings in seats: the largest in omicore's table that fits the axle and the hex |
 
 | Field | Default | What it does |
 |---|---|---|
 | Hex | Auto: the bought hex for the design's scale, 12 at 1/10 | 7, 12, 14, 17 or 24 mm across flats |
 | Hex thickness | the hex's, 6 on a 12 mm | It sets how far out the wheel sits |
-| Bore, its shape and flat | the hex's axle, 5 on a 12 mm; an adaptor's 6 at 1/10 | Round, D, double D, hexagon, square or keyway, with the printer's snug fit (sliding on a free hex) |
+| Bore, its shape and flat | the hex's axle, 5 on a 12 mm; an adaptor's 6 at 1/10 | Round, D, double D, hexagon, square or keyway, with the printer's snug fit (sliding on a free hex). Wherever it runs through the hex, or into an adaptor's hex thicker than the floor over its wheel screw, it must leave the hex's flats a wall |
 | Pin Ø, length | the hex's, 2 × 10 | |
 | Screw | from the hex: M2 on 7 mm, M3 on 12 and 14, M4 on 17, M5 on 24 | |
-| Collar length | as short as the screw allows | An adaptor's grips its shaft 1.6 times the shaft's diameter |
+| Collar length | as short as the screw allows above the collar's cone | Over the hex, the cone included. An adaptor's grips its shaft 1.6 times the shaft's diameter |
 
 A rim and a hub with their defaults fit each other: both take the bought hex for the design's
 scale, and the rim's pocket has the snug fit.
@@ -254,8 +264,8 @@ and its tire, insert and ring are held on it by rigid joints: drive the rim's jo
 Drive Joints**) and the whole wheel turns. Clear **Joints** to place the parts only. A tire's
 printed insert, and a hub's printed pin, are held on their part the same way.
 
-**Previews** leave out what they need not show, the print faces, joints, vents and the nut recess's
-bridges, so the form's preview keeps up as you type.
+**Previews** leave out what they need not show, the print faces, joints, vents, the nut recess's
+bridges and a lugged tire's turning, so the form's preview keeps up as you type.
 
 ## Source
 
