@@ -43,6 +43,10 @@ pub fn unit(a: V3) -> Option<V3> {
     (n > 1e-12 && n.is_finite()).then(|| scale(a, 1.0 / n))
 }
 
+/// Corners of a mesh closer than this are one point to [`Mesh::highs`] and [`Mesh::regions`], mm:
+/// a nanometre, far under any edge a body has and far over the last bits of a position.
+pub const WELD: f64 = 1e-6;
+
 /// A body's mesh in the design's coordinates, in mm.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mesh {
@@ -187,11 +191,41 @@ impl Mesh {
         out
     }
 
+    /// The mesh with corners closer than [`WELD`] made one: each triangle's corners named by the
+    /// first position of those at that point. The positions and the triangles' order stay.
+    fn welded(&self) -> Mesh {
+        let n = self.positions.len();
+        let mut order: Vec<usize> = (0..n).collect();
+        order.sort_by(|&a, &b| self.positions[a][0].total_cmp(&self.positions[b][0]).then(a.cmp(&b)));
+        let mut one: Vec<usize> = (0..n).collect();
+        for (k, &i) in order.iter().enumerate() {
+            if one[i] != i {
+                continue;
+            }
+            for &j in &order[k + 1..] {
+                if self.positions[j][0] - self.positions[i][0] > WELD {
+                    break;
+                }
+                if one[j] == j && norm(sub(self.positions[j], self.positions[i])) <= WELD {
+                    one[j] = i;
+                }
+            }
+        }
+        Mesh { positions: self.positions.clone(), triangles: self.triangles.iter().map(|t| t.map(|i| one[i])).collect() }
+    }
+
     /// The local highest places along the unit vector `up`: peaks, and level plateaus (positions
     /// joined by sides that rise or fall `flat` mm at most) whose every neighbour is lower. With
     /// `up` the way a cast is poured, each is where air stays unless a vent lets it out; with `up`
-    /// reversed, the lowest places, where the resin goes in. Highest first.
+    /// reversed, the lowest places, where the resin goes in. Highest first. Corners closer than
+    /// [`WELD`] are one: a seam whose two faces give a corner positions that differ in their last
+    /// bits, which SolidCraft does not share, joins its plateaus all the same.
     pub fn highs(&self, up: V3, flat: f64) -> Vec<High> {
+        self.welded().highs_shared(up, flat)
+    }
+
+    /// [`Mesh::highs`] of a mesh whose triangles share the corners they meet at.
+    fn highs_shared(&self, up: V3, flat: f64) -> Vec<High> {
         let n = self.positions.len();
         let h: Vec<f64> = self.positions.iter().map(|&p| dot(p, up)).collect();
         let near = self.neighbours();
@@ -249,8 +283,14 @@ impl Mesh {
     }
 
     /// The regions the triangles `chosen` says make: each a list of triangles joined through a
-    /// shared corner, the largest by area first.
+    /// shared corner, the largest by area first. Corners closer than [`WELD`] are one, as in
+    /// [`Mesh::highs`].
     pub fn regions(&self, chosen: &[bool]) -> Vec<Vec<usize>> {
+        self.welded().regions_shared(chosen)
+    }
+
+    /// [`Mesh::regions`] of a mesh whose triangles share the corners they meet at.
+    fn regions_shared(&self, chosen: &[bool]) -> Vec<Vec<usize>> {
         let mut by_corner: Vec<Vec<usize>> = vec![Vec::new(); self.positions.len()];
         for (t, tri) in self.triangles.iter().enumerate() {
             if chosen.get(t).copied().unwrap_or(false) {
@@ -535,6 +575,24 @@ mod tests {
         assert!(regions.iter().all(|r| r.len() == 2));
         // Every triangle: one region.
         assert_eq!(m.regions(&[true; 12]).len(), 1);
+    }
+
+    #[test]
+    fn a_seam_whose_corners_differ_in_their_last_bits_splits_nothing() {
+        // A unit square at height 5 in two triangles whose shared corners lie a hair apart, as two
+        // faces' tessellations can give a corner of theirs: SolidCraft shares only equal ones.
+        let hair = |d: f64| Mesh {
+            positions: vec![[0.0, 0.0, 5.0], [1.0, 0.0, 5.0], [1.0, 1.0, 5.0], [0.0, 1.0, 5.0], [d, 0.0, 5.0], [1.0, 1.0 + d, 5.0]],
+            triangles: vec![[0, 1, 2], [4, 5, 3]],
+        };
+        let m = hair(1e-13);
+        let highs = m.highs(UP, 0.01);
+        assert_eq!(highs.len(), 1, "{highs:?}");
+        assert!((highs[0].area - 1.0).abs() < 1e-9 && highs[0].height == 5.0);
+        assert_eq!(m.regions(&[true, true]), [vec![0, 1]]);
+        // Corners a micrometre apart are two.
+        let apart = hair(1e-3);
+        assert_eq!((apart.highs(UP, 0.01).len(), apart.regions(&[true, true]).len()), (2, 2));
     }
 
     #[test]
