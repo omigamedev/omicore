@@ -164,7 +164,7 @@ The **wheel's diameter** (85 at 1/10) places the knuckle's balls and the scrub r
 
 ## Shock absorbers
 
-![Three shocks: an air shock with ball cups on a bought spring, an oil shock on a steel rod, and a friction shock compressed on its printed spring, the spring to print beside it](images/shocks.png)
+![Three shocks: an air shock with ball cups on a bought spring, an oil shock on a steel rod and a friction shock compressed, these two on printed springs, each with the spring to print beside it](images/shocks.png)
 
 A coil-over shock: a printed **body** with a 90° thread on its top, a **cap** screwed onto it
 carrying the upper end, a **collar** on the same thread that the spring bears against, a **piston**
