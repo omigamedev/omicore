@@ -13,7 +13,7 @@
 //! bed and are carried over by bridge layers (omicore's hanging hole).
 
 use super::{casting, custom_fields, form, mix_reply, note, opening, part_field, picked_body, pull_fields, read_body, readme, round, round2, short, Ctx, Fit, Opening};
-use crate::geom::{air_traps, lowest_near, Frame, P3};
+use crate::geom::{air_traps, lowest_near, traps_under, Frame, P3};
 use crate::materials::{self, Casting, Surface};
 use omicore::hardware::{self, Head, Nut, NutEntry, Size};
 use omicore::kit::{self, Tip, Void};
@@ -329,10 +329,11 @@ pub struct Plan {
     /// the high point it lets out (w).
     pub vents: Vec<[f64; 3]>,
     pub vent_d: f64,
-    /// The high points the vents (or a top sprue) let out, and those at the parting, which vent
-    /// through the seam.
+    /// The high points the vents (or a top sprue) let out, those at the parting, which vent
+    /// through the seam, and those under it, closed in the bottom piece, which need a vent drilled.
     pub traps: Vec<High>,
     pub seam_traps: usize,
+    pub closed_traps: Vec<High>,
     pub screws: Option<Screws>,
     /// The pry slots' middles on the end faces, (u, v), and which way is out (−1 or 1 along u).
     pub pry: Vec<([f64; 2], f64)>,
@@ -583,7 +584,8 @@ pub fn plan(a: &Asked, cavity: &Mesh, op: &Opening, ctx: &Ctx, scale_by: f64, ce
     if !a.bottom_fill && a.vents == "none" {
         traps.clear();
     }
-    let seam_traps = cavity.highs(f.w, 0.01).iter().filter(|t| t.height > lo[2] + 0.3 && t.height <= h + 0.3).count();
+    let (seam, closed_traps) = traps_under(cavity, f.w, h);
+    let seam_traps = seam.len();
     // The runner, from the sprue's foot to the lowest point nearest it.
     let runner = if a.bottom_fill {
         let low = lowest_near(cavity, f.w, f.world([sprue[0], sprue[1], 0.0])).ok_or_else(|| Failure::Input("part", "has no lowest point".into()))?;
@@ -652,6 +654,7 @@ pub fn plan(a: &Asked, cavity: &Mesh, op: &Opening, ctx: &Ctx, scale_by: f64, ce
         vent_d: a.vent_d,
         traps,
         seam_traps,
+        closed_traps,
         screws,
         pry,
         warnings,
@@ -1156,6 +1159,15 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if plan.seam_traps > 0 {
         warnings.push(format!("{} high point(s) lie at the parting line: they vent only through the seam", plan.seam_traps));
     }
+    if !plan.closed_traps.is_empty() {
+        let at: Vec<String> = plan.closed_traps.iter().map(|t| format!("({})", t.at.map(|c| format!("{:.1}", c + 0.0)).join(", "))).collect();
+        warnings.push(format!(
+            "{} high point(s) lie below the parting, at {}: pockets the bottom piece closes over, which keep their air. Drill a vent up from each through the bottom piece, or move the parting below them",
+            plan.closed_traps.len(),
+            at.join(", ")
+        ));
+        out["vents"]["closed_below_parting"] = json!(plan.closed_traps.iter().map(|t| super::v3(t.at)).collect::<Vec<_>>());
+    }
     if a.vents == "none" && !plan.traps.is_empty() {
         warnings.push("no vents: drill them where bubbles show after the first pour".into());
     }
@@ -1345,6 +1357,23 @@ mod tests {
         let p = plan_for(&asked(), &m);
         let (c, r_top, depth) = p.funnel.unwrap();
         assert!(c[1] + r_top < p.lo[1] && (depth - (r_top - p.sprue_d / 2.0)).abs() < 1e-9, "{:?}", p.funnel);
+    }
+
+    #[test]
+    fn a_high_point_under_the_parting_is_no_seam_trap_but_a_closed_one() {
+        // Two posts, 20 and 12 tall, parted at 14.25: the shorter one's top is 2.25 under the
+        // parting, closed in the bottom piece, not at the parting line.
+        let mut m = cube([0.0, 0.0, 0.0], [10.0, 10.0, 20.0]);
+        let short = cube([20.0, 0.0, 0.0], [30.0, 10.0, 12.0]);
+        let shift = m.positions.len();
+        m.positions.extend(short.positions);
+        m.triangles.extend(short.triangles.iter().map(|t| t.map(|k| k + shift)));
+        let op = Opening { frame: Frame::Z, parting: crate::geom::undercuts(&m, [0.0, 0.0, 1.0], 14.25), pull: "Z", tried: Vec::new() };
+        let p = plan(&asked(), &m, &op, &ctx(), 1.0, [0.0; 3]).unwrap();
+        assert_eq!(p.seam_traps, 0);
+        assert_eq!(p.closed_traps.iter().map(|t| t.height).collect::<Vec<_>>(), [12.0]);
+        // The taller one's top is vented as ever.
+        assert_eq!(p.vents.len(), 1);
     }
 
     #[test]

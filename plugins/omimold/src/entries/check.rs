@@ -13,7 +13,7 @@
 //! turning it on is an edit, which a reading entry may not make: the reply gives its settings.
 
 use super::{casting, casting_options, custom_fields, form, opening, part_field, picked_body, pull_fields, read_body, readme, round2, v3, Ctx};
-use crate::geom::{best_parting, undercuts, Frame, SQUARE};
+use crate::geom::{best_parting, traps_under, undercuts, Frame, SEAM, SQUARE};
 use crate::materials::{self, Casting, Family, Surface};
 use omicore::mesh::{add, dot, norm, scale, sub, Mesh};
 use omicore::model::V3;
@@ -318,6 +318,35 @@ pub fn trap_findings(m: &Mesh, w: V3, above: f64, vented: &dyn Fn(V3) -> Option<
     out
 }
 
+/// The high points under the parting (`closed`, [`crate::geom::traps_under`]'s), pockets the
+/// bottom piece closes over: each keeps its air unless a vent is drilled up from it, which `vented`
+/// says (when the pieces were checked).
+pub fn closed_trap_findings(closed: &[omicore::mesh::High], h: f64, vented: &dyn Fn(V3) -> Option<bool>) -> Vec<Finding> {
+    let mut out = Vec::new();
+    for high in closed {
+        let v = vented(high.at);
+        if v == Some(true) {
+            continue;
+        }
+        let severity = if v == Some(false) { Severity::Error } else { Severity::Warning };
+        out.push(Finding {
+            severity,
+            what: "air trap below the parting: a high point the bottom piece closes over, which keeps its air".into(),
+            at: Some(high.at),
+            bbox: None,
+            value: format!("{:.1} mm up the pull, {:.1} under the parting", high.height, h - high.height),
+            limit: "a vent at every high point; the mold vents only those over the parting".into(),
+            size: high.area,
+            fixes: vec![
+                "drill a vent of 1.5 mm up from it through the bottom piece and out of the mold".into(),
+                "move the parting below it (Parting moved), so that the top piece holds it and the mold vents it".into(),
+                "fill from the bottom and pour slowly, so the resin pushes the air ahead of it".into(),
+            ],
+        });
+    }
+    out
+}
+
 /// Sections of the casting thinner than the material fills, or thicker than it may be cast:
 /// sampled under up to `most` of the mesh's triangles, largest first.
 pub fn section_findings(m: &Mesh, c: &Casting, most: usize) -> Vec<Finding> {
@@ -582,11 +611,14 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if !a.silicone_mould {
         findings.extend(draft_findings(m, w, h, least, warn));
     }
-    // Vents: whether the mould is open just over each high point.
-    let highs: Vec<V3> = traps(m, w, h + 0.3).into_iter().map(|t| t.at).take(CLASSIFY_POINTS).collect();
+    // Vents: whether the mould is open just over each high point, those over the parting and those
+    // under it, which the bottom piece closes over.
+    let (_, closed) = traps_under(m, w, h);
+    let highs: Vec<V3> = traps(m, w, h + SEAM).into_iter().chain(closed.iter().cloned()).map(|t| t.at).take(CLASSIFY_POINTS).collect();
     let blocked = if pieces.is_empty() || highs.is_empty() { Vec::new() } else { in_material(host, &pieces, &highs.iter().map(|q| add(*q, scale(w, 1.0))).collect::<Vec<_>>())? };
     let vented = |at: V3| -> Option<bool> { highs.iter().position(|q| norm(sub(*q, at)) < 1e-9).and_then(|i| blocked.get(i)).map(|b| !b) };
-    findings.extend(trap_findings(m, w, h + 0.3, &vented));
+    findings.extend(trap_findings(m, w, h + SEAM, &vented));
+    findings.extend(closed_trap_findings(&closed, h, &vented));
     findings.extend(section_findings(m, &a.material, 300));
     findings.extend(corner_findings(m));
     let mut piece_reports = Vec::new();

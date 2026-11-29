@@ -253,6 +253,38 @@ pub fn air_traps(m: &Mesh, w: V3, above: f64, apart: f64, most: usize) -> Vec<om
     kept
 }
 
+/// How near the parting a high point lets its air out through the seam, mm.
+pub const SEAM: f64 = 0.3;
+
+/// Whether the high place at `at` (a corner of the mesh, or the centroid of one of its triangles,
+/// as [`Mesh::highs`] puts it) faces along `w`: the top of the material, where air rising through
+/// the resin gathers, rather than a ceiling of material over a hollow, which the resin fills from
+/// above and where no air stays.
+pub fn faces_along(m: &Mesh, at: V3, w: V3) -> bool {
+    let here = |p: V3| norm(sub(p, at)) < 1e-9;
+    let around = (0..m.triangles.len()).filter(|&t| here(m.centroid(t)) || m.corners(t).iter().any(|&p| here(p))).fold([0.0; 3], |acc, t| add(acc, m.area_normal(t)));
+    dot(around, w) >= 0.0
+}
+
+/// The high places of the cavity along `w` that air stays in, against a mould parted at `h`: those
+/// at the parting, which vent through the seam, and those under it, pockets the bottom piece closes
+/// over. Each faces along `w` ([`faces_along`]); the highest first.
+pub fn traps_under(m: &Mesh, w: V3, h: f64) -> (Vec<omicore::mesh::High>, Vec<omicore::mesh::High>) {
+    let lo = m.span(w).map_or(f64::NEG_INFINITY, |s| s.0);
+    let (mut seam, mut closed) = (Vec::new(), Vec::new());
+    for high in m.highs(w, 0.01) {
+        if high.height > h + SEAM || high.height <= lo + SEAM || !faces_along(m, high.at, w) {
+            continue;
+        }
+        if high.height > h - SEAM {
+            seam.push(high);
+        } else {
+            closed.push(high);
+        }
+    }
+    (seam, closed)
+}
+
 /// The lowest place of the body along `w` nearest the point `near` (across the pull): where a
 /// runner from a sprue there reaches it. The nearest point of the lowest level's triangles, seen
 /// along `w` (on a flat bottom, its edge nearest `near`), or the lowest corner.
@@ -614,6 +646,38 @@ mod tests {
         assert!((low[0] - 12.0).abs() < 1e-9 && (low[1] - 7.0).abs() < 1e-9, "{low:?}");
         let low = lowest_near(&m, [0.0, 0.0, 1.0], [50.0, -10.0, 3.0]).unwrap();
         assert!((low[0] - 40.0).abs() < 1e-9 && low[1].abs() < 1e-9, "the nearest corner: {low:?}");
+    }
+
+    /// The surfaces of `parts` as one mesh; a part `true` is a hollow, its triangles turned inside
+    /// out.
+    fn joined(parts: &[(Mesh, bool)]) -> Mesh {
+        let mut m = Mesh::default();
+        for (p, hollow) in parts {
+            let shift = m.positions.len();
+            m.positions.extend(&p.positions);
+            m.triangles.extend(p.triangles.iter().map(|t| if *hollow { [t[0], t[2], t[1]] } else { *t }).map(|t| t.map(|i| i + shift)));
+        }
+        m
+    }
+
+    #[test]
+    fn a_high_point_under_the_parting_is_a_closed_pocket_and_a_ceiling_traps_nothing() {
+        let up = [0.0, 0.0, 1.0];
+        // Two posts, 20 and 12 tall, parted at 14.25: the shorter one's top lies under the parting,
+        // a pocket the bottom piece closes over, not at the seam.
+        let posts = joined(&[(cube([0.0; 3], [10.0, 10.0, 20.0]), false), (cube([20.0, 0.0, 0.0], [30.0, 10.0, 12.0]), false)]);
+        let (seam, closed) = traps_under(&posts, up, 14.25);
+        assert!(seam.is_empty(), "{seam:?}");
+        assert_eq!(closed.iter().map(|t| t.height).collect::<Vec<_>>(), [12.0]);
+        // Parted just over it, it lies at the seam.
+        let (seam, closed) = traps_under(&posts, up, 12.1);
+        assert_eq!((seam.len(), closed.len()), (1, 0));
+        // A block with a hollow inside from 2 to 8, parted over it: the hollow's ceiling is a high
+        // place of the mesh, but it is material over the hollow, facing down, and keeps no air.
+        let hollow = joined(&[(cube([0.0; 3], [40.0, 30.0, 20.0]), false), (cube([10.0, 10.0, 2.0], [30.0, 20.0, 8.0]), true)]);
+        assert!(hollow.highs(up, 0.01).iter().any(|t| t.height == 8.0));
+        let (seam, closed) = traps_under(&hollow, up, 13.75);
+        assert!(seam.is_empty() && closed.is_empty(), "{seam:?} {closed:?}");
     }
 
     #[test]

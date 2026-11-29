@@ -563,6 +563,27 @@ fn a_check_of_the_pieces_finds_an_unvented_trap_and_a_thin_wall() {
 }
 
 #[test]
+fn a_high_point_under_the_parting_is_a_closed_trap_to_the_mold_and_the_check() {
+    // The two posts parted 8 mm over their widest run, at 14.25: the shorter one's top, at 12,
+    // is a pocket the bottom piece closes over, not a high point at the parting line.
+    let params = on_part(json!({"pull": "z", "parting": "offset", "parting_offset": 8.0, "clamp": "clamps"}));
+    let mut h = two_posts();
+    let out = run(&mut h, "mold", params.clone()).unwrap();
+    assert_eq!(out["parting_mm"], json!(14.25));
+    let warnings = texts(&out["warnings"]);
+    assert!(warnings.iter().any(|w| w.starts_with("1 high point(s) lie below the parting, at (26.7, 3.3, 12.0): ")), "{warnings:?}");
+    assert!(!warnings.iter().any(|w| w.contains("at the parting line")), "{warnings:?}");
+    assert_eq!(out["vents"]["closed_below_parting"].as_array().map(Vec::len), Some(1));
+    // The check finds it too: a warning, as nothing says yet whether a vent was drilled.
+    let mut h = two_posts();
+    let out = run(&mut h, "mold-check", params).unwrap();
+    let below: Vec<&Value> = out["findings"].as_array().unwrap().iter().filter(|f| f["what"].as_str().unwrap().starts_with("air trap below the parting")).collect();
+    assert_eq!(below.len(), 1, "{}", out["findings"]);
+    assert_eq!((&below[0]["severity"], &below[0]["value"]), (&json!("warning"), &json!("12.0 mm up the pull, 2.2 under the parting")));
+    assert!((below[0]["at"][2].as_f64().unwrap() - 12.0).abs() < 1e-9);
+}
+
+#[test]
 fn a_check_refuses_without_a_part_or_its_pieces() {
     assert_eq!(refused("mold-check", json!({})), "part");
     assert_eq!(refused("mold-check", on_part(json!({"with_pieces": true}))), "pieces");
