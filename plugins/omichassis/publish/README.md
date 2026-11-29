@@ -424,7 +424,8 @@ Picking a knuckle or a tie rod the steering made opens the steering's form.
 - **Joints.** The joints hold the parts still, so they go first and are made again, with their
   couplings: the shock's coils follow its end again, the rack its pinion, and the steering's loop
   closes from the servo saver through the drag link and the tie rods to the knuckles. Each joint
-  you turned or slid is turned or slid as far again.
+  you turned or slid is turned or slid as far again; the steering is turned at its servo saver (or
+  its pinion) as far as it was, and the rest of its loop follows.
 - **Where you put it.** The parts stay where you moved them, and each is laid on its print face
   again.
 - **Your names stay.** Names follow the new inputs ("Lower arm 80"), except names you gave.
