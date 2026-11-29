@@ -1287,6 +1287,7 @@ mod tests {
         // A copy's place is its source's, shifted; one made with again and placed is moved at the end.
         assert_eq!(run.parts()[copies[2]].place, first.then(&Place::shift([33.0, 0.0, 0.0])));
         let other = run.again(link, Place::shift([0.0, 0.0, 9.0])).unwrap();
+        assert_eq!(other, 4);
         run.finish(&mut json!({})).unwrap();
         // The first link moved once, before its copies; each copy one call, never moved after.
         let names = h.names();
