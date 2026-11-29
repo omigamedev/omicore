@@ -60,6 +60,8 @@ cases = [
     ("arm-screw-swept", "arm", "An M3 screw as the pin, turned 8 degrees and tilted 4", {"pin": "screw", "yaw": 8, "pitch": 4}, None, faces("Lower arm 70", "Arm mount 30"), None),
     ("arm-steep-pin", "arm", "A pin turned 15 degrees and tilted 15 in a 40 mm mount, held as high as the arm swinging 30 degrees each way comes below it",
      {"yaw": -15, "pitch": 15, "spacing": 40}),
+    ("arm-thick", "arm", "A 7.6 mm plate, the thickest whose ball cup, rising with it, lets the knuckle's stud swing 10 degrees", {"thickness": 7.6}),
+    ("arm-thick-refused", "arm", "A 12 mm plate is refused: its ball cup's top would stand past the knuckle's ball stud's flange", {"thickness": 12}, None, None, "invalid_input"),
     ("arm-refused", "arm", "An arm too short for its two ends is refused", {"length": 12}, None, None, "invalid_input"),
     ("knuckle", "knuckle", "Defaults: a left front knuckle on two ball studs, 10 degrees of caster, a printed stub for a 12 mm hex hub", {}, None, faces("Knuckle left", "Stub axle 5 x 20.2", "Ball stud 6"), None, True),
     ("knuckle-kingpin", "knuckle", "A knuckle on a printed kingpin in its C-hub", {"pivot": "kingpin"}, None, faces("Knuckle left", "C-hub left", "Kingpin 3 x 34.8", "Stub axle 5 x 21", "Ball stud 6"), None),

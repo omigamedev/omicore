@@ -402,7 +402,24 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     } else {
         let ball = ball_of(p, ctx)?;
         let fit = super::balljoint::seat_fit(p.choice("seat"), ctx);
-        let c = Cup::new(ball.diameter(), fit, super::balljoint::lip_of(p, ctx), Retainer::Snap { fingers: 4 }, 1.2, pr.hole_comp).with_height(thickness);
+        let own = Cup::new(ball.diameter(), fit, super::balljoint::lip_of(p, ctx), Retainer::Snap { fingers: 4 }, 1.2, pr.hole_comp);
+        // The plate stands round the cup at the arm's end, so the cup's top rises with it: the
+        // knuckle's ball stud must still swing in it, its flange clear of the cup's top.
+        let c = own.with_height(thickness);
+        let swing = |cup: &Cup| super::balljoint::swing(cup, &ball, ctx);
+        if c.height > own.height + 1e-9 && swing(&c) < 10.0 && swing(&own) >= 10.0 {
+            let (mut lo, mut hi) = (own.height, thickness);
+            for _ in 0..40 {
+                let mid = (lo + hi) / 2.0;
+                if swing(&own.with_height(mid)) >= 10.0 {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            let most = (lo / pr.layer + 1e-9).floor() * pr.layer;
+            return Err(Failure::Input("thickness", format!("is {} mm: the plate rises round the ball cup at its end, and its top leaves the knuckle's ball stud {:.1}° to swing, where a ball joint needs 10°: at most {} mm, or a larger ball", mm(thickness), swing(&c), mm(most))));
+        }
         check_cup(&c, &ball, ctx)?;
         reach_out = c.outer();
         cup = Some((c, ball));

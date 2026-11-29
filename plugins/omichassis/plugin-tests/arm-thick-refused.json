@@ -1,0 +1,10 @@
+{
+  "entry": "arm",
+  "description": "A 12 mm plate is refused: its ball cup's top would stand past the knuckle's ball stud's flange",
+  "params": {
+    "thickness": 12
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

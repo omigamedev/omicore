@@ -397,6 +397,22 @@ fn arms_refuse_what_cannot_be_printed() {
     assert_eq!(refused("arm", json!({"shocks": 6, "length": 40})), "shocks");
 }
 
+#[test]
+fn a_thick_arm_s_cup_is_no_deeper_than_its_ball_stud_lets_it_swing() {
+    // The plate stands round the cup, so a thick one raises the cup's top past the knuckle's ball
+    // stud's flange: refused, under the thickness.
+    assert_eq!(refused("arm", json!({"thickness": 12})), "thickness");
+    let mut h = Fake::default();
+    let Err(Failure::Input(_, why)) = build(&mut h, "arm", json!({"thickness": 12})) else { panic!() };
+    let most: f64 = why.split("at most ").nth(1).unwrap().split(" mm").next().unwrap().parse().unwrap();
+    // As thick as it says it may be, the cup lets the stud swing 10° and more, less than a thin
+    // plate's, and the reply says so; a layer more is refused.
+    let (_, out) = built("arm", json!({"thickness": most}));
+    let (raised, thin) = (num(&out["cup"]["misalignment_deg"]), num(&built("arm", json!({})).1["cup"]["misalignment_deg"]));
+    assert!(raised >= 10.0 && raised < thin && most > 6.0 && most < 12.0, "{most}: {raised} {thin}");
+    assert_eq!(refused("arm", json!({"thickness": most + 0.2})), "thickness");
+}
+
 /// The z range a feature's sketch on a plane across its part was extruded through: from the
 /// plane, as far as the feature's distance.
 fn extruded(h: &Fake, feature_name: &str) -> (f64, f64) {

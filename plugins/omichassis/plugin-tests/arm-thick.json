@@ -1,0 +1,25 @@
+{
+  "entry": "arm",
+  "description": "A 7.6 mm plate, the thickest whose ball cup, rising with it, lets the knuckle's stud swing 10 degrees",
+  "params": {
+    "thickness": 7.6
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Lower arm 70",
+          "Arm mount 30",
+          "Hinge pin 3 x 41.6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 14340.28
+      }
+    },
+    "tolerance": 0.001
+  }
+}
