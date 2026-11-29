@@ -64,7 +64,7 @@ STAGE="target/omi/$PLUGIN/package"
 # during a render must not pull them away.
 rm -rf "$STAGE"
 rm -f "target/omi/$PLUGIN"/*.zip
-mkdir -p "$STAGE/icons"
+mkdir -p "$STAGE"
 
 # The manifest is written from the entries' declarations (omicore's schema, the plugin's entries).
 # Each plugin names its example after itself: examples of one name in two crates of the workspace
@@ -84,30 +84,37 @@ wasm-tools validate "$STAGE/$ID.wasm"
 
 cp LICENSE "$STAGE/"
 "$PY" tools/third_party_licenses.py "$PLUGIN" "$STAGE/plugin.json" > "$STAGE/THIRD-PARTY-LICENSES.txt"
-cp "plugins/$PLUGIN"/icons/*.svg "$STAGE/icons/"
-# The pictures the forms show beside a choice's options (x-solidcraft-image), exactly those the
-# manifest names: the plugin's own, or those of omicore's shared fields.
+# The icons and pictures the manifest names, exactly those: each entry's and option's icon
+# (x-solidcraft-icon), each ribbon group's (icon), and the pictures the forms show beside a
+# choice's options (x-solidcraft-image, x-solidcraft-swatch). Each is the plugin's own, or one of
+# omicore's that the plugins share (its fields' pictures); one in neither fails the build, where
+# SolidCraft would only draw its generic icon instead.
 "$PY" - "$STAGE" "plugins/$PLUGIN" crates/omicore <<'PY'
 import json, shutil, sys
 from pathlib import Path
 stage, plugin, core = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
-named = set()
+manifest = json.loads((stage / "plugin.json").read_text(encoding="utf-8"))
+named = {g["icon"] for g in manifest.get("runtime", {}).get("ribbon_groups", []) if isinstance(g.get("icon"), str)}
 def walk(v):
     if isinstance(v, dict):
         for k, x in v.items():
-            if k in ("x-solidcraft-image", "x-solidcraft-swatch") and isinstance(x, str):
+            if k in ("x-solidcraft-icon", "x-solidcraft-image", "x-solidcraft-swatch") and isinstance(x, str):
                 named.add(x)
             walk(x)
     elif isinstance(v, list):
         for x in v:
             walk(x)
-walk(json.loads((stage / "plugin.json").read_text(encoding="utf-8")))
+walk(manifest)
+missing = []
 for path in sorted(named):
     source = next((root / path for root in (plugin, core) if (root / path).is_file()), None)
     if source is None:
-        sys.exit(f"{path} is named by the forms but is in neither {plugin} nor {core}")
+        missing.append(path)
+        continue
     (stage / path).parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, stage / path)
+if missing:
+    sys.exit(f"the manifest names {', '.join(missing)}, in neither {plugin} nor {core}")
 PY
 
 BUILT="target/omi/$PLUGIN/$ZIP"
@@ -120,7 +127,13 @@ with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
         z.write(f, f"{top}/{f.relative_to(stage).as_posix()}")
 PY
 if [ ! "$OUT/$ZIP" -ef "$BUILT" ]; then
-    rm -f "$OUT/$ID"-*.zip
+    # The plugin's older zips: <id>-<version>.zip, not those of a plugin whose id starts with this
+    # one's (building omilaser leaves omilaser-export-0.51.0.zip).
+    for old in "$OUT/$ID"-*.zip; do
+        if [[ "$(basename "$old")" =~ ^"$ID"-[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]*)?\.zip$ ]]; then
+            rm -f "$old"
+        fi
+    done
     cp "$BUILT" "$OUT/$ZIP"
 fi
 echo "built $OUT/$ZIP"
@@ -128,7 +141,9 @@ echo "built $OUT/$ZIP"
 if [ -n "$CLI" ]; then
     "$CLI" plugin check "$OUT/$ZIP"
     if [ "$MODE" = --test ]; then
-        cp -r "plugins/$PLUGIN/plugin-tests" "$STAGE/tests"
+        # The cases and the designs they start from, without the .bak SolidCraft leaves beside a
+        # design it saves over.
+        "$PY" -c "import shutil, sys; shutil.copytree(*sys.argv[1:], ignore=shutil.ignore_patterns('*.bak'))" "plugins/$PLUGIN/plugin-tests" "$STAGE/tests"
         "$CLI" plugin test "$STAGE" --require-cases
     fi
 else

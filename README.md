@@ -82,8 +82,9 @@ build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 
 `./build.sh --plugin <id>` writes the plugin's `plugin.json` (`cargo run -p <id> --example
 <id>-manifest`), runs the tests of omicore and the plugin, builds the component, and zips the
-package: the manifest, the component, the licence, `THIRD-PARTY-LICENSES.txt`, the plugin's
-`icons/*.svg` and its `pictures/`, when it has any. Everything but the zip goes under
+package: the manifest, the component, the licence, `THIRD-PARTY-LICENSES.txt`, and the icons and
+pictures the manifest names, from the plugin's `icons/` and `pictures/` or omicore's (one in
+neither fails the build). Everything but the zip goes under
 `target/omi/<id>/`, with a copy of the zip: the package `tools/plugin_tests.py` and
 `tools/shots.py` install, whatever `--out` was, and only when its version is the crate's. When it
 finds `solidcraft-cli` (on the `PATH`, or named by `SOLIDCRAFT_CLI`;
