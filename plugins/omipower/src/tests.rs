@@ -377,9 +377,14 @@ fn parts_follow_the_designs_printer() {
     // A shallow overhang limit refuses lips that wrap further.
     let mut h = design(&[("print_overhang", json!(40))]);
     assert!(matches!(build(&mut h, "battery", json!({"lips": 42})), Err(Failure::Input("lips", _))));
-    // A longer bridge lets a bracket's slots be longer.
-    let mut h = design(&[("print_bridge", json!(10))]);
-    assert!(build(&mut h, "motor-mount", json!({"style": "bracket", "slot": 6})).is_ok());
+    // A bracket's slots rise up its face, so no bridge limits how long they are; the longest bridge
+    // sets how low its teardrops' tops are cut flat: a shorter one leaves the RS-540's vented
+    // relief, 18.4 across, 2 mm taller.
+    let face_top = |bridge: f64| {
+        let mut h = design(&[("print_bridge", json!(bridge))]);
+        build(&mut h, "motor-mount", json!({"style": "bracket", "slot": 8})).unwrap()["size_mm"][2].as_f64().unwrap()
+    };
+    assert!((face_top(1.0) - face_top(5.0) - 2.0).abs() < 1e-6, "{} {}", face_top(1.0), face_top(5.0));
     // A thick nozzle needs thicker walls.
     let mut h = design(&[("print_nozzle", json!(1.0)), ("print_layer", json!(0.5))]);
     assert!(matches!(build(&mut h, "battery", json!({"wall": 1.6})), Err(Failure::Input("wall", _))));
@@ -455,11 +460,13 @@ fn wall_between(a: &[omicore::outline::P], b: &[omicore::outline::P]) -> Option<
     Some(shapes::gap(&[omicore::outline::polygon(a)], &[omicore::outline::polygon(b)]))
 }
 
-/// Every face a motor bolts to keeps a wall of one printed line at least round each screw's slot:
-/// between it and the boss relief, the other screws' slots and the grid's holes, so each slot stays
-/// closed and narrower than its screw's head, which bears all round it. A slot too long for that is
-/// refused, naming the longest that keeps it, which builds. The 2845's screws on the slot's line ran
-/// into its relief at the default 4 mm, and the 22xx's, the 28xx's, the 4274's and the 37D's.
+/// Every face a motor bolts to, a plate's or a bracket's, keeps a wall of one printed line at least
+/// round each screw's slot: between it and the boss relief, the other screws' slots and the grid's
+/// holes, so each slot stays closed and narrower than its screw's head, which bears all round it. A
+/// slot too long for that is refused, naming the longest that keeps it, which builds. On a plate
+/// the 2845's screws on the slot's line ran into its relief at the default 4 mm, and the 22xx's,
+/// the 28xx's, the 4274's and the 37D's. On a bracket, whose slots ran along its pair of screws,
+/// every face did: the RS-540's left its M3 heads a 7 mm opening.
 #[test]
 fn every_face_keeps_a_seat_round_its_screws() {
     let web = omicore::settings::Printer::default().min_feature() - 0.02;
@@ -481,7 +488,7 @@ fn every_face_keeps_a_seat_round_its_screws() {
         Ok(())
     };
     for m in motors::MOTORS.iter().filter(|m| m.bolts()).map(|m| m.key).chain(["custom"]) {
-        for (style, what) in [("plate", "plate")] {
+        for (style, what) in [("plate", "plate"), ("bracket", "face")] {
             for slot in [0.0, 1.0, 4.0, 8.0] {
                 let params = json!({"motor": m, "style": style, "slot": slot, "reference": false});
                 match seated(&params, what) {
@@ -512,12 +519,22 @@ fn every_face_keeps_a_seat_round_its_screws() {
 #[test]
 fn brackets_lay_their_holes_flat_and_clamps_wrap_the_body() {
     let (h, out) = built("motor-mount", json!({"style": "bracket", "slot": 3}));
-    // The face plate stands across X: its holes and relief are pointed teardrops slotted along Y.
+    // The face plate stands across X: its holes and relief are teardrops slotted up the face, each
+    // a half circle, straight sides and a teardrop's top (three arcs). The RS-540's pair of screws
+    // lies along Y, beside its relief, so the slots rise across it.
     let face = sketch(&h, "face");
     assert_eq!(face["plane"]["plane"]["x_dir"], json!([0.0, 1.0, 0.0]));
-    assert_eq!(curves(face, "arc"), 2 * 3);
+    assert_eq!(curves(face, "arc"), 3 * 3);
     assert!(features(&h).iter().any(|f| f.ends_with("gusset +Y")));
     assert_eq!(out["axis_height_mm"], json!(4.0 + 1.0 + 17.9));
+    assert!(out["mesh_direction"].as_str().unwrap().starts_with("+Z"));
+    let rs540 = h.sketch("Motor bracket 540 face profile").unwrap();
+    let arcs: Vec<(omicore::outline::P, f64)> = rs540.iter().filter_map(|p| if let omicore::outline::Piece::Arc { c, a, .. } = p { Some((*c, (a[0] - c[0]).hypot(a[1] - c[1]))) } else { None }).collect();
+    for y in [-12.5, 12.5] {
+        // Each screw's hole: its lower and upper centres 3 apart, straight up, on the axis.
+        let at: Vec<f64> = arcs.iter().filter(|(c, r)| (c[0] - y).abs() < 1e-4 && (r - 1.8).abs() < 1e-4).map(|(c, _)| c[1]).collect();
+        assert!(at.len() == 3 && at.iter().any(|&v| (v - 22.9).abs() < 1e-4) && at.iter().any(|&v| (v - 25.9).abs() < 1e-4), "{y}: {at:?}");
+    }
     // The motor turned to lie along X, its face at the plate.
     let moved: Vec<f64> = h.args("occurrence.move")[0]["to_matrix"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
     assert_eq!((moved[2], moved[6], moved[10]), (1.0, 0.0, 0.0), "its axis along X");
@@ -608,7 +625,9 @@ fn inputs_are_refused_before_anything_is_built() {
         ("motor-mount", json!({"motor": "130"}), "style"),
         ("motor-mount", json!({"motor": "tt", "style": "bracket"}), "style"),
         ("motor-mount", json!({"motor": "2212", "style": "clamp"}), "style"),
-        ("motor-mount", json!({"style": "bracket", "slot": 6}), "slot"),
+        // A 4274's cross on a bracket: the relief's top, cut flat within the bridge, sits closer to
+        // the screw above it than a plate's round relief does.
+        ("motor-mount", json!({"motor": "4274", "style": "bracket", "slot": 2}), "slot"),
         ("motor-mount", json!({"style": "clamp", "lips": 50}), "lips"),
         ("motor-mount", json!({"motor": "custom", "hole_spacing": 10, "boss": 12}), "boss"),
         ("servo-mount", json!({"horn": "printed", "arm": 4}), "arm"),

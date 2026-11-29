@@ -136,7 +136,8 @@ The motors, from their makers' drawings:
 
 **Mounts**: a **face plate** (the motor's face against its underside, its shaft up through it,
 grid holes round it), an **L-bracket** (a base with grid holes, a standing face plate and two 45°
-gussets, the motor lying along X over the base), or a **clamp** (a cradle whose walls snap over the
+gussets, the motor lying along X over the base and sliding up the face towards its gear), or a
+**clamp** (a cradle whose walls snap over the
 body, with slots for a cable tie) for cans whose faces have no holes, N20s and TTs. A TT's clamp is
 a cradle of two walls with its screws' holes. Outrunners bolt by their back to a plate or a
 bracket. **Keep the vents clear** widens the boss relief to the screws on vented cans.
@@ -156,8 +157,10 @@ slot covers at module 0.6, 32P, 48P and module 1. Each screw's slot keeps a wall
 line at least between it, the boss relief and the other screws' slots, so the screw's head keeps
 its seat; a longer slot is refused, naming the longest the face takes. A pair of screws lies across
 the slot and takes any length, but holes on the slot's line close in on the relief as it grows: a
-2845 takes 0.3 mm, a 22xx 1.3, a 28xx 1.8, a 4274 or a 37D 2. A bracket's slots lie flat, so they are pointed
-teardrops no longer than the printer's longest bridge.
+2845 takes 0.3 mm, a 22xx 1.3, a 28xx 1.8, a 4274 or a 37D 2. A bracket's slots rise up its
+standing face, across the pair of screws as a plate's run across it, so the motor slides up towards
+a gear above it; its holes lie flat, so they are teardrops, their tops cut flat as low as the
+printer's longest bridge allows (a 4274 takes 1.2 mm there).
 
 Print motor mounts in PETG, ASA or PC: motors run up to 77 °C, above PLA's softening point, and the
 reply warns when the printer's material is PLA.
@@ -223,8 +226,9 @@ flat) without supports:
   the bed;
 - lips and lid grooves overhang no more than the printer's limit (45° grooves; lips at the angle
   you give);
-- holes whose axis lies flat (wire exits, a bracket's face, a TT cradle's screws, a servo bracket's
-  leg) are pointed teardrops; slots lying flat bridge no more than the printer's longest bridge;
+- holes whose axis lies flat (wire exits, a TT cradle's screws, a servo bracket's leg) are pointed
+  teardrops, and a motor bracket's face holes teardrops cut flat within the printer's longest
+  bridge, slotted upright;
 - a horn prints arm down, its spline opening upward;
 - edges on the bed are chamfered against elephant's foot (twice the printer's elephant foot,
   0.3 to 0.6 mm; 0.4 mm on the P2S), and the print face is marked well inside the flat face, clear
