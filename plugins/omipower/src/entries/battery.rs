@@ -246,7 +246,9 @@ struct Holder {
     flex: Option<Flex>,
     exit: Exit,
     cover: Cover,
+    /// The straps' width, and how many go round the holder.
     strap: f64,
+    straps: u32,
     grid: Option<(Grid, f64)>,
     grid_name: &'static str,
     /// The body's outside, and the base plate under it (when it has flanges).
@@ -406,6 +408,7 @@ impl Holder {
         let grid_name = if p.choice("grid") == "toy" { "toy" } else { "omi" };
         let grid = Grid::of(p.choice("grid"), s.scale).map(|g| (g, g.drawn(printer.hole_comp)));
         let strap = p.num("strap_width");
+        let straps = if cover == Cover::Strap { strap_count(outside[0], strap)? } else { 0 };
         let mut holder = Holder {
             cell,
             series,
@@ -430,12 +433,13 @@ impl Holder {
             exit,
             cover,
             strap,
+            straps,
             grid,
             grid_name,
             outside,
             base: None,
         };
-        holder.base = base_plate(holder.outside, holder.grid, cover == Cover::Strap, strap);
+        holder.base = base_plate(holder.outside, holder.grid, straps, strap);
         Ok(holder)
     }
 
@@ -699,7 +703,7 @@ impl Holder {
         }
         hardware.push("2 × wire to the pack's + and − contacts".into());
         if self.cover == Cover::Strap {
-            hardware.push(format!("1 × hook-and-loop strap {} mm wide round the holder and its cells", mm(self.strap)));
+            hardware.push(format!("{} × hook-and-loop strap {} mm wide round the holder and its cells", self.straps, mm(self.strap)));
         }
         let tr = &self.travel;
         let mut out = json!({
@@ -820,10 +824,21 @@ fn base_thickness(top: f64) -> f64 {
     3.0_f64.min(top)
 }
 
+/// How many straps go round a body `length` long, `width` wide each: two along one longer than
+/// 90 mm, one along a shorter one, and no more than fit with 4 mm beside each, as a tray's do, so
+/// their slots stay within the body's length and apart. Refused when not one fits.
+fn strap_count(length: f64, width: f64) -> Result<u32, Failure> {
+    let fit = (length / (width + 4.0)).floor() as u32;
+    if fit == 0 {
+        return Err(Failure::Input("strap_width", format!("is {} mm: no strap that wide fits along the holder, {} mm long, with 4 mm beside it", mm(width), mm(round(length)))));
+    }
+    Ok(if length > 90.0 { 2 } else { 1 }.min(fit))
+}
+
 /// The base plate under a body `outside` long and wide: flanges at its ends with the grid's holes,
-/// and at its sides with slots for a strap. None when it has neither.
-fn base_plate(outside: [f64; 2], grid: Option<(Grid, f64)>, strap: bool, strap_width: f64) -> Option<Base> {
-    if grid.is_none() && !strap {
+/// and at its sides with slots for `straps` straps ([`strap_count`]). None when it has neither.
+fn base_plate(outside: [f64; 2], grid: Option<(Grid, f64)>, straps: u32, strap_width: f64) -> Option<Base> {
+    if grid.is_none() && straps == 0 {
         return None;
     }
     let mut base = Base { half: [outside[0] / 2.0, outside[1] / 2.0], corner: 3.0, ..Base::default() };
@@ -833,9 +848,8 @@ fn base_plate(outside: [f64; 2], grid: Option<(Grid, f64)>, strap: bool, strap_w
         base.hole = hole;
         base.half[0] = reach;
     }
-    if strap {
-        let count = if outside[0] > 90.0 { 2 } else { 1 };
-        let (slots, reach) = strap_slots(&strap_places(outside[0], count), outside[1] / 2.0, strap_width);
+    if straps > 0 {
+        let (slots, reach) = strap_slots(&strap_places(outside[0], straps), outside[1] / 2.0, strap_width);
         base.slots = slots;
         base.half[1] = reach;
     }
@@ -868,7 +882,9 @@ fn nine_volt(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Resul
         _ => (floor + 0.65 * pd, None),
     };
     let grid = Grid::of(p.choice("grid"), s.scale).map(|g| (g, g.drawn(printer.hole_comp)));
-    let base = base_plate(outside, grid, cover == Cover::Strap, p.num("strap_width"));
+    let strap = p.num("strap_width");
+    let straps = if cover == Cover::Strap { strap_count(outside[0], strap)? } else { 0 };
+    let base = base_plate(outside, grid, straps, strap);
     let what = format!("{rows}x9V");
     let stem = format!("Battery holder {what}");
     let lid_stem = format!("Battery lid {what}");
@@ -980,7 +996,7 @@ fn coin(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Result<Val
     let ys: Vec<f64> = (0..rows).map(|i| (i as f64 - (rows as f64 - 1.0) / 2.0) * pitch).collect();
     let outside = [2.0 * r + 2.0 * wall, rows as f64 * pitch + wall];
     let grid = Grid::of(p.choice("grid"), s.scale).map(|g| (g, g.drawn(printer.hole_comp)));
-    let base = base_plate(outside, grid, false, 0.0);
+    let base = base_plate(outside, grid, 0, 0.0);
     let what = if parallel > 1 { format!("{series}S{parallel}P CR2032") } else { format!("{series}xCR2032") };
     let stem = format!("Battery holder {what}");
     let [ox, oy] = outside;

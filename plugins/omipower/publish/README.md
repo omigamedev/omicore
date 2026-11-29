@@ -106,7 +106,9 @@ above that, weld the cells into a pack with a BMS.
 - **Snap lips**: the walls wrap over the cells by the angle you give (20° by default), so the cells
   snap in. The angle is the lips' overhang, so it is checked against the printer's limit.
 - **Cover**: none, a **printed slide lid** that slides along X into 45° grooves near the top of the
-  side walls (from the + end), or **strap slots** in flanges either side for a hook-and-loop strap.
+  side walls (from the + end), or **strap slots** in flanges either side for a hook-and-loop strap:
+  two along a holder over 90 mm long, one along a shorter one, as many as fit with 4 mm beside
+  each.
 - **Wires** leave through the end walls, the side walls, or down through the floor under the end
   contacts (for their solder tabs). Through a side wall, a printed spring's wire leaves just in
   front of its pusher, clear of the spring.

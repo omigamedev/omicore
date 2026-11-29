@@ -415,6 +415,28 @@ fn a_slide_lid_is_a_part_of_its_own_that_slides() {
     let (h, out) = built("battery", json!({"cover": "strap", "strap_width": 25}));
     assert_eq!(out["base"]["strap_slots"], json!(2));
     assert!(curves(sketch(&h, "base"), "line") >= 4 + 2 * 4);
+    // As many as fit along the holder with 4 mm beside each, as a tray's: their slots stay within
+    // its length and apart. A 50 mm strap went round a 44 mm long holder in a 51 mm slot, and two
+    // round one 94 long in slots that overlapped.
+    let long = json!({"cell": "custom", "cell_length": 85, "cell_length_min": 84, "series": 1, "contact": "spring", "cover": "strap", "grid": "none"});
+    for (width, straps) in [(20.0, 2), (40.0, 2), (50.0, 1)] {
+        let mut params = long.clone();
+        params["strap_width"] = json!(width);
+        let (h, out) = built("battery", params.clone());
+        let length = out["size_mm"][0].as_f64().unwrap();
+        assert!(length > 90.0, "{length}");
+        assert_eq!(out["base"]["strap_slots"], json!(2 * straps), "{params}");
+        assert!(out["hardware"].as_array().unwrap().iter().any(|h| h.as_str().unwrap().starts_with(&format!("{straps} × hook-and-loop strap"))), "{params}");
+        let mut slots: Vec<(f64, f64)> = drawn_loops(&h, &format!("{} base profile", out["body"].as_str().unwrap()))
+            .iter()
+            .filter(|l| l.iter().all(|p| p[1] > 0.0))
+            .map(|l| l.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p[0]), hi.max(p[0]))))
+            .collect();
+        slots.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(slots.len(), straps as usize, "{params}: {slots:?}");
+        assert!(slots[0].0 >= -length / 2.0 && slots[slots.len() - 1].1 <= length / 2.0, "{params}: {slots:?} along {length}");
+        assert!(slots.windows(2).all(|w| w[0].1 < w[1].0), "{params}: {slots:?}");
+    }
 }
 
 /// A design whose parameters are `params`, `(name, value)`: a text for a string, a number else.
@@ -707,6 +729,8 @@ fn inputs_are_refused_before_anything_is_built() {
         ("battery", json!({"cell": "custom", "cell_length": 40, "cell_length_min": 41}), "cell_length_min"),
         ("battery", json!({"wall": 0.8}), "wall"),
         ("battery", json!({"cover": "lid", "wall": 1.2}), "cover"),
+        // A 50 mm strap round a single 16340's holder, 44 mm long.
+        ("battery", json!({"cell": "16340", "series": 1, "contact": "spring", "cover": "strap", "strap_width": 50}), "strap_width"),
         ("battery", json!({"series": 9}), "series"),
         ("battery", json!({"cell": "cr2032", "leaf_free": 1, "leaf_travel": 1.5}), "leaf_travel"),
         // The screws stay within the motor's drawing.
