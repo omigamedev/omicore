@@ -368,17 +368,23 @@ impl<'h> Run<'h> {
 
     /// Runs a feature command in the part being built. A feature that makes a body (`operation:
     /// new` with a `body_name`) names the part's body: the name SolidCraft's reply gives, else the
-    /// one asked for.
+    /// one asked for. Any other feature leaves the part's body as it was, whatever its reply lists
+    /// as made: a cut that splits the body, or a join whose pieces touch only along an edge, makes
+    /// a piece a body of its own, which is not the part's. Returns the part's body.
     pub fn feature(&mut self, command: &str, args: Value) -> Result<String, Failure> {
-        let wanted = args.get("body_name").and_then(Value::as_str).map(str::to_owned);
+        let new = args.get("operation").and_then(Value::as_str) == Some("new");
+        let wanted = args.get("body_name").and_then(Value::as_str).filter(|_| new).map(str::to_owned);
         let reply = self.host.run(command, args)?;
-        let made = reply.get("created_bodies").and_then(Value::as_array).and_then(|b| b.first()).and_then(Value::as_str).map(str::to_owned);
-        let body = made.or(wanted);
-        if let (Some(i), Some(body)) = (self.open, &body) {
-            self.parts[i].body = body.clone();
+        if let Some(wanted) = wanted {
+            let made = reply.get("created_bodies").and_then(Value::as_array).and_then(|b| b.first()).and_then(Value::as_str).map_or(wanted, str::to_owned);
+            if let Some(i) = self.open {
+                self.parts[i].body = made.clone();
+            }
+            self.check_cancel()?;
+            return Ok(made);
         }
         self.check_cancel()?;
-        Ok(body.unwrap_or_else(|| self.open.map(|i| self.parts[i].body.clone()).unwrap_or_default()))
+        Ok(self.body())
     }
 
     /// Runs a feature command that makes a body beside the part's own, which stays the part's
@@ -1213,6 +1219,49 @@ mod tests {
         // A chamfer's face, a piece of one or a copy of one; not a face beside one.
         assert!(is_blend("F2:blend(F1:-y|F1:-z)") && is_blend("F12:blend(F3:side:l1|F3:start)#2") && is_blend("F2:blend(F1:-y|F1:-z)@F5.1"));
         assert!(!is_blend("F1:-z") && !is_blend("F1:-z#[F2:blend(F1:-y|F1:-z),F1:-x]") && !is_blend("F3:start") && !is_blend("print face"));
+    }
+
+    /// SolidCraft as it answers a cut that splits the body in two: its far piece is a body of its
+    /// own, which the reply lists as made.
+    struct Splits(Fake);
+
+    impl Host for Splits {
+        fn run(&mut self, command: &str, args: Value) -> Result<Value, Failure> {
+            let cut = args["operation"] == json!("cut");
+            let mut reply = self.0.run(command, args)?;
+            if cut {
+                reply["created_bodies"] = json!(["Plate (1)"]);
+            }
+            Ok(reply)
+        }
+        fn progress(&mut self, _: f32, _: &str) {}
+        fn cancelled(&mut self) -> bool {
+            false
+        }
+        fn open_form(&mut self, _: &str, _: &Value) -> Result<(), Failure> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn only_a_feature_that_makes_the_body_names_it() {
+        let mut h = Splits(Fake::default());
+        // A body of the user's takes the name the part asks for: SolidCraft names the part's
+        // body otherwise, and the part takes the name it gave.
+        h.0.add_block("Lid", 0, [0.0; 3], [1.0; 3]);
+        let mut run = Run::start(&mut h, &["Plate".to_string(), "Lid".to_string()], "XY").unwrap();
+        run.part("Plate").unwrap();
+        assert_eq!(run.feature("solid.extrude", json!({"operation": "new", "name": "Plate", "body_name": "Plate"})).unwrap(), "Plate");
+        // A slot cut through it parts off a piece: the part's body is the plate still, and the
+        // print face goes on it.
+        assert_eq!(run.feature("solid.extrude", json!({"operation": "cut", "targets": ["Plate"], "name": "Plate slot"})).unwrap(), "Plate");
+        assert_eq!(run.body(), "Plate");
+        run.print_face([1.0, 2.0, 0.0]).unwrap();
+        run.part("Lid").unwrap();
+        let lid = run.feature("solid.extrude", json!({"operation": "new", "name": "Lid (2)", "body_name": "Lid"})).unwrap();
+        assert!(lid.starts_with("Body") && run.body() == lid, "{lid}");
+        run.finish(&mut json!({})).unwrap();
+        assert_eq!(h.0.args("body.print_face")[0]["body"], json!("Plate"));
     }
 
     #[test]
