@@ -158,10 +158,12 @@ fn gridded(p: &Params, ctx: &Ctx, deck: bool) -> Result<Planned, Failure> {
             return Err(Failure::Input("holes", format!("are {} mm across, too large for the grid's {} mm pitch", round2(d), g.pitch)));
         }
     }
-    let corner = p.num("corner").min(w.min(h) / 2.0 - 0.5).max(0.0);
+    let mut corner = p.num("corner").min(w.min(h) / 2.0 - 0.5).max(0.0);
     let mut cut: Outline = plates::rounded(w, h, corner, [0.0, 0.0]);
+    let outline = cut.len();
     // What the grid holes keep clear of, and the deck's own cuts.
     let mut keep: Vec<Rect> = Vec::new();
+    let mut cutouts: Vec<Rect> = Vec::new();
     let mut extra_holes: Vec<(P, f64)> = Vec::new();
     let mut reply = json!({"size_mm": [round(w), round(h)], "grid": if hole.is_some() { g.describe(grid_name, 0.0) } else { Value::Null }});
     let inside = |r: &Rect| r.x0 >= plate.x0 + 2.0 && r.x1 <= plate.x1 - 2.0 && r.y0 >= plate.y0 + 2.0 && r.y1 <= plate.y1 - 2.0;
@@ -175,6 +177,7 @@ fn gridded(p: &Params, ctx: &Ctx, deck: bool) -> Result<Planned, Failure> {
             }
             cut.extend(plates::rounded(cut_out.case.width(), cut_out.case.height(), 0.5, cut_out.case.centre()));
             keep.push(cut_out.case.grown(1.0, 1.0));
+            cutouts.push(cut_out.case);
             extra_holes.extend(cut_out.holes.iter().copied());
             hardware.push(format!("{} × {} × 10 screws and nuts for the servo's ears", cut_out.holes.len(), screw.name()));
             reply["servo"] = json!({"class": s.name, "cut_out_mm": [round2(cut_out.case.width()), round2(cut_out.case.height())], "ear_holes": cut_out.holes.len(), "ear_hole_mm": bolt(screw)});
@@ -192,6 +195,7 @@ fn gridded(p: &Params, ctx: &Ctx, deck: bool) -> Result<Planned, Failure> {
                 }
                 cut.extend(plates::rounded(s.width(), s.height(), 0.5, s.centre()));
                 keep.push(s.grown(1.0, 1.0));
+                cutouts.push(s);
                 slots.push(s);
             }
         }
@@ -214,6 +218,18 @@ fn gridded(p: &Params, ctx: &Ctx, deck: bool) -> Result<Planned, Failure> {
         };
         reply["holes"] = json!({"count": holes.len(), "diameter_mm": round2(d), "for": kind});
     }
+    // The rounded corners keep a wall round the holes and the cut-outs near them: rounder ones are
+    // drawn only as round as that, to a tenth.
+    let all_holes: Vec<(P, f64)> = holes.iter().chain(&extra_holes).copied().collect();
+    let roundest = plates::roundest_corners(w, h, corner, &all_holes, &cutouts);
+    let mut warnings = Vec::new();
+    if roundest < corner - 1e-9 {
+        let r = (roundest * 10.0 + 1e-9).floor() / 10.0;
+        warnings.push(format!("the corners are rounded to {} mm, not {}: rounder, they would come within 1 mm of the holes near them, or 2 mm of a cut-out", short(r), short(p.num("corner"))));
+        cut.splice(0..outline, plates::rounded(w, h, r, [0.0, 0.0]));
+        corner = r;
+    }
+    reply["corner_mm"] = json!(round2(corner));
     for (c, d) in holes.iter().chain(&extra_holes) {
         cut.push(Piece::Circle { c: *c, r: d / 2.0 });
     }
@@ -222,7 +238,6 @@ fn gridded(p: &Params, ctx: &Ctx, deck: bool) -> Result<Planned, Failure> {
     let mut d = Drawing::cutting(cut);
     if let Some((text, size)) = label(p, &format!("{} {columns}X{rows}", if deck { "DECK" } else { "GRID" }))? {
         let between: Vec<f64> = (1..rows).map(|k| -h / 2.0 + f64::from(k) * g.pitch).chain([0.0]).collect();
-        let all_holes: Vec<(P, f64)> = holes.iter().chain(&extra_holes).copied().collect();
         match plates::label_spot(&text, size, plate, &between, &keep, &all_holes) {
             Some((at, height)) => {
                 d.score_text(&text, at, height, Align::Centre);
@@ -234,7 +249,7 @@ fn gridded(p: &Params, ctx: &Ctx, deck: bool) -> Result<Planned, Failure> {
     if !hardware.is_empty() {
         reply["hardware"] = json!(hardware);
     }
-    Ok(Planned { stem, drawing: d, place: Place::HOME, reply, warnings: Vec::new() })
+    Ok(Planned { stem, drawing: d, place: Place::HOME, reply, warnings })
 }
 
 /// A gasket or pad on a picked face.

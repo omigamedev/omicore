@@ -89,6 +89,7 @@ cases = [
     ("plate-template-window", "plate", "The body seen from above, a frame round it with its outline as the window, to trace inside", {"kind": "template", "source": pick("Shell"), "view": "top", "trace": "window", "margin": 10}, "shell.sc", faces("Shell trim template"), None),
     ("plate-refused-servo", "plate", "A servo off the deck is refused before anything is built", {"kind": "deck", "servo_x": 80}, None, None, "invalid_input"),
     ("plate-refused-no-face", "plate", "A gasket with no face picked is refused", {"kind": "gasket"}, None, None, "invalid_input"),
+    ("plate-corner-round", "plate", "A grid plate 12 x 8 asked for 20 mm corners, which would leave its corner holes outside it: rounded to 10.5, a wall of 1 mm round each corner hole", {"corner": 20}, None, {"corner_mm": 10.5, **faces("Grid plate 12 x 8")}, None),
     ("box", "box", "Defaults: a finger-jointed box 80 x 50 x 30 inside in 3 mm plywood, open, 40 M3 holes on the Omi grid in its floor, each panel laid flat and placed again in the box", {}, None, panels("floor", "front", "back", "left", "right"), None, True),
     ("box-after-deck", "box", "Defaults again, in a design whose deck is already sheet metal: the labels without a closed letter are cut from their copies", {}, "deck.sc", panels("floor", "front", "back", "left", "right"), None),
     ("box-tab-lift", "box", "Tab and slot, the floor a sheet up from the bottom, a lift-off lid with a lip under it", {"style": "tab", "lid": "lift"}, None, panels("floor", "front", "back", "left", "right", "lid", "lip"), None),

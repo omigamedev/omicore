@@ -142,7 +142,9 @@ pitch square: 12 × 8 pitches of the Omi grid is 120 × 80 mm with 96 holes. The
 printed Omi parts' (the blocks, beams, mounts and brackets), so laser plates and printed parts bolt
 together. Both grids are offered: the Omi grid, 10 mm at 1/10 and following the model's scale
 (`omi_scale`), and the 8 mm grid of building-block toys, the same at every scale. The holes take M3
-bolts by default, or M2, M4, or printed pins.
+bolts by default, or M2, M4, or printed pins. The corners are rounded as far as you ask, 3 mm by
+default, but never so far that the outline comes within 1 mm of a hole (2 of a deck's cut-out):
+20 mm on a 12 × 8 plate is rounded to 10.5, and the reply says so.
 
 **Plate › Deck** is a grid plate with a servo's cut-out and slots for a battery strap: a micro
 (SG90 class) or standard servo, 0.3 mm clear of its case all round, with clearance holes for the

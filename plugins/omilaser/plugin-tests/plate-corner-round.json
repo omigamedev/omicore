@@ -1,0 +1,42 @@
+{
+  "entry": "plate",
+  "description": "A grid plate 12 x 8 asked for 20 mm corners, which would leave its corner holes outside it: rounded to 10.5, a wall of 1 mm round each corner hole",
+  "params": {
+    "corner": 20
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "corner_mm": 10.5,
+        "print_faces": [
+          "Grid plate 12 x 8"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 26109.1
+      },
+      "bodies": [
+        {
+          "name": "Grid plate 12 x 8",
+          "volume_mm3": 26109.1,
+          "bbox": {
+            "min": [
+              -60.05,
+              -40.05,
+              0.0
+            ],
+            "max": [
+              60.05,
+              40.05,
+              3.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

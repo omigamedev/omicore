@@ -333,6 +333,44 @@ fn a_grid_plate_has_a_hole_in_every_pitch_square_grown_for_the_kerf() {
 }
 
 #[test]
+fn a_plates_corners_round_no_further_than_the_holes_at_them_keep_a_wall() {
+    // Every hole keeps 1 mm of wall, or what the plate's sides leave it when that is less, and the
+    // kerf's.
+    let walls = |h: &Fake, name: &str, w: f64, l: f64| {
+        let cut = h.sketch(&format!("{name} laser cut")).unwrap();
+        let outline: Vec<Piece> = cut.iter().filter(|p| !matches!(p, Piece::Circle { .. })).cloned().collect();
+        for p in &cut {
+            if let Piece::Circle { c, r } = p {
+                let sides = (w / 2.0 + 0.05 - c[0].abs()).min(l / 2.0 + 0.05 - c[1].abs()) - r;
+                let wall = clearance(&outline, *c) - r;
+                assert!(wall >= sides.min(1.1) - 1e-6, "{name}: a hole at {c:?} keeps {wall}, its sides {sides}");
+            }
+        }
+    };
+    // 20 mm corners would leave a 12 × 8 plate's corner holes outside it: they are rounded only as
+    // far as leaves those holes 1 mm of wall, and the reply says so.
+    let (h, out) = built("plate", json!({"corner": 20}));
+    walls(&h, "Grid plate 12 x 8", 120.0, 80.0);
+    assert_eq!(out["corner_mm"], json!(10.5), "{out}");
+    assert!(texts(&out["warnings"]).iter().any(|w| w.contains("rounded to 10.5 mm, not 20")), "{out}");
+    // A small plate's corners as round as they go, printed pins' holes on the toy grid, and M3
+    // holes 0.8 mm in from the sides at 1/24.
+    for (params, name, w, l) in [(json!({"corner": 20, "columns": 2, "rows": 2}), "Grid plate 2 x 2", 20.0, 20.0), (json!({"corner": 20, "grid": "toy", "holes": "pins", "columns": 3, "rows": 2}), "Grid plate 3 x 2", 24.0, 16.0)] {
+        let (h, _) = built("plate", params);
+        walls(&h, name, w, l);
+    }
+    let mut h = Fake::default();
+    h.set_param("omi_scale", "24", "");
+    let out = run(&mut h, "plate", json!({"columns": 4, "rows": 4})).unwrap();
+    assert_eq!(out["corner_mm"], json!(2.5), "{out}");
+    walls(&h, "Grid plate 4 x 4", 20.0, 20.0);
+    // A deck's strap slot keeps 2 mm to a rounded corner: its outer corner 3 in from the side and
+    // 12.5 from the top, 1.4 inside corners of 20, 2 inside corners of 18.1.
+    let (_, out) = built("plate", json!({"kind": "deck", "holes": "none", "strap_x": 46, "corner": 20}));
+    assert_eq!(out["corner_mm"], json!(18.0), "{out}");
+}
+
+#[test]
 fn the_kerf_follows_the_profile_and_is_never_made_up_twice() {
     let mut h = Fake::default();
     h.set_param("laser_kerf", "0.2 mm", "mm");
