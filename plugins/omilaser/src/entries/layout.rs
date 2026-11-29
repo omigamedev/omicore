@@ -3,9 +3,9 @@
 //! cut's bounding box on shelves ([`crate::nest`]), a gap apart and a margin in from the sheet's
 //! edges, on as many sheets of the size given as it takes. Each sheet is a component of its own,
 //! `Layout sheet <k>`, its outline and margin on its `laser note` sketch (never cut), holding a
-//! placement of each part laid on it: the parts' role sketches are their components' own, so
-//! OmiLaser Export finds every role in place on the sheet. Parts of different sheets (thickness)
-//! go on sheets of their own. The reply names the sheets used and the parts that didn't fit.
+//! placement of each part laid on it: the parts' role sketches are their components' own, so an
+//! exporter finds every role in place on the sheet. Parts of different sheets (thickness) go on
+//! sheets of their own. The reply names the sheets used and the parts that didn't fit.
 
 use super::{form, note, readme, round, round2, short, Ctx};
 use crate::nest::{lay_out, Sheets};
@@ -58,7 +58,8 @@ type Found = (String, String, u64, Vec<String>);
 /// name. Returns them, and the cut sketches whose component was not found.
 fn parts_in(host: &mut dyn Host) -> Result<(Vec<Found>, Vec<String>), Failure> {
     let design = host.run("document.inspect", json!({"measure": false, "timeline": "summary", "bodies": false}))?;
-    let comps = host.run("component.list", json!({"compact": true}))?;
+    // Without `bodies: true` SolidCraft gives how many bodies each component has, not their names.
+    let comps = host.run("component.list", json!({"compact": true, "bodies": true}))?;
     let components = comps.get("components").and_then(Value::as_array).cloned().unwrap_or_default();
     let mut found = Vec::new();
     let mut lost = Vec::new();
@@ -87,6 +88,15 @@ fn parts_in(host: &mut dyn Host) -> Result<(Vec<Found>, Vec<String>), Failure> {
 /// (`<body> (<component>:<k>)`).
 fn holds(bodies: &[String], picked: &str) -> bool {
     bodies.iter().any(|b| picked == b || picked.strip_prefix(b.as_str()).is_some_and(|rest| rest.starts_with(" (") && rest.ends_with(')')))
+}
+
+/// The thickness of the sheet a part is cut from: its body's volume over the area its cut encloses,
+/// to 0.05 mm; `fallback` (the profile's sheet) when its volume is unknown.
+fn thickness(volume: Option<f64>, area: f64, fallback: f64) -> f64 {
+    match volume {
+        Some(v) if area > 0.0 && v > 0.0 => (v / area / 0.05).round() * 0.05,
+        _ => fallback,
+    }
 }
 
 pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
@@ -129,10 +139,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         };
         let area = enclosed_area(&drawn, 0.01);
         let volume = held.first().and_then(|b| bodies.iter().find(|m| m.get("name").and_then(Value::as_str) == Some(b.as_str()))).and_then(|m| m.get("volume_mm3")).and_then(Value::as_f64);
-        let thickness = match volume {
-            Some(v) if area > 0.0 && v > 0.0 => (v / area / 0.05).round() * 0.05,
-            _ => ctx.profile.sheet,
-        };
+        let thickness = thickness(volume, area, ctx.profile.sheet);
         parts.push(Part { name, component, lo, hi, thickness });
     }
     // The sheets' thicknesses, in the order the parts first need them.
@@ -249,7 +256,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         &mut out,
         "notes",
         [
-            "Each sheet holds a placement of each part laid on it, so its cut, score and engrave sketches are in place: OmiLaser Export writes every layout sheet as a LightBurn project, each role on its layer".to_string(),
+            "Each sheet holds a placement of each part laid on it, its cut, score and engrave sketches in place. OmiLaser Export's placement Where the design lays them writes every part lying flat and face up where it lies: the sheets, and left of them the parts where they were made, where those lie flat too: delete those in LightBurn".to_string(),
             "The sheets' outlines and labels are notes, on LightBurn's tool layer: never cut".to_string(),
             format!("Parts are laid by their boxes, {} mm apart: move them closer by hand where their shapes allow", short(gap)),
         ],
@@ -315,6 +322,16 @@ mod tests {
         // A sheet too small for any of them: refused.
         let mut h = with_gears();
         assert!(matches!(execute(&mut h, "layout", &json!({"width": 40, "height": 40})), Err(Failure::Input("width", _))));
+    }
+
+    #[test]
+    fn a_part_is_as_thick_as_its_volume_over_its_area() {
+        // SolidCraft's volume of the default gear's first layer over its grown cut's area, 3 mm;
+        // a 6 mm plate a little off in its last digits; no volume, the profile's sheet.
+        assert!((thickness(Some(5252.792), 1750.93, 3.0) - 3.0).abs() < 1e-9);
+        assert!((thickness(Some(6.0 * 1200.0 + 0.4), 1200.0, 3.0) - 6.0).abs() < 1e-9);
+        assert!((thickness(None, 1200.0, 4.0) - 4.0).abs() < 1e-9);
+        assert!((thickness(Some(100.0), 0.0, 4.0) - 4.0).abs() < 1e-9);
     }
 
     #[test]

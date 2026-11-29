@@ -64,7 +64,7 @@ Lay the design's laser parts flat on sheets of your size, a gap apart, on as man
 take: the reply lists what didn't fit. SolidCraft's own Export Flat Pattern as DXF takes OmiLaser's
 LightBurn DXF profile, each role on a LightBurn layer of its own.
 
-![A 300 x 200 sheet holding a gear stack's layers and a grid plate](images/layout.png)
+![A 300 x 200 sheet holding a gear stack's layers, a grid plate and a box's panels](images/layout.png)
 
 Every part is a sheet body with its cut, score and engrave lines in named sketches, which
 **OmiLaser Export** writes as a LightBurn project or a laser SVG.

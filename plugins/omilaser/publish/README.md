@@ -14,7 +14,7 @@ tab, and in the Plugins menu:
 | `box` | **Boxes**: finger-jointed, tab-and-slot or T-slot with captive nuts; open, closed, or with a lift-off, sliding or living-hinge lid; mounting holes on the grid. Each panel laid flat for cutting and placed again in the assembled box |
 | `gear-plate` | **Gears from sheet**: spur gears, internal rings and racks with OmiGears' teeth, cut as a stack of layers on alignment pins: straight, stepped towards a helical or herringbone gear, or a compound gear of two |
 | `engrave-jig` | **Engraving jig**: a plate of pockets that holds printed parts at known places on the laser's bed, with registration marks, and the artwork engraved on each: serial numbers, a text or a sketch |
-| `layout` | **Lay out on a sheet**: the design's laser parts laid flat on sheets of the size you give, a gap apart, each sheet a component OmiLaser Export writes as one LightBurn project |
+| `layout` | **Lay out on a sheet**: the design's laser parts laid flat on sheets of the size you give, a gap apart, each sheet a component holding a placement of each part laid on it |
 
 ![A finger-jointed box for a battery, assembled, its five panels laid flat in front of it as they are cut](images/omilaser-landscape.png)
 
@@ -322,6 +322,10 @@ dark or warm colour.
 
 ### Registration
 
+Export with OmiLaser Export's placement **Where the design lays them**: the jig and its artwork come
+as two parts, the artwork over the jig's pockets, its lines on the score layer as the crosshairs
+are. Keep the jig alone for the first job and the artwork alone for the second.
+
 1. Cut the jig (its pockets, its marks), and leave it where it lies on the bed.
 2. Drop a part in each pocket.
 3. Engrave the artwork:
@@ -343,12 +347,18 @@ tallest first, turned a quarter where that lies them flat or makes them fit, on 
 they take; parts of another sheet thickness go on sheets of their own. The reply names the sheets
 used, the parts on each, and those that didn't fit: too big for the sheet, or past the most sheets.
 
-![A 300 × 200 sheet holding a laminated gear's layers, a deck and a box's panels](images/layout.png)
+![A 300 × 200 sheet holding a laminated gear's three layers, a grid plate and a box's five panels](images/layout.png)
 
 Each sheet is a component, `Layout sheet 1`, its outline and margin a note sketch (never cut),
 holding a placement of each part laid on it. The parts' cut, score and engrave sketches are their
-own components', so each role is in place on the sheet for OmiLaser Export to write as one
-LightBurn project. Move parts closer by hand where their shapes allow.
+own components', so each role is in place on the sheet. Move parts closer by hand where their
+shapes allow.
+
+To cut the sheets, export with OmiLaser Export's placement **Where the design lays them**: it
+writes every part lying flat and face up where it lies, the sheets' parts and outlines, and, left
+of them, the parts where they were made wherever those lie flat too (a box laid out flat, a gear's
+layers on top of each other). Delete those in LightBurn before you cut. Its other placement, **In
+rows on the sheet**, lays each part out once by itself, without Layout.
 
 ## The LightBurn DXF profile
 
