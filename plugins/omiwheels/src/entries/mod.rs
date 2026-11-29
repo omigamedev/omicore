@@ -40,8 +40,8 @@ pub fn build(host: &mut dyn Host, entry: &str, values: &Value) -> Result<Value, 
 pub struct Ctx {
     pub scale: Scale,
     pub printer: Printer,
-    /// A preview leaves out what it need not show: print faces, joints, vents and the hanging
-    /// holes' bridges.
+    /// A preview leaves out what it need not show: print faces, joints, vents, the hanging holes'
+    /// bridges and a lugged tire's turning.
     pub preview: bool,
 }
 

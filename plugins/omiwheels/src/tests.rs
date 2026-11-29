@@ -821,6 +821,11 @@ fn a_preview_leaves_out_print_faces_joints_vents_and_bridges() {
     assert!(h.args("body.print_face").is_empty() && h.joints.is_empty());
     assert!(!h.timeline.iter().any(|f| f.name.contains("bridge") || f.name.ends_with("vent")));
     assert_eq!(out["components"].as_array().unwrap().len(), 4);
+    // Nor is its lugged tire turned round, which on many lugs takes seconds; the run kept turns it.
+    assert!(!h.timeline.iter().any(|f| f.name.ends_with(" turned")));
+    let mut h = Fake::default();
+    build(&mut h, "rim", json!({"tire": true, "beadlock": "ring", "class": "crawler"})).unwrap();
+    assert!(h.timeline.iter().any(|f| f.name.ends_with(" turned")));
 }
 
 #[test]

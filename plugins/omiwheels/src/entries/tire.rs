@@ -192,8 +192,10 @@ pub(crate) fn build_parts(run: &mut Run, tp: &TirePlan, tire_stem: &str, insert_
         run.feature("solid.pattern.circular", json!({"features": [feature], "axis": axis, "count": tp.count, "name": format!("{feature} round")}))?;
     }
     // A flat top stands past the outside circle towards its ends, √(r² + x²) from the axis: the
-    // tire is turned to its outside diameter, so it is round and as large as the reply says.
-    if !tp.lugs.is_empty() {
+    // tire is turned to its outside diameter, so it is round and as large as the reply says. On
+    // many lugs that is slow (seconds for a buggy's chevrons), and a preview shows the tire as well
+    // without it, as it does the rim without its vents.
+    if !tp.lugs.is_empty() && !run.preview()? {
         let far = tp.lugs.iter().map(|l| (shape.outside + LUG_LIFT).hypot(reach(l))).fold(0.0, f64::max) + 0.5;
         let ring = [[shape.outside, -0.5], [far, -0.5], [far, shape.width + 0.5], [shape.outside, shape.width + 0.5]];
         let s = run.sketch(&Sketch::of(format!("{name} turned profile"), Plane::Axial, &[closed(&tidy(&ring))]))?;

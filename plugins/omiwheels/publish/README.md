@@ -264,8 +264,8 @@ and its tire, insert and ring are held on it by rigid joints: drive the rim's jo
 Drive Joints**) and the whole wheel turns. Clear **Joints** to place the parts only. A tire's
 printed insert, and a hub's printed pin, are held on their part the same way.
 
-**Previews** leave out what they need not show, the print faces, joints, vents and the nut recess's
-bridges, so the form's preview keeps up as you type.
+**Previews** leave out what they need not show, the print faces, joints, vents, the nut recess's
+bridges and a lugged tire's turning, so the form's preview keeps up as you type.
 
 ## Source
 
