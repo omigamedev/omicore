@@ -553,6 +553,22 @@ fn a_ring_mold_checks_its_tire_against_each_pieces_pull() {
 }
 
 #[test]
+fn a_narrow_tires_core_is_held_by_pins_that_fit_it() {
+    // A tire 5 wide: one hole through its core, Ø4 + 0.35 for the Ø4 pins, which stand 2 up from the
+    // base and 2 down from the lid, a millimetre apart.
+    let mut h = Fake::default();
+    run(&mut h, "ring-mold", json!({"source": "numbers", "diameter": 30, "width": 5, "bore": 16, "shoulder": 1, "grooves": 0})).unwrap();
+    let names = feature_names(&h);
+    assert!(!names.iter().any(|n| n.ends_with("pin hole end") || n.ends_with("top pin hole")), "{names:?}");
+    let hole = h.args("solid.extrude").into_iter().find(|e| e["name"] == json!("Cast tire 30 x 5 ring mold core pin hole")).cloned().unwrap();
+    assert_eq!(hole["through_all"], json!(true), "{hole}");
+    assert_eq!(radii(&h, "Cast tire 30 x 5 ring mold core pin holes sketch"), [2.175]);
+    for piece in ["base", "lid"] {
+        assert_eq!(depth_of(&h, &format!("Cast tire 30 x 5 ring mold {piece} pin")), 2.0, "{piece}");
+    }
+}
+
+#[test]
 fn a_ring_mold_refuses_a_tire_it_cannot_cast() {
     assert_eq!(refused("ring-mold", json!({})), "part");
     assert_eq!(refused("ring-mold", json!({"source": "numbers", "bore": 90})), "bore");

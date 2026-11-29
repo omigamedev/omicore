@@ -264,9 +264,11 @@ pub struct Plan {
     pub key_r: f64,
     pub key_h: f64,
     pub key_gap: f64,
-    /// The core's pins: radius and height; the core's holes' radius.
+    /// The core's pins: radius and height; the core's holes' radius, and whether one hole goes
+    /// through it for both pins (a core too short for a hole in each end).
     pub pin: (f64, f64),
     pub pin_hole: f64,
+    pub pin_through: bool,
     /// The gate and vents: the radius they stand at, the gate's angle, the vents' angles.
     pub ring_at: f64,
     pub gate_angle: f64,
@@ -286,6 +288,12 @@ pub struct Plan {
 
 /// The least plastic round a key or a hole, mm.
 const MEAT: f64 = 1.7;
+
+/// The core's pins: the room past a pin's end in its hole, the gap between the two pins' ends in
+/// a hole through the core, and the least a pin reaches in to centre it, mm.
+const PIN_END: f64 = 0.4;
+const PIN_GAP: f64 = 1.0;
+const PIN_LEAST: f64 = 1.5;
 
 /// Where the first sector starts, radians from u: off the seam a revolved tire has at 0 (and off
 /// the quarter turns), where a cut face lying along the seam leaves the kernel an edge it refuses.
@@ -377,10 +385,19 @@ pub fn plan(a: &Asked, m: &Mesh, frame: Frame, ctx: &Ctx, stem: &str) -> Result<
             }
         }
     }
-    // The core's pins and the holes they go in.
+    // The core's pins and the holes they go in: a hole in each end, the bottom one ended with a 90°
+    // cone as the core prints on that end, when the core is long enough for both with plastic
+    // between them; else one hole through it, each pin reaching in short of half way.
     let pin_r = core.map_or(0.0, |c| (0.15 * c).clamp(2.0, 5.0));
-    let pin_h = ((z1 - z0) / 4.0).clamp(3.0, 8.0);
     let pin_hole = pin_r + ctx.fit(Fit::Snug) / 2.0;
+    let length = z1 - z0;
+    let pin_h = (length / 4.0).clamp(3.0, 8.0);
+    let pin_through = 2.0 * (pin_h + PIN_END) + kit::end_cone_height(pin_hole) + MEAT > length;
+    let pin_h = if pin_through { pin_h.min((length - PIN_GAP) / 2.0) } else { pin_h };
+    if core.is_some() && pin_h < PIN_LEAST {
+        let field = if a.numbers.is_some() { "width" } else { "part" };
+        return Err(Failure::Input(field, format!("is {length:.1} mm wide: too narrow for the pins that centre the core, which take {:.1} mm", 2.0 * PIN_LEAST + PIN_GAP)));
+    }
     // The gate and the vents round the tire's top.
     let traps = air_traps(m, frame.w, split.1 + 0.3, 3.0, 4);
     let ring_at = match traps.first() {
@@ -452,6 +469,7 @@ pub fn plan(a: &Asked, m: &Mesh, frame: Frame, ctx: &Ctx, stem: &str) -> Result<
         key_gap,
         pin: (pin_r, pin_h),
         pin_hole,
+        pin_through,
         ring_at,
         gate_angle,
         vents,
@@ -595,9 +613,13 @@ fn build_piece(run: &mut Run, plan: &Plan, piece: &RPiece, place: &Place, tire: 
     let body = extrude(run, "", s, Some(z1 - z0), false, "new", None, None)?;
     let body_ref = body.clone();
     let target = Some(body_ref.as_str());
-    if piece.kind == Kind::Core {
+    if piece.kind == Kind::Core && plan.pin_through {
+        // One hole through it for both pins: it prints standing, nothing over it.
+        let s = sk(run, "pin holes", f.level(z0), &[circle(plan.pin_hole)])?;
+        extrude(run, "pin hole", s, None, false, "cut", target, None)?;
+    } else if piece.kind == Kind::Core {
         // Holes for the pins at both ends: the bottom one's end a 90° cone, as it prints on the bed.
-        let depth = plan.pin.1 + 0.4;
+        let depth = plan.pin.1 + PIN_END;
         let s = sk(run, "pin holes", f.level(z0), &[circle(plan.pin_hole)])?;
         extrude(run, "pin hole", s, Some(depth), false, "cut", target, None)?;
         run.feature("solid.cone", json!({"radius": round(plan.pin_hole), "height": round(kit::end_cone_height(plan.pin_hole)), "base": super::v3(f.world([0.0, 0.0, z0 + depth])), "axis": f.w.map(round), "operation": "cut", "targets": [body], "name": format!("{name} pin hole end")}))?;
@@ -915,6 +937,22 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(plan(&Asked { sectors: 3, ..rigid }, &m, Frame::Z, &ctx(), "T").is_ok());
+    }
+
+    #[test]
+    fn a_narrow_tires_core_takes_short_pins_through_one_hole() {
+        // The buggy tire's core, 35 long, has a hole 8.4 deep in each end for 8 mm pins, the bottom
+        // one ended with a cone, and plastic between them.
+        let m = revolved(&buggy().points(), 96);
+        let p = plan(&asked(0), &m, Frame::Z, &ctx(), "T").unwrap();
+        assert!(!p.pin_through && p.pin.1 == 8.0, "{:?}", p.pin);
+        assert!(2.0 * (p.pin.1 + PIN_END) + kit::end_cone_height(p.pin_hole) + MEAT <= p.z1 - p.z0);
+        // A tire 5 wide has room for no two such holes: the pins, each 3 long, would meet in its
+        // core. One hole goes through it, and each pin reaches 2 in, a millimetre short of the other.
+        let narrow = Numbers { diameter: 30.0, width: 5.0, bore: 16.0, shoulder: 1.0, grooves: 0 };
+        let p = plan(&asked(0), &revolved(&narrow.points(), 96), Frame::Z, &ctx(), "T").unwrap();
+        assert!(2.0 * p.pin.1 + 1.0 <= p.z1 - p.z0 + 1e-9, "{:?} in {}", p.pin, p.z1 - p.z0);
+        assert!(p.pin_through && (p.pin.1 - 2.0).abs() < 1e-9, "{:?}", p.pin);
     }
 
     #[test]
