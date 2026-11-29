@@ -251,39 +251,91 @@ pub fn reach(pieces: &[Piece]) -> f64 {
     pieces.iter().flat_map(|p| p.sample(0.2)).map(|p| p[0].hypot(p[1])).fold(0.0, f64::max)
 }
 
-/// How finely [`clearance`] and [`deepest`] follow arcs and circles, radians: a chord of a 100 mm
-/// circle strays 0.005 mm from it.
-const DEPTH_STEP: f64 = 0.02;
-
 /// How deep `p` lies in the region an outline bounds: its distance to the nearest edge of the
-/// region, negative outside it. The outline's loops ([`loops`]) bound the region by the even-odd
-/// rule, as a sketch's profile is: an outer boundary less its holes, and an island in a hole is
-/// the region again.
+/// region, negative outside it. The outline's loops bound the region by the even-odd rule, as a
+/// sketch's profile is: an outer boundary less its holes, and an island in a hole is the region
+/// again. Lines, arcs and circles are measured as they are; a smooth curve through points as
+/// [`Piece::sample`] draws it.
 pub fn clearance(pieces: &[Piece], p: P) -> f64 {
-    depth(&loops(pieces, DEPTH_STEP), p)
+    depth(&edges(pieces), p)
 }
 
 /// Of `candidates`, the point that lies deepest in the region `pieces` bounds ([`clearance`]),
 /// and how deep it lies; none when there are no candidates.
 pub fn deepest(pieces: &[Piece], candidates: &[P]) -> Option<(P, f64)> {
-    let polys = loops(pieces, DEPTH_STEP);
-    candidates.iter().map(|&p| (p, depth(&polys, p))).fold(None, |best: Option<(P, f64)>, (p, d)| match best {
+    let edges = edges(pieces);
+    candidates.iter().map(|&p| (p, depth(&edges, p))).fold(None, |best: Option<(P, f64)>, (p, d)| match best {
         Some((_, b)) if b >= d => best,
         _ => Some((p, d)),
     })
 }
 
-/// [`clearance`] in closed polygons.
-fn depth(polys: &[Vec<P>], p: P) -> f64 {
+/// An edge of an outline, as [`depth`] measures it.
+enum Edge {
+    Segment(P, P),
+    /// A circle about `c`, or the arc of it counter-clockwise from angle `from` through `sweep`
+    /// (2π for the whole circle), with its ends.
+    Round { c: P, r: f64, from: f64, sweep: f64, ends: Option<(P, P)> },
+}
+
+/// The edges of an outline's pieces.
+fn edges(pieces: &[Piece]) -> Vec<Edge> {
+    let mut out = Vec::new();
+    for piece in pieces {
+        match piece {
+            Piece::Circle { c, r } => out.push(Edge::Round { c: *c, r: *r, from: 0.0, sweep: 2.0 * PI, ends: None }),
+            Piece::Arc { c, a, b } => {
+                let from = (a[1] - c[1]).atan2(a[0] - c[0]);
+                let mut sweep = (b[1] - c[1]).atan2(b[0] - c[0]) - from;
+                if sweep <= 1e-12 {
+                    sweep += 2.0 * PI;
+                }
+                out.push(Edge::Round { c: *c, r: (a[0] - c[0]).hypot(a[1] - c[1]), from, sweep, ends: Some((*a, *b)) });
+            }
+            Piece::Line(_) | Piece::Fit(_) | Piece::Closed(_) => {
+                let mut pts = piece.sample(1.0);
+                if matches!(piece, Piece::Closed(_)) {
+                    if let Some(&first) = pts.first() {
+                        pts.push(first);
+                    }
+                }
+                out.extend(pts.windows(2).map(|w| Edge::Segment(w[0], w[1])));
+            }
+        }
+    }
+    out
+}
+
+/// [`clearance`] by an outline's edges: the nearest of them, and whether a ray from `p` along +x
+/// crosses them an odd number of times.
+fn depth(edges: &[Edge], p: P) -> f64 {
     let mut nearest = f64::INFINITY;
     let mut inside = false;
-    for poly in polys {
-        for (i, &a) in poly.iter().enumerate() {
-            let b = poly[(i + 1) % poly.len()];
-            nearest = nearest.min(to_segment(p, a, b));
-            // A ray from p along +x crosses the edge when the edge spans p's y, right of p.
-            if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
-                inside = !inside;
+    for edge in edges {
+        match *edge {
+            Edge::Segment(a, b) => {
+                nearest = nearest.min(to_segment(p, a, b));
+                // The edge spans p's y, right of p.
+                if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+                    inside = !inside;
+                }
+            }
+            Edge::Round { c, r, from, sweep, ends } => {
+                let on = |q: P| ends.is_none() || ((q[1] - c[1]).atan2(q[0] - c[0]) - from).rem_euclid(2.0 * PI) < sweep;
+                let d = ((p[0] - c[0]).hypot(p[1] - c[1]) - r).abs();
+                nearest = nearest.min(match ends {
+                    Some((a, b)) if !on(p) => (p[0] - a[0]).hypot(p[1] - a[1]).min((p[0] - b[0]).hypot(p[1] - b[1])),
+                    _ => d,
+                });
+                let dy = p[1] - c[1];
+                if dy.abs() < r {
+                    let h = (r * r - dy * dy).sqrt();
+                    for x in [c[0] - h, c[0] + h] {
+                        if x > p[0] && on([x, p[1]]) {
+                            inside = !inside;
+                        }
+                    }
+                }
             }
         }
     }
@@ -345,6 +397,11 @@ mod tests {
         // A ring is two circles; a ring inside the hole of another is the region again.
         let rings = [Piece::Circle { c: [0.0, 0.0], r: 10.0 }, Piece::Circle { c: [0.0, 0.0], r: 6.0 }, Piece::Circle { c: [0.0, 0.0], r: 3.0 }];
         assert!(near(clearance(&rings, [8.0, 0.0]), 2.0) && near(clearance(&rings, [4.5, 0.0]), -1.5) && near(clearance(&rings, [1.0, 0.0]), 2.0));
+        // A half disc: an arc over the top, measured as an arc, and its diameter. Past the arc's
+        // ends the nearest of it is an end.
+        let half = [Piece::Arc { c: [0.0, 0.0], a: [2.0, 0.0], b: [-2.0, 0.0] }, Piece::Line(vec![[-2.0, 0.0], [2.0, 0.0]])];
+        assert!(near(clearance(&half, [0.0, 1.0]), 1.0) && near(clearance(&half, [0.0, 1.5]), 0.5) && near(clearance(&half, [1.0, 0.25]), 0.25));
+        assert!(near(clearance(&half, [0.0, -1.0]), -1.0) && near(clearance(&half, [3.0, -1.0]), -(2f64.sqrt())));
         // The deepest of some points, and none of none: the middle of the island, 3 from its edge.
         let points: Vec<P> = (0..=20).map(|k| [f64::from(k) * 0.5, 0.0]).collect();
         let (best, depth) = deepest(&rings, &points).unwrap();
