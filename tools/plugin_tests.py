@@ -20,6 +20,12 @@ is measured as plugin test measures it: the number of bodies and their total vol
 that asks, each body's name, volume and bounding box. That becomes what plugin test expects, to
 0.1 %. A case that expects an error is written as it is, without running.
 
+Nothing is written until every case has run. A case that cannot be written (its entry or one of
+its features fails, its reply lacks a value it expects) is reported, and when any is, the tests
+folder is left as it was and the script exits non-zero; so does a case named on the command line
+that the list does not have. Then each case's file is replaced in one step, and, when every case
+is written, the files of cases no longer listed go last.
+
 write's `faces`, a function from a case's reply to the bodies it should have laid on a print face
 (OmiWheels: its `bodies`), makes every case expect its reply's `print_faces` too: the run stops
 when SolidCraft laid any other, and from then on a face SolidCraft refuses (the part keeps none and
@@ -56,7 +62,19 @@ Case = collections.namedtuple("Case", "name entry description params design repl
 
 
 class Failed(Exception):
-    """SolidCraft stopped a script: one of its steps failed."""
+    """A script SolidCraft stopped, one of its steps failing, or a case that cannot be written: what
+    its entry made is not what the case says."""
+
+
+def replace(path, text=None, source=None):
+    """Writes `text` (or copies the file `source`) to `path` in one step: a run stopped halfway
+    leaves the file as it was, never cut short."""
+    part = path.with_name(path.name + ".part")
+    if source is not None:
+        shutil.copyfile(source, part)
+    else:
+        part.write_text(text, encoding="utf-8")
+    os.replace(part, path)
 
 
 def cmd(command_id, params_=None, /, **params):
@@ -114,6 +132,9 @@ class PluginTests:
     version that no package built yet has."""
 
     def __init__(self, plugin_id, zip_path=None, tests=None):
+        # What it prints (SolidCraft's reasons, the replies) is UTF-8, piped too: Windows' code
+        # page has no − or ≤, and printing one would stop the run.
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
         self.id = plugin_id
         self.tests = Path(tests) if tests else ROOT / "plugins" / plugin_id / "plugin-tests"
         if zip_path is None:
@@ -164,13 +185,13 @@ class PluginTests:
         return cmd("plugin.run", path=str(self.plugins / self.id), approval=self.approval, entry=name, params=params)
 
     def measure(self, entry, params, design=None):
-        """Runs `entry` with `params` in a new design (or the tests folder's `design`) and measures
+        """Runs `entry` with `params` in a new design (or the design file `design`) and measures
         what it made as plugin test does (inspect.measure): {reply, body_count, volume_mm3, bodies,
         bbox, failing}. The total volume is to 7 significant digits, each body is as body() gives
         it, and `bbox` holds all of them (none: there is no body); `failing` names the features of
         the design that fail. Raises Failed when SolidCraft stops."""
         steps = [self.entry(entry, params), cmd("inspect.measure"), cmd("document.inspect", measure=False, timeline="summary", bodies=False)]
-        ran, measured, inspected = self.run(steps, design_in=(self.tests / design) if design else None)
+        ran, measured, inspected = self.run(steps, design_in=design)
         bodies = [body(b) for b in measured.get("bodies", [])]
         boxes = [b["bbox"] for b in bodies if "bbox" in b]
         whole = None
@@ -186,77 +207,110 @@ class PluginTests:
         }
 
     def write_case(self, name, case):
-        """Writes a case into the tests folder as <name>.json."""
-        (self.tests / f"{name}.json").write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        """Writes a case into the tests folder as <name>.json, in one step."""
+        replace(self.tests / f"{name}.json", json.dumps(case, indent=2, ensure_ascii=False) + "\n")
 
     def save_design(self, name, steps):
-        """Runs `steps` in a new design and keeps it in the tests folder as `name`, for cases to
-        start from: whether it changed. It is saved in the scratch folder first, so SolidCraft
-        leaves no <name>.bak beside it, and copied over only when it differs from the design there
-        (design_text): each save writes new bytes, even of the same design."""
-        saved, kept = self.work / name, self.tests / name
+        """Runs `steps` in a new design and saves it in the scratch folder, for cases to start from:
+        (where it is, whether it differs from the tests folder's `name`). It is not saved in the
+        tests folder itself, so SolidCraft leaves no <name>.bak there, and whether it differs is
+        read from the designs (design_text): each save writes new bytes, even of the same design."""
+        saved, kept = self.work / "designs" / name, self.tests / name
+        saved.parent.mkdir(exist_ok=True)
         self.run(steps, save=saved)
         now = design_text(saved)
-        if now is not None and kept.exists() and design_text(kept) == now:
-            return False
-        shutil.copyfile(saved, kept)
-        return True
+        return saved, not (now is not None and kept.exists() and design_text(kept) == now)
+
+    def case(self, c, made, faces=None):
+        """Case `c` as plugin test reads it, from what its entry makes now, in the design `made`
+        holds for it ({file: (path, changed)}) or else the tests folder's. Raises Failed when it
+        cannot be written."""
+        case = {"entry": c.entry, "description": c.description, "params": c.params}
+        design = None
+        if c.design:
+            case["design"] = c.design
+            design = made[c.design][0] if c.design in made else self.tests / c.design
+            if not design.is_file():
+                raise Failed(f"it starts from {c.design}, which neither the designs given nor {self.tests} hold")
+        if c.error:
+            case["expect"] = {"error": c.error}
+            print(c.name, case["expect"])
+            return case
+        measured = self.measure(c.entry, c.params, design)
+        if measured["failing"]:
+            raise Failed(f"features fail: {measured['failing']}")
+        expect = {}
+        reply = dict(c.reply or {})
+        if faces:
+            wanted, laid = faces(measured["reply"]), measured["reply"].get("print_faces", [])
+            if sorted(laid) != sorted(wanted):
+                raise Failed(f"SolidCraft laid {laid} on print faces, not {wanted}; warnings: {measured['reply'].get('warnings')}")
+            reply.setdefault("print_faces", laid)
+        for key, value in reply.items():
+            if measured["reply"].get(key) != value:
+                raise Failed(f"the reply's {key} is {measured['reply'].get(key)!r}, not {value!r}")
+        if reply:
+            expect["reply"] = {"result": reply}
+        expect["model"] = model(measured, c.boxes)
+        expect["tolerance"] = 0.001
+        case["expect"] = expect
+        print(c.name, expect["model"])
+        return case
 
     def write(self, designs, cases, only=(), faces=None):
         """Writes the designs ({file: steps}) and the cases (Case, or tuples in its order) into the
-        tests folder, or only the cases named in `only`, and the designs they start from that are
-        not there yet. Writing them all first removes every case file, so a case left out of the
-        list goes too. A case whose entry fails is reported and not written; one that leaves a
-        feature failing, or a reply without the values it expects, stops the run. With `faces` (a
+        tests folder, or only the cases named in `only` and the designs they start from that are
+        not there yet. Every case runs first, against the designs made for this run, and nothing
+        is written unless all of them can be: otherwise the cases that cannot are reported, the
+        folder is left as it was, and the script exits non-zero, as it does at once for a name in
+        `only` that no case has. Each design that changed and each case is then replaced in one
+        step; writing them all, the case files no longer listed are removed last. With `faces` (a
         function from a reply to the bodies it should have laid on a print face), every case run
-        expects its reply's `print_faces` as well, and one whose reply lays others stops the run.
+        expects its reply's `print_faces` as well, and one whose reply lays others is not written.
         Closes when done."""
         try:
-            self.tests.mkdir(parents=True, exist_ok=True)
-            if not only:
-                for stale in self.tests.glob("*.json"):
-                    stale.unlink()
-                for name, steps in designs.items():
-                    changed = self.save_design(name, steps)
-                    print("design", name, *([] if changed else ["(unchanged)"]))
-            else:
-                wanted = {Case(*fields).design for fields in cases if Case(*fields).name in only}
-                for name, steps in designs.items():
-                    if name in wanted and not (self.tests / name).exists():
-                        self.save_design(name, steps)
-                        print("design", name)
-            for c in (Case(*fields) for fields in cases):
-                if only and c.name not in only:
+            cases = [Case(*fields) for fields in cases]
+            names = [c.name for c in cases]
+            twice = sorted({n for n in names if names.count(n) > 1})
+            if twice:
+                sys.exit(f"plugin_tests.py: cases listed twice: {', '.join(twice)}")
+            unknown = [n for n in only if n not in names]
+            if unknown:
+                sys.exit(f"plugin_tests.py: no case is named {', '.join(unknown)}; the cases are {', '.join(names)}")
+            chosen = [c for c in cases if not only or c.name in only]
+            # Every design, or those the chosen cases start from that the folder does not hold yet.
+            needed = {c.design for c in chosen if c.design}
+            made = {}
+            for name, steps in designs.items():
+                if only and (name not in needed or (self.tests / name).exists()):
                     continue
-                case = {"entry": c.entry, "description": c.description, "params": c.params}
-                if c.design:
-                    case["design"] = c.design
-                if c.error:
-                    case["expect"] = {"error": c.error}
-                else:
-                    try:
-                        measured = self.measure(c.entry, c.params, c.design)
-                    except Failed as e:
-                        print(c.name, "FAILED", e)
-                        continue
-                    if measured["failing"]:
-                        raise AssertionError(f"{c.name}: features fail: {measured['failing']}")
-                    expect = {}
-                    reply = dict(c.reply or {})
-                    if faces:
-                        wanted, laid = faces(measured["reply"]), measured["reply"].get("print_faces", [])
-                        if sorted(laid) != sorted(wanted):
-                            raise AssertionError(f"{c.name}: SolidCraft laid {laid} on print faces, not {wanted}; warnings: {measured['reply'].get('warnings')}")
-                        reply.setdefault("print_faces", laid)
-                    if reply:
-                        for key, value in reply.items():
-                            if measured["reply"].get(key) != value:
-                                raise AssertionError(f"{c.name}: the reply's {key} is {measured['reply'].get(key)!r}, not {value!r}")
-                        expect["reply"] = {"result": reply}
-                    expect["model"] = model(measured, c.boxes)
-                    expect["tolerance"] = 0.001
-                    case["expect"] = expect
-                    print(c.name, expect["model"])
-                self.write_case(c.name, case)
+                try:
+                    made[name] = self.save_design(name, steps)
+                except Failed as e:
+                    sys.exit(f"plugin_tests.py: design {name} could not be made, so nothing was written: {e}")
+            written, failed = {}, []
+            for c in chosen:
+                try:
+                    written[c.name] = self.case(c, made, faces)
+                except Failed as e:
+                    failed.append(c.name)
+                    print(f"{c.name}: FAILED: {e}")
+            if failed:
+                sys.exit(f"plugin_tests.py: {len(failed)} of {len(chosen)} cases cannot be written, so {self.tests} is as it was: "
+                         f"{', '.join(failed)}")
+            self.tests.mkdir(parents=True, exist_ok=True)
+            for name, (saved, changed) in made.items():
+                if changed:
+                    replace(self.tests / name, source=saved)
+                print("design", name, *([] if changed else ["(unchanged)"]))
+            for name, case in written.items():
+                self.write_case(name, case)
+            if not only:
+                listed = {f"{n}.json" for n in names} | set(designs)
+                for stale in sorted(self.tests.glob("*.json")):
+                    if stale.name not in listed:
+                        stale.unlink()
+                        print("removed", stale.name)
+            print(f"wrote {len(written)} cases into {self.tests}")
         finally:
             self.close()
