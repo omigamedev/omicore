@@ -107,6 +107,7 @@ save it in the profile.
 | **Overhang fan** 35–75° | The overhang limit | Wedges whose undersides lean 35° to 75° from vertical in steps of 5°. The steepest that prints clean is your limit |
 | **Bridge ladder** 5–20 mm | The longest bridge | Flat bridges of 5 to 20 mm in steps of 2.5 between pillars. The longest that does not sag is your longest bridge |
 | **Gap card** 0.15–0.5 mm | The print-in-place gap | Seven coins printed in place in a card, each held by a 45° rim, with gaps of 0.15 to 0.5 mm square to the rim. The smallest whose coin turns free is your gap |
+| **Support-free sampler** M3 (off by default) | That the shapes drawn to print without support do | A block 92 × 16 × 12 mm with each of them, for M3 hardware: a pointed teardrop (an M3 clearance hole), a truncated one (an M5's) and an M3 nut's hexagon lying along Y; a counterbore, a nut pocket and an insert pocket opening on the bed, their ceilings on the layer grid and the screw hole hung over each on four bridge layers; a blind hole ended by a 90° cone; 45° chamfers on the bed. Print it once with no support: every shape should come out clean |
 
 The fan and the ladder are meant to sag past what your printer does: that is what they show.
 Nothing in them needs support to print.
@@ -311,6 +312,10 @@ print on (`body.print_face`). OmiPrint looks at the picked face and the overhang
   slot of teardrops, a hexagonal nut pocket gets a flat on top, and a square one stands on a corner.
 
 ![Pockets that open on the bed, carried on bridge layers](images/fastener-holes-from-below.png)
+
+The printer's **support-free sampler** (see [Test pieces](#test-pieces)) holds each of these shapes
+in one block: print it once to see that your printer takes them without support. Print check finds
+nothing to support in it.
 
 A countersink that opens downwards prints at 90° (45° flanks); with an overhang limit under 45° it
 is cut narrower, and the reply warns. A side slot's ceiling is a bridge as wide as the slot: 6 mm

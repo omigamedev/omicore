@@ -100,6 +100,20 @@ def design_text(path):
     return re.sub(r'"format": ?"solidcraft(-container)?/\d+"', '"format": ""', done.stdout)
 
 
+def contains(actual, expected, tolerance=0.001):
+    """Whether `actual` holds `expected`, as plugin test reads a case's expectations: every key of
+    an expected object, with a value it holds; an array of the same length, item by item; a number
+    within `tolerance` (relative, or absolute below 1); anything else equal."""
+    number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)  # noqa: E731
+    if isinstance(expected, dict):
+        return isinstance(actual, dict) and all(k in actual and contains(actual[k], v, tolerance) for k, v in expected.items())
+    if isinstance(expected, list):
+        return isinstance(actual, list) and len(actual) == len(expected) and all(contains(a, e, tolerance) for a, e in zip(actual, expected))
+    if number(expected) and number(actual):
+        return abs(actual - expected) <= tolerance * max(abs(expected), 1.0)
+    return actual == expected
+
+
 def model(measured, boxes=False):
     """What a case expects of the design its entry made, in the shape inspect.measure gives it: the
     number of bodies and their total volume, and with `boxes` each body's name, volume and box."""
@@ -246,9 +260,10 @@ class PluginTests:
                             raise AssertionError(f"{c.name}: SolidCraft laid {laid} on print faces, not {wanted}; warnings: {measured['reply'].get('warnings')}")
                         reply.setdefault("print_faces", laid)
                     if reply:
+                        # As plugin test will read them: an object it names may hold more.
                         for key, value in reply.items():
-                            if measured["reply"].get(key) != value:
-                                raise AssertionError(f"{c.name}: the reply's {key} is {measured['reply'].get(key)!r}, not {value!r}")
+                            if not contains(measured["reply"].get(key), value):
+                                raise AssertionError(f"{c.name}: the reply's {key} is {measured['reply'].get(key)!r}, which does not hold {value!r}")
                         expect["reply"] = {"result": reply}
                     expect["model"] = model(measured, c.boxes)
                     expect["tolerance"] = 0.001

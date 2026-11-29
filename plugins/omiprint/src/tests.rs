@@ -508,6 +508,108 @@ fn the_plates_chamfers_on_the_bed_are_bounded_and_their_print_faces_lie_deep_in_
     }
 }
 
+/// Where a sketch drawn across the part lies along Z: the XY plane, or the plane it is offset to.
+fn across_z(sketch: &Value) -> f64 {
+    let plane = &sketch["plane"];
+    if plane["type"] == "origin" {
+        return 0.0;
+    }
+    assert_eq!(plane["type"], "offset", "{plane}");
+    plane["distance"].as_str().unwrap().parse().unwrap()
+}
+
+/// The highest a sketch's outline reaches, and the outline's points that high: its top.
+fn top_of(h: &Fake, sketch: &str) -> (f64, Vec<[f64; 2]>) {
+    let points: Vec<[f64; 2]> = h.sketch(sketch).unwrap_or_else(|| panic!("no sketch `{sketch}`")).iter().flat_map(|p| p.sample(0.001)).collect();
+    let top = points.iter().map(|p| p[1]).fold(f64::MIN, f64::max);
+    (top, points.into_iter().filter(|p| (p[1] - top).abs() < 1e-9).collect())
+}
+
+/// The support-free sampler, made when asked, holds each shape of omicore's kit (#9), sized for M3
+/// hardware with the profile's compensation and layer: the teardrops and the hexagon lying down,
+/// the voids opening on the bed with their ceilings on the layer grid and the screw hole hung over
+/// each on four bridge layers, the blind hole's cone, and the chamfers on the bed. Print check in
+/// SolidCraft finds no problem with it (a host case).
+#[test]
+fn the_sampler_holds_each_shape_of_the_support_free_kit() {
+    use omicore::kit;
+    use omicore::outline::{clearance, polygon, Piece};
+    let only = json!({"mode": "pieces", "ladder": false, "press": false, "fan": false, "bridge_ladder": false, "gap_card": false, "sampler": true});
+    let mut h = Fake::default();
+    let out = run(&mut h, "printer", only.clone()).unwrap();
+    let name = "Support-free sampler M3";
+    assert_eq!(out["components"], json!([name]));
+    assert_eq!(out["print_faces"], json!([name]));
+    let (lh, r, r5, af) = (0.2, 1.8, 2.85, 5.9);
+    let (length, width) = pieces::SAMPLER;
+    let (height, zc) = (12.0, 6.0);
+    assert_eq!(out["pieces"][0]["height_mm"], json!(height));
+    let extrude = |label: &str| h.args("solid.extrude").into_iter().find(|e| e["name"] == json!(format!("{name} {label}"))).unwrap_or_else(|| panic!("no {label}")).clone();
+    let sketch = |label: &str| h.sketches().into_iter().find(|s| s["name"] == json!(format!("{name} {label} sketch"))).unwrap_or_else(|| panic!("no {label} sketch")).clone();
+    // Lying along Y through the block at mid-height: a pointed teardrop, a truncated one, half a
+    // layer taller, and a hexagon with a flat on top, a bridge af/√3 long.
+    for (label, x, top) in [("pointed teardrop", 58.0, zc + std::f64::consts::SQRT_2 * r + lh / 2.0), ("truncated teardrop", 70.0, zc + r5 + lh / 2.0), ("hexagon", 83.0, zc + af / 2.0)] {
+        let e = extrude(label);
+        assert_eq!((e["direction"].clone(), e["distance"].clone(), e["operation"].clone()), (json!("negative"), json!(width + 2.0), json!("cut")), "{label}");
+        let (highest, flat) = top_of(&h, &format!("{name} {label} sketch"));
+        assert!((highest - top).abs() < 1e-6, "{label}: its top is at {highest}, not {top}");
+        let span = flat.iter().map(|p| p[0]).fold(f64::MIN, f64::max) - flat.iter().map(|p| p[0]).fold(f64::MAX, f64::min);
+        let want = match label {
+            "pointed teardrop" => 0.0,
+            "truncated teardrop" => kit::teardrop_flat(r5),
+            _ => kit::hex_bridge(af),
+        };
+        assert!((span - want).abs() < 1e-6 && flat.iter().all(|p| (p[0] - x).abs() <= want / 2.0 + 1e-6), "{label}: its top is {span} wide");
+    }
+    // The voids on the bed, each from under the bed up to a ceiling on the layer grid, then the four
+    // bridge layers of the hanging hole, a layer each, and the screw hole on up through the top.
+    for (label, ceiling) in [("counterbore", 3.6), ("nut pocket", 2.8), ("insert pocket", 6.8)] {
+        assert_eq!(across_z(&sketch(label)), -1.0, "{label}");
+        assert!((extrude(label)["distance"].as_f64().unwrap() - (ceiling + 1.0)).abs() < 1e-9, "{label}");
+        for k in 1..=4 {
+            let layer = format!("{label} bridge {k}");
+            let z = across_z(&sketch(&layer));
+            assert!((z - (ceiling + lh * f64::from(k - 1))).abs() < 1e-9 && (z / lh - (z / lh).round()).abs() < 1e-9, "{layer} at {z}");
+            assert_eq!(extrude(&layer)["distance"], json!(lh), "{layer}");
+        }
+        let hole = format!("{label} screw hole");
+        assert!((across_z(&sketch(&hole)) - (ceiling + 4.0 * lh)).abs() < 1e-9, "{hole}");
+        let drawn = h.sketch(&format!("{name} {hole} sketch")).unwrap();
+        assert!(matches!(&drawn[..], [Piece::Circle { r: radius, .. }] if (radius - r).abs() < 1e-9), "{hole}: {drawn:?}");
+    }
+    // The blind hole: turned about its axis, 6 mm up from the bed, then a 90° cone as high as its
+    // radius.
+    let revolve = h.args("solid.revolve").into_iter().find(|e| e["name"] == json!(format!("{name} blind hole"))).unwrap();
+    assert_eq!((revolve["operation"].clone(), revolve["axis"]["dir"].clone()), (json!("cut"), json!([0.0, 0.0, 1.0])));
+    let (apex, _) = top_of(&h, &format!("{name} blind hole sketch"));
+    assert!((apex - (6.0 + kit::end_cone_height(r))).abs() < 1e-9);
+    // The chamfers on the bed: round the foot, and round the three round mouths and the hexagon's.
+    let chamfer = |label: &str| h.args("solid.chamfer").into_iter().find(|c| c["name"] == json!(format!("{name} {label}"))).unwrap().clone();
+    assert_eq!((chamfer("foot chamfer")["distance"].clone(), chamfer("foot chamfer")["edges"].as_array().unwrap().len()), (json!(0.4), 4));
+    assert_eq!((chamfer("mouth chamfer")["distance"].clone(), chamfer("mouth chamfer")["edges"].as_array().unwrap().len()), (json!(0.3), 9));
+    // Its print face lies deep in its bottom, clear of the foot's chamfer and of every mouth's, at
+    // any elephant's foot.
+    for ef in [0.0f64, 0.2, 2.0] {
+        let mut h = Fake::default();
+        h.set_param("print_elephant_foot", &format!("{ef} mm"), "mm");
+        run(&mut h, "printer", only.clone()).unwrap();
+        let (foot, mouth) = if ef > 0.0 { ((2.0 * ef).clamp(0.3, 0.6), (1.5 * ef).clamp(0.3, 0.5)) } else { (0.0, 0.0) };
+        let (_, _, point) = h.print_faces.iter().find(|(body, _, _)| body == name).unwrap();
+        let at = [point[0].as_f64().unwrap(), point[1].as_f64().unwrap()];
+        let bottom = [polygon(&[[foot, foot], [length - foot, foot], [length - foot, width - foot], [foot, width - foot]])];
+        let mut depth = clearance(&bottom, at);
+        for label in ["counterbore", "nut pocket", "insert pocket"] {
+            depth = depth.min(-clearance(&h.sketch(&format!("{name} {label} sketch")).unwrap(), at) - mouth);
+        }
+        depth = depth.min((at[0] - 46.0).hypot(at[1] - width / 2.0) - r - mouth);
+        assert!(depth >= kit::PRINT_FACE_MARGIN, "elephant's foot {ef}: the sampler's print face is {depth:.3} mm inside its bottom");
+    }
+    // It is made only when asked: the pieces by default are the five that tune the profile.
+    let mut h = Fake::default();
+    assert_eq!(run(&mut h, "printer", json!({"mode": "pieces"})).unwrap()["components"].as_array().unwrap().len(), 5);
+    assert!(!h.features().iter().any(|f| f.starts_with(name)));
+}
+
 #[test]
 fn no_test_piece_is_refused_before_anything() {
     let mut h = Fake::default();

@@ -2,13 +2,16 @@
 //! bed and laid out on it, its values in its name. You print them, read off what printed well and
 //! enter it in the profile. Every piece prints without support: the overhang fan's and the bridge
 //! ladder's steepest overhangs and longest bridges are meant to sag on a printer that can't do them,
-//! which is what they measure.
+//! which is what they measure. The support-free sampler, made when asked, holds each shape of
+//! omicore's support-free kit (plan 5.1), to print once and see that they need no support.
 //!
 //! The outlines are pure geometry, tested natively; [`build`] makes them with SolidCraft commands.
 
 use crate::geom::round;
+use omicore::hardware::{self, Clearance, Head, Nut, NutEntry, Size, INSERTS};
+use omicore::kit::{self, Tip, Void};
 use omicore::model::{Place, Run};
-use omicore::outline::{polygon, Piece, P};
+use omicore::outline::{moved, polygon, Move, Outline, Piece, P};
 use omicore::settings::{Printer, Settings};
 use omicore::sketch::{Plane, Sketch};
 use omicore::{Failure, Host};
@@ -39,6 +42,8 @@ pub struct Pieces {
     pub fan: bool,
     pub bridges: bool,
     pub gaps: bool,
+    /// The support-free sampler.
+    pub sampler: bool,
 }
 
 /// A row of round holes through a plate: each hole's centre along X and its diameter as drawn,
@@ -285,6 +290,142 @@ fn gap_card(run: &mut Run, stem: &str, p: &Printer) -> Result<Made, Failure> {
     })
 }
 
+/// The support-free sampler's block: its length along X and its depth along Y (mm). Its height
+/// follows the layer ([`sampler_height`]).
+pub const SAMPLER: (f64, f64) = (92.0, 16.0);
+
+/// Where the sampler's shapes stand along X: the voids that open on the bed (a counterbore, a nut
+/// pocket, an insert pocket, the blind hole), then the holes lying along Y (a pointed teardrop, a
+/// truncated one, a hexagon).
+pub const SAMPLER_AT: [f64; 7] = [8.0, 21.0, 34.0, 46.0, 58.0, 70.0, 83.0];
+
+/// The sampler's height: room over the insert pocket, the tallest void, for its four bridge
+/// layers and 3 mm more, 12 mm at least, in whole layers.
+pub fn sampler_height(p: &Printer, insert_top: f64) -> f64 {
+    p.snap_up((insert_top + 4.0 * p.layer + 3.0).max(12.0))
+}
+
+/// The support-free sampler (plan 5.1, and omicore's kit): a block with each shape the Omi plugins
+/// draw so that a part prints without support, for M3 hardware and the profile's printer, each
+/// hole drawn with the hole compensation:
+/// - holes lying along Y at mid-height: a pointed teardrop (an M3 clearance hole, under 5 mm), a
+///   truncated one (an M5's, 5 mm and more), half a layer taller, and an M3 nut's hexagon with a
+///   flat on top;
+/// - voids opening on the bed, each ceiling raised to the layer grid, and the M3 clearance hole
+///   carried on over each by the kit's hanging hole, four bridge layers: a socket head's
+///   counterbore, a nut's hexagonal pocket and an M3 × 5.7 insert's pocket;
+/// - a blind M3 hole 6 mm up from the bed, ended by a 90° cone;
+/// - 45° chamfers round its foot and the mouths on the bed, against elephant's foot.
+///
+/// It prints on its bottom, marked so ([`Run::print_face`]).
+fn sampler(run: &mut Run, stem: &str, p: &Printer) -> Result<Made, Failure> {
+    let (length, width) = SAMPLER;
+    let (lh, comp, y) = (p.layer, p.hole_comp, width / 2.0);
+    let drawn = |d: f64| round(hardware::compensated(d, comp));
+    // The M3 screw's clearance hole, and the M5's for the truncated teardrop.
+    let r = drawn(Size::M3.clearance(Clearance::Medium)) / 2.0;
+    let r5 = drawn(Size::M5.clearance(Clearance::Medium)) / 2.0;
+    let cb = hardware::counterbore(Size::M3, Head::Iso4762).expect("a socket head has a counterbore");
+    let nut = hardware::nut_pocket(Size::M3, Nut::Iso4032, NutEntry::Face, lh).expect("an M3 hex nut has a pocket");
+    // M3 × 5.7, CNC Kitchen's and Ruthex's usual M3 insert.
+    let insert = INSERTS[2];
+    let (cb_r, af, ins_r) = (drawn(cb.diameter) / 2.0, drawn(nut.across_flats), round(insert.cad_hole(comp)) / 2.0);
+    let tops = [p.snap_up(cb.depth), p.snap_up(nut.depth), p.snap_up(insert.blind_depth(0.0))];
+    let height = sampler_height(p, tops[2]);
+    let (zc, blind) = (round(height / 2.0), 6.0);
+    let at = SAMPLER_AT;
+    // The hexagon about a centre, its flats along X, and its corners.
+    let hex = |c: P| -> Vec<P> { (0..6).map(|k| omicore::outline::polar(af / 3f64.sqrt(), std::f64::consts::FRAC_PI_3 * f64::from(k))).map(|q| [round(c[0] + q[0]), round(c[1] + q[1])]).collect() };
+    let (part, name) = run.part(stem)?;
+    let block = run.sketch(&Sketch::of(format!("{name} sketch"), Plane::Across(0.0), &[polygon(&[[0.0, 0.0], [length, 0.0], [length, width], [0.0, width]])]))?;
+    let body = run.feature("solid.extrude", json!({"sketch": block, "distance": height, "operation": "new", "name": name, "body_name": name}))?;
+    // A cut from a sketch: up from a plane across the block, or along +Y through it from a plane
+    // in front of it.
+    let cut = |run: &mut Run, label: &str, plane: Plane, outline: &[Piece], distance: f64| -> Result<(), Failure> {
+        let sketch = run.sketch(&Sketch::of(format!("{name} {label} sketch"), plane, outline))?;
+        let mut args = json!({"sketch": sketch, "distance": round(distance), "operation": "cut", "targets": [body], "name": format!("{name} {label}")});
+        if matches!(plane, Plane::Front(_)) {
+            args["direction"] = json!("negative");
+        }
+        run.feature("solid.extrude", args).map(|_| ())
+    };
+    // The holes lying along Y, their tops up the print.
+    let lying: [(&str, f64, Outline); 3] = [
+        ("pointed teardrop", at[4], kit::teardrop(r, Tip::Pointed, lh / 2.0)),
+        ("truncated teardrop", at[5], kit::teardrop(r5, Tip::Truncated, lh / 2.0)),
+        ("hexagon", at[6], kit::flat_top_hex(af)),
+    ];
+    for (label, x, outline) in &lying {
+        cut(run, label, Plane::Front(1.0), &moved(outline, Move::at(0.0, [*x, zc])), width + 2.0)?;
+    }
+    // The voids on the bed, each from under it up to its ceiling, then the hanging hole's four
+    // layers and the screw hole on up through the top.
+    let voids = [
+        ("counterbore", at[0], Void::Circle { c: [at[0], y], r: cb_r }),
+        ("nut pocket", at[1], Void::Polygon(hex([at[1], y]))),
+        ("insert pocket", at[2], Void::Circle { c: [at[2], y], r: ins_r }),
+    ];
+    for ((label, x, void), top) in voids.iter().zip(tops) {
+        let outline = match void {
+            Void::Circle { c, r } => vec![Piece::Circle { c: *c, r: *r }],
+            Void::Polygon(corners) => vec![polygon(corners)],
+        };
+        cut(run, label, Plane::Across(-1.0), &outline, top + 1.0)?;
+        let layers = kit::hanging_hole([*x, y], r, void, top, lh);
+        for (k, layer) in layers.iter().enumerate().filter(|(_, l)| !l.outline.is_empty()) {
+            cut(run, &format!("{label} bridge {}", k + 1), Plane::Across(layer.z.0), &layer.outline, layer.z.1 - layer.z.0)?;
+        }
+        let from = layers.last().map_or(top, |l| l.z.1);
+        cut(run, &format!("{label} screw hole"), Plane::Across(from), &[Piece::Circle { c: [*x, y], r }], height + 1.0 - from)?;
+    }
+    // The blind hole, turned about its axis: up from the bed and closed by a 90° cone.
+    let x = at[3];
+    let profile = [[x, -1.0], [x + r, -1.0], [x + r, blind], [x, round(blind + kit::end_cone_height(r))]];
+    let axis = json!({"origin": run.world([x, y, 0.0]).map(round), "dir": run.world_direction([0.0, 0.0, 1.0]).map(round)});
+    let sketch = run.sketch(&Sketch::of(format!("{name} blind hole sketch"), Plane::Front(-y), &[polygon(&profile)]))?;
+    run.feature("solid.revolve", json!({"sketch": sketch, "axis": axis, "operation": "cut", "targets": [body], "name": format!("{name} blind hole")}))?;
+    // 45° chamfers on the bed: round the foot, and round the mouths of what opens there. Edges are
+    // picked by points in the design's coordinates, as the plates' are.
+    let picks = |run: &Run, points: Vec<[f64; 3]>| -> Vec<[f64; 3]> { points.into_iter().map(|q| run.world(q).map(round)).collect() };
+    let (foot, mouth) = (foot_chamfer(p), hole_chamfer(p));
+    if foot > 0.0 {
+        let edges = picks(run, vec![[length / 2.0, 0.0, 0.0], [length, y, 0.0], [length / 2.0, width, 0.0], [0.0, y, 0.0]]);
+        run.feature("solid.chamfer", json!({"edges": edges, "distance": foot, "tangent_chain": false, "body": body, "name": format!("{name} foot chamfer")}))?;
+    }
+    if mouth > 0.0 {
+        let corners = hex([at[1], y]);
+        let mut mouths = vec![[at[0] + cb_r, y, 0.0], [at[2] + ins_r, y, 0.0], [at[3] + r, y, 0.0]];
+        mouths.extend((0..6).map(|k| {
+            let (a, b) = (corners[k], corners[(k + 1) % 6]);
+            [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, 0.0]
+        }));
+        let edges = picks(run, mouths);
+        run.feature("solid.chamfer", json!({"edges": edges, "distance": mouth, "body": body, "name": format!("{name} mouth chamfer")}))?;
+    }
+    // Its print face: the bottom, drawn in by its chamfer, less the mouths opened by theirs (the
+    // hexagon's by the circle round it), at its deepest along the block's middle.
+    let mut face = vec![polygon(&[[foot, foot], [length - foot, foot], [length - foot, width - foot], [foot, width - foot]])];
+    face.extend([(at[0], cb_r), (at[2], ins_r), (at[3], r)].map(|(x, radius)| Piece::Circle { c: [x, y], r: radius + mouth }));
+    face.push(Piece::Circle { c: [at[1], y], r: af / 3f64.sqrt() + mouth });
+    let (point, _) = kit::print_point(&face, [0.0, y], [length, y]).ok_or_else(|| Failure::Input("sampler", "leaves the sampler no flat face to print on".into()))?;
+    run.print_face([round(point[0]), round(point[1]), 0.0])?;
+    Ok(Made {
+        part,
+        size: (length, width),
+        reply: json!({
+            "name": name,
+            "height_mm": height,
+            "shapes": [
+                format!("a pointed teardrop Ø{} and a truncated one Ø{} lying along Y, half a layer taller, and an M3 nut's hexagon {af} across flats with a flat on top, a bridge {:.2} long", round(2.0 * r), round(2.0 * r5), kit::hex_bridge(af)),
+                format!("opening on the bed, their ceilings on the layer grid: a counterbore Ø{} × {}, a nut pocket {af} × {} and an insert pocket Ø{} × {}, the Ø{} screw hole carried on over each by four bridge layers, a slot, a square, an octagon and a 16-gon", round(2.0 * cb_r), tops[0], tops[1], round(2.0 * ins_r), tops[2], round(2.0 * r)),
+                format!("a blind hole Ø{} up {blind} mm from the bed, ended by a 90° cone", round(2.0 * r)),
+                format!("45° chamfers on the bed: {foot} mm round its foot and {mouth} mm round the mouths"),
+            ],
+            "how": "Print it on its bottom, as it is marked, with no support: every shape should come out clean, the tops of the lying holes closed and the screw holes going on over the bridges. Print check finds nothing to support in it",
+        }),
+    })
+}
+
 /// Makes the pieces asked for, each a component laid out on the bed, and marks each body's print
 /// face. `s` is the profile the pieces are drawn for.
 pub fn build(host: &mut dyn Host, which: &Pieces, s: &Settings) -> Result<Value, Failure> {
@@ -306,6 +447,9 @@ pub fn build(host: &mut dyn Host, which: &Pieces, s: &Settings) -> Result<Value,
     if which.gaps {
         stems.push(("gaps", "Gap card 0.15-0.5 mm".into()));
     }
+    if which.sampler {
+        stems.push(("sampler", "Support-free sampler M3".into()));
+    }
     let names: Vec<String> = stems.iter().map(|(_, s)| s.clone()).collect();
     // In the design itself, whatever component is active: the pieces' chamfers and print faces
     // are picked by points, and SolidCraft 0.51.2 misplaces such picks in a component placed away
@@ -319,6 +463,7 @@ pub fn build(host: &mut dyn Host, which: &Pieces, s: &Settings) -> Result<Value,
             "press" => press_ladder(&mut run, stem, p, which.press.unwrap_or(5.0))?,
             "fan" => overhang_fan(&mut run, stem, p)?,
             "bridges" => bridge_ladder(&mut run, stem, p)?,
+            "sampler" => sampler(&mut run, stem, p)?,
             _ => gap_card(&mut run, stem, p)?,
         });
     }

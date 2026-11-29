@@ -105,6 +105,9 @@ pub fn entry() -> Entry {
         flag("gap_card", "Gap card", true)
             .help("Coins printed in place in a card, held by a 45° rim, with gaps of 0.15 to 0.5 mm: the smallest whose coin turns free is your print-in-place gap")
             .when(pieces()),
+        flag("sampler", "Support-free sampler", false)
+            .help("A block with each shape the Omi plugins draw so that a part prints without support: teardrops and a hexagon lying down, a counterbore, a nut pocket and an insert pocket opening on the bed with the screw hole carried over each on four bridge layers, a blind hole ended by a 90° cone, and 45° chamfers. Print it once, with no support")
+            .when(pieces()),
     ]);
     form("printer", "Printer profile", "Printer", true, fields)
 }
@@ -251,8 +254,8 @@ fn profile(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
 }
 
 fn test_pieces(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
-    let which = Pieces { ladder: p.flag("ladder"), press: p.flag("press").then(|| p.num("pin")), fan: p.flag("fan"), bridges: p.flag("bridge_ladder"), gaps: p.flag("gap_card") };
-    if !(which.ladder || which.press.is_some() || which.fan || which.bridges || which.gaps) {
+    let which = Pieces { ladder: p.flag("ladder"), press: p.flag("press").then(|| p.num("pin")), fan: p.flag("fan"), bridges: p.flag("bridge_ladder"), gaps: p.flag("gap_card"), sampler: p.flag("sampler") };
+    if !(which.ladder || which.press.is_some() || which.fan || which.bridges || which.gaps || which.sampler) {
         return Err(Failure::Input("ladder", "choose at least one test piece".into()));
     }
     let listed = host.run("parameters.list", json!({"filter": "user"}))?;

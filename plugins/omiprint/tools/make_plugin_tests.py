@@ -49,6 +49,9 @@ WALL_AT = lambda x, z: face([x, 0, z], FRONT)  # noqa: E731
 PIECES = ["Hole ladder 2-10 mm +0.2", "Press-fit ladder 5 mm -0.15 to +0.15", "Overhang fan 35-75 deg", "Bridge ladder 5-20 mm", "Gap card 0.15-0.5 mm card"] + [
     f"Gap card 0.15-0.5 mm coin {g}" for g in ("0.15", "0.2", "0.25", "0.3", "0.35", "0.4", "0.5")]
 PIN = "pin Ø5 × 14.6"
+# The support-free sampler, made alone.
+SAMPLER = "Support-free sampler M3"
+SAMPLER_ONLY = {"mode": "pieces", "ladder": False, "press": False, "fan": False, "bridge_ladder": False, "gap_card": False, "sampler": True}
 
 # The designs the cases start from: (file, steps).
 fixtures = {
@@ -100,6 +103,8 @@ fixtures = {
     ],
     # The printer's test pieces.
     "test-pieces.sc": [run("printer", {"mode": "pieces"})],
+    # The printer's support-free sampler alone: each shape of omicore's kit in one block.
+    "sampler.sc": [run("printer", SAMPLER_ONLY)],
     # A beam 400 x 60 x 40, too long for the bed.
     "beam.sc": [cmd("solid.box", length=400, width=60, height=40, corner=[0, 0, 0], name="Beam", body_name="Beam")],
     # The beam, and a thin marker standing across it 120 mm along: its face is where to cut.
@@ -136,6 +141,8 @@ cases = [
      faces("Press-fit ladder 3 mm -0.15 to +0.15"), None, True),
     ("printer-big-foot", "printer", "The two ladders for a profile whose elephant's foot is 2 mm: their feet chamfered 0.6 mm and their holes 0.5, no more, and each still laid on its bottom", {"mode": "pieces", "fan": False, "bridge_ladder": False, "gap_card": False}, "big-foot.sc",
      faces("Hole ladder 2-10 mm +0.2", "Press-fit ladder 5 mm -0.15 to +0.15"), None, True),
+    ("printer-sampler", "printer", "The support-free sampler alone: a block with a pointed and a truncated teardrop and a hexagon lying down, a counterbore, a nut pocket and an insert pocket opening on the bed with the screw hole hung over each on four bridge layers, a blind hole ended by a 90 degree cone, and 45 degree chamfers on the bed; laid on its bottom", SAMPLER_ONLY, None,
+     faces(SAMPLER), None, True),
     ("print-check", "print-check", "Defaults: a plate on the bed prints without support, and the check changes nothing", {}, "plate.sc",
      {"passed": True, "checked": 1}, None),
     ("print-check-shelf", "print-check", "A shelf held on one side 30 mm above the bed needs support", {}, "shelf.sc",
@@ -150,6 +157,8 @@ cases = [
      {"passed": True, "checked": 1}, None),
     ("print-check-test-pieces", "print-check", "The printer's test pieces all print without support: what the fan, the ladder and the card measure is theirs to measure", {}, "test-pieces.sc",
      {"passed": True, "checked": 12}, None),
+    ("print-check-sampler", "print-check", "The support-free sampler, each shape of omicore's kit in one block, prints without support: the check finds no problem at all, not even a warning (#9)", {}, "sampler.sc",
+     {"passed": True, "checked": 1, "bodies": [{"body": SAMPLER, "status": "prints without support", "errors": 0, "warnings": 0, "problems": []}]}, None),
     ("split", "split", "Defaults: a beam 400 mm long cut once to fit the bed, joined by two printed dowels; each piece stands on its cut face, the pins lie on a flat", {"body": body("Beam")}, "beam.sc",
      {"passed": True, "fit_bed": True, **faces("Beam A1", "Beam A2", f"Beam {PIN}")}, None, True),
     ("split-steel", "split", "The beam joined by two pressed 4 mm steel dowels", {"body": body("Beam"), "joint": "steel"}, "beam.sc",
