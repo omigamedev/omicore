@@ -50,28 +50,6 @@ const HOLDS: [Opt; 4] = [
 
 const THREADS: [Opt; 3] = [opt("M2", "M2"), opt("M3", "M3"), opt("M4", "M4")];
 
-/// The bearings a sleeve goes into, as the bearing entry offers them.
-const BEARINGS_OFFERED: [Opt; 18] = [
-    opt("MR63", "MR63"),
-    opt("683", "683"),
-    opt("MR74", "MR74"),
-    opt("MR85", "MR85"),
-    opt("MR105", "MR105"),
-    opt("MR115", "MR115"),
-    opt("MR128", "MR128"),
-    opt("623", "623"),
-    opt("624", "624"),
-    opt("684", "684"),
-    opt("686", "686"),
-    opt("688", "688"),
-    opt("608", "608"),
-    opt("6700", "6700"),
-    opt("6701", "6701"),
-    opt("6800", "6800"),
-    opt("6802", "6802"),
-    opt("6900", "6900"),
-];
-
 pub(crate) const BORE: BoreKeys = BoreKeys { size: "bore", shape: "bore_shape", flat: "bore_flat" };
 
 pub fn entry() -> Entry {
@@ -83,7 +61,8 @@ pub fn entry() -> Entry {
         num("outside_size", "Outside size (mm, 0 = from the scale)", 0.0, 0.0, 60.0)
             .help("Across the outside's flats, or its diameter, in mm: as drawn, with no hole compensation (the outer part's bore has it). 0: 8 at 1/10, scaled")
             .when(sleeve()),
-        choice("bearing", "Bearing", "608", &BEARINGS_OFFERED).help("The bought bearing the sleeve goes into: its bore is the sleeve's outside").when(When::Is("kind", "bearing")),
+        // The bearings a sleeve goes into, with their sizes, as the bearing entry offers them.
+        choice("bearing", "Bearing", "608", &super::bearing::BEARING_OPTS).help("The bought bearing the sleeve goes into: its bore is the sleeve's outside").when(When::Is("kind", "bearing")),
         choice("thread", "Stud thread", "M3", &THREADS).help("The ball stud's thread, tapped straight into the boss").when(When::Is("kind", "ball_stud")),
         num("spring_od", "Spring outside Ø (mm, 0 = from the scale)", 0.0, 0.0, 60.0).help("The bought spring's outside diameter, in mm. 0: 12 at 1/10, scaled").when(When::Is("kind", "spring_perch")),
         num("spring_id", "Spring inside Ø (mm, 0 = 0.7 of the outside)", 0.0, 0.0, 60.0).help("The spring's inside diameter, in mm: the perch's spigot centres it").when(When::Is("kind", "spring_perch")),

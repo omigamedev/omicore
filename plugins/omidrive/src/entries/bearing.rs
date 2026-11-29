@@ -41,7 +41,8 @@ const BOLTS: [Opt; 3] = [opt("2", "2"), opt("3", "3 (on a circle, off the grid)"
 pub(crate) const BORE: BoreKeys = BoreKeys { size: "bore", shape: "bore_shape", flat: "bore_flat" };
 
 /// The catalogue's bearings (omicore's table), each with its sizes: d × D × B, open (shielded).
-const BEARING_OPTS: [Opt; 18] = [
+/// An adaptor's bearing sleeve offers them too.
+pub(crate) const BEARING_OPTS: [Opt; 18] = [
     opt("MR63", "MR63").tip("3 × 6 × 2 (2.5 shielded)"),
     opt("683", "683").tip("3 × 7 × 2 (3)"),
     opt("MR74", "MR74").tip("4 × 7 × 2 (2.5)"),

@@ -82,7 +82,8 @@ pub fn entry() -> Entry {
             .link(readme::PROFILES),
         num("size", "Size (mm, 0 = from the scale)", 0.0, 0.0, 30.0).help("The diameter, or the width across flats for a hex or a square, in mm. 0: 6 at 1/10, scaled, at least 3"),
         num("flat", "Across the flat (mm, 0 = auto)", 0.0, 0.0, 30.0)
-            .help("A D from its flat to the far side, or a double D between its flats, in mm. Auto: 0.5 off a D (5 mm: 4.5), 0.7 of a double D")
+            // As a bore's flat says it, so the manifest writes the words once.
+            .help("A D shaft from its flat to the far side, or a double D between its flats, in mm. Auto: 0.5 off a D (5 mm: 4.5), 0.7 of a double D")
             .when(When::OneOf("profile", &["d", "double_d"])),
         num("length", "Length (mm, 0 = from the scale)", 0.0, 0.0, 500.0)
             .help("The whole shaft's length, in mm: a stepped shaft's first segment, a telescoping pair's length pushed together. 0: 60 at 1/10, scaled"),
