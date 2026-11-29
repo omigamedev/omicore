@@ -68,7 +68,7 @@
         {"entry": "print-check", "params": {"marks": true}}
       ],
       "body_colours": {"Bracket": "blue", "Bracket fixed": "teal", "Print check mark *": "red"},
-      "camera": {"yaw": -42, "pitch": 7, "fov": 22, "fill": 0.9}
+      "camera": {"yaw": -42, "pitch": 8, "fov": 10, "fill": 0.9}
     },
     {
       "name": "split-plate",
