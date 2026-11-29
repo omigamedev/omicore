@@ -215,8 +215,11 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> Result<
         None
     };
     let pinion = super::steering::build_saver(&mut run, ctx, &plan.saver, &[], Some((teeth, pitch_r)), &ball, &saver_name)?;
-    // Upside down as it prints; turned half a tooth so a gap meets the rack's middle tooth.
-    let half_tooth = PI / teeth;
+    // Upside down as it prints, its tooth 0 towards the rack on +X. The rack's teeth are centred
+    // half a pitch in from its ends, so an odd number puts a tooth at its middle, where the pinion
+    // meets it, and the pinion turns half a tooth to meet it with a gap; an even number puts a gap
+    // there, which tooth 0 meets.
+    let half_tooth = if r.teeth % 2 == 1 { PI / teeth } else { 0.0 };
     run.place(pinion, Place::about_z(half_tooth).then(&Place::about_x(PI)).then(&Place::shift([round(pinion_at[0]), 0.0, round(top)])));
     let rack = build_rack(&mut run, ctx, &r, ball.thread(), &rack_stem)?;
     run.place(rack, rack_place);
@@ -357,6 +360,35 @@ mod tests {
             let from_back = f[1] - (-1.25 * MODULE - BACK);
             assert!(f[0] < -r.groove && from_seat >= 1.5 && from_groove >= 1.5 && from_back >= 1.5, "{values}: {from_seat} {from_groove} {from_back}");
         }
+    }
+
+    #[test]
+    fn the_pinion_s_teeth_mesh_with_the_rack_s_as_they_are_placed() {
+        use crate::tests::{placed, Fake};
+        // Racks of an even and an odd number of teeth: a gap or a tooth at their middle, where the
+        // pinion meets them.
+        let mut counts = Vec::new();
+        for values in [json!({"mechanism": "rack"}), json!({"mechanism": "rack", "lock": 35}), json!({"mechanism": "rack", "arm": 25, "kingpins": 300, "lock": 40})] {
+            let mut h = Fake::default();
+            crate::entries::execute(&mut h, "steering", &values).unwrap();
+            let rack = h.comps.iter().find(|c| c.name.starts_with("Steering rack")).unwrap().name.clone();
+            let pinion = h.comps.iter().find(|c| c.name.starts_with("Servo saver pinion")).unwrap().name.clone();
+            counts.push(rack.rsplit('x').next().unwrap().parse::<u32>().unwrap() % 2);
+            let (rp, pp) = (placed(&h, &rack), placed(&h, &pinion));
+            let body = h.sketch(&format!("{rack} body profile")).unwrap();
+            let gear = h.sketch(&format!("{pinion} pinion profile")).unwrap();
+            // The pinion's outline, placed, in the rack's frame: none of it in the rack's teeth.
+            let into_rack = rp.inverse();
+            let deepest = crate::tests::along(&gear)
+                .into_iter()
+                .map(|p| {
+                    let q = into_rack.point(pp.point([p[0], p[1], 0.0]));
+                    crate::outline::clearance(&body, [q[0], q[1]])
+                })
+                .fold(f64::NEG_INFINITY, f64::max);
+            assert!(deepest <= 0.01, "{values}: the pinion's teeth lie {deepest} mm into the rack's");
+        }
+        assert!(counts.contains(&0) && counts.contains(&1), "{counts:?}");
     }
 
     #[test]
