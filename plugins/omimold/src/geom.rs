@@ -103,7 +103,9 @@ impl Frame {
 }
 
 /// A face counts as square to the pull within this, degrees: neither an undercut nor drafted.
-pub const SQUARE: f64 = 0.5;
+/// SolidCraft meshes a wall's rows of triangles leaning by the chord's sag over their height:
+/// 0.5 to 0.9° on a 5 mm boss meshed to 0.05 mm, which a tighter limit counts as undercut.
+pub const SQUARE: f64 = 1.0;
 
 /// The least gap between the mesh's corner levels a parting goes in the middle of, mm: a face at
 /// a level stays half of it clear of the parting, a few layers of the mould.
