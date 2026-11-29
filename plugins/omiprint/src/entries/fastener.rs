@@ -555,15 +555,15 @@ fn snap(flat: P, wall: bool) -> P {
 }
 
 /// The feature names a run gives, and the commands it sends, for one pick.
-struct Builder<'a> {
-    host: &'a mut dyn Host,
-    sketches: Vec<Value>,
+pub(crate) struct Builder<'a> {
+    pub(crate) host: &'a mut dyn Host,
+    pub(crate) sketches: Vec<Value>,
 }
 
 impl Builder<'_> {
     /// Adds a sketch of `outline` on the plane through `origin` with axes `x` and `y` (world), in
     /// `body`'s component. Returns its id.
-    fn sketch(&mut self, body: &Body, name: &str, plane: (V3, V3, V3), outline: &[omicore::outline::Piece]) -> Result<Value, Failure> {
+    pub(crate) fn sketch(&mut self, body: &Body, name: &str, plane: (V3, V3, V3), outline: &[omicore::outline::Piece]) -> Result<Value, Failure> {
         let mut feature = Sketch::of(name, Plane::Across(0.0), outline).feature(body.component);
         feature["plane"] = geom::plane(&body.place, plane.0, plane.1, plane.2);
         let reply = self.host.run("timeline.add", json!({ "feature": feature }))?;
@@ -577,7 +577,13 @@ impl Builder<'_> {
 
     /// Makes one cut at `frame`, named `name`.
     fn cut(&mut self, body: &Body, frame: &Frame, name: &str, cut: &Cut) -> Result<(), Failure> {
-        let target = json!([body.def]);
+        self.cut_into(body, frame, name, cut, std::slice::from_ref(&body.def))
+    }
+
+    /// Makes one cut at `frame`, named `name`, into each of `targets`: bodies of `body`'s
+    /// component, whose frame its sketches are drawn in.
+    pub(crate) fn cut_into(&mut self, body: &Body, frame: &Frame, name: &str, cut: &Cut, targets: &[String]) -> Result<(), Failure> {
+        let target = json!(targets);
         match cut {
             Cut::Hole(d) => {
                 let mut args = json!({"position": v3(frame.at), "diameter": d.diameter, "targets": target, "name": name});

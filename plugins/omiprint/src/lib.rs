@@ -12,6 +12,7 @@
 pub use omicore::{Failure, Host};
 
 pub mod analysis;
+pub mod cutting;
 pub mod entries;
 pub mod geom;
 pub mod holes;

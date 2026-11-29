@@ -989,7 +989,7 @@ pub fn cost(mesh: &Mesh, up: V3, lim: &Limits, lying: bool) -> Orientation {
     let edge = contour / total.sqrt();
     let height = hi - lo;
     let diag = mesh.diagonal().max(1e-9);
-    let mut cost = over * (1.0 + 1.0 / (1.0 + 10.0 * base + edge)) - 0.05 * base + 0.02 * height / diag;
+    let mut cost = over * (1.0 + 1.0 / (1.0 + 10.0 * base + edge)) + 0.05 * (1.0 - base).max(0.0) + 0.02 * height / diag;
     if lying {
         let axes = mesh.axes();
         let (a0, a1) = (mesh.range(axes[0]), mesh.range(axes[1]));
@@ -1029,7 +1029,9 @@ pub fn orientations(mesh: &Mesh, lim: &Limits, lying: bool) -> Vec<Orientation> 
         }
     }
     let mut out: Vec<Orientation> = kept.into_iter().map(|d| cost(mesh, d, lim, lying)).collect();
-    out.sort_by(|a, b| a.cost.total_cmp(&b.cost));
+    // Of ways that print as well, the one nearest +Z up, as the part was drawn.
+    let key = |o: &Orientation| o.cost + 1e-4 * (1.0 - o.up[2]);
+    out.sort_by(|a, b| key(a).total_cmp(&key(b)));
     out
 }
 
