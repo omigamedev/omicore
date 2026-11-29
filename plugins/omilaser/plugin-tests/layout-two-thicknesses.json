@@ -1,0 +1,34 @@
+{
+  "entry": "layout",
+  "description": "A gear cut from 3 mm sheet and one from 6 mm: each on a sheet of its own, the thickness read from its body",
+  "params": {},
+  "design": "two-sheets.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "placed": 2,
+        "sheets": [
+          {
+            "thickness_mm": 3.0,
+            "parts": [
+              "Gear z12 m2"
+            ]
+          },
+          {
+            "thickness_mm": 6.0,
+            "parts": [
+              "Gear z16 m2"
+            ]
+          }
+        ]
+      }
+    },
+    "model": {
+      "body_count": 4,
+      "total": {
+        "volume_mm3": 11446.92
+      }
+    },
+    "tolerance": 0.001
+  }
+}
