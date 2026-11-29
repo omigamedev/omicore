@@ -23,6 +23,7 @@ use crate::schema::{choice, flag, int, num, opt, Entry, Opt, Params, When};
 use crate::sketch::Plane;
 use crate::wheel::Hex;
 use crate::{Failure, Host};
+use omicore::balljoint::HINGE_PIN;
 use serde_json::{json, Value};
 use std::f64::consts::{FRAC_PI_2, PI};
 
@@ -126,7 +127,7 @@ pub struct Pivot {
 /// The pivot the form asks for. `room` is the most a bearing's outside may be.
 pub fn pivot_of(p: &Params, ctx: &Ctx) -> Result<Pivot, Failure> {
     let pr = &ctx.printer;
-    let d = sized(p.num("pin_diameter"), 3.0, 2.0, 0.5, ctx.scale);
+    let d = sized(p.num("pin_diameter"), HINGE_PIN, 2.0, 0.5, ctx.scale);
     let pin = match p.choice("pin") {
         "steel" => Pin::Steel,
         "screw" => match d {
