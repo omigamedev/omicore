@@ -33,6 +33,10 @@ pub enum Plane {
     /// y up it; extruding in the negative direction goes towards the axis. At −90° it is
     /// `Front(distance)`.
     Facing(f64, f64),
+    /// Any plane of the part: through `origin`, sketch x along `x` and sketch y along `y`, both unit
+    /// vectors square to each other, all in the part's own frame. The sketch's normal is x × y, so
+    /// extruding in the positive direction goes along it.
+    Custom { origin: [f64; 3], x: [f64; 3], y: [f64; 3] },
 }
 
 impl Plane {
@@ -47,6 +51,11 @@ impl Plane {
             Plane::Facing(a, d) => {
                 let (s, c) = a.sin_cos();
                 json!({"type": "custom", "plane": {"origin": [short(d * c), short(d * s), 0.0], "x_dir": [short(-s), short(c), 0.0], "y_dir": [0.0, 0.0, 1.0]}})
+            }
+            Plane::Custom { origin, x, y } => {
+                // A point to the micrometre, as lengths are given; a direction to 1e-9.
+                let at = |v: f64| (v * 1e6).round() / 1e6 + 0.0;
+                json!({"type": "custom", "plane": {"origin": origin.map(at), "x_dir": x.map(short), "y_dir": y.map(short)}})
             }
         }
     }
@@ -238,6 +247,9 @@ mod tests {
         let front = |p: Plane| Sketch::new("a", p).feature(0)["plane"].clone();
         assert_eq!(front(Plane::Facing(-std::f64::consts::FRAC_PI_2, 40.0)), front(Plane::Front(40.0)));
         assert_eq!(front(Plane::Facing(0.0, 40.0))["plane"], json!({"origin": [40.0, 0.0, 0.0], "x_dir": [0.0, 1.0, 0.0], "y_dir": [0.0, 0.0, 1.0]}));
+        // Any plane: a wall facing +X at x = 12.5, its x along Y and its y up.
+        let custom = front(Plane::Custom { origin: [12.5, -3.0000004, 7.25], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0] });
+        assert_eq!(custom, json!({"type": "custom", "plane": {"origin": [12.5, -3.0, 7.25], "x_dir": [0.0, 1.0, 0.0], "y_dir": [0.0, 0.0, 1.0]}}));
     }
 
     #[test]
