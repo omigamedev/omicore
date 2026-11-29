@@ -250,7 +250,7 @@ laser-cut gear meshes with a printed OmiGears gear of the same module and pressu
 layer is a laser part of its own, `Gear z24 m2 layer 1` and so on up the stack, its number scored
 on it; the bottom layer turns on a joint and the others ride on it.
 
-![A stepped helical gear of five layers on two pins, each turned a step from the one below, its D bore and its top layer's number](images/laminated-gear.png)
+![A stepped helical gear of five layers, each turned a step from the one below, its two pin holes, its D bore and its top layer's number](images/laminated-gear.png)
 
 | Setting | Default | Range |
 |---|---|---|
