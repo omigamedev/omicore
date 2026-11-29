@@ -1,7 +1,63 @@
 # Plan: printable vehicle parts for OmiGears, on SolidCraft main
 
-Status: **proposal for review. Nothing here is implemented yet.** Written 2026-11-28. Revision 3
+Status: milestones 0 to 9 are implemented on batch-2 (2026-11-29). Written 2026-11-28. Revision 4
 is the latest; where revisions disagree, the later one wins.
+
+## Revision 4 (2026-11-29): SolidCraft 0.52
+
+SolidCraft 0.52.0 came out on 29 November as a **prerelease**. The nine 0.51.0 plugins already run
+on it unchanged: every host case of all nine passes on 0.52.0 as on 0.51.2, and each package passes
+its `plugin check`. This revision lists what 0.52 adds that the plugins can use, to start once
+0.52 is a stable release. Milestone "10 · SolidCraft 0.52" tracks it, with issues
+[#65](https://github.com/omigamedev/omicore/issues/65) to
+[#72](https://github.com/omigamedev/omicore/issues/72).
+
+### R4.1 When, and which version
+
+- **Start when 0.52.0 (or a later 0.52) is a stable release.** Until then the 0.51 line stays on
+  0.51 features, and its releases keep working on 0.52.
+- **A static import or a new manifest field needs `min_host_version` 0.52.0.** SolidCraft 0.51
+  refuses a manifest field it doesn't know, and a component that imports `limits` can't load on
+  0.51; listing a capability as optional doesn't help. A plugin that uses one moves to its 0.52.x
+  line (version 0.52.0, as x.y follows SolidCraft's major.minor). A plugin that uses none can stay on
+  0.51.x.
+- *Open question:* the update check offers a plugin's latest release to everyone. On SolidCraft
+  0.51, a 0.52.0 release would be offered and then refused for its `min_host_version`. The release
+  notes should say so.
+
+### R4.2 What to adopt
+
+| 0.52 feature | What the plugins do with it | Plugins | Needs 0.52 |
+|---|---|---|---|
+| **Hints under fields.** A dialog hook's `hint` is drawn as a muted line under its field (0.51.2 shows it only as a tooltip) | Live computed values next to the inputs, as `printer` and `laser` already do. Gears: pitch and outside diameters, centre distance to the mate, contact ratio, and a warning for undercut or thin teeth. Wheels: tire outside diameter. Drive: overall ratio. Chassis: Ackermann and full-lock angles, shock stroke and compressed length. Power: holder outside size and pack voltage. Laser: box inside and outside sizes. Print: screw length to buy. At most 1024 bytes per hint; the hook runs read-only on a smaller budget | All | No: the hook already works on 0.51, so this can ship first |
+| **Install from URL.** Preferences › Plugins › Install from URL… takes `omigamedev/<id>`. It needs a stable, versioned release with exactly one plugin `.zip`, checked against GitHub's sha256 digest | Each README gets an Install line for it. `release.sh` already makes one `<id>-<version>.zip` in a stable release; it should also refuse to publish when a second `.zip` is attached | All | No (a reader on 0.52 can use it with today's releases) |
+| **`craft:host/limits@0.1.0`.** `get()` returns `fuel`, `memory-bytes`, `fuel-left` and `deadline-ms` | An omicore budget helper. The heavy commands check it before each costly stage, and then coarsen their sampling or stop with a reply that names what was finished. Today SolidCraft ends the run instead. This also settles the `mesh::read` tolerance up front. Commands: print-check, mold-check, split, OmiLaser's gear-plate, OmiWheels' track, and OmiGears' worm and hypoid | OmiPrint, OmiMold, OmiLaser, OmiWheels, OmiGears | Yes: a static import, and `host@0.1` required |
+| **Exporters write several files** (`"output": "files"`: a zip the app writes as a folder or a `.zip`) | OmiLaser Export gains "one file per sheet" slots: `sheet-1.lbrn2`… or `sheet-1.svg`…, plus a cut list naming each sheet's material, thickness and layer settings. The single-file slots stay | OmiLaser Export | Yes: a new manifest field |
+| **Thread flank angle and start offset** (threads are also twice as fast) | Printed threads that mate printed threads get a 90° profile. On an upright axis its flanks sit at 45° and meet the overhang rule, while a 60° thread's flanks sit only 30° from flat. Bought screws and nuts keep metric 60°. A start offset lets a cap or collar stop at a set angle (the shock cap's flats line up), and lets a thread carry on across a split seam. Host cases need new times once threads run faster | OmiChassis (shock), OmiPrint (printed threads, split), OmiDrive (gearbox) | Yes: new command fields |
+| **Placed components map thread limits, plane origins and body names into the part's frame** | Test the workarounds for parts made inside a moved or rotated component (and whether `solid.hole` there is fixed). Remove the ones 0.52 makes unnecessary, and add a host case for each command inside a rotated component | omicore, all | Yes, once a workaround is removed |
+| **Split Body along sketch curves; two-sided and symmetric tapered extrudes** | `split` cuts curved and dovetail seams straight along a sketch curve. OmiMold gets parting lines that follow a curve, and double-tapered keys and sprues drafted both ways from the parting plane in one feature | OmiPrint, OmiMold | Yes: new command fields |
+| **Picture grid.** Tiles show two lines of title, and a long title keeps its start and its end; typing a search hides the big picture | Read every option title in the picture grids: the word that tells options apart should come first or last | All | No |
+| **Windows reinstall.** Installing over an installed plugin retries "Access is denied" for about 2 s | The READMEs can drop "remove the old version first" for 0.52 | All | No |
+
+### R4.3 Not used, and why
+
+- **Panel layout files.** Our plugins have no panels, and the files are not for command forms.
+  They don't relieve the 64 KiB `plugin.json` cap either, so OmiGears (61.8 KB) stays the tight one.
+- **Plugin data in exporters.** `needs_plugin_data` is accepted, but exporters still don't receive
+  the data. OmiLaser Export keeps finding laser parts by their role names (R3.4).
+- **Workshop index (RFC 0017).** This is a design document only, not shipped yet. When it lands,
+  each plugin needs one listing (`id`, `repo`, `tier`, `kind`, `summary`, `tags`, `licence`,
+  `homepage`, `sources`) taken from its `solidcraft-workshop.json`. Our `<id>-<version>.zip`
+  assets and `updates.github` already match its rules.
+- **Transform Face, edge-flange bend offsets, Coil with triangle grooves, importers asking before
+  reading neighbouring files.** None of them fits a part we make. Coil is worth a timing test against
+  OmiGears' worm before it is set aside.
+
+### R4.4 Testing
+
+`tools/test_all.sh` runs against any CLI (`SOLIDCRAFT_CLI`). `SOLIDCRAFT_SETTINGS_DIR` keeps a
+second CLI's settings apart. Until the 0.52 line exists, every release candidate is tested on both
+0.51.2 and 0.52. After that, the 0.52.x line is tested on 0.52 only.
 
 ## Revision 3 (2026-11-28): fasteners, splitting, molds, laser, and the repositories
 
@@ -358,6 +414,7 @@ the exporter finds laser parts by their role names.
 | 7 · OmiPower | `battery`, `motor-mount`, `servo-mount`, `tray` |
 | 8 · OmiMold | `mold`, `mold-box`, `ring-mold`, `mold-check` |
 | 9 · OmiLaser | `laser`, `plate`, `box`, `gear-plate`, `engrave-jig`, `layout`; OmiLaser Export |
+| 10 · SolidCraft 0.52 | Revision 4: hints under fields, URL install, budgets, several export files, printed threads, split along curves. Starts when 0.52 is stable |
 | Later | Section 6.3 and other vehicles |
 
 Decided on 28 November ([#12](https://github.com/omigamedev/omicore/issues/12) and
