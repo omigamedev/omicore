@@ -1211,6 +1211,89 @@ fn the_tie_rods_cups_take_the_arms_studs_as_kpi_and_caster_tilt_them() {
 
 // ---- every entry ---------------------------------------------------------------------------------
 
+/// Every command as its form opens, and the steering's other mechanism.
+fn defaults() -> Vec<(&'static str, Value)> {
+    let mut all: Vec<(&'static str, Value)> = entries::all().iter().map(|e| (e.name, json!({}))).collect();
+    all.push(("steering", json!({"mechanism": "rack"})));
+    all
+}
+
+#[test]
+fn every_command_builds_with_its_defaults_at_every_scale() {
+    // A size left at 0 is the scale's, and a form's defaults build at every scale a model takes,
+    // 1/8 to 1/28.
+    let mut refused = Vec::new();
+    for n in 8..=28 {
+        for (entry, params) in defaults() {
+            let mut h = Fake::default();
+            h.set_param("omi_scale", &n.to_string(), "");
+            if let Err(e) = build(&mut h, entry, params.clone()) {
+                refused.push(format!("1/{n} {entry} {params}: {e:?}"));
+            }
+        }
+    }
+    assert!(refused.is_empty(), "{} refused:\n{}", refused.len(), refused.join("\n"));
+}
+
+#[test]
+fn the_choices_that_take_sizes_from_the_scale_build_at_every_scale() {
+    // The choices whose sizes the scale gives and the checks weigh: a bought horn's saver and a
+    // micro's, bought balls and their rods, screwed cups and links, pins on bearings or screws,
+    // studs and kingpins.
+    let variants = [
+        ("steering", json!({"horn": "bought"})),
+        ("steering", json!({"horn": "bought", "mechanism": "rack"})),
+        ("steering", json!({"servo": "micro"})),
+        ("steering", json!({"servo": "micro", "mechanism": "rack"})),
+        ("steering", json!({"spline": "15t"})),
+        ("steering", json!({"ball": "bought", "bought_ball": "auto"})),
+        ("steering", json!({"rod": "threaded"})),
+        ("steering", json!({"knuckles": false})),
+        ("steering", json!({"knuckles": false, "mechanism": "rack"})),
+        ("balljoint", json!({"kind": "stud"})),
+        ("balljoint", json!({"kind": "link"})),
+        ("balljoint", json!({"kind": "link", "rod": "threaded"})),
+        ("balljoint", json!({"kind": "link", "rod": "turnbuckle"})),
+        ("balljoint", json!({"cup": "screwed"})),
+        ("balljoint", json!({"kind": "link", "cup": "screwed"})),
+        ("balljoint", json!({"seat": "sliding"})),
+        ("balljoint", json!({"seat": "press"})),
+        ("balljoint", json!({"ball": "bought", "bought_ball": "auto"})),
+        ("balljoint", json!({"kind": "link", "rod": "turnbuckle", "ball": "bought", "bought_ball": "auto"})),
+        ("arm", json!({"type": "upper"})),
+        ("arm", json!({"type": "trailing"})),
+        ("arm", json!({"type": "trailing", "axle_bearing": "ball"})),
+        ("arm", json!({"outer": "pin"})),
+        ("arm", json!({"seat": "sliding"})),
+        ("arm", json!({"pin": "steel"})),
+        ("arm", json!({"pin": "screw"})),
+        ("arm", json!({"bushing": "bearing"})),
+        ("arm", json!({"pin": "steel", "bushing": "bearing"})),
+        ("arm", json!({"pin": "screw", "bushing": "bearing"})),
+        ("arm", json!({"ball": "bought", "bought_ball": "auto"})),
+        ("knuckle", json!({"pivot": "kingpin"})),
+        ("knuckle", json!({"type": "rear", "pivot": "pin"})),
+        ("knuckle", json!({"type": "rear"})),
+        ("knuckle", json!({"axle": "steel"})),
+        ("knuckle", json!({"axle": "bearings"})),
+        ("knuckle", json!({"ball": "bought", "bought_ball": "auto"})),
+        ("shock", json!({"upper_end": "cup"})),
+        ("shock", json!({"lower_end": "eye"})),
+        ("shock", json!({"ball": "bought", "bought_ball": "auto"})),
+    ];
+    let mut refused = Vec::new();
+    for n in 8..=28 {
+        for (entry, params) in &variants {
+            let mut h = Fake::default();
+            h.set_param("omi_scale", &n.to_string(), "");
+            if let Err(e) = build(&mut h, entry, params.clone()) {
+                refused.push(format!("1/{n} {entry} {params}: {e:?}"));
+            }
+        }
+    }
+    assert!(refused.is_empty(), "{} refused:\n{}", refused.len(), refused.join("\n"));
+}
+
 #[test]
 fn a_preview_leaves_out_the_print_faces_the_joints_and_the_bought_parts() {
     for entry in entries::all() {
