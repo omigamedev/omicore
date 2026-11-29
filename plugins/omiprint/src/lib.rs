@@ -79,12 +79,19 @@ fn group_icon(_label: &str) -> &'static str {
     "icons/print.svg"
 }
 
+/// The entries whose parts Edit part changes: the printer's test pieces (its profile makes no part),
+/// fastener holes, and split pieces. The print check makes nothing to edit.
+pub const EDITABLE: [&str; 3] = ["printer", "fastener", "split"];
+
+/// Edit part: omicore's record and Edit flow ([`omicore::edit`]).
+pub const EDIT: omicore::edit::Edit = omicore::edit::Edit::new(&META, &EDITABLE, entries::all, entries::execute);
+
 /// `plugin.json`, written from the entries' declarations.
 pub fn plugin_json() -> String {
-    manifest::manifest(&META, &entries::all(), &COMMANDS, false)
+    EDIT.manifest(&COMMANDS, false)
 }
 
-omicore::command_plugin!(crate::entries::execute, hook = crate::entries::update_fields);
+omicore::command_plugin!(edit = crate::EDIT, hook = crate::entries::update_fields);
 
 #[cfg(test)]
 mod tests;
