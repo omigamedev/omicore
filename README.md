@@ -17,7 +17,7 @@ in this repository, which it holds as a git submodule (`core/`).
 | OmiDrive | [omidrive](https://github.com/omigamedev/omidrive) | `shaft`, `ujoint`, `coupling`, `bearing`, `adaptor`, `differential`, `gearbox`, `axle` | planned |
 | OmiChassis | [omichassis](https://github.com/omigamedev/omichassis) | `balljoint`, `arm`, `knuckle`, `shock`, `steering`, `block`, `bracket` | planned |
 | OmiPower | [omipower](https://github.com/omigamedev/omipower) | `battery`, `motor-mount`, `servo-mount`, `tray` | planned |
-| OmiMold | [omimold](https://github.com/omigamedev/omimold) | `mold`, `mold-box`, `ring-mold`, `mold-check` | planned |
+| OmiMold | [omimold](https://github.com/omigamedev/omimold) | `mold`, `mold-box`, `ring-mold`, `mold-check` | built (0.51.0, unreleased) |
 | OmiLaser | [omilaser](https://github.com/omigamedev/omilaser) | `laser`, `plate`, `box`, `gear-plate`, `engrave-jig`, `layout` | planned |
 | OmiLaser Export | [omilaser-export](https://github.com/omigamedev/omilaser-export) | an exporter: LightBurn projects (`.lbrn2`) and laser SVGs | planned |
 
@@ -61,8 +61,9 @@ build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 | `crates/omicore/src/schema.rs`, `manifest.rs` | The forms' fields (their help, "More about this field" links, and their options' tips and pictures), and a plugin's `plugin.json` written from them |
 | `crates/omicore/src/bore.rs` | Fits, bores and hubs |
 | `crates/omicore/src/model.rs` | A run: components, placements, joints and couplings, and each part's print face |
+| `crates/omicore/src/mesh.rs` | A body's triangle mesh as `model.mesh` gives it: areas, volumes (below a plane too), the faces facing a way, high points, regions, rays and thicknesses |
 | `crates/omicore/src/lib.rs` | The host interface, and `command_plugin!`, the WebAssembly component a command plugin exports |
-| `crates/omicore/src/fake.rs` | The fake SolidCraft host every plugin's native tests run against (the `fake` feature): components, the timeline, bodies, joints, the plugin's data, the design's parameters, box-shaped bodies whose faces it answers for, print faces, and whether a run is a preview |
+| `crates/omicore/src/fake.rs` | The fake SolidCraft host every plugin's native tests run against (the `fake` feature): components, the timeline, bodies, joints, the plugin's data, the design's parameters, box-shaped bodies whose faces, meshes and points it answers for, print faces, and whether a run is a preview |
 | `tools/plugin_tests.py` | Writes a plugin's host tests from what its built zip makes in a headless SolidCraft |
 | `plugins/omigears/src/entries/` | OmiGears' commands: each one's form and how it builds what the form asks for |
 | `plugins/omigears/src/edit.rs` | The records and Edit gear |
@@ -70,6 +71,9 @@ build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 | `plugins/omiprint/src/holes.rs` | What each kind of fastener hole cuts, in each print orientation, so that it prints without support |
 | `plugins/omiwheels/src/section.rs` | A wheel's geometry: the classes and wheel hexes, the rim's section with its bead seats, the tire's section and hollow, and the treads' lugs |
 | `plugins/omiwheels/src/entries/` | OmiWheels' commands: rims (with their beadlock rings and their tires), tires and their inserts, and hubs |
+| `plugins/omimold/src/materials.rs` | The casting materials (Smooth-On's data, with sources), what to mix, and how each pairs with the mold it is cast in |
+| `plugins/omimold/src/geom.rs` | A mold's frame, where it parts, where air gathers and resin goes in, and a tire's axis and fill |
+| `plugins/omimold/src/entries/` | OmiMold's commands: printed molds, silicone mold boxes, tire ring molds, and the mold check |
 
 `./build.sh --plugin <id>` writes the plugin's `plugin.json` (`cargo run -p <id> --example
 <id>-manifest`), runs the tests of omicore and the plugin, builds the component, and zips the
