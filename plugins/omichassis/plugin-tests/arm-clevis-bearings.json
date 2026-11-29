@@ -1,0 +1,26 @@
+{
+  "entry": "arm",
+  "description": "A pin clevis at the outer end, the arm turning in flanged bearings on a steel pin",
+  "params": {
+    "outer": "pin",
+    "bushing": "bearing",
+    "pin": "steel"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Lower arm 70",
+          "Arm mount 30"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 14947.61
+      }
+    },
+    "tolerance": 0.001
+  }
+}

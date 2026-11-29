@@ -33,6 +33,10 @@ pub enum Plane {
     /// y up it; extruding in the negative direction goes towards the axis. At −90° it is
     /// `Front(distance)`.
     Facing(f64, f64),
+    /// Any plane of the part: through `origin`, sketch x along `x` and sketch y along `y`, two
+    /// directions square to each other; extruding goes along x × y. For a feature square to a
+    /// tilted axis, such as a knuckle's axle leaning by its kingpin's inclination.
+    Custom { origin: [f64; 3], x: [f64; 3], y: [f64; 3] },
 }
 
 impl Plane {
@@ -48,6 +52,38 @@ impl Plane {
                 let (s, c) = a.sin_cos();
                 json!({"type": "custom", "plane": {"origin": [short(d * c), short(d * s), 0.0], "x_dir": [short(-s), short(c), 0.0], "y_dir": [0.0, 0.0, 1.0]}})
             }
+            Plane::Custom { origin, x, y } => {
+                let unit = |v: [f64; 3]| {
+                    let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+                    v.map(|c| short(c / n))
+                };
+                json!({"type": "custom", "plane": {"origin": origin.map(short), "x_dir": unit(x), "y_dir": unit(y)}})
+            }
+        }
+    }
+
+    /// Where the sketch point `p` lies in the part.
+    pub fn point(&self, p: [f64; 2]) -> [f64; 3] {
+        let (o, x, y) = self.frame();
+        [0, 1, 2].map(|i| o[i] + p[0] * x[i] + p[1] * y[i])
+    }
+
+    /// The plane's origin and its sketch x and y directions in the part, as unit vectors.
+    fn frame(&self) -> ([f64; 3], [f64; 3], [f64; 3]) {
+        let unit = |v: [f64; 3]| {
+            let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            v.map(|c| c / n)
+        };
+        match *self {
+            Plane::Across(z) => ([0.0, 0.0, z], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+            Plane::Axial => ([0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+            Plane::AxialAt(a) => ([0.0; 3], [a.cos(), a.sin(), 0.0], [0.0, 0.0, 1.0]),
+            Plane::Front(d) => ([0.0, -d, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+            Plane::Facing(a, d) => {
+                let (s, c) = a.sin_cos();
+                ([d * c, d * s, 0.0], [-s, c, 0.0], [0.0, 0.0, 1.0])
+            }
+            Plane::Custom { origin, x, y } => (origin, unit(x), unit(y)),
         }
     }
 }
@@ -238,6 +274,23 @@ mod tests {
         let front = |p: Plane| Sketch::new("a", p).feature(0)["plane"].clone();
         assert_eq!(front(Plane::Facing(-std::f64::consts::FRAC_PI_2, 40.0)), front(Plane::Front(40.0)));
         assert_eq!(front(Plane::Facing(0.0, 40.0))["plane"], json!({"origin": [40.0, 0.0, 0.0], "x_dir": [0.0, 1.0, 0.0], "y_dir": [0.0, 0.0, 1.0]}));
+        // Any plane, its directions made unit: square to an axle leaning 10° from Z towards -Y.
+        let (s, c) = 10f64.to_radians().sin_cos();
+        let tilted = Plane::Custom { origin: [1.0, 2.0, 3.0], x: [2.0, 0.0, 0.0], y: [0.0, c, s] };
+        let plane = front(tilted)["plane"].clone();
+        assert_eq!((plane["origin"].clone(), plane["x_dir"].clone()), (json!([1.0, 2.0, 3.0]), json!([1.0, 0.0, 0.0])));
+        assert!((plane["y_dir"][1].as_f64().unwrap() - c).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_planes_points_lie_where_its_feature_puts_them() {
+        let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-12);
+        assert!(near(Plane::Across(2.5).point([1.0, 2.0]), [1.0, 2.0, 2.5]));
+        assert!(near(Plane::Axial.point([3.0, 4.0]), [3.0, 0.0, 4.0]));
+        assert!(near(Plane::Front(5.0).point([1.0, 2.0]), [1.0, -5.0, 2.0]));
+        assert!(near(Plane::AxialAt(std::f64::consts::FRAC_PI_2).point([3.0, 1.0]), [0.0, 3.0, 1.0]));
+        assert!(near(Plane::Facing(0.0, 40.0).point([2.0, 3.0]), [40.0, 2.0, 3.0]));
+        assert!(near(Plane::Custom { origin: [1.0, 1.0, 1.0], x: [0.0, 2.0, 0.0], y: [0.0, 0.0, 3.0] }.point([1.0, 1.0]), [1.0, 2.0, 2.0]));
     }
 
     #[test]

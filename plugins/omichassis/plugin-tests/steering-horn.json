@@ -1,0 +1,29 @@
+{
+  "entry": "steering",
+  "description": "The linkage alone, its saver screwed to the servo's own horn",
+  "params": {
+    "knuckles": false,
+    "horn": "bought"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Servo saver horn",
+          "Bellcrank",
+          "Bellcrank post",
+          "Ball stud 6",
+          "Drag link 6 x 55",
+          "Tie rod 6 x 46.27"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 11,
+      "total": {
+        "volume_mm3": 45154.76
+      }
+    },
+    "tolerance": 0.001
+  }
+}

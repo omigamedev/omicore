@@ -1,0 +1,10 @@
+{
+  "entry": "balljoint",
+  "description": "A printed ball under 4.8 mm is refused: its screw has no room",
+  "params": {
+    "diameter": 4
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

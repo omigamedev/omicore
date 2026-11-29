@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "omichassis",
+  "name": "OmiChassis",
+  "kind": "plugin",
+  "version": "0.51.0",
+  "licence": "MIT",
+  "min_app_version": "0.51.0",
+  "summary": "RC corners to 3D print without supports: ball joints and links, A-arms and trailing arms, steering knuckles, and steering solved for Ackermann.",
+  "description": "Rod ends, turnbuckle links, arms on pins and bearings, knuckles with caster and KPI for OmiWheels' hubs, and a bellcrank or rack linkage driven through a printed servo saver, all joined.",
+  "category": "generators",
+  "tags": ["rc", "rc-cars", "suspension", "steering", "ackermann", "ball-joints", "3d-printing", "support-free", "robotics", "chassis"],
+  "permissions": ["commands:body", "commands:browser", "commands:component", "commands:document", "commands:joint", "commands:occurrence", "commands:parameters", "commands:plugin", "commands:solid", "commands:timeline"],
+  "files": [
+    { "asset": "omichassis-0.51.0.zip", "role": "package" },
+    { "path": "images/omichassis-landscape.png", "role": "image" },
+    { "path": "images/front-corner.png", "role": "image" },
+    { "path": "images/steering-bellcrank.png", "role": "image" },
+    { "path": "images/steering-rack.png", "role": "image" },
+    { "path": "images/ball-joints.png", "role": "image" },
+    { "path": "images/arms.png", "role": "image" },
+    { "path": "images/knuckles.png", "role": "image" }
+  ]
+}

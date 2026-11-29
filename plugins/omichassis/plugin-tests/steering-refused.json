@@ -1,0 +1,10 @@
+{
+  "entry": "steering",
+  "description": "Kingpins too close for the steering arms are refused",
+  "params": {
+    "kingpins": 90
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

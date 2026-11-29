@@ -1,6 +1,8 @@
 //! Servos and their output splines, from the battery notes
 //! (`docs/research/notes/Printable RC vehicle mechanics/battery_electronics.md`, section 6) and the
-//! plan's section 4.3. A value no drawing confirmed is marked `// unverified`.
+//! plan's section 4.3. A value no drawing confirmed is marked `// unverified`. OmiPower's servo
+//! mounts and horns and OmiChassis' servo savers fit the same servos and splines. Pure data, no
+//! host calls.
 
 /// A servo class: its case, its ears and its output, mm.
 #[derive(Clone, Copy, Debug, PartialEq)]

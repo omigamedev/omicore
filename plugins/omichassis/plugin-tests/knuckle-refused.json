@@ -1,0 +1,10 @@
+{
+  "entry": "knuckle",
+  "description": "A front knuckle on a hinge pin is refused: it could not steer",
+  "params": {
+    "pivot": "pin"
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

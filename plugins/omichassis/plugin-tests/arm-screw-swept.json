@@ -1,0 +1,26 @@
+{
+  "entry": "arm",
+  "description": "An M3 screw as the pin, turned 8 degrees and tilted 4",
+  "params": {
+    "pin": "screw",
+    "yaw": 8,
+    "pitch": 4
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Lower arm 70",
+          "Arm mount 30"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 11166.41
+      }
+    },
+    "tolerance": 0.001
+  }
+}
