@@ -255,6 +255,54 @@ tight) or by the servo's own **bought horn**, screwed to the hub at its holes' r
 upside down, its spline opening upward. The reply gives how far the servo turns each way to reach
 the lock; more than 60° is refused (servos turn about 45°).
 
+## Blocks on the grid
+
+![A frame of beams, a plate, corners, tees and cube connectors, pinned together on the grid](images/grid-frame.png)
+
+The **Frame** button makes the parts of the building-block grid, which every Omi mount, holder and
+bracket shares, so anything pins or screws to anything and can be moved later:
+
+| Block | What it is |
+|---|---|
+| **Beam** (default) | A straight beam of holes one pitch apart: 9 holes, 0.9 of the pitch wide and 0.7 thick |
+| **Bent beam** | Two arms meeting at a hole they share, the second turned by the **bend** (45°, or 53.13° for a 3-4-5 triangle) |
+| **Corner** | An L of two arms at 90°, sharing the corner hole |
+| **Tee** | A bar of an odd number of holes and a stem from its middle hole |
+| **Plate** | Rows of holes in a flat plate, 0.3 of the pitch thick: 9 × 5 by default, up to the bed |
+| **Cube connector** | A cube with a hole along each axis, so beams meet it from three directions |
+| **Pin**, **axle** | See below |
+| **Spacer** | A sleeve that slides on a pin or an axle, half a pitch long |
+
+Beams, connectors and plates print flat, their holes upright and their mouths on the bed
+chamfered; a cube stands on a face, its level holes teardrops; a spacer stands on its end. Every
+hole is the grid's, with the printer's hole compensation.
+
+### The Omi grid and the toy grid
+
+Both grids are offered, as decided for all the Omi plugins:
+
+- the **Omi grid**, the default: holes 4.8 mm across, 10 mm apart at 1/10, following the model's
+  scale (12.5 at 1/8, 6.5 at 1/16, never under 5 apart or 2.5 across). A **pitch** or a **hole**
+  you type is used as it is;
+- the **toy grid**: holes 4.8 mm across, 8 mm apart at every scale, so building-block toys' pins
+  and axles fit; beams are then 7.2 thick and plates 3.2, as theirs are.
+
+### Pins and axles
+
+| Pin | Fit |
+|---|---|
+| **Friction pin** (default) | The hole and the profile's press fit: it holds where it is put |
+| **Snap pin** | The hole less the sliding fit, so it turns, with a bead at each end 0.3 mm proud of the hole and a slot splitting the end: it snaps past the far face and stays in |
+| **Axle-pin** | A friction pin on one side and an axle on the other: a wheel or a gear on a beam |
+
+A pin goes **through** two or three beams. An **axle** is a **cross** (arms 0.375 of it wide, as
+the toys') or a **hex**, the sliding fit under the hole across its corners, so it turns in the
+round holes and drives a part of its shape; its length is in pitches. Pins and axles print
+**lying on a flat**, so they bend along their layers: a cross lies turned 45°, every face at 45°,
+on its lower arms' tips; a hex lies on a flat. Under 2.5 mm across a printed pin is refused: buy
+one. **Bought** makes no print but a reference of the steel rod that slides in the holes (the
+toy's own pin or axle on the toy grid), and the reply lists it.
+
 ## Fits and printing
 
 OmiChassis reads the printer profile from the design (`print_*` parameters, written by OmiPrint's

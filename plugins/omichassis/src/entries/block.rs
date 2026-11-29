@@ -1,0 +1,619 @@
+//! Blocks of the building-block grid (plan, revision 2 and R3.5, `block`; the visual plan's
+//! `block` card): beams straight or bent, L and T connectors, plates, cube connectors, pins,
+//! axles and spacers, on the Omi grid (10 mm at 1/10, following the scale) or the 8 mm toy grid,
+//! fixed at every scale so building-block toys' pins and axles fit. Their holes are the grid's,
+//! with the printer's hole compensation; a printed pin or axle fits them by the profile's classes.
+//!
+//! Beams, connectors and plates print flat with their holes upright, the holes' mouths on the bed
+//! chamfered; a cube stands on a face, its level holes teardrops; pins and axles print lying on a
+//! flat, so bending runs along their layers; a spacer stands on its end.
+
+use super::{declare, extrude, mm, note, readme, reference_field, slab, Ctx, Hand, Op};
+use crate::geometry::round;
+use crate::grid::Grid;
+use crate::kit::{teardrop, Tip};
+use crate::outline::{moved, polygon, Move, Piece, P};
+use crate::parts::{circle, cut_circle, hull, rect, PIN_FLAT};
+use crate::schema::{choice, int, num, opt, Entry, Opt, Params, When};
+use crate::sketch::Plane;
+use crate::{Failure, Host};
+use serde_json::{json, Value};
+use std::f64::consts::{FRAC_PI_4, PI};
+
+const KINDS: [Opt; 9] = [
+    opt("beam", "Beam").tip("A straight beam of holes one pitch apart: the grid's bar").image("pictures/block-beam.png"),
+    opt("bent", "Bent beam").tip("Two arms of holes meeting at a hole they share, at the angle you give").image("pictures/block-bent.png"),
+    opt("corner", "Corner").tip("An L of two arms at 90°, sharing the corner hole: it squares a frame").image("pictures/block-corner.png"),
+    opt("tee", "Tee").tip("A bar and a stem from its middle hole: three ways in a plane").image("pictures/block-tee.png"),
+    opt("plate", "Plate").tip("A flat plate of rows of holes: a deck, a floor, a mount's base").image("pictures/block-plate.png"),
+    opt("cube", "Cube connector").tip("A cube with a hole along each axis: beams meet it from three directions").image("pictures/block-cube.png"),
+    opt("pin", "Pin").tip("A pin through two or three beams, printed lying on a flat, or bought").image("pictures/block-pin.png"),
+    opt("axle", "Axle").tip("A cross or hex axle that turns in the round holes and drives what has its shape").image("pictures/block-axle.png"),
+    opt("spacer", "Spacer").tip("A short sleeve that slides on a pin or an axle and keeps parts apart").image("pictures/block-spacer.png"),
+];
+
+const GRIDS: [Opt; 2] = [
+    opt("omi", "Omi grid (10 mm at 1/10, scales)").tip("Holes 4.8 mm across, 10 mm apart at 1/10, following the model's scale"),
+    opt("toy", "Toy grid (8 mm)").tip("Holes 4.8 mm across, 8 mm apart at every scale, for building-block toys' pins and axles"),
+];
+
+const PINS: [Opt; 3] = [
+    opt("friction", "Friction pin").tip("A plain pin a press fit in the holes: it holds where it is put").image("pictures/pin-friction.png"),
+    opt("snap", "Snap pin").tip("Slotted ends with a bead that snaps past the far face: it turns freely and stays in").image("pictures/pin-snap.png"),
+    opt("axle_pin", "Axle-pin").tip("A friction pin on one side, an axle on the other: a wheel or gear on a beam").image("pictures/pin-axle.png"),
+];
+
+const SECTIONS: [Opt; 2] = [
+    opt("cross", "Cross").tip("A + section, as building-block axles: it turns in a round hole and drives a cross hole").image("pictures/axle-cross.png"),
+    opt("hex", "Hex").tip("A hexagon lying on a flat: it turns in a round hole and drives a hex hole").image("pictures/axle-hex.png"),
+];
+
+const MADE: [Opt; 2] = [
+    opt("printed", "Printed").tip("Printed lying on a flat, its layers along it"),
+    opt("bought", "Bought").tip("A bought steel rod, or the toy's own pin or axle: shown as a reference"),
+];
+
+pub fn entry() -> Entry {
+    let kind = |k: &'static str| When::Is("kind", k);
+    let lengthy = || When::NoneOf("kind", &["cube", "pin", "spacer"]);
+    let pinned = || kind("pin").or(kind("axle"));
+    let omi = || When::NoneOf("grid", &["toy"]);
+    let fields = vec![
+        choice("kind", "Block", "beam", &KINDS).help("What to make: beams, connectors, plates, pins, axles or spacers, all on one grid").link(readme::BLOCKS).section("Block"),
+        choice("grid", "Grid", "omi", &GRIDS).help("The Omi grid follows the model's scale; the toy grid is 8 mm at every scale, so toys' pins and axles fit").link(readme::GRID),
+        num("pitch", "Pitch (mm, 0 = the grid's)", 0.0, 0.0, 30.0).help("Between neighbouring holes, in mm: 10 at 1/10 on the Omi grid, from 5 to 30").link(readme::GRID).when(omi()),
+        num("hole", "Hole Ø (mm, 0 = the grid's)", 0.0, 0.0, 10.0).help("The holes, in mm, before hole compensation: 4.8 at 1/10, from 2.5 to 10").when(omi()),
+        int("holes", "Holes", 9, 1, 31).help("Along a beam, a connector's first arm or a plate's rows; an axle's length in pitches").when(lengthy()),
+        int("holes_b", "Second arm or rows", 5, 1, 31).help("A bent beam's, a corner's or a tee's second arm, counting the hole it shares; a plate's rows").when(When::OneOf("kind", &["bent", "corner", "tee", "plate"])),
+        num("angle", "Bend (°)", 45.0, 15.0, 150.0).help("How far the second arm turns from straight, in degrees: 45, or 53.13 for a 3-4-5 triangle").when(kind("bent")),
+        num("thickness", "Thickness (mm, 0 = from the grid)", 0.0, 0.0, 30.0)
+            .help("In mm. 0: a beam 0.7 of the pitch (7.2 on the toy grid), a plate 0.3 (3.2), a spacer 0.5 (4)")
+            .when(When::NoneOf("kind", &["cube", "pin", "axle"])),
+        choice("pin", "Pin", "friction", &PINS).help("A friction pin that holds, a snap pin that turns and stays, or an axle-pin").link(readme::PINS).section("Pin or axle").when(kind("pin")),
+        int("span", "Through beams", 2, 1, 3).help("How many beams' thicknesses the pin goes through").when(kind("pin")),
+        choice("section", "Axle", "cross", &SECTIONS).help("The axle's section: a cross, or a hexagon").link(readme::PINS).when(kind("axle").or(kind("pin").and(When::Is("pin", "axle_pin")))),
+        choice("made", "Made", "printed", &MADE).help("Printed lying on a flat, or bought and shown as a reference").when(pinned()),
+        reference_field("Adds a bought pin or axle as a body of its own, where it goes: a reference, not printed").section("Options").when(pinned()),
+    ];
+    declare("block", "Grid block", "Block", fields)
+}
+
+/// What the form asks for, worked out.
+#[derive(Clone, Debug)]
+pub struct Plan {
+    pub kind: String,
+    pub grid: Grid,
+    pub grid_name: String,
+    /// The holes as drawn, and a beam's width and thickness.
+    pub hole: f64,
+    pub width: f64,
+    pub thickness: f64,
+    pub holes: u32,
+    pub holes_b: u32,
+    pub angle: f64,
+    /// A pin's or an axle's section across (as printed), and its length.
+    pub across: f64,
+    pub length: f64,
+}
+
+/// The grid the form asks for: the toy grid, or the Omi grid at the scale, its pitch and hole as
+/// typed when they are.
+pub fn grid_of(p: &Params, ctx: &Ctx) -> Grid {
+    if p.choice("grid") == "toy" {
+        return Grid::TOY;
+    }
+    let g = Grid::omi(ctx.scale);
+    Grid { pitch: if p.num("pitch") > 0.0 { p.num("pitch") } else { g.pitch }, hole: if p.num("hole") > 0.0 { p.num("hole") } else { g.hole } }
+}
+
+/// A beam's thickness on `grid`: 0.7 of the Omi grid's pitch, a toy's 7.2 on its 8 mm grid.
+pub fn beam_thickness(grid: &Grid, toy: bool) -> f64 {
+    if toy {
+        7.2
+    } else {
+        0.7 * grid.pitch
+    }
+}
+
+pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
+    let pr = &ctx.printer;
+    let kind = p.choice("kind").to_string();
+    let toy = p.choice("grid") == "toy";
+    let grid = grid_of(p, ctx);
+    if grid.pitch < 5.0 - 1e-9 {
+        return Err(Failure::Input("pitch", format!("is {} mm: the grid's pitch is 5 mm or more", mm(grid.pitch))));
+    }
+    if grid.hole < 2.5 - 1e-9 {
+        return Err(Failure::Input("hole", format!("is {} mm: the grid's holes are 2.5 mm or more", mm(grid.hole))));
+    }
+    let hole = grid.drawn(pr.hole_comp);
+    let width = 0.9 * grid.pitch;
+    // Between neighbouring holes, two lines of wall at least.
+    if hole + pr.min_wall() > grid.pitch + 1e-9 || hole + 2.0 * pr.min_wall() > width + 1e-9 {
+        let field = if p.num("hole") > 0.0 { "hole" } else { "pitch" };
+        return Err(Failure::Input(field, format!("leaves {} mm holes {} mm apart less than two lines of wall", mm(hole), mm(grid.pitch))));
+    }
+    let given = p.num("thickness");
+    let thickness = ctx.layers(match kind.as_str() {
+        _ if given > 0.0 => given,
+        "plate" => {
+            if toy {
+                3.2
+            } else {
+                0.3 * grid.pitch
+            }
+        }
+        "spacer" => {
+            if toy {
+                4.0
+            } else {
+                0.5 * grid.pitch
+            }
+        }
+        _ => beam_thickness(&grid, toy),
+    });
+    if thickness < 3.0 * pr.layer.max(0.2) + pr.min_wall() {
+        return Err(Failure::Input("thickness", format!("is {} mm: a block needs {} mm or more", mm(thickness), mm(3.0 * pr.layer.max(0.2) + pr.min_wall()))));
+    }
+    let (holes, holes_b) = (p.int("holes"), p.int("holes_b"));
+    if kind == "tee" && holes % 2 == 0 {
+        return Err(Failure::Input("holes", format!("is {holes}: a tee's bar has an odd number of holes, so its stem starts at the middle one")));
+    }
+    if matches!(kind.as_str(), "bent" | "corner" | "tee") && holes_b < 2 {
+        return Err(Failure::Input("holes_b", "is 1: a connector's second arm has a hole besides the one it shares".into()));
+    }
+    // Plates and beams no larger than the bed.
+    let usable = pr.usable();
+    let span = |n: u32| f64::from(n.saturating_sub(1)) * grid.pitch + width;
+    let long = match kind.as_str() {
+        "axle" => f64::from(holes) * grid.pitch,
+        _ => span(holes),
+    };
+    if long > usable[0].min(usable[1]) {
+        return Err(Failure::Input("holes", format!("makes it {} mm long, more than the bed takes, {} mm", mm(long), mm(usable[0].min(usable[1])))));
+    }
+    let thick = beam_thickness(&grid, toy);
+    let (across, length) = match kind.as_str() {
+        "pin" => {
+            let pin = p.choice("pin");
+            let fit = if pin == "snap" { pr.fit_sliding } else { pr.fit_press };
+            let span = f64::from(p.int("span"));
+            let bead = if pin == "snap" { 1.2 } else { 0.0 };
+            let length = if pin == "axle_pin" { 2.0 * thick } else { span * thick + 2.0 * bead };
+            (grid.hole - fit, length)
+        }
+        "axle" => (grid.hole - pr.fit_sliding, f64::from(holes) * grid.pitch),
+        _ => (0.0, 0.0),
+    };
+    if across > 0.0 && across < 2.5 && p.choice("made") != "bought" {
+        return Err(Failure::Input("hole", format!("leaves a printed pin or axle {} mm across, weak across its layers under 2.5: a bought one", mm(across))));
+    }
+    Ok(Plan { kind, grid, grid_name: p.choice("grid").to_string(), hole, width, thickness, holes, holes_b, angle: p.num("angle"), across, length })
+}
+
+/// The hole centres of a beam of `n` holes along X from the origin, towards `dir` (radians).
+fn arm(n: u32, pitch: f64, dir: f64) -> Vec<P> {
+    (0..n).map(|k| [round(f64::from(k) * pitch * dir.cos()), round(f64::from(k) * pitch * dir.sin())]).collect()
+}
+
+/// The arms of a flat block, each a row of hole centres; their holes are their union's.
+fn arms(plan: &Plan) -> Vec<Vec<P>> {
+    let p = plan.grid.pitch;
+    match plan.kind.as_str() {
+        "bent" => vec![arm(plan.holes, p, PI), arm(plan.holes_b, p, plan.angle.to_radians())],
+        "corner" => vec![arm(plan.holes, p, 0.0), arm(plan.holes_b, p, PI / 2.0)],
+        "tee" => {
+            let half = f64::from(plan.holes / 2) * p;
+            let bar: Vec<P> = arm(plan.holes, p, 0.0).iter().map(|c| [round(c[0] - half), c[1]]).collect();
+            vec![bar, arm(plan.holes_b, p, -PI / 2.0)]
+        }
+        // A beam, centred on the origin.
+        _ => {
+            let half = f64::from(plan.holes - 1) * p / 2.0;
+            vec![arm(plan.holes, p, 0.0).iter().map(|c| [round(c[0] - half), c[1]]).collect()]
+        }
+    }
+}
+
+/// Every hole of a flat block, once.
+fn holes_of(arms: &[Vec<P>]) -> Vec<P> {
+    let mut out: Vec<P> = Vec::new();
+    for c in arms.iter().flatten() {
+        if !out.iter().any(|o| (o[0] - c[0]).hypot(o[1] - c[1]) < 1e-6) {
+            out.push(*c);
+        }
+    }
+    out
+}
+
+/// A plate's holes: rows along Y of columns along X, centred.
+fn plate_holes(plan: &Plan) -> Vec<P> {
+    let g = plan.grid;
+    let (xs, ys) = (g.row(plan.holes as usize), g.row(plan.holes_b as usize));
+    ys.iter().flat_map(|&y| xs.iter().map(move |&x| [x, y])).collect()
+}
+
+/// The stem of the block's part.
+fn stem(plan: &Plan, p: &Params) -> String {
+    let g = mm(plan.grid.pitch);
+    let (a, b) = (plan.holes, plan.holes_b);
+    match plan.kind.as_str() {
+        "bent" => format!("Bent beam {a}-{b} x {g} {}°", mm(plan.angle)),
+        "corner" => format!("Corner {a}-{b} x {g}"),
+        "tee" => format!("Tee {a}-{b} x {g}"),
+        "plate" => format!("Plate {a} x {b} x {g}"),
+        "cube" => format!("Cube connector {g}"),
+        "pin" => {
+            let what = match p.choice("pin") {
+                "snap" => "Snap pin",
+                "axle_pin" => "Axle-pin",
+                _ => "Friction pin",
+            };
+            let bought = if p.choice("made") == "bought" { " (reference)" } else { "" };
+            format!("{what} {} x {}{bought}", mm(plan.across), mm(plan.length))
+        }
+        "axle" => {
+            let bought = if p.choice("made") == "bought" { " (reference)" } else { "" };
+            format!("{} axle {} x {}{bought}", if p.choice("section") == "hex" { "Hex" } else { "Cross" }, mm(plan.across), mm(plan.length))
+        }
+        "spacer" => format!("Spacer {} x {}", mm(plan.grid.hole), mm(plan.thickness)),
+        _ => format!("Beam {a} x {g}"),
+    }
+}
+
+/// Cuts the holes at `centres` upright through a flat part `t` thick, their mouths on the bed
+/// chamfered 45°.
+fn cut_holes(run: &mut crate::model::Run, name: &str, ctx: &Ctx, centres: &[P], r: f64, t: f64) -> Result<(), Failure> {
+    let hand = Hand::DRAWN;
+    let c = ctx.bed_chamfer();
+    let holes: Vec<Piece> = centres.iter().map(|&p| circle(p, r)).collect();
+    extrude(run, name, "holes", hand, Plane::Across(-0.5), &holes, 0.0, t + 1.0, Op::Cut, json!({}))?;
+    if c > 0.0 {
+        let mouths: Vec<Piece> = centres.iter().map(|&p| circle(p, r + c)).collect();
+        extrude(run, name, "mouths", hand, Plane::Across(0.0), &mouths, 0.0, c, Op::Cut, json!({"taper": "-45 deg"}))?;
+    }
+    Ok(())
+}
+
+/// A point on a flat block's bed face, between two holes of its first arm (or beside its only
+/// hole), on the arm's middle line: clear of the holes' chamfered mouths and the edges.
+fn flat_face(arms: &[Vec<P>], plan: &Plan) -> P {
+    let a = &arms[0];
+    if a.len() >= 2 {
+        [round((a[0][0] + a[1][0]) / 2.0), round((a[0][1] + a[1][1]) / 2.0)]
+    } else {
+        // One hole: off it along the arm's width... a beam of one hole is a washer; its face is
+        // between the hole's mouth and the rim.
+        [round(a[0][0] + (plan.hole / 2.0 + plan.width / 2.0) / 2.0), a[0][1]]
+    }
+}
+
+pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failure> {
+    let plan = plan(p, ctx)?;
+    let pr = &ctx.printer;
+    let bought = matches!(plan.kind.as_str(), "pin" | "axle") && p.choice("made") == "bought";
+    let show = p.flag("reference") && !ctx.preview;
+    let name0 = stem(&plan, p);
+    let mut out = json!({"made": plan.kind, "settings": ctx.describe(), "grid": plan.grid.describe(&plan.grid_name, pr.hole_comp)});
+    let mut notes: Vec<String> = Vec::new();
+    let mut hardware: Vec<String> = Vec::new();
+    if bought {
+        // A bought pin or axle: the largest steel rod that slides in the holes, or the toy's own.
+        let rod = [2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0].into_iter().filter(|d| *d <= plan.grid.hole - pr.fit_sliding + 1e-9).fold(0.0, f64::max);
+        let what = if plan.grid_name == "toy" { format!("1 × the toy's own {}, {} long", plan.kind, mm(plan.length)) } else { format!("1 × steel rod Ø{} × {}", mm(rod), mm(plan.length)) };
+        hardware.push(what);
+        out["bought"] = json!({"rod_mm": rod, "length_mm": round(plan.length)});
+        let mut run = ctx.start(host, &[name0.clone()])?;
+        if show && rod > 0.0 {
+            let (_, name) = run.part(&name0)?;
+            run.feature("solid.cylinder", json!({"diameter": rod, "height": round(plan.length), "base": [0.0, 0.0, 0.0], "axis": "X", "operation": "new", "name": name, "body_name": name}))?;
+        }
+        out["hardware"] = json!(hardware);
+        run.finish(&mut out)?;
+        return Ok(out);
+    }
+    let mut run = ctx.start(host, &[name0.clone()])?;
+    let (_, name) = run.part(&name0)?;
+    let hand = Hand::DRAWN;
+    let c = ctx.bed_chamfer();
+    let r = plan.hole / 2.0;
+    let t = plan.thickness;
+    let w = plan.width / 2.0;
+    match plan.kind.as_str() {
+        "beam" => {
+            let a = arms(&plan);
+            let centres = holes_of(&a);
+            slab(&mut run, &name, "beam", hand, &|i: f64| {
+                let mut o = hull(&[a[0][0], *a[0].last().unwrap()], w - i);
+                o.extend(centres.iter().map(|&p| circle(p, r + i)));
+                o
+            }, t, c, Op::New)?;
+            run.print_face([flat_face(&a, &plan)[0], flat_face(&a, &plan)[1], 0.0])?;
+            out["size_mm"] = json!({"length": round(f64::from(plan.holes - 1) * plan.grid.pitch + plan.width), "width": round(plan.width), "thickness": round(t)});
+        }
+        "bent" | "corner" | "tee" => {
+            let a = arms(&plan);
+            for (k, row) in a.iter().enumerate() {
+                let (first, last) = (row[0], *row.last().unwrap());
+                let op = if k == 0 { Op::New } else { Op::Join };
+                slab(&mut run, &name, &format!("arm {}", k + 1), hand, &|i: f64| hull(&[first, last], w - i), t, c, op)?;
+            }
+            let centres = holes_of(&a);
+            cut_holes(&mut run, &name, ctx, &centres, r, t)?;
+            let f = flat_face(&a, &plan);
+            run.print_face([f[0], f[1], 0.0])?;
+            out["arms"] = json!([plan.holes, plan.holes_b]);
+            out["thickness_mm"] = json!(round(t));
+        }
+        "plate" => {
+            let centres = plate_holes(&plan);
+            let g = plan.grid;
+            let (hx, hy) = (f64::from(plan.holes - 1) * g.pitch / 2.0, f64::from(plan.holes_b - 1) * g.pitch / 2.0);
+            let corners = [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]];
+            slab(&mut run, &name, "plate", hand, &|i: f64| {
+                let mut o = hull(&corners, w - i);
+                o.extend(centres.iter().map(|&p| circle(p, r + i)));
+                o
+            }, t, c, Op::New)?;
+            // Between the first two holes of the first row, or beside a lone one.
+            let f = if centres.len() >= 2 { [round((centres[0][0] + centres[1][0]) / 2.0), centres[0][1]] } else { [round(centres[0][0] + (r + w) / 2.0), centres[0][1]] };
+            run.print_face([f[0], f[1], 0.0])?;
+            out["size_mm"] = json!({"x": round(2.0 * hx + plan.width), "y": round(2.0 * hy + plan.width), "thickness": round(t)});
+            out["holes"] = json!(centres.len());
+        }
+        "cube" => {
+            let s = plan.width;
+            slab(&mut run, &name, "cube", hand, &|i: f64| vec![rect([-s / 2.0 + i, -s / 2.0 + i], [s / 2.0 - i, s / 2.0 - i])], s, c, Op::New)?;
+            cut_holes(&mut run, &name, ctx, &[[0.0, 0.0]], r, s)?;
+            // The level holes as teardrops, pointing up as it prints.
+            let tip = if r < 2.5 { Tip::Pointed } else { Tip::Truncated };
+            let drop = moved(&teardrop(r, tip, pr.layer / 2.0), Move::at(0.0, [0.0, round(s / 2.0)]));
+            let across_x = Plane::Custom { origin: [round(-s / 2.0 - 0.5), 0.0, 0.0], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0] };
+            extrude(&mut run, &name, "hole x", hand, across_x, &drop, 0.0, s + 1.0, Op::Cut, json!({}))?;
+            extrude(&mut run, &name, "hole y", hand, Plane::Front(round(-s / 2.0 - 0.5)), &drop, 0.0, s + 1.0, Op::Cut, json!({}))?;
+            let at = 0.3 * s;
+            run.print_face([round(at), round(at), 0.0])?;
+            out["size_mm"] = json!(round(s));
+        }
+        "pin" => build_pin(&mut run, &name, ctx, &plan, p, &mut out, &mut notes)?,
+        "axle" => {
+            build_axle(&mut run, &name, &plan, p.choice("section"), 0.0, plan.length)?;
+            run.print_face([round(plan.length / 2.0), 0.0, 0.0])?;
+            out["axle"] = json!({"section": p.choice("section"), "across_mm": round(plan.across), "length_mm": round(plan.length), "turns_in_mm": round(plan.hole)});
+        }
+        "spacer" => {
+            let ro = (plan.width / 2.0).min(r + 2.4);
+            let ri = r;
+            slab(&mut run, &name, "sleeve", hand, &|i: f64| vec![circle([0.0, 0.0], ro - i), circle([0.0, 0.0], ri + i)], t, c, Op::New)?;
+            run.print_face([round((ri + c + ro - c) / 2.0), 0.0, 0.0])?;
+            out["spacer_mm"] = json!({"outside": round(2.0 * ro), "bore": round(2.0 * ri), "length": round(t)});
+        }
+        _ => {}
+    }
+    out["print"] = json!({
+        "orientation": match plan.kind.as_str() {
+            "pin" | "axle" => "lying on its flat: bending runs along its layers",
+            "cube" => "standing on a face: its level holes are teardrops",
+            "spacer" => "standing on its end",
+            _ => "flat, its holes upright, their mouths on the bed chamfered",
+        },
+        "material": pr.material,
+    });
+    if !hardware.is_empty() {
+        out["hardware"] = json!(hardware);
+    }
+    run.finish(&mut out)?;
+    note(&mut out, "notes", &notes);
+    Ok(out)
+}
+
+/// The part of a polygon at or above `y0` (Sutherland and Hodgman against one line): a section
+/// cut flat by the bed.
+fn clip_above(pts: &[P], y0: f64) -> Vec<P> {
+    let mut out: Vec<P> = Vec::new();
+    for i in 0..pts.len() {
+        let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+        let (ina, inb) = (a[1] >= y0 - 1e-12, b[1] >= y0 - 1e-12);
+        if ina {
+            out.push(a);
+        }
+        if ina != inb {
+            let t = (y0 - a[1]) / (b[1] - a[1]);
+            out.push([a[0] + t * (b[0] - a[0]), y0]);
+        }
+    }
+    let mut clean: Vec<P> = Vec::new();
+    for q in out {
+        if clean.last().is_none_or(|c: &P| (c[0] - q[0]).hypot(c[1] - q[1]) > 1e-9) {
+            clean.push(q);
+        }
+    }
+    clean
+}
+
+/// The corners of an axle's section `across` wide about its axis: a cross of arms 0.375 of it wide
+/// (a toy axle's 1.8 in 4.8) turned 45°, so every face leans 45°; or a hexagon with flats top and
+/// bottom, its corners on the hole's circle.
+fn axle_corners(section: &str, across: f64) -> Vec<P> {
+    let r = across / 2.0;
+    if section == "hex" {
+        let af = across * (PI / 6.0).cos();
+        let corner = af / 3f64.sqrt();
+        return (0..6).map(|k| crate::outline::polar(corner, f64::from(k) * PI / 3.0)).collect();
+    }
+    let a = 0.1875 * across;
+    (0..4).flat_map(|k| [[a, a], [r, a], [r, -a], [a, -a]].map(|q| Move::turn(FRAC_PI_4 + f64::from(k) * PI / 2.0).point(q))).collect()
+}
+
+/// An axle's own height lying on the bed: a cross stands on its lower arms' tips cut flat at
+/// [`PIN_FLAT`] of its radius, a hexagon on a flat.
+fn axle_height(section: &str, across: f64) -> f64 {
+    if section == "hex" {
+        across * (PI / 6.0).cos() / 2.0
+    } else {
+        PIN_FLAT * across / 2.0
+    }
+}
+
+/// An axle's section lying on the bed, its axis `height` up, cut flat where it would go under.
+fn axle_section(section: &str, across: f64, height: f64) -> Vec<Piece> {
+    let pts: Vec<P> = axle_corners(section, across).iter().map(|q| [q[0], q[1] + height]).collect();
+    vec![polygon(&clip_above(&pts, 0.0))]
+}
+
+/// An axle lying on its flat along +X from `from`, `length` long.
+fn build_axle(run: &mut crate::model::Run, name: &str, plan: &Plan, section: &str, from: f64, length: f64) -> Result<(), Failure> {
+    let pieces = axle_section(section, plan.across, axle_height(section, plan.across));
+    let plane = Plane::Custom { origin: [round(from), 0.0, 0.0], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0] };
+    extrude(run, name, "axle", Hand::DRAWN, plane, &pieces, 0.0, length, Op::New, json!({}))
+}
+
+/// A pin lying on its flat along X, centred: a plain friction pin, a snap pin with slotted, beaded
+/// ends, or an axle-pin, a friction pin on one side and an axle on the other.
+fn build_pin(run: &mut crate::model::Run, name: &str, ctx: &Ctx, plan: &Plan, p: &Params, out: &mut Value, notes: &mut Vec<String>) -> Result<(), Failure> {
+    let pr = &ctx.printer;
+    let hand = Hand::DRAWN;
+    let r = plan.across / 2.0;
+    let l = plan.length;
+    let plane = |x: f64| Plane::Custom { origin: [round(x), 0.0, 0.0], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0] };
+    let pin = p.choice("pin");
+    match pin {
+        "axle_pin" => {
+            // The pin's half on −X, the axle's on +X, their axes level and both on the bed: the
+            // lower of the axle's own height and the pin's, its sides then leaning at most 44°.
+            let section = p.choice("section");
+            let across = plan.grid.hole - pr.fit_sliding;
+            let height = axle_height(section, across).min(PIN_FLAT * r);
+            extrude(run, name, "pin", hand, plane(-l / 2.0), &cut_circle(r, height), 0.0, l / 2.0 + 0.01, Op::New, json!({}))?;
+            extrude(run, name, "axle", hand, plane(0.0), &axle_section(section, across, height), 0.0, l / 2.0, Op::Join, json!({}))?;
+            run.print_face([round(-l / 4.0), 0.0, 0.0])?;
+        }
+        _ => {
+            let centre = PIN_FLAT * r;
+            extrude(run, name, "shank", hand, plane(-l / 2.0), &crate::parts::pin_section(r), 0.0, l, Op::New, json!({}))?;
+            if pin == "snap" {
+                // A bead 1.2 long at each end, 0.3 proud of the hole as printed, and a slot two lines
+                // wide splitting each end so that it springs in.
+                let bead = (plan.grid.hole + 0.6) / 2.0;
+                for (what, from) in [("bead a", -l / 2.0), ("bead b", l / 2.0 - 1.2)] {
+                    extrude(run, name, what, hand, plane(from), &cut_circle(bead, centre), 0.0, 1.2, Op::Join, json!({}))?;
+                }
+                let slot = 2.0 * pr.line;
+                let depth = 1.2 + 2.0 + r;
+                for (what, x) in [("slot a", -l / 2.0 - 0.5), ("slot b", l / 2.0 - depth)] {
+                    extrude(run, name, what, hand, Plane::Across(-0.5), &[rect([x, -slot / 2.0], [x + depth + 0.5, slot / 2.0])], 0.0, 2.0 * (centre + r) + 1.0, Op::Cut, json!({}))?;
+                }
+                notes.push("push the pin in until both beads snap past the beams' far faces; squeeze a slotted end to pull it out".into());
+            }
+            // On the flat, between its middle and a slot.
+            run.print_face([round(-l / 6.0), 0.0, 0.0])?;
+        }
+    }
+    let fit = if pin == "snap" { "sliding: it turns" } else { "press: it holds" };
+    out["pin"] = json!({"kind": pin, "diameter_mm": round(plan.across), "length_mm": round(l), "hole_mm": round(plan.hole), "fit": fit});
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::outline::{enclosed_area, loops};
+    use crate::settings::Scale;
+
+    fn plan_at(values: Value, n: f64) -> Result<Plan, Failure> {
+        let e = entry();
+        let p = Params::check(&e, &values)?;
+        plan(&p, &Ctx { scale: Scale { n }, ..Ctx::defaults() })
+    }
+
+    #[test]
+    fn the_omi_grid_scales_and_the_toy_grid_does_not() {
+        // The Omi grid's pitch at several scales: 12.5 at 1/8, 10 at 1/10, 6.5 at 1/16, 5 at 1/28.
+        for (n, pitch, hole) in [(8.0, 12.5, 6.0), (10.0, 10.0, 4.8), (16.0, 6.5, 3.0), (24.0, 5.0, 2.5), (28.0, 5.0, 2.5)] {
+            let plan = plan_at(json!({}), n).unwrap();
+            assert_eq!((plan.grid.pitch, plan.grid.hole), (pitch, hole), "1/{n}");
+            // A beam 0.9 of the pitch wide and 0.7 of it thick, its holes the hole and the
+            // printer's compensation.
+            assert!((plan.width - 0.9 * pitch).abs() < 1e-9 && (plan.hole - hole - 0.2).abs() < 1e-9, "1/{n}");
+        }
+        for n in [8.0, 10.0, 24.0] {
+            let plan = plan_at(json!({"grid": "toy"}), n).unwrap();
+            assert_eq!((plan.grid.pitch, plan.grid.hole, plan.thickness), (8.0, 4.8, 7.2));
+        }
+        // A pitch typed is the pitch, the hole too.
+        let plan = plan_at(json!({"pitch": 15, "hole": 6}), 10.0).unwrap();
+        assert_eq!((plan.grid.pitch, plan.grid.hole), (15.0, 6.0));
+    }
+
+    #[test]
+    fn connectors_share_their_corner_hole_and_stay_on_the_grid() {
+        let corner = plan_at(json!({"kind": "corner", "holes": 3, "holes_b": 4}), 10.0).unwrap();
+        let a = arms(&corner);
+        // Three holes along X and four along Y, the corner's counted once: six.
+        assert_eq!(holes_of(&a).len(), 6);
+        assert!(holes_of(&a).iter().all(|c| (c[0] / 10.0).fract().abs() < 1e-9 && (c[1] / 10.0).fract().abs() < 1e-9));
+        let tee = plan_at(json!({"kind": "tee", "holes": 5, "holes_b": 3}), 10.0).unwrap();
+        assert_eq!(holes_of(&arms(&tee)).len(), 7);
+        assert!(holes_of(&arms(&tee)).contains(&[0.0, -20.0]));
+        // A bent beam's second arm leaves at its angle: a 3-4-5 triangle's 53.13°, its third hole
+        // 20 along it.
+        let bent = plan_at(json!({"kind": "bent", "holes": 3, "holes_b": 3, "angle": 53.13}), 10.0).unwrap();
+        let b = &arms(&bent)[1];
+        assert!((b[2][0] - 12.0).abs() < 0.01 && (b[2][1] - 16.0).abs() < 0.01, "{b:?}");
+        // A plate of 9 by 5 has 45 holes on the grid, centred.
+        let plate = plan_at(json!({"kind": "plate"}), 10.0).unwrap();
+        let h = plate_holes(&plate);
+        assert_eq!(h.len(), 45);
+        assert_eq!((h[0], h[44]), ([-40.0, -20.0], [40.0, 20.0]));
+        assert_eq!(plate.thickness, 3.0);
+    }
+
+    #[test]
+    fn pins_and_axles_fit_the_holes_by_the_profile_s_classes() {
+        // A friction pin is the hole and the press fit's interference: 4.8 + 0.05; a snap pin the
+        // sliding fit less, 4.45; an axle turns in the hole, 4.45 across.
+        assert!((plan_at(json!({"kind": "pin"}), 10.0).unwrap().across - 4.85).abs() < 1e-9);
+        let snap = plan_at(json!({"kind": "pin", "pin": "snap"}), 10.0).unwrap();
+        assert!((snap.across - 4.45).abs() < 1e-9);
+        // Through two 7 mm beams, a bead each side.
+        assert!((snap.length - (2.0 * 7.0 + 2.4)).abs() < 1e-9);
+        let axle = plan_at(json!({"kind": "axle", "holes": 4}), 10.0).unwrap();
+        assert!((axle.across - 4.45).abs() < 1e-9 && axle.length == 40.0);
+        // A cross axle's section: one loop standing on the bed, cut there; its arms' faces lean
+        // 45°, so every face it has is upright, level or at 45°.
+        let h = axle_height("cross", 4.45);
+        let cross = axle_section("cross", 4.45, h);
+        assert_eq!(loops(&cross, 1e-6).len(), 1);
+        let pts: Vec<P> = cross.iter().flat_map(|p| p.sample(0.1)).collect();
+        assert!(pts.iter().all(|p| p[1] >= -1e-9) && pts.iter().any(|p| p[1].abs() < 1e-9));
+        assert!((h - PIN_FLAT * 2.225).abs() < 1e-9 && enclosed_area(&cross, 0.001) > 0.0);
+        for w in pts.windows(2) {
+            let (dx, dy) = ((w[1][0] - w[0][0]).abs(), (w[1][1] - w[0][1]).abs());
+            assert!(dx < 1e-9 || dy < 1e-9 || (dx - dy).abs() < 1e-9, "{w:?}");
+        }
+        // A hex axle's corners lie on the circle it turns in; it stands on a flat.
+        let h = axle_height("hex", 4.45);
+        let hex = axle_section("hex", 4.45, h);
+        let far = hex.iter().flat_map(|p| p.sample(0.1)).map(|p| p[0].hypot(p[1] - h)).fold(0.0, f64::max);
+        assert!((far - 2.225).abs() < 1e-6, "{far}");
+        // Cut lower for an axle-pin, the axle still stands on the bed, its section only clipped.
+        let low = axle_section("hex", 4.45, h - 0.3);
+        assert!(low.iter().flat_map(|p| p.sample(0.1)).all(|p| p[1] >= -1e-9));
+    }
+
+    #[test]
+    fn blocks_refuse_what_cannot_be_built() {
+        let refused = |values: Value| match plan_at(values.clone(), 10.0) {
+            Err(Failure::Input(field, _)) => field,
+            other => panic!("{values}: {other:?}"),
+        };
+        assert_eq!(refused(json!({"kind": "tee", "holes": 4})), "holes");
+        assert_eq!(refused(json!({"kind": "corner", "holes_b": 1})), "holes_b");
+        assert_eq!(refused(json!({"holes": 31, "pitch": 12})), "holes");
+        assert_eq!(refused(json!({"pitch": 6, "hole": 5})), "hole");
+        assert_eq!(refused(json!({"thickness": 1})), "thickness");
+        // Under 2.5 mm a printed pin is too weak; a bought one is fine.
+        assert_eq!(refused(json!({"kind": "pin", "pin": "snap", "hole": 2.5})), "hole");
+        assert!(plan_at(json!({"kind": "pin", "pin": "snap", "hole": 2.5, "made": "bought"}), 10.0).is_ok());
+    }
+}

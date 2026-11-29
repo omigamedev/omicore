@@ -5,6 +5,7 @@
 
 pub mod arm;
 pub mod balljoint;
+pub mod block;
 pub mod knuckle;
 pub mod shock;
 pub mod steering;
@@ -22,7 +23,7 @@ use serde_json::{json, Value};
 
 /// Every entry, in the menus' order.
 pub fn all() -> Vec<Entry> {
-    vec![balljoint::entry(), arm::entry(), knuckle::entry(), shock::entry(), steering::entry()]
+    vec![balljoint::entry(), arm::entry(), knuckle::entry(), shock::entry(), steering::entry(), block::entry()]
 }
 
 pub fn find(name: &str) -> Option<Entry> {
@@ -41,6 +42,7 @@ pub fn execute(host: &mut dyn Host, entry: &str, params: &Value) -> Result<Value
         "arm" => arm::build(host, &p, &ctx),
         "knuckle" => knuckle::build(host, &p, &ctx),
         "shock" => shock::build(host, &p, &ctx),
+        "block" => block::build(host, &p, &ctx),
         "steering" => steering::build(host, &p, &ctx),
         _ => Err(Failure::Input("entry", "unknown entry".into())),
     }
@@ -70,6 +72,9 @@ pub(crate) mod readme {
     pub const DAMPERS: &str = section!("dampers-shafts-and-seals");
     pub const SHOCK_ENDS: &str = section!("shock-ends");
     pub const SPRINGS: &str = section!("springs-and-their-rate");
+    pub const BLOCKS: &str = section!("blocks-on-the-grid");
+    pub const GRID: &str = section!("the-omi-grid-and-the-toy-grid");
+    pub const PINS: &str = section!("pins-and-axles");
     pub const PRINTING: &str = section!("fits-and-printing");
 }
 

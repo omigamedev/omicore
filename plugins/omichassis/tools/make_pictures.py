@@ -522,6 +522,101 @@ def shaft_scene(kind):
     return s
 
 
+# ---- blocks --------------------------------------------------------------------------------------
+
+def holes_on(s, centres, z, r=0.2, roles=BLUE):
+    """Holes on a flat top at height z, as dark ellipses."""
+    dw = s.body()
+    for x, y in centres:
+        dw.face([[kit.Arc("z", (x, y, z), r, 0, TAU)]], roles[2])
+
+
+def flat_arm(s, a, b, t=0.36, w=0.42, roles=BLUE):
+    """A flat arm of the grid between hole centres a and b, its holes every unit along it."""
+    slab(s, stadium(a, b, w), 0, t, roles)
+    n = round(math.dist(a, b))
+    holes_on(s, [(a[0] + (b[0] - a[0]) * k / max(n, 1), a[1] + (b[1] - a[1]) * k / max(n, 1)) for k in range(n + 1)], t, roles=roles)
+
+
+def block_scene(kind):
+    s = pics.Scene()
+    if kind == "beam":
+        flat_arm(s, (-2.5, 0), (2.5, 0))
+    elif kind == "bent":
+        flat_arm(s, (-2.0, 0), (0, 0))
+        a = math.radians(45)
+        flat_arm(s, (0, 0), (3 * math.cos(a), 3 * math.sin(a)))
+    elif kind == "corner":
+        flat_arm(s, (0, 0), (3, 0))
+        flat_arm(s, (0, 0), (0, 2))
+    elif kind == "tee":
+        flat_arm(s, (-2, 0), (2, 0))
+        flat_arm(s, (0, 0), (0, -2))
+    elif kind == "plate":
+        slab(s, [(-2.4, -1.4), (2.4, -1.4), (2.4, 1.4), (-2.4, 1.4)], 0, 0.18, BLUE)
+        holes_on(s, [(x, y) for x in (-2, -1, 0, 1, 2) for y in (-1, 0, 1)], 0.18)
+    elif kind == "cube":
+        box(s, -0.6, -0.6, 0, 0.6, 0.6, 1.2, BLUE)
+        holes_on(s, [(0, 0)], 1.2, r=0.26)
+        dw = s.body()
+        dw.face([[kit.Arc("x", (0.6, 0, 0.6), 0.26, 0, TAU)]], BLUE[2])
+        dw.face([[kit.Arc("y", (0, 0.6, 0.6), 0.26, 0, TAU)]], BLUE[2])
+    elif kind == "pin":
+        flat_arm(s, (-1.5, 0), (1.5, 0), roles=GREY)
+        cyl(s, "z", (0, 0, 0.36), 0.2, 0, 0.9, BLUE)
+    elif kind == "axle":
+        flat_arm(s, (-1.5, 0), (1.5, 0), roles=GREY)
+        cross = [kit.polar(0.24 if k % 3 in (1, 2) else 0.09, math.radians(45 + 90 * (k // 3)) + (math.radians(-20) if k % 3 == 1 else math.radians(20) if k % 3 == 2 else 0)) for k in range(12)]
+        slab(s, cross, 0.36, 1.5, BLUE)
+    else:
+        flat_arm(s, (-1.5, 0), (1.5, 0), roles=GREY)
+        cyl(s, "z", (0, 0, 0.36), 0.36, 0, 0.3, BLUE, hole=0.2)
+    return s
+
+
+def grid_pin_scene(kind):
+    """A pin lying on its flat, as it prints: plain, with slotted beaded ends, or half an axle."""
+    s = pics.Scene()
+    d = [(0.26 * math.cos(t), 0.26 * math.sin(t)) for t in (math.radians(-44.4) + i * math.radians(268.8) / 24 for i in range(25))]
+    lie = [(v + 0.18, u) for u, v in d]
+    if kind == "axle_pin":
+        slab(s, lie, -1.6, 0.0, BLUE, axis="x")
+        cross = [(0.18 + 0.26 * math.sin(a), 0.26 * math.cos(a)) for a in (math.radians(45 + 90 * k) for k in range(4))]
+        arms = []
+        for k in range(4):
+            a = math.radians(45 + 90 * k)
+            for da, rr in ((-0.32, 0.1), (-0.12, 0.27), (0.12, 0.27), (0.32, 0.1)):
+                arms.append((0.18 + rr * math.sin(a + da), rr * math.cos(a + da)))
+        slab(s, arms, 0.0, 1.6, BLUE, axis="x")
+        _ = cross
+    else:
+        slab(s, lie, -1.6, 1.6, BLUE, axis="x")
+        if kind == "snap":
+            bead = [(v + 0.18, u) for u, v in [(0.32 * math.cos(t), 0.32 * math.sin(t)) for t in (math.radians(-34) + i * math.radians(248) / 24 for i in range(25))]]
+            for x0 in (-1.6, 1.42):
+                slab(s, bead, x0, x0 + 0.18, BLUE, axis="x")
+            # The slots splitting the ends, seen on top.
+            dw = s.body()
+            for x0, x1 in ((-1.6, -0.95), (0.95, 1.6)):
+                dw.face([[(x0, -0.05, 0.445), (x1, -0.05, 0.445), (x1, 0.05, 0.445), (x0, 0.05, 0.445)]], GREY[2], stroke=False)
+    return s
+
+
+def section_scene(kind):
+    s = pics.Scene()
+    if kind == "hex":
+        hexagon = [kit.polar(0.3, k * math.pi / 3) for k in range(6)]
+        slab(s, [(v + 0.26, u) for u, v in hexagon], -1.6, 1.6, BLUE, axis="x")
+    else:
+        arms = []
+        for k in range(4):
+            a = math.radians(45 + 90 * k)
+            for da, rr in ((-0.32, 0.1), (-0.12, 0.3), (0.12, 0.3), (0.32, 0.1)):
+                arms.append((0.22 + rr * math.sin(a + da), rr * math.cos(a + da)))
+        slab(s, arms, -1.6, 1.6, BLUE, axis="x")
+    return s
+
+
 # ---- all of them ---------------------------------------------------------------------------------
 
 def pictures():
@@ -549,6 +644,11 @@ def pictures():
     out["spring-own"] = spring_print_picture("own", "The spring printed on its own")
     out["spring-in-place"] = spring_print_picture("in_place", "The spring printed round the body")
     out.update(scenes({"shaft-printed": (shaft_scene("printed"), "A printed shaft on its flat"), "shaft-steel": (shaft_scene("steel"), "A steel rod")}))
+    kinds = [("beam", "A beam"), ("bent", "A bent beam"), ("corner", "A corner"), ("tee", "A tee"), ("plate", "A plate"), ("cube", "A cube connector"),
+             ("pin", "A pin in a beam"), ("axle", "An axle in a beam"), ("spacer", "A spacer on a beam")]
+    out.update(scenes({f"block-{k}": (block_scene(k), t) for k, t in kinds}))
+    out.update(scenes({"pin-friction": (grid_pin_scene("friction"), "A friction pin"), "pin-snap": (grid_pin_scene("snap"), "A snap pin, its ends slotted"), "pin-axle": (grid_pin_scene("axle_pin"), "An axle-pin")}))
+    out.update(scenes({"axle-cross": (section_scene("cross"), "A cross axle"), "axle-hex": (section_scene("hex"), "A hex axle")}))
     return out
 
 
