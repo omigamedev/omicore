@@ -597,7 +597,7 @@ def belt_picture(key, title):
 
 # ---- tooth sizes ---------------------------------------------------------------------------------
 
-# The modules the Tooth size choice's options give (entries/mod.rs, TOOTH_SIZES): diametral pitches
+# The modules the Tooth size choice's options give (omicore's gear::TOOTH_SIZES): diametral pitches
 # P (module 25.4 / P) and Tamiya's module 0.6. The Module option's teeth are drawn larger, as any
 # module's, and measured in modules.
 TOOTH_SIZES = {"32p": 25.4 / 32, "48p": 25.4 / 48, "64p": 25.4 / 64, "tamiya": 0.6}
