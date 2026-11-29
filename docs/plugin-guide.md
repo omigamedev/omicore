@@ -164,7 +164,9 @@ screws and inserts, steel pins and shafts, bearings, springs, pivot balls.
   set `preview` for a form's preview; `print_faces` holds the marks (each body, its face and the
   point that marked it), and `sketch(name)` reads back what a sketch drew. A command the fake
   doesn't know yet is added to it in omicore. An ordinary entry has 256 host calls: test the
-  largest inputs.
+  largest inputs. SolidCraft 0.51.2 counts each progress report (`run.progress`, and the one
+  `run.finish` makes) as a host call too, which the fake does not record; asking whether the run
+  was cancelled is free.
 - **Host tests** in SolidCraft: `plugin-tests/*.json` cases, written by the plugin's
   `tools/make_plugin_tests.py` with `tools/plugin_tests.py`, each giving the bodies and volumes
   to expect, and the reply's `print_faces` (`write(…, faces=…)` names the parts each case lays on
