@@ -441,7 +441,8 @@ it, filled in: change any input and **Apply**. What Edit changes depends on what
   cuts, the joints and the pieces' and printed dowels' components go, and the part gets back its
   name, its visibility and its print face) and splits it with the new inputs, at the same place in
   its history. The pieces are new components, so a feature you added to a piece afterwards goes
-  with it. Leave **Part** empty in the form to split the same part again.
+  with it, and a piece you moved is where the split puts it again (**Pieces apart** included).
+  Leave **Part** empty in the form to split the same part again.
 
 The reply says `"edited": "in place"` or `"rebuilt"`. Names follow the new inputs, except names you
 gave. Scripts edit by running the command with `op`, the record's key that the Edit form fills in,
