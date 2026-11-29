@@ -122,9 +122,11 @@ missing `solidcraft-cli`.
 `shots.json`: the images of its Workshop listing (the first is the cover) and the animations of
 its README. Each is a scene the built zip makes in a headless design, in a scratch plugins folder,
 coloured from one shared palette, framed on its outline and path traced, or drawn with edges as
-the app draws it. Run it after `./build.sh --plugin <id>`, which empties `target/omi/<id>/`; the
-pictures go to `target/omi/<id>/images/`, with `contact-sheet.png` beside them, and at a release
-to the plugin repository's `images/`. The script's own help describes `shots.json`.
+the app draws it. Run it after `./build.sh --plugin <id>`, which renews only the package and its
+zip in `target/omi/<id>/`: a shot's old image is deleted before it is made instead, and an image no
+shot names is reported. The pictures go to `target/omi/<id>/images/`, with `contact-sheet.png`
+beside them, and at a release to the plugin repository's `images/`. The script's own help
+describes `shots.json`.
 
 `host-check/` runs the packaged component inside SolidCraft's real runtime crate
 (`craft-plugin-wasm`) with a host that records each command, and tries the largest inputs the

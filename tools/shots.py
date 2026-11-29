@@ -13,8 +13,10 @@ snapshot` or `render`, or turns a joint with `motion.export_animation`. It write
 target/omi/<id>/images/<name>.png (.gif for an animation) and target/omi/<id>/contact-sheet.png
 with every image at once. The designs and the scripts that made them stay in target/omi/<id>/shots/
 (open a design in SolidCraft to look for a better camera). Name shots to remake only those; the
-contact sheet still shows every image there is. --kind snapshot draws every shot quickly as a
-snapshot, for drafts; --samples sets the path tracer's samples per pixel of every render.
+contact sheet still shows every shot's image there is. A shot's old image is deleted before it is
+made, so one that fails leaves none, and a shot whose design has a failing feature fails; an image
+in images/ that no shot names is reported. --kind snapshot draws every shot quickly as a snapshot,
+for drafts; --samples sets the path tracer's samples per pixel of every render.
 
 shots.json:
 
@@ -41,14 +43,14 @@ shots.json:
 camera, kind, width, height, transparent, exposure, samples, frames and fps show their defaults;
 "defaults" changes them for the whole file, and a shot's camera changes only the fields it gives.
 
-A part with "move" is built inside a component of its own, which is then moved as occurrence.move
-moves it (world axes; a list of moves applies in order): its parts don't get the joints the plugin
-makes for parts placed in the design itself. An entry that builds its parts in the design itself
-(omicore's Run::start_in_design, for parts that pick their own faces) leaves that component empty:
-each component its reply names is then moved instead, every placement of it the same way, which
-puts them where the component would have. Those parts keep their joints, which would hold them where
-they were made: give such an entry "joints": false (a move a joint undoes fails the shot). Leave
-the part that an animation turns unmoved.
+A part with "move", an entry or a command, is built inside a component of its own, which is then
+moved as occurrence.move moves it (world axes; a list of moves applies in order): its parts don't
+get the joints the plugin makes for parts placed in the design itself. An entry that builds its
+parts in the design itself (omicore's Run::start_in_design, for parts that pick their own faces)
+leaves that component empty: each component its reply names is then moved instead, every
+placement of it the same way, which puts them where the component would have. Those parts keep
+their joints, which would hold them where they were made: give such an entry "joints": false (a
+move a joint undoes fails the shot). Leave the part that an animation turns unmoved.
 
 The camera turns about the parts: yaw is the heading in degrees (0 looks from the front, -Y, along
 +Y; -45 from front right), pitch the elevation and fov the vertical field of view (0:
@@ -173,35 +175,54 @@ def run_moves(session: Session, name: str, steps: list, design: Path, save: Path
     return results
 
 
+def warn(shot: dict, steps: list, results: list) -> None:
+    """Prints the warnings the replies of the entries among `steps` give (a print face refused)."""
+    for step, result in zip(steps, results):
+        reply = result.get("result") if step["command"] == "plugin.run" and isinstance(result, dict) else None
+        for warning in reply.get("warnings", []) if isinstance(reply, dict) else []:
+            print(f"{shot['name']}: {step['params']['entry']} warns: {warning}")
+
+
 def build(session: Session, shot: dict, design: Path) -> dict:
-    """Runs the shot's entries and saves the design. Returns its components, bodies, bounds and joints.
-    A part that moves is run on its own, so that its reply says which components it made."""
+    """Runs the shot's parts and saves the design. Returns its components, bodies, bounds and joints.
+    A part that moves is run on its own, so that its reply says which components it made. Raises
+    Failed when a feature of the design fails, so a broken scene is never pictured; prints the
+    warnings the entries' replies give."""
     steps, current = [], None
     for i, part in enumerate(shot["parts"], 1):
         if "command" in part:
-            steps.append({"command": part["command"], "params": part.get("params", {})})
-            continue
-        entry = {"command": "plugin.run", "params": {"path": session.path, "approval": session.approval,
-                                                     "entry": part["entry"], "params": part.get("params", {})}}
+            step = {"command": part["command"], "params": part.get("params", {})}
+        else:
+            step = {"command": "plugin.run", "params": {"path": session.path, "approval": session.approval,
+                                                        "entry": part["entry"], "params": part.get("params", {})}}
         moves = part.get("move")
         if not moves:
-            steps.append(entry)
+            steps.append(step)
             continue
         holder = f"Shot part {i}"
-        steps += [{"command": "component.create", "params": {"name": holder, "activate": True, "grounded": False}}, entry,
+        steps += [{"command": "component.create", "params": {"name": holder, "activate": True, "grounded": False}}, step,
                   {"command": "component.activate", "params": {"component": "root"}},
                   {"command": "component.list", "params": {"compact": True}}]
         # Each part's design is a file of its own: a run never saves over the design it opened.
         saved = design.with_name(f"{design.stem}-part{i}.sc")
-        *_, reply, _, listing = run_moves(session, f"{shot['name']}-build-part{i}", steps, current, saved)
+        results = run_moves(session, f"{shot['name']}-build-part{i}", steps, current, saved)
+        warn(shot, steps, results)
+        *_, reply, _, listing = results
         current, steps = saved, []
-        for occurrence in moved_occurrences(holder, reply, listing):
+        # A command builds in its holder; an entry may have built in the design itself.
+        for occurrence in moved_occurrences(holder, reply if "entry" in part else None, listing):
             for move in moves if isinstance(moves, list) else [moves]:
                 steps.append({"command": "occurrence.move", "params": {"occurrence": occurrence, "space": "world", **move}})
-    steps += [{"command": "component.list", "params": {"compact": True, "bodies": True}},
+    steps += [{"command": "document.inspect", "params": {"measure": False, "timeline": "summary", "bodies": False}},
+              {"command": "component.list", "params": {"compact": True, "bodies": True}},
               {"command": "render.scene", "params": {}},
               {"command": "joint.list", "params": {}}]
-    *_, listing, scene, joints = run_moves(session, f"{shot['name']}-build", steps, current, design)
+    results = run_moves(session, f"{shot['name']}-build", steps, current, design)
+    warn(shot, steps, results)
+    *_, inspected, listing, scene, joints = results
+    failing = [f["name"] for f in inspected["timeline"] if f.get("error")]
+    if failing:
+        raise Failed(f"features fail, so it is not pictured: {', '.join(failing)}")
     made = [c for c in listing["components"] if c["bodies"]]
     return {"components": [c["name"] for c in made],
             "bodies": [b for c in made for b in c["bodies"]],
@@ -289,6 +310,9 @@ def studio(camera: dict, bounds) -> dict:
 
 def make(session: Session, shot: dict, images: Path) -> Path:
     name, kind = shot["name"], shot["kind"]
+    # The shot's old image goes first: one that fails leaves none, not the last run's in its place.
+    for old in (images / f"{name}.png", images / f"{name}.gif"):
+        old.unlink(missing_ok=True)
     built_design, design = session.work / f"{name}-build.sc", session.work / f"{name}.sc"
     built = build(session, shot, built_design)
     width, height = shot["width"], shot["height"]
@@ -422,6 +446,10 @@ def main() -> None:
             failed.append(shot["name"])
             print(f"{shot['name']}: {e}", file=sys.stderr)
     contact_sheet(shots, images, out / "contact-sheet.png")
+    named = {s["name"] for s in shots}
+    for stray in sorted(p for p in images.iterdir() if p.is_file() and p.stem not in named):
+        print(f"note: {stray.relative_to(ROOT).as_posix()} is no shot's (one renamed or removed?): delete it before it is published",
+              file=sys.stderr)
     if failed:
         sys.exit(f"failed: {', '.join(failed)}")
 
