@@ -1,0 +1,30 @@
+{
+  "entry": "knuckle",
+  "description": "A kingpin knuckle steering 45 degrees each way on 30 degrees of caster and 15 of KPI: its C-hub's spine set back clear of it at both locks",
+  "params": {
+    "pivot": "kingpin",
+    "lock": 45,
+    "caster": 30,
+    "kpi": 15
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Knuckle left",
+          "C-hub left",
+          "Kingpin 3 x 34.8",
+          "Stub axle 5 x 21.3",
+          "Ball stud 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 5,
+      "total": {
+        "volume_mm3": 8496.999
+      }
+    },
+    "tolerance": 0.001
+  }
+}

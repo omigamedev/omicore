@@ -732,12 +732,9 @@ fn build_chub(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, out: &mut Val
     let hand = k.hand();
     let (index, name) = run.part(&format!("C-hub {}", side_word(k)))?;
     let g = gap(ctx);
-    // Its own frame: the knuckle's, lifted so its spine's inboard face is on the bed.
-    let lift = g + C_HUB_SPINE;
     let (kk, across) = (k.k(), k.across());
     let (_, _, held, bore) = k.pin.expect("a kingpin");
     let jaw_r = held / 2.0 * 1.42 + 2.0;
-    let jaw_top = lift + k.kingpin_z + jaw_r;
     let jaw_u = k.ends + g + C_HUB_JAW / 2.0;
     let rb = k.pin_boss_radius();
     let boss_u = -(k.ends + g + C_HUB_JAW + rb + 1.0);
@@ -747,6 +744,10 @@ fn build_chub(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, out: &mut Val
         [round(p[0]), round(p[1])]
     };
     let spine_r = jaw_r.max(rb + 1.0).max(4.0);
+    // Its own frame: the knuckle's, lifted so its spine's inboard face is on the bed, the spine
+    // set back far enough for the knuckle to steer to both locks.
+    let lift = spine_drop(k, spine_r, g) + C_HUB_SPINE;
+    let jaw_top = lift + k.kingpin_z + jaw_r;
     let centres = [xy(jaw_u), xy(-jaw_u), xy(boss_u), xy(stud_u)];
     let spine = |i: f64| hull(&centres, spine_r - i);
     slab(run, &name, "spine", hand, &spine, C_HUB_SPINE, ctx.bed_chamfer(), Op::New)?;
@@ -776,8 +777,20 @@ fn build_chub(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, out: &mut Val
     let face = scale(add(scale(kk, jaw_u), scale(kk, -jaw_u)), 0.5);
     run.print_face(hand.point([round(face[0]), round(face[1]), 0.0]))?;
     run.place(index, Place::shift([0.0, 0.0, -lift]).then(&place));
-    out["c_hub"] = json!({"jaws_apart_mm": round(2.0 * (k.ends + g)), "kingpin_hole_mm": round(held), "pin_bore_mm": round(bore), "pin_boss_length_mm": length, "camber_stud_seat": true});
+    out["c_hub"] = json!({"jaws_apart_mm": round(2.0 * (k.ends + g)), "kingpin_hole_mm": round(held), "pin_bore_mm": round(bore), "pin_boss_length_mm": length, "camber_stud_seat": true, "spine_behind_mm": round(lift - C_HUB_SPINE)});
     Ok(index)
+}
+
+/// How far behind the knuckle's inboard face the C-hub's spine lies, for a spine `spine_r` wide
+/// either side of the kingpin: the gap `gap`, and as far again as the knuckle comes towards it
+/// over that width as it steers to either lock. The knuckle's flat inboard face lies the kingpin's
+/// plane behind its kingpin, which is parallel to it; turned by the lock δ about the kingpin, it
+/// reaches kingpin_z / cos δ + spine_r · tan δ behind the kingpin at the spine's edge, and nothing
+/// of the knuckle comes further, all of it lying on the kingpin's side of that face.
+fn spine_drop(k: &Knuckle, spine_r: f64, gap: f64) -> f64 {
+    let lock = k.lock.to_radians();
+    let reach = k.kingpin_z / lock.cos() + spine_r * lock.tan();
+    (reach - k.kingpin_z).max(0.0) + gap
 }
 
 pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failure> {
@@ -966,6 +979,53 @@ mod tests {
             assert!(from_axle >= 0.5, "{label}: {from_axle}");
             let along = crate::geometry::dot([f[0], f[1] - axle[1], 0.0], k.k());
             assert!(k.ends - along >= ctx.bed_chamfer() + 0.5 && along > 0.0, "{label}: {along} of {}", k.ends);
+        }
+    }
+
+    #[test]
+    fn a_kingpin_knuckle_steers_to_both_locks_clear_of_its_c_hubs_spine() {
+        use crate::tests::{along, feature, placed};
+        for values in [
+            json!({"pivot": "kingpin"}),
+            json!({"pivot": "kingpin", "lock": 45, "caster": 30, "kpi": 15, "side": "right"}),
+            json!({"pivot": "kingpin", "arm": 30, "beta": 50, "steer": "front", "lock": 40}),
+            json!({"pivot": "kingpin", "thickness": 30}),
+        ] {
+            let mut h = crate::tests::Fake::default();
+            crate::entries::execute(&mut h, "knuckle", &values).unwrap();
+            let k = knuckle(&Ctx::defaults(), values.clone());
+            let (kn, cn) = (stem(&k), format!("C-hub {}", side_word(&k)));
+            // The C-hub's frame in the knuckle's: the same, shifted back along its Z.
+            let rel = placed(&h, &cn).then(&placed(&h, &kn).inverse());
+            let near = |a: V3, b: V3| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-9);
+            assert!(near(rel.x, [1.0, 0.0, 0.0]) && near(rel.y, [0.0, 1.0, 0.0]) && near([rel.at[0], rel.at[1], 0.0], [0.0; 3]), "{values}: {rel:?}");
+            let spine_top = rel.point([0.0, 0.0, C_HUB_SPINE])[2];
+            let spine = h.sketch(&format!("{cn} spine profile")).unwrap();
+            // The knuckle as drawn: its body's outline and its steering arm, which stand on its
+            // inboard face, short of its ends' flats.
+            let (q, kk) = (k.q(), k.hand().point(k.k()));
+            let within = |p: V3| crate::geometry::dot(sub(p, q), kk).abs() <= k.ends + 1e-6;
+            let mut points: Vec<V3> = along(&h.sketch(&format!("{kn} body profile")).unwrap()).iter().map(|p| [p[0], p[1], 0.0]).collect();
+            let y_top = feature(&h, &format!("{kn} arm profile")).args["plane"]["plane"]["origin"][1].as_f64().unwrap();
+            let depth = feature(&h, &format!("{kn} arm")).args["distance"].as_f64().unwrap();
+            for p in along(&h.sketch(&format!("{kn} arm profile")).unwrap()) {
+                points.extend((0..=4).map(|j| [p[0], y_top - depth * f64::from(j) / 4.0, p[1]]));
+            }
+            points.retain(|p| within(*p));
+            // Turned about the kingpin to either lock, none of it comes nearer the spine's top
+            // than the printer's gap.
+            let mut nearest = f64::INFINITY;
+            for step in -20..=20 {
+                let turn = (k.lock * f64::from(step) / 20.0).to_radians();
+                for p in &points {
+                    let t = add(q, crate::geometry::rotate(sub(*p, q), kk, turn));
+                    if crate::outline::clearance(&spine, [t[0], t[1]]) > 0.0 {
+                        nearest = nearest.min(t[2] - spine_top);
+                    }
+                }
+            }
+            let g = Ctx::defaults().printer.gap;
+            assert!(nearest >= g - 0.01, "{values}: {nearest} from the spine, steering ±{}°", k.lock);
         }
     }
 }

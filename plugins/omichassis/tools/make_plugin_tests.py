@@ -61,6 +61,8 @@ cases = [
     ("arm-refused", "arm", "An arm too short for its two ends is refused", {"length": 12}, None, None, "invalid_input"),
     ("knuckle", "knuckle", "Defaults: a left front knuckle on two ball studs, 10 degrees of caster, a printed stub for a 12 mm hex hub", {}, None, faces("Knuckle left", "Stub axle 5 x 20.2", "Ball stud 6"), None, True),
     ("knuckle-kingpin", "knuckle", "A knuckle on a printed kingpin in its C-hub", {"pivot": "kingpin"}, None, faces("Knuckle left", "C-hub left", "Kingpin 3 x 34.8", "Stub axle 5 x 21", "Ball stud 6"), None),
+    ("knuckle-kingpin-lock", "knuckle", "A kingpin knuckle steering 45 degrees each way on 30 degrees of caster and 15 of KPI: its C-hub's spine set back clear of it at both locks",
+     {"pivot": "kingpin", "lock": 45, "caster": 30, "kpi": 15}),
     ("knuckle-rear-pin", "knuckle", "A rear hub carrier on the lower arm's hinge pin, a camber stud at its top", {"type": "rear", "pivot": "pin"}, None, faces("Hub carrier left", "Stub axle 5 x 14.8", "Ball stud 6"), None),
     ("knuckle-bearings-right", "knuckle", "A right knuckle with 8 degrees of KPI and bearing seats for a driven axle", {"axle": "bearings", "side": "right", "kpi": 8}, None, faces("Knuckle right", "Ball stud 6"), None),
     ("knuckle-steel-front-steer", "knuckle", "A steel stub axle, the tie rod in front of the axle, 6 degrees of caster", {"axle": "steel", "steer": "front", "caster": 6}, None, faces("Knuckle left", "Ball stud 6"), None),

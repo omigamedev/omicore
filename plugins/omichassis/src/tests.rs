@@ -58,6 +58,40 @@ fn num(v: &Value) -> f64 {
     v.as_f64().unwrap_or_else(|| panic!("{v} is not a number"))
 }
 
+/// Where the first placement of the component named `name` puts it: the matrix `occurrence.move`
+/// was given, row by row.
+pub(crate) fn placed(h: &Fake, name: &str) -> model::Place {
+    let c = h.comps.iter().find(|c| c.name == name).unwrap_or_else(|| panic!("no component {name}"));
+    let m = h.placement(c.placed[0].0).unwrap_or_else(|| panic!("{name} is where it was made"));
+    model::Place { x: [m[0], m[4], m[8]], y: [m[1], m[5], m[9]], z: [m[2], m[6], m[10]], at: [m[3], m[7], m[11]] }
+}
+
+/// The feature or sketch named `name`, as the fake keeps it.
+pub(crate) fn feature<'h>(h: &'h Fake, name: &str) -> &'h omicore::fake::Feat {
+    h.timeline.iter().find(|f| f.name == name).unwrap_or_else(|| panic!("no feature {name}"))
+}
+
+/// Points along an outline's pieces, its straight runs every quarter millimetre and its arcs and
+/// circles every 0.05 radians: what to sample a part's sides by.
+pub(crate) fn along(o: &[outline::Piece]) -> Vec<outline::P> {
+    let mut out = Vec::new();
+    for piece in o {
+        match piece {
+            outline::Piece::Line(v) => {
+                for w in v.windows(2) {
+                    let n = ((w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) / 0.25).ceil().max(1.0) as usize;
+                    out.extend((0..=n).map(|i| {
+                        let t = i as f64 / n as f64;
+                        [w[0][0] + t * (w[1][0] - w[0][0]), w[0][1] + t * (w[1][1] - w[0][1])]
+                    }));
+                }
+            }
+            other => out.extend(other.sample(0.05)),
+        }
+    }
+    out
+}
+
 #[test]
 fn the_manifest_is_written_from_the_entries() {
     let text = plugin_json();
