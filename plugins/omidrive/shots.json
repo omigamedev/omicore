@@ -4,11 +4,39 @@
       "name": "omidrive-landscape",
       "parts": [
         {
+          "entry": "differential",
+          "params": {
+            "plane": "XZ",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              40,
+              25,
+              20.3
+            ]
+          }
+        },
+        {
           "entry": "ujoint",
           "params": {
             "plane": "YZ",
             "kind": "double",
-            "angle": 40
+            "angle": 40,
+            "joints": false
+          },
+          "move": {
+            "axis": [
+              1,
+              0,
+              0
+            ],
+            "angle": "42 deg",
+            "translate": [
+              -80,
+              -12,
+              7.3
+            ]
           }
         },
         {
@@ -20,29 +48,12 @@
             "size": 8,
             "length": 90,
             "joints": false
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Slip tube hex 12.3 x 44.5:1",
-            "space": "world",
+          },
+          "move": {
             "translate": [
-              -62,
-              40,
-              0
-            ]
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Slip shaft spline 8 x 77.5:1",
-            "space": "world",
-            "translate": [
-              -62,
-              40,
-              0
+              -100,
+              32,
+              6.2
             ]
           }
         },
@@ -51,41 +62,12 @@
           "params": {
             "kind": "jaw",
             "joints": false
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Coupling jaw hub A 19:1",
-            "space": "world",
+          },
+          "move": {
             "translate": [
-              -30,
-              -40,
-              -9
-            ]
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Coupling jaw hub B 19:1",
-            "space": "world",
-            "translate": [
-              -30,
-              -40,
-              -9
-            ]
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Coupling spider 19:1",
-            "space": "world",
-            "translate": [
-              -30,
-              -40,
-              -9
+              -12,
+              -12,
+              0
             ]
           }
         },
@@ -94,137 +76,12 @@
           "params": {
             "kind": "roller",
             "joints": false
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Roller bearing 6x22x7:1",
-            "space": "world",
+          },
+          "move": {
             "translate": [
-              48,
-              -40,
-              -9
-            ]
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Roller bearing inner race 6x22x7:1",
-            "space": "world",
-            "translate": [
-              48,
-              -40,
-              -9
-            ]
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Roller 6x22x7:1",
-            "space": "world",
-            "translate": [
-              48,
-              -40,
-              -9
-            ]
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Roller 6x22x7:2",
-            "space": "world",
-            "translate": [
-              48,
-              -40,
-              -9
-            ]
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Roller 6x22x7:3",
-            "space": "world",
-            "translate": [
-              48,
-              -40,
-              -9
-            ]
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Roller 6x22x7:4",
-            "space": "world",
-            "translate": [
-              48,
-              -40,
-              -9
-            ]
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Roller 6x22x7:5",
-            "space": "world",
-            "translate": [
-              48,
-              -40,
-              -9
-            ]
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Roller 6x22x7:6",
-            "space": "world",
-            "translate": [
-              48,
-              -40,
-              -9
-            ]
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Roller 6x22x7:7",
-            "space": "world",
-            "translate": [
-              48,
-              -40,
-              -9
-            ]
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Roller 6x22x7:8",
-            "space": "world",
-            "translate": [
-              48,
-              -40,
-              -9
-            ]
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Roller 6x22x7:9",
-            "space": "world",
-            "translate": [
-              48,
-              -40,
-              -9
+              -92,
+              70,
+              0
             ]
           }
         },
@@ -234,17 +91,12 @@
             "kind": "seat",
             "bearing": "MR105",
             "housing": "pillow"
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Pillow block MR105:1",
-            "space": "world",
+          },
+          "move": {
             "translate": [
-              70,
-              34,
-              -9
+              -40,
+              72,
+              0
             ]
           }
         },
@@ -252,17 +104,12 @@
           "entry": "adaptor",
           "params": {
             "kind": "sleeve"
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Adaptor d 5 to hex 8:1",
-            "space": "world",
+          },
+          "move": {
             "translate": [
-              4,
-              -48,
-              -9
+              12,
+              -22,
+              0
             ]
           }
         }
@@ -279,7 +126,16 @@
         "Roller bearing inner race *": "orange",
         "Roller 6x22x7": "yellow",
         "Pillow block *": "blue",
-        "Adaptor *": "red"
+        "Adaptor *": "red",
+        "Diff case *": "silver",
+        "Diff ring *": "blue",
+        "Diff pinion *": "orange",
+        "Diff side gear *": "teal",
+        "Diff spider *": "yellow",
+        "Diff cross*": "red",
+        "Diff outdrive *": "graphite",
+        "Diff cup *": "silver",
+        "Diff case pin *": "steel"
       },
       "camera": {
         "yaw": -28,
