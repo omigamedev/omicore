@@ -961,8 +961,8 @@
         "Diff case pin *": "steel"
       },
       "camera": {
-        "yaw": -32,
-        "pitch": 52,
+        "yaw": -70,
+        "pitch": 55,
         "fov": 20,
         "fill": 0.9
       },
