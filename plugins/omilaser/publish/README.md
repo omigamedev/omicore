@@ -101,7 +101,9 @@ The sheets a blue diode cuts, each with its usual thickness and xTool's settings
 Each role, cut, score and engrave, has its power (%) and its speed (mm/s, LightBurn's own unit in
 its files; × 60 for mm/min), and the cut its passes. For a laser of another power, cutting speeds
 scale with it and scoring and engraving powers against it, so each puts about the same energy into
-the sheet: at 20 W plywood cuts at 6 mm/s and engraves at 45 %. Creality's Falcon2 22 W and 40 W
+the sheet: at 20 W plywood cuts at 6 mm/s and engraves at 45 %. Where a mark would want more than
+100 %, under 10 W, it runs at 100 % and slower: at 5 W plywood engraves at 100 % and 33.3 mm/s
+(and under 5 %, on a powerful laser, at 5 % and faster). Creality's Falcon2 22 W and 40 W
 tables agree within about 15 %. They are starting values: the engraving grid and a test cut tell
 what your machine wants.
 

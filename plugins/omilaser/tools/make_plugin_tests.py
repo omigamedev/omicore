@@ -76,6 +76,7 @@ TOP_FACE = face("Mount", 0, [6.104061, 1.703201, 6.0])
 cases = [
     ("laser", "laser", "Defaults: a 10 W blue diode cutting 3 mm birch plywood, kept in the design's laser_* parameters; nothing is built", {}, None, {"outlines_grow_mm": 0.05}, None),
     ("laser-mdf-20w", "laser", "MDF on a 20 W diode with the kerf read off the comb, 0.12: the table's cutting speed doubled, its engraving power halved, the outlines grown 0.06", {"material": "mdf", "watts": 20, "kerf": 0.12}, None, {"outlines_grow_mm": 0.06}, None),
+    ("laser-5w", "laser", "A 5 W diode on plywood: scoring and engraving at 100 %, slowed to the table's energy, 18.8 and 33.3 mm/s, where 160 and 180 % would be wanted", {"watts": 5}, None, {"profile": {"score": {"power_percent": 100.0, "speed_mm_s": 18.8}, "engrave": {"power_percent": 100.0, "speed_mm_s": 33.3}}}, None),
     ("laser-kerf-on-layer", "laser", "Acrylic, the kerf made up on LightBurn's layer: the outlines are drawn as the parts come out", {"material": "acrylic", "kerf_in": "layer"}, None, {"outlines_grow_mm": 0.0}, None),
     ("laser-pieces", "laser", "Every test piece, side by side: the kerf comb, the fit ladder's slots and tabs, the hole gauge, a finger-joint pair and the engraving grid, each scoring its own numbers", {"mode": "pieces"}, None, {"pieces": PIECES, **faces(*PIECES)}, None),
     ("laser-pieces-kerf", "laser", "The kerf comb alone, cut as drawn: its ten strips are bodies of their own", {"mode": "pieces", "piece": "kerf"}, None, {"pieces": ["Kerf comb"], **faces("Kerf comb")}, None, True),

@@ -179,13 +179,18 @@ pub const DIODE_WARNING: &str = "A blue diode's beam passes through clear acryli
 
 impl Material {
     /// Its settings for a laser of `watts`: the table's at 10 W, the cutting speed scaled by
-    /// watts / 10 and the scoring and engraving powers by 10 / watts (kept between 5 and 100 %),
-    /// so each puts about the same energy into the sheet.
+    /// watts / 10 and the scoring and engraving powers by 10 / watts, so each puts about the same
+    /// energy into the sheet. A power that would pass 100 % (under 10 W) is held there and the speed
+    /// slowed by as much, and one under 5 % (a powerful laser's light marks) held at 5 % and the
+    /// speed raised, so the energy each puts into a millimetre stays the table's.
     pub fn at(&self, watts: f64) -> [Setting; 3] {
         let k = if watts > 0.0 && watts.is_finite() { watts / REFERENCE_WATTS } else { 1.0 };
         let tidy = |v: f64| (v * 10.0).round() / 10.0;
         let cut = Setting { speed: tidy(self.cut.speed * k), ..self.cut };
-        let mark = |s: Setting| Setting { power: tidy((s.power / k).clamp(5.0, 100.0)), ..s };
+        let mark = |s: Setting| {
+            let (wanted, power) = (s.power / k, (s.power / k).clamp(5.0, 100.0));
+            Setting { power: tidy(power), speed: tidy(s.speed * power / wanted), ..s }
+        };
         [cut, mark(self.score), mark(self.engrave)]
     }
 }
@@ -571,9 +576,22 @@ mod tests {
         assert_eq!((engrave.power, engrave.speed), (45.0, 60.0));
         // At 40 W: 22.5 % engraving, where Creality's Falcon2 40 W table has 20 % on 3 mm ply.
         assert_eq!(ply.at(40.0)[2].power, 22.5);
-        // At 5 W the power can't pass 100 %.
-        assert_eq!(ply.at(5.0)[2].power, 100.0);
-        assert_eq!(ply.at(5.0)[0].speed, 1.5);
+        // At 5 W the power can't pass 100 %: the speed slows instead, engraving at 33.3 mm/s where
+        // the table's 90 % at 60 would want 180 %, scoring at 18.8 for its 80 % at 30.
+        let [cut, score, engrave] = ply.at(5.0);
+        assert_eq!((cut.speed, score.power, score.speed, engrave.power, engrave.speed), (1.5, 100.0, 18.8, 100.0, 33.3));
+        // Whatever the power, scoring and engraving put the table's energy into each millimetre,
+        // to the rounding of their tenths: power × watts / speed.
+        for m in MATERIALS {
+            for watts in [1.0, 2.5, 5.0, 7.5, 10.0, 20.0, 40.0, 80.0, 150.0, 200.0] {
+                let [_, score, engrave] = m.at(watts);
+                for (s, table) in [(score, m.score), (engrave, m.engrave)] {
+                    let (energy, wanted) = (s.power * watts / s.speed, table.power * REFERENCE_WATTS / table.speed);
+                    assert!((energy / wanted - 1.0).abs() < 0.02, "{} at {watts} W: {s:?} for {table:?}", m.key);
+                    assert!((5.0..=100.0).contains(&s.power) && (SPEED[0]..=SPEED[1]).contains(&s.speed), "{} at {watts} W: {s:?}", m.key);
+                }
+            }
+        }
         // Every row has settings in range, and a source.
         for m in MATERIALS {
             for s in [m.cut, m.score, m.engrave] {
