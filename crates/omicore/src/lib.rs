@@ -14,6 +14,8 @@
 //! - [`model`]: one run's components, placements and joints.
 //! - [`bore`]: bores, hubs and fits.
 //! - [`hardware`]: screws, nuts, heat-set inserts and bearings, and the holes printed for them.
+//! - [`wheel`] and [`servo`]: the bought wheel hexes, and the servo classes and their splines,
+//!   which parts made by different plugins fit together by.
 //! - [`settings`]: the scale and the printer profile every plugin reads from the design.
 //! - [`command_plugin!`]: the WebAssembly component a command plugin exports.
 //! - `fake`: a fake SolidCraft host for the plugins' native tests, with the `fake` feature.
@@ -30,9 +32,11 @@ pub mod mech;
 pub mod model;
 pub mod outline;
 pub mod schema;
+pub mod servo;
 pub mod settings;
 pub mod sketch;
 pub mod tooth;
+pub mod wheel;
 
 use serde_json::Value;
 
