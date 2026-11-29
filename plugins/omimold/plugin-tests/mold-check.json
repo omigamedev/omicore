@@ -1,6 +1,6 @@
 {
   "entry": "mold-check",
-  "description": "The steering arm checked for Smooth-Cast 300 in a printed mould: its square walls want draft, its tops vents; nothing built",
+  "description": "The steering arm checked for Smooth-Cast 300 in a printed mold: its square walls want draft, its tops vents; nothing built",
   "params": {
     "part": [
       {
@@ -14,7 +14,7 @@
   "expect": {
     "reply": {
       "result": {
-        "mould": "rigid printed",
+        "mold": "rigid printed",
         "pull": [
           0.0,
           0.0,

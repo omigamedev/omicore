@@ -391,7 +391,7 @@ fn a_check_of_the_pieces_finds_an_unvented_trap_and_a_thin_wall() {
     assert!(h.names().iter().all(|c| READS.contains(c)), "{:?}", h.names());
     let whats: Vec<&str> = out["findings"].as_array().unwrap().iter().map(|f| f["what"].as_str().unwrap()).collect();
     assert!(whats.contains(&"air trap: a high point with no vent over it"), "{whats:?}");
-    assert!(whats.contains(&"the mould's wall is thinner than the least round the cavity"), "{whats:?}");
+    assert!(whats.contains(&"the mold's wall is thinner than the least round the cavity"), "{whats:?}");
     // Each block lies flat on a face, with nothing hanging over: no support.
     let pieces = out["pieces_checked"].as_array().unwrap();
     assert_eq!(pieces.len(), 2);

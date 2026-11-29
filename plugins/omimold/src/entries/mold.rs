@@ -27,7 +27,7 @@ use serde_json::{json, Value};
 use std::f64::consts::{PI, SQRT_2};
 
 const PIECES: [Opt; 3] = [
-    opt("2", "Two halves").image("pictures/pieces-2.png").tip("A top and a bottom: the usual mould"),
+    opt("2", "Two halves").image("pictures/pieces-2.png").tip("A top and a bottom: the usual mold"),
     opt("3", "Three: the bottom in two").image("pictures/pieces-3.png").tip("The bottom half splits in two across the part, each side pulled sideways: for a part whose lower half catches"),
     opt("4", "Four: both halves in two").image("pictures/pieces-4.png").tip("Both halves split in two across the part: for parts that catch above and below"),
 ];
@@ -40,7 +40,7 @@ const KEYS: [Opt; 3] = [
 
 const FILLS: [Opt; 2] = [
     opt("bottom", "From the bottom").image("pictures/fill-bottom.png").tip("The sprue runs down beside the cavity and a runner takes the resin to its lowest point: it rises and pushes the air out ahead of it"),
-    opt("top", "From the top").image("pictures/fill-top.png").tip("The sprue drops straight into the cavity's highest point: a shorter mould, but pour slowly down the side of the cup"),
+    opt("top", "From the top").image("pictures/fill-top.png").tip("The sprue drops straight into the cavity's highest point: a shorter mold, but pour slowly down the side of the cup"),
 ];
 
 const VENTS: [Opt; 3] = [
@@ -51,7 +51,7 @@ const VENTS: [Opt; 3] = [
 
 const CLAMPS: [Opt; 4] = [
     opt("m3", "M3 screws").image("pictures/clamp-screws.png").tip("Socket head screws through the flange, nuts in traps, every 40 mm or as you set"),
-    opt("m4", "M4 screws").image("pictures/clamp-screws.png").tip("Larger screws for larger moulds"),
+    opt("m4", "M4 screws").image("pictures/clamp-screws.png").tip("Larger screws for larger molds"),
     opt("clamps", "Spring clamps").image("pictures/clamp-clamps.png").tip("No holes: spring clamps or a vice across the parting line"),
     opt("none", "None").image("pictures/clamp-none.png").tip("No holes: tape or rubber bands"),
 ];
@@ -64,18 +64,18 @@ const LAYOUTS: [Opt; 3] = [
 
 pub fn entry() -> Entry {
     let not = |field: &'static str, values: &'static [&'static str]| When::NoneOf(field, values);
-    let mut fields = vec![part_field("Part to cast", "Click the body to cast: an Omi part, a tire, or any solid. The mould is built round it where it is; the body itself does not change").link(readme::MOLD)];
+    let mut fields = vec![part_field("Part to cast", "Click the body to cast: an Omi part, a tire, or any solid. The mold is built round it where it is; the body itself does not change").link(readme::MOLD)];
     fields.extend(pull_fields());
-    fields.push(choice("pieces", "Pieces", "2", &PIECES).help("How many pieces the mould comes apart into: two halves, or a half split again across the part for a casting that would catch").link(readme::MOLD));
+    fields.push(choice("pieces", "Pieces", "2", &PIECES).help("How many pieces the mold comes apart into: two halves, or a half split again across the part for a casting that would catch").link(readme::MOLD));
     fields.extend([
         num("wall", "Wall round the cavity (mm)", 6.0, 3.0, 20.0)
-            .help("The least mould between the cavity and the outside, and below and above it, in mm. 6 is usual; the keys and screws sit in a flange outside it")
-            .section("Mould")
+            .help("The least mold between the cavity and the outside, and below and above it, in mm. 6 is usual; the keys and screws sit in a flange outside it")
+            .section("Mold")
             .link(readme::PRINTING),
         num("clearance", "Cavity clearance (mm)", 0.0, 0.0, 1.0)
-            .help("How much bigger than the part the cavity is on every face, in mm: 0.3 to 0.4 for each coat of XTC-3D you brush on, so a sealed mould still casts the part's size. 0 for none"),
+            .help("How much bigger than the part the cavity is on every face, in mm: 0.3 to 0.4 for each coat of XTC-3D you brush on, so a sealed mold still casts the part's size. 0 for none"),
         choice("material", "Casting material", "vytaflex30", &super::casting_options(true, |_| true))
-            .help("What you cast in the mould: it sets the shrinkage made up, the mass to mix, the release and the warnings")
+            .help("What you cast in the mold: it sets the shrinkage made up, the mass to mix, the release and the warnings")
             .link(readme::MATERIALS),
     ]);
     fields.extend(custom_fields());
@@ -91,14 +91,14 @@ pub fn entry() -> Entry {
         choice("fill", "Fill", "bottom", &FILLS).help("Where the resin goes in: from the bottom, through a runner to the cavity's lowest point, or straight in at the top").section("Pouring").link(readme::POUR),
         num("sprue", "Sprue Ø (mm)", 10.0, 6.0, 20.0).help("The pour channel's diameter, in mm: 10 for urethanes; thick silicones want more"),
         num("sprue_length", "Sprue length (mm)", 40.0, 30.0, 50.0)
-            .help("How high the pour cup stands over the cavity's lowest point, in mm: the head of resin that pushes it into every corner. The mould is made at least this tall")
+            .help("How high the pour cup stands over the cavity's lowest point, in mm: the head of resin that pushes it into every corner. The mold is made at least this tall")
             .when(not("fill", &["top"])),
         flag("funnel", "Pour cup", true).help("A cone at the top of the sprue to pour into; its sides lean no more than the printer's overhang limit, so it prints on the bed"),
         choice("vents", "Vents", "auto", &VENTS).help("Thin holes that let the air out as the resin rises: the cavity is full when resin shows in every one").link(readme::POUR),
         num("vent_d", "Vent Ø (mm)", 1.5, 1.0, 3.0).help("The vents' diameter, in mm: 1.5 for urethanes, more for thick silicones").when(not("vents", &["none"])),
         choice("clamp", "Clamping", "m3", &CLAMPS).help("What holds the pieces together while the resin cures").section("Clamping").link(readme::CLAMP),
         num("spacing", "Screw spacing (mm)", 40.0, 20.0, 80.0).help("The most distance between neighbouring screws round the flange, in mm: 40 is usual, less for thin urethanes that leak").when(not("clamp", &["clamps", "none"])),
-        flag("pry", "Pry slots", true).help("Notches across the parting line at the ends, for a screwdriver to open the cured mould"),
+        flag("pry", "Pry slots", true).help("Notches across the parting line at the ends, for a screwdriver to open the cured mold"),
         choice("layout", "Placement", "assembled", &LAYOUTS).help("Where the pieces go: round the part as they cast, opened apart, or laid out as they print").section("Placement").link(readme::PRINTING),
     ]);
     form("mold", "Two-part mold", "Mold", false, fields)
@@ -521,7 +521,7 @@ pub fn plan(a: &Asked, cavity: &Mesh, op: &Opening, ctx: &Ctx, scale_by: f64, ce
             let need = grip + nut_h + 1.0;
             let length = SCREW_LENGTHS.iter().copied().find(|l| *l >= need).unwrap_or(need.ceil());
             if need > 60.0 {
-                warnings.push(format!("the screws need to be {need:.0} mm long: make the wall thinner, or clamp the mould"));
+                warnings.push(format!("the screws need to be {need:.0} mm long: make the wall thinner, or clamp the mold"));
             }
             Some(Screws { size, hole: round(hole), sites, head, nut: nut_at, length })
         }
@@ -1101,7 +1101,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             });
         }
         (None, Clamp::Clamps) => out["clamping"] = json!({"clamps": "2 to 4 spring clamps across the parting line, or a vice; clamp starting in the direction of the draw"}),
-        _ => out["clamping"] = json!({"none": "tape or strong rubber bands round the mould; urethanes as thin as Smooth-Cast leak through a loose seam"}),
+        _ => out["clamping"] = json!({"none": "tape or strong rubber bands round the mold; urethanes as thin as Smooth-Cast leak through a loose seam"}),
     }
     let mut warnings = plan.warnings.clone();
     warnings.extend(pairing.warnings.iter().cloned());

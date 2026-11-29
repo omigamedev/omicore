@@ -195,11 +195,11 @@ pub(crate) fn casting_options(custom: bool, keep: impl Fn(&Casting) -> bool) -> 
 /// What each material is, for its option's tooltip: its family, hardness and what it is for.
 fn tip(key: &str) -> &'static str {
     match key {
-        "moldstar15" => "Platinum silicone, 15A, 50 min pot life: the easy mould rubber, poured over masters",
-        "dragonskin10" => "Platinum silicone, 10A, very stretchy (1000 %): soft moulds and soft castings",
-        "dragonskin20" => "Platinum silicone, 20A: stretchy, tear-resistant moulds",
-        "dragonskin30" => "Platinum silicone, 30A: firmer moulds that keep their shape",
-        "oomoo30" => "Tin silicone, 30A: cheap moulds, cured by anything; mix by weight",
+        "moldstar15" => "Platinum silicone, 15A, 50 min pot life: the easy mold rubber, poured over masters",
+        "dragonskin10" => "Platinum silicone, 10A, very stretchy (1000 %): soft molds and soft castings",
+        "dragonskin20" => "Platinum silicone, 20A: stretchy, tear-resistant molds",
+        "dragonskin30" => "Platinum silicone, 30A: firmer molds that keep their shape",
+        "oomoo30" => "Tin silicone, 30A: cheap molds, cured by anything; mix by weight",
         "vytaflex20" => "Urethane rubber, 20A: very soft tires for crawlers",
         "vytaflex30" => "Urethane rubber, 30A: soft outdoor and crawler tires, bumpers and seals",
         "vytaflex40" => "Urethane rubber, 40A: outdoor tires",
@@ -235,9 +235,9 @@ pub(crate) fn casting(p: &Params, key: &'static str) -> Result<Casting, Failure>
 /// The pull direction's options.
 pub(crate) const PULLS: [Opt; 5] = [
     opt("auto", "Automatic: least undercut").tip("The axis, X, Y or Z, along which the part leaves the fewest faces that would catch, parted where it is widest"),
-    opt("z", "Z").tip("The mould opens along Z: the top half comes off upwards"),
-    opt("x", "X").tip("The mould opens along X"),
-    opt("y", "Y").tip("The mould opens along Y"),
+    opt("z", "Z").tip("The mold opens along Z: the top half comes off upwards"),
+    opt("x", "X").tip("The mold opens along X"),
+    opt("y", "Y").tip("The mold opens along Y"),
     opt("face", "Along a picked face").tip("Square to a flat face you pick, or along a round face's axis"),
 ];
 
@@ -245,14 +245,14 @@ pub(crate) const PULLS: [Opt; 5] = [
 pub(crate) const PARTINGS: [Opt; 3] = [
     opt("silhouette", "At the silhouette").image("pictures/parting-silhouette.png").tip("Where the part is widest along the pull, so neither half catches on it"),
     opt("offset", "The silhouette, moved").image("pictures/parting-offset.png").tip("Moved up or down from the widest section by a distance you give: to keep the seam off a face that shows"),
-    opt("face", "Through a picked face").image("pictures/parting-face.png").tip("In the plane of a flat face of the part you pick, such as its flat back: the mould opens square to it"),
+    opt("face", "Through a picked face").image("pictures/parting-face.png").tip("In the plane of a flat face of the part you pick, such as its flat back: the mold opens square to it"),
 ];
 
 /// Where the mould opens and parts: shared by the mould and the check.
 pub(crate) fn pull_fields() -> Vec<Field> {
     vec![
         choice("pull", "Pull direction", "auto", &PULLS)
-            .help("The way the mould's halves come off the casting: the top half pulls this way, the bottom half the other. Automatic tries X, Y and Z and takes the one with the least undercut")
+            .help("The way the mold's halves come off the casting: the top half pulls this way, the bottom half the other. Automatic tries X, Y and Z and takes the one with the least undercut")
             .section("Pull and parting")
             .link(readme::PULL),
         pick("pull_face", "Face to pull along", &["face"]).help("A flat face of any body (the pull is square to it) or a round face (the pull is along its axis)").when(When::Is("pull", "face")),
@@ -285,7 +285,7 @@ pub(crate) fn opening(host: &mut dyn Host, p: &Params, m: &Mesh, inset: f64) -> 
     };
     // A picked parting face sets the pull, unless the pull is given.
     let parting_face = if p.choice("parting") == "face" {
-        let f = picked_face(p, "parting_face")?.ok_or_else(|| Failure::Input("parting_face", "pick the flat face the mould parts at".into()))?;
+        let f = picked_face(p, "parting_face")?.ok_or_else(|| Failure::Input("parting_face", "pick the flat face the mold parts at".into()))?;
         Some(face_direction(host, "parting_face", &f, true)?)
     } else {
         None
@@ -293,7 +293,7 @@ pub(crate) fn opening(host: &mut dyn Host, p: &Params, m: &Mesh, inset: f64) -> 
     let mut tried = Vec::new();
     let (w, pull): (V3, &'static str) = match p.choice("pull") {
         "face" => {
-            let f = picked_face(p, "pull_face")?.ok_or_else(|| Failure::Input("pull_face", "pick the face the mould pulls along".into()))?;
+            let f = picked_face(p, "pull_face")?.ok_or_else(|| Failure::Input("pull_face", "pick the face the mold pulls along".into()))?;
             (face_direction(host, "pull_face", &f, false)?.0, "along the picked face")
         }
         "auto" if parting_face.is_some() => (parting_face.unwrap().0, "square to the parting face"),
@@ -335,7 +335,7 @@ pub(crate) fn opening(host: &mut dyn Host, p: &Params, m: &Mesh, inset: f64) -> 
             }
             let h = omicore::mesh::dot(at, frame.w);
             if h <= lo + 0.2 || h >= hi - 0.2 {
-                return Err(Failure::Input("parting_face", "lies at the part's end: the mould would be one open piece. Pick a face across the part's middle".into()));
+                return Err(Failure::Input("parting_face", "lies at the part's end: the mold would be one open piece. Pick a face across the part's middle".into()));
             }
             undercuts(m, frame.w, h)
         }
@@ -368,7 +368,7 @@ pub(crate) fn read_body(host: &mut dyn Host, key: &'static str, name: &str) -> R
     let measured = host.run("inspect.measure", json!({ "bodies": [name] })).map_err(|_| Failure::Input(key, format!("there is no body called `{name}`: pick a solid body")))?;
     let b = measured.get("bodies").and_then(Value::as_array).and_then(|b| b.first()).cloned().unwrap_or(Value::Null);
     if b.get("closed").and_then(Value::as_bool) == Some(false) {
-        return Err(Failure::Input(key, format!("`{name}` is not a closed solid: a mould needs a body with an inside")));
+        return Err(Failure::Input(key, format!("`{name}` is not a closed solid: a mold needs a body with an inside")));
     }
     let comps = host.run("component.list", json!({"compact": true}))?;
     let mesh = omicore::mesh::read(host, name, &comps, 0.05)?;

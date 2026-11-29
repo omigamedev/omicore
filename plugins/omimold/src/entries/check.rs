@@ -22,8 +22,8 @@ use omicore::{Failure, Host};
 use serde_json::{json, Value};
 
 const KINDS: [Opt; 2] = [
-    opt("rigid", "A printed rigid mould").image("pictures/kind-rigid.png").tip("The part is cast straight into printed pieces: they need draft and no undercut"),
-    opt("silicone", "A silicone mould").image("pictures/kind-silicone.png").tip("The part is a master in a mould box: silicone takes square walls and stretches past light undercuts"),
+    opt("rigid", "A printed rigid mold").image("pictures/kind-rigid.png").tip("The part is cast straight into printed pieces: they need draft and no undercut"),
+    opt("silicone", "A silicone mold").image("pictures/kind-silicone.png").tip("The part is a master in a mold box: silicone takes square walls and stretches past light undercuts"),
 ];
 
 /// The most mould pieces one check takes.
@@ -38,28 +38,28 @@ const NOISE_LEAN: f64 = 5.0;
 pub fn entry() -> Entry {
     let silicones = casting_options(false, |c| c.family.is_silicone());
     let mut fields = vec![
-        part_field("Part", "Click the part to cast, or the master a silicone mould is poured round: the check reads it and changes nothing").link(readme::CHECK),
-        choice("kind", "Mould", "rigid", &KINDS).help("What the part is cast in: rigid printed pieces, or silicone, which forgives more").link(readme::CHECK),
+        part_field("Part", "Click the part to cast, or the master a silicone mold is poured round: the check reads it and changes nothing").link(readme::CHECK),
+        choice("kind", "Mold", "rigid", &KINDS).help("What the part is cast in: rigid printed pieces, or silicone, which forgives more").link(readme::CHECK),
     ];
     fields.extend(pull_fields());
     fields.extend([
         choice("material", "Casting material", "vytaflex30", &casting_options(true, |_| true))
-            .help("What is cast: it sets the draft a rigid mould needs, the sections it fills, and the pairing")
+            .help("What is cast: it sets the draft a rigid mold needs, the sections it fills, and the pairing")
             .section("Materials")
             .link(readme::MATERIALS),
     ]);
     fields.extend(custom_fields());
     fields.extend([
-        choice("silicone", "Silicone", "moldstar15", &silicones).help("The silicone the mould is poured of, for its pairing with the master and the casting").when(When::Is("kind", "silicone")),
+        choice("silicone", "Silicone", "moldstar15", &silicones).help("The silicone the mold is poured of, for its pairing with the master and the casting").when(When::Is("kind", "silicone")),
         num("min_draft", "Least draft (°, 0 = from the material)", 0.0, 0.0, 10.0)
-            .help("The draft every face along the pull needs, in degrees. 0: 1° for rigid castings (urethane plastic, epoxy) in a rigid mould, none for rubbers or in silicone"),
-        flag("with_pieces", "Check the mould's pieces too", false)
-            .help("Pick the mould's pieces as well, to check that every high point has a vent, that the walls are thick enough, and that each printed piece prints without support")
-            .section("Mould pieces")
+            .help("The draft every face along the pull needs, in degrees. 0: 1° for rigid castings (urethane plastic, epoxy) in a rigid mold, none for rubbers or in silicone"),
+        flag("with_pieces", "Check the mold's pieces too", false)
+            .help("Pick the mold's pieces as well, to check that every high point has a vent, that the walls are thick enough, and that each printed piece prints without support")
+            .section("Mold pieces")
             .link(readme::CHECK),
-        picks("pieces", "Mould pieces", &["body"], MOST_PIECES).help("Click each piece of the mould, up to 8: printed pieces, or the silicone of a silicone mould").when(When::On("with_pieces")),
-        num("min_wall", "Thinnest mould wall (mm, 0 = 3 rigid, 10 silicone)", 0.0, 0.0, 30.0)
-            .help("The least mould round the cavity, in mm. 0: 3 for a printed mould, 10 of silicone (Formlabs' least; Smooth-On asks 13)")
+        picks("pieces", "Mold pieces", &["body"], MOST_PIECES).help("Click each piece of the mold, up to 8: printed pieces, or the silicone of a silicone mold").when(When::On("with_pieces")),
+        num("min_wall", "Thinnest mold wall (mm, 0 = 3 rigid, 10 silicone)", 0.0, 0.0, 30.0)
+            .help("The least mold round the cavity, in mm. 0: 3 for a printed mold, 10 of silicone (Formlabs' least; Smooth-On asks 13)")
             .when(When::On("with_pieces")),
     ]);
     form("mold-check", "Mold check", "Mold check", true, fields)
@@ -236,7 +236,7 @@ pub fn undercut_findings(m: &Mesh, w: V3, h: f64, best_h: f64, axes: &[(&'static
             }
             fixes.push(format!("split the {half} half across the part (mold: 3 or 4 pieces), so it pulls sideways"));
             if !silicone_mould {
-                fixes.push("cast it in a silicone mould instead (mold-box): silicone stretches past light undercuts".into());
+                fixes.push("cast it in a silicone mold instead (mold-box): silicone stretches past light undercuts".into());
             }
             let severity = if silicone_mould && worst < 15.0 && area < 50.0 { Severity::Note } else if rigid_casting || area > 25.0 { Severity::Error } else { Severity::Warning };
             out.push(Finding {
@@ -308,8 +308,8 @@ pub fn trap_findings(m: &Mesh, w: V3, above: f64, vented: &dyn Fn(V3) -> Option<
             continue;
         }
         let (severity, what, fix) = match v {
-            Some(false) => (Severity::Error, "air trap: a high point with no vent over it", "drill a vent of 1.5 mm up from it through the top piece, or make the mould again with Vents: at every high point"),
-            _ => (Severity::Warning, "air trap: a high point that needs a vent", "the mould needs a vent up from here: mold puts one at every high point"),
+            Some(false) => (Severity::Error, "air trap: a high point with no vent over it", "drill a vent of 1.5 mm up from it through the top piece, or make the mold again with Vents: at every high point"),
+            _ => (Severity::Warning, "air trap: a high point that needs a vent", "the mold needs a vent up from here: mold puts one at every high point"),
         };
         let mut fixes = vec![fix.to_string()];
         if high.reach > 15.0 {
@@ -409,7 +409,7 @@ pub fn corner_findings(m: &Mesh) -> Vec<Finding> {
     match longest {
         Some((_, at)) if total > 1.0 => vec![Finding {
             severity: Severity::Note,
-            what: "sharp inside corners: bubbles cling to them, and a silicone mould tears at its sharp edges there".into(),
+            what: "sharp inside corners: bubbles cling to them, and a silicone mold tears at its sharp edges there".into(),
             at: Some(at),
             bbox: None,
             value: format!("{total:.0} mm of edges sharper than 45°"),
@@ -559,7 +559,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if p.flag("with_pieces") {
         let picked = p.raw("pieces").and_then(Value::as_array).cloned().unwrap_or_default();
         if picked.is_empty() {
-            return Err(Failure::Input("pieces", "pick the mould's pieces, or clear Check the mould's pieces too".into()));
+            return Err(Failure::Input("pieces", "pick the mold's pieces, or clear Check the mold's pieces too".into()));
         }
         for v in picked {
             let piece = v.get("name").or_else(|| v.get("body")).and_then(Value::as_str).map(str::to_owned).ok_or_else(|| Failure::Input("pieces", format!("the pick names no body: {v}")))?;
@@ -611,15 +611,15 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             }
             findings.push(Finding {
                 severity: Severity::Error,
-                what: if a.silicone_mould { "silicone thinner than the least round the master: it bulges and tears when filled" } else { "the mould's wall is thinner than the least round the cavity" }.into(),
+                what: if a.silicone_mould { "silicone thinner than the least round the master: it bulges and tears when filled" } else { "the mold's wall is thinner than the least round the cavity" }.into(),
                 at: Some(thin[0]),
                 bbox: Some((lo, hi)),
-                value: format!("{} of {} places checked have less than {} mm of mould outside them", thin.len(), samples.len(), a.min_wall),
+                value: format!("{} of {} places checked have less than {} mm of mold outside them", thin.len(), samples.len(), a.min_wall),
                 limit: format!("{} mm", a.min_wall),
                 size: thin.len() as f64,
                 fixes: vec![
                     if a.silicone_mould { "pour more silicone round it: make the box bigger (mold-box: Silicone round the sides, over the top)" } else { "make the wall thicker (mold: Wall round the cavity)" }.into(),
-                    "move the part away from the mould's side".into(),
+                    "move the part away from the mold's side".into(),
                 ],
             });
         }
@@ -701,13 +701,13 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if a.material.family == Family::PlatinumSilicone && a.silicone_mould && a.silicone.family == Family::TinSilicone {
         findings.push(Finding {
             severity: Severity::Error,
-            what: "platinum silicone cast in a tin silicone mould will not cure".into(),
+            what: "platinum silicone cast in a tin silicone mold will not cure".into(),
             at: None,
             bbox: None,
             value: a.silicone.name.into(),
             limit: "never tin and platinum silicone in one chain".into(),
             size: 0.0,
-            fixes: vec!["pour the mould of a platinum silicone (Mold Star, Dragon Skin)".into()],
+            fixes: vec!["pour the mold of a platinum silicone (Mold Star, Dragon Skin)".into()],
         });
     }
     // Ranked: errors first, then warnings and notes, the largest first in each.
@@ -726,7 +726,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     };
     Ok(json!({
         "part": body.name,
-        "mould": if a.silicone_mould { "silicone" } else { "rigid printed" },
+        "mold": if a.silicone_mould { "silicone" } else { "rigid printed" },
         "pull": v3(w),
         "pull_from": op.pull,
         "parting_mm": round2(h),

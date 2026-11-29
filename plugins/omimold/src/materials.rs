@@ -206,7 +206,7 @@ const DRAGON_SKIN: &str = "https://www.smooth-on.com/tb/files/DRAGON_SKIN_SERIES
 /// (R3.3). Mix, density, pot life, cure, hardness, shrinkage and viscosity are the makers'.
 pub const CASTINGS: [Casting; 13] = [
     casting("moldstar15", "Mold Star 15 Slow", Family::PlatinumSilicone, Some((1.0, 1.0)), (1.0, 1.0), 1.18, 50.0, 4.0, "15A", Shrink::Below(0.001), 12500.0, Degas::VacuumOptional)
-        .heated(60.0, "a warm cure: ½ in demoulds in about 10 min at 60 °C")
+        .heated(60.0, "a warm cure: ½ in demolds in about 10 min at 60 °C")
         .stretching(440.0)
         .from("https://www.smooth-on.com/products/mold-star-15-slow/"),
     casting("dragonskin10", "Dragon Skin 10 Medium", Family::PlatinumSilicone, Some((1.0, 1.0)), (1.0, 1.0), 1.07, 20.0, 5.0, "10A", Shrink::Below(0.001), 23000.0, Degas::Vacuum)
@@ -459,7 +459,7 @@ pub fn pair(c: &Casting, s: Surface) -> Pairing {
     let print = s.is_print();
     let (verdict, release) = match (c.family, s) {
         (Family::PlatinumSilicone, Surface::TinSilicone) => {
-            notes.push("tin-cure silicone keeps platinum silicone from curing: never put the two in one chain; pour a tin silicone, or make the mould of platinum silicone".into());
+            notes.push("tin-cure silicone keeps platinum silicone from curing: never put the two in one chain; pour a tin silicone, or make the mold of platinum silicone".into());
             (Verdict::No, "none helps".to_string())
         }
         (Family::PlatinumSilicone, Surface::PlatinumSilicone) => {
@@ -484,11 +484,11 @@ pub fn pair(c: &Casting, s: Surface) -> Pairing {
             (Verdict::Fine, "a light mist of Ease Release 200 helps the finish".to_string())
         }
         (Family::UrethaneRubber | Family::UrethanePlastic, Surface::PlatinumSilicone) => {
-            notes.push("silicone releases urethane by itself; Ease Release 200 makes the mould last longer".into());
+            notes.push("silicone releases urethane by itself; Ease Release 200 makes the mold last longer".into());
             (Verdict::Fine, "Ease Release 200, recommended".to_string())
         }
         (Family::UrethaneRubber | Family::UrethanePlastic, Surface::TinSilicone) => {
-            notes.push("a fresh tin silicone mould holds moisture and alcohol that spoil urethane: post-cure it 4 h at 65 °C before the first pour (OOMOO 30's sheet)".into());
+            notes.push("a fresh tin silicone mold holds moisture and alcohol that spoil urethane: post-cure it 4 h at 65 °C before the first pour (OOMOO 30's sheet)".into());
             (Verdict::Fine, "Ease Release 200, recommended".to_string())
         }
         (Family::UrethaneRubber | Family::UrethanePlastic, _) => {
@@ -511,14 +511,14 @@ pub fn pair(c: &Casting, s: Surface) -> Pairing {
     // Heat: a warm cure past the surface's limit softens it.
     if let (Some(h), Some((limit, from))) = (c.heat, s.heat_limit()) {
         if h.celsius >= limit {
-            warnings.push(format!("{} takes {}, which softens {} ({limit:.0} °C, {from}): demould first, then post-cure the casting on its own", c.name, h.what, s.name()));
+            warnings.push(format!("{} takes {}, which softens {} ({limit:.0} °C, {from}): demold first, then post-cure the casting on its own", c.name, h.what, s.name()));
         }
     }
     // Exotherm: rigid resins heat as they cure.
     if c.family.is_rigid() && print {
         let pla = s == Surface::Pla;
         if pla {
-            warnings.push(format!("{} heats as it cures, and PLA bends at 54 °C: print rigid-resin moulds in PETG or ASA, or keep every section of the casting thin", c.name));
+            warnings.push(format!("{} heats as it cures, and PLA bends at 54 °C: print rigid-resin molds in PETG or ASA, or keep every section of the casting thin", c.name));
         }
         if let Some(t) = c.thickest {
             notes.push(format!("{}: at most {t} mm thick in one pour (19 mm with a fan); pour thicker parts in layers", c.name));
@@ -526,7 +526,7 @@ pub fn pair(c: &Casting, s: Surface) -> Pairing {
     }
     // Pot life against degassing: mixing and a vacuum take 5 to 8 minutes.
     match c.degas {
-        Degas::Pressure => notes.push(format!("{} gives {} min to work: no time for a vacuum. Pour it at once and cure the filled mould in a pressure pot at 60 psi (4.2 kg/cm²), or vibrate out the bubbles", c.name, c.pot_life)),
+        Degas::Pressure => notes.push(format!("{} gives {} min to work: no time for a vacuum. Pour it at once and cure the filled mold in a pressure pot at 60 psi (4.2 kg/cm²), or vibrate out the bubbles", c.name, c.pot_life)),
         Degas::Vacuum => notes.push(format!("vacuum {} at 29 inHg until it rises, breaks and falls, then 1 min more; {} min of pot life leaves time", c.name, c.pot_life)),
         Degas::VacuumOptional => notes.push(format!("{}: a vacuum at 29 inHg before pouring is optional; a thin, high pour helps", c.name)),
         Degas::NotNeeded => notes.push(format!("{} needs no vacuum", c.name)),
@@ -647,8 +647,8 @@ mod tests {
     #[test]
     fn a_warm_cure_past_the_moulds_limit_and_a_thick_hot_resin_warn() {
         // VytaFlex's 65 °C post-cure softens PLA (54 °C), not ASA (92 °C).
-        assert!(pair(named("vytaflex30"), Surface::Pla).warnings.iter().any(|w| w.contains("demould first")));
-        assert!(!pair(named("vytaflex30"), Surface::Asa).warnings.iter().any(|w| w.contains("demould first")));
+        assert!(pair(named("vytaflex30"), Surface::Pla).warnings.iter().any(|w| w.contains("demold first")));
+        assert!(!pair(named("vytaflex30"), Surface::Asa).warnings.iter().any(|w| w.contains("demold first")));
         // Smooth-Cast in PLA: it heats as it cures.
         assert!(pair(named("smoothcast300"), Surface::Pla).warnings.iter().any(|w| w.contains("PETG or ASA")));
         // Smooth-Cast has 3 min: a pressure pot, not a vacuum.

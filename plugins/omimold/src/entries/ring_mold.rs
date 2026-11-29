@@ -54,15 +54,15 @@ pub fn entry() -> Entry {
     let mut fields = vec![
         choice("source", "Tire", "body", &SOURCES).help("The tire to cast: one you pick in the design, or one drawn from its sizes").section("Tire").link(readme::RING),
         pick("part", "Tire to cast", &["body", "face"])
-            .help("Click the tire: a round body whose axis lies along X, Y or Z, such as OmiWheels' tire. The mould is built round it where it is")
+            .help("Click the tire: a round body whose axis lies along X, Y or Z, such as OmiWheels' tire. The mold is built round it where it is")
             .when(When::NoneOf("source", &["numbers"])),
         num("diameter", "Outside Ø (mm)", 85.0, 20.0, 300.0).help("The tire's diameter over its tread, in mm: 85 for a 1/10 buggy").when(numbers()),
         num("width", "Width (mm)", 35.0, 5.0, 150.0).help("The tire's width, in mm").when(numbers()),
         num("bore", "Inside Ø (mm)", 56.0, 8.0, 280.0).help("The tire's inside diameter, in mm: the rim's bead seat, 55.9 on a 2.2 in rim").when(numbers()),
         num("shoulder", "Shoulder radius (mm)", 4.0, 0.0, 20.0).help("How round the tread's edges are, in mm").when(numbers()),
         int("grooves", "Grooves round the tread", 3, 0, 8).help("V grooves 1.5 mm deep round the tread, evenly across it: 0 for a slick").when(numbers()),
-        choice("split", "Split", "equator", &SPLITS).help("How the mould comes off the tread: a base and a lid that meet at the equator, or a ring of sectors between them").section("Mould").link(readme::RING),
-        num("wall", "Wall round the tire (mm)", 6.0, 3.0, 20.0).help("The least mould round the tire, in mm; the keys sit in a band outside it"),
+        choice("split", "Split", "equator", &SPLITS).help("How the mold comes off the tread: a base and a lid that meet at the equator, or a ring of sectors between them").section("Mold").link(readme::RING),
+        num("wall", "Wall round the tire (mm)", 6.0, 3.0, 20.0).help("The least mold round the tire, in mm; the keys sit in a band outside it"),
         choice("core", "Core", "seat", &CORES).help("What forms the tire's inside: a printed core, or your rim, cast onto"),
         num("core_d", "Core Ø (mm)", 50.0, 6.0, 280.0).help("The printed core's diameter, in mm: the cast tire's inside").when(When::Is("core", "diameter")),
         pick("rim", "Rim", &["body", "face"]).help("Click the printed rim the tire is cast onto, standing where it fits the tire").when(When::Is("core", "rim")),
@@ -71,7 +71,7 @@ pub fn entry() -> Entry {
         num("key_clearance", "Key clearance (mm, 0 = the printer's snug fit)", 0.0, 0.0, 0.5)
             .help("How much bigger than a key its socket is, on the diameter, in mm, on top of the printer's hole compensation. 0 takes the printer profile's snug fit"),
         num("gate", "Pour gate Ø (mm)", 8.0, 5.0, 15.0).help("The pour channel through the lid, in mm").section("Pouring").link(readme::POUR),
-        int("vents", "Vents round the ring", 8, 2, 24).help("How many vents round the tire's top, evenly, beside the gate: the mould is full when urethane shows in every one"),
+        int("vents", "Vents round the ring", 8, 2, 24).help("How many vents round the tire's top, evenly, beside the gate: the mold is full when urethane shows in every one"),
         num("vent_d", "Vent Ø (mm)", 1.5, 1.0, 3.0).help("The vents' diameter, in mm"),
         flag("funnel", "Pour cup", true).help("A cone over the gate to pour into; its sides lean no more than the printer's overhang limit"),
         choice("material", "Casting material", "vytaflex30", &super::casting_options(true, |_| true))
@@ -332,7 +332,7 @@ pub fn plan(a: &Asked, m: &Mesh, frame: Frame, ctx: &Ctx, stem: &str) -> Result<
         match tread_band(m, &frame, [0.0, 0.0], outer, depth) {
             Some((s0, s1)) if s1 - s0 >= 2.0 => (round(s0.max(z0 + 1.0)), round(s1.min(z1 - 1.0))),
             _ => {
-                warnings.push("the tread has no band to split into sectors: the mould splits at the equator".into());
+                warnings.push("the tread has no band to split into sectors: the mold splits at the equator".into());
                 sectors = 0;
                 let mid = round((z0 + z1) / 2.0);
                 (mid, mid)
@@ -744,11 +744,11 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     });
     let mut notes = vec![
         "brush release on every piece before each pour: urethane bonds to printed plastic".to_string(),
-        "stack the mould on the base, the core on its pin, then the sectors or the lid; hold it with strong rubber bands or a strap round the sectors, and pour slowly into the gate until urethane rises in every vent".to_string(),
-        "RC tires: 30 to 40A urethane for outdoor and crawler tires, 60A for carpet; a matt (unpolished) mould gives more grip than a glassy one".to_string(),
+        "stack the mold on the base, the core on its pin, then the sectors or the lid; hold it with strong rubber bands or a strap round the sectors, and pour slowly into the gate until urethane rises in every vent".to_string(),
+        "RC tires: 30 to 40A urethane for outdoor and crawler tires, 60A for carpet; a matt (unpolished) mold gives more grip than a glassy one".to_string(),
     ];
     if a.core == Core::Rim {
-        notes.push("cast onto the rim: urethane bonds to PLA, so leave the rim bare where the tire meets it and release the rest of the mould".into());
+        notes.push("cast onto the rim: urethane bonds to PLA, so leave the rim bare where the tire meets it and release the rest of the mold".into());
     }
     if plan.fill.len() >= 3 {
         notes.push("the cast tire is solid: its insert's hollow and the space between its beads are filled out to its outer wall".into());

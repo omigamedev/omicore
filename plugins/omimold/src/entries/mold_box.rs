@@ -24,14 +24,14 @@ use serde_json::{json, Value};
 use std::f64::consts::PI;
 
 const STYLES: [Opt; 3] = [
-    opt("one", "One-part, open face").image("pictures/box-one.png").tip("The master stands on the floor on a flat face; the mould opens on that face, and you pour into it from there"),
+    opt("one", "One-part, open face").image("pictures/box-one.png").tip("The master stands on the floor on a flat face; the mold opens on that face, and you pour into it from there"),
     opt("cut", "One pour, cut open").image("pictures/box-cut.png").tip("The master hangs on its sprue over the floor, silicone all round; once cured, cut the block open with a zigzag to take the master out"),
     opt("two", "Two-part, with keys").image("pictures/box-two.png").tip("A printed parting block holds the master's lower half for the first pour; then the second half is poured against the first, keyed to it"),
 ];
 
 const HOLDS: [Opt; 2] = [
-    opt("sprue", "On its sprue").image("pictures/hold-sprue.png").tip("One post from the floor to the master's lowest point: the pour channel once the mould is turned over"),
-    opt("pins", "On its sprue and vent pins").image("pictures/hold-pins.png").tip("The sprue, and a thin pin to every other low point: vents once the mould is turned over"),
+    opt("sprue", "On its sprue").image("pictures/hold-sprue.png").tip("One post from the floor to the master's lowest point: the pour channel once the mold is turned over"),
+    opt("pins", "On its sprue and vent pins").image("pictures/hold-pins.png").tip("The sprue, and a thin pin to every other low point: vents once the mold is turned over"),
 ];
 
 const WALLS: [Opt; 2] = [
@@ -45,10 +45,10 @@ pub fn entry() -> Entry {
     let castings = casting_options(false, |c| !c.family.is_silicone());
     let fields = vec![
         part_field("Master", "Click the printed master: the part the silicone is poured round. The box is built round it where it is, and it does not change").link(readme::BOX),
-        choice("style", "Mould", "cut", &STYLES).help("How the silicone mould comes off the master: an open face, a cut, or two halves").link(readme::BOX),
-        choice("silicone", "Silicone", "moldstar15", &silicones).help("The mould rubber: it sets the mass to mix, the degassing and the release").section("Silicone").link(readme::MATERIALS),
+        choice("style", "Mold", "cut", &STYLES).help("How the silicone mold comes off the master: an open face, a cut, or two halves").link(readme::BOX),
+        choice("silicone", "Silicone", "moldstar15", &silicones).help("The mold rubber: it sets the mass to mix, the degassing and the release").section("Silicone").link(readme::MATERIALS),
         num("top", "Silicone over the top (mm)", 13.0, 10.0, 19.0).help("How deep the silicone stands over the master's highest point, in mm: ½ in (13) as Smooth-On asks, 10 at least"),
-        num("sides", "Silicone round the sides (mm)", 13.0, 10.0, 25.0).help("The silicone between the master and the walls, in mm: thinner walls bulge when the mould is filled"),
+        num("sides", "Silicone round the sides (mm)", 13.0, 10.0, 25.0).help("The silicone between the master and the walls, in mm: thinner walls bulge when the mold is filled"),
         num("under", "Silicone under the master (mm)", 13.0, 10.0, 25.0).help("How far the master stands off the floor, in mm: the silicone under it").when(not_one()),
         int("keys", "Keys", 4, 3, 8).help("How many keys the two halves lock with: pits in the parting block, which the first pour fills").when(When::Is("style", "two")),
         num("zipper", "Cut depth (mm)", 3.0, 1.0, 4.0)
@@ -61,7 +61,7 @@ pub fn entry() -> Entry {
         num("wall_t", "Wall (mm)", 2.4, 1.2, 10.0).help("The walls' thickness, in mm: 2.4 printed (about 6 lines), the sheet's thickness on a laser (3)"),
         int("fingers", "Finger pairs a joint", 3, 1, 8).help("How many finger and slot pairs join each pair of plates").when(When::Is("walls", "laser")),
         flag("model_silicone", "Model the silicone", true).help("A body of the silicone itself, the block the box holds: to see it, and to measure it"),
-        choice("material", "Cast in it", "smoothcast300", &castings).help("What you will cast in the silicone mould: for the release it needs and what to watch").section("Casting").link(readme::MATERIALS),
+        choice("material", "Cast in it", "smoothcast300", &castings).help("What you will cast in the silicone mold: for the release it needs and what to watch").section("Casting").link(readme::MATERIALS),
     ];
     form("mold-box", "Mold box for silicone", "Mold box", false, fields)
 }
@@ -493,7 +493,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         Style::Cut => {
             steps.push("glue the master onto its sprue post (and pins); pour in one thin stream at a corner, away from the master".into());
             steps.push(format!("once cured, take the block off the floor and cut it open from the inside out, no deeper than {} mm a pass, in hills and valleys no wider than that, at least two passes between the master and the block's edge, staggered so the halves cannot slide", short(a.zipper)));
-            steps.push("turn the mould over: the sprue post's hole is where you pour, the pins' holes are the vents".into());
+            steps.push("turn the mold over: the sprue post's hole is where you pour, the pins' holes are the vents".into());
         }
         Style::Two => {
             steps.push("set the master in the parting block, the rods glued to its top, and pour the first half over it".into());
@@ -507,7 +507,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     steps.push(degas.to_string());
     out["steps"] = json!(steps);
     if a.silicone.family == Family::TinSilicone && a.casting.family == Family::PlatinumSilicone {
-        note(&mut out, "warnings", ["a tin silicone mould keeps platinum silicone from curing: choose a platinum silicone for this mould".to_string()]);
+        note(&mut out, "warnings", ["a tin silicone mold keeps platinum silicone from curing: choose a platinum silicone for this mold".to_string()]);
     }
     let mut warnings = plan.warnings.clone();
     warnings.extend(pairing.warnings);

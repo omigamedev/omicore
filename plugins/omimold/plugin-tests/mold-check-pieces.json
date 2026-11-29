@@ -1,6 +1,6 @@
 {
   "entry": "mold-check",
-  "description": "The steering arm and the mould made round it with the defaults: every high point vented, the walls whole, each piece printing without support",
+  "description": "The steering arm and the mold made round it with the defaults: every high point vented, the walls whole, each piece printing without support",
   "params": {
     "part": [
       {
@@ -24,7 +24,7 @@
   "expect": {
     "reply": {
       "result": {
-        "mould": "rigid printed",
+        "mold": "rigid printed",
         "verdict": "fills and opens: no problem found"
       }
     },
