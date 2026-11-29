@@ -204,10 +204,11 @@ omicore::command_plugin!(edit = crate::EDIT);
   `gear` pick) and `.older(…)` reads records older than parts; neither is needed.
   `.joints_at_once()` deletes an edited record's joints in one `selection.delete` instead of one
   call each, which the manifest then lists: for parts many joints hold (OmiDrive's rigid groups),
-  with `const JOINTS_AT_ONCE: bool = true;` in the fake's marker. OmiDrive sets it. Every plugin's
-  edit redefines a feature whose sketch it draws with other curves (a gear's teeth more or fewer,
-  its bore in the same sketch) though the feature's own inputs are as they were: left alone,
-  SolidCraft 0.51.2 fails it as the history rolls forward ("unknown complete source profile").
+  with `const JOINTS_AT_ONCE: bool = true;` in the fake's marker. OmiDrive sets it, and OmiLaser
+  for a laminated gear's layers, each held by a joint. Every plugin's edit redefines a feature
+  whose sketch it draws with other curves (a gear's teeth more or fewer, its bore in the same
+  sketch) though the feature's own inputs are as they were: left alone, SolidCraft 0.51.2 fails
+  it as the history rolls forward ("unknown complete source profile").
 - A plugin with a dialog hook names it beside Edit,
   `omicore::command_plugin!(edit = crate::EDIT, hook = crate::entries::update_fields)`.
   SolidCraft fills the inputs a script leaves out of a hooked form with their defaults before the
@@ -248,16 +249,21 @@ What a run must do for its parts to edit well, all of which `Run` does already:
   except names the user gave.
 - Give points and axes in the design's coordinates through `run.world` and `run.axis`: an edit
   puts a part back at its component's origin while such a feature changes (picks by points, a
-  Shaft Spline's face, patterns, revolves, coils and primitives: SolidCraft 0.51.2 reads them in
-  the design's coordinates in a placed component too); a part whose such features stay as they
-  were stays where it is.
+  Shaft Spline's face, a sheet metal recognition's face, patterns, revolves, coils and
+  primitives: SolidCraft 0.51.2 reads them in the design's coordinates in a placed component
+  too); a part whose such features stay as they were stays where it is. A body recognised as
+  sheet metal (`sheet.recognize`, `omicore::laser`'s parts) is a feature of its part, changed in
+  place as a solid's is.
 - Make the joints with `Run`'s calls, or a `joint.rigid_group` after them (OmiDrive's `Held`, one
   call for a case's half, ring and pins): an edit deletes them, makes them again, and turns each as
   far as it was; of a closed loop (a steering's), it turns the first the record turned, and the
   rest of the loop follows it.
 - Read the design only with the commands an edit's plan may ask (`omicore::edit`'s `READS`:
   `parameters.list`, `plugin.preview`, `inspect.*`, `model.*`, `body.print_faces`…): the plan
-  asks the design itself, so it refuses what the run will.
+  asks the design itself, so it refuses what the run will. A sketch made only to read with (a
+  body projected into it with `sketch.create`, `sketch.project` and `sketch.finish`, read with
+  `sketch.inspect` and deleted again: OmiLaser's silhouette of a body) is made and deleted in the
+  design by the plan as the run makes and deletes it; the plan deletes one the run leaves.
 - An entry that picks bodies takes its picks as `pick` or `picks` fields made `.optional()`, and
   refuses a new run without them: the edit form opens without them (SolidCraft checks a pick
   against the geometry as it is now, which the run changed), and the edit keeps the recorded ones.
