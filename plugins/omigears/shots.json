@@ -70,9 +70,12 @@
     },
     {
       "name": "planetary-gearbox",
-      "parts": [{"entry": "planetary-gearbox", "params": {"bore": 5, "bore_shape": "d"}}],
+      "parts": [
+        {"entry": "planetary-gearbox", "params": {"bore": 5, "bore_shape": "d", "joints": false}},
+        {"command": "occurrence.move", "params": {"occurrence": "Gearbox output z12/18/48 m1.5:1", "space": "world", "translate": [0, 0, 28]}}
+      ],
       "colours": {"Gearbox ring *": "silver", "Gearbox sun *": "orange", "Gearbox planet *": "blue", "Gearbox output *": "orange"},
-      "camera": {"yaw": -30, "pitch": 35}
+      "camera": {"yaw": -30, "pitch": 38}
     },
     {
       "name": "gear-train",
