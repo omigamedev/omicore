@@ -30,6 +30,10 @@ const KINDS: [Opt; 2] = [
 const MOST_PIECES: u32 = 8;
 /// The most points `inspect.classify_points` takes in one call.
 const CLASSIFY_POINTS: usize = 256;
+/// The undercuts too small, and leaning too little, to be the part's rather than its mesh's: a
+/// triangle 1.25 mm high on a round wall meshed to 0.05 mm leans 2.3°.
+const NOISE_AREA: f64 = 2.0;
+const NOISE_LEAN: f64 = 5.0;
 
 pub fn entry() -> Entry {
     let silicones = casting_options(false, |c| c.family.is_silicone());
@@ -194,11 +198,13 @@ pub fn undercut_findings(m: &Mesh, w: V3, h: f64, best_h: f64, axes: &[(&'static
             .collect();
         for region in m.regions(&chosen) {
             let (area, at, bbox) = region_measure(m, &region);
-            if area < 0.5 {
-                continue;
-            }
             // Its worst face: how far past square to the pull, in degrees.
             let worst = region.iter().filter_map(|&t| m.normal(t)).map(|n| (if top { -dot(n, w) } else { dot(n, w) }).clamp(-1.0, 1.0).asin().to_degrees()).fold(0.0, f64::max);
+            // A sliver leaning a few degrees is the mesh's, not the part's: a wall's triangles
+            // lean by the chord's sag over their height where a round face meets a flat one.
+            if area < 0.5 || (area < NOISE_AREA && worst < NOISE_LEAN) {
+                continue;
+            }
             let half = if top { "top" } else { "bottom" };
             let mut fixes = Vec::new();
             // Moving the parting past it, if that leaves less undercut overall; or back to the
