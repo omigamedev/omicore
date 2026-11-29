@@ -1,0 +1,14 @@
+{
+  "entry": "tray",
+  "description": "The 16 mm end notch would take the whole end wall of a tray for a pack 12 mm wide, and its corners: refused",
+  "params": {
+    "pack": "custom",
+    "pack_length": 60,
+    "pack_width": 12,
+    "pack_height": 10,
+    "straps": 0
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

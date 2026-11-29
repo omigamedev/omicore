@@ -11,8 +11,8 @@
 //! max(1, t/2) and its gussets leaning 45°; a channel on its base, opening upward; a gusset plate
 //! and a bumper flat; a clamp, a post and the mounts standing on their bases.
 
-use super::block::beam_thickness;
-use super::shock::Eye;
+use super::block::{beam_thickness, beam_width};
+use super::shock::{self, Eye};
 use super::steering::{build_post, build_servo, servo_stem};
 use super::{declare, extrude, mm, note, readme, reference_field, revolve, slab, Ctx, Hand, Op};
 use crate::geometry::round;
@@ -27,6 +27,7 @@ use crate::servo::{self, Servo};
 use crate::sketch::Plane;
 use crate::{Failure, Host};
 use serde_json::{json, Value};
+use std::f64::consts::FRAC_PI_2;
 
 /// A hole's centre lies at least its radius and this much from an edge (the plan's rule).
 pub const EDGE: f64 = 1.35;
@@ -98,9 +99,16 @@ pub fn entry() -> Entry {
             .help("A channel's walls (a beam's width), a tower's plate (50 at 1/10), a body post (60 at 1/10) or the steering post's boss (8), in mm")
             .section("Sizes")
             .when(When::OneOf("kind", &["channel", "tower", "post", "steering"])),
-        num("inside", "Inside (mm, 0 = a beam on edge)", 0.0, 0.0, 100.0).help("Between a channel's walls, in mm. 0: a grid beam's thickness and the profile's sliding fit").when(kind("channel")),
+        num("shock_diameter", "Shocks' Ø (mm, 0 = this scale's)", 0.0, 0.0, 80.0)
+            .help("The widest the tower's shocks are across, their collar or their spring, in mm (a shock's reply gives it as widest_mm): the printed standoffs hold their axes half of it and a millimetre from the plate. 0: the shock made at the model's scale, 32 at 1/10")
+            .when(kind("tower")),
+        num("inside", "Inside (mm, 0 = a beam on edge)", 0.0, 0.0, 100.0)
+            .help("Between a channel's walls, in mm, at least its base's holes and a printed line beside each. 0: a grid beam's thickness and the profile's sliding fit")
+            .when(kind("channel")),
         num("tube", "Tube Ø (mm, 0 = from the scale)", 0.0, 0.0, 30.0).help("The tube the clamp holds, in mm: 8 at 1/10. Its bore takes the profile's snug fit").when(kind("clamp")),
-        num("post_diameter", "Post Ø (mm, 0 = from the scale)", 0.0, 0.0, 20.0).help("The body post, in mm: 6 at 1/10, what body clips and post kits take").when(kind("post")),
+        num("post_diameter", "Post Ø (mm, 0 = from the scale)", 0.0, 0.0, 20.0)
+            .help("The body post, in mm: 6 at 1/10, what body clips and post kits take. It stands a millimetre clear of its base's holes, so 13 at most at 1/10")
+            .when(kind("post")),
         choice("servo", "Servo", "standard", &SERVOS).help("The servo the mount holds, its case and ears from the makers' drawings").link(readme::BRACKETS).when(kind("servo")),
         reference_field("Adds the servo where it sits, as a body of its own: a reference, not printed").section("Options").when(kind("servo")),
     ];
@@ -130,15 +138,38 @@ pub struct L {
     pub upright_d: f64,
     /// Each gusset's thickness and its legs.
     pub gusset: Option<(f64, f64)>,
+    /// A tower's standoffs for its shocks' eyes.
+    pub standoff: Option<Standoff>,
 }
 
-/// A channel along X: its holes' x, the room between its walls and their height.
+/// How far a tower's shocks clear its plate.
+const SHOCK_CLEARANCE: f64 = 1.0;
+
+/// The washer between a shock's eye and what it is screwed to.
+const WASHER: f64 = 0.5;
+
+/// A tower's standoff: a printed sleeve on a pilot, an M3 screw through a shock's eye, a washer and
+/// it into the pilot, holding the shock's axis clear of the plate.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Standoff {
+    /// Its length, its outside radius and its bore as drawn.
+    pub length: f64,
+    pub outside: f64,
+    pub bore: f64,
+    /// The shocks' widest diameter it clears, and how far it holds their axes from the plate.
+    pub clears: f64,
+    pub axis: f64,
+}
+
+/// A channel along X: its holes' x, the room between its walls, their height and how high their
+/// holes are, all above the base's top.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Channel {
     pub width: f64,
     pub xs: Vec<f64>,
     pub inside: f64,
     pub height: f64,
+    pub level: f64,
 }
 
 /// A tube clamp: its ring about the origin, the tab's holes behind it (−Y), the split and the
@@ -273,7 +304,10 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     let shape = match kind.as_str() {
         "angle" | "tower" => {
             let height = if kind == "tower" { tower_height(p, ctx, &grid, thickness, fillet, count_b) } else { 0.0 };
-            let l = l_of(&kind, &grid, &holes, thickness, edge, fillet, p.flag("gussets"), [count, count_b, across], height, ctx)?;
+            let mut l = l_of(&kind, &grid, &holes, thickness, edge, fillet, p.flag("gussets"), [count, count_b, across], height, ctx)?;
+            if kind == "tower" {
+                l.standoff = standoff_of(p, ctx)?;
+            }
             if l.width > bed {
                 return too_long(if kind == "tower" { "holes" } else { "across" }, "it", l.width);
             }
@@ -369,21 +403,58 @@ fn l_of(kind: &str, grid: &Grid, holes: &Holes, t: f64, edge: f64, fillet: f64, 
     };
     let gusset = gussets.then(|| (t, 0.8 * lying_len.min(standing)));
     let width = f64::from(n_x - 1) * p + 2.0 * (margin + gusset.map_or(0.0, |g| g.0));
-    Ok(L { width, lying, lying_len, standing, upright, upright_d, gusset })
+    Ok(L { width, lying, lying_len, standing, upright, upright_d, gusset, standoff: None })
+}
+
+/// A tower's standoffs, for shocks as wide as the form's `shock_diameter` (0: the shock the shock
+/// command makes at the design's scale): long enough that, on an eye of an M3 screw and its
+/// washer, the shock clears the plate by [`SHOCK_CLEARANCE`]; their bore the screw's clearance
+/// hole. None for shocks thin enough to clear it on their eye alone.
+fn standoff_of(p: &Params, ctx: &Ctx) -> Result<Option<Standoff>, Failure> {
+    let clears = if p.num("shock_diameter") > 0.0 {
+        p.num("shock_diameter")
+    } else {
+        let widest = shock::default_widest(ctx).map_err(|_| Failure::Input("shock_diameter", "is 0, and no shock can be made at this scale to take it from: give the shocks' diameter".into()))?;
+        2.0 * widest
+    };
+    let eye = Eye::for_m3(ctx);
+    let reach = clears / 2.0 + SHOCK_CLEARANCE - eye.width / 2.0 - WASHER;
+    if reach <= 0.0 {
+        return Ok(None);
+    }
+    // A millimetre at least, a sleeve to print rather than a ring.
+    let length = ctx.layers(reach.max(1.0));
+    let bore = ctx.hole(Size::M3.clearance(Clearance::Medium));
+    // As wide as the eye, and enough round its bore for a flat face on the bed.
+    let outside = (eye.width / 2.0).max(bore / 2.0 + ctx.bed_chamfer() + 1.2);
+    Ok(Some(Standoff { length, outside, bore, clears, axis: length + WASHER + eye.width / 2.0 }))
+}
+
+/// A standoff's stem: its length.
+fn standoff_stem(so: &Standoff) -> String {
+    format!("Shock standoff {}", mm(so.length))
 }
 
 #[allow(clippy::too_many_arguments)]
 fn channel_of(p: &Params, ctx: &Ctx, grid: &Grid, toy: bool, holes: &Holes, edge: f64, count: u32) -> Result<Channel, Failure> {
     let pr = &ctx.printer;
-    let inside = if p.num("inside") > 0.0 { p.num("inside") } else { beam_thickness(grid, toy) + pr.hole_comp + pr.fit_sliding };
-    // The walls' holes half way up, their centres r + 1.35 under the top.
-    let least = holes.diameter + 2.0 * EDGE;
-    let height = if p.num("height") > 0.0 { p.num("height") } else { (0.9 * grid.pitch).max(least) };
+    let inside = if p.num("inside") > 0.0 { p.num("inside") } else { beam_thickness(grid, toy, ctx) + pr.hole_comp + pr.fit_sliding };
+    // The walls stand clear of the base's holes, a printed line of the base's top beside each.
+    let clear = holes.diameter + 2.0 * pr.line;
+    if inside < clear - 1e-9 {
+        return Err(Failure::Input("inside", format!("is {} mm: the walls would stand over the base's {} mm holes; {} mm or more", mm(inside), mm(holes.diameter), mm(clear))));
+    }
+    // The walls' holes where a grid beam standing on edge on the base has its own, half its width
+    // up, whatever the walls' height; their centres r + 1.35 under the top. The walls are a beam's
+    // width tall, or taller for that.
+    let level = beam_width(grid) / 2.0;
+    let least = level + holes.diameter / 2.0 + EDGE;
+    let height = if p.num("height") > 0.0 { p.num("height") } else { beam_width(grid).max(least) };
     if height < least - 1e-9 {
-        return Err(Failure::Input("height", format!("is {} mm: the walls' {} mm holes need {} mm", mm(height), mm(holes.diameter), mm(least))));
+        return Err(Failure::Input("height", format!("is {} mm: the walls' {} mm holes, {} mm up where a beam on edge has its holes, need {} mm", mm(height), mm(holes.diameter), mm(level), mm(least))));
     }
     let xs = grid.row(count as usize);
-    Ok(Channel { width: f64::from(count - 1) * grid.pitch + 2.0 * edge, xs, inside, height })
+    Ok(Channel { width: f64::from(count - 1) * grid.pitch + 2.0 * edge, xs, inside, height, level })
 }
 
 fn clamp_of(p: &Params, ctx: &Ctx, grid: &Grid, edge: f64) -> Clamp {
@@ -415,8 +486,13 @@ fn post_of(p: &Params, ctx: &Ctx, grid: &Grid, holes: &Holes, edge: f64, t: f64)
     if d < clip + 2.0 * pr.min_wall() - 1e-9 {
         return Err(Failure::Input("post_diameter", format!("is {} mm: too thin for the clips' {} mm holes and two lines of wall round them", mm(d), mm(clip))));
     }
-    let height = if p.num("height") > 0.0 { p.num("height") } else { ctx.scale.size(60.0, 15.0, 1.0) };
+    // The post and its foot stand a millimetre clear of the base's holes, a pitch either side.
     let r = holes.diameter / 2.0;
+    let most = 2.0 * (grid.pitch - r - 1.0);
+    if d > most + 1e-9 {
+        return Err(Failure::Input("post_diameter", format!("is {} mm: it would stand over its base's {} mm holes, {} mm either side; {} mm at most", mm(d), mm(holes.diameter), mm(grid.pitch), mm(most))));
+    }
+    let height = if p.num("height") > 0.0 { p.num("height") } else { ctx.scale.size(60.0, 15.0, 1.0) };
     let bar = edge.max(d / 2.0 + 1.5);
     let foot = (bar - d / 2.0).min(grid.pitch - r - 1.0 - d / 2.0).clamp(0.0, 3.0);
     let top = t + height;
@@ -510,8 +586,13 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         Shape::Servo(m) if show => Some(m.servo),
         _ => None,
     };
+    let standoff = match &plan.shape {
+        Shape::L(l) => l.standoff.clone(),
+        _ => None,
+    };
     let mut stems = vec![name0.clone()];
     stems.extend(servo.iter().map(servo_stem));
+    stems.extend(standoff.iter().map(standoff_stem));
     let mut out = json!({"made": plan.kind, "settings": ctx.describe(), "grid": plan.grid.describe(&plan.grid_name, pr.hole_comp)});
     let mut notes: Vec<String> = Vec::new();
     let mut hardware: Vec<String> = Vec::new();
@@ -541,6 +622,18 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         let index = build_servo(&mut run, &s)?;
         // Its case centred between the posts, on the base, its ears on the posts.
         run.place(index, Place::shift([round(s.output[0]), 0.0, round(plan.thickness)]));
+    }
+    if let (Some(so), Shape::L(l)) = (&standoff, &plan.shape) {
+        // On the top row's outer pilots, out from the plate's face at y = t, where the shocks go.
+        let index = build_standoff(&mut run, ctx, so, &standoff_stem(so))?;
+        let top = l.upright.iter().map(|q| q[1]).fold(f64::NEG_INFINITY, f64::max);
+        let row: Vec<P> = l.upright.iter().copied().filter(|q| (q[1] - top).abs() < 1e-9).collect();
+        let (first, last) = (row[0], row[row.len() - 1]);
+        let on = |q: P| Place::about_x(-FRAC_PI_2).then(&Place::shift([round(q[0]), round(plan.thickness), round(q[1])]));
+        run.place(index, on(first));
+        if row.len() > 1 {
+            run.again(index, on(last))?;
+        }
     }
     match (plan.fixing.as_str(), plan.holes.screw) {
         ("screw", Some(s)) => hardware.push(format!("{} screws and nuts through its holes", s.name())),
@@ -597,17 +690,36 @@ fn build_l(run: &mut Run, name: &str, ctx: &Ctx, plan: &Plan, l: &L, out: &mut V
     }
     holes_along_y(run, name, "standing holes", ctx, &l.upright, l.upright_d, t + 0.5, t + 1.0)?;
     if plan.kind == "tower" {
-        // The shocks' screws: through an eye, a washer and into the pilot; or a ball stud.
+        // The shocks' screws: through an eye, a washer and a standoff, then the plate's pilot.
         let eye = Eye::for_m3(ctx);
-        let length = [8.0, 10.0, 12.0, 16.0, 20.0, 25.0].into_iter().find(|&s| s >= eye.width + 0.5 + t - 1e-9).unwrap_or(30.0);
-        hardware.push(format!("M3 × {} screws through the shocks' eyes into the pilots, or the shocks' M3 ball studs", mm(length)));
+        let reach = eye.width + WASHER + l.standoff.as_ref().map_or(0.0, |so| so.length) + t;
+        let length = [8.0, 10.0, 12.0, 16.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0].into_iter().find(|&s| s >= reach - 1e-9).unwrap_or((reach / 5.0).ceil() * 5.0);
         out["tower_mm"] = json!({"width": round(l.width), "height": round(l.standing + t), "shock_holes": l.upright.len(), "shock_pilot": round(l.upright_d), "foot": round(l.lying_len + t)});
+        match &l.standoff {
+            Some(so) => {
+                hardware.push(format!("M3 × {} screws, one through each shock's eye, a washer and its printed standoff into a pilot", mm(length)));
+                out["tower_mm"]["standoff"] = json!({"length": round(so.length), "outside": round(2.0 * so.outside), "bore": round(so.bore), "shock_axis_from_plate": round(so.axis), "clears_shock": round(so.clears)});
+            }
+            None => hardware.push(format!("M3 × {} screws, one through each shock's eye and a washer into a pilot", mm(length))),
+        }
     } else {
         out["legs_mm"] = json!({"width": round(l.width), "lying": round(l.lying_len + t), "standing": round(l.standing + t)});
     }
     out["fillet_mm"] = json!(round(f));
     out["gussets_mm"] = l.gusset.map_or(Value::Null, |(gw, g)| json!({"thickness": round(gw), "legs": round(g)}));
     Ok(at)
+}
+
+/// A tower's standoff standing on its end as it prints: a sleeve round the screw's clearance
+/// bore, its foot and its bore's mouth on the bed chamfered. Returns its index.
+fn build_standoff(run: &mut Run, ctx: &Ctx, so: &Standoff, stem: &str) -> Result<usize, Failure> {
+    let (index, name) = run.part(stem)?;
+    let c = ctx.bed_chamfer();
+    let rb = so.bore / 2.0;
+    slab(run, &name, "sleeve", Hand::DRAWN, &|i: f64| vec![circle([0.0, 0.0], so.outside - i), circle([0.0, 0.0], rb + i)], so.length, c, Op::New)?;
+    // On its ring, between the bore's mouth and the foot's chamfer.
+    run.print_face([round((rb + c + so.outside - c) / 2.0), 0.0, 0.0])?;
+    Ok(index)
 }
 
 /// A U channel on its base along X, its walls either side. Returns its print point.
@@ -626,7 +738,7 @@ fn build_channel(run: &mut Run, name: &str, ctx: &Ctx, plan: &Plan, ch: &Channel
     for (what, y0) in [("wall a", ch.inside / 2.0), ("wall b", -half)] {
         extrude(run, name, what, Hand::DRAWN, Plane::Across(t - 0.01), &[rect([-w, y0], [w, y0 + t])], 0.0, ch.height + 0.01, Op::Join, json!({}))?;
     }
-    let level_holes: Vec<P> = ch.xs.iter().map(|&x| [x, t + ch.height / 2.0]).collect();
+    let level_holes: Vec<P> = ch.xs.iter().map(|&x| [x, t + ch.level]).collect();
     holes_along_y(run, name, "wall holes", ctx, &level_holes, plan.holes.diameter, half + 0.5, 2.0 * half + 1.0)?;
     out["channel_mm"] = json!({"length": round(ch.width), "inside": round(ch.inside), "walls": round(ch.height), "outside": round(2.0 * half)});
     Ok(at)
@@ -818,6 +930,166 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_channel_holds_a_grid_beam_as_it_prints() {
+        // The beam's thickness raised to whole layers, as the block command builds it (8.8 at 1/8,
+        // 7.2 on 0.3 mm layers), and the profile's sliding fit with the hole compensation.
+        for (n, layer) in [(8.0, 0.2), (10.0, 0.3), (12.0, 0.2), (28.0, 0.3)] {
+            for grid in ["omi", "toy"] {
+                let mut ctx = ctx_at(n);
+                ctx.printer.layer = layer;
+                let block = super::super::block::entry();
+                let beam = super::super::block::plan(&Params::check(&block, &json!({"grid": grid})).unwrap(), &ctx).unwrap().thickness;
+                let e = entry();
+                let plan = plan(&Params::check(&e, &json!({"kind": "channel", "grid": grid})).unwrap(), &ctx).unwrap();
+                let Shape::Channel(ch) = &plan.shape else { panic!() };
+                assert!((ch.inside - beam - 0.2 - 0.35).abs() < 1e-9, "1/{n} {layer} {grid}: {} for a {beam} mm beam", ch.inside);
+            }
+        }
+    }
+
+    #[test]
+    fn a_channel_s_wall_holes_line_up_with_a_beam_on_edge_however_tall_its_walls() {
+        // A grid beam standing on edge on the base has its holes half its width up: 4.5 at 1/10,
+        // 3.6 on the toy grid (whose walls grow to 7.45 for their holes' edge), 2.475 at 1/18,
+        // 2.25 at 1/24 and 1/28; the walls' holes are there, whatever height the walls are.
+        for n in [10.0, 18.0, 24.0, 28.0] {
+            for grid in ["omi", "toy"] {
+                for height in [0.0, 25.0] {
+                    let values = json!({"kind": "channel", "grid": grid, "height": height});
+                    let plan = plan_at(values.clone(), n).unwrap();
+                    let Shape::Channel(ch) = &plan.shape else { panic!() };
+                    let block = super::super::block::entry();
+                    let beam = super::super::block::plan(&Params::check(&block, &json!({"grid": grid})).unwrap(), &ctx_at(n)).unwrap();
+                    assert!((ch.level - beam.width / 2.0).abs() < 1e-9, "1/{n} {values}: {} for {}", ch.level, beam.width);
+                    assert!(ch.height - ch.level >= plan.holes.diameter / 2.0 + EDGE - 1e-9 && ch.height >= beam.width - 1e-9, "1/{n} {values}: {ch:?}");
+                    // As the run draws them: the holes' centres that high over the base's top.
+                    let mut h = crate::tests::Fake::default();
+                    h.set_param("omi_scale", &n.to_string(), "");
+                    let out = super::super::execute(&mut h, "bracket", &values).unwrap();
+                    let name = out["components"][0].as_str().unwrap().to_string();
+                    let pieces = h.sketch(&format!("{name} wall holes profile")).unwrap();
+                    let centres: Vec<P> = pieces.iter().filter_map(|p| match p {
+                        Piece::Circle { c, .. } | Piece::Arc { c, .. } => Some(*c),
+                        _ => None,
+                    }).collect();
+                    assert!(!centres.is_empty() && centres.iter().all(|c| (c[1] - plan.thickness - beam.width / 2.0).abs() < 1e-6), "1/{n} {values}: {centres:?}");
+                }
+            }
+        }
+        // Walls too low for holes there are refused.
+        assert!(matches!(plan_at(json!({"kind": "channel", "grid": "toy", "height": 7.2}), 10.0), Err(Failure::Input("height", _))));
+    }
+
+    #[test]
+    fn a_channel_s_walls_stand_clear_of_its_base_s_holes() {
+        // Between the walls a line of the base's top at least beside each hole: a beam's room
+        // from the scale leaves that with every fixing, on both grids, from 1/8 to 1/28.
+        for n in [8.0, 10.0, 16.0, 28.0] {
+            for grid in ["omi", "toy"] {
+                for fixing in ["grid", "screw", "pilot"] {
+                    let values = json!({"kind": "channel", "grid": grid, "fixing": fixing, "screw": "M2"});
+                    let plan = plan_at(values.clone(), n).unwrap_or_else(|e| panic!("1/{n} {values}: {e:?}"));
+                    let Shape::Channel(ch) = &plan.shape else { panic!() };
+                    assert!(ch.inside / 2.0 - plan.holes.diameter / 2.0 >= 0.42 - 1e-9, "1/{n} {values}: {ch:?}");
+                }
+            }
+        }
+        // 3 mm between the walls over 5 mm grid holes: refused, before anything is made; 5.84
+        // leaves a line beside each.
+        let mut h = crate::tests::Fake::default();
+        assert!(matches!(super::super::execute(&mut h, "bracket", &json!({"kind": "channel", "inside": 3})), Err(Failure::Input("inside", _))));
+        assert!(h.names().iter().all(|c| ["parameters.list", "plugin.preview"].contains(c)), "{:?}", h.names());
+        assert!(matches!(plan_at(json!({"kind": "channel", "inside": 5.8}), 10.0), Err(Failure::Input("inside", _))));
+        assert!(plan_at(json!({"kind": "channel", "inside": 5.84}), 10.0).is_ok());
+    }
+
+    #[test]
+    fn a_body_post_and_its_foot_stand_clear_of_its_base_s_holes() {
+        // Its holes a pitch either side: the post and its 45° foot a millimetre clear of them,
+        // up to 13 mm across at 1/10 and 9 on the toy grid.
+        for n in [8.0, 10.0, 28.0] {
+            for grid in ["omi", "toy"] {
+                for d in [0.0, 6.0, 9.0, 13.0] {
+                    let values = json!({"kind": "post", "grid": grid, "post_diameter": d});
+                    let plan = match plan_at(values.clone(), n) {
+                        Ok(plan) => plan,
+                        // Refused for its diameter only where it would come within a millimetre of
+                        // the holes (6 mm at 1/28, 2.7 mm holes 5 apart).
+                        Err(Failure::Input("post_diameter", _)) => {
+                            let base = plan_at(json!({"kind": "post", "grid": grid}), n).unwrap();
+                            assert!(d / 2.0 > base.grid.pitch - base.holes.diameter / 2.0 - 1.0, "1/{n} {values}");
+                            continue;
+                        }
+                        other => panic!("1/{n} {values}: {other:?}"),
+                    };
+                    let Shape::Post(post) = &plan.shape else { panic!() };
+                    let gap = plan.grid.pitch - plan.holes.diameter / 2.0 - (post.diameter / 2.0 + post.foot);
+                    assert!(gap >= 1.0 - 1e-9, "1/{n} {values}: {gap}");
+                }
+            }
+        }
+        let refused = |values: Value| matches!(plan_at(values, 10.0), Err(Failure::Input("post_diameter", _)));
+        assert!(refused(json!({"kind": "post", "post_diameter": 16})) && refused(json!({"kind": "post", "post_diameter": 13.5})));
+        assert!(refused(json!({"kind": "post", "grid": "toy", "post_diameter": 10})));
+        assert!(plan_at(json!({"kind": "post", "post_diameter": 13}), 10.0).is_ok() && plan_at(json!({"kind": "post", "grid": "toy", "post_diameter": 9}), 10.0).is_ok());
+        // Refused before anything is made.
+        let mut h = crate::tests::Fake::default();
+        assert!(matches!(super::super::execute(&mut h, "bracket", &json!({"kind": "post", "post_diameter": 16})), Err(Failure::Input("post_diameter", _))));
+        assert!(h.names().iter().all(|c| ["parameters.list", "plugin.preview"].contains(c)), "{:?}", h.names());
+    }
+
+    #[test]
+    fn a_tower_s_standoffs_hold_its_shocks_clear_of_its_plate() {
+        // A shock's eye is 6.75 wide, its axis 3.375 off the plate bolted flat, and the default
+        // 1/10 shock reaches 16 mm from its axis (its collar and perch): the standoff, the washer
+        // and half the eye set its axis 17 mm out, the widest a millimetre clear, at every scale.
+        for n in [8.0, 10.0, 16.0, 28.0] {
+            for grid in ["omi", "toy"] {
+                let ctx = ctx_at(n);
+                let plan = plan_at(json!({"kind": "tower", "grid": grid}), n).unwrap();
+                let Shape::L(l) = &plan.shape else { panic!() };
+                let so = l.standoff.as_ref().unwrap();
+                let widest = shock::default_widest(&ctx).unwrap();
+                let eye = Eye::for_m3(&ctx);
+                assert!((so.axis - so.length - WASHER - eye.width / 2.0).abs() < 1e-9 && so.axis - widest >= SHOCK_CLEARANCE - 1e-9, "1/{n} {grid}: {so:?} for {widest}");
+                assert!((so.clears - 2.0 * widest).abs() < 1e-9 && (so.length / 0.2 - (so.length / 0.2).round()).abs() < 1e-9, "1/{n} {grid}: {so:?}");
+                // Its bore the screw's clearance, and a face on the bed round it.
+                assert!((so.bore - 3.6).abs() < 1e-9 && (so.outside - ctx.bed_chamfer() - so.bore / 2.0 - ctx.bed_chamfer()) / 2.0 >= crate::kit::PRINT_FACE_MARGIN, "{so:?}");
+            }
+        }
+        // The default shock's widest at 1/10 is 32 across: a 13.2 mm standoff.
+        let plan = plan_at(json!({"kind": "tower"}), 10.0).unwrap();
+        let Shape::L(l) = &plan.shape else { panic!() };
+        assert_eq!(l.standoff.as_ref().map(|so| (so.length, so.clears)), Some((13.2, 32.0)));
+        // A wider shock given takes a longer one; a shock thin enough clears the plate on its eye.
+        let wide = plan_at(json!({"kind": "tower", "shock_diameter": 40}), 10.0).unwrap();
+        let Shape::L(w) = &wide.shape else { panic!() };
+        assert!(w.standoff.as_ref().unwrap().axis >= 21.0 - 1e-9, "{w:?}");
+        let thin = plan_at(json!({"kind": "tower", "shock_diameter": 5}), 10.0).unwrap();
+        let Shape::L(t) = &thin.shape else { panic!() };
+        assert!(t.standoff.is_none());
+        // Just over that, a millimetre's sleeve rather than a ring.
+        let six = plan_at(json!({"kind": "tower", "shock_diameter": 6}), 10.0).unwrap();
+        let Shape::L(s) = &six.shape else { panic!() };
+        assert_eq!(s.standoff.as_ref().map(|so| so.length), Some(1.0));
+        // As the run places them: on the top row's outer pilots, out along +Y from the plate's
+        // face; the screw reaches through the eye, the washer, the standoff and the plate.
+        let mut h = crate::tests::Fake::default();
+        let out = super::super::execute(&mut h, "bracket", &json!({"kind": "tower"})).unwrap();
+        let standoff = h.comps.iter().find(|c| c.name == "Shock standoff 13.2").unwrap();
+        let mut at: Vec<[f64; 6]> = standoff.placed.iter().map(|(_, m)| {
+            let m = m.clone().unwrap();
+            [m[3], m[7], m[11], m[2], m[6], m[10]]
+        }).collect();
+        at.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let top = l.upright.iter().map(|q| q[1]).fold(f64::NEG_INFINITY, f64::max);
+        assert_eq!(at, vec![[-10.0, plan.thickness, top, 0.0, 1.0, 0.0], [10.0, plan.thickness, top, 0.0, 1.0, 0.0]]);
+        assert_eq!(out["tower_mm"]["standoff"], json!({"length": 13.2, "outside": 6.8, "bore": 3.6, "shock_axis_from_plate": 17.075, "clears_shock": 32.0}));
+        let screw = 6.75 + WASHER + 13.2 + plan.thickness;
+        assert!(screw > 25.0 && screw <= 30.0 && out["hardware"][0].as_str().unwrap().starts_with("M3 × 30 screws"), "{}", out["hardware"]);
     }
 
     #[test]

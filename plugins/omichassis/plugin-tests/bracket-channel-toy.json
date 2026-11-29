@@ -1,0 +1,24 @@
+{
+  "entry": "bracket",
+  "description": "A U channel on the toy grid: its walls 7.45 mm tall for their holes' edge, the holes 3.6 mm up, where a 7.2 mm beam's are",
+  "params": {
+    "kind": "channel",
+    "grid": "toy"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "U channel 3 x 8"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 1511.526
+      }
+    },
+    "tolerance": 0.001
+  }
+}

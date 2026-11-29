@@ -1,0 +1,62 @@
+{
+  "entry": "motor-mount",
+  "description": "A 4274 on an L-bracket at the defaults: its M4 cross slotted 1.2 mm, as far as the relief's top, cut flat within the bridge, leaves the screw above it a wall",
+  "params": {
+    "motor": "4274",
+    "style": "bracket"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "slot": {
+          "mm": 1.2,
+          "longest_that_fits": true
+        },
+        "print_faces": [
+          "Motor bracket Brushless 42 mm"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 121783.1
+      },
+      "bodies": [
+        {
+          "name": "Motor bracket Brushless 42 mm",
+          "volume_mm3": 18553.51,
+          "bbox": {
+            "min": [
+              -44.4,
+              -27.0,
+              0.0
+            ],
+            "max": [
+              4.0,
+              27.0,
+              48.0
+            ]
+          }
+        },
+        {
+          "name": "Brushless 42 mm motor (reference)",
+          "volume_mm3": 103229.6,
+          "bbox": {
+            "min": [
+              -74.0,
+              -21.0,
+              5.0
+            ],
+            "max": [
+              20.0,
+              21.0,
+              47.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

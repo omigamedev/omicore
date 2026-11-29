@@ -1,0 +1,50 @@
+{
+  "entry": "print-check",
+  "description": "An extruded slab marked to print on its start cap is checked standing on that end, +X up, 90 mm tall: its print face found by the cap's plane, as SolidCraft names it otherwise among the slab's faces",
+  "params": {},
+  "design": "slab-on-its-end.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "bodies": [
+          {
+            "body": "Slab",
+            "up": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "standing": "its print face F2:start",
+            "height_mm": 90.0
+          }
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 86400.0
+      },
+      "bodies": [
+        {
+          "name": "Slab",
+          "volume_mm3": 86400.0,
+          "bbox": {
+            "min": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              90.0,
+              60.0,
+              16.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

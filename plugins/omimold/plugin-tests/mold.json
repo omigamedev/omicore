@@ -22,7 +22,7 @@
     "model": {
       "body_count": 3,
       "total": {
-        "volume_mm3": 165337.8
+        "volume_mm3": 165340.9
       },
       "bodies": [
         {
@@ -43,7 +43,7 @@
         },
         {
           "name": "Steering arm mold top",
-          "volume_mm3": 131245.5,
+          "volume_mm3": 131248.5,
           "bbox": {
             "min": [
               -23.4984,

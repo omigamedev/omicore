@@ -1,0 +1,24 @@
+{
+  "entry": "motor-mount",
+  "description": "An RS-540 on an L-bracket at the defaults: 4 mm slots rising across its M3 screws, 1.5 mm of wall from its vented relief, which they ran into lying along the face",
+  "params": {
+    "style": "bracket"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "mesh_direction": "+Z: the motor slides up the face's slots, across its screws, towards its gear",
+        "print_faces": [
+          "Motor bracket 540"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 63484.48
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -13,7 +13,7 @@
 //! bed and are carried over by bridge layers (omicore's hanging hole).
 
 use super::{casting, custom_fields, form, mix_reply, note, opening, part_field, picked_body, pull_fields, read_body, readme, round, round2, short, Ctx, Fit, Opening};
-use crate::geom::{air_traps, lowest_near, Frame, P3};
+use crate::geom::{air_traps, lowest_near, traps_under, Frame, P3};
 use crate::materials::{self, Casting, Surface};
 use omicore::hardware::{self, Head, Nut, NutEntry, Size};
 use omicore::kit::{self, Tip, Void};
@@ -226,6 +226,12 @@ impl Block {
         at[0] >= self.u.0 - 1e-9 && at[0] <= self.u.1 + 1e-9
     }
 
+    /// Whether a circle about (u, v) of radius `r` reaches into this piece: a hole across the split
+    /// is cut in both pieces it crosses.
+    pub fn reaches(&self, at: [f64; 2], r: f64) -> bool {
+        at[0] + r > self.u.0 + 1e-9 && at[0] - r < self.u.1 - 1e-9
+    }
+
     /// The face it prints on: the bottom's bottom, the top's top.
     pub fn bed(&self) -> f64 {
         match self.half {
@@ -313,15 +319,21 @@ pub struct Plan {
     pub side_keys: Vec<[f64; 3]>,
     pub sprue: [f64; 2],
     pub sprue_d: f64,
+    /// Where a top fill's sprue, dropping from the top, ends: [`OPEN_INTO`] into the cavity's
+    /// highest point (w). None for a bottom fill's, which runs down beside the cavity.
+    pub sprue_into: Option<f64>,
     /// The pour cup: its centre, its radius at the top and its depth.
     pub funnel: Option<([f64; 2], f64, f64)>,
     pub runner: Option<Runner>,
-    pub vents: Vec<[f64; 2]>,
+    /// The vents: each one's (u, v), and where it ends, dropping from the top: [`OPEN_INTO`] into
+    /// the high point it lets out (w).
+    pub vents: Vec<[f64; 3]>,
     pub vent_d: f64,
-    /// The high points the vents (or a top sprue) let out, and those at the parting, which vent
-    /// through the seam.
+    /// The high points the vents (or a top sprue) let out, those at the parting, which vent
+    /// through the seam, and those under it, closed in the bottom piece, which need a vent drilled.
     pub traps: Vec<High>,
     pub seam_traps: usize,
+    pub closed_traps: Vec<High>,
     pub screws: Option<Screws>,
     /// The pry slots' middles on the end faces, (u, v), and which way is out (−1 or 1 along u).
     pub pry: Vec<([f64; 2], f64)>,
@@ -336,6 +348,11 @@ pub const PRY: (f64, f64, f64) = (10.0, 2.0, 1.5);
 
 /// The least plastic round a hole, a key or a pocket, mm: four lines of a 0.42 mm line.
 const MEAT: f64 = 1.7;
+
+/// How far a sprue or a vent dropping from the top reaches into the cavity past the high point it
+/// opens on, mm: enough to cut cleanly into it, and only a thin flash beside a fin or a peak
+/// narrower than itself, where a cut down to the parting would leave a column of casting.
+pub const OPEN_INTO: f64 = 0.5;
 
 /// Works the mould out from the cavity's mesh (the part, grown by the shrinkage) and where it opens.
 pub fn plan(a: &Asked, cavity: &Mesh, op: &Opening, ctx: &Ctx, scale_by: f64, centre: V3) -> Result<Plan, Failure> {
@@ -402,10 +419,7 @@ pub fn plan(a: &Asked, cavity: &Mesh, op: &Opening, ctx: &Ctx, scale_by: f64, ce
     let mut pieces = Vec::new();
     for half in [Half::Top, Half::Bottom] {
         let w = if half == Half::Top { (h, top) } else { (bottom, h) };
-        let splits = match (a.pieces, half) {
-            (4, _) | (3, Half::Bottom) => true,
-            _ => false,
-        };
+        let splits = matches!((a.pieces, half), (4, _) | (3, Half::Bottom));
         if let (true, Some(s)) = (splits, split) {
             pieces.push(Block { half, side: Side::Left, stem: name(half, Side::Left), u: (u0, s), v: (v0, v1), w });
             pieces.push(Block { half, side: Side::Right, stem: name(half, Side::Right), u: (s, u1), v: (v0, v1), w });
@@ -435,19 +449,22 @@ pub fn plan(a: &Asked, cavity: &Mesh, op: &Opening, ctx: &Ctx, scale_by: f64, ce
     let side_r = key_r + key_gap;
     let mut fixed: Vec<(f64, f64)> = Vec::new();
     let traps_all = air_traps(cavity, f.w, h + 0.3, (2.0 * a.vent_d).max(3.0), 24);
+    // Where a cut from the top that opens on a high point at `w` ends: the point grown by the
+    // clearance, and a little into it.
+    let opens = |w: f64| round(w + c - OPEN_INTO);
     let sprue_d = a.sprue;
-    let sprue: [f64; 2] = if a.bottom_fill {
+    let (sprue, sprue_into): ([f64; 2], Option<f64>) = if a.bottom_fill {
         let su = match split {
             Some(s) => (lo[0] + s) / 2.0,
             None => (lo[0] + hi[0]) / 2.0,
         };
         let s = [su, lo[1] - (m + band) / 2.0];
         fixed.push((su - ua, sprue_d / 2.0));
-        s
+        (s, None)
     } else {
-        // Into the highest point: the first trap, or the cavity's top middle.
-        let top_at = traps_all.first().map(|t| f.local(t.at)).unwrap_or([(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, hi[2]]);
-        [top_at[0], top_at[1]]
+        // Into the highest point: the first trap, or the cavity's highest corner.
+        let top_at = traps_all.first().map(|t| f.local(t.at)).or_else(|| cavity.positions.iter().map(|&p| f.local(p)).max_by(|p, q| p[2].total_cmp(&q[2]))).unwrap_or([(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, hi[2] - c]);
+        ([top_at[0], top_at[1]], Some(opens(top_at[2])))
     };
     if let Some(s) = split {
         fixed.push((s - ua, side_r + 1.0));
@@ -548,7 +565,7 @@ pub fn plan(a: &Asked, cavity: &Mesh, op: &Opening, ctx: &Ctx, scale_by: f64, ce
     let rim = (a.key == Key::Rim).then(|| (m / 2.0, key_r.min(m - 2.0 * MEAT).max(1.6)));
     // The vents: up from every high point, or the highest; a top sprue takes the first.
     let mut traps: Vec<High> = traps_all.clone();
-    let mut vents: Vec<[f64; 2]> = Vec::new();
+    let mut vents: Vec<[f64; 3]> = Vec::new();
     match a.vents {
         "none" => traps.clear(),
         "highest" => traps.truncate(1),
@@ -559,12 +576,13 @@ pub fn plan(a: &Asked, cavity: &Mesh, op: &Opening, ctx: &Ctx, scale_by: f64, ce
             continue;
         }
         let l = f.local(t.at);
-        vents.push([round(l[0]), round(l[1])]);
+        vents.push([round(l[0]), round(l[1]), opens(l[2])]);
     }
     if !a.bottom_fill && a.vents == "none" {
         traps.clear();
     }
-    let seam_traps = cavity.highs(f.w, 0.01).iter().filter(|t| t.height > lo[2] + 0.3 && t.height <= h + 0.3).count();
+    let (seam, closed_traps) = traps_under(cavity, f.w, h);
+    let seam_traps = seam.len();
     // The runner, from the sprue's foot to the lowest point nearest it.
     let runner = if a.bottom_fill {
         let low = lowest_near(cavity, f.w, f.world([sprue[0], sprue[1], 0.0])).ok_or_else(|| Failure::Input("part", "has no lowest point".into()))?;
@@ -576,13 +594,15 @@ pub fn plan(a: &Asked, cavity: &Mesh, op: &Opening, ctx: &Ctx, scale_by: f64, ce
         None
     };
     // The pour cup: as wide as the sprue twice over, but within the flange, its sides leaning no
-    // more than the overhang limit, as it prints on the bed.
+    // more than the overhang limit, as it prints on the bed. Over a top fill's cavity it stays in
+    // the roof, a millimetre clear of the cavity's top, as the ring mould's does.
     let funnel = if a.funnel {
         let edge = [sprue[0] - u0, u1 - sprue[0], sprue[1] - v0, v1 - sprue[1]].into_iter().fold(f64::MAX, f64::min);
         let lean = (kit::countersink_fallback(pr.overhang) / 2.0).to_radians();
         let r_top = sprue_d.min(edge - MEAT);
         let depth = (r_top - sprue_d / 2.0) / lean.tan();
         let depth = depth.min(top - h - 2.0);
+        let depth = if a.bottom_fill { depth } else { depth.min(top - hi[2] - 1.0) };
         let r_top = sprue_d / 2.0 + depth * lean.tan();
         if r_top - sprue_d / 2.0 >= 1.0 {
             Some((sprue, round(r_top), round(depth)))
@@ -624,12 +644,14 @@ pub fn plan(a: &Asked, cavity: &Mesh, op: &Opening, ctx: &Ctx, scale_by: f64, ce
         side_keys,
         sprue,
         sprue_d,
+        sprue_into,
         funnel,
         runner,
         vents,
         vent_d: a.vent_d,
         traps,
         seam_traps,
+        closed_traps,
         screws,
         pry,
         warnings,
@@ -655,7 +677,7 @@ impl Plan {
             let r = s.nut.map_or(s.hole / 2.0, |(af, _)| hardware::hex_corners(af) / 2.0);
             out.extend(s.sites.iter().map(|p| (p[0], p[1], r)));
         }
-        out.retain(|o| piece.holds([o.0, o.1]) || (o.0 - piece.u.0).abs() < o.2 || (o.0 - piece.u.1).abs() < o.2);
+        out.retain(|o| piece.reaches([o.0, o.1], o.2));
         out
     }
 
@@ -840,15 +862,16 @@ fn build_piece(run: &mut Run, plan: &Plan, piece: &Block, place: &Place, part: &
             b.extrude("split keys", s, Some(d), false, if right { "cut" } else { "join" }, Some(-45.0))?;
         }
     }
-    // The openings through the top: the sprue, the vents and the screws' holes, at once.
+    // The openings through the top, beside the cavity: a bottom fill's sprue and the screws' holes,
+    // at once. The sprue, the vents and the cup are cut in each piece they reach into: one across
+    // the split is cut in both.
     let screws = plan.screws.as_ref();
+    let sprue_here = piece.reaches(plan.sprue, plan.sprue_d / 2.0);
     if top {
         let mut through: Vec<Shape> = Vec::new();
-        if piece.holds(plan.sprue) {
+        if plan.sprue_into.is_none() && sprue_here {
             through.extend(Builder::circles(&[plan.sprue], plan.sprue_d / 2.0));
         }
-        let vents: Vec<[f64; 2]> = plan.vents.iter().copied().filter(|v| piece.holds(*v)).collect();
-        through.extend(Builder::circles(&vents, plan.vent_d / 2.0));
         if let Some(s) = screws {
             let sites: Vec<[f64; 2]> = s.sites.iter().copied().filter(|p| piece.holds(*p)).collect();
             through.extend(Builder::circles(&sites, s.hole / 2.0));
@@ -857,7 +880,24 @@ fn build_piece(run: &mut Run, plan: &Plan, piece: &Block, place: &Place, part: &
             let s = b.sketch("openings", f.level(piece.w.1), &through)?;
             b.extrude("openings", s, None, true, "cut", None)?;
         }
-        if let Some((c, r_top, depth)) = plan.funnel.filter(|(c, _, _)| piece.holds(*c)) {
+        // Down into the cavity, each only to the high point it opens on, so that beside a fin or a
+        // peak narrower than itself the mould stays whole: a top fill's sprue, and the vents, those
+        // that end as deep in one cut.
+        if let (Some(end), true) = (plan.sprue_into, sprue_here) {
+            let s = b.sketch("sprue", f.level(piece.w.1), &Builder::circles(&[plan.sprue], plan.sprue_d / 2.0))?;
+            b.extrude("sprue", s, Some(piece.w.1 - end), true, "cut", None)?;
+        }
+        let vents: Vec<[f64; 3]> = plan.vents.iter().copied().filter(|v| piece.reaches([v[0], v[1]], plan.vent_d / 2.0)).collect();
+        let mut ends: Vec<f64> = vents.iter().map(|v| v[2]).collect();
+        ends.sort_by(f64::total_cmp);
+        ends.dedup();
+        for (k, end) in ends.iter().enumerate() {
+            let at: Vec<[f64; 2]> = vents.iter().filter(|v| v[2] == *end).map(|v| [v[0], v[1]]).collect();
+            let label = if k == 0 { "vents".to_string() } else { format!("vents {}", k + 1) };
+            let s = b.sketch(&label, f.level(piece.w.1), &Builder::circles(&at, plan.vent_d / 2.0))?;
+            b.extrude(&label, s, Some(piece.w.1 - end), true, "cut", None)?;
+        }
+        if let Some((c, r_top, depth)) = plan.funnel.filter(|(c, r_top, depth)| piece.reaches(*c, r_top + 0.5 * (r_top - plan.sprue_d / 2.0) / depth)) {
             // Started half a millimetre over the face, so it cuts the face cleanly.
             let lean = (r_top - plan.sprue_d / 2.0) / depth;
             b.run.feature(
@@ -866,15 +906,20 @@ fn build_piece(run: &mut Run, plan: &Plan, piece: &Block, place: &Place, part: &
             )?;
         }
     } else if let Some(run) = plan.runner {
-        // The sprue on down to the runner, and the runner to the lowest point.
-        if piece.holds(plan.sprue) {
-            let s = b.sketch("sprue", f.level(h), &Builder::circles(&[plan.sprue], plan.sprue_d / 2.0))?;
-            b.extrude("sprue", s, Some(h - run.floor), true, "cut", None)?;
+        // The sprue on down to the runner, and the runner to the lowest point. A rim's ridge on the
+        // parting face can run across the sprue's mouth: the sprue starts over it, and cuts it away.
+        if sprue_here {
+            let from = h + if plan.key == Key::Rim { plan.key_h + 0.5 } else { 0.0 };
+            let s = b.sketch("sprue", f.level(from), &Builder::circles(&[plan.sprue], plan.sprue_d / 2.0))?;
+            b.extrude("sprue", s, Some(from - run.floor), true, "cut", None)?;
         }
     }
     if let Some(run) = plan.runner {
-        let (a0, a1) = (run.from[0].min(run.to[0]), run.from[0].max(run.to[0]));
-        let crosses = a1 >= piece.u.0 - 1e-9 && a0 <= piece.u.1 + 1e-9;
+        // Its reach across: half its width either side, and the half millimetre it runs on past the
+        // lowest point.
+        let side = run.d / 2.0 + 0.5;
+        let (a0, a1) = (run.from[0].min(run.to[0]) - side, run.from[0].max(run.to[0]) + side);
+        let crosses = a1 > piece.u.0 + 1e-9 && a0 < piece.u.1 - 1e-9;
         let reaches = !top || run.top() > h;
         if crosses && reaches {
             let r = run.d / 2.0;
@@ -1111,6 +1156,15 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if plan.seam_traps > 0 {
         warnings.push(format!("{} high point(s) lie at the parting line: they vent only through the seam", plan.seam_traps));
     }
+    if !plan.closed_traps.is_empty() {
+        let at: Vec<String> = plan.closed_traps.iter().map(|t| format!("({})", t.at.map(|c| format!("{:.1}", c + 0.0)).join(", "))).collect();
+        warnings.push(format!(
+            "{} high point(s) lie below the parting, at {}: pockets the bottom piece closes over, which keep their air. Drill a vent up from each through the bottom piece, or move the parting below them",
+            plan.closed_traps.len(),
+            at.join(", ")
+        ));
+        out["vents"]["closed_below_parting"] = json!(plan.closed_traps.iter().map(|t| super::v3(t.at)).collect::<Vec<_>>());
+    }
     if a.vents == "none" && !plan.traps.is_empty() {
         warnings.push("no vents: drill them where bubbles show after the first pour".into());
     }
@@ -1278,6 +1332,45 @@ mod tests {
         // The sprue over the top's plateau; its vent dropped: the sprue lets the air out.
         assert!(p.sprue[0] > 0.0 && p.sprue[0] < 40.0 && p.sprue[1] > 0.0 && p.sprue[1] < 30.0);
         assert!(p.vents.is_empty());
+        // It drops through the roof, half a millimetre into the cavity's top: with a clearance, the
+        // top grown by it.
+        assert_eq!(p.sprue_into, Some(9.5));
+        let p = plan_for(&Asked { bottom_fill: false, clearance: 0.3, ..asked() }, &m);
+        assert_eq!(p.sprue_into, Some(9.8));
+    }
+
+    #[test]
+    fn a_top_pour_cup_stays_in_the_roof_over_the_cavity() {
+        // A 3 mm wall over the plate's top: a 45° cup from Ø20 to the Ø10 sprue would be 5 deep,
+        // through the roof and into the cavity round the sprue. It stops a millimetre over it.
+        let m = cube([0.0, 0.0, 0.0], [40.0, 30.0, 10.0]);
+        let p = plan_for(&Asked { wall: 3.0, bottom_fill: false, ..asked() }, &m);
+        assert_eq!(p.top, 13.0);
+        let (_, r_top, depth) = p.funnel.unwrap();
+        assert!((depth - 2.0).abs() < 1e-9 && (r_top - 7.0).abs() < 1e-9, "{:?}", p.funnel);
+        assert!(depth <= p.top - p.hi[2] - 1.0 + 1e-9);
+        // Filled from the bottom, the cup stands over the wall and the flange, the cavity nowhere
+        // under it: as deep as its lean takes it.
+        let p = plan_for(&asked(), &m);
+        let (c, r_top, depth) = p.funnel.unwrap();
+        assert!(c[1] + r_top < p.lo[1] && (depth - (r_top - p.sprue_d / 2.0)).abs() < 1e-9, "{:?}", p.funnel);
+    }
+
+    #[test]
+    fn a_high_point_under_the_parting_is_no_seam_trap_but_a_closed_one() {
+        // Two posts, 20 and 12 tall, parted at 14.25: the shorter one's top is 2.25 under the
+        // parting, closed in the bottom piece, not at the parting line.
+        let mut m = cube([0.0, 0.0, 0.0], [10.0, 10.0, 20.0]);
+        let short = cube([20.0, 0.0, 0.0], [30.0, 10.0, 12.0]);
+        let shift = m.positions.len();
+        m.positions.extend(short.positions);
+        m.triangles.extend(short.triangles.iter().map(|t| t.map(|k| k + shift)));
+        let op = Opening { frame: Frame::Z, parting: crate::geom::undercuts(&m, [0.0, 0.0, 1.0], 14.25), pull: "Z", tried: Vec::new() };
+        let p = plan(&asked(), &m, &op, &ctx(), 1.0, [0.0; 3]).unwrap();
+        assert_eq!(p.seam_traps, 0);
+        assert_eq!(p.closed_traps.iter().map(|t| t.height).collect::<Vec<_>>(), [12.0]);
+        // The taller one's top is vented as ever.
+        assert_eq!(p.vents.len(), 1);
     }
 
     #[test]

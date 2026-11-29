@@ -1,0 +1,61 @@
+{
+  "entry": "fastener",
+  "description": "The extruded slab marked to print on its -X end: its top is a wall as it prints, so the hole in it is a teardrop, its tip towards +X",
+  "params": {
+    "faces": [
+      {
+        "type": "face",
+        "body": "Slab",
+        "index": 0,
+        "point": [
+          45,
+          30,
+          16
+        ]
+      }
+    ]
+  },
+  "design": "slab-on-its-end.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "picks": [
+          {
+            "facing": "side",
+            "print_up": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "print_up_from": "its print face"
+          }
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 86221.14
+      },
+      "bodies": [
+        {
+          "name": "Slab",
+          "volume_mm3": 86221.14,
+          "bbox": {
+            "min": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              90.0,
+              60.0,
+              16.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

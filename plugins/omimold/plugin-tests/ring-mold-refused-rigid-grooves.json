@@ -1,0 +1,11 @@
+{
+  "entry": "ring-mold",
+  "description": "A grooved tire in rigid Smooth-Cast 300 split at the equator is refused before anything is built: its grooves catch the base and the lid, and sectors would free them",
+  "params": {
+    "source": "numbers",
+    "material": "smoothcast300"
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

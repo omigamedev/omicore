@@ -1,0 +1,13 @@
+{
+  "entry": "hub",
+  "description": "An adaptor's 12 mm hex 12 thick on a 12 mm shaft is refused: the shaft's bore would come down into the hex, past the floor over its wheel screw, through its flats",
+  "params": {
+    "style": "adaptor",
+    "hex": "12",
+    "thickness": 12,
+    "bore": 12
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

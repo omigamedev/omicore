@@ -13,7 +13,7 @@ in this repository, which it holds as a git submodule (`core/`).
 |---|---|---|---|
 | OmiGears | [omigears](https://github.com/omigamedev/omigears) | Gears, gear pairs and gearboxes, pulleys, sprockets, ratchets and Geneva drives | 0.50.3 released; 0.51.0 built (unreleased) |
 | OmiPrint | [omiprint](https://github.com/omigamedev/omiprint) | `printer`, `print-check`, `fastener`, `split` | built (0.51.0, unreleased) |
-| OmiWheels | [omiwheels](https://github.com/omigamedev/omiwheels) | `rim`, `tire`, `hub`, `track` | `rim`, `tire` and `hub` built (0.51.0, unreleased); `track` planned |
+| OmiWheels | [omiwheels](https://github.com/omigamedev/omiwheels) | `rim`, `tire`, `hub`, `track` | all four built (0.51.0, unreleased) |
 | OmiDrive | [omidrive](https://github.com/omigamedev/omidrive) | `shaft`, `ujoint`, `coupling`, `bearing`, `adaptor`, `differential`, `gearbox`, `axle` | `shaft`, `ujoint`, `coupling`, `bearing` and `adaptor` built (0.51.0, unreleased); `differential`, `gearbox` and `axle` planned |
 | OmiChassis | [omichassis](https://github.com/omigamedev/omichassis) | `balljoint`, `arm`, `knuckle`, `shock`, `steering`, `block`, `bracket` | planned |
 | OmiPower | [omipower](https://github.com/omigamedev/omipower) | `battery`, `motor-mount`, `servo-mount`, `tray` | planned |
@@ -80,7 +80,8 @@ prints one table of the results ([the plugin guide](docs/plugin-guide.md#tests))
 | `plugins/omiprint/src/mesh.rs`, `analysis.rs` | A body's mesh as SolidCraft tessellates it (cut, sectioned, ray-cast), and the print check on it: overhangs, bridges, holes, walls, gaps, a slice pass, and the search for the best way up |
 | `plugins/omiprint/src/cutting.rs`, `joints.rs` | Split's planner (Chopper's beam search for cuts that fit the bed, connectors placed last) and its joints, sized for the printer |
 | `plugins/omiwheels/src/section.rs` | A wheel's geometry: the classes and wheel hexes, the rim's section with its bead seats, the tire's section and hollow, and the treads' lugs |
-| `plugins/omiwheels/src/entries/` | OmiWheels' commands: rims (with their beadlock rings and their tires), tires and their inserts, and hubs |
+| `plugins/omiwheels/src/track.rs` | A track's geometry: the links' sides, knuckle cuts, window, horns and snap studs, the sprocket's pockets and roller-chain teeth, the loop and its link count, the wheels' and the tensioner's outlines |
+| `plugins/omiwheels/src/entries/` | OmiWheels' commands: rims (with their beadlock rings and their tires), tires and their inserts, hubs, and track systems |
 | `plugins/omimold/src/materials.rs` | The casting materials (Smooth-On's data, with sources), what to mix, and how each pairs with the mold it is cast in |
 | `plugins/omimold/src/geom.rs` | A mold's frame, where it parts, where air gathers and resin goes in, and a tire's axis and fill |
 | `plugins/omimold/src/entries/` | OmiMold's commands: printed molds, silicone mold boxes, tire ring molds, and the mold check |
