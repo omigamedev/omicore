@@ -11,8 +11,8 @@ pub mod ujoint;
 use crate::{Failure, Host};
 use omicore::bore::{Bore, Shape};
 use omicore::model::Run;
-use omicore::outline::{polygon, Move, Outline, Piece, P};
-use omicore::schema::{choice, flag, num, opt, Entry, Field, Opt, Params, When, FAR};
+use omicore::outline::{polygon, Piece, P};
+use omicore::schema::{choice, flag, num, opt, Entry, Field, Opt, Params, When};
 use omicore::settings::{self, Printer, Scale};
 use omicore::sketch::{Plane, Sketch};
 use serde_json::{json, Value};
@@ -333,11 +333,6 @@ pub(crate) fn tidy(pts: &[P]) -> Vec<P> {
     pts.iter().map(|p| [round(p[0]), round(p[1])]).collect()
 }
 
-/// Pieces moved by `m`.
-pub(crate) fn moved(pieces: &[Piece], m: Move) -> Outline {
-    omicore::outline::moved(pieces, m)
-}
-
 /// A rectangle from `a` to `b`, closed.
 pub(crate) fn rect(a: P, b: P) -> Piece {
     polygon(&tidy(&[[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]]))
@@ -346,14 +341,6 @@ pub(crate) fn rect(a: P, b: P) -> Piece {
 /// A circle about `c`.
 pub(crate) fn circle(c: P, r: f64) -> Piece {
     Piece::Circle { c: [round(c[0]), round(c[1])], r: round(r) }
-}
-
-/// A teardrop hole of radius `r` about `c` whose point is towards `up` (a unit vector of the
-/// sketch), pointed under 5 mm across and truncated above, its top stretched by half a layer.
-pub(crate) fn teardrop_at(r: f64, c: P, up: P, layer: f64) -> Outline {
-    let tip = if 2.0 * r < 5.0 { omicore::kit::Tip::Pointed } else { omicore::kit::Tip::Truncated };
-    let turn = up[1].atan2(up[0]) - std::f64::consts::FRAC_PI_2;
-    moved(&omicore::kit::teardrop(r, tip, layer / 2.0), Move::at(turn, c))
 }
 
 /// The screw lengths sold, mm.
@@ -374,6 +361,3 @@ pub(crate) fn scaled(p: &Params, key: &str, ctx: &Ctx, tenth: f64, min: f64, ste
         ctx.scale.size(tenth, min, step)
     }
 }
-
-/// The far side of the largest length a field takes.
-pub(crate) const MAX_LENGTH: f64 = FAR;
