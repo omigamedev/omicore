@@ -76,9 +76,13 @@
     },
     {
       "name": "gear-train",
-      "parts": [{"entry": "gear-train"}],
+      "parts": [
+        {"entry": "gear-train", "params": {"joints": false}},
+        {"command": "occurrence.move", "params": {"occurrence": "Train plate z12/36 m2:2", "space": "world", "translate": [0, 0, 40]}},
+        {"command": "occurrence.move", "params": {"occurrence": "Train output gear z36 m2:1", "space": "world", "translate": [0, 0, 16]}}
+      ],
       "colours": {"Train plate *": "silver", "Train pinion *": "orange", "Train compound gear *": "blue", "Train output gear *": "orange"},
-      "camera": {"yaw": -25, "pitch": 13, "fov": 15, "fill": 0.95}
+      "camera": {"yaw": -25, "pitch": 24, "fov": 18, "fill": 0.92}
     },
     {
       "name": "herringbone-turning",
