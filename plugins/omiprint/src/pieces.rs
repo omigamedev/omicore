@@ -153,18 +153,20 @@ fn plate(run: &mut Run, name: &str, (length, width, t): (f64, f64, f64), holes: 
     pieces.extend(holes.iter().map(|&(x, d)| Piece::Circle { c: [x, y], r: d / 2.0 }));
     let sketch = run.sketch(&Sketch::of(format!("{name} sketch"), Plane::Across(0.0), &pieces))?;
     let body = run.feature("solid.extrude", json!({"sketch": sketch, "distance": t, "operation": "new", "name": name, "body_name": name}))?;
+    // Edges are picked by points in the design's coordinates.
+    let picks = |run: &Run, points: Vec<[f64; 3]>| -> Vec<[f64; 3]> { points.into_iter().map(|q| run.world(q).map(round)).collect() };
     let foot = round(2.0 * p.elephant_foot);
     if foot > 0.0 {
-        let edges = [[length / 2.0, 0.0, 0.0], [length, y, 0.0], [length / 2.0, width, 0.0], [0.0, y, 0.0]];
+        let edges = picks(run, vec![[length / 2.0, 0.0, 0.0], [length, y, 0.0], [length / 2.0, width, 0.0], [0.0, y, 0.0]]);
         run.feature("solid.chamfer", json!({"edges": edges, "distance": foot, "tangent_chain": false, "name": format!("{name} foot chamfer")}))?;
     }
     let bed = round(1.5 * p.elephant_foot);
     if bed > 0.0 {
-        let edges: Vec<[f64; 3]> = holes.iter().map(|&(x, d)| [round(x + d / 2.0), y, 0.0]).collect();
+        let edges = picks(run, holes.iter().map(|&(x, d)| [round(x + d / 2.0), y, 0.0]).collect());
         run.feature("solid.chamfer", json!({"edges": edges, "distance": bed, "name": format!("{name} hole chamfer")}))?;
     }
     if lead_in > 0.0 {
-        let edges: Vec<[f64; 3]> = holes.iter().map(|&(x, d)| [round(x + d / 2.0), y, t]).collect();
+        let edges = picks(run, holes.iter().map(|&(x, d)| [round(x + d / 2.0), y, t]).collect());
         run.feature("solid.chamfer", json!({"edges": edges, "distance": lead_in, "name": format!("{name} lead-in")}))?;
     }
     run.print_face([WALL / 2.0, WALL / 2.0, 0.0])?;
@@ -244,7 +246,8 @@ fn gap_card(run: &mut Run, stem: &str, p: &Printer) -> Result<Made, Failure> {
     let mut coins = Vec::new();
     for (i, &g) in GAPS.iter().enumerate() {
         let x = round(1.0 + pitch / 2.0 + i as f64 * pitch);
-        let axis = json!({"origin": [x, y, 0.0], "dir": [0.0, 0.0, 1.0]});
+        // A revolve takes its axis in the design's coordinates.
+        let axis = json!({"origin": run.world([x, y, 0.0]).map(round), "dir": run.world_direction([0.0, 0.0, 1.0]).map(round)});
         let shift = |profile: Vec<P>| -> Vec<P> { profile.into_iter().map(|q| [round(x + q[0]), q[1]]).collect() };
         let hole = format!("{name} hole {g}");
         let s = run.sketch(&Sketch::of(format!("{hole} sketch"), Plane::Front(-y), &[polygon(&shift(coin_hole_profile(radius, t, g)))]))?;
@@ -284,7 +287,10 @@ pub fn build(host: &mut dyn Host, which: &Pieces, s: &Settings) -> Result<Value,
         stems.push(("gaps", "Gap card 0.15-0.5 mm".into()));
     }
     let names: Vec<String> = stems.iter().map(|(_, s)| s.clone()).collect();
-    let mut run = Run::start(host, &names, "XY")?;
+    // In the design itself, whatever component is active: the pieces' chamfers and print faces
+    // are picked by points, and SolidCraft 0.51.2 misplaces such picks in a component placed away
+    // from the origin.
+    let mut run = Run::start_in_design(host, &names, "XY")?;
     let mut made = Vec::new();
     for (i, (kind, stem)) in stems.iter().enumerate() {
         run.progress(i as f32 / stems.len() as f32, stem);

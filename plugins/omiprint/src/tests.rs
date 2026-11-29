@@ -298,6 +298,29 @@ fn the_test_pieces_are_components_laid_out_on_the_bed() {
 }
 
 #[test]
+fn the_test_pieces_are_made_in_the_design_when_a_moved_component_is_active() {
+    let mut h = Fake::default();
+    // A bracket placed 100 along X and 50 along Y, active.
+    let (bracket, occurrence) = h.add_component("Bracket", Some(vec![1.0, 0.0, 0.0, 100.0, 0.0, 1.0, 0.0, 50.0, 0.0, 0.0, 1.0, 0.0]));
+    h.run("component.activate", json!({"component": bracket, "occurrence": occurrence})).unwrap();
+    let out = run(&mut h, "printer", json!({"mode": "pieces"})).unwrap();
+    // Made in the design, then the bracket active again.
+    let activations = h.args("component.activate");
+    assert_eq!(activations[1], &json!({"component": "root"}));
+    assert_eq!(activations.last().unwrap(), &&json!({"component": bracket}));
+    assert!(h.args("component.create").iter().all(|c| c["parent"] == json!(0)));
+    // The coins and their holes turn about axes in their sketches' plane, through the card's
+    // middle, as the pieces are drawn; the print faces are on the pieces' bottoms as drawn.
+    let revolves = h.args("solid.revolve");
+    assert_eq!(revolves.len(), 2 * 7, "a hole and a coin for each of the card's seven gaps");
+    assert!(revolves.iter().all(|r| r["axis"]["origin"][1] == json!(7.0) && r["axis"]["dir"] == json!([0.0, 0.0, 1.0])), "{revolves:?}");
+    let marks = h.args("body.print_face");
+    assert_eq!(marks.len(), 12);
+    assert!(marks.iter().all(|m| m["point"][0].as_f64().unwrap() < 100.0 && m["point"][1].as_f64().unwrap() < 50.0), "{marks:?}");
+    assert_eq!(out["print_faces"].as_array().unwrap().len(), 12);
+}
+
+#[test]
 fn a_preview_of_the_test_pieces_marks_no_print_face() {
     let mut h = Fake::default();
     h.preview = true;
