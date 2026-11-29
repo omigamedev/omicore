@@ -102,7 +102,9 @@ pub fn entry() -> Entry {
             .help("Between a channel's walls, in mm, at least its base's holes and a printed line beside each. 0: a grid beam's thickness and the profile's sliding fit")
             .when(kind("channel")),
         num("tube", "Tube Ø (mm, 0 = from the scale)", 0.0, 0.0, 30.0).help("The tube the clamp holds, in mm: 8 at 1/10. Its bore takes the profile's snug fit").when(kind("clamp")),
-        num("post_diameter", "Post Ø (mm, 0 = from the scale)", 0.0, 0.0, 20.0).help("The body post, in mm: 6 at 1/10, what body clips and post kits take").when(kind("post")),
+        num("post_diameter", "Post Ø (mm, 0 = from the scale)", 0.0, 0.0, 20.0)
+            .help("The body post, in mm: 6 at 1/10, what body clips and post kits take. It stands a millimetre clear of its base's holes, so 13 at most at 1/10")
+            .when(kind("post")),
         choice("servo", "Servo", "standard", &SERVOS).help("The servo the mount holds, its case and ears from the makers' drawings").link(readme::BRACKETS).when(kind("servo")),
         reference_field("Adds the servo where it sits, as a body of its own: a reference, not printed").section("Options").when(kind("servo")),
     ];
@@ -427,8 +429,13 @@ fn post_of(p: &Params, ctx: &Ctx, grid: &Grid, holes: &Holes, edge: f64, t: f64)
     if d < clip + 2.0 * pr.min_wall() - 1e-9 {
         return Err(Failure::Input("post_diameter", format!("is {} mm: too thin for the clips' {} mm holes and two lines of wall round them", mm(d), mm(clip))));
     }
-    let height = if p.num("height") > 0.0 { p.num("height") } else { ctx.scale.size(60.0, 15.0, 1.0) };
+    // The post and its foot stand a millimetre clear of the base's holes, a pitch either side.
     let r = holes.diameter / 2.0;
+    let most = 2.0 * (grid.pitch - r - 1.0);
+    if d > most + 1e-9 {
+        return Err(Failure::Input("post_diameter", format!("is {} mm: it would stand over its base's {} mm holes, {} mm either side; {} mm at most", mm(d), mm(holes.diameter), mm(grid.pitch), mm(most))));
+    }
+    let height = if p.num("height") > 0.0 { p.num("height") } else { ctx.scale.size(60.0, 15.0, 1.0) };
     let bar = edge.max(d / 2.0 + 1.5);
     let foot = (bar - d / 2.0).min(grid.pitch - r - 1.0 - d / 2.0).clamp(0.0, 3.0);
     let top = t + height;
@@ -904,6 +911,41 @@ mod tests {
         assert!(h.names().iter().all(|c| ["parameters.list", "plugin.preview"].contains(c)), "{:?}", h.names());
         assert!(matches!(plan_at(json!({"kind": "channel", "inside": 5.8}), 10.0), Err(Failure::Input("inside", _))));
         assert!(plan_at(json!({"kind": "channel", "inside": 5.84}), 10.0).is_ok());
+    }
+
+    #[test]
+    fn a_body_post_and_its_foot_stand_clear_of_its_base_s_holes() {
+        // Its holes a pitch either side: the post and its 45° foot a millimetre clear of them,
+        // up to 13 mm across at 1/10 and 9 on the toy grid.
+        for n in [8.0, 10.0, 28.0] {
+            for grid in ["omi", "toy"] {
+                for d in [0.0, 6.0, 9.0, 13.0] {
+                    let values = json!({"kind": "post", "grid": grid, "post_diameter": d});
+                    let plan = match plan_at(values.clone(), n) {
+                        Ok(plan) => plan,
+                        // Refused for its diameter only where it would come within a millimetre of
+                        // the holes (6 mm at 1/28, 2.7 mm holes 5 apart).
+                        Err(Failure::Input("post_diameter", _)) => {
+                            let base = plan_at(json!({"kind": "post", "grid": grid}), n).unwrap();
+                            assert!(d / 2.0 > base.grid.pitch - base.holes.diameter / 2.0 - 1.0, "1/{n} {values}");
+                            continue;
+                        }
+                        other => panic!("1/{n} {values}: {other:?}"),
+                    };
+                    let Shape::Post(post) = &plan.shape else { panic!() };
+                    let gap = plan.grid.pitch - plan.holes.diameter / 2.0 - (post.diameter / 2.0 + post.foot);
+                    assert!(gap >= 1.0 - 1e-9, "1/{n} {values}: {gap}");
+                }
+            }
+        }
+        let refused = |values: Value| matches!(plan_at(values, 10.0), Err(Failure::Input("post_diameter", _)));
+        assert!(refused(json!({"kind": "post", "post_diameter": 16})) && refused(json!({"kind": "post", "post_diameter": 13.5})));
+        assert!(refused(json!({"kind": "post", "grid": "toy", "post_diameter": 10})));
+        assert!(plan_at(json!({"kind": "post", "post_diameter": 13}), 10.0).is_ok() && plan_at(json!({"kind": "post", "grid": "toy", "post_diameter": 9}), 10.0).is_ok());
+        // Refused before anything is made.
+        let mut h = crate::tests::Fake::default();
+        assert!(matches!(super::super::execute(&mut h, "bracket", &json!({"kind": "post", "post_diameter": 16})), Err(Failure::Input("post_diameter", _))));
+        assert!(h.names().iter().all(|c| ["parameters.list", "plugin.preview"].contains(c)), "{:?}", h.names());
     }
 
     #[test]
