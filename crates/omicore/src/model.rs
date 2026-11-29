@@ -674,10 +674,11 @@ impl<'h> Run<'h> {
                 }
             }
         }
-        // The parts' sketches are hidden by hiding each placement's Sketches folder. A sketch an
-        // extrude uses is hidden anyway, but one a sweep, a loft, a revolve or a coil is made from
-        // shows until it is hidden, and SolidCraft 0.51 keeps the folders a plugin run hides, not
-        // the sketches it hides one by one. A folder with no sketch in it is hidden all the same.
+        // The parts' sketches are hidden by hiding each placement's Sketches folder. SolidCraft
+        // 0.51.2 hides a sketch an extrude or a revolve is made from by itself, but one a sweep, a
+        // loft or a coil is made from shows until it is hidden, and SolidCraft 0.51 keeps the
+        // folders a plugin run hides, not the sketches it hides one by one. A folder with no sketch
+        // in it is hidden all the same.
         if !self.parts.is_empty() {
             let folders: Vec<String> = self
                 .parts
