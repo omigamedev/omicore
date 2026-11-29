@@ -1,0 +1,37 @@
+{
+  "entry": "fastener",
+  "description": "Six M3 counterbores round a 15 mm circle on the bed face, each carried on bridge layers",
+  "params": {
+    "type": "counterbore",
+    "pattern": "circle",
+    "count": 6,
+    "radius": 15,
+    "faces": [
+      {
+        "type": "face",
+        "body": "Plate",
+        "index": 5,
+        "point": [
+          45,
+          30,
+          0
+        ]
+      }
+    ]
+  },
+  "design": "plate.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "holes": 6
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 84851.74
+      }
+    },
+    "tolerance": 0.001
+  }
+}

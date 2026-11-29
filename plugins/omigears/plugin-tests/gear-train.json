@@ -3,10 +3,20 @@
   "description": "Defaults: two stages of 12:36, 9:1, between two plates",
   "params": {},
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Train pinion z12 m2",
+          "Train output gear z36 m2",
+          "Train compound gear z36/12 m2",
+          "Train plate z12/36 m2"
+        ]
+      }
+    },
     "model": {
       "body_count": 5,
       "total": {
-        "volume_mm3": 176475.9
+        "volume_mm3": 176452.2
       }
     },
     "tolerance": 0.001

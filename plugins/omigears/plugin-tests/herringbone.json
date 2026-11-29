@@ -3,6 +3,13 @@
   "description": "Defaults: two half sweeps joined at mid-width",
   "params": {},
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Herringbone gear z20 m2 20deg RH"
+        ]
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {

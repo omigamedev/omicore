@@ -1,0 +1,34 @@
+{
+  "entry": "fastener",
+  "description": "Defaults: an M3 clearance hole through the plate's top, its mouth bevelled and its foot chamfered on the bed",
+  "params": {
+    "faces": [
+      {
+        "type": "face",
+        "body": "Plate",
+        "index": 0,
+        "point": [
+          20,
+          20,
+          16
+        ]
+      }
+    ]
+  },
+  "design": "plate.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "type": "clearance",
+        "holes": 1
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 86235.63
+      }
+    },
+    "tolerance": 0.001
+  }
+}

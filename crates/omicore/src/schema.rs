@@ -1,7 +1,7 @@
 //! The forms. Every entry's inputs are declared once: their names, titles, defaults, ranges and
 //! when they show. The entries read their inputs through [`Params`], which checks each value
 //! against its declaration, and the plugin's `plugin.json` is written from the same declarations
-//! (`cargo run -p <plugin> --example manifest`), so the form SolidCraft draws and the checks the
+//! (`cargo run -p <plugin> --example <plugin>-manifest`), so the form SolidCraft draws and the checks the
 //! plugin makes cannot drift apart.
 
 use crate::Failure;
@@ -12,11 +12,38 @@ use serde_json::{json, Map, Value};
 pub struct Opt {
     pub value: &'static str,
     pub title: &'static str,
+    /// An SVG in SolidCraft's icon subset, in the package (`x-solidcraft-icon`): drawn beside the
+    /// title when every option of the choice has one.
     pub icon: Option<&'static str>,
+    /// A picture of the option, a PNG or JPEG in the package (`x-solidcraft-image`): the list
+    /// shows it beside the title, and larger for the highlighted option.
+    pub image: Option<&'static str>,
+    /// The text shown when the pointer rests on the option (its `description`); empty for none.
+    pub tip: &'static str,
 }
 
 pub const fn opt(value: &'static str, title: &'static str) -> Opt {
-    Opt { value, title, icon: None }
+    Opt { value, title, icon: None, image: None, tip: "" }
+}
+
+impl Opt {
+    /// An icon beside the title: an SVG in the package, in SolidCraft's icon subset.
+    pub const fn icon(mut self, path: &'static str) -> Opt {
+        self.icon = Some(path);
+        self
+    }
+
+    /// A picture of the option: a PNG or JPEG in the package, at most 512 KiB and 1024 × 1024.
+    pub const fn image(mut self, path: &'static str) -> Opt {
+        self.image = Some(path);
+        self
+    }
+
+    /// The text shown when the pointer rests on the option.
+    pub const fn tip(mut self, tip: &'static str) -> Opt {
+        self.tip = tip;
+        self
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -26,18 +53,37 @@ pub enum Ty {
     Int { default: u32, min: u32, max: u32 },
     Choice { default: &'static str, options: Vec<Opt> },
     Flag { default: bool },
-    /// Geometry picked in the viewport: exactly one of the kinds in `accept`.
-    Pick { accept: &'static [&'static str] },
+    /// Geometry picked in the viewport, of the kinds in `accept`: one to `max` picks.
+    Pick { accept: &'static [&'static str], max: u32 },
 }
 
 /// When a field shows. A field that does not show is left out of the run, so it takes its default.
+///
+/// SolidCraft reads a controlling field that a script leaves out as missing, and a missing field
+/// matches neither `Is`, `OneOf` nor `On`; [`Params`] reads it as its default. They agree when the
+/// condition fails for the controller's default. A condition that holds for the default is
+/// written so that a missing field passes it too: [`When::NoneOf`] the other values for a choice
+/// ("the contact is the printed spring", the default, is `NoneOf("contact", &["spring",
+/// "leaf"])`, so a script that sets the spring's travel without naming the contact keeps it), and
+/// [`When::NotOff`] for a flag that defaults to on (a mate's bore shows `NotOff("mate")`).
+/// [`dropped_when_left_out`] finds the fields written otherwise.
 #[derive(Clone, Debug)]
 pub enum When {
     Is(&'static str, &'static str),
     OneOf(&'static str, &'static [&'static str]),
+    /// The field is none of these: SolidCraft's `{"not": {"field": …, "in": […]}}`, which a missing
+    /// field passes.
+    NoneOf(&'static str, &'static [&'static str]),
     NonZero(&'static str),
+    /// A flag that is on: `{"field": …, "eq": true}`, which a missing field fails. For a flag that
+    /// defaults to off.
     On(&'static str),
+    /// A flag that is not off: SolidCraft's `{"not": {"field": …, "eq": false}}`, which a missing
+    /// field passes. For a flag that defaults to on.
+    NotOff(&'static str),
     All(Vec<When>),
+    /// At least one of them: SolidCraft's `{"any": [...]}`.
+    Any(Vec<When>),
 }
 
 impl When {
@@ -45,9 +91,12 @@ impl When {
         match self {
             When::Is(field, value) => json!({"field": field, "eq": value}),
             When::OneOf(field, values) => json!({"field": field, "in": values}),
+            When::NoneOf(field, values) => json!({"not": {"field": field, "in": values}}),
             When::NonZero(field) => json!({"not": {"field": field, "eq": 0}}),
             When::On(field) => json!({"field": field, "eq": true}),
+            When::NotOff(field) => json!({"not": {"field": field, "eq": false}}),
             When::All(all) => json!({"all": all.iter().map(When::json).collect::<Vec<_>>()}),
+            When::Any(any) => json!({"any": any.iter().map(When::json).collect::<Vec<_>>()}),
         }
     }
 
@@ -57,9 +106,34 @@ impl When {
         match self {
             When::Is(field, value) => read(field).is_some_and(|v| v.as_str() == Some(value)),
             When::OneOf(field, among) => read(field).is_some_and(|v| v.as_str().is_some_and(|s| among.contains(&s))),
+            When::NoneOf(field, among) => !read(field).is_some_and(|v| v.as_str().is_some_and(|s| among.contains(&s))),
             When::NonZero(field) => read(field).is_some_and(|v| v.as_f64().is_some_and(|x| x != 0.0)),
             When::On(field) => read(field).is_some_and(|v| v.as_bool() == Some(true)),
+            When::NotOff(field) => !read(field).is_some_and(|v| v.as_bool() == Some(false)),
             When::All(all) => all.iter().all(|w| w.holds(entry, values, depth)),
+            When::Any(any) => any.iter().any(|w| w.holds(entry, values, depth)),
+        }
+    }
+
+    /// Whether the condition holds as SolidCraft reads it for a script that leaves out every field
+    /// it names: a missing field matches neither `eq` nor `in`, and `not` turns that over.
+    fn holds_left_out(&self) -> bool {
+        match self {
+            When::Is(..) | When::OneOf(..) | When::On(_) => false,
+            When::NoneOf(..) | When::NonZero(_) | When::NotOff(_) => true,
+            When::All(all) => all.iter().all(When::holds_left_out),
+            When::Any(any) => any.iter().any(When::holds_left_out),
+        }
+    }
+
+    /// `self` or `other`, or both.
+    pub fn or(self, other: When) -> When {
+        match self {
+            When::Any(mut any) => {
+                any.push(other);
+                When::Any(any)
+            }
+            first => When::Any(vec![first, other]),
         }
     }
 
@@ -81,18 +155,28 @@ pub struct Field {
     pub title: &'static str,
     pub ty: Ty,
     pub help: &'static str,
+    /// A page that explains the field further (`x-solidcraft-help`), an https URL.
+    pub link: Option<&'static str>,
     pub section: Option<&'static str>,
     pub when: Option<When>,
 }
 
 impl Field {
     fn new(key: &'static str, title: &'static str, ty: Ty) -> Field {
-        Field { key, title, ty, help: "", section: None, when: None }
+        Field { key, title, ty, help: "", link: None, section: None, when: None }
     }
 
     /// The text shown when the pointer rests on the field.
     pub fn help(mut self, help: &'static str) -> Field {
         self.help = help;
+        self
+    }
+
+    /// A page that explains more than the help: the form shows a "More about this field" link
+    /// under the field. SolidCraft takes an https URL whose host is a domain name.
+    pub fn link(mut self, url: &'static str) -> Field {
+        debug_assert!(url.starts_with("https://") && !url.contains(char::is_whitespace), "{}: {url} is not an https link", self.key);
+        self.link = Some(url);
         self
     }
 
@@ -169,8 +253,14 @@ impl Field {
                     .iter()
                     .map(|o| {
                         let mut v = json!({"const": o.value, "title": o.title});
+                        if !o.tip.is_empty() {
+                            v["description"] = json!(o.tip);
+                        }
                         if let Some(icon) = o.icon {
                             v["x-solidcraft-icon"] = json!(icon);
+                        }
+                        if let Some(image) = o.image {
+                            v["x-solidcraft-image"] = json!(image);
                         }
                         v
                     })
@@ -178,10 +268,22 @@ impl Field {
                 json!({"type": "string", "title": self.title, "default": default, "oneOf": one_of})
             }
             Ty::Flag { default } => json!({"type": "boolean", "title": self.title, "default": default}),
-            Ty::Pick { accept } => json!({"type": "array", "title": self.title, "minItems": 1, "maxItems": 1, "x-solidcraft-selection": {"version": 1, "accept": accept}}),
+            Ty::Pick { accept, max } => json!({"type": "array", "title": self.title, "minItems": 1, "maxItems": max, "x-solidcraft-selection": {"version": 1, "accept": accept}}),
         };
         if !self.help.is_empty() {
             out["description"] = json!(self.help);
+        }
+        if let Some(url) = self.link {
+            out["x-solidcraft-help"] = json!(url);
+        }
+        out
+    }
+
+    /// The field's JSON Schema as its form has it: what it is, and what places it.
+    pub fn schema(&self) -> Value {
+        let mut out = self.base();
+        if let Some(o) = out.as_object_mut() {
+            o.extend(self.placing());
         }
         out
     }
@@ -229,8 +331,25 @@ pub fn flag(key: &'static str, title: &'static str, default: bool) -> Field {
     Field::new(key, title, Ty::Flag { default })
 }
 
+/// One pick in the viewport, of the kinds in `accept`.
 pub fn pick(key: &'static str, title: &'static str, accept: &'static [&'static str]) -> Field {
-    Field::new(key, title, Ty::Pick { accept })
+    picks(key, title, accept, 1)
+}
+
+/// One to `max` picks in the viewport, of the kinds in `accept`: a click adds one, and clicking it
+/// again takes it out.
+pub fn picks(key: &'static str, title: &'static str, accept: &'static [&'static str], max: u32) -> Field {
+    Field::new(key, title, Ty::Pick { accept, max: max.max(1) })
+}
+
+/// The fields of `entry` whose values a script loses when it leaves out the fields that control
+/// them: each shows at its controllers' defaults, as [`Params`] reads them, so its value matters,
+/// but SolidCraft reads a controller left out as missing and hides the field (see [`When`]).
+/// Write such a field's condition as [`When::NoneOf`] the other values, or [`When::NotOff`] its
+/// flag. A plugin's tests check that none of its entries has one.
+pub fn dropped_when_left_out(entry: &Entry) -> Vec<&'static str> {
+    let defaults = json!({});
+    entry.fields.iter().filter(|f| f.when.as_ref().is_some_and(|w| !w.holds_left_out()) && f.shows(entry, &defaults, 0)).map(|f| f.key).collect()
 }
 
 /// The largest length a field takes, mm.
@@ -251,6 +370,10 @@ pub struct Entry {
     pub job: bool,
     /// Reads the design only (Edit gear, which opens another entry's form).
     pub read: bool,
+    /// Its form asks the plugin's dialog hook for its fields' defaults and hints as it opens and as
+    /// its values change (`dialog_hook`, capability `dialog@0.1`); scripts' omitted inputs take
+    /// the hook's defaults too.
+    pub hook: bool,
     pub fields: Vec<Field>,
 }
 
@@ -302,9 +425,10 @@ impl<'a> Params<'a> {
                         return refuse("must be true or false".into());
                     }
                 }
-                Ty::Pick { .. } => {
-                    if !v.is_array() {
-                        return refuse("must be a list of picks".into());
+                Ty::Pick { max, .. } => {
+                    let Some(picked) = v.as_array() else { return refuse("must be a list of picks".into()) };
+                    if picked.len() > *max as usize {
+                        return refuse(format!("takes at most {max} picks; {} were given", picked.len()));
                     }
                 }
             }
@@ -391,6 +515,7 @@ mod tests {
             icon: "icons/spur.svg",
             job: false,
             read: false,
+            hook: false,
             fields: vec![
                 int("teeth", "Teeth", 20, 6, 150),
                 num("module", "Module (mm)", 2.0, 0.1, 50.0),
@@ -400,6 +525,20 @@ mod tests {
                 flag("joints", "Joints", true).section("Options"),
             ],
         }
+    }
+
+    #[test]
+    fn a_pick_field_takes_one_to_its_most_picks() {
+        let face = json!({"type": "face", "body": "Plate", "index": 0, "point": [1.0, 2.0, 3.0]});
+        let e = Entry { fields: vec![picks("faces", "Faces", &["face"], 3)], ..sample() };
+        assert_eq!(e.fields[0].base()["maxItems"], json!(3));
+        assert_eq!(e.fields[0].base()["minItems"], json!(1));
+        assert!(Params::check(&e, &json!({"faces": [face.clone(), face.clone(), face.clone()]})).is_ok());
+        for bad in [json!({"faces": [face.clone(), face.clone(), face.clone(), face.clone()]}), json!({"faces": "Plate"})] {
+            assert!(matches!(Params::check(&e, &bad), Err(Failure::Input("faces", _))), "{bad}");
+        }
+        // One pick replaces the last.
+        assert_eq!(pick("gear", "Gear", &["body"]).base()["maxItems"], json!(1));
     }
 
     #[test]
@@ -433,6 +572,26 @@ mod tests {
     }
 
     #[test]
+    fn a_field_can_show_when_any_of_several_conditions_holds() {
+        let shown = When::Any(vec![When::Is("type", "nut"), When::All(vec![When::Is("type", "pilot"), When::Is("screw", "metric")])]);
+        assert_eq!(shown.json(), json!({"any": [{"field": "type", "eq": "nut"}, {"all": [{"field": "type", "eq": "pilot"}, {"field": "screw", "eq": "metric"}]}]}));
+        let types = [opt("nut", "Nut"), opt("pilot", "Pilot"), opt("slot", "Slot")];
+        let screws = [opt("pt30", "PT 3.0"), opt("metric", "Machine screw")];
+        let e = Entry {
+            fields: vec![choice("type", "Type", "nut", &types), choice("screw", "Screw", "pt30", &screws), num("size", "Size", 3.0, 2.0, 6.0).when(shown)],
+            ..sample()
+        };
+        for (values, given) in [
+            (json!({"type": "nut", "size": 4}), true),
+            (json!({"type": "pilot", "screw": "metric", "size": 4}), true),
+            (json!({"type": "pilot", "size": 4}), false),
+            (json!({"type": "slot", "size": 4}), false),
+        ] {
+            assert_eq!(Params::check(&e, &values).unwrap().given("size"), given, "{values}");
+        }
+    }
+
+    #[test]
     fn an_input_whose_field_does_not_show_is_not_read() {
         // The bore's shape shows only with a bore: without one it is the default whatever is
         // given, as the form would send it, and is not checked.
@@ -444,5 +603,97 @@ mod tests {
         assert!(Params::check(&e, &json!({"bore_shape": "star"})).is_ok());
         let shown = json!({"bore": 5, "bore_shape": "hex"});
         assert_eq!(Params::check(&e, &shown).unwrap().choice("bore_shape"), "hex");
+    }
+
+    #[test]
+    fn a_field_on_a_flag_that_defaults_to_on_is_written_as_not_off() {
+        // A mate built by default: its bore shows unless the mate is turned off. SolidCraft drops
+        // `{"field": "mate", "eq": true}`'s field when a script leaves `mate` out.
+        let fields = |bore: When| vec![flag("mate", "Build the mate too", true), num("mate_bore", "Mate's bore (mm)", 0.0, 0.0, FAR).when(bore)];
+        assert_eq!(dropped_when_left_out(&Entry { fields: fields(When::On("mate")), ..sample() }), ["mate_bore"]);
+        let right = Entry { fields: fields(When::NotOff("mate")), ..sample() };
+        assert!(dropped_when_left_out(&right).is_empty());
+        assert!(dropped_when_left_out(&sample()).is_empty(), "a bore's shape hangs off a size that defaults to 0");
+        assert_eq!(right.fields[1].schema()["x-solidcraft-visible-when"], json!({"not": {"field": "mate", "eq": false}}));
+        // The plugin reads it as SolidCraft keeps it: with the mate left out or on, not off.
+        let read = |values: Value| Params::check(&right, &values).unwrap().given("mate_bore");
+        assert!(read(json!({"mate_bore": 5})) && read(json!({"mate": true, "mate_bore": 5})));
+        assert!(!read(json!({"mate": false, "mate_bore": 5})));
+    }
+
+    #[test]
+    fn a_field_shown_for_its_controllers_default_is_written_as_none_of_the_others() {
+        let mut e = sample();
+        e.fields.push(choice("kind", "Kind", "plain", &[opt("plain", "Plain"), opt("spring", "Spring"), opt("leaf", "Leaf")]));
+        e.fields.push(num("travel", "Travel (mm)", 1.5, 0.0, 2.0).when(When::NoneOf("kind", &["spring", "leaf"])));
+        let f = e.field("travel").unwrap();
+        assert_eq!(f.schema()["x-solidcraft-visible-when"], json!({"not": {"field": "kind", "in": ["spring", "leaf"]}}));
+        // The default kind, given or left out, shows it; another kind hides it.
+        assert_eq!(Params::check(&e, &json!({"travel": 1.0})).unwrap().num("travel"), 1.0);
+        assert_eq!(Params::check(&e, &json!({"kind": "plain", "travel": 1.0})).unwrap().num("travel"), 1.0);
+        assert_eq!(Params::check(&e, &json!({"kind": "leaf", "travel": 1.0})).unwrap().num("travel"), 1.5);
+    }
+
+    #[test]
+    fn fields_a_script_loses_by_leaving_their_controller_out_are_found() {
+        let kinds = [opt("plain", "Plain"), opt("spring", "Spring")];
+        let e = Entry {
+            fields: vec![
+                choice("kind", "Kind", "plain", &kinds),
+                flag("mate", "Mate", true),
+                // Shown at the defaults, but hidden by SolidCraft when `kind` or `mate` is left out.
+                num("a", "A", 1.0, 0.0, 2.0).when(When::Is("kind", "plain")),
+                num("b", "B", 1.0, 0.0, 2.0).when(When::On("mate")),
+                // Shown alike both ways.
+                num("c", "C", 1.0, 0.0, 2.0).when(When::NoneOf("kind", &["spring"])),
+                // Hidden at the defaults: what SolidCraft does with it does not matter.
+                num("d", "D", 1.0, 0.0, 2.0).when(When::Is("kind", "spring")),
+                num("e", "E", 1.0, 0.0, 2.0).when(When::NonZero("bore")),
+                num("bore", "Bore", 0.0, 0.0, 9.0),
+            ],
+            ..sample()
+        };
+        assert_eq!(dropped_when_left_out(&e), ["a", "b"]);
+    }
+
+    #[test]
+    fn a_field_shows_when_any_of_its_conditions_holds() {
+        let mut e = sample();
+        e.fields.push(num("depth", "Depth (mm)", 1.0, 0.0, 9.0).when(When::NonZero("bore").or(When::Is("bore_shape", "hex"))));
+        let f = e.field("depth").unwrap();
+        assert_eq!(f.schema()["x-solidcraft-visible-when"], json!({"any": [{"not": {"field": "bore", "eq": 0}}, {"field": "bore_shape", "eq": "hex"}]}));
+        // Shown with a bore; hidden without one, since the bore's shape then is its default.
+        assert_eq!(Params::check(&e, &json!({"bore": 5, "depth": 3})).unwrap().num("depth"), 3.0);
+        assert_eq!(Params::check(&e, &json!({"depth": 3})).unwrap().num("depth"), 1.0);
+        assert!(Params::check(&e, &json!({"bore": 5, "depth": 30})).is_err());
+    }
+
+    #[test]
+    fn fields_explain_themselves_with_help_links_and_options_with_tips_and_pictures() {
+        const SHAPES: [Opt; 3] = [
+            opt("round", "Round").tip("A plain hole").image("pictures/bore-round.png"),
+            opt("hex", "Hexagon").icon("icons/hex.svg").image("pictures/bore-hex.png"),
+            opt("square", "Square"),
+        ];
+        let f = choice("bore_shape", "Bore shape", "round", &SHAPES).help("The shaft's section").link("https://example.com/forms#bores");
+        assert_eq!(
+            f.base(),
+            json!({"type": "string", "title": "Bore shape", "default": "round",
+                   "description": "The shaft's section", "x-solidcraft-help": "https://example.com/forms#bores",
+                   "oneOf": [
+                       {"const": "round", "title": "Round", "description": "A plain hole", "x-solidcraft-image": "pictures/bore-round.png"},
+                       {"const": "hex", "title": "Hexagon", "x-solidcraft-icon": "icons/hex.svg", "x-solidcraft-image": "pictures/bore-hex.png"},
+                       {"const": "square", "title": "Square"},
+                   ]})
+        );
+        // A number has its help and its link the same way; neither is written when not given.
+        let n = num("bore", "Bore (mm)", 0.0, 0.0, FAR).help("The shaft's diameter").link("https://example.com/forms#bores");
+        assert_eq!((n.base()["description"].clone(), n.base()["x-solidcraft-help"].clone()), (json!("The shaft's diameter"), json!("https://example.com/forms#bores")));
+        let plain = int("teeth", "Teeth", 20, 6, 150).base();
+        assert!(plain.get("description").is_none() && plain.get("x-solidcraft-help").is_none(), "{plain}");
+        // What explains a field changes how it is drawn, not what it accepts.
+        let e = Entry { fields: vec![f, n], ..sample() };
+        assert_eq!(Params::check(&e, &json!({"bore": 5, "bore_shape": "hex"})).unwrap().choice("bore_shape"), "hex");
+        assert!(Params::check(&e, &json!({"bore": 5, "bore_shape": "star"})).is_err());
     }
 }

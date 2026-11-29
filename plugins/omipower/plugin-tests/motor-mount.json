@@ -1,0 +1,56 @@
+{
+  "entry": "motor-mount",
+  "description": "Defaults: an RS-540's face plate, its screw holes and boss relief slotted 4 mm, the motor shown",
+  "params": {},
+  "expect": {
+    "reply": {
+      "result": {
+        "motor": "540 can (RS-540)",
+        "print_faces": [
+          "Motor plate 540"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 61779.03
+      },
+      "bodies": [
+        {
+          "name": "Motor plate 540",
+          "volume_mm3": 10749.25,
+          "bbox": {
+            "min": [
+              -27.5,
+              -29.5,
+              0.0
+            ],
+            "max": [
+              31.5,
+              29.5,
+              4.0
+            ]
+          }
+        },
+        {
+          "name": "540 motor (reference)",
+          "volume_mm3": 51029.78,
+          "bbox": {
+            "min": [
+              -17.9,
+              -17.9,
+              -50.0
+            ],
+            "max": [
+              17.9,
+              17.9,
+              17.5
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

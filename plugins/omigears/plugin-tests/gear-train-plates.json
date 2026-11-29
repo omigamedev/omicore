@@ -1,0 +1,16 @@
+{
+  "entry": "gear-train",
+  "description": "The plates' thickness given without Build the two plates, which is on unless turned off: kept",
+  "params": {
+    "plate": 6
+  },
+  "expect": {
+    "model": {
+      "body_count": 5,
+      "total": {
+        "volume_mm3": 220479.1
+      }
+    },
+    "tolerance": 0.001
+  }
+}

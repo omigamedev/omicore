@@ -1,0 +1,569 @@
+//! The commands each entry sends, checked against omicore's fake host, which keeps a small model
+//! of a SolidCraft design (its parameters, components, timeline, and box-shaped bodies whose faces
+//! it can answer for) and answers from it where the plugin reads the answer.
+
+use super::*;
+use omicore::fake::Plugin;
+use omicore::schema;
+use serde_json::{json, Value};
+
+/// OmiPrint, as the fake host sees it.
+pub(crate) struct Print;
+
+impl Plugin for Print {
+    const COMMANDS: &'static [&'static str] = &COMMANDS;
+}
+
+/// The fake host, holding OmiPrint to the commands its manifest lists.
+type Fake = omicore::fake::Fake<Print>;
+
+fn run(h: &mut Fake, entry: &str, params: Value) -> Result<Value, Failure> {
+    entries::execute(h, entry, &params)
+}
+
+/// A design holding a plate 90 × 60 × 16 from the origin, its body `Plate`.
+fn plate() -> Fake {
+    let mut h = Fake::default();
+    h.add_block("Plate", 0, [0.0, 0.0, 0.0], [90.0, 60.0, 16.0]);
+    h
+}
+
+fn face(body: &str, p: [f64; 3]) -> Value {
+    json!({"type": "face", "body": body, "index": 0, "point": p})
+}
+
+/// The commands that change the design.
+fn edits(h: &Fake) -> Vec<&str> {
+    h.names().into_iter().filter(|c| !matches!(*c, "parameters.list" | "document.inspect" | "component.list" | "inspect.measure" | "inspect.classify_points" | "body.print_faces" | "model.faces")).collect()
+}
+
+#[test]
+fn the_manifest_is_written_from_the_entries() {
+    let text = plugin_json();
+    let m: Value = serde_json::from_str(&text).unwrap();
+    let names: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["printer", "fastener"]);
+    assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
+    assert!(names.len() <= 32);
+    assert_eq!((&m["id"], &m["version"], &m["min_host_version"], &m["updates"]["github"]), (&json!("omiprint"), &json!("0.51.0"), &json!("0.51.0"), &json!("omigamedev/omiprint")));
+    // The printer's form asks the hook for the design's values.
+    assert_eq!(m["runtime"]["entries"][0]["dialog_hook"], json!(true));
+    assert!(m["runtime"]["entries"][1].get("dialog_hook").is_none());
+    let caps = m["capabilities"].as_array().unwrap();
+    assert!(caps.contains(&json!("dialog@0.1")) && caps.contains(&json!("forms@0.1")));
+    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Print", "icon": "icons/print.svg", "entries": ["printer", "fastener"]}]));
+    assert_eq!(m["runtime"]["commands"], json!(COMMANDS));
+    let mut sorted = COMMANDS.to_vec();
+    sorted.sort_unstable();
+    assert_eq!(sorted, COMMANDS, "sorted");
+    // Every field, its shared definition inlined as SolidCraft inlines it, is the field as its entry
+    // declares it.
+    for (entry, written) in entries::all().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
+        for field in &entry.fields {
+            let property = &written["input_schema"]["properties"][field.key];
+            let mut full = match property.get("$ref").and_then(Value::as_str) {
+                Some(r) => m["$defs"][r.strip_prefix("#/$defs/").unwrap()].clone(),
+                None => json!({}),
+            };
+            for (k, v) in property.as_object().unwrap().iter().filter(|(k, _)| *k != "$ref") {
+                full[k] = v.clone();
+            }
+            assert_eq!(full, field.schema(), "{}.{}", entry.name, field.key);
+        }
+    }
+    // The picked faces are required, up to eight.
+    let faces = &m["runtime"]["entries"][1]["input_schema"];
+    assert_eq!(faces["required"], json!(["faces"]));
+    assert_eq!(faces["properties"]["faces"]["maxItems"], json!(8));
+}
+
+#[test]
+fn every_field_explains_itself_and_every_picture_is_in_the_package() {
+    let mut named = std::collections::BTreeSet::new();
+    for entry in entries::all() {
+        assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(entry.icon).is_file(), "{} (tools/make_icons.py draws it)", entry.icon);
+        for field in &entry.fields {
+            assert!(!field.help.is_empty(), "{}.{} has no help", entry.name, field.key);
+            if let Some(url) = field.link {
+                assert!(url.starts_with("https://github.com/omigamedev/omiprint#") && url.len() > 39, "{}.{}: {url}", entry.name, field.key);
+            }
+            if let schema::Ty::Choice { options, .. } = &field.ty {
+                let pictured = options.iter().filter(|o| o.image.is_some()).count();
+                assert!(pictured == 0 || pictured == options.len(), "{}.{}: {pictured} of {} options have a picture", entry.name, field.key, options.len());
+                named.extend(options.iter().filter_map(|o| o.image));
+            }
+        }
+    }
+    // The choices of shapes are shown: the hole's type, the heads, the nuts and how they go in.
+    for key in ["type", "head", "csk", "nut", "entry", "pattern", "bridges"] {
+        let field = entries::fastener::entry().fields.into_iter().find(|f| f.key == key).unwrap();
+        let schema::Ty::Choice { options, .. } = &field.ty else { panic!("{key}") };
+        assert!(options.iter().all(|o| o.image.is_some() && !o.tip.is_empty()), "{key}");
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pictures");
+    for path in &named {
+        let name = path.strip_prefix("pictures/").unwrap_or_else(|| panic!("{path} is not under pictures/"));
+        assert!(name.ends_with(".png") && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)), "{path}");
+        let bytes = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{path}: {e} (tools/make_pictures.py draws it)"));
+        assert!(bytes.len() <= 512 * 1024, "{path} is {} bytes", bytes.len());
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "{path} is not a PNG");
+        let side = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+        assert_eq!((side(16), side(20)), (512, 384), "{path}");
+    }
+    for file in std::fs::read_dir(&dir).unwrap() {
+        let name = file.unwrap().file_name().into_string().unwrap();
+        assert!(named.contains(format!("pictures/{name}").as_str()), "pictures/{name} is shown by no option");
+    }
+}
+
+#[test]
+fn every_help_link_opens_a_section_of_the_readme() {
+    // GitHub's anchors: a heading in lower case, without its punctuation, spaces made hyphens.
+    let readme = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("publish/README.md")).unwrap();
+    let anchors: Vec<String> = readme
+        .lines()
+        .filter_map(|l| l.strip_prefix('#'))
+        .map(|h| h.trim_start_matches('#').trim().to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-' || *c == '_').collect::<String>().replace(' ', "-"))
+        .collect();
+    for entry in entries::all() {
+        for field in &entry.fields {
+            if let Some(url) = field.link {
+                let anchor = url.rsplit_once('#').unwrap().1;
+                assert!(anchors.iter().any(|a| a == anchor), "{}.{}: no section #{anchor} in publish/README.md", entry.name, field.key);
+            }
+        }
+    }
+}
+
+// ---- printer --------------------------------------------------------------------------------
+
+/// The design's parameter `name`'s value.
+fn value(h: &Fake, name: &str) -> f64 {
+    h.param_value(name).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+#[test]
+fn a_new_design_gets_the_p2s_profile_with_its_rules() {
+    let mut h = Fake::default();
+    let out = run(&mut h, "printer", json!({})).unwrap();
+    assert_eq!(h.params.len(), 19, "omi_scale and the 18 print_ parameters");
+    assert_eq!((value(&h, "print_nozzle"), value(&h, "print_layer"), value(&h, "print_hole_comp")), (0.4, 0.2, 0.2));
+    // The derived values are rules, so they follow the nozzle and the layer.
+    assert_eq!(h.param("print_line"), Some("1.05 * print_nozzle"));
+    assert_eq!(h.param("print_gap_z"), Some("2 * print_layer"));
+    assert!(h.param("print_overhang").unwrap().starts_with("max(35 deg"));
+    assert_eq!(h.param("print_material"), Some("PETG"));
+    assert_eq!(out["profile"]["overhang_deg"], json!(46.4));
+    assert_eq!(out["usable_bed_mm"], json!([250.0, 250.0, 253.0]));
+    assert_eq!(out["parameters"]["added"].as_array().unwrap().len(), 19);
+    // All added, none changed: one add each.
+    assert_eq!(h.args("parameters.add").len(), 19);
+    assert!(h.args("parameters.change").is_empty());
+}
+
+#[test]
+fn an_input_left_out_keeps_the_designs_value_and_a_rule_keeps_following() {
+    let mut h = Fake::default();
+    run(&mut h, "printer", json!({})).unwrap();
+    h.set_param("print_nozzle", "0.6 mm", "mm");
+    h.set_param("print_bridge", "8 mm", "mm");
+    h.forget_calls();
+    let out = run(&mut h, "printer", json!({"hole_comp": 0.15, "layer": 0.3})).unwrap();
+    assert_eq!((value(&h, "print_nozzle"), value(&h, "print_bridge"), value(&h, "print_hole_comp"), value(&h, "print_layer")), (0.6, 8.0, 0.15, 0.3));
+    // The line still follows the nozzle, the gap above the layer.
+    assert_eq!(h.param("print_line"), Some("1.05 * print_nozzle"));
+    assert!((value(&h, "print_line") - 0.63).abs() < 1e-9 && (value(&h, "print_gap_z") - 0.6).abs() < 1e-9);
+    assert_eq!(out["profile"]["nozzle_mm"], json!(0.6));
+    // One change for all the parameters the design holds.
+    assert_eq!(h.args("parameters.change").len(), 1);
+    // A value set apart from its rule stays set: a 0.5 mm line on the 0.6 nozzle.
+    run(&mut h, "printer", json!({"line": 0.5})).unwrap();
+    assert_eq!(h.param("print_line"), Some("0.5 mm"));
+    run(&mut h, "printer", json!({"nozzle": 0.5})).unwrap();
+    assert_eq!(h.param("print_line"), Some("0.5 mm"), "not following the nozzle any more");
+    // 0 gives the rule back.
+    run(&mut h, "printer", json!({"line": 0})).unwrap();
+    assert_eq!(h.param("print_line"), Some("1.05 * print_nozzle"));
+}
+
+#[test]
+fn a_bad_parameter_is_repaired() {
+    let mut h = Fake::default();
+    h.set_param("print_layer", "5 mm", "mm");
+    h.set_param("print_material", "", "text");
+    let out = run(&mut h, "printer", json!({})).unwrap();
+    assert_eq!(value(&h, "print_layer"), 0.2);
+    assert_eq!(h.param("print_material"), Some("PETG"));
+    let repaired: Vec<&str> = out["repaired"].as_array().unwrap().iter().map(|r| r["parameter"].as_str().unwrap()).collect();
+    assert_eq!(repaired, ["print_layer", "print_material"]);
+}
+
+#[test]
+fn a_profile_that_does_not_hold_together_is_refused_before_it_is_written() {
+    for (params, field) in [
+        (json!({"layer": 0.4}), "layer"),
+        (json!({"nozzle": 0.6, "line": 0.3}), "line"),
+        (json!({"overhang": 10}), "overhang"),
+        (json!({"margin": 40, "bed_x": 60}), "margin"),
+        (json!({"fit_snug": -0.1}), "fit_snug"),
+        (json!({"fit_loose": 0.3}), "fit_loose"),
+        (json!({"gap_z": 0.01}), "gap_z"),
+        (json!({"nozzle": 5}), "nozzle"),
+    ] {
+        let mut h = Fake::default();
+        match run(&mut h, "printer", params.clone()) {
+            Err(Failure::Input(f, _)) => assert_eq!(f, field, "{params}"),
+            other => panic!("{params}: {other:?}"),
+        }
+        assert!(edits(&h).is_empty(), "{params}: {:?}", h.names());
+    }
+}
+
+#[test]
+fn the_form_opens_with_the_designs_profile() {
+    let mut h = Fake::default();
+    // A new design: the P2S, the derived values at 0.
+    let p = entries::update_fields(&mut h, "printer", &json!({})).unwrap();
+    assert_eq!((p["nozzle"]["default"].clone(), p["line"]["default"].clone(), p["overhang"]["default"].clone(), p["material"]["default"].clone()), (json!(0.4), json!(0.0), json!(0.0), json!("PETG")));
+    assert!(p["overhang"]["hint"].as_str().unwrap().contains("46.4°"));
+    // A design with its own profile: its values, and a line set apart shown as set.
+    run(&mut h, "printer", json!({"nozzle": 0.6, "line": 0.7, "material": "ASA", "scale": 24})).unwrap();
+    h.set_param("print_bridge", "oops", "mm");
+    let p = entries::update_fields(&mut h, "printer", &json!({"nozzle": 0.6})).unwrap();
+    assert_eq!((p["nozzle"]["default"].clone(), p["line"]["default"].clone(), p["material"]["default"].clone(), p["scale"]["default"].clone()), (json!(0.6), json!(0.7), json!("ASA"), json!(24.0)));
+    assert_eq!(p["gap_z"]["default"], json!(0.0), "still two layers");
+    // The hint follows the form's nozzle; the unusable parameter is named on its field.
+    assert!(p["line"]["hint"].as_str().unwrap().contains("0.63 mm"));
+    assert!(p["bridge"]["hint"].as_str().unwrap().contains("print_bridge"));
+    assert_eq!(p["bridge"]["default"], json!(5.0));
+    // A material the list lacks shows PETG and says so.
+    h.set_param("print_material", "PEEK", "text");
+    let p = entries::update_fields(&mut h, "printer", &json!({})).unwrap();
+    assert_eq!(p["material"]["default"], json!("PETG"));
+    assert!(p["material"]["hint"].as_str().unwrap().contains("PEEK"));
+    // The hook reads only: its one command is parameters.list. Other entries have no hook.
+    assert!(h.names().iter().rev().take(1).all(|c| *c == "parameters.list"));
+    assert_eq!(entries::update_fields(&mut h, "fastener", &json!({})).unwrap(), json!({}));
+}
+
+#[test]
+fn the_test_pieces_are_components_laid_out_on_the_bed() {
+    let mut h = Fake::default();
+    let out = run(&mut h, "printer", json!({"mode": "pieces"})).unwrap();
+    let names: Vec<&str> = out["components"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
+    assert_eq!(names, ["Hole ladder 2-10 mm +0.2", "Press-fit ladder 5 mm -0.15 to +0.15", "Overhang fan 35-75 deg", "Bridge ladder 5-20 mm", "Gap card 0.15-0.5 mm"]);
+    // Each is placed on the bed, and every body is marked to print on its bottom: the four pieces,
+    // the gap card and its seven coins.
+    assert_eq!(h.args("occurrence.move").len(), 5);
+    assert_eq!(h.args("body.print_face").len(), 12);
+    assert!(h.args("body.print_face").iter().all(|a| a["point"][2] == json!(0.0)));
+    // The hole ladder's holes are drawn with the profile's compensation; the press-fit ladder's in
+    // 0.05 steps round the pin.
+    assert_eq!(out["pieces"][0]["holes"][2], json!({"nominal_mm": 3.0, "drawn_mm": 3.2}));
+    let drawn: Vec<f64> = out["pieces"][1]["holes"].as_array().unwrap().iter().map(|h| h["drawn_mm"].as_f64().unwrap()).collect();
+    assert_eq!(drawn, [5.05, 5.1, 5.15, 5.2, 5.25, 5.3, 5.35]);
+    // The coins are revolved bodies of their own, the card cut round them.
+    let revolves = h.args("solid.revolve");
+    assert_eq!(revolves.iter().filter(|r| r["operation"] == "new").count(), 7);
+    assert_eq!(revolves.iter().filter(|r| r["operation"] == "cut").count(), 7);
+    assert!(out.get("warnings").is_none());
+    // The profile's compensation is in the ladder's name.
+    let mut h = Fake::default();
+    h.set_param("print_hole_comp", "0.1 mm", "mm");
+    let out = run(&mut h, "printer", json!({"mode": "pieces", "press": false, "fan": false, "bridge_ladder": false, "gap_card": false})).unwrap();
+    assert_eq!(out["components"], json!(["Hole ladder 2-10 mm +0.1"]));
+    // On a small bed they don't fit, and the reply says so.
+    let mut h = Fake::default();
+    run(&mut h, "printer", json!({"bed_x": 100, "bed_y": 100})).unwrap();
+    let out = run(&mut h, "printer", json!({"mode": "pieces"})).unwrap();
+    assert!(out["warnings"][0].as_str().unwrap().contains("two goes"));
+}
+
+#[test]
+fn no_test_piece_is_refused_before_anything() {
+    let mut h = Fake::default();
+    let none = json!({"mode": "pieces", "ladder": false, "press": false, "fan": false, "bridge_ladder": false, "gap_card": false});
+    assert!(matches!(run(&mut h, "printer", none), Err(Failure::Input("ladder", _))));
+    assert!(h.names().is_empty());
+}
+
+// ---- fastener -------------------------------------------------------------------------------
+
+fn holes(h: &Fake) -> Vec<&Value> {
+    h.args("solid.hole")
+}
+
+#[test]
+fn a_clearance_hole_from_the_top_is_solidcrafts_hole_with_a_bevel() {
+    let mut h = plate();
+    let out = run(&mut h, "fastener", json!({"faces": [face("Plate", [10.0, 10.0, 16.0])]})).unwrap();
+    assert_eq!(holes(&h), [&json!({"position": [10.0, 10.0, 16.0], "diameter": 3.6, "targets": ["Plate"], "name": "M3 clearance hole", "type": "countersink", "cs_diameter": 4.4, "cs_angle": 90.0})]);
+    // Through to the bed: the chamfer where it comes out, turned about the hole's axis.
+    let revolve = h.args("solid.revolve")[0];
+    assert_eq!((revolve["axis"].clone(), revolve["name"].clone()), (json!({"origin": [10.0, 10.0, 16.0], "dir": [0.0, 0.0, -1.0]}), json!("M3 clearance hole exit chamfer")));
+    assert_eq!(out["picks"][0]["facing"], json!("up"));
+    assert_eq!(out["picks"][0]["thickness_mm"], json!(16.0));
+    assert_eq!(out["hole"], json!({"diameter_mm": 3.6, "depth_mm": "through"}));
+    assert_eq!(out["holes"], json!(1));
+    // The sketches are hidden; the design's own, they name no component.
+    assert_eq!(h.args("browser.visibility").len(), 1);
+    assert!(h.sketches().iter().all(|s| s.get("component").is_none()));
+}
+
+#[test]
+fn a_counterbore_on_the_bed_lands_on_the_layer_grid_with_bridge_layers() {
+    let mut h = plate();
+    let out = run(&mut h, "fastener", json!({"type": "counterbore", "faces": [face("Plate", [25.0, 10.0, 0.0])]})).unwrap();
+    let hole = holes(&h)[0];
+    assert_eq!((hole["type"].clone(), hole["cb_diameter"].clone(), hole["cb_depth"].clone(), hole["bridge"].clone()), (json!("counterbore"), json!(6.7), json!(3.6), json!(0.2)));
+    assert_eq!(out["picks"][0]["facing"], json!("down"));
+    // Its mouth on the bed takes the larger of the bevel and the bed chamfer, turned.
+    assert_eq!(h.args("solid.revolve").len(), 1);
+    // A pan head's counterbore, and a sacrificial layer instead of bridges.
+    let mut h = plate();
+    run(&mut h, "fastener", json!({"type": "counterbore", "head": "pan", "bridges": "sacrificial", "faces": [face("Plate", [25.0, 10.0, 0.0])]})).unwrap();
+    assert_eq!(holes(&h)[0], &json!({"position": [25.0, 10.0, 0.0], "diameter": 7.2, "depth": 3.2, "targets": ["Plate"], "name": "M3 counterbore"}));
+}
+
+#[test]
+fn a_nut_trap_on_the_bed_hangs_its_hole_on_four_layers() {
+    let mut h = plate();
+    let out = run(&mut h, "fastener", json!({"type": "nut", "faces": [face("Plate", [10.0, 30.0, 0.0])]})).unwrap();
+    let extrudes = h.args("solid.extrude");
+    let names: Vec<&str> = extrudes.iter().map(|e| e["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["M3 nut trap", "M3 nut trap bridge 1", "M3 nut trap bridge 2", "M3 nut trap bridge 3", "M3 nut trap bridge 4", "M3 nut trap bed relief"]);
+    assert!(extrudes.iter().all(|e| e["direction"] == "negative" && e["operation"] == "cut" && e["targets"] == json!(["Plate"])));
+    // The layers stack from the pocket's top, on the 0.2 mm grid.
+    let distances: Vec<f64> = extrudes[1..5].iter().map(|e| e["distance"].as_f64().unwrap()).collect();
+    assert_eq!(distances, [0.2, 0.2, 0.2, 0.2]);
+    let planes: Vec<f64> = h.sketches()[1..5].iter().map(|s| s["plane"]["plane"]["origin"][2].as_f64().unwrap()).collect();
+    assert_eq!(planes, [2.8, 3.0, 3.2, 3.4]);
+    assert_eq!(out["hole"]["pocket_mm"]["across_flats"], json!(5.9));
+    assert_eq!(out["hardware"], json!(["1 × M3 nut (ISO 4032)", "1 × M3 screw"]));
+}
+
+#[test]
+fn a_hole_in_a_wall_is_a_teardrop_cut_through() {
+    let mut h = plate();
+    let out = run(&mut h, "fastener", json!({"size": "M5", "faces": [face("Plate", [10.0, 0.0, 8.0])]})).unwrap();
+    assert!(holes(&h).is_empty(), "no round hole lying down");
+    let extrude = h.args("solid.extrude")[0];
+    assert_eq!(extrude["through_all"], json!(true));
+    // The sketch lies on the wall, its y up, so the teardrop's tip points up.
+    let sketch = h.sketches()[0];
+    assert_eq!(sketch["plane"]["plane"], json!({"origin": [10.0, 0.0, 8.0], "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, 0.0, 1.0]}));
+    let top = sketch["sketch"]["points"].as_array().unwrap().iter().map(|p| p["pos"][1].as_f64().unwrap()).fold(f64::MIN, f64::max);
+    assert!((top - (2.85 + 0.1)).abs() < 1e-6, "a truncated teardrop, raised half a layer: {top}");
+    assert_eq!(out["picks"][0]["facing"], json!("side"));
+}
+
+#[test]
+fn inserts_pilots_threads_and_slots_take_their_sizes_from_the_tables() {
+    let cases = [
+        (json!({"type": "insert"}), json!({"position": [40.0, 30.0, 16.0], "diameter": 4.2, "depth": 6.7, "targets": ["Plate"], "name": "M3 insert pocket"})),
+        (json!({"type": "pilot"}), json!({"position": [40.0, 30.0, 16.0], "diameter": 2.45, "depth": 7.5, "targets": ["Plate"], "name": "PT 3.0 pilot", "type": "counterbore", "cb_diameter": 3.35, "cb_depth": 1.0})),
+        (json!({"type": "tapped", "thread": "M8"}), json!({"position": [40.0, 30.0, 16.0], "diameter": 7.0, "targets": ["Plate"], "name": "M8 thread", "type": "countersink", "cs_diameter": 9.25, "cs_angle": 90.0, "thread": "M8", "modeled": true})),
+    ];
+    for (params, want) in cases {
+        let mut h = plate();
+        let mut params = params;
+        params["faces"] = json!([face("Plate", [40.0, 30.0, 16.0])]);
+        run(&mut h, "fastener", params.clone()).unwrap();
+        assert_eq!(holes(&h)[0], &want, "{params}");
+    }
+    // An insert from the bed: a 90° cone at its end and the bed chamfer.
+    let mut h = plate();
+    let out = run(&mut h, "fastener", json!({"type": "insert", "insert": "m4x8.1", "faces": [face("Plate", [40.0, 30.0, 0.0])]})).unwrap();
+    assert_eq!((holes(&h)[0]["type"].clone(), holes(&h)[0]["tip_angle"].clone(), holes(&h)[0]["diameter"].clone()), (json!("drilled"), json!(90.0), json!(5.9)));
+    assert_eq!(out["insert_iron"], json!("245 °C for PETG"));
+    assert_eq!(out["hardware"], json!(["1 × heat-set insert M4 × 8.1 (CNC Kitchen, Ruthex)", "1 × M4 screw"]));
+    // A slot along X on the top: a stadium, through.
+    let mut h = plate();
+    run(&mut h, "fastener", json!({"type": "slot", "length": 8, "faces": [face("Plate", [40.0, 30.0, 16.0])]})).unwrap();
+    let sketch = h.sketches()[0];
+    let xs: Vec<f64> = sketch["sketch"]["points"].as_array().unwrap().iter().map(|p| p["pos"][0].as_f64().unwrap()).collect();
+    assert!(xs.iter().any(|x| (x - 4.0).abs() < 1e-9) && xs.iter().any(|x| (x + 4.0).abs() < 1e-9));
+    assert_eq!(h.args("solid.extrude")[0]["through_all"], json!(true));
+}
+
+#[test]
+fn a_nut_slid_in_from_the_side_runs_to_the_nearest_side() {
+    let mut h = plate();
+    let out = run(&mut h, "fastener", json!({"type": "nut", "entry": "slot", "nut_depth": 3, "faces": [face("Plate", [25.0, 50.0, 16.0])]})).unwrap();
+    // The nearest side is +Y, 10 mm away: the slot runs a millimetre past it, a mm a step.
+    assert_eq!(out["hole"]["slot_mm"], json!({"width": 6.0, "height": 2.8, "from": 3.0, "length": 12.0}));
+    let slot = h.sketches()[0];
+    assert_eq!(slot["plane"]["plane"]["origin"], json!([25.0, 50.0, 13.0]));
+    let ys: Vec<f64> = slot["sketch"]["points"].as_array().unwrap().iter().map(|p| p["pos"][1].as_f64().unwrap()).collect();
+    assert!(ys.iter().any(|y| (y - 12.0).abs() < 1e-9), "{ys:?}");
+    // The bridge layers over the slot lie between it and the face.
+    let layers: Vec<f64> = h.sketches()[1..5].iter().map(|s| s["plane"]["plane"]["origin"][2].as_f64().unwrap()).collect();
+    assert_eq!(layers, [13.2, 13.4, 13.6, 13.8]);
+    assert_eq!(out["warnings"].as_array().unwrap().len(), 1, "a 6 mm ceiling is over the 5 mm bridge");
+    // Asked to run -X, it does.
+    let mut h = plate();
+    let out = run(&mut h, "fastener", json!({"type": "nut", "entry": "slot", "slot_to": "-x", "faces": [face("Plate", [25.0, 30.0, 16.0])]})).unwrap();
+    assert_eq!(out["hole"]["slot_mm"]["length"], json!(27.0));
+    // Along the screw, it can't.
+    let mut h = plate();
+    assert!(matches!(run(&mut h, "fastener", json!({"type": "nut", "entry": "slot", "slot_to": "+z", "faces": [face("Plate", [25.0, 30.0, 16.0])]})), Err(Failure::Input("slot_to", _))));
+}
+
+#[test]
+fn patterns_are_solidcrafts_own_and_start_at_their_first_hole() {
+    let mut h = plate();
+    let out = run(&mut h, "fastener", json!({"pattern": "grid", "columns": 3, "rows": 2, "pitch_x": 10, "pitch_y": 8, "faces": [face("Plate", [45.0, 30.0, 16.0])]})).unwrap();
+    assert_eq!(holes(&h)[0]["position"], json!([35.0, 26.0, 16.0]), "the grid's corner");
+    let pattern = h.args("solid.pattern.rectangular")[0];
+    assert_eq!(
+        pattern,
+        &json!({"features": ["M3 clearance hole", "M3 clearance hole exit chamfer"], "name": "M3 clearance hole pattern", "dir1": [1.0, 0.0, 0.0], "count1": 3, "spacing1": 10.0, "dir2": [0.0, 1.0, 0.0], "count2": 2, "spacing2": 8.0})
+    );
+    assert_eq!(out["holes"], json!(6));
+    assert_eq!(out["hardware"], json!(["6 × M3 screw, with a nut, an insert or a thread on the other side"]));
+    // Every hole was checked to land on the picked face.
+    assert_eq!(h.args("inspect.classify_points").last().unwrap()["points"].as_array().unwrap().len(), 6);
+    // A circle: the first hole at its angle, the pattern about the pick, square to the face.
+    let mut h = plate();
+    run(&mut h, "fastener", json!({"pattern": "circle", "count": 4, "radius": 10, "start": 90, "faces": [face("Plate", [45.0, 30.0, 16.0])]})).unwrap();
+    assert_eq!(holes(&h)[0]["position"], json!([45.0, 40.0, 16.0]));
+    let circle = h.args("solid.pattern.circular")[0];
+    assert_eq!((circle["axis"].clone(), circle["count"].clone()), (json!({"origin": [45.0, 30.0, 16.0], "dir": [0.0, 0.0, 1.0]}), json!(4)));
+    // A grid that runs off the face is refused before anything is cut.
+    let mut h = plate();
+    let off = run(&mut h, "fastener", json!({"pattern": "grid", "columns": 5, "pitch_x": 30, "faces": [face("Plate", [45.0, 30.0, 16.0])]}));
+    assert!(matches!(off, Err(Failure::Input("pattern", _))), "{off:?}");
+    assert!(edits(&h).is_empty(), "{:?}", h.names());
+}
+
+#[test]
+fn several_picks_make_several_holes_with_names_of_their_own() {
+    let mut h = plate();
+    let out = run(&mut h, "fastener", json!({"faces": [face("Plate", [10.0, 10.0, 16.0]), face("Plate", [80.0, 50.0, 16.0])]})).unwrap();
+    let names: Vec<&str> = holes(&h).iter().map(|a| a["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["M3 clearance hole 1", "M3 clearance hole 2"]);
+    assert_eq!(out["holes"], json!(2));
+    // A second run keeps clear of the first's names.
+    let out = run(&mut h, "fastener", json!({"faces": [face("Plate", [30.0, 10.0, 16.0])]})).unwrap();
+    assert_eq!(out["picks"][0]["features"][0], json!("M3 clearance hole (2)"));
+}
+
+#[test]
+fn a_body_in_a_placed_component_is_drilled_in_its_component() {
+    let mut h = Fake::default();
+    // A bracket drawn about its own origin, placed 100 along X and 50 along Y.
+    let (bracket, occurrence) = h.add_component("Bracket", Some(vec![1.0, 0.0, 0.0, 100.0, 0.0, 1.0, 0.0, 50.0, 0.0, 0.0, 1.0, 0.0]));
+    h.add_block("Bracket", bracket, [100.0, 50.0, 0.0], [140.0, 70.0, 10.0]);
+    run(&mut h, "fastener", json!({"type": "nut", "faces": [face("Bracket", [110.0, 60.0, 10.0])]})).unwrap();
+    // Activated through its placement, built, then the design itself again.
+    let activations = h.args("component.activate");
+    assert_eq!(activations, [&json!({"component": bracket, "occurrence": occurrence}), &json!({"component": 0})]);
+    // From a plugin, SolidCraft 0.51.2's solid.hole can't drill a body placed away from the
+    // origin: the hole is turned instead, about its axis in the world, from a sketch in the
+    // component's own frame, as the pocket is.
+    assert!(holes(&h).is_empty());
+    assert_eq!(h.args("solid.revolve")[0]["axis"], json!({"origin": [110.0, 60.0, 10.0], "dir": [0.0, 0.0, -1.0]}));
+    assert!(h.sketches().iter().all(|s| s["component"] == json!(bracket)));
+    let pocket = h.sketches()[1];
+    assert_eq!((pocket["name"].clone(), pocket["plane"]["plane"]["origin"].clone()), (json!("M3 nut trap pocket sketch"), json!([10.0, 10.0, 10.0])));
+    // In the design itself, or a component where it was made, solid.hole drills.
+    let mut h = Fake::default();
+    let (part, _) = h.add_component("Part", None);
+    h.add_block("Part", part, [0.0, 0.0, 0.0], [40.0, 20.0, 10.0]);
+    run(&mut h, "fastener", json!({"faces": [face("Part", [10.0, 10.0, 10.0])]})).unwrap();
+    assert_eq!(holes(&h)[0]["position"], json!([10.0, 10.0, 10.0]));
+}
+
+#[test]
+fn a_bodys_print_face_sets_which_way_is_up() {
+    let mut h = plate();
+    // Printed standing on its -Y face: the top face is a wall, so its hole is a teardrop.
+    h.run("body.print_face", json!({"body": "Plate", "point": [45.0, 0.0, 8.0]})).unwrap();
+    h.forget_calls();
+    let out = run(&mut h, "fastener", json!({"faces": [face("Plate", [45.0, 30.0, 16.0])]})).unwrap();
+    assert_eq!((out["picks"][0]["facing"].clone(), out["picks"][0]["print_up"].clone()), (json!("side"), json!([0.0, 1.0, 0.0])));
+    assert!(holes(&h).is_empty());
+    let sketch = h.sketches()[0];
+    assert_eq!(sketch["plane"]["plane"]["y_dir"], json!([0.0, 1.0, 0.0]), "the teardrop's tip points up the print");
+    // Its +Y face looks up: a plain hole there, which comes out on the bed.
+    let out = run(&mut h, "fastener", json!({"faces": [face("Plate", [45.0, 60.0, 8.0])]})).unwrap();
+    assert_eq!(out["picks"][0]["facing"], json!("up"));
+    assert_eq!(out["picks"][0]["features"][1], json!("M3 clearance hole (2) exit chamfer"));
+}
+
+#[test]
+fn holes_that_would_not_print_or_fit_are_refused_before_anything_changes() {
+    for (params, field) in [
+        // A printed thread lying in a wall.
+        (json!({"type": "tapped", "faces": [face("Plate", [10.0, 0.0, 8.0])]}), "faces"),
+        // A point off the body, and a body the design lacks.
+        (json!({"faces": [face("Plate", [10.0, 10.0, 20.0])]}), "faces"),
+        (json!({"faces": [face("Lid", [10.0, 10.0, 16.0])]}), "faces"),
+        // A pick that is not a face.
+        (json!({"faces": [{"type": "edge", "body": "Plate", "point": [0.0, 0.0, 0.0]}]}), "faces"),
+        // A DIN 557 square nut under M5, a custom insert whose hole is its outside.
+        (json!({"type": "nut", "nut": "din557", "faces": [face("Plate", [10.0, 10.0, 16.0])]}), "nut"),
+        (json!({"type": "insert", "insert": "custom", "ins_hole": 5, "ins_outer": 4.6, "faces": [face("Plate", [10.0, 10.0, 16.0])]}), "ins_hole"),
+        // An insert too long for the part, a counterbore deeper than it.
+        (json!({"type": "insert", "insert": "m6x12.7", "faces": [face("Plate", [10.0, 10.0, 16.0])], "depth": 20}), "faces"),
+        // Too many picks.
+        (json!({"faces": vec![face("Plate", [10.0, 10.0, 16.0]); 9]}), "faces"),
+        // A blind slot from below wider than the bridge limit.
+        (json!({"type": "slot", "size": "M6", "depth": 5, "faces": [face("Plate", [40.0, 30.0, 0.0])]}), "depth"),
+    ] {
+        let mut h = plate();
+        match run(&mut h, "fastener", params.clone()) {
+            Err(Failure::Input(f, _)) => assert_eq!(f, field, "{params}"),
+            other => panic!("{params}: {other:?}"),
+        }
+        assert!(edits(&h).is_empty(), "{params}: {:?}", h.names());
+    }
+    // TPU holds no insert, and a pilot needs a material EJOT's table has.
+    let mut h = plate();
+    h.set_param("print_material", "TPU", "text");
+    assert!(matches!(run(&mut h, "fastener", json!({"type": "insert", "faces": [face("Plate", [10.0, 10.0, 16.0])]})), Err(Failure::Input("type", _))));
+    assert!(matches!(run(&mut h, "fastener", json!({"type": "pilot", "faces": [face("Plate", [10.0, 10.0, 16.0])]})), Err(Failure::Input("screw", _))));
+}
+
+#[test]
+fn eight_picks_of_the_heaviest_hole_stay_within_a_runs_host_calls() {
+    // Nut traps from the bed, carried on bridge layers, in grids: the most commands a run sends.
+    let mut h = plate();
+    let picks: Vec<Value> = (0..8).map(|k| face("Plate", [10.0 + 10.0 * f64::from(k), 30.0, 0.0])).collect();
+    run(&mut h, "fastener", json!({"type": "nut", "pattern": "grid", "columns": 1, "rows": 2, "pitch_y": 12, "faces": picks})).unwrap();
+    assert!(h.calls.len() <= 240, "{} host calls; a run has 256", h.calls.len());
+}
+
+#[test]
+fn every_kind_of_hole_builds_in_every_orientation() {
+    let kinds = [
+        json!({"type": "clearance"}),
+        json!({"type": "counterbore", "head": "button"}),
+        json!({"type": "countersink", "csk": "iso10642"}),
+        json!({"type": "insert", "insert": "m3x3"}),
+        json!({"type": "nut", "nut": "din562"}),
+        json!({"type": "nut", "entry": "slot"}),
+        json!({"type": "pilot", "screw": "metric"}),
+        json!({"type": "tapped"}),
+        json!({"type": "slot", "slot_axis": "z"}),
+    ];
+    // The top, the bottom on the bed, and a wall.
+    let spots = [[45.0, 30.0, 16.0], [45.0, 30.0, 0.0], [45.0, 0.0, 8.0]];
+    for kind in &kinds {
+        for spot in spots {
+            let mut params = kind.clone();
+            params["faces"] = json!([face("Plate", spot)]);
+            let mut h = plate();
+            let out = run(&mut h, "fastener", params.clone());
+            let wall = spot[1] == 0.0;
+            // A printed thread can't lie in a wall; a slot runs along Z, the screw's axis, on the
+            // top and the bottom.
+            let refused = (kind["type"] == "tapped" && wall) || (kind["type"] == "slot" && !wall);
+            assert_eq!(out.is_err(), refused, "{params}: {out:?}");
+            if let Ok(out) = out {
+                assert_eq!(out["holes"], json!(1), "{params}");
+                assert!(!out["picks"][0]["features"].as_array().unwrap().is_empty(), "{params}");
+            }
+        }
+    }
+}

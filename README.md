@@ -11,9 +11,9 @@ in this repository, which it holds as a git submodule (`core/`).
 
 | Plugin | Repository | Commands | Status |
 |---|---|---|---|
-| OmiGears | [omigears](https://github.com/omigamedev/omigears) | Gears, gear pairs and gearboxes, pulleys, sprockets, ratchets and Geneva drives | 0.50.3 released |
-| OmiPrint | [omiprint](https://github.com/omigamedev/omiprint) | `printer`, `print-check`, `fastener`, `split` | planned |
-| OmiWheels | [omiwheels](https://github.com/omigamedev/omiwheels) | `rim`, `tire`, `hub`, `track` | planned |
+| OmiGears | [omigears](https://github.com/omigamedev/omigears) | Gears, gear pairs and gearboxes, pulleys, sprockets, ratchets and Geneva drives | 0.50.3 released; 0.51.0 built (unreleased) |
+| OmiPrint | [omiprint](https://github.com/omigamedev/omiprint) | `printer`, `print-check`, `fastener`, `split` | `printer` and `fastener` built (0.51.0, unreleased); `print-check` and `split` planned |
+| OmiWheels | [omiwheels](https://github.com/omigamedev/omiwheels) | `rim`, `tire`, `hub`, `track` | `rim`, `tire` and `hub` built (0.51.0, unreleased); `track` planned |
 | OmiDrive | [omidrive](https://github.com/omigamedev/omidrive) | `shaft`, `ujoint`, `coupling`, `bearing`, `adaptor`, `differential`, `gearbox`, `axle` | planned |
 | OmiChassis | [omichassis](https://github.com/omigamedev/omichassis) | `balljoint`, `arm`, `knuckle`, `shock`, `steering`, `block`, `bracket` | planned |
 | OmiPower | [omipower](https://github.com/omigamedev/omipower) | `battery`, `motor-mount`, `servo-mount`, `tray` | planned |
@@ -47,8 +47,9 @@ A Cargo workspace: the shared code in one crate, and a crate for each plugin.
 
 ```
 crates/omicore/   the shared code every plugin compiles in
-plugins/<id>/     a plugin: its commands, its forms, icons, host tests and tools
-tools/            the licence list every package carries
+plugins/<id>/     a plugin: its commands, its forms, icons, pictures, host tests and tools
+tools/            the licence list every package carries, the writer of every plugin's host tests, and the
+                  plugins' Workshop pictures (shots.py)
 wit/              SolidCraft's plugin interface
 build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 ```
@@ -57,30 +58,59 @@ build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 |---|---|
 | `crates/omicore/src/gear.rs`, `tooth.rs`, `mech.rs` | The geometry: involute, bevel, worm and cycloidal gears; ratchets, Geneva drives, sprockets and pulleys. No SolidCraft in them |
 | `crates/omicore/src/outline.rs`, `sketch.rs` | Outlines as lines, curves, arcs and circles, and the sketch SolidCraft takes in one command |
-| `crates/omicore/src/schema.rs`, `manifest.rs` | The forms' fields, and a plugin's `plugin.json` written from them |
+| `crates/omicore/src/schema.rs`, `manifest.rs` | The forms' fields (their help, "More about this field" links, and their options' tips and pictures), and a plugin's `plugin.json` written from them |
 | `crates/omicore/src/bore.rs` | Fits, bores and hubs |
-| `crates/omicore/src/model.rs` | A run: components, placements, joints and couplings |
+| `crates/omicore/src/model.rs` | A run: components, placements, joints and couplings, and each part's print face |
 | `crates/omicore/src/lib.rs` | The host interface, and `command_plugin!`, the WebAssembly component a command plugin exports |
+| `crates/omicore/src/fake.rs` | The fake SolidCraft host every plugin's native tests run against (the `fake` feature): components, the timeline, bodies, joints, the plugin's data, the design's parameters, box-shaped bodies whose faces it answers for, print faces, and whether a run is a preview |
+| `tools/plugin_tests.py` | Writes a plugin's host tests from what its built zip makes in a headless SolidCraft |
 | `plugins/omigears/src/entries/` | OmiGears' commands: each one's form and how it builds what the form asks for |
 | `plugins/omigears/src/edit.rs` | The records and Edit gear |
+| `plugins/omiprint/src/entries/` | OmiPrint's commands: the printer profile (its form filled by a dialog hook) and its test pieces, and fastener holes |
+| `plugins/omiprint/src/holes.rs` | What each kind of fastener hole cuts, in each print orientation, so that it prints without support |
+| `plugins/omiwheels/src/section.rs` | A wheel's geometry: the classes and wheel hexes, the rim's section with its bead seats, the tire's section and hollow, and the treads' lugs |
+| `plugins/omiwheels/src/entries/` | OmiWheels' commands: rims (with their beadlock rings and their tires), tires and their inserts, and hubs |
 
 `./build.sh --plugin <id>` writes the plugin's `plugin.json` (`cargo run -p <id> --example
-manifest`), runs the tests of omicore and the plugin, builds the component, and zips the
-package: the manifest, the component, the licence, `THIRD-PARTY-LICENSES.txt` and the plugin's
-`icons/*.svg`. Everything but the zip goes under `target/omi/<id>/`. When it finds
-`solidcraft-cli` (on the `PATH`, or named by `SOLIDCRAFT_CLI`; Windows installs it in
-`C:\Program Files\SolidCraft`), it checks the package as Install does. SolidCraft reads at most
-64 KiB of manifest and 32 entries; a unit test fails past either.
+<id>-manifest`), runs the tests of omicore and the plugin, builds the component, and zips the
+package: the manifest, the component, the licence, `THIRD-PARTY-LICENSES.txt`, the plugin's
+`icons/*.svg` and its `pictures/`, when it has any. Everything but the zip goes under
+`target/omi/<id>/`. When it finds `solidcraft-cli` (on the `PATH`, or named by `SOLIDCRAFT_CLI`;
+Windows installs it in `C:\Program Files\SolidCraft`), it checks the package as Install does.
+SolidCraft reads at most 64 KiB of manifest and 32 entries; a unit test fails past either. The
+manifest defines a field that several entries ask for once, under `$defs`, and each entry writes
+beside its reference only what it has otherwise (another default, title or condition).
+
+Every field has help, its tooltip, that says what it does, in what unit and what a usual value is;
+one whose README section explains more links to it ("More about this field"). A choice whose
+options are easier to see than to read shows a picture of each, 512 × 384 PNGs in the plugin's
+`pictures/`: OmiGears' `tools/make_pictures.py` draws them (SVG, then PNG with Inkscape). The bore
+shapes and Made by are omicore's fields, so a plugin that has bores or fits carries their
+`pictures/bore-*.png` and `pictures/fit-*.png`; a test checks that every picture a form names is in
+the package, within SolidCraft's limits.
 
 A plugin's `plugin-tests/` holds cases for `solidcraft-cli plugin test`, which installs the package in a
 scratch folder and runs each entry in SolidCraft's own modelling kernel. Each case gives the
-bodies and the volume to expect, to 0.1 %: what the entry made in SolidCraft 0.50.0 when the
-case was written, so a change to a profile shows. OmiGears' `tools/make_plugin_tests.py` writes the cases
-and their designs from the built plugin; run it when a profile or a default changes, and read
-the diff. The edit cases start from designs that hold
-recorded gears (`recorded-*.sc`): a spur, a herringbone, a bevel pair, a pair the user moved, a
-gearbox with its sun turned, and a spur recorded by OmiGears 0.50.2. With `--test`, a case that
-fails, or an entry no case covers, fails the build.
+bodies and the volume to expect, to 0.1 %, and any values of the reply it names: what the entry
+made in SolidCraft when the case was written, so a change to a profile shows. An OmiGears
+entry's defaults case names the parts SolidCraft laid on a print face, and every OmiWheels and
+OmiPower case does, so a print face SolidCraft refuses fails it. A plugin's
+`tools/make_plugin_tests.py` lists its cases and the designs they start from, and
+`tools/plugin_tests.py` writes them from the built plugin, in a scratch plugins folder; run it
+when a profile or a default changes, and read the diff. OmiGears' edit cases start from designs
+that hold recorded gears (`recorded-*.sc`): a spur, a herringbone, a bevel pair, a pair the user
+moved, a gearbox with its sun turned, and a spur recorded by OmiGears 0.50.2; printed spurs
+start from designs whose printer profile makes holes 0.35 mm small (`printer-profile.sc`) or
+leaves them to the slicer (`slicer-compensates.sc`).
+With `--test`, a case that fails, or an entry no case covers, fails the build.
+
+`python tools/shots.py <id>` makes a plugin's pictures with SolidCraft itself, from its
+`shots.json`: the images of its Workshop listing (the first is the cover) and the animations of
+its README. Each is a scene the built zip makes in a headless design, in a scratch plugins folder,
+coloured from one shared palette, framed on its outline and path traced, or drawn with edges as
+the app draws it. Run it after `./build.sh --plugin <id>`, which empties `target/omi/<id>/`; the
+pictures go to `target/omi/<id>/images/`, with `contact-sheet.png` beside them, and at a release
+to the plugin repository's `images/`. The script's own help describes `shots.json`.
 
 `host-check/` runs the packaged component inside SolidCraft's real runtime crate
 (`craft-plugin-wasm`) with a host that records each command, and tries the largest inputs the

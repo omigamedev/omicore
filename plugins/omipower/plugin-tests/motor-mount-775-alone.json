@@ -1,0 +1,26 @@
+{
+  "entry": "motor-mount",
+  "description": "An RS-775's L-bracket without the motor shown",
+  "params": {
+    "motor": "775",
+    "style": "bracket",
+    "reference": false,
+    "thickness": 5
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Motor bracket 775"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 26398.81
+      }
+    },
+    "tolerance": 0.001
+  }
+}

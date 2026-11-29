@@ -1,7 +1,7 @@
 //! Writes a plugin's `plugin.json` from its entries' declarations ([`crate::schema`]).
 
 use crate::schema::{Entry, Field, Ty};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 /// What a plugin's manifest says about the plugin itself.
 pub struct Meta {
@@ -17,51 +17,115 @@ pub struct Meta {
     pub group_icon: fn(&str) -> &'static str,
 }
 
-/// The manifest as text. `entries` in menu order; `commands` the host commands the plugin may
-/// call. A field that two entries or more write the same way is defined once, under `$defs`, and
-/// referred to; what places it in a form (its heading, its condition) stays with each use.
-/// Properties are written one a line, in declared order (SolidCraft draws them in that order),
-/// and without indentation: SolidCraft reads at most 64 KiB of manifest.
-pub fn manifest(meta: &Meta, entries: &[Entry], commands: &[&str], hooks: bool) -> String {
-    let form = |field: &Field| format!("{} {}", field.key, field.base());
-    let mut counts: Vec<(String, usize)> = Vec::new();
-    for field in entries.iter().flat_map(|e| &e.fields) {
-        let text = form(field);
-        match counts.iter_mut().find(|(t, _)| *t == text) {
-            Some((_, n)) => *n += 1,
-            None => counts.push((text, 1)),
+/// A field as a form has it: its JSON Schema, and what places it (its heading, its condition).
+fn property(field: &Field) -> Map<String, Value> {
+    match field.schema() {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    }
+}
+
+/// The length of `map` as JSON.
+fn size(map: &Map<String, Value>) -> usize {
+    Value::Object(map.clone()).to_string().len()
+}
+
+/// What a field refers to a shared definition with: the reference, and beside it its own keys
+/// where they differ from the definition's. SolidCraft inlines the definition and takes the keys
+/// beside `$ref` over its own, so this stands for the field exactly; it cannot take a key away,
+/// so a definition with a key the field has not is no use to it.
+fn reference(key: &str, def: &Map<String, Value>, property: &Map<String, Value>) -> Option<Map<String, Value>> {
+    if !def.keys().all(|k| property.contains_key(k)) {
+        return None;
+    }
+    let mut out = Map::new();
+    out.insert("$ref".into(), json!(format!("#/$defs/{key}")));
+    out.extend(property.iter().filter(|(k, v)| def.get(*k) != Some(*v)).map(|(k, v)| (k.clone(), v.clone())));
+    Some(out)
+}
+
+/// What a field is written as: the reference to its key's definition when that is shorter,
+/// else the field itself.
+fn written(key: &str, def: Option<&Map<String, Value>>, property: &Map<String, Value>) -> Map<String, Value> {
+    def.and_then(|d| reference(key, d, property)).filter(|r| size(r) < size(property)).unwrap_or_else(|| property.clone())
+}
+
+/// The keys every one of `group` has, each with the value most of them give it (the first such,
+/// on a tie).
+fn consensus(group: &[&Map<String, Value>]) -> Map<String, Value> {
+    let mut out = Map::new();
+    let Some(first) = group.first() else { return out };
+    for key in first.keys().filter(|k| group.iter().all(|m| m.contains_key(*k))) {
+        let values: Vec<&Value> = group.iter().map(|m| &m[key]).collect();
+        let count = |v: &Value| values.iter().filter(|w| **w == v).count();
+        let mut common = values[0];
+        for v in &values {
+            if count(v) > count(common) {
+                common = v;
+            }
+        }
+        out.insert(key.clone(), common.clone());
+    }
+    out
+}
+
+/// The definition the fields of one key share, when one makes the manifest shorter: the keys
+/// that every field of a group has, each with its most common value there. The groups tried are
+/// all the fields of the key, and for each of them the fields with the same keys as it.
+fn definition(key: &str, uses: &[Map<String, Value>]) -> Option<Map<String, Value>> {
+    if uses.len() < 2 {
+        return None;
+    }
+    let plain: usize = uses.iter().map(size).sum();
+    let mut groups: Vec<Vec<&Map<String, Value>>> = vec![uses.iter().collect()];
+    groups.extend(uses.iter().map(|u| uses.iter().filter(|o| o.keys().eq(u.keys())).collect()));
+    let mut best: Option<(usize, Map<String, Value>)> = None;
+    for group in &groups {
+        let def = consensus(group);
+        // The definition's own line, `"key": {...},`, and every field as it would be written.
+        let cost = key.len() + 5 + size(&def) + uses.iter().map(|u| size(&written(key, Some(&def), u))).sum::<usize>();
+        if !def.is_empty() && cost < plain && best.as_ref().is_none_or(|(least, _)| cost < *least) {
+            best = Some((cost, def));
         }
     }
-    let mut defs: Vec<(&'static str, Value)> = Vec::new();
+    best.map(|(_, def)| def)
+}
+
+/// The manifest as text. `entries` in menu order; `commands` the host commands the plugin may
+/// call. A field that two entries or more ask for is defined once under `$defs`, with what its
+/// uses have in common (its heading and its condition too, when they share them), and each use
+/// refers to it and writes beside the reference only what it has otherwise. Properties are written
+/// one a line, in declared order (SolidCraft draws them in that order), and without indentation:
+/// SolidCraft reads at most 64 KiB of manifest. The plugin asks for `dialog@0.1` when `hooks`
+/// says so or an entry has a dialog hook (`Entry::hook`), which the entry then declares.
+pub fn manifest(meta: &Meta, entries: &[Entry], commands: &[&str], hooks: bool) -> String {
+    let hooks = hooks || entries.iter().any(|e| e.hook);
+    // Every field as its forms have it, by key, the keys in the order they first come.
+    let mut uses: Vec<(&'static str, Vec<Map<String, Value>>)> = Vec::new();
+    for field in entries.iter().flat_map(|e| &e.fields) {
+        match uses.iter_mut().find(|(k, _)| *k == field.key) {
+            Some((_, all)) => all.push(property(field)),
+            None => uses.push((field.key, vec![property(field)])),
+        }
+    }
+    let defs: Vec<(&'static str, Map<String, Value>)> = uses.iter().filter_map(|(key, all)| definition(key, all).map(|d| (*key, d))).collect();
     let mut texts = Vec::new();
     for entry in entries {
         let mut props = Vec::new();
         let mut required = Vec::new();
         for field in &entry.fields {
-            let base = field.base();
-            let often = counts.iter().any(|(t, n)| *n > 1 && *t == form(field));
-            // One definition per key: the first form of it that is shared.
-            let defined = defs.iter().find(|(k, _)| *k == field.key).map(|(_, d)| *d == base);
-            let mut v = if often && defined != Some(false) {
-                if defined.is_none() {
-                    defs.push((field.key, base));
-                }
-                json!({"$ref": format!("#/$defs/{}", field.key)})
-            } else {
-                base
-            };
-            if let Some(o) = v.as_object_mut() {
-                o.extend(field.placing());
-            }
+            let def = defs.iter().find(|(k, _)| *k == field.key).map(|(_, d)| d);
+            let v = Value::Object(written(field.key, def, &property(field)));
             if matches!(field.ty, Ty::Pick { .. }) {
                 required.push(field.key);
             }
             props.push(format!("{}: {v}", json!(field.key)));
         }
         let job = if entry.job { ", \"job\": true" } else { "" };
+        let hook = if entry.hook { ", \"dialog_hook\": true" } else { "" };
         let effect = if entry.read { "read" } else { "edit" };
         let slots = json!([{"kind": "menu", "name": entry.title}, {"kind": "ribbon", "name": entry.ribbon}]);
-        let mut text = format!("{{\"name\": {}, \"effect\": {}{job},\n\"slots\": {slots},\n", json!(entry.name), json!(effect));
+        let mut text = format!("{{\"name\": {}, \"effect\": {}{job}{hook},\n\"slots\": {slots},\n", json!(entry.name), json!(effect));
         text.push_str(&format!("\"input_schema\": {{\"type\": \"object\", \"x-solidcraft-icon\": {}", json!(entry.icon)));
         if !entry.read {
             // Edit gear's record of the gear being changed travels as `op`, a number in a string.
@@ -79,7 +143,7 @@ pub fn manifest(meta: &Meta, entries: &[Entry], commands: &[&str], hooks: bool) 
     if hooks {
         capabilities.push("dialog@0.1");
     }
-    let defs: Vec<String> = defs.iter().map(|(key, def)| format!("{}: {def}", json!(key))).collect();
+    let defs: Vec<String> = defs.iter().map(|(key, def)| format!("{}: {}", json!(key), Value::Object(def.clone()))).collect();
     let mut out = String::from("{\n");
     for (key, value) in [
         ("id", json!(meta.id)),
@@ -135,6 +199,7 @@ mod tests {
             icon: "icons/spur.svg",
             job: false,
             read: false,
+            hook: false,
             fields: vec![
                 int("teeth", "Teeth", 20, 6, 150),
                 num("module", "Module (mm)", 2.0, 0.1, 50.0),
@@ -173,6 +238,57 @@ mod tests {
         assert_eq!(a["input_schema"]["additionalProperties"]["pattern"], json!("^[0-9]+$"));
     }
 
+    /// A property with its `$ref` inlined as SolidCraft inlines it: the definition, and over it the
+    /// keys written beside the reference.
+    fn expand(m: &Value, property: &Value) -> Value {
+        let Some(reference) = property.get("$ref").and_then(Value::as_str) else { return property.clone() };
+        let mut out = m["$defs"][reference.strip_prefix("#/$defs/").unwrap()].as_object().cloned().unwrap_or_else(|| panic!("no {reference}"));
+        out.extend(property.as_object().unwrap().iter().filter(|(k, _)| *k != "$ref").map(|(k, v)| (k.clone(), v.clone())));
+        Value::Object(out)
+    }
+
+    #[test]
+    fn a_shared_field_writes_beside_its_reference_only_what_it_has_otherwise() {
+        let shape = |when| choice("bore_shape", "Bore shape", "round", &[opt("round", "Round").image("pictures/round.png"), opt("hex", "Hexagon").image("pictures/hex.png")]).help("The shaft's section").when(when);
+        let bore = || num("bore", "Bore (mm, 0 = none)", 0.0, 0.0, FAR).help("The shaft's diameter").link("https://example.com/forms#bores");
+        let mut a = sample();
+        (a.fields[3], a.fields[4]) = (bore(), shape(When::NonZero("bore")));
+        let b = Entry { name: "b", fields: vec![int("teeth", "Teeth", 30, 6, 150), bore(), shape(When::NonZero("bore")), flag("joints", "Joints", true).section("Options")], ..sample() };
+        let c = Entry {
+            name: "c",
+            fields: vec![int("teeth", "Pinion's teeth", 20, 6, 150), bore().section("Pinion"), shape(When::NonZero("bore").and(When::On("joints"))), flag("joints", "Joints", true).section("Options")],
+            ..sample()
+        };
+        let d = Entry { name: "d", fields: vec![int("teeth", "Teeth", 20, 6, 150), bore(), shape(When::NonZero("bore"))], ..sample() };
+        let entries = [a, b, c, d];
+        let text = manifest(&META, &entries, &[], false);
+        let m: Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+        let props = |i: usize| m["runtime"]["entries"][i]["input_schema"]["properties"].clone();
+        // Every field, its definition inlined, is the field as its entry declares it.
+        for (i, entry) in entries.iter().enumerate() {
+            for field in &entry.fields {
+                assert_eq!(expand(&m, &props(i)[field.key]), Value::Object(property(field)), "{} {}", entry.name, field.key);
+            }
+        }
+        // Another default or title is all a use writes beside the reference.
+        assert_eq!(m["$defs"]["teeth"]["default"], json!(20));
+        assert_eq!(props(1)["teeth"], json!({"$ref": "#/$defs/teeth", "default": 30}));
+        assert_eq!(props(2)["teeth"], json!({"$ref": "#/$defs/teeth", "title": "Pinion's teeth"}));
+        // A heading or a condition that the uses share is defined once with the field; one use's
+        // own is written beside its reference.
+        assert_eq!(m["$defs"]["bore_shape"]["x-solidcraft-visible-when"], json!({"not": {"field": "bore", "eq": 0}}));
+        assert_eq!(m["$defs"]["bore_shape"]["oneOf"][1]["x-solidcraft-image"], json!("pictures/hex.png"));
+        for i in [0, 1, 3] {
+            assert_eq!(props(i)["bore_shape"], json!({"$ref": "#/$defs/bore_shape"}));
+        }
+        assert_eq!(props(2)["bore_shape"].as_object().unwrap().keys().collect::<Vec<_>>(), ["$ref", "x-solidcraft-visible-when"]);
+        assert_eq!(m["$defs"]["bore"]["x-solidcraft-help"], json!("https://example.com/forms#bores"));
+        assert_eq!(props(2)["bore"], json!({"$ref": "#/$defs/bore", "x-solidcraft-section": "Pinion"}));
+        assert_eq!(m["$defs"]["joints"]["x-solidcraft-section"], json!("Options"));
+        // A field only one entry asks for is written out where it is.
+        assert!(m["$defs"].get("module").is_none() && props(0)["module"].get("$ref").is_none());
+    }
+
     #[test]
     fn a_reading_entry_takes_a_pick_and_nothing_else() {
         let edit = Entry {
@@ -183,6 +299,7 @@ mod tests {
             icon: "icons/edit.svg",
             job: false,
             read: true,
+            hook: false,
             fields: vec![crate::schema::pick("gear", "Gear", &["body", "face"]).help("The gear to change")],
         };
         let m: Value = serde_json::from_str(&manifest(&META, &[edit], &[], true)).unwrap();
@@ -192,5 +309,18 @@ mod tests {
         assert_eq!(e["input_schema"]["properties"]["gear"]["x-solidcraft-selection"], json!({"version": 1, "accept": ["body", "face"]}));
         assert!(e["input_schema"].get("additionalProperties").is_none());
         assert!(m["capabilities"].as_array().unwrap().contains(&json!("dialog@0.1")));
+    }
+
+    #[test]
+    fn an_entry_with_a_dialog_hook_declares_it_and_the_plugin_asks_for_dialogs() {
+        let hooked = Entry { hook: true, ..sample() };
+        let m: Value = serde_json::from_str(&manifest(&META, &[hooked, Entry { name: "plain", ..sample() }], &[], false)).unwrap();
+        let entries = m["runtime"]["entries"].as_array().unwrap();
+        assert_eq!(entries[0]["dialog_hook"], json!(true));
+        assert!(entries[1].get("dialog_hook").is_none());
+        assert!(m["capabilities"].as_array().unwrap().contains(&json!("dialog@0.1")));
+        // Without a hook, no dialogs.
+        let m: Value = serde_json::from_str(&manifest(&META, &[sample()], &[], false)).unwrap();
+        assert!(!m["capabilities"].as_array().unwrap().contains(&json!("dialog@0.1")));
     }
 }

@@ -1,5 +1,7 @@
 target/
 host-check/target/
 host-check/Cargo.lock
+# Python's cache of tools/plugin_tests.py, which the plugins' tools import.
+__pycache__/
 # Built by build.sh; GitHub releases carry them.
 /*.zip

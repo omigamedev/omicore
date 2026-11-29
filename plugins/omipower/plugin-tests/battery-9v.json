@@ -1,0 +1,24 @@
+{
+  "entry": "battery",
+  "description": "Two 9V blocks in pockets with room for their snap clips",
+  "params": {
+    "cell": "9v"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "volts": 18.0,
+        "print_faces": [
+          "Battery holder 2x9V"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 13720.65
+      }
+    },
+    "tolerance": 0.001
+  }
+}

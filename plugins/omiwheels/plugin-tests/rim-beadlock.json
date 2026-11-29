@@ -1,0 +1,58 @@
+{
+  "entry": "rim",
+  "description": "A beadlock ring screwed to the outer face, its M2 screws in nut pockets",
+  "params": {
+    "beadlock": "ring"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Rim 55.9 x 30",
+          "Beadlock ring 55.9"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 19381.28
+      },
+      "bodies": [
+        {
+          "name": "Rim 55.9 x 30",
+          "volume_mm3": 15615.66,
+          "bbox": {
+            "min": [
+              -30.25,
+              -30.25,
+              0.0
+            ],
+            "max": [
+              30.25,
+              30.25,
+              30.0
+            ]
+          }
+        },
+        {
+          "name": "Beadlock ring 55.9",
+          "volume_mm3": 3765.625,
+          "bbox": {
+            "min": [
+              -31.25,
+              -31.25,
+              -2.2
+            ],
+            "max": [
+              31.25,
+              31.25,
+              0.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

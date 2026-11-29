@@ -1,7 +1,8 @@
 //! Bores, hubs and fits: what holds a gear on its shaft, and the room a 3D printer needs.
 
 use crate::outline::{arc, polar, polygon, Move, Outline, Piece, P};
-use crate::schema::{choice, num, opt, Field, Params, When, FAR};
+use crate::schema::{choice, num, opt, Field, Opt, Params, When, FAR};
+use crate::settings::Printer;
 use crate::Failure;
 use serde_json::{json, Value};
 use std::f64::consts::PI;
@@ -11,49 +12,97 @@ use std::f64::consts::PI;
 pub struct Fit {
     /// Taken off each tooth's thickness at the pitch circle, mm.
     pub backlash: f64,
-    /// Added to a bore's size (its diameter, or its width across flats), mm.
+    /// Added to the size of a bore that holds the part on its shaft (its diameter, or its width
+    /// across flats), and to the other printed outlines that fit a bought part, mm: a printed
+    /// part's is the printer's hole compensation and its snug fit.
     pub clearance: f64,
+    /// Added to the hole of a part that turns on a pin or a shaft (a planet on its pin, a pawl on
+    /// its pivot, a gear running free), mm: a printed part's is the hole compensation and the
+    /// sliding fit, a machined or custom part's its bore clearance and 0.1 mm.
+    pub running: f64,
+    /// Added to the seat a bearing or a dowel is pressed into, mm: a printed part's is the hole
+    /// compensation and the press fit, a machined or custom part's its bore clearance.
+    pub seat: f64,
     pub name: &'static str,
 }
 
 /// A printed tooth comes out a little thick and a printed hole a little small: FDM outlines grow
-/// by 0.05 to 0.1 mm a side. These make a printed pair run and a printed bore fit its shaft.
+/// by 0.05 to 0.1 mm a side. These make a printed pair run. A printed hole takes the printer
+/// profile's hole compensation (`Printer::hole_comp`) and on top of it the fit class it needs
+/// (plan, section 4.4): a bore on its shaft the snug fit, 0.35 mm on the P2S; a hole a part
+/// turns on the sliding fit, 0.55 mm. `PRINT_CLEARANCE` is the Custom fit's starting value.
 pub const PRINT_BACKLASH: f64 = 0.1;
 pub const PRINT_BACKLASH_PER_MODULE: f64 = 0.04;
 pub const PRINT_CLEARANCE: f64 = 0.2;
 
+/// What a machined or a custom part adds to its bore clearance for a hole it turns on, mm.
+const RUNNING_EXTRA: f64 = 0.1;
+
+/// How a part is made. Its pictures are omicore's (`crates/omicore/pictures/fit-*.png`): build.sh
+/// copies them into every package whose forms show them.
+const MADE_BY: [Opt; 3] = [
+    opt("print", "3D printing (FDM)")
+        .tip("Teeth 0.1 mm thinner (0.04 × module on coarse teeth). Bores larger by the printer profile's hole compensation and its snug fit, and the holes parts turn on by the hole compensation and its sliding fit: 0.35 and 0.55 mm unless the design's print_* parameters say otherwise. Printed parts come out a little fat")
+        .image("pictures/fit-print.png"),
+    opt("exact", "Machining (exact size)").tip("The nominal sizes: no backlash and no bore clearance").image("pictures/fit-exact.png"),
+    opt("custom", "Custom").tip("Your own backlash and bore clearance, for a printer that prints tighter or looser").image("pictures/fit-custom.png"),
+];
+
 /// The fields of the Fit section. `backlash` names the gear's backlash field, or `None` for parts
 /// without teeth in mesh.
 pub fn fit_fields(backlash: Option<&'static str>) -> Vec<Field> {
-    let mut fields = vec![choice(
-        "fit",
-        "Made by",
-        "print",
-        &[opt("print", "3D printing (FDM)"), opt("exact", "Machining (exact size)"), opt("custom", "Custom")],
-    )
-    .help("3D printing leaves room for a printer: teeth a little thinner, bores a little larger. Exact draws the nominal size. Custom shows both numbers")
-    .section("Fit")];
+    let mut fields = vec![choice("fit", "Made by", "print", &MADE_BY)
+        .help("How the part will be made, which sets the room left between parts that mate: the teeth's backlash and the bores' clearance")
+        .section("Fit")];
     if let Some(title) = backlash {
-        fields.push(num("backlash", title, PRINT_BACKLASH, 0.0, 5.0).help("Taken off each tooth's thickness at the pitch circle").when(When::Is("fit", "custom")));
+        fields.push(
+            num("backlash", title, PRINT_BACKLASH, 0.0, 5.0)
+                .help("Taken off each tooth's thickness at the pitch circle, in mm, so a pair runs without binding. 0.1 suits most printers")
+                .when(When::Is("fit", "custom")),
+        );
     }
-    fields.push(num("clearance", "Bore clearance (mm)", PRINT_CLEARANCE, 0.0, 2.0).help("Added to a bore's diameter, or to its width across flats").when(When::Is("fit", "custom")));
+    fields.push(
+        num("clearance", "Bore clearance (mm)", PRINT_CLEARANCE, 0.0, 2.0)
+            .help("Added to a bore's diameter or its width across flats, in mm, so the shaft goes in. 0.2 suits most printers")
+            .when(When::Is("fit", "custom")),
+    );
     fields
 }
 
 impl Fit {
-    /// The fit an entry's inputs ask for. `module` scales a printed gear's backlash.
-    pub fn of(p: &Params, module: f64) -> Fit {
+    /// The fit an entry's inputs ask for. `module` scales a printed gear's backlash. A printed
+    /// part's clearances are `printer`'s hole compensation and a fit class on top of it: snug for a
+    /// bore, sliding for a hole a part turns on, press for a seat. Read the printer with
+    /// [`crate::settings::read`] when [`Fit::printed`] says the part is printed.
+    pub fn of(p: &Params, module: f64, printer: &Printer) -> Fit {
         let has_backlash = p.entry().field("backlash").is_some();
+        let made = |backlash: f64, clearance: f64, name: &'static str| Fit { backlash, clearance, running: round_um(clearance + RUNNING_EXTRA), seat: clearance, name };
         match p.choice("fit") {
-            "exact" => Fit { backlash: 0.0, clearance: 0.0, name: "exact" },
-            "custom" => Fit { backlash: if has_backlash { p.num("backlash") } else { 0.0 }, clearance: p.num("clearance"), name: "custom" },
-            _ => Fit { backlash: print_backlash(module), clearance: PRINT_CLEARANCE, name: "print" },
+            "exact" => made(0.0, 0.0, "exact"),
+            "custom" => made(if has_backlash { p.num("backlash") } else { 0.0 }, p.num("clearance"), "custom"),
+            _ => Fit {
+                backlash: print_backlash(module),
+                clearance: round_um(printer.hole_comp + printer.fit_snug),
+                running: round_um(printer.hole_comp + printer.fit_sliding),
+                seat: round_um(printer.hole_comp + printer.fit_press),
+                name: "print",
+            },
         }
     }
 
-    pub fn describe(&self) -> Value {
-        json!({"made_by": self.name, "backlash_mm": self.backlash, "bore_clearance_mm": self.clearance})
+    /// Whether the inputs ask for a printed part, whose fit depends on the printer profile.
+    pub fn printed(p: &Params) -> bool {
+        !matches!(p.choice("fit"), "exact" | "custom")
     }
+
+    pub fn describe(&self) -> Value {
+        json!({"made_by": self.name, "backlash_mm": self.backlash, "bore_clearance_mm": self.clearance, "running_clearance_mm": self.running})
+    }
+}
+
+/// `x` to the micrometre: 0.2 + 0.15 is 0.35, not 0.35000000000000003.
+fn round_um(x: f64) -> f64 {
+    (x * 1e6).round() / 1e6 + 0.0
 }
 
 /// A printed gear's backlash: 0.1 mm, more on coarse teeth (0.04 x module).
@@ -87,17 +136,26 @@ pub struct Bore {
     pub clearance: f64,
 }
 
-const SHAPES: [(&str, &str); 6] = [("round", "Round"), ("d", "D (one flat)"), ("double_d", "Double D (two flats)"), ("hex", "Hexagon"), ("square", "Square"), ("keyway", "Round with a keyway")];
+/// The bore's shapes, each with a picture of what the bore's size measures. The pictures are
+/// omicore's (`crates/omicore/pictures/bore-*.png`), copied into each package by build.sh.
+const SHAPES: [Opt; 6] = [
+    opt("round", "Round").tip("A plain hole, the shaft's diameter: the shaft is held by a set screw, glue or a press fit").image("pictures/bore-round.png"),
+    opt("d", "D (one flat)").tip("Round with one flat, as stepper and gear motor shafts have: a NEMA 17's 5 mm shaft is 4.5 across the flat").image("pictures/bore-d.png"),
+    opt("double_d", "Double D (two flats)").tip("Round with two flats opposite each other: a 28BYJ-48's 5 mm shaft is 3 between them").image("pictures/bore-double-d.png"),
+    opt("hex", "Hexagon").tip("Sized across its flats: a hex shaft, or a nut pressed in").image("pictures/bore-hex.png"),
+    opt("square", "Square").tip("Sized across its flats: a square shaft").image("pictures/bore-square.png"),
+    opt("keyway", "Round with a keyway").tip("Round, with a slot for a parallel key whose width and depth DIN 6885 gives for the diameter").image("pictures/bore-keyway.png"),
+];
 
 /// The fields of a bore, their keys starting with `prefix` (`""` for the gear's own, `"mate_"`…).
 /// `title` names the part in the first field's title.
 pub fn bore_fields(keys: &BoreKeys, title: &'static str) -> Vec<Field> {
-    let options: Vec<_> = SHAPES.iter().map(|(v, t)| opt(v, t)).collect();
     vec![
-        num(keys.size, title, 0.0, 0.0, FAR).help("The shaft's diameter; its width across flats for a hexagon or a square"),
-        choice(keys.shape, "Bore shape", "round", &options).when(When::NonZero(keys.size)),
+        num(keys.size, title, 0.0, 0.0, FAR)
+            .help("The shaft's diameter in mm, or its width across flats for a hexagon or a square; the fit adds its clearance. 0: no bore. A NEMA 17 motor's is 5"),
+        choice(keys.shape, "Bore shape", "round", &SHAPES).help("The shaft's section. The pictures show what the bore's size measures").when(When::NonZero(keys.size)),
         num(keys.flat, "Across the flat (mm, 0 = auto)", 0.0, 0.0, FAR)
-            .help("A D shaft from its flat to the far side, or a double D between its flats. Automatic: 0.5 mm off a D, as motor shafts have (5 mm: 4.5), and 0.7 of a double D")
+            .help("A D shaft from its flat to the far side, or a double D between its flats, in mm. Automatic: 0.5 mm off a D, as motor shafts have (5 mm: 4.5), and 0.7 of a double D")
             .when(When::NonZero(keys.size).and(When::OneOf(keys.shape, &["d", "double_d"]))),
     ]
 }
@@ -303,8 +361,9 @@ pub struct Hub {
 
 pub fn hub_fields() -> Vec<Field> {
     vec![
-        num("hub", "Hub height (mm, 0 = none)", 0.0, 0.0, FAR).help("A boss on the top face, round the bore"),
-        num("hub_diameter", "Hub diameter (mm, 0 = auto)", 0.0, 0.0, FAR).help("Automatic: twice the bore, at least the bore plus 6 mm").when(When::NonZero("hub")),
+        num("hub", "Hub height (mm, 0 = none)", 0.0, 0.0, FAR)
+            .help("A boss this many mm high on the top face, round the bore, for a set screw or more grip on the shaft. 0: none; 5 to 8 is usual"),
+        num("hub_diameter", "Hub diameter (mm, 0 = auto)", 0.0, 0.0, FAR).help("The boss's diameter in mm. Automatic: twice the bore, at least the bore plus 6 mm").when(When::NonZero("hub")),
     ]
 }
 
@@ -410,5 +469,29 @@ mod tests {
         assert_eq!(print_backlash(2.0), 0.1);
         assert_eq!(print_backlash(5.0), 0.2);
         assert_eq!(print_backlash(0.5), 0.1);
+    }
+
+    #[test]
+    fn a_printed_hole_takes_the_hole_compensation_and_its_fit_class() {
+        use crate::schema::Entry;
+        let e = Entry { name: "t", title: "T", ribbon: "T", group: "Gears", icon: "icons/t.svg", job: false, read: false, hook: false, fields: fit_fields(Some("Backlash (mm)")) };
+        let fit = |values: Value, printer: &Printer| Fit::of(&Params::check(&e, &values).unwrap(), 2.0, printer);
+        let loose = Printer { hole_comp: 0.35, ..Printer::default() };
+        // The P2S: a bore on its shaft 0.2 + 0.15 (snug), a hole a part turns on 0.2 + 0.35
+        // (sliding), a bearing's seat 0.2 − 0.05 (press).
+        assert_eq!(fit(json!({}), &Printer::default()), Fit { backlash: 0.1, clearance: 0.35, running: 0.55, seat: 0.15, name: "print" });
+        assert_eq!(fit(json!({}), &loose), Fit { backlash: 0.1, clearance: 0.5, running: 0.7, seat: 0.3, name: "print" });
+        // A slicer that compensates its holes still leaves each fit its room.
+        let compensated = Printer { hole_comp: 0.0, ..Printer::default() };
+        assert_eq!(fit(json!({}), &compensated), Fit { backlash: 0.1, clearance: 0.15, running: 0.35, seat: -0.05, name: "print" });
+        // Machined and custom fits never look at the printer: their bore clearance, and 0.1 more
+        // for a part that turns.
+        assert_eq!(fit(json!({"fit": "exact"}), &loose), Fit { backlash: 0.0, clearance: 0.0, running: 0.1, seat: 0.0, name: "exact" });
+        assert_eq!(fit(json!({"fit": "custom", "backlash": 0.05, "clearance": 0.1}), &loose), Fit { backlash: 0.05, clearance: 0.1, running: 0.2, seat: 0.1, name: "custom" });
+        assert_eq!(fit(json!({"fit": "custom"}), &loose).clearance, PRINT_CLEARANCE);
+        assert_eq!(fit(json!({}), &Printer::default()).describe(), json!({"made_by": "print", "backlash_mm": 0.1, "bore_clearance_mm": 0.35, "running_clearance_mm": 0.55}));
+        let printed = |values: Value| Fit::printed(&Params::check(&e, &values).unwrap());
+        assert!(printed(json!({})) && printed(json!({"fit": "print"})));
+        assert!(!printed(json!({"fit": "exact"})) && !printed(json!({"fit": "custom"})));
     }
 }

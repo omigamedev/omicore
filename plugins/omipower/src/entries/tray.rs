@@ -1,0 +1,197 @@
+//! Trays and boxes for packs and electronics (plan, section 6.2, the LiPo tray; the visual plan's
+//! `tray` card). A tray is a floor with low rails round the pack, strap slots either side and a
+//! notch for its leads; a box has walls to the pack's top and a printed slide lid. Both are sized
+//! from the pack's largest size plus a loose fit, and carry the grid's holes in their floor.
+
+use super::{bed_face, extrude, face_point, finish_part, floor_field, grid_field, mm, note, readme, round, settings, strap_places, strap_slots, wall_field, Base, Lid, Op};
+use crate::grid::Grid;
+use crate::outline::Piece;
+use crate::packs::{self, Chemistry, Pack, LIPO_NOTES};
+use crate::schema::{above, choice, int, num, opt, Entry, Opt, Params, When};
+use crate::shapes::{circle, rect, rounded};
+use crate::sketch::Plane;
+use crate::{Failure, Host};
+use serde_json::{json, Value};
+
+const PACKS: [Opt; 7] = [
+    opt("2s", "2S LiPo, standard").tip("A 2S hard case at the racing rules' largest: 139 × 47 × 25.1, so every legal pack fits").image("pictures/pack-2s.png"),
+    opt("2s-shorty", "2S LiPo, shorty").tip("97 × 47 × 25.1: the largest shorty found").image("pictures/pack-2s-shorty.png"),
+    opt("2s-low", "2S LiPo, low profile").tip("139 × 47 × 18.5").image("pictures/pack-2s-low.png"),
+    opt("nimh", "NiMH stick").tip("Six sub-C cells in a stick: 140 × 48 × 25 at most").image("pictures/pack-nimh.png"),
+    opt("esc", "ESC").tip("A brushed ESC of the QuicRun 1060 class: 36.5 × 32.2 × 18").image("pictures/pack-esc.png"),
+    opt("receiver", "Receiver").tip("A small 3-channel receiver: 37.6 × 22.3 × 13").image("pictures/pack-receiver.png"),
+    opt("custom", "Custom").tip("Your own pack or box: its length, width and height").image("pictures/pack-custom.png"),
+];
+
+const STYLES: [Opt; 2] = [
+    opt("tray", "Tray").tip("A floor with low rails round the pack: straps hold it down").image("pictures/tray-tray.png"),
+    opt("box", "Box with a lid").tip("Walls to the pack's top and a printed lid sliding in from the lead end").image("pictures/tray-box.png"),
+];
+
+const NOTCHES: [Opt; 3] = [
+    opt("end", "At the end").tip("A notch in the end wall for the leads, 16 mm wide"),
+    opt("side", "At the side").tip("A notch in the side wall near the end"),
+    opt("none", "None").tip("No notch: the leads go over the rails"),
+];
+
+pub fn entry() -> Entry {
+    let custom = || When::Is("pack", "custom");
+    let fields = vec![
+        choice("pack", "Holds", "2s", &PACKS)
+            .help("The pack or the electronics it holds: sized from the largest the type comes in, plus the clearance")
+            .link(readme::TRAYS)
+            .section("Pack"),
+        above("pack_length", "Length (mm)", 139.0, 0.0, 400.0).help("Your pack's length, in mm, its leads' plugs left out").when(custom()),
+        above("pack_width", "Width (mm)", 47.0, 0.0, 300.0).help("Your pack's width, in mm").when(custom()),
+        above("pack_height", "Height (mm)", 25.1, 0.0, 200.0).help("Your pack's height, in mm").when(custom()),
+        num("clearance", "Clearance (mm, 0 = from the printer)", 0.0, 0.0, 2.0)
+            .help("Room added to the pack's length and width, in mm. 0 takes the printer profile's loose fit, 0.55 by default; the visual plan's 0.5 is about the same"),
+        choice("style", "Style", "tray", &STYLES).help("An open tray held by straps, or a closed box with a slide lid").link(readme::TRAYS).section("Tray"),
+        num("rail_height", "Rails (mm)", 8.0, 2.0, 100.0).help("How high the rails stand above the floor round a tray's pack, in mm: a third of the pack's height or so").when(When::NoneOf("style", &["box"])),
+        choice("lead_notch", "Lead notch", "end", &NOTCHES).help("Where the pack's leads leave: a notch in the +X end wall, or in the side near it"),
+        wall_field(2.0),
+        floor_field(2.0),
+        int("straps", "Straps", 2, 0, 4).help("How many straps hold the pack: each passes through a slot either side. 2 for a stick pack"),
+        above("strap_width", "Strap width (mm)", 20.0, 0.0, 50.0).help("Your straps' width, in mm: their slots are 1 mm wider and 3 mm across").when(When::NonZero("straps")),
+        grid_field("Mounting"),
+    ];
+    super::entry("tray", "Tray or box", "Tray", fields)
+}
+
+/// The notch for a pack's leads. // proposal: room for a 2S pack's main and balance leads
+const NOTCH: f64 = 16.0;
+
+pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
+    let s = settings(host)?;
+    let printer = &s.printer;
+    let pack: Pack = match p.choice("pack") {
+        "custom" => Pack { key: "custom", name: "custom pack", size: [p.num("pack_length"), p.num("pack_width"), p.num("pack_height")], chemistry: Chemistry::LiPo },
+        key => packs::pack(key).ok_or_else(|| Failure::Input("pack", "is not a pack this tray knows".into()))?,
+    };
+    let (wall, floor) = (p.num("wall"), p.num("floor"));
+    if wall + 1e-9 < printer.min_wall() {
+        return Err(Failure::Input("wall", format!("is thinner than two printed lines ({} mm with this printer)", mm(round(printer.min_wall())))));
+    }
+    let room = match p.num("clearance") {
+        x if x > 0.0 => x,
+        _ => printer.fit_loose,
+    };
+    let [l, w, h] = pack.size;
+    let inner = [l + room, w + room];
+    let outer = [inner[0] + 2.0 * wall, inner[1] + 2.0 * wall];
+    let boxed = p.choice("style") == "box";
+    let (top, lid) = if boxed {
+        let z = floor + h + room / 2.0 + 0.5;
+        let lid = Lid::new(inner[1] / 2.0, (-inner[0] / 2.0, outer[0] / 2.0), z, wall, printer).map_err(|why| Failure::Input("style", why))?;
+        (z + lid.thickness, Some(lid))
+    } else {
+        let rail = p.num("rail_height");
+        if rail > h + 1e-9 {
+            return Err(Failure::Input("rail_height", format!("is {} mm, higher than the pack, {} mm: choose the box", mm(rail), mm(h))));
+        }
+        (floor + rail, None)
+    };
+    let notch = p.choice("lead_notch");
+    if notch == "side" && inner[0] < NOTCH + 8.0 {
+        return Err(Failure::Input("lead_notch", format!("a side notch needs a pack {} mm long or more", mm(NOTCH + 8.0))));
+    }
+    // As many straps as asked for and fit along the pack, each with 4 mm beside it.
+    let asked = p.int("straps");
+    let strap = p.num("strap_width");
+    let fit = (inner[0] / (strap + 4.0)).floor() as u32;
+    if asked > 0 && fit == 0 {
+        return Err(Failure::Input("strap_width", format!("is {} mm: no strap that wide fits along a {} mm pack", mm(strap), mm(round(inner[0])))));
+    }
+    let straps = asked.min(fit);
+    let grid = Grid::of(p.choice("grid"), s.scale);
+    let hole = grid.map_or(0.0, |g| g.drawn(printer.hole_comp));
+    let holes = grid.map_or(Vec::new(), |g| g.holes(inner, hole / 2.0 + 1.5));
+    let mut base = Base { half: [outer[0] / 2.0, outer[1] / 2.0], corner: 3.0, ..Base::default() };
+    if straps > 0 {
+        let (slots, reach) = strap_slots(&strap_places(inner[0], straps), outer[1] / 2.0, strap);
+        base.slots = slots;
+        base.half[1] = reach;
+    }
+    let label = match pack.key {
+        "2s" => "2S".to_string(),
+        "2s-shorty" => "2S shorty".to_string(),
+        "2s-low" => "2S low".to_string(),
+        "nimh" => "NiMH stick".to_string(),
+        "esc" => "ESC".to_string(),
+        "receiver" => "receiver".to_string(),
+        _ => format!("{}x{}x{}", mm(l), mm(w), mm(h)),
+    };
+    let noun = if boxed { "box" } else { "tray" };
+    let stem = format!("{} {noun} {label}", if pack.chemistry == Chemistry::Electronics { "Electronics" } else { "Battery" });
+    let lid_stem = format!("{} lid {label}", if pack.chemistry == Chemistry::Electronics { "Electronics" } else { "Battery" });
+    let mut stems = vec![stem.clone()];
+    if lid.is_some() {
+        stems.push(lid_stem.clone());
+    }
+    let [ox, oy] = outer;
+    let grid_holes: Vec<Piece> = holes.iter().map(|&c| circle(c, hole / 2.0)).collect();
+    // It prints on its floor: the strap flanges' plate and the body's footprint, less the chamfer
+    // round them, the strap slots and the grid's holes. The point lies well inside the walls.
+    let bed = if straps > 0 { base.bed(printer, &grid_holes) } else { bed_face([ox / 2.0, oy / 2.0], wall.min(3.0), printer, &grid_holes) };
+    let face = face_point(&bed, ox / 2.0).ok_or_else(|| Failure::Input("wall", "leaves the floor no flat face to print on".into()))?;
+    let (mut run, preview) = super::start(host, &stems)?;
+    let (_, name) = run.part(&stem)?;
+    extrude(&mut run, &name, "body", Plane::Across(0.0), &rounded([-ox / 2.0, -oy / 2.0], [ox / 2.0, oy / 2.0], wall.min(3.0)), 0.0, top, Op::New)?;
+    if straps > 0 {
+        extrude(&mut run, &name, "strap flanges", Plane::Across(0.0), &base.outline(), 0.0, floor.clamp(2.0, 3.0).min(top), Op::Join)?;
+    }
+    let [ix, iy] = inner;
+    extrude(&mut run, &name, "pocket", Plane::Across(floor), &[rect([-ix / 2.0, -iy / 2.0], [ix / 2.0, iy / 2.0])], 0.0, top + 1.0 - floor, Op::Cut)?;
+    let leads: Vec<Piece> = match notch {
+        "end" => vec![rect([ix / 2.0 - 0.5, -NOTCH / 2.0], [ox / 2.0 + 0.5, NOTCH / 2.0])],
+        "side" => vec![rect([ix / 2.0 - 4.0 - NOTCH, iy / 2.0 - 0.5], [ix / 2.0 - 4.0, oy / 2.0 + 0.5])],
+        _ => Vec::new(),
+    };
+    // A box's leads leave above its floor: the pack sits on 2 mm of wall there.
+    let notch_foot = if boxed { floor + 2.0 } else { floor };
+    extrude(&mut run, &name, "lead notch", Plane::Across(notch_foot), &leads, 0.0, top + 1.0 - notch_foot, Op::Cut)?;
+    if !holes.is_empty() {
+        extrude(&mut run, &name, "grid holes", Plane::Across(-0.5), &grid_holes, 0.0, floor + 1.0, Op::Cut)?;
+    }
+    if let Some(lid) = &lid {
+        lid.cut(&mut run, &name, top)?;
+    }
+    finish_part(&mut run, &name, &[[0.0, -base.half[1], 0.0]], face, printer, preview)?;
+    let body = run.body();
+    let mut lid_index = None;
+    if let Some(lid) = &lid {
+        lid_index = Some(lid.build(&mut run, &lid_stem, printer, preview)?);
+    }
+    if let Some(i) = lid_index {
+        run.slides(i);
+    }
+    let mut hardware = Vec::new();
+    if straps > 0 {
+        hardware.push(format!("{straps} × hook-and-loop strap {} mm wide, about {} mm long", mm(strap), mm((2.0 * (w + h + floor) + 40.0).round())));
+    }
+    let mut out = json!({
+        "pack": pack.name,
+        "style": noun,
+        "inside_mm": [round(ix), round(iy), round(top - floor)],
+        "clearance_mm": round(room),
+        "size_mm": [round(ox), round(2.0 * base.half[1]), round(top)],
+        "grid_holes": holes.len(),
+        "hardware": hardware,
+        "print": {"face": "the floor, open side up", "material": printer.material, "walls_mm": wall},
+        "body": body,
+    });
+    if let Some(g) = grid {
+        out["grid"] = g.describe(p.choice("grid"), printer.hole_comp);
+    }
+    if pack.chemistry == Chemistry::LiPo {
+        note(&mut out, "notes", LIPO_NOTES.iter().map(|n| n.to_string()).collect());
+    }
+    if straps < asked {
+        note(&mut out, "notes", vec![format!("{straps} of the {asked} straps asked for fit along the pack")]);
+    }
+    run.finish(&mut out)?;
+    if lid_index.is_some() {
+        out["motion_note"] = json!("the lid slides along X on a slider joint: drive it to open the box");
+    }
+    Ok(out)
+}

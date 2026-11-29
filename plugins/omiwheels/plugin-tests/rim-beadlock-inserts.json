@@ -1,0 +1,25 @@
+{
+  "entry": "rim",
+  "description": "A beadlock whose screws go into heat-set inserts",
+  "params": {
+    "beadlock": "ring",
+    "beadlock_fixing": "insert"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Rim 55.9 x 30",
+          "Beadlock ring 55.9"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 20297.87
+      }
+    },
+    "tolerance": 0.001
+  }
+}

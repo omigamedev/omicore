@@ -399,6 +399,30 @@ pub fn chamfer_depth(width: f64) -> f64 {
     width
 }
 
+/// How far inside its flat face a print face's point lies at least, from every edge of the face:
+/// a chamfer's, a hole's, a mouth's (mm). `body.print_face` takes the face nearest its point, so a
+/// point on an edge, or over a chamfer, marks the chamfer, and a part laid on that prints tilted.
+pub const PRINT_FACE_MARGIN: f64 = 0.2;
+
+/// Where to mark a part's print face: the point of the segment from `a` to `b` that lies deepest
+/// in `face` ([`crate::outline::clearance`]), and how deep. `face` is the outline of the flat face
+/// the part lies on, in the part's own XY: its outer edge drawn in by the chamfer on it (a bed
+/// chamfer of 0.4 mm takes 0.4 off a face's edge), and every hole, slot and mouth through it at
+/// the size it opens on the bed. None when no point of the segment lies [`PRINT_FACE_MARGIN`]
+/// deep: there is no flat face left there to print on.
+pub fn print_point(face: &[Piece], a: P, b: P) -> Option<(P, f64)> {
+    let at = |t: f64| [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+    // Every 1/256th of the segment, then finer about the deepest: depth changes no faster than the
+    // point moves, so this finds it to 1/4096th of the segment.
+    const STEPS: u32 = 256;
+    let coarse: Vec<P> = (0..=STEPS).map(|k| at(f64::from(k) / f64::from(STEPS))).collect();
+    let (best, _) = crate::outline::deepest(face, &coarse)?;
+    let t0 = if (b[0] - a[0]).abs() > (b[1] - a[1]).abs() { (best[0] - a[0]) / (b[0] - a[0]) } else if b[1] != a[1] { (best[1] - a[1]) / (b[1] - a[1]) } else { 0.0 };
+    let fine: Vec<P> = (0..=32).map(|k| at((t0 + (f64::from(k) - 16.0) / 16.0 / f64::from(STEPS)).clamp(0.0, 1.0))).collect();
+    let (p, depth) = crate::outline::deepest(face, &fine)?;
+    (depth >= PRINT_FACE_MARGIN).then_some((p, depth))
+}
+
 /// A nanometre, in mm: what the layer boundaries are rounded to, and how far above one a z may
 /// lie, the noise of the arithmetic that got it there, and still count as on it.
 const NANOMETRE: f64 = 1e-6;
@@ -847,5 +871,26 @@ mod tests {
         assert_eq!(countersink_fallback(40.0), 80.0);
         // A 0.4 mm chamfer at 45° is 0.4 mm deep.
         assert_eq!(chamfer_depth(0.4), 0.4);
+    }
+
+    #[test]
+    fn a_print_face_is_marked_deep_in_its_flat_face_or_not_at_all() {
+        // A 12 mm hex's foot, drawn in by a 0.4 mm chamfer (its corners on ±X), round a mouth of
+        // 5.475 mm: midway between the mouth and the foot's flats lies in the mouth, but towards
+        // a corner the ring is 0.46 mm deep.
+        let corner = (12.0 - 0.8) / 3f64.sqrt();
+        let hex: Vec<P> = (0..6).map(|k| crate::outline::polar(corner, PI / 3.0 * f64::from(k))).collect();
+        let foot = [polygon(&hex), Piece::Circle { c: [0.0, 0.0], r: 5.475 }];
+        assert!(crate::outline::clearance(&foot, [(6.0 - 0.4 + 5.075) / 2.0, 0.0]) < 0.0);
+        let (p, depth) = print_point(&foot, [0.0, 0.0], [corner, 0.0]).unwrap();
+        let best = (5.6 - 5.475 * 3f64.sqrt() / 2.0) / (1.0 + 3f64.sqrt() / 2.0);
+        assert!((depth - best).abs() < 1e-3 && (p[0] - (5.475 + best)).abs() < 2e-3 && p[1] == 0.0, "{p:?} {depth}");
+        assert!((crate::outline::clearance(&foot, p) - depth).abs() < 1e-12);
+        // A mouth that leaves less than the margin leaves no print face.
+        assert!(print_point(&[polygon(&hex), Piece::Circle { c: [0.0, 0.0], r: 6.1 }], [0.0, 0.0], [corner, 0.0]).is_none());
+        // Along any segment, either way round.
+        let plate = [polygon(&[[0.0, 0.0], [20.0, 0.0], [20.0, 4.0], [0.0, 4.0]])];
+        let (p, depth) = print_point(&plate, [20.0, 2.0], [0.0, 2.0]).unwrap();
+        assert!((depth - 2.0).abs() < 1e-3 && p[0] > 2.0 - 1e-3 && p[0] < 18.0 + 1e-3, "{p:?}");
     }
 }

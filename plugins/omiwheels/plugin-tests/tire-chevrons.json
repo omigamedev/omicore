@@ -1,0 +1,24 @@
+{
+  "entry": "tire",
+  "description": "Chevrons, their arms leaning 35 degrees",
+  "params": {
+    "tread": "chevrons"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Tire 85 x 35",
+          "Tire insert 85 x 35"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 91061.63
+      }
+    },
+    "tolerance": 0.001
+  }
+}

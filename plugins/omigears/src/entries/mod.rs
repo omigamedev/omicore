@@ -9,10 +9,11 @@ pub mod rack;
 pub mod ring;
 pub mod worm;
 
-use crate::bore::{Bore, Hub};
-use crate::model::Run;
+use crate::bore::{fit_fields, Bore, Fit, Hub};
+use crate::model::{Run, V3};
 use crate::outline::Piece;
 use crate::schema::{choice, flag, int, num, opt, Entry, Field, Opt, Params, When};
+use crate::settings::{self, Printer};
 use crate::sketch::{Plane, Sketch};
 use crate::{Failure, Host};
 use serde_json::{json, Value};
@@ -64,26 +65,117 @@ pub fn check(entry: &str, values: &Value) -> Result<(), Failure> {
     Params::check(&declared, values).map(|_| ())
 }
 
-/// Builds what `entry` makes from its inputs. Every input is checked before the first command, so
-/// a refused input leaves the design as it was.
+/// Builds what `entry` makes from its inputs. Every input is checked before the first command that
+/// changes the design, so a refused input leaves it as it was: only the run's [`Context`] is read
+/// first.
 pub fn build(host: &mut dyn Host, entry: &str, values: &Value) -> Result<Value, Failure> {
     let declared = find(entry).ok_or_else(|| Failure::Input("entry", "unknown entry".into()))?;
     let p = Params::check(&declared, values)?;
+    let ctx = Context::read(host, &p)?;
     match entry {
-        "spur" | "helical" | "herringbone" | "worm-wheel" => cylindrical::build(host, entry, &p),
-        "internal" | "planetary" => ring::build(host, entry, &p),
-        "rack" => rack::build(host, &p),
-        "bevel" | "hypoid" => cone::build(host, entry, &p),
-        "worm" => worm::build(host, &p),
-        "cycloidal" | "cycloidal-drive" => cycloid::build(host, entry, &p),
-        "pulley" | "sprocket" | "ratchet" | "geneva" => mech::build(host, entry, &p),
-        "planetary-gearbox" | "gear-train" | "cycloidal-reducer" => gearbox::build(host, entry, &p),
+        "spur" | "helical" | "herringbone" | "worm-wheel" => cylindrical::build(host, entry, &p, &ctx),
+        "internal" | "planetary" => ring::build(host, entry, &p, &ctx),
+        "rack" => rack::build(host, &p, &ctx),
+        "bevel" | "hypoid" => cone::build(host, entry, &p, &ctx),
+        "worm" => worm::build(host, &p, &ctx),
+        "cycloidal" | "cycloidal-drive" => cycloid::build(host, entry, &p, &ctx),
+        "pulley" | "sprocket" | "ratchet" | "geneva" => mech::build(host, entry, &p, &ctx),
+        "planetary-gearbox" | "gear-train" | "cycloidal-reducer" => gearbox::build(host, entry, &p, &ctx),
         _ => Err(Failure::Input("entry", "unknown entry".into())),
     }
 }
 
+/// The commands a run reads before it builds: they change nothing, so a refusal after them still
+/// leaves the design as it was.
+pub const READS: [&str; 2] = ["plugin.preview", "parameters.list"];
+
+/// What a run knows besides its inputs: whether it is a form's preview, and the printer.
+pub struct Context {
+    /// A form's live preview (`plugin.preview`): the slow gears are built lighter, and no part's
+    /// print face is marked. A run whose result is kept builds everything.
+    pub preview: bool,
+    /// The printer profile, from the design's parameters when the part is printed (the defaults,
+    /// unused, otherwise).
+    pub printer: Printer,
+}
+
+impl Context {
+    /// Asks the design whether this run is a preview, and, for a printed part, reads the printer
+    /// profile: one `parameters.list`.
+    fn read(host: &mut dyn Host, p: &Params) -> Result<Context, Failure> {
+        let preview = host.run("plugin.preview", json!({}))?.get("preview").and_then(Value::as_bool).unwrap_or(false);
+        let printer = if Fit::printed(p) { settings::read(host)?.printer } else { Printer::default() };
+        Ok(Context { preview, printer })
+    }
+
+    /// The fit the inputs ask for: a printed part's holes take the printer's hole compensation and
+    /// a fit class on top, snug for a bore on its shaft, sliding for a hole the part turns on.
+    pub fn fit(&self, p: &Params, module: f64) -> Fit {
+        Fit::of(p, module, &self.printer)
+    }
+
+    /// Starts the run that makes the parts `stems`, on the plane the inputs give.
+    pub fn start<'h>(&self, host: &'h mut dyn Host, stems: &[String], p: &Params) -> Result<Run<'h>, Failure> {
+        Ok(Run::start(host, stems, p.choice("plane"))?.previewing(self.preview))
+    }
+}
+
+/// A point on the flat base (z = 0) of a part turned about its axis, for its print face: on +X,
+/// midway between a hole of radius `inner` (0: none) and the solid's edge at radius `outer`.
+pub(crate) fn on_base(inner: f64, outer: f64) -> V3 {
+    [(inner + outer) / 2.0, 0.0, 0.0]
+}
+
+/// How far a bore reaches from the part's axis: 0 for none.
+pub(crate) fn bore_reach(bore: &Bore) -> f64 {
+    if bore.is_some() {
+        bore.reach()
+    } else {
+        0.0
+    }
+}
+
+/// The sections of OmiGears' README on GitHub that the forms' "More about this field" links open.
+pub(crate) mod readme {
+    macro_rules! section {
+        ($anchor:literal) => {
+            concat!("https://github.com/omigamedev/omigears#", $anchor)
+        };
+    }
+    pub const FORMS: &str = section!("what-every-form-has");
+    pub const EDITING: &str = section!("editing-a-gear");
+    pub const SPUR: &str = section!("spur-helical-and-herringbone-gears");
+    pub const RINGS: &str = section!("internal-gears-racks-and-planetary-sets");
+    pub const BEVEL: &str = section!("bevel-and-hypoid-gears");
+    pub const WORM: &str = section!("worms-and-worm-wheels");
+    pub const CYCLOIDAL: &str = section!("cycloidal-gears");
+    pub const GEARBOX: &str = section!("planetary-gearbox-planetary-gearbox");
+    pub const TRAIN: &str = section!("gear-train-gear-train");
+    pub const REDUCER: &str = section!("cycloidal-reducer-cycloidal-reducer");
+    pub const PULLEYS: &str = section!("pulleys-and-sprockets");
+    pub const RATCHET: &str = section!("ratchet-and-geneva-drive");
+    pub const PRINTING: &str = section!("printing-gears");
+}
+
+/// The README section that explains a field the forms share (the fit, the bore, the joints), for
+/// the fields omicore declares.
+fn shared_link(key: &str) -> Option<&'static str> {
+    match key {
+        "fit" | "bore" | "bore_shape" | "bore_flat" | "sun_bore" | "sun_bore_shape" | "sun_bore_flat" | "joints" => Some(readme::FORMS),
+        "backlash" | "clearance" => Some(readme::PRINTING),
+        _ => None,
+    }
+}
+
 pub(crate) fn entry(name: &'static str, title: &'static str, ribbon: &'static str, job: bool, fields: Vec<Field>) -> Entry {
-    Entry { name, title, ribbon, group: group_of(name), icon: icon_of(name), job, read: false, fields }
+    let fields = fields
+        .into_iter()
+        .map(|f| match (f.link, shared_link(f.key)) {
+            (None, Some(url)) => f.link(url),
+            _ => f,
+        })
+        .collect();
+    Entry { name, title, ribbon, group: group_of(name), icon: icon_of(name), job, read: false, hook: false, fields }
 }
 
 /// The ribbon button an entry is listed under: single gears and pairs under Gears; sets,
@@ -121,18 +213,86 @@ fn icon_of(name: &'static str) -> &'static str {
     }
 }
 
-/// Teeth, module and pressure angle: what every involute gear starts with.
+/// The help of a gear's tooth count.
+pub(crate) const TEETH: &str = "How many teeth the gear has; with the module they set its size: pitch diameter = module × teeth. 12 to 60 is usual";
+/// The help of an involute gear's module.
+pub(crate) const MODULE: &str = "The tooth size in mm: the pitch diameter is module × teeth, and gears mesh only with the same module. 1.5 to 2 prints best";
+/// The help of an involute gear's pressure angle.
+pub(crate) const PRESSURE_ANGLE: &str = "The flanks' slope in degrees: 20 is standard, and 25 makes stronger teeth. Gears in mesh have the same";
+/// The help of a gear's face width.
+pub(crate) const FACE_WIDTH: &str = "The gear's width along its axis, in mm; a mate has the same. 6 to 12 × module is usual";
+
+/// Teeth, their size and pressure angle: what every involute gear starts with.
 pub(crate) fn tooth_fields(teeth: u32, normal: bool) -> Vec<Field> {
+    let mut f = vec![int("teeth", "Teeth", teeth, 6, 150).help(TEETH)];
+    f.extend(module_fields(if normal {
+        num("module", "Normal module (mm)", 2.0, 0.1, 50.0)
+            .help("The tooth size in mm, square to the slanted teeth: the pitch diameter is module × teeth / cos(helix angle). Mates have the same. 1.5 to 2 prints best")
+    } else {
+        num("module", "Module (mm)", 2.0, 0.1, 50.0).help(MODULE)
+    }));
+    f.push(num("pressure_angle", if normal { "Normal pressure angle (°)" } else { "Pressure angle (°)" }, 20.0, 10.0, 35.0).help(PRESSURE_ANGLE));
+    f
+}
+
+/// The tooth sizes besides a module typed in mm, as the Tooth size choice offers them: three
+/// diametral pitches P, teeth per inch of pitch diameter (module = 25.4 / P), and Tamiya's module.
+pub(crate) const TOOTH_SIZES: [(&str, f64); 4] = [("32p", 25.4 / 32.0), ("48p", 25.4 / 48.0), ("64p", 25.4 / 64.0), ("tamiya", 0.6)];
+
+/// The Tooth size choice's values that give the module themselves.
+const SIZED: [&str; 4] = ["32p", "48p", "64p", "tamiya"];
+
+/// The Tooth size choice, and `module`, which shows while the choice leaves the size to it.
+pub(crate) fn module_fields(module: Field) -> Vec<Field> {
+    const SIZES: [Opt; 5] = [
+        opt("module", "Module").tip("The module typed below, in mm").image("pictures/tooth-module.png"),
+        opt("32p", "32P (module 0.794)").tip("32 teeth per inch of pitch diameter: coarse RC car gears").image("pictures/tooth-32p.png"),
+        opt("48p", "48P (module 0.529)").tip("48 teeth per inch of pitch diameter: most RC cars' pinions and spurs").image("pictures/tooth-48p.png"),
+        opt("64p", "64P (module 0.397)").tip("64 teeth per inch of pitch diameter: fine RC car gears").image("pictures/tooth-64p.png"),
+        opt("tamiya", "Tamiya module 0.6").tip("The 0.6 module of Tamiya's pinions and spur gears").image("pictures/tooth-tamiya.png"),
+    ];
     vec![
-        int("teeth", "Teeth", teeth, 6, 150),
-        num("module", if normal { "Normal module (mm)" } else { "Module (mm)" }, 2.0, 0.1, 50.0).help("Tooth size: the pitch diameter is module x teeth. Gears mesh only with the same module"),
-        num("pressure_angle", if normal { "Normal pressure angle (°)" } else { "Pressure angle (°)" }, 20.0, 10.0, 35.0),
+        choice("tooth_size", "Tooth size", "module", &SIZES)
+            .help("How the teeth are sized: by a module in mm, or by a diametral pitch P, teeth per inch of pitch diameter (module = 25.4 / P), as RC cars' gears are. Gears in mesh have the same"),
+        // Shown unless a size is chosen, so that a script that gives the module alone keeps it.
+        module.when(When::NoneOf("tooth_size", &SIZED)),
     ]
 }
 
-pub(crate) fn hand_field(title: &'static str, default: &'static str) -> Field {
-    let options = [Opt { value: "right", title: "Right hand", icon: Some("icons/hand-right.svg") }, Opt { value: "left", title: "Left hand", icon: Some("icons/hand-left.svg") }];
-    choice("hand", title, default, &options)
+/// The module the inputs give: typed, or the one the Tooth size chosen stands for.
+pub(crate) fn module_of(p: &Params) -> f64 {
+    let size = p.choice("tooth_size");
+    TOOTH_SIZES.iter().find(|(key, _)| *key == size).map_or_else(|| p.num("module"), |(_, module)| *module)
+}
+
+/// The diametral pitch the inputs give the teeth as, if any.
+pub(crate) fn diametral_pitch(p: &Params) -> Option<u32> {
+    match p.choice("tooth_size") {
+        "32p" => Some(32),
+        "48p" => Some(48),
+        "64p" => Some(64),
+        _ => None,
+    }
+}
+
+/// The teeth's size in a part's name: the module, `m2`, or the pitch it was given as, `48P`.
+pub(crate) fn size_tag(p: &Params, module: f64) -> String {
+    diametral_pitch(p).map_or_else(|| format!("m{module}"), |dp| format!("{dp}P"))
+}
+
+/// A helical gear's hand, drawn as a helical gear; and a herringbone gear's, the hand of its upper
+/// half, drawn as a herringbone gear.
+pub(crate) const HANDS: [Opt; 2] = [
+    opt("right", "Right hand").icon("icons/hand-right.svg").image("pictures/hand-right.png"),
+    opt("left", "Left hand").icon("icons/hand-left.svg").image("pictures/hand-left.png"),
+];
+pub(crate) const HERRINGBONE_HANDS: [Opt; 2] = [
+    opt("right", "Right hand").icon("icons/hand-right.svg").image("pictures/herringbone-right.png"),
+    opt("left", "Left hand").icon("icons/hand-left.svg").image("pictures/herringbone-left.png"),
+];
+
+pub(crate) fn hand_field(title: &'static str, default: &'static str, help: &'static str, options: &[Opt]) -> Field {
+    choice("hand", title, default, options).help(help)
 }
 
 /// The Tooth modifications section. `shift` leaves out profile shift for sets placed at standard
@@ -140,11 +300,25 @@ pub(crate) fn hand_field(title: &'static str, default: &'static str) -> Field {
 pub(crate) fn mods_fields(shift: bool, show: Option<When>) -> Vec<Field> {
     let mut fields = Vec::new();
     if shift {
-        fields.push(num("profile_shift", "Profile shift x", 0.0, -0.6, 1.2).help("Moves the teeth out by x times the module: a positive shift thickens the root and avoids undercut on few teeth"));
+        fields.push(
+            num("profile_shift", "Profile shift x", 0.0, -0.6, 1.2)
+                .help("Moves the teeth out by x × module. 0 is standard; a positive shift thickens the root and avoids undercut on few teeth: (17 − teeth) / 17 at 20°")
+                .link(readme::SPUR),
+        );
     }
-    fields.push(num("root_fillet", "Root fillet (× module)", 0.3, 0.0, 0.6).help("Rounds the foot of each tooth, which makes it stronger. One too large for the tooth space is drawn as large as fits"));
-    fields.push(num("tip_relief", "Tip relief (mm)", 0.0, 0.0, 5.0).help("Taken off each flank at the tip, so teeth enter the mesh without a knock"));
-    fields.push(num("relief_length", "Relief length (fraction of the addendum)", 0.5, 0.0, 1.0).when(When::NonZero("tip_relief")));
+    fields.push(
+        num("root_fillet", "Root fillet (× module)", 0.3, 0.0, 0.6)
+            .help("The radius rounding each tooth's foot, × module: a larger one makes stronger teeth. 0.25 to 0.38; one too large for the space is drawn as large as fits")
+            .link(readme::SPUR),
+    );
+    fields.push(
+        num("tip_relief", "Tip relief (mm)", 0.0, 0.0, 5.0).help("Taken off each flank at the tip, in mm, so teeth enter the mesh without a knock. 0: none; about 0.02 × module").link(readme::SPUR),
+    );
+    fields.push(
+        num("relief_length", "Relief length (fraction of the addendum)", 0.5, 0.0, 1.0)
+            .help("How far down the flank the tip relief runs, as a fraction of the addendum, the tooth above the pitch circle. 0.5 is usual")
+            .when(When::NonZero("tip_relief")),
+    );
     let mut fields: Vec<Field> = fields
         .into_iter()
         .map(|f| match &show {
@@ -159,16 +333,31 @@ pub(crate) fn mods_fields(shift: bool, show: Option<When>) -> Vec<Field> {
 /// The Placement section: the plane the part lies on, and for a set whether its parts are joined
 /// so that they turn together (`joints` says when the set has more than one part).
 pub(crate) fn place_fields(joints: Option<Option<When>>) -> Vec<Field> {
-    let planes = [opt("XY", "XY (axis along Z)"), opt("XZ", "XZ (axis along Y)"), opt("YZ", "YZ (axis along X)")];
-    let mut fields = vec![choice("plane", "Plane", "XY", &planes).help("The plane the part lies on. It is a component: move or join it afterwards as any other").section("Placement")];
+    const PLANES: [Opt; 3] = [
+        opt("XY", "XY (axis along Z)").image("pictures/plane-xy.png"),
+        opt("XZ", "XZ (axis along Y)").image("pictures/plane-xz.png"),
+        opt("YZ", "YZ (axis along X)").image("pictures/plane-yz.png"),
+    ];
+    let mut fields = vec![choice("plane", "Plane", "XY", &PLANES)
+        .help("The plane the part lies on, its axis square to it; XY lays it flat. Each part is a component: move or join it afterwards as any other")
+        .section("Placement")];
     if let Some(when) = joints {
-        let field = flag("joints", "Joints: the parts turn together", true).help("A revolute joint for each part and a gear coupling between them, so driving one turns the others");
+        let field = flag("joints", "Joints: the parts turn together", true)
+            .help("A revolute joint for each part and a gear coupling between them, so driving one turns the others. Clear it to place the parts only");
         fields.push(match when {
             Some(when) => field.when(when),
             None => field,
         });
     }
     fields
+}
+
+/// The Fit section of a cycloidal disc, whose backlash is the room between its lobes and the pins.
+pub(crate) fn disc_fit_fields() -> Vec<Field> {
+    fit_fields(Some("Gap between disc and pins (mm)"))
+        .into_iter()
+        .map(|f| if f.key == "backlash" { f.help("The room left between the disc's lobes and the pins, in mm, so the disc runs freely. 0.1 suits most printers") } else { f })
+        .collect()
 }
 
 /// What a common printer (a 0.4 mm nozzle, lines 0.45 mm wide) makes of teeth of this module

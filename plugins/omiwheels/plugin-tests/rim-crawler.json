@@ -1,0 +1,30 @@
+{
+  "entry": "rim",
+  "description": "A 1.9 in crawler rim with a beadlock and its crawler tire, the hub 5 mm inboard",
+  "params": {
+    "class": "crawler",
+    "beadlock": "ring",
+    "offset": 5,
+    "tire": true,
+    "tread": "crawler"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Rim 48.3 x 26.5",
+          "Beadlock ring 48.3",
+          "Tire 108 x 29.5",
+          "Tire insert 108 x 29.5"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 4,
+      "total": {
+        "volume_mm3": 203019.3
+      }
+    },
+    "tolerance": 0.001
+  }
+}

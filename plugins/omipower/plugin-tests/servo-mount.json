@@ -1,0 +1,55 @@
+{
+  "entry": "servo-mount",
+  "description": "Defaults: a standard servo on two posts, printed pins under its four ear holes, the servo shown",
+  "params": {},
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Servo mount standard"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 44238.56
+      },
+      "bodies": [
+        {
+          "name": "Servo mount standard",
+          "volume_mm3": 13818.88,
+          "bbox": {
+            "min": [
+              -35.0,
+              -15.0,
+              0.0
+            ],
+            "max": [
+              35.0,
+              15.0,
+              33.0
+            ]
+          }
+        },
+        {
+          "name": "Standard servo (reference)",
+          "volume_mm3": 30419.68,
+          "bbox": {
+            "min": [
+              -27.25,
+              -10.1,
+              3.0
+            ],
+            "max": [
+              27.25,
+              10.1,
+              45.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "entry": "tire",
+  "description": "A tire for a beadlock rim: flush with the rim's outer face",
+  "params": {
+    "beadlock": "ring"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Tire 85 x 33",
+          "Tire insert 85 x 33"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 83975.01
+      }
+    },
+    "tolerance": 0.001
+  }
+}

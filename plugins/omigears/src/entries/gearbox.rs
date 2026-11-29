@@ -5,14 +5,15 @@
 //! They are drawn to be printed: every part lies flat, and the pins that planets and output discs
 //! turn on are holes for steel pins or screws, not printed studs.
 
+use super::cycloid::{between_holes, drive_fields, OUTPUT_PIN};
 use super::cylindrical::{Style, Wheel};
-use super::ring::{ring_part, rim_of, Set, RIM_HELP};
-use super::{blame, entry, place_fields, print_notes, refuse, round, slab, tooth_fields, warn};
+use super::ring::{ring_part, rim_of, Set, PLANETS, PLANET_TEETH, RIM_HELP, SUN_TEETH};
+use super::{blame, bore_reach, diametral_pitch, disc_fit_fields, entry, module_fields, module_of, on_base, place_fields, print_notes, readme, refuse, round, size_tag, slab, tooth_fields, warn, Context, FACE_WIDTH, MODULE, PRESSURE_ANGLE};
 use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, Fit, Shape, BORE};
 use crate::gear::{CycloidalDrive, Mods, Planetary, SpurGear};
 use crate::model::{Place, Run};
 use crate::outline::{polar, polygon, Piece};
-use crate::schema::{above, choice, flag, int, num, opt, Entry, Field, Params, When, FAR};
+use crate::schema::{above, choice, flag, int, num, opt, Entry, Field, Opt, Params, When, FAR};
 use crate::sketch::{Plane, Sketch};
 use crate::{Failure, Host};
 use serde_json::{json, Value};
@@ -20,11 +21,17 @@ use std::f64::consts::PI;
 
 /// The output shaft's fields: its section, size and length.
 fn output_fields() -> Vec<Field> {
+    const SHAFTS: [Opt; 4] = [
+        opt("round", "Round").image("pictures/shaft-round.png"),
+        opt("d", "D (one flat)").tip("Round with a flat 0.5 mm deep, for a set screw").image("pictures/shaft-d.png"),
+        opt("hex", "Hexagon").image("pictures/shaft-hex.png"),
+        opt("square", "Square").image("pictures/shaft-square.png"),
+    ];
     vec![
-        choice("output_shape", "Output shaft", "round", &[opt("round", "Round"), opt("d", "D (one flat)"), opt("hex", "Hexagon"), opt("square", "Square")]).section("Output"),
-        above("output_diameter", "Output shaft size (mm)", 8.0, 0.0, FAR).help("Its diameter, or its width across flats"),
-        above("output_length", "Output shaft length (mm)", 15.0, 0.0, FAR),
-        above("carrier", "Carrier plate thickness (mm)", 4.0, 0.0, FAR).help("The disc that holds the pins"),
+        choice("output_shape", "Output shaft", "round", &SHAFTS).help("The section of the shaft the gearbox drives its load with").section("Output"),
+        above("output_diameter", "Output shaft size (mm)", 8.0, 0.0, FAR).help("The output shaft's diameter, or its width across flats, in mm. 8 is typical"),
+        above("output_length", "Output shaft length (mm)", 15.0, 0.0, FAR).help("How far the output shaft stands out, in mm. 10 to 20 is typical"),
+        above("carrier", "Carrier plate thickness (mm)", 4.0, 0.0, FAR).help("The thickness of each plate that holds pins (the carriers, the output plate), in mm. 3 to 5 is typical"),
     ]
 }
 
@@ -41,16 +48,22 @@ fn output_shaft(p: &Params) -> Bore {
 
 pub fn planetary_gearbox() -> Entry {
     let mut f = vec![
-        int("sun_teeth", "Sun teeth", 12, 6, 150),
-        int("planet_teeth", "Planet teeth", 18, 6, 150).help("The ring has sun + 2 x planet teeth"),
-        int("planets", "Planets", 3, 2, 12).help("They space evenly only when sun + ring teeth divide by their number"),
-        int("stages", "Stages", 1, 1, 4).help("Each stage reduces again by 1 + ring / sun teeth, inside the same ring"),
-        num("module", "Module (mm)", 1.5, 0.1, 50.0),
-        num("pressure_angle", "Pressure angle (°)", 20.0, 14.5, 30.0),
-        above("thickness", "Face width of a stage (mm)", 8.0, 0.0, FAR),
-        num("rim", "Rim (mm, 0 = auto)", 0.0, 0.0, FAR).help(RIM_HELP),
-        above("planet_pin", "Planet pins (mm)", 3.0, 0.0, FAR).help("Each planet turns on a steel pin or screw of this diameter, held in its carrier's holes"),
+        int("sun_teeth", "Sun teeth", 12, 6, 150).help(SUN_TEETH),
+        int("planet_teeth", "Planet teeth", 18, 6, 150).help(PLANET_TEETH),
+        int("planets", "Planets", 3, 2, 12).help(PLANETS).link(readme::RINGS),
+        int("stages", "Stages", 1, 1, 4)
+            .help("How many stages stand one over the other in the ring, each reducing again by 1 + ring / sun teeth: 2 stages of 5:1 make 25:1")
+            .link(readme::GEARBOX),
     ];
+    f.extend(module_fields(num("module", "Module (mm)", 1.5, 0.1, 50.0).help(MODULE)));
+    f.extend([
+        num("pressure_angle", "Pressure angle (°)", 20.0, 14.5, 30.0).help(PRESSURE_ANGLE),
+        above("thickness", "Face width of a stage (mm)", 8.0, 0.0, FAR).help("The width of each stage's gears, in mm; the ring is as tall as the stages. 6 to 12 × module is usual"),
+        num("rim", "Rim (mm, 0 = auto)", 0.0, 0.0, FAR).help(RIM_HELP),
+        above("planet_pin", "Planet pins (mm)", 3.0, 0.0, FAR)
+            .help("Each planet turns on a steel pin or screw of this diameter, in mm, held in its carrier's holes. 3 takes M3 screws")
+            .link(readme::GEARBOX),
+    ]);
     f.extend(bore_fields(&BORE, "Sun's bore (mm, 0 = none)").into_iter().enumerate().map(|(i, x)| if i == 0 { x.section("Input") } else { x }));
     f.extend(output_fields());
     f.extend(fit_fields(Some("Backlash (mm)")));
@@ -60,46 +73,53 @@ pub fn planetary_gearbox() -> Entry {
 
 pub fn gear_train() -> Entry {
     let mut f = vec![
-        int("pinion_teeth", "Pinion teeth", 12, 6, 150),
-        int("gear_teeth", "Gear teeth", 36, 6, 150).help("Each stage reduces by gear / pinion teeth"),
-        int("stages", "Stages", 2, 1, 6).help("The compound gears, each a gear with the next stage's pinion on it, alternate between two shafts"),
+        int("pinion_teeth", "Pinion teeth", 12, 6, 150).help("The small gear of each stage. Each stage reduces by gear / pinion teeth: 36 and 12 make 3:1"),
+        int("gear_teeth", "Gear teeth", 36, 6, 150).help("The large gear of each stage. Each stage reduces by gear / pinion teeth: 36 and 12 make 3:1"),
+        int("stages", "Stages", 2, 1, 6)
+            .help("How many stages: compound gears, each a gear with the next pinion on it, alternate between two shafts. The ratio is (gear / pinion)^stages: 9:1 with the defaults")
+            .link(readme::TRAIN),
     ];
     f.extend(tooth_fields(20, false).into_iter().skip(1));
-    f.push(above("thickness", "Face width (mm)", 10.0, 0.0, FAR));
-    f.push(above("shaft", "Shafts (mm)", 5.0, 0.0, FAR).help("The two shafts the compound gears turn on"));
+    f.push(above("thickness", "Face width (mm)", 10.0, 0.0, FAR).help(FACE_WIDTH));
+    f.push(above("shaft", "Shafts (mm)", 5.0, 0.0, FAR).help("The diameter of the two shafts the compound gears turn on, in mm; their holes are a little larger. 3 to 8 is typical"));
     f.extend(bore_fields(&BORE, "Input pinion's bore (mm, 0 = none)").into_iter().enumerate().map(|(i, x)| if i == 0 { x.section("Input and output") } else { x }));
-    f.push(num("output_bore", "Output gear's bore (mm, 0 = as the shafts)", 0.0, 0.0, FAR).help("In the same shape as the input pinion's bore"));
-    f.push(flag("frame", "Build the two plates", true).help("One under and one over the gears, with holes for the shafts and for a spacer at each corner").section("Frame"));
-    f.push(above("plate", "Plate thickness (mm)", 4.0, 0.0, FAR).when(When::On("frame")));
+    f.push(
+        num("output_bore", "Output gear's bore (mm, 0 = as the shafts)", 0.0, 0.0, FAR)
+            .help("The output gear's bore in mm, in the same shape as the input pinion's. 0: it turns on its shaft as the compound gears do"),
+    );
+    f.push(
+        flag("frame", "Build the two plates", true)
+            .help("One plate under and one over the gears, with holes for the shafts and for a spacer at each corner")
+            .link(readme::TRAIN)
+            .section("Frame"),
+    );
+    f.push(above("plate", "Plate thickness (mm)", 4.0, 0.0, FAR).help("Each plate's thickness, in mm. 3 to 5 is typical").when(When::NotOff("frame")));
     f.extend(fit_fields(Some("Backlash (mm)")));
     f.extend(place_fields(Some(None)));
     entry("gear-train", "Gear train", "Gear train", false, f)
 }
 
 pub fn cycloidal_reducer() -> Entry {
-    let mut f = vec![
-        int("pins", "Pins (ratio = pins − 1)", 12, 4, 60),
-        num("pin_circle_diameter", "Pin circle diameter (mm)", 60.0, 10.0, FAR),
-        above("pin_diameter", "Pin diameter (mm)", 6.0, 0.0, FAR),
-        above("eccentricity", "Eccentricity (mm)", 1.5, 0.0, FAR).help("How far the disc's centre is from the drive's axis: less than the pin circle's radius over the pins"),
-        above("thickness", "Disc and housing thickness (mm)", 8.0, 0.0, FAR),
-        above("housing_wall", "Housing wall (mm)", 5.0, 0.0, FAR),
-        above("journal", "Eccentric's journal (mm)", 15.0, 0.0, FAR).help("The disc turns on it: its diameter, or the outside of a ball bearing fitted over a smaller one"),
-        int("output_pins", "Output pins", 6, 3, 24).help("Steel pins held in the output plate; each runs round a hole of the disc"),
-        above("output_pin_diameter", "Output pin diameter (mm)", 5.0, 0.0, FAR).help("Each hole is the pin plus twice the eccentricity"),
-    ];
+    let mut f = drive_fields();
+    f.extend([
+        above("journal", "Eccentric's journal (mm)", 15.0, 0.0, FAR)
+            .help("What the disc turns on: the journal's diameter in mm, or the outside of a ball bearing fitted over a smaller one (a 608's is 22). 15 is typical")
+            .link(readme::REDUCER),
+        int("output_pins", "Output pins", 6, 3, 24).help("Steel pins held in the output plate, each running round a hole of the disc. 4 to 8 is usual"),
+        above("output_pin_diameter", "Output pin diameter (mm)", 5.0, 0.0, FAR).help(OUTPUT_PIN),
+    ]);
     f.extend(bore_fields(&BORE, "Input bore (mm, 0 = none)").into_iter().enumerate().map(|(i, x)| if i == 0 { x.section("Input") } else { x }));
     f.extend(output_fields());
-    f.extend(fit_fields(Some("Gap between disc and pins (mm)")));
+    f.extend(disc_fit_fields());
     f.extend(place_fields(Some(None)));
     entry("cycloidal-reducer", "Cycloidal reducer", "Cyclo reducer", false, f)
 }
 
-pub fn build(host: &mut dyn Host, entry: &str, p: &Params) -> Result<Value, Failure> {
+pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Result<Value, Failure> {
     match entry {
-        "planetary-gearbox" => build_planetary(host, p),
-        "gear-train" => build_train(host, p),
-        _ => build_cycloidal(host, p),
+        "planetary-gearbox" => build_planetary(host, p, ctx),
+        "gear-train" => build_train(host, p, ctx),
+        _ => build_cycloidal(host, p, ctx),
     }
 }
 
@@ -118,9 +138,9 @@ fn plate_with(run: &mut Run, name: &str, plate: &[Piece], thickness: f64, top: &
     Ok(body)
 }
 
-fn build_planetary(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
-    let module = p.num("module");
-    let fit = Fit::of(p, module);
+fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Failure> {
+    let module = module_of(p);
+    let fit = ctx.fit(p, module);
     let set = Set::of(Planetary {
         sun_teeth: p.int("sun_teeth"),
         planet_teeth: p.int("planet_teeth"),
@@ -136,13 +156,13 @@ fn build_planetary(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let g = &set.p;
     let (stages, face, plate, gap) = (p.int("stages") as usize, p.num("thickness"), p.num("carrier"), axial_gap(&fit));
     let wheel = |stem: String, teeth: u32, bore: Bore| Wheel { stem, gear: g.spur(teeth), style: Style::Straight, right: true, thickness: face, crowning: 0.0, bore, hub: None };
-    let tag = format!("z{}/{}/{} m{}", g.sun_teeth, g.planet_teeth, g.ring_teeth(), module);
+    let tag = format!("z{}/{}/{} {}", g.sun_teeth, g.planet_teeth, g.ring_teeth(), size_tag(p, module));
     let sun = wheel(format!("Gearbox sun {tag}"), g.sun_teeth, Bore::of(p, &BORE, &fit));
     sun.check(&BORE).map_err(blame("teeth", "sun_teeth"))?;
-    // A planet runs on its pin: the fit's clearance and a little more.
+    // A planet turns on its pin: the fit's running clearance, a sliding fit when printed.
     const PIN: BoreKeys = BoreKeys { size: "planet_pin", shape: "planet_pin", flat: "planet_pin" };
     let pin = p.num("planet_pin");
-    let planet = wheel(format!("Gearbox planet {tag}"), g.planet_teeth, Bore::round(pin, fit.clearance + 0.1));
+    let planet = wheel(format!("Gearbox planet {tag}"), g.planet_teeth, Bore::round(pin, fit.running));
     planet.check(&PIN).map_err(blame("teeth", "planet_teeth"))?;
     let ring = g.ring();
     ring.bore_outline(set.ring_turn).map_err(refuse)?;
@@ -169,7 +189,7 @@ fn build_planetary(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if stages > 1 {
         stems.push(carrier_stem.clone());
     }
-    let mut run = Run::start(host, &stems, p.choice("plane"))?;
+    let mut run = ctx.start(host, &stems, p)?;
     // Stage k's gears start `rise` above the one before: a face, a gap, a carrier, a gap.
     let rise = face + gap + plate + gap;
     let height = stages as f64 * (face + gap + plate) + (stages - 1) as f64 * gap;
@@ -204,12 +224,15 @@ fn build_planetary(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     run.progress(0.6, "output");
     let (output, name) = run.part(&output_stem)?;
     bodies.push(plate_with(&mut run, &name, &carrier_plate, plate, &shaft.outline([0.0, 0.0], 0.0), length, "shaft")?);
+    // A carrier lies on its plate, the shaft or the next sun on top: its middle has no hole.
+    run.print_face([0.0, 0.0, 0.0])?;
     run.place(output, Place::shift([0.0, 0.0, (stages - 1) as f64 * rise + face + gap]));
     let mut carriers = Vec::new();
     if stages > 1 {
         run.progress(0.8, "carriers");
         let (index, name) = run.part(&carrier_stem)?;
         bodies.push(plate_with(&mut run, &name, &carrier_plate, plate, &next_sun, gap + face, "sun")?);
+        run.print_face([0.0, 0.0, 0.0])?;
         for stage in 0..stages - 1 {
             let place = Place::shift([0.0, 0.0, stage as f64 * rise + face + gap]);
             if stage == 0 {
@@ -269,6 +292,9 @@ fn build_planetary(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if sun.bore.is_some() {
         out["bore"] = sun.bore.describe();
     }
+    if let Some(dp) = diametral_pitch(p) {
+        out["diametral_pitch"] = json!(dp);
+    }
     if fit.name == "print" {
         let land = |teeth: u32| g.spur(teeth).tooth().map_or(0.0, |t| 2.0 * t.tip.0 * t.tip.1);
         warn(&mut out, print_notes(module, land(g.sun_teeth).min(land(g.planet_teeth))));
@@ -277,9 +303,10 @@ fn build_planetary(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     Ok(out)
 }
 
-fn build_train(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
-    let module = p.num("module");
-    let fit = Fit::of(p, module);
+fn build_train(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Failure> {
+    let module = module_of(p);
+    let tag = size_tag(p, module);
+    let fit = ctx.fit(p, module);
     let (zp, zg, stages) = (p.int("pinion_teeth"), p.int("gear_teeth"), p.int("stages") as usize);
     let (face, gap) = (p.num("thickness"), axial_gap(&fit));
     let gear = |teeth: u32| SpurGear { teeth, module, pressure_angle: p.num("pressure_angle"), helix_angle: 0.0, backlash: fit.backlash, flank_points: 8, mods: Mods { root_fillet: 0.3, ..Mods::default() } };
@@ -289,17 +316,17 @@ fn build_train(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     const SHAFT: BoreKeys = BoreKeys { size: "shaft", shape: "shaft", flat: "shaft" };
     const OUTPUT: BoreKeys = BoreKeys { size: "output_bore", shape: "bore_shape", flat: "bore_flat" };
     let shaft = p.num("shaft");
-    let running = Bore::round(shaft, fit.clearance + 0.1);
+    let running = Bore::round(shaft, fit.running);
     let input = Bore::of(p, &BORE, &fit);
-    let pinion = wheel(format!("Train pinion z{zp} m{module}"), zp, input);
+    let pinion = wheel(format!("Train pinion z{zp} {tag}"), zp, input);
     pinion.check(&BORE).map_err(blame("teeth", "pinion_teeth"))?;
     let given = p.num("output_bore");
     let output_bore = if given > 0.0 { Bore { size: given, flat: 0.0, ..input } } else { running };
-    let output = wheel(format!("Train output gear z{zg} m{module}"), zg, output_bore);
+    let output = wheel(format!("Train output gear z{zg} {tag}"), zg, output_bore);
     output.check(if given > 0.0 { &OUTPUT } else { &SHAFT }).map_err(blame("teeth", "gear_teeth"))?;
     // A compound gear: the gear below, the next stage's pinion on it through the gap.
     let compound = stages > 1;
-    let cluster_stem = format!("Train compound gear z{zg}/{zp} m{module}");
+    let cluster_stem = format!("Train compound gear z{zg}/{zp} {tag}");
     let mut big = gear(zg).outline(0.0).map_err(blame("teeth", "gear_teeth"))?;
     let mut small = gear(zp).outline(0.0).map_err(blame("teeth", "pinion_teeth"))?;
     if compound {
@@ -310,7 +337,7 @@ fn build_train(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let centre = module * f64::from(zp + zg) / 2.0;
     let frame = p.flag("frame");
     let plate = if frame { p.num("plate") } else { 0.0 };
-    let plate_stem = format!("Train plate z{zp}/{zg} m{module}");
+    let plate_stem = format!("Train plate z{zp}/{zg} {tag}");
     let mut stems = vec![pinion.stem.clone(), output.stem.clone()];
     if compound {
         stems.push(cluster_stem.clone());
@@ -318,7 +345,7 @@ fn build_train(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if frame {
         stems.push(plate_stem.clone());
     }
-    let mut run = Run::start(host, &stems, p.choice("plane"))?;
+    let mut run = ctx.start(host, &stems, p)?;
     // Element 0 is the input pinion on the first shaft, at the origin; each one after is on the
     // other shaft from the one that drives it. Its turn puts a tooth space on the driver's tooth.
     let level = face + gap;
@@ -347,6 +374,8 @@ fn build_train(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         let body = run.feature("solid.extrude", json!({"sketch": sketch, "distance": round(face), "operation": "new", "name": format!("{name} gear"), "body_name": name}))?;
         let sketch = run.sketch(&Sketch::of(format!("{name} pinion profile"), Plane::Across(face), &small))?;
         run.feature("solid.extrude", json!({"sketch": sketch, "distance": round(gap + face), "operation": "join", "targets": [body], "name": format!("{name} pinion")}))?;
+        // It lies on its gear, the pinion on top.
+        run.print_face(on_base(running.reach(), gear(zg).circles().root))?;
         bodies.push(body);
         run.place(index, places[0]);
         elements.push(index);
@@ -368,6 +397,8 @@ fn build_train(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         pieces.extend([[x0 + 4.0, -reach + 4.0], [x1 - 4.0, -reach + 4.0], [x1 - 4.0, reach - 4.0], [x0 + 4.0, reach - 4.0]].map(|c| Piece::Circle { c, r: 1.7 }));
         let (index, name) = run.part(&plate_stem)?;
         slab(&mut run, &name, &pieces, plate)?;
+        // Midway between the shafts, 2 mm in from the long edge: clear of the corner holes.
+        run.print_face([centre / 2.0, 2.0 - reach, 0.0])?;
         bodies.push(run.body());
         run.place(index, Place::shift([0.0, 0.0, -gap - plate]));
         plates.push(index);
@@ -401,6 +432,9 @@ fn build_train(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         "pinion": pinion.describe(),
         "fit": fit.describe(),
     });
+    if let Some(dp) = diametral_pitch(p) {
+        out["diametral_pitch"] = json!(dp);
+    }
     if fit.name == "print" {
         warn(&mut out, print_notes(module, gear(zp).tooth().map_or(0.0, |t| 2.0 * t.tip.0 * t.tip.1)));
     }
@@ -411,8 +445,8 @@ fn build_train(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     Ok(out)
 }
 
-fn build_cycloidal(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
-    let fit = Fit::of(p, 1.0);
+fn build_cycloidal(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Failure> {
+    let fit = ctx.fit(p, 1.0);
     let d = CycloidalDrive { pins: p.int("pins"), pin_circle: p.num("pin_circle_diameter") / 2.0, pin_radius: p.num("pin_diameter") / 2.0, eccentricity: p.num("eccentricity"), lobe_points: 60 };
     d.validate().map_err(refuse)?;
     let e = d.eccentricity;
@@ -430,7 +464,8 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         return Err(Failure::Input("bore", format!("is too large for the journal: {:.3} mm from the axis is the most that leaves a wall where the journal is thinnest", journal / 2.0 - e - 1.2)));
     }
     bore.check(&BORE, journal)?;
-    let running = Bore::round(journal, fit.clearance + 0.1);
+    // The disc turns on the journal: the fit's running clearance.
+    let running = Bore::round(journal, fit.running);
     // The output pins' holes: the pin and twice the eccentricity, midway between the journal and
     // the lobes' valleys.
     let (count, out_pin) = (p.int("output_pins"), p.num("output_pin_diameter"));
@@ -449,13 +484,14 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     }
     let tag = format!("{} pins", d.pins);
     let stems = [format!("Reducer housing {tag}"), format!("Reducer disc {tag}"), format!("Reducer eccentric {tag}"), format!("Reducer output {tag}")];
-    let mut run = Run::start(host, &stems, p.choice("plane"))?;
+    let mut run = ctx.start(host, &stems, p)?;
     run.progress(0.1, "housing");
     let (housing_index, name) = run.part(&stems[0])?;
     let outer = d.wall_radius(fit.backlash) + wall;
     let mut pieces = vec![Piece::Circle { c: [0.0, 0.0], r: outer }];
     pieces.extend(housing);
     slab(&mut run, &name, &pieces, thickness)?;
+    run.print_face(on_base(d.wall_radius(fit.backlash), outer))?;
     let mut bodies = vec![run.body()];
     run.progress(0.35, "disc");
     // The disc is drawn about its own centre, and sits with the eccentric pointing along +X.
@@ -464,6 +500,7 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     pieces.extend(running.outline([0.0, 0.0], 0.0));
     pieces.extend(centres.iter().map(|c| Piece::Circle { c: *c, r: hole / 2.0 }));
     slab(&mut run, &name, &pieces, thickness)?;
+    run.print_face(between_holes(count, circle).unwrap_or_else(|| on_base(running.reach(), inner)))?;
     bodies.push(run.body());
     run.place(disc, Place::shift([e, 0.0, 0.0]));
     run.progress(0.6, "eccentric");
@@ -477,6 +514,8 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let mut pin = vec![Piece::Circle { c: [e, 0.0], r: journal / 2.0 }];
     pin.extend(hole_outline.iter().cloned());
     bodies.push(plate_with(&mut run, &name, &base, plate, &pin, gap + thickness, "journal")?);
+    // It lies on its base, round the input bore (`hole` is the disc's holes' size here).
+    run.print_face(on_base(bore_reach(&bore), base_radius))?;
     run.place(eccentric, Place::shift([0.0, 0.0, -gap - plate]));
     run.progress(0.8, "output");
     // The output: a plate over the disc with a hole for each pin, and the shaft on it.
@@ -484,6 +523,7 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let mut holes = vec![Piece::Circle { c: [0.0, 0.0], r: plate_radius }];
     holes.extend(centres.iter().map(|c| Piece::Circle { c: *c, r: out_pin / 2.0 }));
     bodies.push(plate_with(&mut run, &name, &holes, plate, &shaft.outline([0.0, 0.0], 0.0), p.num("output_length"), "shaft")?);
+    run.print_face([0.0, 0.0, 0.0])?;
     run.place(output, Place::shift([0.0, 0.0, thickness + gap]));
     let n = f64::from(d.pins);
     if p.flag("joints") {

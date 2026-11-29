@@ -103,7 +103,34 @@ dependencies = [
 
 [[package]]
 name = "omigears"
-version = "0.50.3"
+version = "0.51.0"
+dependencies = [
+ "omicore",
+ "serde_json",
+ "wit-bindgen",
+]
+
+[[package]]
+name = "omipower"
+version = "0.51.0"
+dependencies = [
+ "omicore",
+ "serde_json",
+ "wit-bindgen",
+]
+
+[[package]]
+name = "omiprint"
+version = "0.51.0"
+dependencies = [
+ "omicore",
+ "serde_json",
+ "wit-bindgen",
+]
+
+[[package]]
+name = "omiwheels"
+version = "0.51.0"
 dependencies = [
  "omicore",
  "serde_json",

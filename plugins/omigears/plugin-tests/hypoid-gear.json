@@ -3,10 +3,17 @@
   "description": "Defaults: the gear of a hypoid pair",
   "params": {},
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Hypoid gear z37:11 m2 E8 RH"
+        ]
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 26848.23
+        "volume_mm3": 26847.83
       }
     },
     "tolerance": 0.001

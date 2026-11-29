@@ -3,10 +3,17 @@
   "description": "Defaults: GT2 2 mm, 20 teeth, both flanges, the upper one sloped to print without support",
   "params": {},
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Pulley GT2 2 mm z20"
+        ]
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 1276.666
+        "volume_mm3": 1251.354
       }
     },
     "tolerance": 0.001

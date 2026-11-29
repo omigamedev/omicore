@@ -1,0 +1,24 @@
+{
+  "entry": "hub",
+  "description": "From the scale in a 1/24 design: a 7 mm hex",
+  "params": {},
+  "design": "scale-24.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "hex_mm": 7.0,
+        "print_faces": [
+          "Hex hub 7 x 3",
+          "Hub pin 1.5 x 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 80.95018
+      }
+    },
+    "tolerance": 0.001
+  }
+}

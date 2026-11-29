@@ -3,10 +3,20 @@
   "description": "Defaults: one stage, 5:1, ring housing, sun, three planets and the output carrier",
   "params": {},
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Gearbox ring z12/18/48 m1.5",
+          "Gearbox sun z12/18/48 m1.5",
+          "Gearbox planet z12/18/48 m1.5",
+          "Gearbox output z12/18/48 m1.5"
+        ]
+      }
+    },
     "model": {
       "body_count": 6,
       "total": {
-        "volume_mm3": 43570.74
+        "volume_mm3": 43767.48
       }
     },
     "tolerance": 0.001

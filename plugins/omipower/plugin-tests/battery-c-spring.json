@@ -1,0 +1,25 @@
+{
+  "entry": "battery",
+  "description": "Two C cells on coil springs, no grid",
+  "params": {
+    "cell": "c",
+    "contact": "spring",
+    "grid": "none"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Battery holder 2xC"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 24805.38
+      }
+    },
+    "tolerance": 0.001
+  }
+}

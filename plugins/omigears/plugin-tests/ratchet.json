@@ -3,10 +3,18 @@
   "description": "Defaults: 16 teeth and a pawl on its pivot",
   "params": {},
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Ratchet z16 d50",
+          "Pawl z16 d50"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {
-        "volume_mm3": 10973.71
+        "volume_mm3": 10926.08
       }
     },
     "tolerance": 0.001

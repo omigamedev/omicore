@@ -1,0 +1,59 @@
+{
+  "entry": "battery",
+  "description": "Four AA side by side under a printed slide lid that slides along X",
+  "params": {
+    "series": 4,
+    "cover": "lid"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Battery holder 4xAA",
+          "Battery lid 4xAA"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 38239.18
+      },
+      "bodies": [
+        {
+          "name": "Battery holder 4xAA",
+          "volume_mm3": 30703.72,
+          "bbox": {
+            "min": [
+              -44.5,
+              -34.1,
+              0.0
+            ],
+            "max": [
+              44.5,
+              34.1,
+              18.75
+            ]
+          }
+        },
+        {
+          "name": "Battery lid 4xAA",
+          "volume_mm3": 7535.461,
+          "bbox": {
+            "min": [
+              -28.115,
+              -32.8357,
+              16.75
+            ],
+            "max": [
+              30.815,
+              32.8357,
+              18.75
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

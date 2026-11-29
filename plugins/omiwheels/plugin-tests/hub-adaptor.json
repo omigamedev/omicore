@@ -1,0 +1,24 @@
+{
+  "entry": "hub",
+  "description": "A wheel adaptor for a 6 mm D motor shaft, the wheel held by an M4 screw in its end",
+  "params": {
+    "style": "adaptor",
+    "bore_shape": "d"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Wheel adaptor 12 x 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 3614.619
+      }
+    },
+    "tolerance": 0.001
+  }
+}

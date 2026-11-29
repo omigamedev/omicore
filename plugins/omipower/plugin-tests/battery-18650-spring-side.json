@@ -1,0 +1,26 @@
+{
+  "entry": "battery",
+  "description": "Two 18650 flat tops in series on coil springs, the wires through the side walls",
+  "params": {
+    "cell": "18650-flat",
+    "contact": "spring",
+    "wire_exit": "side"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "volts": 7.2,
+        "print_faces": [
+          "Battery holder 2x18650"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 21005.35
+      }
+    },
+    "tolerance": 0.001
+  }
+}

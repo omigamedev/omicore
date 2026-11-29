@@ -1,0 +1,24 @@
+{
+  "entry": "motor-mount",
+  "description": "A 280 can, whose face has no tapped holes, in a snap clamp with tie slots",
+  "params": {
+    "motor": "280",
+    "style": "clamp"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Motor clamp 280"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 20817.67
+      }
+    },
+    "tolerance": 0.001
+  }
+}

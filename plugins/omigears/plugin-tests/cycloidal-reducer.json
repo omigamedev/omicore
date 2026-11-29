@@ -3,10 +3,20 @@
   "description": "Defaults: 11:1, housing, disc, eccentric and output plate",
   "params": {},
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Reducer housing 12 pins",
+          "Reducer disc 12 pins",
+          "Reducer eccentric 12 pins",
+          "Reducer output 12 pins"
+        ]
+      }
+    },
     "model": {
       "body_count": 4,
       "total": {
-        "volume_mm3": 33373.66
+        "volume_mm3": 33292.76
       }
     },
     "tolerance": 0.001

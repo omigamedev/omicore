@@ -1,0 +1,26 @@
+{
+  "entry": "tray",
+  "description": "A box with a slide lid for a 2S shorty, its lead notch in the side",
+  "params": {
+    "pack": "2s-shorty",
+    "style": "box",
+    "lead_notch": "side"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Battery box 2S shorty",
+          "Battery lid 2S shorty"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 35601.86
+      }
+    },
+    "tolerance": 0.001
+  }
+}

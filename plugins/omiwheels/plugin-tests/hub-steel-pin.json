@@ -1,0 +1,24 @@
+{
+  "entry": "hub",
+  "description": "A pinned hex for a bought steel pin",
+  "params": {
+    "style": "pinned",
+    "pin": "steel"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Hex hub 12 x 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 573.4047
+      }
+    },
+    "tolerance": 0.001
+  }
+}

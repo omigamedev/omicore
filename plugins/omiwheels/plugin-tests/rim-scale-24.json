@@ -1,0 +1,26 @@
+{
+  "entry": "rim",
+  "description": "From the scale in a 1/24 design: a 23.3 mm rim on a 7 mm hex, with its tire",
+  "params": {
+    "tire": true
+  },
+  "design": "scale-24.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "bead_seat_mm": 23.3,
+        "print_faces": [
+          "Rim 23.3 x 12.5",
+          "Tire 35 x 15.5"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 8885.596
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "entry": "battery",
+  "description": "CR2032 coin cells, two stacks of two under spring strips",
+  "params": {
+    "cell": "cr2032",
+    "series": 2,
+    "parallel": 2
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "cells": 4,
+        "print_faces": [
+          "Battery holder 2S2P CR2032"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 7635.498
+      }
+    },
+    "tolerance": 0.001
+  }
+}

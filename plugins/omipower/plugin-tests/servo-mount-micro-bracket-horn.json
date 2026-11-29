@@ -1,0 +1,26 @@
+{
+  "entry": "servo-mount",
+  "description": "A micro servo through an L-bracket with a leg of grid holes, and a printed 21T horn on its output",
+  "params": {
+    "servo": "micro",
+    "style": "bracket",
+    "horn": "printed"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Servo bracket micro",
+          "Servo horn 21T"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 12154.95
+      }
+    },
+    "tolerance": 0.001
+  }
+}

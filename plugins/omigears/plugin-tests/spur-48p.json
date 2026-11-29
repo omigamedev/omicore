@@ -1,0 +1,27 @@
+{
+  "entry": "spur",
+  "description": "Sized by a diametral pitch: a 24-tooth 48P pinion and its 72-tooth spur, half an inch and an inch and a half across",
+  "params": {
+    "tooth_size": "48p",
+    "teeth": 24,
+    "mate_teeth": 72
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "diametral_pitch": 48,
+        "print_faces": [
+          "Spur gear z24 48P",
+          "Spur gear z72 48P"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 12489.81
+      }
+    },
+    "tolerance": 0.001
+  }
+}

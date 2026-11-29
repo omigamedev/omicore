@@ -1,0 +1,28 @@
+{
+  "entry": "battery",
+  "description": "A custom cylindrical cell, Ø20 × 55 to 53 long, on a coil spring",
+  "params": {
+    "cell": "custom",
+    "cell_diameter": 20,
+    "cell_length": 55,
+    "cell_length_min": 53,
+    "contact": "spring",
+    "series": 1
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Battery holder 1xcustom"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 11516.17
+      }
+    },
+    "tolerance": 0.001
+  }
+}

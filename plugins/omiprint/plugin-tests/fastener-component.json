@@ -1,0 +1,29 @@
+{
+  "entry": "fastener",
+  "description": "An M3 nut trap in the top of a bracket placed in the design: built in the bracket's component",
+  "params": {
+    "type": "nut",
+    "faces": [
+      {
+        "type": "face",
+        "body": "Bracket",
+        "index": 0,
+        "point": [
+          110,
+          60,
+          10
+        ]
+      }
+    ]
+  },
+  "design": "bracket.sc",
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 7841.766
+      }
+    },
+    "tolerance": 0.001
+  }
+}

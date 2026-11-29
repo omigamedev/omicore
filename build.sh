@@ -39,13 +39,18 @@ for candidate in python3 python py; do
 done
 [ -n "$PY" ] || { echo "build.sh needs Python 3.8 or later" >&2; exit 1; }
 
-# The package as Install unpacks it: the manifest, the component, the licences and the icons.
+# The package as Install unpacks it: the manifest, the component, the licences, the icons and the
+# pictures.
 STAGE="target/omi/$PLUGIN/package"
-rm -rf "target/omi/$PLUGIN"
+# Only the package: tools/shots.py keeps its designs, its scratch plugins folder and the images in
+# target/omi/<id>/ too, and a build during a render must not pull them away.
+rm -rf "$STAGE"
 mkdir -p "$STAGE/icons"
 
 # The manifest is written from the entries' declarations (omicore's schema, the plugin's entries).
-cargo run --quiet -p "$PLUGIN" --example manifest > "$STAGE/plugin.json"
+# Each plugin names its example after itself: examples of one name in two crates of the workspace
+# would overwrite each other in target/debug/examples/.
+cargo run --quiet -p "$PLUGIN" --example "$PLUGIN-manifest" > "$STAGE/plugin.json"
 meta() { "$PY" -c "import json, sys; print(json.load(open(sys.argv[1], encoding='utf-8'))[sys.argv[2]])" "$STAGE/plugin.json" "$1"; }
 ID=$(meta id)
 VERSION=$(meta version)
@@ -61,6 +66,30 @@ wasm-tools validate "$STAGE/$ID.wasm"
 cp LICENSE "$STAGE/"
 "$PY" tools/third_party_licenses.py "$PLUGIN" "$STAGE/plugin.json" > "$STAGE/THIRD-PARTY-LICENSES.txt"
 cp "plugins/$PLUGIN"/icons/*.svg "$STAGE/icons/"
+# The pictures the forms show beside a choice's options (x-solidcraft-image), exactly those the
+# manifest names: the plugin's own, or those of omicore's shared fields.
+"$PY" - "$STAGE" "plugins/$PLUGIN" crates/omicore <<'PY'
+import json, shutil, sys
+from pathlib import Path
+stage, plugin, core = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+named = set()
+def walk(v):
+    if isinstance(v, dict):
+        for k, x in v.items():
+            if k in ("x-solidcraft-image", "x-solidcraft-swatch") and isinstance(x, str):
+                named.add(x)
+            walk(x)
+    elif isinstance(v, list):
+        for x in v:
+            walk(x)
+walk(json.loads((stage / "plugin.json").read_text(encoding="utf-8")))
+for path in sorted(named):
+    source = next((root / path for root in (plugin, core) if (root / path).is_file()), None)
+    if source is None:
+        sys.exit(f"{path} is named by the forms but is in neither {plugin} nor {core}")
+    (stage / path).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, stage / path)
+PY
 
 rm -f "$OUT/$ID"-*.zip
 "$PY" - "$STAGE" "$OUT/$ZIP" "$ID-$VERSION" <<'PY'

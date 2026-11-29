@@ -1,0 +1,30 @@
+{
+  "entry": "fastener",
+  "description": "A pilot for an M3 machine screw driven straight in, from the bed face: a cone at its mouth and its end",
+  "params": {
+    "type": "pilot",
+    "screw": "metric",
+    "faces": [
+      {
+        "type": "face",
+        "body": "Plate",
+        "index": 5,
+        "point": [
+          20,
+          20,
+          0
+        ]
+      }
+    ]
+  },
+  "design": "plate.sc",
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 86349.4
+      }
+    },
+    "tolerance": 0.001
+  }
+}

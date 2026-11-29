@@ -1,8 +1,15 @@
 {
   "entry": "worm",
-  "description": "Defaults: a single-start worm",
+  "description": "Defaults: a single-start worm, standing on an end",
   "params": {},
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Worm m2 x1 RH"
+        ]
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {

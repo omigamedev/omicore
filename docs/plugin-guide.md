@@ -1,0 +1,170 @@
+# Writing an Omi plugin
+
+Every Omi plugin is a crate under `plugins/<id>/` that compiles `omicore` in. This guide is the
+checklist each one follows, so the plugins look and behave alike. OmiGears (`plugins/omigears`) is
+the worked example throughout.
+
+## The crate
+
+```
+plugins/<id>/
+  Cargo.toml          name = "<id>", version 0.51.z, crate-type cdylib + rlib
+  src/lib.rs          META, COMMANDS, plugin_json(), omicore::command_plugin!(...)
+  src/entries/        one module per group of commands: their forms and how they build
+  src/tests.rs        the commands against omicore's fake host
+  examples/manifest.rs  prints plugin.json: the example `<id>-manifest` (build.sh runs it)
+  icons/              one SVG per entry, in SolidCraft's icon subset
+  pictures/           PNG pictures of choices' options
+  plugin-tests/       host-test cases (tools/plugin_tests.py writes them)
+  shots.json          the pictures for the Workshop and the README (tools/shots.py)
+  tools/              the scripts that draw icons and pictures and write the cases
+```
+
+Add the crate to the workspace's `members`. `./build.sh --plugin <id>` builds it, and
+`./build.sh --plugin <id> --test` runs its host tests in SolidCraft.
+
+`src/lib.rs` declares:
+
+- `META`: `manifest::Meta` with the id, name, version (`env!("CARGO_PKG_VERSION")`), a one-line
+  description, `min_host_version` `"0.51.0"`, `updates` `"omigamedev/<id>"` and the group icons.
+- `COMMANDS`: every SolidCraft command the plugin calls, sorted. The manifest lists them and
+  SolidCraft refuses any other.
+- `plugin_json()`: `manifest::manifest(&META, &entries, &COMMANDS, hooks)`.
+- `omicore::command_plugin!(crate::entries::execute)` (or the plugin's Edit dispatcher).
+
+## A command
+
+**Its form** is an `omicore::schema::Entry`: name, title, ribbon label, group, icon, whether it
+runs as a job, and its fields, built with `num`, `above`, `int`, `choice`, `flag` and `pick`.
+
+- **Every field has a tooltip:** `.help("…")` says what the value does, in which unit, and what a
+  typical value is. Write it for someone who has never seen the part.
+- **Choices are shown, not only named:** an option whose shape matters gets a picture,
+  `opt(...).image("pictures/<name>.png")` (PNG, at most 512 KiB, about 512 × 384, drawn by the
+  plugin's `tools/make_pictures.py` so it can be redrawn), and a tooltip, `.tip("…")`.
+- **Longer explanations link to the README:** `.link("https://github.com/omigamedev/<id>#<anchor>")`.
+- Group fields under headings with `.section("…")`; show a field only when it applies with
+  `.when(When::…)`. SolidCraft reads a controlling field that a script leaves out as missing, and
+  drops the fields it controls when their condition fails: a missing field matches neither `Is`,
+  `OneOf` nor `On`. A condition that holds for the controller's default is written so that a
+  missing field passes it too: `When::NoneOf` the other values for a choice, `When::NotOff` for a
+  flag that defaults to on (a mate's bore, `NotOff("mate")`). `schema::dropped_when_left_out`
+  lists the fields written otherwise, and each plugin's tests find none in its entries.
+- **Sizes follow the scale.** A form's defaults are fixed in `plugin.json`, so a size that
+  depends on the model's scale defaults to 0, "from the scale", and its title says so: "Diameter
+  (mm, 0 = from the scale)". The command reads `omicore::settings::read` once and turns the
+  1/10 reference size into this scale's with `Scale::size(reference, minimum, step)`. A size the
+  user types is used as it is. Fits, clearances, walls, bridges and the overhang limit never
+  scale.
+- **Fits come from the printer profile** (`Settings::printer`): hole compensation, the fit
+  classes, print-in-place gaps. Never hard-code a clearance. Every printed fit is the hole
+  compensation plus a fit class (the plan, section 4.4), never the hole compensation alone: press
+  for bearings and dowels, snug for a bore on its shaft, hex pockets and bosses, sliding for a part
+  that turns on a pin or slides, loose for clearance only. A slicer that compensates holes
+  (`print_hole_comp` 0) then still leaves each fit its room. Read the profile only when the part
+  is printed (`Fit::printed`): one `parameters.list`, and `Fit::of(params, module, &printer)`
+  gives a bore its `clearance` (snug, 0.35 mm in a design without the parameters), a hole a part
+  turns on its `running` (sliding, 0.55) and a bearing's seat its `seat` (press, 0.15).
+- **Refuse before building:** check every input and every combination first, and return
+  `Failure::Input(field, why)` naming the field to change. A run that fails halfway leaves
+  SolidCraft to roll it back, but a refusal before the first command that changes the design is
+  clearer. Only reads come first: `plugin.preview` and the settings.
+- **Previews are light:** a command entry is previewed as the form changes, and its result is
+  thrown away; only the plugin's own computing counts against its 30 s. `run.preview()` asks
+  `plugin.preview` once a run and keeps the answer; a plugin that reads it before the run, to
+  check its inputs, hands it in with `Run::start(…)?.previewing(preview)`, and nothing asks
+  again. In a preview, build what is slow more lightly (fewer points per flank, a piece left
+  unjoined beside the body with `run.beside`), in the same kinds of steps as the run that is
+  kept, so an edit's preview plans as its Apply does. Declare an entry `job` only when its own
+  computing takes long.
+
+**Its parts** are built with `omicore::model::Run`:
+
+- `Run::start(host, stems, plane)`, then `run.part(stem)` for each part: every part is a component
+  of its own, drawn about its own origin with its axis along +Z. The parts go into the active
+  component. Parts that pick their own edges or faces by points (chamfers, print faces) start
+  with `Run::start_in_design` instead: SolidCraft 0.51.2 fails such picks in a component placed
+  away from the origin, so the parts go into the design, and the active component is active
+  again afterwards.
+- `run.sketch(...)` and `run.feature("solid.extrude" | "solid.revolve" | …, args)`.
+- `run.place(part, Place)` puts the part's component in the design; `run.again(part, place)` adds
+  another placement of the same component (four wheels, a hundred track links).
+- Parts that move get joints: `run.turns`, `run.turns_on`, `run.slides`, `run.fixed`, and couplings
+  with `run.geared` and `run.racked`.
+- `run.finish(&mut reply)` makes the placements and joints and writes them into the reply.
+
+**Printing without supports** is designed in, not checked afterwards:
+
+- Use `omicore::kit` for holes whose axis lies flat (teardrops), holes over a void (the hanging
+  hole), hexes lying down (a flat on top), and blind holes facing the bed (a 90° cone).
+- Use `omicore::hardware` for every screw, insert, nut and bearing: its holes, pockets, bosses
+  and counterbores, with the printer's hole compensation.
+- Chamfer edges that face the bed; fillet only upward and vertical edges.
+- Mark each part's print face, so a 3MF or STL export (`lay_on_print_faces`) or a slicer lays it
+  flat: `run.print_face(point)?` once the part's body is complete, `point` well inside the flat
+  face it prints on, in the part's own frame (`body.print_face` takes it in the design's, which
+  `run.world` works out). A preview marks none, so no check is needed around it. The reply lists
+  the bodies marked as `print_faces`, and a face SolidCraft refuses as one of its `warnings`; the
+  part is made all the same. List `body.print_face` and `plugin.preview` in the manifest's
+  commands (or hand the run the preview's answer).
+- SolidCraft takes the face nearest that point: one over a bed chamfer takes the chamfer's flat
+  bevel, and the part exports tilted (`Run::print_face` clears such a mark and warns), one in a
+  hole's mouth a curved face it refuses. So the point sits well inside its flat face, at least
+  `kit::PRINT_FACE_MARGIN` clear of the chamfers (twice `print_elephant_foot`: they grow with it),
+  holes and mouths. Draw the face on the bed (the footprint drawn in by its chamfer, less what is
+  cut through the bed) and take `kit::print_point` on it; refuse an input that leaves none. Test
+  the point at extreme inputs (thin walls, large bores, a large elephant's foot) against what the
+  fake recorded (`Fake::sketch`, `outline::clearance`).
+- `run.finish` hides each part's sketches with its Sketches folder: a sketch a sweep, a loft, a
+  revolve or a coil is made from shows until it is hidden, and SolidCraft 0.51 keeps the folders
+  a plugin run hides, not its sketches hidden one by one. List `browser.visibility`.
+
+**Its reply** is JSON: the components made, the numbers that matter for the mechanism (ratio,
+travel, angles, clearances), the hardware to buy for bought-part options, and print notes
+(material, orientation, walls).
+
+## Printed first, bought parts as options
+
+Every part prints complete by default: printed pins, snaps, bushings, springs and shafts.
+Wherever a bought part could go, the form offers it, and the part takes its seat or adaptor:
+screws and inserts, steel pins and shafts, bearings, springs, pivot balls.
+
+## Tests
+
+- **Unit tests** for the geometry: pure functions, checked against hand-computed values.
+- **Commands against the fake host** (`omicore::fake`, a dev-dependency with the `fake` feature):
+  each command's commands, components and joints, every input changed one at a time, and every
+  refusal. The fake checks every command against the plugin's own list: declare a marker type
+  with `impl fake::Plugin for Mine { const COMMANDS: &'static [&'static str] = &COMMANDS; }` and
+  use `type Fake = omicore::fake::Fake<Mine>`. Give it a printer profile with `set_param`, and
+  set `preview` for a form's preview; `print_faces` holds the marks (each body, its face and the
+  point that marked it), and `sketch(name)` reads back what a sketch drew. A command the fake
+  doesn't know yet is added to it in omicore. An ordinary entry has 256 host calls: test the
+  largest inputs.
+- **Host tests** in SolidCraft: `plugin-tests/*.json` cases, written by the plugin's
+  `tools/make_plugin_tests.py` with `tools/plugin_tests.py`, each giving the bodies and volumes
+  to expect, and the reply's `print_faces` (`write(…, faces=…)` names the parts each case lays on
+  one), so a print face SolidCraft refuses fails the case. `./build.sh --plugin <id> --test`
+  fails on a case that fails and on an entry no case covers.
+- The manifest stays under 64 KiB and 32 entries (a unit test checks both).
+
+## Pictures
+
+- `shots.json` describes the plugin's pictures: entries with their params, colours, camera and
+  size. `python tools/shots.py <id>` builds each scene with SolidCraft headless (`run
+  --plugins-dir <scratch>`, then `snapshot` or `render`) and writes `target/omi/<id>/images/`.
+  Never install into the real plugins folder, and never use the MCP tools on a design.
+- The Workshop shows PNG, JPEG or WebP, at most 10 MiB each and 20 a version; the first is the
+  cover, shown 4:3. Pictures must show real output of the plugin.
+- Icons are SVG in SolidCraft's icon subset: `viewBox="0 0 64 64"`, absolute paths, circles and
+  groups, the palette's role colours or `currentColor`, no text.
+
+## Publishing, in the plugin's own repository
+
+- `core/` pinned to the omicore commit the release is built from.
+- `solidcraft-workshop.json`: summary at most 160 characters, `description` at most 200, at most
+  10 tags, the package as the release's zip, the pictures by path at the release's tag.
+- `workshop-description.md`: the listing's description, pasted into the listing's Edit ›
+  Description on the Workshop.
+- `README.md` for GitHub, `release-notes/<version>.md`, and `images/`.
+- Versions follow SolidCraft: 0.51.z for SolidCraft 0.51.

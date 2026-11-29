@@ -1,398 +1,33 @@
-//! The commands each entry sends, checked against a host that keeps a small model of a SolidCraft
-//! design and answers from it where the plugin reads the answer.
+//! The commands each entry sends, checked against omicore's fake host, which keeps a small model
+//! of a SolidCraft design and answers from it where the plugin reads the answer.
 
 use super::*;
+use omicore::fake::*;
 use serde_json::{json, Value};
 
-/// A sketch or feature of the model's timeline.
-#[derive(Clone, Debug)]
-pub(crate) struct Feat {
-    pub id: u64,
-    pub name: String,
-    pub component: u64,
-    /// "sketch", or the command that made it.
-    pub kind: String,
-    /// The body it made.
-    pub body: Option<String>,
-    /// What it was made or last redefined with.
-    pub args: Value,
-    pub error: Option<String>,
+/// OmiGears, as the fake host sees it.
+pub(crate) struct Gears;
+
+impl Plugin for Gears {
+    const COMMANDS: &'static [&'static str] = &COMMANDS;
 }
 
-#[derive(Clone, Debug)]
-pub(crate) struct Comp {
-    pub id: u64,
-    pub name: String,
-    pub parent: u64,
-    /// Each placement: its occurrence and its matrix (none: where it was made).
-    pub placed: Vec<(u64, Option<Vec<f64>>)>,
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct Joined {
-    pub id: u64,
-    pub name: String,
-    /// The occurrence it holds to the design.
-    pub b: u64,
-    pub value: f64,
-}
-
-/// Records every command and keeps the design it would make: components and their placements,
-/// the timeline with its history marker, bodies, joints and the plugin's stored data. Ids count
-/// up from 1 through components, occurrences, features and joints alike, as SolidCraft's do.
-#[derive(Default)]
-pub(crate) struct Fake {
-    pub calls: Vec<(String, Value)>,
-    pub timeline: Vec<Feat>,
-    pub comps: Vec<Comp>,
-    pub joints: Vec<Joined>,
-    /// Couplings: the driving joint and the one that follows it.
-    pub links: Vec<(u64, u64)>,
-    pub storage: Value,
-    pub read_only: bool,
-    /// The number of features before the history marker (none: all of them).
-    pub marker: Option<usize>,
-    pub next: u64,
-    pub active: u64,
-    /// The forms the plugin opened.
-    pub forms: Vec<(String, Value)>,
-}
-
-impl Fake {
-    pub fn names(&self) -> Vec<&str> {
-        self.calls.iter().map(|(c, _)| c.as_str()).collect()
-    }
-
-    pub fn args(&self, command: &str) -> Vec<&Value> {
-        self.calls.iter().filter(|(c, _)| c == command).map(|(_, a)| a).collect()
-    }
-
-    /// The sketches added, as features.
-    pub fn sketches(&self) -> Vec<&Value> {
-        self.args("timeline.add").into_iter().map(|a| &a["feature"]).collect()
-    }
-
-    /// The timeline's names, in order.
-    pub fn features(&self) -> Vec<&str> {
-        self.timeline.iter().map(|f| f.name.as_str()).collect()
-    }
-
-    /// The bodies there are (those whose feature is before the marker), with their features.
-    pub fn bodies(&self) -> Vec<(String, u64)> {
-        let shown = self.marker.unwrap_or(self.timeline.len());
-        self.timeline.iter().take(shown).filter_map(|f| f.body.clone().map(|b| (b, f.id))).collect()
-    }
-
-    pub fn placement(&self, occurrence: u64) -> Option<Vec<f64>> {
-        self.comps.iter().flat_map(|c| c.placed.iter()).find(|(id, _)| *id == occurrence).and_then(|(_, m)| m.clone())
-    }
-
-    /// Puts `occurrence` at `matrix`, as the user would by dragging it.
-    pub fn put(&mut self, occurrence: u64, matrix: Vec<f64>) {
-        for (id, at) in self.comps.iter_mut().flat_map(|c| c.placed.iter_mut()) {
-            if *id == occurrence {
-                *at = Some(matrix.clone());
-            }
-        }
-    }
-
-    /// A feature of the user's own, after everything there is.
-    pub fn add_later(&mut self, name: &str) -> u64 {
-        let id = self.id();
-        self.timeline.push(Feat { id, name: name.into(), component: 0, kind: "solid.box".into(), body: Some(name.into()), args: Value::Null, error: None });
-        id
-    }
-
-    pub fn forget_calls(&mut self) {
-        self.calls.clear();
-    }
-
-    fn id(&mut self) -> u64 {
-        self.next += 1;
-        self.next
-    }
-
-    fn feat(&mut self, key: &Value) -> Option<&mut Feat> {
-        self.timeline.iter_mut().find(|f| key.as_u64() == Some(f.id) || key.as_str() == Some(f.name.as_str()))
-    }
-
-    fn insert(&mut self, feat: Feat) {
-        match self.marker {
-            Some(m) => {
-                self.timeline.insert(m, feat);
-                self.marker = Some(m + 1);
-            }
-            None => self.timeline.push(feat),
-        }
-    }
-
-    fn delete(&mut self, id: u64) {
-        if let Some(i) = self.timeline.iter().position(|f| f.id == id) {
-            self.timeline.remove(i);
-            if let Some(m) = self.marker {
-                if i < m {
-                    self.marker = Some(m - 1);
-                }
-            }
-        }
-    }
-
-    fn joint(&self, key: &Value) -> Option<usize> {
-        self.joints.iter().position(|j| key.as_u64() == Some(j.id) || key.as_str() == Some(j.name.as_str()))
-    }
-}
-
-/// JSON merge patch: objects merge, `null` deletes, anything else replaces.
-fn merge_patch(into: &mut Value, patch: &Value) {
-    match patch {
-        Value::Object(p) => {
-            if !into.is_object() {
-                *into = json!({});
-            }
-            let map = into.as_object_mut().unwrap();
-            for (k, v) in p {
-                if v.is_null() {
-                    map.remove(k);
-                } else {
-                    merge_patch(map.entry(k.clone()).or_insert(Value::Null), v);
-                }
-            }
-        }
-        other => *into = other.clone(),
-    }
-}
-
-impl Host for Fake {
-    fn run(&mut self, command: &str, args: Value) -> Result<Value, Failure> {
-        assert!(COMMANDS.contains(&command), "{command} is not in the manifest's commands");
-        self.calls.push((command.into(), args.clone()));
-        let name = args.get("name").and_then(Value::as_str).map(str::to_owned);
-        let fail = |why: String| Err(Failure::Command(command.to_owned(), why));
-        Ok(match command {
-            "document.inspect" => {
-                let mut out = json!({
-                    "timeline": self.timeline.iter().map(|f| json!({"id": f.id, "name": f.name, "error": f.error})).collect::<Vec<_>>(),
-                    "marker": self.marker.unwrap_or(self.timeline.len()),
-                });
-                if args["bodies"] == json!("names") {
-                    out["bodies"] = json!(self.bodies().into_iter().map(|(b, _)| b).collect::<Vec<_>>());
-                } else if args["bodies"] == json!(true) {
-                    out["bodies"] = json!(self.bodies().into_iter().map(|(b, f)| json!({"name": b, "feature": f})).collect::<Vec<_>>());
-                }
-                out
-            }
-            "component.list" => {
-                let mut components = vec![json!({"id": 0, "name": "Untitled", "parent": null, "occurrences": []})];
-                for c in &self.comps {
-                    let placed: Vec<Value> = c
-                        .placed
-                        .iter()
-                        .map(|(id, at)| {
-                            let mut o = json!({"id": id, "name": format!("{}:1", c.name), "parent": c.parent, "grounded": false});
-                            if let Some(m) = at {
-                                // Rows: the images of X, Y and Z, then the origin's.
-                                o["transform"] = json!([[m[0], m[4], m[8], 0.0], [m[1], m[5], m[9], 0.0], [m[2], m[6], m[10], 0.0], [m[3], m[7], m[11], 1.0]]);
-                            }
-                            o
-                        })
-                        .collect();
-                    components.push(json!({"id": c.id, "name": c.name, "parent": c.parent, "occurrences": placed}));
-                }
-                json!({"active": self.active, "components": components})
-            }
-            "component.create" => {
-                let name = name.unwrap_or_default();
-                assert!(!self.comps.iter().any(|c| c.name.eq_ignore_ascii_case(&name)), "another component is called `{name}`");
-                let component = self.id();
-                let occurrence = self.id();
-                let parent = args["parent"].as_u64().expect("a part names the component it goes into");
-                self.comps.push(Comp { id: component, name: name.clone(), parent, placed: vec![(occurrence, None)] });
-                self.active = component;
-                json!({"component": component, "occurrence": occurrence, "name": name, "grounded": false})
-            }
-            "component.activate" => {
-                self.active = args["component"].as_u64().unwrap_or(0);
-                Value::Null
-            }
-            "component.rename" => {
-                let (id, name) = (args["component"].as_u64().unwrap(), name.unwrap());
-                if self.comps.iter().any(|c| c.id != id && c.name.eq_ignore_ascii_case(&name)) {
-                    return fail(format!("another component is called `{name}`"));
-                }
-                self.comps.iter_mut().filter(|c| c.id == id).for_each(|c| c.name = name.clone());
-                Value::Null
-            }
-            "component.delete" => {
-                let id = args["component"].as_u64().unwrap();
-                let Some(i) = self.comps.iter().position(|c| c.id == id) else { return fail("no such component".into()) };
-                let gone = self.comps.remove(i);
-                let features: Vec<u64> = self.timeline.iter().filter(|f| f.component == id).map(|f| f.id).collect();
-                features.iter().for_each(|f| self.delete(*f));
-                let held: Vec<u64> = self.joints.iter().filter(|j| gone.placed.iter().any(|(o, _)| *o == j.b)).map(|j| j.id).collect();
-                self.joints.retain(|j| !held.contains(&j.id));
-                self.links.retain(|(a, b)| !held.contains(a) && !held.contains(b));
-                json!({"deleted": [id], "features": features})
-            }
-            "occurrence.copy" => {
-                let (component, occurrence) = (args["component"].as_u64().unwrap(), self.id());
-                self.comps.iter_mut().find(|c| c.id == component).expect("a copy of a component there is").placed.push((occurrence, None));
-                json!({"component": component, "occurrence": occurrence})
-            }
-            "occurrence.move" => {
-                let occurrence = args["occurrence"].as_u64().unwrap();
-                assert!(!self.joints.iter().any(|j| j.b == occurrence), "occurrence {occurrence} was moved while a joint holds it: SolidCraft puts it back");
-                let matrix: Vec<f64> = args["to_matrix"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
-                assert_eq!(matrix.len(), 12);
-                assert!(self.placement_slot(occurrence), "occurrence {occurrence} is gone");
-                self.put(occurrence, matrix);
-                Value::Null
-            }
-            "timeline.add" => {
-                let name = args["feature"]["name"].as_str().unwrap_or_default().to_owned();
-                assert!(!self.timeline.iter().any(|f| f.name.eq_ignore_ascii_case(&name)), "another feature is called `{name}`");
-                let component = args["feature"]["component"].as_u64().expect("a sketch names its component");
-                assert!(component == 0 || self.comps.iter().any(|c| c.id == component), "the sketch `{name}` belongs to an unknown component");
-                let id = self.id();
-                self.insert(Feat { id, name: name.clone(), component, kind: "sketch".into(), body: None, args: args["feature"].clone(), error: None });
-                json!({"feature": id, "name": name, "error": null, "warning": null})
-            }
-            c if c.starts_with("solid.") => {
-                if let Some(n) = &name {
-                    if self.timeline.iter().any(|f| f.name.eq_ignore_ascii_case(n)) {
-                        return fail(format!("another feature is called `{n}`"));
-                    }
-                }
-                if let Some(unknown) = self.unknown_target(&args) {
-                    return fail(format!("unknown body `{unknown}`"));
-                }
-                let id = self.id();
-                let body = match args.get("body_name").and_then(Value::as_str) {
-                    Some(wanted) if args["operation"] == json!("new") => Some(if self.timeline.iter().any(|f| f.body.as_deref() == Some(wanted)) { format!("Body{id}") } else { wanted.to_owned() }),
-                    _ => None,
-                };
-                self.insert(Feat { id, name: name.unwrap_or_else(|| format!("Feature{id}")), component: self.active, kind: c.to_owned(), body: body.clone(), args: args.clone(), error: None });
-                json!({"feature": id, "created_bodies": body.into_iter().collect::<Vec<_>>()})
-            }
-            "timeline.redefine" => {
-                let shown = self.marker.unwrap_or(self.timeline.len());
-                let Some(i) = self.timeline.iter().position(|f| args["feature"].as_u64() == Some(f.id)) else { return fail("no such feature".into()) };
-                let feat = &mut self.timeline[i];
-                assert_eq!(json!(feat.kind), args["command"], "a feature keeps its kind when it is redefined");
-                // A redefined feature's body keeps its name, whatever `body_name` says.
-                let _ = shown;
-                feat.args = args["params"].clone();
-                if let Some(unknown) = self.unknown_target(&args["params"]) {
-                    return fail(format!("unknown body `{unknown}`"));
-                }
-                Value::Null
-            }
-            "timeline.delete" => {
-                let ids: Vec<u64> = args.get("features").and_then(Value::as_array).map_or_else(|| vec![args["feature"].as_u64().unwrap()], |a| a.iter().map(|v| v.as_u64().unwrap()).collect());
-                for id in ids {
-                    assert!(self.timeline.iter().any(|f| f.id == id), "feature {id} is not there to delete");
-                    self.delete(id);
-                }
-                Value::Null
-            }
-            "timeline.rename" => {
-                let name = name.unwrap();
-                let id = args["feature"].as_u64().unwrap();
-                if self.timeline.iter().any(|f| f.id != id && f.name.eq_ignore_ascii_case(&name)) {
-                    return fail(format!("another feature is called `{name}`"));
-                }
-                self.timeline.iter_mut().filter(|f| f.id == id).for_each(|f| f.name = name.clone());
-                Value::Null
-            }
-            "timeline.roll_to" => {
-                let position = args["position"].as_u64().unwrap() as usize;
-                assert!(position <= self.timeline.len());
-                self.marker = Some(position).filter(|p| *p < self.timeline.len());
-                Value::Null
-            }
-            "timeline.roll_to_end" => {
-                self.marker = None;
-                Value::Null
-            }
-            "body.rename" => {
-                let (from, to) = (args["body"].as_str().unwrap().to_owned(), name.unwrap());
-                if !self.bodies().iter().any(|(b, _)| *b == from) {
-                    return fail(format!("there is no body called `{from}`"));
-                }
-                if self.bodies().iter().any(|(b, _)| *b != from && b.eq_ignore_ascii_case(&to)) {
-                    return fail(format!("another body is called `{to}`"));
-                }
-                self.timeline.iter_mut().filter(|f| f.body.as_deref() == Some(from.as_str())).for_each(|f| f.body = Some(to.clone()));
-                Value::Null
-            }
-            "sketch.replace" => {
-                assert_eq!(args["keep_ids"], json!(true));
-                let from = self.feat(&args["from"]).expect("the sketch to copy from").args["sketch"].clone();
-                self.feat(&args["sketch"]).expect("the sketch to replace").args["sketch"] = from;
-                Value::Null
-            }
-            "sketch.redefine" => {
-                let plane = json!({"plane": args["plane"], "offset": args["offset"], "frame": args["frame"]});
-                self.feat(&args["sketch"]).expect("the sketch to move").args["moved_to"] = plane;
-                json!({"sketch": args["sketch"], "attachment": "fixed"})
-            }
-            "joint.as_built" => {
-                let id = self.id();
-                self.joints.push(Joined { id, name: name.clone().unwrap_or_default(), b: args["b"].as_u64().unwrap(), value: 0.0 });
-                json!({"joint": id, "name": name})
-            }
-            "joint.gear" | "joint.rack_pinion" => {
-                let (a, b) = (self.joint(&args["a"]).expect("the driving joint"), self.joint(&args["b"]).expect("the driven joint"));
-                self.links.push((self.joints[a].id, self.joints[b].id));
-                json!({"link": self.links.len() - 1})
-            }
-            "joint.list" => json!({
-                "joints": self.joints.iter().map(|j| json!({"id": j.id, "name": j.name, "a": 0, "b": j.b, "type": "revolute", "values": [{"name": "angle", "value": j.value, "unit": "deg"}]})).collect::<Vec<_>>(),
-                "links": self.links.iter().map(|(a, b)| json!({"a": a, "b": b})).collect::<Vec<_>>(),
-            }),
-            "joint.drive" => {
-                let Some(i) = self.joint(&args["joint"]) else { return fail("no such joint".into()) };
-                self.joints[i].value = args["value"].as_f64().unwrap();
-                json!({"joint": self.joints[i].id, "moved": true})
-            }
-            "joint.delete" => {
-                let Some(i) = self.joint(&args["joint"]) else { return fail("no such joint".into()) };
-                let id = self.joints.remove(i).id;
-                self.links.retain(|(a, b)| *a != id && *b != id);
-                json!({"deleted": id})
-            }
-            "storage.get" => json!({"document": self.storage, "read_only": self.read_only}),
-            "storage.patch" => {
-                assert!(!self.read_only, "a newer version's data is not written");
-                merge_patch(&mut self.storage, &args["patch"]);
-                Value::Null
-            }
-            _ => Value::Null,
-        })
-    }
-    fn progress(&mut self, _: f32, _: &str) {}
-    fn cancelled(&mut self) -> bool {
-        false
-    }
-    fn open_form(&mut self, entry: &str, params: &Value) -> Result<(), Failure> {
-        self.forms.push((entry.into(), params.clone()));
-        Ok(())
-    }
-}
-
-impl Fake {
-    /// A body among a feature's `targets` that no feature of the timeline makes.
-    fn unknown_target(&self, params: &Value) -> Option<String> {
-        let targets = params.get("targets").and_then(Value::as_array)?;
-        targets.iter().filter_map(Value::as_str).find(|t| !self.timeline.iter().any(|f| f.body.as_deref() == Some(*t))).map(str::to_owned)
-    }
-
-    fn placement_slot(&self, occurrence: u64) -> bool {
-        self.comps.iter().flat_map(|c| c.placed.iter()).any(|(id, _)| *id == occurrence)
-    }
-}
+/// The fake host, holding OmiGears to the commands its manifest lists.
+pub(crate) type Fake = omicore::fake::Fake<Gears>;
 
 fn build(h: &mut Fake, entry: &str, params: Value) -> Result<Value, Failure> {
     entries::build(h, entry, &params)
+}
+
+/// Whether the design is as it was: a refusal may come after the run's reads (whether it is a
+/// preview, the printer profile), never after a command that changes anything.
+pub(crate) fn untouched(h: &Fake) -> bool {
+    h.names().iter().all(|c| entries::READS.contains(c))
+}
+
+/// Each body marked to print on a face, and the point that marked it, in the order marked.
+pub(crate) fn print_points(h: &Fake) -> Vec<(String, [f64; 3])> {
+    h.print_faces.iter().map(|(body, _, p)| (body.clone(), [0, 1, 2].map(|i| p[i].as_f64().unwrap_or(f64::NAN)))).collect()
 }
 
 #[test]
@@ -403,6 +38,29 @@ fn the_manifest_is_written_from_the_entries() {
     assert_eq!(names.last(), Some(&"edit"));
     assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
     assert!(names.len() <= 32, "{} entries; a plugin holds at most 32", names.len());
+    // SolidCraft 0.51 counts only the plugin's own computing against an entry's 30 s: every entry
+    // is an ordinary one, previewed as its form changes, none a long job.
+    assert_eq!((m["version"].clone(), m["min_host_version"].clone()), (json!(env!("CARGO_PKG_VERSION")), json!("0.51.0")));
+    assert!(m["runtime"]["entries"].as_array().unwrap().iter().all(|e| e.get("job").is_none()));
+    // The commands are listed in order, each once.
+    assert!(COMMANDS.windows(2).all(|w| w[0] < w[1]), "{COMMANDS:?}");
+    // Every field, its shared definition inlined as SolidCraft inlines it (the keys beside `$ref`
+    // over the definition's), is the field as its entry declares it.
+    let mut declared = entries::all();
+    declared.push(edit::entry());
+    for (entry, written) in declared.iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
+        for field in &entry.fields {
+            let property = &written["input_schema"]["properties"][field.key];
+            let mut full = match property.get("$ref").and_then(Value::as_str) {
+                Some(r) => m["$defs"][r.strip_prefix("#/$defs/").unwrap()].clone(),
+                None => json!({}),
+            };
+            for (k, v) in property.as_object().unwrap().iter().filter(|(k, _)| *k != "$ref") {
+                full[k] = v.clone();
+            }
+            assert_eq!(full, field.schema(), "{}.{}", entry.name, field.key);
+        }
+    }
     // Every entry builds with its defaults.
     for entry in entries::all() {
         let mut h = Fake::default();
@@ -412,10 +70,58 @@ fn the_manifest_is_written_from_the_entries() {
 }
 
 #[test]
+fn every_field_explains_itself_and_every_picture_is_in_the_package() {
+    let mut all = entries::all();
+    all.push(edit::entry());
+    let mut named = std::collections::BTreeSet::new();
+    for entry in &all {
+        for field in &entry.fields {
+            assert!(!field.help.is_empty(), "{}.{} has no help", entry.name, field.key);
+            // A "More about this field" link opens a section of the README.
+            if let Some(url) = field.link {
+                assert!(url.starts_with("https://github.com/omigamedev/omigears#") && url.len() > 39, "{}.{}: {url}", entry.name, field.key);
+            }
+            if let schema::Ty::Choice { options, .. } = &field.ty {
+                // A choice is drawn whole or not at all: the list shows every option's picture.
+                let pictured = options.iter().filter(|o| o.image.is_some()).count();
+                assert!(pictured == 0 || pictured == options.len(), "{}.{}: {pictured} of {} options have a picture", entry.name, field.key, options.len());
+                named.extend(options.iter().filter_map(|o| o.image));
+            }
+        }
+    }
+    // What SolidCraft takes: at most 256 pictures, each a PNG of at most 512 KiB and 1024 x 1024
+    // under a plain relative name.
+    assert!(named.len() <= 256, "{} pictures", named.len());
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pictures");
+    for path in &named {
+        let name = path.strip_prefix("pictures/").unwrap_or_else(|| panic!("{path} is not under pictures/"));
+        assert!(name.ends_with(".png") && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)), "{path}");
+        // A shared field's picture is omicore's; build.sh copies it into the package.
+        let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/omicore/pictures");
+        let file = if dir.join(name).is_file() { dir.join(name) } else { core.join(name) };
+        let bytes = std::fs::read(&file).unwrap_or_else(|e| panic!("{path}: {e} (tools/make_pictures.py draws it)"));
+        assert!(bytes.len() <= 512 * 1024, "{path} is {} bytes", bytes.len());
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "{path} is not a PNG");
+        // The IHDR chunk comes first: its width and height.
+        let side = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+        assert!((1..=1024).contains(&side(16)) && (1..=1024).contains(&side(20)), "{path} is {} x {}", side(16), side(20));
+    }
+    // The package carries only the pictures the forms show.
+    for file in std::fs::read_dir(&dir).unwrap() {
+        let name = file.unwrap().file_name().into_string().unwrap();
+        assert!(named.contains(format!("pictures/{name}").as_str()), "pictures/{name} is shown by no option");
+    }
+}
+
+#[test]
 fn a_spur_gear_is_a_component_with_one_sketch_and_one_extrude() {
     let mut h = Fake::default();
     let out = build(&mut h, "spur", json!({"teeth": 24, "module": 1.5, "thickness": 8, "bore": 5, "fit": "exact"})).unwrap();
-    assert_eq!(h.names(), ["document.inspect", "component.list", "component.create", "timeline.add", "solid.extrude", "component.activate", "browser.visibility"]);
+    // Machined, it needs no printer profile; it asks only whether it is a preview.
+    assert_eq!(
+        h.names(),
+        ["plugin.preview", "document.inspect", "component.list", "component.create", "timeline.add", "solid.extrude", "body.print_face", "component.activate", "browser.visibility"]
+    );
     assert_eq!(h.args("component.create")[0], &json!({"name": "Spur gear z24 m1.5", "parent": 0, "grounded": false}));
     let sketch = h.sketches()[0];
     assert_eq!((sketch["name"].clone(), sketch["component"].clone(), sketch["plane"].clone()), (json!("Spur gear z24 m1.5 profile"), json!(1), json!({"type": "origin", "name": "XY"})));
@@ -434,6 +140,11 @@ fn a_spur_gear_is_a_component_with_one_sketch_and_one_extrude() {
     assert_eq!(out["fit"]["backlash_mm"], json!(0.0));
     // Nothing is placed or joined: one gear on XY stays where it is drawn.
     assert!(h.args("occurrence.move").is_empty() && h.args("joint.as_built").is_empty());
+    // It lies on its bottom face, marked midway between the bore (2.5) and the root circle (16.125).
+    assert_eq!(print_points(&h), [("Spur gear z24 m1.5".to_string(), [9.3125, 0.0, 0.0])]);
+    assert_eq!(out["print_faces"], json!(["Spur gear z24 m1.5"]));
+    // Its sketches are hidden with its Sketches folder (placement 2).
+    assert_eq!(h.args("browser.visibility")[0], &json!({"visible": false, "tree_folders": ["o:2/sketches"]}));
 }
 
 #[test]
@@ -443,8 +154,9 @@ fn a_mating_gear_is_placed_in_mesh_and_geared_to_the_first() {
     assert_eq!(out["components"], json!(["Spur gear z20 m2", "Spur gear z30 m2"]));
     assert_eq!(out["centre_distance_mm"], json!(50.0));
     assert_eq!(out["ratio"], json!(1.5));
-    // Printing is the default fit: 0.1 mm off every tooth.
-    assert_eq!(out["fit"], json!({"made_by": "print", "backlash_mm": 0.1, "bore_clearance_mm": 0.2}));
+    // Printing is the default fit: 0.1 mm off every tooth, bores the hole compensation and the
+    // snug fit larger, holes parts turn on the hole compensation and the sliding fit.
+    assert_eq!(out["fit"], json!({"made_by": "print", "backlash_mm": 0.1, "bore_clearance_mm": 0.35, "running_clearance_mm": 0.55}));
     let moves = h.args("occurrence.move");
     assert_eq!(moves.len(), 2, "both parts are laid on XZ, the mate also moved out");
     // On XZ the axis is along Y, the set's x along X: the mate sits 50 out on X.
@@ -503,11 +215,11 @@ fn helical_and_herringbone_gears_are_swept_with_a_twist() {
     let hub_sketch = h.sketches()[3];
     assert_eq!(hub_sketch["plane"]["distance"], json!("20"));
     assert_eq!(out["bore"]["shape"], json!("hex"));
-    assert_eq!(out["bore"]["drawn_mm"], json!(8.2), "0.2 mm of room for a printed hole");
+    assert_eq!(out["bore"]["drawn_mm"], json!(8.35), "0.2 mm of hole compensation and 0.15 of snug fit for a printed hole");
 }
 
 #[test]
-fn inputs_are_refused_before_any_command() {
+fn inputs_are_refused_before_anything_changes() {
     for (entry, params, field) in [
         ("spur", json!({"teeth": 3}), "teeth"),
         ("spur", json!({"bore": 100}), "bore"),
@@ -526,7 +238,7 @@ fn inputs_are_refused_before_any_command() {
             Err(Failure::Input(f, _)) => assert_eq!(f, field, "{entry} {params}"),
             other => panic!("{entry} {params}: {other:?}"),
         }
-        assert!(h.calls.is_empty(), "{entry} {params}: nothing ran");
+        assert!(untouched(&h), "{entry} {params}: nothing changed, but {:?} ran", h.names());
     }
 }
 
@@ -568,7 +280,7 @@ fn what_solidcraft_or_the_mesh_cannot_take_is_refused_by_its_own_input() {
             Err(Failure::Input(f, _)) => assert_eq!(f, field, "{entry} {params}"),
             other => panic!("{entry} {params}: {other:?}"),
         }
-        assert!(h.calls.is_empty());
+        assert!(untouched(&h));
     }
 }
 
@@ -603,6 +315,231 @@ fn a_printed_gear_is_told_what_a_nozzle_makes_of_it() {
     assert_eq!(build(&mut h, "helical", json!({"fit": "exact"})).unwrap()["warnings"], json!([]));
     let mut h = Fake::default();
     assert_eq!(build(&mut h, "worm-wheel", json!({"fit": "exact"})).unwrap()["warnings"], json!([]), "a worm wheel's lean is its worm's lead");
+}
+
+#[test]
+fn a_printed_bore_takes_the_hole_compensation_and_a_fit_class_from_the_designs_printer() {
+    let near = |v: &Value, x: f64| (v.as_f64().unwrap() - x).abs() < 1e-9;
+    let circle = |h: &Fake, sketch: &str| h.timeline.iter().find(|f| f.name.ends_with(sketch)).unwrap_or_else(|| panic!("no {sketch}")).args["sketch"]["curves"].as_array().unwrap().iter().find(|c| c["type"] == json!("circle")).unwrap()["r"].as_f64().unwrap();
+    // A design without the printer's parameters takes the P2S's: a bore on its shaft the hole
+    // compensation and the snug fit, 0.2 + 0.15 (the plan, section 4.4).
+    let mut h = Fake::default();
+    let out = build(&mut h, "spur", json!({"bore": 5})).unwrap();
+    assert!(near(&out["bore"]["drawn_mm"], 5.35), "{}", out["bore"]);
+    assert_eq!(out["fit"], json!({"made_by": "print", "backlash_mm": 0.1, "bore_clearance_mm": 0.35, "running_clearance_mm": 0.55}));
+    assert_eq!(h.args("parameters.list"), [&json!({"filter": "user"})], "read once");
+    // A slicer that compensates its holes itself (print_hole_comp 0) still leaves the snug fit.
+    let mut h = Fake::default();
+    h.set_param("print_hole_comp", "0 mm", "mm");
+    assert!(near(&build(&mut h, "spur", json!({"bore": 5})).unwrap()["bore"]["drawn_mm"], 5.15));
+    // A printer whose holes come out 0.35 mm small: every bore of a printed part takes that too.
+    let loose = || {
+        let mut h = Fake::default();
+        h.set_param("print_hole_comp", "0.35 mm", "mm");
+        h
+    };
+    let mut h = loose();
+    let out = build(&mut h, "spur", json!({"bore": 5, "mate_teeth": 30, "mate_bore": 6})).unwrap();
+    assert!(near(&out["bore"]["drawn_mm"], 5.5) && near(&out["mate"]["bore"]["drawn_mm"], 6.5), "{out}");
+    assert!(near(&out["fit"]["bore_clearance_mm"], 0.5) && near(&out["fit"]["backlash_mm"], 0.1), "the backlash stays");
+    assert!(near(&json!(circle(&h, "Spur gear z20 m2 profile")), 2.75));
+    // A part that turns on a pin takes the sliding fit instead: 0.35 + 0.35 round a planet's pin,
+    // a train's compound gears on their shafts, a pawl on its pivot.
+    let mut h = loose();
+    let out = build(&mut h, "planetary-gearbox", json!({})).unwrap();
+    assert!(near(&out["fit"]["running_clearance_mm"], 0.7));
+    assert!(near(&json!(circle(&h, "planet z12/18/48 m1.5 profile")), (3.0 + 0.7) / 2.0));
+    let mut h = loose();
+    build(&mut h, "gear-train", json!({"frame": false})).unwrap();
+    assert!(near(&json!(circle(&h, "Train compound gear z36/12 m2 gear profile")), (5.0 + 0.7) / 2.0));
+    let mut h = loose();
+    let out = build(&mut h, "ratchet", json!({})).unwrap();
+    assert!(near(&out["pawl"]["pivot_hole_mm"], 3.0 + 0.7), "{}", out["pawl"]);
+    assert!(near(&json!(circle(&h, "Pawl z16 d50 profile")), (3.0 + 0.7) / 2.0));
+    let mut h = loose();
+    build(&mut h, "planetary", json!({"planet_bore": 3})).unwrap();
+    assert!(near(&json!(circle(&h, "Planet z12/18/48 m2 profile")), (3.0 + 0.7) / 2.0));
+    // A bearing's seat takes the press fit: 0.35 − 0.05.
+    let mut h = loose();
+    let out = build(&mut h, "cycloidal-drive", json!({"disc_bore": 22})).unwrap();
+    assert!(near(&out["disc_bore"]["drawn_mm"], 22.3), "{}", out["disc_bore"]);
+    // A machined or custom part does not read the profile: its bore clearance, and 0.1 more for
+    // one that turns.
+    for (fit, clearance) in [(json!({"bore": 5, "fit": "exact"}), 0.0), (json!({"bore": 5, "fit": "custom", "clearance": 0.1}), 0.1)] {
+        let mut h = loose();
+        let out = build(&mut h, "spur", fit.clone()).unwrap();
+        assert!(h.args("parameters.list").is_empty(), "{fit}");
+        assert!(near(&out["bore"]["drawn_mm"], 5.0 + clearance) && near(&out["fit"]["bore_clearance_mm"], clearance) && near(&out["fit"]["running_clearance_mm"], clearance + 0.1), "{fit}: {}", out["fit"]);
+    }
+    // A profile with a value no printer has refuses the run, naming the parameter, before anything changes.
+    let mut h = Fake::default();
+    h.set_param("print_hole_comp", "5 mm", "mm");
+    assert!(matches!(build(&mut h, "spur", json!({})), Err(Failure::Input("print_hole_comp", _))));
+    assert!(untouched(&h));
+}
+
+#[test]
+fn a_preview_builds_the_slow_gears_lighter_and_marks_no_print_faces() {
+    let kinds = |h: &Fake| h.timeline.iter().map(|f| f.kind.clone()).collect::<Vec<_>>();
+    // A herringbone's halves are left apart: joining them takes most of the run's time.
+    let mut preview = Fake { preview: true, ..Fake::default() };
+    let out = build(&mut preview, "herringbone", json!({"hub": 5, "mate_teeth": 30})).unwrap();
+    let lower = preview.args("solid.sweep")[1];
+    assert_eq!((lower["operation"].clone(), lower.get("targets"), lower["body_name"].clone()), (json!("new"), None, json!("Herringbone gear z20 m2 20deg RH lower half")));
+    assert_eq!(out["body"], json!("Herringbone gear z20 m2 20deg RH"), "the upper half stays the part's body");
+    assert_eq!(preview.args("solid.extrude")[0]["targets"], json!([out["body"].clone()]), "the hub joins it");
+    assert!(preview.args("body.print_face").is_empty() && out.get("print_faces").is_none());
+    // The run that is kept joins them, in the same kinds of steps: an edit's preview changes
+    // the gear in place as its Apply does.
+    let mut full = Fake::default();
+    build(&mut full, "herringbone", json!({"hub": 5, "mate_teeth": 30})).unwrap();
+    assert_eq!(full.args("solid.sweep")[1]["operation"], json!("join"));
+    assert_eq!(kinds(&preview), kinds(&full));
+    assert_eq!(full.print_faces.len(), 2);
+    // A bevel's flanks are drawn straight: one line from the base cone to the tip, where the kept
+    // run's follow the involute through Automatic's points.
+    let lines = |h: &Fake| h.sketches()[0]["sketch"]["curves"].as_array().unwrap().iter().filter(|c| c["type"] == json!("line")).count();
+    for params in [json!({}), json!({"teeth": 30, "mate_teeth": 10, "bore": 6, "bore_shape": "hex"})] {
+        let (mut preview, mut full) = (Fake { preview: true, ..Fake::default() }, Fake::default());
+        build(&mut preview, "bevel", params.clone()).unwrap();
+        build(&mut full, "bevel", params.clone()).unwrap();
+        assert!(3 * lines(&preview) <= lines(&full), "{params}: {} lines, {} in the kept run", lines(&preview), lines(&full));
+        assert_eq!(kinds(&preview), kinds(&full), "{params}");
+    }
+    // A miter gear's preview lofts its teeth to a section beyond the toe, not to the apex point:
+    // the same faces, cut to the blank faster. A flat gear's, and every kept run's, go to the apex.
+    let loft_end = |h: &Fake| h.args("solid.loft")[0]["sections"][1].get("point").cloned();
+    let (mut preview, mut full, mut flat) = (Fake { preview: true, ..Fake::default() }, Fake::default(), Fake { preview: true, ..Fake::default() });
+    build(&mut preview, "bevel", json!({"mate": false})).unwrap();
+    build(&mut full, "bevel", json!({"mate": false})).unwrap();
+    build(&mut flat, "bevel", json!({"teeth": 40, "mate_teeth": 10, "mate": false})).unwrap();
+    assert_eq!((loft_end(&preview), loft_end(&full), loft_end(&flat)), (None, Some(json!("origin")), Some(json!("origin"))));
+    assert_eq!(kinds(&preview), kinds(&full));
+    let (mut preview, mut full) = (Fake { preview: true, ..Fake::default() }, Fake::default());
+    build(&mut preview, "hypoid", json!({})).unwrap();
+    build(&mut full, "hypoid", json!({})).unwrap();
+    assert!(lines(&preview) < lines(&full));
+    // Every entry asks once, and a preview of any leaves its print faces out.
+    for entry in entries::all() {
+        let mut h = Fake { preview: true, ..Fake::default() };
+        build(&mut h, entry.name, json!({})).unwrap();
+        assert_eq!(h.args("plugin.preview").len(), 1, "{}", entry.name);
+        assert!(h.print_faces.is_empty(), "{}", entry.name);
+    }
+}
+
+#[test]
+fn teeth_can_be_sized_by_a_diametral_pitch_or_tamiyas_module() {
+    let mut h = Fake::default();
+    let out = build(&mut h, "spur", json!({"tooth_size": "48p", "teeth": 24, "mate_teeth": 72, "module": 3})).unwrap();
+    // 48 teeth per inch of pitch diameter: 24 teeth are half an inch across; the module typed is
+    // not the size.
+    assert!((out["pitch_diameter_mm"].as_f64().unwrap() - 12.7).abs() < 1e-9, "{}", out["pitch_diameter_mm"]);
+    assert!((out["module_mm"].as_f64().unwrap() - 25.4 / 48.0).abs() < 1e-12);
+    assert_eq!((out["diametral_pitch"].clone(), out["components"].clone()), (json!(48), json!(["Spur gear z24 48P", "Spur gear z72 48P"])));
+    assert!((out["centre_distance_mm"].as_f64().unwrap() - 25.4).abs() < 1e-9, "two inches of pitch diameter, an inch apart");
+    // Tamiya's module 0.6.
+    let mut h = Fake::default();
+    let out = build(&mut h, "spur", json!({"tooth_size": "tamiya", "teeth": 20})).unwrap();
+    assert_eq!((out["module_mm"].clone(), out["components"].clone()), (json!(0.6), json!(["Spur gear z20 m0.6"])));
+    assert!(out.get("diametral_pitch").is_none());
+    // Every entry that takes it, and each size (a gear train on shafts that fit its fine teeth).
+    for entry in entries::all().iter().filter(|e| e.field("tooth_size").is_some()) {
+        for (size, module) in entries::TOOTH_SIZES {
+            let mut params = json!({"tooth_size": size});
+            if entry.name == "gear-train" {
+                params["shaft"] = json!(1.5);
+            }
+            let mut h = Fake::default();
+            let out = build(&mut h, entry.name, params).unwrap_or_else(|e| panic!("{} {size}: {e:?}", entry.name));
+            assert_eq!(out["module_mm"], json!(module), "{} {size}", entry.name);
+        }
+    }
+    // A module given alone is the size, as before there was a choice.
+    let mut h = Fake::default();
+    assert_eq!(build(&mut h, "rack", json!({"module": 1.25})).unwrap()["module_mm"], json!(1.25));
+    // The worm, the wheel, the bevel and the cycloidal gears keep a module of their own.
+    for name in ["worm", "worm-wheel", "bevel", "hypoid", "cycloidal"] {
+        assert!(entries::find(name).unwrap().field("tooth_size").is_none(), "{name}");
+    }
+}
+
+#[test]
+fn a_field_sent_without_the_flag_or_choice_it_hangs_off_is_kept() {
+    // SolidCraft drops a field whose condition fails, and a controlling field a script leaves out
+    // matches nothing: a mate's bore, a pawl's pivot or the plates' thickness would be lost on a
+    // flag that defaults to on, and the module on a choice that defaults to it.
+    let mut all = entries::all();
+    all.push(edit::entry());
+    for entry in &all {
+        assert_eq!(schema::dropped_when_left_out(entry), Vec::<&str>::new(), "{}", entry.name);
+    }
+    let when = |entry: &str, key: &str| entries::find(entry).unwrap().field(key).unwrap().schema()["x-solidcraft-visible-when"].clone();
+    for (entry, key, flag) in [("bevel", "mate_bore", "mate"), ("bevel", "joints", "mate"), ("cycloidal", "mate_bore", "mate"), ("ratchet", "pawl_pivot", "pawl"), ("ratchet", "joints", "pawl"), ("gear-train", "plate", "frame")] {
+        assert_eq!(when(entry, key), json!({"not": {"field": flag, "eq": false}}), "{entry}.{key}");
+    }
+    // The plugin reads them so too: the mate's bore without `mate`, and none when it is off.
+    let mut h = Fake::default();
+    let out = build(&mut h, "cycloidal", json!({"mate_bore": 5})).unwrap();
+    assert!(out["components"].as_array().unwrap().len() == 2 && h.sketches()[1]["sketch"]["curves"].as_array().unwrap().iter().any(|c| c["type"] == json!("circle")));
+    let mut h = Fake::default();
+    build(&mut h, "cycloidal", json!({"mate": false, "mate_bore": 5})).unwrap();
+    assert_eq!(h.comps.len(), 1);
+}
+
+#[test]
+fn every_part_lies_on_a_flat_face_away_from_its_edges() {
+    // Each part is marked once, on its bottom (its back, for a cone), at a point inside it.
+    let face = |entry: &str, params: Value| {
+        let mut h = Fake::default();
+        let out = build(&mut h, entry, params).unwrap();
+        assert_eq!(out["print_faces"].as_array().unwrap().len(), h.comps.len(), "{entry}: {out}");
+        print_points(&h)
+    };
+    // A ring between its tooth spaces' roots (62.5) and its outside (68.5).
+    assert_eq!(face("internal", json!({})), [("Internal gear z60 m2".to_string(), [65.5, 0.0, 0.0])]);
+    // A rack on a side, in the middle of its bar: under the roots (-2.5) by half its depth (5).
+    let rack = face("rack", json!({"pinion_teeth": 0, "teeth": 10}));
+    assert!((rack[0].1[0] - 10.0 * std::f64::consts::PI).abs() < 1e-6 && (rack[0].1[1] + 5.0).abs() < 1e-9 && rack[0].1[2] == 0.0, "{rack:?}");
+    // A bevel gear on its back face, inside the back cone, round its bore.
+    let bevel = face("bevel", json!({"mate": false, "bore": 8, "fit": "exact"}));
+    assert!(bevel[0].1[0] > 4.0 && bevel[0].1[0] < 17.0 && bevel[0].1[1] == 0.0 && bevel[0].1[2] == 0.0, "{bevel:?}");
+    // A worm on an end, in its core round the bore.
+    let worm = face("worm", json!({"bore": 6, "fit": "exact"}));
+    assert_eq!(worm[0].1, [(3.0 + 7.5) / 2.0, 0.0, 0.0]);
+    // A planetary gearbox: ring, sun, the planets' one part, the output and the carrier, each once.
+    let gearbox = face("planetary-gearbox", json!({"stages": 2}));
+    assert_eq!(gearbox.len(), 5);
+    assert!(gearbox.iter().all(|(_, p)| p[2] == 0.0));
+}
+
+#[test]
+fn the_largest_inputs_stay_within_the_host_calls_an_entry_has() {
+    // SolidCraft gives an ordinary entry 256 host calls (a job had a million): a new gear with the
+    // largest inputs the forms take, and an edit of it, which deletes its joints and makes them
+    // again. Twelve planets in each of four stages (48 joints and couplings) is made, but its edit
+    // takes some 260 calls, as it did in OmiGears 0.50: ten planets a stage are edited.
+    for (entry, params, edited) in [
+        ("planetary-gearbox", json!({"sun_teeth": 150, "planet_teeth": 60, "planets": 10, "stages": 4, "module": 1}), true),
+        ("planetary-gearbox", json!({"sun_teeth": 150, "planet_teeth": 30, "planets": 12, "stages": 4, "module": 1}), false),
+        ("gear-train", json!({"pinion_teeth": 150, "gear_teeth": 150, "stages": 6}), true),
+        ("planetary", json!({"sun_teeth": 150, "planet_teeth": 60, "planets": 10}), true),
+        ("herringbone", json!({"teeth": 150, "mate_teeth": 150, "thickness": 60, "bore": 8, "hub": 6}), true),
+        ("bevel", json!({"teeth": 150, "mate_teeth": 150, "bore": 8, "bore_shape": "hex"}), true),
+        ("worm", json!({"starts": 6, "diameter_factor": 14, "wheel_teeth": 150, "bore": 6, "wheel_bore": 8}), true),
+        ("spur", json!({"teeth": 150, "mate_teeth": 150, "crowning": 0.2, "bore": 8, "hub": 6}), true),
+    ] {
+        let mut h = Fake::default();
+        crate::edit::execute(&mut h, entry, &params).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"));
+        assert!(h.calls.len() <= 256, "{entry} {params}: {} host calls", h.calls.len());
+        if edited {
+            let mut again = params.clone();
+            again["op"] = json!("1");
+            let before = h.calls.len();
+            crate::edit::execute(&mut h, entry, &again).unwrap_or_else(|e| panic!("{entry} {again}: {e:?}"));
+            assert!(h.calls.len() - before <= 256, "{entry} {again}: {} host calls", h.calls.len() - before);
+        }
+    }
 }
 
 #[test]
@@ -659,7 +596,7 @@ fn a_pulley_is_a_stack_of_solids() {
     // Too few teeth for the belt to bend round.
     let mut h = Fake::default();
     assert!(matches!(build(&mut h, "pulley", json!({"teeth": 9})), Err(Failure::Input("teeth", _))));
-    assert!(h.calls.is_empty());
+    assert!(untouched(&h));
 }
 
 #[test]
@@ -699,7 +636,7 @@ fn mechanisms_are_parts_in_their_places() {
             Err(Failure::Input(f, _)) => assert_eq!(f, field, "{entry} {params}"),
             other => panic!("{entry} {params}: {other:?}"),
         }
-        assert!(h.calls.is_empty(), "{entry} {params}");
+        assert!(untouched(&h), "{entry} {params}");
     }
 }
 
@@ -732,11 +669,11 @@ fn a_planetary_gearbox_turns_its_planets_on_their_carriers() {
     let plate = h.timeline.iter().find(|f| f.name == "Gearbox carrier z12/18/48 m1.5 plate profile").unwrap();
     assert_eq!(plate.args["sketch"]["curves"].as_array().unwrap().len(), 4);
     let second_stage_planet = h.placement(h.comps[2].placed[3].0).unwrap();
-    assert!((second_stage_planet[11] - (8.0 + 0.3 + 4.0 + 0.3)).abs() < 1e-9);
+    assert!((second_stage_planet[11] - (8.0 + 0.45 + 4.0 + 0.45)).abs() < 1e-9);
     // Pins too thick for a planet are refused.
     let mut h = Fake::default();
     assert!(matches!(build(&mut h, "planetary-gearbox", json!({"planet_pin": 30})), Err(Failure::Input("planet_pin", _))));
-    assert!(h.calls.is_empty());
+    assert!(untouched(&h));
 }
 
 #[test]
@@ -787,14 +724,14 @@ fn a_cycloidal_reducer_turns_its_disc_on_the_eccentric() {
     assert_eq!((links[0]["ra"].clone(), links[0]["rb"].clone()), (json!(12.0), json!(11.0)));
     assert_eq!((links[1]["ra"].clone(), links[1]["rb"].clone()), (json!(1.0), json!(11.0)));
     // Each output pin's hole is the pin and twice the eccentricity, with the fit's clearance.
-    assert_eq!(out["output"]["hole_diameter_mm"], json!(8.2));
+    assert_eq!(out["output"]["hole_diameter_mm"], json!(8.35));
     for (params, field) in [(json!({"bore": 12}), "bore"), (json!({"output_pins": 20}), "output_pins"), (json!({"output_diameter": 90}), "output_diameter"), (json!({"eccentricity": 4}), "eccentricity")] {
         let mut h = Fake::default();
         match build(&mut h, "cycloidal-reducer", params.clone()) {
             Err(Failure::Input(f, _)) => assert_eq!(f, field, "{params}"),
             other => panic!("{params}: {other:?}"),
         }
-        assert!(h.calls.is_empty(), "{params}");
+        assert!(untouched(&h), "{params}");
     }
 }
 
@@ -848,8 +785,13 @@ fn every_input_of_every_entry_can_change_without_the_plugin_failing() {
                     params[field.key] = value;
                     let mut h = Fake::default();
                     match build(&mut h, entry.name, params.clone()) {
-                        Ok(out) => assert!(out["components"].as_array().is_some_and(|c| !c.is_empty()), "{} {params}", entry.name),
-                        Err(Failure::Input(..)) => assert!(h.calls.is_empty(), "{} {params}: refused after {:?}", entry.name, h.names()),
+                        Ok(out) => {
+                            assert!(out["components"].as_array().is_some_and(|c| !c.is_empty()), "{} {params}", entry.name);
+                            // Every part is laid on a print face: SolidCraft was asked for each.
+                            assert!(out.get("warnings").and_then(Value::as_array).is_none_or(|w| w.iter().all(|w| !w.as_str().unwrap_or("").contains("print face"))), "{} {params}: {out}", entry.name);
+                            assert_eq!(h.print_faces.len(), h.comps.len(), "{} {params}: a print face for each part", entry.name);
+                        }
+                        Err(Failure::Input(..)) => assert!(untouched(&h), "{} {params}: refused after {:?}", entry.name, h.names()),
                         Err(other) => panic!("{} {params}: {other:?}", entry.name),
                     }
                     runs += 1;

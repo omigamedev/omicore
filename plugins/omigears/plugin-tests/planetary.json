@@ -3,6 +3,15 @@
   "description": "Defaults: sun 12, three planets of 18 (placements of one component), ring 48",
   "params": {},
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Sun z12/18/48 m2",
+          "Planet z12/18/48 m2",
+          "Ring z12/18/48 m2"
+        ]
+      }
+    },
     "model": {
       "body_count": 5,
       "total": {
