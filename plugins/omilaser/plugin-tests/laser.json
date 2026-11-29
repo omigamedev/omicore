@@ -5,14 +5,18 @@
   "expect": {
     "reply": {
       "result": {
-        "outlines_grow_mm": 0.05
+        "outlines_grow_mm": 0.05,
+        "profile": {
+          "watts": 10.0
+        }
       }
     },
     "model": {
       "body_count": 0,
       "total": {
         "volume_mm3": 0.0
-      }
+      },
+      "bodies": []
     },
     "tolerance": 0.001
   }
