@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))  # the workspace's tools/
-from plugin_tests import PluginTests, cmd  # noqa: E402
+from plugin_tests import PluginTests, cmd, options  # noqa: E402
 
 omiprint = PluginTests("omiprint")
 run = omiprint.entry
@@ -173,11 +173,14 @@ USER_SKETCH = ("fastener-user-sketch", "fastener", "The nut trap in a bracket wh
                None, None)
 
 
-def check_sketches(case, user, only):
+def check_sketches(case, user, args):
     """Which sketches show after a run, which SolidCraft's plugin test does not look at: `case`
     runs once more as it is written, from the steps of its design, and the user's sketches named in
-    `user` must show after it, while every sketch its entry drew stays hidden."""
+    `user` must show after it, while every sketch its entry drew stays hidden. `args` is the
+    command line, read as write() reads it: with no case named (`--into` alone too), every check
+    runs."""
     name, entry, _, params, design, *_ = case
+    only, _ = options(args)
     if only and name not in only:
         return
     *_, inspected = omiprint.run(fixtures[design] + [run(entry, params), cmd("document.inspect", measure=False, timeline=False, bodies=False)])
