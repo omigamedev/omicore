@@ -1,0 +1,26 @@
+{
+  "entry": "knuckle",
+  "description": "A 17 mm hex's knuckle on bearings with 15 degrees of KPI: its print face between its seat's leaning mouth and its top end's flat",
+  "params": {
+    "hex": "17",
+    "axle": "bearings",
+    "kpi": 15
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Knuckle left",
+          "Ball stud 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 4,
+      "total": {
+        "volume_mm3": 31858.59
+      }
+    },
+    "tolerance": 0.001
+  }
+}

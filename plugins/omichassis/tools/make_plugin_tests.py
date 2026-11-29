@@ -67,6 +67,8 @@ cases = [
      {"pivot": "kingpin", "lock": 45, "caster": 30, "kpi": 15}),
     ("knuckle-rear-pin", "knuckle", "A rear hub carrier on the lower arm's hinge pin, a camber stud at its top", {"type": "rear", "pivot": "pin"}, None, faces("Hub carrier left", "Stub axle 5 x 14.8", "Ball stud 6"), None),
     ("knuckle-bearings-right", "knuckle", "A right knuckle with 8 degrees of KPI and bearing seats for a driven axle", {"axle": "bearings", "side": "right", "kpi": 8}, None, faces("Knuckle right", "Ball stud 6"), None),
+    ("knuckle-bearings-17-kpi", "knuckle", "A 17 mm hex's knuckle on bearings with 15 degrees of KPI: its print face between its seat's leaning mouth and its top end's flat",
+     {"hex": "17", "axle": "bearings", "kpi": 15}),
     ("knuckle-steel-front-steer", "knuckle", "A steel stub axle, the tie rod in front of the axle, 6 degrees of caster", {"axle": "steel", "steer": "front", "caster": 6}, None, faces("Knuckle left", "Ball stud 6"), None),
     ("knuckle-scale-8", "knuckle", "From the scale in a 1/8 design: a 17 mm hex's axle", {}, "scale-8.sc", None, None),
     ("knuckle-refused", "knuckle", "A front knuckle on a hinge pin is refused: it could not steer", {"pivot": "pin"}, None, None, "invalid_input"),
