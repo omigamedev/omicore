@@ -16,7 +16,7 @@
     "model": {
       "body_count": 2,
       "total": {
-        "volume_mm3": 17410.19
+        "volume_mm3": 17410.47
       },
       "bodies": [
         {
@@ -37,7 +37,7 @@
         },
         {
           "name": "Bevel gear z20:20 m2 mate",
-          "volume_mm3": 8839.393,
+          "volume_mm3": 8839.673,
           "bbox": {
             "min": [
               12.3905,
