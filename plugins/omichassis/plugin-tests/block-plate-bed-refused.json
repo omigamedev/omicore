@@ -1,0 +1,12 @@
+{
+  "entry": "block",
+  "description": "A plate 5 holes wide and 31 rows deep, 309 mm, is refused: more than the bed takes",
+  "params": {
+    "kind": "plate",
+    "holes": 5,
+    "holes_b": 31
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

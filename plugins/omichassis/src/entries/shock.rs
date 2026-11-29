@@ -1,7 +1,8 @@
 //! Coil-over shock absorbers (plan, section 6.2, `shock`; the visual plan's `shock` card): a
 //! printed body, cap and collar, a piston on a printed or a steel shaft, damped by an O-ring's
 //! friction, by oil through the piston's holes (O-ring seals, a bladder or an air gap), by sealed
-//! air, or not at all; a printed spring of diamond wire or a bought one; and ends that fit the
+//! air, or not at all; a printed spring of diamond wire, sized to carry the corner a third of the
+//! way into the stroke, or a bought one, the reply giving the corner's sag; and ends that fit the
 //! arms' shock holes (a ball cup over a ball stud) and a tower's holes (an eye on an M3 screw).
 //!
 //! Every part prints with the shock's axis upright. The body stands on its floor, its bore opening
@@ -104,8 +105,11 @@ pub fn entry() -> Entry {
     }
     f.extend([
         choice("spring", "Spring", "printed", &SPRINGS).help("A printed spring of diamond wire, or a bought steel one").link(readme::SPRINGS).section("Spring"),
-        int("coils", "Active coils (0 = to suit)", 0, 0, 15).help("The coils that work, between the two ends: fewer, a stiffer spring. 0: 6 printed (fewer when the shock is short), 8 bought"),
-        num("wire", "Wire (mm, 0 = from the scale)", 0.0, 0.0, 8.0).help("The printed diamond's width, and its height: 4 at 1/10. The rate grows with its fourth power").when(printed()),
+        int("coils", "Active coils (0 = to suit)", 0, 0, 15)
+            .help("The coils that work, between the two ends: fewer, a stiffer spring. 0: printed, as many as carry the corner's mass a third of the way into the stroke (4 at 1/10, 6 at most); 8 bought"),
+        num("wire", "Wire (mm, 0 = to suit)", 0.0, 0.0, 8.0)
+            .help("The printed diamond's width, and its height. 0: the thinnest that carries the corner's mass a third of the way into the stroke (5.7 at 1/10), as thick as the room leaves; without a wheel, 4 at 1/10. The rate grows with its fourth power")
+            .when(printed()),
         choice("spring_material", "Spring's plastic", "auto", &MATERIALS).help("What the spring prints in, for its rate: PETG, PLA, ASA, nylon or TPU").link(readme::SPRINGS).when(printed()),
         choice("spring_print", "Print it", "own", &PRINTS).help("On its own, or round the body in the same print").when(printed()),
         num("spring_wire", "Wire Ø (mm, 0 = from the scale)", 0.0, 0.0, 5.0).help("The bought spring's wire, in mm: 1.2 at 1/10").when(bought()),
@@ -117,7 +121,9 @@ pub fn entry() -> Entry {
             .help("The spring's travel over the wheel's, about the shock's distance from the arm's pivot over the wheel's: the wheel feels the rate times its square")
             .link(readme::SPRINGS)
             .section("Wheel"),
-        num("mass", "Corner mass (g, 0 = from the scale)", 0.0, 0.0, 50_000.0).help("What the corner carries, in grams, for the ride frequency. 0: 400 at 1/10, with the scale's cube").when(When::NonZero("ratio")),
+        num("mass", "Corner mass (g, 0 = from the scale)", 0.0, 0.0, 50_000.0)
+            .help("What the corner carries, in grams: a printed spring is sized for it, and the reply gives its sag and the ride frequency. 0: 400 at 1/10, with the scale's cube")
+            .when(When::NonZero("ratio")),
         reference_field("Adds the spring as fitted, in coils that close up as it compresses, and a steel rod, as bodies of their own: references, not printed").section("Options"),
         joints_field(
             "Joints: the shaft slides and the spring compresses",
@@ -277,6 +283,32 @@ pub struct Spring {
     pub preload: f64,
 }
 
+/// The share of the stroke a printed spring sized for its corner sags under the corner's mass.
+pub const SAG: f64 = 1.0 / 3.0;
+
+/// The share of the stroke past which the reply warns that the spring is too soft for its corner.
+pub const SOFT: f64 = 2.0 / 3.0;
+
+/// The corner a shock carries on its wheel: its mass, the installation ratio (spring travel over
+/// wheel travel) and what the mass weighs at the shock.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Corner {
+    pub grams: f64,
+    pub ratio: f64,
+    pub load: f64,
+}
+
+/// The corner the form gives: the mass typed, or 400 g at 1/10 with the scale's cube, through the
+/// installation ratio. None without a ratio.
+fn corner_of(p: &Params, ctx: &Ctx) -> Option<Corner> {
+    let ratio = p.num("ratio");
+    if ratio <= 0.0 {
+        return None;
+    }
+    let grams = if p.num("mass") > 0.0 { p.num("mass") } else { (400.0 * ctx.scale.factor().powi(3)).round().max(10.0) };
+    Some(Corner { grams, ratio, load: spring::load_at_shock(grams, ratio) })
+}
+
 /// What the form asks for, worked out and checked: sizes, and where every part goes along the
 /// shock's axis, extended, its lower mount at z = 0.
 #[derive(Clone, Debug)]
@@ -337,6 +369,8 @@ pub struct Plan {
     /// The shaft's length, from the bottom of its hole in the lower end to the piston's top.
     pub shaft_len: f64,
     pub spring: Spring,
+    /// The corner on the wheel, with an installation ratio.
+    pub corner: Option<Corner>,
 }
 
 /// How far an end reaches past its mount: from the lower end's ball centre or eye axis to its
@@ -481,8 +515,12 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
             Some((n, hole, at))
         }
         Damper::None => {
-            let hole = ((piston_r - hole_r) * 0.6).max(1.0);
-            Some((2, hole, (hole_r + piston_r) / 2.0))
+            // Two vents between the shaft's hole and the rim, two lines of wall either side as the
+            // oil's holes keep: 0.6 of the room there, in tenths, a millimetre at least. A piston
+            // too small for that has none, and the air passes round its loose fit.
+            let room = piston_r - hole_r - 2.0 * pr.min_wall();
+            let hole = ((0.6 * (piston_r - hole_r)).min(room) * 10.0 + 1e-9).floor() / 10.0;
+            (hole >= 1.0 - 1e-9).then_some((2, hole, (hole_r + piston_r) / 2.0))
         }
         _ => None,
     };
@@ -520,7 +558,8 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     let collar_z = z_top - skirt - 0.5 - collar_t;
     let shaft_len = (z_body + floor + bump + piston_t) - (z_end - hole_depth);
 
-    let spring = spring_of(p, ctx, &thread, body_r, z_end, collar_z, adjust, stroke)?;
+    let corner = corner_of(p, ctx);
+    let spring = spring_of(p, ctx, &thread, body_r, z_end, collar_z, adjust, stroke, corner)?;
     let perch_r = (spring.outer + 1.0).max(stem_r + 1.0);
     let collar_r = (spring.outer + 1.0).max(cap_out);
     let collar_z = z_end + spring.installed;
@@ -566,6 +605,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         z_top,
         shaft_len,
         spring,
+        corner,
     })
 }
 
@@ -575,9 +615,10 @@ fn shaft_slide(shaft: &Shaft, ctx: &Ctx) -> f64 {
 }
 
 /// The spring the form asks for, between the lower end's perch at `z_end` and the collar, which
-/// sits at `top` at most and screws `adjust` lower.
+/// sits at `top` at most and screws `adjust` lower. A printed spring's coils and wire, unless they
+/// are given, carry the `corner` a third of the way into the stroke ([`SAG`]).
 #[allow(clippy::too_many_arguments)]
-fn spring_of(p: &Params, ctx: &Ctx, thread: &Thread, body_r: f64, z_end: f64, top: f64, adjust: f64, stroke: f64) -> Result<Spring, Failure> {
+fn spring_of(p: &Params, ctx: &Ctx, thread: &Thread, body_r: f64, z_end: f64, top: f64, adjust: f64, stroke: f64, corner: Option<Corner>) -> Result<Spring, Failure> {
     let pr = &ctx.printer;
     let wanted = stroke * p.num("preload") / 100.0;
     let crest = body_r + thread.height;
@@ -592,15 +633,15 @@ fn spring_of(p: &Params, ctx: &Ctx, thread: &Thread, body_r: f64, z_end: f64, to
         let w = if w > 5.0 { (longest - stroke) / (1.1 * n + 1.0) } else { w };
         (w * 10.0).floor() / 10.0
     };
-    let n = match p.int("coils") {
-        0 if bought => 8.0,
-        // Six coils, or fewer where six leave the wire under three printed lines.
-        0 => [6.0, 5.0, 4.0, 3.0].into_iter().find(|&n| fits(n) >= 3.0 * pr.line).unwrap_or(3.0),
-        given if given < 3 => return Err(Failure::Input("coils", format!("is {given}: a spring needs 3 coils or more"))),
-        given => f64::from(given),
+    let given = match p.int("coils") {
+        0 => None,
+        n if n < 3 => return Err(Failure::Input("coils", format!("is {n}: a spring needs 3 coils or more"))),
+        n => Some(f64::from(n)),
     };
+    let lines = 3.0 * pr.line;
     // Each coil keeps a gap at full stroke: half a millimetre, or a tenth of the wire.
     let spring = if bought {
+        let n = given.unwrap_or(8.0);
         let wire = sized(p.num("spring_wire"), 1.2, 0.5, 0.1, ctx.scale);
         let inner = crest + 0.5;
         let od = if p.num("spring_od") > 0.0 { p.num("spring_od") } else { (2.0 * (inner + wire)).ceil() };
@@ -618,26 +659,64 @@ fn spring_of(p: &Params, ctx: &Ctx, thread: &Thread, body_r: f64, z_end: f64, to
         let mean = od / 2.0 - wire / 2.0;
         Spring { printed: false, in_place: false, plastic: None, wire, coil, mean, inner: od / 2.0 - wire, outer: od / 2.0, rate: p.num("spring_rate"), installed, preload }
     } else {
-        // From the scale, 4 at 1/10, but no thicker than fits.
-        let wire = if p.num("wire") > 0.0 { p.num("wire") } else { sized(0.0, 4.0, 1.2, 0.1, ctx.scale).min(fits(n)) };
-        if p.num("wire") <= 0.0 && wire < 3.0 * pr.line {
-            return Err(Failure::Input("coils", format!("leaves room for a wire of {} mm at most, under three printed lines: fewer coils, or a longer shock", mm(wire.max(0.0)))));
-        }
-        if wire < 3.0 * pr.line {
-            return Err(Failure::Input("wire", format!("is {} mm: the diamond needs three printed lines across, {} mm", mm(wire), mm(3.0 * pr.line))));
-        }
         let in_place = p.choice("spring_print") == "in_place";
         let inner = crest + if in_place { pr.gap } else { 1.0 };
         let plastic = match p.choice("spring_material") {
             "auto" => spring::plastic(&pr.material),
             key => spring::plastic(key),
         };
+        // The rate of n coils of a diamond wire w across, round the body.
+        let rate = |w: f64, n: f64| spring::diamond_rate(plastic.shear, w, 2.0 * inner + w, n);
+        // The coils it may have: those given, or six down to three.
+        let counts = given.map_or(vec![6.0, 5.0, 4.0, 3.0], |n| vec![n]);
+        let typed = p.num("wire") > 0.0;
+        // The thinnest wire in tenths, from three printed lines up to `most`, that makes n coils
+        // as stiff as `k`; `most` when none does.
+        let thinnest = |n: f64, most: f64, k: f64| {
+            let mut w = (lines * 10.0 - 1e-9).ceil() / 10.0;
+            while w < most - 1e-9 && rate(w, n) < k {
+                w = ((w * 10.0).round() + 1.0) / 10.0;
+            }
+            w.min(most)
+        };
+        // The corner's load at the shock, carried a third of the way into the stroke past the
+        // preload: the rate it asks for.
+        let (n, wire) = match (corner.map(|c| c.load / (wanted + SAG * stroke)), typed) {
+            (Some(k), false) => {
+                // The most coils whose thickest wire carries the corner, and the thinnest wire that
+                // does it; when none can, the stiffest spring there is room for.
+                let options: Vec<(f64, f64)> = counts.iter().map(|&n| (n, fits(n))).filter(|o| o.1 >= lines).collect();
+                match options.iter().find(|o| rate(o.1, o.0) >= k) {
+                    Some(&(n, most)) => (n, thinnest(n, most, k)),
+                    None => options.iter().copied().max_by(|a, b| rate(a.1, a.0).total_cmp(&rate(b.1, b.0))).unwrap_or_else(|| (counts[counts.len() - 1], fits(counts[counts.len() - 1]))),
+                }
+            }
+            (Some(k), true) => {
+                // The wire given: the most coils it carries the corner with and leaves room for,
+                // else the fewest it leaves room for.
+                let w = p.num("wire");
+                let roomy: Vec<f64> = counts.iter().copied().filter(|&n| fits(n) >= w - 1e-9).collect();
+                (roomy.iter().copied().find(|&n| rate(w, n) >= k).or(roomy.last().copied()).unwrap_or(counts[0]), w)
+            }
+            (None, _) => {
+                // No corner to carry: six coils, or fewer where six leave the wire under three
+                // printed lines, of the wire given or the scale's (4 at 1/10), no thicker than fits.
+                let n = given.unwrap_or_else(|| [6.0, 5.0, 4.0, 3.0].into_iter().find(|&n| fits(n) >= lines).unwrap_or(3.0));
+                (n, if typed { p.num("wire") } else { sized(0.0, 4.0, 1.2, 0.1, ctx.scale).min(fits(n)) })
+            }
+        };
+        if !typed && wire < lines {
+            return Err(Failure::Input("coils", format!("leaves room for a wire of {} mm at most, under three printed lines: fewer coils, or a longer shock", mm(wire.max(0.0)))));
+        }
+        if wire < lines {
+            return Err(Failure::Input("wire", format!("is {} mm: the diamond needs three printed lines across, {} mm", mm(wire), mm(lines))));
+        }
         let free = longest + wanted;
         let coil = Coil::printed(wire, n, free);
         let mean = inner + wire / 2.0;
-        let rate = spring::diamond_rate(plastic.shear, wire, 2.0 * mean, n);
-        Spring { printed: true, in_place, plastic: Some(plastic), wire, coil, mean, inner, outer: inner + wire, rate, installed: longest, preload: wanted }
+        Spring { printed: true, in_place, plastic: Some(plastic), wire, coil, mean, inner, outer: inner + wire, rate: rate(wire, n), installed: longest, preload: wanted }
     };
+    let n = spring.coil.coils;
     let margin = n * (0.5f64).max(0.1 * spring.wire);
     let needs = spring.preload + stroke + margin;
     if spring.coil.to_solid() < needs - 1e-9 {
@@ -647,10 +726,27 @@ fn spring_of(p: &Params, ctx: &Ctx, thread: &Thread, body_r: f64, z_end: f64, to
     Ok(spring)
 }
 
+/// How far from its axis the shock the form makes by default reaches, at the design's scale and
+/// with its printer: what a tower's standoffs hold its shocks clear of the plate by.
+pub fn default_widest(ctx: &Ctx) -> Result<f64, Failure> {
+    let (e, values) = (entry(), json!({}));
+    Ok(plan(&Params::check(&e, &values)?, ctx)?.widest())
+}
+
 impl Plan {
     /// The installed length of the spring and of the shock, extended and compressed.
     pub fn lengths(&self) -> ([f64; 2], [f64; 2]) {
         ([self.length, self.length - self.stroke], [self.spring.installed, self.spring.installed - self.stroke])
+    }
+
+    /// How far the shock reaches from its axis at most: its collar, its spring, the lower end's
+    /// perch, the cap, the body or an end.
+    pub fn widest(&self) -> f64 {
+        let end = |e: &End| match e {
+            End::Cup(cup) => cup.outer(),
+            End::Eye => self.eye.outer,
+        };
+        [self.cap_out, self.collar_r, self.perch_r, self.spring.outer, self.body_r, end(&self.upper), end(&self.lower)].into_iter().fold(0.0, f64::max)
     }
 
     /// The cap's foot on the shock.
@@ -870,16 +966,19 @@ fn build_end(run: &mut Run, ctx: &Ctx, plan: &Plan, stem: &str) -> Result<usize,
     let hand = Hand::DRAWN;
     let c = ctx.bed_chamfer();
     slab(run, &name, "perch", hand, &|i: f64| vec![circle([0.0, 0.0], plan.perch_r - i)], plan.perch_t, c, Op::New)?;
-    // The stem up to the cup's top, or into the foot of the eye's ring round its axis.
-    let top = match plan.lower {
-        End::Cup(cup) => cup.height,
-        End::Eye => plan.z_end - plan.eye.outer + 0.3,
-    };
+    // The stem up to the cup's top, or out at 45° to carry the eye's square foot, the eye's ring
+    // standing on it.
     let base = plan.perch_t - 0.01;
-    revolve(run, &name, "stem", hand, [0.0, 0.0], &[polygon(&[[0.0, base], [plan.stem_r, base], [plan.stem_r, top], [0.0, top]])], Op::Join)?;
     match plan.lower {
-        End::Cup(cup) => cup_cavity(run, &name, ctx, &cup, 0.0)?,
-        End::Eye => eye(run, &name, ctx, &plan.eye, plan.z_end - plan.eye.outer, plan.z_end)?,
+        End::Cup(cup) => {
+            revolve(run, &name, "stem", hand, [0.0, 0.0], &[polygon(&[[0.0, base], [plan.stem_r, base], [plan.stem_r, cup.height], [0.0, cup.height]])], Op::Join)?;
+            cup_cavity(run, &name, ctx, &cup, 0.0)?;
+        }
+        End::Eye => {
+            let foot = plan.z_end - plan.eye.outer;
+            revolve(run, &name, "stem", hand, [0.0, 0.0], &[polygon(&eye_stem(plan, base, foot))], Op::Join)?;
+            eye(run, &name, ctx, &plan.eye, foot - 0.01, plan.z_end)?;
+        }
     }
     // The shaft's hole from the perch face, its flat towards +Y (−Y once the end is turned over),
     // its mouth chamfered and its end a 90° cone.
@@ -890,6 +989,26 @@ fn build_end(run: &mut Run, ctx: &Ctx, plan: &Plan, stem: &str) -> Result<usize,
     revolve(run, &name, "hole ends", hand, [0.0, 0.0], &[polygon(&[[0.0, -0.5], [r + c + 0.5, -0.5], [r, c], [r, d], [0.0, d + r]])], Op::Cut)?;
     run.print_face([round((r + c + plan.perch_r - c) / 2.0), 0.0, 0.0])?;
     Ok(index)
+}
+
+/// The lower end's stem under an eye, as (r, z) from `base` (the perch's top) up to the eye's
+/// square foot at `foot`: the stem, then a 45° cone out round the foot's corners, so that none of
+/// the foot overhangs it. Where the stem is too short for the whole cone it starts wider, on the
+/// perch; a stem as wide as the corners needs none.
+fn eye_stem(plan: &Plan, base: f64, foot: f64) -> Vec<[f64; 2]> {
+    // A tenth beyond the corners, so that the eye's foot, drawn a hundredth lower, lies inside.
+    let corner = plan.eye.outer * SQRT_2 + 0.1;
+    if plan.stem_r >= corner {
+        return vec![[0.0, base], [plan.stem_r, base], [plan.stem_r, foot], [0.0, foot]];
+    }
+    let low = plan.stem_r.max(corner - (foot - base));
+    let rise = foot - (corner - low);
+    let mut pts = vec![[0.0, base], [low, base]];
+    if rise > base + 1e-6 {
+        pts.push([low, rise]);
+    }
+    pts.extend([[corner, foot], [0.0, foot]]);
+    pts
 }
 
 /// Builds the spring to print standing on its end: a diamond coil cut flat at both ends. Returns
@@ -1043,7 +1162,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         }
     }
     let mut out = json!({"damper": plan.damper.key(), "settings": ctx.describe()});
-    describe(&mut out, &plan, p, ctx);
+    describe(&mut out, &plan, ctx);
     out["print"] = json!({
         "orientation": "every part with the shock's axis upright: the body on its floor, the cap on its skirt, the collar, the piston and the lower end flat, the spring on its end; the shaft lying on its flat",
         "material": pr.material,
@@ -1058,8 +1177,9 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
 }
 
 /// What the shock's reply says: its lengths and travel, the spring and its rate, the wheel's
-/// rate and ride frequency, the parts' sizes, the hardware and the notes.
-fn describe(out: &mut Value, plan: &Plan, p: &Params, ctx: &Ctx) {
+/// rate, the ride frequency and the corner's sag (warning when the spring is too soft for it),
+/// the parts' sizes, the hardware and the notes.
+fn describe(out: &mut Value, plan: &Plan, ctx: &Ctx) {
     let pr = &ctx.printer;
     let (shock, fitted) = plan.lengths();
     out["length_mm"] = json!({"extended": round(shock[0]), "compressed": round(shock[1])});
@@ -1090,27 +1210,53 @@ fn describe(out: &mut Value, plan: &Plan, p: &Params, ctx: &Ctx) {
         spring["rate_from"] = json!("given");
     }
     out["spring"] = spring;
-    let ratio = p.num("ratio");
-    if ratio > 0.0 {
-        // A corner's mass goes with the scale's cube: 400 g at 1/10.
-        let grams = if p.num("mass") > 0.0 { p.num("mass") } else { (400.0 * ctx.scale.factor().powi(3)).round().max(10.0) };
-        let wheel = spring::wheel_rate(s.rate, ratio);
+    let mut warnings: Vec<String> = Vec::new();
+    if let Some(c) = plan.corner {
+        let wheel = spring::wheel_rate(s.rate, c.ratio);
+        // The corner's sag on the spring: past the stroke it sits on its bump stop.
+        let sag = spring::static_sag(s.rate, s.preload, c.load);
+        let held = sag.min(plan.stroke);
+        // The sag and the travel at the wheel, estimates as the rate is, to a hundredth.
+        let hundredths = |x: f64| (x * 100.0).round() / 100.0;
         out["wheel"] = json!({
-            "installation_ratio": ratio,
+            "installation_ratio": c.ratio,
             "wheel_rate_n_per_mm": milli(wheel),
-            "corner_mass_g": round(grams.round()),
-            "ride_frequency_hz": (spring::ride_frequency(wheel, grams) * 100.0).round() / 100.0,
+            "corner_mass_g": round(c.grams.round()),
+            "ride_frequency_hz": hundredths(spring::ride_frequency(wheel, c.grams)),
+            "load_at_shock_n": milli(c.load),
+            "static_sag_mm": {"shock": hundredths(held), "wheel": hundredths(held / c.ratio)},
+            "sag_of_stroke": milli(held / plan.stroke),
+            "wheel_travel_mm": hundredths(plan.stroke / c.ratio),
         });
+        let stiffer = if s.printed { "a stiffer spring: a thicker wire, fewer coils or a stiffer plastic, or a bought one" } else { "a stiffer spring" };
+        if sag >= plan.stroke - 1e-9 {
+            warnings.push(format!(
+                "the spring cannot carry the corner: {} g through a ratio of {} needs {} N at the shock, and the spring gives {} N at full stroke, so the corner sits on its bump stop; {stiffer}",
+                mm(c.grams),
+                c.ratio,
+                mm(c.load),
+                mm(s.rate * (s.preload + plan.stroke))
+            ));
+        } else if sag > SOFT * plan.stroke + 1e-9 {
+            warnings.push(format!(
+                "the corner sags {} mm of the shock's {} mm stroke ({:.0} %), more than two thirds, which leaves it little bump travel: {stiffer}, or more preload",
+                mm(sag),
+                mm(plan.stroke),
+                100.0 * sag / plan.stroke
+            ));
+        }
     }
+    note(out, "warnings", &warnings);
     out["body"] = json!({"bore_mm": round(plan.bore), "bore_drawn_mm": round(plan.bore_drawn), "outside_mm": round(2.0 * plan.body_r), "length_mm": round(plan.body_len)});
     out["thread"] = json!({"pitch_mm": round(plan.thread.pitch), "depth_mm": round(plan.thread.height), "clearance_mm": round(plan.thread.clearance), "profile": "90°, its flanks at 45°"});
     out["collar"] = json!({"screws_down_mm": round(plan.collar_down), "outside_mm": round(2.0 * plan.collar_r)});
     out["shaft"] = json!({"kind": if plan.shaft.printed { "printed" } else { "steel rod" }, "diameter_mm": round(plan.shaft.diameter), "length_mm": round(plan.shaft_len), "slides_in_mm": round(shaft_slide(&plan.shaft, ctx))});
     out["piston"] = json!({"diameter_mm": round(2.0 * plan.piston_r), "thickness_mm": round(plan.piston_t)});
-    if let Some((n, hole, _)) = plan.piston_holes {
-        if plan.damper == Damper::Oil {
-            out["piston"]["holes"] = json!({"count": n, "diameter_drawn_mm": round(hole)});
-        }
+    match (plan.damper, plan.piston_holes) {
+        (Damper::Oil, Some((n, hole, _))) => out["piston"]["holes"] = json!({"count": n, "diameter_drawn_mm": round(hole)}),
+        (Damper::None, Some((n, hole, _))) => out["piston"]["vents"] = json!({"count": n, "diameter_drawn_mm": round(hole)}),
+        (Damper::None, None) => out["piston"]["vents"] = json!({"count": 0}),
+        _ => {}
     }
     let end = |e: &End| match e {
         End::Eye => json!({"kind": "eye", "hole_mm": round(plan.eye.hole), "screw": "M3", "width_mm": round(plan.eye.width)}),
@@ -1123,6 +1269,8 @@ fn describe(out: &mut Value, plan: &Plan, p: &Params, ctx: &Ctx) {
         }),
     };
     out["ends"] = json!({"upper": end(&plan.upper), "lower": end(&plan.lower), "mounts_apart_mm": round(plan.length)});
+    // Its widest, the collar or the perch: what a tower's standoffs must hold clear of the plate.
+    out["widest_mm"] = json!(round(2.0 * plan.widest()));
     let mut hardware: Vec<String> = Vec::new();
     if !plan.shaft.printed {
         hardware.push(format!("1 × steel rod Ø{} × {} (or piano wire), glued into the piston and the lower end", mm(plan.shaft.diameter), mm(plan.shaft_len)));
@@ -1171,6 +1319,9 @@ fn describe(out: &mut Value, plan: &Plan, p: &Params, ctx: &Ctx) {
     if plan.damper == Damper::Oil {
         notes.push("fill with the shaft fully out, bleed the air, then fit the bladder or leave the gap and screw the cap on".into());
     }
+    if plan.damper == Damper::None && plan.piston_holes.is_none() {
+        notes.push("the piston is too small for vents with two lines of wall round them: it has none, and the air passes round its loose fit".into());
+    }
     note(out, "notes", &notes);
 }
 
@@ -1216,20 +1367,61 @@ mod tests {
         assert!(s.printed && s.plastic.unwrap().key == "PETG");
         // 10 % of the stroke of preload: free = fitted + 2.95.
         assert!(near(s.preload, 2.95, 1e-9) && near(s.coil.free, s.installed + 2.95, 1e-9));
-        // Its inside clears the body's thread by a millimetre; its wire is 4 at 1/10.
-        assert!(near(s.inner, plan.body_r + plan.thread.height + 1.0, 1e-9) && s.wire == 4.0);
-        // The rate is the diamond wire's: 4 G J / (π D³ n), J = 0.140625 (4/√2)⁴ = 9.
+        // Its inside clears the body's thread by a millimetre; sized for the 400 g corner at
+        // 1/10, it is 4 coils of a 5.7 mm wire.
+        assert!(near(s.inner, plan.body_r + plan.thread.height + 1.0, 1e-9) && s.wire == 5.7 && s.coil.coils == 4.0, "{s:?}");
+        // The rate is the diamond wire's: 4 G J / (π D³ n), J = 0.140625 (5.7/√2)⁴ = 37.11.
         let d = 2.0 * s.mean;
-        assert!(near(s.rate, 4.0 * 650.0 * 9.0 / (PI * d.powi(3) * 6.0), 1e-12), "{}", s.rate);
-        // At full stroke every active coil keeps half a millimetre: 6 × 0.5 = 3 to spare at least.
-        assert!(s.coil.to_solid() - s.preload - plan.stroke >= 6.0 * 0.5 - 1e-9);
+        let j = 0.140_625 * (5.7 / SQRT_2).powi(4);
+        assert!(near(j, 37.11, 0.005) && near(s.rate, 4.0 * 650.0 * j / (PI * d.powi(3) * 4.0), 1e-12), "{}", s.rate);
+        // At full stroke every active coil keeps a tenth of its wire: 4 × 0.57 to spare at least.
+        assert!(s.coil.to_solid() - s.preload - plan.stroke >= 4.0 * 0.57 - 1e-9);
         // The reference's coils close up and still clear one another and the collar.
         let rise = coil_rise(&plan);
-        assert!(near(rise - plan.stroke / 6.0, coil_pitch(&plan), 1e-12) && coil_pitch(&plan) >= s.wire + 0.4, "{rise}");
-        let top = plan.z_end + s.wire / 2.0 + 5.0 * rise + coil_pitch(&plan) * (1.0 - seam(s) / (2.0 * PI)) + s.wire / 2.0;
-        assert!(near(top + plan.stroke / 6.0, plan.collar_z, 1e-9), "the top coil reaches the collar at full stroke");
-        // The lowest coil slides with the perch, the top one a sixth of the way.
-        assert!(near(coil_share(&plan, 0), 1.0, 1e-12) && near(coil_share(&plan, 5), 1.0 / 6.0, 1e-12));
+        assert!(near(rise - plan.stroke / 4.0, coil_pitch(&plan), 1e-12) && coil_pitch(&plan) >= s.wire + 0.4, "{rise}");
+        let top = plan.z_end + s.wire / 2.0 + 3.0 * rise + coil_pitch(&plan) * (1.0 - seam(s) / (2.0 * PI)) + s.wire / 2.0;
+        assert!(near(top + plan.stroke / 4.0, plan.collar_z, 1e-9), "the top coil reaches the collar at full stroke");
+        // The lowest coil slides with the perch, the top one a quarter of the way.
+        assert!(near(coil_share(&plan, 0), 1.0, 1e-12) && near(coil_share(&plan, 3), 1.0 / 4.0, 1e-12));
+    }
+
+    #[test]
+    fn a_printed_spring_is_sized_to_carry_its_corner_a_third_of_the_way_into_the_stroke() {
+        // The default corner, 400 g at 1/10 with the scale's cube, through a ratio of 0.6: the
+        // most coils whose thickest wire carries it (6 and 5 cannot: 0.13 and 0.28 N/mm for the
+        // 0.51 asked), and the thinnest wire that does. It sags at most a third of the stroke
+        // where a spring that fits can carry it so, at every scale, and in PETG never as far as two
+        // thirds (nylon, softer, sags 0.73 of a 1/18 shock's stroke on the stiffest that fits).
+        for n in [8.0, 10.0, 12.0, 16.0, 18.0, 24.0, 28.0] {
+            for values in [json!({}), json!({"damper": "oil", "shaft": "steel"}), json!({"lower_end": "eye", "shaft": "steel"}), json!({"spring_print": "in_place"}), json!({"spring_material": "PA"})] {
+                let plan = plan_at(values.clone(), n).unwrap();
+                let (s, c) = (&plan.spring, plan.corner.unwrap());
+                let sag = spring::static_sag(s.rate, s.preload, c.load);
+                assert!(sag < SOFT * plan.stroke || (values.get("spring_material").is_some() && n >= 18.0), "1/{n} {values}: {sag} of {}", plan.stroke);
+                // A tenth thinner, or a coil more, would sag past a third, unless it is three
+                // printed lines thin already.
+                let thinner = spring::diamond_rate(s.plastic.unwrap().shear, s.wire - 0.1, 2.0 * s.inner + s.wire - 0.1, s.coil.coils);
+                if sag <= SAG * plan.stroke + 1e-9 && s.wire - 0.1 >= 3.0 * 0.42 {
+                    assert!(spring::static_sag(thinner, s.preload, c.load) > SAG * plan.stroke - 1e-9, "1/{n} {values}: {} would do", s.wire - 0.1);
+                }
+            }
+        }
+        // At 1/10 it sags 9.27 mm, 0.31 of its stroke; at 1/8 4 coils of 7.3, at 1/16 3 of 3.5.
+        let plan = plan_at(json!({}), 10.0).unwrap();
+        assert!(near(spring::static_sag(plan.spring.rate, plan.spring.preload, plan.corner.unwrap().load), 9.27, 0.01));
+        let at = |n: f64| plan_at(json!({}), n).map(|p| (p.spring.coil.coils, p.spring.wire)).unwrap();
+        assert_eq!((at(8.0), at(16.0)), ((4.0, 7.3), (3.0, 3.5)));
+        // The corner's mass matters: twice as heavy, a stiffer spring; a light one, more coils.
+        let heavy = plan_at(json!({"mass": 800}), 10.0).unwrap().spring;
+        let light = plan_at(json!({"mass": 100}), 10.0).unwrap().spring;
+        assert!(heavy.rate > 1.9 * plan.spring.rate && light.rate < plan.spring.rate && light.coil.coils > 4.0, "{heavy:?} {light:?}");
+        // Coils given, the wire carries the corner with them; a wire given, the coils do.
+        let three = plan_at(json!({"coils": 3}), 10.0).unwrap().spring;
+        let five_mm = plan_at(json!({"wire": 5}), 10.0).unwrap().spring;
+        assert!(three.coil.coils == 3.0 && three.wire < 5.7 && five_mm.wire == 5.0 && five_mm.coil.coils == 3.0, "{three:?} {five_mm:?}");
+        // Without a wheel there is no corner to carry: 6 coils of the scale's 4 mm wire.
+        let free = plan_at(json!({"ratio": 0}), 10.0).unwrap();
+        assert!(free.corner.is_none() && free.spring.coil.coils == 6.0 && free.spring.wire == 4.0);
     }
 
     #[test]
@@ -1307,6 +1499,96 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_reply_gives_the_corner_s_sag_and_warns_when_the_spring_is_too_soft() {
+        let run = |values: Value, scale: &str| {
+            let mut h = crate::tests::Fake::default();
+            h.set_param("omi_scale", scale, "");
+            super::super::execute(&mut h, "shock", &values).unwrap()
+        };
+        let warnings = |out: &Value| out.get("warnings").and_then(Value::as_array).map_or(0, Vec::len);
+        // The default 1/10 shock: 400 g through 0.6 is 6.54 N at the shock, which sags the
+        // 0.535 N/mm spring 9.27 mm past its preload, 0.31 of the stroke, 15.45 at the wheel.
+        let out = run(json!({}), "10");
+        let wheel = &out["wheel"];
+        assert_eq!((wheel["load_at_shock_n"].clone(), wheel["static_sag_mm"].clone()), (json!(6.538), json!({"shock": 9.27, "wheel": 15.45})), "{wheel}");
+        assert_eq!((wheel["sag_of_stroke"].clone(), wheel["wheel_travel_mm"].clone()), (json!(0.314), json!(49.17)), "{wheel}");
+        assert_eq!(warnings(&out), 0, "{out}");
+        // Six coils of 4 mm, the spring the shock had: 3.4 N at full stroke for the 6.54 it
+        // needs, so the corner sits on its bump stop, and the reply says so.
+        let out = run(json!({"coils": 6, "wire": 4}), "10");
+        assert_eq!(out["wheel"]["static_sag_mm"]["shock"], json!(29.5));
+        assert!(out["warnings"][0].as_str().unwrap().starts_with("the spring cannot carry the corner: 400 g through a ratio of 0.6 needs 6.54 N"), "{}", out["warnings"]);
+        // The default bought spring, 0.35 N/mm, on a 1/8 corner of 781 g: 0.89 of the stroke.
+        let out = run(json!({"spring": "bought"}), "8");
+        assert!(out["warnings"][0].as_str().unwrap().starts_with("the corner sags 32.77 mm of the shock's 37 mm stroke (89 %), more than two thirds"), "{}", out["warnings"]);
+        // Without a wheel there is no corner, no sag and no warning.
+        let out = run(json!({"ratio": 0}), "10");
+        assert!(out.get("wheel").is_none() && warnings(&out) == 0, "{out}");
+    }
+
+    #[test]
+    fn a_lower_eye_stands_on_a_45_degree_cone_that_carries_its_square_foot() {
+        // The eye's foot is a square 6.75 across, its corners 4.77 from the axis; the stem under
+        // it is the shaft's hole and 1.6 (3.175 on a 3 mm steel rod, 2.675 on a 2 mm one at 1/28,
+        // 3.775 on the printed 4 mm shaft). The stem widens at 45° to round the corners.
+        let mut checked = 0;
+        for n in [8.0, 10.0, 16.0, 28.0] {
+            for values in [json!({"lower_end": "eye"}), json!({"lower_end": "eye", "shaft": "steel"}), json!({"lower_end": "eye", "shaft": "steel", "damper": "oil"}), json!({"lower_end": "eye", "shaft_diameter": 6})] {
+                // A 6 mm shaft is refused in the small scales' 8 mm bore.
+                let Ok(plan) = plan_at(values.clone(), n) else { continue };
+                checked += 1;
+                let (base, foot) = (plan.perch_t - 0.01, plan.z_end - plan.eye.outer);
+                let pts = eye_stem(&plan, base, foot);
+                // From the perch to the eye's foot, round its corners there, at least the stem's
+                // radius all the way up, and no side leaning out more than 45°.
+                assert!(pts.iter().all(|p| p[1] >= base - 1e-9 && p[1] <= foot + 1e-9), "1/{n} {values}: {pts:?}");
+                let top = pts.iter().filter(|p| (p[1] - foot).abs() < 1e-9).map(|p| p[0]).fold(0.0, f64::max);
+                assert!(top >= plan.eye.outer * SQRT_2 + 0.05, "1/{n} {values}: {top}");
+                assert!(pts[1][0] >= plan.stem_r - 1e-9, "1/{n} {values}: {pts:?}");
+                for w in pts[1..pts.len() - 1].windows(2) {
+                    let (dr, dz) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+                    assert!(dz >= -1e-9 && dr <= dz + 1e-9, "1/{n} {values}: {w:?} leans past 45°");
+                }
+            }
+        }
+        assert!(checked >= 13, "{checked}");
+        // As the run draws it: on a 3 mm steel rod the stem's section reaches 4.87 at the foot.
+        let mut h = crate::tests::Fake::default();
+        super::super::execute(&mut h, "shock", &json!({"lower_end": "eye", "shaft": "steel"})).unwrap();
+        let section = h.sketch("Shock end 95 stem section").unwrap();
+        let reach = section.iter().flat_map(|p| p.sample(0.1)).map(|p| p[0].abs()).fold(0.0, f64::max);
+        let eye = Eye::for_m3(&Ctx::defaults());
+        assert!((reach - (eye.outer * SQRT_2 + 0.1)).abs() < 1e-6, "{reach}");
+    }
+
+    #[test]
+    fn a_spring_only_piston_keeps_two_lines_of_wall_round_its_vents() {
+        // Between the shaft's hole and the rim, as the oil piston's holes: two lines (0.84 mm) of
+        // wall either side of each vent, or no vents. A 6 mm bore round a 3 mm printed shaft has
+        // a ring 1.05 mm wide: no vents (a 1 mm vent left 0.025 mm either side).
+        let wall = Ctx::defaults().printer.min_wall();
+        for n in [8.0, 10.0, 12.0, 16.0, 28.0] {
+            for values in [json!({"damper": "none"}), json!({"damper": "none", "shaft": "steel"}), json!({"damper": "none", "bore": 6, "shaft_diameter": 3}), json!({"damper": "none", "bore": 10, "shaft_diameter": 4, "length": 80})] {
+                let plan = plan_at(values.clone(), n).unwrap_or_else(|e| panic!("1/{n} {values}: {e:?}"));
+                if let Some((count, hole, at)) = plan.piston_holes {
+                    assert!(count == 2 && hole >= 1.0 - 1e-9, "1/{n} {values}: {hole}");
+                    assert!(at - hole / 2.0 - plan.hole_r >= wall - 1e-9 && plan.piston_r - at - hole / 2.0 >= wall - 1e-9, "1/{n} {values}: {hole} at {at}");
+                }
+            }
+        }
+        assert_eq!(plan_at(json!({"damper": "none", "bore": 6, "shaft_diameter": 3}), 10.0).unwrap().piston_holes, None);
+        // At 1/10 the ring is 3.55 wide: two vents of 1.8, as wide as the walls leave.
+        let vents = plan_at(json!({"damper": "none"}), 10.0).unwrap().piston_holes.unwrap();
+        assert!((vents.1 - 1.8).abs() < 1e-9, "{vents:?}");
+        // Built without vents, the reply says so.
+        let mut h = crate::tests::Fake::default();
+        let out = super::super::execute(&mut h, "shock", &json!({"damper": "none", "bore": 6, "shaft_diameter": 3})).unwrap();
+        assert_eq!(out["piston"]["vents"], json!({"count": 0}));
+        assert!(!h.features().iter().any(|f| f.ends_with("piston 95 holes")), "{:?}", h.features());
+        assert!(out["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().contains("too small for vents")), "{}", out["notes"]);
     }
 
     #[test]

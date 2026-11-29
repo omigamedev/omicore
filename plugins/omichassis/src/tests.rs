@@ -442,10 +442,12 @@ fn a_shock_slides_on_its_body_and_its_spring_closes_up_with_it() {
         assert!(components.contains(&part), "{part}: {components:?}");
     }
     assert!(components.iter().any(|c| c.starts_with("Shock shaft 4 x")), "{components:?}");
-    // The spring to print, and the one fitted, a reference of its coils: one part placed six times.
+    // The spring to print, and the one fitted, a reference of its coils: one part placed once a
+    // coil, four for the default corner at 1/10.
     let spring = components.iter().find(|c| c.starts_with("Spring ") && !c.ends_with("(reference)")).unwrap();
     let coils = h.comps.iter().find(|c| c.name == format!("{spring} (reference)")).unwrap();
-    assert_eq!(coils.placed.len(), 6);
+    let n = out["spring"]["coils"].as_f64().unwrap() as usize;
+    assert_eq!((coils.placed.len(), n), (4, 4));
     // Every printed part lies on a print face; the coils do not.
     assert_eq!(out["print_faces"].as_array().unwrap().len(), 7, "{}", out["print_faces"]);
     assert!(!out["print_faces"].as_array().unwrap().iter().any(|f| f.as_str().unwrap().ends_with("(reference)")));
@@ -456,11 +458,11 @@ fn a_shock_slides_on_its_body_and_its_spring_closes_up_with_it() {
     assert_eq!(axis["at"]["z"], json!([1.0, 0.0, 0.0]));
     let slide = joints(&h).into_iter().find(|j| j["name"] == json!("Shock end 95 slide")).unwrap();
     assert_eq!(slide["limits"], json!([[0.0, 29.5]]));
-    assert_eq!(kinds(&h, "slider"), 7);
+    assert_eq!(kinds(&h, "slider"), n + 1);
     let links = h.args("joint.motion_link");
-    assert_eq!(links.len(), 6);
+    assert_eq!(links.len(), n);
     let ratios: Vec<f64> = links.iter().map(|l| num(&l["ratio"])).collect();
-    assert!((ratios[0] - 1.0).abs() < 1e-9 && (ratios[5] - 1.0 / 6.0).abs() < 1e-9, "{ratios:?}");
+    assert!((ratios[0] - 1.0).abs() < 1e-9 && (ratios[n - 1] - 1.0 / n as f64).abs() < 1e-9, "{ratios:?}");
     assert!(links.iter().all(|l| l["a"] == json!("Shock end 95 slide")));
     // The reply: the travel, the lengths, the rate and the wheel.
     assert_eq!(out["travel_mm"], json!(29.5));
@@ -661,16 +663,20 @@ fn an_angle_bracket_lies_on_its_leg_its_standing_holes_teardrops() {
 #[test]
 fn a_shock_tower_takes_the_shocks_eyes_on_the_arms_m3_pilots() {
     let (h, out) = built("bracket", json!({"kind": "tower"}));
-    assert_eq!(out["components"], json!(["Shock tower 3 x 50"]));
+    // The tower, and the standoffs its shocks' eyes go on, both printed.
+    assert_eq!(out["components"], json!(["Shock tower 3 x 50", "Shock standoff 13.2"]));
+    assert_eq!(out["print_faces"], out["components"]);
     // Three rows of three M3 pilots, as the arms' shock holes, round under 3 mm.
     assert_eq!(out["tower_mm"]["shock_holes"], json!(9));
     assert_eq!(out["tower_mm"]["shock_pilot"], json!(geometry::round(parts::pilot(hardware::Size::M3, 0.2))));
     let holes = h.sketch("Shock tower 3 x 50 standing holes profile").unwrap();
     assert!(holes.iter().all(|p| matches!(p, omicore::outline::Piece::Circle { .. })));
-    // A shock's eye on a screw long enough for it, a washer and the 4.6 plate.
+    // A shock's eye on a screw long enough for it, a washer, its standoff and the 4.6 plate.
     let hardware = out["hardware"].as_array().unwrap();
-    assert!(hardware[0].as_str().unwrap().starts_with("M3 × 12 screws through the shocks' eyes"), "{hardware:?}");
-    assert!(depth_in(&h, "Shock tower 3 x 50 lying leg foot profile") >= omicore::kit::PRINT_FACE_MARGIN);
+    assert!(hardware[0].as_str().unwrap().starts_with("M3 × 30 screws, one through each shock's eye, a washer and its printed standoff"), "{hardware:?}");
+    let pieces = h.sketch("Shock tower 3 x 50 lying leg foot profile").unwrap();
+    let at = &h.print_faces[0].2;
+    assert!(omicore::outline::clearance(&pieces, [num(&at[0]), num(&at[1])]) >= omicore::kit::PRINT_FACE_MARGIN);
 }
 
 #[test]
