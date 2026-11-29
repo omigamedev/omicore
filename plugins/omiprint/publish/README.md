@@ -66,7 +66,7 @@ lists what it repaired.
 | Overhang limit | 0 (worked out: 46.4°) | The steepest overhang that prints without support, from vertical |
 | Longest bridge | 5 mm | The longest flat span across air |
 | Elephant's foot | 0.2 mm | How far the first layers spread. Bed edges get a chamfer twice this, holes opening on the bed one and a half times it |
-| Print-in-place gap | 0.3 mm | Between parts printed together that must move, side by side |
+| Print-in-place gap | 0 (follows the nozzle: 0.3) | Between parts printed together that must move, side by side |
 | Gap above | 0 (two layers: 0.4) | The same, one above the other |
 | Material | PETG | Sizes the pilots for self-tapping screws and the iron's temperature for inserts |
 | Model scale | 1 : 10 | The scale of the models the Omi parts are for; fits, gaps, walls and bridges never scale |
@@ -76,12 +76,13 @@ value: `{"hole_comp": 0.15}` changes the compensation and nothing else.
 
 ### Values worked out from the nozzle and the layer
 
-Three values follow others unless you set them: the line width is 1.05 × the nozzle, the overhang
+Four values follow others unless you set them: the line width is 1.05 × the nozzle, the overhang
 limit arctan(0.5 × line ÷ layer), kept between 35° and 75° (each layer rests on half the line under
-it), and the gap above two layers. Leave them at 0 in the form and they are written as rules
-(`1.05 * print_nozzle`), so they go on following the nozzle and the layer when you change those in
-the Parameters list. Set one and it is written as a number. The note under each field says what the
-rule gives with the numbers the form holds.
+it), the print-in-place gap 0.75 × the nozzle and at least 0.3 mm, and the gap above two layers.
+Leave them at 0 in the form and they are written as rules (`1.05 * print_nozzle`), so they go on
+following the nozzle and the layer when you change those in the Parameters list. Set one and it is
+written as a number. The note under each field says what the rule gives with the numbers the form
+holds.
 
 ### Holes and fits
 

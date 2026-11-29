@@ -202,6 +202,15 @@ fn an_input_left_out_keeps_the_designs_value_and_a_rule_keeps_following() {
     // 0 gives the rule back.
     run(&mut h, "printer", json!({"line": 0})).unwrap();
     assert_eq!(h.param("print_line"), Some("1.05 * print_nozzle"));
+    // The gap side by side follows the nozzle the form sets: 0.75 × it, at least 0.3 (plan 4.4).
+    let mut h = Fake::default();
+    run(&mut h, "printer", json!({})).unwrap();
+    assert_eq!((h.param("print_gap"), value(&h, "print_gap")), (Some("max(0.3 mm, 0.75 * print_nozzle)"), 0.75 * 0.4));
+    run(&mut h, "printer", json!({"nozzle": 0.6})).unwrap();
+    assert_eq!(h.param("print_gap"), Some("max(0.3 mm, 0.75 * print_nozzle)"));
+    assert!((value(&h, "print_gap") - 0.45).abs() < 1e-9);
+    run(&mut h, "printer", json!({"gap": 0.35})).unwrap();
+    assert_eq!(h.param("print_gap"), Some("0.35 mm"));
 }
 
 #[test]
@@ -250,6 +259,8 @@ fn the_form_opens_with_the_designs_profile() {
     let p = entries::update_fields(&mut h, "printer", &json!({"nozzle": 0.6})).unwrap();
     assert_eq!((p["nozzle"]["default"].clone(), p["line"]["default"].clone(), p["material"]["default"].clone(), p["scale"]["default"].clone()), (json!(0.6), json!(0.7), json!("ASA"), json!(24.0)));
     assert_eq!(p["gap_z"]["default"], json!(0.0), "still two layers");
+    assert_eq!(p["gap"]["default"], json!(0.0), "still from the nozzle");
+    assert!(p["gap"]["hint"].as_str().unwrap().contains("0.45 mm"));
     // The hint follows the form's nozzle; the unusable parameter is named on its field.
     assert!(p["line"]["hint"].as_str().unwrap().contains("0.63 mm"));
     assert!(p["bridge"]["hint"].as_str().unwrap().contains("print_bridge"));
