@@ -587,12 +587,17 @@ fn countersink(plan: &mut Plan, spec: &Spec, site: &Site, p: &Printer, head: Hea
     let d = clearance_diameter(spec, p);
     let (r, cs_d) = (d / 2.0, r6(hardware::compensated(cs, p.hole_comp)));
     let cs_r = cs_d / 2.0;
-    let cone = cs_r - r;
     let depth = blind(spec, site);
+    // One that opens downwards is cut as wide as prints, and the narrower it is, the deeper its cone.
+    let falls_back = site.facing == Facing::Down && !kit::countersink_prints(hardware::COUNTERSINK_ANGLE, p.overhang);
+    let angle = if falls_back { kit::countersink_fallback(p.overhang) } else { hardware::COUNTERSINK_ANGLE };
+    let cone = r6((cs_r - r) / (angle / 2.0).to_radians().tan());
     if cone >= site.thickness {
         return Err(("faces", format!("the part is {:.2} mm thick here, less than the countersink's {:.2} mm", site.thickness, cone)));
     }
-    let mut angle = hardware::COUNTERSINK_ANGLE;
+    if depth.is_some_and(|t| t <= cone + p.layer) {
+        return Err(("depth", format!("must be more than the countersink's {cone} mm, or 0 to go through")));
+    }
     match site.facing {
         Facing::Up => {
             plan.cut("hole", Cut::Hole(Drill { diameter: d, depth, recess: Recess::Countersink { diameter: cs_d, angle }, tip: None, thread: None }));
@@ -605,16 +610,15 @@ fn countersink(plan: &mut Plan, spec: &Spec, site: &Site, p: &Printer, head: Hea
             if depth.is_some_and(|t| !cone_fits(t, r, site, p)) {
                 return Err(refuse_coned(r, site, p));
             }
-            if !kit::countersink_prints(angle, p.overhang) {
-                angle = kit::countersink_fallback(p.overhang);
-                plan.warnings.push(format!("a 90° countersink opening downwards overhangs 45°, past the profile's {:.1}° limit: it is cut at {angle:.1}°, so the head bears on its rim", p.overhang));
+            if falls_back {
+                plan.warnings.push(format!("a 90° countersink opening downwards overhangs 45°, past the profile's {:.1}° limit: it is cut at {angle:.1}°, {cone} mm deep, so the head bears on its rim", p.overhang));
             }
             plan.cut("hole", Cut::Hole(Drill { diameter: d, depth, recess: Recess::Countersink { diameter: cs_d, angle }, tip: depth.map(|_| 90.0), thread: None }));
-            plan.notes.push("the countersink opens downwards: its flanks overhang 45°".into());
+            plan.notes.push(format!("the countersink opens downwards: its flanks overhang {:.1}°", angle / 2.0));
         }
         Facing::Side => {
             plan.cut("hole", Cut::Prism { outline: tear(r, p.layer), from: 0.0, to: depth });
-            plan.cut("countersink", Cut::Turn(vec![[0.0, 0.0], [cs_r, 0.0], [r, r6(cone)], [0.0, r6(cone)]]));
+            plan.cut("countersink", Cut::Turn(vec![[0.0, 0.0], [cs_r, 0.0], [r, cone], [0.0, cone]]));
             if p.overhang < 45.0 - 1e-9 {
                 plan.warnings.push(format!("the countersink's top overhangs 45°, past the profile's {:.1}° limit", p.overhang));
             }
@@ -1139,6 +1143,26 @@ mod tests {
         // In a wall: a teardrop and a turned cone.
         let p = plan(&s, &site(Facing::Side, 10.0, 30.0), &printer()).unwrap();
         assert_eq!(labels(&p), ["hole", "countersink"]);
+    }
+
+    #[test]
+    fn a_countersinks_cone_is_measured_at_the_angle_it_is_cut() {
+        // ISO 7046-1 M3: Ø6.8 over a Ø3.6 hole, 1.6 deep at 90°, which a 1.8 mm plate holds from
+        // below. At a 40° limit it is cut at 80° there: 1.6 / tan 40° = 1.91 deep, more than 1.8.
+        let s = spec(Kind::Countersink(Head::Iso7046));
+        let steep = Printer { overhang: 40.0, ..printer() };
+        assert!(plan(&s, &site(Facing::Down, 0.0, 1.8), &printer()).is_ok());
+        let e = plan(&s, &site(Facing::Down, 0.0, 1.8), &steep).unwrap_err();
+        assert_eq!(e.0, "faces");
+        assert!(e.1.contains("1.91"), "{}", e.1);
+        // A blind depth no deeper than the cone and a layer leaves no hole under the head.
+        assert_eq!(plan(&Spec { depth: 1.7, ..s }, &site(Facing::Up, 10.0, 10.0), &printer()).unwrap_err().0, "depth");
+        assert!(plan(&Spec { depth: 3.0, ..s }, &site(Facing::Up, 10.0, 10.0), &printer()).is_ok());
+        // In a wall, where the cone is turned on its own past a shallower hole.
+        assert_eq!(plan(&Spec { depth: 1.5, ..s }, &site(Facing::Side, 10.0, 30.0), &printer()).unwrap_err().0, "depth");
+        // From below at 80°, deep enough: the cone is cut at the angle it was measured at.
+        let p = plan(&Spec { depth: 4.0, ..s }, &site(Facing::Down, 0.0, 10.0), &steep).unwrap();
+        assert_eq!(drill(&p).recess, Recess::Countersink { diameter: 6.8, angle: 80.0 });
     }
 
     #[test]

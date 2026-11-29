@@ -313,7 +313,8 @@ print on (`body.print_face`). OmiPrint looks at the picked face and the overhang
 ![Pockets that open on the bed, carried on bridge layers](images/fastener-holes-from-below.png)
 
 A countersink that opens downwards prints at 90° (45° flanks); with an overhang limit under 45° it
-is cut narrower, and the reply warns. A side slot's ceiling is a bridge as wide as the slot: 6 mm
+is cut narrower, so its cone reaches deeper, and the reply warns. The part must be thicker than the
+cone at the angle it is cut, and a blind hole deeper than the cone and a layer. A side slot's ceiling is a bridge as wide as the slot: 6 mm
 for M3 (5.8 before the hole compensation), over the 5 mm guideline, so the reply warns, but it
 prints with full cooling.
 
