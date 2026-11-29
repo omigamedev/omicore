@@ -80,6 +80,77 @@ fn no_field_is_dropped_when_a_script_leaves_its_controller_out() {
     }
 }
 
+/// Whether `when` holds as SolidCraft reads a script's `values`: a field the script leaves out is
+/// missing, which matches neither `eq` nor `in`, and a `not` turns that over.
+fn holds_in_solidcraft(when: &schema::When, values: &Value) -> bool {
+    use schema::When::*;
+    let given = |key: &str| values.get(key).filter(|v| !v.is_null()).cloned();
+    match when {
+        Is(field, value) => given(field).is_some_and(|v| v.as_str() == Some(value)),
+        OneOf(field, among) => given(field).is_some_and(|v| v.as_str().is_some_and(|s| among.contains(&s))),
+        NoneOf(field, among) => !given(field).is_some_and(|v| v.as_str().is_some_and(|s| among.contains(&s))),
+        NonZero(field) => !given(field).is_some_and(|v| v.as_f64() == Some(0.0)),
+        On(field) => given(field).is_some_and(|v| v.as_bool() == Some(true)),
+        NotOff(field) => !given(field).is_some_and(|v| v.as_bool() == Some(false)),
+        All(all) => all.iter().all(|w| holds_in_solidcraft(w, values)),
+        Any(any) => any.iter().any(|w| holds_in_solidcraft(w, values)),
+    }
+}
+
+/// The clauses of `when` that name what a field's controller shows it at, and hold at the
+/// controller's default: SolidCraft drops the field when a script leaves that controller out,
+/// though the plugin reads the controller as its default and the field as given.
+fn clauses_holding_at_default(entry: &schema::Entry, when: &schema::When, out: &mut Vec<String>) {
+    use schema::When::*;
+    let default_choice = |key: &str| match entry.field(key).map(|f| &f.ty) {
+        Some(schema::Ty::Choice { default, .. }) => Some(*default),
+        _ => None,
+    };
+    match when {
+        Is(field, value) if default_choice(field) == Some(*value) => out.push(format!("Is({field}, {value})")),
+        OneOf(field, among) if default_choice(field).is_some_and(|d| among.contains(&d)) => out.push(format!("OneOf({field}, {among:?})")),
+        On(field) if matches!(entry.field(field).map(|f| &f.ty), Some(schema::Ty::Flag { default: true })) => out.push(format!("On({field})")),
+        All(all) | Any(all) => all.iter().for_each(|w| clauses_holding_at_default(entry, w, out)),
+        _ => {}
+    }
+}
+
+#[test]
+fn no_clause_of_a_condition_holds_at_its_controllers_default() {
+    // Clause by clause, inside an All or an Any too: a clause that holds at its controller's
+    // default is written as NoneOf the other values, or NotOff its flag.
+    for entry in entries::all() {
+        for field in &entry.fields {
+            let mut wrong = Vec::new();
+            if let Some(when) = &field.when {
+                clauses_holding_at_default(&entry, when, &mut wrong);
+            }
+            assert!(wrong.is_empty(), "{}.{}: {wrong:?}", entry.name, field.key);
+        }
+    }
+}
+
+#[test]
+fn a_stepped_shaft_keeps_the_steps_a_script_gives_without_their_count() {
+    // The count is 3 by default: a script that gives segment 2's size and segment 3's profile but
+    // leaves the count out keeps them, in SolidCraft's reading of the form and in the plugin's.
+    let script = json!({"kind": "stepped", "size_2": 8, "profile_3": "hex", "size_3": 5});
+    let shaft = entries::find("shaft").unwrap();
+    for key in ["size_2", "profile_3", "size_3"] {
+        let when = shaft.field(key).unwrap().when.as_ref().unwrap();
+        assert!(holds_in_solidcraft(when, &script), "SolidCraft drops {key}");
+    }
+    // Segment 4 shows for 4 segments and more: given without the count, the plugin builds 3.
+    assert!(!holds_in_solidcraft(shaft.field("size_4").unwrap().when.as_ref().unwrap(), &json!({"kind": "stepped", "segments": "3"})));
+    assert!(holds_in_solidcraft(shaft.field("size_4").unwrap().when.as_ref().unwrap(), &json!({"kind": "stepped", "segments": "4"})));
+    let mut h = Fake::default();
+    let out = build(&mut h, "shaft", script).unwrap();
+    let sizes: Vec<f64> = out["sections"].as_array().unwrap().iter().map(|s| num(&s["size_mm"])).collect();
+    assert_eq!(sizes.len(), 3, "{out}");
+    assert_eq!((sizes[1], sizes[2]), (8.0, 5.0));
+    assert_eq!(out["sections"][2]["profile"], json!("hex"));
+}
+
 #[test]
 fn every_field_explains_itself_and_every_picture_is_in_the_package() {
     let mut named = std::collections::BTreeSet::new();
