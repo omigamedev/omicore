@@ -949,6 +949,89 @@ fn steering_refuses_what_the_servo_or_the_car_cannot_take() {
     assert_eq!(refused("steering", json!({"mechanism": "rack", "arm": 40, "kingpins": 400, "lock": 45})), "arm");
 }
 
+/// A point or a direction the fake was given.
+fn vec3(v: &Value) -> [f64; 3] {
+    [num(&v[0]), num(&v[1]), num(&v[2])]
+}
+
+/// How far the reply's Ackermann table strays from the linkage as it is built, degrees: the
+/// knuckles turning about the steering axes the fake was given, their arms' balls where its ball
+/// joints are, the rack sliding along its joint's line. At each row the rack goes as far as turns
+/// the left knuckle to the inside angle, its tie rod as long as it is built; the right knuckle
+/// turns to what its own tie rod then makes it, against the table's outside angle.
+fn ackermann_as_built(h: &Fake, out: &Value) -> f64 {
+    use geometry::{add, dot, norm, rotate, scale, sub};
+    let js = joints(h);
+    let axis = |name: &str| {
+        let j = js.iter().find(|j| j["name"] == json!(name)).unwrap();
+        (vec3(&j["at"]["point"]), vec3(&j["at"]["z"]))
+    };
+    let sides = [axis("Knuckle left axis"), axis("Knuckle right axis")];
+    let slide = vec3(&js.iter().find(|j| j["type"] == json!("slider")).unwrap()["at"]["z"]);
+    let balls: Vec<[f64; 3]> = js.iter().filter(|j| j["type"] == json!("ball")).map(|j| vec3(&j["at"]["point"])).collect();
+    // Each knuckle's arm's ball is the ball nearest its axis; the rack's, the other on its side.
+    let off = |p: [f64; 3], side: usize| {
+        let (q, n) = sides[side];
+        let d = sub(p, q);
+        norm(sub(d, scale(n, dot(d, n))))
+    };
+    let pick = |side: usize| {
+        let mine: Vec<[f64; 3]> = balls.iter().copied().filter(|b| (b[1] > 0.0) == (side == 0)).collect();
+        let arm = *mine.iter().min_by(|a, b| off(**a, side).total_cmp(&off(**b, side))).unwrap();
+        let rack = *mine.iter().find(|b| **b != arm).unwrap();
+        (arm, rack)
+    };
+    let [(arm_l, seat_l), (arm_r, seat_r)] = [pick(0), pick(1)];
+    let (tie_l, tie_r) = (norm(sub(arm_l, seat_l)), norm(sub(arm_r, seat_r)));
+    let turned = |side: usize, ball: [f64; 3], deg: f64| {
+        let (q, n) = sides[side];
+        add(q, rotate(sub(ball, q), n, deg.to_radians()))
+    };
+    let mut worst: f64 = 0.0;
+    for row in out["ackermann"]["range"].as_array().unwrap() {
+        let (inside, outside) = (num(&row["inside_deg"]), num(&row["outside_deg"]));
+        // |w − s·slide| = the tie rod: the rack's travel s, the root nearer straight on.
+        let w = sub(turned(0, arm_l, inside), seat_l);
+        let b = dot(w, slide);
+        let root = (b * b - dot(w, w) + tie_l * tie_l).sqrt();
+        let s = if (b - root).abs() < (b + root).abs() { b - root } else { b + root };
+        let seat = add(seat_r, scale(slide, s));
+        let miss = |deg: f64| norm(sub(turned(1, arm_r, deg), seat)) - tie_r;
+        // The right knuckle's angle near the table's: where its tie rod fits, by halves.
+        let (mut lo, mut hi) = (outside - 10.0, outside + 10.0);
+        assert!(miss(lo) * miss(hi) < 0.0, "{row}: no outside angle near the table's");
+        for _ in 0..60 {
+            let mid = (lo + hi) / 2.0;
+            if miss(mid) * miss(lo) <= 0.0 {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        worst = worst.max(((lo + hi) / 2.0 - outside).abs());
+    }
+    worst
+}
+
+#[test]
+fn the_ackermann_table_is_the_linkage_as_built() {
+    // Caster leans the steering axes back and KPI in, and the arms' balls stand up the knuckles:
+    // the table is what the knuckles do about those axes, to its tenth of a degree.
+    for params in [
+        json!({"mechanism": "rack"}),
+        json!({"mechanism": "rack", "caster": 20, "kpi": 10}),
+        json!({"mechanism": "rack", "kpi": 15}),
+        json!({"mechanism": "rack", "caster": 25, "steer": "front", "ackermann": 60}),
+    ] {
+        let (h, out) = built("steering", params.clone());
+        let worst = ackermann_as_built(&h, &out);
+        assert!(worst < 0.1, "{params}: the table's outside angles stray {worst}° from the linkage as built");
+        // The reply gives the arm's ball as the knuckle puts it, which the table is solved for.
+        let ball = &out["steering_arm"]["ball"];
+        assert!(num(&ball["length_mm"]) > 0.0 && num(&ball["angle_deg"]).abs() < 90.0, "{ball}");
+    }
+}
+
 #[test]
 fn the_saver_s_ball_seats_stand_on_its_arms_past_its_spokes() {
     // A bought horn's saver is larger than a spline's: a 15 mm arm's seats would fall in the

@@ -40,8 +40,8 @@ def printed(reply):
     return [c for c in reply.get("components", []) if not c.endswith("(reference)")]
 
 
-BELLCRANK = ("Servo saver 25T", "Bellcrank", "Bellcrank post", "Ball stud 6", "Drag link 6 x 55", "Tie rod 6 x 46.27")
-KNUCKLES = ("Knuckle left", "Stub axle 5 x 20.2", "Knuckle right")
+BELLCRANK = ("Servo saver 25T", "Bellcrank", "Bellcrank post", "Ball stud 6", "Drag link 6 x 55", "Tie rod 6 x 46.92")
+KNUCKLES = ("Knuckle left", "Stub axle 5 x 19.4", "Knuckle right")
 
 # (file, entry, description, params, design, expected reply values, expected error, boxes)
 cases = [
@@ -72,13 +72,14 @@ cases = [
     ("knuckle-refused", "knuckle", "A front knuckle on a hinge pin is refused: it could not steer", {"pivot": "pin"}, None, None, "invalid_input"),
     ("steering", "steering", "Defaults: bellcranks and a drag link from a standard servo's saver, solved for 100 % Ackermann, with both knuckles", {}, None, faces(*BELLCRANK, *KNUCKLES), None, True),
     ("steering-rack", "steering", "A rack and pinion, the pinion the servo saver's ring, the rack on a dovetail rail", {"mechanism": "rack"},
-     None, faces("Servo saver pinion 25T", "Steering rack m1 x8", "Rack rail", "Ball stud 6", "Tie rod 6 x 46.42", "Knuckle left", "Stub axle 5 x 20", "Knuckle right"), None),
+     None, faces("Servo saver pinion 25T", "Steering rack m1 x8", "Rack rail", "Ball stud 6", "Tie rod 6 x 47.03", "Knuckle left", "Stub axle 5 x 19.4", "Knuckle right"), None),
+    ("steering-caster-kpi", "steering", "Knuckles on 20 degrees of caster and 10 of KPI: the arms solved for their balls turning about the leaning axes, up the knuckles", {"caster": 20, "kpi": 10}),
     ("steering-horn", "steering", "The linkage alone, its saver screwed to the servo's own horn at 7.5 mm, its 18 mm arms' ball seats past the saver's spokes",
      {"knuckles": False, "horn": "bought", "horn_radius": 7.5, "arm": 18, "kingpins": 220}),
     ("steering-horn-refused", "steering", "A bought horn's saver with 15 mm arms is refused: their ball seats would fall between its spokes", {"horn": "bought"}, None, None, "invalid_input"),
     ("steering-micro-threaded", "steering", "A micro servo's 21T saver, 60 % Ackermann, the links rod ends on threaded rods and bought balls",
      {"servo": "micro", "rod": "threaded", "ball": "bought", "bought_ball": "auto", "ackermann": 60},
-     None, faces("Servo saver 21T", "Bellcrank", "Bellcrank post", "Drag link end 4.8 snap M3", "Tie rod end 4.8 snap M3", "Knuckle left", "Stub axle 5 x 17.8", "Knuckle right"), None),
+     None, faces("Servo saver 21T", "Bellcrank", "Bellcrank post", "Drag link end 4.8 snap M3", "Tie rod end 4.8 snap M3", "Knuckle left", "Stub axle 5 x 17.4", "Knuckle right"), None),
     ("steering-refused", "steering", "Kingpins too close for the steering arms are refused", {"kingpins": 90}, None, None, "invalid_input"),
     ("shock", "shock", "Defaults: a 95 mm coil-over damped by friction on a printed shaft, eyes at both ends, a printed diamond-wire spring and its coils on the shock", {}, None, None, None, True),
     ("shock-oil-steel", "shock", "An oil shock on a steel rod, three holes through its piston, an O-ring sealing the rod", {"damper": "oil", "shaft": "steel"}),

@@ -1,0 +1,32 @@
+{
+  "entry": "steering",
+  "description": "Knuckles on 20 degrees of caster and 10 of KPI: the arms solved for their balls turning about the leaning axes, up the knuckles",
+  "params": {
+    "caster": 20,
+    "kpi": 10
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Servo saver 25T",
+          "Bellcrank",
+          "Bellcrank post",
+          "Ball stud 6",
+          "Drag link 6 x 55",
+          "Tie rod 6 x 45.55",
+          "Knuckle left",
+          "Stub axle 5 x 19.39",
+          "Knuckle right"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 21,
+      "total": {
+        "volume_mm3": 51493.56
+      }
+    },
+    "tolerance": 0.001
+  }
+}

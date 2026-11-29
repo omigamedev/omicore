@@ -258,7 +258,10 @@ wheel turning more, for racing.
 
 The steering arms' angle is solved, by least squares over the range up to the **lock**, for the
 percentage asked: the textbook rule, arms pointing at the rear axle's middle, gives only about half
-of it with a linkage of the usual size. The reply's `ackermann` table gives, every 5° of the inside
+of it with a linkage of the usual size. It is solved for the knuckles as they are built: each turns
+about its steering axis, which caster leans back and KPI in, and its arm's ball stands up the
+knuckle on its stud, so the reply gives the arm's ball's own length and angle about the axis
+beside the arm's. The reply's `ackermann` table gives, every 5° of the inside
 wheel up to the lock, the outside wheel's angle, the ideal one for Ackermann, the percentage and the
 error, and the turning radius at full lock.
 

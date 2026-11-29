@@ -168,6 +168,9 @@ fn axle_room(k: &Knuckle) -> f64 {
 
 /// The steering arm's ball seat's boss: the seat's wall round its pilot.
 const ARM_BOSS: f64 = 4.0;
+/// The steering arm's height along the knuckle's Y: its ball's seat is on its top, half of it up
+/// from the arm's middle.
+pub const ARM_HEIGHT: f64 = 8.0;
 /// The gap the C-hub leaves round the knuckle, and its spine's and jaws' thickness.
 const C_HUB_SPINE: f64 = 4.0;
 const C_HUB_JAW: f64 = 3.6;
@@ -348,7 +351,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Knuckle, Failure> {
         kingpin_z: 0.0,
         ends: 0.0,
         radius: 0.0,
-        arm_height: 8.0,
+        arm_height: ARM_HEIGHT,
     };
     let (thickness, kingpin_z) = depth_of(&k, ctx, p.num("thickness"))?;
     k.thickness = thickness;

@@ -11,12 +11,72 @@
 //!
 //! The frame: x forward, y left, the front axle on x = 0 with the kingpins at (0, ±w/2), seen from
 //! above; angles counter-clockwise (steering left). Lengths in mm, angles in degrees at the edges
-//! and radians inside. The kingpins are taken as vertical: caster tilts a steering arm's path a
-//! little out of the plane, which this leaves out.
+//! and radians inside. A steering arm turns about its steering axis, which caster and KPI lean, and
+//! its ball stands up its knuckle: the plan view takes each arm's ball where it is, seen in the
+//! plane square to its axis ([`Lean`]), and the rest of the linkage as it lies.
 
+use crate::geometry::{add, cross, dot, norm, scale, sub, Axis, V3};
 use std::f64::consts::PI;
 
 type P = [f64; 2];
+
+/// Where a knuckle puts its steering arm's ball, and what the ball turns about: the left knuckle's
+/// steering axis, upward (in the car: x forward, y left, z up), and how far its ball rises from
+/// the arm, up the knuckle, from the arm as the plan view draws it from the kingpin at hub height.
+/// The ball turns in the plane square to the axis through it, about where the axis crosses that
+/// plane: the plan view takes that point as the arm's pivot, and the ball from it as that plane has
+/// it. The right knuckle is the left one mirrored.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lean {
+    pub axis: [f64; 3],
+    pub rise: [f64; 3],
+}
+
+impl Lean {
+    /// An upright steering axis, the ball on the arm: the plan view as it is.
+    pub const UPRIGHT: Lean = Lean { axis: [0.0, 0.0, 1.0], rise: [0.0, 0.0, 0.0] };
+
+    /// The left knuckle's: its steering axis leaning back by the caster and in by the KPI, the arm
+    /// lying flat in the car and its ball `height` up the knuckle's Y, which the KPI tilts in at
+    /// the top: (0, −h sin λ, h cos λ) from the arm.
+    pub fn of(axis: Axis, height: f64) -> Lean {
+        let (sl, cl) = axis.kpi.to_radians().sin_cos();
+        Lean { axis: axis.direction(), rise: [0.0, -height * sl, height * cl] }
+    }
+
+    /// The left and right arms as they turn, the left one `v` as the plan view draws it from its
+    /// kingpin, the kingpins `w` apart at hub height: each ball turns in the plane square to its
+    /// axis through it, about where the axis crosses that plane. Caster puts the ball about h sin ν
+    /// ahead of that point and the point as far back; KPI, which tilts the stud with the axis,
+    /// moves the point in by about h sin λ.
+    fn arms(&self, v: P, w: f64) -> (Arm, Arm) {
+        let n = self.axis;
+        let q = [0.0, w / 2.0, 0.0];
+        let ball = [v[0] + self.rise[0], w / 2.0 + v[1] + self.rise[1], self.rise[2]];
+        let centre = add(q, scale(n, dot(sub(ball, q), n)));
+        let a = sub(ball, centre);
+        let flip = |p: V3| [p[0], -p[1], p[2]];
+        let (nr, ar) = (flip(n), flip(a));
+        (Arm { centre, a, b: cross(n, a) }, Arm { centre: flip(centre), a: ar, b: cross(nr, ar) })
+    }
+}
+
+/// A steering arm as it turns, in the car (x forward, y left, z up, from the front axle's middle at
+/// hub height): turned δ counter-clockwise seen from above, about its steering axis through
+/// `centre` square to `a` and `b`, its ball is at `centre` + `a` cos δ + `b` sin δ.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Arm {
+    centre: V3,
+    a: V3,
+    b: V3,
+}
+
+impl Arm {
+    fn ball(&self, turn: f64) -> V3 {
+        let (s, c) = turn.sin_cos();
+        add(self.centre, add(scale(self.a, c), scale(self.b, s)))
+    }
+}
 
 /// What drives the steering arms through the tie rods.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,6 +108,8 @@ pub struct Linkage {
     /// The tie rods behind the axle (rear steer); else in front of it.
     pub behind: bool,
     pub drive: Drive,
+    /// Where the knuckles put the arms' balls, seen square to their steering axes.
+    pub lean: Lean,
 }
 
 /// The ideal outside angle for the inside angle `inner` (radians, more than 0): cot δo = cot δi +
@@ -80,10 +142,6 @@ fn minus(a: P, b: P) -> P {
     [a[0] - b[0], a[1] - b[1]]
 }
 
-fn length(a: P) -> f64 {
-    a[0].hypot(a[1])
-}
-
 /// An angle brought within π of `near`.
 fn wrap(a: f64, near: f64) -> f64 {
     let mut a = a;
@@ -96,13 +154,13 @@ fn wrap(a: f64, near: f64) -> f64 {
     a
 }
 
-/// The turn about `pivot` that puts the end of `arm` (a vector from the pivot) `rod` from `to`,
-/// the one nearest `near`: none when the rod cannot reach. |pivot + R(δ)·arm − to| = rod is
-/// A cos δ + B sin δ = c, solved exactly.
-fn reach(pivot: P, arm: P, to: P, rod: f64, near: f64) -> Option<f64> {
-    let d = minus(pivot, to);
-    let c = (rod * rod - length(d).powi(2) - length(arm).powi(2)) / 2.0;
-    let (a, b) = (d[0] * arm[0] + d[1] * arm[1], -d[0] * arm[1] + d[1] * arm[0]);
+/// The turn of `arm` that puts its ball `rod` from `to`, the one nearest `near`: none when the rod
+/// cannot reach. With d = centre − to, |d + a cos δ + b sin δ| = rod, and a and b square and as
+/// long, is (d·a) cos δ + (d·b) sin δ = (rod² − d² − a²) / 2, solved exactly.
+fn reach(arm: &Arm, to: V3, rod: f64, near: f64) -> Option<f64> {
+    let d = sub(arm.centre, to);
+    let c = (rod * rod - dot(d, d) - dot(arm.a, arm.a)) / 2.0;
+    let (a, b) = (dot(d, arm.a), dot(d, arm.b));
     let rho = a.hypot(b);
     if rho < 1e-12 || (c / rho).abs() > 1.0 {
         return None;
@@ -139,18 +197,46 @@ impl Linkage {
         self.beta.to_radians()
     }
 
-    /// The kingpins, left and right.
-    pub fn kingpins(&self) -> (P, P) {
-        ([0.0, self.kingpins / 2.0], [0.0, -self.kingpins / 2.0])
+    /// The left steering arm as the plan view draws it, from the kingpin: behind the axle it
+    /// points back and in; in front, forward and out.
+    fn arm_vector(&self) -> P {
+        let (s, c) = self.beta().sin_cos();
+        let sign = if self.behind { -1.0 } else { 1.0 };
+        [sign * self.arm * c, sign * self.arm * s]
     }
 
-    /// The steering arms' balls with the wheels straight on, left and right.
+    /// The arms as they turn, left and right ([`Lean`]).
+    fn arms(&self) -> (Arm, Arm) {
+        self.lean.arms(self.arm_vector(), self.kingpins)
+    }
+
+    /// What the arms turn about, left and right, in plan: the kingpins at (0, ±w/2), or where the
+    /// leaning steering axes cross the planes square to them through the arms' balls.
+    pub fn kingpins(&self) -> (P, P) {
+        let (l, r) = self.arms();
+        ([l.centre[0], l.centre[1]], [r.centre[0], r.centre[1]])
+    }
+
+    /// The steering arms' balls with the wheels straight on, left and right, in plan: where the
+    /// knuckles put them ([`Lean`]).
     pub fn arm_balls(&self) -> (P, P) {
-        let (kl, kr) = self.kingpins();
-        let (s, c) = self.beta().sin_cos();
-        let (a, sign) = (self.arm, if self.behind { -1.0 } else { 1.0 });
-        // Behind the axle an arm points back and in; in front, forward and out.
-        (plus(kl, [sign * a * c, sign * a * s]), plus(kr, [sign * a * c, -sign * a * s]))
+        let (l, r) = self.arms();
+        let (bl, br) = (l.ball(0.0), r.ball(0.0));
+        ([bl[0], bl[1]], [br[0], br[1]])
+    }
+
+    /// How high the arms' balls are over the kingpins at hub height, straight on: the drive's balls
+    /// are level with them.
+    fn height(&self) -> f64 {
+        self.arms().0.ball(0.0)[2]
+    }
+
+    /// The left arm's ball from what it turns about: how far, and its angle from the car's length
+    /// in plan, as β is measured (degrees).
+    pub fn ball_arm(&self) -> (f64, f64) {
+        let a = self.arms().0.a;
+        let sign = if self.behind { -1.0 } else { 1.0 };
+        (norm(a), (sign * a[1]).atan2(sign * a[0]).to_degrees())
     }
 
     /// The drive's points the tie rods' inner ends are on, straight on, left and right; none for a
@@ -172,35 +258,35 @@ impl Linkage {
         Some(([x, half], [x, -half]))
     }
 
-    /// The tie rods' lengths in plan view, left and right (one for a trapezoid).
+    /// The tie rods' lengths, left and right (one for a trapezoid).
     pub fn rods(&self) -> (f64, f64) {
-        let (bl, br) = self.arm_balls();
+        let (l, r) = self.arms();
+        let (bl, br) = (l.ball(0.0), r.ball(0.0));
+        let z = self.height();
         match self.inner_balls() {
-            None => (length(minus(bl, br)), length(minus(bl, br))),
-            Some((il, ir)) => (length(minus(bl, il)), length(minus(br, ir))),
+            None => (norm(sub(bl, br)), norm(sub(bl, br))),
+            Some((il, ir)) => (norm(sub(bl, [il[0], il[1], z])), norm(sub(br, [ir[0], ir[1], z]))),
         }
     }
 
     /// The linkage moved by `input` (mm of rack travel, or radians of the bellcranks' or the left
-    /// arm's turn), from the pose `near` it: none where it cannot follow.
+    /// arm's turn), from the pose `near` it: none where it cannot follow. The arms turn about their
+    /// steering axes, and the drive moves in plan, level with the arms' balls straight on.
     pub fn pose(&self, input: f64, near: Pose) -> Option<Pose> {
-        let (kl, kr) = self.kingpins();
-        let (bl, br) = self.arm_balls();
-        let (vl, vr) = (minus(bl, kl), minus(br, kr));
+        let (al, ar) = self.arms();
         let (rod_l, rod_r) = self.rods();
+        let z = self.height();
+        let level = |p: P| [p[0], p[1], z];
         let (left, right) = match self.drive {
-            Drive::Trapezoid => {
-                let ball = plus(kl, turn(vl, input));
-                (input, reach(kr, vr, ball, rod_r, near.right)?)
-            }
+            Drive::Trapezoid => (input, reach(&ar, al.ball(input), rod_r, near.right)?),
             Drive::Rack { .. } => {
                 let (il, ir) = self.inner_balls()?;
-                (reach(kl, vl, plus(il, [0.0, input]), rod_l, near.left)?, reach(kr, vr, plus(ir, [0.0, input]), rod_r, near.right)?)
+                (reach(&al, level(plus(il, [0.0, input])), rod_l, near.left)?, reach(&ar, level(plus(ir, [0.0, input])), rod_r, near.right)?)
             }
             Drive::Bellcranks { .. } => {
                 let ((pl, pr), (il, ir)) = (self.bellcrank_pivots()?, self.inner_balls()?);
                 let (ol, or) = (plus(pl, turn(minus(il, pl), input)), plus(pr, turn(minus(ir, pr), input)));
-                (reach(kl, vl, ol, rod_l, near.left)?, reach(kr, vr, or, rod_r, near.right)?)
+                (reach(&al, level(ol), rod_l, near.left)?, reach(&ar, level(or), rod_r, near.right)?)
             }
         };
         Some(Pose { input, left, right })
@@ -309,9 +395,11 @@ impl Linkage {
                 lo = m1;
             }
         }
-        let beta = (lo + hi) / 2.0;
+        // Rounded to a ten-thousandth before it is weighed: where the best angle lies by a dead
+        // point, the rounding can take it past.
+        let beta = ((lo + hi) / 2.0 * 1e4).round() / 1e4;
         let beta = if cost(beta).is_finite() && cost(beta) <= cost(best) { beta } else { best };
-        Some(at((beta * 1e4).round() / 1e4))
+        Some(at(beta))
     }
 }
 
@@ -339,7 +427,49 @@ mod tests {
 
     /// The notes' 1/10 buggy: w = 190, L = 280, 20 mm arms.
     fn buggy(beta: f64, behind: bool, drive: Drive) -> Linkage {
-        Linkage { kingpins: 190.0, wheelbase: 280.0, arm: 20.0, beta, behind, drive }
+        Linkage { kingpins: 190.0, wheelbase: 280.0, arm: 20.0, beta, behind, drive, lean: Lean::UPRIGHT }
+    }
+
+    #[test]
+    fn a_leaning_axis_moves_the_arms_ball_as_the_plane_square_to_it_sees_it() {
+        // Caster ν alone: the ball, 10 mm up the upright knuckle over the arm (−12, −5), turns about
+        // the point of the axis nearest it, t = 12 sin ν + 10 cos ν up the axis from the kingpin:
+        // t sin ν behind it.
+        let near3 = |a: V3, b: V3| (0..3).all(|i| near(a[i], b[i], 1e-12));
+        let (s, c) = 20f64.to_radians().sin_cos();
+        let (l, r) = Lean::of(Axis { caster: 20.0, kpi: 0.0 }, 10.0).arms([-12.0, -5.0], 0.0);
+        let t = 12.0 * s + 10.0 * c;
+        assert!(near3(l.centre, [-t * s, 0.0, t * c]) && near3(l.ball(0.0), [-12.0, -5.0, 10.0]), "{l:?}");
+        // It turns square to the axis, its arm as long as it is far from it, the right arm mirrored.
+        let axis = [-s, 0.0, c];
+        assert!(near(dot(l.a, axis), 0.0, 1e-12) && near(norm(l.b), norm(l.a), 1e-12) && near(dot(l.a, l.b), 0.0, 1e-12));
+        assert!(near(dot(l.a, l.a) + t * t, 144.0 + 25.0 + 100.0, 1e-9));
+        assert!(near3(r.ball(0.0), [-12.0, 5.0, 10.0]) && near3(r.ball(0.3), [l.ball(-0.3)[0], -l.ball(-0.3)[1], l.ball(-0.3)[2]]));
+        // KPI λ alone tilts the stud with the axis: the point it turns about is about 10 sin λ in.
+        let (s, c) = 12f64.to_radians().sin_cos();
+        let (l, _) = Lean::of(Axis { caster: 0.0, kpi: 12.0 }, 10.0).arms([-12.0, -5.0], 0.0);
+        let t = 10.0 + 5.0 * s;
+        assert!(near3(l.centre, [0.0, -t * s, t * c]), "{l:?}");
+        // Upright, an arm turns in plan about its kingpin.
+        let (l, r) = Lean::UPRIGHT.arms([-12.0, -5.0], 100.0);
+        assert!(near3(l.centre, [0.0, 50.0, 0.0]) && near3(l.ball(0.0), [-12.0, 45.0, 0.0]) && near3(l.b, [5.0, -12.0, 0.0]) && near3(r.ball(0.0), [-12.0, -45.0, 0.0]));
+        let caster = Lean::of(Axis { caster: 20.0, kpi: 0.0 }, 10.0);
+        // A rear-steer arm behind the axle comes shorter and steeper.
+        let l = Linkage { lean: caster, ..buggy(25.0, true, Drive::Trapezoid) };
+        let (a, beta) = l.ball_arm();
+        assert!(a < 20.0 && beta > 25.0, "{a} at {beta}°");
+        assert!(near(buggy(25.0, true, Drive::Trapezoid).ball_arm().0, 20.0, 1e-9));
+    }
+
+    #[test]
+    fn the_solved_arm_reaches_the_lock_as_it_is_rounded() {
+        // 25 mm arms behind the axle reaching 40° on a rack, their balls 9.6 up knuckles on 10° of
+        // caster: the best angle lies where the inside arm comes nearly in line with its tie rod at
+        // the lock, and rounded to a ten-thousandth it must still get there.
+        let lean = Lean::of(Axis { caster: 10.0, kpi: 0.0 }, 4.0 + 5.592083744197131);
+        let l = Linkage { kingpins: 300.0, wheelbase: 260.0, arm: 25.0, beta: 20.0, behind: true, drive: Drive::Rack { half: 62.5 }, lean };
+        let s = l.solved(100.0, 40.0).unwrap();
+        assert!(s.misfit(100.0, 40.0, 12).is_finite() && s.range(40.0, 8).is_some(), "β {}", s.beta);
     }
 
     #[test]
@@ -418,6 +548,7 @@ mod tests {
         // Each arm's ball stays 20 from its kingpin and 25 from its rod's inner ball.
         let (kl, _) = l.kingpins();
         let ball = plus(kl, turn(minus(bl, kl), pose.left));
+        let length = |a: P| a[0].hypot(a[1]);
         assert!(near(length(minus(ball, kl)), 20.0, 1e-9) && near(length(minus(ball, [bl[0], 55.0])), 25.0, 1e-9));
         // Pulling the rack right turns the wheels left behind the axle.
         assert!(pose.left > 0.0 && pose.right > 0.0);

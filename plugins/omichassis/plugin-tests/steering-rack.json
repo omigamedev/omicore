@@ -12,9 +12,9 @@
           "Steering rack m1 x8",
           "Rack rail",
           "Ball stud 6",
-          "Tie rod 6 x 46.42",
+          "Tie rod 6 x 47.03",
           "Knuckle left",
-          "Stub axle 5 x 20",
+          "Stub axle 5 x 19.4",
           "Knuckle right"
         ]
       }
@@ -22,7 +22,7 @@
     "model": {
       "body_count": 18,
       "total": {
-        "volume_mm3": 50621.11
+        "volume_mm3": 50341.04
       }
     },
     "tolerance": 0.001

@@ -13,8 +13,8 @@
 use super::balljoint::{self, build_ball, build_link, Ball};
 use super::knuckle::{self, Knuckle};
 use super::{declare, deg, extrude, joints_field, mm, note, readme, reference_field, slab, Ctx, Hand, Op};
-use crate::ackermann::{self, Drive, Linkage};
-use crate::geometry::{add, cross, round, scale, sub, unit, V3};
+use crate::ackermann::{self, Drive, Lean, Linkage};
+use crate::geometry::{add, cross, milli, round, scale, sub, unit, Axis, V3};
 use crate::grid::Grid;
 use crate::hardware::Size;
 use crate::model::{Place, Run};
@@ -200,7 +200,12 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         return Err(Failure::Input("kingpins", format!("is {} mm: with {} mm arms the linkage needs {} mm or more between the kingpins", mm(kingpins), mm(arm), mm(9.0 * arm + 12.0))));
     }
     let drive = if rack { Drive::Rack { half } } else { Drive::Bellcranks { half, arm } };
-    let start = Linkage { kingpins, wheelbase, arm, beta: 20.0, behind, drive };
+    let ball = balljoint::ball_of(p, ctx)?;
+    // The knuckles' arms' balls stand up their knuckles, which caster and KPI lean with their
+    // steering axes: the linkage is solved for the balls where they are. Knuckles of your own are
+    // taken as upright.
+    let lean = if p.flag("knuckles") { Lean::of(Axis { caster: p.num("caster"), kpi: p.num("kpi") }, knuckle::ARM_HEIGHT / 2.0 + ball.rise()) } else { Lean::UPRIGHT };
+    let start = Linkage { kingpins, wheelbase, arm, beta: 20.0, behind, drive, lean };
     let linkage = start
         .solved(target, lock)
         .ok_or_else(|| Failure::Input("lock", format!("is {}°, and no steering arm angle reaches it with {} mm arms: a smaller lock, or a lower Ackermann", deg(lock), mm(arm))))?;
@@ -215,7 +220,6 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     if servo_turn > 60.0 {
         return Err(Failure::Input("arm", format!("needs the servo to turn {}° each way to reach the lock, and servos turn about 45°: shorter steering arms, or a smaller lock", deg(servo_turn))));
     }
-    let ball = balljoint::ball_of(p, ctx)?;
     // The saver is the right bellcrank: its arms' ball seats stand past its spokes, on its arms,
     // their pilots walled, so the spokes bend between the servo and the linkage.
     let least = saver.inner + pilot(ball.thread(), ctx.printer.hole_comp) / 2.0 + SEAT_WALL;
@@ -424,7 +428,10 @@ pub fn describe(out: &mut Value, plan: &Plan) {
         "worst_error_deg": (worst * 100.0).round() / 100.0,
         "turning_radius_mm": lock.map(|pt| round(ackermann::turning_radius(pt.inner.to_radians(), plan.kingpins, plan.wheelbase).round())),
     });
-    out["steering_arm"] = json!({"length_mm": round(plan.arm), "angle_deg": (l.beta * 100.0).round() / 100.0, "tie_rod": if plan.behind { "behind the axle" } else { "in front" }});
+    // The arm as drawn, and its ball where the knuckle puts it, seen square to the steering axis:
+    // what the table is solved for.
+    let (ball_arm, ball_angle) = l.ball_arm();
+    out["steering_arm"] = json!({"length_mm": round(plan.arm), "angle_deg": (l.beta * 100.0).round() / 100.0, "tie_rod": if plan.behind { "behind the axle" } else { "in front" }, "ball": {"length_mm": milli(ball_arm), "angle_deg": (ball_angle * 100.0).round() / 100.0}});
 }
 
 /// The bellcrank linkage, built: the servo and its saver (the right bellcrank), the left bellcrank
@@ -664,7 +671,7 @@ fn build_bellcranks(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> 
     if joints {
         out["motion_note"] = json!(format!("drive the saver's joint ({}) to steer: the bellcranks, the drag link and the tie rods follow in closed loops, and both knuckles turn", out["joints"].as_array().and_then(|j| j.iter().find(|n| n.as_str().is_some_and(|s| s.starts_with("Servo saver")))).and_then(Value::as_str).unwrap_or("the saver's axis")));
     }
-    let mut notes = vec!["the linkage is solved in plan view: caster tilts the arms' paths a little, which the joints show when the saver is driven".to_string()];
+    let mut notes = vec![solved_note(plan)];
     if plan.knuckle.is_none() {
         notes.push(format!("give your knuckles {} mm steering arms at {}°, their balls at the tie rods' ends", mm(plan.arm), (l.beta * 10.0).round() / 10.0));
     }
@@ -673,6 +680,15 @@ fn build_bellcranks(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> 
     }
     note(&mut out, "notes", &notes);
     Ok(out)
+}
+
+/// What the reply says the Ackermann table is solved for.
+pub(super) fn solved_note(plan: &Plan) -> String {
+    if plan.knuckle.is_some() {
+        "the Ackermann table is the knuckles turning about their steering axes, leaned by the caster and KPI, their arms' balls where the knuckles put them".into()
+    } else {
+        "the Ackermann table is for steering axes standing upright: your knuckles' caster and KPI, and their balls' height, move it a little".into()
+    }
 }
 
 /// The saver's numbers for the reply.

@@ -18,7 +18,7 @@
           "Drag link end 4.8 snap M3",
           "Tie rod end 4.8 snap M3",
           "Knuckle left",
-          "Stub axle 5 x 17.8",
+          "Stub axle 5 x 17.4",
           "Knuckle right"
         ]
       }
@@ -26,7 +26,7 @@
     "model": {
       "body_count": 27,
       "total": {
-        "volume_mm3": 25093.46
+        "volume_mm3": 24859.01
       }
     },
     "tolerance": 0.001

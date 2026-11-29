@@ -332,7 +332,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> Result<
     if joints {
         out["motion_note"] = json!("drive the pinion's joint to steer: the rack slides on its rail, coupled to the pinion, and the tie rods turn both knuckles");
     }
-    let notes = vec!["the linkage is solved in plan view: caster tilts the arms' paths a little, which the joints show when the pinion is driven".to_string()];
+    let notes = vec![super::steering::solved_note(plan)];
     note(&mut out, "notes", &notes);
     Ok(out)
 }
@@ -368,7 +368,7 @@ mod tests {
         // Racks of an even and an odd number of teeth: a gap or a tooth at their middle, where the
         // pinion meets them.
         let mut counts = Vec::new();
-        for values in [json!({"mechanism": "rack"}), json!({"mechanism": "rack", "lock": 35}), json!({"mechanism": "rack", "arm": 25, "kingpins": 300, "lock": 40})] {
+        for values in [json!({"mechanism": "rack"}), json!({"mechanism": "rack", "lock": 25}), json!({"mechanism": "rack", "arm": 25, "kingpins": 300, "lock": 40})] {
             let mut h = Fake::default();
             crate::entries::execute(&mut h, "steering", &values).unwrap();
             let rack = h.comps.iter().find(|c| c.name.starts_with("Steering rack")).unwrap().name.clone();
