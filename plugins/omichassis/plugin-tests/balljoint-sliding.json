@@ -1,0 +1,25 @@
+{
+  "entry": "balljoint",
+  "description": "A sliding seat and a snap lip of six fingers",
+  "params": {
+    "seat": "sliding",
+    "fingers": 6
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Rod end 6 snap M3",
+          "Ball stud 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 830.9438
+      }
+    },
+    "tolerance": 0.001
+  }
+}

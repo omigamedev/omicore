@@ -1,0 +1,27 @@
+{
+  "entry": "knuckle",
+  "description": "A knuckle on a printed kingpin in its C-hub",
+  "params": {
+    "pivot": "kingpin"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Knuckle left",
+          "C-hub left",
+          "Kingpin 3 x 34.8",
+          "Stub axle 5 x 21",
+          "Ball stud 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 5,
+      "total": {
+        "volume_mm3": 7645.795
+      }
+    },
+    "tolerance": 0.001
+  }
+}

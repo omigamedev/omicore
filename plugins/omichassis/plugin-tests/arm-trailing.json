@@ -1,0 +1,25 @@
+{
+  "entry": "arm",
+  "description": "An 80 mm trailing arm on its side, the axle's bushing in its far end",
+  "params": {
+    "type": "trailing"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Trailing arm 80",
+          "Arm mount 16",
+          "Hinge pin 3 x 27.6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 12827.16
+      }
+    },
+    "tolerance": 0.001
+  }
+}

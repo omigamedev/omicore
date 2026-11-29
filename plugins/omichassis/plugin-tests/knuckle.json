@@ -1,0 +1,105 @@
+{
+  "entry": "knuckle",
+  "description": "Defaults: a left front knuckle on two ball studs, 10 degrees of caster, a printed stub for a 12 mm hex hub",
+  "params": {},
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Knuckle left",
+          "Stub axle 5 x 20.2",
+          "Ball stud 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 5,
+      "total": {
+        "volume_mm3": 5120.157
+      },
+      "bodies": [
+        {
+          "name": "Knuckle left",
+          "volume_mm3": 4337.431,
+          "bbox": {
+            "min": [
+              -17.5946,
+              -10.3393,
+              29.6404
+            ],
+            "max": [
+              7.9926,
+              3.0607,
+              55.3596
+            ]
+          }
+        },
+        {
+          "name": "Stub axle 5 x 20.2",
+          "volume_mm3": 321.8149,
+          "bbox": {
+            "min": [
+              -2.5,
+              -10.3393,
+              40.0
+            ],
+            "max": [
+              1.75,
+              9.8607,
+              45.0
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6",
+          "volume_mm3": 153.6368,
+          "bbox": {
+            "min": [
+              -6.0552,
+              -3.7506,
+              53.7359
+            ],
+            "max": [
+              1.5403,
+              3.7506,
+              61.84
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6 (Ball stud 6:2)",
+          "volume_mm3": 153.6368,
+          "bbox": {
+            "min": [
+              -1.5403,
+              -3.7506,
+              23.16
+            ],
+            "max": [
+              6.0552,
+              3.7506,
+              31.2641
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6 (Ball stud 6:3)",
+          "volume_mm3": 153.6368,
+          "bbox": {
+            "min": [
+              -17.3452,
+              -10.0898,
+              46.5
+            ],
+            "max": [
+              -9.8441,
+              -2.5887,
+              54.0921
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}
