@@ -1,0 +1,28 @@
+{
+  "entry": "shock",
+  "description": "A bought steel spring, shown as a reference, the collar set for its preload",
+  "params": {
+    "spring": "bought"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Shock body 95",
+          "Shock cap 95",
+          "Shock collar 95",
+          "Shock piston 95",
+          "Shock end 95",
+          "Shock shaft 4 x 45.5"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 14,
+      "total": {
+        "volume_mm3": 9534.843
+      }
+    },
+    "tolerance": 0.001
+  }
+}

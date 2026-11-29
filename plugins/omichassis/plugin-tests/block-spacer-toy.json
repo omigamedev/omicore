@@ -1,0 +1,24 @@
+{
+  "entry": "block",
+  "description": "A spacer on the toy grid",
+  "params": {
+    "kind": "spacer",
+    "grid": "toy"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Spacer 4.8 x 4"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 129.3834
+      }
+    },
+    "tolerance": 0.001
+  }
+}

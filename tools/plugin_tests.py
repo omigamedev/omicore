@@ -244,7 +244,9 @@ class PluginTests:
                         wanted, laid = faces(measured["reply"]), measured["reply"].get("print_faces", [])
                         if sorted(laid) != sorted(wanted):
                             raise AssertionError(f"{c.name}: SolidCraft laid {laid} on print faces, not {wanted}; warnings: {measured['reply'].get('warnings')}")
-                        reply.setdefault("print_faces", laid)
+                        # A run that prints nothing (only bought parts, shown) names no faces.
+                        if "print_faces" in measured["reply"]:
+                            reply.setdefault("print_faces", laid)
                     if reply:
                         for key, value in reply.items():
                             if measured["reply"].get(key) != value:

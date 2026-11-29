@@ -1,0 +1,24 @@
+{
+  "entry": "bracket",
+  "description": "An angle bracket two holes wide for M3 screws, 4.6 mm thick",
+  "params": {
+    "fixing": "screw",
+    "across": 2
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Angle bracket 3-3 x 10 (2 wide)"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 10742.47
+      }
+    },
+    "tolerance": 0.001
+  }
+}

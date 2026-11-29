@@ -170,6 +170,8 @@ enum Link {
     Gear { a: usize, b: usize, ra: f64, rb: f64, internal: bool, reverse: bool },
     /// The rack `b` travels `radius` times the turn of the pinion `a`.
     Rack { a: usize, b: usize, radius: f64, reverse: bool },
+    /// `b`'s joint goes `ratio` times as far as `a`'s, in their own units (mm or degrees).
+    Motion { a: usize, b: usize, ratio: f64 },
 }
 
 /// Every name a run gives (components, sketches, features, bodies) is one of the stems it was
@@ -556,6 +558,15 @@ impl<'h> Run<'h> {
         self.links.push(Link::Rack { a, b, radius, reverse });
     }
 
+    /// Part `b`'s joint follows part `a`'s, `ratio` times as far, in their own units
+    /// (`joint.motion_link`): a coil of a spring sliding a share of the rod's travel, so the
+    /// spring shortens as the rod goes in. Each part's last turning or sliding joint is the one
+    /// linked; driving `a`'s moves `b`. [`Run::finish`] refuses a part that has none. The plugin
+    /// lists `joint.motion_link` in its manifest.
+    pub fn linked(&mut self, a: usize, b: usize, ratio: f64) {
+        self.links.push(Link::Motion { a, b, ratio });
+    }
+
     pub fn parts(&self) -> &[Part] {
         &self.parts
     }
@@ -575,9 +586,11 @@ impl<'h> Run<'h> {
             }
         }
         // Each part's turning joint and its sliding joint (the last made, when it has more than
-        // one): what a gear's coupling and a rack's drive.
+        // one): what a gear's coupling and a rack's drive; and the last of either, which a motion
+        // link drives.
         let mut turning: Vec<Option<String>> = vec![None; self.parts.len()];
         let mut sliding: Vec<Option<String>> = vec![None; self.parts.len()];
+        let mut moving: Vec<Option<String>> = vec![None; self.parts.len()];
         // Every joint made, with the part it moves.
         let mut made: Vec<(usize, String)> = Vec::new();
         // Joints hold a part to the design itself, so they are made only for parts placed in it.
@@ -633,6 +646,9 @@ impl<'h> Run<'h> {
                     Motion::Slide => sliding[joint.part] = Some(name.clone()),
                     Motion::Fixed | Motion::Ball => {}
                 }
+                if matches!(joint.motion, Motion::Turn | Motion::Slide) {
+                    moving[joint.part] = Some(name.clone());
+                }
                 made.push((joint.part, name));
             }
             let parts = &self.parts;
@@ -649,6 +665,11 @@ impl<'h> Run<'h> {
                     Link::Rack { a, b, radius, reverse } => {
                         let (a, b) = (joint(&turning, a, "joint.rack_pinion", "turning")?, joint(&sliding, b, "joint.rack_pinion", "sliding")?);
                         self.host.run("joint.rack_pinion", json!({"a": a, "b": b, "radius": radius, "reverse": reverse}))?;
+                    }
+                    Link::Motion { a, b, ratio } => {
+                        let ratio = (ratio * 1e9).round() / 1e9 + 0.0;
+                        let (a, b) = (joint(&moving, a, "joint.motion_link", "turning or sliding")?, joint(&moving, b, "joint.motion_link", "turning or sliding")?);
+                        self.host.run("joint.motion_link", json!({"a": a, "b": b, "ratio": ratio}))?;
                     }
                 }
             }
@@ -983,6 +1004,63 @@ mod tests {
         assert_eq!(joints[2]["at"], json!({"occurrence": 6, "point": [0.0, 10.0, -60.0]}));
         assert!(joints[2].get("limits").is_none() && joints[0].get("at").is_none());
         assert_eq!(out["joints"], json!(["Mount mount", "Arm axis", "Upright ball"]));
+    }
+
+    /// A plugin that slides parts along lines and links their joints.
+    struct Sliders;
+
+    impl crate::fake::Plugin for Sliders {
+        const COMMANDS: &'static [&'static str] = &[
+            "browser.visibility",
+            "component.activate",
+            "component.create",
+            "component.list",
+            "document.inspect",
+            "joint.as_built",
+            "joint.motion_link",
+            "occurrence.copy",
+            "occurrence.move",
+        ];
+    }
+
+    #[test]
+    fn a_joint_follows_another_by_a_ratio() {
+        use crate::fake::Fake;
+        let mut h = Fake::<Sliders>::default();
+        let stems: Vec<String> = ["Body", "Rod", "Coil"].iter().map(|s| s.to_string()).collect();
+        // On the XZ plane: the parts' Z lies along the design's +Y.
+        let mut run = Run::start(&mut h, &stems, "XZ").unwrap();
+        let (body, _) = run.part("Body").unwrap();
+        let (rod, _) = run.part("Rod").unwrap();
+        let (coil, _) = run.part("Coil").unwrap();
+        let other = run.again(coil, Place::shift([0.0, 0.0, 10.0])).unwrap();
+        run.fixed(body);
+        // The rod slides up its Z on the body, 30 mm at most; the coils follow it, a share each.
+        let travel = run.slides_along(rod, Some(body), [0.0, 0.0, 5.0], [0.0, 0.0, 1.0]);
+        run.limit(travel, 0.0, 30.0);
+        run.slides_along(coil, Some(body), [0.0; 3], [0.0, 0.0, 1.0]);
+        run.slides_along(other, Some(body), [0.0; 3], [0.0, 0.0, 1.0]);
+        run.linked(rod, coil, 0.75);
+        run.linked(rod, other, 0.25);
+        let mut out = json!({});
+        run.finish(&mut out).unwrap();
+        let joints = h.args("joint.as_built");
+        assert_eq!(joints.len(), 4);
+        assert_eq!(joints[1]["at"], json!({"occurrence": 4, "point": [0.0, 5.0, 0.0], "z": [0.0, 1.0, 0.0]}));
+        assert_eq!(joints[3]["at"], json!({"occurrence": 7, "point": [0.0, 10.0, 0.0], "z": [0.0, 1.0, 0.0]}));
+        // The second placement of the coil has a joint's name of its own, which its link names.
+        let links = h.args("joint.motion_link");
+        assert_eq!(links, [&json!({"a": "Rod slide", "b": "Coil slide", "ratio": 0.75}), &json!({"a": "Rod slide", "b": "Coil slide 4", "ratio": 0.25})]);
+        assert_eq!(h.links.len(), 2);
+        // A part with no joint that turns or slides has none to link: refused.
+        let mut h = Fake::<Sliders>::default();
+        let mut run = Run::start(&mut h, &stems, "XY").unwrap();
+        let (body, _) = run.part("Body").unwrap();
+        let (rod, _) = run.part("Rod").unwrap();
+        run.fixed(body);
+        run.slides_along(rod, Some(body), [0.0; 3], [0.0, 0.0, 1.0]);
+        run.linked(rod, body, 1.0);
+        assert!(matches!(run.finish(&mut json!({})), Err(Failure::Command(c, why)) if c == "joint.motion_link" && why.contains("Body has no turning or sliding joint")));
     }
 
     #[test]
