@@ -180,8 +180,10 @@ the rim's outer face, the ring's side.
 - **Crawler lugs**: long lugs from each side past the middle, half a step apart and leaning 15°;
   the one from the inner side ends in a 45° point.
 
-Each lug is drawn flat on a plane touching the tread over its middle, extruded in onto the tread,
-and repeated round the tire by a circular pattern.
+Each lug is drawn flat on a plane over its middle, extruded in onto the tread, and repeated round
+the tire by a circular pattern. A flat top would stand past the tire's circle towards its ends
+(0.7 mm on a buggy's chevrons), so the tire is then turned to its outside diameter: the lugs' tops
+are round, and the tire is as large as the reply says.
 
 ### Inserts
 

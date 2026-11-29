@@ -374,6 +374,65 @@ fn a_tire_alone_fits_the_rim_its_form_names() {
     assert_eq!((out["outside_diameter_mm"].clone(), out["width_mm"].clone(), out["lug_height_mm"].clone()), (json!(95.0), json!(40.0), json!(3.0)));
 }
 
+/// A lug is drawn flat, so its top stands past the tire's outside circle towards its ends: the
+/// tire is turned round to the outside diameter its reply gives, after its lugs.
+#[test]
+fn a_lugged_tire_is_turned_round_to_its_outside_diameter() {
+    let at = |plane: &Value, p: omicore::outline::P| -> [f64; 3] {
+        let v = |k: &str, i: usize| num(&plane["plane"][k][i]);
+        let mut q = [0.0; 3];
+        for (i, c) in q.iter_mut().enumerate() {
+            *c = v("origin", i) + p[0] * v("x_dir", i) + p[1] * v("y_dir", i);
+        }
+        q
+    };
+    for params in [json!({"tread": "blocks"}), json!({"tread": "chevrons"}), json!({"tread": "crawler", "class": "crawler"}), json!({"tread": "chevrons", "class": "monster"}), json!({"tread": "blocks", "beadlock": "ring"})] {
+        let mut h = Fake::default();
+        let out = build(&mut h, "tire", params.clone()).unwrap();
+        let tire = out["tire"].as_str().unwrap().to_string();
+        let (outside, width) = (num(&out["outside_diameter_mm"]) / 2.0, num(&out["width_mm"]));
+        // Each lug as drawn: on a plane past the outside circle, so the turning never touches its
+        // top along a line, and reaching past the circle towards its ends.
+        let lugs: Vec<&omicore::fake::Feat> = h.timeline.iter().filter(|f| f.kind == "sketch" && f.name.starts_with(&format!("{tire} lugs")) && f.name.ends_with(" profile")).collect();
+        assert!(!lugs.is_empty(), "{params}");
+        let mut farthest: f64 = 0.0;
+        for lug in &lugs {
+            let o = &lug.args["plane"]["plane"]["origin"];
+            assert!((num(&o[0]).hypot(num(&o[1])) - outside - entries::tire::LUG_LIFT).abs() < 1e-5, "{params}: {}", lug.name);
+            for piece in h.sketch(&lug.name).unwrap() {
+                for p in piece.sample(0.01) {
+                    let q = at(&lug.args["plane"], p);
+                    farthest = farthest.max(q[0].hypot(q[1]));
+                }
+            }
+        }
+        assert!(farthest > outside + entries::tire::LUG_LIFT + 0.1, "{params}: the lugs reach {farthest:.3}, the circle is {outside}");
+        // Then the tire is turned: a revolve cutting away everything past the outside circle, over
+        // the whole width, after the last lug's pattern.
+        let turned = h.timeline.iter().position(|f| f.name == format!("{tire} turned")).unwrap_or_else(|| panic!("{params}: not turned"));
+        let cut = &h.timeline[turned];
+        assert_eq!((cut.kind.as_str(), &cut.args["operation"], &cut.args["targets"], &cut.args["axis"]), ("solid.revolve", &json!("cut"), &json!([tire]), &json!("y")), "{params}");
+        let last_lug = h.timeline.iter().rposition(|f| f.kind == "solid.pattern.circular" && f.name.starts_with(&format!("{tire} lugs"))).unwrap();
+        assert!(turned > last_lug, "{params}");
+        let ring: Vec<omicore::outline::P> = h.sketch(&format!("{tire} turned profile")).unwrap().iter().flat_map(|p| p.sample(0.01)).collect();
+        let (r0, r1) = ring.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p[0]), hi.max(p[0])));
+        let (z0, z1) = ring.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])));
+        assert!((r0 - outside).abs() < 1e-9 && r1 > farthest && z0 < 0.0 && z1 > width, "{params}: the turning cuts r {r0}..{r1}, z {z0}..{z1}");
+        // The lugs still stand their height out of the band, and reach into it.
+        let lug_height = num(&out["lug_height_mm"]);
+        for lug in lugs {
+            let extrude = h.timeline.iter().find(|f| f.kind == "solid.extrude" && format!("{} profile", f.name) == lug.name).unwrap();
+            assert!(num(&extrude.args["distance"]) > entries::tire::LUG_LIFT + lug_height, "{params}");
+        }
+    }
+    // A slick and ribs stand nothing past their circle: nothing to turn.
+    for tread in ["slick", "ribs"] {
+        let mut h = Fake::default();
+        build(&mut h, "tire", json!({"tread": tread})).unwrap();
+        assert!(!h.timeline.iter().any(|f| f.name.ends_with(" turned")), "{tread}");
+    }
+}
+
 #[test]
 fn hubs_of_every_style() {
     // Pinned, with its printed pin lying in the slot, held on the hub.

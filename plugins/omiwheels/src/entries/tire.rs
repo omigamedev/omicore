@@ -1,7 +1,8 @@
 //! The tire: one revolved section that fits its rim's bead seats exactly, hollow for an insert or
 //! solid, and its tread's lugs, each drawn flat beside the tread, extruded onto it and repeated
-//! round it. It prints in TPU on its outer side, its axis vertical: every face that looks down, the
-//! hollow's roof and the lugs' undersides among them, leans 45°.
+//! round it, then the tire turned round to its outside diameter. It prints in TPU on its outer
+//! side, its axis vertical: every face that looks down, the hollow's roof and the lugs' undersides
+//! among them, leans 45°.
 
 use super::{closed, entry, insert_field, place_fields, readme, rim_fields, round, section_of, short, tidy, tread_field, warn, Ctx};
 use crate::section::{centre, lugs, reach, sag, Class, Section, TireSection, TireShape, Tread};
@@ -19,6 +20,10 @@ pub const BEAD_GRIP: f64 = 0.3;
 
 /// How far a beadlock ring squeezes the tire's outer bead.
 pub const SQUEEZE: f64 = 0.3;
+
+/// How far past the tire's outside circle each lug's flat sketch lies: the turning that trims the
+/// lugs' tops to the circle then cuts every top through, never touching one along a line.
+pub const LUG_LIFT: f64 = 0.1;
 
 pub fn tire() -> Entry {
     // Every condition here holds for the default tread (blocks) and insert (printed), so each is
@@ -174,17 +179,25 @@ pub(crate) fn build_parts(run: &mut Run, tp: &TirePlan, tire_stem: &str, insert_
     let (tire, name) = run.part(tire_stem)?;
     let s = run.sketch(&Sketch::of(format!("{name} section"), Plane::Axial, &[closed(&tidy(&tp.section.outline))]))?;
     let body = run.feature("solid.revolve", json!({"sketch": s, "axis": "y", "operation": "new", "name": name, "body_name": name}))?;
-    // Each lug: drawn flat on a plane touching the tread over its middle, extruded in onto the
-    // band, and repeated round the tire.
+    // Each lug: drawn flat on a plane over its middle, just past the tire's outside circle,
+    // extruded in onto the band, and repeated round the tire.
     for (k, lug) in tp.lugs.iter().enumerate() {
         let (mid, band) = (centre(lug), shape.band);
         let flat: Vec<P> = lug.iter().map(|&[u, z]| [band * ((u - mid) / band).sin(), z]).collect();
         let feature = if tp.lugs.len() > 1 { format!("{name} lugs {}", k + 1) } else { format!("{name} lugs") };
-        let s = run.sketch(&Sketch::of(format!("{feature} profile"), Plane::Facing(-PI / 2.0 + mid / band, shape.outside), &[closed(&tidy(&flat))]))?;
-        let depth = tp.lug_height + sag(band, reach(lug)) + 0.25;
+        let s = run.sketch(&Sketch::of(format!("{feature} profile"), Plane::Facing(-PI / 2.0 + mid / band, shape.outside + LUG_LIFT), &[closed(&tidy(&flat))]))?;
+        let depth = LUG_LIFT + tp.lug_height + sag(band, reach(lug)) + 0.25;
         run.feature("solid.extrude", json!({"sketch": s, "distance": round(depth), "direction": "negative", "operation": "join", "targets": [body], "name": feature}))?;
         let axis = run.axis();
         run.feature("solid.pattern.circular", json!({"features": [feature], "axis": axis, "count": tp.count, "name": format!("{feature} round")}))?;
+    }
+    // A flat top stands past the outside circle towards its ends, √(r² + x²) from the axis: the
+    // tire is turned to its outside diameter, so it is round and as large as the reply says.
+    if !tp.lugs.is_empty() {
+        let far = tp.lugs.iter().map(|l| (shape.outside + LUG_LIFT).hypot(reach(l))).fold(0.0, f64::max) + 0.5;
+        let ring = [[shape.outside, -0.5], [far, -0.5], [far, shape.width + 0.5], [shape.outside, shape.width + 0.5]];
+        let s = run.sketch(&Sketch::of(format!("{name} turned profile"), Plane::Axial, &[closed(&tidy(&ring))]))?;
+        run.feature("solid.revolve", json!({"sketch": s, "axis": "y", "operation": "cut", "targets": [body], "name": format!("{name} turned")}))?;
     }
     // On its outer side, the sidewall's middle: the ring from the bead out to the shoulder's
     // chamfer.
