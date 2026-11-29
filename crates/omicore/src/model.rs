@@ -365,6 +365,15 @@ impl<'h> Run<'h> {
         Ok(made.or(wanted).unwrap_or_default())
     }
 
+    /// Runs a command that changes the body of the part being built without making one (a spline
+    /// cut into it, a thread) and returns its whole reply, which [`Run::feature`] keeps to itself:
+    /// the diameters a spline came to, say.
+    pub fn modify(&mut self, command: &str, args: Value) -> Result<Value, Failure> {
+        let reply = self.host.run(command, args)?;
+        self.check_cancel()?;
+        Ok(reply)
+    }
+
     /// The body of the part being built.
     pub fn body(&self) -> String {
         self.open.map(|i| self.parts[i].body.clone()).unwrap_or_default()
