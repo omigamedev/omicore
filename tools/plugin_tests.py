@@ -16,9 +16,14 @@ hands them to PluginTests.write:
     tests.write(designs, cases, only=sys.argv[1:])
 
 A case (see Case) runs its entry once, in a new design or the one it names, and what the entry made
-is measured as plugin test measures it: the number of bodies and their total volume, and for a case
-that asks, each body's name, volume and bounding box. That becomes what plugin test expects, to
-0.1 %. A case that expects an error runs too, and must fail: a refusal of the input (invalid_input)
+is measured as plugin test measures it: the number of bodies, their total volume, and each body's
+name, volume and bounding box (unless the case leaves the bodies out). That becomes what plugin
+test expects, to 0.1 % (TOLERANCE) or the case's own tolerance: a feature smaller than that of the
+body it is on (a counterbore's layer in a plate) needs a smaller one, or a value of the reply. Two
+cases of one entry whose expectations each hold for what the other makes are noted as the cases are
+written: a change that made one build the other's part would pass both.
+
+A case that expects an error runs too, and must fail: a refusal of the input (invalid_input)
 expects the plugin's reason as well, the text after its name in SolidCraft's message. The field the
 plugin names cannot be expected: SolidCraft leaves it out of the message, and a case can check
 only the error's kind and its message.
@@ -46,6 +51,7 @@ crate has: a package an older build left is refused.
 Needs Python 3.8, and solidcraft-cli on the PATH or named by SOLIDCRAFT_CLI."""
 import atexit
 import collections
+import itertools
 import json
 import os
 import re
@@ -60,12 +66,16 @@ import built
 ROOT = Path(__file__).resolve().parent.parent  # the workspace
 CLI = os.environ.get("SOLIDCRAFT_CLI") or shutil.which("solidcraft-cli") or r"C:\Program Files\SolidCraft\solidcraft-cli.exe"
 
+# How far a number a case expects may be off, unless the case gives its own: relative, or absolute
+# below 1, as plugin test reads it.
+TOLERANCE = 0.001
+
 # A case: its file name (without .json), the entry, what it shows, the entry's inputs, the design it
 # starts from (a file in the tests folder; none: a new design), values the reply holds (checked
 # here, and expected by plugin test), the kind of error it expects instead (run here too, it must
-# fail), and whether each body's name, volume and bounding box are expected, not only how many
-# bodies there are and their total volume.
-Case = collections.namedtuple("Case", "name entry description params design reply error boxes", defaults=(None, None, None, False))
+# fail), whether each body's name, volume and bounding box are expected (False: only how many bodies
+# there are and their total volume), and its tolerance (None: TOLERANCE).
+Case = collections.namedtuple("Case", "name entry description params design reply error boxes tolerance", defaults=(None, None, None, True, None))
 
 
 class Failed(Exception):
@@ -143,13 +153,46 @@ def design_text(path):
     return re.sub(r'"format": ?"solidcraft(-container)?/\d+"', '"format": ""', done.stdout)
 
 
-def model(measured, boxes=False):
+def model(measured, boxes=True):
     """What a case expects of the design its entry made, in the shape inspect.measure gives it: the
     number of bodies and their total volume, and with `boxes` each body's name, volume and box."""
     expect = {"body_count": measured["body_count"], "total": {"volume_mm3": measured["volume_mm3"]}}
     if boxes:
         expect["bodies"] = measured["bodies"]
     return expect
+
+
+def holds(actual, expected, tolerance):
+    """Whether `actual` holds `expected` as plugin test compares them: every key of an expected
+    object, an array of the same length item by item, and numbers within `tolerance`."""
+    if isinstance(expected, dict):
+        return isinstance(actual, dict) and all(k in actual and holds(actual[k], v, tolerance) for k, v in expected.items())
+    if isinstance(expected, list):
+        return isinstance(actual, list) and len(actual) == len(expected) and all(holds(a, e, tolerance) for a, e in zip(actual, expected))
+
+    def number(x):
+        return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+    if number(expected) and number(actual):
+        return abs(actual - expected) <= tolerance * max(abs(expected), 1.0)
+    return actual == expected
+
+
+def alike(written):
+    """The cases of one entry, among `written` ({name: (case, measured)}), whose expectations hold
+    for what another of them made: (name, other, how far apart their total volumes are)."""
+    found = []
+    for (a, (case, _)), (b, (other, made)) in itertools.permutations(written.items(), 2):
+        expect = case["expect"]
+        if other["entry"] != case["entry"] or "model" not in expect or made is None:
+            continue
+        tolerance = expect.get("tolerance", TOLERANCE)
+        reply = {"result": made["reply"]}
+        shape = {"body_count": made["body_count"], "total": {"volume_mm3": made["volume_mm3"]}, "bodies": made["bodies"]}
+        if holds(reply, expect.get("reply", {}), tolerance) and holds(shape, expect["model"], tolerance):
+            volume = expect["model"]["total"]["volume_mm3"]
+            found.append((a, b, abs(volume - made["volume_mm3"]) / max(abs(volume), 1.0)))
+    return found
 
 
 class PluginTests:
@@ -273,8 +316,8 @@ class PluginTests:
 
     def case(self, c, made, faces=None):
         """Case `c` as plugin test reads it, from what its entry makes now, in the design `made`
-        holds for it ({file: (path, changed)}) or else the tests folder's. Raises Failed when it
-        cannot be written."""
+        holds for it ({file: (path, changed)}) or else the tests folder's, and what the entry made
+        as measure() gives it (None for an error case). Raises Failed when it cannot be written."""
         case = {"entry": c.entry, "description": c.description, "params": c.params}
         design = None
         if c.design:
@@ -285,7 +328,7 @@ class PluginTests:
         if c.error:
             case["expect"] = self.refusal(c, design)
             print(c.name, case["expect"])
-            return case
+            return case, None
         measured = self.measure(c.entry, c.params, design)
         if measured["failing"]:
             raise Failed(f"features fail: {measured['failing']}")
@@ -304,10 +347,12 @@ class PluginTests:
         if reply:
             expect["reply"] = {"result": reply}
         expect["model"] = model(measured, c.boxes)
-        expect["tolerance"] = 0.001
+        expect["tolerance"] = TOLERANCE if c.tolerance is None else c.tolerance
         case["expect"] = expect
-        print(c.name, expect["model"])
-        return case
+        count = measured["body_count"]
+        print(c.name, f"{count} bod{'y' if count == 1 else 'ies'}, {measured['volume_mm3']} mm3{', each body' if c.boxes else ''},"
+              f" to {expect['tolerance']:g}")
+        return case, measured
 
     def write(self, designs, cases, only=(), faces=None):
         """Writes the designs ({file: steps}) and the cases (Case, or tuples in its order) into the
@@ -354,12 +399,15 @@ class PluginTests:
             if failed:
                 sys.exit(f"plugin_tests.py: {len(failed)} of {len(chosen)} cases cannot be written, so {self.tests} is as it was: "
                          f"{', '.join(failed)}")
+            for a, b, apart in alike(written):
+                print(f"note: what {b} makes passes {a} too ({apart:.4%} apart in volume): give {a} a value of the reply, "
+                      f"or a tolerance under that, unless they are meant to make the same")
             self.tests.mkdir(parents=True, exist_ok=True)
             for name, (saved, changed) in made.items():
                 if changed:
                     replace(self.tests / name, source=saved)
                 print("design", name, *([] if changed else ["(unchanged)"]))
-            for name, case in written.items():
+            for name, (case, _) in written.items():
                 self.write_case(name, case)
             if not only:
                 listed = {f"{n}.json" for n in names} | set(designs)

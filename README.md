@@ -103,7 +103,8 @@ the package, within SolidCraft's limits.
 
 A plugin's `plugin-tests/` holds cases for `solidcraft-cli plugin test`, which installs the package in a
 scratch folder and runs each entry in SolidCraft's own modelling kernel. Each case gives the
-bodies and the volume to expect, to 0.1 %, and any values of the reply it names, and a case of an
+bodies and the volume to expect (each body's name, volume and box too, as cases are written now),
+to 0.1 % or its own tolerance, and any values of the reply it names, and a case of an
 input the entry refuses gives the reason it refuses it: what the entry made or said in SolidCraft
 when the case was written, so a change to a profile shows. An OmiGears or
 OmiDrive entry's defaults case names the parts SolidCraft laid on a print face, and every OmiWheels
