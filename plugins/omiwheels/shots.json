@@ -3,19 +3,36 @@
     {
       "name": "omiwheels-landscape",
       "parts": [
-        {"entry": "rim", "params": {"plane": "XZ", "tire": true, "tread": "blocks"}},
-        {"entry": "rim", "params": {"plane": "XZ", "class": "crawler", "beadlock": "ring", "offset": 5, "tire": true, "tread": "crawler"}, "move": {"translate": [-128, 40, 11.5]}},
-        {"entry": "rim", "params": {"plane": "XZ", "class": "truck", "tire": true, "tread": "chevrons"}, "move": {"translate": [130, 45, 13.5]}},
-        {"entry": "rim", "params": {"plane": "XZ", "class": "touring", "face": "holes", "spokes": 5, "tire": true, "tread": "ribs"}, "move": {"translate": [-55, -95, -10.5]}},
-        {"entry": "rim", "params": {"plane": "XY", "class": "buggy", "face": "spokes", "spokes": 5}, "move": [{"axis": [1, 0, 0], "angle": "180 deg"}, {"translate": [60, -110, -12]}]},
-        {"entry": "hub", "params": {"style": "pinned"}, "move": {"translate": [-150, -95, -42]}},
-        {"entry": "hub", "params": {"style": "adaptor", "bore_shape": "d"}, "move": {"translate": [150, -100, -42]}}
+        {"entry": "track", "params": {"plane": "XZ"}, "move": {"translate": [-100, -48, -17.95]}},
+        {"entry": "rim", "params": {"plane": "XZ", "tire": true, "tread": "blocks"}, "move": {"translate": [0, 38, 0]}},
+        {"entry": "rim", "params": {"plane": "XZ", "class": "crawler", "beadlock": "ring", "offset": 5, "tire": true, "tread": "crawler"}, "move": {"translate": [-106, 52, 11.5]}},
+        {"entry": "rim", "params": {"plane": "XZ", "class": "truck", "tire": true, "tread": "chevrons"}, "move": {"translate": [108, 55, 13.5]}},
+        {"entry": "hub", "params": {"style": "pinned"}, "move": {"translate": [-40, -92, -42]}},
+        {"entry": "hub", "params": {"style": "adaptor", "bore_shape": "d"}, "move": {"translate": [40, -96, -42]}}
       ],
       "colours": {
         "Rim *": "silver", "Beadlock ring *": "red", "Tire *": "graphite", "Tire insert *": "yellow",
-        "Hex hub *": "orange", "Hub pin *": "steel", "Wheel adaptor *": "blue"
+        "Hex hub *": "orange", "Hub pin *": "steel", "Wheel adaptor *": "blue",
+        "Track link *": "graphite", "Track sprocket *": "orange", "Track idler *": "silver", "Road wheel *": "silver", "Track tensioner *": "blue"
       },
-      "camera": {"yaw": -25, "pitch": 24, "fov": 22, "fill": 0.93}
+      "camera": {"yaw": -18, "pitch": 27, "fov": 20, "fill": 0.98}
+    },
+    {
+      "name": "track-set",
+      "parts": [{"entry": "track", "params": {"plane": "XZ", "pin": "printed", "bearing": "ball"}}],
+      "colours": {"Track link *": "graphite", "Track sprocket *": "orange", "Track idler *": "silver", "Road wheel *": "silver", "Track tensioner *": "blue", "Track pin *": "steel"},
+      "camera": {"yaw": -28, "pitch": 22, "fov": 18, "fill": 0.95}
+    },
+    {
+      "name": "track-links",
+      "parts": [
+        {"entry": "track", "params": {"parts": "link", "pin": "printed"}},
+        {"entry": "track", "params": {"parts": "link", "link": "snap"}, "move": {"translate": [34, 0, 0]}},
+        {"entry": "track", "params": {"parts": "link", "grousers": "flat", "horns": false}, "move": [{"axis": [1, 0, 0], "angle": "180 deg"}, {"translate": [0, -52, 6.6]}]},
+        {"entry": "track", "params": {"parts": "link", "grousers": "bar", "horns": false, "pin": "steel"}, "move": [{"axis": [1, 0, 0], "angle": "180 deg"}, {"translate": [34, -52, 6.6]}]}
+      ],
+      "colours": {"Track link *": "blue", "Track pin *": "orange"},
+      "camera": {"yaw": -30, "pitch": 38, "fov": 20, "fill": 0.92}
     },
     {
       "name": "buggy-wheel",
@@ -63,12 +80,6 @@
       ],
       "colours": {"Rim *": "orange", "Tire *": "graphite", "Tire insert *": "yellow", "Hex hub *": "blue", "Hub pin *": "steel"},
       "camera": {"yaw": -60, "pitch": 24, "fov": 20}
-    },
-    {
-      "name": "rim",
-      "parts": [{"entry": "rim", "params": {"plane": "XZ", "face": "spokes", "spokes": 6}}],
-      "colours": {"Rim *": "blue"},
-      "camera": {"yaw": -28, "pitch": 24, "fov": 20}
     },
     {
       "name": "faces",

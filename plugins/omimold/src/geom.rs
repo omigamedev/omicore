@@ -142,6 +142,13 @@ pub fn undercuts(m: &Mesh, w: V3, h: f64) -> Parting {
 /// (a plane through them makes faces the kernel must split). For a sphere, its equator; for a
 /// prism, half way up. `None` for a body thinner than twice `inset`.
 pub fn best_parting(m: &Mesh, w: V3, inset: f64) -> Option<Parting> {
+    best_parting_by(m, w, inset, (1.0, 1.0))
+}
+
+/// [`best_parting`] with each half's undercut weighed: a mm² of the upper half's counts `weigh.0`,
+/// one of the lower half's `weigh.1`. A lower half that cannot give (a printed parting block) weighs
+/// so much more that the parting goes where it has none, if anywhere.
+pub fn best_parting_by(m: &Mesh, w: V3, inset: f64, weigh: (f64, f64)) -> Option<Parting> {
     let (lo, hi) = m.span(w)?;
     let (a, b) = (lo + inset, hi - inset);
     if a >= b {
@@ -156,7 +163,7 @@ pub fn best_parting(m: &Mesh, w: V3, inset: f64) -> Option<Parting> {
     let total: f64 = tris.iter().map(|t| t.2).sum();
     let tol = (1e-4 * total).max(1e-6);
     // Below every centroid, every triangle is above the plane: the downward ones drag.
-    let mut here: f64 = tris.iter().filter(|t| t.1 < -s).map(|t| t.2).sum();
+    let mut here: f64 = tris.iter().filter(|t| t.1 < -s).map(|t| t.2 * weigh.0).sum();
     // The runs of heights between successive centroids, each with its undercut.
     let mut runs: Vec<(f64, f64, f64)> = Vec::new();
     let mut from = f64::NEG_INFINITY;
@@ -175,10 +182,10 @@ pub fn best_parting(m: &Mesh, w: V3, inset: f64) -> Option<Parting> {
         while i < tris.len() && tris[i].0 == level {
             let (_, n, area) = tris[i];
             if n > s {
-                here += area;
+                here += area * weigh.1;
             }
             if n < -s {
-                here -= area;
+                here -= area * weigh.0;
             }
             i += 1;
         }
@@ -244,6 +251,38 @@ pub fn air_traps(m: &Mesh, w: V3, above: f64, apart: f64, most: usize) -> Vec<om
         }
     }
     kept
+}
+
+/// How near the parting a high point lets its air out through the seam, mm.
+pub const SEAM: f64 = 0.3;
+
+/// Whether the high place at `at` (a corner of the mesh, or the centroid of one of its triangles,
+/// as [`Mesh::highs`] puts it) faces along `w`: the top of the material, where air rising through
+/// the resin gathers, rather than a ceiling of material over a hollow, which the resin fills from
+/// above and where no air stays.
+pub fn faces_along(m: &Mesh, at: V3, w: V3) -> bool {
+    let here = |p: V3| norm(sub(p, at)) < 1e-9;
+    let around = (0..m.triangles.len()).filter(|&t| here(m.centroid(t)) || m.corners(t).iter().any(|&p| here(p))).fold([0.0; 3], |acc, t| add(acc, m.area_normal(t)));
+    dot(around, w) >= 0.0
+}
+
+/// The high places of the cavity along `w` that air stays in, against a mould parted at `h`: those
+/// at the parting, which vent through the seam, and those under it, pockets the bottom piece closes
+/// over. Each faces along `w` ([`faces_along`]); the highest first.
+pub fn traps_under(m: &Mesh, w: V3, h: f64) -> (Vec<omicore::mesh::High>, Vec<omicore::mesh::High>) {
+    let lo = m.span(w).map_or(f64::NEG_INFINITY, |s| s.0);
+    let (mut seam, mut closed) = (Vec::new(), Vec::new());
+    for high in m.highs(w, 0.01) {
+        if high.height > h + SEAM || high.height <= lo + SEAM || !faces_along(m, high.at, w) {
+            continue;
+        }
+        if high.height > h - SEAM {
+            seam.push(high);
+        } else {
+            closed.push(high);
+        }
+    }
+    (seam, closed)
 }
 
 /// The lowest place of the body along `w` nearest the point `near` (across the pull): where a
@@ -338,8 +377,22 @@ pub fn ring(m: &Mesh, f: &Frame, c: [f64; 2]) -> Option<Ring> {
 /// so one half-plane stands for every angle but where its tread's lugs stand out, which only
 /// adds to the outer wall.
 pub fn outer_wall(m: &Mesh, f: &Frame, c: [f64; 2], zs: &[f64]) -> Vec<Option<f64>> {
-    // The body cut by the plane v = c[1] (through the axis, along u), on the side u > c[0]: each
-    // triangle that crosses it leaves a segment, in (radius, height).
+    let segments = half_section(m, f, c);
+    zs.iter()
+        .map(|&z| {
+            let radii = crossings(&segments, z);
+            match radii.len() {
+                0 => None,
+                1 => Some(0.0),
+                n => Some(radii[n - 2]),
+            }
+        })
+        .collect()
+}
+
+/// The body cut by the plane v = c[1] (through the axis, along u), on the side u > c[0]: each
+/// triangle that crosses it leaves a segment, in (radius, height).
+fn half_section(m: &Mesh, f: &Frame, c: [f64; 2]) -> Vec<([f64; 2], [f64; 2])> {
     let mut segments: Vec<([f64; 2], [f64; 2])> = Vec::new();
     for t in 0..m.triangles.len() {
         let pts = m.corners(t).map(|p| f.local(p));
@@ -357,22 +410,137 @@ pub fn outer_wall(m: &Mesh, f: &Frame, c: [f64; 2], zs: &[f64]) -> Vec<Option<f6
             segments.push((cut[0], cut[1]));
         }
     }
-    zs.iter()
-        .map(|&z| {
-            let mut radii: Vec<f64> = segments
-                .iter()
-                .filter(|(a, b)| (a[1] <= z) != (b[1] <= z))
-                .map(|(a, b)| a[0] + (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]))
-                .filter(|r| *r > 0.0)
-                .collect();
-            radii.sort_by(f64::total_cmp);
-            match radii.len() {
-                0 => None,
-                1 => Some(0.0),
-                n => Some(radii[n - 2]),
+    segments
+}
+
+/// The radii, out from the axis, at which the line at height `z` crosses `segments` (in
+/// (radius, height)), least first.
+fn crossings(segments: &[([f64; 2], [f64; 2])], z: f64) -> Vec<f64> {
+    let mut radii: Vec<f64> = segments
+        .iter()
+        .filter(|(a, b)| (a[1] <= z) != (b[1] <= z))
+        .map(|(a, b)| a[0] + (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]))
+        .filter(|r| *r > 0.0)
+        .collect();
+    radii.sort_by(f64::total_cmp);
+    radii
+}
+
+/// What the fill adds to the casting of the tire `m`, mm³: its section `fill` ([`fill_section`]'s,
+/// in (radius, height) about the axis through `c` along the frame's w) revolved, less the tire's own
+/// material in it (the overlap into its outer wall, and any bead it reaches over) and less what lies
+/// inside radius `from` (a rim's, when the tire is cast onto one). Summed over slices `dz` thick,
+/// each at its middle, the tire's material taken in the half-plane its outer wall is.
+pub fn fill_volume(m: &Mesh, f: &Frame, c: [f64; 2], fill: &[[f64; 2]], from: f64, dz: f64) -> f64 {
+    if fill.len() < 3 || dz <= 0.0 {
+        return 0.0;
+    }
+    let edges: Vec<([f64; 2], [f64; 2])> = (0..fill.len()).map(|i| (fill[i], fill[(i + 1) % fill.len()])).collect();
+    let (z0, z1) = fill.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p[1]), b.max(p[1])));
+    let tire = half_section(m, f, c);
+    // The stretches along the line at height z: pairs of crossings, from the axis when it starts in
+    // material.
+    let stretches = |radii: Vec<f64>| -> Vec<(f64, f64)> {
+        let mut r = radii;
+        if r.len() % 2 == 1 {
+            r.insert(0, 0.0);
+        }
+        r.chunks(2).map(|p| (p[0], p[1])).collect()
+    };
+    let ring = |a: f64, b: f64| if b > a { std::f64::consts::PI * (b * b - a * a) } else { 0.0 };
+    let n = ((z1 - z0) / dz).ceil().max(1.0) as usize;
+    let dz = (z1 - z0) / n as f64;
+    let mut volume = 0.0;
+    for k in 0..n {
+        let z = z0 + dz * (k as f64 + 0.5);
+        let solid = stretches(crossings(&tire, z));
+        for (a, b) in stretches(crossings(&edges, z)) {
+            let a = a.max(from);
+            let mut added = ring(a, b);
+            for &(s, t) in &solid {
+                added -= ring(a.max(s), b.min(t));
             }
-        })
-        .collect()
+            volume += added.max(0.0) * dz;
+        }
+    }
+    volume
+}
+
+/// Whether the point `p` lies inside the closed polygon `poly` (the last point joins the first).
+fn inside(poly: &[[f64; 2]], p: [f64; 2]) -> bool {
+    let mut odd = false;
+    for i in 0..poly.len() {
+        let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+        if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) {
+            odd = !odd;
+        }
+    }
+    odd
+}
+
+/// A sector's face counts as square to its pull, outwards from the axis at the sector's middle,
+/// within this, degrees: a round face meshed in steps of a few degrees faces up to half a step past
+/// square at a half-round sector's ends.
+pub const SECTOR_SQUARE: f64 = 3.0;
+
+/// The undercut each piece of a ring mould leaves on its casting, mm²: the faces of the casting
+/// that face against the way the piece that forms them pulls off.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RingUndercut {
+    /// The base, under the split, pulls down; the lid, over it, up; each sector out from the axis
+    /// at its middle.
+    pub base: f64,
+    pub lid: f64,
+    pub sectors: f64,
+}
+
+impl RingUndercut {
+    pub fn total(&self) -> f64 {
+        self.base + self.lid + self.sectors
+    }
+}
+
+/// [`RingUndercut`] for the tire `m`, round the axis along the frame's w through its origin, cast
+/// solid out to its outer wall (`fill`, [`fill_section`]'s) from radius `from` (the core's or the
+/// rim's, which forms what lies inside it): a mould that splits at `split` (the base's top and the
+/// lid's bottom, one height at the equator) with `sectors` sectors between them, the first starting
+/// `start` radians from u. A face whose outside lies in the core, the rim or the fill is the
+/// casting's inside, which no piece forms.
+pub fn ring_undercuts(m: &Mesh, f: &Frame, fill: &[[f64; 2]], from: f64, split: (f64, f64), sectors: u32, start: f64) -> RingUndercut {
+    let square = SQUARE.to_radians().sin();
+    let sector_square = SECTOR_SQUARE.to_radians().sin();
+    let width = 2.0 * std::f64::consts::PI / f64::from(sectors.max(1));
+    let mut out = RingUndercut::default();
+    for t in 0..m.triangles.len() {
+        let Some(n) = m.normal(t) else { continue };
+        let c = f.local(m.centroid(t));
+        let n = [dot(n, f.u), dot(n, f.v), dot(n, f.w)];
+        let (r, z) = (c[0].hypot(c[1]), c[2]);
+        // Just outside the face, in (radius, height): where the fill meets the tire (a hollow's
+        // ceiling at the fill's top) the centroid lies on the fill's edge, its outside in the fill.
+        let radial = if r > 1e-9 { (n[0] * c[0] + n[1] * c[1]) / r } else { 0.0 };
+        let outside = [r + 0.05 * radial, z + 0.05 * n[2]];
+        if outside[0] <= from + 0.1 || (fill.len() >= 3 && inside(fill, outside)) {
+            continue;
+        }
+        let area = m.triangle_area(t);
+        if (sectors == 0 && z <= split.0) || (sectors > 0 && z < split.0) {
+            if n[2] > square {
+                out.base += area;
+            }
+        } else if sectors == 0 || z > split.1 {
+            if n[2] < -square {
+                out.lid += area;
+            }
+        } else {
+            let j = ((c[1].atan2(c[0]) - start).rem_euclid(2.0 * std::f64::consts::PI) / width).floor();
+            let mid = start + width * (j + 0.5);
+            if n[0] * mid.cos() + n[1] * mid.sin() < -sector_square {
+                out.sectors += area;
+            }
+        }
+    }
+    out
 }
 
 /// A solid of revolution about Z through the origin, as a mesh: its section (radius, height),
@@ -609,6 +777,38 @@ mod tests {
         assert!((low[0] - 40.0).abs() < 1e-9 && low[1].abs() < 1e-9, "the nearest corner: {low:?}");
     }
 
+    /// The surfaces of `parts` as one mesh; a part `true` is a hollow, its triangles turned inside
+    /// out.
+    fn joined(parts: &[(Mesh, bool)]) -> Mesh {
+        let mut m = Mesh::default();
+        for (p, hollow) in parts {
+            let shift = m.positions.len();
+            m.positions.extend(&p.positions);
+            m.triangles.extend(p.triangles.iter().map(|t| if *hollow { [t[0], t[2], t[1]] } else { *t }).map(|t| t.map(|i| i + shift)));
+        }
+        m
+    }
+
+    #[test]
+    fn a_high_point_under_the_parting_is_a_closed_pocket_and_a_ceiling_traps_nothing() {
+        let up = [0.0, 0.0, 1.0];
+        // Two posts, 20 and 12 tall, parted at 14.25: the shorter one's top lies under the parting,
+        // a pocket the bottom piece closes over, not at the seam.
+        let posts = joined(&[(cube([0.0; 3], [10.0, 10.0, 20.0]), false), (cube([20.0, 0.0, 0.0], [30.0, 10.0, 12.0]), false)]);
+        let (seam, closed) = traps_under(&posts, up, 14.25);
+        assert!(seam.is_empty(), "{seam:?}");
+        assert_eq!(closed.iter().map(|t| t.height).collect::<Vec<_>>(), [12.0]);
+        // Parted just over it, it lies at the seam.
+        let (seam, closed) = traps_under(&posts, up, 12.1);
+        assert_eq!((seam.len(), closed.len()), (1, 0));
+        // A block with a hollow inside from 2 to 8, parted over it: the hollow's ceiling is a high
+        // place of the mesh, but it is material over the hollow, facing down, and keeps no air.
+        let hollow = joined(&[(cube([0.0; 3], [40.0, 30.0, 20.0]), false), (cube([10.0, 10.0, 2.0], [30.0, 20.0, 8.0]), true)]);
+        assert!(hollow.highs(up, 0.01).iter().any(|t| t.height == 8.0));
+        let (seam, closed) = traps_under(&hollow, up, 13.75);
+        assert!(seam.is_empty() && closed.is_empty(), "{seam:?} {closed:?}");
+    }
+
     #[test]
     fn a_round_body_has_its_axis_along_its_odd_side() {
         let (axis, c) = round_axis([-42.5, -42.5, 0.0], [42.5, 42.5, 35.0]).unwrap();
@@ -656,5 +856,24 @@ mod tests {
         let solid = revolved(&[[28.0, 0.0], [42.0, 0.0], [42.0, 30.0], [28.0, 30.0]], 48);
         let walls = outer_wall(&solid, &f, [0.0, 0.0], &zs);
         assert!(fill_section(28.0, 0.0, step, &walls, 0.3).is_empty());
+    }
+
+    #[test]
+    fn a_fill_adds_the_hollow_and_not_the_tire_it_overlaps() {
+        // The C section's hollow is 28 to 40 across and 2 to 28 up: pi (40² - 28²) 26 = 66 652 mm³.
+        // The fill reaches 0.3 into the tread and a step into each bead, which are the tire's own.
+        let section = [[28.0, 0.0], [42.0, 0.0], [42.0, 30.0], [28.0, 30.0], [28.0, 28.0], [40.0, 28.0], [40.0, 2.0], [28.0, 2.0]];
+        let m = revolved(&section, 48);
+        let f = Frame::Z;
+        let step = 0.25;
+        let zs: Vec<f64> = (0..=120).map(|k| k as f64 * step).collect();
+        let fill = fill_section(28.0, 0.0, step, &outer_wall(&m, &f, [0.0, 0.0], &zs), 0.3);
+        let hollow = PI * (40.0f64.powi(2) - 28.0f64.powi(2)) * 26.0;
+        let added = fill_volume(&m, &f, [0.0, 0.0], &fill, 28.0, step / 4.0);
+        assert!((added - hollow).abs() < 1e-6 * hollow, "{added} against {hollow}");
+        // From a rim standing to 34 across, only the hollow outside it.
+        let added = fill_volume(&m, &f, [0.0, 0.0], &fill, 34.0, step / 4.0);
+        assert!((added - PI * (40.0f64.powi(2) - 34.0f64.powi(2)) * 26.0).abs() < 1e-3, "{added}");
+        assert_eq!(fill_volume(&m, &f, [0.0, 0.0], &[], 28.0, step / 4.0), 0.0);
     }
 }

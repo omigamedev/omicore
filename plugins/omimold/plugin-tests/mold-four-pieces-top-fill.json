@@ -1,0 +1,116 @@
+{
+  "entry": "mold",
+  "description": "Four pieces round the driver, pulled along X and filled from the top: the sprue drops onto its shoulders beside the split, and it, its cup and the vent on the head are cut in both top pieces",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Driver"
+      }
+    ],
+    "pieces": "4",
+    "fill": "top"
+  },
+  "design": "driver.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Driver mold top left",
+          "Driver mold top right",
+          "Driver mold bottom left",
+          "Driver mold bottom right"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 5,
+      "total": {
+        "volume_mm3": 149244.1
+      },
+      "bodies": [
+        {
+          "name": "Driver",
+          "volume_mm3": 8248.815,
+          "bbox": {
+            "min": [
+              -14.0,
+              -14.0,
+              0.0
+            ],
+            "max": [
+              14.0,
+              14.0,
+              30.0
+            ]
+          }
+        },
+        {
+          "name": "Driver mold top left",
+          "volume_mm3": 35123.03,
+          "bbox": {
+            "min": [
+              0.085,
+              -30.4919,
+              -16.5
+            ],
+            "max": [
+              19.9919,
+              2.1,
+              46.5
+            ]
+          }
+        },
+        {
+          "name": "Driver mold top right",
+          "volume_mm3": 34354.61,
+          "bbox": {
+            "min": [
+              0.085,
+              0.0,
+              -16.5
+            ],
+            "max": [
+              19.9919,
+              30.4919,
+              46.5
+            ]
+          }
+        },
+        {
+          "name": "Driver mold bottom left",
+          "volume_mm3": 36067.04,
+          "bbox": {
+            "min": [
+              -19.9919,
+              -30.4919,
+              -16.5
+            ],
+            "max": [
+              2.185,
+              2.1,
+              46.5
+            ]
+          }
+        },
+        {
+          "name": "Driver mold bottom right",
+          "volume_mm3": 35450.65,
+          "bbox": {
+            "min": [
+              -19.9919,
+              0.0,
+              -16.5
+            ],
+            "max": [
+              2.185,
+              30.4919,
+              46.5
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

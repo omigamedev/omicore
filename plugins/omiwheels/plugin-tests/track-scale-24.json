@@ -1,0 +1,716 @@
+{
+  "entry": "track",
+  "description": "From the scale in a 1/24 design: a 7 mm pitch track on the 7 mm hex",
+  "params": {},
+  "design": "scale-24.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Track link 7 x 17",
+          "Track sprocket 12T 7",
+          "Track idler 21.92",
+          "Road wheel 13",
+          "Track tensioner 7"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 43,
+      "total": {
+        "volume_mm3": 25265.02
+      },
+      "bodies": [
+        {
+          "name": "Track link 7 x 17",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              -2.1,
+              -8.5,
+              -15.623
+            ],
+            "max": [
+              9.1,
+              8.5,
+              -8.223
+            ]
+          }
+        },
+        {
+          "name": "Track sprocket 12T 7",
+          "volume_mm3": 1540.557,
+          "bbox": {
+            "min": [
+              -14.6562,
+              -1.47,
+              -14.6562
+            ],
+            "max": [
+              14.6562,
+              5.33,
+              14.6562
+            ]
+          }
+        },
+        {
+          "name": "Track idler 21.92",
+          "volume_mm3": 4643.607,
+          "bbox": {
+            "min": [
+              73.0378,
+              -6.25,
+              -10.9622
+            ],
+            "max": [
+              94.9622,
+              6.25,
+              10.9622
+            ]
+          }
+        },
+        {
+          "name": "Road wheel 13",
+          "volume_mm3": 1588.207,
+          "bbox": {
+            "min": [
+              15.523,
+              -6.25,
+              -11.423
+            ],
+            "max": [
+              28.523,
+              6.25,
+              1.577
+            ]
+          }
+        },
+        {
+          "name": "Track tensioner 7",
+          "volume_mm3": 689.6301,
+          "bbox": {
+            "min": [
+              51.5,
+              9.55,
+              -4.3
+            ],
+            "max": [
+              88.3,
+              12.55,
+              4.3
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:2)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              4.9,
+              -8.5,
+              -15.623
+            ],
+            "max": [
+              16.1,
+              8.5,
+              -8.223
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:3)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              11.9,
+              -8.5,
+              -15.623
+            ],
+            "max": [
+              23.1,
+              8.5,
+              -8.223
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:4)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              18.9,
+              -8.5,
+              -15.623
+            ],
+            "max": [
+              30.1,
+              8.5,
+              -8.223
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:5)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              25.9,
+              -8.5,
+              -15.623
+            ],
+            "max": [
+              37.1,
+              8.5,
+              -8.223
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:6)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              32.9,
+              -8.5,
+              -15.623
+            ],
+            "max": [
+              44.1,
+              8.5,
+              -8.223
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:7)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              39.9,
+              -8.5,
+              -15.623
+            ],
+            "max": [
+              51.1,
+              8.5,
+              -8.223
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:8)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              46.9,
+              -8.5,
+              -15.623
+            ],
+            "max": [
+              58.1,
+              8.5,
+              -8.223
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:9)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              53.9,
+              -8.5,
+              -15.623
+            ],
+            "max": [
+              65.1,
+              8.5,
+              -8.223
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:10)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              60.9,
+              -8.5,
+              -15.623
+            ],
+            "max": [
+              72.1,
+              8.5,
+              -8.223
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:11)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              67.9,
+              -8.5,
+              -15.623
+            ],
+            "max": [
+              79.1,
+              8.5,
+              -8.223
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:12)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              74.9,
+              -8.5,
+              -15.623
+            ],
+            "max": [
+              86.1,
+              8.5,
+              -8.223
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:13)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              74.9,
+              -8.5,
+              8.223
+            ],
+            "max": [
+              86.1,
+              8.5,
+              15.623
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:14)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              67.9,
+              -8.5,
+              8.223
+            ],
+            "max": [
+              79.1,
+              8.5,
+              15.623
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:15)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              60.9,
+              -8.5,
+              8.223
+            ],
+            "max": [
+              72.1,
+              8.5,
+              15.623
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:16)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              53.9,
+              -8.5,
+              8.223
+            ],
+            "max": [
+              65.1,
+              8.5,
+              15.623
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:17)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              46.9,
+              -8.5,
+              8.223
+            ],
+            "max": [
+              58.1,
+              8.5,
+              15.623
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:18)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              39.9,
+              -8.5,
+              8.223
+            ],
+            "max": [
+              51.1,
+              8.5,
+              15.623
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:19)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              32.9,
+              -8.5,
+              8.223
+            ],
+            "max": [
+              44.1,
+              8.5,
+              15.623
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:20)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              25.9,
+              -8.5,
+              8.223
+            ],
+            "max": [
+              37.1,
+              8.5,
+              15.623
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:21)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              18.9,
+              -8.5,
+              8.223
+            ],
+            "max": [
+              30.1,
+              8.5,
+              15.623
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:22)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              11.9,
+              -8.5,
+              8.223
+            ],
+            "max": [
+              23.1,
+              8.5,
+              15.623
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:23)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              4.9,
+              -8.5,
+              8.223
+            ],
+            "max": [
+              16.1,
+              8.5,
+              15.623
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:24)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              -2.1,
+              -8.5,
+              8.223
+            ],
+            "max": [
+              9.1,
+              8.5,
+              15.623
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:25)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              81.9,
+              -8.5,
+              -15.7765
+            ],
+            "max": [
+              92.8615,
+              8.5,
+              -7.0911
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:26)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              88.6615,
+              -8.5,
+              -13.8112
+            ],
+            "max": [
+              97.8112,
+              8.5,
+              -4.3779
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:27)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              91.2777,
+              -8.5,
+              -8.8615
+            ],
+            "max": [
+              99.7765,
+              8.5,
+              2.1
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:28)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              91.0911,
+              -8.5,
+              -2.1
+            ],
+            "max": [
+              99.7765,
+              8.5,
+              8.8615
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:29)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              88.3779,
+              -8.5,
+              4.6615
+            ],
+            "max": [
+              97.8112,
+              8.5,
+              13.8112
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:30)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              81.9,
+              -8.5,
+              7.2777
+            ],
+            "max": [
+              92.8615,
+              8.5,
+              15.7765
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:31)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              -8.8615,
+              -8.5,
+              7.0911
+            ],
+            "max": [
+              2.1,
+              8.5,
+              15.7765
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:32)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              -13.8112,
+              -8.5,
+              4.3779
+            ],
+            "max": [
+              -4.6615,
+              8.5,
+              13.8112
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:33)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              -15.7765,
+              -8.5,
+              -2.1
+            ],
+            "max": [
+              -7.2777,
+              8.5,
+              8.8615
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:34)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              -15.7765,
+              -8.5,
+              -8.8615
+            ],
+            "max": [
+              -7.0911,
+              8.5,
+              2.1
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:35)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              -13.8112,
+              -8.5,
+              -13.8112
+            ],
+            "max": [
+              -4.3779,
+              8.5,
+              -4.6615
+            ]
+          }
+        },
+        {
+          "name": "Track link 7 x 17 (Track link 7 x 17:36)",
+          "volume_mm3": 334.3999,
+          "bbox": {
+            "min": [
+              -8.8615,
+              -8.5,
+              -15.7765
+            ],
+            "max": [
+              2.1,
+              8.5,
+              -7.2777
+            ]
+          }
+        },
+        {
+          "name": "Road wheel 13 (Road wheel 13:2)",
+          "volume_mm3": 1588.207,
+          "bbox": {
+            "min": [
+              30.2508,
+              -6.25,
+              -11.423
+            ],
+            "max": [
+              43.2508,
+              6.25,
+              1.577
+            ]
+          }
+        },
+        {
+          "name": "Road wheel 13 (Road wheel 13:3)",
+          "volume_mm3": 1588.207,
+          "bbox": {
+            "min": [
+              44.9785,
+              -6.25,
+              -11.423
+            ],
+            "max": [
+              57.9785,
+              6.25,
+              1.577
+            ]
+          }
+        },
+        {
+          "name": "Road wheel 13 (Road wheel 13:4)",
+          "volume_mm3": 1588.207,
+          "bbox": {
+            "min": [
+              59.7063,
+              -6.25,
+              -11.423
+            ],
+            "max": [
+              72.7063,
+              6.25,
+              1.577
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

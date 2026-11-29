@@ -23,7 +23,7 @@ pub mod pieces;
 use omicore::manifest;
 
 /// The host commands the plugin may call: the manifest's `runtime.commands`.
-pub const COMMANDS: [&str; 35] = [
+pub const COMMANDS: [&str; 36] = [
     "appearance.assign",
     "body.print_face",
     "body.print_faces",
@@ -59,6 +59,7 @@ pub const COMMANDS: [&str; 35] = [
     "solid.split_body",
     "timeline.add",
     "timeline.delete",
+    "timeline.inspect",
 ];
 
 pub const DESCRIPTION: &str = "3D-printing tools: the printer profile every Omi plugin reads, with test pieces to tune it, and screw holes, insert pockets and nut traps on any face that print without support.";

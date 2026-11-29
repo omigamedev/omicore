@@ -100,9 +100,16 @@ default), on top of its hole compensation (0.2); **Key clearance** gives another
   slowly down the side of the cup.
 
 The **pour cup** is a cone over the sprue (10 mm) whose sides lean no more than the printer's
-overhang limit, so it prints on the bed. **Vents** (1.5 mm) go up from every place air would be
-trapped, found on the part's mesh (**At every high point**), from the highest point only, or none.
-The mold is full when resin shows in every vent.
+overhang limit, so it prints on the bed; over a top fill's cavity it stays in the roof, a
+millimetre clear of the cavity. **Vents** (1.5 mm) go up from every place air would be trapped,
+found on the part's mesh (**At every high point**), from the highest point only, or none. The mold
+is full when resin shows in every vent.
+
+Each vent, and a top fill's sprue, reaches down only to the high point it opens on, half a
+millimetre into it, so beside a fin or a peak narrower than itself the mold stays whole. A sprue,
+cup or vent across the split of a three- or four-piece mold is cut in both pieces, and a bottom
+fill's sprue is cut through a rim key's ridge. A high point below the parting is a pocket the
+bottom piece closes over: the reply says where, to drill a vent up from it.
 
 ### Clamping
 
@@ -183,13 +190,18 @@ master and the posts) and what to mix:
   to every other low point: the pour channel and the vents once the mold is turned over.
 - **Two-part, with keys**: a printed parting block holds the master's lower half for the first
   pour, with pits that become the keys, and pour rods up from the master's high points. Then the
-  block comes out and the second half is poured against the first.
+  block comes out and the second half is poured against the first. The block's pocket takes the
+  printer's snug fit round the master. The block is rigid, so the box parts where nothing of the
+  master below the parting faces up to lock it, off the widest section if need be; a master that
+  faces up under any parting (a post on a thin base) is refused: turn it over, or cut it open.
 
 ![A two-part mold box, its walls set aside: the floor, the parting block holding the master's shoulders, its key pits, and the pour rod up from its head](images/mold-box.png)
 
 **Silicone over the top**, **round the sides** and **under the master** are 13 mm each, Smooth-On's
 ½ in, and 10 mm at least: thinner walls bulge when the mold is filled. The walls are a printed
-frame standing in a groove of a printed floor, with the printer's sliding fit between them.
+frame standing in a groove of a printed floor, with the printer's sliding fit between them; the
+frame stands that fit's room further out round the sides, and the silicone, its volume and the
+box's inside in the reply fill the frame as it is built.
 
 ### Laser-cut walls
 
@@ -212,12 +224,18 @@ sizes: outside diameter, width, inside diameter, shoulder radius and V grooves r
   pulled outwards, so lugs that stop short of the middle come free. Three is the usual for crawler
   lugs.
 
+What faces against a piece's pull catches the casting as it comes off: grooves round the tread,
+whose flanks face up in the base's half and down in the lid's, or lugs short of the split. The
+reply gives each piece's undercut. A rubber stretches out of shallow ones, with a warning that names
+the split that frees them; a rigid casting can't, and is refused, naming that split.
+
 The **core** forms the tire's inside: a printed core as wide as the tire's beads, one of the
 diameter you give, or your printed rim, picked, which the tire is cast straight onto. Pins in the
-base and the lid centre the core; cone keys line the base, the lid and the sectors up, with the
-printer's snug fit in their sockets. The lid has a pour gate (8 mm) with a cup, and a ring of vents
-(8 of 1.5 mm) over the tire's top. The cast tire is solid: whatever the picked tire has inside (an
-insert's hollow) the casting fills.
+base and the lid centre the core, in a hole in each end of it, or for a narrow tire one hole through
+it, the pins stopping short of each other; cone keys line the base, the lid and the sectors up, with
+the printer's snug fit in their sockets. The lid has a pour gate (8 mm) with a cup, and a ring of
+vents (8 of 1.5 mm) over the tire's top. The cast tire is solid: whatever the picked tire has inside
+(an insert's hollow) the casting fills, and the pour counts it.
 
 ![A ring mold opened: the base with its keys round the cast tire, the lid with its pour cup and vents, and the core lifted](images/ring-mold.png)
 
@@ -238,7 +256,8 @@ pull and parting as for **Two-part mold**, and the casting material. It finds:
 - **Draft** below the material's least, on the faces along the pull: 1° for rigid castings
   (urethane plastic, epoxy) in a rigid mold, 3° better; none for rubbers, or in silicone.
   **Least draft** sets another.
-- **Air traps**: each high point of the cavity, and flat ceilings that hold a skin of air.
+- **Air traps**: each high point of the cavity, those below the parting that the bottom piece
+  closes over, and flat ceilings that hold a skin of air.
 - **Sections** too thin for the material to fill, or too thick to pour at once.
 - **Sharp inside corners**, which hold bubbles and tear silicone.
 - **The pairing** of the casting with the mold's plastic or silicone, and of the silicone with the

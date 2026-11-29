@@ -1,0 +1,24 @@
+{
+  "entry": "motor-mount",
+  "description": "An RS-380 on an L-bracket: its M2.6 screws 16 apart, each slot 1 mm of wall from the boss relief beside it",
+  "params": {
+    "motor": "380",
+    "style": "bracket"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Motor bracket 380"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 31946.75
+      }
+    },
+    "tolerance": 0.001
+  }
+}

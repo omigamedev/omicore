@@ -131,6 +131,8 @@ pub struct Casting {
     pub source: &'static str,
 }
 
+/// A row of the material table, one argument a column.
+#[allow(clippy::too_many_arguments)]
 const fn casting(
     key: &'static str,
     name: &'static str,
