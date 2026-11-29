@@ -28,7 +28,7 @@ use crate::geom::{add, cross, dot, norm, round, scale, sub, unit, unit_v3, v3, F
 use crate::holes::{self, Bridges, Site, Spec};
 use crate::joints::{self, Asked, Fit, Joint, Kind};
 use crate::mesh::{basis, Mesh};
-use omicore::hardware::{Clearance, Nut, NutEntry, Size};
+use omicore::hardware::{self, Clearance, Nut, NutEntry, Size};
 use omicore::model::{self, Place, Run};
 use omicore::outline::polygon;
 use omicore::schema::{choice, flag, int, num, opt, pick, picks, Entry, Opt, Params, When};
@@ -81,6 +81,8 @@ const MOST_PLANES: u32 = 6;
 const MOST_ZONES: u32 = 8;
 /// The host calls a run may spend: a run has 256.
 const BUDGET: usize = 246;
+/// Socket head screws' standard lengths (ISO 4762), mm.
+const SCREW_LENGTHS: [f64; 14] = [6.0, 8.0, 10.0, 12.0, 16.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0];
 
 pub fn entry() -> Entry {
     let joint_is = |k: &'static str| When::Is("joint", k);
@@ -325,12 +327,12 @@ fn ways(plan: &Plan, k: usize, stand: Stand, j: &Joint, mesh: &Mesh, lim: &Limit
         }
         Stand::Fixed(up) => {
             out.push(Way { up, what: "flat, as the part prints".into() });
-            out.push(Way { up: scale(up, -1.0), what: "turned over".into() });
+            out.push(Way { up: scale(up, -1.0), what: "upside down".into() });
         }
     }
     for o in analysis::orientations(mesh, lim, true).into_iter().take(4) {
         if !out.iter().any(|w| dot(w.up, o.up) > 0.999) {
-            out.push(Way { up: o.up, what: format!("turned to its best way up ({})", analysis::turn([0.0, 0.0, 1.0], o.up)) });
+            out.push(Way { up: o.up, what: format!("its best way up, {}", analysis::turn([0.0, 0.0, 1.0], o.up)) });
         }
     }
     out
@@ -463,18 +465,26 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         zones.push(zone_of(host, k, &measured)?);
     }
     let mut needs = joints::needs(&joint, &printer, plate, slide);
+    // How far the joint makes a piece reach past each of its cuts: a lap half its overlap, keys,
+    // a tongue or tabs their depth. A piece between two seams reaches past both, so the pieces are
+    // planned on a bed short of that, twice.
+    let grow = if kind == Kind::Lap { overlap(&joint, plate.map_or(5.0, |u| thickness(&coarse, u))) / 2.0 } else { joints::grows(&joint) };
     if kind == Kind::Lap {
-        // A lap reaches past its cut by half its overlap: room for it on the bed.
-        needs.min_piece = needs.min_piece.max(overlap(&joint, plate.map_or(5.0, |u| thickness(&coarse, u))) / 2.0 + 3.0);
+        needs.min_piece = needs.min_piece.max(grow + 3.0);
     }
-    let mut bed = printer.usable();
-    if kind == Kind::Lap {
-        let half = overlap(&joint, plate.map_or(5.0, |u| thickness(&coarse, u))) / 2.0;
-        bed = [bed[0] - half, bed[1] - half, bed[2]];
-    }
+    let usable = printer.usable();
+    let bed = usable.map(|b| round(b - 2.0 * grow));
     let setup = Setup { bed, needs, zones, holes: holes_of(&coarse, &cyls), overhang: printer.overhang, up: plate.unwrap_or(home) };
 
     // ---- the plan --------------------------------------------------------------------------------
+    // Uncut, a part has no joint to reach past a cut: it is measured against the bed itself.
+    let whole_up = match setup.needs.stand {
+        Stand::Fixed(up) => up,
+        Stand::CutFace => setup.up,
+    };
+    if mode == "bed" && cutting::fits(&coarse, whole_up, usable) {
+        return Err(Failure::Input("mode", format!("`{world}` fits the bed already, {} × {} × {} mm usable: nothing to split", usable[0], usable[1], usable[2])));
+    }
     let cuts = match mode.as_str() {
         "planes" => {
             let mut planes = Vec::new();
@@ -492,7 +502,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     };
     if cuts.is_empty() {
         return Err(match mode.as_str() {
-            "bed" => Failure::Input("mode", format!("`{world}` fits the bed already, {} × {} × {} mm usable: nothing to split", bed[0], bed[1], bed[2])),
+            "bed" => Failure::Input("mode", format!("`{world}` fits the bed already, {} × {} × {} mm usable: nothing to split", usable[0], usable[1], usable[2])),
             "grid" => Failure::Input("columns", format!("`{world}` fits the bed in one tile: set columns or rows to cut it")),
             _ => Failure::Input("cuts", format!("the planes picked miss `{world}`")),
         });
@@ -613,10 +623,12 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let mut hardware: Vec<String> = Vec::new();
     let mut seams_out: Vec<Value> = Vec::new();
     let root = Body { world: source.clone(), def: source.clone(), component: 0, occurrence: None, place: Place::HOME, path: Vec::new() };
-    let mut screws = 0;
     for s in &plan.seams {
         let (below, above) = (bodies[s.below].clone(), bodies[s.above].clone());
         let tag = format!("{stem} seam {}{suffix}", s.letter);
+        // What this seam's jigsaw tabs or lap screws come to, for the reply.
+        let mut tabs_made = 0usize;
+        let mut screws_made = 0usize;
         match kind {
             Kind::Dowel | Kind::Steel | Kind::Filament | Kind::Magnet => {
                 let profile = joints::hole_profile(&joint);
@@ -652,9 +664,18 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             Kind::Jigsaw => {
                 let up = plate.unwrap_or(home);
                 let along = unit(cross(up, s.n)).unwrap_or(s.e1);
+                // The part's holes through the plate within a tab's reach of the cut: no tab may
+                // run into one. (Tabs stand half a pitch in from the ends of their runs, more than
+                // a tab's half-width, so a run broken at a hole's edge keeps them clear of it.)
+                let near: Vec<(f64, f64)> = setup
+                    .holes
+                    .iter()
+                    .filter(|h| dot(h.axis, up).abs() > 0.9 && (dot(h.origin, s.n) - s.o).abs() < joint.depth + h.radius + printer.line)
+                    .map(|h| (dot(h.origin, along), h.radius + printer.line))
+                    .collect();
                 // The cut's runs along the plate: its room's spread along the cut, in pieces where
-                // holes interrupt it.
-                let mut xs: Vec<f64> = s.room.iter().map(|q| dot(*q, along)).collect();
+                // the plate's own openings or those holes interrupt it.
+                let mut xs: Vec<f64> = s.room.iter().map(|q| dot(*q, along)).filter(|x| near.iter().all(|(c, r)| (x - c).abs() > *r)).collect();
                 xs.sort_by(f64::total_cmp);
                 let mut runs: Vec<(f64, f64)> = Vec::new();
                 for x in xs {
@@ -664,11 +685,12 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
                     }
                 }
                 let placed = joints::tabs(&runs, joint.size);
+                tabs_made = placed.len();
                 if placed.is_empty() {
-                    warnings.push(format!("seam {} is too short for a jigsaw tab: it is a plain seam", s.letter));
-                    continue;
+                    warnings.push(format!("seam {} has no room for a jigsaw tab: it is a plain seam, to glue", s.letter));
                 }
-                let (zl, zh) = (s.room.iter().map(|q| dot(*q, up)).fold(f64::INFINITY, f64::min), s.room.iter().map(|q| dot(*q, up)).fold(f64::NEG_INFINITY, f64::max));
+                // The tabs are drawn on the plate's middle and pushed through it both ways.
+                let (zl, zh) = across(&plan.pieces[s.below], s.n, s.o, up);
                 let thick = (zh - zl) + 10.0;
                 let origin = add(scale(s.n, s.o), scale(up, (zl + zh) / 2.0));
                 for (way, into, from) in [(1.0, above.clone(), below.clone()), (-1.0, below.clone(), above.clone())] {
@@ -689,47 +711,65 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             }
             Kind::Lap => {
                 let up = plate.unwrap_or(home);
-                let along = unit(cross(up, s.n)).unwrap_or(s.e1);
-                let (zl, zh) = (s.room.iter().map(|q| dot(*q, up)).fold(f64::INFINITY, f64::min), s.room.iter().map(|q| dot(*q, up)).fold(f64::NEG_INFINITY, f64::max));
-                let t = (zh - zl) + 2.0;
-                // At least two screws along the seam, about ten screw diameters apart, in from its ends.
-                let line: Vec<V3> = s.room.iter().copied().filter(|q| (dot(*q, up) - (zl + zh) / 2.0).abs() < 1.5).collect();
+                // The plate at the seam, from its cut face: its underside and its top along up.
+                let (zl, zh) = across(&plan.pieces[s.below], s.n, s.o, up);
+                let thick = zh - zl;
+                // A nut trap in the lower half, under each screw, where that half is thick enough
+                // for the pocket and two layers over it; else a clearance hole through both
+                // halves, for a washer and a nut.
+                let nut_fits = hardware::nut_pocket(a.screw, Nut::Iso4032, NutEntry::Face, printer.layer).is_some_and(|pocket| pocket.depth + 2.0 * printer.layer <= thick / 2.0 + 1e-9);
+                let kind_of = if nut_fits { holes::Kind::Nut(Nut::Iso4032, NutEntry::Face) } else { holes::Kind::Clearance };
+                let spec = Spec { kind: kind_of, size: a.screw, fit: Clearance::Medium, depth: 0.0, bevel: 0.4, bed_chamfer: 0.3, bridges: Bridges::Layers, sink: 0.5, nut_depth: 2.0 };
+                // At least two screws along the seam, about ten screw diameters apart, in from
+                // its ends, each from the plate's underside up through both halves.
+                let mid = (zl + zh) / 2.0;
+                let line: Vec<V3> = s.room.iter().copied().filter(|q| (dot(*q, up) - mid).abs() < 1.5).collect();
                 let spots = cutting::spread(&line, 8, (10.0 * joint.size).max(4.0 * joint.hole));
-                let mut spec = Spec { kind: holes::Kind::Nut(Nut::Iso4032, NutEntry::Face), size: a.screw, fit: Clearance::Medium, depth: 0.0, bevel: 0.4, bed_chamfer: 0.3, bridges: Bridges::Layers, sink: 0.5, nut_depth: 2.0 };
-                let bottom = dot(s.room.first().copied().unwrap_or([0.0; 3]), up) - (zh - zl) / 2.0 - 1.0;
-                for (i, q) in spots.iter().enumerate() {
-                    let at = add(sub(*q, scale(up, dot(*q, up))), scale(up, bottom.min(zl - 1.0)));
-                    let face = Frame::new(at, scale(up, -1.0), up);
-                    let site = Site { facing: Facing::Down, level: true, tilt: 0.0, height: 0.0, thickness: t, exit_on_bed: false, slot: None, drill: false };
-                    let plan_hole = holes::plan(&spec, &site, &printer).or_else(|_| {
-                        spec.kind = holes::Kind::Clearance;
-                        holes::plan(&spec, &site, &printer)
-                    });
-                    let Ok(hole) = plan_hole else { continue };
-                    let mut b = Builder { host: &mut *host, sketches: Vec::new() };
-                    for (j, (label, cut)) in hole.cuts.iter().enumerate() {
-                        let name = if j == 0 { format!("{tag} screw {}", i + 1) } else { format!("{tag} screw {} {label}", i + 1) };
-                        b.cut_into(&root, &face, &name, cut, &[below.clone(), above.clone()])?;
+                let site = Site { facing: Facing::Down, level: true, tilt: 0.0, height: 0.0, thickness: thick, exit_on_bed: false, slot: None, drill: false };
+                match holes::plan(&spec, &site, &printer) {
+                    Ok(hole) => {
+                        for (i, q) in spots.iter().enumerate() {
+                            let at = add(sub(*q, scale(up, dot(*q, up))), scale(up, zl));
+                            let face = Frame::new(at, scale(up, -1.0), up);
+                            let mut b = Builder { host: &mut *host, sketches: Vec::new() };
+                            for (j, (label, cut)) in hole.cuts.iter().enumerate() {
+                                let name = if j == 0 { format!("{tag} screw {}", i + 1) } else { format!("{tag} screw {} {label}", i + 1) };
+                                b.cut_into(&root, &face, &name, cut, &[below.clone(), above.clone()])?;
+                            }
+                            sketches.extend(b.sketches);
+                            screws_made += 1;
+                        }
                     }
-                    sketches.extend(b.sketches);
-                    screws += 1;
-                    let _ = along;
+                    Err((_, why)) => warnings.push(format!("seam {} has no screw holes: {why}", s.letter)),
                 }
-                let nut = matches!(spec.kind, holes::Kind::Nut(..));
-                hardware.push(format!("{} × {} socket head screw, {} mm long or so{}", spots.len(), a.screw.name(), (t + 4.0).round(), if nut { ", and a nut in the trap under it" } else { ", a washer and a nut" }));
+                if screws_made < 2 {
+                    warnings.push(format!("seam {} has room for {screws_made} screw{}: a lap wants two at least", s.letter, if screws_made == 1 { "" } else { "s" }));
+                }
+                if screws_made > 0 {
+                    // Long enough to pass both halves, and a washer and a nut when there is no trap.
+                    let nut = Nut::Iso4032.dims(a.screw).map_or(0.8 * joint.size, |d| d.height);
+                    let need = if nut_fits { thick } else { thick + 0.5 + nut + 1.0 };
+                    let length = SCREW_LENGTHS.iter().copied().find(|l| *l >= need - 1e-9).unwrap_or(need.ceil());
+                    hardware.push(format!("{screws_made} × {} × {length} socket head screw (ISO 4762){}", a.screw.name(), if nut_fits { ", a nut (ISO 4032) pressed into the trap under each" } else { ", a washer and a nut (ISO 4032) under each" }));
+                }
             }
             Kind::Glue => {}
         }
-        seams_out.push(json!({
+        let mut seam = json!({
             "seam": s.letter.to_string(),
             "between": [format!("{stem} {}1", s.letter), format!("{stem} {}2", s.letter)],
             "plane": {"normal": unit_v3(s.n), "at_mm": round(s.o)},
             "area_mm2": (s.area * 10.0).round() / 10.0,
             "connectors": s.sites.len(),
             "at": s.sites.iter().map(|q| v3(*q)).collect::<Vec<_>>(),
-        }));
+        });
+        match kind {
+            Kind::Jigsaw => seam["tabs"] = json!(tabs_made),
+            Kind::Lap => seam["screws"] = json!(screws_made),
+            _ => {}
+        }
+        seams_out.push(seam);
     }
-    let _ = screws;
     if !sketches.is_empty() {
         host.run("browser.visibility", json!({"visible": false, "tree_folders": ["c0/sketches"]}))?;
     }
@@ -758,6 +798,8 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
 
     // ---- printed dowels ------------------------------------------------------------------------
     let mut pins_out = Value::Null;
+    // The pins' bodies laid on a print face; the pieces' follow.
+    let mut print_faces: Vec<String> = Vec::new();
     let total_sites: usize = plan.seams.iter().map(|s| s.sites.len()).sum();
     if kind == Kind::Dowel && total_sites > 0 {
         let pin_stem = format!("{stem} pin Ø{} × {}", round(joint.size), round(joint.pin));
@@ -793,12 +835,17 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         if let Some(w) = pin_reply.get("warnings").and_then(Value::as_array) {
             warnings.extend(w.iter().filter_map(Value::as_str).map(str::to_owned));
         }
+        if let Some(marked) = pin_reply.get("print_faces").and_then(Value::as_array) {
+            print_faces.extend(marked.iter().filter_map(Value::as_str).map(str::to_owned));
+        }
     }
 
     // ---- each piece checked, and marked to print so ----------------------------------------------
     host.progress(0.8, "checking the pieces");
     let mut pieces_out: Vec<Value> = Vec::new();
+    let mut marked: Vec<String> = Vec::new();
     let mut all_pass = true;
+    let mut all_fit = true;
     let stand = setup.needs.stand;
     for (k, name) in piece_names.iter().enumerate() {
         let planned = &plan.pieces[k];
@@ -829,12 +876,25 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         }
         let Some((way, report)) = best else { continue };
         all_pass &= report.errors() == 0;
+        // Its size as made, its joint's keys, tongue or tabs and all, and whether it fits the bed
+        // standing so.
+        let (fl, fh) = fine.bbox();
+        entry["size_mm"] = json!([0, 1, 2].map(|i| round(fh[i] - fl[i])));
+        let fits = cutting::fits(&fine, way.up, usable);
+        all_fit &= fits;
+        entry["fits_bed"] = json!(fits);
+        if !fits {
+            warnings.push(format!("`{name}` is larger than the bed's usable {} × {} × {} mm standing {}: cut it again, or with smaller joints", usable[0], usable[1], usable[2], way.what));
+        }
         // Its print face: the flat face it stands on, lowest along its way up.
         let low = fine.range(way.up).0;
         let face = piece_faces.flats.iter().filter(|f| dot(f.normal, way.up) < -0.999 && (dot(f.point, way.up) - low).abs() < 0.05).max_by(|a, b| a.area.total_cmp(&b.area));
         match face {
             Some(f) => match host.run("body.print_face", json!({"body": name, "point": v3(f.point)})) {
-                Ok(_) => entry["print_face"] = json!(f.name),
+                Ok(_) => {
+                    entry["print_face"] = json!(f.name);
+                    marked.push(name.clone());
+                }
                 Err(Failure::Command(_, why)) => warnings.push(format!("`{name}` has no print face: {why}")),
                 Err(e) => return Err(e),
             },
@@ -888,13 +948,20 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         "mode": mode_name,
         "joint": kind.name(),
         "fit": joint.fit.name(),
-        "bed_mm": bed.map(round),
+        "bed_mm": usable.map(round),
         "pieces": pieces_out,
         "seams": seams_out,
         "glue": joints::glue(&printer.material),
         "seam_advice": "seams belong where loads compress, or where pins carry the shear: never at a bending peak or in the middle of a span. A glued butt seam holds about 10 MPa at best",
         "passed": all_pass,
     });
+    if !preview {
+        out["fit_bed"] = json!(all_fit);
+    }
+    if grow > 0.0 {
+        // The pieces were planned this much short of the bed, for what their joint adds.
+        out["planned_bed_mm"] = json!(bed);
+    }
     let sizes = match kind {
         Kind::Dowel | Kind::Steel | Kind::Filament => json!({"pin_mm": joint.size, "hole_mm": joint.hole, "depth_each_side_mm": joint.depth}),
         Kind::Magnet => json!({"magnet_mm": [joint.size, joint.thickness], "pocket_mm": [joint.hole, joint.depth]}),
@@ -907,6 +974,10 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     out["joint_sizes"] = sizes;
     if !pins_out.is_null() {
         out["pins"] = pins_out;
+    }
+    marked.extend(print_faces);
+    if !marked.is_empty() {
+        out["print_faces"] = json!(marked);
     }
     if !hardware.is_empty() {
         out["hardware"] = json!(hardware);
@@ -932,6 +1003,16 @@ fn size_field(kind: Kind) -> &'static str {
         Kind::Magnet => "magnet",
         Kind::Filament | Kind::Glue => "joint",
     }
+}
+
+/// Where a piece's cut face, on the plane `dot(x, n) = o`, runs along `up`: its lowest and its
+/// highest, from the piece's points on the plane (its whole range, should it have none there).
+fn across(m: &Mesh, n: V3, o: f64, up: V3) -> (f64, f64) {
+    let on: Vec<f64> = m.p.iter().filter(|q| (dot(**q, n) - o).abs() < 1e-6).map(|q| dot(*q, up)).collect();
+    if on.is_empty() {
+        return m.range(up);
+    }
+    (on.iter().copied().fold(f64::INFINITY, f64::min), on.iter().copied().fold(f64::NEG_INFINITY, f64::max))
 }
 
 /// How thick a plate is across `up`.

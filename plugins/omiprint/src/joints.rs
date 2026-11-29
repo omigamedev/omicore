@@ -273,6 +273,16 @@ pub fn needs(j: &Joint, p: &Printer, plate: Option<crate::geom::V3>, slide: Opti
     Needs { points, min_piece: reach.max(3.0), stand }
 }
 
+/// How far the joint makes a piece reach past its cut (mm): a key's height, a tongue, a jigsaw's
+/// tabs. A lap's reach is half its overlap, which the plate's thickness sets. Pins, magnets and glue
+/// add nothing.
+pub fn grows(j: &Joint) -> f64 {
+    match j.kind {
+        Kind::Key | Kind::Dovetail | Kind::Jigsaw => j.depth,
+        _ => 0.0,
+    }
+}
+
 /// A pin's or a magnet's hole across the cut, as a profile to turn about its axis: (distance from
 /// the axis, distance along it from the cut, positive into the piece above). Each side a round hole
 /// `depth` deep, ending in a 90° cone, its mouth chamfered.

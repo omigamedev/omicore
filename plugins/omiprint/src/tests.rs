@@ -825,6 +825,8 @@ fn a_long_beam_is_cut_once_and_joined_by_printed_dowels() {
         assert!(p["print_face"].as_str().unwrap().ends_with(":section"), "{p}");
     }
     assert_eq!(out["passed"], json!(true));
+    // The bodies marked to print: both pieces, and the pin.
+    assert_eq!(out["print_faces"], json!(["Beam A1", "Beam A2", out["pins"]["component"]]));
     // The cut faces' edges are chamfered, each piece's four.
     let chamfers = h.args("solid.chamfer");
     let pieces_chamfered: Vec<&Value> = chamfers.iter().filter(|c| c.get("body").is_some_and(|b| !b.as_str().unwrap().contains(" pin "))).copied().collect();
@@ -883,6 +885,10 @@ fn a_plate_too_thin_for_dowels_is_refused_and_a_jigsaw_edge_joins_it() {
         assert_eq!(p["up"], json!([0.0, 0.0, 1.0]), "{p}");
     }
     assert_eq!(out["joint"], json!("a jigsaw edge"));
+    // Its tabs reach 6 mm past the cut, at both ends of a piece between two seams: the pieces are
+    // planned 12 mm short of the bed, and each fits it.
+    assert_eq!((out["bed_mm"].clone(), out["planned_bed_mm"].clone()), (json!([250.0, 250.0, 253.0]), json!([238.0, 238.0, 241.0])));
+    assert_eq!(out["fit_bed"], json!(true));
 }
 
 #[test]
