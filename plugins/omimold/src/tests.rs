@@ -375,6 +375,19 @@ fn the_silicone_fills_the_frame_it_is_poured_in() {
 }
 
 #[test]
+fn a_parting_block_holds_the_master_with_the_snug_fit() {
+    // The printed master in a printed pocket: the hole compensation and the snug fit, 0.2 + 0.15 on
+    // the diameter, so 0.175 all round.
+    let (h, out) = built("mold-box", on_part(json!({"style": "two"})));
+    let pocket = h.args("solid.combine").into_iter().find(|c| c["name"] == json!("Part parting block master")).cloned().unwrap();
+    assert_eq!((&pocket["tools"], &pocket["offset"]), (&json!(["Part"]), &json!(0.175)), "{pocket}");
+    assert_eq!(out["parting_block"]["pocket_clearance_mm"], json!(0.18));
+    assert_eq!(out["parting_mm"], json!(10.0));
+    // The silicone is poured against the master itself.
+    assert!(h.args("solid.combine").iter().filter(|c| c["name"] != json!("Part parting block master")).all(|c| c.get("offset").is_none()));
+}
+
+#[test]
 fn a_mold_box_refuses_walls_too_thin_to_cut() {
     assert_eq!(refused("mold-box", json!({})), "part");
     assert_eq!(refused("mold-box", on_part(json!({"walls": "laser", "wall_t": 1.5}))), "wall_t");

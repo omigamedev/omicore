@@ -12,7 +12,7 @@
 //! box less the master, and what to mix.
 
 use super::{casting, casting_options, form, mix_reply, note, part_field, picked_body, read_body, readme, round, round2, short, Ctx, Fit};
-use crate::geom::{air_traps, best_parting, Frame};
+use crate::geom::{air_traps, best_parting, best_parting_by, Frame};
 use crate::materials::{self, Casting, Family, Surface};
 use omicore::mesh::{High, Mesh};
 use omicore::model::Run;
@@ -166,6 +166,10 @@ pub fn silicone_volume(x: (f64, f64), y: (f64, f64), z0: f64, z1: f64, master: &
     boxed - inside - rods
 }
 
+/// How much more a mm² of undercut in the printed parting block weighs than one in the silicone
+/// half over it, when the two-part mould chooses where it parts: the block cannot give at all.
+const RIGID: f64 = 1e4;
+
 /// A hemisphere's volume: a key's bump or pit.
 fn hemisphere(r: f64) -> f64 {
     2.0 / 3.0 * PI * r * r * r
@@ -210,9 +214,20 @@ pub fn plan(a: &Asked, m: &Mesh, room: f64) -> Result<Plan, Failure> {
             }
         }
         Style::Two => {
-            let cut = best_parting(m, up, 1.0).ok_or_else(|| Failure::Input("part", "is too thin to part in two".into()))?;
-            if cut.undercut() > 1.0 {
-                warnings.push(format!("the master has {:.0} mm² that catches either half at its widest section: silicone stretches past small undercuts, but tears on deep ones", cut.undercut()));
+            // The printed parting block that holds the master's lower half is rigid: it parts where
+            // nothing below faces up, which would lock the block round the master, and else where
+            // least catches the first pour's silicone.
+            let cut = best_parting_by(m, up, 1.0, (1.0, RIGID)).ok_or_else(|| Failure::Input("part", "is too thin to part in two".into()))?;
+            if cut.lower > 1.0 {
+                return Err(Failure::Input(
+                    "style",
+                    format!("two-part leaves {:.0} mm² of the master facing up below its parting, wherever it parts: the printed parting block that holds its lower half would lock round it. Turn the master over, or pour it in one and cut it open (Mold: One pour, cut open)", cut.lower),
+                ));
+            }
+            let widest = best_parting(m, up, 1.0).map_or(cut.h, |b| b.h);
+            if cut.upper > 1.0 {
+                let moved = if (widest - cut.h).abs() > 0.05 { format!(" (parted {:.1} mm up, off its widest section at {widest:.1} mm, so that the parting block comes off)", cut.h) } else { String::new() };
+                warnings.push(format!("the master has {:.0} mm² above its parting that faces down{moved}: the first pour's silicone stretches past small undercuts there, but tears on deep ones", cut.upper));
             }
             h = Some(cut.h);
             // The sprue and vents rise from the master's high points through the first pour.
@@ -314,6 +329,8 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     // groove with the same; its inside is the silicone's box.
     let fit = ctx.fit(Fit::Sliding) / 2.0;
     let plan = plan(&a, &body.mesh, fit)?;
+    // The parting block's pocket round the master, each side.
+    let pocket = ctx.fit(Fit::Snug) / 2.0;
     let (fx, fy) = (plan.x, plan.y);
     let (ox, oy) = (grow(fx, t), grow(fy, t));
     let fb = plan.floor;
@@ -416,7 +433,9 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         // The block slides into the frame.
         let (bx, by) = (grow(plan.x, -plan.room), grow(plan.y, -plan.room));
         let block = slab(&mut run, &bname, "block", &[rect(bx, by)], fb, h, "new", None)?;
-        run.feature("solid.combine", json!({"target": block, "tools": [name], "keep_tools": true, "operation": "cut", "name": format!("{bname} master")}))?;
+        // The printed master sits in a printed pocket with the profile's snug fit: it drops in
+        // and lifts out, and the silicone can't run under it.
+        run.feature("solid.combine", json!({"target": block, "tools": [name], "keep_tools": true, "operation": "cut", "offset": round(pocket), "name": format!("{bname} master")}))?;
         for (i, k) in plan.keys.iter().enumerate() {
             run.feature("solid.sphere", json!({"radius": round(plan.key_r), "center": [round(k[0]), round(k[1]), round(h)], "operation": "cut", "targets": [block], "name": format!("{bname} key {}", i + 1)}))?;
         }
@@ -479,6 +498,10 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         "safety": materials::safety(&a.silicone),
         "settings": ctx.describe(),
     });
+    if let Some(h) = plan.h {
+        out["parting_mm"] = json!(round2(h));
+        out["parting_block"] = json!({"pocket_clearance_mm": round2(pocket), "fit": "snug, each side"});
+    }
     if plan.pours.len() == 2 {
         out["pours_cm3"] = json!({"first_top_half": round2(plan.pours[0] / 1000.0), "second_bottom_half": round2(plan.pours[1] / 1000.0)});
         out["mix_each_pour"] = json!([mix_reply(&a.silicone, plan.pours[0]), mix_reply(&a.silicone, plan.pours[1])]);
@@ -621,6 +644,44 @@ mod tests {
         // Keys are spaced so the halves go together one way.
         let gaps: Vec<f64> = (0..4).map(|i| (p.keys[i][0] - p.keys[(i + 1) % 4][0]).hypot(p.keys[i][1] - p.keys[(i + 1) % 4][1])).collect();
         assert!(gaps.iter().fold(f64::MIN, |a, b| a.max(*b)) - gaps.iter().fold(f64::MAX, |a, b| a.min(*b)) > 1.0, "{gaps:?}");
+    }
+
+    /// A driver figure as tests/driver.sc draws it: shoulders Ø28 and 6 tall, a neck Ø10, a head Ø20
+    /// round z = 20; revolved about Z.
+    fn driver() -> Mesh {
+        let mut section = vec![[0.001, 0.0], [14.0, 0.0], [14.0, 6.0], [5.0, 6.0]];
+        // The head from where the neck meets it, 60° under its equator, to its top.
+        section.extend((0..=15).map(|k| {
+            let a = (-60.0 + 10.0 * k as f64).to_radians();
+            [(10.0 * a.cos()).max(0.001), 20.0 + 10.0 * a.sin()]
+        }));
+        crate::geom::revolved(&section, 48)
+    }
+
+    #[test]
+    fn a_two_part_box_parts_where_its_block_comes_off_the_master() {
+        // Widest at its head's equator, the driver would leave its shoulders' top (537 mm²) facing
+        // up in the parting block's half: a printed block would lock round them. It parts in its
+        // shoulders instead, the head's underside over the parting for the silicone to stretch past.
+        let m = driver();
+        let widest = best_parting(&m, [0.0, 0.0, 1.0], 1.0).unwrap();
+        assert!(widest.h > 19.0 && widest.h < 21.0 && widest.lower > 500.0, "{widest:?}");
+        let p = plan(&asked(Style::Two), &m, 0.0).unwrap();
+        let h = p.h.unwrap();
+        let cut = crate::geom::undercuts(&m, [0.0, 0.0, 1.0], h);
+        assert!(h > 1.0 && h < 6.0 && cut.lower < 1e-6 && cut.upper > 500.0, "{cut:?}");
+        assert!(p.warnings.iter().any(|w| w.contains("so that the parting block comes off")), "{:?}", p.warnings);
+        // A cone standing on its base faces up below any parting: no block comes off it. Its side
+        // in 30 rows, so that some lie under the least parting.
+        let mut side = vec![[0.001, 0.0]];
+        side.extend((0..=30).map(|k| [(10.0 - k as f64 / 3.0).max(0.001), 0.5 * k as f64]));
+        let cone = crate::geom::revolved(&side, 48);
+        assert!(matches!(plan(&asked(Style::Two), &cone, 0.0), Err(Failure::Input("style", _))));
+        // Turned over, it lifts out of the block, which holds all but its top millimetre.
+        let over = Mesh { positions: cone.positions.iter().map(|p| [p[0], -p[1], 15.0 - p[2]]).collect(), triangles: cone.triangles.clone() };
+        let p = plan(&asked(Style::Two), &over, 0.0).unwrap();
+        let cut = crate::geom::undercuts(&over, [0.0, 0.0, 1.0], p.h.unwrap());
+        assert!(cut.lower < 1e-6 && p.h.unwrap() > 13.0, "{cut:?}");
     }
 
     #[test]

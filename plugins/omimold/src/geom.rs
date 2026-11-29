@@ -142,6 +142,13 @@ pub fn undercuts(m: &Mesh, w: V3, h: f64) -> Parting {
 /// (a plane through them makes faces the kernel must split). For a sphere, its equator; for a
 /// prism, half way up. `None` for a body thinner than twice `inset`.
 pub fn best_parting(m: &Mesh, w: V3, inset: f64) -> Option<Parting> {
+    best_parting_by(m, w, inset, (1.0, 1.0))
+}
+
+/// [`best_parting`] with each half's undercut weighed: a mm² of the upper half's counts `weigh.0`,
+/// one of the lower half's `weigh.1`. A lower half that cannot give (a printed parting block) weighs
+/// so much more that the parting goes where it has none, if anywhere.
+pub fn best_parting_by(m: &Mesh, w: V3, inset: f64, weigh: (f64, f64)) -> Option<Parting> {
     let (lo, hi) = m.span(w)?;
     let (a, b) = (lo + inset, hi - inset);
     if a >= b {
@@ -156,7 +163,7 @@ pub fn best_parting(m: &Mesh, w: V3, inset: f64) -> Option<Parting> {
     let total: f64 = tris.iter().map(|t| t.2).sum();
     let tol = (1e-4 * total).max(1e-6);
     // Below every centroid, every triangle is above the plane: the downward ones drag.
-    let mut here: f64 = tris.iter().filter(|t| t.1 < -s).map(|t| t.2).sum();
+    let mut here: f64 = tris.iter().filter(|t| t.1 < -s).map(|t| t.2 * weigh.0).sum();
     // The runs of heights between successive centroids, each with its undercut.
     let mut runs: Vec<(f64, f64, f64)> = Vec::new();
     let mut from = f64::NEG_INFINITY;
@@ -175,10 +182,10 @@ pub fn best_parting(m: &Mesh, w: V3, inset: f64) -> Option<Parting> {
         while i < tris.len() && tris[i].0 == level {
             let (_, n, area) = tris[i];
             if n > s {
-                here += area;
+                here += area * weigh.1;
             }
             if n < -s {
-                here -= area;
+                here -= area * weigh.0;
             }
             i += 1;
         }
