@@ -39,6 +39,25 @@ TOP_AT = lambda x, y: face([x, y, 16], TOP)  # noqa: E731
 BED_AT = lambda x, y: face([x, y, 0], BOTTOM)  # noqa: E731
 WALL_AT = lambda x, z: face([x, 0, z], FRONT)  # noqa: E731
 
+# A component's placement turned a quarter about Z and moved (100, 50, 0), as occurrence.move takes
+# it: the component's X runs along the world's +Y, its Y along -X. And the same 60 mm further along X.
+TURNED = [0, -1, 0, 100, 1, 0, 0, 50, 0, 0, 1, 0]
+TURNED_FAR = [0, -1, 0, 160, 1, 0, 0, 50, 0, 0, 1, 0]
+
+
+def turned_twice(name, length, width, height):
+    """A box drawn about its own origin in a component of its own, placed twice, turned: TURNED,
+    then a copy at TURNED_FAR (its body `<name> (<name>:2)`)."""
+    return [
+        cmd("component.create", name=name, grounded=False),
+        cmd("solid.box", length=length, width=width, height=height, corner=[0, 0, 0], name=f"{name} box", body_name=name),
+        cmd("component.activate", component="root"),
+        cmd("occurrence.move", occurrence=2, to_matrix=TURNED),
+        cmd("occurrence.copy", component=1),
+        cmd("occurrence.move", occurrence=4, to_matrix=TURNED_FAR),
+    ]
+
+
 # The test pieces' bodies, each marked to print on its bottom.
 PIECES = ["Hole ladder 2-10 mm +0.2", "Press-fit ladder 5 mm -0.15 to +0.15", "Overhang fan 35-75 deg", "Bridge ladder 5-20 mm", "Gap card 0.15-0.5 mm card"] + [
     f"Gap card 0.15-0.5 mm coin {g}" for g in ("0.15", "0.2", "0.25", "0.3", "0.35", "0.4", "0.5")]
@@ -57,6 +76,12 @@ fixtures = {
         cmd("component.activate", component="root"),
         cmd("occurrence.move", occurrence=2, to_matrix=[1, 0, 0, 100, 0, 1, 0, 50, 0, 0, 1, 0]),
     ],
+    # The bracket 40 x 20 x 10 in a component turned a quarter about Z, placed twice: its bodies lie
+    # from (80, 50, 0) to (100, 90, 10), and 60 mm further along X.
+    "bracket-turned.sc": turned_twice("Bracket", 40, 20, 10),
+    # A rail 400 x 30 x 20 in a component turned so, placed twice: its bodies run along Y from
+    # (70, 50, 0) and from (130, 50, 0).
+    "rail-turned.sc": turned_twice("Rail", 400, 30, 20),
     # A design whose profile holds a 0.6 mm nozzle and a 5 mm layer.
     "bad-profile.sc": [
         cmd("parameters.add", name="print_nozzle", expression="0.6 mm", unit="mm"),
@@ -130,6 +155,8 @@ cases = [
      {"passed": True, "checked": 1}, None),
     ("print-check-test-pieces", "print-check", "The printer's test pieces all print without support: what the fan, the ladder and the card measure is theirs to measure", {}, "test-pieces.sc",
      {"passed": True, "checked": 12}, None),
+    ("print-check-turned", "print-check", "The bracket's second placement, in a component turned a quarter about Z: its mesh read in the component and placed in the world, it prints without support", {"bodies": body("Bracket (Bracket:2)")}, "bracket-turned.sc",
+     {"passed": True, "checked": 1}, None),
     ("split", "split", "Defaults: a beam 400 mm long cut once to fit the bed, joined by two printed dowels; each piece stands on its cut face, the pins lie on a flat", {"body": body("Beam")}, "beam.sc",
      {"passed": True, "fit_bed": True, **faces("Beam A1", "Beam A2", f"Beam {PIN}")}, None, True),
     ("split-steel", "split", "The beam joined by two pressed 4 mm steel dowels", {"body": body("Beam"), "joint": "steel"}, "beam.sc",
@@ -152,6 +179,8 @@ cases = [
      {"passed": True, "fit_bed": True}, None),
     ("split-component", "split", "A rail 400 mm long in a component placed away from the origin: cut from a copy in the design, the rail hidden", {"body": body("Rail")}, "rail.sc",
      {"passed": True, **faces("Rail A1", "Rail A2", f"Rail {PIN}")}, None),
+    ("split-turned", "split", "The rail's second placement, in a component turned a quarter about Z: cut across from a copy in the design, the pieces named after the rail", {"body": body("Rail (Rail:2)")}, "rail-turned.sc",
+     {"passed": True, **faces("Rail A1", "Rail A2", f"Rail {PIN}")}, None, True),
     ("split-fits", "split", "A plate that fits the bed is refused: nothing to split", {"body": body("Plate")}, "plate.sc", None, "invalid_input"),
     ("split-refused", "split", "A jigsaw edge on a beam, which is no plate, is refused before anything changes", {"body": body("Beam"), "joint": "jigsaw"}, "beam.sc", None, "invalid_input"),
     ("fastener", "fastener", "Defaults: an M3 clearance hole through the plate's top, its mouth bevelled and its foot chamfered on the bed", {"faces": [TOP_AT(20, 20)]}, "plate.sc",
@@ -190,6 +219,10 @@ cases = [
      None, None),
     ("fastener-component", "fastener", "An M3 nut trap in the top of a bracket placed in the design: built in the bracket's component", {"type": "nut", "faces": [face([110, 60, 10], TOP, "Bracket")]}, "bracket.sc",
      None, None),
+    ("fastener-turned", "fastener", "A row of three M3 clearance holes 10 mm apart along the bracket turned a quarter about Z: drilled in its component, so both its placements get them", {"pattern": "grid", "columns": 1, "rows": 3, "pitch_y": 10, "faces": [face([90, 70, 10], TOP, "Bracket")]}, "bracket-turned.sc",
+     {"holes": 3}, None, True),
+    ("fastener-turned-circle", "fastener", "Four M3 x 5.7 insert pockets round a 6 mm circle on the turned bracket's second placement, in the world where it is", {"type": "insert", "pattern": "circle", "count": 4, "radius": 6, "faces": [face([150, 70, 10], TOP, "Bracket (Bracket:2)")]}, "bracket-turned.sc",
+     {"holes": 4}, None, True),
     ("fastener-refused", "fastener", "A printed thread lying in a wall is refused before anything changes", {"type": "tapped", "faces": [WALL_AT(20, 8)]}, "plate.sc", None, "invalid_input"),
     ("fastener-off-the-face", "fastener", "A grid that runs off the picked face is refused", {"pattern": "grid", "columns": 6, "pitch_x": 20, "faces": [TOP_AT(45, 30)]}, "plate.sc", None, "invalid_input"),
 ]

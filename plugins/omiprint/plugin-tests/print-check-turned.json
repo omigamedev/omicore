@@ -1,0 +1,28 @@
+{
+  "entry": "print-check",
+  "description": "The bracket's second placement, in a component turned a quarter about Z: its mesh read in the component and placed in the world, it prints without support",
+  "params": {
+    "bodies": [
+      {
+        "type": "body",
+        "name": "Bracket (Bracket:2)"
+      }
+    ]
+  },
+  "design": "bracket-turned.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "checked": 1
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 16000.0
+      }
+    },
+    "tolerance": 0.001
+  }
+}

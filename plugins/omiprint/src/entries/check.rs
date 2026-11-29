@@ -135,12 +135,14 @@ pub(crate) fn probe_of(body: &str) -> Option<Probe> {
 }
 
 /// The body's mesh in the world, as fine as SolidCraft gives it within its 16384 triangles: a
-/// chord of a two-thousandth of the body's size, coarser when that is too many.
+/// chord of a two-thousandth of the body's size, coarser when that is too many. `model.mesh` reads
+/// a component's own body, in the component's frame, by the body's own name: a later placement's
+/// world name, `Body (Component:2)`, it does not know. The body's placement takes it into the world.
 pub(crate) fn read_mesh(host: &mut dyn Host, body: &Body, diag: f64) -> Result<Mesh, Failure> {
     let mut tolerance = (diag / 2000.0).clamp(0.02, 0.5);
     let mut last = String::new();
     for _ in 0..5 {
-        match host.run("model.mesh", json!({"body": body.world, "tolerance": round(tolerance)})) {
+        match host.run("model.mesh", json!({"body": body.def, "tolerance": round(tolerance)})) {
             Ok(reply) => return Mesh::from_reply(&reply, &body.place).ok_or_else(|| Failure::Command("model.mesh".into(), format!("`{}` gave no mesh", body.world))),
             Err(Failure::Command(_, why)) => {
                 last = why;
@@ -594,6 +596,38 @@ mod tests {
         // A teardrop's wall reaches its top nowhere along it.
         let mut teardrop = Classify(|_: V3| json!({"class": "outside"}));
         assert_eq!(cylinders(&mut teardrop, "Block", &faces, [0.0, 0.0, 1.0], &mesh)[0].round_top, Some(false));
+    }
+
+    /// A host whose `model.mesh` knows the body `Bracket`, a tetrahedron in its component's frame,
+    /// by its own name only, as SolidCraft's does.
+    struct Meshes;
+
+    impl Host for Meshes {
+        fn run(&mut self, command: &str, args: Value) -> Result<Value, Failure> {
+            assert_eq!(command, "model.mesh");
+            match args["body"].as_str() {
+                Some("Bracket") => Ok(json!({"positions": [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], "triangles": [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]], "frame": "component-local-mm"})),
+                _ => Err(Failure::Command("model.mesh".into(), "invalid parameters for `model.mesh`: unknown body".into())),
+            }
+        }
+        fn progress(&mut self, _: f32, _: &str) {}
+        fn cancelled(&mut self) -> bool {
+            false
+        }
+        fn open_form(&mut self, _: &str, _: &Value) -> Result<(), Failure> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_later_placements_body_is_meshed_by_its_own_name_and_placed_in_the_world() {
+        // The bracket's second placement, turned a quarter about Z and moved (160, 50, 0).
+        let place = model::Place { x: [0.0, 1.0, 0.0], y: [-1.0, 0.0, 0.0], z: [0.0, 0.0, 1.0], at: [160.0, 50.0, 0.0] };
+        let body = Body { world: "Bracket (Bracket:2)".into(), def: "Bracket".into(), component: 1, occurrence: Some(4), place, path: vec![4] };
+        let mesh = read_mesh(&mut Meshes, &body, 50.0).unwrap();
+        // Its own X goes along the world's +Y.
+        assert_eq!(mesh.p[1], [160.0, 51.0, 0.0]);
+        assert_eq!(mesh.p[2], [159.0, 50.0, 0.0]);
     }
 
     #[test]

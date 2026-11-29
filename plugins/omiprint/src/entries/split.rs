@@ -440,12 +440,13 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let marked = host.run("body.print_faces", json!({"bodies": [world]}))?;
     let print_face = marked.get("bodies").and_then(|b| b.get(0)).filter(|b| b.get("status").and_then(Value::as_str) == Some("set")).and_then(|b| b.get("face")).and_then(Value::as_str).map(str::to_owned);
     let home = print_face.as_ref().and_then(|name| faces.flats.iter().find(|f| f.name == *name)).map_or([0.0, 0.0, 1.0], |f| scale(f.normal, -1.0));
-    // The planner's mesh: coarse, a three-hundredth of the part's size.
+    // The planner's mesh: coarse, a three-hundredth of the part's size, read by the body's own
+    // name in its component and placed in the world (`read_mesh`).
     let coarse = {
         let tolerance = (diag / 300.0).clamp(0.1, 2.0);
-        let reply = match host.run("model.mesh", json!({"body": world, "tolerance": round(tolerance)})) {
+        let reply = match host.run("model.mesh", json!({"body": body.def, "tolerance": round(tolerance)})) {
             Ok(r) => r,
-            Err(_) => host.run("model.mesh", json!({"body": world, "tolerance": round(4.0 * tolerance)}))?,
+            Err(_) => host.run("model.mesh", json!({"body": body.def, "tolerance": round(4.0 * tolerance)}))?,
         };
         Mesh::from_reply(&reply, &body.place).ok_or_else(|| Failure::Input("body", format!("`{world}` gave no mesh")))?
     };
@@ -534,8 +535,10 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
 
     // ---- the cuts --------------------------------------------------------------------------------
     host.progress(0.1, "cutting");
-    let stem = world.trim_end_matches(|c: char| c == ')' || c.is_ascii_digit() || c == '(' || c == ' ').to_owned();
-    let stem = if stem.is_empty() { world.clone() } else { stem };
+    // The pieces are named after the body's own name: a later placement's world name is
+    // `Body (Component:2)`.
+    let stem = body.def.trim_end_matches(|c: char| c == ')' || c.is_ascii_digit() || c == '(' || c == ' ').to_owned();
+    let stem = if stem.is_empty() { body.def.clone() } else { stem };
     let mut source = world.clone();
     let mut warnings: Vec<String> = Vec::new();
     if copied {
