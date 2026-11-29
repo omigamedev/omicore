@@ -1,0 +1,11 @@
+{
+  "entry": "block",
+  "description": "A tee whose bar has an even number of holes is refused",
+  "params": {
+    "kind": "tee",
+    "holes": 4
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

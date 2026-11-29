@@ -42,7 +42,12 @@ camera, kind, width, height, transparent, exposure, samples, frames and fps show
 
 A part with "move" is built inside a component of its own, which is then moved as occurrence.move
 moves it (world axes; a list of moves applies in order): its parts don't get the joints the plugin
-makes for parts placed in the design itself. Leave the part that an animation turns unmoved.
+makes for parts placed in the design itself. An entry that builds its parts in the design itself
+(omicore's Run::start_in_design, for parts that pick their own faces) leaves that component empty:
+each component its reply names is then moved instead, every placement of it the same way, which
+puts them where the component would have. Those parts keep their joints, which would hold them where
+they were made: give such an entry "joints": false (a move a joint undoes fails the shot). Leave
+the part that an animation turns unmoved.
 
 The camera turns about the parts: yaw is the heading in degrees (0 looks from the front, -Y, along
 +Y; -45 from front right), pitch the elevation and fov the vertical field of view (0:
@@ -150,9 +155,33 @@ def cargo_version(cargo_toml: Path) -> str:
     return found.group(1)
 
 
+def moved_occurrences(holder: str, reply, listing: dict) -> list:
+    """What a part's move moves: its holder, which the entry built its parts in; or, when the entry
+    built them in the design itself (omicore's Run::start_in_design does, for parts that pick their
+    own faces), every placement of each component its reply names, which the same move in world
+    axes takes where the holder would have."""
+    components = {c["name"]: c for c in listing["components"]}
+    made = (reply.get("result", reply) if isinstance(reply, dict) else {}).get("components") or []
+    held = components.get(holder, {}).get("id")
+    if not made or any(components.get(name, {}).get("parent") == held for name in made):
+        return [f"{holder}:1"]
+    return [o["name"] for name in made for o in components.get(name, {}).get("occurrences", [])]
+
+
+def run_moves(session: Session, name: str, steps: list, design: Path, save: Path) -> list:
+    """Runs `steps` on `design` (None: a new one) and saves the result; fails when a move did nothing
+    because a joint held the part to the design and put it back."""
+    results = session.run(name, steps, design=design, save=save)
+    stuck = [r.get("occurrence") for s, r in zip(steps, results) if s["command"] == "occurrence.move" and isinstance(r, dict) and r.get("reverted")]
+    if stuck:
+        raise Failed(f"joints held {len(stuck)} placement(s) where they were made: give the moved entries joints: false")
+    return results
+
+
 def build(session: Session, shot: dict, design: Path) -> dict:
-    """Runs the shot's entries and saves the design. Returns its components, bodies, bounds and joints."""
-    steps = []
+    """Runs the shot's entries and saves the design. Returns its components, bodies, bounds and joints.
+    A part that moves is run on its own, so that its reply says which components it made."""
+    steps, current = [], None
     for i, part in enumerate(shot["parts"], 1):
         if "command" in part:
             steps.append({"command": part["command"], "params": part.get("params", {})})
@@ -165,13 +194,19 @@ def build(session: Session, shot: dict, design: Path) -> dict:
             continue
         holder = f"Shot part {i}"
         steps += [{"command": "component.create", "params": {"name": holder, "activate": True, "grounded": False}}, entry,
-                  {"command": "component.activate", "params": {"component": "root"}}]
-        for move in moves if isinstance(moves, list) else [moves]:
-            steps.append({"command": "occurrence.move", "params": {"occurrence": f"{holder}:1", "space": "world", **move}})
+                  {"command": "component.activate", "params": {"component": "root"}},
+                  {"command": "component.list", "params": {"compact": True}}]
+        # Each part's design is a file of its own: a run never saves over the design it opened.
+        saved = design.with_name(f"{design.stem}-part{i}.sc")
+        *_, reply, _, listing = run_moves(session, f"{shot['name']}-build-part{i}", steps, current, saved)
+        current, steps = saved, []
+        for occurrence in moved_occurrences(holder, reply, listing):
+            for move in moves if isinstance(moves, list) else [moves]:
+                steps.append({"command": "occurrence.move", "params": {"occurrence": occurrence, "space": "world", **move}})
     steps += [{"command": "component.list", "params": {"compact": True, "bodies": True}},
               {"command": "render.scene", "params": {}},
               {"command": "joint.list", "params": {}}]
-    *_, listing, scene, joints = session.run(f"{shot['name']}-build", steps, save=design)
+    *_, listing, scene, joints = run_moves(session, f"{shot['name']}-build", steps, current, design)
     made = [c for c in listing["components"] if c["bodies"]]
     return {"components": [c["name"] for c in made],
             "bodies": [b for c in made for b in c["bodies"]],

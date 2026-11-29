@@ -400,6 +400,325 @@ def linkage_picture(rack, title):
     return plan(body, title)
 
 
+# ---- shocks --------------------------------------------------------------------------------------
+
+def down(c):
+    """Points of a 2-D drawing in pixels, y down, centred on `c`."""
+    return lambda pts: [(c[0] + x, c[1] + y) for x, y in pts]
+
+
+def shock_section(damper, title):
+    """A shock cut along its axis, standing: the body's walls and floor, the cap, the piston on its
+    shaft, and what damps it."""
+    to = down((256, 200))
+    body = []
+    bore, wall, top, bottom = 62, 16, -118, 104
+    oil = "#cfe6f7"
+    if damper == "oil":
+        body.append(poly(to([(-bore, top + 30), (bore, top + 30), (bore, bottom - 14), (-bore, bottom - 14)]), fill=oil, stroke=None))
+    # The walls, the floor round the shaft's hole, and the cap over the top.
+    for x in (-bore - wall, bore):
+        body.append(poly(to([(x, bottom), (x + wall, bottom), (x + wall, top + 18), (x, top + 18)]), fill=GREY[1]))
+    for x0, x1 in ((-bore - wall, -12), (12, bore + wall)):
+        body.append(poly(to([(x0, bottom), (x1, bottom), (x1, bottom - 16), (x0, bottom - 16)]), fill=GREY[1]))
+    vent = damper != "air"
+    cap = [(-bore - wall - 6, top + 18), (bore + wall + 6, top + 18), (bore + wall + 6, top), (-bore - wall - 6, top)]
+    body.append(poly(to(cap), fill=BLUE[0]))
+    if vent:
+        body.append(poly(to([(30, top - 2), (38, top - 2), (38, top + 20), (30, top + 20)]), fill=CARD, stroke=None))
+    # The shaft and the piston.
+    body.append(poly(to([(-10, -6), (10, -6), (10, bottom + 46), (-10, bottom + 46)]), fill=GREY[0]))
+    piston = [(-bore + 3, -24), (bore - 3, -24), (bore - 3, 0), (-bore + 3, 0)]
+    body.append(poly(to(piston), fill=BLUE[1]))
+    if damper == "oil":
+        for x in (-34, 34):
+            body.append(poly(to([(x - 5, -26), (x + 5, -26), (x + 5, 2), (x - 5, 2)]), fill=oil, stroke=None))
+        # The bladder sagging under the cap, and the shaft's O-ring.
+        body.append(poly(to([(-bore, top + 30), (-30, top + 46), (30, top + 46), (bore, top + 30)]), stroke=INK, width=LINE, closed=False, extra=' fill="none"'))
+        body.append(text(to([(0, 74)])[0], "oil", size=34))
+        body.append(text(to([(0, top + 76)])[0], "bladder", size=28))
+    if damper in ("friction", "air"):
+        for x in (-bore + 4, bore - 4):
+            body.append(circle(to([(x, -12)])[0], 9, fill=GREY[2]))
+        body.append(text(to([(bore + wall + 70, -2)])[0], "O-ring", size=30))
+    if damper in ("oil", "air"):
+        for x in (-14, 14):
+            body.append(circle(to([(x, bottom - 8)])[0], 6, fill=GREY[2]))
+        body.append(text(to([(bore + wall + 64, bottom - 2)])[0], "seal", size=30))
+    if damper == "air":
+        body.append(text(to([(0, top + 76)])[0], "air", size=34))
+    if damper == "none":
+        for x in (-36, 36):
+            body.append(poly(to([(x - 10, -26), (x + 10, -26), (x + 10, 2), (x - 10, 2)]), fill=CARD, stroke=None))
+        body.append(text(to([(0, 74)])[0], "no damping", size=30))
+    if vent:
+        body.append(text(to([(bore + wall + 62, top + 12)])[0], "vent", size=30))
+    return card(body, title)
+
+
+def end_scene(kind):
+    """A shock's end: the cap's eye across it, or a cup with a ball in it."""
+    s = pics.Scene()
+    cyl(s, "z", (0, 0, -1.6), 0.62, 0, 1.4, GREY)
+    if kind == "eye":
+        cyl(s, "z", (0, 0, -0.2), 0.42, 0, 0.3, BLUE)
+        cyl(s, "x", (-0.35, 0, 0.55), 0.48, 0, 0.7, BLUE, hole=0.22)
+        cyl(s, "x", (-0.9, 0, 0.55), 0.16, 0, 1.8, GREY)
+    else:
+        cup(s, (0, 0, -0.2), BLUE, r=0.6, h=0.62, ball=GREY, slots=4)
+    return s
+
+
+def coil(body, to, x, w, n, pitch, y0, section):
+    """A coil spring in half-section, its axis vertical at x: the wire's sections cut on the left,
+    the near half of each coil drawn across on the right."""
+    r = 70
+    for k in range(n + 1):
+        y = y0 - k * pitch
+        a, b = (x - r, y), (x + r, y - pitch / 2)
+        if k < n:
+            body.append(poly(to([a, b]), stroke=BLUE[2], width=w * 0.8, closed=False))
+        if section == "diamond":
+            body.append(poly(to([(x - r - w, y), (x - r, y - w), (x - r + w, y), (x - r, y + w)]), fill=BLUE[1]))
+            body.append(poly(to([(x + r - w, y - pitch / 2), (x + r, y - pitch / 2 - w), (x + r + w, y - pitch / 2), (x + r, y - pitch / 2 + w)]), fill=BLUE[1]))
+        else:
+            body.append(circle(to([(x - r, y)])[0], w * 0.8, fill=GREY[1]))
+            body.append(circle(to([(x + r, y - pitch / 2)])[0], w * 0.8, fill=GREY[1]))
+
+
+def spring_picture(kind, title):
+    to = down((256, 196))
+    body = [poly(to([(-150, 150), (150, 150)]), stroke=GREY[2], width=THIN, closed=False)]
+    coil(body, to, 0, 16 if kind == "printed" else 9, 4, 52, 124, "diamond" if kind == "printed" else "round")
+    body.append(text(to([(0, -150)])[0], "45° undersides" if kind == "printed" else "steel wire", size=32))
+    return card(body, title)
+
+
+def spring_print_picture(kind, title):
+    """The spring and the body as they print: side by side, or the spring round the body."""
+    to = down((256, 200))
+    bed = 132
+    body = [poly(to([(-230, bed), (230, bed)]), stroke=GREY[2], width=THIN, closed=False)]
+    bx = 0 if kind == "in_place" else -130
+    body.append(poly(to([(bx - 34, bed), (bx + 34, bed), (bx + 34, bed - 160), (bx - 34, bed - 160)]), fill=GREY[1]))
+    sx = 0 if kind == "in_place" else 100
+    small = []
+    coil(small, to, sx, 12, 4, 44, bed - 14, "diamond")
+    body += small
+    if kind == "in_place":
+        body.append(text(to([(-120, bed - 168)])[0], "gap", size=30))
+        body += pics.arrow(to([(-110, bed - 160), (-38, bed - 120)]))
+    return card(body, title)
+
+
+def shaft_scene(kind):
+    s = pics.Scene()
+    if kind == "printed":
+        d = [(0.3 * math.cos(t), 0.3 * math.sin(t)) for t in (math.radians(-44.4) + i * math.radians(268.8) / 24 for i in range(25))]
+        slab(s, [(v + 0.21, u) for u, v in d], -1.8, 1.8, BLUE, axis="x", origin=(0, 0, 0))
+    else:
+        cyl(s, "x", (-1.8, 0, 0.3), 0.28, 0, 3.6, GREY)
+    cyl(s, "x", (1.3, 0, 0.3), 0.85, 0, 0.32, BLUE, hole=0.3)
+    return s
+
+
+# ---- blocks --------------------------------------------------------------------------------------
+
+def holes_on(s, centres, z, r=0.2, roles=BLUE):
+    """Holes on a flat top at height z, as dark ellipses."""
+    dw = s.body()
+    for x, y in centres:
+        dw.face([[kit.Arc("z", (x, y, z), r, 0, TAU)]], roles[2])
+
+
+def flat_arm(s, a, b, t=0.36, w=0.42, roles=BLUE):
+    """A flat arm of the grid between hole centres a and b, its holes every unit along it."""
+    slab(s, stadium(a, b, w), 0, t, roles)
+    n = round(math.dist(a, b))
+    holes_on(s, [(a[0] + (b[0] - a[0]) * k / max(n, 1), a[1] + (b[1] - a[1]) * k / max(n, 1)) for k in range(n + 1)], t, roles=roles)
+
+
+def block_scene(kind):
+    s = pics.Scene()
+    if kind == "beam":
+        flat_arm(s, (-2.5, 0), (2.5, 0))
+    elif kind == "bent":
+        flat_arm(s, (-2.0, 0), (0, 0))
+        a = math.radians(45)
+        flat_arm(s, (0, 0), (3 * math.cos(a), 3 * math.sin(a)))
+    elif kind == "corner":
+        flat_arm(s, (0, 0), (3, 0))
+        flat_arm(s, (0, 0), (0, 2))
+    elif kind == "tee":
+        flat_arm(s, (-2, 0), (2, 0))
+        flat_arm(s, (0, 0), (0, -2))
+    elif kind == "plate":
+        slab(s, [(-2.4, -1.4), (2.4, -1.4), (2.4, 1.4), (-2.4, 1.4)], 0, 0.18, BLUE)
+        holes_on(s, [(x, y) for x in (-2, -1, 0, 1, 2) for y in (-1, 0, 1)], 0.18)
+    elif kind == "cube":
+        box(s, -0.6, -0.6, 0, 0.6, 0.6, 1.2, BLUE)
+        holes_on(s, [(0, 0)], 1.2, r=0.26)
+        dw = s.body()
+        dw.face([[kit.Arc("x", (0.6, 0, 0.6), 0.26, 0, TAU)]], BLUE[2])
+        dw.face([[kit.Arc("y", (0, 0.6, 0.6), 0.26, 0, TAU)]], BLUE[2])
+    elif kind == "pin":
+        flat_arm(s, (-1.5, 0), (1.5, 0), roles=GREY)
+        cyl(s, "z", (0, 0, 0.36), 0.2, 0, 0.9, BLUE)
+    elif kind == "axle":
+        flat_arm(s, (-1.5, 0), (1.5, 0), roles=GREY)
+        cross = [kit.polar(0.24 if k % 3 in (1, 2) else 0.09, math.radians(45 + 90 * (k // 3)) + (math.radians(-20) if k % 3 == 1 else math.radians(20) if k % 3 == 2 else 0)) for k in range(12)]
+        slab(s, cross, 0.36, 1.5, BLUE)
+    else:
+        flat_arm(s, (-1.5, 0), (1.5, 0), roles=GREY)
+        cyl(s, "z", (0, 0, 0.36), 0.36, 0, 0.3, BLUE, hole=0.2)
+    return s
+
+
+def grid_pin_scene(kind):
+    """A pin lying on its flat, as it prints: plain, with slotted beaded ends, or half an axle."""
+    s = pics.Scene()
+    d = [(0.26 * math.cos(t), 0.26 * math.sin(t)) for t in (math.radians(-44.4) + i * math.radians(268.8) / 24 for i in range(25))]
+    lie = [(v + 0.18, u) for u, v in d]
+    if kind == "axle_pin":
+        slab(s, lie, -1.6, 0.0, BLUE, axis="x")
+        cross = [(0.18 + 0.26 * math.sin(a), 0.26 * math.cos(a)) for a in (math.radians(45 + 90 * k) for k in range(4))]
+        arms = []
+        for k in range(4):
+            a = math.radians(45 + 90 * k)
+            for da, rr in ((-0.32, 0.1), (-0.12, 0.27), (0.12, 0.27), (0.32, 0.1)):
+                arms.append((0.18 + rr * math.sin(a + da), rr * math.cos(a + da)))
+        slab(s, arms, 0.0, 1.6, BLUE, axis="x")
+        _ = cross
+    else:
+        slab(s, lie, -1.6, 1.6, BLUE, axis="x")
+        if kind == "snap":
+            bead = [(v + 0.18, u) for u, v in [(0.32 * math.cos(t), 0.32 * math.sin(t)) for t in (math.radians(-34) + i * math.radians(248) / 24 for i in range(25))]]
+            for x0 in (-1.6, 1.42):
+                slab(s, bead, x0, x0 + 0.18, BLUE, axis="x")
+            # The slots splitting the ends, seen on top.
+            dw = s.body()
+            for x0, x1 in ((-1.6, -0.95), (0.95, 1.6)):
+                dw.face([[(x0, -0.05, 0.445), (x1, -0.05, 0.445), (x1, 0.05, 0.445), (x0, 0.05, 0.445)]], GREY[2], stroke=False)
+    return s
+
+
+def section_scene(kind):
+    s = pics.Scene()
+    if kind == "hex":
+        hexagon = [kit.polar(0.3, k * math.pi / 3) for k in range(6)]
+        slab(s, [(v + 0.26, u) for u, v in hexagon], -1.6, 1.6, BLUE, axis="x")
+    else:
+        arms = []
+        for k in range(4):
+            a = math.radians(45 + 90 * k)
+            for da, rr in ((-0.32, 0.1), (-0.12, 0.3), (0.12, 0.3), (0.32, 0.1)):
+                arms.append((0.22 + rr * math.sin(a + da), rr * math.cos(a + da)))
+        slab(s, arms, -1.6, 1.6, BLUE, axis="x")
+    return s
+
+
+# ---- brackets ------------------------------------------------------------------------------------
+
+def rounded(corners, r, n=8):
+    """A convex polygon's outline grown by r: its corners' arcs joined by its sides' offsets."""
+    corners = kit.ccw(list(corners))
+    out = []
+    for i, c in enumerate(corners):
+        a, b = corners[i - 1], corners[(i + 1) % len(corners)]
+        t0 = math.atan2(c[1] - a[1], c[0] - a[0]) - math.pi / 2
+        t1 = math.atan2(b[1] - c[1], b[0] - c[0]) - math.pi / 2
+        while t1 < t0:
+            t1 += TAU
+        out += [kit.polar(r, t0 + (t1 - t0) * k / n, c) for k in range(n + 1)]
+    return out
+
+
+def teardrop_on(s, x, y, z, r, roles=BLUE):
+    """A teardrop hole on a face square to Y at y, pointing up, as it prints."""
+    pts = [(x + r * math.cos(t), y, z + r * math.sin(t)) for t in (math.radians(135) + i * math.radians(270) / 24 for i in range(25))]
+    pts.append((x, y, z + math.sqrt(2) * r))
+    s.body().face([pts], roles[2])
+
+
+def holes_across(s, centres, x, r=0.16, roles=BLUE):
+    """Round holes on a face square to X at x, at (y, z) centres."""
+    dw = s.body()
+    for y, z in centres:
+        dw.face([[kit.Arc("x", (x, y, z), r, 0, TAU)]], roles[2])
+
+
+def gusset_web(s, x0, x1, t, g, roles=BLUE):
+    """A 45° web in an L's inside corner, from x0 to x1: its legs g along +y on the lying leg's top
+    (z = t) and up the standing leg's face (y = 0)."""
+    slab(s, [(0, t), (g, t), (0, t + g)], x0, x1, roles, axis="x")
+
+
+def l_bracket(s, width, lying, standing, t, lying_holes, standing_holes, gussets=True, r=0.22):
+    """An L lying on its leg along +y from the standing leg at y in [-t, 0]."""
+    w = width / 2
+    box(s, -w, -t, 0, w, 0, standing, BLUE)
+    for x, z in standing_holes:
+        teardrop_on(s, x, 0, z, r)
+    box(s, -w, -t, 0, w, lying, t, BLUE)
+    holes_on(s, lying_holes, t, r=r)
+    if gussets:
+        g = 0.8 * min(lying, standing - t)
+        gusset_web(s, -w, -w + t, t, g)
+        gusset_web(s, w - t, w, t, g)
+
+
+def bracket_scene(kind):
+    s = pics.Scene()
+    if kind == "angle":
+        l_bracket(s, 1.6, 3.1, 3.4, 0.3, [(0, 0.6 + k) for k in range(3)], [(0, 0.85 + k) for k in range(3)])
+    elif kind == "tower":
+        l_bracket(s, 3.6, 1.1, 5.0, 0.42, [(x, 0.55) for x in (-1, 0, 1)], [(x, 4.5 - k) for x in (-1, 0, 1) for k in range(3)], r=0.13)
+    elif kind == "channel":
+        box(s, -1.5, -0.7, 0, 1.5, -0.4, 1.2, BLUE)
+        box(s, -1.5, -0.7, 0, 1.5, 0.7, 0.3, BLUE)
+        holes_on(s, [(-1, 0), (0, 0), (1, 0)], 0.3)
+        box(s, -1.5, 0.4, 0, 1.5, 0.7, 1.2, BLUE)
+        for x in (-1, 0, 1):
+            teardrop_on(s, x, 0.7, 0.75, 0.22)
+    elif kind == "gusset":
+        slab(s, rounded([(0, 0), (2, 0), (0, 2)], 0.5), 0, 0.3, BLUE)
+        holes_on(s, [(0, 0), (1, 0), (2, 0), (0, 1), (0, 2), (1, 1)], 0.3, r=0.25)
+    elif kind == "clamp":
+        slab(s, stadium((-0.5, -1.25), (0.5, -1.25), 0.5), 0, 0.3, BLUE)
+        holes_on(s, [(-0.5, -1.25), (0.5, -1.25)], 0.3, r=0.25)
+        cyl(s, "z", (0, 0, 0), 0.68, 0, 1.0, BLUE, hole=0.42)
+        box(s, -0.48, 0.2, 0, 0.48, 1.18, 1.0, BLUE)
+        dw = s.body()
+        dw.face([[(-0.08, 0.36, 1.0), (0.08, 0.36, 1.0), (0.08, 1.18, 1.0), (-0.08, 1.18, 1.0)]], BLUE[2], stroke=False)
+        dw.face([[(0.08, 1.18, 0.0), (0.08, 1.18, 1.0), (-0.08, 1.18, 1.0), (-0.08, 1.18, 0.0)]], BLUE[2], stroke=False)
+        hexagon = [(0.78 + 0.3 * math.cos(a), 0.5 + 0.3 * math.sin(a)) for a in (k * math.pi / 3 for k in range(6))]
+        dw.face([[(0.48, y, z) for y, z in hexagon]], BLUE[2])
+    elif kind == "post":
+        slab(s, stadium((-1, 0), (1, 0), 0.5), 0, 0.3, BLUE)
+        holes_on(s, [(-1, 0), (1, 0)], 0.3, r=0.25)
+        cone(s, (0, 0, 0.3), 0.5, 0.3, 0.2, BLUE)
+        cyl(s, "z", (0, 0, 0.5), 0.3, 0, 3.5, BLUE)
+        dw = s.body()
+        for z in (3.6, 3.1, 2.6, 2.1):
+            dw.face([[kit.Arc("y", (0, 0.3, z), 0.11, 0, TAU)]], BLUE[2])
+    elif kind == "servo":
+        box(s, -2.75, -2.0, 0, 2.75, 2.0, 0.3, BLUE)
+        holes_on(s, [(x, y) for x in (-2, -1, 0, 1, 2) for y in (-1.5, 1.5)], 0.3, r=0.25)
+        box(s, -2.75, -1.0, 0.3, -2.05, 1.0, 2.95, BLUE)
+        box(s, -2.0, -1.0, 0.3, 2.0, 1.0, 3.9, GREY)
+        box(s, -2.72, -1.0, 2.95, 2.72, 1.0, 3.2, GREY)
+        cyl(s, "z", (-0.98, 0, 3.9), 0.45, 0, 0.5, GREY)
+        box(s, 2.05, -1.0, 0.3, 2.75, 1.0, 2.95, BLUE)
+    elif kind == "steering":
+        slab(s, stadium((-1, 0), (1, 0), 0.55), 0, 0.3, BLUE)
+        holes_on(s, [(-1, 0), (1, 0)], 0.3, r=0.25)
+        cyl(s, "z", (0, 0, 0.3), 0.45, 0, 0.8, BLUE, hole=0.13)
+    else:
+        slab(s, stadium((-1.5, 0), (1.5, 0), 1.0), 0, 0.6, BLUE)
+        holes_on(s, [(-0.5, 0), (0.5, 0)], 0.6, r=0.25)
+    return s
+
+
 # ---- all of them ---------------------------------------------------------------------------------
 
 def pictures():
@@ -419,6 +738,24 @@ def pictures():
     out["steer-front"] = steer_picture(False, "The tie rod in front of the axle")
     out["link-bellcrank"] = linkage_picture(False, "Bellcranks and a drag link")
     out["link-rack"] = linkage_picture(True, "A rack and pinion")
+    for damper, title in [("friction", "An O-ring's friction"), ("oil", "Oil through the piston"), ("air", "Sealed air"), ("none", "The spring only")]:
+        out[f"damper-{damper}"] = shock_section(damper, title)
+    out.update(scenes({"end-eye": (end_scene("eye"), "An eye for an M3 screw"), "end-cup": (end_scene("cup"), "A ball cup over a ball stud")}))
+    out["spring-printed"] = spring_picture("printed", "A printed spring of diamond wire")
+    out["spring-bought"] = spring_picture("bought", "A bought steel spring")
+    out["spring-own"] = spring_print_picture("own", "The spring printed on its own")
+    out["spring-in-place"] = spring_print_picture("in_place", "The spring printed round the body")
+    out.update(scenes({"shaft-printed": (shaft_scene("printed"), "A printed shaft on its flat"), "shaft-steel": (shaft_scene("steel"), "A steel rod")}))
+    kinds = [("beam", "A beam"), ("bent", "A bent beam"), ("corner", "A corner"), ("tee", "A tee"), ("plate", "A plate"), ("cube", "A cube connector"),
+             ("pin", "A pin in a beam"), ("axle", "An axle in a beam"), ("spacer", "A spacer on a beam")]
+    out.update(scenes({f"block-{k}": (block_scene(k), t) for k, t in kinds}))
+    out.update(scenes({"pin-friction": (grid_pin_scene("friction"), "A friction pin"), "pin-snap": (grid_pin_scene("snap"), "A snap pin, its ends slotted"), "pin-axle": (grid_pin_scene("axle_pin"), "An axle-pin")}))
+    out.update(scenes({"axle-cross": (section_scene("cross"), "A cross axle"), "axle-hex": (section_scene("hex"), "A hex axle")}))
+    brackets = [("angle", "An angle bracket and its gussets"), ("channel", "A U channel"), ("gusset", "A gusset plate"), ("clamp", "A tube clamp, split and screwed"), ("post", "A body post"),
+                ("tower", "A shock tower"), ("servo", "A servo mount and its servo"), ("steering", "The steering's bellcrank post"), ("bumper", "A TPU bumper")]
+    # Each fitted to its card: the kinds differ too much in size to share a scale.
+    for k, t in brackets:
+        out.update(scenes({f"bracket-{k}": (bracket_scene(k), t)}))
     return out
 
 

@@ -1,0 +1,24 @@
+{
+  "entry": "block",
+  "description": "A cross axle 4 pitches long",
+  "params": {
+    "kind": "axle",
+    "holes": 4
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Cross axle 4.45 x 40"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 453.326
+      }
+    },
+    "tolerance": 0.001
+  }
+}

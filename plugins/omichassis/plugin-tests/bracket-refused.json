@@ -1,0 +1,11 @@
+{
+  "entry": "bracket",
+  "description": "A gusset plate with a leg of one hole is refused",
+  "params": {
+    "kind": "gusset",
+    "holes": 1
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}
