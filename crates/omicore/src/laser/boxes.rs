@@ -8,10 +8,10 @@
 //! panel that ranks highest (front and back, then the sides, then the floor and the top). Every
 //! piece of a joint belongs to one panel only, so the panels fit together; each panel is then its
 //! slab, seen from inside the box, less every piece that belongs to another, and the notches are
-//! widened by the play. A floor raised one sheet off the bottom (tab and slot) turns its fingers
-//! into tabs through closed slots in the walls; a floor and a top standing out of the walls by a lip
-//! (T-slot) take the walls' tabs in slots, and screws through them into T-slots in the walls'
-//! edges, each holding a captive nut.
+//! widened so that each finger is the play narrower than its notch. A floor raised one sheet off
+//! the bottom (tab and slot) turns its fingers into tabs through closed slots in the walls; a floor
+//! and a top standing out of the walls by a lip (T-slot) take the walls' tabs in slots, and screws
+//! through them into T-slots in the walls' edges, each holding a captive nut.
 
 use super::panel::{region, segments, Rect};
 use crate::hardware::{Clearance, Nut, Size};
@@ -64,7 +64,8 @@ pub struct Spec {
     pub t: f64,
     /// How wide a finger is.
     pub finger: f64,
-    /// Added to every notch and slot, so the panels go together.
+    /// The clearance between each finger or tab and its notch or slot, in all, so the panels go
+    /// together: what the fit ladder's tab that goes in by hand reads.
     pub play: f64,
     pub style: Style,
     pub lid: Lid,
@@ -352,15 +353,18 @@ pub fn plan(spec: &Spec) -> Result<Plan, Refusal> {
     let mut holes: Vec<Vec<(P, f64)>> = vec![Vec::new(); n];
     let mut screws = 0;
     let panel_rect = |s: &Slab| s.frame.rect(&s.b);
-    // Loses `cell` from panel `k`: widened by half the play each way along `axis`, the joint's,
-    // and across it too where it is a closed slot.
+    // Loses `cell` from panel `k`: widened by a quarter of the play each way along `axis`, the
+    // joint's, so that a finger, which loses a quarter to each notch beside it, is half the play
+    // narrower and its notch in the other panel half the play wider: the play between them in all,
+    // half of it each side. Where the cell is a closed slot, widened across too, by half the play
+    // each way, round a tab that is a sheet thick.
     let lose = |cuts: &mut Vec<Vec<Rect>>, k: usize, cell: &Aabb, axis: usize| {
         let s = &slabs[k];
         let r = s.frame.rect(cell);
         let along_u = s.frame.u.0 == axis;
         let outer = panel_rect(s);
         let closed = r.x0 > outer.x0 + 1e-9 && r.x1 < outer.x1 - 1e-9 && r.y0 > outer.y0 + 1e-9 && r.y1 < outer.y1 - 1e-9;
-        let (mut dx, mut dy) = if along_u { (play / 2.0, 0.0) } else { (0.0, play / 2.0) };
+        let (mut dx, mut dy) = if along_u { (play / 4.0, 0.0) } else { (0.0, play / 4.0) };
         if closed {
             if along_u {
                 dy = play / 2.0;
@@ -654,6 +658,90 @@ mod tests {
         s.play = 0.1;
         let loose: f64 = plan(&s).unwrap().panels.iter().map(|q| area(q) * 3.0).sum();
         assert!(loose < total && total - loose < 400.0, "{loose}");
+    }
+
+    /// Who holds material at `w`, a point of the assembled box: of `panels`, a bit each.
+    fn holders(p: &Plan, panels: [&str; 2], t: f64, w: V3) -> u8 {
+        let mut who = 0;
+        for (bit, key) in panels.iter().enumerate() {
+            let q = p.panels.iter().find(|q| q.key == *key).unwrap();
+            let d = [0, 1, 2].map(|i| w[i] - q.place.at[i]);
+            let along = |a: V3| a[0] * d[0] + a[1] * d[1] + a[2] * d[2];
+            let (u, v, depth) = (along(q.place.x), along(q.place.y), along(q.place.z));
+            if depth > 0.0 && depth < t && crate::outline::clearance(&q.cut, [u, v]) > 0.0 {
+                who |= 1 << bit;
+            }
+        }
+        who
+    }
+
+    /// The runs along the line from `a` to `b` of who holds material there (`holders`): each run's
+    /// holders and length, every change found to a nanometre.
+    fn runs(p: &Plan, panels: [&str; 2], t: f64, a: V3, b: V3) -> Vec<(u8, f64)> {
+        let length = (0..3).map(|i| (b[i] - a[i]).powi(2)).sum::<f64>().sqrt();
+        let at = |s: f64| holders(p, panels, t, [0, 1, 2].map(|i| a[i] + s * (b[i] - a[i])));
+        let step = 0.02 / length;
+        let (mut out, mut was, mut from, mut s) = (Vec::new(), at(0.0), 0.0, 0.0);
+        while s < 1.0 {
+            let next = (s + step).min(1.0);
+            let now = at(next);
+            if now != was {
+                let (mut lo, mut hi) = (s, next);
+                for _ in 0..60 {
+                    let m = (lo + hi) / 2.0;
+                    if at(m) == was {
+                        lo = m;
+                    } else {
+                        hi = m;
+                    }
+                }
+                out.push((was, (hi - from) * length));
+                (was, from) = (now, hi);
+            }
+            s = next;
+        }
+        out.push((was, (1.0 - from) * length));
+        out
+    }
+
+    /// The gaps between the material of two panels along a line: the runs neither holds, between
+    /// runs one does. Panics where both hold material.
+    fn gaps(runs: &[(u8, f64)]) -> Vec<f64> {
+        assert!(runs.iter().all(|(who, _)| *who != 3), "two panels in one place: {runs:?}");
+        let first = runs.iter().position(|(who, _)| *who != 0).unwrap();
+        let last = runs.iter().rposition(|(who, _)| *who != 0).unwrap();
+        runs[first..=last].iter().filter(|(who, _)| *who == 0).map(|(_, l)| *l).collect()
+    }
+
+    #[test]
+    fn the_play_is_the_clearance_between_each_finger_and_its_notch_half_of_it_each_side() {
+        let (play, t, xo, yo) = (0.2, 3.0, 86.0, 56.0);
+        // A finger box: along the floor's joint with the front, 13 segments, every finger half the
+        // play from the material either side of it, as the fit ladder's tab of 0.2 in its notch.
+        let mut s = spec(Style::Finger, Lid::Open);
+        s.play = play;
+        let p = plan(&s).unwrap();
+        let line = gaps(&runs(&p, ["floor", "front"], t, [-xo / 2.0 - 1.0, t / 2.0 - yo / 2.0, t / 2.0], [xo / 2.0 + 1.0, t / 2.0 - yo / 2.0, t / 2.0]));
+        assert_eq!(line.len(), 12, "{line:?}");
+        assert!(line.iter().all(|g| (g - play / 2.0).abs() < 1e-6), "{line:?}");
+        // Tab and slot: the floor's tabs through the front's closed slots, half the play from the
+        // slot all round, along the joint and across it.
+        let mut s = spec(Style::Tab, Lid::Open);
+        s.play = play;
+        let p = plan(&s).unwrap();
+        let along = runs(&p, ["floor", "front"], t, [-xo / 2.0 - 1.0, t / 2.0 - yo / 2.0, 1.5 * t], [xo / 2.0 + 1.0, t / 2.0 - yo / 2.0, 1.5 * t]);
+        let line = gaps(&along);
+        assert_eq!(line.len(), 12, "{line:?}");
+        assert!(line.iter().all(|g| (g - play / 2.0).abs() < 1e-6), "{line:?}");
+        // The middle of the floor's first tab, and up through its slot.
+        let mut x = -xo / 2.0 - 1.0;
+        let tab = along.iter().find_map(|(who, l)| {
+            x += l;
+            (*who == 1).then_some(x - l / 2.0)
+        });
+        let across = gaps(&runs(&p, ["floor", "front"], t, [tab.unwrap(), t / 2.0 - yo / 2.0, -1.0], [tab.unwrap(), t / 2.0 - yo / 2.0, 3.0 * t + 1.0]));
+        assert_eq!(across.len(), 2, "{across:?}");
+        assert!(across.iter().all(|g| (g - play / 2.0).abs() < 1e-6), "{across:?}");
     }
 
     #[test]

@@ -127,7 +127,8 @@ them on the sheet you will use, read them, and save what you read in the profile
 - **Fit ladder.** Nine slots from 0.20 mm narrower to 0.20 wider than the sheet, in 0.05 steps:
   slide a scrap of your sheet into them; the narrowest it goes into by hand is its fit, the
   thickness to save. Seven tabs from a finger's width to 0.30 less: the widest that goes into the
-  slot bar's finger notch by hand is the play boxes want.
+  slot bar's finger notch by hand is the play boxes want, each finger that much narrower than its
+  notch. Type its number in as a box's Play.
 - **Hole gauge.** Holes for 2, 3 and 4 mm pins from 0.10 under to 0.10 over, M3's three clearance
   holes (3.2, 3.4, 3.6), and seats for 6, 7, 8, 10 and 13 mm bearings.
 - **Finger-joint pair.** Two plates whose fingers join at the profile's kerf and the play you give:
@@ -192,8 +193,9 @@ fine marker, then score and snap the Lexan or cut it with curved scissors.
 
 Each joint takes an odd number of fingers about the finger width (2 × the sheet by default), so
 both its ends belong to one panel; at each corner the cube where three panels meet belongs to one
-of them, held by its fingers along an edge. Every notch and slot is wider by the **play**, on top
-of the kerf. Mounting holes on the Omi or toy grid go through the floor. Each panel is laid flat in
+of them, held by its fingers along an edge. Each finger or tab is narrower than its notch or slot
+by the **play**, half of it each side, on top of the kerf: the fit ladder's tab that goes into its
+notch by hand reads the play to give. Mounting holes on the Omi or toy grid go through the floor. Each panel is laid flat in
 front of the box, as it is cut, and placed again in the assembled box: the same part twice.
 
 ![A T-slot box with a closed top, screwed together with captive M3 nuts](images/tslot-box.png)

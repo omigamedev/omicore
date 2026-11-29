@@ -119,7 +119,7 @@ pub fn entry() -> Entry {
     fields.push(choice("piece", "Test pieces", "all", &PIECES).help("Which test pieces to lay out, drawn with the design's profile: cut them on the sheet you will use").section("Test pieces").link(readme::PIECES).when(pieces()));
     fields.push(
         num("play", "Finger-joint pair's play (mm)", 0.05, 0.0, 0.3)
-            .help("Added to the notches of the finger-joint pair, in mm: 0 for a press fit, 0.05 by hand, 0.1 loose. The fit ladder's tabs tell yours")
+            .help("How much narrower each of the finger-joint pair's fingers is than its notch, in mm, as a box's play: 0 for a press fit, 0.05 by hand, 0.1 loose. The fit ladder's tabs tell yours")
             .when(pieces().and(When::NoneOf("piece", &["kerf", "fits", "holes", "engrave"]))),
     );
     form("laser", "Laser profile and test pieces", "Laser", true, fields)

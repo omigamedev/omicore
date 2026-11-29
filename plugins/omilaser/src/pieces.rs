@@ -191,15 +191,16 @@ pub fn hole_gauge() -> Drawing {
     d
 }
 
-/// The finger-joint pair: two plates 40 × 30 joined along an edge by fingers a finger wide, the
-/// notches of each widened by `play`. The first has its fingers up, the second its notches down.
+/// The finger-joint pair: two plates 40 × 30 joined along an edge by fingers a finger wide, each
+/// finger `play` narrower than its notch, as a box's are: every notch of each widened by a quarter
+/// of it each side. The first has its fingers up, the second its notches down.
 pub fn joint_pair(t: f64, finger: f64, play: f64, kerf: f64) -> [Drawing; 2] {
     let (w, h) = (40.0, 30.0);
     let n = segments(w, finger, t);
     let s = w / n as f64;
     let (mut gaps_a, mut notches_b) = (Vec::new(), Vec::new());
     for k in 0..n {
-        let (x0, x1) = (k as f64 * s - play / 2.0, (k + 1) as f64 * s + play / 2.0);
+        let (x0, x1) = (k as f64 * s - play / 4.0, (k + 1) as f64 * s + play / 4.0);
         if k % 2 == 1 {
             gaps_a.push(Rect::new(x0, h, x1, h + t + 1.0));
         } else {
@@ -258,7 +259,7 @@ pub fn build(host: &mut dyn Host, ctx: &Ctx, which: &Which, play: f64) -> Result
                 let pitch = (t + 9.0).max(12.0);
                 parts.push(("Fit ladder slots", s, [10.0 * pitch + 16.0, 28.0]));
                 parts.push(("Fit ladder tabs", fit_tabs(finger), [100.0, 24.0]));
-                readings.insert("fit_ladder".into(), json!(format!("slide a scrap of the sheet into the slots: the narrowest it goes into by hand is your sheet's fit; save its width as the profile's Thickness. Then push the tabs into the {} mm notch: the widest that goes in by hand is the play boxes want", mark(finger))));
+                readings.insert("fit_ladder".into(), json!(format!("slide a scrap of the sheet into the slots: the narrowest it goes into by hand is your sheet's fit; save its width as the profile's Thickness. Then push the tabs into the {} mm notch: the widest that goes in by hand is the play boxes want, the number to type in as a box's Play", mark(finger))));
             }
             Test::Holes => {
                 parts.push(("Hole gauge", hole_gauge(), [104.0, 90.0]));
@@ -301,7 +302,7 @@ pub fn build(host: &mut dyn Host, ctx: &Ctx, which: &Which, play: f64) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use omicore::outline::{enclosed_area, loops, P};
+    use omicore::outline::{clearance, enclosed_area, loops, P};
 
     #[test]
     fn a_set_of_test_pieces_fits_a_400_mm_bed_in_rows() {
@@ -359,12 +360,31 @@ mod tests {
 
     #[test]
     fn the_joint_pairs_fingers_fill_each_others_notches_less_the_play() {
-        for play in [0.0, 0.1] {
+        for play in [0.0, 0.1, 0.2] {
             let [a, b] = joint_pair(3.0, 6.0, play, 0.1);
             let (aa, ab) = (enclosed_area(&a.cut, 0.01), enclosed_area(&b.cut, 0.01));
-            // 5 segments of 8: A has three fingers up, B two down; each loses its notches' play.
-            assert!((aa - (1200.0 + 3.0 * 24.0 - 2.0 * 3.0 * play)).abs() < 1e-6, "{aa}");
-            assert!((ab - (1200.0 + 2.0 * 24.0 - (3.0 * play - play) * 3.0)).abs() < 1e-6, "{ab}");
+            // 5 segments of 8: A has three fingers up, B two down; A's two gaps and B's three
+            // notches, the end ones open to the side, each widened a quarter of the play a side.
+            assert!((aa - (1200.0 + 3.0 * 24.0 - 3.0 * play)).abs() < 1e-6, "{aa}");
+            assert!((ab - (1200.0 + 2.0 * 24.0 - 3.0 * play)).abs() < 1e-6, "{ab}");
+            if play == 0.0 {
+                continue;
+            }
+            // Pressed together, B on A's fingers: along the joint, every finger is half the play
+            // from the material each side of it, the play in all, as the fit ladder's tabs read it.
+            let (mut runs, mut was, mut from) = (Vec::new(), (false, false), 0.0);
+            for i in 0..=40_000 {
+                let x = f64::from(i) * 0.001;
+                let now = (clearance(&a.cut, [x, 31.5]) > 0.0, clearance(&b.cut, [x, 1.5]) > 0.0);
+                assert!(!(now.0 && now.1), "play {play}: A and B both at {x}");
+                if now != was {
+                    runs.push((was, x - from));
+                    (was, from) = (now, x);
+                }
+            }
+            let gaps: Vec<f64> = runs.iter().skip(1).filter(|(who, _)| *who == (false, false)).map(|(_, l)| *l).collect();
+            assert_eq!(gaps.len(), 4, "play {play}: {runs:?}");
+            assert!(gaps.iter().all(|g| (g - play / 2.0).abs() < 0.0015), "play {play}: {gaps:?}");
         }
     }
 

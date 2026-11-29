@@ -56,7 +56,7 @@ pub fn entry() -> Entry {
         above("height", "Inside height (mm)", 30.0, 0.0, FAR).help("The box's inside along Z, in mm, from the floor to the lid"),
         choice("lid", "Lid", "open", &LIDS).help("What closes the box: nothing, a top joined like the floor, a lift-off lid, a sliding lid, or a living hinge from the back wall").link(readme::LIDS),
         num("finger", "Finger width (× sheet)", 2.0, 1.0, 5.0).help("How wide each finger is, in sheet thicknesses: 2 is usual. A joint takes an odd number of fingers, as many as fit").section("Joints").link(readme::BOXES),
-        num("play", "Play (mm)", 0.05, 0.0, 0.3).help("Added to every notch and slot, in mm, on top of the kerf: 0 presses together, 0.05 goes by hand, 0.1 is loose. The laser's fit ladder tells yours"),
+        num("play", "Play (mm)", 0.05, 0.0, 0.3).help("How much narrower each finger or tab is than its notch or slot, in mm, half of it each side, on top of the kerf: 0 presses together, 0.05 goes by hand, 0.1 is loose. The fit ladder's tab that goes into its notch by hand reads yours"),
         choice("screw", "T-slot screws", "m3", &SCREWS).help("The screws and nuts that hold a T-slot box together: each nut is captive in a T-slot sized from the nut trap rules").when(When::Is("style", "tslot")).link(readme::FITS),
         num("screw_length", "Screw length (mm)", 12.0, 6.0, 40.0).help("The screws' length under the head, in mm: it must pass the floor and reach a sheet and the nut into the wall. M3 × 12 suits 3 mm sheet").when(When::Is("style", "tslot")),
         num("spacing", "Screws at most (mm apart)", 60.0, 20.0, 300.0).help("How far apart the screws along an edge are at most, in mm: an edge takes one, or more to keep within this").when(When::Is("style", "tslot")),
