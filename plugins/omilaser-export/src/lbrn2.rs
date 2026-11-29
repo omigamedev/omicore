@@ -26,11 +26,32 @@ use crate::plan::{LayerPlan, Mode};
 use crate::profile::Layer;
 use crate::roles::Role;
 
-/// What a placed part puts in a file: its name, and each shape on its layer.
-#[derive(Clone, Debug, PartialEq)]
+/// What a placed part puts in a file: its name, and each shape on its layer. A layout sheet is
+/// one too: its own notes, and the parts laid on it, each a group in its group.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Drawn {
     pub part: String,
     pub items: Vec<Item>,
+    /// A jig's artwork, engraved on the parts the jig holds: an SVG draws it in its layer's colour.
+    pub artwork: bool,
+    /// The parts a layout sheet holds.
+    pub held: Vec<Drawn>,
+}
+
+impl Drawn {
+    /// Its shapes and those of the parts it holds.
+    pub fn all_items(&self) -> Vec<&Item> {
+        let mut out: Vec<&Item> = self.items.iter().collect();
+        for d in &self.held {
+            out.extend(d.all_items());
+        }
+        out
+    }
+}
+
+/// Every shape the file holds.
+pub fn all_items(drawn: &[Drawn]) -> Vec<&Item> {
+    drawn.iter().flat_map(Drawn::all_items).collect()
 }
 
 /// A shape on a layer, in the file's coordinates.
@@ -220,26 +241,38 @@ fn cut_setting(out: &mut String, l: &LayerPlan) {
     out.push_str("    </CutSetting>\n");
 }
 
-/// The project: the cut settings of the layers used, each placed part as a group, the sheets'
-/// outlines on the notes layer when given one, and the notes.
+/// A placed part as a group at `indent`, its shapes, then the parts it holds (a layout sheet's)
+/// each a group in it, as LightBurn saves a group of groups. Nothing when it holds no shape.
+fn group(out: &mut String, d: &Drawn, indent: &str, ids: &mut u32) {
+    if d.all_items().is_empty() {
+        return;
+    }
+    out.push_str(&format!("{indent}<Shape Type=\"Group\">\n{indent}    <XForm>1 0 0 1 0 0</XForm>\n{indent}    <Children>\n"));
+    let inner = format!("{indent}        ");
+    for item in &d.items {
+        shape(out, item, &inner, ids);
+    }
+    for h in &d.held {
+        group(out, h, &inner, ids);
+    }
+    out.push_str(&format!("{indent}    </Children>\n{indent}</Shape>\n"));
+}
+
+/// The project: the cut settings of the layers used, each placed part as a group (each layout
+/// sheet a group of its parts' groups), the sheets' outlines on the notes layer when given one,
+/// and the notes.
 pub fn write(layers: &[&LayerPlan], drawn: &[Drawn], sheets: &[Sheet], sheet_layer: Option<Layer>, notes: &str, show_notes: bool) -> String {
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     out.push_str("<LightBurnProject AppVersion=\"1.0.06\" FormatVersion=\"1\" MaterialHeight=\"0\" MirrorX=\"False\" MirrorY=\"False\">\n");
     // Only the layers that hold a shape.
-    let used = |l: &Layer| drawn.iter().flat_map(|d| &d.items).any(|i| i.layer == *l) || (sheet_layer == Some(*l) && !sheets.is_empty());
+    let items = all_items(drawn);
+    let used = |l: &Layer| items.iter().any(|i| i.layer == *l) || (sheet_layer == Some(*l) && !sheets.is_empty());
     for l in layers.iter().filter(|l| used(&l.layer)) {
         cut_setting(&mut out, l);
     }
     let mut ids = 0;
     for d in drawn {
-        if d.items.is_empty() {
-            continue;
-        }
-        out.push_str("    <Shape Type=\"Group\">\n        <XForm>1 0 0 1 0 0</XForm>\n        <Children>\n");
-        for item in &d.items {
-            shape(&mut out, item, "            ", &mut ids);
-        }
-        out.push_str("        </Children>\n    </Shape>\n");
+        group(&mut out, d, "    ", &mut ids);
     }
     if let Some(layer) = sheet_layer {
         for s in sheets {
@@ -302,6 +335,7 @@ mod tests {
             kerf: Some(0.05),
             interval: Some(0.1),
             output,
+            artwork: false,
             priority: 0,
         };
         let layers = [layer(Layer(0), Mode::Fill, true), layer(Layer(2), Mode::Line, true), layer(Layer(5), Mode::Line, false), layer(Layer::T1, Mode::Tool, true)];
@@ -315,7 +349,11 @@ mod tests {
             Item { layer: Layer(2), role: Role::Cut, shape: open(vec![Seg::Line([5.0, 0.0]), Seg::Line([5.0, 2.5]), Seg::Line([7.0, 2.5])]) },
             Item { layer: Layer(2), role: Role::Cut, shape: Shape::Path(Path { start: [0.0, 0.0], segs: vec![Seg::Cubic([0.0, 5.0], [10.0, 5.0], [10.0, 0.0]), Seg::Line([0.0, 0.0])], closed: true }) },
         ];
-        let text = write(&layers.iter().collect::<Vec<_>>(), &[Drawn { part: "P".into(), items }], &[Sheet { origin: [0.0, 0.0], size: [10.0, 10.0] }], Some(Layer::T1), "n", true);
+        // On a layout sheet: a group in the sheet's group, as LightBurn saves a group of groups.
+        let part = Drawn { part: "P".into(), items, ..Drawn::default() };
+        let sheet = Drawn { part: "Layout sheet 1".into(), held: vec![part], ..Drawn::default() };
+        let text = write(&layers.iter().collect::<Vec<_>>(), &[sheet], &[Sheet { origin: [0.0, 0.0], size: [10.0, 10.0] }], Some(Layer::T1), "n", true);
+        assert_eq!(text.matches("<Shape Type=\"Group\">").count(), 2, "{text}");
         let mut names = Vec::new();
         for tag in text.split('<').skip(1).filter(|t| !t.starts_with('?') && !t.starts_with('/')) {
             let tag = tag.split('>').next().unwrap_or("").trim_end_matches('/');
@@ -410,6 +448,7 @@ mod tests {
             kerf: Some(0.0),
             interval: None,
             output: true,
+            artwork: false,
             priority: 1,
         };
         let engrave = LayerPlan {
@@ -421,9 +460,10 @@ mod tests {
             kerf: None,
             interval: Some(0.1),
             output: true,
+            artwork: false,
             priority: 0,
         };
-        let notes = LayerPlan { layer: Layer::T1, mode: Mode::Tool, name: "T1".into(), role: Role::Note, setting: RoleSetting::default(), kerf: None, interval: None, output: true, priority: 2 };
+        let notes = LayerPlan { layer: Layer::T1, mode: Mode::Tool, name: "T1".into(), role: Role::Note, setting: RoleSetting::default(), kerf: None, interval: None, output: true, artwork: false, priority: 2 };
         let drawn = vec![Drawn {
             part: "Deck".into(),
             items: vec![
@@ -431,6 +471,7 @@ mod tests {
                 Item { layer: Layer(2), role: Role::Cut, shape: Shape::Circle { c: [5.0, 5.0], r: 1.6 } },
                 Item { layer: Layer(0), role: Role::Engrave, shape: Shape::Circle { c: [2.0, 2.0], r: 0.5 } },
             ],
+            ..Drawn::default()
         }];
         let sheets = [Sheet { origin: [0.0, 0.0], size: [400.0, 300.0] }];
         let text = write(&[&engrave, &cut, &notes], &drawn, &sheets, Some(Layer::T1), "OmiLaser Export\nNo warnings", false);
@@ -486,5 +527,58 @@ mod tests {
         assert_eq!(text, expected);
         // Without sheets, a notes layer that holds nothing is left out.
         assert!(!write(&[&engrave, &cut, &notes], &drawn, &[], Some(Layer::T1), "", true).contains("type=\"Tool\""));
+    }
+
+    #[test]
+    fn a_layout_sheet_is_a_group_of_its_notes_and_its_parts_groups() {
+        let cut = LayerPlan { layer: Layer(2), mode: Mode::Line, name: "Cut".into(), role: Role::Cut, setting: RoleSetting::default(), kerf: Some(0.0), interval: None, output: true, artwork: false, priority: 0 };
+        let notes = LayerPlan { layer: Layer::T1, mode: Mode::Tool, name: "T1".into(), role: Role::Note, setting: RoleSetting::default(), kerf: None, interval: None, output: true, artwork: false, priority: 1 };
+        let part = |name: &str, x: f64| Drawn { part: name.into(), items: vec![Item { layer: Layer(2), role: Role::Cut, shape: Shape::Circle { c: [x, 5.0], r: 2.0 } }], ..Drawn::default() };
+        let sheet = Drawn {
+            part: "Layout sheet 1".into(),
+            items: vec![Item { layer: Layer::T1, role: Role::Note, shape: Shape::Path(square()) }],
+            held: vec![part("A", 3.0), part("B", 7.0)],
+            ..Drawn::default()
+        };
+        let text = write(&[&cut, &notes], &[sheet, part("C", 30.0)], &[], None, "", false);
+        let groups = r#"    <Shape Type="Group">
+        <XForm>1 0 0 1 0 0</XForm>
+        <Children>
+            <Shape Type="Path" CutIndex="30" VertID="1" PrimID="1">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V0 0c0x1c1x1V10 0c0x1c1x1V10 10c0x1c1x1V0 10c0x1c1x1</VertList>
+                <PrimList>LineClosed</PrimList>
+            </Shape>
+            <Shape Type="Group">
+                <XForm>1 0 0 1 0 0</XForm>
+                <Children>
+                    <Shape Type="Ellipse" CutIndex="2" Rx="2" Ry="2">
+                        <XForm>1 0 0 1 3 5</XForm>
+                    </Shape>
+                </Children>
+            </Shape>
+            <Shape Type="Group">
+                <XForm>1 0 0 1 0 0</XForm>
+                <Children>
+                    <Shape Type="Ellipse" CutIndex="2" Rx="2" Ry="2">
+                        <XForm>1 0 0 1 7 5</XForm>
+                    </Shape>
+                </Children>
+            </Shape>
+        </Children>
+    </Shape>
+    <Shape Type="Group">
+        <XForm>1 0 0 1 0 0</XForm>
+        <Children>
+            <Shape Type="Ellipse" CutIndex="2" Rx="2" Ry="2">
+                <XForm>1 0 0 1 30 5</XForm>
+            </Shape>
+        </Children>
+    </Shape>
+    <Notes"#;
+        assert!(text.contains(groups), "{text}");
+        // A sheet whose notes are not written is still the group of its parts.
+        let bare = Drawn { part: "Layout sheet 1".into(), held: vec![part("A", 3.0)], ..Drawn::default() };
+        assert_eq!(write(&[&cut], &[bare], &[], None, "", false).matches("<Shape Type=\"Group\">").count(), 2);
     }
 }

@@ -4,7 +4,7 @@
 //! a project's notes as it opens), and in SolidCraft's log.
 
 use crate::geom::{self, Shape};
-use crate::layout::{self, Layout};
+use crate::layout::{self, Layout, Placed, SHEET_GAP};
 use crate::lbrn2::{self, Drawn, Item};
 use crate::plan::{self, Mode, Plan};
 use crate::profile::{self, KerfIn, Profile};
@@ -29,7 +29,7 @@ fn placement() -> Vec<Field> {
                 opt("design", "Where the design lays them").tip("Every placement of a part lying flat and face up, where it lies in the design, seen from above: the design's X and Y are the laser's"),
             ],
         )
-        .help("Where the parts go in the file: laid out in rows on sheets of the size below, or where the design has laid them flat")
+        .help("Where the parts go in the file: laid out in rows on sheets of the size below, or where the design has laid them flat. Parts on OmiLaser's layout sheets go on those sheets only")
         .section("Placement"),
         above("sheet_width", "Sheet width (mm)", 400.0, 10.0, 5000.0).help("The width of the sheet the parts are laid out on: your laser's bed or your material").when(rows.clone()),
         above("sheet_height", "Sheet height (mm)", 400.0, 10.0, 5000.0).help("The height of the sheet: parts that don't fit go on another sheet, to the right of it").when(rows.clone()),
@@ -71,16 +71,20 @@ fn lines_across(s: &RoleSketch) -> usize {
     s.shapes.iter().filter(|x| matches!(x, Shape::Path(p) if !p.closed && geom::runs_inside(p, &closed))).count()
 }
 
-/// Each placed part's shapes on their layers, in the file's coordinates, and why any were left out.
+/// Each placed part's shapes on their layers, in the file's coordinates, and why any were left out:
+/// each layout sheet one, its notes its own and the parts laid on it held in it.
 fn draw(design: &Design, layout: &Layout, plan: &Plan, profile: &Profile, svg: bool, warnings: &mut Vec<String>) -> Vec<Drawn> {
     // Each sketch's lines across its outline, counted once however many times its part is placed.
     let lines: Vec<Vec<usize>> = design.parts.iter().map(|p| p.sketches.iter().map(lines_across).collect()).collect();
-    let mut out = Vec::new();
+    let mut out: Vec<Drawn> = Vec::new();
+    // Where each layout sheet is in `out`, once its first placement came.
+    let mut sheet_at: Vec<Option<usize>> = vec![None; design.sheets.len()];
     for placed in &layout.placed {
         let part = &design.parts[placed.part];
+        let artwork = design.is_artwork(placed.part);
         let mut items = Vec::new();
         for (k, s) in part.sketches.iter().enumerate() {
-            let Some(layer) = plan.layer_of(profile, s) else { continue };
+            let Some(layer) = plan.layer_of(profile, s, artwork) else { continue };
             if svg && layer.role == Role::Note {
                 continue;
             }
@@ -115,7 +119,21 @@ fn draw(design: &Design, layout: &Layout, plan: &Plan, profile: &Profile, svg: b
                 });
             }
         }
-        out.push(Drawn { part: part.name.clone(), items });
+        let drawn = Drawn { part: part.name.clone(), items, artwork, held: Vec::new() };
+        match placed.on {
+            None => out.push(drawn),
+            Some(k) => {
+                let at = *sheet_at[k].get_or_insert_with(|| {
+                    out.push(Drawn { part: design.parts[design.sheets[k].part].name.clone(), ..Drawn::default() });
+                    out.len() - 1
+                });
+                if placed.part == design.sheets[k].part {
+                    out[at].items = drawn.items;
+                } else {
+                    out[at].held.push(drawn);
+                }
+            }
+        }
     }
     out
 }
@@ -124,23 +142,53 @@ fn draw(design: &Design, layout: &Layout, plan: &Plan, profile: &Profile, svg: b
 /// width, height and gap for parts in rows, `None` for parts where the design lays them.
 fn summary(design: &Design, layout: &Layout, plan: &Plan, profile: &Profile, svg: bool, sheet: Option<[f64; 3]>, warnings: &[String]) -> String {
     let mut lines = vec![format!("OmiLaser Export {}: {}", env!("CARGO_PKG_VERSION"), if design.name.is_empty() { "the design" } else { &design.name })];
-    // The parts placed, in the design's order.
-    let names: Vec<&str> = (0..design.parts.len()).filter(|i| layout.placed.iter().any(|p| p.part == *i)).map(|i| design.parts[i].name.as_str()).collect();
-    let placed = match sheet {
-        None => {
-            let n = layout.placed.len();
-            format!("{n} placement{}, where the design lays them flat", if n == 1 { "" } else { "s" })
-        }
+    let s = |n: usize| if n == 1 { "" } else { "s" };
+    // The parts placed, in the design's order: on a layout sheet, or not.
+    let on_sheet = |p: &Placed| p.on.is_some();
+    let names = |which: &dyn Fn(&Placed) -> bool| -> Vec<&str> {
+        (0..design.parts.len()).filter(|&i| !design.is_sheet(i) && layout.placed.iter().any(|p| p.part == i && which(p))).map(|i| design.parts[i].name.as_str()).collect()
+    };
+    let others: Vec<&Placed> = layout.placed.iter().filter(|p| !on_sheet(p)).collect();
+    let placed = |n: usize| match sheet {
+        None => format!("{n} placement{}, where the design lays them flat", s(n)),
         Some(sheet) => {
             let sheets = layout.sheets.len();
-            format!("in rows on {sheets} sheet{} of {} × {} mm, {} mm apart", if sheets == 1 { "" } else { "s" }, plain(sheet[0]), plain(sheet[1]), plain(sheet[2]))
+            format!("in rows on {sheets} sheet{} of {} × {} mm, {} mm apart", s(sheets), plain(sheet[0]), plain(sheet[1]), plain(sheet[2]))
         }
     };
-    lines.push(format!("Parts: {} ({placed})", names.join(", ")));
+    // The layout sheets written, each with its parts, a part laid more than once counted.
+    let sheets: Vec<String> = (0..design.sheets.len())
+        .filter(|&k| layout.placed.iter().any(|p| p.on == Some(k)))
+        .map(|k| {
+            let mut held: Vec<(usize, usize)> = Vec::new();
+            for p in layout.placed.iter().filter(|p| p.on == Some(k) && p.part != design.sheets[k].part) {
+                match held.iter_mut().find(|(i, _)| *i == p.part) {
+                    Some((_, n)) => *n += 1,
+                    None => held.push((p.part, 1)),
+                }
+            }
+            let held: Vec<String> = held.iter().map(|&(i, n)| if n == 1 { design.parts[i].name.clone() } else { format!("{} ×{n}", design.parts[i].name) }).collect();
+            format!("  {}: {}", design.parts[design.sheets[k].part].name, held.join(", "))
+        })
+        .collect();
+    if sheets.is_empty() {
+        lines.push(format!("Parts: {} ({})", names(&|_| true).join(", "), placed(layout.placed.len())));
+    } else {
+        let n = sheets.len();
+        let laid = if sheet.is_none() { "where the design lays them".to_string() } else { format!("side by side from the origin, {} mm apart", plain(SHEET_GAP)) };
+        lines.push(format!("Parts: {} (on {n} layout sheet{} from OmiLaser's Layout, {laid}, and not also where they were made)", names(&on_sheet).join(", "), s(n)));
+        lines.extend(sheets);
+        if !others.is_empty() {
+            let to_the_right = if sheet.is_some() { ", to the right of the layout sheets" } else { "" };
+            lines.push(format!("  On no layout sheet: {} ({}{to_the_right})", names(&|p: &Placed| !on_sheet(p)).join(", "), placed(others.len())));
+        }
+    }
     lines.push(format!("Laser profile: {}", profile.describe()));
     if svg {
         let c = |r: Role| format!("{} ({})", profile.layer(r).colour(), profile.layer(r).name());
-        lines.push(format!("Colours: cut {}, score {}, engrave {} filled; notes left out", c(Role::Cut), c(Role::Score), c(Role::Engrave)));
+        let artwork: Vec<String> = plan.artwork_layers().iter().map(|l| format!("{} ({})", l.layer.colour(), l.layer.name())).collect();
+        let artwork = if artwork.is_empty() { String::new() } else { format!(", the jig's artwork {}", artwork.join(" and ")) };
+        lines.push(format!("Colours: cut {}, score {}, engrave {} filled{artwork}; notes left out", c(Role::Cut), c(Role::Score), c(Role::Engrave)));
     } else {
         lines.push("Layers, in the order they run:".into());
         for l in plan.distinct() {
@@ -173,7 +221,7 @@ pub fn export<H: Host + ?Sized>(h: &mut H, slot: &str, options: &Value) -> Resul
     }
     let by_design = params.choice("placement") == "design";
     let sheet = [params.num("sheet_width"), params.num("sheet_height"), params.num("gap")];
-    let mut lay = if by_design { layout::as_placed(&design.parts) } else { layout::rows(&design.parts, sheet[0], sheet[1], sheet[2]) };
+    let mut lay = layout::lay_out(&design, by_design, sheet[0], sheet[1], sheet[2]);
     warnings.append(&mut lay.warnings);
     if lay.placed.is_empty() {
         return Err(Failure::Unsupported(
@@ -191,7 +239,7 @@ pub fn export<H: Host + ?Sized>(h: &mut H, slot: &str, options: &Value) -> Resul
     if !svg && profile.found == 0 {
         warnings.push("The design has no laser profile (OmiLaser's laser_* parameters): the layers take LightBurn's own speed and power. Run OmiLaser's Laser profile, or set them in LightBurn".into());
     }
-    if drawn.iter().all(|d| d.items.iter().all(|i| i.role == Role::Note)) {
+    if lbrn2::all_items(&drawn).iter().all(|i| i.role == Role::Note) {
         return Err(Failure::Unsupported("the design's laser parts hold nothing to cut, score or engrave".into()));
     }
     // A warning once, however many placements it came from.

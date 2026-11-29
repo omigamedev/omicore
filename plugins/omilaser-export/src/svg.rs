@@ -4,10 +4,11 @@
 //! each an exact LightBurn palette colour, so LightBurn puts them on those layers. With the
 //! profile's layers, cut C02 #FF0000, score C01 #0000FF and engrave C00 #000000, the same file
 //! suits K40 Whisperer: red is cut, blue engraved as a vector, anything else rastered. Notes are
-//! left out, since such programs would engrave them.
+//! left out, since such programs would engrave them. A jig's artwork is drawn in its own layer's
+//! colour (C06 cyan), and each of OmiLaser's layout sheets is a group of its parts' groups.
 
 use crate::geom::{arc_angles, Bounds, Map, Seg, Shape};
-use crate::lbrn2::{attr, num, Drawn};
+use crate::lbrn2::{all_items, attr, num, Drawn, Item};
 use crate::profile::Profile;
 use crate::roles::Role;
 use std::f64::consts::PI;
@@ -76,11 +77,48 @@ pub fn comment(text: &str) -> String {
     out
 }
 
+/// A placed part's paths, one for each role's colour, in its group with its name; a layout
+/// sheet's, a group of its parts' groups. `n` numbers the parts' groups across the page and
+/// `sheets` the sheets'. Nothing when it draws nothing (notes are left out).
+fn group(d: &Drawn, page: &Map, profile: &Profile, indent: &str, n: &mut usize, sheets: &mut usize) -> String {
+    let mut inner = String::new();
+    for (role, fill) in [(Role::Cut, false), (Role::Score, false), (Role::Engrave, true)] {
+        // An SVG carries no settings: each role in its layer's colour, but a jig's artwork in its
+        // own layer's, which LightBurn puts on that layer.
+        let colour = |it: &Item| if d.artwork { it.layer.colour() } else { profile.layer(role).colour() };
+        let mut colours: Vec<&str> = Vec::new();
+        for it in d.items.iter().filter(|it| it.role == role) {
+            if !colours.contains(&colour(it)) {
+                colours.push(colour(it));
+            }
+        }
+        for c in colours {
+            let data: Vec<String> = d.items.iter().filter(|it| it.role == role && colour(it) == c).map(|it| path_data(&it.shape.mapped(page))).collect();
+            let look = if fill { format!("fill=\"{c}\" fill-rule=\"evenodd\" stroke=\"none\"") } else { format!("fill=\"none\" stroke=\"{c}\" stroke-width=\"0.1\"") };
+            inner.push_str(&format!("{indent}  <path {look} d=\"{}\"/>\n", data.join(" ")));
+        }
+    }
+    let id = if d.held.is_empty() {
+        *n += 1;
+        format!("part-{n}")
+    } else {
+        *sheets += 1;
+        format!("sheet-{sheets}")
+    };
+    for h in &d.held {
+        inner.push_str(&group(h, page, profile, &format!("{indent}  "), n, sheets));
+    }
+    if inner.is_empty() {
+        return inner;
+    }
+    format!("{indent}<g id=\"{id}\">\n{indent}  <title>{}</title>\n{inner}{indent}</g>\n", attr(&d.part))
+}
+
 /// The SVG of the placed parts, their shapes already in the design's coordinates (Y up): the page
 /// is the box round them and a margin, Y down.
 pub fn write(title: &str, drawn: &[Drawn], profile: &Profile, notes: &str) -> String {
     let mut b = Bounds::EMPTY;
-    for item in drawn.iter().flat_map(|d| &d.items).filter(|i| i.role != Role::Note) {
+    for item in all_items(drawn).into_iter().filter(|i| i.role != Role::Note) {
         b.join(&item.shape.bounds());
     }
     if b.is_empty() {
@@ -93,21 +131,9 @@ pub fn write(title: &str, drawn: &[Drawn], profile: &Profile, notes: &str) -> St
     out.push_str(&format!("<!-- {} -->\n", comment(notes)));
     out.push_str(&format!("<svg xmlns=\"http://www.w3.org/2000/svg\" version=\"1.1\" width=\"{w}mm\" height=\"{h}mm\" viewBox=\"0 0 {w} {h}\">\n"));
     out.push_str(&format!("  <title>{}</title>\n  <desc>{}</desc>\n", attr(title), attr(notes)));
-    for (i, d) in drawn.iter().enumerate() {
-        let mut groups = String::new();
-        for (role, look) in [
-            (Role::Cut, format!("fill=\"none\" stroke=\"{}\" stroke-width=\"0.1\"", profile.layer(Role::Cut).colour())),
-            (Role::Score, format!("fill=\"none\" stroke=\"{}\" stroke-width=\"0.1\"", profile.layer(Role::Score).colour())),
-            (Role::Engrave, format!("fill=\"{}\" fill-rule=\"evenodd\" stroke=\"none\"", profile.layer(Role::Engrave).colour())),
-        ] {
-            let data: Vec<String> = d.items.iter().filter(|it| it.role == role).map(|it| path_data(&it.shape.mapped(&page))).collect();
-            if !data.is_empty() {
-                groups.push_str(&format!("    <path {look} d=\"{}\"/>\n", data.join(" ")));
-            }
-        }
-        if !groups.is_empty() {
-            out.push_str(&format!("  <g id=\"part-{}\">\n    <title>{}</title>\n{groups}  </g>\n", i + 1, attr(&d.part)));
-        }
+    let (mut n, mut sheets) = (0, 0);
+    for d in drawn {
+        out.push_str(&group(d, &page, profile, "  ", &mut n, &mut sheets));
     }
     out.push_str("</svg>\n");
     out
@@ -143,6 +169,7 @@ mod tests {
                 Item { layer: Layer(0), role: Role::Engrave, shape: Shape::Circle { c: [15.0, 7.0], r: 1.0 } },
                 Item { layer: Layer::T1, role: Role::Note, shape: Shape::Circle { c: [100.0, 100.0], r: 1.0 } },
             ],
+            ..Drawn::default()
         }];
         let text = write("Test design", &drawn, &Profile::default(), "OmiLaser Export");
         let expected = r##"<?xml version="1.0" encoding="UTF-8"?>
@@ -159,6 +186,41 @@ mod tests {
 </svg>
 "##;
         assert_eq!(text, expected);
+    }
+
+    #[test]
+    fn a_layout_sheet_is_a_group_of_its_parts_and_a_jigs_artwork_takes_its_layers_colour() {
+        let stroke = |x: f64| Shape::Path(Path { start: [x, 0.0], segs: vec![Seg::Line([x, 10.0])], closed: false });
+        let part = |name: &str, x: f64| Drawn { part: name.into(), items: vec![Item { layer: Layer(2), role: Role::Cut, shape: Shape::Circle { c: [x, 5.0], r: 1.0 } }], ..Drawn::default() };
+        // The jig's crosshair on the score layer, its artwork's serial on C06: two colours.
+        let mut jig = part("Engrave jig 1x2", 2.0);
+        jig.items.push(Item { layer: Layer(1), role: Role::Score, shape: stroke(4.0) });
+        let art = Drawn { part: "Engrave jig 1x2 artwork".into(), items: vec![Item { layer: Layer(6), role: Role::Score, shape: stroke(6.0) }], artwork: true, held: vec![] };
+        let sheet = Drawn {
+            part: "Layout sheet 1".into(),
+            items: vec![Item { layer: Layer::T1, role: Role::Note, shape: Shape::Circle { c: [50.0, 50.0], r: 40.0 } }],
+            held: vec![jig, art],
+            ..Drawn::default()
+        };
+        let text = write("Jig", &[sheet, part("Plate", 20.0)], &Profile::default(), "");
+        // The sheet's notes are left out, and so take no room on the page.
+        assert!(text.contains("width=\"22mm\" height=\"12mm\""), "{text}");
+        let groups = r##"  <g id="sheet-1">
+    <title>Layout sheet 1</title>
+    <g id="part-1">
+      <title>Engrave jig 1x2</title>
+      <path fill="none" stroke="#FF0000" stroke-width="0.1" d="M3 6 A1 1 0 0 1 1 6 A1 1 0 0 1 3 6Z"/>
+      <path fill="none" stroke="#0000FF" stroke-width="0.1" d="M4 11 L4 1"/>
+    </g>
+    <g id="part-2">
+      <title>Engrave jig 1x2 artwork</title>
+      <path fill="none" stroke="#00E0E0" stroke-width="0.1" d="M6 11 L6 1"/>
+    </g>
+  </g>
+  <g id="part-3">
+    <title>Plate</title>
+"##;
+        assert!(text.contains(groups), "{text}");
     }
 
     #[test]

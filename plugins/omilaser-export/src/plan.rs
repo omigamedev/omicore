@@ -1,6 +1,9 @@
 //! The LightBurn layers a file uses and which sketch goes on which: each role on the profile's
 //! layer for it (R3.4: cut C02 red, score C01 blue, engrave C00 black, notes T1), the kerf made up
-//! once, and a layer of its own for each sketch with settings of its own.
+//! once, and a layer of its own for each sketch with settings of its own. A jig's artwork, which
+//! is engraved on the parts the jig holds and not on the sheet, goes on a layer of its own,
+//! [`ARTWORK`] (C06, cyan), its output off, so the jig is cut first and the artwork engraved by
+//! itself once the parts are in it.
 
 use crate::profile::{KerfIn, Layer, Profile, RoleSetting};
 use crate::read::{Design, RoleSketch};
@@ -17,6 +20,12 @@ pub enum Mode {
     Tool,
 }
 
+/// The layer a jig's artwork is scored on: C06, cyan in LightBurn's palette, apart from the
+/// profile's C00 to C02, the layers OmiLaser's DXF profile adds (C03 green for filled engraving,
+/// C07 for cut text) and T1's orange. When the profile has a role on it, the artwork takes the
+/// first free layer.
+pub const ARTWORK: Layer = Layer(6);
+
 /// One LightBurn layer and its settings.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayerPlan {
@@ -30,8 +39,11 @@ pub struct LayerPlan {
     pub kerf: Option<f64>,
     /// The fill's line interval, mm: only on fill layers.
     pub interval: Option<f64>,
-    /// Off for a notes layer the profile put on a layer LightBurn would cut.
+    /// Off for a notes layer the profile put on a layer LightBurn would cut, and for a jig's
+    /// artwork, which is engraved once the jig is cut and holds its parts.
     pub output: bool,
+    /// A jig's artwork's layer.
+    pub artwork: bool,
     /// The order LightBurn runs the layers in, from 0.
     pub priority: u32,
 }
@@ -44,7 +56,12 @@ struct Key {
     /// A cut layer with no kerf offset, when the layer makes up the kerf.
     as_drawn: bool,
     setting: Option<Setting>,
+    /// A jig's artwork, on a layer of its own.
+    artwork: bool,
 }
+
+/// The notes' key, which sheet outlines go on too.
+const NOTES: Key = Key { group: Role::Note, as_drawn: false, setting: None, artwork: false };
 
 /// The layers a file uses, and each sketch's.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -53,13 +70,16 @@ pub struct Plan {
     keys: Vec<Key>,
 }
 
-fn key(profile: &Profile, s: &RoleSketch) -> Key {
+/// The key of a sketch, of a jig's artwork when `artwork`.
+fn key(profile: &Profile, s: &RoleSketch, artwork: bool) -> Key {
     let r = &s.role;
     let group = if r.role.cuts() { Role::Cut } else { r.role };
     // Notes have no settings; with the kerf in the geometry, no cut layer offsets it.
     let setting = if group == Role::Note { None } else { r.setting };
     let as_drawn = group == Role::Cut && profile.kerf_in == KerfIn::Layer && (r.as_drawn || r.role == Role::CutLines);
-    Key { group, as_drawn, setting }
+    // An artwork's notes (its registration targets) are notes like any others.
+    let artwork = artwork && matches!(group, Role::Score | Role::Engrave);
+    Key { group, as_drawn, setting, artwork }
 }
 
 impl Plan {
@@ -69,36 +89,44 @@ impl Plan {
         let mut wanted: Vec<Key> = Vec::new();
         for &i in parts {
             for s in &design.parts[i].sketches {
-                let k = key(profile, s);
+                let k = key(profile, s, design.is_artwork(i));
                 if (k.group != Role::Note || notes) && !s.shapes.is_empty() && !wanted.contains(&k) {
                     wanted.push(k);
                 }
             }
         }
-        if sheet_outlines && notes {
-            let k = Key { group: Role::Note, as_drawn: false, setting: None };
-            if !wanted.contains(&k) {
-                wanted.push(k);
-            }
+        if sheet_outlines && notes && !wanted.contains(&NOTES) {
+            wanted.push(NOTES);
         }
         // The order LightBurn runs them in: engraving, scoring, the cuts with no kerf offset and those
-        // with settings of their own, the main cut last (parts drop out of the sheet then), notes after.
+        // with settings of their own, the main cut last (parts drop out of the sheet then), a jig's
+        // artwork (its output off: engraved by itself, on the parts in the cut jig), notes after.
         let rank = |k: &Key| -> (u32, u32, u32, u64, u64, u32) {
             let group = match k.group {
+                _ if k.artwork => 3,
                 Role::Engrave => 0,
                 Role::Score => 1,
                 Role::Cut | Role::CutLines => 2,
-                Role::Note => 3,
+                Role::Note => 4,
             };
             let main = u32::from(k.setting.is_none() && !k.as_drawn);
             let (p, sp, n) = k.setting.map_or((0, 0, 0), |s| (s.power.to_bits(), s.speed.to_bits(), s.passes));
-            // In a group the profile's own layer goes first, except for cuts, where it goes last.
-            let order = if group == 2 { main } else { 1 - main };
+            // In a group the profile's own layer goes first, except for cuts, where it goes last;
+            // the artwork's scoring before its engraving.
+            let order = match group {
+                2 => main,
+                3 => 2 * u32::from(k.group == Role::Engrave) + 1 - main,
+                _ => 1 - main,
+            };
             (group, order, u32::from(k.as_drawn), p, sp, n)
         };
         wanted.sort_by_key(rank);
         let base: Vec<Layer> = [Role::Cut, Role::Score, Role::Engrave, Role::Note].iter().map(|r| profile.layer(*r)).collect();
-        let mut free = (0..30).map(Layer).filter(|l| !base.contains(l));
+        // The artwork's scoring on its layer, unless the profile has a role there: then on the
+        // first free one, as its other layers (its engraving, settings of its own) are.
+        let artwork_scored = wanted.iter().any(|k| k.artwork && k.group == Role::Score && k.setting.is_none());
+        let artwork_layer = (artwork_scored && !base.contains(&ARTWORK)).then_some(ARTWORK);
+        let mut free = (0..30).map(Layer).filter(|l| !base.contains(l) && Some(*l) != artwork_layer);
         let mut plan = Plan::default();
         // The layer notes go on, once the roles have theirs (notes come last).
         let mut notes_on: Option<Layer> = None;
@@ -121,17 +149,17 @@ impl Plan {
                 });
                 (on, k)
             } else {
-                // A key with settings of its own takes a free layer; when none is left, its role's.
-                match own.then(|| free.next()) {
+                // A key with settings of its own, or an artwork's, takes a free layer (the
+                // artwork's scoring its own); when none is left, its role's.
+                let main_artwork = k.artwork && k.group == Role::Score && k.setting.is_none();
+                let layer = (own || k.artwork).then(|| if main_artwork { artwork_layer.or_else(|| free.next()) } else { free.next() });
+                match layer {
                     Some(Some(l)) => (l, k),
                     Some(None) => {
-                        warnings.push(format!(
-                            "LightBurn has no layer left for the {} with {}: it went on the {} layer",
-                            k.group.title().to_lowercase(),
-                            describe_key(&k),
-                            profile.layer(k.group).name()
-                        ));
-                        (profile.layer(k.group), Key { setting: None, as_drawn: false, ..k })
+                        let what = if k.artwork { format!("jig's artwork {}", k.group.title().to_lowercase()) } else { k.group.title().to_lowercase() };
+                        let with = if own { format!(" with {}", describe_key(&k)) } else { String::new() };
+                        warnings.push(format!("LightBurn has no layer left for the {what}{with}: it went on the {} layer", profile.layer(k.group).name()));
+                        (profile.layer(k.group), Key { setting: None, as_drawn: false, artwork: false, ..k })
                     }
                     None => (profile.layer(k.group), k),
                 }
@@ -159,14 +187,20 @@ impl Plan {
         self.keys.iter().position(|x| x == k)
     }
 
-    /// The layer a sketch goes on: `None` for notes when they are not written.
-    pub fn layer_of(&self, profile: &Profile, s: &RoleSketch) -> Option<&LayerPlan> {
-        self.index_of(&key(profile, s)).map(|i| &self.layers[i])
+    /// The layer a sketch goes on, a jig's artwork's when `artwork`: `None` for notes when they
+    /// are not written.
+    pub fn layer_of(&self, profile: &Profile, s: &RoleSketch, artwork: bool) -> Option<&LayerPlan> {
+        self.index_of(&key(profile, s, artwork)).map(|i| &self.layers[i])
     }
 
     /// The layer sheet outlines go on: the notes layer.
     pub fn notes_layer(&self) -> Option<&LayerPlan> {
-        self.index_of(&Key { group: Role::Note, as_drawn: false, setting: None }).map(|i| &self.layers[i])
+        self.index_of(&NOTES).map(|i| &self.layers[i])
+    }
+
+    /// The layers a jig's artwork is on, when the file has any.
+    pub fn artwork_layers(&self) -> Vec<&LayerPlan> {
+        self.distinct().into_iter().filter(|l| l.artwork).collect()
     }
 
     /// Each layer once, in the order LightBurn runs them: the cut settings a file declares.
@@ -194,11 +228,16 @@ fn layer_plan(profile: &Profile, k: Key, layer: Layer) -> LayerPlan {
         (_, Some(s)) => RoleSetting { power: Some(s.power), speed: Some(s.speed), passes: Some(s.passes) },
         (_, None) => profile.setting(role),
     };
+    let title = match role {
+        Role::Score if k.artwork => "Jig artwork".to_string(),
+        _ if k.artwork => format!("Jig artwork {}", role.title().to_lowercase()),
+        _ => role.title().to_string(),
+    };
     let name = match (role, k.setting, k.as_drawn) {
         // Tool layers take no names: LightBurn calls them T1 and T2.
         (Role::Note, _, _) => layer.name(),
-        (_, Some(_), _) | (_, None, true) => format!("{} {}", role.title(), describe_key(&k)),
-        (_, None, false) => role.title().to_string(),
+        (_, Some(_), _) | (_, None, true) => format!("{title} {}", describe_key(&k)),
+        (_, None, false) => title,
     };
     LayerPlan {
         layer,
@@ -208,7 +247,8 @@ fn layer_plan(profile: &Profile, k: Key, layer: Layer) -> LayerPlan {
         setting,
         kerf: (role == Role::Cut).then(|| if k.as_drawn { 0.0 } else { profile.layer_kerf() }),
         interval: (role == Role::Engrave).then_some(profile.interval).flatten(),
-        output: role != Role::Note || layer.is_tool(),
+        output: (role != Role::Note || layer.is_tool()) && !k.artwork,
+        artwork: k.artwork,
         priority: 0,
     }
 }
@@ -231,7 +271,7 @@ fn describe_key(k: &Key) -> String {
 /// A layer's settings in words, for the notes a file carries.
 pub fn describe(l: &LayerPlan) -> String {
     let mut words = vec![format!("{} {}", l.layer.name(), l.name)];
-    if l.mode == Mode::Tool || !l.output {
+    if l.mode == Mode::Tool || (!l.output && !l.artwork) {
         words.push("never cut".into());
         return words.join(": ");
     }
@@ -252,6 +292,9 @@ pub fn describe(l: &LayerPlan) -> String {
     if let Some(i) = l.interval {
         set.push(format!("fill interval {} mm", plain(i)));
     }
+    if l.artwork {
+        set.push("output off: turn it on, and the jig's layers off, to engrave the parts in the cut jig".into());
+    }
     words.push(set.join(", "));
     words.join(": ")
 }
@@ -269,7 +312,16 @@ mod tests {
     }
 
     fn design(sketches: Vec<RoleSketch>) -> Design {
-        Design { name: "Test".into(), parts: vec![Part { name: "Deck".into(), component: 1, sketches, placements: vec![Lying::FaceUp(crate::geom::Map::ID)] }], warnings: vec![] }
+        Design { name: "Test".into(), parts: vec![Part { name: "Deck".into(), component: 1, sketches, placements: vec![Lying::FaceUp(crate::geom::Map::ID)] }], ..Design::default() }
+    }
+
+    /// `design(sketches)` and a jig's artwork scored, as its second part.
+    fn with_artwork(sketches: Vec<RoleSketch>) -> Design {
+        let mut d = design(sketches);
+        let art = vec![sketch("Engrave jig 2x3 artwork", Role::Score, false, None), sketch("Engrave jig 2x3 artwork", Role::Note, false, None)];
+        d.parts.push(Part { name: "Engrave jig 2x3 artwork".into(), component: 2, sketches: art, placements: vec![] });
+        d.artwork = vec![crate::read::Artwork { part: 1, jig: None }];
+        d
     }
 
     fn layer_names(p: &Plan) -> Vec<(String, String)> {
@@ -287,7 +339,7 @@ mod tests {
         assert_eq!(p.layers.iter().map(|l| l.mode).collect::<Vec<_>>(), [Mode::Fill, Mode::Line, Mode::Line, Mode::Tool]);
         assert_eq!((p.layers[2].kerf, p.layers[0].kerf), (Some(0.0), None));
         assert_eq!(p.layers.iter().map(|l| l.priority).collect::<Vec<_>>(), [0, 1, 2, 3]);
-        assert_eq!(p.layer_of(&Profile::default(), &d.parts[0].sketches[4]).unwrap().layer, Layer(2));
+        assert_eq!(p.layer_of(&Profile::default(), &d.parts[0].sketches[4], false).unwrap().layer, Layer(2));
         // Without notes, no tool layer.
         assert!(Plan::new(&Profile::default(), &d, &[0], false, true, &mut w).notes_layer().is_none());
     }
@@ -349,6 +401,47 @@ mod tests {
         let p = Plan::new(&profile, &d, &[0], true, true, &mut w);
         assert_eq!((p.layers[1].layer, p.layers[1].output), (Layer(0), false));
         assert!(w.len() == 1 && w[0].contains("notes layer is C00, which LightBurn would cut: its output was turned off"), "{w:?}");
+    }
+
+    #[test]
+    fn a_jigs_artwork_is_scored_on_a_layer_of_its_own_its_output_off() {
+        let d = with_artwork(vec![sketch("Deck", Role::Cut, false, None), sketch("Deck", Role::Score, false, None), sketch("Deck", Role::Note, false, None)]);
+        let mut w = Vec::new();
+        let p = Plan::new(&Profile::default(), &d, &[0, 1], true, false, &mut w);
+        assert!(w.is_empty(), "{w:?}");
+        // After the cut, before the notes: C06, cyan, named for what it is, never output until the
+        // user turns it on. The artwork's notes are notes.
+        assert_eq!(layer_names(&p), [("C01", "Score"), ("C02", "Cut"), ("C06", "Jig artwork"), ("T1", "T1")].map(|(a, b)| (a.to_string(), b.to_string())));
+        let art = &p.layers[2];
+        assert_eq!((art.mode, art.output, art.artwork, art.priority, art.layer.colour()), (Mode::Line, false, true, 2, "#00E0E0"));
+        // The profile's scoring settings, for the user to suit to the parts' material.
+        assert_eq!(art.setting, Profile::default().score);
+        assert_eq!(describe(art), "C06 Jig artwork: LightBurn's speed and power, output off: turn it on, and the jig's layers off, to engrave the parts in the cut jig");
+        let profile = Profile::default();
+        assert_eq!(p.layer_of(&profile, &d.parts[1].sketches[0], true).unwrap().layer, Layer(6));
+        assert_eq!(p.layer_of(&profile, &d.parts[1].sketches[1], true).unwrap().layer, Layer::T1);
+        assert_eq!(p.artwork_layers().iter().map(|l| l.layer).collect::<Vec<_>>(), [Layer(6)]);
+        // The jig's own scoring, its crosshairs, stays on the score layer.
+        assert_eq!(p.layer_of(&profile, &d.parts[0].sketches[1], false).unwrap().layer, Layer(1));
+    }
+
+    #[test]
+    fn the_artwork_keeps_off_a_layer_the_profile_uses_and_sketches_with_settings_keep_off_its() {
+        // Four engravings with settings of their own and the artwork: C03, C04, C05 and C07 for the
+        // engravings, C06 the artwork's.
+        let s = |p: f64| Some(Setting { power: p, speed: 30.0, passes: 1 });
+        let grid: Vec<RoleSketch> = [10.0, 20.0, 30.0, 40.0].iter().map(|&p| sketch("Grid", Role::Engrave, false, s(p))).collect();
+        let mut w = Vec::new();
+        let p = Plan::new(&Profile::default(), &with_artwork(grid.clone()), &[0, 1], false, false, &mut w);
+        assert_eq!(p.layers.iter().map(|l| l.layer.0).collect::<Vec<_>>(), [3, 4, 5, 7, 6]);
+        // Without artwork, the engravings take C06 as before.
+        let p = Plan::new(&Profile::default(), &design(grid), &[0], false, false, &mut w);
+        assert_eq!(p.layers.iter().map(|l| l.layer.0).collect::<Vec<_>>(), [3, 4, 5, 6]);
+        // A profile that scores on C06: the artwork takes the first free layer.
+        let profile = Profile { layers: [Layer(2), Layer(6), Layer(0), Layer::T1], found: 1, ..Profile::default() };
+        let p = Plan::new(&profile, &with_artwork(vec![sketch("Deck", Role::Score, false, None)]), &[0, 1], false, false, &mut w);
+        assert_eq!(layer_names(&p), [("C06", "Score"), ("C01", "Jig artwork")].map(|(a, b)| (a.to_string(), b.to_string())));
+        assert!(w.is_empty(), "{w:?}");
     }
 
     #[test]

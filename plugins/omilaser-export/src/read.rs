@@ -51,12 +51,136 @@ impl Part {
     }
 }
 
+/// One of OmiLaser's layout sheets (its `layout`): a part named `Layout sheet <k>`, holding only
+/// its notes (the sheet's outline, its margin and its label), whose component holds a placement of
+/// each part laid on it, at its place on the sheet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayoutSheet {
+    /// The sheet's own part, its notes, by its index in the design's parts.
+    pub part: usize,
+    /// Each placement laid on it: the part, and the map from the part's frame to the sheet's.
+    pub held: Vec<(usize, Map)>,
+}
+
+/// An engraving jig's artwork (OmiLaser's `engrave-jig`): a part named `<jig> artwork`, with
+/// nothing cut, drawn in its jig's own frame. It is engraved on the parts the jig holds, not on
+/// the sheet: its own layer, over its jig wherever the jig goes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Artwork {
+    pub part: usize,
+    /// Its jig, when the design has it.
+    pub jig: Option<usize>,
+}
+
 /// The design as the exporter sees it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Design {
     pub name: String,
     pub parts: Vec<Part>,
+    /// OmiLaser's layout sheets, in the design's order.
+    pub sheets: Vec<LayoutSheet>,
+    /// The jigs' artwork.
+    pub artwork: Vec<Artwork>,
     pub warnings: Vec<String>,
+}
+
+impl Design {
+    /// Whether the part `i` is a jig's artwork.
+    pub fn is_artwork(&self, i: usize) -> bool {
+        self.artwork.iter().any(|a| a.part == i)
+    }
+
+    /// Whether the part `i` is a layout sheet's own.
+    pub fn is_sheet(&self, i: usize) -> bool {
+        self.sheets.iter().any(|s| s.part == i)
+    }
+}
+
+/// `name` without the suffix a run of OmiLaser's gives a name already taken, ` (2)`, ` (3)`…, and
+/// that suffix.
+fn run_suffix(name: &str) -> (&str, &str) {
+    if let Some(open) = name.rfind(" (") {
+        let inner = &name[open + 2..];
+        if let Some(digits) = inner.strip_suffix(')') {
+            if !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()) {
+                return (&name[..open], &name[open..]);
+            }
+        }
+    }
+    (name, "")
+}
+
+/// Whether a part's name is a layout sheet's, as OmiLaser's `layout` names them: `Layout sheet
+/// <k>`, and its run's suffix.
+pub fn is_sheet_name(name: &str) -> bool {
+    let (stem, _) = run_suffix(name);
+    let lower = stem.to_ascii_lowercase();
+    lower.strip_prefix("layout sheet ").is_some_and(|k| !k.is_empty() && k.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// The name of the jig whose artwork a part's name is, as OmiLaser's `engrave-jig` names them:
+/// `<jig> artwork` for `<jig>`, with the run's suffix after both (`Engrave jig 2x3 artwork (2)`
+/// for `Engrave jig 2x3 (2)`). `None`: the name is no artwork's.
+pub fn artwork_jig(name: &str) -> Option<String> {
+    let (stem, suffix) = run_suffix(name);
+    let jig = stem.strip_suffix(" artwork").filter(|j| !j.trim().is_empty())?;
+    Some(format!("{jig}{suffix}"))
+}
+
+/// Every placement in the subtree of the component `id`: each component placed there, with its
+/// matrix in `id`'s frame.
+fn below(components: &[Value], id: u64, depth: u32) -> Vec<(u64, Matrix)> {
+    if depth > 16 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for c in components {
+        let Some(child) = c.get("id").and_then(Value::as_u64) else { continue };
+        for o in c.get("occurrences").and_then(Value::as_array).into_iter().flatten() {
+            let (Some(parent), Some(t)) = (o.get("parent").and_then(Value::as_u64), o.get("transform").and_then(matrix)) else { continue };
+            if parent != id || child == id {
+                continue;
+            }
+            out.push((child, t));
+            for (deeper, m) in below(components, child, depth + 1) {
+                out.push((deeper, times(&t, &m)));
+            }
+        }
+    }
+    out
+}
+
+/// The design's layout sheets and the jigs' artwork, found among its parts, and why any part laid
+/// on a sheet was left out.
+fn sheets_and_artwork(parts: &[Part], components: &[Value], warnings: &mut Vec<String>) -> (Vec<LayoutSheet>, Vec<Artwork>) {
+    let cuts = |p: &Part| p.sketches.iter().any(|s| s.role.role.cuts());
+    let mut sheets = Vec::new();
+    for (k, p) in parts.iter().enumerate() {
+        if !is_sheet_name(&p.name) || !p.sketches.iter().all(|s| s.role.role == Role::Note) {
+            continue;
+        }
+        let mut held = Vec::new();
+        for (component, m) in below(components, p.component, 0) {
+            for (i, q) in parts.iter().enumerate().filter(|(i, q)| q.component == component && *i != k) {
+                match lying(&m) {
+                    Lying::FaceUp(map) => held.push((i, map)),
+                    _ => warnings.push(format!("The part `{}` lies on `{}` on its edge or face down, so it was left out: lay it flat on the sheet", q.name, p.name)),
+                }
+            }
+        }
+        if !held.is_empty() {
+            sheets.push(LayoutSheet { part: k, held });
+        }
+    }
+    let mut artwork = Vec::new();
+    for (k, p) in parts.iter().enumerate() {
+        let Some(jig) = artwork_jig(&p.name) else { continue };
+        if cuts(p) {
+            continue;
+        }
+        artwork.push(Artwork { part: k, jig: parts.iter().position(|q| q.name == jig && cuts(q)) });
+    }
+    (sheets, artwork)
 }
 
 type Matrix = [[f64; 4]; 4];
@@ -215,9 +339,13 @@ pub fn read<H: Host + ?Sized>(h: &mut H) -> Result<Design, Failure> {
             }),
         }
     }
-    // A part with nothing the laser does: say so, it may be a part drawn in the wrong sketch.
-    for p in &design.parts {
-        if p.sketches.iter().all(|s| s.role.role == Role::Note) {
+    let (sheets, artwork) = sheets_and_artwork(&design.parts, &components, &mut design.warnings);
+    design.sheets = sheets;
+    design.artwork = artwork;
+    // A part with nothing the laser does: say so, it may be a part drawn in the wrong sketch. A
+    // layout sheet is its notes.
+    for (i, p) in design.parts.iter().enumerate() {
+        if !design.is_sheet(i) && p.sketches.iter().all(|s| s.role.role == Role::Note) {
             design.warnings.push(format!("The part `{}` has only notes: nothing of it is cut, scored or engraved", p.name));
         }
     }
@@ -227,6 +355,67 @@ pub fn read<H: Host + ?Sized>(h: &mut H) -> Result<Design, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::roles::RoleName;
+
+    fn shift(x: f64, y: f64) -> Matrix {
+        [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [x, y, 0.0, 1.0]]
+    }
+
+    /// A part of one sketch of `role`, in `component`.
+    fn part(name: &str, component: u64, role: Role) -> Part {
+        let r = RoleName { part: name.into(), role, as_drawn: false, setting: None };
+        Part { name: name.into(), component, sketches: vec![RoleSketch { id: component, name: crate::roles::name(&r), role: r, shapes: vec![] }], placements: vec![] }
+    }
+
+    #[test]
+    fn layout_sheets_and_jigs_artwork_are_told_by_their_names() {
+        for name in ["Layout sheet 1", "Layout sheet 12 (2)", "layout sheet 3"] {
+            assert!(is_sheet_name(name), "{name}");
+        }
+        for name in ["Layout sheet", "Layout sheet A", "Layout sheet 1 copy", "My layout sheet 1", "Layout sheet 1 (x)", "Layout sheet (2)"] {
+            assert!(!is_sheet_name(name), "{name}");
+        }
+        // A second run's suffix follows the artwork: its jig has it too.
+        assert_eq!(artwork_jig("Engrave jig 2x3 artwork"), Some("Engrave jig 2x3".to_string()));
+        assert_eq!(artwork_jig("Engrave jig 2x3 artwork (2)"), Some("Engrave jig 2x3 (2)".to_string()));
+        for name in ["Artwork", " artwork", "Engrave jig 2x3", "Engrave jig 2x3 artworks", "Engrave jig 2x3 artwork 2"] {
+            assert_eq!(artwork_jig(name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_layout_sheet_holds_the_placements_under_it_in_its_own_frame() {
+        // As SolidCraft 0.51.2 lists a design OmiLaser laid out: each part where it was made, at
+        // the origin, and a copy of it under the sheet, which lies beside them all. A fin was
+        // stood on its edge on the sheet by hand.
+        let standing: Matrix = [[1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, -1.0, 0.0, 0.0], [70.0, 5.0, 0.0, 1.0]];
+        let occ = |id: u64, parent: u64, m: Matrix| json!({"id": id, "parent": parent, "transform": m});
+        let components = vec![
+            json!({"id": 0, "occurrences": []}),
+            json!({"id": 5, "occurrences": [occ(6, 0, shift(0.0, 0.0)), occ(37, 34, shift(108.95, 17.05))]}),
+            json!({"id": 21, "occurrences": [occ(22, 0, shift(0.0, 0.0)), occ(39, 34, shift(3.05, 3.05))]}),
+            json!({"id": 30, "occurrences": [occ(31, 0, shift(0.0, 0.0))]}),
+            json!({"id": 34, "occurrences": [occ(35, 0, shift(211.0, -14.05))]}),
+            json!({"id": 40, "occurrences": [occ(41, 34, standing)]}),
+        ];
+        let parts = vec![
+            part("Gear z12 m2", 5, Role::Cut),
+            part("Engrave jig 1x2", 21, Role::Cut),
+            part("Engrave jig 1x2 artwork", 30, Role::Score),
+            part("Layout sheet 1", 34, Role::Note),
+            part("Fin", 40, Role::Cut),
+        ];
+        let mut warnings = Vec::new();
+        let (sheets, artwork) = sheets_and_artwork(&parts, &components, &mut warnings);
+        assert_eq!(sheets, vec![LayoutSheet { part: 3, held: vec![(0, Map::translate(108.95, 17.05)), (1, Map::translate(3.05, 3.05))] }]);
+        assert_eq!(warnings, ["The part `Fin` lies on `Layout sheet 1` on its edge or face down, so it was left out: lay it flat on the sheet"]);
+        assert_eq!(artwork, vec![Artwork { part: 2, jig: Some(1) }]);
+        // A sheet with nothing on it is no sheet; an artwork that is cut is a part like any other;
+        // one whose jig is gone has none.
+        let parts = vec![part("Layout sheet 2", 0, Role::Note), part("Badge artwork", 1, Role::Cut), part("Engrave jig 1x2 artwork", 2, Role::Score)];
+        let (sheets, artwork) = sheets_and_artwork(&parts, &[json!({"id": 0, "occurrences": []})], &mut warnings);
+        assert_eq!((sheets, artwork), (vec![], vec![Artwork { part: 2, jig: None }]));
+    }
 
     #[test]
     fn placements_multiply_down_the_tree_and_tell_how_a_part_lies() {
