@@ -18,7 +18,7 @@ use super::{form, note, readme};
 use crate::analysis::{self, Cylinder, Hints, Limits, Orientation, Passes, Probe, Problem, Report, Severity};
 use crate::geom::{add, dot, norm, round, scale, sub, unit, v3, V3};
 use crate::mesh::Mesh;
-use omicore::model::{self, Place};
+use omicore::model;
 use omicore::schema::{choice, flag, num, opt, picks, Entry, Opt, Params, When};
 use omicore::settings;
 use omicore::{Failure, Host, Level};
@@ -396,13 +396,19 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     }
     // The print face of the best way up, when asked.
     let mut faces_set = Vec::new();
+    let mut face_warnings = Vec::new();
     if way == "best" && p.flag("set_face") {
         for c in &checked {
             let up = c.stand.up;
             let on = c.flats.iter().filter(|f| dot(f.normal, up) < -0.999 && (dot(f.point, up) - c.stand.bed).abs() < 0.05).max_by(|a, b| a.area.total_cmp(&b.area));
-            if let Some(f) = on {
-                host.run("body.print_face", json!({"body": c.body.world, "point": v3(f.point)}))?;
-                faces_set.push((c.body.world.clone(), f.name.clone()));
+            let Some(f) = on else {
+                face_warnings.push(format!("{} stands on no flat face its best way up: mark its print face yourself", c.body.world));
+                continue;
+            };
+            match host.run("body.print_face", json!({"body": c.body.world, "point": v3(f.point)})) {
+                Ok(_) => faces_set.push((c.body.world.clone(), f.name.clone())),
+                Err(Failure::Command(_, why)) => face_warnings.push(format!("{} has no print face: {why}", c.body.world)),
+                Err(e) => return Err(e),
             }
         }
     }
@@ -481,6 +487,11 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     out["bodies"] = json!(bodies_out);
     out["passed"] = json!(all_pass);
     out["checked"] = json!(checked.len());
+    // The bodies laid on a print face, as every Omi command that marks one lists them.
+    if !faces_set.is_empty() {
+        out["print_faces"] = json!(faces_set.iter().map(|(body, _)| body).collect::<Vec<_>>());
+    }
+    note(&mut out, "warnings", face_warnings);
     // Marks: a sphere on each error and warning, in a component of their own.
     if marks {
         let mut to_mark: Vec<(&Problem, &str)> = Vec::new();
@@ -520,7 +531,6 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if !all_pass {
         note(&mut out, "notes", ["a fix is advice: for an Omi part, change its input and run its command again; for any other body, change its features".to_string()]);
     }
-    let _ = Place::HOME;
     Ok(out)
 }
 

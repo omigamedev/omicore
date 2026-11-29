@@ -686,6 +686,7 @@ fn a_shelf_needs_support_and_the_best_way_up_lays_it_on_its_side() {
     assert_eq!(marked.len(), 1);
     assert_eq!(marked[0]["point"][1].as_f64().unwrap().abs() % 10.0, 0.0, "on its front or its back: {}", marked[0]);
     assert!(body["print_face_set"].is_string());
+    assert_eq!(out["print_faces"], json!(["Shelf"]));
 }
 
 #[test]
