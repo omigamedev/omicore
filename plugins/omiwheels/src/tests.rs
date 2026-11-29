@@ -120,6 +120,30 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
     }
 }
 
+/// SolidCraft reads a controlling field that a script leaves out as missing, matching neither `eq`
+/// nor `in`, and drops the fields it controls; the plugin reads it as its default. No field may
+/// show at its controllers' defaults and be dropped from a script that leaves them out: `rim
+/// {"hex": "17"}` would make the class's pocket, `hub {"pin_diameter": 3}` the hex's 2 mm slot.
+#[test]
+fn no_field_is_lost_by_a_script_that_leaves_its_controller_out() {
+    for entry in entries::all() {
+        assert!(schema::dropped_when_left_out(&entry).is_empty(), "{}: {:?}", entry.name, schema::dropped_when_left_out(&entry));
+    }
+    let when = |entry: &str, key: &str| entries::find(entry).unwrap().field(key).unwrap().schema()["x-solidcraft-visible-when"].clone();
+    assert_eq!(when("rim", "hex"), json!({"not": {"field": "drive", "in": ["pin"]}}));
+    assert_eq!(when("hub", "pin_diameter"), json!({"not": {"field": "style", "in": ["clamp", "setscrew", "adaptor", "free"]}}));
+    assert_eq!(when("tire", "tread_layer"), json!({"not": {"field": "insert", "in": ["solid"]}}));
+    // The plugin reads them so too: given alone, and not when another value hides them.
+    let mut h = Fake::default();
+    assert_eq!(build(&mut h, "rim", json!({"hex": "17", "class": "truck"})).unwrap()["drive"]["hex_mm"], json!(17.0));
+    let mut h = Fake::default();
+    assert_eq!(build(&mut h, "hub", json!({"pin_diameter": 3})).unwrap()["pin"]["diameter_mm"], json!(3.0));
+    let mut h = Fake::default();
+    assert_eq!(build(&mut h, "hub", json!({"style": "clamp", "pin_diameter": 3})).unwrap().get("pin"), None);
+    let mut h = Fake::default();
+    assert_eq!(build(&mut h, "tire", json!({"lug_height": 3})).unwrap()["lug_height_mm"], json!(3.0));
+}
+
 #[test]
 fn every_help_link_opens_a_section_of_the_readme() {
     // GitHub's anchors: a heading in lower case, without its punctuation, spaces made hyphens.

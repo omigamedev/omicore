@@ -21,7 +21,9 @@ pub const BEAD_GRIP: f64 = 0.3;
 pub const SQUEEZE: f64 = 0.3;
 
 pub fn tire() -> Entry {
-    let lugged = || When::OneOf("tread", &["blocks", "chevrons", "crawler"]);
+    // Every condition here holds for the default tread (blocks) and insert (printed), so each is
+    // written as none of the other values: SolidCraft keeps the field when a script leaves the
+    // tread or the insert out.
     let mut f = rim_fields("Rim");
     f.extend([
         num("diameter", "Outside Ø (mm, 0 = from the class)", 0.0, 0.0, 400.0)
@@ -33,17 +35,17 @@ pub fn tire() -> Entry {
         tread_field(),
         num("lug_height", "Lug height (mm, 0 = from the class)", 0.0, 0.0, 10.0)
             .help("How far the lugs or ribs stand out, in mm. 0: the class's, 2 on a 1/10 buggy, crawler lugs taller")
-            .when(When::OneOf("tread", &["ribs", "blocks", "chevrons", "crawler"])),
+            .when(When::NoneOf("tread", &["slick"])),
         int("lugs", "Lugs round the tire (0 = from the size)", 0, 0, 90)
             .help("How many times the tread's lugs repeat round the tire, 8 to 90. 0: one every 0.3 of the tire's width round the tread, every 0.5 for crawler lugs")
-            .when(lugged()),
+            .when(When::NoneOf("tread", &["slick", "ribs"])),
         num("tread_layer", "Tread layer (mm)", 1.2, 0.84, 3.0)
             .help("The solid TPU under the tread, over the insert, in mm. 1 to 1.5 is usual")
             .link(readme::INSERTS)
-            .when(When::OneOf("insert", &["printed", "foam"])),
+            .when(When::NoneOf("insert", &["solid"])),
         insert_field().section("Insert"),
     ]);
-    f.extend(place_fields(Some(("Joints: the insert is held in the tire", "A rigid joint holding the printed insert in its tire, so they move together. Clear it to place them only", Some(When::Is("insert", "printed"))))));
+    f.extend(place_fields(Some(("Joints: the insert is held in the tire", "A rigid joint holding the printed insert in its tire, so they move together. Clear it to place them only", Some(When::NoneOf("insert", &["foam", "solid"]))))));
     entry("tire", "Tire", "Tire", f)
 }
 

@@ -46,12 +46,14 @@ pub fn rim() -> Entry {
             .link(readme::RIMS),
         num("wall", "Barrel wall (mm, 0 = from the class)", 0.0, 0.0, 6.0).help("The barrel's thickness under the tire, in mm. 0: the class's, 1.4 for most; at least two printed lines"),
         choice("face", "Face", "spokes", &FACES).help("The wheel's face between the hub and the barrel. It lies on the bed when the rim prints").link(readme::FACES).section("Face"),
-        int("spokes", "Spokes", 6, 3, 12).help("How many spokes, or holes in the face. 5 or 6 is usual").when(When::OneOf("face", &["spokes", "holes"])),
+        // Shown for the default face and drive, so written as none of the others: SolidCraft keeps
+        // them when a script leaves the face or the drive out.
+        int("spokes", "Spokes", 6, 3, 12).help("How many spokes, or holes in the face. 5 or 6 is usual").when(When::NoneOf("face", &["solid", "dish"])),
         num("spoke_width", "Spoke width (mm, 0 = from the size)", 0.0, 0.0, 50.0)
             .help("Each spoke's width in mm. 0: a third of the room each spoke has, halfway out")
-            .when(When::Is("face", "spokes")),
+            .when(When::NoneOf("face", &["holes", "solid", "dish"])),
         choice("drive", "Drive", "hex", &DRIVES).help("How the axle turns the wheel: a bought wheel hex in a pocket, or a pin across the axle in a slot").link(readme::DRIVE).section("Drive"),
-        hex_field("The wheel hex the rim's pocket takes, across its flats: the hub command makes one. Auto: the class's. The pocket is larger by the printer's snug fit and hole compensation, 0.35 mm on the P2S").when(When::Is("drive", "hex")),
+        hex_field("The wheel hex the rim's pocket takes, across its flats: the hub command makes one. Auto: the class's. The pocket is larger by the printer's snug fit and hole compensation, 0.35 mm on the P2S").when(When::NoneOf("drive", &["pin"])),
         num("axle", "Axle Ø (mm, 0 = from the scale)", 0.0, 0.0, 30.0).help("The axle the wheel turns with, in mm. 0: 5 at 1/10, at least 2").when(pin()),
         num("pin_diameter", "Pin Ø (mm, 0 = from the scale)", 0.0, 0.0, 8.0).help("The pin across the axle, in mm. 0: 2 at 1/10, at least 1").when(pin()),
         num("pin_length", "Pin length (mm, 0 = from the scale)", 0.0, 0.0, 60.0).help("The pin's length, in mm. 0: 10 at 1/10, at least 4").when(pin()),

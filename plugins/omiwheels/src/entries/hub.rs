@@ -43,6 +43,9 @@ pub fn hub() -> Entry {
         opt("ball", "Ball bearings").tip("Two bought bearings in seats, one at each face: the largest from the table that fits the axle and the hex"),
     ];
     let styled = |styles: &'static [&'static str]| When::OneOf("style", styles);
+    // The pin's fields show for the default style, pinned: written as none of the others, so
+    // SolidCraft keeps them when a script leaves the style out.
+    let pinned = || When::NoneOf("style", &["clamp", "setscrew", "adaptor", "free"]);
     let mut f = vec![
         choice("style", "Style", "pinned", &STYLES).help("What the hub is, and how it holds on its shaft").link(readme::HUBS).section("Hub"),
         hex_field("The hex across its flats; a rim's pocket of the same size takes it. Auto: the bought hex for the design's scale, 12 at 1/10"),
@@ -55,9 +58,9 @@ pub fn hub() -> Entry {
     bore[2].when = Some(When::OneOf("bore_shape", &["d", "double_d"]));
     f.extend(bore);
     f.extend([
-        num("pin_diameter", "Pin Ø (mm, 0 = from the hex)", 0.0, 0.0, 8.0).help("The pin through the axle, in mm. 0: the hex's, 2 on a 12 mm").when(styled(&["pinned"])).section("Pin"),
-        num("pin_length", "Pin length (mm, 0 = from the hex)", 0.0, 0.0, 40.0).help("The pin's length, in mm: no longer than the hex is across. 0: the hex's, 10 on a 12 mm").when(styled(&["pinned"])),
-        choice("pin", "Pin", "printed", &PINS).help("Print the pin, or buy a steel one: steel is stronger, a printed one can be made at once").when(styled(&["pinned"])),
+        num("pin_diameter", "Pin Ø (mm, 0 = from the hex)", 0.0, 0.0, 8.0).help("The pin through the axle, in mm. 0: the hex's, 2 on a 12 mm").when(pinned()).section("Pin"),
+        num("pin_length", "Pin length (mm, 0 = from the hex)", 0.0, 0.0, 40.0).help("The pin's length, in mm: no longer than the hex is across. 0: the hex's, 10 on a 12 mm").when(pinned()),
+        choice("pin", "Pin", "printed", &PINS).help("Print the pin, or buy a steel one: steel is stronger, a printed one can be made at once").when(pinned()),
         choice("screw", "Screw", "auto", &SCREWS).help("The clamp's or set screw's size").when(styled(&["clamp", "setscrew", "adaptor"])).section("Screws"),
         choice("nut", "Screw holds in", "tapped", &NUTS).help("What the screw threads into").when(styled(&["clamp", "setscrew", "adaptor"])),
         num("collar", "Collar length (mm, 0 = from the screw)", 0.0, 0.0, 60.0)
@@ -65,7 +68,7 @@ pub fn hub() -> Entry {
             .when(styled(&["clamp", "setscrew", "adaptor"])),
         choice("bearing", "Turns on", "printed", &BEARINGS_OPTS).help("A printed bushing, or bought ball bearings in seats").when(styled(&["free"])).section("Bearing"),
     ]);
-    f.extend(place_fields(Some(("Joints: the pin is held in the hub", "A rigid joint holding the printed pin in its slot. Clear it to place them only", Some(When::All(vec![When::Is("style", "pinned"), When::Is("pin", "printed")]))))));
+    f.extend(place_fields(Some(("Joints: the pin is held in the hub", "A rigid joint holding the printed pin in its slot. Clear it to place them only", Some(pinned().and(When::NoneOf("pin", &["steel"])))))));
     entry("hub", "Wheel hub", "Hub", f)
 }
 
