@@ -38,6 +38,7 @@ cases = [
     ("shaft-stepped", "shaft", "A stepped shaft: a 10 mm hex, then round, D and square segments, all on the flat the smallest needs", {"kind": "stepped", "size": 10, "segments": "4", "profile_2": "round", "profile_3": "d", "size_3": 6, "profile_4": "square"}, None, None, None),
     ("shaft-telescoping", "shaft", "A telescoping pair: a double D slip shaft in a hex tube, 20 mm of travel", {"kind": "telescoping", "profile": "double_d", "size": 6, "length": 80}, None, faces("Slip tube hex 9.8 x 38.5", "Slip shaft double-d 6 x 70.5"), None, True),
     ("shaft-telescoping-spline", "shaft", "A splined telescoping pair, the tube's top teeth under a roof, a cross hole in its closed end", {"kind": "telescoping", "profile": "spline", "size": 8, "length": 90, "end_a": "cross_hole"}, None, None, None),
+    ("shaft-telescoping-square", "shaft", "A square slip shaft, printed on a face, placed turned 45 degrees in its tube's diamond bore", {"kind": "telescoping", "profile": "square", "size": 6, "length": 80}, None, None, None, True),
     ("shaft-steel", "shaft", "A bought 5 mm steel rod with an E-clip groove: a reference body, its cut length in the reply", {"material": "steel", "profile": "round", "size": 5, "end_a": "groove"}, None, None, None),
     ("shaft-scale-24", "shaft", "From the scale in a 1/24 design: a 3 mm hex 25 long", {}, "scale-24.sc", {"length_mm": 25.0}, None),
     ("shaft-refused", "shaft", "A round slip shaft would turn in its tube: refused", {"kind": "telescoping", "profile": "round"}, None, None, "invalid_input"),

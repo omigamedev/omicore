@@ -13,7 +13,7 @@ use omicore::schema::{choice, num, opt, Entry, Opt, Params, When};
 use omicore::shaft::{eclip_for, lying_bore, lying_bridge, EClip, Profile, Section, PRINTED_SHEAR, STEEL_SHEAR};
 use omicore::sketch::Plane;
 use serde_json::{json, Value};
-use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, SQRT_2};
+use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, SQRT_2};
 
 /// The profiles a shaft takes, each pictured as it prints, lying on its flat.
 pub(crate) const PROFILES: [Opt; 7] = [
@@ -546,7 +546,10 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     let (shaft, name) = run.part(&stem)?;
     let spline_reply = build_shaft(&mut run, &plan, ctx, &name)?;
     if let Some(t) = plan.tele {
-        run.place(shaft, Place::shift([0.0, 0.0, t.seat]));
+        // The tube's bore lies as it prints, a square one turned to a diamond; the slip shaft,
+        // drawn on its face as it prints, goes in turned to match.
+        let turn = if first.profile == Profile::Square { FRAC_PI_4 } else { 0.0 };
+        run.place(shaft, Place::about_z(turn).then(&Place::shift([0.0, 0.0, t.seat])));
         out["travel_mm"] = json!(t.travel);
         out["overlap_at_full_travel_mm"] = json!(t.overlap);
         out["length_mm"] = json!({"pushed_together": round(t.seat + t.shaft_length), "pulled_out": round(t.seat + t.shaft_length + t.travel)});
@@ -795,4 +798,31 @@ fn build_tube(run: &mut Run, plan: &Plan, t: &Tele, ctx: &Ctx, name: &str) -> Re
     let z = plan.face_z([Some(&plan.ends[0]), Some(&mouth)], 0.0, l);
     run.print_face([0.0, round(t.tube_bed), z])?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{build, Fake};
+
+    #[test]
+    fn a_slip_shaft_lies_inside_its_tubes_bore_as_it_is_placed() {
+        // Each part is drawn as it prints: the tube's bore as it lies (a square one as a diamond),
+        // the slip shaft on its own face. Placed in the tube, the shaft's section lies inside the
+        // bore, as the slider between them says.
+        for profile in ["square", "hex", "d", "double_d", "keyed"] {
+            let mut h = Fake::default();
+            build(&mut h, "shaft", json!({"kind": "telescoping", "profile": profile, "size": 6, "length": 80})).unwrap();
+            let sketch = |part: &str, what: &str| {
+                let f = h.timeline.iter().find(|f| f.kind == "sketch" && f.name.starts_with(part) && f.name.ends_with(what)).unwrap();
+                omicore::fake::sketch_pieces(&f.args)
+            };
+            let (section, bore) = (sketch("Slip shaft", " section profile"), sketch("Slip tube", " bore profile"));
+            let m = h.comps.iter().find(|c| c.name.starts_with("Slip shaft")).and_then(|c| c.placed[0].1.clone()).unwrap();
+            for q in section.iter().flat_map(|p| p.sample(0.01)) {
+                let at = [m[0] * q[0] + m[1] * q[1] + m[3], m[4] * q[0] + m[5] * q[1] + m[7]];
+                assert!(omicore::outline::clearance(&bore, at) > 0.0, "{profile}: the slip shaft's {q:?} lies at {at:?}, outside its bore");
+            }
+        }
+    }
 }
