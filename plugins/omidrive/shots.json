@@ -890,15 +890,10 @@
           "params": {
             "kind": "bearing",
             "bearing": "608"
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Adaptor d 5 to 608:1",
-            "space": "world",
+          },
+          "move": {
             "translate": [
-              24,
+              19,
               0,
               0
             ]
@@ -908,16 +903,11 @@
           "entry": "adaptor",
           "params": {
             "kind": "ball_stud"
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Ball-stud boss M3:1",
-            "space": "world",
+          },
+          "move": {
             "translate": [
-              56,
-              0,
+              19,
+              18,
               0
             ]
           }
@@ -926,15 +916,10 @@
           "entry": "adaptor",
           "params": {
             "kind": "spring_perch"
-          }
-        },
-        {
-          "command": "occurrence.move",
-          "params": {
-            "occurrence": "Spring perch 12 on d 5:1",
-            "space": "world",
+          },
+          "move": {
             "translate": [
-              90,
+              39,
               0,
               0
             ]
@@ -949,9 +934,9 @@
       },
       "camera": {
         "yaw": -22,
-        "pitch": 30,
+        "pitch": 34,
         "fov": 16,
-        "fill": 0.95
+        "fill": 0.9
       }
     },
     {
