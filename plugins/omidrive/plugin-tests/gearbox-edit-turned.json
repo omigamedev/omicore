@@ -13,25 +13,26 @@
         "record": "1",
         "joints": [
           "Gearbox half A mount",
-          "Gearbox top shaft d 5 x 46.8 axis",
+          "Gearbox top shaft d 5 x 48.9 axis",
           "Gearbox idler z26 m1 axis",
           "Gearbox diff case 39.27 axis",
           "Gearbox diff side gear z16 m1.25 axis",
-          "Gearbox diff side gear z16 m1.25 axis 12",
+          "Gearbox diff side gear z16 m1.25 axis 16",
           "Gearbox diff spider z10 m1.25 axis",
-          "Gearbox diff spider z10 m1.25 axis 14",
-          "Gearbox diff spider z10 m1.25 axis 15",
-          "Gearbox diff spider z10 m1.25 axis 16",
+          "Gearbox diff spider z10 m1.25 axis 18",
+          "Gearbox diff spider z10 m1.25 axis 19",
+          "Gearbox diff spider z10 m1.25 axis 20",
           "Gearbox diff outdrive d 5 x 24.8 mount",
-          "Gearbox diff outdrive d 5 x 24.8 mount 19",
+          "Gearbox diff outdrive d 5 x 24.8 mount 23",
           "Gearbox diff cup 17.5 mount",
-          "Gearbox diff cup 17.5 mount 21",
+          "Gearbox diff cup 17.5 mount 25",
           "Gearbox pinion z15 m1 axis"
         ],
         "print_faces": [
           "Gearbox half A",
           "Gearbox half B",
-          "Gearbox top shaft d 5 x 46.8",
+          "Gearbox pin 2.5 x 7.6",
+          "Gearbox top shaft d 5 x 48.9",
           "Gearbox top gear z20 m1",
           "Gearbox idler z26 m1",
           "Gearbox spacer 5 x 11.2",
@@ -49,17 +50,17 @@
       }
     },
     "model": {
-      "body_count": 27,
+      "body_count": 31,
       "total": {
-        "volume_mm3": 162480.0
+        "volume_mm3": 164647.0
       },
       "bodies": [
         {
           "name": "Gearbox half A",
-          "volume_mm3": 49073.95,
+          "volume_mm3": 51069.9,
           "bbox": {
             "min": [
-              -61.5,
+              -65.5,
               -30.1,
               -5.2
             ],
@@ -87,17 +88,81 @@
           }
         },
         {
-          "name": "Gearbox top shaft d 5 x 46.8",
-          "volume_mm3": 787.6128,
+          "name": "Gearbox pin 2.5 x 7.6",
+          "volume_mm3": 33.91731,
+          "bbox": {
+            "min": [
+              -11.525,
+              -27.1589,
+              10.9
+            ],
+            "max": [
+              -9.025,
+              -25.025,
+              18.5
+            ]
+          }
+        },
+        {
+          "name": "Gearbox pin 2.5 x 7.6 (Gearbox pin 2.5 x 7.6:2)",
+          "volume_mm3": 33.91731,
+          "bbox": {
+            "min": [
+              87.025,
+              -27.1589,
+              10.9
+            ],
+            "max": [
+              89.525,
+              -25.025,
+              18.5
+            ]
+          }
+        },
+        {
+          "name": "Gearbox pin 2.5 x 7.6 (Gearbox pin 2.5 x 7.6:3)",
+          "volume_mm3": 33.91731,
+          "bbox": {
+            "min": [
+              87.025,
+              25.3911,
+              10.9
+            ],
+            "max": [
+              89.525,
+              27.525,
+              18.5
+            ]
+          }
+        },
+        {
+          "name": "Gearbox pin 2.5 x 7.6 (Gearbox pin 2.5 x 7.6:4)",
+          "volume_mm3": 33.91731,
+          "bbox": {
+            "min": [
+              -11.525,
+              25.3911,
+              10.9
+            ],
+            "max": [
+              -9.025,
+              27.525,
+              18.5
+            ]
+          }
+        },
+        {
+          "name": "Gearbox top shaft d 5 x 48.9",
+          "volume_mm3": 822.9544,
           "bbox": {
             "min": [
               -2.5,
-              -2.2836,
-              -12.7
+              -2.1168,
+              -14.8
             ],
             "max": [
               2.5,
-              2.1168,
+              2.2836,
               34.1
             ]
           }
@@ -461,12 +526,12 @@
             "min": [
               -50.8665,
               -8.4775,
-              -11.7
+              -13.8
             ],
             "max": [
               -34.0,
               8.4775,
-              -5.7
+              -7.8
             ]
           }
         },
@@ -477,12 +542,12 @@
             "min": [
               -35.9776,
               -36.0,
-              -11.7
+              -13.8
             ],
             "max": [
               35.9776,
               36.0,
-              -5.7
+              -7.8
             ]
           }
         }
