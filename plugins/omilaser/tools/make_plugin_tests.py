@@ -96,6 +96,8 @@ cases = [
     ("box-slide", "box", "A sliding lid over a lowered front, in slots near the top of the sides", {"lid": "slide"}, None, panels("floor", "front", "back", "left", "right", "lid"), None),
     ("box-hinge", "box", "A living-hinge lid: the back carried on over rows of slits, shown open", {"lid": "hinge"}, None, panels("floor", "front", "back", "left", "right"), None),
     ("box-flat-toy", "box", "Laid flat only, a box 120 x 80 x 40 with holes for printed pins on the 8 mm toy grid", {"length": 120, "width": 80, "height": 40, "layout": "flat", "grid": "toy", "mount_holes": "pins"}, None, panels("floor", "front", "back", "left", "right", name="Box 120 x 80 x 40"), None),
+    ("box-refused-tslot-low", "box", "A closed T-slot box 15 mm high inside is refused: the T-slots from its floor and from its top would cut the walls through, even an M3 x 10's", {"style": "tslot", "lid": "closed", "height": 15}, None, None, "invalid_input"),
+    ("box-refused-tslot-long", "box", "A closed T-slot box's M3 x 20 screws are refused at the default height: their T-slots would meet in the walls; M3 x 16 is the longest that leaves them whole", {"style": "tslot", "lid": "closed", "screw_length": 20}, None, None, "invalid_input"),
     ("box-refused-hinge-sheet", "box", "A living hinge in 4 mm sheet is refused: it bends in 3 mm or less", {"lid": "hinge", "sheet": 4}, None, None, "invalid_input"),
     ("box-refused-screw", "box", "A T-slot box's 8 mm screws are refused: they can't reach the nut", {"style": "tslot", "screw_length": 8}, None, None, "invalid_input"),
 ]

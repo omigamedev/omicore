@@ -182,7 +182,10 @@ fine marker, then score and snap the Lexan or cut it with curved scissors.
 - **T-slot**: screws through the floor into T-slots in the walls' bottom edges, each holding a
   captive nut, so the box comes apart; the floor stands a sheet out round the walls, the walls'
   tabs in its slots. The T-slot is the screw's close clearance, its nut's crossbar the nut trap
-  rules' (M3: 5.7 × 2.7), and the reply lists the screws and nuts to buy.
+  rules' (M3: 5.7 × 2.7), and the reply lists the screws and nuts to buy. Each T-slot stops a
+  sheet short of what is above it in the wall: the wall's top, a lid's slots or hinge, or a closed
+  top's own T-slots, which come down at the same places. A box too low for its screws is refused,
+  naming the longest screw that fits, or the height the shortest needs.
 
 Each joint takes an odd number of fingers about the finger width (2 × the sheet by default), so
 both its ends belong to one panel; at each corner the cube where three panels meet belongs to one

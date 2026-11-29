@@ -198,6 +198,9 @@ pub struct TSlot {
     pub hole: f64,
 }
 
+/// The screw lengths sold, mm: ISO 4762's, to 40.
+const SCREW_LENGTHS: [f64; 11] = [6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 20.0, 25.0, 30.0, 35.0, 40.0];
+
 /// The T-slot for `screws` through a panel `t` thick into another's edge, or why there is none:
 /// the stem as wide as ISO 273's close clearance, the nut's crossbar s + 0.2 across and m + 0.3
 /// deep (R3.1's nut trap), starting where 1 mm of thread is left past the nut; the hole through the
@@ -210,11 +213,45 @@ pub fn tslot(screws: &Screws, t: f64) -> Result<TSlot, Refusal> {
     let least = t.max(2.0);
     if bar_at < least - 1e-9 {
         let need = t + least + bar_depth + 1.0;
-        let standard = [6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 20.0, 25.0, 30.0, 35.0, 40.0];
-        let fit = standard.iter().copied().find(|l| *l >= need - 1e-9).unwrap_or(need.ceil());
+        let fit = SCREW_LENGTHS.iter().copied().find(|l| *l >= need - 1e-9).unwrap_or(need.ceil());
         return Err(("screw_length", format!("is too short for its nut: an {} screw must reach {:.1} mm past the {} mm sheet, so use at least {} × {}", screws.size.name(), need - t, t, screws.size.name(), fit)));
     }
     Ok(TSlot { stem: screws.size.clearance(Clearance::Fine), stem_length: into + 0.5, bar: nut.across_flats + 0.2, bar_depth, bar_at, hole: screws.size.clearance(Clearance::Medium) })
+}
+
+/// Whether the T-slots `slot` cut up into the walls from the floor of the box `spec` leave every
+/// wall whole: each must stop a sheet (2 mm at least) short of what lies above it, the walls' top
+/// edges, a sliding lid's slots, a living hinge's bend, or in a closed box the top's T-slots, which
+/// come down into the walls at the same places along them. When they don't, the screw length to
+/// change and the longest sold that fits, or the height, and the least that the shortest screw
+/// holding its nut takes.
+fn tslots_fit(spec: &Spec, slot: &TSlot) -> Result<(), Refusal> {
+    let (t, z) = (spec.t, spec.inside[2]);
+    let least = t.max(2.0);
+    // The inside height that T-slots reaching `stem` into the walls take.
+    let height = |stem: f64| match spec.lid {
+        Lid::Closed => 2.0 * stem + least,
+        Lid::Hinge => stem + HINGE_RADIUS * t + least,
+        _ => stem + least,
+    };
+    if height(slot.stem_length) <= z + 1e-9 {
+        return Ok(());
+    }
+    let what = match spec.lid {
+        Lid::Closed => format!("the floor's and the top's would come within {least} mm of each other"),
+        Lid::Hinge => format!("they would come within {least} mm of the living hinge's bend"),
+        Lid::Slide => format!("they would come within {least} mm of the sliding lid's slots"),
+        _ => format!("they would come within {least} mm of the walls' top edges"),
+    };
+    let name = spec.screws.size.name();
+    let holding = |l: f64| tslot(&Screws { length: l, ..spec.screws }, t).ok().map(|s| (l, s.stem_length));
+    let longest = SCREW_LENGTHS.iter().rev().filter_map(|l| holding(*l)).find(|(_, stem)| height(*stem) <= z + 1e-9);
+    let shortest = SCREW_LENGTHS.iter().find_map(|l| holding(*l));
+    Err(match (longest, shortest) {
+        (Some((l, _)), _) => ("screw_length", format!("is too long for a box {z} mm high inside: its T-slots reach {:.1} mm into the walls, and {what}; use at most {name} × {l}", slot.stem_length)),
+        (None, Some((l, stem))) => ("height", format!("is {z} mm, too low for T-slots: even for {name} × {l}, the shortest screw that holds its nut, they reach {stem:.1} mm into the walls, and {what}; make it at least {} mm", (height(stem) * 10.0 - 1e-6).ceil() / 10.0)),
+        (None, None) => ("height", format!("is {z} mm, too low for T-slots: they reach {:.1} mm into the walls, and {what}", slot.stem_length)),
+    })
 }
 
 /// The segments of a floor's or a top's joint `length` long in a T-slot box: tabs of the wall's
@@ -270,6 +307,9 @@ pub fn plan(spec: &Spec) -> Result<Plan, Refusal> {
         return Err(("lid", format!("a living hinge bends in sheet of {HINGE_MAX_SHEET} mm or less; this sheet is {t} mm")));
     }
     let slot = if spec.style == Style::TSlot { Some(tslot(&spec.screws, t)?) } else { None };
+    if let Some(s) = &slot {
+        tslots_fit(spec, s)?;
+    }
     let (xo, yo) = (x + 2.0 * t, y + 2.0 * t);
     // The floor's lip past the walls (T-slot), and how far it stands off the bottom (tab and slot).
     let lip = if spec.style == Style::TSlot { t.max(slot.map_or(0.0, |s| s.hole / 2.0 + 1.5 - t / 2.0)) } else { 0.0 };
@@ -407,9 +447,6 @@ pub fn plan(spec: &Spec) -> Result<Plan, Refusal> {
                             cuts[higher].push(Rect::new(uc - slot.stem / 2.0, s0, uc + slot.stem / 2.0, s1));
                             let (b0, b1) = span(slot.bar_at, slot.bar_at + slot.bar_depth);
                             cuts[higher].push(Rect::new(uc - slot.bar / 2.0, b0, uc + slot.bar / 2.0, b1));
-                            if slot.stem_length > outer.height() - t - 1e-9 {
-                                return Err(("height", format!("is too low for {} × {} screws: their T-slots reach {:.1} mm into the walls", spec.screws.size.name(), spec.screws.length, slot.stem_length)));
-                            }
                             screws += 1;
                         } else {
                             lose(&mut cuts, lower, &c, axis);
@@ -649,6 +686,64 @@ mod tests {
         assert!(ts.is_err());
         let ok = tslot(&Screws { size: Size::M3, length: 12.0, spacing: 60.0 }, 3.0).unwrap();
         assert!((ok.bar - 5.7).abs() < 1e-9 && (ok.bar_depth - 2.7).abs() < 1e-9 && (ok.stem - 3.2).abs() < 1e-9 && (ok.hole - 3.4).abs() < 1e-9, "{ok:?}");
+    }
+
+    /// How many pieces a panel's cut makes: its outlines, a circle being a hole.
+    fn outlines(p: &Panel) -> usize {
+        let polygons: Vec<Piece> = p.cut.iter().filter(|c| matches!(c, Piece::Line(_))).cloned().collect();
+        crate::outline::loops(&polygons, 0.1).iter().filter(|l| crate::outline::area(l) > 0.0).count()
+    }
+
+    /// The number after `before` in `text`: `M3 × 16` gives 16.
+    fn number_after(text: &str, before: &str) -> f64 {
+        let rest = &text[text.find(before).unwrap_or_else(|| panic!("no `{before}` in {text}")) + before.len()..];
+        rest.split(|c: char| !(c.is_ascii_digit() || c == '.')).next().unwrap().trim_end_matches('.').parse().unwrap()
+    }
+
+    #[test]
+    fn a_t_slot_box_keeps_its_walls_whole_or_names_the_screw_or_the_height_that_does() {
+        // Closed, 15 high inside: M3 × 12's T-slots, 9.5 into the walls from the floor and from the
+        // top, would cut every wall through; M3 × 10, the shortest that holds its nut, wants 18.
+        let mut s = spec(Style::TSlot, Lid::Closed);
+        s.inside[2] = 15.0;
+        let (field, why) = plan(&s).unwrap_err();
+        assert_eq!(field, "height", "{why}");
+        assert_eq!(number_after(&why, "at least "), 18.0, "{why}");
+        // The default height with M3 × 20: M3 × 16 is the longest that leaves a sheet between them.
+        let mut s = spec(Style::TSlot, Lid::Closed);
+        s.screws.length = 20.0;
+        let (field, why) = plan(&s).unwrap_err();
+        assert_eq!(field, "screw_length", "{why}");
+        assert_eq!(number_after(&why, "M3 × "), 16.0, "{why}");
+        // Every lid, low boxes and tall, every screw: each wall whole, or refused naming a screw or
+        // a height that is.
+        for lid in [Lid::Open, Lid::Closed, Lid::Lift, Lid::Slide, Lid::Hinge] {
+            for t in [2.0, 3.0] {
+                for z in [9.0f64, 12.0, 15.0, 18.0, 21.0, 25.0, 30.0, 40.0] {
+                    for length in [10.0, 12.0, 16.0, 20.0, 25.0, 30.0] {
+                        let mut s = spec(Style::TSlot, lid);
+                        (s.t, s.finger, s.screws.length) = (t, 2.0 * t, length);
+                        s.inside[2] = z.max(3.0 * t);
+                        let p = match plan(&s) {
+                            Ok(p) => p,
+                            Err(("screw_length", why)) if why.contains("at most") => {
+                                s.screws.length = number_after(&why, "M3 × ");
+                                plan(&s).unwrap_or_else(|e| panic!("{lid:?} {t} {z}: {why}, and then {e:?}"))
+                            }
+                            Err(("height", why)) => {
+                                (s.screws.length, s.inside[2]) = (number_after(&why, "M3 × "), number_after(&why, "at least "));
+                                plan(&s).unwrap_or_else(|e| panic!("{lid:?} {t} {z}: {why}, and then {e:?}"))
+                            }
+                            Err(("screw_length", why)) if why.contains("at least") => continue,
+                            Err(e) => panic!("{lid:?} {t} {z} {length}: {e:?}"),
+                        };
+                        for q in &p.panels {
+                            assert_eq!(outlines(q), 1, "{lid:?} {t} mm, {} high, M3 × {}: the {} is in pieces", s.inside[2], s.screws.length, q.key);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

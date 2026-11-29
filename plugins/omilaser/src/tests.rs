@@ -481,6 +481,10 @@ fn boxes_that_cant_be_made_are_refused_naming_the_field() {
     assert_eq!(refused("box", json!({"height": 5})), "height");
     assert_eq!(refused("box", json!({"lid": "hinge", "sheet": 4})), "lid");
     assert_eq!(refused("box", json!({"style": "tslot", "screw_length": 8})), "screw_length");
+    // A closed T-slot box's T-slots come into the walls from the floor and from the top at the same
+    // places: they must leave a sheet between them, or the walls are cut through.
+    assert_eq!(refused("box", json!({"style": "tslot", "lid": "closed", "height": 15})), "height");
+    assert_eq!(refused("box", json!({"style": "tslot", "lid": "closed", "screw_length": 20})), "screw_length");
     assert_eq!(refused("box", json!({"label": "text", "label_text": "BOÎTE"})), "label_text");
 }
 
