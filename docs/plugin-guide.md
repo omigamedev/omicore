@@ -248,7 +248,9 @@ What a run must do for its parts to edit well, all of which `Run` does already:
   against the geometry as it is now, which the run changed), and the edit keeps the recorded ones.
 - An entry that changes bodies it did not make (cuts the user's body into pieces, renames or hides
   it) is remade on an edit: what it made goes, the bodies are put back, and it runs again. One
-  that only adds features to a user's body (holes) is changed in place like a part.
+  that only adds features to a user's body (holes) is changed in place like a part, and so is one
+  that works with a copy of it and leaves the body alone (OmiMold cuts each piece's cavity with a
+  copy of the part, `solid.move` with `copy`).
 
 A script edits a part by running its entry with `op`, the record's key, and the inputs it changes:
 they are laid over the recorded ones.
