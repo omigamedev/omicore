@@ -239,7 +239,12 @@ What a run must do for its parts to edit well, all of which `Run` does already:
 - Name everything from the inputs (`Run` adds the suffix): names follow the inputs on an edit,
   except names the user gave.
 - Give points and axes in the design's coordinates through `run.world` and `run.axis`: an edit
-  puts a part back at its component's origin while such features change.
+  puts a part back at its component's origin while such features change (picks by points,
+  patterns, revolves, coils and primitives: SolidCraft 0.51.2 reads them in the design's
+  coordinates in a placed component too).
+- Make the joints with `Run`'s calls: an edit deletes them, makes them again, and turns each as far
+  as it was; of a closed loop (a steering's), it turns the first the record turned, and the rest
+  of the loop follows it.
 - Read the design only with the commands an edit's plan may ask (`omicore::edit`'s `READS`:
   `parameters.list`, `plugin.preview`, `inspect.*`, `model.*`, `body.print_faces`…): the plan
   asks the design itself, so it refuses what the run will.
