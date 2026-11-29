@@ -35,7 +35,7 @@ pub const PRINT_BACKLASH: f64 = 0.1;
 pub const PRINT_BACKLASH_PER_MODULE: f64 = 0.04;
 pub const PRINT_CLEARANCE: f64 = 0.2;
 
-/// What a machined or custom part's hole a part turns on takes on top of its bore clearance, mm.
+/// What a machined or a custom part adds to its bore clearance for a hole it turns on, mm.
 const RUNNING_EXTRA: f64 = 0.1;
 
 /// How a part is made. Its pictures are omicore's (`crates/omicore/pictures/fit-*.png`): build.sh
