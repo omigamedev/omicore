@@ -510,7 +510,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let plan = cutting::plan(&coarse, cuts, &setup);
     for s in &plan.seams {
         if kind.at_points() && s.sites.len() < 2 {
-            return Err(Failure::Input(size_field(kind), format!("seam {} has no room for two connectors {} mm from its edges: use smaller ones, or glue", s.letter, round(joint.size.max(2.0 * printer.line + 1.0)))));
+            return Err(Failure::Input(size_field(kind), format!("seam {} has no room for two connectors {} mm from its edges and from each other: use smaller ones, or glue", s.letter, round(joint.size.max(2.0 * printer.line + 1.0)))));
         }
     }
     let copied = body.component != 0;
@@ -724,7 +724,11 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
                 // its ends, each from the plate's underside up through both halves.
                 let mid = (zl + zh) / 2.0;
                 let line: Vec<V3> = s.room.iter().copied().filter(|q| (dot(*q, up) - mid).abs() < 1.5).collect();
-                let spots = cutting::spread(&line, 8, (10.0 * joint.size).max(4.0 * joint.hole));
+                let mut spots = cutting::spread(&line, 8, (10.0 * joint.size).max(4.0 * joint.hole));
+                if spots.len() < 2 {
+                    // Two closer together, as near as their holes' and nut pockets' walls allow.
+                    spots = cutting::spread(&line, 2, 2.0 * joint.hole + 2.0 * printer.line + 1.0);
+                }
                 let site = Site { facing: Facing::Down, level: true, tilt: 0.0, height: 0.0, thickness: thick, exit_on_bed: false, slot: None, drill: false };
                 match holes::plan(&spec, &site, &printer) {
                     Ok(hole) => {

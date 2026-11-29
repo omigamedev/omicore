@@ -388,7 +388,9 @@ SIGGRAPH Asia 2012), not its code:
 pieces about it; about ten diameters apart (or the number you set), spread, not in a line, when
 the section allows; each hole's edge at least its diameter, and two perimeters and a millimetre,
 from the section's outline, and as far from the next hole; clear of the other cuts (a plane that
-cuts several pieces is one cut for this) and of the no-cut zones.
+cuts several pieces is one cut for this) and of the no-cut zones. A seam without room for two so
+placed is refused, however its cuts were made. A lap's screws stand about ten diameters apart, or
+closer where the seam is short, never closer than their holes' and nut pockets' walls allow.
 
 The reply suggests a **glue** for the profile's material: CA, epoxy or an acetone weld for PLA; CA
 or epoxy for PETG (no hobby solvent touches it); an acetone weld or CA for ABS and ASA. Near motors

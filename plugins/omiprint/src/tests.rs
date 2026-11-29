@@ -947,6 +947,21 @@ fn a_part_that_fits_or_cannot_be_split_so_is_refused_before_anything_changes() {
 }
 
 #[test]
+fn a_seam_with_no_room_for_two_connectors_apart_is_refused_along_picked_faces_too() {
+    // A bar 300 x 20 x 20 cut across along a marker's face: Ø5 dowels' holes 5 mm clear of the
+    // section's edges could stand 6.6 mm apart at most, closer than a hole and its margin.
+    let mut h = Fake::default();
+    h.add_block("Bar", 0, [0.0; 3], [300.0, 20.0, 20.0]);
+    h.add_block("Marker", 0, [150.0, -20.0, -20.0], [151.0, 40.0, 40.0]);
+    let cuts = json!([{"type": "face", "body": "Marker", "index": 2, "point": [150.0, 10.0, 10.0]}]);
+    match run(&mut h, "split", json!({"body": body_pick("Bar"), "mode": "planes", "cuts": cuts})) {
+        Err(Failure::Input("dowel", why)) => assert!(why.contains("from each other"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(edits(&h).iter().all(|c| matches!(*c, "plugin.preview" | "model.mesh")), "{:?}", edits(&h));
+}
+
+#[test]
 fn cuts_along_picked_faces() {
     let mut h = beam();
     // A marker plate standing across the beam at x = 120: its face is where to cut.

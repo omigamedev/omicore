@@ -467,12 +467,12 @@ fn room(regions: &[Region], e1: V3, e2: V3, n: V3, o: f64, clear: f64, step: f64
     out
 }
 
-/// Up to `want` points of `room` spread as far apart as they go: the two farthest apart first,
-/// then each the one farthest from those chosen, while it stays `spacing` from them (two at
-/// least, when there are two).
+/// Up to `want` points of `room` spread as far apart as they go, every two at least `spacing`
+/// apart: the two farthest apart first, then each the one farthest from those chosen. One point
+/// alone when no two are that far apart.
 pub fn spread(room: &[V3], want: usize, spacing: f64) -> Vec<V3> {
-    if room.len() < 2 {
-        return room.to_vec();
+    if room.len() < 2 || want < 2 {
+        return room.iter().take(want).copied().collect();
     }
     let (mut a, mut b, mut far) = (0, 0, -1.0);
     // The farthest pair, from the point farthest from the first and the point farthest from it.
@@ -493,8 +493,9 @@ pub fn spread(room: &[V3], want: usize, spacing: f64) -> Vec<V3> {
         }
     }
     let mut chosen = vec![room[a], room[b]];
-    if a == b {
+    if a == b || far < spacing {
         chosen.pop();
+        return chosen;
     }
     while chosen.len() < want {
         let next = room
@@ -516,6 +517,12 @@ fn section(m: &Mesh, n: V3, o: f64) -> (V3, V3, Vec<Region>) {
     (e1, e2, regions(&loops))
 }
 
+/// How close two connectors may stand, centre to centre: the web between their holes as wide as the
+/// margin round them.
+pub fn least(p: &Points) -> f64 {
+    p.d + p.margin
+}
+
 /// Whether the section has room for the joint: two connectors in each of its regions, clear of
 /// the outline by the joint's margin.
 fn has_room(m: &Mesh, n: V3, o: f64, setup: &Setup) -> Option<f64> {
@@ -534,8 +541,8 @@ fn has_room(m: &Mesh, n: V3, o: f64, setup: &Setup) -> Option<f64> {
             return None;
         }
         // Two, the web between them as wide as the margin round them.
-        let s = spread(&mine, 2, 0.0);
-        if s.len() < 2 || norm(sub(s[0], s[1])) < p.d + p.margin {
+        let s = spread(&mine, 2, least(&p));
+        if s.len() < 2 {
             return None;
         }
         // Room as a share of the spacing the connectors want, at most 1.
@@ -818,13 +825,14 @@ pub fn plan(part: &Mesh, cuts: Vec<Cut>, setup: &Setup) -> Plan {
     for (i, s) in seams.iter_mut().enumerate() {
         s.letter = (b'A' + (i % 26) as u8) as char;
     }
-    // Connectors placed last.
+    // Connectors placed last, never closer than a hole and its margin: a seam without room for two
+    // so far apart gets fewer, and the joint is refused.
     if let Some(p) = setup.needs.points {
         for s in seams.iter_mut() {
             let want = if p.count > 0 { p.count as usize } else { 64 };
-            let mut sites = spread(&s.room, want, if p.count > 0 { p.d + p.margin } else { p.spacing });
+            let mut sites = spread(&s.room, want, if p.count > 0 { least(&p) } else { p.spacing.max(least(&p)) });
             if p.count == 0 && sites.len() < 2 {
-                sites = spread(&s.room, 2, 0.0);
+                sites = spread(&s.room, 2, least(&p));
             }
             s.sites = sites;
         }
@@ -966,5 +974,30 @@ mod tests {
         assert_eq!(s[0], [100.0, 0.0, 0.0]);
         assert_eq!(s[1], [0.0, 0.0, 0.0]);
         assert_eq!(s, [[100.0, 0.0, 0.0], [0.0, 0.0, 0.0], [50.0, 0.0, 0.0]], "100 mm at 30 apart: the ends and the middle");
+        // No two of 20 mm are 30 apart: one alone.
+        assert_eq!(spread(&pts[..=20], 8, 30.0).len(), 1);
+    }
+
+    #[test]
+    fn connectors_keep_a_hole_and_its_margin_apart_or_the_seam_has_too_few() {
+        // A bar 20 x 20 cut across: Ø5.35 dowels 5 mm clear of its edges stand in a square 4.65 mm
+        // wide, whose farthest corners are 6.6 mm apart, under a hole and its margin (10.35): two
+        // there would cut into each other's walls.
+        let bar = cuboid([0.0; 3], [300.0, 20.0, 20.0]);
+        let across = || vec![Cut { piece: 0, n: [1.0, 0.0, 0.0], o: 150.0 }];
+        let p = plan(&bar, across(), &setup(dowels(), Stand::CutFace));
+        assert!(p.seams[0].sites.len() < 2, "{:?}", p.seams[0].sites);
+        // However many are asked for, every two stand a hole and its margin apart.
+        let block = cuboid([0.0; 3], [300.0, 60.0, 40.0]);
+        for count in [0, 2, 8] {
+            let s = setup(Some(Points { count, ..dowels().unwrap() }), Stand::CutFace);
+            let sites = plan(&block, across(), &s).seams[0].sites.clone();
+            assert!(sites.len() >= 2, "{count}: {sites:?}");
+            for (i, a) in sites.iter().enumerate() {
+                assert!(sites[i + 1..].iter().all(|b| norm(sub(*a, *b)) >= 5.35 + 5.0 - 1e-9), "{count}: {sites:?}");
+            }
+            let p = plan(&bar, across(), &s);
+            assert!(p.seams[0].sites.len() < 2, "{count}: {:?}", p.seams[0].sites);
+        }
     }
 }
