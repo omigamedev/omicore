@@ -37,7 +37,11 @@ releases of [omigamedev/omiwheels](https://github.com/omigamedev/omiwheels). A n
 ## Classes and the scale
 
 A rim's and a tire's sizes come from its **class**. Every size field left at 0 takes the class's
-value; a size you type is used as it is.
+value; a size you type is used as it is. Left at 0, the rim's width and barrel wall also fit your
+printer: a low overhang limit steepens the lips' and ridges' slopes, and a wide nozzle thickens
+the lips and walls (two lines at least), so where the class's width is too narrow for them the rim
+is made wider, to the half millimetre, and the reply says so. A micro crawler's 12 mm rim is 13.5
+on 0.28 mm layers, whose 0.42 mm lines overhang at most 36.9°.
 
 - **From the scale** (the default) is a 1/10 buggy wheel, 2.2 in, drawn at the design's scale:
   the `omi_scale` parameter every Omi plugin reads (10 for 1/10; OmiPrint's **Printer profile**
@@ -79,7 +83,7 @@ printer's overhang limit, when that is less).
 |---|---|---|
 | Class, bead seat Ø, rim width | from the scale | See [Classes and the scale](#classes-and-the-scale) |
 | Offset | 0 | Where the hub's face sits from the rim's middle, as RC wheels are sold: positive is inboard, towards the car. At 0 the hub's face is at mid-width |
-| Barrel wall | the class's, 1.4 | The barrel's thickness under the tire, at least two printed lines |
+| Barrel wall | the class's, 1.4, or two printed lines when that is thicker | The barrel's thickness under the tire, at least two printed lines |
 | Vent holes | 4 | Holes 2 mm across through the barrel, between the ridges, so air comes and goes as the tire squashes |
 
 The reply gives the rim's numbers: bead seat, width, offset and where the hub's face lies, lips,

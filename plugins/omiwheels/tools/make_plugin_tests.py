@@ -26,6 +26,9 @@ designs = {
     "scale-24.sc": [cmd("parameters.add", name="omi_scale", expression="24")],
     "no-hole-compensation.sc": [cmd("parameters.add", name="print_hole_comp", expression="0 mm", unit="mm")],
     "elephant-foot-0.3.sc": [cmd("parameters.add", name="print_elephant_foot", expression="0.3 mm", unit="mm")],
+    # 0.28 mm layers of 0.42 mm lines overhang at most 36.9°; a 0.6 mm nozzle's two lines are 1.26 mm.
+    "layer-0.28.sc": [cmd("parameters.add", name="print_layer", expression="0.28 mm", unit="mm")],
+    "nozzle-0.6-scale-28.sc": [cmd("parameters.add", name="print_nozzle", expression="0.6 mm", unit="mm"), cmd("parameters.add", name="omi_scale", expression="28")],
 }
 
 # (file, entry, description, params, design, expected reply values, expected error, boxes)
@@ -42,6 +45,8 @@ cases = [
     ("rim-buggy8", "rim", "A 1/8 buggy rim on a 17 mm hex, with a slick tire on foam", {"class": "buggy8", "tire": True, "tread": "slick", "insert": "foam"}, None, None, None),
     ("rim-micro", "rim", "A 1.0 in micro crawler rim on a 7 mm hex, with its tire, printed solid", {"class": "micro", "tire": True, "tread": "crawler"}, None, None, None),
     ("rim-scale-24", "rim", "From the scale in a 1/24 design: a 23.3 mm rim on a 7 mm hex, with its tire", {"tire": True}, "scale-24.sc", {"bead_seat_mm": 23.3}, None),
+    ("rim-micro-layer-0.28", "rim", "A micro crawler rim on 0.28 mm layers, whose 36.9 degree overhang limit steepens its slopes: made 13.5 mm wide, not refused, with its tire", {"class": "micro", "tire": True, "tread": "crawler"}, "layer-0.28.sc", {"width_mm": 13.5}, None),
+    ("rim-scale-28-nozzle-0.6", "rim", "From the scale at 1/28 with a 0.6 mm nozzle, whose lips are two 0.63 mm lines, 1.26 thick: made 11 mm wide, not refused", {}, "nozzle-0.6-scale-28.sc", {"width_mm": 11.0, "lip_mm": {"height": 0.8, "thickness": 1.26}}, None),
     ("rim-no-compensation", "rim", "A printer that compensates its holes in the slicer: the hex pocket is 12.15 across", {}, "no-hole-compensation.sc", None, None),
     ("rim-refused", "rim", "A dished face with the hub centred is refused: the dish needs it inboard", {"face": "dish"}, None, None, "invalid_input"),
     ("rim-hex-without-drive", "rim", "A 17 mm hex given without the drive, which is a hex unless set otherwise: kept, a 17 mm pocket", {"class": "truck", "hex": "17"}, None, None, None),

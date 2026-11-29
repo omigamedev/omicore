@@ -149,26 +149,32 @@ pub(crate) fn rim_fields(section: &'static str) -> Vec<Field> {
     ]
 }
 
-/// The rim's section from the shared Rim fields: the class's sizes, or those typed.
+/// The rim's section from the shared Rim fields: the class's sizes, or those typed. A width left
+/// at 0 fits on any printer ([`Class::section`]), so only a width typed can be refused.
 pub fn section_of(p: &Params, ctx: &Ctx) -> Result<(Class, Section), Failure> {
     let class = Class::of(p.choice("class"), ctx.scale);
-    let or = |given: f64, class: f64| if given > 0.0 { given } else { class };
-    let bead = or(p.num("bead"), class.bead);
+    let bead = if p.num("bead") > 0.0 { p.num("bead") } else { class.bead };
     if bead < 12.0 {
         return Err(Failure::Input("bead", format!("is {bead} mm; a rim needs a bead seat of at least 12 mm")));
     }
-    let sec = Section {
-        bead,
-        width: or(p.num("width"), class.width),
-        lip: class.lip,
-        lip_t: class.lip_t.max(ctx.printer.min_wall()),
-        channel: class.channel,
-        ridge: class.ridge,
-        beadlock: p.choice("beadlock") == "ring",
-        lean: ctx.lean(),
-    };
+    let sec = class.section(bead, p.num("width"), p.choice("beadlock") == "ring", &ctx.printer);
     sec.check().map_err(|why| Failure::Input("width", why))?;
     Ok((class, sec))
+}
+
+/// What a reply says when the rim's width, left at 0, is wider than its class's: this printer
+/// needs more room for the lips, seats and ridges. None otherwise.
+pub(crate) fn widened(p: &Params, class: &Class, sec: &Section) -> Option<String> {
+    (p.num("width") <= 0.0 && sec.width > class.width + 1e-9).then(|| {
+        format!(
+            "the class's rim is {} mm wide, and on this printer its lips, bead seats and ridges need {:.2} (slopes leaning {:.1}°, lips {} mm thick): it is made {} wide",
+            short(class.width),
+            sec.least_width(),
+            sec.lean.to_degrees(),
+            short(sec.lip_t),
+            short(sec.width)
+        )
+    })
 }
 
 /// The tread's choices, each drawn on a tire.

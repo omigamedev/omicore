@@ -1,0 +1,27 @@
+{
+  "entry": "rim",
+  "description": "From the scale at 1/28 with a 0.6 mm nozzle, whose lips are two 0.63 mm lines, 1.26 thick: made 11 mm wide, not refused",
+  "params": {},
+  "design": "nozzle-0.6-scale-28.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "width_mm": 11.0,
+        "lip_mm": {
+          "height": 0.8,
+          "thickness": 1.26
+        },
+        "print_faces": [
+          "Rim 20 x 11"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 1647.928
+      }
+    },
+    "tolerance": 0.001
+  }
+}

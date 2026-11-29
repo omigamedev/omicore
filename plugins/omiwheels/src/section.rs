@@ -17,7 +17,7 @@
 //! against a real wheel.
 
 use omicore::outline::P;
-use omicore::settings::Scale;
+use omicore::settings::{Printer, Scale};
 use std::f64::consts::PI;
 
 /// The bought wheel hexes and what goes with each, shared through omicore with the parts that
@@ -103,6 +103,25 @@ impl Class {
             lug: scale.size(r.lug, 0.4, 0.1),
         }
     }
+
+    /// The rim's section this class makes on `printer`, on a bead seat `bead` mm across, `width`
+    /// wide: the class's lips, seats and ridges, the lips at least two lines thick and the slopes
+    /// leaning as the printer's overhang limit lets them ([`lean_for`]). A width of 0 is the
+    /// class's, made wider, to the half millimetre, when this printer needs more room for the
+    /// lips, seats and ridges than the class has: a low overhang limit steepens the slopes, a wide
+    /// nozzle thickens the lips. A width given is kept, for [`Section::check`] to judge.
+    pub fn section(&self, bead: f64, width: f64, beadlock: bool, printer: &Printer) -> Section {
+        let mut sec = Section { bead, width, lip: self.lip, lip_t: self.lip_t.max(printer.min_wall()), channel: self.channel, ridge: self.ridge, beadlock, lean: lean_for(printer.overhang) };
+        if width <= 0.0 {
+            sec.width = self.width.max((2.0 * sec.least_width() - 1e-9).ceil() / 2.0);
+        }
+        sec
+    }
+
+    /// The barrel's wall on `printer`: the class's, or two lines when that is thicker.
+    pub fn wall_on(&self, printer: &Printer) -> f64 {
+        self.wall.max(printer.min_wall())
+    }
 }
 
 /// The part of a rim the tire sits on: its two bead seats, each between a lip and a ridge, and the
@@ -175,11 +194,17 @@ impl Section {
         pts
     }
 
-    /// Why the bead seats don't fit the width, if they don't: both need `marks()[3]` from their face.
+    /// The narrowest rim whose bead seats fit: both sides need `marks()[3]` from their face, and
+    /// 0.4 mm of barrel between them.
+    pub fn least_width(&self) -> f64 {
+        2.0 * self.marks()[3] + 0.4
+    }
+
+    /// Why the bead seats don't fit the width, if they don't (but for the arithmetic's last digits).
     pub fn check(&self) -> Result<(), String> {
-        let need = 2.0 * self.marks()[3];
-        if self.width < need + 0.4 {
-            return Err(format!("is {} mm, and the lips, bead seats and ridges of this rim need at least {:.1} mm", self.width, need + 0.4));
+        let need = self.least_width();
+        if self.width < need - 1e-9 {
+            return Err(format!("is {} mm, and the lips, bead seats and ridges of this rim need at least {need:.1} mm", self.width));
         }
         Ok(())
     }
@@ -672,16 +697,60 @@ mod tests {
         assert!(Section { width: 24.0, ..s }.check().is_err());
     }
 
+    /// The printers a class's sizes must fit: nozzles of 0.2 to 1 mm, each on layers from 0.08 mm
+    /// to 0.8 of it, with the overhang limit their line and layer give it (35° to 75°) or one set
+    /// from 20° to 60°.
+    fn printers() -> Vec<Printer> {
+        use omicore::settings::{line_width, overhang_limit};
+        let mut out = Vec::new();
+        for nozzle in [0.2, 0.4, 0.6, 0.8, 1.0] {
+            for layer in [0.08, 0.12, 0.2, 0.28, 0.32, 0.4, 0.6, 0.8].into_iter().filter(|l| *l <= 0.8 * nozzle + 1e-9) {
+                let line = line_width(nozzle);
+                for overhang in [overhang_limit(line, layer), 20.0, 30.0, 40.0, 60.0] {
+                    out.push(Printer { nozzle, layer, line, overhang, ..Printer::default() });
+                }
+            }
+        }
+        out
+    }
+
     #[test]
     fn every_class_fits_its_seats_at_every_scale() {
+        let printers = printers();
+        assert!(printers.len() > 100 && printers.iter().any(|p| (p.overhang - 36.87).abs() < 0.01 && (p.line - 0.42).abs() < 1e-9), "{}", printers.len());
         for n in [8.0, 10.0, 12.0, 16.0, 18.0, 24.0, 28.0] {
             for key in ["scale", "touring", "crawler", "buggy", "truck", "buggy8", "monster", "micro"] {
                 let c = Class::of(key, Scale { n });
-                let s = Section { bead: c.bead, width: c.width, lip: c.lip, lip_t: c.lip_t, channel: c.channel, ridge: c.ridge, beadlock: false, lean: lean_for(46.4) };
-                assert!(s.check().is_ok(), "{key} at 1/{n}: {:?}", s.check());
-                assert!(c.tire / 2.0 > s.tip() + 3.0, "{key} at 1/{n}: the tire stands over the lips");
+                // On the P2S every class has its own width, as it had before printers mattered.
+                let p2s = c.section(c.bead, 0.0, false, &Printer::default());
+                assert_eq!(p2s.width, c.width, "{key} at 1/{n}");
+                for pr in &printers {
+                    // Its width left at 0 fits on every printer: its own, or the half millimetre
+                    // over what the lips, seats and ridges need, never less than its own.
+                    for beadlock in [false, true] {
+                        let s = c.section(c.bead, 0.0, beadlock, pr);
+                        assert!(s.check().is_ok(), "{key} at 1/{n}, {} nozzle, {} layers, {:.1}°: {:?}", pr.nozzle, pr.layer, pr.overhang, s.check());
+                        assert!(s.width == c.width || (s.width > c.width && s.width < s.least_width() + 0.5), "{key} at 1/{n}: {} for {}", s.width, s.least_width());
+                        assert!(s.lip_t >= pr.min_wall() && s.lean <= 45f64.to_radians() + 1e-12 && s.lean <= pr.overhang.to_radians() + 1e-12);
+                        assert!(c.tire / 2.0 > s.tip() + 3.0, "{key} at 1/{n}: the tire stands over the lips");
+                    }
+                    assert!(c.wall_on(pr) >= pr.min_wall() && c.wall_on(pr) >= c.wall);
+                }
+                // A width given is kept, too narrow or not, for the check to refuse.
+                assert_eq!(c.section(c.bead, 5.0, false, &Printer::default()).width, 5.0);
             }
         }
+        // The review's cases: a 0.28 mm layer on a 0.42 mm line (36.9°) takes the micro crawler's
+        // rim from 12 to 13.5, which its 13.07 mm of seats need, and the scale's at 1/24 from 12.5
+        // to 13.5; a 0.6 mm nozzle's 1.26 mm lips take the scale's at 1/28 from 10.5 to 11.
+        let layer_28 = Printer { layer: 0.28, overhang: omicore::settings::overhang_limit(0.42, 0.28), ..Printer::default() };
+        let micro = Class::of("micro", Scale::DEFAULT).section(25.4, 0.0, false, &layer_28);
+        assert!((micro.least_width() - 13.0667).abs() < 1e-3 && micro.width == 13.5, "{micro:?}");
+        let small = Class::of("scale", Scale { n: 24.0 });
+        assert_eq!(small.section(small.bead, 0.0, false, &layer_28).width, 13.5);
+        let nozzle_6 = Printer { nozzle: 0.6, line: omicore::settings::line_width(0.6), ..Printer::default() };
+        let tiny = Class::of("scale", Scale { n: 28.0 });
+        assert_eq!(tiny.section(tiny.bead, 0.0, false, &nozzle_6).width, 11.0);
     }
 
     fn shape(cavity: bool) -> TireShape {

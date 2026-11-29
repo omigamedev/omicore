@@ -241,7 +241,8 @@ pub(crate) fn build_parts(run: &mut Run, tp: &TirePlan, tire_stem: &str, insert_
 
 pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failure> {
     let (class, sec) = section_of(p, ctx)?;
-    let tp = plan(p, ctx, &class, &sec)?;
+    let mut tp = plan(p, ctx, &class, &sec)?;
+    tp.warnings.extend(super::widened(p, &class, &sec));
     let (tire_stem, insert_stem) = stems(&tp);
     let mut stems = vec![tire_stem.clone()];
     if matches!(tp.insert, Insert::Printed(_)) {

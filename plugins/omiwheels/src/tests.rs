@@ -559,6 +559,82 @@ fn every_entry_builds_at_every_scale() {
     }
 }
 
+/// Sizes left at 0 fit on any printer: a design's printer whose slopes must be steeper (a low
+/// overhang limit) or whose lips and walls are thicker (a wide nozzle) gets a wider rim, not a
+/// refusal.
+#[test]
+fn every_class_builds_at_its_sizes_on_every_printer() {
+    let profiles: [&[(&str, &str, &str)]; 7] = [
+        &[],
+        &[("print_layer", "0.28 mm", "mm")],
+        &[("print_layer", "0.08 mm", "mm"), ("print_overhang", "35 deg", "deg")],
+        &[("print_nozzle", "0.6 mm", "mm"), ("print_layer", "0.3 mm", "mm")],
+        &[("print_nozzle", "0.8 mm", "mm"), ("print_layer", "0.6 mm", "mm")],
+        &[("print_nozzle", "1 mm", "mm"), ("print_layer", "0.8 mm", "mm")],
+        &[("print_overhang", "20 deg", "deg")],
+    ];
+    for profile in profiles {
+        for n in ["10", "24", "28"] {
+            for class in ["scale", "touring", "crawler", "buggy", "truck", "buggy8", "monster", "micro"] {
+                for params in [json!({"class": class}), json!({"class": class, "tire": true, "tread": "crawler"})] {
+                    // A 1 mm nozzle's tire has sidewalls three lines thick, 3.15 mm: the scale's
+                    // 30 mm tire at 1/28 has no room for them over the rim's lips, and says so.
+                    if n == "28" && class == "scale" && params["tire"] == json!(true) && profile.contains(&("print_nozzle", "1 mm", "mm")) {
+                        continue;
+                    }
+                    let mut h = Fake::default();
+                    h.set_param("omi_scale", n, "");
+                    for (name, value, unit) in profile {
+                        h.set_param(name, value, unit);
+                    }
+                    build(&mut h, "rim", params.clone()).unwrap_or_else(|e| panic!("1/{n} {profile:?} rim {params}: {e:?}"));
+                }
+            }
+        }
+    }
+    // On 0.28 mm layers a 0.42 mm line's overhang limit is 36.9°: the micro crawler's seats need
+    // 13.07 mm, so its 12 mm rim is made 13.5 wide, and its tire fits that; the reply says so.
+    let layer_28 = || {
+        let mut h = Fake::default();
+        h.set_param("print_layer", "0.28 mm", "mm");
+        h
+    };
+    let mut h = layer_28();
+    let out = build(&mut h, "rim", json!({"class": "micro", "tire": true, "tread": "crawler"})).unwrap();
+    assert_eq!((out["width_mm"].clone(), out["tire"]["fits_rim"]["width_mm"].clone()), (json!(13.5), json!(13.5)));
+    assert!(out["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("rim is 12 mm wide") && w.as_str().unwrap().ends_with("made 13.5 wide")), "{}", out["warnings"]);
+    let mut h = layer_28();
+    let tire = build(&mut h, "tire", json!({"class": "micro"})).unwrap();
+    assert_eq!(tire["fits_rim"]["width_mm"], json!(13.5));
+    assert!(tire["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().ends_with("made 13.5 wide")));
+    // The scale's 12.5 mm rim at 1/24 too; and at 1/28 a 0.6 mm nozzle's lips, 1.26 mm, take its
+    // 10.5 mm rim to 11.
+    let mut h = layer_28();
+    h.set_param("omi_scale", "24", "");
+    assert_eq!(build(&mut h, "rim", json!({})).unwrap()["width_mm"], json!(13.5));
+    let mut h = Fake::default();
+    h.set_param("omi_scale", "28", "");
+    h.set_param("print_nozzle", "0.6 mm", "mm");
+    let out = build(&mut h, "rim", json!({})).unwrap();
+    assert_eq!((out["width_mm"].clone(), out["lip_mm"]["thickness"].clone()), (json!(11.0), json!(1.26)));
+    // Its barrel too: two of its 0.63 mm lines, over the class's 1.4.
+    let mut h = Fake::default();
+    h.set_param("print_nozzle", "1 mm", "mm");
+    assert_eq!(build(&mut h, "rim", json!({"class": "micro"})).unwrap()["barrel_wall_mm"], json!(2.1));
+    // A width or a wall typed is used as it is: too narrow, or too thin, it is refused by name.
+    let mut h = layer_28();
+    assert!(matches!(build(&mut h, "rim", json!({"class": "micro", "width": 12})), Err(Failure::Input("width", _))));
+    assert!(nothing_built(&h));
+    let mut h = Fake::default();
+    h.set_param("print_nozzle", "0.6 mm", "mm");
+    assert!(matches!(build(&mut h, "rim", json!({"class": "micro", "wall": 1})), Err(Failure::Input("wall", _))));
+    // On the P2S each class keeps its own width, and says nothing of it.
+    let mut h = Fake::default();
+    let out = build(&mut h, "rim", json!({"class": "micro"})).unwrap();
+    assert_eq!(out["width_mm"], json!(12.0));
+    assert!(out.get("warnings").is_none_or(|w| !w.to_string().contains("it is made")), "{out}");
+}
+
 #[test]
 fn a_preview_leaves_out_print_faces_joints_vents_and_bridges() {
     let mut h = Fake::default();

@@ -184,8 +184,8 @@ const LENGTHS: [f64; 12] = [3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 20.
 pub fn plan(p: &Params, ctx: &Ctx) -> Result<RimPlan, Failure> {
     let (class, sec) = section_of(p, ctx)?;
     let pr = &ctx.printer;
-    let mut warnings = Vec::new();
-    let wall = if p.num("wall") > 0.0 { p.num("wall") } else { class.wall };
+    let mut warnings: Vec<String> = super::widened(p, &class, &sec).into_iter().collect();
+    let wall = if p.num("wall") > 0.0 { p.num("wall") } else { class.wall_on(pr) };
     if wall < pr.min_wall() - 1e-9 {
         return Err(Failure::Input("wall", format!("is {wall} mm, thinner than two printed lines ({:.2} mm)", pr.min_wall())));
     }
