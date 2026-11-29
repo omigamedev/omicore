@@ -1,6 +1,6 @@
-//! Hardware tables: the screws, nuts, heat-set inserts and ball bearings that Omi parts are put
-//! together with, and the holes, recesses and pockets a print needs for each. Pure data and
-//! functions, no host calls, so it is tested natively.
+//! Hardware tables: the screws, nuts, washers, heat-set inserts and ball bearings that Omi parts
+//! are put together with, the threads printed in them, and the holes, recesses and pockets a print
+//! needs for each. Pure data and functions, no host calls, so it is tested natively.
 //!
 //! Lengths are in mm. A standard's sizes are its largest (dk max, m max), so a recess sized from
 //! them takes any part made to it. Holes, recesses and pockets are sized before hole compensation
@@ -563,6 +563,39 @@ pub const PRINTED_THREADS: [PrintedThread; 4] = [
     PrintedThread { name: "M12", d: 12.0, pitch: 1.75, drill: 10.2 },
 ];
 
+/// A flat washer, as it is sold.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Washer {
+    /// The screw it is for.
+    pub thread: Size,
+    /// Inside diameter d1, its least.
+    pub inner: f64,
+    /// Outside diameter d2, its most.
+    pub outer: f64,
+    /// What it is sold as: its standard, or `fender washer`.
+    pub standard: &'static str,
+}
+
+const fn washer(thread: Size, inner: f64, outer: f64, standard: &'static str) -> Washer {
+    Washer { thread, inner, outer, standard }
+}
+
+/// Flat washers, smallest first for each size: ISO 7089, the normal series (DIN 125), and
+/// ISO 7093-1, the large (DIN 9021), as fasteners.eu's ISO 7089 and DIN 9021 tables give them;
+/// fender (penny) washers follow no standard, and these are their usual sizes. The sizes OmiWheels'
+/// wheel adaptors take under their wheel screws.
+pub const WASHERS: [Washer; 9] = [
+    washer(Size::M2, 2.2, 5.0, "ISO 7089"),
+    washer(Size::M4, 4.3, 9.0, "ISO 7089"),
+    washer(Size::M4, 4.3, 12.0, "ISO 7093"),
+    washer(Size::M5, 5.3, 10.0, "ISO 7089"),
+    washer(Size::M5, 5.3, 15.0, "ISO 7093"),
+    washer(Size::M5, 5.3, 20.0, "fender washer"), // unverified: no standard, a usual size
+    washer(Size::M6, 6.4, 12.0, "ISO 7089"),
+    washer(Size::M6, 6.4, 18.0, "ISO 7093"),
+    washer(Size::M6, 6.4, 25.0, "fender washer"), // unverified: no standard, a usual size
+];
+
 /// A deep-groove ball bearing.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bearing {
@@ -961,6 +994,27 @@ mod tests {
         // The smallest is the screws' M6, coarse.
         let m6 = PRINTED_THREADS[0];
         assert_eq!((m6.name, m6.d, m6.pitch), (Size::M6.name(), Size::M6.diameter(), Size::M6.pitch()));
+    }
+
+    #[test]
+    fn washers_are_the_standards() {
+        // fasteners.eu's tables, d1 min × d2 max: ISO 7089 M2 2.2 × 5, M4 4.3 × 9, M6 6.4 × 12;
+        // DIN 9021 (ISO 7093-1) M4 4.3 × 12, M5 5.3 × 15.
+        let find = |thread: Size, standard: &str| WASHERS.iter().find(|w| w.thread == thread && w.standard == standard).map(|w| (w.inner, w.outer));
+        assert_eq!(find(Size::M2, "ISO 7089"), Some((2.2, 5.0)));
+        assert_eq!(find(Size::M4, "ISO 7089"), Some((4.3, 9.0)));
+        assert_eq!(find(Size::M6, "ISO 7089"), Some((6.4, 12.0)));
+        assert_eq!(find(Size::M4, "ISO 7093"), Some((4.3, 12.0)));
+        assert_eq!(find(Size::M5, "ISO 7093"), Some((5.3, 15.0)));
+        for w in WASHERS {
+            // A washer's hole is ISO 273's fine clearance hole for its screw.
+            assert_eq!(w.inner, w.thread.clearance(Clearance::Fine), "{w:?}");
+            assert!(w.outer > w.inner + 2.0, "{w:?}");
+        }
+        // Smallest first for each size.
+        for pair in WASHERS.windows(2) {
+            assert!(pair[0].thread != pair[1].thread || pair[0].outer < pair[1].outer, "{pair:?}");
+        }
     }
 
     #[test]
