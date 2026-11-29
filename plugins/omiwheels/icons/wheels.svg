@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Wheels</title>
+  <path d="M26.26 7.14A24.4 14.09 60 0 1 50.66 21.23L37.72 28.7A24.4 14.09 60 0 0 13.32 14.61Z" fill="#b9ddf8"/>
+  <path d="M50.66 21.23A24.4 14.09 60 0 1 50.66 49.4L37.72 56.87A24.4 14.09 60 0 0 37.72 28.7Z" fill="#236ead"/>
+  <path d="M26.26 7.14A24.4 14.09 60 0 1 50.66 49.4L37.72 56.87A24.4 14.09 60 0 0 13.32 14.61Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M25.52 15.82A24.4 14.09 60 0 1 25.52 55.67A24.4 14.09 60 0 1 25.52 15.82Z" fill="#328bd3" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M18.2 23.07A14.64 8.45 60 0 1 32.84 31.52L31.63 32.21A14.64 8.45 60 0 0 16.99 23.76Z" fill="#e2e8ef"/>
+  <path d="M32.84 31.52A14.64 8.45 60 0 1 32.84 48.42L31.63 49.12A14.64 8.45 60 0 0 31.63 32.21Z" fill="#8e9faf"/>
+  <path d="M18.2 23.07A14.64 8.45 60 0 1 32.84 48.42L31.63 49.12A14.64 8.45 60 0 0 16.99 23.76Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M24.31 24.49A14.64 8.45 60 0 1 24.31 48.39A14.64 8.45 60 0 1 24.31 24.49Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M21.87 32.21A4.88 2.82 60 0 1 26.75 35.03L24.51 36.33A4.88 2.82 60 0 0 19.63 33.51Z" fill="#e2e8ef"/>
+  <path d="M26.75 35.03A4.88 2.82 60 0 1 26.75 40.67L24.51 41.96A4.88 2.82 60 0 0 24.51 36.33Z" fill="#8e9faf"/>
+  <path d="M21.87 32.21A4.88 2.82 60 0 1 26.75 40.67L24.51 41.96A4.88 2.82 60 0 0 19.63 33.51Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M22.07 33.75A4.88 2.82 60 0 1 22.07 41.72A4.88 2.82 60 0 1 22.07 33.75Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

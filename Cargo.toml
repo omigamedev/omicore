@@ -1,7 +1,7 @@
 # The Omi plugins: shared code in crates/, a crate for each plugin in plugins/.
 # Standalone: not part of the SolidCraft workspace.
 [workspace]
-members = ["crates/omicore", "plugins/omigears"]
+members = ["crates/omicore", "plugins/omigears", "plugins/omiwheels"]
 exclude = ["host-check"]
 resolver = "2"
 

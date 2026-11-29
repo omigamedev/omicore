@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Wheel hub</title>
+  <path d="M58 35.84L51.03 50.86L51.03 35.12L58 20.11ZM25.03 54.88L6 43.89L6 28.16L25.03 39.14ZM51.03 50.86L25.03 54.88L25.03 39.14L51.03 35.12ZM51.03 35.12L25.03 39.14L6 28.16L12.97 13.14L38.97 9.12L58 20.11Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M58 35.84L51.03 50.86L51.03 35.12L58 20.11Z" fill="#236ead"/>
+  <path d="M58 35.84L51.03 50.86" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M25.03 54.88L6 43.89L6 28.16L25.03 39.14Z" fill="#328bd3"/>
+  <path d="M25.03 54.88L6 43.89" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M51.03 50.86L25.03 54.88L25.03 39.14L51.03 35.12Z" fill="#236ead"/>
+  <path d="M51.03 50.86L25.03 54.88" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M51.03 35.12L25.03 39.14L6 28.16L12.97 13.14L38.97 9.12L58 20.11Z" fill="#b9ddf8" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M37.71 27.43A8.08 4.67 0 0 1 26.29 20.83A8.08 4.67 0 0 1 37.71 27.43Z" fill="#236ead" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M12.27 16.69A3.42 1.97 -60 0 1 12.27 12.74L48.31 33.55A3.42 1.97 -60 0 0 48.31 37.5Z" fill="#b8c3cf"/>
+  <path d="M12.27 12.74A3.42 1.97 -60 0 1 15.69 10.77L51.73 31.58A3.42 1.97 -60 0 0 48.31 33.55Z" fill="#e2e8ef"/>
+  <path d="M12.27 16.69A3.42 1.97 -60 0 1 15.69 10.77L51.73 31.58A3.42 1.97 -60 0 0 48.31 37.5Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M47.6 35.93A3.42 1.97 -60 0 1 52.44 33.14A3.42 1.97 -60 0 1 47.6 35.93Z" fill="#8e9faf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
