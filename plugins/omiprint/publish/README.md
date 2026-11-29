@@ -183,8 +183,9 @@ How it looks:
   both ends, so it carries the ceiling beside it, as across the slot of Fastener's bridge layers or
   a nut slot's mouth. A sliver within a line of its held edges, and a hole whose edge is never
   further from them than a bridge layer's square leaves it, are carried too. The body's cylinders
-  (`model.faces`) tell holes from bosses, and a point on the top of each hole's circle tells a round
-  hole from a teardrop. A curved region on a face SolidCraft names `blend` is a fillet.
+  (`model.faces`) tell holes from bosses, and points on the top of each hole's circle, along its
+  length, tell a round hole from a teardrop: a round hole's wall reaches the top somewhere, even where
+  another hole crosses it. A curved region on a face SolidCraft names `blend` is a fillet.
 - **Facets are read as the surface they cut.** A cone cut into small facets, such as a hole's 45°
   chamfer, has facets either side of its own lean: a region that leans past the limit is read with
   the facets round it on the same smooth surface, each counted once, so a stray facet of a 45°

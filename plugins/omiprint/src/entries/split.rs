@@ -449,7 +449,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         };
         Mesh::from_reply(&reply, &body.place).ok_or_else(|| Failure::Input("body", format!("`{world}` gave no mesh")))?
     };
-    let cyls = cylinders(host, &world, &faces, home);
+    let cyls = cylinders(host, &world, &faces, home, &coarse);
     let plate = plate_up(&coarse, home);
     if kind.for_plates() && plate.is_none() {
         return Err(Failure::Input("joint", format!("{} is for plates printed flat, up to 25 mm thick: `{world}` is no plate; use dowels", kind.name())));
@@ -863,7 +863,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         let tries = ways(&plan, k, stand, &joint, &fine, &lim);
         let mut best: Option<(Way, Report)> = None;
         for (i, w) in tries.iter().enumerate() {
-            let hints = Hints { cylinders: if i == 0 { cylinders(host, name, &piece_faces, w.up) } else { Vec::new() }, probe: probe_of(name) };
+            let hints = Hints { cylinders: if i == 0 { cylinders(host, name, &piece_faces, w.up, &fine) } else { Vec::new() }, probe: probe_of(name) };
             let bed = fine.range(w.up).0;
             let report = analysis::check(&fine, w.up, bed, &lim, &hints, Passes { walls: true, slices: true }, &mut |pts: &[V3]| faces_at(host, name, pts));
             let better = best.as_ref().is_none_or(|(_, r)| report.errors() < r.errors());

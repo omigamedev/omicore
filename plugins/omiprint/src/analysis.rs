@@ -244,16 +244,39 @@ fn patches(mesh: &Mesh, near: &[[Option<usize>; 3]], set: &[usize]) -> Vec<Vec<u
     out
 }
 
-/// Whether triangle `i` lies on cylinder `c`: its corners on the cylinder, its normal square to the
-/// axis.
-fn on_cylinder(mesh: &Mesh, i: usize, c: &Cylinder) -> bool {
-    let tol = 2e-3 * c.radius.max(1.0) + 1e-4;
-    dot(mesh.normal(i), c.axis).abs() < 0.35
+/// Round holes this radius and under print lying down as they are (mm): a 3 mm hole's roof sags
+/// too little to matter.
+pub const ROUND_HOLE: f64 = 1.5;
+
+/// Whether triangle `i` lies on the cylinder through `origin` along the unit `axis`, of `radius`:
+/// its corners on the cylinder, its normal square to the axis.
+fn on_surface(mesh: &Mesh, i: usize, origin: V3, axis: V3, radius: f64) -> bool {
+    let tol = 2e-3 * radius.max(1.0) + 1e-4;
+    dot(mesh.normal(i), axis).abs() < 0.35
         && mesh.corners(i).iter().all(|q| {
-            let w = sub(*q, c.origin);
-            let radial = sub(w, scale(c.axis, dot(w, c.axis)));
-            (norm(radial) - c.radius).abs() <= tol
+            let w = sub(*q, origin);
+            let radial = sub(w, scale(axis, dot(w, axis)));
+            (norm(radial) - radius).abs() <= tol
         })
+}
+
+/// Whether triangle `i` lies on cylinder `c`.
+fn on_cylinder(mesh: &Mesh, i: usize, c: &Cylinder) -> bool {
+    on_surface(mesh, i, c.origin, c.axis, c.radius)
+}
+
+/// How far along its axis the cylinder through `origin` along the unit `axis`, of `radius`, runs
+/// on the mesh: the least and the most position along the axis, from `origin`, of the corners of
+/// the triangles on it. None: no triangle lies on it.
+pub fn axial_extent(mesh: &Mesh, origin: V3, axis: V3, radius: f64) -> Option<(f64, f64)> {
+    let mut range: Option<(f64, f64)> = None;
+    for i in (0..mesh.t.len()).filter(|&i| mesh.tri_area(i) > 1e-12 && on_surface(mesh, i, origin, axis, radius)) {
+        for q in mesh.corners(i) {
+            let s = dot(sub(q, origin), axis);
+            range = Some(range.map_or((s, s), |(a, b)| (a.min(s), b.max(s))));
+        }
+    }
+    range
 }
 
 /// The body checked standing with `up` up on a bed at height `bed` along `up` (world mm). `faces_at`
@@ -318,7 +341,7 @@ pub fn check(mesh: &Mesh, up: V3, bed: f64, lim: &Limits, hints: &Hints, passes:
         let d = round2(2.0 * c.radius);
         if c.hole {
             // Round holes under about 3 mm print as they are; a teardrop's roof is within the limit.
-            if c.radius <= 1.5 + 1e-6 || c.round_top == Some(false) {
+            if c.radius <= ROUND_HOLE + 1e-6 || c.round_top == Some(false) {
                 continue;
             }
             let severity = if 2.0 * c.radius <= lim.bridge + 1e-9 { Severity::Warning } else { Severity::Error };

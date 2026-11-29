@@ -170,21 +170,33 @@ pub(crate) fn faces_at(host: &mut dyn Host, body: &str, points: &[V3]) -> Vec<Op
     out
 }
 
+/// How many points along a hole lying down are asked whether its wall runs over its top.
+const TOPS: usize = 5;
+
 /// Which of the body's cylinders are holes, and which holes run round over their top, as
-/// SolidCraft classifies a point just inside each and the top of each circle.
-pub(crate) fn cylinders(host: &mut dyn Host, body: &str, faces: &Faces, up: V3) -> Vec<Cylinder> {
-    let mut points = Vec::new();
-    let mut tops = Vec::new();
-    for (_, o, a, r, p, c) in &faces.cylinders {
+/// SolidCraft classifies a point just inside each and the top of each circle at points along it,
+/// as far as its triangles in `mesh` (the body's, in the world) reach along its axis: a hole
+/// cross-drilled at one of them still shows its top at the others.
+pub(crate) fn cylinders(host: &mut dyn Host, body: &str, faces: &Faces, up: V3, mesh: &Mesh) -> Vec<Cylinder> {
+    let mut asked: Vec<V3> = Vec::new();
+    for (_, o, a, r, p, _) in &faces.cylinders {
         let w = sub(*p, *o);
         let radial = unit(sub(w, scale(*a, dot(w, *a)))).unwrap_or([1.0, 0.0, 0.0]);
-        points.push(sub(*p, scale(radial, (0.3 * r).min(0.3))));
-        // The top of the circle, at the face's middle along its axis.
-        let across = unit(sub(up, scale(*a, dot(up, *a))));
-        tops.push(across.map(|z| add(add(*o, scale(*a, dot(sub(*c, *o), *a))), scale(z, *r))));
+        asked.push(sub(*p, scale(radial, (0.3 * r).min(0.3))));
     }
-    let mut asked: Vec<V3> = points.clone();
-    asked.extend(tops.iter().flatten());
+    // The tops of those that lie down and are large enough to be judged by theirs.
+    let mut tops: Vec<std::ops::Range<usize>> = Vec::new();
+    for (_, o, a, r, _, c) in &faces.cylinders {
+        let start = asked.len();
+        if let Some(z) = unit(sub(up, scale(*a, dot(up, *a)))).filter(|_| *r > analysis::ROUND_HOLE + 1e-6) {
+            let along: Vec<f64> = match analysis::axial_extent(mesh, *o, *a, *r) {
+                Some((s0, s1)) if s1 - s0 > 1e-6 => (0..TOPS).map(|k| s0 + (s1 - s0) * (k as f64 + 0.5) / TOPS as f64).collect(),
+                _ => vec![dot(sub(*c, *o), *a)],
+            };
+            asked.extend(along.iter().map(|s| add(add(*o, scale(*a, *s)), scale(z, *r))));
+        }
+        tops.push(start..asked.len());
+    }
     let mut classes: Vec<Option<(String, Option<String>)>> = Vec::new();
     for chunk in asked.chunks(256) {
         let pts: Vec<Value> = chunk.iter().map(|q| v3(*q)).collect();
@@ -195,23 +207,15 @@ pub(crate) fn cylinders(host: &mut dyn Host, body: &str, faces: &Faces, up: V3) 
         }
     }
     let mut out = Vec::new();
-    let mut top_at = points.len();
     for (k, (name, o, a, r, _, _)) in faces.cylinders.iter().enumerate() {
         let hole = match classes.get(k).cloned().flatten() {
             Some((class, _)) if class == "outside" => true,
             Some((class, _)) if class == "inside" => false,
-            _ => {
-                if tops[k].is_some() {
-                    top_at += 1;
-                }
-                continue;
-            }
+            _ => continue,
         };
-        let round_top = tops[k].map(|_| {
-            let c = classes.get(top_at).cloned().flatten();
-            top_at += 1;
-            matches!(c, Some((class, Some(face))) if class == "on" && face == *name)
-        });
+        // Round over its top where its wall reaches the top of its circle anywhere along it.
+        let on_top = |i: usize| matches!(classes.get(i).cloned().flatten(), Some((class, Some(face))) if class == "on" && face == *name);
+        let round_top = (!tops[k].is_empty()).then(|| tops[k].clone().any(on_top));
         out.push(Cylinder { name: name.clone(), origin: *o, axis: *a, radius: *r, hole, round_top: if hole { round_top } else { None }, blend: name.contains("blend") });
     }
     out
@@ -368,7 +372,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             }
             _ => Stand { up: z, bed: lowest(z), from: "+Z, as it lies".into() },
         };
-        let hints = Hints { cylinders: cylinders(host, &body.world, &faces, stand.up), probe: probe_of(&body.world).or_else(|| probe_of(&body.def)) };
+        let hints = Hints { cylinders: cylinders(host, &body.world, &faces, stand.up, &mesh), probe: probe_of(&body.world).or_else(|| probe_of(&body.def)) };
         let world = body.world.clone();
         let report = analysis::check(&mesh, stand.up, stand.bed, &lim, &hints, passes, &mut |pts: &[V3]| faces_at(host, &world, pts));
         // The ways it could stand, when it was asked or when it needs support as it stands.
@@ -544,6 +548,52 @@ mod tests {
         assert_eq!(probe_of("Bridge ladder 5-20 mm (2)"), Some(Probe::Bridges));
         assert_eq!(probe_of("Gap card 0.15-0.5 mm card"), Some(Probe::Gaps));
         assert_eq!(probe_of("Bracket"), None);
+    }
+
+    /// A host that answers only `inspect.classify_points`, each point by `class`.
+    struct Classify<F: FnMut(V3) -> Value>(F);
+
+    impl<F: FnMut(V3) -> Value> Host for Classify<F> {
+        fn run(&mut self, command: &str, args: Value) -> Result<Value, Failure> {
+            assert_eq!(command, "inspect.classify_points");
+            let results: Vec<Value> = args["points"].as_array().unwrap().iter().map(|p| (self.0)([0, 1, 2].map(|i| p[i].as_f64().unwrap()))).collect();
+            Ok(json!({"results": results}))
+        }
+        fn progress(&mut self, _: f32, _: &str) {}
+        fn cancelled(&mut self) -> bool {
+            false
+        }
+        fn open_form(&mut self, _: &str, _: &Value) -> Result<(), Failure> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_hole_lying_down_is_round_where_its_top_shows_anywhere_along_it() {
+        // A 40 x 20 x 20 block with a Ø6 hole along Y at x = 20, z = 10, 24-sided, cross-drilled
+        // from above at its middle (y 6 to 14): the top of its circle is air there.
+        let ring: Vec<[f64; 2]> = (0..24).map(|k| {
+            let a = std::f64::consts::TAU * k as f64 / 24.0;
+            [20.0 + 3.0 * a.cos(), 10.0 + 3.0 * a.sin()]
+        }).collect();
+        let block = crate::mesh::with_hole([0.0; 3], [40.0, 20.0, 20.0], &ring);
+        let mesh = Mesh { p: block.p.iter().map(|q| [q[0], q[2], q[1]]).collect(), t: block.t.iter().map(|t| [t[0], t[2], t[1]]).collect() };
+        let faces = faces_of(&json!({"faces": [{"name": "F2:side", "cylinder": {"origin": [20.0, 0.0, 10.0], "axis": [0.0, 1.0, 0.0], "radius": 3.0}, "point": [23.0, 10.0, 10.0], "centroid": [20.0, 10.0, 10.0]}]}));
+        let mut host = Classify(|q: V3| {
+            let on_top = (q[0] - 20.0).abs() < 1e-9 && (q[2] - 13.0).abs() < 1e-9 && !(6.0..=14.0).contains(&q[1]);
+            if on_top {
+                json!({"class": "on", "face": "F2:side", "normal": [0.0, 0.0, -1.0]})
+            } else {
+                json!({"class": "outside"})
+            }
+        });
+        let found = cylinders(&mut host, "Block", &faces, [0.0, 0.0, 1.0], &mesh);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].hole);
+        assert_eq!(found[0].round_top, Some(true), "its top shows either side of the cross hole");
+        // A teardrop's wall reaches its top nowhere along it.
+        let mut teardrop = Classify(|_: V3| json!({"class": "outside"}));
+        assert_eq!(cylinders(&mut teardrop, "Block", &faces, [0.0, 0.0, 1.0], &mesh)[0].round_top, Some(false));
     }
 
     #[test]
