@@ -1,0 +1,30 @@
+{
+  "entry": "gear-plate",
+  "description": "A stepped herringbone of 30 teeth: five layers turned up to the middle and back",
+  "params": {
+    "teeth": 30,
+    "style": "herringbone",
+    "helix": 15,
+    "layers": 5
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Gear z30 m2 layer 1",
+          "Gear z30 m2 layer 2",
+          "Gear z30 m2 layer 3",
+          "Gear z30 m2 layer 4",
+          "Gear z30 m2 layer 5"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 5,
+      "total": {
+        "volume_mm3": 41493.86
+      }
+    },
+    "tolerance": 0.001
+  }
+}

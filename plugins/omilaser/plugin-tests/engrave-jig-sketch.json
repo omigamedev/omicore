@@ -1,0 +1,37 @@
+{
+  "entry": "engrave-jig",
+  "description": "A sketched star scored on every tag",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Tag"
+      }
+    ],
+    "artwork": "sketch",
+    "artwork_sketch": [
+      {
+        "type": "profile",
+        "sketch": "Logo",
+        "index": 0
+      }
+    ]
+  },
+  "design": "jig-parts.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Engrave jig 2x3"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 22461.64
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "entry": "layout",
+  "description": "One gear layer picked, laid out alone",
+  "params": {
+    "parts": [
+      {
+        "type": "body",
+        "name": "Gear z12 m2 layer 2"
+      }
+    ]
+  },
+  "design": "laser-parts.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "placed": 1
+      }
+    },
+    "model": {
+      "body_count": 4,
+      "total": {
+        "volume_mm3": 6929.396
+      }
+    },
+    "tolerance": 0.001
+  }
+}

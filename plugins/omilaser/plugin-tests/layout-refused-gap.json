@@ -1,0 +1,11 @@
+{
+  "entry": "layout",
+  "description": "A gap narrower than the kerf is refused",
+  "params": {
+    "gap": 0.05
+  },
+  "design": "laser-parts.sc",
+  "expect": {
+    "error": "invalid_input"
+  }
+}

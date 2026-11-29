@@ -1,0 +1,10 @@
+{
+  "entry": "gear-plate",
+  "description": "A bore too big for the gear is refused before anything is built",
+  "params": {
+    "bore": 40
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

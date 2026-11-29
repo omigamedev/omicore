@@ -1,0 +1,33 @@
+{
+  "entry": "engrave-jig",
+  "description": "Twelve knobs, 3 x 4, four camera marks engraved at the corners",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Knob"
+      }
+    ],
+    "rows": 3,
+    "columns": 4,
+    "registration": "camera",
+    "border": 10
+  },
+  "design": "jig-parts.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Engrave jig 3x4"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 29588.69
+      }
+    },
+    "tolerance": 0.001
+  }
+}

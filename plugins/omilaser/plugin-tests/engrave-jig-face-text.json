@@ -1,0 +1,38 @@
+{
+  "entry": "engrave-jig",
+  "description": "The tag stood on its end face, picked: two pockets, the same text on each",
+  "params": {
+    "part": [
+      {
+        "type": "face",
+        "body": "Tag",
+        "point": [
+          130,
+          60,
+          4
+        ]
+      }
+    ],
+    "rows": 1,
+    "columns": 2,
+    "artwork": "text",
+    "text": "OMI"
+  },
+  "design": "jig-parts.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Engrave jig 1x2"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 13061.93
+      }
+    },
+    "tolerance": 0.001
+  }
+}

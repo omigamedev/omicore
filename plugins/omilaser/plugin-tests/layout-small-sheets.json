@@ -1,0 +1,25 @@
+{
+  "entry": "layout",
+  "description": "Three of each on 80 x 60 sheets, at most two: what doesn't fit is listed",
+  "params": {
+    "copies": 3,
+    "width": 80,
+    "height": 60,
+    "sheets": 2
+  },
+  "design": "laser-parts.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "placed": 4
+      }
+    },
+    "model": {
+      "body_count": 7,
+      "total": {
+        "volume_mm3": 14719.85
+      }
+    },
+    "tolerance": 0.001
+  }
+}

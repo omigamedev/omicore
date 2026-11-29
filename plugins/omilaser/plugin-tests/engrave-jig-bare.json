@@ -1,0 +1,32 @@
+{
+  "entry": "engrave-jig",
+  "description": "Just the jig: no artwork, no marks, the pockets cut to the tag itself",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Tag"
+      }
+    ],
+    "artwork": "none",
+    "registration": "none",
+    "clearance": 0
+  },
+  "design": "jig-parts.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Engrave jig 2x3"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 22273.65
+      }
+    },
+    "tolerance": 0.001
+  }
+}

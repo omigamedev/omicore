@@ -1,0 +1,29 @@
+{
+  "entry": "gear-plate",
+  "description": "A stepped left-hand helical gear: four layers, each turned 20° of helix further than the one below",
+  "params": {
+    "style": "helical",
+    "helix": 20,
+    "hand": "left",
+    "layers": 4
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Gear z24 m2 layer 1",
+          "Gear z24 m2 layer 2",
+          "Gear z24 m2 layer 3",
+          "Gear z24 m2 layer 4"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 4,
+      "total": {
+        "volume_mm3": 21010.99
+      }
+    },
+    "tolerance": 0.001
+  }
+}

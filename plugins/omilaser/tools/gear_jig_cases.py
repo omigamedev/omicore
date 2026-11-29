@@ -50,16 +50,18 @@ def jig_parts():
 
 def designs(tests):
     """The designs the cases start from: printed parts for the jigs, laser parts for the layouts
-    (a gear stack and a grid plate, made by OmiLaser), and a laser profile that leaves the kerf to
+    (a gear stack and a grid plate made by OmiLaser, small: a design keeps its bodies' meshes, and
+    a default gear stack and plate are 3 MB of them), and a laser profile that leaves the kerf to
     LightBurn's layer."""
     return {
         "jig-parts.sc": jig_parts(),
-        "laser-parts.sc": [tests.entry("gear-plate", {}), tests.entry("plate", {})],
+        "laser-parts.sc": [tests.entry("gear-plate", {"teeth": 12, "layers": 2}), tests.entry("plate", {"columns": 4, "rows": 3})],
         "kerf-in-layer.sc": [tests.entry("laser", {"kerf_in": "layer"})],
     }
 
 
 GEAR = "Gear z24 m2"
+SMALL = "Gear z12 m2"
 
 CASES = [
     ("gear-plate", "gear-plate", "Defaults: a 24-tooth module 2 spur gear cut as three 3 mm birch layers on two 3 mm pins, a 5 mm D bore, each layer numbered, the flanks grown half the kerf", {}, None, faces(*layers(GEAR, 3)), None, True),
@@ -78,8 +80,8 @@ CASES = [
     ("engrave-jig-sketch", "engrave-jig", "A sketched star scored on every tag", {"part": pick(TAG), "artwork": "sketch", "artwork_sketch": [{"type": "profile", "sketch": "Logo", "index": 0}]}, "jig-parts.sc", faces("Engrave jig 2x3"), None),
     ("engrave-jig-bare", "engrave-jig", "Just the jig: no artwork, no marks, the pockets cut to the tag itself", {"part": pick(TAG), "artwork": "none", "registration": "none", "clearance": 0}, "jig-parts.sc", faces("Engrave jig 2x3"), None),
     ("engrave-jig-refused-no-part", "engrave-jig", "No part picked is refused", {}, None, None, "invalid_input"),
-    ("layout", "layout", "Every laser part of the design, a gear stack's three layers and a grid plate, laid on one 300 x 200 sheet", {}, "laser-parts.sc", {"placed": 4}, None, True),
-    ("layout-small-sheets", "layout", "Three of each on 150 x 120 sheets, at most two: what doesn't fit is listed", {"copies": 3, "width": 150, "height": 120, "sheets": 2}, "laser-parts.sc", None, None),
-    ("layout-picked", "layout", "One gear layer picked, laid out alone", {"parts": pick(f"{GEAR} layer 2")}, "laser-parts.sc", {"placed": 1}, None),
+    ("layout", "layout", "Every laser part of the design, a gear stack's two layers and a grid plate, laid on one 300 x 200 sheet", {}, "laser-parts.sc", {"placed": 3}, None, True),
+    ("layout-small-sheets", "layout", "Three of each on 80 x 60 sheets, at most two: what doesn't fit is listed", {"copies": 3, "width": 80, "height": 60, "sheets": 2}, "laser-parts.sc", {"placed": 4}, None),
+    ("layout-picked", "layout", "One gear layer picked, laid out alone", {"parts": pick(f"{SMALL} layer 2")}, "laser-parts.sc", {"placed": 1}, None),
     ("layout-refused-gap", "layout", "A gap narrower than the kerf is refused", {"gap": 0.05}, "laser-parts.sc", None, "invalid_input"),
 ]

@@ -1,0 +1,31 @@
+{
+  "entry": "gear-plate",
+  "description": "One layer of 30 teeth of module 1.5 on a 6 mm hex shaft, its bore and four 2 mm pins pressed in",
+  "params": {
+    "teeth": 30,
+    "module": 1.5,
+    "layers": 1,
+    "bore": 6,
+    "bore_shape": "hex",
+    "bore_fit": "press",
+    "pins": 4,
+    "pin_d": 2,
+    "pin_fit": "press"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Gear z30 m1.5"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 4605.642
+      }
+    },
+    "tolerance": 0.001
+  }
+}

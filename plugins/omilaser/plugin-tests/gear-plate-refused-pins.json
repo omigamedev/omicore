@@ -1,0 +1,11 @@
+{
+  "entry": "gear-plate",
+  "description": "Pins with no room between the bore and the teeth are refused",
+  "params": {
+    "teeth": 8,
+    "pin_d": 5
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}
