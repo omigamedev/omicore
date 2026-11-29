@@ -8,8 +8,9 @@
 # which, given relative, is taken from the folder build.sh is run in. The plugin repositories call
 # it as `core/build.sh --plugin <id> --out .`, which writes their zip into their own folder.
 # Needs: rustup target add wasm32-unknown-unknown; cargo install wasm-tools; Python 3.
-# With solidcraft-cli on the PATH (or SOLIDCRAFT_CLI set to it), it also checks the package as
-# Install does; --test then runs the plugin's plugin-tests/ through the real host too.
+# With solidcraft-cli on the PATH (or SOLIDCRAFT_CLI set to it, or in C:\Program Files\SolidCraft),
+# it also checks the package as Install does; --test then runs the plugin's plugin-tests/ through
+# the real host too, and fails without it.
 # Everything else it writes goes under target/omi/<id>/, so the repository stays as it was: the
 # package and a copy of the zip, the one tools/plugin_tests.py and tools/shots.py install.
 set -euo pipefail
@@ -41,6 +42,18 @@ for candidate in python3 python py; do
     fi
 done
 [ -n "$PY" ] || { echo "build.sh needs Python 3.8 or later" >&2; exit 1; }
+
+# SolidCraft's command line, which checks the package as Install does: SOLIDCRAFT_CLI, the PATH's,
+# or where SolidCraft's Windows installer puts it, as tools/plugin_tests.py and tools/shots.py
+# find it. --test runs the host tests with it, so it fails here, before building, without it.
+CLI="${SOLIDCRAFT_CLI:-$(command -v solidcraft-cli || true)}"
+if [ -z "$CLI" ] && [ -x "C:/Program Files/SolidCraft/solidcraft-cli.exe" ]; then
+    CLI="C:/Program Files/SolidCraft/solidcraft-cli.exe"
+fi
+if [ -z "$CLI" ] && [ "$MODE" = --test ]; then
+    echo "build.sh --test runs the host tests in SolidCraft: put solidcraft-cli on the PATH or name it in SOLIDCRAFT_CLI" >&2
+    exit 1
+fi
 
 # The package as Install unpacks it: the manifest, the component, the licences, the icons and the
 # pictures.
@@ -112,7 +125,6 @@ if [ ! "$OUT/$ZIP" -ef "$BUILT" ]; then
 fi
 echo "built $OUT/$ZIP"
 
-CLI="${SOLIDCRAFT_CLI:-$(command -v solidcraft-cli || true)}"
 if [ -n "$CLI" ]; then
     "$CLI" plugin check "$OUT/$ZIP"
     if [ "$MODE" = --test ]; then

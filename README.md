@@ -113,7 +113,8 @@ that hold recorded gears (`recorded-*.sc`): a spur, a herringbone, a bevel pair,
 moved, a gearbox with its sun turned, and a spur recorded by OmiGears 0.50.2; printed spurs
 start from designs whose printer profile makes holes 0.35 mm small (`printer-profile.sc`) or
 leaves them to the slicer (`slicer-compensates.sc`).
-With `--test`, a case that fails, or an entry no case covers, fails the build.
+With `--test`, a case that fails, or an entry no case covers, fails the build, and so does a
+missing `solidcraft-cli`.
 
 `python tools/shots.py <id>` makes a plugin's pictures with SolidCraft itself, from its
 `shots.json`: the images of its Workshop listing (the first is the cover) and the animations of
