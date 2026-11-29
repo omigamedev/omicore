@@ -196,6 +196,9 @@ fixtures = {
 # - spur-64p.sc: OmiGears' spur gear of 40 teeth at 64 diametral pitch, 3 mm thick (`tooth_size`
 #   64p, `teeth` 40, `thickness` 3), its teeth 0.6 mm thick at the pitch circle and 0.2 mm at their
 #   tip lands.
+# - rim.sc: OmiWheels' rim with its defaults: on its outer face, the face it prints on, the wheel
+#   nut's recess 14.2 mm across, whose roof omicore's hanging hole bridges, its first layer's two
+#   bridges spanning 13.5 mm.
 
 # The nut trap in the bracket whose component and design hold sketches of the user's own.
 USER_SKETCH = ("fastener-user-sketch", "fastener", "The nut trap in a bracket whose component holds a sketch of the user's own, as does the design: the run hides no Sketches folder, so both stay shown, and its own sketches hide themselves behind their cuts (checked as the case is written)", {"type": "nut", "faces": [face([110, 60, 10], TOP, "Bracket")]}, "bracket-sketched.sc",
@@ -268,6 +271,8 @@ cases = [
      {"passed": True, "checked": 1}, None),
     ("print-check-thin-teeth", "print-check", "OmiGears' 64P spur of 40 teeth: towards their tips its teeth are thinner than a printed line, where their flanks close in on each other to a narrow land, which the check finds though the flanks are far from parallel", {}, "spur-64p.sc",
      {"passed": False, "checked": 1, "bodies": [{"body": "Spur gear z40 64P", "errors": 1}]}, None),
+    ("print-check-hanging-hole", "print-check", "OmiWheels' default rim, the wheel nut's 14 mm recess on its print face roofed by omicore's hanging hole: the bridge layers print without support, the first, across the recess, with a warning that it sags past twice the 5 mm limit", {}, "rim.sc",
+     {"passed": True, "checked": 1, "bodies": [{"body": "Rim 55.9 x 30", "errors": 0, "warnings": 2}]}, None),
     ("print-check-worm-corners", "print-check", "OmiGears' worm at a 30 degree pressure angle, its two halves lying on their cut: where a thread's flank closes in to the end chamfer the faces meet, which is no gap that fuses, so both print without support", {}, "worm-30.sc",
      {"passed": True, "checked": 2}, None),
     ("print-check-turned", "print-check", "The bracket's second placement, in a component turned a quarter about Z: its mesh read in the component and placed in the world, it prints without support", {"bodies": body("Bracket (Bracket:2)")}, "bracket-turned.sc",

@@ -402,10 +402,11 @@ pub fn check_sampled(mesh: &Mesh, up: V3, bed: f64, lim: &Limits, hints: &Hints,
     let probes: Vec<V3> = curved.iter().map(|&k| probe_point(mesh, &groups[k].tris)).collect();
     let names = if probes.is_empty() { Vec::new() } else { faces_at(&probes) };
     let blend_of: HashMap<usize, bool> = curved.iter().zip(names.iter().chain(std::iter::repeat(&None))).map(|(&k, n)| (k, n.as_deref().is_some_and(|n| n.contains("blend")))).collect();
+    let is_flat = |g: &Patch| g.tris.iter().all(|&i| dot(mesh.normal(i), up) <= -flat_cos);
+    let ceilings: Vec<Ceiling> = groups.iter().filter(|g| is_flat(g)).map(|g| Ceiling::of(mesh, g, up)).collect();
     for (k, g) in groups.iter().enumerate() {
-        let flat = g.tris.iter().all(|&i| dot(mesh.normal(i), up) <= -flat_cos);
-        if flat {
-            problems.extend(bridge(mesh, &near, g, up, bed, lim));
+        if is_flat(g) {
+            problems.extend(bridge(mesh, &near, g, up, bed, lim, &ceilings));
             continue;
         }
         let angle = worst(&g.tris);
@@ -522,10 +523,10 @@ fn own_lean(mesh: &Mesh, near: &[[Option<usize>; 3]], tris: &[usize], up: V3) ->
     sum / counted.len().max(1) as f64
 }
 
-/// The free edges of a ceiling's boundary (`next`: each corner's next one, and whether the edge to
-/// it is held) on runs from a held edge to a held edge that are straight to within `bow` (the line
-/// printed along one covers that), each run no longer than `most`.
-fn carried_runs(mesh: &Mesh, next: &HashMap<u32, (u32, bool)>, most: f64, bow: f64) -> Vec<(V3, V3)> {
+/// The runs of free edges on a ceiling's boundary (`next`: each corner's next one, and whether the
+/// edge to it is held) from a held edge to a held edge that are straight to within `bow` (the line
+/// printed along one covers that), or one gentle curve: each run's edges, its ends and its length.
+fn carried_runs(mesh: &Mesh, next: &HashMap<u32, (u32, bool)>, bow: f64) -> Vec<(Vec<(V3, V3)>, V3, V3, f64)> {
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for &start in next.keys() {
@@ -564,8 +565,8 @@ fn carried_runs(mesh: &Mesh, next: &HashMap<u32, (u32, bool)>, most: f64, bow: f
             let (a, b) = (mesh.p[run[0].0 as usize], mesh.p[run[run.len() - 1].1 as usize]);
             let length = norm(sub(b, a));
             let straight = length > 1e-9 && run.iter().all(|e| to_segment(mesh.p[e.1 as usize], a, b) <= bow + 1e-9);
-            if (straight || smooth(mesh, run)) && length <= most {
-                out.extend(run.iter().map(|e| (mesh.p[e.0 as usize], mesh.p[e.1 as usize])));
+            if straight || smooth(mesh, run) {
+                out.push((run.iter().map(|e| (mesh.p[e.0 as usize], mesh.p[e.1 as usize])).collect(), a, b, length));
             }
         }
     }
@@ -645,9 +646,26 @@ fn probe_point(mesh: &Mesh, tris: &[usize]) -> V3 {
     mesh.p[best as usize]
 }
 
+/// A flat ceiling, as [`bridge`] reads the others: its height along up, and how far it reaches
+/// along the print axes, `u` and `v`.
+struct Ceiling {
+    z: f64,
+    u: (f64, f64),
+    v: (f64, f64),
+}
+
+impl Ceiling {
+    fn of(mesh: &Mesh, g: &Patch, up: V3) -> Ceiling {
+        let (u, v) = print_axes(up);
+        let range = |d: V3| g.tris.iter().flat_map(|&i| mesh.corners(i)).map(|q| dot(q, d)).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| (lo.min(x), hi.max(x)));
+        Ceiling { z: dot(mesh.p[mesh.t[g.tris[0]][0] as usize], up), u: range(u), v: range(v) }
+    }
+}
+
 /// A flat ceiling: a bridge when held on two opposite sides and short enough, else a long
-/// bridge, a shelf (held on one side), a hole hanging over a void, or an island.
-fn bridge(mesh: &Mesh, near: &[[Option<usize>; 3]], g: &Patch, up: V3, bed: f64, lim: &Limits) -> Option<Problem> {
+/// bridge, a shelf (held on one side), a hole hanging over a void, or an island. `ceilings` are
+/// all the body's: the one a layer over a bridge layer's slot is how the layer is known.
+fn bridge(mesh: &Mesh, near: &[[Option<usize>; 3]], g: &Patch, up: V3, bed: f64, lim: &Limits, ceilings: &[Ceiling]) -> Option<Problem> {
     let inside: std::collections::HashSet<usize> = g.tris.iter().copied().collect();
     let z = dot(mesh.p[mesh.t[g.tris[0]][0] as usize], up);
     // The boundary's edges, each held (the face across goes down from it) or free.
@@ -667,13 +685,35 @@ fn bridge(mesh: &Mesh, near: &[[Option<usize>; 3]], g: &Patch, up: V3, bed: f64,
         }
     }
     let held_length: f64 = edges.iter().filter(|e| e.2).map(|e| norm(sub(e.1, e.0))).sum();
+    let (u, v) = print_axes(up);
     // A free run of the boundary that is one straight line from a held edge to a held edge, no
     // longer than twice the longest bridge, is a bridge of its own: the perimeter over it is held
     // at both ends, and it carries the ceiling beside it, as across a bridge layer's slot or a nut
-    // slot's mouth. Such edges count as held below.
-    let carried = carried_runs(mesh, &next, 2.0 * lim.bridge, lim.line);
+    // slot's mouth. Such edges count as held below. So does a longer one that the next layer
+    // bridges across, a ceiling one layer up beside it: the edge of the first of a hanging hole's
+    // bridge layers, which span the void from rim to rim whatever its width (the plan, 5.1, has
+    // them for every pocket and seat over a void), and sag only where it is wider than the printer
+    // bridges: past twice the limit, a warning.
+    let over = |q: V3| {
+        let (qu, qv, m) = (dot(q, u), dot(q, v), lim.line);
+        ceilings.iter().any(|c| (c.z - z - lim.layer).abs() <= 0.5 * lim.layer && qu >= c.u.0 - m && qu <= c.u.1 + m && qv >= c.v.0 - m && qv <= c.v.1 + m)
+    };
+    let mut layered = 0.0f64;
+    let carried: Vec<(V3, V3)> = carried_runs(mesh, &next, lim.line)
+        .into_iter()
+        .filter(|(_, a, b, length)| {
+            if *length <= 2.0 * lim.bridge + 1e-6 {
+                return true;
+            }
+            let bridged = [0.25, 0.5, 0.75].iter().any(|f| over(crate::geom::add(*a, scale(sub(*b, *a), *f))));
+            if bridged {
+                layered = layered.max(*length);
+            }
+            bridged
+        })
+        .flat_map(|(run, ..)| run)
+        .collect();
     let edges: Vec<(V3, V3, bool)> = edges.into_iter().map(|(a, b, h)| (a, b, h || carried.iter().any(|(p, q)| norm(sub(*p, a)) < 1e-9 && norm(sub(*q, b)) < 1e-9))).collect();
-    let (u, v) = print_axes(up);
     let at = g.at;
     let height = round1(z - bed);
     // Chords across the ceiling in each direction: every one must end on held edges at both ends.
@@ -728,9 +768,27 @@ fn bridge(mesh: &Mesh, near: &[[Option<usize>; 3]], g: &Patch, up: V3, bed: f64,
             format!("split the part at {height} mm above the bed (a span of {} mm sags)", round1(span)),
         ]
     };
+    // The first of the bridge layers over a void wider than twice the limit: it prints, sagging.
+    let sags = (layered > 2.0 * lim.bridge + 1e-6).then(|| Problem {
+        kind: "bridge",
+        severity: Severity::Warning,
+        what: format!("the first of the bridge layers over a void spans {} mm, past twice the {} mm limit: it sags on a printer that bridges no further", round1(layered), round1(lim.bridge)),
+        at,
+        lo: g.lo,
+        hi: g.hi,
+        value: round1(layered),
+        limit: round1(lim.bridge),
+        unit: "mm",
+        area: round2(g.area),
+        fixes: vec![
+            "print the bridge ladder (Printer > Test pieces) and set the longest bridge your printer makes".into(),
+            "make the void narrower, so that its first bridges are shorter".into(),
+            "turn the part so that the void opens upwards".into(),
+        ],
+    });
     match best {
-        Some(span) if span <= lim.bridge + 1e-6 => None,
-        None if narrow(&edges, lim.line) => None,
+        Some(span) if span <= lim.bridge + 1e-6 => sags,
+        None if narrow(&edges, lim.line) => sags,
         Some(span) => Some(Problem {
             kind: "bridge",
             severity: if span <= 2.0 * lim.bridge + 1e-6 { Severity::Warning } else { Severity::Error },
@@ -1662,6 +1720,73 @@ mod tests {
         assert!((0..fin.t.len()).all(|i| fin.tri_area(i) < (0..drum.t.len()).map(|j| drum.tri_area(j)).fold(f64::INFINITY, f64::min)));
         let r = run(&join(&[drum, fin]), &Hints::default());
         assert!(r.problems.iter().any(|p| p.kind == "wall" && (p.value - 0.3).abs() < 1e-6 && p.lo[0] >= 59.9), "{:?}", kinds(&r));
+    }
+
+    /// The surface of the solid cells of a grid whose lines lie at `xs`, `ys` and `zs`: each face
+    /// between a solid cell and an empty one (or the outside) two triangles, wound outward, their
+    /// corners shared.
+    fn cells(xs: &[f64], ys: &[f64], zs: &[f64], solid: impl Fn([usize; 3]) -> bool) -> Mesh {
+        let n = [xs.len() - 1, ys.len() - 1, zs.len() - 1];
+        let p: Vec<V3> = (0..zs.len()).flat_map(|k| (0..ys.len()).flat_map(move |j| (0..xs.len()).map(move |i| [xs[i], ys[j], zs[k]]))).collect();
+        let at = |c: [usize; 3]| (c[0] + xs.len() * (c[1] + ys.len() * c[2])) as u32;
+        let is = |c: [i64; 3]| (0..3).all(|a| c[a] >= 0 && (c[a] as usize) < n[a]) && solid(c.map(|x| x as usize));
+        let mut t = Vec::new();
+        for k in 0..n[2] {
+            for j in 0..n[1] {
+                for i in 0..n[0] {
+                    let c = [i, j, k];
+                    if !solid(c) {
+                        continue;
+                    }
+                    for axis in 0..3 {
+                        let (b, d) = ((axis + 1) % 3, (axis + 2) % 3);
+                        for high in [false, true] {
+                            let mut other = c.map(|x| x as i64);
+                            other[axis] += if high { 1 } else { -1 };
+                            if is(other) {
+                                continue;
+                            }
+                            // The face's corners round its plane, b then d, counter-clockwise
+                            // seen from outside.
+                            let corner = |db: usize, dd: usize| {
+                                let mut q = c;
+                                q[axis] += high as usize;
+                                q[b] += db;
+                                q[d] += dd;
+                                at(q)
+                            };
+                            let quad = [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)];
+                            let quad = if high { quad } else { [quad[0], quad[3], quad[2], quad[1]] };
+                            t.push([quad[0], quad[1], quad[2]]);
+                            t.push([quad[0], quad[2], quad[3]]);
+                        }
+                    }
+                }
+            }
+        }
+        Mesh { p, t }
+    }
+
+    #[test]
+    fn a_hanging_holes_bridge_layers_print_however_wide_the_void() {
+        // A block 30 x 30 x 10 with a pocket 14 x 14 x 3 opening on the bed, and a hole 4 x 4
+        // going on up from it on bridge layers, as omicore's hanging hole lays them (here square
+        // to the axes): the first, at 3 mm, leaves a slot 4 mm wide across the pocket, the second
+        // closes the slot to a square. The first layer's two bridges span the pocket, 14 mm, past
+        // twice the 5 mm limit: they print, sagging on a printer that bridges no further.
+        let lines = [0.0, 8.0, 13.0, 17.0, 22.0, 30.0];
+        let zs = [0.0, 3.0, 3.2, 3.4, 10.0];
+        let pocket = |c: [usize; 3]| (1..=3).contains(&c[0]) && (1..=3).contains(&c[1]);
+        let hung = cells(&lines, &lines, &zs, |c| !(c[2] == 0 && pocket(c) || c[2] == 1 && pocket(c) && c[1] == 2 || c[2] >= 2 && c[0] == 2 && c[1] == 2));
+        assert!((hung.volume() - (9000.0 - 14.0 * 14.0 * 3.0 - 14.0 * 4.0 * 0.2 - 16.0 * 6.8)).abs() < 1e-6, "{}", hung.volume());
+        let r = check(&hung, UP, 0.0, &limits(), &Hints::default(), Passes { walls: false, slices: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
+        assert_eq!(kinds(&r), [("bridge", Severity::Warning), ("bridge", Severity::Warning)], "{:?}", r.problems);
+        assert!(r.problems.iter().all(|p| p.value == 14.0 && p.what.contains("bridge layers")), "{:?}", r.problems);
+        // Without the second layer, the slot going on up: the bridges beside it are flat bridges
+        // 14 mm long held at their ends only, past twice the limit.
+        let slot = cells(&lines, &lines, &zs, |c| !(c[2] == 0 && pocket(c) || c[2] >= 1 && pocket(c) && c[1] == 2));
+        let r = check(&slot, UP, 0.0, &limits(), &Hints::default(), Passes { walls: false, slices: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
+        assert!(r.problems.iter().any(|p| p.kind == "bridge" && p.severity == Severity::Error && p.value == 14.0), "{:?}", r.problems);
     }
 
     #[test]

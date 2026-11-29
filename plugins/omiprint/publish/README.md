@@ -170,6 +170,7 @@ The limits come from the printer profile, and the form can override each one.
 |---|---|---|
 | **Overhang** | A face leans further from vertical than the overhang limit (46.4° for a 0.4 mm nozzle on 0.2 mm layers), off the bed | error; a warning for a strip reaching no more than two lines out, such as a printed thread's flank, which prints because it is small |
 | **Bridge** | A flat ceiling held on two opposite sides spans more than the longest bridge (5 mm) | warning up to twice the limit, error past it |
+| **Bridge layers over a void** | The first of a hanging hole's bridge layers spans its pocket more than twice the longest bridge | warning |
 | **Shelf** | A flat ceiling held on one side only: it starts in the air | error |
 | **Island** | A flat ceiling held by nothing: it starts in mid-air | error |
 | **Hole hanging over a void** | A hole goes on up over a pocket that opens downwards, with no bridge layers | error |
@@ -179,6 +180,21 @@ The limits come from the printer profile, and the form can override each one.
 | **Gap** | Faces closer than the print-in-place gap side by side (0.3 mm), or two layers one over the other: they fuse | error |
 | **Mid-air** | The slice pass: material that starts in mid-air though no face leans too far, such as a cone's point or a ridge facing down | error |
 | **Below the bed** | Part of the body reaches below the face it stands on | error |
+
+**Bridges and the hanging hole.** The longest bridge (5 mm, 10 on a tuned printer) is how far a
+flat ceiling may span across air, held at both ends: past it, it wants a roof or ribs. A hole
+that goes on up over a pocket or a seat that opens downwards (a counterbore, a nut trap, a wheel
+nut's recess, a bearing's seat over its axle's hole) rests instead on bridge layers, omicore's
+hanging hole, which Fastener and the Omi plugins draw: the first layer's two bridges span the
+pocket from rim to rim, leaving a slot as wide as the hole; the next bridges across the slot, from
+the first; then the hole goes on round. That is the plan's way over every such pocket, however
+wide, so the check takes a hanging hole's bridge layers as printing without support, and does not
+ask for a narrower pocket. The first layer still spans the whole pocket, though, and sags where
+it is wider than your printer bridges: past twice the longest bridge, the check warns of it (a
+wheel nut's 14 mm recess: 13.5 mm). Print the bridge ladder (Test pieces) and set the longest
+bridge your printer makes, and the warning goes where your printer bridges it. A flat ceiling
+with no layer bridging over the slot beside it is no bridge layer: past twice the limit it is a
+long bridge, an error.
 
 How it looks:
 
@@ -197,7 +213,9 @@ How it looks:
   is the longest chord in the best direction. A free edge that runs straight, or in one gentle
   curve, from a held edge to a held edge is a bridge of its own: the line printed over it is held at
   both ends, so it carries the ceiling beside it, as across the slot of Fastener's bridge layers or
-  a nut slot's mouth. A sliver within a line of its held edges, and a hole whose edge is never
+  a nut slot's mouth. One longer than twice the longest bridge does too where the next layer
+  bridges across from it, a ceiling one layer up beside it: the edge of a hanging hole's first
+  bridge layer (above). A sliver within a line of its held edges, and a hole whose edge is never
   further from them than a bridge layer's square leaves it, are carried too. The body's cylinders
   (`model.faces`) tell holes from bosses, and points on the top of each hole's circle, along its
   length, tell a round hole from a teardrop: a round hole's wall reaches the top somewhere, even where
