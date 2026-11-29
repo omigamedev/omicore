@@ -842,20 +842,9 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
             }
         }
         if let Some(prev) = &below {
-            // Held: on or beside material in the slice below, within the overhang's reach.
-            let mut held = vec![false; nx * ny];
-            for j in 0..ny {
-                for x in 0..nx {
-                    if !prev[j * nx + x] {
-                        continue;
-                    }
-                    for jj in j.saturating_sub(reach)..=(j + reach).min(ny - 1) {
-                        for xx in x.saturating_sub(reach)..=(x + reach).min(nx - 1) {
-                            held[jj * nx + xx] = true;
-                        }
-                    }
-                }
-            }
+            // Held: on or beside material in the slice below, within the overhang's reach (a
+            // square's reach: the slice below dilated along its rows, then its columns).
+            let held = dilate(prev, nx, ny, reach);
             // Cells with nothing under them, in pieces; a piece that touches no held cell floats.
             let mut seen = vec![false; nx * ny];
             for start in 0..nx * ny {
@@ -928,6 +917,37 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
         }
         below = Some(grid);
         z += step;
+    }
+    out
+}
+
+/// `cells` (a grid `nx` wide, `ny` high) grown by `reach` cells every way, a square's reach: a
+/// cell is set when any within `reach` along both rows and columns is. Two passes of running
+/// counts, so it takes the same time whatever the reach.
+fn dilate(cells: &[bool], nx: usize, ny: usize, reach: usize) -> Vec<bool> {
+    let along = |get: &dyn Fn(usize) -> bool, n: usize, set: &mut dyn FnMut(usize, bool)| {
+        // A window of 2 reach + 1 cells, its count of set cells kept as it slides.
+        let mut count = 0usize;
+        for i in 0..(reach.min(n.saturating_sub(1)) + 1).min(n) {
+            count += get(i) as usize;
+        }
+        for i in 0..n {
+            set(i, count > 0);
+            if i + reach + 1 < n {
+                count += get(i + reach + 1) as usize;
+            }
+            if i >= reach {
+                count -= get(i - reach) as usize;
+            }
+        }
+    };
+    let mut rows = vec![false; nx * ny];
+    for j in 0..ny {
+        along(&|x| cells[j * nx + x], nx, &mut |x, on| rows[j * nx + x] = on);
+    }
+    let mut out = vec![false; nx * ny];
+    for x in 0..nx {
+        along(&|j| rows[j * nx + x], ny, &mut |j, on| out[j * nx + x] = on);
     }
     out
 }
@@ -1196,6 +1216,43 @@ mod tests {
         let m = join(&[block, cone, base]);
         let r = check(&m, UP, 0.0, &limits(), &Hints::default(), Passes { walls: false, slices: true }, &mut |pts: &[V3]| vec![None; pts.len()]);
         assert!(r.problems.iter().any(|p| p.kind == "mid-air" && (p.value - 10.0).abs() < 1.0), "{:?}", kinds(&r));
+    }
+
+    #[test]
+    fn dilating_a_grid_reaches_as_far_as_the_square_it_should() {
+        let (nx, ny) = (23, 17);
+        let cells: Vec<bool> = (0..nx * ny).map(|k| (k * 7919) % 31 == 0).collect();
+        for reach in [0, 1, 2, 5, 30] {
+            let got = dilate(&cells, nx, ny, reach);
+            for j in 0..ny {
+                for x in 0..nx {
+                    let want = (j.saturating_sub(reach)..=(j + reach).min(ny - 1)).any(|jj| (x.saturating_sub(reach)..=(x + reach).min(nx - 1)).any(|xx| cells[jj * nx + xx]));
+                    assert_eq!(got[j * nx + x], want, "reach {reach} at ({x}, {j})");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_tall_piece_with_holes_checks_quickly() {
+        // A piece 200 tall standing on its 60 x 40 cut face, a 64-sided hole down its middle: the
+        // slice pass and the rays must not take long (fuel, in SolidCraft).
+        let ring: Vec<[f64; 2]> = (0..64).map(|k| {
+            let a = std::f64::consts::TAU * k as f64 / 64.0;
+            [30.0 + 5.0 * a.cos(), 20.0 + 5.0 * a.sin()]
+        }).collect();
+        let m = with_hole([0.0, 0.0, 0.0], [60.0, 40.0, 200.0], &ring);
+        let none = &mut |pts: &[V3]| vec![None; pts.len()];
+        for passes in [Passes { walls: false, slices: false }, Passes { walls: true, slices: false }, Passes { walls: false, slices: true }] {
+            let t = std::time::Instant::now();
+            check(&m, UP, 0.0, &limits(), &Hints::default(), passes, none);
+            eprintln!("{passes:?}: {:?}", t.elapsed());
+        }
+        let t = std::time::Instant::now();
+        let r = run(&m, &Hints::default());
+        let took = t.elapsed();
+        assert!(r.errors() == 0, "{:?}", r.problems);
+        assert!(took.as_millis() < 400, "took {took:?}");
     }
 
     #[test]
