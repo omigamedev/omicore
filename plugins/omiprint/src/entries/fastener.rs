@@ -532,7 +532,8 @@ fn find(host: &mut dyn Host, a: &Asked, p: &Printer, body: Body, up: Up, at: V3,
             }
         }
     }
-    let site = Site { facing, level, tilt, height: round(height), thickness, exit_on_bed, slot };
+    let drill = body.place.is_home();
+    let site = Site { facing, level, tilt, height: round(height), thickness, exit_on_bed, slot, drill };
     Ok(Found { body, up, frame, face, site, centres, along })
 }
 

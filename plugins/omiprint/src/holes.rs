@@ -122,6 +122,12 @@ pub struct Site {
     pub exit_on_bed: bool,
     /// For a nut slid in from the side: the slot's way out.
     pub slot: Option<SlotWay>,
+    /// SolidCraft's `solid.hole` can drill here. From a plugin, SolidCraft 0.51.2's `solid.hole`
+    /// checks its position against a body as its component defines it but keeps it moved from the
+    /// world into that frame, so in a component placed away from the design's origin it refuses the
+    /// point picked or drills beside the body. There the holes are turned from sketches instead,
+    /// which land where they should.
+    pub drill: bool,
 }
 
 impl Site {
@@ -384,6 +390,9 @@ pub fn plan(spec: &Spec, site: &Site, p: &Printer) -> Result<Plan, Refusal> {
         plan.notes.push(format!("the part is {:.2} mm thick here, so the hole goes through", site.thickness));
     }
     match spec.kind {
+        Kind::Tapped(_) if !site.drill => {
+            return Err(("faces", "SolidCraft 0.51.2 can't cut a printed thread from a plugin in a body whose component is placed away from the design's origin: open the component's own design, or use an insert or a nut".into()));
+        }
         Kind::Clearance => clearance(&mut plan, spec, site, p)?,
         Kind::Counterbore(head) => counterbore(&mut plan, spec, site, p, head)?,
         Kind::Countersink(head) => countersink(&mut plan, spec, site, p, head)?,
@@ -394,7 +403,48 @@ pub fn plan(spec: &Spec, site: &Site, p: &Printer) -> Result<Plan, Refusal> {
         Kind::Tapped(thread) => tapped(&mut plan, spec, site, p, thread)?,
         Kind::Slot { length, along } => slot(&mut plan, spec, site, p, length, along)?,
     }
+    if !site.drill {
+        turn_drilled(&mut plan, site, p);
+    }
     Ok(plan)
+}
+
+/// A drilled hole as a profile to turn about its axis, (radius, depth): its recess at the mouth,
+/// the hole down to `end`, and the cone that ends it.
+fn drilled_profile(d: &Drill, end: f64) -> Vec<P> {
+    let r = d.diameter / 2.0;
+    let mut pts = vec![[0.0, 0.0]];
+    match d.recess {
+        Recess::Plain => pts.push([r, 0.0]),
+        Recess::Countersink { diameter, angle } => {
+            let cr = diameter / 2.0;
+            pts.extend([[cr, 0.0], [r, r6((cr - r) / (angle / 2.0).to_radians().tan())]]);
+        }
+        Recess::Counterbore { diameter, depth, .. } => pts.extend([[diameter / 2.0, 0.0], [diameter / 2.0, depth], [r, depth]]),
+    }
+    pts.push([r, end]);
+    let tip = d.tip.map_or(0.0, |a| r / (a / 2.0).to_radians().tan());
+    pts.push([0.0, r6(end + tip)]);
+    pts
+}
+
+/// Where `solid.hole` can't drill ([`Site::drill`]): each drilled hole turned from its profile
+/// instead, and a counterbore's two bridge layers made the kit's four.
+fn turn_drilled(plan: &mut Plan, site: &Site, p: &Printer) {
+    let mut cuts = Vec::new();
+    for (label, cut) in std::mem::take(&mut plan.cuts) {
+        let Cut::Hole(d) = cut else {
+            cuts.push((label, cut));
+            continue;
+        };
+        cuts.push((label, Cut::Turn(drilled_profile(&d, d.depth.unwrap_or_else(|| far(site))))));
+        if let Recess::Counterbore { diameter, depth, bridge: Some(_) } = d.recess {
+            let void = Void::Circle { c: [0.0, 0.0], r: diameter / 2.0 };
+            cuts.extend(hanging(&void, d.diameter / 2.0, site.height + depth, site.height, false, true, p.layer));
+        }
+    }
+    plan.cuts = cuts;
+    plan.notes.push("the holes are turned from sketches: from a plugin, SolidCraft 0.51.2's solid.hole can't drill a body whose component is placed away from the design's origin".into());
 }
 
 /// The screw's clearance hole as drawn: ISO 273 and the hole compensation.
@@ -892,7 +942,7 @@ mod tests {
     }
 
     fn site(facing: Facing, height: f64, thickness: f64) -> Site {
-        Site { facing, level: facing != Facing::Side, tilt: if facing == Facing::Side { 90.0 } else { 0.0 }, height, thickness, exit_on_bed: false, slot: None }
+        Site { facing, level: facing != Facing::Side, tilt: if facing == Facing::Side { 90.0 } else { 0.0 }, height, thickness, exit_on_bed: false, slot: None, drill: true }
     }
 
     fn drill(plan: &Plan) -> &Drill {
@@ -1113,6 +1163,25 @@ mod tests {
         let loose = Printer { hole_comp: 0.3, ..printer() };
         let p = plan(&spec(Kind::Tapped(THREADS[0])), &site(Facing::Up, 20.0, 20.0), &loose).unwrap();
         assert_eq!(drill(&p).diameter, 5.25);
+    }
+
+    #[test]
+    fn where_solid_hole_cant_drill_the_hole_is_turned_from_its_profile() {
+        // A counterbore on the bed of a body in a placed component: turned, with four bridge
+        // layers over it in place of solid.hole's two.
+        let mut moved = site(Facing::Down, 0.0, 12.0);
+        moved.drill = false;
+        let p = plan(&spec(Kind::Counterbore(Head::Iso4762)), &moved, &printer()).unwrap();
+        assert_eq!(labels(&p), ["hole", "bridge 1", "bridge 2", "bridge 3", "bridge 4", "bevel"]);
+        assert_eq!(p.cuts[0].1, Cut::Turn(vec![[0.0, 0.0], [3.35, 0.0], [3.35, 3.6], [1.8, 3.6], [1.8, 13.0], [0.0, 13.0]]));
+        // A blind countersunk hole ends in its 90° cone, its countersink a 45° cone.
+        let blind = Drill { diameter: 3.6, depth: Some(6.0), recess: Recess::Countersink { diameter: 4.4, angle: 90.0 }, tip: Some(90.0), thread: None };
+        assert_eq!(drilled_profile(&blind, 6.0), vec![[0.0, 0.0], [2.2, 0.0], [1.8, 0.4], [1.8, 6.0], [0.0, 7.8]]);
+        // A printed thread can't be turned: refused.
+        assert_eq!(plan(&spec(Kind::Tapped(THREADS[0])), &moved, &printer()).unwrap_err().0, "faces");
+        // Where solid.hole drills, nothing changes.
+        let p = plan(&spec(Kind::Counterbore(Head::Iso4762)), &site(Facing::Down, 0.0, 12.0), &printer()).unwrap();
+        assert!(matches!(p.cuts[0].1, Cut::Hole(_)));
     }
 
     #[test]

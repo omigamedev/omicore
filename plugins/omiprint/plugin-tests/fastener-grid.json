@@ -1,0 +1,39 @@
+{
+  "entry": "fastener",
+  "description": "A grid of 3 x 2 M4 clearance holes, 12 by 10 mm, centred on the pick",
+  "params": {
+    "size": "M4",
+    "pattern": "grid",
+    "columns": 3,
+    "rows": 2,
+    "pitch_x": 12,
+    "pitch_y": 10,
+    "faces": [
+      {
+        "type": "face",
+        "body": "Plate",
+        "index": 0,
+        "point": [
+          45,
+          30,
+          16
+        ]
+      }
+    ]
+  },
+  "design": "plate.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "holes": 6
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 85413.78
+      }
+    },
+    "tolerance": 0.001
+  }
+}

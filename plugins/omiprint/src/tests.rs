@@ -439,10 +439,20 @@ fn a_body_in_a_placed_component_is_drilled_in_its_component() {
     // Activated through its placement, built, then the design itself again.
     let activations = h.args("component.activate");
     assert_eq!(activations, [&json!({"component": bracket, "occurrence": occurrence}), &json!({"component": 0})]);
-    // solid.hole takes the world's point; a sketch lies in the component's own frame.
-    assert_eq!(holes(&h)[0]["position"], json!([110.0, 60.0, 10.0]));
-    let pocket = h.sketches()[0];
-    assert_eq!((pocket["component"].clone(), pocket["plane"]["plane"]["origin"].clone()), (json!(bracket), json!([10.0, 10.0, 10.0])));
+    // From a plugin, SolidCraft 0.51.2's solid.hole can't drill a body placed away from the
+    // origin: the hole is turned instead, about its axis in the world, from a sketch in the
+    // component's own frame, as the pocket is.
+    assert!(holes(&h).is_empty());
+    assert_eq!(h.args("solid.revolve")[0]["axis"], json!({"origin": [110.0, 60.0, 10.0], "dir": [0.0, 0.0, -1.0]}));
+    assert!(h.sketches().iter().all(|s| s["component"] == json!(bracket)));
+    let pocket = h.sketches()[1];
+    assert_eq!((pocket["name"].clone(), pocket["plane"]["plane"]["origin"].clone()), (json!("M3 nut trap pocket sketch"), json!([10.0, 10.0, 10.0])));
+    // In the design itself, or a component where it was made, solid.hole drills.
+    let mut h = Fake::default();
+    let (part, _) = h.add_component("Part", None);
+    h.add_block("Part", part, [0.0, 0.0, 0.0], [40.0, 20.0, 10.0]);
+    run(&mut h, "fastener", json!({"faces": [face("Part", [10.0, 10.0, 10.0])]})).unwrap();
+    assert_eq!(holes(&h)[0]["position"], json!([10.0, 10.0, 10.0]));
 }
 
 #[test]

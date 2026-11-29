@@ -1,0 +1,31 @@
+{
+  "entry": "fastener",
+  "description": "An M4 countersink for an ISO 10642 head in the top",
+  "params": {
+    "type": "countersink",
+    "size": "M4",
+    "csk": "iso10642",
+    "faces": [
+      {
+        "type": "face",
+        "body": "Plate",
+        "index": 0,
+        "point": [
+          20,
+          20,
+          16
+        ]
+      }
+    ]
+  },
+  "design": "plate.sc",
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 86065.78
+      }
+    },
+    "tolerance": 0.001
+  }
+}

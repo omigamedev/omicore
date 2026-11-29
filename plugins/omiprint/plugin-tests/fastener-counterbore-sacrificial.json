@@ -1,0 +1,31 @@
+{
+  "entry": "fastener",
+  "description": "An M3 pan head counterbore on the bed with one solid layer to drill out",
+  "params": {
+    "type": "counterbore",
+    "head": "pan",
+    "bridges": "sacrificial",
+    "faces": [
+      {
+        "type": "face",
+        "body": "Plate",
+        "index": 5,
+        "point": [
+          20,
+          20,
+          0
+        ]
+      }
+    ]
+  },
+  "design": "plate.sc",
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 86139.58
+      }
+    },
+    "tolerance": 0.001
+  }
+}

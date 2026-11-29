@@ -1,0 +1,26 @@
+{
+  "entry": "printer",
+  "description": "A design whose layer is 5 mm: saved with the 0.2 mm default, its 0.6 mm nozzle kept",
+  "params": {},
+  "design": "bad-profile.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "repaired": [
+          {
+            "parameter": "print_layer",
+            "was": "is 5; it must be from 0.02 to 1.2"
+          }
+        ],
+        "thinnest_wall_mm": 1.26
+      }
+    },
+    "model": {
+      "body_count": 0,
+      "total": {
+        "volume_mm3": 0.0
+      }
+    },
+    "tolerance": 0.001
+  }
+}

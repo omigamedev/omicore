@@ -64,7 +64,7 @@ def built_zip(plugin_id):
 
 def sig7(x):
     """A volume as the cases give it: to 7 significant digits."""
-    return float(f"{x:.7g}")
+    return float(f"{x:.7g}") + 0.0  # 0, not -0
 
 
 def box(b):
