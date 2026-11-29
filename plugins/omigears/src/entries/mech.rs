@@ -1,7 +1,7 @@
 //! Mechanisms that go with gears: a ratchet and its pawl, a Geneva drive, a chain sprocket.
 
-use super::{add_hub, entry, merge, place_fields, readme, refuse, round, slab};
-use crate::bore::{bore_fields, fit_fields, hub_fields, Bore, BoreKeys, Fit, Hub, BORE};
+use super::{add_hub, bore_reach, entry, merge, on_base, place_fields, readme, refuse, round, slab, Context};
+use crate::bore::{bore_fields, fit_fields, hub_fields, Bore, BoreKeys, Hub, BORE};
 use crate::mech::{Belt, Geneva, Pulley, Ratchet, Sprocket, BELTS, CHAINS};
 use crate::model::{Place, Run};
 use crate::outline::Piece;
@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use std::f64::consts::PI;
 
 pub fn ratchet() -> Entry {
-    let pawl = || When::On("pawl");
+    let pawl = || When::NotOff("pawl");
     const DIRECTIONS: [Opt; 2] = [opt("ccw", "Counter-clockwise").image("pictures/ratchet-ccw.png"), opt("cw", "Clockwise").image("pictures/ratchet-cw.png")];
     let mut f = vec![
         int("teeth", "Teeth", 16, 6, 200).help("How many teeth the wheel has: it steps 360° / teeth at a time. 12 to 30 is usual"),
@@ -110,17 +110,17 @@ pub fn pulley() -> Entry {
     entry("pulley", "Timing pulley", "Pulley", false, f)
 }
 
-pub fn build(host: &mut dyn Host, entry: &str, p: &Params) -> Result<Value, Failure> {
+pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Result<Value, Failure> {
     match entry {
-        "ratchet" => build_ratchet(host, p),
-        "geneva" => build_geneva(host, p),
-        "pulley" => build_pulley(host, p),
-        _ => build_sprocket(host, p),
+        "ratchet" => build_ratchet(host, p, ctx),
+        "geneva" => build_geneva(host, p, ctx),
+        "pulley" => build_pulley(host, p, ctx),
+        _ => build_sprocket(host, p, ctx),
     }
 }
 
-fn build_pulley(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
-    let fit = Fit::of(p, 1.0);
+fn build_pulley(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Failure> {
+    let fit = ctx.fit(p, 1.0);
     let belt = *BELTS.iter().find(|b| b.key == p.choice("belt")).unwrap_or(&BELTS[0]);
     // Half the bore's clearance all round the groove: a printed groove comes out narrow.
     let pulley = Pulley { teeth: p.int("teeth"), belt, clear: fit.clearance / 2.0 };
@@ -140,7 +140,7 @@ fn build_pulley(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let (below, above_) = (if flanges == "none" { 0.0 } else { rim }, if flanges == "both" { rise + rim } else { 0.0 });
     let height = below + face + above_;
     let stem = format!("Pulley {} z{}", belt.title, pulley.teeth);
-    let mut run = Run::start(host, &[stem.clone()], p.choice("plane"))?;
+    let mut run = ctx.start(host, &[stem.clone()], p)?;
     run.progress(0.2, "pulley");
     let (_, name) = run.part(&stem)?;
     let hole = bore.outline([0.0, 0.0], 0.0);
@@ -190,6 +190,8 @@ fn build_pulley(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     }
     let body = body.unwrap_or_default();
     add_hub(&mut run, &name, hub.as_ref(), &bore, height)?;
+    // It lies on its bottom, the lower flange's or the teeth's: the upper flange slopes to print.
+    run.print_face(on_base(bore_reach(&bore), core))?;
     let mut out = json!({
         "body": body,
         "bodies": [body],
@@ -218,8 +220,8 @@ fn short(x: f64) -> String {
     format!("{}", round(x))
 }
 
-fn build_ratchet(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
-    let fit = Fit::of(p, 1.0);
+fn build_ratchet(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Failure> {
+    let fit = ctx.fit(p, 1.0);
     let r = Ratchet { teeth: p.int("teeth"), diameter: p.num("diameter"), tooth_height: p.num("tooth_height"), ccw: p.choice("direction") == "ccw" };
     let mut pieces = r.outline().map_err(refuse)?;
     let thickness = p.num("thickness");
@@ -230,12 +232,13 @@ fn build_ratchet(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let tag = format!("z{} d{}", r.teeth, short(r.diameter));
     let (stem, pawl_stem) = (format!("Ratchet {tag}"), format!("Pawl {tag}"));
     let stems: Vec<String> = std::iter::once(stem.clone()).chain(pawl.iter().map(|_| pawl_stem.clone())).collect();
-    let mut run = Run::start(host, &stems, p.choice("plane"))?;
+    let mut run = ctx.start(host, &stems, p)?;
     run.progress(0.1, "ratchet");
     let (wheel, name) = run.part(&stem)?;
     pieces.extend(bore.outline([0.0, 0.0], 0.0));
     slab(&mut run, &name, &pieces, thickness)?;
     add_hub(&mut run, &name, hub.as_ref(), &bore, thickness)?;
+    run.print_face(on_base(bore_reach(&bore), r.root_radius()))?;
     let mut bodies = vec![run.body()];
     let mut out = json!({
         "teeth": r.teeth,
@@ -255,6 +258,9 @@ fn build_ratchet(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         run.progress(0.6, "pawl");
         let (index, name) = run.part(&pawl_stem)?;
         slab(&mut run, &name, &pawl.outline, thickness)?;
+        // The pawl is drawn about its pivot: the boss round the pivot hole is whole.
+        let pivot_hole = (p.num("pawl_pivot") + fit.clearance.max(0.05)) / 2.0;
+        run.print_face(on_base(pivot_hole, p.num("pawl_pivot") / 2.0 + 2.5))?;
         bodies.push(run.body());
         run.place(index, Place::shift([pawl.pivot[0], pawl.pivot[1], 0.0]));
         if p.flag("joints") {
@@ -274,8 +280,8 @@ fn build_ratchet(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     Ok(out)
 }
 
-fn build_geneva(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
-    let fit = Fit::of(p, 1.0);
+fn build_geneva(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Failure> {
+    let fit = ctx.fit(p, 1.0);
     // Parts that slide past each other need some room even when drawn exact.
     let clear = fit.clearance.max(0.02);
     let (slots, centre) = (p.int("slots"), p.num("centre_distance"));
@@ -293,7 +299,7 @@ fn build_geneva(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     driver_bore.check(&DRIVER, g.disc_waist())?;
     let tag = format!("{} slots c{}", g.slots, short(centre));
     let (wheel_stem, driver_stem) = (format!("Geneva wheel {tag}"), format!("Geneva driver {tag}"));
-    let mut run = Run::start(host, &[driver_stem.clone(), wheel_stem.clone()], p.choice("plane"))?;
+    let mut run = ctx.start(host, &[driver_stem.clone(), wheel_stem.clone()], p)?;
     run.progress(0.1, "driver");
     // The driver: a base disc, and on it the pin and the locking disc, as high as the wheel and
     // the gap under it.
@@ -310,12 +316,16 @@ fn build_geneva(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     pieces.extend(hole.iter().cloned());
     let sketch = run.sketch(&Sketch::of(format!("{name} pin profile"), Plane::Across(base), &pieces))?;
     run.feature("solid.extrude", json!({"sketch": sketch, "distance": round(thickness + gap), "operation": "join", "targets": [driver_body], "name": format!("{name} pin and disc")}))?;
+    // It lies on its base disc, the pin and the locking disc on top.
+    run.print_face(on_base(bore_reach(&driver_bore), base_radius))?;
     // It rests with its pin pointing away from the wheel, so its disc holds the wheel.
     run.place(driver, Place::about_z(PI));
     run.progress(0.6, "wheel");
     let (wheel_part, name) = run.part(&wheel_stem)?;
     wheel.extend(bore.outline([0.0, 0.0], 0.0));
     slab(&mut run, &name, &wheel, thickness)?;
+    // Round the bore, inside the slots' floors.
+    run.print_face(on_base(bore_reach(&bore), g.slot_floor()))?;
     let wheel_body = run.body();
     // A hollow of its rim faces the driver: half a step round from a slot.
     run.place(wheel_part, Place::about_z(PI - PI / f64::from(slots)).then(&Place::shift([centre, 0.0, base + gap])));
@@ -346,8 +356,8 @@ fn build_geneva(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     Ok(out)
 }
 
-fn build_sprocket(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
-    let fit = Fit::of(p, 1.0);
+fn build_sprocket(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Failure> {
+    let fit = ctx.fit(p, 1.0);
     let key = p.choice("chain");
     let (title, pitch, roller, width) = match CHAINS.iter().find(|c| c.key == key) {
         Some(c) => (c.title, c.pitch, c.roller, c.width),
@@ -365,12 +375,13 @@ fn build_sprocket(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     bore.check(&BORE, s.root_radius())?;
     let hub = Hub::of(p, &bore, s.root_radius())?;
     let stem = format!("Sprocket z{} p{}", s.teeth, short(pitch));
-    let mut run = Run::start(host, &[stem.clone()], p.choice("plane"))?;
+    let mut run = ctx.start(host, &[stem.clone()], p)?;
     run.progress(0.2, "sprocket");
     let (_, name) = run.part(&stem)?;
     pieces.extend(bore.outline([0.0, 0.0], 0.0));
     slab(&mut run, &name, &pieces, thickness)?;
     add_hub(&mut run, &name, hub.as_ref(), &bore, thickness)?;
+    run.print_face(on_base(bore_reach(&bore), s.root_radius()))?;
     let body = run.body();
     let mut out = json!({
         "body": body,

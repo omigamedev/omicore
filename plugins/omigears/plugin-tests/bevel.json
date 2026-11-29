@@ -1,8 +1,16 @@
 {
   "entry": "bevel",
-  "description": "Defaults: two 20-tooth mitre gears in mesh at 90 degrees",
+  "description": "Defaults: two 20-tooth mitre gears in mesh at 90 degrees, each laid on its back",
   "params": {},
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Bevel gear z20:20 m2",
+          "Bevel gear z20:20 m2 mate"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

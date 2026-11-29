@@ -3,6 +3,13 @@
   "description": "Defaults: a 30-tooth wheel for a single-start worm",
   "params": {},
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Worm wheel z30 m2 RH"
+        ]
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {

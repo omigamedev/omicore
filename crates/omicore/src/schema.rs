@@ -60,11 +60,13 @@ pub enum Ty {
 /// When a field shows. A field that does not show is left out of the run, so it takes its default.
 ///
 /// SolidCraft reads a controlling field that a script leaves out as missing, and a missing field
-/// matches neither `Is` nor `OneOf`; [`Params`] reads it as its default. They agree when the
+/// matches neither `Is`, `OneOf` nor `On`; [`Params`] reads it as its default. They agree when the
 /// condition fails for the controller's default. A condition that holds for the default is
-/// written as [`When::NoneOf`] the other values, which a missing field passes too: "the contact is
-/// the printed spring", the default, is `NoneOf("contact", &["spring", "leaf"])`, so a script that
-/// sets the spring's travel without naming the contact keeps it.
+/// written so that a missing field passes it too: [`When::NoneOf`] the other values for a choice
+/// ("the contact is the printed spring", the default, is `NoneOf("contact", &["spring",
+/// "leaf"])`, so a script that sets the spring's travel without naming the contact keeps it), and
+/// [`When::NotOff`] for a flag that defaults to on (a mate's bore shows `NotOff("mate")`).
+/// [`dropped_when_left_out`] finds the fields written otherwise.
 #[derive(Clone, Debug)]
 pub enum When {
     Is(&'static str, &'static str),
@@ -73,7 +75,12 @@ pub enum When {
     /// field passes.
     NoneOf(&'static str, &'static [&'static str]),
     NonZero(&'static str),
+    /// A flag that is on: `{"field": …, "eq": true}`, which a missing field fails. For a flag that
+    /// defaults to off.
     On(&'static str),
+    /// A flag that is not off: SolidCraft's `{"not": {"field": …, "eq": false}}`, which a missing
+    /// field passes. For a flag that defaults to on.
+    NotOff(&'static str),
     All(Vec<When>),
     /// At least one of them: SolidCraft's `{"any": [...]}`.
     Any(Vec<When>),
@@ -87,6 +94,7 @@ impl When {
             When::NoneOf(field, values) => json!({"not": {"field": field, "in": values}}),
             When::NonZero(field) => json!({"not": {"field": field, "eq": 0}}),
             When::On(field) => json!({"field": field, "eq": true}),
+            When::NotOff(field) => json!({"not": {"field": field, "eq": false}}),
             When::All(all) => json!({"all": all.iter().map(When::json).collect::<Vec<_>>()}),
             When::Any(any) => json!({"any": any.iter().map(When::json).collect::<Vec<_>>()}),
         }
@@ -101,6 +109,7 @@ impl When {
             When::NoneOf(field, among) => !read(field).is_some_and(|v| v.as_str().is_some_and(|s| among.contains(&s))),
             When::NonZero(field) => read(field).is_some_and(|v| v.as_f64().is_some_and(|x| x != 0.0)),
             When::On(field) => read(field).is_some_and(|v| v.as_bool() == Some(true)),
+            When::NotOff(field) => !read(field).is_some_and(|v| v.as_bool() == Some(false)),
             When::All(all) => all.iter().all(|w| w.holds(entry, values, depth)),
             When::Any(any) => any.iter().any(|w| w.holds(entry, values, depth)),
         }
@@ -111,7 +120,7 @@ impl When {
     fn holds_left_out(&self) -> bool {
         match self {
             When::Is(..) | When::OneOf(..) | When::On(_) => false,
-            When::NoneOf(..) | When::NonZero(_) => true,
+            When::NoneOf(..) | When::NonZero(_) | When::NotOff(_) => true,
             When::All(all) => all.iter().all(When::holds_left_out),
             When::Any(any) => any.iter().any(When::holds_left_out),
         }
@@ -336,8 +345,8 @@ pub fn picks(key: &'static str, title: &'static str, accept: &'static [&'static 
 /// The fields of `entry` whose values a script loses when it leaves out the fields that control
 /// them: each shows at its controllers' defaults, as [`Params`] reads them, so its value matters,
 /// but SolidCraft reads a controller left out as missing and hides the field (see [`When`]).
-/// Write such a field's condition as [`When::NoneOf`] the other values. A plugin's tests check that
-/// none of its entries has one.
+/// Write such a field's condition as [`When::NoneOf`] the other values, or [`When::NotOff`] its
+/// flag. A plugin's tests check that none of its entries has one.
 pub fn dropped_when_left_out(entry: &Entry) -> Vec<&'static str> {
     let defaults = json!({});
     entry.fields.iter().filter(|f| f.when.as_ref().is_some_and(|w| !w.holds_left_out()) && f.shows(entry, &defaults, 0)).map(|f| f.key).collect()
@@ -594,6 +603,22 @@ mod tests {
         assert!(Params::check(&e, &json!({"bore_shape": "star"})).is_ok());
         let shown = json!({"bore": 5, "bore_shape": "hex"});
         assert_eq!(Params::check(&e, &shown).unwrap().choice("bore_shape"), "hex");
+    }
+
+    #[test]
+    fn a_field_on_a_flag_that_defaults_to_on_is_written_as_not_off() {
+        // A mate built by default: its bore shows unless the mate is turned off. SolidCraft drops
+        // `{"field": "mate", "eq": true}`'s field when a script leaves `mate` out.
+        let fields = |bore: When| vec![flag("mate", "Build the mate too", true), num("mate_bore", "Mate's bore (mm)", 0.0, 0.0, FAR).when(bore)];
+        assert_eq!(dropped_when_left_out(&Entry { fields: fields(When::On("mate")), ..sample() }), ["mate_bore"]);
+        let right = Entry { fields: fields(When::NotOff("mate")), ..sample() };
+        assert!(dropped_when_left_out(&right).is_empty());
+        assert!(dropped_when_left_out(&sample()).is_empty(), "a bore's shape hangs off a size that defaults to 0");
+        assert_eq!(right.fields[1].schema()["x-solidcraft-visible-when"], json!({"not": {"field": "mate", "eq": false}}));
+        // The plugin reads it as SolidCraft keeps it: with the mate left out or on, not off.
+        let read = |values: Value| Params::check(&right, &values).unwrap().given("mate_bore");
+        assert!(read(json!({"mate_bore": 5})) && read(json!({"mate": true, "mate_bore": 5})));
+        assert!(!read(json!({"mate": false, "mate_bore": 5})));
     }
 
     #[test]

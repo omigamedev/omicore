@@ -1,6 +1,6 @@
 [package]
 name = "omigears"
-version = "0.50.3"
+version = "0.51.0"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true

@@ -3,6 +3,14 @@
   "description": "Defaults: six slots, 40 mm between the axes",
   "params": {},
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Geneva driver 6 slots c40",
+          "Geneva wheel 6 slots c40"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

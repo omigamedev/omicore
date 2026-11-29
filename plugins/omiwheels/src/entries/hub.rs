@@ -300,7 +300,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     if let (Some(s), Some((.., true))) = (&pin_stem, plan.pin) {
         stems.push(s.clone());
     }
-    let mut run = Run::start(host, &stems, p.choice("plane"))?;
+    let mut run = Run::start(host, &stems, p.choice("plane"))?.previewing(ctx.preview);
     run.progress(0.1, "hub");
     let (hub, name) = run.part(&stem)?;
     // What the hex's first layers have round their hole, and the hole the hex goes on with: the
@@ -449,9 +449,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         hardware.push(format!("2 × bearing {} ({} × {} × {}, shielded)", b.name, b.bore, b.outer, w));
         out["bearings"] = json!({"bearing": b.name, "seat_mm": round(seat), "note": "press them in, one at each face"});
     }
-    if !ctx.preview {
-        run.print_face([round((af / 2.0 - ce + plan.bore.reach().max(plan.bearing.map_or(0.0, |b| b.1 / 2.0))) / 2.0), 0.0, 0.0])?;
-    }
+    run.print_face([round((af / 2.0 - ce + plan.bore.reach().max(plan.bearing.map_or(0.0, |b| b.1 / 2.0))) / 2.0), 0.0, 0.0])?;
     let mut bodies = vec![run.body()];
     // The printed pin, lying in its slot.
     if let (Some((d, l, slot, depth, true)), Some(pin_stem)) = (plan.pin, &pin_stem) {
@@ -459,9 +457,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         let (pin, pin_name) = run.part(pin_stem)?;
         let s = run.sketch(&Sketch::of(format!("{pin_name} section"), Plane::Facing(0.0, -l / 2.0), &pin_section(d)))?;
         run.feature("solid.extrude", json!({"sketch": s, "distance": round(l), "operation": "new", "name": pin_name, "body_name": pin_name}))?;
-        if !ctx.preview {
-            run.print_face([0.0, 0.0, 0.0])?;
-        }
+        run.print_face([0.0, 0.0, 0.0])?;
         bodies.push(run.body());
         // Across Y, resting on the slot's floor.
         let _ = slot;
