@@ -65,6 +65,8 @@ pub enum When {
     NonZero(&'static str),
     On(&'static str),
     All(Vec<When>),
+    /// At least one of them.
+    Any(Vec<When>),
 }
 
 impl When {
@@ -75,6 +77,7 @@ impl When {
             When::NonZero(field) => json!({"not": {"field": field, "eq": 0}}),
             When::On(field) => json!({"field": field, "eq": true}),
             When::All(all) => json!({"all": all.iter().map(When::json).collect::<Vec<_>>()}),
+            When::Any(any) => json!({"any": any.iter().map(When::json).collect::<Vec<_>>()}),
         }
     }
 
@@ -87,6 +90,7 @@ impl When {
             When::NonZero(field) => read(field).is_some_and(|v| v.as_f64().is_some_and(|x| x != 0.0)),
             When::On(field) => read(field).is_some_and(|v| v.as_bool() == Some(true)),
             When::All(all) => all.iter().all(|w| w.holds(entry, values, depth)),
+            When::Any(any) => any.iter().any(|w| w.holds(entry, values, depth)),
         }
     }
 
@@ -512,6 +516,26 @@ mod tests {
         }
         let Err(Failure::Input(_, why)) = Params::check(&e, &json!({"thickness": 0})) else { panic!() };
         assert_eq!(why, "must be more than 0 and at most 10000");
+    }
+
+    #[test]
+    fn a_field_can_show_when_any_of_several_conditions_holds() {
+        let shown = When::Any(vec![When::Is("type", "nut"), When::All(vec![When::Is("type", "pilot"), When::Is("screw", "metric")])]);
+        assert_eq!(shown.json(), json!({"any": [{"field": "type", "eq": "nut"}, {"all": [{"field": "type", "eq": "pilot"}, {"field": "screw", "eq": "metric"}]}]}));
+        let types = [opt("nut", "Nut"), opt("pilot", "Pilot"), opt("slot", "Slot")];
+        let screws = [opt("pt30", "PT 3.0"), opt("metric", "Machine screw")];
+        let e = Entry {
+            fields: vec![choice("type", "Type", "nut", &types), choice("screw", "Screw", "pt30", &screws), num("size", "Size", 3.0, 2.0, 6.0).when(shown)],
+            ..sample()
+        };
+        for (values, given) in [
+            (json!({"type": "nut", "size": 4}), true),
+            (json!({"type": "pilot", "screw": "metric", "size": 4}), true),
+            (json!({"type": "pilot", "size": 4}), false),
+            (json!({"type": "slot", "size": 4}), false),
+        ] {
+            assert_eq!(Params::check(&e, &values).unwrap().given("size"), given, "{values}");
+        }
     }
 
     #[test]

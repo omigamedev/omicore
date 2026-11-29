@@ -726,7 +726,11 @@ impl<P: Plugin> Host for Fake<P> {
             "timeline.add" => {
                 let name = args["feature"]["name"].as_str().unwrap_or_default().to_owned();
                 assert!(!self.timeline.iter().any(|f| f.name.eq_ignore_ascii_case(&name)), "another feature is called `{name}`");
-                let component = args["feature"]["component"].as_u64().expect("a sketch names its component");
+                // A sketch of the design itself names no component; one in a component names it.
+                let component = args["feature"]["component"].as_u64().unwrap_or_else(|| {
+                    assert_eq!(self.active, 0, "the sketch `{name}` names no component while component {} is active", self.active);
+                    0
+                });
                 assert!(component == 0 || self.comps.iter().any(|c| c.id == component), "the sketch `{name}` belongs to an unknown component");
                 let id = self.id();
                 self.insert(Feat { id, name: name.clone(), component, kind: "sketch".into(), body: None, args: args["feature"].clone(), error: None });

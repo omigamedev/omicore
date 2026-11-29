@@ -290,7 +290,7 @@ pub fn from_parameters(reply: &Value) -> Result<Settings, Failure> {
 
 /// The design's settings: one `parameters.list`. Plugins that read them list that command in
 /// their manifest.
-pub fn read(h: &mut impl Host) -> Result<Settings, Failure> {
+pub fn read<H: Host + ?Sized>(h: &mut H) -> Result<Settings, Failure> {
     from_parameters(&h.run("parameters.list", json!({"filter": "user"}))?)
 }
 
@@ -299,7 +299,7 @@ pub fn read(h: &mut impl Host) -> Result<Settings, Failure> {
 /// parameters are there before it; the ones it has change together in one `parameters.change`,
 /// unless `only_missing`, which leaves them as they are. Plugins that write the settings list both
 /// commands in their manifest.
-pub fn write(h: &mut impl Host, s: &Settings, current: &Settings, only_missing: bool) -> Result<(), Failure> {
+pub fn write<H: Host + ?Sized>(h: &mut H, s: &Settings, current: &Settings, only_missing: bool) -> Result<(), Failure> {
     let mut changes = serde_json::Map::new();
     for (name, expression, unit, comment) in parameters(s) {
         if current.found.iter().any(|f| f == name) {
