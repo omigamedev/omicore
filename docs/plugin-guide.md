@@ -18,6 +18,7 @@ plugins/<id>/
   plugin-tests/       host-test cases (tools/plugin_tests.py writes them)
   shots.json          the pictures for the Workshop and the README (tools/shots.py)
   tools/              the scripts that draw icons and pictures and write the cases
+  publish/            drafts of the plugin repository's listing, README and release notes
 ```
 
 Add the crate to the workspace's `members`. `./build.sh --plugin <id>` builds it, and
@@ -122,9 +123,12 @@ runs as a job, and its fields, built with `num`, `above`, `int`, `choice`, `flag
   cut through the bed) and take `kit::print_point` on it; refuse an input that leaves none. Test
   the point at extreme inputs (thin walls, large bores, a large elephant's foot) against what the
   fake recorded (`Fake::sketch`, `outline::clearance`).
-- `run.finish` hides each part's sketches with its Sketches folder: a sketch a sweep, a loft, a
-  revolve or a coil is made from shows until it is hidden, and SolidCraft 0.51 keeps the folders
-  a plugin run hides, not its sketches hidden one by one. List `browser.visibility`.
+- `run.finish` hides each part's sketches with its Sketches folder: a sketch a sweep, a loft or a
+  coil is made from shows until it is hidden (one an extrude or a revolve uses hides itself), and
+  SolidCraft 0.51 keeps the folders a plugin run hides, not its sketches hidden one by one. List
+  `browser.visibility`. A command that cuts into the user's own component hides no folder there,
+  where the user's own sketches are too: it draws only sketches its extrudes and revolves use,
+  which hide themselves (OmiPrint's fastener).
 
 **Its reply** is JSON: the components made, the numbers that matter for the mechanism (ratio,
 travel, angles, clearances), the hardware to buy for bought-part options, and print notes
@@ -154,6 +158,35 @@ screws and inserts, steel pins and shafts, bearings, springs, pivot balls.
   one), so a print face SolidCraft refuses fails the case. `./build.sh --plugin <id> --test`
   fails on a case that fails and on an entry no case covers.
 - The manifest stays under 64 KiB and 32 entries (a unit test checks both).
+- **CI** (`.github/workflows/ci.yml`) runs on every push and pull request: `cargo test
+  --workspace`, `./build.sh --plugin <id>` for every plugin under `plugins/`, and
+  `tools/check_publish.py` (Publishing, below). GitHub's runners have no SolidCraft, so CI checks
+  no package in SolidCraft (build.sh says it skipped that), and the host tests stay on a machine
+  with SolidCraft, as does `host-check`, which builds against a SolidCraft checkout.
+- **`tools/test_all.sh [<id> ...]`** runs them there: `cargo test`, then `./build.sh --plugin
+  <id> --test` for each plugin (every one by default), with `SOLIDCRAFT_CLI` or the
+  `solidcraft-cli` on the `PATH`, and prints one table of each crate's unit tests and each
+  plugin's host cases, with what failed after it; each step's log stays in
+  `target/omi/test-all/`, and it exits 1 when anything failed. Run it before merging into main,
+  and every night on the machine with SolidCraft, in a clone of its own kept on main: against the
+  SolidCraft installed, and against SolidCraft's main, a `(nightly)` pre-release of
+  [tangency-labs/solidcraft](https://github.com/tangency-labs/solidcraft/releases) (unzip its
+  `windows-x64-portable.zip` and set `SOLIDCRAFT_CLI` to the `solidcraft-cli.exe` in it). From
+  cron:
+
+  ```
+  0 3 * * * cd ~/omi-nightly && mkdir -p target/omi && { git pull --ff-only && tools/test_all.sh; } > target/omi/nightly.log 2>&1
+  ```
+
+  or, on Windows, a task in Task Scheduler, made in PowerShell:
+
+  ```powershell
+  $run = New-ScheduledTaskAction -Execute "C:\Program Files\Git\bin\bash.exe" `
+      -Argument '-lc "cd /d/omi-nightly && mkdir -p target/omi && { git pull --ff-only && tools/test_all.sh; } > target/omi/nightly.log 2>&1"'
+  Register-ScheduledTask -TaskName "Omi nightly tests" -Action $run -Trigger (New-ScheduledTaskTrigger -Daily -At 3am)
+  ```
+
+  `target/omi/nightly.log` ends with the table.
 
 ## Pictures
 
@@ -168,10 +201,57 @@ screws and inserts, steel pins and shafts, bearings, springs, pivot balls.
 
 ## Publishing, in the plugin's own repository
 
+The drafts of a plugin's files are in its `publish/` here, and `tools/shots.py` makes its
+`images/`; at a release they go to the plugin's repository, which has:
+
 - `core/` pinned to the omicore commit the release is built from.
 - `solidcraft-workshop.json`: summary at most 160 characters, `description` at most 200, at most
-  10 tags, the package as the release's zip, the pictures by path at the release's tag.
+  10 tags and 20 images with the cover first, the package as the release's zip, the pictures by
+  path at the release's tag.
 - `workshop-description.md`: the listing's description, pasted into the listing's Edit ›
   Description on the Workshop.
 - `README.md` for GitHub, `release-notes/<version>.md`, and `images/`.
+- `.github/workflows/ci.yml` and `release.yml`, copied from omicore's `templates/plugin-repo/`.
 - Versions follow SolidCraft: 0.51.z for SolidCraft 0.51.
+
+`python tools/check_publish.py [<id> ...]` checks the drafts of every plugin that has a
+`publish/`, and CI runs it on every push:
+
+- the Workshop's limits, and the cover first: the first image is the first still of
+  `shots.json`, 4:3;
+- the pictures: the listing's are stills `tools/shots.py` makes, the description's are among the
+  listing's (the Workshop finds them by file name there), the README's are shots';
+- every "More about this field" link (`x-solidcraft-help`) names a section of the README, as
+  GitHub makes its anchors;
+- the release notes for the crate's version are there;
+- the listing's id, name, version, `min_app_version` and package are the crate's.
+
+It prints each plugin's checks and exits 1 on any problem. In a plugin's repository,
+`python3 core/tools/check_publish.py --listing .` checks its own files against the crate in
+`core/`, and the pictures in `images/` themselves (there, at most 10 MiB, of their type).
+
+The workflows in `templates/plugin-repo/.github/workflows/` build a plugin's repository on
+GitHub:
+
+- `ci.yml`, on every push to a branch and every pull request: `core/build.sh --plugin <id>`
+  (omicore's and the plugin's unit tests too) and `check_publish.py --listing .`.
+- `release.yml`, on a tag `v<version>`: it stops unless the tag is `v` and
+  `solidcraft-workshop.json`'s version, builds `<id>-<version>.zip` through `core/build.sh`,
+  checks the listing, and attaches the zip to the tag's release, or makes the release (titled
+  "<name> <version>", with `release-notes/<version>.md` as its notes) when there is none yet. A
+  zip already attached is never replaced.
+
+Both need `core/` at an omicore with the workspace; one without `tools/check_publish.py` gets a
+warning and no listing check. Neither runs the host tests (no SolidCraft on GitHub's runners), so
+a release is tested before it is tagged:
+
+1. In omicore, set the plugin's version (its `Cargo.toml`) and its drafts in `publish/`, and
+   merge. Make its pictures with `tools/shots.py` (`target/omi/<id>/images/`).
+2. In the plugin's repository, on a branch, move `core/` to that commit (`git -C core fetch &&
+   git -C core checkout <commit>`), copy in the drafts (`cp -r core/plugins/<id>/publish/. .`)
+   and put the pictures in `images/`.
+3. Run `./build.sh --test` and `python3 core/tools/check_publish.py --listing .`, merge into
+   main, tag `v<version>` and push both (`git push origin main v<version>`): main's listing
+   names the tag, which holds its pictures. The release workflow attaches the zip.
+4. Once the release has it, refresh the listing on the Workshop from GitHub: it reads
+   `solidcraft-workshop.json` from main, the pictures at the tag and the package from the release.

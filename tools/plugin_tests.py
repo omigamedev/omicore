@@ -154,6 +154,20 @@ def design_text(path):
     return re.sub(r'"format": ?"solidcraft(-container)?/\d+"', '"format": ""', done.stdout)
 
 
+def contains(actual, expected, tolerance=TOLERANCE):
+    """Whether `actual` holds `expected`, as plugin test reads a case's expectations: every key of
+    an expected object, with a value it holds; an array of the same length, item by item; a number
+    within `tolerance` (relative, or absolute below 1); anything else equal."""
+    number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)  # noqa: E731
+    if isinstance(expected, dict):
+        return isinstance(actual, dict) and all(k in actual and contains(actual[k], v, tolerance) for k, v in expected.items())
+    if isinstance(expected, list):
+        return isinstance(actual, list) and len(actual) == len(expected) and all(contains(a, e, tolerance) for a, e in zip(actual, expected))
+    if number(expected) and number(actual):
+        return abs(actual - expected) <= tolerance * max(abs(expected), 1.0)
+    return actual == expected
+
+
 def model(measured, boxes=True):
     """What a case expects of the design its entry made, in the shape inspect.measure gives it: the
     number of bodies and their total volume, and with `boxes` each body's name, volume and box."""
@@ -161,22 +175,6 @@ def model(measured, boxes=True):
     if boxes:
         expect["bodies"] = measured["bodies"]
     return expect
-
-
-def holds(actual, expected, tolerance):
-    """Whether `actual` holds `expected` as plugin test compares them: every key of an expected
-    object, an array of the same length item by item, and numbers within `tolerance`."""
-    if isinstance(expected, dict):
-        return isinstance(actual, dict) and all(k in actual and holds(actual[k], v, tolerance) for k, v in expected.items())
-    if isinstance(expected, list):
-        return isinstance(actual, list) and len(actual) == len(expected) and all(holds(a, e, tolerance) for a, e in zip(actual, expected))
-
-    def number(x):
-        return isinstance(x, (int, float)) and not isinstance(x, bool)
-
-    if number(expected) and number(actual):
-        return abs(actual - expected) <= tolerance * max(abs(expected), 1.0)
-    return actual == expected
 
 
 def alike(written):
@@ -190,7 +188,7 @@ def alike(written):
         tolerance = expect.get("tolerance", TOLERANCE)
         reply = {"result": made["reply"]}
         shape = {"body_count": made["body_count"], "total": {"volume_mm3": made["volume_mm3"]}, "bodies": made["bodies"]}
-        if holds(reply, expect.get("reply", {}), tolerance) and holds(shape, expect["model"], tolerance):
+        if contains(reply, expect.get("reply", {}), tolerance) and contains(shape, expect["model"], tolerance):
             volume = expect["model"]["total"]["volume_mm3"]
             found.append((a, b, abs(volume - made["volume_mm3"]) / max(abs(volume), 1.0)))
     return found
@@ -342,13 +340,15 @@ class PluginTests:
             # A run that prints nothing (only bought parts, shown) names no faces.
             if "print_faces" in measured["reply"]:
                 reply.setdefault("print_faces", laid)
+        tolerance = TOLERANCE if c.tolerance is None else c.tolerance
+        # As plugin test will read them: an object it names may hold more.
         for key, value in reply.items():
-            if measured["reply"].get(key) != value:
-                raise Failed(f"the reply's {key} is {measured['reply'].get(key)!r}, not {value!r}")
+            if not contains(measured["reply"].get(key), value, tolerance):
+                raise Failed(f"the reply's {key} is {measured['reply'].get(key)!r}, which does not hold {value!r}")
         if reply:
             expect["reply"] = {"result": reply}
         expect["model"] = model(measured, c.boxes)
-        expect["tolerance"] = TOLERANCE if c.tolerance is None else c.tolerance
+        expect["tolerance"] = tolerance
         case["expect"] = expect
         count = measured["body_count"]
         print(c.name, f"{count} bod{'y' if count == 1 else 'ies'}, {measured['volume_mm3']} mm3{', each body' if c.boxes else ''},"
