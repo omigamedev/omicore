@@ -1,0 +1,39 @@
+{
+  "entry": "bracket",
+  "description": "Defaults: an angle bracket of two legs of 3 grid holes, a fillet inside and 45-degree gussets",
+  "params": {},
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Angle bracket 3-3 x 10"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 4384.418
+      },
+      "bodies": [
+        {
+          "name": "Angle bracket 3-3 x 10",
+          "volume_mm3": 4384.418,
+          "bbox": {
+            "min": [
+              -8.0,
+              -30.0,
+              0.0
+            ],
+            "max": [
+              8.0,
+              3.0,
+              33.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}
