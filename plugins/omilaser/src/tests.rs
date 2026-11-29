@@ -350,6 +350,14 @@ fn a_gasket_follows_its_face_past_its_edge() {
     let moved = h.args("occurrence.move");
     let m = moved[0]["to_matrix"].as_array().unwrap();
     assert_eq!((m[2].as_f64(), m[6].as_f64(), m[10].as_f64(), m[11].as_f64()), (Some(0.0), Some(0.0), Some(1.0), Some(10.0)));
+    // A pick without an index, near the top face's corner: nearer a side face's middle than the
+    // top's, but only the top's plane holds it.
+    let mut h = with_mount();
+    let corner = json!([{"type": "face", "body": "Mount", "point": [3.0, 3.0, 10.0]}]);
+    run(&mut h, "plate", json!({"kind": "gasket", "face": corner, "offset": 2})).unwrap();
+    let pts: Vec<[f64; 2]> = h.sketch("Mount gasket laser cut").unwrap().iter().flat_map(|p| p.sample(0.05)).collect();
+    let wide = pts.iter().map(|p| p[0]).fold(f64::MIN, f64::max) - pts.iter().map(|p| p[0]).fold(f64::MAX, f64::min);
+    assert!((wide - 44.1).abs() < 1e-6, "{wide}");
     // A side face is flat too; no face picked is refused.
     let side = json!([{"type": "face", "body": "Mount", "index": 2, "point": [0.0, 15.0, 5.0]}]);
     assert!(run(&mut with_mount(), "plate", json!({"kind": "gasket", "face": side})).is_ok());
@@ -362,11 +370,18 @@ fn a_trim_template_is_a_bodys_silhouette_on_card_beside_it() {
     h.add_block("Body", 0, [-50.0, -25.0, 0.0], [50.0, 25.0, 40.0]);
     let out = run(&mut h, "plate", json!({"kind": "template", "source": [{"type": "body", "name": "Body"}]})).unwrap();
     assert_eq!(out["plate"], json!("Body trim template"));
-    // Seen from the side: 50 deep, 40 tall, a kerf grown; the projection's sketch deleted again.
+    // Seen from the side (the Omi vehicles face +X): 100 long, 40 tall, a kerf grown; the
+    // projection's sketch deleted again.
     let cut = h.sketch("Body trim template laser cut").unwrap();
     let pts: Vec<[f64; 2]> = cut.iter().flat_map(|p| p.sample(0.05)).collect();
     let span = |k: usize| pts.iter().map(|p| p[k]).fold(f64::MIN, f64::max) - pts.iter().map(|p| p[k]).fold(f64::MAX, f64::min);
-    assert!((span(0) - 50.1).abs() < 1e-6 && (span(1) - 40.1).abs() < 1e-6, "{} × {}", span(0), span(1));
+    assert!((span(0) - 100.1).abs() < 1e-6 && (span(1) - 40.1).abs() < 1e-6, "{} × {}", span(0), span(1));
+    assert_eq!(h.args("sketch.create")[0]["plane"], json!("XZ"));
+    // Beside it, on its right (-Y), a sheet clear of it: the part's frame is the sketch's, moved along
+    // its normal (+Y) to 10 mm past the body's side.
+    let moved = h.args("occurrence.move");
+    let m = moved[0]["to_matrix"].as_array().unwrap();
+    assert_eq!(m[7].as_f64(), Some(-25.0 - 10.0 - 3.0));
     assert_eq!(h.args("timeline.delete").len(), 1);
     assert!(out["note"].as_str().unwrap().contains("never go on a laser"));
     // A window to trace inside, seen from above.
@@ -402,6 +417,29 @@ fn a_finger_box_is_its_panels_laid_flat_and_put_together() {
         let (h, _) = built("box", json!({"layout": layout}));
         assert!(h.args("occurrence.copy").is_empty(), "{layout}");
     }
+}
+
+/// SolidCraft 0.51.2 refuses a thin cut from a sketch with no closed profile once a body of the
+/// design is sheet metal: a role sketch of open strokes alone is cut from a copy holding a square
+/// the cut leaves out, and the role sketch stays as the exporter reads it.
+#[test]
+fn open_strokes_are_cut_from_a_copy_that_holds_a_closed_square() {
+    let (h, _) = built("box", json!({"lid": "hinge"}));
+    let names = sketch_names(&h);
+    // "LEFT" has no closed letter; "FRONT" has an O, and is cut from its role sketch.
+    assert!(names.contains(&"Box 80 x 50 x 30 left scoring sketch".to_string()), "{names:?}");
+    assert!(!names.contains(&"Box 80 x 50 x 30 front scoring sketch".to_string()), "{names:?}");
+    assert_eq!(parse_role_name("Box 80 x 50 x 30 left scoring sketch"), None);
+    // The hinge's slits, single lines.
+    assert!(names.contains(&"Box 80 x 50 x 30 back cut lines sketch".to_string()), "{names:?}");
+    let scoring = h.args("solid.extrude").into_iter().find(|a| a["name"] == json!("Box 80 x 50 x 30 left scoring")).unwrap();
+    let copy = h.sketch("Box 80 x 50 x 30 left scoring sketch").unwrap();
+    let role = h.sketch("Box 80 x 50 x 30 left laser score").unwrap();
+    assert!(copy.len() > role.len(), "the strokes and a square");
+    assert_eq!(&copy[..role.len()], &role[..]);
+    assert_eq!(scoring["curves"].as_array().unwrap().len(), h.sketches().iter().find(|s| s["name"] == json!("Box 80 x 50 x 30 left laser score")).unwrap()["sketch"]["curves"].as_array().unwrap().len());
+    let front = h.args("solid.extrude").into_iter().find(|a| a["name"] == json!("Box 80 x 50 x 30 front scoring")).unwrap();
+    assert!(front.get("curves").is_none());
 }
 
 #[test]
