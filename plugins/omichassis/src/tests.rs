@@ -63,7 +63,7 @@ fn the_manifest_is_written_from_the_entries() {
     let text = plugin_json();
     let m: Value = serde_json::from_str(&text).unwrap();
     let names: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["balljoint", "arm", "knuckle", "steering"]);
+    assert_eq!(names, ["balljoint", "arm", "knuckle", "shock", "steering"]);
     assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
     assert_eq!((&m["id"], &m["name"], &m["version"]), (&json!("omichassis"), &json!("OmiChassis"), &json!("0.51.0")));
     assert_eq!(m["min_host_version"], json!("0.51.0"));
@@ -72,7 +72,7 @@ fn the_manifest_is_written_from_the_entries() {
     let mut sorted = COMMANDS.to_vec();
     sorted.sort_unstable();
     assert_eq!(sorted, COMMANDS, "the commands are listed sorted");
-    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Corners", "icon": "icons/corners.svg", "entries": ["balljoint", "arm", "knuckle", "steering"]}]));
+    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Corners", "icon": "icons/corners.svg", "entries": ["balljoint", "arm", "knuckle", "shock", "steering"]}]));
     // Every field, its shared definition inlined as SolidCraft inlines it, is the field as its
     // entry declares it.
     for (entry, written) in entries::all().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
@@ -128,6 +128,12 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
         ("knuckle", "pivot"),
         ("knuckle", "axle"),
         ("knuckle", "steer"),
+        ("shock", "damper"),
+        ("shock", "shaft"),
+        ("shock", "upper_end"),
+        ("shock", "lower_end"),
+        ("shock", "spring"),
+        ("shock", "spring_print"),
         ("steering", "mechanism"),
     ] {
         let e = entries::find(entry).unwrap();
@@ -153,7 +159,7 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
     }
     // Every entry's and the group's icon is in the package.
     let icons = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("icons");
-    for icon in entries::all().iter().map(|e| e.icon).chain(["icons/corners.svg"]) {
+    for icon in entries::all().iter().map(|e| e.icon).chain(["icons/corners.svg", "icons/frame.svg"]) {
         let svg = std::fs::read_to_string(icons.join(icon.strip_prefix("icons/").unwrap())).unwrap_or_else(|e| panic!("{icon}: {e} (tools/make_icons.py draws it)"));
         assert!(svg.contains(r#"viewBox="0 0 64 64""#) && !svg.contains("<text") && svg.len() <= 64 * 1024, "{icon}");
     }
@@ -189,7 +195,7 @@ fn every_help_link_opens_a_section_of_the_readme() {
         }
     }
     // Every section the forms know of is linked from some field.
-    assert_eq!(linked.len(), 14, "{linked:?}");
+    assert_eq!(linked.len(), 18, "{linked:?}");
 }
 
 // ---- ball joints ---------------------------------------------------------------------------------
@@ -419,6 +425,112 @@ fn knuckles_refuse_what_cannot_steer_or_be_printed() {
     assert_eq!(refused("knuckle", json!({"offset": -30})), "offset");
 }
 
+// ---- shocks --------------------------------------------------------------------------------------
+
+#[test]
+fn a_shock_slides_on_its_body_and_its_spring_closes_up_with_it() {
+    let (h, out) = built("shock", json!({}));
+    let components: Vec<&str> = out["components"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
+    for part in ["Shock body 95", "Shock cap 95", "Shock collar 95", "Shock piston 95", "Shock end 95"] {
+        assert!(components.contains(&part), "{part}: {components:?}");
+    }
+    assert!(components.iter().any(|c| c.starts_with("Shock shaft 4 x")), "{components:?}");
+    // The spring to print, and the one fitted, a reference of its coils: one part placed six times.
+    let spring = components.iter().find(|c| c.starts_with("Spring ") && !c.ends_with("(reference)")).unwrap();
+    let coils = h.comps.iter().find(|c| c.name == format!("{spring} (reference)")).unwrap();
+    assert_eq!(coils.placed.len(), 6);
+    // Every printed part lies on a print face; the coils do not.
+    assert_eq!(out["print_faces"].as_array().unwrap().len(), 7, "{}", out["print_faces"]);
+    assert!(!out["print_faces"].as_array().unwrap().iter().any(|f| f.as_str().unwrap().ends_with("(reference)")));
+    // The body turns about the upper eye's axis, along X at the top; the lower end slides the
+    // stroke on it; each coil slides too, linked to the end by its share.
+    let axis = joints(&h).into_iter().find(|j| j["type"] == json!("revolute")).unwrap();
+    assert_eq!(axis["at"]["point"], json!([0.0, 0.0, 95.0]));
+    assert_eq!(axis["at"]["z"], json!([1.0, 0.0, 0.0]));
+    let slide = joints(&h).into_iter().find(|j| j["name"] == json!("Shock end 95 slide")).unwrap();
+    assert_eq!(slide["limits"], json!([[0.0, 29.5]]));
+    assert_eq!(kinds(&h, "slider"), 7);
+    let links = h.args("joint.motion_link");
+    assert_eq!(links.len(), 6);
+    let ratios: Vec<f64> = links.iter().map(|l| num(&l["ratio"])).collect();
+    assert!((ratios[0] - 1.0).abs() < 1e-9 && (ratios[5] - 1.0 / 6.0).abs() < 1e-9, "{ratios:?}");
+    assert!(links.iter().all(|l| l["a"] == json!("Shock end 95 slide")));
+    // The reply: the travel, the lengths, the rate and the wheel.
+    assert_eq!(out["travel_mm"], json!(29.5));
+    assert_eq!(out["length_mm"], json!({"extended": 95.0, "compressed": 65.5}));
+    let fitted = &out["spring"]["installed_mm"];
+    assert!((num(&fitted[0]) - num(&fitted[1]) - 29.5).abs() < 1e-6);
+    assert!(num(&out["spring"]["rate_n_per_mm"]) > 0.05 && out["spring"]["material"] == json!("PETG"));
+    assert!(num(&out["wheel"]["ride_frequency_hz"]) > 0.0);
+    assert!(out["motion_note"].as_str().unwrap().starts_with("drive Shock end 95 slide from 0 to 29.5 mm"));
+    assert!(h.calls.len() < 256, "{} calls", h.calls.len());
+}
+
+#[test]
+fn an_oil_shock_seals_a_steel_rod_and_its_piston_has_holes() {
+    let (h, out) = built("shock", json!({"damper": "oil", "shaft": "steel"}));
+    // The steel rod is a reference; the body's floor has the seal's groove, the piston its holes.
+    assert!(out["components"].as_array().unwrap().iter().any(|c| c.as_str().unwrap().starts_with("Steel rod 3 x")));
+    let hardware: Vec<&str> = out["hardware"].as_array().unwrap().iter().map(|l| l.as_str().unwrap()).collect();
+    assert!(hardware.iter().any(|l| l.starts_with("1 × O-ring 3 × 1 on the shaft")), "{hardware:?}");
+    assert!(hardware.iter().any(|l| l.contains("bladder")), "{hardware:?}");
+    assert_eq!(out["piston"]["holes"]["count"], json!(3));
+    assert!(features(&h).iter().any(|f| f == "Shock piston 95 holes"));
+    // An air gap instead: a bleed screw.
+    let (_, out) = built("shock", json!({"damper": "oil", "shaft": "steel", "oil_cap": "emulsion"}));
+    assert!(out["hardware"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().contains("M2 × 4 screw to bleed")));
+}
+
+#[test]
+fn a_bought_spring_is_a_reference_and_its_rate_is_the_one_given() {
+    let (h, out) = built("shock", json!({"spring": "bought", "spring_rate": 0.6}));
+    assert_eq!(out["spring"]["rate_n_per_mm"], json!(0.6));
+    assert_eq!(out["spring"]["rate_from"], json!("given"));
+    // No spring to print: only its eight coils, fitted.
+    let components: Vec<&str> = out["components"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
+    assert!(!components.iter().any(|c| c.starts_with("Spring ") && !c.ends_with("(reference)")), "{components:?}");
+    assert_eq!(h.comps.iter().find(|c| c.name.starts_with("Spring ")).unwrap().placed.len(), 8);
+    assert!(out["hardware"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().starts_with("1 × compression spring")));
+}
+
+#[test]
+fn a_shock_s_ends_fit_an_arm_s_ball_stud_and_a_tower_s_screw() {
+    // A cup at both ends: the body turns on a ball at the top.
+    let (h, out) = built("shock", json!({"upper_end": "cup"}));
+    assert_eq!(out["ends"]["upper"]["kind"], json!("ball cup"));
+    assert_eq!(out["ends"]["lower"]["ball_mm"], json!(6.0));
+    assert!(num(&out["ends"]["lower"]["misalignment_deg"]) >= 10.0);
+    assert_eq!(kinds(&h, "ball"), 1);
+    // The arm's shock holes take the same M3 thread the ball stud is held by.
+    let (_, arm) = built("arm", json!({}));
+    assert!(arm["hardware"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().contains("M3 screw in the shock hole")));
+    // Eyes at both ends: an M3 screw through each, with the sliding fit.
+    let (_, out) = built("shock", json!({"lower_end": "eye"}));
+    assert_eq!(out["ends"]["lower"], json!({"kind": "eye", "hole_mm": 3.55, "screw": "M3", "width_mm": 6.75}));
+}
+
+#[test]
+fn a_shock_follows_the_printer_s_fits() {
+    let mut h = Fake::default();
+    h.set_param("print_hole_comp", "0.35 mm", "mm");
+    let out = build(&mut h, "shock", json!({})).unwrap();
+    // The bore as drawn is the bore and the hole compensation; the eye the screw, the sliding fit
+    // and the compensation.
+    assert_eq!(out["body"]["bore_drawn_mm"], json!(12.35));
+    assert_eq!(out["ends"]["upper"]["hole_mm"], json!(3.7));
+    assert!((num(&out["thread"]["clearance_mm"]) - 0.35).abs() < 1e-9);
+}
+
+#[test]
+fn shocks_refuse_what_cannot_be_built_before_they_build() {
+    assert_eq!(refused("shock", json!({"stroke": 15})), "stroke");
+    assert_eq!(refused("shock", json!({"stroke": 36})), "stroke");
+    assert_eq!(refused("shock", json!({"damper": "oil"})), "shaft");
+    assert_eq!(refused("shock", json!({"length": 40})), "length");
+    assert_eq!(refused("shock", json!({"coils": 15, "wire": 4})), "coils");
+    assert_eq!(refused("shock", json!({"spring": "bought", "spring_od": 16})), "spring_od");
+}
+
 // ---- steering ------------------------------------------------------------------------------------
 
 #[test]
@@ -558,6 +670,8 @@ fn every_print_face_lies_on_its_part_s_bed() {
         ("knuckle", json!({"pivot": "kingpin"})),
         ("steering", json!({"mechanism": "rack"})),
         ("steering", json!({})),
+        ("shock", json!({})),
+        ("shock", json!({"damper": "oil", "shaft": "steel", "upper_end": "cup", "lower_end": "eye"})),
     ] {
         let (h, _) = built(entry, params.clone());
         for (body, _, at) in &h.print_faces {

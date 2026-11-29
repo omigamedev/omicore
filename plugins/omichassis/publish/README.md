@@ -146,6 +146,73 @@ The axle takes OmiWheels' hex hubs (7, 12, 14, 17 or 24 mm, from the scale by de
 
 The **wheel's diameter** (85 at 1/10) places the knuckle's balls and the scrub radius.
 
+## Shock absorbers
+
+![Shocks laid out: a friction shock with its printed spring, an oil shock on a steel rod, and the parts of one](images/shocks.png)
+
+A coil-over shock: a printed **body** with a 90° thread on its top, a **cap** screwed onto it
+carrying the upper end, a **collar** on the same thread that the spring bears against, a **piston**
+on a printed or steel **shaft**, and the **lower end** with the perch the spring stands on. 95 mm
+eye to eye at 1/10 (1/10 buggies run 85 to 105, crawlers 90 to 120), never under 48 mm.
+
+The **stroke** is about 0.31 of the length, the share every real shock in the research has, and
+0.2 to 0.4 of it: the ends, the cap and the bore's floor and piston set the most a length can
+have, which the refusal names. The body is what the length leaves, holding the floor, the piston
+and the stroke with a millimetre at each end.
+
+The reply gives the **travel**, the **installed lengths** (the shock's and the spring's, extended
+and compressed), the spring's **rate** and its force at each end of the stroke, the gap the coils
+keep at full stroke, and with an **installation ratio** the **wheel rate** (k × ratio²) and the
+**ride frequency** of the corner's mass on it, f = √(k/m) / 2π.
+
+With **Joints**, the body turns about its upper mount, and the lower end, the shaft and the piston
+slide on it through the stroke. A printed part cannot bend, so the spring fitted on the shock is a
+reference made of its coils, each sliding its share of the travel on a motion link: drive the lower
+end's slide and the spring closes up. The spring to print stands beside the shock.
+
+![A shock compressing on a lower arm](images/shock-motion.gif)
+
+### Dampers, shafts and seals
+
+| Damper | How it works |
+|---|---|
+| **Friction** (default) | An O-ring in a groove round the piston drags on the bore; the cap is vented. Works on a printed shaft |
+| **Oil** | Silicone oil through holes in the piston (3 of 1.4 mm in a 12 mm bore: more or larger holes damp less), an O-ring sealing the steel rod in the body's floor, and over the oil a bought **bladder** under a vented cap or an **air gap** bled through an M2 screw |
+| **Air** | A sealed cap: the air over an O-ring piston springs and damps; the steel rod sealed by an O-ring |
+| **Spring only** | No damping: the piston only guides the shaft, its vents letting the air by |
+
+A **printed shaft** (4 mm at 1/10) prints lying on a flat; the D that flat makes keys it into the
+piston and the lower end, held snug. A **steel rod** (3 mm at 1/10, or piano wire) is pressed and
+glued in, and is what oil and air need: an O-ring seals only on a round, smooth rod. The O-ring
+grooves' roofs lean 45° so they print without support; the reply names each O-ring's size.
+
+### Shock ends
+
+| End | Fits |
+|---|---|
+| **Eye** | A ring across the shock, its hole along X for an M3 screw with the sliding fit: a tower's or a bracket's M3 holes. Printed upright, the hole is a teardrop |
+| **Ball cup** | A snap cup opening along the shock onto a ball stud, as the ball joint's: an arm's shock hole takes a printed stud or a bought pivot ball on M3 |
+
+The **upper end** is the cap's (an eye by default), the **lower end** the shaft's (a ball cup by
+default, for the arms' shock holes). A cup takes the ball joint's ball, seat fit and lip.
+
+### Springs and their rate
+
+A **printed spring** is a coil of diamond wire: both its undersides lean 45°, so it prints standing
+on its end, both ends cut flat. Its **rate** is worked out from its plastic, its wire and its
+coils: a coil spring deflects by twisting its wire, k = 4·G·J / (π·D³·n), with G the plastic's shear
+modulus (PETG 650 N/mm², PLA 1100, ASA 700, nylon 460, TPU 95A 9), J = 0.1406·a⁴ for the
+diamond's square of side a = wire / √2, D the mean diameter and n the active coils. The moduli are
+typical of parts printed solid: print the spring at 100 % infill, load it and correct the
+material if it differs. **Wire** (4 at 1/10) and **coils** (6) are the largest that keep half a
+millimetre between every coil at full stroke, unless you give them. **Print it** on its own, or
+**in place** round the body in the same print, the print-in-place gap between them.
+
+A **bought spring** is given by its wire, outside diameter, free length and **rate** (from its
+maker: 1 lb/in is 0.175 N/mm); its inside must clear the body's thread. The **preload** (10 % of
+the stroke) is how far the collar compresses the spring with the shock extended; the collar
+screws down the thread for more. A spring that would go solid before the stroke ends is refused.
+
 ## Steering linkages
 
 ![The bellcrank linkage, its servo and saver, steering both knuckles](images/steering-bellcrank.png)

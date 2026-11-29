@@ -400,6 +400,128 @@ def linkage_picture(rack, title):
     return plan(body, title)
 
 
+# ---- shocks --------------------------------------------------------------------------------------
+
+def down(c):
+    """Points of a 2-D drawing in pixels, y down, centred on `c`."""
+    return lambda pts: [(c[0] + x, c[1] + y) for x, y in pts]
+
+
+def shock_section(damper, title):
+    """A shock cut along its axis, standing: the body's walls and floor, the cap, the piston on its
+    shaft, and what damps it."""
+    to = down((256, 200))
+    body = []
+    bore, wall, top, bottom = 62, 16, -118, 104
+    oil = "#cfe6f7"
+    if damper == "oil":
+        body.append(poly(to([(-bore, top + 30), (bore, top + 30), (bore, bottom - 14), (-bore, bottom - 14)]), fill=oil, stroke=None))
+    # The walls, the floor round the shaft's hole, and the cap over the top.
+    for x in (-bore - wall, bore):
+        body.append(poly(to([(x, bottom), (x + wall, bottom), (x + wall, top + 18), (x, top + 18)]), fill=GREY[1]))
+    for x0, x1 in ((-bore - wall, -12), (12, bore + wall)):
+        body.append(poly(to([(x0, bottom), (x1, bottom), (x1, bottom - 16), (x0, bottom - 16)]), fill=GREY[1]))
+    vent = damper != "air"
+    cap = [(-bore - wall - 6, top + 18), (bore + wall + 6, top + 18), (bore + wall + 6, top), (-bore - wall - 6, top)]
+    body.append(poly(to(cap), fill=BLUE[0]))
+    if vent:
+        body.append(poly(to([(30, top - 2), (38, top - 2), (38, top + 20), (30, top + 20)]), fill=CARD, stroke=None))
+    # The shaft and the piston.
+    body.append(poly(to([(-10, -6), (10, -6), (10, bottom + 46), (-10, bottom + 46)]), fill=GREY[0]))
+    piston = [(-bore + 3, -24), (bore - 3, -24), (bore - 3, 0), (-bore + 3, 0)]
+    body.append(poly(to(piston), fill=BLUE[1]))
+    if damper == "oil":
+        for x in (-34, 34):
+            body.append(poly(to([(x - 5, -26), (x + 5, -26), (x + 5, 2), (x - 5, 2)]), fill=oil, stroke=None))
+        # The bladder sagging under the cap, and the shaft's O-ring.
+        body.append(poly(to([(-bore, top + 30), (-30, top + 46), (30, top + 46), (bore, top + 30)]), stroke=INK, width=LINE, closed=False, extra=' fill="none"'))
+        body.append(text(to([(0, 74)])[0], "oil", size=34))
+        body.append(text(to([(0, top + 76)])[0], "bladder", size=28))
+    if damper in ("friction", "air"):
+        for x in (-bore + 4, bore - 4):
+            body.append(circle(to([(x, -12)])[0], 9, fill=GREY[2]))
+        body.append(text(to([(bore + wall + 70, -2)])[0], "O-ring", size=30))
+    if damper in ("oil", "air"):
+        for x in (-14, 14):
+            body.append(circle(to([(x, bottom - 8)])[0], 6, fill=GREY[2]))
+        body.append(text(to([(bore + wall + 64, bottom - 2)])[0], "seal", size=30))
+    if damper == "air":
+        body.append(text(to([(0, top + 76)])[0], "air", size=34))
+    if damper == "none":
+        for x in (-36, 36):
+            body.append(poly(to([(x - 10, -26), (x + 10, -26), (x + 10, 2), (x - 10, 2)]), fill=CARD, stroke=None))
+        body.append(text(to([(0, 74)])[0], "no damping", size=30))
+    if vent:
+        body.append(text(to([(bore + wall + 62, top + 12)])[0], "vent", size=30))
+    return card(body, title)
+
+
+def end_scene(kind):
+    """A shock's end: the cap's eye across it, or a cup with a ball in it."""
+    s = pics.Scene()
+    cyl(s, "z", (0, 0, -1.6), 0.62, 0, 1.4, GREY)
+    if kind == "eye":
+        cyl(s, "z", (0, 0, -0.2), 0.42, 0, 0.3, BLUE)
+        cyl(s, "x", (-0.35, 0, 0.55), 0.48, 0, 0.7, BLUE, hole=0.22)
+        cyl(s, "x", (-0.9, 0, 0.55), 0.16, 0, 1.8, GREY)
+    else:
+        cup(s, (0, 0, -0.2), BLUE, r=0.6, h=0.62, ball=GREY, slots=4)
+    return s
+
+
+def coil(body, to, x, w, n, pitch, y0, section):
+    """A coil spring in half-section, its axis vertical at x: the wire's sections cut on the left,
+    the near half of each coil drawn across on the right."""
+    r = 70
+    for k in range(n + 1):
+        y = y0 - k * pitch
+        a, b = (x - r, y), (x + r, y - pitch / 2)
+        if k < n:
+            body.append(poly(to([a, b]), stroke=BLUE[2], width=w * 0.8, closed=False))
+        if section == "diamond":
+            body.append(poly(to([(x - r - w, y), (x - r, y - w), (x - r + w, y), (x - r, y + w)]), fill=BLUE[1]))
+            body.append(poly(to([(x + r - w, y - pitch / 2), (x + r, y - pitch / 2 - w), (x + r + w, y - pitch / 2), (x + r, y - pitch / 2 + w)]), fill=BLUE[1]))
+        else:
+            body.append(circle(to([(x - r, y)])[0], w * 0.8, fill=GREY[1]))
+            body.append(circle(to([(x + r, y - pitch / 2)])[0], w * 0.8, fill=GREY[1]))
+
+
+def spring_picture(kind, title):
+    to = down((256, 196))
+    body = [poly(to([(-150, 150), (150, 150)]), stroke=GREY[2], width=THIN, closed=False)]
+    coil(body, to, 0, 16 if kind == "printed" else 9, 4, 52, 124, "diamond" if kind == "printed" else "round")
+    body.append(text(to([(0, -150)])[0], "45° undersides" if kind == "printed" else "steel wire", size=32))
+    return card(body, title)
+
+
+def spring_print_picture(kind, title):
+    """The spring and the body as they print: side by side, or the spring round the body."""
+    to = down((256, 200))
+    bed = 132
+    body = [poly(to([(-230, bed), (230, bed)]), stroke=GREY[2], width=THIN, closed=False)]
+    bx = 0 if kind == "in_place" else -130
+    body.append(poly(to([(bx - 34, bed), (bx + 34, bed), (bx + 34, bed - 160), (bx - 34, bed - 160)]), fill=GREY[1]))
+    sx = 0 if kind == "in_place" else 100
+    small = []
+    coil(small, to, sx, 12, 4, 44, bed - 14, "diamond")
+    body += small
+    if kind == "in_place":
+        body.append(text(to([(-120, bed - 168)])[0], "gap", size=30))
+        body += pics.arrow(to([(-110, bed - 160), (-38, bed - 120)]))
+    return card(body, title)
+
+
+def shaft_scene(kind):
+    s = pics.Scene()
+    if kind == "printed":
+        d = [(0.3 * math.cos(t), 0.3 * math.sin(t)) for t in (math.radians(-44.4) + i * math.radians(268.8) / 24 for i in range(25))]
+        slab(s, [(v + 0.21, u) for u, v in d], -1.8, 1.8, BLUE, axis="x", origin=(0, 0, 0))
+    else:
+        cyl(s, "x", (-1.8, 0, 0.3), 0.28, 0, 3.6, GREY)
+    cyl(s, "x", (1.3, 0, 0.3), 0.85, 0, 0.32, BLUE, hole=0.3)
+    return s
+
+
 # ---- all of them ---------------------------------------------------------------------------------
 
 def pictures():
@@ -419,6 +541,14 @@ def pictures():
     out["steer-front"] = steer_picture(False, "The tie rod in front of the axle")
     out["link-bellcrank"] = linkage_picture(False, "Bellcranks and a drag link")
     out["link-rack"] = linkage_picture(True, "A rack and pinion")
+    for damper, title in [("friction", "An O-ring's friction"), ("oil", "Oil through the piston"), ("air", "Sealed air"), ("none", "The spring only")]:
+        out[f"damper-{damper}"] = shock_section(damper, title)
+    out.update(scenes({"end-eye": (end_scene("eye"), "An eye for an M3 screw"), "end-cup": (end_scene("cup"), "A ball cup over a ball stud")}))
+    out["spring-printed"] = spring_picture("printed", "A printed spring of diamond wire")
+    out["spring-bought"] = spring_picture("bought", "A bought steel spring")
+    out["spring-own"] = spring_print_picture("own", "The spring printed on its own")
+    out["spring-in-place"] = spring_print_picture("in_place", "The spring printed round the body")
+    out.update(scenes({"shaft-printed": (shaft_scene("printed"), "A printed shaft on its flat"), "shaft-steel": (shaft_scene("steel"), "A steel rod")}))
     return out
 
 

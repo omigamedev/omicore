@@ -6,6 +6,7 @@
 pub mod arm;
 pub mod balljoint;
 pub mod knuckle;
+pub mod shock;
 pub mod steering;
 pub mod steering_rack;
 
@@ -21,7 +22,7 @@ use serde_json::{json, Value};
 
 /// Every entry, in the menus' order.
 pub fn all() -> Vec<Entry> {
-    vec![balljoint::entry(), arm::entry(), knuckle::entry(), steering::entry()]
+    vec![balljoint::entry(), arm::entry(), knuckle::entry(), shock::entry(), steering::entry()]
 }
 
 pub fn find(name: &str) -> Option<Entry> {
@@ -39,6 +40,7 @@ pub fn execute(host: &mut dyn Host, entry: &str, params: &Value) -> Result<Value
         "balljoint" => balljoint::build(host, &p, &ctx),
         "arm" => arm::build(host, &p, &ctx),
         "knuckle" => knuckle::build(host, &p, &ctx),
+        "shock" => shock::build(host, &p, &ctx),
         "steering" => steering::build(host, &p, &ctx),
         _ => Err(Failure::Input("entry", "unknown entry".into())),
     }
@@ -64,18 +66,27 @@ pub(crate) mod readme {
     pub const STEERING: &str = section!("steering-linkages");
     pub const ACKERMANN: &str = section!("ackermann");
     pub const SAVER: &str = section!("the-servo-saver");
+    pub const SHOCKS: &str = section!("shock-absorbers");
+    pub const DAMPERS: &str = section!("dampers-shafts-and-seals");
+    pub const SHOCK_ENDS: &str = section!("shock-ends");
+    pub const SPRINGS: &str = section!("springs-and-their-rate");
     pub const PRINTING: &str = section!("fits-and-printing");
 }
 
-/// An entry of the plugin, in the Corners group, its icon from its name.
+/// An entry of the plugin, its icon from its name: the corners' parts in the Corners group, the
+/// grid's blocks and brackets in the Frame group.
 pub(crate) fn declare(name: &'static str, title: &'static str, ribbon: &'static str, fields: Vec<Field>) -> Entry {
     let icon = match name {
         "balljoint" => "icons/balljoint.svg",
         "arm" => "icons/arm.svg",
         "knuckle" => "icons/knuckle.svg",
+        "shock" => "icons/shock.svg",
+        "block" => "icons/block.svg",
+        "bracket" => "icons/bracket.svg",
         _ => "icons/steering.svg",
     };
-    Entry { name, title, ribbon, group: "Corners", icon, job: false, read: false, hook: false, fields }
+    let group = if matches!(name, "block" | "bracket") { "Frame" } else { "Corners" };
+    Entry { name, title, ribbon, group, icon, job: false, read: false, hook: false, fields }
 }
 
 /// Whether the parts that move are joined.
