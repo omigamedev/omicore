@@ -327,4 +327,60 @@ mod tests {
             assert_eq!((t.d, t.pitch, t.clearance), (s.diameter(), s.pitch(), s.clearance(Clearance::Medium)), "{}", t.name);
         }
     }
+
+    #[test]
+    fn rows_match_the_drawings() {
+        // Mabuchi's catalogue (the wheels and motors notes, section 5): body Ø and length, the face
+        // holes' thread and spacing, the boss and the shaft, and the usable screw length.
+        for (key, diameter, length, thread, spacing, boss, shaft, depth) in [
+            ("180", 20.4, 32.1, "M2", 12.4, (6.15, 1.6), (2.0, 8.55), 2.0),
+            ("380", 27.7, 37.8, "M2.6", 16.0, (10.0, 2.6), (2.3, 16.4), 4.0),
+            ("540", 35.8, 50.0, "M3", 25.0, (13.0, 4.5), (3.17, 13.0), 5.0),
+            // The 775's largest diameter is its shield's, 47.0 (42.1 bare).
+            ("775", 47.0, 67.0, "M4", 29.0, (15.0, 4.4), (5.0, 18.2), 5.0),
+        ] {
+            let m = motor(key).unwrap();
+            assert_eq!((m.kind, m.diameter, m.length, m.thread.name, m.face, m.boss, m.shaft, m.depth), (Kind::Can, diameter, length, thread, Face::Pair(spacing), boss, shaft, Some(depth)), "{key}");
+        }
+        // The FA-130's face has no holes; it is 15.1 across its flats.
+        let fa130 = motor("130").unwrap();
+        assert_eq!((fa130.diameter, fa130.flats, fa130.face), (20.1, 15.1, Face::None));
+        // The 540, 550 and 775 have vents in their faces; the smaller cans none.
+        assert!(["540", "550", "775"].iter().all(|k| motor(k).unwrap().vents) && !["180", "380", "445"].iter().any(|k| motor(k).unwrap().vents));
+        // Pololu's drawings: the N20's 12 × 10 gearbox, 2 × M1.6 (pitch 0.35) 9.0 apart, a Ø3 shaft
+        // 10 long on a Ø4 × 0.7 bushing, 25.6 long at most; the 25D's 2 × M3 17.0 apart, 6.0 deep,
+        // a Ø4 shaft 12.5 long; the 37D's 6 × M3 on Ø31, 3.0 deep, its Ø6 shaft 22 long, 7.0 off
+        // its centre on a Ø12 × 6 bushing.
+        let n20 = motor("n20").unwrap();
+        assert_eq!((n20.diameter, n20.flats, n20.length, n20.face, n20.thread.pitch, n20.boss, n20.shaft), (12.0, 10.0, 25.6, Face::Pair(9.0), 0.35, (4.0, 0.7), (3.0, 10.0)));
+        let p25 = motor("25d").unwrap();
+        assert_eq!((p25.diameter, p25.face, p25.thread.name, p25.depth, p25.shaft, p25.boss), (25.0, Face::Pair(17.0), "M3", Some(6.0), (4.0, 12.5), (7.0, 2.5)));
+        let p37 = motor("37d").unwrap();
+        assert_eq!((p37.diameter, p37.face, p37.depth, p37.shaft, p37.offset, p37.boss), (37.0, Face::Circle(6, 31.0), Some(3.0), (6.0, 22.0), 7.0, (12.0, 6.0)));
+        // Adafruit's TT drawing: 70 long, 22.44 high, 18.6 thick, its holes 17.6 apart, a Ø5.4
+        // shaft 8.7 out. Hobbywing's 4274: Ø42 × 74, a 5 mm shaft, holes 25.4 apart.
+        let tt = motor("tt").unwrap();
+        assert_eq!((tt.length, tt.flats, tt.diameter, tt.face, tt.shaft), (70.0, 22.44, 18.6, Face::Pair(17.6), (5.4, 8.7)));
+        let bl = motor("4274").unwrap();
+        assert_eq!((bl.diameter, bl.length, bl.shaft.0, bl.face), (42.0, 74.0, 5.0, Face::Cross(25.4, 25.4)));
+    }
+
+    #[test]
+    fn the_gearmotors_shafts_are_the_standard_shafts() {
+        // The plan's standard shafts (omicore::shaft): the N20's, 25D's and 37D's D shafts and the
+        // TT's double D, the sizes a part bored for them takes.
+        for (motor_key, shaft_key) in [("n20", "n20"), ("n20-clone", "n20"), ("25d", "25d"), ("37d", "37d"), ("tt", "tt")] {
+            let shaft = crate::shaft::Standard::find(shaft_key).unwrap();
+            assert_eq!(motor(motor_key).unwrap().shaft.0, shaft.size, "{motor_key}");
+        }
+    }
+
+    #[test]
+    fn a_custom_motor_is_a_round_can() {
+        let m = custom(36.0, 50.0, 25.0, M3, 13.0, 3.175, 5.0);
+        assert_eq!((m.key, m.kind, m.face, m.boss, m.shaft, m.depth), ("custom", Kind::Can, Face::Pair(25.0), (13.0, 2.0), (3.175, 10.0), Some(5.0)));
+        // No holes, or no depth: none.
+        let m = custom(36.0, 50.0, 0.0, M3, 13.0, 3.175, 0.0);
+        assert_eq!((m.face, m.depth, m.bolts()), (Face::None, None, false));
+    }
 }

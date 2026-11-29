@@ -147,22 +147,6 @@ fn foot_point(af: f64, mouth: f64, ce: f64) -> Option<(P, f64)> {
     omicore::kit::print_point(&foot(af, mouth, ce), [0.0, 0.0], [(af - 2.0 * ce) / 3f64.sqrt(), 0.0])
 }
 
-/// Flat washers an adaptor's wheel screw takes under its head, smallest first for each size: the
-/// screw, the washer's inside and outside diameters, and what it is sold as. ISO 7089 is the normal
-/// series (DIN 125), ISO 7093-1 the large (DIN 9021); fender (penny) washers follow no standard,
-/// and these are their usual sizes.
-pub const WASHERS: [(Size, f64, f64, &str); 9] = [
-    (Size::M2, 2.2, 5.0, "ISO 7089"),
-    (Size::M4, 4.3, 9.0, "ISO 7089"),
-    (Size::M4, 4.3, 12.0, "ISO 7093"),
-    (Size::M5, 5.3, 10.0, "ISO 7089"),
-    (Size::M5, 5.3, 15.0, "ISO 7093"),
-    (Size::M5, 5.3, 20.0, "fender washer"),
-    (Size::M6, 6.4, 12.0, "ISO 7089"),
-    (Size::M6, 6.4, 18.0, "ISO 7093"),
-    (Size::M6, 6.4, 25.0, "fender washer"),
-];
-
 /// How far inside the hex's flats a collar's cone starts on the hex's top: a circle as far out as
 /// the flats would touch all six of them, a boolean SolidCraft can only just resolve.
 pub const CONE_INSET: f64 = 0.1;
@@ -171,14 +155,14 @@ pub const CONE_INSET: f64 = 0.1;
 pub type Washer = (f64, f64, &'static str);
 
 /// The washer under an adaptor's wheel screw `size`, for a wheel whose centre hole is `hole`
-/// across: the smallest of [`WASHERS`] that spans the hole with a ring round it at least a quarter
-/// of the screw's diameter wide, 0.75 mm at least, to bear on. A plain washer does on 7 to 14 mm
-/// hexes; the 17 and 24 mm ones' wheels have their M12 and M17 nuts' clearance holes, 13 and 18 mm
-/// across, which only a fender washer spans.
+/// across: the smallest of omicore's flat washers ([`hardware::WASHERS`]) that spans the hole with
+/// a ring round it at least a quarter of the screw's diameter wide, 0.75 mm at least, to bear on. A
+/// plain washer does on 7 to 14 mm hexes; the 17 and 24 mm ones' wheels have their M12 and M17
+/// nuts' clearance holes, 13 and 18 mm across, which only a fender washer spans.
 pub fn washer(size: Size, hole: f64) -> Washer {
     let ring = (size.diameter() / 4.0).max(0.75);
-    let sized = || WASHERS.iter().filter(|w| w.0 == size);
-    sized().find(|w| w.2 >= hole + 2.0 * ring - 1e-9).or_else(|| sized().next_back()).map_or((size.diameter() + 0.3, 2.0 * size.diameter(), "washer"), |w| (w.1, w.2, w.3))
+    let sized = || hardware::WASHERS.iter().filter(|w| w.thread == size);
+    sized().find(|w| w.outer >= hole + 2.0 * ring - 1e-9).or_else(|| sized().next_back()).map_or((size.diameter() + 0.3, 2.0 * size.diameter(), "washer"), |w| (w.inner, w.outer, w.standard))
 }
 
 /// The screw a hex takes, unless the form names one.

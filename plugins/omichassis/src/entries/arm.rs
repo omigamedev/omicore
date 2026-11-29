@@ -23,6 +23,7 @@ use crate::schema::{choice, flag, int, num, opt, Entry, Opt, Params, When};
 use crate::sketch::Plane;
 use crate::wheel::Hex;
 use crate::{Failure, Host};
+use omicore::balljoint::HINGE_PIN;
 use serde_json::{json, Value};
 use std::f64::consts::{FRAC_PI_2, PI};
 
@@ -127,7 +128,8 @@ pub struct Pivot {
 pub fn pivot_of(p: &Params, ctx: &Ctx) -> Result<Pivot, Failure> {
     let pr = &ctx.printer;
     // From the scale, a pin its parts take: a printed one 2.5 mm and up, a steel one 2 and up, a
-    // screw an M3 or an M4, and on flanged bearings their bore; of those, the nearest the scale's.
+    // screw an M3 or an M4, and on flanged bearings their bore; of those, the nearest the scale's
+    // hinge pin.
     let d = if p.num("pin_diameter") > 0.0 {
         p.num("pin_diameter")
     } else {
@@ -136,7 +138,7 @@ pub fn pivot_of(p: &Params, ctx: &Ctx) -> Result<Pivot, Failure> {
             "steel" => (false, 2.0),
             _ => (false, 2.5),
         };
-        let want = 3.0 * ctx.scale.factor();
+        let want = HINGE_PIN * ctx.scale.factor();
         let bores: Vec<f64> = if p.choice("bushing") == "bearing" {
             BEARINGS.iter().filter(|b| b.flange_shielded.is_some()).map(|b| b.bore).collect()
         } else if screw {
@@ -145,7 +147,7 @@ pub fn pivot_of(p: &Params, ctx: &Ctx) -> Result<Pivot, Failure> {
             Vec::new()
         };
         let takes = |bore: &f64| *bore >= least - 1e-9 && (!screw || (bore - 3.0).abs() < 1e-9 || (bore - 4.0).abs() < 1e-9);
-        bores.into_iter().filter(takes).min_by(|a, b| (a - want).abs().total_cmp(&(b - want).abs())).unwrap_or_else(|| ctx.scale.size(3.0, least, 0.5))
+        bores.into_iter().filter(takes).min_by(|a, b| (a - want).abs().total_cmp(&(b - want).abs())).unwrap_or_else(|| ctx.scale.size(HINGE_PIN, least, 0.5))
     };
     let pin = match p.choice("pin") {
         "steel" => Pin::Steel,
