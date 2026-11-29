@@ -14,14 +14,14 @@
           "Shock collar 95",
           "Shock piston 95",
           "Shock end 95",
-          "Spring 26.6 x 68.65"
+          "Spring 30 x 68.65"
         ]
       }
     },
     "model": {
-      "body_count": 13,
+      "body_count": 11,
       "total": {
-        "volume_mm3": 17011.85
+        "volume_mm3": 21126.66
       }
     },
     "tolerance": 0.001

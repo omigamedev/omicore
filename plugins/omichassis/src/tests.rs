@@ -442,10 +442,12 @@ fn a_shock_slides_on_its_body_and_its_spring_closes_up_with_it() {
         assert!(components.contains(&part), "{part}: {components:?}");
     }
     assert!(components.iter().any(|c| c.starts_with("Shock shaft 4 x")), "{components:?}");
-    // The spring to print, and the one fitted, a reference of its coils: one part placed six times.
+    // The spring to print, and the one fitted, a reference of its coils: one part placed once a
+    // coil, four for the default corner at 1/10.
     let spring = components.iter().find(|c| c.starts_with("Spring ") && !c.ends_with("(reference)")).unwrap();
     let coils = h.comps.iter().find(|c| c.name == format!("{spring} (reference)")).unwrap();
-    assert_eq!(coils.placed.len(), 6);
+    let n = out["spring"]["coils"].as_f64().unwrap() as usize;
+    assert_eq!((coils.placed.len(), n), (4, 4));
     // Every printed part lies on a print face; the coils do not.
     assert_eq!(out["print_faces"].as_array().unwrap().len(), 7, "{}", out["print_faces"]);
     assert!(!out["print_faces"].as_array().unwrap().iter().any(|f| f.as_str().unwrap().ends_with("(reference)")));
@@ -456,11 +458,11 @@ fn a_shock_slides_on_its_body_and_its_spring_closes_up_with_it() {
     assert_eq!(axis["at"]["z"], json!([1.0, 0.0, 0.0]));
     let slide = joints(&h).into_iter().find(|j| j["name"] == json!("Shock end 95 slide")).unwrap();
     assert_eq!(slide["limits"], json!([[0.0, 29.5]]));
-    assert_eq!(kinds(&h, "slider"), 7);
+    assert_eq!(kinds(&h, "slider"), n + 1);
     let links = h.args("joint.motion_link");
-    assert_eq!(links.len(), 6);
+    assert_eq!(links.len(), n);
     let ratios: Vec<f64> = links.iter().map(|l| num(&l["ratio"])).collect();
-    assert!((ratios[0] - 1.0).abs() < 1e-9 && (ratios[5] - 1.0 / 6.0).abs() < 1e-9, "{ratios:?}");
+    assert!((ratios[0] - 1.0).abs() < 1e-9 && (ratios[n - 1] - 1.0 / n as f64).abs() < 1e-9, "{ratios:?}");
     assert!(links.iter().all(|l| l["a"] == json!("Shock end 95 slide")));
     // The reply: the travel, the lengths, the rate and the wheel.
     assert_eq!(out["travel_mm"], json!(29.5));

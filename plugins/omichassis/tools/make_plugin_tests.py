@@ -75,7 +75,12 @@ cases = [
      {"servo": "micro", "rod": "threaded", "ball": "bought", "bought_ball": "auto", "ackermann": 60},
      None, faces("Servo saver 21T", "Bellcrank", "Bellcrank post", "Drag link end 4.8 snap M3", "Tie rod end 4.8 snap M3", "Knuckle left", "Stub axle 5 x 17.8", "Knuckle right"), None),
     ("steering-refused", "steering", "Kingpins too close for the steering arms are refused", {"kingpins": 90}, None, None, "invalid_input"),
-    ("shock", "shock", "Defaults: a 95 mm coil-over damped by friction on a printed shaft, eyes at both ends, a printed diamond-wire spring and its coils on the shock", {}, None, None, None, True),
+    ("shock", "shock", "Defaults: a 95 mm coil-over damped by friction on a printed shaft, an eye at the top and a ball cup at the bottom, a printed diamond-wire spring sized for a 400 g corner (4 coils of 5.7 mm, sagging 9.27 mm) and its coils on the shock",
+     {}, None, {"wheel": {"installation_ratio": 0.6, "wheel_rate_n_per_mm": 0.193, "corner_mass_g": 400.0, "ride_frequency_hz": 3.49, "load_at_shock_n": 6.538,
+                          "static_sag_mm": {"shock": 9.27, "wheel": 15.45}, "sag_of_stroke": 0.314, "wheel_travel_mm": 49.17}}, None, True),
+    ("shock-soft-spring", "shock", "Six coils of a 4 mm wire on a 400 g corner: 3.49 N at full stroke for the 6.54 it needs, so the corner sits on its bump stop and the reply warns",
+     {"coils": 6, "wire": 4}, None, {"warnings": ["the spring cannot carry the corner: 400 g through a ratio of 0.6 needs 6.54 N at the shock, and the spring gives 3.49 N at full stroke, so the corner sits on its bump stop; "
+                                                  "a stiffer spring: a thicker wire, fewer coils or a stiffer plastic, or a bought one"]}),
     ("shock-oil-steel", "shock", "An oil shock on a steel rod, three holes through its piston, an O-ring sealing the rod", {"damper": "oil", "shaft": "steel"}),
     ("shock-air-cups", "shock", "An air shock with a ball cup at each end, on a steel rod", {"damper": "air", "shaft": "steel", "upper_end": "cup", "lower_end": "cup"}),
     ("shock-bought-spring", "shock", "A bought steel spring, shown as a reference, the collar set for its preload", {"spring": "bought"}),

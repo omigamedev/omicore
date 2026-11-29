@@ -168,8 +168,12 @@ and the stroke with a millimetre at each end.
 
 The reply gives the **travel**, the **installed lengths** (the shock's and the spring's, extended
 and compressed), the spring's **rate** and its force at each end of the stroke, the gap the coils
-keep at full stroke, and with an **installation ratio** the **wheel rate** (k × ratio²) and the
-**ride frequency** of the corner's mass on it, f = √(k/m) / 2π.
+keep at full stroke, and with an **installation ratio** the **wheel rate** (k × ratio²), the
+**ride frequency** of the corner's mass on it, f = √(k/m) / 2π, and its **sag**: the corner's
+weight at the shock (its mass × g / the ratio) over the rate, less the preload, at the shock and
+at the wheel and as a share of the stroke. It warns when the corner sags more than two thirds of
+the stroke, leaving it little bump travel, or when the spring cannot carry it at all and it sits
+on its bump stop.
 
 With **Joints**, the body turns about its upper mount, and the lower end, the shaft and the piston
 slide on it through the stroke. A printed part cannot bend, so the spring fitted on the shock is a
@@ -210,9 +214,14 @@ coils: a coil spring deflects by twisting its wire, k = 4·G·J / (π·D³·n), 
 modulus (PETG 650 N/mm², PLA 1100, ASA 700, nylon 460, TPU 95A 9), J = 0.1406·a⁴ for the
 diamond's square of side a = wire / √2, D the mean diameter and n the active coils. The moduli are
 typical of parts printed solid: print the spring at 100 % infill, load it and correct the
-material if it differs. **Wire** (4 at 1/10) and **coils** (6) are the largest that keep half a
-millimetre between every coil at full stroke, unless you give them. **Print it** on its own, or
-**in place** round the body in the same print, the print-in-place gap between them.
+material if it differs. Unless you give them, the **coils** and the **wire** are sized for the
+**corner mass** (400 g at 1/10, with the scale's cube) through the installation ratio: the most
+coils, 6 at most, that carry it a third of the way into the stroke with a wire thick enough yet
+keeping half a millimetre (or a tenth of the wire) between every coil at full stroke, and the
+thinnest wire that does: 4 coils of 5.7 mm at 1/10, 0.54 N/mm. Where no spring that fits can, it
+is the stiffest that fits, and the reply warns if that is too soft. Without a ratio there is
+no corner to carry: 6 coils of a 4 mm wire at 1/10. **Print it** on its own, or **in place**
+round the body in the same print, the print-in-place gap between them.
 
 A **bought spring** is given by its wire, outside diameter, free length and **rate** (from its
 maker: 1 lb/in is 0.175 N/mm); its inside must clear the body's thread. The **preload** (10 % of

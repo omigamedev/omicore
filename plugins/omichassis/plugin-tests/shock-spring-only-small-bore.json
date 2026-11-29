@@ -23,14 +23,14 @@
           "Shock piston 95",
           "Shock end 95",
           "Shock shaft 3 x 41.1",
-          "Spring 20.6 x 70.15"
+          "Spring 22.4 x 70.15"
         ]
       }
     },
     "model": {
       "body_count": 13,
       "total": {
-        "volume_mm3": 10944.51
+        "volume_mm3": 14218.54
       }
     },
     "tolerance": 0.001
