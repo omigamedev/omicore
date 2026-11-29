@@ -44,7 +44,10 @@ runs as a job, and its fields, built with `num`, `above`, `int`, `choice`, `flag
   plugin's `tools/make_pictures.py` so it can be redrawn), and a tooltip, `.tip("…")`.
 - **Longer explanations link to the README:** `.link("https://github.com/omigamedev/<id>#<anchor>")`.
 - Group fields under headings with `.section("…")`; show a field only when it applies with
-  `.when(When::…)`.
+  `.when(When::…)`. SolidCraft reads a controlling field that a script leaves out as missing, and
+  drops the fields it controls: a condition that holds for the controller's default is written as
+  `When::NoneOf` the other values, which a missing field passes. `schema::dropped_when_left_out`
+  lists the fields a test should find none of.
 - **Sizes follow the scale.** A form's defaults are fixed in `plugin.json`, so a size that
   depends on the model's scale defaults to 0, "from the scale", and its title says so: "Diameter
   (mm, 0 = from the scale)". The command reads `omicore::settings::read` once and turns the
@@ -60,7 +63,11 @@ runs as a job, and its fields, built with `num`, `above`, `int`, `choice`, `flag
 **Its parts** are built with `omicore::model::Run`:
 
 - `Run::start(host, stems, plane)`, then `run.part(stem)` for each part: every part is a component
-  of its own, drawn about its own origin with its axis along +Z.
+  of its own, drawn about its own origin with its axis along +Z. The parts go into the active
+  component. Parts that pick their own edges or faces by points (chamfers, print faces) start
+  with `Run::start_in_design` instead: SolidCraft 0.51.2 fails such picks in a component placed
+  away from the origin, so the parts go into the design, and the active component is active
+  again afterwards.
 - `run.sketch(...)` and `run.feature("solid.extrude" | "solid.revolve" | …, args)`.
 - `run.place(part, Place)` puts the part's component in the design; `run.again(part, place)` adds
   another placement of the same component (four wheels, a hundred track links).
@@ -75,7 +82,10 @@ runs as a job, and its fields, built with `num`, `above`, `int`, `choice`, `flag
 - Use `omicore::hardware` for every screw, insert, nut and bearing: its holes, pockets, bosses
   and counterbores, with the printer's hole compensation.
 - Chamfer edges that face the bed; fillet only upward and vertical edges.
-- Mark each part's print face (`body.print_face`), so a 3MF or STL export lies flat.
+- Mark each part's print face with `run.print_face(point)` (`body.print_face`), so a 3MF or STL
+  export lies flat. The fake host keeps the faces marked (`print_faces`).
+- A form's live preview is thrown away: `run.preview()` (`plugin.preview`) lets a part leave out
+  detail the preview does not show.
 
 **Its reply** is JSON: the components made, the numbers that matter for the mechanism (ratio,
 travel, angles, clearances), the hardware to buy for bought-part options, and print notes

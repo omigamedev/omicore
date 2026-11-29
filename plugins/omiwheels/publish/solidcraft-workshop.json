@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "omiwheels",
+  "name": "OmiWheels",
+  "kind": "plugin",
+  "version": "0.51.0",
+  "licence": "MIT",
+  "min_app_version": "0.51.0",
+  "summary": "RC wheels to 3D print: rims from 1/28 to 1/8 with beadlocks, TPU tires with five treads that fit them, and hex hubs, all printing without supports.",
+  "description": "Rims, tires and hubs sized by RC class or by the design's scale, fitted to each other and to your printer, placed and joined as one wheel. Spokes or dishes, inserts, pins, clamps, bearings.",
+  "category": "generators",
+  "tags": ["rc", "rc-cars", "wheels", "tires", "rims", "wheel-hex", "tpu", "3d-printing", "support-free", "robotics"],
+  "permissions": ["commands:body", "commands:browser", "commands:component", "commands:document", "commands:joint", "commands:occurrence", "commands:parameters", "commands:solid", "commands:timeline"],
+  "files": [
+    { "asset": "omiwheels-0.51.0.zip", "role": "package" },
+    { "path": "images/omiwheels-landscape.png", "role": "image" },
+    { "path": "images/buggy-wheel.png", "role": "image" },
+    { "path": "images/crawler-wheel.png", "role": "image" },
+    { "path": "images/treads.png", "role": "image" },
+    { "path": "images/classes.png", "role": "image" },
+    { "path": "images/apart.png", "role": "image" },
+    { "path": "images/hubs.png", "role": "image" }
+  ]
+}

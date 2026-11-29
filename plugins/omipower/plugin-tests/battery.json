@@ -1,0 +1,32 @@
+{
+  "entry": "battery",
+  "description": "Defaults: two AA side by side in series, printed springs at their − ends, a bridge at +X, grid flanges",
+  "params": {},
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 14910.65
+      },
+      "bodies": [
+        {
+          "name": "Battery holder 2xAA",
+          "volume_mm3": 14910.65,
+          "bbox": {
+            "min": [
+              -44.5,
+              -17.45,
+              0.0
+            ],
+            "max": [
+              44.5,
+              17.45,
+              14.725
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

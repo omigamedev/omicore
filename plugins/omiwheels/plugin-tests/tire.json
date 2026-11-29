@@ -1,0 +1,48 @@
+{
+  "entry": "tire",
+  "description": "Defaults: a 2.2 in buggy tire, staggered diamond blocks, hollow with a printed insert",
+  "params": {},
+  "expect": {
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 87405.9
+      },
+      "bodies": [
+        {
+          "name": "Tire 85 x 35",
+          "volume_mm3": 70682.57,
+          "bbox": {
+            "min": [
+              -42.6614,
+              -42.6614,
+              0.0
+            ],
+            "max": [
+              42.6614,
+              42.6614,
+              35.0
+            ]
+          }
+        },
+        {
+          "name": "Tire insert 85 x 35",
+          "volume_mm3": 16723.33,
+          "bbox": {
+            "min": [
+              -38.5491,
+              -38.5491,
+              1.56
+            ],
+            "max": [
+              38.5491,
+              38.5491,
+              16.2157
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

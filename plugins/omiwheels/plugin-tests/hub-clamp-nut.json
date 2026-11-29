@@ -1,0 +1,17 @@
+{
+  "entry": "hub",
+  "description": "A clamping hex whose screw goes into a nut lying in a pocket",
+  "params": {
+    "style": "clamp",
+    "nut": "nut"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 2731.66
+      }
+    },
+    "tolerance": 0.001
+  }
+}

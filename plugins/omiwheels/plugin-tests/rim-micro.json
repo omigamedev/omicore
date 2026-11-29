@@ -1,0 +1,18 @@
+{
+  "entry": "rim",
+  "description": "A 1.0 in micro crawler rim on a 7 mm hex, with its tire, printed solid",
+  "params": {
+    "class": "micro",
+    "tire": true,
+    "tread": "crawler"
+  },
+  "expect": {
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 37346.15
+      }
+    },
+    "tolerance": 0.001
+  }
+}

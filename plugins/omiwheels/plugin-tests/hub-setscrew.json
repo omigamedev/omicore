@@ -1,0 +1,18 @@
+{
+  "entry": "hub",
+  "description": "A set-screw hex on a 5 mm D shaft, the screw's nut in a slot",
+  "params": {
+    "style": "setscrew",
+    "bore_shape": "d",
+    "nut": "nut"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 1713.507
+      }
+    },
+    "tolerance": 0.001
+  }
+}

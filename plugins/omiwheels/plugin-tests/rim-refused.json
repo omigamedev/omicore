@@ -1,0 +1,10 @@
+{
+  "entry": "rim",
+  "description": "A dished face with the hub centred is refused: the dish needs it inboard",
+  "params": {
+    "face": "dish"
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

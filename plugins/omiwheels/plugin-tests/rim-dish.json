@@ -1,0 +1,17 @@
+{
+  "entry": "rim",
+  "description": "A dished face, its cone leaning 45 degrees, the hub's face 12 mm inboard",
+  "params": {
+    "face": "dish",
+    "offset": 12
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 23867.79
+      }
+    },
+    "tolerance": 0.001
+  }
+}

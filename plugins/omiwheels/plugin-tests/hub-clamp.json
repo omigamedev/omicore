@@ -1,0 +1,16 @@
+{
+  "entry": "hub",
+  "description": "A clamping hex: a split collar, its M3 screw threading into the print",
+  "params": {
+    "style": "clamp"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 2811.59
+      }
+    },
+    "tolerance": 0.001
+  }
+}

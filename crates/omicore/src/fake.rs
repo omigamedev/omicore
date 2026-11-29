@@ -2,9 +2,10 @@
 //! and keeps a small model of the design they make: components and their placements, the
 //! timeline's sketches and features with its history marker, the bodies the features make, joints
 //! and their couplings, the plugin's own data in the design (`storage@0.1`), the design's user
-//! parameters, bodies a test gives the shape of a box (so that face queries have answers) and the
-//! faces bodies are marked to print on. It answers from that model wherever a plugin reads the
-//! answer, and answers any other command with `null`.
+//! parameters, bodies a test gives the shape of a box (so that face queries have answers), the
+//! faces bodies are marked to print on, and whether the run is a dialog's preview
+//! (`plugin.preview`). It answers from that model wherever a plugin reads the answer, and answers
+//! any other command with `null`.
 //!
 //! A command the plugin's manifest does not list fails the test, as SolidCraft would refuse it
 //! ([`Plugin`]). When a plugin needs a command the fake does not model yet, extend the fake here in
@@ -501,6 +502,8 @@ pub struct Fake<P> {
     pub meshes: Vec<MeshBody>,
     /// The placements that are grounded: SolidCraft moves none of them.
     pub grounded: Vec<u64>,
+    /// The run is a dialog's preview: `plugin.preview` answers `{"preview": true}`.
+    pub preview: bool,
     /// The plugin under test: its type, no data.
     pub plugin: PhantomData<P>,
 }
@@ -528,6 +531,7 @@ impl<P> Default for Fake<P> {
             hidden: Vec::new(),
             meshes: Vec::new(),
             grounded: Vec::new(),
+            preview: false,
             plugin: PhantomData,
         }
     }
@@ -678,7 +682,6 @@ fn point(v: &Value) -> Option<[f64; 3]> {
 }
 
 impl<P> Fake<P> {
-
     /// Forgets the commands sent so far; the design stays as they left it.
     pub fn forget_calls(&mut self) {
         self.calls.clear();
@@ -803,8 +806,9 @@ impl<P: Plugin> Host for Fake<P> {
                 let component = self.id();
                 let occurrence = self.id();
                 let parent = args["parent"].as_u64().expect("a part names the component it goes into");
-                // The design's first part is grounded unless the call says otherwise.
-                let grounded = args["grounded"].as_bool().unwrap_or(self.comps.is_empty());
+                // Grounded when the call asks. (SolidCraft grounds the design's first part unless
+                // told otherwise; the fake leaves that to the tests that need it.)
+                let grounded = args["grounded"].as_bool().unwrap_or(false);
                 self.comps.push(Comp { id: component, name: name.clone(), parent, placed: vec![(occurrence, None)] });
                 if grounded {
                     self.grounded.push(occurrence);
@@ -1226,6 +1230,7 @@ impl<P: Plugin> Host for Fake<P> {
                 self.links.retain(|(a, b)| *a != id && *b != id);
                 json!({"deleted": id})
             }
+            "plugin.preview" => json!({"preview": self.preview}),
             "storage.get" => json!({"document": self.storage, "read_only": self.read_only}),
             "storage.patch" => {
                 assert!(!self.read_only, "a newer version's data is not written");
@@ -1286,6 +1291,30 @@ mod tests {
         h.run("storage.patch", json!({"patch": {"a": {"b": null}}})).unwrap();
         assert_eq!(h.storage, json!({"a": {}, "c": 2}));
         assert_eq!(h.names(), ["component.create", "timeline.add", "solid.extrude", "storage.patch", "storage.patch"]);
+    }
+
+    /// A plugin that reads the settings and asks whether it previews.
+    struct Reader;
+
+    impl Plugin for Reader {
+        const COMMANDS: &'static [&'static str] = &["parameters.list", "plugin.preview"];
+    }
+
+    #[test]
+    fn the_settings_and_the_preview_are_what_the_test_sets() {
+        let mut h = Fake::<Reader>::default();
+        // No parameters: the defaults, 1/10 and a P2S.
+        assert_eq!(crate::settings::read(&mut h).unwrap(), crate::settings::Settings::default());
+        assert_eq!(h.run("plugin.preview", json!({})).unwrap(), json!({"preview": false}));
+        h.set_param("omi_scale", "24", "");
+        h.set_param("print_hole_comp", "0.1 mm", "mm");
+        h.set_param("print_material", "PLA", "text");
+        h.set_param("omi_scale", "16", "");
+        let s = crate::settings::read(&mut h).unwrap();
+        assert_eq!((s.scale.n, s.printer.hole_comp, s.printer.material.as_str()), (16.0, 0.1, "PLA"));
+        assert_eq!(s.found, ["omi_scale", "print_hole_comp", "print_material"]);
+        h.preview = true;
+        assert_eq!(h.run("plugin.preview", json!({})).unwrap(), json!({"preview": true}));
     }
 
     #[test]

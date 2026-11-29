@@ -1,0 +1,18 @@
+{
+  "entry": "tire",
+  "description": "A 26 mm touring tire, slick and solid",
+  "params": {
+    "class": "touring",
+    "tread": "slick",
+    "insert": "solid"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 33463.27
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "entry": "battery",
+  "description": "A printed spring for Li-ion cells is refused before anything is built",
+  "params": {
+    "cell": "18650-any"
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

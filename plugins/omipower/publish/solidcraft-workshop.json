@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "id": "omipower",
+  "name": "OmiPower",
+  "kind": "plugin",
+  "version": "0.51.0",
+  "licence": "MIT",
+  "min_app_version": "0.51.0",
+  "summary": "Battery holders with contacts sized to your metal, motor and servo mounts from the makers' drawings, and LiPo trays, printed without supports.",
+  "description": "Holders check spring travel against the cells' spread; motor mounts slide towards the gear and check screw depth. Every part is a component on the building-block grid.",
+  "category": "generators",
+  "tags": ["battery-holder", "motor-mount", "servo-mount", "lipo", "18650", "rc", "robotics", "3d-printing", "support-free", "electronics"],
+  "permissions": ["commands:body", "commands:browser", "commands:component", "commands:document", "commands:joint", "commands:occurrence", "commands:parameters", "commands:plugin", "commands:solid", "commands:timeline"],
+  "files": [
+    { "asset": "omipower-0.51.0.zip", "role": "package" },
+    { "path": "images/omipower-landscape.png", "role": "image" },
+    { "path": "images/battery-holder.png", "role": "image" },
+    { "path": "images/battery-kinds.png", "role": "image" },
+    { "path": "images/battery-lid.png", "role": "image" },
+    { "path": "images/motor-bracket.png", "role": "image" },
+    { "path": "images/motor-plate.png", "role": "image" },
+    { "path": "images/motor-clamp.png", "role": "image" },
+    { "path": "images/servo-mount.png", "role": "image" },
+    { "path": "images/tray.png", "role": "image" }
+  ]
+}

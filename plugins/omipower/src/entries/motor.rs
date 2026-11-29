@@ -1,0 +1,499 @@
+//! Motor mounts (plan, section 6.2, `motor-mount`): a face plate, an L-bracket or a clamp for the
+//! motors of section 4.3, each sized from the maker's drawing. A plate and a bracket bolt the
+//! motor's face through slots that let it slide towards its gear (m·Δz/2 covers a pinion range),
+//! with the screws checked against how deep the drawing lets them go. A clamp holds a can whose
+//! face has no holes: a cradle whose walls snap over it, and ties. The motor itself can be shown,
+//! as a reference body that is not printed.
+//!
+//! Plates and brackets print on their base, a bracket's face plate standing: its holes lie flat, so
+//! they are pointed teardrops, and its slots are no longer than the printer's longest bridge.
+
+use super::{end_flanges, extrude, finish_part, grid_field, material_notes, mm, note, readme, reference_field, round, settings, strap_slots, xz, yz, Base, Op};
+use crate::grid::Grid;
+use crate::model::{Place, Run};
+use crate::motors::{self, Face, Kind, Motor, Thread};
+use crate::outline::{Piece, P};
+use crate::schema::{above, choice, flag, num, opt, Entry, Opt, Params, When};
+use crate::settings::Printer;
+use crate::shapes::{circle, cradle, rect, rounded, slot, teardrop, teardrop_top, triangle};
+use crate::sketch::Plane;
+use crate::{Failure, Host};
+use serde_json::{json, Value};
+use std::f64::consts::FRAC_PI_2;
+
+const MOTORS: [Opt; 19] = [
+    opt("n20", "N20 gearmotor").tip("Pololu's micro metal gearmotor: a 12 × 10 gearbox, 2 × M1.6 9.0 apart, a Ø3 D shaft").image("pictures/motor-n20.png"),
+    opt("n20-clone", "N20 gearmotor, 7.7 mm clone").tip("An N20 clone whose two M1.6 holes are 7.7 apart").image("pictures/motor-n20-clone.png"),
+    opt("130", "130 can").tip("Mabuchi FA-130: Ø20.1 with flats, no holes in its face, so a clamp holds it").image("pictures/motor-130.png"),
+    opt("180", "180 can").tip("Mabuchi FK-180SH: 2 × M2 12.4 apart, 2.0 deep at most").image("pictures/motor-180.png"),
+    opt("280", "280 can").tip("Mabuchi RE-280RA: Ø24.2, its face holes untapped, so a clamp holds it").image("pictures/motor-280.png"),
+    opt("380", "380 can").tip("Mabuchi RS-380SH: Ø27.7, 2 × M2.6 16 apart, 4.0 deep at most").image("pictures/motor-380.png"),
+    opt("445", "445 can").tip("Mabuchi RS-445PA: 2 × M3 21 apart, 4.0 deep at most").image("pictures/motor-445.png"),
+    opt("540", "540 can").tip("Mabuchi RS-540: Ø35.8, 2 × M3 25 apart, 5.0 deep at most, a Ø13 boss and vents in its face").image("pictures/motor-540.png"),
+    opt("550", "550 can").tip("Mabuchi RS-550: 2 × M3 25 apart, 4.0 deep at most").image("pictures/motor-550.png"),
+    opt("775", "775 can").tip("Mabuchi RS-775: Ø42 (47 with its shield), 2 × M4 29 apart, 5.0 deep at most").image("pictures/motor-775.png"),
+    opt("25d", "Pololu 25D gearmotor").tip("2 × M3 17 apart on its Ø25 gearbox, 6 deep at most, a Ø4 D shaft").image("pictures/motor-25d.png"),
+    opt("37d", "Pololu 37D gearmotor").tip("6 × M3 on Ø31, only 3 deep, its Ø6 D shaft 7 off the gearbox's centre").image("pictures/motor-37d.png"),
+    opt("tt", "TT gearmotor").tip("The yellow 70 × 22 × 18.6 gearmotor, bolted through its gearbox by two M3 screws: a cradle holds it").image("pictures/motor-tt.png"),
+    opt("3650", "Brushless 540 (3650)").tip("A 1/10 inrunner, Ø36: 2 × M3 25 apart, as a 540 can").image("pictures/motor-3650.png"),
+    opt("2845", "Brushless 2845").tip("A 1/12 to 1/14 inrunner, Ø28: M3 at 16 and 19").image("pictures/motor-2845.png"),
+    opt("4274", "Brushless 42 mm (4274)").tip("A 1/8 inrunner, Ø42: M4 25.4 apart").image("pictures/motor-4274.png"),
+    opt("2212", "Outrunner 22xx").tip("A 22 mm outrunner bolted by its back: M3 cross 16 × 19").image("pictures/motor-2212.png"),
+    opt("2830", "Outrunner 28xx").tip("A 28 to 35 mm outrunner: M3 cross 19 × 25").image("pictures/motor-2830.png"),
+    opt("custom", "Custom").tip("Your own motor: its diameter and length, two tapped holes, its boss and how deep its screws may go").image("pictures/motor-custom.png"),
+];
+
+const STYLES: [Opt; 3] = [
+    opt("plate", "Face plate").tip("A flat plate the motor's face bolts to, its shaft through it, with grid holes round it").image("pictures/mount-plate.png"),
+    opt("bracket", "L-bracket").tip("A face plate standing on a base with grid holes and two 45° gussets: the motor lies along X over the base").image("pictures/mount-bracket.png"),
+    opt("clamp", "Clamp").tip("A cradle whose walls snap over the motor's body, and slots for cable ties: for cans with no face holes, N20s and TTs").image("pictures/mount-clamp.png"),
+];
+
+const THREADS: [Opt; 6] = [opt("m1.6", "M1.6"), opt("m2", "M2"), opt("m2.5", "M2.5"), opt("m2.6", "M2.6"), opt("m3", "M3"), opt("m4", "M4")];
+
+pub fn entry() -> Entry {
+    let custom = || When::Is("motor", "custom");
+    let faced = || When::NoneOf("style", &["clamp"]);
+    let fields = vec![
+        choice("motor", "Motor", "540", &MOTORS).help("The motor, as its maker draws it: its face holes, its boss, and how deep its screws may go").link(readme::MOTORS).section("Motor"),
+        above("motor_diameter", "Body Ø (mm)", 36.0, 0.0, 200.0).help("Your motor's largest diameter, in mm").when(custom()),
+        above("motor_length", "Body length (mm)", 50.0, 0.0, 300.0).help("Your motor's length behind its face, in mm").when(custom()),
+        num("hole_spacing", "Face holes apart (mm, 0 = none)", 25.0, 0.0, 200.0).help("How far apart its two tapped face holes are, centre to centre, in mm. 0: none, so a clamp holds it").when(custom()),
+        choice("thread", "Thread", "m3", &THREADS).help("The thread of its face holes").when(custom()),
+        num("boss", "Boss Ø (mm)", 13.0, 0.0, 100.0).help("The diameter of the bearing boss round its shaft, in mm: the mount's relief is 0.6 larger").when(custom()),
+        above("shaft", "Shaft Ø (mm)", 3.175, 0.0, 30.0).help("Its shaft's diameter, in mm").when(custom()),
+        num("screw_depth", "Screw depth (mm, 0 = unknown)", 5.0, 0.0, 50.0).help("How deep a screw may go into its face, as its drawing says (\"usable screw length\"), in mm. 0 if the drawing does not say").when(custom()),
+        choice("style", "Mount", "plate", &STYLES).help("How the motor is held: by its face, on a plate or a bracket, or round its body in a clamp").link(readme::MOTORS).section("Mount"),
+        num("thickness", "Plate thickness (mm)", 4.0, 2.0, 10.0)
+            .help("The face plate's thickness, in mm: the screws pass through it, so a thicker plate takes longer screws. 3 to 5 is usual")
+            .link(readme::SCREWS)
+            .when(faced()),
+        num("slot", "Mesh slot (mm)", 4.0, 0.0, 20.0)
+            .help("How far the motor slides towards its gear, in mm: m·Δz/2 covers a pinion range, 3 for module 0.6 and 15 to 25 teeth. 0: round holes")
+            .link(readme::SCREWS)
+            .when(faced()),
+        num("screw_length", "Screw length (mm, 0 = longest that fits)", 0.0, 0.0, 60.0)
+            .help("The screws you have, under the head, in mm: checked against how deep the motor's drawing lets them go. 0 picks the longest sold that fits")
+            .link(readme::SCREWS)
+            .when(faced()),
+        flag("vents", "Keep the vents clear", true).help("Widens the boss relief to the screws so the vents in a 540, 550 or 775's face stay open").when(faced()),
+        num("lips", "Snap lips (°)", 20.0, 0.0, 45.0)
+            .help("How far the cradle's walls wrap over the motor, in degrees above its middle: 15 to 25. It is their overhang, so it stays within the printer's limit")
+            .when(When::Is("style", "clamp")),
+        grid_field("Mounting"),
+        reference_field("Show the motor", "Adds the motor as a body of its own, where it goes: a reference, not printed. Clear it to make the mount alone"),
+    ];
+    super::entry("motor-mount", "Motor mount", "Motor", fields)
+}
+
+fn thread_of(key: &str) -> Thread {
+    match key {
+        "m1.6" => motors::M1_6,
+        "m2" => motors::M2,
+        "m2.5" => motors::M2_5,
+        "m2.6" => motors::M2_6,
+        "m4" => motors::M4,
+        _ => motors::M3,
+    }
+}
+
+/// What a face plate cuts for a motor's face, about the face's centre: the holes' centres and
+/// radius, and the boss relief's centre and radius (as drawn).
+#[derive(Clone, Debug, PartialEq)]
+struct FaceCut {
+    holes: Vec<P>,
+    hole_r: f64,
+    relief: P,
+    relief_r: f64,
+}
+
+fn face_cut(m: &Motor, printer: &Printer, vents: bool) -> FaceCut {
+    let hole_r = (m.thread.clearance + printer.hole_comp) / 2.0;
+    let mut relief_r = (m.boss.0 + 0.6 + printer.hole_comp) / 2.0;
+    if vents && m.vents {
+        relief_r = relief_r.max(m.hole_reach() - hole_r - 1.5);
+    }
+    FaceCut { holes: m.holes(), hole_r, relief: [0.0, m.offset], relief_r }
+}
+
+pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
+    let s = settings(host)?;
+    let printer = &s.printer;
+    let m = match p.choice("motor") {
+        "custom" => {
+            let (d, spacing, boss) = (p.num("motor_diameter"), p.num("hole_spacing"), p.num("boss"));
+            if spacing > 0.0 && spacing / 2.0 + 2.0 > d / 2.0 + 10.0 {
+                return Err(Failure::Input("hole_spacing", format!("is {} mm, far outside the motor's {} mm body", mm(spacing), mm(d))));
+            }
+            if boss >= spacing && spacing > 0.0 {
+                return Err(Failure::Input("boss", format!("is {} mm across, as wide as the holes are apart", mm(boss))));
+            }
+            motors::custom(d, p.num("motor_length"), spacing, thread_of(p.choice("thread")), boss, p.num("shaft"), p.num("screw_depth"))
+        }
+        key => motors::motor(key).ok_or_else(|| Failure::Input("motor", "is not a motor this mount knows".into()))?,
+    };
+    let style = p.choice("style");
+    match style {
+        "plate" | "bracket" if !m.bolts() => {
+            let why = if m.kind == Kind::Tt { "is bolted through its gearbox, so the clamp holds it" } else { "has no tapped holes in its face to bolt to: choose the clamp" };
+            return Err(Failure::Input("style", format!("the {} {why}", m.name)));
+        }
+        "clamp" if m.kind == Kind::Outrunner => return Err(Failure::Input("style", format!("an outrunner's bell turns: the {} is bolted by its back, on a plate or a bracket", m.name))),
+        _ => {}
+    }
+    let grid = Grid::of(p.choice("grid"), s.scale);
+    let grid_name = p.choice("grid");
+    let show = p.flag("reference");
+    let mut out = json!({"motor": m.name, "style": style});
+    let made = match style {
+        "clamp" if m.kind == Kind::Tt => tt_cradle(host, &m, printer, grid, show, &mut out)?,
+        "clamp" => {
+            let lips = p.num("lips");
+            if lips > printer.overhang + 1e-9 {
+                return Err(Failure::Input("lips", format!("is {}°, steeper than the printer's overhang limit ({}°): the lips would need support", mm(lips), mm(round(printer.overhang)))));
+            }
+            clamp(host, &m, printer, grid, show, lips, &mut out)?
+        }
+        _ => {
+            let t = p.num("thickness");
+            let slot_len = p.num("slot");
+            if style == "bracket" && slot_len > printer.bridge + 1e-9 {
+                return Err(Failure::Input("slot", format!("is {} mm: a bracket's slots lie flat, and their roofs would bridge more than the printer's {} mm", mm(slot_len), mm(printer.bridge))));
+            }
+            let length = p.num("screw_length");
+            let screws = motors::screws(&m, t, length).map_err(|why| Failure::Input(if length > 0.0 { "screw_length" } else { "thickness" }, why))?;
+            let cut = face_cut(&m, printer, p.flag("vents"));
+            let hardware = vec![format!("{} × {} socket or pan head screw", m.holes().len(), screws.name())];
+            let mut faced = json!({
+                "plate_mm": t,
+                "screws": {"screw": screws.name(), "reaches_in_mm": round(screws.engagement), "drawing_allows_mm": screws.limit.map(round), "least_mm": round(motors::least_engagement(m.thread))},
+                "slot": {"mm": slot_len, "pinions_covered": {"module 0.6": round(motors::pinion_range(slot_len, 0.6)), "32P (m 0.794)": round(motors::pinion_range(slot_len, 0.794)), "48P (m 0.529)": round(motors::pinion_range(slot_len, 0.529)), "module 1": round(motors::pinion_range(slot_len, 1.0))}},
+                "relief_mm": round(2.0 * cut.relief_r),
+                "hardware": hardware,
+            });
+            if screws.limit.is_none() {
+                note(&mut faced, "notes", vec![format!("the {}'s drawing gives no screw depth: the screws reach {} mm in; keep them short", m.name, mm(round(screws.engagement)))]);
+            }
+            if let Value::Object(extra) = faced {
+                out.as_object_mut().unwrap().extend(extra);
+            }
+            if style == "plate" {
+                plate(host, &m, printer, &cut, t, slot_len, grid, show, &mut out)?
+            } else {
+                bracket(host, &m, printer, &cut, t, slot_len, grid, show, &mut out)?
+            }
+        }
+    };
+    if let Some(g) = grid {
+        out["grid"] = g.describe(grid_name, printer.hole_comp);
+    }
+    note(&mut out, "notes", material_notes(printer, true));
+    out["print"] = json!({"face": made, "material": printer.material});
+    Ok(out)
+}
+
+/// The grid's holes round a keep-out rectangle `keep` (its centre and half-size): a lattice one
+/// pitch apart about the rectangle's centre, its outermost ring just clear of it, and the plate it
+/// sits in (half-size). Holes inside the keep-out are left out.
+fn ring(g: &Grid, hole: f64, centre: P, keep: [f64; 2]) -> (Vec<P>, [f64; 2]) {
+    let edge = hole / 2.0 + 2.0;
+    // Enough points that the outermost lie past the keep-out on both sides.
+    let count = |half: f64| (2.0 * half / g.pitch + 1e-9).floor() as usize + 2;
+    let (nx, ny) = (count(keep[0]), count(keep[1]));
+    let (xs, ys) = (g.row(nx), g.row(ny));
+    let mut holes = Vec::new();
+    for &y in &ys {
+        for &x in &xs {
+            if x.abs() > keep[0] + 1e-9 || y.abs() > keep[1] + 1e-9 {
+                holes.push([round(centre[0] + x), round(y + centre[1])]);
+            }
+        }
+    }
+    let half = [xs[nx - 1] + edge, ys[ny - 1] + edge];
+    (holes, half)
+}
+
+/// A face plate on XY: the motor's face against its underside, its shaft up through it, the holes
+/// and the relief slotted along +X, and the grid's holes round the motor. Returns the print face.
+#[allow(clippy::too_many_arguments)]
+fn plate(host: &mut dyn Host, m: &Motor, printer: &Printer, cut: &FaceCut, t: f64, slot_len: f64, grid: Option<Grid>, show: bool, out: &mut Value) -> Result<String, Failure> {
+    let d = m.diameter;
+    let centre = [slot_len / 2.0, 0.0];
+    let (holes, hole, half) = match grid {
+        Some(g) => {
+            let hole = g.drawn(printer.hole_comp);
+            let keep = [(d + slot_len) / 2.0 + hole / 2.0 + 1.0, d / 2.0 + hole / 2.0 + 1.0];
+            let (holes, half) = ring(&g, hole, centre, keep);
+            (holes, hole, half)
+        }
+        None => (Vec::new(), 0.0, [(d + slot_len) / 2.0 + 4.0, d / 2.0 + 4.0]),
+    };
+    let mut pieces = rounded([centre[0] - half[0], -half[1]], [centre[0] + half[0], half[1]], 3.0);
+    for h in &cut.holes {
+        pieces.extend(slot(*h, cut.hole_r, slot_len));
+    }
+    pieces.extend(slot(cut.relief, cut.relief_r, slot_len));
+    pieces.extend(holes.iter().map(|&c| circle(c, hole / 2.0)));
+    let stem = format!("Motor plate {}", short_name(m));
+    let mut stems = vec![stem.clone()];
+    if show {
+        stems.push(reference_name(m));
+    }
+    let (mut run, preview) = super::start(host, &stems)?;
+    let (_, name) = run.part(&stem)?;
+    extrude(&mut run, &name, "plate", Plane::Across(0.0), &pieces, 0.0, t, Op::New)?;
+    finish_part(&mut run, &name, &[[centre[0], -half[1], 0.0]], [centre[0], -half[1] + 1.2, 0.0], printer, preview)?;
+    let body = run.body();
+    if show {
+        reference(&mut run, m, Place::HOME)?;
+    }
+    out["body"] = json!(body);
+    out["size_mm"] = json!([round(2.0 * half[0]), round(2.0 * half[1]), t]);
+    out["grid_holes"] = json!(holes.len());
+    run.finish(out)?;
+    Ok("the plate's underside, against the motor".into())
+}
+
+/// An L-bracket: a base on XY with the grid's holes, a face plate standing at x = 0 to `t` across
+/// it, the motor lying along X over the base with its face against the plate and its shaft through
+/// it, and two 45° gussets. The face's holes lie flat: pointed teardrops slotted along Y.
+#[allow(clippy::too_many_arguments)]
+fn bracket(host: &mut dyn Host, m: &Motor, printer: &Printer, cut: &FaceCut, t: f64, slot_len: f64, grid: Option<Grid>, show: bool, out: &mut Value) -> Result<String, Failure> {
+    let d = m.diameter;
+    let gusset_t = 3.0;
+    let axis = t + 1.0 + d / 2.0;
+    let face_half = (d / 2.0 + gusset_t + 1.0).max(m.hole_reach() + cut.hole_r + 2.0) + 2.0;
+    let (y0, y1) = (-face_half, face_half + slot_len);
+    let face_top = cut.holes.iter().map(|h| axis - h[0] + teardrop_top(cut.hole_r) + 2.0).fold(axis + d / 2.0 + 1.0, f64::max).max(axis - cut.relief[0] + teardrop_top(cut.relief_r) + 2.0);
+    // The face's holes and relief, seen along X: u along Y, v up; the motor's X turned to −Z.
+    let mut face = vec![rect([y0, 0.0], [y1, face_top])];
+    for h in &cut.holes {
+        face.extend(teardrop([h[1], axis - h[0]], cut.hole_r, slot_len));
+    }
+    face.extend(teardrop([cut.relief[1], axis - cut.relief[0]], cut.relief_r, slot_len));
+    let length = (0.6 * m.length).max(20.0);
+    let gusset = (0.7 * length).min(0.7 * (face_top - t)).clamp(4.0, 15.0);
+    let (holes, hole) = match grid {
+        Some(g) => {
+            let hole = g.drawn(printer.hole_comp);
+            let size = [length, y1 - y0];
+            let centre = [-length / 2.0, (y0 + y1) / 2.0];
+            let holes: Vec<P> = g.holes(size, hole / 2.0 + 2.0).into_iter().map(|h| [round(h[0] + centre[0]), round(h[1] + centre[1])]).filter(|h| h[0] < -gusset - hole / 2.0 - 1.0).collect();
+            (holes, hole)
+        }
+        None => (Vec::new(), 0.0),
+    };
+    let mut base = vec![rect([-length, y0], [t, y1])];
+    base.extend(holes.iter().map(|&c| circle(c, hole / 2.0)));
+    let stem = format!("Motor bracket {}", short_name(m));
+    let mut stems = vec![stem.clone()];
+    if show {
+        stems.push(reference_name(m));
+    }
+    let (mut run, preview) = super::start(host, &stems)?;
+    let (_, name) = run.part(&stem)?;
+    extrude(&mut run, &name, "base", Plane::Across(0.0), &base, 0.0, t, Op::New)?;
+    extrude(&mut run, &name, "face", yz(), &face, 0.0, t, Op::Join)?;
+    let web = |run: &mut Run, what: &str, y: f64| -> Result<(), Failure> {
+        extrude(run, &name, what, xz(y), &[triangle([0.2, t - 0.2], -gusset - 0.2, gusset + 0.2)], 0.0, gusset_t, Op::Join)
+    };
+    web(&mut run, "gusset -Y", y0 + gusset_t)?;
+    web(&mut run, "gusset +Y", y1)?;
+    let mid = (y0 + y1) / 2.0;
+    let edges = [[-length / 2.0, y0, 0.0], [-length / 2.0, y1, 0.0], [-length, mid, 0.0], [t, mid, 0.0]];
+    finish_part(&mut run, &name, &edges, [-length + 1.2, mid, 0.0], printer, preview)?;
+    let body = run.body();
+    if show {
+        reference(&mut run, m, Place::about_y(FRAC_PI_2).then(&Place::shift([0.0, 0.0, axis])))?;
+    }
+    out["body"] = json!(body);
+    out["axis_height_mm"] = json!(round(axis));
+    out["size_mm"] = json!([round(length + t), round(y1 - y0), round(face_top)]);
+    out["grid_holes"] = json!(holes.len());
+    out["mesh_direction"] = json!("+Y: the motor slides along the face's slots towards its gear");
+    run.finish(out)?;
+    Ok("the base, the face plate standing".into())
+}
+
+/// The room a cradle leaves round a body, on its diameter: a sliding fit and the hole compensation.
+fn cradle_room(printer: &Printer) -> f64 {
+    printer.fit_sliding + printer.hole_comp
+}
+
+/// A clamp: a cradle block whose walls snap over the motor's body (it lies along X), on a base with
+/// slots either side for a cable tie round it, and the grid's holes in its ends.
+fn clamp(host: &mut dyn Host, m: &Motor, printer: &Printer, grid: Option<Grid>, show: bool, lips: f64, out: &mut Value) -> Result<String, Failure> {
+    let r = (m.diameter + cradle_room(printer)) / 2.0;
+    let (wall, foot) = (2.4, 3.0);
+    let axis = foot + r;
+    let top = axis + r * lips.to_radians().sin() + 1.2;
+    let long = (0.5 * m.length).clamp(10.0, 30.0);
+    let half_w = r + wall;
+    let (slots, reach_y) = strap_slots(&[0.0], half_w, 4.0);
+    let mut base = Base { half: [long / 2.0 + 4.0, reach_y], corner: 3.0, slots, ..Base::default() };
+    if let Some(g) = grid {
+        let hole = g.drawn(printer.hole_comp);
+        let (holes, reach) = end_flanges(&g, [long, 2.0 * half_w], hole);
+        base.holes = holes;
+        base.hole = hole;
+        base.half[0] = reach;
+    }
+    let stem = format!("Motor clamp {}", short_name(m));
+    let mut stems = vec![stem.clone()];
+    if show {
+        stems.push(reference_name(m));
+    }
+    let (mut run, preview) = super::start(host, &stems)?;
+    let (_, name) = run.part(&stem)?;
+    extrude(&mut run, &name, "cradle block", Plane::Across(0.0), &[rect([-long / 2.0, -half_w], [long / 2.0, half_w])], 0.0, top, Op::New)?;
+    extrude(&mut run, &name, "base", Plane::Across(0.0), &base.outline(), 0.0, foot, Op::Join)?;
+    extrude(&mut run, &name, "cradle", yz(), &cradle([0.0, axis], r, lips, top + 1.0), -long / 2.0 - 0.5, long + 1.0, Op::Cut)?;
+    finish_part(&mut run, &name, &[[0.0, -base.half[1], 0.0]], [0.0, -half_w + 1.0, 0.0], printer, preview)?;
+    let body = run.body();
+    if show {
+        reference(&mut run, m, Place::about_y(FRAC_PI_2).then(&Place::shift([m.length / 2.0, 0.0, axis])))?;
+    }
+    out["body"] = json!(body);
+    out["cradle_mm"] = json!({"diameter": round(2.0 * r), "axis_height": round(axis), "lips_deg": lips});
+    out["size_mm"] = json!([round(2.0 * base.half[0]), round(2.0 * base.half[1]), round(top)]);
+    out["grid_holes"] = json!(base.holes.len());
+    out["hardware"] = json!(["1 × cable tie 4 mm wide round the motor and the base"]);
+    run.finish(out)?;
+    Ok("the base, the cradle open side up".into())
+}
+
+/// A TT gearmotor's cradle: two walls either side of its gearbox, each with the two Ø3 holes 17.6
+/// apart its screws go through (pointed teardrops), on a base with the grid's holes.
+fn tt_cradle(host: &mut dyn Host, m: &Motor, printer: &Printer, grid: Option<Grid>, show: bool, out: &mut Value) -> Result<String, Failure> {
+    let (body_w, body_h) = (m.diameter, m.flats);
+    let Face::Pair(apart) = m.face else { return Err(Failure::Input("motor", "has no holes to bolt through".into())) };
+    let gap = body_w + cradle_room(printer);
+    let (wall, foot, long) = (3.0, 3.0, 14.0);
+    let low = foot + (body_h - apart) / 2.0;
+    let high = low + apart;
+    let r = (m.thread.clearance + printer.hole_comp) / 2.0;
+    let top = high + r + 3.0;
+    let half_w = gap / 2.0 + wall;
+    let mut base = Base { half: [long / 2.0 + 4.0, half_w + 2.0], corner: 3.0, ..Base::default() };
+    if let Some(g) = grid {
+        let hole = g.drawn(printer.hole_comp);
+        let (holes, reach) = end_flanges(&g, [long, 2.0 * half_w], hole);
+        base.holes = holes;
+        base.hole = hole;
+        base.half[0] = reach;
+    }
+    let grip = gap + 2.0 * wall + 2.4 + 1.0;
+    let screw = motors::LENGTHS.iter().copied().find(|&l| l >= grip).unwrap_or(40.0);
+    let stem = format!("Motor cradle {}", short_name(m));
+    let mut stems = vec![stem.clone()];
+    if show {
+        stems.push(reference_name(m));
+    }
+    let (mut run, preview) = super::start(host, &stems)?;
+    let (_, name) = run.part(&stem)?;
+    let walls = [rect([-long / 2.0, gap / 2.0], [long / 2.0, half_w]), rect([-long / 2.0, -half_w], [long / 2.0, -gap / 2.0])];
+    extrude(&mut run, &name, "base", Plane::Across(0.0), &base.outline(), 0.0, foot, Op::New)?;
+    extrude(&mut run, &name, "walls", Plane::Across(0.0), &walls, 0.0, top, Op::Join)?;
+    let mut holes: Vec<Piece> = teardrop([0.0, low], r, 0.0);
+    holes.extend(teardrop([0.0, high], r, 0.0));
+    extrude(&mut run, &name, "screw holes", xz(half_w + 0.5), &holes, 0.0, 2.0 * half_w + 1.0, Op::Cut)?;
+    finish_part(&mut run, &name, &[[0.0, -base.half[1], 0.0]], [0.0, -half_w + 1.0, 0.0], printer, preview)?;
+    let body = run.body();
+    if show {
+        reference(&mut run, m, Place::shift([0.0, 0.0, foot]))?;
+    }
+    out["body"] = json!(body);
+    out["holes_mm"] = json!({"apart": apart, "heights": [round(low), round(high)]});
+    out["size_mm"] = json!([round(2.0 * base.half[0]), round(2.0 * base.half[1]), round(top)]);
+    out["grid_holes"] = json!(base.holes.len());
+    out["hardware"] = json!([format!("2 × M3 × {} screw through the gearbox, with 2 × M3 nut", mm(screw))]);
+    out["notes"] = json!(["line the TT's two holes up with the cradle's: their place along its gearbox is not in its drawing"]);
+    run.finish(out)?;
+    Ok("the base, the walls standing".into())
+}
+
+fn short_name(m: &Motor) -> String {
+    match m.kind {
+        Kind::Can => m.key.to_string(),
+        _ => m.name.split(" (").next().unwrap_or(m.name).replace("Pololu ", "").replace(" gearmotor", ""),
+    }
+}
+
+fn reference_name(m: &Motor) -> String {
+    format!("{} motor (reference)", short_name(m))
+}
+
+/// The motor as a body of its own: not printed, there to show the fit. Drawn with its face on XY at
+/// z = 0, its body below and its shaft up (an outrunner's bell below its back), then placed.
+fn reference(run: &mut Run, m: &Motor, place: Place) -> Result<(), Failure> {
+    let (index, name) = run.part(&reference_name(m))?;
+    let cylinder = |run: &mut Run, what: &str, d: f64, z0: f64, z1: f64, at: P, new: bool| -> Result<(), Failure> {
+        let mut args = json!({"diameter": round(d), "height": round(z1 - z0), "base": [round(at[0]), round(at[1]), round(z0)], "axis": "Z", "name": format!("{name} {what}")});
+        if new {
+            args["operation"] = json!("new");
+            args["body_name"] = json!(name);
+        } else {
+            args["operation"] = json!("join");
+            args["targets"] = json!([run.body()]);
+        }
+        run.feature("solid.cylinder", args)?;
+        Ok(())
+    };
+    let shaft_at = [0.0, m.offset];
+    match m.kind {
+        Kind::Tt => {
+            // The gearbox, its holes' line at x = 0 near its motor end, its shaft along Y. // unverified: where the holes lie
+            let (w, h, l) = (m.diameter, m.flats, m.length);
+            run.feature("solid.box", json!({"length": l, "width": w, "height": h, "corner": [-6.0, -w / 2.0, 0.0], "operation": "new", "name": format!("{name} gearbox"), "body_name": name}))?;
+            let shaft = json!({"diameter": m.shaft.0, "height": round(w + 2.0 * m.shaft.1), "base": [round(l - 6.0 - 11.25), round(-w / 2.0 - m.shaft.1), round(h / 2.0)], "axis": "Y", "operation": "join", "targets": [run.body()], "name": format!("{name} shaft")});
+            run.feature("solid.cylinder", shaft)?;
+        }
+        Kind::Outrunner => {
+            cylinder(run, "bell", m.diameter, -m.length, -0.5, [0.0, 0.0], true)?;
+            cylinder(run, "shaft", m.shaft.0, -m.length - m.shaft.1, -m.length + 0.1, shaft_at, false)?;
+        }
+        _ => {
+            if m.key.starts_with("n20") {
+                // The 12 × 10 gearbox, then its can.
+                run.feature("solid.box", json!({"length": 12.0, "width": 10.0, "height": 9.0, "corner": [-6.0, -5.0, -9.0], "operation": "new", "name": format!("{name} gearbox"), "body_name": name}))?;
+                cylinder(run, "can", m.diameter, -m.length, -8.9, [0.0, 0.0], false)?;
+            } else {
+                cylinder(run, "body", m.diameter, -m.length, 0.0, [0.0, 0.0], true)?;
+            }
+            if m.boss.1 > 0.0 {
+                cylinder(run, "boss", m.boss.0, -0.1, m.boss.1, shaft_at, false)?;
+            }
+            cylinder(run, "shaft", m.shaft.0, 0.0, m.boss.1 + m.shaft.1, shaft_at, false)?;
+        }
+    }
+    run.place(index, place);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ring_of_holes_clears_the_motor() {
+        let g = Grid::omi(crate::settings::Scale::DEFAULT);
+        let (holes, half) = ring(&g, 5.0, [2.0, 0.0], [22.0, 20.0]);
+        // Six columns and six rows (±5, ±15, ±25) about the centre: the outer ring only.
+        assert_eq!(holes.len(), 36 - 16);
+        assert!(holes.iter().all(|h| (h[0] - 2.0).abs() > 22.0 || h[1].abs() > 20.0));
+        assert!((half[0] - (25.0 + 4.5)).abs() < 1e-9 && (half[1] - (25.0 + 4.5)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_face_relief_clears_the_vents_but_not_the_screws() {
+        let p = Printer::default();
+        let rs540 = motors::motor("540").unwrap();
+        let open = face_cut(&rs540, &p, true);
+        let shut = face_cut(&rs540, &p, false);
+        // Ø13 + 0.6 + 0.2 without vents; with them, out to 1.5 short of the screws' holes.
+        assert!((2.0 * shut.relief_r - 13.8).abs() < 1e-9);
+        assert!((open.relief_r - (12.5 - 1.8 - 1.5)).abs() < 1e-9);
+        // The 37D's relief sits on its offset shaft.
+        assert_eq!(face_cut(&motors::motor("37d").unwrap(), &p, true).relief, [0.0, 7.0]);
+    }
+}
