@@ -20,6 +20,8 @@ For each plugin it reads the crate's version (cargo metadata) and the manifest t
   each picture workshop-description.md shows is one of the listing's (the Workshop finds them by
   file name among the listing's pictures); each one README.md shows is a shot's (an animation's
   .gif too). With --listing, the files themselves: each one there, at most 10 MiB, of its type.
+  A plugin whose entries shots.py can't run (an exporter) has no shots.json: its own tools draw
+  its pictures into its drafts' images/, which are checked as files, the cover 4:3.
 - Help links: every "More about this field" link (x-solidcraft-help) in the manifest is
   https://github.com/omigamedev/<id>#<anchor>, and that README has a section with the anchor, as
   GitHub makes them: the heading's text in lower case, without punctuation, spaces as dashes.
@@ -196,6 +198,10 @@ class Plugin:
             self.listing, self.listing_problem = None, f"{LISTING} is not a JSON object"
         self.manifest, self.manifest_problem = built_manifest(plugin)
         self.shots, self.shots_problem = shot_list(plugin)
+        # A plugin whose entries tools/shots.py can't run (an exporter: shots.py runs commands)
+        # draws its pictures with tools of its own into its drafts' images/, and has no shots.json:
+        # its pictures are checked as files, as a plugin repository's are.
+        self.drawn = not repo and self.shots is None and (folder / "images").is_dir()
         self.problems = 0
 
     def report(self, check, problems, done):
@@ -269,7 +275,7 @@ class Plugin:
                     problems.append(f"the first image is {images[0]}, not the cover: images/{name}.png, the first still of shots.json")
                 if width * 3 != height * 4:
                     problems.append(f"the cover, {name}, is {width} x {height}: the Workshop shows it 4:3")
-        if self.repo and images and isinstance(images[0], str) and images[0].lower().endswith(".png") and (self.folder / images[0]).is_file():
+        if (self.repo or self.drawn) and images and isinstance(images[0], str) and images[0].lower().endswith(".png") and (self.folder / images[0]).is_file():
             width, height = png_size(self.folder / images[0])
             if width * 3 != height * 4:
                 problems.append(f"{images[0]} is {width} x {height}: the Workshop shows the cover 4:3")
@@ -279,7 +285,9 @@ class Plugin:
 
     def pictures(self):
         problems, images = [], [p for p in self.images() if isinstance(p, str)]
-        if self.shots is None:
+        if self.drawn:
+            stills = animations = set()
+        elif self.shots is None:
             problems.append(f"{self.shots_problem}: the pictures can't be traced to the shots that make them")
             stills = animations = set()
         else:
@@ -289,7 +297,7 @@ class Plugin:
                 name = path[len("images/"):-len(".png")] if path.startswith("images/") and path.endswith(".png") else None
                 if name not in stills:
                     problems.append(f"the listing names {path}, which is no still of shots.json: tools/shots.py does not make it")
-        if self.repo:
+        if self.repo or self.drawn:
             problems += [f"{path} {why}" for path in images for why in self.file_problems(path)]
         names = {Path(p).name for p in images}
         description = self.folder / DESCRIPTION
@@ -300,15 +308,16 @@ class Plugin:
         readme = self.folder / README
         readme_shows = pictures(readme.read_text(encoding="utf-8")) if readme.is_file() else []
         for path in readme_shows:
-            if self.repo:
+            if self.repo or self.drawn:
                 if not (self.folder / path).is_file():
-                    problems.append(f"{README} shows {path}, which is not in the repository")
+                    problems.append(f"{README} shows {path}, which is not in the {'repository' if self.repo else 'drafts'}")
             elif self.shots is not None:
                 stem, suffix = Path(path).stem, Path(path).suffix.lower()
                 if not path.startswith("images/") or stem not in (animations if suffix == ".gif" else stills if suffix == ".png" else ()):
                     problems.append(f"{README} shows {path}, which no shot of shots.json makes")
-        each = "there" if self.repo else "a shot's"
-        return problems, (f"the listing's {len(images)} are stills of shots.json{', each there' if self.repo else ''}; "
+        each = "there" if self.repo or self.drawn else "a shot's"
+        made = "drawn by the plugin's own tools, each there" if self.drawn else f"stills of shots.json{', each there' if self.repo else ''}"
+        return problems, (f"the listing's {len(images)} are {made}; "
                           f"{DESCRIPTION} shows {len(shown)} of them; {README} shows {len(readme_shows)}, each {each}")
 
     def file_problems(self, path):

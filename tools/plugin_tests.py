@@ -285,7 +285,7 @@ class PluginTests:
         """Writes a case into the tests folder as <name>.json, in one step."""
         replace(self.tests / f"{name}.json", json.dumps(case, indent=2, ensure_ascii=False) + "\n")
 
-    def save_design(self, name, steps):
+    def make_design(self, name, steps):
         """Runs `steps` in a new design and saves it in the scratch folder, for cases to start from:
         (where it is, whether it differs from the tests folder's `name`). It is not saved in the
         tests folder itself, so SolidCraft leaves no <name>.bak there, and whether it differs is
@@ -295,6 +295,16 @@ class PluginTests:
         self.run(steps, save=saved)
         now = design_text(saved)
         return saved, not (now is not None and kept.exists() and design_text(kept) == now)
+
+    def save_design(self, name, steps):
+        """Runs `steps` in a new design and keeps it in the tests folder as `name`, in one step,
+        when it differs from the design there: whether it did. For a script that writes its own
+        cases (OmiLaser Export's); write() keeps the designs it makes only once every case ran."""
+        saved, changed = self.make_design(name, steps)
+        if changed:
+            self.tests.mkdir(parents=True, exist_ok=True)
+            replace(self.tests / name, source=saved)
+        return changed
 
     def refusal(self, c, design):
         """What error case `c` expects, from running its entry in `design` (None: a new design):
@@ -387,7 +397,7 @@ class PluginTests:
                 if only and (name not in needed or (self.tests / name).exists()):
                     continue
                 try:
-                    made[name] = self.save_design(name, steps)
+                    made[name] = self.make_design(name, steps)
                 except Failed as e:
                     sys.exit(f"plugin_tests.py: design {name} could not be made, so nothing was written: {e}")
             written, failed = {}, []

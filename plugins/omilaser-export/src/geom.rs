@@ -1,0 +1,926 @@
+//! Flat geometry in millimetres: the paths, circles and ellipses a laser follows, the rigid maps
+//! that place them, their bounds, and the curves of a SolidCraft sketch (`sketch.inspect`) turned
+//! into them and joined end to end into contours.
+
+use serde_json::Value;
+use std::collections::HashMap;
+use std::f64::consts::{FRAC_PI_4, PI, TAU};
+
+pub type P = [f64; 2];
+
+fn add(a: P, b: P) -> P {
+    [a[0] + b[0], a[1] + b[1]]
+}
+fn sub(a: P, b: P) -> P {
+    [a[0] - b[0], a[1] - b[1]]
+}
+fn mul(a: P, k: f64) -> P {
+    [a[0] * k, a[1] * k]
+}
+fn dist(a: P, b: P) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+/// One piece of a path, from where the one before it ends.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Seg {
+    Line(P),
+    /// A circular arc about `c` to `to`, counter-clockwise when `ccw`.
+    Arc { c: P, to: P, ccw: bool },
+    /// A cubic Bézier through its two control points to the third point.
+    Cubic(P, P, P),
+}
+
+impl Seg {
+    pub fn end(&self) -> P {
+        match *self {
+            Seg::Line(p) => p,
+            Seg::Arc { to, .. } => to,
+            Seg::Cubic(_, _, p) => p,
+        }
+    }
+}
+
+/// A path: a start, then pieces end to end. A closed one ends where it starts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Path {
+    pub start: P,
+    pub segs: Vec<Seg>,
+    pub closed: bool,
+}
+
+impl Path {
+    pub fn end(&self) -> P {
+        self.segs.last().map_or(self.start, Seg::end)
+    }
+
+    /// The same path run the other way.
+    pub fn reversed(&self) -> Path {
+        let mut points = vec![self.start];
+        points.extend(self.segs.iter().map(Seg::end));
+        let segs = self
+            .segs
+            .iter()
+            .enumerate()
+            .rev()
+            .map(|(i, s)| {
+                let back = points[i];
+                match *s {
+                    Seg::Line(_) => Seg::Line(back),
+                    Seg::Arc { c, ccw, .. } => Seg::Arc { c, to: back, ccw: !ccw },
+                    Seg::Cubic(c1, c2, _) => Seg::Cubic(c2, c1, back),
+                }
+            })
+            .collect();
+        Path { start: self.end(), segs, closed: self.closed }
+    }
+}
+
+/// What a laser follows: a path, or a whole circle or ellipse (LightBurn keeps those as shapes of
+/// their own).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shape {
+    Path(Path),
+    Circle { c: P, r: f64 },
+    /// An ellipse about `c`: its semi-axis `rx` along `angle` (radians from X), `ry` across it.
+    Ellipse { c: P, rx: f64, ry: f64, angle: f64 },
+}
+
+impl Shape {
+    /// Whether it encloses a region: a closed path, a circle or an ellipse.
+    pub fn closed(&self) -> bool {
+        match self {
+            Shape::Path(p) => p.closed,
+            _ => true,
+        }
+    }
+
+    pub fn mapped(&self, m: &Map) -> Shape {
+        match self {
+            Shape::Path(p) => Shape::Path(m.path(p)),
+            Shape::Circle { c, r } => Shape::Circle { c: m.apply(*c), r: *r },
+            Shape::Ellipse { c, rx, ry, angle } => {
+                let d = m.direction([angle.cos(), angle.sin()]);
+                Shape::Ellipse { c: m.apply(*c), rx: *rx, ry: *ry, angle: d[1].atan2(d[0]) }
+            }
+        }
+    }
+
+    pub fn bounds(&self) -> Bounds {
+        let mut b = Bounds::EMPTY;
+        match self {
+            Shape::Path(p) => {
+                let mut at = p.start;
+                b.add(at);
+                for s in &p.segs {
+                    match *s {
+                        Seg::Line(to) => b.add(to),
+                        Seg::Arc { c, to, ccw } => {
+                            let (r, a0, sweep) = arc_angles(at, c, to, ccw);
+                            b.add(to);
+                            for k in 0..4 {
+                                let a = f64::from(k) * PI / 2.0;
+                                if within_sweep(a0, sweep, a) {
+                                    b.add([c[0] + r * a.cos(), c[1] + r * a.sin()]);
+                                }
+                            }
+                        }
+                        Seg::Cubic(c1, c2, to) => {
+                            b.add(to);
+                            for t in cubic_extrema(at, c1, c2, to) {
+                                b.add(cubic_at(at, c1, c2, to, t));
+                            }
+                        }
+                    }
+                    at = s.end();
+                }
+            }
+            Shape::Circle { c, r } => {
+                b.add([c[0] - r, c[1] - r]);
+                b.add([c[0] + r, c[1] + r]);
+            }
+            Shape::Ellipse { c, rx, ry, angle } => {
+                let (s, k) = angle.sin_cos();
+                let hx = (rx * k).hypot(ry * s);
+                let hy = (rx * s).hypot(ry * k);
+                b.add([c[0] - hx, c[1] - hy]);
+                b.add([c[0] + hx, c[1] + hy]);
+            }
+        }
+        b
+    }
+}
+
+/// A box round some shapes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bounds {
+    pub min: P,
+    pub max: P,
+}
+
+impl Bounds {
+    pub const EMPTY: Bounds = Bounds { min: [f64::INFINITY; 2], max: [f64::NEG_INFINITY; 2] };
+
+    pub fn add(&mut self, p: P) {
+        for ((lo, hi), x) in self.min.iter_mut().zip(self.max.iter_mut()).zip(p) {
+            *lo = lo.min(x);
+            *hi = hi.max(x);
+        }
+    }
+
+    pub fn join(&mut self, other: &Bounds) {
+        if !other.is_empty() {
+            self.add(other.min);
+            self.add(other.max);
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.min[0] > self.max[0]
+    }
+
+    pub fn width(&self) -> f64 {
+        if self.is_empty() {
+            0.0
+        } else {
+            self.max[0] - self.min[0]
+        }
+    }
+
+    pub fn height(&self) -> f64 {
+        if self.is_empty() {
+            0.0
+        } else {
+            self.max[1] - self.min[1]
+        }
+    }
+}
+
+/// A rigid map of the plane, as LightBurn writes one (`XForm a b c d e f`):
+/// x' = a·x + c·y + e, y' = b·x + d·y + f.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Map {
+    pub a: f64,
+    pub b: f64,
+    pub c: f64,
+    pub d: f64,
+    pub e: f64,
+    pub f: f64,
+}
+
+impl Map {
+    pub const ID: Map = Map { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 };
+
+    pub fn translate(dx: f64, dy: f64) -> Map {
+        Map { e: dx, f: dy, ..Map::ID }
+    }
+
+    pub fn apply(&self, p: P) -> P {
+        [self.a * p[0] + self.c * p[1] + self.e, self.b * p[0] + self.d * p[1] + self.f]
+    }
+
+    /// A direction, turned (and mirrored) as the map turns it.
+    pub fn direction(&self, v: P) -> P {
+        [self.a * v[0] + self.c * v[1], self.b * v[0] + self.d * v[1]]
+    }
+
+    /// This map, then `next`.
+    pub fn then(&self, next: &Map) -> Map {
+        Map {
+            a: next.a * self.a + next.c * self.b,
+            b: next.b * self.a + next.d * self.b,
+            c: next.a * self.c + next.c * self.d,
+            d: next.b * self.c + next.d * self.d,
+            e: next.a * self.e + next.c * self.f + next.e,
+            f: next.b * self.e + next.d * self.f + next.f,
+        }
+    }
+
+    /// Whether it mirrors, turning counter-clockwise into clockwise.
+    pub fn mirrors(&self) -> bool {
+        self.a * self.d - self.b * self.c < 0.0
+    }
+
+    pub fn path(&self, p: &Path) -> Path {
+        let flip = self.mirrors();
+        let segs = p
+            .segs
+            .iter()
+            .map(|s| match *s {
+                Seg::Line(to) => Seg::Line(self.apply(to)),
+                Seg::Arc { c, to, ccw } => Seg::Arc { c: self.apply(c), to: self.apply(to), ccw: ccw != flip },
+                Seg::Cubic(c1, c2, to) => Seg::Cubic(self.apply(c1), self.apply(c2), self.apply(to)),
+            })
+            .collect();
+        Path { start: self.apply(p.start), segs, closed: p.closed }
+    }
+}
+
+/// An arc's radius, start angle and sweep (counter-clockwise positive, never zero: an arc that
+/// ends where it starts goes all the way round).
+pub fn arc_angles(from: P, c: P, to: P, ccw: bool) -> (f64, f64, f64) {
+    let r = dist(from, c);
+    let a0 = (from[1] - c[1]).atan2(from[0] - c[0]);
+    let a1 = (to[1] - c[1]).atan2(to[0] - c[0]);
+    let mut sweep = if ccw { (a1 - a0).rem_euclid(TAU) } else { -(a0 - a1).rem_euclid(TAU) };
+    if sweep.abs() < 1e-12 {
+        sweep = if ccw { TAU } else { -TAU };
+    }
+    (r, a0, sweep)
+}
+
+/// Whether the angle `a` lies on the sweep from `a0`.
+fn within_sweep(a0: f64, sweep: f64, a: f64) -> bool {
+    let d = if sweep >= 0.0 { (a - a0).rem_euclid(TAU) } else { (a0 - a).rem_euclid(TAU) };
+    d <= sweep.abs()
+}
+
+/// An arc as cubic Béziers, none over 45°, each as its two control points and its end: off the
+/// circle by at most 4.2 millionths of its radius.
+pub fn arc_cubics(from: P, c: P, to: P, ccw: bool) -> Vec<(P, P, P)> {
+    let (r, a0, sweep) = arc_angles(from, c, to, ccw);
+    let n = (sweep.abs() / FRAC_PI_4 - 1e-9).ceil().max(1.0) as usize;
+    let phi = sweep / n as f64;
+    let k = 4.0 / 3.0 * (phi / 4.0).tan() * r;
+    let at = |a: f64| [c[0] + r * a.cos(), c[1] + r * a.sin()];
+    let tangent = |a: f64| [-a.sin(), a.cos()];
+    (0..n)
+        .map(|i| {
+            let (t0, t1) = (a0 + phi * i as f64, a0 + phi * (i + 1) as f64);
+            let (p0, p3) = (at(t0), if i + 1 == n { to } else { at(t1) });
+            (add(p0, mul(tangent(t0), k)), sub(p3, mul(tangent(t1), k)), p3)
+        })
+        .collect()
+}
+
+fn cubic_at(p0: P, c1: P, c2: P, p3: P, t: f64) -> P {
+    let u = 1.0 - t;
+    let w = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+    [0, 1].map(|i| w[0] * p0[i] + w[1] * c1[i] + w[2] * c2[i] + w[3] * p3[i])
+}
+
+/// Where a cubic turns back along X or Y, strictly inside it.
+fn cubic_extrema(p0: P, c1: P, c2: P, p3: P) -> Vec<f64> {
+    let mut out = Vec::new();
+    for i in 0..2 {
+        // The derivative's coefficients: a t² + b t + c.
+        let a = -p0[i] + 3.0 * c1[i] - 3.0 * c2[i] + p3[i];
+        let b = 2.0 * (p0[i] - 2.0 * c1[i] + c2[i]);
+        let c = c1[i] - p0[i];
+        if a.abs() < 1e-12 {
+            if b.abs() > 1e-12 {
+                out.push(-c / b);
+            }
+        } else {
+            let disc = b * b - 4.0 * a * c;
+            if disc >= 0.0 {
+                let s = disc.sqrt();
+                out.push((-b + s) / (2.0 * a));
+                out.push((-b - s) / (2.0 * a));
+            }
+        }
+    }
+    out.retain(|t| *t > 0.0 && *t < 1.0);
+    out
+}
+
+/// A sketch curve, as `sketch.inspect` gives it, made into a path or a closed shape: `Ok(None)`
+/// for a construction curve, `Err` with why for one the exporter can't follow.
+pub fn curve(c: &Value) -> Result<Option<Shape>, String> {
+    if c.get("construction").and_then(Value::as_bool) == Some(true) {
+        return Ok(None);
+    }
+    let kind = c.get("type").and_then(Value::as_str).unwrap_or("");
+    let at = |key: &str| -> Result<P, String> {
+        let v = c.get(key).and_then(Value::as_array).ok_or_else(|| format!("a {kind} without its {key}"))?;
+        match (v.first().and_then(Value::as_f64), v.get(1).and_then(Value::as_f64)) {
+            (Some(x), Some(y)) if x.is_finite() && y.is_finite() => Ok([x, y]),
+            _ => Err(format!("a {kind} whose {key} is not a point")),
+        }
+    };
+    let number = |key: &str| c.get(key).and_then(Value::as_f64).filter(|x| x.is_finite());
+    let open = |start: P, segs: Vec<Seg>| Shape::Path(Path { start, segs, closed: false });
+    Ok(Some(match kind {
+        "line" => open(at("start_at")?, vec![Seg::Line(at("end_at")?)]),
+        "arc" => open(at("start_at")?, vec![Seg::Arc { c: at("center_at")?, to: at("end_at")?, ccw: true }]),
+        "circle" => {
+            let r = number("radius").filter(|r| *r > 0.0).ok_or("a circle without its radius")?;
+            Shape::Circle { c: at("center_at")?, r }
+        }
+        "ellipse" => {
+            let (c, major) = (at("center_at")?, at("major_at")?);
+            let rx = dist(c, major);
+            let ry = number("minor_radius").filter(|r| *r > 0.0).ok_or("an ellipse without its minor radius")?;
+            if rx <= 0.0 {
+                return Err("an ellipse of no size".into());
+            }
+            Shape::Ellipse { c, rx, ry, angle: (major[1] - c[1]).atan2(major[0] - c[0]) }
+        }
+        "spline" => spline(c)?,
+        "conic" => {
+            let rho = number("rho").filter(|r| *r > 0.0 && *r < 1.0).ok_or("a conic without its rho")?;
+            let (a, apex, b) = (at("start_at")?, at("apex_at")?, at("end_at")?);
+            // A rational quadratic Bézier: its middle weight w makes the shoulder point rho of the way
+            // from the chord's middle to the apex, rho = w / (1 + w).
+            let w = rho / (1.0 - rho);
+            let segs = (1..=CONIC_SAMPLES)
+                .map(|i| {
+                    let t = i as f64 / CONIC_SAMPLES as f64;
+                    let u = 1.0 - t;
+                    let (wa, wm, wb) = (u * u, 2.0 * u * t * w, t * t);
+                    let s = wa + wm + wb;
+                    Seg::Line([0, 1].map(|k| (wa * a[k] + wm * apex[k] + wb * b[k]) / s))
+                })
+                .collect();
+            open(a, segs)
+        }
+        other => return Err(format!("a curve of a kind it does not know (`{other}`)")),
+    }))
+}
+
+/// Straight pieces a conic is followed with.
+const CONIC_SAMPLES: usize = 48;
+/// Straight pieces each knot span of a control spline is followed with, as SolidCraft draws one.
+const SPAN_SAMPLES: usize = 24;
+
+/// A spline curve: a fit spline's exact cubic pieces, as SolidCraft makes them, or a control
+/// spline followed closely by straight pieces.
+fn spline(c: &Value) -> Result<Shape, String> {
+    let points: Vec<P> = c
+        .get("points_at")
+        .and_then(Value::as_array)
+        .ok_or("a spline without its points")?
+        .iter()
+        .map(|p| match (p.get(0).and_then(Value::as_f64), p.get(1).and_then(Value::as_f64)) {
+            (Some(x), Some(y)) if x.is_finite() && y.is_finite() => Ok([x, y]),
+            _ => Err("a spline point that is not a point".to_string()),
+        })
+        .collect::<Result<_, _>>()?;
+    let periodic = c.get("periodic").and_then(Value::as_bool) == Some(true);
+    let control = c.get("control").and_then(Value::as_bool) == Some(true);
+    if points.len() < 2 {
+        return Err("a spline of fewer than two points".into());
+    }
+    if control {
+        let degree = c.get("degree").and_then(Value::as_u64).unwrap_or(3).clamp(1, 9) as usize;
+        let nums = |key: &str| c.get(key).and_then(Value::as_array).map(|v| v.iter().filter_map(Value::as_f64).collect::<Vec<f64>>()).unwrap_or_default();
+        let polyline = control_polyline(&points, degree, &nums("knots"), &nums("weights"), periodic)?;
+        let start = polyline[0];
+        let segs = polyline[1..].iter().map(|p| Seg::Line(*p)).collect();
+        return Ok(Shape::Path(Path { start, segs, closed: periodic }));
+    }
+    let handles: Vec<P> = c
+        .get("tangent_handles")
+        .and_then(Value::as_array)
+        .map(|hs| hs.iter().filter_map(|h| h.get("at").and_then(Value::as_array)).filter_map(|a| Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?])).collect())
+        .unwrap_or_default();
+    let pieces = if handles.is_empty() { fit_cubics(&points, periodic)? } else { handle_cubics(&points, &handles, periodic)? };
+    let segs = pieces.iter().map(|q| Seg::Cubic(q[1], q[2], q[3])).collect();
+    Ok(Shape::Path(Path { start: points[0], segs, closed: periodic }))
+}
+
+/// The cubic pieces of the fit spline through `p`: natural cubic interpolation with chord-length
+/// parameters, or for a periodic one (its last point its first again) the closed C2 interpolation,
+/// the curve SolidCraft draws through its fit points.
+pub fn fit_cubics(p: &[P], periodic: bool) -> Result<Vec<[P; 4]>, String> {
+    if periodic {
+        if p.len() < 4 || p.first() != p.last() {
+            return Err("a closed spline that does not close".into());
+        }
+        let n = p.len() - 1;
+        let h: Vec<f64> = (0..n).map(|i| dist(p[i], p[i + 1])).collect();
+        if h.iter().any(|x| *x <= 1e-9) {
+            return Err("a closed spline with two points in one place".into());
+        }
+        let prev = |i: usize| (i + n - 1) % n;
+        // h[i-1]·M[i-1] + 2(h[i-1] + h[i])·M[i] + h[i]·M[i+1] = 6·(slope[i] − slope[i-1]), round the loop.
+        let lower: Vec<f64> = (0..n).map(|i| h[prev(i)]).collect();
+        let diag: Vec<f64> = (0..n).map(|i| 2.0 * (h[prev(i)] + h[i])).collect();
+        let upper: Vec<f64> = h.clone();
+        let rhs: Vec<P> = (0..n).map(|i| mul(sub(mul(sub(p[i + 1], p[i]), 1.0 / h[i]), mul(sub(p[i], p[prev(i)]), 1.0 / h[prev(i)])), 6.0)).collect();
+        let m = cyclic_solve(&lower, &diag, &upper, &rhs).ok_or("a closed spline whose curve does not solve")?;
+        return Ok((0..n)
+            .map(|i| {
+                let j = (i + 1) % n;
+                let chord = sub(p[i + 1], p[i]);
+                let k = h[i] * h[i] / 6.0;
+                let t0 = sub(chord, mul(add(mul(m[i], 2.0), m[j]), k));
+                let t1 = add(chord, mul(add(m[i], mul(m[j], 2.0)), k));
+                [p[i], add(p[i], mul(t0, 1.0 / 3.0)), sub(p[i + 1], mul(t1, 1.0 / 3.0)), p[i + 1]]
+            })
+            .collect());
+    }
+    let n = p.len();
+    let h: Vec<f64> = (0..n - 1).map(|i| dist(p[i], p[i + 1]).max(1e-9)).collect();
+    if n == 2 {
+        let d = sub(p[1], p[0]);
+        return Ok(vec![[p[0], add(p[0], mul(d, 1.0 / 3.0)), sub(p[1], mul(d, 1.0 / 3.0)), p[1]]]);
+    }
+    // The natural ends: no curvature at the first and last points. Thomas' algorithm for the rest.
+    let m_count = n - 2;
+    let mut diag: Vec<f64> = (0..m_count).map(|i| 2.0 * (h[i] + h[i + 1])).collect();
+    let mut rhs: Vec<P> = (0..m_count).map(|i| mul(sub(mul(sub(p[i + 2], p[i + 1]), 1.0 / h[i + 1]), mul(sub(p[i + 1], p[i]), 1.0 / h[i])), 6.0)).collect();
+    for i in 1..m_count {
+        let w = h[i] / diag[i - 1];
+        diag[i] -= w * h[i];
+        rhs[i] = sub(rhs[i], mul(rhs[i - 1], w));
+    }
+    let mut sol = vec![[0.0; 2]; m_count];
+    for i in (0..m_count).rev() {
+        let next = if i + 1 < m_count { mul(sol[i + 1], h[i + 1]) } else { [0.0; 2] };
+        sol[i] = mul(sub(rhs[i], next), 1.0 / diag[i]);
+    }
+    let mm = |i: usize| if i == 0 || i == n - 1 { [0.0; 2] } else { sol[i - 1] };
+    Ok((0..n - 1)
+        .map(|i| {
+            let slope = mul(sub(p[i + 1], p[i]), 1.0 / h[i]);
+            let d0 = sub(slope, mul(add(mul(mm(i), 2.0), mm(i + 1)), h[i] / 6.0));
+            let d1 = add(slope, mul(add(mm(i), mul(mm(i + 1), 2.0)), h[i] / 6.0));
+            [p[i], add(p[i], mul(d0, h[i] / 3.0)), sub(p[i + 1], mul(d1, h[i] / 3.0)), p[i + 1]]
+        })
+        .collect())
+}
+
+/// Solves a cyclic tridiagonal system (each row `lower[i]·x[i-1] + diag[i]·x[i] + upper[i]·x[i+1]
+/// = rhs[i]`, the indices round the loop) by Sherman and Morrison's correction of a plain one.
+fn cyclic_solve(lower: &[f64], diag: &[f64], upper: &[f64], rhs: &[P]) -> Option<Vec<P>> {
+    let n = diag.len();
+    if n < 3 {
+        return None;
+    }
+    let (alpha, beta) = (upper[n - 1], lower[0]);
+    let gamma = -diag[0];
+    let mut d = diag.to_vec();
+    d[0] -= gamma;
+    d[n - 1] -= alpha * beta / gamma;
+    let thomas = |r: Vec<P>| -> Option<Vec<P>> {
+        let (mut c, mut r, mut d) = (upper.to_vec(), r, d.clone());
+        for i in 1..n {
+            let w = lower[i] / d[i - 1];
+            if !w.is_finite() {
+                return None;
+            }
+            d[i] -= w * c[i - 1];
+            r[i] = sub(r[i], mul(r[i - 1], w));
+        }
+        c[n - 1] = 0.0;
+        let mut x = vec![[0.0; 2]; n];
+        for i in (0..n).rev() {
+            let next = if i + 1 < n { mul(x[i + 1], c[i]) } else { [0.0; 2] };
+            x[i] = mul(sub(r[i], next), 1.0 / d[i]);
+            if !x[i][0].is_finite() || !x[i][1].is_finite() {
+                return None;
+            }
+        }
+        Some(x)
+    };
+    let x = thomas(rhs.to_vec())?;
+    let mut u = vec![[0.0; 2]; n];
+    u[0] = [gamma, gamma];
+    u[n - 1] = [alpha, alpha];
+    let z = thomas(u)?;
+    let factor = [0, 1].map(|k| (x[0][k] + beta * x[n - 1][k] / gamma) / (1.0 + z[0][k] + beta * z[n - 1][k] / gamma));
+    Some(x.iter().zip(&z).map(|(x, z)| [x[0] - factor[0] * z[0], x[1] - factor[1] * z[1]]).collect())
+}
+
+/// The length a fit spline's tangent handle at point `i` is measured against, as SolidCraft
+/// measures it: a third of the mean of the chords either side (of the one chord at an open end).
+fn handle_unit(p: &[P], periodic: bool, i: usize) -> f64 {
+    let chord = |a: usize, b: usize| (a < p.len() && b < p.len()).then(|| dist(p[a], p[b]));
+    let count = if periodic { p.len().saturating_sub(1) } else { p.len() };
+    let before = if i > 0 {
+        chord(i - 1, i)
+    } else if periodic && count > 0 {
+        chord(count - 1, count)
+    } else {
+        None
+    };
+    let after = if i + 1 < p.len() { chord(i, i + 1) } else { None };
+    let unit = match (before, after) {
+        (Some(a), Some(b)) => (a + b) / 2.0,
+        (Some(a), None) | (None, Some(a)) => a,
+        (None, None) => 1.0,
+    } / 3.0;
+    if unit.is_finite() {
+        unit.max(1e-9)
+    } else {
+        1.0
+    }
+}
+
+/// The cubic pieces of a fit spline whose tangent handles were moved: each fit point's handle
+/// gives the curve's direction and speed there.
+fn handle_cubics(p: &[P], handles: &[P], periodic: bool) -> Result<Vec<[P; 4]>, String> {
+    let count = if periodic { p.len().saturating_sub(1) } else { p.len() };
+    if handles.len() != count {
+        return Err("a spline whose tangent handles do not match its points".into());
+    }
+    let d: Vec<P> = handles
+        .iter()
+        .enumerate()
+        .map(|(i, h)| {
+            let v = if periodic || i + 1 < p.len() { sub(*h, p[i]) } else { sub(p[i], *h) };
+            mul(v, 1.0 / handle_unit(p, periodic, i))
+        })
+        .collect();
+    let spans = if periodic { count } else { p.len() - 1 };
+    Ok((0..spans)
+        .map(|i| {
+            let next = if i + 1 == count { 0 } else { i + 1 };
+            let chord = dist(p[i], p[i + 1]).max(1e-9);
+            [p[i], add(p[i], mul(d[i], chord / 3.0)), sub(p[i + 1], mul(d[next], chord / 3.0)), p[i + 1]]
+        })
+        .collect())
+}
+
+/// A control spline as points along it: the clamped uniform B-spline over its points unless it
+/// gives its own knots and weights, or the closed uniform one when periodic, as SolidCraft makes
+/// them; each knot span followed by [`SPAN_SAMPLES`] straight pieces.
+fn control_polyline(ctrl: &[P], degree: usize, knots: &[f64], weights: &[f64], periodic: bool) -> Result<Vec<P>, String> {
+    let n = ctrl.len();
+    let w: Vec<f64> = if weights.len() == n { weights.to_vec() } else { vec![1.0; n] };
+    if w.iter().any(|x| x.is_nan() || *x <= 0.0) {
+        return Err("a spline with a weight that is not positive".into());
+    }
+    let (pts, wts, d, knots, lo, hi) = if periodic {
+        let d = degree;
+        if n < d + 1 {
+            return Err("a closed spline of too few points for its degree".into());
+        }
+        let pts: Vec<P> = (0..n + d).map(|i| ctrl[i % n]).collect();
+        let wts: Vec<f64> = (0..n + d).map(|i| w[i % n]).collect();
+        let knots: Vec<f64> = (0..=n + 2 * d).map(|i| i as f64).collect();
+        (pts, wts, d, knots, d as f64, (n + d) as f64)
+    } else {
+        let d = degree.min(n - 1);
+        let knots = if knots.len() == n + d + 1 {
+            knots.to_vec()
+        } else {
+            let spans = n - d;
+            let mut k = vec![0.0; d + 1];
+            k.extend((1..spans).map(|i| i as f64 / spans as f64));
+            k.extend(std::iter::repeat_n(1.0, d + 1));
+            k
+        };
+        if knots.windows(2).any(|w| w[1] < w[0]) {
+            return Err("a spline whose knots go backwards".into());
+        }
+        let (lo, hi) = (knots[d], knots[n]);
+        (ctrl.to_vec(), w, d, knots, lo, hi)
+    };
+    // Every distinct knot inside the domain bounds a span.
+    let mut breaks: Vec<f64> = knots.iter().copied().filter(|k| *k >= lo && *k <= hi).collect();
+    breaks.dedup();
+    if breaks.len() < 2 {
+        return Err("a spline of no length".into());
+    }
+    let mut out = Vec::new();
+    for span in breaks.windows(2) {
+        for s in 0..SPAN_SAMPLES {
+            if !out.is_empty() && s == 0 {
+                continue;
+            }
+            out.push(de_boor(&pts, &wts, d, &knots, span[0] + (span[1] - span[0]) * s as f64 / SPAN_SAMPLES as f64));
+        }
+        out.push(de_boor(&pts, &wts, d, &knots, span[1]));
+    }
+    out.dedup();
+    if periodic {
+        if let Some(first) = out.first().copied() {
+            *out.last_mut().unwrap_or(&mut [0.0; 2]) = first;
+        }
+    }
+    Ok(out)
+}
+
+/// The point of a (rational) B-spline at `t`, by de Boor's algorithm.
+fn de_boor(p: &[P], w: &[f64], d: usize, k: &[f64], t: f64) -> P {
+    let n = p.len();
+    // The span: the last knot interval [k[s], k[s+1]) holding t, within d..n-1.
+    let mut s = d;
+    while s + 1 < n && k[s + 1] <= t {
+        s += 1;
+    }
+    let mut v: Vec<[f64; 3]> = (0..=d).map(|j| {
+        let i = s + j - d;
+        [p[i][0] * w[i], p[i][1] * w[i], w[i]]
+    }).collect();
+    for r in 1..=d {
+        for j in (r..=d).rev() {
+            let i = s + j - d;
+            let den = k[i + d - r + 1] - k[i];
+            let a = if den.abs() < 1e-300 { 0.0 } else { (t - k[i]) / den };
+            v[j] = [0, 1, 2].map(|c| (1.0 - a) * v[j - 1][c] + a * v[j][c]);
+        }
+    }
+    let h = v[d];
+    [h[0] / h[2], h[1] / h[2]]
+}
+
+/// Points nearer than this (mm) are one point where curves meet.
+pub const JOIN: f64 = 1e-4;
+
+/// Joins open paths end to end into the longest runs they make, closing those that come back to
+/// their start; closed shapes are kept as they are. A point where three or more meet starts a new
+/// run for the curves left over.
+pub fn chain(shapes: Vec<Shape>) -> Vec<Shape> {
+    let mut out = Vec::new();
+    let mut open: Vec<Option<Path>> = Vec::new();
+    for s in shapes {
+        match s {
+            Shape::Path(p) if !p.closed => open.push(Some(p)),
+            other => out.push(other),
+        }
+    }
+    let cell = |p: P| ((p[0] / JOIN).round() as i64, (p[1] / JOIN).round() as i64);
+    // Each open path's two ends, by the cell they fall in.
+    let mut ends: HashMap<(i64, i64), Vec<(usize, bool)>> = HashMap::new();
+    for (i, p) in open.iter().enumerate() {
+        let p = p.as_ref().expect("all open paths are there yet");
+        ends.entry(cell(p.start)).or_default().push((i, false));
+        ends.entry(cell(p.end())).or_default().push((i, true));
+    }
+    // An unused path with an end at `at`, and whether that end is its own end (not its start).
+    let find = |open: &[Option<Path>], ends: &HashMap<(i64, i64), Vec<(usize, bool)>>, at: P| -> Option<(usize, bool)> {
+        let (cx, cy) = cell(at);
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for &(i, is_end) in ends.get(&(cx + dx, cy + dy)).into_iter().flatten() {
+                    if let Some(p) = &open[i] {
+                        let q = if is_end { p.end() } else { p.start };
+                        if dist(q, at) <= JOIN {
+                            return Some((i, is_end));
+                        }
+                    }
+                }
+            }
+        }
+        None
+    };
+    // Whether a run comes back to its start: a loop of two pieces or more, or one curve round.
+    let loops = |run: &Path| dist(run.start, run.end()) <= JOIN && (run.segs.len() > 1 || matches!(run.segs.first(), Some(Seg::Arc { .. }) | Some(Seg::Cubic(..))));
+    for first in 0..open.len() {
+        let Some(mut run) = open[first].take() else { continue };
+        // Forward from its end, then back from its start, until it closes: a contour that touches
+        // another at a corner stays a contour of its own.
+        while !loops(&run) {
+            let Some((i, is_end)) = find(&open, &ends, run.end()) else { break };
+            let next = open[i].take().expect("found unused");
+            let next = if is_end { next.reversed() } else { next };
+            run.segs.extend(next.segs);
+        }
+        while !loops(&run) {
+            let Some((i, is_end)) = find(&open, &ends, run.start) else { break };
+            let prev = open[i].take().expect("found unused");
+            let mut prev = if is_end { prev } else { prev.reversed() };
+            prev.segs.extend(run.segs);
+            run = prev;
+        }
+        if loops(&run) {
+            // Ends exactly where it starts.
+            let start = run.start;
+            if let Some(last) = run.segs.last_mut() {
+                match last {
+                    Seg::Line(p) | Seg::Arc { to: p, .. } | Seg::Cubic(_, _, p) => *p = start,
+                }
+            }
+            run.closed = true;
+        }
+        out.push(Shape::Path(run));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn near(a: P, b: P) -> bool {
+        dist(a, b) < 1e-9
+    }
+
+    #[test]
+    fn arcs_become_cubics_that_stay_on_their_circle() {
+        // A quarter turn counter-clockwise: two cubics of 45°.
+        let quarter = arc_cubics([10.0, 0.0], [0.0, 0.0], [0.0, 10.0], true);
+        assert_eq!(quarter.len(), 2);
+        assert!(near(quarter[1].2, [0.0, 10.0]));
+        let mut from = [10.0, 0.0];
+        for (c1, c2, to) in &quarter {
+            for i in 0..=20 {
+                let r = dist(cubic_at(from, *c1, *c2, *to, f64::from(i) / 20.0), [0.0, 0.0]);
+                assert!((r - 10.0).abs() < 10.0 * 4.3e-6, "{r}");
+            }
+            from = *to;
+        }
+        // The first control point lies along the tangent, k·r = 4/3·tan(π/16)·10 from the start.
+        assert!(near(quarter[0].0, [10.0, 4.0 / 3.0 * (PI / 16.0).tan() * 10.0]));
+        // Clockwise the other way round: three quarters.
+        assert_eq!(arc_cubics([10.0, 0.0], [0.0, 0.0], [0.0, 10.0], false).len(), 6);
+        // An arc that ends where it starts goes all the way round.
+        assert_eq!(arc_angles([1.0, 0.0], [0.0, 0.0], [1.0, 0.0], true).2, TAU);
+    }
+
+    #[test]
+    fn bounds_hold_arcs_and_curves_tightly() {
+        // A half circle above the X axis, closed by its diameter.
+        let half = Shape::Path(Path { start: [5.0, 0.0], segs: vec![Seg::Arc { c: [0.0, 0.0], to: [-5.0, 0.0], ccw: true }, Seg::Line([5.0, 0.0])], closed: true });
+        let b = half.bounds();
+        assert!(near(b.min, [-5.0, 0.0]) && near(b.max, [5.0, 5.0]), "{b:?}");
+        // A cubic's hull is wider than the curve.
+        let hump = Shape::Path(Path { start: [0.0, 0.0], segs: vec![Seg::Cubic([0.0, 4.0], [4.0, 4.0], [4.0, 0.0])], closed: false });
+        assert!((hump.bounds().max[1] - 3.0).abs() < 1e-12);
+        // A turned ellipse.
+        let e = Shape::Ellipse { c: [0.0, 0.0], rx: 2.0, ry: 1.0, angle: PI / 2.0 };
+        assert!(near(e.bounds().max, [1.0, 2.0]));
+    }
+
+    #[test]
+    fn maps_turn_and_mirror_arcs_as_they_should() {
+        let p = Path { start: [1.0, 0.0], segs: vec![Seg::Arc { c: [0.0, 0.0], to: [0.0, 1.0], ccw: true }], closed: false };
+        let quarter_turn = Map { a: 0.0, b: 1.0, c: -1.0, d: 0.0, e: 10.0, f: 0.0 };
+        let turned = quarter_turn.path(&p);
+        assert!(near(turned.start, [10.0, 1.0]) && turned.segs[0] == Seg::Arc { c: [10.0, 0.0], to: [9.0, 0.0], ccw: true });
+        let mirror = Map { d: -1.0, ..Map::ID };
+        assert!(matches!(mirror.path(&p).segs[0], Seg::Arc { ccw: false, .. }));
+        // then() applies the first map, then the second.
+        let m = Map::translate(1.0, 2.0).then(&quarter_turn);
+        assert!(near(m.apply([0.0, 0.0]), quarter_turn.apply([1.0, 2.0])));
+    }
+
+    #[test]
+    fn a_natural_fit_spline_passes_through_its_points_smoothly() {
+        let p = [[0.0, 0.0], [10.0, 5.0], [20.0, 0.0], [30.0, 8.0]];
+        let pieces = fit_cubics(&p, false).unwrap();
+        assert_eq!(pieces.len(), 3);
+        for (i, q) in pieces.iter().enumerate() {
+            assert!(near(q[0], p[i]) && near(q[3], p[i + 1]));
+        }
+        // The tangent is continuous at each inner point, in chord-length terms.
+        for i in 0..2 {
+            let (a, b) = (pieces[i], pieces[i + 1]);
+            let (ha, hb) = (dist(p[i], p[i + 1]), dist(p[i + 1], p[i + 2]));
+            assert!(dist(mul(sub(a[3], a[2]), 3.0 / ha), mul(sub(b[1], b[0]), 3.0 / hb)) < 1e-9);
+        }
+        // Natural ends: no curvature at the first point (P0 − 2·P1 + P2 = 0).
+        let q = pieces[0];
+        assert!(dist(add(sub(q[0], mul(q[1], 2.0)), q[2]), [0.0, 0.0]) < 1e-9);
+        // Two points make a straight piece.
+        let line = fit_cubics(&[[0.0, 0.0], [3.0, 0.0]], false).unwrap();
+        assert!(near(line[0][1], [1.0, 0.0]) && near(line[0][2], [2.0, 0.0]));
+    }
+
+    #[test]
+    fn a_closed_fit_spline_is_smooth_all_round() {
+        // SolidCraft's own test points: unequal chords.
+        let p = [[0.0, 0.0], [4.0, 0.0], [3.0, 2.0], [-1.0, 1.0], [0.0, 0.0]];
+        let pieces = fit_cubics(&p, true).unwrap();
+        assert_eq!(pieces.len(), 4);
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            let (a, b) = (pieces[i], pieces[j]);
+            let (ha, hb) = (dist(p[i], p[i + 1]), dist(p[j], p[j + 1]));
+            assert!(near(a[3], b[0]));
+            assert!(dist(mul(sub(a[3], a[2]), 3.0 / ha), mul(sub(b[1], b[0]), 3.0 / hb)) < 1e-9, "tangent at {j}");
+            let curv = |q: [P; 4], h: f64, end: bool| if end { mul(add(sub(q[3], mul(q[2], 2.0)), q[1]), 6.0 / (h * h)) } else { mul(add(sub(q[2], mul(q[1], 2.0)), q[0]), 6.0 / (h * h)) };
+            assert!(dist(curv(a, ha, true), curv(b, hb, false)) < 1e-9, "curvature at {j}");
+        }
+        // A square's corners make a rounded square: symmetric about its middle.
+        let sq = fit_cubics(&[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0], [0.0, 0.0]], true).unwrap();
+        let b = Shape::Path(Path { start: [0.0, 0.0], segs: sq.iter().map(|q| Seg::Cubic(q[1], q[2], q[3])).collect(), closed: true }).bounds();
+        assert!(((b.min[0] + b.max[0]) / 2.0 - 5.0).abs() < 1e-9 && ((b.min[1] + b.max[1]) / 2.0 - 5.0).abs() < 1e-9 && b.width() > 10.0);
+    }
+
+    #[test]
+    fn handles_left_where_solidcraft_puts_them_keep_the_natural_curve() {
+        let p = [[0.0, 0.0], [10.0, 5.0], [20.0, 0.0]];
+        let natural = fit_cubics(&p, false).unwrap();
+        // SolidCraft's handles: the derivative per unit chord times the handle unit.
+        let spans: Vec<(P, P)> = natural.iter().map(|q| (mul(sub(q[1], q[0]), 3.0), mul(sub(q[3], q[2]), 3.0))).collect();
+        let handles: Vec<P> = (0..3)
+            .map(|i| {
+                let (derivative, chord) = if i == 0 { (spans[0].0, dist(p[0], p[1])) } else { (spans[i - 1].1, dist(p[i - 1], p[i])) };
+                let d = mul(derivative, 1.0 / chord);
+                if i + 1 == p.len() { sub(p[i], mul(d, handle_unit(&p, false, i))) } else { add(p[i], mul(d, handle_unit(&p, false, i))) }
+            })
+            .collect();
+        let with = handle_cubics(&p, &handles, false).unwrap();
+        for (a, b) in natural.iter().zip(&with) {
+            for k in 0..4 {
+                assert!(dist(a[k], b[k]) < 1e-9, "{a:?} {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn control_splines_are_followed_through_their_knots() {
+        // A clamped quadratic over three points is the Bézier of those points.
+        let pts = control_polyline(&[[0.0, 0.0], [5.0, 10.0], [10.0, 0.0]], 2, &[], &[], false).unwrap();
+        assert!(near(pts[0], [0.0, 0.0]) && near(*pts.last().unwrap(), [10.0, 0.0]));
+        assert!(pts.iter().any(|p| near(*p, [5.0, 5.0])), "the middle of the curve");
+        // Equal weights change nothing; a closed one comes back to its start.
+        let w = control_polyline(&[[0.0, 0.0], [5.0, 10.0], [10.0, 0.0]], 2, &[], &[2.0, 2.0, 2.0], false).unwrap();
+        assert!(pts.iter().zip(&w).all(|(a, b)| near(*a, *b)));
+        let closed = control_polyline(&[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]], 3, &[], &[], true).unwrap();
+        assert!(near(closed[0], *closed.last().unwrap()));
+    }
+
+    #[test]
+    fn sketch_curves_read_as_shapes() {
+        let line = json!({"type": "line", "start_at": [0.0, 0.0], "end_at": [3.0, 4.0], "construction": false});
+        assert_eq!(curve(&line).unwrap(), Some(Shape::Path(Path { start: [0.0, 0.0], segs: vec![Seg::Line([3.0, 4.0])], closed: false })));
+        let arc = json!({"type": "arc", "center_at": [35.0, 5.0], "start_at": [35.0, 0.0], "end_at": [40.0, 5.0], "radius": 5.0});
+        assert_eq!(curve(&arc).unwrap(), Some(Shape::Path(Path { start: [35.0, 0.0], segs: vec![Seg::Arc { c: [35.0, 5.0], to: [40.0, 5.0], ccw: true }], closed: false })));
+        assert_eq!(curve(&json!({"type": "circle", "center_at": [1.0, 2.0], "radius": 3.0})).unwrap(), Some(Shape::Circle { c: [1.0, 2.0], r: 3.0 }));
+        assert_eq!(curve(&json!({"type": "line", "construction": true})).unwrap(), None);
+        assert!(curve(&json!({"type": "wobble"})).is_err());
+        let e = curve(&json!({"type": "ellipse", "center_at": [0.0, 0.0], "major_at": [0.0, 4.0], "minor_radius": 1.0})).unwrap().unwrap();
+        assert!(matches!(e, Shape::Ellipse { rx, ry, angle, .. } if rx == 4.0 && ry == 1.0 && (angle - PI / 2.0).abs() < 1e-12));
+        let conic = curve(&json!({"type": "conic", "start_at": [0.0, 0.0], "apex_at": [5.0, 5.0], "end_at": [10.0, 0.0], "rho": 0.5})).unwrap().unwrap();
+        // rho 0.5 is a parabola, its shoulder halfway to the apex.
+        let Shape::Path(p) = conic else { panic!() };
+        assert!(p.segs.iter().any(|s| near(s.end(), [5.0, 2.5])));
+        let periodic = json!({"type": "spline", "control": false, "degree": 3, "periodic": true, "points_at": [[25.0, 12.0], [30.0, 12.0], [30.0, 17.0], [25.0, 17.0], [25.0, 12.0]], "tangent_handles": []});
+        assert!(matches!(curve(&periodic).unwrap(), Some(Shape::Path(Path { closed: true, ref segs, .. })) if segs.len() == 4));
+    }
+
+    #[test]
+    fn curves_that_meet_join_into_contours() {
+        // A rounded rectangle drawn as four pieces in no order, one of them backwards.
+        let pieces = vec![
+            Shape::Path(Path { start: [40.0, 20.0], segs: vec![Seg::Line([0.0, 20.0])], closed: false }),
+            Shape::Path(Path { start: [0.0, 0.0], segs: vec![Seg::Line([35.0, 0.0])], closed: false }),
+            Shape::Path(Path { start: [40.0, 20.0], segs: vec![Seg::Line([40.0, 5.0])], closed: false }),
+            Shape::Path(Path { start: [35.0, 0.0], segs: vec![Seg::Arc { c: [35.0, 5.0], to: [40.0, 5.0], ccw: true }], closed: false }),
+            Shape::Path(Path { start: [0.0, 20.0], segs: vec![Seg::Line([0.0, 0.0])], closed: false }),
+            Shape::Circle { c: [10.0, 10.0], r: 1.6 },
+            // A stroke on its own.
+            Shape::Path(Path { start: [20.0, 2.0], segs: vec![Seg::Line([20.0, 18.0])], closed: false }),
+        ];
+        let joined = chain(pieces);
+        assert_eq!(joined.len(), 3, "{joined:#?}");
+        assert!(matches!(&joined[0], Shape::Circle { .. }));
+        let Shape::Path(outline) = &joined[1] else { panic!() };
+        assert!(outline.closed && outline.segs.len() == 5 && near(outline.end(), outline.start));
+        // The arc kept its way round as it was walked.
+        let b = joined[1].bounds();
+        assert!(near(b.min, [0.0, 0.0]) && near(b.max, [40.0, 20.0]), "{b:?}");
+        let Shape::Path(stroke) = &joined[2] else { panic!() };
+        assert!(!stroke.closed);
+    }
+
+    #[test]
+    fn contours_that_touch_at_a_corner_stay_apart() {
+        // Two squares drawn as lines, sharing the corner (10, 10), the second drawn first.
+        let square = |x: f64, y: f64| -> Vec<Shape> {
+            let p = [[x, y], [x + 10.0, y], [x + 10.0, y + 10.0], [x, y + 10.0], [x, y]];
+            p.windows(2).map(|w| Shape::Path(Path { start: w[0], segs: vec![Seg::Line(w[1])], closed: false })).collect()
+        };
+        let mut lines = square(10.0, 10.0);
+        lines.extend(square(0.0, 0.0));
+        let joined = chain(lines);
+        assert_eq!(joined.len(), 2, "{joined:#?}");
+        assert!(joined.iter().all(|s| matches!(s, Shape::Path(p) if p.closed && p.segs.len() == 4)));
+    }
+}

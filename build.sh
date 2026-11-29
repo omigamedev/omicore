@@ -88,7 +88,8 @@ cp LICENSE "$STAGE/"
 # (x-solidcraft-icon), each ribbon group's (icon), and the pictures the forms show beside a
 # choice's options (x-solidcraft-image, x-solidcraft-swatch). Each is the plugin's own, or one of
 # omicore's that the plugins share (its fields' pictures); one in neither fails the build, where
-# SolidCraft would only draw its generic icon instead.
+# SolidCraft would only draw its generic icon instead. An exporter, whose slots have no buttons,
+# may name none.
 "$PY" - "$STAGE" "plugins/$PLUGIN" crates/omicore <<'PY'
 import json, shutil, sys
 from pathlib import Path

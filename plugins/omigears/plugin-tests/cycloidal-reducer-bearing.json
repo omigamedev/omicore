@@ -1,0 +1,23 @@
+{
+  "entry": "cycloidal-reducer",
+  "description": "A 608 bearing on an 8 mm journal, pressed into the disc: the disc's hole is the bearing's seat, 22.15 mm with the P2S's press fit",
+  "params": {
+    "bearing": 22,
+    "journal": 8
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "bearing_mm": 22,
+        "disc_bore_mm": 22.15
+      }
+    },
+    "model": {
+      "body_count": 4,
+      "total": {
+        "volume_mm3": 30768.67
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "entry": "svg",
+  "description": "Where the design lays the parts flat",
+  "params": {
+    "placement": "design"
+  },
+  "design": "rover.sc",
+  "expect": {
+    "reply": {
+      "format": "omilaser-export.svg",
+      "plugin": "OmiLaser Export",
+      "bytes": 4319
+    }
+  }
+}

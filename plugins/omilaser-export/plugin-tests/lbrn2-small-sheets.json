@@ -1,0 +1,17 @@
+{
+  "entry": "lbrn2",
+  "description": "On 100 × 60 mm sheets 2 mm apart: several sheets, and the deck on one of its own",
+  "params": {
+    "sheet_width": 100,
+    "sheet_height": 60,
+    "gap": 2
+  },
+  "design": "rover.sc",
+  "expect": {
+    "reply": {
+      "format": "omilaser-export.lbrn2",
+      "plugin": "OmiLaser Export",
+      "bytes": 18074
+    }
+  }
+}
