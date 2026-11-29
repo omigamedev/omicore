@@ -1,0 +1,22 @@
+{
+  "entry": "bracket",
+  "description": "From the scale in a 1/8 design",
+  "params": {},
+  "design": "scale-8.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Angle bracket 3-3 x 12.5"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 9336.46
+      }
+    },
+    "tolerance": 0.001
+  }
+}

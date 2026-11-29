@@ -1,0 +1,26 @@
+{
+  "entry": "block",
+  "description": "A corner of 3 and 4 holes on the 8 mm toy grid",
+  "params": {
+    "kind": "corner",
+    "grid": "toy",
+    "holes": 3,
+    "holes_b": 4
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Corner 3-4 x 8"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 1482.528
+      }
+    },
+    "tolerance": 0.001
+  }
+}

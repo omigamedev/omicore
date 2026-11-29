@@ -4,6 +4,15 @@
   "params": {},
   "design": "scale-8.sc",
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Knuckle left",
+          "Stub axle 8 x 24",
+          "Ball stud 7.5"
+        ]
+      }
+    },
     "model": {
       "body_count": 5,
       "total": {
