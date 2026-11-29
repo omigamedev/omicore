@@ -979,6 +979,25 @@ fn cuts_too_close_for_the_joint_are_refused_in_every_mode() {
 }
 
 #[test]
+fn a_piece_stands_on_a_cut_face_it_fits_the_bed_on() {
+    // A block 352 x 300 x 200 cut at x = 252 and y = 100: the corner piece 252 x 100 x 200 fits
+    // the 250 x 250 x 253 bed standing on its smaller cut face (252 tall), not on its larger one
+    // (a 252 x 200 footprint). Both print without support.
+    let mut h = Fake::default();
+    h.add_block("Block", 0, [0.0; 3], [352.0, 300.0, 200.0]);
+    h.add_block("Across", 0, [252.0, -20.0, -20.0], [253.0, 320.0, 220.0]);
+    h.add_block("Along", 0, [-20.0, 100.0, -20.0], [372.0, 101.0, 220.0]);
+    let cuts = json!([{"type": "face", "body": "Across", "index": 2, "point": [252.0, 150.0, 100.0]}, {"type": "face", "body": "Along", "index": 3, "point": [176.0, 100.0, 100.0]}]);
+    let out = run(&mut h, "split", json!({"body": body_pick("Block"), "mode": "planes", "joint": "glue", "cuts": cuts})).unwrap();
+    assert_eq!(out["pieces"].as_array().unwrap().len(), 4);
+    for p in out["pieces"].as_array().unwrap() {
+        assert_eq!((p["fits_bed"].clone(), p["status"].clone()), (json!(true), json!("prints without support")), "{p}");
+    }
+    assert_eq!(out["fit_bed"], json!(true));
+    assert!(out.get("warnings").is_none_or(|w| !w.to_string().contains("larger than the bed")), "{}", out["warnings"]);
+}
+
+#[test]
 fn cuts_along_picked_faces() {
     let mut h = beam();
     // A marker plate standing across the beam at x = 120: its face is where to cut.

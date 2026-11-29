@@ -410,14 +410,15 @@ Each piece is named by its seams, each seam by a letter: the piece on one side o
 Each is a component of its own, its body named so; printed pins are a component placed in their
 holes.
 
-Each piece stands on its largest cut face, so its connectors' holes print upright and round.
-Split checks it standing so, as **Print check** does; when it would need support, it tries the
-piece's other cut faces, then the best ways the orientation search finds, and marks the piece's
-print face on the first that prints without support. A plate joined by a jigsaw edge or a lap
-prints flat (a lap's upper piece upside down, its step facing up), and a dovetail's pieces upright.
-Each piece, as made, keys, tongue or tabs and all, is measured against the bed standing so. The
-reply gives each piece's size, way up, check and whether it fits, and lists in `print_faces` the
-bodies it marked to print, the pins' too.
+Each piece stands on its largest cut face that fits the bed, so its connectors' holes print upright
+and round. Split checks it standing so, as **Print check** does; when it would need support, it
+tries the piece's other cut faces, then the best ways the orientation search finds, and marks the
+piece's print face on the first that prints without support. A way that fits the bed, as the piece
+is made, keys, tongue or tabs and all, always comes before one that does not: a piece too big for
+the bed can't be printed at all, one that needs support can. A plate joined by a jigsaw edge or a
+lap prints flat (a lap's upper piece upside down, its step facing up), and a dovetail's pieces
+upright. The reply gives each piece's size, way up, check and whether it fits, and lists in
+`print_faces` the bodies it marked to print, the pins' too.
 
 The cut faces' edges get a **0.5 × 45° chamfer**: it takes the elephant's foot of a piece standing
 on its cut face, and leaves a groove at the seam to fill. **Pieces apart** moves the pieces away

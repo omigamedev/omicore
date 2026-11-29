@@ -877,27 +877,35 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         let piece_body = Body { world: name.clone(), def: name.clone(), component: piece_comps.get(k).copied().unwrap_or(0), occurrence: None, place: Place::HOME, path: Vec::new() };
         let fine = read_mesh(host, &piece_body, norm(sub(ph, pl)))?;
         let piece_faces = faces_of(&host.run("model.faces", json!({"body": name}))?);
-        let tries = ways(&plan, k, stand, &joint, &fine, &lim);
-        let mut best: Option<(Way, Report)> = None;
-        for (i, w) in tries.iter().enumerate() {
+        // The ways that fit the bed as made first, each kept in its order: a piece too big for the
+        // bed can't be printed at all, one that needs support can. The planner took a piece that
+        // fits standing on any of its cut faces, not only on its largest.
+        let (fitting, too_big): (Vec<Way>, Vec<Way>) = ways(&plan, k, stand, &joint, &fine, &lim).into_iter().partition(|w| cutting::fits(&fine, w.up, usable));
+        let fit_count = fitting.len();
+        let mut best: Option<(Way, bool, Report)> = None;
+        for (i, w) in fitting.into_iter().chain(too_big).enumerate() {
+            let fits = i < fit_count;
+            // Of the ways that fit, the one with fewest errors; one that does not fit only when none does.
+            if !fits && best.as_ref().is_some_and(|(_, fitted, _)| *fitted) {
+                break;
+            }
             let hints = Hints { cylinders: if i == 0 { cylinders(host, name, &piece_faces, w.up, &fine) } else { Vec::new() }, probe: probe_of(name) };
             let bed = fine.range(w.up).0;
             let report = analysis::check(&fine, w.up, bed, &lim, &hints, Passes { walls: true, slices: true }, &mut |pts: &[V3]| faces_at(host, name, pts));
-            let better = best.as_ref().is_none_or(|(_, r)| report.errors() < r.errors());
+            let better = best.as_ref().is_none_or(|(_, _, r)| report.errors() < r.errors());
             if better {
-                best = Some((w.clone(), report));
+                best = Some((w, fits, report));
             }
-            if best.as_ref().is_some_and(|(_, r)| r.errors() == 0) {
+            if best.as_ref().is_some_and(|(_, _, r)| r.errors() == 0) {
                 break;
             }
         }
-        let Some((way, report)) = best else { continue };
+        let Some((way, fits, report)) = best else { continue };
         all_pass &= report.errors() == 0;
         // Its size as made, its joint's keys, tongue or tabs and all, and whether it fits the bed
         // standing so.
         let (fl, fh) = fine.bbox();
         entry["size_mm"] = json!([0, 1, 2].map(|i| round(fh[i] - fl[i])));
-        let fits = cutting::fits(&fine, way.up, usable);
         all_fit &= fits;
         entry["fits_bed"] = json!(fits);
         if !fits {
