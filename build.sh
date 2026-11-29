@@ -65,7 +65,10 @@ wasm-tools validate "$STAGE/$ID.wasm"
 
 cp LICENSE "$STAGE/"
 "$PY" tools/third_party_licenses.py "$PLUGIN" "$STAGE/plugin.json" > "$STAGE/THIRD-PARTY-LICENSES.txt"
-cp "plugins/$PLUGIN"/icons/*.svg "$STAGE/icons/"
+# An exporter's slots have no buttons, so it may ship no icons.
+if compgen -G "plugins/$PLUGIN/icons/*.svg" >/dev/null; then
+    cp "plugins/$PLUGIN"/icons/*.svg "$STAGE/icons/"
+fi
 # The pictures the forms show beside a choice's options (x-solidcraft-image), exactly those the
 # manifest names: the plugin's own, or those of omicore's shared fields.
 "$PY" - "$STAGE" "plugins/$PLUGIN" crates/omicore <<'PY'
