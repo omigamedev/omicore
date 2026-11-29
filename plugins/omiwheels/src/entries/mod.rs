@@ -3,6 +3,7 @@
 pub mod hub;
 pub mod rim;
 pub mod tire;
+pub mod track;
 
 use crate::section::{lean_for, Class, Section, CLASSES};
 use crate::{Failure, Host};
@@ -13,7 +14,7 @@ use serde_json::{json, Value};
 
 /// Every entry, in the Wheels menu's order.
 pub fn all() -> Vec<Entry> {
-    vec![rim::rim(), tire::tire(), hub::hub()]
+    vec![rim::rim(), tire::tire(), hub::hub(), track::track()]
 }
 
 pub fn find(name: &str) -> Option<Entry> {
@@ -31,6 +32,7 @@ pub fn build(host: &mut dyn Host, entry: &str, values: &Value) -> Result<Value, 
         "rim" => rim::build(host, &p, &ctx),
         "tire" => tire::build(host, &p, &ctx),
         "hub" => hub::build(host, &p, &ctx),
+        "track" => track::build(host, &p, &ctx),
         _ => Err(Failure::Input("entry", "unknown entry".into())),
     }
 }
@@ -98,6 +100,11 @@ pub(crate) mod readme {
     pub const INSERTS: &str = section!("inserts");
     pub const HUBS: &str = section!("hubs");
     pub const PRINTING: &str = section!("fits-and-printing");
+    pub const TRACKS: &str = section!("tracks");
+    pub const TRACK_LINKS: &str = section!("links-and-hinges");
+    pub const GROUSERS: &str = section!("grousers-and-guide-horns");
+    pub const SPROCKETS: &str = section!("sprocket-idler-and-road-wheels");
+    pub const LOOP: &str = section!("the-loop-and-the-tensioner");
 }
 
 /// An entry of the Wheels group.
@@ -105,6 +112,7 @@ pub(crate) fn entry(name: &'static str, title: &'static str, ribbon: &'static st
     let icon = match name {
         "rim" => "icons/rim.svg",
         "tire" => "icons/tire.svg",
+        "track" => "icons/track.svg",
         _ => "icons/hub.svg",
     };
     Entry { name, title, ribbon, group: "Wheels", icon, job: false, read: false, hook: false, fields }

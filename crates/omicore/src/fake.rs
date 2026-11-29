@@ -1175,8 +1175,26 @@ impl<P: Plugin> Host for Fake<P> {
                 json!({"deleted": [id], "features": features})
             }
             "occurrence.copy" => {
-                let (component, occurrence) = (args["component"].as_u64().unwrap(), self.id());
-                self.comps.iter_mut().find(|c| c.id == component).expect("a copy of a component there is").placed.push((occurrence, None));
+                // As SolidCraft copies: the placement named, or the component's first, where it is
+                // now, shifted by `translate` along its parent's axes.
+                let source = match args.get("occurrence").and_then(Value::as_u64) {
+                    Some(occurrence) => occurrence,
+                    None => {
+                        let component = args["component"].as_u64().unwrap();
+                        self.comps.iter().find(|c| c.id == component).expect("a copy of a component there is").placed[0].0
+                    }
+                };
+                let component = self.comps.iter().find(|c| c.placed.iter().any(|(o, _)| *o == source)).expect("a copy of a placement there is").id;
+                let mut at = self.placement(source);
+                if let Some(shift) = args.get("translate").and_then(Value::as_array) {
+                    let mut m = at.unwrap_or_else(|| vec![1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+                    for (i, v) in shift.iter().enumerate().take(3) {
+                        m[4 * i + 3] += v.as_f64().unwrap_or(0.0);
+                    }
+                    at = Some(m);
+                }
+                let occurrence = self.id();
+                self.comps.iter_mut().find(|c| c.id == component).unwrap().placed.push((occurrence, at));
                 json!({"component": component, "occurrence": occurrence})
             }
             "occurrence.move" => {
@@ -1653,6 +1671,26 @@ mod tests {
         assert_eq!(list["components"][1]["bodies"], json!(["Bracket"]));
         assert_eq!(list["components"][1]["occurrences"][1]["name"], json!("Bracket:2"));
         assert_eq!(list["components"][0]["bodies"], json!([]));
+    }
+
+    #[test]
+    fn a_copy_lies_where_its_placement_lies_shifted_along_its_parents_axes() {
+        let mut h = Fake::<Holes>::default();
+        // A link turned a quarter turn about Y, 10 along X and 5 up.
+        let turned = vec![0.0, 0.0, 1.0, 10.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 5.0];
+        let (link, first) = h.add_component("Link", Some(turned.clone()));
+        // A copy of the component is a copy of its first placement, as it lies.
+        let same = h.run("occurrence.copy", json!({"component": link})).unwrap()["occurrence"].as_u64().unwrap();
+        assert_eq!(h.placement(same), Some(turned.clone()));
+        // One of a placement, shifted: turned as it is, 7 further along X.
+        let next = h.run("occurrence.copy", json!({"occurrence": first, "translate": [7.0, 0.0, 0.0]})).unwrap();
+        assert_eq!(next["component"], json!(link));
+        let at = h.placement(next["occurrence"].as_u64().unwrap()).unwrap();
+        assert_eq!((&at[..3], at[3], at[11]), (&turned[..3], 17.0, 5.0));
+        // A placement where it was made, shifted: the shift alone.
+        let (plain, _) = h.add_component("Plain", None);
+        let moved = h.run("occurrence.copy", json!({"component": plain, "translate": [0.0, 3.0, 0.0]})).unwrap()["occurrence"].as_u64().unwrap();
+        assert_eq!(h.placement(moved), Some(vec![1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 3.0, 0.0, 0.0, 1.0, 0.0]));
     }
 
     /// A plugin that marks print faces and renames bodies.

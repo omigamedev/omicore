@@ -1,14 +1,16 @@
 # OmiWheels: a SolidCraft plugin
 
-RC wheels to 3D print. OmiWheels makes rims, the TPU tires that fit them and the hex hubs that
-drive them, each part a component that prints without supports. Its commands sit behind one
-button, **Wheels**, in the Plugins group on the Model tab, and in the Plugins menu:
+RC wheels and tracks to 3D print. OmiWheels makes rims, the TPU tires that fit them, the hex hubs
+that drive them and whole track systems, each part a component that prints without supports. Its
+commands sit behind one button, **Wheels**, in the Plugins group on the Model tab, and in the
+Plugins menu:
 
 | Entry | What it makes |
 |---|---|
 | `rim` | **Wheel rim**: rims by class from 1/28 to 1/8, with spokes, holes, a solid or a dished face, a hex or pin drive, vents and a beadlock ring; with its tire too, placed and joined |
 | `tire` | **Tire**: a TPU tire that fits a rim's bead seats, with slick, rib, block, chevron or crawler tread, hollow for a printed or foam insert, or solid |
 | `hub` | **Wheel hub**: wheel hexes of 7 to 24 mm, pinned, clamping or set-screw, wheel adaptors for motor shafts, and free-turning hexes on a bushing or bearings |
+| `track` | **Track system**: printed links on filament, printed or steel pins, or snap links, placed round the loop; a drive sprocket on the car's wheel hex, an idler on a slotted tensioner and road wheels, geared to turn together |
 
 ![Wheels of four classes, a rim and two hubs, all made by OmiWheels](images/omiwheels-landscape.png)
 
@@ -28,7 +30,8 @@ Download `omiwheels-0.51.0.zip` from the
 (desktop), open **Preferences > Plugins > Install plugin…** and pick it. The review lists the
 SolidCraft commands it may use (sketches, revolves, extrudes, patterns, components, joints, the
 design's parameters and print faces); it asks for no file or network access. OmiWheels' plugin id
-is `omiwheels`, so its commands are `omiwheels.rim`, `omiwheels.tire` and `omiwheels.hub`.
+is `omiwheels`, so its commands are `omiwheels.rim`, `omiwheels.tire`, `omiwheels.hub` and
+`omiwheels.track`.
 
 **Updates.** SolidCraft looks for newer versions itself, at each start and once a day, among the
 releases of [omigamedev/omiwheels](https://github.com/omigamedev/omiwheels). A newer one shows
@@ -231,6 +234,82 @@ overhang limit, when that is less), and its screw goes across it above the cone.
 A rim and a hub with their defaults fit each other: both take the bought hex for the design's
 scale, and the rim's pocket has the snug fit.
 
+## Tracks
+
+![A track system: the links round the loop, the sprocket, the idler on its tensioner and five road wheels](images/track-set.png)
+
+`track` makes a whole track system in one run, every part a component: **one link**, placed round
+the loop as many times as the track has links, the **drive sprocket**, the **idler** on its
+**tensioner**, and the **road wheels** under the bottom run. The sprocket, the idler and the road
+wheels turn on revolute joints geared to the sprocket at the track's speed, and the tensioner
+slides on its slots: drive the sprocket's joint (**Assemble > Drive Joints**) and the wheels turn
+with it. The links are placed round the loop without joints of their own.
+
+At 1/10 a track has an 11 mm pitch, as printed robot tracks have, and is 40 mm wide; the sizes
+follow `omi_scale` (7 mm and 25 mm at 1/16), and a size you type is used as it is. **Build: one
+link** makes a single link and its printed pin as they print, to check the fit before printing a
+whole track.
+
+![Links apart: pinned links on filament, printed and steel pins, and snap links](images/track-links.png)
+
+### Links and hinges
+
+A link prints **on its outer face**, the face on the ground. Seen from the side it is a slab as
+thick as its **barrels**, the round knuckles at its pins (0.6 of the pitch, 6.6 mm at 1/10); the
+faces under the barrels lean 45° to the bed, and the pin holes are teardrops pointing up, so
+nothing overhangs. From above, three bands run along it: the centre knuckle round its first pin,
+the two outer knuckles round its second, and gaps between them as wide as the printer's loose fit,
+their bed edges chamfered against elephant's foot. The next link's centre knuckle goes between
+this one's outer knuckles. A **window** through the middle takes the sprocket's teeth and lets dirt
+fall out.
+
+| Links | The hinge | Bought parts |
+|---|---|---|
+| **Pinned** (default) | A pin through the knuckles, pressed into the centre knuckle (its hole is the pin + the press fit + hole compensation) and turning in the outer knuckles (+ the sliding fit) | **1.75 mm filament** (default: cut to length, its ends melted over), **2.85 mm filament**, **printed pins** (3 mm at 1/10, lying on a flat, one a link), or **steel pins** (2 mm at 1/10) |
+| **Snap** | Studs on the outer knuckles snap into the next link's centre knuckle. The outer knuckles are arms, cut free beside them, and spread as the next link goes in; the centre knuckle's corners are chamfered to start them | None. The arms stretch as they snap: the reply gives how much, and asks for nylon or TPU when it is past 4 % |
+
+Filament pins suit tracks up to about 32 mm wide; wider ones bind and bend them, so the reply
+suggests 2.85 mm filament or steel. Printed pins are made with the track, one at every hinge.
+
+### Grousers and guide horns
+
+The **grousers** are **bars**: a groove across the middle of each link leaves a bar of rubbing face
+over every pin. The groove's sides lean 30° from vertical, so the links still print on that face,
+and it opens on the bed only where every band of the link lies there, so no knuckle's edge hangs
+over it: 1.6 mm deep at 1/10. Or the links are **flat**, for smooth floors or TPU pads glued on.
+**Guide horns** stand on the inner face at both edges, as tall as 0.45 of the pitch, their faces
+leaning so that two neighbours' horns miss each other as the track wraps the sprocket; the
+sprocket, the idler and the road wheels run between them.
+
+### Sprocket, idler and road wheels
+
+| Part | What it is |
+|---|---|
+| **Sprocket** | Pockets on the pitch circle, p / sin(180°/N) across (42.5 mm for 12 teeth of 11 mm), each the barrel's radius plus the **pocket clearance** (0.5 mm: 0.15 packed with dirt in the research). The teeth's flanks are a roller chain's, arcs about the next pocket that clear a barrel as it rolls in. An even number of teeth, 8 to 30. It goes on the car's **wheel hex** as a rim does (the hex's pocket on the inner side, the wheel nut's recess under bridged layers on the outer face) or on a **pin** across the axle. It prints on its outer face |
+| **Idler** | A smooth wheel the sprocket's size, its rim under the links' middles as they wrap it, so the runs are level |
+| **Road wheels** | 30 mm at 1/10, evenly spaced under the bottom run, clear of the sprocket and the idler; **0** fits as many as there is room for, 5 on a 1/10 track 200 mm long |
+
+The idler and the road wheels turn on axles (4 mm at 1/10, an M4 bolt) on a **printed bushing**
+(a sliding fit) or **two ball bearings** stacked in a seat from the inner side (624 on a 4 mm
+axle). They print flat, their edges chamfered.
+
+### The loop and the tensioner
+
+The **centre distance** sets the link count. It is rounded to whole pitches, so that a track of
+N teeth and k pitches between the axles has N + 2k links and is taut at the tensioner's middle:
+200 mm asked at 1/10 builds 198, 48 links. The reply gives the centre distance asked and built,
+the link count and the track's length.
+
+The **tensioner** is a printed plate the idler turns on, screwed to the hull with two M3 screws
+through its slots: slide it out to tension the track. It travels a pitch either way of the middle,
+so a link can be taken out or put in.
+
+**One run.** SolidCraft gives a plugin's run 256 host calls, its commands and its progress
+reports. The links along the straight runs are copied one command each, and those round the
+sprocket and the idler two each, so at 1/10 a track 759 mm between the axles (150 links) on
+filament pins, or 308 mm (68 links) with printed pins, is the longest one run builds. A longer one
+is refused before anything is built, with how much shorter it must be.
+
 ## Fits and printing
 
 OmiWheels reads the printer profile from the design (`print_*` parameters, written by OmiPrint's
@@ -241,8 +320,9 @@ walls, gaps and the overhang limit don't scale.
 |---|---|---|
 | Every hole and pocket | + hole compensation | + 0.2 mm |
 | Hex pockets, pin slots, a hex hub's bore | + the snug fit | + 0.15 |
-| A free hex's bushing | + the sliding fit | + 0.35 |
-| Bearing seats | + the press fit | − 0.05 |
+| A free hex's bushing, a link's outer knuckles on their pin, the track's wheels on their axles | + the sliding fit | + 0.35 |
+| Bearing seats, a link's centre knuckle on its pin | + the press fit | − 0.05 |
+| The gaps between a track's knuckles, its sprocket's teeth in the windows | the loose fit | 0.55 |
 | The gap round a printed insert | the print-in-place gap | 0.3 |
 | Slopes that face down | the overhang limit, at most 45° | 45° |
 | Thin flat parts (faces, the beadlock ring) | whole layers | 0.2 |
@@ -258,6 +338,8 @@ and settings:
 - **Tires**: TPU 95A (85A on a direct-drive printer grips better), 3 walls, slowly.
 - **Inserts**: TPU, one wall, 4 to 6 % gyroid.
 - **Hubs**: PETG, nylon or PC, 4 walls, 50 % infill or more.
+- **Track links**: PETG, nylon or PLA (snap links nylon or TPU), 4 walls, 40 % infill or more; the
+  sprocket and the wheels PETG or nylon.
 
 **Joints.** A rim made with its tire or a beadlock ring turns on a revolute joint about its axle,
 and its tire, insert and ring are held on it by rigid joints: drive the rim's joint (**Assemble >
@@ -265,7 +347,8 @@ Drive Joints**) and the whole wheel turns. Clear **Joints** to place the parts o
 printed insert, and a hub's printed pin, are held on their part the same way.
 
 **Previews** leave out what they need not show, the print faces, joints, vents, the nut recess's
-bridges and a lugged tire's turning, so the form's preview keeps up as you type.
+bridges, a lugged tire's turning and the track links' bevels, so the form's preview keeps up as you
+type.
 
 ## Source
 
