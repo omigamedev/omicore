@@ -364,6 +364,95 @@ pub fn outer_wall(m: &Mesh, f: &Frame, c: [f64; 2], zs: &[f64]) -> Vec<Option<f6
         .collect()
 }
 
+/// A solid of revolution about Z through the origin, as a mesh: its section (radius, height),
+/// counter-clockwise and closed (the last point joins the first), `n` steps round.
+pub fn revolved(section: &[[f64; 2]], n: usize) -> Mesh {
+    let k = section.len();
+    let mut positions = Vec::with_capacity(n * k);
+    for j in 0..n {
+        let a = 2.0 * std::f64::consts::PI * j as f64 / n as f64;
+        for &[r, z] in section {
+            positions.push([r * a.cos(), r * a.sin(), z]);
+        }
+    }
+    let at = |j: usize, i: usize| (j % n) * k + i % k;
+    let mut triangles = Vec::with_capacity(2 * n * k);
+    for j in 0..n {
+        for i in 0..k {
+            let (a, b, c, d) = (at(j, i), at(j + 1, i), at(j + 1, i + 1), at(j, i + 1));
+            triangles.push([a, b, c]);
+            triangles.push([a, c, d]);
+        }
+    }
+    Mesh { positions, triangles }
+}
+
+/// The heights of a tire's tread band: where its outside lies within `depth` of its widest radius,
+/// about the axis through `c` along the frame's w. `None` when no corner does.
+pub fn tread_band(m: &Mesh, f: &Frame, c: [f64; 2], outer: f64, depth: f64) -> Option<(f64, f64)> {
+    let mut band: Option<(f64, f64)> = None;
+    for &p in &m.positions {
+        let l = f.local(p);
+        if (l[0] - c[0]).hypot(l[1] - c[1]) >= outer - depth {
+            band = Some(match band {
+                None => (l[2], l[2]),
+                Some((a, b)) => (a.min(l[2]), b.max(l[2])),
+            });
+        }
+    }
+    band
+}
+
+/// The section a solid casting fills inside a tire, from the core out to the tire's outer wall
+/// at each height: a polygon in (radius, height), a stair of steps `step` high that reaches
+/// `overlap` into the wall, so that with the tire it makes one solid with no hollow and nothing
+/// overhanging the core. `walls` are [`outer_wall`]'s radii at the heights `z0 + k step`. Empty
+/// when the tire meets the core everywhere.
+pub fn fill_section(core: f64, z0: f64, step: f64, walls: &[Option<f64>], overlap: f64) -> Vec<[f64; 2]> {
+    let n = walls.len();
+    if n < 2 {
+        return Vec::new();
+    }
+    // Each step's radius: the most of the wall's at its two ends.
+    let radius: Vec<f64> = (0..n - 1)
+        .map(|k| {
+            let r = [walls[k], walls[k + 1]].into_iter().flatten().fold(f64::MIN, f64::max);
+            if r > core + 0.05 {
+                r + overlap
+            } else {
+                core
+            }
+        })
+        .collect();
+    if radius.iter().all(|r| *r <= core) {
+        return Vec::new();
+    }
+    let mut pts: Vec<[f64; 2]> = vec![[core, z0]];
+    for (k, r) in radius.iter().enumerate() {
+        let (za, zb) = (z0 + step * k as f64, z0 + step * (k + 1) as f64);
+        for p in [[*r, za], [*r, zb]] {
+            pts.push(p);
+        }
+    }
+    pts.push([core, z0 + step * (n - 1) as f64]);
+    // Drop corners that lie in a straight run, and repeats.
+    let mut out: Vec<[f64; 2]> = Vec::new();
+    for p in pts {
+        if out.last().is_some_and(|q: &[f64; 2]| (q[0] - p[0]).abs() < 1e-9 && (q[1] - p[1]).abs() < 1e-9) {
+            continue;
+        }
+        if out.len() >= 2 {
+            let (a, b) = (out[out.len() - 2], out[out.len() - 1]);
+            let cross = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+            if cross.abs() < 1e-9 {
+                out.pop();
+            }
+        }
+        out.push(p);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -374,30 +463,6 @@ mod tests {
         let positions = vec![p(0, 0, 0), p(1, 0, 0), p(1, 1, 0), p(0, 1, 0), p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1)];
         let quads = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [2, 3, 7, 6], [1, 2, 6, 5], [0, 4, 7, 3]];
         Mesh { positions, triangles: quads.iter().flat_map(|q| [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]).collect() }
-    }
-
-    /// A solid of revolution about Z through (0, 0): its section (radius, height) closed, `n`
-    /// steps round.
-    pub(crate) fn revolved(section: &[[f64; 2]], n: usize) -> Mesh {
-        let k = section.len();
-        let mut positions = Vec::new();
-        for j in 0..n {
-            let a = 2.0 * PI * j as f64 / n as f64;
-            for &[r, z] in section {
-                positions.push([r * a.cos(), r * a.sin(), z]);
-            }
-        }
-        let at = |j: usize, i: usize| (j % n) * k + i % k;
-        let mut triangles = Vec::new();
-        for j in 0..n {
-            for i in 0..k {
-                // The section runs counter-clockwise in (r, z): the quad's normal points out.
-                let (a, b, c, d) = (at(j, i), at(j + 1, i), at(j + 1, i + 1), at(j, i + 1));
-                triangles.push([a, b, c]);
-                triangles.push([a, c, d]);
-            }
-        }
-        Mesh { positions, triangles }
     }
 
     /// A sphere about the origin: its section from pole to pole, the poles' rings shrunk to
@@ -536,5 +601,29 @@ mod tests {
         assert_eq!(walls[3], None);
         let r = ring(&m, &f, [0.0, 0.0]).unwrap();
         assert!((r.inner - 28.0).abs() < 1e-9 && (r.outer - 42.0).abs() < 1e-9 && r.bottom == 0.0 && r.top == 30.0);
+        // Its tread band: where it is within 2 of its widest, all the way up.
+        assert_eq!(tread_band(&m, &f, [0.0, 0.0], 42.0, 2.0), Some((0.0, 30.0)));
+    }
+
+    #[test]
+    fn a_tires_fill_reaches_its_outer_wall_from_the_core() {
+        let section = [[28.0, 0.0], [42.0, 0.0], [42.0, 30.0], [28.0, 30.0], [28.0, 28.0], [40.0, 28.0], [40.0, 2.0], [28.0, 2.0]];
+        let m = revolved(&section, 48);
+        let f = Frame::Z;
+        let step = 0.5;
+        let zs: Vec<f64> = (0..=60).map(|k| k as f64 * step).collect();
+        let walls = outer_wall(&m, &f, [0.0, 0.0], &zs);
+        let fill = fill_section(28.0, 0.0, step, &walls, 0.3);
+        // A closed stair from the core out past the bead, out past the hollow to the tread, and back.
+        assert_eq!(fill.first(), Some(&[28.0, 0.0]));
+        assert_eq!(fill.last(), Some(&[28.0, 30.0]));
+        let most = fill.iter().map(|p| p[0]).fold(f64::MIN, f64::max);
+        assert!((most - 40.3).abs() < 1e-6, "{most}");
+        // It never reaches past the tread's inside (40) by more than the overlap.
+        assert!(fill.iter().all(|p| p[0] <= 40.3 + 1e-9 && p[0] >= 28.0));
+        // A tire that meets the core everywhere needs none.
+        let solid = revolved(&[[28.0, 0.0], [42.0, 0.0], [42.0, 30.0], [28.0, 30.0]], 48);
+        let walls = outer_wall(&solid, &f, [0.0, 0.0], &zs);
+        assert!(fill_section(28.0, 0.0, step, &walls, 0.3).is_empty());
     }
 }
