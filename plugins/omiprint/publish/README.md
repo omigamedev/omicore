@@ -202,8 +202,11 @@ How it looks:
   their limit, and rays cast out of it find faces that come back closer than the gap. Only faces
   that look within 25° of opposite ways count: where faces meet at a sharper angle, the part narrows
   to an edge, which prints layer by layer as it is. A thin spot smaller than a line square is too
-  small to print at all. With **Gaps between the bodies**, it does the same between bodies printed
-  together, in place.
+  small to print at all. Faces that close in to an inside corner, such as a thread's flank and the
+  chamfer at the worm's end, meet there: a ray that meets the other face at no distance (under a
+  hundredth of a millimetre), or on a triangle touching its own, finds no gap, and a gap no bigger
+  than a speck (0.01 mm²) leaves nothing to fuse. With **Gaps between the bodies**, it does the
+  same between bodies printed together, in place.
 - **The slice pass** slices the body at layer steps, each slice drawn on a grid of cells: material
   with nothing under it in the slice below, within the overhang's reach, and touching nothing that
   has, starts in mid-air. A slice that repeats the one below is skipped, so a tall part is checked in

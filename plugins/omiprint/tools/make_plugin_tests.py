@@ -180,6 +180,12 @@ fixtures = {
     ],
 }
 
+# Designs another Omi plugin made, which the print check was once wrong about. They are kept in
+# plugin-tests/ as they are: this script does not remake them, and each says how it was made.
+# - worm-30.sc: OmiGears' worm at a 30° pressure angle (`pressure_angle` 30, the rest its
+#   defaults), two halves lying on their cut, where each thread's flank closes in to the end
+#   chamfer at a sharp inside corner.
+
 # The nut trap in the bracket whose component and design hold sketches of the user's own.
 USER_SKETCH = ("fastener-user-sketch", "fastener", "The nut trap in a bracket whose component holds a sketch of the user's own, as does the design: the run hides no Sketches folder, so both stay shown, and its own sketches hide themselves behind their cuts (checked as the case is written)", {"type": "nut", "faces": [face([110, 60, 10], TOP, "Bracket")]}, "bracket-sketched.sc",
                None, None)
@@ -247,6 +253,8 @@ cases = [
      {"passed": True, "bodies": [{"body": "Slab", "up": [1.0, 0.0, 0.0], "standing": "its print face F2:start", "height_mm": 90.0}]}, None),
     ("print-check-split-side", "print-check", "A slab marked to print on its +X side, which a slot cut across it then split in two: checked standing on that side, -X up, 60 mm tall, its print face found by the side its pieces are pieces of, as SolidCraft names them otherwise", {}, "slab-side-split.sc",
      {"bodies": [{"body": "Slab", "up": [-1.0, 0.0, 0.0], "height_mm": 60.0}]}, None),
+    ("print-check-worm-corners", "print-check", "OmiGears' worm at a 30 degree pressure angle, its two halves lying on their cut: where a thread's flank closes in to the end chamfer the faces meet, which is no gap that fuses, so both print without support", {}, "worm-30.sc",
+     {"passed": True, "checked": 2}, None),
     ("print-check-turned", "print-check", "The bracket's second placement, in a component turned a quarter about Z: its mesh read in the component and placed in the world, it prints without support", {"bodies": body("Bracket (Bracket:2)")}, "bracket-turned.sc",
      {"passed": True, "checked": 1}, None),
     ("print-check-sampler", "print-check", "The support-free sampler, each shape of omicore's kit in one block, prints without support: the check finds no problem at all, not even a warning (#9)", {}, "sampler.sc",

@@ -841,6 +841,15 @@ fn bridge(mesh: &Mesh, near: &[[Option<usize>; 3]], g: &Patch, up: V3, bed: f64,
     }
 }
 
+/// Faces closer than this (mm) do not leave a gap between them: they meet, as two faces closing in
+/// to an inside corner do (a thread's flank and an end chamfer), where a ray from one meets the
+/// other across the corner at no distance. A hundredth of a millimetre, a twentieth of a layer: far
+/// under any print-in-place gap.
+pub const NEAR_ZERO_GAP: f64 = 0.01;
+
+/// A gap smaller in area than this (mm²) is a speck, under any line a printer lays: none to fuse.
+pub const SPECK: f64 = 0.01;
+
 /// Walls thinner than two lines (floors and roofs than two layers) and gaps narrower than the
 /// print-in-place gap, by rays cast from the surface into the body and out of it.
 fn walls_and_gaps(mesh: &Mesh, up: V3, lim: &Limits) -> Vec<Problem> {
@@ -874,9 +883,13 @@ fn walls_and_gaps(mesh: &Mesh, up: V3, lim: &Limits) -> Vec<Problem> {
                 found.push(("wall", sev, t, lim.wall, "mm", i));
             }
         }
+        // Out of the body: a gap, unless the faces close in to a corner, the ray meeting a
+        // triangle that touches its own or the other face at no distance.
         let gap = if vertical { lim.gap_z } else { lim.gap };
-        if let Some((t, _)) = grid.cast(mesh, from, n, gap * 1.01, &facing) {
-            if t < gap - 1e-6 {
+        let corner = |j: usize| mesh.t[j].iter().any(|k| mesh.t[i].contains(k));
+        let apart = |j: usize| facing(j) && !corner(j);
+        if let Some((t, _)) = grid.cast(mesh, from, n, gap * 1.01, &apart) {
+            if t < gap - 1e-6 && t >= NEAR_ZERO_GAP {
                 found.push(("gap", Severity::Error, t, gap, "mm", i));
             }
         }
@@ -901,8 +914,9 @@ fn walls_and_gaps(mesh: &Mesh, up: V3, lim: &Limits) -> Vec<Problem> {
         .into_iter()
         .map(|(kind, severity, value, limit, unit, tris)| (kind, severity, value, limit, unit, patch(mesh, tris)))
         // A thin wall or floor smaller than a line is square (where a thread runs out on the bed)
-        // is too small to print at all: no problem.
-        .filter(|(kind, _, _, _, _, pa)| *kind == "gap" || pa.area >= lim.line * lim.line)
+        // is too small to print at all, and a gap of a speck's area leaves nothing to fuse: no
+        // problem.
+        .filter(|(kind, _, _, _, _, pa)| if *kind == "gap" { pa.area >= SPECK } else { pa.area >= lim.line * lim.line })
         .map(|(kind, severity, value, limit, unit, pa)| {
             let (what, fixes) = match kind {
                 "wall" => (
@@ -1446,6 +1460,31 @@ mod tests {
         // One line thick: an error.
         let r = run(&cuboid([0.0; 3], [0.3, 20.0, 10.0]), &Hints::default());
         assert!(r.problems.iter().any(|p| p.kind == "wall" && p.severity == Severity::Error));
+    }
+
+    #[test]
+    fn faces_closing_in_to_an_inside_corner_leave_no_gap() {
+        // A block 20 x 20 x 10 with a V-notch down its top, 1 mm wide at the top and closing to an
+        // edge 8 mm down; the last 0.06 mm of each side of the notch is a strip of its own, as a
+        // mesher leaves faces near an edge (the 30° worm's thread flank meeting its end chamfer).
+        // A ray from that strip meets the other side across the corner at 0.005 mm: no gap, the
+        // faces meet. Higher up the notch is 0.33 mm wide and more, wider than the gap.
+        let notch = [[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [10.5, 10.0], [10.00375, 2.06], [10.0, 2.0], [9.99625, 2.06], [9.5, 10.0], [0.0, 10.0]];
+        let r = check(&upright(&notch, 20.0), UP, 0.0, &limits(), &Hints::default(), Passes { walls: true, slices: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
+        assert!(!r.problems.iter().any(|p| p.kind == "gap"), "{:?}", r.problems.iter().filter(|p| p.kind == "gap").collect::<Vec<_>>());
+        // Two faces of one body 0.2 mm apart across a slot are a gap all the same.
+        let slot = [[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [10.1, 10.0], [10.1, 2.0], [9.9, 2.0], [9.9, 10.0], [0.0, 10.0]];
+        let r = check(&upright(&slot, 20.0), UP, 0.0, &limits(), &Hints::default(), Passes { walls: true, slices: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
+        let gap = r.problems.iter().find(|p| p.kind == "gap").unwrap_or_else(|| panic!("{:?}", kinds(&r)));
+        assert!((gap.value - 0.2).abs() < 1e-6, "{gap:?}");
+    }
+
+    #[test]
+    fn a_speck_of_a_gap_is_none() {
+        // A speck 0.05 mm across, 0.1 mm off a block's side: under any line, nothing to fuse.
+        let m = join(&[cuboid([0.0; 3], [20.0, 20.0, 10.0]), cuboid([20.1, 5.0, 5.0], [20.15, 5.05, 5.05])]);
+        let r = check(&m, UP, 0.0, &limits(), &Hints::default(), Passes { walls: true, slices: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
+        assert!(!r.problems.iter().any(|p| p.kind == "gap"), "{:?}", r.problems.iter().filter(|p| p.kind == "gap").collect::<Vec<_>>());
     }
 
     #[test]
