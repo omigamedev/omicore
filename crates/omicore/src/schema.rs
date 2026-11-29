@@ -134,6 +134,48 @@ impl When {
         }
     }
 
+    /// What SolidCraft refuses in the condition of `entry`'s field `key`, clause by clause: a
+    /// clause on a field the entry lacks or on one that is not a value (a pick), or on a value its
+    /// field cannot take, which SolidCraft checks against the field's schema as it loads the
+    /// manifest ("impossible condition value").
+    fn impossible(&self, entry: &Entry, key: &str, out: &mut Vec<String>) {
+        let at = format!("{}.{key}", entry.name);
+        let Some((controller, field)) = (match self {
+            When::Is(c, _) | When::OneOf(c, _) | When::NoneOf(c, _) | When::NonZero(c) | When::On(c) | When::NotOff(c) => Some((*c, entry.field(c))),
+            When::All(all) | When::Any(all) => {
+                all.iter().for_each(|w| w.impossible(entry, key, out));
+                None
+            }
+        }) else {
+            return;
+        };
+        let Some(field) = field else {
+            out.push(format!("{at}: its condition names `{controller}`, which is no field of the entry"));
+            return;
+        };
+        match (self, &field.ty) {
+            (_, Ty::Pick { .. }) => out.push(format!("{at}: its condition names `{controller}`, a pick, which holds no value a condition can test")),
+            (When::Is(_, value), ty) => impossible_choices(&at, controller, ty, &[value], out),
+            (When::OneOf(_, values) | When::NoneOf(_, values), ty) => impossible_choices(&at, controller, ty, values, out),
+            (When::NonZero(_), Ty::Num { min, max, open, .. }) if (if *open { *min >= 0.0 } else { *min > 0.0 }) || *max < 0.0 => {
+                let range = match (*max < 0.0, *open) {
+                    (true, _) => format!("at most {}", tidy(*max)),
+                    (false, true) => format!("more than {}", tidy(*min)),
+                    (false, false) => format!("at least {}", tidy(*min)),
+                };
+                out.push(format!("{at}: it shows when `{controller}` is not 0, but `{controller}` is {range}, so it is never 0"));
+            }
+            (When::NonZero(_), Ty::Int { min, .. }) if *min > 0 => {
+                out.push(format!("{at}: it shows when `{controller}` is not 0, but `{controller}` is at least {min}, so it is never 0"));
+            }
+            (When::NonZero(_), Ty::Choice { .. } | Ty::Flag { .. }) => out.push(format!("{at}: it shows when `{controller}` is not 0, but `{controller}` is not a number")),
+            (When::On(_) | When::NotOff(_), Ty::Num { .. } | Ty::Int { .. } | Ty::Choice { .. }) => {
+                out.push(format!("{at}: it shows when `{controller}` is on or off, but `{controller}` is not a flag"));
+            }
+            _ => {}
+        }
+    }
+
     /// `self` or `other`, or both.
     pub fn or(self, other: When) -> When {
         match self {
@@ -374,6 +416,37 @@ pub fn picks(key: &'static str, title: &'static str, accept: &'static [&'static 
 /// plugin's tests check that none of its entries has one.
 pub fn dropped_when_left_out(entry: &Entry) -> Vec<&'static str> {
     entry.fields.iter().filter(|f| f.when.as_ref().is_some_and(|w| w.drops_left_out(entry))).map(|f| f.key).collect()
+}
+
+/// The values of `values` that the field `controller`, of type `ty`, cannot take, said at `at`:
+/// those that are none of a choice's options, or all of them when it is not a choice.
+fn impossible_choices(at: &str, controller: &str, ty: &Ty, values: &[&str], out: &mut Vec<String>) {
+    match ty {
+        Ty::Choice { options, .. } => {
+            let all: Vec<&str> = options.iter().map(|o| o.value).collect();
+            for value in values.iter().filter(|v| !all.contains(v)) {
+                out.push(format!("{at}: its condition names `{controller}` as \"{value}\", which is none of its options ({})", all.join(", ")));
+            }
+        }
+        _ => out.push(format!("{at}: its condition names `{controller}` as {}, but `{controller}` is not a choice", values.iter().map(|v| format!("\"{v}\"")).collect::<Vec<_>>().join(" or "))),
+    }
+}
+
+/// The conditions of `entry` that SolidCraft refuses to load a manifest with, each said as what
+/// is wrong: a clause on a field the entry lacks or on a pick, or on a value its field cannot
+/// take, an "impossible condition value": `Is`, `OneOf` or `NoneOf` naming a value that is none
+/// of a choice's options (or any value of a field that is not a choice), `NonZero` on a number
+/// that is never 0 (its least is above it: `above(…, 0.0, …)` too) or on a field that is not a
+/// number, `On` or `NotOff` on a field that is not a flag. [`crate::manifest::manifest`] refuses
+/// entries that have any, so a plugin's build and tests fail before SolidCraft would.
+pub fn impossible_conditions(entry: &Entry) -> Vec<String> {
+    let mut out = Vec::new();
+    for field in &entry.fields {
+        if let Some(when) = &field.when {
+            when.impossible(entry, field.key, &mut out);
+        }
+    }
+    out
 }
 
 /// The largest length a field takes, mm.
@@ -716,6 +789,45 @@ mod tests {
         let p = Params::check(&e, &given).unwrap();
         assert!(p.given("a") && p.given("b") && p.given("c") && p.given("d"));
         assert_eq!(e.field("b").unwrap().schema()["x-solidcraft-visible-when"], json!({"all": [{"field": "kind", "eq": "stepped"}, {"not": {"field": "segments", "in": ["2"]}}]}));
+    }
+
+    #[test]
+    fn a_condition_no_value_of_its_field_meets_is_found() {
+        // SolidCraft checks each value a condition names against its field's schema as it loads
+        // the manifest, and refuses the manifest for one the field can't take.
+        let shapes = [opt("round", "Round"), opt("hex", "Hexagon")];
+        let e = Entry {
+            fields: vec![
+                choice("shape", "Shape", "round", &shapes),
+                num("bore", "Bore", 0.0, 0.0, 9.0),
+                above("width", "Width", 5.0, 0.0, 9.0),
+                num("depth", "Depth", 2.0, 0.5, 9.0),
+                int("teeth", "Teeth", 20, 6, 150),
+                int("holes", "Holes", 0, 0, 12),
+                above("lean", "Lean", 0.0, -5.0, 5.0),
+                flag("mate", "Mate", true),
+                pick("gear", "Gear", &["body"]),
+                num("a", "A", 1.0, 0.0, 9.0).when(When::Is("shape", "square")),
+                num("b", "B", 1.0, 0.0, 9.0).when(When::NonZero("width")),
+                num("c", "C", 1.0, 0.0, 9.0).when(When::NonZero("depth").or(When::NonZero("teeth"))),
+                num("d", "D", 1.0, 0.0, 9.0).when(When::All(vec![When::NoneOf("shape", &["hex", "star"]), When::On("shape")])),
+                num("e", "E", 1.0, 0.0, 9.0).when(When::Is("mate", "on")),
+                num("f", "F", 1.0, 0.0, 9.0).when(When::NonZero("gear")),
+                num("g", "G", 1.0, 0.0, 9.0).when(When::NotOff("lid")),
+                // What SolidCraft takes: a size that may be 0, a whole number from 0, a number
+                // above a negative least, the options there are, a flag.
+                num("h", "H", 1.0, 0.0, 9.0).when(When::NonZero("bore").and(When::NonZero("holes")).and(When::NonZero("lean")).and(When::OneOf("shape", &["round", "hex"])).and(When::NotOff("mate"))),
+            ],
+            ..sample()
+        };
+        let found = impossible_conditions(&e);
+        let of = |key: &str| found.iter().filter(|f| f.starts_with(&format!("sample.{key}: "))).count();
+        assert_eq!(["a", "b", "c", "d", "e", "f", "g", "h"].map(of), [1, 1, 2, 2, 1, 1, 1, 0], "{found:#?}");
+        assert_eq!(found[0], "sample.a: its condition names `shape` as \"square\", which is none of its options (round, hex)");
+        assert_eq!(found[1], "sample.b: it shows when `width` is not 0, but `width` is more than 0, so it is never 0");
+        assert!(found.iter().any(|f| f == "sample.c: it shows when `teeth` is not 0, but `teeth` is at least 6, so it is never 0"), "{found:#?}");
+        assert!(found.iter().any(|f| f == "sample.d: it shows when `shape` is on or off, but `shape` is not a flag"), "{found:#?}");
+        assert!(impossible_conditions(&sample()).is_empty());
     }
 
     #[test]

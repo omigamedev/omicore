@@ -98,7 +98,13 @@ fn definition(key: &str, uses: &[Map<String, Value>]) -> Option<Map<String, Valu
 /// one a line, in declared order (SolidCraft draws them in that order), and without indentation:
 /// SolidCraft reads at most 64 KiB of manifest. The plugin asks for `dialog@0.1` when `hooks`
 /// says so or an entry has a dialog hook (`Entry::hook`), which the entry then declares.
+///
+/// Panics on a condition SolidCraft would refuse the whole manifest for
+/// ([`crate::schema::impossible_conditions`]), naming each: the build and the plugin's tests
+/// fail here, not when SolidCraft installs the plugin.
 pub fn manifest(meta: &Meta, entries: &[Entry], commands: &[&str], hooks: bool) -> String {
+    let impossible: Vec<String> = entries.iter().flat_map(crate::schema::impossible_conditions).collect();
+    assert!(impossible.is_empty(), "SolidCraft refuses a manifest with a condition no value meets (\"impossible condition value\"):\n{}", impossible.join("\n"));
     let hooks = hooks || entries.iter().any(|e| e.hook);
     // Every field as its forms have it, by key, the keys in the order they first come.
     let mut uses: Vec<(&'static str, Vec<Map<String, Value>>)> = Vec::new();
@@ -338,6 +344,16 @@ mod tests {
         let schema = &m["runtime"]["entries"][0]["input_schema"];
         assert_eq!((&schema["x-solidcraft-field-order"], &schema["x-solidcraft-sections"]), (&json!("declared"), &json!("collapsible")));
         assert!(schema.get("additionalProperties").is_none(), "a check takes no record");
+    }
+
+    #[test]
+    #[should_panic(expected = "sample.bore_shape: it shows when `bore` is not 0, but `bore` is at least 1, so it is never 0")]
+    fn a_condition_solidcraft_would_refuse_fails_the_build() {
+        // A bore of at least 1 mm is never 0: SolidCraft refuses `{"not": {"field": "bore", "eq":
+        // 0}}` as an impossible condition value, and with it the whole manifest.
+        let mut e = sample();
+        e.fields[3] = num("bore", "Bore (mm)", 5.0, 1.0, FAR);
+        manifest(&META, &[e], &[], false);
     }
 
     #[test]
