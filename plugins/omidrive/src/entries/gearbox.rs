@@ -1159,6 +1159,8 @@ mod tests {
         let g = plan_of(json!({})).unwrap();
         assert_eq!((2.0 * g.recess_r, 2.0 * g.plate.2, g.plate_t, g.gap, g.spur_z), (37.0, 41.0, 2.4, 2.6, -7.8));
         assert_eq!((g.slot, g.slot_in), (5.0, 2.5));
+        // Its M3 heads stand 12.5 from the shaft: a 17-tooth pinion's tips would sweep them.
+        assert_eq!(pinions_covered(&g), "10 to 16 teeth (a larger pinion's teeth reach the motor's screws' heads)");
         // A 4274 by default: its slot stops 1.7 short on the box's side, and its M4 heads 12.7 from
         // the shaft: pinions of 14 and 15 teeth.
         let g = plan_of(json!({"motor": "4274"})).unwrap();
