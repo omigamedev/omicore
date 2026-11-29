@@ -14,6 +14,8 @@
 //! - [`model`]: one run's components, placements and joints.
 //! - [`bore`]: bores, hubs and fits.
 //! - [`shaft`]: shafts: the standard ones, their sections and bores printed lying down, E-clips.
+//! - [`battery`]: cells, each with its largest and smallest envelope, and the packs and
+//!   electronics a tray holds.
 //! - [`hardware`]: screws, nuts, heat-set inserts and bearings, and the holes printed for them.
 //! - [`wheel`], [`servo`] and [`motor`]: the bought wheel hexes, the servo classes and their
 //!   splines, and the motors' faces, which parts made by different plugins fit together by.
@@ -25,6 +27,7 @@
 //!   [`manifest::exporter`] writes.
 //! - `fake`: a fake SolidCraft host for the plugins' native tests, with the `fake` feature.
 
+pub mod battery;
 pub mod bore;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
