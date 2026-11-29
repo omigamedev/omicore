@@ -1,13 +1,25 @@
 {
   "entry": "print-check",
-  "description": "OmiGears' worm at a 30 degree pressure angle, its two halves lying on their cut: where a thread's flank closes in to the end chamfer the faces meet, which is no gap that fuses, so both print without support",
+  "description": "OmiGears' worm at a 30 degree pressure angle, its two halves lying on their cut: where a thread's flank closes in to the end chamfer the faces meet, which is no gap that fuses, and a ray from a flank by the root across the core's corner to the end face measures no wall, so both print without support, with no warning",
   "params": {},
   "design": "worm-30.sc",
   "expect": {
     "reply": {
       "result": {
         "passed": true,
-        "checked": 2
+        "checked": 2,
+        "bodies": [
+          {
+            "body": "Worm m2 x1 RH half 1",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "body": "Worm m2 x1 RH half 2",
+            "errors": 0,
+            "warnings": 0
+          }
+        ]
       }
     },
     "model": {

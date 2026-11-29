@@ -940,6 +940,11 @@ const BLUNT: f64 = 0.1;
 /// of its own, a land, short of where its sides would meet: a ray along the wall's middle meets it
 /// that far before ([`BLUNT`]). One that comes to an edge (a 45° chamfer and the bed face, a coin
 /// hole's rim, a sharp corner) narrows to nothing there, and prints layer by layer as it is.
+///
+/// A wall is thin both ways: a ray back from the other side, along that side's own normal, meets
+/// the first side again within twice the limit. A ray from a face across a corner of the body to a
+/// face beside it (a thread's flank by its root, to the end face of a worm) measures no wall: the
+/// body goes on beside the ray, and the ray back runs on through it.
 fn walls_and_gaps(mesh: &Mesh, up: V3, lim: &Limits, samples: usize) -> Vec<Problem> {
     let grid = Grid::new(mesh);
     let reach = (2.0 * lim.layer).max(lim.wall).max(lim.gap).max(lim.gap_z) * 1.05;
@@ -997,7 +1002,14 @@ fn walls_and_gaps(mesh: &Mesh, up: V3, lim: &Limits, samples: usize) -> Vec<Prob
             let across = |j: usize| j != i && dot(normals[j], n) < narrowing;
             if let Some((t, j)) = grid.cast(mesh, from, scale(n, -1.0), reach, &across) {
                 let m = normals[j];
-                let thin = t < lim.wall - 1e-6 && t >= NEAR_ZERO && (dot(m, n) < opposite || blunt(mesh, &grid, from, n, sub(from, scale(n, t)), m));
+                let q = sub(from, scale(n, t));
+                let back = |k: usize| k != j && dot(normals[k], m) < narrowing;
+                let thin = t < lim.wall - 1e-6
+                    && t >= NEAR_ZERO
+                    && (dot(m, n) < opposite || blunt(mesh, &grid, from, n, q, m))
+                    // Thin both ways: a ray back from the other side, along its own normal,
+                    // meets this side again within twice the limit.
+                    && grid.cast(mesh, q, scale(m, -1.0), 2.0 * lim.wall, &back).is_some();
                 if thin {
                     keep(i, "wall", if t < lim.line - 1e-6 { Severity::Error } else { Severity::Warning }, t, lim.wall);
                 }
@@ -1709,6 +1721,23 @@ mod tests {
         let r = run(&upright(&knife(0.5, 3.0), 20.0), &Hints::default());
         let wall = r.problems.iter().find(|p| p.kind == "wall").unwrap_or_else(|| panic!("{:?}", kinds(&r)));
         assert!(wall.severity == Severity::Error && wall.value >= NEAR_ZERO && wall.value < 0.5, "{wall:?}");
+    }
+
+    #[test]
+    fn a_ray_across_a_corner_to_a_face_beside_it_measures_no_wall() {
+        // A module 1 worm's end in its axial section (along X; its radius along Y), pushed 10 along
+        // Z: the core out to the thread's root at 4.75, its end face at x = 0 up to 4.65 and a 45°
+        // chamfer from there; the last tooth, cut by the chamfer, leaves a ridge whose flank by the
+        // root faces the end face 160° apart, then a root gap and the next tooth. A ray from the
+        // flank runs 0.67 mm through the core's corner to the end face, but the body goes on
+        // beside it: a ray back from the end face runs on along the core. No wall.
+        let end = [[0.0, 0.0], [20.0, 0.0], [20.0, 7.0], [1.3, 7.0], [1.3, 4.75], [0.65, 4.75], [0.616, 4.844], [0.504, 5.154], [0.0, 4.65]];
+        let r = run(&prism(&end, 0.0, 10.0), &Hints::default());
+        assert!(!r.problems.iter().any(|p| p.kind == "wall"), "{:?}", r.problems.iter().filter(|p| p.kind == "wall").collect::<Vec<_>>());
+        // A plate 0.6 thick standing out of the block's top is thin both ways.
+        let plate = [[0.0, 0.0], [20.0, 0.0], [20.0, 5.0], [10.6, 5.0], [10.6, 9.0], [10.0, 9.0], [10.0, 5.0], [0.0, 5.0]];
+        let r = run(&prism(&plate, 0.0, 10.0), &Hints::default());
+        assert!(r.problems.iter().any(|p| p.kind == "wall" && (p.value - 0.6).abs() < 1e-6), "{:?}", kinds(&r));
     }
 
     #[test]

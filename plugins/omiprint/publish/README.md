@@ -234,8 +234,10 @@ How it looks:
   edge, the part narrows to nothing, which prints layer by layer as it is. So does a knife edge, as
   where an end chamfer grazes a thread's flank: a ray from beside the edge meets the other side at
   no distance (under a hundredth of a millimetre), and finds no wall; a fin that tapers to an edge
-  is still thin where it is thicker than that. A thin spot smaller than a line square is too small
-  to print at all. Faces that close in to an inside corner, such as a thread's flank and the
+  is still thin where it is thicker than that. A wall is thin both ways: a ray from the far side,
+  back along its own normal, meets the near side again; one from a face across a corner of the
+  body to a face beside it (a thread's flank by its root, to a worm's end face) runs on through the
+  body, and finds no wall. A thin spot smaller than a line square is too small to print at all. Faces that close in to an inside corner, such as a thread's flank and the
   chamfer at the worm's end, meet there: a ray that meets the other face at no distance, or on a
   triangle touching its own, finds no gap, and a gap no bigger than a speck (0.01 mm²) leaves
   nothing to fuse. With **Gaps between the bodies**, it does the same between bodies printed
