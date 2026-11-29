@@ -205,6 +205,11 @@ fn prints(m: &Mesh, ups: &[V3], bed: [f64; 3]) -> f64 {
         .fold(f64::INFINITY, f64::min)
 }
 
+/// Whether `m` fits the bed in one print standing with `up` up, turned as best fits.
+pub fn fits(m: &Mesh, up: V3, bed: [f64; 3]) -> bool {
+    prints(m, &[up], bed) <= 1.0
+}
+
 /// The directions a piece could stand with up, for the bed: those of its joint.
 fn ups_of(stand: Stand, cut_normals: &[V3], home: V3) -> Vec<V3> {
     match stand {
@@ -748,6 +753,12 @@ pub fn contains(m: &Mesh, q: V3) -> bool {
     crossings % 2 == 1
 }
 
+/// Whether two planes, `dot(x, n) = o`, are one: their normals either way, to a micrometre.
+fn same_plane((n1, o1): (V3, f64), (n2, o2): (V3, f64)) -> bool {
+    let c = dot(n1, n2);
+    c.abs() > 1.0 - 1e-9 && (o1 - o2 * c.signum()).abs() < 1e-3
+}
+
 /// The plan: the final pieces, and the seams between them with their connectors, placed last.
 pub fn plan(part: &Mesh, cuts: Vec<Cut>, setup: &Setup) -> Plan {
     let mut list = vec![part.clone()];
@@ -772,8 +783,7 @@ pub fn plan(part: &Mesh, cuts: Vec<Cut>, setup: &Setup) -> Plan {
     for (k, n, o, e1, e2, regs) in raw {
         let pts = room(&regs, e1, e2, n, o, 0.0, step.min(2.0));
         let mut by_pair: Vec<((usize, usize), Vec<(V3, f64)>)> = Vec::new();
-        for (r, q, edge) in pts {
-            let _ = r;
+        for (_, q, edge) in pts {
             let below = (0..list.len()).find(|&i| contains(&list[i], sub(q, scale(n, eps))));
             let above = (0..list.len()).find(|&i| contains(&list[i], add(q, scale(n, eps))));
             let (Some(b), Some(a)) = (below, above) else { continue };
@@ -781,7 +791,13 @@ pub fn plan(part: &Mesh, cuts: Vec<Cut>, setup: &Setup) -> Plan {
                 continue;
             }
             // Clear of the other cuts' planes too: a connector there would reach into a third piece.
-            let other = cuts.iter().enumerate().filter(|(j, _)| *j != k).map(|(_, c)| (dot(q, c.n) - c.o).abs()).fold(f64::INFINITY, f64::min);
+            // Not of this cut's own plane, where a plane cut through several pieces is several cuts.
+            let other = cuts
+                .iter()
+                .enumerate()
+                .filter(|(j, c)| *j != k && !same_plane((c.n, c.o), (n, o)))
+                .map(|(_, c)| (dot(q, c.n) - c.o).abs())
+                .fold(f64::INFINITY, f64::min);
             let edge = edge.min(other);
             match by_pair.iter_mut().find(|(p, _)| *p == (b, a)) {
                 Some((_, v)) => v.push((q, edge)),
@@ -905,6 +921,27 @@ mod tests {
         assert!(p.pieces.iter().all(|m| (m.volume() - 200.0 * 200.0 * 6.0).abs() < 1.0));
         // Seams: 2 cuts along the long way across two rows each, and the cross cut across three.
         assert_eq!(p.seams.len(), 7);
+        // Each has room along its whole length: a plane cut through two pieces is two cuts, and
+        // neither keeps the other's seam out of their own plane.
+        for s in &p.seams {
+            let (lo, hi) = s.room.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), q| {
+                let along = dot(*q, cross(s.n, [0.0, 0.0, 1.0]));
+                (l.min(along), h.max(along))
+            });
+            assert!(hi - lo > 190.0, "seam {} has room over {} mm", s.letter, hi - lo);
+        }
+    }
+
+    #[test]
+    fn a_plane_through_two_pieces_leaves_room_for_dowels_on_both_seams() {
+        // A block 300 x 80 x 80 cut across its length at 150, then lengthways at 40 through both
+        // halves: the lengthways plane is two cuts, each with its own seam and dowels.
+        let block = cuboid([0.0; 3], [300.0, 80.0, 80.0]);
+        let cuts = through_all(&block, &[([1.0, 0.0, 0.0], 150.0), ([0.0, 1.0, 0.0], 40.0)]);
+        assert_eq!(cuts.len(), 3);
+        let p = plan(&block, cuts, &setup(dowels(), Stand::CutFace));
+        assert_eq!(p.seams.len(), 4);
+        assert!(p.seams.iter().all(|s| s.sites.len() >= 2), "{:?}", p.seams.iter().map(|s| s.sites.len()).collect::<Vec<_>>());
     }
 
     #[test]
