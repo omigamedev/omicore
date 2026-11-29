@@ -128,7 +128,9 @@ them on the sheet you will use, read them, and save what you read in the profile
   slide a scrap of your sheet into them; the narrowest it goes into by hand is its fit, the
   thickness to save. Seven tabs from a finger's width to 0.30 less: the widest that goes into the
   slot bar's finger notch by hand is the play boxes want, each finger that much narrower than its
-  notch. Type its number in as a box's Play.
+  notch. Type its number in as a box's Play. In sheet under 1 mm the steps are 0.02, and 0.01
+  under 0.4 (paper and PET film: slots 0.16 to 0.24); no slot is drawn narrower than the kerf and
+  a step, the ladder moving up where it would be.
 - **Hole gauge.** Holes for 2, 3 and 4 mm pins from 0.10 under to 0.10 over, M3's three clearance
   holes (3.2, 3.4, 3.6), and seats for 6, 7, 8, 10 and 13 mm bearings.
 - **Finger-joint pair.** Two plates whose fingers join at the profile's kerf and the play you give:

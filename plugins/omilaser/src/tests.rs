@@ -254,6 +254,36 @@ fn the_test_pieces_cut_and_score_their_own_numbers() {
 }
 
 #[test]
+fn the_test_pieces_are_made_for_every_sheet_from_paper_to_20_mm() {
+    // The table's thinnest, paper and PET film of 0.2 mm, cut with the diode's 0.1 kerf, card, and
+    // plywood thicker than a tab's pitch was: each set is made, its fit ladder seven tabs and nine
+    // slots and the tabs' notch, none of them run into another.
+    for (material, sheet) in [("paper", None), ("pet", None), ("card", None), ("plywood", Some(7.0)), ("plywood", Some(20.0))] {
+        let mut h = Fake::default();
+        h.set_param("laser_material", material, "text");
+        if let Some(s) = sheet {
+            h.set_param("laser_sheet", &format!("{s} mm"), "mm");
+        }
+        let out = run(&mut h, "laser", json!({"mode": "pieces"})).unwrap_or_else(|e| panic!("{material} {sheet:?}: {e:?}"));
+        assert_eq!(out["pieces"].as_array().unwrap().len(), 7, "{material} {sheet:?}");
+        // Across each bar, how many runs of material there are between its cuts.
+        let count = |name: &str, y: f64| {
+            let cut = h.sketch(&format!("{name} laser cut")).unwrap();
+            let end = cut.iter().flat_map(|p| p.sample(0.1)).map(|p| p[0]).fold(f64::MIN, f64::max);
+            let (mut runs, mut was) = (0, false);
+            for i in 0..(end * 1000.0) as usize {
+                let now = clearance(&cut, [i as f64 * 0.001, y]) > 0.0;
+                runs += usize::from(now && !was);
+                was = now;
+            }
+            runs
+        };
+        assert_eq!(count("Fit ladder tabs", 19.0), 7, "{material} {sheet:?}: the tabs");
+        assert_eq!(count("Fit ladder slots", 22.0), 11, "{material} {sheet:?}: the slots' bar");
+    }
+}
+
+#[test]
 fn the_kerf_comb_reads_its_kerf_as_its_reading_says() {
     let (_, out) = built("laser", json!({"mode": "pieces", "piece": "kerf"}));
     let reading = out["readings"]["kerf_comb"].as_str().unwrap();

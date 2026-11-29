@@ -65,6 +65,8 @@ designs = {
     "mount.sc": mount(),
     "shell.sc": shell(),
     "deck.sc": [laser.entry("plate", {"kind": "deck"})],
+    "paper.sc": [laser.entry("laser", {"material": "paper"})],
+    "plywood-7.sc": [laser.entry("laser", {"sheet": 7})],
 }
 
 PIECES = ["Kerf comb", "Fit ladder slots", "Fit ladder tabs", "Hole gauge", "Finger joint A", "Finger joint B", "Engrave grid"]
@@ -79,6 +81,8 @@ cases = [
     ("laser-pieces-kerf", "laser", "The kerf comb alone, cut as drawn: its ten strips are bodies of their own", {"mode": "pieces", "piece": "kerf"}, None, {"pieces": ["Kerf comb"], **faces("Kerf comb")}, None, True),
     ("laser-pieces-joint", "laser", "The finger-joint pair at 0.1 mm of play", {"mode": "pieces", "piece": "joint", "play": 0.1}, None, {"pieces": ["Finger joint A", "Finger joint B"], **faces("Finger joint A", "Finger joint B")}, None, True),
     ("laser-refused-watts", "laser", "A laser of 500 W is refused before anything is changed", {"watts": 500}, None, None, "invalid_input"),
+    ("laser-pieces-paper", "laser", "The fit ladder for the table's 0.2 mm paper and the diode's 0.1 mm kerf: slots 0.16 to 0.24 in steps of 0.01, tabs 0.40 down to 0.34", {"mode": "pieces", "piece": "fits"}, "paper.sc", {"pieces": ["Fit ladder slots", "Fit ladder tabs"], **faces("Fit ladder slots", "Fit ladder tabs")}, None, True),
+    ("laser-pieces-thick", "laser", "The fit ladder for 7 mm plywood: tabs up to 14 wide, their pitch and the slot bar's notch spaced so none runs into another", {"mode": "pieces", "piece": "fits"}, "plywood-7.sc", {"pieces": ["Fit ladder slots", "Fit ladder tabs"], **faces("Fit ladder slots", "Fit ladder tabs")}, None, True),
     ("plate", "plate", "Defaults: a grid plate 12 x 8 on the Omi grid, an M3 clearance hole in every pitch square, grown for the kerf, its name and size scored", {}, None, faces("Grid plate 12 x 8"), None, True),
     ("plate-toy-pins", "plate", "A plate 10 x 6 on the 8 mm toy grid, holes for printed pins: the grid's hole and the printer's snug fit", {"grid": "toy", "holes": "pins", "columns": 10, "rows": 6}, None, faces("Grid plate 10 x 6"), None),
     ("plate-deck", "plate", "A deck: a micro servo's cut-out and its ear holes, a pair of strap slots for the battery, grid holes clear of both", {"kind": "deck"}, None, faces("Deck 12 x 8"), None, True),

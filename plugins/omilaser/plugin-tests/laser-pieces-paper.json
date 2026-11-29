@@ -1,0 +1,64 @@
+{
+  "entry": "laser",
+  "description": "The fit ladder for the table's 0.2 mm paper and the diode's 0.1 mm kerf: slots 0.16 to 0.24 in steps of 0.01, tabs 0.40 down to 0.34",
+  "params": {
+    "mode": "pieces",
+    "piece": "fits"
+  },
+  "design": "paper.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "pieces": [
+          "Fit ladder slots",
+          "Fit ladder tabs"
+        ],
+        "print_faces": [
+          "Fit ladder slots",
+          "Fit ladder tabs"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 1047.892
+      },
+      "bodies": [
+        {
+          "name": "Fit ladder slots",
+          "volume_mm3": 759.9679,
+          "bbox": {
+            "min": [
+              -123.05,
+              -0.05,
+              0.0
+            ],
+            "max": [
+              13.05,
+              28.05,
+              0.2
+            ]
+          }
+        },
+        {
+          "name": "Fit ladder tabs",
+          "volume_mm3": 287.9237,
+          "bbox": {
+            "min": [
+              22.95,
+              -0.05,
+              0.0
+            ],
+            "max": [
+              123.05,
+              24.05,
+              0.2
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}
