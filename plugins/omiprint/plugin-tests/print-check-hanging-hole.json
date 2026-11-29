@@ -1,0 +1,46 @@
+{
+  "entry": "print-check",
+  "description": "OmiWheels' default rim, the wheel nut's 14 mm recess on its print face roofed by omicore's hanging hole: the bridge layers print without support, the first, across the recess, with a warning that it sags past twice the 5 mm limit",
+  "params": {},
+  "design": "rim.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "checked": 1,
+        "bodies": [
+          {
+            "body": "Rim 55.9 x 30",
+            "errors": 0,
+            "warnings": 2
+          }
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 14918.28
+      },
+      "bodies": [
+        {
+          "name": "Rim 55.9 x 30",
+          "volume_mm3": 14918.28,
+          "bbox": {
+            "min": [
+              -30.25,
+              -30.25,
+              0.0
+            ],
+            "max": [
+              30.25,
+              30.25,
+              30.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

@@ -5,7 +5,8 @@ should print without supports, lying on its marked print face. OmiPrint's **Prin
 (`print-check`) was the auditor. This is what it found, what changed, and what is left.
 
 Run on SolidCraft 0.51.2 (headless `solidcraft-cli`), OmiGears and OmiPrint 0.51.0 from this
-repository, on branch `omigears-audit` (from `batch-2`).
+repository, on branch `omigears-audit` (from `batch-2`); run again on `printcheck-accuracy`, with
+the print check's false positives fixed (see [below](#the-print-checks-false-positives-for-omiprint)).
 
 ## Summary
 
@@ -32,8 +33,10 @@ repository, on branch `omigears-audit` (from `batch-2`).
   without a bore had a 0.35 mm hole along its axis.
 - **After**, every case prints without support. The errors left are the fine pulleys' thin teeth,
   which the belt sets, and the thin tip of a pawl in many small teeth (the replies now warn of
-  both), and one false positive of the print check. The machined worm (Made by: Machining) stays
-  one piece on an end, as it is not printed.
+  both), and the tips of 64P gears' teeth, which the print check missed until it was fixed (see
+  [its false positives](#the-print-checks-false-positives-for-omiprint)); its one false positive
+  here is fixed. The machined worm (Made by: Machining) stays one piece on an end, as it is not
+  printed.
 
 `python tools/print_audit.py` repeats the audit (see [Repeating it](#repeating-it)).
 
@@ -138,34 +141,54 @@ changes rewritten (`plugins/omigears/tools/make_plugin_tests.py`).
 
 ## The print check's false positives, for OmiPrint
 
-None of these changed OmiGears.
+None of these changed OmiGears. Branch `printcheck-accuracy` (from `batch-2`) fixes each in
+OmiPrint's print check, each fix a commit with unit tests that fail without it, and host cases on
+real parts in `plugins/omiprint/plugin-tests`.
 
 1. **"+Z: it has no print face", on bodies that have one.** On a body made of several features
    (joined extrudes, a plate with a shaft, a stack of solids), `body.print_faces` names the face
    SolidCraft marked `F<n>:cap:low:<hash>` where `model.faces` names it `F<n>:start`
-   (`Pulley GT2 2 mm z20`: `F4:cap:low:7413f5…` and `F4:start`). `entries/check.rs` matches the
-   names exactly, finds none, and stands the body as it lies, +Z up. That is right only by chance,
+   (`Pulley GT2 2 mm z20`: `F4:cap:low:7413f5…` and `F4:start`). `entries/check.rs` matched the
+   names exactly, found none, and stood the body as it lies, +Z up. That is right only by chance,
    for a part drawn on its own XY plane and left unturned. A Geneva drive laid on YZ was checked on
    its sides: "a round boss Ø27.3 lies 90° from upright", round holes Ø28 "lying", faces at 60°,
    none of them there with the parts on their print faces. Bodies: every pulley, the ratchet and
    its pawl, the Geneva driver and wheel, the gearbox's output and carriers, the reducer's
-   eccentric and output, a rack, a 6-tooth sprocket. `tools/print_audit.py` lays such a body on
-   its print face itself (its joints deleted first, or they hold it where it was) and checks it
-   again.
+   eccentric and output, a rack, a 6-tooth sprocket. **Fixed:** `d33c24a` (on `batch-2`) finds a
+   cap by its plane, which covers every body above; `50770da` also finds a face by the face its
+   pieces are pieces of, by its index (`face:<k>`), and a side face by the plane that holds its
+   sketch line (OmiWheels' track link, `F4:side:l4`), and says when a print face is lost. In the
+   last run the check stood all 151 bodies on their print faces itself. `tools/print_audit.py`
+   still lays a body on its print face (its joints deleted first, or they hold it where it was)
+   should the check not find it.
 2. **A zero-width gap at an inside corner** (`worm-pa30`, `Worm m2 x1 RH half 1`): "a gap of 0 mm,
    narrower than the print-in-place gap", 0.02 mm² where a thread's flank meets the end chamfer.
    The rays of the walls-and-gaps pass leave one face and meet the other across the corner at no
-   distance; a corner is not a gap that fuses.
+   distance; a corner is not a gap that fuses. **Fixed** (`591afc3`): faces under 0.01 mm apart
+   meet, a space that closes to an inside corner is no gap, and a gap of a speck's area (0.01 mm²)
+   is none.
 3. **A body too detailed to check fails the whole check** (before fix 3, the 30° worm whole): "mesh
    exceeds the plugin transfer budget: 19810 triangles, at most 16384". SolidCraft answers
    `model.mesh` over its budget with an invalid-parameters error that ends the plugin's run (as
    it does `body.print_face` with no face at its point), so `read_mesh`'s coarser retries never
-   run. It could ask for a coarser tolerance from the body's size and face count first.
-4. **Thin teeth it misses** (false negatives, not false positives): a 64P spur of 40 teeth
-   (`Spur gear z40 64P`), its teeth about 0.5 mm thick at the pitch circle and 0.2 mm at the tips,
-   shows no thin wall at all, and the module 0.5 spur's thinnest is 0.77 mm, its tips 0.26 mm
-   wide. The walls pass casts from at most the 6000 largest triangles, each from its middle only,
-   which on a tooth's flank lies well below the tip.
+   ran. **Fixed** (`2d7271e`): the check reads each body's counts first (`inspect.measure`) and
+   asks only for meshes that fit, coarse first, then finer while the last mesh's count says the
+   next fits; a body read coarser than its finest says so, with the chord, and one too detailed to
+   mesh at all is listed as not checked while the others are checked.
+4. **Thin teeth it missed** (false negatives, not false positives): a 64P spur of 40 teeth
+   (`Spur gear z40 64P`), its teeth about 0.6 mm thick at the pitch circle and 0.2 mm at the tips,
+   showed no thin wall at all, and the module 0.5 spur's thinnest was 0.77 mm, its tips 0.26 mm
+   wide. The walls pass cast from at most the 6000 largest triangles, each from its middle only,
+   which on a tooth's flank lies well below the tip, and took a wall to be between faces within
+   25° of opposite, which a tooth's flanks are not (130–160° apart). **Fixed** (`8e1ba48`): a wall
+   whose sides close in, as a tooth's flanks do, is thin where it ends in a land narrower than the
+   limit, and every triangle is cast from, the longest from three more points. The 64P spur's teeth
+   are now 0.32 mm thick towards their tips and the internal gear's 64P pinion's 0.31 mm (errors),
+   the module 0.5 spur's 0.44 mm (a warning). Casting from so much more of the surface found two
+   false positives of its own, both fixed: a knife edge where an end chamfer grazes the steepest
+   worm's thread, "a wall 0 mm thick" (`bb77b48`: faces under 0.01 mm apart meet), and rays from a
+   worm's thread flank by its root, through the core's corner, to its end face, 0.26–0.53 mm on
+   the module 0.5, module 1 and 30° worms (`397891e`: a wall is thin both ways).
 
 ## What is left
 
@@ -178,8 +201,11 @@ None of these changed OmiGears.
 - **Short worms** (under four times the thread's depth, about 3 leads) keep flat ends, so their
   thread's run-out slivers stay; **worms with little core** (module 1 and under, at q = 10) have no
   room for pins and are glued along a rod through the bore, or by eye.
-- **Small teeth** (module under 1, 64P, a module 0.5 worm) print, with walls under two lines: the
-  replies already say a module that small suits a finer nozzle.
+- **Small teeth** (module under 1, 64P, a module 0.5 worm) print, with walls under two lines, and
+  64P teeth under one towards their tips (errors, now that the print check finds them): the spur's
+  and the worm's replies say a module that small suits a finer nozzle, and how wide the tips are.
+  The internal gear's reply says nothing of its 64P pinion's small teeth; it could, as the spur's
+  does.
 - **The gearbox's output shaft**: it prints standing on its carrier without support; making a steel
   insert its default (the plan, 6.1) is about strength in torsion and adds an input, so it is left
   to the gearbox work.
@@ -205,15 +231,26 @@ its own (never SolidCraft's), runs each case's entry in a new headless design, t
 on the bodies the reply lists, standing on their marked print faces. It checks that every body was
 marked, and that the check stood it on the face OmiGears marked (each part drawn on its own XY,
 its print face on the bottom; a printed worm's halves on their cut); a body the check could not find
-the face of is laid on it and checked again. Its `ACCEPTED` list holds the errors above that it lets
-pass, each with its reason. It exits 1 on any other error, or a case that fails to run; `--json`
-writes every reply and finding.
+the face of would be laid on it and checked again. Its `ACCEPTED` list holds the errors above that
+it lets pass, each with its reason. It exits 1 on any other error, or a case that fails to run;
+`--json` writes every reply and finding.
 
-The last run, on this branch with `batch-2` merged: 84 of 84 cases print without support. Its
-errors are those `ACCEPTED` lists: the GT2 2 mm pulleys' lands (0.4 mm, three cases) and the MXL
-pulley's (0.29 mm), the 35-tooth ratchet's pawl tip (0.26 mm), the zero-width gap on the 30° worm,
-and the machined worm, which is not printed. Its warnings: the teeth of module 0.5 and 64P gears
-(walls of 0.59–0.77 mm), a module 0.5 worm's thread (0.62 mm), the GT2 2 mm (40 teeth), GT2 3 mm
-and HTD 3M pulleys' lands (0.49–0.73 mm), the 28-tooth ratchet's pawl tip (0.54 mm), and the
-small overhangs by the root of the steepest worm (46.5–46.7°). Three bodies the check could not
-find the print face of were laid on it by the script: a pulley on XZ and a Geneva drive on YZ.
+The run before the print check was fixed, on `omigears-audit` with `batch-2` merged: 84 of 84 cases
+printed without support. Its errors were the GT2 2 mm pulleys' lands (0.4 mm, three cases) and the
+MXL pulley's (0.29 mm), the 35-tooth ratchet's pawl tip (0.26 mm), the zero-width gap on the 30°
+worm, and the machined worm, which is not printed; three bodies the check could not find the print
+face of (a pulley on XZ and a Geneva drive on YZ) were laid on it by the script.
+
+The last run, on `printcheck-accuracy` with the print check fixed: 84 of 84 cases print without
+support, and the check stood all 151 bodies on their print faces itself. Its errors are those
+`ACCEPTED` lists: the GT2 2 mm pulleys' lands (0.37 mm, three cases) and the MXL pulley's
+(0.27 mm), the 64P spur's teeth (0.32 mm) and the internal gear's 64P pinion's (0.31 mm), the
+35-tooth ratchet's pawl tip (0.19–0.22 mm), and the machined worm. No gap is left. Cast from every
+triangle, thin parts read a little thinner than before, and more tooth tips under two lines are
+found. Its warnings: the teeth of module 0.5 and 0.8 gears (0.44 and 0.81 mm), of the 64P internal
+gear (0.47 mm), of the 60:12 bevel pair (0.68–0.75 mm) and of the hypoid pinion (0.71 mm); a module
+0.5 worm's thread (0.47 mm) and the steepest worm's (0.59–0.73 mm), with three small overhangs at
+one end of it (48.5–75.1°, reaching under 0.01 mm out, as the print check before its fixes reads
+the same mesh); the GT2 2 mm (40 teeth), GT2 3 mm, HTD 3M and T2.5 pulleys' lands (0.46–0.77 mm);
+the 9-tooth 04B sprocket's teeth (0.68 mm); and the pawl tips of the 28-tooth and the 30-tooth
+ratchets (0.49–0.73 mm).

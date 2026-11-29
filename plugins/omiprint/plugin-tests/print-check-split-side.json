@@ -1,0 +1,48 @@
+{
+  "entry": "print-check",
+  "description": "A slab marked to print on its +X side, which a slot cut across it then split in two: checked standing on that side, -X up, 60 mm tall, its print face found by the side its pieces are pieces of, as SolidCraft names them otherwise",
+  "params": {},
+  "design": "slab-side-split.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "bodies": [
+          {
+            "body": "Slab",
+            "up": [
+              -1.0,
+              0.0,
+              0.0
+            ],
+            "height_mm": 60.0
+          }
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 84800.0
+      },
+      "bodies": [
+        {
+          "name": "Slab",
+          "volume_mm3": 84800.0,
+          "bbox": {
+            "min": [
+              0.0,
+              0.0,
+              -16.0
+            ],
+            "max": [
+              60.0,
+              90.0,
+              0.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

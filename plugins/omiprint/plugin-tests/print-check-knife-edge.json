@@ -1,0 +1,65 @@
+{
+  "entry": "print-check",
+  "description": "OmiGears' steepest worm, 3 starts on q = 5.2 at a 10 degree pressure angle, its two halves lying on their cut: where an end chamfer grazes a thread's flank the two meet in a knife edge, which is no wall, so both print without support, warned of their thread's thin tips",
+  "params": {},
+  "design": "worm-steep.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "checked": 2,
+        "bodies": [
+          {
+            "body": "Worm m2 x3 RH half 1",
+            "errors": 0
+          },
+          {
+            "body": "Worm m2 x3 RH half 2",
+            "errors": 0
+          }
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 3040.475
+      },
+      "bodies": [
+        {
+          "name": "Worm m2 x3 RH half 1",
+          "volume_mm3": 1520.238,
+          "bbox": {
+            "min": [
+              -7.2,
+              0.0,
+              0.0
+            ],
+            "max": [
+              7.2,
+              7.2,
+              37.6991
+            ]
+          }
+        },
+        {
+          "name": "Worm m2 x3 RH half 2",
+          "volume_mm3": 1520.238,
+          "bbox": {
+            "min": [
+              -7.2,
+              -7.2,
+              0.0
+            ],
+            "max": [
+              7.2,
+              0.0,
+              37.6991
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

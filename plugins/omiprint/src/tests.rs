@@ -1107,6 +1107,195 @@ fn a_print_face_on_an_extruded_bodys_cap_sets_the_way_it_stands() {
     }
 }
 
+/// A slab 60 x 90 x 16 swept along -Y from a sketch on XZ whose profile runs (0, 0), (60, 0),
+/// (60, 16), (0, 16): its lines l1 along the bottom, l2 up the +X side, l3 along the top and l4 down
+/// the -X side. A mesh body `Slab`, the extrude's, whose faces `model.faces` lists as `faces` gives
+/// them (each its name, outward normal and a point on it), marked to print on its +X side by the
+/// name `print_face`, `{F}` standing for the extrude's `F<id>`.
+fn swept_slab(faces: &[(&str, [f64; 3], [f64; 3])], print_face: &str) -> Fake {
+    use omicore::sketch::{Plane, Sketch};
+    let mut h = Fake::default();
+    let profile = Sketch::of("Slab profile", Plane::Custom { origin: [0.0; 3], x: [1.0, 0.0, 0.0], y: [0.0, 0.0, 1.0] }, &[omicore::outline::Piece::Line(vec![[0.0, 0.0], [60.0, 0.0], [60.0, 16.0], [0.0, 16.0], [0.0, 0.0]])]);
+    let sketch = h.run("timeline.add", json!({"feature": profile.feature(0)})).unwrap()["feature"].clone();
+    let made = h.run("solid.extrude", json!({"sketch": sketch, "distance": 90, "operation": "new", "name": "Slab", "body_name": "Slab"})).unwrap();
+    let f = format!("F{}", made["feature"].as_u64().unwrap());
+    let slab = mesh::cuboid([0.0, -90.0, 0.0], [60.0, 0.0, 16.0]);
+    let listed: Vec<Value> = faces.iter().map(|(name, n, p)| json!({"name": name.replace("{F}", &f), "plane_normal": n, "point": p, "area": 100.0})).collect();
+    h.meshes.push(omicore::fake::MeshBody { name: "Slab".into(), feature: made["feature"].as_u64().unwrap(), positions: slab.p, triangles: slab.t, faces: listed });
+    h.print_faces.push(("Slab".into(), print_face.replace("{F}", &f), json!([60.0, -45.0, 8.0])));
+    h.forget_calls();
+    h
+}
+
+/// The swept slab's caps, bottom, top and -X side, and its +X side as `side`.
+fn slab_faces<'a>(side: &[(&'a str, [f64; 3], [f64; 3])]) -> Vec<(&'a str, [f64; 3], [f64; 3])> {
+    let mut faces = vec![
+        ("{F}:start", [0.0, 1.0, 0.0], [30.0, 0.0, 8.0]),
+        ("{F}:end", [0.0, -1.0, 0.0], [30.0, -90.0, 8.0]),
+        ("{F}:side:l1", [0.0, 0.0, -1.0], [30.0, -45.0, 0.0]),
+        ("{F}:side:l3", [0.0, 0.0, 1.0], [30.0, -45.0, 16.0]),
+        ("{F}:side:l4", [-1.0, 0.0, 0.0], [0.0, -45.0, 8.0]),
+    ];
+    faces.extend_from_slice(side);
+    faces
+}
+
+#[test]
+fn a_print_face_split_into_pieces_is_found_by_the_face_they_are_pieces_of() {
+    // A later cut split the +X side in two: SolidCraft names the print face as the side was,
+    // `F2:side:l2`, and lists the pieces each by the faces round it (OmiWheels' track link, whose
+    // print face is `F4:side:l4`).
+    let pieces = [("{F}:side:l2#[F5:+y]", [1.0, 0.0, 0.0], [60.0, -20.0, 8.0]), ("{F}:side:l2#[F5:-y]", [1.0, 0.0, 0.0], [60.0, -70.0, 8.0])];
+    let mut h = swept_slab(&slab_faces(&pieces), "{F}:side:l2");
+    let out = run(&mut h, "print-check", json!({})).unwrap();
+    let body = &out["bodies"][0];
+    assert_eq!(body["up"], json!([-1.0, 0.0, 0.0]), "{body}");
+    assert!(body["standing"].as_str().unwrap().starts_with("its print face F2:side:l2#["), "{body}");
+    assert_eq!(body["height_mm"], json!(60.0));
+    // Found by their names: nothing more is asked.
+    assert!(!h.names().contains(&"timeline.inspect"), "{:?}", h.names());
+}
+
+#[test]
+fn a_side_named_otherwise_is_found_by_the_plane_of_the_line_it_was_swept_from() {
+    // In an extrude of several profiles `model.faces` names a side `F2:side:s1.l2`, and the print
+    // face is still `F2:side:l2`: the face whose plane holds the line l2, across the sketch.
+    let faces = [
+        ("{F}:start", [0.0, 1.0, 0.0], [30.0, 0.0, 8.0]),
+        ("{F}:end", [0.0, -1.0, 0.0], [30.0, -90.0, 8.0]),
+        ("{F}:side:s1.l1", [0.0, 0.0, -1.0], [30.0, -45.0, 0.0]),
+        ("{F}:side:s1.l2", [1.0, 0.0, 0.0], [60.0, -45.0, 8.0]),
+        ("{F}:side:s1.l3", [0.0, 0.0, 1.0], [30.0, -45.0, 16.0]),
+        ("{F}:side:s1.l4", [-1.0, 0.0, 0.0], [0.0, -45.0, 8.0]),
+    ];
+    let mut h = swept_slab(&faces, "{F}:side:l2");
+    let out = run(&mut h, "print-check", json!({})).unwrap();
+    let body = &out["bodies"][0];
+    assert_eq!((body["up"].clone(), body["standing"].clone()), (json!([-1.0, 0.0, 0.0]), json!("its print face F2:side:s1.l2")), "{body}");
+    // Marked on a line no face holds (l9: none), it is none of the flat faces: +Z.
+    let mut h = swept_slab(&faces, "{F}:side:l9");
+    let out = run(&mut h, "print-check", json!({})).unwrap();
+    assert_eq!(out["bodies"][0]["standing"], json!("+Z: its print face is none of its flat faces"));
+    // A face known by its index only, `F2:face:3`, is model.faces' fourth, the +X side.
+    let mut h = swept_slab(&faces, "{F}:face:3");
+    let out = run(&mut h, "print-check", json!({})).unwrap();
+    assert_eq!(out["bodies"][0]["up"], json!([-1.0, 0.0, 0.0]), "{}", out["bodies"][0]);
+}
+
+/// The fake, its `body.print_faces` saying each set face is lost, as SolidCraft says of one cut
+/// away since it was marked.
+struct Lost(Fake);
+
+impl Host for Lost {
+    fn run(&mut self, command: &str, args: Value) -> Result<Value, Failure> {
+        let mut reply = self.0.run(command, args)?;
+        if command == "body.print_faces" {
+            for b in reply["bodies"].as_array_mut().unwrap() {
+                if b["status"] == "set" {
+                    b["status"] = json!("lost");
+                    b["problem"] = json!("the -z side of Box1 on `Plate` no longer exists");
+                }
+            }
+        }
+        Ok(reply)
+    }
+    fn progress(&mut self, fraction: f32, message: &str) {
+        self.0.progress(fraction, message);
+    }
+    fn cancelled(&mut self) -> bool {
+        self.0.cancelled()
+    }
+    fn open_form(&mut self, entry: &str, params: &Value) -> Result<(), Failure> {
+        self.0.open_form(entry, params)
+    }
+}
+
+#[test]
+fn a_print_face_that_is_lost_says_so() {
+    let mut h = plate();
+    h.run("body.print_face", json!({"body": "Plate", "point": [45.0, 30.0, 0.0]})).unwrap();
+    let mut lost = Lost(h);
+    let out = entries::execute(&mut lost, "print-check", &json!({})).unwrap();
+    assert_eq!(out["bodies"][0]["standing"], json!("+Z: its print face is lost (the -z side of Box1 on `Plate` no longer exists)"));
+}
+
+/// The fake, counting the calls a run makes as SolidCraft 0.51.2 counts them against its 256:
+/// commands, lines for the Messages panel and progress reports; and `inspect.measure` counting
+/// `corners` for each body named there, as SolidCraft counts a body's vertices.
+struct Counting {
+    fake: Fake,
+    calls: usize,
+    corners: Vec<(&'static str, f64)>,
+}
+
+impl Host for Counting {
+    fn run(&mut self, command: &str, args: Value) -> Result<Value, Failure> {
+        self.calls += 1;
+        let mut reply = self.fake.run(command, args)?;
+        if command == "inspect.measure" {
+            for b in reply["bodies"].as_array_mut().into_iter().flatten() {
+                if let Some((_, v)) = self.corners.iter().find(|(name, _)| b["name"] == *name) {
+                    b["vertices"] = json!(v);
+                }
+            }
+        }
+        Ok(reply)
+    }
+    fn progress(&mut self, fraction: f32, message: &str) {
+        self.calls += 1;
+        self.fake.progress(fraction, message);
+    }
+    fn cancelled(&mut self) -> bool {
+        self.fake.cancelled()
+    }
+    fn open_form(&mut self, entry: &str, params: &Value) -> Result<(), Failure> {
+        self.fake.open_form(entry, params)
+    }
+    fn log(&mut self, level: omicore::Level, message: &str) {
+        self.calls += 1;
+        self.fake.log(level, message);
+    }
+}
+
+#[test]
+fn a_body_too_detailed_to_check_is_said_so_and_the_others_are_checked() {
+    // The shelf has more corners than SolidCraft hands a plugin in a mesh: it is never asked for,
+    // and the run goes on to check the plate.
+    let mut h = plate();
+    let (p, t) = upright(&SHELF, 10.0);
+    h.add_mesh("Shelf", 0, p, t, vec![]);
+    let mut host = Counting { fake: h, calls: 0, corners: vec![("Shelf", 9000.0)] };
+    let out = entries::execute(&mut host, "print-check", &json!({})).unwrap();
+    let bodies = out["bodies"].as_array().unwrap();
+    assert_eq!((bodies[0]["body"].clone(), bodies[0]["status"].clone()), (json!("Plate"), json!("prints without support")));
+    assert_eq!((bodies[1]["body"].clone(), bodies[1]["status"].clone()), (json!("Shelf"), json!("not checked")), "{out}");
+    assert!(bodies[1]["why"].as_str().unwrap().contains("too detailed"), "{out}");
+    assert_eq!((out["passed"].clone(), out["checked"].clone()), (json!(false), json!(1)));
+    assert!(host.fake.args("model.mesh").iter().all(|a| a["body"] != "Shelf"), "{:?}", host.fake.args("model.mesh"));
+}
+
+#[test]
+fn twenty_four_bodies_with_many_errors_stay_within_a_runs_host_calls() {
+    // Each body a bar with eight blocks floating over it: eight islands, eight errors each. A line
+    // for every error of every body would be more host calls than a run has.
+    let mut h = Fake::default();
+    for k in 0..24 {
+        let x = 100.0 * f64::from(k);
+        let mut parts = vec![mesh::cuboid([x, 0.0, 0.0], [x + 90.0, 10.0, 5.0])];
+        parts.extend((0..8).map(|i| mesh::cuboid([x + 10.0 * f64::from(i), 0.0, 10.0], [x + 10.0 * f64::from(i) + 5.0, 10.0, 15.0])));
+        let comb = mesh::join(&parts);
+        h.add_mesh(&format!("Comb {}", k + 1), 0, comb.p, comb.t, vec![]);
+    }
+    let mut host = Counting { fake: h, calls: 0, corners: Vec::new() };
+    let out = entries::execute(&mut host, "print-check", &json!({})).unwrap();
+    assert_eq!(out["checked"], json!(24));
+    assert!(out["bodies"].as_array().unwrap().iter().all(|b| b["errors"] == json!(8)), "{out}");
+    assert!(host.calls <= 256, "{} host calls; a run has 256", host.calls);
+    // Every body has its line in the Messages panel.
+    let lines: Vec<&String> = host.fake.messages.iter().map(|(_, m)| m).collect();
+    assert!((1..=24).all(|k| lines.iter().any(|m| m.starts_with(&format!("Comb {k}: needs support")))), "{lines:?}");
+}
+
 #[test]
 fn a_bodys_print_face_sets_the_way_it_stands() {
     let mut h = plate();

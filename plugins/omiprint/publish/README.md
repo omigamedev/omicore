@@ -146,6 +146,13 @@ fields, and Apply keeps them until you delete the component.
 | **As it lies, +Z up** | As it lies in the design, on its lowest point |
 | **Find the best** | The best of the ways it could stand: down on each of its ten largest flat faces, and along its main axes and the world's. **Mark the best as the print face** marks it, so an export lays the body so |
 
+SolidCraft names a print face as it marked it, which is not always the name it lists the body's
+faces by: a face a later feature split into pieces is named whole, an extrude's end by the end it
+closes, and an extrude's side by the sketch line it was swept from. The check finds such a face by
+the face its pieces are pieces of, or by its geometry: the end facing against or along the
+extrude's sketch, the side whose plane holds its line. A print face cut away since it was marked is
+lost: the check says so, and stands the body as it lies, as an export lays it.
+
 The search re-implements the idea of Tweaker-3 (Christoph Schranz's published auto-rotation for
 FDM printing), not its code: each way up is scored by the area facing down past the limit, weighted
 by how far past it leans, over the area on the bed and its outline, so that a broad base pays for a
@@ -165,6 +172,7 @@ The limits come from the printer profile, and the form can override each one.
 |---|---|---|
 | **Overhang** | A face leans further from vertical than the overhang limit (46.4° for a 0.4 mm nozzle on 0.2 mm layers), off the bed | error; a warning for a strip reaching no more than two lines out, such as a printed thread's flank, which prints because it is small |
 | **Bridge** | A flat ceiling held on two opposite sides spans more than the longest bridge (5 mm) | warning up to twice the limit, error past it |
+| **Bridge layers over a void** | The first of a hanging hole's bridge layers spans its pocket more than twice the longest bridge | warning |
 | **Shelf** | A flat ceiling held on one side only: it starts in the air | error |
 | **Island** | A flat ceiling held by nothing: it starts in mid-air | error |
 | **Hole hanging over a void** | A hole goes on up over a pocket that opens downwards, with no bridge layers | error |
@@ -175,8 +183,31 @@ The limits come from the printer profile, and the form can override each one.
 | **Mid-air** | The slice pass: material that starts in mid-air though no face leans too far, such as a cone's point or a ridge facing down | error |
 | **Below the bed** | Part of the body reaches below the face it stands on | error |
 
+**Bridges and the hanging hole.** The longest bridge (5 mm, 10 on a tuned printer) is how far a
+flat ceiling may span across air, held at both ends: past it, it wants a roof or ribs. A hole
+that goes on up over a pocket or a seat that opens downwards (a counterbore, a nut trap, a wheel
+nut's recess, a bearing's seat over its axle's hole) rests instead on bridge layers, omicore's
+hanging hole, which Fastener and the Omi plugins draw: the first layer's two bridges span the
+pocket from rim to rim, leaving a slot as wide as the hole; the next bridges across the slot, from
+the first; then the hole goes on round. That is the plan's way over every such pocket, however
+wide, so the check takes a hanging hole's bridge layers as printing without support, and does not
+ask for a narrower pocket. The first layer still spans the whole pocket, though, and sags where
+it is wider than your printer bridges: past twice the longest bridge, the check warns of it (a
+wheel nut's 14 mm recess: 13.5 mm). Print the bridge ladder (Test pieces) and set the longest
+bridge your printer makes, and the warning goes where your printer bridges it. A flat ceiling
+with no layer bridging over the slot beside it is no bridge layer: past twice the limit it is a
+long bridge, an error.
+
 How it looks:
 
+- **The mesh.** SolidCraft hands a plugin a body's mesh of 16384 triangles at most, and refuses a
+  request for more, which ends the run. So the check asks only for meshes that fit: each body at a
+  two-thousandth of its size (0.02 to 0.5 mm) where that fits, a body of flat faces at once, any
+  other coarse first, then finer as each mesh's count says the next fits with room to spare. A body
+  checked on a coarser mesh than that says so in the reply's warnings, with the chord it was read at
+  (`chord_mm`); one too detailed to mesh at all (more than 8192 corners) is not checked, and says
+  so. To keep within a run's 256 host calls, a run of many bodies reads each in fewer steps, and the
+  Messages panel gets a line for each body and the errors of the worst, 48 lines in all.
 - **The face pass** reads the body's mesh, as SolidCraft tessellates it, and flags every triangle
   that faces down past the limit, off the bed. Flagged triangles that touch are one region.
 - **Each region is classified.** A flat one is a bridge if chords across it end on edges held from
@@ -184,7 +215,9 @@ How it looks:
   is the longest chord in the best direction. A free edge that runs straight, or in one gentle
   curve, from a held edge to a held edge is a bridge of its own: the line printed over it is held at
   both ends, so it carries the ceiling beside it, as across the slot of Fastener's bridge layers or
-  a nut slot's mouth. A sliver within a line of its held edges, and a hole whose edge is never
+  a nut slot's mouth. One longer than twice the longest bridge does too where the next layer
+  bridges across from it, a ceiling one layer up beside it: the edge of a hanging hole's first
+  bridge layer (above). A sliver within a line of its held edges, and a hole whose edge is never
   further from them than a bridge layer's square leaves it, are carried too. The body's cylinders
   (`model.faces`) tell holes from bosses, and points on the top of each hole's circle, along its
   length, tell a round hole from a teardrop: a round hole's wall reaches the top somewhere, even where
@@ -194,11 +227,23 @@ How it looks:
   the facets round it on the same smooth surface, each counted once, so a stray facet of a 45°
   chamfer passes a 46.4° limit, while a steep strip, however narrow, is judged by its own lean.
 - **Walls and gaps**: rays cast into the body from its surface find walls and floors thinner than
-  their limit, and rays cast out of it find faces that come back closer than the gap. Only faces
-  that look within 25° of opposite ways count: where faces meet at a sharper angle, the part narrows
-  to an edge, which prints layer by layer as it is. A thin spot smaller than a line square is too
-  small to print at all. With **Gaps between the bodies**, it does the same between bodies printed
-  together, in place.
+  their limit, and rays cast out of it find faces that come back closer than the gap. They start at
+  every triangle's middle and, on the longest triangles, at three more points, up to 12000 a body
+  (a run of many bodies shares its fuel out among them). Faces that look within 25° of opposite
+  ways count, and so do a wall's sides that close in on each other, as a gear tooth's flanks do,
+  where the wall ends in a face of its own short of where they would meet, a tooth's tip land:
+  thinner than two lines there, the tooth's tip is thin. Where faces meet at a sharper angle in an
+  edge, the part narrows to nothing, which prints layer by layer as it is. So does a knife edge, as
+  where an end chamfer grazes a thread's flank: a ray from beside the edge meets the other side at
+  no distance (under a hundredth of a millimetre), and finds no wall; a fin that tapers to an edge
+  is still thin where it is thicker than that. A wall is thin both ways: a ray from the far side,
+  back along its own normal, meets the near side again; one from a face across a corner of the
+  body to a face beside it (a thread's flank by its root, to a worm's end face) runs on through the
+  body, and finds no wall. A thin spot smaller than a line square is too small to print at all.
+  Faces that close in to an inside corner, such as a thread's flank and the chamfer at the worm's
+  end, meet there: a ray that meets the other face at no distance, or on a triangle touching its
+  own, finds no gap, and a gap no bigger than a speck (0.01 mm²) leaves nothing to fuse. With
+  **Gaps between the bodies**, it does the same between bodies printed together, in place.
 - **The slice pass** slices the body at layer steps, each slice drawn on a grid of cells: material
   with nothing under it in the slice below, within the overhang's reach, and touching nothing that
   has, starts in mid-air. A slice that repeats the one below is skipped, so a tall part is checked in

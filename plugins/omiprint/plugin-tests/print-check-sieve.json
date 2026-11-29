@@ -1,0 +1,39 @@
+{
+  "entry": "print-check",
+  "description": "A sieve plate of 625 holes, whose mesh at the chord a body of its size is best checked at would be more than SolidCraft hands a plugin: checked on the finest mesh that fits, which the reply says, instead of the run ending",
+  "params": {},
+  "design": "sieve.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "checked": 1
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 213492.8
+      },
+      "bodies": [
+        {
+          "name": "Sieve",
+          "volume_mm3": 213492.8,
+          "bbox": {
+            "min": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              200.0,
+              200.0,
+              6.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

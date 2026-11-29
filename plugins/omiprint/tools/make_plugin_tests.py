@@ -88,6 +88,26 @@ fixtures = {
         cmd("solid.extrude", sketch="Slab profile", distance=90, name="Slab", body_name="Slab"),
         cmd("body.print_face", body="Slab", point=[0, 30, 8]),
     ],
+    # A slab 60 x 90 x 16 swept 90 mm along +Y from a sketch on XZ, marked to print on its +X side,
+    # which a slot cut across it then splits in two: SolidCraft names that print face `F2:side:l2`,
+    # as the side was, and lists each piece by the faces round it (`F2:side:l2#[...]`), as it does
+    # OmiWheels' track link's.
+    "slab-side-split.sc": [
+        cmd("sketch.create", plane="XZ", name="Slab profile"),
+        cmd("sketch.line", points=[[0, 0], [60, 0], [60, 16], [0, 16]], closed=True),
+        cmd("sketch.finish"),
+        cmd("solid.extrude", sketch="Slab profile", distance=90, name="Slab", body_name="Slab"),
+        cmd("body.print_face", body="Slab", point=[60, 20, -8]),
+        cmd("solid.box", length=15, width=10, height=30, corner=[50, 40, -20], name="Slot", operation="cut", targets=["Slab"]),
+    ],
+    # A sieve: a plate 200 x 200 x 6 with 625 holes 3 mm across, 7.9 mm apart. Its mesh at the
+    # chord a body of its size is best checked at (0.14 mm) would be more than the 16384 triangles
+    # SolidCraft hands a plugin, which refuses such a request and ends the run that made it.
+    "sieve.sc": [
+        cmd("solid.box", length=200, width=200, height=6, corner=[0, 0, 0], name="Sieve", body_name="Sieve"),
+        cmd("solid.cylinder", diameter=3, height=10, base=[6, 6, -2], name="Hole", operation="cut", targets=["Sieve"]),
+        cmd("solid.pattern.rectangular", features=["Hole"], dir1=[1, 0, 0], count1=25, spacing1=7.9, dir2=[0, 1, 0], count2=25, spacing2=7.9),
+    ],
     # A bracket drawn about its own origin in a component placed 100 along X and 50 along Y.
     "bracket.sc": [
         cmd("component.create", name="Bracket", grounded=False),
@@ -168,6 +188,21 @@ fixtures = {
     ],
 }
 
+# Designs another Omi plugin made, which the print check was once wrong about. They are kept in
+# plugin-tests/ as they are: this script does not remake them, and each says how it was made.
+# - worm-30.sc: OmiGears' worm at a 30° pressure angle (`pressure_angle` 30, the rest its
+#   defaults), two halves lying on their cut, where each thread's flank closes in to the end
+#   chamfer at a sharp inside corner.
+# - worm-steep.sc: OmiGears' steepest printed worm, 3 starts on q = 5.2 at a 10° pressure angle
+#   (`starts` 3, `diameter_factor` 5.2, `pressure_angle` 10), two halves lying on their cut, where
+#   each end chamfer grazes a thread's flank in a knife edge, its sides 10° apart.
+# - spur-64p.sc: OmiGears' spur gear of 40 teeth at 64 diametral pitch, 3 mm thick (`tooth_size`
+#   64p, `teeth` 40, `thickness` 3), its teeth 0.6 mm thick at the pitch circle and 0.2 mm at their
+#   tip lands.
+# - rim.sc: OmiWheels' rim with its defaults: on its outer face, the face it prints on, the wheel
+#   nut's recess 14.2 mm across, whose roof omicore's hanging hole bridges, its first layer's two
+#   bridges spanning 13.5 mm.
+
 # The nut trap in the bracket whose component and design hold sketches of the user's own.
 USER_SKETCH = ("fastener-user-sketch", "fastener", "The nut trap in a bracket whose component holds a sketch of the user's own, as does the design: the run hides no Sketches folder, so both stay shown, and its own sketches hide themselves behind their cuts (checked as the case is written)", {"type": "nut", "faces": [face([110, 60, 10], TOP, "Bracket")]}, "bracket-sketched.sc",
                None, None)
@@ -233,6 +268,18 @@ cases = [
      {"passed": True, "checked": 12}, None),
     ("print-check-extruded", "print-check", "An extruded slab marked to print on its start cap is checked standing on that end, +X up, 90 mm tall: its print face found by the cap's plane, as SolidCraft names it otherwise among the slab's faces", {}, "slab-on-its-end.sc",
      {"passed": True, "bodies": [{"body": "Slab", "up": [1.0, 0.0, 0.0], "standing": "its print face F2:start", "height_mm": 90.0}]}, None),
+    ("print-check-split-side", "print-check", "A slab marked to print on its +X side, which a slot cut across it then split in two: checked standing on that side, -X up, 60 mm tall, its print face found by the side its pieces are pieces of, as SolidCraft names them otherwise", {}, "slab-side-split.sc",
+     {"bodies": [{"body": "Slab", "up": [-1.0, 0.0, 0.0], "height_mm": 60.0}]}, None),
+    ("print-check-sieve", "print-check", "A sieve plate of 625 holes, whose mesh at the chord a body of its size is best checked at would be more than SolidCraft hands a plugin: checked on the finest mesh that fits, which the reply says, instead of the run ending", {}, "sieve.sc",
+     {"passed": True, "checked": 1}, None),
+    ("print-check-thin-teeth", "print-check", "OmiGears' 64P spur of 40 teeth: towards their tips its teeth are thinner than a printed line, where their flanks close in on each other to a narrow land, which the check finds though the flanks are far from parallel", {}, "spur-64p.sc",
+     {"passed": False, "checked": 1, "bodies": [{"body": "Spur gear z40 64P", "errors": 1}]}, None),
+    ("print-check-hanging-hole", "print-check", "OmiWheels' default rim, the wheel nut's 14 mm recess on its print face roofed by omicore's hanging hole: the bridge layers print without support, the first, across the recess, with a warning that it sags past twice the 5 mm limit", {}, "rim.sc",
+     {"passed": True, "checked": 1, "bodies": [{"body": "Rim 55.9 x 30", "errors": 0, "warnings": 2}]}, None),
+    ("print-check-worm-corners", "print-check", "OmiGears' worm at a 30 degree pressure angle, its two halves lying on their cut: where a thread's flank closes in to the end chamfer the faces meet, which is no gap that fuses, and a ray from a flank by the root across the core's corner to the end face measures no wall, so both print without support, with no warning", {}, "worm-30.sc",
+     {"passed": True, "checked": 2, "bodies": [{"body": "Worm m2 x1 RH half 1", "errors": 0, "warnings": 0}, {"body": "Worm m2 x1 RH half 2", "errors": 0, "warnings": 0}]}, None),
+    ("print-check-knife-edge", "print-check", "OmiGears' steepest worm, 3 starts on q = 5.2 at a 10 degree pressure angle, its two halves lying on their cut: where an end chamfer grazes a thread's flank the two meet in a knife edge, which is no wall, so both print without support, warned of their thread's thin tips", {}, "worm-steep.sc",
+     {"passed": True, "checked": 2, "bodies": [{"body": "Worm m2 x3 RH half 1", "errors": 0}, {"body": "Worm m2 x3 RH half 2", "errors": 0}]}, None),
     ("print-check-turned", "print-check", "The bracket's second placement, in a component turned a quarter about Z: its mesh read in the component and placed in the world, it prints without support", {"bodies": body("Bracket (Bracket:2)")}, "bracket-turned.sc",
      {"passed": True, "checked": 1}, None),
     ("print-check-sampler", "print-check", "The support-free sampler, each shape of omicore's kit in one block, prints without support: the check finds no problem at all, not even a warning (#9)", {}, "sampler.sc",
