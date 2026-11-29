@@ -1421,7 +1421,7 @@ fn an_arm_moved_and_swung_is_changed_where_it_is_and_swings_as_far_again() {
     // back at its origin, as a new run builds it.
     let names = h.names();
     let parked = names.iter().position(|n| *n == "occurrence.move").unwrap();
-    assert!(names.iter().position(|n| *n == "sketch.replace" || *n == "timeline.redefine").is_some_and(|changed| parked < changed), "{names:?}");
+    assert!(names.iter().position(|n| *n == "timeline.redefine").is_some_and(|changed| parked < changed), "{names:?}");
     assert!(h.args("occurrence.move").iter().any(|m| m["to_matrix"] == json!(Place::HOME.matrix())));
     // The same components, the arm named for its new length.
     assert!(h.args("component.create").is_empty());

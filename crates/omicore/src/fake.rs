@@ -27,6 +27,9 @@ pub trait Plugin {
     /// Whether the plugin declares Edit ([`crate::edit::Edit`]): its manifest then lists Edit's
     /// commands too ([`crate::edit::COMMANDS`]).
     const EDIT: bool = false;
+    /// Whether its Edit deletes joints in one call ([`crate::edit::Edit::joints_at_once`]): its
+    /// manifest then lists [`crate::edit::AT_ONCE`] too.
+    const JOINTS_AT_ONCE: bool = false;
 }
 
 /// The most bytes SolidCraft takes as a command's arguments or gives as its result: a run that
@@ -956,7 +959,7 @@ fn merge_patch(into: &mut Value, patch: &Value) {
 
 impl<P: Plugin> Host for Fake<P> {
     fn run(&mut self, command: &str, args: Value) -> Result<Value, Failure> {
-        let listed = P::COMMANDS.contains(&command) || P::EDIT && crate::edit::COMMANDS.contains(&command);
+        let listed = P::COMMANDS.contains(&command) || P::EDIT && (crate::edit::COMMANDS.contains(&command) || P::JOINTS_AT_ONCE && command == crate::edit::AT_ONCE);
         assert!(listed, "{command} is not in the manifest's commands");
         let size = args.to_string().len();
         assert!(size <= MOST_JSON, "{command}'s arguments are {size} bytes: SolidCraft takes at most 1 MiB and fails the run");
@@ -1449,7 +1452,8 @@ impl<P: Plugin> Fake<P> {
                 self.insert(Feat { id, name: name.clone(), component, kind: "sketch".into(), body: None, args: args["feature"].clone(), error: None });
                 json!({"feature": id, "name": name, "error": null, "warning": null})
             }
-            c if c.starts_with("solid.") => {
+            // A Shaft Spline is one feature too, cut into the body it targets.
+            c if c.starts_with("solid.") || c == "shaft_spline.insert" => {
                 if let Some(n) = &name {
                     if self.timeline.iter().any(|f| f.name.eq_ignore_ascii_case(n)) {
                         return fail(format!("another feature is called `{n}`"));
@@ -1559,6 +1563,25 @@ impl<P: Plugin> Fake<P> {
                 self.joints.push(Joined { id, name: name.clone().unwrap_or_default(), b, value: 0.0, a, kind, at: args.get("at").cloned().unwrap_or(Value::Null) });
                 json!({"joint": id, "name": name})
             }
+            "joint.rigid_group" => {
+                // As SolidCraft makes one: a rigid joint from the first occurrence to each other,
+                // named by their ids.
+                let occurrences: Vec<u64> = args["occurrences"].as_array().into_iter().flatten().map(|o| o.as_u64().expect("occurrences by id")).collect();
+                if occurrences.len() < 2 {
+                    return fail("`occurrences` must list 2…1000 occurrences".into());
+                }
+                if let Some(o) = occurrences.iter().find(|o| **o != 0 && !self.placement_slot(**o)) {
+                    return fail(format!("there is no occurrence {o}"));
+                }
+                let first = occurrences[0];
+                let mut made = Vec::new();
+                for other in &occurrences[1..] {
+                    let id = self.id();
+                    self.joints.push(Joined { id, name: format!("Rigid Group {first}:{other}"), b: *other, value: 0.0, a: first, kind: "rigid".into(), at: Value::Null });
+                    made.push(id);
+                }
+                json!({"joints": made})
+            }
             "joint.gear" | "joint.rack_pinion" | "joint.motion_link" => {
                 let (a, b) = (self.joint(&args["a"]).expect("the driving joint"), self.joint(&args["b"]).expect("the driven joint"));
                 self.links.push((self.joints[a].id, self.joints[b].id));
@@ -1587,6 +1610,19 @@ impl<P: Plugin> Fake<P> {
                 let id = self.joints.remove(i).id;
                 self.links.retain(|(a, b)| *a != id && *b != id);
                 json!({"deleted": id})
+            }
+            // The fake deletes joints only, as Edit asks it to: all of them, or none when one is
+            // not there.
+            "selection.delete" => {
+                assert!(args.get("items").is_none(), "the fake's selection.delete deletes joints only");
+                let mut found = Vec::new();
+                for joint in args["joints"].as_array().into_iter().flatten() {
+                    let Some(i) = self.joint(joint) else { return fail(format!("no joint {joint}")) };
+                    found.push(self.joints[i].id);
+                }
+                self.joints.retain(|j| !found.contains(&j.id));
+                self.links.retain(|(a, b)| !found.contains(a) && !found.contains(b));
+                json!({"bodies": [], "deleted": [], "deleted_joints": found, "skipped": [], "would_fail": []})
             }
             "sketch.create" => {
                 // An empty sketch on an origin plane, open for the commands that draw in it.

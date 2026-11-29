@@ -39,14 +39,16 @@
 //! so that the run reads the design as the part was made in it, and the new steps take the old
 //! ones' place; it returns once, after the last change. The parts stay where the user put them:
 //! the placement the first part has now, against the one the run gave it, is applied to every part
-//! the edit places. Joints hold their parts still, so they are deleted before the edit and made
-//! again by it, turned as far as they were: of a closed loop, the first joint the record turned,
-//! which the rest of the loop follows. A part whose features are given points or axes in the
-//! design's coordinates (chamfers and holes picked by points, patterns', revolves' and coils'
-//! axes, primitives' bases) is put back at its component's origin while they change, where the
-//! run gives them and SolidCraft 0.51.2 takes them as it takes a new run's. Names follow the new
-//! inputs, except those the user gave, and each part's print face is marked again once it is
-//! where it ends.
+//! the edit places, and a part already where it goes is not moved. Joints hold their parts still,
+//! so they are deleted before the edit (a rigid group's too; in one call for a plugin that asks,
+//! [`Edit::joints_at_once`]) and made again by it, turned as far as they were: of a closed loop,
+//! the first joint the record turned, which the rest of the loop follows. A part whose features are
+//! given points or axes in the design's coordinates (chamfers and holes picked by points, a Shaft
+//! Spline's face, patterns', revolves' and coils' axes, primitives' bases) is put back at its
+//! component's origin while one of them changes, where the run gives them and SolidCraft 0.51.2
+//! takes them as it takes a new run's; one whose such features stay as they were stays where it is.
+//! Names follow the new inputs, except those the user gave, and each part's print face is marked
+//! again once it is where it ends.
 //!
 //! The data is read in pieces of 1 MiB (`storage.get-document`, [`Host::read_data`]): SolidCraft
 //! fails a run whose command result is larger, which `storage.get` of a big design's records would
@@ -123,10 +125,20 @@ pub const READS: [&str; 12] = [
 ];
 
 /// The features given points or axes in the design's coordinates: chamfers and fillets pick
-/// edges by points, a hole is placed at one, and a pattern turns about an axis or runs along
-/// directions. A run gives them where its part is built, at its component's origin, and
-/// SolidCraft 0.51.2 misplaces such picks in a component placed away from the origin.
-const BY_POINTS: [&str; 5] = ["solid.chamfer", "solid.fillet", "solid.hole", "solid.pattern.circular", "solid.pattern.rectangular"];
+/// edges by points, a hole is placed at one, a pattern turns about an axis or runs along
+/// directions, and a Shaft Spline picks the shaft's or the bore's face by a point. A run gives
+/// them where its part is built, at its component's origin, and SolidCraft 0.51.2 misplaces such
+/// picks in a component placed away from the origin.
+const BY_POINTS: [&str; 6] = ["shaft_spline.insert", "solid.chamfer", "solid.fillet", "solid.hole", "solid.pattern.circular", "solid.pattern.rectangular"];
+
+/// The commands besides `solid.*` that add one feature to the active component, which
+/// `timeline.redefine` changes as it does a solid's: a Shaft Spline cut into a shaft or a bore.
+const MORE_FEATURES: [&str; 1] = ["shaft_spline.insert"];
+
+/// Whether `command` adds a feature (not a sketch) to the active component.
+fn adds_feature(command: &str) -> bool {
+    command.starts_with("solid.") || MORE_FEATURES.contains(&command)
+}
 
 /// The features that stand at a point or turn about an axis given in the design's coordinates, as
 /// [`BY_POINTS`]' do but with no pick: a revolve's and a coil's axis, a primitive's base or centre.
@@ -170,7 +182,14 @@ pub struct Edit {
     pub anchor: &'static str,
     /// What a record of an older format meant, spelled out (OmiGears 0.50.2's and 0.50.3's).
     pub older: Option<Older>,
+    /// Whether an edit deletes the record's joints in one call ([`AT_ONCE`]) rather than one call
+    /// each ([`Edit::joints_at_once`]).
+    pub joints_at_once: bool,
 }
+
+/// The command that deletes several joints in one call (`{"joints": [ids]}`), which a plugin whose
+/// parts many joints hold lists with Edit's ([`Edit::joints_at_once`]).
+pub const AT_ONCE: &str = "selection.delete";
 
 impl Edit {
     /// Edit for the plugin `meta`: its entries `entries` are editable, `forms` gives every entry's
@@ -188,6 +207,7 @@ impl Edit {
             help: "The part to change: pick its body or one of its faces, and the form that made it opens with the inputs it was made with",
             anchor: "editing-a-part",
             older: None,
+            joints_at_once: false,
         }
     }
 
@@ -207,6 +227,15 @@ impl Edit {
     /// them.
     pub const fn older(mut self, older: Older) -> Edit {
         self.older = Some(older);
+        self
+    }
+
+    /// An edit deletes the record's joints in one call ([`AT_ONCE`]), not one call each: for a
+    /// plugin whose parts many joints hold (OmiDrive's cases, rings and pins, each rigid on its
+    /// holder), so that an edit of its largest sets stays within a run's 256 host calls. The
+    /// manifest then lists [`AT_ONCE`] with Edit's commands ([`Edit::commands`]).
+    pub const fn joints_at_once(mut self) -> Edit {
+        self.joints_at_once = true;
         self
     }
 
@@ -231,7 +260,8 @@ impl Edit {
 
     /// The plugin's own commands and Edit's, sorted, each once: the manifest's `runtime.commands`.
     pub fn commands<'c>(&self, own: &[&'c str]) -> Vec<&'c str> {
-        let mut all: Vec<&'c str> = own.iter().copied().chain(COMMANDS.iter().copied()).collect();
+        let at_once = Some(AT_ONCE).filter(|_| self.joints_at_once);
+        let mut all: Vec<&'c str> = own.iter().copied().chain(COMMANDS.iter().copied()).chain(at_once).collect();
         all.sort_unstable();
         all.dedup();
         all
@@ -557,9 +587,7 @@ impl Edit {
                 components = host.run("component.list", json!({"compact": true}))?;
             }
             // Joints hold their parts still: they go, and the run makes them again.
-            for id in &doomed {
-                host.run("joint.delete", json!({"joint": id}))?;
-            }
+            self.delete_joints(host, &doomed)?;
         }
 
         // Where the user put the parts: the first part's placement now, against the one its run
@@ -623,21 +651,6 @@ impl Edit {
             host.run("component.delete", json!({"component": component}))?;
         }
 
-        // A kept part whose features are given points or axes in the design's coordinates is put
-        // back at its component's origin while they change, as a new run builds it.
-        let mut parked: Vec<(u64, Vec<f64>)> = Vec::new();
-        for (i, mode) in modes.iter().enumerate() {
-            let Some(part) = matched[i].map(|j| &old[j]).filter(|_| matches!(mode, Mode::InPlace | Mode::Rebuild)) else { continue };
-            let by_points = part.steps.iter().any(|s| matches!(s, Step::Feature { command, .. } if parks(command))) || plan.parts[i].kinds.iter().any(|k| parks(k));
-            if !by_points {
-                continue;
-            }
-            if let Some(m) = placement(&components, part.occurrence).filter(|m| !place_of(m).is_home()) {
-                host.run("occurrence.move", json!({"occurrence": part.occurrence, "to_matrix": Place::HOME.matrix()}))?;
-                parked.push((part.occurrence, m));
-            }
-        }
-
         let bodies = bodies_in(&design);
         let mut editor = Editor {
             host: &mut *host,
@@ -676,7 +689,8 @@ impl Edit {
             aliases: Vec::new(),
             temporaries: 0,
             drawn: Vec::new(),
-            parked,
+            moved: Vec::new(),
+            parked: Vec::new(),
             settled: false,
         };
         let mut out = (self.run)(&mut editor, &record.entry, &inputs)?;
@@ -795,11 +809,8 @@ impl Edit {
         }
         if !joints.is_empty() {
             let listed = host.run("joint.list", json!({"quiet": true}))?;
-            for (id, name) in &joints {
-                if let Some(found) = listed_joint(&listed, *id, name.as_deref()).and_then(|j| j.get("id")).and_then(Value::as_u64) {
-                    host.run("joint.delete", json!({"joint": found}))?;
-                }
-            }
+            let found: Vec<u64> = joints.iter().filter_map(|(id, name)| listed_joint(&listed, *id, name.as_deref()).and_then(|j| j.get("id")).and_then(Value::as_u64)).collect();
+            self.delete_joints(host, &found)?;
         }
         // The body transfers go with the cuts, so the bodies are back in the design before the
         // components they went into go.
@@ -862,6 +873,25 @@ impl Edit {
         out["record"] = json!(key);
         out["edited"] = json!("rebuilt");
         Ok(out)
+    }
+}
+
+impl Edit {
+    /// Deletes `joints`: in one call when the plugin asks for that ([`Edit::joints_at_once`]), else
+    /// one call each.
+    fn delete_joints(&self, host: &mut dyn Host, joints: &[u64]) -> Result<(), Failure> {
+        match joints {
+            [] => {}
+            [_, _, ..] if self.joints_at_once => {
+                host.run(AT_ONCE, json!({"joints": joints}))?;
+            }
+            _ => {
+                for id in joints {
+                    host.run("joint.delete", json!({"joint": id}))?;
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -1274,18 +1304,30 @@ struct Plan {
 /// it, and its name often follows its sizes (a gear's teeth). With fewer parts than before, a part
 /// takes first the old one of its name (as the plugin gave it, or as it is called in `names`, the
 /// design's components now), then the rest go in order: the part a run no longer makes is the one
-/// that goes, not the last.
+/// that goes, not the last. With more parts than before they go in order too, unless the parts
+/// that keep their names, in the order they come in both, are at least two more than in order:
+/// then a part the run now makes between them (a differential's ring pins, once they differ from
+/// its case pins) is made new, those keep their old selves, and each part between two of them
+/// takes, in order, an old one between theirs.
 fn matching(plans: &[Plan], old: &[OldPart], names: &[(u64, String)]) -> Vec<Option<usize>> {
     let mut matched = vec![None; plans.len()];
     let mut used = vec![false; old.len()];
+    let same = |plan: &Plan, p: &OldPart| {
+        plan.name.as_deref().is_some_and(|name| p.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(name)) || names.iter().any(|(id, n)| *id == p.component && n.eq_ignore_ascii_case(name)))
+    };
     if plans.len() < old.len() {
         for (i, plan) in plans.iter().enumerate() {
-            let Some(name) = &plan.name else { continue };
-            let same = |p: &OldPart| p.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(name)) || names.iter().any(|(id, n)| *id == p.component && n.eq_ignore_ascii_case(name));
-            if let Some(j) = (0..old.len()).find(|j| !used[*j] && same(&old[*j])) {
+            if let Some(j) = (0..old.len()).find(|j| !used[*j] && same(plan, &old[*j])) {
                 matched[i] = Some(j);
                 used[j] = true;
             }
+        }
+    } else if plans.len() > old.len() {
+        let anchored = anchored(plans, old, &same);
+        let alike = |m: &[Option<usize>]| m.iter().enumerate().filter(|(i, j)| j.is_some_and(|j| same(&plans[*i], &old[j]))).count();
+        let ordered: Vec<Option<usize>> = (0..plans.len()).map(|i| Some(i).filter(|i| *i < old.len())).collect();
+        if alike(&anchored) >= alike(&ordered) + 2 {
+            return anchored;
         }
     }
     let mut next = 0;
@@ -1297,6 +1339,47 @@ fn matching(plans: &[Plan], old: &[OldPart], names: &[(u64, String)]) -> Vec<Opt
             *slot = Some(next);
             used[next] = true;
             next += 1;
+        }
+    }
+    matched
+}
+
+/// [`matching`] by the names: the longest run of parts that keep their names, in the order they
+/// come in both, each its old self; each part between two of them takes, in order, the first old
+/// part left between theirs, and the rest are made new.
+fn anchored(plans: &[Plan], old: &[OldPart], same: &dyn Fn(&Plan, &OldPart) -> bool) -> Vec<Option<usize>> {
+    let (n, m) = (plans.len(), old.len());
+    let mut longest = vec![vec![0usize; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            longest[i][j] = if same(&plans[i], &old[j]) { longest[i + 1][j + 1] + 1 } else { longest[i + 1][j].max(longest[i][j + 1]) };
+        }
+    }
+    let mut matched = vec![None; n];
+    let mut used = vec![false; m];
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        if same(&plans[i], &old[j]) && longest[i][j] == longest[i + 1][j + 1] + 1 {
+            matched[i] = Some(j);
+            used[j] = true;
+            (i, j) = (i + 1, j + 1);
+        } else if longest[i + 1][j] >= longest[i][j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    let mut floor = 0;
+    for i in 0..n {
+        if let Some(j) = matched[i] {
+            floor = j + 1;
+            continue;
+        }
+        let ceiling = matched[i + 1..].iter().flatten().next().copied().unwrap_or(m);
+        if let Some(j) = (floor..ceiling).find(|j| !used[*j]) {
+            matched[i] = Some(j);
+            used[j] = true;
+            floor = j + 1;
         }
     }
     matched
@@ -1591,14 +1674,14 @@ fn reads(command: &str) -> bool {
 /// Whether `command` makes a feature or a sketch in the component that is active (a sketch that
 /// names no component of its own).
 fn made_in_active(command: &str, args: &Value) -> bool {
-    command.starts_with("solid.") || command == "timeline.add" && args.pointer("/feature/component").is_none()
+    adds_feature(command) || command == "timeline.add" && args.pointer("/feature/component").is_none()
 }
 
 /// The timeline name a command asks for: a sketch's, or a feature's.
 fn asked_name(command: &str, args: &Value) -> Option<String> {
     match command {
         "timeline.add" => args.pointer("/feature/name").and_then(Value::as_str).map(str::to_owned),
-        c if c.starts_with("solid.") => args.get("name").and_then(Value::as_str).map(str::to_owned),
+        c if adds_feature(c) => args.get("name").and_then(Value::as_str).map(str::to_owned),
         "component.create" => args.get("name").and_then(Value::as_str).map(str::to_owned),
         _ => None,
     }
@@ -1640,7 +1723,20 @@ fn note(steps: &mut Vec<Step>, command: &str, args: &Value, reply: &Value) {
                 steps.push(Step::Joint { id: joint, name });
             }
         }
-        c if c.starts_with("solid.") => {
+        // A rigid group is a rigid joint from its first occurrence to each other one, which
+        // SolidCraft names by the two occurrences' ids.
+        "joint.rigid_group" => {
+            let occurrences: Vec<Option<u64>> = args.get("occurrences").and_then(Value::as_array).into_iter().flatten().map(Value::as_u64).collect();
+            let made = reply.get("joints").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_u64);
+            for (k, joint) in made.enumerate() {
+                let name = match (occurrences.first().copied().flatten(), occurrences.get(k + 1).copied().flatten()) {
+                    (Some(first), Some(other)) => Some(format!("Rigid Group {first}:{other}")),
+                    _ => None,
+                };
+                steps.push(Step::Joint { id: joint, name });
+            }
+        }
+        c if adds_feature(c) => {
             if let Some(feature) = id("feature") {
                 let body = reply.get("created_bodies").and_then(Value::as_array).and_then(|b| b.first()).and_then(Value::as_str).map(str::to_owned);
                 steps.push(Step::Feature { id: feature, command: c.to_owned(), body, name: asked_name(command, args), sum: Some(fingerprint(args)) });
@@ -1863,7 +1959,7 @@ impl Host for Planner<'_> {
                 json!({"feature": id})
             }
             "joint.as_built" => json!({"joint": id}),
-            c if c.starts_with("solid.") => {
+            c if adds_feature(c) => {
                 self.plan().kinds.push(c.to_owned());
                 json!({"feature": id, "created_bodies": args.get("body_name").filter(|_| args["operation"] == json!("new")).into_iter().collect::<Vec<_>>()})
             }
@@ -1947,8 +2043,11 @@ struct Editor<'a> {
     /// The sketches drawn afresh for the record's own to take the contents of: deleted together,
     /// once the run is done.
     drawn: Vec<u64>,
-    /// The parts put back at their origin while their features changed, and where each was.
+    /// The parts put back at their origin while their features changed ([`Editor::park`]), and
+    /// where each was.
     parked: Vec<(u64, Vec<f64>)>,
+    /// Where the edit has moved placements to, in order: the rest are where `components` has them.
+    moved: Vec<(u64, Vec<f64>)>,
     /// Whether every part has gone to its place.
     settled: bool,
 }
@@ -2058,12 +2157,53 @@ impl Editor<'_> {
                 continue;
             }
             if was_placed || new && !self.user.is_home() {
-                self.host.run("occurrence.move", json!({"occurrence": occurrence, "to_matrix": self.user.matrix()}))?;
-            } else if let Some((_, m)) = self.parked.iter().find(|(o, _)| *o == occurrence) {
-                self.host.run("occurrence.move", json!({"occurrence": occurrence, "to_matrix": m}))?;
+                self.move_to(occurrence, self.user.matrix())?;
+            } else if let Some((_, m)) = self.parked.iter().find(|(o, _)| *o == occurrence).cloned() {
+                self.move_to(occurrence, m)?;
             }
         }
         Ok(())
+    }
+
+    /// Puts the kept part being built back at its component's origin before a feature of it given
+    /// points or axes in the design's coordinates ([`parks`]) changes, as a new run builds it; a
+    /// part whose such features stay as they were stays where it is. It goes back where it was
+    /// when the run places it, or once the run has placed its parts ([`Editor::place_the_rest`]);
+    /// for a part the run has placed already, the placement to put it straight back to is
+    /// returned.
+    fn park(&mut self) -> Result<Option<(u64, Vec<f64>)>, Failure> {
+        if !matches!(self.mode(), Mode::InPlace | Mode::Rebuild) {
+            return Ok(None);
+        }
+        let Some(occurrence) = self.part.and_then(|i| self.occurrences.get(i).copied()) else { return Ok(None) };
+        let Some(was) = self.now_at(occurrence).filter(|m| m.len() == 12 && !place_of(m).is_home()) else { return Ok(None) };
+        self.move_to(occurrence, Place::HOME.matrix())?;
+        if self.settled || self.placed.contains(&occurrence) {
+            return Ok(Some((occurrence, was)));
+        }
+        if !self.parked.iter().any(|(o, _)| *o == occurrence) {
+            self.parked.push((occurrence, was));
+        }
+        Ok(None)
+    }
+
+    /// Where `occurrence` is now: as the edit found it, or where the edit has put it since.
+    fn now_at(&self, occurrence: u64) -> Option<Vec<f64>> {
+        match self.moved.iter().rev().find(|(o, _)| *o == occurrence) {
+            Some((_, m)) => Some(m.clone()),
+            None => placement(&self.components, occurrence),
+        }
+    }
+
+    /// Moves `occurrence` to `matrix`, unless it is there already (to a micrometre, and a
+    /// millionth of a turn): no call for a part an edit leaves where it was.
+    fn move_to(&mut self, occurrence: u64, matrix: Vec<f64>) -> Result<Value, Failure> {
+        if self.now_at(occurrence).is_some_and(|m| m.len() == 12 && m.iter().zip(&matrix).all(|(a, b)| (a - b).abs() < 1e-6)) {
+            return Ok(Value::Null);
+        }
+        let reply = self.host.run("occurrence.move", json!({"occurrence": occurrence, "to_matrix": matrix}))?;
+        self.moved.push((occurrence, matrix));
+        Ok(reply)
     }
 
     /// Redefines the record's sketch `old` (recorded with the fingerprint `was`) with what the run
@@ -2143,7 +2283,11 @@ impl Editor<'_> {
             self.wanted_names.push(Wanted::Body { feature: old, to: wanted.to_owned(), given: body.clone() });
         }
         if changed {
+            let back = if parks(command) { self.park()? } else { None };
             self.host.run("timeline.redefine", json!({"feature": old, "command": command, "params": params}))?;
+            if let Some((occurrence, was)) = back {
+                self.move_to(occurrence, was)?;
+            }
         }
         if let Some(name) = args.get("name").and_then(Value::as_str) {
             if let Some(now) = self.timeline_names.iter().find(|(i, _)| *i == old).map(|(_, n)| n.clone()) {
@@ -2178,8 +2322,14 @@ impl Editor<'_> {
             temporary = Some(name);
         }
         let args = self.unalias(args);
+        // A kept part's new feature given points or axes in the design's coordinates is made with
+        // the part at its component's origin, as a new run makes it.
+        let back = if adds_feature(command) && parks(command) { self.park()? } else { None };
         let reply = self.host.run(command, args.clone())?;
-        if command == "timeline.add" || command.starts_with("solid.") && reply.get("feature").is_some() {
+        if let Some((occurrence, was)) = back {
+            self.move_to(occurrence, was)?;
+        }
+        if command == "timeline.add" || adds_feature(command) && reply.get("feature").is_some() {
             self.added += 1;
         }
         let made = |key: &str| reply.get(key).and_then(Value::as_u64);
@@ -2304,13 +2454,21 @@ impl Host for Editor<'_> {
             "occurrence.move" => {
                 // The run's placement, then the user's.
                 let mut placed = args.clone();
+                let mut target = None;
                 if let Some(matrix) = args.get("to_matrix").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_f64).collect::<Vec<_>>()).filter(|m| m.len() == 12) {
-                    placed["to_matrix"] = json!(place_of(&matrix).then(&self.user).matrix());
+                    let m = place_of(&matrix).then(&self.user).matrix();
+                    placed["to_matrix"] = json!(m);
+                    target = Some(m);
                 }
-                if let Some(occurrence) = args.get("occurrence").and_then(Value::as_u64) {
+                let occurrence = args.get("occurrence").and_then(Value::as_u64);
+                if let Some(occurrence) = occurrence {
                     self.placed.push(occurrence);
                 }
-                let reply = self.host.run(command, placed)?;
+                // A part already where it goes stays: most of an edited set does.
+                let reply = match (occurrence, target) {
+                    (Some(o), Some(m)) => self.move_to(o, m)?,
+                    _ => self.host.run(command, placed)?,
+                };
                 // The record keeps the run's own placement: the user's is found against it.
                 note(&mut self.steps, command, &args, &reply);
                 Ok(reply)
@@ -2319,7 +2477,7 @@ impl Host for Editor<'_> {
                 let Some(Step::Sketch { id: old, name: given, sum }) = self.next_old() else { return Err(self.drift(command)) };
                 self.sketch_in_place(command, args, old, given, sum)
             }
-            c if c.starts_with("solid.") && self.mode() == Mode::InPlace => {
+            c if adds_feature(c) && self.mode() == Mode::InPlace => {
                 let Some(old) = self.next_old() else { return Err(self.drift(c)) };
                 self.feature_in_place(c, args, old)
             }
@@ -2345,7 +2503,7 @@ impl Host for Editor<'_> {
                 }
                 Ok(json!({"body": body}))
             }
-            "joint.as_built" | "joint.gear" | "joint.rack_pinion" | "joint.motion_link" => {
+            "joint.as_built" | "joint.rigid_group" | "joint.gear" | "joint.rack_pinion" | "joint.motion_link" => {
                 // A joint holds its parts where they are: every part goes to its place first.
                 self.place_the_rest()?;
                 // Its frame, a point and the axis it turns about or slides along, is given where
