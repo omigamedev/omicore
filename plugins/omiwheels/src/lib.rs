@@ -37,7 +37,8 @@ pub const COMMANDS: [&str; 17] = [
     "timeline.add",
 ];
 
-pub const DESCRIPTION: &str = "RC wheels and tracks to 3D print, each part a component: rims by class from 1/28 to 1/8 with spokes, dishes and beadlocks, TPU tires with tread and inserts that fit them, hex hubs and wheel adaptors, and track systems with sprockets, idlers and road wheels.";
+/// The manifest's one-line description: SolidCraft takes at most 240 characters.
+pub const DESCRIPTION: &str = "RC wheels and tracks to 3D print, each part a component: rims from 1/28 to 1/8 with spokes, dishes and beadlocks, TPU tires that fit them, hex hubs and wheel adaptors, and track systems with sprockets, idlers and road wheels.";
 
 /// What `plugin.json` says about OmiWheels itself.
 pub const META: manifest::Meta = manifest::Meta {

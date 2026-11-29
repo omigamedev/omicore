@@ -78,6 +78,7 @@ fn the_manifest_is_written_from_the_entries() {
     let text = plugin_json();
     let m: Value = serde_json::from_str(&text).unwrap();
     assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
+    assert!(DESCRIPTION.chars().count() <= 240, "SolidCraft takes a description of at most 240 characters");
     let names: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["rim", "tire", "hub", "track"]);
     assert_eq!((&m["id"], &m["name"], &m["version"], &m["min_host_version"]), (&json!("omiwheels"), &json!("OmiWheels"), &json!(env!("CARGO_PKG_VERSION")), &json!("0.51.0")));
@@ -902,8 +903,11 @@ fn every_track_part_prints_deep_in_its_flat_face() {
                     assert!(depth >= omicore::kit::PRINT_FACE_MARGIN, "{body}: {p:?} is {depth} from the knuckles' room");
                     continue;
                 } else if body.starts_with("Track sprocket") {
+                    // Its teeth, less the nut's recess cut after (a pin drive's hole is in the sketch).
                     let mut f = h.sketch(&format!("{body} teeth")).unwrap();
-                    f.push(Piece::Circle { c: [0.0, 0.0], r: num(&out["sprocket"]["drive"]["nut_recess_mm"]["diameter"]).max(num(&out["sprocket"]["drive"]["axle_hole_mm"])) / 2.0 });
+                    if let Some(d) = out["sprocket"]["drive"]["nut_recess_mm"]["diameter"].as_f64() {
+                        f.push(Piece::Circle { c: [0.0, 0.0], r: d / 2.0 });
+                    }
                     f
                 } else if body.starts_with("Track tensioner") {
                     let mut f = h.sketch(&format!("{body} foot profile")).unwrap();

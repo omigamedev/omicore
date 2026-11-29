@@ -230,8 +230,8 @@ impl TrackPlan {
             // The link stays where it was made unless the plane turns it; the pin lies beside it.
             return n + usize::from(self.printed_pin().is_some()) + usize::from(self.turned);
         }
-        // The sprocket: teeth, boss, the drive's cuts (the recess, its bridges, the axle's hole
-        // and the hex's pocket, or the pin's slot), its print face.
+        // The sprocket: teeth, boss, the drive's cuts (the recess, its bridges, the axle's hole and
+        // the hex's pocket, or the pin's slot), its print face.
         n += 1 + 2 + if self.boss.is_some() { 2 } else { 0 } + full;
         n += match self.drive {
             Drive::Hex { .. } => 2 + 2 + 2 + full * 2 * self.bridges(layer).len(),
@@ -548,6 +548,9 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
         joints: p.flag("joints"),
         warnings,
     };
+    if !plan.one_link && sprocket_point(&plan).is_none() {
+        return Err(Failure::Input(field, format!("leaves the sprocket's outer face no room to print on between the drive's mouth and the teeth, {} mm clear of both", omicore::kit::PRINT_FACE_MARGIN)));
+    }
     if !plan.one_link {
         let need = plan.host_calls(false, ce, pr.layer);
         if need > HOST_CALLS {
@@ -706,6 +709,9 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         Drive::Pin { hole, .. } => vec![Piece::Circle { c: [0.0, 0.0], r: round(hole / 2.0) }],
         Drive::Hex { .. } => Vec::new(),
     };
+    // The teeth, straight up from the bed: SolidCraft 0.51.2 fails a 45° foot tapered round their
+    // arcs (SMLib's "invalid argument"), so their bed edges are left square, as OmiGears' gears'
+    // are; the pockets' clearance takes the first layers' spread.
     let mut teeth_pieces = sprocket.outline();
     teeth_pieces.extend(through.iter().cloned());
     let s = run.sketch(&Sketch::of(format!("{sprocket_name} teeth"), Plane::Across(0.0), &teeth_pieces))?;
@@ -741,15 +747,9 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             scut(&mut run, "pin slot", Plane::Across(height - depth), &[closed(&tidy(&rect))], depth + 0.5)?;
         }
     }
-    // On its outer face, along a tooth's middle between the drive's mouth and its tip.
-    let mouth = match plan.drive {
-        Drive::Hex { recess: (rd, _), .. } => rd / 2.0,
-        Drive::Pin { hole, .. } => hole / 2.0,
-    };
-    let mut face = sprocket.outline();
-    face.push(Piece::Circle { c: [0.0, 0.0], r: mouth });
-    let half = sprocket.step() / 2.0;
-    if let Some((at, _)) = omicore::kit::print_point(&face, polar(mouth, half), polar(sprocket.tip, half)) {
+    // On its outer face, along a tooth's middle between the drive's mouth and its tip: the plan
+    // made sure there is room.
+    if let Some((at, _)) = sprocket_point(&plan) {
         run.print_face([round(at[0]), round(at[1]), 0.0])?;
     }
     bodies.push(run.body());
@@ -929,6 +929,20 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     }
     warn(&mut out, &plan.warnings);
     Ok(out)
+}
+
+/// Where the sprocket's print face is marked: on its outer face, along the middle of a tooth from
+/// the drive's mouth (the nut's recess, or the axle's hole) to the tip.
+pub fn sprocket_point(plan: &TrackPlan) -> Option<(P, f64)> {
+    let s = plan.sprocket;
+    let mouth = match plan.drive {
+        Drive::Hex { recess: (rd, _), .. } => rd / 2.0,
+        Drive::Pin { hole, .. } => hole / 2.0,
+    };
+    let mut face = s.outline();
+    face.push(Piece::Circle { c: [0.0, 0.0], r: mouth });
+    let half = s.step() / 2.0;
+    omicore::kit::print_point(&face, polar(mouth, half), polar(s.tip, half))
 }
 
 /// The tensioner's axle hole and slots, as cut through it.
