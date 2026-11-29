@@ -746,8 +746,8 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let mut reply_picks = Vec::new();
     let mut total = 0;
     // The holes' sketches are left as they are: each is used by its cut, a revolve or an extrude,
-    // and SolidCraft hides a sketch that a later feature uses. A Sketches folder hidden here would
-    // hide the user's own sketches in it too.
+    // and SolidCraft hides a sketch that a later extrude or revolve uses. A Sketches folder hidden
+    // here would hide the user's own sketches in it too.
     for (k, (f, plan)) in found.iter().zip(&plans).enumerate() {
         b.host.progress(k as f32 / found.len() as f32, &format!("hole {}", k + 1));
         if f.body.component != current {

@@ -228,12 +228,12 @@ change its count and spacing afterwards in the timeline. Before anything is cut,
 pattern is checked to land on the picked face; a pattern that runs off it is refused.
 
 A body in a component is drilled in its component, so the holes move with it and its other
-placements get them too. The sketches a hole is cut from hide themselves, as SolidCraft hides any
-sketch a later feature uses; Fastener hides nothing else, so your own sketches in the component stay
-as they were. The run says which way it took to be up for each body. (From a plugin,
-SolidCraft 0.51.2's `solid.hole` can't drill a body whose component is placed away from the design's
-origin: there OmiPrint turns those holes from sketches instead, which come out the same, and
-refuses a printed thread.)
+placements get them too. The sketches a hole is cut from hide themselves, as SolidCraft hides a
+sketch that a later extrude or revolve uses; Fastener hides nothing itself, so your own sketches in
+the component stay as they were. The run says which way it took to be up for each body. (From a
+plugin, SolidCraft 0.51.2's `solid.hole` can't drill a body whose component is placed away from the
+design's origin: there OmiPrint turns those holes from sketches instead, which come out the same,
+and refuses a printed thread.)
 
 ### Hole types
 
