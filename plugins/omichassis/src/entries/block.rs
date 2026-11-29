@@ -306,7 +306,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         let what = if plan.grid_name == "toy" { format!("1 × the toy's own {}, {} long", plan.kind, mm(plan.length)) } else { format!("1 × steel rod Ø{} × {}", mm(rod), mm(plan.length)) };
         hardware.push(what);
         out["bought"] = json!({"rod_mm": rod, "length_mm": round(plan.length)});
-        let mut run = ctx.start(host, &[name0.clone()])?;
+        let mut run = ctx.start(host, std::slice::from_ref(&name0))?;
         if show && rod > 0.0 {
             let (_, name) = run.part(&name0)?;
             run.feature("solid.cylinder", json!({"diameter": rod, "height": round(plan.length), "base": [0.0, 0.0, 0.0], "axis": "X", "operation": "new", "name": name, "body_name": name}))?;
@@ -315,7 +315,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         run.finish(&mut out)?;
         return Ok(out);
     }
-    let mut run = ctx.start(host, &[name0.clone()])?;
+    let mut run = ctx.start(host, std::slice::from_ref(&name0))?;
     let (_, name) = run.part(&name0)?;
     let hand = Hand::DRAWN;
     let c = ctx.bed_chamfer();
