@@ -227,7 +227,12 @@ pattern:
 
 A pattern is SolidCraft's own (`solid.pattern.rectangular`, `solid.pattern.circular`), so you can
 change its count and spacing afterwards in the timeline. Before anything is cut, every hole of a
-pattern is checked to land on the picked face; a pattern that runs off it is refused.
+pattern is checked to land on the picked face; a pattern that runs off it is refused. Each hole is
+measured where it is, on the body's shape: how much part its axis passes through before it first
+comes out, however narrow the gap it comes out into, and for a nut slid in from the side, where the
+side is. A pattern's holes are copies of its first, so a side slot runs as far as the hole farthest
+from the side needs, and a pattern whose holes would be cut differently (one over a pocket, the
+rest not) is refused: pick those holes one by one.
 
 A body in a component is drilled in its component, so the holes move with it and its other
 placements get them too. The sketches a hole is cut from hide themselves, as SolidCraft hides a

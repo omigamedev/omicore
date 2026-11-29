@@ -439,7 +439,8 @@ struct Found {
     up: Up,
     frame: Frame,
     face: String,
-    site: Site,
+    /// Each hole's site, its own: the first is the one built and patterned.
+    sites: Vec<Site>,
     /// Each hole's centre in the face's frame.
     centres: Vec<P>,
     along: Option<P>,
@@ -464,6 +465,17 @@ impl Shape {
     pub(crate) fn leaves(&self, from: V3, dir: V3, max: f64) -> Option<f64> {
         self.grid.cast(&self.mesh, from, dir, max, &|i| geom::dot(self.mesh.normal(i), dir) > 0.0).map(|(t, _)| t)
     }
+
+    /// Where the ray from `from` along the unit `dir`, past `after`, first comes back into the
+    /// part before `until`: the nearest triangle past `after` that faces against the way it goes.
+    pub(crate) fn enters(&self, from: V3, dir: V3, after: f64, until: f64) -> Option<f64> {
+        let start = after + 1e-6;
+        if until <= start {
+            return None;
+        }
+        let at = geom::add(from, geom::scale(dir, start));
+        self.grid.cast(&self.mesh, at, dir, until - start, &|i| geom::dot(self.mesh.normal(i), dir) < 0.0).map(|(t, _)| start + t)
+    }
 }
 
 /// Reads what the plan needs at one pick: the face's normal there, the hole's site from the body's
@@ -482,7 +494,6 @@ fn find(host: &mut dyn Host, a: &Asked, p: &Printer, body: Body, up: Up, at: V3,
     let face = first.get("face").and_then(Value::as_str).unwrap_or_default().to_owned();
     let frame = Frame::new(at, n, up.up);
     let (facing, tilt, level) = geom::facing(n, up.up, p.overhang);
-    let height = geom::dot(at, up.up) - up.bed;
     // The slot of a nut slid in from the side: the ways it could run, at the nut's middle.
     let side_slot = matches!(a.kind, Kind::Nut(_, NutEntry::Slot));
     let ways: Vec<P> = match a.slot_to {
@@ -502,34 +513,6 @@ fn find(host: &mut dyn Host, a: &Asked, p: &Printer, body: Body, up: Up, at: V3,
         _ => (0.0, 0.0),
     };
     let mid = a.spec.nut_depth + pocket / 2.0;
-    // The axis, into the part: where it first comes out of it, out to the far side of its box.
-    let down = geom::scale(frame.n, -1.0);
-    let out = shape.leaves(at, down, diag + 1.0).ok_or_else(|| refuse(format!("the hole's axis never leaves `{}`: is it a closed solid?", body.world)))?;
-    // Through to the bed: there exactly.
-    let exit_on_bed = facing == Facing::Up && level && (out - height).abs() <= 0.02;
-    let thickness = round(if exit_on_bed { height } else { out });
-    let slot = if side_slot {
-        // Each way the slot could run, from the nut's middle: where its middle and both its sides
-        // come out of the part, the farthest of them, within its reach; the nearest way that does.
-        let side = (width / 2.0 - 0.05).max(0.0);
-        let mut best: Option<SlotWay> = None;
-        for w in &ways {
-            let across = [-w[1], w[0]];
-            let outs: Option<Vec<f64>> = [-side, 0.0, side].iter().map(|s| shape.leaves(frame.point(across[0] * s, across[1] * s, mid), frame.dir(*w), reach)).collect();
-            if let Some(outs) = outs {
-                let way = SlotWay { dir: *w, out: round(outs.iter().copied().fold(0.0, f64::max)) };
-                if best.is_none_or(|b| way.out < b.out) {
-                    best = Some(way);
-                }
-            }
-        }
-        if best.is_none() {
-            return Err(Failure::Input("slot_to", format!("no side of the part lies within {reach} mm of the hole that way: pick another way, or a nut from the face")));
-        }
-        best
-    } else {
-        None
-    };
     // The slot's way along the face, for a slot hole.
     let along = match a.slot_axis {
         Some(w) => {
@@ -553,9 +536,87 @@ fn find(host: &mut dyn Host, a: &Asked, p: &Printer, body: Body, up: Up, at: V3,
             }
         }
     }
+    // Each hole's own site: its axis into the part, where it first comes out of it, out to the far
+    // side of its box. A pattern's holes are measured each where it is, not where the pattern was
+    // picked: the pick of a circle has no hole at all.
     let drill = body.place.is_home();
-    let site = Site { facing, level, tilt, height: round(height), thickness, exit_on_bed, slot, drill };
-    Ok(Found { body, up, frame, face, site, centres, along })
+    let down = geom::scale(frame.n, -1.0);
+    let mut sites = Vec::with_capacity(centres.len());
+    for c in &centres {
+        let origin = frame.point(c[0], c[1], 0.0);
+        let out = shape.leaves(origin, down, diag + 1.0).ok_or_else(|| refuse(format!("the hole's axis at {:?} never leaves `{}`: is it a closed solid?", origin.map(round), body.world)))?;
+        let height = geom::dot(origin, up.up) - up.bed;
+        // Through to the bed: there exactly.
+        let exit_on_bed = facing == Facing::Up && level && (out - height).abs() <= 0.02;
+        let thickness = round(if exit_on_bed { height } else { out });
+        sites.push(Site { facing, level, tilt, height: round(height), thickness, exit_on_bed, slot: None, drill });
+    }
+    if side_slot {
+        let slot = slot_way(shape, &frame, &centres, &ways, (mid, width), reach)?;
+        sites.iter_mut().for_each(|s| s.slot = Some(slot));
+    }
+    Ok(Found { body, up, frame, face, sites, centres, along })
+}
+
+/// The way a nut's side slot runs, and how far, `ways` the ways it could. From each hole's nut, its
+/// middle `mid` deep, the slot's middle and both its sides (the slot `width` wide) are cast along
+/// each way to where they come out of the part, within `reach`. A pattern's holes all copy one
+/// slot, so it runs as far as the farthest of them comes out (a millimetre further, its end), and
+/// must come back into no part before its end from any of them. The way it is shortest; refused
+/// when none does.
+fn slot_way(shape: &Shape, frame: &Frame, centres: &[P], ways: &[P], (mid, width): (f64, f64), reach: f64) -> Result<SlotWay, Failure> {
+    let side = (width / 2.0 - 0.05).max(0.0);
+    let mut best: Option<SlotWay> = None;
+    let mut blocked: Option<V3> = None;
+    'ways: for w in ways {
+        let dir = frame.dir(*w);
+        let across = [-w[1], w[0]];
+        // Each ray, where it starts and where it comes out.
+        let mut rays: Vec<(V3, f64)> = Vec::new();
+        for c in centres {
+            for s in [-side, 0.0, side] {
+                let from = frame.point(c[0] + across[0] * s, c[1] + across[1] * s, mid);
+                match shape.leaves(from, dir, reach) {
+                    Some(t) => rays.push((from, t)),
+                    None => continue 'ways,
+                }
+            }
+        }
+        let out = rays.iter().map(|r| r.1).fold(0.0, f64::max);
+        // Past where each comes out, to the slot's end, no part.
+        if let Some((from, _)) = rays.iter().find(|(from, t)| shape.enters(*from, dir, *t, out + 1.0).is_some()) {
+            blocked.get_or_insert(*from);
+            continue;
+        }
+        let way = SlotWay { dir: *w, out: round(out) };
+        if best.is_none_or(|b| way.out < b.out) {
+            best = Some(way);
+        }
+    }
+    best.ok_or_else(|| match blocked {
+        Some(at) => Failure::Input("slot_to", format!("the slot would run on into the part past its side, from the nut at {:?}: a pattern's slots are as long as the one farthest from the side; make the pattern a row along the side, pick another way, or pick each hole", at.map(round))),
+        None => Failure::Input("slot_to", format!("no side of the part lies within {reach} mm of the hole that way: pick another way, or a nut from the face")),
+    })
+}
+
+/// What a pick's holes cut: each hole's own site planned, refused as its plan is (naming the hole,
+/// in a pattern), and all alike, as a pattern copies its first hole: a hole whose site plans other
+/// cuts, more part or less under it, is refused.
+fn plan_holes(spec: &Spec, f: &Found, p: &Printer) -> Result<Plan, Failure> {
+    let many = f.centres.len() > 1;
+    let mut first: Option<Plan> = None;
+    for (c, site) in f.centres.iter().zip(&f.sites) {
+        let at = f.frame.point(c[0], c[1], 0.0).map(round);
+        let plan = holes::plan(spec, site, p).map_err(|(field, why)| Failure::Input(field, if many { format!("the hole at {at:?}: {why}") } else { why }))?;
+        match &first {
+            None => first = Some(plan),
+            Some(one) if one.cuts != plan.cuts => {
+                return Err(Failure::Input("pattern", format!("the part is {:.2} mm thick under the pattern's first hole and {:.2} mm under the one at {at:?}, so they would be cut differently, but a pattern copies its first hole: make the pattern smaller, or pick each hole", f.sites[0].thickness, site.thickness)));
+            }
+            Some(_) => {}
+        }
+    }
+    first.ok_or(Failure::Input("pattern", "makes no hole".into()))
 }
 
 /// A direction along the face made one of its frame's: in a wall the axes are level and up, the
@@ -756,7 +817,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         if let (Kind::Slot { length, .. }, Some(along)) = (spec.kind, f.along) {
             spec.kind = Kind::Slot { length, along };
         }
-        let plan = holes::plan(&spec, &f.site, &printer).map_err(|(field, why)| Failure::Input(field, why))?;
+        let plan = plan_holes(&spec, &f, &printer)?;
         found.push(f);
         plans.push(plan);
     }
@@ -812,10 +873,10 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             "body": f.body.world,
             "at": v3(f.frame.at),
             "face": f.face,
-            "facing": f.site.facing.name(),
-            "tilt_deg": (f.site.tilt * 10.0).round() / 10.0,
-            "height_mm": f.site.height,
-            "thickness_mm": f.site.thickness,
+            "facing": f.sites[0].facing.name(),
+            "tilt_deg": (f.sites[0].tilt * 10.0).round() / 10.0,
+            "height_mm": f.sites[0].height,
+            "thickness_mm": f.sites[0].thickness,
             "holes": f.centres.len(),
             "pattern": pattern,
             "features": features,

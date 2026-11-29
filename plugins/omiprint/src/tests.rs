@@ -798,6 +798,46 @@ fn patterns_are_solidcrafts_own_and_start_at_their_first_hole() {
 }
 
 #[test]
+fn each_hole_of_a_pattern_is_measured_where_it_is() {
+    // A 3 x 2 grid of M3 nut traps 10 apart round (45, 30) on the plate's top, slid in from +X:
+    // the column at x = 35 is 55 mm from that side, the pick 45. One slot is copied to every hole,
+    // so it runs from each to a millimetre past the side from the farthest: 56 mm.
+    let mut h = plate();
+    let out = run(&mut h, "fastener", json!({"type": "nut", "entry": "slot", "slot_to": "+x", "nut_depth": 3, "pattern": "grid", "columns": 3, "rows": 2, "pitch_x": 10, "faces": [face("Plate", [45.0, 30.0, 16.0])]})).unwrap();
+    assert_eq!(out["hole"]["slot_mm"]["length"], json!(56.0));
+    let slot = h.sketches()[0];
+    assert_eq!(slot["plane"]["plane"]["origin"], json!([35.0, 25.0, 13.0]), "the first hole's");
+    let reach = slot["sketch"]["points"].as_array().unwrap().iter().map(|p| p["pos"][0].as_f64().unwrap()).fold(f64::MIN, f64::max);
+    assert!(35.0 + reach >= 91.0 - 1e-9, "the first hole's slot ends at x = {}", 35.0 + reach);
+    // A plate 16 thick for x < 60 and 8 beyond, its steps below: four M3 x 5.7 insert pockets from
+    // the bed round a 20 mm circle about (45, 30), whose middle stands on 16 mm of part. The one at
+    // x = 65 has 8 mm over it, too little for its 6.7 mm, its cone and a layer: refused, by name.
+    let stepped = [[0.0, 0.0], [90.0, 0.0], [90.0, 8.0], [60.0, 8.0], [60.0, 16.0], [0.0, 16.0]];
+    let (p, t) = upright(&stepped, 60.0);
+    let mut h = Fake::default();
+    h.add_mesh("Step", 0, p, t, vec![]);
+    match run(&mut h, "fastener", json!({"type": "insert", "pattern": "circle", "count": 4, "radius": 20, "faces": [face("Step", [45.0, 30.0, 0.0])]})) {
+        Err(Failure::Input("faces", why)) => assert!(why.starts_with("the hole at [65.0, 30.0, 0.0]") && why.contains("8.00 mm thick"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(edits(&h).is_empty(), "{:?}", h.names());
+    // A plate with a notch 8 tall under x = 60 to 80: a row of three clearance holes 20 apart from the
+    // top, the last over the notch, comes out there, not on the bed as the others do and get the
+    // bed's chamfer: copies of one hole can't be both, so it is refused.
+    let notched = [[0.0, 0.0], [60.0, 0.0], [60.0, 8.0], [80.0, 8.0], [80.0, 0.0], [90.0, 0.0], [90.0, 16.0], [0.0, 16.0]];
+    let (p, t) = upright(&notched, 60.0);
+    let mut h = Fake::default();
+    h.add_mesh("Notched", 0, p, t, vec![]);
+    match run(&mut h, "fastener", json!({"pattern": "grid", "columns": 3, "rows": 1, "pitch_x": 20, "faces": [face("Notched", [45.0, 30.0, 16.0])]})) {
+        Err(Failure::Input("pattern", why)) => assert!(why.contains("16.00 mm") && why.contains("8.00 mm") && why.contains("[65.0, 30.0, 16.0]"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    // Clear of the notch, the row is made, each hole with the bed's chamfer.
+    let out = run(&mut h, "fastener", json!({"pattern": "grid", "columns": 3, "rows": 1, "pitch_x": 20, "faces": [face("Notched", [30.0, 30.0, 16.0])]})).unwrap();
+    assert_eq!(out["holes"], json!(3));
+}
+
+#[test]
 fn a_narrow_gap_under_the_face_is_where_the_part_ends() {
     // A plate 600 x 60 x 16 with a gap 2 mm tall inside it, 5 mm under its top: an insert's pocket,
     // 6.7 mm deep, would break into it. Points sampled along the axis 2.4 mm apart, as far as the
