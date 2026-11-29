@@ -397,6 +397,89 @@ fn arms_refuse_what_cannot_be_printed() {
     assert_eq!(refused("arm", json!({"shocks": 6, "length": 40})), "shocks");
 }
 
+/// The z range a feature's sketch on a plane across its part was extruded through: from the
+/// plane, as far as the feature's distance.
+fn extruded(h: &Fake, feature_name: &str) -> (f64, f64) {
+    let sketch = feature(h, &format!("{feature_name} profile"));
+    let z = sketch.args["plane"]["distance"].as_str().map_or(0.0, |d| d.parse().unwrap());
+    (z, z + num(&feature(h, feature_name).args["distance"]))
+}
+
+#[test]
+fn an_arm_swings_through_its_travel_clear_of_its_mount() {
+    for params in [
+        json!({}),
+        json!({"type": "upper"}),
+        json!({"type": "trailing"}),
+        json!({"outer": "pin", "bushing": "bearing", "pin": "steel"}),
+        json!({"pin": "screw", "yaw": 8, "pitch": 4}),
+        json!({"yaw": -15, "pitch": 15, "spacing": 40}),
+        json!({"type": "trailing", "axle_bearing": "ball", "spacing": 20, "shocks": 1}),
+    ] {
+        let (h, out) = built("arm", params.clone());
+        let arm = out["components"][0].as_str().unwrap().to_string();
+        let mount = out["components"][1].as_str().unwrap().to_string();
+        // The arm as drawn: a lower or upper arm's plate on its bed and top and its boss along its
+        // pin, or a trailing arm's body through its width.
+        let mut points: Vec<[f64; 3]> = Vec::new();
+        if arm.starts_with("Trailing") {
+            let (z0, z1) = extruded(&h, &format!("{arm} arm"));
+            for p in along(&h.sketch(&format!("{arm} arm profile")).unwrap()) {
+                points.extend([0.0, z1].map(|z| [p[0], p[1], z]));
+            }
+            assert_eq!(z0, ctx_chamfer());
+        } else {
+            let (_, top) = extruded(&h, &format!("{arm} plate"));
+            for p in along(&h.sketch(&format!("{arm} plate profile")).unwrap()) {
+                points.extend([0.0, top].map(|z| [p[0], p[1], z]));
+            }
+            let boss = feature(&h, &format!("{arm} boss profile"));
+            let x0 = num(&boss.args["plane"]["plane"]["origin"][0]);
+            let length = num(&feature(&h, &format!("{arm} boss")).args["distance"]);
+            for p in along(&omicore::fake::sketch_pieces(&boss.args)) {
+                points.extend([x0, x0 + length / 2.0, x0 + length].map(|x| [x, p[0], p[1]]));
+            }
+        }
+        // Into the design, swung about the joint through its limits, then into the mount's frame.
+        let (arm_at, mount_at) = (placed_or_home(&h, &arm), placed_or_home(&h, &mount));
+        let joint = joints(&h).into_iter().find(|j| j["type"] == json!("revolute")).unwrap().clone();
+        let at = |k: usize| [0, 1, 2].map(|i| num(&joint["at"][if k == 0 { "point" } else { "z" }][i]));
+        let (pivot, axis) = (at(0), at(1));
+        let (least, most) = (num(&joint["limits"][0][0]), num(&joint["limits"][0][1]));
+        let base = h.sketch(&format!("{mount} base profile")).unwrap();
+        let (_, base_top) = extruded(&h, &format!("{mount} base"));
+        let into_mount = mount_at.inverse();
+        let mut nearest = f64::INFINITY;
+        for k in 0..=60 {
+            let turn = (least + (most - least) * f64::from(k) / 60.0).to_radians();
+            for p in &points {
+                let w = arm_at.point(*p);
+                let w = geometry::add(pivot, geometry::rotate(geometry::sub(w, pivot), axis, turn));
+                let m = into_mount.point(w);
+                if outline::clearance(&base, [m[0], m[1]]) > 0.0 {
+                    nearest = nearest.min(m[2] - base_top);
+                }
+            }
+        }
+        let gap = settings::Printer::default().gap;
+        assert!(nearest >= gap - 0.01, "{params}: the arm comes {nearest} mm from its mount's base, swinging from {least}° to {most}°");
+    }
+}
+
+/// The bed chamfer of a design without settings.
+fn ctx_chamfer() -> f64 {
+    entries::Ctx::defaults().bed_chamfer()
+}
+
+/// Where a component's first placement puts it: where it was made when it was not moved.
+fn placed_or_home(h: &Fake, name: &str) -> model::Place {
+    let c = h.comps.iter().find(|c| c.name == name).unwrap_or_else(|| panic!("no component {name}"));
+    match h.placement(c.placed[0].0) {
+        Some(_) => placed(h, name),
+        None => model::Place::HOME,
+    }
+}
+
 // ---- knuckles ------------------------------------------------------------------------------------
 
 #[test]

@@ -93,7 +93,9 @@ leave of the link's length, and how deep it goes into each.
 | **Upper A-arm** | Printed the other way up, its cup opening down onto the knuckle's upper ball. 55 mm at 1/10 |
 | **Trailing arm** | Swings about a pin across the car, the wheel's axle in its far end: printed on its side, so both bores stand upright and round |
 
-The arm swings on a revolute joint about its hinge pin, held to its mount, between −30° and 30°.
+The arm swings on a revolute joint about its hinge pin, held to its mount, between −30° and 30°;
+the mount holds the pin as high over its base as the arm's plate and boss come below it through
+that swing.
 **Pin yaw** turns the pin in plan view and **pin pitch** tilts it along the car (anti-squat and
 kick-up); the reply gives the axis.
 
