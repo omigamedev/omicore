@@ -1,0 +1,13 @@
+{
+  "entry": "lbrn2",
+  "description": "The profile makes up the kerf on the layer: the cut layer offsets by half the kerf, the comb and the hinge's slits go on a cut layer with none",
+  "params": {},
+  "design": "rover-kerf-on-layer.sc",
+  "expect": {
+    "reply": {
+      "format": "omilaser-export.lbrn2",
+      "plugin": "OmiLaser Export",
+      "bytes": 17962
+    }
+  }
+}
