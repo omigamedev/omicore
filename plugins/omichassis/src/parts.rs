@@ -71,8 +71,16 @@ pub fn hull(centres: &[P], r: f64) -> Outline {
             for i in 0..n {
                 let (m, next) = (normal(i), normal((i + 1) % n));
                 let b = h[(i + 1) % n];
-                out.push(Piece::Line(vec![off(h[i], m), off(b, m)]));
-                out.push(Piece::Arc { c: b, a: off(b, m), b: off(b, next) });
+                let (end, turned) = (off(b, m), off(b, next));
+                // A corner the hull hardly turns at has an arc of no length, which a sketch refuses
+                // and the outline's checks would read as a whole circle: the side runs on to where
+                // the next one starts.
+                if (end[0] - turned[0]).hypot(end[1] - turned[1]) < 1e-6 {
+                    out.push(Piece::Line(vec![off(h[i], m), turned]));
+                } else {
+                    out.push(Piece::Line(vec![off(h[i], m), end]));
+                    out.push(Piece::Arc { c: b, a: end, b: turned });
+                }
             }
             out
         }
@@ -525,6 +533,13 @@ mod tests {
         assert!(near(enclosed_area(&t, 0.0005), want, 1e-3), "{} against {want}", enclosed_area(&t, 0.0005));
         assert_eq!(hull(&[[1.0, 1.0]], 2.0), vec![circle([1.0, 1.0], 2.0)]);
         assert!(convex_hull(&[[0.0, 0.0], [1.0, 1.0], [2.0, 2.0]]).len() == 2);
+        // A corner the hull hardly turns at, a hair off the line of its neighbours, has no arc of no
+        // length, which a sketch refuses and the outline's checks read as a whole circle.
+        let k = hull(&[[0.0, 0.0], [10.0, 1e-10], [20.0, 0.0], [10.0, -5.0]], 2.0);
+        assert!(k.iter().all(|p| !matches!(p, Piece::Arc { a, b, .. } if (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6)), "{k:?}");
+        let triangle = 20.0 * 5.0 / 2.0 + 2.0 * (20.0 + 2.0 * 125f64.sqrt()) + 4.0 * PI;
+        assert!(one_loop(&k) && near(enclosed_area(&k, 0.0005), triangle, 1e-3), "{} against {triangle}", enclosed_area(&k, 0.0005));
+        omicore::sketch::Sketch::of("Hull", omicore::sketch::Plane::Across(0.0), &k);
     }
 
     #[test]
