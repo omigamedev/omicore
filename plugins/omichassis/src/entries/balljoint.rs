@@ -334,8 +334,9 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     let rod = p.choice("rod").to_string();
     let mut length = 0.0;
     if kind == "link" {
-        length = sized(p.num("length"), 50.0, 15.0, 1.0, ctx.scale);
+        // From the scale, as long as its two ends need.
         let least = if rod == "printed" { 2.0 * cup.outer() + 3.0 } else { 2.0 * shank.end + 2.0 };
+        length = sized(p.num("length"), 50.0, (least.max(15.0) - 1e-9).ceil(), 1.0, ctx.scale);
         if length < least - 1e-9 {
             return Err(Failure::Input("length", format!("is {} mm: the link's two ends need {} mm or more, ball to ball", mm(length), mm(least))));
         }
