@@ -15,6 +15,7 @@ tab, and in the Plugins menu:
 | `gear-plate` | **Gears from sheet**: spur gears, internal rings and racks with OmiGears' teeth, cut as a stack of layers on alignment pins: straight, stepped towards a helical or herringbone gear, or a compound gear of two |
 | `engrave-jig` | **Engraving jig**: a plate of pockets that holds printed parts at known places on the laser's bed, with registration marks, and the artwork engraved on each: serial numbers, a text or a sketch |
 | `layout` | **Lay out on a sheet**: the design's laser parts laid flat on sheets of the size you give, a gap apart, each sheet a component holding a placement of each part laid on it |
+| `edit` | **Edit part**: opens the form that made a plate, a box, a gear from sheet, an engraving jig or test pieces you pick, filled in, and changes them where they are, named as a new run names them ([Editing a part](#editing-a-part)) |
 
 ![A finger-jointed box for a battery, assembled, its five panels laid flat in front of it as they are cut](images/omilaser-landscape.png)
 
@@ -39,10 +40,11 @@ Download `omilaser-0.51.0.zip` from the
 [latest release](https://github.com/omigamedev/omilaser/releases/latest). In SolidCraft (desktop),
 open **Preferences > Plugins > Install plugin…** and pick it. The review lists the SolidCraft
 commands it may use (sketches, extrudes, sheet metal recognition and its rules, components and
-their placements, the design's parameters and print faces, and the faces, edges and sketches it
-reads); it asks for no file or network access. OmiLaser's plugin id is `omilaser`, so its commands
-are `omilaser.laser`, `omilaser.plate`, `omilaser.box`, `omilaser.gear-plate`,
-`omilaser.engrave-jig` and `omilaser.layout`.
+their placements, the design's parameters and print faces, the faces, edges and sketches it reads,
+and for **Edit part** the parts' records in the design and the timeline's edits); it asks for no
+file or network access. OmiLaser's plugin id is `omilaser`, so its commands are `omilaser.laser`,
+`omilaser.plate`, `omilaser.box`, `omilaser.gear-plate`, `omilaser.engrave-jig`, `omilaser.layout`
+and `omilaser.edit`.
 
 **Updates.** SolidCraft looks for newer versions itself, at each start and once a day, among the
 releases of [omigamedev/omilaser](https://github.com/omigamedev/omilaser). A newer one shows
@@ -418,6 +420,53 @@ both), and set the kerf offset as the profile says, 0 when OmiLaser grew the out
 one part; Layout and OmiLaser Export put many on a sheet. A gear's flanks are written exactly, as
 splines; for a program that reads only lines and arcs, export with `"curves": "arcs"` (tangent arcs
 within 0.001 mm).
+
+## Editing a part
+
+Every plate, box, gear from sheet, engraving jig and set of test pieces keeps the inputs it was
+made with in the design. **Edit part** (`omilaser.edit`, under **Laser**) asks you to pick a part's
+body or one of its faces, and opens the form that made it, filled in: change any input and
+**Apply**, and the parts change where they are. Picking any panel of a box, any layer of a gear or
+any test piece opens the form of the set it belongs to. Saving the laser profile makes no part, so
+there is nothing of it to edit: open **Laser profile** again, which opens with the design's
+profile. A layout is not recorded either: its sheets hold placements of other parts, so delete
+its `Layout sheet` components and lay the parts out again.
+
+- **In place.** A part whose steps stay of the same kinds keeps its component, its sketches and
+  its features, its sheet metal too, which take the new inputs, so features you added to it
+  afterwards keep what they refer to. A sketch or feature the new inputs leave as it was is not
+  touched, and a part that stays where it was is not moved. A part that now takes other steps (a
+  label added or left out, a hinge's slits) keeps its component and is built again in it. A part
+  the inputs no longer make (a lid, a gear's layer) goes with its component, and one they add is
+  made; a box's panels laid out another way (flat only, or flat and assembled) are made again. The
+  reply says `"edited": "in place"` or `"rebuilt"`; `failing` lists any later feature of yours
+  that no longer computes.
+- **What it reads.** Each part is drawn with the design's laser profile as it is now: tune the
+  profile, then edit the test pieces (or any part) to cut them again. The form opens without its
+  picks (a gasket's face, a template's outline, a jig's part): leave them empty and the edit keeps
+  the ones the part was made from, read as they were when it was made, or pick new ones.
+- **Joints.** A gear's layers are joined; the joints go, all in one call, and are made again, and
+  a stack you turned or slid on its joint is turned or slid as far again.
+- **Where you put it.** The parts stay where you moved them, and each lies on its print face again.
+- **Names, and OmiLaser Export.** Names follow the new inputs ("Grid plate 10 x 8", its sketch
+  "Grid plate 10 x 8 laser cut") exactly as a new run of the edited inputs names them, so OmiLaser
+  Export finds every part and its role sketches after an edit. Names you gave are kept: a part's
+  component renamed is not found by its role sketches. A layout sheet keeps a part edited in place
+  where it laid it: lay the parts out again when one has grown, or was made again.
+- **Scripts** edit a part by running its command with `op`, the record's key that the Edit form
+  fills in, and only the inputs that change: `omilaser.plate {"op": "1", "columns": 10}`. The rest
+  come from the record. An input the part as made would not read (one shown only for another
+  choice) is refused, with the field to give with it. The laser's form fills what a script leaves
+  out before OmiLaser sees it, so a script that edits test pieces gives `"mode": "pieces"` with
+  them: `omilaser.laser {"op": "1", "mode": "pieces", "play": 0.1}`.
+- **One run's host calls.** An edit runs within the 256 host calls SolidCraft gives a command. A
+  box, a jig or the test pieces take less than half of them. A laminated gear's teeth or module
+  rename and redraw every layer, about 22 calls a layer: one input at a time fits up to 11 layers,
+  but changing the teeth or module of a stack of 12 layers, or of a compound gear of more than 11
+  in all, or several inputs at once on a tall stack, can run out. SolidCraft then stops the edit
+  and leaves the gear as it was: change fewer layers first, or make it again.
+- The records live in the design: they are there after it is saved and opened again, they follow
+  **Undo**, and a design opened without OmiLaser keeps them as they are.
 
 ## Role names for OmiLaser Export
 

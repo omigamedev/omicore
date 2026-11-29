@@ -44,9 +44,10 @@
 //! [`Edit::joints_at_once`]) and made again by it, turned as far as they were: of a closed loop,
 //! the first joint the record turned, which the rest of the loop follows. A part whose features are
 //! given points or axes in the design's coordinates (chamfers and holes picked by points, a Shaft
-//! Spline's face, patterns', revolves' and coils' axes, primitives' bases) is put back at its
-//! component's origin while one of them changes, where the run gives them and SolidCraft 0.51.2
-//! takes them as it takes a new run's; one whose such features stay as they were stays where it is.
+//! Spline's face, a sheet metal body's face, patterns', revolves' and coils' axes, primitives'
+//! bases) is put back at its component's origin while one of them changes, where the run gives
+//! them and SolidCraft 0.51.2 takes them as it takes a new run's; one whose such features stay as
+//! they were stays where it is.
 //! Names follow the new inputs, except those the user gave, and each part's print face is marked
 //! again once it is where it ends.
 //!
@@ -126,14 +127,16 @@ pub const READS: [&str; 12] = [
 
 /// The features given points or axes in the design's coordinates: chamfers and fillets pick
 /// edges by points, a hole is placed at one, a pattern turns about an axis or runs along
-/// directions, and a Shaft Spline picks the shaft's or the bore's face by a point. A run gives
-/// them where its part is built, at its component's origin, and SolidCraft 0.51.2 misplaces such
-/// picks in a component placed away from the origin.
-const BY_POINTS: [&str; 6] = ["shaft_spline.insert", "solid.chamfer", "solid.fillet", "solid.hole", "solid.pattern.circular", "solid.pattern.rectangular"];
+/// directions, a Shaft Spline picks the shaft's or the bore's face by a point, and a body
+/// recognised as sheet metal its sheet's face. A run gives them where its part is built, at its
+/// component's origin, and SolidCraft 0.51.2 misplaces such picks in a component placed away from
+/// the origin.
+const BY_POINTS: [&str; 7] = ["shaft_spline.insert", "sheet.recognize", "solid.chamfer", "solid.fillet", "solid.hole", "solid.pattern.circular", "solid.pattern.rectangular"];
 
 /// The commands besides `solid.*` that add one feature to the active component, which
-/// `timeline.redefine` changes as it does a solid's: a Shaft Spline cut into a shaft or a bore.
-const MORE_FEATURES: [&str; 1] = ["shaft_spline.insert"];
+/// `timeline.redefine` changes as it does a solid's: a Shaft Spline cut into a shaft or a bore,
+/// and a body recognised as sheet metal (a laser part, `crate::laser`).
+const MORE_FEATURES: [&str; 2] = ["shaft_spline.insert", "sheet.recognize"];
 
 /// Whether `command` adds a feature (not a sketch) to the active component.
 fn adds_feature(command: &str) -> bool {
@@ -559,8 +562,10 @@ impl Edit {
         let mut seen = without(&components, &own);
         seen["active"] = json!(home);
         let (plan, reads) = {
-            let mut planner = Planner { host: &mut *host, design: without(&design, &own), components: seen, loose: Plan::default(), parts: Vec::new(), made: Vec::new(), next: 0, reads: Vec::new() };
+            let mut planner =
+                Planner { host: &mut *host, design: without(&design, &own), components: seen, loose: Plan::default(), parts: Vec::new(), made: Vec::new(), next: 0, reads: Vec::new(), temporary: Vec::new(), open: false };
             (self.run)(&mut planner, &record.entry, &inputs)?;
+            planner.clean()?;
             (Plans { loose: planner.loose, parts: planner.parts }, planner.reads)
         };
 
@@ -1952,6 +1957,11 @@ struct Planner<'a> {
     next: u64,
     /// The design's answers to the reads, which the edit's run takes again.
     reads: Vec<(String, Value, Value)>,
+    /// The sketches the run made to read the design with ([`Planner::sketching`]) that it has not
+    /// deleted yet.
+    temporary: Vec<u64>,
+    /// Whether such a sketch is open.
+    open: bool,
 }
 
 impl Planner<'_> {
@@ -1960,6 +1970,50 @@ impl Planner<'_> {
             Some(part) => part,
             None => &mut self.loose,
         }
+    }
+
+    /// A sketch a run makes only to read the design with (`sketch.create`, a body projected into
+    /// it with `sketch.project`, `sketch.finish`, read with `sketch.inspect` and deleted again:
+    /// OmiLaser's silhouette of a body) is made in the design as the run makes it, so that the
+    /// plan reads what the run will. The plan deletes one the run leaves ([`Planner::clean`]).
+    fn sketching(&mut self, command: &str, args: &Value) -> Option<Result<Value, Failure>> {
+        let reply = match command {
+            "sketch.create" => {
+                let reply = self.host.run(command, args.clone());
+                if let Some(id) = reply.as_ref().ok().and_then(|r| r.get("sketch")).and_then(Value::as_u64) {
+                    self.temporary.push(id);
+                }
+                self.open = reply.is_ok();
+                reply
+            }
+            "sketch.project" if self.open => self.host.run(command, args.clone()),
+            "sketch.finish" if self.open => {
+                self.open = false;
+                self.host.run(command, args.clone())
+            }
+            "timeline.delete" => {
+                let id = args.get("feature").and_then(Value::as_u64)?;
+                let at = self.temporary.iter().position(|t| *t == id)?;
+                self.temporary.remove(at);
+                self.host.run(command, args.clone())
+            }
+            _ => return None,
+        };
+        Some(reply)
+    }
+
+    /// Deletes the sketches the run made to read the design with and left: the plan leaves the
+    /// design as it found it.
+    fn clean(&mut self) -> Result<(), Failure> {
+        if self.open {
+            self.open = false;
+            self.host.run("sketch.finish", json!({}))?;
+        }
+        if !self.temporary.is_empty() {
+            let left = std::mem::take(&mut self.temporary);
+            self.host.run("timeline.delete", json!({"features": left}))?;
+        }
+        Ok(())
     }
 }
 
@@ -1974,6 +2028,9 @@ impl Host for Planner<'_> {
                 return Ok(reply);
             }
             _ => {}
+        }
+        if let Some(reply) = self.sketching(command, &args) {
+            return reply;
         }
         // Ids that no design has, counting up as SolidCraft's do.
         self.next += 1;

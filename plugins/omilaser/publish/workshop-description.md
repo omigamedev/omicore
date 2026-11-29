@@ -66,5 +66,13 @@ LightBurn DXF profile, each role on a LightBurn layer of its own.
 
 ![A 300 x 200 sheet holding a gear stack's layers, a grid plate and a box's panels](images/layout.png)
 
+## Edit part
+
+Pick any part OmiLaser made, a panel of a box, a layer of a gear or a test piece too, and **Edit
+part** reopens the form that made it, filled in with the inputs it was made with. Change them and
+the parts change where they are, drawn with the design's laser profile as it is now: features you
+added to them keep what they refer to, a gear's joints are made again, and every part and sketch
+is named as a new run names it, so OmiLaser Export still finds them.
+
 Every part is a sheet body with its cut, score and engrave lines in named sketches, which
 **OmiLaser Export** writes as a LightBurn project or a laser SVG.

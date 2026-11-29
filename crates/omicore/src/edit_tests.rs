@@ -1,8 +1,9 @@
 //! The record and edit flow against the fake host's model design (`crate::fake`), with a plugin of
 //! its own: plates made in a run (`plate`), brackets built in the design and placed off its origin,
 //! their edges chamfered by points (`bracket`), holes cut into a body of the user's (`drill`), and
-//! a body of the user's cut in two, each piece a component (`cut`, which an edit remakes), and a
-//! splined shaft with a collar held on it by a rigid group (`kit`).
+//! a body of the user's cut in two, each piece a component (`cut`, which an edit remakes), a
+//! splined shaft with a collar held on it by a rigid group (`kit`), and a sheet round a body's
+//! silhouette, read from a sketch made for it, recognised as sheet metal (`sheet`).
 
 use super::*;
 use crate::model::{Place, Run};
@@ -14,7 +15,7 @@ use std::f64::consts::FRAC_PI_2;
 /// The test plugin, as the fake host sees it: its own commands, and Edit's.
 struct Toys;
 
-const TOY_COMMANDS: [&str; 23] = [
+const TOY_COMMANDS: [&str; 28] = [
     "body.print_face",
     "body.print_faces",
     "browser.visibility",
@@ -32,6 +33,11 @@ const TOY_COMMANDS: [&str; 23] = [
     "occurrence.move",
     "plugin.preview",
     "shaft_spline.insert",
+    "sheet.recognize",
+    "sketch.create",
+    "sketch.finish",
+    "sketch.inspect",
+    "sketch.project",
     "solid.chamfer",
     "solid.extrude",
     "solid.hole",
@@ -50,10 +56,10 @@ type Fake = crate::fake::Fake<Toys>;
 const META: Meta = Meta { id: "toys", name: "Toys", version: "0.51.0", description: "Parts to test Edit with.", min_host_version: "0.51.0", updates: "omigamedev/toys", group_icon: |_| "icons/toys.svg" };
 
 /// All the test plugin declares to make its parts editable.
-const EDIT: Edit = Edit::new(&META, &["plate", "bracket", "drill", "cut", "kit"], forms, run);
+const EDIT: Edit = Edit::new(&META, &["plate", "bracket", "drill", "cut", "kit", "sheet"], forms, run);
 
 /// The test plugin with its joints deleted in one call ([`Edit::joints_at_once`]).
-const AT_ONCE_EDIT: Edit = Edit::new(&META, &["plate", "bracket", "drill", "cut", "kit"], forms, run).joints_at_once();
+const AT_ONCE_EDIT: Edit = Edit::new(&META, &["plate", "bracket", "drill", "cut", "kit", "sheet"], forms, run).joints_at_once();
 
 /// The test plugin as the fake host sees it when its Edit deletes joints in one call.
 struct ToysAtOnce;
@@ -94,6 +100,10 @@ fn forms() -> Vec<Entry> {
                 int("sides", "Shaft's sides (0 = round)", 0, 0, 12).help("s"),
             ],
         ),
+        entry(
+            "sheet",
+            vec![pick("body", "Body", &["body"]).optional().help("b"), num("margin", "Margin (mm)", 5.0, 0.0, 50.0).help("m"), num("lift", "Lift (mm)", 20.0, 0.0, 100.0).help("l")],
+        ),
         entry("measure", vec![]),
     ]
 }
@@ -108,6 +118,7 @@ fn run(host: &mut dyn Host, entry: &str, params: &Value) -> Result<Value, Failur
         "drill" => drill(host, &p),
         "cut" => cut(host, &p),
         "kit" => kit(host, &p),
+        "sheet" => sheet(host, &p),
         _ => Ok(json!({"measured": true})),
     }
 }
@@ -209,6 +220,38 @@ fn kit(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let mut out = json!({});
     run.finish(&mut out)?;
     host.run("joint.rigid_group", json!({"occurrences": held}))?;
+    Ok(out)
+}
+
+/// A sheet 3 thick round a picked box's silhouette seen from above, `margin` past it, placed `lift`
+/// up: the silhouette read from a sketch the body is projected into and deleted again, as OmiLaser
+/// traces a template, and the sheet recognised as sheet metal by a point on its top face.
+fn sheet(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
+    let body = p.raw("body").and_then(Value::as_array).and_then(|a| a.first()).and_then(|b| b.get("name")).and_then(Value::as_str).ok_or_else(|| Failure::Input("body", "pick the body to trace".into()))?.to_owned();
+    let made = host.run("sketch.create", json!({"plane": "XY"}))?;
+    let id = made["sketch"].clone();
+    host.run("sketch.project", json!({"refs": [{"body": body}], "construction": false}))?;
+    host.run("sketch.finish", json!({}))?;
+    let read = host.run("sketch.inspect", json!({"sketch": id}))?;
+    host.run("timeline.delete", json!({"feature": id}))?;
+    let ends = read["curves"].as_array().into_iter().flatten().flat_map(|c| [&c["start_at"], &c["end_at"]]);
+    let points: Vec<[f64; 2]> = ends.filter_map(|q| Some([q.get(0)?.as_f64()?, q.get(1)?.as_f64()?])).collect();
+    if points.is_empty() {
+        return Err(Failure::Input("body", "its silhouette is empty".into()));
+    }
+    let (lo, hi) = points.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), q| ([lo[0].min(q[0]), lo[1].min(q[1])], [hi[0].max(q[0]), hi[1].max(q[1])]));
+    let m = p.num("margin");
+    let (w, d) = (hi[0] - lo[0] + 2.0 * m, hi[1] - lo[1] + 2.0 * m);
+    let stem = format!("Sheet {w}");
+    let mut run = Run::start_in_design(host, std::slice::from_ref(&stem), "XY")?;
+    let (i, name) = run.part(&stem)?;
+    let s = run.sketch(&Sketch::of(format!("{name} profile"), Plane::Across(0.0), &[rect(w, d)]))?;
+    let made = run.feature("solid.extrude", json!({"sketch": s, "distance": 3.0, "operation": "new", "name": name, "body_name": name}))?;
+    run.modify("sheet.recognize", json!({"body": made, "rule": "Toy 3 mm", "face": run.world([w / 2.0, d / 2.0, 3.0])}))?;
+    run.print_face([w / 2.0, d / 2.0, 0.0])?;
+    run.place(i, Place::shift([lo[0] - m, lo[1] - m, p.num("lift")]));
+    let mut out = json!({"body": name});
+    run.finish(&mut out)?;
     Ok(out)
 }
 
@@ -354,7 +397,7 @@ fn a_run_is_recorded_and_edit_reopens_its_form() {
     // some of their entries, and say which.
     h.add_later("Bracket");
     match EDIT.execute(&mut h, "edit", &json!({"part": [{"type": "body", "name": "Bracket"}]})) {
-        Err(Failure::Input("part", why)) => assert_eq!(why, "Bracket has no Toys inputs to edit: Toys keeps them for what plate, bracket, drill, cut or kit makes, and did not make it so, or made it before it kept records. To change what Toys cut into it, pick one of the faces it cut"),
+        Err(Failure::Input("part", why)) => assert_eq!(why, "Bracket has no Toys inputs to edit: Toys keeps them for what plate, bracket, drill, cut, kit or sheet makes, and did not make it so, or made it before it kept records. To change what Toys cut into it, pick one of the faces it cut"),
         other => panic!("{other:?}"),
     }
     assert_eq!(refused(&mut h, "edit", json!({"part": [{"type": "body", "name": "Nothing"}]})), "part");
@@ -613,6 +656,39 @@ fn parts_built_in_the_design_stay_there_and_go_back_to_their_origin_while_their_
     near(at(&h, occurrence).at, [7.0, 8.0, 30.0]);
     go(&mut h, "bracket", json!({"lift": 5, "op": "1"}));
     near(at(&h, occurrence).at, [7.0, 8.0, 5.0]);
+}
+
+#[test]
+fn a_sheet_traced_from_a_body_is_recognised_again_at_its_origin_and_its_tracing_sketches_go() {
+    let mut h = Fake::default();
+    h.add_block("Hull", 0, [10.0, 20.0, 0.0], [50.0, 40.0, 15.0]);
+    go(&mut h, "sheet", json!({"body": [{"type": "body", "name": "Hull"}]}));
+    // The recognition is a step of the part; the sketch the silhouette was read from is not.
+    let commands: Vec<&str> = h.storage["records"]["1"]["steps"].as_array().unwrap().iter().filter_map(|s| s.get("command")?.as_str()).collect();
+    assert_eq!(commands, ["solid.extrude", "sheet.recognize"]);
+    let occurrence = h.comps[0].placed[0].0;
+    near(at(&h, occurrence).at, [5.0, 15.0, 20.0]);
+    let features = h.timeline.len();
+    h.put(occurrence, Place::shift([100.0, 0.0, 20.0]).matrix());
+    h.forget_calls();
+    let out = go(&mut h, "sheet", json!({"margin": 8, "op": "1"}));
+    assert_eq!(out["edited"], json!("in place"));
+    // The plan read the silhouette as the run did, each from a sketch it deleted again.
+    assert_eq!(h.args("sketch.create").len(), 2);
+    assert_eq!(h.args("timeline.delete").iter().filter(|a| a.get("feature").is_some()).count(), 2);
+    assert_eq!(h.timeline.len(), features);
+    // No new recognition: its own, redefined with the part back at its origin and in its component,
+    // its face where a new run picks it.
+    assert!(h.args("sheet.recognize").is_empty());
+    let names = h.names();
+    let recognised = names.iter().enumerate().position(|(i, n)| *n == "timeline.redefine" && h.calls[i].1["command"] == json!("sheet.recognize")).unwrap();
+    let home = names.iter().position(|n| *n == "occurrence.move").unwrap();
+    assert_eq!(h.calls[home].1, json!({"occurrence": occurrence, "to_matrix": Place::HOME.matrix()}));
+    assert!(home < recognised, "{names:?}");
+    assert!(h.args("component.activate").contains(&&json!({"component": h.comps[0].id})));
+    assert_eq!(h.calls[recognised].1["params"]["face"], json!([28.0, 18.0, 3.0]));
+    // Where the user put it, 3 mm larger each way.
+    near(at(&h, occurrence).at, [97.0, -3.0, 20.0]);
 }
 
 #[test]

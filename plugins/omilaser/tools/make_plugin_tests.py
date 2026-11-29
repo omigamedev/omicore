@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))  # the workspace's tools/
-from plugin_tests import PluginTests, cmd  # noqa: E402
+from plugin_tests import PluginTests, cmd, options  # noqa: E402
 
 laser = PluginTests("omilaser")
 
@@ -118,5 +118,11 @@ import gear_jig_cases  # noqa: E402
 
 designs.update(gear_jig_cases.designs(laser))
 cases += gear_jig_cases.CASES
+
+# Edit part's: a part of each kind edited where the user moved it, each checked against a new run
+# of the edited inputs before it is written, and Edit part itself.
+import edit_cases  # noqa: E402
+
+edit_cases.Edits(laser, designs).add(cases, options(sys.argv[1:])[0])
 
 laser.write(designs, cases, only=sys.argv[1:])
