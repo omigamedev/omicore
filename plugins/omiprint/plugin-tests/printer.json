@@ -17,7 +17,8 @@
       "body_count": 0,
       "total": {
         "volume_mm3": 0.0
-      }
+      },
+      "bodies": []
     },
     "tolerance": 0.001
   }

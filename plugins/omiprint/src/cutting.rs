@@ -35,10 +35,16 @@ pub enum Stand {
 pub struct Points {
     /// The hole's diameter (mm).
     pub d: f64,
-    /// How far each reaches into each piece, its cone or chamfer included (mm).
+    /// How far each reaches into each piece it reaches into, its cone included (mm).
     pub depth: f64,
+    /// Its end is a 90° cone (a pin's or a magnet's hole), not flat (a key's pocket).
+    pub cone: bool,
+    /// It reaches into the piece above the cut only: a key stands out of the piece below.
+    pub above_only: bool,
     /// How far each hole's edge keeps from the section's outline (mm).
     pub margin: f64,
+    /// The least wall round each hole all along its depth into a piece (mm).
+    pub wall: f64,
     /// How far apart they go (mm): about ten diameters.
     pub spacing: f64,
     /// How many to a part of a section: 0 is as many as fit `spacing` apart, at least two.
@@ -110,7 +116,10 @@ pub struct Seam {
     pub above: usize,
     /// The section's area between the two pieces (mm²).
     pub area: f64,
-    /// Points of the section between the two pieces, clear of its edges by the joint's margin.
+    /// How far the piece below and the piece above reach from the cut, square to it (mm).
+    pub reach: [f64; 2],
+    /// Points of the section between the two pieces, clear of its edges by the joint's margin, and
+    /// for connectors at points, where each reaches into both pieces with room round it all along.
     pub room: Vec<V3>,
     pub sites: Vec<V3>,
     /// The seam's letter: A, B, C… in the order of the cuts.
@@ -467,12 +476,12 @@ fn room(regions: &[Region], e1: V3, e2: V3, n: V3, o: f64, clear: f64, step: f64
     out
 }
 
-/// Up to `want` points of `room` spread as far apart as they go: the two farthest apart first,
-/// then each the one farthest from those chosen, while it stays `spacing` from them (two at
-/// least, when there are two).
+/// Up to `want` points of `room` spread as far apart as they go, every two at least `spacing`
+/// apart: the two farthest apart first, then each the one farthest from those chosen. One point
+/// alone when no two are that far apart.
 pub fn spread(room: &[V3], want: usize, spacing: f64) -> Vec<V3> {
-    if room.len() < 2 {
-        return room.to_vec();
+    if room.len() < 2 || want < 2 {
+        return room.iter().take(want).copied().collect();
     }
     let (mut a, mut b, mut far) = (0, 0, -1.0);
     // The farthest pair, from the point farthest from the first and the point farthest from it.
@@ -493,8 +502,9 @@ pub fn spread(room: &[V3], want: usize, spacing: f64) -> Vec<V3> {
         }
     }
     let mut chosen = vec![room[a], room[b]];
-    if a == b {
+    if a == b || far < spacing {
         chosen.pop();
+        return chosen;
     }
     while chosen.len() < want {
         let next = room
@@ -516,6 +526,12 @@ fn section(m: &Mesh, n: V3, o: f64) -> (V3, V3, Vec<Region>) {
     (e1, e2, regions(&loops))
 }
 
+/// How close two connectors may stand, centre to centre: the web between their holes as wide as the
+/// margin round them.
+pub fn least(p: &Points) -> f64 {
+    p.d + p.margin
+}
+
 /// Whether the section has room for the joint: two connectors in each of its regions, clear of
 /// the outline by the joint's margin.
 fn has_room(m: &Mesh, n: V3, o: f64, setup: &Setup) -> Option<f64> {
@@ -534,8 +550,8 @@ fn has_room(m: &Mesh, n: V3, o: f64, setup: &Setup) -> Option<f64> {
             return None;
         }
         // Two, the web between them as wide as the margin round them.
-        let s = spread(&mine, 2, 0.0);
-        if s.len() < 2 || norm(sub(s[0], s[1])) < p.d + p.margin {
+        let s = spread(&mine, 2, least(&p));
+        if s.len() < 2 {
             return None;
         }
         // Room as a share of the spacing the connectors want, at most 1.
@@ -754,6 +770,31 @@ pub fn contains(m: &Mesh, q: V3) -> bool {
     crossings % 2 == 1
 }
 
+/// How many depths a connector's reach into a piece is checked at.
+const DEPTHS: usize = 6;
+
+/// A connector's reach into `piece`, from the cut `dot(x, n) = o` along `way` × n: at each of
+/// [`DEPTHS`] depths down to its end, the piece's section there (in the plane's own axes) and how
+/// far the connector's axis must keep from the section's edges: the hole's radius there, narrowed by
+/// its cone, and a wall.
+fn reach_sections(piece: &Mesh, n: V3, o: f64, way: f64, p: &Points) -> Vec<(Vec<Region>, f64)> {
+    let r = p.d / 2.0;
+    let straight = if p.cone { (p.depth - r).max(0.0) } else { p.depth };
+    (1..=DEPTHS)
+        .map(|k| {
+            let z = p.depth * k as f64 / DEPTHS as f64;
+            let radius = if z <= straight { r } else { (r - (z - straight)).max(0.0) };
+            let (_, _, regions) = section(piece, n, o + way * z);
+            (regions, radius + p.wall)
+        })
+        .collect()
+}
+
+/// Whether a connector whose axis meets the plane's axes at `q` keeps its room all along its reach.
+fn reaches(sections: &[(Vec<Region>, f64)], q: P) -> bool {
+    sections.iter().all(|(regions, need)| regions.iter().any(|r| r.contains(q) && r.to_edge(q) >= *need))
+}
+
 /// Whether two planes, `dot(x, n) = o`, are one: their normals either way, to a micrometre.
 fn same_plane((n1, o1): (V3, f64), (n2, o2): (V3, f64)) -> bool {
     let c = dot(n1, n2);
@@ -808,23 +849,34 @@ pub fn plan(part: &Mesh, cuts: Vec<Cut>, setup: &Setup) -> Plan {
         for ((b, a), points) in by_pair {
             let cell = step.min(2.0);
             let area = points.len() as f64 * cell * cell;
-            let roomy: Vec<V3> = points.iter().filter(|(_, e)| *e >= clear).map(|(q, _)| *q).filter(|q| {
+            let mut roomy: Vec<V3> = points.iter().filter(|(_, e)| *e >= clear).map(|(q, _)| *q).filter(|q| {
                 setup.zones.iter().all(|z| (0..3).any(|i| q[i] < z.lo[i] - clear || q[i] > z.hi[i] + clear))
             }).collect();
-            seams.push(Seam { cut: k, n, o, e1, e2, below: b, above: a, area, room: roomy, sites: Vec::new(), letter: 'A' });
+            // A connector reaches into the pieces either side: room in the section is not enough
+            // where a piece narrows away from the cut, or ends before the hole does.
+            if let Some(p) = setup.needs.points {
+                let mut sections = reach_sections(&list[a], n, o, 1.0, &p);
+                if !p.above_only {
+                    sections.extend(reach_sections(&list[b], n, o, -1.0, &p));
+                }
+                roomy.retain(|q| reaches(&sections, [dot(*q, e1), dot(*q, e2)]));
+            }
+            let reach = [o - list[b].range(n).0, list[a].range(n).1 - o];
+            seams.push(Seam { cut: k, n, o, e1, e2, below: b, above: a, area, reach, room: roomy, sites: Vec::new(), letter: 'A' });
         }
     }
     // Letters by the order of the cuts, then of the seams a cut made.
     for (i, s) in seams.iter_mut().enumerate() {
         s.letter = (b'A' + (i % 26) as u8) as char;
     }
-    // Connectors placed last.
+    // Connectors placed last, never closer than a hole and its margin: a seam without room for two
+    // so far apart gets fewer, and the joint is refused.
     if let Some(p) = setup.needs.points {
         for s in seams.iter_mut() {
             let want = if p.count > 0 { p.count as usize } else { 64 };
-            let mut sites = spread(&s.room, want, if p.count > 0 { p.d + p.margin } else { p.spacing });
+            let mut sites = spread(&s.room, want, if p.count > 0 { least(&p) } else { p.spacing.max(least(&p)) });
             if p.count == 0 && sites.len() < 2 {
-                sites = spread(&s.room, 2, 0.0);
+                sites = spread(&s.room, 2, least(&p));
             }
             s.sites = sites;
         }
@@ -843,7 +895,7 @@ mod tests {
     }
 
     fn dowels() -> Option<Points> {
-        Some(Points { d: 5.35, depth: 10.5, margin: 5.0, spacing: 50.0, count: 0 })
+        Some(Points { d: 5.35, depth: 10.475, cone: true, above_only: false, margin: 5.0, wall: 1.84, spacing: 50.0, count: 0 })
     }
 
     #[test]
@@ -960,11 +1012,60 @@ mod tests {
     }
 
     #[test]
+    fn a_connector_keeps_its_room_all_along_its_reach_into_each_piece() {
+        // A bar 20 wide with a flange round its middle, 60 wide at x = 150 and narrowing at 63°
+        // either way to the bar's width 10 mm off: cut across the flange's middle, its section
+        // has room near the flange's tips, where a dowel's hole 10.5 mm deep would come out of
+        // the side. Each connector stands where its hole keeps a wall round it all along: in the bar.
+        let outline = [[0.0, 20.0], [140.0, 20.0], [150.0, 0.0], [160.0, 20.0], [300.0, 20.0], [300.0, 40.0], [160.0, 40.0], [150.0, 60.0], [140.0, 40.0], [0.0, 40.0]];
+        let flanged = crate::mesh::prism(&outline, 0.0, 40.0);
+        let p = plan(&flanged, vec![Cut { piece: 0, n: [1.0, 0.0, 0.0], o: 150.0 }], &setup(dowels(), Stand::CutFace));
+        let sites = &p.seams[0].sites;
+        assert!(sites.len() >= 2, "{sites:?}");
+        assert!(sites.iter().all(|q| q[1] >= 20.0 + 1.84 - 1e-6 && q[1] <= 40.0 - 1.84 + 1e-6), "{sites:?}");
+        // Two cuts 8 mm apart leave a slab the dowels' holes from both seams would go through:
+        // its seams have no room, and it reaches 8 mm from each, under what dowels need.
+        let block = cuboid([0.0; 3], [300.0, 60.0, 40.0]);
+        let cuts = through_all(&block, &[([1.0, 0.0, 0.0], 146.0), ([1.0, 0.0, 0.0], 154.0)]);
+        let p = plan(&block, cuts, &setup(dowels(), Stand::CutFace));
+        assert_eq!(p.seams.len(), 2);
+        for s in &p.seams {
+            assert!(s.sites.is_empty(), "{:?}", s.sites);
+            assert!((s.reach[0].min(s.reach[1]) - 8.0).abs() < 1e-6, "{:?}", s.reach);
+        }
+    }
+
+    #[test]
     fn spread_points_keep_apart() {
         let pts: Vec<V3> = (0..=100).map(|k| [k as f64, 0.0, 0.0]).collect();
         let s = spread(&pts, 8, 30.0);
         assert_eq!(s[0], [100.0, 0.0, 0.0]);
         assert_eq!(s[1], [0.0, 0.0, 0.0]);
         assert_eq!(s, [[100.0, 0.0, 0.0], [0.0, 0.0, 0.0], [50.0, 0.0, 0.0]], "100 mm at 30 apart: the ends and the middle");
+        // No two of 20 mm are 30 apart: one alone.
+        assert_eq!(spread(&pts[..=20], 8, 30.0).len(), 1);
+    }
+
+    #[test]
+    fn connectors_keep_a_hole_and_its_margin_apart_or_the_seam_has_too_few() {
+        // A bar 20 x 20 cut across: Ø5.35 dowels 5 mm clear of its edges stand in a square 4.65 mm
+        // wide, whose farthest corners are 6.6 mm apart, under a hole and its margin (10.35): two
+        // there would cut into each other's walls.
+        let bar = cuboid([0.0; 3], [300.0, 20.0, 20.0]);
+        let across = || vec![Cut { piece: 0, n: [1.0, 0.0, 0.0], o: 150.0 }];
+        let p = plan(&bar, across(), &setup(dowels(), Stand::CutFace));
+        assert!(p.seams[0].sites.len() < 2, "{:?}", p.seams[0].sites);
+        // However many are asked for, every two stand a hole and its margin apart.
+        let block = cuboid([0.0; 3], [300.0, 60.0, 40.0]);
+        for count in [0, 2, 8] {
+            let s = setup(Some(Points { count, ..dowels().unwrap() }), Stand::CutFace);
+            let sites = plan(&block, across(), &s).seams[0].sites.clone();
+            assert!(sites.len() >= 2, "{count}: {sites:?}");
+            for (i, a) in sites.iter().enumerate() {
+                assert!(sites[i + 1..].iter().all(|b| norm(sub(*a, *b)) >= 5.35 + 5.0 - 1e-9), "{count}: {sites:?}");
+            }
+            let p = plan(&bar, across(), &s);
+            assert!(p.seams[0].sites.len() < 2, "{count}: {:?}", p.seams[0].sites);
+        }
     }
 }

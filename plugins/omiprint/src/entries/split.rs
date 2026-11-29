@@ -19,7 +19,7 @@
 //! A part in a component placed away from the design's origin is copied into the design first
 //! (SolidCraft 0.51.2's features picked by points fail there), and the original hidden.
 
-use super::check::{cylinders, faces_at, faces_of, probe_of, read_mesh, Faces};
+use super::check::{cylinders, faces_at, faces_of, print_face_flat, probe_of, read_mesh, Faces};
 use super::fastener::{as_v3, resolve, Body, Builder};
 use super::{form, note, readme};
 use crate::analysis::{self, Hints, Limits, Passes, Report};
@@ -382,17 +382,16 @@ fn children(part: &Mesh, cuts: &[Cut]) -> Vec<Vec<Mesh>> {
     out
 }
 
-/// The sketch plane through `origin` with axes `x` and `y`, in the design itself.
-fn sketch_in_design(host: &mut dyn Host, name: &str, origin: V3, x: V3, y: V3, outline: &[omicore::outline::Piece], sketches: &mut Vec<Value>) -> Result<Value, Failure> {
+/// The sketch plane through `origin` with axes `x` and `y`, in the design itself. Each is the
+/// profile of the extrude or the revolve that follows it, which SolidCraft hides it for.
+fn sketch_in_design(host: &mut dyn Host, name: &str, origin: V3, x: V3, y: V3, outline: &[omicore::outline::Piece]) -> Result<Value, Failure> {
     let mut feature = Sketch::of(name, Plane::Across(0.0), outline).feature(0);
     feature["plane"] = crate::geom::plane(&Place::HOME, origin, x, y);
     let reply = host.run("timeline.add", json!({ "feature": feature }))?;
     if let Some(e) = reply.get("error").filter(|e| !e.is_null()) {
         return Err(Failure::Command("timeline.add".into(), format!("the sketch {name} could not be added: {e}")));
     }
-    let id = reply.get("feature").filter(|f| f.is_u64()).cloned().unwrap_or_else(|| json!(name));
-    sketches.push(id.clone());
-    Ok(id)
+    Ok(reply.get("feature").filter(|f| f.is_u64()).cloned().unwrap_or_else(|| json!(name)))
 }
 
 /// The body names a feature made, from its reply.
@@ -439,17 +438,18 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let faces: Faces = faces_of(&host.run("model.faces", json!({"body": world}))?);
     let marked = host.run("body.print_faces", json!({"bodies": [world]}))?;
     let print_face = marked.get("bodies").and_then(|b| b.get(0)).filter(|b| b.get("status").and_then(Value::as_str) == Some("set")).and_then(|b| b.get("face")).and_then(Value::as_str).map(str::to_owned);
-    let home = print_face.as_ref().and_then(|name| faces.flats.iter().find(|f| f.name == *name)).map_or([0.0, 0.0, 1.0], |f| scale(f.normal, -1.0));
-    // The planner's mesh: coarse, a three-hundredth of the part's size.
+    let home = print_face.as_ref().and_then(|name| print_face_flat(host, &body, name, &faces)).map_or([0.0, 0.0, 1.0], |f| scale(f.normal, -1.0));
+    // The planner's mesh: coarse, a three-hundredth of the part's size, read by the body's own
+    // name in its component and placed in the world (`read_mesh`).
     let coarse = {
         let tolerance = (diag / 300.0).clamp(0.1, 2.0);
-        let reply = match host.run("model.mesh", json!({"body": world, "tolerance": round(tolerance)})) {
+        let reply = match host.run("model.mesh", json!({"body": body.def, "tolerance": round(tolerance)})) {
             Ok(r) => r,
-            Err(_) => host.run("model.mesh", json!({"body": world, "tolerance": round(4.0 * tolerance)}))?,
+            Err(_) => host.run("model.mesh", json!({"body": body.def, "tolerance": round(4.0 * tolerance)}))?,
         };
         Mesh::from_reply(&reply, &body.place).ok_or_else(|| Failure::Input("body", format!("`{world}` gave no mesh")))?
     };
-    let cyls = cylinders(host, &world, &faces, home);
+    let cyls = cylinders(host, &world, &faces, home, &coarse);
     let plate = plate_up(&coarse, home);
     if kind.for_plates() && plate.is_none() {
         return Err(Failure::Input("joint", format!("{} is for plates printed flat, up to 25 mm thick: `{world}` is no plate; use dowels", kind.name())));
@@ -508,9 +508,22 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         });
     }
     let plan = cutting::plan(&coarse, cuts, &setup);
+    // Every piece thick enough across each of its cuts for the joint, however the cuts were made.
+    for s in &plan.seams {
+        let thin = s.reach[0].min(s.reach[1]);
+        if thin < setup.needs.min_piece - 1e-6 {
+            let (field, change) = match mode.as_str() {
+                "planes" => ("cuts", "place the cuts further apart"),
+                "grid" => ("columns", "make fewer tiles"),
+                _ => (size_field(kind), "use a smaller joint"),
+            };
+            let glue = if kind == Kind::Glue { "" } else { ", or glue" };
+            return Err(Failure::Input(field, format!("a piece at seam {} is {} mm thick across its cut, and the joint, {}, needs {} mm: {change}{glue}", s.letter, round(thin), kind.name(), round(setup.needs.min_piece))));
+        }
+    }
     for s in &plan.seams {
         if kind.at_points() && s.sites.len() < 2 {
-            return Err(Failure::Input(size_field(kind), format!("seam {} has no room for two connectors {} mm from its edges: use smaller ones, or glue", s.letter, round(joint.size.max(2.0 * printer.line + 1.0)))));
+            return Err(Failure::Input(size_field(kind), format!("seam {} has no room for two connectors {} mm from its edges and from each other: use smaller ones, or glue", s.letter, round(joint.size.max(2.0 * printer.line + 1.0)))));
         }
     }
     let copied = body.component != 0;
@@ -521,8 +534,10 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
 
     // ---- the cuts --------------------------------------------------------------------------------
     host.progress(0.1, "cutting");
-    let stem = world.trim_end_matches(|c: char| c == ')' || c.is_ascii_digit() || c == '(' || c == ' ').to_owned();
-    let stem = if stem.is_empty() { world.clone() } else { stem };
+    // The pieces are named after the body's own name: a later placement's world name is
+    // `Body (Component:2)`.
+    let stem = body.def.trim_end_matches(|c: char| c == ')' || c.is_ascii_digit() || c == '(' || c == ' ').to_owned();
+    let stem = if stem.is_empty() { body.def.clone() } else { stem };
     let mut source = world.clone();
     let mut warnings: Vec<String> = Vec::new();
     if copied {
@@ -619,7 +634,6 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
 
     // ---- the joints ------------------------------------------------------------------------------
     host.progress(0.55, "joints");
-    let mut sketches: Vec<Value> = Vec::new();
     let mut hardware: Vec<String> = Vec::new();
     let mut seams_out: Vec<Value> = Vec::new();
     let root = Body { world: source.clone(), def: source.clone(), component: 0, occurrence: None, place: Place::HOME, path: Vec::new() };
@@ -634,14 +648,14 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
                 let profile = joints::hole_profile(&joint);
                 for (i, site) in s.sites.iter().enumerate() {
                     let name = format!("{tag} hole {}", i + 1);
-                    let sk = sketch_in_design(host, &format!("{name} sketch"), *site, s.e1, s.n, &[polygon(&profile)], &mut sketches)?;
+                    let sk = sketch_in_design(host, &format!("{name} sketch"), *site, s.e1, s.n, &[polygon(&profile)])?;
                     host.run("solid.revolve", json!({"sketch": sk, "axis": {"origin": v3(*site), "dir": unit_v3(s.n)}, "operation": "cut", "targets": [below, above], "name": name}))?;
                 }
             }
             Kind::Key => {
                 let origin = scale(s.n, s.o);
                 let squares: Vec<omicore::outline::Piece> = s.sites.iter().map(|q| polygon(&joints::key_square([dot(*q, s.e1), dot(*q, s.e2)], joint.size))).collect();
-                let sk = sketch_in_design(host, &format!("{tag} keys sketch"), origin, s.e1, s.e2, &squares, &mut sketches)?;
+                let sk = sketch_in_design(host, &format!("{tag} keys sketch"), origin, s.e1, s.e2, &squares)?;
                 let reply = host.run("solid.extrude", json!({"sketch": sk, "distance": joint.depth, "taper": "-45 deg", "operation": "new", "name": format!("{tag} keys"), "body_name": format!("{tag} keys")}))?;
                 let keys = created(&reply);
                 host.run("solid.combine", json!({"target": above, "tools": keys, "operation": "cut", "keep_tools": true, "offset": joint.side, "name": format!("{tag} key pockets")}))?;
@@ -654,7 +668,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
                 let centre = scale(centre, 1.0 / s.room.len().max(1) as f64);
                 let (lo_s, hi_s) = s.room.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), q| (l.min(dot(*q, slide)), h.max(dot(*q, slide))));
                 let length = (hi_s - lo_s) + 4.0 * printer.line + 20.0;
-                let sk = sketch_in_design(host, &format!("{tag} tongue sketch"), centre, w, s.n, &[polygon(&joints::tongue(joint.depth))], &mut sketches)?;
+                let sk = sketch_in_design(host, &format!("{tag} tongue sketch"), centre, w, s.n, &[polygon(&joints::tongue(joint.depth))])?;
                 let reply = host.run("solid.extrude", json!({"sketch": sk, "distance": round(length), "direction": "symmetric", "operation": "new", "name": format!("{tag} tongue"), "body_name": format!("{tag} tongue")}))?;
                 let tongue = created(&reply);
                 host.run("solid.combine", json!({"target": tongue[0], "tools": [above], "operation": "intersect", "keep_tools": true, "name": format!("{tag} tongue trimmed")}))?;
@@ -699,7 +713,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
                         continue;
                     }
                     let side = if way > 0.0 { "out" } else { "in" };
-                    let sk = sketch_in_design(host, &format!("{tag} tabs {side} sketch"), origin, along, s.n, &mine, &mut sketches)?;
+                    let sk = sketch_in_design(host, &format!("{tag} tabs {side} sketch"), origin, along, s.n, &mine)?;
                     let reply = host.run("solid.extrude", json!({"sketch": sk, "distance": round(thick), "direction": "symmetric", "operation": "new", "name": format!("{tag} tabs {side}"), "body_name": format!("{tag} tabs {side}")}))?;
                     let tabs = created(&reply);
                     for t in &tabs {
@@ -724,7 +738,11 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
                 // its ends, each from the plate's underside up through both halves.
                 let mid = (zl + zh) / 2.0;
                 let line: Vec<V3> = s.room.iter().copied().filter(|q| (dot(*q, up) - mid).abs() < 1.5).collect();
-                let spots = cutting::spread(&line, 8, (10.0 * joint.size).max(4.0 * joint.hole));
+                let mut spots = cutting::spread(&line, 8, (10.0 * joint.size).max(4.0 * joint.hole));
+                if spots.len() < 2 {
+                    // Two closer together, as near as their holes' and nut pockets' walls allow.
+                    spots = cutting::spread(&line, 2, 2.0 * joint.hole + 2.0 * printer.line + 1.0);
+                }
                 let site = Site { facing: Facing::Down, level: true, tilt: 0.0, height: 0.0, thickness: thick, exit_on_bed: false, slot: None, drill: false };
                 match holes::plan(&spec, &site, &printer) {
                     Ok(hole) => {
@@ -736,7 +754,6 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
                                 let name = if j == 0 { format!("{tag} screw {}", i + 1) } else { format!("{tag} screw {} {label}", i + 1) };
                                 b.cut_into(&root, &face, &name, cut, &[below.clone(), above.clone()])?;
                             }
-                            sketches.extend(b.sketches);
                             screws_made += 1;
                         }
                     }
@@ -770,9 +787,8 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         }
         seams_out.push(seam);
     }
-    if !sketches.is_empty() {
-        host.run("browser.visibility", json!({"visible": false, "tree_folders": ["c0/sketches"]}))?;
-    }
+    // Each sketch drawn here is the profile of the extrude or the revolve after it, which SolidCraft
+    // hides it for: no Sketches folder is hidden, which would hide the user's own sketches too (#59).
 
     // ---- the pieces as components, named by their seams ----------------------------------------
     host.progress(0.7, "pieces");
@@ -860,27 +876,35 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         let piece_body = Body { world: name.clone(), def: name.clone(), component: piece_comps.get(k).copied().unwrap_or(0), occurrence: None, place: Place::HOME, path: Vec::new() };
         let fine = read_mesh(host, &piece_body, norm(sub(ph, pl)))?;
         let piece_faces = faces_of(&host.run("model.faces", json!({"body": name}))?);
-        let tries = ways(&plan, k, stand, &joint, &fine, &lim);
-        let mut best: Option<(Way, Report)> = None;
-        for (i, w) in tries.iter().enumerate() {
-            let hints = Hints { cylinders: if i == 0 { cylinders(host, name, &piece_faces, w.up) } else { Vec::new() }, probe: probe_of(name) };
+        // The ways that fit the bed as made first, each kept in its order: a piece too big for the
+        // bed can't be printed at all, one that needs support can. The planner took a piece that
+        // fits standing on any of its cut faces, not only on its largest.
+        let (fitting, too_big): (Vec<Way>, Vec<Way>) = ways(&plan, k, stand, &joint, &fine, &lim).into_iter().partition(|w| cutting::fits(&fine, w.up, usable));
+        let fit_count = fitting.len();
+        let mut best: Option<(Way, bool, Report)> = None;
+        for (i, w) in fitting.into_iter().chain(too_big).enumerate() {
+            let fits = i < fit_count;
+            // Of the ways that fit, the one with fewest errors; one that does not fit only when none does.
+            if !fits && best.as_ref().is_some_and(|(_, fitted, _)| *fitted) {
+                break;
+            }
+            let hints = Hints { cylinders: if i == 0 { cylinders(host, name, &piece_faces, w.up, &fine) } else { Vec::new() }, probe: probe_of(name) };
             let bed = fine.range(w.up).0;
             let report = analysis::check(&fine, w.up, bed, &lim, &hints, Passes { walls: true, slices: true }, &mut |pts: &[V3]| faces_at(host, name, pts));
-            let better = best.as_ref().is_none_or(|(_, r)| report.errors() < r.errors());
+            let better = best.as_ref().is_none_or(|(_, _, r)| report.errors() < r.errors());
             if better {
-                best = Some((w.clone(), report));
+                best = Some((w, fits, report));
             }
-            if best.as_ref().is_some_and(|(_, r)| r.errors() == 0) {
+            if best.as_ref().is_some_and(|(_, _, r)| r.errors() == 0) {
                 break;
             }
         }
-        let Some((way, report)) = best else { continue };
+        let Some((way, fits, report)) = best else { continue };
         all_pass &= report.errors() == 0;
         // Its size as made, its joint's keys, tongue or tabs and all, and whether it fits the bed
         // standing so.
         let (fl, fh) = fine.bbox();
         entry["size_mm"] = json!([0, 1, 2].map(|i| round(fh[i] - fl[i])));
-        let fits = cutting::fits(&fine, way.up, usable);
         all_fit &= fits;
         entry["fits_bed"] = json!(fits);
         if !fits {

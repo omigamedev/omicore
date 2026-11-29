@@ -22,7 +22,25 @@
       "body_count": 1,
       "total": {
         "volume_mm3": 7841.766
-      }
+      },
+      "bodies": [
+        {
+          "name": "Bracket",
+          "volume_mm3": 7841.766,
+          "bbox": {
+            "min": [
+              100.0,
+              50.0,
+              0.0
+            ],
+            "max": [
+              140.0,
+              70.0,
+              10.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }
