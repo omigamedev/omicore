@@ -1,0 +1,18 @@
+{
+  "entry": "tray",
+  "description": "A NiMH stick's tray on the 8 mm toy grid, three straps",
+  "params": {
+    "pack": "nimh",
+    "grid": "toy",
+    "straps": 3
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 19631.6
+      }
+    },
+    "tolerance": 0.001
+  }
+}

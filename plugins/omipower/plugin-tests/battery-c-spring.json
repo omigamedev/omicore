@@ -1,0 +1,18 @@
+{
+  "entry": "battery",
+  "description": "Two C cells on coil springs, no grid",
+  "params": {
+    "cell": "c",
+    "contact": "spring",
+    "grid": "none"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 24805.38
+      }
+    },
+    "tolerance": 0.001
+  }
+}

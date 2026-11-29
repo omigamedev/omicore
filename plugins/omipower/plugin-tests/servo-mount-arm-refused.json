@@ -1,0 +1,11 @@
+{
+  "entry": "servo-mount",
+  "description": "A horn arm shorter than its hub is refused",
+  "params": {
+    "horn": "printed",
+    "arm": 4
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "entry": "servo-mount",
+  "description": "A standard servo held by its own screws in pilot holes, and a grid plate for a bought horn",
+  "params": {
+    "fixing": "screws",
+    "horn": "adaptor",
+    "reference": false
+  },
+  "expect": {
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 14642.74
+      }
+    },
+    "tolerance": 0.001
+  }
+}
