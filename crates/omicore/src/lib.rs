@@ -42,6 +42,15 @@ pub enum Failure {
     Cancelled,
 }
 
+/// How much a message logged with [`Host::log`] matters: SolidCraft's Messages panel shows each,
+/// and an edit's status line ends with the last warning or error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    Info,
+    Warn,
+    Error,
+}
+
 /// The host calls a plugin needs. Lets the entries run in native tests with a fake host.
 pub trait Host {
     fn run(&mut self, command: &str, args: Value) -> Result<Value, Failure>;
@@ -49,6 +58,9 @@ pub trait Host {
     fn cancelled(&mut self) -> bool;
     /// Asks SolidCraft to open `entry`'s form filled with `params` once this run succeeds.
     fn open_form(&mut self, entry: &str, params: &Value) -> Result<(), Failure>;
+    /// A line for SolidCraft's Messages panel: a run started from a form adds each line there,
+    /// and a script's reply lists them. A host that keeps no messages drops it.
+    fn log(&mut self, _level: Level, _message: &str) {}
 }
 
 /// Commands whose replies the plugins never read. An editing command's reply can list thousands
@@ -122,6 +134,14 @@ macro_rules! command_plugin {
                 }
                 fn open_form(&mut self, entry: &str, params: &Value) -> Result<(), Failure> {
                     forms::open(entry, &params.to_string()).map_err(|e| Failure::Command("forms.open".into(), format!("{e:?}")))
+                }
+                fn log(&mut self, level: $crate::Level, message: &str) {
+                    let level = match level {
+                        $crate::Level::Info => log::Level::Info,
+                        $crate::Level::Warn => log::Level::Warn,
+                        $crate::Level::Error => log::Level::Error,
+                    };
+                    log::log(level, message);
                 }
             }
 
