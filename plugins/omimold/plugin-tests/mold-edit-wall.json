@@ -1,0 +1,78 @@
+{
+  "entry": "mold",
+  "description": "The recorded mold round the steering arm given an 8 mm wall: its pieces changed in place round the same arm, which stays as it was",
+  "params": {
+    "wall": 8,
+    "op": "1"
+  },
+  "design": "recorded-mold.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "in place",
+        "record": "1",
+        "print_faces": [
+          "Steering arm mold top",
+          "Steering arm mold bottom"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 198146.9
+      },
+      "bodies": [
+        {
+          "name": "Steering arm",
+          "volume_mm3": 2790.154,
+          "bbox": {
+            "min": [
+              -7.0,
+              -7.0,
+              0.0
+            ],
+            "max": [
+              40.5,
+              7.0,
+              10.0
+            ]
+          }
+        },
+        {
+          "name": "Steering arm mold top",
+          "volume_mm3": 150937.2,
+          "bbox": {
+            "min": [
+              -25.4984,
+              -25.4983,
+              2.75
+            ],
+            "max": [
+              58.9868,
+              25.4959,
+              40.0
+            ]
+          }
+        },
+        {
+          "name": "Steering arm mold bottom",
+          "volume_mm3": 44419.5,
+          "bbox": {
+            "min": [
+              -25.4984,
+              -25.4983,
+              -8.0
+            ],
+            "max": [
+              58.9868,
+              25.4959,
+              4.85
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

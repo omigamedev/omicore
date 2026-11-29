@@ -12,6 +12,7 @@ in the Plugins menu:
 | `mold-box` | **Mold box for silicone**: a printed frame and floor, or laser-cut plates, round a printed master, for a one-part, a cut or a two-part silicone mold, with the silicone's volume and what to mix |
 | `ring-mold` | **Ring mold for tires**: a core, a base and a lid, or a ring of two to four sectors, round a tire you pick or one drawn from its sizes |
 | `mold-check` | **Mold check**: reads a part against its pull and its casting material, and ranks what would stop it filling or coming out: undercuts, draft, air traps, thin and thick sections, the mold's walls, support, and the material pairing |
+| `edit` | **Edit part**: opens the form that made a mold, a mold box or a ring mold whose piece you pick, filled in, and changes it where it is, round the same part ([Editing a part](#editing-a-part)) |
 
 ![A two-part mold for an RC steering arm, opened: the cone keys, the sprue and the runner in the bottom half, the pour cup, vent and screw counterbores in the top](images/omimold-landscape.png)
 
@@ -33,7 +34,7 @@ commands it may use (sketches, extrudes, revolves, cones, spheres, boolean combi
 scales of bodies, finger joints, components, the design's parameters and print faces, and the
 model's meshes, faces and point tests it reads); it asks for no file or network access. OmiMold's
 plugin id is `omimold`, so its commands are `omimold.mold`, `omimold.mold-box`,
-`omimold.ring-mold` and `omimold.mold-check`.
+`omimold.ring-mold`, `omimold.mold-check` and `omimold.edit`.
 
 **Updates.** SolidCraft looks for newer versions itself, at each start and once a day, among the
 releases of [omigamedev/omimold](https://github.com/omigamedev/omimold). A newer one shows
@@ -273,6 +274,34 @@ where it is (a point on it and its box), its value against the limit, and its fi
 SolidCraft's own **Inspect > Draft Analysis** colours the same undercuts on the part: the reply
 gives the pull and the angle to set it to (a check only reads the design, so it cannot turn the
 analysis on itself).
+
+## Editing a part
+
+Every mold, mold box and ring mold keeps the inputs it was made with in the design, the part,
+master, tire or rim it was picked round among them. **Edit part** (`omimold.edit`, under **Mold**)
+asks you to pick one of its pieces (a body or a face), and opens the form that made it, filled in:
+change any input and **Apply**, and the mold changes where it is. The check makes nothing, so it
+has nothing to edit: run it again.
+
+- **Round the same part.** The form opens without the part picked (SolidCraft checks a pick
+  against the design as it is now): leave it empty and the mold is made round the part it was
+  made round, under whatever name you have given it since; pick another to mold it instead. A mold
+  never changes the part itself: each piece is cut by a copy of it, so an edit changes only the
+  pieces.
+- **In place.** A piece whose steps stay of the same kinds keeps its component, its sketches and
+  its features, which take the new inputs (a thicker wall, a wider clearance, another material's
+  shrinkage), so features you added to it afterwards keep what they refer to. A piece that now
+  takes other steps (other keys, a sprue from the top) keeps its component and is built again in
+  it. A piece the inputs no longer make (a split half joined again) goes with its component, and
+  one they add is made. The reply says `"edited": "in place"` or `"rebuilt"`; `failing` lists any
+  later feature of yours that no longer computes.
+- **Your names stay.** Names follow the new inputs, except names you gave.
+- **Scripts** edit a mold by running its command with `op`, the record's key that the Edit form
+  fills in, and only the inputs that change: `omimold.mold {"op": "1", "wall": 8}`. The rest come
+  from the record. An input the mold as made would not read is refused, with the field to give with
+  it.
+- The records live in the design: they are there after it is saved and opened again, they follow
+  **Undo**, and a design opened without OmiMold keeps them as they are.
 
 ## Source
 

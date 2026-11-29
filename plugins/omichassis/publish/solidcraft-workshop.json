@@ -10,7 +10,7 @@
   "description": "Rod ends and links, arms on pins or bearings, knuckles for OmiWheels' hubs, shocks with printed springs, steering through a servo saver, and grid beams, pins and brackets, all joined.",
   "category": "generators",
   "tags": ["rc", "rc-cars", "suspension", "steering", "shock-absorbers", "ackermann", "3d-printing", "support-free", "chassis", "building-blocks"],
-  "permissions": ["commands:body", "commands:browser", "commands:component", "commands:document", "commands:joint", "commands:occurrence", "commands:parameters", "commands:plugin", "commands:solid", "commands:timeline"],
+  "permissions": ["commands:body", "commands:browser", "commands:component", "commands:document", "commands:joint", "commands:model", "commands:occurrence", "commands:parameters", "commands:plugin", "commands:sketch", "commands:solid", "commands:storage", "commands:timeline"],
   "files": [
     { "asset": "omichassis-0.51.0.zip", "role": "package" },
     { "path": "images/omichassis-landscape.png", "role": "image" },

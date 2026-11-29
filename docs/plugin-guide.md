@@ -232,11 +232,19 @@ What a run must do for its parts to edit well, all of which `Run` does already:
   component; `run.again_by`'s one-call copy names the placement it copies, which an edit does not
   follow yet, so an entry that uses it (OmiWheels' track) is left out of the editable ones.
 - Leave out an entry whose run is near its 256 host calls: an edit takes more than a run, about
-  ten calls of its own and four for each sketch it changes in place, where a run takes one.
+  ten calls of its own, two for each joint (deleted and made again), and two or three for each
+  sketch it changes in place, where a run takes one; a sketch or feature the new inputs leave as
+  it was, but for its name, takes none. Test an edit of the largest inputs, one size changed at a
+  time, against the fake (OmiChassis' steering: 140 to 200 calls).
 - Name everything from the inputs (`Run` adds the suffix): names follow the inputs on an edit,
   except names the user gave.
 - Give points and axes in the design's coordinates through `run.world` and `run.axis`: an edit
-  puts a part back at its component's origin while such features change.
+  puts a part back at its component's origin while such features change (picks by points,
+  patterns, revolves, coils and primitives: SolidCraft 0.51.2 reads them in the design's
+  coordinates in a placed component too).
+- Make the joints with `Run`'s calls: an edit deletes them, makes them again, and turns each as far
+  as it was; of a closed loop (a steering's), it turns the first the record turned, and the rest
+  of the loop follows it.
 - Read the design only with the commands an edit's plan may ask (`omicore::edit`'s `READS`:
   `parameters.list`, `plugin.preview`, `inspect.*`, `model.*`, `body.print_faces`…): the plan
   asks the design itself, so it refuses what the run will.
@@ -245,7 +253,9 @@ What a run must do for its parts to edit well, all of which `Run` does already:
   against the geometry as it is now, which the run changed), and the edit keeps the recorded ones.
 - An entry that changes bodies it did not make (cuts the user's body into pieces, renames or hides
   it) is remade on an edit: what it made goes, the bodies are put back, and it runs again. One
-  that only adds features to a user's body (holes) is changed in place like a part.
+  that only adds features to a user's body (holes) is changed in place like a part, and so is one
+  that works with a copy of it and leaves the body alone (OmiMold cuts each piece's cavity with a
+  copy of the part, `solid.move` with `copy`).
 
 A script edits a part by running its entry with `op`, the record's key, and the inputs it changes:
 they are laid over the recorded ones.

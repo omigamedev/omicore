@@ -157,4 +157,45 @@ cases = [
     ("bracket-channel-narrow-refused", "bracket", "A U channel 3 mm inside is refused: its walls would stand over its base's 5 mm holes", {"kind": "channel", "inside": 3}, None, None, "invalid_input"),
 ]
 
+# Edit part. The designs edits start from, saved after a run: an arm swung 12 degrees on its pin, a
+# shock pushed 10 mm in (its coils follow the end through their couplings), the bellcrank steering
+# and the rack steering with their servo savers turned 10 degrees (the loop and the rack follow), a
+# beam the user turned a quarter and lifted 100 mm, a link, a knuckle steered 15 degrees and a
+# bracket. Each edit gives `op`, the record's key, and the inputs it changes; the joints it makes
+# again are named as a new run of its inputs names them.
+T = [0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 100]  # a quarter turn about Z, then 100 up
+EDITS = {
+    # case: (entry, the run recorded, the edit's inputs, what is moved or driven before it is saved)
+    "arm-edit-swung": ("arm", {}, {"length": 80}, cmd("joint.drive", joint="Lower arm 70 axis", value=12)),
+    "shock-edit-pushed": ("shock", {}, {"stroke": 25}, cmd("joint.drive", joint="Shock end 95 slide", value=10)),
+    "steering-edit-turned": ("steering", {}, {"ackermann": 80}, cmd("joint.drive", joint="Servo saver 25T axis", value=10)),
+    "steering-rack-edit-turned": ("steering", {"mechanism": "rack"}, {"kingpins": 220}, cmd("joint.drive", joint="Servo saver pinion 25T axis", value=10)),
+    "block-edit-moved": ("block", {}, {"holes": 11}, cmd("occurrence.move", occurrence=2, to_matrix=T)),
+    "balljoint-edit-link": ("balljoint", {"kind": "link"}, {"length": 60}, None),
+    "knuckle-edit-steered": ("knuckle", {}, {"caster": 6}, cmd("joint.drive", joint="Knuckle left axis", value=15)),
+    "bracket-edit": ("bracket", {}, {"holes": 4}, None),
+}
+WHAT = {
+    "arm-edit-swung": "The recorded A-arm, swung 12 degrees on its pin, made 80 mm long: changed in place, joined again, swung as far",
+    "shock-edit-pushed": "The recorded shock, its end pushed 10 mm in, given a 25 mm stroke: changed in place, its end on its slider and the coils linked to it again, pushed in as far",
+    "steering-edit-turned": "The recorded bellcrank steering, its servo saver turned 10 degrees, solved for 80 % Ackermann: changed in place, the loop from the saver to the knuckles joined again and turned as far",
+    "steering-rack-edit-turned": "The recorded rack steering, its pinion turned 10 degrees, its kingpins 220 mm apart: changed in place, the rack coupled to the pinion again and turned as far",
+    "block-edit-moved": "The recorded beam, which the user turned a quarter and lifted 100 mm, made 11 holes long: changed in place where the user put it",
+    "balljoint-edit-link": "The recorded printed link made 60 mm ball to ball: its studs joined in its cups again",
+    "knuckle-edit-steered": "The recorded knuckle, steered 15 degrees, given 6 degrees of caster: changed, joined on its leaning axis again, steered as far",
+    "bracket-edit": "The recorded angle bracket given legs of 4 holes",
+}
+for name, (entry, made, change, after) in EDITS.items():
+    designs[f"recorded-{name}.sc"] = [chassis.entry(entry, made)] + ([after] if after else [])
+wanted = [n for n in EDITS if not sys.argv[1:] or n in sys.argv[1:]]
+# The joints an edit makes again: as a new run of the edited inputs makes them.
+JOINTS = {n: chassis.measure(EDITS[n][0], {**EDITS[n][1], **EDITS[n][2]})["reply"].get("joints") for n in wanted}
+for name, (entry, made, change, after) in EDITS.items():
+    expect = {"edited": "in place", "record": "1"}
+    if JOINTS.get(name):
+        expect["joints"] = JOINTS[name]
+    cases.append((name, entry, WHAT[name], {**change, "op": "1"}, f"recorded-{name}.sc", expect, None, True))
+cases.append(("edit-part", "edit", "Edit part finds the record of the knuckle the steering made and asks for the steering's form; outside the app SolidCraft answers that the form needs it",
+              {"part": [{"type": "body", "name": "Knuckle right"}]}, "recorded-steering-edit-turned.sc", None, "interactive_required"))
+
 chassis.write(designs, cases, only=sys.argv[1:], faces=printed)

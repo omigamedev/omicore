@@ -54,7 +54,8 @@ pub fn entry() -> Entry {
     let mut fields = vec![
         choice("source", "Tire", "body", &SOURCES).help("The tire to cast: one you pick in the design, or one drawn from its sizes").section("Tire").link(readme::RING),
         pick("part", "Tire to cast", &["body", "face"])
-            .help("Click the tire: a round body whose axis lies along X, Y or Z, such as OmiWheels' tire. The mold is built round it where it is")
+            .optional()
+            .help("Click the tire: a round body whose axis lies along X, Y or Z, such as OmiWheels' tire. The mold is built round it where it is. Editing a ring mold, leave it empty to keep the same tire")
             .when(When::NoneOf("source", &["numbers"])),
         num("diameter", "Outside Ø (mm)", 85.0, 20.0, 300.0).help("The tire's diameter over its tread, in mm: 85 for a 1/10 buggy").when(numbers()),
         num("width", "Width (mm)", 35.0, 5.0, 150.0).help("The tire's width, in mm").when(numbers()),
@@ -65,7 +66,7 @@ pub fn entry() -> Entry {
         num("wall", "Wall round the tire (mm)", 6.0, 3.0, 20.0).help("The least mold round the tire, in mm; the keys sit in a band outside it"),
         choice("core", "Core", "seat", &CORES).help("What forms the tire's inside: a printed core, or your rim, cast onto"),
         num("core_d", "Core Ø (mm)", 50.0, 6.0, 280.0).help("The printed core's diameter, in mm: the cast tire's inside").when(When::Is("core", "diameter")),
-        pick("rim", "Rim", &["body", "face"]).help("Click the printed rim the tire is cast onto, standing where it fits the tire").when(When::Is("core", "rim")),
+        pick("rim", "Rim", &["body", "face"]).optional().help("Click the printed rim the tire is cast onto, standing where it fits the tire. Editing a ring mold, leave it empty to keep the same rim").when(When::Is("core", "rim")),
         int("keys", "Keys", 4, 3, 8).help("How many cone keys line up the base and the lid, or each sector with them (two a sector at least)").link(readme::KEYS),
         num("key_size", "Key size (mm)", 5.0, 3.0, 10.0).help("The keys' diameter at their base, in mm"),
         num("key_clearance", "Key clearance (mm, 0 = the printer's snug fit)", 0.0, 0.0, 0.5)
@@ -628,13 +629,13 @@ fn build_piece(run: &mut Run, plan: &Plan, piece: &RPiece, place: &Place, tire: 
         extrude(run, "top pin hole", s, Some(depth), true, "cut", target, None)?;
     } else {
         // The cavity: a copy of the tire moved where the piece is built and grown by the
-        // shrinkage, the fill inside it, and the rim when it is the core.
-        let copy = format!("{name} cast shape");
-        let mut moved = json!({"bodies": [tire], "copy": true, "name": format!("{name} cast shape copy"), "body_name": copy});
+        // shrinkage, the fill inside it, and the rim when it is the core. Each copy is named as
+        // SolidCraft named it: an edit keeps the name the copy had.
+        let mut moved = json!({"bodies": [tire], "copy": true, "name": format!("{name} cast shape copy"), "body_name": format!("{name} cast shape")});
         if !place.is_home() {
             moved["matrix"] = json!(place.matrix());
         }
-        run.beside("solid.move", moved)?;
+        let copy = run.beside("solid.move", moved)?;
         if scale_by > 1.0 + 1e-9 {
             run.beside("solid.scale", json!({"bodies": [copy], "factor": scale_by, "origin": super::v3(place.point(centre)), "name": format!("{name} shrinkage")}))?;
         }
@@ -647,12 +648,11 @@ fn build_piece(run: &mut Run, plan: &Plan, piece: &RPiece, place: &Place, tire: 
             run.feature("solid.revolve", json!({"sketch": s, "axis": "y", "operation": "cut", "targets": [body], "name": format!("{name} fill")}))?;
         }
         if let Some(rim) = rim {
-            let copy = format!("{name} rim shape");
-            let mut moved = json!({"bodies": [rim], "copy": true, "name": format!("{name} rim shape copy"), "body_name": copy});
+            let mut moved = json!({"bodies": [rim], "copy": true, "name": format!("{name} rim shape copy"), "body_name": format!("{name} rim shape")});
             if !place.is_home() {
                 moved["matrix"] = json!(place.matrix());
             }
-            run.beside("solid.move", moved)?;
+            let copy = run.beside("solid.move", moved)?;
             run.feature("solid.combine", json!({"target": body, "tools": [copy], "keep_tools": false, "operation": "cut", "name": format!("{name} rim")}))?;
         }
     }

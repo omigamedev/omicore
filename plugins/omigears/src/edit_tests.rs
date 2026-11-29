@@ -45,8 +45,13 @@ fn a_gear_is_recorded_and_edit_gear_reopens_its_form() {
     let record = &h.storage["records"]["1"];
     assert_eq!((record["entry"].clone(), record["v"].clone()), (json!("spur"), json!(3)));
     assert_eq!(record["params"], json!({"teeth": 24, "bore": 5}));
+    // Each step as the plugin made it, the sketch and the extrude with their fingerprints.
+    let mut steps = record["steps"].clone();
+    for step in steps.as_array_mut().unwrap().iter_mut().skip(1) {
+        assert!(step.as_object_mut().unwrap().remove("sum").is_some_and(|s| s.is_string()), "{step}");
+    }
     assert_eq!(
-        record["steps"],
+        steps,
         json!([
             {"part": 1, "occurrence": 2, "name": "Spur gear z24 m2"},
             {"sketch": 3, "name": "Spur gear z24 m2 profile"},
@@ -86,29 +91,35 @@ fn an_edit_changes_the_gear_in_place() {
     assert_eq!(h.timeline.iter().map(|f| f.id).collect::<Vec<_>>(), [3, 4, later]);
     assert_eq!(h.comps[0].name, "Spur gear z24 m2");
     assert_eq!(h.bodies()[0], ("Spur gear z24 m2".to_string(), 4));
-    // The sketch took a fresh one's contents, and the extrude its new inputs under the old name.
+    // The sketch took a fresh one's contents, which then went, and stays on its plane. The
+    // extrude, asked for as before but for its name, is left as it is and renamed.
     let replace = h.args("sketch.replace")[0];
     assert_eq!((replace["sketch"].clone(), replace["keep_ids"].clone()), (json!(3), json!(true)));
-    assert_eq!(h.args("timeline.delete")[0], &json!({"feature": replace["from"]}));
-    assert_eq!(h.args("sketch.redefine")[0], &json!({"sketch": 3, "flip": false, "author_path": [2], "plane": "XY", "offset": 0.0}));
+    assert_eq!(h.args("timeline.delete")[0], &json!({"features": [replace["from"]]}));
+    assert!(h.args("sketch.redefine").is_empty() && h.args("timeline.redefine").is_empty());
     let splines = h.timeline[0].args["sketch"]["curves"].as_array().unwrap().iter().filter(|c| c["type"] == json!("spline")).count();
     assert_eq!(splines, 48, "two flanks for each of 24 teeth");
-    let redefine = h.args("timeline.redefine")[0];
-    assert_eq!((redefine["feature"].clone(), redefine["command"].clone(), redefine["params"]["body_name"].clone()), (json!(4), json!("solid.extrude"), json!("Spur gear z20 m2")));
-    assert_eq!(redefine["params"]["sketch"], json!(3));
     // All of it with the history rolled back to before the gear, and forward again once; names
     // change when every body is back.
     let names = h.names();
     let at = |c: &str| names.iter().position(|n| *n == c).unwrap_or_else(|| panic!("no {c}"));
     assert_eq!(h.args("timeline.roll_to"), [&json!({"position": 0})]);
-    assert!(at("timeline.roll_to") < at("timeline.add") && at("timeline.redefine") < at("timeline.roll_to_end") && at("timeline.roll_to_end") < at("body.rename"));
+    assert!(at("timeline.roll_to") < at("timeline.add") && at("sketch.replace") < at("timeline.roll_to_end") && at("timeline.roll_to_end") < at("body.rename"));
     assert_eq!(h.marker, None);
     // The record has the new inputs laid over the old ones, and the same steps under their new
     // names: one write.
     let record = &h.storage["records"]["1"];
     assert_eq!(record["params"], json!({"teeth": 24, "bore": 5, "fit": "exact"}));
-    assert_eq!(record["steps"][2], json!({"feature": 4, "command": "solid.extrude", "body": "Spur gear z24 m2", "name": "Spur gear z24 m2"}));
+    let step = &record["steps"][2];
+    assert_eq!((step["feature"].clone(), step["body"].clone(), step["name"].clone()), (json!(4), json!("Spur gear z24 m2"), json!("Spur gear z24 m2")));
     assert_eq!(h.args("storage.patch").len(), 1);
+    // Thicker: the extrude takes its new inputs under the old name, and keeps its sketch.
+    h.forget_calls();
+    run(&mut h, "spur", json!({"thickness": 12, "op": "1"}));
+    let redefine = h.args("timeline.redefine")[0];
+    assert_eq!((redefine["feature"].clone(), redefine["command"].clone(), redefine["params"]["body_name"].clone()), (json!(4), json!("solid.extrude"), json!("Spur gear z24 m2")));
+    assert_eq!(redefine["params"]["sketch"], json!(3));
+    assert!(h.args("sketch.replace").is_empty());
 }
 
 #[test]

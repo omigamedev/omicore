@@ -138,4 +138,26 @@ cases = [
     ("mold-check-refused", "mold-check", "No part picked is refused", {}, None, None, "invalid_input"),
 ]
 
+# Edit part. The designs edits start from, saved after a run: a mold round the steering arm, a mold
+# box round the driver and a ring mold drawn from its sizes. Each edit gives `op`, the record's key,
+# and the inputs it changes; the part a mold was made round is kept from the record. The part itself
+# is measured with the pieces: a mold cuts a copy of it and never changes it.
+designs.update({
+    "recorded-mold.sc": steering_arm() + [mold.entry("mold", {"part": pick(ARM)})],
+    "recorded-mold-box.sc": driver() + [mold.entry("mold-box", {"part": pick("Driver")})],
+    "recorded-ring-mold.sc": [mold.entry("ring-mold", {"source": "numbers"})],
+})
+cases += [
+    ("mold-edit-wall", "mold", "The recorded mold round the steering arm given an 8 mm wall: its pieces changed in place round the same arm, which stays as it was", {"wall": 8, "op": "1"}, "recorded-mold.sc",
+     {"edited": "in place", "record": "1", **faces(TOP, BOTTOM)}, None, True),
+    ("mold-edit-keys", "mold", "The recorded mold given hemisphere keys: other steps, its pieces built again in their components", {"key": "hemisphere", "op": "1"}, "recorded-mold.sc",
+     {"edited": "rebuilt", "record": "1", **faces(TOP, BOTTOM)}, None, True),
+    ("mold-box-edit", "mold-box", "The recorded mold box round the driver given 15 mm of silicone over its top: changed round the same master", {"top": 15, "op": "1"}, "recorded-mold-box.sc",
+     {"record": "1", **faces("Driver mold box floor", "Driver mold box walls")}, None, True),
+    ("ring-mold-edit", "ring-mold", "The recorded ring mold made for a tire 30 wide: its core, base and lid changed", {"width": 30, "op": "1"}, "recorded-ring-mold.sc",
+     {"record": "1", **faces("Cast tire 85 x 30 ring mold core", "Cast tire 85 x 30 ring mold base", "Cast tire 85 x 30 ring mold lid")}, None, True),
+    ("edit-part", "edit", "Edit part finds the record of the picked mold piece and asks for the mold's form; outside the app SolidCraft answers that the form needs it", {"part": pick(TOP)}, "recorded-mold.sc",
+     None, "interactive_required"),
+]
+
 mold.write(designs, cases, only=sys.argv[1:])

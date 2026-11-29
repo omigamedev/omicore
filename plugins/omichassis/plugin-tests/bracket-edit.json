@@ -1,0 +1,45 @@
+{
+  "entry": "bracket",
+  "description": "The recorded angle bracket given legs of 4 holes",
+  "params": {
+    "holes": 4,
+    "op": "1"
+  },
+  "design": "recorded-bracket-edit.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "in place",
+        "record": "1",
+        "print_faces": [
+          "Angle bracket 4-3 x 10"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 4802.59
+      },
+      "bodies": [
+        {
+          "name": "Angle bracket 4-3 x 10",
+          "volume_mm3": 4802.59,
+          "bbox": {
+            "min": [
+              -8.0,
+              -40.0,
+              0.0
+            ],
+            "max": [
+              8.0,
+              3.0,
+              33.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

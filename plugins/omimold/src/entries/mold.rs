@@ -64,8 +64,10 @@ const LAYOUTS: [Opt; 3] = [
 
 pub fn entry() -> Entry {
     let not = |field: &'static str, values: &'static [&'static str]| When::NoneOf(field, values);
-    let mut fields = vec![part_field("Part to cast", "Click the body to cast: an Omi part, a tire, or any solid. The mold is built round it where it is; the body itself does not change").link(readme::MOLD)];
-    fields.extend(pull_fields());
+    let mut fields = vec![part_field("Part to cast", "Click the body to cast: an Omi part, a tire, or any solid. The mold is built round it where it is; the body itself does not change. Editing a mold, leave it empty to mold the same part again")
+        .optional()
+        .link(readme::MOLD)];
+    fields.extend(pull_fields(true));
     fields.push(choice("pieces", "Pieces", "2", &PIECES).help("How many pieces the mold comes apart into: two halves, or a half split again across the part for a casting that would catch").link(readme::MOLD));
     fields.extend([
         num("wall", "Wall round the cavity (mm)", 6.0, 3.0, 20.0)
@@ -805,13 +807,13 @@ fn build_piece(run: &mut Run, plan: &Plan, piece: &Block, place: &Place, part: &
     let body = run.feature("solid.extrude", json!({"sketch": s, "distance": round(piece.w.1 - piece.w.0), "operation": "new", "name": name, "body_name": name}))?;
     let mut b = Builder { run, frame: f, preview: ctx.preview, body: body.clone(), name: name.clone() };
     // The cavity: a copy of the part moved where the piece is built, grown by the shrinkage when
-    // there is any, cut with the clearance and used up.
-    let copy = format!("{name} cast shape");
-    let mut moved = json!({"bodies": [part], "copy": true, "name": format!("{name} cast shape copy"), "body_name": copy});
+    // there is any, cut with the clearance and used up. The copy is named as SolidCraft named it:
+    // an edit keeps the name the copy had.
+    let mut moved = json!({"bodies": [part], "copy": true, "name": format!("{name} cast shape copy"), "body_name": format!("{name} cast shape")});
     if !place.is_home() {
         moved["matrix"] = json!(place.matrix());
     }
-    b.run.beside("solid.move", moved)?;
+    let copy = b.run.beside("solid.move", moved)?;
     if plan.scale > 1.0 + 1e-9 {
         b.run.beside("solid.scale", json!({"bodies": [copy], "factor": plan.scale, "origin": super::v3(place.point(plan.centre)), "name": format!("{name} shrinkage")}))?;
     }

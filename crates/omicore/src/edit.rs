@@ -21,10 +21,12 @@
 //!
 //! - A part whose sketches and features are all still there, and are the same kinds in the same
 //!   order as the new inputs make, changes in place. A sketch takes the contents of one drawn
-//!   afresh (`sketch.replace`, keeping curve ids, so a sweep still finds its path) and moves to
-//!   that one's plane (`sketch.redefine`); a feature is rebuilt with its new inputs
-//!   (`timeline.redefine`). The timeline keeps its order, and later features keep what they refer
-//!   to.
+//!   afresh (`sketch.replace`, keeping curve ids, so a sweep still finds its path; the fresh ones
+//!   go together at the end) and moves to that one's plane when it changed (`sketch.redefine`); a
+//!   feature is rebuilt with its new inputs (`timeline.redefine`). A sketch or feature the run asks
+//!   for as it did before, but for its name, is left as it is: the record keeps a fingerprint of
+//!   each, so that an edit of a part of many sketches stays within a run's 256 host calls. The
+//!   timeline keeps its order, and later features keep what they refer to.
 //! - A part that now takes other steps (a hole of another kind, a hub added) keeps its component,
 //!   and its old steps are deleted and the new ones built. A later feature that referred to the old
 //!   ones may need its references picked again: the reply lists those that fail (`failing`).
@@ -38,11 +40,13 @@
 //! ones' place; it returns once, after the last change. The parts stay where the user put them:
 //! the placement the first part has now, against the one the run gave it, is applied to every part
 //! the edit places. Joints hold their parts still, so they are deleted before the edit and made
-//! again by it, turned as far as they were. A part whose features are given points or axes in the
-//! design's coordinates (chamfers and holes picked by points, patterns' axes) is put back at its
-//! component's origin while they change, where the run gives them and SolidCraft 0.51.2 takes
-//! them as it takes a new run's. Names follow the new inputs, except those the user gave, and each
-//! part's print face is marked again once it is where it ends.
+//! again by it, turned as far as they were: of a closed loop, the first joint the record turned,
+//! which the rest of the loop follows. A part whose features are given points or axes in the
+//! design's coordinates (chamfers and holes picked by points, patterns', revolves' and coils'
+//! axes, primitives' bases) is put back at its component's origin while they change, where the
+//! run gives them and SolidCraft 0.51.2 takes them as it takes a new run's. Names follow the new
+//! inputs, except those the user gave, and each part's print face is marked again once it is
+//! where it ends.
 //!
 //! The data is read in pieces of 1 MiB (`storage.get-document`, [`Host::read_data`]): SolidCraft
 //! fails a run whose command result is larger, which `storage.get` of a big design's records would
@@ -123,6 +127,19 @@ pub const READS: [&str; 12] = [
 /// directions. A run gives them where its part is built, at its component's origin, and
 /// SolidCraft 0.51.2 misplaces such picks in a component placed away from the origin.
 const BY_POINTS: [&str; 5] = ["solid.chamfer", "solid.fillet", "solid.hole", "solid.pattern.circular", "solid.pattern.rectangular"];
+
+/// The features that stand at a point or turn about an axis given in the design's coordinates, as
+/// [`BY_POINTS`]' do but with no pick: a revolve's and a coil's axis, a primitive's base or centre.
+/// SolidCraft 0.51.2 takes them in the design's coordinates in a component placed away from the
+/// origin too (a revolve's axis then misses its sketch's plane), so their part is put back at its
+/// origin while they change, as for [`BY_POINTS`].
+const AT_POINTS: [&str; 6] = ["solid.box", "solid.coil", "solid.cone", "solid.cylinder", "solid.revolve", "solid.sphere"];
+
+/// Whether a part with a feature made by `command` goes back to its component's origin while it
+/// changes.
+fn parks(command: &str) -> bool {
+    BY_POINTS.contains(&command) || AT_POINTS.contains(&command)
+}
 
 /// What a record of an older format ([`FORMAT`]) meant, spelled out in this version's inputs:
 /// given the entry, the record's format, its inputs and the entry's form, it changes the inputs,
@@ -531,12 +548,12 @@ impl Edit {
                 turned.push(joint.and_then(|j| j.pointer("/values/0/value")).and_then(Value::as_f64).filter(|v| v.abs() > 1e-9 && found.is_some_and(|f| !followers.contains(&f))));
                 doomed.extend(found);
             }
-            // The parts are read where they rest: a turned joint goes back to zero first.
+            // The parts are read where they rest: a turned joint goes back to zero first, and the
+            // joints in a closed loop with it go back with it.
             if turned.iter().any(Option::is_some) {
-                for ((id, name), value) in joints.iter().zip(&turned) {
-                    let Some(found) = value.and(listed_joint(&listed, *id, name.as_deref())).and_then(|j| j.get("id")).and_then(Value::as_u64) else { continue };
-                    host.run("joint.drive", json!({"joint": found, "value": 0}))?;
-                }
+                let pending: Vec<(u64, Value)> =
+                    joints.iter().zip(&turned).filter_map(|((id, name), value)| value.and(listed_joint(&listed, *id, name.as_deref())).and_then(|j| j.get("id")).and_then(Value::as_u64)).map(|found| (found, json!(0))).collect();
+                drive_one_by_one(host, pending, |v| v.abs() > 1e-9)?;
                 components = host.run("component.list", json!({"compact": true}))?;
             }
             // Joints hold their parts still: they go, and the run makes them again.
@@ -611,8 +628,7 @@ impl Edit {
         let mut parked: Vec<(u64, Vec<f64>)> = Vec::new();
         for (i, mode) in modes.iter().enumerate() {
             let Some(part) = matched[i].map(|j| &old[j]).filter(|_| matches!(mode, Mode::InPlace | Mode::Rebuild)) else { continue };
-            let by_points = part.steps.iter().any(|s| matches!(s, Step::Feature { command, .. } if BY_POINTS.contains(&command.as_str())))
-                || plan.parts[i].kinds.iter().any(|k| BY_POINTS.contains(&k.as_str()));
+            let by_points = part.steps.iter().any(|s| matches!(s, Step::Feature { command, .. } if parks(command))) || plan.parts[i].kinds.iter().any(|k| parks(k));
             if !by_points {
                 continue;
             }
@@ -659,23 +675,28 @@ impl Edit {
             taken_components: lower(components_in(&components)),
             aliases: Vec::new(),
             temporaries: 0,
+            drawn: Vec::new(),
             parked,
             settled: false,
         };
         let mut out = (self.run)(&mut editor, &record.entry, &inputs)?;
         editor.place_the_rest()?;
+        // The sketches the record's took their contents from go, all in one call.
+        if !editor.drawn.is_empty() {
+            let drawn = std::mem::take(&mut editor.drawn);
+            editor.host.run("timeline.delete", json!({"features": drawn}))?;
+        }
         if editor.real != active {
             editor.host.run("component.activate", json!({"component": component_arg(active)}))?;
         }
         let Editor { wanted_names, later, mut steps, added, marks, .. } = editor;
 
-        // The new joints turn as far as the old ones were.
+        // The new joints turn as far as the old ones were. A joint in a closed loop with one driven
+        // before it has moved with that one, and stays where the loop put it: on the new parts its
+        // old value would close the loop otherwise (a steering's knuckles after its servo saver).
         let new_joints: Vec<u64> = steps.iter().filter_map(|s| if let Step::Joint { id, .. } = s { Some(*id) } else { None }).collect();
-        for (id, value) in new_joints.iter().zip(&turned) {
-            if let Some(value) = value {
-                host.run("joint.drive", json!({"joint": id, "value": value}))?;
-            }
-        }
+        let pending: Vec<(u64, Value)> = new_joints.iter().zip(&turned).filter_map(|(id, value)| value.map(|v| (*id, json!(v)))).collect();
+        drive_one_by_one(host, pending, |v| v.abs() <= 1e-9)?;
 
         // The marker goes back where it was, among the features there are now.
         if marker >= order.len() {
@@ -734,7 +755,7 @@ impl Edit {
                     }
                     renamed.settle_name(*id, name);
                 }
-                Step::Sketch { id, name } => renamed.settle_name(*id, name),
+                Step::Sketch { id, name, .. } => renamed.settle_name(*id, name),
                 Step::Part { component, name, .. } => renamed.settle_name(*component, name),
                 _ => {}
             }
@@ -871,6 +892,23 @@ fn failing(after: &Value, mine: &[u64], out: &mut Value) -> Result<(), Failure> 
     Ok(())
 }
 
+/// Drives each of `joints` (its id and the value it goes to) in turn. SolidCraft moves the other
+/// joints of a closed loop with the one driven, so after each drive the joints still to drive are
+/// read again, and only those whose first value `still` holds for are driven: the others moved
+/// with it. One read a joint driven, none when one joint is.
+fn drive_one_by_one(host: &mut dyn Host, mut joints: Vec<(u64, Value)>, still: impl Fn(f64) -> bool) -> Result<(), Failure> {
+    while !joints.is_empty() {
+        let (id, value) = joints.remove(0);
+        host.run("joint.drive", json!({"joint": id, "value": value}))?;
+        if joints.is_empty() {
+            break;
+        }
+        let listed = host.run("joint.list", json!({"quiet": true}))?;
+        joints.retain(|(id, _)| listed_joint(&listed, *id, None).and_then(|j| j.pointer("/values/0/value")).and_then(Value::as_f64).is_none_or(&still));
+    }
+    Ok(())
+}
+
 /// The joint of `joint.list`'s reply that a recorded one is: by its id, else by the name SolidCraft
 /// gave it.
 fn listed_joint<'a>(listed: &'a Value, id: u64, name: Option<&str>) -> Option<&'a Value> {
@@ -946,9 +984,12 @@ enum Step {
     Part { component: u64, occurrence: u64, at: Option<Vec<f64>>, name: Option<String> },
     /// Another placement of the part with component `of`.
     Copy { of: u64, occurrence: u64, at: Option<Vec<f64>> },
-    Sketch { id: u64, name: Option<String> },
-    /// A feature, the body it made, and its name, as the plugin gave them.
-    Feature { id: u64, command: String, body: Option<String>, name: Option<String> },
+    /// A sketch, its name as the plugin gave it, and the fingerprint of what the run drew
+    /// ([`sketch_sum`]; none in a record from before fingerprints).
+    Sketch { id: u64, name: Option<String>, sum: Option<String> },
+    /// A feature, the body it made, and its name, as the plugin gave them, and the fingerprint of
+    /// its inputs as the run gave them ([`fingerprint`]).
+    Feature { id: u64, command: String, body: Option<String>, name: Option<String>, sum: Option<String> },
     /// A joint, by the id and the name SolidCraft gave it.
     Joint { id: u64, name: Option<String> },
 }
@@ -978,8 +1019,8 @@ impl Step {
         match self {
             Step::Part { component, occurrence, at, name } => with(placed(json!({"part": component, "occurrence": occurrence}), at), "name", name),
             Step::Copy { of, occurrence, at } => placed(json!({"copy": occurrence, "of": of}), at),
-            Step::Sketch { id, name } => with(json!({"sketch": id}), "name", name),
-            Step::Feature { id, command, body, name } => with(with(json!({"feature": id, "command": command}), "body", body), "name", name),
+            Step::Sketch { id, name, sum } => with(with(json!({"sketch": id}), "name", name), "sum", sum),
+            Step::Feature { id, command, body, name, sum } => with(with(with(json!({"feature": id, "command": command}), "body", body), "name", name), "sum", sum),
             Step::Joint { id, name } => with(json!({"joint": id}), "name", name),
         }
     }
@@ -994,12 +1035,12 @@ impl Step {
             return Some(Step::Copy { of: v.get("of")?.as_u64()?, occurrence, at: at() });
         }
         if let Some(id) = v.get("sketch").and_then(Value::as_u64) {
-            return Some(Step::Sketch { id, name: text("name") });
+            return Some(Step::Sketch { id, name: text("name"), sum: text("sum") });
         }
         if let Some(id) = v.get("joint").and_then(Value::as_u64) {
             return Some(Step::Joint { id, name: text("name") });
         }
-        Some(Step::Feature { id: v.get("feature")?.as_u64()?, command: v.get("command")?.as_str()?.to_owned(), body: text("body"), name: text("name") })
+        Some(Step::Feature { id: v.get("feature")?.as_u64()?, command: v.get("command")?.as_str()?.to_owned(), body: text("body"), name: text("name"), sum: text("sum") })
     }
 
     /// "sketch", or a feature's command: what a plan compares.
@@ -1590,7 +1631,7 @@ fn note(steps: &mut Vec<Step>, command: &str, args: &Value, reply: &Value) {
         }
         "timeline.add" => {
             if let Some(feature) = id("feature") {
-                steps.push(Step::Sketch { id: feature, name: asked_name(command, args) });
+                steps.push(Step::Sketch { id: feature, name: asked_name(command, args), sum: Some(sketch_sum(args)) });
             }
         }
         "joint.as_built" => {
@@ -1602,11 +1643,48 @@ fn note(steps: &mut Vec<Step>, command: &str, args: &Value, reply: &Value) {
         c if c.starts_with("solid.") => {
             if let Some(feature) = id("feature") {
                 let body = reply.get("created_bodies").and_then(Value::as_array).and_then(|b| b.first()).and_then(Value::as_str).map(str::to_owned);
-                steps.push(Step::Feature { id: feature, command: c.to_owned(), body, name: asked_name(command, args) });
+                steps.push(Step::Feature { id: feature, command: c.to_owned(), body, name: asked_name(command, args), sum: Some(fingerprint(args)) });
             }
         }
         _ => {}
     }
+}
+
+/// A fingerprint of a feature's inputs as a run gave them, but for its names, which follow the
+/// inputs at the end of an edit by renaming: FNV-1a over their JSON, whose keys serde_json writes
+/// sorted. An edit leaves a step alone when the run asks for it what it asked before: no call for
+/// a feature, three fewer for a sketch, which keeps an edit of many parts within a run's host
+/// calls.
+fn fingerprint(args: &Value) -> String {
+    let mut args = args.clone();
+    if let Some(map) = args.as_object_mut() {
+        map.remove("name");
+        map.remove("body_name");
+    }
+    format!("{:016x}", fnv(&args))
+}
+
+fn fnv(v: &Value) -> u64 {
+    v.to_string().bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// A sketch's fingerprint: all it draws but its name, then its plane (`<all>/<plane>`). A sketch
+/// drawn anew on the plane it was on keeps its place there (no `sketch.redefine`).
+fn sketch_sum(args: &Value) -> String {
+    let mut drawn = args.clone();
+    if let Some(feature) = drawn.get_mut("feature").and_then(Value::as_object_mut) {
+        feature.remove("name");
+    }
+    format!("{:016x}/{:08x}", fnv(&drawn), fnv(args.pointer("/feature/plane").unwrap_or(&Value::Null)) as u32)
+}
+
+/// What [`sketch_sum`] says of a sketch drawn as `now`, against the recorded `was`: whether
+/// anything changed, and whether its plane did.
+fn sketch_changes(was: Option<&str>, now: &str) -> (bool, bool) {
+    let Some(was) = was else { return (true, true) };
+    let (a, p) = was.split_once('/').unwrap_or((was, ""));
+    let (b, q) = now.split_once('/').unwrap_or((now, ""));
+    (a != b, a != b && (p.is_empty() || p != q))
 }
 
 /// Passes every command on, noting the parts, sketches, features and joints it makes, and what it
@@ -1866,6 +1944,9 @@ struct Editor<'a> {
     /// name it has.
     aliases: Vec<(String, String)>,
     temporaries: usize,
+    /// The sketches drawn afresh for the record's own to take the contents of: deleted together,
+    /// once the run is done.
+    drawn: Vec<u64>,
     /// The parts put back at their origin while their features changed, and where each was.
     parked: Vec<(u64, Vec<f64>)>,
     /// Whether every part has gone to its place.
@@ -1985,18 +2066,37 @@ impl Editor<'_> {
         Ok(())
     }
 
-    /// Redefines the record's sketch `old` with what the run draws now.
-    fn sketch_in_place(&mut self, command: &str, args: Value, old: u64, given: Option<String>) -> Result<Value, Failure> {
+    /// Redefines the record's sketch `old` (recorded with the fingerprint `was`) with what the run
+    /// draws now: left as it is when that is what it drew before, moved to its new plane only when
+    /// that changed.
+    fn sketch_in_place(&mut self, command: &str, args: Value, old: u64, given: Option<String>, was: Option<String>) -> Result<Value, Failure> {
         let name = args.pointer("/feature/name").and_then(Value::as_str).unwrap_or_default().to_owned();
-        if args.pointer("/feature/component").is_none() {
-            self.sync()?;
+        let sum = sketch_sum(&args);
+        let (changed, moved) = sketch_changes(was.as_deref(), &sum);
+        if changed {
+            if args.pointer("/feature/component").is_none() {
+                self.sync()?;
+            }
+            let mut fresh = args.clone();
+            fresh["feature"]["name"] = json!(self.temporary());
+            let reply = self.host.run(command, fresh)?;
+            let temp = reply.get("feature").and_then(Value::as_u64).ok_or_else(|| Failure::Command(command.into(), "its reply has no sketch id".into()))?;
+            self.host.run("sketch.replace", json!({"sketch": old, "from": temp, "keep_ids": true}))?;
+            self.drawn.push(temp);
         }
-        let mut fresh = args.clone();
-        fresh["feature"]["name"] = json!(self.temporary());
-        let reply = self.host.run(command, fresh)?;
-        let temp = reply.get("feature").and_then(Value::as_u64).ok_or_else(|| Failure::Command(command.into(), "its reply has no sketch id".into()))?;
-        self.host.run("sketch.replace", json!({"sketch": old, "from": temp, "keep_ids": true}))?;
-        self.host.run("timeline.delete", json!({"feature": temp}))?;
+        if moved {
+            self.redefine_plane(&args, old)?;
+        }
+        if let Some(now) = self.timeline_names.iter().find(|(i, _)| *i == old).map(|(_, n)| n.clone()) {
+            self.alias(&name, &now);
+        }
+        self.wanted_names.push(Wanted::Timeline { id: old, to: name, given: given.clone() });
+        self.steps.push(Step::Sketch { id: old, name: given, sum: Some(sum) });
+        Ok(json!({"feature": old}))
+    }
+
+    /// Puts the record's sketch `old` on the plane the run draws it on now (`args`).
+    fn redefine_plane(&mut self, args: &Value, old: u64) -> Result<(), Failure> {
         // `sketch.replace` keeps the old sketch's plane. `flip: false` puts it on the plane's own
         // side, as a new sketch is.
         let plane = match &args["feature"]["plane"] {
@@ -2017,21 +2117,19 @@ impl Editor<'_> {
             r.extend(p);
         }
         self.host.run("sketch.redefine", redefine)?;
-        if let Some(now) = self.timeline_names.iter().find(|(i, _)| *i == old).map(|(_, n)| n.clone()) {
-            self.alias(&name, &now);
-        }
-        self.wanted_names.push(Wanted::Timeline { id: old, to: name, given: given.clone() });
-        self.steps.push(Step::Sketch { id: old, name: given });
-        Ok(json!({"feature": old}))
+        Ok(())
     }
 
-    /// Redefines the record's feature `old` with the run's new inputs.
+    /// Redefines the record's feature `old` with the run's new inputs, unless they are the ones it
+    /// was made with.
     fn feature_in_place(&mut self, command: &str, args: Value, old: Step) -> Result<Value, Failure> {
-        let Step::Feature { id: old, command: recorded, body, name: given } = old else { return Err(self.drift(command)) };
+        let Step::Feature { id: old, command: recorded, body, name: given, sum: was } = old else { return Err(self.drift(command)) };
         if recorded != command {
             return Err(self.drift(command));
         }
-        if BY_POINTS.contains(&command) {
+        let sum = fingerprint(&args);
+        let changed = was.as_deref() != Some(sum.as_str());
+        if changed && BY_POINTS.contains(&command) {
             self.sync()?;
         }
         // The body as SolidCraft knows it: listed by the design, or, with the marker before its
@@ -2044,7 +2142,9 @@ impl Editor<'_> {
             params["body_name"] = json!(now);
             self.wanted_names.push(Wanted::Body { feature: old, to: wanted.to_owned(), given: body.clone() });
         }
-        self.host.run("timeline.redefine", json!({"feature": old, "command": command, "params": params}))?;
+        if changed {
+            self.host.run("timeline.redefine", json!({"feature": old, "command": command, "params": params}))?;
+        }
         if let Some(name) = args.get("name").and_then(Value::as_str) {
             if let Some(now) = self.timeline_names.iter().find(|(i, _)| *i == old).map(|(_, n)| n.clone()) {
                 self.alias(name, &now);
@@ -2052,7 +2152,7 @@ impl Editor<'_> {
             self.wanted_names.push(Wanted::Timeline { id: old, to: name.to_owned(), given: given.clone() });
         }
         // The record keeps the body's name as the plugin gave it, to tell the user's from it.
-        self.steps.push(Step::Feature { id: old, command: command.to_owned(), body: body.or_else(|| made.clone()), name: given });
+        self.steps.push(Step::Feature { id: old, command: command.to_owned(), body: body.or_else(|| made.clone()), name: given, sum: Some(sum) });
         Ok(json!({"feature": old, "created_bodies": made.into_iter().collect::<Vec<_>>()}))
     }
 
@@ -2062,6 +2162,9 @@ impl Editor<'_> {
         if made_in_active(command, &args) {
             self.sync()?;
         }
+        // The fingerprint of what the run asked for, before a temporary name or an alias: what the
+        // next edit's run asks for is compared with it.
+        let sum = if command == "timeline.add" { sketch_sum(&args) } else { fingerprint(&args) };
         let asked = asked_name(command, &args);
         let mut temporary = None;
         let clash = asked.as_ref().is_some_and(|n| self.taken(command).contains(&n.to_lowercase()));
@@ -2098,7 +2201,13 @@ impl Editor<'_> {
                 self.wanted_names.push(Wanted::Body { feature, to: wanted.to_owned(), given: None });
             }
         }
+        let noted = self.steps.len();
         note(&mut self.steps, command, &args, &reply);
+        if self.steps.len() > noted {
+            if let Some(Step::Sketch { sum: s, .. } | Step::Feature { sum: s, .. }) = self.steps.last_mut() {
+                *s = Some(sum);
+            }
+        }
         // The record keeps the name asked for, which the thing takes at the end.
         if let (Some(asked), Some(_)) = (&asked, &temporary) {
             match self.steps.last_mut() {
@@ -2207,8 +2316,8 @@ impl Host for Editor<'_> {
                 Ok(reply)
             }
             "timeline.add" if self.mode() == Mode::InPlace => {
-                let Some(Step::Sketch { id: old, name: given }) = self.next_old() else { return Err(self.drift(command)) };
-                self.sketch_in_place(command, args, old, given)
+                let Some(Step::Sketch { id: old, name: given, sum }) = self.next_old() else { return Err(self.drift(command)) };
+                self.sketch_in_place(command, args, old, given, sum)
             }
             c if c.starts_with("solid.") && self.mode() == Mode::InPlace => {
                 let Some(old) = self.next_old() else { return Err(self.drift(c)) };

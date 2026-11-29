@@ -1,0 +1,16 @@
+{
+  "entry": "edit",
+  "description": "Edit part finds the record of the knuckle the steering made and asks for the steering's form; outside the app SolidCraft answers that the form needs it",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Knuckle right"
+      }
+    ]
+  },
+  "design": "recorded-steering-edit-turned.sc",
+  "expect": {
+    "error": "interactive_required"
+  }
+}

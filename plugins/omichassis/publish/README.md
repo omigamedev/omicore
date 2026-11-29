@@ -18,6 +18,7 @@ Plugins group on the Model tab, and in the Plugins menu:
 | `steering` | **Steering linkage**: bellcranks and a drag link, or a rack and pinion, driven by a servo through a printed servo saver, the tie rods made as ball joint links, and the knuckles they steer |
 | `block` | **Grid block** (Frame): beams straight or bent, corners, tees, plates and cube connectors on the Omi or the toy grid, and friction, snap and axle pins, cross and hex axles and spacers |
 | `bracket` | **Bracket** (Frame): angle brackets with 45° gussets, U channels, gusset plates, tube clamps, body posts, shock towers, servo mounts, the steering's post and TPU bumpers, their holes on the grid |
+| `edit` | **Edit part** (Corners): opens the form that made a part you pick, filled in, and changes the part where it is, its joints made again ([Editing a part](#editing-a-part)) |
 
 ![A front axle: two knuckles on their A-arms, the bellcranks, drag link and tie rods](images/omichassis-landscape.png)
 
@@ -404,6 +405,40 @@ Every part marks its print face (`body.print_face`), so **File › Send to Slice
 bed the way it was drawn to print. Arms and knuckles want PETG or nylon, 4 walls and 40 to 50 %
 infill. **Previews** leave out the print faces, the joints and the bought parts, so the form's
 preview keeps up as you type. Clear **Joints** to place the parts only.
+
+## Editing a part
+
+Every ball joint, arm, knuckle, shock, steering linkage, block and bracket keeps the inputs it was
+made with in the design. **Edit part** (`omichassis.edit`, under **Corners**) asks you to pick a
+part's body or one of its faces, a ball stud, a coil or a reference body too, and opens the form
+that made it, filled in: change any input and **Apply**, and the parts change where they are.
+Picking a knuckle or a tie rod the steering made opens the steering's form.
+
+- **In place.** A part whose steps stay of the same kinds keeps its component, its sketches and its
+  features, which take the new inputs, so features you added to it afterwards keep what they refer
+  to. A sketch or feature the new inputs leave as it was is not touched. A part that now takes
+  other steps (another pin, an oil shock for a friction one) keeps its component and is built again
+  in it. A part the inputs no longer make (the knuckles, a bought ball, a coil) goes with its
+  component, and one they add is made. The reply says `"edited": "in place"` or `"rebuilt"`;
+  `failing` lists any later feature of yours that no longer computes.
+- **Joints.** The joints hold the parts still, so they go first and are made again, with their
+  couplings: the shock's coils follow its end again, the rack its pinion, and the steering's loop
+  closes from the servo saver through the drag link and the tie rods to the knuckles. Each joint
+  you turned or slid is turned or slid as far again; the steering is turned at its servo saver (or
+  its pinion) as far as it was, and the rest of its loop follows.
+- **Where you put it.** The parts stay where you moved them, and each is laid on its print face
+  again.
+- **Your names stay.** Names follow the new inputs ("Lower arm 80"), except names you gave.
+- **Scripts** edit a part by running its command with `op`, the record's key that the Edit form
+  fills in, and only the inputs that change: `omichassis.arm {"op": "1", "length": 80}`. The rest
+  come from the record. An input the part as made would not read is refused, with the field to give
+  with it.
+- **One run's host calls.** An edit runs within the 256 host calls SolidCraft gives a command. The
+  steering's linkage with its knuckles is the largest: changing one or two of its sizes at a time
+  fits, but changing six or more at once can run out, and SolidCraft then stops the edit and leaves
+  the steering as it was. Change fewer at a time, or make the steering again.
+- The records live in the design: they are there after it is saved and opened again, they follow
+  **Undo**, and a design opened without OmiChassis keeps them as they are.
 
 ## Source
 

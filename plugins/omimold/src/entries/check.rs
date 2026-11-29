@@ -41,7 +41,7 @@ pub fn entry() -> Entry {
         part_field("Part", "Click the part to cast, or the master a silicone mold is poured round: the check reads it and changes nothing").link(readme::CHECK),
         choice("kind", "Mold", "rigid", &KINDS).help("What the part is cast in: rigid printed pieces, or silicone, which forgives more").link(readme::CHECK),
     ];
-    fields.extend(pull_fields());
+    fields.extend(pull_fields(false));
     fields.extend([
         choice("material", "Casting material", "vytaflex30", &casting_options(true, |_| true))
             .help("What is cast: it sets the draft a rigid mold needs, the sections it fills, and the pairing")

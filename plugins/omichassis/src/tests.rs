@@ -10,6 +10,7 @@ pub(crate) struct Chassis;
 
 impl Plugin for Chassis {
     const COMMANDS: &'static [&'static str] = &COMMANDS;
+    const EDIT: bool = true;
 }
 
 /// The fake host, holding OmiChassis to the commands its manifest lists.
@@ -105,22 +106,23 @@ fn the_manifest_is_written_from_the_entries() {
     let text = plugin_json();
     let m: Value = serde_json::from_str(&text).unwrap();
     let names: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["balljoint", "arm", "knuckle", "shock", "steering", "block", "bracket"]);
+    assert_eq!(names, ["balljoint", "arm", "knuckle", "shock", "steering", "block", "bracket", "edit"]);
     assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
+    assert!(names.len() <= 32);
     assert_eq!((&m["id"], &m["name"], &m["version"]), (&json!("omichassis"), &json!("OmiChassis"), &json!("0.51.0")));
     assert_eq!(m["min_host_version"], json!("0.51.0"));
     assert_eq!(m["updates"], json!({"github": "omigamedev/omichassis"}));
-    assert_eq!(m["runtime"]["commands"], json!(COMMANDS));
+    assert_eq!(m["runtime"]["commands"], json!(EDIT.commands(&COMMANDS)));
     let mut sorted = COMMANDS.to_vec();
     sorted.sort_unstable();
     assert_eq!(sorted, COMMANDS, "the commands are listed sorted");
     assert_eq!(
         m["runtime"]["ribbon_groups"],
-        json!([{"label": "Corners", "icon": "icons/corners.svg", "entries": ["balljoint", "arm", "knuckle", "shock", "steering"]}, {"label": "Frame", "icon": "icons/frame.svg", "entries": ["block", "bracket"]}])
+        json!([{"label": "Corners", "icon": "icons/corners.svg", "entries": ["balljoint", "arm", "knuckle", "shock", "steering", "edit"]}, {"label": "Frame", "icon": "icons/frame.svg", "entries": ["block", "bracket"]}])
     );
     // Every field, its shared definition inlined as SolidCraft inlines it, is the field as its
-    // entry declares it.
-    for (entry, written) in entries::all().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
+    // entry declares it, its condition as an editable entry's is written (`Edit::written`).
+    for (entry, written) in EDIT.written().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
         for field in &entry.fields {
             let property = &written["input_schema"]["properties"][field.key];
             let mut full = match property.get("$ref").and_then(Value::as_str) {
@@ -146,7 +148,7 @@ fn the_manifest_is_written_from_the_entries() {
 #[test]
 fn every_field_explains_itself_and_every_picture_is_in_the_package() {
     let mut named = std::collections::BTreeSet::new();
-    for entry in entries::all() {
+    for entry in entries::all().into_iter().chain([EDIT.entry()]) {
         for field in &entry.fields {
             assert!(!field.help.is_empty(), "{}.{} has no help", entry.name, field.key);
             if let Some(url) = field.link {
@@ -208,7 +210,7 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
     }
     // Every entry's and the group's icon is in the package.
     let icons = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("icons");
-    for icon in entries::all().iter().map(|e| e.icon).chain(["icons/corners.svg", "icons/frame.svg"]) {
+    for icon in entries::all().iter().map(|e| e.icon).chain([EDIT.entry().icon, "icons/corners.svg", "icons/frame.svg"]) {
         let svg = std::fs::read_to_string(icons.join(icon.strip_prefix("icons/").unwrap())).unwrap_or_else(|e| panic!("{icon}: {e} (tools/make_icons.py draws it)"));
         assert!(svg.contains(r#"viewBox="0 0 64 64""#) && !svg.contains("<text") && svg.len() <= 64 * 1024, "{icon}");
     }
@@ -219,7 +221,7 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
 /// and be dropped from a script that leaves them out.
 #[test]
 fn no_field_is_lost_by_a_script_that_leaves_its_controller_out() {
-    for entry in entries::all() {
+    for entry in entries::all().into_iter().chain([EDIT.entry()]) {
         assert!(schema::dropped_when_left_out(&entry).is_empty(), "{}: {:?}", entry.name, schema::dropped_when_left_out(&entry));
     }
 }
@@ -234,7 +236,7 @@ fn every_help_link_opens_a_section_of_the_readme() {
         .map(|h| h.trim_start_matches('#').trim().to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-' || *c == '_').collect::<String>().replace(' ', "-"))
         .collect();
     let mut linked = std::collections::BTreeSet::new();
-    for entry in entries::all() {
+    for entry in entries::all().into_iter().chain([EDIT.entry()]) {
         for field in &entry.fields {
             if let Some(url) = field.link {
                 let anchor = url.rsplit_once('#').unwrap().1;
@@ -243,8 +245,8 @@ fn every_help_link_opens_a_section_of_the_readme() {
             }
         }
     }
-    // Every section the forms know of is linked from some field.
-    assert_eq!(linked.len(), 22, "{linked:?}");
+    // Every section the forms know of is linked from some field, Edit part's too.
+    assert_eq!(linked.len(), 23, "{linked:?}");
 }
 
 // ---- ball joints ---------------------------------------------------------------------------------
@@ -1348,6 +1350,200 @@ fn every_print_face_lies_on_its_part_s_bed() {
         let (h, _) = built(entry, params.clone());
         for (body, _, at) in &h.print_faces {
             assert_eq!(num(&at[2]), 0.0, "{entry} {params}: {body}");
+        }
+    }
+}
+
+// ---- Edit part --------------------------------------------------------------------------------
+
+/// Runs `entry` as the plugin does: through Edit, which records the run, or, given `op`, edits
+/// the parts of that record.
+fn edit(h: &mut Fake, entry: &str, params: Value) -> Value {
+    EDIT.execute(h, entry, &params).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"))
+}
+
+/// Where placement `occurrence` is, as a placement.
+fn place(h: &Fake, occurrence: u64) -> model::Place {
+    let m = h.placement(occurrence).unwrap_or_else(|| model::Place::HOME.matrix());
+    let column = |c: usize| [m[c], m[4 + c], m[8 + c]];
+    model::Place { x: column(0), y: column(1), z: column(2), at: column(3) }
+}
+
+fn close(a: [f64; 3], b: [f64; 3]) {
+    assert!((0..3).all(|i| (a[i] - b[i]).abs() < 1e-6), "{a:?} is not {b:?}");
+}
+
+fn v3(v: &Value) -> [f64; 3] {
+    [num(&v[0]), num(&v[1]), num(&v[2])]
+}
+
+/// `into` with the keys of `from` laid over it.
+fn merge(into: &mut Value, from: &Value) {
+    for (k, v) in from.as_object().unwrap() {
+        into[k] = v.clone();
+    }
+}
+
+#[test]
+fn every_entry_is_editable_and_edit_part_opens_the_form_that_made_a_part() {
+    assert_eq!(EDITABLE.to_vec(), entries::all().iter().map(|e| e.name).collect::<Vec<_>>());
+    let mut h = Fake::default();
+    assert_eq!(edit(&mut h, "steering", json!({"ackermann": 80}))["record"], json!("1"));
+    assert_eq!(edit(&mut h, "block", json!({"holes": 5}))["record"], json!("2"));
+    // A knuckle the steering made opens the steering's form; a picked face of the beam its own.
+    let opened = edit(&mut h, "edit", json!({"part": [{"type": "body", "name": "Knuckle right"}]}));
+    assert_eq!((opened["entry"].clone(), opened["record"].clone()), (json!("steering"), json!("1")));
+    assert_eq!(h.forms.last().unwrap(), &("steering".to_string(), json!({"ackermann": 80, "op": "1"})));
+    let beam = h.bodies().into_iter().map(|(b, _)| b).find(|b| b.starts_with("Beam")).unwrap();
+    let opened = edit(&mut h, "edit", json!({"part": [{"type": "face", "body": beam, "index": 2}]}));
+    assert_eq!((opened["entry"].clone(), opened["record"].clone()), (json!("block"), json!("2")));
+}
+
+#[test]
+fn an_arm_moved_and_swung_is_changed_where_it_is_and_swings_as_far_again() {
+    use model::Place;
+    let mut h = Fake::default();
+    edit(&mut h, "arm", json!({}));
+    let occurrences: Vec<u64> = h.comps.iter().map(|c| c.placed[0].0).collect();
+    let built: Vec<Place> = occurrences.iter().map(|o| place(&h, *o)).collect();
+    let axis = h.args("joint.as_built").into_iter().find(|j| j["type"] == json!("revolute")).unwrap()["at"].clone();
+    // The user stands the corner on the chassis a quarter turn round and 40 up, and swings the arm
+    // 12 degrees on its pin.
+    let user = Place::about_z(std::f64::consts::FRAC_PI_2).then(&Place::shift([30.0, -20.0, 40.0]));
+    for (o, at) in occurrences.iter().zip(&built) {
+        h.put(*o, at.then(&user).matrix());
+    }
+    h.joints.iter_mut().find(|j| j.kind == "revolute").unwrap().value = 12.0;
+    h.forget_calls();
+    let out = edit(&mut h, "arm", json!({"length": 80, "op": "1"}));
+    assert_eq!((out["edited"].clone(), out["record"].clone()), (json!("in place"), json!("1")));
+    // Its parts' revolves and cylinders, given in the design's coordinates, change with each part
+    // back at its origin, as a new run builds it.
+    let names = h.names();
+    let parked = names.iter().position(|n| *n == "occurrence.move").unwrap();
+    assert!(names.iter().position(|n| *n == "sketch.replace" || *n == "timeline.redefine").is_some_and(|changed| parked < changed), "{names:?}");
+    assert!(h.args("occurrence.move").iter().any(|m| m["to_matrix"] == json!(Place::HOME.matrix())));
+    // The same components, the arm named for its new length.
+    assert!(h.args("component.create").is_empty());
+    assert_eq!(h.comps.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Lower arm 80", "Arm mount 30", "Hinge pin 3 x 41.6"]);
+    // Its joints made again, as many as a new run makes, the arm swung as far as it was, about
+    // its pin where the user put it.
+    let mut fresh = Fake::default();
+    build(&mut fresh, "arm", json!({"length": 80})).unwrap();
+    assert_eq!(h.joints.len(), fresh.joints.len());
+    assert_eq!(h.joints.iter().find(|j| j.kind == "revolute").unwrap().value, 12.0);
+    let pivot = h.args("joint.as_built").into_iter().find(|j| j["type"] == json!("revolute")).unwrap()["at"].clone();
+    close(v3(&pivot["z"]), user.direction(v3(&axis["z"])));
+    close(v3(&pivot["point"]), user.point(v3(&axis["point"])));
+    for (o, at) in occurrences.iter().zip(&built).skip(1) {
+        close(place(&h, *o).at, at.then(&user).at);
+    }
+    assert_eq!(out["print_faces"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn a_shock_is_changed_with_its_coils_following_its_end_again() {
+    let mut h = Fake::default();
+    edit(&mut h, "shock", json!({}));
+    // The user pushes the end 10 mm in: the coils follow it.
+    h.joints.iter_mut().find(|j| j.name == "Shock end 95 slide").unwrap().value = 10.0;
+    for (change, how) in [(json!({"stroke": 25}), "in place"), (json!({"length": 110}), "rebuilt")] {
+        h.forget_calls();
+        let mut given = change.clone();
+        given["op"] = json!("1");
+        let out = edit(&mut h, "shock", given);
+        assert_eq!(out["edited"], json!(how), "{change}");
+        // As many joints and couplings as a new run makes: each coil linked to the end again,
+        // the end pushed in as far as it was, and the coils left to follow it.
+        let mut whole = h.storage["records"]["1"]["params"].clone();
+        merge(&mut whole, &change);
+        let mut fresh = Fake::default();
+        build(&mut fresh, "shock", whole.clone()).unwrap();
+        assert_eq!((h.joints.len(), h.links.len()), (fresh.joints.len(), fresh.links.len()), "{whole}");
+        let end = h.joints.iter().find(|j| j.name.starts_with("Shock end") && j.kind == "slider").unwrap();
+        assert_eq!(end.value, 10.0, "{change}");
+        assert!(h.links.iter().all(|(a, _)| *a == end.id), "{:?}", h.links);
+        let driven: Vec<&Value> = h.args("joint.drive").into_iter().filter(|d| num(&d["value"]) != 0.0).collect();
+        assert_eq!(driven, [&json!({"joint": end.id, "value": 10.0})], "{change}");
+    }
+}
+
+#[test]
+fn the_steering_is_changed_in_place_with_its_loop_of_joints_and_the_rack_with_its_coupling() {
+    for (mechanism, links) in [("bellcrank", 0), ("rack", 1)] {
+        let mut h = Fake::default();
+        edit(&mut h, "steering", json!({"mechanism": mechanism}));
+        let comps: Vec<u64> = h.comps.iter().map(|c| c.id).collect();
+        let saver = h.joints.iter().position(|j| j.name.starts_with("Servo saver") && j.kind == "revolute").unwrap();
+        h.joints[saver].value = 10.0;
+        h.forget_calls();
+        let out = edit(&mut h, "steering", json!({"ackermann": 80, "op": "1"}));
+        assert_eq!(out["edited"], json!("in place"), "{mechanism}");
+        assert_eq!(h.comps.iter().map(|c| c.id).collect::<Vec<_>>(), comps, "{mechanism}: the same components");
+        let mut fresh = Fake::default();
+        let made = build(&mut fresh, "steering", json!({"mechanism": mechanism, "ackermann": 80})).unwrap();
+        assert_eq!((h.joints.len(), h.links.len()), (fresh.joints.len(), links), "{mechanism}");
+        assert_eq!(out["ackermann"], made["ackermann"], "{mechanism}");
+        assert_eq!(h.joints.iter().find(|j| j.name.starts_with("Servo saver") && j.kind == "revolute").unwrap().value, 10.0, "{mechanism}");
+        // Its parts where a new run puts them, laid on their print faces again.
+        for c in &fresh.comps {
+            let now = h.comps.iter().find(|d| d.name == c.name).unwrap_or_else(|| panic!("{mechanism}: no {}", c.name));
+            for (k, (o, _)) in c.placed.iter().enumerate() {
+                close(place(&h, now.placed[k].0).at, place(&fresh, *o).at);
+            }
+        }
+        assert_eq!(out["print_faces"].as_array().unwrap().len(), made["print_faces"].as_array().unwrap().len(), "{mechanism}");
+    }
+}
+
+#[test]
+fn a_beam_and_a_bracket_moved_are_changed_where_the_user_put_them() {
+    use model::Place;
+    for (entry, first, change) in [("block", json!({}), json!({"holes": 11})), ("bracket", json!({}), json!({"holes": 4})), ("balljoint", json!({"kind": "link"}), json!({"length": 60})), ("knuckle", json!({}), json!({"caster": 6}))] {
+        let mut h = Fake::default();
+        edit(&mut h, entry, first.clone());
+        let occurrences: Vec<u64> = h.comps.iter().flat_map(|c| c.placed.iter().map(|p| p.0)).collect();
+        let built: Vec<Place> = occurrences.iter().map(|o| place(&h, *o)).collect();
+        let user = Place::about_z(-0.5).then(&Place::shift([12.0, 34.0, 56.0]));
+        for (o, at) in occurrences.iter().zip(&built) {
+            h.put(*o, at.then(&user).matrix());
+        }
+        let mut given = change.clone();
+        given["op"] = json!("1");
+        let out = edit(&mut h, entry, given);
+        assert!(out["edited"] == json!("in place") || out["edited"] == json!("rebuilt"), "{entry} {change}: {out}");
+        let mut whole = first.clone();
+        merge(&mut whole, &change);
+        let mut fresh = Fake::default();
+        let made = build(&mut fresh, entry, whole.clone()).unwrap();
+        assert_eq!(out["components"], made["components"], "{entry} {whole}");
+        assert_eq!((h.joints.len(), h.bodies().len()), (fresh.joints.len(), fresh.bodies().len()), "{entry} {whole}");
+        let first_part = h.comps[0].placed[0].0;
+        close(place(&h, first_part).at, place(&fresh, fresh.comps[0].placed[0].0).then(&user).at);
+    }
+}
+
+#[test]
+fn an_edit_stays_within_the_host_calls_a_run_has() {
+    // SolidCraft gives an ordinary entry 256 host calls, and counts a progress report as one. An
+    // edit deletes the joints and makes them again, and changes only the sketches and features
+    // that changed: the steering's usual edits, one size at a time, and the largest shock's.
+    for (entry, first, changes) in [
+        ("steering", json!({}), vec![json!({"ackermann": 80}), json!({"kingpins": 220}), json!({"servo": "micro"}), json!({"arm": 18}), json!({"caster": 15}), json!({"knuckles": false})]),
+        ("steering", json!({"mechanism": "rack"}), vec![json!({"ackermann": 80}), json!({"kingpins": 220}), json!({"arm": 18}), json!({"caster": 15})]),
+        ("steering", json!({"rod": "turnbuckle", "ball": "bought"}), vec![json!({"arm": 18}), json!({"wheelbase": 300})]),
+        ("shock", json!({"coils": 15, "damper": "oil", "shaft": "steel"}), vec![json!({"length": 110}), json!({"coils": 6})]),
+        ("knuckle", json!({"pivot": "kingpin"}), vec![json!({"caster": 15, "kpi": 10})]),
+    ] {
+        for change in changes {
+            let mut h = Fake::default();
+            edit(&mut h, entry, first.clone());
+            let mut given = first.clone();
+            merge(&mut given, &change);
+            given["op"] = json!("1");
+            h.forget_calls();
+            edit(&mut h, entry, given.clone());
+            assert!(h.calls.len() <= 230, "{entry} {given}: {} host calls", h.calls.len());
         }
     }
 }
