@@ -1429,42 +1429,6 @@ mod tests {
         assert!(r.problems.iter().any(|p| p.kind == "mid-air" && (p.value - 10.0).abs() < 1.0), "{:?}", kinds(&r));
     }
 
-    #[test]
-    #[ignore]
-    fn debug_a_saved_mesh() {
-        let path = std::env::var("OMIPRINT_MESH").unwrap();
-        let reply: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        let m = Mesh::from_reply(&reply, &omicore::model::Place::HOME).unwrap();
-        let mut lim = limits();
-        lim.bridge = 5.0;
-        let near = m.neighbours();
-        let flat_cos = (3.0f64).to_radians().cos();
-        let s = lim.overhang.to_radians().sin();
-        let steep: Vec<usize> = (0..m.t.len()).filter(|&i| dot(m.normal(i), UP) < -s - 1e-9 && m.tri_area(i) > 1e-9 && !m.corners(i).iter().all(|q| q[2] <= 0.1)).collect();
-        for g in patches(&m, &near, &steep).into_iter().map(|g| patch(&m, g)) {
-            if !g.tris.iter().all(|&i| dot(m.normal(i), UP) <= -flat_cos) {
-                continue;
-            }
-            eprintln!("flat patch at {:?}, {} triangles, area {:.2}", g.at, g.tris.len(), g.area);
-            let inside: std::collections::HashSet<usize> = g.tris.iter().copied().collect();
-            let z = m.p[m.t[g.tris[0]][0] as usize][2];
-            for &i in &g.tris {
-                let t = m.t[i];
-                for k in 0..3 {
-                    let across = near[i][k];
-                    if across.is_some_and(|j| inside.contains(&j)) {
-                        continue;
-                    }
-                    let (a, b) = (t[k], t[(k + 1) % 3]);
-                    let held = across.is_some_and(|j| m.t[j].iter().any(|&q| q != a && q != b && m.p[q as usize][2] < z - 1e-6));
-                    let third = across.map(|j| m.t[j].iter().find(|&&q| q != a && q != b).map(|&q| m.p[q as usize]));
-                    eprintln!("   {:?} -> {:?} held {held} across {across:?} third {third:?}", m.p[a as usize].map(|x| (x * 100.0).round() / 100.0), m.p[b as usize].map(|x| (x * 100.0).round() / 100.0));
-                }
-            }
-            eprintln!("   -> {:?}", bridge(&m, &near, &g, UP, 0.0, &lim).map(|p| (p.kind, p.what)));
-        }
-    }
-
     /// A cone 1 tall widening upwards from radius `r` to `big`, `n` facets round, its top ring
     /// turned half a facet from its bottom one as a mesher leaves a chamfer: its facets lean either
     /// side of the cone's own lean.
