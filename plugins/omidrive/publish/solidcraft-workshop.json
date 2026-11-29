@@ -10,7 +10,7 @@
   "description": "Shafts, U-joints printed in place, couplings, printed bearings, adaptors, open and locked differentials, gearboxes with slipper clutches, and live, portal and stub axles.",
   "category": "generators",
   "tags": ["rc", "rc-cars", "robotics", "driveline", "differential", "gearbox", "axle", "universal-joint", "3d-printing", "support-free"],
-  "permissions": ["commands:body", "commands:browser", "commands:component", "commands:document", "commands:joint", "commands:occurrence", "commands:parameters", "commands:plugin", "commands:shaft_spline", "commands:solid", "commands:timeline"],
+  "permissions": ["commands:body", "commands:browser", "commands:component", "commands:document", "commands:joint", "commands:model", "commands:occurrence", "commands:parameters", "commands:plugin", "commands:selection", "commands:shaft_spline", "commands:sketch", "commands:solid", "commands:storage", "commands:timeline"],
   "files": [
     { "asset": "omidrive-0.51.0.zip", "role": "package" },
     { "path": "images/omidrive-landscape.png", "role": "image" },

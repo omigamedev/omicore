@@ -71,5 +71,12 @@ wheel hexes and carry lugs for 3- and 4-link suspensions or a panhard bar.
 
 ![A portal axle](images/axle-portal.png)
 
+## Edit part
+
+Pick any part OmiDrive made, a spider of a differential or an idler of a gearbox too, and **Edit
+part** reopens the form that made it, filled in with the inputs it was made with. Change them and
+the parts change where they are: features you added to them keep what they refer to, the joints,
+couplings and rigid groups are made again, and each joint you turned is turned as far again.
+
 Everything is printed by default; wherever a bought part could go, the form offers it and the reply
 lists what to buy. OmiDrive asks for no file or network access.
