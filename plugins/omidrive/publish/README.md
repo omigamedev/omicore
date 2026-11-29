@@ -396,7 +396,7 @@ cd omidrive
 ./build.sh          # builds omidrive-<version>.zip from core/
 ```
 
-`./build.sh` calls `core/build.sh --plugin omidrive`: it writes the manifest from the forms,
+`./build.sh` calls `core/build.sh --plugin omidrive --out .`: it writes the manifest from the forms,
 builds the WebAssembly component, checks the package with SolidCraft's own `plugin check`, and
 with `--test` runs the host cases of `plugin-tests/` in a headless SolidCraft.
 
