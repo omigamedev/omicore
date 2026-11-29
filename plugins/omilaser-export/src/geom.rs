@@ -3,7 +3,7 @@
 //! into them and joined end to end into contours.
 
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::{FRAC_PI_4, PI, TAU};
 
 pub type P = [f64; 2];
@@ -660,20 +660,23 @@ fn de_boor(p: &[P], w: &[f64], d: usize, k: &[f64], t: f64) -> P {
 /// Points nearer than this (mm) are one point where curves meet.
 pub const JOIN: f64 = 1e-4;
 
-/// Whether a piece from `from` is shorter than [`JOIN`]: a speck no laser cuts, which joined to
-/// nothing would close on itself, an arc so short all the way round its circle (an arc that ends
-/// where it starts goes all the way round, as SolidCraft draws one).
-fn speck(from: P, s: &Seg) -> bool {
-    let length = match *s {
+/// A piece's length from `from`, or more: a cubic's control polygon's, never shorter than the
+/// curve. An arc that ends where it starts goes all the way round, as SolidCraft draws one.
+fn length(from: P, s: &Seg) -> f64 {
+    match *s {
         Seg::Line(to) => dist(from, to),
         Seg::Arc { c, to, ccw } => {
             let (r, _, sweep) = arc_angles(from, c, to, ccw);
             r * sweep.abs()
         }
-        // Its control polygon, never shorter than the curve.
         Seg::Cubic(c1, c2, to) => dist(from, c1) + dist(c1, c2) + dist(c2, to),
-    };
-    length < JOIN
+    }
+}
+
+/// Whether a piece from `from` is shorter than [`JOIN`]: a speck no laser cuts, which joined to
+/// nothing would close on itself, an arc so short all the way round its circle.
+fn speck(from: P, s: &Seg) -> bool {
+    length(from, s) < JOIN
 }
 
 /// An open path without its specks: `None` when nothing else is left.
@@ -870,6 +873,8 @@ struct Pieces {
     points: usize,
     /// The area each path sweeps.
     areas: Vec<f64>,
+    /// Each path's length, or a little more.
+    lengths: Vec<f64>,
 }
 
 impl Pieces {
@@ -902,7 +907,35 @@ impl Pieces {
             ends[k / 2][k % 2] = *point.entry(r).or_insert(next);
         }
         let areas = paths.iter().map(swept).collect();
-        Pieces { points: point.len(), paths, ends, areas }
+        let lengths = paths
+            .iter()
+            .map(|p| {
+                let (mut at, mut total) = (p.start, 0.0);
+                for s in &p.segs {
+                    total += length(at, s);
+                    at = s.end();
+                }
+                total
+            })
+            .collect();
+        Pieces { points: point.len(), paths, ends, areas, lengths }
+    }
+
+    /// Of a group's faces and their areas, those that become its contours: its outside, unless
+    /// pieces drawn twice over make faces of no area between them (closed shapes drawn side by
+    /// side, each with its own copy of the side they share) and no piece borders two of its
+    /// regions: then each region, as each shape was drawn.
+    fn contours(&self, mut faces: Vec<(f64, Vec<Way>)>) -> Vec<Vec<Way>> {
+        let flat = |(area, face): &(f64, Vec<Way>)| area.abs() <= JOIN * face.iter().map(|w| self.lengths[w.0]).sum::<f64>();
+        if faces.iter().any(flat) {
+            let regions: Vec<&(f64, Vec<Way>)> = faces.iter().filter(|f| f.0 > 0.0 && !flat(f)).collect();
+            let mut seen = HashSet::new();
+            if !regions.is_empty() && regions.iter().flat_map(|(_, face)| face).all(|w| seen.insert(w.0)) {
+                return regions.into_iter().map(|(_, face)| face.clone()).collect();
+            }
+        }
+        let k = (0..faces.len()).min_by(|&a, &b| faces[a].0.total_cmp(&faces[b].0)).unwrap_or(0);
+        vec![faces.swap_remove(k).1]
     }
 
     fn tail(&self, (i, forward): Way) -> usize {
@@ -994,18 +1027,21 @@ impl Pieces {
     /// The faces the `live` paths bound, each as the ways round it with the face on their left: a
     /// region they enclose counter-clockwise, the outside of a group of them clockwise round it.
     fn faces(&self, live: &[bool]) -> Vec<Vec<Way>> {
-        // Round each point, the ways that leave it, counter-clockwise.
-        let mut round: Vec<Vec<((i64, f64), Way)>> = vec![Vec::new(); self.points];
+        // Round each point, the ways that leave it, counter-clockwise. Ways that leave it alike, as
+        // pieces drawn twice over do, go as if each path lay a hair to its own left, the more the
+        // later it comes: in the same order at both ends of two such pieces, so they never cross.
+        let mut round: Vec<Vec<(i64, f64, i64, Way)>> = vec![Vec::new(); self.points];
         for (i, p) in self.paths.iter().enumerate().filter(|(i, _)| live[*i]) {
             let [start, end] = leaving(p);
-            round[self.ends[i][0]].push((start, (i, true)));
-            round[self.ends[i][1]].push((end, (i, false)));
+            let hair = 2 * i as i64 + 1;
+            round[self.ends[i][0]].push((start.0, start.1, hair, (i, true)));
+            round[self.ends[i][1]].push((end.0, end.1, -hair, (i, false)));
         }
         // Each way's place round the point it leaves, back and forward.
         let mut place = vec![[0; 2]; self.paths.len()];
         for r in &mut round {
-            r.sort_by(|a, b| a.0 .0.cmp(&b.0 .0).then(a.0 .1.total_cmp(&b.0 .1)));
-            for (k, &(_, (i, forward))) in r.iter().enumerate() {
+            r.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+            for (k, &(.., (i, forward))) in r.iter().enumerate() {
                 place[i][usize::from(forward)] = k;
             }
         }
@@ -1013,7 +1049,7 @@ impl Pieces {
         let next = |w: Way| -> Way {
             let r = &round[self.head(w)];
             let back = place[w.0][usize::from(!w.1)];
-            r[(back + r.len() - 1) % r.len()].1
+            r[(back + r.len() - 1) % r.len()].3
         };
         let mut done = vec![[false; 2]; self.paths.len()];
         let mut out = Vec::new();
@@ -1124,21 +1160,20 @@ pub fn chain(shapes: Vec<Shape>) -> Vec<Shape> {
         if !live.contains(&true) {
             break;
         }
-        // Each group's outside: of its faces, the one of least area, the only one clockwise.
+        // Each group's faces, with their areas: its outside the one of least area, the only one
+        // clockwise.
         let group = g.groups(&live);
-        let mut outside: Vec<Option<(f64, Vec<Way>)>> = vec![None; g.points];
+        let mut faces: Vec<Vec<(f64, Vec<Way>)>> = vec![Vec::new(); g.points];
         for face in g.faces(&live) {
             let area: f64 = face.iter().map(|w| g.area(*w)).sum();
-            let k = group[g.tail(face[0])];
-            if outside[k].as_ref().is_none_or(|(least, _)| area < *least) {
-                outside[k] = Some((area, face));
-            }
+            faces[group[g.tail(face[0])]].push((area, face));
         }
-        for (_, walk) in outside.into_iter().flatten() {
+        for walk in faces.into_iter().filter(|f| !f.is_empty()).flat_map(|f| g.contours(f)) {
             for ways in g.loops(&walk) {
                 // A loop that runs along a piece and back (only crossing pieces can make one) is
                 // no contour: its pieces are strokes.
-                let twice = ways.iter().enumerate().any(|(k, w)| ways[..k].iter().any(|v| v.0 == w.0));
+                let mut seen = HashSet::new();
+                let twice = !ways.iter().all(|w| seen.insert(w.0));
                 for w in &ways {
                     live[w.0] = false;
                     stroke[w.0] = twice;
@@ -1462,6 +1497,20 @@ mod tests {
         })];
         assert!(runs_inside(&open([-20.0, 1.0], [20.0, 1.0]), &round));
         assert!(!runs_inside(&open([-20.0, 10.0], [20.0, 10.0]), &round));
+    }
+
+    #[test]
+    fn closed_shapes_side_by_side_each_with_its_own_side_stay_apart() {
+        // Two squares drawn side by side, each closed: the side they share drawn twice, once by each.
+        let poly = |p: &[P]| -> Vec<Shape> { p.windows(2).map(|w| line(w[0], w[1])).collect() };
+        let mut pieces = poly(&[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0], [0.0, 0.0]]);
+        pieces.extend(poly(&[[10.0, 0.0], [20.0, 0.0], [20.0, 10.0], [10.0, 10.0], [10.0, 0.0]]));
+        let joined = chain(pieces);
+        assert_eq!(joined.len(), 2, "{joined:#?}");
+        for (s, x) in joined.iter().zip([0.0, 10.0]) {
+            let b = s.bounds();
+            assert!(matches!(s, Shape::Path(p) if p.closed && p.segs.len() == 4) && near(b.min, [x, 0.0]) && near(b.max, [x + 10.0, 10.0]), "{joined:#?}");
+        }
     }
 
     #[test]
