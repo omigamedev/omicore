@@ -699,17 +699,41 @@ impl Pulley {
         }
     }
 
+    /// The groove the pulley is drawn with, as [`Pulley::groove`] gives it. Teeth too narrow for
+    /// their rounding are rounded less: few grooves on a small pulley. A pulley of many teeth is
+    /// drawn with sharp ones, a third fewer curves for SolidCraft to extrude; the rounding is
+    /// smaller than a printer's own. None when no groove leaves room between them.
+    fn drawn_groove(&self) -> Option<(Piece, Vec<Piece>, P)> {
+        let tau = 2.0 * PI / f64::from(self.teeth);
+        let fits = |g: &(Piece, Vec<Piece>, P)| angle(g.2) > 0.0 && angle(g.2) < 0.46 * tau;
+        let roundings: &[f64] = if self.teeth > Self::ROUNDED { &[0.0] } else { &[1.0, 0.6, 0.3, 0.0] };
+        roundings.iter().filter_map(|k| self.groove(*k)).find(fits)
+    }
+
+    /// How wide each of the pulley's teeth, the lands between its grooves, is a quarter of the
+    /// grooves' depth under its outside, measured round the pulley there, mm: about as thin as
+    /// it prints, above it only its rounding. None for a pulley [`Pulley::outline`] refuses.
+    pub fn tooth_width(&self) -> Option<f64> {
+        self.validate().ok()?;
+        let (_, side, _) = self.drawn_groove()?;
+        let tau = 2.0 * PI / f64::from(self.teeth);
+        let at = self.outer_radius() - self.belt.groove.depth() / 4.0;
+        // Where the groove's upper side crosses that circle; the next groove's lower side is its
+        // mirror image a tooth on.
+        let pts: Vec<P> = side.iter().flat_map(|p| p.sample(0.001)).collect();
+        let cross = pts.windows(2).find_map(|w| {
+            let (r0, r1) = (len(w[0]), len(w[1]));
+            ((r0 - at) * (r1 - at) <= 0.0 && (r1 - r0).abs() > 1e-12).then(|| angle(add(w[0], scale(sub(w[1], w[0]), (at - r0) / (r1 - r0)))))
+        })?;
+        Some(at * (tau - 2.0 * cross))
+    }
+
     /// The pulley's outline, a groove on +X.
     pub fn outline(&self) -> Result<Outline, Refusal> {
         self.validate()?;
         let tau = 2.0 * PI / f64::from(self.teeth);
         let unfit = || ("teeth", format!("leave no room between the grooves of a {} belt: use more teeth", self.belt.title));
-        // Teeth too narrow for their rounding are rounded less: few grooves on a small pulley. A
-        // pulley of many teeth is drawn with sharp ones, a third fewer curves for SolidCraft to
-        // extrude; the rounding is smaller than a printer's own.
-        let fits = |g: &(Piece, Vec<Piece>, P)| angle(g.2) > 0.0 && angle(g.2) < 0.46 * tau;
-        let roundings: &[f64] = if self.teeth > Self::ROUNDED { &[0.0] } else { &[1.0, 0.6, 0.3, 0.0] };
-        let (bottom, side, end) = roundings.iter().filter_map(|k| self.groove(*k)).find(fits).ok_or_else(unfit)?;
+        let (bottom, side, end) = self.drawn_groove().ok_or_else(unfit)?;
         if !(self.root_radius() > 0.0) {
             return Err(unfit());
         }
@@ -730,6 +754,37 @@ impl Pulley {
 mod tests {
     use super::*;
     use crate::outline::{area, loops};
+
+    #[test]
+    fn a_pulleys_teeth_are_as_wide_as_its_outline_draws_them() {
+        let gt2 = BELTS[0];
+        for (belt, teeth, clear) in [(gt2, 20, 0.175), (gt2, 20, 0.0), (gt2, 40, 0.175), (BELTS[4], 30, 0.175), (BELTS[9], 12, 0.175)] {
+            let p = Pulley { teeth, belt, clear };
+            let width = p.tooth_width().unwrap();
+            // Round the outline a quarter of a groove's depth under the outside: the land centred
+            // half a tooth from +X, between groove 0 and groove 1.
+            let at = p.outer_radius() - belt.groove.depth() / 4.0;
+            let poly = one_loop(&p.outline().unwrap());
+            let tau = 2.0 * PI / f64::from(teeth);
+            let mut crossings: Vec<f64> = (0..poly.len())
+                .filter_map(|i| {
+                    let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+                    let (ra, rb) = (len(a), len(b));
+                    ((ra - at) * (rb - at) < 0.0).then(|| angle(add(a, scale(sub(b, a), (at - ra) / (rb - ra)))).rem_euclid(2.0 * PI))
+                })
+                .collect();
+            crossings.sort_by(f64::total_cmp);
+            let land = crossings.windows(2).find(|w| w[0] < tau / 2.0 && w[1] > tau / 2.0).map(|w| at * (w[1] - w[0])).unwrap();
+            assert!((land - width).abs() < 2e-3, "{} z{teeth}: {land} {width}", belt.key);
+        }
+        // A GT2 2 mm pulley's lands are narrow, narrower still with the room a printed groove takes.
+        let tight = Pulley { teeth: 20, belt: gt2, clear: 0.0 }.tooth_width().unwrap();
+        let printed = Pulley { teeth: 20, belt: gt2, clear: 0.175 }.tooth_width().unwrap();
+        assert!(printed < tight - 0.3 && printed < 0.9 && printed > 0.2, "{printed} {tight}");
+        let htd = Pulley { teeth: 30, belt: BELTS[4], clear: 0.175 }.tooth_width().unwrap();
+        assert!(htd > 0.9, "HTD 5M's teeth print two lines wide: {htd}");
+        assert_eq!(Pulley { teeth: 5, belt: gt2, clear: 0.0 }.tooth_width(), None);
+    }
 
     #[test]
     fn a_pulley_has_a_groove_for_each_tooth_of_its_belt() {

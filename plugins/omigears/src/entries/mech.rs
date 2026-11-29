@@ -1,6 +1,6 @@
 //! Mechanisms that go with gears: a ratchet and its pawl, a Geneva drive, a chain sprocket.
 
-use super::{add_hub, bore_reach, entry, merge, on_base, place_fields, readme, refuse, round, slab, Context};
+use super::{add_hub, bore_reach, entry, merge, on_base, place_fields, readme, refuse, round, slab, warn, Context};
 use crate::bore::{bore_fields, fit_fields, hub_fields, Bore, BoreKeys, Hub, BORE};
 use crate::mech::{Belt, Geneva, Pulley, Ratchet, Sprocket, BELTS, CHAINS};
 use crate::model::{Place, Run};
@@ -211,8 +211,24 @@ fn build_pulley(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value,
     if bore.is_some() {
         out["bore"] = bore.describe();
     }
+    if fit.name == "print" {
+        warn(&mut out, pulley_notes(&pulley, ctx.printer.line));
+    }
     run.finish(&mut out)?;
     Ok(out)
+}
+
+/// What a printer whose lines are `line` mm wide makes of a pulley's teeth: a note when they are
+/// thinner than two lines, as a fine belt's are (GT2 2 mm, MXL), which print weak or not at all.
+pub(crate) fn pulley_notes(pulley: &Pulley, line: f64) -> Vec<String> {
+    match pulley.tooth_width() {
+        Some(w) if w < 2.0 * line => vec![format!(
+            "the pulley's teeth are {w:.2} mm wide near their tips, thinner than two printed lines ({:.2} mm): they print weak, {}; a finer nozzle, or a belt of a larger pitch, prints them solid",
+            2.0 * line,
+            if w < line { "or not at all" } else { "as single lines" }
+        )],
+        _ => Vec::new(),
+    }
 }
 
 /// A length in a name: `50`, `12.7`.
@@ -404,4 +420,27 @@ fn build_sprocket(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Valu
     }
     run.finish(&mut out)?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::tests::Fake;
+    use serde_json::{json, Value};
+
+    fn warnings(params: Value) -> Vec<String> {
+        let mut h = Fake::default();
+        let out = crate::entries::build(&mut h, "pulley", &params).unwrap();
+        out.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn a_printed_pulley_says_when_its_teeth_are_thinner_than_two_lines() {
+        // GT2 2 mm at 20 teeth, its grooves 0.175 mm larger all round for printing: lands about
+        // half a millimetre wide, under two 0.42 mm lines.
+        let notes = warnings(json!({}));
+        assert!(notes.len() == 1 && notes[0].contains("thinner than two printed lines (0.84 mm)"), "{notes:?}");
+        // HTD 5M's are wide; a machined pulley says nothing about printing.
+        assert!(warnings(json!({"belt": "htd_5m", "teeth": 30})).is_empty());
+        assert!(warnings(json!({"fit": "exact"})).is_empty());
+    }
 }
