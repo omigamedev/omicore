@@ -98,7 +98,7 @@ pub const COMMANDS: [&str; 20] = [
 /// The commands an entry may read the design with: an edit's plan asks the design itself, so that
 /// it refuses exactly what the run will, and the run is answered the same without asking again.
 /// Any other command is taken for one that changes the design.
-const READS: [&str; 12] = [
+pub const READS: [&str; 12] = [
     "body.print_faces",
     "inspect.classify_points",
     "inspect.measure",
@@ -257,6 +257,36 @@ impl Edit {
         };
         let before = store.records.get(&key).cloned();
         self.edit(host, &key, &record, &inputs, before.as_ref())
+    }
+
+    /// The dialog hook (`dialog@0.1`) of a plugin whose forms have one, around the plugin's own
+    /// (`inner`). SolidCraft fills the inputs a script leaves out of such an entry with their
+    /// defaults before the entry runs, so an edit could not tell them from inputs given: given
+    /// `op`, each field the record holds defaults to its recorded value, over `inner`'s default.
+    /// A form opened by Edit already holds those values, which a hook never overwrites.
+    pub fn hook(&self, host: &mut dyn Host, entry: &str, values: &Value, inner: fn(&mut dyn Host, &str, &Value) -> Result<Value, Failure>) -> Result<Value, Failure> {
+        let mut patches = inner(host, entry, values)?;
+        let key = match values.get(OP) {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Number(n)) => n.to_string(),
+            _ => return Ok(patches),
+        };
+        if !self.entries.contains(&entry) || !patches.is_object() {
+            return Ok(patches);
+        }
+        let Some(record) = Store::load(host)?.get(&key).filter(|r| r.entry == entry) else { return Ok(patches) };
+        let declared = self.declared(entry)?;
+        let recorded = self.merged(&record, &json!({}), &declared);
+        if let Some(map) = patches.as_object_mut() {
+            for field in declared.fields.iter().filter(|f| !matches!(f.ty, Ty::Pick { .. })) {
+                let Some(value) = recorded.get(field.key).filter(|v| !v.is_null()) else { continue };
+                let patch = map.entry(field.key.to_owned()).or_insert_with(|| json!({}));
+                if patch.is_object() {
+                    patch["default"] = value.clone();
+                }
+            }
+        }
+        Ok(patches)
     }
 
     /// The form of `entry`.
@@ -2112,6 +2142,21 @@ impl Host for Editor<'_> {
             "joint.as_built" | "joint.gear" | "joint.rack_pinion" => {
                 // A joint holds its parts where they are: every part goes to its place first.
                 self.place_the_rest()?;
+                // Its frame, a point and the axis it turns about or slides along, is given where
+                // the run places the parts: it goes where the user's placement puts them.
+                let mut args = args;
+                if let Some(at) = args.get_mut("at").filter(|_| !self.user.is_home()) {
+                    let v3 = |v: Option<&Value>| v.and_then(Value::as_array).filter(|a| a.len() == 3).map(|a| [0, 1, 2].map(|i| a[i].as_f64().unwrap_or(0.0)));
+                    let tidy = |v: V3| v.map(|x| if x.abs() < 1e-12 { 0.0 } else { (x * 1e9).round() / 1e9 + 0.0 });
+                    if let Some(p) = v3(at.get("point")) {
+                        at["point"] = json!(tidy(self.user.point(p)));
+                    }
+                    for key in ["z", "x"] {
+                        if let Some(d) = v3(at.get(key)) {
+                            at[key] = json!(tidy(self.user.direction(d)));
+                        }
+                    }
+                }
                 let reply = self.host.run(command, args.clone())?;
                 note(&mut self.steps, command, &args, &reply);
                 Ok(reply)

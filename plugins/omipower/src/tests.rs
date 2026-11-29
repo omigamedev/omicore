@@ -692,7 +692,14 @@ fn a_battery_holder_moved_and_opened_is_changed_where_it_is_its_lid_still_slidin
     // The lid on its slider again, as far open as it was, in the grooves of the longer holder.
     assert_eq!(h.joints.len(), 1);
     assert_eq!(h.joints[0].value, 12.0);
-    assert_eq!(h.args("joint.as_built")[0]["type"], json!("slider"));
+    let slider = h.args("joint.as_built")[0];
+    assert_eq!(slider["type"], json!("slider"));
+    // Along the holder's X, which the user's quarter turn laid along the design's Y, through the
+    // lid where it is now.
+    let axis: Vec<f64> = slider["at"]["z"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    close([axis[0], axis[1], axis[2]], user.direction([1.0, 0.0, 0.0]));
+    let point: Vec<f64> = slider["at"]["point"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    close([point[0], point[1], point[2]], place(&h, lid_at).at);
     let mut fresh = Fake::default();
     build(&mut fresh, "battery", json!({"cover": "lid", "series": 3})).unwrap();
     let in_grooves = place(&fresh, fresh.comps.iter().find(|c| c.name.starts_with("Battery lid")).unwrap().placed[0].0);

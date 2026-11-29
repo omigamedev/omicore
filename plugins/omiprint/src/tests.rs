@@ -991,6 +991,13 @@ fn test_pieces_are_edited_where_they_lie_and_a_saved_profile_leaves_nothing_to_e
     assert!(h.args("component.create").is_empty());
     assert_eq!(h.comps[1].name, "Press-fit ladder 3 mm -0.15 to +0.15");
     assert!(h.args("occurrence.move").iter().any(|m| m["to_matrix"] == json!(omicore::model::Place::HOME.matrix())));
+    // SolidCraft fills what a script leaves out of the printer's form with defaults before it
+    // runs: given `op`, the hook defaults each field to its recorded value, over its own.
+    let patches = EDIT.hook(&mut h, "printer", &json!({"op": "1", "mode": "pieces"}), entries::update_fields).unwrap();
+    assert_eq!((patches["fan"]["default"].clone(), patches["gap_card"]["default"].clone(), patches["pin"]["default"].clone()), (json!(false), json!(false), json!(3)));
+    assert!(patches["nozzle"]["default"].is_number(), "the profile's own defaults stay");
+    let plain = EDIT.hook(&mut h, "printer", &json!({"mode": "pieces"}), entries::update_fields).unwrap();
+    assert!(plain.get("fan").is_none(), "a new run's form takes the declared defaults");
     // A profile with less hole compensation, and the ladder left out: the ladder goes with its
     // component.
     h.set_param("print_hole_comp", "0.1 mm", "mm");

@@ -120,7 +120,9 @@ pub const UNREAD: [&str; 12] = [
 /// ```
 ///
 /// A plugin whose parts stay editable names its [`edit::Edit`] declaration instead of its
-/// dispatcher: the declaration runs the entries, records their runs and answers the `edit` entry.
+/// dispatcher: the declaration runs the entries, records their runs and answers the `edit` entry,
+/// and its hook ([`edit::Edit::hook`]) answers an edit's form and script with the recorded inputs
+/// around the plugin's own.
 ///
 /// ```ignore
 /// omicore::command_plugin!(edit = crate::EDIT);
@@ -135,15 +137,19 @@ macro_rules! command_plugin {
         $crate::command_plugin!(@world "command-plugin", (|host: &mut dyn $crate::Host, entry: &str, params: &serde_json::Value| $edit.execute(host, entry, params)),);
     };
     (edit = $edit:path, hook = $hook:path) => {
-        $crate::command_plugin!(@world "command-dialog-plugin", (|host: &mut dyn $crate::Host, entry: &str, params: &serde_json::Value| $edit.execute(host, entry, params)), $hook);
+        $crate::command_plugin!(
+            @world "command-dialog-plugin",
+            (|host: &mut dyn $crate::Host, entry: &str, params: &serde_json::Value| $edit.execute(host, entry, params)),
+            (|host: &mut dyn $crate::Host, entry: &str, values: &serde_json::Value| $edit.hook(host, entry, values, $hook))
+        );
     };
     ($execute:path) => {
         $crate::command_plugin!(@world "command-plugin", ($execute),);
     };
     ($execute:path, hook = $hook:path) => {
-        $crate::command_plugin!(@world "command-dialog-plugin", ($execute), $hook);
+        $crate::command_plugin!(@world "command-dialog-plugin", ($execute), ($hook));
     };
-    (@world $world:literal, ($execute:expr), $($hook:path)?) => {
+    (@world $world:literal, ($execute:expr), $(($hook:expr))?) => {
         #[cfg(target_arch = "wasm32")]
         mod component {
             wit_bindgen::generate!({ world: $world, path: "../../wit" });
@@ -214,7 +220,7 @@ macro_rules! command_plugin {
                 impl exports::craft::plugin::dialog_provider::Guest for Plugin {
                     fn update_fields(entry: String, values: String) -> Result<String, PluginError> {
                         let values = parse("values", &values)?;
-                        reply($hook(&mut Wasm, &entry, &values))
+                        reply(($hook)(&mut Wasm, &entry, &values))
                     }
                 }
             )?

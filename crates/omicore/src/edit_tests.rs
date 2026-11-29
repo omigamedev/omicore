@@ -682,6 +682,24 @@ fn an_op_that_names_no_part_is_refused_and_newer_data_is_left_alone() {
 }
 
 #[test]
+fn an_edits_hook_defaults_every_field_to_its_recorded_value() {
+    // A plugin's own hook: a hint on the width, and a default the record overrides.
+    fn own(_: &mut dyn Host, _: &str, _: &Value) -> Result<Value, Failure> {
+        Ok(json!({"width": {"hint": "as wide as it is", "default": 40}, "thickness": {"default": 7}}))
+    }
+    let mut h = Fake::default();
+    go(&mut h, "plate", json!({"width": 55, "holes": 2}));
+    let patches = EDIT.hook(&mut h, "plate", &json!({"op": "1"}), own).unwrap();
+    assert_eq!(patches["width"], json!({"hint": "as wide as it is", "default": 55}));
+    assert_eq!((patches["holes"]["default"].clone(), patches["thickness"]["default"].clone()), (json!(2), json!(7)));
+    // Without `op`, for another record's entry or for no record, the plugin's own.
+    for values in [json!({}), json!({"op": "9"})] {
+        assert_eq!(EDIT.hook(&mut h, "plate", &values, own).unwrap()["width"]["default"], json!(40));
+    }
+    assert_eq!(EDIT.hook(&mut h, "bracket", &json!({"op": "1"}), own).unwrap()["width"]["default"], json!(40));
+}
+
+#[test]
 fn parts_go_in_order_unless_some_go_and_then_a_part_keeps_its_namesake() {
     let plan = |name: &str| Plan { name: Some(name.into()), ..Plan::default() };
     let old = |component: u64, name: &str| OldPart { component, name: Some(name.into()), ..OldPart::default() };
