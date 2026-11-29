@@ -181,16 +181,22 @@ pub struct Run<'h> {
     suffix: String,
     /// The component that was active when the run started, where the parts go (0: the design).
     home: u64,
-    /// Where that component lies in the design. A part is built where its new component is made,
-    /// at home's origin, so this takes a point of the part being built to the design's own
+    /// Where that component lies in the design: the placement the user activated it through
+    /// (`component.list`'s `active_path`), else its first. A part is built where its new component
+    /// is made, at home's origin, so this takes a point of the part being built to the design's own
     /// coordinates, which picks, print faces and pattern axes are given in.
     home_place: Place,
-    /// The path from the design to home's first placement (none: the design itself): the parts'
+    /// The path from the design to that placement of home (none: the design itself): the parts'
     /// Sketches folders are named by it.
     home_path: Vec<u64>,
     /// The component made active again when the run finishes: `home`, unless
     /// [`Run::start_in_design`] put the parts in the design instead of the component that was active.
     back: u64,
+    /// The path the user activated `back` through, when it is not its first placement's: the parts
+    /// are made in that placement and it is made active again, so that SolidCraft authors their
+    /// features where [`Run::world`] says they are. None: the first placement, which activating
+    /// the component alone takes.
+    activated: Option<Vec<u64>>,
     /// The placement every part gets on top of its own: the run's plane.
     frame: Place,
     parts: Vec<Part>,
@@ -226,8 +232,11 @@ impl<'h> Run<'h> {
     pub fn start(host: &'h mut dyn Host, stems: &[String], plane: &str) -> Result<Self, Failure> {
         let (suffix, components) = suffix_and_components(host, stems)?;
         let home = components.get("active").and_then(Value::as_u64).unwrap_or(0);
-        let home_place = placement_of(&components, home);
-        let home_path = if home == 0 { Vec::new() } else { first_placement(&components, home).map(|o| path_of(&components, o)).unwrap_or_default() };
+        let first = if home == 0 { Vec::new() } else { first_placement(&components, home).map(|o| path_of(&components, o)).unwrap_or_default() };
+        // The placement of home the user activated, when it is not the first (issue #61).
+        let activated = active_path(&components, home).filter(|path| *path != first);
+        let home_place = activated.as_deref().map_or_else(|| placement_of(&components, home), |path| place_along(&components, path));
+        let home_path = activated.clone().unwrap_or(first);
         Ok(Run {
             host,
             suffix,
@@ -235,6 +244,7 @@ impl<'h> Run<'h> {
             home_place,
             home_path,
             back: home,
+            activated,
             frame: Place::on_plane(plane),
             parts: Vec::new(),
             open: None,
@@ -247,7 +257,8 @@ impl<'h> Run<'h> {
     }
 
     /// Starts a run whose parts go into the design itself, whatever component is active; that
-    /// component is active again when the run finishes. For parts whose features pick their own
+    /// component is active again when the run finishes, in the placement the user activated. For
+    /// parts whose features pick their own
     /// edges and faces by points, such as chamfers and print faces: SolidCraft 0.51.2 authors
     /// features in a component placed away from the origin inconsistently, and a chamfer picked
     /// there fails the run. One more host call when a component is active.
@@ -348,12 +359,22 @@ impl<'h> Run<'h> {
         self.check_cancel()?;
         let name = self.name(stem);
         // Every part goes into the component the run started in, not into the part made before it,
-        // which is the active one by now.
-        let made = self.host.run("component.create", json!({"name": name, "parent": self.home, "grounded": false}))?;
+        // which is the active one by now; through the placement of it the user activated.
+        let mut args = json!({"name": name, "parent": self.home, "grounded": false});
+        if let Some(path) = self.home_activation() {
+            args["parent_path"] = json!(path);
+        }
+        let made = self.host.run("component.create", args)?;
         let id = |key: &str| made.get(key).and_then(Value::as_u64).ok_or_else(|| Failure::Command("component.create".into(), format!("its reply has no {key}")));
         self.parts.push(Part { name: name.clone(), component: id("component")?, occurrence: id("occurrence")?, body: name.clone(), place: Place::HOME });
         self.open = Some(self.parts.len() - 1);
         Ok((self.parts.len() - 1, name))
+    }
+
+    /// The placement of home the parts are made in, when the user activated one that is not its
+    /// first: none for the design, or after [`Run::start_in_design`].
+    fn home_activation(&self) -> Option<&[u64]> {
+        self.activated.as_deref().filter(|_| self.home == self.back)
     }
 
     /// Adds `sketch` to the part being built. Returns its reference for later commands.
@@ -545,7 +566,7 @@ impl<'h> Run<'h> {
     /// bodies laid on one) and, to its `warnings`, what it could not do.
     pub fn finish(mut self, out: &mut Value) -> Result<(), Failure> {
         if self.open.take().is_some() {
-            self.host.run("component.activate", json!({"component": component_arg(self.home)}))?;
+            self.host.run("component.activate", activation(self.home, self.home_activation()))?;
         }
         for part in &self.parts {
             let place = part.place.then(&self.frame);
@@ -648,7 +669,7 @@ impl<'h> Run<'h> {
             self.host.run("browser.visibility", json!({"visible": false, "tree_folders": folders}))?;
         }
         if self.back != self.home {
-            self.host.run("component.activate", json!({"component": component_arg(self.back)}))?;
+            self.host.run("component.activate", activation(self.back, self.activated.as_deref()))?;
         }
         let mut components: Vec<&str> = Vec::new();
         for part in &self.parts {
@@ -715,6 +736,36 @@ fn component_arg(id: u64) -> Value {
     } else {
         json!(id)
     }
+}
+
+/// `component.activate`'s arguments for component `id`: through the placement `path` ends at
+/// (the occurrence and its path, as `component.list`'s `active_path` gives one), or the component
+/// alone, which SolidCraft takes at its first placement, with none.
+fn activation(id: u64, path: Option<&[u64]>) -> Value {
+    let mut args = json!({"component": component_arg(id)});
+    if let Some((&last, path)) = path.and_then(|p| p.last().map(|l| (l, p))) {
+        args["occurrence"] = json!(last);
+        args["path"] = json!(path);
+    }
+    args
+}
+
+/// The placement of component `home` the user activated, from `component.list`'s reply: its
+/// `active_path`, the occurrences from the design's down to one of `home`'s. None when the reply
+/// has none (the component was activated alone) or it does not end at a placement of `home`.
+fn active_path(list: &Value, home: u64) -> Option<Vec<u64>> {
+    let path: Vec<u64> = list.get("active_path")?.as_array()?.iter().map(Value::as_u64).collect::<Option<_>>()?;
+    let (_, component) = occurrence_in(list, *path.last()?)?;
+    (home != 0 && component.get("id").and_then(Value::as_u64) == Some(home) && path.iter().all(|o| occurrence_in(list, *o).is_some())).then_some(path)
+}
+
+/// Where the placement at the end of `path` puts what it holds, in the design: each occurrence's
+/// own placement, inside the one before it in the path.
+fn place_along(list: &Value, path: &[u64]) -> Place {
+    path.iter().rev().fold(Place::HOME, |place, &o| {
+        let own = occurrence_in(list, o).and_then(|(o, _)| o.get("transform")).and_then(Place::from_transform).unwrap_or(Place::HOME);
+        place.then(&own)
+    })
 }
 
 /// Component `id`'s entry in `component.list`'s reply.
@@ -1198,6 +1249,47 @@ mod tests {
         run.part("Strap").unwrap();
         run.finish(&mut json!({})).unwrap();
         assert_eq!((h.args("component.activate").len(), h.active), (6, 0));
+    }
+
+    #[test]
+    fn a_run_builds_in_the_placement_of_its_component_the_user_activated() {
+        // A frame placed twice, where it was made and 50 along Y; the user works in the second
+        // (issue #61).
+        let mut h = Fake::default();
+        let (frame, first) = h.add_component("Frame", None);
+        let second = h.run("occurrence.copy", json!({"component": frame})).unwrap()["occurrence"].as_u64().unwrap();
+        h.put(second, Place::shift([0.0, 50.0, 0.0]).matrix());
+        h.run("component.activate", json!({"component": frame, "occurrence": second})).unwrap();
+        let mut run = Run::start(&mut h, &["Plate".to_string()], "XY").unwrap();
+        run.part("Plate").unwrap();
+        assert_eq!(run.world([1.0, 2.0, 3.0]), [1.0, 52.0, 3.0]);
+        run.feature("solid.extrude", json!({"operation": "new", "name": "Plate", "body_name": "Plate"})).unwrap();
+        run.print_face([1.0, 2.0, 0.0]).unwrap();
+        let plate = run.parts()[0].occurrence;
+        run.finish(&mut json!({})).unwrap();
+        // Made in that placement, its print face where it lies there, its sketches hidden there,
+        // and the placement active again.
+        assert_eq!(h.args("component.create").last().unwrap()["parent_path"], json!([second]));
+        assert_eq!(h.args("body.print_face")[0]["point"], json!([1.0, 52.0, 0.0]));
+        assert_eq!(h.args("browser.visibility")[0]["tree_folders"], json!([format!("o:{second}/{plate}/sketches")]));
+        let back = json!({"component": frame, "occurrence": second, "path": [second]});
+        assert_eq!(h.args("component.activate").last().unwrap(), &&back);
+        assert_eq!(h.active_path, [second]);
+        // Built in the design instead, the same placement is active again afterwards.
+        let mut run = Run::start_in_design(&mut h, &["Bracket".to_string()], "XY").unwrap();
+        run.part("Bracket").unwrap();
+        assert_eq!(run.world([1.0, 2.0, 3.0]), [1.0, 2.0, 3.0]);
+        run.finish(&mut json!({})).unwrap();
+        assert!(h.args("component.create").last().unwrap().get("parent_path").is_none());
+        assert_eq!(h.args("component.activate").last().unwrap(), &&back);
+        // In its first placement, which activating the component alone takes: no path.
+        h.run("component.activate", json!({"component": frame, "occurrence": first})).unwrap();
+        let mut run = Run::start(&mut h, &["Strap".to_string()], "XY").unwrap();
+        run.part("Strap").unwrap();
+        assert_eq!(run.world([1.0, 2.0, 3.0]), [1.0, 2.0, 3.0]);
+        run.finish(&mut json!({})).unwrap();
+        assert!(h.args("component.create").last().unwrap().get("parent_path").is_none());
+        assert_eq!(h.args("component.activate").last().unwrap(), &&json!({"component": frame}));
     }
 
     #[test]

@@ -500,6 +500,10 @@ pub struct Fake<P> {
     pub print_faces: Vec<(String, String, Value)>,
     /// The placement the active component's features are authored through, when one was named.
     pub active_occurrence: Option<u64>,
+    /// The path to the placement the active component was activated through, from the design's
+    /// occurrence down, as `component.list`'s `active_path` gives it: empty for a component
+    /// activated alone. Making a component activates it through its new placement.
+    pub active_path: Vec<u64>,
     /// The lines the plugin logged for the Messages panel, in order.
     pub messages: Vec<(crate::Level, String)>,
     /// The bodies the plugin or the test hid (`browser.visibility`).
@@ -534,6 +538,7 @@ impl<P> Default for Fake<P> {
             blocks: Vec::new(),
             print_faces: Vec::new(),
             active_occurrence: None,
+            active_path: Vec::new(),
             messages: Vec::new(),
             hidden: Vec::new(),
             meshes: Vec::new(),
@@ -845,7 +850,7 @@ impl<P: Plugin> Host for Fake<P> {
                         .collect();
                     components.push(json!({"id": c.id, "name": c.name, "parent": c.parent, "occurrences": placed, "bodies": bodies_of(c.id)}));
                 }
-                json!({"active": self.active, "components": components})
+                json!({"active": self.active, "active_path": self.active_path, "components": components})
             }
             "component.create" => {
                 let name = name.unwrap_or_default();
@@ -856,10 +861,24 @@ impl<P: Plugin> Host for Fake<P> {
                 // Grounded when the call asks. (SolidCraft grounds the design's first part unless
                 // told otherwise; the fake leaves that to the tests that need it.)
                 let grounded = args["grounded"].as_bool().unwrap_or(false);
+                // Made active through its placement in the parent's placement the call names, else
+                // the one the parent is active through, else the parent's first.
+                let mut path: Vec<u64> = match args.get("parent_path").and_then(Value::as_array) {
+                    Some(given) => {
+                        let given: Vec<u64> = given.iter().map(|o| o.as_u64().expect("a parent_path of occurrence ids")).collect();
+                        let holds = given.last().map_or(0, |o| self.placed_component(*o).map_or(u64::MAX, |c| c.id));
+                        assert_eq!(holds, parent, "parent_path {given:?} belongs to another component than {parent}");
+                        given
+                    }
+                    None if parent == self.active && !self.active_path.is_empty() => self.active_path.clone(),
+                    None => self.first_path(parent),
+                };
                 self.comps.push(Comp { id: component, name: name.clone(), parent, placed: vec![(occurrence, None)] });
                 if grounded {
                     self.grounded.push(occurrence);
                 }
+                path.push(occurrence);
+                self.active_path = path;
                 self.active = component;
                 json!({"component": component, "occurrence": occurrence, "name": name, "grounded": grounded})
             }
@@ -950,6 +969,22 @@ impl<P: Plugin> Host for Fake<P> {
                 if let Some(o) = self.active_occurrence {
                     assert!(self.comps.iter().any(|c| c.id == self.active && c.placed.iter().any(|(id, _)| *id == o)), "occurrence {o} is not a placement of component {}", self.active);
                 }
+                // Through the path given, which ends at the occurrence; else the occurrence in the
+                // first placements of what holds it; the component alone without one.
+                self.active_path = match (args.get("path").and_then(Value::as_array), self.active_occurrence) {
+                    (Some(path), Some(o)) => {
+                        let path: Vec<u64> = path.iter().map(|p| p.as_u64().expect("a path of occurrence ids")).collect();
+                        assert_eq!(path.last(), Some(&o), "the path {path:?} and the occurrence {o} disagree");
+                        path
+                    }
+                    (Some(_), None) => return fail("`occurrence` must be an id or name".into()),
+                    (None, Some(o)) => {
+                        let mut path = self.placed_component(o).map(|c| self.first_path(c.parent)).unwrap_or_default();
+                        path.push(o);
+                        path
+                    }
+                    (None, None) => Vec::new(),
+                };
                 Value::Null
             }
             "parameters.list" => {
@@ -1320,6 +1355,26 @@ impl<P> Fake<P> {
 
     fn placement_slot(&self, occurrence: u64) -> bool {
         self.comps.iter().flat_map(|c| c.placed.iter()).any(|(id, _)| *id == occurrence)
+    }
+
+    /// The component `occurrence` places.
+    fn placed_component(&self, occurrence: u64) -> Option<&Comp> {
+        self.comps.iter().find(|c| c.placed.iter().any(|(id, _)| *id == occurrence))
+    }
+
+    /// The path to component `id`'s first placement through the first placements of the
+    /// components that hold it, as SolidCraft takes one where none is named (none: the design).
+    fn first_path(&self, id: u64) -> Vec<u64> {
+        let mut path = Vec::new();
+        let mut at = id;
+        // Components nest a few deep; the bound only stops a loop.
+        for _ in 0..64 {
+            let Some(c) = self.comps.iter().find(|c| c.id == at && at != 0) else { break };
+            path.extend(c.placed.first().map(|(o, _)| *o));
+            at = c.parent;
+        }
+        path.reverse();
+        path
     }
 }
 
