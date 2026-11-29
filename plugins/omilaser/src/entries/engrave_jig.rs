@@ -452,6 +452,14 @@ mod tests {
     }
 
     #[test]
+    fn the_largest_jig_stays_within_256_host_calls() {
+        let (h, out) = built(on_part(json!({"rows": 20, "columns": 20, "registration": "camera"})));
+        assert_eq!(out["pockets"], json!(400));
+        assert_eq!(out["serials"].as_array().unwrap().last(), Some(&json!("T20")));
+        assert!(h.calls.len() <= 256, "{} host calls", h.calls.len());
+    }
+
+    #[test]
     fn no_clearance_cuts_the_pockets_to_the_part_itself() {
         let (h, out) = built(on_part(json!({"clearance": 0, "rows": 1, "columns": 1})));
         assert_eq!(out["pocket_mm"], json!([30.0, 20.0]));

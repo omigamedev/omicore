@@ -315,6 +315,23 @@ mod tests {
     }
 
     #[test]
+    fn the_most_parts_a_run_lays_out_stay_within_256_host_calls() {
+        // Two stacks of 16 layers: 32 parts. Three copies each is 96 placements, past what a run
+        // can place: refused before anything is built. Two each fit.
+        let mut h = Fake::default();
+        let tall = json!({"teeth": 30, "compound": true, "teeth2": 20, "layers": 12, "layers2": 4});
+        execute(&mut h, "gear-plate", &tall).unwrap();
+        execute(&mut h, "gear-plate", &tall).unwrap();
+        let before = h.features().len();
+        assert!(matches!(execute(&mut h, "layout", &json!({"copies": 3, "sheets": 20})), Err(Failure::Input("copies", _))));
+        assert_eq!(h.features().len(), before);
+        h.forget_calls();
+        let out = execute(&mut h, "layout", &json!({"copies": 2, "sheets": 20})).unwrap();
+        assert_eq!(out["placed"], json!(64));
+        assert!(h.calls.len() <= 256, "{} host calls", h.calls.len());
+    }
+
+    #[test]
     fn picks_choose_the_parts_and_bad_inputs_are_refused() {
         let mut h = with_gears();
         let out = execute(&mut h, "layout", &json!({"parts": [{"type": "body", "name": "Gear z24 m2 layer 2"}]})).unwrap();

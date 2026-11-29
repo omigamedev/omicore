@@ -514,6 +514,19 @@ mod tests {
     }
 
     #[test]
+    fn the_tallest_stacks_stay_within_256_host_calls() {
+        for params in [
+            json!({"teeth": 150, "compound": true, "teeth2": 140, "layers": 12, "layers2": 4, "style": "helical", "helix": 30}),
+            json!({"kind": "ring", "teeth": 150, "layers": 12, "pins": 6, "style": "herringbone"}),
+            json!({"kind": "rack", "teeth": 150, "layers": 12, "pins": 6}),
+        ] {
+            let (h, out) = built(params.clone());
+            assert_eq!(out["layers"].as_u64(), Some(if params["compound"] == json!(true) { 16 } else { 12 }));
+            assert!(h.calls.len() <= 256, "{params}: {} host calls", h.calls.len());
+        }
+    }
+
+    #[test]
     fn fits_give_and_take_by_material() {
         assert_eq!(allowance("press", "plywood"), -0.1);
         assert_eq!(allowance("press", "acrylic"), -0.05);

@@ -378,7 +378,9 @@ layers). From a script: `{"command": "sheet.export_dxf", "params": {"body": "Gea
 lands on its layer; give C02 your cut settings, C03 your engraving's (LightBurn fills score lines
 and engraving alike, so OmiLaser Export, which keeps them apart, is the better route for parts with
 both), and set the kerf offset as the profile says, 0 when OmiLaser grew the outlines. One file is
-one part; Layout and OmiLaser Export put many on a sheet.
+one part; Layout and OmiLaser Export put many on a sheet. A gear's flanks are written exactly, as
+splines; for a program that reads only lines and arcs, export with `"curves": "arcs"` (tangent arcs
+within 0.001 mm).
 
 ## Role names for OmiLaser Export
 
