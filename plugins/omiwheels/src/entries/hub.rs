@@ -308,10 +308,17 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
 }
 
 /// A pin printed lying on its side: a circle with flats top and bottom (0.8 of its radius from
-/// its axis), its bottom flat at z = 0, drawn across X. A track's printed pins are these too.
-pub(crate) fn pin_section(d: f64) -> Vec<Piece> {
+/// its axis), its bottom flat at z = 0, drawn across X.
+fn pin_section(d: f64) -> Vec<Piece> {
+    pin_section_at(d, 0.8)
+}
+
+/// A pin printed lying on its side, its flats `flat` of its radius from its axis: at 0.7 or less,
+/// the round left under it leans at most 45° from vertical where it meets the bottom flat. A
+/// track's printed pins take 0.7.
+pub(crate) fn pin_section_at(d: f64, flat: f64) -> Vec<Piece> {
     let r = d / 2.0;
-    let f = 0.8 * r;
+    let f = flat * r;
     let x = (r * r - f * f).sqrt();
     let c = [0.0, f];
     vec![

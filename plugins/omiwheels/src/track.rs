@@ -224,17 +224,30 @@ impl Link {
 
     /// The window's side, as drawn on the plane through the link: from barrel A, round its far side,
     /// to past the end of the centre band, the whole height, so the window opens through the link
-    /// and dirt falls out of it. Barrel A stays round where the teeth seat on it (a hair larger, so
-    /// that no face is left tangent to its top and bottom).
+    /// and dirt falls out of it. Barrel A stays round over its top, where the sprocket's pockets
+    /// seat on it (a hair larger, so that no face is left tangent to its top), and below its
+    /// middle it leans down to the bed as its foot does, so nothing in the window overhangs: its
+    /// corner there stays inside the pocket's clearance.
     pub fn window_cut(&self) -> Vec<Piece> {
-        let (p, r, e) = (self.pitch, self.r, self.end);
+        let (p, r, e, l) = (self.pitch, self.r, self.end, self.lean);
         let big = r + 0.05;
         let x = p - r - e + 0.5;
-        let (low, high) = (round(r - big), round(r + big));
+        let high = round(r + big);
+        // Where the barrel's side leans `l` from vertical, and where that face meets the bed.
+        let touch = [round(big * l.cos()), round(r - big * l.sin())];
+        let bed = round(touch[0] - touch[1] * l.tan());
         vec![
-            Piece::Line(tidy(&[[0.0, high], [0.0, 2.0 * r + 1.0], [x, 2.0 * r + 1.0], [x, -1.0], [0.0, -1.0], [0.0, low]])),
-            Piece::Arc { c: [0.0, round(r)], a: [0.0, low], b: [0.0, high] },
+            Piece::Line(tidy(&[[0.0, high], [0.0, 2.0 * r + 1.0], [x, 2.0 * r + 1.0], [x, -1.0], [bed, -1.0], [bed, 0.0], touch])),
+            Piece::Arc { c: [0.0, round(r)], a: touch, b: [0.0, high] },
         ]
+    }
+
+    /// How far barrel A's foot reaches into the window along the bed: where the window's side
+    /// meets it ([`Link::window_cut`]).
+    pub fn window_foot(&self) -> f64 {
+        let (r, l) = (self.r, self.lean);
+        let big = r + 0.05;
+        big * l.cos() - (r - big * l.sin()) * l.tan()
     }
 
     /// The guide horn's side, on the plane through the link: on the inner face of the outer band,
@@ -700,6 +713,13 @@ mod tests {
         // The horn: its front face clear of the neighbour's barrel, its top 2 mm or so long.
         let horn = link.horn_profile().unwrap();
         assert!(near(horn[0][0], 3.85, 1e-6) && link.horn_top() > 1.5 && link.horn_top() < 6.0, "{horn:?}");
+        // In the window barrel A leans down to the bed as its foot does: the window cut runs round
+        // its top, and its corner on the bed stays inside a 0.5 mm pocket's clearance of the pin.
+        let window = link.window_cut();
+        assert!(clearance(&window, [5.0, 3.3]) > 0.0 && clearance(&window, [0.5, 6.0]) < 0.0 && clearance(&window, [0.3, 0.2]) < 0.0);
+        let foot = link.window_foot();
+        assert!(near(foot, 3.35 * 0.5f64.sqrt() - (3.3 - 3.35 * 0.5f64.sqrt()), 1e-9) && foot.hypot(3.3) < 3.3 + 0.5, "{foot}");
+        assert!(clearance(&window, [foot + 0.05, 0.01]) > 0.0 && clearance(&window, [foot - 0.05, 0.01]) < 0.0);
         // The print face lies on a pad of the outer band, between the groove and the feet.
         let (at, depth) = link.print_point(0.4).unwrap();
         assert!(depth >= omicore::kit::PRINT_FACE_MARGIN && at[1] > 10.0 && !(3.5..7.5).contains(&at[0]), "{at:?} {depth}");

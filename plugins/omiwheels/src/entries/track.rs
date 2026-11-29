@@ -5,7 +5,7 @@
 //! Each part prints without supports: the links on their outer face with teardrop pin holes, the
 //! sprocket, the wheels and the tensioner flat. The geometry is [`crate::track`]'s.
 
-use super::{closed, hex_field, hub::pin_section, readme, round, short, tidy, warn, Ctx};
+use super::{closed, hex_field, hub::pin_section_at, readme, round, short, tidy, warn, Ctx};
 use crate::section::{hexagon, Hex};
 use crate::track::{grown, plate, slot, wheel_profile, Hinge, Link, Loop, Run as Leg, Sprocket};
 use crate::{Failure, Host};
@@ -23,6 +23,10 @@ pub const HOST_CALLS: usize = 256;
 
 /// A snap link's stud across, as a share of its barrel's diameter.
 const STUD: f64 = 0.3;
+
+/// A printed pin's flats, as a share of its radius from its axis: the round under it then leans
+/// 44° from vertical where it meets the flat it prints on.
+const PIN_FLAT: f64 = 0.7;
 
 pub fn track() -> Entry {
     const LINKS: [Opt; 2] = [
@@ -665,7 +669,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     let mut pin_part = None;
     if let (Some((d, l)), Some(stem)) = (plan.printed_pin(), &pin_stem) {
         let (part, name) = run.part(stem)?;
-        let s = run.sketch(&Sketch::of(format!("{name} section"), Plane::Facing(0.0, -l / 2.0), &pin_section(d)))?;
+        let s = run.sketch(&Sketch::of(format!("{name} section"), Plane::Facing(0.0, -l / 2.0), &pin_section_at(d, PIN_FLAT)))?;
         run.feature("solid.extrude", json!({"sketch": s, "distance": round(l), "operation": "new", "name": name, "body_name": name}))?;
         run.print_face([0.0, 0.0, 0.0])?;
         bodies.push(run.body());
@@ -823,7 +827,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     };
     place_set(&mut run, link_part, r, false)?;
     if let (Some(pin), Some((d, _))) = (pin_part, plan.printed_pin()) {
-        place_set(&mut run, pin, 0.8 * d / 2.0, true)?;
+        place_set(&mut run, pin, PIN_FLAT * d / 2.0, true)?;
     }
     // The sprocket on its hex, the idler on its tensioner, the road wheels under the bottom run.
     let radius = sprocket.radius();
