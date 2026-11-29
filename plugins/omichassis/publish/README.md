@@ -232,7 +232,7 @@ screws down the thread for more. A spring that would go solid before the stroke 
 | Linkage | How the servo steers |
 |---|---|
 | **Bellcranks and drag link** (default) | Two bellcranks, the right one the servo saver on the servo's output, the left one on a post with the grid's holes, joined by a drag link: the tie rods run from their output arms |
-| **Rack and pinion** | A rack sliding across the car on a dovetail rail, its pinion the servo saver's ring: the tie rods run from the rack's ends |
+| **Rack and pinion** | A rack sliding across the car on a dovetail rail, its pinion the servo saver's ring: the tie rods run from the rack's ends. The groove under the rack is closed at its right end and open at its left, where it slides onto the rail |
 
 ![The rack and pinion](images/steering-rack.png)
 
