@@ -1,0 +1,245 @@
+# OmiDrive: a SolidCraft plugin
+
+The driveline of a printed RC model or robot. OmiDrive makes shafts, universal joints, couplings,
+bearings and adaptors, each part a component that prints without supports in the orientation it
+marks, joined so that SolidCraft's motion turns and slides it. Its commands sit behind one button,
+**Drive**, in the Plugins group on the Model tab, and in the Plugins menu:
+
+| Entry | What it makes |
+|---|---|
+| `shaft` | **Shaft**: plain, stepped and telescoping shafts in seven profiles, printed lying on a flat, or a bought steel rod with its cut length |
+| `ujoint` | **Universal joint**: single and double Cardan joints printed in place, or on bought pins, placed bent and joined so the output ripples as the formula says |
+| `coupling` | **Coupling**: rigid sleeves, clamps, jaw couplings with a TPU spider, Oldham couplings, drive dogs, dogbones with their cups, and CVDs |
+| `bearing` | **Bearing**: roller and ball bearings printed in place, bushings, thrust washers and seats for bought bearings, in pillow blocks, flanges or inserts on the grid |
+| `adaptor` | **Adaptor**: shaft and bearing sleeves, ball-stud bosses and spring perches, joining a bought part to a printed one |
+
+![A driveshaft of two universal joints and a telescoping shaft, bent, made by OmiDrive](images/omidrive-landscape.png)
+
+Everything OmiDrive makes is ordinary SolidCraft modelling: sketches extruded and revolved, cut
+and joined, named after the part ("Shaft hex 6 x 60 start chamfer", "U-joint yoke A 13 ear 1"). A
+run is a single undo step. The plugin needs no file, network or settings access. The pictures here
+are SolidCraft's own renders of what OmiDrive made.
+
+## Install
+
+**Requires SolidCraft 0.51.0 or later.** OmiDrive's version follows the SolidCraft release it
+targets: 0.51.0 is built for SolidCraft 0.51 and tested on 0.51.2.
+
+Download `omidrive-0.51.0.zip` from the
+[latest release](https://github.com/omigamedev/omidrive/releases/latest). In SolidCraft (desktop),
+open **Preferences > Plugins > Install plugin…** and pick it. The review lists the SolidCraft
+commands it may use (sketches, extrudes, revolves, Shaft Spline, components, joints, the design's
+parameters and print faces); it asks for no file or network access. OmiDrive's plugin id is
+`omidrive`, so its commands are `omidrive.shaft`, `omidrive.ujoint` and so on.
+
+**Updates.** SolidCraft looks for newer versions itself, at each start and once a day, among the
+releases of [omigamedev/omidrive](https://github.com/omigamedev/omidrive). A newer one shows
+**Update to …** on the plugin's card in **Preferences > Plugins**.
+
+## The scale and the printer
+
+Every size left at 0 is the 1/10 size drawn at the design's scale, the `omi_scale` parameter every
+Omi plugin reads (10 for 1/10; OmiPrint's **Printer profile** writes it): a 6 mm hex shaft 60 long
+at 1/10, 3 mm and 25 long at 1/24. A size you type is used as it is. Fits, gaps, walls and the
+overhang limit never scale: they come from the printer profile's parameters (a Bambu Lab P2S with
+a 0.4 mm nozzle, PETG, when the design has none).
+
+## Shafts
+
+A **plain** shaft is one profile end to end. A **stepped** shaft has two to six segments, each
+with its own profile, size and length: journals for bearings, seats for gears, a shoulder where
+the size drops (a segment left at 0 is a millimetre less than the one before). A **telescoping**
+pair is a slip shaft in a tube, the driveshaft of a car whose suspension moves.
+
+Every printed shaft prints **lying along its axis**, so its layers run along it and carry the
+torque: printed upright, a shaft snaps across its layers. It lies on a flat cut where its round
+leans 45°, and a stepped shaft's segments all lie on the flat the smallest needs (a larger hex's
+bottom face is cut there, and the reply says by how much). The print face is marked on that flat.
+
+## Profiles
+
+- **Round**: for bearings and bushings; a set screw, a pin or a press fit holds what goes on it.
+- **D** and **double D**: a flat (two) a set screw bears on; a double D goes into its bore two
+  ways only, so the parts at its ends stay in phase. Across the flat is 0.5 off a D's size and
+  0.7 of a double D's unless you give it.
+- **Hexagon** and **square**: sized across their flats, lying on a face.
+- **Keyed**: round with a printed key on top, the parallel key DIN 6885 gives for the diameter.
+- **Spline**: involute teeth cut by SolidCraft's own **Shaft Spline**, about 1 mm module at 1/10,
+  with a wide master tooth on top so it goes into its hub one way only. It lies on a flat at 0.9
+  of its radius.
+
+## Ends
+
+Each end is plain, **chamfered** 45° so it starts into its bore, **cross-drilled** for a steel pin
+(at most 0.4 of the shaft across; 0.35 of it by default, a 12 mm wheel hex's 2 mm pin on a 6 mm
+shaft), or, on a steel shaft only, **grooved** for a DIN 6799 E-clip: a 0.6 mm groove snaps a
+printed shaft, which takes a stepped shaft's shoulder instead. The cross hole is upright as the
+shaft prints, so it is round, and its pin is pressed in (the printer's press fit on top of its hole
+compensation).
+
+## Telescoping shafts
+
+The slip shaft slides in a **hex tube** lying on a face: compact round its bore, balanced as it
+turns, and printed without a roof over the bore but its own 45° one. The bore is the slip shaft's
+profile with the sliding fit on top of the hole compensation; a splined bore's top teeth would
+print in the air, so they go under a 45° roof with a short bridge across, and the master tooth's
+gap is under it, so the shaft still goes in one way.
+
+- **Travel**: the suspension's change of length and a fifth more; the slider joint has it as its
+  limits, from pushed together to pulled out.
+- **Overlap**: what stays in the tube at full travel, 1.5 to 2 times the slip shaft's size, which
+  keeps it straight under torque.
+- A round slip shaft would turn in its tube and is refused; a hex or a square goes in several
+  ways, and the reply says to mark the halves so the joints at its ends stay in phase.
+
+## Bought steel shafts
+
+**Bought steel rod** makes the shaft a reference body of a 2 to 8 mm round, D or hex rod (silver
+steel, a ground shaft, hex stock), about seven times as strong in torsion as a printed one. The
+reply gives its cut length, the flat to file on a D, the holes to drill and the grooves to cut, and
+the catalogue bearings whose bore takes it. A telescoping pair's slip shaft can be the steel one,
+in a printed tube.
+
+## Strength
+
+The reply gives the torque the thinnest section carries, τ = 16 T / (π d³) over the largest circle
+inside it, against an allowable shear of 20 MPa printed (lying, PETG or nylon; a proposal, as no
+test data was found) and 150 MPa steel. Give **Torque to check** and it gives the stress, and
+warns past the allowable: a 1/10 car's half shaft sees about 0.5 N·m.
+
+## Universal joints
+
+A **single** Cardan joint is two yokes and a cross; a **double** one shares a centre yoke between
+two crosses, its pins in phase, so that bent alike the second joint undoes the first's ripple.
+Sizes follow DIN 808: outside Ø twice the larger bore (more where the cross and its pins need
+it), a single joint 2.1 Ø long, a double joint's crosses 1.25 Ø apart.
+
+The joint is **printed in place, lying on its side**: every part stands on one flat, the axis along
+it, the two pin axes 45° either side of up, so every ear and every pin leans 45° and nothing hangs.
+The cross is a square ring standing on a corner; its upper sides carry pins out into the upper
+ears, and the lower ears carry pins in, through holes in its lower sides, so no pin starts in the
+air. Print it straight (**Bend** 0), break the parts free by turning the yokes, and it turns.
+
+The plan for these parts printed them as separate pieces with the yokes' pin axes vertical; a
+yoke lying that way hangs its upper ear in the air, so OmiDrive lays the pin axes at 45° instead.
+
+## Cross pins
+
+- **Printed in place**: the pins are the ring's and the ears' own, the printer's print-in-place gap
+  round them.
+- **1.75 mm filament** and **steel pins**: the ring and every ear have holes instead, a press fit
+  in the ring, a sliding one in the ears; four short pins per cross go in from outside once the
+  joint is printed. The reply gives their length. M2 or M3 screw shanks do as steel pins.
+
+Each shaft is held in its yoke by a **set screw** tapping its own thread from the top, a **cross
+pin** through the hub and the shaft (the shaft's own cross hole), or its fit.
+
+## Angles and speed
+
+The ears are made long enough for the **Max angle**: the reply gives the angle the parts allow,
+the bend before a corner of the ring, a pin or the other yoke's ears comes within the gap of a hub,
+over the whole swing.
+
+A single joint's output speeds up and slows down twice a turn when it is bent: ω₂ / ω₁ = cos β /
+(1 − sin²β cos²γ), between cos β and 1 / cos β, a swing of sin²β / cos β (3.1 % at 10°, 12.4 % at
+20°, 28.9 % at 30°). **Bend** places the joint bent that far, joined with revolute joints from
+yoke to cross to yoke closing a loop with the output's bearing: drive the input yoke's joint and
+the output follows the formula exactly. A double joint takes half the bend at each cross and runs
+at constant speed. **Speed (rpm)** warns past Spicer's advisory, about 31.6 / ω, which heavy fast
+shafts should keep under.
+
+## Couplings
+
+- **Rigid sleeve**: bored for a shaft at each end, a set screw on each.
+- **Clamp**: split along one side and squeezed onto each shaft by a screw across the slit into a
+  nut pocket: holds round shafts with no flat.
+- **Jaw with a TPU spider**: two hubs whose 2 to 4 jaws interleave with a spider filling the gaps;
+  it takes a little misalignment and damps shocks. Print the spider flat in TPU.
+- **Oldham**: two hubs with tongues and a disc with a slot for each, square to each other: shafts
+  offset side to side. The disc prints flat, its lower slot a short bridge.
+- **Drive dog**: two hubs whose dogs interleave with a degree of play, which come apart along the
+  axis.
+- **Dogbone and cups**: a bone with a ball at each end, a steel pin through each, plunging in two
+  slotted cups as the suspension moves. The slots are as long as the **plunge**; the pin stays
+  inside the mouth at full droop and short of the slot's end at full bump; the mouth opens for the
+  **max angle**, tan β = (mouth radius − bone / 2) / depth. The bone prints lying, the cups mouth
+  up.
+- **CVD**: a dogbone whose wheel cup has round holes for the pin: the bone turns on it there and
+  does not plunge.
+
+Hubs, jaws and cups print standing on their bore's end, so jaw and slot walls are perimeters. Hub
+A turns on a revolute joint, hub B with it through a gear link of 1; an Oldham disc slides on two
+sliders; a dogbone plunges in cup A on a slider limited to the plunge.
+
+## Bores and fixings
+
+Every bore takes any of omicore's shapes: round, D, double D, hexagon, square or a keyway. Its
+size is the shaft's; the fit (snug for a hub on its shaft, press, sliding) and the printer's hole
+compensation are added. A bore that ends inside a part facing the bed ends in a 90° cone, and holes
+across a part standing up are teardrops.
+
+Set screws tap their own thread (ISO 4029, cup point); clamp screws are socket head screws
+(ISO 4762) into a hex nut (ISO 4032) whose pocket has a flat on top. The reply lists what to buy.
+
+## Bearings
+
+- **Roller bearing, printed in place**: races and rollers standing on the bed, each roller held in
+  the races' grooves by a 45° ridge round its middle, the print-in-place gap square to every face.
+- **Ball bearing, printed in place**: each ball on the flat where its round leans 45°, in 90° V
+  grooves with lips; as wide as its balls need.
+- **Plain bushing** and **thrust washer**: a sliding fit; a shaft that is not round turns on its
+  corners' circle.
+- **Seat for a bought bearing**: a pocket of the catalogue bearing's outside Ø with the hole
+  compensation and a light press (0.075 a side), opening upwards onto a backing lip 1.25 in (2.5
+  on larger bearings), with a 0.4 lead-in. The catalogue is omicore's: MR63 to 6802 and 6900,
+  shielded widths kept.
+
+The outer race stays put, the inner race turns on it, and every roller or ball goes round at the
+cage's speed, geared to the inner race. Printed bearings suit pivots, wheels and slow shafts; at a
+motor's speed a bought bearing's seat lasts.
+
+## Housings
+
+A bearing goes in a **pillow block** (on a base with two holes, holding a shaft parallel to a
+plate; printed on its side face so the bearing's axis stands up, its holes teardrops), a
+**flange** (a plate square to the shaft with 2 or 4 bolts, or 3 on a circle), an **insert** (a
+plain ring to press into a case), or nothing. A printed bearing's outer race is the housing itself.
+
+Mounting holes lie on the building-block grid: the **Omi grid** (4.8 mm holes 10 mm apart at 1/10,
+following the scale) or the **toy grid** (4.8 mm holes 8 mm apart at every scale), so a housing
+pins or screws to any Omi plate, beam or mount; or M3 holes with no grid.
+
+## Adaptors
+
+- **Shaft sleeve**: a bought shaft inside (a motor's D shaft, a steel pin), a printed hex, round,
+  D, double D or square outside for the outer part's bore: motor shaft to hex, shaft to shaft, a
+  gear's bore to a shaft, a steel pin in a grid hole.
+- **Bearing sleeve**: a catalogue bearing on a shaft of another size or profile, its outside a
+  light press in the bearing's bore, on a collar against the inner race.
+- **Ball-stud boss**: a tapped boss for an M2 to M4 ball stud, on a base with grid holes.
+- **Spring perch**: a flange and a spigot that centres a bought spring on a shaft or a shock body.
+
+The bought shaft is held by a press fit, a hole across for the outer part's set screw, a clamp
+slit, or glue. Wheel hexes, set-screw, servo and flange hubs are OmiWheels' `hub`
+([omigamedev/omiwheels](https://github.com/omigamedev/omiwheels)); servo horn plates are OmiPower's
+`servo-mount`.
+
+## Fits and printing
+
+Every printed fit is the printer profile's hole compensation plus a fit class: press, snug,
+sliding or loose. Parts printed together keep the print-in-place gap (`print_gap`, or the larger
+of it and the layer gap above one another); 45° faces get √2 of it radially, so the gap square to
+them is the gap.
+
+Each part marks its **print face**, so a 3MF or STL export laid on print faces, or **Send to
+Slicer**, lays it flat in the orientation it was designed for. Parts printed together (a universal
+joint, a printed bearing) print where they are: send them as they lie, together, not laid one by one
+on their print faces.
+
+A form's live preview leaves out print faces and joints. Placement: **Plane** puts the part's axis
+along Z (XY), Y (XZ) or X (YZ); on YZ a universal joint lies as it prints.
+
+## Licence
+
+MIT. OmiDrive is built on [omicore](https://github.com/omigamedev/omicore), the Omi plugins' shared
+library.
