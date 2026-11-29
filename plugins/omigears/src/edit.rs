@@ -31,7 +31,7 @@
 //! Records are written only by an entry's run, so they follow undo and redo with the gear.
 
 use crate::entries;
-use crate::model::{component_at, world_of, Place, V3};
+use crate::model::{placement_of, world_of, Place, V3};
 use crate::schema::{pick, Entry, Ty};
 use crate::{Failure, Host};
 use serde_json::{json, Map, Value};
@@ -457,7 +457,7 @@ fn edit(host: &mut dyn Host, key: &str, record: &Record, given: &Value) -> Resul
         modes,
         user,
         home,
-        home_at: component_at(&components, home),
+        home_at: placement_of(&components, home),
         active,
         activated: false,
         own_names: own_names(&design, &components, record, &old),

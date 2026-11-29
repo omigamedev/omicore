@@ -1,0 +1,23 @@
+{
+  "entry": "battery",
+  "description": "A slot for any 18650, flat top to protected: a 12 mm coil spring takes up 6.3 mm of spread",
+  "params": {
+    "cell": "18650-any",
+    "series": 1,
+    "contact": "spring"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "cell": "18650, any (flat to protected)"
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 12139.02
+      }
+    },
+    "tolerance": 0.001
+  }
+}

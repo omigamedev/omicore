@@ -1,0 +1,15 @@
+{
+  "entry": "rim",
+  "description": "A printer that compensates its holes in the slicer: the hex pocket is 12.15 across",
+  "params": {},
+  "design": "no-hole-compensation.sc",
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 14875.71
+      }
+    },
+    "tolerance": 0.001
+  }
+}

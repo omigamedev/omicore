@@ -1,0 +1,37 @@
+{
+  "entry": "tray",
+  "description": "Defaults: a tray for a 2S hard case, rails, two strap slots a side, a lead notch, grid holes in the floor",
+  "params": {},
+  "expect": {
+    "reply": {
+      "result": {
+        "pack": "2S LiPo, standard hard case"
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 21210.94
+      },
+      "bodies": [
+        {
+          "name": "Battery tray 2S",
+          "volume_mm3": 21210.94,
+          "bbox": {
+            "min": [
+              -71.775,
+              -31.575,
+              0.0
+            ],
+            "max": [
+              71.775,
+              31.575,
+              10.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

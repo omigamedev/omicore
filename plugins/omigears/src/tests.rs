@@ -25,6 +25,11 @@ pub(crate) fn untouched(h: &Fake) -> bool {
     h.names().iter().all(|c| entries::READS.contains(c))
 }
 
+/// Each body marked to print on a face, and the point that marked it, in the order marked.
+pub(crate) fn print_points(h: &Fake) -> Vec<(String, [f64; 3])> {
+    h.print_faces.iter().map(|(body, _, p)| (body.clone(), [0, 1, 2].map(|i| p[i].as_f64().unwrap_or(f64::NAN)))).collect()
+}
+
 #[test]
 fn the_manifest_is_written_from_the_entries() {
     let text = plugin_json();
@@ -136,7 +141,7 @@ fn a_spur_gear_is_a_component_with_one_sketch_and_one_extrude() {
     // Nothing is placed or joined: one gear on XY stays where it is drawn.
     assert!(h.args("occurrence.move").is_empty() && h.args("joint.as_built").is_empty());
     // It lies on its bottom face, marked midway between the bore (2.5) and the root circle (16.125).
-    assert_eq!(h.print_points(), [("Spur gear z24 m1.5".to_string(), [9.3125, 0.0, 0.0])]);
+    assert_eq!(print_points(&h), [("Spur gear z24 m1.5".to_string(), [9.3125, 0.0, 0.0])]);
     assert_eq!(out["print_faces"], json!(["Spur gear z24 m1.5"]));
     // Its sketches are hidden with its Sketches folder (placement 2).
     assert_eq!(h.args("browser.visibility")[0], &json!({"visible": false, "tree_folders": ["o:2/sketches"]}));
@@ -445,7 +450,7 @@ fn a_field_sent_without_the_flag_or_choice_it_hangs_off_is_kept() {
     let mut all = entries::all();
     all.push(edit::entry());
     for entry in &all {
-        assert_eq!(schema::dropped_without_controllers(entry), Vec::<&str>::new(), "{}", entry.name);
+        assert_eq!(schema::dropped_when_left_out(entry), Vec::<&str>::new(), "{}", entry.name);
     }
     let when = |entry: &str, key: &str| entries::find(entry).unwrap().field(key).unwrap().schema()["x-solidcraft-visible-when"].clone();
     for (entry, key, flag) in [("bevel", "mate_bore", "mate"), ("bevel", "joints", "mate"), ("cycloidal", "mate_bore", "mate"), ("ratchet", "pawl_pivot", "pawl"), ("ratchet", "joints", "pawl"), ("gear-train", "plate", "frame")] {
@@ -467,7 +472,7 @@ fn every_part_lies_on_a_flat_face_away_from_its_edges() {
         let mut h = Fake::default();
         let out = build(&mut h, entry, params).unwrap();
         assert_eq!(out["print_faces"].as_array().unwrap().len(), h.comps.len(), "{entry}: {out}");
-        h.print_points()
+        print_points(&h)
     };
     // A ring between its tooth spaces' roots (62.5) and its outside (68.5).
     assert_eq!(face("internal", json!({})), [("Internal gear z60 m2".to_string(), [65.5, 0.0, 0.0])]);

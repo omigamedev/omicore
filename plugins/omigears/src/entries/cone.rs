@@ -140,7 +140,7 @@ impl Cone {
         }
         // It stands on its back face, the flat ring behind the teeth: out to the back cone.
         let back = blank.corners.iter().filter(|c| c[1].abs() < 1e-9).map(|c| c[0]).fold(0.0, f64::max);
-        run.print_face(on_base(bore_reach(&self.bore), back));
+        run.print_face(on_base(bore_reach(&self.bore), back))?;
         Ok(part)
     }
 

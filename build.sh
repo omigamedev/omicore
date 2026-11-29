@@ -42,7 +42,9 @@ done
 # The package as Install unpacks it: the manifest, the component, the licences, the icons and the
 # pictures.
 STAGE="target/omi/$PLUGIN/package"
-rm -rf "target/omi/$PLUGIN"
+# Only the package: tools/shots.py keeps its designs, its scratch plugins folder and the images in
+# target/omi/<id>/ too, and a build during a render must not pull them away.
+rm -rf "$STAGE"
 mkdir -p "$STAGE/icons"
 
 # The manifest is written from the entries' declarations (omicore's schema, the plugin's entries).

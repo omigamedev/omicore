@@ -1,0 +1,20 @@
+{
+  "entry": "rim",
+  "description": "A 2.8 in truck rim, its beadlock's screws tapped into it, with a block tire",
+  "params": {
+    "class": "truck",
+    "beadlock": "ring",
+    "beadlock_fixing": "tapped",
+    "tire": true,
+    "tread": "blocks"
+  },
+  "expect": {
+    "model": {
+      "body_count": 4,
+      "total": {
+        "volume_mm3": 248628.8
+      }
+    },
+    "tolerance": 0.001
+  }
+}

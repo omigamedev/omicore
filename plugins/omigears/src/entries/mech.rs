@@ -191,7 +191,7 @@ fn build_pulley(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value,
     let body = body.unwrap_or_default();
     add_hub(&mut run, &name, hub.as_ref(), &bore, height)?;
     // It lies on its bottom, the lower flange's or the teeth's: the upper flange slopes to print.
-    run.print_face(on_base(bore_reach(&bore), core));
+    run.print_face(on_base(bore_reach(&bore), core))?;
     let mut out = json!({
         "body": body,
         "bodies": [body],
@@ -238,7 +238,7 @@ fn build_ratchet(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value
     pieces.extend(bore.outline([0.0, 0.0], 0.0));
     slab(&mut run, &name, &pieces, thickness)?;
     add_hub(&mut run, &name, hub.as_ref(), &bore, thickness)?;
-    run.print_face(on_base(bore_reach(&bore), r.root_radius()));
+    run.print_face(on_base(bore_reach(&bore), r.root_radius()))?;
     let mut bodies = vec![run.body()];
     let mut out = json!({
         "teeth": r.teeth,
@@ -260,7 +260,7 @@ fn build_ratchet(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value
         slab(&mut run, &name, &pawl.outline, thickness)?;
         // The pawl is drawn about its pivot: the boss round the pivot hole is whole.
         let pivot_hole = (p.num("pawl_pivot") + fit.clearance.max(0.05)) / 2.0;
-        run.print_face(on_base(pivot_hole, p.num("pawl_pivot") / 2.0 + 2.5));
+        run.print_face(on_base(pivot_hole, p.num("pawl_pivot") / 2.0 + 2.5))?;
         bodies.push(run.body());
         run.place(index, Place::shift([pawl.pivot[0], pawl.pivot[1], 0.0]));
         if p.flag("joints") {
@@ -317,7 +317,7 @@ fn build_geneva(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value,
     let sketch = run.sketch(&Sketch::of(format!("{name} pin profile"), Plane::Across(base), &pieces))?;
     run.feature("solid.extrude", json!({"sketch": sketch, "distance": round(thickness + gap), "operation": "join", "targets": [driver_body], "name": format!("{name} pin and disc")}))?;
     // It lies on its base disc, the pin and the locking disc on top.
-    run.print_face(on_base(bore_reach(&driver_bore), base_radius));
+    run.print_face(on_base(bore_reach(&driver_bore), base_radius))?;
     // It rests with its pin pointing away from the wheel, so its disc holds the wheel.
     run.place(driver, Place::about_z(PI));
     run.progress(0.6, "wheel");
@@ -325,7 +325,7 @@ fn build_geneva(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value,
     wheel.extend(bore.outline([0.0, 0.0], 0.0));
     slab(&mut run, &name, &wheel, thickness)?;
     // Round the bore, inside the slots' floors.
-    run.print_face(on_base(bore_reach(&bore), g.slot_floor()));
+    run.print_face(on_base(bore_reach(&bore), g.slot_floor()))?;
     let wheel_body = run.body();
     // A hollow of its rim faces the driver: half a step round from a slot.
     run.place(wheel_part, Place::about_z(PI - PI / f64::from(slots)).then(&Place::shift([centre, 0.0, base + gap])));
@@ -381,7 +381,7 @@ fn build_sprocket(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Valu
     pieces.extend(bore.outline([0.0, 0.0], 0.0));
     slab(&mut run, &name, &pieces, thickness)?;
     add_hub(&mut run, &name, hub.as_ref(), &bore, thickness)?;
-    run.print_face(on_base(bore_reach(&bore), s.root_radius()));
+    run.print_face(on_base(bore_reach(&bore), s.root_radius()))?;
     let body = run.body();
     let mut out = json!({
         "body": body,

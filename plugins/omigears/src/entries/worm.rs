@@ -95,7 +95,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Fa
     let ends = run.sketch(&Sketch::of(format!("{name} length"), Plane::Across(0.0), &[Piece::Circle { c: [0.0, 0.0], r: wc.tip + w.module }]))?;
     run.feature("solid.extrude", json!({"sketch": ends, "distance": round(len), "operation": "intersect", "targets": [body], "name": format!("{name} cut to length")}))?;
     // It stands on an end, cut flat: in the core, round the bore.
-    run.print_face(on_base(bore_reach(&bore), wc.root));
+    run.print_face(on_base(bore_reach(&bore), wc.root))?;
     let mut bodies = vec![body];
     let mut out = json!({
         "starts": w.starts,

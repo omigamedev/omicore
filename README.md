@@ -13,7 +13,7 @@ in this repository, which it holds as a git submodule (`core/`).
 |---|---|---|---|
 | OmiGears | [omigears](https://github.com/omigamedev/omigears) | Gears, gear pairs and gearboxes, pulleys, sprockets, ratchets and Geneva drives | 0.50.3 released; 0.51.0 built (unreleased) |
 | OmiPrint | [omiprint](https://github.com/omigamedev/omiprint) | `printer`, `print-check`, `fastener`, `split` | `printer` and `fastener` built (0.51.0, unreleased); `print-check` and `split` planned |
-| OmiWheels | [omiwheels](https://github.com/omigamedev/omiwheels) | `rim`, `tire`, `hub`, `track` | planned |
+| OmiWheels | [omiwheels](https://github.com/omigamedev/omiwheels) | `rim`, `tire`, `hub`, `track` | `rim`, `tire` and `hub` built (0.51.0, unreleased); `track` planned |
 | OmiDrive | [omidrive](https://github.com/omigamedev/omidrive) | `shaft`, `ujoint`, `coupling`, `bearing`, `adaptor`, `differential`, `gearbox`, `axle` | planned |
 | OmiChassis | [omichassis](https://github.com/omigamedev/omichassis) | `balljoint`, `arm`, `knuckle`, `shock`, `steering`, `block`, `bracket` | planned |
 | OmiPower | [omipower](https://github.com/omigamedev/omipower) | `battery`, `motor-mount`, `servo-mount`, `tray` | planned |
@@ -68,6 +68,8 @@ build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 | `plugins/omigears/src/edit.rs` | The records and Edit gear |
 | `plugins/omiprint/src/entries/` | OmiPrint's commands: the printer profile (its form filled by a dialog hook) and its test pieces, and fastener holes |
 | `plugins/omiprint/src/holes.rs` | What each kind of fastener hole cuts, in each print orientation, so that it prints without support |
+| `plugins/omiwheels/src/section.rs` | A wheel's geometry: the classes and wheel hexes, the rim's section with its bead seats, the tire's section and hollow, and the treads' lugs |
+| `plugins/omiwheels/src/entries/` | OmiWheels' commands: rims (with their beadlock rings and their tires), tires and their inserts, and hubs |
 
 `./build.sh --plugin <id>` writes the plugin's `plugin.json` (`cargo run -p <id> --example
 <id>-manifest`), runs the tests of omicore and the plugin, builds the component, and zips the

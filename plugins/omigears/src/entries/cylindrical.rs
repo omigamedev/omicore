@@ -165,7 +165,7 @@ impl Wheel {
         let g = &self.gear;
         let hole = self.bore.outline([0.0, 0.0], 0.0);
         // A preview draws each flank through the fewest points a smooth curve takes.
-        let flank_points = if run.is_preview() { crate::tooth::LEAST_FIT_POINTS as u32 } else { g.flank_points };
+        let flank_points = if run.preview()? { crate::tooth::LEAST_FIT_POINTS as u32 } else { g.flank_points };
         let section = |backlash: f64| -> Result<Vec<crate::outline::Piece>, Failure> {
             let mut pieces = SpurGear { backlash, flank_points, ..g.clone() }.outline(turn).map_err(refuse)?;
             pieces.extend(hole.iter().cloned());
@@ -217,7 +217,7 @@ impl Wheel {
                 let body = run.feature("solid.sweep", json!({"sketch": upper, "path_sketch": path, "path": ["up"], "twist": deg(twist), "operation": "new", "name": format!("{name} upper half"), "body_name": name}))?;
                 run.progress(0.7, "sweeping lower half");
                 let mut lower = json!({"sketch": lower, "path_sketch": path, "path": ["down"], "twist": deg(-twist), "name": format!("{name} lower half")});
-                if run.is_preview() {
+                if run.preview()? {
                     // Joining the halves takes most of the run's time, and two halves meeting at
                     // mid-width look the same: a preview leaves them apart.
                     merge(&mut lower, json!({"operation": "new", "body_name": format!("{name} lower half")}));
@@ -230,7 +230,7 @@ impl Wheel {
         }
         add_hub(run, &name, self.hub.as_ref(), &self.bore, self.thickness)?;
         // It lies on its bottom face, the hub (if any) on top.
-        run.print_face(on_base(bore_reach(&self.bore), self.gear.circles().root));
+        run.print_face(on_base(bore_reach(&self.bore), self.gear.circles().root))?;
         Ok(part)
     }
 

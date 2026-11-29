@@ -1,0 +1,16 @@
+{
+  "entry": "motor-mount",
+  "description": "A Pololu 37D's plate: six M3 holes on Ø31 and the relief on its offset shaft",
+  "params": {
+    "motor": "37d"
+  },
+  "expect": {
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 71120.67
+      }
+    },
+    "tolerance": 0.001
+  }
+}

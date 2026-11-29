@@ -105,7 +105,7 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Res
     let mut pieces = outline;
     pieces.extend(bore.outline([0.0, 0.0], 0.0));
     slab(&mut run, &name, &pieces, thickness)?;
-    run.print_face(on_base(bore_reach(&bore), g.root_radius()));
+    run.print_face(on_base(bore_reach(&bore), g.root_radius()))?;
     let mut bodies = vec![run.body()];
     let centre = g.pitch_radius() + m.pitch_radius();
     if let Some(mut pieces) = mate_outline {
@@ -113,7 +113,7 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Res
         let (second, name) = run.part(&mate_stem)?;
         pieces.extend(mate_bore.outline([0.0, 0.0], 0.0));
         slab(&mut run, &name, &pieces, thickness)?;
-        run.print_face(on_base(bore_reach(&mate_bore), m.root_radius()));
+        run.print_face(on_base(bore_reach(&mate_bore), m.root_radius()))?;
         bodies.push(run.body());
         run.place(second, Place::about_z(PI - PI / f64::from(m.teeth)).then(&Place::shift([centre, 0.0, 0.0])));
         if p.flag("joints") {
@@ -194,7 +194,7 @@ fn build_drive(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, 
     }));
     let disc_reach = reach(&pieces);
     slab(&mut run, &name, &pieces, thickness)?;
-    run.print_face(between_holes(holes, out_circle).unwrap_or_else(|| on_base(bore_reach(&bore), inner)));
+    run.print_face(between_holes(holes, out_circle).unwrap_or_else(|| on_base(bore_reach(&bore), inner)))?;
     let disc_body = run.body();
     run.place(disc_index, Place::shift([e, 0.0, 0.0]));
     run.progress(0.6, "housing");
@@ -203,7 +203,7 @@ fn build_drive(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, 
     let mut pieces = vec![Piece::Circle { c: [0.0, 0.0], r: outer }];
     pieces.extend(housing);
     slab(&mut run, &name, &pieces, thickness)?;
-    run.print_face(on_base(d.wall_radius(fit.backlash), outer));
+    run.print_face(on_base(d.wall_radius(fit.backlash), outer))?;
     let housing_body = run.body();
     let output = if holes > 0 {
         json!({"holes": holes, "hole_diameter_mm": hole_d, "pin_diameter_mm": out_pin, "circle_diameter_mm": 2.0 * out_circle,

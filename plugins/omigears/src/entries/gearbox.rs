@@ -225,14 +225,14 @@ fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     let (output, name) = run.part(&output_stem)?;
     bodies.push(plate_with(&mut run, &name, &carrier_plate, plate, &shaft.outline([0.0, 0.0], 0.0), length, "shaft")?);
     // A carrier lies on its plate, the shaft or the next sun on top: its middle has no hole.
-    run.print_face([0.0, 0.0, 0.0]);
+    run.print_face([0.0, 0.0, 0.0])?;
     run.place(output, Place::shift([0.0, 0.0, (stages - 1) as f64 * rise + face + gap]));
     let mut carriers = Vec::new();
     if stages > 1 {
         run.progress(0.8, "carriers");
         let (index, name) = run.part(&carrier_stem)?;
         bodies.push(plate_with(&mut run, &name, &carrier_plate, plate, &next_sun, gap + face, "sun")?);
-        run.print_face([0.0, 0.0, 0.0]);
+        run.print_face([0.0, 0.0, 0.0])?;
         for stage in 0..stages - 1 {
             let place = Place::shift([0.0, 0.0, stage as f64 * rise + face + gap]);
             if stage == 0 {
@@ -375,7 +375,7 @@ fn build_train(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, 
         let sketch = run.sketch(&Sketch::of(format!("{name} pinion profile"), Plane::Across(face), &small))?;
         run.feature("solid.extrude", json!({"sketch": sketch, "distance": round(gap + face), "operation": "join", "targets": [body], "name": format!("{name} pinion")}))?;
         // It lies on its gear, the pinion on top.
-        run.print_face(on_base(running.reach(), gear(zg).circles().root));
+        run.print_face(on_base(running.reach(), gear(zg).circles().root))?;
         bodies.push(body);
         run.place(index, places[0]);
         elements.push(index);
@@ -398,7 +398,7 @@ fn build_train(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, 
         let (index, name) = run.part(&plate_stem)?;
         slab(&mut run, &name, &pieces, plate)?;
         // Midway between the shafts, 2 mm in from the long edge: clear of the corner holes.
-        run.print_face([centre / 2.0, 2.0 - reach, 0.0]);
+        run.print_face([centre / 2.0, 2.0 - reach, 0.0])?;
         bodies.push(run.body());
         run.place(index, Place::shift([0.0, 0.0, -gap - plate]));
         plates.push(index);
@@ -490,7 +490,7 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     let mut pieces = vec![Piece::Circle { c: [0.0, 0.0], r: outer }];
     pieces.extend(housing);
     slab(&mut run, &name, &pieces, thickness)?;
-    run.print_face(on_base(d.wall_radius(fit.backlash), outer));
+    run.print_face(on_base(d.wall_radius(fit.backlash), outer))?;
     let mut bodies = vec![run.body()];
     run.progress(0.35, "disc");
     // The disc is drawn about its own centre, and sits with the eccentric pointing along +X.
@@ -499,7 +499,7 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     pieces.extend(running.outline([0.0, 0.0], 0.0));
     pieces.extend(centres.iter().map(|c| Piece::Circle { c: *c, r: hole / 2.0 }));
     slab(&mut run, &name, &pieces, thickness)?;
-    run.print_face(between_holes(count, circle).unwrap_or_else(|| on_base(running.reach(), inner)));
+    run.print_face(between_holes(count, circle).unwrap_or_else(|| on_base(running.reach(), inner)))?;
     bodies.push(run.body());
     run.place(disc, Place::shift([e, 0.0, 0.0]));
     run.progress(0.6, "eccentric");
@@ -514,7 +514,7 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     pin.extend(hole_outline.iter().cloned());
     bodies.push(plate_with(&mut run, &name, &base, plate, &pin, gap + thickness, "journal")?);
     // It lies on its base, round the input bore (`hole` is the disc's holes' size here).
-    run.print_face(on_base(bore_reach(&bore), base_radius));
+    run.print_face(on_base(bore_reach(&bore), base_radius))?;
     run.place(eccentric, Place::shift([0.0, 0.0, -gap - plate]));
     run.progress(0.8, "output");
     // The output: a plate over the disc with a hole for each pin, and the shaft on it.
@@ -522,7 +522,7 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     let mut holes = vec![Piece::Circle { c: [0.0, 0.0], r: plate_radius }];
     holes.extend(centres.iter().map(|c| Piece::Circle { c: *c, r: out_pin / 2.0 }));
     bodies.push(plate_with(&mut run, &name, &holes, plate, &shaft.outline([0.0, 0.0], 0.0), p.num("output_length"), "shaft")?);
-    run.print_face([0.0, 0.0, 0.0]);
+    run.print_face([0.0, 0.0, 0.0])?;
     run.place(output, Place::shift([0.0, 0.0, thickness + gap]));
     let n = f64::from(d.pins);
     if p.flag("joints") {

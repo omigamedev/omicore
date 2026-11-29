@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Mounts</title>
+  <path d="M58 37.93L32 52.94L32 49.68L58 34.67ZM32 52.94L6 37.93L6 34.67L32 49.68ZM32 19.66L58 34.67L32 49.68L6 34.67Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M58 37.93L32 52.94L32 49.68L58 34.67Z" fill="#236ead"/>
+  <path d="M58 37.93L32 52.94" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 52.94L6 37.93L6 34.67L32 49.68Z" fill="#328bd3"/>
+  <path d="M32 52.94L6 37.93" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 19.66L58 34.67L32 49.68L6 34.67Z" fill="#b9ddf8" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M43.51 34.67A11.51 6.65 0 0 1 36.03 40.89L36.03 23.93A11.51 6.65 0 0 0 43.51 17.7Z" fill="#8e9faf"/>
+  <path d="M36.03 40.89A11.51 6.65 0 0 1 20.49 34.67L20.49 17.7A11.51 6.65 0 0 0 36.03 23.93Z" fill="#b8c3cf"/>
+  <path d="M43.51 34.67A11.51 6.65 0 0 1 20.49 34.67L20.49 17.7A11.51 6.65 0 0 0 43.51 17.7Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M40.14 22.4A11.51 6.65 0 0 1 23.86 13A11.51 6.65 0 0 1 40.14 22.4Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M33.92 17.7A1.92 1.11 0 0 1 32.67 18.74L32.67 13.52A1.92 1.11 0 0 0 33.92 12.48Z" fill="#8e9faf"/>
+  <path d="M32.67 18.74A1.92 1.11 0 0 1 30.08 17.7L30.08 12.48A1.92 1.11 0 0 0 32.67 13.52Z" fill="#b8c3cf"/>
+  <path d="M33.92 17.7A1.92 1.11 0 0 1 30.08 17.7L30.08 12.48A1.92 1.11 0 0 0 33.92 12.48Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M33.36 13.26A1.92 1.11 0 0 1 30.64 11.7A1.92 1.11 0 0 1 33.36 13.26Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

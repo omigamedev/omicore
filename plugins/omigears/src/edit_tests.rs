@@ -112,7 +112,7 @@ fn an_edit_keeps_the_gear_where_the_user_put_it() {
     // Each gear is marked again where it ends, renamed: midway between its axis and its root
     // circle (17.5 and 37.5), on its bottom face, as the user's placement puts it (to the
     // micrometre the command is given in).
-    let face = |body: &str| h.print_points().into_iter().find(|(b, _)| b == body).unwrap_or_else(|| panic!("{body}: {:?}", h.print_faces)).1;
+    let face = |body: &str| crate::tests::print_points(&h).into_iter().find(|(b, _)| b == body).unwrap_or_else(|| panic!("{body}: {:?}", h.print_faces)).1;
     let close = |a: [f64; 3], b: [f64; 3]| assert!((0..3).all(|i| (a[i] - b[i]).abs() < 1e-6), "{a:?} is not {b:?}");
     close(face("Spur gear z20 m2"), user.point([8.75, 0.0, 0.0]));
     close(face("Spur gear z40 m2"), place_of(&h.placement(6).unwrap()).point([18.75, 0.0, 0.0]));

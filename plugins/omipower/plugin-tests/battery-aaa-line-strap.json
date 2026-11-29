@@ -1,0 +1,26 @@
+{
+  "entry": "battery",
+  "description": "Four AAA end to end in one cradle, a coil spring taking up their 4.8 mm of spread, strap slots",
+  "params": {
+    "cell": "aaa",
+    "series": 4,
+    "layout": "line",
+    "contact": "spring",
+    "cover": "strap"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "cell": "AAA",
+        "cells": 4
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 19825.23
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "entry": "hub",
+  "description": "Defaults: a pinned 12 mm hex hub and its printed pin",
+  "params": {},
+  "expect": {
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 601.5506
+      },
+      "bodies": [
+        {
+          "name": "Hex hub 12 x 6",
+          "volume_mm3": 573.4047,
+          "bbox": {
+            "min": [
+              -6.9282,
+              -6.0,
+              0.0
+            ],
+            "max": [
+              6.9282,
+              6.0,
+              6.0
+            ]
+          }
+        },
+        {
+          "name": "Hub pin 2 x 10",
+          "volume_mm3": 28.1459,
+          "bbox": {
+            "min": [
+              -1.0,
+              -5.0,
+              3.8
+            ],
+            "max": [
+              1.0,
+              5.0,
+              5.4
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

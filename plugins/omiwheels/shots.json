@@ -1,0 +1,103 @@
+{
+  "shots": [
+    {
+      "name": "omiwheels-landscape",
+      "parts": [
+        {"entry": "rim", "params": {"plane": "XZ", "tire": true, "tread": "blocks"}},
+        {"entry": "rim", "params": {"plane": "XZ", "class": "crawler", "beadlock": "ring", "offset": 5, "tire": true, "tread": "crawler"}, "move": {"translate": [-128, 40, 11.5]}},
+        {"entry": "rim", "params": {"plane": "XZ", "class": "truck", "tire": true, "tread": "chevrons"}, "move": {"translate": [130, 45, 13.5]}},
+        {"entry": "rim", "params": {"plane": "XZ", "class": "touring", "face": "holes", "spokes": 5, "tire": true, "tread": "ribs"}, "move": {"translate": [-55, -95, -10.5]}},
+        {"entry": "rim", "params": {"plane": "XY", "class": "buggy", "face": "spokes", "spokes": 5}, "move": [{"axis": [1, 0, 0], "angle": "180 deg"}, {"translate": [60, -110, -12]}]},
+        {"entry": "hub", "params": {"style": "pinned"}, "move": {"translate": [-150, -95, -42]}},
+        {"entry": "hub", "params": {"style": "adaptor", "bore_shape": "d"}, "move": {"translate": [150, -100, -42]}}
+      ],
+      "colours": {
+        "Rim *": "silver", "Beadlock ring *": "red", "Tire *": "graphite", "Tire insert *": "yellow",
+        "Hex hub *": "orange", "Hub pin *": "steel", "Wheel adaptor *": "blue"
+      },
+      "camera": {"yaw": -25, "pitch": 24, "fov": 22, "fill": 0.93}
+    },
+    {
+      "name": "buggy-wheel",
+      "parts": [{"entry": "rim", "params": {"plane": "XZ", "tire": true, "tread": "blocks"}}],
+      "colours": {"Rim *": "orange", "Tire *": "graphite", "Tire insert *": "yellow"},
+      "camera": {"yaw": -35, "pitch": 24, "fov": 20}
+    },
+    {
+      "name": "crawler-wheel",
+      "parts": [{"entry": "rim", "params": {"plane": "XZ", "class": "crawler", "beadlock": "ring", "offset": 5, "tire": true, "tread": "crawler"}}],
+      "colours": {"Rim *": "silver", "Beadlock ring *": "red", "Tire *": "graphite", "Tire insert *": "yellow"},
+      "camera": {"yaw": -30, "pitch": 24, "fov": 20}
+    },
+    {
+      "name": "treads",
+      "parts": [
+        {"entry": "tire", "params": {"plane": "XZ", "tread": "slick", "insert": "solid"}},
+        {"entry": "tire", "params": {"plane": "XZ", "tread": "ribs", "insert": "solid"}, "move": {"translate": [95, 0, 0]}},
+        {"entry": "tire", "params": {"plane": "XZ", "tread": "blocks", "insert": "solid"}, "move": {"translate": [190, 0, 0]}},
+        {"entry": "tire", "params": {"plane": "XZ", "tread": "chevrons", "insert": "solid"}, "move": {"translate": [285, 0, 0]}},
+        {"entry": "tire", "params": {"plane": "XZ", "tread": "crawler", "insert": "solid"}, "move": {"translate": [380, 0, 0]}}
+      ],
+      "colours": {"Tire *": "graphite"},
+      "camera": {"yaw": -18, "pitch": 24, "fov": 16, "fill": 0.95}
+    },
+    {
+      "name": "classes",
+      "parts": [
+        {"entry": "rim", "params": {"plane": "XZ", "class": "micro", "tire": true, "tread": "crawler"}, "move": {"translate": [0, 0, -14]}},
+        {"entry": "rim", "params": {"plane": "XZ", "class": "touring", "face": "holes", "spokes": 5, "tire": true, "tread": "slick", "insert": "solid"}, "move": {"translate": [70, 0, -10.5]}},
+        {"entry": "rim", "params": {"plane": "XZ", "class": "buggy", "tire": true, "tread": "blocks"}, "move": {"translate": [155, 0, 0]}},
+        {"entry": "rim", "params": {"plane": "XZ", "class": "truck", "face": "holes", "spokes": 6, "tire": true, "tread": "chevrons"}, "move": {"translate": [262, 0, 13.5]}},
+        {"entry": "rim", "params": {"plane": "XZ", "class": "buggy8", "tire": true, "tread": "blocks"}, "move": {"translate": [385, 0, 15]}}
+      ],
+      "colours": {"Rim *": "blue", "Tire *": "graphite", "Tire insert *": "yellow"},
+      "camera": {"yaw": -15, "pitch": 22, "fov": 16, "fill": 0.95}
+    },
+    {
+      "name": "apart",
+      "parts": [
+        {"entry": "hub", "params": {"plane": "XZ", "style": "pinned"}, "move": {"translate": [0, 120, 0]}},
+        {"entry": "rim", "params": {"plane": "XZ", "face": "spokes"}, "move": {"translate": [0, 60, 0]}},
+        {"entry": "tire", "params": {"plane": "XZ", "tread": "chevrons", "insert": "printed", "joints": false}},
+        {"command": "occurrence.move", "params": {"occurrence": "Tire insert 85 x 35:1", "space": "world", "translate": [0, -55, 0]}}
+      ],
+      "colours": {"Rim *": "orange", "Tire *": "graphite", "Tire insert *": "yellow", "Hex hub *": "blue", "Hub pin *": "steel"},
+      "camera": {"yaw": -60, "pitch": 24, "fov": 20}
+    },
+    {
+      "name": "rim",
+      "parts": [{"entry": "rim", "params": {"plane": "XZ", "face": "spokes", "spokes": 6}}],
+      "colours": {"Rim *": "blue"},
+      "camera": {"yaw": -28, "pitch": 24, "fov": 20}
+    },
+    {
+      "name": "faces",
+      "parts": [
+        {"entry": "rim", "params": {"plane": "XZ", "face": "spokes", "spokes": 5}},
+        {"entry": "rim", "params": {"plane": "XZ", "face": "holes", "spokes": 6}, "move": {"translate": [75, 0, 0]}},
+        {"entry": "rim", "params": {"plane": "XZ", "face": "dish", "offset": 12}, "move": {"translate": [150, 0, 0]}},
+        {"entry": "rim", "params": {"plane": "XZ", "face": "solid", "beadlock": "ring"}, "move": {"translate": [225, 0, 0]}}
+      ],
+      "colours": {"Rim *": "blue", "Beadlock ring *": "red"},
+      "camera": {"yaw": -12, "pitch": 22, "fov": 16, "fill": 0.95}
+    },
+    {
+      "name": "tire",
+      "parts": [{"entry": "tire", "params": {"plane": "XZ", "tread": "chevrons"}}],
+      "colours": {"Tire *": "graphite", "Tire insert *": "yellow"},
+      "camera": {"yaw": -32, "pitch": 24, "fov": 20}
+    },
+    {
+      "name": "hubs",
+      "parts": [
+        {"entry": "hub", "params": {"style": "pinned"}},
+        {"entry": "hub", "params": {"style": "clamp", "nut": "nut"}, "move": {"translate": [22, 0, 0]}},
+        {"entry": "hub", "params": {"style": "setscrew", "bore_shape": "d"}, "move": {"translate": [45, 0, 0]}},
+        {"entry": "hub", "params": {"style": "adaptor", "bore_shape": "d"}, "move": {"translate": [67, 0, 0]}},
+        {"entry": "hub", "params": {"style": "free", "bearing": "ball", "thickness": 7}, "move": {"translate": [88, 0, 0]}}
+      ],
+      "colours": {"Hex hub *": "orange", "Hub pin *": "steel", "Clamping hub *": "blue", "Set-screw hub *": "teal", "Wheel adaptor *": "blue", "Free hub *": "orange"},
+      "camera": {"yaw": -25, "pitch": 35, "fov": 20, "fill": 0.95}
+    }
+  ]
+}

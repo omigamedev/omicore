@@ -1,0 +1,885 @@
+//! The geometry of OmiWheels' parts, apart from SolidCraft: the wheel classes and their sizes, the
+//! wheel hexes, the rim's section where the tire sits, the tire's section that fits it, and the
+//! tread's lugs. Pure math, tested natively.
+//!
+//! Lengths are in mm. A part is drawn in its own frame: its axis along +Z and z = 0 the face it is
+//! printed on. A rim's z = 0 is its outer face (the side you see on the car), a tire's its outer
+//! side. A section is drawn as (r, z): the distance from the axis, and the height along it.
+//!
+//! Every face that looks down leans at most [`Section::lean`] from vertical: 45°, or the printer's
+//! overhang limit when that is less. That is what makes a rim printed face down, and a tire printed
+//! on its side, need no support.
+//!
+//! Each number's source is named beside it. "The RC notes" are
+//! `docs/research/notes/Printable RC vehicle mechanics/wheels_tracks_motors.md` (section 1, rims;
+//! section 2, tires) and `hobby_rc_projects.md`; "the plan" is `docs/vehicle-parts-plan.md`. A size
+//! no source gave is marked `// unverified`: an estimate from the class's look, to be checked
+//! against a real wheel.
+
+use omicore::outline::P;
+use omicore::settings::Scale;
+use std::f64::consts::PI;
+
+/// A bought wheel hex and what goes with it: the plan's standard interfaces (section 4.3).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hex {
+    /// Across flats.
+    pub af: f64,
+    /// The hub's thickness: it sets how far out the wheel sits.
+    pub thickness: f64,
+    /// The axle the hex goes on.
+    pub axle: f64,
+    /// The drive pin across the axle, its diameter and length.
+    pub pin: (f64, f64),
+    /// The hole through a rim's centre for the axle's threaded end and its nut: the thread's
+    /// clearance hole (ISO 273 fine), before hole compensation.
+    pub axle_hole: f64,
+    /// The wheel nut's thread, for the reply.
+    pub nut: &'static str,
+    /// How deep a rim's pocket for the hex is.
+    pub pocket: f64,
+    /// The recess on a rim's outer face that the wheel nut sits in: its diameter and depth.
+    pub recess: (f64, f64),
+}
+
+/// The bought wheel hexes (the plan, section 4.3), smallest first.
+pub const HEXES: [Hex; 5] = [
+    // 1/24 micro crawlers: 7 mm, 4 mm bore, 3 mm thick (the plan). Pin, nut and recess unverified.
+    Hex { af: 7.0, thickness: 3.0, axle: 4.0, pin: (1.5, 6.0), axle_hole: 3.2, nut: "M3", pocket: 3.0, recess: (8.5, 2.0) },
+    // 1/10: a 2 × 10 pin, an M4 wheel nut, a pocket 4 to 4.7 deep and a Ø14 × 3 recess (the RC
+    // notes, section 1; hobby_rc_projects.md, Q3); a 5 mm axle (the plan); 6 thick (plan, 6.2).
+    Hex { af: 12.0, thickness: 6.0, axle: 5.0, pin: (2.0, 10.0), axle_hole: 4.3, nut: "M4", pocket: 4.0, recess: (14.0, 3.0) },
+    // Some 1/10 monster trucks (the RC notes): the size only; the rest as the 12 mm's. Unverified.
+    Hex { af: 14.0, thickness: 6.0, axle: 5.0, pin: (2.0, 12.0), axle_hole: 4.3, nut: "M4", pocket: 4.5, recess: (15.0, 3.0) },
+    // 1/8, with an M12 × 1.0 wheel nut (the RC notes, section 1). The rest unverified.
+    Hex { af: 17.0, thickness: 8.0, axle: 8.0, pin: (3.0, 14.0), axle_hole: 13.0, nut: "M12 × 1.0", pocket: 5.5, recess: (23.0, 4.0) },
+    // Large monster trucks: the size only (the RC notes). Unverified.
+    Hex { af: 24.0, thickness: 10.0, axle: 12.0, pin: (4.0, 20.0), axle_hole: 18.0, nut: "M17 × 1.0", pocket: 7.0, recess: (30.0, 5.0) },
+];
+
+impl Hex {
+    /// The hex of this size across flats.
+    pub fn find(af: f64) -> Option<Hex> {
+        HEXES.into_iter().find(|h| (h.af - af).abs() < 1e-9)
+    }
+
+    /// The bought hex a model at `scale` takes: of the three that bought wheels have (7, 12 and 17
+    /// mm), the one nearest the 1/10 model's 12 mm at this scale. 17 at 1/8 (and larger), 12 from
+    /// 1/9 to 1/12, 7 from 1/13 down.
+    pub fn for_scale(scale: Scale) -> Hex {
+        let want = 12.0 * scale.factor();
+        let mut best = HEXES[1];
+        for h in [HEXES[0], HEXES[1], HEXES[3]] {
+            if (h.af - want).abs() < (best.af - want).abs() - 1e-9 {
+                best = h;
+            }
+        }
+        best
+    }
+}
+
+/// A class of wheel: the sizes a rim and its tire take when the form leaves them at 0.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Class {
+    pub key: &'static str,
+    pub title: &'static str,
+    /// Bead seat diameter: what the class is named by (2.2 in is 55.9 mm).
+    pub bead: f64,
+    /// The rim's width.
+    pub width: f64,
+    /// The lips' height over the bead seat, and their thickness.
+    pub lip: f64,
+    pub lip_t: f64,
+    /// The flat of the bead seat, between a lip's slope and the ridge.
+    pub channel: f64,
+    /// The ridge inside each bead seat that keeps the bead out at its lip.
+    pub ridge: f64,
+    /// The barrel's wall.
+    pub wall: f64,
+    /// The bought hex the class's wheels take, across flats.
+    pub hex: f64,
+    /// The tire's outside diameter and width.
+    pub tire: f64,
+    pub tire_width: f64,
+    /// The tread's lug height.
+    pub lug: f64,
+}
+
+/// The real classes, at their real sizes, so that bought tires and hexes fit.
+pub const CLASSES: [Class; 7] = [
+    // HPI and Topline 26 mm touring rims are 52 across: 49 on the seat under 1.5 mm lips; tires 64
+    // to 65 across and 26 wide (the RC notes, section 1). The printed tire wraps the lips, so the
+    // rim is a little narrower than it: 23.5. Lips, seat, ridge and wall unverified.
+    Class { key: "touring", title: "Touring 26 mm (1/10)", bead: 49.0, width: 23.5, lip: 1.5, lip_t: 1.2, channel: 4.0, ridge: 1.0, wall: 1.2, hex: 12.0, tire: 64.0, tire_width: 26.0, lug: 1.0 },
+    // Axial SCX10 1.9: 48.5 on a 4.0 seat, lips 2.0 × 1.7, ridge 1.0, wall 1.75, 26.5 wide (the RC
+    // notes' wheel_studio presets); 1.9 × 25.4 = 48.26. The tire's size is unverified.
+    Class { key: "crawler", title: "Crawler 1.9 in (1/10)", bead: 48.3, width: 26.5, lip: 2.0, lip_t: 1.7, channel: 4.0, ridge: 1.0, wall: 1.75, hex: 12.0, tire: 108.0, tire_width: 42.0, lug: 2.4 },
+    // Team Associated B64 and B74, TLR 22: 55.9, lips 2.3 × 1.0 to 1.2, seat 5.5 to 5.9, ridge
+    // 1.5 (the RC notes' presets); 30 wide and an 85 × 35 tire (the plan's card). Wall 1.4, for print.
+    Class { key: "buggy", title: "Buggy 2.2 in (1/10)", bead: 55.9, width: 30.0, lip: 2.3, lip_t: 1.2, channel: 5.5, ridge: 1.5, wall: 1.4, hex: 12.0, tire: 85.0, tire_width: 35.0, lug: 2.0 },
+    // 2.8 × 25.4 (AMain, in the RC notes). Width, lips, seat and tire unverified.
+    Class { key: "truck", title: "Truck 2.8 in (1/10)", bead: 71.1, width: 42.0, lip: 2.5, lip_t: 1.5, channel: 6.0, ridge: 1.5, wall: 1.6, hex: 12.0, tire: 112.0, tire_width: 50.0, lug: 2.6 },
+    // 1/8 buggies: 3.3 in, 17 mm hexes (AMain). Width, lips, seat and tire unverified.
+    Class { key: "buggy8", title: "Buggy 3.3 in (1/8)", bead: 83.8, width: 42.0, lip: 2.5, lip_t: 1.5, channel: 6.0, ridge: 2.0, wall: 1.6, hex: 17.0, tire: 115.0, tire_width: 46.0, lug: 2.6 },
+    // 1/8 monster trucks and truggies: 3.8 in, 17 mm hexes (AMain). The rest unverified.
+    Class { key: "monster", title: "Monster 3.8 in (1/8)", bead: 96.5, width: 50.0, lip: 3.0, lip_t: 2.0, channel: 7.0, ridge: 2.0, wall: 2.0, hex: 17.0, tire: 165.0, tire_width: 70.0, lug: 4.0 },
+    // 1/24 micro crawlers: 1.0 in beads (the beadlock insert sizes in hobby_rc_projects.md), 7 mm
+    // hexes (the plan). Width, lips, seat and tire unverified.
+    Class { key: "micro", title: "Micro crawler 1.0 in (1/24)", bead: 25.4, width: 12.0, lip: 1.0, lip_t: 0.9, channel: 2.5, ridge: 0.6, wall: 1.0, hex: 7.0, tire: 57.0, tire_width: 20.0, lug: 1.4 },
+];
+
+/// The 1/10 wheel the scale's class is drawn from: the 2.2 in buggy's.
+const REFERENCE: Class = CLASSES[2];
+
+impl Class {
+    /// The class a form's `class` names: one of [`CLASSES`], or for `scale` (and any other) the
+    /// 1/10 buggy wheel at this scale. Its walls and lips' thickness stay as they are; its sizes
+    /// follow the scale, each kept above what still prints and rounded; its hex is the bought one
+    /// for the scale ([`Hex::for_scale`]).
+    pub fn of(key: &str, scale: Scale) -> Class {
+        if let Some(c) = CLASSES.iter().find(|c| c.key == key) {
+            return *c;
+        }
+        let r = REFERENCE;
+        Class {
+            key: "scale",
+            title: "From the scale",
+            bead: scale.size(r.bead, 15.0, 0.1),
+            width: scale.size(r.width, 6.0, 0.5),
+            lip: scale.size(r.lip, 0.8, 0.1),
+            lip_t: r.lip_t,
+            channel: scale.size(r.channel, 1.5, 0.1),
+            ridge: scale.size(r.ridge, 0.4, 0.1),
+            wall: r.wall,
+            hex: Hex::for_scale(scale).af,
+            tire: scale.size(r.tire, 20.0, 1.0),
+            tire_width: scale.size(r.tire_width, 8.0, 0.5),
+            lug: scale.size(r.lug, 0.4, 0.1),
+        }
+    }
+}
+
+/// The part of a rim the tire sits on: its two bead seats, each between a lip and a ridge, and the
+/// barrel between them. The same numbers draw the rim and the tire that fits it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Section {
+    /// Bead seat diameter.
+    pub bead: f64,
+    /// The rim's width, from its outer face to its inner face (a beadlock ring adds to it).
+    pub width: f64,
+    pub lip: f64,
+    pub lip_t: f64,
+    pub channel: f64,
+    pub ridge: f64,
+    /// The outer lip is a ring screwed on (a beadlock), so the outer seat runs to the outer face.
+    pub beadlock: bool,
+    /// How far the slopes lean from vertical, radians: the lips' sides that face the seat, and the
+    /// ridges'. 45°, or the overhang limit when that is less.
+    pub lean: f64,
+}
+
+/// The slopes' lean for a printer whose overhang limit is `limit` degrees: 45°, or the limit when
+/// that is less. Radians.
+pub fn lean_for(limit: f64) -> f64 {
+    limit.min(45.0).to_radians()
+}
+
+impl Section {
+    /// The bead seat's radius.
+    pub fn seat(&self) -> f64 {
+        self.bead / 2.0
+    }
+
+    /// The lips' outer radius.
+    pub fn tip(&self) -> f64 {
+        self.seat() + self.lip
+    }
+
+    /// How far up the axis a slope `dr` wide rises.
+    pub fn rise(&self, dr: f64) -> f64 {
+        dr / self.lean.tan()
+    }
+
+    /// Heights from the outer face, on the outer side: where the lip's slope reaches the seat, where
+    /// the seat ends at the ridge, the ridge's top, and where the ridge comes back down to the
+    /// barrel. The inner side is the same from the inner face. With a beadlock the seat runs from
+    /// the outer face, and the heights are the same.
+    pub fn marks(&self) -> [f64; 4] {
+        let c = self.lip_t + self.rise(self.lip);
+        let d = c + self.channel;
+        let e = d + self.rise(self.ridge);
+        [c, d, e, e + self.rise(self.ridge)]
+    }
+
+    /// The barrel between the two ridges: its length along the axis.
+    pub fn middle(&self) -> f64 {
+        self.width - 2.0 * self.marks()[3]
+    }
+
+    /// The rim's outside where the tire touches it, (r, z) from the outer face (z = 0) to the inner
+    /// face (z = width): the outer lip's tip and slope, the seat, the ridge, the barrel, and the
+    /// same again on the inner side. With a beadlock, the outer side starts on the seat at the
+    /// outer face, the ring being the lip.
+    pub fn contour(&self) -> Vec<P> {
+        let (s, t, w) = (self.seat(), self.tip(), self.width);
+        let [c, d, e, f] = self.marks();
+        let r = s + self.ridge;
+        let mut pts = if self.beadlock { vec![[s, 0.0]] } else { vec![[t, 0.0], [t, self.lip_t], [s, c]] };
+        pts.extend([[s, d], [r, e], [s, f], [s, w - f], [r, w - e], [s, w - d], [s, w - c], [t, w - self.lip_t], [t, w]]);
+        pts
+    }
+
+    /// Why the bead seats don't fit the width, if they don't: both need `marks()[3]` from their face.
+    pub fn check(&self) -> Result<(), String> {
+        let need = 2.0 * self.marks()[3];
+        if self.width < need + 0.4 {
+            return Err(format!("is {} mm, and the lips, bead seats and ridges of this rim need at least {:.1} mm", self.width, need + 0.4));
+        }
+        Ok(())
+    }
+}
+
+/// A tire's shape, round the rim's section it fits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TireShape {
+    /// Outside radius, over the lugs (or the ribs).
+    pub outside: f64,
+    /// The tread band's radius, where the lugs stand.
+    pub band: f64,
+    /// The tire's width.
+    pub width: f64,
+    /// How far the tire reaches past the rim's outer face. With a beadlock, the little it is
+    /// squeezed by the ring.
+    pub below: f64,
+    /// The 45° chamfers at the tread's shoulders.
+    pub shoulder: f64,
+    /// The solid tread under the lugs, and how deep the lugs' roots reach into it.
+    pub tread_layer: f64,
+    pub roots: f64,
+    /// The sidewall's thickness, beside the bead and under the cavity.
+    pub side: f64,
+    /// Ribs round the tread: their height and count; none when 0.
+    pub ribs: (f64, u32),
+    /// The tire is hollow, for an insert.
+    pub cavity: bool,
+    /// Added to every radius of the tire's inside where it touches the rim: negative, so the bead
+    /// grips its seat.
+    pub grip: f64,
+}
+
+/// A tire's section, (r, z) in its own frame (z = 0 its outer side, which it prints on).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TireSection {
+    pub outline: Vec<P>,
+    /// The hollow inside, open to the rim's barrel: what an insert fills.
+    pub cavity: Option<Cavity>,
+}
+
+/// The tire's hollow: a floor, an outer wall and a roof that leans in at the slopes' lean, so the
+/// tire prints without support; it is open to the barrel above the outer bead.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cavity {
+    /// The outer bead's wall, where the floor starts.
+    pub inner: f64,
+    /// The outer wall.
+    pub outer: f64,
+    /// The floor's height.
+    pub floor: f64,
+    /// The roof's line: it reaches the barrel (`seat`) at height `top` and falls `1 / tan(lean)`
+    /// for each mm outwards.
+    pub seat: f64,
+    pub top: f64,
+    pub lean: f64,
+}
+
+impl Cavity {
+    /// The roof's height at radius `r`.
+    pub fn roof(&self, r: f64) -> f64 {
+        self.top - (r - self.seat) / self.lean.tan()
+    }
+
+    /// The cavity's section: floor, outer wall, roof, and the outer bead's wall and top; open to
+    /// the barrel between the bead's top and where the roof meets it. A cavity whose roof meets the
+    /// floor before the outer wall ends there, a triangle on the floor.
+    pub fn outline(&self, bead_top: f64) -> Vec<P> {
+        let wall_top = self.roof(self.outer);
+        let mut pts = vec![[self.inner, bead_top], [self.inner, self.floor]];
+        if wall_top > self.floor {
+            pts.extend([[self.outer, self.floor], [self.outer, wall_top]]);
+        } else {
+            pts.push([self.seat + (self.top - self.floor) * self.lean.tan(), self.floor]);
+        }
+        pts.extend([[self.seat, self.top], [self.seat, bead_top]]);
+        pts
+    }
+
+    /// An insert that fills the cavity, `gap` short of every wall: the part of the cavity outside
+    /// the outer bead's wall, so that it stands on a flat floor and its top is the roof's slope.
+    /// None when nothing is left.
+    pub fn insert(&self, gap: f64) -> Option<Vec<P>> {
+        let (r0, r1, z0) = (self.inner + gap, self.outer - gap, self.floor + gap);
+        // The roof's line moved down so it stands `gap` off the roof, square to it.
+        let down = gap / self.lean.sin();
+        let roof = |r: f64| self.roof(r) - down;
+        if r1 <= r0 + 0.5 || roof(r0) <= z0 + 0.5 {
+            return None;
+        }
+        let mut pts = vec![[r0, z0]];
+        if roof(r1) > z0 {
+            pts.extend([[r1, z0], [r1, roof(r1)]]);
+        } else {
+            pts.push([r0 + (roof(r0) - z0) * self.lean.tan(), z0]);
+        }
+        pts.push([r0, roof(r0)]);
+        Some(pts)
+    }
+}
+
+/// A refusal: the input it blames (a field of the tire's form), and why.
+pub type Refusal = (&'static str, String);
+
+impl TireShape {
+    /// The tire's section round the rim's `sec`, in the tire's frame (the rim's outer face is at
+    /// z = `below`), and its cavity when it is hollow. A refusal names the tire's input to change.
+    pub fn section(&self, sec: &Section) -> Result<TireSection, Refusal> {
+        let g = self.grip;
+        let dz = self.below;
+        let (s, t) = (sec.seat() + g, sec.tip() + g);
+        let w = self.width;
+        let z = |rim_z: f64| rim_z + dz;
+        // Inside, from the inner side down, following the rim's contour (shifted by the grip).
+        let contour: Vec<P> = sec.contour().into_iter().map(|[r, h]| [r + g, z(h)]).collect();
+        let (band, ch) = (self.band, self.shoulder);
+        if band - ch <= t + self.side {
+            let least = 2.0 * (t + self.side + ch + (self.outside - band)) + 0.1;
+            return Err(("diameter", format!("is {:.1} mm, which leaves no room for the tire over the rim's lips: at least {least:.1}", 2.0 * self.outside)));
+        }
+        let top = w;
+        if top < z(sec.width) + self.side - 1e-9 || dz < -1e-9 {
+            let least = if sec.beadlock { sec.width + dz + self.side } else { sec.width + 2.0 * self.side };
+            return Err(("tire_width", format!("is {w:.1} mm, which leaves the rim's lips uncovered: at least {least:.1} on a {} mm rim", sec.width)));
+        }
+        let mut out: Vec<P> = Vec::new();
+        // The outer side, on the bed: from the bead (or the lip's tip) out to the shoulder.
+        let bottom_inner = if sec.beadlock { s } else { t };
+        out.push([bottom_inner, 0.0]);
+        out.push([band - ch, 0.0]);
+        out.push([band, ch]);
+        // The tread: ribs, or a plain band the lugs stand on.
+        let (rib_h, ribs) = self.ribs;
+        if ribs > 0 && rib_h > 0.0 {
+            let rise = sec.rise(rib_h);
+            let span = top - 2.0 * ch;
+            let pitch = span / f64::from(ribs);
+            // Each rib: a slope out, a flat as long as the rib is high, a slope back.
+            let flat = (pitch - 2.0 * rise - rib_h).max(pitch * 0.2);
+            let groove = pitch - 2.0 * rise - flat;
+            if groove < 0.2 {
+                return Err(("lug_height", format!("is {rib_h} mm: {ribs} ribs that tall need {:.1} mm of tread across", f64::from(ribs) * (2.0 * rise + rib_h + 0.4) + 2.0 * ch)));
+            }
+            for k in 0..ribs {
+                let z0 = ch + groove / 2.0 + f64::from(k) * pitch;
+                out.extend([[band, z0], [band + rib_h, z0 + rise], [band + rib_h, z0 + rise + flat], [band, z0 + 2.0 * rise + flat]]);
+            }
+        }
+        out.push([band, top - ch]);
+        out.push([band - ch, top]);
+        // The inner side's face, in to the lip's tip, then down the rim's contour.
+        out.push([t, top]);
+        let n = contour.len();
+        // The contour from the inner lip down to the inner ridge's foot: its last 6 points,
+        // reversed (tip at the face, tip under the lip, the lip's slope, the seat's end, the ridge's
+        // top, the ridge's foot).
+        let inner_side: Vec<P> = contour[n - 6..].iter().rev().copied().collect();
+        out.extend(inner_side.iter().skip(1).copied());
+        let roof_foot = inner_side[5];
+        // The outer side's contour, from the ridge's foot down to the face.
+        let outer_side: Vec<P> = contour[..n - 6].iter().rev().copied().collect();
+        let bead_top = outer_side[0][1];
+        let cavity = if self.cavity {
+            let inner = t + self.side;
+            let outer = band - self.tread_layer - self.roots;
+            let c = Cavity { inner, outer, floor: self.side, seat: s, top: roof_foot[1], lean: sec.lean };
+            if outer <= inner + 1.0 || c.roof(inner) <= bead_top + 0.5 || c.roof(inner) <= c.floor + 1.0 {
+                return Err(("insert", "leaves no room inside this tire: a larger tire, or a solid one".into()));
+            }
+            let hollow = c.outline(bead_top);
+            // From the roof's foot at the barrel, round the hollow: the roof, the outer wall, the
+            // floor and the bead's wall, to the bead's top beside the hollow.
+            out.extend(hollow.iter().rev().skip(1).copied());
+            Some(c)
+        } else {
+            None
+        };
+        // The outer bead from its top at the barrel, down to the face (the ring's face with a
+        // beadlock, else past the lip).
+        out.extend(outer_side.iter().copied());
+        if !sec.beadlock {
+            // Down the lip's outside to the tire's own outer face.
+            out.push([t, 0.0]);
+        } else {
+            out.push([s, 0.0]);
+        }
+        // The first point closes the loop; drop a repeat of it.
+        if out.last() == out.first() {
+            out.pop();
+        }
+        dedup(&mut out);
+        Ok(TireSection { outline: out, cavity })
+    }
+}
+
+/// Removes points that repeat the one before them.
+fn dedup(pts: &mut Vec<P>) {
+    pts.dedup_by(|a, b| (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9);
+}
+
+/// A tread pattern of lugs: what each one round the tire looks like, unrolled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tread {
+    Slick,
+    Ribs,
+    Blocks,
+    Chevrons,
+    Crawler,
+}
+
+impl Tread {
+    pub fn from_key(key: &str) -> Tread {
+        match key {
+            "slick" => Tread::Slick,
+            "ribs" => Tread::Ribs,
+            "chevrons" => Tread::Chevrons,
+            "crawler" => Tread::Crawler,
+            _ => Tread::Blocks,
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Tread::Slick => "slick",
+            Tread::Ribs => "ribs",
+            Tread::Blocks => "blocks",
+            Tread::Chevrons => "chevrons",
+            Tread::Crawler => "crawler",
+        }
+    }
+
+    /// Its lugs' height for a class whose lugs are `lug` high: ribs are lower, crawler lugs taller.
+    pub fn lug_height(self, lug: f64) -> f64 {
+        let k = match self {
+            Tread::Slick => 0.0,
+            Tread::Ribs => 0.6,
+            Tread::Blocks | Tread::Chevrons => 1.0,
+            Tread::Crawler => 1.6,
+        };
+        (k * lug * 10.0).round() / 10.0
+    }
+
+    /// The distance between lugs round the tire, for a tire `width` wide: blocks and chevrons
+    /// about a third of the width, crawler lugs half of it.
+    pub fn pitch(self, width: f64) -> f64 {
+        match self {
+            Tread::Crawler => 0.5 * width,
+            _ => 0.3 * width,
+        }
+    }
+
+    /// Whether it is lugs (made round the tire by a pattern), not part of the section.
+    pub fn has_lugs(self) -> bool {
+        matches!(self, Tread::Blocks | Tread::Chevrons | Tread::Crawler)
+    }
+}
+
+/// The lugs of one step of a tread, unrolled: (u, z), u along the tread's circumference at the band
+/// (mm), z across it from the tire's outer side. Each lug is a closed polygon; the step repeats
+/// every `pitch` round the tire, and no lug runs into another or into the next step's. Every edge
+/// on a lug's underside (facing −z) leans at most `lean` from the axis, so the lugs print without
+/// support on a tire printed on its side; a lug's end that faces down is pointed, or lies on the
+/// bed.
+pub fn lugs(tread: Tread, pitch: f64, width: f64, lean: f64) -> Vec<Vec<P>> {
+    match tread {
+        Tread::Slick | Tread::Ribs => Vec::new(),
+        Tread::Blocks => {
+            // Two rows of diamonds, staggered half a step: their sides lean `lean` from the axis.
+            let a = (0.38 * pitch).min(0.25 * width * lean.tan());
+            let b = a / lean.tan();
+            let diamond = |u: f64, z: f64| vec![[u + a, z], [u, z + b], [u - a, z], [u, z - b]];
+            vec![diamond(0.0, 0.25 * width), diamond(pitch / 2.0, 0.75 * width)]
+        }
+        Tread::Chevrons => {
+            // A V across the tread, from both sides to the middle, its arms leaning 35° (or the
+            // lean, when less) from the axis; the point leads.
+            let alpha = lean.min(35f64.to_radians());
+            let bar = 0.35 * pitch;
+            let d = width / 2.0 * alpha.tan();
+            let h = bar / 2.0;
+            vec![vec![[-h, 0.0], [d - h, width / 2.0], [-h, width], [h, width], [d + h, width / 2.0], [h, 0.0]]]
+        }
+        Tread::Crawler => {
+            // Long lugs from each side past the middle, half a step apart and leaning 15°, both the
+            // same way, so they never meet: the one from the outer side stands on the bed; the one
+            // from the inner side ends in a point, its sides leaning `lean`.
+            let beta = 15f64.to_radians().min(lean);
+            let w = 0.38 * pitch;
+            let (za, zb) = (0.58 * width, 0.42 * width);
+            let at = |z: f64| z * beta.tan();
+            let a = vec![[-w / 2.0, 0.0], [w / 2.0, 0.0], [w / 2.0 + at(za), za], [-w / 2.0 + at(za), za]];
+            let (cb, top) = (pitch / 2.0 + at(zb), pitch / 2.0 + at(width));
+            let point = (w / 2.0) / lean.tan();
+            let b = vec![[top - w / 2.0, width], [cb - w / 2.0, zb + point], [cb, zb], [cb + w / 2.0, zb + point], [top + w / 2.0, width]];
+            vec![a, b]
+        }
+    }
+}
+
+/// The middle of a lug along u: where the flat sketch it is drawn on touches the tread.
+pub fn centre(lug: &[P]) -> f64 {
+    let (lo, hi) = lug.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p[0]), hi.max(p[0])));
+    (lo + hi) / 2.0
+}
+
+/// How far a lug reaches along u from its middle.
+pub fn reach(lug: &[P]) -> f64 {
+    let c = centre(lug);
+    lug.iter().map(|p| (p[0] - c).abs()).fold(0.0, f64::max)
+}
+
+/// How far a flat plane touching a circle of radius `r` lies from it at `x` along the plane: the
+/// sag a lug drawn flat has at its edges.
+pub fn sag(r: f64, x: f64) -> f64 {
+    r - (r * r - x * x).max(0.0).sqrt()
+}
+
+/// A regular hexagon `af` across flats about `c`, its flats facing ±Y (corners on ±X).
+pub fn hexagon(af: f64, c: P) -> Vec<P> {
+    let corner = af / 3f64.sqrt();
+    (0..6).map(|k| {
+        let a = PI / 3.0 * f64::from(k);
+        [c[0] + corner * a.cos(), c[1] + corner * a.sin()]
+    }).collect()
+}
+
+/// The windows between `n` spokes `width` wide, straight from the hub to the barrel, in a face
+/// between radii `inner` and `outer`, each window's corners rounded to `round`: outlines of lines
+/// and arcs, the first spoke along +X. Empty when the spokes leave no window.
+pub fn spoke_windows(n: u32, width: f64, inner: f64, outer: f64, round: f64) -> Vec<omicore::outline::Outline> {
+    use omicore::outline::Piece;
+    let s = width / 2.0;
+    let rho = round;
+    let mut windows = Vec::new();
+    // A fillet's centre beside the side of spoke `phi` (offset `side` from its line: + on its
+    // counter-clockwise side) on a circle `big` across: `concave` for the barrel, which the window
+    // lies inside, else the hub, which it lies outside.
+    let centre = |phi: f64, side: f64, big: f64, concave: bool| -> Option<P> {
+        let d = [phi.cos(), phi.sin()];
+        let nrm = [-phi.sin(), phi.cos()];
+        let off = side.signum() * (s + rho);
+        let reach = if concave { big - rho } else { big + rho };
+        let along = (reach * reach - off * off).sqrt();
+        if !along.is_finite() || along <= 0.0 {
+            return None;
+        }
+        Some([off * nrm[0] + along * d[0], off * nrm[1] + along * d[1]])
+    };
+    for i in 0..n {
+        let (a, b) = (2.0 * PI * f64::from(i) / f64::from(n), 2.0 * PI * f64::from(i + 1) / f64::from(n));
+        let (Some(ai), Some(ao), Some(bi), Some(bo)) = (centre(a, 1.0, inner, false), centre(a, 1.0, outer, true), centre(b, -1.0, inner, false), centre(b, -1.0, outer, true)) else {
+            return Vec::new();
+        };
+        // The window exists when its fillets along each side come in order, inner then outer, and
+        // the outer ones don't pass each other.
+        let along = |c: P, phi: f64| c[0] * phi.cos() + c[1] * phi.sin();
+        let angle = |p: P| p[1].atan2(p[0]);
+        let gap = |p: P, q: P| (angle(q) - angle(p)).rem_euclid(2.0 * PI);
+        let opens = |g: f64| g > 1e-6 && g < PI;
+        if along(ao, a) <= along(ai, a) + 1e-6 || along(bo, b) <= along(bi, b) + 1e-6 || !opens(gap(ao, bo)) || !opens(gap(ai, bi)) {
+            return Vec::new();
+        }
+        // Tangent points: on a spoke's side, the centre moved back `rho` square to it; on a
+        // circle, the centre scaled out to it.
+        let on_side = |c: P, phi: f64, side: f64| [c[0] + side * rho * phi.sin(), c[1] - side * rho * phi.cos()];
+        let on_circle = |c: P, big: f64| {
+            let k = big / c[0].hypot(c[1]);
+            [c[0] * k, c[1] * k]
+        };
+        let (ai_c, ai_s) = (on_circle(ai, inner), on_side(ai, a, 1.0));
+        let (ao_s, ao_c) = (on_side(ao, a, 1.0), on_circle(ao, outer));
+        let (bo_c, bo_s) = (on_circle(bo, outer), on_side(bo, b, -1.0));
+        let (bi_s, bi_c) = (on_side(bi, b, -1.0), on_circle(bi, inner));
+        // Arcs run counter-clockwise from `a` to `b` about `c`; a fillet's short arc is either way.
+        let short = |c: P, p: P, q: P| {
+            let cross = (p[0] - c[0]) * (q[1] - c[1]) - (p[1] - c[1]) * (q[0] - c[0]);
+            if cross >= 0.0 { Piece::Arc { c, a: p, b: q } } else { Piece::Arc { c, a: q, b: p } }
+        };
+        windows.push(vec![
+            short(ai, ai_c, ai_s),
+            Piece::Line(vec![ai_s, ao_s]),
+            short(ao, ao_s, ao_c),
+            Piece::Arc { c: [0.0, 0.0], a: ao_c, b: bo_c },
+            short(bo, bo_c, bo_s),
+            Piece::Line(vec![bo_s, bi_s]),
+            short(bi, bi_s, bi_c),
+            Piece::Arc { c: [0.0, 0.0], a: ai_c, b: bi_c },
+        ]);
+    }
+    windows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use omicore::outline::{area, enclosed_area, loops};
+
+    fn near(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-9
+    }
+
+    #[test]
+    fn the_scales_class_is_the_buggy_wheel_at_that_scale() {
+        let c = Class::of("scale", Scale { n: 10.0 });
+        let b = Class::of("buggy", Scale { n: 24.0 });
+        // At 1/10 it is the 2.2 in buggy's, whatever its title; a real class is the same at any scale.
+        assert_eq!((c.bead, c.width, c.lip, c.channel, c.hex, c.tire, c.tire_width), (55.9, 30.0, 2.3, 5.5, 12.0, 85.0, 35.0));
+        assert_eq!(b, CLASSES[2]);
+        // 1/24: 23.3 on the seat, 12.5 wide, a 7 mm hex; walls and lip thickness don't scale.
+        let small = Class::of("scale", Scale { n: 24.0 });
+        assert_eq!((small.bead, small.width, small.hex, small.wall, small.lip_t), (23.3, 12.5, 7.0, 1.4, 1.2));
+        // The visual plan's tire: 85 at 1/10, 106 at 1/8, 30 at 1/28.
+        assert_eq!([8.0, 10.0, 28.0].map(|n| Class::of("scale", Scale { n }).tire), [106.0, 85.0, 30.0]);
+        // Minimums hold at 1/28: the seat 20, lips 0.8.
+        let tiny = Class::of("scale", Scale { n: 28.0 });
+        assert_eq!((tiny.bead, tiny.lip, tiny.ridge), (20.0, 0.8, 0.5));
+    }
+
+    #[test]
+    fn each_scale_takes_the_bought_hex_nearest_its_own() {
+        let hex = |n: f64| Hex::for_scale(Scale { n }).af;
+        assert_eq!([8.0, 10.0, 12.0, 16.0, 18.0, 24.0, 28.0].map(hex), [17.0, 12.0, 12.0, 7.0, 7.0, 7.0, 7.0]);
+        assert_eq!(Hex::find(14.0).unwrap().pin, (2.0, 12.0));
+        assert!(Hex::find(13.0).is_none());
+        // Every hex's pocket leaves a floor under it, and its recess is wider than its hole.
+        for h in HEXES {
+            assert!(h.recess.0 > h.axle_hole + 2.0 && h.pin.1 < h.af + 1e-9 && h.axle < h.af / 2.0 * 1.2, "{h:?}");
+        }
+    }
+
+    fn buggy() -> Section {
+        let c = CLASSES[2];
+        Section { bead: c.bead, width: c.width, lip: c.lip, lip_t: c.lip_t, channel: c.channel, ridge: c.ridge, beadlock: false, lean: lean_for(46.4) }
+    }
+
+    #[test]
+    fn a_rims_bead_seats_are_mirror_images_with_45_degree_slopes() {
+        let s = buggy();
+        let pts = s.contour();
+        assert_eq!(pts.len(), 12);
+        // The outer lip's slope: 2.3 out over 2.3 up; the seat 5.5; the ridge 1.5 up and down.
+        assert_eq!(s.marks(), [1.2 + 2.3, 1.2 + 2.3 + 5.5, 1.2 + 2.3 + 5.5 + 1.5, 1.2 + 2.3 + 5.5 + 3.0]);
+        for (p, q) in pts.iter().zip(pts.iter().rev()) {
+            assert!(near(p[0], q[0]) && near(p[1], s.width - q[1]), "{p:?} {q:?}");
+        }
+        // Every slope leans 45° from the axis: as far out as it rises.
+        for w in pts.windows(2) {
+            let (dr, dz) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+            assert!(dr.abs() < 1e-9 || dz.abs() < 1e-9 || near(dr.abs(), dz.abs()), "{w:?}");
+            assert!(dz >= -1e-12, "it climbs from the outer face to the inner one");
+        }
+        assert!(near(s.middle(), 30.0 - 24.0));
+        assert!(s.check().is_ok());
+        // A printer whose limit is 40° leans them 40°: they rise further.
+        let steep = Section { lean: lean_for(40.0), ..s };
+        assert!(steep.marks()[0] > s.marks()[0]);
+        // A beadlock starts the outer seat at the face; the ridges stay where they were.
+        let bl = Section { beadlock: true, ..s };
+        assert_eq!(bl.contour()[0], [s.seat(), 0.0]);
+        assert_eq!(bl.contour()[1..], s.contour()[3..]);
+        // Too narrow for both seats.
+        assert!(Section { width: 24.0, ..s }.check().is_err());
+    }
+
+    #[test]
+    fn every_class_fits_its_seats_at_every_scale() {
+        for n in [8.0, 10.0, 12.0, 16.0, 18.0, 24.0, 28.0] {
+            for key in ["scale", "touring", "crawler", "buggy", "truck", "buggy8", "monster", "micro"] {
+                let c = Class::of(key, Scale { n });
+                let s = Section { bead: c.bead, width: c.width, lip: c.lip, lip_t: c.lip_t, channel: c.channel, ridge: c.ridge, beadlock: false, lean: lean_for(46.4) };
+                assert!(s.check().is_ok(), "{key} at 1/{n}: {:?}", s.check());
+                assert!(c.tire / 2.0 > s.tip() + 3.0, "{key} at 1/{n}: the tire stands over the lips");
+            }
+        }
+    }
+
+    fn shape(cavity: bool) -> TireShape {
+        TireShape { outside: 42.5, band: 40.5, width: 35.0, below: 2.5, shoulder: 1.4, tread_layer: 1.2, roots: 0.6, side: 1.2, ribs: (0.0, 0), cavity, grip: -0.05 }
+    }
+
+    #[test]
+    fn a_tire_fills_its_rims_seats_and_wraps_its_lips() {
+        let s = buggy();
+        let t = shape(false).section(&s).unwrap();
+        let o = &t.outline;
+        assert!(t.cavity.is_none());
+        // One closed loop, which never crosses itself: its area is the section's.
+        let section = enclosed_area(&[omicore::outline::polygon(o)], 0.01);
+        assert!(section > 200.0 && (area(o).abs() - section).abs() < 1e-6, "{section}");
+        // It touches the rim along the rim's whole contour, moved in by the grip: every corner of
+        // the contour lies on the tire's outline.
+        for [r, z] in s.contour() {
+            let p = [r - 0.05, z + 2.5];
+            assert!(on_outline(o, p), "{p:?}");
+        }
+        // No face looks down steeper than 45° from vertical, but the bed: walking the outline
+        // counter-clockwise or clockwise, an edge whose solid side is above it may lean at most 45°.
+        assert_downward_faces_lean_at_most(o, 45.0);
+        // The outer side on the bed, the inner side 35 up.
+        assert!(near(o.iter().map(|p| p[1]).fold(f64::MAX, f64::min), 0.0) && near(o.iter().map(|p| p[1]).fold(f64::MIN, f64::max), 35.0));
+    }
+
+    /// Whether `p` lies on an edge of the closed polygon `o`.
+    fn on_outline(o: &[P], p: P) -> bool {
+        (0..o.len()).any(|i| {
+            let (a, b) = (o[i], o[(i + 1) % o.len()]);
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let len = dx.hypot(dy);
+            let t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (len * len);
+            let off = ((p[0] - a[0]) * dy - (p[1] - a[1]) * dx).abs() / len;
+            (-1e-9..=1.0 + 1e-9).contains(&t) && off < 1e-9
+        })
+    }
+
+    /// Asserts that every edge of a closed polygon whose solid lies above it leans at most `limit`
+    /// degrees from vertical, but those on the bed (z = 0).
+    fn assert_downward_faces_lean_at_most(o: &[P], limit: f64) {
+        let ccw = area(o) > 0.0;
+        for i in 0..o.len() {
+            let (a, b) = (o[i], o[(i + 1) % o.len()]);
+            let (dr, dz) = (b[0] - a[0], b[1] - a[1]);
+            // The solid is on the left of a counter-clockwise outline: its outward normal is (dz, -dr).
+            let normal_z = if ccw { -dr } else { dr };
+            if normal_z < -1e-9 && !(a[1].abs() < 1e-9 && b[1].abs() < 1e-9) {
+                let lean = dr.abs().atan2(dz.abs()).to_degrees();
+                assert!(lean <= limit + 1e-6, "{a:?} to {b:?} leans {lean:.1}°");
+            }
+        }
+    }
+
+    #[test]
+    fn a_hollow_tire_prints_its_roof_and_its_insert_stands_on_a_floor() {
+        let s = buggy();
+        let t = shape(true).section(&s).unwrap();
+        let c = t.cavity.unwrap();
+        assert_downward_faces_lean_at_most(&t.outline, 45.0);
+        assert_eq!(loops(&[omicore::outline::polygon(&t.outline)], 0.01).len(), 1);
+        // Hollow: less than the solid tire, by the cavity.
+        let solid = shape(false).section(&s).unwrap();
+        let hollow_area = area(&solid.outline).abs() - area(&t.outline).abs();
+        let bead_top = s.marks()[3] + 2.5;
+        assert!((hollow_area - area(&c.outline(bead_top)).abs()).abs() < 1e-6, "{hollow_area}");
+        // The insert: a flat floor, and a roof that leans as the cavity's, 0.3 inside it.
+        let insert = c.insert(0.3).unwrap();
+        assert!(area(&insert).abs() > 20.0);
+        assert!(insert.iter().all(|p| p[0] >= c.inner + 0.3 - 1e-9 && p[0] <= c.outer - 0.3 + 1e-9 && p[1] >= c.floor + 0.3 - 1e-9 && p[1] <= c.roof(p[0]) + 1e-9));
+        let z0 = insert.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
+        assert_eq!(insert.iter().filter(|p| near(p[1], z0)).count(), 2, "standing on its floor");
+        // A tire too small to hollow says so.
+        let thin = TireShape { outside: 33.5, band: 32.0, ..shape(true) };
+        assert!(thin.section(&s).is_err());
+    }
+
+    #[test]
+    fn a_beadlock_tire_is_flush_with_the_rims_outer_face_and_a_ribbed_one_has_its_ribs() {
+        let s = Section { beadlock: true, ..buggy() };
+        let t = TireShape { below: 0.3, width: 33.0, ..shape(true) }.section(&s).unwrap();
+        assert_downward_faces_lean_at_most(&t.outline, 45.0);
+        // Its outer side is flat on the bed from the seat out.
+        assert!(t.outline.iter().any(|p| near(p[0], s.seat() - 0.05) && near(p[1], 0.0)));
+        // Ribs: four, each as high as asked.
+        let ribbed = TireShape { ribs: (1.2, 4), outside: 41.7, ..shape(false) }.section(&buggy()).unwrap();
+        assert_downward_faces_lean_at_most(&ribbed.outline, 45.0);
+        assert_eq!(ribbed.outline.iter().filter(|p| near(p[0], 40.5 + 1.2)).count(), 8);
+        // Too many for the width.
+        assert!(TireShape { ribs: (3.0, 12), ..shape(false) }.section(&buggy()).is_err());
+    }
+
+    /// Where a convex lug crosses the height z: its u from and to.
+    fn span_at(lug: &[P], z: f64) -> Option<(f64, f64)> {
+        let mut us = Vec::new();
+        for i in 0..lug.len() {
+            let (a, b) = (lug[i], lug[(i + 1) % lug.len()]);
+            if (a[1] - z) * (b[1] - z) <= 0.0 && (a[1] - b[1]).abs() > 1e-12 {
+                us.push(a[0] + (z - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
+            }
+        }
+        (us.len() >= 2).then(|| (us.iter().copied().fold(f64::MAX, f64::min), us.iter().copied().fold(f64::MIN, f64::max)))
+    }
+
+    /// Whether every downward edge of a lug leans at most `lean` from the axis (z), or lies on the bed.
+    fn prints(lug: &[P], lean: f64) -> bool {
+        let ccw = area(lug) > 0.0;
+        (0..lug.len()).all(|i| {
+            let (a, b) = (lug[i], lug[(i + 1) % lug.len()]);
+            let (du, dz) = (b[0] - a[0], b[1] - a[1]);
+            let normal_z = if ccw { -du } else { du };
+            normal_z >= -1e-9 || (a[1].abs() < 1e-9 && b[1].abs() < 1e-9) || du.abs().atan2(dz.abs()) <= lean + 1e-9
+        })
+    }
+
+    #[test]
+    fn every_lug_prints_on_a_tire_lying_on_its_side() {
+        let lean = lean_for(46.4);
+        for tread in [Tread::Blocks, Tread::Chevrons, Tread::Crawler] {
+            let pitch = tread.pitch(35.0);
+            let lugs = lugs(tread, pitch, 35.0, lean);
+            assert!(!lugs.is_empty());
+            for lug in &lugs {
+                assert!(prints(lug, lean), "{tread:?}: {lug:?}");
+                // Within the tread's width, and with an area.
+                assert!(lug.iter().all(|p| p[1] >= -1e-9 && p[1] <= 35.0 + 1e-9) && area(lug).abs() > 1.0, "{tread:?}");
+                // Drawn flat about its middle, it stays within half a step of it.
+                assert!(reach(lug) < pitch, "{tread:?}: {}", reach(lug));
+            }
+            // No two lugs of the tread meet: the step's lugs, and the next step's, sampled across.
+            let mut all: Vec<Vec<P>> = lugs.clone();
+            all.extend(lugs.iter().map(|l| l.iter().map(|p| [p[0] + pitch, p[1]]).collect::<Vec<P>>()));
+            for z in (1..70).map(|k| f64::from(k) * 0.5) {
+                let mut spans: Vec<(f64, f64)> = all.iter().filter_map(|l| span_at(l, z)).collect();
+                spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+                assert!(spans.windows(2).all(|w| w[0].1 < w[1].0), "{tread:?} at z = {z}: {spans:?}");
+            }
+        }
+        assert!(lugs(Tread::Slick, 10.0, 35.0, lean).is_empty() && lugs(Tread::Ribs, 10.0, 35.0, lean).is_empty());
+        // A rectangle across the tread with a flat underside would not print.
+        assert!(!prints(&[[0.0, 5.0], [4.0, 5.0], [4.0, 9.0], [0.0, 9.0]], lean));
+        assert!((sag(40.0, 6.0) - (40.0 - (1600.0f64 - 36.0).sqrt())).abs() < 1e-12);
+    }
+
+    #[test]
+    fn spoke_windows_leave_spokes_as_wide_as_asked() {
+        let (n, w, inner, outer, rho) = (6, 5.0, 10.0, 25.0, 1.5);
+        let windows = spoke_windows(n, w, inner, outer, rho);
+        assert_eq!(windows.len(), 6);
+        for (i, win) in windows.iter().enumerate() {
+            assert_eq!(loops(win, 0.01).len(), 1, "window {i} is one loop");
+            // Every point of the window stays between the circles, and at least half a spoke's
+            // width from each spoke's centreline.
+            for p in win.iter().flat_map(|piece| piece.sample(0.01)) {
+                let r = p[0].hypot(p[1]);
+                assert!(r >= inner - 1e-6 && r <= outer + 1e-6, "{p:?}");
+                for j in [i, i + 1] {
+                    let phi = 2.0 * PI * j as f64 / n as f64;
+                    let across = (p[1] * phi.cos() - p[0] * phi.sin()).abs();
+                    let along = p[0] * phi.cos() + p[1] * phi.sin();
+                    assert!(along < 0.0 || across >= w / 2.0 - 1e-6, "window {i} {p:?} is in spoke {j}");
+                }
+            }
+        }
+        // The area: the ring less the spokes and the corners the fillets keep.
+        let total: f64 = windows.iter().map(|w| enclosed_area(w, 0.001)).sum();
+        let ring = PI * (outer * outer - inner * inner);
+        assert!(total < ring - 6.0 * w * (outer - inner) * 0.9 && total > 0.5 * ring, "{total}");
+        // Spokes too wide for the hub leave no window.
+        assert!(spoke_windows(12, 9.0, 10.0, 25.0, 1.5).is_empty());
+        assert!(hexagon(12.0, [0.0, 0.0]).iter().all(|p| p[1].abs() <= 6.0 + 1e-9));
+    }
+}

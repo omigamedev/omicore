@@ -1,0 +1,12 @@
+{
+  "entry": "hub",
+  "description": "Bearings that don't fit a 4 mm thick hex are refused",
+  "params": {
+    "style": "free",
+    "bearing": "ball",
+    "thickness": 4
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

@@ -1,0 +1,492 @@
+//! The hub: a wheel hex, 7 to 24 mm across flats, that goes into a rim's pocket, held on its shaft
+//! by a pin in a slot, a clamping collar or a set screw; a wheel adaptor that puts a hex wheel on a
+//! motor shaft; or a hex that turns freely on a fixed axle. It prints flat, its axis vertical: the
+//! hex on the bed, its bed edges chamfered, holes across it drawn as teardrops and nuts lying down
+//! with a flat on top.
+
+use super::{closed, entry, hex_field, place_fields, readme, round, short, tidy, warn, Ctx};
+use crate::section::{hexagon, Hex};
+use crate::{Failure, Host};
+use omicore::bore::{bore_fields, Bore, Shape, BORE};
+use omicore::hardware::{self, Bearing, Clearance, Head, Nut, NutEntry, Size, BEARINGS};
+use omicore::kit::{flat_top_hex, hanging_hole, teardrop, Tip, Void};
+use omicore::model::{Place, Run};
+use omicore::outline::{Piece, P};
+use omicore::schema::{choice, num, opt, Entry, Opt, Params, When};
+use omicore::sketch::{Plane, Sketch};
+use serde_json::{json, Value};
+use std::f64::consts::PI;
+
+pub fn hub() -> Entry {
+    const STYLES: [Opt; 5] = [
+        opt("pinned", "Pinned hex").tip("A wheel hex for an RC axle: a pin through the axle sits in the slot across its inner face").image("pictures/hub-pinned.png"),
+        opt("clamp", "Clamping hex").tip("A hex on a collar that a screw squeezes onto the shaft: no pin, no flat needed").image("pictures/hub-clamp.png"),
+        opt("setscrew", "Set-screw hex").tip("A hex on a collar whose set screw bears on the shaft's flat").image("pictures/hub-setscrew.png"),
+        opt("adaptor", "Wheel adaptor").tip("A motor shaft to a hex wheel: a long collar with a set screw, and a screw into the hex's end holds the wheel").image("pictures/hub-adaptor.png"),
+        opt("free", "Free-turning hex").tip("A hex that turns on a fixed axle, on a printed bushing or a bought ball bearing: for wheels that are not driven").image("pictures/hub-free.png"),
+    ];
+    const PINS: [Opt; 2] = [opt("printed", "Printed pin").tip("A pin printed lying on a flat, as a part of its own"), opt("steel", "Steel pin").tip("A bought steel pin: the reply gives its size")];
+    const SCREWS: [Opt; 6] = [
+        opt("auto", "From the hex").tip("M2 on a 7 mm hex, M3 on 12 and 14, M4 on 17, M5 on 24"),
+        opt("M2", "M2"),
+        opt("M2.5", "M2.5"),
+        opt("M3", "M3"),
+        opt("M4", "M4"),
+        opt("M5", "M5"),
+    ];
+    const NUTS: [Opt; 2] = [
+        opt("tapped", "Thread in the print").tip("The screw cuts its own thread in the hub: nothing to buy but the screw"),
+        opt("nut", "Bought nut").tip("A hex nut in a pocket or a slot: stronger, and it stands being taken apart"),
+    ];
+    const BEARINGS_OPTS: [Opt; 2] = [
+        opt("printed", "Printed bushing").tip("The hex turns on the axle itself, a sliding fit"),
+        opt("ball", "Ball bearings").tip("Two bought bearings in seats, one at each face: the largest from the table that fits the axle and the hex"),
+    ];
+    let styled = |styles: &'static [&'static str]| When::OneOf("style", styles);
+    let mut f = vec![
+        choice("style", "Style", "pinned", &STYLES).help("What the hub is, and how it holds on its shaft").link(readme::HUBS).section("Hub"),
+        hex_field("The hex across its flats; a rim's pocket of the same size takes it. Auto: the bought hex for the design's scale, 12 at 1/10"),
+        num("thickness", "Hex thickness (mm, 0 = from the hex)", 0.0, 0.0, 40.0).help("How long the hex is along its axis, in mm: it sets how far out the wheel sits. 0: the hex's, 6 on a 12 mm"),
+    ];
+    let mut bore = bore_fields(&BORE, "Bore (mm, 0 = from the hex)");
+    bore[0] = bore[0].clone().help("The shaft's diameter in mm, or its width across flats for a hexagon or a square; the printer's fit is added. 0: the hex's axle, 5 on a 12 mm hex; an adaptor's 6, a 37D gearmotor's").section("Bore");
+    // A hub always has a bore, so its shape shows whatever its size.
+    bore[1].when = None;
+    bore[2].when = Some(When::OneOf("bore_shape", &["d", "double_d"]));
+    f.extend(bore);
+    f.extend([
+        num("pin_diameter", "Pin Ø (mm, 0 = from the hex)", 0.0, 0.0, 8.0).help("The pin through the axle, in mm. 0: the hex's, 2 on a 12 mm").when(styled(&["pinned"])).section("Pin"),
+        num("pin_length", "Pin length (mm, 0 = from the hex)", 0.0, 0.0, 40.0).help("The pin's length, in mm: no longer than the hex is across. 0: the hex's, 10 on a 12 mm").when(styled(&["pinned"])),
+        choice("pin", "Pin", "printed", &PINS).help("Print the pin, or buy a steel one: steel is stronger, a printed one can be made at once").when(styled(&["pinned"])),
+        choice("screw", "Screw", "auto", &SCREWS).help("The clamp's or set screw's size").when(styled(&["clamp", "setscrew", "adaptor"])).section("Screws"),
+        choice("nut", "Screw holds in", "tapped", &NUTS).help("What the screw threads into").when(styled(&["clamp", "setscrew", "adaptor"])),
+        num("collar", "Collar length (mm, 0 = from the screw)", 0.0, 0.0, 60.0)
+            .help("The round collar on the hex that holds the screw, in mm along the axis. 0: as short as the screw allows; an adaptor's grips the shaft 1.6 times its diameter")
+            .when(styled(&["clamp", "setscrew", "adaptor"])),
+        choice("bearing", "Turns on", "printed", &BEARINGS_OPTS).help("A printed bushing, or bought ball bearings in seats").when(styled(&["free"])).section("Bearing"),
+    ]);
+    f.extend(place_fields(Some(("Joints: the pin is held in the hub", "A rigid joint holding the printed pin in its slot. Clear it to place them only", Some(When::All(vec![When::Is("style", "pinned"), When::Is("pin", "printed")]))))));
+    entry("hub", "Wheel hub", "Hub", f)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Style {
+    Pinned,
+    Clamp,
+    SetScrew,
+    Adaptor,
+    Free,
+}
+
+/// A screw across the collar: its size, its height, and how it is held.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Screw {
+    pub size: Size,
+    pub z: f64,
+    pub nut: bool,
+    /// For a clamp, how far from the axis it crosses the slit.
+    pub x: f64,
+}
+
+/// Everything a hub is built from, worked out and checked.
+#[derive(Clone, Debug)]
+pub struct HubPlan {
+    pub style: Style,
+    pub hex: Hex,
+    pub thickness: f64,
+    /// The shaft and the bore drawn for it.
+    pub shaft: f64,
+    pub bore: Bore,
+    /// The pin: diameter, length, the slot's width and depth, and whether it is printed.
+    pub pin: Option<(f64, f64, f64, f64, bool)>,
+    /// The collar's radius and length.
+    pub collar: Option<(f64, f64)>,
+    pub screw: Option<Screw>,
+    /// The adaptor's wheel screw, into the hex's end: its size, the hole as drawn and its depth.
+    pub wheel_screw: Option<(Size, f64, f64)>,
+    /// Ball bearings: the bearing, its seat as drawn and the hole between the seats.
+    pub bearing: Option<(Bearing, f64, f64)>,
+    pub warnings: Vec<String>,
+}
+
+impl HubPlan {
+    fn height(&self) -> f64 {
+        self.thickness + self.collar.map_or(0.0, |c| c.1)
+    }
+}
+
+/// The screw a hex takes, unless the form names one.
+fn screw_size(p: &Params, hex: &Hex) -> Size {
+    Size::from_name(p.choice("screw")).unwrap_or(match hex.af as u32 {
+        0..=8 => Size::M2,
+        9..=15 => Size::M3,
+        16..=20 => Size::M4,
+        _ => Size::M5,
+    })
+}
+
+/// The hub's plan from its form.
+pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
+    let pr = &ctx.printer;
+    let style = match p.choice("style") {
+        "clamp" => Style::Clamp,
+        "setscrew" => Style::SetScrew,
+        "adaptor" => Style::Adaptor,
+        "free" => Style::Free,
+        _ => Style::Pinned,
+    };
+    let hex = match p.choice("hex") {
+        "auto" => Hex::for_scale(ctx.scale),
+        s => Hex::find(s.parse().unwrap_or(12.0)).unwrap_or(crate::section::HEXES[1]),
+    };
+    let af = hex.af;
+    let thickness = if p.num("thickness") > 0.0 { p.num("thickness") } else { hex.thickness };
+    if thickness < 2.0 {
+        return Err(Failure::Input("thickness", format!("is {thickness} mm; a hex needs at least 2")));
+    }
+    let shaft = match p.num("bore") {
+        b if b > 0.0 => b,
+        _ if style == Style::Adaptor => ctx.scale.size(6.0, 3.0, 0.5),
+        _ => hex.axle,
+    };
+    let shape = match p.choice("bore_shape") {
+        "d" => Shape::D,
+        "double_d" => Shape::DoubleD,
+        "hex" => Shape::Hex,
+        "square" => Shape::Square,
+        "keyway" => Shape::Keyway,
+        _ => Shape::Round,
+    };
+    let fit = match style {
+        Style::Free => pr.fit_sliding,
+        _ => pr.fit_snug,
+    };
+    let bore = Bore { shape, size: shaft, flat: p.num("bore_flat"), clearance: fit + pr.hole_comp };
+    if style == Style::Free && shape != Shape::Round {
+        return Err(Failure::Input("bore_shape", "must be round on a free-turning hex: it turns on its axle".into()));
+    }
+    let mut plan = HubPlan { style, hex, thickness, shaft, bore, pin: None, collar: None, screw: None, wheel_screw: None, bearing: None, warnings: Vec::new() };
+    match style {
+        Style::Pinned => {
+            let d = if p.num("pin_diameter") > 0.0 { p.num("pin_diameter") } else { hex.pin.0 };
+            let l = if p.num("pin_length") > 0.0 { p.num("pin_length") } else { hex.pin.1 };
+            if d >= shaft {
+                return Err(Failure::Input("pin_diameter", format!("is {d} mm; a pin through a {shaft} mm axle must be thinner than it")));
+            }
+            if l > af + 1e-9 {
+                return Err(Failure::Input("pin_length", format!("is {l} mm, longer than the {af} mm hex is across: its ends would stand out of the slot")));
+            }
+            if l < shaft + 1.0 {
+                return Err(Failure::Input("pin_length", format!("is {l} mm; it must stand out of the {shaft} mm axle each side: at least {}", shaft + 1.0)));
+            }
+            // At least as deep as the pin is thick, so the wheel nut can't drive the hex onto the bearing.
+            let depth = ctx.layers(d + 0.1);
+            if depth > thickness - 1.0 {
+                return Err(Failure::Input("thickness", format!("is {thickness} mm, and the pin's slot is {depth} deep: at least {}", depth + 1.0)));
+            }
+            plan.pin = Some((d, l, d + pr.fit_snug + pr.hole_comp, depth, p.choice("pin") != "steel"));
+            bore.check(&BORE, af / 2.0)?;
+        }
+        Style::Free => {
+            if p.choice("bearing") == "ball" {
+                // The largest bearing on the axle whose seat leaves a wall at the hex's flats, two of
+                // them and a lip between in the hex's thickness.
+                let fits = |b: &&Bearing| {
+                    let seat = b.outer + pr.fit_press + pr.hole_comp;
+                    (b.bore - shaft).abs() < 1e-9 && (af - seat) / 2.0 >= 0.8 && 2.0 * b.width_shielded + 1.0 <= thickness + 1e-9
+                };
+                let Some(b) = BEARINGS.iter().filter(fits).max_by(|a, b| a.outer.total_cmp(&b.outer)) else {
+                    let sizes: Vec<String> = BEARINGS.iter().filter(|b| (b.bore - shaft).abs() < 1e-9).map(|b| format!("{} ({} × {} × {})", b.name, b.bore, b.outer, b.width_shielded)).collect();
+                    return Err(Failure::Input("bearing", format!("finds no bearing for a {shaft} mm axle that fits a {af} mm hex {thickness} mm thick{}: a printed bushing, or a thicker or larger hex", if sizes.is_empty() { String::new() } else { format!(" ({} need more room)", sizes.join(", ")) })));
+                };
+                plan.bearing = Some((*b, b.outer + pr.fit_press + pr.hole_comp, shaft + pr.fit_loose + pr.hole_comp));
+            } else {
+                bore.check(&BORE, af / 2.0)?;
+            }
+        }
+        Style::Clamp | Style::SetScrew | Style::Adaptor => {
+            let size = screw_size(p, &hex);
+            let d = size.diameter();
+            let nut = p.choice("nut") == "nut";
+            let reach = bore.reach();
+            let nut_dims = Nut::Iso4032.dims(size).unwrap_or(hardware::NutDims { across_flats: 2.0 * d, height: 0.8 * d });
+            let corners = af / 3f64.sqrt() + 0.5;
+            let (radius, least) = match style {
+                Style::Clamp => {
+                    let hole = hardware::compensated(size.clearance(Clearance::Medium), pr.hole_comp) / 2.0;
+                    let x = reach + 1.0 + hole;
+                    let head = hardware::counterbore(size, Head::Iso4762).map_or(2.0 * d, |c| c.diameter) + pr.hole_comp;
+                    plan.screw = Some(Screw { size, z: 0.0, nut, x });
+                    ((x + head / 2.0 + 1.0).max(corners), head + 2.0)
+                }
+                _ => {
+                    let wall = if nut { 0.8 + nut_dims.height + 0.3 + 1.2 } else { 1.5 * d + 0.8 };
+                    plan.screw = Some(Screw { size, z: 0.0, nut, x: 0.0 });
+                    let least = if nut { nut_dims.across_flats + 2.6 } else { 2.0 * d + 3.0 };
+                    ((reach + wall).max(corners), least)
+                }
+            };
+            // An adaptor's wheel screw goes into the hex's end, M4 on a 12 mm hex as Pololu's adaptors
+            // have it, 2 d deep; the shaft's bore comes down from the collar's top, 1.6 times the
+            // shaft deep, and a floor of 1 mm over the screw's cone parts them.
+            let wheel = (style == Style::Adaptor).then(|| {
+                let ws = match af as u32 {
+                    0..=8 => Size::M2,
+                    9..=15 => Size::M4,
+                    16..=20 => Size::M5,
+                    _ => Size::M6,
+                };
+                let hole = hardware::machine_screw_cad_hole(ws, hardware::ENGAGEMENT, pr.hole_comp).unwrap_or(ws.diameter());
+                (ws, hole, 2.0 * ws.diameter())
+            });
+            let wanted = match wheel {
+                Some((_, hole, depth)) => least.max(depth + hole / 2.0 + 1.0 + 1.6 * shaft - thickness),
+                None => least,
+            };
+            let length = if p.num("collar") > 0.0 { p.num("collar") } else { ctx.layers(wanted) };
+            if length < least - 1e-9 {
+                return Err(Failure::Input("collar", format!("is {length} mm, too short for an {} screw across it: at least {least:.1}", size.name())));
+            }
+            if let Some((ws, hole, depth)) = wheel {
+                let bore_depth = thickness + length - (depth + hole / 2.0 + 1.0);
+                if bore_depth < shaft {
+                    return Err(Failure::Input("collar", format!("is {length} mm, which leaves the shaft {bore_depth:.1} mm of bore over the wheel's {} screw: at least {:.1}", ws.name(), length + shaft - bore_depth)));
+                }
+                plan.wheel_screw = Some((ws, hole, depth));
+            }
+            plan.collar = Some((round(radius), length));
+            // The screw across the collar's middle, or the shaft bore's middle in an adaptor.
+            let bottom = wheel.map_or(thickness, |(_, hole, depth)| (depth + hole / 2.0 + 1.0).max(thickness));
+            if let Some(s) = plan.screw.as_mut() {
+                s.z = (bottom + thickness + length) / 2.0;
+            }
+            bore.check(&BORE, radius)?;
+        }
+    }
+    plan.bore = bore;
+    Ok(plan)
+}
+
+/// A pin printed lying on its side: a circle with flats top and bottom (0.8 of its radius from
+/// its axis), its bottom flat at z = 0, drawn across X.
+fn pin_section(d: f64) -> Vec<Piece> {
+    let r = d / 2.0;
+    let f = 0.8 * r;
+    let x = (r * r - f * f).sqrt();
+    let c = [0.0, f];
+    vec![
+        Piece::Line(vec![[-x, 0.0], [x, 0.0]]),
+        Piece::Arc { c, a: [x, 0.0], b: [x, 2.0 * f] },
+        Piece::Line(vec![[x, 2.0 * f], [-x, 2.0 * f]]),
+        Piece::Arc { c, a: [-x, 2.0 * f], b: [-x, 0.0] },
+    ]
+}
+
+pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failure> {
+    let plan = plan(p, ctx)?;
+    let pr = &ctx.printer;
+    let ce = ctx.bed_chamfer();
+    let (af, t) = (plan.hex.af, plan.thickness);
+    let label = match plan.style {
+        Style::Pinned => "Hex hub",
+        Style::Clamp => "Clamping hub",
+        Style::SetScrew => "Set-screw hub",
+        Style::Adaptor => "Wheel adaptor",
+        Style::Free => "Free hub",
+    };
+    let stem = format!("{label} {} x {}", short(af), short(t));
+    let pin_stem = plan.pin.map(|(d, l, ..)| format!("Hub pin {} x {}", short(d), short(l)));
+    let mut stems = vec![stem.clone()];
+    if let (Some(s), Some((.., true))) = (&pin_stem, plan.pin) {
+        stems.push(s.clone());
+    }
+    let mut run = Run::start(host, &stems, p.choice("plane"))?.previewing(ctx.preview);
+    run.progress(0.1, "hub");
+    let (hub, name) = run.part(&stem)?;
+    // What the hex's first layers have round their hole, and the hole the hex goes on with: the
+    // bore through, or nothing where the hub is bored from its ends.
+    let through: Vec<Piece> = match (plan.style, plan.bearing) {
+        (Style::Adaptor, _) => Vec::new(),
+        (_, Some((_, _, hole))) => vec![Piece::Circle { c: [0.0, 0.0], r: round(hole / 2.0) }],
+        _ => plan.bore.outline([0.0, 0.0], PI),
+    };
+    // The hole's mouth on the bed, round (a tapered extrude takes no corner where an arc meets a
+    // line): the circle round the hole, its chamfer wider, narrowing to it as the foot rises.
+    let mouth = match (plan.style, plan.bearing, plan.wheel_screw) {
+        (Style::Adaptor, _, Some((_, hole, _))) => hole / 2.0,
+        (_, Some((_, seat, _)), _) => seat / 2.0,
+        _ => plan.bore.reach(),
+    };
+    let mouth = vec![Piece::Circle { c: [0.0, 0.0], r: round(mouth + ce) }];
+    // The hex's foot: its outline smaller by the chamfer, rising at 45° to full size; then the hex.
+    let mut foot = vec![closed(&tidy(&hexagon(af - 2.0 * ce, [0.0, 0.0])))];
+    foot.extend(mouth);
+    let s = run.sketch(&Sketch::of(format!("{name} foot profile"), Plane::Across(0.0), &foot))?;
+    let body = run.feature("solid.extrude", json!({"sketch": s, "distance": round(ce), "taper": "45 deg", "operation": "new", "name": format!("{name} foot"), "body_name": name}))?;
+    let mut hex_pieces = vec![closed(&tidy(&hexagon(af, [0.0, 0.0])))];
+    hex_pieces.extend(through.iter().cloned());
+    let s = run.sketch(&Sketch::of(format!("{name} profile"), Plane::Across(ce), &hex_pieces))?;
+    run.feature("solid.extrude", json!({"sketch": s, "distance": round(t - ce), "operation": "join", "targets": [body], "name": name}))?;
+    let cut = |run: &mut Run, label: &str, plane: Plane, pieces: &[Piece], distance: f64, extra: Value| -> Result<(), Failure> {
+        let feature = format!("{name} {label}");
+        let sketch = run.sketch(&Sketch::of(format!("{feature} profile"), plane, pieces))?;
+        let mut args = json!({"sketch": sketch, "distance": round(distance), "operation": "cut", "targets": [body], "name": feature});
+        if let (Some(a), Value::Object(e)) = (args.as_object_mut(), extra) {
+            a.extend(e);
+        }
+        run.feature("solid.extrude", args)?;
+        Ok(())
+    };
+    let mut out = json!({
+        "style": p.choice("style"),
+        "hex_mm": af,
+        "thickness_mm": t,
+        "shaft_mm": plan.shaft,
+        "bore": plan.bore.describe(),
+        "settings": ctx.describe(),
+    });
+    let mut hardware: Vec<String> = Vec::new();
+    // The collar, and the screw across it.
+    if let Some((radius, length)) = plan.collar {
+        run.progress(0.3, "collar");
+        let mut pieces = vec![Piece::Circle { c: [0.0, 0.0], r: radius }];
+        if plan.style != Style::Adaptor {
+            pieces.extend(through.iter().cloned());
+        }
+        let s = run.sketch(&Sketch::of(format!("{name} collar profile"), Plane::Across(t), &pieces))?;
+        run.feature("solid.extrude", json!({"sketch": s, "distance": round(length), "operation": "join", "targets": [body], "name": format!("{name} collar")}))?;
+        out["collar_mm"] = json!({"diameter": round(2.0 * radius), "length": length});
+    }
+    if let Some(sc) = plan.screw {
+        let (radius, length) = plan.collar.unwrap_or((af, t));
+        let size = sc.size;
+        let d = size.diameter();
+        let clear = hardware::compensated(size.clearance(Clearance::Medium), pr.hole_comp) / 2.0;
+        let pilot = hardware::machine_screw_cad_hole(size, hardware::ENGAGEMENT, pr.hole_comp).unwrap_or(d) / 2.0;
+        let tip = |r: f64| if r < 2.5 { Tip::Pointed } else { Tip::Truncated };
+        let tear = |r: f64, at: P| -> Vec<Piece> { omicore::outline::moved(&teardrop(r, tip(r), pr.layer / 2.0), omicore::outline::Move::at(0.0, at)) };
+        let nut = Nut::Iso4032.dims(size).unwrap_or(hardware::NutDims { across_flats: 2.0 * d, height: 0.8 * d });
+        if plan.style == Style::Clamp {
+            // The slit, from the bore out through the collar along +X.
+            let slit = 1.0;
+            let rect = [[0.0, -slit / 2.0], [radius + 1.0, -slit / 2.0], [radius + 1.0, slit / 2.0], [0.0, slit / 2.0]];
+            cut(&mut run, "slit", Plane::Across(t), &[closed(&tidy(&rect))], length + 0.5, json!({}))?;
+            // The screw along Y at x: clear through the +Y jaw, its head's counterbore from the
+            // collar's side; in the -Y jaw a nut's pocket, or the thread.
+            let x = sc.x;
+            let side = (radius * radius - x * x).sqrt();
+            let head = hardware::counterbore(size, Head::Iso4762).unwrap_or(hardware::Counterbore { diameter: 2.0 * d, depth: d });
+            let jaw = side - slit / 2.0;
+            let sink = (jaw - 1.5 * d).max(0.0);
+            cut(&mut run, "screw hole", Plane::Facing(PI / 2.0, radius + 0.5), &tear(clear, [-x, sc.z]), radius + 0.5 + slit, json!({"direction": "negative"}))?;
+            if sink > 0.0 {
+                cut(&mut run, "screw head", Plane::Facing(PI / 2.0, radius + 0.5), &tear(hardware::compensated(head.diameter, pr.hole_comp) / 2.0, [-x, sc.z]), radius + 0.5 - side + sink, json!({"direction": "negative"}))?;
+            }
+            if sc.nut {
+                let pocket = hardware::pocket_width(nut.across_flats, NutEntry::Face) + pr.hole_comp;
+                let depth = hardware::pocket_depth(nut.height, 0.0) + 0.0;
+                cut(&mut run, "nut pocket", Plane::Facing(-PI / 2.0, radius + 0.5), &omicore::outline::moved(&flat_top_hex(pocket), omicore::outline::Move::at(0.0, [x, sc.z])), radius + 0.5 - side + depth, json!({"direction": "negative"}))?;
+                cut(&mut run, "screw clearance", Plane::Axial, &tear(clear, [x, sc.z]), radius + 0.5, json!({}))?;
+                hardware.push(format!("1 × {} hex nut (ISO 4032)", size.name()));
+            } else {
+                // The thread, round (a teardrop would leave the screw nothing to cut at its top).
+                cut(&mut run, "screw thread", Plane::Axial, &[Piece::Circle { c: [x, sc.z], r: round(pilot) }], radius + 0.5, json!({}))?;
+            }
+            let screw = (2.0 * side + if sc.nut { 0.0 } else { -1.0 } - sink).max(2.0 * d);
+            let l = [6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 20.0, 25.0, 30.0].into_iter().find(|l| *l >= screw - 1e-9).unwrap_or(30.0);
+            hardware.push(format!("1 × {} × {l} socket head screw (ISO 4762)", size.name()));
+            out["screw"] = json!({"size": size.name(), "length_mm": l, "holds_in": if sc.nut { "nut" } else { "the print" }});
+        } else {
+            // A set screw along -Y into the bore; its nut in a slot from the collar's top.
+            let from = radius + 0.5;
+            let into = from - plan.bore.reach() + 0.3;
+            if sc.nut {
+                cut(&mut run, "set screw hole", Plane::Facing(-PI / 2.0, from), &tear(clear, [0.0, sc.z]), into, json!({"direction": "negative"}))?;
+                let (w, th) = (hardware::pocket_width(nut.across_flats, NutEntry::Slot) + pr.hole_comp, nut.height + 0.3 + pr.hole_comp);
+                let y = plan.bore.reach() + 0.8 + th / 2.0;
+                let bottom = sc.z - w / 2.0;
+                let rect = [[-w / 2.0, -y - th / 2.0], [w / 2.0, -y - th / 2.0], [w / 2.0, -y + th / 2.0], [-w / 2.0, -y + th / 2.0]];
+                cut(&mut run, "nut slot", Plane::Across(bottom), &[closed(&tidy(&rect))], t + length - bottom + 0.5, json!({}))?;
+                hardware.push(format!("1 × {} hex nut (ISO 4032)", size.name()));
+            } else {
+                cut(&mut run, "set screw thread", Plane::Facing(-PI / 2.0, from), &[Piece::Circle { c: [0.0, sc.z], r: round(pilot) }], into, json!({"direction": "negative"}))?;
+            }
+            let l = [3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0].into_iter().find(|l| *l >= radius - plan.shaft / 2.0 - 0.5).unwrap_or(12.0);
+            hardware.push(format!("1 × {} × {l} set screw, cup point (ISO 4029)", size.name()));
+            out["set_screw"] = json!({"size": size.name(), "length_mm": l, "holds_in": if sc.nut { "nut" } else { "the print" }});
+        }
+    }
+    // An adaptor is bored from its ends: the shaft from the collar's top, the wheel's screw from the
+    // hex's end, which ends in a 90° cone (it faces the bed).
+    if let Some((ws, hole, depth)) = plan.wheel_screw {
+        let top = plan.height();
+        let floor = depth + hole / 2.0 + 1.0;
+        cut(&mut run, "shaft bore", Plane::Across(floor), &plan.bore.outline([0.0, 0.0], PI), top - floor + 0.5, json!({}))?;
+        cut(&mut run, "wheel screw", Plane::Across(ce), &[Piece::Circle { c: [0.0, 0.0], r: round(hole / 2.0) }], depth - ce, json!({}))?;
+        cut(&mut run, "wheel screw end", Plane::Across(depth), &[Piece::Circle { c: [0.0, 0.0], r: round(hole / 2.0) }], round(hole / 2.0 - 0.05), json!({"taper": "-45 deg"}))?;
+        let l = [6.0, 8.0, 10.0, 12.0, 16.0, 20.0].into_iter().find(|l| *l >= depth + 2.0).unwrap_or(20.0);
+        hardware.push(format!("1 × {} × {l} screw through the wheel's centre, with a washer", ws.name()));
+        out["wheel_screw"] = json!({"size": ws.name(), "thread_depth_mm": round(depth), "shaft_bore_depth_mm": round(top - floor)});
+    }
+    // The pin's slot across the hex's top, along Y.
+    if let Some((_, _, slot, depth, _)) = plan.pin {
+        let long = af;
+        let rect = [[-slot / 2.0, -long], [slot / 2.0, -long], [slot / 2.0, long], [-slot / 2.0, long]];
+        cut(&mut run, "pin slot", Plane::Across(t - depth), &[closed(&tidy(&rect))], depth + 0.5, json!({}))?;
+    }
+    // Bearings' seats at both faces; the lower one's roof bridged by a hanging hole.
+    if let Some((b, seat, hole)) = plan.bearing {
+        let w = b.width_shielded;
+        cut(&mut run, "lower seat", Plane::Across(ce), &[Piece::Circle { c: [0.0, 0.0], r: round(seat / 2.0) }], w - ce, json!({}))?;
+        cut(&mut run, "upper seat", Plane::Across(t - w), &[Piece::Circle { c: [0.0, 0.0], r: round(seat / 2.0) }], w + 0.5, json!({}))?;
+        if !ctx.preview {
+            for (k, layer) in hanging_hole([0.0, 0.0], hole / 2.0, &Void::Circle { c: [0.0, 0.0], r: seat / 2.0 }, w, pr.layer).iter().enumerate() {
+                if !layer.outline.is_empty() {
+                    cut(&mut run, &format!("seat bridge {}", k + 1), Plane::Across(layer.z.0), &layer.outline, layer.z.1 - layer.z.0, json!({}))?;
+                }
+            }
+        }
+        hardware.push(format!("2 × bearing {} ({} × {} × {}, shielded)", b.name, b.bore, b.outer, w));
+        out["bearings"] = json!({"bearing": b.name, "seat_mm": round(seat), "note": "press them in, one at each face"});
+    }
+    run.print_face([round((af / 2.0 - ce + plan.bore.reach().max(plan.bearing.map_or(0.0, |b| b.1 / 2.0))) / 2.0), 0.0, 0.0])?;
+    let mut bodies = vec![run.body()];
+    // The printed pin, lying in its slot.
+    if let (Some((d, l, slot, depth, true)), Some(pin_stem)) = (plan.pin, &pin_stem) {
+        run.progress(0.7, "pin");
+        let (pin, pin_name) = run.part(pin_stem)?;
+        let s = run.sketch(&Sketch::of(format!("{pin_name} section"), Plane::Facing(0.0, -l / 2.0), &pin_section(d)))?;
+        run.feature("solid.extrude", json!({"sketch": s, "distance": round(l), "operation": "new", "name": pin_name, "body_name": pin_name}))?;
+        run.print_face([0.0, 0.0, 0.0])?;
+        bodies.push(run.body());
+        // Across Y, resting on the slot's floor.
+        let _ = slot;
+        run.place(pin, Place::about_z(PI / 2.0).then(&Place::shift([0.0, 0.0, t - depth])));
+        if p.flag("joints") && !ctx.preview {
+            run.fixed_on(pin, hub);
+        }
+        out["pin"] = json!({"part": pin_name, "diameter_mm": d, "length_mm": l, "print": "lying on its flat; PETG or nylon. A steel pin is stronger"});
+    } else if let Some((d, l, ..)) = plan.pin {
+        hardware.push(format!("1 × steel pin Ø{d} × {l}"));
+        out["pin"] = json!({"steel": true, "diameter_mm": d, "length_mm": l});
+    }
+    if let Some((_, _, slot, depth, _)) = plan.pin {
+        out["pin_slot_mm"] = json!({"width": round(slot), "depth": depth});
+    }
+    if !hardware.is_empty() {
+        out["hardware"] = json!(hardware);
+    }
+    out["body"] = json!(bodies[0]);
+    out["bodies"] = json!(bodies);
+    out["print"] = json!({
+        "orientation": "flat on the hex's end, the axis vertical: holes across it are teardrops, nuts lie with a flat on top",
+        "material": "PETG, nylon or PC: a hub carries the wheel's torque",
+        "settings": "4 walls, 50 % infill or more",
+    });
+    run.finish(&mut out)?;
+    if out.get("joints").is_some() {
+        out["motion_note"] = json!("the pin is held in its slot by a rigid joint: move the hub and the pin goes with it");
+    }
+    warn(&mut out, &plan.warnings);
+    Ok(out)
+}

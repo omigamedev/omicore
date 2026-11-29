@@ -56,7 +56,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Fa
     let (rack_index, name) = run.part(&stem)?;
     slab(&mut run, &name, &outline, thickness)?;
     // It lies on a side, its teeth's profile on the bed as a gear's is: the middle of the bar.
-    run.print_face([r.length() / 2.0, -1.25 * module - r.back / 2.0, 0.0]);
+    run.print_face([r.length() / 2.0, -1.25 * module - r.back / 2.0, 0.0])?;
     let mut bodies = vec![run.body()];
     let mut out = json!({
         "teeth": r.teeth,

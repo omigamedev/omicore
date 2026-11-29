@@ -1,0 +1,17 @@
+{
+  "entry": "motor-mount",
+  "description": "An N20 gearmotor on an L-bracket",
+  "params": {
+    "motor": "n20",
+    "style": "bracket"
+  },
+  "expect": {
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 7178.711
+      }
+    },
+    "tolerance": 0.001
+  }
+}

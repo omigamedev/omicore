@@ -75,7 +75,7 @@ pub(crate) fn ring_part(run: &mut Run, stem: &str, ring: &InternalGear, thicknes
     pieces.extend(ring.bore_outline(rotation).map_err(refuse)?);
     slab(run, &name, &pieces, thickness)?;
     // It lies on its bottom face: in the rim, outside the tooth spaces.
-    run.print_face(on_base(ring.circles().root, ring.outer_radius()));
+    run.print_face(on_base(ring.circles().root, ring.outer_radius()))?;
     Ok(part)
 }
 

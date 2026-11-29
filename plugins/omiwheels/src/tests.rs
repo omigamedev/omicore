@@ -1,0 +1,513 @@
+//! The commands each entry sends, checked against omicore's fake host, which keeps a small model
+//! of a SolidCraft design and answers from it where the plugin reads the answer.
+
+use super::*;
+use omicore::fake::Plugin;
+use serde_json::{json, Value};
+
+/// OmiWheels, as the fake host sees it.
+pub(crate) struct Wheels;
+
+impl Plugin for Wheels {
+    const COMMANDS: &'static [&'static str] = &COMMANDS;
+}
+
+/// The fake host, holding OmiWheels to the commands its manifest lists.
+pub(crate) type Fake = omicore::fake::Fake<Wheels>;
+
+fn build(h: &mut Fake, entry: &str, params: Value) -> Result<Value, Failure> {
+    entries::build(h, entry, &params)
+}
+
+/// The commands that only read: an entry may send them before it refuses.
+const READS: [&str; 2] = ["parameters.list", "plugin.preview"];
+
+/// Whether the run changed nothing in the design.
+fn nothing_built(h: &Fake) -> bool {
+    h.names().iter().all(|c| READS.contains(c))
+}
+
+fn num(v: &Value) -> f64 {
+    v.as_f64().unwrap_or_else(|| panic!("{v} is not a number"))
+}
+
+/// The features made by `command`, in order.
+fn made<'a>(h: &'a Fake, command: &str) -> Vec<&'a omicore::fake::Feat> {
+    h.timeline.iter().filter(|f| f.kind == command).collect()
+}
+
+#[test]
+fn the_manifest_is_written_from_the_entries() {
+    let text = plugin_json();
+    let m: Value = serde_json::from_str(&text).unwrap();
+    assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
+    let names: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["rim", "tire", "hub"]);
+    assert_eq!((&m["id"], &m["name"], &m["version"], &m["min_host_version"]), (&json!("omiwheels"), &json!("OmiWheels"), &json!("0.51.0"), &json!("0.51.0")));
+    assert_eq!(m["updates"], json!({"github": "omigamedev/omiwheels"}));
+    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Wheels", "icon": "icons/wheels.svg", "entries": ["rim", "tire", "hub"]}]));
+    // The commands it may call, sorted, as the guide asks.
+    let mut sorted = COMMANDS.to_vec();
+    sorted.sort_unstable();
+    assert_eq!(sorted, COMMANDS);
+    // Every field, its shared definition inlined, is the field as its entry declares it.
+    for (entry, written) in entries::all().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
+        for field in &entry.fields {
+            let property = &written["input_schema"]["properties"][field.key];
+            let mut full = match property.get("$ref").and_then(Value::as_str) {
+                Some(r) => m["$defs"][r.strip_prefix("#/$defs/").unwrap()].clone(),
+                None => json!({}),
+            };
+            for (k, v) in property.as_object().unwrap().iter().filter(|(k, _)| *k != "$ref") {
+                full[k] = v.clone();
+            }
+            assert_eq!(full, field.schema(), "{}.{}", entry.name, field.key);
+        }
+    }
+    // Every entry builds with its defaults, a component and a body at least.
+    for entry in entries::all() {
+        let mut h = Fake::default();
+        let out = build(&mut h, entry.name, json!({})).unwrap_or_else(|e| panic!("{}: {e:?}", entry.name));
+        assert!(out["components"].as_array().is_some_and(|c| !c.is_empty()), "{}", entry.name);
+        assert!(!h.bodies().is_empty(), "{}", entry.name);
+    }
+}
+
+#[test]
+fn every_field_explains_itself_and_every_picture_is_in_the_package() {
+    let mut named = std::collections::BTreeSet::new();
+    for entry in entries::all() {
+        for field in &entry.fields {
+            assert!(!field.help.is_empty(), "{}.{} has no help", entry.name, field.key);
+            if let Some(url) = field.link {
+                assert!(url.starts_with("https://github.com/omigamedev/omiwheels#") && url.len() > 40, "{}.{}: {url}", entry.name, field.key);
+            }
+            if let schema::Ty::Choice { options, .. } = &field.ty {
+                let pictured = options.iter().filter(|o| o.image.is_some()).count();
+                assert!(pictured == 0 || pictured == options.len(), "{}.{}: {pictured} of {} options have a picture", entry.name, field.key, options.len());
+                named.extend(options.iter().filter_map(|o| o.image));
+            }
+        }
+    }
+    // Every choice of shapes is shown: faces, drives, beadlocks, treads, inserts and hub styles.
+    for key in ["face", "drive", "beadlock", "tread", "insert", "style"] {
+        let pictured = entries::all().iter().flat_map(|e| e.fields.clone()).any(|f| f.key == key && matches!(&f.ty, schema::Ty::Choice { options, .. } if options.iter().all(|o| o.image.is_some())));
+        assert!(pictured, "{key} has no pictures");
+    }
+    assert!(named.len() <= 256, "{} pictures", named.len());
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dir = root.join("pictures");
+    for path in &named {
+        let name = path.strip_prefix("pictures/").unwrap_or_else(|| panic!("{path} is not under pictures/"));
+        assert!(name.ends_with(".png") && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)), "{path}");
+        // A shared field's picture (the bore's shapes) is omicore's; build.sh copies it.
+        let core = root.join("../../crates/omicore/pictures");
+        let file = if dir.join(name).is_file() { dir.join(name) } else { core.join(name) };
+        let bytes = std::fs::read(&file).unwrap_or_else(|e| panic!("{path}: {e} (tools/make_pictures.py draws it)"));
+        assert!(bytes.len() <= 512 * 1024, "{path} is {} bytes", bytes.len());
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "{path} is not a PNG");
+        let side = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+        assert!((1..=1024).contains(&side(16)) && (1..=1024).contains(&side(20)), "{path} is {} x {}", side(16), side(20));
+    }
+    // The package carries only the pictures the forms show, and every icon they name.
+    for file in std::fs::read_dir(&dir).unwrap() {
+        let name = file.unwrap().file_name().into_string().unwrap();
+        assert!(named.contains(format!("pictures/{name}").as_str()), "pictures/{name} is shown by no option");
+    }
+    for icon in ["icons/rim.svg", "icons/tire.svg", "icons/hub.svg", "icons/wheels.svg"] {
+        let svg = std::fs::read_to_string(root.join(icon)).unwrap_or_else(|e| panic!("{icon}: {e} (tools/make_icons.py draws it)"));
+        assert!(svg.contains("viewBox=\"0 0 64 64\"") && !svg.contains("<text") && svg.len() < 64 * 1024, "{icon}");
+    }
+}
+
+#[test]
+fn every_help_link_opens_a_section_of_the_readme() {
+    // GitHub's anchors: a heading in lower case, without its punctuation, spaces made hyphens.
+    let readme = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("publish/README.md")).unwrap();
+    let anchors: Vec<String> = readme
+        .lines()
+        .filter_map(|l| l.strip_prefix('#'))
+        .map(|h| h.trim_start_matches('#').trim().to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-' || *c == '_').collect::<String>().replace(' ', "-"))
+        .collect();
+    let mut linked = std::collections::BTreeSet::new();
+    for entry in entries::all() {
+        for field in &entry.fields {
+            if let Some(url) = field.link {
+                let anchor = url.rsplit_once('#').unwrap().1;
+                assert!(anchors.iter().any(|a| a == anchor), "{}.{}: no section #{anchor} in publish/README.md", entry.name, field.key);
+                linked.insert(anchor);
+            }
+        }
+    }
+    // Every section the readme module names is linked from some field.
+    assert_eq!(linked.len(), 10, "{linked:?}");
+}
+
+#[test]
+fn a_rim_is_one_revolve_with_its_face_drive_bridges_and_vents_cut() {
+    let mut h = Fake::default();
+    let out = build(&mut h, "rim", json!({})).unwrap();
+    assert_eq!(out["components"], json!(["Rim 55.9 x 30"]));
+    // The settings first, then the run: one part, its section revolved about the sketch's y.
+    assert_eq!(&h.names()[..5], ["parameters.list", "plugin.preview", "document.inspect", "component.list", "component.create"]);
+    let revolve = made(&h, "solid.revolve")[0];
+    assert_eq!((revolve.args["axis"].clone(), revolve.args["operation"].clone()), (json!("y"), json!("new")));
+    // Cuts: the spokes' windows, the hex pocket, four layers bridging the nut's recess, the vent.
+    let cuts: Vec<&str> = made(&h, "solid.extrude").iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(cuts, ["Rim 55.9 x 30 windows", "Rim 55.9 x 30 hex pocket", "Rim 55.9 x 30 nut bridge 1", "Rim 55.9 x 30 nut bridge 2", "Rim 55.9 x 30 nut bridge 3", "Rim 55.9 x 30 nut bridge 4", "Rim 55.9 x 30 vent"]);
+    assert!(made(&h, "solid.extrude").iter().all(|f| f.args["operation"] == json!("cut") && f.args["targets"] == json!(["Rim 55.9 x 30"])));
+    // Six windows of eight curves each.
+    let windows = h.timeline.iter().find(|f| f.name == "Rim 55.9 x 30 windows profile").unwrap();
+    assert_eq!(windows.args["sketch"]["curves"].as_array().unwrap().len(), 6 * 8);
+    // The hex pocket: 12 + 0.15 snug + 0.2 compensation across, 4 deep from the hub's face at 15.
+    assert_eq!(out["drive"]["pocket_across_flats_mm"], json!(12.35));
+    let pocket = h.timeline.iter().find(|f| f.name == "Rim 55.9 x 30 hex pocket profile").unwrap();
+    assert_eq!(pocket.args["plane"]["distance"], json!("11"));
+    // The bridges, one layer each from the recess's top.
+    let bridge: Vec<String> = (1..=4).map(|k| h.timeline.iter().find(|f| f.name == format!("Rim 55.9 x 30 nut bridge {k} profile")).unwrap().args["plane"]["distance"].as_str().unwrap().to_string()).collect();
+    assert_eq!(bridge, ["3", "3.2", "3.4", "3.6"]);
+    // Four vents: one cut across the barrel, repeated about the rim's own axis.
+    let pattern = made(&h, "solid.pattern.circular")[0];
+    assert_eq!((pattern.args["count"].clone(), pattern.args["features"].clone()), (json!(4), json!(["Rim 55.9 x 30 vent"])));
+    assert_eq!(pattern.args["axis"], json!({"origin": [0.0, 0.0, 0.0], "dir": [0.0, 0.0, 1.0]}));
+    // Its print face, on the barrel's foot; no joints for a rim alone.
+    assert_eq!(h.args("body.print_face"), [&json!({"body": "Rim 55.9 x 30", "point": [27.05, 0.0, 0.0]})]);
+    assert!(h.joints.is_empty());
+    assert_eq!((out["hub_face_from_outer_face_mm"].clone(), out["outside_diameter_mm"].clone()), (json!(15.0), json!(60.5)));
+}
+
+#[test]
+fn a_rim_built_with_its_tire_turns_with_it_on_a_joint() {
+    let mut h = Fake::default();
+    let out = build(&mut h, "rim", json!({"tire": true, "tread": "chevrons"})).unwrap();
+    assert_eq!(out["components"], json!(["Rim 55.9 x 30", "Tire 85 x 35", "Tire insert 85 x 35"]));
+    // The tire sits 2.5 past the rim's outer face, centred; the insert in its hollow.
+    let at = |i: usize| h.placement(h.comps[i].placed[0].0).unwrap();
+    assert!((at(1)[11] + 2.5).abs() < 1e-9, "{:?}", at(1));
+    assert!(at(2)[11] > -2.5 && at(2)[11] < 5.0, "{:?}", at(2));
+    // The rim turns on a revolute to the design; the tire is held on the rim, the insert in the tire.
+    let joints = h.args("joint.as_built");
+    let kinds: Vec<(&str, u64, u64)> = joints.iter().map(|j| (j["type"].as_str().unwrap(), j["a"].as_u64().unwrap(), j["b"].as_u64().unwrap())).collect();
+    let occ = |i: usize| h.comps[i].placed[0].0;
+    assert_eq!(kinds, [("revolute", 0, occ(0)), ("rigid", occ(0), occ(1)), ("rigid", occ(1), occ(2))]);
+    assert!(out["motion_note"].as_str().unwrap().contains("rim turns"));
+    // The tire: its section revolved, then the chevrons drawn once and repeated round it.
+    let tire = &out["tire"];
+    assert_eq!((tire["tread"].clone(), tire["lugs_round"].clone()), (json!("chevrons"), json!(24)));
+    let pattern = made(&h, "solid.pattern.circular").into_iter().find(|f| f.name.starts_with("Tire")).unwrap();
+    assert_eq!((pattern.args["count"].clone(), pattern.args["features"].clone()), (json!(24), json!(["Tire 85 x 35 lugs"])));
+    let lug = h.timeline.iter().find(|f| f.name == "Tire 85 x 35 lugs").unwrap();
+    assert_eq!((lug.args["operation"].clone(), lug.args["direction"].clone()), (json!("join"), json!("negative")));
+    // Three print faces: rim, tire, insert. The bead grips: 0.3 under the seat, 0.2 back for the
+    // printer's compensation.
+    assert_eq!(h.args("body.print_face").len(), 3);
+    assert_eq!(tire["bead_diameter_mm"], json!(55.8));
+    // Without joints the parts are only placed.
+    let mut h = Fake::default();
+    build(&mut h, "rim", json!({"tire": true, "joints": false})).unwrap();
+    assert!(h.joints.is_empty() && h.comps.len() == 3);
+}
+
+#[test]
+fn a_beadlock_ring_is_screwed_to_the_rims_face() {
+    let mut h = Fake::default();
+    let out = build(&mut h, "rim", json!({"beadlock": "ring"})).unwrap();
+    assert_eq!(out["components"], json!(["Rim 55.9 x 30", "Beadlock ring 55.9"]));
+    let b = &out["beadlock"];
+    let screws = b["screws"].as_u64().unwrap();
+    assert!((5..=24).contains(&screws), "{b}");
+    // The ring lies against the rim's outer face, held on the rim.
+    let ring_at = h.placement(h.comps[1].placed[0].0).unwrap();
+    assert!((ring_at[11] + num(&b["ring_mm"]["thickness"])).abs() < 1e-9);
+    assert_eq!(h.args("joint.as_built").len(), 2);
+    // The rim's screw holes and nut pockets, one each per screw; the ring's holes.
+    let count = |name: &str| h.timeline.iter().find(|f| f.name == name).unwrap().args["sketch"]["curves"].as_array().unwrap().len() as u64;
+    assert_eq!(count("Rim 55.9 x 30 screw holes profile"), screws);
+    assert_eq!(count("Rim 55.9 x 30 nut pockets profile"), 6 * screws);
+    assert_eq!(count("Beadlock ring 55.9 holes profile"), screws);
+    let hardware: Vec<&str> = out["hardware"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+    assert_eq!(hardware.len(), 2);
+    assert!(hardware[0].starts_with(&format!("{screws} × M2 × ")) && hardware[1] == format!("{screws} × M2 hex nut (ISO 4032)"), "{hardware:?}");
+    // Inserts, or screws tapped into the rim, instead of nuts.
+    for (fixing, part) in [("insert", "insert holes"), ("tapped", "screw holes")] {
+        let mut h = Fake::default();
+        let out = build(&mut h, "rim", json!({"beadlock": "ring", "beadlock_fixing": fixing})).unwrap();
+        assert!(h.timeline.iter().any(|f| f.name == format!("Rim 55.9 x 30 {part}")), "{fixing}");
+        assert!(!h.timeline.iter().any(|f| f.name.ends_with("nut pockets")), "{fixing}");
+        assert_eq!(out["beadlock"]["fixing"], json!(fixing));
+    }
+    // A tire on a beadlock is flush with the face: 0.3 past it, the ring's squeeze.
+    let mut h = Fake::default();
+    let out = build(&mut h, "rim", json!({"beadlock": "ring", "tire": true, "class": "crawler", "tread": "crawler"})).unwrap();
+    let tire_at = h.placement(h.comps[2].placed[0].0).unwrap();
+    assert!((tire_at[11] + 0.3).abs() < 1e-9);
+    // As wide as the rim, the squeeze and two sidewalls (26.5 + 0.3 + 2.52), to the half millimetre.
+    assert_eq!(out["tire"]["width_mm"], json!(29.5));
+}
+
+#[test]
+fn faces_and_drives() {
+    // Holes: round windows; solid: none; a pin drive: a slot, no recess and no bridges.
+    let mut h = Fake::default();
+    build(&mut h, "rim", json!({"face": "holes", "spokes": 5})).unwrap();
+    let holes = h.timeline.iter().find(|f| f.name.ends_with("windows profile")).unwrap();
+    assert_eq!(holes.args["sketch"]["curves"].as_array().unwrap().iter().filter(|c| c["type"] == json!("circle")).count(), 5);
+    let mut h = Fake::default();
+    build(&mut h, "rim", json!({"face": "solid"})).unwrap();
+    assert!(!h.timeline.iter().any(|f| f.name.contains("windows")));
+    let mut h = Fake::default();
+    let out = build(&mut h, "rim", json!({"drive": "pin"})).unwrap();
+    assert_eq!(out["drive"]["type"], json!("pin"));
+    assert!(h.timeline.iter().any(|f| f.name.ends_with("pin slot")) && !h.timeline.iter().any(|f| f.name.contains("bridge")));
+    // A dish needs the hub well inboard: refused centred, built at +12.
+    let mut h = Fake::default();
+    match build(&mut h, "rim", json!({"face": "dish"})) {
+        Err(Failure::Input("offset", why)) => assert!(why.contains("offset of at least"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(nothing_built(&h));
+    let mut h = Fake::default();
+    let out = build(&mut h, "rim", json!({"face": "dish", "offset": 12})).unwrap();
+    assert_eq!(out["face"], json!("dish"));
+    // Every hex size: its pocket and its nut.
+    for (hex, nut) in [("7", "M3"), ("12", "M4"), ("14", "M4"), ("17", "M12 × 1.0"), ("24", "M17 × 1.0")] {
+        let mut h = Fake::default();
+        let class = if hex == "24" { "monster" } else { "truck" };
+        let out = build(&mut h, "rim", json!({"hex": hex, "class": class})).unwrap_or_else(|e| panic!("{hex}: {e:?}"));
+        assert_eq!((out["drive"]["hex_mm"].clone(), out["drive"]["wheel_nut"].clone()), (json!(hex.parse::<f64>().unwrap()), json!(nut)));
+    }
+}
+
+#[test]
+fn a_tire_alone_fits_the_rim_its_form_names() {
+    let mut h = Fake::default();
+    let out = build(&mut h, "tire", json!({})).unwrap();
+    assert_eq!(out["components"], json!(["Tire 85 x 35", "Tire insert 85 x 35"]));
+    assert_eq!((out["fits_rim"]["bead_seat_mm"].clone(), out["tread"].clone()), (json!(55.9), json!("blocks")));
+    // Blocks: two rows of diamonds, each drawn once and repeated round the tire.
+    let patterns = made(&h, "solid.pattern.circular");
+    assert_eq!(patterns.len(), 2);
+    assert!(patterns.iter().all(|p| p.args["count"] == out["lugs_round"]));
+    // The insert is held in the tire.
+    assert_eq!(h.args("joint.as_built")[0]["type"], json!("rigid"));
+    // Foam: no insert part, its size in the reply; solid: no hollow.
+    let mut h = Fake::default();
+    let out = build(&mut h, "tire", json!({"insert": "foam", "tread": "slick"})).unwrap();
+    assert_eq!(out["components"], json!(["Tire 85 x 35"]));
+    assert!(num(&out["insert"]["outside_diameter_mm"]) > num(&out["insert"]["inside_diameter_mm"]));
+    assert!(made(&h, "solid.pattern.circular").is_empty(), "a slick has no lugs");
+    let mut h = Fake::default();
+    let solid = build(&mut h, "tire", json!({"insert": "solid", "tread": "ribs"})).unwrap();
+    assert_eq!(solid["insert"]["type"], json!("none"));
+    assert!(solid["ribs"].as_u64().unwrap() >= 2);
+    // Crawler lugs: two lugs a step.
+    let mut h = Fake::default();
+    build(&mut h, "tire", json!({"tread": "crawler", "class": "crawler", "lugs": 16})).unwrap();
+    let patterns = made(&h, "solid.pattern.circular");
+    assert_eq!(patterns.len(), 2);
+    assert!(patterns.iter().all(|p| p.args["count"] == json!(16)));
+    // Its size typed: a larger tire.
+    let mut h = Fake::default();
+    let out = build(&mut h, "tire", json!({"diameter": 95, "tire_width": 40, "lug_height": 3})).unwrap();
+    assert_eq!((out["outside_diameter_mm"].clone(), out["width_mm"].clone(), out["lug_height_mm"].clone()), (json!(95.0), json!(40.0), json!(3.0)));
+}
+
+#[test]
+fn hubs_of_every_style() {
+    // Pinned, with its printed pin lying in the slot, held on the hub.
+    let mut h = Fake::default();
+    let out = build(&mut h, "hub", json!({})).unwrap();
+    assert_eq!(out["components"], json!(["Hex hub 12 x 6", "Hub pin 2 x 10"]));
+    assert_eq!((out["pin_slot_mm"]["depth"].clone(), out["pin_slot_mm"]["width"].clone()), (json!(2.2), json!(2.35)));
+    let foot = made(&h, "solid.extrude")[0];
+    assert_eq!((foot.args["taper"].clone(), foot.args["operation"].clone()), (json!("45 deg"), json!("new")));
+    let pin_at = h.placement(h.comps[1].placed[0].0).unwrap();
+    assert!((pin_at[11] - (6.0 - 2.2)).abs() < 1e-9, "on the slot's floor: {pin_at:?}");
+    assert_eq!(h.args("joint.as_built").len(), 1);
+    // A steel pin is bought.
+    let mut h = Fake::default();
+    let out = build(&mut h, "hub", json!({"pin": "steel"})).unwrap();
+    assert_eq!(out["components"], json!(["Hex hub 12 x 6"]));
+    assert_eq!(out["hardware"], json!(["1 × steel pin Ø2 × 10"]));
+    // A clamp: a slit, the screw's hole, its head's counterbore and a nut's pocket or its thread.
+    for (nut, last) in [("tapped", "screw thread"), ("nut", "screw clearance")] {
+        let mut h = Fake::default();
+        let out = build(&mut h, "hub", json!({"style": "clamp", "nut": nut})).unwrap();
+        let names: Vec<&str> = made(&h, "solid.extrude").iter().map(|f| f.name.as_str()).collect();
+        assert!(names.iter().any(|n| n.ends_with("slit")) && names.iter().any(|n| n.ends_with(last)), "{names:?}");
+        assert_eq!(out["screw"]["size"], json!("M3"));
+        assert!(out["collar_mm"]["diameter"].as_f64().unwrap() > 12.0 / 3f64.sqrt() * 2.0);
+    }
+    // A set screw on a D shaft; with a nut, a slot from the collar's top.
+    let mut h = Fake::default();
+    let out = build(&mut h, "hub", json!({"style": "setscrew", "bore_shape": "d", "nut": "nut"})).unwrap();
+    assert!(made(&h, "solid.extrude").iter().any(|f| f.name.ends_with("nut slot")));
+    assert_eq!(out["bore"]["shape"], json!("d"));
+    // An adaptor: bored from its ends, its wheel's screw ending in a cone.
+    let mut h = Fake::default();
+    let out = build(&mut h, "hub", json!({"style": "adaptor"})).unwrap();
+    assert_eq!((out["shaft_mm"].clone(), out["wheel_screw"]["size"].clone()), (json!(6.0), json!("M4")));
+    let cone = made(&h, "solid.extrude").into_iter().find(|f| f.name.ends_with("wheel screw end")).unwrap();
+    assert_eq!(cone.args["taper"], json!("-45 deg"));
+    assert!(num(&out["wheel_screw"]["shaft_bore_depth_mm"]) >= 1.6 * 6.0 - 1e-9);
+    // Free-turning: on a bushing, or on two bearings with the lower seat bridged.
+    let mut h = Fake::default();
+    let out = build(&mut h, "hub", json!({"style": "free", "bearing": "ball", "thickness": 7})).unwrap();
+    assert_eq!(out["bearings"]["bearing"], json!("MR85"));
+    assert_eq!(made(&h, "solid.extrude").iter().filter(|f| f.name.contains("seat bridge")).count(), 4);
+    let mut h = Fake::default();
+    let out = build(&mut h, "hub", json!({"style": "free"})).unwrap();
+    assert!(out.get("bearings").is_none());
+    assert!((num(&out["bore"]["drawn_mm"]) - (5.0 + 0.35 + 0.2)).abs() < 1e-9, "a sliding fit");
+}
+
+#[test]
+fn inputs_are_refused_before_anything_is_built() {
+    for (entry, params, field) in [
+        ("rim", json!({"bead": 5}), "bead"),
+        ("rim", json!({"width": 10}), "width"),
+        ("rim", json!({"wall": 0.5}), "wall"),
+        ("rim", json!({"offset": 20}), "offset"),
+        ("rim", json!({"offset": -12}), "offset"),
+        ("rim", json!({"hex": "17", "class": "micro", "offset": 6}), "hex"),
+        ("tire", json!({"insert": "foam", "class": "micro", "diameter": 40}), "insert"),
+        ("rim", json!({"drive": "pin", "pin_diameter": 6, "axle": 5}), "pin_diameter"),
+        ("rim", json!({"drive": "pin", "pin_length": 5, "axle": 5}), "pin_length"),
+        ("rim", json!({"beadlock": "ring", "face": "dish", "offset": 12}), "beadlock"),
+        ("rim", json!({"beadlock": "ring", "beadlock_screws": 3}), "beadlock_screws"),
+        ("rim", json!({"beadlock": "ring", "class": "micro"}), "beadlock"),
+        ("rim", json!({"spokes": 2}), "spokes"),
+        ("rim", json!({"face": "wheel"}), "face"),
+        ("tire", json!({"diameter": 58}), "diameter"),
+        ("tire", json!({"tire_width": 30}), "tire_width"),
+        ("tire", json!({"lug_height": 9}), "lug_height"),
+        ("tire", json!({"lugs": 4}), "lugs"),
+        ("tire", json!({"tread_layer": 0.5}), "tread_layer"),
+        ("hub", json!({"thickness": 1}), "thickness"),
+        ("hub", json!({"style": "free", "bore": 11}), "bore"),
+        ("hub", json!({"pin_length": 14}), "pin_length"),
+        ("hub", json!({"pin_diameter": 6}), "pin_diameter"),
+        ("hub", json!({"style": "free", "bearing": "ball", "thickness": 4}), "bearing"),
+        ("hub", json!({"style": "free", "bore_shape": "hex", "bore": 4}), "bore_shape"),
+        ("hub", json!({"style": "setscrew", "collar": 3}), "collar"),
+    ] {
+        let mut h = Fake::default();
+        match build(&mut h, entry, params.clone()) {
+            Err(Failure::Input(f, _)) => assert_eq!(f, field, "{entry} {params}"),
+            other => panic!("{entry} {params}: {other:?}"),
+        }
+        assert!(nothing_built(&h), "{entry} {params}: {:?}", h.names());
+    }
+}
+
+#[test]
+fn sizes_follow_the_designs_scale_and_fits_its_printer() {
+    // At 1/24 the scaled class is a 23.3 mm wheel on a 7 mm hex, and the hub's hex follows.
+    let mut h = Fake::default();
+    h.set_param("omi_scale", "24", "");
+    let out = build(&mut h, "rim", json!({"tire": true})).unwrap();
+    assert_eq!((out["bead_seat_mm"].clone(), out["width_mm"].clone(), out["drive"]["hex_mm"].clone()), (json!(23.3), json!(12.5), json!(7.0)));
+    assert_eq!(out["tire"]["outside_diameter_mm"], json!(35.0));
+    let mut h = Fake::default();
+    h.set_param("omi_scale", "24", "");
+    let hub = build(&mut h, "hub", json!({})).unwrap();
+    assert_eq!((hub["hex_mm"].clone(), hub["thickness_mm"].clone()), (json!(7.0), json!(3.0)));
+    // A typed size is used as it is.
+    let mut h = Fake::default();
+    h.set_param("omi_scale", "24", "");
+    assert_eq!(build(&mut h, "rim", json!({"bead": 40})).unwrap()["bead_seat_mm"], json!(40.0));
+    // A real class keeps its real sizes at any scale.
+    let mut h = Fake::default();
+    h.set_param("omi_scale", "16", "");
+    assert_eq!(build(&mut h, "rim", json!({"class": "crawler"})).unwrap()["bead_seat_mm"], json!(48.3));
+    // The printer's fits: no hole compensation, a looser snug fit.
+    let mut h = Fake::default();
+    h.set_param("print_hole_comp", "0 mm", "mm");
+    h.set_param("print_fit_snug", "0.25 mm", "mm");
+    let out = build(&mut h, "rim", json!({})).unwrap();
+    assert_eq!(out["drive"]["pocket_across_flats_mm"], json!(12.25));
+    // A bad parameter is refused by its name.
+    let mut h = Fake::default();
+    h.set_param("omi_scale", "0", "");
+    assert!(matches!(build(&mut h, "rim", json!({})), Err(Failure::Input("omi_scale", _))));
+}
+
+#[test]
+fn every_entry_builds_at_every_scale() {
+    for n in [8, 10, 12, 16, 18, 24, 28] {
+        for (entry, params) in [("rim", json!({})), ("rim", json!({"tire": true, "tread": "crawler"})), ("rim", json!({"drive": "pin", "face": "holes"})), ("tire", json!({})), ("tire", json!({"tread": "chevrons"})), ("tire", json!({"tread": "ribs", "insert": "solid"})), ("hub", json!({})), ("hub", json!({"style": "adaptor"}))] {
+            let mut h = Fake::default();
+            h.set_param("omi_scale", &n.to_string(), "");
+            build(&mut h, entry, params.clone()).unwrap_or_else(|e| panic!("1/{n} {entry} {params}: {e:?}"));
+        }
+    }
+}
+
+#[test]
+fn a_preview_leaves_out_print_faces_joints_vents_and_bridges() {
+    let mut h = Fake::default();
+    h.preview = true;
+    let out = build(&mut h, "rim", json!({"tire": true, "beadlock": "ring", "class": "crawler"})).unwrap();
+    assert!(h.args("body.print_face").is_empty() && h.joints.is_empty());
+    assert!(!h.timeline.iter().any(|f| f.name.contains("bridge") || f.name.ends_with("vent")));
+    assert_eq!(out["components"].as_array().unwrap().len(), 4);
+}
+
+#[test]
+fn parts_built_inside_a_moved_component_mark_their_faces_where_they_are() {
+    let mut h = Fake::default();
+    let made = h.run("component.create", json!({"name": "Car", "parent": 0})).unwrap();
+    let place = omicore::model::Place::shift([100.0, 0.0, 20.0]);
+    h.run("occurrence.move", json!({"occurrence": made["occurrence"], "to_matrix": place.matrix()})).unwrap();
+    h.forget_calls();
+    build(&mut h, "rim", json!({})).unwrap();
+    assert_eq!(h.args("body.print_face")[0]["point"], json!([127.05, 0.0, 20.0]));
+    let pattern = h.timeline.iter().find(|f| f.kind == "solid.pattern.circular").unwrap();
+    assert_eq!(pattern.args["axis"]["origin"], json!([100.0, 0.0, 20.0]));
+}
+
+/// Other values for a field than its default: every choice, the other state of a flag, and for a
+/// number a few that turn options on or stay near the default.
+fn other_values(field: &schema::Field) -> Vec<Value> {
+    match &field.ty {
+        schema::Ty::Choice { options, .. } => options.iter().map(|o| json!(o.value)).collect(),
+        schema::Ty::Flag { default } => vec![json!(!default)],
+        schema::Ty::Int { default, min, max } => [*min, default + 1, 8, 12, *max].iter().filter(|v| (*min..=*max).contains(v) && *v != default).map(|v| json!(v)).collect(),
+        schema::Ty::Num { default, min, max, open } => [0.0, 0.9, 2.0, 4.0, 6.0, 12.0, 30.0, 60.0, default * 1.5]
+            .iter()
+            .filter(|v| **v <= *max && (if *open { **v > *min } else { **v >= *min }) && **v != *default)
+            .map(|v| json!(v))
+            .collect(),
+        schema::Ty::Pick { .. } => Vec::new(),
+    }
+}
+
+#[test]
+fn every_input_of_every_entry_can_change_without_the_plugin_failing() {
+    // Each input alone, and with the options that show more fields turned on: an input may be
+    // refused, nothing may panic, and a refusal builds nothing.
+    let mut runs = 0;
+    for entry in entries::all() {
+        let bases = match entry.name {
+            "rim" => vec![json!({}), json!({"tire": true, "beadlock": "ring"}), json!({"drive": "pin", "face": "holes"}), json!({"face": "dish", "offset": 12})],
+            "tire" => vec![json!({}), json!({"beadlock": "ring", "tread": "crawler"}), json!({"insert": "foam", "tread": "ribs"})],
+            _ => vec![json!({}), json!({"style": "clamp", "nut": "nut"}), json!({"style": "adaptor", "bore_shape": "d"}), json!({"style": "free", "bearing": "ball", "thickness": 8})],
+        };
+        for base in bases {
+            for field in &entry.fields {
+                for value in other_values(field) {
+                    let mut params = base.clone();
+                    params[field.key] = value;
+                    let mut h = Fake::default();
+                    match build(&mut h, entry.name, params.clone()) {
+                        Ok(out) => assert!(out["components"].as_array().is_some_and(|c| !c.is_empty()), "{} {params}", entry.name),
+                        Err(Failure::Input(..)) => assert!(nothing_built(&h), "{} {params}: refused after {:?}", entry.name, h.names()),
+                        Err(other) => panic!("{} {params}: {other:?}", entry.name),
+                    }
+                    runs += 1;
+                }
+            }
+        }
+    }
+    assert!(runs > 600, "{runs}");
+}

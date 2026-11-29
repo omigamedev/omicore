@@ -1,0 +1,17 @@
+{
+  "entry": "tire",
+  "description": "A 1.9 in crawler tire with crawler lugs",
+  "params": {
+    "class": "crawler",
+    "tread": "crawler"
+  },
+  "expect": {
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 262425.7
+      }
+    },
+    "tolerance": 0.001
+  }
+}
