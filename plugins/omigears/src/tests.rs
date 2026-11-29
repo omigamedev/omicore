@@ -384,8 +384,52 @@ fn a_printed_bore_takes_the_hole_compensation_and_a_fit_class_from_the_designs_p
     // A profile with a value no printer has refuses the run, naming the parameter, before anything changes.
     let mut h = Fake::default();
     h.set_param("print_hole_comp", "5 mm", "mm");
-    assert!(matches!(build(&mut h, "spur", json!({})), Err(Failure::Input("print_hole_comp", _))));
+    assert!(matches!(build(&mut h, "spur", json!({})), Err(Failure::Input("fit", why)) if why.contains("print_hole_comp")));
     assert!(untouched(&h));
+}
+
+#[test]
+fn a_bad_profile_parameter_refuses_only_the_parts_whose_holes_take_it() {
+    // A scale, a bed and a material no printer has: a gear uses none of them, so it is made with
+    // the P2S's fits, and the reply names each.
+    let bad = || {
+        let mut h = Fake::default();
+        h.set_param("omi_scale", "200", "");
+        h.set_param("print_bed_x", "5 mm", "mm");
+        h.set_param("print_material", "", "text");
+        h
+    };
+    let named = |out: &Value| {
+        let warnings: Vec<&str> = out["warnings"].as_array().unwrap().iter().map(|w| w.as_str().unwrap()).collect();
+        ["omi_scale", "print_bed_x", "print_material"].iter().all(|name| warnings.iter().any(|w| w.starts_with(&format!("the design's {name} ")) && w.contains("does not use it")))
+    };
+    let mut h = bad();
+    let out = build(&mut h, "spur", json!({"bore": 5})).unwrap();
+    assert_eq!(out["fit"], json!({"made_by": "print", "backlash_mm": 0.1, "bore_clearance_mm": 0.35, "running_clearance_mm": 0.55}));
+    assert!(named(&out), "{}", out["warnings"]);
+    // A preview and a set are made so too, and a design without bad parameters warns of none.
+    let mut h = bad();
+    h.preview = true;
+    assert!(named(&build(&mut h, "spur", json!({})).unwrap()));
+    let mut h = bad();
+    assert!(named(&build(&mut h, "planetary-gearbox", json!({})).unwrap()));
+    let mut h = Fake::default();
+    assert_eq!(build(&mut h, "spur", json!({})).unwrap()["warnings"], json!([]));
+    // The hole compensation and the fits a printed part's holes take: a bad one refuses the run,
+    // named in the message and blamed on Made by, which can leave the profile unread, before
+    // anything changes.
+    for (name, value) in [("print_hole_comp", "5 mm"), ("print_fit_press", "3 mm"), ("print_fit_snug", "x"), ("print_fit_sliding", "9 mm")] {
+        let mut h = Fake::default();
+        h.set_param(name, value, "mm");
+        match build(&mut h, "spur", json!({})) {
+            Err(Failure::Input("fit", why)) => assert!(why.starts_with(&format!("the design's {name} ")), "{name}: {why}"),
+            other => panic!("{name}: {other:?}"),
+        }
+        assert!(untouched(&h), "{name}");
+        let mut h = Fake::default();
+        h.set_param(name, value, "mm");
+        assert!(build(&mut h, "spur", json!({"fit": "custom"})).is_ok(), "{name}");
+    }
 }
 
 #[test]

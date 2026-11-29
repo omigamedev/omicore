@@ -72,7 +72,7 @@ pub fn build(host: &mut dyn Host, entry: &str, values: &Value) -> Result<Value, 
     let declared = find(entry).ok_or_else(|| Failure::Input("entry", "unknown entry".into()))?;
     let p = Params::check(&declared, values)?;
     let ctx = Context::read(host, &p)?;
-    match entry {
+    let mut out = match entry {
         "spur" | "helical" | "herringbone" | "worm-wheel" => cylindrical::build(host, entry, &p, &ctx),
         "internal" | "planetary" => ring::build(host, entry, &p, &ctx),
         "rack" => rack::build(host, &p, &ctx),
@@ -82,12 +82,17 @@ pub fn build(host: &mut dyn Host, entry: &str, values: &Value) -> Result<Value, 
         "pulley" | "sprocket" | "ratchet" | "geneva" => mech::build(host, entry, &p, &ctx),
         "planetary-gearbox" | "gear-train" | "cycloidal-reducer" => gearbox::build(host, entry, &p, &ctx),
         _ => Err(Failure::Input("entry", "unknown entry".into())),
-    }
+    }?;
+    warn(&mut out, ctx.warnings);
+    Ok(out)
 }
 
 /// The commands a run reads before it builds: they change nothing, so a refusal after them still
 /// leaves the design as it was.
 pub const READS: [&str; 2] = ["plugin.preview", "parameters.list"];
+
+/// The printer profile's parameters a printed part's fit is made of ([`Fit::of`]).
+const FIT_PARAMETERS: [&str; 4] = ["print_hole_comp", "print_fit_press", "print_fit_snug", "print_fit_sliding"];
 
 /// What a run knows besides its inputs: whether it is a form's preview, and the printer.
 pub struct Context {
@@ -97,15 +102,31 @@ pub struct Context {
     /// The printer profile, from the design's parameters when the part is printed (the defaults,
     /// unused, otherwise).
     pub printer: Printer,
+    /// What the reply warns of: the profile's parameters that are no use, which the part does not
+    /// read.
+    pub warnings: Vec<String>,
 }
 
 impl Context {
     /// Asks the design whether this run is a preview, and, for a printed part, reads the printer
-    /// profile: one `parameters.list`.
+    /// profile: one `parameters.list`. A parameter too bad to use refuses the run, naming it, only
+    /// when the part's fit is made of it (the hole compensation, the press, snug and sliding fits);
+    /// another keeps its default, which a gear never reads, and the reply warns of it.
     fn read(host: &mut dyn Host, p: &Params) -> Result<Context, Failure> {
         let preview = host.run("plugin.preview", json!({}))?.get("preview").and_then(Value::as_bool).unwrap_or(false);
-        let printer = if Fit::printed(p) { settings::read(host)?.printer } else { Printer::default() };
-        Ok(Context { preview, printer })
+        let (mut printer, mut warnings) = (Printer::default(), Vec::new());
+        if Fit::printed(p) {
+            let (s, bad) = settings::parse(&host.run("parameters.list", json!({"filter": "user"}))?);
+            for (name, why) in bad {
+                if FIT_PARAMETERS.contains(&name) {
+                    let why = format!("the design's {name} {why}, and a printed part's holes take it: OmiPrint's Printer profile repairs it, or Machining or Custom leaves it unread");
+                    return Err(Failure::Input("fit", why));
+                }
+                warnings.push(format!("the design's {name} {why}: the gear does not use it, and OmiPrint's Printer profile repairs it"));
+            }
+            printer = s.printer;
+        }
+        Ok(Context { preview, printer, warnings })
     }
 
     /// The fit the inputs ask for: a printed part's holes take the printer's hole compensation and
