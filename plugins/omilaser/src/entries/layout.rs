@@ -1,0 +1,332 @@
+//! `layout`: the design's laser parts laid flat on sheets (plan R3.4, omicore#51). Every laser part
+//! (a component holding a `<part> laser cut` sketch, as `omicore::laser` builds one) is laid by its
+//! cut's bounding box on shelves ([`crate::nest`]), a gap apart and a margin in from the sheet's
+//! edges, on as many sheets of the size given as it takes. Each sheet is a component of its own,
+//! `Layout sheet <k>`, its outline and margin on its `laser note` sketch (never cut), holding a
+//! placement of each part laid on it: the parts' role sketches are their components' own, so
+//! OmiLaser Export finds every role in place on the sheet. Parts of different sheets (thickness)
+//! go on sheets of their own. The reply names the sheets used and the parts that didn't fit.
+
+use super::{form, note, readme, round, round2, short, Ctx};
+use crate::nest::{lay_out, Sheets};
+use crate::sketches;
+use omicore::laser::{font, parse_role_name, role_name, Qualifier, Role};
+use omicore::model::{Place, Run};
+use omicore::outline::{enclosed_area, polygon, Piece, P};
+use omicore::schema::{flag, int, num, picks, Entry, Params};
+use omicore::sketch::{Plane, Sketch};
+use omicore::{Failure, Host};
+use serde_json::{json, Value};
+use std::f64::consts::FRAC_PI_2;
+
+/// Sheets are laid side by side, this far apart (mm).
+const BETWEEN_SHEETS: f64 = 40.0;
+
+pub fn entry() -> Entry {
+    let fields = vec![
+        picks("parts", "Parts", &["body"], 32)
+            .optional()
+            .help("The laser parts to lay out: pick any body of one. With none picked, every laser part in the design (each component holding a laser cut sketch: Plate, Box, Gear plate and Engrave jig parts)")
+            .section("Parts")
+            .link(readme::LAYOUT),
+        int("copies", "Copies of each", 1, 1, 50).help("How many of each part to cut: a laminated gear's layers are parts of their own, one each"),
+        num("width", "Sheet width (mm)", 300.0, 20.0, 2000.0).help("The sheet's width along X, in mm: at most your laser's work area. 300 × 200 is a common diode bed's sheet").section("Sheet"),
+        num("height", "Sheet height (mm)", 200.0, 20.0, 2000.0).help("The sheet's height along Y, in mm"),
+        num("margin", "Margin (mm)", 3.0, 0.0, 20.0).help("Kept clear along every edge of the sheet, in mm: the sheet's edge is seldom straight or square"),
+        num("gap", "Gap between parts (mm)", 2.0, 0.0, 20.0).help("Kept between two parts' outlines, in mm: at least the kerf, and 2 or more so the sheet stays stiff and the cuts don't run into each other"),
+        int("sheets", "Most sheets", 10, 1, 20).help("The most sheets to lay parts on: what doesn't fit on them is listed in the reply"),
+        flag("turn", "Turn parts to fit", true).help("Lets a part lie turned a quarter: flat (no taller than wide), or to fit a sheet it would not fit otherwise"),
+    ];
+    form("layout", "Lay out on a sheet", "Layout", false, fields)
+}
+
+/// A laser part found in the design: its name, its component, the box its cut fills in the part's
+/// own frame, and its sheet's thickness.
+#[derive(Clone, Debug)]
+struct Part {
+    name: String,
+    component: u64,
+    lo: P,
+    hi: P,
+    thickness: f64,
+}
+
+/// The design's laser parts: each `<part> laser cut` sketch whose part has a component of its
+/// name. Returns them, and the cut sketches whose component was not found.
+fn parts_in(host: &mut dyn Host) -> Result<(Vec<(String, String, u64, Vec<String>)>, Vec<String>), Failure> {
+    let design = host.run("document.inspect", json!({"measure": false, "timeline": "summary", "bodies": false}))?;
+    let comps = host.run("component.list", json!({"compact": true}))?;
+    let components = comps.get("components").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut found = Vec::new();
+    let mut lost = Vec::new();
+    // The sketches, as the design lists them, and the timeline's features, sketches among them:
+    // only role sketches have role names.
+    let listed = ["sketches", "timeline"].into_iter().flat_map(|k| design.get(k).and_then(Value::as_array).cloned().unwrap_or_default());
+    for s in listed {
+        let Some(sketch) = s.get("name").and_then(Value::as_str) else { continue };
+        let Some((part, Role::Cut, _)) = parse_role_name(sketch) else { continue };
+        if found.iter().any(|(p, ..): &(String, String, u64, Vec<String>)| *p == part) {
+            continue;
+        }
+        let comp = components.iter().find(|c| c.get("name").and_then(Value::as_str) == Some(part.as_str()));
+        match comp.and_then(|c| Some((c.get("id")?.as_u64()?, c))) {
+            Some((id, c)) => {
+                let bodies: Vec<String> = c.get("bodies").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+                found.push((part, sketch.to_owned(), id, bodies));
+            }
+            None => lost.push(part),
+        }
+    }
+    Ok((found, lost))
+}
+
+/// Whether the picked body `picked` is one of `bodies`, or a placement's copy of one
+/// (`<body> (<component>:<k>)`).
+fn holds(bodies: &[String], picked: &str) -> bool {
+    bodies.iter().any(|b| picked == b || picked.strip_prefix(b.as_str()).is_some_and(|rest| rest.starts_with(" (") && rest.ends_with(')')))
+}
+
+pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
+    let ctx = Ctx::read(host)?;
+    let (w, h, margin, gap) = (p.num("width"), p.num("height"), p.num("margin"), p.num("gap"));
+    if 2.0 * margin >= w.min(h) - 1.0 {
+        return Err(Failure::Input("margin", format!("leaves no room on a {} × {} mm sheet", short(w), short(h))));
+    }
+    if gap < ctx.profile.kerf - 1e-9 {
+        return Err(Failure::Input("gap", format!("is narrower than the {} mm kerf: two parts' cuts would run into each other", short(ctx.profile.kerf))));
+    }
+    let (mut found, lost) = parts_in(host)?;
+    if found.is_empty() {
+        return Err(Failure::Input("parts", "the design has no laser parts to lay out: make them with Plate, Box, Gear plate or Engrave jig".into()));
+    }
+    if p.given("parts") {
+        let picked: Vec<String> = p.raw("parts").and_then(Value::as_array).into_iter().flatten().filter_map(|v| v.get("name").or_else(|| v.get("body")).and_then(Value::as_str)).map(str::to_owned).collect();
+        if let Some(not) = picked.iter().find(|b| !found.iter().any(|(.., bodies)| holds(bodies, b))) {
+            return Err(Failure::Input("parts", format!("`{not}` is not a laser part: pick a body of a part with a laser cut sketch (Plate, Box, Gear plate, Engrave jig)")));
+        }
+        found.retain(|(.., bodies)| picked.iter().any(|b| holds(bodies, b)));
+    }
+    let copies = p.int("copies") as usize;
+    let most = p.int("sheets") as usize;
+    // Each placement is a copy and a move: what a run's 256 host calls allow.
+    let calls = 2 * found.len() * copies + found.len() + 3 * most + 16;
+    if calls > 250 {
+        return Err(Failure::Input("copies", format!("lays out {} parts: at most about {} fit one run, so lay them out in a few", found.len() * copies, (250 - found.len() - 3 * most - 16) / 2)));
+    }
+    // Each part's box, read from its cut, and its sheet's thickness: its volume over its area.
+    let measured = host.run("inspect.measure", json!({}))?;
+    let bodies = measured.get("bodies").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut parts = Vec::new();
+    let mut not_laid: Vec<Value> = Vec::new();
+    for (name, sketch, component, held) in found {
+        let drawn = sketches::pieces(&host.run("sketch.inspect", json!({"sketch": sketch}))?);
+        let Some((lo, hi)) = sketches::reach(&drawn) else {
+            not_laid.push(json!({"part": name, "why": format!("`{sketch}` draws nothing")}));
+            continue;
+        };
+        let area = enclosed_area(&drawn, 0.01);
+        let volume = held.first().and_then(|b| bodies.iter().find(|m| m.get("name").and_then(Value::as_str) == Some(b.as_str()))).and_then(|m| m.get("volume_mm3")).and_then(Value::as_f64);
+        let thickness = match volume {
+            Some(v) if area > 0.0 && v > 0.0 => (v / area / 0.05).round() * 0.05,
+            _ => ctx.profile.sheet,
+        };
+        parts.push(Part { name, component, lo, hi, thickness });
+    }
+    // The sheets' thicknesses, in the order the parts first need them.
+    let mut thicknesses: Vec<f64> = Vec::new();
+    for part in &parts {
+        if !thicknesses.iter().any(|t| (t - part.thickness).abs() < 1e-6) {
+            thicknesses.push(part.thickness);
+        }
+    }
+    // Lay each thickness's parts out, on sheets after the last one's.
+    struct Laid {
+        part: usize,
+        sheet: usize,
+        at: P,
+        turned: bool,
+    }
+    let mut laid: Vec<Laid> = Vec::new();
+    let mut sheet_t: Vec<f64> = Vec::new();
+    if parts.is_empty() {
+        return Err(Failure::Input("parts", "none of the laser parts' cut sketches can be read: they draw nothing".into()));
+    }
+    for &t in &thicknesses {
+        let members: Vec<usize> = (0..parts.len()).filter(|&i| (parts[i].thickness - t).abs() < 1e-6).collect();
+        let items: Vec<usize> = members.iter().flat_map(|&i| std::iter::repeat_n(i, copies)).collect();
+        let sizes: Vec<[f64; 2]> = items.iter().map(|&i| [parts[i].hi[0] - parts[i].lo[0], parts[i].hi[1] - parts[i].lo[1]]).collect();
+        let sheets = Sheets { size: [w, h], margin, gap, most: most.saturating_sub(sheet_t.len()), turn: p.flag("turn") };
+        let l = lay_out(&sizes, &sheets);
+        let first = sheet_t.len();
+        sheet_t.extend(std::iter::repeat_n(t, l.sheets));
+        for q in &l.placed {
+            laid.push(Laid { part: items[q.item], sheet: first + q.sheet, at: q.at, turned: q.turned });
+        }
+        for &i in &l.too_big {
+            let part = &parts[items[i]];
+            not_laid.push(json!({"part": part.name, "why": format!("{:.1} × {:.1} mm: too big for a {} × {} mm sheet less its {} mm margins", sizes[i][0], sizes[i][1], short(w), short(h), short(margin))}));
+        }
+        for &i in &l.left_over {
+            not_laid.push(json!({"part": parts[items[i]].name, "why": format!("no room left on the {most} sheets")}));
+        }
+    }
+    if laid.is_empty() {
+        return Err(Failure::Input("width", format!("no part fits a {} × {} mm sheet: make it larger", short(w), short(h))));
+    }
+    // The sheets go beside everything there is, along +X.
+    let (mut x0, mut y0) = (f64::NEG_INFINITY, f64::INFINITY);
+    for b in &bodies {
+        if let (Some(hi), Some(lo)) = (b.pointer("/bbox/max/0").and_then(Value::as_f64), b.pointer("/bbox/min/1").and_then(Value::as_f64)) {
+            x0 = x0.max(hi);
+            y0 = y0.min(lo);
+        }
+    }
+    let origin = if x0.is_finite() { [round(x0 + BETWEEN_SHEETS), round(y0)] } else { [0.0, 0.0] };
+
+    let stems: Vec<String> = (1..=sheet_t.len()).map(|k| format!("Layout sheet {k}")).collect();
+    let mut run = Run::start_in_design(host, &stems, "XY")?.previewing(ctx.preview);
+    let material = ctx.profile.material_row().name.to_uppercase();
+    let mut sheets_out = Vec::new();
+    let mut shown = Vec::new();
+    for (k, &t) in sheet_t.iter().enumerate() {
+        run.progress(k as f32 / sheet_t.len() as f32, &format!("sheet {} of {}", k + 1, sheet_t.len()));
+        let (idx, name) = run.part(&stems[k])?;
+        let component = run.parts()[idx].component;
+        // The sheet's edge and its margin, and what it is, below it: notes, never cut.
+        let mut notes = vec![polygon(&[[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]])];
+        if margin > 0.0 {
+            notes.push(polygon(&[[margin, margin], [w - margin, margin], [w - margin, h - margin], [margin, h - margin]]));
+        }
+        let label = format!("{} {} X {} {} MM {}", name.to_uppercase(), short(w), short(h), short(t), material);
+        let label: String = label.chars().filter(|c| font::missing(&c.to_string()).is_empty()).collect();
+        notes.extend(font::strokes(&label, [0.0, -8.0], 5.0, font::Align::Left, 0.0).into_iter().map(Piece::Line));
+        run.sketch(&Sketch::of(role_name(&name, Role::Note, &Qualifier::default()), Plane::Across(round(t)), &notes))?;
+        let mut on: Vec<String> = Vec::new();
+        let mut used = 0.0;
+        for q in laid.iter().filter(|q| q.sheet == k) {
+            let part = &parts[q.part];
+            let (lo, hi) = (part.lo, part.hi);
+            // The part's box's lower left corner goes to the place found; turned a quarter
+            // counter-clockwise, its box runs from (−hi.y, lo.x) to (−lo.y, hi.x).
+            let place = if q.turned {
+                Place::about_z(FRAC_PI_2).then(&Place::shift([round(q.at[0] + hi[1]), round(q.at[1] - lo[0]), 0.0]))
+            } else {
+                Place::shift([round(q.at[0] - lo[0]), round(q.at[1] - lo[1]), 0.0])
+            };
+            let copy = run.modify("occurrence.copy", json!({"component": part.component, "parent": component}))?;
+            let occurrence = copy.get("occurrence").cloned().ok_or_else(|| Failure::Command("occurrence.copy".into(), "its reply has no occurrence".into()))?;
+            run.modify("occurrence.move", json!({"occurrence": occurrence, "to_matrix": place.matrix()}))?;
+            on.push(part.name.clone());
+            used += (hi[0] - lo[0]) * (hi[1] - lo[1]);
+        }
+        run.place(idx, Place::shift([round(origin[0] + k as f64 * (w + BETWEEN_SHEETS)), origin[1], 0.0]));
+        shown.push(run.parts()[idx].occurrence);
+        sheets_out.push(json!({"name": name, "thickness_mm": round2(t), "parts": on, "boxes_cover_percent": round2(100.0 * used / (w * h))}));
+    }
+    let placed = laid.len();
+    let mut out = json!({
+        "sheet_mm": [w, h],
+        "margin_mm": margin,
+        "gap_mm": gap,
+        "copies": copies,
+        "placed": placed,
+        "sheets": sheets_out,
+        "laser": {"machine": ctx.profile.machine.key(), "material": ctx.profile.material_row().name, "kerf_mm": ctx.profile.kerf, "kerf_in": ctx.profile.kerf_in.key()},
+    });
+    if !not_laid.is_empty() {
+        out["not_laid_out"] = json!(not_laid);
+    }
+    if !lost.is_empty() {
+        note(&mut out, "warnings", lost.iter().map(|n| format!("`{n} laser cut` has no component named `{n}`: renamed parts are left out")));
+    }
+    if !ctx.printer_warnings.is_empty() {
+        note(&mut out, "warnings", ctx.printer_warnings.clone());
+    }
+    note(
+        &mut out,
+        "notes",
+        [
+            "Each sheet holds a placement of each part laid on it, so its cut, score and engrave sketches are in place: OmiLaser Export writes every layout sheet as a LightBurn project, each role on its layer".to_string(),
+            "The sheets' outlines and labels are notes, on LightBurn's tool layer: never cut".to_string(),
+            format!("Parts are laid by their boxes, {} mm apart: move them closer by hand where their shapes allow", short(gap)),
+        ],
+    );
+    run.finish(&mut out)?;
+    // The sheets' outlines show where the parts lie.
+    let folders: Vec<String> = shown.iter().map(|o| format!("o:{o}/sketches")).collect();
+    host.run("browser.visibility", json!({"visible": true, "tree_folders": folders}))?;
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::execute;
+    use super::*;
+
+    struct Laser;
+    impl omicore::fake::Plugin for Laser {
+        const COMMANDS: &'static [&'static str] = &crate::COMMANDS;
+    }
+    type Fake = omicore::fake::Fake<Laser>;
+
+    /// A design with a gear plate's three layers, laid out by gear-plate itself.
+    fn with_gears() -> Fake {
+        let mut h = Fake::default();
+        execute(&mut h, "gear-plate", &json!({})).unwrap();
+        h
+    }
+
+    #[test]
+    fn every_laser_part_goes_on_a_sheet_a_gap_apart() {
+        let mut h = with_gears();
+        h.forget_calls();
+        let out = execute(&mut h, "layout", &json!({})).unwrap();
+        assert_eq!(out["placed"], json!(3));
+        assert_eq!(out["components"], json!(["Layout sheet 1"]));
+        let sheet = &out["sheets"][0];
+        assert_eq!(sheet["parts"].as_array().unwrap().len(), 3);
+        // Three copies of the layers' components, placed in the sheet, a gap apart: each 52.1 mm
+        // gear (its cut, grown by half the kerf) beside the last.
+        let copies = h.args("occurrence.copy");
+        assert_eq!(copies.len(), 3);
+        let sheet_component = h.comps.iter().find(|c| c.name == "Layout sheet 1").unwrap().id;
+        assert!(copies.iter().all(|c| c["parent"] == json!(sheet_component)));
+        let moves: Vec<Vec<f64>> = h.args("occurrence.move").iter().filter(|m| copies.len() > 0 && m["to_matrix"].as_array().unwrap().len() == 12).map(|m| m["to_matrix"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect()).collect();
+        let xs: Vec<f64> = moves.iter().take(3).map(|m| m[3]).collect();
+        assert!((xs[0] - (3.0 + 26.05)).abs() < 1e-6, "{xs:?}");
+        assert!((xs[1] - xs[0] - (52.1 + 2.0)).abs() < 1e-6, "{xs:?}");
+        // The sheet's outline is a note, shown.
+        assert!(h.sketch("Layout sheet 1 laser note").is_some());
+        assert_eq!(h.args("browser.visibility").last().unwrap()["visible"], json!(true));
+    }
+
+    #[test]
+    fn copies_overflow_onto_more_sheets_and_what_is_left_is_reported() {
+        let mut h = with_gears();
+        // 54.1 mm pitches on a 120 × 120 sheet with 3 mm margins: four gears a sheet.
+        let out = execute(&mut h, "layout", &json!({"copies": 4, "width": 120, "height": 120, "sheets": 2})).unwrap();
+        assert_eq!(out["placed"], json!(8));
+        assert_eq!(out["sheets"].as_array().unwrap().len(), 2);
+        assert_eq!(out["not_laid_out"].as_array().unwrap().len(), 4);
+        assert!(out["not_laid_out"][0]["why"].as_str().unwrap().contains("no room"));
+        // A sheet too small for any of them: refused.
+        let mut h = with_gears();
+        assert!(matches!(execute(&mut h, "layout", &json!({"width": 40, "height": 40})), Err(Failure::Input("width", _))));
+    }
+
+    #[test]
+    fn picks_choose_the_parts_and_bad_inputs_are_refused() {
+        let mut h = with_gears();
+        let out = execute(&mut h, "layout", &json!({"parts": [{"type": "body", "name": "Gear z24 m2 layer 2"}]})).unwrap();
+        assert_eq!(out["placed"], json!(1));
+        assert_eq!(out["sheets"][0]["parts"], json!(["Gear z24 m2 layer 2"]));
+        let mut h = with_gears();
+        h.add_block("Bracket", 0, [0.0; 3], [10.0; 3]);
+        assert!(matches!(execute(&mut h, "layout", &json!({"parts": [{"type": "body", "name": "Bracket"}]})), Err(Failure::Input("parts", _))));
+        assert!(matches!(execute(&mut h, "layout", &json!({"gap": 0.05})), Err(Failure::Input("gap", _))));
+        assert!(matches!(execute(&mut h, "layout", &json!({"margin": 15, "width": 25})), Err(Failure::Input("margin", _))));
+        let mut empty = Fake::default();
+        assert!(matches!(execute(&mut empty, "layout", &json!({})), Err(Failure::Input("parts", _))));
+        assert!(holds(&["Gear".to_string()], "Gear (Gear:2)") && !holds(&["Gear".to_string()], "Gear 2"));
+    }
+}
