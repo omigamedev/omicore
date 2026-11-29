@@ -1576,7 +1576,7 @@ impl<P> Fake<P> {
                 let to = self.component_world(frame).inverse();
                 let u = to.direction(point(axis.get("dir")?)?);
                 let n = dot3(u, u).sqrt();
-                if !(n > 1e-12) {
+                if n.is_nan() || n <= 1e-12 {
                     return None;
                 }
                 (to.point(point(axis.get("origin")?)?), u.map(|c| c / n))
