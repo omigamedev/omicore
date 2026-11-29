@@ -10,6 +10,13 @@
     "series": 1
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Battery holder 1xcustom"
+        ]
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {

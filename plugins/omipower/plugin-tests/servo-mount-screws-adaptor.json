@@ -7,6 +7,14 @@
     "reference": false
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Servo mount standard",
+          "Servo horn plate"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

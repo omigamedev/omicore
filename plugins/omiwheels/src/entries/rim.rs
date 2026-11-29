@@ -46,12 +46,14 @@ pub fn rim() -> Entry {
             .link(readme::RIMS),
         num("wall", "Barrel wall (mm, 0 = from the class)", 0.0, 0.0, 6.0).help("The barrel's thickness under the tire, in mm. 0: the class's, 1.4 for most; at least two printed lines"),
         choice("face", "Face", "spokes", &FACES).help("The wheel's face between the hub and the barrel. It lies on the bed when the rim prints").link(readme::FACES).section("Face"),
-        int("spokes", "Spokes", 6, 3, 12).help("How many spokes, or holes in the face. 5 or 6 is usual").when(When::OneOf("face", &["spokes", "holes"])),
+        // Shown for the default face and drive, so written as none of the others: SolidCraft keeps
+        // them when a script leaves the face or the drive out.
+        int("spokes", "Spokes", 6, 3, 12).help("How many spokes, or holes in the face. 5 or 6 is usual").when(When::NoneOf("face", &["solid", "dish"])),
         num("spoke_width", "Spoke width (mm, 0 = from the size)", 0.0, 0.0, 50.0)
             .help("Each spoke's width in mm. 0: a third of the room each spoke has, halfway out")
-            .when(When::Is("face", "spokes")),
+            .when(When::NoneOf("face", &["holes", "solid", "dish"])),
         choice("drive", "Drive", "hex", &DRIVES).help("How the axle turns the wheel: a bought wheel hex in a pocket, or a pin across the axle in a slot").link(readme::DRIVE).section("Drive"),
-        hex_field("The wheel hex the rim's pocket takes, across its flats: the hub command makes one. Auto: the class's. The pocket is larger by the printer's snug fit and hole compensation, 0.35 mm on the P2S").when(When::Is("drive", "hex")),
+        hex_field("The wheel hex the rim's pocket takes, across its flats: the hub command makes one. Auto: the class's. The pocket is larger by the printer's snug fit and hole compensation, 0.35 mm on the P2S").when(When::NoneOf("drive", &["pin"])),
         num("axle", "Axle Ø (mm, 0 = from the scale)", 0.0, 0.0, 30.0).help("The axle the wheel turns with, in mm. 0: 5 at 1/10, at least 2").when(pin()),
         num("pin_diameter", "Pin Ø (mm, 0 = from the scale)", 0.0, 0.0, 8.0).help("The pin across the axle, in mm. 0: 2 at 1/10, at least 1").when(pin()),
         num("pin_length", "Pin length (mm, 0 = from the scale)", 0.0, 0.0, 60.0).help("The pin's length, in mm. 0: 10 at 1/10, at least 4").when(pin()),
@@ -411,6 +413,73 @@ fn screw_centres(b: &Beadlock) -> Vec<P> {
     (0..b.screws).map(|k| omicore::outline::polar(b.circle, 2.0 * PI * (f64::from(k) + 0.5) / f64::from(b.screws))).collect()
 }
 
+/// Holes `d` across at `centres`, as the sketches draw them.
+fn circles(centres: &[P], d: f64) -> Vec<Piece> {
+    centres.iter().map(|&c| Piece::Circle { c: [round(c[0]), round(c[1])], r: round(d / 2.0) }).collect()
+}
+
+/// The face's windows, through it from the bed: between the spokes, or round holes; none for a
+/// solid face or a dish, or when the spokes leave no room.
+fn face_windows(plan: &RimPlan, ctx: &Ctx) -> Vec<Piece> {
+    let (inner, outer) = window_radii(plan, ctx);
+    match plan.face {
+        Face::Spokes => {
+            let round_r = (0.2 * (outer - inner)).min(1.5);
+            spoke_windows(plan.spokes, plan.spoke_width, inner, outer, round_r).into_iter().flatten().collect()
+        }
+        Face::Holes => {
+            let mid = (inner + outer) / 2.0;
+            let d = (0.8 * (outer - inner)).min(0.6 * 2.0 * PI * mid / f64::from(plan.spokes));
+            if d > 1.0 {
+                (0..plan.spokes).map(|k| Piece::Circle { c: omicore::outline::polar(mid, 2.0 * PI * (f64::from(k) + 0.5) / f64::from(plan.spokes)), r: round(d / 2.0) }).collect()
+            } else {
+                Vec::new()
+            }
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The rim's face on the bed, which it prints on, as [`omicore::kit::print_point`] takes it:
+/// inside the barrel's outer edge less its chamfer, round the axle's hole (or the wheel nut's
+/// recess) and its chamfer, less the face's windows and the beadlock's screw holes. A dish's
+/// cone leaves the bed between the hub and the barrel.
+fn bed(plan: &RimPlan, ctx: &Ctx, windows: &[Piece], screw_holes: &[Piece]) -> Vec<Piece> {
+    let ce = ctx.bed_chamfer();
+    let edge = plan.sec.contour()[0][0];
+    let mouth = match plan.drive {
+        Drive::Hex { recess: Some((d, _)), .. } => d / 2.0,
+        _ => plan.drive.hole() / 2.0,
+    };
+    let circle = |r: f64| Piece::Circle { c: [0.0, 0.0], r };
+    let mut out = vec![circle(edge - ce), circle(mouth + ce)];
+    if plan.face == Face::Dish {
+        out.extend([circle(plan.inside()), circle(plan.hub)]);
+    }
+    out.extend(windows.iter().cloned());
+    out.extend(screw_holes.iter().cloned());
+    out
+}
+
+/// Where the rim's print face is marked: the deepest point of its bed face along +X, where a
+/// spoke runs and the windows, holes and screws are half a step away.
+fn print_point(plan: &RimPlan, ctx: &Ctx, windows: &[Piece], screw_holes: &[Piece]) -> Option<(P, f64)> {
+    omicore::kit::print_point(&bed(plan, ctx, windows, screw_holes), [0.0, 0.0], [plan.sec.contour()[0][0], 0.0])
+}
+
+/// The beadlock ring's face on the bed: the ring less its chamfers and its screws' holes.
+fn ring_bed(b: &Beadlock, ce: f64, centres: &[P]) -> Vec<Piece> {
+    let mut out = vec![Piece::Circle { c: [0.0, 0.0], r: b.ring_out - ce }, Piece::Circle { c: [0.0, 0.0], r: b.ring_in + ce }];
+    out.extend(circles(centres, b.ring_hole));
+    out
+}
+
+/// Where the ring's print face is marked: the deepest point of its bed face along +X, half a
+/// step from the screws.
+fn ring_point(b: &Beadlock, ce: f64, centres: &[P]) -> Option<(P, f64)> {
+    omicore::kit::print_point(&ring_bed(b, ce, centres), [b.ring_in, 0.0], [b.ring_out, 0.0])
+}
+
 pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failure> {
     let plan = plan(p, ctx)?;
     let tire_plan = if p.flag("tire") { Some(tire::plan(p, ctx, &plan.class, &plan.sec)?) } else { None };
@@ -425,6 +494,17 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     if tire_plan.is_some() {
         stems.extend([tire_stem.clone(), insert_stem.clone()]);
     }
+    // What is cut through the face from the bed, and where the rim and its ring print: worked out
+    // before anything is built, so a face left with nothing flat to print on is refused.
+    let windows = face_windows(&plan, ctx);
+    let centres = plan.beadlock.as_ref().map(screw_centres).unwrap_or_default();
+    let screw_holes = plan.beadlock.map_or_else(Vec::new, |b| circles(&centres, b.rim_hole));
+    let ce = ctx.bed_chamfer();
+    let face_at = print_point(&plan, ctx, &windows, &screw_holes).ok_or_else(|| Failure::Input("wall", format!("leaves the rim's face no flat ring on the bed to print on, inside its {ce} mm bed chamfer")))?;
+    let ring_at = match &plan.beadlock {
+        Some(b) => Some(ring_point(b, ce, &centres).ok_or_else(|| Failure::Input("beadlock", format!("leaves the ring no flat face to print on between its {ce} mm chamfers and its screws' holes")))?),
+        None => None,
+    };
     let mut run = Run::start(host, &stems, p.choice("plane"))?.previewing(ctx.preview);
     run.progress(0.05, "rim");
     let (rim, name) = run.part(&stem)?;
@@ -444,24 +524,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     };
     // The face's windows, through the face from the bed.
     run.progress(0.2, "face");
-    let (inner, outer) = window_radii(&plan, ctx);
     let mut out_warnings = plan.warnings.clone();
-    let windows: Vec<Piece> = match plan.face {
-        Face::Spokes => {
-            let round_r = (0.2 * (outer - inner)).min(1.5);
-            spoke_windows(plan.spokes, plan.spoke_width, inner, outer, round_r).into_iter().flatten().collect()
-        }
-        Face::Holes => {
-            let mid = (inner + outer) / 2.0;
-            let d = (0.8 * (outer - inner)).min(0.6 * 2.0 * PI * mid / f64::from(plan.spokes));
-            if d > 1.0 {
-                (0..plan.spokes).map(|k| Piece::Circle { c: omicore::outline::polar(mid, 2.0 * PI * (f64::from(k) + 0.5) / f64::from(plan.spokes)), r: round(d / 2.0) }).collect()
-            } else {
-                Vec::new()
-            }
-        }
-        _ => Vec::new(),
-    };
     if windows.is_empty() && matches!(plan.face, Face::Spokes | Face::Holes) {
         out_warnings.push("no room between the hub and the barrel for the face's windows: the face is solid".into());
     }
@@ -486,17 +549,15 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         }
     }
     // The beadlock's screws' holes, their nuts' pockets or their inserts' holes.
-    let centres = plan.beadlock.as_ref().map(screw_centres).unwrap_or_default();
     if let Some(b) = &plan.beadlock {
         run.progress(0.45, "beadlock");
-        let circles = |d: f64| -> Vec<Piece> { centres.iter().map(|&c| Piece::Circle { c: [round(c[0]), round(c[1])], r: round(d / 2.0) }).collect() };
-        cut(&mut run, "screw holes", Plane::Across(0.0), &circles(b.rim_hole), b.seat_t + 0.4)?;
+        cut(&mut run, "screw holes", Plane::Across(0.0), &screw_holes, b.seat_t + 0.4)?;
         if let Some((af, depth)) = b.pocket {
             let pockets: Vec<Piece> = centres.iter().map(|&c| closed(&tidy(&hexagon(af, c)))).collect();
             cut(&mut run, "nut pockets", Plane::Across(b.seat_t - depth), &pockets, depth + 0.4)?;
         }
         if let Some((d, depth)) = b.insert {
-            cut(&mut run, "insert holes", Plane::Across(b.seat_t - depth), &circles(d), depth + 0.4)?;
+            cut(&mut run, "insert holes", Plane::Across(b.seat_t - depth), &circles(&centres, d), depth + 0.4)?;
         }
     }
     // Vents: one hole across the barrel, between the ridges, repeated round it.
@@ -511,8 +572,8 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             run.feature("solid.pattern.circular", json!({"features": [feature], "axis": axis, "count": n, "name": format!("{name} vents")}))?;
         }
     }
-    // Its outer face: on the barrel's foot, which every face has.
-    run.print_face([round((plan.inside() + sec.seat() - ctx.bed_chamfer()) / 2.0), 0.0, 0.0])?;
+    // Its outer face, where its face on the bed is deepest.
+    run.print_face([round(face_at.0[0]), round(face_at.0[1]), 0.0])?;
     let mut bodies = vec![run.body()];
     let mut out = json!({
         "class": plan.class.title,
@@ -555,10 +616,12 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         let (ring, ring_name) = run.part(&ring_stem)?;
         let s = run.sketch(&Sketch::of(format!("{ring_name} section"), Plane::Axial, &[closed(&tidy(&ring_profile(&b, ctx.bed_chamfer())))]))?;
         let ring_body = run.feature("solid.revolve", json!({"sketch": s, "axis": "y", "operation": "new", "name": ring_name, "body_name": ring_name}))?;
-        let holes: Vec<Piece> = centres.iter().map(|&c| Piece::Circle { c: [round(c[0]), round(c[1])], r: round(b.ring_hole / 2.0) }).collect();
-        let s = run.sketch(&Sketch::of(format!("{ring_name} holes profile"), Plane::Across(0.0), &holes))?;
+        let s = run.sketch(&Sketch::of(format!("{ring_name} holes profile"), Plane::Across(0.0), &circles(&centres, b.ring_hole)))?;
         run.feature("solid.extrude", json!({"sketch": s, "distance": round(b.ring_t + 0.4), "operation": "cut", "targets": [ring_body], "name": format!("{ring_name} holes")}))?;
-        run.print_face([round((b.ring_out + sec.tip()) / 2.0), 0.0, 0.0])?;
+        // On its flat face between the chamfers, half a step from the screws.
+        if let Some((at, _)) = ring_at {
+            run.print_face([round(at[0]), round(at[1]), 0.0])?;
+        }
         bodies.push(run.body());
         // Against the rim's outer face.
         run.place(ring, Place::shift([0.0, 0.0, -b.ring_t]));

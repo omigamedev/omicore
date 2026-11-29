@@ -5,6 +5,14 @@
     "beadlock": "ring"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Tire 85 x 33",
+          "Tire insert 85 x 33"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

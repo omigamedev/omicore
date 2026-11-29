@@ -6,6 +6,13 @@
     "slot": 3
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Motor bracket 540"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

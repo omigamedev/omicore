@@ -1,0 +1,27 @@
+{
+  "entry": "spur",
+  "description": "In a design whose slicer compensates holes (print_hole_comp 0): the printed bore still takes the snug fit, 0.15 mm",
+  "params": {
+    "bore": 5
+  },
+  "design": "slicer-compensates.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "fit": {
+          "made_by": "print",
+          "backlash_mm": 0.1,
+          "bore_clearance_mm": 0.15,
+          "running_clearance_mm": 0.35
+        }
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 11989.44
+      }
+    },
+    "tolerance": 0.001
+  }
+}

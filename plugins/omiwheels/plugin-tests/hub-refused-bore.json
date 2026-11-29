@@ -1,0 +1,12 @@
+{
+  "entry": "hub",
+  "description": "A bore whose chamfered mouth leaves a 7 mm hex's foot no flat ring to print on is refused",
+  "params": {
+    "style": "free",
+    "hex": "7",
+    "bore": 5
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

@@ -57,10 +57,14 @@ runs as a job, and its fields, built with `num`, `above`, `int`, `choice`, `flag
   user types is used as it is. Fits, clearances, walls, bridges and the overhang limit never
   scale.
 - **Fits come from the printer profile** (`Settings::printer`): hole compensation, the fit
-  classes, print-in-place gaps. Never hard-code a clearance. Read the profile only when the part
+  classes, print-in-place gaps. Never hard-code a clearance. Every printed fit is the hole
+  compensation plus a fit class (the plan, section 4.4), never the hole compensation alone: press
+  for bearings and dowels, snug for a bore on its shaft, hex pockets and bosses, sliding for a part
+  that turns on a pin or slides, loose for clearance only. A slicer that compensates holes
+  (`print_hole_comp` 0) then still leaves each fit its room. Read the profile only when the part
   is printed (`Fit::printed`): one `parameters.list`, and `Fit::of(params, module, &printer)`
-  gives a printed bore the profile's hole compensation (0.2 mm in a design without the
-  parameters).
+  gives a bore its `clearance` (snug, 0.35 mm in a design without the parameters), a hole a part
+  turns on its `running` (sliding, 0.55) and a bearing's seat its `seat` (press, 0.15).
 - **Refuse before building:** check every input and every combination first, and return
   `Failure::Input(field, why)` naming the field to change. A run that fails halfway leaves
   SolidCraft to roll it back, but a refusal before the first command that changes the design is
@@ -103,6 +107,14 @@ runs as a job, and its fields, built with `num`, `above`, `int`, `choice`, `flag
   the bodies marked as `print_faces`, and a face SolidCraft refuses as one of its `warnings`; the
   part is made all the same. List `body.print_face` and `plugin.preview` in the manifest's
   commands (or hand the run the preview's answer).
+- SolidCraft takes the face nearest that point: one over a bed chamfer takes the chamfer's flat
+  bevel, and the part exports tilted (`Run::print_face` clears such a mark and warns), one in a
+  hole's mouth a curved face it refuses. So the point sits well inside its flat face, at least
+  `kit::PRINT_FACE_MARGIN` clear of the chamfers (twice `print_elephant_foot`: they grow with it),
+  holes and mouths. Draw the face on the bed (the footprint drawn in by its chamfer, less what is
+  cut through the bed) and take `kit::print_point` on it; refuse an input that leaves none. Test
+  the point at extreme inputs (thin walls, large bores, a large elephant's foot) against what the
+  fake recorded (`Fake::sketch`, `outline::clearance`).
 - `run.finish` hides each part's sketches with its Sketches folder: a sketch a sweep, a loft, a
   revolve or a coil is made from shows until it is hidden, and SolidCraft 0.51 keeps the folders
   a plugin run hides, not its sketches hidden one by one. List `browser.visibility`.
@@ -126,12 +138,14 @@ screws and inserts, steel pins and shafts, bearings, springs, pivot balls.
   with `impl fake::Plugin for Mine { const COMMANDS: &'static [&'static str] = &COMMANDS; }` and
   use `type Fake = omicore::fake::Fake<Mine>`. Give it a printer profile with `set_param`, and
   set `preview` for a form's preview; `print_faces` holds the marks (each body, its face and the
-  point that marked it). A command the fake doesn't know yet is added to it in omicore. An
-  ordinary entry has 256 host calls: test the largest inputs.
+  point that marked it), and `sketch(name)` reads back what a sketch drew. A command the fake
+  doesn't know yet is added to it in omicore. An ordinary entry has 256 host calls: test the
+  largest inputs.
 - **Host tests** in SolidCraft: `plugin-tests/*.json` cases, written by the plugin's
   `tools/make_plugin_tests.py` with `tools/plugin_tests.py`, each giving the bodies and volumes
-  to expect. `./build.sh --plugin <id> --test` fails on a case that fails and on an entry no case
-  covers.
+  to expect, and the reply's `print_faces` (`write(…, faces=…)` names the parts each case lays on
+  one), so a print face SolidCraft refuses fails the case. `./build.sh --plugin <id> --test`
+  fails on a case that fails and on an entry no case covers.
 - The manifest stays under 64 KiB and 32 entries (a unit test checks both).
 
 ## Pictures

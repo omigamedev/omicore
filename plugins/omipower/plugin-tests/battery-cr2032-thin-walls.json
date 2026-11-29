@@ -1,0 +1,26 @@
+{
+  "entry": "battery",
+  "description": "CR2032 stacks in walls of 0.84 mm, no grid, on the same printer: the print face clear of the chamfer and the push holes",
+  "params": {
+    "cell": "cr2032",
+    "wall": 0.84,
+    "grid": "none"
+  },
+  "design": "elephant-foot-0.3.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Battery holder 2xCR2032"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 1128.728
+      }
+    },
+    "tolerance": 0.001
+  }
+}

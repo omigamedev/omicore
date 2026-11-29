@@ -7,6 +7,14 @@
     "straps": 0
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Electronics box ESC",
+          "Electronics lid ESC"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

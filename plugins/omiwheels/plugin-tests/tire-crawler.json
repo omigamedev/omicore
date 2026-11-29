@@ -6,6 +6,14 @@
     "tread": "crawler"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Tire 108 x 42",
+          "Tire insert 108 x 42"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

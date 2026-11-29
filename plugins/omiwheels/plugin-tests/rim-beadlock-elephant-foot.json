@@ -1,0 +1,26 @@
+{
+  "entry": "rim",
+  "description": "A beadlock rim with 0.84 mm walls on a printer whose first layers spread 0.3 mm: the rim's and the ring's print faces clear of their 0.6 mm chamfers",
+  "params": {
+    "beadlock": "ring",
+    "wall": 0.84
+  },
+  "design": "elephant-foot-0.3.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Rim 55.9 x 30",
+          "Beadlock ring 55.9"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 16453.2
+      }
+    },
+    "tolerance": 0.001
+  }
+}

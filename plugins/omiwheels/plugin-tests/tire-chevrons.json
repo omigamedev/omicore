@@ -5,6 +5,14 @@
     "tread": "chevrons"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Tire 85 x 35",
+          "Tire insert 85 x 35"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

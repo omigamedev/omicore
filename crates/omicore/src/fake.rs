@@ -336,6 +336,12 @@ impl<P> Fake<P> {
         self.timeline.iter().map(|f| f.name.as_str()).collect()
     }
 
+    /// What the sketch named `name` draws, as [`sketch_pieces`] reads it: none when there is no
+    /// such sketch.
+    pub fn sketch(&self, name: &str) -> Option<crate::outline::Outline> {
+        self.timeline.iter().find(|f| f.kind == "sketch" && f.name == name).map(|f| sketch_pieces(&f.args))
+    }
+
     /// The bodies there are (those whose feature is before the marker), with their features.
     pub fn bodies(&self) -> Vec<(String, u64)> {
         let shown = self.marker.unwrap_or(self.timeline.len());
@@ -428,6 +434,40 @@ impl<P> Fake<P> {
     fn block(&self, body: &str) -> Option<&Block> {
         self.blocks.iter().find(|b| b.name == body)
     }
+}
+
+/// What a sketch added with `timeline.add` draws, from its feature as [`crate::sketch::Sketch`]
+/// writes one: each line, arc and circle, and each spline as a smooth curve through its points, in
+/// the sketch's own x and y. For a test that checks a plugin's geometry by what it drew, such as
+/// how deep in a face a print face's point lies ([`crate::outline::clearance`]).
+pub fn sketch_pieces(feature: &Value) -> crate::outline::Outline {
+    use crate::outline::Piece;
+    let sketch = &feature["sketch"];
+    let points: Vec<[f64; 2]> = sketch["points"].as_array().into_iter().flatten().map(|p| [p["pos"][0].as_f64().unwrap_or(f64::NAN), p["pos"][1].as_f64().unwrap_or(f64::NAN)]).collect();
+    let at = |v: &Value| v.as_u64().and_then(|i| points.get(i as usize)).copied();
+    let mut out = Vec::new();
+    for c in sketch["curves"].as_array().into_iter().flatten() {
+        let piece = match c["type"].as_str() {
+            Some("line") => at(&c["a"]).zip(at(&c["b"])).map(|(a, b)| Piece::Line(vec![a, b])),
+            Some("arc") => match (at(&c["c"]), at(&c["a"]), at(&c["b"])) {
+                (Some(centre), Some(a), Some(b)) => Some(Piece::Arc { c: centre, a, b }),
+                _ => None,
+            },
+            Some("circle") => at(&c["c"]).zip(c["r"].as_f64()).map(|(centre, r)| Piece::Circle { c: centre, r }),
+            Some("spline") => {
+                let mut pts: Vec<[f64; 2]> = c["pts"].as_array().into_iter().flatten().filter_map(at).collect();
+                if c["periodic"] == json!(true) {
+                    pts.pop();
+                    Some(Piece::Closed(pts))
+                } else {
+                    Some(Piece::Fit(pts))
+                }
+            }
+            _ => None,
+        };
+        out.extend(piece);
+    }
+    out
 }
 
 /// A point given as `[x, y, z]` or `{"point": [x, y, z]}`.
@@ -921,6 +961,24 @@ mod tests {
         h.run("storage.patch", json!({"patch": {"a": {"b": null}}})).unwrap();
         assert_eq!(h.storage, json!({"a": {}, "c": 2}));
         assert_eq!(h.names(), ["component.create", "timeline.add", "solid.extrude", "storage.patch", "storage.patch"]);
+    }
+
+    #[test]
+    fn a_sketch_reads_back_as_the_pieces_it_was_drawn_from() {
+        use crate::outline::{clearance, polygon, Piece};
+        use crate::sketch::{Plane, Sketch};
+        let quarter = Piece::Arc { c: [0.0, 0.0], a: [2.0, 0.0], b: [0.0, 2.0] };
+        let drawn = vec![polygon(&[[0.0, 0.0], [10.0, 0.0], [10.0, 6.0], [0.0, 6.0]]), Piece::Circle { c: [3.0, 3.0], r: 1.0 }, quarter, Piece::Fit(vec![[0.0, 8.0], [1.0, 9.0], [2.0, 8.5]])];
+        let mut h = Fake::<Plates>::default();
+        h.run("timeline.add", json!({"feature": Sketch::of("Plate profile", Plane::Across(0.0), &drawn).feature(0)})).unwrap();
+        let read = h.sketch("Plate profile").unwrap();
+        // Four lines for the polygon, the circle, the arc and the curve.
+        assert_eq!(read.len(), 7);
+        assert_eq!(read[4], drawn[1]);
+        assert_eq!(read[5], drawn[2]);
+        assert_eq!(read[6], drawn[3]);
+        assert!((clearance(&read[..5], [5.0, 3.0]) - 1.0).abs() < 1e-3);
+        assert!(h.sketch("Lid profile").is_none());
     }
 
     /// A plugin that reads the settings and asks whether it previews.

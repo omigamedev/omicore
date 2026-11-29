@@ -252,7 +252,7 @@ fn a_gear_from_before_parts_is_rebuilt_as_a_part() {
     assert_eq!(h.args("timeline.delete"), [&json!({"features": [1, 2]})]);
     assert_eq!(h.comps.len(), 1);
     assert_eq!(h.features(), ["Spur gear z22 m2 profile", "Spur gear z22 m2"]);
-    assert_eq!(out["fit"], json!({"made_by": "custom", "backlash_mm": 0.0, "bore_clearance_mm": 0.0}));
+    assert_eq!(out["fit"], json!({"made_by": "custom", "backlash_mm": 0.0, "bore_clearance_mm": 0.0, "running_clearance_mm": 0.1}));
     let record = &h.storage["records"]["1"];
     assert_eq!(record["v"], json!(2));
     assert!(record["params"].get("flank_points").is_none());

@@ -3,16 +3,23 @@
 bodies and volumes are measured here and become what `solidcraft-cli plugin test` expects. Run it
 after ./build.sh --plugin omipower when a table, a rule or a default changes, and read the diff: a
 volume that moved is a part that changed. This is OmiPower's list of cases; the workspace's
-tools/plugin_tests.py runs them.
-usage: python3 tools/make_plugin_tests.py [case ...]   (all cases when none is named)
+tools/plugin_tests.py runs them. Every case expects the printed parts SolidCraft laid on a print
+face (the reply's print_faces): all its parts but the bought ones shown as references.
+usage: python3 tools/make_plugin_tests.py [case ...]   (all cases, and the designs, when none is named)
 Needs solidcraft-cli on the PATH or named by SOLIDCRAFT_CLI."""
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))  # the workspace's tools/
-from plugin_tests import PluginTests  # noqa: E402
+from plugin_tests import PluginTests, cmd  # noqa: E402
 
 omipower = PluginTests("omipower")
+
+# The design some cases start from: a printer whose first layers spread 0.3 mm, so bed edges take
+# 0.6 mm chamfers.
+designs = {
+    "elephant-foot-0.3.sc": [cmd("parameters.add", name="print_elephant_foot", expression="0.3 mm", unit="mm")],
+}
 
 # (file, entry, description, params, design, expected reply values, expected error, boxes)
 cases = [
@@ -29,6 +36,8 @@ cases = [
     ("battery-9v", "battery", "Two 9V blocks in pockets with room for their snap clips", {"cell": "9v"}, None, {"volts": 18.0}),
     ("battery-cr2032", "battery", "CR2032 coin cells, two stacks of two under spring strips", {"cell": "cr2032", "series": 2, "parallel": 2}, None, {"cells": 4}),
     ("battery-custom", "battery", "A custom cylindrical cell, Ø20 × 55 to 53 long, on a coil spring", {"cell": "custom", "cell_diameter": 20, "cell_length": 55, "cell_length_min": 53, "contact": "spring", "series": 1}, None, None),
+    ("battery-9v-thin-walls", "battery", "Two 9V blocks in walls of 1.2 mm, no grid, on a printer whose first layers spread 0.3 mm: the print face on the base well inside the walls, clear of the 0.6 mm chamfer", {"cell": "9v", "wall": 1.2, "grid": "none"}, "elephant-foot-0.3.sc", None),
+    ("battery-cr2032-thin-walls", "battery", "CR2032 stacks in walls of 0.84 mm, no grid, on the same printer: the print face clear of the chamfer and the push holes", {"cell": "cr2032", "wall": 0.84, "grid": "none"}, "elephant-foot-0.3.sc", None),
     # Motor mounts.
     ("motor-mount", "motor-mount", "Defaults: an RS-540's face plate, its screw holes and boss relief slotted 4 mm, the motor shown", {}, None, {"motor": "540 can (RS-540)"}, None, True),
     ("motor-mount-37d-plate", "motor-mount", "A Pololu 37D's plate: six M3 holes on Ø31 and the relief on its offset shaft", {"motor": "37d"}, None, None),
@@ -44,12 +53,15 @@ cases = [
     ("servo-mount-micro-bracket-horn", "servo-mount", "A micro servo through an L-bracket with a leg of grid holes, and a printed 21T horn on its output", {"servo": "micro", "style": "bracket", "horn": "printed"}, None, None),
     ("servo-mount-screws-adaptor", "servo-mount", "A standard servo held by its own screws in pilot holes, and a grid plate for a bought horn", {"fixing": "screws", "horn": "adaptor", "reference": False}, None, None),
     ("servo-mount-arm-refused", "servo-mount", "A horn arm shorter than its hub is refused", {"horn": "printed", "arm": 4}, None, None, "invalid_input"),
+    ("servo-mount-toy-horn-plate", "servo-mount", "A plate for a bought horn whose holes are 11 from its axis, on the toy grid: its print face between its holes, not on a grid hole's rim", {"horn": "adaptor", "horn_radius": 11, "grid": "toy", "reference": False}, None, None),
     # Trays and boxes.
     ("tray", "tray", "Defaults: a tray for a 2S hard case, rails, two strap slots a side, a lead notch, grid holes in the floor", {}, None, {"pack": "2S LiPo, standard hard case"}, None, True),
     ("tray-shorty-box", "tray", "A box with a slide lid for a 2S shorty, its lead notch in the side", {"pack": "2s-shorty", "style": "box", "lead_notch": "side"}, None, None),
     ("tray-esc-box", "tray", "A box for an ESC, no straps", {"pack": "esc", "style": "box", "straps": 0}, None, None),
     ("tray-nimh-toy", "tray", "A NiMH stick's tray on the 8 mm toy grid, three straps", {"pack": "nimh", "grid": "toy", "straps": 3}, None, None),
     ("tray-rails-refused", "tray", "Rails higher than the pack are refused: the box suits it", {"rail_height": 30}, None, None, "invalid_input"),
+    ("tray-thin-walls", "tray", "Walls of 0.84 mm on a printer whose first layers spread 0.3 mm: the print face on the floor well inside them, clear of the 0.6 mm chamfer", {"wall": 0.84}, "elephant-foot-0.3.sc", None),
 ]
 
-omipower.write({}, cases, only=sys.argv[1:])
+# The printed parts: every component but the bought parts shown beside them.
+omipower.write(designs, cases, only=sys.argv[1:], faces=lambda reply: [c for c in reply.get("components", []) if not c.endswith("(reference)")])

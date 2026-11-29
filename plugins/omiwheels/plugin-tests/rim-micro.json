@@ -7,6 +7,14 @@
     "tread": "crawler"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Rim 25.4 x 12",
+          "Tire 57 x 20"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

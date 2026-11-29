@@ -1,0 +1,25 @@
+{
+  "entry": "hub",
+  "description": "A 7 mm hex on a 4.5 mm axle: its print face on the flat ring between the foot's chamfer and the bore's mouth",
+  "params": {
+    "hex": "7",
+    "bore": 4.5
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Hex hub 7 x 3",
+          "Hub pin 1.5 x 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 71.50929
+      }
+    },
+    "tolerance": 0.001
+  }
+}

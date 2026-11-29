@@ -5,8 +5,11 @@ makes in a headless SolidCraft: each case's body count and volume are measured h
 default changes, and read the diff: a volume that moved is a part that changed. This is OmiWheels'
 list of cases; the workspace's tools/plugin_tests.py runs them.
 
-A field shown only when another has a value (the tread when a rim builds its tire) is given with
-that value: SolidCraft leaves out a field whose controlling field a script does not give.
+A field shown only when another has a value other than its default (the tread when a rim builds
+its tire) is given with that value: SolidCraft leaves out such a field when a script does not give
+its controlling field. Fields shown at their controller's default are kept without it, and some
+cases give them so. Every case expects the parts SolidCraft laid on a print face (the reply's
+print_faces): all of them.
 usage: python3 tools/make_plugin_tests.py [case ...]   (all cases, and the designs, when none is named)
 Needs solidcraft-cli on the PATH or named by SOLIDCRAFT_CLI."""
 import sys
@@ -17,10 +20,12 @@ from plugin_tests import PluginTests, cmd  # noqa: E402
 
 wheels = PluginTests("omiwheels")
 
-# The designs cases start from: a model at 1/24, and one whose printer has no hole compensation.
+# The designs cases start from: a model at 1/24, one whose printer has no hole compensation, and
+# one whose printer's first layers spread 0.3 mm, so bed edges take 0.6 mm chamfers.
 designs = {
     "scale-24.sc": [cmd("parameters.add", name="omi_scale", expression="24")],
     "no-hole-compensation.sc": [cmd("parameters.add", name="print_hole_comp", expression="0 mm", unit="mm")],
+    "elephant-foot-0.3.sc": [cmd("parameters.add", name="print_elephant_foot", expression="0.3 mm", unit="mm")],
 }
 
 # (file, entry, description, params, design, expected reply values, expected error, boxes)
@@ -39,6 +44,9 @@ cases = [
     ("rim-scale-24", "rim", "From the scale in a 1/24 design: a 23.3 mm rim on a 7 mm hex, with its tire", {"tire": True}, "scale-24.sc", {"bead_seat_mm": 23.3}, None),
     ("rim-no-compensation", "rim", "A printer that compensates its holes in the slicer: the hex pocket is 12.15 across", {}, "no-hole-compensation.sc", None, None),
     ("rim-refused", "rim", "A dished face with the hub centred is refused: the dish needs it inboard", {"face": "dish"}, None, None, "invalid_input"),
+    ("rim-hex-without-drive", "rim", "A 17 mm hex given without the drive, which is a hex unless set otherwise: kept, a 17 mm pocket", {"class": "truck", "hex": "17"}, None, None, None),
+    ("rim-beadlock-elephant-foot", "rim", "A beadlock rim with 0.84 mm walls on a printer whose first layers spread 0.3 mm: the rim's and the ring's print faces clear of their 0.6 mm chamfers", {"beadlock": "ring", "wall": 0.84}, "elephant-foot-0.3.sc", None, None),
+    ("rim-dish-elephant-foot", "rim", "A dish with a 0.84 mm barrel on the same printer: its print face on the barrel's foot, clear of the cone and the chamfer", {"face": "dish", "offset": 12, "wall": 0.84}, "elephant-foot-0.3.sc", None, None),
     ("tire", "tire", "Defaults: a 2.2 in buggy tire, staggered diamond blocks, hollow with a printed insert", {}, None, None, None, True),
     ("tire-slick-foam", "tire", "A slick tire, hollow for a bought foam insert", {"tread": "slick", "insert": "foam"}, None, None, None),
     ("tire-ribs-solid", "tire", "Ribs round a solid tire", {"tread": "ribs", "insert": "solid"}, None, None, None),
@@ -47,6 +55,7 @@ cases = [
     ("tire-beadlock", "tire", "A tire for a beadlock rim: flush with the rim's outer face", {"beadlock": "ring"}, None, None, None),
     ("tire-touring", "tire", "A 26 mm touring tire, slick and solid", {"class": "touring", "tread": "slick", "insert": "solid"}, None, None, None),
     ("tire-refused", "tire", "Too few lugs round the tire are refused", {"tread": "blocks", "lugs": 4}, None, None, "invalid_input"),
+    ("tire-lugs-without-tread", "tire", "Lugs 3 mm tall given without the tread, which is blocks unless set otherwise: kept", {"lug_height": 3}, None, {"lug_height_mm": 3.0}, None),
     ("hub", "hub", "Defaults: a pinned 12 mm hex hub and its printed pin", {}, None, None, None, True),
     ("hub-steel-pin", "hub", "A pinned hex for a bought steel pin", {"style": "pinned", "pin": "steel"}, None, None, None),
     ("hub-clamp", "hub", "A clamping hex: a split collar, its M3 screw threading into the print", {"style": "clamp"}, None, None, None),
@@ -57,6 +66,11 @@ cases = [
     ("hub-17", "hub", "A pinned 17 mm hex", {"hex": "17"}, None, None, None),
     ("hub-scale-24", "hub", "From the scale in a 1/24 design: a 7 mm hex", {}, "scale-24.sc", {"hex_mm": 7.0}, None),
     ("hub-refused", "hub", "Bearings that don't fit a 4 mm thick hex are refused", {"style": "free", "bearing": "ball", "thickness": 4}, None, None, "invalid_input"),
+    ("hub-free-bearings-9", "hub", "A free-turning 12 mm hex 9 thick on two MR105 bearings: its print face on the foot's flat ring, clear of the seat's chamfered mouth", {"style": "free", "bearing": "ball", "thickness": 9}, None, {"bearings": {"bearing": "MR105", "seat_mm": 10.15, "note": "press them in, one at each face"}}, None),
+    ("hub-7-bore-4.5", "hub", "A 7 mm hex on a 4.5 mm axle: its print face on the flat ring between the foot's chamfer and the bore's mouth", {"hex": "7", "bore": 4.5}, None, None, None),
+    ("hub-pin-without-style", "hub", "A 3 mm pin given without the style, which is pinned unless set otherwise: kept, a 3.35 mm slot", {"pin_diameter": 3}, None, {"pin_slot_mm": {"width": 3.35, "depth": 3.2}}, None),
+    ("hub-refused-bore", "hub", "A bore whose chamfered mouth leaves a 7 mm hex's foot no flat ring to print on is refused", {"style": "free", "hex": "7", "bore": 5}, None, None, "invalid_input"),
 ]
 
-wheels.write(designs, cases, only=sys.argv[1:])
+# Every part OmiWheels makes is printed: each body the reply lists lies on a print face.
+wheels.write(designs, cases, only=sys.argv[1:], faces=lambda reply: reply.get("bodies", []))

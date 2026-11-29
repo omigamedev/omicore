@@ -228,7 +228,9 @@ fn build_ratchet(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value
     let bore = Bore::of(p, &BORE, &fit);
     bore.check(&BORE, r.root_radius())?;
     let hub = Hub::of(p, &bore, r.root_radius())?;
-    let pawl = if p.flag("pawl") { Some(r.pawl(p.num("pawl_pivot"), fit.clearance.max(0.05)).map_err(refuse)?) } else { None };
+    // The pawl turns on its pivot: its hole takes the fit's running clearance, and it stands as
+    // far off the teeth it does not bear on.
+    let pawl = if p.flag("pawl") { Some(r.pawl(p.num("pawl_pivot"), fit.running).map_err(refuse)?) } else { None };
     let tag = format!("z{} d{}", r.teeth, short(r.diameter));
     let (stem, pawl_stem) = (format!("Ratchet {tag}"), format!("Pawl {tag}"));
     let stems: Vec<String> = std::iter::once(stem.clone()).chain(pawl.iter().map(|_| pawl_stem.clone())).collect();
@@ -259,7 +261,7 @@ fn build_ratchet(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value
         let (index, name) = run.part(&pawl_stem)?;
         slab(&mut run, &name, &pawl.outline, thickness)?;
         // The pawl is drawn about its pivot: the boss round the pivot hole is whole.
-        let pivot_hole = (p.num("pawl_pivot") + fit.clearance.max(0.05)) / 2.0;
+        let pivot_hole = (p.num("pawl_pivot") + fit.running) / 2.0;
         run.print_face(on_base(pivot_hole, p.num("pawl_pivot") / 2.0 + 2.5))?;
         bodies.push(run.body());
         run.place(index, Place::shift([pawl.pivot[0], pawl.pivot[1], 0.0]));
@@ -269,7 +271,7 @@ fn build_ratchet(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value
         }
         out["pawl"] = json!({
             "pivot_mm": [round(pawl.pivot[0]), round(pawl.pivot[1])],
-            "pivot_hole_mm": p.num("pawl_pivot") + fit.clearance.max(0.05),
+            "pivot_hole_mm": round(p.num("pawl_pivot") + fit.running),
             "length_mm": round(pawl.length),
             "note": "the pawl turns on its pivot and holds the tooth on the ratchet's +X; a spring, or its own weight, keeps it in the teeth",
         });

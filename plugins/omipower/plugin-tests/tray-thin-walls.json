@@ -1,0 +1,24 @@
+{
+  "entry": "tray",
+  "description": "Walls of 0.84 mm on a printer whose first layers spread 0.3 mm: the print face on the floor well inside them, clear of the 0.6 mm chamfer",
+  "params": {
+    "wall": 0.84
+  },
+  "design": "elephant-foot-0.3.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Battery tray 2S"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 16816.72
+      }
+    },
+    "tolerance": 0.001
+  }
+}

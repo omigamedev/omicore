@@ -1,0 +1,26 @@
+{
+  "entry": "rim",
+  "description": "A dish with a 0.84 mm barrel on the same printer: its print face on the barrel's foot, clear of the cone and the chamfer",
+  "params": {
+    "face": "dish",
+    "offset": 12,
+    "wall": 0.84
+  },
+  "design": "elephant-foot-0.3.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Rim 55.9 x 30"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 21447.96
+      }
+    },
+    "tolerance": 0.001
+  }
+}
