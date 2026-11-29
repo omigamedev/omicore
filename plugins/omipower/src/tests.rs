@@ -181,9 +181,7 @@ fn every_help_link_opens_a_section_of_the_readme() {
 fn a_battery_holder_is_one_component_with_cradles_contacts_and_printed_springs() {
     let (h, out) = built("battery", json!({}));
     let names = h.names();
-    // The settings, then the run in the design itself, then the parts.
-    assert_eq!(&names[..6], ["parameters.list", "component.activate", "document.inspect", "component.list", "plugin.preview", "component.create"]);
-    assert_eq!(h.args("component.activate")[0], &json!({"component": "root"}));
+    assert_eq!(&names[..5], ["parameters.list", "document.inspect", "component.list", "plugin.preview", "component.create"]);
     assert_eq!(out["components"], json!(["Battery holder 2xAA"]));
     assert_eq!(h.args("component.create")[0], &json!({"name": "Battery holder 2xAA", "parent": 0, "grounded": false}));
     // The body, its base with the grid's holes, the cradles along X, the springs' cavities and the
@@ -549,5 +547,22 @@ fn a_preview_leaves_out_the_chamfers_and_the_print_faces() {
         let mut h = Fake { preview: true, ..Fake::default() };
         build(&mut h, entry.name, json!({})).unwrap();
         assert!(h.args("solid.chamfer").is_empty() && h.print_faces.is_empty(), "{}", entry.name);
+    }
+}
+
+/// SolidCraft 0.51.2 fails a chamfer picked in a component placed away from the origin, so the
+/// parts go into the design itself, and the component that was active is active again.
+#[test]
+fn the_parts_go_into_the_design_and_the_active_component_stays_active() {
+    for entry in entries::all() {
+        let mut h = Fake::default();
+        let chassis = h.run("component.create", json!({"name": "Chassis", "parent": 0, "grounded": false})).unwrap()["component"].as_u64().unwrap();
+        build(&mut h, entry.name, json!({})).unwrap();
+        let made = h.args("component.create");
+        assert!(made.len() > 1 && made[1..].iter().all(|a| a["parent"] == json!(0)), "{}: {made:?}", entry.name);
+        let activated = h.args("component.activate");
+        assert_eq!(activated.first().copied(), Some(&json!({"component": "root"})), "{}", entry.name);
+        assert_eq!(activated.last().copied(), Some(&json!({"component": chassis})), "{}", entry.name);
+        assert_eq!(h.active, chassis, "{}", entry.name);
     }
 }

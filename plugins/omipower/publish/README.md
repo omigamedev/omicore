@@ -22,7 +22,8 @@ behind two buttons in the Model tab's Plugins group: **Power** (battery holders,
 | Motor mount | N20, 130 to 775 cans, Pololu 25D and 37D, TT, brushless inrunners and outrunners on a face plate, an L-bracket or a clamp, with slots towards the gear and the screws checked against the motor's drawing |
 | Servo mount | Micro and standard servos on posts or through an L-bracket, held by printed pins or their own screws, with a printed spline horn or a plate for a bought horn |
 
-Every part is a component: move it, copy it or join it as any other. Bought parts (a motor, a
+Every part is a component: move it, copy it or join it as any other. The parts go into the design
+itself, whichever component is active, and that component stays active. Bought parts (a motor, a
 servo) can be shown as reference bodies beside the mount, where they go; they are not printed.
 Lids slide and horns turn on joints.
 

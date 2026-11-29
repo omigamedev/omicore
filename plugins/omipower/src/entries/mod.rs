@@ -94,13 +94,11 @@ pub(crate) fn reference_field(title: &'static str, help: &'static str) -> Field 
 }
 
 /// Starts a run of parts named after `stems`, and tells whether it is a form's preview. The parts
-/// go into the design itself, whatever component is active: their features, chamfers and print
-/// faces are picked by points of the part's own frame, which is the world's there. (SolidCraft
-/// 0.51.2 authors features in a component placed away from the origin inconsistently, so points
-/// picked there miss.) Called after every input is checked.
+/// go into the design itself, whatever component is active, which is active again afterwards:
+/// their chamfers and print faces are picked by points (see [`Run::start_in_design`]). Called
+/// after every input is checked.
 pub(crate) fn start<'h>(host: &'h mut dyn Host, stems: &[String]) -> Result<(Run<'h>, bool), Failure> {
-    host.run("component.activate", json!({"component": "root"}))?;
-    let mut run = Run::start(host, stems, "XY")?;
+    let mut run = Run::start_in_design(host, stems, "XY")?;
     let preview = run.preview()?;
     Ok((run, preview))
 }
