@@ -13,6 +13,8 @@ pub(crate) struct Laser;
 
 impl Plugin for Laser {
     const COMMANDS: &'static [&'static str] = &COMMANDS;
+    const EDIT: bool = true;
+    const JOINTS_AT_ONCE: bool = true;
 }
 
 /// The fake host, holding OmiLaser to the commands its manifest lists.
@@ -64,22 +66,23 @@ fn the_manifest_is_written_from_the_entries() {
     let text = plugin_json();
     let m: Value = serde_json::from_str(&text).unwrap();
     let names: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["laser", "plate", "box", "gear-plate", "engrave-jig", "layout"]);
+    assert_eq!(names, ["laser", "plate", "box", "gear-plate", "engrave-jig", "layout", "edit"]);
+    assert!(names.len() <= 32);
     assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
     assert_eq!((&m["id"], &m["name"], &m["version"]), (&json!("omilaser"), &json!("OmiLaser"), &json!("0.51.0")));
     assert_eq!(m["min_host_version"], json!("0.51.0"));
     assert_eq!(m["updates"], json!({"github": "omigamedev/omilaser"}));
-    assert_eq!(m["runtime"]["commands"], json!(COMMANDS));
+    assert_eq!(m["runtime"]["commands"], json!(EDIT.commands(&COMMANDS)));
     let mut sorted = COMMANDS.to_vec();
     sorted.sort_unstable();
     assert_eq!(sorted, COMMANDS, "the commands are listed sorted");
-    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Laser", "icon": "icons/laser-group.svg", "entries": ["laser", "plate", "box", "gear-plate", "engrave-jig", "layout"]}]));
+    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Laser", "icon": "icons/laser-group.svg", "entries": names}]));
     // The laser's form asks the dialog hook for the design's profile.
     assert!(m["capabilities"].as_array().unwrap().contains(&json!("dialog@0.1")));
     assert_eq!(m["runtime"]["entries"][0]["dialog_hook"], json!(true));
     // Every field, its shared definition inlined as SolidCraft inlines it, is the field as its
-    // entry declares it.
-    for (entry, written) in entries::all().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
+    // entry declares it, its condition as an editable entry's is written (`Edit::written`).
+    for (entry, written) in EDIT.written().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
         for field in &entry.fields {
             let property = &written["input_schema"]["properties"][field.key];
             let mut full = match property.get("$ref").and_then(Value::as_str) {
@@ -97,7 +100,7 @@ fn the_manifest_is_written_from_the_entries() {
 #[test]
 fn every_field_explains_itself_and_every_picture_is_in_the_package() {
     let mut named = std::collections::BTreeSet::new();
-    for entry in entries::all() {
+    for entry in entries::all().into_iter().chain([EDIT.entry()]) {
         for field in &entry.fields {
             assert!(!field.help.is_empty(), "{}.{} has no help", entry.name, field.key);
             if let Some(url) = field.link {
@@ -137,7 +140,7 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
         assert!(named.contains(format!("pictures/{name}").as_str()), "pictures/{name} is shown by no option");
     }
     let icons = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("icons");
-    for icon in entries::all().iter().map(|e| e.icon).chain(["icons/laser-group.svg"]) {
+    for icon in entries::all().iter().map(|e| e.icon).chain([EDIT.entry().icon, "icons/laser-group.svg"]) {
         let svg = std::fs::read_to_string(icons.join(icon.strip_prefix("icons/").unwrap())).unwrap_or_else(|e| panic!("{icon}: {e} (tools/make_icons.py draws it)"));
         assert!(svg.contains(r#"viewBox="0 0 64 64""#) && !svg.contains("<text") && svg.len() <= 64 * 1024, "{icon}");
     }
@@ -148,7 +151,7 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
 /// and be dropped from a script that leaves them out.
 #[test]
 fn no_field_is_lost_by_a_script_that_leaves_its_controller_out() {
-    for entry in entries::all() {
+    for entry in entries::all().into_iter().chain([EDIT.entry()]) {
         assert!(schema::dropped_when_left_out(&entry).is_empty(), "{}: {:?}", entry.name, schema::dropped_when_left_out(&entry));
     }
 }
@@ -163,7 +166,7 @@ fn every_help_link_opens_a_section_of_the_readme() {
         .map(|h| h.trim_start_matches('#').trim().to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-' || *c == '_').collect::<String>().replace(' ', "-"))
         .collect();
     let mut linked = std::collections::BTreeSet::new();
-    for entry in entries::all() {
+    for entry in entries::all().into_iter().chain([EDIT.entry()]) {
         for field in &entry.fields {
             if let Some(url) = field.link {
                 let anchor = url.rsplit_once('#').unwrap().1;
@@ -172,7 +175,8 @@ fn every_help_link_opens_a_section_of_the_readme() {
             }
         }
     }
-    assert_eq!(linked.len(), 20, "{linked:?}");
+    // Every section the readme module names is linked from some field, Edit part's too.
+    assert_eq!(linked.len(), 21, "{linked:?}");
 }
 
 /// Every role sketch a run made, read back: (part, role, as drawn, its own settings).
@@ -695,4 +699,266 @@ fn every_input_of_every_entry_can_change_without_the_plugin_failing() {
             }
         }
     }
+}
+
+// ---- Edit part -----------------------------------------------------------------------------------
+
+/// Runs `entry` as the plugin does: through Edit, which records the run, or, given `op`, edits
+/// the parts of that record.
+fn edit(h: &mut Fake, entry: &str, params: Value) -> Value {
+    EDIT.execute(h, entry, &params).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"))
+}
+
+/// Where placement `occurrence` is, as a placement.
+fn place(h: &Fake, occurrence: u64) -> omicore::model::Place {
+    let m = h.placement(occurrence).unwrap_or_else(|| omicore::model::Place::HOME.matrix());
+    let column = |c: usize| [m[c], m[4 + c], m[8 + c]];
+    omicore::model::Place { x: column(0), y: column(1), z: column(2), at: column(3) }
+}
+
+fn close(a: omicore::model::Place, b: omicore::model::Place, what: &str) {
+    let pairs = [(a.at, b.at), (a.x, b.x), (a.y, b.y), (a.z, b.z)];
+    assert!(pairs.iter().all(|(p, q)| (0..3).all(|i| (p[i] - q[i]).abs() < 1e-6)), "{what}: {a:?} is not {b:?}");
+}
+
+/// `into` with the keys of `from` laid over it.
+fn merged(into: &Value, from: &Value) -> Value {
+    let mut out = into.clone();
+    for (k, v) in from.as_object().unwrap() {
+        out[k] = v.clone();
+    }
+    out
+}
+
+/// A design holding what the entries pick: a printed mount (a gasket's face), a Lexan body (a
+/// template's silhouette) and a printed tag (an engraving jig's part).
+fn with_parts() -> Fake {
+    let mut h = Fake::default();
+    h.add_block("Mount", 0, [0.0, 0.0, 0.0], [40.0, 30.0, 10.0]);
+    h.add_block("Shell", 0, [200.0, -25.0, 0.0], [300.0, 25.0, 40.0]);
+    h.add_block("Tag", 0, [100.0, 50.0, 0.0], [130.0, 70.0, 8.0]);
+    h
+}
+
+/// What OmiLaser Export finds a part by, and what it reads: every sketch by its name with what it
+/// draws, every component's name and every body's, each sorted. Features SolidCraft names itself
+/// (a sheet metal recognition) are left out.
+fn exported(h: &Fake) -> (Vec<(String, String)>, Vec<String>, Vec<String>) {
+    let mut sketches: Vec<(String, String)> = h.timeline.iter().filter(|f| f.kind == "sketch").map(|f| (f.name.clone(), format!("{:?}", omicore::fake::sketch_pieces(&f.args)))).collect();
+    sketches.sort();
+    let mut comps: Vec<String> = h.comps.iter().map(|c| c.name.clone()).collect();
+    comps.sort();
+    let mut bodies: Vec<String> = h.bodies().into_iter().map(|(b, _)| b).collect();
+    bodies.sort();
+    (sketches, comps, bodies)
+}
+
+/// The face of the mount a gasket follows, or a body picked: the shell or the tag.
+fn picked(name: &str) -> Value {
+    match name {
+        "Mount" => json!([{"type": "face", "body": "Mount", "index": 0, "point": [20.0, 15.0, 10.0]}]),
+        other => json!([{"type": "body", "name": other}]),
+    }
+}
+
+#[test]
+fn every_entry_that_makes_parts_is_editable_and_edit_part_opens_the_form_that_made_a_part() {
+    assert_eq!(EDITABLE, ["laser", "plate", "box", "gear-plate", "engrave-jig"]);
+    let mut h = with_parts();
+    // Saving the laser profile makes no part: nothing is recorded.
+    assert!(edit(&mut h, "laser", json!({"kerf": 0.12})).get("record").is_none());
+    assert_eq!(edit(&mut h, "plate", json!({"columns": 6, "rows": 4}))["record"], json!("1"));
+    assert_eq!(edit(&mut h, "box", json!({"length": 60}))["record"], json!("2"));
+    assert_eq!(edit(&mut h, "laser", json!({"mode": "pieces", "piece": "joint"}))["record"], json!("3"));
+    assert_eq!(edit(&mut h, "engrave-jig", json!({"part": picked("Tag"), "rows": 1}))["record"], json!("4"));
+    // A layout is made as before, unrecorded.
+    assert!(edit(&mut h, "layout", json!({})).get("record").is_none());
+    // A box's panel opens the box's form, filled in; the plate's face the plate's.
+    let opened = edit(&mut h, "edit", json!({"part": [{"type": "body", "name": "Box 60 x 50 x 30 left"}]}));
+    assert_eq!((opened["entry"].clone(), opened["record"].clone()), (json!("box"), json!("2")));
+    assert_eq!(h.forms.last().unwrap(), &("box".to_string(), json!({"length": 60, "op": "2"})));
+    let opened = edit(&mut h, "edit", json!({"part": [{"type": "face", "body": "Grid plate 6 x 4", "index": 0}]}));
+    assert_eq!((opened["entry"].clone(), opened["record"].clone()), (json!("plate"), json!("1")));
+    // The jig's form opens without its pick, which the edit keeps.
+    edit(&mut h, "edit", json!({"part": [{"type": "body", "name": "Engrave jig 1x3"}]}));
+    assert_eq!(h.forms.last().unwrap(), &("engrave-jig".to_string(), json!({"rows": 1, "op": "4"})));
+    // The test pieces open the laser's form on its test pieces.
+    edit(&mut h, "edit", json!({"part": [{"type": "body", "name": "Finger joint B"}]}));
+    assert_eq!(h.forms.last().unwrap(), &("laser".to_string(), json!({"mode": "pieces", "piece": "joint", "op": "3"})));
+    // A new jig with no part picked is refused, as before.
+    assert_eq!(refused_in(&mut with_parts(), "engrave-jig", json!({})), "part");
+}
+
+/// The inputs of a run of each kind of part, and one change of each: (entry, first, change).
+fn kinds() -> Vec<(&'static str, Value, Value)> {
+    vec![
+        ("plate", json!({}), json!({"columns": 10})),
+        ("plate", json!({"kind": "deck"}), json!({"servo": "standard", "servo_x": -20})),
+        ("plate", json!({"kind": "gasket", "face": picked("Mount")}), json!({"offset": 3})),
+        ("plate", json!({"kind": "template", "source": picked("Shell")}), json!({"trace": "window"})),
+        ("box", json!({}), json!({"height": 40})),
+        ("box", json!({"lid": "hinge"}), json!({"width": 60})),
+        ("box", json!({"style": "tslot", "lid": "closed", "grid": "none"}), json!({"length": 100})),
+        ("box", json!({"layout": "flat"}), json!({"layout": "both"})),
+        ("gear-plate", json!({}), json!({"teeth": 30})),
+        ("gear-plate", json!({"compound": true}), json!({"layers2": 3})),
+        ("gear-plate", json!({"kind": "rack", "teeth": 12}), json!({"layers": 2})),
+        ("engrave-jig", json!({"part": picked("Tag")}), json!({"columns": 4})),
+        ("engrave-jig", json!({"part": picked("Tag"), "artwork": "text", "text": "OMI"}), json!({"text": "RC"})),
+        ("laser", json!({"mode": "pieces"}), json!({"play": 0.1})),
+        ("laser", json!({"mode": "pieces", "piece": "kerf"}), json!({"piece": "fits"})),
+    ]
+}
+
+#[test]
+fn every_kind_of_part_is_changed_where_the_user_put_it_and_named_as_a_new_run_names_it() {
+    use omicore::model::Place;
+    for (entry, first, change) in kinds() {
+        let what = format!("{entry} {first} + {change}");
+        let mut h = with_parts();
+        edit(&mut h, entry, first.clone());
+        // The user moves every part half a radian round and away, and turns a gear's stack 15
+        // degrees on its joint (slides a rack 2 mm).
+        let user = Place::about_z(0.5).then(&Place::shift([12.0, 34.0, 56.0]));
+        let occurrences: Vec<u64> = h.comps.iter().flat_map(|c| c.placed.iter().map(|p| p.0)).collect();
+        for o in &occurrences {
+            let at = place(&h, *o).then(&user);
+            h.put(*o, at.matrix());
+        }
+        let turned = h.joints.iter().position(|j| j.kind == "revolute" || j.kind == "slider");
+        let value = |i: usize, h: &Fake| if h.joints[i].kind == "slider" { 2.0 } else { 15.0 };
+        if let Some(i) = turned {
+            h.joints[i].value = value(i, &h);
+        }
+        h.forget_calls();
+        let out = edit(&mut h, entry, merged(&change, &json!({"op": "1"})));
+        assert!(out["edited"] == json!("in place") || out["edited"] == json!("rebuilt"), "{what}: {out}");
+        // As a new run of the edited inputs makes it: its sketches (by name, drawing the same), its
+        // components and bodies, each placement where the new run puts it and then where the user
+        // put the parts, its joints and its print faces.
+        let mut fresh = with_parts();
+        let made = run(&mut fresh, entry, merged(&first, &change)).unwrap();
+        assert_eq!(exported(&h), exported(&fresh), "{what}");
+        assert_eq!(h.joints.len(), fresh.joints.len(), "{what}");
+        for c in &fresh.comps {
+            let now = h.comps.iter().find(|d| d.name == c.name).unwrap_or_else(|| panic!("{what}: no {}", c.name));
+            assert_eq!(now.placed.len(), c.placed.len(), "{what}: {}", c.name);
+            for (k, (o, _)) in c.placed.iter().enumerate() {
+                close(place(&h, now.placed[k].0), place(&fresh, *o).then(&user), &format!("{what}: {} {k}", c.name));
+            }
+        }
+        if let Some(i) = turned {
+            let v = value(i, &fresh);
+            assert!(h.joints.iter().any(|j| j.value == v), "{what}: {:?}", h.joints);
+        }
+        assert_eq!(out["print_faces"], made["print_faces"], "{what}");
+        // No sketch the edit drew from, or read a silhouette with, is left.
+        assert_eq!(h.timeline.len(), fresh.timeline.len(), "{what}: {:?} against {:?}", h.features(), fresh.features());
+    }
+}
+
+#[test]
+fn a_parts_sheet_metal_is_changed_in_place_with_the_part_at_its_origin() {
+    use omicore::model::Place;
+    let mut h = Fake::default();
+    edit(&mut h, "plate", json!({}));
+    let occurrence = h.comps[0].placed[0].0;
+    let user = Place::shift([40.0, 0.0, 10.0]);
+    h.put(occurrence, user.matrix());
+    h.forget_calls();
+    let out = edit(&mut h, "plate", json!({"columns": 10, "op": "1"}));
+    assert_eq!(out["edited"], json!("in place"));
+    // No new recognition: the plate's own is redefined, picking the sheet's face by a point where
+    // a new run gives it, with the plate back at its origin.
+    assert!(h.args("sheet.recognize").is_empty());
+    let names = h.names();
+    let recognised = names.iter().enumerate().position(|(i, n)| *n == "timeline.redefine" && h.calls[i].1["command"] == json!("sheet.recognize")).unwrap();
+    let home = names.iter().enumerate().position(|(i, n)| *n == "occurrence.move" && h.calls[i].1["to_matrix"] == json!(Place::HOME.matrix())).unwrap();
+    assert!(home < recognised, "{names:?}");
+    // Its body by the name it has until the edit renames it.
+    let mut fresh = Fake::default();
+    run(&mut fresh, "plate", json!({"columns": 10})).unwrap();
+    let mut wanted = fresh.args("sheet.recognize")[0].clone();
+    wanted["body"] = json!("Grid plate 12 x 8");
+    assert_eq!(h.calls[recognised].1["params"], wanted);
+    close(place(&h, occurrence), user, "the plate where the user put it");
+    // Its print face, marked where the plate is now.
+    assert_eq!(out["print_faces"], json!(["Grid plate 10 x 8"]));
+}
+
+#[test]
+fn a_template_traced_from_a_body_is_traced_again_and_the_silhouettes_sketches_go() {
+    let mut h = with_parts();
+    edit(&mut h, "plate", json!({"kind": "template", "source": picked("Shell"), "view": "top"}));
+    let before = h.timeline.len();
+    h.forget_calls();
+    // The plan reads the silhouette as the run will, each from a sketch it deletes again.
+    edit(&mut h, "plate", json!({"margin": 20, "trace": "window", "op": "1"}));
+    assert_eq!(h.args("sketch.create").len(), 2);
+    let deleted: Vec<&Value> = h.args("timeline.delete").into_iter().filter(|a| a.get("feature").is_some()).collect();
+    assert_eq!(deleted.len(), 2);
+    assert_eq!(h.timeline.len(), before);
+    let cut = h.sketch("Shell trim template laser cut").unwrap();
+    assert!(clearance(&cut, [250.0, 0.0]) < 0.0 && clearance(&cut, [310.0, 0.0]) > 0.0, "a frame round a window");
+}
+
+#[test]
+fn an_edit_stays_within_the_host_calls_a_run_has() {
+    // SolidCraft gives a run 256 host calls. One input at a time of the largest parts, each within
+    // `most`: a box with a living hinge and a tab-and-slot box with a lift-off lid (about 120), a
+    // laminated gear of 24 teeth (its three layers about 80), the largest jig and the test pieces
+    // (about 40). A gear's teeth or module rename and redraw every layer, about 22 calls a layer:
+    // 11 layers come nearest (about 245); 12, or a compound gear of more than 11 in all, run out,
+    // as the README says, and so do its others inputs on 16 layers.
+    for (entry, first, changes, most) in [
+        ("box", json!({"lid": "hinge"}), vec![json!({"height": 40}), json!({"length": 100}), json!({"finger": 3}), json!({"play": 0.1}), json!({"label": "none"})], 120),
+        ("box", json!({"style": "tab", "lid": "lift", "grid": "toy"}), vec![json!({"height": 40}), json!({"length": 120}), json!({"play": 0.1})], 125),
+        ("gear-plate", json!({}), vec![json!({"teeth": 30}), json!({"module": 2.5}), json!({"pins": 3}), json!({"layers": 4}), json!({"style": "helical"})], 90),
+        ("gear-plate", json!({"layers": 11}), vec![json!({"teeth": 30}), json!({"module": 2.5}), json!({"pins": 3}), json!({"bore": 6})], 250),
+        ("gear-plate", json!({"layers": 12}), vec![json!({"pins": 3}), json!({"style": "helical"}), json!({"numbers": false}), json!({"pin_d": 2.5}), json!({"bore": 6})], 200),
+        ("gear-plate", json!({"compound": true, "layers": 4, "layers2": 4}), vec![json!({"teeth2": 14}), json!({"teeth": 40}), json!({"pins": 3})], 200),
+        ("engrave-jig", json!({"part": picked("Tag"), "rows": 20, "columns": 20, "spacing": 2}), vec![json!({"clearance": 0.3}), json!({"artwork": "text", "text": "OMI"}), json!({"registration": "camera"})], 40),
+        ("laser", json!({"mode": "pieces"}), vec![json!({"play": 0.1}), json!({"piece": "joint"})], 40),
+    ] {
+        for change in changes {
+            let mut h = with_parts();
+            edit(&mut h, entry, first.clone());
+            let calls = counted(&mut h, entry, merged(&merged(&first, &change), &json!({"op": "1"})));
+            assert!(calls <= most, "{entry} {first} + {change}: {calls} host calls");
+        }
+    }
+}
+
+/// The fake host, counting the progress reports SolidCraft 0.51.2 counts as host calls too.
+struct Counting<'a> {
+    fake: &'a mut Fake,
+    reports: usize,
+}
+
+impl Host for Counting<'_> {
+    fn run(&mut self, command: &str, args: Value) -> Result<Value, Failure> {
+        self.fake.run(command, args)
+    }
+    fn progress(&mut self, _: f32, _: &str) {
+        self.reports += 1;
+    }
+    fn cancelled(&mut self) -> bool {
+        false
+    }
+    fn open_form(&mut self, entry: &str, params: &Value) -> Result<(), Failure> {
+        self.fake.open_form(entry, params)
+    }
+    fn read_data(&mut self, offset: u64, len: u32) -> Result<Vec<u8>, Failure> {
+        self.fake.read_data(offset, len)
+    }
+}
+
+/// The host calls a run of `entry` through Edit takes in SolidCraft 0.51.2: the commands and the
+/// reads of the data, and each progress report.
+fn counted(h: &mut Fake, entry: &str, params: Value) -> usize {
+    h.forget_calls();
+    let mut counting = Counting { fake: h, reports: 0 };
+    EDIT.execute(&mut counting, entry, &params).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"));
+    let reports = counting.reports;
+    h.calls.len() + reports
 }

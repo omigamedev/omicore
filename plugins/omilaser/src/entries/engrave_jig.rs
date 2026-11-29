@@ -63,7 +63,10 @@ fn mesh_tolerance(measured: &Value) -> Option<f64> {
 
 pub fn entry() -> Entry {
     let fields = vec![
+        // Optional for Edit part, whose form opens without it and keeps the part picked; a new
+        // jig without one is refused.
         pick("part", "Part", &["face", "body"])
+            .optional()
             .help("The printed part to engrave: click the face it lies on in the jig, the face it printed on, or the part itself, which then lies as it is in the design. Its footprint seen from above makes the pockets")
             .section("Part")
             .link(readme::JIG),

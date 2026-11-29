@@ -17,7 +17,8 @@
 //! - [`sketches`]: sketches read back as `sketch.inspect` gives them.
 //! - [`dxf`]: the LightBurn DXF profile for SolidCraft's own flat-pattern export.
 //! - [`entries`]: the commands, `laser`, `plate`, `box`, `gear-plate`, `engrave-jig` and
-//!   `layout`, and the laser form's dialog hook.
+//!   `layout`, and the laser form's dialog hook; every one that makes parts is editable through
+//!   Edit part ([`EDIT`]).
 
 pub use omicore::{Failure, Host};
 
@@ -80,12 +81,22 @@ fn group_icon(_label: &str) -> &'static str {
     "icons/laser-group.svg"
 }
 
+/// The entries whose parts Edit part changes: every one that makes parts. The laser's test pieces
+/// are its (saving the profile makes no part, so nothing of it is recorded); a layout is left out:
+/// its sheets hold placements of other runs' parts, which an edit could not take away to lay them
+/// out again.
+pub const EDITABLE: [&str; 5] = ["laser", "plate", "box", "gear-plate", "engrave-jig"];
+
+/// Edit part: omicore's record and Edit flow ([`omicore::edit`]). Its joints go in one call: a
+/// laminated gear's every layer is held by one.
+pub const EDIT: omicore::edit::Edit = omicore::edit::Edit::new(&META, &EDITABLE, entries::all, entries::execute).joints_at_once();
+
 /// `plugin.json`, written from the entries' declarations.
 pub fn plugin_json() -> String {
-    manifest::manifest(&META, &entries::all(), &COMMANDS, false)
+    EDIT.manifest(&COMMANDS, false)
 }
 
-omicore::command_plugin!(crate::entries::execute, hook = crate::entries::update_fields);
+omicore::command_plugin!(edit = crate::EDIT, hook = crate::entries::update_fields);
 
 #[cfg(test)]
 mod tests;

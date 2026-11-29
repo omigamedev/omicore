@@ -113,7 +113,19 @@ def box():
     return dw
 
 
-ICONS = {"laser": laser, "plate": plate, "box": box, "laser-group": laser_group}
+def edit():
+    """Edit part: a grid plate already made, all of it in grey, and SolidCraft's edit pencil over
+    it, as OmiGears' Edit gear draws its gear."""
+    dw = kit.Drawing("Edit part")
+    block(dw, -1.25, -0.95, 0.0, 1.25, 0.95, 0.16, PASSIVE)
+    for i in range(4):
+        for j in range(3):
+            hole(dw, -0.9 + 0.6 * i, -0.6 + 0.6 * j, 0.16, 0.11, PASSIVE)
+    kit.pencil(dw, (-0.15, 0.95), 1.95, 0.5, 45)
+    return dw
+
+
+ICONS = {"laser": laser, "plate": plate, "box": box, "laser-group": laser_group, "edit": edit}
 # Gear plate's, Engrave jig's and Layout's, drawn with these helpers.
 import gear_jig_icons  # noqa: E402
 ICONS.update(gear_jig_icons.icons(sys.modules[__name__]))
