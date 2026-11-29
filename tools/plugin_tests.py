@@ -18,7 +18,10 @@ hands them to PluginTests.write:
 A case (see Case) runs its entry once, in a new design or the one it names, and what the entry made
 is measured as plugin test measures it: the number of bodies and their total volume, and for a case
 that asks, each body's name, volume and bounding box. That becomes what plugin test expects, to
-0.1 %. A case that expects an error is written as it is, without running.
+0.1 %. A case that expects an error runs too, and must fail: a refusal of the input (invalid_input)
+expects the plugin's reason as well, the text after its name in SolidCraft's message. The field the
+plugin names cannot be expected: SolidCraft leaves it out of the message, and a case can check
+only the error's kind and its message.
 
 Nothing is written until every case has run. A case that cannot be written (its entry or one of
 its features fails, its reply lacks a value it expects) is reported, and when any is, the tests
@@ -59,15 +62,20 @@ CLI = os.environ.get("SOLIDCRAFT_CLI") or shutil.which("solidcraft-cli") or r"C:
 
 # A case: its file name (without .json), the entry, what it shows, the entry's inputs, the design it
 # starts from (a file in the tests folder; none: a new design), values the reply holds (checked
-# here, and expected by plugin test), the kind of error it expects instead (it is then not run
-# here), and whether each body's name, volume and bounding box are expected, not only how many
+# here, and expected by plugin test), the kind of error it expects instead (run here too, it must
+# fail), and whether each body's name, volume and bounding box are expected, not only how many
 # bodies there are and their total volume.
 Case = collections.namedtuple("Case", "name entry description params design reply error boxes", defaults=(None, None, None, False))
 
 
 class Failed(Exception):
-    """A script SolidCraft stopped, one of its steps failing, or a case that cannot be written: what
-    its entry made is not what the case says."""
+    """A script SolidCraft stopped, one of its steps failing (`error`: {step, command, error} as
+    SolidCraft gives it, when it does), or a case that cannot be written: what its entry made is
+    not what the case says."""
+
+    def __init__(self, message, error=None):
+        super().__init__(message)
+        self.error = error or {}
 
 
 def replace(path, text=None, source=None):
@@ -190,15 +198,20 @@ class PluginTests:
         if save:
             args += ["--save", str(save)]
         done = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        data = json.loads(results.read_text(encoding="utf-8")) if results.exists() else None
         if done.returncode:
-            raise Failed((done.stderr or "").strip()[:800])
-        data = json.loads(results.read_text(encoding="utf-8"))
+            error = data.get("error") if isinstance(data, dict) else None
+            if error:
+                raise Failed(f"step {error.get('step')} ({error.get('command')}): {error.get('error')}", error)
+            raise Failed((done.stderr or done.stdout or "").strip()[-800:])
         return data["results"] if isinstance(data, dict) else data
 
     def install(self, zip_path):
         """Installs a plugin's zip into the scratch plugins folder, as Install does: the approval
-        plugin.run asks for."""
-        return self.run([cmd("plugin.install", path=str(zip_path))])[0]["approval"]
+        plugin.run asks for. Keeps the plugin's name, which SolidCraft's messages start with."""
+        installed = self.run([cmd("plugin.install", path=str(zip_path))])[0]
+        self.name = installed["name"]
+        return installed["approval"]
 
     def entry(self, name, params):
         """The step that runs the plugin's entry `name` with `params`."""
@@ -241,6 +254,23 @@ class PluginTests:
         now = design_text(saved)
         return saved, not (now is not None and kept.exists() and design_text(kept) == now)
 
+    def refusal(self, c, design):
+        """What error case `c` expects, from running its entry in `design` (None: a new design):
+        its kind, and for a refusal of the input (invalid_input) the reason the plugin gives, which
+        SolidCraft's message holds after the plugin's name. The kind itself plugin test checks.
+        Raises Failed when the entry succeeds, or SolidCraft stops before it runs."""
+        try:
+            self.run([self.entry(c.entry, c.params)], design_in=design)
+        except Failed as e:
+            if e.error.get("command") != "plugin.run":
+                raise Failed(f"it expects the error {c.error}, and SolidCraft stopped before its entry ran: {e}") from None
+            expect = {"error": c.error}
+            text, prefix = e.error.get("error") or "", f"{self.name}: "
+            if c.error == "invalid_input" and text.startswith(prefix) and text[len(prefix):].strip():
+                expect["message"] = text[len(prefix):]
+            return expect
+        raise Failed(f"its entry succeeded, and the case expects the error {c.error}")
+
     def case(self, c, made, faces=None):
         """Case `c` as plugin test reads it, from what its entry makes now, in the design `made`
         holds for it ({file: (path, changed)}) or else the tests folder's. Raises Failed when it
@@ -253,7 +283,7 @@ class PluginTests:
             if not design.is_file():
                 raise Failed(f"it starts from {c.design}, which neither the designs given nor {self.tests} hold")
         if c.error:
-            case["expect"] = {"error": c.error}
+            case["expect"] = self.refusal(c, design)
             print(c.name, case["expect"])
             return case
         measured = self.measure(c.entry, c.params, design)
