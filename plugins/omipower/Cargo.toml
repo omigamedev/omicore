@@ -1,0 +1,22 @@
+[package]
+name = "omipower"
+version = "0.51.0"
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository = "https://github.com/omigamedev/omipower"
+description = "OmiPower, a SolidCraft plugin: battery holders with parametric contacts, motor and servo mounts, and LiPo trays, printed without supports (craft:plugin@0.2.0)"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+omicore.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen.workspace = true
+
+[dev-dependencies]
+omicore = { workspace = true, features = ["fake"] }
