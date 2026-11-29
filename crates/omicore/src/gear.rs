@@ -434,6 +434,34 @@ pub struct Blank {
     pub face_radius: f64,
 }
 
+impl Blank {
+    /// How far the back cone leans from the gear's axis, degrees: as far as its face leans from
+    /// vertical when the gear stands on its back face. Square to the pitch cone, it leans 90°
+    /// less the pitch angle.
+    pub fn back_cone_lean(&self) -> f64 {
+        let (beyond, foot) = (self.corners[3], self.corners[4]);
+        (beyond[0] - foot[0]).atan2(beyond[1] - foot[1]).to_degrees()
+    }
+
+    /// The blank of a gear printed standing on its back face, its back cone leaning no more than
+    /// `most` degrees from vertical. A gear with fewer teeth than its mate has a pitch cone
+    /// steeper than 45°, so its back cone, square to the pitch cone, leans past 45° and its heel
+    /// prints over air. That back cone is turned about its corner beyond the heel's tips: the
+    /// teeth keep the whole of their face and run on at the roots behind the heel, where the mate
+    /// has no teeth, down to a larger back face. Unchanged when the back cone already leans `most`
+    /// or less.
+    pub fn printable(mut self, most: f64) -> Blank {
+        if self.back_cone_lean() <= most + 1e-9 {
+            return self;
+        }
+        let beyond = self.corners[3];
+        let foot = beyond[0] - beyond[1] * most.to_radians().tan();
+        self.corners[4] = [foot, 0.0];
+        self.face_radius = self.corners[1][0].min(foot);
+        self
+    }
+}
+
 impl BevelGear {
     pub fn spur(&self, teeth: u32) -> SpurGear {
         SpurGear {
@@ -1654,6 +1682,33 @@ mod tests {
         // Few teeth against many: the back thickness shrinks to keep a back face.
         let web = bevel(6, 150).blank(0.0).unwrap().back_thickness;
         assert!(web < 3.0 && web > 0.0, "{web}");
+    }
+
+    #[test]
+    fn a_printed_bevel_gears_back_cone_leans_at_most_45_degrees() {
+        // Square to the pitch cone, the back cone leans 90° less the pitch angle: a gear with
+        // more teeth than its mate prints its heel within 45° of vertical, its pinion does not.
+        for (z, mate) in [(30, 15), (15, 30), (20, 20), (12, 60), (60, 12), (11, 37)] {
+            let b = bevel(z, mate);
+            let blank = b.blank(4.0).unwrap();
+            assert!((blank.back_cone_lean() - (90.0 - b.pitch_angle().to_degrees())).abs() < 1e-9, "{z}:{mate}");
+            let printed = blank.clone().printable(45.0);
+            assert!(printed.back_cone_lean() <= 45.0 + 1e-9, "{z}:{mate}: {}", printed.back_cone_lean());
+            if blank.back_cone_lean() <= 45.0 + 1e-9 {
+                assert_eq!(printed.corners, blank.corners, "{z}:{mate} already prints");
+                continue;
+            }
+            // Turned about its corner beyond the heel's tips: every other corner stays, the teeth
+            // keep their heel, and the back face reaches further out, still inside that corner.
+            let (c, p) = (&blank.corners, &printed.corners);
+            assert!((printed.back_cone_lean() - 45.0).abs() < 1e-9, "{z}:{mate}");
+            assert_eq!((p[..4].to_vec(), p[5]), (c[..4].to_vec(), c[5]), "{z}:{mate}");
+            assert!(p[4][1] == 0.0 && p[4][0] > c[4][0] && p[4][0] < p[3][0], "{z}:{mate}: {:?} -> {:?}", c[4], p[4]);
+            assert!((printed.face_radius - p[1][0].min(p[4][0])).abs() < 1e-12);
+            assert_eq!((printed.apex_height, printed.heel_tip, printed.toe_tip, printed.sweep), (blank.apex_height, blank.heel_tip, blank.toe_tip, blank.sweep));
+            // The teeth are swept from below the back face, so they reach the turned back cone.
+            assert!(printed.sweep.0 < 0.0);
+        }
     }
 
     #[test]

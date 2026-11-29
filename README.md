@@ -50,7 +50,8 @@ crates/omicore/   the shared code every plugin compiles in
 plugins/<id>/     a plugin: its commands, its forms, icons, pictures, host tests and tools
 tools/            the licence list every package carries, the writer of every plugin's host tests, the
                   plugins' Workshop pictures (shots.py), the check of their publishing drafts
-                  (check_publish.py) and every test of every plugin at once (test_all.sh)
+                  (check_publish.py), every test of every plugin at once (test_all.sh) and
+                  OmiGears' support-free audit (print_audit.py)
 templates/        the GitHub workflows of a plugin repository: CI, and the release from a tag
 wit/              SolidCraft's plugin interface
 build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
@@ -74,6 +75,7 @@ prints one table of the results ([the plugin guide](docs/plugin-guide.md#tests))
 | `crates/omicore/src/edit.rs` | The record every run of an editable entry leaves in the design, and Edit part: the form that made a picked part reopened with its inputs, and the part changed in place (a plugin declares its editable entries; see the plugin guide) |
 | `crates/omicore/src/fake.rs` | The fake SolidCraft host every plugin's native tests run against (the `fake` feature): components, the timeline, bodies, joints, the plugin's data, the design's parameters, box-shaped and meshed bodies whose faces, meshes, points and splits it answers for, print faces, hidden bodies, the Messages panel's lines, and whether a run is a preview |
 | `tools/plugin_tests.py` | Writes a plugin's host tests from what its built zip makes in a headless SolidCraft |
+| `tools/print_audit.py` | OmiGears' support-free audit: every entry, at its defaults and its hardest inputs, then OmiPrint's print check on each part standing on its print face ([what it found](docs/audits/omigears-support-free.md)) |
 | `plugins/omigears/src/entries/` | OmiGears' commands: each one's form and how it builds what the form asks for |
 | `plugins/omigears/src/edit.rs` | What OmiGears' oldest records (0.50.2's) mean; Edit gear itself is omicore's |
 | `plugins/omiprint/src/entries/` | OmiPrint's commands: the printer profile (its form filled by a dialog hook) and its test pieces, print check, fastener holes and split |

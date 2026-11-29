@@ -90,6 +90,9 @@ pub struct Pawl {
     pub outline: Outline,
     /// From the pivot to the face it bears on, mm.
     pub length: f64,
+    /// How thick its tip is at the thinnest, where the heel, along the back of the tooth behind,
+    /// meets the arm, mm: a long arm leaves it a finger, thinner the more teeth there are.
+    pub neck: f64,
 }
 
 impl Ratchet {
@@ -194,6 +197,11 @@ impl Ratchet {
         };
         let bearing = reach(corner, face, r - 0.1 * h);
         let heel = reach(corner, back, r + clear.max(0.1) + 0.05 * h);
+        // Small teeth leave the tip no room: `clear` off both sides puts its corner past where its
+        // sides end, and the outline would fold back on itself.
+        if dot(sub(bearing, corner), face) <= 1e-9 || dot(sub(heel, corner), back) <= 1e-9 {
+            return Err(("teeth", format!("are too small for the pawl: its tip, {clear:.2} mm off each side of a tooth space, does not fit in one {h:.2} mm deep; use fewer teeth, higher teeth or a larger diameter")));
+        }
         // The pivot lies on the tangent at the middle of the face, behind it, so the load passes
         // through the pivot and the undercut pulls the pawl in. It clears the tips by a millimetre,
         // and stands further off if the pawl's arm would otherwise cross them.
@@ -220,6 +228,15 @@ impl Ratchet {
                 length *= 1.15;
                 continue;
             }
+            // An arm long enough to clear many small teeth leaves the tip nearly along the back of
+            // the tooth behind: the tip's heel narrows to a finger between that back and the arm's
+            // outer side, and past that the arm crosses itself.
+            let chain = [inn, heel, corner, bearing, out];
+            let crossed = [(0, 2), (0, 3), (1, 3)].iter().any(|&(i, j)| segments_cross(chain[i], chain[i + 1], chain[j], chain[j + 1]));
+            if crossed {
+                return Err(("teeth", format!("are too small for the pawl: its arm, long enough to clear {} teeth, crosses itself where it meets its tip; use fewer teeth or higher teeth", self.teeth)));
+            }
+            let neck = to_segment(heel, bearing, out).min(to_segment(bearing, inn, heel));
             // Round the boss, the far way.
             let (a_out, a_in, a_far) = (angle(sub(out, centre)), angle(sub(inn, centre)), angle(away));
             let round = if sweep(a_out, a_far) < sweep(a_out, a_in) { Piece::Arc { c: centre, a: out, b: inn } } else { Piece::Arc { c: centre, a: inn, b: out } };
@@ -227,10 +244,24 @@ impl Ratchet {
             let about_pivot = Move::at(0.0, scale(centre, -1.0));
             let outline = self.handed(pieces.iter().map(|p| p.moved(about_pivot)).collect());
             let pivot_at = if self.ccw { centre } else { [centre[0], -centre[1]] };
-            return Ok(Pawl { pivot: pivot_at, outline, length });
+            return Ok(Pawl { pivot: pivot_at, outline, length, neck });
         }
         Err(("tooth_height", "leaves no pawl that clears the teeth: use lower teeth or more of them".into()))
     }
+}
+
+/// How far `q` is from the segment `a`–`b`.
+fn to_segment(q: P, a: P, b: P) -> f64 {
+    let ab = sub(b, a);
+    let t = if dot(ab, ab) > 0.0 { (dot(sub(q, a), ab) / dot(ab, ab)).clamp(0.0, 1.0) } else { 0.0 };
+    len(sub(q, add(a, scale(ab, t))))
+}
+
+/// Whether the segments `a`–`b` and `c`–`d` cross, each passing strictly between the other's ends.
+fn segments_cross(a: P, b: P, c: P, d: P) -> bool {
+    let side = |p: P, q: P, r: P| (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    let (d1, d2, d3, d4) = (side(c, d, a), side(c, d, b), side(a, b, c), side(a, b, d));
+    d1 * d2 < 0.0 && d3 * d4 < 0.0
 }
 
 /// A Geneva drive: a driver whose pin enters a slot of the wheel once a turn and moves it one
@@ -699,17 +730,41 @@ impl Pulley {
         }
     }
 
+    /// The groove the pulley is drawn with, as [`Pulley::groove`] gives it. Teeth too narrow for
+    /// their rounding are rounded less: few grooves on a small pulley. A pulley of many teeth is
+    /// drawn with sharp ones, a third fewer curves for SolidCraft to extrude; the rounding is
+    /// smaller than a printer's own. None when no groove leaves room between them.
+    fn drawn_groove(&self) -> Option<(Piece, Vec<Piece>, P)> {
+        let tau = 2.0 * PI / f64::from(self.teeth);
+        let fits = |g: &(Piece, Vec<Piece>, P)| angle(g.2) > 0.0 && angle(g.2) < 0.46 * tau;
+        let roundings: &[f64] = if self.teeth > Self::ROUNDED { &[0.0] } else { &[1.0, 0.6, 0.3, 0.0] };
+        roundings.iter().filter_map(|k| self.groove(*k)).find(fits)
+    }
+
+    /// How wide each of the pulley's teeth, the lands between its grooves, is a quarter of the
+    /// grooves' depth under its outside, measured round the pulley there, mm: about as thin as
+    /// it prints, above it only its rounding. None for a pulley [`Pulley::outline`] refuses.
+    pub fn tooth_width(&self) -> Option<f64> {
+        self.validate().ok()?;
+        let (_, side, _) = self.drawn_groove()?;
+        let tau = 2.0 * PI / f64::from(self.teeth);
+        let at = self.outer_radius() - self.belt.groove.depth() / 4.0;
+        // Where the groove's upper side crosses that circle; the next groove's lower side is its
+        // mirror image a tooth on.
+        let pts: Vec<P> = side.iter().flat_map(|p| p.sample(0.001)).collect();
+        let cross = pts.windows(2).find_map(|w| {
+            let (r0, r1) = (len(w[0]), len(w[1]));
+            ((r0 - at) * (r1 - at) <= 0.0 && (r1 - r0).abs() > 1e-12).then(|| angle(add(w[0], scale(sub(w[1], w[0]), (at - r0) / (r1 - r0)))))
+        })?;
+        Some(at * (tau - 2.0 * cross))
+    }
+
     /// The pulley's outline, a groove on +X.
     pub fn outline(&self) -> Result<Outline, Refusal> {
         self.validate()?;
         let tau = 2.0 * PI / f64::from(self.teeth);
         let unfit = || ("teeth", format!("leave no room between the grooves of a {} belt: use more teeth", self.belt.title));
-        // Teeth too narrow for their rounding are rounded less: few grooves on a small pulley. A
-        // pulley of many teeth is drawn with sharp ones, a third fewer curves for SolidCraft to
-        // extrude; the rounding is smaller than a printer's own.
-        let fits = |g: &(Piece, Vec<Piece>, P)| angle(g.2) > 0.0 && angle(g.2) < 0.46 * tau;
-        let roundings: &[f64] = if self.teeth > Self::ROUNDED { &[0.0] } else { &[1.0, 0.6, 0.3, 0.0] };
-        let (bottom, side, end) = roundings.iter().filter_map(|k| self.groove(*k)).find(fits).ok_or_else(unfit)?;
+        let (bottom, side, end) = self.drawn_groove().ok_or_else(unfit)?;
         if !(self.root_radius() > 0.0) {
             return Err(unfit());
         }
@@ -730,6 +785,37 @@ impl Pulley {
 mod tests {
     use super::*;
     use crate::outline::{area, loops};
+
+    #[test]
+    fn a_pulleys_teeth_are_as_wide_as_its_outline_draws_them() {
+        let gt2 = BELTS[0];
+        for (belt, teeth, clear) in [(gt2, 20, 0.175), (gt2, 20, 0.0), (gt2, 40, 0.175), (BELTS[4], 30, 0.175), (BELTS[9], 12, 0.175)] {
+            let p = Pulley { teeth, belt, clear };
+            let width = p.tooth_width().unwrap();
+            // Round the outline a quarter of a groove's depth under the outside: the land centred
+            // half a tooth from +X, between groove 0 and groove 1.
+            let at = p.outer_radius() - belt.groove.depth() / 4.0;
+            let poly = one_loop(&p.outline().unwrap());
+            let tau = 2.0 * PI / f64::from(teeth);
+            let mut crossings: Vec<f64> = (0..poly.len())
+                .filter_map(|i| {
+                    let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+                    let (ra, rb) = (len(a), len(b));
+                    ((ra - at) * (rb - at) < 0.0).then(|| angle(add(a, scale(sub(b, a), (at - ra) / (rb - ra)))).rem_euclid(2.0 * PI))
+                })
+                .collect();
+            crossings.sort_by(f64::total_cmp);
+            let land = crossings.windows(2).find(|w| w[0] < tau / 2.0 && w[1] > tau / 2.0).map(|w| at * (w[1] - w[0])).unwrap();
+            assert!((land - width).abs() < 2e-3, "{} z{teeth}: {land} {width}", belt.key);
+        }
+        // A GT2 2 mm pulley's lands are narrow, narrower still with the room a printed groove takes.
+        let tight = Pulley { teeth: 20, belt: gt2, clear: 0.0 }.tooth_width().unwrap();
+        let printed = Pulley { teeth: 20, belt: gt2, clear: 0.175 }.tooth_width().unwrap();
+        assert!(printed < tight - 0.3 && printed < 0.9 && printed > 0.2, "{printed} {tight}");
+        let htd = Pulley { teeth: 30, belt: BELTS[4], clear: 0.175 }.tooth_width().unwrap();
+        assert!(htd > 0.9, "HTD 5M's teeth print two lines wide: {htd}");
+        assert_eq!(Pulley { teeth: 5, belt: gt2, clear: 0.0 }.tooth_width(), None);
+    }
 
     #[test]
     fn a_pulley_has_a_groove_for_each_tooth_of_its_belt() {
@@ -825,7 +911,13 @@ mod tests {
                     let r = Ratchet { teeth, diameter: 60.0, tooth_height: 0.0, ccw };
                     let r = Ratchet { tooth_height: (height * r.pitch()).min(0.45 * r.tip_radius()), ..r };
                     let wheel = one_loop(&r.outline().unwrap());
-                    let pawl = r.pawl(3.0, 0.2).unwrap_or_else(|e| panic!("z{teeth} h{height}: {e:?}"));
+                    let pawl = match r.pawl(3.0, 0.2) {
+                        Ok(pawl) => pawl,
+                        // Teeth under a millimetre high leave the pawl no room: its tip, or the
+                        // long thin arm that clears them, would cross itself.
+                        Err(("teeth", _)) if r.height() < 1.0 => continue,
+                        Err(e) => panic!("z{teeth} h{height}: {e:?}"),
+                    };
                     let at = Move::at(0.0, pawl.pivot);
                     let placed: Vec<Piece> = pawl.outline.iter().map(|p| p.moved(at)).collect();
                     let body = one_loop(&placed[..placed.len() - 1]);
@@ -839,6 +931,48 @@ mod tests {
                     let lowest = body.iter().map(|p| len(*p)).fold(f64::MAX, f64::min);
                     assert!(lowest < r.root_radius() + 0.25 * r.height() + 0.5, "{tag}: the tip stops {lowest} from the axis, root {}", r.root_radius());
                     assert!(matches!(placed.last(), Some(Piece::Circle { r, .. }) if (*r - 1.6).abs() < 1e-12));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_pawl_too_large_for_the_tooth_space_is_refused() {
+        // 200 teeth round 120 mm are 0.57 mm high: a pawl standing 0.55 mm off each side of a
+        // space, as a printed one turning on its pivot does, has no room for its tip.
+        let fine = Ratchet { teeth: 200, diameter: 120.0, tooth_height: 0.0, ccw: true };
+        assert_eq!(fine.pawl(3.0, 0.55).unwrap_err().0, "teeth");
+        // Machined, 0.1 off them, its tip fits, but the arm that clears them all is 68 mm long and
+        // so thin that its sides cross at the tip.
+        assert!(fine.pawl(3.0, 0.1).unwrap_err().1.contains("crosses itself"));
+        // Round 50 mm, a printed pawl's arm (0.55 mm off the teeth) stays whole up to 39 teeth; one
+        // 0.1 mm off them up to 80, and a machined one, 0.05 off, up to 89.
+        for (clear, most) in [(0.55, 39), (0.1, 80), (0.05, 89)] {
+            let fits = |z: u32| Ratchet { teeth: z, diameter: 50.0, tooth_height: 0.0, ccw: true }.pawl(3.0, clear).is_ok();
+            assert!((6..=most).all(fits) && !(most + 1..=200).any(fits), "{clear}");
+        }
+        // The more teeth, the thinner the finger the tip's heel leaves between the back of the
+        // tooth behind and the arm: 1.7 mm on the printed default, 16 teeth round 50 mm, a fifth
+        // of a millimetre at 39.
+        let neck = |z: u32, d: f64| Ratchet { teeth: z, diameter: d, tooth_height: 0.0, ccw: true }.pawl(3.0, 0.55).unwrap().neck;
+        assert!((neck(16, 50.0) - 1.7185).abs() < 1e-3 && neck(39, 50.0) < 0.42 && neck(30, 80.0) < 0.84, "{} {} {}", neck(16, 50.0), neck(39, 50.0), neck(30, 80.0));
+        // Round 50 mm, it is two printed lines thick up to 21 teeth, one up to 28.
+        let thick = |z: u32| neck(z, 50.0);
+        assert!(thick(21) >= 0.84 && thick(22) < 0.84 && thick(28) >= 0.42 && thick(29) < 0.42);
+        // Every pawl made is one loop that does not cross itself.
+        for d in [30.0, 50.0, 120.0] {
+            for teeth in (6..=200).step_by(7) {
+                for clear in [0.1, 0.2, 0.55] {
+                    let Ok(pawl) = (Ratchet { teeth, diameter: d, tooth_height: 0.0, ccw: true }).pawl(3.0, clear) else { continue };
+                    let body = one_loop(&pawl.outline[..pawl.outline.len() - 1]);
+                    let n = body.len();
+                    for i in 0..n {
+                        for j in i + 2..n {
+                            if (j + 1) % n != i {
+                                assert!(!segments_cross(body[i], body[(i + 1) % n], body[j], body[(j + 1) % n]), "d{d} z{teeth} clear {clear}: edges {i} and {j} cross");
+                            }
+                        }
+                    }
                 }
             }
         }

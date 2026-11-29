@@ -223,15 +223,59 @@ fn a_design_without_laser_parts_is_refused_in_plain_words() {
 }
 
 #[test]
+fn a_line_across_a_cut_outline_is_warned_about_and_the_outline_stays_closed() {
+    let mut h = deck_and_wheel();
+    // A centre line across the deck and an axis between two of its corners, drawn first: SolidCraft
+    // reads a centerline back as an ordinary line, so the exporter can't tell one.
+    let curves = h.sketches[0].1["curves"].as_array_mut().unwrap();
+    curves.insert(0, line([20.0, -5.0], [20.0, 25.0]));
+    curves.insert(0, line([0.0, 0.0], [40.0, 20.0]));
+    let lbrn = text(export::export(&mut h, "lbrn2", &json!({})).unwrap());
+    // The outline closed as before; the two lines cut as drawn, strokes of their own.
+    assert!(lbrn.contains("<PrimList>L0 1B1 2B2 3L3 4L4 5L5 0</PrimList>"), "{lbrn}");
+    assert_eq!(lbrn.matches("CutIndex=\"2\"").count(), 5, "outline, hole, two lines, wheel");
+    assert!(
+        h.logs.iter().any(|w| w.contains("`Deck laser cut` has 2 lines that run inside its outline, cut through the part. SolidCraft does not tell an exporter which lines are centerlines")),
+        "{:?}",
+        h.logs
+    );
+    assert!(!h.logs.iter().any(|w| w.contains("open contour")), "{:?}", h.logs);
+    // A line beside the part is cut as a line, and told as one.
+    let mut h = deck_and_wheel();
+    h.sketches[0].1["curves"].as_array_mut().unwrap().push(line([45.0, 0.0], [45.0, 20.0]));
+    export::export(&mut h, "lbrn2", &json!({})).unwrap();
+    assert_eq!(h.logs, ["The sketch `Deck laser cut` has an open contour: cut as a line, with no kerf offset. Close it to cut it as an outline"]);
+}
+
+#[test]
+fn notes_on_the_cut_layer_go_on_t1_and_are_never_cut() {
+    let mut h = deck_and_wheel();
+    // The profile puts notes on C02, the cut layer.
+    let params = h.replies[2].1["parameters"].as_array_mut().unwrap();
+    let note = params.iter_mut().find(|p| p["name"] == "laser_layer_note").unwrap();
+    *note = json!({"name": "laser_layer_note", "expression": "C02", "text": "C02", "unit": "text", "value": null});
+    let lbrn = text(export::export(&mut h, "lbrn2", &json!({})).unwrap());
+    // The sheet's outline on T1, which LightBurn never cuts, not on C02, which it cuts at 100%.
+    assert_eq!(lbrn.matches("<Shape Type=\"Rect\" CutIndex=\"30\"").count(), 1, "{lbrn}");
+    assert!(!lbrn.contains("<Shape Type=\"Rect\" CutIndex=\"2\"") && lbrn.contains("<CutSetting type=\"Tool\">\n        <index Value=\"30\"/>"), "{lbrn}");
+    // C02 keeps cutting, its output on.
+    assert_eq!(lbrn.matches("<index Value=\"2\"/>").count(), 1, "{lbrn}");
+    assert!(!lbrn.contains("doOutput"), "{lbrn}");
+    assert!(h.logs.iter().any(|w| w.contains("notes on C02, the cut layer, where LightBurn would cut them: they went on T1")), "{:?}", h.logs);
+}
+
+#[test]
 fn what_cant_be_placed_is_told_in_the_file_and_the_log() {
     let mut h = deck_and_wheel();
-    // A score sketch standing up in its part, a role written wrong, an open engraved contour.
+    // A score sketch standing up in its part, roles written wrong, an open engraved contour.
     h.replies[0].1["sketches"].as_array_mut().unwrap().push(json!({"id": 11, "name": "Deck laser cut 3 passes"}));
+    h.replies[0].1["sketches"].as_array_mut().unwrap().push(json!({"id": 13, "name": "Deck laser cut 2"}));
     h.replies[0].1["sketches"].as_array_mut().unwrap().push(json!({"id": 12, "name": "Wheel laser engrave"}));
     h.replies[1].1["components"][2]["sketches"].as_array_mut().unwrap().push(json!("Wheel laser engrave"));
     h.sketches.push((12, json!({"name": "Wheel laser engrave", "status": "solved", "plane": plane(3.0), "curves": [line([0.0, 0.0], [5.0, 5.0])]})));
     let lbrn = text(export::export(&mut h, "lbrn2", &json!({"sheet_width": 50, "sheet_height": 50})).unwrap());
     assert!(h.logs.iter().any(|w| w.contains("`Deck laser cut 3 passes` names a laser role, but passes need the power and speed")), "{:?}", h.logs);
+    assert!(h.logs.iter().any(|w| w.contains("`Deck laser cut 2` names a laser role, but its name goes on after the role")), "{:?}", h.logs);
     assert!(h.logs.iter().any(|w| w.contains("`Wheel laser engrave` has an open contour, which can't be filled")), "{:?}", h.logs);
     // The deck (40 × 20) and the wheel (30 × 30) don't fit side by side on a 50 mm sheet.
     assert!(lbrn.contains("in rows on 2 sheets of 50 × 50 mm"), "{lbrn}");

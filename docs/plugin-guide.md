@@ -125,6 +125,13 @@ runs as a job, and its fields, built with `num`, `above`, `int`, `choice`, `flag
 - Use `omicore::hardware` for every screw, insert, nut and bearing: its holes, pockets, bosses
   and counterbores, with the printer's hole compensation.
 - Chamfer edges that face the bed; fillet only upward and vertical edges.
+- A part that overhangs whichever way it stands is printed split, each piece laid on its cut,
+  with pins to line the pieces up: a printed worm is two halves cut along its axis, and
+  `omicore::bore::Bore::lying_outline` draws a bore through the cut so it prints either way up. A
+  printed part may take another shape than a machined one where that shape only prints over air
+  (`Fit::made_by_printing`): a bevel pinion's back cone at 45° (`omicore::gear::Blank::printable`).
+  `tools/print_audit.py` checks every OmiGears part with OmiPrint's print check
+  ([what it found](audits/omigears-support-free.md)).
 - Mark each part's print face, so a 3MF or STL export (`lay_on_print_faces`) or a slicer lays it
   flat: `run.print_face(point)?` once the part's body is complete, `point` well inside the flat
   face it prints on, in the part's own frame (`body.print_face` takes it in the design's, which

@@ -1,0 +1,24 @@
+{
+  "entry": "worm",
+  "description": "A printed worm's 5 mm bore, a teardrop either way up in its halves, and the filament pins beside it",
+  "params": {
+    "bore": 5
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Worm m2 x1 RH half 1",
+          "Worm m2 x1 RH half 2"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 10265.95
+      }
+    },
+    "tolerance": 0.001
+  }
+}
