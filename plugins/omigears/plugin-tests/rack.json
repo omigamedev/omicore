@@ -3,6 +3,14 @@
   "description": "Defaults: a rack and its 16-tooth pinion",
   "params": {},
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Rack m2 x20",
+          "Pinion z16 m2"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

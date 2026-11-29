@@ -1,0 +1,16 @@
+{
+  "entry": "cycloidal",
+  "description": "The mate's bore given without Build the mating gear, which is on unless turned off: kept",
+  "params": {
+    "mate_bore": 5
+  },
+  "expect": {
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 16974.02
+      }
+    },
+    "tolerance": 0.001
+  }
+}

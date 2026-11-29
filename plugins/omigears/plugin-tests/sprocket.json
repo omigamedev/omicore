@@ -3,6 +3,13 @@
   "description": "Defaults: 18 teeth for an 08B (1/2 in) chain",
   "params": {},
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Sprocket z18 p12.7"
+        ]
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {

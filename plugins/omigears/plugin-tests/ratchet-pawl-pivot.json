@@ -1,0 +1,16 @@
+{
+  "entry": "ratchet",
+  "description": "The pawl's pivot hole given without Build the pawl too, which is on unless turned off: kept",
+  "params": {
+    "pawl_pivot": 5
+  },
+  "expect": {
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 11099.47
+      }
+    },
+    "tolerance": 0.001
+  }
+}

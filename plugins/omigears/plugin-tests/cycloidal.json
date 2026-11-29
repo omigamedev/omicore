@@ -3,6 +3,14 @@
   "description": "Defaults: a 60-tooth wheel and its 10-leaf pinion",
   "params": {},
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Cycloidal gear z60 m1",
+          "Cycloidal gear z10 m1"
+        ]
+      }
+    },
     "model": {
       "body_count": 2,
       "total": {

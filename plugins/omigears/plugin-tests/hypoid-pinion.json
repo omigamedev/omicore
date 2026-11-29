@@ -5,6 +5,13 @@
     "member": "pinion"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Hypoid pinion z37:11 m2 E8 LH"
+        ]
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {

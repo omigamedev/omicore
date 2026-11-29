@@ -1,0 +1,26 @@
+{
+  "entry": "spur",
+  "description": "In a design whose printer makes holes 0.35 mm small (print_hole_comp): the printed bore is 0.35 mm larger, the backlash as before",
+  "params": {
+    "bore": 5
+  },
+  "design": "printer-profile.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "fit": {
+          "made_by": "print",
+          "backlash_mm": 0.1,
+          "bore_clearance_mm": 0.35
+        }
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 11972.95
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -89,14 +89,16 @@ the package, within SolidCraft's limits.
 
 A plugin's `plugin-tests/` holds cases for `solidcraft-cli plugin test`, which installs the package in a
 scratch folder and runs each entry in SolidCraft's own modelling kernel. Each case gives the
-bodies and the volume to expect, to 0.1 %: what the entry made in SolidCraft 0.50.0 when the
-case was written, so a change to a profile shows. A plugin's `tools/make_plugin_tests.py` lists
-its cases and the designs they start from, and `tools/plugin_tests.py` writes them from the built
-plugin, in a scratch plugins folder; run it when a profile or a default changes, and read the
-diff. OmiGears' edit cases start from designs that hold
-recorded gears (`recorded-*.sc`): a spur, a herringbone, a bevel pair, a pair the user moved, a
-gearbox with its sun turned, and a spur recorded by OmiGears 0.50.2. With `--test`, a case that
-fails, or an entry no case covers, fails the build.
+bodies and the volume to expect, to 0.1 %, and any values of the reply it names: what the entry
+made in SolidCraft when the case was written, so a change to a profile shows. An OmiGears
+entry's defaults case names the parts SolidCraft laid on a print face. A plugin's
+`tools/make_plugin_tests.py` lists its cases and the designs they start from, and
+`tools/plugin_tests.py` writes them from the built plugin, in a scratch plugins folder; run it
+when a profile or a default changes, and read the diff. OmiGears' edit cases start from designs
+that hold recorded gears (`recorded-*.sc`): a spur, a herringbone, a bevel pair, a pair the user
+moved, a gearbox with its sun turned, and a spur recorded by OmiGears 0.50.2; a printed spur
+starts from a design whose printer profile makes holes 0.35 mm small (`printer-profile.sc`).
+With `--test`, a case that fails, or an entry no case covers, fails the build.
 
 `python tools/shots.py <id>` makes a plugin's pictures with SolidCraft itself, from its
 `shots.json`: the images of its Workshop listing (the first is the cover) and the animations of
