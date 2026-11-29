@@ -68,9 +68,11 @@ impl Ctx {
         self.printer.snap_up(z)
     }
 
-    /// The chamfer on edges that lie on the bed: about twice the first layers' spread.
+    /// The chamfer on edges that lie on the bed: about twice the first layers' spread, 0.3 to
+    /// 0.6 mm (the plan, section 4.4, as OmiPower's), so a profile's large elephant's foot never
+    /// eats a part's foot or the flat face it prints on.
     pub fn bed_chamfer(&self) -> f64 {
-        (2.0 * self.printer.elephant_foot).max(0.3)
+        (2.0 * self.printer.elephant_foot).clamp(0.3, 0.6)
     }
 
     /// What every reply says about the settings it was made with.

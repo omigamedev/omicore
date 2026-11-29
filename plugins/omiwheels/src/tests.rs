@@ -36,6 +36,43 @@ fn made<'a>(h: &'a Fake, command: &str) -> Vec<&'a omicore::fake::Feat> {
     h.timeline.iter().filter(|f| f.kind == command).collect()
 }
 
+/// The flat face a part prints on, from the sketches the fake recorded, in the part's XY: the
+/// runs of its section `section` along the bed (z = 0), each a ring about the axis, or a sketch
+/// on the bed itself (a hub's foot); less what is cut through the bed, `cuts`, those it drew (a
+/// small rim's face has no room for windows).
+fn bed_face(h: &Fake, section: &str, cuts: &[&str]) -> Vec<omicore::outline::Piece> {
+    use omicore::outline::Piece;
+    let drawn = h.sketch(section).unwrap_or_else(|| panic!("no sketch {section}"));
+    let revolved = h.timeline.iter().any(|f| f.kind == "sketch" && f.name == section && f.args["plane"]["type"] == json!("custom"));
+    let mut face = Vec::new();
+    if revolved {
+        for piece in &drawn {
+            if let Piece::Line(v) = piece {
+                if v.iter().all(|p| p[1].abs() < 1e-9) {
+                    face.extend(v.iter().map(|p| Piece::Circle { c: [0.0, 0.0], r: p[0] }));
+                }
+            }
+        }
+    } else {
+        face = drawn;
+    }
+    for cut in cuts {
+        face.extend(h.sketch(cut).unwrap_or_default());
+    }
+    face
+}
+
+/// How deep in its flat face (`bed_face`) the print face of `body` was marked: at least
+/// omicore's margin, or the test fails.
+fn assert_deep(h: &Fake, body: &str, face: &[omicore::outline::Piece]) -> f64 {
+    let (_, _, point) = h.print_faces.iter().find(|(b, _, _)| b == body).unwrap_or_else(|| panic!("{body} has no print face: {:?}", h.print_faces));
+    let at = [num(&point[0]), num(&point[1])];
+    assert_eq!(num(&point[2]), 0.0, "{body}: on the bed");
+    let depth = omicore::outline::clearance(face, at);
+    assert!(depth >= omicore::kit::PRINT_FACE_MARGIN - 1e-6, "{body}'s print face at {at:?} is {depth:.3} mm inside its flat face");
+    depth
+}
+
 #[test]
 fn the_manifest_is_written_from_the_entries() {
     let text = plugin_json();
@@ -194,8 +231,9 @@ fn a_rim_is_one_revolve_with_its_face_drive_bridges_and_vents_cut() {
     let pattern = made(&h, "solid.pattern.circular")[0];
     assert_eq!((pattern.args["count"].clone(), pattern.args["features"].clone()), (json!(4), json!(["Rim 55.9 x 30 vent"])));
     assert_eq!(pattern.args["axis"], json!({"origin": [0.0, 0.0, 0.0], "dir": [0.0, 0.0, 1.0]}));
-    // Its print face, on the barrel's foot; no joints for a rim alone.
-    assert_eq!(h.args("body.print_face"), [&json!({"body": "Rim 55.9 x 30", "point": [27.05, 0.0, 0.0]})]);
+    // Its print face, deep in its face on the bed; no joints for a rim alone.
+    assert_eq!(h.args("body.print_face").len(), 1);
+    assert_deep(&h, "Rim 55.9 x 30", &bed_face(&h, "Rim 55.9 x 30 section", &["Rim 55.9 x 30 windows profile"]));
     assert!(h.joints.is_empty());
     assert_eq!((out["hub_face_from_outer_face_mm"].clone(), out["outside_diameter_mm"].clone()), (json!(15.0), json!(60.5)));
 }
@@ -385,6 +423,58 @@ fn hubs_of_every_style() {
     assert!((num(&out["bore"]["drawn_mm"]) - (5.0 + 0.35 + 0.2)).abs() < 1e-9, "a sliding fit");
 }
 
+/// Every part's print face is marked well inside the flat face it prints on, as the fake recorded
+/// what the part drew: clear of its bed chamfers, its holes' mouths and its windows, whatever the
+/// printer's elephant's foot (its chamfers are twice it, 0.3 to 0.6 mm).
+#[test]
+fn every_print_face_lies_deep_in_its_flat_face() {
+    for ef in ["0 mm", "0.2 mm", "0.25 mm", "0.3 mm", "2 mm"] {
+        let design = || {
+            let mut h = Fake::default();
+            h.set_param("print_elephant_foot", ef, "mm");
+            h
+        };
+        // A free hex on two bearings in a 12 mm hex 9 thick: midway between the foot's flats and
+        // the MR105's seat fell in the seat's mouth.
+        let mut h = design();
+        let out = build(&mut h, "hub", json!({"style": "free", "bearing": "ball", "thickness": 9})).unwrap();
+        let hub = out["body"].as_str().unwrap().to_string();
+        assert_deep(&h, &hub, &bed_face(&h, &format!("{hub} foot profile"), &[]));
+        // A 7 mm hex on a 4.5 mm axle: its bore's mouth reached past that midpoint too. Chamfers
+        // of 0.6 mm leave its foot no flat ring at all: that is refused, before anything is built.
+        let mut h = design();
+        match build(&mut h, "hub", json!({"hex": "7", "bore": 4.5})) {
+            Ok(out) => {
+                let hub = out["body"].as_str().unwrap().to_string();
+                assert_deep(&h, &hub, &bed_face(&h, &format!("{hub} foot profile"), &[]));
+            }
+            Err(Failure::Input("bore", _)) if ["0.3 mm", "2 mm"].contains(&ef) => assert!(nothing_built(&h)),
+            Err(e) => panic!("{ef}: {e:?}"),
+        }
+        // A beadlock ring, whose flat bottom ends where the chamfer starts: 1 − 2 × the
+        // elephant's foot past the lips' tips.
+        let mut h = design();
+        build(&mut h, "rim", json!({"beadlock": "ring", "wall": 0.84})).unwrap();
+        assert_deep(&h, "Beadlock ring 55.9", &bed_face(&h, "Beadlock ring 55.9 section", &["Beadlock ring 55.9 holes profile"]));
+        assert_deep(&h, "Rim 55.9 x 30", &bed_face(&h, "Rim 55.9 x 30 section", &["Rim 55.9 x 30 windows profile", "Rim 55.9 x 30 screw holes profile"]));
+        // A dish with a thin barrel: its cone meets the bed at the barrel's inside.
+        let mut h = design();
+        build(&mut h, "rim", json!({"face": "dish", "offset": 12, "wall": 0.84})).unwrap();
+        assert_deep(&h, "Rim 55.9 x 30", &bed_face(&h, "Rim 55.9 x 30 section", &[]));
+        // A rim with its tire and insert, on the scale's smallest wheel.
+        let mut h = design();
+        h.set_param("omi_scale", "28", "");
+        let out = build(&mut h, "rim", json!({"tire": true, "face": "holes"})).unwrap();
+        let rim = out["body"].as_str().unwrap().to_string();
+        assert_deep(&h, &rim, &bed_face(&h, &format!("{rim} section"), &[&format!("{rim} windows profile")]));
+        let (tire, insert) = (out["tire"]["tire"].as_str().unwrap().to_string(), out["tire"]["insert"]["part"].as_str().map(str::to_string));
+        assert_deep(&h, &tire, &bed_face(&h, &format!("{tire} section"), &[]));
+        if let Some(insert) = insert {
+            assert_deep(&h, &insert, &bed_face(&h, &format!("{insert} section"), &[]));
+        }
+    }
+}
+
 #[test]
 fn inputs_are_refused_before_anything_is_built() {
     for (entry, params, field) in [
@@ -413,6 +503,8 @@ fn inputs_are_refused_before_anything_is_built() {
         ("hub", json!({"pin_diameter": 6}), "pin_diameter"),
         ("hub", json!({"style": "free", "bearing": "ball", "thickness": 4}), "bearing"),
         ("hub", json!({"style": "free", "bore_shape": "hex", "bore": 4}), "bore_shape"),
+        // A bore whose chamfered mouth leaves the 7 mm hex's foot no flat ring to print on.
+        ("hub", json!({"style": "free", "hex": "7", "bore": 5}), "bore"),
         ("hub", json!({"style": "setscrew", "collar": 3}), "collar"),
     ] {
         let mut h = Fake::default();
@@ -485,7 +577,10 @@ fn parts_built_inside_a_moved_component_mark_their_faces_where_they_are() {
     h.run("occurrence.move", json!({"occurrence": made["occurrence"], "to_matrix": place.matrix()})).unwrap();
     h.forget_calls();
     build(&mut h, "rim", json!({})).unwrap();
-    assert_eq!(h.args("body.print_face")[0]["point"], json!([127.05, 0.0, 20.0]));
+    let mut plain = Fake::default();
+    build(&mut plain, "rim", json!({})).unwrap();
+    let (moved, at) = (&h.args("body.print_face")[0]["point"], &plain.args("body.print_face")[0]["point"]);
+    assert!((0..3).all(|i| (num(&moved[i]) - num(&at[i]) - [100.0, 0.0, 20.0][i]).abs() < 1e-6), "{moved} against {at}");
     let pattern = h.timeline.iter().find(|f| f.kind == "solid.pattern.circular").unwrap();
     assert_eq!(pattern.args["axis"]["origin"], json!([100.0, 0.0, 20.0]));
 }
