@@ -1,0 +1,35 @@
+{
+  "shots": [
+    {
+      "name": "laminated-gear",
+      "parts": [{"entry": "gear-plate", "params": {"style": "helical", "helix": 20, "layers": 5}}],
+      "body_colours": {"* layer 1": "yellow", "* layer 2": "orange", "* layer 3": "yellow", "* layer 4": "orange", "* layer 5": "yellow"},
+      "camera": {"yaw": -28, "pitch": 38, "fov": 22, "fill": 0.84}
+    },
+    {
+      "name": "engrave-jig",
+      "parts": [
+        {"command": "solid.box", "params": {"length": 30, "width": 20, "height": 8, "corner": [12.2, 37.6, 0], "body_name": "Tag", "name": "Tag"}},
+        {"command": "body.print_face", "params": {"body": "Tag", "point": [27.2, 47.6, 0]}},
+        {"entry": "engrave-jig", "params": {"part": [{"type": "body", "name": "Tag"}]}},
+        {"command": "solid.box", "params": {"length": 30, "width": 20, "height": 8, "corner": [47.6, 37.6, 0], "body_name": "Tag A2", "name": "Tag A2"}},
+        {"command": "solid.box", "params": {"length": 30, "width": 20, "height": 8, "corner": [83.0, 37.6, 0], "body_name": "Tag A3", "name": "Tag A3"}},
+        {"command": "solid.box", "params": {"length": 30, "width": 20, "height": 8, "corner": [12.2, 12.2, 0], "body_name": "Tag B1", "name": "Tag B1"}},
+        {"command": "solid.box", "params": {"length": 30, "width": 20, "height": 8, "corner": [47.6, 12.2, 0], "body_name": "Tag B2", "name": "Tag B2"}}
+      ],
+      "colours": {"Engrave jig *": "yellow"},
+      "body_colours": {"Tag*": "graphite"},
+      "camera": {"yaw": -24, "pitch": 46, "fov": 22, "fill": 0.88}
+    },
+    {
+      "name": "layout",
+      "parts": [
+        {"entry": "gear-plate", "params": {}},
+        {"entry": "plate", "params": {}},
+        {"entry": "layout", "params": {}}
+      ],
+      "colours": {"Gear *": "orange", "Grid plate *": "yellow"},
+      "camera": {"yaw": -18, "pitch": 58, "fov": 22, "fill": 0.9}
+    }
+  ]
+}

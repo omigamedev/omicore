@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "omilaser",
+  "name": "OmiLaser",
+  "kind": "plugin",
+  "version": "0.51.0",
+  "licence": "MIT",
+  "min_app_version": "0.51.0",
+  "summary": "Parts cut from sheet on a diode laser: test pieces, plates, boxes, laminated gears, engraving jigs and sheet layouts, the kerf made up.",
+  "description": "Laser profile in the design; kerf made up in the outlines or on LightBurn's layer; role-named cut, score and engrave sketches; a LightBurn DXF profile for SolidCraft's flat-pattern export.",
+  "category": "generators",
+  "tags": ["laser-cutting", "lightburn", "diode-laser", "plywood", "gears", "boxes", "engraving", "rc", "sheet", "kerf"],
+  "permissions": ["commands:body", "commands:browser", "commands:component", "commands:document", "commands:inspect", "commands:joint", "commands:model", "commands:occurrence", "commands:parameters", "commands:plugin", "commands:sheet", "commands:sketch", "commands:solid", "commands:timeline"],
+  "files": [
+    { "asset": "omilaser-0.51.0.zip", "role": "package" },
+    { "path": "images/omilaser-landscape.png", "role": "image" },
+    { "path": "images/laminated-gear.png", "role": "image" },
+    { "path": "images/engrave-jig.png", "role": "image" },
+    { "path": "images/layout.png", "role": "image" }
+  ]
+}
