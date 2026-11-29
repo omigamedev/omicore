@@ -86,13 +86,15 @@ struct Stand {
     from: String,
 }
 
-/// A flat face of a body: its name, outward normal, a point that picks it (world), its area.
+/// A flat face of a body: its name, outward normal, a point that picks it (world), its area and
+/// its index among the body's faces.
 #[derive(Clone, Debug)]
 pub(crate) struct Flat {
     pub(crate) name: String,
     pub(crate) normal: V3,
     pub(crate) point: V3,
     pub(crate) area: f64,
+    pub(crate) index: Option<u64>,
 }
 
 /// What `model.faces` says of a body: its cylinders (name, origin, axis, radius, a point on the
@@ -114,42 +116,138 @@ pub(crate) fn faces_of(reply: &Value) -> Faces {
                 out.cylinders.push((name, o, a, r, p, centroid.unwrap_or(p)));
             }
         } else if let (Some(n), Some(p)) = (f.get("plane_normal").and_then(as_v3).and_then(unit), point) {
-            out.flats.push(Flat { name, normal: n, point: p, area: f.get("area").and_then(Value::as_f64).unwrap_or(0.0) });
+            out.flats.push(Flat { name, normal: n, point: p, area: f.get("area").and_then(Value::as_f64).unwrap_or(0.0), index: f.get("index").and_then(Value::as_u64) });
         }
     }
     out
 }
 
+/// The face a piece of a face is a piece of: `name` without the qualifiers SolidCraft gives the
+/// pieces a later feature split a face into, `#[` the faces round the piece `]`, `#k` after that when
+/// nothing tells the pieces apart, and `#k` alone in older designs (`F4:side:l4` for
+/// `F4:side:l4#[F10:top,F4:top]`). A name that is no piece's is itself.
+pub(crate) fn piece_stem(name: &str) -> &str {
+    let mut stem = name;
+    loop {
+        let mut rest = stem;
+        let mut numbered = false;
+        if let Some(i) = rest.rfind('#') {
+            let digits = &rest[i + 1..];
+            if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+                rest = &rest[..i];
+                numbered = true;
+            }
+        }
+        // `#[…]`, its brackets balanced.
+        let mut qualified = None;
+        if rest.ends_with(']') {
+            let mut depth = 0usize;
+            for (i, b) in rest.bytes().enumerate().rev() {
+                match b {
+                    b']' => depth += 1,
+                    b'[' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            if i >= 2 && rest.as_bytes()[i - 1] == b'#' {
+                                qualified = Some(&rest[..i - 1]);
+                            }
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        match qualified {
+            Some(s) if !s.is_empty() => stem = s,
+            _ if numbered && !rest.is_empty() => stem = rest,
+            _ => return stem,
+        }
+    }
+}
+
 /// The flat face a body is marked to print on, from the name `body.print_faces` gives it.
 ///
-/// That name is SolidCraft's reference to the face: for a box's faces, a cylinder's caps and a face
-/// known by its history, the name `model.faces` lists it by. An extrude's cap it names by the end it
-/// closes, `F4:cap:low:<key>` or `F4:cap:high:<key>`, where `model.faces` names it by its role
-/// (`F4:start`, `F4:top`, `F4:bottom`). The low cap faces against the normal of the extrude's sketch
-/// and the high one along it, whichever way the extrude went: such a cap is the largest of the
-/// extrude's flat faces that faces so, the sketch read from the extrude (`timeline.inspect`), its
-/// plane (`sketch.inspect`, in its component's frame) turned into the world by the body's
-/// placement. None: no flat face is it.
+/// That name is SolidCraft's reference to the face, which is not always the name `model.faces`
+/// lists it by. A box's faces, a cylinder's caps and a face known by its history it names as
+/// `model.faces` does. A face a later feature split into pieces it names whole (`F4:side:l4`),
+/// where `model.faces` lists each piece (`F4:side:l4#[F10:top,F4:top]`): the pieces lie in one
+/// plane, so any is the face. An extrude's cap it names by the end it closes, `F4:cap:low:<key>`
+/// or `F4:cap:high:<key>`, where `model.faces` names it by its role (`F4:start`, `F4:top`,
+/// `F4:bottom`); an extrude's side by the sketch curve it was swept from, `F4:side:l4`, where
+/// `model.faces` may name it otherwise (`F4:side:s1.l4`, in an extrude of several profiles); and a
+/// face it knows by nothing else by its index, `F4:face:12`. These it finds by their geometry, the
+/// plane the extrude's sketch gives them (`timeline.inspect` the extrude, `sketch.inspect` its
+/// sketch, whose plane is in its component's frame, turned into the world by the body's
+/// placement):
+/// - the low cap faces against the sketch's normal and the high one along it, whichever way the
+///   extrude went: the largest of the extrude's flat faces that faces so;
+/// - a side's plane holds its curve, a line of the sketch: the extrude's flat face, or failing one
+///   any flat face, across the sketch's plane through both the line's ends.
+///
+/// None: no flat face is it.
 pub(crate) fn print_face_flat(host: &mut dyn Host, body: &Body, name: &str, faces: &Faces) -> Option<Flat> {
+    let largest = |it: &mut dyn Iterator<Item = &Flat>| it.max_by(|a, b| a.area.total_cmp(&b.area)).cloned();
     if let Some(f) = faces.flats.iter().find(|f| f.name == name) {
         return Some(f.clone());
     }
-    let (producer, role) = name.strip_prefix('F')?.split_once(':')?;
+    let stem = piece_stem(name);
+    if let Some(f) = largest(&mut faces.flats.iter().filter(|f| piece_stem(&f.name) == stem)) {
+        return Some(f);
+    }
+    let (producer, role) = stem.strip_prefix('F')?.split_once(':')?;
     let feature: u64 = producer.parse().ok()?;
-    let high = match role.split(':').take(2).collect::<Vec<_>>()[..] {
-        ["cap", "low"] => false,
-        ["cap", "high"] => true,
-        _ => return None,
-    };
-    let extrude = host.run("timeline.inspect", json!({"feature": feature})).ok()?;
-    let sketch = extrude.get("definition")?.get("sketch")?.clone();
-    let inspected = host.run("sketch.inspect", json!({"sketch": sketch})).ok()?;
-    let plane = inspected.get("plane")?;
-    let (x, y) = (plane.get("x_dir").and_then(as_v3)?, plane.get("y_dir").and_then(as_v3)?);
-    let normal = unit(body.place.direction(cross(x, y)))?;
-    let way = if high { normal } else { scale(normal, -1.0) };
     let made_by = format!("F{feature}:");
-    faces.flats.iter().filter(|f| f.name.starts_with(&made_by) && dot(f.normal, way) > 1.0 - 1e-6).max_by(|a, b| a.area.total_cmp(&b.area)).cloned()
+    let own = |f: &&Flat| f.name.starts_with(&made_by);
+    let roles: Vec<&str> = role.split(':').collect();
+    match roles[..] {
+        ["face", index, ..] => {
+            let index: u64 = index.parse().ok()?;
+            faces.flats.iter().find(|f| f.index == Some(index)).cloned()
+        }
+        ["cap", end, ..] | ["side", end, ..] => {
+            let extrude = host.run("timeline.inspect", json!({"feature": feature})).ok()?;
+            let sketch = extrude.get("definition")?.get("sketch")?.clone();
+            let inspected = host.run("sketch.inspect", json!({"sketch": sketch})).ok()?;
+            let plane = inspected.get("plane")?;
+            let (o, x, y) = (plane.get("origin").and_then(as_v3).unwrap_or([0.0; 3]), plane.get("x_dir").and_then(as_v3)?, plane.get("y_dir").and_then(as_v3)?);
+            let normal = unit(body.place.direction(cross(x, y)))?;
+            if roles[0] == "cap" {
+                let way = match end {
+                    "low" => scale(normal, -1.0),
+                    "high" => normal,
+                    _ => return None,
+                };
+                return largest(&mut faces.flats.iter().filter(own).filter(|f| dot(f.normal, way) > 1.0 - 1e-6));
+            }
+            // The line the side was swept from, its ends in the world.
+            let ends = line_ends(&inspected, end)?.map(|[u, v]| body.place.point(add(o, add(scale(x, u), scale(y, v)))));
+            let holds = |f: &&Flat| dot(f.normal, normal).abs() < 0.99 && ends.iter().all(|q| dot(f.normal, sub(*q, f.point)).abs() < 1e-3);
+            largest(&mut faces.flats.iter().filter(own).filter(holds)).or_else(|| largest(&mut faces.flats.iter().filter(holds)))
+        }
+        _ => None,
+    }
+}
+
+/// The ends of the line `id` in a sketch as `sketch.inspect` gives it, in the sketch's own
+/// coordinates: its `start_at` and `end_at`, or where its `start` and `end` points are.
+fn line_ends(inspected: &Value, id: &str) -> Option<[[f64; 2]; 2]> {
+    let curve = inspected.get("curves")?.as_array()?.iter().find(|c| c.get("id").and_then(Value::as_str) == Some(id))?;
+    if curve.get("type").and_then(Value::as_str) != Some("line") {
+        return None;
+    }
+    let xy = |v: &Value| -> Option<[f64; 2]> {
+        let a = v.as_array()?;
+        Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?])
+    };
+    let at = |end: &str| -> Option<[f64; 2]> {
+        if let Some(p) = curve.get(format!("{end}_at").as_str()).and_then(xy) {
+            return Some(p);
+        }
+        let point = curve.get(end)?.as_str()?;
+        inspected.get("points")?.as_array()?.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(point)).and_then(|p| p.get("at")).and_then(xy)
+    };
+    Some([at("start")?, at("end")?])
 }
 
 /// What an OmiPrint test piece probes on purpose, by the name the printer gives its body.
@@ -386,22 +484,26 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
                 Stand { up, bed: lowest(up), from: format!("the best way found: {}", analysis::turn(z, up)) }
             }
             "marked" => {
-                let set = marked
+                let entry = marked
                     .as_ref()
                     .and_then(|r| r.get("bodies"))
                     .and_then(Value::as_array)
                     .into_iter()
                     .flatten()
-                    .find(|b| b.get("body").and_then(Value::as_str) == Some(body.world.as_str()))
-                    .filter(|b| b.get("status").and_then(Value::as_str) == Some("set"))
-                    .and_then(|b| b.get("face").and_then(Value::as_str))
-                    .map(str::to_owned);
+                    .find(|b| b.get("body").and_then(Value::as_str) == Some(body.world.as_str()));
+                let status = entry.and_then(|b| b.get("status")).and_then(Value::as_str);
+                let set = entry.filter(|_| status == Some("set")).and_then(|b| b.get("face").and_then(Value::as_str)).map(str::to_owned);
                 match set.as_ref().map(|name| print_face_flat(host, &body, name, &faces)) {
                     Some(Some(f)) => {
                         let up = scale(f.normal, -1.0);
                         Stand { up, bed: dot(f.point, up), from: format!("its print face {}", f.name) }
                     }
                     Some(None) => Stand { up: z, bed: lowest(z), from: "+Z: its print face is none of its flat faces".into() },
+                    // Marked once, but the face is gone or no longer flat: an export lays it as it lies.
+                    None if status == Some("lost") => {
+                        let why = entry.and_then(|b| b.get("problem")).and_then(Value::as_str).unwrap_or("the face is gone");
+                        Stand { up: z, bed: lowest(z), from: format!("+Z: its print face is lost ({why})") }
+                    }
                     None => Stand { up: z, bed: lowest(z), from: "+Z: it has no print face".into() },
                 }
             }
@@ -576,6 +678,18 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_piece_of_a_face_is_known_by_the_face_it_is_a_piece_of() {
+        assert_eq!(piece_stem("F4:side:l4#[F10:top,F4:top,F8:side:l9]"), "F4:side:l4");
+        assert_eq!(piece_stem("F2:top#[F4:side:l1]#2"), "F2:top");
+        assert_eq!(piece_stem("F2:top#[F4:side:l1]#[F5:+x]"), "F2:top");
+        assert_eq!(piece_stem("F2:top#3"), "F2:top");
+        assert_eq!(piece_stem("F2:side:a1#[F2:start,F6:side:l11]"), "F2:side:a1");
+        for whole in ["F2:top", "F12:top@F13.1", "F4:cap:low:7413f5", "#[F1:top]", "F2:top#", "F2:top#x"] {
+            assert_eq!(piece_stem(whole), whole);
+        }
+    }
 
     #[test]
     fn test_pieces_are_known_by_their_names() {

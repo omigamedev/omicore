@@ -144,6 +144,13 @@ fields, and Apply keeps them until you delete the component.
 | **As it lies, +Z up** | As it lies in the design, on its lowest point |
 | **Find the best** | The best of the ways it could stand: down on each of its ten largest flat faces, and along its main axes and the world's. **Mark the best as the print face** marks it, so an export lays the body so |
 
+SolidCraft names a print face as it marked it, which is not always the name it lists the body's
+faces by: a face a later feature split into pieces is named whole, an extrude's end by the end it
+closes, and an extrude's side by the sketch line it was swept from. The check finds such a face by
+the face its pieces are pieces of, or by its geometry: the end facing against or along the
+extrude's sketch, the side whose plane holds its line. A print face cut away since it was marked is
+lost: the check says so, and stands the body as it lies, as an export lays it.
+
 The search re-implements the idea of Tweaker-3 (Christoph Schranz's published auto-rotation for
 FDM printing), not its code: each way up is scored by the area facing down past the limit, weighted
 by how far past it leans, over the area on the bed and its outline, so that a broad base pays for a

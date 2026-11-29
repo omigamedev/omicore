@@ -1091,6 +1091,118 @@ fn a_print_face_on_an_extruded_bodys_cap_sets_the_way_it_stands() {
     }
 }
 
+/// A slab 60 x 90 x 16 swept along -Y from a sketch on XZ whose profile runs (0, 0), (60, 0),
+/// (60, 16), (0, 16): its lines l1 along the bottom, l2 up the +X side, l3 along the top and l4 down
+/// the -X side. A mesh body `Slab`, the extrude's, whose faces `model.faces` lists as `faces` gives
+/// them (each its name, outward normal and a point on it), marked to print on its +X side by the
+/// name `print_face`, `{F}` standing for the extrude's `F<id>`.
+fn swept_slab(faces: &[(&str, [f64; 3], [f64; 3])], print_face: &str) -> Fake {
+    use omicore::sketch::{Plane, Sketch};
+    let mut h = Fake::default();
+    let profile = Sketch::of("Slab profile", Plane::Custom { origin: [0.0; 3], x: [1.0, 0.0, 0.0], y: [0.0, 0.0, 1.0] }, &[omicore::outline::Piece::Line(vec![[0.0, 0.0], [60.0, 0.0], [60.0, 16.0], [0.0, 16.0], [0.0, 0.0]])]);
+    let sketch = h.run("timeline.add", json!({"feature": profile.feature(0)})).unwrap()["feature"].clone();
+    let made = h.run("solid.extrude", json!({"sketch": sketch, "distance": 90, "operation": "new", "name": "Slab", "body_name": "Slab"})).unwrap();
+    let f = format!("F{}", made["feature"].as_u64().unwrap());
+    let slab = mesh::cuboid([0.0, -90.0, 0.0], [60.0, 0.0, 16.0]);
+    let listed: Vec<Value> = faces.iter().map(|(name, n, p)| json!({"name": name.replace("{F}", &f), "plane_normal": n, "point": p, "area": 100.0})).collect();
+    h.meshes.push(omicore::fake::MeshBody { name: "Slab".into(), feature: made["feature"].as_u64().unwrap(), positions: slab.p, triangles: slab.t, faces: listed });
+    h.print_faces.push(("Slab".into(), print_face.replace("{F}", &f), json!([60.0, -45.0, 8.0])));
+    h.forget_calls();
+    h
+}
+
+/// The swept slab's caps, bottom, top and -X side, and its +X side as `side`.
+fn slab_faces<'a>(side: &[(&'a str, [f64; 3], [f64; 3])]) -> Vec<(&'a str, [f64; 3], [f64; 3])> {
+    let mut faces = vec![
+        ("{F}:start", [0.0, 1.0, 0.0], [30.0, 0.0, 8.0]),
+        ("{F}:end", [0.0, -1.0, 0.0], [30.0, -90.0, 8.0]),
+        ("{F}:side:l1", [0.0, 0.0, -1.0], [30.0, -45.0, 0.0]),
+        ("{F}:side:l3", [0.0, 0.0, 1.0], [30.0, -45.0, 16.0]),
+        ("{F}:side:l4", [-1.0, 0.0, 0.0], [0.0, -45.0, 8.0]),
+    ];
+    faces.extend_from_slice(side);
+    faces
+}
+
+#[test]
+fn a_print_face_split_into_pieces_is_found_by_the_face_they_are_pieces_of() {
+    // A later cut split the +X side in two: SolidCraft names the print face as the side was,
+    // `F2:side:l2`, and lists the pieces each by the faces round it (OmiWheels' track link, whose
+    // print face is `F4:side:l4`).
+    let pieces = [("{F}:side:l2#[F5:+y]", [1.0, 0.0, 0.0], [60.0, -20.0, 8.0]), ("{F}:side:l2#[F5:-y]", [1.0, 0.0, 0.0], [60.0, -70.0, 8.0])];
+    let mut h = swept_slab(&slab_faces(&pieces), "{F}:side:l2");
+    let out = run(&mut h, "print-check", json!({})).unwrap();
+    let body = &out["bodies"][0];
+    assert_eq!(body["up"], json!([-1.0, 0.0, 0.0]), "{body}");
+    assert!(body["standing"].as_str().unwrap().starts_with("its print face F2:side:l2#["), "{body}");
+    assert_eq!(body["height_mm"], json!(60.0));
+    // Found by their names: nothing more is asked.
+    assert!(!h.names().contains(&"timeline.inspect"), "{:?}", h.names());
+}
+
+#[test]
+fn a_side_named_otherwise_is_found_by_the_plane_of_the_line_it_was_swept_from() {
+    // In an extrude of several profiles `model.faces` names a side `F2:side:s1.l2`, and the print
+    // face is still `F2:side:l2`: the face whose plane holds the line l2, across the sketch.
+    let faces = [
+        ("{F}:start", [0.0, 1.0, 0.0], [30.0, 0.0, 8.0]),
+        ("{F}:end", [0.0, -1.0, 0.0], [30.0, -90.0, 8.0]),
+        ("{F}:side:s1.l1", [0.0, 0.0, -1.0], [30.0, -45.0, 0.0]),
+        ("{F}:side:s1.l2", [1.0, 0.0, 0.0], [60.0, -45.0, 8.0]),
+        ("{F}:side:s1.l3", [0.0, 0.0, 1.0], [30.0, -45.0, 16.0]),
+        ("{F}:side:s1.l4", [-1.0, 0.0, 0.0], [0.0, -45.0, 8.0]),
+    ];
+    let mut h = swept_slab(&faces, "{F}:side:l2");
+    let out = run(&mut h, "print-check", json!({})).unwrap();
+    let body = &out["bodies"][0];
+    assert_eq!((body["up"].clone(), body["standing"].clone()), (json!([-1.0, 0.0, 0.0]), json!("its print face F2:side:s1.l2")), "{body}");
+    // Marked on a line no face holds (l9: none), it is none of the flat faces: +Z.
+    let mut h = swept_slab(&faces, "{F}:side:l9");
+    let out = run(&mut h, "print-check", json!({})).unwrap();
+    assert_eq!(out["bodies"][0]["standing"], json!("+Z: its print face is none of its flat faces"));
+    // A face known by its index only, `F2:face:3`, is model.faces' fourth, the +X side.
+    let mut h = swept_slab(&faces, "{F}:face:3");
+    let out = run(&mut h, "print-check", json!({})).unwrap();
+    assert_eq!(out["bodies"][0]["up"], json!([-1.0, 0.0, 0.0]), "{}", out["bodies"][0]);
+}
+
+/// The fake, its `body.print_faces` saying each set face is lost, as SolidCraft says of one cut
+/// away since it was marked.
+struct Lost(Fake);
+
+impl Host for Lost {
+    fn run(&mut self, command: &str, args: Value) -> Result<Value, Failure> {
+        let mut reply = self.0.run(command, args)?;
+        if command == "body.print_faces" {
+            for b in reply["bodies"].as_array_mut().unwrap() {
+                if b["status"] == "set" {
+                    b["status"] = json!("lost");
+                    b["problem"] = json!("the -z side of Box1 on `Plate` no longer exists");
+                }
+            }
+        }
+        Ok(reply)
+    }
+    fn progress(&mut self, fraction: f32, message: &str) {
+        self.0.progress(fraction, message);
+    }
+    fn cancelled(&mut self) -> bool {
+        self.0.cancelled()
+    }
+    fn open_form(&mut self, entry: &str, params: &Value) -> Result<(), Failure> {
+        self.0.open_form(entry, params)
+    }
+}
+
+#[test]
+fn a_print_face_that_is_lost_says_so() {
+    let mut h = plate();
+    h.run("body.print_face", json!({"body": "Plate", "point": [45.0, 30.0, 0.0]})).unwrap();
+    let mut lost = Lost(h);
+    let out = entries::execute(&mut lost, "print-check", &json!({})).unwrap();
+    assert_eq!(out["bodies"][0]["standing"], json!("+Z: its print face is lost (the -z side of Box1 on `Plate` no longer exists)"));
+}
+
 #[test]
 fn a_bodys_print_face_sets_the_way_it_stands() {
     let mut h = plate();

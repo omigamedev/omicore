@@ -88,6 +88,18 @@ fixtures = {
         cmd("solid.extrude", sketch="Slab profile", distance=90, name="Slab", body_name="Slab"),
         cmd("body.print_face", body="Slab", point=[0, 30, 8]),
     ],
+    # A slab 60 x 90 x 16 swept 90 mm along +Y from a sketch on XZ, marked to print on its +X side,
+    # which a slot cut across it then splits in two: SolidCraft names that print face `F2:side:l2`,
+    # as the side was, and lists each piece by the faces round it (`F2:side:l2#[...]`), as it does
+    # OmiWheels' track link's.
+    "slab-side-split.sc": [
+        cmd("sketch.create", plane="XZ", name="Slab profile"),
+        cmd("sketch.line", points=[[0, 0], [60, 0], [60, 16], [0, 16]], closed=True),
+        cmd("sketch.finish"),
+        cmd("solid.extrude", sketch="Slab profile", distance=90, name="Slab", body_name="Slab"),
+        cmd("body.print_face", body="Slab", point=[60, 20, -8]),
+        cmd("solid.box", length=15, width=10, height=30, corner=[50, 40, -20], name="Slot", operation="cut", targets=["Slab"]),
+    ],
     # A bracket drawn about its own origin in a component placed 100 along X and 50 along Y.
     "bracket.sc": [
         cmd("component.create", name="Bracket", grounded=False),
@@ -233,6 +245,8 @@ cases = [
      {"passed": True, "checked": 12}, None),
     ("print-check-extruded", "print-check", "An extruded slab marked to print on its start cap is checked standing on that end, +X up, 90 mm tall: its print face found by the cap's plane, as SolidCraft names it otherwise among the slab's faces", {}, "slab-on-its-end.sc",
      {"passed": True, "bodies": [{"body": "Slab", "up": [1.0, 0.0, 0.0], "standing": "its print face F2:start", "height_mm": 90.0}]}, None),
+    ("print-check-split-side", "print-check", "A slab marked to print on its +X side, which a slot cut across it then split in two: checked standing on that side, -X up, 60 mm tall, its print face found by the side its pieces are pieces of, as SolidCraft names them otherwise", {}, "slab-side-split.sc",
+     {"bodies": [{"body": "Slab", "up": [-1.0, 0.0, 0.0], "height_mm": 60.0}]}, None),
     ("print-check-turned", "print-check", "The bracket's second placement, in a component turned a quarter about Z: its mesh read in the component and placed in the world, it prints without support", {"bodies": body("Bracket (Bracket:2)")}, "bracket-turned.sc",
      {"passed": True, "checked": 1}, None),
     ("print-check-sampler", "print-check", "The support-free sampler, each shape of omicore's kit in one block, prints without support: the check finds no problem at all, not even a warning (#9)", {}, "sampler.sc",
