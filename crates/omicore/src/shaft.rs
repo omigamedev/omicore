@@ -204,6 +204,9 @@ impl Section {
             Profile::Keyed => {
                 let (b, t) = self.key();
                 let half = b / 2.0;
+                // Kept above the round's bottom, as `round_between` keeps it: one at or below it
+                // would leave the arcs meeting at the bottom and the flat a line of no length.
+                let bed = bed.max(-r * 0.999);
                 let x = (r * r - bed * bed).max(0.0).sqrt();
                 let foot = (r * r - half * half).max(0.0).sqrt();
                 let a_bed = bed.atan2(x);
@@ -558,6 +561,14 @@ mod tests {
         assert!((highest(&k.outline(k.bed(45.0))) - 5.0).abs() < 1e-9);
         // A hex lies on a face, af/2 below the axis.
         assert_eq!(Section::new(Profile::Hex, 6.0, 0.0).bed(45.0), -3.0);
+        // A flat asked for below a round's bottom is kept on it, the outline closed: a keyed
+        // shaft's as a round's.
+        for profile in [Profile::Round, Profile::Keyed] {
+            let s = Section::new(profile, 8.0, 0.0);
+            let o = s.outline(-5.0);
+            assert_eq!(loops(&o, 0.01).len(), 1, "{profile:?}");
+            assert!((lowest(&o) + 3.996).abs() < 1e-9, "{profile:?}: {}", lowest(&o));
+        }
     }
 
     #[test]
