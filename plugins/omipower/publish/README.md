@@ -21,6 +21,7 @@ behind two buttons in the Model tab's Plugins group: **Power** (battery holders,
 | Tray or box | 2S LiPo (standard, shorty, low profile), NiMH stick, ESC, receiver or your own pack: a tray with rails and strap slots, or a box with a slide lid, and a notch for the leads |
 | Motor mount | N20, 130 to 775 cans, Pololu 25D and 37D, TT, brushless inrunners and outrunners on a face plate, an L-bracket or a clamp, with slots towards the gear and the screws checked against the motor's drawing |
 | Servo mount | Micro and standard servos on posts or through an L-bracket, held by printed pins or their own screws, with a printed spline horn or a plate for a bought horn |
+| Edit part | Opens the form that made a holder, tray or mount you pick, filled in, and changes the part where it is ([Editing a part](#editing-a-part)) |
 
 Every part is a component: move it, copy it or join it as any other. The parts go into the design
 itself, whichever component is active, and that component stays active. Bought parts (a motor, a
@@ -228,6 +229,30 @@ flat) without supports:
 Walls, fits and gaps come from the printer profile (`print_*` design parameters, a Bambu Lab P2S
 with a 0.4 mm nozzle by default) and never scale. A form's live preview leaves out the chamfers and
 the print faces.
+
+## Editing a part
+
+Every holder, tray and mount keeps the inputs it was made with in the design. **Edit part**
+(`omipower.edit`, under **Power**) asks you to pick a part's body or one of its faces, a lid, a
+horn or a reference body, and opens the form that made it, filled in: change any input and
+**Apply**, and the part changes where it is.
+
+- **In place.** A part whose steps stay of the same kinds keeps its component, its sketches and its
+  features, which take the new inputs, so features you added to it afterwards keep what they refer
+  to. A part that now takes other steps (another motor, a box for a tray) keeps its component and
+  is built again in it. A part the inputs no longer make (a lid, a horn, a reference body left
+  out) goes with its component, and one they add is made. The reply says `"edited": "in place"` or
+  `"rebuilt"`; `failing` lists any later feature of yours that no longer computes.
+- **Where you put it.** The part stays where you moved it. Its bed chamfers are picked by points,
+  which SolidCraft 0.51.2 takes only at the part's origin, so the part goes back there while they
+  change and returns. A lid's slider and a horn's joint are made again, as far open or turned as
+  they were; each part is laid on its print face again.
+- **Your names stay.** Names follow the new inputs ("Battery holder 3S AA"), except names you gave.
+- **Scripts** edit a part by running its command with `op`, the record's key that the Edit form
+  fills in, and only the inputs that change: `omipower.battery {"op": "1", "series": 3}`. An input
+  shown only for some choice needs that choice given too, as in any script.
+- The records live in the design: they are there after it is saved and opened again, they follow
+  **Undo**, and a design opened without OmiPower keeps them as they are.
 
 ## Scripts
 
