@@ -384,7 +384,23 @@ on their print faces.
 A form's live preview leaves out print faces and joints. Placement: **Plane** puts the part's axis
 along Z (XY), Y (XZ) or X (YZ); on YZ a universal joint lies as it prints.
 
+## Source
+
+OmiDrive is built from [omicore](https://github.com/omigamedev/omicore), the code all the Omi
+plugins share, held here in `core/` and pinned to the commit each release is built from:
+`plugins/omidrive/` there holds its commands, forms, icons, pictures and tests.
+
+```bash
+git clone --recursive https://github.com/omigamedev/omidrive
+cd omidrive
+./build.sh          # builds omidrive-<version>.zip from core/
+```
+
+`./build.sh` calls `core/build.sh --plugin omidrive`: it writes the manifest from the forms,
+builds the WebAssembly component, checks the package with SolidCraft's own `plugin check`, and
+with `--test` runs the host cases of `plugin-tests/` in a headless SolidCraft.
+
 ## Licence
 
-MIT. OmiDrive is built on [omicore](https://github.com/omigamedev/omicore), the Omi plugins' shared
-library.
+[MIT](LICENSE). OmiDrive is built on [omicore](https://github.com/omigamedev/omicore), the Omi
+plugins' shared library.
