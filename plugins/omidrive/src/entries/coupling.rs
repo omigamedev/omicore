@@ -481,7 +481,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             if joints {
                 run.turns(ca);
                 if cvd {
-                    let j = run.turns_about(bone, Some(ca), [0.0; 3], [0.0, 1.0, 0.0]);
+                    let j = run.turns_about_own(bone, Some(ca), [0.0; 3], [0.0, 1.0, 0.0]);
                     run.limit(j, -b.max_angle, b.max_angle);
                     run.name_joint(j, &format!("{bone_name} on its pin"));
                 } else {

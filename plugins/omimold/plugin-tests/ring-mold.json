@@ -1,0 +1,91 @@
+{
+  "entry": "ring-mold",
+  "description": "A tire drawn from its sizes, 85 x 35 on a 56 mm seat with three grooves: a core, a base and a lid meeting at the equator",
+  "params": {
+    "source": "numbers"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Cast tire 85 x 35 ring mold core",
+          "Cast tire 85 x 35 ring mold base",
+          "Cast tire 85 x 35 ring mold lid"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 4,
+      "total": {
+        "volume_mm3": 386944.2
+      },
+      "bodies": [
+        {
+          "name": "Cast tire 85 x 35",
+          "volume_mm3": 108825.7,
+          "bbox": {
+            "min": [
+              -42.5,
+              -42.5,
+              0.0
+            ],
+            "max": [
+              42.5,
+              42.5,
+              35.0
+            ]
+          }
+        },
+        {
+          "name": "Cast tire 85 x 35 ring mold core",
+          "volume_mm3": 85107.39,
+          "bbox": {
+            "min": [
+              -28.0,
+              -28.0,
+              0.0
+            ],
+            "max": [
+              28.0,
+              28.0,
+              35.0
+            ]
+          }
+        },
+        {
+          "name": "Cast tire 85 x 35 ring mold base",
+          "volume_mm3": 96903.86,
+          "bbox": {
+            "min": [
+              -51.25,
+              -51.25,
+              -6.0
+            ],
+            "max": [
+              51.25,
+              51.25,
+              19.25
+            ]
+          }
+        },
+        {
+          "name": "Cast tire 85 x 35 ring mold lid",
+          "volume_mm3": 96107.26,
+          "bbox": {
+            "min": [
+              -51.25,
+              -51.25,
+              17.5
+            ],
+            "max": [
+              51.25,
+              51.25,
+              41.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

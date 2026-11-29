@@ -136,13 +136,12 @@ fn signed(x: f64) -> String {
     }
 }
 
-/// One piece made: its part, its size on the bed, what the reply says of it, and its bodies with a
-/// point of each one's bottom face, in the part's own frame.
+/// One piece made: its part, its size on the bed and what the reply says of it. Each of its bodies
+/// is marked to print on its bottom face as it is made ([`Run::print_face`]: not in a preview).
 struct Made {
     part: usize,
     size: (f64, f64),
     reply: Value,
-    bottoms: Vec<(String, [f64; 3])>,
 }
 
 /// A plate `length` × `width` × `t`, its holes through it, drawn in the part being built: the
@@ -154,20 +153,23 @@ fn plate(run: &mut Run, name: &str, (length, width, t): (f64, f64, f64), holes: 
     pieces.extend(holes.iter().map(|&(x, d)| Piece::Circle { c: [x, y], r: d / 2.0 }));
     let sketch = run.sketch(&Sketch::of(format!("{name} sketch"), Plane::Across(0.0), &pieces))?;
     let body = run.feature("solid.extrude", json!({"sketch": sketch, "distance": t, "operation": "new", "name": name, "body_name": name}))?;
+    // Edges are picked by points in the design's coordinates, on this body alone: the pieces are made at the design's origin, where another body may have edges at the same points.
+    let picks = |run: &Run, points: Vec<[f64; 3]>| -> Vec<[f64; 3]> { points.into_iter().map(|q| run.world(q).map(round)).collect() };
     let foot = round(2.0 * p.elephant_foot);
     if foot > 0.0 {
-        let edges = [[length / 2.0, 0.0, 0.0], [length, y, 0.0], [length / 2.0, width, 0.0], [0.0, y, 0.0]];
-        run.feature("solid.chamfer", json!({"edges": edges, "distance": foot, "tangent_chain": false, "name": format!("{name} foot chamfer")}))?;
+        let edges = picks(run, vec![[length / 2.0, 0.0, 0.0], [length, y, 0.0], [length / 2.0, width, 0.0], [0.0, y, 0.0]]);
+        run.feature("solid.chamfer", json!({"edges": edges, "distance": foot, "tangent_chain": false, "body": body, "name": format!("{name} foot chamfer")}))?;
     }
     let bed = round(1.5 * p.elephant_foot);
     if bed > 0.0 {
-        let edges: Vec<[f64; 3]> = holes.iter().map(|&(x, d)| [round(x + d / 2.0), y, 0.0]).collect();
-        run.feature("solid.chamfer", json!({"edges": edges, "distance": bed, "name": format!("{name} hole chamfer")}))?;
+        let edges = picks(run, holes.iter().map(|&(x, d)| [round(x + d / 2.0), y, 0.0]).collect());
+        run.feature("solid.chamfer", json!({"edges": edges, "distance": bed, "body": body, "name": format!("{name} hole chamfer")}))?;
     }
     if lead_in > 0.0 {
-        let edges: Vec<[f64; 3]> = holes.iter().map(|&(x, d)| [round(x + d / 2.0), y, t]).collect();
-        run.feature("solid.chamfer", json!({"edges": edges, "distance": lead_in, "name": format!("{name} lead-in")}))?;
+        let edges = picks(run, holes.iter().map(|&(x, d)| [round(x + d / 2.0), y, t]).collect());
+        run.feature("solid.chamfer", json!({"edges": edges, "distance": lead_in, "body": body, "name": format!("{name} lead-in")}))?;
     }
+    run.print_face([WALL / 2.0, WALL / 2.0, 0.0])?;
     Ok(body)
 }
 
@@ -176,13 +178,12 @@ fn hole_ladder(run: &mut Run, stem: &str, p: &Printer) -> Result<Made, Failure> 
     let (holes, length, width) = ladder_row(&drawn);
     let t = p.snap_up(4.0);
     let (part, name) = run.part(stem)?;
-    let body = plate(run, &name, (length, width, t), &holes, p, 0.0)?;
+    plate(run, &name, (length, width, t), &holes, p, 0.0)?;
     let rows: Vec<Value> = LADDER.iter().zip(&drawn).map(|(n, d)| json!({"nominal_mm": n, "drawn_mm": d})).collect();
     Ok(Made {
         part,
         size: (length, width),
         reply: json!({"name": name, "holes": rows, "how": "Push a drill bit or a pin of each size into its hole: it should slide in. If they are tight, raise the hole compensation; if loose, lower it. Smallest on the left"}),
-        bottoms: vec![(body, [WALL / 2.0, WALL / 2.0, 0.0])],
     })
 }
 
@@ -191,13 +192,12 @@ fn press_ladder(run: &mut Run, stem: &str, p: &Printer, pin: f64) -> Result<Made
     let (holes, length, width) = ladder_row(&drawn);
     let t = p.snap_up((1.2 * pin).max(4.0));
     let (part, name) = run.part(stem)?;
-    let body = plate(run, &name, (length, width, t), &holes, p, 0.5)?;
+    plate(run, &name, (length, width, t), &holes, p, 0.5)?;
     let rows: Vec<Value> = PRESS.iter().zip(&drawn).map(|(f, d)| json!({"fit_mm": f, "drawn_mm": d})).collect();
     Ok(Made {
         part,
         size: (length, width),
         reply: json!({"name": name, "pin_mm": pin, "holes": rows, "how": "Press the pin into each hole from the top, past the 0.5 mm lead-in: the tightest that it still goes into by hand and holds is your press fit. Enter its offset as the press fit; tightest on the left"}),
-        bottoms: vec![(body, [WALL / 2.0, WALL / 2.0, 0.0])],
     })
 }
 
@@ -211,12 +211,12 @@ fn overhang_fan(run: &mut Run, stem: &str, p: &Printer) -> Result<Made, Failure>
     let (outline, length, height) = fan_outline(&FAN, p.snap_up(1.2), 6.0);
     let depth = 8.0;
     let (part, name) = run.part(stem)?;
-    let body = upright(run, &name, &outline, depth)?;
+    upright(run, &name, &outline, depth)?;
+    run.print_face([1.0, depth / 2.0, 0.0])?;
     Ok(Made {
         part,
         size: (length, depth),
         reply: json!({"name": name, "angles_deg": FAN, "height_mm": height, "how": format!("Each wedge's underside leans further from vertical, 35° on the left to 75° on the right. The steepest that printed clean is your overhang limit; the profile now takes {:.1}°", p.overhang)}),
-        bottoms: vec![(body, [1.0, depth / 2.0, 0.0])],
     })
 }
 
@@ -224,12 +224,12 @@ fn bridge_ladder(run: &mut Run, stem: &str, p: &Printer) -> Result<Made, Failure
     let (outline, length) = bridge_outline(&SPANS, 4.0, 5.0, p.snap_up(1.2));
     let depth = 8.0;
     let (part, name) = run.part(stem)?;
-    let body = upright(run, &name, &outline, depth)?;
+    upright(run, &name, &outline, depth)?;
+    run.print_face([2.0, depth / 2.0, 0.0])?;
     Ok(Made {
         part,
         size: (length, depth),
         reply: json!({"name": name, "spans_mm": SPANS, "how": format!("Each span is a flat bridge, 5 mm on the left to 20 mm on the right. The longest that printed without sagging is your longest bridge; the profile now takes {} mm", p.bridge)}),
-        bottoms: vec![(body, [2.0, depth / 2.0, 0.0])],
     })
 }
 
@@ -242,11 +242,12 @@ fn gap_card(run: &mut Run, stem: &str, p: &Printer) -> Result<Made, Failure> {
     let card = format!("{name} card");
     let sketch = run.sketch(&Sketch::of(format!("{card} sketch"), Plane::Across(0.0), &[polygon(&[[0.0, 0.0], [length, 0.0], [length, width], [0.0, width]])]))?;
     let card = run.feature("solid.extrude", json!({"sketch": sketch, "distance": t, "operation": "new", "name": card, "body_name": card}))?;
-    let mut bottoms = vec![(card.clone(), [1.0, 1.0, 0.0])];
+    run.print_face([1.0, 1.0, 0.0])?;
     let mut coins = Vec::new();
     for (i, &g) in GAPS.iter().enumerate() {
         let x = round(1.0 + pitch / 2.0 + i as f64 * pitch);
-        let axis = json!({"origin": [x, y, 0.0], "dir": [0.0, 0.0, 1.0]});
+        // A revolve takes its axis in the design's coordinates.
+        let axis = json!({"origin": run.world([x, y, 0.0]).map(round), "dir": run.world_direction([0.0, 0.0, 1.0]).map(round)});
         let shift = |profile: Vec<P>| -> Vec<P> { profile.into_iter().map(|q| [round(x + q[0]), q[1]]).collect() };
         let hole = format!("{name} hole {g}");
         let s = run.sketch(&Sketch::of(format!("{hole} sketch"), Plane::Front(-y), &[polygon(&shift(coin_hole_profile(radius, t, g)))]))?;
@@ -254,14 +255,13 @@ fn gap_card(run: &mut Run, stem: &str, p: &Printer) -> Result<Made, Failure> {
         let coin = format!("{name} coin {g}");
         let s = run.sketch(&Sketch::of(format!("{coin} sketch"), Plane::Front(-y), &[polygon(&shift(coin_profile(radius, t)))]))?;
         let body = run.feature("solid.revolve", json!({"sketch": s, "axis": axis, "operation": "new", "name": coin, "body_name": coin}))?;
-        bottoms.push((body.clone(), [x, y, 0.0]));
+        run.print_face([x, y, 0.0])?;
         coins.push(json!({"gap_mm": g, "body": body}));
     }
     Ok(Made {
         part,
         size: (length, width),
         reply: json!({"name": name, "coins": coins, "how": format!("Each coin is held in its hole by a 45° rim, the gap to it square to that rim; the smallest gap's on the left. The smallest whose coin turns free is your print-in-place gap; the profile now takes {} mm", p.gap)}),
-        bottoms,
     })
 }
 
@@ -287,7 +287,10 @@ pub fn build(host: &mut dyn Host, which: &Pieces, s: &Settings) -> Result<Value,
         stems.push(("gaps", "Gap card 0.15-0.5 mm".into()));
     }
     let names: Vec<String> = stems.iter().map(|(_, s)| s.clone()).collect();
-    let mut run = Run::start(host, &names, "XY")?;
+    // In the design itself, whatever component is active: the pieces' chamfers and print faces
+    // are picked by points, and SolidCraft 0.51.2 misplaces such picks in a component placed away
+    // from the origin.
+    let mut run = Run::start_in_design(host, &names, "XY")?;
     let mut made = Vec::new();
     for (i, (kind, stem)) in stems.iter().enumerate() {
         run.progress(i as f32 / stems.len() as f32, stem);
@@ -301,26 +304,17 @@ pub fn build(host: &mut dyn Host, which: &Pieces, s: &Settings) -> Result<Value,
     }
     let usable = p.usable();
     let at = layout(&made.iter().map(|m| m.size).collect::<Vec<_>>(), usable[0]);
-    let mut places = Vec::new();
     for (m, a) in made.iter().zip(&at) {
-        let place = Place::shift([a[0], a[1], 0.0]);
-        run.place(m.part, place);
-        places.push(place);
+        run.place(m.part, Place::shift([a[0], a[1], 0.0]));
     }
     let mut out = json!({"profile": {"nozzle_mm": p.nozzle, "layer_mm": p.layer, "hole_comp_mm": p.hole_comp, "material": p.material}});
     run.finish(&mut out)?;
-    // Each body lies on its bottom face: marked, so an export lays it there.
-    for (m, place) in made.iter().zip(&places) {
-        for (body, local) in &m.bottoms {
-            host.run("body.print_face", json!({"body": body, "point": place.point(*local).map(round)}))?;
-        }
-    }
     let width = at.iter().zip(&made).map(|(a, m)| a[0] + m.size.0).fold(f64::MIN, f64::max) - at.iter().map(|a| a[0]).fold(f64::MAX, f64::min);
     let depth = at.iter().zip(&made).map(|(a, m)| a[1] + m.size.1).fold(f64::MIN, f64::max) - at.iter().map(|a| a[1]).fold(f64::MAX, f64::min);
     out["pieces"] = json!(made.iter().map(|m| m.reply.clone()).collect::<Vec<_>>());
     out["bed_mm"] = json!({"used": [round(width), round(depth)], "usable": [usable[0], usable[1]]});
     if width > usable[0] + 1e-9 || depth > usable[1] + 1e-9 {
-        out["warnings"] = json!([format!("the pieces take {:.0} × {:.0} mm, more than the bed's usable {:.0} × {:.0}: print them in two goes", width, depth, usable[0], usable[1])]);
+        crate::entries::note(&mut out, "warnings", [format!("the pieces take {:.0} × {:.0} mm, more than the bed's usable {:.0} × {:.0}: print them in two goes", width, depth, usable[0], usable[1])]);
     }
     out["print_notes"] = json!([
         format!("print them in {} with the profile's {} mm layers, as your parts", p.material, p.layer),

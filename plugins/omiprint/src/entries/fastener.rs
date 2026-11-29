@@ -121,7 +121,9 @@ const MOST_PICKS: u32 = 8;
 const MOST_IN_PATTERN: usize = 256;
 
 pub fn entry() -> Entry {
-    let t = |types: &'static [&'static str]| When::OneOf("type", types);
+    // The screw's size and fit show for the default type, a clearance hole, so they are written as
+    // the types they don't show for: a script that leaves `type` out keeps them.
+    let screwed = || When::NoneOf("type", &["insert", "pilot", "tapped"]);
     let grid = || When::Is("pattern", "grid");
     let circle = || When::Is("pattern", "circle");
     let custom = || When::Is("type", "insert").and(When::Is("insert", "custom"));
@@ -144,14 +146,14 @@ pub fn entry() -> Entry {
         choice("type", "Hole", "clearance", &TYPES).help("What the hole is for: each kind is sized from the hardware's standard").section("Hole").link(readme::TYPES),
         choice("size", "Screw size", "M3", &SIZES)
             .help("The screw's metric size, M2 to M6. M3 is the usual for parts like these")
-            .when(When::Any(vec![t(&["clearance", "counterbore", "countersink", "nut", "slot"]), When::Is("type", "pilot").and(When::Is("screw", "metric")), custom()])),
+            .when(screwed().or(When::Is("type", "pilot").and(When::Is("screw", "metric"))).or(custom())),
         choice("thread", "Thread", "M6", &THREAD_SIZES)
             .help("The thread printed in the part. Below M6 a printed thread is too fine for a 0.4 mm nozzle: use an insert, a nut or a self-tapping pilot")
             .when(When::Is("type", "tapped"))
             .link(readme::THREADS),
         choice("fit", "Fit", "normal", &FITS)
             .help("How much bigger than the screw the hole is, as ISO 273 gives it, before the printer's hole compensation is added")
-            .when(t(&["clearance", "counterbore", "countersink", "nut", "slot"])),
+            .when(screwed()),
         choice("head", "Head", "socket", &HEADS).help("The screw's head: it sets the counterbore's size, 1 mm wider than the head").when(When::Is("type", "counterbore")),
         num("sink", "Head below the face (mm)", 0.5, 0.0, 2.0).help("How far the head sits below the face in its counterbore, in mm. 0.5 is usual").when(When::Is("type", "counterbore")),
         choice("csk", "Head", "iso7046", &CSK_HEADS)
@@ -352,17 +354,31 @@ fn ask(p: &Params) -> Result<Asked, Failure> {
 /// A picked body: its name in the world and its definition's, the component that holds it (0: the
 /// design itself), the placement it was picked through and where that placement puts it.
 #[derive(Clone, Debug)]
-struct Body {
-    world: String,
-    def: String,
-    component: u64,
-    occurrence: Option<u64>,
-    place: Place,
+pub(crate) struct Body {
+    pub(crate) world: String,
+    pub(crate) def: String,
+    pub(crate) component: u64,
+    pub(crate) occurrence: Option<u64>,
+    pub(crate) place: Place,
+    /// The placements from the design down to the one it was picked through, outermost first.
+    pub(crate) path: Vec<u64>,
+}
+
+impl Body {
+    /// The browser folder that holds the sketches drawn in the body's component, as
+    /// `browser.visibility`'s `tree_folders` names it: the design's own, or the placement's.
+    pub(crate) fn sketches_folder(&self) -> String {
+        if self.component == 0 || self.path.is_empty() {
+            return "c0/sketches".into();
+        }
+        let path: Vec<String> = self.path.iter().map(u64::to_string).collect();
+        format!("o:{}/sketches", path.join("/"))
+    }
 }
 
 /// Finds the component that holds the body named `world`, from `inspect.measure`'s names and
 /// `component.list`'s bodies and placements.
-fn resolve(world: &str, names: &Value, comps: &Value) -> Result<Body, Failure> {
+pub(crate) fn resolve(world: &str, names: &Value, comps: &Value) -> Result<Body, Failure> {
     let def = names
         .get("bodies")
         .and_then(Value::as_array)
@@ -374,7 +390,7 @@ fn resolve(world: &str, names: &Value, comps: &Value) -> Result<Body, Failure> {
         .to_owned();
     let list: Vec<Value> = comps.get("components").and_then(Value::as_array).cloned().unwrap_or_default();
     let holds = |c: &Value| c.get("bodies").and_then(Value::as_array).is_some_and(|b| b.iter().any(|n| n.as_str() == Some(def.as_str())));
-    let root = Body { world: world.into(), def: def.clone(), component: 0, occurrence: None, place: Place::HOME };
+    let root = Body { world: world.into(), def: def.clone(), component: 0, occurrence: None, place: Place::HOME, path: Vec::new() };
     let Some(owner) = list.iter().find(|c| holds(c)) else { return Ok(root) };
     let id = owner.get("id").and_then(Value::as_u64).unwrap_or(0);
     if id == 0 {
@@ -390,6 +406,7 @@ fn resolve(world: &str, names: &Value, comps: &Value) -> Result<Body, Failure> {
     .ok_or_else(|| Failure::Input("faces", format!("can't tell which placement of its component `{world}` is")))?;
     let place_of = |o: &Value| o.get("transform").and_then(geom::place_of).unwrap_or(Place::HOME);
     let mut place = place_of(occ);
+    let mut path: Vec<u64> = occ.get("id").and_then(Value::as_u64).into_iter().collect();
     let mut parent = occ.get("parent").and_then(Value::as_u64).unwrap_or(0);
     let mut depth = 0;
     while parent != 0 && depth < 32 {
@@ -399,10 +416,12 @@ fn resolve(world: &str, names: &Value, comps: &Value) -> Result<Body, Failure> {
             return Err(Failure::Input("faces", format!("`{world}` is in a component placed more than once inside another: open the component (activate it) and pick it there, or pick a copy in the design")));
         }
         place = place.then(&place_of(&outer_placements[0]));
+        path.extend(outer_placements[0].get("id").and_then(Value::as_u64));
         parent = outer_placements[0].get("parent").and_then(Value::as_u64).unwrap_or(0);
         depth += 1;
     }
-    Ok(Body { world: world.into(), def, component: id, occurrence: occ.get("id").and_then(Value::as_u64), place })
+    path.reverse();
+    Ok(Body { world: world.into(), def, component: id, occurrence: occ.get("id").and_then(Value::as_u64), place, path })
 }
 
 /// Which way is up when a body is printed, and the bed's height along it.
@@ -414,7 +433,7 @@ struct Up {
     marked: bool,
 }
 
-fn as_v3(v: &Value) -> Option<V3> {
+pub(crate) fn as_v3(v: &Value) -> Option<V3> {
     let a = v.as_array()?;
     (a.len() == 3).then(|| [0, 1, 2].map(|i| a[i].as_f64().unwrap_or(f64::NAN))).filter(|p| p.iter().all(|c| c.is_finite()))
 }
@@ -553,15 +572,15 @@ fn snap(flat: P, wall: bool) -> P {
 }
 
 /// The feature names a run gives, and the commands it sends, for one pick.
-struct Builder<'a> {
-    host: &'a mut dyn Host,
-    sketches: Vec<Value>,
+pub(crate) struct Builder<'a> {
+    pub(crate) host: &'a mut dyn Host,
+    pub(crate) sketches: Vec<Value>,
 }
 
 impl Builder<'_> {
     /// Adds a sketch of `outline` on the plane through `origin` with axes `x` and `y` (world), in
     /// `body`'s component. Returns its id.
-    fn sketch(&mut self, body: &Body, name: &str, plane: (V3, V3, V3), outline: &[omicore::outline::Piece]) -> Result<Value, Failure> {
+    pub(crate) fn sketch(&mut self, body: &Body, name: &str, plane: (V3, V3, V3), outline: &[omicore::outline::Piece]) -> Result<Value, Failure> {
         let mut feature = Sketch::of(name, Plane::Across(0.0), outline).feature(body.component);
         feature["plane"] = geom::plane(&body.place, plane.0, plane.1, plane.2);
         let reply = self.host.run("timeline.add", json!({ "feature": feature }))?;
@@ -575,7 +594,13 @@ impl Builder<'_> {
 
     /// Makes one cut at `frame`, named `name`.
     fn cut(&mut self, body: &Body, frame: &Frame, name: &str, cut: &Cut) -> Result<(), Failure> {
-        let target = json!([body.def]);
+        self.cut_into(body, frame, name, cut, std::slice::from_ref(&body.def))
+    }
+
+    /// Makes one cut at `frame`, named `name`, into each of `targets`: bodies of `body`'s
+    /// component, whose frame its sketches are drawn in.
+    pub(crate) fn cut_into(&mut self, body: &Body, frame: &Frame, name: &str, cut: &Cut, targets: &[String]) -> Result<(), Failure> {
+        let target = json!(targets);
         match cut {
             Cut::Hole(d) => {
                 let mut args = json!({"position": v3(frame.at), "diameter": d.diameter, "targets": target, "name": name});
@@ -729,7 +754,11 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let mut current = active;
     let mut reply_picks = Vec::new();
     let mut total = 0;
+    // The Sketches folders the holes' sketches went into: SolidCraft 0.51 keeps the folders a
+    // plugin run hides, not the sketches it hides one by one.
+    let mut folders: Vec<String> = Vec::new();
     for (k, (f, plan)) in found.iter().zip(&plans).enumerate() {
+        let drawn = b.sketches.len();
         b.host.progress(k as f32 / found.len() as f32, &format!("hole {}", k + 1));
         if f.body.component != current {
             let mut args = json!({"component": f.body.component});
@@ -768,6 +797,9 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             }
             _ => {}
         }
+        if b.sketches.len() > drawn && !folders.contains(&f.body.sketches_folder()) {
+            folders.push(f.body.sketches_folder());
+        }
         total += f.centres.len();
         reply_picks.push(json!({
             "body": f.body.world,
@@ -784,8 +816,8 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             "print_up_from": if f.up.marked { "its print face" } else { "+Z: it has no print face" },
         }));
     }
-    if !b.sketches.is_empty() {
-        b.host.run("browser.visibility", json!({"visible": false, "items": b.sketches}))?;
+    if !folders.is_empty() {
+        b.host.run("browser.visibility", json!({"visible": false, "tree_folders": folders}))?;
     }
     if current != active {
         b.host.run("component.activate", json!({"component": active}))?;
@@ -844,6 +876,9 @@ mod tests {
         assert_eq!((first.component, first.occurrence, first.place.is_home()), (1, Some(2), true));
         let second = resolve("Bracket (Bracket:2)", &names, &comps).unwrap();
         assert_eq!((second.def.as_str(), second.occurrence, second.place.at), ("Bracket", Some(4), [100.0, 0.0, 0.0]));
+        // Their sketches go in the placement's folder; the plate's in the design's.
+        assert_eq!((second.path.clone(), second.sketches_folder()), (vec![4], "o:4/sketches".to_string()));
+        assert_eq!(plate.sketches_folder(), "c0/sketches");
         assert!(matches!(resolve("Lid", &names, &comps), Err(Failure::Input("faces", _))));
     }
 

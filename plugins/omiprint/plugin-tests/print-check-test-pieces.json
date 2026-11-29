@@ -1,0 +1,21 @@
+{
+  "entry": "print-check",
+  "description": "The printer's test pieces all print without support: what the fan, the ladder and the card measure is theirs to measure",
+  "params": {},
+  "design": "test-pieces.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "checked": 12
+      }
+    },
+    "model": {
+      "body_count": 12,
+      "total": {
+        "volume_mm3": 17639.27
+      }
+    },
+    "tolerance": 0.001
+  }
+}

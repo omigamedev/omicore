@@ -1,0 +1,26 @@
+{
+  "entry": "knuckle",
+  "description": "A right knuckle with 8 degrees of KPI and bearing seats for a driven axle",
+  "params": {
+    "axle": "bearings",
+    "side": "right",
+    "kpi": 8
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Knuckle right",
+          "Ball stud 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 4,
+      "total": {
+        "volume_mm3": 5773.886
+      }
+    },
+    "tolerance": 0.001
+  }
+}

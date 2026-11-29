@@ -1,0 +1,34 @@
+{
+  "entry": "steering",
+  "description": "A micro servo's 21T saver, 60 % Ackermann, the links rod ends on threaded rods and bought balls",
+  "params": {
+    "servo": "micro",
+    "rod": "threaded",
+    "ball": "bought",
+    "bought_ball": "auto",
+    "ackermann": 60
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Servo saver 21T",
+          "Bellcrank",
+          "Bellcrank post",
+          "Drag link end 4.8 snap M3",
+          "Tie rod end 4.8 snap M3",
+          "Knuckle left",
+          "Stub axle 5 x 17.8",
+          "Knuckle right"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 27,
+      "total": {
+        "volume_mm3": 25182.85
+      }
+    },
+    "tolerance": 0.001
+  }
+}

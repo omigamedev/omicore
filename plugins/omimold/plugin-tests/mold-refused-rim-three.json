@@ -1,0 +1,18 @@
+{
+  "entry": "mold",
+  "description": "A rim key with three pieces is refused before anything is built",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Steering arm"
+      }
+    ],
+    "key": "rim",
+    "pieces": "3"
+  },
+  "design": "steering-arm.sc",
+  "expect": {
+    "error": "invalid_input"
+  }
+}

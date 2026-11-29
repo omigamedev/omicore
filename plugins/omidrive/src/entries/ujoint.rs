@@ -425,9 +425,9 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         for (k, &(cross, in_axis, after, out_axis)) in chain.iter().enumerate() {
             let at = [0.0, 0.0, plan.centres[k]];
             let (cross_name, after_name) = (run.parts()[cross].name.clone(), run.parts()[after].name.clone());
-            let j = run.turns_about(cross, Some(before), at, axis_dir(in_axis));
+            let j = run.turns_about_own(cross, Some(before), at, axis_dir(in_axis));
             run.name_joint(j, &format!("{cross_name} pins in"));
-            let j = run.turns_about(after, Some(cross), at, axis_dir(out_axis));
+            let j = run.turns_about_own(after, Some(cross), at, axis_dir(out_axis));
             run.name_joint(j, &format!("{after_name} on {cross_name}"));
             before = after;
         }

@@ -1,0 +1,15 @@
+{
+  "entry": "knuckle",
+  "description": "From the scale in a 1/8 design: a 17 mm hex's axle",
+  "params": {},
+  "design": "scale-8.sc",
+  "expect": {
+    "model": {
+      "body_count": 5,
+      "total": {
+        "volume_mm3": 8901.239
+      }
+    },
+    "tolerance": 0.001
+  }
+}

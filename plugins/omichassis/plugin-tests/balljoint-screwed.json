@@ -1,0 +1,25 @@
+{
+  "entry": "balljoint",
+  "description": "A rod end whose ball a screwed ring holds",
+  "params": {
+    "cup": "screwed"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Rod end 6 screwed M3",
+          "Cup ring 6",
+          "Ball stud 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 1839.998
+      }
+    },
+    "tolerance": 0.001
+  }
+}

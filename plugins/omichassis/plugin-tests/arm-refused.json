@@ -1,0 +1,10 @@
+{
+  "entry": "arm",
+  "description": "An arm too short for its two ends is refused",
+  "params": {
+    "length": 12
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

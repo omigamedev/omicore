@@ -1,0 +1,26 @@
+{
+  "entry": "knuckle",
+  "description": "A rear hub carrier on the lower arm's hinge pin, a camber stud at its top",
+  "params": {
+    "type": "rear",
+    "pivot": "pin"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Hub carrier left",
+          "Stub axle 5 x 14.8",
+          "Ball stud 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 3039.319
+      }
+    },
+    "tolerance": 0.001
+  }
+}

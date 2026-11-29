@@ -1,0 +1,33 @@
+{
+  "entry": "mold",
+  "description": "Opened apart along the pull, hemisphere keys, M4 screws",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Steering arm"
+      }
+    ],
+    "key": "hemisphere",
+    "clamp": "m4",
+    "layout": "open"
+  },
+  "design": "steering-arm.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Steering arm mold top",
+          "Steering arm mold bottom"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 180644.7
+      }
+    },
+    "tolerance": 0.001
+  }
+}

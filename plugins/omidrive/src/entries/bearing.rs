@@ -399,7 +399,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             run.turns_on(inner, outer);
             for &e in &elements {
                 // Each goes round the bearing's axis, which lies at −pitch along its own X.
-                run.turns_about(e, Some(outer), [-r.pitch, 0.0, 0.0], [0.0, 0.0, 1.0]);
+                run.turns_about_own(e, Some(outer), [-r.pitch, 0.0, 0.0], [0.0, 0.0, 1.0]);
                 // The cage's speed: the inner race's at the rollers' inner contact over twice
                 // the pitch radius, the same way round.
                 run.geared(inner, e, r.pitch - r.radius, 2.0 * r.pitch, true, false);

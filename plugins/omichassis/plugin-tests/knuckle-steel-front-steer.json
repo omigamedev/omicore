@@ -1,0 +1,26 @@
+{
+  "entry": "knuckle",
+  "description": "A steel stub axle, the tie rod in front of the axle, 6 degrees of caster",
+  "params": {
+    "axle": "steel",
+    "steer": "front",
+    "caster": 6
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Knuckle left",
+          "Ball stud 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 5,
+      "total": {
+        "volume_mm3": 7816.536
+      }
+    },
+    "tolerance": 0.001
+  }
+}

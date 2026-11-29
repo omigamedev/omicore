@@ -1,0 +1,56 @@
+{
+  "entry": "balljoint",
+  "description": "Defaults: a rod end with a snap cup for a 6 mm printed ball, on an M3 shank, and its ball stud in it",
+  "params": {},
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Rod end 6 snap M3",
+          "Ball stud 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 810.0775
+      },
+      "bodies": [
+        {
+          "name": "Rod end 6 snap M3",
+          "volume_mm3": 656.4407,
+          "bbox": {
+            "min": [
+              -4.775,
+              -4.775,
+              0.0
+            ],
+            "max": [
+              12.775,
+              4.775,
+              7.3856
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6",
+          "volume_mm3": 153.6368,
+          "bbox": {
+            "min": [
+              -3.7506,
+              -3.7506,
+              1.375
+            ],
+            "max": [
+              3.7506,
+              3.7506,
+              8.9671
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

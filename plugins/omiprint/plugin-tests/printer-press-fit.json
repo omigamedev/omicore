@@ -10,6 +10,13 @@
     "gap_card": false
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Press-fit ladder 3 mm -0.15 to +0.15"
+        ]
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {

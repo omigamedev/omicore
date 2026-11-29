@@ -1,0 +1,227 @@
+# OmiChassis: a SolidCraft plugin
+
+The corners of an RC model, to 3D print. OmiChassis makes ball joints, rod ends and links,
+suspension arms with their pivot mounts, steering knuckles and hub carriers that take OmiWheels'
+hex hubs, and steering linkages solved for the Ackermann you ask for, driven from a servo through
+a printed servo saver. Every part is a component that prints without supports on its marked face,
+and the parts that move are joined, so SolidCraft's motion steers the wheels. Its commands sit
+behind one button, **Corners**, in the Plugins group on the Model tab, and in the Plugins menu:
+
+| Entry | What it makes |
+|---|---|
+| `balljoint` | **Ball joint**: printed ball studs, rod ends with a snap or a screwed cup, links of a fixed length or on a bought threaded rod or turnbuckle, and cups for bought 4.8, 5.8 and 6.8 mm pivot balls |
+| `arm` | **Suspension arm**: lower and upper A-arms and trailing arms, on a printed, steel or screw hinge pin, in a printed bore or flanged bearings, with their pivot mount on the grid |
+| `knuckle` | **Steering knuckle**: front knuckles on ball studs or a kingpin in a C-hub, with caster, KPI and a steering arm, and rear hub carriers; a stub axle or bearing seats for OmiWheels' hex hubs |
+| `steering` | **Steering linkage**: bellcranks and a drag link, or a rack and pinion, driven by a servo through a printed servo saver, the tie rods made as ball joint links, and the knuckles they steer |
+
+![A front axle: two knuckles on their A-arms, the bellcranks, drag link and tie rods](images/omichassis-landscape.png)
+
+Everything OmiChassis makes is ordinary SolidCraft modelling: sketches extruded and revolved,
+named after the part ("Rod end 6 snap M3 seat", "Knuckle left axle hole"). A run is a single undo
+step. The plugin needs no file, network or settings access. The pictures here are SolidCraft's own
+renders of what OmiChassis made.
+
+## Install
+
+**Requires SolidCraft 0.51.0 or later.** OmiChassis' version follows the SolidCraft release it
+targets: 0.51.0 is built for SolidCraft 0.51 and tested on 0.51.2.
+
+Download `omichassis-0.51.0.zip` from the
+[latest release](https://github.com/omigamedev/omichassis/releases/latest). In SolidCraft
+(desktop), open **Preferences > Plugins > Install plugin…** and pick it. The review lists the
+SolidCraft commands it may use (sketches, extrudes, revolves, cylinders, components, joints, the
+design's parameters and print faces); it asks for no file or network access.
+
+Sizes left at 0 come from the design's scale (`omi_scale`, 10 for 1/10 when there is none): a
+1/10 car's ball is 6 mm, its arms 70 and 55 mm, its wheelbase 260 and its kingpins 160 mm apart.
+
+## Ball joints, rod ends and links
+
+![A ball stud, rod ends with a snap and a screwed cup, a printed link and a turnbuckle link](images/ball-joints.png)
+
+| Make | What it is |
+|---|---|
+| **Ball stud** | A printed ball on a 45° cone and a flange: it prints standing on the flange, so nothing overhangs. An M3 set screw holds it in its part, half in each |
+| **Rod end** (default) | A cup that holds the ball, on a shank with a hole for an M3 (or M4) threaded rod, and its ball stud in it |
+| **Link** | Two cups a fixed length apart, ball to ball: one printed part, or two rod ends on a bought threaded rod or turnbuckle |
+
+**Ball**: printed (6 mm at 1/10, at least 4.8 so its screw fits; the stud takes the largest
+thread its neck can hold), or a bought steel pivot ball of 4.8 or 5.8 mm on M3 or 6.8 mm on M4,
+which the cup is sized for and which is shown as a reference body.
+
+A rod end turns every way on a ball joint about its ball's centre; a link swings on its first
+ball, its second ball swinging in the other cup.
+
+### Cups and the fit of the ball
+
+| Cup | How it holds the ball |
+|---|---|
+| **Snap lip** (default) | A lip 0.25 mm narrower than the ball (0.5 in TPU), split into 3 to 6 fingers that spring open as it snaps in. The lip's underside leans within the overhang limit, and the ball keeps 10° and more to swing |
+| **Screwed ring** | The cup is open to the ball's equator; a ring held by two M2 screws, cutting their thread in the cup, holds the ball. It comes apart without force |
+
+**Seat fit**: the seat is the ball, the printer's hole compensation and one of the profile's fits:
+snug (the default, 0.15 mm on the P2S: it turns with little play), sliding (0.35: it turns
+freely) or press (−0.05: a little friction holds it where it is put). Cups open upward as they
+print; the seat's floor is a cone, the mouth flared.
+
+### Links and turnbuckles
+
+A **printed rod** makes the link one part, a bar between two cups: a fixed length, so print
+another to change it. A **threaded rod** or a **turnbuckle** (left- and right-hand threaded, to
+change the length in place) joins two rod ends; the reply gives the rod's length, what the shanks
+leave of the link's length, and how deep it goes into each.
+
+## Suspension arms
+
+![A lower and an upper A-arm, a clevis arm on bearings and a trailing arm, with their mounts](images/arms.png)
+
+| Arm | What it is |
+|---|---|
+| **Lower A-arm** (default) | A wishbone printed flat as it is used: a hinge boss along its inner edge, a ball cup or a pin clevis at its outer end, shock holes along it. 70 mm at 1/10 |
+| **Upper A-arm** | Printed the other way up, its cup opening down onto the knuckle's upper ball. 55 mm at 1/10 |
+| **Trailing arm** | Swings about a pin across the car, the wheel's axle in its far end: printed on its side, so both bores stand upright and round |
+
+The arm swings on a revolute joint about its hinge pin, held to its mount, between −30° and 30°.
+**Pin yaw** turns the pin in plan view and **pin pitch** tilts it along the car (anti-squat and
+kick-up); the reply gives the axis.
+
+### Pivots, pins and bushings
+
+**Hinge pin**: printed (lying on a flat, with a head, held by a piece of filament through its far
+end: 3 mm at 1/10, at least 2.5), a bought steel pin held by E-clips, or an M3 or M4 screw with a
+nylon-insert nut. **Arm turns in**: its own bore, a sliding fit on the pin, or a bought flanged
+bearing at each end of each bore (a press fit). The mount's ears hold the pin snug.
+
+### Shock holes and ball seats
+
+Up to six holes along the arm, from 55 % of its length to clear of its outer end, take the shock's
+lower ball stud or an M3 screw. A ball cup at the outer end is the ball joint's: the same seat fit
+and lip. A **pin clevis** instead has two lugs and a pin across them, for a C-hub's or a hub
+carrier's boss.
+
+### Pivot mounts and the grid
+
+**Build its pivot mount** makes the base that holds the hinge pin: two ears either side of the
+arm's boss and a plate with the grid's holes (Omi's 10 mm grid, or the TOY grid), so it bolts to a
+chassis plate. Leave it out to hold the pin in a part of your own.
+
+## Knuckles and hub carriers
+
+![A ball-stud knuckle, a kingpin knuckle in its C-hub, a rear carrier and a knuckle on bearings](images/knuckles.png)
+
+| Knuckle | Pivots |
+|---|---|
+| **Steering knuckle** (default) | **Ball studs** top and bottom, in the arms' cups: a true double wishbone, the steering axis through the balls. Or a **kingpin in a C-hub**: the knuckle turns on a pin through the C-hub, which carries the caster and goes on the lower arm's clevis and a camber link |
+| **Rear hub carrier** | Ball studs, or a **hinge pin** through its foot (the lower arm's clevis) and a camber stud at the top. It does not steer; its arm takes a toe link |
+
+A knuckle prints **flat on its inboard face**, the axle near upright: its studs' seats and its
+kingpin lie flat, as round pilots and teardrops, and its steering arm stands on the bed under a
+sloping top. The **steering arm** (15 mm at 1/10) points back and in with the tie rod behind the
+axle, or forward and out in front of it, at the angle the steering solves for. **Side**: a right
+knuckle is the left one mirrored. A front knuckle steers on a revolute joint about its steering
+axis, as far as its **lock** each way.
+
+### Caster, KPI, scrub and trail
+
+The steering axis leans back by the **caster** (10° by default) and in at the top by the **KPI**
+(kingpin inclination, 0°). The knuckle is drawn flat and leans its axle instead, so it still prints
+without supports. The reply gives what the corner does on the road:
+
+- **Scrub radius**: where the steering axis meets the ground, from the tyre's middle: the wheel's
+  offset from the axis, less r tan(KPI). Small and positive is usual.
+- **Trail**: how far the axis meets the ground ahead of the tyre's contact, r tan(caster) less the
+  axis' offset along the car. It makes the wheels come back straight.
+- **Camber at lock**: how much the caster and KPI lean the inside and outside wheels as they steer.
+
+### Axles and wheel hubs
+
+The axle takes OmiWheels' hex hubs (7, 12, 14, 17 or 24 mm, from the scale by default: 12 on a
+5 mm axle at 1/10):
+
+| Axle | What goes in |
+|---|---|
+| **Printed stub axle** (default) | A stub printed lying on a flat, pressed in: OmiWheels' free-turning hub turns on it, held by a screw and washer |
+| **Steel stub axle** | A bought steel axle pressed in, the hub held by an E-clip or a collar |
+| **Bearing seats** | Two bought bearings (MR115 for a 5 mm axle) in press-fit seats, for a driven axle carrying OmiWheels' pinned hub; the bore between them passes the axle clear |
+
+The **wheel's diameter** (85 at 1/10) places the knuckle's balls and the scrub radius.
+
+## Steering linkages
+
+![The bellcrank linkage, its servo and saver, steering both knuckles](images/steering-bellcrank.png)
+
+| Linkage | How the servo steers |
+|---|---|
+| **Bellcranks and drag link** (default) | Two bellcranks, the right one the servo saver on the servo's output, the left one on a post with the grid's holes, joined by a drag link: the tie rods run from their output arms |
+| **Rack and pinion** | A rack sliding across the car on a dovetail rail, its pinion the servo saver's ring: the tie rods run from the rack's ends |
+
+![The rack and pinion](images/steering-rack.png)
+
+The tie rods and the drag link are the ball joint's links, printed or on threaded rods, and with
+**Build the knuckles too** the linkage makes both front knuckles, mirrored, with the solved
+steering arms. Every link swings on a ball at each end, so the loops close through the saver, the
+bellcranks and the knuckles: drive the saver's joint and both wheels steer.
+
+![The saver driven: both knuckles steer, the inside one further](images/steering-motion.gif)
+
+### Ackermann
+
+In a turn the inside wheel runs on a smaller circle than the outside one, so it should steer
+further: with **Ackermann's geometry** (100 %) every wheel turns about one centre on the rear
+axle's line, cot δo − cot δi = w / L, from the **wheelbase** L and the **kingpin distance** w (the
+track at the steering axes). 0 % steers both wheels alike; below 0 is anti-Ackermann, the outside
+wheel turning more, for racing.
+
+The steering arms' angle is solved, by least squares over the range up to the **lock**, for the
+percentage asked: the textbook rule, arms pointing at the rear axle's middle, gives only about half
+of it with a linkage of the usual size. The reply's `ackermann` table gives, every 5° of the inside
+wheel up to the lock, the outside wheel's angle, the ideal one for Ackermann, the percentage and the
+error, and the turning radius at full lock.
+
+### The servo saver
+
+The saver is one printed part: a hub on the servo's output and a ring, joined by thin skewed spokes
+that bend when a wheel is hit and spare the servo's gears. It holds the servo's output by a
+**printed spline** (Futaba 25T, Hitec 24T, JR 23T, 21T micro, 15T feather; **Spline calibration**
+adds to its diameter on top of the hole compensation: print one, try it, and raise it if it is too
+tight) or by the servo's own **bought horn**, screwed to the hub at its holes' radius. It prints
+upside down, its spline opening upward. The reply gives how far the servo turns each way to reach
+the lock; more than 60° is refused (servos turn about 45°).
+
+## Fits and printing
+
+OmiChassis reads the printer profile from the design (`print_*` parameters, written by OmiPrint's
+**Printer profile**; a design without them takes a Bambu Lab P2S with a 0.4 mm nozzle). Fits,
+walls, gaps and the overhang limit don't scale.
+
+| What | From the profile | P2S |
+|---|---|---|
+| Every hole and pocket | + hole compensation | + 0.2 mm |
+| Ball seats | + the seat fit asked for | + 0.15 (snug) |
+| Hinge pins in the mount's ears, kingpins in the C-hub | + the snug fit | + 0.15 |
+| Arms and knuckles turning on their pins, a trailing arm's axle bushing | + the sliding fit | + 0.35 |
+| Bearing seats, a pressed-in stub axle | + the press fit | − 0.05 |
+| The axle passing between bearings | + the loose fit | + 0.55 |
+| Cup lips, cones, the rack's groove | the overhang limit | 46° |
+| Bed edges and hole mouths on the bed | a 45° foot, twice the elephant's foot | 0.4 |
+
+Every part marks its print face (`body.print_face`), so **File › Send to Slicer** lays it on the
+bed the way it was drawn to print. Arms and knuckles want PETG or nylon, 4 walls and 40 to 50 %
+infill. **Previews** leave out the print faces, the joints and the bought parts, so the form's
+preview keeps up as you type. Clear **Joints** to place the parts only.
+
+## Source
+
+OmiChassis is built from [omicore](https://github.com/omigamedev/omicore), the code all the Omi
+plugins share, held here in `core/` and pinned to the commit each release is built from:
+`plugins/omichassis/` there holds its commands, forms, icons, pictures and tests.
+
+```bash
+git clone --recursive https://github.com/omigamedev/omichassis
+cd omichassis
+./build.sh          # builds omichassis-<version>.zip from core/
+```
+
+## License
+
+[MIT](LICENSE).

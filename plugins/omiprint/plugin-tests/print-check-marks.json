@@ -1,0 +1,26 @@
+{
+  "entry": "print-check",
+  "description": "The shelf's problem marked by a red sphere, in a component of its own",
+  "params": {
+    "marks": true
+  },
+  "design": "shelf.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": false,
+        "marks": {
+          "component": "Print check marks",
+          "count": 1
+        }
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 20268.08
+      }
+    },
+    "tolerance": 0.001
+  }
+}

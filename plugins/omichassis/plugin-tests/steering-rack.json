@@ -1,0 +1,30 @@
+{
+  "entry": "steering",
+  "description": "A rack and pinion, the pinion the servo saver's ring, the rack on a dovetail rail",
+  "params": {
+    "mechanism": "rack"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Servo saver pinion 25T",
+          "Steering rack m1 x8",
+          "Rack rail",
+          "Ball stud 6",
+          "Tie rod 6 x 46.42",
+          "Knuckle left",
+          "Stub axle 5 x 20",
+          "Knuckle right"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 18,
+      "total": {
+        "volume_mm3": 51182.59
+      }
+    },
+    "tolerance": 0.001
+  }
+}

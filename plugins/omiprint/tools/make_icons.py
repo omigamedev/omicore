@@ -236,7 +236,37 @@ def print_group():
     return dw
 
 
-ICONS = {"printer": printer, "fastener": fastener, "print": print_group}
+def tick(dw, at, size):
+    """A check mark standing upright, facing the viewer, its corner at `at`."""
+    u = (1 / math.sqrt(2), -1 / math.sqrt(2), 0.0)
+    pts = [(0.0, 0.5), (0.13, 0.63), (0.35, 0.41), (0.87, 0.93), (1.0, 0.8), (0.35, 0.15)]
+    ring = [(at[0] + size * s * u[0], at[1] + size * s * u[1], at[2] + size * (z - 0.4)) for s, z in pts]
+    dw.face([ring], ACTIVE[1])
+
+
+def print_check():
+    """The print check: a part on the bed whose shelf overhangs, found (the blue roles), and a tick."""
+    dw = Drawing("Print check")
+    prism(dw, [(0.0, square(1.0)), (0.12, square(1.0))], PASSIVE)
+    wall = [(-0.8, -0.5), (-0.35, -0.5), (-0.35, 0.5), (-0.8, 0.5)]
+    prism(dw, [(0.12, wall), (1.0, wall)], PASSIVE)
+    shelf = [(-0.35, -0.5), (0.4, -0.5), (0.4, 0.5), (-0.35, 0.5)]
+    prism(dw, [(0.6, shelf), (0.82, shelf)], ACTIVE)
+    tick(dw, (0.35, -0.75, 1.25), 1.0)
+    return dw
+
+
+def split():
+    """Split: a part cut across, its top half lifted off, the dowels that join the halves between."""
+    dw = Drawing("Split")
+    prism(dw, [(0.0, square(0.9)), (0.42, square(0.9))], PASSIVE)
+    for c in ((-0.5, 0.5), (0.5, -0.5)):
+        cylinder(dw, c, 0.2, 0.42, 0.95, ACTIVE)
+    prism(dw, [(1.15, square(0.9)), (1.57, square(0.9))], PASSIVE)
+    return dw
+
+
+ICONS = {"printer": printer, "print-check": print_check, "fastener": fastener, "split": split, "print": print_group}
 
 
 def main() -> None:

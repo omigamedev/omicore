@@ -5,6 +5,24 @@
     "mode": "pieces"
   },
   "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Hole ladder 2-10 mm +0.2",
+          "Press-fit ladder 5 mm -0.15 to +0.15",
+          "Overhang fan 35-75 deg",
+          "Bridge ladder 5-20 mm",
+          "Gap card 0.15-0.5 mm card",
+          "Gap card 0.15-0.5 mm coin 0.15",
+          "Gap card 0.15-0.5 mm coin 0.2",
+          "Gap card 0.15-0.5 mm coin 0.25",
+          "Gap card 0.15-0.5 mm coin 0.3",
+          "Gap card 0.15-0.5 mm coin 0.35",
+          "Gap card 0.15-0.5 mm coin 0.4",
+          "Gap card 0.15-0.5 mm coin 0.5"
+        ]
+      }
+    },
     "model": {
       "body_count": 12,
       "total": {

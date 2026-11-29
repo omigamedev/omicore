@@ -4,17 +4,17 @@
 //! in its marked orientation, and carries holes on the building-block grid.
 //!
 //! - [`cells`], [`motors`], [`servos`], [`packs`]: the bought parts, from their drawings, and the
-//!   checks against them (spring travel, screw depth). Pure data and math, tested natively.
+//!   checks against them (spring travel, screw depth). Pure data and math, tested natively. The
+//!   servos are omicore's table, which OmiChassis' servo savers share.
 //! - [`shapes`]: the 2-D outlines the parts are drawn from.
 //! - [`entries`]: the commands, each with its form and how it builds what the form asks for.
 
-pub use omicore::{grid, hardware, kit, manifest, model, outline, schema, settings, sketch, Failure, Host};
+pub use omicore::{grid, hardware, kit, manifest, model, outline, schema, servo as servos, settings, sketch, Failure, Host};
 
 pub mod cells;
 pub mod entries;
 pub mod motors;
 pub mod packs;
-pub mod servos;
 pub mod shapes;
 
 /// The host commands the plugin may call: the manifest's `runtime.commands`.

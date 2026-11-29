@@ -1,0 +1,25 @@
+{
+  "entry": "arm",
+  "description": "A 55 mm upper A-arm, printed upside down, its cup opening down",
+  "params": {
+    "type": "upper"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Upper arm 55",
+          "Arm mount 30",
+          "Hinge pin 3 x 41.6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 9684.05
+      }
+    },
+    "tolerance": 0.001
+  }
+}
