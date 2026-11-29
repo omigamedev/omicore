@@ -260,10 +260,10 @@ impl<'h> Run<'h> {
 
     /// Starts a run whose parts go into the design itself, whatever component is active; that
     /// component is active again when the run finishes, in the placement the user activated. For
-    /// parts whose features pick their own
-    /// edges and faces by points, such as chamfers and print faces: SolidCraft 0.51.2 authors
-    /// features in a component placed away from the origin inconsistently, and a chamfer picked
-    /// there fails the run. One more host call when a component is active.
+    /// parts whose features pick their own edges and faces by points, such as chamfers and print
+    /// faces: SolidCraft 0.51.2 authors features in a component placed away from the origin
+    /// inconsistently, and a chamfer picked there fails the run. One more host call when a
+    /// component is active.
     pub fn start_in_design(host: &'h mut dyn Host, stems: &[String], plane: &str) -> Result<Self, Failure> {
         let mut run = Run::start(host, stems, plane)?;
         if run.home != 0 {
