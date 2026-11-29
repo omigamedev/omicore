@@ -242,12 +242,9 @@ Export keeps them apart.
   one), so a print face SolidCraft refuses fails the case. `./build.sh --plugin <id> --test`
   fails on a case that fails and on an entry no case covers.
 - The manifest stays under 64 KiB and 32 entries (a unit test checks both).
-- **CI** (`.github/workflows/ci.yml`) runs on every push and pull request: `cargo test
-  --workspace`, `./build.sh --plugin <id>` for every plugin under `plugins/`, and
-  `tools/check_publish.py` (Publishing, below). GitHub's runners have no SolidCraft, so CI checks
-  no package in SolidCraft (build.sh says it skipped that), and the host tests stay on a machine
-  with SolidCraft, as does `host-check`, which builds against a SolidCraft checkout.
-- **`tools/test_all.sh [<id> ...]`** runs them there: `cargo test`, then `./build.sh --plugin
+- There is no CI on GitHub: everything runs on a machine with SolidCraft, which GitHub's runners
+  don't have, as does `host-check`, which builds against a SolidCraft checkout.
+- **`tools/test_all.sh [<id> ...]`** runs every test: `cargo test`, then `./build.sh --plugin
   <id> --test` for each plugin (every one by default), with `SOLIDCRAFT_CLI` or the
   `solidcraft-cli` on the `PATH`, and prints one table of each crate's unit tests and each
   plugin's host cases, with what failed after it; each step's log stays in
@@ -295,11 +292,11 @@ The drafts of a plugin's files are in its `publish/` here, and `tools/shots.py` 
 - `workshop-description.md`: the listing's description, pasted into the listing's Edit ›
   Description on the Workshop.
 - `README.md` for GitHub, `release-notes/<version>.md`, and `images/`.
-- `.github/workflows/ci.yml` and `release.yml`, copied from omicore's `templates/plugin-repo/`.
+- `release.sh`, copied from omicore's `templates/plugin-repo/`.
 - Versions follow SolidCraft: 0.51.z for SolidCraft 0.51.
 
 `python tools/check_publish.py [<id> ...]` checks the drafts of every plugin that has a
-`publish/`, and CI runs it on every push:
+`publish/`; run it before merging into main:
 
 - the Workshop's limits, and the cover first: the first image is the first still of
   `shots.json`, 4:3;
@@ -314,28 +311,21 @@ It prints each plugin's checks and exits 1 on any problem. In a plugin's reposit
 `python3 core/tools/check_publish.py --listing .` checks its own files against the crate in
 `core/`, and the pictures in `images/` themselves (there, at most 10 MiB, of their type).
 
-The workflows in `templates/plugin-repo/.github/workflows/` build a plugin's repository on
-GitHub:
-
-- `ci.yml`, on every push to a branch and every pull request: `core/build.sh --plugin <id>`
-  (omicore's and the plugin's unit tests too) and `check_publish.py --listing .`.
-- `release.yml`, on a tag `v<version>`: it stops unless the tag is `v` and
-  `solidcraft-workshop.json`'s version, builds `<id>-<version>.zip` through `core/build.sh`,
-  checks the listing, and attaches the zip to the tag's release, or makes the release (titled
-  "<name> <version>", with `release-notes/<version>.md` as its notes) when there is none yet. A
-  zip already attached is never replaced.
-
-Both need `core/` at an omicore with the workspace; one without `tools/check_publish.py` gets a
-warning and no listing check. Neither runs the host tests (no SolidCraft on GitHub's runners), so
-a release is tested before it is tagged:
+A release is made with the GitHub CLI (`gh`, signed in) from a machine with SolidCraft, by the
+plugin repository's `release.sh` (copied from `templates/plugin-repo/release.sh`). It reads the
+id, name and version from `solidcraft-workshop.json`, checks the tree is clean and on main with
+`release-notes/<version>.md`, builds `<id>-<version>.zip` through `core/build.sh --test` (so the
+host tests run in SolidCraft), checks the listing (`core/tools/check_publish.py --listing .`), then
+tags `v<version>`, pushes main and the tag, and makes the GitHub release ("<name> <version>", with
+the release notes and the zip), or attaches the zip to the release when one is already there. A
+zip already attached is never replaced. `./release.sh --dry-run` stops before tagging. The steps:
 
 1. In omicore, set the plugin's version (its `Cargo.toml`) and its drafts in `publish/`, and
    merge. Make its pictures with `tools/shots.py` (`target/omi/<id>/images/`).
 2. In the plugin's repository, on a branch, move `core/` to that commit (`git -C core fetch &&
    git -C core checkout <commit>`), copy in the drafts (`cp -r core/plugins/<id>/publish/. .`)
    and put the pictures in `images/`.
-3. Run `./build.sh --test` and `python3 core/tools/check_publish.py --listing .`, merge into
-   main, tag `v<version>` and push both (`git push origin main v<version>`): main's listing
-   names the tag, which holds its pictures. The release workflow attaches the zip.
-4. Once the release has it, refresh the listing on the Workshop from GitHub: it reads
-   `solidcraft-workshop.json` from main, the pictures at the tag and the package from the release.
+3. Run `./release.sh --dry-run`, then merge into main and run `./release.sh` there: main's
+   listing names the tag, which holds its pictures, and the release holds the zip.
+4. Refresh the listing on the Workshop from GitHub: it reads `solidcraft-workshop.json` from main,
+   the pictures at the tag and the package from the release.

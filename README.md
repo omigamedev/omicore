@@ -52,15 +52,14 @@ tools/            the licence list every package carries, the writer of every pl
                   plugins' Workshop pictures (shots.py), the check of their publishing drafts
                   (check_publish.py), every test of every plugin at once (test_all.sh) and
                   OmiGears' support-free audit (print_audit.py)
-templates/        the GitHub workflows of a plugin repository: CI, and the release from a tag
+templates/        a plugin repository's release.sh: tests, tags and publishes a release with gh
 wit/              SolidCraft's plugin interface
 build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 ```
 
-CI (`.github/workflows/ci.yml`) runs the unit tests, builds every plugin and checks the
-publishing drafts on every push and pull request. GitHub's runners have no SolidCraft, so the host
-tests run on a machine with SolidCraft: `tools/test_all.sh` runs every test of every plugin and
-prints one table of the results ([the plugin guide](docs/plugin-guide.md#tests)).
+There is no CI on GitHub: the tests run on a machine with SolidCraft. `tools/test_all.sh` runs
+every test of every plugin and prints one table of the results, and `tools/check_publish.py`
+checks the publishing drafts ([the plugin guide](docs/plugin-guide.md#tests)).
 
 | Where | What is in it |
 |---|---|
@@ -175,10 +174,10 @@ OmiGears, and omigears' `build.sh` falls back to it.
 
 To release a plugin: set its version here and push; in its repository, move `core/` to that commit,
 set the version in `solidcraft-workshop.json`, write the release notes, run `./build.sh --test`,
-then tag `v<version>` and publish the release with the zip (each repository's README has the
-commands). With `templates/plugin-repo/.github/workflows/` copied into the repository, pushing the
-tag is the last step: its release workflow builds the zip from `core/`, checks it and the listing,
-and attaches it to the release ([the plugin guide](docs/plugin-guide.md#publishing-in-the-plugins-own-repository)). A
+then tag `v<version>` and publish the release with the zip. The repository's `release.sh` (from
+`templates/plugin-repo/`) does those last steps with the GitHub CLI: it builds the zip from `core/`
+with the host tests, checks it and the listing, tags, pushes and makes the release
+([the plugin guide](docs/plugin-guide.md#publishing-in-the-plugins-own-repository)). A
 plugin's version follows the SolidCraft release it targets: 0.51.z for SolidCraft 0.51.
 
 ## How SolidCraft plugins work
