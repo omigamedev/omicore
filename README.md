@@ -68,7 +68,7 @@ build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 | `plugins/omigears/src/edit.rs` | The records and Edit gear |
 
 `./build.sh --plugin <id>` writes the plugin's `plugin.json` (`cargo run -p <id> --example
-manifest`), runs the tests of omicore and the plugin, builds the component, and zips the
+<id>-manifest`), runs the tests of omicore and the plugin, builds the component, and zips the
 package: the manifest, the component, the licence, `THIRD-PARTY-LICENSES.txt`, the plugin's
 `icons/*.svg` and its `pictures/`, when it has any. Everything but the zip goes under
 `target/omi/<id>/`. When it finds `solidcraft-cli` (on the `PATH`, or named by `SOLIDCRAFT_CLI`;

@@ -20,3 +20,9 @@ wit-bindgen.workspace = true
 
 [dev-dependencies]
 omicore = { workspace = true, features = ["fake"] }
+
+# plugin.json, written from the entries (build.sh runs it): named for the plugin, so the plugins'
+# examples don't collide in target/.
+[[example]]
+name = "omigears-manifest"
+path = "examples/manifest.rs"
