@@ -7,6 +7,8 @@
 //! The screw-depth check: a screw through a plate `t` thick reaches `length − t` into the motor,
 //! which must stay within the drawing's "usable machine screw length" (an RS-540's 5.0: a 3 mm
 //! plate takes M3 × 8 at most), and should hold by three threads at least.
+//!
+//! OmiPower's motor mounts and OmiDrive's gearboxes bolt to the same faces, so the table is here.
 
 /// A metric thread the motors are tapped for.
 #[derive(Clone, Copy, Debug, PartialEq)]
