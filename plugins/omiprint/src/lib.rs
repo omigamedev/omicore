@@ -11,9 +11,11 @@
 
 pub use omicore::{Failure, Host};
 
+pub mod analysis;
 pub mod entries;
 pub mod geom;
 pub mod holes;
+pub mod mesh;
 pub mod pieces;
 
 use omicore::manifest;
