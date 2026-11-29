@@ -787,9 +787,10 @@ fn every_input_of_every_entry_can_change_without_the_plugin_failing() {
                     match build(&mut h, entry.name, params.clone()) {
                         Ok(out) => {
                             assert!(out["components"].as_array().is_some_and(|c| !c.is_empty()), "{} {params}", entry.name);
-                            // Every part is laid on a print face: SolidCraft was asked for each.
+                            // Every part's body is laid on a print face (a printed worm's two halves
+                            // each on its own): SolidCraft was asked for each.
                             assert!(out.get("warnings").and_then(Value::as_array).is_none_or(|w| w.iter().all(|w| !w.as_str().unwrap_or("").contains("print face"))), "{} {params}: {out}", entry.name);
-                            assert_eq!(h.print_faces.len(), h.comps.len(), "{} {params}: a print face for each part", entry.name);
+                            assert_eq!(h.print_faces.len(), h.bodies().len(), "{} {params}: a print face for each body", entry.name);
                         }
                         Err(Failure::Input(..)) => assert!(untouched(&h), "{} {params}: refused after {:?}", entry.name, h.names()),
                         Err(other) => panic!("{} {params}: {other:?}", entry.name),
