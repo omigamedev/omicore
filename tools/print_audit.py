@@ -11,9 +11,10 @@ usage: python tools/print_audit.py [case ...] [--jobs N] [--json FILE] [--keep D
   --keep   keep the designs the cases made in DIR (default: a scratch folder, removed after)
 
 Build both packages first (./build.sh --plugin omigears and ./build.sh --plugin omiprint): it
-installs omigears-<version>.zip and omiprint-<version>.zip into a scratch plugins folder of its own
-(solidcraft-cli run --plugins-dir), never SolidCraft's. SolidCraft's plugin test runs one plugin's
-entry a case, so this two-plugin check is a script, not host cases.
+installs the zips they made (target/omi/<id>/<id>-<version>.zip, as tools/built.py finds them) into
+a scratch plugins folder of its own (solidcraft-cli run --plugins-dir), never SolidCraft's.
+SolidCraft's plugin test runs one plugin's entry a case, so this two-plugin check is a script, not
+host cases.
 
 For each body the print check stands on its print face: the reply's `up`. Where the check cannot
 find the face SolidCraft marked (it names faces differently from body.print_faces on some bodies
@@ -40,7 +41,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from plugin_tests import CLI, built_zip, cmd  # noqa: E402
+import built  # noqa: E402
+from plugin_tests import CLI, cmd  # noqa: E402
 
 # (name, entry, inputs): each entry's defaults, then the inputs that strain its printing most:
 # small and large modules, bores of every shape, hubs, mates, extreme angles and tooth counts.
@@ -164,7 +166,7 @@ class Audit:
         self.plugins.mkdir()
         self.designs = Path(keep) if keep else self.work / "designs"
         self.designs.mkdir(parents=True, exist_ok=True)
-        self.approval = {pid: self.run("install", [cmd("plugin.install", path=str(built_zip(pid)))])[0]["approval"] for pid in ("omigears", "omiprint")}
+        self.approval = {pid: self.run("install", [cmd("plugin.install", path=str(built.package(pid)))])[0]["approval"] for pid in ("omigears", "omiprint")}
 
     def close(self):
         shutil.rmtree(self.work, ignore_errors=True)
