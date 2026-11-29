@@ -22,12 +22,12 @@
     "model": {
       "body_count": 2,
       "total": {
-        "volume_mm3": 7601.108
+        "volume_mm3": 7602.908
       },
       "bodies": [
         {
           "name": "Finger joint A",
-          "volume_mm3": 3837.049,
+          "volume_mm3": 3837.949,
           "bbox": {
             "min": [
               -45.05,
@@ -43,7 +43,7 @@
         },
         {
           "name": "Finger joint B",
-          "volume_mm3": 3764.059,
+          "volume_mm3": 3764.959,
           "bbox": {
             "min": [
               4.95,

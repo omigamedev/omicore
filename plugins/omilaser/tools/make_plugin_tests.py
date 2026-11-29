@@ -65,6 +65,8 @@ designs = {
     "mount.sc": mount(),
     "shell.sc": shell(),
     "deck.sc": [laser.entry("plate", {"kind": "deck"})],
+    "paper.sc": [laser.entry("laser", {"material": "paper"})],
+    "plywood-7.sc": [laser.entry("laser", {"sheet": 7})],
 }
 
 PIECES = ["Kerf comb", "Fit ladder slots", "Fit ladder tabs", "Hole gauge", "Finger joint A", "Finger joint B", "Engrave grid"]
@@ -74,11 +76,15 @@ TOP_FACE = face("Mount", 0, [6.104061, 1.703201, 6.0])
 cases = [
     ("laser", "laser", "Defaults: a 10 W blue diode cutting 3 mm birch plywood, kept in the design's laser_* parameters; nothing is built", {}, None, {"outlines_grow_mm": 0.05}, None),
     ("laser-mdf-20w", "laser", "MDF on a 20 W diode with the kerf read off the comb, 0.12: the table's cutting speed doubled, its engraving power halved, the outlines grown 0.06", {"material": "mdf", "watts": 20, "kerf": 0.12}, None, {"outlines_grow_mm": 0.06}, None),
+    ("laser-5w", "laser", "A 5 W diode on plywood: scoring and engraving at 100 %, slowed to the table's energy, 18.8 and 33.3 mm/s, where 160 and 180 % would be wanted", {"watts": 5}, None, {"profile": {"score": {"power_percent": 100.0, "speed_mm_s": 18.8}, "engrave": {"power_percent": 100.0, "speed_mm_s": 33.3}}}, None),
     ("laser-kerf-on-layer", "laser", "Acrylic, the kerf made up on LightBurn's layer: the outlines are drawn as the parts come out", {"material": "acrylic", "kerf_in": "layer"}, None, {"outlines_grow_mm": 0.0}, None),
     ("laser-pieces", "laser", "Every test piece, side by side: the kerf comb, the fit ladder's slots and tabs, the hole gauge, a finger-joint pair and the engraving grid, each scoring its own numbers", {"mode": "pieces"}, None, {"pieces": PIECES, **faces(*PIECES)}, None),
     ("laser-pieces-kerf", "laser", "The kerf comb alone, cut as drawn: its ten strips are bodies of their own", {"mode": "pieces", "piece": "kerf"}, None, {"pieces": ["Kerf comb"], **faces("Kerf comb")}, None, True),
     ("laser-pieces-joint", "laser", "The finger-joint pair at 0.1 mm of play", {"mode": "pieces", "piece": "joint", "play": 0.1}, None, {"pieces": ["Finger joint A", "Finger joint B"], **faces("Finger joint A", "Finger joint B")}, None, True),
     ("laser-refused-watts", "laser", "A laser of 500 W is refused before anything is changed", {"watts": 500}, None, None, "invalid_input"),
+    ("laser-refused-kerf", "laser", "A kerf of 0.005 mm, under the 0.01 every laser part reads the profile from, is refused before it is saved", {"kerf": 0.005}, None, None, "invalid_input"),
+    ("laser-pieces-paper", "laser", "The fit ladder for the table's 0.2 mm paper and the diode's 0.1 mm kerf: slots 0.16 to 0.24 in steps of 0.01, tabs 0.40 down to 0.34", {"mode": "pieces", "piece": "fits"}, "paper.sc", {"pieces": ["Fit ladder slots", "Fit ladder tabs"], **faces("Fit ladder slots", "Fit ladder tabs")}, None, True),
+    ("laser-pieces-thick", "laser", "The fit ladder for 7 mm plywood: tabs up to 14 wide, their pitch and the slot bar's notch spaced so none runs into another", {"mode": "pieces", "piece": "fits"}, "plywood-7.sc", {"pieces": ["Fit ladder slots", "Fit ladder tabs"], **faces("Fit ladder slots", "Fit ladder tabs")}, None, True),
     ("plate", "plate", "Defaults: a grid plate 12 x 8 on the Omi grid, an M3 clearance hole in every pitch square, grown for the kerf, its name and size scored", {}, None, faces("Grid plate 12 x 8"), None, True),
     ("plate-toy-pins", "plate", "A plate 10 x 6 on the 8 mm toy grid, holes for printed pins: the grid's hole and the printer's snug fit", {"grid": "toy", "holes": "pins", "columns": 10, "rows": 6}, None, faces("Grid plate 10 x 6"), None),
     ("plate-deck", "plate", "A deck: a micro servo's cut-out and its ear holes, a pair of strap slots for the battery, grid holes clear of both", {"kind": "deck"}, None, faces("Deck 12 x 8"), None, True),
@@ -89,6 +95,7 @@ cases = [
     ("plate-template-window", "plate", "The body seen from above, a frame round it with its outline as the window, to trace inside", {"kind": "template", "source": pick("Shell"), "view": "top", "trace": "window", "margin": 10}, "shell.sc", faces("Shell trim template"), None),
     ("plate-refused-servo", "plate", "A servo off the deck is refused before anything is built", {"kind": "deck", "servo_x": 80}, None, None, "invalid_input"),
     ("plate-refused-no-face", "plate", "A gasket with no face picked is refused", {"kind": "gasket"}, None, None, "invalid_input"),
+    ("plate-corner-round", "plate", "A grid plate 12 x 8 asked for 20 mm corners, which would leave its corner holes outside it: rounded to 10.5, a wall of 1 mm round each corner hole", {"corner": 20}, None, {"corner_mm": 10.5, **faces("Grid plate 12 x 8")}, None),
     ("box", "box", "Defaults: a finger-jointed box 80 x 50 x 30 inside in 3 mm plywood, open, 40 M3 holes on the Omi grid in its floor, each panel laid flat and placed again in the box", {}, None, panels("floor", "front", "back", "left", "right"), None, True),
     ("box-after-deck", "box", "Defaults again, in a design whose deck is already sheet metal: the labels without a closed letter are cut from their copies", {}, "deck.sc", panels("floor", "front", "back", "left", "right"), None),
     ("box-tab-lift", "box", "Tab and slot, the floor a sheet up from the bottom, a lift-off lid with a lip under it", {"style": "tab", "lid": "lift"}, None, panels("floor", "front", "back", "left", "right", "lid", "lip"), None),
@@ -96,6 +103,10 @@ cases = [
     ("box-slide", "box", "A sliding lid over a lowered front, in slots near the top of the sides", {"lid": "slide"}, None, panels("floor", "front", "back", "left", "right", "lid"), None),
     ("box-hinge", "box", "A living-hinge lid: the back carried on over rows of slits, shown open", {"lid": "hinge"}, None, panels("floor", "front", "back", "left", "right"), None),
     ("box-flat-toy", "box", "Laid flat only, a box 120 x 80 x 40 with holes for printed pins on the 8 mm toy grid", {"length": 120, "width": 80, "height": 40, "layout": "flat", "grid": "toy", "mount_holes": "pins"}, None, panels("floor", "front", "back", "left", "right", name="Box 120 x 80 x 40"), None),
+    ("box-hinge-narrow", "box", "A living-hinge lid on a box 40.2 long, where every other row of the hinge's slits stopped 0.2 mm short of the back's edge: it runs out through the edge", {"lid": "hinge", "length": 40.2}, None, panels("floor", "front", "back", "left", "right", name="Box 40.2 x 50 x 30"), None),
+    ("box-hinge-tall", "box", "A living-hinge lid on a box 60 high, its back labelled on its wall below the hinge, clear of the slits", {"lid": "hinge", "height": 60}, None, panels("floor", "front", "back", "left", "right", name="Box 80 x 50 x 60"), None),
+    ("box-refused-tslot-low", "box", "A closed T-slot box 15 mm high inside is refused: the T-slots from its floor and from its top would cut the walls through, even an M3 x 10's", {"style": "tslot", "lid": "closed", "height": 15}, None, None, "invalid_input"),
+    ("box-refused-tslot-long", "box", "A closed T-slot box's M3 x 20 screws are refused at the default height: their T-slots would meet in the walls; M3 x 16 is the longest that leaves them whole", {"style": "tslot", "lid": "closed", "screw_length": 20}, None, None, "invalid_input"),
     ("box-refused-hinge-sheet", "box", "A living hinge in 4 mm sheet is refused: it bends in 3 mm or less", {"lid": "hinge", "sheet": 4}, None, None, "invalid_input"),
     ("box-refused-screw", "box", "A T-slot box's 8 mm screws are refused: they can't reach the nut", {"style": "tslot", "screw_length": 8}, None, None, "invalid_input"),
 ]

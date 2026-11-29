@@ -1,0 +1,11 @@
+{
+  "entry": "laser",
+  "description": "A kerf of 0.005 mm, under the 0.01 every laser part reads the profile from, is refused before it is saved",
+  "params": {
+    "kerf": 0.005
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "is 0.005; it must be 0, which takes the usual, or from 0.01 to 1"
+  }
+}

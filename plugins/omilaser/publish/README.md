@@ -70,10 +70,10 @@ the laser's power, and one you set stays as you set it.
 | Laser | blue diode, 450 nm | diode · CO2 · fibre |
 | Optical power | 10 W | 1–200 W; 5–40 for a diode module |
 | Material | birch plywood | the table below |
-| Thickness | 3 mm (the material's usual) | measure your sheet: 3 mm plywood is 2.8 to 3.2 |
-| Kerf | 0.10 mm (0.20 on CO2) | the kerf comb measures yours |
+| Thickness | 3 mm (the material's usual) | 0.05–20: measure your sheet, 3 mm plywood is 2.8 to 3.2 |
+| Kerf | 0.10 mm (0.20 on CO2) | 0.01–1: the kerf comb measures yours |
 | Kerf made up | in the parts' outlines | outlines · LightBurn's layer |
-| Power, speed and passes | the material table's | power in %, speed in mm/s |
+| Power, speed and passes | the material table's | power 1–100 %, speed 0.1–2000 mm/s, passes 1–50 |
 | LightBurn layers | C02 cut · C01 score · C00 engrave · T1 notes | any of C00–C29, T1, T2 |
 
 ### Kerf
@@ -106,7 +106,9 @@ The sheets a blue diode cuts, each with its usual thickness and xTool's settings
 Each role, cut, score and engrave, has its power (%) and its speed (mm/s, LightBurn's own unit in
 its files; × 60 for mm/min), and the cut its passes. For a laser of another power, cutting speeds
 scale with it and scoring and engraving powers against it, so each puts about the same energy into
-the sheet: at 20 W plywood cuts at 6 mm/s and engraves at 45 %. Creality's Falcon2 22 W and 40 W
+the sheet: at 20 W plywood cuts at 6 mm/s and engraves at 45 %. Where a mark would want more than
+100 %, under 10 W, it runs at 100 % and slower: at 5 W plywood engraves at 100 % and 33.3 mm/s
+(and under 5 %, on a powerful laser, at 5 % and faster). Creality's Falcon2 22 W and 40 W
 tables agree within about 15 %. They are starting values: the engraving grid and a test cut tell
 what your machine wants.
 
@@ -126,12 +128,16 @@ them on the sheet you will use, read them, and save what you read in the profile
 
 - **Kerf comb.** Ten strips in a frame, cut as drawn. Push the strips to the left: every strip has
   moved by the kerfs of the cuts to its left, so the last has moved ten kerfs. Read the vernier
-  between it and the frame: the number on the frame's scale just left of the strip's 0, then the
-  strip's line that meets a frame line, in tenths. A reading of 1.2 is a kerf of 0.12 mm.
+  between it and the frame: the whole millimetres are the frame's line just right of the strip's
+  0, the last its 0 has passed, counted from the frame's 0; the tenths are the strip's line that
+  meets a frame line. A reading of 1.2 is a kerf of 0.12 mm.
 - **Fit ladder.** Nine slots from 0.20 mm narrower to 0.20 wider than the sheet, in 0.05 steps:
   slide a scrap of your sheet into them; the narrowest it goes into by hand is its fit, the
   thickness to save. Seven tabs from a finger's width to 0.30 less: the widest that goes into the
-  slot bar's finger notch by hand is the play boxes want.
+  slot bar's finger notch by hand is the play boxes want, each finger that much narrower than its
+  notch. Type its number in as a box's Play. In sheet under 1 mm the steps are 0.02, and 0.01
+  under 0.4 (paper and PET film: slots 0.16 to 0.24); no slot is drawn narrower than the kerf and
+  a step, the ladder moving up where it would be.
 - **Hole gauge.** Holes for 2, 3 and 4 mm pins from 0.10 under to 0.10 over, M3's three clearance
   holes (3.2, 3.4, 3.6), and seats for 6, 7, 8, 10 and 13 mm bearings.
 - **Finger-joint pair.** Two plates whose fingers join at the profile's kerf and the play you give:
@@ -146,7 +152,9 @@ pitch square: 12 × 8 pitches of the Omi grid is 120 × 80 mm with 96 holes. The
 printed Omi parts' (the blocks, beams, mounts and brackets), so laser plates and printed parts bolt
 together. Both grids are offered: the Omi grid, 10 mm at 1/10 and following the model's scale
 (`omi_scale`), and the 8 mm grid of building-block toys, the same at every scale. The holes take M3
-bolts by default, or M2, M4, or printed pins.
+bolts by default, or M2, M4, or printed pins. The corners are rounded as far as you ask, 3 mm by
+default, but never so far that the outline comes within 1 mm of a hole (2 of a deck's cut-out):
+20 mm on a 12 × 8 plate is rounded to 10.5, and the reply says so.
 
 **Plate › Deck** is a grid plate with a servo's cut-out and slots for a battery strap: a micro
 (SG90 class) or standard servo, 0.3 mm clear of its case all round, with clearance holes for the
@@ -187,13 +195,19 @@ fine marker, then score and snap the Lexan or cut it with curved scissors.
 - **T-slot**: screws through the floor into T-slots in the walls' bottom edges, each holding a
   captive nut, so the box comes apart; the floor stands a sheet out round the walls, the walls'
   tabs in its slots. The T-slot is the screw's close clearance, its nut's crossbar the nut trap
-  rules' (M3: 5.7 × 2.7), and the reply lists the screws and nuts to buy.
+  rules' (M3: 5.7 × 2.7), and the reply lists the screws and nuts to buy. Each T-slot stops a
+  sheet short of what is above it in the wall: the wall's top, a lid's slots or hinge, or a closed
+  top's own T-slots, which come down at the same places. A box too low for its screws is refused,
+  naming the longest screw that fits, or the height the shortest needs.
 
 Each joint takes an odd number of fingers about the finger width (2 × the sheet by default), so
 both its ends belong to one panel; at each corner the cube where three panels meet belongs to one
-of them, held by its fingers along an edge. Every notch and slot is wider by the **play**, on top
-of the kerf. Mounting holes on the Omi or toy grid go through the floor. Each panel is laid flat in
-front of the box, as it is cut, and placed again in the assembled box: the same part twice.
+of them, held by its fingers along an edge. Each finger or tab is narrower than its notch or slot
+by the **play**, half of it each side, on top of the kerf: the fit ladder's tab that goes into its
+notch by hand reads the play to give. Mounting holes on the Omi or toy grid go through the floor.
+Each panel is laid flat in front of the box, as it is cut, and placed again in the assembled box:
+the same part twice. Its name is scored on it where there is room clear of its holes, a living
+hinge's back on its wall below the hinge; the reply names the panels left without.
 
 ![A T-slot box with a closed top, screwed together with captive M3 nuts](images/tslot-box.png)
 
