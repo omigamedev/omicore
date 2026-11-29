@@ -192,6 +192,8 @@ class Plugin:
         self.id, self.folder, self.crate, self.repo = plugin, folder, crate, repo  # repo: a plugin repository's listing
         self.version = crate["version"]
         self.listing, self.listing_problem = read_json(folder / LISTING)
+        if self.listing is not None and not isinstance(self.listing, dict):
+            self.listing, self.listing_problem = None, f"{LISTING} is not a JSON object"
         self.manifest, self.manifest_problem = built_manifest(plugin)
         self.shots, self.shots_problem = shot_list(plugin)
         self.problems = 0
@@ -374,8 +376,8 @@ def main():
     found = crates()
     if args.listing:
         listing, why = read_json(args.listing / LISTING)
-        if listing is None:
-            sys.exit(f"check_publish: {why} in {args.listing}")
+        if not isinstance(listing, dict):
+            sys.exit(f"check_publish: {why or LISTING + ' is not a JSON object'} in {args.listing}")
         plugin = listing.get("id")
         if plugin not in found:
             sys.exit(f"check_publish: the listing is for {plugin!r}, and this omicore has no plugins/{plugin}: move core/ on")
