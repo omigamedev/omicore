@@ -46,7 +46,8 @@ runs as a job, and its fields, built with `num`, `above`, `int`, `choice`, `flag
 - Group fields under headings with `.section("…")`; show a field only when it applies with
   `.when(When::…)`. SolidCraft reads a controlling field that a script leaves out as missing, and
   drops the fields it controls: a condition that holds for the controller's default is written as
-  `When::NoneOf` the other values, which a missing field passes.
+  `When::NoneOf` the other values, which a missing field passes. `schema::dropped_when_left_out`
+  lists the fields a test should find none of.
 - **Sizes follow the scale.** A form's defaults are fixed in `plugin.json`, so a size that
   depends on the model's scale defaults to 0, "from the scale", and its title says so: "Diameter
   (mm, 0 = from the scale)". The command reads `omicore::settings::read` once and turns the

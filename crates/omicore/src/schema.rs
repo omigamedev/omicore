@@ -106,6 +106,17 @@ impl When {
         }
     }
 
+    /// Whether the condition holds as SolidCraft reads it for a script that leaves out every field
+    /// it names: a missing field matches neither `eq` nor `in`, and `not` turns that over.
+    fn holds_left_out(&self) -> bool {
+        match self {
+            When::Is(..) | When::OneOf(..) | When::On(_) => false,
+            When::NoneOf(..) | When::NonZero(_) => true,
+            When::All(all) => all.iter().all(When::holds_left_out),
+            When::Any(any) => any.iter().any(When::holds_left_out),
+        }
+    }
+
     /// `self` or `other`, or both.
     pub fn or(self, other: When) -> When {
         match self {
@@ -320,6 +331,16 @@ pub fn pick(key: &'static str, title: &'static str, accept: &'static [&'static s
 /// again takes it out.
 pub fn picks(key: &'static str, title: &'static str, accept: &'static [&'static str], max: u32) -> Field {
     Field::new(key, title, Ty::Pick { accept, max: max.max(1) })
+}
+
+/// The fields of `entry` whose values a script loses when it leaves out the fields that control
+/// them: each shows at its controllers' defaults, as [`Params`] reads them, so its value matters,
+/// but SolidCraft reads a controller left out as missing and hides the field (see [`When`]).
+/// Write such a field's condition as [`When::NoneOf`] the other values. A plugin's tests check that
+/// none of its entries has one.
+pub fn dropped_when_left_out(entry: &Entry) -> Vec<&'static str> {
+    let defaults = json!({});
+    entry.fields.iter().filter(|f| f.when.as_ref().is_some_and(|w| !w.holds_left_out()) && f.shows(entry, &defaults, 0)).map(|f| f.key).collect()
 }
 
 /// The largest length a field takes, mm.
@@ -586,6 +607,28 @@ mod tests {
         assert_eq!(Params::check(&e, &json!({"travel": 1.0})).unwrap().num("travel"), 1.0);
         assert_eq!(Params::check(&e, &json!({"kind": "plain", "travel": 1.0})).unwrap().num("travel"), 1.0);
         assert_eq!(Params::check(&e, &json!({"kind": "leaf", "travel": 1.0})).unwrap().num("travel"), 1.5);
+    }
+
+    #[test]
+    fn fields_a_script_loses_by_leaving_their_controller_out_are_found() {
+        let kinds = [opt("plain", "Plain"), opt("spring", "Spring")];
+        let e = Entry {
+            fields: vec![
+                choice("kind", "Kind", "plain", &kinds),
+                flag("mate", "Mate", true),
+                // Shown at the defaults, but hidden by SolidCraft when `kind` or `mate` is left out.
+                num("a", "A", 1.0, 0.0, 2.0).when(When::Is("kind", "plain")),
+                num("b", "B", 1.0, 0.0, 2.0).when(When::On("mate")),
+                // Shown alike both ways.
+                num("c", "C", 1.0, 0.0, 2.0).when(When::NoneOf("kind", &["spring"])),
+                // Hidden at the defaults: what SolidCraft does with it does not matter.
+                num("d", "D", 1.0, 0.0, 2.0).when(When::Is("kind", "spring")),
+                num("e", "E", 1.0, 0.0, 2.0).when(When::NonZero("bore")),
+                num("bore", "Bore", 0.0, 0.0, 9.0),
+            ],
+            ..sample()
+        };
+        assert_eq!(dropped_when_left_out(&e), ["a", "b"]);
     }
 
     #[test]
