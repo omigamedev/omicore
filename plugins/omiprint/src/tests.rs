@@ -826,7 +826,7 @@ fn a_long_beam_is_cut_once_and_joined_by_printed_dowels() {
     assert_eq!(out["passed"], json!(true));
     // The cut faces' edges are chamfered, each piece's four.
     let chamfers = h.args("solid.chamfer");
-    let pieces_chamfered: Vec<&Value> = chamfers.iter().filter(|c| c.get("body").is_some()).copied().collect();
+    let pieces_chamfered: Vec<&Value> = chamfers.iter().filter(|c| c.get("body").is_some_and(|b| !b.as_str().unwrap().contains(" pin "))).copied().collect();
     assert_eq!(pieces_chamfered.len(), 2);
     assert!(pieces_chamfered.iter().all(|c| c["edges"].as_array().unwrap().len() == 4 && c["distance"] == json!(0.5)));
     // A hole through both pieces at each dowel, turned from a sketch, with its cone and its mouth.

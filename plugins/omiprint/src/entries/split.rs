@@ -769,7 +769,8 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         let f = r - joint.flat;
         let ends: Vec<V3> = [0.0, joint.pin].iter().flat_map(|&z| [[r, 0.0, z], [-r, 0.0, z], [0.0, f, z], [0.0, -f, z]]).map(|q| run.world(q)).collect();
         if !preview {
-            run.feature("solid.chamfer", json!({"edges": ends, "distance": 0.5f64.min(joint.flat), "tangent_chain": false, "name": format!("{pin_name} ends")}))?;
+            let body = run.body();
+            run.feature("solid.chamfer", json!({"edges": ends, "distance": 0.5f64.min(joint.flat), "tangent_chain": false, "body": body, "name": format!("{pin_name} ends")}))?;
         }
         // It prints lying on a flat.
         run.print_face([0.0, -f, joint.pin / 2.0])?;
