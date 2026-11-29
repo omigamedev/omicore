@@ -443,4 +443,20 @@ mod tests {
         assert!(warnings(json!({"belt": "htd_5m", "teeth": 30})).is_empty());
         assert!(warnings(json!({"fit": "exact"})).is_empty());
     }
+
+    #[test]
+    fn a_pawl_with_no_room_in_the_teeth_is_refused_before_anything_is_built() {
+        // 60 teeth round 50 mm are 0.79 mm high: a printed pawl, standing 0.55 mm off them, has
+        // no room for its tip. SolidCraft made its folded outline into a body it could not lay on
+        // a print face, and the run failed.
+        let mut h = Fake::default();
+        let refused = crate::entries::build(&mut h, "ratchet", &json!({"teeth": 60}));
+        assert!(matches!(refused, Err(crate::Failure::Input("teeth", _))), "{refused:?}");
+        assert!(crate::tests::untouched(&h));
+        // Without the pawl, or machined, 0.1 mm off the teeth, it is made.
+        for params in [json!({"teeth": 60, "pawl": false}), json!({"teeth": 60, "fit": "exact"})] {
+            let mut h = Fake::default();
+            assert!(crate::entries::build(&mut h, "ratchet", &params).is_ok(), "{params}");
+        }
+    }
 }

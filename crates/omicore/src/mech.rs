@@ -194,6 +194,11 @@ impl Ratchet {
         };
         let bearing = reach(corner, face, r - 0.1 * h);
         let heel = reach(corner, back, r + clear.max(0.1) + 0.05 * h);
+        // Small teeth leave the tip no room: `clear` off both sides puts its corner past where its
+        // sides end, and the outline would fold back on itself.
+        if dot(sub(bearing, corner), face) <= 1e-9 || dot(sub(heel, corner), back) <= 1e-9 {
+            return Err(("teeth", format!("are too small for the pawl: its tip, {clear:.2} mm off each side of a tooth space, does not fit in one {h:.2} mm deep; use fewer teeth, higher teeth or a larger diameter")));
+        }
         // The pivot lies on the tangent at the middle of the face, behind it, so the load passes
         // through the pivot and the undercut pulls the pawl in. It clears the tips by a millimetre,
         // and stands further off if the pawl's arm would otherwise cross them.
@@ -880,7 +885,12 @@ mod tests {
                     let r = Ratchet { teeth, diameter: 60.0, tooth_height: 0.0, ccw };
                     let r = Ratchet { tooth_height: (height * r.pitch()).min(0.45 * r.tip_radius()), ..r };
                     let wheel = one_loop(&r.outline().unwrap());
-                    let pawl = r.pawl(3.0, 0.2).unwrap_or_else(|e| panic!("z{teeth} h{height}: {e:?}"));
+                    let pawl = match r.pawl(3.0, 0.2) {
+                        Ok(pawl) => pawl,
+                        // Teeth not much higher than the pawl stands off them leave its tip no room.
+                        Err(("teeth", _)) if r.height() < 2.0 * 0.2 => continue,
+                        Err(e) => panic!("z{teeth} h{height}: {e:?}"),
+                    };
                     let at = Move::at(0.0, pawl.pivot);
                     let placed: Vec<Piece> = pawl.outline.iter().map(|p| p.moved(at)).collect();
                     let body = one_loop(&placed[..placed.len() - 1]);
@@ -896,6 +906,22 @@ mod tests {
                     assert!(matches!(placed.last(), Some(Piece::Circle { r, .. }) if (*r - 1.6).abs() < 1e-12));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_pawl_too_large_for_the_tooth_space_is_refused() {
+        // 200 teeth round 120 mm are 0.57 mm high: a pawl standing 0.55 mm off each side of a
+        // space, as a printed one turning on its pivot does, has no room for its tip.
+        let fine = Ratchet { teeth: 200, diameter: 120.0, tooth_height: 0.0, ccw: true };
+        assert_eq!(fine.pawl(3.0, 0.55).unwrap_err().0, "teeth");
+        // Machined, 0.1 off them, it fits; and the printed default, 16 teeth round 50 mm.
+        assert!(fine.pawl(3.0, 0.1).is_ok());
+        assert!(Ratchet { teeth: 16, diameter: 50.0, tooth_height: 0.0, ccw: true }.pawl(3.0, 0.55).is_ok());
+        // Printed, a pawl fits teeth down to about 0.9 mm high: 53 round 50 mm, 125 round 120.
+        for (d, most) in [(50.0, 53), (120.0, 125)] {
+            let fits = |z: u32| Ratchet { teeth: z, diameter: d, tooth_height: 0.0, ccw: true }.pawl(3.0, 0.55).is_ok();
+            assert!((6..=most).all(fits) && !fits(most + 1), "{d}");
         }
     }
 
