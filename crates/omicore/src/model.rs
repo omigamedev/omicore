@@ -123,9 +123,9 @@ pub struct Part {
 /// How a part moves, for its joint.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Motion {
-    /// Turns about its own Z axis.
+    /// Turns about its own Z axis, or about the joint's axis.
     Turn,
-    /// Slides along its own X axis.
+    /// Slides along its own X axis, or along the joint's axis.
     Slide,
     /// Held where it is.
     Fixed,
@@ -137,7 +137,18 @@ struct Joint {
     motion: Motion,
     /// The part it is joined to; none: the design itself.
     on: Option<usize>,
+    /// The line it turns about or slides along, in the part's own frame: a point and a direction.
+    /// None: the part's own Z axis for a turn, its own X axis for a slide.
+    axis: Option<(V3, V3)>,
+    /// How far its value may go from where it is built, each way: degrees or mm.
+    limits: Option<(f64, f64)>,
+    /// A name of its own, instead of the part's and the motion's.
+    name: Option<String>,
 }
+
+/// One of a run's joints, for its limits or its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JointId(usize);
 
 /// A coupling of two joints.
 #[derive(Clone, Debug)]
@@ -388,29 +399,63 @@ impl<'h> Run<'h> {
         Ok(self.parts.len() - 1)
     }
 
+    /// A joint of `part`, on part `on` (the design itself when none), returned for its limits and
+    /// its name.
+    fn join(&mut self, part: usize, motion: Motion, on: Option<usize>, axis: Option<(V3, V3)>) -> JointId {
+        self.joints.push(Joint { part, motion, on, axis, limits: None, name: None });
+        JointId(self.joints.len() - 1)
+    }
+
     /// Part `part` turns about its axis.
     pub fn turns(&mut self, part: usize) {
-        self.joints.push(Joint { part, motion: Motion::Turn, on: None });
+        self.join(part, Motion::Turn, None, None);
     }
 
     /// Part `part` turns about its axis on part `on`, which carries it: a planet on its carrier.
     pub fn turns_on(&mut self, part: usize, on: usize) {
-        self.joints.push(Joint { part, motion: Motion::Turn, on: Some(on) });
+        self.join(part, Motion::Turn, Some(on), None);
     }
 
     /// Part `part` slides along its own X.
     pub fn slides(&mut self, part: usize) {
-        self.joints.push(Joint { part, motion: Motion::Slide, on: None });
+        self.join(part, Motion::Slide, None, None);
     }
 
     /// Part `part` stays where it is: a housing.
     pub fn fixed(&mut self, part: usize) {
-        self.joints.push(Joint { part, motion: Motion::Fixed, on: None });
+        self.join(part, Motion::Fixed, None, None);
     }
 
     /// Part `part` is held where it is on part `on`, and goes where `on` goes: a tire on its rim.
     pub fn fixed_on(&mut self, part: usize, on: usize) {
-        self.joints.push(Joint { part, motion: Motion::Fixed, on: Some(on) });
+        self.join(part, Motion::Fixed, Some(on), None);
+    }
+
+    /// Part `part` turns about the line through `point` along `dir`, both in its own frame as it
+    /// is drawn, on part `on` (the design itself when none): a cross on its yoke's pins, or a part
+    /// whose axis is not its own Z. A part may have several such joints; joints that come back to
+    /// where they started close a loop, as a universal joint's four revolutes do, and SolidCraft
+    /// moves every joint of the loop when one is driven.
+    pub fn turns_about(&mut self, part: usize, on: Option<usize>, point: V3, dir: V3) -> JointId {
+        self.join(part, Motion::Turn, on, Some((point, dir)))
+    }
+
+    /// Part `part` slides along the line through `point` along `dir`, both in its own frame, on
+    /// part `on` (the design itself when none): a telescoping shaft in its tube.
+    pub fn slides_along(&mut self, part: usize, on: Option<usize>, point: V3, dir: V3) -> JointId {
+        self.join(part, Motion::Slide, on, Some((point, dir)))
+    }
+
+    /// The joint's value stays from `min` to `max`, degrees or mm from where it is built: a slip
+    /// shaft's travel.
+    pub fn limit(&mut self, joint: JointId, min: f64, max: f64) {
+        self.joints[joint.0].limits = Some((min, max));
+    }
+
+    /// The joint's name, instead of the part's name and its motion's (`Shaft axis`): give it the
+    /// part's name ([`Part::name`]) and a word, so that it is the run's own.
+    pub fn name_joint(&mut self, joint: JointId, name: &str) {
+        self.joints[joint.0].name = Some(name.to_owned());
     }
 
     /// Parts `a` and `b`, both turning, are geared: `b` turns `ra / rb` as far as `a`.
@@ -442,6 +487,8 @@ impl<'h> Run<'h> {
             }
         }
         let mut names: Vec<Option<String>> = vec![None; self.parts.len()];
+        // Every joint made, in order: a part may have several.
+        let mut made: Vec<String> = Vec::new();
         // Joints hold a part to the design itself, so they are made only for parts placed in it.
         if self.home == 0 {
             for joint in &self.joints {
@@ -451,17 +498,26 @@ impl<'h> Run<'h> {
                     Motion::Slide => ("slider", "slide"),
                     Motion::Fixed => ("rigid", "mount"),
                 };
-                let name = format!("{} {word}", part.name);
-                let name = if names.iter().flatten().any(|n| *n == name) { format!("{name} {}", joint.part + 1) } else { name };
+                let name = joint.name.clone().unwrap_or_else(|| format!("{} {word}", part.name));
+                let name = if made.contains(&name) { format!("{name} {}", joint.part + 1) } else { name };
                 let held_to = joint.on.map_or(0, |i| self.parts[i].occurrence);
                 let mut args = json!({"type": kind, "a": held_to, "b": part.occurrence, "name": name, "quiet": true});
-                if joint.motion == Motion::Slide {
+                let place = part.place.then(&self.frame);
+                let tidy = |v: V3| v.map(|x| (x * 1e9).round() / 1e9 + 0.0);
+                if let Some((point, dir)) = joint.axis {
+                    // The joint's frame in the design, where the part is placed: it turns about,
+                    // or slides along, its z.
+                    args["at"] = json!({"occurrence": part.occurrence, "point": tidy(place.point(point)), "z": tidy(place.direction(dir))});
+                } else if joint.motion == Motion::Slide {
                     // A slider runs along its frame's z: the rack's own X.
-                    let place = part.place.then(&self.frame);
                     args["at"] = json!({"occurrence": part.occurrence, "point": place.at, "z": place.x});
                 }
+                if let Some((min, max)) = joint.limits {
+                    args["limits"] = json!([[min, max]]);
+                }
                 self.host.run("joint.as_built", args)?;
-                names[joint.part] = Some(name);
+                names[joint.part] = Some(name.clone());
+                made.push(name);
             }
             for link in &self.links {
                 let joint = |i: usize| names[i].clone().ok_or_else(|| Failure::Command("joint.gear".into(), "a coupled part has no joint".into()));
@@ -500,9 +556,8 @@ impl<'h> Run<'h> {
             }
         }
         out["components"] = json!(components);
-        let joints: Vec<&String> = names.iter().flatten().collect();
-        if !joints.is_empty() {
-            out["joints"] = json!(joints);
+        if !made.is_empty() {
+            out["joints"] = json!(made);
             out["motion_note"] = json!("each gear turns on a revolute joint to the design; drive the first joint (Assemble > Drive Joints) and the others follow");
         } else if !self.joints.is_empty() {
             out["motion_note"] = json!("no joints were made: the parts went into the active component, and joints hold a part to the design itself");
@@ -752,6 +807,60 @@ mod tests {
         run.print_face([1.0, 2.0, 0.0]).unwrap();
         run.finish(&mut json!({})).unwrap();
         assert_eq!(h.args("body.print_face")[0], &json!({"body": "Plate", "point": [1.0, 2.0, 0.0]}));
+    }
+
+    #[test]
+    fn joints_turn_about_and_slide_along_any_line_of_their_part_where_it_is_placed() {
+        use crate::fake::Fake;
+        let mut h = Fake::<Builder>::default();
+        // A universal joint's loop on plane YZ (axes along +X): the input yoke turns about its own
+        // Z; the cross turns on it about its own X, and the output yoke on the cross about its own
+        // Y and to the design about its axis, its Z turned 30° about Y.
+        let stems = ["Yoke A", "Cross", "Yoke B", "Slip"].map(String::from);
+        let mut run = Run::start(&mut h, &stems, "YZ").unwrap();
+        let (a, _) = run.part("Yoke A").unwrap();
+        let (cross, _) = run.part("Cross").unwrap();
+        let (b, name_b) = run.part("Yoke B").unwrap();
+        let (slip, _) = run.part("Slip").unwrap();
+        run.place(b, Place::about_y(std::f64::consts::FRAC_PI_6));
+        run.place(slip, Place::shift([0.0, 0.0, 20.0]));
+        run.turns(a);
+        run.turns_about(cross, Some(a), [0.0; 3], [1.0, 0.0, 0.0]);
+        let pin = run.turns_about(b, Some(cross), [0.0; 3], [0.0, 1.0, 0.0]);
+        run.name_joint(pin, &format!("{name_b} pin"));
+        run.turns_about(b, None, [0.0; 3], [0.0, 0.0, 1.0]);
+        let travel = run.slides_along(slip, Some(b), [0.0; 3], [0.0, 0.0, 1.0]);
+        run.limit(travel, -2.0, 18.0);
+        let mut out = json!({});
+        run.finish(&mut out).unwrap();
+        let joints = h.args("joint.as_built");
+        let occ = |i: usize| h.comps[i].placed[0].0;
+        let row = |j: &Value| (j["type"].as_str().unwrap().to_owned(), j["a"].as_u64().unwrap(), j["b"].as_u64().unwrap(), j["name"].as_str().unwrap().to_owned());
+        let rows: Vec<_> = joints.iter().map(|j| row(j)).collect();
+        assert_eq!(
+            rows,
+            [
+                ("revolute".into(), 0, occ(0), "Yoke A axis".into()),
+                ("revolute".into(), occ(0), occ(1), "Cross axis".into()),
+                ("revolute".into(), occ(1), occ(2), "Yoke B pin".into()),
+                ("revolute".into(), 0, occ(2), "Yoke B axis".into()),
+                ("slider".into(), occ(2), occ(3), "Slip slide".into()),
+            ]
+        );
+        // The input turns about its own Z, given no frame; the others' frames are in the design,
+        // through the plane YZ: the part's X along +Y, its Y along +Z, its Z along +X.
+        assert!(joints[0].get("at").is_none());
+        assert_eq!(joints[1]["at"], json!({"occurrence": occ(1), "point": [0.0, 0.0, 0.0], "z": [0.0, 1.0, 0.0]}));
+        assert_eq!(joints[2]["at"]["z"], json!([0.0, 0.0, 1.0]));
+        // Yoke B's Z, turned 30° about its Y (along +Z), lies in the design's XY plane.
+        assert_eq!(joints[3]["at"]["z"], json!([(3f64.sqrt() / 2.0 * 1e9).round() / 1e9, 0.5, 0.0]));
+        // The slip slides along its own Z, 20 out along the design's X, within its travel.
+        assert_eq!(joints[4]["at"], json!({"occurrence": occ(3), "point": [20.0, 0.0, 0.0], "z": [1.0, 0.0, 0.0]}));
+        assert_eq!(joints[4]["limits"], json!([[-2.0, 18.0]]));
+        assert!(joints[..4].iter().all(|j| j.get("limits").is_none()));
+        // The reply names every joint, in the order they were made.
+        let named: Vec<&str> = out["joints"].as_array().unwrap().iter().map(|j| j.as_str().unwrap()).collect();
+        assert_eq!(named, ["Yoke A axis", "Cross axis", "Yoke B pin", "Yoke B axis", "Slip slide"]);
     }
 
     #[test]
