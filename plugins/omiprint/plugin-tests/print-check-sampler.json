@@ -11,6 +11,7 @@
         "bodies": [
           {
             "body": "Support-free sampler M3",
+            "standing": "its print face F4:start",
             "status": "prints without support",
             "errors": 0,
             "warnings": 0,

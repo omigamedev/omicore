@@ -19,7 +19,7 @@
 //! A part in a component placed away from the design's origin is copied into the design first
 //! (SolidCraft 0.51.2's features picked by points fail there), and the original hidden.
 
-use super::check::{cylinders, faces_at, faces_of, probe_of, read_mesh, Faces};
+use super::check::{cylinders, faces_at, faces_of, print_face_flat, probe_of, read_mesh, Faces};
 use super::fastener::{as_v3, resolve, Body, Builder};
 use super::{form, note, readme};
 use crate::analysis::{self, Hints, Limits, Passes, Report};
@@ -438,7 +438,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let faces: Faces = faces_of(&host.run("model.faces", json!({"body": world}))?);
     let marked = host.run("body.print_faces", json!({"bodies": [world]}))?;
     let print_face = marked.get("bodies").and_then(|b| b.get(0)).filter(|b| b.get("status").and_then(Value::as_str) == Some("set")).and_then(|b| b.get("face")).and_then(Value::as_str).map(str::to_owned);
-    let home = print_face.as_ref().and_then(|name| faces.flats.iter().find(|f| f.name == *name)).map_or([0.0, 0.0, 1.0], |f| scale(f.normal, -1.0));
+    let home = print_face.as_ref().and_then(|name| print_face_flat(host, &body, name, &faces)).map_or([0.0, 0.0, 1.0], |f| scale(f.normal, -1.0));
     // The planner's mesh: coarse, a three-hundredth of the part's size, read by the body's own
     // name in its component and placed in the world (`read_mesh`).
     let coarse = {

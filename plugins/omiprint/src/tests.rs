@@ -32,6 +32,21 @@ fn face(body: &str, p: [f64; 3]) -> Value {
     json!({"type": "face", "body": body, "index": 0, "point": p})
 }
 
+/// A body made by an extrude, as far as the fake knows one: a box from `lo` to `hi` whose faces are
+/// named after the extrude (`F<extrude>:…`), extruded from a sketch on the plane through the origin
+/// with axes `x` and `y`, and marked to print on its `end` cap at `at`, `"low"` (facing against the
+/// sketch's normal) or `"high"`, by the name SolidCraft's `body.print_faces` gives such a cap,
+/// `F<extrude>:cap:low:<key>`, which is none of `model.faces`' names.
+fn extruded(h: &mut Fake, name: &str, (lo, hi): ([f64; 3], [f64; 3]), (x, y): ([f64; 3], [f64; 3]), end: &str, at: [f64; 3]) {
+    let profile = omicore::sketch::Sketch::of(format!("{name} profile"), omicore::sketch::Plane::Custom { origin: [0.0; 3], x, y }, &[]);
+    let sketch = h.run("timeline.add", json!({"feature": profile.feature(0)})).unwrap()["feature"].clone();
+    let made = h.run("solid.extrude", json!({"sketch": sketch, "distance": 10, "operation": "new", "name": name, "body_name": name})).unwrap();
+    let feature = made["feature"].as_u64().unwrap();
+    h.blocks.push(omicore::fake::Block { name: name.into(), feature, min: lo, max: hi, sections: Vec::new() });
+    h.print_faces.push((name.into(), format!("F{feature}:cap:{end}:5e1f07"), json!(at)));
+    h.forget_calls();
+}
+
 /// The commands that change the design.
 fn edits(h: &Fake) -> Vec<&str> {
     h.names().into_iter().filter(|c| !matches!(*c, "parameters.list" | "document.inspect" | "component.list" | "inspect.measure" | "inspect.classify_points" | "body.print_faces" | "model.faces")).collect()
@@ -982,6 +997,32 @@ fn a_shelf_needs_support_and_the_best_way_up_lays_it_on_its_side() {
     assert_eq!(marked[0]["point"][1].as_f64().unwrap().abs() % 10.0, 0.0, "on its front or its back: {}", marked[0]);
     assert!(body["print_face_set"].is_string());
     assert_eq!(out["print_faces"], json!(["Shelf"]));
+}
+
+#[test]
+fn a_print_face_on_an_extruded_bodys_cap_sets_the_way_it_stands() {
+    // A slab 90 x 60 x 16 extruded along +X from a sketch on YZ, marked to print on its low cap,
+    // its -X end: print-check stands it there, +X up, and Fastener drills its top as a wall.
+    let mut h = Fake::default();
+    extruded(&mut h, "Slab", ([0.0; 3], [90.0, 60.0, 16.0]), ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]), "low", [0.0, 30.0, 8.0]);
+    let out = run(&mut h, "print-check", json!({})).unwrap();
+    let body = &out["bodies"][0];
+    assert_eq!((body["up"].clone(), body["height_mm"].clone()), (json!([1.0, 0.0, 0.0]), json!(90.0)), "{body}");
+    assert!(body["standing"].as_str().unwrap().starts_with("its print face F"), "{body}");
+    let out = run(&mut h, "fastener", json!({"faces": [face("Slab", [45.0, 30.0, 16.0])]})).unwrap();
+    assert_eq!((out["picks"][0]["facing"].clone(), out["picks"][0]["print_up"].clone()), (json!("side"), json!([1.0, 0.0, 0.0])));
+    // Marked on its high cap, its +X end, it stands upside down from that: -X up.
+    let mut h = Fake::default();
+    extruded(&mut h, "Slab", ([0.0; 3], [90.0, 60.0, 16.0]), ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]), "high", [90.0, 30.0, 8.0]);
+    assert_eq!(run(&mut h, "print-check", json!({})).unwrap()["bodies"][0]["up"], json!([-1.0, 0.0, 0.0]));
+    // A beam extruded along +Y, marked on its low cap, its -Y side: split slides its dovetail along
+    // the way it prints, so the pieces print standing so, +Y up.
+    let mut h = Fake::default();
+    extruded(&mut h, "Beam", ([0.0; 3], [400.0, 60.0, 40.0]), ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]), "low", [200.0, 0.0, 20.0]);
+    let out = run(&mut h, "split", json!({"body": body_pick("Beam"), "joint": "dovetail"})).unwrap();
+    for p in out["pieces"].as_array().unwrap() {
+        assert_eq!(p["up"], json!([0.0, 1.0, 0.0]), "{p}");
+    }
 }
 
 #[test]

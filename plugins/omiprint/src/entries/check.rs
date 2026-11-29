@@ -16,7 +16,7 @@
 use super::fastener::{as_v3, resolve, Body};
 use super::{form, note, readme};
 use crate::analysis::{self, Cylinder, Hints, Limits, Orientation, Passes, Probe, Problem, Report, Severity};
-use crate::geom::{add, dot, norm, round, scale, sub, unit, v3, V3};
+use crate::geom::{add, cross, dot, norm, round, scale, sub, unit, v3, V3};
 use crate::mesh::Mesh;
 use omicore::model;
 use omicore::schema::{choice, flag, num, opt, picks, Entry, Opt, Params, When};
@@ -118,6 +118,38 @@ pub(crate) fn faces_of(reply: &Value) -> Faces {
         }
     }
     out
+}
+
+/// The flat face a body is marked to print on, from the name `body.print_faces` gives it.
+///
+/// That name is SolidCraft's reference to the face: for a box's faces, a cylinder's caps and a face
+/// known by its history, the name `model.faces` lists it by. An extrude's cap it names by the end it
+/// closes, `F4:cap:low:<key>` or `F4:cap:high:<key>`, where `model.faces` names it by its role
+/// (`F4:start`, `F4:top`, `F4:bottom`). The low cap faces against the normal of the extrude's sketch
+/// and the high one along it, whichever way the extrude went: such a cap is the largest of the
+/// extrude's flat faces that faces so, the sketch read from the extrude (`timeline.inspect`), its
+/// plane (`sketch.inspect`, in its component's frame) turned into the world by the body's
+/// placement. None: no flat face is it.
+pub(crate) fn print_face_flat(host: &mut dyn Host, body: &Body, name: &str, faces: &Faces) -> Option<Flat> {
+    if let Some(f) = faces.flats.iter().find(|f| f.name == name) {
+        return Some(f.clone());
+    }
+    let (producer, role) = name.strip_prefix('F')?.split_once(':')?;
+    let feature: u64 = producer.parse().ok()?;
+    let high = match role.split(':').take(2).collect::<Vec<_>>()[..] {
+        ["cap", "low"] => false,
+        ["cap", "high"] => true,
+        _ => return None,
+    };
+    let extrude = host.run("timeline.inspect", json!({"feature": feature})).ok()?;
+    let sketch = extrude.get("definition")?.get("sketch")?.clone();
+    let inspected = host.run("sketch.inspect", json!({"sketch": sketch})).ok()?;
+    let plane = inspected.get("plane")?;
+    let (x, y) = (plane.get("x_dir").and_then(as_v3)?, plane.get("y_dir").and_then(as_v3)?);
+    let normal = unit(body.place.direction(cross(x, y)))?;
+    let way = if high { normal } else { scale(normal, -1.0) };
+    let made_by = format!("F{feature}:");
+    faces.flats.iter().filter(|f| f.name.starts_with(&made_by) && dot(f.normal, way) > 1.0 - 1e-6).max_by(|a, b| a.area.total_cmp(&b.area)).cloned()
 }
 
 /// What an OmiPrint test piece probes on purpose, by the name the printer gives its body.
@@ -364,11 +396,12 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
                     .filter(|b| b.get("status").and_then(Value::as_str) == Some("set"))
                     .and_then(|b| b.get("face").and_then(Value::as_str))
                     .map(str::to_owned);
-                match set.as_ref().and_then(|name| faces.flats.iter().find(|f| f.name == *name)) {
-                    Some(f) => {
+                match set.as_ref().map(|name| print_face_flat(host, &body, name, &faces)) {
+                    Some(Some(f)) => {
                         let up = scale(f.normal, -1.0);
                         Stand { up, bed: dot(f.point, up), from: format!("its print face {}", f.name) }
                     }
+                    Some(None) => Stand { up: z, bed: lowest(z), from: "+Z: its print face is none of its flat faces".into() },
                     None => Stand { up: z, bed: lowest(z), from: "+Z: it has no print face".into() },
                 }
             }

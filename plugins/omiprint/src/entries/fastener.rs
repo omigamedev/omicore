@@ -9,6 +9,7 @@
 //! what would not print or fit, all before it changes the design. Then it builds each hole in the
 //! component of its body, and patterns it.
 
+use super::check::{faces_of, print_face_flat};
 use super::{form, note, readme};
 use crate::geom::{self, round, unit_v3, v3, Facing, Frame, V3};
 use crate::holes::{self, Bridges, Cut, Kind, Pilot, Plan, Recess, Site, SlotWay, Spec, THREADS};
@@ -701,7 +702,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let measured = host.run("inspect.measure", json!({ "bodies": worlds }))?;
     let marked = host.run("body.print_faces", json!({ "bodies": worlds }))?;
     let mut ups: Vec<(Up, f64)> = Vec::new();
-    for w in &worlds {
+    for (w, body) in worlds.iter().zip(&bodies) {
         let m = measured.get("bodies").and_then(Value::as_array).into_iter().flatten().find(|b| b.get("name").and_then(Value::as_str) == Some(w.as_str()));
         let bbox = m.and_then(|b| b.get("bbox"));
         let (lo, hi) = (bbox.and_then(|b| b.get("min")).and_then(as_v3), bbox.and_then(|b| b.get("max")).and_then(as_v3));
@@ -709,17 +710,17 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         let diag = geom::norm(geom::sub(hi, lo));
         let face = marked.get("bodies").and_then(Value::as_array).into_iter().flatten().find(|b| b.get("body").and_then(Value::as_str) == Some(w.as_str()));
         let set = face.filter(|f| f.get("status").and_then(Value::as_str) == Some("set")).and_then(|f| f.get("face")).and_then(Value::as_str);
-        let up = match set {
+        let flat = match set {
             Some(name) => {
-                let faces = host.run("model.faces", json!({"body": w}))?;
-                let f = faces.get("faces").and_then(Value::as_array).into_iter().flatten().find(|f| f.get("name").and_then(Value::as_str) == Some(name)).cloned();
-                match f.as_ref().and_then(|f| Some((f.get("plane_normal").and_then(as_v3)?, f.get("point").and_then(as_v3).or_else(|| f.get("centroid").and_then(as_v3))?))) {
-                    Some((n, point)) => {
-                        let up = geom::scale(n, -1.0);
-                        Up { up, bed: geom::dot(point, up), marked: true }
-                    }
-                    None => Up { up: [0.0, 0.0, 1.0], bed: lo[2], marked: false },
-                }
+                let faces = faces_of(&host.run("model.faces", json!({"body": w}))?);
+                print_face_flat(host, body, name, &faces)
+            }
+            None => None,
+        };
+        let up = match flat {
+            Some(f) => {
+                let up = geom::scale(f.normal, -1.0);
+                Up { up, bed: geom::dot(f.point, up), marked: true }
             }
             None => Up { up: [0.0, 0.0, 1.0], bed: lo[2], marked: false },
         };

@@ -78,6 +78,16 @@ fixtures = {
     "plate.sc": [PLATE],
     # The same plate marked to print standing on its front face (-Y).
     "plate-on-its-side.sc": [PLATE, cmd("body.print_face", body="Plate", point=[45, 0, 8])],
+    # A slab 90 x 60 x 16 extruded 90 mm along +X from a sketch on YZ, marked to print on its start
+    # cap, its -X end: SolidCraft names that face `F2:cap:low:<key>` for its print face, and
+    # `F2:start` among the slab's faces.
+    "slab-on-its-end.sc": [
+        cmd("sketch.create", plane="YZ", name="Slab profile"),
+        cmd("sketch.line", points=[[0, 0], [60, 0], [60, 16], [0, 16]], closed=True),
+        cmd("sketch.finish"),
+        cmd("solid.extrude", sketch="Slab profile", distance=90, name="Slab", body_name="Slab"),
+        cmd("body.print_face", body="Slab", point=[0, 30, 8]),
+    ],
     # A bracket drawn about its own origin in a component placed 100 along X and 50 along Y.
     "bracket.sc": [
         cmd("component.create", name="Bracket", grounded=False),
@@ -205,10 +215,12 @@ cases = [
      {"passed": True, "checked": 1}, None),
     ("print-check-test-pieces", "print-check", "The printer's test pieces all print without support: what the fan, the ladder and the card measure is theirs to measure", {}, "test-pieces.sc",
      {"passed": True, "checked": 12}, None),
+    ("print-check-extruded", "print-check", "An extruded slab marked to print on its start cap is checked standing on that end, +X up, 90 mm tall: its print face found by the cap's plane, as SolidCraft names it otherwise among the slab's faces", {}, "slab-on-its-end.sc",
+     {"passed": True, "bodies": [{"body": "Slab", "up": [1.0, 0.0, 0.0], "standing": "its print face F2:start", "height_mm": 90.0}]}, None),
     ("print-check-turned", "print-check", "The bracket's second placement, in a component turned a quarter about Z: its mesh read in the component and placed in the world, it prints without support", {"bodies": body("Bracket (Bracket:2)")}, "bracket-turned.sc",
      {"passed": True, "checked": 1}, None),
     ("print-check-sampler", "print-check", "The support-free sampler, each shape of omicore's kit in one block, prints without support: the check finds no problem at all, not even a warning (#9)", {}, "sampler.sc",
-     {"passed": True, "checked": 1, "bodies": [{"body": SAMPLER, "status": "prints without support", "errors": 0, "warnings": 0, "problems": []}]}, None),
+     {"passed": True, "checked": 1, "bodies": [{"body": SAMPLER, "standing": "its print face F4:start", "status": "prints without support", "errors": 0, "warnings": 0, "problems": []}]}, None),
     ("split", "split", "Defaults: a beam 400 mm long cut once to fit the bed, joined by two printed dowels; each piece stands on its cut face, the pins lie on a flat", {"body": body("Beam")}, "beam.sc",
      {"passed": True, "fit_bed": True, **faces("Beam A1", "Beam A2", f"Beam {PIN}")}, None, True),
     ("split-steel", "split", "The beam joined by two pressed 4 mm steel dowels", {"body": body("Beam"), "joint": "steel"}, "beam.sc",
@@ -269,6 +281,8 @@ cases = [
      None, None),
     ("fastener-print-face", "fastener", "The plate marked to print on its front: a hole in its top lies in a wall then, and is a teardrop", {"faces": [TOP_AT(45, 30)]}, "plate-on-its-side.sc",
      None, None),
+    ("fastener-extruded", "fastener", "The extruded slab marked to print on its -X end: its top is a wall as it prints, so the hole in it is a teardrop, its tip towards +X", {"faces": [face([45, 30, 16], TOP, "Slab")]}, "slab-on-its-end.sc",
+     {"picks": [{"facing": "side", "print_up": [1.0, 0.0, 0.0], "print_up_from": "its print face"}]}, None),
     ("fastener-component", "fastener", "An M3 nut trap in the top of a bracket placed in the design: built in the bracket's component", {"type": "nut", "faces": [face([110, 60, 10], TOP, "Bracket")]}, "bracket.sc",
      None, None),
     ("fastener-turned", "fastener", "A row of three M3 clearance holes 10 mm apart along the bracket turned a quarter about Z: drilled in its component, so both its placements get them", {"pattern": "grid", "columns": 1, "rows": 3, "pitch_y": 10, "faces": [face([90, 70, 10], TOP, "Bracket")]}, "bracket-turned.sc",
