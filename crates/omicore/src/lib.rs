@@ -15,8 +15,8 @@
 //! - [`bore`]: bores, hubs and fits.
 //! - [`shaft`]: shafts: the standard ones, their sections and bores printed lying down, E-clips.
 //! - [`hardware`]: screws, nuts, heat-set inserts and bearings, and the holes printed for them.
-//! - [`wheel`] and [`servo`]: the bought wheel hexes, and the servo classes and their splines,
-//!   which parts made by different plugins fit together by.
+//! - [`wheel`], [`servo`] and [`motor`]: the bought wheel hexes, the servo classes and their
+//!   splines, and the motors' faces, which parts made by different plugins fit together by.
 //! - [`mesh`]: a body's triangle mesh (`model.mesh`) and what checks measure on it: undercuts and
 //!   overhangs, the volume either side of a plane, local high and low places, thicknesses.
 //! - [`settings`]: the scale and the printer profile every plugin reads from the design.
@@ -36,6 +36,7 @@ pub mod manifest;
 pub mod mech;
 pub mod mesh;
 pub mod model;
+pub mod motor;
 pub mod outline;
 pub mod schema;
 pub mod servo;
