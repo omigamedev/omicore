@@ -143,13 +143,16 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let name = format!("Box {} x {} x {}", short(inside[0]), short(inside[1]), short(inside[2]));
     let stems: Vec<String> = plan.panels.iter().map(|q| format!("{name} {}", q.key)).collect();
     let mut drawings = Vec::new();
+    // The panels whose label has no room: none clear of their holes, a hinge's back none below its
+    // bend, or too narrow for the text.
+    let mut unlabelled = Vec::new();
     for q in &plan.panels {
         let mut d = Drawing::cutting(q.cut.clone());
         d.lines = q.lines.clone();
-        if let (Some(text), Some((at, h))) = (label_for(q.title)?, q.label) {
-            let h = h.min(p.num("label_size"));
-            if font::width(&text, h) < q.size[0] - 4.0 * t {
-                d.score_text(&text, at, h, Align::Centre);
+        if let Some(text) = label_for(q.title)? {
+            match q.label.map(|(at, h)| (at, h.min(p.num("label_size")))) {
+                Some((at, h)) if font::width(&text, h) < q.size[0] - 4.0 * t => d.score_text(&text, at, h, Align::Centre),
+                _ => unlabelled.push(q.key),
             }
         }
         drawings.push(d);
@@ -209,6 +212,9 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     }
     if lid == Lid::Hinge {
         note(&mut out, "notes", ["a living hinge wants a sheet that bends: birch plywood or MDF of 3 mm or less, never acrylic".to_string()]);
+    }
+    if !unlabelled.is_empty() {
+        note(&mut out, "notes", [format!("no room for a label on the {}: left out", unlabelled.join(", "))]);
     }
     note(&mut out, "warnings", ctx.printer_warnings.iter().cloned());
     run.finish(&mut out)?;

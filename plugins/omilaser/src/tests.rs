@@ -605,6 +605,25 @@ fn every_style_and_lid_builds_and_a_t_slot_box_lists_its_screws() {
 }
 
 #[test]
+fn a_hinges_back_is_labelled_below_its_slits_or_the_reply_says_it_is_not() {
+    // A tall box: the back's label on its wall, under the hinge; every panel labelled.
+    let (h, out) = built("box", json!({"lid": "hinge", "height": 60, "grid": "none"}));
+    let score = h.sketch("Box 80 x 50 x 60 back laser score").unwrap();
+    let lines = h.sketch("Box 80 x 50 x 60 back laser cut lines").unwrap();
+    let top = score.iter().flat_map(|p| p.sample(0.1)).map(|p| p[1]).fold(f64::MIN, f64::max);
+    let slits = lines.iter().flat_map(|p| p.sample(0.1)).map(|p| p[1]).fold(f64::MAX, f64::min);
+    assert!(top + 3.0 < slits, "the label reaches {top}, the slits start at {slits}");
+    assert!(!texts(&out["notes"]).iter().any(|n| n.contains("no room for a label")), "{out}");
+    // A low one has no room under its bend: the back is left unlabelled, and the reply says so (its
+    // other walls are as low); the default box's floor, all holes, too.
+    let (h, out) = built("box", json!({"lid": "hinge", "height": 9}));
+    assert!(h.sketch("Box 80 x 50 x 9 back laser score").is_none());
+    assert!(texts(&out["notes"]).iter().any(|n| n.starts_with("no room for a label on the ") && n.contains("back")), "{out}");
+    let (_, out) = built("box", json!({}));
+    assert!(texts(&out["notes"]).contains(&"no room for a label on the floor: left out"), "{out}");
+}
+
+#[test]
 fn boxes_that_cant_be_made_are_refused_naming_the_field() {
     assert_eq!(refused("box", json!({"height": 5})), "height");
     assert_eq!(refused("box", json!({"lid": "hinge", "sheet": 4})), "lid");

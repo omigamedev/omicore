@@ -197,8 +197,10 @@ Each joint takes an odd number of fingers about the finger width (2 × the sheet
 both its ends belong to one panel; at each corner the cube where three panels meet belongs to one
 of them, held by its fingers along an edge. Each finger or tab is narrower than its notch or slot
 by the **play**, half of it each side, on top of the kerf: the fit ladder's tab that goes into its
-notch by hand reads the play to give. Mounting holes on the Omi or toy grid go through the floor. Each panel is laid flat in
-front of the box, as it is cut, and placed again in the assembled box: the same part twice.
+notch by hand reads the play to give. Mounting holes on the Omi or toy grid go through the floor.
+Each panel is laid flat in front of the box, as it is cut, and placed again in the assembled box:
+the same part twice. Its name is scored on it where there is room clear of its holes, a living
+hinge's back on its wall below the hinge; the reply names the panels left without.
 
 ![A T-slot box with a closed top, screwed together with captive M3 nuts](images/tslot-box.png)
 

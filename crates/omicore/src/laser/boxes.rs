@@ -520,6 +520,8 @@ pub fn plan(spec: &Spec) -> Result<Plan, Refusal> {
     let mut panels = Vec::new();
     for (k, s) in slabs.iter().enumerate() {
         let outer = panel_rect(s);
+        // A living hinge's back is labelled on its wall, below the bend: clear of the hinge's slits.
+        let labelled = if spec.lid == Lid::Hinge && s.key == "back" { Rect::new(outer.x0, outer.y0, outer.x1, bend_z) } else { outer };
         let loops = region(outer, &cuts[k]);
         let mut cut: Outline = loops.iter().map(|l| crate::outline::polygon(l)).collect();
         for (c, d) in &holes[k] {
@@ -532,7 +534,7 @@ pub fn plan(spec: &Spec) -> Result<Plan, Refusal> {
             lines: std::mem::take(&mut lines[k]),
             size: [outer.width(), outer.height()],
             place: s.frame.place(shift),
-            label: label_spot(outer, &holes[k], t),
+            label: label_spot(labelled, &holes[k], t),
         });
     }
     // The lids that aren't joined: a lift-off plate and the one under it, or the sliding one.
@@ -589,22 +591,29 @@ fn flat(key: &'static str, title: &'static str, b: &Aabb, shift: V3, holes: Vec<
     Panel { key, title, cut, lines: Vec::new(), size: [r.width(), r.height()], place: f.place(shift), label: label_spot(r, &holes, 0.0) }
 }
 
-/// Where a panel's name fits: in its middle, clear of its holes and a sheet in from its edges, as
-/// tall as a fifth of its smaller side, 3 to 8 mm; or the next place up or down that is clear.
+/// Where a panel's name fits in `outer`: in its middle, clear of its holes and a sheet and 2 mm in
+/// from its edges, as tall as a fifth of its smaller side, 3 to 8 mm; or the next place up or down
+/// that is clear; or, where none is, the same a size smaller, down to 3 mm. None where nothing is.
 fn label_spot(outer: Rect, holes: &[(P, f64)], t: f64) -> Option<(P, f64)> {
-    let h = (outer.width().min(outer.height()) / 5.0).clamp(3.0, 8.0);
+    let mut h = (outer.width().min(outer.height()) / 5.0).clamp(3.0, 8.0);
+    if outer.width().min(outer.height()) < 2.0 * (t + 2.0) + 3.0 {
+        return None;
+    }
     let room = Rect::new(outer.x0 + t + 2.0, outer.y0 + t + 2.0, outer.x1 - t - 2.0, outer.y1 - t - 2.0);
     let c = room.centre();
-    for dy in [0.0, 0.25, -0.25, 0.4, -0.4] {
-        let base = [c[0], c[1] + dy * room.height() - h / 2.0];
-        // Six letters wide at most: FLOOR, LID LIP.
-        let w = super::font::width("LID LIP", h);
-        let spot = Rect::new(base[0] - w / 2.0 - 1.0, base[1] - 1.0, base[0] + w / 2.0 + 1.0, base[1] + h + 1.0);
-        let inside = spot.x0 >= room.x0 && spot.x1 <= room.x1 && spot.y0 >= room.y0 && spot.y1 <= room.y1;
-        let clear = holes.iter().all(|(p, d)| !spot.grown(d / 2.0, d / 2.0).holds(*p));
-        if inside && clear {
-            return Some((base, h));
+    while h >= 3.0 - 1e-9 {
+        for dy in [0.0, 0.25, -0.25, 0.4, -0.4] {
+            let base = [c[0], c[1] + dy * room.height() - h / 2.0];
+            // Six letters wide at most: FLOOR, LID LIP.
+            let w = super::font::width("LID LIP", h);
+            let spot = Rect::new(base[0] - w / 2.0 - 1.0, base[1] - 1.0, base[0] + w / 2.0 + 1.0, base[1] + h + 1.0);
+            let inside = spot.x0 >= room.x0 && spot.x1 <= room.x1 && spot.y0 >= room.y0 && spot.y1 <= room.y1;
+            let clear = holes.iter().all(|(p, d)| !spot.grown(d / 2.0, d / 2.0).holds(*p));
+            if inside && clear {
+                return Some((base, h));
+            }
         }
+        h -= 0.5;
     }
     None
 }
@@ -852,6 +861,22 @@ mod tests {
         let mut thick = spec(Style::Finger, Lid::Hinge);
         thick.t = 4.0;
         assert_eq!(plan(&thick).unwrap_err().0, "lid");
+    }
+
+    #[test]
+    fn a_living_hinges_back_is_labelled_on_its_wall_clear_of_the_slits() {
+        for (t, z) in [(3.0, 9.0), (3.0, 15.0), (3.0, 30.0), (3.0, 60.0), (2.0, 100.0), (1.5, 40.0)] {
+            let mut s = spec(Style::Finger, Lid::Hinge);
+            (s.t, s.finger, s.inside[2]) = (t, 2.0 * t, z);
+            let p = plan(&s).unwrap();
+            let back = p.panels.iter().find(|q| q.key == "back").unwrap();
+            let slits = back.lines.iter().flat_map(|l| l.sample(0.1)).map(|q| q[1]).fold(f64::MAX, f64::min);
+            // The label's box, a millimetre round its capitals, below the bend and its first row.
+            match back.label {
+                Some((at, h)) => assert!(at[1] + h + 1.0 < slits - t, "{t} mm, {z} high: the label from {} to {} meets the slits from {slits}", at[1], at[1] + h),
+                None => assert!(z < 20.0, "{t} mm, {z} high: no label"),
+            }
+        }
     }
 
     #[test]
