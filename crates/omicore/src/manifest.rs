@@ -63,8 +63,9 @@ struct Def {
     def: Map<String, Value>,
 }
 
-/// A description this long, or longer, is worth a definition that fields of different keys share.
-const SHARED_DESCRIPTION: usize = 60;
+/// A description this long, or longer, is worth a definition that fields of different keys share
+/// (a stepped shaft's segment lengths', 52 long), when sharing it makes the manifest shorter.
+const SHARED_DESCRIPTION: usize = 40;
 
 /// What makes fields of different keys alike enough to share a definition: the same choices, or
 /// the same long description on the same type (a stepped shaft's segments, a gearbox's gears).

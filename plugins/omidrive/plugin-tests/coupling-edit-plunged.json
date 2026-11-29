@@ -1,0 +1,84 @@
+{
+  "entry": "coupling",
+  "description": "The recorded dogbone, plunged 3 mm in its cups, made 50 mm ball to ball: changed in place, joined again, plunged as far",
+  "params": {
+    "length": 50,
+    "op": "1"
+  },
+  "design": "recorded-coupling-edit-plunged.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "in place",
+        "record": "1",
+        "joints": [
+          "Dogbone cup A 17.5 axis",
+          "Dogbone bone 5 x 50 plunge",
+          "Dogbone cup B 17.5 axis"
+        ],
+        "print_faces": [
+          "Dogbone cup A 17.5",
+          "Dogbone bone 5 x 50",
+          "Dogbone cup B 17.5"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 11508.51
+      },
+      "bodies": [
+        {
+          "name": "Dogbone cup A 17.5",
+          "volume_mm3": 5195.174,
+          "bbox": {
+            "min": [
+              -8.75,
+              -8.75,
+              0.0
+            ],
+            "max": [
+              8.75,
+              8.75,
+              30.1662
+            ]
+          }
+        },
+        {
+          "name": "Dogbone bone 5 x 50",
+          "volume_mm3": 1243.786,
+          "bbox": {
+            "min": [
+              -4.5,
+              -1.7678,
+              21.6662
+            ],
+            "max": [
+              4.5,
+              4.2154,
+              80.6662
+            ]
+          }
+        },
+        {
+          "name": "Dogbone cup B 17.5",
+          "volume_mm3": 5069.548,
+          "bbox": {
+            "min": [
+              -8.75,
+              -8.75,
+              66.1662
+            ],
+            "max": [
+              8.75,
+              8.75,
+              96.3323
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

@@ -202,6 +202,13 @@ omicore::command_plugin!(edit = crate::EDIT);
   entry's form, and the one running an entry. An entry left out runs as before, unrecorded (a
   check that makes nothing). `.naming(…)` changes the entry's words (OmiGears' *Edit gear*, its
   `gear` pick) and `.older(…)` reads records older than parts; neither is needed.
+  `.joints_at_once()` deletes an edited record's joints in one `selection.delete` instead of one
+  call each, which the manifest then lists: for parts many joints hold (OmiDrive's rigid groups),
+  with `const JOINTS_AT_ONCE: bool = true;` in the fake's marker. `.redefine_reshaped()`
+  redefines a feature whose sketch an edit draws with other curves (a gear's teeth more or fewer,
+  its bore in the same sketch) though its own inputs are as they were: left alone, SolidCraft
+  0.51.2 fails it as the history rolls forward ("unknown complete source profile"). OmiDrive sets
+  both.
 - A plugin with a dialog hook names it beside Edit,
   `omicore::command_plugin!(edit = crate::EDIT, hook = crate::entries::update_fields)`.
   SolidCraft fills the inputs a script leaves out of a hooked form with their defaults before the
@@ -232,19 +239,23 @@ What a run must do for its parts to edit well, all of which `Run` does already:
   component; `run.again_by`'s one-call copy names the placement it copies, which an edit does not
   follow yet, so an entry that uses it (OmiWheels' track) is left out of the editable ones.
 - Leave out an entry whose run is near its 256 host calls: an edit takes more than a run, about
-  ten calls of its own, two for each joint (deleted and made again), and two or three for each
-  sketch it changes in place, where a run takes one; a sketch or feature the new inputs leave as
-  it was, but for its name, takes none. Test an edit of the largest inputs, one size changed at a
-  time, against the fake (OmiChassis' steering: 140 to 200 calls).
+  ten calls of its own, two for each joint (deleted and made again; one for each with
+  `.joints_at_once()`, and one call for them all), and two or three for each sketch it changes in
+  place, where a run takes one; a sketch or feature the new inputs leave as it was, but for its
+  name, takes none, and a part already where it goes is not moved. Test an edit of the largest
+  inputs, one size changed at a time, against the fake (OmiChassis' steering: 140 to 200 calls;
+  OmiDrive's axle, its differential's module changed: about 240).
 - Name everything from the inputs (`Run` adds the suffix): names follow the inputs on an edit,
   except names the user gave.
 - Give points and axes in the design's coordinates through `run.world` and `run.axis`: an edit
-  puts a part back at its component's origin while such features change (picks by points,
-  patterns, revolves, coils and primitives: SolidCraft 0.51.2 reads them in the design's
-  coordinates in a placed component too).
-- Make the joints with `Run`'s calls: an edit deletes them, makes them again, and turns each as far
-  as it was; of a closed loop (a steering's), it turns the first the record turned, and the rest
-  of the loop follows it.
+  puts a part back at its component's origin while such a feature changes (picks by points, a
+  Shaft Spline's face, patterns, revolves, coils and primitives: SolidCraft 0.51.2 reads them in
+  the design's coordinates in a placed component too); a part whose such features stay as they
+  were stays where it is.
+- Make the joints with `Run`'s calls, or a `joint.rigid_group` after them (OmiDrive's `Held`, one
+  call for a case's half, ring and pins): an edit deletes them, makes them again, and turns each as
+  far as it was; of a closed loop (a steering's), it turns the first the record turned, and the
+  rest of the loop follows it.
 - Read the design only with the commands an edit's plan may ask (`omicore::edit`'s `READS`:
   `parameters.list`, `plugin.preview`, `inspect.*`, `model.*`, `body.print_faces`…): the plan
   asks the design itself, so it refuses what the run will.

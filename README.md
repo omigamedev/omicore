@@ -134,12 +134,15 @@ recorded by OmiGears 0.50.2; and, saved by this build, a spur with a custom fit 
 diametral pitch, which scripts edit giving one input; printed spurs
 start from designs whose printer profile makes holes 0.35 mm small (`printer-profile.sc`) or
 leaves them to the slicer (`slicer-compensates.sc`). OmiWheels', OmiPower's, OmiPrint's,
-OmiChassis' and OmiMold's edit cases start from designs saved after their runs, some moved, renamed
-or turned on their joints (a rim moved, a rim renamed, a wheel, a hub; a battery holder with its
-lid slid open, a servo mount; test pieces, a plate's hole, a split beam; an arm swung on its pin, a
-shock pushed in, the bellcrank and the rack steering turned, a beam moved, a link, a knuckle
-steered, a bracket; a mold round a steering arm, a mold box, a ring mold), and each plugin's
-`edit-part` case expects `interactive_required`: headless SolidCraft opens no form.
+OmiChassis', OmiMold's and OmiDrive's edit cases start from designs saved after their runs, some
+moved, renamed or turned on their joints (a rim moved, a rim renamed, a wheel, a hub; a battery
+holder with its lid slid open, a servo mount; test pieces, a plate's hole, a split beam; an arm
+swung on its pin, a shock pushed in, the bellcrank and the rack steering turned, a beam moved, a
+link, a knuckle steered, a bracket; a mold round a steering arm, a mold box, a ring mold; a splined
+shaft and an adaptor moved, a dogbone plunged, a universal joint, a bearing, a differential, a
+gearbox and an axle turned), and each plugin's `edit-part` case expects `interactive_required`:
+headless SolidCraft opens no form. OmiDrive's are written only when each body an edit makes is the
+one a new run of the edited inputs makes, moved or turned the same way.
 With `--test`, a case that fails, or an entry no case covers, fails the build, and so does a
 missing `solidcraft-cli`. An exporter's case exports a design from its `plugin-tests/` and
 expects the reply's format and the file's size in bytes, which the exporter writes the same each

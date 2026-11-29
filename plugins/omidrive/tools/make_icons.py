@@ -163,7 +163,20 @@ def axle():
     return dw
 
 
-ICONS = {"shaft": shaft, "ujoint": ujoint, "coupling": coupling, "bearing": bearing, "adaptor": adaptor, "differential": differential, "gearbox": gearbox, "axle": axle, "drive": drive}
+def edit():
+    """Edit part: a jaw coupling already made, standing up, all of it in grey, and SolidCraft's
+    edit pencil over it, as OmiGears' Edit gear draws its gear."""
+    dw = kit.Drawing("Edit part")
+    kit.cylinder(dw, "z", (0, 0, 0), 0.85, 0.0, 0.55, PASSIVE)
+    spider = kit.gear(6, 0.85, 0.45, tip=0.5, root=0.5)
+    kit.prism(dw, [(0.55, spider), (0.8, spider)], PASSIVE)
+    kit.cylinder(dw, "z", (0, 0, 0), 0.85, 0.8, 1.35, PASSIVE)
+    dw.face([[kit.Arc("z", (0, 0, 1.35), 0.3, 0, 2 * math.pi)]], PASSIVE[2])
+    kit.pencil(dw, (-0.15, 0.95), 1.95, 0.5, 45)
+    return dw
+
+
+ICONS = {"shaft": shaft, "ujoint": ujoint, "coupling": coupling, "bearing": bearing, "adaptor": adaptor, "differential": differential, "gearbox": gearbox, "axle": axle, "drive": drive, "edit": edit}
 
 
 def main() -> None:

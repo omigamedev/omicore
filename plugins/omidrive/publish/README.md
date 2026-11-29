@@ -15,6 +15,7 @@ supports in the orientation it marks, joined so that SolidCraft's motion turns a
 | `differential` | **Differential**: open bevel differentials of 2, 3 or 4 spiders and locked spools, a bevel ring at the side or a spur ring at the centre, with outdrives for the driveline's dogbones and hexes |
 | `gearbox` | **Gearbox**: a motor's pinion and spur, an optional slipper clutch, idlers and a differential output in a split or open housing, with the ratio, speed, torque and slip torque worked out |
 | `axle` | **Axle**: live and portal beam axles with the differential inside, dead beams, and driven stub axles for OmiChassis' knuckles, ending in OmiWheels' hexes |
+| `edit` | **Edit part**: opens the form that made a part you pick, filled in, and changes the part where it is, its joints made again ([Editing a part](#editing-a-part)) |
 
 ![A differential, a double universal joint, a telescoping shaft, a jaw coupling, a printed bearing, a pillow block and an adaptor, made by OmiDrive](images/omidrive-landscape.png)
 
@@ -32,8 +33,9 @@ Download `omidrive-0.51.0.zip` from the
 [latest release](https://github.com/omigamedev/omidrive/releases/latest). In SolidCraft (desktop),
 open **Preferences > Plugins > Install plugin…** and pick it. The review lists the SolidCraft
 commands it may use (sketches, extrudes, revolves, lofts, coils, Shaft Spline, components, joints
-and their couplings, the design's parameters and print faces); it asks for no file or network
-access. OmiDrive's plugin id is
+and their couplings, the design's parameters and print faces, and for **Edit part** the parts'
+records in the design and the timeline's edits); it asks for no file or network access. OmiDrive's
+plugin id is
 `omidrive`, so its commands are `omidrive.shaft`, `omidrive.ujoint` and so on.
 
 **Updates.** SolidCraft looks for newer versions itself, at each start and once a day, among the
@@ -383,6 +385,45 @@ on their print faces.
 
 A form's live preview leaves out print faces and joints. Placement: **Plane** puts the part's axis
 along Z (XY), Y (XZ) or X (YZ); on YZ a universal joint lies as it prints.
+
+## Editing a part
+
+Every shaft, universal joint, coupling, bearing, adaptor, differential, gearbox and axle keeps the
+inputs it was made with in the design. **Edit part** (`omidrive.edit`, under **Drive**) asks you
+to pick a part's body or one of its faces, and opens the form that made it, filled in: change any
+input and **Apply**, and the parts change where they are. Picking any part of a set (a spider of
+a differential, an idler of a gearbox, a portal gear of an axle) opens the set's form.
+
+- **In place.** A part whose steps stay of the same kinds keeps its component, its sketches and
+  its features (a shaft's Shaft Spline too), which take the new inputs, so features you added to
+  it afterwards keep what they refer to. A sketch or feature the new inputs leave as it was is not
+  touched, and a part that stays where it was is not moved. A part that now takes other steps
+  (another end on a shaft, another kind of coupling) keeps its component and is built again in it.
+  A part the inputs no longer make (a spool's spiders) goes with its component, and one they add is
+  made; a part placed another number of times (a bearing's rollers, a case's pins) is made again.
+  The reply says `"edited": "in place"` or `"rebuilt"`; `failing` lists any later feature of yours
+  that no longer computes.
+- **Joints.** The joints hold the parts still, so they go first, all in one call, and are made
+  again: the revolutes and sliders, the gear couplings (a bearing's rollers, a differential's
+  pinion and spiders, a gearbox's train, a portal's gears) and the rigid groups that hold a case's
+  other half, its ring and its pins. Each joint you turned or slid is turned or slid as far again,
+  and what is coupled to it follows; a universal joint's loop closes again from its input.
+- **Where you put it.** The parts stay where you moved them, and each is laid on its print face
+  again.
+- **Your names stay.** Names follow the new inputs ("Shaft hex 6 x 80"), except names you gave.
+- **Scripts** edit a part by running its command with `op`, the record's key that the Edit form
+  fills in, and only the inputs that change: `omidrive.shaft {"op": "1", "length": 80}`. The rest
+  come from the record. An input the part as made would not read is refused, with the field to
+  give with it.
+- **One run's host calls.** An edit runs within the 256 host calls SolidCraft gives a command. The
+  axle is the largest: changing one of its sizes at a time fits, its differential's module or gears
+  the most (about 240 calls, as they touch most of its parts), but changing the differential's
+  module or gears together with another of its sizes (the ring and pinion, the track) can run
+  out, as can changing a gearbox's three modules (the spur's, the gears', the differential's) at
+  once. SolidCraft then stops the edit and leaves the part as it was: change fewer at a time, or
+  make it again.
+- The records live in the design: they are there after it is saved and opened again, they follow
+  **Undo**, and a design opened without OmiDrive keeps them as they are.
 
 ## Source
 

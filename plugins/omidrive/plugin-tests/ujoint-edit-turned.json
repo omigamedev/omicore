@@ -1,0 +1,85 @@
+{
+  "entry": "ujoint",
+  "description": "The recorded universal joint bent 30 degrees, turned 40 on its input, bored 5 mm at A: changed in place, its loop joined again and turned as far",
+  "params": {
+    "bore_a": 5,
+    "op": "1"
+  },
+  "design": "recorded-ujoint-edit-turned.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "in place",
+        "record": "1",
+        "joints": [
+          "U-joint yoke A 13 axis",
+          "U-joint cross 13 pins in",
+          "U-joint yoke B 13 on U-joint cross 13",
+          "U-joint yoke B 13 axis"
+        ],
+        "print_faces": [
+          "U-joint yoke A 13",
+          "U-joint cross 13",
+          "U-joint yoke B 13"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 1992.684
+      },
+      "bodies": [
+        {
+          "name": "U-joint yoke A 13",
+          "volume_mm3": 940.6255,
+          "bbox": {
+            "min": [
+              -6.5,
+              -6.4289,
+              0.0
+            ],
+            "max": [
+              6.5,
+              6.5,
+              18.15
+            ]
+          }
+        },
+        {
+          "name": "U-joint cross 13",
+          "volume_mm3": 181.2622,
+          "bbox": {
+            "min": [
+              -5.6293,
+              -3.7075,
+              10.6311
+            ],
+            "max": [
+              4.6028,
+              5.6098,
+              18.8689
+            ]
+          }
+        },
+        {
+          "name": "U-joint yoke B 13",
+          "volume_mm3": 870.7969,
+          "bbox": {
+            "min": [
+              -6.4125,
+              -11.2303,
+              9.4517
+            ],
+            "max": [
+              11.2951,
+              3.8276,
+              30.7739
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

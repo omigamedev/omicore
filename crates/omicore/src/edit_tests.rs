@@ -1,7 +1,8 @@
 //! The record and edit flow against the fake host's model design (`crate::fake`), with a plugin of
 //! its own: plates made in a run (`plate`), brackets built in the design and placed off its origin,
 //! their edges chamfered by points (`bracket`), holes cut into a body of the user's (`drill`), and
-//! a body of the user's cut in two, each piece a component (`cut`, which an edit remakes).
+//! a body of the user's cut in two, each piece a component (`cut`, which an edit remakes), and a
+//! splined shaft with a collar held on it by a rigid group (`kit`).
 
 use super::*;
 use crate::model::{Place, Run};
@@ -13,7 +14,7 @@ use std::f64::consts::FRAC_PI_2;
 /// The test plugin, as the fake host sees it: its own commands, and Edit's.
 struct Toys;
 
-const TOY_COMMANDS: [&str; 21] = [
+const TOY_COMMANDS: [&str; 23] = [
     "body.print_face",
     "body.print_faces",
     "browser.visibility",
@@ -26,9 +27,11 @@ const TOY_COMMANDS: [&str; 21] = [
     "joint.as_built",
     "joint.gear",
     "joint.motion_link",
+    "joint.rigid_group",
     "occurrence.copy",
     "occurrence.move",
     "plugin.preview",
+    "shaft_spline.insert",
     "solid.chamfer",
     "solid.extrude",
     "solid.hole",
@@ -47,7 +50,19 @@ type Fake = crate::fake::Fake<Toys>;
 const META: Meta = Meta { id: "toys", name: "Toys", version: "0.51.0", description: "Parts to test Edit with.", min_host_version: "0.51.0", updates: "omigamedev/toys", group_icon: |_| "icons/toys.svg" };
 
 /// All the test plugin declares to make its parts editable.
-const EDIT: Edit = Edit::new(&META, &["plate", "bracket", "drill", "cut"], forms, run);
+const EDIT: Edit = Edit::new(&META, &["plate", "bracket", "drill", "cut", "kit"], forms, run);
+
+/// The test plugin with its joints deleted in one call ([`Edit::joints_at_once`]).
+const AT_ONCE_EDIT: Edit = Edit::new(&META, &["plate", "bracket", "drill", "cut", "kit"], forms, run).joints_at_once();
+
+/// The test plugin as the fake host sees it when its Edit deletes joints in one call.
+struct ToysAtOnce;
+
+impl crate::fake::Plugin for ToysAtOnce {
+    const COMMANDS: &'static [&'static str] = &TOY_COMMANDS;
+    const EDIT: bool = true;
+    const JOINTS_AT_ONCE: bool = true;
+}
 
 fn forms() -> Vec<Entry> {
     let entry = |name: &'static str, fields| Entry { name, title: name, ribbon: name, group: if name == "plate" { "Plates" } else { "Toys" }, icon: "icons/toy.svg", job: false, read: false, hook: false, fields };
@@ -70,6 +85,15 @@ fn forms() -> Vec<Entry> {
         entry("bracket", vec![num("height", "Height (mm)", 10.0, 1.0, 100.0).help("h"), num("lift", "Lift (mm)", 20.0, 0.0, 100.0).help("l")]),
         entry("drill", vec![picks("faces", "Faces", &["face"], 4).optional().help("f"), num("diameter", "Diameter (mm)", 3.0, 0.5, 20.0).help("d"), int("count", "Holes round", 1, 1, 12).help("n")]),
         entry("cut", vec![pick("body", "Body", &["body"]).optional().help("b"), num("at", "Cut at", 0.5, 0.05, 0.95).help("a")]),
+        entry(
+            "kit",
+            vec![
+                int("teeth", "Spline teeth", 12, 6, 40).help("t"),
+                num("lift", "Lift (mm)", 0.0, 0.0, 100.0).help("l"),
+                num("collar", "Collar (mm)", 8.0, 2.0, 30.0).help("c"),
+                int("sides", "Shaft's sides (0 = round)", 0, 0, 12).help("s"),
+            ],
+        ),
         entry("measure", vec![]),
     ]
 }
@@ -83,6 +107,7 @@ fn run(host: &mut dyn Host, entry: &str, params: &Value) -> Result<Value, Failur
         "bracket" => bracket(host, &p),
         "drill" => drill(host, &p),
         "cut" => cut(host, &p),
+        "kit" => kit(host, &p),
         _ => Ok(json!({"measured": true})),
     }
 }
@@ -152,6 +177,38 @@ fn bracket(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     run.place(i, Place::shift([0.0, 0.0, lift]));
     let mut out = json!({"body": name});
     run.finish(&mut out)?;
+    Ok(out)
+}
+
+/// A shaft 40 long, round or of `sides` sides, a spline cut into it by a point on its round,
+/// turning on the design, and a collar `collar` long held on it by a rigid group, both placed
+/// `lift` up.
+fn kit(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
+    let (teeth, lift) = (p.int("teeth"), p.num("lift"));
+    let stems = [format!("Kit {teeth}"), format!("Kit {teeth} collar")];
+    let mut run = Run::start(host, &stems, "XY")?;
+    let (a, name) = run.part(&stems[0])?;
+    let section = match p.int("sides") {
+        0 => Piece::Circle { c: [0.0, 0.0], r: 5.0 },
+        n => polygon(&(0..n).map(|k| f64::from(k) * std::f64::consts::TAU / f64::from(n)).map(|t| [5.0 * t.cos(), 5.0 * t.sin()]).collect::<Vec<_>>()),
+    };
+    let s = run.sketch(&Sketch::of(format!("{name} profile"), Plane::Across(0.0), &[section]))?;
+    run.feature("solid.extrude", json!({"sketch": s, "distance": 40.0, "operation": "new", "name": name, "body_name": name}))?;
+    let body = run.body();
+    let face = run.world([5.0, 0.0, 1.0]);
+    run.modify("shaft_spline.insert", json!({"shaft_face": face, "type": "involute", "teeth": teeth, "module": 0.5, "length": 10.0, "name": format!("{name} spline"), "targets": [body]}))?;
+    run.print_face([0.0, -5.0, 20.0])?;
+    let (b, collar) = run.part(&stems[1])?;
+    let s = run.sketch(&Sketch::of(format!("{collar} profile"), Plane::Across(0.0), &[Piece::Circle { c: [0.0, 0.0], r: 9.0 }, Piece::Circle { c: [0.0, 0.0], r: 5.0 }]))?;
+    run.feature("solid.extrude", json!({"sketch": s, "distance": p.num("collar"), "operation": "new", "name": collar, "body_name": collar}))?;
+    run.print_face([7.0, 0.0, 0.0])?;
+    run.place(a, Place::shift([0.0, 0.0, lift]));
+    run.place(b, Place::shift([0.0, 0.0, lift + 20.0]));
+    run.turns(a);
+    let held = [run.parts()[a].occurrence, run.parts()[b].occurrence];
+    let mut out = json!({});
+    run.finish(&mut out)?;
+    host.run("joint.rigid_group", json!({"occurrences": held}))?;
     Ok(out)
 }
 
@@ -264,13 +321,13 @@ fn a_run_is_recorded_and_edit_reopens_its_form() {
     let record = &h.storage["records"]["1"];
     assert_eq!((record["entry"].clone(), record["v"].clone(), record["params"].clone()), (json!("plate"), json!(3), json!({"width": 40, "holes": 1})));
     // Each sketch and feature with the fingerprint of what the run asked for: a sketch's, of all
-    // it draws and of its plane.
+    // it draws, of its plane and of its curves.
     let mut steps = record["steps"].clone();
     for (i, step) in steps.as_array_mut().unwrap().iter_mut().enumerate() {
         let sum = step.as_object_mut().unwrap().remove("sum");
         let sketch = step.get("sketch").is_some();
         let len = sum.as_ref().and_then(Value::as_str).map(str::len);
-        assert_eq!(len, [None, Some(25), Some(16), Some(25), Some(16)][i], "{step}: {sum:?} (sketch: {sketch})");
+        assert_eq!(len, [None, Some(34), Some(16), Some(34), Some(16)][i], "{step}: {sum:?} (sketch: {sketch})");
     }
     assert_eq!(
         steps,
@@ -297,7 +354,7 @@ fn a_run_is_recorded_and_edit_reopens_its_form() {
     // some of their entries, and say which.
     h.add_later("Bracket");
     match EDIT.execute(&mut h, "edit", &json!({"part": [{"type": "body", "name": "Bracket"}]})) {
-        Err(Failure::Input("part", why)) => assert_eq!(why, "Bracket has no Toys inputs to edit: Toys keeps them for what plate, bracket, drill or cut makes, and did not make it so, or made it before it kept records. To change what Toys cut into it, pick one of the faces it cut"),
+        Err(Failure::Input("part", why)) => assert_eq!(why, "Bracket has no Toys inputs to edit: Toys keeps them for what plate, bracket, drill, cut or kit makes, and did not make it so, or made it before it kept records. To change what Toys cut into it, pick one of the faces it cut"),
         other => panic!("{other:?}"),
     }
     assert_eq!(refused(&mut h, "edit", json!({"part": [{"type": "body", "name": "Nothing"}]})), "part");
@@ -556,6 +613,106 @@ fn parts_built_in_the_design_stay_there_and_go_back_to_their_origin_while_their_
     near(at(&h, occurrence).at, [7.0, 8.0, 30.0]);
     go(&mut h, "bracket", json!({"lift": 5, "op": "1"}));
     near(at(&h, occurrence).at, [7.0, 8.0, 5.0]);
+}
+
+#[test]
+fn a_part_whose_features_stay_as_they_were_stays_where_it_is() {
+    let mut h = Fake::default();
+    go(&mut h, "bracket", json!({}));
+    let occurrence = h.comps[0].placed[0].0;
+    h.put(occurrence, Place::shift([7.0, 8.0, 20.0]).matrix());
+    h.forget_calls();
+    // Lifted higher, its chamfer as it was: moved once, where the user's placement puts it, and
+    // never back to its origin.
+    go(&mut h, "bracket", json!({"lift": 30, "op": "1"}));
+    assert_eq!(h.args("occurrence.move"), [&json!({"occurrence": occurrence, "to_matrix": Place::shift([7.0, 8.0, 30.0]).matrix()})]);
+    assert!(h.args("timeline.redefine").is_empty());
+    // The same inputs again: nothing moves.
+    h.forget_calls();
+    go(&mut h, "bracket", json!({"lift": 30, "op": "1"}));
+    assert!(h.args("occurrence.move").is_empty());
+}
+
+#[test]
+fn a_rigid_group_and_a_spline_are_recorded_and_changed_again_where_the_parts_were_moved() {
+    let mut h = Fake::default();
+    go(&mut h, "kit", json!({}));
+    let (shaft, collar) = (h.comps[0].placed[0].0, h.comps[1].placed[0].0);
+    let steps = h.storage["records"]["1"]["steps"].as_array().unwrap().clone();
+    // The revolute, then the rigid group's joint, by the name SolidCraft gives it; the spline is a
+    // feature of the shaft.
+    let joints: Vec<&Value> = steps.iter().filter(|s| s.get("joint").is_some()).collect();
+    assert_eq!(joints.len(), 2);
+    assert_eq!(joints[1]["name"], json!(format!("Rigid Group {shaft}:{collar}")));
+    assert!(steps.iter().any(|s| s["command"] == json!("shaft_spline.insert")));
+    // The user moves the set 50 along X.
+    for o in [shaft, collar] {
+        let now = at(&h, o).then(&Place::shift([50.0, 0.0, 0.0]));
+        h.put(o, now.matrix());
+    }
+    let old: Vec<u64> = h.joints.iter().map(|j| j.id).collect();
+    h.forget_calls();
+    let out = go(&mut h, "kit", json!({"teeth": 14, "op": "1"}));
+    assert_eq!(out["edited"], json!("in place"));
+    // Both joints go, one call each, and are made again: the collar held by a group again.
+    assert_eq!(h.args("joint.delete"), [&json!({"joint": old[0]}), &json!({"joint": old[1]})]);
+    assert_eq!(h.args("joint.rigid_group"), [&json!({"occurrences": [shaft, collar]})]);
+    assert_eq!(h.joints.len(), 2);
+    assert!(h.joints.iter().all(|j| !old.contains(&j.id)));
+    // The spline is redefined with the shaft back at its origin; the collar, whose features stay
+    // as they were, does not move.
+    let spline = h.args("timeline.redefine").into_iter().find(|r| r["command"] == json!("shaft_spline.insert")).unwrap().clone();
+    assert_eq!(spline["params"]["teeth"], json!(14));
+    let moves = h.args("occurrence.move");
+    assert_eq!(moves[0], &json!({"occurrence": shaft, "to_matrix": Place::HOME.matrix()}));
+    assert!(moves.iter().all(|m| m["occurrence"] == json!(shaft)), "{moves:?}");
+    let names = h.names();
+    let first = |c: &str| names.iter().position(|n| *n == c).unwrap();
+    assert!(first("occurrence.move") < first("timeline.redefine"));
+    near(at(&h, shaft).at, [50.0, 0.0, 0.0]);
+    near(at(&h, collar).at, [50.0, 0.0, 20.0]);
+}
+
+#[test]
+fn a_feature_on_a_sketch_whose_curves_changed_is_redefined_to_find_its_profile_again() {
+    let reshaping = Edit::new(&META, &["kit"], forms, run).redefine_reshaped();
+    let extrudes = |h: &Fake| h.args("timeline.redefine").into_iter().filter(|r| r["command"] == json!("solid.extrude")).count();
+    for (edit, redefined) in [(&reshaping, 1), (&EDIT, 0)] {
+        let mut h = Fake::default();
+        edit.execute(&mut h, "kit", &json!({"sides": 6})).unwrap();
+        // Eight sides for six: other curves, and the extrude on them is redefined, its own inputs
+        // as they were, for a plugin that asks.
+        h.forget_calls();
+        edit.execute(&mut h, "kit", &json!({"sides": 8, "op": "1"})).unwrap();
+        assert_eq!(h.args("sketch.replace").len(), 1);
+        assert_eq!(extrudes(&h), redefined);
+        // A longer collar: the shaft's sketch and extrude are left alone, the collar's extrude
+        // redefined for its own new length.
+        h.forget_calls();
+        edit.execute(&mut h, "kit", &json!({"collar": 10, "op": "1"})).unwrap();
+        assert!(h.args("sketch.replace").is_empty());
+        assert_eq!(extrudes(&h), 1);
+    }
+    // A sketch drawn at another size with the same curves leaves the feature on it its profile.
+    assert_eq!(sketch_changes(Some("a/p/s"), "b/p/s"), (true, false, false));
+    assert_eq!(sketch_changes(Some("a/p/s"), "b/q/t"), (true, true, true));
+    assert_eq!(sketch_changes(Some("a/p"), "b/p/s"), (true, false, true), "a record from before the curves were fingerprinted");
+    assert_eq!(sketch_changes(Some("a/p/s"), "a/p/s"), (false, false, false));
+    assert!(on_sketches(&json!({"sections": [{"sketch": 7}, {"point": [0, 0, 1]}]}), &[7]) && !on_sketches(&json!({"sketch": 8}), &[7]));
+}
+
+#[test]
+fn a_plugin_may_have_its_joints_deleted_in_one_call() {
+    let mut h = crate::fake::Fake::<ToysAtOnce>::default();
+    AT_ONCE_EDIT.execute(&mut h, "kit", &json!({})).unwrap();
+    let old: Vec<u64> = h.joints.iter().map(|j| j.id).collect();
+    h.forget_calls();
+    AT_ONCE_EDIT.execute(&mut h, "kit", &json!({"collar": 10, "op": "1"})).unwrap();
+    assert_eq!(h.args("selection.delete"), [&json!({"joints": old})]);
+    assert!(h.args("joint.delete").is_empty());
+    assert_eq!(h.joints.len(), 2);
+    // Its manifest lists the command; another plugin's does not.
+    assert!(AT_ONCE_EDIT.commands(&TOY_COMMANDS).contains(&AT_ONCE) && !EDIT.commands(&TOY_COMMANDS).contains(&AT_ONCE));
 }
 
 #[test]
@@ -881,6 +1038,12 @@ fn parts_go_in_order_unless_some_go_and_then_a_part_keeps_its_namesake() {
     // component for sharing its old name.
     assert_eq!(matching(&[plan("Hole ladder"), plan("Press ladder"), plan("Fan"), plan("Bridges")], &pieces, &[]), [Some(0), Some(1), Some(2), None]);
     assert_eq!(matching(&[plan("Spur gear z30 m2"), plan("Spur gear z20 m2")], &[old(1, "Spur gear z20 m2")], &[]), [Some(0), None]);
+    // A part made new in the middle, two or more after it keeping their names: they keep their
+    // old selves, and the new one is made (a differential's ring pins, once they differ from its
+    // case pins). A part between two kept names takes the old one between theirs.
+    let set = [old(1, "Case"), old(2, "Ring m1"), old(3, "Pin"), old(4, "Shaft"), old(5, "Cover")];
+    let plans = [plan("Case"), plan("Ring m1.2"), plan("Pin"), plan("Ring pin"), plan("Shaft"), plan("Cover")];
+    assert_eq!(matching(&plans, &set, &[]), [Some(0), Some(1), Some(2), None, Some(3), Some(4)]);
 }
 
 #[test]

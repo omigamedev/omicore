@@ -1,0 +1,45 @@
+{
+  "entry": "shaft",
+  "description": "The recorded splined shaft, which the user turned a quarter and lifted 100 mm, made 80 mm long: changed in place where the user put it, its Shaft Spline with it",
+  "params": {
+    "length": 80,
+    "op": "1"
+  },
+  "design": "recorded-shaft-edit-moved.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "in place",
+        "record": "1",
+        "print_faces": [
+          "Shaft spline 8 x 80"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 3055.415
+      },
+      "bodies": [
+        {
+          "name": "Shaft spline 8 x 80",
+          "volume_mm3": 3055.415,
+          "bbox": {
+            "min": [
+              -4.0,
+              -3.9814,
+              100.0
+            ],
+            "max": [
+              3.6,
+              3.9814,
+              180.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}
