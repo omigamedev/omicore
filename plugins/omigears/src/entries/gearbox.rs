@@ -103,8 +103,11 @@ pub fn cycloidal_reducer() -> Entry {
     let mut f = drive_fields();
     f.extend([
         above("journal", "Eccentric's journal (mm)", 15.0, 0.0, FAR)
-            .help("What the disc turns on: the journal's diameter in mm, or the outside of a ball bearing fitted over a smaller one (a 608's is 22). 15 is typical")
+            .help("The eccentric's journal, its diameter in mm: the disc turns on it, or on a ball bearing fitted over it, whose bore it is (a 608's is 8). 15 is typical")
             .link(readme::REDUCER),
+        num("bearing", "Bearing in the disc (mm, 0 = none)", 0.0, 0.0, FAR).help(
+            "A ball bearing on the journal, pressed into the disc: its outside diameter in mm (a 608's is 22). The disc's hole takes the press fit, where on the journal alone it takes the sliding fit. 0: none",
+        ),
         int("output_pins", "Output pins", 6, 3, 24).help("Steel pins held in the output plate, each running round a hole of the disc. 4 to 8 is usual"),
         above("output_pin_diameter", "Output pin diameter (mm)", 5.0, 0.0, FAR).help(OUTPUT_PIN),
     ]);
@@ -475,16 +478,22 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
         return Err(Failure::Input("bore", format!("is too large for the journal: {:.3} mm from the axis is the most that leaves a wall where the journal is thinnest", journal / 2.0 - e - 1.2)));
     }
     bore.check(&BORE, journal)?;
-    // The disc turns on the journal: the fit's running clearance.
-    let running = Bore::round(journal, fit.running);
-    // The output pins' holes: the pin and twice the eccentricity, midway between the journal and
-    // the lobes' valleys.
+    // The hole the disc runs on: the journal with the fit's running clearance; or, when the disc is
+    // pressed onto a ball bearing on the journal, the bearing's seat, as the cycloidal drive's disc
+    // bore is.
+    let bearing = p.num("bearing");
+    if bearing > 0.0 && bearing <= journal {
+        return Err(Failure::Input("bearing", format!("must be 0 (none) or more than the journal's {journal} mm, which is the bearing's bore")));
+    }
+    let running = if bearing > 0.0 { Bore::round(bearing, fit.seat) } else { Bore::round(journal, fit.running) };
+    // The output pins' holes: the pin and twice the eccentricity, midway between the disc's bore
+    // and the lobes' valleys.
     let (count, out_pin) = (p.int("output_pins"), p.num("output_pin_diameter"));
     let hole = out_pin + 2.0 * e + fit.clearance;
     let circle = (running.reach() + inner) / 2.0;
     let fits = circle - hole / 2.0 > running.reach() + 1.0 && circle + hole / 2.0 < inner - 1.0 && 2.0 * circle * (PI / f64::from(count)).sin() > hole + 1.0;
     if !fits {
-        let why = format!("{count} holes of {hole:.3} mm (output pin + 2 x eccentricity) do not fit between the journal and the lobes: use fewer or thinner pins, a smaller journal or a larger pin circle");
+        let why = format!("{count} holes of {hole:.3} mm (output pin + 2 x eccentricity) do not fit between the disc's bore and the lobes: use fewer or thinner pins, a smaller journal or bearing, or a larger pin circle");
         return Err(Failure::Input("output_pins", why));
     }
     let centres: Vec<[f64; 2]> = (0..count).map(|k| polar(circle, 2.0 * PI * f64::from(k) / f64::from(count))).collect();
@@ -547,6 +556,11 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
         run.turns(output);
         run.geared(eccentric, output, 1.0, n - 1.0, false, false);
     }
+    let disc_on = if bearing > 0.0 {
+        format!("The disc is pressed onto a ball bearing of {bearing} mm outside, on the eccentric's {journal} mm journal")
+    } else {
+        "The disc runs on the eccentric's journal (a ball bearing between them, Bearing in the disc, lasts longer)".to_string()
+    };
     let mut out = json!({
         "bodies": bodies,
         "pins": d.pins,
@@ -561,9 +575,12 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
         "output": {"pins": count, "pin_diameter_mm": out_pin, "hole_diameter_mm": round(hole), "circle_diameter_mm": round(2.0 * circle), "plate_diameter_mm": round(2.0 * plate_radius)},
         "thickness_mm": thickness,
         "axial_gap_mm": round(gap),
-        "assembly_note": format!("every part prints flat. The disc runs on the eccentric's journal (a ball bearing between them lasts longer); {count} steel pins of {out_pin} mm, held in the output plate's holes, each run round a hole of the disc. One disc is not balanced: keep the speed low or add a counterweight"),
+        "assembly_note": format!("every part prints flat. {disc_on}; {count} steel pins of {out_pin} mm, held in the output plate's holes, each run round a hole of the disc. One disc is not balanced: keep the speed low or add a counterweight"),
         "fit": fit.describe(),
     });
+    if bearing > 0.0 {
+        out["bearing_mm"] = json!(bearing);
+    }
     if bore.is_some() {
         out["bore"] = bore.describe();
     }

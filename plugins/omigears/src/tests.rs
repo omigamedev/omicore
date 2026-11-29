@@ -820,6 +820,39 @@ fn a_cycloidal_reducer_turns_its_disc_on_the_eccentric() {
     }
 }
 
+#[test]
+fn a_cycloidal_reducers_disc_on_a_ball_bearing_takes_the_bearings_press_fit() {
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    // On the journal alone the disc's hole takes the sliding fit, 15 + 0.55 on the P2S.
+    let mut h = Fake::default();
+    let out = build(&mut h, "cycloidal-reducer", json!({})).unwrap();
+    assert!(near(circle(&h, "Reducer disc 12 pins profile"), 15.55 / 2.0) && near(out["disc_bore_mm"].as_f64().unwrap(), 15.55), "{}", out["disc_bore_mm"]);
+    assert!(out.get("bearing_mm").is_none());
+    // A 608 on an 8 mm journal: the disc's hole is the bearing's seat, 22 + 0.15 on the P2S, as the
+    // cycloidal drive's disc bore for it is; the eccentric's journal is the bearing's bore.
+    let mut h = Fake::default();
+    let out = build(&mut h, "cycloidal-reducer", json!({"bearing": 22, "journal": 8})).unwrap();
+    assert!(near(circle(&h, "Reducer disc 12 pins profile"), 22.15 / 2.0) && near(out["disc_bore_mm"].as_f64().unwrap(), 22.15), "{}", out["disc_bore_mm"]);
+    assert!(near(circle(&h, "Reducer eccentric 12 pins journal profile"), 4.0));
+    assert_eq!((out["bearing_mm"].clone(), out["journal_mm"].clone()), (json!(22.0), json!(8.0)));
+    assert!(out["assembly_note"].as_str().unwrap().contains("pressed onto a ball bearing of 22 mm outside"), "{}", out["assembly_note"]);
+    let mut h = Fake::default();
+    let drive = build(&mut h, "cycloidal-drive", json!({"disc_bore": 22})).unwrap();
+    assert!(near(drive["disc_bore"]["drawn_mm"].as_f64().unwrap(), 22.15), "{}", drive["disc_bore"]);
+    // Machined, the seat is the bearing's size; custom, it takes the bore clearance, as the drive's.
+    for (fit, clearance) in [(json!({"fit": "exact"}), 0.0), (json!({"fit": "custom", "clearance": 0.1}), 0.1)] {
+        let mut params = json!({"bearing": 22, "journal": 8});
+        params.as_object_mut().unwrap().extend(fit.as_object().unwrap().clone());
+        let mut h = Fake::default();
+        let out = build(&mut h, "cycloidal-reducer", params).unwrap();
+        assert!(near(out["disc_bore_mm"].as_f64().unwrap(), 22.0 + clearance), "{fit}: {}", out["disc_bore_mm"]);
+    }
+    // A bearing no larger than the journal, which is its bore, is refused before anything changes.
+    let mut h = Fake::default();
+    assert!(matches!(build(&mut h, "cycloidal-reducer", json!({"bearing": 15})), Err(Failure::Input("bearing", _))));
+    assert!(untouched(&h));
+}
+
 /// Other values for a field than its default: every choice, the other state of a flag, and for a
 /// number a few that turn options on (a bore, a mate, a hub) or stay near the default.
 fn other_values(field: &schema::Field) -> Vec<Value> {
