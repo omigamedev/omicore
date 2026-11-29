@@ -10,7 +10,7 @@
   "description": "Keys, sprue, runner, vents and clamp screws; shrinkage made up; silicone volume and mix; Smooth-On material pairings. Every piece prints parting face up without support.",
   "category": "generators",
   "tags": ["mold-making", "casting", "resin", "silicone", "urethane", "tires", "rc", "3d-printing", "support-free", "molds"],
-  "permissions": ["commands:body", "commands:browser", "commands:component", "commands:document", "commands:inspect", "commands:model", "commands:parameters", "commands:plugin", "commands:solid", "commands:timeline"],
+  "permissions": ["commands:body", "commands:browser", "commands:component", "commands:document", "commands:inspect", "commands:joint", "commands:model", "commands:occurrence", "commands:parameters", "commands:plugin", "commands:sketch", "commands:solid", "commands:storage", "commands:timeline"],
   "files": [
     { "asset": "omimold-0.51.0.zip", "role": "package" },
     { "path": "images/omimold-landscape.png", "role": "image" },

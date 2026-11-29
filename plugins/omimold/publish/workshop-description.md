@@ -47,3 +47,10 @@ EpoxAcast, or any other from its sheet: what to mix by weight, the release each 
 PETG, resin or silicone, and what to watch. **Mold check** ranks undercuts, draft, air traps, thin
 and thick sections, thin mold walls, unvented high points, pieces that need support, and the
 pairings, each with where it is and how to fix it.
+
+## Edit part
+
+Pick a piece of any mold, mold box or ring mold OmiMold made and **Edit part** reopens the form that
+made it, filled in with the inputs it was made with. Change them and the mold changes where it is,
+round the same part: features you added to its pieces keep what they refer to, and the part itself
+is never touched.
