@@ -30,6 +30,12 @@ pub(crate) fn print_points(h: &Fake) -> Vec<(String, [f64; 3])> {
     h.print_faces.iter().map(|(body, _, p)| (body.clone(), [0, 1, 2].map(|i| p[i].as_f64().unwrap_or(f64::NAN)))).collect()
 }
 
+/// The radius of the first circle of the sketch whose name ends with `sketch`: a part's bore.
+fn circle(h: &Fake, sketch: &str) -> f64 {
+    let sketch = h.timeline.iter().find(|f| f.name.ends_with(sketch)).unwrap_or_else(|| panic!("no {sketch}"));
+    sketch.args["sketch"]["curves"].as_array().unwrap().iter().find(|c| c["type"] == json!("circle")).unwrap()["r"].as_f64().unwrap()
+}
+
 #[test]
 fn the_manifest_is_written_from_the_entries() {
     let text = plugin_json();
@@ -320,7 +326,6 @@ fn a_printed_gear_is_told_what_a_nozzle_makes_of_it() {
 #[test]
 fn a_printed_bore_takes_the_hole_compensation_and_a_fit_class_from_the_designs_printer() {
     let near = |v: &Value, x: f64| (v.as_f64().unwrap() - x).abs() < 1e-9;
-    let circle = |h: &Fake, sketch: &str| h.timeline.iter().find(|f| f.name.ends_with(sketch)).unwrap_or_else(|| panic!("no {sketch}")).args["sketch"]["curves"].as_array().unwrap().iter().find(|c| c["type"] == json!("circle")).unwrap()["r"].as_f64().unwrap();
     // A design without the printer's parameters takes the P2S's: a bore on its shaft the hole
     // compensation and the snug fit, 0.2 + 0.15 (the plan, section 4.4).
     let mut h = Fake::default();
@@ -376,6 +381,47 @@ fn a_printed_bore_takes_the_hole_compensation_and_a_fit_class_from_the_designs_p
     h.set_param("print_hole_comp", "5 mm", "mm");
     assert!(matches!(build(&mut h, "spur", json!({})), Err(Failure::Input("print_hole_comp", _))));
     assert!(untouched(&h));
+}
+
+#[test]
+fn a_machined_or_custom_part_turns_on_the_holes_it_had_before_the_fit_classes() {
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    let with = |fit: &Value, extra: Value| {
+        let mut params = fit.clone();
+        params.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        params
+    };
+    for (fit, clearance) in [(json!({"fit": "exact"}), 0.0), (json!({"fit": "custom", "clearance": 0.1}), 0.1), (json!({"fit": "custom", "clearance": 0.02}), 0.02)] {
+        // A planetary set's planets: the bore clearance alone, as 0.50.3 drew them.
+        let mut h = Fake::default();
+        let out = build(&mut h, "planetary", with(&fit, json!({"planet_bore": 3}))).unwrap();
+        assert!(near(circle(&h, "Planet z12/18/48 m2 profile"), (3.0 + clearance) / 2.0), "{fit}");
+        assert!(near(out["fit"]["running_clearance_mm"].as_f64().unwrap(), clearance), "{fit}: {}", out["fit"]);
+        // A pawl on its pivot: the bore clearance, and never less than 0.05 mm.
+        let play = clearance.max(0.05);
+        let mut h = Fake::default();
+        let out = build(&mut h, "ratchet", fit.clone()).unwrap();
+        assert!(near(out["pawl"]["pivot_hole_mm"].as_f64().unwrap(), 3.0 + play), "{fit}: {}", out["pawl"]);
+        assert!(near(circle(&h, "Pawl z16 d50 profile"), (3.0 + play) / 2.0), "{fit}");
+        assert!(near(out["fit"]["running_clearance_mm"].as_f64().unwrap(), play), "{fit}: {}", out["fit"]);
+        // A gearbox's planets, a gear train's compound gears and a reducer's disc: 0.1 mm more, as
+        // they always had.
+        let mut h = Fake::default();
+        build(&mut h, "planetary-gearbox", fit.clone()).unwrap();
+        assert!(near(circle(&h, "planet z12/18/48 m1.5 profile"), (3.0 + clearance + 0.1) / 2.0), "{fit}");
+        let mut h = Fake::default();
+        build(&mut h, "gear-train", with(&fit, json!({"frame": false}))).unwrap();
+        assert!(near(circle(&h, "Train compound gear z36/12 m2 gear profile"), (5.0 + clearance + 0.1) / 2.0), "{fit}");
+        let mut h = Fake::default();
+        let out = build(&mut h, "cycloidal-reducer", fit.clone()).unwrap();
+        assert!(near(out["disc_bore_mm"].as_f64().unwrap(), 15.0 + clearance + 0.1), "{fit}: {}", out["disc_bore_mm"]);
+    }
+    // A printed pawl keeps the 0.05 mm too, on a profile whose fits leave less.
+    let mut h = Fake::default();
+    h.set_param("print_hole_comp", "0 mm", "mm");
+    h.set_param("print_fit_sliding", "0 mm", "mm");
+    let out = build(&mut h, "ratchet", json!({})).unwrap();
+    assert!(near(out["pawl"]["pivot_hole_mm"].as_f64().unwrap(), 3.05), "{}", out["pawl"]);
 }
 
 #[test]
