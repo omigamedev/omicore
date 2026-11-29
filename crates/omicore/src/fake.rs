@@ -1019,11 +1019,14 @@ impl<P: Plugin> Fake<P> {
                 Value::Null
             }
             "component.list" => {
-                // Each component's bodies, by the features that made them.
+                // Each component's bodies, by the features that made them: their names when asked
+                // for (`"bodies": true`), else how many, as SolidCraft lists them.
                 let shown = self.bodies();
-                let bodies_of = |id: u64| -> Vec<String> {
+                let names = args["bodies"] == json!(true);
+                let bodies_of = |id: u64| -> Value {
                     let made_in = |b: &String| self.timeline.iter().any(|f| f.component == id && f.body.as_ref() == Some(b));
-                    shown.iter().map(|(b, _)| b.clone()).filter(made_in).collect()
+                    let mine: Vec<String> = shown.iter().map(|(b, _)| b.clone()).filter(made_in).collect();
+                    if names { json!(mine) } else { json!(mine.len()) }
                 };
                 let mut components = vec![json!({"id": 0, "name": "Untitled", "parent": null, "occurrences": [], "bodies": bodies_of(0)})];
                 for c in &self.comps {
@@ -2249,6 +2252,8 @@ mod tests {
         assert_eq!(list["components"][1]["bodies"], json!(["Bracket"]));
         assert_eq!(list["components"][1]["occurrences"][1]["name"], json!("Bracket:2"));
         assert_eq!(list["components"][0]["bodies"], json!([]));
+        let counted = h.run("component.list", json!({"compact": true})).unwrap();
+        assert_eq!(counted["components"][1]["bodies"], json!(1), "without `bodies: true` SolidCraft counts them");
     }
 
     /// A plugin that joins its parts.

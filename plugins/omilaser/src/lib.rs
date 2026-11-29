@@ -11,18 +11,29 @@
 //!   pair and the engraving grid.
 //! - [`plates`]: grid plates and decks, and outlines read from a face, a sketch or a body's
 //!   silhouette.
-//! - [`entries`]: the commands, `laser`, `plate` and `box`, and the laser form's dialog hook.
+//! - [`gearing`]: gears cut from sheet, each layer of a laminated or stepped stack on its pins.
+//! - [`pockets`]: an engraving jig's pockets, the footprint of a printed part, and their grid.
+//! - [`nest`]: parts laid out on sheets, on shelves by their boxes.
+//! - [`sketches`]: sketches read back as `sketch.inspect` gives them.
+//! - [`dxf`]: the LightBurn DXF profile for SolidCraft's own flat-pattern export.
+//! - [`entries`]: the commands, `laser`, `plate`, `box`, `gear-plate`, `engrave-jig` and
+//!   `layout`, and the laser form's dialog hook.
 
 pub use omicore::{Failure, Host};
 
+pub mod dxf;
 pub mod entries;
+pub mod gearing;
+pub mod nest;
 pub mod pieces;
 pub mod plates;
+pub mod pockets;
+pub mod sketches;
 
 use omicore::manifest;
 
 /// The host commands the plugin may call: the manifest's `runtime.commands`.
-pub const COMMANDS: [&str; 24] = [
+pub const COMMANDS: [&str; 26] = [
     "body.print_face",
     "browser.visibility",
     "component.activate",
@@ -30,8 +41,10 @@ pub const COMMANDS: [&str; 24] = [
     "component.list",
     "document.inspect",
     "inspect.measure",
+    "joint.as_built",
     "model.edges",
     "model.faces",
+    "model.mesh",
     "occurrence.copy",
     "occurrence.move",
     "parameters.add",

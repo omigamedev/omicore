@@ -114,6 +114,9 @@ def box():
 
 
 ICONS = {"laser": laser, "plate": plate, "box": box, "laser-group": laser_group}
+# Gear plate's, Engrave jig's and Layout's, drawn with these helpers.
+import gear_jig_icons  # noqa: E402
+ICONS.update(gear_jig_icons.icons(sys.modules[__name__]))
 
 
 def main() -> None:

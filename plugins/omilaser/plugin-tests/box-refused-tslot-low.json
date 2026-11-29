@@ -1,0 +1,13 @@
+{
+  "entry": "box",
+  "description": "A closed T-slot box 15 mm high inside is refused: the T-slots from its floor and from its top would cut the walls through, even an M3 x 10's",
+  "params": {
+    "style": "tslot",
+    "lid": "closed",
+    "height": 15
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "is 15 mm, too low for T-slots: even for M3 × 10, the shortest screw that holds its nut, they reach 7.5 mm into the walls, and the floor's and the top's would come within 3 mm of each other; make it at least 18 mm"
+  }
+}

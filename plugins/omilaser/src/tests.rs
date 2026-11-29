@@ -64,7 +64,7 @@ fn the_manifest_is_written_from_the_entries() {
     let text = plugin_json();
     let m: Value = serde_json::from_str(&text).unwrap();
     let names: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["laser", "plate", "box"]);
+    assert_eq!(names, ["laser", "plate", "box", "gear-plate", "engrave-jig", "layout"]);
     assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
     assert_eq!((&m["id"], &m["name"], &m["version"]), (&json!("omilaser"), &json!("OmiLaser"), &json!("0.51.0")));
     assert_eq!(m["min_host_version"], json!("0.51.0"));
@@ -73,7 +73,7 @@ fn the_manifest_is_written_from_the_entries() {
     let mut sorted = COMMANDS.to_vec();
     sorted.sort_unstable();
     assert_eq!(sorted, COMMANDS, "the commands are listed sorted");
-    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Laser", "icon": "icons/laser-group.svg", "entries": ["laser", "plate", "box"]}]));
+    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Laser", "icon": "icons/laser-group.svg", "entries": ["laser", "plate", "box", "gear-plate", "engrave-jig", "layout"]}]));
     // The laser's form asks the dialog hook for the design's profile.
     assert!(m["capabilities"].as_array().unwrap().contains(&json!("dialog@0.1")));
     assert_eq!(m["runtime"]["entries"][0]["dialog_hook"], json!(true));
@@ -113,17 +113,20 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
     }
     // The choices of shapes are shown: the test pieces, the plates, the templates, the joints and
     // the lids.
-    for (entry, key) in [("laser", "piece"), ("plate", "kind"), ("plate", "trace"), ("box", "style"), ("box", "lid")] {
+    for (entry, key) in [("laser", "piece"), ("plate", "kind"), ("plate", "trace"), ("box", "style"), ("box", "lid"), ("gear-plate", "kind"), ("gear-plate", "style"), ("engrave-jig", "artwork"), ("engrave-jig", "registration")] {
         let e = entries::find(entry).unwrap();
         let schema::Ty::Choice { options, .. } = &e.field(key).unwrap().ty else { panic!("{entry}.{key}") };
         assert!(options.iter().all(|o| o.image.is_some()), "{entry}.{key}");
     }
     assert!(named.len() <= 256, "{} pictures", named.len());
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pictures");
+    // omicore's shared fields' pictures (the bore's shapes) are omicore's: build.sh copies them.
+    let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/omicore/pictures");
     for path in &named {
         let name = path.strip_prefix("pictures/").unwrap_or_else(|| panic!("{path} is not under pictures/"));
         assert!(name.ends_with(".png") && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)), "{path}");
-        let bytes = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{path}: {e} (tools/make_pictures.py draws it)"));
+        let found = if dir.join(name).is_file() { dir.join(name) } else { core.join(name) };
+        let bytes = std::fs::read(found).unwrap_or_else(|e| panic!("{path}: {e} (tools/make_pictures.py draws it)"));
         assert!(bytes.len() <= 512 * 1024, "{path} is {} bytes", bytes.len());
         assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "{path} is not a PNG");
         let side = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
@@ -169,7 +172,7 @@ fn every_help_link_opens_a_section_of_the_readme() {
             }
         }
     }
-    assert_eq!(linked.len(), 13, "{linked:?}");
+    assert_eq!(linked.len(), 20, "{linked:?}");
 }
 
 /// Every role sketch a run made, read back: (part, role, as drawn, its own settings).
@@ -220,6 +223,32 @@ fn the_forms_open_with_the_designs_profile() {
 }
 
 #[test]
+fn what_the_laser_form_saves_the_profile_reads() {
+    // Under the reader's floors, a number the form took was saved, and every laser part then
+    // refused the design's profile: the form refuses it, naming its field, and saves nothing.
+    for (field, v) in [("kerf", 0.005), ("sheet", 0.03), ("cut_power", 0.5), ("score_speed", 0.05), ("interval", 0.005)] {
+        let mut h = Fake::default();
+        assert_eq!(refused_in(&mut h, "laser", json!({ field: v })), field);
+        assert!(h.param("laser_kerf").is_none(), "{field} = {v}: the profile was saved");
+    }
+    // Every number the profile's fields take, from the least to the most: what is saved reads back.
+    let e = entries::find("laser").unwrap();
+    for field in e.fields.iter().filter(|f| f.when.as_ref().is_some_and(|_| f.key != "play")) {
+        let values: Vec<f64> = match field.ty {
+            schema::Ty::Num { min, max, .. } => [0.0, 0.001, 0.005, 0.009, 0.01, 0.03, 0.05, 0.09, 0.1, 0.5, 0.99, 1.0, 1.5, 50.0, 200.0, 2000.0].into_iter().filter(|v| (min..=max).contains(v)).collect(),
+            schema::Ty::Int { min, max, .. } => vec![f64::from(min), f64::from(max)],
+            _ => continue,
+        };
+        for v in values {
+            let mut h = Fake::default();
+            if run(&mut h, "laser", json!({ field.key: v })).is_ok() {
+                omicore::laser::read(&mut h).unwrap_or_else(|e| panic!("{} = {v} was saved, and then: {e:?}", field.key));
+            }
+        }
+    }
+}
+
+#[test]
 fn the_test_pieces_cut_and_score_their_own_numbers() {
     let (h, out) = built("laser", json!({"mode": "pieces"}));
     assert_eq!(texts(&out["pieces"]), ["Kerf comb", "Fit ladder slots", "Fit ladder tabs", "Hole gauge", "Finger joint A", "Finger joint B", "Engrave grid"]);
@@ -250,6 +279,70 @@ fn the_test_pieces_cut_and_score_their_own_numbers() {
     for piece in ["kerf", "fits", "holes", "joint", "engrave"] {
         let (_, out) = built("laser", json!({"mode": "pieces", "piece": piece}));
         assert!(!out["pieces"].as_array().unwrap().is_empty(), "{piece}");
+    }
+}
+
+#[test]
+fn the_test_pieces_are_made_for_every_sheet_from_paper_to_20_mm() {
+    // The table's thinnest, paper and PET film of 0.2 mm, cut with the diode's 0.1 kerf, card, and
+    // plywood thicker than a tab's pitch was: each set is made, its fit ladder seven tabs and nine
+    // slots and the tabs' notch, none of them run into another.
+    for (material, sheet) in [("paper", None), ("pet", None), ("card", None), ("plywood", Some(7.0)), ("plywood", Some(20.0))] {
+        let mut h = Fake::default();
+        h.set_param("laser_material", material, "text");
+        if let Some(s) = sheet {
+            h.set_param("laser_sheet", &format!("{s} mm"), "mm");
+        }
+        let out = run(&mut h, "laser", json!({"mode": "pieces"})).unwrap_or_else(|e| panic!("{material} {sheet:?}: {e:?}"));
+        assert_eq!(out["pieces"].as_array().unwrap().len(), 7, "{material} {sheet:?}");
+        // Across each bar, how many runs of material there are between its cuts.
+        let count = |name: &str, y: f64| {
+            let cut = h.sketch(&format!("{name} laser cut")).unwrap();
+            let end = cut.iter().flat_map(|p| p.sample(0.1)).map(|p| p[0]).fold(f64::MIN, f64::max);
+            let (mut runs, mut was) = (0, false);
+            for i in 0..(end * 1000.0) as usize {
+                let now = clearance(&cut, [i as f64 * 0.001, y]) > 0.0;
+                runs += usize::from(now && !was);
+                was = now;
+            }
+            runs
+        };
+        assert_eq!(count("Fit ladder tabs", 19.0), 7, "{material} {sheet:?}: the tabs");
+        assert_eq!(count("Fit ladder slots", 22.0), 11, "{material} {sheet:?}: the slots' bar");
+    }
+}
+
+#[test]
+fn the_kerf_comb_reads_its_kerf_as_its_reading_says() {
+    let (_, out) = built("laser", json!({"mode": "pieces", "piece": "kerf"}));
+    let reading = out["readings"]["kerf_comb"].as_str().unwrap();
+    // The side of the strip's 0 the whole millimetres are read on, the same in the reply and in
+    // the README.
+    let readme = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("publish/README.md")).unwrap();
+    let readme = readme.split_whitespace().collect::<Vec<_>>().join(" ");
+    let bullet = &readme[readme.find("**Kerf comb.**").unwrap()..readme.find("**Fit ladder.**").unwrap()];
+    let side = |text: &str| ["left", "right"].into_iter().find(|s| text.contains(&format!("just {s} of the strip's 0")));
+    let said = side(reading).unwrap_or_else(|| panic!("which side of the strip's 0? {reading}"));
+    assert_eq!(side(bullet), Some(said), "{bullet}");
+    // The comb's scales: the frame's above the window's top edge every millimetre, from its 0 to
+    // the left; the last strip's below it every 0.9, its 0 under the frame's.
+    let comb = pieces::kerf_comb();
+    let ticks = |y: f64| -> Vec<f64> {
+        comb.score.iter().filter_map(|s| match s { Piece::Line(v) if v.len() == 2 && v[0][0] == v[1][0] && (v[0][1] - y).abs() < 1e-9 => Some(v[0][0]), _ => None }).collect()
+    };
+    let (frame, strip) = (ticks(26.6), ticks(25.4));
+    assert_eq!((frame.len(), strip.len(), frame[0]), (14, 11, strip[0]));
+    for kerf in [0.05, 0.08, 0.1, 0.12, 0.15, 0.19, 0.2, 0.25] {
+        // Pushed to the left, the last strip has moved ten kerfs.
+        let moved: Vec<f64> = strip.iter().map(|x| x - 10.0 * kerf).collect();
+        // The whole millimetres: the frame's line on the side the reading says, counted from the
+        // frame's 0; the tenths: the strip's line that meets a frame line.
+        let lines = frame.iter().copied().filter(|x| if said == "right" { *x >= moved[0] - 1e-9 } else { *x <= moved[0] + 1e-9 });
+        let line = if said == "right" { lines.fold(f64::MAX, f64::min) } else { lines.fold(f64::MIN, f64::max) };
+        let off = |x: f64| frame.iter().map(|f| (f - x).abs()).fold(f64::MAX, f64::min);
+        let tenths = (0..moved.len()).min_by(|a, b| off(moved[*a]).total_cmp(&off(moved[*b]))).unwrap();
+        let read = ((frame[0] - line).round() + tenths as f64 / 10.0) / 10.0;
+        assert!((read - kerf).abs() < 0.005 + 1e-9, "a kerf of {kerf} reads {read}: {reading}");
     }
 }
 
@@ -296,6 +389,44 @@ fn a_grid_plate_has_a_hole_in_every_pitch_square_grown_for_the_kerf() {
     assert_eq!(out["size_mm"], json!([20.0, 20.0]));
     // M4 holes are too large for a 5 mm pitch.
     assert_eq!(refused_in(&mut h, "plate", json!({"holes": "m4"})), "holes");
+}
+
+#[test]
+fn a_plates_corners_round_no_further_than_the_holes_at_them_keep_a_wall() {
+    // Every hole keeps 1 mm of wall, or what the plate's sides leave it when that is less, and the
+    // kerf's.
+    let walls = |h: &Fake, name: &str, w: f64, l: f64| {
+        let cut = h.sketch(&format!("{name} laser cut")).unwrap();
+        let outline: Vec<Piece> = cut.iter().filter(|p| !matches!(p, Piece::Circle { .. })).cloned().collect();
+        for p in &cut {
+            if let Piece::Circle { c, r } = p {
+                let sides = (w / 2.0 + 0.05 - c[0].abs()).min(l / 2.0 + 0.05 - c[1].abs()) - r;
+                let wall = clearance(&outline, *c) - r;
+                assert!(wall >= sides.min(1.1) - 1e-6, "{name}: a hole at {c:?} keeps {wall}, its sides {sides}");
+            }
+        }
+    };
+    // 20 mm corners would leave a 12 × 8 plate's corner holes outside it: they are rounded only as
+    // far as leaves those holes 1 mm of wall, and the reply says so.
+    let (h, out) = built("plate", json!({"corner": 20}));
+    walls(&h, "Grid plate 12 x 8", 120.0, 80.0);
+    assert_eq!(out["corner_mm"], json!(10.5), "{out}");
+    assert!(texts(&out["warnings"]).iter().any(|w| w.contains("rounded to 10.5 mm, not 20")), "{out}");
+    // A small plate's corners as round as they go, printed pins' holes on the toy grid, and M3
+    // holes 0.8 mm in from the sides at 1/24.
+    for (params, name, w, l) in [(json!({"corner": 20, "columns": 2, "rows": 2}), "Grid plate 2 x 2", 20.0, 20.0), (json!({"corner": 20, "grid": "toy", "holes": "pins", "columns": 3, "rows": 2}), "Grid plate 3 x 2", 24.0, 16.0)] {
+        let (h, _) = built("plate", params);
+        walls(&h, name, w, l);
+    }
+    let mut h = Fake::default();
+    h.set_param("omi_scale", "24", "");
+    let out = run(&mut h, "plate", json!({"columns": 4, "rows": 4})).unwrap();
+    assert_eq!(out["corner_mm"], json!(2.5), "{out}");
+    walls(&h, "Grid plate 4 x 4", 20.0, 20.0);
+    // A deck's strap slot keeps 2 mm to a rounded corner: its outer corner 3 in from the side and
+    // 12.5 from the top, 1.4 inside corners of 20, 2 inside corners of 18.1.
+    let (_, out) = built("plate", json!({"kind": "deck", "holes": "none", "strap_x": 46, "corner": 20}));
+    assert_eq!(out["corner_mm"], json!(18.0), "{out}");
 }
 
 #[test]
@@ -477,10 +608,33 @@ fn every_style_and_lid_builds_and_a_t_slot_box_lists_its_screws() {
 }
 
 #[test]
+fn a_hinges_back_is_labelled_below_its_slits_or_the_reply_says_it_is_not() {
+    // A tall box: the back's label on its wall, under the hinge; every panel labelled.
+    let (h, out) = built("box", json!({"lid": "hinge", "height": 60, "grid": "none"}));
+    let score = h.sketch("Box 80 x 50 x 60 back laser score").unwrap();
+    let lines = h.sketch("Box 80 x 50 x 60 back laser cut lines").unwrap();
+    let top = score.iter().flat_map(|p| p.sample(0.1)).map(|p| p[1]).fold(f64::MIN, f64::max);
+    let slits = lines.iter().flat_map(|p| p.sample(0.1)).map(|p| p[1]).fold(f64::MAX, f64::min);
+    assert!(top + 3.0 < slits, "the label reaches {top}, the slits start at {slits}");
+    assert!(!texts(&out["notes"]).iter().any(|n| n.contains("no room for a label")), "{out}");
+    // A low one has no room under its bend: the back is left unlabelled, and the reply says so (its
+    // other walls are as low); the default box's floor, all holes, too.
+    let (h, out) = built("box", json!({"lid": "hinge", "height": 9}));
+    assert!(h.sketch("Box 80 x 50 x 9 back laser score").is_none());
+    assert!(texts(&out["notes"]).iter().any(|n| n.starts_with("no room for a label on the ") && n.contains("back")), "{out}");
+    let (_, out) = built("box", json!({}));
+    assert!(texts(&out["notes"]).contains(&"no room for a label on the floor: left out"), "{out}");
+}
+
+#[test]
 fn boxes_that_cant_be_made_are_refused_naming_the_field() {
     assert_eq!(refused("box", json!({"height": 5})), "height");
     assert_eq!(refused("box", json!({"lid": "hinge", "sheet": 4})), "lid");
     assert_eq!(refused("box", json!({"style": "tslot", "screw_length": 8})), "screw_length");
+    // A closed T-slot box's T-slots come into the walls from the floor and from the top at the same
+    // places: they must leave a sheet between them, or the walls are cut through.
+    assert_eq!(refused("box", json!({"style": "tslot", "lid": "closed", "height": 15})), "height");
+    assert_eq!(refused("box", json!({"style": "tslot", "lid": "closed", "screw_length": 20})), "screw_length");
     assert_eq!(refused("box", json!({"label": "text", "label_text": "BOÎTE"})), "label_text");
 }
 

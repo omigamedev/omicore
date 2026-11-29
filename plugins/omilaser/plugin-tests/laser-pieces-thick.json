@@ -1,0 +1,64 @@
+{
+  "entry": "laser",
+  "description": "The fit ladder for 7 mm plywood: tabs up to 14 wide, their pitch and the slot bar's notch spaced so none runs into another",
+  "params": {
+    "mode": "pieces",
+    "piece": "fits"
+  },
+  "design": "plywood-7.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "pieces": [
+          "Fit ladder slots",
+          "Fit ladder tabs"
+        ],
+        "print_faces": [
+          "Fit ladder slots",
+          "Fit ladder tabs"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 50609.82
+      },
+      "bodies": [
+        {
+          "name": "Fit ladder slots",
+          "volume_mm3": 28368.81,
+          "bbox": {
+            "min": [
+              -88.35,
+              -0.05,
+              0.0
+            ],
+            "max": [
+              88.35,
+              28.05,
+              7.0
+            ]
+          }
+        },
+        {
+          "name": "Fit ladder tabs",
+          "volume_mm3": 22241.01,
+          "bbox": {
+            "min": [
+              -78.05,
+              -34.05,
+              0.0
+            ],
+            "max": [
+              78.05,
+              -9.95,
+              7.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

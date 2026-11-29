@@ -1,0 +1,20 @@
+{
+  "format": "solidcraft-dxf-profile",
+  "version": 1,
+  "name": "LightBurn (OmiLaser)",
+  "note": "For LightBurn, which ignores DXF layer names and puts each entity on the layer of its colour: cuts on ACI 1 (C02 red), etch on ACI 5 (C01 blue), pockets, OmiLaser's score lines and engraving, on ACI 3 (C03 green), cut text on ACI 6 (C07 magenta). Bend, roll and form lines and the notes are left out, so a flat part's file holds only what the laser marks or cuts. Export in mm.",
+  "roles": {
+    "outline": {"on": true, "layer": "CUT", "color": 1, "linetype": "continuous"},
+    "cut": {"on": true, "layer": "CUT", "color": 1, "linetype": "continuous"},
+    "cut_text": {"on": true, "layer": "CUT_TEXT", "color": 6, "linetype": "continuous"},
+    "etch": {"on": true, "layer": "ETCH", "color": 5, "linetype": "continuous"},
+    "bend_up": {"on": false},
+    "bend_down": {"on": false},
+    "bend_notes": {"on": false},
+    "pockets": {"on": true, "layer": "ENGRAVE", "color": 3, "linetype": "continuous"},
+    "perforation": {"on": true, "layer": "CUT", "color": 1, "linetype": "continuous"},
+    "roll": {"on": false},
+    "form_up": {"on": false},
+    "form_down": {"on": false}
+  }
+}

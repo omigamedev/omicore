@@ -31,6 +31,39 @@ pub fn rounded(w: f64, h: f64, r: f64, at: P) -> Outline {
     ]
 }
 
+/// How far `p` lies inside a rectangle `w` × `h` centred on the origin, its corners rounded to `r`:
+/// its distance to the outline, less than 0 outside.
+pub fn inside_rounded(w: f64, h: f64, r: f64, p: P) -> f64 {
+    let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
+    let q = [p[0].abs() - (w / 2.0 - r), p[1].abs() - (h / 2.0 - r)];
+    r - q[0].max(0.0).hypot(q[1].max(0.0)) - q[0].max(q[1]).min(0.0)
+}
+
+/// The roundest corners, up to `r`, that a plate `w` × `h` centred on the origin takes with its
+/// round holes (centre, diameter) and its cut-outs: rounding a corner never brings the outline
+/// within 1 mm of a hole or 2 of a cut-out, or nearer than the plate's sides already are.
+pub fn roundest_corners(w: f64, h: f64, r: f64, holes: &[(P, f64)], cutouts: &[Rect]) -> f64 {
+    let mut kept: Vec<(P, f64, f64)> = holes.iter().map(|(c, d)| (*c, d / 2.0, 1.0)).collect();
+    for c in cutouts {
+        kept.extend([[c.x0, c.y0], [c.x1, c.y0], [c.x1, c.y1], [c.x0, c.y1]].map(|p| (p, 0.0, 2.0)));
+    }
+    let clear = |r: f64| kept.iter().all(|(p, reach, wall)| inside_rounded(w, h, r, *p) - reach >= wall.min(inside_rounded(w, h, 0.0, *p) - reach) - 1e-9);
+    if clear(r) {
+        return r;
+    }
+    // A rounder corner lies inside a less round one: the roundest that keeps every wall, halved for.
+    let (mut lo, mut hi) = (0.0, r);
+    for _ in 0..50 {
+        let m = (lo + hi) / 2.0;
+        if clear(m) {
+            lo = m;
+        } else {
+            hi = m;
+        }
+    }
+    lo
+}
+
 /// The holes of a grid plate `columns` × `rows` pitches, one in the middle of each pitch square,
 /// centred on the origin, row by row from −y.
 pub fn grid_holes(columns: u32, rows: u32, pitch: f64) -> Vec<P> {
@@ -398,6 +431,29 @@ mod tests {
         let plate = rounded(120.0, 80.0, 3.0, [0.0, 0.0]);
         assert!((enclosed_area(&plate, 0.001) - (9600.0 - (4.0 - std::f64::consts::PI) * 9.0)).abs() < 1e-3);
         assert_eq!(rounded(10.0, 10.0, 0.0, [0.0, 0.0]).len(), 1);
+    }
+
+    #[test]
+    fn a_plates_corners_round_no_further_than_its_corner_holes_keep_a_wall() {
+        // Inside a rounded rectangle: its distance to the outline.
+        assert!((inside_rounded(120.0, 80.0, 20.0, [0.0, 0.0]) - 40.0).abs() < 1e-12);
+        assert!((inside_rounded(120.0, 80.0, 0.0, [-55.0, -35.0]) - 5.0).abs() < 1e-12);
+        // 20 mm corners leave the corner holes of a 12 × 8 plate outside it: 21.2 from the arc's centre.
+        assert!(inside_rounded(120.0, 80.0, 20.0, [-55.0, -35.0]) < -1.2);
+        let holes: Vec<(P, f64)> = grid_holes(12, 8, 10.0).into_iter().map(|c| (c, 3.4)).collect();
+        // The roundest that keeps 1 mm round an M3 hole 5 in from both sides: √2 (r − 5) + 1.7 + 1 = r.
+        let r = roundest_corners(120.0, 80.0, 20.0, &holes, &[]);
+        let want = (5.0 * 2f64.sqrt() - 2.7) / (2f64.sqrt() - 1.0);
+        assert!((r - want).abs() < 1e-6, "{r} against {want}");
+        assert_eq!(roundest_corners(120.0, 80.0, 3.0, &holes, &[]), 3.0);
+        // Holes nearer the sides than 1 mm (M3 on a 5 mm grid) keep what the sides leave them.
+        let tight: Vec<(P, f64)> = grid_holes(4, 4, 5.0).into_iter().map(|c| (c, 3.4)).collect();
+        assert_eq!(roundest_corners(20.0, 20.0, 0.5, &tight, &[]), 0.5);
+        assert!(roundest_corners(20.0, 20.0, 3.0, &tight, &[]) < 3.0);
+        // A cut-out keeps 2 mm.
+        let slot = Rect::new(40.0, 25.0, 57.0, 37.0);
+        let r = roundest_corners(120.0, 80.0, 20.0, &[], &[slot]);
+        assert!((inside_rounded(120.0, 80.0, r, [57.0, 37.0]) - 2.0).abs() < 1e-6, "{r}");
     }
 
     #[test]

@@ -8,10 +8,10 @@
 //! panel that ranks highest (front and back, then the sides, then the floor and the top). Every
 //! piece of a joint belongs to one panel only, so the panels fit together; each panel is then its
 //! slab, seen from inside the box, less every piece that belongs to another, and the notches are
-//! widened by the play. A floor raised one sheet off the bottom (tab and slot) turns its fingers
-//! into tabs through closed slots in the walls; a floor and a top standing out of the walls by a lip
-//! (T-slot) take the walls' tabs in slots, and screws through them into T-slots in the walls'
-//! edges, each holding a captive nut.
+//! widened so that each finger is the play narrower than its notch. A floor raised one sheet off
+//! the bottom (tab and slot) turns its fingers into tabs through closed slots in the walls; a floor
+//! and a top standing out of the walls by a lip (T-slot) take the walls' tabs in slots, and screws
+//! through them into T-slots in the walls' edges, each holding a captive nut.
 
 use super::panel::{region, segments, Rect};
 use crate::hardware::{Clearance, Nut, Size};
@@ -64,7 +64,8 @@ pub struct Spec {
     pub t: f64,
     /// How wide a finger is.
     pub finger: f64,
-    /// Added to every notch and slot, so the panels go together.
+    /// The clearance between each finger or tab and its notch or slot, in all, so the panels go
+    /// together: what the fit ladder's tab that goes in by hand reads.
     pub play: f64,
     pub style: Style,
     pub lid: Lid,
@@ -198,6 +199,9 @@ pub struct TSlot {
     pub hole: f64,
 }
 
+/// The screw lengths sold, mm: ISO 4762's, to 40.
+const SCREW_LENGTHS: [f64; 11] = [6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 20.0, 25.0, 30.0, 35.0, 40.0];
+
 /// The T-slot for `screws` through a panel `t` thick into another's edge, or why there is none:
 /// the stem as wide as ISO 273's close clearance, the nut's crossbar s + 0.2 across and m + 0.3
 /// deep (R3.1's nut trap), starting where 1 mm of thread is left past the nut; the hole through the
@@ -210,11 +214,45 @@ pub fn tslot(screws: &Screws, t: f64) -> Result<TSlot, Refusal> {
     let least = t.max(2.0);
     if bar_at < least - 1e-9 {
         let need = t + least + bar_depth + 1.0;
-        let standard = [6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 20.0, 25.0, 30.0, 35.0, 40.0];
-        let fit = standard.iter().copied().find(|l| *l >= need - 1e-9).unwrap_or(need.ceil());
+        let fit = SCREW_LENGTHS.iter().copied().find(|l| *l >= need - 1e-9).unwrap_or(need.ceil());
         return Err(("screw_length", format!("is too short for its nut: an {} screw must reach {:.1} mm past the {} mm sheet, so use at least {} × {}", screws.size.name(), need - t, t, screws.size.name(), fit)));
     }
     Ok(TSlot { stem: screws.size.clearance(Clearance::Fine), stem_length: into + 0.5, bar: nut.across_flats + 0.2, bar_depth, bar_at, hole: screws.size.clearance(Clearance::Medium) })
+}
+
+/// Whether the T-slots `slot` cut up into the walls from the floor of the box `spec` leave every
+/// wall whole: each must stop a sheet (2 mm at least) short of what lies above it, the walls' top
+/// edges, a sliding lid's slots, a living hinge's bend, or in a closed box the top's T-slots, which
+/// come down into the walls at the same places along them. When they don't, the screw length to
+/// change and the longest sold that fits, or the height, and the least that the shortest screw
+/// holding its nut takes.
+fn tslots_fit(spec: &Spec, slot: &TSlot) -> Result<(), Refusal> {
+    let (t, z) = (spec.t, spec.inside[2]);
+    let least = t.max(2.0);
+    // The inside height that T-slots reaching `stem` into the walls take.
+    let height = |stem: f64| match spec.lid {
+        Lid::Closed => 2.0 * stem + least,
+        Lid::Hinge => stem + HINGE_RADIUS * t + least,
+        _ => stem + least,
+    };
+    if height(slot.stem_length) <= z + 1e-9 {
+        return Ok(());
+    }
+    let what = match spec.lid {
+        Lid::Closed => format!("the floor's and the top's would come within {least} mm of each other"),
+        Lid::Hinge => format!("they would come within {least} mm of the living hinge's bend"),
+        Lid::Slide => format!("they would come within {least} mm of the sliding lid's slots"),
+        _ => format!("they would come within {least} mm of the walls' top edges"),
+    };
+    let name = spec.screws.size.name();
+    let holding = |l: f64| tslot(&Screws { length: l, ..spec.screws }, t).ok().map(|s| (l, s.stem_length));
+    let longest = SCREW_LENGTHS.iter().rev().filter_map(|l| holding(*l)).find(|(_, stem)| height(*stem) <= z + 1e-9);
+    let shortest = SCREW_LENGTHS.iter().find_map(|l| holding(*l));
+    Err(match (longest, shortest) {
+        (Some((l, _)), _) => ("screw_length", format!("is too long for a box {z} mm high inside: its T-slots reach {:.1} mm into the walls, and {what}; use at most {name} × {l}", slot.stem_length)),
+        (None, Some((l, stem))) => ("height", format!("is {z} mm, too low for T-slots: even for {name} × {l}, the shortest screw that holds its nut, they reach {stem:.1} mm into the walls, and {what}; make it at least {} mm", (height(stem) * 10.0 - 1e-6).ceil() / 10.0)),
+        (None, None) => ("height", format!("is {z} mm, too low for T-slots: they reach {:.1} mm into the walls, and {what}", slot.stem_length)),
+    })
 }
 
 /// The segments of a floor's or a top's joint `length` long in a T-slot box: tabs of the wall's
@@ -270,6 +308,9 @@ pub fn plan(spec: &Spec) -> Result<Plan, Refusal> {
         return Err(("lid", format!("a living hinge bends in sheet of {HINGE_MAX_SHEET} mm or less; this sheet is {t} mm")));
     }
     let slot = if spec.style == Style::TSlot { Some(tslot(&spec.screws, t)?) } else { None };
+    if let Some(s) = &slot {
+        tslots_fit(spec, s)?;
+    }
     let (xo, yo) = (x + 2.0 * t, y + 2.0 * t);
     // The floor's lip past the walls (T-slot), and how far it stands off the bottom (tab and slot).
     let lip = if spec.style == Style::TSlot { t.max(slot.map_or(0.0, |s| s.hole / 2.0 + 1.5 - t / 2.0)) } else { 0.0 };
@@ -312,15 +353,18 @@ pub fn plan(spec: &Spec) -> Result<Plan, Refusal> {
     let mut holes: Vec<Vec<(P, f64)>> = vec![Vec::new(); n];
     let mut screws = 0;
     let panel_rect = |s: &Slab| s.frame.rect(&s.b);
-    // Loses `cell` from panel `k`: widened by half the play each way along `axis`, the joint's,
-    // and across it too where it is a closed slot.
+    // Loses `cell` from panel `k`: widened by a quarter of the play each way along `axis`, the
+    // joint's, so that a finger, which loses a quarter to each notch beside it, is half the play
+    // narrower and its notch in the other panel half the play wider: the play between them in all,
+    // half of it each side. Where the cell is a closed slot, widened across too, by half the play
+    // each way, round a tab that is a sheet thick.
     let lose = |cuts: &mut Vec<Vec<Rect>>, k: usize, cell: &Aabb, axis: usize| {
         let s = &slabs[k];
         let r = s.frame.rect(cell);
         let along_u = s.frame.u.0 == axis;
         let outer = panel_rect(s);
         let closed = r.x0 > outer.x0 + 1e-9 && r.x1 < outer.x1 - 1e-9 && r.y0 > outer.y0 + 1e-9 && r.y1 < outer.y1 - 1e-9;
-        let (mut dx, mut dy) = if along_u { (play / 2.0, 0.0) } else { (0.0, play / 2.0) };
+        let (mut dx, mut dy) = if along_u { (play / 4.0, 0.0) } else { (0.0, play / 4.0) };
         if closed {
             if along_u {
                 dy = play / 2.0;
@@ -407,9 +451,6 @@ pub fn plan(spec: &Spec) -> Result<Plan, Refusal> {
                             cuts[higher].push(Rect::new(uc - slot.stem / 2.0, s0, uc + slot.stem / 2.0, s1));
                             let (b0, b1) = span(slot.bar_at, slot.bar_at + slot.bar_depth);
                             cuts[higher].push(Rect::new(uc - slot.bar / 2.0, b0, uc + slot.bar / 2.0, b1));
-                            if slot.stem_length > outer.height() - t - 1e-9 {
-                                return Err(("height", format!("is too low for {} × {} screws: their T-slots reach {:.1} mm into the walls", spec.screws.size.name(), spec.screws.length, slot.stem_length)));
-                            }
                             screws += 1;
                         } else {
                             lose(&mut cuts, lower, &c, axis);
@@ -448,7 +489,8 @@ pub fn plan(spec: &Spec) -> Result<Plan, Refusal> {
             let notch = Aabb::new([b.lo[0], bend_y, bend_z], [b.hi[0], yo + 1.0, walls + 1.0]);
             cuts[k].push(slabs[k].frame.rect(&notch));
         }
-        // Rows of slits across the back panel's hinge, each row's slits halfway along the last's.
+        // Rows of slits across the back panel's hinge, each row's slits halfway along the last's:
+        // the even rows a bridge in from each edge at least, the odd ones running out through both.
         let k = index("back").expect("the back");
         let width = panel_rect(&slabs[k]).width();
         let pitch = (0.5 * t).max(1.2);
@@ -460,7 +502,11 @@ pub fn plan(spec: &Spec) -> Result<Plan, Refusal> {
             let shift = if r % 2 == 0 { bridge } else { bridge - (slit + bridge) / 2.0 };
             let mut a = shift;
             while a < width - bridge {
-                let (s0, s1) = (a.max(0.0), (a + slit).min(if r % 2 == 0 { width - bridge } else { width }));
+                // An odd row's last slit carries on out through the edge, as its first does, where
+                // stopping short it would leave a sliver of any width up to two bridges.
+                let last = a + slit + bridge >= width - bridge;
+                let end = if r % 2 == 0 { (a + slit).min(width - bridge) } else if last { width } else { a + slit };
+                let (s0, s1) = (a.max(0.0), end);
                 if s1 - s0 > 1.0 {
                     lines[k].push(Piece::Line(vec![[s0, v], [s1, v]]));
                 }
@@ -479,6 +525,8 @@ pub fn plan(spec: &Spec) -> Result<Plan, Refusal> {
     let mut panels = Vec::new();
     for (k, s) in slabs.iter().enumerate() {
         let outer = panel_rect(s);
+        // A living hinge's back is labelled on its wall, below the bend: clear of the hinge's slits.
+        let labelled = if spec.lid == Lid::Hinge && s.key == "back" { Rect::new(outer.x0, outer.y0, outer.x1, bend_z) } else { outer };
         let loops = region(outer, &cuts[k]);
         let mut cut: Outline = loops.iter().map(|l| crate::outline::polygon(l)).collect();
         for (c, d) in &holes[k] {
@@ -491,7 +539,7 @@ pub fn plan(spec: &Spec) -> Result<Plan, Refusal> {
             lines: std::mem::take(&mut lines[k]),
             size: [outer.width(), outer.height()],
             place: s.frame.place(shift),
-            label: label_spot(outer, &holes[k], t),
+            label: label_spot(labelled, &holes[k], t),
         });
     }
     // The lids that aren't joined: a lift-off plate and the one under it, or the sliding one.
@@ -548,22 +596,29 @@ fn flat(key: &'static str, title: &'static str, b: &Aabb, shift: V3, holes: Vec<
     Panel { key, title, cut, lines: Vec::new(), size: [r.width(), r.height()], place: f.place(shift), label: label_spot(r, &holes, 0.0) }
 }
 
-/// Where a panel's name fits: in its middle, clear of its holes and a sheet in from its edges, as
-/// tall as a fifth of its smaller side, 3 to 8 mm; or the next place up or down that is clear.
+/// Where a panel's name fits in `outer`: in its middle, clear of its holes and a sheet and 2 mm in
+/// from its edges, as tall as a fifth of its smaller side, 3 to 8 mm; or the next place up or down
+/// that is clear; or, where none is, the same a size smaller, down to 3 mm. None where nothing is.
 fn label_spot(outer: Rect, holes: &[(P, f64)], t: f64) -> Option<(P, f64)> {
-    let h = (outer.width().min(outer.height()) / 5.0).clamp(3.0, 8.0);
+    let mut h = (outer.width().min(outer.height()) / 5.0).clamp(3.0, 8.0);
+    if outer.width().min(outer.height()) < 2.0 * (t + 2.0) + 3.0 {
+        return None;
+    }
     let room = Rect::new(outer.x0 + t + 2.0, outer.y0 + t + 2.0, outer.x1 - t - 2.0, outer.y1 - t - 2.0);
     let c = room.centre();
-    for dy in [0.0, 0.25, -0.25, 0.4, -0.4] {
-        let base = [c[0], c[1] + dy * room.height() - h / 2.0];
-        // Six letters wide at most: FLOOR, LID LIP.
-        let w = super::font::width("LID LIP", h);
-        let spot = Rect::new(base[0] - w / 2.0 - 1.0, base[1] - 1.0, base[0] + w / 2.0 + 1.0, base[1] + h + 1.0);
-        let inside = spot.x0 >= room.x0 && spot.x1 <= room.x1 && spot.y0 >= room.y0 && spot.y1 <= room.y1;
-        let clear = holes.iter().all(|(p, d)| !spot.grown(d / 2.0, d / 2.0).holds(*p));
-        if inside && clear {
-            return Some((base, h));
+    while h >= 3.0 - 1e-9 {
+        for dy in [0.0, 0.25, -0.25, 0.4, -0.4] {
+            let base = [c[0], c[1] + dy * room.height() - h / 2.0];
+            // Six letters wide at most: FLOOR, LID LIP.
+            let w = super::font::width("LID LIP", h);
+            let spot = Rect::new(base[0] - w / 2.0 - 1.0, base[1] - 1.0, base[0] + w / 2.0 + 1.0, base[1] + h + 1.0);
+            let inside = spot.x0 >= room.x0 && spot.x1 <= room.x1 && spot.y0 >= room.y0 && spot.y1 <= room.y1;
+            let clear = holes.iter().all(|(p, d)| !spot.grown(d / 2.0, d / 2.0).holds(*p));
+            if inside && clear {
+                return Some((base, h));
+            }
         }
+        h -= 0.5;
     }
     None
 }
@@ -619,6 +674,90 @@ mod tests {
         assert!(loose < total && total - loose < 400.0, "{loose}");
     }
 
+    /// Who holds material at `w`, a point of the assembled box: of `panels`, a bit each.
+    fn holders(p: &Plan, panels: [&str; 2], t: f64, w: V3) -> u8 {
+        let mut who = 0;
+        for (bit, key) in panels.iter().enumerate() {
+            let q = p.panels.iter().find(|q| q.key == *key).unwrap();
+            let d = [0, 1, 2].map(|i| w[i] - q.place.at[i]);
+            let along = |a: V3| a[0] * d[0] + a[1] * d[1] + a[2] * d[2];
+            let (u, v, depth) = (along(q.place.x), along(q.place.y), along(q.place.z));
+            if depth > 0.0 && depth < t && crate::outline::clearance(&q.cut, [u, v]) > 0.0 {
+                who |= 1 << bit;
+            }
+        }
+        who
+    }
+
+    /// The runs along the line from `a` to `b` of who holds material there (`holders`): each run's
+    /// holders and length, every change found to a nanometre.
+    fn runs(p: &Plan, panels: [&str; 2], t: f64, a: V3, b: V3) -> Vec<(u8, f64)> {
+        let length = (0..3).map(|i| (b[i] - a[i]).powi(2)).sum::<f64>().sqrt();
+        let at = |s: f64| holders(p, panels, t, [0, 1, 2].map(|i| a[i] + s * (b[i] - a[i])));
+        let step = 0.02 / length;
+        let (mut out, mut was, mut from, mut s) = (Vec::new(), at(0.0), 0.0, 0.0);
+        while s < 1.0 {
+            let next = (s + step).min(1.0);
+            let now = at(next);
+            if now != was {
+                let (mut lo, mut hi) = (s, next);
+                for _ in 0..60 {
+                    let m = (lo + hi) / 2.0;
+                    if at(m) == was {
+                        lo = m;
+                    } else {
+                        hi = m;
+                    }
+                }
+                out.push((was, (hi - from) * length));
+                (was, from) = (now, hi);
+            }
+            s = next;
+        }
+        out.push((was, (1.0 - from) * length));
+        out
+    }
+
+    /// The gaps between the material of two panels along a line: the runs neither holds, between
+    /// runs one does. Panics where both hold material.
+    fn gaps(runs: &[(u8, f64)]) -> Vec<f64> {
+        assert!(runs.iter().all(|(who, _)| *who != 3), "two panels in one place: {runs:?}");
+        let first = runs.iter().position(|(who, _)| *who != 0).unwrap();
+        let last = runs.iter().rposition(|(who, _)| *who != 0).unwrap();
+        runs[first..=last].iter().filter(|(who, _)| *who == 0).map(|(_, l)| *l).collect()
+    }
+
+    #[test]
+    fn the_play_is_the_clearance_between_each_finger_and_its_notch_half_of_it_each_side() {
+        let (play, t, xo, yo) = (0.2, 3.0, 86.0, 56.0);
+        // A finger box: along the floor's joint with the front, 13 segments, every finger half the
+        // play from the material either side of it, as the fit ladder's tab of 0.2 in its notch.
+        let mut s = spec(Style::Finger, Lid::Open);
+        s.play = play;
+        let p = plan(&s).unwrap();
+        let line = gaps(&runs(&p, ["floor", "front"], t, [-xo / 2.0 - 1.0, t / 2.0 - yo / 2.0, t / 2.0], [xo / 2.0 + 1.0, t / 2.0 - yo / 2.0, t / 2.0]));
+        assert_eq!(line.len(), 12, "{line:?}");
+        assert!(line.iter().all(|g| (g - play / 2.0).abs() < 1e-6), "{line:?}");
+        // Tab and slot: the floor's tabs through the front's closed slots, half the play from the
+        // slot all round, along the joint and across it.
+        let mut s = spec(Style::Tab, Lid::Open);
+        s.play = play;
+        let p = plan(&s).unwrap();
+        let along = runs(&p, ["floor", "front"], t, [-xo / 2.0 - 1.0, t / 2.0 - yo / 2.0, 1.5 * t], [xo / 2.0 + 1.0, t / 2.0 - yo / 2.0, 1.5 * t]);
+        let line = gaps(&along);
+        assert_eq!(line.len(), 12, "{line:?}");
+        assert!(line.iter().all(|g| (g - play / 2.0).abs() < 1e-6), "{line:?}");
+        // The middle of the floor's first tab, and up through its slot.
+        let mut x = -xo / 2.0 - 1.0;
+        let tab = along.iter().find_map(|(who, l)| {
+            x += l;
+            (*who == 1).then_some(x - l / 2.0)
+        });
+        let across = gaps(&runs(&p, ["floor", "front"], t, [tab.unwrap(), t / 2.0 - yo / 2.0, -1.0], [tab.unwrap(), t / 2.0 - yo / 2.0, 3.0 * t + 1.0]));
+        assert_eq!(across.len(), 2, "{across:?}");
+        assert!(across.iter().all(|g| (g - play / 2.0).abs() < 1e-6), "{across:?}");
+    }
+
     #[test]
     fn a_tab_and_slot_box_has_its_floor_through_closed_slots_in_its_walls() {
         let p = plan(&spec(Style::Tab, Lid::Open)).unwrap();
@@ -651,6 +790,64 @@ mod tests {
         assert!((ok.bar - 5.7).abs() < 1e-9 && (ok.bar_depth - 2.7).abs() < 1e-9 && (ok.stem - 3.2).abs() < 1e-9 && (ok.hole - 3.4).abs() < 1e-9, "{ok:?}");
     }
 
+    /// How many pieces a panel's cut makes: its outlines, a circle being a hole.
+    fn outlines(p: &Panel) -> usize {
+        let polygons: Vec<Piece> = p.cut.iter().filter(|c| matches!(c, Piece::Line(_))).cloned().collect();
+        crate::outline::loops(&polygons, 0.1).iter().filter(|l| crate::outline::area(l) > 0.0).count()
+    }
+
+    /// The number after `before` in `text`: `M3 × 16` gives 16.
+    fn number_after(text: &str, before: &str) -> f64 {
+        let rest = &text[text.find(before).unwrap_or_else(|| panic!("no `{before}` in {text}")) + before.len()..];
+        rest.split(|c: char| !(c.is_ascii_digit() || c == '.')).next().unwrap().trim_end_matches('.').parse().unwrap()
+    }
+
+    #[test]
+    fn a_t_slot_box_keeps_its_walls_whole_or_names_the_screw_or_the_height_that_does() {
+        // Closed, 15 high inside: M3 × 12's T-slots, 9.5 into the walls from the floor and from the
+        // top, would cut every wall through; M3 × 10, the shortest that holds its nut, wants 18.
+        let mut s = spec(Style::TSlot, Lid::Closed);
+        s.inside[2] = 15.0;
+        let (field, why) = plan(&s).unwrap_err();
+        assert_eq!(field, "height", "{why}");
+        assert_eq!(number_after(&why, "at least "), 18.0, "{why}");
+        // The default height with M3 × 20: M3 × 16 is the longest that leaves a sheet between them.
+        let mut s = spec(Style::TSlot, Lid::Closed);
+        s.screws.length = 20.0;
+        let (field, why) = plan(&s).unwrap_err();
+        assert_eq!(field, "screw_length", "{why}");
+        assert_eq!(number_after(&why, "M3 × "), 16.0, "{why}");
+        // Every lid, low boxes and tall, every screw: each wall whole, or refused naming a screw or
+        // a height that is.
+        for lid in [Lid::Open, Lid::Closed, Lid::Lift, Lid::Slide, Lid::Hinge] {
+            for t in [2.0, 3.0] {
+                for z in [9.0f64, 12.0, 15.0, 18.0, 21.0, 25.0, 30.0, 40.0] {
+                    for length in [10.0, 12.0, 16.0, 20.0, 25.0, 30.0] {
+                        let mut s = spec(Style::TSlot, lid);
+                        (s.t, s.finger, s.screws.length) = (t, 2.0 * t, length);
+                        s.inside[2] = z.max(3.0 * t);
+                        let p = match plan(&s) {
+                            Ok(p) => p,
+                            Err(("screw_length", why)) if why.contains("at most") => {
+                                s.screws.length = number_after(&why, "M3 × ");
+                                plan(&s).unwrap_or_else(|e| panic!("{lid:?} {t} {z}: {why}, and then {e:?}"))
+                            }
+                            Err(("height", why)) => {
+                                (s.screws.length, s.inside[2]) = (number_after(&why, "M3 × "), number_after(&why, "at least "));
+                                plan(&s).unwrap_or_else(|e| panic!("{lid:?} {t} {z}: {why}, and then {e:?}"))
+                            }
+                            Err(("screw_length", why)) if why.contains("at least") => continue,
+                            Err(e) => panic!("{lid:?} {t} {z} {length}: {e:?}"),
+                        };
+                        for q in &p.panels {
+                            assert_eq!(outlines(q), 1, "{lid:?} {t} mm, {} high, M3 × {}: the {} is in pieces", s.inside[2], s.screws.length, q.key);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn lids_add_their_panels_and_a_living_hinge_wants_thin_sheet() {
         let lift = plan(&spec(Style::Finger, Lid::Lift)).unwrap();
@@ -669,6 +866,60 @@ mod tests {
         let mut thick = spec(Style::Finger, Lid::Hinge);
         thick.t = 4.0;
         assert_eq!(plan(&thick).unwrap_err().0, "lid");
+    }
+
+    #[test]
+    fn a_living_hinges_back_is_labelled_on_its_wall_clear_of_the_slits() {
+        for (t, z) in [(3.0, 9.0), (3.0, 15.0), (3.0, 30.0), (3.0, 60.0), (2.0, 100.0), (1.5, 40.0)] {
+            let mut s = spec(Style::Finger, Lid::Hinge);
+            (s.t, s.finger, s.inside[2]) = (t, 2.0 * t, z);
+            let p = plan(&s).unwrap();
+            let back = p.panels.iter().find(|q| q.key == "back").unwrap();
+            let slits = back.lines.iter().flat_map(|l| l.sample(0.1)).map(|q| q[1]).fold(f64::MAX, f64::min);
+            // The label's box, a millimetre round its capitals, below the bend and its first row.
+            match back.label {
+                Some((at, h)) => assert!(at[1] + h + 1.0 < slits - t, "{t} mm, {z} high: the label from {} to {} meets the slits from {slits}", at[1], at[1] + h),
+                None => assert!(z < 20.0, "{t} mm, {z} high: no label"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_living_hinges_slits_leave_no_sliver_at_the_edges() {
+        // Every width a back can be: each row's slits a bridge apart; an even row's a bridge in from
+        // each edge at least, an odd row's out through both (a box 40.2 long in 3 mm left 0.2).
+        let mut widths: Vec<f64> = (0..560).map(|i| 9.0 + 0.2 * f64::from(i)).collect();
+        widths.push(40.2);
+        for t in [1.5, 2.0, 3.0] {
+            for &x in &widths {
+                let mut s = spec(Style::Finger, Lid::Hinge);
+                (s.t, s.finger, s.inside[0]) = (t, 2.0 * t, x.max(3.0 * t));
+                let p = plan(&s).unwrap();
+                let back = p.panels.iter().find(|q| q.key == "back").unwrap();
+                let (width, bridge) = (back.size[0], t.max(2.0));
+                let mut rows: Vec<(f64, Vec<(f64, f64)>)> = Vec::new();
+                for l in &back.lines {
+                    let Piece::Line(pts) = l else { panic!("{l:?}") };
+                    let (a, b) = (pts[0][0].min(pts[1][0]), pts[0][0].max(pts[1][0]));
+                    match rows.iter_mut().find(|(v, _)| (*v - pts[0][1]).abs() < 1e-9) {
+                        Some((_, slits)) => slits.push((a, b)),
+                        None => rows.push((pts[0][1], vec![(a, b)])),
+                    }
+                }
+                rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+                for (r, (_, slits)) in rows.iter_mut().enumerate() {
+                    slits.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    let at = format!("{t} mm, {width} wide, row {r}: {slits:?}");
+                    assert!(slits.windows(2).all(|w| w[1].0 - w[0].1 >= bridge - 1e-9), "{at}");
+                    let (left, right) = (slits[0].0, width - slits[slits.len() - 1].1);
+                    if r % 2 == 1 {
+                        assert!(left.abs() < 1e-9 && right.abs() < 1e-9, "{at}");
+                    } else {
+                        assert!(left >= bridge - 1e-9 && right >= bridge - 1e-9, "{at}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

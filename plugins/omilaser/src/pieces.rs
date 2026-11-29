@@ -5,9 +5,10 @@
 //!   by the kerfs of the cuts to its left, so the last has moved ten kerfs: a vernier between it
 //!   and the frame reads that to 0.1 mm, the kerf to 0.01 (LightBurn's kerf test reads the same
 //!   way).
-//! - **Fit ladder**: slots from 0.20 mm narrower to 0.20 wider than the sheet, the tightest your
-//!   sheet slides into giving its fit; and tabs from a finger's width to 0.30 under it, the one
-//!   that goes into the slot ladder's finger notch by hand giving the play joints want.
+//! - **Fit ladder**: slots from 0.20 mm narrower to 0.20 wider than the sheet (finer steps in
+//!   sheet under 1 mm, and none as narrow as the kerf), the tightest your sheet slides into giving
+//!   its fit; and tabs from a finger's width to 0.30 under it, the one that goes into the slot
+//!   ladder's finger notch by hand giving the play joints want.
 //! - **Hole gauge**: holes for 2, 3 and 4 mm pins in 0.05 mm steps, M3's three clearance holes,
 //!   and seats for 6 to 13 mm bearings.
 //! - **Finger-joint pair**: two plates whose fingers join at the profile's kerf and a play.
@@ -112,17 +113,47 @@ pub fn kerf_comb() -> Drawing {
     d
 }
 
-/// The fit ladder's slots: nine 12 deep from the top edge, the sheet's thickness ± 0.20 in 0.05
-/// steps, and a notch a finger wide for the tabs.
-pub fn fit_slots(t: f64, finger: f64) -> Drawing {
+/// The fit ladder's step in sheet `t` mm thick: 0.05 from 1 mm, 0.02 from 0.4 and 0.01 under, so
+/// that the slots stay round the sheet and the tabs round a finger.
+pub fn fit_step(t: f64) -> f64 {
+    if t >= 1.0 - 1e-9 {
+        0.05
+    } else if t >= 0.4 - 1e-9 {
+        0.02
+    } else {
+        0.01
+    }
+}
+
+/// The narrowest a fit ladder's slot or notch is drawn: a step of the ladder past the kerf, on the
+/// ladder's steps. No laser cuts a slot narrower than its kerf.
+fn past_kerf(kerf: f64, step: f64) -> f64 {
+    ((kerf + step) / step - 1e-9).ceil() * step
+}
+
+/// The notch the fit ladder's tabs go into: a finger wide, or wider than the kerf.
+pub fn tab_notch(t: f64, finger: f64, kerf: f64) -> f64 {
+    finger.max(past_kerf(kerf, fit_step(t)))
+}
+
+/// The fit ladder's slots: nine 12 deep from the top edge, the sheet's thickness ± four steps
+/// ([`fit_step`]: 0.20 in 0.05 steps from 1 mm), shifted up where the narrowest would not be wider
+/// than the kerf; and the tabs' notch ([`tab_notch`]), 6 mm at least from the last slot and the
+/// bar's end.
+pub fn fit_slots(t: f64, finger: f64, kerf: f64) -> Drawing {
     let pitch = (t + 9.0).max(12.0);
     let (depth, h) = (12.0, 28.0);
-    let length = 10.0 * pitch + 16.0;
+    let step = fit_step(t);
+    let narrowest = (t - 4.0 * step).max(past_kerf(kerf, step));
+    let notch = tab_notch(t, finger, kerf);
+    let last = 8.0 + pitch * 8.5;
+    let at_notch = last + pitch.max((narrowest + 8.0 * step + notch) / 2.0 + 6.0);
+    let length = at_notch + (pitch / 2.0 + 8.0).max(notch / 2.0 + 6.0);
     let mut notches = Vec::new();
     let mut d = Drawing::default();
     for i in 0..10 {
-        let x = 8.0 + pitch * (f64::from(i) + 0.5);
-        let width = if i < 9 { t + (f64::from(i) - 4.0) * 0.05 } else { finger };
+        let x = if i < 9 { 8.0 + pitch * (f64::from(i) + 0.5) } else { at_notch };
+        let width = if i < 9 { narrowest + f64::from(i) * step } else { notch };
         notches.push(Rect::new(x - width / 2.0, h - depth, x + width / 2.0, h + 1.0));
         let label = if i < 9 { format!("{:.2}", width) } else { format!("TAB {:.2}", width) };
         let size = if i < 9 { 2.5 } else { 2.0 };
@@ -133,24 +164,31 @@ pub fn fit_slots(t: f64, finger: f64) -> Drawing {
     d
 }
 
-/// The fit ladder's tabs: seven 10 tall on a spine, a finger's width less 0 to 0.30.
-pub fn fit_tabs(finger: f64) -> Drawing {
-    let (pitch, spine, h) = (12.0, 14.0, 24.0);
+/// The fit ladder's tabs: seven 10 tall on a spine, the slot bar's notch for them ([`tab_notch`])
+/// less 0 to six steps ([`fit_step`]: 0.30 from 1 mm), 6 mm apart at least.
+pub fn fit_tabs(t: f64, finger: f64, kerf: f64) -> Drawing {
+    let (step, notch) = (fit_step(t), tab_notch(t, finger, kerf));
+    let (pitch, spine, h) = ((notch + 6.0).max(12.0), 14.0, 24.0);
     let length = 7.0 * pitch + 16.0;
     let mut gaps = vec![Rect::new(-1.0, spine, 8.0, h + 1.0)];
     let mut d = Drawing::default();
     let mut last = 8.0;
     for j in 0..7 {
         let x = 8.0 + pitch * (f64::from(j) + 0.5);
-        let width = finger - 0.05 * f64::from(j);
+        let width = notch - step * f64::from(j);
         gaps.push(Rect::new(last, spine, x - width / 2.0, h + 1.0));
         last = x + width / 2.0;
-        d.score_text(&mark(0.05 * f64::from(j)), [x, 6.5], 2.5, Align::Centre);
+        d.score_text(&mark(step * f64::from(j)), [x, 6.5], 2.5, Align::Centre);
     }
     gaps.push(Rect::new(last, spine, length + 1.0, h + 1.0));
     d.cut = region(Rect::new(0.0, 0.0, length, h), &gaps).iter().map(|l| polygon(l)).collect();
-    d.score_text(&format!("TABS: {} LESS PLAY", mark(finger)), [8.0, 1.5], 2.5, Align::Left);
+    d.score_text(&format!("TABS: {} LESS PLAY", mark(notch)), [8.0, 1.5], 2.5, Align::Left);
     d
+}
+
+/// How far a test piece drawn from the origin reaches along x and y.
+fn reach(d: &Drawing) -> [f64; 2] {
+    d.cut.iter().flat_map(|p| p.sample(0.1)).fold([0.0, 0.0], |m, p| [m[0].max(p[0]), m[1].max(p[1])])
 }
 
 /// The bearing outside diameters the hole gauge seats: MR63, 683, MR85, 623 and 624.
@@ -191,15 +229,16 @@ pub fn hole_gauge() -> Drawing {
     d
 }
 
-/// The finger-joint pair: two plates 40 × 30 joined along an edge by fingers a finger wide, the
-/// notches of each widened by `play`. The first has its fingers up, the second its notches down.
+/// The finger-joint pair: two plates 40 × 30 joined along an edge by fingers a finger wide, each
+/// finger `play` narrower than its notch, as a box's are: every notch of each widened by a quarter
+/// of it each side. The first has its fingers up, the second its notches down.
 pub fn joint_pair(t: f64, finger: f64, play: f64, kerf: f64) -> [Drawing; 2] {
     let (w, h) = (40.0, 30.0);
     let n = segments(w, finger, t);
     let s = w / n as f64;
     let (mut gaps_a, mut notches_b) = (Vec::new(), Vec::new());
     for k in 0..n {
-        let (x0, x1) = (k as f64 * s - play / 2.0, (k + 1) as f64 * s + play / 2.0);
+        let (x0, x1) = (k as f64 * s - play / 4.0, (k + 1) as f64 * s + play / 4.0);
         if k % 2 == 1 {
             gaps_a.push(Rect::new(x0, h, x1, h + t + 1.0));
         } else {
@@ -251,14 +290,14 @@ pub fn build(host: &mut dyn Host, ctx: &Ctx, which: &Which, play: f64) -> Result
         match piece {
             Test::Kerf => {
                 parts.push(("Kerf comb", kerf_comb(), [76.0, 38.0]));
-                readings.insert("kerf_comb".into(), json!("cut it as drawn, then push the strips to the left: read the number on the frame's scale just left of the strip's 0, and the strip's line that meets a frame line in tenths: 1.2 is a kerf of 0.12 mm. Save it as the profile's Kerf"));
+                readings.insert("kerf_comb".into(), json!("cut it as drawn, then push the strips to the left and read the vernier: the whole millimetres are the frame's line just right of the strip's 0, counted from the frame's 0, and the tenths the strip's line that meets a frame line: 1.2 is a kerf of 0.12 mm. Save it as the profile's Kerf"));
             }
             Test::Fits => {
-                let s = fit_slots(t, finger);
-                let pitch = (t + 9.0).max(12.0);
-                parts.push(("Fit ladder slots", s, [10.0 * pitch + 16.0, 28.0]));
-                parts.push(("Fit ladder tabs", fit_tabs(finger), [100.0, 24.0]));
-                readings.insert("fit_ladder".into(), json!(format!("slide a scrap of the sheet into the slots: the narrowest it goes into by hand is your sheet's fit; save its width as the profile's Thickness. Then push the tabs into the {} mm notch: the widest that goes in by hand is the play boxes want", mark(finger))));
+                let (slots, tabs) = (fit_slots(t, finger, sheet.kerf), fit_tabs(t, finger, sheet.kerf));
+                let (slots_size, tabs_size) = (reach(&slots), reach(&tabs));
+                parts.push(("Fit ladder slots", slots, slots_size));
+                parts.push(("Fit ladder tabs", tabs, tabs_size));
+                readings.insert("fit_ladder".into(), json!(format!("slide a scrap of the sheet into the slots: the narrowest it goes into by hand is your sheet's fit; save its width as the profile's Thickness. Then push the tabs into the {} mm notch: the widest that goes in by hand is the play boxes want, the number to type in as a box's Play", mark(tab_notch(t, finger, sheet.kerf)))));
             }
             Test::Holes => {
                 parts.push(("Hole gauge", hole_gauge(), [104.0, 90.0]));
@@ -301,7 +340,7 @@ pub fn build(host: &mut dyn Host, ctx: &Ctx, which: &Which, play: f64) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use omicore::outline::{enclosed_area, loops, P};
+    use omicore::outline::{clearance, enclosed_area, loops, P};
 
     #[test]
     fn a_set_of_test_pieces_fits_a_400_mm_bed_in_rows() {
@@ -341,13 +380,15 @@ mod tests {
 
     #[test]
     fn the_fit_ladder_steps_by_5_hundredths_round_the_sheet() {
-        let d = fit_slots(3.0, 6.0);
+        let d = fit_slots(3.0, 6.0, 0.1);
         let l = loops(&d.cut, 0.1);
         assert_eq!(l.len(), 1);
         // The bar less nine slots of 2.80 to 3.20 (27 wide in all) and a 6 mm notch, each 12 deep.
         let want = 136.0 * 28.0 - 12.0 * (27.0 + 6.0);
         assert!((enclosed_area(&d.cut, 0.01) - want).abs() < 1e-6, "{}", enclosed_area(&d.cut, 0.01));
-        let tabs = fit_tabs(6.0);
+        assert_eq!(reach(&d), [136.0, 28.0]);
+        let tabs = fit_tabs(3.0, 6.0, 0.1);
+        assert_eq!(reach(&tabs), [100.0, 24.0]);
         // A spine 100 × 14 and seven tabs of 6 down to 5.7, 10 tall.
         let want = 100.0 * 14.0 + 10.0 * (7.0 * 6.0 - 0.05 * 21.0);
         assert!((enclosed_area(&tabs.cut, 0.01) - want).abs() < 1e-6, "{}", enclosed_area(&tabs.cut, 0.01));
@@ -357,14 +398,95 @@ mod tests {
         assert_eq!(mark(-0.1), "-.1");
     }
 
+    /// The runs of material and of none along y = `y` across a piece, from x = 0 to `to`: whether
+    /// material, and where each starts and ends, every change found to a nanometre.
+    fn runs(d: &Drawing, y: f64, to: f64) -> Vec<(bool, f64, f64)> {
+        let at = |x: f64| clearance(&d.cut, [x, y]) > 0.0;
+        let (mut out, mut was, mut from, mut x) = (Vec::new(), at(1e-6), 0.0, 1e-6);
+        while x < to - 1e-6 {
+            let next = (x + 0.005).min(to - 1e-6);
+            if at(next) != was {
+                let (mut lo, mut hi) = (x, next);
+                for _ in 0..50 {
+                    let m = (lo + hi) / 2.0;
+                    if at(m) == was {
+                        lo = m;
+                    } else {
+                        hi = m;
+                    }
+                }
+                out.push((was, from, hi));
+                (was, from) = (!was, hi);
+            }
+            x = next;
+        }
+        out.push((was, from, to));
+        out
+    }
+
+    #[test]
+    fn the_fit_ladder_is_cut_in_any_sheet_the_profile_takes() {
+        for t in [0.05, 0.2, 0.3, 0.5, 1.0, 2.0, 3.0, 6.0, 7.0, 9.0, 12.0, 18.0, 20.0] {
+            for kerf in [0.05, 0.1, 0.2, 0.5] {
+                let (finger, step) = (2.0 * t, fit_step(t));
+                let (slots, tabs) = (fit_slots(t, finger, kerf), fit_tabs(t, finger, kerf));
+                // Each one piece, which grows for the kerf.
+                for (what, d) in [("slots", &slots), ("tabs", &tabs)] {
+                    assert_eq!(loops(&d.cut, 0.01).len(), 1, "{t} mm, kerf {kerf}: the {what}");
+                    assert!(omicore::laser::kerf::grow(&d.cut, kerf / 2.0).is_ok(), "{t} mm, kerf {kerf}: the {what} can't be grown for the kerf");
+                }
+                // Across the slots: nine a step apart, the narrowest wider than the kerf, the middle
+                // one the sheet where the kerf leaves room; then the tabs' notch; and 6 mm of bar
+                // at least between any two and at each end.
+                let along = runs(&slots, 22.0, reach(&slots)[0]);
+                let cut: Vec<f64> = along.iter().filter(|r| !r.0).map(|r| r.2 - r.1).collect();
+                let bar: Vec<f64> = along.iter().filter(|r| r.0).map(|r| r.2 - r.1).collect();
+                assert_eq!(cut.len(), 10, "{t} mm, kerf {kerf}: {cut:?}");
+                assert!(cut[0] >= kerf + step - 1e-6, "{t} mm, kerf {kerf}: {cut:?}");
+                assert!((1..9).all(|i| (cut[i] - cut[i - 1] - step).abs() < 1e-6), "{t} mm, kerf {kerf}: {cut:?}");
+                if t - 4.0 * step >= kerf + step {
+                    assert!((cut[4] - t).abs() < 1e-6, "{t} mm, kerf {kerf}: {cut:?}");
+                }
+                assert!((cut[9] - tab_notch(t, finger, kerf)).abs() < 1e-6 && cut[9] >= finger - 1e-6, "{t} mm, kerf {kerf}: {cut:?}");
+                assert!(bar.iter().all(|b| *b >= 6.0 - 1e-6), "{t} mm, kerf {kerf}: {bar:?}");
+                // The tabs: seven, from the notch's width down a step at a time, 6 mm apart.
+                let along = runs(&tabs, 19.0, reach(&tabs)[0]);
+                let tab: Vec<f64> = along.iter().filter(|r| r.0).map(|r| r.2 - r.1).collect();
+                let gap: Vec<f64> = along.iter().filter(|r| !r.0).map(|r| r.2 - r.1).collect();
+                assert_eq!(tab.len(), 7, "{t} mm, kerf {kerf}: {tab:?}");
+                assert!(tab.iter().enumerate().all(|(j, w)| (w - (cut[9] - step * j as f64)).abs() < 1e-6), "{t} mm, kerf {kerf}: {tab:?}");
+                assert!(gap.iter().all(|g| *g >= 6.0 - 1e-6), "{t} mm, kerf {kerf}: {gap:?}");
+            }
+        }
+    }
+
     #[test]
     fn the_joint_pairs_fingers_fill_each_others_notches_less_the_play() {
-        for play in [0.0, 0.1] {
+        for play in [0.0, 0.1, 0.2] {
             let [a, b] = joint_pair(3.0, 6.0, play, 0.1);
             let (aa, ab) = (enclosed_area(&a.cut, 0.01), enclosed_area(&b.cut, 0.01));
-            // 5 segments of 8: A has three fingers up, B two down; each loses its notches' play.
-            assert!((aa - (1200.0 + 3.0 * 24.0 - 2.0 * 3.0 * play)).abs() < 1e-6, "{aa}");
-            assert!((ab - (1200.0 + 2.0 * 24.0 - (3.0 * play - play) * 3.0)).abs() < 1e-6, "{ab}");
+            // 5 segments of 8: A has three fingers up, B two down; A's two gaps and B's three
+            // notches, the end ones open to the side, each widened a quarter of the play a side.
+            assert!((aa - (1200.0 + 3.0 * 24.0 - 3.0 * play)).abs() < 1e-6, "{aa}");
+            assert!((ab - (1200.0 + 2.0 * 24.0 - 3.0 * play)).abs() < 1e-6, "{ab}");
+            if play == 0.0 {
+                continue;
+            }
+            // Pressed together, B on A's fingers: along the joint, every finger is half the play
+            // from the material each side of it, the play in all, as the fit ladder's tabs read it.
+            let (mut runs, mut was, mut from) = (Vec::new(), (false, false), 0.0);
+            for i in 0..=40_000 {
+                let x = f64::from(i) * 0.001;
+                let now = (clearance(&a.cut, [x, 31.5]) > 0.0, clearance(&b.cut, [x, 1.5]) > 0.0);
+                assert!(!(now.0 && now.1), "play {play}: A and B both at {x}");
+                if now != was {
+                    runs.push((was, x - from));
+                    (was, from) = (now, x);
+                }
+            }
+            let gaps: Vec<f64> = runs.iter().skip(1).filter(|(who, _)| *who == (false, false)).map(|(_, l)| *l).collect();
+            assert_eq!(gaps.len(), 4, "play {play}: {runs:?}");
+            assert!(gaps.iter().all(|g| (g - play / 2.0).abs() < 0.0015), "play {play}: {gaps:?}");
         }
     }
 

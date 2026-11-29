@@ -18,7 +18,7 @@ in this repository, which it holds as a git submodule (`core/`).
 | OmiChassis | [omichassis](https://github.com/omigamedev/omichassis) | `balljoint`, `arm`, `knuckle`, `shock`, `steering`, `block`, `bracket` | planned |
 | OmiPower | [omipower](https://github.com/omigamedev/omipower) | `battery`, `motor-mount`, `servo-mount`, `tray` | planned |
 | OmiMold | [omimold](https://github.com/omigamedev/omimold) | `mold`, `mold-box`, `ring-mold`, `mold-check` | built (0.51.0, unreleased) |
-| OmiLaser | [omilaser](https://github.com/omigamedev/omilaser) | `laser`, `plate`, `box`, `gear-plate`, `engrave-jig`, `layout` | `laser`, `plate` and `box` built (0.51.0, unreleased); `gear-plate`, `engrave-jig` and `layout` planned |
+| OmiLaser | [omilaser](https://github.com/omigamedev/omilaser) | `laser`, `plate`, `box`, `gear-plate`, `engrave-jig`, `layout` | built (0.51.0, unreleased) |
 | OmiLaser Export | [omilaser-export](https://github.com/omigamedev/omilaser-export) | an exporter: LightBurn projects (`.lbrn2`) and laser SVGs | built (0.51.0, unreleased) |
 
 **Why several plugins.** A SolidCraft plugin holds at most 32 commands and a 64 KiB manifest, and
@@ -91,6 +91,7 @@ checks the publishing drafts ([the plugin guide](docs/plugin-guide.md#tests)).
 | `plugins/omidrive/src/entries/` | OmiDrive's commands: shafts and telescoping pairs, universal joints, couplings, bearings and their housings, and adaptors |
 | `crates/omicore/src/laser/` | Laser parts: the laser profile in the design's `laser_*` parameters and the diode material table, kerf compensation, panels drawn as rectangles less rectangles, the panels of finger, tab-and-slot and T-slot boxes, a single-stroke font, and a laser part built and named as the plugin guide says (`laser::build`, `role_name`) |
 | `plugins/omilaser/src/entries/`, `pieces.rs`, `plates.rs` | OmiLaser's commands: the laser profile (its form filled by a dialog hook) and its test pieces, grid plates, decks, gaskets and trim templates, and boxes |
+| `plugins/omilaser/src/gearing.rs`, `pockets.rs`, `nest.rs`, `dxf.rs` | Gears cut from sheet in laminated and stepped stacks (their teeth grown for the kerf by `SpurGear::grown_outline` in `crates/omicore/src/tooth.rs`), an engraving jig's pockets from a part's footprint, parts laid out on sheets, and the LightBurn DXF profile for SolidCraft's flat-pattern export (`plugins/omilaser/dxf/lightburn.json`) |
 | `plugins/omilaser-export/src/roles.rs` | The role names laser parts' sketches carry (`<part> laser cut` and so on), which is how the exporter finds them |
 | `plugins/omilaser-export/src/lbrn2.rs`, `svg.rs` | The LightBurn project and the laser SVG, and what the `.lbrn2` element names were checked against |
 | `plugins/omilaser-export/src/geom.rs`, `plan.rs`, `layout.rs` | Sketch curves made into paths (fit splines as SolidCraft draws them), the LightBurn layers and their settings, and the parts' placement on sheets |

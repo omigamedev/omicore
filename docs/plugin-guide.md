@@ -306,6 +306,16 @@ once any body of the design is sheet metal, so a `cut lines` or `score` sketch o
 alone is cut into the model from a copy beside it, `<part> cut lines sketch` or
 `<part> scoring sketch`, which also holds a 1 mm square the cut leaves out.
 
+**Layouts and artwork.** OmiLaser's `layout` makes a component for each sheet, `Layout sheet <k>`,
+with no body: its `Layout sheet <k> laser note` sketch holds the sheet's outline, its margin and
+its label, and inside it is a placement of each part laid on that sheet (a copy of the part's
+component, its transform the part's place on the sheet, flat). The parts' role sketches are their
+components' own, so a sheet is written by its placements, each part's roles where its placement
+puts them. An `engrave-jig` makes, beside its jig plate, `<jig> artwork`: a component with no body
+whose `laser score` and `laser note` sketches lie at the engraved parts' height in the jig's own
+frame. It is engraved on the parts the jig holds, not cut from sheet, and its placement is the
+jig's.
+
 **Kerf.** The profile's `laser_kerf_in` says where the kerf is made up, never twice. `geometry`:
 every `laser cut` contour is already the laser's path (outlines out, holes in by half the kerf),
 so every layer's kerf offset is 0. `layer`: the contours are as drawn, and the cut layer takes

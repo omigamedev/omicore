@@ -1,8 +1,10 @@
 OmiLaser makes parts to cut from sheet on a laser, a blue diode by default: grid plates and decks
-that bolt to the printed Omi parts, gaskets and pads, trim templates for Lexan bodies, and boxes
-with finger, tab-and-slot or T-slot joints. It keeps your laser's profile in the design and lays
-out the test pieces that tune it. Every outline is grown for the kerf, so parts fit straight off
-the laser. Its commands sit behind one button in the Model tab's Plugins group: **Laser**.
+that bolt to the printed Omi parts, gaskets and pads, trim templates for Lexan bodies, boxes with
+finger, tab-and-slot or T-slot joints, gears cut as glued stacks of layers, jigs for engraving
+printed parts in batches, and layouts of parts on a sheet. It keeps your laser's profile in the
+design and lays out the test pieces that tune it. Every outline is grown for the kerf, so parts fit
+straight off the laser. Its commands sit behind one button in the Model tab's Plugins group:
+**Laser**.
 
 ![A finger-jointed box, assembled, its five panels laid flat in front of it as they are cut](images/omilaser-landscape.png)
 
@@ -36,6 +38,33 @@ with mounting holes on the grid. Each panel is laid flat for cutting and placed 
 assembled box.
 
 ![A T-slot box with a closed top, screwed together with captive M3 nuts](images/tslot-box.png)
+
+## Gears from sheet
+
+Spur gears, internal rings and racks with OmiGears' involute teeth, cut as a stack of layers glued
+on alignment pins. The flanks are grown half a kerf as true involutes, so a laser-cut gear meshes
+with a printed one of the same module. Stack the layers straight, step them towards a helical or a
+herringbone gear (each layer turned t · tan β / r), or put a second gear of other teeth on top: a
+compound gear. Bores round, D, hex or keyed, and pins, each with a press, snug or sliding fit.
+
+![A stepped helical gear of five layers on two pins](images/laminated-gear.png)
+
+## Engraving jigs
+
+Pick a printed part, or the face it lies on: its footprint is cut as rows by columns of pockets, so
+the parts sit on the bed at known places, every engraved face at one height. Beside the jig, its
+artwork: serial numbers A1, A2…, a text, or a sketch's curves on each part, with two crosshairs for
+LightBurn's Print and Cut or four dots for its camera.
+
+![An engraving jig of six pockets with its crosshairs, a printed tag in five of them](images/engrave-jig.png)
+
+## Layouts and LightBurn
+
+Lay the design's laser parts flat on sheets of your size, a gap apart, on as many sheets as they
+take: the reply lists what didn't fit. SolidCraft's own Export Flat Pattern as DXF takes OmiLaser's
+LightBurn DXF profile, each role on a LightBurn layer of its own.
+
+![A 300 x 200 sheet holding a gear stack's layers, a grid plate and a box's panels](images/layout.png)
 
 Every part is a sheet body with its cut, score and engrave lines in named sketches, which
 **OmiLaser Export** writes as a LightBurn project or a laser SVG.

@@ -1,0 +1,73 @@
+{
+  "entry": "gear-plate",
+  "description": "Defaults: a 24-tooth module 2 spur gear cut as three 3 mm birch layers on two 3 mm pins, a 5 mm D bore, each layer numbered, the flanks grown half the kerf",
+  "params": {},
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Gear z24 m2 layer 1",
+          "Gear z24 m2 layer 2",
+          "Gear z24 m2 layer 3"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 15758.25
+      },
+      "bodies": [
+        {
+          "name": "Gear z24 m2 layer 1",
+          "volume_mm3": 5252.792,
+          "bbox": {
+            "min": [
+              -26.05,
+              -26.05,
+              0.0
+            ],
+            "max": [
+              26.05,
+              26.05,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Gear z24 m2 layer 2",
+          "volume_mm3": 5252.731,
+          "bbox": {
+            "min": [
+              -26.05,
+              -26.05,
+              3.0
+            ],
+            "max": [
+              26.05,
+              26.05,
+              6.0
+            ]
+          }
+        },
+        {
+          "name": "Gear z24 m2 layer 3",
+          "volume_mm3": 5252.726,
+          "bbox": {
+            "min": [
+              -26.05,
+              -26.05,
+              6.0
+            ],
+            "max": [
+              26.05,
+              26.05,
+              9.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

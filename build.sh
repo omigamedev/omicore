@@ -84,6 +84,11 @@ wasm-tools validate "$STAGE/$ID.wasm"
 
 cp LICENSE "$STAGE/"
 "$PY" tools/third_party_licenses.py "$PLUGIN" "$STAGE/plugin.json" > "$STAGE/THIRD-PARTY-LICENSES.txt"
+# Files a plugin ships for the user to pick elsewhere: OmiLaser's DXF profile for LightBurn.
+if [ -d "plugins/$PLUGIN/dxf" ]; then
+    mkdir -p "$STAGE/dxf"
+    cp "plugins/$PLUGIN"/dxf/*.json "$STAGE/dxf/"
+fi
 # The icons and pictures the manifest names, exactly those: each entry's and option's icon
 # (x-solidcraft-icon), each ribbon group's (icon), and the pictures the forms show beside a
 # choice's options (x-solidcraft-image, x-solidcraft-swatch). Each is the plugin's own, or one of
