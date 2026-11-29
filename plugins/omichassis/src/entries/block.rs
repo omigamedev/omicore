@@ -155,6 +155,9 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     if thickness < 3.0 * pr.layer.max(0.2) + pr.min_wall() {
         return Err(Failure::Input("thickness", format!("is {} mm: a block needs {} mm or more", mm(thickness), mm(3.0 * pr.layer.max(0.2) + pr.min_wall()))));
     }
+    if kind == "cube" && cube_face(width, hole / 2.0, ctx.bed_chamfer()).is_none() {
+        return Err(Failure::Input("pitch", format!("leaves a {} mm cube no flat face on the bed beside its hole's chamfered mouth: a larger pitch, or a smaller hole", mm(width))));
+    }
     let (holes, holes_b) = (p.int("holes"), p.int("holes_b"));
     if kind == "tee" && holes % 2 == 0 {
         return Err(Failure::Input("holes", format!("is {holes}: a tee's bar has an odd number of holes, so its stem starts at the middle one")));
@@ -371,18 +374,19 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             let across_x = Plane::Custom { origin: [round(-s / 2.0 - 0.5), 0.0, 0.0], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0] };
             extrude(&mut run, &name, "hole x", hand, across_x, &drop, 0.0, s + 1.0, Op::Cut, json!({}))?;
             extrude(&mut run, &name, "hole y", hand, Plane::Front(round(-s / 2.0 - 0.5)), &drop, 0.0, s + 1.0, Op::Cut, json!({}))?;
-            let at = 0.3 * s;
-            run.print_face([round(at), round(at), 0.0])?;
+            let at = cube_face(s, r, c).expect("a cube's face, which the plan checked");
+            run.print_face([round(at[0]), round(at[1]), 0.0])?;
             out["size_mm"] = json!(round(s));
         }
         "pin" => build_pin(&mut run, &name, ctx, &plan, p, &mut out, &mut notes)?,
         "axle" => {
             build_axle(&mut run, &name, &plan, p.choice("section"), 0.0, plan.length)?;
-            run.print_face([round(plan.length / 2.0), 0.0, 0.0])?;
+            let foot = axle_foot(p.choice("section"), plan.across);
+            run.print_face([round(plan.length / 2.0), round(foot), 0.0])?;
             out["axle"] = json!({"section": p.choice("section"), "across_mm": round(plan.across), "length_mm": round(plan.length), "turns_in_mm": round(plan.hole)});
         }
         "spacer" => {
-            let ro = (plan.width / 2.0).min(r + 2.4);
+            let ro = spacer_outside(&plan, c);
             let ri = r;
             slab(&mut run, &name, "sleeve", hand, &|i: f64| vec![circle([0.0, 0.0], ro - i), circle([0.0, 0.0], ri + i)], t, c, Op::New)?;
             run.print_face([round((ri + c + ro - c) / 2.0), 0.0, 0.0])?;
@@ -405,6 +409,33 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     run.finish(&mut out)?;
     note(&mut out, "notes", &notes);
     Ok(out)
+}
+
+/// Where a cube connector `s` wide lies on its print face: its bed face is the square drawn in by
+/// the chamfer `c`, less the upright hole's chamfered mouth; the deepest point on the diagonal.
+/// None when no point there lies the margin deep.
+fn cube_face(s: f64, r: f64, c: f64) -> Option<P> {
+    let inset = s / 2.0 - c;
+    let face = vec![rect([-inset, -inset], [inset, inset]), circle([0.0, 0.0], r + c)];
+    crate::kit::print_point(&face, [0.0, 0.0], [inset, inset]).map(|(p, _)| p)
+}
+
+/// A spacer's outside radius: half the pitch's beam width, or enough round its hole for a flat
+/// face on the bed beside the hole's mouth.
+fn spacer_outside(plan: &Plan, c: f64) -> f64 {
+    (plan.width / 2.0).max(plan.hole / 2.0 + c + 1.2)
+}
+
+/// Where an axle lying on the bed touches it, across the axle: a hex on its flat's middle, a
+/// cross on the middle of the foot under one of its lower arms.
+fn axle_foot(section: &str, across: f64) -> f64 {
+    let pts: Vec<P> = axle_corners(section, across).iter().map(|q| [q[0], q[1] + axle_height(section, across)]).collect();
+    let clipped = clip_above(&pts, 0.0);
+    // The bed's segments of the clipped outline; the first one's middle.
+    (0..clipped.len())
+        .map(|i| (clipped[i], clipped[(i + 1) % clipped.len()]))
+        .find(|(a, b)| a[1].abs() < 1e-9 && b[1].abs() < 1e-9 && (a[0] - b[0]).abs() > 1e-6)
+        .map_or(0.0, |(a, b)| (a[0] + b[0]) / 2.0)
 }
 
 /// The part of a polygon at or above `y0` (Sutherland and Hodgman against one line): a section
@@ -505,8 +536,8 @@ fn build_pin(run: &mut crate::model::Run, name: &str, ctx: &Ctx, plan: &Plan, p:
                 }
                 notes.push("push the pin in until both beads snap past the beams' far faces; squeeze a slotted end to pull it out".into());
             }
-            // On the flat, between its middle and a slot.
-            run.print_face([round(-l / 6.0), 0.0, 0.0])?;
+            // In the middle of the flat, clear of both slots.
+            run.print_face([0.0, 0.0, 0.0])?;
         }
     }
     let fit = if pin == "snap" { "sliding: it turns" } else { "press: it holds" };
@@ -599,6 +630,42 @@ mod tests {
         // Cut lower for an axle-pin, the axle still stands on the bed, its section only clipped.
         let low = axle_section("hex", 4.45, h - 0.3);
         assert!(low.iter().flat_map(|p| p.sample(0.1)).all(|p| p[1] >= -1e-9));
+    }
+
+    #[test]
+    fn print_points_lie_deep_in_their_bed_faces_at_both_grids() {
+        use crate::kit::PRINT_FACE_MARGIN;
+        for (s, r) in [(9.0, 2.5), (7.2, 2.5), (4.5, 1.35)] {
+            for c in [0.3, 0.4, 0.6] {
+                // A cube's bed face: the square drawn in by the chamfer, less the hole's mouth.
+                let Some(p) = cube_face(s, r, c) else {
+                    // Only the smallest cube with the widest chamfer has none, which is refused.
+                    assert!(s < 5.0 && c > 0.5, "cube {s} {r} {c}");
+                    continue;
+                };
+                let inset = s / 2.0 - c;
+                let depth = (inset - p[0].abs()).min(inset - p[1].abs()).min(p[0].hypot(p[1]) - r - c);
+                assert!(depth >= PRINT_FACE_MARGIN - 1e-6, "cube {s} {r} {c}: {p:?} {depth}");
+            }
+        }
+        // A spacer's ring, between its hole's mouth and its rim's chamfer, on the toy grid too.
+        for values in [json!({"kind": "spacer"}), json!({"kind": "spacer", "grid": "toy"})] {
+            let plan = plan_at(values, 10.0).unwrap();
+            for c in [0.4, 0.6] {
+                let (ri, ro) = (plan.hole / 2.0 + c, spacer_outside(&plan, c) - c);
+                assert!((ro - ri) / 2.0 >= PRINT_FACE_MARGIN, "{ri} {ro}");
+            }
+        }
+        // An axle's foot: a cross stands on two, each wide enough to mark.
+        for (section, across) in [("cross", 4.45), ("hex", 4.45), ("cross", 2.65)] {
+            let y = axle_foot(section, across);
+            let h = axle_height(section, across);
+            let pts: Vec<P> = axle_corners(section, across).iter().map(|q| [q[0], q[1] + h]).collect();
+            let clipped = clip_above(&pts, 0.0);
+            let foot = (0..clipped.len()).map(|i| (clipped[i], clipped[(i + 1) % clipped.len()])).find(|(a, b)| a[1].abs() < 1e-9 && b[1].abs() < 1e-9 && (a[0] - b[0]).abs() > 1e-6).unwrap();
+            let half = (foot.0[0] - foot.1[0]).abs() / 2.0;
+            assert!((y - (foot.0[0] + foot.1[0]) / 2.0).abs() < 1e-9 && half >= PRINT_FACE_MARGIN, "{section} {across}: {half}");
+        }
     }
 
     #[test]

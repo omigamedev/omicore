@@ -1267,6 +1267,40 @@ mod tests {
     }
 
     #[test]
+    fn print_points_lie_deep_in_their_bed_faces() {
+        use crate::kit::PRINT_FACE_MARGIN;
+        // At the smallest scale and with the widest bed chamfer, every part keeps a flat face round
+        // the point it is marked at.
+        for n in [8.0, 10.0, 28.0] {
+            for foot in [0.15, 0.2, 0.3] {
+                let mut ctx = Ctx { scale: Scale { n }, ..Ctx::defaults() };
+                ctx.printer.elephant_foot = foot;
+                let c = ctx.bed_chamfer();
+                for values in [json!({}), json!({"damper": "oil", "shaft": "steel"}), json!({"damper": "none"})] {
+                    let e = entry();
+                    let p = Params::check(&e, &values).unwrap();
+                    let plan = plan(&p, &ctx).unwrap();
+                    let ring = |inner: f64, outer: f64| (outer - inner) / 2.0;
+                    let slide = shaft_slide(&plan.shaft, &ctx) / 2.0;
+                    // The body's floor, the cap's skirt, the collar and the lower end's perch: rings
+                    // between a mouth (or the groove's reach) and the foot's chamfer.
+                    let rg = plan.thread.apex(plan.body_r);
+                    for (what, depth) in [
+                        ("body", ring(slide + c, plan.body_r - c)),
+                        ("cap", ring(rg, plan.cap_out - c)),
+                        ("collar", ring(rg, plan.collar_r - c)),
+                        ("end", ring(plan.hole_r + c, plan.perch_r - c)),
+                        ("piston", ring(plan.hole_r + 0.3, plan.piston_r - c) - 0.15),
+                        ("spring", plan.spring.wire / 2.0),
+                    ] {
+                        assert!(depth >= PRINT_FACE_MARGIN, "1/{n} foot {foot} {values} {what}: {depth}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_bought_spring_s_collar_goes_where_its_free_length_gives_the_preload() {
         let plan = plan_at(json!({"spring": "bought", "spring_length": 60, "spring_od": 22, "spring_wire": 1.2, "spring_rate": 0.5}), 10.0).unwrap();
         let s = &plan.spring;
