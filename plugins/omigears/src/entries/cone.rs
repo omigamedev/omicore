@@ -62,6 +62,10 @@ pub fn hypoid() -> Entry {
 /// 3 to 40 points, each a face). The run that is kept draws them all.
 const PREVIEW_FLANK_POINTS: u32 = 2;
 
+/// The most a printed cone gear's back cone leans from vertical, degrees: it stands on its back
+/// face, and a gear with fewer teeth than its mate has a back cone that would lean past it.
+pub(crate) const BACK_CONE_LEAN: f64 = 45.0;
+
 /// The flattest pitch cone, its angle from the axis in degrees, whose straight teeth a preview
 /// lofts to a section beyond the toe rather than to the apex point: the same faces, which
 /// SolidCraft cuts to the blank two to four times faster without hundreds of them meeting at one
@@ -85,12 +89,14 @@ struct Cone {
 impl Cone {
     /// Checks the gear and draws its teeth's section, before any command. A round bore is part
     /// of the turned blank; any other shape is cut through it afterwards. A preview draws the
-    /// flanks straight.
-    fn of(stem: String, mut bevel: BevelGear, bore: Bore, keys: &BoreKeys, rate: f64, preview: bool) -> Result<Cone, Failure> {
+    /// flanks straight. A printed gear's back cone leans no more than [`BACK_CONE_LEAN`] from
+    /// vertical, so its heel prints standing on its back face.
+    fn of(stem: String, mut bevel: BevelGear, bore: Bore, keys: &BoreKeys, rate: f64, preview: bool, printed: bool) -> Result<Cone, Failure> {
         let points = bevel.auto_points();
         bevel.flank_points = if preview { points.min(PREVIEW_FLANK_POINTS) } else { points };
         let in_blank = if bore.shape == Shape::Round { 2.0 * bore.reach() } else { 0.0 };
         let blank = bevel.blank(in_blank).map_err(refuse)?;
+        let blank = if printed { blank.printable(BACK_CONE_LEAN) } else { blank };
         bore.check(keys, blank.face_radius)?;
         let section = bevel.section_pieces(blank.apex_height - blank.sweep.0, rate).map_err(refuse)?;
         let stopped = preview && rate == 0.0 && bevel.pitch_angle().to_degrees() <= PREVIEW_STOPPED_LOFT;
@@ -185,13 +191,14 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Res
     };
     let bore = Bore::of(p, &BORE, &fit);
     let stem = format!("Bevel gear z{}:{} m{}", b.teeth, b.mate_teeth, module);
-    let gear = Cone::of(stem.clone(), b.clone(), bore, &BORE, 0.0, ctx.preview)?;
+    let printed = fit.made_by_printing();
+    let gear = Cone::of(stem.clone(), b.clone(), bore, &BORE, 0.0, ctx.preview, printed)?;
     let mate = if p.flag("mate") {
         const MATE: BoreKeys = BoreKeys { size: "mate_bore", shape: "bore_shape", flat: "bore_flat" };
         let m = BevelGear { teeth: b.mate_teeth, mate_teeth: b.teeth, ..b.clone() };
         let mate_stem = format!("Bevel gear z{}:{} m{}", m.teeth, m.mate_teeth, module);
         let mate_stem = if mate_stem == stem { format!("{mate_stem} mate") } else { mate_stem };
-        Some(Cone::of(mate_stem, m, Bore { size: p.num("mate_bore"), flat: 0.0, ..bore }, &MATE, 0.0, ctx.preview).map_err(|e| match e {
+        Some(Cone::of(mate_stem, m, Bore { size: p.num("mate_bore"), flat: 0.0, ..bore }, &MATE, 0.0, ctx.preview, printed).map_err(|e| match e {
             Failure::Input("teeth", why) => Failure::Input("mate_teeth", why),
             Failure::Input("mate_teeth", why) => Failure::Input("teeth", why),
             other => other,
@@ -253,7 +260,7 @@ fn build_hypoid(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value,
     let (member, right) = if build_pinion { (&pinion, pinion_right) } else { (&gear, !pinion_right) };
     let hand = if right { 1.0 } else { -1.0 };
     let stem = format!("Hypoid {} z{}:{} m{} E{} {}", if build_pinion { "pinion" } else { "gear" }, h.gear_teeth, h.pinion_teeth, h.module, h.offset, hand_tag(right));
-    let cone = Cone::of(stem.clone(), member.bevel.clone(), Bore::of(p, &BORE, &fit), &BORE, member.twist_rate() * hand, ctx.preview)?;
+    let cone = Cone::of(stem.clone(), member.bevel.clone(), Bore::of(p, &BORE, &fit), &BORE, member.twist_rate() * hand, ctx.preview, fit.made_by_printing())?;
     let mut run = ctx.start(host, std::slice::from_ref(&stem), p)?;
     cone.build(&mut run)?;
     let body = run.body();
@@ -288,4 +295,61 @@ fn build_hypoid(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value,
     });
     run.finish(&mut out)?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::outline::Piece;
+    use crate::tests::Fake;
+    use serde_json::{json, Value};
+
+    /// How far from vertical the back cone of a cone gear's blank leans, as its sketch draws it:
+    /// the side that rises from the back face's outer corner, degrees.
+    fn back_cone_lean(h: &Fake, part: &str) -> f64 {
+        let pieces = h.sketch(&format!("{part} blank")).unwrap_or_else(|| panic!("no blank for {part}"));
+        let sides: Vec<([f64; 2], [f64; 2])> = pieces.iter().filter_map(|p| if let Piece::Line(v) = p { Some((v[0], v[v.len() - 1])) } else { None }).collect();
+        let foot = sides.iter().flat_map(|(a, b)| [*a, *b]).filter(|p| p[1].abs() < 1e-9).fold([0.0, 0.0], |far, p| if p[0] > far[0] { p } else { far });
+        let up = sides.iter().find_map(|&(a, b)| if a == foot && b[1] > 1e-9 { Some(b) } else if b == foot && a[1] > 1e-9 { Some(a) } else { None }).unwrap();
+        (up[0] - foot[0]).atan2(up[1] - foot[1]).to_degrees()
+    }
+
+    fn build(entry: &str, params: Value) -> Fake {
+        let mut h = Fake::default();
+        crate::entries::build(&mut h, entry, &params).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"));
+        h
+    }
+
+    #[test]
+    fn a_printed_pinion_stands_on_a_back_cone_that_prints() {
+        // A 30:15 pair: the gear's back cone leans 90 - 63.4 degrees, within 45 printed or not; the
+        // pinion's would lean 63.4, past the overhang limit, so a printed one is turned to 45.
+        for fit in ["print", "custom"] {
+            let h = build("bevel", json!({"teeth": 30, "mate_teeth": 15, "fit": fit}));
+            assert!((back_cone_lean(&h, "Bevel gear z30:15 m2") - 26.565).abs() < 0.01, "{fit}");
+            assert!((back_cone_lean(&h, "Bevel gear z15:30 m2") - 45.0).abs() < 1e-4, "{fit}");
+        }
+        let h = build("bevel", json!({"teeth": 30, "mate_teeth": 15, "fit": "exact"}));
+        assert!((back_cone_lean(&h, "Bevel gear z15:30 m2") - 63.435).abs() < 0.01, "a machined pinion keeps its back cone square to the pitch cone");
+        // A mitre pair leans 45 degrees either way.
+        let h = build("bevel", json!({}));
+        assert!((back_cone_lean(&h, "Bevel gear z20:20 m2") - 45.0).abs() < 1e-4 && (back_cone_lean(&h, "Bevel gear z20:20 m2 mate") - 45.0).abs() < 1e-4);
+        // The hypoid pinion, 11 teeth against 37, and its gear.
+        let h = build("hypoid", json!({"member": "pinion"}));
+        assert!((back_cone_lean(&h, "Hypoid pinion z37:11 m2 E8 LH") - 45.0).abs() < 1e-4);
+        let h = build("hypoid", json!({"member": "pinion", "fit": "exact"}));
+        assert!(back_cone_lean(&h, "Hypoid pinion z37:11 m2 E8 LH") > 70.0);
+        let h = build("hypoid", json!({}));
+        assert!(back_cone_lean(&h, "Hypoid gear z37:11 m2 E8 RH") < 20.0);
+    }
+
+    #[test]
+    fn a_printed_pinion_lies_on_its_larger_back_face() {
+        // Its print face's point is midway between the bore and the back face's edge, which the
+        // turned back cone moves out.
+        let x = |fit: &str| {
+            let h = build("bevel", json!({"teeth": 15, "mate_teeth": 30, "bore": 5, "mate": false, "fit": fit}));
+            crate::tests::print_points(&h)[0].1[0]
+        };
+        assert!(x("print") > x("exact") + 0.5, "{} {}", x("print"), x("exact"));
+    }
 }

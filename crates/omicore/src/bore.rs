@@ -95,6 +95,13 @@ impl Fit {
         !matches!(p.choice("fit"), "exact" | "custom")
     }
 
+    /// Whether the part is 3D printed, so its shape must print without supports: with the
+    /// printer profile's fits, or with a custom fit for a printer of one's own. A machined part
+    /// (Exact) keeps the shapes that only print over air.
+    pub fn made_by_printing(&self) -> bool {
+        self.name != "exact"
+    }
+
     pub fn describe(&self) -> Value {
         json!({"made_by": self.name, "backlash_mm": self.backlash, "bore_clearance_mm": self.clearance, "running_clearance_mm": self.running})
     }
@@ -493,5 +500,8 @@ mod tests {
         let printed = |values: Value| Fit::printed(&Params::check(&e, &values).unwrap());
         assert!(printed(json!({})) && printed(json!({"fit": "print"})));
         assert!(!printed(json!({"fit": "exact"})) && !printed(json!({"fit": "custom"})));
+        // A custom fit is a printer's of one's own: its part prints as a printed one does.
+        let made = |values: Value| fit(values, &Printer::default()).made_by_printing();
+        assert!(made(json!({})) && made(json!({"fit": "custom"})) && !made(json!({"fit": "exact"})));
     }
 }
