@@ -1,0 +1,16 @@
+{
+  "entry": "adaptor",
+  "description": "An M3 ball-stud boss on a base with two Omi grid holes",
+  "params": {
+    "kind": "ball_stud"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 1087.793
+      }
+    },
+    "tolerance": 0.001
+  }
+}

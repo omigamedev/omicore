@@ -1,0 +1,831 @@
+//! The coupling: a rigid sleeve or a clamp, a jaw coupling with a TPU spider, an Oldham coupling,
+//! a drive dog, and the RC driveline's dogbone and CVD with their cups. Each end is bored for its
+//! own shaft, in any profile, and held by a set screw or a clamp screw.
+//!
+//! Hubs, jaws and cups print standing on their end, the axis vertical, so jaw and slot walls are
+//! perimeters (the plan, section 6.2); bores that end inside a part end in a 90° cone; the spider
+//! and the Oldham disc print flat; the dogbone prints lying, as a shaft does.
+
+use super::{bore_fields, bore_of, check_flat, circle, extrude, place_fields, readme, rect, revolve, revolve_pieces, round, scaled, screw_length, shape_key, short, tidy, warn, BoreKeys, Ctx, Op};
+use crate::{Failure, Host};
+use omicore::bore::Bore;
+use omicore::hardware::{self, Clearance, Head, Nut, NutEntry, Size};
+use omicore::kit::{flat_top_hex, teardrop, Tip};
+use omicore::model::{Place, Run};
+use omicore::outline::{moved, polar, polygon, Move, Piece, P};
+use omicore::schema::{choice, num, opt, Entry, Opt, Params, When};
+use omicore::sketch::Plane;
+use serde_json::{json, Value};
+use std::f64::consts::{FRAC_PI_2, PI};
+
+const KINDS: [Opt; 7] = [
+    opt("rigid", "Rigid sleeve").tip("A sleeve bored for a shaft at each end, a set screw on each: for shafts in line").image("pictures/coupling-rigid.png"),
+    opt("clamp", "Clamp").tip("A sleeve split along one side, a screw squeezing it onto each shaft: holds round shafts without flats").image("pictures/coupling-clamp.png"),
+    opt("jaw", "Jaw with a TPU spider").tip("Two hubs whose jaws interleave with a TPU spider between them: takes up a little misalignment and damps shocks").image("pictures/coupling-jaw.png"),
+    opt("oldham", "Oldham").tip("Two hubs with tongues and a disc with a slot for each, square to each other: takes up shafts offset side to side").image("pictures/coupling-oldham.png"),
+    opt("dog", "Drive dog").tip("Two hubs whose dogs interleave with a little play: comes apart along the axis, as a drive engages").image("pictures/coupling-dog.png"),
+    opt("dogbone", "Dogbone and cups").tip("A bone with a pinned ball at each end, plunging in slotted cups: the RC driveshaft that takes suspension travel").image("pictures/coupling-dogbone.png"),
+    opt("cvd", "CVD").tip("A dogbone whose wheel end turns on a pin through its ball, in round holes: no plunge there, a steadier drive at an angle").image("pictures/coupling-cvd.png"),
+];
+
+const FIXES: [Opt; 2] = [
+    opt("set_screw", "Set screw").tip("A set screw into each bore, tapping its own thread: on a D or a hex, onto a flat").image("pictures/fix-set-screw.png"),
+    opt("none", "None").tip("The bore holds the shaft by its fit, a pin or glue").image("pictures/fix-none.png"),
+];
+
+const JAWS: [Opt; 3] = [opt("2", "2"), opt("3", "3"), opt("4", "4")];
+
+pub(crate) const BORE_A: BoreKeys = BoreKeys { size: "bore_a", shape: "bore_a_shape", flat: "bore_a_flat" };
+pub(crate) const BORE_B: BoreKeys = BoreKeys { size: "bore_b", shape: "bore_b_shape", flat: "bore_b_flat" };
+
+const BONES: &[&str] = &["dogbone", "cvd"];
+
+pub fn entry() -> Entry {
+    let mut f = vec![
+        choice("kind", "Kind", "rigid", &KINDS).help("What joins the two shafts: a sleeve, a clamp, a flexible coupling, or a dogbone in cups").link(readme::COUPLINGS).section("Coupling"),
+        num("outside", "Outside Ø (mm, 0 = from the bores)", 0.0, 0.0, 80.0)
+            .help("The hubs' or cups' outside diameter, in mm. 0: what the bores, the screws, the jaws or the ball need, at least 2.5 × the larger bore")
+            .when(When::NoneOf("kind", BONES)),
+        num("length", "Length (mm, 0 = from the bores)", 0.0, 0.0, 400.0)
+            .help("A sleeve's or a flexible coupling's length, in mm; a dogbone's from ball to ball. 0: what the bores need; a dogbone 40 at 1/10, scaled"),
+        choice("jaws", "Jaws or dogs", "3", &JAWS).help("How many jaws or dogs each hub has: 3 is the usual jaw coupling").when(When::OneOf("kind", &["jaw", "dog"])),
+        num("bone", "Bone Ø (mm, 0 = from the scale)", 0.0, 0.0, 20.0).help("The dogbone's shaft, in mm. 0: 5 at 1/10, scaled").when(When::OneOf("kind", BONES)).section("Dogbone"),
+        num("ball", "Ball Ø (mm, 0 = from the scale)", 0.0, 0.0, 30.0).help("The ball at each end of the bone, in mm, which the cup takes. 0: 9 at 1/10, scaled").when(When::OneOf("kind", BONES)),
+        num("pin", "Cross pin Ø (mm, 0 = from the scale)", 0.0, 0.0, 6.0)
+            .help("The steel pin through each ball, in mm: 2 to 2.5 on a 1/10 car. 0: 3 at 1/10, scaled, at least 1.75")
+            .when(When::OneOf("kind", BONES)),
+        num("plunge", "Plunge (mm, 0 = from the scale)", 0.0, 0.0, 30.0)
+            .help("How far the bone slides in a cup as the suspension moves, in mm: the slots are this much longer than the pin. 0: 6 at 1/10, scaled")
+            .when(When::OneOf("kind", BONES)),
+        num("max_angle", "Max angle (°)", 25.0, 5.0, 40.0)
+            .help("The most the bone leans in a cup: the cup's mouth opens wide enough, tan β = (mouth radius − bone/2) / depth")
+            .when(When::OneOf("kind", BONES)),
+    ];
+    f.extend(bore_fields(BORE_A, "Bore A (mm, 0 = from the scale)", "The first shaft's size, in mm: its diameter, or across its flats. 0: 5 at 1/10, scaled", "d").into_iter().enumerate().map(|(i, x)| if i == 0 { x.section("Bores") } else { x }));
+    f.extend(bore_fields(BORE_B, "Bore B (mm, 0 = from the scale)", "The second shaft's size, in mm, as bore A's. 0: 6 at 1/10, scaled", "hex"));
+    f.push(choice("fix", "Shafts held by", "set_screw", &FIXES).help("What holds each shaft in its hub; a clamp holds them with its own screws").when(When::NoneOf("kind", &["clamp"])).link(readme::BORES));
+    f.extend(place_fields(Some((
+        "Joints: it turns",
+        "Revolute joints and the couplings between them, so turning one shaft's hub turns the other: an Oldham disc slides on two sliders, a dogbone plunges in its cup. Clear it to place them only",
+    ))));
+    super::entry("coupling", "Coupling", "Coupling", f)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Rigid,
+    Clamp,
+    Jaw,
+    Oldham,
+    Dog,
+    Dogbone,
+    Cvd,
+}
+
+impl Kind {
+    fn of(key: &str) -> Kind {
+        match key {
+            "clamp" => Kind::Clamp,
+            "jaw" => Kind::Jaw,
+            "oldham" => Kind::Oldham,
+            "dog" => Kind::Dog,
+            "dogbone" => Kind::Dogbone,
+            "cvd" => Kind::Cvd,
+            _ => Kind::Rigid,
+        }
+    }
+
+    fn bone(self) -> bool {
+        matches!(self, Kind::Dogbone | Kind::Cvd)
+    }
+}
+
+/// A screw that holds or clamps a shaft.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Screw {
+    pub size: Size,
+    /// The tapped hole as drawn, and the clearance hole.
+    pub tap: f64,
+    pub clear: f64,
+}
+
+/// A dogbone's sizes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bone {
+    pub bone: f64,
+    pub ball: f64,
+    pub pin: f64,
+    pub plunge: f64,
+    /// From ball centre to ball centre.
+    pub length: f64,
+    /// The cup's cavity radius, its wall, its outside radius, the mouth's radius.
+    pub cavity: f64,
+    pub cup_out: f64,
+    pub mouth: f64,
+    /// The cup's floor under the cavity, where the ball's centre sits at mid plunge, the cup's
+    /// height, and the slots' bottom.
+    pub floor: f64,
+    pub ball_at: f64,
+    pub height: f64,
+    pub slot_bottom: f64,
+    pub slot_width: f64,
+    pub pin_hole: f64,
+    pub bed: f64,
+    pub max_angle: f64,
+    /// The angle the mouth allows.
+    pub angle_room: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Plan {
+    pub kind: Kind,
+    pub radius: f64,
+    pub length: f64,
+    pub bores: [Bore; 2],
+    pub depths: [f64; 2],
+    pub screw: Option<Screw>,
+    pub chamfer: f64,
+    /// Jaw, Oldham and dog couplings: each hub's base, and what stands on it.
+    pub base: f64,
+    pub jaws: u32,
+    pub jaw_inner: f64,
+    pub jaw_height: f64,
+    pub tongue: [f64; 2],
+    pub slot: f64,
+    pub disc: f64,
+    pub gap_z: f64,
+    pub bone: Option<Bone>,
+    pub layer: f64,
+    pub comp: f64,
+    /// The sliding fit on top of the hole compensation: a CVD's pin turning in its cup.
+    pub sliding: f64,
+    pub warnings: Vec<String>,
+}
+
+/// A jaw's share of its half of the pitch: the spider's arm takes the rest.
+const JAW_SHARE: f64 = 0.6;
+/// A drive dog's play either side, degrees.
+const DOG_PLAY: f64 = 2.0;
+
+/// The screw for a bore of `size`: M2 under 4 mm, M3 to 10, M4 above.
+fn screw_for(size: f64, comp: f64) -> Screw {
+    let s = if size < 4.0 {
+        Size::M2
+    } else if size <= 10.0 {
+        Size::M3
+    } else {
+        Size::M4
+    };
+    Screw {
+        size: s,
+        tap: hardware::machine_screw_cad_hole(s, hardware::ENGAGEMENT, comp).unwrap_or(s.diameter() * 0.85 + comp),
+        clear: hardware::compensated(s.clearance(Clearance::Medium), comp),
+    }
+}
+
+pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
+    let pr = &ctx.printer;
+    let kind = Kind::of(p.choice("kind"));
+    let fit = pr.fit_snug + pr.hole_comp;
+    let bores = [bore_of(p, BORE_A, ctx.scale.size(5.0, 2.0, 0.5), fit), bore_of(p, BORE_B, ctx.scale.size(6.0, 2.0, 0.5), fit)];
+    for (b, keys) in bores.iter().zip([BORE_A, BORE_B]) {
+        check_flat(b, keys.flat)?;
+        if b.size < 2.0 {
+            return Err(Failure::Input(keys.size, format!("is {} mm; a coupling's bore is at least 2", b.size)));
+        }
+    }
+    let largest = bores[0].size.max(bores[1].size);
+    let reach = bores[0].reach().max(bores[1].reach());
+    let depths = bores.map(|b| round((1.5 * b.size).max(5.0)));
+    let set_screw = !matches!(kind, Kind::Clamp) && p.choice("fix") == "set_screw";
+    let screw = (set_screw || kind == Kind::Clamp).then(|| screw_for(largest, pr.hole_comp));
+    let mut warnings = Vec::new();
+    let chamfer = ctx.bed_chamfer();
+    let gap_z = ctx.layers(0.4);
+    let mut plan = Plan {
+        kind,
+        radius: 0.0,
+        length: 0.0,
+        bores,
+        depths,
+        screw,
+        chamfer,
+        base: 0.0,
+        jaws: p.choice("jaws").parse().unwrap_or(3),
+        jaw_inner: 0.0,
+        jaw_height: 0.0,
+        tongue: [0.0; 2],
+        slot: 0.0,
+        disc: 0.0,
+        gap_z,
+        bone: None,
+        layer: pr.layer,
+        comp: pr.hole_comp,
+        sliding: pr.fit_sliding + pr.hole_comp,
+        warnings: Vec::new(),
+    };
+    let given = p.num("outside");
+    let given_length = p.num("length");
+    if kind.bone() {
+        let b = bone_plan(p, ctx, &bores, &mut warnings)?;
+        plan.radius = b.cup_out;
+        plan.length = b.length;
+        plan.bone = Some(b);
+        plan.warnings = warnings;
+        return Ok(plan);
+    }
+    // The radius: room for the bores, and for what each kind adds round them.
+    let wall = 2.0f64.max(0.3 * largest);
+    let mut need = reach + wall;
+    if let Some(s) = screw {
+        // A set screw's thread needs a screw's diameter of plastic round the bore.
+        need = need.max(reach + 1.2 * s.size.diameter());
+    }
+    if kind == Kind::Clamp {
+        let s = screw.unwrap();
+        let x = reach + 0.8 + s.clear / 2.0;
+        let head = hardware::counterbore(s.size, Head::Iso4762).map_or(2.0 * s.size.diameter(), |c| c.diameter);
+        need = need.max(x + head / 2.0 + 0.8);
+    }
+    if matches!(kind, Kind::Jaw | Kind::Dog) {
+        // The jaws stand outside the shafts, a third of the radius deep at least.
+        need = need.max((reach + 1.5) / 0.55);
+    }
+    let auto = (2.5 * largest).max(2.0 * need);
+    let od = if given > 0.0 {
+        if given / 2.0 < need - 1e-9 {
+            return Err(Failure::Input("outside", format!("is {given} mm; the bores{} need at least {:.1}", if screw.is_some() { " and their screws" } else { "" }, 2.0 * need)));
+        }
+        given
+    } else {
+        (auto * 2.0).ceil() / 2.0
+    };
+    plan.radius = od / 2.0;
+    match kind {
+        Kind::Rigid | Kind::Clamp => {
+            let auto_len = depths[0] + depths[1] + 1.0;
+            plan.length = if given_length > 0.0 { given_length } else { auto_len };
+            if plan.length < depths[0] + depths[1] + 1.0 - 1e-9 {
+                return Err(Failure::Input("length", format!("is {} mm; the two bores, {} and {} deep, need {:.1}", plan.length, depths[0], depths[1], auto_len)));
+            }
+            plan.base = plan.length;
+        }
+        Kind::Jaw | Kind::Dog | Kind::Oldham => {
+            plan.base = depths[0].max(depths[1]);
+            plan.jaw_inner = (reach + 1.5).max(0.45 * plan.radius);
+            plan.jaw_height = round((0.3 * od).max(4.0));
+            if kind == Kind::Oldham {
+                // A tongue whose slot the printer bridges, printed flat.
+                let t = (((0.3 * od).max(2.4)).min(pr.bridge - pr.fit_sliding - pr.hole_comp) * 10.0).floor() / 10.0;
+                let h = ((0.2 * od).max(2.0) * 10.0).round() / 10.0;
+                plan.tongue = [t, h];
+                plan.slot = t + pr.fit_sliding + pr.hole_comp;
+                plan.disc = round(2.0 * (h + 0.3) + 2.0);
+                if plan.slot > pr.bridge + 1e-9 {
+                    warnings.push(format!("the disc's lower slot is a {:.1} mm bridge, over the printer's {} mm", plan.slot, pr.bridge));
+                }
+            }
+            let stack = match kind {
+                Kind::Oldham => 2.0 * plan.base + plan.disc + 2.0 * gap_z,
+                _ => 2.0 * plan.base + plan.jaw_height + gap_z,
+            };
+            plan.length = if given_length > 0.0 { given_length } else { round(stack) };
+            if (plan.length - stack).abs() > 1e-6 {
+                if plan.length < stack {
+                    return Err(Failure::Input("length", format!("is {} mm; the hubs, their bores and the {} between them need {:.1}", plan.length, if kind == Kind::Oldham { "disc" } else { "jaws" }, stack)));
+                }
+                // Longer: the hubs grow, the bores stay as deep.
+                plan.base = round(plan.base + (plan.length - stack) / 2.0);
+            }
+        }
+        Kind::Dogbone | Kind::Cvd => unreachable!(),
+    }
+    if kind == Kind::Jaw && !matches!(pr.material.as_str(), "TPU") {
+        warnings.push("print the spider in TPU (95A or softer), the hubs in PETG or nylon".to_string());
+    }
+    plan.warnings = warnings;
+    Ok(plan)
+}
+
+/// The dogbone's and its cups' sizes, checked: the bone engaged at full droop, the pin clear of
+/// the slot's end at full bump, and the mouth open enough for the angle.
+fn bone_plan(p: &Params, ctx: &Ctx, bores: &[Bore; 2], warnings: &mut Vec<String>) -> Result<Bone, Failure> {
+    let pr = &ctx.printer;
+    let bone = scaled(p, "bone", ctx, 5.0, 2.0, 0.5);
+    let ball = scaled(p, "ball", ctx, 9.0, 4.0, 0.5);
+    let pin = scaled(p, "pin", ctx, 3.0, 1.75, 0.25);
+    let plunge = if p.num("plunge") > 0.0 { p.num("plunge") } else { ctx.scale.size(6.0, 1.0, 0.5) };
+    let length = scaled(p, "length", ctx, 40.0, 10.0, 1.0);
+    if ball < bone + 1.0 {
+        return Err(Failure::Input("ball", format!("is {ball} mm; it must be larger than the {bone} mm bone, by a millimetre at least")));
+    }
+    if pin > 0.45 * ball {
+        return Err(Failure::Input("pin", format!("is {pin} mm, more than 0.45 of the {ball} mm ball it goes through")));
+    }
+    let cavity = (ball + pr.fit_loose + pr.hole_comp) / 2.0;
+    let wall = (0.25 * ball).max(1.6);
+    let cup_out = round(((cavity + wall) * 2.0 * 2.0).ceil() / 4.0);
+    let slot_width = pin + pr.fit_loose + pr.hole_comp;
+    let pin_hole = ctx.press(pin);
+    let reach = bores[0].reach().max(bores[1].reach());
+    if reach + 1.2 > cup_out {
+        return Err(Failure::Input("ball", format!("makes cups {:.1} mm across, too small round the bores: a larger ball", 2.0 * cup_out)));
+    }
+    let depth_a = (1.5 * bores[0].size.max(bores[1].size)).max(5.0);
+    // The cup: its shaft's bore under a floor, the cavity over it.
+    let floor = round(depth_a + reach + 1.0);
+    // The ball's centre at mid plunge: half the plunge and a pin's radius above the slot's lowest
+    // reach, so the pin bottoms out only past full bump.
+    let slot_bottom = round(floor + ball / 2.0);
+    let ball_at = round(slot_bottom + pin / 2.0 + plunge / 2.0 + 0.5);
+    // Engaged at full droop: the pin still a pin's width under the mouth.
+    let height = round(ball_at + plunge / 2.0 + pin + 1.0);
+    let max_angle = p.num("max_angle");
+    let depth = height - ball_at;
+    let mouth = bone / 2.0 + depth * max_angle.to_radians().tan() + 0.3;
+    let mouth = round(mouth.max(cavity));
+    // A wide mouth widens the cup, so a wall stays round it.
+    let cup_out = cup_out.max(((mouth + 1.2) * 4.0).ceil() / 4.0);
+    let angle_room = ((mouth - bone / 2.0) / depth).atan().to_degrees();
+    if length < 2.0 * (height - ball_at) + 4.0 {
+        return Err(Failure::Input("length", format!("is {length} mm from ball to ball; the cups' mouths need at least {:.1}", 2.0 * (height - ball_at) + 4.0)));
+    }
+    let bed = -(bone / 2.0) * ctx.lean().to_radians().sin();
+    if pr.material.as_str() == "PLA" {
+        warnings.push("a dogbone takes the wheel's torque in shocks: print it in PETG, nylon or PC, or buy a steel one".into());
+    }
+    Ok(Bone {
+        bone,
+        ball,
+        pin,
+        plunge,
+        length,
+        cavity,
+        cup_out,
+        mouth,
+        floor,
+        ball_at,
+        height,
+        slot_bottom,
+        slot_width,
+        pin_hole,
+        bed,
+        max_angle,
+        angle_room,
+    })
+}
+
+pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failure> {
+    let plan = plan(p, ctx)?;
+    let od = short(2.0 * plan.radius);
+    let mut out = json!({"kind": p.choice("kind"), "settings": ctx.describe()});
+    let joints = p.flag("joints") && !ctx.preview;
+    match plan.kind {
+        Kind::Rigid | Kind::Clamp => {
+            let stem = format!("Coupling {} {od} x {}", if plan.kind == Kind::Rigid { "sleeve" } else { "clamp" }, short(plan.length));
+            let mut run = ctx.start(host, std::slice::from_ref(&stem), p.choice("plane"))?;
+            let (part, name) = run.part(&stem)?;
+            build_sleeve(&mut run, &plan, &name, &mut out)?;
+            if joints {
+                run.turns(part);
+            }
+            out["print"] = json!({"orientation": "standing on bore A's end, the axis vertical: bores end in 90° cones, screw holes across it are teardrops", "material": "PETG or nylon"});
+            run.finish(&mut out)?;
+        }
+        Kind::Jaw | Kind::Dog | Kind::Oldham => {
+            let word = match plan.kind {
+                Kind::Jaw => "jaw",
+                Kind::Dog => "dog",
+                _ => "Oldham",
+            };
+            let mut stems = vec![format!("Coupling {word} hub A {od}"), format!("Coupling {word} hub B {od}")];
+            match plan.kind {
+                Kind::Jaw => stems.push(format!("Coupling spider {od}")),
+                Kind::Oldham => stems.push(format!("Coupling Oldham disc {od}")),
+                _ => {}
+            }
+            let mut run = ctx.start(host, &stems, p.choice("plane"))?;
+            let (a, a_name) = run.part(&stems[0])?;
+            build_hub(&mut run, &plan, &a_name, 0, &mut out)?;
+            let (b, b_name) = run.part(&stems[1])?;
+            build_hub(&mut run, &plan, &b_name, 1, &mut out)?;
+            // Hub B stands on its own end and goes in upside down, its jaws or tongue down.
+            run.place(b, Place::about_x(PI).then(&Place::shift([0.0, 0.0, plan.length])));
+            let middle = if stems.len() > 2 {
+                let (m, m_name) = run.part(&stems[2])?;
+                if plan.kind == Kind::Jaw {
+                    build_spider(&mut run, &plan, &m_name)?;
+                    run.place(m, Place::shift([0.0, 0.0, plan.base + plan.gap_z / 2.0]));
+                } else {
+                    build_disc(&mut run, &plan, &m_name)?;
+                    run.place(m, Place::shift([0.0, 0.0, plan.base + plan.gap_z]));
+                }
+                Some(m)
+            } else {
+                None
+            };
+            if joints {
+                run.turns(a);
+                match (plan.kind, middle) {
+                    (Kind::Oldham, Some(m)) => {
+                        let j = run.slides_along(m, Some(a), [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
+                        run.name_joint(j, &format!("{} slides on hub A", run.parts()[m].name));
+                        let j = run.slides_along(b, Some(m), [0.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+                        run.name_joint(j, &format!("{b_name} slides on the disc"));
+                        run.turns(b);
+                    }
+                    (_, spider) => {
+                        run.turns(b);
+                        // Hub B is upside down: turning the other way about its own axis turns it
+                        // with hub A.
+                        run.geared(a, b, 1.0, 1.0, false, false);
+                        if let Some(s) = spider {
+                            run.fixed_on(s, a);
+                        }
+                    }
+                }
+            }
+            out["hubs"] = json!({"outside_diameter_mm": round(2.0 * plan.radius), "base_mm": plan.base, "overall_length_mm": plan.length});
+            match plan.kind {
+                Kind::Jaw | Kind::Dog => {
+                    out["jaws"] = json!({"count": plan.jaws, "height_mm": plan.jaw_height, "inner_radius_mm": round(plan.jaw_inner)});
+                }
+                _ => {
+                    out["disc"] = json!({"thickness_mm": plan.disc, "tongue_mm": {"width": plan.tongue[0], "height": plan.tongue[1]}, "slot_drawn_mm": round(plan.slot)});
+                }
+            }
+            out["print"] = json!({
+                "hubs": "each standing on its bore's end, the jaws or tongue up: their walls are perimeters",
+                "middle": if plan.kind == Kind::Jaw { "the spider flat, in TPU 95A or softer" } else { "the disc flat: its lower slot is a short bridge" },
+                "material": "PETG or nylon for the hubs",
+            });
+            run.finish(&mut out)?;
+        }
+        Kind::Dogbone | Kind::Cvd => {
+            let b = plan.bone.unwrap();
+            let cvd = plan.kind == Kind::Cvd;
+            let stems = vec![
+                format!("{} cup A {}", if cvd { "CVD" } else { "Dogbone" }, short(2.0 * b.cup_out)),
+                format!("{} bone {} x {}", if cvd { "CVD" } else { "Dogbone" }, short(b.bone), short(b.length)),
+                format!("{} cup B {}", if cvd { "CVD" } else { "Dogbone" }, short(2.0 * b.cup_out)),
+            ];
+            let mut run = ctx.start(host, &stems, p.choice("plane"))?;
+            let (ca, _) = run.part(&stems[0])?;
+            build_cup(&mut run, &plan, &b, 0, cvd)?;
+            let (bone, bone_name) = run.part(&stems[1])?;
+            build_bone(&mut run, &b)?;
+            run.place(bone, Place::shift([0.0, 0.0, b.ball_at]));
+            let (cb, _) = run.part(&stems[2])?;
+            build_cup(&mut run, &plan, &b, 1, false)?;
+            run.place(cb, Place::about_x(PI).then(&Place::shift([0.0, 0.0, 2.0 * b.ball_at + b.length])));
+            if joints {
+                run.turns(ca);
+                if cvd {
+                    let j = run.turns_about_own(bone, Some(ca), [0.0; 3], [0.0, 1.0, 0.0]);
+                    run.limit(j, -b.max_angle, b.max_angle);
+                    run.name_joint(j, &format!("{bone_name} on its pin"));
+                } else {
+                    let j = run.slides_along(bone, Some(ca), [0.0; 3], [0.0, 0.0, 1.0]);
+                    run.limit(j, -b.plunge / 2.0, b.plunge / 2.0);
+                    run.name_joint(j, &format!("{bone_name} plunge"));
+                }
+                run.turns(cb);
+                run.geared(ca, cb, 1.0, 1.0, false, false);
+            }
+            out["bone"] = json!({
+                "diameter_mm": b.bone, "ball_mm": b.ball, "ball_to_ball_mm": b.length, "pin_mm": b.pin, "pin_hole_drawn_mm": round(b.pin_hole),
+                "print": "lying on a flat along it, the pin holes upright",
+            });
+            out["cups"] = json!({
+                "outside_diameter_mm": round(2.0 * b.cup_out), "height_mm": b.height, "cavity_mm": round(2.0 * b.cavity), "mouth_mm": round(2.0 * b.mouth),
+                "slot_width_mm": round(b.slot_width), "slot_from_mouth_mm": round(b.height - b.slot_bottom),
+                "print": "standing on the bore's end, mouth up: the slots' walls are perimeters",
+            });
+            out["checks"] = json!({
+                "plunge_mm": b.plunge,
+                "engaged_at_full_droop": format!("the pin stays {:.1} mm inside the mouth with the bone out by half the plunge", b.height - (b.ball_at + b.plunge / 2.0) - b.pin / 2.0),
+                "clear_at_full_bump": format!("the pin stops {:.1} mm short of the slot's end with the bone in by half the plunge", (b.ball_at - b.plunge / 2.0 - b.pin / 2.0) - b.slot_bottom),
+                "angle_room_deg": round(b.angle_room),
+                "formula": "tan b = (mouth radius - bone / 2) / depth from the ball's centre",
+            });
+            if cvd {
+                out["cvd"] = json!("cup A's holes are round: its pin turns the bone about it, as a CVD's wheel end does, and does not plunge");
+            }
+            let hw = vec![format!("2 × Ø{} steel pins, {} long, pressed through the balls", short(b.pin), short((2.0 * b.cup_out - 0.5).floor()))];
+            out["hardware"] = json!(hw);
+            run.finish(&mut out)?;
+        }
+    }
+    if let Some(s) = plan.screw {
+        let mut hw: Vec<Value> = out.get("hardware").and_then(Value::as_array).cloned().unwrap_or_default();
+        let n = 2;
+        if plan.kind == Kind::Clamp {
+            let head = hardware::counterbore(s.size, Head::Iso4762).map_or(2.0 * s.size.diameter(), |c| c.diameter);
+            let l = screw_length(2.0 * (plan.radius * plan.radius - (plan.bores[0].reach().max(plan.bores[1].reach()) + 0.8 + s.clear / 2.0).powi(2)).sqrt() - 1.0);
+            hw.push(json!(format!("{n} × {} × {} socket head screws (ISO 4762) and {n} hex nuts (ISO 4032): head pocket Ø{}", s.size.name(), short(l), short(head))));
+        } else {
+            let l = screw_length(plan.radius - plan.bores[0].reach().min(plan.bores[1].reach()) - 0.5);
+            hw.push(json!(format!("{n} × {} × {} set screws, cup point (ISO 4029)", s.size.name(), short(l))));
+        }
+        out["hardware"] = json!(hw);
+    }
+    out["bores"] = json!(plan.bores.iter().zip(plan.depths).map(|(b, d)| {
+        let mut v = b.describe();
+        v["shape"] = json!(shape_key(b.shape));
+        v["depth_mm"] = json!(d);
+        v
+    }).collect::<Vec<_>>());
+    if out.get("joints").is_some() {
+        out["motion_note"] = json!("drive hub A's (or cup A's) joint: the other end turns with it");
+    }
+    warn(&mut out, &plan.warnings);
+    Ok(out)
+}
+
+/// A bore from the end at `z0`, `depth` deep into the part (upwards, or down from the top with
+/// `down`), ending in a 90° cone when it ends inside the part facing the bed.
+#[allow(clippy::too_many_arguments)]
+fn bore_cut(run: &mut Run, name: &str, what: &str, bore: &Bore, z0: f64, depth: f64, down: bool, cone: bool) -> Result<(), Failure> {
+    let extra = if down { json!({"direction": "negative"}) } else { json!({}) };
+    extrude(run, name, what, Plane::Across(z0), &bore.outline([0.0, 0.0], 0.0), depth, Op::Cut, extra)?;
+    if cone && !down {
+        let r = bore.reach();
+        extrude(run, name, &format!("{what} end"), Plane::Across(z0 + depth), &[circle([0.0, 0.0], r)], round(r - 0.05), Op::Cut, json!({"taper": "-45 deg"}))?;
+    }
+    Ok(())
+}
+
+/// A set screw's thread, from the side facing +Y (onto a D's or a hex's flat) into the bore at
+/// height `z`, round: a teardrop would leave the screw nothing to cut at its top.
+fn set_screw(run: &mut Run, name: &str, what: &str, s: &Screw, radius: f64, bore: &Bore, z: f64) -> Result<(), Failure> {
+    let from = radius + 0.5;
+    extrude(run, name, what, Plane::Facing(FRAC_PI_2, from), &[circle([0.0, z], s.tap / 2.0)], from - bore.reach() + 0.3, Op::Cut, json!({"direction": "negative"}))
+}
+
+/// The 45° chamfer round the bottom edge, which the first layers would spread.
+fn bed_chamfer(run: &mut Run, name: &str, radius: f64, c: f64) -> Result<(), Failure> {
+    revolve(run, name, "bed chamfer", &[[radius - c, -0.5], [radius + 1.0, -0.5], [radius + 1.0, c + 1.0], [radius - c, 0.0]], Op::Cut)
+}
+
+/// The sleeve: bore A from the bottom, bore B from the top, a set screw onto each; or, a clamp,
+/// split along +X and squeezed by a screw across each bore.
+fn build_sleeve(run: &mut Run, plan: &Plan, name: &str, out: &mut Value) -> Result<(), Failure> {
+    let r = plan.radius;
+    extrude(run, name, "body", Plane::Across(0.0), &[circle([0.0, 0.0], r)], plan.length, Op::New, json!({}))?;
+    bore_cut(run, name, "bore A", &plan.bores[0], 0.0, plan.depths[0], false, true)?;
+    bore_cut(run, name, "bore B", &plan.bores[1], plan.length, plan.depths[1], true, false)?;
+    bed_chamfer(run, name, r, plan.chamfer)?;
+    let zs = [plan.depths[0] / 2.0, plan.length - plan.depths[1] / 2.0];
+    if let Some(s) = plan.screw {
+        if plan.kind == Kind::Clamp {
+            let slit = 1.0;
+            extrude(run, name, "slit", Plane::Across(-0.5), &[rect([0.0, -slit / 2.0], [r + 1.0, slit / 2.0])], plan.length + 1.0, Op::Cut, json!({}))?;
+            let reach = plan.bores[0].reach().max(plan.bores[1].reach());
+            let x = reach + 0.8 + s.clear / 2.0;
+            let side = (r * r - x * x).sqrt();
+            let head = hardware::counterbore(s.size, Head::Iso4762).map_or(2.0 * s.size.diameter(), |c| c.diameter) + plan.comp;
+            let nut = Nut::Iso4032.dims(s.size).map_or(2.0 * s.size.diameter(), |n| n.across_flats);
+            let pocket = hardware::pocket_width(nut, NutEntry::Face) + plan.comp;
+            let nut_h = Nut::Iso4032.dims(s.size).map_or(0.8 * s.size.diameter(), |n| n.height);
+            let tip = |d: f64| if d < 5.0 { Tip::Pointed } else { Tip::Truncated };
+            let tear = |d: f64, at: P| moved(&teardrop(d / 2.0, tip(d), plan.layer / 2.0), Move::at(0.0, at));
+            for (k, &z) in zs.iter().enumerate() {
+                let tag = if k == 0 { "A" } else { "B" };
+                // Clear through the +Y jaw and across the slit, its head sunk from the side; the nut
+                // in the −Y jaw, a flat on top.
+                extrude(run, name, &format!("clamp screw {tag}"), Plane::Facing(FRAC_PI_2, r + 0.5), &tear(s.clear, [-x, z]), 2.0 * (r + 0.5), Op::Cut, json!({"direction": "negative"}))?;
+                let sink = (side - 1.5 * s.size.diameter()).max(0.0);
+                if sink > 0.0 {
+                    extrude(run, name, &format!("clamp head {tag}"), Plane::Facing(FRAC_PI_2, r + 0.5), &tear(head, [-x, z]), r + 0.5 - side + sink, Op::Cut, json!({"direction": "negative"}))?;
+                }
+                extrude(run, name, &format!("clamp nut {tag}"), Plane::Facing(-FRAC_PI_2, r + 0.5), &moved(&flat_top_hex(pocket), Move::at(0.0, [x, z])), r + 0.5 - side + nut_h + 0.3, Op::Cut, json!({"direction": "negative"}))?;
+            }
+            out["clamp"] = json!({"screw": s.size.name(), "slit_mm": slit, "screw_from_axis_mm": round(x)});
+        } else {
+            for (k, &z) in zs.iter().enumerate() {
+                set_screw(run, name, &format!("set screw {}", if k == 0 { "A" } else { "B" }), &s, r, &plan.bores[k], z)?;
+            }
+        }
+    }
+    let at = (plan.bores[0].reach() + plan.chamfer + r) / 2.0 + 0.25;
+    // Clear of the clamp's slit along +X: on −X.
+    run.print_face([-round(at), 0.0, 0.0])?;
+    Ok(())
+}
+
+/// A jaw, dog or Oldham hub, standing on its bore's end: its base with the bore through it, and
+/// on top the jaws, the dogs or the tongue. Hub B's jaws sit between hub A's once it is turned
+/// over.
+fn build_hub(run: &mut Run, plan: &Plan, name: &str, end: usize, _out: &mut Value) -> Result<(), Failure> {
+    let r = plan.radius;
+    let top = plan.base;
+    extrude(run, name, "base", Plane::Across(0.0), &[circle([0.0, 0.0], r)], top, Op::New, json!({}))?;
+    match plan.kind {
+        Kind::Oldham => {
+            let (w, h) = (plan.tongue[0], plan.tongue[1]);
+            // Along X on hub A, along Y on hub B; turned over, B's runs along −Y, still Y.
+            let turn = if end == 0 { 0.0 } else { FRAC_PI_2 };
+            let x = (r * r - (w / 2.0).powi(2)).sqrt() - 0.3;
+            let bar = moved(&[polygon(&tidy(&[[-x, -w / 2.0], [x, -w / 2.0], [x, w / 2.0], [-x, w / 2.0]]))], Move::turn(turn));
+            extrude(run, name, "tongue", Plane::Across(top), &bar, h, Op::Join, json!({}))?;
+        }
+        _ => {
+            let n = plan.jaws;
+            let pitch = 2.0 * PI / f64::from(n);
+            // Jaws take most of their share; dogs leave a degree of play either side, jaws the
+            // spider's arms.
+            let width = if plan.kind == Kind::Jaw { JAW_SHARE * pitch / 2.0 } else { pitch / 2.0 - DOG_PLAY.to_radians() };
+            let phase = if end == 0 { 0.0 } else { pitch / 2.0 };
+            let pieces: Vec<Piece> = (0..n).flat_map(|k| sector(plan.jaw_inner, r, phase + pitch * f64::from(k), width)).collect();
+            extrude(run, name, if plan.kind == Kind::Jaw { "jaws" } else { "dogs" }, Plane::Across(top), &pieces, plan.jaw_height, Op::Join, json!({}))?;
+        }
+    }
+    let bore = &plan.bores[end];
+    bore_cut(run, name, "bore", bore, 0.0, plan.base + 0.5, false, false)?;
+    bed_chamfer(run, name, r, plan.chamfer)?;
+    if let Some(s) = plan.screw {
+        set_screw(run, name, "set screw", &s, r, bore, plan.base / 2.0)?;
+    }
+    let at = (bore.reach() + plan.chamfer + r) / 2.0;
+    run.print_face([-round(at), 0.0, 0.0])?;
+    Ok(())
+}
+
+/// A ring sector from `r0` to `r1`, `width` radians wide about the angle `mid`.
+fn sector(r0: f64, r1: f64, mid: f64, width: f64) -> Vec<Piece> {
+    let (a, b) = (mid - width / 2.0, mid + width / 2.0);
+    vec![
+        Piece::Line(vec![polar(r0, a), polar(r1, a)]),
+        Piece::Arc { c: [0.0, 0.0], a: polar(r1, a), b: polar(r1, b) },
+        Piece::Line(vec![polar(r1, b), polar(r0, b)]),
+        Piece::Arc { c: [0.0, 0.0], a: polar(r0, a), b: polar(r0, b) },
+    ]
+}
+
+/// The spider: a ring inside the jaws with an arm in every gap between them, flat, in TPU. Its
+/// arms fill the gaps exactly: TPU gives.
+fn build_spider(run: &mut Run, plan: &Plan, name: &str) -> Result<(), Failure> {
+    let n = plan.jaws;
+    let pitch = 2.0 * PI / f64::from(n);
+    let arm = (1.0 - JAW_SHARE) * pitch / 2.0;
+    let inner = plan.bores[0].reach().max(plan.bores[1].reach()) + 0.5;
+    let ring = plan.jaw_inner;
+    let outer = plan.radius - 0.5;
+    let h = plan.jaw_height - plan.gap_z;
+    // The arms sit between A's jaws (at 0, pitch…) and B's (half a pitch on): at a quarter pitch.
+    let mut pieces = Vec::new();
+    for k in 0..(2 * n) {
+        let mid = pitch / 4.0 + pitch / 2.0 * f64::from(k);
+        let (a, b) = (mid - arm / 2.0, mid + arm / 2.0);
+        let next = mid + pitch / 2.0 - arm / 2.0;
+        pieces.push(Piece::Line(vec![polar(ring, a), polar(outer, a)]));
+        pieces.push(Piece::Arc { c: [0.0, 0.0], a: polar(outer, a), b: polar(outer, b) });
+        pieces.push(Piece::Line(vec![polar(outer, b), polar(ring, b)]));
+        pieces.push(Piece::Arc { c: [0.0, 0.0], a: polar(ring, b), b: polar(ring, next) });
+    }
+    pieces.push(circle([0.0, 0.0], inner));
+    extrude(run, name, "body", Plane::Across(0.0), &pieces, h, Op::New, json!({}))?;
+    run.print_face([round((inner + ring) / 2.0), 0.0, 0.0])?;
+    Ok(())
+}
+
+/// The Oldham disc: a slot along X across its lower face for hub A's tongue, one along Y across
+/// its upper face for hub B's; printed flat, the lower slot is a short bridge.
+fn build_disc(run: &mut Run, plan: &Plan, name: &str) -> Result<(), Failure> {
+    let r = plan.radius;
+    let t = plan.disc;
+    let depth = plan.tongue[1] + 0.3;
+    extrude(run, name, "body", Plane::Across(0.0), &[circle([0.0, 0.0], r)], t, Op::New, json!({}))?;
+    let w = plan.slot / 2.0;
+    extrude(run, name, "lower slot", Plane::Across(-0.5), &[rect([-r - 1.0, -w], [r + 1.0, w])], depth + 0.5, Op::Cut, json!({}))?;
+    extrude(run, name, "upper slot", Plane::Across(t - depth), &[rect([-w, -r - 1.0], [w, r + 1.0])], depth + 0.5, Op::Cut, json!({}))?;
+    // On the bottom face, beside the slot.
+    run.print_face([0.0, round((w + r) / 2.0), 0.0])?;
+    Ok(())
+}
+
+/// A dogbone's cup, standing, mouth up: the shaft's bore under a floor, the cavity the ball plunges
+/// in, two slots for its pin along ±Y (round holes on a CVD's), and the mouth opened for the angle.
+fn build_cup(run: &mut Run, plan: &Plan, b: &Bone, end: usize, cvd: bool) -> Result<(), Failure> {
+    let name = run.body();
+    let r = b.cup_out;
+    extrude(run, &name, "body", Plane::Across(0.0), &[circle([0.0, 0.0], r)], b.height, Op::New, json!({}))?;
+    let bore = &plan.bores[end];
+    let depth = b.floor - bore.reach() - 1.0;
+    bore_cut(run, &name, "bore", bore, 0.0, depth, false, true)?;
+    // The cavity, from the floor to the mouth; then the mouth's cone, 45° and wider.
+    extrude(run, &name, "cavity", Plane::Across(b.floor), &[circle([0.0, 0.0], b.cavity)], b.height - b.floor + 0.5, Op::Cut, json!({}))?;
+    let open = (b.mouth - b.cavity).max(0.0);
+    if open > 0.0 {
+        revolve(run, &name, "mouth", &[[0.0, b.height - open], [b.cavity, b.height - open], [b.mouth, b.height], [b.mouth, b.height + 0.5], [0.0, b.height + 0.5]], Op::Cut)?;
+    }
+    if cvd {
+        // Round holes for the pin, along Y: across the cup, teardrops pointing up.
+        let d = b.pin + plan.sliding;
+        let tear = moved(&teardrop(d / 2.0, if d < 5.0 { Tip::Pointed } else { Tip::Truncated }, plan.layer / 2.0), Move::at(0.0, [0.0, b.ball_at]));
+        extrude(run, &name, "pin holes", Plane::Facing(FRAC_PI_2, r + 0.5), &tear, 2.0 * r + 1.0, Op::Cut, json!({"direction": "negative"}))?;
+    } else {
+        let w = b.slot_width / 2.0;
+        extrude(run, &name, "slots", Plane::Across(b.slot_bottom), &[rect([-w, -r - 1.0], [w, r + 1.0])], b.height - b.slot_bottom + 0.5, Op::Cut, json!({}))?;
+    }
+    bed_chamfer(run, &name, r, plan.chamfer)?;
+    if let Some(s) = plan.screw {
+        set_screw(run, &name, "set screw", &s, r, bore, depth / 2.0)?;
+    }
+    let at = (bore.reach() + plan.chamfer + r) / 2.0;
+    run.print_face([-round(at), 0.0, 0.0])?;
+    Ok(())
+}
+
+/// The bone, drawn along its own Z from ball centre to ball centre and printed lying on a flat
+/// along it (+Y up): its shaft, a ball at each end, flattened with it, and the pin holes through
+/// the balls, upright as it prints.
+fn build_bone(run: &mut Run, b: &Bone) -> Result<(), Failure> {
+    let name = run.body();
+    let r = b.bone / 2.0;
+    extrude(run, &name, "shaft", Plane::Across(0.0), &[circle([0.0, 0.0], r)], b.length, Op::New, json!({}))?;
+    let rb = b.ball / 2.0;
+    for (k, z) in [0.0, b.length].into_iter().enumerate() {
+        let ball = [Piece::Arc { c: [0.0, z], a: [0.0, z - rb], b: [0.0, z + rb] }, Piece::Line(vec![[0.0, z + rb], [0.0, z - rb]])];
+        revolve_pieces(run, &name, &format!("ball {}", k + 1), &ball, Op::Join)?;
+    }
+    let big = rb + 1.0;
+    extrude(run, &name, "flat", Plane::Across(-rb - 1.0), &[rect([-big, -big], [big, b.bed])], b.length + b.ball + 2.0, Op::Cut, json!({}))?;
+    for (k, z) in [0.0, b.length].into_iter().enumerate() {
+        extrude(run, &name, &format!("pin hole {}", k + 1), Plane::Facing(FRAC_PI_2, rb + 0.5), &[circle([0.0, z], b.pin_hole / 2.0)], 2.0 * rb + 1.0, Op::Cut, json!({"direction": "negative"}))?;
+    }
+    run.print_face([0.0, round(b.bed), round(b.length / 2.0)])?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plan_of(v: Value) -> Result<Plan, Failure> {
+        let e = entry();
+        let p = Params::check(&e, &v).unwrap();
+        plan(&p, &Ctx::defaults())
+    }
+
+    #[test]
+    fn a_sleeve_holds_both_bores_and_their_set_screws() {
+        let p = plan_of(json!({})).unwrap();
+        // D 5 and hex 6 at 1/10: 1.5 bores deep each, and a millimetre between.
+        assert_eq!(p.depths, [7.5, 9.0]);
+        assert!((p.length - 17.5).abs() < 1e-9);
+        let s = p.screw.unwrap();
+        assert_eq!(s.size, Size::M3);
+        assert!(p.radius >= p.bores[1].reach() + 1.2 * 3.0 - 1e-9);
+    }
+
+    #[test]
+    fn a_clamp_has_room_for_its_screw_heads() {
+        let p = plan_of(json!({"kind": "clamp", "bore_a_shape": "round", "bore_b_shape": "round"})).unwrap();
+        let s = p.screw.unwrap();
+        let x = p.bores[0].reach().max(p.bores[1].reach()) + 0.8 + s.clear / 2.0;
+        assert!(p.radius > x + 2.5);
+    }
+
+    #[test]
+    fn a_dogbone_stays_engaged_at_full_droop_and_clear_at_full_bump() {
+        for (plunge, angle) in [(6.0, 25.0), (2.0, 10.0), (12.0, 30.0)] {
+            let p = plan_of(json!({"kind": "dogbone", "plunge": plunge, "max_angle": angle})).unwrap();
+            let b = p.bone.unwrap();
+            // Out by half the plunge, the pin is still under the mouth by a pin's width.
+            assert!(b.height - (b.ball_at + b.plunge / 2.0) - b.pin / 2.0 >= b.pin / 2.0 - 1e-9);
+            // In by half the plunge, the pin stops short of the slot's end.
+            assert!(b.ball_at - b.plunge / 2.0 - b.pin / 2.0 >= b.slot_bottom);
+            // The mouth lets the bone lean as far as asked.
+            assert!(b.angle_room >= angle - 1e-6, "{angle}: {}", b.angle_room);
+            assert!(b.mouth <= b.cup_out - 0.8);
+        }
+    }
+
+    #[test]
+    fn refusals_name_the_field() {
+        let field = |v: Value| match plan_of(v) {
+            Err(Failure::Input(f, _)) => f,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(field(json!({"outside": 6})), "outside");
+        assert_eq!(field(json!({"length": 10})), "length");
+        assert_eq!(field(json!({"kind": "jaw", "length": 10})), "length");
+        assert_eq!(field(json!({"kind": "dogbone", "ball": 5, "bone": 5})), "ball");
+        assert_eq!(field(json!({"kind": "dogbone", "pin": 5})), "pin");
+        assert_eq!(field(json!({"bore_b_shape": "d", "bore_b_flat": 1})), "bore_b_flat");
+    }
+
+    #[test]
+    fn a_sector_closes_on_itself() {
+        let s = sector(2.0, 5.0, 0.3, 0.5);
+        let ends: Vec<(P, P)> = s.iter().filter_map(Piece::ends).collect();
+        assert_eq!(ends.len(), 4);
+        let near = |a: P, b: P| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-9;
+        // Each piece meets two others at its ends.
+        for (a, b) in &ends {
+            assert!(ends.iter().filter(|(c, d)| near(*a, *c) || near(*a, *d)).count() >= 2);
+            assert!(ends.iter().filter(|(c, d)| near(*b, *c) || near(*b, *d)).count() >= 2);
+        }
+    }
+}

@@ -1,0 +1,31 @@
+{
+  "entry": "mold-box",
+  "description": "A master on two feet held on its sprue post under one and a vent pin under the other",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Bridge"
+      }
+    ],
+    "hold": "pins"
+  },
+  "design": "bridge.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Bridge mold box floor",
+          "Bridge mold box walls"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 4,
+      "total": {
+        "volume_mm3": 123128.1
+      }
+    },
+    "tolerance": 0.001
+  }
+}

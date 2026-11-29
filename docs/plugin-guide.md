@@ -90,7 +90,14 @@ runs as a job, and its fields, built with `num`, `above`, `int`, `choice`, `flag
 - `run.place(part, Place)` puts the part's component in the design; `run.again(part, place)` adds
   another placement of the same component (four wheels, a hundred track links).
 - Parts that move get joints: `run.turns`, `run.turns_on`, `run.slides`, `run.fixed`, and couplings
-  with `run.geared` and `run.racked`.
+  with `run.geared` and `run.racked`. A joint about or along another line takes it in the set's
+  frame, where the parts are placed (`run.turns_about(part, on, point, axis, limits)`,
+  `run.ball(part, on, point)`, `run.slides_on(part, on, limits)`), or in the part's own frame,
+  going wherever the part is placed (`run.turns_about_own(part, on, point, dir)`,
+  `run.slides_along(part, on, point, dir)`, whose `JointId` takes `run.limit` and
+  `run.name_joint`). Joints that come back to where they started close a loop, which SolidCraft
+  solves as one. Every joint's name is the run's own: one another joint has takes its part's
+  number, then `.2`, `.3`.
 - `run.finish(&mut reply)` makes the placements and joints and writes them into the reply.
 
 **Printing without supports** is designed in, not checked afterwards:

@@ -2,7 +2,7 @@
 //! and keeps a small model of the design they make: components and their placements, the
 //! timeline's sketches and features with its history marker, the bodies the features make, joints
 //! and their couplings, the plugin's own data in the design (`storage@0.1`), the design's user
-//! parameters, bodies a test gives the shape of a box (so that face queries have answers), the
+//! parameters, bodies a test gives the shape of a box (so that face and mesh queries have answers), the
 //! faces bodies are marked to print on, and whether the run is a dialog's preview
 //! (`plugin.preview`). It answers from that model wherever a plugin reads the answer, and answers
 //! any other command with `null`.
@@ -87,8 +87,8 @@ pub struct Param {
 }
 
 /// A body a test made in the shape of an axis-aligned box, in world coordinates, so that
-/// `model.faces`, `inspect.classify_points` and `inspect.measure` can answer for it. Holes cut in
-/// it do not change it.
+/// `model.faces`, `model.mesh`, `inspect.classify_points` and `inspect.measure` can answer for it.
+/// Holes cut in it do not change it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Block {
     /// Its name, and the feature that made it.
@@ -140,6 +140,7 @@ impl Block {
     fn face_at(&self, p: [f64; 3]) -> Option<String> {
         self.classify(p, None).get("face").and_then(Value::as_str).map(str::to_owned)
     }
+
 }
 
 impl Block {

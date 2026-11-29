@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Writes plugin-tests/*.json, and the designs the cases start from, from what the built plugin makes
+in a headless SolidCraft: each case's body count and volume are measured here and become what
+`solidcraft-cli plugin test` expects. Run it after ./build.sh --plugin omimold when a mould or a
+default changes, and read the diff: a volume that moved is a mould that changed. This is OmiMold's
+list of cases; the workspace's tools/plugin_tests.py runs them.
+
+Every case that builds expects its reply's print faces: SolidCraft marked the face each printed
+piece lies on, so a face it refuses fails the case. A field shown only when another has a value is
+given with that value: SolidCraft leaves out a field whose controlling field a script does not give.
+usage: python3 tools/make_plugin_tests.py [case ...]   (all cases, and the designs, when none is named)
+Needs solidcraft-cli on the PATH or named by SOLIDCRAFT_CLI."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))  # the workspace's tools/
+from plugin_tests import PluginTests, cmd  # noqa: E402
+
+mold = PluginTests("omimold")
+
+
+def pick(name):
+    """A body picked in the form."""
+    return [{"type": "body", "name": name}]
+
+
+def faces(*bodies):
+    """What a case's reply holds when each of these bodies was laid on a print face."""
+    return {"print_faces": list(bodies)}
+
+
+ARM = "Steering arm"
+
+
+def steering_arm():
+    """An RC steering arm: a hub with a 5 mm bore, an arm, and a boss for a ball stud's M3 screw."""
+    return [
+        cmd("solid.cylinder", radius=7, height=10, base=[0, 0, 0], body_name=ARM, name=f"{ARM} hub"),
+        cmd("solid.box", length=36, width=9, height=5, corner=[0, -4.5, 0], operation="join", targets=[ARM], name=f"{ARM} arm"),
+        cmd("solid.cylinder", radius=4.5, height=5, base=[36, 0, 0], operation="join", targets=[ARM], name=f"{ARM} boss"),
+        cmd("solid.cylinder", radius=1.6, height=7, base=[36, 0, -1], operation="cut", targets=[ARM], name=f"{ARM} stud hole"),
+        cmd("solid.cylinder", radius=2.5, height=12, base=[0, 0, -1], operation="cut", targets=[ARM], name=f"{ARM} bore"),
+    ]
+
+
+def driver():
+    """A master to pour silicone round: a driver figure's head on its shoulders."""
+    return [
+        cmd("solid.cylinder", radius=14, height=6, base=[0, 0, 0], body_name="Driver", name="Driver shoulders"),
+        cmd("solid.cylinder", radius=5, height=7, base=[0, 0, 5], operation="join", targets=["Driver"], name="Driver neck"),
+        cmd("solid.sphere", radius=10, center=[0, 0, 20], operation="join", targets=["Driver"], name="Driver head"),
+    ]
+
+
+def bridge():
+    """A master standing on two feet: the sprue post goes to one, a vent pin to the other."""
+    return [
+        cmd("solid.box", length=40, width=10, height=6, corner=[0, 0, 6], body_name="Bridge", name="Bridge deck"),
+        cmd("solid.box", length=6, width=10, height=6, corner=[0, 0, 0], operation="join", targets=["Bridge"], name="Bridge left leg"),
+        cmd("solid.box", length=6, width=10, height=6, corner=[34, 0, 0], operation="join", targets=["Bridge"], name="Bridge right leg"),
+    ]
+
+
+def tire_and_rim():
+    """A plain 85 x 35 tire on a 56 mm seat, round Z, and a rim inside it as tall as the tire with
+    a 12 mm bore."""
+    return [
+        cmd("solid.cylinder", radius=42.5, height=35, base=[0, 0, 0], body_name="Tire", name="Tire body"),
+        cmd("solid.cylinder", radius=28, height=37, base=[0, 0, -1], operation="cut", targets=["Tire"], name="Tire inside"),
+        cmd("solid.cylinder", radius=28, height=35, base=[0, 0, 0], body_name="Rim", name="Rim barrel"),
+        cmd("solid.cylinder", radius=6, height=37, base=[0, 0, -1], operation="cut", targets=["Rim"], name="Rim bore"),
+    ]
+
+
+# The designs cases start from.
+designs = {
+    "steering-arm.sc": steering_arm(),
+    "steering-arm-molded.sc": steering_arm() + [mold.entry("mold", {"part": pick(ARM)})],
+    "driver.sc": driver(),
+    "bridge.sc": bridge(),
+    "tire.sc": tire_and_rim(),
+}
+
+TOP, BOTTOM = f"{ARM} mold top", f"{ARM} mold bottom"
+TIRE = "Cast tire 85 x 35 ring mold"
+
+# (file, entry, description, params, design, expected reply values, expected error, boxes)
+cases = [
+    ("mold", "mold", "Defaults round an RC steering arm: two halves pulled along Z, four cone keys, filled from the bottom through a runner, a vent at each high point, M3 screws with nut traps", {"part": pick(ARM)}, "steering-arm.sc", faces(TOP, BOTTOM), None, True),
+    ("mold-open-hemispheres-m4", "mold", "Opened apart along the pull, hemisphere keys, M4 screws", {"part": pick(ARM), "key": "hemisphere", "clamp": "m4", "layout": "open"}, "steering-arm.sc", faces(TOP, BOTTOM), None),
+    ("mold-three-pieces-print", "mold", "Three pieces, the bottom split across the arm, laid out to print, for Smooth-Cast 300: the cavity grown 1 %", {"part": pick(ARM), "pieces": "3", "material": "smoothcast300", "layout": "print"}, "steering-arm.sc", {"shrinkage": {"material": "0.01 in/in (1.00 %)", "cavity_scale": 1.010101}, **faces(TOP, f"{BOTTOM} left", f"{BOTTOM} right")}, None),
+    ("mold-four-pieces", "mold", "Four pieces, both halves split, keyed across the splits", {"part": pick(ARM), "pieces": "4"}, "steering-arm.sc", faces(f"{TOP} left", f"{TOP} right", f"{BOTTOM} left", f"{BOTTOM} right"), None),
+    ("mold-top-fill-rim", "mold", "Filled from the top, a rim round the cavity for a key, one vent at the highest point, held by spring clamps", {"part": pick(ARM), "fill": "top", "key": "rim", "vents": "highest", "clamp": "clamps"}, "steering-arm.sc", faces(TOP, BOTTOM), None),
+    ("mold-offset-parting", "mold", "The parting moved 1.5 mm up from the widest section, a 0.3 mm cavity clearance for a coat of XTC-3D", {"part": pick(ARM), "parting": "offset", "parting_offset": 1.5, "clearance": 0.3}, "steering-arm.sc", faces(TOP, BOTTOM), None),
+    ("mold-pull-x", "mold", "Pulled along X: the halves part through the arm's length", {"part": pick(ARM), "pull": "x"}, "steering-arm.sc", faces(TOP, BOTTOM), None),
+    ("mold-refused-rim-three", "mold", "A rim key with three pieces is refused before anything is built", {"part": pick(ARM), "key": "rim", "pieces": "3"}, "steering-arm.sc", None, "invalid_input"),
+    ("mold-refused-no-part", "mold", "No part picked is refused", {}, None, None, "invalid_input"),
+    ("mold-box", "mold-box", "Defaults round a printed master: one pour, cut open, the master on its sprue post, a printed frame in a printed floor, the silicone modelled", {"part": pick("Driver")}, "driver.sc", faces("Driver mold box floor", "Driver mold box walls"), None, True),
+    ("mold-box-pins", "mold-box", "A master on two feet held on its sprue post under one and a vent pin under the other", {"part": pick("Bridge"), "hold": "pins"}, "bridge.sc", faces("Bridge mold box floor", "Bridge mold box walls"), None),
+    ("mold-box-two", "mold-box", "Two-part: a printed parting block with key pits holds the master's lower half, pour rods up from its high points", {"part": pick("Driver"), "style": "two"}, "driver.sc", faces("Driver mold box floor", "Driver mold box walls", "Driver parting block", "Driver pour rods"), None),
+    ("mold-box-one-laser", "mold-box", "One-part, open faced, the walls five finger-jointed plates of 3 mm sheet laid flat for a laser", {"part": pick("Driver"), "style": "one", "walls": "laser", "wall_t": 3}, "driver.sc", None, None),
+    ("mold-box-refused-thin-sheet", "mold-box", "Laser plates thinner than 2 mm are refused", {"part": pick("Driver"), "walls": "laser", "wall_t": 1.5}, "driver.sc", None, "invalid_input"),
+    ("ring-mold", "ring-mold", "A tire drawn from its sizes, 85 x 35 on a 56 mm seat with three grooves: a core, a base and a lid meeting at the equator", {"source": "numbers"}, None, faces(f"{TIRE} core", f"{TIRE} base", f"{TIRE} lid"), None, True),
+    ("ring-mold-sectors-open", "ring-mold", "The tread in three sectors between the base and the lid, opened", {"source": "numbers", "split": "3", "layout": "open"}, None, faces(f"{TIRE} core", f"{TIRE} base", f"{TIRE} sector 1", f"{TIRE} sector 2", f"{TIRE} sector 3", f"{TIRE} lid"), None),
+    ("ring-mold-tire", "ring-mold", "Round a tire picked in the design, its core as wide as its beads", {"part": pick("Tire")}, "tire.sc", faces("Tire ring mold core", "Tire ring mold base", "Tire ring mold lid"), None),
+    ("ring-mold-rim", "ring-mold", "The rim picked as the core: the tire cast straight onto it", {"part": pick("Tire"), "core": "rim", "rim": pick("Rim")}, "tire.sc", faces("Tire ring mold base", "Tire ring mold lid"), None),
+    ("ring-mold-refused-bore", "ring-mold", "An inside larger than the outside is refused", {"source": "numbers", "bore": 90}, None, None, "invalid_input"),
+    ("mold-check", "mold-check", "The steering arm checked for Smooth-Cast 300 in a printed mold: its square walls want draft, its tops vents; nothing built", {"part": pick(ARM), "material": "smoothcast300"}, "steering-arm.sc", {"mold": "rigid printed", "pull": [0.0, 0.0, 1.0], "least_draft_deg": 1.0, "verdict": "3 problem(s) to fix before casting"}, None),
+    ("mold-check-pieces", "mold-check", "The steering arm and the mold made round it with the defaults: every high point vented, the walls whole, each piece printing without support", {"part": pick(ARM), "with_pieces": True, "pieces": pick(TOP) + pick(BOTTOM)}, "steering-arm-molded.sc", {"mold": "rigid printed", "verdict": "fills and opens: no problem found"}, None),
+    ("mold-check-refused", "mold-check", "No part picked is refused", {}, None, None, "invalid_input"),
+]
+
+mold.write(designs, cases, only=sys.argv[1:])

@@ -1,0 +1,16 @@
+{
+  "entry": "ujoint",
+  "description": "A single joint bent 30 degrees, its output on a revolute closing the loop",
+  "params": {
+    "angle": 30
+  },
+  "expect": {
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 1922.856
+      }
+    },
+    "tolerance": 0.001
+  }
+}

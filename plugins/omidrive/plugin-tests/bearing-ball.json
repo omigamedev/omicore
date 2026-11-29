@@ -1,0 +1,16 @@
+{
+  "entry": "bearing",
+  "description": "A ball bearing printed in place, the balls on their 45 degree flats in V grooves",
+  "params": {
+    "kind": "ball"
+  },
+  "expect": {
+    "model": {
+      "body_count": 14,
+      "total": {
+        "volume_mm3": 794.0325
+      }
+    },
+    "tolerance": 0.001
+  }
+}

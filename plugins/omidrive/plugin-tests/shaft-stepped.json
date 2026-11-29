@@ -1,0 +1,22 @@
+{
+  "entry": "shaft",
+  "description": "A stepped shaft: a 10 mm hex, then round, D and square segments, all on the flat the smallest needs",
+  "params": {
+    "kind": "stepped",
+    "size": 10,
+    "segments": "4",
+    "profile_2": "round",
+    "profile_3": "d",
+    "size_3": 6,
+    "profile_4": "square"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 4881.578
+      }
+    },
+    "tolerance": 0.001
+  }
+}

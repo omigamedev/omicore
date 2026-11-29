@@ -1,0 +1,30 @@
+{
+  "entry": "ring-mold",
+  "description": "The tread in three sectors between the base and the lid, opened",
+  "params": {
+    "source": "numbers",
+    "split": "3",
+    "layout": "open"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Cast tire 85 x 35 ring mold core",
+          "Cast tire 85 x 35 ring mold base",
+          "Cast tire 85 x 35 ring mold sector 1",
+          "Cast tire 85 x 35 ring mold sector 2",
+          "Cast tire 85 x 35 ring mold sector 3",
+          "Cast tire 85 x 35 ring mold lid"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 7,
+      "total": {
+        "volume_mm3": 386914.8
+      }
+    },
+    "tolerance": 0.001
+  }
+}

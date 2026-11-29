@@ -1,0 +1,33 @@
+{
+  "entry": "mold-box",
+  "description": "Two-part: a printed parting block with key pits holds the master's lower half, pour rods up from its high points",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Driver"
+      }
+    ],
+    "style": "two"
+  },
+  "design": "driver.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Driver mold box floor",
+          "Driver mold box walls",
+          "Driver parting block",
+          "Driver pour rods"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 7,
+      "total": {
+        "volume_mm3": 254639.0
+      }
+    },
+    "tolerance": 0.001
+  }
+}

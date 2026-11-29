@@ -1,0 +1,16 @@
+{
+  "entry": "coupling",
+  "description": "An Oldham coupling: two hubs with tongues, a flat disc with a slot for each",
+  "params": {
+    "kind": "oldham"
+  },
+  "expect": {
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 3986.454
+      }
+    },
+    "tolerance": 0.001
+  }
+}

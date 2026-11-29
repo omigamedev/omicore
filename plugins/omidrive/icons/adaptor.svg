@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Adaptor</title>
+  <path d="M57.58 39.28L50.72 54.04L50.72 31.58L57.58 16.81ZM25.15 58L6.42 47.19L6.42 24.72L25.15 35.53ZM50.72 54.04L25.15 58L25.15 35.53L50.72 31.58ZM50.72 31.58L25.15 35.53L6.42 24.72L13.28 9.96L38.85 6L57.58 16.81Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M57.58 39.28L50.72 54.04L50.72 31.58L57.58 16.81Z" fill="#236ead"/>
+  <path d="M57.58 39.28L50.72 54.04" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M25.15 58L6.42 47.19L6.42 24.72L25.15 35.53Z" fill="#328bd3"/>
+  <path d="M25.15 58L6.42 47.19" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M50.72 54.04L25.15 58L25.15 35.53L50.72 31.58Z" fill="#236ead"/>
+  <path d="M50.72 54.04L25.15 58" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M50.72 31.58L25.15 35.53L6.42 24.72L13.28 9.96L38.85 6L57.58 16.81Z" fill="#b9ddf8" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M39.78 25.26A11.01 6.35 0 0 1 24.22 16.27A11.01 6.35 0 0 1 39.78 25.26Z" fill="#236ead" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,389 @@
+#!/usr/bin/env python3
+"""Draws the pictures OmiDrive's forms show beside the options of a choice (pictures/*.png, named by
+the options' `x-solidcraft-image`), in the style of OmiGears' and OmiWheels' (whose card, lines and
+3-D scenes it uses, from plugins/omigears/tools/make_pictures.py): drawings on a light card, 512 x
+384, the option's subject in blue, what is around it in grey, TPU in green.
+
+The shaft profiles are sections as they print, lying on their flat; everything else is a 3-D scene
+in the icons' projection. Each picture is written as SVG to target/pictures/omidrive/ and turned
+into PNG by Inkscape (on the PATH, or named by INKSCAPE). The bore pictures are omicore's.
+usage: python3 tools/make_pictures.py [name ...]"""
+import importlib.util
+import math
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+OUT = HERE.parent / "pictures"
+WORK = ROOT / "target" / "pictures" / "omidrive"
+sys.dont_write_bytecode = True
+
+
+def load(name, path):
+    """A module from its file, under a name of its own (OmiGears' tools have the same file names)."""
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+pics = load("omigears_make_pictures", ROOT / "plugins" / "omigears" / "tools" / "make_pictures.py")
+kit = pics.icons
+W, H = pics.W, pics.H
+INK, DIM = pics.INK, pics.DIM
+GREY, BLUE = pics.GREY, pics.BLUE
+TPU = ("#d6ead0", "#9cc48d", "#6f9e5f")
+STEEL = ("#e9edf1", "#aeb8c2", "#7d8893")
+LINE, THIN = pics.LINE, pics.THIN
+poly, text, card, dimension = pics.poly, pics.text, pics.card, pics.dimension
+TAU = 2 * math.pi
+
+
+def circ(r, n=64, c=(0.0, 0.0), phase=0.0):
+    return [kit.polar(r, phase + TAU * i / n, c) for i in range(n)]
+
+
+def hexagon(af, turn=math.pi / 6):
+    return [kit.polar(af / math.sqrt(3), turn + k * math.pi / 3) for k in range(6)]
+
+
+def square(s):
+    h = s / 2
+    return [(h, -h), (h, h), (-h, h), (-h, -h)]
+
+
+# ---- shaft profiles: sections lying on their flat -----------------------------------------------------
+
+def profile_outline(key, r):
+    """A profile's section about the origin, y up, lying on a flat where its round leans 45°."""
+    bed = -r * math.sin(math.radians(45))
+    def round_between(top=None):
+        a0 = math.atan2(bed, math.sqrt(r * r - bed * bed))
+        if top is None:
+            return pics.arc_pts((0, 0), r, a0, math.pi - a0, 64)
+        at = math.asin(min(top / r, 0.999))
+        return pics.arc_pts((0, 0), r, a0, at, 24) + pics.arc_pts((0, 0), r, math.pi - at, math.pi - a0, 24)
+    if key == "round":
+        return round_between()
+    if key == "d":
+        return round_between(0.6 * r)
+    if key == "double_d":
+        a = math.asin(0.7)
+        return pics.arc_pts((0, 0), r, -a, a, 24) + pics.arc_pts((0, 0), r, math.pi - a, math.pi + a, 24)
+    if key == "hex":
+        return [kit.polar(r / math.cos(math.pi / 6), k * math.pi / 3) for k in range(6)]
+    if key == "square":
+        return square(2 * r)
+    if key == "keyed":
+        half, t = r / 4, r / 6
+        a0 = math.atan2(bed, math.sqrt(r * r - bed * bed))
+        ak = math.acos(half / r)
+        return pics.arc_pts((0, 0), r, a0, ak, 24) + [(half, r + t), (-half, r + t)] + pics.arc_pts((0, 0), r, math.pi - ak, math.pi - a0, 24)
+    # A spline: seven teeth, a wide one on top, cut flat at 0.9 of its radius.
+    pts = []
+    for k in range(7):
+        a = math.pi / 2 + TAU * k / 7
+        w = 0.26 if k == 0 else 0.16
+        pts += [kit.polar(0.78 * r, a - 0.45), kit.polar(r, a - w), kit.polar(r, a + w), kit.polar(0.78 * r, a + 0.45)]
+    return [(x, max(y, -0.9 * r)) for x, y in sorted(pts, key=lambda p: math.atan2(p[1], p[0]))]
+
+
+def profile_picture(key, title):
+    c, r = (256, 196), 96
+    to = pics.plane_map(c, 1.0)
+    outline = profile_outline(key, r)
+    low = min(y for _, y in outline)
+    body = [poly(to([(-210, low), (210, low)]), stroke=GREY[2], width=THIN, closed=False)]
+    body.append(poly(to(outline), fill=BLUE[1]))
+    across = r if key not in ("hex", "square") else r
+    body += dimension(to([(-across, 8)])[0], to([(across, 8)])[0])
+    body.append(text(to([(0, 30)])[0], "size", size=36))
+    body.append(text(to([(150, low - 34)])[0], "bed", size=30, fill=GREY[2]))
+    return card(body, title)
+
+
+# ---- 3-D helpers ---------------------------------------------------------------------------------
+
+def rod(dw, axis, origin, r, w0, w1, roles):
+    kit.cylinder(dw, axis, origin, r, w0, w1, roles)
+
+
+def hex_rod(s, x0, x1, af, roles, axis="x"):
+    kit.prism(s.body(), [(x0, hexagon(af)), (x1, hexagon(af))], roles, axis=axis)
+
+
+def ears(s, x0, x1, r, gap, thick, roles, along="z"):
+    """A yoke's two ears from x0 to x1 along x, either side of the cross, across `along`."""
+    for sign in (-1, 1):
+        lo, hi = sign * gap, sign * (gap + thick)
+        a, b = min(lo, hi), max(lo, hi)
+        plate = [(-0.62 * r, a), (0.62 * r, a), (0.62 * r, b), (-0.62 * r, b)]
+        if along == "y":
+            plate = [(v, u) for u, v in plate]
+        kit.prism(s.body(), [(x0, plate), (x1, plate)], roles, axis="x")
+
+
+def ujoint_scene(double=False, pin_roles=GREY):
+    s = pics.Scene()
+    rod(s.body(), "x", (0, 0, 0), 0.5, -1.9, -0.75, BLUE)
+    ears(s, -0.75, 0.35, 0.5, 0.3, 0.24, BLUE, along="z")
+    rod(s.body(), "z", (0, 0, 0), 0.13, -0.62, 0.62, pin_roles)
+    rod(s.body(), "y", (0, 0, 0), 0.13, -0.62, 0.62, pin_roles)
+    ears(s, -0.35, 0.75 + (0.9 if double else 0), 0.5, 0.3, 0.24, BLUE, along="y")
+    if double:
+        rod(s.body(), "z", (1.3, 0, 0), 0.13, -0.62, 0.62, pin_roles)
+        rod(s.body(), "y", (1.3, 0, 0), 0.13, -0.62, 0.62, pin_roles)
+        ears(s, 0.95, 2.05, 0.5, 0.3, 0.24, BLUE, along="z")
+        rod(s.body(), "x", (0, 0, 0), 0.5, 2.05, 3.1, BLUE)
+    else:
+        rod(s.body(), "x", (0, 0, 0), 0.5, 0.75, 1.9, BLUE)
+    return s
+
+
+def pins_scene(kind):
+    """An ear and the pin through it into the cross: printed, filament, steel."""
+    s = pics.Scene()
+    roles = {"in_place": BLUE, "filament": TPU, "steel": STEEL}[kind]
+    kit.prism(s.body(), [(0.0, [(-0.7, -0.5), (0.7, -0.5), (0.7, 0.5), (-0.7, 0.5)]), (0.9, [(-0.7, -0.5), (0.7, -0.5), (0.7, 0.5), (-0.7, 0.5)])], GREY, axis="z")
+    kit.prism(s.body(), [(1.1, [(-0.7, -0.5), (0.7, -0.5), (0.7, 0.5), (-0.7, 0.5)]), (1.4, [(-0.7, -0.5), (0.7, -0.5), (0.7, 0.5), (-0.7, 0.5)])], BLUE if kind == "in_place" else GREY, axis="z")
+    rod(s.body(), "z", (0, 0, 0), 0.22 if kind != "filament" else 0.16, 0.3, 1.75, roles)
+    return s
+
+
+def hub_scene(fix):
+    s = pics.Scene()
+    rod(s.body(), "z", (0, 0, 0), 0.9, 0.0, 1.1, BLUE)
+    top = s.body()
+    top.face([[kit.Arc("z", (0, 0, 1.1), 0.36, 0, TAU)]], BLUE[2])
+    rod(s.body(), "z", (0, 0, 0), 0.32, 1.1, 2.0, GREY)
+    if fix == "set_screw":
+        rod(s.body(), "y", (0, -0.6, 0.55), 0.14, -0.7, 0.0, STEEL)
+    elif fix == "cross_pin":
+        rod(s.body(), "x", (0, 0, 0.55), 0.1, -1.15, 1.15, STEEL)
+    return s
+
+
+def shaft_kind_scene(kind):
+    s = pics.Scene()
+    if kind == "plain":
+        hex_rod(s, -2.0, 2.0, 0.8, BLUE)
+    elif kind == "stepped":
+        rod(s.body(), "x", (0, 0, 0), 0.3, -2.2, -1.2, BLUE)
+        hex_rod(s, -1.2, 0.9, 0.8, BLUE)
+        rod(s.body(), "x", (0, 0, 0), 0.38, 0.9, 1.7, BLUE)
+        rod(s.body(), "x", (0, 0, 0), 0.26, 1.7, 2.4, BLUE)
+    else:
+        hex_rod(s, -2.2, 0.2, 1.1, GREY)
+        hex_rod(s, 0.2, 2.4, 0.62, BLUE)
+    return s
+
+
+def end_scene(kind):
+    s = pics.Scene()
+    if kind == "chamfer":
+        rod(s.body(), "x", (0, 0, 0), 0.5, -1.4, 0.7, BLUE)
+        rod(s.body(), "x", (0, 0, 0), 0.4, 0.7, 0.8, BLUE)
+    elif kind == "groove":
+        # A steel shaft, the groove near its end, and the clip's edge standing out of it.
+        rod(s.body(), "x", (0, 0, 0), 0.5, -1.4, 0.3, STEEL)
+        rod(s.body(), "x", (0, 0, 0), 0.66, 0.3, 0.42, BLUE)
+        rod(s.body(), "x", (0, 0, 0), 0.5, 0.42, 0.8, STEEL)
+    else:
+        rod(s.body(), "x", (0, 0, 0), 0.5, -1.4, 0.8, BLUE)
+        if kind == "cross_hole":
+            hole = s.body()
+            hole.face([[kit.Arc("z", (0.45, 0, 0.5), 0.16, 0, TAU)]], INK)
+            rod(s.body(), "z", (0.45, 0, 0), 0.14, 0.5, 1.2, STEEL)
+    return s
+
+
+# ---- couplings -----------------------------------------------------------------------------------
+
+def sector(r0, r1, mid, width, n=10):
+    a, b = mid - width / 2, mid + width / 2
+    return [kit.polar(r1, a + (b - a) * i / n) for i in range(n + 1)] + [kit.polar(r0, b - (b - a) * i / n) for i in range(n + 1)]
+
+
+def coupling_scene(kind):
+    s = pics.Scene()
+    if kind in ("rigid", "clamp"):
+        rod(s.body(), "z", (0, 0, 0), 0.9, 0.0, 2.0, BLUE)
+        top = s.body()
+        top.face([[kit.Arc("z", (0, 0, 2.0), 0.36, 0, TAU)]], BLUE[2])
+        if kind == "clamp":
+            top.face([[(0.36, -0.05, 2.0), (0.9, -0.05, 2.0), (0.9, 0.05, 2.0), (0.36, 0.05, 2.0)]], INK)
+            rod(s.body(), "y", (0.62, -0.95, 0.5), 0.16, 0.0, 0.2, STEEL)
+            rod(s.body(), "y", (0.62, -0.95, 1.5), 0.16, 0.0, 0.2, STEEL)
+        else:
+            rod(s.body(), "y", (0, -0.95, 0.5), 0.12, 0.0, 0.2, STEEL)
+            rod(s.body(), "y", (0, -0.95, 1.5), 0.12, 0.0, 0.2, STEEL)
+        return s
+    if kind in ("jaw", "dog"):
+        rod(s.body(), "z", (0, 0, 0), 0.9, 0.0, 0.8, BLUE)
+        jaw = 0.6 * math.pi / 3 if kind == "jaw" else math.pi / 3 - 0.06
+        kit.prism(s.body(), [(0.8, sector(0.42, 0.9, 0, jaw)), (1.35, sector(0.42, 0.9, 0, jaw))], BLUE)
+        kit.prism(s.body(), [(0.8, sector(0.42, 0.9, TAU / 3, jaw)), (1.35, sector(0.42, 0.9, TAU / 3, jaw))], BLUE)
+        if kind == "jaw":
+            arm = math.pi / 3 - jaw
+            for k in range(6):
+                kit.prism(s.body(), [(0.8, sector(0.42, 0.86, math.pi / 6 + k * math.pi / 3, arm)), (1.3, sector(0.42, 0.86, math.pi / 6 + k * math.pi / 3, arm))], TPU)
+        kit.prism(s.body(), [(1.5, sector(0.42, 0.9, math.pi / 3, jaw)), (2.0, sector(0.42, 0.9, math.pi / 3, jaw))], GREY)
+        rod(s.body(), "z", (0, 0, 0), 0.9, 2.0, 2.6, GREY)
+        return s
+    if kind == "oldham":
+        rod(s.body(), "z", (0, 0, 0), 0.9, 0.0, 0.7, BLUE)
+        kit.prism(s.body(), [(0.7, [(-0.85, -0.2), (0.85, -0.2), (0.85, 0.2), (-0.85, 0.2)]), (0.95, [(-0.85, -0.2), (0.85, -0.2), (0.85, 0.2), (-0.85, 0.2)])], BLUE)
+        rod(s.body(), "z", (0, 0, 0), 0.9, 1.2, 1.65, GREY)
+        rod(s.body(), "z", (0, 0, 0), 0.9, 1.9, 2.6, GREY)
+        return s
+    # A dogbone or a CVD: a cup, the bone and its ball's pin.
+    rod(s.body(), "z", (0, 0, 0), 0.75, 0.0, 1.3, GREY)
+    cup = s.body()
+    cup.face([[kit.Arc("z", (0, 0, 1.3), 0.55, 0, TAU)]], GREY[2])
+    if kind == "dogbone":
+        cup.face([[(-0.08, -0.75, 1.3), (0.08, -0.75, 1.3), (0.08, -0.55, 1.3), (-0.08, -0.55, 1.3)]], INK)
+    rod(s.body(), "z", (0, 0, 0), 0.22, 1.3, 3.2, BLUE)
+    rod(s.body(), "y", (0, -0.7, 1.05), 0.1, 0.0, 1.4, STEEL)
+    return s
+
+
+# ---- bearings and housings ---------------------------------------------------------------------------
+
+def bearing_scene(kind, housing="none"):
+    s = pics.Scene()
+    if housing == "pillow":
+        kit.prism(s.body(), [(0.0, [(-1.9, -0.6), (1.9, -0.6), (1.9, 0.6), (-1.9, 0.6)]), (0.35, [(-1.9, -0.6), (1.9, -0.6), (1.9, 0.6), (-1.9, 0.6)])], BLUE)
+        rod(s.body(), "y", (0, -0.6, 1.15), 0.95, 0.0, 1.2, BLUE)
+        face = s.body()
+        face.face([[kit.Arc("y", (0, 0.6, 1.15), 0.62, 0, TAU)]], GREY[1])
+        face.face([[kit.Arc("y", (0, 0.6, 1.15), 0.28, 0, TAU)]], GREY[2])
+        for x in (-1.45, 1.45):
+            face.face([[kit.Arc("z", (x, 0, 0.35), 0.22, 0, TAU)]], INK)
+        return s
+    if housing == "flange":
+        kit.cylinder(s.body(), "z", (0, 0, 0), 1.9, 0.0, 0.3, BLUE)
+        kit.cylinder(s.body(), "z", (0, 0, 0), 1.05, 0.3, 0.9, BLUE)
+        top = s.body()
+        top.face([[kit.Arc("z", (0, 0, 0.9), 0.75, 0, TAU)]], GREY[1])
+        top.face([[kit.Arc("z", (0, 0, 0.9), 0.32, 0, TAU)]], GREY[2])
+        for k in range(4):
+            x, y = kit.polar(1.45, math.pi / 4 + k * math.pi / 2)
+            top.face([[kit.Arc("z", (x, y, 0.3), 0.18, 0, TAU)]], INK)
+        return s
+    if housing == "insert":
+        dw = s.body()
+
+        def bearing_in():
+            kit.cylinder(dw, "z", (0, 0, 0.05), 0.95, 0.0, 0.62, STEEL, cap=False)
+
+        kit.ring(dw, 1.25, 0.97, 0.7, BLUE, bearing_in)
+        return s
+    dw = s.body()
+    if kind == "bushing":
+        kit.ring(dw, 1.0, 0.55, 1.4, BLUE)
+        return s
+    if kind == "thrust":
+        kit.ring(dw, 1.4, 0.6, 0.18, BLUE)
+        return s
+    if kind == "seat":
+        def seat():
+            kit.cylinder(dw, "z", (0, 0, 0.05), 0.95, 0.0, 0.55, STEEL, cap=False)
+        kit.ring(dw, 1.4, 0.98, 0.6, BLUE, seat)
+        return s
+
+    def inside():
+        for k in range(9):
+            x, y = kit.polar(0.76, 0.3 + TAU * k / 9)
+            if kind == "roller":
+                kit.cylinder(dw, "z", (x, y, 0.0), 0.15, 0, 0.5, BLUE)
+            else:
+                kit.cylinder(dw, "z", (x, y, 0.0), 0.14, 0, 0.28, BLUE)
+        kit.cylinder(dw, "z", (0, 0, 0), 0.56, 0, 0.5, BLUE, cap=False)
+        dw.face([[kit.Arc("z", (0, 0, 0.5), 0.56, 0, TAU)], [kit.Arc("z", (0, 0, 0.5), 0.3, 0, TAU)]], BLUE[0], evenodd=True)
+
+    kit.ring(dw, 1.0, 0.95, 0.5, BLUE, inside)
+    return s
+
+
+# ---- adaptors ------------------------------------------------------------------------------------
+
+def adaptor_scene(kind):
+    s = pics.Scene()
+    if kind == "sleeve":
+        kit.prism(s.body(), [(0.0, hexagon(1.6)), (1.4, hexagon(1.6))], BLUE, bore=0.42)
+        rod(s.body(), "z", (0, 0, 0), 0.42, 1.4, 2.4, STEEL)
+    elif kind == "bearing":
+        kit.cylinder(s.body(), "z", (0, 0, 0), 0.8, 0.0, 0.18, BLUE)
+        dw = s.body()
+        kit.ring(dw, 1.3, 0.62, 0.6, STEEL, lambda: kit.cylinder(dw, "z", (0, 0, 0.18), 0.6, 0, 0.6, BLUE))
+    elif kind == "ball_stud":
+        kit.prism(s.body(), [(0.0, [(-1.7, -0.6), (1.7, -0.6), (1.7, 0.6), (-1.7, 0.6)]), (0.3, [(-1.7, -0.6), (1.7, -0.6), (1.7, 0.6), (-1.7, 0.6)])], BLUE)
+        top = s.body()
+        for x in (-1.25, 1.25):
+            top.face([[kit.Arc("z", (x, 0, 0.3), 0.24, 0, TAU)]], INK)
+        kit.cylinder(s.body(), "z", (0, 0, 0), 0.5, 0.3, 1.0, BLUE)
+        kit.cylinder(s.body(), "z", (0, 0, 0), 0.14, 1.0, 1.4, STEEL)
+        kit.cylinder(s.body(), "z", (0, 0, 0), 0.32, 1.4, 1.95, STEEL)
+    else:
+        kit.cylinder(s.body(), "z", (0, 0, 0), 1.3, 0.0, 0.2, BLUE)
+        kit.cylinder(s.body(), "z", (0, 0, 0), 0.85, 0.2, 0.55, BLUE)
+        helix = []
+        for i in range(160):
+            a = TAU * 3.2 * i / 160
+            helix.append((1.0 * math.cos(a), -1.0 * math.sin(a), 0.25 + 1.3 * i / 160))
+        s.mark(helix, lambda at: [poly([at(p) for p in helix], stroke=GREY[2], width=LINE + 2, closed=False)])
+    return s
+
+
+def hold_scene(kind):
+    s = pics.Scene()
+    kit.cylinder(s.body(), "z", (0, 0, 0), 1.0, 0.0, 1.4, BLUE)
+    top = s.body()
+    top.face([[kit.Arc("z", (0, 0, 1.4), 0.4, 0, TAU)]], BLUE[2])
+    if kind == "clamp":
+        top.face([[(0.4, -0.05, 1.4), (1.0, -0.05, 1.4), (1.0, 0.05, 1.4), (0.4, 0.05, 1.4)]], INK)
+    if kind == "set_screw":
+        rod(s.body(), "y", (0, -1.05, 0.7), 0.16, 0.0, 0.3, STEEL)
+    if kind == "glue":
+        s.mark([(0, 0, 2.2)], lambda at: [pics.circle(at((0.0, 0.0, 2.25)), 12, fill="#f2c94c", stroke=INK, width=THIN)])
+    rod(s.body(), "z", (0, 0, 0), 0.38, 1.4, 2.2, STEEL)
+    return s
+
+
+# ---- all of them -----------------------------------------------------------------------------------
+
+def pictures():
+    out = {}
+    for key, title in [("round", "Round, on a flat"), ("d", "D, on a flat"), ("double_d", "Double D"), ("hex", "Hexagon on a face"), ("square", "Square on a face"), ("keyed", "Keyed"), ("spline", "Spline")]:
+        out[f"profile-{key.replace('_', '-')}"] = profile_picture(key, title)
+    out.update(pics.scenes({f"kind-{k}": (shaft_kind_scene(k), t) for k, t in [("plain", "A plain shaft"), ("stepped", "A stepped shaft"), ("telescoping", "A telescoping pair")]}))
+    out.update(pics.scenes({f"end-{k.replace('_', '-')}": (end_scene(k), t) for k, t in [("plain", "A plain end"), ("chamfer", "A chamfered end"), ("cross_hole", "A cross hole and its pin"), ("groove", "An E-clip groove")]}))
+    out.update(pics.scenes({"ujoint-single": (ujoint_scene(False), "A single joint"), "ujoint-double": (ujoint_scene(True), "A double joint")}))
+    out.update(pics.scenes({f"pins-{k.replace('_', '-')}": (pins_scene(k), t) for k, t in [("in_place", "Pins printed in place"), ("filament", "1.75 mm filament pins"), ("steel", "Steel pins")]}))
+    out.update(pics.scenes({f"fix-{k.replace('_', '-')}": (hub_scene(k), t) for k, t in [("set_screw", "A set screw"), ("cross_pin", "A cross pin"), ("none", "Held by its fit")]}))
+    out.update(pics.scenes({f"coupling-{k}": (coupling_scene(k), t) for k, t in [("rigid", "A rigid sleeve"), ("clamp", "A clamp"), ("jaw", "A jaw coupling"), ("oldham", "An Oldham coupling"), ("dog", "A drive dog"), ("dogbone", "A dogbone in its cup"), ("cvd", "A CVD's pinned end")]}))
+    out.update(pics.scenes({f"bearing-{k}": (bearing_scene(k), t) for k, t in [("roller", "Rollers printed in place"), ("ball", "Balls printed in place"), ("bushing", "A bushing"), ("thrust", "A thrust washer"), ("seat", "A bought bearing's seat")]}))
+    out.update(pics.scenes({f"housing-{k}": (bearing_scene("seat", k), t) for k, t in [("none", "No housing"), ("pillow", "A pillow block"), ("flange", "A flange"), ("insert", "An insert")]}))
+    out.update(pics.scenes({f"adaptor-{k.replace('_', '-')}": (adaptor_scene(k), t) for k, t in [("sleeve", "A shaft sleeve"), ("bearing", "A bearing sleeve"), ("ball_stud", "A ball-stud boss"), ("spring_perch", "A spring perch")]}))
+    out.update(pics.scenes({f"hold-{k.replace('_', '-')}": (hold_scene(k), t) for k, t in [("press", "A press fit"), ("set_screw", "A set screw through it"), ("clamp", "A clamp slit"), ("glue", "Glued")]}))
+    return out
+
+
+def main(names) -> None:
+    exe = pics.inkscape()
+    if not exe:
+        raise SystemExit("make_pictures.py needs Inkscape: put it on the PATH or name it with INKSCAPE")
+    WORK.mkdir(parents=True, exist_ok=True)
+    OUT.mkdir(exist_ok=True)
+    made = {k: v for k, v in pictures().items() if not names or k in names}
+    for name, svg in made.items():
+        src = WORK / f"{name}.svg"
+        src.write_text(svg, encoding="utf-8")
+        subprocess.run([exe, str(src), "--export-type=png", f"--export-filename={OUT / f'{name}.png'}", f"--export-width={W}"], check=True, capture_output=True)
+    print(f"wrote {len(made)} picture{'' if len(made) == 1 else 's'} to {OUT}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

@@ -1,0 +1,75 @@
+{
+  "entry": "coupling",
+  "description": "A dogbone in two slotted cups, plunging 6 mm, its balls pinned",
+  "params": {
+    "kind": "dogbone"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Dogbone cup A 15",
+          "Dogbone bone 5 x 40",
+          "Dogbone cup B 15"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 8081.789
+      },
+      "bodies": [
+        {
+          "name": "Dogbone cup A 15",
+          "volume_mm3": 3571.07,
+          "bbox": {
+            "min": [
+              -7.5,
+              -7.5,
+              0.0
+            ],
+            "max": [
+              7.5,
+              7.5,
+              30.1662
+            ]
+          }
+        },
+        {
+          "name": "Dogbone bone 5 x 40",
+          "volume_mm3": 1065.274,
+          "bbox": {
+            "min": [
+              -4.5,
+              -1.7678,
+              18.6662
+            ],
+            "max": [
+              4.5,
+              4.2154,
+              67.6662
+            ]
+          }
+        },
+        {
+          "name": "Dogbone cup B 15",
+          "volume_mm3": 3445.445,
+          "bbox": {
+            "min": [
+              -7.5,
+              -7.5,
+              56.1662
+            ],
+            "max": [
+              7.5,
+              7.5,
+              86.3323
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

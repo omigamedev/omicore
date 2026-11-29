@@ -1,0 +1,500 @@
+//! The commands each entry sends, checked against omicore's fake host, which keeps a small model
+//! of a SolidCraft design and answers from it where the plugin reads the answer.
+
+use super::*;
+use omicore::fake::Plugin;
+use serde_json::{json, Value};
+
+/// OmiDrive, as the fake host sees it.
+pub(crate) struct Drive;
+
+impl Plugin for Drive {
+    const COMMANDS: &'static [&'static str] = &COMMANDS;
+}
+
+/// The fake host, holding OmiDrive to the commands its manifest lists.
+pub(crate) type Fake = omicore::fake::Fake<Drive>;
+
+pub(crate) fn build(h: &mut Fake, entry: &str, params: Value) -> Result<Value, Failure> {
+    entries::execute(h, entry, &params)
+}
+
+/// The commands that only read: an entry may send them before it refuses.
+const READS: [&str; 2] = ["parameters.list", "plugin.preview"];
+
+/// Whether the run changed nothing in the design.
+fn nothing_built(h: &Fake) -> bool {
+    h.names().iter().all(|c| READS.contains(c))
+}
+
+fn num(v: &Value) -> f64 {
+    v.as_f64().unwrap_or_else(|| panic!("{v} is not a number"))
+}
+
+const ENTRIES: [&str; 5] = ["shaft", "ujoint", "coupling", "bearing", "adaptor"];
+
+#[test]
+fn the_manifest_is_written_from_the_entries() {
+    let text = plugin_json();
+    let m: Value = serde_json::from_str(&text).unwrap();
+    assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
+    let names: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ENTRIES);
+    assert!(names.len() <= 32);
+    assert_eq!((&m["id"], &m["name"], &m["version"], &m["min_host_version"]), (&json!("omidrive"), &json!("OmiDrive"), &json!("0.51.0"), &json!("0.51.0")));
+    assert_eq!(m["updates"], json!({"github": "omigamedev/omidrive"}));
+    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Drive", "icon": "icons/drive.svg", "entries": ENTRIES}]));
+    let mut sorted = COMMANDS.to_vec();
+    sorted.sort_unstable();
+    assert_eq!(sorted, COMMANDS, "the commands, sorted");
+    // Every field, its shared definition inlined, is the field as its entry declares it.
+    for (entry, written) in entries::all().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
+        for field in &entry.fields {
+            let property = &written["input_schema"]["properties"][field.key];
+            let mut full = match property.get("$ref").and_then(Value::as_str) {
+                Some(r) => m["$defs"][r.strip_prefix("#/$defs/").unwrap()].clone(),
+                None => json!({}),
+            };
+            for (k, v) in property.as_object().unwrap().iter().filter(|(k, _)| *k != "$ref") {
+                full[k] = v.clone();
+            }
+            assert_eq!(full, field.schema(), "{}.{}", entry.name, field.key);
+        }
+    }
+    // Every entry builds with its defaults: a component, a body and a print face at least.
+    for entry in entries::all() {
+        let mut h = Fake::default();
+        let out = build(&mut h, entry.name, json!({})).unwrap_or_else(|e| panic!("{}: {e:?}", entry.name));
+        assert!(out["components"].as_array().is_some_and(|c| !c.is_empty()), "{}", entry.name);
+        assert!(!h.bodies().is_empty(), "{}", entry.name);
+        assert!(out["print_faces"].as_array().is_some_and(|f| !f.is_empty()), "{}: {out}", entry.name);
+    }
+}
+
+#[test]
+fn no_field_is_dropped_when_a_script_leaves_its_controller_out() {
+    // SolidCraft drops a field whose `when` names a field the params leave out: every field must
+    // show at its controllers' defaults the way it does with them left out.
+    for entry in entries::all() {
+        assert!(schema::dropped_when_left_out(&entry).is_empty(), "{}: {:?}", entry.name, schema::dropped_when_left_out(&entry));
+    }
+}
+
+#[test]
+fn every_field_explains_itself_and_every_picture_is_in_the_package() {
+    let mut named = std::collections::BTreeSet::new();
+    for entry in entries::all() {
+        for field in &entry.fields {
+            assert!(!field.help.is_empty(), "{}.{} has no help", entry.name, field.key);
+            if let Some(url) = field.link {
+                assert!(url.starts_with("https://github.com/omigamedev/omidrive#") && url.len() > 40, "{}.{}: {url}", entry.name, field.key);
+            }
+            if let schema::Ty::Choice { options, .. } = &field.ty {
+                let pictured = options.iter().filter(|o| o.image.is_some()).count();
+                assert!(pictured == 0 || pictured == options.len(), "{}.{}: {pictured} of {} options have a picture", entry.name, field.key, options.len());
+                named.extend(options.iter().filter_map(|o| o.image));
+            }
+        }
+    }
+    // Every choice of shapes is shown.
+    for (entry, key) in [
+        ("shaft", "kind"),
+        ("shaft", "profile"),
+        ("shaft", "end_a"),
+        ("ujoint", "kind"),
+        ("ujoint", "pins"),
+        ("ujoint", "fix"),
+        ("ujoint", "bore_a_shape"),
+        ("coupling", "kind"),
+        ("bearing", "kind"),
+        ("bearing", "housing"),
+        ("adaptor", "kind"),
+        ("adaptor", "outside"),
+        ("adaptor", "hold"),
+    ] {
+        let e = entries::find(entry).unwrap();
+        let f = e.fields.iter().find(|f| f.key == key).unwrap_or_else(|| panic!("{entry}.{key}"));
+        assert!(matches!(&f.ty, schema::Ty::Choice { options, .. } if options.iter().all(|o| o.image.is_some())), "{entry}.{key} has no pictures");
+    }
+    assert!(named.len() <= 256, "{} pictures", named.len());
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dir = root.join("pictures");
+    for path in &named {
+        let name = path.strip_prefix("pictures/").unwrap_or_else(|| panic!("{path} is not under pictures/"));
+        assert!(name.ends_with(".png") && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)), "{path}");
+        // The bore's shapes are omicore's pictures; build.sh copies them.
+        let core = root.join("../../crates/omicore/pictures");
+        let file = if dir.join(name).is_file() { dir.join(name) } else { core.join(name) };
+        let bytes = std::fs::read(&file).unwrap_or_else(|e| panic!("{path}: {e} (tools/make_pictures.py draws it)"));
+        assert!(bytes.len() <= 512 * 1024, "{path} is {} bytes", bytes.len());
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "{path} is not a PNG");
+        let side = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+        assert!((1..=1024).contains(&side(16)) && (1..=1024).contains(&side(20)), "{path} is {} x {}", side(16), side(20));
+    }
+    // The package carries only the pictures the forms show, and every icon they name.
+    for file in std::fs::read_dir(&dir).unwrap() {
+        let name = file.unwrap().file_name().into_string().unwrap();
+        assert!(named.contains(format!("pictures/{name}").as_str()), "pictures/{name} is shown by no option");
+    }
+    for icon in ["icons/shaft.svg", "icons/ujoint.svg", "icons/coupling.svg", "icons/bearing.svg", "icons/adaptor.svg", "icons/drive.svg"] {
+        let svg = std::fs::read_to_string(root.join(icon)).unwrap_or_else(|e| panic!("{icon}: {e} (tools/make_icons.py draws it)"));
+        assert!(svg.contains("viewBox=\"0 0 64 64\"") && !svg.contains("<text") && svg.len() < 64 * 1024, "{icon}");
+    }
+}
+
+#[test]
+fn every_help_link_opens_a_section_of_the_readme() {
+    // GitHub's anchors: a heading in lower case, without its punctuation, spaces made hyphens.
+    let readme = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("publish/README.md")).unwrap();
+    let anchors: Vec<String> = readme
+        .lines()
+        .filter_map(|l| l.strip_prefix('#'))
+        .map(|h| h.trim_start_matches('#').trim().to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-' || *c == '_').collect::<String>().replace(' ', "-"))
+        .collect();
+    let mut linked = std::collections::BTreeSet::new();
+    for entry in entries::all() {
+        for field in &entry.fields {
+            if let Some(url) = field.link {
+                let anchor = url.rsplit_once('#').unwrap().1;
+                assert!(anchors.iter().any(|a| a == anchor), "{}.{}: no section #{anchor} in publish/README.md", entry.name, field.key);
+                linked.insert(anchor);
+            }
+        }
+    }
+    // Every section the readme module names is linked from some field.
+    assert_eq!(linked.len(), 15, "{linked:?}");
+}
+
+#[test]
+fn a_hex_shaft_lies_on_a_face_with_chamfered_ends_and_its_print_face_marked() {
+    let mut h = Fake::default();
+    let out = build(&mut h, "shaft", json!({})).unwrap();
+    assert_eq!(out["components"], json!(["Shaft hex 6 x 60"]));
+    assert_eq!(out["print"]["flat_below_axis_mm"], json!(3.0));
+    // Extruded along its axis, chamfered at both ends by revolved cuts, a revolute joint.
+    assert_eq!(h.features().iter().filter(|f| f.ends_with("chamfer")).count(), 2);
+    let marks = h.args("body.print_face");
+    assert_eq!(marks.len(), 1);
+    // The point lies on the flat under it, well inside its length.
+    let p = &marks[0]["point"];
+    assert_eq!(num(&p[1]), -3.0);
+    assert!(num(&p[2]) > 2.0 && num(&p[2]) < 58.0);
+    assert_eq!(h.joints.len(), 1);
+    assert!((num(&out["strength"]["torque_capacity_nm"]) - 20.0 * std::f64::consts::PI * 216.0 / 16.0 / 1000.0).abs() < 1e-3);
+}
+
+#[test]
+fn a_splined_telescoping_pair_slides_its_travel_in_a_hex_tube() {
+    let mut h = Fake::default();
+    let out = build(&mut h, "shaft", json!({"kind": "telescoping", "profile": "spline", "size": 8, "length": 90})).unwrap();
+    assert_eq!(out["components"].as_array().unwrap().len(), 2);
+    // The spline cut into the shaft and into the tube, and the tube's top teeth under a roof.
+    assert_eq!(h.args("shaft_spline.insert").len(), 2);
+    assert!(h.features().iter().any(|f| f.ends_with("bore roof")));
+    assert_eq!(out["travel_mm"], json!(20.0));
+    let slider = h.args("joint.as_built").into_iter().find(|j| j["type"] == json!("slider")).unwrap();
+    assert_eq!(slider["limits"], json!([[0.0, 20.0]]));
+    // Pushed together and pulled out, it keeps the overlap in the tube.
+    let pulled = num(&out["length_mm"]["pulled_out"]);
+    assert!((pulled - num(&out["length_mm"]["pushed_together"]) - 20.0).abs() < 1e-9);
+    assert_eq!(h.args("body.print_face").len(), 2);
+}
+
+#[test]
+fn a_steel_shaft_is_a_reference_with_its_cut_length_and_clip() {
+    let mut h = Fake::default();
+    let out = build(&mut h, "shaft", json!({"material": "steel", "profile": "round", "size": 5, "end_a": "groove"})).unwrap();
+    let hw = out["hardware"].as_array().unwrap();
+    assert!(hw[0].as_str().unwrap().contains("Ø5 steel rod") && hw[0].as_str().unwrap().contains("cut to 60"));
+    assert!(hw.iter().any(|l| l.as_str().unwrap().contains("DIN 6799")));
+    assert!(h.args("body.print_face").is_empty(), "a bought rod is not printed");
+    assert!(out["bearings_that_fit"].as_array().unwrap().iter().any(|b| b == "MR105"));
+}
+
+#[test]
+fn a_universal_joint_closes_a_loop_and_reports_its_ripple() {
+    let mut h = Fake::default();
+    let out = build(&mut h, "ujoint", json!({"angle": 20})).unwrap();
+    assert_eq!(out["components"].as_array().unwrap().len(), 3);
+    // Input on the design, cross on it, output on the cross, output on the design: four revolutes.
+    let joints = h.args("joint.as_built");
+    assert_eq!(joints.len(), 4);
+    assert!(joints.iter().all(|j| j["type"] == json!("revolute")));
+    // The ripple at 20°: cos 20° to 1 / cos 20°, a swing of 12.4 %.
+    let (low, high, swing) = cardan::ripple(20f64.to_radians());
+    assert!((num(&out["speed"]["min"]) - low).abs() < 1e-6 && (num(&out["speed"]["max"]) - high).abs() < 1e-6);
+    assert!((num(&out["speed"]["ripple_percent"]) - 100.0 * swing).abs() < 1e-4);
+    assert!(num(&out["angles"]["max_angle_deg"]) >= 35.0);
+    // Bent: the cross and the output yoke are placed turned.
+    assert!(h.args("occurrence.move").len() >= 2);
+    assert_eq!(h.args("body.print_face").len(), 3);
+}
+
+#[test]
+fn a_double_joint_runs_constant_with_its_centre_yoke_in_phase() {
+    let mut h = Fake::default();
+    let out = build(&mut h, "ujoint", json!({"kind": "double", "angle": 30, "pins": "steel", "fix": "cross_pin"})).unwrap();
+    assert_eq!(out["components"].as_array().unwrap().len(), 5);
+    assert_eq!(h.args("joint.as_built").len(), 6);
+    assert_eq!(out["speed"]["ripple_percent"], json!(0.0));
+    assert_eq!(out["angles"]["per_cross_deg"], json!(15.0));
+    let hw = out["hardware"].as_array().unwrap();
+    assert!(hw[0].as_str().unwrap().starts_with("8 × Ø2"), "{hw:?}");
+}
+
+#[test]
+fn couplings_of_every_kind_turn_together() {
+    for (kind, parts) in [("rigid", 1), ("clamp", 1), ("jaw", 3), ("oldham", 3), ("dog", 2), ("dogbone", 3), ("cvd", 3)] {
+        let mut h = Fake::default();
+        let out = build(&mut h, "coupling", json!({"kind": kind})).unwrap_or_else(|e| panic!("{kind}: {e:?}"));
+        assert_eq!(out["components"].as_array().unwrap().len(), parts, "{kind}");
+        assert_eq!(h.args("body.print_face").len(), parts, "{kind}");
+        let links = h.args("joint.gear");
+        match kind {
+            "jaw" | "dog" | "dogbone" | "cvd" => assert_eq!(links.len(), 1, "{kind}"),
+            _ => assert!(links.is_empty(), "{kind}"),
+        }
+    }
+    // An Oldham disc slides on two sliders, square to each other.
+    let mut h = Fake::default();
+    build(&mut h, "coupling", json!({"kind": "oldham"})).unwrap();
+    assert_eq!(h.args("joint.as_built").iter().filter(|j| j["type"] == json!("slider")).count(), 2);
+    // A dogbone plunges in its cup within the plunge.
+    let mut h = Fake::default();
+    let out = build(&mut h, "coupling", json!({"kind": "dogbone", "plunge": 8})).unwrap();
+    let slider = h.args("joint.as_built").into_iter().find(|j| j["type"] == json!("slider")).unwrap();
+    assert_eq!(slider["limits"], json!([[-4.0, 4.0]]));
+    assert!(num(&out["checks"]["angle_room_deg"]) >= 25.0);
+}
+
+#[test]
+fn a_printed_bearing_turns_its_rollers_with_its_inner_race() {
+    let mut h = Fake::default();
+    let out = build(&mut h, "bearing", json!({})).unwrap();
+    let n = num(&out["bearing"]["rolling"]["count"]) as usize;
+    assert!(n >= 6);
+    // One roller drawn, the rest placed copies.
+    assert_eq!(h.args("occurrence.copy").len(), n - 1);
+    assert_eq!(h.args("joint.gear").len(), n);
+    assert!(h.args("joint.gear").iter().all(|g| g["internal"] == json!(true)));
+    assert_eq!(h.args("body.print_face").len(), 3);
+    // A bought bearing's seat in a flange on the toy grid.
+    let mut h = Fake::default();
+    let out = build(&mut h, "bearing", json!({"kind": "seat", "bearing": "608", "housing": "flange", "grid": "toy"})).unwrap();
+    assert_eq!(out["bearing"]["bought"]["name"], json!("608"));
+    assert_eq!(out["housing_mm"]["grid"]["pitch_mm"], json!(8.0));
+    assert!(h.joints.is_empty(), "a seat does not move");
+}
+
+#[test]
+fn adaptors_join_a_bought_part_to_a_printed_one() {
+    for (params, word) in [
+        (json!({}), "Adaptor d 5 to hex 8"),
+        (json!({"kind": "bearing", "bearing": "608"}), "Adaptor d 5 to 608"),
+        (json!({"kind": "ball_stud"}), "Ball-stud boss M3"),
+        (json!({"kind": "spring_perch"}), "Spring perch 12 on d 5"),
+    ] {
+        let mut h = Fake::default();
+        let out = build(&mut h, "adaptor", params.clone()).unwrap();
+        assert_eq!(out["components"], json!([word]), "{params}");
+        assert_eq!(h.args("body.print_face").len(), 1, "{params}");
+        assert!(h.joints.is_empty(), "{params}");
+    }
+}
+
+/// How deep in the face its sketches drew on the bed the print face of `body` was marked.
+fn depth_in(h: &Fake, body: &str, sketches: &[String]) -> f64 {
+    let (_, _, point) = h.print_faces.iter().find(|(b, _, _)| b == body).unwrap_or_else(|| panic!("{body} has no print face: {:?}", h.print_faces));
+    assert_eq!(num(&point[2]), 0.0, "{body}: on the bed");
+    let face: Vec<omicore::outline::Piece> = sketches.iter().flat_map(|s| h.sketch(s).unwrap_or_else(|| panic!("no sketch {s}"))).collect();
+    omicore::outline::clearance(&face, [num(&point[0]), num(&point[1])])
+}
+
+/// Every standing part's print face is marked well inside the face it stands on, as the fake
+/// recorded what the part drew there: clear of its bore and holes by omicore's margin, and of its
+/// bed chamfer too, whatever the printer's elephant's foot (its chamfers are twice it, 0.3 to 0.6).
+#[test]
+fn every_standing_part_marks_its_print_face_deep_in_its_bed_face() {
+    let sketches = |name: &str, whats: &[&str]| whats.iter().map(|w| format!("{name} {w} profile")).collect::<Vec<_>>();
+    for ef in ["0 mm", "0.2 mm", "2 mm"] {
+        let chamfer = if ef == "2 mm" { 0.6 } else { 0.4 };
+        for (entry, params, body, whats, chamfered) in [
+            ("coupling", json!({}), "Coupling sleeve 15 x 17.5", vec!["body", "bore A"], true),
+            ("coupling", json!({"kind": "clamp", "bore_a": 8, "bore_b": 8}), "Coupling clamp 23 x 25", vec!["body", "bore A", "slit"], true),
+            ("coupling", json!({"kind": "jaw"}), "Coupling jaw hub A 19", vec!["base", "bore"], true),
+            ("coupling", json!({"kind": "dogbone"}), "Dogbone cup A 15", vec!["body", "bore"], true),
+            ("adaptor", json!({}), "Adaptor d 5 to hex 8", vec!["body", "bore"], false),
+            ("adaptor", json!({"kind": "bearing", "bearing": "608", "bore_shape": "hex", "bore": 5}), "Adaptor hex 5 to 608", vec!["collar", "bore"], false),
+            ("adaptor", json!({"kind": "spring_perch"}), "Spring perch 12 on d 5", vec!["flange", "bore"], false),
+            ("adaptor", json!({"kind": "ball_stud"}), "Ball-stud boss M3", vec!["base", "grid holes"], false),
+            ("bearing", json!({"kind": "seat", "bearing": "MR63"}), "Bearing seat MR63", vec!["body", "lip hole"], false),
+            ("bearing", json!({"kind": "bushing", "bore": 10}), "Bushing 10x22x7", vec!["body", "bore"], false),
+        ] {
+            let mut h = Fake::default();
+            h.set_param("print_elephant_foot", ef, "mm");
+            build(&mut h, entry, params.clone()).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"));
+            let need = omicore::kit::PRINT_FACE_MARGIN + if chamfered { chamfer } else { 0.0 };
+            let depth = depth_in(&h, body, &sketches(body, &whats));
+            assert!(depth >= need - 1e-6, "{ef} {entry} {params}: {body}'s print face is {depth:.3} mm inside its face, not {need}");
+        }
+    }
+}
+
+#[test]
+fn inputs_are_refused_before_anything_is_built() {
+    for (entry, params, field) in [
+        ("shaft", json!({"size": 1}), "size"),
+        ("shaft", json!({"profile": "d", "flat": 2}), "flat"),
+        ("shaft", json!({"material": "steel", "profile": "square"}), "profile"),
+        ("shaft", json!({"material": "steel", "size": 10}), "size"),
+        ("shaft", json!({"kind": "stepped", "material": "steel"}), "kind"),
+        ("shaft", json!({"kind": "telescoping", "profile": "round"}), "profile"),
+        ("shaft", json!({"kind": "telescoping", "length": 40}), "length"),
+        ("shaft", json!({"end_a": "groove"}), "end_a"),
+        ("shaft", json!({"end_a": "cross_hole", "pin": 4}), "pin"),
+        ("shaft", json!({"length": 3, "end_a": "cross_hole"}), "length"),
+        ("ujoint", json!({"outside": 8}), "outside"),
+        ("ujoint", json!({"length": 12}), "length"),
+        ("ujoint", json!({"angle": 60}), "angle"),
+        ("ujoint", json!({"gap": 0.1}), "gap"),
+        ("ujoint", json!({"kind": "double", "spacing": 1.1, "max_angle": 50}), "spacing"),
+        ("coupling", json!({"outside": 6}), "outside"),
+        ("coupling", json!({"length": 10}), "length"),
+        ("coupling", json!({"kind": "dogbone", "pin": 5}), "pin"),
+        ("bearing", json!({"outside": 12}), "outside"),
+        ("bearing", json!({"rollers": 32}), "rollers"),
+        ("bearing", json!({"kind": "thrust", "outside": 7}), "outside"),
+        ("adaptor", json!({"kind": "sleeve", "outside_size": 5}), "outside_size"),
+        ("adaptor", json!({"kind": "bearing", "bearing": "MR63"}), "bearing"),
+        ("adaptor", json!({"kind": "spring_perch", "spring_id": 4}), "spring_id"),
+    ] {
+        let mut h = Fake::default();
+        match build(&mut h, entry, params.clone()) {
+            Err(Failure::Input(f, _)) => assert_eq!(f, field, "{entry} {params}"),
+            other => panic!("{entry} {params}: {other:?}"),
+        }
+        assert!(nothing_built(&h), "{entry} {params}: {:?}", h.names());
+    }
+}
+
+#[test]
+fn sizes_follow_the_designs_scale_and_fits_its_printer() {
+    // At 1/24 a default shaft is 3 mm across and 25 long.
+    let mut h = Fake::default();
+    h.set_param("omi_scale", "24", "");
+    let out = build(&mut h, "shaft", json!({})).unwrap();
+    assert_eq!(out["components"], json!(["Shaft hex 3 x 25"]));
+    // A typed size is used as it is.
+    let mut h = Fake::default();
+    h.set_param("omi_scale", "24", "");
+    assert_eq!(build(&mut h, "shaft", json!({"size": 8})).unwrap()["sections"][0]["size_mm"], json!(8.0));
+    // The printer's fits: no hole compensation, a looser sliding fit in the slip tube.
+    let mut h = Fake::default();
+    h.set_param("print_hole_comp", "0 mm", "mm");
+    h.set_param("print_fit_sliding", "0.5 mm", "mm");
+    let out = build(&mut h, "shaft", json!({"kind": "telescoping", "length": 80})).unwrap();
+    assert_eq!(out["tube"]["bore"]["drawn_mm"], json!(6.5));
+    // A bad parameter is refused by its name.
+    let mut h = Fake::default();
+    h.set_param("omi_scale", "0", "");
+    assert!(matches!(build(&mut h, "shaft", json!({})), Err(Failure::Input("omi_scale", _))));
+}
+
+#[test]
+fn every_entry_builds_at_every_scale() {
+    for n in [8, 10, 12, 16, 18, 24, 28] {
+        for (entry, params) in [
+            ("shaft", json!({})),
+            ("shaft", json!({"kind": "telescoping"})),
+            ("shaft", json!({"kind": "stepped", "segments": "4"})),
+            ("ujoint", json!({})),
+            ("ujoint", json!({"kind": "double"})),
+            ("coupling", json!({})),
+            ("coupling", json!({"kind": "jaw"})),
+            ("coupling", json!({"kind": "dogbone"})),
+            ("bearing", json!({})),
+            ("bearing", json!({"kind": "seat", "housing": "pillow"})),
+            ("adaptor", json!({})),
+            ("adaptor", json!({"kind": "ball_stud"})),
+        ] {
+            let mut h = Fake::default();
+            h.set_param("omi_scale", &n.to_string(), "");
+            build(&mut h, entry, params.clone()).unwrap_or_else(|e| panic!("1/{n} {entry} {params}: {e:?}"));
+        }
+    }
+}
+
+#[test]
+fn a_preview_leaves_out_print_faces_and_joints() {
+    for entry in ENTRIES {
+        let mut h = Fake { preview: true, ..Fake::default() };
+        let out = build(&mut h, entry, json!({})).unwrap();
+        assert!(h.args("body.print_face").is_empty() && h.joints.is_empty(), "{entry}");
+        assert!(out["components"].as_array().is_some_and(|c| !c.is_empty()));
+    }
+}
+
+#[test]
+fn the_largest_inputs_stay_within_a_runs_host_calls() {
+    for (entry, params) in [
+        ("shaft", json!({"kind": "stepped", "segments": "6", "profile": "spline", "size": 12, "profile_2": "spline", "size_2": 12, "profile_3": "keyed", "profile_4": "d", "profile_5": "hex", "profile_6": "square", "end_a": "cross_hole", "end_b": "cross_hole"})),
+        ("shaft", json!({"kind": "telescoping", "profile": "spline", "size": 12, "end_a": "cross_hole", "end_b": "cross_hole", "length": 200})),
+        ("ujoint", json!({"kind": "double", "pins": "steel", "fix": "cross_pin", "angle": 40})),
+        ("coupling", json!({"kind": "clamp"})),
+        ("coupling", json!({"kind": "jaw", "jaws": "4"})),
+        ("bearing", json!({"rollers": 0, "housing": "pillow", "outside": 150, "bore": 6})),
+        ("bearing", json!({"kind": "ball", "outside": 150, "housing": "flange", "bolts": "4"})),
+    ] {
+        let mut h = Fake::default();
+        build(&mut h, entry, params.clone()).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"));
+        assert!(h.calls.len() <= 256, "{entry} {params}: {} host calls", h.calls.len());
+    }
+}
+
+/// Other values for a field than its default: every choice, the other state of a flag, and for a
+/// number a few that turn options on or stay near the default.
+fn other_values(field: &schema::Field) -> Vec<Value> {
+    match &field.ty {
+        schema::Ty::Choice { options, .. } => options.iter().map(|o| json!(o.value)).collect(),
+        schema::Ty::Flag { default } => vec![json!(!default)],
+        schema::Ty::Int { default, min, max } => [*min, default + 1, 8, 12, *max].iter().filter(|v| (*min..=*max).contains(v) && *v != default).map(|v| json!(v)).collect(),
+        schema::Ty::Num { default, min, max, open } => [0.0, 0.3, 1.2, 2.0, 4.0, 6.0, 12.0, 30.0, 60.0, default * 1.5]
+            .iter()
+            .filter(|v| **v <= *max && (if *open { **v > *min } else { **v >= *min }) && **v != *default)
+            .map(|v| json!(v))
+            .collect(),
+        schema::Ty::Pick { .. } => Vec::new(),
+    }
+}
+
+#[test]
+fn every_input_of_every_entry_can_change_without_the_plugin_failing() {
+    // Each input alone, and with the options that show more fields turned on: an input may be
+    // refused, nothing may panic, and a refusal builds nothing.
+    let mut runs = 0;
+    for entry in entries::all() {
+        let bases = match entry.name {
+            "shaft" => vec![json!({}), json!({"kind": "stepped", "segments": "6"}), json!({"kind": "telescoping", "profile": "spline", "size": 8}), json!({"material": "steel", "profile": "round", "size": 5})],
+            "ujoint" => vec![json!({}), json!({"kind": "double", "angle": 20}), json!({"pins": "steel", "fix": "cross_pin"})],
+            "coupling" => vec![json!({}), json!({"kind": "jaw"}), json!({"kind": "oldham"}), json!({"kind": "dogbone"}), json!({"kind": "clamp"})],
+            "bearing" => vec![json!({}), json!({"kind": "ball", "housing": "pillow"}), json!({"kind": "seat", "housing": "flange"}), json!({"kind": "bushing"})],
+            _ => vec![json!({}), json!({"kind": "bearing"}), json!({"kind": "ball_stud"}), json!({"kind": "spring_perch"})],
+        };
+        for base in bases {
+            for field in &entry.fields {
+                for value in other_values(field) {
+                    let mut params = base.clone();
+                    params[field.key] = value;
+                    let mut h = Fake::default();
+                    match build(&mut h, entry.name, params.clone()) {
+                        Ok(out) => assert!(out["components"].as_array().is_some_and(|c| !c.is_empty()), "{} {params}", entry.name),
+                        Err(Failure::Input(..)) => assert!(nothing_built(&h), "{} {params}: refused after {:?}", entry.name, h.names()),
+                        Err(other) => panic!("{} {params}: {other:?}", entry.name),
+                    }
+                    runs += 1;
+                }
+            }
+        }
+    }
+    assert!(runs > 1000, "{runs}");
+}
