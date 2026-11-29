@@ -13,6 +13,7 @@
 //!   them.
 //! - [`model`]: one run's components, placements and joints.
 //! - [`bore`]: bores, hubs and fits.
+//! - [`shaft`]: shafts: the standard ones, their sections and bores printed lying down, E-clips.
 //! - [`hardware`]: screws, nuts, heat-set inserts and bearings, and the holes printed for them.
 //! - [`settings`]: the scale and the printer profile every plugin reads from the design.
 //! - [`command_plugin!`]: the WebAssembly component a command plugin exports.
@@ -31,6 +32,7 @@ pub mod model;
 pub mod outline;
 pub mod schema;
 pub mod settings;
+pub mod shaft;
 pub mod sketch;
 pub mod tooth;
 
