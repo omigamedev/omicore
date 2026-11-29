@@ -65,7 +65,7 @@ lists what it repaired.
 | Press, snug, sliding and loose fits | −0.05, +0.15, +0.35, +0.55 mm | Added to a hole's diameter, after the compensation, for a part pressed in, a part that goes in by hand without play, one that slides or turns, and clearance only |
 | Overhang limit | 0 (worked out: 46.4°) | The steepest overhang that prints without support, from vertical |
 | Longest bridge | 5 mm | The longest flat span across air |
-| Elephant's foot | 0.2 mm | How far the first layers spread. Bed edges get a chamfer twice this, holes opening on the bed one and a half times it |
+| Elephant's foot | 0.2 mm | How far the first layers spread. Bed edges get a chamfer twice this, 0.3 to 0.6 mm, and holes opening on the bed one and a half times it, 0.3 to 0.5 |
 | Print-in-place gap | 0.3 mm | Between parts printed together that must move, side by side |
 | Gap above | 0 (two layers: 0.4) | The same, one above the other |
 | Material | PETG | Sizes the pilots for self-tapping screws and the iron's temperature for inserts |

@@ -73,6 +73,8 @@ fixtures = {
         cmd("occurrence.move", occurrence=2, to_matrix=[1, 0, 0, 100, 0, 1, 0, 50, 0, 0, 1, 0]),
         *outline("Design outline", [[0, 0], [30, 0], [30, 20], [0, 20]]),
     ],
+    # A design whose profile's elephant's foot is 2 mm, the most it takes.
+    "big-foot.sc": [cmd("parameters.add", name="print_elephant_foot", expression="2 mm", unit="mm")],
     # A design whose profile holds a 0.6 mm nozzle and a 5 mm layer.
     "bad-profile.sc": [
         cmd("parameters.add", name="print_nozzle", expression="0.6 mm", unit="mm"),
@@ -132,6 +134,8 @@ cases = [
      faces(*PIECES), None, True),
     ("printer-press-fit", "printer", "The press-fit ladder alone, for a 3 mm pin", {"mode": "pieces", "ladder": False, "pin": 3, "fan": False, "bridge_ladder": False, "gap_card": False}, None,
      faces("Press-fit ladder 3 mm -0.15 to +0.15"), None, True),
+    ("printer-big-foot", "printer", "The two ladders for a profile whose elephant's foot is 2 mm: their feet chamfered 0.6 mm and their holes 0.5, no more, and each still laid on its bottom", {"mode": "pieces", "fan": False, "bridge_ladder": False, "gap_card": False}, "big-foot.sc",
+     faces("Hole ladder 2-10 mm +0.2", "Press-fit ladder 5 mm -0.15 to +0.15"), None, True),
     ("print-check", "print-check", "Defaults: a plate on the bed prints without support, and the check changes nothing", {}, "plate.sc",
      {"passed": True, "checked": 1}, None),
     ("print-check-shelf", "print-check", "A shelf held on one side 30 mm above the bed needs support", {}, "shelf.sc",

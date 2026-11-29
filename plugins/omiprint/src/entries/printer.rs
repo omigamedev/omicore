@@ -71,7 +71,7 @@ pub fn entry() -> Entry {
         num("bridge", "Longest bridge (mm)", 5.0, 0.0, 100.0)
             .help("The longest flat span that prints across air without sagging, in mm. 5 is safe, 10 on a tuned printer; the bridge ladder finds yours"),
         num("elephant_foot", "Elephant's foot (mm)", 0.2, 0.0, 2.0)
-            .help("How far the first layers spread on the bed, in mm. Edges on the bed get a 45° chamfer about twice this, and holes opening on the bed one and a half times it"),
+            .help("How far the first layers spread on the bed, in mm. Edges on the bed get a 45° chamfer twice this, 0.3 to 0.6 mm, and holes opening on the bed one and a half times it, 0.3 to 0.5"),
         num("gap", "Print-in-place gap (mm)", 0.3, 0.05, 2.0)
             .help("The room left between parts printed together that must come apart and move, side by side, in mm. 0.30 in PLA, 0.35 to 0.40 in PETG; the gap card finds yours")
             .section("Print in place"),

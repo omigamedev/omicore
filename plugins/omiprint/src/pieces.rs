@@ -144,6 +144,26 @@ struct Made {
     reply: Value,
 }
 
+/// The chamfer round a plate's foot, against elephant's foot: twice it, 0.3 to 0.6 mm (the plan,
+/// section 4.4, as the other Omi plugins cut theirs), so a large one never eats the plate's foot or
+/// the face it prints on. None when the profile has no elephant's foot.
+pub fn foot_chamfer(p: &Printer) -> f64 {
+    if p.elephant_foot <= 0.0 {
+        return 0.0;
+    }
+    round((2.0 * p.elephant_foot).clamp(0.3, 0.6))
+}
+
+/// The chamfer where a ladder's hole opens on the bed: one and a half times the elephant's foot,
+/// 0.3 to 0.5 mm (the plan, section 4.4), so it never runs into the next hole. None without
+/// elephant's foot.
+pub fn hole_chamfer(p: &Printer) -> f64 {
+    if p.elephant_foot <= 0.0 {
+        return 0.0;
+    }
+    round((1.5 * p.elephant_foot).clamp(0.3, 0.5))
+}
+
 /// A plate `length` × `width` × `t`, its holes through it, drawn in the part being built: the
 /// sketch and the extrude, then chamfers round its foot and its holes' bottom edges against
 /// elephant's foot, and `lead_in` round their tops. Returns the body.
@@ -155,12 +175,12 @@ fn plate(run: &mut Run, name: &str, (length, width, t): (f64, f64, f64), holes: 
     let body = run.feature("solid.extrude", json!({"sketch": sketch, "distance": t, "operation": "new", "name": name, "body_name": name}))?;
     // Edges are picked by points in the design's coordinates, on this body alone: the pieces are made at the design's origin, where another body may have edges at the same points.
     let picks = |run: &Run, points: Vec<[f64; 3]>| -> Vec<[f64; 3]> { points.into_iter().map(|q| run.world(q).map(round)).collect() };
-    let foot = round(2.0 * p.elephant_foot);
+    let foot = foot_chamfer(p);
     if foot > 0.0 {
         let edges = picks(run, vec![[length / 2.0, 0.0, 0.0], [length, y, 0.0], [length / 2.0, width, 0.0], [0.0, y, 0.0]]);
         run.feature("solid.chamfer", json!({"edges": edges, "distance": foot, "tangent_chain": false, "body": body, "name": format!("{name} foot chamfer")}))?;
     }
-    let bed = round(1.5 * p.elephant_foot);
+    let bed = hole_chamfer(p);
     if bed > 0.0 {
         let edges = picks(run, holes.iter().map(|&(x, d)| [round(x + d / 2.0), y, 0.0]).collect());
         run.feature("solid.chamfer", json!({"edges": edges, "distance": bed, "body": body, "name": format!("{name} hole chamfer")}))?;

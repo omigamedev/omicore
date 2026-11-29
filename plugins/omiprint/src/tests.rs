@@ -476,6 +476,38 @@ fn a_preview_of_the_test_pieces_marks_no_print_face() {
     assert_eq!(out["print_faces"].as_array().unwrap().len(), 12);
 }
 
+/// The plates' chamfers on the bed grow with the elephant's foot only so far, the foot's from 0.3
+/// to 0.6 mm and the holes' from 0.3 to 0.5, so the profile's largest, 2 mm, eats neither a plate's
+/// foot nor its holes. Each plate's print face lies deep in what is left of its bottom, clear of
+/// the foot's chamfer and of every hole's, whatever the elephant's foot.
+#[test]
+fn the_plates_chamfers_on_the_bed_are_bounded_and_their_print_faces_lie_deep_in_their_bottoms() {
+    use omicore::outline::{clearance, Piece};
+    for ef in [0.0f64, 0.05, 0.1, 0.2, 0.25, 0.3, 0.5, 1.0, 1.5, 2.0] {
+        let mut h = Fake::default();
+        h.set_param("print_elephant_foot", &format!("{ef} mm"), "mm");
+        let out = run(&mut h, "printer", json!({"mode": "pieces"})).unwrap();
+        assert!(out.get("warnings").is_none(), "elephant's foot {ef}: {out}");
+        assert_eq!(out["print_faces"].as_array().unwrap().len(), 12, "elephant's foot {ef}");
+        let chamfer = |name: String| h.args("solid.chamfer").into_iter().find(|c| c["name"] == json!(name)).map_or(0.0, |c| c["distance"].as_f64().unwrap());
+        for plate in ["Hole ladder 2-10 mm +0.2", "Press-fit ladder 5 mm -0.15 to +0.15"] {
+            let (foot, hole) = (chamfer(format!("{plate} foot chamfer")), chamfer(format!("{plate} hole chamfer")));
+            let want = if ef > 0.0 { ((2.0 * ef).clamp(0.3, 0.6), (1.5 * ef).clamp(0.3, 0.5)) } else { (0.0, 0.0) };
+            assert!((foot - want.0).abs() < 1e-9 && (hole - want.1).abs() < 1e-9, "elephant's foot {ef}: {plate}'s chamfers are {foot} and {hole}");
+            // Its bottom: the plate drawn in by the foot's chamfer, less each hole opened by its own.
+            let (edges, holes): (Vec<Piece>, Vec<Piece>) = h.sketch(&format!("{plate} sketch")).unwrap().into_iter().partition(|p| !matches!(p, Piece::Circle { .. }));
+            let (_, _, point) = h.print_faces.iter().find(|(body, _, _)| body == plate).unwrap();
+            let at = [point[0].as_f64().unwrap(), point[1].as_f64().unwrap()];
+            assert_eq!(point[2], json!(0.0));
+            let depth = holes.iter().fold(clearance(&edges, at) - foot, |d, c| match c {
+                Piece::Circle { c, r } => d.min((at[0] - c[0]).hypot(at[1] - c[1]) - r - hole),
+                _ => d,
+            });
+            assert!(depth >= omicore::kit::PRINT_FACE_MARGIN, "elephant's foot {ef}: {plate}'s print face is {depth:.3} mm inside its bottom");
+        }
+    }
+}
+
 #[test]
 fn no_test_piece_is_refused_before_anything() {
     let mut h = Fake::default();
