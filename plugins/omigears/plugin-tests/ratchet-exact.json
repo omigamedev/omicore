@@ -1,0 +1,26 @@
+{
+  "entry": "ratchet",
+  "description": "Machined: the pawl's 3 mm pivot hole drawn 0.05 mm larger, as 0.50.3 drew it",
+  "params": {
+    "fit": "exact"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "fit": {
+          "made_by": "exact",
+          "backlash_mm": 0.0,
+          "bore_clearance_mm": 0.0,
+          "running_clearance_mm": 0.05
+        }
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 10992.64
+      }
+    },
+    "tolerance": 0.001
+  }
+}
