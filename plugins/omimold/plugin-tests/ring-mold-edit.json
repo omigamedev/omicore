@@ -1,0 +1,94 @@
+{
+  "entry": "ring-mold",
+  "description": "The recorded ring mold made for a tire 30 wide: its core, base and lid changed",
+  "params": {
+    "width": 30,
+    "op": "1"
+  },
+  "design": "recorded-ring-mold.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "record": "1",
+        "print_faces": [
+          "Cast tire 85 x 30 ring mold core",
+          "Cast tire 85 x 30 ring mold base",
+          "Cast tire 85 x 30 ring mold lid"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 4,
+      "total": {
+        "volume_mm3": 345691.0
+      },
+      "bodies": [
+        {
+          "name": "Cast tire 85 x 30",
+          "volume_mm3": 92768.26,
+          "bbox": {
+            "min": [
+              -42.5,
+              -42.5,
+              0.0
+            ],
+            "max": [
+              42.5,
+              42.5,
+              30.0
+            ]
+          }
+        },
+        {
+          "name": "Cast tire 85 x 30 ring mold core",
+          "volume_mm3": 72852.48,
+          "bbox": {
+            "min": [
+              -28.0,
+              -28.0,
+              0.0
+            ],
+            "max": [
+              28.0,
+              28.0,
+              30.0
+            ]
+          }
+        },
+        {
+          "name": "Cast tire 85 x 30 ring mold base",
+          "volume_mm3": 90433.43,
+          "bbox": {
+            "min": [
+              -51.25,
+              -51.25,
+              -6.0
+            ],
+            "max": [
+              51.25,
+              51.25,
+              16.75
+            ]
+          }
+        },
+        {
+          "name": "Cast tire 85 x 30 ring mold lid",
+          "volume_mm3": 89636.83,
+          "bbox": {
+            "min": [
+              -51.25,
+              -51.25,
+              15.0
+            ],
+            "max": [
+              51.25,
+              51.25,
+              36.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,93 @@
+{
+  "entry": "mold-box",
+  "description": "The recorded mold box round the driver given 15 mm of silicone over its top: changed round the same master",
+  "params": {
+    "top": 15,
+    "op": "1"
+  },
+  "design": "recorded-mold-box.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "record": "1",
+        "print_faces": [
+          "Driver mold box floor",
+          "Driver mold box walls"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 4,
+      "total": {
+        "volume_mm3": 219279.5
+      },
+      "bodies": [
+        {
+          "name": "Driver",
+          "volume_mm3": 8248.815,
+          "bbox": {
+            "min": [
+              -14.0,
+              -14.0,
+              0.0
+            ],
+            "max": [
+              14.0,
+              14.0,
+              30.0
+            ]
+          }
+        },
+        {
+          "name": "Driver mold box floor",
+          "volume_mm3": 13448.77,
+          "bbox": {
+            "min": [
+              -33.6669,
+              -33.6669,
+              -16.0
+            ],
+            "max": [
+              33.6669,
+              33.6669,
+              0.0
+            ]
+          }
+        },
+        {
+          "name": "Driver mold box walls",
+          "volume_mm3": 33996.28,
+          "bbox": {
+            "min": [
+              -29.6669,
+              -29.6669,
+              -14.2
+            ],
+            "max": [
+              29.6669,
+              29.6669,
+              48.0
+            ]
+          }
+        },
+        {
+          "name": "Driver silicone",
+          "volume_mm3": 163585.7,
+          "bbox": {
+            "min": [
+              -27.2669,
+              -27.2669,
+              -13.0
+            ],
+            "max": [
+              27.2669,
+              27.2669,
+              45.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

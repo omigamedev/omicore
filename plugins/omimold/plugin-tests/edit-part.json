@@ -1,0 +1,16 @@
+{
+  "entry": "edit",
+  "description": "Edit part finds the record of the picked mold piece and asks for the mold's form; outside the app SolidCraft answers that the form needs it",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Steering arm mold top"
+      }
+    ]
+  },
+  "design": "recorded-mold.sc",
+  "expect": {
+    "error": "interactive_required"
+  }
+}
