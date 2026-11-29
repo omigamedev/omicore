@@ -689,74 +689,413 @@ fn without_specks(p: Path) -> Option<Path> {
     (!segs.is_empty()).then_some(Path { segs, ..p })
 }
 
-/// Joins open paths end to end into the longest runs they make, closing those that come back to
-/// their start; closed shapes are kept as they are. A point where three or more meet starts a new
-/// run for the curves left over. Pieces shorter than [`JOIN`] are left out first.
-pub fn chain(shapes: Vec<Shape>) -> Vec<Shape> {
-    let mut out = Vec::new();
-    let mut open: Vec<Option<Path>> = Vec::new();
-    for s in shapes {
-        match s {
-            Shape::Path(p) if !p.closed => open.extend(without_specks(p).map(Some)),
-            other => out.push(other),
+/// The area a path sweeps about the origin, ∫ (x dy − y dx) / 2 along it: round a loop, the area
+/// the loop encloses, counter-clockwise positive.
+fn swept(p: &Path) -> f64 {
+    let cross = |a: P, b: P| a[0] * b[1] - a[1] * b[0];
+    let mut at = p.start;
+    let mut twice = 0.0;
+    for s in &p.segs {
+        twice += match *s {
+            Seg::Line(to) => cross(at, to),
+            Seg::Arc { c, to, ccw } => {
+                let (r, _, sweep) = arc_angles(at, c, to, ccw);
+                r * r * sweep + c[0] * (to[1] - at[1]) - c[1] * (to[0] - at[0])
+            }
+            // The integrals of the cubic Bernstein polynomials, each against another's derivative.
+            Seg::Cubic(c1, c2, to) => 0.6 * cross(at, c1) + 0.3 * cross(at, c2) + 0.1 * cross(at, to) + 0.3 * cross(c1, c2) + 0.3 * cross(c1, to) + 0.6 * cross(c2, to),
+        };
+        at = s.end();
+    }
+    twice / 2.0
+}
+
+/// The direction a cubic leaves its start in, and its curvature there, left positive.
+fn cubic_leaving(p0: P, c1: P, c2: P, p3: P) -> (P, f64) {
+    let len = |v: P| v[0].hypot(v[1]);
+    let d = [sub(c1, p0), sub(c2, p0), sub(p3, p0)].into_iter().find(|v| len(*v) > 1e-12).unwrap_or([1.0, 0.0]);
+    // B'(0) = 3 (c1 − p0) and B''(0) = 6 (c2 − 2 c1 + p0): the curvature is B' × B'' / |B'|³.
+    let (b1, b2) = (mul(sub(c1, p0), 3.0), mul(add(sub(c2, mul(c1, 2.0)), p0), 6.0));
+    let s = len(b1);
+    (d, if s > 1e-12 { (b1[0] * b2[1] - b1[1] * b2[0]) / (s * s * s) } else { 0.0 })
+}
+
+/// How a path leaves its two ends, as the points where curves meet sort the curves round them:
+/// from its start along it, and from its end back along it. Each is the direction's angle, to a
+/// nanoradian so that curves leaving the same way tie, then the curvature there, left positive:
+/// of two that leave the same way, the one turning more to the left comes after, counter-clockwise.
+fn leaving(p: &Path) -> [(i64, f64); 2] {
+    let key = |d: P, turn: f64| {
+        let a = d[1].atan2(d[0]);
+        let a = if a == -PI { PI } else { a };
+        ((a * 1e9).round() as i64, turn)
+    };
+    // An arc's direction at a point of it, going its way round, and its curvature.
+    let arc = |at: P, c: P, ccw: bool| {
+        let r = sub(at, c);
+        let k = 1.0 / r[0].hypot(r[1]);
+        if ccw {
+            key([-r[1], r[0]], k)
+        } else {
+            key([r[1], -r[0]], -k)
+        }
+    };
+    let first = match p.segs.first() {
+        Some(&Seg::Line(to)) => key(sub(to, p.start), 0.0),
+        Some(&Seg::Arc { c, ccw, .. }) => arc(p.start, c, ccw),
+        Some(&Seg::Cubic(c1, c2, to)) => {
+            let (d, k) = cubic_leaving(p.start, c1, c2, to);
+            key(d, k)
+        }
+        None => (0, 0.0),
+    };
+    let from = p.segs.len().checked_sub(2).map_or(p.start, |k| p.segs[k].end());
+    let last = match p.segs.last() {
+        Some(&Seg::Line(to)) => key(sub(from, to), 0.0),
+        // Back along an arc is the other way round it.
+        Some(&Seg::Arc { c, to, ccw }) => arc(to, c, !ccw),
+        Some(&Seg::Cubic(c1, c2, to)) => {
+            let (d, k) = cubic_leaving(to, c2, c1, from);
+            key(d, k)
+        }
+        None => (0, 0.0),
+    };
+    [first, last]
+}
+
+/// The root of `k`'s set, in a forest of sets kept as each one's parent.
+fn root(parent: &mut [usize], mut k: usize) -> usize {
+    while parent[k] != k {
+        parent[k] = parent[parent[k]];
+        k = parent[k];
+    }
+    k
+}
+
+/// One way along one of the open paths [`chain`] joins: its index, and whether as drawn.
+type Way = (usize, bool);
+
+/// The open paths [`chain`] joins, as a graph: each path runs between the points where its ends
+/// meet others' (ends nearer than [`JOIN`] are one point).
+struct Pieces {
+    paths: Vec<Path>,
+    /// Each path's start and end, as those points.
+    ends: Vec<[usize; 2]>,
+    /// How many points there are.
+    points: usize,
+    /// The area each path sweeps.
+    areas: Vec<f64>,
+}
+
+impl Pieces {
+    fn new(paths: Vec<Path>) -> Pieces {
+        let n = paths.len();
+        let end = |k: usize| if k % 2 == 0 { paths[k / 2].start } else { paths[k / 2].end() };
+        let cell = |p: P| ((p[0] / JOIN).round() as i64, (p[1] / JOIN).round() as i64);
+        // Ends in one set when nearer than JOIN, through any number of others.
+        let mut parent: Vec<usize> = (0..2 * n).collect();
+        let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+        for k in 0..2 * n {
+            let (cx, cy) = cell(end(k));
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for &j in grid.get(&(cx + dx, cy + dy)).into_iter().flatten() {
+                        if dist(end(j), end(k)) <= JOIN {
+                            let (a, b) = (root(&mut parent, j), root(&mut parent, k));
+                            parent[a] = b;
+                        }
+                    }
+                }
+            }
+            grid.entry((cx, cy)).or_default().push(k);
+        }
+        let mut point: HashMap<usize, usize> = HashMap::new();
+        let mut ends = vec![[0; 2]; n];
+        for k in 0..2 * n {
+            let r = root(&mut parent, k);
+            let next = point.len();
+            ends[k / 2][k % 2] = *point.entry(r).or_insert(next);
+        }
+        let areas = paths.iter().map(swept).collect();
+        Pieces { points: point.len(), paths, ends, areas }
+    }
+
+    fn tail(&self, (i, forward): Way) -> usize {
+        self.ends[i][usize::from(!forward)]
+    }
+
+    fn head(&self, (i, forward): Way) -> usize {
+        self.ends[i][usize::from(forward)]
+    }
+
+    fn path(&self, (i, forward): Way) -> Path {
+        if forward {
+            self.paths[i].clone()
+        } else {
+            self.paths[i].reversed()
         }
     }
-    let cell = |p: P| ((p[0] / JOIN).round() as i64, (p[1] / JOIN).round() as i64);
-    // Each open path's two ends, by the cell they fall in.
-    let mut ends: HashMap<(i64, i64), Vec<(usize, bool)>> = HashMap::new();
-    for (i, p) in open.iter().enumerate() {
-        let p = p.as_ref().expect("all open paths are there yet");
-        ends.entry(cell(p.start)).or_default().push((i, false));
-        ends.entry(cell(p.end())).or_default().push((i, true));
+
+    fn area(&self, (i, forward): Way) -> f64 {
+        if forward {
+            self.areas[i]
+        } else {
+            -self.areas[i]
+        }
     }
-    // An unused path with an end at `at`, and whether that end is its own end (not its start).
-    let find = |open: &[Option<Path>], ends: &HashMap<(i64, i64), Vec<(usize, bool)>>, at: P| -> Option<(usize, bool)> {
-        let (cx, cy) = cell(at);
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                for &(i, is_end) in ends.get(&(cx + dx, cy + dy)).into_iter().flatten() {
-                    if let Some(p) = &open[i] {
-                        let q = if is_end { p.end() } else { p.start };
-                        if dist(q, at) <= JOIN {
-                            return Some((i, is_end));
+
+    /// The `live` paths no loop of them runs through, whose taking away parts the points at their
+    /// ends: a line from a contour to nowhere, or between two contours (Tarjan's bridges).
+    fn bridges(&self, live: &[bool]) -> Vec<bool> {
+        // Round each point, its paths and the points at their other ends.
+        let mut around: Vec<Vec<(usize, usize)>> = vec![Vec::new(); self.points];
+        for (i, e) in self.ends.iter().enumerate().filter(|(i, _)| live[*i]) {
+            around[e[0]].push((i, e[1]));
+            around[e[1]].push((i, e[0]));
+        }
+        let mut seen = vec![usize::MAX; self.points];
+        let mut low = vec![0; self.points];
+        let mut bridge = vec![false; self.paths.len()];
+        let mut order = 0;
+        for start in 0..self.points {
+            if seen[start] != usize::MAX || around[start].is_empty() {
+                continue;
+            }
+            seen[start] = order;
+            low[start] = order;
+            order += 1;
+            // Depth first: each point, the path it was reached by, the next of its paths to try.
+            let mut stack = vec![(start, usize::MAX, 0)];
+            while let Some(&(v, by, next)) = stack.last() {
+                if let Some(&(i, w)) = around[v].get(next) {
+                    if let Some(top) = stack.last_mut() {
+                        top.2 += 1;
+                    }
+                    if i == by {
+                        continue;
+                    }
+                    if seen[w] == usize::MAX {
+                        seen[w] = order;
+                        low[w] = order;
+                        order += 1;
+                        stack.push((w, i, 0));
+                    } else {
+                        low[v] = low[v].min(seen[w]);
+                    }
+                } else {
+                    stack.pop();
+                    if let Some(&(u, _, _)) = stack.last() {
+                        low[u] = low[u].min(low[v]);
+                        if low[v] > seen[u] {
+                            bridge[by] = true;
                         }
                     }
                 }
             }
         }
-        None
-    };
-    // Whether a run comes back to its start: a loop of two pieces or more, or one curve round.
-    let loops = |run: &Path| dist(run.start, run.end()) <= JOIN && (run.segs.len() > 1 || matches!(run.segs.first(), Some(Seg::Arc { .. }) | Some(Seg::Cubic(..))));
-    for first in 0..open.len() {
-        let Some(mut run) = open[first].take() else { continue };
-        // Forward from its end, then back from its start, until it closes: a contour that touches
-        // another at a corner stays a contour of its own.
-        while !loops(&run) {
-            let Some((i, is_end)) = find(&open, &ends, run.end()) else { break };
-            let next = open[i].take().expect("found unused");
-            let next = if is_end { next.reversed() } else { next };
-            run.segs.extend(next.segs);
+        bridge
+    }
+
+    /// The group of `live` paths each point is in, as one point of it.
+    fn groups(&self, live: &[bool]) -> Vec<usize> {
+        let mut parent: Vec<usize> = (0..self.points).collect();
+        for e in self.ends.iter().enumerate().filter(|(i, _)| live[*i]).map(|(_, e)| e) {
+            let (a, b) = (root(&mut parent, e[0]), root(&mut parent, e[1]));
+            parent[a] = b;
         }
-        while !loops(&run) {
-            let Some((i, is_end)) = find(&open, &ends, run.start) else { break };
-            let prev = open[i].take().expect("found unused");
-            let mut prev = if is_end { prev } else { prev.reversed() };
-            prev.segs.extend(run.segs);
-            run = prev;
+        (0..self.points).map(|p| root(&mut parent, p)).collect()
+    }
+
+    /// The faces the `live` paths bound, each as the ways round it with the face on their left: a
+    /// region they enclose counter-clockwise, the outside of a group of them clockwise round it.
+    fn faces(&self, live: &[bool]) -> Vec<Vec<Way>> {
+        // Round each point, the ways that leave it, counter-clockwise.
+        let mut round: Vec<Vec<((i64, f64), Way)>> = vec![Vec::new(); self.points];
+        for (i, p) in self.paths.iter().enumerate().filter(|(i, _)| live[*i]) {
+            let [start, end] = leaving(p);
+            round[self.ends[i][0]].push((start, (i, true)));
+            round[self.ends[i][1]].push((end, (i, false)));
         }
-        if loops(&run) {
-            // Ends exactly where it starts.
-            let start = run.start;
-            if let Some(last) = run.segs.last_mut() {
-                match last {
-                    Seg::Line(p) | Seg::Arc { to: p, .. } | Seg::Cubic(_, _, p) => *p = start,
+        // Each way's place round the point it leaves, back and forward.
+        let mut place = vec![[0; 2]; self.paths.len()];
+        for r in &mut round {
+            r.sort_by(|a, b| a.0 .0.cmp(&b.0 .0).then(a.0 .1.total_cmp(&b.0 .1)));
+            for (k, &(_, (i, forward))) in r.iter().enumerate() {
+                place[i][usize::from(forward)] = k;
+            }
+        }
+        // After a way, at the point it reaches: the next way clockwise from the one back along it.
+        let next = |w: Way| -> Way {
+            let r = &round[self.head(w)];
+            let back = place[w.0][usize::from(!w.1)];
+            r[(back + r.len() - 1) % r.len()].1
+        };
+        let mut done = vec![[false; 2]; self.paths.len()];
+        let mut out = Vec::new();
+        for i in (0..self.paths.len()).filter(|i| live[*i]) {
+            for forward in [true, false] {
+                let mut w = (i, forward);
+                let mut face = Vec::new();
+                while !done[w.0][usize::from(w.1)] {
+                    done[w.0][usize::from(w.1)] = true;
+                    face.push(w);
+                    w = next(w);
+                }
+                if !face.is_empty() {
+                    out.push(face);
                 }
             }
-            run.closed = true;
         }
-        out.push(Shape::Path(run));
+        out
     }
+
+    /// A closed walk round a face as the loops in it that pass no point twice: two contours that
+    /// touch at a corner are walked round as one, and come apart there.
+    fn loops(&self, walk: &[Way]) -> Vec<Vec<Way>> {
+        let mut out = Vec::new();
+        // The points walked through since the last loop closed, and where each is in that walk.
+        let mut points = vec![self.tail(walk[0])];
+        let mut place: HashMap<usize, usize> = HashMap::from([(points[0], 0)]);
+        let mut ways: Vec<Way> = Vec::new();
+        for &w in walk {
+            ways.push(w);
+            let v = self.head(w);
+            match place.get(&v).copied() {
+                Some(k) => {
+                    out.push(ways.split_off(k));
+                    for p in points.drain(k + 1..) {
+                        place.remove(&p);
+                    }
+                }
+                None => {
+                    place.insert(v, points.len());
+                    points.push(v);
+                }
+            }
+        }
+        out
+    }
+
+    /// A loop as a closed path, as drawn: from the start of the first path in it, the way that path
+    /// was drawn, ending exactly where it starts; with that first path.
+    fn contour(&self, mut ways: Vec<Way>) -> (usize, Path) {
+        let first = |ways: &[Way]| (0..ways.len()).min_by_key(|&k| ways[k].0).unwrap_or(0);
+        if !ways[first(&ways)].1 {
+            ways.reverse();
+            for w in &mut ways {
+                w.1 = !w.1;
+            }
+        }
+        let k = first(&ways);
+        ways.rotate_left(k);
+        let mut run = self.path(ways[0]);
+        for &w in &ways[1..] {
+            run.segs.extend(self.path(w).segs);
+        }
+        let start = run.start;
+        if let Some(last) = run.segs.last_mut() {
+            match last {
+                Seg::Line(p) | Seg::Arc { to: p, .. } | Seg::Cubic(_, _, p) => *p = start,
+            }
+        }
+        run.closed = true;
+        (ways[0].0, run)
+    }
+}
+
+/// Joins open paths end to end into contours and strokes; closed shapes are kept as they are.
+/// Pieces shorter than [`JOIN`] are left out first.
+///
+/// Contours come first, and never take in a stroke, which would open them: where three pieces or
+/// more meet, each group of pieces that close is walked round its outside, which is its contour
+/// (or its contours, where they touch at a corner), and what is left inside is taken again. A
+/// piece no loop runs through (a line from a contour to nowhere, an axis drawn across one between
+/// two of its corners once the outline is taken, a line between two contours) is a stroke, and
+/// the strokes are joined end to end into the longest runs they make: where three or more meet,
+/// those left over start runs of their own. Each run keeps the way its first piece was drawn, and
+/// they come in the order of their first pieces.
+pub fn chain(shapes: Vec<Shape>) -> Vec<Shape> {
+    let mut out = Vec::new();
+    let mut open = Vec::new();
+    for s in shapes {
+        match s {
+            Shape::Path(p) if !p.closed => open.extend(without_specks(p)),
+            other => out.push(other),
+        }
+    }
+    let g = Pieces::new(open);
+    let n = g.paths.len();
+    // Each run, with the first path in it.
+    let mut runs: Vec<(usize, Path)> = Vec::new();
+    let mut live = vec![true; n];
+    let mut stroke = vec![false; n];
+    loop {
+        for (i, bridge) in g.bridges(&live).into_iter().enumerate() {
+            if bridge {
+                live[i] = false;
+                stroke[i] = true;
+            }
+        }
+        if !live.contains(&true) {
+            break;
+        }
+        // Each group's outside: of its faces, the one of least area, the only one clockwise.
+        let group = g.groups(&live);
+        let mut outside: Vec<Option<(f64, Vec<Way>)>> = vec![None; g.points];
+        for face in g.faces(&live) {
+            let area: f64 = face.iter().map(|w| g.area(*w)).sum();
+            let k = group[g.tail(face[0])];
+            if outside[k].as_ref().is_none_or(|(least, _)| area < *least) {
+                outside[k] = Some((area, face));
+            }
+        }
+        for (_, walk) in outside.into_iter().flatten() {
+            for ways in g.loops(&walk) {
+                // A loop that runs along a piece and back (only crossing pieces can make one) is
+                // no contour: its pieces are strokes.
+                let twice = ways.iter().enumerate().any(|(k, w)| ways[..k].iter().any(|v| v.0 == w.0));
+                for w in &ways {
+                    live[w.0] = false;
+                    stroke[w.0] = twice;
+                }
+                if !twice {
+                    runs.push(g.contour(ways));
+                }
+            }
+        }
+    }
+    // The strokes, end to end: forward from each one's end, then back from its start.
+    let mut at: Vec<Vec<usize>> = vec![Vec::new(); g.points];
+    for i in (0..n).filter(|i| stroke[*i]) {
+        at[g.ends[i][0]].push(i);
+        at[g.ends[i][1]].push(i);
+    }
+    let mut used = vec![false; n];
+    for first in 0..n {
+        if !stroke[first] || used[first] {
+            continue;
+        }
+        used[first] = true;
+        let mut run = g.paths[first].clone();
+        let [mut tail, mut head] = g.ends[first];
+        while let Some(i) = at[head].iter().copied().find(|i| !used[*i]) {
+            used[i] = true;
+            let w = (i, g.ends[i][0] == head);
+            head = g.head(w);
+            run.segs.extend(g.path(w).segs);
+        }
+        while let Some(i) = at[tail].iter().copied().find(|i| !used[*i]) {
+            used[i] = true;
+            let w = (i, g.ends[i][1] == tail);
+            tail = g.tail(w);
+            let mut before = g.path(w);
+            before.segs.extend(run.segs);
+            run = before;
+        }
+        runs.push((first, run));
+    }
+    runs.sort_by_key(|(first, _)| *first);
+    out.extend(runs.into_iter().map(|(_, p)| Shape::Path(p)));
     out
 }
 
@@ -955,6 +1294,61 @@ mod tests {
         let [Shape::Path(p)] = &round[..] else { panic!("{round:?}") };
         let b = round[0].bounds();
         assert!(p.closed && near(b.min, [-10.0, -10.0]) && near(b.max, [10.0, 10.0]), "{b:?}");
+    }
+
+    fn line(a: P, b: P) -> Shape {
+        Shape::Path(Path { start: a, segs: vec![Seg::Line(b)], closed: false })
+    }
+
+    #[test]
+    fn an_axis_across_an_outline_never_opens_it() {
+        // A diamond mirrored about its axis: each half drawn to the axis' ends, the axis drawn
+        // first, as a mirror line is.
+        let (t, r, b, l) = ([0.0, 10.0], [5.0, 0.0], [0.0, -10.0], [-5.0, 0.0]);
+        let joined = chain(vec![line(t, b), line(t, r), line(r, b), line(b, l), line(l, t)]);
+        assert_eq!(joined.len(), 2, "{joined:#?}");
+        // The axis a stroke of its own; the outline closed, all four sides, as its first side runs.
+        assert_eq!(joined[0], line(t, b));
+        let Shape::Path(outline) = &joined[1] else { panic!("{joined:#?}") };
+        assert_eq!((outline.closed, outline.start, outline.segs.clone()), (true, t, vec![Seg::Line(r), Seg::Line(b), Seg::Line(l), Seg::Line(t)]));
+        // The same with the axis drawn last, and a line beyond each of its ends.
+        let joined = chain(vec![line(t, r), line(r, b), line(b, l), line(l, t), line([0.0, 15.0], t), line(t, b), line(b, [0.0, -15.0])]);
+        assert_eq!(joined.len(), 2, "{joined:#?}");
+        assert!(matches!(&joined[0], Shape::Path(p) if p.closed && p.segs.len() == 4), "{joined:#?}");
+        assert!(matches!(&joined[1], Shape::Path(p) if !p.closed && p.start == [0.0, 15.0] && p.end() == [0.0, -15.0] && p.segs.len() == 3), "{joined:#?}");
+    }
+
+    #[test]
+    fn a_line_from_a_contour_is_a_stroke_and_the_contour_stays_closed() {
+        // A circle drawn as two arcs, a stick out of it drawn first.
+        let arc = |a: P, b: P| Shape::Path(Path { start: a, segs: vec![Seg::Arc { c: [0.0, 0.0], to: b, ccw: true }], closed: false });
+        let joined = chain(vec![line([10.0, 0.0], [20.0, 0.0]), arc([10.0, 0.0], [-10.0, 0.0]), arc([-10.0, 0.0], [10.0, 0.0])]);
+        assert_eq!(joined.len(), 2, "{joined:#?}");
+        assert_eq!(joined[0], line([10.0, 0.0], [20.0, 0.0]));
+        let Shape::Path(round) = &joined[1] else { panic!("{joined:#?}") };
+        let bounds = joined[1].bounds();
+        assert!(round.closed && round.segs.len() == 2 && near(bounds.min, [-10.0, -10.0]) && near(bounds.max, [10.0, 10.0]), "{round:?}");
+        // Three strokes that meet: two make a run, the one left over a run of its own.
+        let joined = chain(vec![line([0.0, 0.0], [5.0, 0.0]), line([5.0, 0.0], [10.0, 0.0]), line([5.0, 0.0], [5.0, 5.0])]);
+        assert_eq!(joined.iter().map(|s| matches!(s, Shape::Path(p) if !p.closed)).collect::<Vec<_>>(), [true, true]);
+    }
+
+    #[test]
+    fn a_hole_that_touches_its_outline_and_contours_joined_by_a_line_all_close() {
+        let poly = |p: &[P]| -> Vec<Shape> { p.windows(2).map(|w| line(w[0], w[1])).collect() };
+        // A square, a triangle inside it touching its corner (0, 0), and a square beside it joined
+        // to it by a line between their corners.
+        let mut pieces = poly(&[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0], [0.0, 0.0]]);
+        pieces.extend(poly(&[[0.0, 0.0], [4.0, 1.0], [1.0, 4.0], [0.0, 0.0]]));
+        pieces.push(line([10.0, 10.0], [20.0, 20.0]));
+        pieces.extend(poly(&[[20.0, 20.0], [30.0, 20.0], [30.0, 30.0], [20.0, 30.0], [20.0, 20.0]]));
+        let joined = chain(pieces);
+        let closed: Vec<usize> = joined.iter().filter_map(|s| match s {
+            Shape::Path(p) if p.closed => Some(p.segs.len()),
+            _ => None,
+        }).collect();
+        assert_eq!(closed, [4, 3, 4], "{joined:#?}");
+        assert_eq!(joined.iter().filter(|s| !s.closed()).count(), 1, "the line between the squares");
     }
 
     #[test]
