@@ -5,3 +5,5 @@ host-check/Cargo.lock
 __pycache__/
 # Built by build.sh; GitHub releases carry them.
 /*.zip
+# What SolidCraft keeps of a design it saves over (a host test's, say).
+*.bak

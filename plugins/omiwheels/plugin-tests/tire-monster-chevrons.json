@@ -1,0 +1,59 @@
+{
+  "entry": "tire",
+  "description": "Monster chevrons, whose flat tops stood 1.5 mm past the tire's circle at their ends: turned round to its 165 mm",
+  "params": {
+    "class": "monster",
+    "tread": "chevrons"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Tire 165 x 70",
+          "Tire insert 165 x 70"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 828366.1
+      },
+      "bodies": [
+        {
+          "name": "Tire 165 x 70",
+          "volume_mm3": 598320.0,
+          "bbox": {
+            "min": [
+              -82.5,
+              -82.5,
+              0.0
+            ],
+            "max": [
+              82.5,
+              82.5,
+              70.0
+            ]
+          }
+        },
+        {
+          "name": "Tire insert 165 x 70",
+          "volume_mm3": 230046.0,
+          "bbox": {
+            "min": [
+              -75.1008,
+              -75.1008,
+              1.56
+            ],
+            "max": [
+              75.1008,
+              75.1008,
+              39.0157
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

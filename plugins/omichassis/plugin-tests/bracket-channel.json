@@ -1,0 +1,23 @@
+{
+  "entry": "bracket",
+  "description": "A U channel holding a grid beam on edge",
+  "params": {
+    "kind": "channel"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "U channel 3 x 10"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 2287.298
+      }
+    },
+    "tolerance": 0.001
+  }
+}

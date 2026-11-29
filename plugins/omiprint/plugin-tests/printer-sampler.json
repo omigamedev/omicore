@@ -1,0 +1,47 @@
+{
+  "entry": "printer",
+  "description": "The support-free sampler alone: a block with a pointed and a truncated teardrop and a hexagon lying down, a counterbore, a nut pocket and an insert pocket opening on the bed with the screw hole hung over each on four bridge layers, a blind hole ended by a 90 degree cone, and 45 degree chamfers on the bed; laid on its bottom",
+  "params": {
+    "mode": "pieces",
+    "ladder": false,
+    "press": false,
+    "fan": false,
+    "bridge_ladder": false,
+    "gap_card": false,
+    "sampler": true
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Support-free sampler M3"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 15951.04
+      },
+      "bodies": [
+        {
+          "name": "Support-free sampler M3",
+          "volume_mm3": 15951.04,
+          "bbox": {
+            "min": [
+              -46.0,
+              -8.0,
+              0.0
+            ],
+            "max": [
+              46.0,
+              8.0,
+              12.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "entry": "lbrn2",
+  "description": "Where the design lays the parts flat: the fin stands up, so it is left out with a warning in the notes",
+  "params": {
+    "placement": "design"
+  },
+  "design": "rover.sc",
+  "expect": {
+    "reply": {
+      "format": "omilaser-export.lbrn2",
+      "plugin": "OmiLaser Export",
+      "bytes": 17227
+    }
+  }
+}

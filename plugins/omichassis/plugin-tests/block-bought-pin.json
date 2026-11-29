@@ -1,0 +1,17 @@
+{
+  "entry": "block",
+  "description": "A bought pin: the steel rod that slides in the holes, as a reference",
+  "params": {
+    "kind": "pin",
+    "made": "bought"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 175.9292
+      }
+    },
+    "tolerance": 0.001
+  }
+}

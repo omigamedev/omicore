@@ -1,0 +1,9 @@
+{
+  "entry": "svg",
+  "description": "An empty design: refused",
+  "params": {},
+  "expect": {
+    "error": "unsupported",
+    "message": "the design has no laser parts"
+  }
+}
