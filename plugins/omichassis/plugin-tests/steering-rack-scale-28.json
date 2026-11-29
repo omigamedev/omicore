@@ -1,0 +1,324 @@
+{
+  "entry": "steering",
+  "description": "A rack from the scale in a 1/28 design: kingpins 64 mm apart, the scale's 57 widened as far as its rail needs past the travel",
+  "params": {
+    "mechanism": "rack"
+  },
+  "design": "scale-28.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "ackermann": {
+          "kingpins_mm": 64.0
+        },
+        "print_faces": [
+          "Servo saver pinion 25T",
+          "Steering rack m1 x5",
+          "Rack rail",
+          "Ball stud 4.8",
+          "Tie rod 4.8 x 17.44",
+          "Knuckle left",
+          "Stub axle 4 x 12.2",
+          "Knuckle right"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 18,
+      "total": {
+        "volume_mm3": 38793.02
+      },
+      "bodies": [
+        {
+          "name": "Standard servo (reference)",
+          "volume_mm3": 30419.68,
+          "bbox": {
+            "min": [
+              -40.9429,
+              -10.1,
+              -24.5
+            ],
+            "max": [
+              13.5571,
+              10.1,
+              17.5
+            ]
+          }
+        },
+        {
+          "name": "Servo saver pinion 25T",
+          "volume_mm3": 1816.116,
+          "bbox": {
+            "min": [
+              -37.9426,
+              -14.4902,
+              14.0
+            ],
+            "max": [
+              -9.0083,
+              14.4902,
+              19.0
+            ]
+          }
+        },
+        {
+          "name": "Steering rack m1 x5",
+          "volume_mm3": 1151.572,
+          "bbox": {
+            "min": [
+              -10.9429,
+              -17.75,
+              14.0
+            ],
+            "max": [
+              -1.6929,
+              17.75,
+              19.0
+            ]
+          }
+        },
+        {
+          "name": "Rack rail",
+          "volume_mm3": 628.6577,
+          "bbox": {
+            "min": [
+              -8.1929,
+              -8.2895,
+              11.0
+            ],
+            "max": [
+              5.0071,
+              8.2895,
+              15.2
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 4.8",
+          "volume_mm3": 109.362,
+          "bbox": {
+            "min": [
+              -8.4814,
+              9.4616,
+              19.0
+            ],
+            "max": [
+              -1.9045,
+              16.0384,
+              26.6057
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 4.8 (Ball stud 4.8:2)",
+          "volume_mm3": 109.362,
+          "bbox": {
+            "min": [
+              -8.4814,
+              -16.0384,
+              19.0
+            ],
+            "max": [
+              -1.9045,
+              -9.4616,
+              26.6057
+            ]
+          }
+        },
+        {
+          "name": "Tie rod 4.8 x 17.44",
+          "volume_mm3": 767.9369,
+          "bbox": {
+            "min": [
+              -9.3679,
+              8.575,
+              22.4107
+            ],
+            "max": [
+              -1.0179,
+              34.363,
+              27.9807
+            ]
+          }
+        },
+        {
+          "name": "Tie rod 4.8 x 17.44 (Tie rod 4.8 x 17.44:2)",
+          "volume_mm3": 767.9369,
+          "bbox": {
+            "min": [
+              -9.3679,
+              -34.363,
+              22.4107
+            ],
+            "max": [
+              -1.0179,
+              -8.575,
+              27.9807
+            ]
+          }
+        },
+        {
+          "name": "Knuckle left",
+          "volume_mm3": 1055.528,
+          "bbox": {
+            "min": [
+              -9.1929,
+              26.188,
+              8.2967
+            ],
+            "max": [
+              5.5474,
+              34.588,
+              21.7033
+            ]
+          }
+        },
+        {
+          "name": "Stub axle 4 x 12.2",
+          "volume_mm3": 127.5853,
+          "bbox": {
+            "min": [
+              -2.0,
+              26.188,
+              13.0
+            ],
+            "max": [
+              1.4,
+              38.388,
+              17.0
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 4.8 (Ball stud 4.8:3)",
+          "volume_mm3": 109.362,
+          "bbox": {
+            "min": [
+              -4.5582,
+              28.7116,
+              20.4073
+            ],
+            "max": [
+              2.1271,
+              35.2884,
+              28.4354
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 4.8 (Ball stud 4.8:4)",
+          "volume_mm3": 109.362,
+          "bbox": {
+            "min": [
+              -2.1271,
+              28.7116,
+              1.5646
+            ],
+            "max": [
+              4.5582,
+              35.2884,
+              9.5927
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 4.8 (Ball stud 4.8:5)",
+          "volume_mm3": 109.362,
+          "bbox": {
+            "min": [
+              -8.4814,
+              26.8996,
+              19.0
+            ],
+            "max": [
+              -1.9045,
+              33.4765,
+              26.6057
+            ]
+          }
+        },
+        {
+          "name": "Knuckle right",
+          "volume_mm3": 1055.528,
+          "bbox": {
+            "min": [
+              -9.1929,
+              -34.588,
+              8.2967
+            ],
+            "max": [
+              5.5474,
+              -26.188,
+              21.7033
+            ]
+          }
+        },
+        {
+          "name": "Stub axle 4 x 12.2 (Stub axle 4 x 12.2:2)",
+          "volume_mm3": 127.5853,
+          "bbox": {
+            "min": [
+              -1.4,
+              -38.388,
+              13.0
+            ],
+            "max": [
+              2.0,
+              -26.188,
+              17.0
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 4.8 (Ball stud 4.8:6)",
+          "volume_mm3": 109.362,
+          "bbox": {
+            "min": [
+              -4.5582,
+              -35.2884,
+              20.4073
+            ],
+            "max": [
+              2.1271,
+              -28.7116,
+              28.4354
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 4.8 (Ball stud 4.8:7)",
+          "volume_mm3": 109.362,
+          "bbox": {
+            "min": [
+              -2.1271,
+              -35.2884,
+              1.5646
+            ],
+            "max": [
+              4.5582,
+              -28.7116,
+              9.5927
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 4.8 (Ball stud 4.8:8)",
+          "volume_mm3": 109.362,
+          "bbox": {
+            "min": [
+              -8.4814,
+              -33.4765,
+              19.0
+            ],
+            "max": [
+              -1.9045,
+              -26.8996,
+              26.6057
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

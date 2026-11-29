@@ -26,6 +26,14 @@ fn built(entry: &str, params: Value) -> (Fake, Value) {
     (h, out)
 }
 
+/// Builds `entry` with `params` at the scale 1/`n`, or panics with why it could not.
+fn built_at(n: u32, entry: &str, params: Value) -> (Fake, Value) {
+    let mut h = Fake::default();
+    h.set_param("omi_scale", &n.to_string(), "");
+    let out = build(&mut h, entry, params.clone()).unwrap_or_else(|e| panic!("1/{n} {entry} {params}: {e:?}"));
+    (h, out)
+}
+
 /// The field a refusal names, after checking that nothing was asked of the design but its
 /// settings and whether the run is a preview.
 fn refused(entry: &str, params: Value) -> &'static str {
@@ -981,7 +989,7 @@ fn a_bought_horn_screws_to_the_saver_and_a_micro_servo_takes_its_spline() {
 #[test]
 fn steering_refuses_what_the_servo_or_the_car_cannot_take() {
     assert_eq!(refused("steering", json!({"kingpins": 90})), "kingpins");
-    assert_eq!(refused("steering", json!({"arm": 40})), "kingpins");
+    assert_eq!(refused("steering", json!({"arm": 40, "kingpins": 160})), "kingpins");
     assert_eq!(refused("steering", json!({"mechanism": "rack", "arm": 40, "kingpins": 400, "lock": 45})), "arm");
 }
 
@@ -1084,15 +1092,21 @@ fn the_ackermann_table_is_the_linkage_as_built() {
 #[test]
 fn the_saver_s_ball_seats_stand_on_its_arms_past_its_spokes() {
     // A bought horn's saver is larger than a spline's: a 15 mm arm's seats would fall in the
-    // pockets between its spokes, and so would a small scale's on a spline.
-    assert_eq!(refused("steering", json!({"horn": "bought"})), "arm");
-    assert_eq!(refused("steering", json!({"knuckles": false, "horn": "bought", "horn_radius": 7.5})), "arm");
-    let mut h = Fake::default();
-    h.set_param("omi_scale", "16", "");
-    assert!(matches!(build(&mut h, "steering", json!({})), Err(Failure::Input("arm", _))));
+    // pockets between its spokes, and so would a 9.5 mm arm's on a spline.
+    assert_eq!(refused("steering", json!({"horn": "bought", "arm": 15})), "arm");
+    assert_eq!(refused("steering", json!({"knuckles": false, "horn": "bought", "horn_radius": 7.5, "arm": 15})), "arm");
+    assert_eq!(refused("steering", json!({"arm": 9.5, "kingpins": 160})), "arm");
+    // Arms from the scale reach past the spokes, a bought horn's and at 1/16 too, the kingpins
+    // from the scale as far apart as they then need.
+    let (_, horn) = built_at(10, "steering", json!({"horn": "bought"}));
+    assert!(num(&horn["steering_arm"]["length_mm"]) >= 20.0 && num(&horn["ackermann"]["kingpins_mm"]) >= 9.0 * 20.0 + 12.0, "{}", horn["steering_arm"]);
+    // At 1/16 the scale's arm is 9.5: raised to what puts the 4.8 mm balls' M2 seats past the spokes.
+    let (_, small) = built_at(16, "steering", json!({}));
+    assert!(num(&small["steering_arm"]["length_mm"]) > 9.5 && num(&small["steering_arm"]["length_mm"]) < 12.5, "{}", small["steering_arm"]);
     // Where they fit, each seat's pilot has its wall clear of the pockets.
-    for params in [json!({}), json!({"servo": "micro"}), json!({"horn": "bought", "horn_radius": 3}), json!({"knuckles": false, "horn": "bought", "horn_radius": 7.5, "arm": 18, "kingpins": 220})] {
-        let (h, out) = built("steering", params.clone());
+    let cases = [(10, json!({})), (10, json!({"servo": "micro"})), (10, json!({"horn": "bought", "horn_radius": 3})), (10, json!({"knuckles": false, "horn": "bought", "horn_radius": 7.5, "arm": 18, "kingpins": 220})), (10, json!({"horn": "bought"})), (16, json!({})), (28, json!({}))];
+    for (n, params) in cases {
+        let (h, out) = built_at(n, "steering", params.clone());
         let saver = out["components"].as_array().unwrap().iter().filter_map(Value::as_str).find(|c| c.starts_with("Servo saver")).unwrap().to_string();
         let pockets = h.sketch(&format!("{saver} spokes profile")).unwrap();
         let seats = h.sketch(&format!("{saver} seats profile")).unwrap();
@@ -1101,6 +1115,24 @@ fn the_saver_s_ball_seats_stand_on_its_arms_past_its_spokes() {
             let outline::Piece::Circle { c, r } = seat else { panic!("{params}: {seat:?}") };
             let clear = -outline::clearance(&pockets, *c) - r;
             assert!(clear >= 1.6 - 1e-6, "{params}: a seat {clear} mm from the pockets");
+        }
+    }
+}
+
+#[test]
+fn a_rack_s_kingpins_from_the_scale_leave_its_rail_room_past_the_travel() {
+    // Down to 1/21 the scale's kingpins leave the rack's rail 5 mm each way past its travel; from
+    // 1/22 they are as far apart as that needs, and no further.
+    for n in [10, 16, 21, 22, 25, 28] {
+        let (_, out) = built_at(n, "steering", json!({"mechanism": "rack"}));
+        let kingpins = num(&out["ackermann"]["kingpins_mm"]);
+        let scale = (1600.0 / f64::from(n)).round();
+        let rail = num(&out["linkage"]["rail"]["length_mm"]);
+        assert!(rail >= 10.0 - 1e-6, "1/{n}: a {rail} mm rail");
+        if n <= 21 {
+            assert_eq!(kingpins, scale, "1/{n}");
+        } else {
+            assert!(kingpins > scale && rail < 12.0, "1/{n}: {kingpins} mm kingpins, a {rail} mm rail");
         }
     }
 }

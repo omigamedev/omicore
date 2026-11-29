@@ -284,8 +284,10 @@ tight) or by the servo's own **bought horn**, screwed to the hub at its holes' r
 upside down, its spline opening upward. The reply gives how far the servo turns each way to reach
 the lock; more than 60° is refused (servos turn about 45°). With bellcranks the saver is the right
 one, its arms' ball seats past its spokes: a horn's hub is larger than a spline's, so its arms
-must be longer (17 mm for a horn's holes at 7.5 mm), and arms that would put the seats between
-the spokes are refused.
+must be longer (17 mm for a horn's holes at 7.5 mm). Steering arms from the scale are that long or
+more (12 mm on a 25T spline, so at 1/13 and smaller they stay 12), and kingpins from the scale as
+far apart as the linkage then needs; arms you give that would put the seats between the spokes are
+refused.
 
 ## Blocks on the grid
 

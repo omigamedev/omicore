@@ -22,9 +22,12 @@ from plugin_tests import PluginTests, cmd  # noqa: E402
 
 chassis = PluginTests("omichassis")
 
-# The designs cases start from: a model at 1/8, and a printer whose holes come out 0.35 mm small.
+# The designs cases start from: models at 1/8, 1/16 and 1/28, and a printer whose holes come out
+# 0.35 mm small.
 designs = {
     "scale-8.sc": [cmd("parameters.add", name="omi_scale", expression="8")],
+    "scale-16.sc": [cmd("parameters.add", name="omi_scale", expression="16")],
+    "scale-28.sc": [cmd("parameters.add", name="omi_scale", expression="28")],
     "printer-profile.sc": [cmd("parameters.add", name="print_hole_comp", expression="0.35 mm", unit="mm")],
 }
 
@@ -80,9 +83,15 @@ cases = [
     ("steering-caster-kpi", "steering", "Knuckles on 20 degrees of caster and 10 of KPI: the arms solved for their balls turning about the leaning axes, up the knuckles", {"caster": 20, "kpi": 10}),
     ("steering-horn", "steering", "The linkage alone, its saver screwed to the servo's own horn at 7.5 mm, its 18 mm arms' ball seats past the saver's spokes",
      {"knuckles": False, "horn": "bought", "horn_radius": 7.5, "arm": 18, "kingpins": 220}),
+    ("steering-horn-from-scale", "steering", "A saver screwed to a bought horn at 10.5 mm: arms from the scale 20.5 mm, their ball seats past its spokes, and kingpins 197 mm apart for them",
+     {"horn": "bought"}, None, {"steering_arm": {"length_mm": 20.5}, "ackermann": {"kingpins_mm": 197.0}}),
+    ("steering-scale-16", "steering", "From the scale in a 1/16 design: 12 mm arms, the scale's 9.5 raised so the bellcranks' balls stand past the 25T saver's spokes, and kingpins 120 mm apart for them",
+     {}, "scale-16.sc", {"steering_arm": {"length_mm": 12.0}, "ackermann": {"kingpins_mm": 120.0}}),
+    ("steering-rack-scale-28", "steering", "A rack from the scale in a 1/28 design: kingpins 64 mm apart, the scale's 57 widened as far as its rail needs past the travel",
+     {"mechanism": "rack"}, "scale-28.sc", {"ackermann": {"kingpins_mm": 64.0}}),
     ("steering-wheel-alone", "steering", "The linkage alone for a 120 mm wheel: its balls 8 mm over the hub, 68 mm up", {"knuckles": False, "wheel": 120}, None, {"linkage": {"balls_height_mm": 68.0}}),
     ("steering-long-link-refused", "steering", "Kingpins 400 mm apart with 15 mm arms are refused: their drag link would be 295 mm, past a ball joint's 250", {"kingpins": 400}, None, None, "invalid_input"),
-    ("steering-horn-refused", "steering", "A bought horn's saver with 15 mm arms is refused: their ball seats would fall between its spokes", {"horn": "bought"}, None, None, "invalid_input"),
+    ("steering-horn-refused", "steering", "A bought horn's saver with 15 mm arms is refused: their ball seats would fall between its spokes", {"horn": "bought", "arm": 15}, None, None, "invalid_input"),
     ("steering-micro-threaded", "steering", "A micro servo's 21T saver, 60 % Ackermann, the links rod ends on threaded rods and bought balls",
      {"servo": "micro", "rod": "threaded", "ball": "bought", "bought_ball": "auto", "ackermann": 60},
      None, faces("Servo saver 21T", "Bellcrank", "Bellcrank post", "Drag link end 4.8 snap M3", "Tie rod end 4.8 snap M3", "Knuckle left", "Stub axle 5 x 17.4", "Knuckle right"), None),

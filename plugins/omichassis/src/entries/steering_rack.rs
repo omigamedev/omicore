@@ -60,6 +60,16 @@ impl RackPlan {
     }
 }
 
+/// The groove's closed end, in from the ball seat at that end of the rack.
+const GROOVE_IN: f64 = 5.0;
+
+/// The least half spacing of the rack's balls for its travel each way: its groove, closed
+/// `GROOVE_IN` in from a seat, holds a rail 5 mm or more each way besides the travel and the
+/// millimetre.
+pub(super) fn least_half(travel: f64) -> f64 {
+    travel + 6.0 + GROOVE_IN
+}
+
 pub fn rack_of(plan: &Plan) -> Result<RackPlan, Failure> {
     let Drive::Rack { half } = plan.linkage.drive else { unreachable!("a rack linkage") };
     let travel = plan.throw;
@@ -67,8 +77,8 @@ pub fn rack_of(plan: &Plan) -> Result<RackPlan, Failure> {
     // Teeth over the pinion's travel each way, and two more pitches.
     let teeth = ((2.0 * travel + 4.0 * pitch) / pitch).ceil() as u32;
     let length = 2.0 * half + 10.0;
-    let groove = half - 5.0;
-    if groove - travel < 6.0 {
+    let groove = half - GROOVE_IN;
+    if half < least_half(travel) - 1e-9 {
         return Err(Failure::Input("arm", format!("moves the rack {} mm each way, too far for a rail between its ends: shorter steering arms, or a smaller lock", mm(travel))));
     }
     Ok(RackPlan { half, travel, teeth, length, thickness: plan.saver.thickness, seat_y: -1.25 * MODULE - BACK / 2.0, groove, pinion: super::steering::pinion_of(&plan.saver) })
