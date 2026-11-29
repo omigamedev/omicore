@@ -85,9 +85,15 @@ fn build_rack(run: &mut Run, ctx: &Ctx, r: &RackPlan, thread: crate::hardware::S
     extrude(run, &name, "groove", hand, plane, &groove_section(ctx, r.seat_y), 0.0, 2.0 * r.groove, Op::Cut, json!({}))?;
     let seat = pilot(thread, pr.hole_comp);
     extrude(run, &name, "seats", hand, Plane::Across(-0.5), &[circle([-r.half, r.seat_y], seat / 2.0), circle([r.half, r.seat_y], seat / 2.0)], 0.0, r.thickness + 1.0, Op::Cut, json!({}))?;
-    // On the bar's underside between a seat and the groove's end.
-    run.print_face([round((r.half + r.groove) / 2.0), round(r.seat_y), 0.0])?;
+    // On the bar's underside between a seat and the groove's end, 2 mm off their line towards the
+    // bar's back: 1.5 mm and more from the seat's hole, the groove's corner and the back's edge.
+    run.print_face(rack_face(r))?;
     Ok(index)
+}
+
+/// Where the rack's print face is marked, in its frame as it prints.
+pub fn rack_face(r: &RackPlan) -> [f64; 3] {
+    [round((r.half + r.groove) / 2.0), round(r.seat_y - 2.0), 0.0]
 }
 
 /// Builds the rail's plate: in the rack's frame, its top under the rack's bar, the dovetail rail
@@ -300,4 +306,29 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> Result<
     note(&mut out, "notes", &notes);
     let _: V3 = [0.0; 3];
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entries::steering;
+    use crate::schema::Params;
+
+    #[test]
+    fn the_rack_s_face_is_clear_of_its_seat_its_groove_and_its_back() {
+        for values in [json!({"mechanism": "rack"}), json!({"mechanism": "rack", "arm": 10, "kingpins": 120}), json!({"mechanism": "rack", "arm": 25, "kingpins": 300, "lock": 40})] {
+            let ctx = Ctx::defaults();
+            let e = steering::entry();
+            let p = Params::check(&e, &values).unwrap();
+            let plan = steering::plan(&p, &ctx).unwrap();
+            let r = rack_of(&plan).unwrap();
+            let f = rack_face(&r);
+            let seat = pilot(plan.ball.thread(), ctx.printer.hole_comp) / 2.0;
+            let from_seat = (f[0] - r.half).hypot(f[1] - r.seat_y) - seat;
+            let mouth = RAIL_FOOT / 2.0 + ctx.printer.gap;
+            let from_groove = (f[0] - r.groove).hypot((f[1] - r.seat_y).abs() - mouth);
+            let from_back = f[1] - (-1.25 * MODULE - BACK);
+            assert!(from_seat >= 1.5 && from_groove >= 1.5 && from_back >= 1.5, "{values}: {from_seat} {from_groove} {from_back}");
+        }
+    }
 }
