@@ -28,10 +28,14 @@ Add the crate to the workspace's `members`. `./build.sh --plugin <id>` builds it
 
 - `META`: `manifest::Meta` with the id, name, version (`env!("CARGO_PKG_VERSION")`), a one-line
   description, `min_host_version` `"0.51.0"`, `updates` `"omigamedev/<id>"` and the group icons.
-- `COMMANDS`: every SolidCraft command the plugin calls, sorted. The manifest lists them and
-  SolidCraft refuses any other.
-- `plugin_json()`: `manifest::manifest(&META, &entries, &COMMANDS, hooks)`.
-- `omicore::command_plugin!(crate::entries::execute)` (or the plugin's Edit dispatcher).
+- `COMMANDS`: every SolidCraft command the plugin's entries call, sorted. The manifest lists them
+  (with Edit's, see below) and SolidCraft refuses any other.
+- `EDIT`: which entries Edit part changes ([Edit part](#edit-part)).
+- `plugin_json()`: `EDIT.manifest(&COMMANDS, hooks)` (without Edit,
+  `manifest::manifest(&META, &entries, &COMMANDS, hooks)`).
+- `omicore::command_plugin!(edit = crate::EDIT)`, or with a dialog hook
+  `omicore::command_plugin!(edit = crate::EDIT, hook = crate::entries::update_fields)` (without
+  Edit, `omicore::command_plugin!(crate::entries::execute)`).
 
 An **exporter** (File › Export, capability `formats@0.2`; OmiLaser Export is the example) is a
 plugin of its own, since SolidCraft allows one kind of entry per plugin. Its slots are
@@ -159,6 +163,98 @@ travel, angles, clearances), the hardware to buy for bought-part options, and pr
 Every part prints complete by default: printed pins, snaps, bushings, springs and shafts.
 Wherever a bought part could go, the form offers it, and the part takes its seat or adaptor:
 screws and inserts, steel pins and shafts, bearings, springs, pivot balls.
+
+## Edit part
+
+Every part stays editable: `omicore::edit` records each run of an editable entry in the design
+(its inputs, parts, placements, sketches, features, joints and picked bodies) and gives the plugin
+an `edit` entry, **Edit part**, that reopens the form that made a picked part and changes the part
+in place. A plugin adopts it in `src/lib.rs`, and nothing in its entries changes:
+
+```rust
+/// The entries whose parts Edit part changes.
+pub const EDITABLE: [&str; 3] = ["rim", "tire", "hub"];
+
+pub const EDIT: omicore::edit::Edit = omicore::edit::Edit::new(&META, &EDITABLE, entries::all, entries::build);
+
+pub fn plugin_json() -> String {
+    EDIT.manifest(&COMMANDS, false)
+}
+
+omicore::command_plugin!(edit = crate::EDIT);
+```
+
+- `Edit::new(&META, &editable, forms, run)`: the entries to record, the function giving every
+  entry's form, and the one running an entry. An entry left out runs as before, unrecorded (a
+  check that makes nothing). `.naming(…)` changes the entry's words (OmiGears' *Edit gear*, its
+  `gear` pick) and `.older(…)` reads records older than parts; neither is needed.
+- A plugin with a dialog hook names it beside Edit,
+  `omicore::command_plugin!(edit = crate::EDIT, hook = crate::entries::update_fields)`.
+  SolidCraft fills the inputs a script leaves out of a hooked form with their defaults before the
+  entry runs, which an edit would take for inputs given; Edit's hook answers an edit (`op`) with
+  each field's recorded value as its default, over the plugin's own hook.
+- `EDIT.manifest` lists the entries and then `edit`, in the first editable entry's ribbon group,
+  and the commands: the plugin's own `COMMANDS` with Edit's (`omicore::edit::COMMANDS`), sorted.
+  Keep `COMMANDS` to what the entries call. The fake checks the same list when the plugin's
+  marker says so: `impl fake::Plugin for Mine { …; const EDIT: bool = true; }`.
+- Draw `icons/edit.svg` in `tools/make_icons.py`: one of the plugin's parts in the grey roles and
+  SolidCraft's edit pencil over it (OmiGears' kit has `pencil`).
+- Write a `## Editing a part` section in `publish/README.md`: the pick's "More about this field"
+  link opens it (`#editing-a-part`), and the tests that check every link find it. Say what an
+  edit keeps for the plugin's kinds of parts.
+- Add `EDIT.entry()` to the tests that check every form's help and links, test an edit of each
+  entry against the fake (`EDIT.execute(&mut h, entry, &json!({…, "op": "1"}))`), and give the
+  host tests a case of each: a design saved after a run (moved, its joints turned) that an edit
+  starts from, and an `edit` case that expects `interactive_required` (headless SolidCraft opens no
+  form).
+
+What a run must do for its parts to edit well, all of which `Run` does already:
+
+- Build each part with `run.part` and its features with `run.sketch` and `run.feature`, as a new
+  run would: an edit runs the entry again, and changes the record's steps in place where the new
+  run takes the same kinds of steps in the same order, else builds the part again in its
+  component. Keep a preview's steps the kinds the kept run makes.
+- Place a part again with `run.again`. The record keeps a part's other placements by its
+  component; `run.again_by`'s one-call copy names the placement it copies, which an edit does not
+  follow yet, so an entry that uses it (OmiWheels' track) is left out of the editable ones.
+- Leave out an entry whose run is near its 256 host calls: an edit takes more than a run, about
+  ten calls of its own and four for each sketch it changes in place, where a run takes one.
+- Name everything from the inputs (`Run` adds the suffix): names follow the inputs on an edit,
+  except names the user gave.
+- Give points and axes in the design's coordinates through `run.world` and `run.axis`: an edit
+  puts a part back at its component's origin while such features change.
+- Read the design only with the commands an edit's plan may ask (`omicore::edit`'s `READS`:
+  `parameters.list`, `plugin.preview`, `inspect.*`, `model.*`, `body.print_faces`…): the plan
+  asks the design itself, so it refuses what the run will.
+- An entry that picks bodies takes its picks as `pick` or `picks` fields made `.optional()`, and
+  refuses a new run without them: the edit form opens without them (SolidCraft checks a pick
+  against the geometry as it is now, which the run changed), and the edit keeps the recorded ones.
+- An entry that changes bodies it did not make (cuts the user's body into pieces, renames or hides
+  it) is remade on an edit: what it made goes, the bodies are put back, and it runs again. One
+  that only adds features to a user's body (holes) is changed in place like a part.
+
+A script edits a part by running its entry with `op`, the record's key, and the inputs it changes:
+they are laid over the recorded ones.
+
+- SolidCraft drops a call's input whose condition fails as it reads the call, and a script that
+  edits leaves the fields the condition names to the record. So `Edit::written` writes an editable
+  entry's conditions lenient (`schema::lenient`): each part a missing field fails (`Is`, `OneOf`,
+  `On`) is written as its complement, which a missing field passes, joined with its field's own
+  condition, so that the form shows what it showed. The manifest's tests compare each field with
+  `EDIT.written()`, not with the entries as declared.
+- An input that the recorded inputs would leave unread (a module for a gear sized by a pitch) is
+  refused before anything changes, naming the fields to give with it (`schema::held_back`). A
+  form's call gives every field that shows, so only a script's can be refused.
+- An entry with a dialog hook is written as declared: SolidCraft gives each field a script leaves
+  out its default before it reads the conditions, so a script that edits through it gives the
+  fields that control its inputs too (OmiPrint's test pieces: `"mode": "pieces"`).
+- A record keeps its format (`v`). When what an entry makes of its inputs changes, bump
+  `omicore::edit`'s `FORMAT` and spell the older records' inputs out in `.older(...)`, which may
+  say what it kept in the edit's reply: OmiGears keeps 0.50.3's printed fits as a Custom fit. The
+  format is every plugin's, so `.older` names the formats it changes by number (`format < 3`),
+  never "older than now".
+- `omicore::fake::passed(&plugin_json(), entry, &params)` gives what SolidCraft hands an entry
+  without a hook for a script's call: test scripted edits through it.
 
 ## Laser parts and their role names
 

@@ -1,0 +1,64 @@
+{
+  "entry": "printer",
+  "description": "The recorded test pieces' press-fit ladder made for a 3 mm pin: both pieces changed in place where they lie, their chamfers changed at their origins",
+  "params": {
+    "mode": "pieces",
+    "press": true,
+    "pin": 3,
+    "op": "1"
+  },
+  "design": "recorded-pieces.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "in place",
+        "record": "1",
+        "print_faces": [
+          "Hole ladder 2-10 mm +0.2",
+          "Press-fit ladder 3 mm -0.15 to +0.15"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 5076.479
+      },
+      "bodies": [
+        {
+          "name": "Hole ladder 2-10 mm +0.2",
+          "volume_mm3": 3588.441,
+          "bbox": {
+            "min": [
+              -60.75,
+              -8.1,
+              0.0
+            ],
+            "max": [
+              8.35,
+              8.1,
+              4.0
+            ]
+          }
+        },
+        {
+          "name": "Press-fit ladder 3 mm -0.15 to +0.15",
+          "volume_mm3": 1488.039,
+          "bbox": {
+            "min": [
+              14.35,
+              -8.1,
+              0.0
+            ],
+            "max": [
+              60.75,
+              1.25,
+              4.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

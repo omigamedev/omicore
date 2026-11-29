@@ -10,6 +10,7 @@ pub(crate) struct Wheels;
 
 impl Plugin for Wheels {
     const COMMANDS: &'static [&'static str] = &COMMANDS;
+    const EDIT: bool = true;
 }
 
 /// The fake host, holding OmiWheels to the commands its manifest lists.
@@ -80,16 +81,17 @@ fn the_manifest_is_written_from_the_entries() {
     assert!(text.len() < 64 * 1024, "plugin.json is {} bytes; SolidCraft reads at most 64 KiB", text.len());
     assert!(DESCRIPTION.chars().count() <= 240, "SolidCraft takes a description of at most 240 characters");
     let names: Vec<&str> = m["runtime"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["rim", "tire", "hub", "track"]);
+    assert_eq!(names, ["rim", "tire", "hub", "track", "edit"]);
     assert_eq!((&m["id"], &m["name"], &m["version"], &m["min_host_version"]), (&json!("omiwheels"), &json!("OmiWheels"), &json!(env!("CARGO_PKG_VERSION")), &json!("0.51.0")));
     assert_eq!(m["updates"], json!({"github": "omigamedev/omiwheels"}));
-    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Wheels", "icon": "icons/wheels.svg", "entries": ["rim", "tire", "hub", "track"]}]));
+    assert_eq!(m["runtime"]["ribbon_groups"], json!([{"label": "Wheels", "icon": "icons/wheels.svg", "entries": ["rim", "tire", "hub", "track", "edit"]}]));
     // The commands it may call, sorted, as the guide asks.
     let mut sorted = COMMANDS.to_vec();
     sorted.sort_unstable();
     assert_eq!(sorted, COMMANDS);
-    // Every field, its shared definition inlined, is the field as its entry declares it.
-    for (entry, written) in entries::all().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
+    // Every field, its shared definition inlined, is the field as its entry declares it, its
+    // condition as an editable entry's is written (`Edit::written`).
+    for (entry, written) in EDIT.written().iter().zip(m["runtime"]["entries"].as_array().unwrap()) {
         for field in &entry.fields {
             let property = &written["input_schema"]["properties"][field.key];
             let mut full = match property.get("$ref").and_then(Value::as_str) {
@@ -114,7 +116,7 @@ fn the_manifest_is_written_from_the_entries() {
 #[test]
 fn every_field_explains_itself_and_every_picture_is_in_the_package() {
     let mut named = std::collections::BTreeSet::new();
-    for entry in entries::all() {
+    for entry in entries::all().into_iter().chain([EDIT.entry()]) {
         for field in &entry.fields {
             assert!(!field.help.is_empty(), "{}.{} has no help", entry.name, field.key);
             if let Some(url) = field.link {
@@ -165,7 +167,7 @@ fn every_field_explains_itself_and_every_picture_is_in_the_package() {
 /// {"hex": "17"}` would make the class's pocket, `hub {"pin_diameter": 3}` the hex's 2 mm slot.
 #[test]
 fn no_field_is_lost_by_a_script_that_leaves_its_controller_out() {
-    for entry in entries::all() {
+    for entry in entries::all().into_iter().chain([EDIT.entry()]) {
         assert!(schema::dropped_when_left_out(&entry).is_empty(), "{}: {:?}", entry.name, schema::dropped_when_left_out(&entry));
     }
     let when = |entry: &str, key: &str| entries::find(entry).unwrap().field(key).unwrap().schema()["x-solidcraft-visible-when"].clone();
@@ -193,7 +195,7 @@ fn every_help_link_opens_a_section_of_the_readme() {
         .map(|h| h.trim_start_matches('#').trim().to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-' || *c == '_').collect::<String>().replace(' ', "-"))
         .collect();
     let mut linked = std::collections::BTreeSet::new();
-    for entry in entries::all() {
+    for entry in entries::all().into_iter().chain([EDIT.entry()]) {
         for field in &entry.fields {
             if let Some(url) = field.link {
                 let anchor = url.rsplit_once('#').unwrap().1;
@@ -203,7 +205,7 @@ fn every_help_link_opens_a_section_of_the_readme() {
         }
     }
     // Every section the readme module names is linked from some field.
-    assert_eq!(linked.len(), 15, "{linked:?}");
+    assert_eq!(linked.len(), 16, "{linked:?}");
 }
 
 #[test]
@@ -891,6 +893,107 @@ fn every_input_of_every_entry_can_change_without_the_plugin_failing() {
         }
     }
     assert!(runs > 600, "{runs}");
+}
+
+// ---- Edit part --------------------------------------------------------------------------------
+
+/// Runs `entry` as the plugin does: through Edit, which records the run, or, given `op`, edits
+/// the parts of that record.
+fn edit(h: &mut Fake, entry: &str, params: Value) -> Value {
+    EDIT.execute(h, entry, &params).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"))
+}
+
+/// Where placement `occurrence` is, as a placement.
+fn place(h: &Fake, occurrence: u64) -> omicore::model::Place {
+    let m = h.placement(occurrence).unwrap_or_else(|| omicore::model::Place::HOME.matrix());
+    let column = |c: usize| [m[c], m[4 + c], m[8 + c]];
+    omicore::model::Place { x: column(0), y: column(1), z: column(2), at: column(3) }
+}
+
+fn close(a: [f64; 3], b: [f64; 3]) {
+    assert!((0..3).all(|i| (a[i] - b[i]).abs() < 1e-6), "{a:?} is not {b:?}");
+}
+
+#[test]
+fn edit_part_opens_the_form_that_made_the_wheel_part_picked() {
+    let mut h = Fake::default();
+    let rim = edit(&mut h, "rim", json!({"tire": true, "tread": "ribs"}));
+    let hub = edit(&mut h, "hub", json!({"style": "clamp"}));
+    assert_eq!((rim["record"].clone(), hub["record"].clone()), (json!("1"), json!("2")));
+    // The tire was made with its rim: picking it opens the rim's form.
+    let tire = rim["bodies"][1].as_str().unwrap().to_owned();
+    let out = edit(&mut h, "edit", json!({"part": [{"type": "body", "name": tire}]}));
+    assert_eq!((out["entry"].clone(), out["record"].clone()), (json!("rim"), json!("1")));
+    assert_eq!(h.forms.last().unwrap(), &("rim".to_string(), json!({"tire": true, "tread": "ribs", "op": "1"})));
+    let out = edit(&mut h, "edit", json!({"part": [{"type": "face", "body": hub["body"], "index": 2}]}));
+    assert_eq!(out["entry"], json!("hub"));
+}
+
+#[test]
+fn a_wheel_is_changed_in_place_where_the_user_put_it_and_keeps_turning() {
+    use omicore::model::Place;
+    let mut h = Fake::default();
+    edit(&mut h, "rim", json!({"tire": true}));
+    let occurrences: Vec<u64> = h.comps.iter().map(|c| c.placed[0].0).collect();
+    let built: Vec<Place> = occurrences.iter().map(|o| place(&h, *o)).collect();
+    // The user stands the wheel on the car's side, and turns it a quarter on its joint.
+    let user = Place::about_x(std::f64::consts::FRAC_PI_2).then(&Place::shift([100.0, 50.0, 30.0]));
+    for (o, at) in occurrences.iter().zip(&built) {
+        h.put(*o, at.then(&user).matrix());
+    }
+    h.joints[0].value = 90.0;
+    h.forget_calls();
+    let out = edit(&mut h, "rim", json!({"width": 35, "op": "1"}));
+    assert_eq!((out["edited"].clone(), out["record"].clone()), (json!("in place"), json!("1")));
+    // The same parts, renamed for their new sizes, where the user put them.
+    assert!(h.args("component.create").is_empty() && h.args("component.delete").is_empty());
+    assert_eq!(h.comps.iter().map(|c| c.placed[0].0).collect::<Vec<_>>(), occurrences);
+    assert_eq!(out["components"][0], json!("Rim 55.9 x 35"));
+    assert_eq!(h.comps[0].name, "Rim 55.9 x 35");
+    // The tire where a new wheel of these inputs has it on its rim, moved as the user moved it.
+    let mut fresh = Fake::default();
+    build(&mut fresh, "rim", json!({"tire": true, "width": 35})).unwrap();
+    let on_rim = place(&fresh, fresh.comps[1].placed[0].0);
+    close(place(&h, occurrences[0]).at, user.at);
+    close(place(&h, occurrences[1]).at, on_rim.then(&user).at);
+    assert!((on_rim.at[2] - built[1].at[2]).abs() > 0.1, "the tire moved on the wider rim");
+    // Joined again, the rim turned as far as it was.
+    assert_eq!(h.joints.len(), 3);
+    assert_eq!(h.joints[0].value, 90.0);
+    let kinds: Vec<&str> = h.args("joint.as_built").iter().map(|j| j["type"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["revolute", "rigid", "rigid"]);
+    // Every part marked again on its print face, where it is now.
+    assert_eq!(out["print_faces"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn a_hub_of_another_style_is_built_again_in_its_component_and_loses_its_pin() {
+    let mut h = Fake::default();
+    let out = edit(&mut h, "hub", json!({}));
+    assert_eq!(out["components"].as_array().unwrap().len(), 2, "a pinned hex and its printed pin");
+    let (hub, pin) = (h.comps[0].id, h.comps[1].id);
+    h.forget_calls();
+    let out = edit(&mut h, "hub", json!({"style": "clamp", "op": "1"}));
+    assert_eq!(out["edited"], json!("rebuilt"));
+    assert_eq!(h.args("component.delete"), [&json!({"component": pin})]);
+    assert_eq!((h.comps.len(), h.comps[0].id), (1, hub));
+    assert!(h.timeline.iter().all(|f| f.component == hub));
+    // And back: the pin is a part again, held in its slot.
+    let out = edit(&mut h, "hub", json!({"style": "pinned", "op": "1"}));
+    assert_eq!(out["components"].as_array().unwrap().len(), 2);
+    assert_eq!(h.joints.len(), 1);
+}
+
+#[test]
+fn a_tire_takes_another_tread_and_its_lugs_follow() {
+    let mut h = Fake::default();
+    edit(&mut h, "tire", json!({"tread": "blocks"}));
+    let tire = h.comps[0].id;
+    let out = edit(&mut h, "tire", json!({"tread_layer": 1.5, "op": "1"}));
+    assert_eq!(out["edited"], json!("in place"));
+    let out = edit(&mut h, "tire", json!({"tread": "slick", "op": "1"}));
+    assert_eq!((out["edited"].clone(), h.comps[0].id), (json!("rebuilt"), tire));
+    assert!(made(&h, "solid.pattern.circular").iter().all(|p| !p.name.starts_with("Tire")), "a slick has no lugs");
 }
 
 // ---- track -------------------------------------------------------------------------------------

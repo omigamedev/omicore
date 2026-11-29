@@ -5,7 +5,7 @@
 //! sketches, the forms and the components come from [`omicore`]; OmiGears adds:
 //!
 //! - [`entries`]: the commands.
-//! - [`edit`]: records of what each run made, and Edit gear.
+//! - [`edit`]: what OmiGears' oldest records mean; omicore keeps the records and runs Edit gear.
 
 // The shared modules, under the names the entries have always used.
 pub use omicore::{bore, gear, manifest, mech, model, outline, schema, settings, sketch, tooth, Failure, Host};
@@ -73,14 +73,40 @@ fn group_icon(label: &str) -> &'static str {
     }
 }
 
+/// Every gear entry is editable.
+pub const EDITABLE: [&str; 19] = [
+    "spur",
+    "helical",
+    "herringbone",
+    "internal",
+    "rack",
+    "bevel",
+    "hypoid",
+    "worm",
+    "worm-wheel",
+    "cycloidal",
+    "planetary",
+    "planetary-gearbox",
+    "gear-train",
+    "cycloidal-drive",
+    "cycloidal-reducer",
+    "pulley",
+    "sprocket",
+    "ratchet",
+    "geneva",
+];
+
+/// Edit gear: omicore's record and Edit flow for every gear entry.
+pub const EDIT: omicore::edit::Edit = omicore::edit::Edit::new(&META, &EDITABLE, entries::all, entries::build)
+    .naming("gear", "Edit gear", "gear", "Gear", edit::HELP, "editing-a-gear")
+    .older(edit::older);
+
 /// `plugin.json`, written from the entries' declarations.
 pub fn plugin_json() -> String {
-    let mut entries = entries::all();
-    entries.push(edit::entry());
-    manifest::manifest(&META, &entries, &COMMANDS, false)
+    EDIT.manifest(&COMMANDS, false)
 }
 
-omicore::command_plugin!(crate::edit::execute);
+omicore::command_plugin!(edit = crate::EDIT);
 
 #[cfg(test)]
 mod tests;

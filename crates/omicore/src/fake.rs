@@ -22,7 +22,14 @@ use std::marker::PhantomData;
 pub trait Plugin {
     /// The host commands the plugin may call: its manifest's `runtime.commands`.
     const COMMANDS: &'static [&'static str];
+    /// Whether the plugin declares Edit ([`crate::edit::Edit`]): its manifest then lists Edit's
+    /// commands too ([`crate::edit::COMMANDS`]).
+    const EDIT: bool = false;
 }
+
+/// The most bytes SolidCraft takes as a command's arguments or gives as its result: a run that
+/// asks for more fails, even when the plugin goes on.
+pub const MOST_JSON: usize = 1 << 20;
 
 /// A sketch or feature of the model's timeline.
 #[derive(Clone, Debug)]
@@ -782,11 +789,32 @@ impl<P> Fake<P> {
 
     fn delete(&mut self, id: u64) {
         if let Some(i) = self.timeline.iter().position(|f| f.id == id) {
-            self.timeline.remove(i);
+            let gone = self.timeline.remove(i);
             if let Some(m) = self.marker {
                 if i < m {
                     self.marker = Some(m - 1);
                 }
+            }
+            match gone.kind.as_str() {
+                // The box a split cut is whole again: the piece the split made goes back into it.
+                "solid.split_body" => {
+                    if let Some(k) = self.blocks.iter().position(|b| b.feature == id) {
+                        let piece = self.blocks.remove(k);
+                        if let Some(kept) = self.blocks.iter_mut().find(|b| b.sections.iter().any(|(_, s)| *s == id)) {
+                            kept.min = [0, 1, 2].map(|i| kept.min[i].min(piece.min[i]));
+                            kept.max = [0, 1, 2].map(|i| kept.max[i].max(piece.max[i]));
+                            kept.sections.retain(|(_, s)| *s != id);
+                        }
+                    }
+                }
+                // A body moved into a component is back where it came from.
+                "body.transfer" => {
+                    let from = gone.args["from"].as_u64().unwrap_or(0);
+                    if let Some(f) = self.timeline.iter_mut().find(|f| f.body.as_deref() == gone.args["body"].as_str()) {
+                        f.component = from;
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -794,6 +822,57 @@ impl<P> Fake<P> {
     fn joint(&self, key: &Value) -> Option<usize> {
         self.joints.iter().position(|j| key.as_u64() == Some(j.id) || key.as_str() == Some(j.name.as_str()))
     }
+}
+
+/// The inputs SolidCraft hands `entry` of the plugin whose `plugin.json` is `manifest` when a
+/// script calls it with `params`, for an entry without a dialog hook: those whose conditions
+/// (`x-solidcraft-visible-when`) hold as SolidCraft reads the call. A field the call leaves out,
+/// or one hidden by its own condition, is missing, and matches neither `eq` nor `in`. Inputs the
+/// entry does not declare (`op`) pass as they are.
+pub fn passed(manifest: &str, entry: &str, params: &Value) -> Value {
+    let m: Value = serde_json::from_str(manifest).expect("the manifest is JSON");
+    let schema = m["runtime"]["entries"].as_array().and_then(|all| all.iter().find(|e| e["name"] == json!(entry))).unwrap_or_else(|| panic!("the manifest has no entry {entry}"));
+    // Each property with its definition inlined, as SolidCraft inlines a `$ref`.
+    let mut properties = serde_json::Map::new();
+    for (key, property) in schema["input_schema"]["properties"].as_object().into_iter().flatten() {
+        let mut full = property.get("$ref").and_then(Value::as_str).and_then(|r| m["$defs"].get(r.trim_start_matches("#/$defs/"))).and_then(Value::as_object).cloned().unwrap_or_default();
+        full.extend(property.as_object().into_iter().flatten().filter(|(k, _)| *k != "$ref").map(|(k, v)| (k.clone(), v.clone())));
+        properties.insert(key.clone(), Value::Object(full));
+    }
+    fn equal(a: &Value, b: &Value) -> bool {
+        match (a.as_f64(), b.as_f64()) {
+            (Some(x), Some(y)) => x == y,
+            _ => a == b,
+        }
+    }
+    fn holds(condition: &Value, properties: &serde_json::Map<String, Value>, values: &Value, depth: u8) -> bool {
+        if let Some(all) = condition.get("all").and_then(Value::as_array) {
+            return all.iter().all(|c| holds(c, properties, values, depth));
+        }
+        if let Some(any) = condition.get("any").and_then(Value::as_array) {
+            return any.iter().any(|c| holds(c, properties, values, depth));
+        }
+        if let Some(not) = condition.get("not") {
+            return !holds(not, properties, values, depth);
+        }
+        let key = condition["field"].as_str().unwrap_or_default();
+        let value = values.get(key).filter(|v| !v.is_null()).filter(|_| shows(key, properties, values, depth + 1));
+        match (condition.get("eq"), condition.get("in").and_then(Value::as_array)) {
+            (Some(eq), _) => value.is_some_and(|v| equal(v, eq)),
+            (_, Some(among)) => value.is_some_and(|v| among.iter().any(|x| equal(v, x))),
+            _ => false,
+        }
+    }
+    fn shows(key: &str, properties: &serde_json::Map<String, Value>, values: &Value, depth: u8) -> bool {
+        depth > 16 || properties.get(key).and_then(|p| p.get("x-solidcraft-visible-when")).is_none_or(|c| holds(c, properties, values, depth))
+    }
+    let mut out = serde_json::Map::new();
+    for (key, value) in params.as_object().into_iter().flatten() {
+        if !properties.contains_key(key) || shows(key, &properties, params, 0) {
+            out.insert(key.clone(), value.clone());
+        }
+    }
+    Value::Object(out)
 }
 
 /// JSON merge patch: objects merge, `null` deletes, anything else replaces.
@@ -818,8 +897,40 @@ fn merge_patch(into: &mut Value, patch: &Value) {
 
 impl<P: Plugin> Host for Fake<P> {
     fn run(&mut self, command: &str, args: Value) -> Result<Value, Failure> {
-        assert!(P::COMMANDS.contains(&command), "{command} is not in the manifest's commands");
+        let listed = P::COMMANDS.contains(&command) || P::EDIT && crate::edit::COMMANDS.contains(&command);
+        assert!(listed, "{command} is not in the manifest's commands");
+        let size = args.to_string().len();
+        assert!(size <= MOST_JSON, "{command}'s arguments are {size} bytes: SolidCraft takes at most 1 MiB and fails the run");
         self.calls.push((command.into(), args.clone()));
+        let reply = self.answer(command, args)?;
+        let size = reply.to_string().len();
+        assert!(size <= MOST_JSON, "{command}'s reply is {size} bytes: SolidCraft gives at most 1 MiB and fails the run");
+        Ok(reply)
+    }
+    fn progress(&mut self, _: f32, _: &str) {}
+    fn cancelled(&mut self) -> bool {
+        false
+    }
+    fn open_form(&mut self, entry: &str, params: &Value) -> Result<(), Failure> {
+        self.forms.push((entry.into(), params.clone()));
+        Ok(())
+    }
+    fn log(&mut self, level: crate::Level, message: &str) {
+        self.messages.push((level, message.to_owned()));
+    }
+    fn read_data(&mut self, offset: u64, len: u32) -> Result<Vec<u8>, Failure> {
+        assert!((1..=MOST_JSON as u32).contains(&len), "storage.get-document reads 1 byte to 1 MiB, not {len}");
+        self.calls.push(("storage.get-document".into(), json!({"offset": offset, "len": len})));
+        let bytes = if self.storage.is_null() { Vec::new() } else { serde_json::to_vec(&self.storage).unwrap_or_default() };
+        let start = usize::try_from(offset).unwrap_or(usize::MAX).min(bytes.len());
+        let end = start.saturating_add(len as usize).min(bytes.len());
+        Ok(bytes[start..end].to_vec())
+    }
+}
+
+impl<P: Plugin> Fake<P> {
+    /// The answer to `command`, from the model.
+    fn answer(&mut self, command: &str, args: Value) -> Result<Value, Failure> {
         let name = args.get("name").and_then(Value::as_str).map(str::to_owned);
         let fail = |why: String| Err(Failure::Command(command.to_owned(), why));
         Ok(match command {
@@ -907,9 +1018,10 @@ impl<P: Plugin> Host for Fake<P> {
                         self.grounded.push(occurrence);
                     }
                     self.comps.push(Comp { id: component, name, parent: 0, placed: vec![(occurrence, None)] });
+                    let from = self.timeline[i].component;
                     self.timeline[i].component = component;
                     let feature = self.id();
-                    self.timeline.push(Feat { id: feature, name: format!("BodyTransfer{}", made.len() + 1), component, kind: "body.transfer".into(), body: None, args: json!({"body": body}), error: None });
+                    self.insert(Feat { id: feature, name: format!("BodyTransfer{}", made.len() + 1), component, kind: "body.transfer".into(), body: None, args: json!({"body": body, "from": from}), error: None });
                     made.push(json!({"body": body, "component": component, "feature": feature}));
                 }
                 json!({"components": made})
@@ -1073,7 +1185,14 @@ impl<P: Plugin> Host for Fake<P> {
                 if let Some(m) = self.mesh_body(body) {
                     return Ok(json!({"body": body, "faces": m.listed_faces()}));
                 }
-                let Some(block) = self.block(body) else { return fail(format!("no body `{body}` the fake knows the faces of")) };
+                let Some(block) = self.block(body) else {
+                    // A body the fake knows no shape of has faces it cannot list; one there is not
+                    // is refused, as SolidCraft refuses it.
+                    if self.bodies().iter().any(|(b, _)| b == body) {
+                        return Ok(json!({"body": body, "faces": []}));
+                    }
+                    return fail(format!("no body `{body}` the fake knows the faces of"));
+                };
                 let faces: Vec<Value> = block
                     .faces()
                     .into_iter()
@@ -1438,17 +1557,6 @@ impl<P: Plugin> Host for Fake<P> {
             }
             _ => Value::Null,
         })
-    }
-    fn progress(&mut self, _: f32, _: &str) {}
-    fn cancelled(&mut self) -> bool {
-        false
-    }
-    fn open_form(&mut self, entry: &str, params: &Value) -> Result<(), Failure> {
-        self.forms.push((entry.into(), params.clone()));
-        Ok(())
-    }
-    fn log(&mut self, level: crate::Level, message: &str) {
-        self.messages.push((level, message.to_owned()));
     }
 }
 

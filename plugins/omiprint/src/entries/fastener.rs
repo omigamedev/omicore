@@ -134,7 +134,8 @@ pub fn entry() -> Entry {
     let side_slot = || When::Is("type", "nut").and(When::Is("entry", "slot"));
     let fields = vec![
         picks("faces", "Faces", &["face"], MOST_PICKS)
-            .help("Click where each hole goes, on any face of any body: the hole is drilled square to the face, centred where you click. Up to 8 picks, each a hole or a pattern's middle")
+            .optional()
+            .help("Click where each hole goes, on any face of any body: the hole is drilled square to the face, centred where you click. Up to 8 picks, each a hole or a pattern's middle. Editing holes, leave it empty to keep them where they are")
             .section("Where")
             .link(readme::PATTERNS),
         choice("pattern", "Pattern", "single", &PATTERNS).help("One hole at each pick, or a grid or a circle of them centred on it. A pattern's holes are one feature you can edit"),

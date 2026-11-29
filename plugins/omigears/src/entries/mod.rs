@@ -164,7 +164,7 @@ pub(crate) mod readme {
         };
     }
     pub const FORMS: &str = section!("what-every-form-has");
-    pub const EDITING: &str = section!("editing-a-gear");
+    // Edit gear's field links to `editing-a-gear` (`crate::EDIT`'s anchor).
     pub const SPUR: &str = section!("spur-helical-and-herringbone-gears");
     pub const RINGS: &str = section!("internal-gears-racks-and-planetary-sets");
     pub const BEVEL: &str = section!("bevel-and-hypoid-gears");
