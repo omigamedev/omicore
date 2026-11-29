@@ -26,7 +26,7 @@
       ],
       "colours": {"* mold top": "blue", "* mold bottom": "silver"},
       "body_colours": {"Steering arm": "orange"},
-      "camera": {"yaw": -20, "pitch": 42, "fov": 22, "fill": 0.92}
+      "camera": {"yaw": -27, "pitch": 60, "fov": 22, "fill": 0.92}
     },
     {
       "name": "four-part-mold",
@@ -40,7 +40,7 @@
       ],
       "colours": {"* top left": "blue", "* top right": "teal", "* bottom left": "silver", "* bottom right": "steel"},
       "body_colours": {"Steering arm": "orange"},
-      "camera": {"yaw": -18, "pitch": 46, "fov": 20, "fill": 0.94}
+      "camera": {"yaw": -27, "pitch": 60, "fov": 20, "fill": 0.94}
     },
     {
       "name": "mold-box",
@@ -65,7 +65,7 @@
       ],
       "colours": {"* mold box panels": "yellow"},
       "body_colours": {"Driver": "orange"},
-      "camera": {"yaw": -25, "pitch": 48, "fov": 22, "fill": 0.92}
+      "camera": {"yaw": -40, "pitch": 54, "fov": 22, "fill": 0.92}
     },
     {
       "name": "ring-mold",
