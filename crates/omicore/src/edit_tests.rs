@@ -1,0 +1,728 @@
+//! The record and edit flow against the fake host's model design (`crate::fake`), with a plugin of
+//! its own: plates made in a run (`plate`), brackets built in the design and placed off its origin,
+//! their edges chamfered by points (`bracket`), holes cut into a body of the user's (`drill`), and
+//! a body of the user's cut in two, each piece a component (`cut`, which an edit remakes).
+
+use super::*;
+use crate::model::{Place, Run};
+use crate::outline::{polygon, Piece};
+use crate::schema::{choice, flag, int, num, opt, picks, Params};
+use crate::sketch::{Plane, Sketch};
+use std::f64::consts::FRAC_PI_2;
+
+/// The test plugin, as the fake host sees it: its own commands, and Edit's.
+struct Toys;
+
+const TOY_COMMANDS: [&str; 20] = [
+    "body.print_face",
+    "body.print_faces",
+    "browser.visibility",
+    "component.activate",
+    "component.create",
+    "component.from_bodies",
+    "component.list",
+    "document.inspect",
+    "inspect.measure",
+    "joint.as_built",
+    "joint.gear",
+    "occurrence.copy",
+    "occurrence.move",
+    "plugin.preview",
+    "solid.chamfer",
+    "solid.extrude",
+    "solid.hole",
+    "solid.pattern.circular",
+    "solid.split_body",
+    "timeline.add",
+];
+
+impl crate::fake::Plugin for Toys {
+    const COMMANDS: &'static [&'static str] = &TOY_COMMANDS;
+    const EDIT: bool = true;
+}
+
+type Fake = crate::fake::Fake<Toys>;
+
+const META: Meta = Meta { id: "toys", name: "Toys", version: "0.51.0", description: "Parts to test Edit with.", min_host_version: "0.51.0", updates: "omigamedev/toys", group_icon: |_| "icons/toys.svg" };
+
+/// All the test plugin declares to make its parts editable.
+const EDIT: Edit = Edit::new(&META, &["plate", "bracket", "drill", "cut"], forms, run);
+
+fn forms() -> Vec<Entry> {
+    let entry = |name: &'static str, fields| Entry { name, title: name, ribbon: name, group: if name == "plate" { "Plates" } else { "Toys" }, icon: "icons/toy.svg", job: false, read: false, hook: false, fields };
+    vec![
+        entry(
+            "plate",
+            vec![
+                num("width", "Width (mm)", 40.0, 1.0, 500.0).help("w"),
+                num("thickness", "Thickness (mm)", 5.0, 0.5, 50.0).help("t"),
+                int("holes", "Holes", 0, 0, 8).help("h"),
+                int("copies", "More placements", 0, 0, 8).help("c"),
+                flag("mate", "A mate beside it", false).help("m"),
+                flag("joints", "Joints", true).help("j"),
+                choice("plane", "Plane", "XY", &[opt("XY", "XY"), opt("XZ", "XZ")]).help("p"),
+            ],
+        ),
+        entry("bracket", vec![num("height", "Height (mm)", 10.0, 1.0, 100.0).help("h"), num("lift", "Lift (mm)", 20.0, 0.0, 100.0).help("l")]),
+        entry("drill", vec![picks("faces", "Faces", &["face"], 4).optional().help("f"), num("diameter", "Diameter (mm)", 3.0, 0.5, 20.0).help("d"), int("count", "Holes round", 1, 1, 12).help("n")]),
+        entry("cut", vec![pick("body", "Body", &["body"]).optional().help("b"), num("at", "Cut at", 0.5, 0.05, 0.95).help("a")]),
+        entry("measure", vec![]),
+    ]
+}
+
+fn run(host: &mut dyn Host, entry: &str, params: &Value) -> Result<Value, Failure> {
+    let forms = forms();
+    let declared = forms.iter().find(|e| e.name == entry).ok_or_else(|| Failure::Input("entry", "unknown".into()))?;
+    let p = Params::check(declared, params)?;
+    match entry {
+        "plate" => plate(host, &p),
+        "bracket" => bracket(host, &p),
+        "drill" => drill(host, &p),
+        "cut" => cut(host, &p),
+        _ => Ok(json!({"measured": true})),
+    }
+}
+
+fn rect(w: f64, d: f64) -> Piece {
+    polygon(&[[0.0, 0.0], [w, 0.0], [w, d], [0.0, d]])
+}
+
+/// A plate `width` × 20, with holes cut through it, more placements 30 apart along Y, and a mate
+/// beside it, geared to it.
+fn plate(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
+    let (w, t) = (p.num("width"), p.num("thickness"));
+    let stem = format!("Plate {w}");
+    let mut stems = vec![stem.clone()];
+    if p.flag("mate") {
+        stems.push(format!("{stem} mate"));
+    }
+    let mut run = Run::start(host, &stems, p.choice("plane"))?;
+    let (a, name) = run.part(&stem)?;
+    let s = run.sketch(&Sketch::of(format!("{name} profile"), Plane::Across(0.0), &[rect(w, 20.0)]))?;
+    let made = run.feature("solid.extrude", json!({"sketch": s, "distance": t, "operation": "new", "name": name, "body_name": name}))?;
+    for k in 0..p.int("holes") {
+        let s = run.sketch(&Sketch::of(format!("{name} hole {k} profile"), Plane::Across(t), &[Piece::Circle { c: [5.0 + 5.0 * f64::from(k), 10.0], r: 1.0 }]))?;
+        let body = run.body();
+        run.feature("solid.extrude", json!({"sketch": s, "distance": t, "operation": "cut", "targets": [body], "name": format!("{name} hole {k}")}))?;
+    }
+    run.print_face([w / 2.0, 10.0, 0.0])?;
+    for k in 0..p.int("copies") {
+        run.again(a, Place::shift([0.0, 30.0 * f64::from(k + 1), 0.0]))?;
+    }
+    if p.flag("mate") {
+        let (b, mate) = run.part(&format!("{stem} mate"))?;
+        let s = run.sketch(&Sketch::of(format!("{mate} profile"), Plane::Across(0.0), &[rect(10.0, 20.0)]))?;
+        run.feature("solid.extrude", json!({"sketch": s, "distance": t, "operation": "new", "name": mate, "body_name": mate}))?;
+        run.print_face([5.0, 10.0, 0.0])?;
+        run.place(b, Place::shift([w + 10.0, 0.0, 0.0]));
+        if p.flag("joints") {
+            run.turns(a);
+            run.turns(b);
+            run.geared(a, b, 1.0, 2.0, false, false);
+        }
+    }
+    let mut out = json!({"body": made});
+    run.finish(&mut out)?;
+    Ok(out)
+}
+
+/// A bracket built in the design whatever is active, its edge chamfered by a point, placed `lift`
+/// up.
+fn bracket(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
+    let (h, lift) = (p.num("height"), p.num("lift"));
+    let stem = format!("Bracket {h}");
+    let mut run = Run::start_in_design(host, std::slice::from_ref(&stem), "XY")?;
+    let (i, name) = run.part(&stem)?;
+    let s = run.sketch(&Sketch::of(format!("{name} profile"), Plane::Across(0.0), &[rect(30.0, 10.0)]))?;
+    run.feature("solid.extrude", json!({"sketch": s, "distance": h, "operation": "new", "name": name, "body_name": name}))?;
+    let body = run.body();
+    run.feature("solid.chamfer", json!({"edges": [run.world([15.0, 0.0, 0.0])], "distance": 0.5, "body": body, "name": format!("{name} chamfer")}))?;
+    run.print_face([15.0, 5.0, 0.0])?;
+    run.place(i, Place::shift([0.0, 0.0, lift]));
+    let mut out = json!({"body": name});
+    run.finish(&mut out)?;
+    Ok(out)
+}
+
+/// The face picks of `p`'s `faces`: each body and point.
+fn face_picks(p: &Params) -> Vec<(String, Value)> {
+    p.raw("faces").and_then(Value::as_array).into_iter().flatten().filter_map(|f| Some((f.get("body")?.as_str()?.to_owned(), f.get("point")?.clone()))).collect()
+}
+
+/// A hole at each picked point, into the picked body in its own component, and a circle of them
+/// round it: features of the user's body, made outside any part.
+fn drill(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
+    let picks = face_picks(p);
+    if picks.is_empty() {
+        return Err(Failure::Input("faces", "pick where the holes go".into()));
+    }
+    let stem = format!("Hole {}", p.num("diameter"));
+    let (suffix, active) = crate::model::free_suffix(host, std::slice::from_ref(&stem))?;
+    let comps = host.run("component.list", json!({"compact": true, "bodies": true}))?;
+    let mut current = active;
+    for (k, (body, point)) in picks.iter().enumerate() {
+        host.run("inspect.measure", json!({"bodies": [body]}))?;
+        let component = holder(&comps, body).unwrap_or(0);
+        if component != current {
+            let occurrence = comps["components"].as_array().unwrap().iter().find(|c| c["id"] == json!(component)).and_then(|c| c.pointer("/occurrences/0/id")).cloned();
+            host.run("component.activate", json!({"component": component, "occurrence": occurrence}))?;
+            current = component;
+        }
+        let name = if k == 0 { format!("{stem}{suffix}") } else { format!("{stem}{suffix} {k}") };
+        host.run("solid.hole", json!({"position": point, "diameter": p.num("diameter"), "targets": [body], "name": name}))?;
+        if p.int("count") > 1 {
+            host.run("solid.pattern.circular", json!({"features": [name], "axis": {"origin": [0, 0, 0], "dir": [0, 0, 1]}, "count": p.int("count"), "name": format!("{name} round")}))?;
+        }
+    }
+    if current != active {
+        host.run("component.activate", json!({"component": if active == 0 { json!("root") } else { json!(active) }}))?;
+    }
+    Ok(json!({"holes": picks.len()}))
+}
+
+/// The picked box cut across X at `at` of its length, the two pieces renamed A and B, each made a
+/// component, and the piece that keeps the box's own body marked to print on its cut face.
+fn cut(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
+    let body = p.raw("body").and_then(Value::as_array).and_then(|a| a.first()).and_then(|b| b.get("name")).and_then(Value::as_str).ok_or_else(|| Failure::Input("body", "pick the body to cut".into()))?.to_owned();
+    host.run("body.print_faces", json!({"bodies": [body]}))?;
+    let m = host.run("inspect.measure", json!({"bodies": [body]}))?;
+    let (lo, hi) = (m["bodies"][0]["bbox"]["min"][0].as_f64().unwrap(), m["bodies"][0]["bbox"]["max"][0].as_f64().unwrap());
+    let x = lo + p.num("at") * (hi - lo);
+    let reply = host.run("solid.split_body", json!({"body": body, "plane": {"origin": [x, 0.0, 0.0], "normal": [1.0, 0.0, 0.0]}, "name": format!("{body} cut")}))?;
+    let other = reply["created_bodies"][0].as_str().unwrap().to_owned();
+    let (a, b) = (format!("{body} A"), format!("{body} B"));
+    host.run("body.rename", json!({"body": body, "name": a}))?;
+    host.run("body.rename", json!({"body": other, "name": b}))?;
+    host.run("component.from_bodies", json!({"bodies": [a, b]}))?;
+    host.run("body.print_face", json!({"body": a, "point": [x, 10.0, 5.0]}))?;
+    Ok(json!({"pieces": [a, b]}))
+}
+
+fn go(h: &mut Fake, entry: &str, params: Value) -> Value {
+    EDIT.execute(h, entry, &params).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"))
+}
+
+fn refused(h: &mut Fake, entry: &str, params: Value) -> &'static str {
+    match EDIT.execute(h, entry, &params) {
+        Err(Failure::Input(field, _)) => field,
+        other => panic!("{entry} {params}: {other:?}"),
+    }
+}
+
+fn near(a: [f64; 3], b: [f64; 3]) {
+    assert!((0..3).all(|i| (a[i] - b[i]).abs() < 1e-9), "{a:?} is not {b:?}");
+}
+
+fn at(h: &Fake, occurrence: u64) -> Place {
+    h.placement(occurrence).map_or(Place::HOME, |m| place_of(&m))
+}
+
+#[test]
+fn a_plugin_gets_edit_by_declaring_its_editable_entries() {
+    let text = EDIT.manifest(&TOY_COMMANDS, false);
+    let m: Value = serde_json::from_str(&text).unwrap();
+    let entries = m["runtime"]["entries"].as_array().unwrap();
+    let edit = entries.last().unwrap();
+    assert_eq!((edit["name"].clone(), edit["effect"].clone()), (json!("edit"), json!("read")));
+    assert_eq!(edit["slots"], json!([{"kind": "menu", "name": "Edit part"}, {"kind": "ribbon", "name": "Edit part"}]));
+    assert_eq!(edit["input_schema"]["x-solidcraft-icon"], json!("icons/edit.svg"));
+    let part = &edit["input_schema"]["properties"]["part"];
+    assert_eq!(part["x-solidcraft-selection"], json!({"version": 1, "accept": ["body", "face"]}));
+    assert_eq!(part["x-solidcraft-help"], json!("https://github.com/omigamedev/toys#editing-a-part"));
+    assert!(part["description"].as_str().unwrap().starts_with("The part to change"));
+    // In the ribbon group of the first editable entry.
+    let groups = m["runtime"]["ribbon_groups"].as_array().unwrap();
+    assert!(groups.iter().any(|g| g["label"] == json!("Plates") && g["entries"].as_array().unwrap().contains(&json!("edit"))));
+    // Its commands and Edit's, sorted, each once.
+    let commands: Vec<&str> = m["runtime"]["commands"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
+    assert!(commands.windows(2).all(|w| w[0] < w[1]), "{commands:?}");
+    assert!(COMMANDS.iter().chain(&TOY_COMMANDS).all(|c| commands.contains(c)));
+    // Every entry the plugin has is in it, and the data's format.
+    assert_eq!(entries.len(), forms().len() + 1);
+    assert_eq!(m["runtime"]["data_format"], json!(manifest::DATA_FORMAT));
+    // Another plugin's words.
+    let gear = Edit::new(&META, &["plate"], forms, run).naming("gear", "Edit gear", "gear", "Gear", "The gear to change", "editing-a-gear").entry();
+    assert_eq!((gear.title, gear.fields[0].key, gear.fields[0].link), ("Edit gear", "gear", Some("https://github.com/omigamedev/toys#editing-a-gear")));
+}
+
+#[test]
+fn a_run_is_recorded_and_edit_reopens_its_form() {
+    let mut h = Fake::default();
+    let out = go(&mut h, "plate", json!({"width": 40, "holes": 1}));
+    assert_eq!(out["record"], json!("1"));
+    let record = &h.storage["records"]["1"];
+    assert_eq!((record["entry"].clone(), record["v"].clone(), record["params"].clone()), (json!("plate"), json!(2), json!({"width": 40, "holes": 1})));
+    assert_eq!(
+        record["steps"],
+        json!([
+            {"part": 1, "occurrence": 2, "name": "Plate 40"},
+            {"sketch": 3, "name": "Plate 40 profile"},
+            {"feature": 4, "command": "solid.extrude", "body": "Plate 40", "name": "Plate 40"},
+            {"sketch": 5, "name": "Plate 40 hole 0 profile"},
+            {"feature": 6, "command": "solid.extrude", "name": "Plate 40 hole 0"},
+        ])
+    );
+    assert_eq!(h.storage["data_format"], json!(1));
+    // A second run gets the next key; one that is not editable is not recorded.
+    assert_eq!(go(&mut h, "plate", json!({}))["record"], json!("2"));
+    assert!(go(&mut h, "measure", json!({})).get("record").is_none());
+    // Edit, on the part's body or one of its faces: its form, with its inputs and its record.
+    for pick in [json!({"type": "body", "name": "Plate 40"}), json!({"type": "face", "body": "Plate 40", "index": 3, "point": [1, 2, 0]})] {
+        h.forms.clear();
+        let out = go(&mut h, "edit", json!({"part": [pick]}));
+        assert_eq!(out, json!({"part": "Plate 40", "entry": "plate", "record": "1"}));
+        assert_eq!(h.forms, vec![("plate".to_string(), json!({"width": 40, "holes": 1, "op": "1"}))]);
+    }
+    // A body no run made has nothing to edit, and Edit needs a pick.
+    h.add_later("Bracket");
+    assert_eq!(refused(&mut h, "edit", json!({"part": [{"type": "body", "name": "Bracket"}]})), "part");
+    assert_eq!(refused(&mut h, "edit", json!({"part": [{"type": "body", "name": "Nothing"}]})), "part");
+    assert_eq!(refused(&mut h, "edit", json!({})), "part");
+}
+
+#[test]
+fn an_edit_changes_the_part_in_place() {
+    let mut h = Fake::default();
+    go(&mut h, "plate", json!({"width": 40, "holes": 1}));
+    let later = h.add_later("Cover");
+    h.forget_calls();
+    let out = go(&mut h, "plate", json!({"width": 50, "op": "1"}));
+    assert_eq!((out["edited"].clone(), out["record"].clone(), out["body"].clone()), (json!("in place"), json!("1"), json!("Plate 50")));
+    // Nothing new: the component, the sketches and the extrudes are the ones there were.
+    assert!(h.args("component.create").is_empty() && h.args("component.activate").is_empty());
+    assert_eq!(h.features(), ["Plate 50 profile", "Plate 50", "Plate 50 hole 0 profile", "Plate 50 hole 0", "Cover"]);
+    assert_eq!(h.timeline.iter().map(|f| f.id).collect::<Vec<_>>(), [3, 4, 5, 6, later]);
+    assert_eq!((h.comps[0].name.as_str(), h.bodies()[0].clone()), ("Plate 50", ("Plate 50".to_string(), 4)));
+    // The sketches took fresh ones' contents, the extrudes their new inputs under the old names.
+    let replace = h.args("sketch.replace");
+    assert_eq!((replace.len(), replace[0]["sketch"].clone(), replace[0]["keep_ids"].clone()), (2, json!(3), json!(true)));
+    assert_eq!(h.args("sketch.redefine")[1], &json!({"sketch": 5, "flip": false, "author_path": [2], "plane": "XY", "offset": "5"}));
+    let redefine = h.args("timeline.redefine");
+    assert_eq!((redefine[0]["feature"].clone(), redefine[0]["params"]["body_name"].clone(), redefine[0]["params"]["distance"].clone()), (json!(4), json!("Plate 40"), json!(5.0)));
+    assert_eq!(redefine[1]["params"]["targets"], json!(["Plate 40"]), "the cut finds the body by the name it has");
+    assert_eq!(h.timeline[0].args["sketch"]["points"][1]["pos"], json!([50.0, 0.0]), "the origin is the outline's first corner");
+    // Rolled back before the part, forward once; names change when every body is back.
+    let names = h.names();
+    let at = |c: &str| names.iter().position(|n| *n == c).unwrap_or_else(|| panic!("no {c}"));
+    assert_eq!(h.args("timeline.roll_to"), [&json!({"position": 0})]);
+    assert!(at("timeline.roll_to") < at("plugin.preview") && at("timeline.redefine") < at("timeline.roll_to_end") && at("timeline.roll_to_end") < at("body.rename"));
+    assert_eq!(h.marker, None);
+    // The record's new inputs, its steps, and their names as the plugin gave them; one write.
+    let record = &h.storage["records"]["1"];
+    assert_eq!(record["params"], json!({"width": 50, "holes": 1}));
+    assert_eq!(record["steps"][2], json!({"feature": 4, "command": "solid.extrude", "body": "Plate 50", "name": "Plate 50"}));
+    assert_eq!(h.args("storage.patch").len(), 1);
+    // Its print face, marked again once it is where it ends.
+    assert_eq!(h.print_faces.last().map(|(b, _, p)| (b.clone(), p.clone())), Some(("Plate 50".to_string(), json!([25.0, 10.0, 0.0]))));
+    // The data was read once, in one piece.
+    assert_eq!(h.names().iter().filter(|c| **c == "storage.get-document").count(), 1);
+    assert!(h.args("storage.get").is_empty());
+}
+
+#[test]
+fn a_part_that_takes_other_steps_is_rebuilt_in_its_component_and_parts_come_and_go() {
+    let mut h = Fake::default();
+    go(&mut h, "plate", json!({}));
+    h.add_later("Cover");
+    h.forget_calls();
+    // Two holes: other steps, made again in the same component.
+    let out = go(&mut h, "plate", json!({"holes": 2, "op": "1"}));
+    assert_eq!(out["edited"], json!("rebuilt"));
+    assert!(h.args("component.create").is_empty(), "the component is kept");
+    assert_eq!(h.args("timeline.delete"), [&json!({"features": [3, 4]})]);
+    assert_eq!(h.features(), ["Plate 40 profile", "Plate 40", "Plate 40 hole 0 profile", "Plate 40 hole 0", "Plate 40 hole 1 profile", "Plate 40 hole 1", "Cover"]);
+    assert!(h.timeline[..6].iter().all(|f| f.component == 1));
+    assert_eq!((h.marker, h.active), (None, 0));
+    // A mate asked for is made, beside it and geared; left out again, it goes with its component.
+    let out = go(&mut h, "plate", json!({"mate": true, "op": "1"}));
+    assert_eq!(out["components"], json!(["Plate 40", "Plate 40 mate"]));
+    assert_eq!((h.comps.len(), h.joints.len(), h.links.len()), (2, 2, 1));
+    near(at(&h, h.comps[1].placed[0].0).at, [50.0, 0.0, 0.0]);
+    let mate = h.comps[1].id;
+    h.forget_calls();
+    go(&mut h, "plate", json!({"mate": false, "op": "1"}));
+    assert_eq!(h.args("component.delete"), [&json!({"component": mate})]);
+    assert_eq!((h.comps.len(), h.joints.len()), (1, 0));
+    // Deleted by the user, the plate is made anew under its key.
+    h.run("component.delete", json!({"component": 1})).unwrap();
+    let out = go(&mut h, "plate", json!({"width": 30, "op": "1"}));
+    assert_eq!((out["record"].clone(), h.comps.len()), (json!("1"), 1));
+    assert_eq!(h.storage["records"].as_object().unwrap().len(), 1);
+}
+
+#[test]
+fn joints_are_made_again_turned_as_far_as_they_were_and_recorded_by_their_names() {
+    let mut h = Fake::default();
+    go(&mut h, "plate", json!({"mate": true}));
+    let steps = h.storage["records"]["1"]["steps"].as_array().unwrap().clone();
+    let recorded: Vec<Value> = steps.iter().filter(|s| s.get("joint").is_some()).cloned().collect();
+    assert_eq!(recorded, [json!({"joint": h.joints[0].id, "name": "Plate 40 axis"}), json!({"joint": h.joints[1].id, "name": "Plate 40 mate axis"})]);
+    // The user turned the plate 30 degrees; the mate follows through the coupling.
+    h.joints[0].value = 30.0;
+    h.joints[1].value = -15.0;
+    let old: Vec<u64> = h.joints.iter().map(|j| j.id).collect();
+    h.forget_calls();
+    go(&mut h, "plate", json!({"width": 60, "op": "1"}));
+    let new: Vec<u64> = h.joints.iter().map(|j| j.id).collect();
+    assert!(new.iter().all(|id| !old.contains(id)) && new.len() == 2);
+    assert_eq!(h.args("joint.drive"), [&json!({"joint": old[0], "value": 0}), &json!({"joint": new[0], "value": 30.0})]);
+    assert_eq!(h.args("joint.delete"), [&json!({"joint": old[0]}), &json!({"joint": old[1]})]);
+    let names = h.names();
+    let at = |c: &str| names.iter().position(|n| *n == c).unwrap();
+    assert!(at("joint.delete") < at("occurrence.move") && at("occurrence.move") < at("joint.as_built"));
+    // A joint whose id the design no longer has is found by the name SolidCraft gave it.
+    let mut record = h.storage["records"]["1"].clone();
+    for step in record["steps"].as_array_mut().unwrap().iter_mut().filter(|s| s.get("joint").is_some()) {
+        step["joint"] = json!(999);
+    }
+    h.storage["records"]["1"] = record;
+    h.forget_calls();
+    go(&mut h, "plate", json!({"width": 70, "op": "1"}));
+    assert_eq!(h.args("joint.delete"), [&json!({"joint": new[0]}), &json!({"joint": new[1]})]);
+}
+
+#[test]
+fn an_edit_keeps_the_parts_where_the_user_put_them() {
+    let mut h = Fake::default();
+    go(&mut h, "plate", json!({"mate": true, "joints": false}));
+    // The user moves the pair: a quarter turn about Z, then 100 up.
+    let user = Place::about_z(FRAC_PI_2).then(&Place::shift([0.0, 0.0, 100.0]));
+    let mate = at(&h, 6);
+    near(mate.at, [50.0, 0.0, 0.0]);
+    h.put(2, user.matrix());
+    h.put(6, mate.then(&user).matrix());
+    h.forget_calls();
+    go(&mut h, "plate", json!({"width": 60, "op": "1"}));
+    // The plate stays; the mate goes to its new place beside it, moved as the user moved the pair.
+    assert_eq!(h.args("occurrence.move").len(), 1);
+    assert_eq!(h.placement(2), Some(user.matrix()));
+    near(at(&h, 6).at, [0.0, 70.0, 100.0]);
+    // The record keeps the run's own placement, so the next edit finds the user's again.
+    let placed = &h.storage["records"]["1"]["steps"][3]["at"];
+    assert_eq!((placed[3].clone(), placed[7].clone()), (json!(70.0), json!(0.0)));
+    // Each part's print face, where the user's placement puts it.
+    let mark = |body: &str| h.print_faces.iter().rev().find(|(b, _, _)| b == body).map(|(_, _, p)| [0, 1, 2].map(|i| p[i].as_f64().unwrap())).unwrap();
+    near(mark("Plate 60"), user.point([30.0, 10.0, 0.0]));
+    near(mark("Plate 60 mate"), at(&h, 6).point([5.0, 10.0, 0.0]));
+    // On another plane the pair is laid on it, where the user put it.
+    go(&mut h, "plate", json!({"width": 60, "plane": "XZ", "op": "1"}));
+    near(at(&h, 2).at, [0.0, 0.0, 100.0]);
+    near(at(&h, 2).z, [-1.0, 0.0, 0.0]);
+}
+
+#[test]
+fn parts_in_a_component_placed_away_from_the_origin_are_edited_there() {
+    let mut h = Fake::default();
+    // The user works in a car body placed a quarter turn about X and 100 along Y.
+    let car = Place::about_x(FRAC_PI_2).then(&Place::shift([0.0, 100.0, 0.0]));
+    let (body, _) = h.add_component("Car", Some(car.matrix()));
+    h.run("component.activate", json!({"component": body})).unwrap();
+    go(&mut h, "plate", json!({"mate": true, "joints": false}));
+    assert!(h.comps[1..].iter().all(|c| c.parent == body), "made in the car");
+    assert_eq!(h.storage["records"]["1"]["home"], json!(body));
+    // Later the user works in the design itself, and edits the plate.
+    h.run("component.activate", json!({"component": "root"})).unwrap();
+    h.forget_calls();
+    let out = go(&mut h, "plate", json!({"width": 60, "holes": 1, "op": "1"}));
+    assert_eq!(out["edited"], json!("rebuilt"));
+    // The new steps go into the plate's own component, in the car; the design is active again.
+    assert!(h.timeline.iter().filter(|f| f.name.starts_with("Plate 60 hole")).all(|f| f.component == h.comps[1].id));
+    assert_eq!(h.active, 0);
+    // The print faces are given where the car puts the parts.
+    let mark = |b: &str| h.print_faces.iter().rev().find(|(n, _, _)| n == b).map(|(_, _, p)| [0, 1, 2].map(|i| p[i].as_f64().unwrap())).unwrap();
+    near(mark("Plate 60"), car.point([30.0, 10.0, 0.0]));
+    near(mark("Plate 60 mate"), at(&h, h.comps[2].placed[0].0).then(&car).point([5.0, 10.0, 0.0]));
+    // The sketches are hidden with their folders, through the car's placement.
+    let folders = h.args("browser.visibility").last().unwrap()["tree_folders"].clone();
+    assert_eq!(folders, json!([format!("o:{}/{}/sketches", h.comps[0].placed[0].0, h.comps[1].placed[0].0), format!("o:{}/{}/sketches", h.comps[0].placed[0].0, h.comps[2].placed[0].0)]));
+}
+
+#[test]
+fn parts_built_in_the_design_stay_there_and_go_back_to_their_origin_while_their_chamfers_change() {
+    let mut h = Fake::default();
+    // The user's own component is active when the bracket is made, and when it is edited.
+    let (mine, _) = h.add_component("Mine", Some(Place::shift([500.0, 0.0, 0.0]).matrix()));
+    h.run("component.activate", json!({"component": mine})).unwrap();
+    go(&mut h, "bracket", json!({}));
+    let bracket = h.comps.iter().find(|c| c.name == "Bracket 10").unwrap().clone();
+    assert_eq!((bracket.parent, h.active), (0, mine));
+    assert!(h.storage["records"]["1"].get("home").is_none(), "made in the design");
+    let occurrence = bracket.placed[0].0;
+    near(at(&h, occurrence).at, [0.0, 0.0, 20.0]);
+    h.forget_calls();
+    let out = go(&mut h, "bracket", json!({"height": 12, "lift": 30, "op": "1"}));
+    assert_eq!(out["edited"], json!("in place"));
+    // Back at its origin while its chamfer changes, in its component, then where the run puts it.
+    let moves = h.args("occurrence.move");
+    assert_eq!(moves[0], &json!({"occurrence": occurrence, "to_matrix": Place::HOME.matrix()}));
+    let names = h.names();
+    let first = |c: &str| names.iter().position(|n| *n == c).unwrap();
+    let redefines: Vec<usize> = names.iter().enumerate().filter(|(_, n)| **n == "timeline.redefine").map(|(i, _)| i).collect();
+    assert!(first("occurrence.move") < redefines[1], "parked before the chamfer changes");
+    assert!(h.args("component.activate").contains(&&json!({"component": bracket.id})), "the chamfer changes in its component");
+    near(at(&h, occurrence).at, [0.0, 0.0, 30.0]);
+    // Still in the design, and the user's component is active again.
+    assert_eq!((h.comps.iter().find(|c| c.id == bracket.id).unwrap().parent, h.active), (0, mine));
+    // A bracket the user moved stays where the user put it, lifted as the run lifts it.
+    h.put(occurrence, Place::shift([7.0, 8.0, 30.0]).matrix());
+    go(&mut h, "bracket", json!({"height": 14, "op": "1"}));
+    near(at(&h, occurrence).at, [7.0, 8.0, 30.0]);
+    go(&mut h, "bracket", json!({"lift": 5, "op": "1"}));
+    near(at(&h, occurrence).at, [7.0, 8.0, 5.0]);
+}
+
+#[test]
+fn names_the_user_gave_are_kept_and_the_part_is_found_by_them() {
+    let mut h = Fake::default();
+    go(&mut h, "plate", json!({"holes": 1}));
+    // The user renames the component, the body and the cut.
+    h.run("component.rename", json!({"component": 1, "name": "Base plate"})).unwrap();
+    h.run("body.rename", json!({"body": "Plate 40", "name": "Base"})).unwrap();
+    h.timeline.iter_mut().find(|f| f.name == "Plate 40 hole 0").unwrap().name = "Drain".into();
+    // Edit finds it by its new name.
+    let out = go(&mut h, "edit", json!({"part": [{"type": "body", "name": "Base"}]}));
+    assert_eq!(out["record"], json!("1"));
+    h.forget_calls();
+    let out = go(&mut h, "plate", json!({"width": 50, "op": "1"}));
+    assert_eq!(out["edited"], json!("in place"));
+    // The names the user gave stay; the others follow the new inputs.
+    assert_eq!(h.comps[0].name, "Base plate");
+    assert_eq!(h.bodies()[0].0, "Base");
+    assert_eq!(h.features(), ["Plate 50 profile", "Plate 50", "Plate 50 hole 0 profile", "Drain"]);
+    assert_eq!(out["body"], json!("Base"), "the reply names the body as it is");
+    // The record keeps the names the plugin gave, so the next edit keeps the user's again.
+    let steps = h.storage["records"]["1"]["steps"].clone();
+    assert_eq!((steps[0]["name"].clone(), steps[2]["body"].clone(), steps[4]["name"].clone()), (json!("Plate 40"), json!("Plate 40"), json!("Plate 40 hole 0")));
+    go(&mut h, "plate", json!({"width": 60, "op": "1"}));
+    assert_eq!((h.comps[0].name.as_str(), h.features()[1]), ("Base plate", "Plate 60"));
+}
+
+#[test]
+fn several_placements_of_one_part_are_kept_or_the_part_made_anew() {
+    let mut h = Fake::default();
+    go(&mut h, "plate", json!({"copies": 2}));
+    let placed: Vec<u64> = h.comps[0].placed.iter().map(|(o, _)| *o).collect();
+    assert_eq!(placed.len(), 3);
+    h.forget_calls();
+    // Another width: the placements are moved, not made.
+    let out = go(&mut h, "plate", json!({"width": 50, "copies": 2, "op": "1"}));
+    assert_eq!(out["edited"], json!("in place"));
+    assert!(h.args("occurrence.copy").is_empty() && h.args("component.create").is_empty());
+    assert_eq!(h.comps[0].placed.iter().map(|(o, _)| *o).collect::<Vec<_>>(), placed);
+    near(at(&h, placed[2]).at, [0.0, 60.0, 0.0]);
+    // A second placement's body is the part's too.
+    let out = go(&mut h, "edit", json!({"part": [{"type": "body", "name": "Plate 50 (Plate 50:2)"}]}));
+    assert_eq!(out["record"], json!("1"));
+    // Another number of placements: one cannot go alone, so the part is made anew.
+    h.forget_calls();
+    let out = go(&mut h, "plate", json!({"copies": 1, "op": "1"}));
+    assert_eq!(out["edited"], json!("rebuilt"));
+    assert_eq!(h.args("component.delete"), [&json!({"component": 1})]);
+    assert_eq!((h.comps.len(), h.comps[0].placed.len()), (1, 2));
+}
+
+#[test]
+fn a_record_survives_the_design_being_saved_and_opened_again() {
+    let mut h = Fake::default();
+    go(&mut h, "plate", json!({"mate": true}));
+    h.joints[0].value = 45.0;
+    // Saved and opened again: what a design file keeps, the plugin's data as its saved bytes.
+    let saved = serde_json::to_vec(&h.storage).unwrap();
+    let mut opened = Fake { timeline: h.timeline.clone(), comps: h.comps.clone(), joints: h.joints.clone(), links: h.links.clone(), next: h.next, storage: serde_json::from_slice(&saved).unwrap(), ..Fake::default() };
+    let out = go(&mut opened, "edit", json!({"part": [{"type": "body", "name": "Plate 40 mate"}]}));
+    assert_eq!(out["record"], json!("1"));
+    let out = go(&mut opened, "plate", json!({"mate": true, "width": 45, "op": "1"}));
+    assert_eq!((out["edited"].clone(), opened.joints.len()), (json!("in place"), 2));
+    assert_eq!(opened.joints[0].value, 45.0);
+}
+
+#[test]
+fn records_are_read_in_pieces_however_large_the_data_has_grown() {
+    let mut h = Fake::default();
+    go(&mut h, "plate", json!({}));
+    // Some 2.5 MiB of other parts' records: more than one command may hand over.
+    let filler = json!({"entry": "plate", "v": 2, "params": {"note": "x".repeat(1000)}, "steps": [{"part": 900_000, "occurrence": 900_001}]});
+    for k in 2..2500 {
+        h.storage["records"][k.to_string()] = filler.clone();
+    }
+    let size = serde_json::to_vec(&h.storage).unwrap().len();
+    assert!(size > 2 * crate::fake::MOST_JSON, "{size} bytes");
+    // A new part gets the next key, Edit finds the first, and the first changes in place. The fake
+    // fails a test whose command hands over more than 1 MiB, as SolidCraft fails the run.
+    h.forget_calls();
+    assert_eq!(go(&mut h, "plate", json!({"width": 30}))["record"], json!("2500"));
+    let pieces = h.args("storage.get-document");
+    assert_eq!(pieces.len(), 3);
+    assert_eq!((pieces[1]["offset"].clone(), pieces[1]["len"].clone()), (json!(1 << 20), json!(1 << 20)));
+    assert_eq!(go(&mut h, "edit", json!({"part": [{"type": "body", "name": "Plate 40"}]}))["record"], json!("1"));
+    assert_eq!(go(&mut h, "plate", json!({"width": 50, "op": "1"}))["edited"], json!("in place"));
+    assert!(h.args("storage.get").is_empty());
+    // Each run writes only its own record.
+    assert!(h.args("storage.patch").iter().all(|p| p["patch"]["records"].as_object().unwrap().len() == 1));
+}
+
+#[test]
+fn a_replaced_record_loses_the_inputs_it_no_longer_has() {
+    let mut h = Fake::default();
+    go(&mut h, "plate", json!({"holes": 2, "copies": 1}));
+    // The form sends what shows: the copies left at their default.
+    h.storage["records"]["1"]["params"]["stale"] = json!(true);
+    go(&mut h, "plate", json!({"holes": 1, "op": "1"}));
+    let patch = &h.args("storage.patch").last().unwrap()["patch"]["records"]["1"];
+    assert_eq!(patch["params"], json!({"holes": 1, "stale": null}));
+    assert_eq!(h.storage["records"]["1"]["params"], json!({"holes": 1, "copies": 1}));
+}
+
+#[test]
+fn holes_cut_into_a_body_of_the_users_change_in_place() {
+    let mut h = Fake::default();
+    let (box_component, box_occurrence) = h.add_component("Box", Some(Place::shift([0.0, 0.0, 40.0]).matrix()));
+    h.add_block("Block", box_component, [0.0, 0.0, 40.0], [60.0, 20.0, 50.0]);
+    let pick = json!({"type": "face", "body": "Block", "index": 0, "point": [10.0, 10.0, 50.0]});
+    go(&mut h, "drill", json!({"faces": [pick], "count": 4}));
+    let record = h.storage["records"]["1"].clone();
+    assert_eq!(record["steps"].as_array().unwrap().iter().map(|s| s["command"].clone()).collect::<Vec<_>>(), [json!("solid.hole"), json!("solid.pattern.circular")]);
+    assert_eq!(record["picked"], json!([["Block", h.timeline[0].id]]));
+    let hole = record["steps"][0]["feature"].as_u64().unwrap();
+    // Edit: a picked face the hole made names the drill's record, though the body is the user's.
+    h.meshes.push(crate::fake::MeshBody { name: "Block".into(), feature: h.timeline[0].id, positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], triangles: vec![[0, 1, 2]], faces: vec![json!({"name": format!("F{hole}:wall")})] });
+    let out = go(&mut h, "edit", json!({"part": [{"type": "face", "body": "Block", "index": 0, "point": [10.0, 10.5, 45.0]}]}));
+    h.meshes.clear();
+    assert_eq!((out["entry"].clone(), out["record"].clone()), (json!("drill"), json!("1")));
+    // The form opens without the picks: the edit keeps the holes where they are.
+    assert_eq!(h.forms[0].1, json!({"count": 4, "op": "1"}));
+    h.add_later("Cover");
+    h.forget_calls();
+    let out = go(&mut h, "drill", json!({"diameter": 5, "count": 4, "op": "1"}));
+    assert_eq!(out["edited"], json!("in place"));
+    // The marker went back before the holes before the plan read the body: the run's reads are
+    // the plan's.
+    let names = h.names();
+    let first = |c: &str| names.iter().position(|n| *n == c).unwrap();
+    assert!(first("timeline.roll_to") < first("inspect.measure"));
+    assert_eq!(h.args("inspect.measure").len(), 1);
+    // The hole and its pattern, redefined: the pattern names the hole as it is called until the end.
+    let redefine = h.args("timeline.redefine");
+    assert_eq!((redefine[0]["params"]["diameter"].clone(), redefine[0]["params"]["targets"].clone()), (json!(5.0), json!(["Block"])));
+    assert_eq!(redefine[1]["params"]["features"], json!(["Hole 3"]));
+    assert_eq!(h.features(), ["Block", "Hole 5", "Hole 5 round", "Cover"]);
+    // In the box's component, through its placement, and the design active again.
+    assert!(h.args("component.activate").contains(&&json!({"component": box_component, "occurrence": box_occurrence})));
+    assert_eq!(h.active, 0);
+    // Renamed since, the body is picked by its new name.
+    h.run("body.rename", json!({"body": "Block", "name": "Lid"})).unwrap();
+    h.forget_calls();
+    go(&mut h, "drill", json!({"diameter": 6, "count": 4, "op": "1"}));
+    assert_eq!(h.args("timeline.redefine")[0]["params"]["targets"], json!(["Lid"]));
+    assert_eq!(h.args("inspect.measure")[0]["bodies"], json!(["Lid"]));
+    // More holes round: other steps, made again where the old ones were in the timeline.
+    go(&mut h, "drill", json!({"diameter": 6, "count": 1, "op": "1"}));
+    assert_eq!(h.features(), ["Block", "Hole 6", "Cover"], "the box's feature keeps its name; its body is the Lid");
+}
+
+#[test]
+fn a_run_that_changed_the_users_bodies_is_remade_from_them_as_they_were() {
+    let mut h = Fake::default();
+    let block = h.add_block("Block", 0, [0.0, 0.0, 0.0], [100.0, 20.0, 10.0]);
+    h.run("body.print_face", json!({"body": "Block", "point": [50.0, 10.0, 0.0]})).unwrap();
+    go(&mut h, "cut", json!({"body": [{"type": "body", "name": "Block"}]}));
+    let later = h.add_later("Cover");
+    let record = h.storage["records"]["1"].clone();
+    let undo = &record["undo"];
+    assert_eq!(undo["renamed"], json!([["Block", "Block A"]]));
+    assert_eq!(undo["faces"], json!([["Block", format!("F{block}:-z")]]));
+    assert_eq!(undo["components"].as_array().unwrap().len(), 2);
+    let pieces: Vec<u64> = undo["components"].as_array().unwrap().iter().map(|c| c.as_u64().unwrap()).collect();
+    assert_eq!(h.features(), ["Block", "Block cut", "BodyTransfer1", "BodyTransfer2", "Cover"]);
+    // Edit: a piece is found by the component it is in, though its body is the user's.
+    let out = go(&mut h, "edit", json!({"part": [{"type": "body", "name": "Block A"}]}));
+    assert_eq!(out["record"], json!("1"));
+    assert_eq!(h.forms[0].1, json!({"op": "1"}), "the pick is left out");
+    // Edited: the cut and the pieces go, the box is whole again under its own name with its own
+    // print face, and it is cut again where it was in the timeline.
+    h.forget_calls();
+    let out = go(&mut h, "cut", json!({"at": 0.25, "op": "1"}));
+    assert_eq!((out["edited"].clone(), out["record"].clone()), (json!("rebuilt"), json!("1")));
+    let names = h.names();
+    let first = |c: &str| names.iter().position(|n| *n == c).unwrap();
+    assert!(first("timeline.delete") < first("component.delete") && first("component.delete") < first("solid.split_body"));
+    assert!(pieces.iter().all(|p| h.args("component.delete").contains(&&json!({"component": p}))));
+    assert_eq!(h.args("body.rename")[0], &json!({"body": "Block A", "name": "Block"}));
+    let split = h.args("solid.split_body")[0];
+    assert_eq!((split["body"].clone(), split["plane"]["origin"][0].clone()), (json!("Block"), json!(25.0)));
+    assert!(h.args("body.print_face")[0]["point"].is_array(), "the box's own print face again first");
+    // The new cut is before the cover, where the old one was; the marker is back at the end.
+    let order: Vec<&str> = h.features();
+    assert!(order.iter().position(|f| *f == "Block cut") < order.iter().position(|f| *f == "Cover"), "{order:?}");
+    assert_eq!(h.marker, None);
+    assert!(h.timeline.iter().any(|f| f.id == later));
+    assert_eq!(h.comps.len(), 2);
+    // Its pieces are a quarter and three quarters of it.
+    let m = h.run("inspect.measure", json!({"bodies": ["Block A", "Block B"]})).unwrap();
+    assert_eq!((m["bodies"][0]["bbox"]["min"][0].clone(), m["bodies"][1]["bbox"]["max"][0].clone()), (json!(25.0), json!(25.0)));
+}
+
+#[test]
+fn an_op_that_names_no_part_is_refused_and_newer_data_is_left_alone() {
+    let mut h = Fake::default();
+    go(&mut h, "plate", json!({}));
+    assert_eq!(refused(&mut h, "plate", json!({"op": "7"})), OP);
+    assert_eq!(refused(&mut h, "bracket", json!({"op": "1"})), OP);
+    // A refused input changes nothing: the edit only read the data, and a new part not even that.
+    h.forget_calls();
+    assert_eq!(refused(&mut h, "plate", json!({"width": 0, "op": "1"})), "width");
+    assert_eq!(h.names(), ["storage.get-document"]);
+    h.forget_calls();
+    assert_eq!(refused(&mut h, "plate", json!({"width": 0})), "width");
+    assert!(h.calls.is_empty());
+    // Data a newer version wrote: parts are made, nothing is recorded, and none is edited.
+    let mut h = Fake { read_only: true, storage: json!({"data_format": 9, "records": {"1": {"entry": "plate", "params": {}, "steps": [], "v": 9}}}), ..Fake::default() };
+    assert!(go(&mut h, "plate", json!({})).get("record").is_none());
+    assert_eq!(refused(&mut h, "plate", json!({"op": "1"})), OP);
+}
+
+#[test]
+fn renames_wait_for_each_other_and_leave_what_is_taken() {
+    let item = |key: u64, now: &str, to: &str| (key, now.to_string(), to.to_string());
+    let mut log = Vec::new();
+    let done = settle(
+        vec![item(1, "A", "B"), item(2, "B", "A"), item(3, "C", "Taken"), item(4, "D", "E"), item(5, "Same", "Same"), item(6, "case", "Case")],
+        ["A", "B", "C", "D", "Same", "Taken", "case"].map(String::from).to_vec(),
+        "Toys",
+        &mut |key, from, to| {
+            log.push(format!("{key}: {from} -> {to}"));
+            true
+        },
+    );
+    assert_eq!(log, ["4: D -> E", "6: case -> Case", "1: A -> Toys edit 1", "2: B -> A", "1: Toys edit 1 -> B"]);
+    let done: Vec<(u64, &str, &str)> = done.iter().map(|(k, a, b)| (*k, a.as_str(), b.as_str())).collect();
+    assert_eq!(done, [(4, "D", "E"), (6, "case", "Case"), (2, "B", "A"), (1, "A", "B")]);
+    // A rename SolidCraft refuses leaves the name as it is.
+    assert!(settle(vec![item(1, "A", "B")], vec!["A".to_string()], "Toys", &mut |_, _, _| false).is_empty());
+}
+
+#[test]
+fn records_read_back_as_written() {
+    let steps = vec![
+        Step::Part { component: 1, occurrence: 2, at: None, name: Some("Gear".into()) },
+        Step::Sketch { id: 3, name: None },
+        Step::Feature { id: 4, command: "solid.extrude".into(), body: Some("Gear".into()), name: Some("Gear".into()) },
+        Step::Feature { id: 5, command: "solid.extrude".into(), body: None, name: None },
+        Step::Part { component: 6, occurrence: 7, at: Some(Place::shift([50.0, 0.0, 0.0]).matrix()), name: None },
+        Step::Copy { of: 6, occurrence: 8, at: Some(Place::about_z(1.0).matrix()) },
+        Step::Joint { id: 9, name: Some("Gear axis".into()) },
+    ];
+    let undo = Undo { components: vec![10], features: vec![11], copies: vec!["Copy".into()], renamed: vec![("A".into(), "B".into())], hidden: vec!["H".into()], faces: vec![("A".into(), "F1:-z".into())] };
+    let record = Record { entry: "spur".into(), params: json!({"teeth": 20}), steps: steps.clone(), home: 12, format: FORMAT, picked: vec![("Plate".into(), 3)], undo: Some(undo.clone()) };
+    let back = Record::from_json(&record.to_json()).unwrap();
+    assert_eq!((back.steps, back.home, back.format, back.entry.as_str(), back.picked, back.undo), (steps, 12, FORMAT, "spur", vec![("Plate".to_string(), 3)], Some(undo)));
+    // OmiGears 0.51.0's records, without names; and 0.50.2's, without a format or a home.
+    let older = Record::from_json(&json!({"v": 2, "entry": "spur", "params": {}, "steps": [{"part": 1, "occurrence": 2}, {"joint": 9}]})).unwrap();
+    assert_eq!(older.steps, [Step::Part { component: 1, occurrence: 2, at: None, name: None }, Step::Joint { id: 9, name: None }]);
+    let old = Record::from_json(&json!({"entry": "spur", "params": {}, "steps": [{"sketch": 1}, {"feature": 2, "command": "solid.extrude"}]})).unwrap();
+    assert_eq!((old.format, old.home, old.steps.len(), old.undo.is_none()), (1, 0, 2, true));
+    // A merge patch from one record to another.
+    assert_eq!(diff(&json!({"a": 1, "b": {"c": 2, "d": 3}, "e": [1]}), &json!({"a": 1, "b": {"c": 4}, "e": [2]})), json!({"b": {"c": 4, "d": null}, "e": [2]}));
+    assert_eq!(face_feature("F12:blend(F3:side|F3:start)#2"), Some(12));
+    assert_eq!(face_feature("print face"), None);
+}
