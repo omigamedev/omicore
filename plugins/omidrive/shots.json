@@ -1131,6 +1131,7 @@
       ],
       "colours": {
         "Gearbox half *": "blue",
+        "Gearbox pin *": "silver",
         "Gearbox spur *": "orange",
         "Gearbox pinion *": "yellow",
         "Gearbox top gear *": "orange",
