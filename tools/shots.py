@@ -22,7 +22,10 @@ shots.json:
      "name": "planetary",                  the file name
      "parts": [                            one or more of the plugin's entries, run in order
        {"entry": "planetary", "params": {"sun_teeth": 12},
-        "move": {"translate": [120, 0, 0], "axis": [0, 0, 1], "angle": "30 deg"}}],
+        "move": {"translate": [120, 0, 0], "axis": [0, 0, 1], "angle": "30 deg"}},
+       {"command": "solid.box", "params": {...}}],   a SolidCraft command, run as it is: the
+                                           body an entry that works on picked faces cuts, or
+                                           a solid.move that turns it over to show its far side
      "colours": {"Sun *": "orange"},       component name pattern (fnmatch) -> a PALETTE colour:
                                            blue, orange, silver, graphite, steel, teal, red, yellow
      "body_colours": {"Pin *": "steel"},   the same for bodies; later patterns win
@@ -151,6 +154,9 @@ def build(session: Session, shot: dict, design: Path) -> dict:
     """Runs the shot's entries and saves the design. Returns its components, bodies, bounds and joints."""
     steps = []
     for i, part in enumerate(shot["parts"], 1):
+        if "command" in part:
+            steps.append({"command": part["command"], "params": part.get("params", {})})
+            continue
         entry = {"command": "plugin.run", "params": {"path": session.path, "approval": session.approval,
                                                      "entry": part["entry"], "params": part.get("params", {})}}
         moves = part.get("move")
