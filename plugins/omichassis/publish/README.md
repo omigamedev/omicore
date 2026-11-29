@@ -301,9 +301,11 @@ Both grids are offered, as decided for all the Omi plugins:
 | **Snap pin** | The hole less the sliding fit, so it turns, with a bead at each end 0.3 mm proud of the hole and a slot splitting the end: it snaps past the far face and stays in |
 | **Axle-pin** | A friction pin on one side and an axle on the other: a wheel or a gear on a beam |
 
-A pin goes **through** two or three beams. An **axle** is a **cross** (arms 0.375 of it wide, as
-the toys') or a **hex**, the sliding fit under the hole across its corners, so it turns in the
-round holes and drives a part of its shape; its length is in pitches. Pins and axles print
+A pin goes **through** one to three beams, a snap pin two or more: in one beam its two slotted ends
+would meet and cut it in two, so that is refused unless the beams are thick enough for both and
+solid pin between them. An **axle** is a **cross** (arms 0.375 of it wide, as the toys') or a
+**hex**, the sliding fit under the hole across its corners, so it turns in the round holes and
+drives a part of its shape; its length is in pitches. Pins and axles print
 **lying on a flat**, so they bend along their layers: a cross lies turned 45°, every face at 45°,
 on its lower arms' tips; a hex lies on a flat. Under 2.5 mm across a printed pin is refused: buy
 one. **Bought** makes no print but a reference of the steel rod that slides in the holes (the

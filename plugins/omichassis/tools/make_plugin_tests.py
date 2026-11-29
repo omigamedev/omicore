@@ -96,6 +96,7 @@ cases = [
     ("block-bought-pin", "block", "A bought pin: the steel rod that slides in the holes, as a reference", {"kind": "pin", "made": "bought"}),
     ("block-scale-8", "block", "From the scale in a 1/8 design: holes 12.5 mm apart", {}, "scale-8.sc"),
     ("block-refused", "block", "A tee whose bar has an even number of holes is refused", {"kind": "tee", "holes": 4}, None, None, "invalid_input"),
+    ("block-snap-pin-one-beam-refused", "block", "A snap pin through one 7 mm beam is refused: its two slotted ends would meet and cut it in two", {"kind": "pin", "pin": "snap", "span": 1}, None, None, "invalid_input"),
     ("bracket", "bracket", "Defaults: an angle bracket of two legs of 3 grid holes, a fillet inside and 45-degree gussets", {}, None, None, None, True),
     ("bracket-screws-wide", "bracket", "An angle bracket two holes wide for M3 screws, 4.6 mm thick", {"fixing": "screw", "across": 2}),
     ("bracket-tower", "bracket", "A shock tower 50 mm tall, three rows of M3 pilots for the shocks' eyes", {"kind": "tower"}),
