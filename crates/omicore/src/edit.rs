@@ -401,7 +401,19 @@ impl Edit {
             }
         };
         let (key, record) = found.ok_or_else(|| {
-            Failure::Input(self.pick, format!("{body} has no {name} inputs to edit: {name} did not make it, or made it before it kept records. To change what {name} cut into it, pick one of the faces it cut"))
+            // A plugin that keeps records for some of its entries only says which.
+            let forms = (self.forms)();
+            let kept: Vec<&str> = forms.iter().filter(|f| self.entries.contains(&f.name)).map(|f| f.title).collect();
+            let why = if kept.len() == forms.len() {
+                format!("{name} did not make it, or made it before it kept records")
+            } else {
+                let either = match kept.as_slice() {
+                    [rest @ .., last] if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+                    _ => kept.join(""),
+                };
+                format!("{name} keeps them for what {either} makes, and did not make it so, or made it before it kept records")
+            };
+            Failure::Input(self.pick, format!("{body} has no {name} inputs to edit: {why}. To change what {name} cut into it, pick one of the faces it cut"))
         })?;
         let declared = self.declared(&record.entry)?;
         let (mut form, note) = self.merged(&record, &json!({}), &declared);

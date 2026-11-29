@@ -284,9 +284,13 @@ fn a_run_is_recorded_and_edit_reopens_its_form() {
         assert_eq!(out, json!({"part": "Plate 40", "entry": "plate", "record": "1"}));
         assert_eq!(h.forms, vec![("plate".to_string(), json!({"width": 40, "holes": 1, "op": "1"}))]);
     }
-    // A body no run made has nothing to edit, and Edit needs a pick.
+    // A body no run made has nothing to edit, and Edit needs a pick. The toys keep records for
+    // some of their entries, and say which.
     h.add_later("Bracket");
-    assert_eq!(refused(&mut h, "edit", json!({"part": [{"type": "body", "name": "Bracket"}]})), "part");
+    match EDIT.execute(&mut h, "edit", &json!({"part": [{"type": "body", "name": "Bracket"}]})) {
+        Err(Failure::Input("part", why)) => assert_eq!(why, "Bracket has no Toys inputs to edit: Toys keeps them for what plate, bracket, drill or cut makes, and did not make it so, or made it before it kept records. To change what Toys cut into it, pick one of the faces it cut"),
+        other => panic!("{other:?}"),
+    }
     assert_eq!(refused(&mut h, "edit", json!({"part": [{"type": "body", "name": "Nothing"}]})), "part");
     assert_eq!(refused(&mut h, "edit", json!({})), "part");
 }

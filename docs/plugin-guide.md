@@ -207,6 +207,11 @@ What a run must do for its parts to edit well, all of which `Run` does already:
   run would: an edit runs the entry again, and changes the record's steps in place where the new
   run takes the same kinds of steps in the same order, else builds the part again in its
   component. Keep a preview's steps the kinds the kept run makes.
+- Place a part again with `run.again`. The record keeps a part's other placements by its
+  component; `run.again_by`'s one-call copy names the placement it copies, which an edit does not
+  follow yet, so an entry that uses it (OmiWheels' track) is left out of the editable ones.
+- Leave out an entry whose run is near its 256 host calls: an edit takes more than a run, about
+  ten calls of its own and four for each sketch it changes in place, where a run takes one.
 - Name everything from the inputs (`Run` adds the suffix): names follow the inputs on an edit,
   except names the user gave.
 - Give points and axes in the design's coordinates through `run.world` and `run.axis`: an edit
