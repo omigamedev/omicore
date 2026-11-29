@@ -223,6 +223,23 @@ fn a_design_without_laser_parts_is_refused_in_plain_words() {
 }
 
 #[test]
+fn notes_on_the_cut_layer_go_on_t1_and_are_never_cut() {
+    let mut h = deck_and_wheel();
+    // The profile puts notes on C02, the cut layer.
+    let params = h.replies[2].1["parameters"].as_array_mut().unwrap();
+    let note = params.iter_mut().find(|p| p["name"] == "laser_layer_note").unwrap();
+    *note = json!({"name": "laser_layer_note", "expression": "C02", "text": "C02", "unit": "text", "value": null});
+    let lbrn = text(export::export(&mut h, "lbrn2", &json!({})).unwrap());
+    // The sheet's outline on T1, which LightBurn never cuts, not on C02, which it cuts at 100%.
+    assert_eq!(lbrn.matches("<Shape Type=\"Rect\" CutIndex=\"30\"").count(), 1, "{lbrn}");
+    assert!(!lbrn.contains("<Shape Type=\"Rect\" CutIndex=\"2\"") && lbrn.contains("<CutSetting type=\"Tool\">\n        <index Value=\"30\"/>"), "{lbrn}");
+    // C02 keeps cutting, its output on.
+    assert_eq!(lbrn.matches("<index Value=\"2\"/>").count(), 1, "{lbrn}");
+    assert!(!lbrn.contains("doOutput"), "{lbrn}");
+    assert!(h.logs.iter().any(|w| w.contains("notes on C02, the cut layer, where LightBurn would cut them: they went on T1")), "{:?}", h.logs);
+}
+
+#[test]
 fn what_cant_be_placed_is_told_in_the_file_and_the_log() {
     let mut h = deck_and_wheel();
     // A score sketch standing up in its part, roles written wrong, an open engraved contour.

@@ -100,26 +100,44 @@ impl Plan {
         let base: Vec<Layer> = [Role::Cut, Role::Score, Role::Engrave, Role::Note].iter().map(|r| profile.layer(*r)).collect();
         let mut free = (0..30).map(Layer).filter(|l| !base.contains(l));
         let mut plan = Plan::default();
+        // The layer notes go on, once the roles have theirs (notes come last).
+        let mut notes_on: Option<Layer> = None;
         for k in wanted {
             let own = k.setting.is_some() || k.as_drawn;
-            // A key with settings of its own takes a free layer; when none is left, its role's.
-            let (layer, like) = match own.then(|| free.next()) {
-                Some(Some(l)) => (l, k),
-                Some(None) => {
-                    warnings.push(format!(
-                        "LightBurn has no layer left for the {} with {}: it went on the {} layer",
-                        k.group.title().to_lowercase(),
-                        describe_key(&k),
-                        profile.layer(k.group).name()
-                    ));
-                    (profile.layer(k.group), Key { setting: None, as_drawn: false, ..k })
+            let (layer, like) = if k.group == Role::Note {
+                // Notes on a layer a role uses would be cut with it, as a file has one setting for
+                // a layer: they go on T1, which LightBurn shows and never cuts.
+                let asked = profile.layer(Role::Note);
+                let on = *notes_on.get_or_insert_with(|| match plan.layers.iter().find(|l| l.layer == asked) {
+                    Some(taken) => {
+                        warnings.push(format!(
+                            "The design puts notes on {}, the {} layer, where LightBurn would cut them: they went on T1, which it never cuts. Notes belong on T1 or T2",
+                            asked.name(),
+                            taken.role.title().to_lowercase()
+                        ));
+                        Layer::T1
+                    }
+                    None => asked,
+                });
+                (on, k)
+            } else {
+                // A key with settings of its own takes a free layer; when none is left, its role's.
+                match own.then(|| free.next()) {
+                    Some(Some(l)) => (l, k),
+                    Some(None) => {
+                        warnings.push(format!(
+                            "LightBurn has no layer left for the {} with {}: it went on the {} layer",
+                            k.group.title().to_lowercase(),
+                            describe_key(&k),
+                            profile.layer(k.group).name()
+                        ));
+                        (profile.layer(k.group), Key { setting: None, as_drawn: false, ..k })
+                    }
+                    None => (profile.layer(k.group), k),
                 }
-                None => (profile.layer(k.group), k),
             };
-            let mut l = layer_plan(profile, like);
-            l.layer = layer;
             plan.keys.push(k);
-            plan.layers.push(l);
+            plan.layers.push(layer_plan(profile, like, layer));
         }
         // One priority a layer, in the order the layers first come.
         let mut order: Vec<Layer> = Vec::new();
@@ -131,11 +149,8 @@ impl Plan {
         for l in &mut plan.layers {
             l.priority = order.iter().position(|x| *x == l.layer).unwrap_or(0) as u32;
         }
-        if notes && plan.keys.iter().any(|k| k.group == Role::Note) && !profile.layer(Role::Note).is_tool() {
-            warnings.push(format!(
-                "The design's notes layer is {}, which LightBurn would cut: its output was turned off. Notes belong on T1 or T2",
-                profile.layer(Role::Note).name()
-            ));
+        if let Some(on) = notes_on.filter(|l| !l.is_tool()) {
+            warnings.push(format!("The design's notes layer is {}, which LightBurn would cut: its output was turned off. Notes belong on T1 or T2", on.name()));
         }
         plan
     }
@@ -166,10 +181,9 @@ impl Plan {
     }
 }
 
-/// The layer for `k`, on the profile's layer for its role (the caller may move it).
-fn layer_plan(profile: &Profile, k: Key) -> LayerPlan {
+/// The layer for `k`, on `layer`.
+fn layer_plan(profile: &Profile, k: Key, layer: Layer) -> LayerPlan {
     let role = k.group;
-    let layer = profile.layer(role);
     let mode = match role {
         Role::Engrave => Mode::Fill,
         Role::Note if layer.is_tool() => Mode::Tool,
@@ -315,6 +329,26 @@ mod tests {
         // C00 takes the profile's own engraving settings, not the last sketch's.
         assert_eq!(p.distinct().iter().find(|l| l.layer == Layer(0)).unwrap().setting, RoleSetting::default());
         assert!(p.distinct().iter().all(|l| !l.layer.is_tool()));
+    }
+
+    #[test]
+    fn notes_on_a_layer_a_role_uses_go_on_t1() {
+        // The notes' layer is C02, the cut's: a file holds one setting for C02, which would cut them.
+        let profile = Profile { layers: [Layer(2), Layer(1), Layer(0), Layer(2)], found: 1, ..Profile::default() };
+        let d = design(vec![sketch("Deck", Role::Cut, false, None), sketch("Deck", Role::Note, false, None)]);
+        let mut w = Vec::new();
+        let p = Plan::new(&profile, &d, &[0], true, true, &mut w);
+        assert_eq!(layer_names(&p), [("C02", "Cut"), ("T1", "T1")].map(|(a, b)| (a.to_string(), b.to_string())));
+        assert_eq!((p.layers[1].mode, p.layers[1].output), (Mode::Tool, true));
+        assert_eq!((p.distinct().len(), p.notes_layer().map(|l| l.layer)), (2, Some(Layer::T1)));
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].contains("notes on C02, the cut layer, where LightBurn would cut them: they went on T1"), "{w:?}");
+        // On the engrave layer of a design that engraves nothing, they stay, and are never output.
+        let profile = Profile { layers: [Layer(2), Layer(1), Layer(0), Layer(0)], ..profile };
+        let mut w = Vec::new();
+        let p = Plan::new(&profile, &d, &[0], true, true, &mut w);
+        assert_eq!((p.layers[1].layer, p.layers[1].output), (Layer(0), false));
+        assert!(w.len() == 1 && w[0].contains("notes layer is C00, which LightBurn would cut: its output was turned off"), "{w:?}");
     }
 
     #[test]

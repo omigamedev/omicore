@@ -142,7 +142,7 @@ profile and each layer's settings. It warns about:
   lays them**);
 - a profile setting out of its range, cutting, scoring or engraving on a tool layer (the role's own
   layer is used), two roles on one layer, notes on a layer LightBurn would cut (its output is turned
-  off);
+  off), or on a layer cutting, scoring or engraving uses (the notes go on T1);
 - LightBurn running out of layers.
 
 A design with no laser parts is refused, saying how OmiLaser names them.
