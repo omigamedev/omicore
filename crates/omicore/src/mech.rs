@@ -90,6 +90,9 @@ pub struct Pawl {
     pub outline: Outline,
     /// From the pivot to the face it bears on, mm.
     pub length: f64,
+    /// How thick its tip is at the thinnest, where the heel, along the back of the tooth behind,
+    /// meets the arm, mm: a long arm leaves it a finger, thinner the more teeth there are.
+    pub neck: f64,
 }
 
 impl Ratchet {
@@ -225,13 +228,15 @@ impl Ratchet {
                 length *= 1.15;
                 continue;
             }
-            // An arm long and thin enough to clear many small teeth can cross itself at the tip:
-            // its outer side passing outside the heel.
+            // An arm long enough to clear many small teeth leaves the tip nearly along the back of
+            // the tooth behind: the tip's heel narrows to a finger between that back and the arm's
+            // outer side, and past that the arm crosses itself.
             let chain = [inn, heel, corner, bearing, out];
             let crossed = [(0, 2), (0, 3), (1, 3)].iter().any(|&(i, j)| segments_cross(chain[i], chain[i + 1], chain[j], chain[j + 1]));
             if crossed {
-                return Err(("teeth", format!("are too small for the pawl: its arm, long enough to clear {} teeth, crosses itself at its tip; use fewer teeth or higher teeth", self.teeth)));
+                return Err(("teeth", format!("are too small for the pawl: its arm, long enough to clear {} teeth, crosses itself where it meets its tip; use fewer teeth or higher teeth", self.teeth)));
             }
+            let neck = to_segment(heel, bearing, out).min(to_segment(bearing, inn, heel));
             // Round the boss, the far way.
             let (a_out, a_in, a_far) = (angle(sub(out, centre)), angle(sub(inn, centre)), angle(away));
             let round = if sweep(a_out, a_far) < sweep(a_out, a_in) { Piece::Arc { c: centre, a: out, b: inn } } else { Piece::Arc { c: centre, a: inn, b: out } };
@@ -239,10 +244,17 @@ impl Ratchet {
             let about_pivot = Move::at(0.0, scale(centre, -1.0));
             let outline = self.handed(pieces.iter().map(|p| p.moved(about_pivot)).collect());
             let pivot_at = if self.ccw { centre } else { [centre[0], -centre[1]] };
-            return Ok(Pawl { pivot: pivot_at, outline, length });
+            return Ok(Pawl { pivot: pivot_at, outline, length, neck });
         }
         Err(("tooth_height", "leaves no pawl that clears the teeth: use lower teeth or more of them".into()))
     }
+}
+
+/// How far `q` is from the segment `a`–`b`.
+fn to_segment(q: P, a: P, b: P) -> f64 {
+    let ab = sub(b, a);
+    let t = if dot(ab, ab) > 0.0 { (dot(sub(q, a), ab) / dot(ab, ab)).clamp(0.0, 1.0) } else { 0.0 };
+    len(sub(q, add(a, scale(ab, t))))
 }
 
 /// Whether the segments `a`–`b` and `c`–`d` cross, each passing strictly between the other's ends.
@@ -933,13 +945,19 @@ mod tests {
         // Machined, 0.1 off them, its tip fits, but the arm that clears them all is 68 mm long and
         // so thin that its sides cross at the tip.
         assert!(fine.pawl(3.0, 0.1).unwrap_err().1.contains("crosses itself"));
-        // The printed default, 16 teeth round 50 mm, has its pawl.
-        assert!(Ratchet { teeth: 16, diameter: 50.0, tooth_height: 0.0, ccw: true }.pawl(3.0, 0.55).is_ok());
-        // Printed, round 50 mm, a pawl fits up to 39 teeth (1.2 mm high); machined, up to 80.
+        // Printed, round 50 mm, a pawl's arm stays whole up to 39 teeth; machined, up to 80.
         for (clear, most) in [(0.55, 39), (0.1, 80)] {
             let fits = |z: u32| Ratchet { teeth: z, diameter: 50.0, tooth_height: 0.0, ccw: true }.pawl(3.0, clear).is_ok();
             assert!((6..=most).all(fits) && !(most + 1..=200).any(fits), "{clear}");
         }
+        // The more teeth, the thinner the finger the tip's heel leaves between the back of the
+        // tooth behind and the arm: 1.7 mm on the printed default, 16 teeth round 50 mm, a fifth
+        // of a millimetre at 39.
+        let neck = |z: u32, d: f64| Ratchet { teeth: z, diameter: d, tooth_height: 0.0, ccw: true }.pawl(3.0, 0.55).unwrap().neck;
+        assert!((neck(16, 50.0) - 1.7185).abs() < 1e-3 && neck(39, 50.0) < 0.42 && neck(30, 80.0) < 0.84, "{} {} {}", neck(16, 50.0), neck(39, 50.0), neck(30, 80.0));
+        // Round 50 mm, it is two printed lines thick up to 21 teeth, one up to 28.
+        let thick = |z: u32| neck(z, 50.0);
+        assert!(thick(21) >= 0.84 && thick(22) < 0.84 && thick(28) >= 0.42 && thick(29) < 0.42);
         // Every pawl made is one loop that does not cross itself.
         for d in [30.0, 50.0, 120.0] {
             for teeth in (6..=200).step_by(7) {
