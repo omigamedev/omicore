@@ -14,7 +14,7 @@ in this repository, which it holds as a git submodule (`core/`).
 | OmiGears | [omigears](https://github.com/omigamedev/omigears) | Gears, gear pairs and gearboxes, pulleys, sprockets, ratchets and Geneva drives | 0.50.3 released; 0.51.0 built (unreleased) |
 | OmiPrint | [omiprint](https://github.com/omigamedev/omiprint) | `printer`, `print-check`, `fastener`, `split` | built (0.51.0, unreleased) |
 | OmiWheels | [omiwheels](https://github.com/omigamedev/omiwheels) | `rim`, `tire`, `hub`, `track` | `rim`, `tire` and `hub` built (0.51.0, unreleased); `track` planned |
-| OmiDrive | [omidrive](https://github.com/omigamedev/omidrive) | `shaft`, `ujoint`, `coupling`, `bearing`, `adaptor`, `differential`, `gearbox`, `axle` | planned |
+| OmiDrive | [omidrive](https://github.com/omigamedev/omidrive) | `shaft`, `ujoint`, `coupling`, `bearing`, `adaptor`, `differential`, `gearbox`, `axle` | `shaft`, `ujoint`, `coupling`, `bearing` and `adaptor` built (0.51.0, unreleased); `differential`, `gearbox` and `axle` planned |
 | OmiChassis | [omichassis](https://github.com/omigamedev/omichassis) | `balljoint`, `arm`, `knuckle`, `shock`, `steering`, `block`, `bracket` | planned |
 | OmiPower | [omipower](https://github.com/omigamedev/omipower) | `battery`, `motor-mount`, `servo-mount`, `tray` | planned |
 | OmiMold | [omimold](https://github.com/omigamedev/omimold) | `mold`, `mold-box`, `ring-mold`, `mold-check` | built (0.51.0, unreleased) |
@@ -60,6 +60,7 @@ build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 | `crates/omicore/src/outline.rs`, `sketch.rs` | Outlines as lines, curves, arcs and circles, and the sketch SolidCraft takes in one command |
 | `crates/omicore/src/schema.rs`, `manifest.rs` | The forms' fields (their help, "More about this field" links, and their options' tips and pictures), and a plugin's `plugin.json` written from them |
 | `crates/omicore/src/bore.rs` | Fits, bores and hubs |
+| `crates/omicore/src/shaft.rs` | Shafts' sections as they print lying on a flat, the bores that take them lying down, standard shafts, E-clips and torsion |
 | `crates/omicore/src/model.rs` | A run: components, placements, joints and couplings, and each part's print face |
 | `crates/omicore/src/mesh.rs` | A body's triangle mesh as `model.mesh` gives it: areas, volumes (below a plane too), the faces facing a way, high points, regions, rays and thicknesses |
 | `crates/omicore/src/lib.rs` | The host interface, and `command_plugin!`, the WebAssembly component a command plugin exports |
@@ -76,6 +77,8 @@ build.sh          ./build.sh [--plugin <id>] [--out <dir>] [--test]
 | `plugins/omimold/src/materials.rs` | The casting materials (Smooth-On's data, with sources), what to mix, and how each pairs with the mold it is cast in |
 | `plugins/omimold/src/geom.rs` | A mold's frame, where it parts, where air gathers and resin goes in, and a tire's axis and fill |
 | `plugins/omimold/src/entries/` | OmiMold's commands: printed molds, silicone mold boxes, tire ring molds, and the mold check |
+| `plugins/omidrive/src/cardan.rs` | A universal joint's motion: its output angle and speed at a bend, the ripple, a double joint's error and Spicer's advisory |
+| `plugins/omidrive/src/entries/` | OmiDrive's commands: shafts and telescoping pairs, universal joints, couplings, bearings and their housings, and adaptors |
 
 `./build.sh --plugin <id>` writes the plugin's `plugin.json` (`cargo run -p <id> --example
 <id>-manifest`), runs the tests of omicore and the plugin, builds the component, and zips the
@@ -98,9 +101,9 @@ the package, within SolidCraft's limits.
 A plugin's `plugin-tests/` holds cases for `solidcraft-cli plugin test`, which installs the package in a
 scratch folder and runs each entry in SolidCraft's own modelling kernel. Each case gives the
 bodies and the volume to expect, to 0.1 %, and any values of the reply it names: what the entry
-made in SolidCraft when the case was written, so a change to a profile shows. An OmiGears
-entry's defaults case names the parts SolidCraft laid on a print face, and every OmiWheels and
-OmiPower case does, so a print face SolidCraft refuses fails it. A plugin's
+made in SolidCraft when the case was written, so a change to a profile shows. An OmiGears or
+OmiDrive entry's defaults case names the parts SolidCraft laid on a print face, and every OmiWheels
+and OmiPower case does, so a print face SolidCraft refuses fails it. A plugin's
 `tools/make_plugin_tests.py` lists its cases and the designs they start from, and
 `tools/plugin_tests.py` writes them from the built plugin, in a scratch plugins folder; run it
 when a profile or a default changes, and read the diff. OmiGears' edit cases start from designs
