@@ -302,8 +302,10 @@ print on (`body.print_face`). OmiPrint looks at the picked face and the overhang
   across them that close it to a square, then an octagon and a 16-gon, the bridges at ±45° to follow
   the infill. Over a counterbore, `solid.hole`'s own two bridge layers, a slot and a square, do the
   same. You can choose one solid layer to drill out after printing instead, or none. A blind end
-  facing the bed ends in a 90° cone, not a flat roof, and holes opening on the bed get the bed
-  chamfer.
+  facing the bed ends in a 90° cone, not a flat roof, and the cone and a layer over its tip must
+  stay inside the part: an insert's pocket from below needs its depth and its radius more (8.8 mm
+  and a layer for M3 × 5.7), a depth you set that leaves less is refused, and a pilot at the
+  screw's own depth goes through instead. Holes opening on the bed get the bed chamfer.
 - **A wall** (a face whose hole lies more than the overhang limit from vertical): round holes become
   teardrops, their tops rising at 45° (pointed under 5 mm, truncated from 5 mm), a slot becomes a
   slot of teardrops, a hexagonal nut pocket gets a flat on top, and a square one stands on a corner.
@@ -317,7 +319,8 @@ prints with full cooling.
 
 Holes that can't print or don't fit are refused before anything changes, with the field to change:
 a printed thread lying in a wall, a blind hole from a face that leans and looks down, an insert
-longer than the part is thick, a pattern that runs off the face.
+longer than the part is thick, a blind end from below whose cone would come out on the far side, a
+pattern that runs off the face.
 
 ### What the reply tells you
 
