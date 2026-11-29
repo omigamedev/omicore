@@ -163,15 +163,11 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     if matches!(kind.as_str(), "bent" | "corner" | "tee") && holes_b < 2 {
         return Err(Failure::Input("holes_b", "is 1: a connector's second arm has a hole besides the one it shares".into()));
     }
-    // Plates and beams no larger than the bed.
+    // An axle no longer than the bed; flat blocks are checked on their arms and rows below.
     let usable = pr.usable();
-    let span = |n: u32| f64::from(n.saturating_sub(1)) * grid.pitch + width;
-    let long = match kind.as_str() {
-        "axle" => f64::from(holes) * grid.pitch,
-        _ => span(holes),
-    };
-    if long > usable[0].min(usable[1]) {
-        return Err(Failure::Input("holes", format!("makes it {} mm long, more than the bed takes, {} mm", mm(long), mm(usable[0].min(usable[1])))));
+    let bed = usable[0].min(usable[1]);
+    if kind == "axle" && f64::from(holes) * grid.pitch > bed {
+        return Err(Failure::Input("holes", format!("makes it {} mm long, more than the bed takes, {} mm", mm(f64::from(holes) * grid.pitch), mm(bed))));
     }
     // A pin goes through beams as they print: their thickness raised to whole layers.
     let thick = beam_thickness(&grid, toy, ctx);
@@ -204,7 +200,36 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
             ));
         }
     }
-    Ok(Plan { kind, grid, grid_name: p.choice("grid").to_string(), hole, width, thickness, holes, holes_b, angle: p.num("angle"), across, length })
+    let plan = Plan { kind, grid, grid_name: p.choice("grid").to_string(), hole, width, thickness, holes, holes_b, angle: p.num("angle"), across, length };
+    // A beam, a connector or a plate no larger than the bed, every arm and row of it.
+    if let Some(size) = footprint(&plan) {
+        if size[0] > bed + 1e-9 || size[1] > bed + 1e-9 {
+            // Across X the first arm or the rows; across Y the second arm or the plate's rows. A
+            // bent beam's second arm reaches along X too, and the longer arm is named.
+            let field = if size[1] > bed + 1e-9 || (plan.kind == "bent" && holes_b > holes) { "holes_b" } else { "holes" };
+            let what = if plan.kind == "beam" { format!("{} mm long", mm(size[0])) } else { format!("{} × {} mm", mm(size[0]), mm(size[1])) };
+            return Err(Failure::Input(field, format!("makes it {what}, more than the bed takes, {} mm a side", mm(bed))));
+        }
+    }
+    Ok(plan)
+}
+
+/// A beam's, a connector's or a plate's size on the bed along X and Y: its holes' and the beam's
+/// width round them. None for the other blocks.
+fn footprint(plan: &Plan) -> Option<[f64; 2]> {
+    let centres: Vec<P> = match plan.kind.as_str() {
+        "beam" | "bent" | "corner" | "tee" => arms(plan).concat(),
+        "plate" => plate_holes(plan),
+        _ => return None,
+    };
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for c in &centres {
+        for k in 0..2 {
+            lo[k] = lo[k].min(c[k]);
+            hi[k] = hi[k].max(c[k]);
+        }
+    }
+    Some([hi[0] - lo[0] + plan.width, hi[1] - lo[1] + plan.width])
 }
 
 /// How long a snap pin's bead is at each of its ends, past the beams' faces.
@@ -781,6 +806,26 @@ mod tests {
     }
 
     #[test]
+    fn every_arm_and_row_of_a_flat_block_fits_the_bed() {
+        // 25 holes along each of a corner's arms is 249 mm a side, on a 250 mm bed; a bent beam's
+        // second arm of 31 turned 45° reaches 221 × 241; both are made. Each is as large as its
+        // holes and the beam's width round them.
+        for values in [json!({"kind": "corner", "holes": 25, "holes_b": 25}), json!({"kind": "bent", "holes": 3, "holes_b": 31, "angle": 45}), json!({"kind": "plate", "holes": 25, "holes_b": 25})] {
+            let plan = plan_at(values.clone(), 10.0).unwrap();
+            let size = footprint(&plan).unwrap();
+            assert!(size[0] <= 250.0 && size[1] <= 250.0, "{values}: {size:?}");
+        }
+        let corner = footprint(&plan_at(json!({"kind": "corner", "holes": 3, "holes_b": 4}), 10.0).unwrap()).unwrap();
+        assert!((corner[0] - 29.0).abs() < 1e-9 && (corner[1] - 39.0).abs() < 1e-9, "{corner:?}");
+        let bent = footprint(&plan_at(json!({"kind": "bent", "holes": 3, "holes_b": 31, "angle": 45}), 10.0).unwrap()).unwrap();
+        assert!((bent[0] - (20.0 + 300.0 * FRAC_PI_4.cos() + 9.0)).abs() < 0.01 && (bent[1] - (300.0 * FRAC_PI_4.sin() + 9.0)).abs() < 0.01, "{bent:?}");
+        // Refused before anything is made.
+        let mut h = crate::tests::Fake::default();
+        assert!(matches!(super::super::execute(&mut h, "block", &json!({"kind": "plate", "holes": 5, "holes_b": 31})), Err(Failure::Input("holes_b", _))));
+        assert!(h.names().iter().all(|c| ["parameters.list", "plugin.preview"].contains(c)), "{:?}", h.names());
+    }
+
+    #[test]
     fn blocks_refuse_what_cannot_be_built() {
         let refused = |values: Value| match plan_at(values.clone(), 10.0) {
             Err(Failure::Input(field, _)) => field,
@@ -789,6 +834,14 @@ mod tests {
         assert_eq!(refused(json!({"kind": "tee", "holes": 4})), "holes");
         assert_eq!(refused(json!({"kind": "corner", "holes_b": 1})), "holes_b");
         assert_eq!(refused(json!({"holes": 31, "pitch": 12})), "holes");
+        // The bed takes 250 mm a side: a plate's rows, a connector's second arm and a bent beam
+        // whose arms reach past it together are refused too.
+        assert_eq!(refused(json!({"kind": "plate", "holes": 5, "holes_b": 31})), "holes_b");
+        assert_eq!(refused(json!({"kind": "plate", "holes": 31, "holes_b": 5})), "holes");
+        assert_eq!(refused(json!({"kind": "corner", "holes": 3, "holes_b": 31})), "holes_b");
+        assert_eq!(refused(json!({"kind": "tee", "holes": 3, "holes_b": 31})), "holes_b");
+        assert_eq!(refused(json!({"kind": "bent", "holes": 3, "holes_b": 31, "angle": 15})), "holes_b");
+        assert_eq!(refused(json!({"kind": "bent", "holes": 15, "holes_b": 15, "angle": 15})), "holes");
         assert_eq!(refused(json!({"pitch": 6, "hole": 5})), "hole");
         assert_eq!(refused(json!({"thickness": 1})), "thickness");
         // Under 2.5 mm a printed pin is too weak; a bought one is fine.
