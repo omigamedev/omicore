@@ -298,6 +298,19 @@ fn the_test_pieces_are_components_laid_out_on_the_bed() {
 }
 
 #[test]
+fn a_preview_of_the_test_pieces_marks_no_print_face() {
+    let mut h = Fake::default();
+    h.preview = true;
+    let out = run(&mut h, "printer", json!({"mode": "pieces"})).unwrap();
+    assert!(h.args("body.print_face").is_empty());
+    assert!(out.get("print_faces").is_none());
+    // A run marks each body, and the reply lists them.
+    let mut h = Fake::default();
+    let out = run(&mut h, "printer", json!({"mode": "pieces"})).unwrap();
+    assert_eq!(out["print_faces"].as_array().unwrap().len(), 12);
+}
+
+#[test]
 fn no_test_piece_is_refused_before_anything() {
     let mut h = Fake::default();
     let none = json!({"mode": "pieces", "ladder": false, "press": false, "fan": false, "bridge_ladder": false, "gap_card": false});
@@ -323,8 +336,9 @@ fn a_clearance_hole_from_the_top_is_solidcrafts_hole_with_a_bevel() {
     assert_eq!(out["picks"][0]["thickness_mm"], json!(16.0));
     assert_eq!(out["hole"], json!({"diameter_mm": 3.6, "depth_mm": "through"}));
     assert_eq!(out["holes"], json!(1));
-    // The sketches are hidden; the design's own, they name no component.
-    assert_eq!(h.args("browser.visibility").len(), 1);
+    // The sketches are hidden by their folder, as SolidCraft 0.51 keeps what a plugin hides; the
+    // design's own, they name no component.
+    assert_eq!(h.args("browser.visibility"), [&json!({"visible": false, "tree_folders": ["c0/sketches"]})]);
     assert!(h.sketches().iter().all(|s| s.get("component").is_none()));
 }
 
@@ -482,6 +496,7 @@ fn a_body_in_a_placed_component_is_drilled_in_its_component() {
     assert!(holes(&h).is_empty());
     assert_eq!(h.args("solid.revolve")[0]["axis"], json!({"origin": [110.0, 60.0, 10.0], "dir": [0.0, 0.0, -1.0]}));
     assert!(h.sketches().iter().all(|s| s["component"] == json!(bracket)));
+    assert_eq!(h.args("browser.visibility"), [&json!({"visible": false, "tree_folders": [format!("o:{occurrence}/sketches")]})]);
     let pocket = h.sketches()[1];
     assert_eq!((pocket["name"].clone(), pocket["plane"]["plane"]["origin"].clone()), (json!("M3 nut trap pocket sketch"), json!([10.0, 10.0, 10.0])));
     // In the design itself, or a component where it was made, solid.hole drills.

@@ -360,6 +360,20 @@ pub(crate) struct Body {
     pub(crate) component: u64,
     pub(crate) occurrence: Option<u64>,
     pub(crate) place: Place,
+    /// The placements from the design down to the one it was picked through, outermost first.
+    pub(crate) path: Vec<u64>,
+}
+
+impl Body {
+    /// The browser folder that holds the sketches drawn in the body's component, as
+    /// `browser.visibility`'s `tree_folders` names it: the design's own, or the placement's.
+    pub(crate) fn sketches_folder(&self) -> String {
+        if self.component == 0 || self.path.is_empty() {
+            return "c0/sketches".into();
+        }
+        let path: Vec<String> = self.path.iter().map(u64::to_string).collect();
+        format!("o:{}/sketches", path.join("/"))
+    }
 }
 
 /// Finds the component that holds the body named `world`, from `inspect.measure`'s names and
@@ -376,7 +390,7 @@ pub(crate) fn resolve(world: &str, names: &Value, comps: &Value) -> Result<Body,
         .to_owned();
     let list: Vec<Value> = comps.get("components").and_then(Value::as_array).cloned().unwrap_or_default();
     let holds = |c: &Value| c.get("bodies").and_then(Value::as_array).is_some_and(|b| b.iter().any(|n| n.as_str() == Some(def.as_str())));
-    let root = Body { world: world.into(), def: def.clone(), component: 0, occurrence: None, place: Place::HOME };
+    let root = Body { world: world.into(), def: def.clone(), component: 0, occurrence: None, place: Place::HOME, path: Vec::new() };
     let Some(owner) = list.iter().find(|c| holds(c)) else { return Ok(root) };
     let id = owner.get("id").and_then(Value::as_u64).unwrap_or(0);
     if id == 0 {
@@ -392,6 +406,7 @@ pub(crate) fn resolve(world: &str, names: &Value, comps: &Value) -> Result<Body,
     .ok_or_else(|| Failure::Input("faces", format!("can't tell which placement of its component `{world}` is")))?;
     let place_of = |o: &Value| o.get("transform").and_then(geom::place_of).unwrap_or(Place::HOME);
     let mut place = place_of(occ);
+    let mut path: Vec<u64> = occ.get("id").and_then(Value::as_u64).into_iter().collect();
     let mut parent = occ.get("parent").and_then(Value::as_u64).unwrap_or(0);
     let mut depth = 0;
     while parent != 0 && depth < 32 {
@@ -401,10 +416,12 @@ pub(crate) fn resolve(world: &str, names: &Value, comps: &Value) -> Result<Body,
             return Err(Failure::Input("faces", format!("`{world}` is in a component placed more than once inside another: open the component (activate it) and pick it there, or pick a copy in the design")));
         }
         place = place.then(&place_of(&outer_placements[0]));
+        path.extend(outer_placements[0].get("id").and_then(Value::as_u64));
         parent = outer_placements[0].get("parent").and_then(Value::as_u64).unwrap_or(0);
         depth += 1;
     }
-    Ok(Body { world: world.into(), def, component: id, occurrence: occ.get("id").and_then(Value::as_u64), place })
+    path.reverse();
+    Ok(Body { world: world.into(), def, component: id, occurrence: occ.get("id").and_then(Value::as_u64), place, path })
 }
 
 /// Which way is up when a body is printed, and the bed's height along it.
@@ -737,7 +754,11 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let mut current = active;
     let mut reply_picks = Vec::new();
     let mut total = 0;
+    // The Sketches folders the holes' sketches went into: SolidCraft 0.51 keeps the folders a
+    // plugin run hides, not the sketches it hides one by one.
+    let mut folders: Vec<String> = Vec::new();
     for (k, (f, plan)) in found.iter().zip(&plans).enumerate() {
+        let drawn = b.sketches.len();
         b.host.progress(k as f32 / found.len() as f32, &format!("hole {}", k + 1));
         if f.body.component != current {
             let mut args = json!({"component": f.body.component});
@@ -776,6 +797,9 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             }
             _ => {}
         }
+        if b.sketches.len() > drawn && !folders.contains(&f.body.sketches_folder()) {
+            folders.push(f.body.sketches_folder());
+        }
         total += f.centres.len();
         reply_picks.push(json!({
             "body": f.body.world,
@@ -792,8 +816,8 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             "print_up_from": if f.up.marked { "its print face" } else { "+Z: it has no print face" },
         }));
     }
-    if !b.sketches.is_empty() {
-        b.host.run("browser.visibility", json!({"visible": false, "items": b.sketches}))?;
+    if !folders.is_empty() {
+        b.host.run("browser.visibility", json!({"visible": false, "tree_folders": folders}))?;
     }
     if current != active {
         b.host.run("component.activate", json!({"component": active}))?;
@@ -852,6 +876,9 @@ mod tests {
         assert_eq!((first.component, first.occurrence, first.place.is_home()), (1, Some(2), true));
         let second = resolve("Bracket (Bracket:2)", &names, &comps).unwrap();
         assert_eq!((second.def.as_str(), second.occurrence, second.place.at), ("Bracket", Some(4), [100.0, 0.0, 0.0]));
+        // Their sketches go in the placement's folder; the plate's in the design's.
+        assert_eq!((second.path.clone(), second.sketches_folder()), (vec![4], "o:4/sketches".to_string()));
+        assert_eq!(plate.sketches_folder(), "c0/sketches");
         assert!(matches!(resolve("Lid", &names, &comps), Err(Failure::Input("faces", _))));
     }
 
