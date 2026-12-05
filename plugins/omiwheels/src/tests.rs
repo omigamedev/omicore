@@ -463,9 +463,62 @@ fn a_wheel_adaptors_washer_spans_its_wheels_centre_hole() {
     }
     // The 17 mm hex's M5 takes a 20 mm fender washer: a plain one's 10 mm would fall through its
     // 13 mm hole, and a large one's 15 barely bear on it. The 24's M6 a 25 mm one.
-    assert_eq!(entries::hub::washer(Size::M5, 13.0), (5.3, 20.0, "fender washer"));
-    assert_eq!(entries::hub::washer(Size::M6, 18.0), (6.4, 25.0, "fender washer"));
-    assert_eq!(entries::hub::washer(Size::M4, 4.3), (4.3, 9.0, "ISO 7089"));
+    assert_eq!(entries::hub::washer(Size::M5, 13.0), (5.3, 20.0, "fender washer", 1.5));
+    assert_eq!(entries::hub::washer(Size::M6, 18.0), (6.4, 25.0, "fender washer", 1.6));
+    assert_eq!(entries::hub::washer(Size::M4, 4.3), (4.3, 9.0, "ISO 7089", 0.8));
+}
+
+/// An adaptor's wheel screw goes through its washer and the wheel's own hub before it reaches the
+/// hex: on the 1/10 buggy rim's 12 mm hex the hub under the pocket is 15 - 4 - 3 = 8 mm, the
+/// washer 0.8, so an M4 × 16 holds 7.2 mm of thread in the 8 mm hole, where the M4 × 10 it was
+/// listed as before would not have reached the hex.
+#[test]
+fn an_adaptors_wheel_screw_reaches_through_the_wheels_hub() {
+    use omicore::hardware::Size;
+    // The defaults: the rim the form's defaults make, under its pocket.
+    let mut h = Fake::default();
+    let rim = build(&mut h, "rim", json!({})).unwrap();
+    let under = num(&rim["hub_face_from_outer_face_mm"]) - num(&rim["drive"]["pocket_depth_mm"]) - num(&rim["drive"]["nut_recess_mm"]["depth"]);
+    assert_eq!(under, 8.0);
+    let mut h = Fake::default();
+    let out = build(&mut h, "hub", json!({"style": "adaptor"})).unwrap();
+    let ws = &out["wheel_screw"];
+    assert_eq!((ws["size"].clone(), ws["length_mm"].clone(), ws["wheel_hub_mm"].clone(), ws["thread_depth_mm"].clone()), (json!("M4"), json!(16.0), json!(8.0), json!(8.0)));
+    assert!((num(&ws["thread_engaged_mm"]) - 7.2).abs() < 1e-9, "{ws}");
+    let hardware = out["hardware"].as_array().unwrap();
+    assert!(hardware.iter().any(|l| l.as_str().unwrap().starts_with("1 × M4 × 16 socket head screw")), "{hardware:?}");
+    // Every hex's hub is a rim's: the 7 mm's the micro crawler's (no room for the nut's recess),
+    // the 14 mm's the 1/10 buggy's, the 24 mm's the 1/8 buggy's.
+    let ctx = entries::Ctx::defaults();
+    let hubs: Vec<Option<f64>> = [7.0, 12.0, 14.0, 17.0, 24.0].into_iter().map(|af| entries::hub::rim_hub(af, &ctx)).collect();
+    assert_eq!(hubs, [Some(3.0), Some(8.0), Some(7.5), Some(11.5), Some(9.0)]);
+    // Every hex's: a screw sold, through the washer and the hub, holding 1.5 d to 2 d of thread
+    // when the 2 d hole takes one, else in a hole deepened to it.
+    for hex in ["7", "12", "14", "17", "24"] {
+        for hub in [0.0, 3.0, 11.5, 25.0] {
+            let mut h = Fake::default();
+            let out = build(&mut h, "hub", json!({"style": "adaptor", "hex": hex, "wheel_hub": hub})).unwrap();
+            let ws = &out["wheel_screw"];
+            let d = Size::from_name(ws["size"].as_str().unwrap()).unwrap().diameter();
+            let washer = entries::hub::washer(Size::from_name(ws["size"].as_str().unwrap()).unwrap(), num(&ws["washer"]["spans_mm"])).3;
+            let (length, under, engaged, depth) = (num(&ws["length_mm"]), num(&ws["wheel_hub_mm"]), num(&ws["thread_engaged_mm"]), num(&ws["thread_depth_mm"]));
+            if hub > 0.0 {
+                assert_eq!(under, hub, "{hex}");
+            }
+            assert!((length - washer - under - engaged).abs() < 1e-9, "{hex} {hub}: {ws}");
+            assert!(engaged >= 1.5 * d - 1e-9 && engaged <= depth + 1e-9, "{hex} {hub}: {ws}");
+            assert!(depth >= 2.0 * d - 1e-9 && (depth <= 2.0 * d + 1e-9 || depth <= engaged + 0.5 + 0.2 + 1e-9), "{hex} {hub}: {ws}");
+        }
+    }
+    // No screw sold reaches through a hub that thick: none is listed, and nothing is built.
+    assert_eq!(entries::hub::wheel_screw_length(Size::M4, 0.8, 70.0, 8.0), None);
+    // A 17 mm hex's on the 1/8 buggy rim: 21 - 5.5 - 4 = 11.5 under a 1.5 mm fender washer; the
+    // M5 × 20 that would end in its 10 mm hole holds 7 mm, under 1.5 d, so it takes an M5 × 25 and
+    // its hole is deepened to 12.5.
+    assert_eq!(entries::hub::wheel_screw_length(Size::M5, 1.5, 11.5, 10.0), Some((25.0, 12.5)));
+    let mut h = Fake::default();
+    let out = build(&mut h, "hub", json!({"style": "adaptor", "hex": "17"})).unwrap();
+    assert_eq!((out["wheel_screw"]["length_mm"].clone(), out["wheel_screw"]["wheel_hub_mm"].clone(), out["wheel_screw"]["thread_depth_mm"].clone()), (json!(25.0), json!(11.5), json!(12.6)));
 }
 
 #[test]

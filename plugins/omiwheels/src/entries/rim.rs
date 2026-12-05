@@ -171,6 +171,16 @@ impl RimPlan {
         self.sec.seat() - self.wall
     }
 
+    /// How thick the hub is under a hex, where a wheel adaptor's screw goes through it: from the
+    /// pocket's floor to the wheel nut's recess, or to the outer face when there is none. None on a
+    /// pin drive.
+    pub fn under_pocket(&self) -> Option<f64> {
+        match self.drive {
+            Drive::Hex { depth, recess, .. } => Some(self.mount - depth - recess.map_or(0.0, |r| r.1)),
+            Drive::Pin { .. } => None,
+        }
+    }
+
     /// The dish's cone: how far it rises from the bed to the hub, and its thickness up the axis.
     fn dish(&self, lean: f64) -> (f64, f64) {
         ((self.inside() - self.hub) / lean.tan(), self.web / lean.sin())
