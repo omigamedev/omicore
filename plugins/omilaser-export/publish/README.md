@@ -231,7 +231,10 @@ profile and each layer's settings. It warns about:
   off), or on a layer cutting, scoring or engraving uses (the notes go on T1);
 - LightBurn running out of layers.
 
-A design with no laser parts is refused, saying how OmiLaser names them.
+A design with no laser parts is refused, saying how OmiLaser names them. So is one of more than 200
+laser sketches, before any is read: SolidCraft gives a plugin run 256 host calls, and reading a
+sketch takes one. The log lists the first 20 warnings and how many more there are; the file's notes
+list them all.
 
 ## The .lbrn2 format
 

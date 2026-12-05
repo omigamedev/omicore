@@ -285,8 +285,22 @@ fn shapes(reply: &Value, name: &str, warnings: &mut Vec<String>) -> Vec<Shape> {
     geom::chain(drawn)
 }
 
+/// The most role sketches one export reads, a host call each. SolidCraft ends a run past its 256th
+/// host call, progress reports and log lines counted: the rest of an export takes at most
+/// [`OTHER_CALLS`], and this leaves some to spare.
+pub const MOST_SKETCHES: usize = 200;
+
+/// The progress reports reading the sketches makes, at most.
+const PROGRESS_REPORTS: usize = 10;
+
+/// The host calls an export makes besides reading the sketches, at most: `parameters.list`,
+/// `document.inspect` and `component.list`, the progress reports (two before reading, those while
+/// reading, two after) and the log lines, [`crate::export::MOST_LOGS`] and one more.
+pub const OTHER_CALLS: usize = 3 + 2 + PROGRESS_REPORTS + 2 + crate::export::MOST_LOGS + 1;
+
 /// Reads the design's laser parts. A sketch whose name names no laser role is not read; one that
-/// names a role with its qualifiers written wrong is left out with a warning.
+/// names a role with its qualifiers written wrong is left out with a warning. A design of more
+/// than [`MOST_SKETCHES`] role sketches is refused before any is read.
 pub fn read<H: Host + ?Sized>(h: &mut H) -> Result<Design, Failure> {
     let doc = h.run("document.inspect", json!({"timeline": false, "bodies": false}))?;
     let mut design = Design { name: doc.get("name").and_then(Value::as_str).unwrap_or("").to_owned(), ..Design::default() };
@@ -301,6 +315,14 @@ pub fn read<H: Host + ?Sized>(h: &mut H) -> Result<Design, Failure> {
     }
     if found.is_empty() {
         return Ok(design);
+    }
+    // Each sketch is a host call to read, and SolidCraft ends a run past its 256th: refuse before
+    // reading any rather than fail partway.
+    if found.len() > MOST_SKETCHES {
+        return Err(Failure::Unsupported(format!(
+            "the design has {} laser sketches, and one export reads at most {MOST_SKETCHES}: SolidCraft gives a plugin run 256 host calls, and each sketch takes one. Export the parts in a few designs, or merge each part's sketches of one role",
+            found.len()
+        )));
     }
     let list = h.run("component.list", json!({}))?;
     let components: Vec<Value> = list.get("components").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -319,7 +341,10 @@ pub fn read<H: Host + ?Sized>(h: &mut H) -> Result<Design, Failure> {
         if h.cancelled() {
             return Err(Failure::Cancelled);
         }
-        h.progress(0.1 + 0.7 * i as f32 / total as f32, &format!("Reading {name}"));
+        // A progress report is a host call too: at most PROGRESS_REPORTS of them.
+        if i % total.div_ceil(PROGRESS_REPORTS) == 0 {
+            h.progress(0.1 + 0.7 * i as f32 / total as f32, &format!("Reading {name}"));
+        }
         let reply = match h.run("sketch.inspect", json!({"sketch": id})) {
             Ok(r) => r,
             Err(Failure::Command(_, why)) => {
