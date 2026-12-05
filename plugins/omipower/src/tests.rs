@@ -528,6 +528,35 @@ fn a_motor_mount_bolts_the_face_and_checks_the_screws() {
     assert!(h.args("solid.cylinder").is_empty());
 }
 
+/// A custom motor whose boss is 0 has a flat face: no boss on its reference body, and the relief
+/// through the plate or the bracket's face clears its shaft by 0.6, as a boss's does it. It was a
+/// Ø0.8 hole the shaft could not go through, and the reference a boss 0 across.
+#[test]
+fn a_custom_motor_without_a_boss_has_its_shaft_through_the_relief() {
+    for style in ["plate", "bracket"] {
+        let params = json!({"motor": "custom", "boss": 0, "shaft": 5, "style": style});
+        let (h, out) = built("motor-mount", params.clone());
+        // 5 + 0.6 + the hole compensation, 0.2.
+        assert_eq!(out["relief_mm"], json!(5.8), "{params}");
+        let what = if style == "plate" { "plate" } else { "face" };
+        let loops = drawn_loops(&h, &format!("{} {what} profile", out["body"].as_str().unwrap()));
+        // The smallest opening the shaft could go through is the relief, 5.8 across at least.
+        let across = |l: &[omicore::outline::P], i: usize| l.iter().map(|p| p[i]).fold(f64::MIN, f64::max) - l.iter().map(|p| p[i]).fold(f64::MAX, f64::min);
+        let smallest = loops.iter().skip(1).map(|l| across(l, 0).min(across(l, 1))).fold(f64::MAX, f64::min);
+        assert!(smallest > 3.0, "{params}: an opening {smallest:.2} across");
+        // The reference: its body and its shaft from the face, no boss.
+        let cylinders = h.args("solid.cylinder");
+        let names: Vec<&str> = cylinders.iter().map(|c| c["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["custom motor (reference) body", "custom motor (reference) shaft"], "{params}");
+        assert!(cylinders.iter().all(|c| c["diameter"].as_f64().unwrap() > 0.0));
+        assert_eq!((cylinders[1]["base"][2].clone(), cylinders[1]["height"].clone()), (json!(0.0), json!(10.0)));
+    }
+    // A boss keeps its relief, 0.6 larger than it, and stands on the reference.
+    let (h, out) = built("motor-mount", json!({"motor": "custom", "boss": 10}));
+    assert_eq!(out["relief_mm"], json!(10.8));
+    assert_eq!(h.args("solid.cylinder").len(), 3, "body, boss and shaft");
+}
+
 #[test]
 fn every_motor_takes_the_mounts_that_suit_it() {
     // Round holes: how long a slot each face takes is every_face_keeps_a_seat_round_its_screws'.

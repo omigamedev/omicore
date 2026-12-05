@@ -146,6 +146,10 @@ The motors, from their makers' drawings:
 | Outrunner 22xx | M3 cross 16 × 19 | |
 | Outrunner 28xx | M3 cross 19 × 25 | |
 
+A **custom** motor takes its body's diameter and length, two tapped face holes and their thread,
+its shaft, its boss and how deep its screws may go. The mount's relief is 0.6 mm larger than the
+boss; a boss of **0** is a flat face, and the relief is 0.6 mm larger than the shaft.
+
 **Mounts**: a **face plate** (the motor's face against its underside, its shaft up through it,
 grid holes round it), an **L-bracket** (a base with grid holes, a standing face plate and two 45°
 gussets, the motor lying along X over the base and sliding up the face towards its gear), or a
