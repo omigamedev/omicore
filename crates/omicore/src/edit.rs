@@ -41,7 +41,9 @@
 //! the placement the first part has now, against the one the run gave it, is applied to every part
 //! the edit places, and a part already where it goes is not moved. Joints hold their parts still,
 //! so they are deleted before the edit (a rigid group's too; in one call for a plugin that asks,
-//! [`Edit::joints_at_once`]) and made again by it, turned as far as they were: of a closed loop,
+//! [`Edit::joints_at_once`]) and made again by it, each turned as far as the old one of its type
+//! that joined the same parts was (else the old one of its name), whatever order the run makes
+//! them in: of a closed loop,
 //! the first joint the record turned, which the rest of the loop follows. A part whose features are
 //! given points or axes in the design's coordinates (chamfers and holes picked by points, a Shaft
 //! Spline's face, a sheet metal body's face, patterns', revolves' and coils' axes, primitives'
@@ -569,25 +571,28 @@ impl Edit {
             (Plans { loose: planner.loose, parts: planner.parts }, planner.reads)
         };
 
-        // The record's joints, with how far each was turned. One that follows another through a
-        // coupling is turned by that one.
-        let mut turned: Vec<Option<f64>> = Vec::new();
+        // The record's joints that were turned, each by what it joins and how far it was turned,
+        // in the record's order. One that follows another through a coupling is turned by that one.
+        let mut turned: Vec<Turned> = Vec::new();
         if !joints.is_empty() {
             let listed = host.run("joint.list", json!({"quiet": true}))?;
             let followers: Vec<u64> = listed.get("links").and_then(Value::as_array).into_iter().flatten().filter_map(|l| l.get("b").and_then(Value::as_u64)).collect();
             // Each recorded joint as the design has it now, by its id or the name SolidCraft gave it.
             let mut doomed: Vec<u64> = Vec::new();
             for (id, name) in &joints {
-                let joint = listed_joint(&listed, *id, name.as_deref());
-                let found = joint.and_then(|j| j.get("id")).and_then(Value::as_u64);
-                turned.push(joint.and_then(|j| j.pointer("/values/0/value")).and_then(Value::as_f64).filter(|v| v.abs() > 1e-9 && found.is_some_and(|f| !followers.contains(&f))));
-                doomed.extend(found);
+                let Some(joint) = listed_joint(&listed, *id, name.as_deref()) else { continue };
+                let Some(found) = joint.get("id").and_then(Value::as_u64) else { continue };
+                doomed.push(found);
+                let Some(value) = joint.pointer("/values/0/value").and_then(Value::as_f64).filter(|v| v.abs() > 1e-9 && !followers.contains(&found)) else { continue };
+                let end = |key: &str| joint.get(key).and_then(Value::as_u64).unwrap_or(0);
+                let kind = joint.get("type").and_then(Value::as_str).unwrap_or_default().to_owned();
+                let name = joint.get("name").and_then(Value::as_str).map(str::to_owned).or_else(|| name.clone());
+                turned.push(Turned { joint: found, name, kind, a: end("a"), b: end("b"), value });
             }
             // The parts are read where they rest: a turned joint goes back to zero first, and the
             // joints in a closed loop with it go back with it.
-            if turned.iter().any(Option::is_some) {
-                let pending: Vec<(u64, Value)> =
-                    joints.iter().zip(&turned).filter_map(|((id, name), value)| value.and(listed_joint(&listed, *id, name.as_deref())).and_then(|j| j.get("id")).and_then(Value::as_u64)).map(|found| (found, json!(0))).collect();
+            if !turned.is_empty() {
+                let pending: Vec<(u64, Value)> = turned.iter().map(|t| (t.joint, json!(0))).collect();
                 drive_one_by_one(host, pending, |v| v.abs() > 1e-9)?;
                 components = host.run("component.list", json!({"compact": true}))?;
             }
@@ -675,6 +680,8 @@ impl Edit {
             wanted: (home, json!({"component": component_arg(home)})),
             real,
             remade: Vec::new(),
+            swapped: Vec::new(),
+            joint_ends: Vec::new(),
             own_names: own,
             timeline_names: names_in(&design),
             paths: old.iter().map(|p| path_of(&components, p.occurrence)).collect(),
@@ -716,13 +723,15 @@ impl Edit {
         if editor.real != back {
             editor.host.run("component.activate", json!({"component": component_arg(back)}))?;
         }
-        let Editor { wanted_names, later, mut steps, added, marks, .. } = editor;
+        let Editor { wanted_names, later, mut steps, added, marks, joint_ends, swapped, .. } = editor;
 
-        // The new joints turn as far as the old ones were. A joint in a closed loop with one driven
-        // before it has moved with that one, and stays where the loop put it: on the new parts its
-        // old value would close the loop otherwise (a steering's knuckles after its servo saver).
-        let new_joints: Vec<u64> = steps.iter().filter_map(|s| if let Step::Joint { id, .. } = s { Some(*id) } else { None }).collect();
-        let pending: Vec<(u64, Value)> = new_joints.iter().zip(&turned).filter_map(|(id, value)| value.map(|v| (*id, json!(v)))).collect();
+        // The new joints turn as far as the old ones were, in the record's order: each the old
+        // one of its kind that joined the same parts, else the old one of its name (whatever
+        // order the run makes them in). A joint in a closed loop with one driven before it has
+        // moved with that one, and stays where the loop put it: on the new parts its old value
+        // would close the loop otherwise (a steering's knuckles after its servo saver).
+        let new_joints: Vec<(u64, Option<String>)> = steps.iter().filter_map(|s| if let Step::Joint { id, name } = s { Some((*id, name.clone())) } else { None }).collect();
+        let pending = turned_again(&turned, &new_joints, &joint_ends, &swapped);
         drive_one_by_one(host, pending, |v| v.abs() <= 1e-9)?;
 
         // The marker goes back where it was, among the features there are now.
@@ -953,6 +962,38 @@ fn drive_one_by_one(host: &mut dyn Host, mut joints: Vec<(u64, Value)>, still: i
         joints.retain(|(id, _)| listed_joint(&listed, *id, None).and_then(|j| j.pointer("/values/0/value")).and_then(Value::as_f64).is_none_or(&still));
     }
     Ok(())
+}
+
+/// A recorded joint the user turned, as `joint.list` gave it before the edit: its id, its name,
+/// its type, the placements it joins (0: the design) and how far it was turned.
+#[derive(Clone, Debug, PartialEq)]
+struct Turned {
+    joint: u64,
+    name: Option<String>,
+    kind: String,
+    a: u64,
+    b: u64,
+    value: f64,
+}
+
+/// The new joints to turn and how far, in the order of `turned` (the record's): each turned joint
+/// goes to the new joint of its type that joins the same placements, the edit's (`swapped`: an
+/// old placement and the new one made in its place; any other is kept), from `ends` (each new
+/// joint's id, type and placements); else to the new joint of its name; else to none. Each new
+/// joint takes one at most.
+fn turned_again(turned: &[Turned], new: &[(u64, Option<String>)], ends: &[(u64, String, u64, u64)], swapped: &[(u64, u64)]) -> Vec<(u64, Value)> {
+    let now = |o: u64| swapped.iter().find(|(old, _)| *old == o).map_or(o, |(_, new)| *new);
+    let mut taken: Vec<u64> = Vec::new();
+    let mut out = Vec::new();
+    for t in turned {
+        let joins = ends.iter().find(|(id, kind, a, b)| !taken.contains(id) && *kind == t.kind && *a == now(t.a) && *b == now(t.b)).map(|(id, ..)| *id);
+        let named = || new.iter().find(|(id, name)| !taken.contains(id) && name.is_some() && *name == t.name).map(|(id, _)| *id);
+        if let Some(id) = joins.or_else(named) {
+            taken.push(id);
+            out.push((id, json!(t.value)));
+        }
+    }
+    out
 }
 
 /// The joint of `joint.list`'s reply that a recorded one is: by its id, else by the name SolidCraft
@@ -2156,6 +2197,11 @@ struct Editor<'a> {
     real: u64,
     /// The record's parts made anew in new components: (the old component, the new).
     remade: Vec<(u64, u64)>,
+    /// Their placements: (the old, the new made in its place).
+    swapped: Vec<(u64, u64)>,
+    /// The joints the run made (`joint.as_built`): each one's id, type and the placements it
+    /// joins.
+    joint_ends: Vec<(u64, String, u64, u64)>,
     own_names: Vec<String>,
     /// The design's timeline names as the edit found them.
     timeline_names: Vec<(u64, String)>,
@@ -2567,8 +2613,9 @@ impl Host for Editor<'_> {
                         // SolidCraft makes a new component the active one.
                         self.real = component;
                         self.wanted = (component, json!({"component": component}));
-                        if let Some(old) = self.matched.get(index).copied().flatten().map(|j| self.old[j].component) {
-                            self.remade.push((old, component));
+                        if let Some(old) = self.matched.get(index).copied().flatten().map(|j| &self.old[j]) {
+                            self.remade.push((old.component, component));
+                            self.swapped.extend(occurrence.map(|o| (old.occurrence, o)));
                         }
                     }
                     if let Some(occurrence) = occurrence {
@@ -2596,10 +2643,9 @@ impl Host for Editor<'_> {
             }
             "occurrence.copy" => {
                 // The part's other placements are kept: an edit that needs another number of them
-                // made the part anew.
-                // A copy of a component, or of one of its placements shifted (`Run::again_by`):
-                // that one goes where the run placed its source, shifted, and the user's placement
-                // puts it, now.
+                // made the part anew. A copy of a component, or of one of its placements shifted
+                // (`Run::again_by`): that one goes where the run placed its source, shifted, and
+                // the user's placement puts it, now.
                 let source = args.get("occurrence").and_then(Value::as_u64);
                 let of = args.get("component").and_then(Value::as_u64).or_else(|| source.and_then(|o| component_placed(&self.steps, o)));
                 let goes = source.map(|o| place_of(&shifted(&run_placement(&self.steps, o), translation(&args))).then(&self.user).matrix());
@@ -2626,6 +2672,12 @@ impl Host for Editor<'_> {
                         }
                         if goes.is_none() {
                             self.made.push((occurrence, true, false));
+                        }
+                        // A copy of a part made anew takes the place of the old part's copy.
+                        let old = of.and_then(|c| self.remade.iter().find(|(_, new)| *new == c)).and_then(|(old, _)| self.old.iter().find(|p| p.component == *old));
+                        let k = self.steps.iter().filter(|s| matches!(s, Step::Copy { of: o, .. } if Some(*o) == of)).count();
+                        if let Some(was) = old.and_then(|p| p.copies.get(k.saturating_sub(1))) {
+                            self.swapped.push((*was, occurrence));
                         }
                         (occurrence, reply)
                     }
@@ -2708,6 +2760,10 @@ impl Host for Editor<'_> {
                 }
                 let reply = self.host.run(command, args.clone())?;
                 note(&mut self.steps, command, &args, &reply);
+                if let (Some(joint), "joint.as_built") = (reply.get("joint").and_then(Value::as_u64), command) {
+                    let end = |key: &str| args.get(key).and_then(Value::as_u64).unwrap_or(0);
+                    self.joint_ends.push((joint, args.get("type").and_then(Value::as_str).unwrap_or_default().to_owned(), end("a"), end("b")));
+                }
                 Ok(reply)
             }
             _ => self.make(command, args),

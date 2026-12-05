@@ -84,6 +84,8 @@ fn forms() -> Vec<Entry> {
                 flag("mate", "A mate beside it", false).help("m"),
                 flag("joints", "Joints", true).help("j"),
                 flag("linked", "The mate follows by a ratio, not geared", false).help("l"),
+                flag("free", "The joints turn each on its own", false).help("f"),
+                flag("swap", "The mate's joint made first", false).help("s"),
                 choice("plane", "Plane", "XY", &[opt("XY", "XY"), opt("XZ", "XZ")]).help("p"),
                 choice("edge", "Edge", "square", &[opt("square", "Square"), opt("round", "Round")]).help("e"),
                 num("radius", "Corner radius (mm)", 2.0, 0.5, 10.0).help("r").when(When::Is("edge", "round")),
@@ -161,12 +163,17 @@ fn plate(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         run.print_face([5.0, 10.0, 0.0])?;
         run.place(b, Place::shift([w + 10.0, 0.0, 0.0]));
         if p.flag("joints") {
-            run.turns(a);
-            run.turns(b);
-            if p.flag("linked") {
-                run.linked(a, b, 0.5);
+            if p.flag("swap") {
+                run.turns(b);
+                run.turns(a);
             } else {
-                run.geared(a, b, 1.0, 2.0, false, false);
+                run.turns(a);
+                run.turns(b);
+            }
+            match (p.flag("free"), p.flag("linked")) {
+                (true, _) => {}
+                (false, true) => run.linked(a, b, 0.5),
+                (false, false) => run.geared(a, b, 1.0, 2.0, false, false),
             }
         }
     }
@@ -571,6 +578,35 @@ fn a_motion_link_is_made_again_between_the_joints_made_again() {
     let at = |c: &str| names.iter().position(|n| *n == c).unwrap();
     assert!(at("joint.as_built") < at("joint.motion_link"));
     assert_eq!(h.args("joint.drive"), [&json!({"joint": driver, "value": 0}), &json!({"joint": ids[0], "value": 20.0})]);
+}
+
+#[test]
+fn each_joint_is_turned_again_as_far_as_the_one_that_joined_the_same_parts() {
+    let mut h = Fake::default();
+    go(&mut h, "plate", json!({"mate": true, "free": true}));
+    // The user turned the plate 30 degrees and the mate -15, each on its own.
+    let turn = |h: &mut Fake, name: &str, v: f64| h.joints.iter_mut().find(|j| j.name == name).unwrap().value = v;
+    turn(&mut h, "Plate 40 axis", 30.0);
+    turn(&mut h, "Plate 40 mate axis", -15.0);
+    let value = |h: &Fake, b: u64| h.joints.iter().find(|j| j.b == b).unwrap().value;
+    let (plate, mate) = (h.comps[0].placed[0].0, h.comps[1].placed[0].0);
+    // Made again the other way round, and renamed with the width: each turned as far as it was.
+    go(&mut h, "plate", json!({"width": 60, "swap": true, "op": "1"}));
+    assert_eq!(h.joints.iter().map(|j| j.name.as_str()).collect::<Vec<_>>(), ["Plate 60 mate axis", "Plate 60 axis"]);
+    assert_eq!((value(&h, plate), value(&h, mate)), (30.0, -15.0));
+    // The plate made anew (another number of placements), its joint on its new placement: turned
+    // as its old one was.
+    go(&mut h, "plate", json!({"width": 50, "copies": 1, "op": "1"}));
+    let plate = h.comps.iter().find(|c| c.name == "Plate 50").unwrap().placed[0].0;
+    assert_eq!((value(&h, plate), value(&h, mate)), (30.0, -15.0));
+    // Only the mate turned, made again in the first order: the mate's joint alone is driven.
+    turn(&mut h, "Plate 50 axis", 0.0);
+    h.forget_calls();
+    go(&mut h, "plate", json!({"swap": false, "op": "1"}));
+    assert_eq!((value(&h, plate), value(&h, mate)), (0.0, -15.0));
+    let mine = h.joints.iter().find(|j| j.b == mate).unwrap().id;
+    assert_eq!(h.args("joint.drive").last(), Some(&&json!({"joint": mine, "value": -15.0})));
+    assert_eq!(h.args("joint.drive").len(), 2);
 }
 
 #[test]
