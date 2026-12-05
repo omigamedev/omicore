@@ -2,7 +2,8 @@
 //! solid, and its tread's lugs, each drawn flat beside the tread, extruded onto it and repeated
 //! round it, then the tire turned round to its outside diameter. It prints in TPU on its outer
 //! side, its axis vertical: every face that looks down, the hollow's roof and the lugs' undersides
-//! among them, leans 45°.
+//! among them and the shoulder's chamfer on the bed, leans 45°, or the printer's overhang limit
+//! when that is less.
 
 use super::{closed, entry, insert_field, place_fields, readme, rim_fields, round, section_of, short, tidy, tread_field, warn, Ctx};
 use crate::section::{centre, lugs, reach, sag, Class, Section, TireSection, TireShape, Tread};
@@ -133,7 +134,7 @@ pub fn plan(p: &Params, ctx: &Ctx, class: &Class, sec: &Section) -> Result<TireP
     };
     let ribs = if tread == Tread::Ribs && lug_height > 0.0 {
         let pitch = 2.0 * sec.rise(lug_height) + 2.0 * lug_height;
-        (lug_height, (((width - 2.0 * shoulder) / pitch).floor() as u32).max(1))
+        (lug_height, (((width - shoulder - sec.rise(shoulder)) / pitch).floor() as u32).max(1))
     } else {
         (0.0, 0)
     };
@@ -247,7 +248,7 @@ pub(crate) fn build_parts(run: &mut Run, tp: &TirePlan, tire_stem: &str, insert_
     let core = if matches!(tp.insert, Insert::Solid) { "8 to 12 % gyroid infill, the tire's foam" } else { "15 % gyroid infill" };
     out["print"] = json!({
         "material": "TPU 95A (85A on a direct-drive printer for more grip)",
-        "orientation": "on its outer side, the axis vertical: the hollow's roof and the lugs' undersides lean 45°, so it needs no support",
+        "orientation": format!("on its outer side, the axis vertical: the shoulder's chamfer on the bed, the hollow's roof and the lugs' undersides lean at most {}° from vertical, so it needs no support", round(tp.sec.lean.to_degrees() * 10.0) / 10.0),
         "settings": format!("3 walls, {} mm top and bottom, {core}; slowly, 25 to 40 mm/s", round(tp.shape.tread_layer)),
         "mounting": "warm the tire (hot water or a hair dryer) and roll its beads over the lips into their seats; the ridges keep them out at the lips. TPU grows and slips when hot: a beadlock, or a drop of CA on each bead, holds it",
     });
@@ -320,18 +321,23 @@ mod tests {
     /// one loop that never crosses itself, its hollow keeps a wall inside the tread's shoulder (the
     /// thinner of the sidewall and the tread layer), and the printed insert sits in the hollow, the
     /// print-in-place gap from every wall, every face of it that looks down leaning at most the
-    /// slopes' lean.
+    /// slopes' lean. On a printer whose overhang limit is 35° too, where the shoulder's chamfer on
+    /// the bed leans 35°.
     #[test]
     fn a_hollow_tire_keeps_a_wall_inside_its_shoulder_in_every_class_and_tread() {
         let mut hollow = 0;
-        for (key, n) in [("scale", 8.0), ("scale", 10.0), ("scale", 24.0), ("touring", 10.0), ("crawler", 10.0), ("buggy", 10.0), ("truck", 10.0), ("buggy8", 10.0), ("monster", 10.0), ("micro", 10.0)] {
+        let classes = [("scale", 8.0), ("scale", 10.0), ("scale", 24.0), ("touring", 10.0), ("crawler", 10.0), ("buggy", 10.0), ("truck", 10.0), ("buggy8", 10.0), ("monster", 10.0), ("micro", 10.0)];
+        for (key, n, overhang) in classes.into_iter().flat_map(|(key, n)| [(key, n, None), (key, n, Some(35.0))]) {
             for tread in ["slick", "ribs", "blocks", "chevrons", "crawler"] {
                 for tread_layer in [0.84, 1.2, 3.0] {
                     for beadlock in ["none", "ring"] {
                         let entry = tire();
                         let values = json!({"class": key, "tread": tread, "tread_layer": tread_layer, "beadlock": beadlock});
                         let p = Params::check(&entry, &values).unwrap();
-                        let ctx = Ctx { scale: Scale { n }, ..Ctx::defaults() };
+                        let mut ctx = Ctx { scale: Scale { n }, ..Ctx::defaults() };
+                        if let Some(limit) = overhang {
+                            ctx.printer.overhang = limit;
+                        }
                         let (class, sec) = section_of(&p, &ctx).unwrap();
                         let tp = plan(&p, &ctx, &class, &sec).unwrap_or_else(|e| panic!("{values}: {e:?}"));
                         let o = &tp.section.outline;
@@ -345,10 +351,14 @@ mod tests {
                                 assert!(apart(sides[i], sides[j]) > 1e-6, "{key} 1/{n} {values}: the section crosses itself at {:?} and {:?}", sides[i], sides[j]);
                             }
                         }
+                        // The shoulder's chamfer on the bed leans as the slopes do, within the limit.
+                        let sh = &tp.shape;
+                        let shoulder = ([sh.band - sh.shoulder, 0.0], [sh.band, sh.shoulder_rise(&sec)]);
+                        let chamfer = o.windows(2).find(|w| w[0] == shoulder.0).map(|w| w[1]);
+                        assert_eq!(chamfer, Some(shoulder.1), "{key} 1/{n} {values} {overhang:?}: the shoulder's chamfer");
+                        assert!((sh.shoulder.atan2(shoulder.1[1]) - sec.lean).abs() < 1e-9 && sec.lean <= overhang.unwrap_or(45.0).to_radians() + 1e-12, "{key} 1/{n} {values} {overhang:?}");
                         let Some(c) = tp.section.cavity else { continue };
                         hollow += 1;
-                        let sh = &tp.shape;
-                        let shoulder = ([sh.band - sh.shoulder, 0.0], [sh.band, sh.shoulder]);
                         let wall = sh.side.min(sh.tread_layer);
                         let cavity = c.outline(sec.marks()[3] + sh.below);
                         for side in edges(&cavity) {
@@ -372,6 +382,6 @@ mod tests {
                 }
             }
         }
-        assert!(hollow > 100, "{hollow} hollow tires");
+        assert!(hollow > 200, "{hollow} hollow tires");
     }
 }

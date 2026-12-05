@@ -222,7 +222,8 @@ pub struct TireShape {
     /// How far the tire reaches past the rim's outer face. With a beadlock, the little it is
     /// squeezed by the ring.
     pub below: f64,
-    /// The 45° chamfers at the tread's shoulders.
+    /// The chamfers at the tread's shoulders, how far in they reach: the inner side's at 45°,
+    /// the outer side's, which looks down, leaning as the slopes do ([`TireShape::shoulder_rise`]).
     pub shoulder: f64,
     /// The solid tread under the lugs, and how deep the lugs' roots reach into it.
     pub tread_layer: f64,
@@ -344,6 +345,12 @@ impl Cavity {
 pub type Refusal = (&'static str, String);
 
 impl TireShape {
+    /// How far up the axis the shoulder's chamfer on the outer side rises, `shoulder` wide: it
+    /// looks down, so it leans as the rim's slopes do ([`Section::rise`]), 45° or steeper.
+    pub fn shoulder_rise(&self, sec: &Section) -> f64 {
+        sec.rise(self.shoulder)
+    }
+
     /// The tire's section round the rim's `sec`, in the tire's frame (the rim's outer face is at
     /// z = `below`), and its cavity when it is hollow. A refusal names the tire's input to change.
     pub fn section(&self, sec: &Section) -> Result<TireSection, Refusal> {
@@ -365,25 +372,27 @@ impl TireShape {
             return Err(("tire_width", format!("is {w:.1} mm, which leaves the rim's lips uncovered: at least {least:.1} on a {} mm rim", sec.width)));
         }
         let mut out: Vec<P> = Vec::new();
-        // The outer side, on the bed: from the bead (or the lip's tip) out to the shoulder.
+        // The outer side, on the bed: from the bead (or the lip's tip) out to the shoulder, whose
+        // chamfer looks down and leans as the slopes do (45°, or the overhang limit when less).
         let bottom_inner = if sec.beadlock { s } else { t };
+        let ch_rise = self.shoulder_rise(sec);
         out.push([bottom_inner, 0.0]);
         out.push([band - ch, 0.0]);
-        out.push([band, ch]);
+        out.push([band, ch_rise]);
         // The tread: ribs, or a plain band the lugs stand on.
         let (rib_h, ribs) = self.ribs;
         if ribs > 0 && rib_h > 0.0 {
             let rise = sec.rise(rib_h);
-            let span = top - 2.0 * ch;
+            let span = top - ch - ch_rise;
             let pitch = span / f64::from(ribs);
             // Each rib: a slope out, a flat as long as the rib is high, a slope back.
             let flat = (pitch - 2.0 * rise - rib_h).max(pitch * 0.2);
             let groove = pitch - 2.0 * rise - flat;
             if groove < 0.2 {
-                return Err(("lug_height", format!("is {rib_h} mm: {ribs} ribs that tall need {:.1} mm of tread across", f64::from(ribs) * (2.0 * rise + rib_h + 0.4) + 2.0 * ch)));
+                return Err(("lug_height", format!("is {rib_h} mm: {ribs} ribs that tall need {:.1} mm of tread across", f64::from(ribs) * (2.0 * rise + rib_h + 0.4) + ch + ch_rise)));
             }
             for k in 0..ribs {
-                let z0 = ch + groove / 2.0 + f64::from(k) * pitch;
+                let z0 = ch_rise + groove / 2.0 + f64::from(k) * pitch;
                 out.extend([[band, z0], [band + rib_h, z0 + rise], [band + rib_h, z0 + rise + flat], [band, z0 + 2.0 * rise + flat]]);
             }
         }
@@ -404,12 +413,12 @@ impl TireShape {
         let cavity = if self.cavity {
             let inner = t + self.side;
             let outer = band - self.tread_layer - self.roots;
-            // The shoulder's chamfer runs r = band − ch + z. The floor ends a wall short of it,
-            // square to it (the thinner of the sidewall and the tread layer, which meet there), and
-            // the corner is cut off from there up to the outer wall: leaning no more than 45°, the
-            // cut only draws away from the chamfer as it rises.
+            // The shoulder's chamfer runs r = band − ch + z tan(lean). The floor ends a wall short
+            // of it, square to it (the thinner of the sidewall and the tread layer, which meet
+            // there), and the corner is cut off from there up to the outer wall: leaning as the
+            // chamfer does, the cut keeps that wall from it as it rises.
             let wall = self.side.min(self.tread_layer);
-            let corner = outer.min(band - ch + self.side - std::f64::consts::SQRT_2 * wall);
+            let corner = outer.min(band - ch + self.side * sec.lean.tan() - wall / sec.lean.cos());
             let c = Cavity { inner, outer, floor: self.side, corner, seat: s, top: roof_foot[1], lean: sec.lean };
             if corner <= inner + 1.0 || c.roof(inner) <= bead_top + 0.5 || c.roof(inner) <= c.floor + 1.0 {
                 return Err(("insert", "leaves no room inside this tire: a larger tire, or a solid one".into()));
@@ -874,6 +883,40 @@ mod tests {
         assert_eq!(ribbed.outline.iter().filter(|p| near(p[0], 40.5 + 1.2)).count(), 8);
         // Too many for the width.
         assert!(TireShape { ribs: (3.0, 12), ..shape(false) }.section(&buggy()).is_err());
+    }
+
+    /// The shoulder's chamfer on the bed looks down: on a printer whose overhang limit is 35° it
+    /// leans 35° from vertical, as the rim's slopes do, rising 1.4 / tan 35° = 2.0 mm where at 45°
+    /// it rose 1.4; the hollow's corner keeps its wall from it, and ribs start above it.
+    #[test]
+    fn a_tires_shoulder_on_the_bed_leans_as_the_printers_overhang_limit_lets_it() {
+        let t35 = 35f64.to_radians();
+        let buggy35 = Section { lean: t35, ..buggy() };
+        let m = CLASSES[5];
+        let monster35 = Section { bead: m.bead, width: m.width, lip: m.lip, lip_t: m.lip_t, channel: m.channel, ridge: m.ridge, beadlock: false, lean: t35 };
+        let monster = TireShape { outside: 82.5, band: 82.5, width: 70.0, below: 10.0, shoulder: 1.4, tread_layer: 1.2, roots: 0.0, side: 1.26, ribs: (0.0, 0), cavity: true, grip: -0.05 };
+        let rise = 1.4 / t35.tan();
+        assert!((rise - 1.9994).abs() < 1e-4);
+        for (t, sec) in [(shape(false), buggy35), (TireShape { ribs: (1.2, 4), outside: 41.7, ..shape(false) }, buggy35), (monster, monster35), (TireShape { shoulder: 2.74, ..monster }, monster35)] {
+            let s = t.section(&sec).unwrap_or_else(|e| panic!("{t:?}: {e:?}"));
+            assert_downward_faces_lean_at_most(&s.outline, 35.0);
+            assert!((t.shoulder_rise(&sec) - t.shoulder / t35.tan()).abs() < 1e-12);
+            // The chamfer: from the bed the shoulder inside the band, up to the band.
+            let o = &s.outline;
+            let at = o.iter().position(|p| near(p[0], t.band - t.shoulder) && near(p[1], 0.0)).unwrap_or_else(|| panic!("{o:?}"));
+            assert!(near(o[at + 1][0], t.band) && near(o[at + 1][1], t.shoulder / t35.tan()), "{:?}", o[at + 1]);
+            if let Some(c) = s.cavity {
+                // The floor's corner the tread layer, square, from the chamfer r = band − shoulder
+                // + z tan 35°, unless it is that far already; the cut over it is parallel to it.
+                let off = (t.band - t.shoulder + c.floor * t35.tan() - c.corner) * t35.cos();
+                assert!((c.corner == c.outer && off >= 1.2 - 1e-9) || (off - 1.2).abs() < 1e-9, "{c:?}: {off}");
+            }
+            if t.ribs.1 > 0 {
+                assert!(o.iter().filter(|p| near(p[0], 40.5 + 1.2)).all(|p| p[1] > rise), "{o:?}");
+            }
+        }
+        // At 45° it is as it was: 1.4 up.
+        assert!(near(shape(false).shoulder_rise(&buggy()), 1.4));
     }
 
     /// Where a convex lug crosses the height z: its u from and to.
