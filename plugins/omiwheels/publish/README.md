@@ -159,10 +159,13 @@ Its form asks for the same rim as the rim's form, **class, bead seat, width and 
 tire made for a rim with the same inputs fits it. A rim can build its tire too (**Build its tire
 too**): placed on the rim and joined to it, with its tread and insert.
 
-It prints in TPU **on its outer side**, axis vertical. Every face that looks down leans 45°: the
-shoulders are chamfered, the hollow's roof slopes, and each lug's underside leans or ends in a
-point. The tire wraps the rim's lips and stands a sidewall past each; on a beadlock it is flush with
-the rim's outer face, the ring's side.
+It prints in TPU **on its outer side**, axis vertical. Every face that looks down leans 45°, or
+the printer's overhang limit when that is less, as the rim's slopes do: the shoulder on the bed is
+chamfered, the hollow's roof slopes, and each lug's underside leans or ends in a point. Under a
+steep limit the hollow's roof falls faster, and a tire may have no room left for an insert (a 2.2 in
+buggy's at 40°): left at the default, it prints solid, and the reply says so. The tire wraps the
+rim's lips and stands a sidewall past each; on a beadlock it is flush with the rim's outer face, the
+ring's side.
 
 | Field | Default | What it does |
 |---|---|---|
