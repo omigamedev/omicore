@@ -235,8 +235,10 @@ diameter you give, or your printed rim, picked, which the tire is cast straight 
 base and the lid centre the core, in a hole in each end of it, or for a narrow tire one hole through
 it, the pins stopping short of each other; cone keys line the base, the lid and the sectors up, with
 the printer's snug fit in their sockets. The lid has a pour gate (8 mm) with a cup, and a ring of
-vents (8 of 1.5 mm) over the tire's top. The cast tire is solid: whatever the picked tire has inside
-(an insert's hollow) the casting fills, and the pour counts it.
+vents (8 of 1.5 mm) over the tire's top, each cut down only half a millimetre into the casting
+under its middle, as the two-part mold's are, so the lid stays whole beside the tire. The cast tire
+is solid: whatever the picked tire has inside (an insert's hollow) the casting fills, and the pour
+counts it.
 
 ![A ring mold opened: the base with its keys round the cast tire, the lid with its pour cup and vents, and the core lifted](images/ring-mold.png)
 
