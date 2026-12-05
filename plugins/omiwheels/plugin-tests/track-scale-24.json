@@ -18,7 +18,7 @@
     "model": {
       "body_count": 43,
       "total": {
-        "volume_mm3": 25265.02
+        "volume_mm3": 25373.66
       },
       "bodies": [
         {
@@ -87,17 +87,17 @@
         },
         {
           "name": "Track tensioner 7",
-          "volume_mm3": 689.6301,
+          "volume_mm3": 798.2674,
           "bbox": {
             "min": [
-              51.5,
+              76.2,
               9.55,
-              -4.3
+              -4.175
             ],
             "max": [
-              88.3,
+              91.8,
               12.55,
-              4.3
+              18.375
             ]
           }
         },
