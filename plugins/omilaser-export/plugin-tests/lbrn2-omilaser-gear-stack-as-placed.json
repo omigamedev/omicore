@@ -1,0 +1,15 @@
+{
+  "entry": "lbrn2",
+  "description": "A laminated gear's three layers, glued up where Gear plate made them, where the design lays them: the bottom layer where it lies, each one above it 20 mm to the right of those below, so no cut runs over another",
+  "params": {
+    "placement": "design"
+  },
+  "design": "omilaser-gear-stack.sc",
+  "expect": {
+    "reply": {
+      "format": "omilaser-export.lbrn2",
+      "plugin": "OmiLaser Export",
+      "bytes": 49328
+    }
+  }
+}

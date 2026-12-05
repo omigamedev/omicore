@@ -370,7 +370,8 @@ default, up to your laser's work area), a margin in from the edges and a gap apa
 kerf). Pick parts, or none for every laser part in the design: each component holding a laser cut
 sketch, Plate, Box, Gear plate and Engrave jig parts alike. Parts go by their boxes, on shelves,
 tallest first, turned a quarter where that lies them flat or makes them fit, on as many sheets as
-they take; parts of another sheet thickness go on sheets of their own. The reply names the sheets
+they take; parts of another sheet thickness (each part's measured across its body) go on sheets of
+their own. The reply names the sheets
 used, the parts on each, and those that didn't fit: too big for the sheet, or past the most sheets.
 
 ![A 300 × 200 sheet holding a laminated gear's three layers, a grid plate and a box's five panels](images/layout.png)
@@ -379,6 +380,12 @@ Each sheet is a component, `Layout sheet 1`, its outline and margin a note sketc
 holding a placement of each part laid on it. The parts' cut, score and engrave sketches are their
 own components', so each role is in place on the sheet. Move parts closer by hand where their
 shapes allow.
+
+Run Layout again and it lays out only the parts on no layout sheet yet (those made since), on
+sheets of their own, `Layout sheet 1 (2)` and on, beside the others; the reply lists the parts
+already laid out. A part picked that is already on a sheet is refused, as is a run with every part
+laid out: OmiLaser Export writes every sheet, so a part on two would be cut twice. To lay the
+parts out afresh (another sheet size, say), delete the layout sheets' components first.
 
 To cut the sheets, export with OmiLaser Export: it writes each sheet as a group, its outline and
 label on the tool layer and its parts where they lie on it, and leaves out the parts where they

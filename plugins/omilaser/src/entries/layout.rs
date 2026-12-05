@@ -11,7 +11,7 @@ use super::{form, note, readme, round, round2, short, Ctx};
 use crate::nest::{lay_out, Sheets};
 use crate::sketches;
 use omicore::laser::{font, parse_role_name, role_name, Qualifier, Role};
-use omicore::model::{Place, Run};
+use omicore::model::{placement_of, Place, Run, V3};
 use omicore::outline::{enclosed_area, polygon, Piece, P};
 use omicore::schema::{flag, int, num, picks, Entry, Params};
 use omicore::sketch::{Plane, Sketch};
@@ -26,7 +26,7 @@ pub fn entry() -> Entry {
     let fields = vec![
         picks("parts", "Parts", &["body"], 32)
             .optional()
-            .help("The laser parts to lay out: pick any body of one. With none picked, every laser part in the design (each component holding a laser cut sketch: Plate, Box, Gear plate and Engrave jig parts)")
+            .help("The laser parts to lay out: pick any body of one. With none picked, every laser part in the design (each component holding a laser cut sketch: Plate, Box, Gear plate and Engrave jig parts) not on a layout sheet yet")
             .section("Parts")
             .link(readme::LAYOUT),
         int("copies", "Copies of each", 1, 1, 50).help("How many of each part to cut: a laminated gear's layers are parts of their own, one each"),
@@ -51,16 +51,30 @@ struct Part {
     thickness: f64,
 }
 
-/// A laser part as the design lists it: its name, its cut sketch's, its component and its bodies.
-type Found = (String, String, u64, Vec<String>);
+/// A laser part as the design lists it: its name, its cut sketch's, its component, its bodies, its
+/// Z (the plate's normal) in the design, and the layout sheet an earlier run laid it on, if any.
+type Found = (String, String, u64, Vec<String>, V3, Option<String>);
+
+/// Whether a component's name is a layout sheet's, as this entry names them: `Layout sheet <k>`,
+/// and the suffix a later run's takes, ` (2)`.
+fn is_sheet_name(name: &str) -> bool {
+    let stem = match name.rfind(" (") {
+        Some(i) if name.ends_with(')') && name.len() > i + 3 && name[i + 2..name.len() - 1].bytes().all(|c| c.is_ascii_digit()) => &name[..i],
+        _ => name,
+    };
+    stem.strip_prefix("Layout sheet ").is_some_and(|k| !k.is_empty() && k.bytes().all(|c| c.is_ascii_digit()))
+}
 
 /// The design's laser parts: each `<part> laser cut` sketch whose part has a component of its
-/// name. Returns them, and the cut sketches whose component was not found.
+/// name, and the layout sheet it lies on (a placement of it in a `Layout sheet <k>` component).
+/// Returns them, and the cut sketches whose component was not found.
 fn parts_in(host: &mut dyn Host) -> Result<(Vec<Found>, Vec<String>), Failure> {
     let design = host.run("document.inspect", json!({"measure": false, "timeline": "summary", "bodies": false}))?;
     // Without `bodies: true` SolidCraft gives how many bodies each component has, not their names.
     let comps = host.run("component.list", json!({"compact": true, "bodies": true}))?;
     let components = comps.get("components").and_then(Value::as_array).cloned().unwrap_or_default();
+    let id_of = |c: &Value| c.get("id").and_then(Value::as_u64);
+    let sheets: Vec<(u64, &str)> = components.iter().filter_map(|c| Some((id_of(c)?, c.get("name")?.as_str()?))).filter(|(_, n)| is_sheet_name(n)).collect();
     let mut found = Vec::new();
     let mut lost = Vec::new();
     // The sketches, as the design lists them, and the timeline's features, sketches among them:
@@ -76,7 +90,10 @@ fn parts_in(host: &mut dyn Host) -> Result<(Vec<Found>, Vec<String>), Failure> {
         match comp.and_then(|c| Some((c.get("id")?.as_u64()?, c))) {
             Some((id, c)) => {
                 let bodies: Vec<String> = c.get("bodies").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
-                found.push((part, sketch.to_owned(), id, bodies));
+                let normal = placement_of(&comps, id).direction([0.0, 0.0, 1.0]);
+                let parents = c.get("occurrences").and_then(Value::as_array).into_iter().flatten().filter_map(|o| o.get("parent")?.as_u64());
+                let on = parents.into_iter().find_map(|parent| sheets.iter().find(|(s, _)| *s == parent).map(|(_, n)| n.to_string()));
+                found.push((part, sketch.to_owned(), id, bodies, normal, on));
             }
             None => lost.push(part),
         }
@@ -90,9 +107,18 @@ fn holds(bodies: &[String], picked: &str) -> bool {
     bodies.iter().any(|b| picked == b || picked.strip_prefix(b.as_str()).is_some_and(|rest| rest.starts_with(" (") && rest.ends_with(')')))
 }
 
-/// The thickness of the sheet a part is cut from: its body's volume over the area its cut encloses,
-/// to 0.05 mm; `fallback` (the profile's sheet) when its volume is unknown.
-fn thickness(volume: Option<f64>, area: f64, fallback: f64) -> f64 {
+/// The thickness of the sheet a part is cut from. Measured: its body's box along the part's Z, the
+/// plate's normal `normal` in the design, when that lies along one of the design's axes, as
+/// OmiLaser lays its parts (flat, on edge in a box, turned about Z), to 0.001 mm: holes, pockets,
+/// engraving and scoring change nothing. A part turned at a slant: its body's volume over the area
+/// its cut encloses, to 0.05 mm. `fallback` (the profile's sheet) when neither is known.
+fn thickness(bbox: Option<(V3, V3)>, normal: V3, volume: Option<f64>, area: f64, fallback: f64) -> f64 {
+    if let (Some((lo, hi)), Some(axis)) = (bbox, (0..3).find(|&k| normal[k].abs() > 1.0 - 1e-6)) {
+        let t = hi[axis] - lo[axis];
+        if t > 0.0 {
+            return (t * 1000.0).round() / 1000.0;
+        }
+    }
     match volume {
         Some(v) if area > 0.0 && v > 0.0 => (v / area / 0.05).round() * 0.05,
         _ => fallback,
@@ -114,32 +140,53 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     }
     if p.given("parts") {
         let picked: Vec<String> = p.raw("parts").and_then(Value::as_array).into_iter().flatten().filter_map(|v| v.get("name").or_else(|| v.get("body")).and_then(Value::as_str)).map(str::to_owned).collect();
-        if let Some(not) = picked.iter().find(|b| !found.iter().any(|(.., bodies)| holds(bodies, b))) {
+        if let Some(not) = picked.iter().find(|b| !found.iter().any(|(.., bodies, _, _)| holds(bodies, b))) {
             return Err(Failure::Input("parts", format!("`{not}` is not a laser part: pick a body of a part with a laser cut sketch (Plate, Box, Gear plate, Engrave jig)")));
         }
-        found.retain(|(.., bodies)| picked.iter().any(|b| holds(bodies, b)));
+        found.retain(|(.., bodies, _, _)| picked.iter().any(|b| holds(bodies, b)));
+        // A part laid out again would be cut twice: OmiLaser Export writes every sheet.
+        if let Some((part, .., Some(sheet))) = found.iter().find(|f| f.5.is_some()) {
+            return Err(Failure::Input("parts", format!("`{part}` is already laid on `{sheet}`, and OmiLaser Export would cut it from both sheets: pick parts not laid out yet, or delete the layout sheets to lay the parts out again")));
+        }
     }
+    // With none picked, the parts not laid out yet: a second run lays out what was added since.
+    let already: Vec<String> = found.iter().filter_map(|(part, .., on)| Some(format!("{part} (on {})", on.as_ref()?))).collect();
+    if !already.is_empty() && already.len() == found.len() {
+        return Err(Failure::Input(
+            "parts",
+            format!("every laser part is already laid on a layout sheet ({}): delete the layout sheets (their components) to lay the parts out again", already.join(", ")),
+        ));
+    }
+    found.retain(|f| f.5.is_none());
     let copies = p.int("copies") as usize;
     let most = p.int("sheets") as usize;
     // Each placement is a copy and a move: what a run's 256 host calls allow.
     let calls = 2 * found.len() * copies + found.len() + 3 * most + 16;
     if calls > 250 {
-        return Err(Failure::Input("copies", format!("lays out {} parts: at most about {} fit one run, so lay them out in a few", found.len() * copies, (250 - found.len() - 3 * most - 16) / 2)));
+        // What room is left once the parts are read and the sheets made: none for very many parts.
+        let room = 250usize.saturating_sub(found.len() + 3 * most + 16) / 2;
+        return Err(Failure::Input("copies", format!("lays out {} parts: at most about {room} fit one run, so lay them out in a few (pick some parts each time)", found.len() * copies)));
     }
-    // Each part's box, read from its cut, and its sheet's thickness: its volume over its area.
+    // Each part's box, read from its cut, and its sheet's thickness: its body's box across it.
     let measured = host.run("inspect.measure", json!({}))?;
     let bodies = measured.get("bodies").and_then(Value::as_array).cloned().unwrap_or_default();
     let mut parts = Vec::new();
     let mut not_laid: Vec<Value> = Vec::new();
-    for (name, sketch, component, held) in found {
+    for (name, sketch, component, held, normal, _) in found {
         let drawn = sketches::pieces(&host.run("sketch.inspect", json!({"sketch": sketch}))?);
         let Some((lo, hi)) = sketches::reach(&drawn) else {
             not_laid.push(json!({"part": name, "why": format!("`{sketch}` draws nothing")}));
             continue;
         };
         let area = enclosed_area(&drawn, 0.01);
-        let volume = held.first().and_then(|b| bodies.iter().find(|m| m.get("name").and_then(Value::as_str) == Some(b.as_str()))).and_then(|m| m.get("volume_mm3")).and_then(Value::as_f64);
-        let thickness = thickness(volume, area, ctx.profile.sheet);
+        let body = held.first().and_then(|b| bodies.iter().find(|m| m.get("name").and_then(Value::as_str) == Some(b.as_str())));
+        let volume = body.and_then(|m| m.get("volume_mm3")).and_then(Value::as_f64);
+        let corner = |k: &str| -> Option<V3> {
+            let v = body?.pointer(&format!("/bbox/{k}"))?.as_array()?;
+            Some([v.first()?.as_f64()?, v.get(1)?.as_f64()?, v.get(2)?.as_f64()?])
+        };
+        let bbox = corner("min").zip(corner("max"));
+        let thickness = thickness(bbox, normal, volume, area, ctx.profile.sheet);
         parts.push(Part { name, component, lo, hi, thickness });
     }
     // The sheets' thicknesses, in the order the parts first need them.
@@ -249,6 +296,10 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if !lost.is_empty() {
         note(&mut out, "warnings", lost.iter().map(|n| format!("`{n} laser cut` has no component named `{n}`: renamed parts are left out")));
     }
+    if !already.is_empty() {
+        out["already_laid_out"] = json!(already);
+        note(&mut out, "notes", ["The parts already on a layout sheet were left where they are, so nothing is cut twice: delete the layout sheets to lay every part out again".to_string()]);
+    }
     if !ctx.printer_warnings.is_empty() {
         note(&mut out, "warnings", ctx.printer_warnings.clone());
     }
@@ -295,6 +346,8 @@ mod tests {
         assert_eq!(out["components"], json!(["Layout sheet 1"]));
         let sheet = &out["sheets"][0];
         assert_eq!(sheet["parts"].as_array().unwrap().len(), 3);
+        // The layers' sheet, measured across their bodies: the profile's 3 mm.
+        assert_eq!(sheet["thickness_mm"], json!(3.0));
         // Three copies of the layers' components, placed in the sheet, a gap apart: each 52.1 mm
         // gear (its cut, grown by half the kerf) beside the last.
         let copies = h.args("occurrence.copy");
@@ -325,13 +378,23 @@ mod tests {
     }
 
     #[test]
-    fn a_part_is_as_thick_as_its_volume_over_its_area() {
-        // SolidCraft's volume of the default gear's first layer over its grown cut's area, 3 mm;
-        // a 6 mm plate a little off in its last digits; no volume, the profile's sheet.
-        assert!((thickness(Some(5252.792), 1750.93, 3.0) - 3.0).abs() < 1e-9);
-        assert!((thickness(Some(6.0 * 1200.0 + 0.4), 1200.0, 3.0) - 6.0).abs() < 1e-9);
-        assert!((thickness(None, 1200.0, 4.0) - 4.0).abs() < 1e-9);
-        assert!((thickness(Some(100.0), 0.0, 4.0) - 4.0).abs() < 1e-9);
+    fn a_part_is_as_thick_as_its_body_across_it() {
+        const Z: V3 = [0.0, 0.0, 1.0];
+        // A 40 × 30 plate of 3.175 mm (1/8") lying flat, engraved and pocketed half through over
+        // half its face: its box, not its volume (which would say 2.4), gives its sheet.
+        let plate = Some(([10.0, 20.0, 5.0], [50.0, 50.0, 8.175]));
+        let pocketed = 1200.0 * 3.175 - 600.0 * 1.6;
+        assert!((thickness(plate, Z, Some(pocketed), 1200.0, 3.0) - 3.175).abs() < 1e-9);
+        // A box's side standing on its edge, its Z along the design's -Y: its box along Y.
+        let side = Some(([0.0, -3.0, 0.0], [80.0, 0.0, 40.0]));
+        assert!((thickness(side, [0.0, -1.0, 0.0], Some(1.0), 3200.0, 4.0) - 3.0).abs() < 1e-9);
+        // Turned at a slant: its volume over its area, to 0.05 mm; a 6 mm plate a little off in
+        // its last digits.
+        let slant = [0.0, 0.6, 0.8];
+        assert!((thickness(plate, slant, Some(6.0 * 1200.0 + 0.4), 1200.0, 3.0) - 6.0).abs() < 1e-9);
+        // Neither known: the profile's sheet.
+        assert!((thickness(None, Z, None, 1200.0, 4.0) - 4.0).abs() < 1e-9);
+        assert!((thickness(None, slant, Some(100.0), 0.0, 4.0) - 4.0).abs() < 1e-9);
     }
 
     #[test]
@@ -349,6 +412,49 @@ mod tests {
         let out = execute(&mut h, "layout", &json!({"copies": 2, "sheets": 20})).unwrap();
         assert_eq!(out["placed"], json!(64));
         assert!(h.calls.len() <= 256, "{} host calls", h.calls.len());
+    }
+
+    #[test]
+    fn very_many_parts_are_refused_in_plain_words() {
+        // 176 layers on up to 20 sheets: reading them and making the sheets alone fill a run.
+        let mut h = Fake::default();
+        let tall = json!({"teeth": 30, "compound": true, "teeth2": 20, "layers": 12, "layers2": 4});
+        for _ in 0..11 {
+            execute(&mut h, "gear-plate", &tall).unwrap();
+        }
+        match execute(&mut h, "layout", &json!({"sheets": 20})) {
+            Err(Failure::Input("copies", why)) => assert!(why.starts_with("lays out 176 parts: at most about 0 fit one run"), "{why}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_second_run_lays_out_only_the_parts_not_laid_out_yet() {
+        let mut h = with_gears();
+        execute(&mut h, "layout", &json!({})).unwrap();
+        // Run again: every part is on the first run's sheet, so nothing is laid twice.
+        let features = h.features().len();
+        match execute(&mut h, "layout", &json!({})) {
+            Err(Failure::Input("parts", why)) => assert!(why.starts_with("every laser part is already laid on a layout sheet (Gear z24 m2 layer 1 (on Layout sheet 1)"), "{why}"),
+            other => panic!("{other:?}"),
+        }
+        // Nor one picked.
+        match execute(&mut h, "layout", &json!({"parts": [{"type": "body", "name": "Gear z24 m2 layer 2"}]})) {
+            Err(Failure::Input("parts", why)) => assert!(why.starts_with("`Gear z24 m2 layer 2` is already laid on `Layout sheet 1`"), "{why}"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(h.features().len(), features);
+        // A gear plate made since: its layers alone, on a sheet of their own, the others named.
+        execute(&mut h, "gear-plate", &json!({"teeth": 12})).unwrap();
+        h.forget_calls();
+        let out = execute(&mut h, "layout", &json!({})).unwrap();
+        assert_eq!(out["placed"], json!(3));
+        assert_eq!(out["sheets"][0]["name"], json!("Layout sheet 1 (2)"));
+        assert!(out["sheets"][0]["parts"].as_array().unwrap().iter().all(|p| p.as_str().unwrap().starts_with("Gear z12")), "{}", out["sheets"]);
+        assert_eq!(out["already_laid_out"].as_array().unwrap().len(), 3);
+        assert_eq!(h.args("occurrence.copy").len(), 3);
+        assert!(is_sheet_name("Layout sheet 1") && is_sheet_name("Layout sheet 12 (2)"));
+        assert!(!is_sheet_name("Layout sheet") && !is_sheet_name("Layout sheet 1 (x)") && !is_sheet_name("Layout sheet (2)") && !is_sheet_name("My layout sheet 1"));
     }
 
     #[test]

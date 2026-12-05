@@ -191,7 +191,9 @@ impl Loop {
     /// A point inside the loop, near its edge: for telling which loops hold which.
     fn inner_point(&self) -> P {
         match self {
-            Loop::Circle { c, .. } => *c,
+            // Just inside its edge, not its centre: a ring's centre lies in its hole, and a round
+            // hole's centre may hold an island. Along +x, where its polygon has a corner.
+            Loop::Circle { c, r } => [c[0] + r - (r / 2.0).min(1e-4), c[1]],
             Loop::Path(segs) => {
                 // Just inside the middle of its longest piece: on its left when the loop runs
                 // counter-clockwise, on its right when it runs clockwise.
@@ -670,5 +672,27 @@ mod tests {
         let o = oriented(&nested).unwrap();
         assert_eq!(o.iter().map(|(_, h)| *h).collect::<Vec<_>>(), [false, true, false]);
         assert!(o[0].0.area() > 0.0 && o[1].0.area() < 0.0 && o[2].0.area() > 0.0);
+    }
+
+    #[test]
+    fn a_ring_of_two_circles_grows_out_and_its_hole_shrinks() {
+        // A washer: both circles share a centre, which lies in the hole, not in the material.
+        let washer = vec![Piece::Circle { c: [0.0, 0.0], r: 10.0 }, Piece::Circle { c: [0.0, 0.0], r: 4.0 }];
+        let o = oriented(&washer).unwrap();
+        assert_eq!(o.iter().map(|(_, h)| *h).collect::<Vec<_>>(), [false, true]);
+        let g = grow(&washer, 0.05).unwrap();
+        let radii: Vec<f64> = g.iter().filter_map(|p| if let Piece::Circle { r, .. } = p { Some(*r) } else { None }).collect();
+        assert!(near(radii[0], 10.05, 1e-12) && near(radii[1], 3.95, 1e-12), "{radii:?}");
+        // A round hole in a square plate whose centre holds an island: the hole is still a hole.
+        let plate = vec![
+            polygon(&[[-20.0, -20.0], [20.0, -20.0], [20.0, 20.0], [-20.0, 20.0]]),
+            Piece::Circle { c: [0.0, 0.0], r: 8.0 },
+            polygon(&[[-3.0, -3.0], [3.0, -3.0], [3.0, 3.0], [-3.0, 3.0]]),
+        ];
+        let o = oriented(&plate).unwrap();
+        // Each loop's hole flag by its area: the plate 1600, the round hole, the island 36.
+        let mut flags: Vec<(i64, bool)> = o.iter().map(|(l, h)| (l.area().abs().round() as i64, *h)).collect();
+        flags.sort();
+        assert_eq!(flags, [(36, false), ((PI * 64.0).round() as i64, true), (1600, false)]);
     }
 }

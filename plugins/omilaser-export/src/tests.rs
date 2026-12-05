@@ -14,6 +14,8 @@ pub struct Canned {
     pub sketches: Vec<(u64, Value)>,
     pub logs: Vec<String>,
     pub calls: Vec<String>,
+    /// Progress reports, which SolidCraft counts as host calls.
+    pub reports: usize,
 }
 
 impl Host for Canned {
@@ -28,6 +30,7 @@ impl Host for Canned {
     }
     fn progress(&mut self, fraction: f32, _message: &str) {
         assert!((0.0..=1.0).contains(&fraction));
+        self.reports += 1;
     }
     fn cancelled(&mut self) -> bool {
         false
@@ -400,4 +403,54 @@ fn what_cant_be_placed_is_told_in_the_file_and_the_log() {
     assert!(lbrn.contains("in rows on 2 sheets of 50 × 50 mm"), "{lbrn}");
     // The notes carry the warnings and show as the project opens.
     assert!(lbrn.contains("<Notes ShowOnLoad=\"1\"") && lbrn.contains("Warnings:&#10;  - "), "{lbrn}");
+}
+
+/// A design of `n` parts, each a 10 mm square cut, side by side, and `bad` sketches whose names
+/// name a role wrongly, each a warning.
+fn many_parts(n: usize, bad: usize) -> Canned {
+    let mut h = deck_and_wheel();
+    let identity = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+    let mut listed = Vec::new();
+    let mut components = vec![json!({"id": 0, "name": "Many", "sketches": [], "occurrences": []})];
+    h.sketches.clear();
+    for k in 0..n {
+        let (id, name) = (100 + 2 * k as u64, format!("Part {k} laser cut"));
+        listed.push(json!({"id": id, "name": name, "status": "solved"}));
+        let x = 12.0 * k as f64;
+        let curves = vec![line([x, 0.0], [x + 10.0, 0.0]), line([x + 10.0, 0.0], [x + 10.0, 10.0]), line([x + 10.0, 10.0], [x, 10.0]), line([x, 10.0], [x, 0.0])];
+        h.sketches.push((id, json!({"name": name, "status": "solved", "plane": plane(0.0), "curves": curves})));
+        components.push(json!({"id": id + 1, "name": format!("Part {k}"), "sketches": [name], "occurrences": [{"id": 10_000 + k, "parent": 0, "transform": identity}]}));
+    }
+    for k in 0..bad {
+        listed.push(json!({"id": 5000 + k, "name": format!("Bad {k} laser cut 3 passes"), "status": "solved"}));
+    }
+    for (c, r) in &mut h.replies {
+        if c == "document.inspect" {
+            *r = json!({"name": "Many", "sketches": listed});
+        } else if c == "component.list" {
+            *r = json!({"components": components});
+        }
+    }
+    h
+}
+
+#[test]
+fn an_export_stays_within_a_runs_256_host_calls_or_is_refused_before_reading() {
+    use crate::read::MOST_SKETCHES;
+    // (read.rs checks MOST_SKETCHES + OTHER_CALLS <= 256 as it compiles.)
+    // The most sketches an export reads, with more warnings than it logs: within the budget,
+    // progress reports and log lines counted.
+    let mut h = many_parts(MOST_SKETCHES, 40);
+    export::export(&mut h, "lbrn2", &json!({"placement": "design"})).unwrap();
+    let total = h.calls.len() + h.reports + h.logs.len();
+    assert!(total <= 256, "{total} host calls");
+    assert_eq!(h.logs.len(), export::MOST_LOGS + 1);
+    assert!(h.logs.last().unwrap().ends_with("more warnings: the file's notes list them all"), "{:?}", h.logs.last());
+    // One more: refused, saying why, before any sketch is read.
+    let mut h = many_parts(MOST_SKETCHES + 1, 0);
+    match export::export(&mut h, "lbrn2", &json!({})) {
+        Err(Failure::Unsupported(why)) => assert!(why.contains("201 laser sketches") && why.contains("256 host calls"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(!h.calls.iter().any(|c| c == "sketch.inspect"), "{:?}", h.calls);
 }

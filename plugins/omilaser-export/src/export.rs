@@ -53,6 +53,9 @@ pub fn slots() -> Vec<Slot> {
     vec![Slot { entry: entry("lbrn2", "LightBurn project", lbrn2), extensions: &["lbrn2"] }, Slot { entry: entry("svg", "Laser SVG", placement()), extensions: &["svg"] }]
 }
 
+/// The most warnings written to SolidCraft's log, each a host call; the file's notes hold them all.
+pub const MOST_LOGS: usize = 20;
+
 /// What SolidCraft says when the design has nothing to export, after "OmiLaser Export does not
 /// support <file>: ".
 pub const NO_PARTS: &str = "the design has no laser parts. OmiLaser Export writes the sketches OmiLaser names after their part and their role, such as `Deck laser cut`, `Deck laser score` and `Deck laser engrave`";
@@ -183,6 +186,7 @@ fn summary(design: &Design, layout: &Layout, plan: &Plan, profile: &Profile, svg
             lines.push(format!("  On no layout sheet: {} ({}{to_the_right})", names(&|p: &Placed| !on_sheet(p)).join(", "), placed(others.len())));
         }
     }
+    lines.extend(layout.notes.iter().map(|n| format!("  {n}")));
     lines.push(format!("Laser profile: {}", profile.describe()));
     if svg {
         let c = |r: Role| format!("{} ({})", profile.layer(r).colour(), profile.layer(r).name());
@@ -251,8 +255,12 @@ pub fn export<H: Host + ?Sized>(h: &mut H, slot: &str, options: &Value) -> Resul
         }
         new
     });
-    for w in &warnings {
+    // A log line is a host call: the first MOST_LOGS, then how many more the notes hold.
+    for w in warnings.iter().take(MOST_LOGS) {
         h.log(Level::Warn, w);
+    }
+    if warnings.len() > MOST_LOGS {
+        h.log(Level::Warn, &format!("{} more warnings: the file's notes list them all", warnings.len() - MOST_LOGS));
     }
     let notes_text = summary(&design, &lay, &plan, &profile, svg, (!by_design).then_some(sheet), &warnings);
     h.progress(0.9, "Writing the file");

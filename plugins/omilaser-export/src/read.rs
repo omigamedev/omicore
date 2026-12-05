@@ -20,8 +20,10 @@ pub struct RoleSketch {
 /// How one placement of a part lies in the design.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Lying {
-    /// Flat, its top face up, as the laser sees it: the map from the part's frame to the design's XY.
-    FaceUp(Map),
+    /// Flat, its top face up, as the laser sees it: the map from the part's frame to the design's XY,
+    /// and the height of the part's frame above the design's XY (mm), which tells a stack's layers
+    /// apart.
+    FaceUp(Map, f64),
     /// Flat, upside down.
     FaceDown,
     /// On its edge or at a slant.
@@ -163,7 +165,7 @@ fn sheets_and_artwork(parts: &[Part], components: &[Value], warnings: &mut Vec<S
         for (component, m) in below(components, p.component, 0) {
             for (i, q) in parts.iter().enumerate().filter(|(i, q)| q.component == component && *i != k) {
                 match lying(&m) {
-                    Lying::FaceUp(map) => held.push((i, map)),
+                    Lying::FaceUp(map, _) => held.push((i, map)),
                     _ => warnings.push(format!("The part `{}` lies on `{}` on its edge or face down, so it was left out: lay it flat on the sheet", q.name, p.name)),
                 }
             }
@@ -213,7 +215,7 @@ pub fn lying(m: &Matrix) -> Lying {
     // The part's Z in the design: the matrix's third column.
     let z = m[2][2];
     if z > 1.0 - 1e-6 {
-        Lying::FaceUp(Map { a: m[0][0], b: m[0][1], c: m[1][0], d: m[1][1], e: m[3][0], f: m[3][1] })
+        Lying::FaceUp(Map { a: m[0][0], b: m[0][1], c: m[1][0], d: m[1][1], e: m[3][0], f: m[3][1] }, m[3][2])
     } else if z < -(1.0 - 1e-6) {
         Lying::FaceDown
     } else {
@@ -283,8 +285,24 @@ fn shapes(reply: &Value, name: &str, warnings: &mut Vec<String>) -> Vec<Shape> {
     geom::chain(drawn)
 }
 
+/// The most role sketches one export reads, a host call each. SolidCraft ends a run past its 256th
+/// host call, progress reports and log lines counted: the rest of an export takes at most
+/// [`OTHER_CALLS`], and this leaves some to spare.
+pub const MOST_SKETCHES: usize = 200;
+
+/// The progress reports reading the sketches makes, at most.
+const PROGRESS_REPORTS: usize = 10;
+
+/// The host calls an export makes besides reading the sketches, at most: `parameters.list`,
+/// `document.inspect` and `component.list`, the progress reports (two before reading, those while
+/// reading, two after) and the log lines, [`crate::export::MOST_LOGS`] and one more.
+pub const OTHER_CALLS: usize = 3 + 2 + PROGRESS_REPORTS + 2 + crate::export::MOST_LOGS + 1;
+
+const _: () = assert!(MOST_SKETCHES + OTHER_CALLS <= 256, "an export's host calls past a run's 256");
+
 /// Reads the design's laser parts. A sketch whose name names no laser role is not read; one that
-/// names a role with its qualifiers written wrong is left out with a warning.
+/// names a role with its qualifiers written wrong is left out with a warning. A design of more
+/// than [`MOST_SKETCHES`] role sketches is refused before any is read.
 pub fn read<H: Host + ?Sized>(h: &mut H) -> Result<Design, Failure> {
     let doc = h.run("document.inspect", json!({"timeline": false, "bodies": false}))?;
     let mut design = Design { name: doc.get("name").and_then(Value::as_str).unwrap_or("").to_owned(), ..Design::default() };
@@ -299,6 +317,14 @@ pub fn read<H: Host + ?Sized>(h: &mut H) -> Result<Design, Failure> {
     }
     if found.is_empty() {
         return Ok(design);
+    }
+    // Each sketch is a host call to read, and SolidCraft ends a run past its 256th: refuse before
+    // reading any rather than fail partway.
+    if found.len() > MOST_SKETCHES {
+        return Err(Failure::Unsupported(format!(
+            "the design has {} laser sketches, and one export reads at most {MOST_SKETCHES}: SolidCraft gives a plugin run 256 host calls, and each sketch takes one. Export the parts in a few designs, or merge each part's sketches of one role",
+            found.len()
+        )));
     }
     let list = h.run("component.list", json!({}))?;
     let components: Vec<Value> = list.get("components").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -317,7 +343,10 @@ pub fn read<H: Host + ?Sized>(h: &mut H) -> Result<Design, Failure> {
         if h.cancelled() {
             return Err(Failure::Cancelled);
         }
-        h.progress(0.1 + 0.7 * i as f32 / total as f32, &format!("Reading {name}"));
+        // A progress report is a host call too: at most PROGRESS_REPORTS of them.
+        if i % total.div_ceil(PROGRESS_REPORTS) == 0 {
+            h.progress(0.1 + 0.7 * i as f32 / total as f32, &format!("Reading {name}"));
+        }
         let reply = match h.run("sketch.inspect", json!({"sketch": id})) {
             Ok(r) => r,
             Err(Failure::Command(_, why)) => {
@@ -434,7 +463,7 @@ mod tests {
         let lie: Vec<Lying> = placements(&components, 3, 0).iter().map(lying).collect();
         assert_eq!(lie.len(), 3);
         // Laid flat in the turned box: the side's origin at (100, 10), its X along the design's Y.
-        let Lying::FaceUp(m) = lie[0] else { panic!("{lie:?}") };
+        let Lying::FaceUp(m, _) = lie[0] else { panic!("{lie:?}") };
         let at = m.apply([0.0, 0.0]);
         assert!((at[0] - 100.0).abs() < 1e-12 && (at[1] - 10.0).abs() < 1e-12, "{at:?}");
         let x = m.direction([1.0, 0.0]);
