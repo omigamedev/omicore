@@ -492,9 +492,10 @@ upright. The reply gives each piece's size, way up, check and whether it fits, a
 `print_faces` the bodies it marked to print, the pins' too.
 
 The cut faces' edges get a **0.5 × 45° chamfer**: it takes the elephant's foot of a piece standing
-on its cut face, and leaves a groove at the seam to fill. A piece whose cut face is narrower than
-three chamfers somewhere (a thin wall cut across, its width twice its area over its edges' length)
-keeps its edges sharp, where chamfers would meet, and the reply says so. **Pieces apart** moves the pieces away
+on its cut face, and leaves a groove at the seam to fill. An edge along which the cut face is
+narrower than three chamfers (a thin wall cut across, a thin rib of a wider part: measured across
+the largest circle in the face that touches the edge there) keeps sharp, where chamfers would meet,
+and the reply says so; the face's wider parts keep theirs. **Pieces apart** moves the pieces away
 from the part's middle, to see the seams. A part in a component placed away from the design's
 origin is copied into the design and cut there, the original hidden: from a plugin, SolidCraft
 0.51.2's features picked by points fail in such a component. The sketches the joints are cut and

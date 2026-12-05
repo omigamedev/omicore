@@ -55,6 +55,10 @@ struct Part {
 /// Z (the plate's normal) in the design, and the layout sheet an earlier run laid it on, if any.
 type Found = (String, String, u64, Vec<String>, V3, Option<String>);
 
+/// What [`parts_in`] finds: the laser parts, the cut sketches whose component was not found, and
+/// the note sketches of the layout sheets already in the design.
+type InDesign = (Vec<Found>, Vec<String>, Vec<String>);
+
 /// Whether a component's name is a layout sheet's, as this entry names them: `Layout sheet <k>`,
 /// and the suffix a later run's takes, ` (2)`.
 fn is_sheet_name(name: &str) -> bool {
@@ -67,8 +71,9 @@ fn is_sheet_name(name: &str) -> bool {
 
 /// The design's laser parts: each `<part> laser cut` sketch whose part has a component of its
 /// name, and the layout sheet it lies on (a placement of it in a `Layout sheet <k>` component).
-/// Returns them, and the cut sketches whose component was not found.
-fn parts_in(host: &mut dyn Host) -> Result<(Vec<Found>, Vec<String>), Failure> {
+/// Returns them, the cut sketches whose component was not found, and the note sketches of the
+/// layout sheets already in the design (each holds its sheet's outline).
+fn parts_in(host: &mut dyn Host) -> Result<InDesign, Failure> {
     let design = host.run("document.inspect", json!({"measure": false, "timeline": "summary", "bodies": false}))?;
     // Without `bodies: true` SolidCraft gives how many bodies each component has, not their names.
     let comps = host.run("component.list", json!({"compact": true, "bodies": true}))?;
@@ -77,12 +82,20 @@ fn parts_in(host: &mut dyn Host) -> Result<(Vec<Found>, Vec<String>), Failure> {
     let sheets: Vec<(u64, &str)> = components.iter().filter_map(|c| Some((id_of(c)?, c.get("name")?.as_str()?))).filter(|(_, n)| is_sheet_name(n)).collect();
     let mut found = Vec::new();
     let mut lost = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
     // The sketches, as the design lists them, and the timeline's features, sketches among them:
     // only role sketches have role names.
     let listed = ["sketches", "timeline"].into_iter().flat_map(|k| design.get(k).and_then(Value::as_array).cloned().unwrap_or_default());
     for s in listed {
         let Some(sketch) = s.get("name").and_then(Value::as_str) else { continue };
-        let Some((part, Role::Cut, _)) = parse_role_name(sketch) else { continue };
+        let part = match parse_role_name(sketch) {
+            Some((part, Role::Cut, _)) => part,
+            Some((sheet, Role::Note, _)) if sheets.iter().any(|(_, n)| *n == sheet) && !notes.iter().any(|n| n == sketch) => {
+                notes.push(sketch.to_owned());
+                continue;
+            }
+            _ => continue,
+        };
         if found.iter().any(|(p, ..): &Found| *p == part) {
             continue;
         }
@@ -98,7 +111,24 @@ fn parts_in(host: &mut dyn Host) -> Result<(Vec<Found>, Vec<String>), Failure> {
             None => lost.push(part),
         }
     }
-    Ok((found, lost))
+    Ok((found, lost, notes))
+}
+
+/// How far along the design's +X a sketch reaches, from `sketch.inspect`'s reply: what it draws,
+/// to its curves' extremes, on its plane in the world (its component's placement applied); or its
+/// points' places in the world, where the reply gives no such plane. None for a sketch of nothing.
+fn reach_x(inspected: &Value) -> Option<f64> {
+    let axis = |plane: &Value, k: &str| -> Option<V3> {
+        let v = plane.get(k)?.as_array()?;
+        Some([v.first()?.as_f64()?, v.get(1)?.as_f64()?, v.get(2)?.as_f64()?])
+    };
+    let on_plane = inspected.get("world_plane").and_then(|plane| {
+        let (o, x, y) = (axis(plane, "origin")?, axis(plane, "x_dir")?, axis(plane, "y_dir")?);
+        let (lo, hi) = sketches::reach(&sketches::pieces(inspected))?;
+        Some([lo[0], hi[0]].into_iter().flat_map(|u| [lo[1], hi[1]].map(|v| o[0] + u * x[0] + v * y[0])).fold(f64::NEG_INFINITY, f64::max))
+    });
+    let far = on_plane.unwrap_or_else(|| inspected.get("points").and_then(Value::as_array).into_iter().flatten().filter_map(|p| p.pointer("/world/0").and_then(Value::as_f64)).fold(f64::NEG_INFINITY, f64::max));
+    far.is_finite().then_some(far)
 }
 
 /// Whether the picked body `picked` is one of `bodies`, or a placement's copy of one
@@ -134,7 +164,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if gap < ctx.profile.kerf - 1e-9 {
         return Err(Failure::Input("gap", format!("is narrower than the {} mm kerf: two parts' cuts would run into each other", short(ctx.profile.kerf))));
     }
-    let (mut found, lost) = parts_in(host)?;
+    let (mut found, lost, notes) = parts_in(host)?;
     if found.is_empty() {
         return Err(Failure::Input("parts", "the design has no laser parts to lay out: make them with Plate, Box, Gear plate or Engrave jig".into()));
     }
@@ -160,11 +190,12 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     found.retain(|f| f.5.is_none());
     let copies = p.int("copies") as usize;
     let most = p.int("sheets") as usize;
-    // Each placement is a copy and a move: what a run's 256 host calls allow.
-    let calls = 2 * found.len() * copies + found.len() + 3 * most + 16;
+    // Each placement is a copy and a move, each earlier sheet read once: what a run's 256 host
+    // calls allow.
+    let calls = 2 * found.len() * copies + found.len() + notes.len() + 3 * most + 16;
     if calls > 250 {
         // What room is left once the parts are read and the sheets made: none for very many parts.
-        let room = 250usize.saturating_sub(found.len() + 3 * most + 16) / 2;
+        let room = 250usize.saturating_sub(found.len() + notes.len() + 3 * most + 16) / 2;
         return Err(Failure::Input("copies", format!("lays out {} parts: at most about {room} fit one run, so lay them out in a few (pick some parts each time)", found.len() * copies)));
     }
     // Each part's box, read from its cut, and its sheet's thickness: its body's box across it.
@@ -238,7 +269,14 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             y0 = y0.min(lo);
         }
     }
-    let origin = if x0.is_finite() { [round(x0 + BETWEEN_SHEETS), round(y0)] } else { [0.0, 0.0] };
+    // An earlier run's sheets hold only their notes and the parts laid on them: their outlines
+    // reach past those parts, as far as the notes draw, and the new sheets go beyond them.
+    for sketch in &notes {
+        if let Some(far) = reach_x(&host.run("sketch.inspect", json!({"sketch": sketch}))?) {
+            x0 = x0.max(far);
+        }
+    }
+    let origin = if x0.is_finite() { [round(x0 + BETWEEN_SHEETS), if y0.is_finite() { round(y0) } else { 0.0 }] } else { [0.0, 0.0] };
 
     let stems: Vec<String> = (1..=sheet_t.len()).map(|k| format!("Layout sheet {k}")).collect();
     let mut run = Run::start_in_design(host, &stems, "XY")?.previewing(ctx.preview);
@@ -455,6 +493,31 @@ mod tests {
         assert_eq!(h.args("occurrence.copy").len(), 3);
         assert!(is_sheet_name("Layout sheet 1") && is_sheet_name("Layout sheet 12 (2)"));
         assert!(!is_sheet_name("Layout sheet") && !is_sheet_name("Layout sheet 1 (x)") && !is_sheet_name("Layout sheet (2)") && !is_sheet_name("My layout sheet 1"));
+    }
+
+    #[test]
+    fn a_second_runs_sheets_go_beyond_the_outlines_of_the_first_runs() {
+        // The first run's sheet, 300 mm wide, holds three gears along its left edge: its outline
+        // reaches far past them, which hold only its note sketch, no body.
+        let mut h = with_gears();
+        h.forget_calls();
+        execute(&mut h, "layout", &json!({})).unwrap();
+        // Where the gears lie on the sheet, their copies' placements in it.
+        let gears_end = h.args("occurrence.move").iter().take(3).filter_map(|m| m["to_matrix"][3].as_f64()).fold(f64::NEG_INFINITY, f64::max) + 26.05;
+        execute(&mut h, "gear-plate", &json!({"teeth": 12})).unwrap();
+        h.forget_calls();
+        let out = execute(&mut h, "layout", &json!({})).unwrap();
+        assert_eq!(out["sheets"][0]["name"], json!("Layout sheet 1 (2)"));
+        // The new sheet lies 40 mm past the first one's outline, not past its gears.
+        let x_of = |name: &str| -> f64 {
+            let c = h.comps.iter().find(|c| c.name == name).unwrap();
+            c.placed.first().and_then(|(_, m)| m.as_ref()).map_or(0.0, |m| m[3])
+        };
+        let (first, second) = (x_of("Layout sheet 1"), x_of("Layout sheet 1 (2)"));
+        assert!(gears_end + BETWEEN_SHEETS < 300.0, "the first sheet is mostly empty: its gears end {gears_end} mm in");
+        assert!((second - (first + 300.0 + BETWEEN_SHEETS)).abs() < 1e-6, "{first} {second}");
+        // Its note was read once for that.
+        assert_eq!(h.args("sketch.inspect").iter().filter(|a| a["sketch"] == json!("Layout sheet 1 laser note")).count(), 1);
     }
 
     #[test]

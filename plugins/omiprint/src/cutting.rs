@@ -526,10 +526,92 @@ fn section(m: &Mesh, n: V3, o: f64) -> (V3, V3, Vec<Region>) {
     (e1, e2, regions(&loops))
 }
 
-/// How wide the narrowest part of `m`'s section by the plane `dot(x, n) = o` is ([`Region::width`]):
-/// infinite where the plane misses it.
-pub fn narrowest(m: &Mesh, n: V3, o: f64) -> f64 {
-    section(m, n, o).2.iter().map(Region::width).fold(f64::INFINITY, f64::min)
+/// A piece's cut face, for the chamfers round its edges: the section of the piece below the cut
+/// by the cut's plane `dot(x, n) = o`. A chamfer of `c` round each edge of the face takes a strip
+/// `c` wide off it along that edge: where the face is narrower than about three of them, the strips
+/// of two edges across it would meet, and SolidCraft refuses the chamfer.
+pub struct CutFace {
+    n: V3,
+    o: f64,
+    e1: V3,
+    e2: V3,
+    regions: Vec<Region>,
+}
+
+/// The most points along an edge that the chamfers' check looks at, and the most whose width it
+/// measures for the report.
+const EDGE_SPOTS: f64 = 400.0;
+const MEASURED: usize = 200;
+
+impl CutFace {
+    /// The face where `below`, the piece on the plane's lower side, meets the plane: its section a
+    /// hair inside the piece.
+    pub fn new(below: &Mesh, n: V3, o: f64) -> CutFace {
+        let (e1, e2, regions) = section(below, n, o - 0.01);
+        CutFace { n, o, e1, e2, regions }
+    }
+
+    fn flat(&self, q: V3) -> P {
+        [dot(q, self.e1), dot(q, self.e2)]
+    }
+
+    /// How far `q` is from the face's outline, when it lies on the face's plane: infinite off it.
+    pub fn off(&self, q: V3) -> f64 {
+        if (dot(q, self.n) - self.o).abs() > 0.05 {
+            return f64::INFINITY;
+        }
+        let q = self.flat(q);
+        self.regions.iter().map(|r| r.locate(q).2).fold(f64::INFINITY, f64::min)
+    }
+
+    /// How wide the face is at its widest, when it is nowhere three chamfers of `chamfer` wide (a
+    /// thin wall cut across): no edge of it takes one. None where some part of it is wider.
+    pub fn too_narrow(&self, chamfer: f64) -> Option<f64> {
+        if self.regions.is_empty() {
+            return None;
+        }
+        let r = 1.5 * chamfer;
+        let mut spots: Vec<(&Region, P, P)> = Vec::new();
+        for g in &self.regions {
+            for k in 0..g.loops().count() {
+                let total = g.loop_length(k);
+                let count = ((total / (chamfer / 2.0)).ceil().min(2000.0) as usize).max(1);
+                for i in 0..count {
+                    let (p, d) = g.at(k, (i as f64 + 0.5) * total / count as f64);
+                    if g.holds_disk(p, d, r) {
+                        return None;
+                    }
+                    spots.push((g, p, d));
+                }
+            }
+        }
+        let every = spots.len().div_ceil(MEASURED).max(1);
+        Some(spots.iter().step_by(every).map(|(g, p, d)| g.width_at(*p, *d)).fold(0.0, f64::max))
+    }
+
+    /// How wide the face is by its edge through `mid`, `length` long, where it is under three
+    /// chamfers of `chamfer` there: a chamfer round that edge would meet the one across. Looked at
+    /// all along the edge but for a chamfer and a half at each end, where the edges beside it meet
+    /// it (two sides meeting at a corner are no reason to keep them sharp). None where the face is
+    /// wide enough all along it.
+    pub fn narrow_along(&self, mid: V3, length: f64, chamfer: f64) -> Option<f64> {
+        let q = self.flat(mid);
+        let (g, (k, s, _)) = self.regions.iter().map(|g| (g, g.locate(q))).min_by(|a, b| a.1 .2.total_cmp(&b.1 .2))?;
+        let r = 1.5 * chamfer;
+        let half = length / 2.0 - r;
+        let along: Vec<f64> = if half <= 0.0 {
+            vec![s]
+        } else {
+            let count = ((2.0 * half / (chamfer / 2.0)).ceil().min(EDGE_SPOTS) as usize).max(1);
+            (0..=count).map(|i| s - half + 2.0 * half * i as f64 / count as f64).collect()
+        };
+        let thin: Vec<(P, P)> = along.into_iter().map(|t| g.at(k, t)).filter(|(p, d)| !g.holds_disk(*p, *d, r)).collect();
+        if thin.is_empty() {
+            return None;
+        }
+        let every = thin.len().div_ceil(MEASURED).max(1);
+        Some(thin.iter().step_by(every).map(|(p, d)| g.width_at(*p, *d)).fold(f64::INFINITY, f64::min))
+    }
 }
 
 /// How close two connectors may stand, centre to centre: the web between their holes as wide as the
@@ -894,7 +976,75 @@ pub fn plan(part: &Mesh, cuts: Vec<Cut>, setup: &Setup) -> Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mesh::{cuboid, with_hole};
+    use crate::mesh::{cuboid, cylinder, prism, with_hole};
+
+    const UP: V3 = [0.0, 0.0, 1.0];
+
+    /// A 40 × 40 block with a rib 1 mm thick and 30 long out of its side, 50 tall.
+    fn block_and_rib() -> Mesh {
+        prism(&[[0.0, 0.0], [40.0, 0.0], [40.0, 19.5], [70.0, 19.5], [70.0, 20.5], [40.0, 20.5], [40.0, 40.0], [0.0, 40.0]], 0.0, 50.0)
+    }
+
+    #[test]
+    fn a_thin_rib_of_a_wide_cut_face_is_too_narrow_for_chamfers_and_the_rest_is_not() {
+        // Its area over its perimeter makes the face 14.8 mm wide: the rib is 1.
+        let face = CutFace::new(&block_and_rib(), UP, 25.0);
+        assert_eq!(face.too_narrow(0.5), None, "the block is wide");
+        // The rib's long sides and its end: the face is 1 mm wide along them, under three 0.5 mm
+        // chamfers.
+        for (mid, length) in [([55.0, 19.5, 25.0], 30.0), ([55.0, 20.5, 25.0], 30.0), ([70.0, 20.0, 25.0], 1.0)] {
+            let w = face.narrow_along(mid, length, 0.5).unwrap_or_else(|| panic!("{mid:?} is on the rib"));
+            assert!((w - 1.0).abs() < 1e-6, "{mid:?}: {w}");
+        }
+        // The block's sides, those the rib comes out of included, take theirs.
+        for (mid, length) in [([20.0, 0.0, 25.0], 40.0), ([0.0, 20.0, 25.0], 40.0), ([20.0, 40.0, 25.0], 40.0), ([40.0, 9.75, 25.0], 19.5), ([40.0, 30.25, 25.0], 19.5)] {
+            assert_eq!(face.narrow_along(mid, length, 0.5), None, "{mid:?}");
+        }
+        // Each edge is on the face, a point off its plane is not.
+        assert!(face.off([55.0, 19.5, 25.0]) < 1e-6 && face.off([55.0, 19.5, 26.0]).is_infinite());
+    }
+
+    #[test]
+    fn a_post_takes_chamfers_up_to_a_third_of_its_width() {
+        // 4 × 4, 0.8 mm chamfers: 2.4 mm of the face is left flat between each two across it.
+        let post = CutFace::new(&cuboid([0.0; 3], [4.0, 4.0, 20.0]), UP, 10.0);
+        assert_eq!(post.too_narrow(0.8), None);
+        for mid in [[2.0, 0.0, 10.0], [4.0, 2.0, 10.0], [2.0, 4.0, 10.0], [0.0, 2.0, 10.0]] {
+            assert_eq!(post.narrow_along(mid, 4.0, 0.8), None, "{mid:?}");
+        }
+        // 2 × 2, they would meet: none.
+        let thin = CutFace::new(&cuboid([0.0; 3], [2.0, 2.0, 20.0]), UP, 10.0);
+        let w = thin.too_narrow(0.8).unwrap();
+        assert!((w - 2.0).abs() < 1e-6, "{w}");
+        assert!(thin.narrow_along([1.0, 0.0, 10.0], 2.0, 0.8).is_some());
+    }
+
+    #[test]
+    fn ordinary_cut_faces_are_chamfered_as_they_were() {
+        // A wall 1.2 mm thick cut across is too narrow for 0.5 mm chamfers everywhere; 4 mm is not.
+        let wall = CutFace::new(&cuboid([0.0; 3], [400.0, 1.2, 40.0]), [1.0, 0.0, 0.0], 200.0);
+        let w = wall.too_narrow(0.5).unwrap();
+        assert!((w - 1.2).abs() < 1e-6, "{w}");
+        let wall = CutFace::new(&cuboid([0.0; 3], [400.0, 4.0, 40.0]), [1.0, 0.0, 0.0], 200.0);
+        assert_eq!(wall.too_narrow(0.5), None);
+        for (mid, length) in [([200.0, 0.0, 20.0], 40.0), ([200.0, 4.0, 20.0], 40.0), ([200.0, 2.0, 0.0], 4.0), ([200.0, 2.0, 40.0], 4.0)] {
+            assert_eq!(wall.narrow_along(mid, length, 0.5), None, "{mid:?}");
+        }
+        // A block with a square hole through it, and a ring of a wall 1 mm thick.
+        let holed = CutFace::new(&with_hole([0.0; 3], [40.0, 40.0, 10.0], &[[15.0, 15.0], [25.0, 15.0], [25.0, 25.0], [15.0, 25.0]]), UP, 5.0);
+        assert_eq!(holed.too_narrow(0.5), None);
+        assert_eq!(holed.narrow_along([20.0, 15.0, 5.0], 10.0, 0.5), None);
+        let ring = CutFace::new(&with_hole([0.0; 3], [12.0, 12.0, 10.0], &[[1.0, 1.0], [11.0, 1.0], [11.0, 11.0], [1.0, 11.0]]), UP, 5.0);
+        // Widest in its corners, where a disk 1.17 mm across fits.
+        let w = ring.too_narrow(0.5).unwrap();
+        assert!((1.0..=1.18).contains(&w), "{w}");
+        // Round bars, a mesh's chords round them: a 20 mm one, and a 4 mm one with 0.8 mm chamfers.
+        for (r, sides, chamfer) in [(10.0, 64, 0.5), (2.0, 24, 0.8)] {
+            let bar = CutFace::new(&cylinder([0.0; 3], [0.0, 0.0, 30.0], r, sides), UP, 15.0);
+            assert_eq!(bar.too_narrow(chamfer), None, "{r}");
+            assert_eq!(bar.narrow_along([r, 0.0, 15.0], std::f64::consts::TAU * r, chamfer), None, "{r}");
+        }
+    }
 
     fn setup(points: Option<Points>, stand: Stand) -> Setup {
         Setup { bed: [250.0, 250.0, 253.0], needs: Needs { points, min_piece: 12.0, stand }, zones: Vec::new(), holes: Vec::new(), overhang: 46.4, up: [0.0, 0.0, 1.0] }

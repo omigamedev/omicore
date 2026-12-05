@@ -382,7 +382,7 @@ own components', so each role is in place on the sheet. Move parts closer by han
 shapes allow.
 
 Run Layout again and it lays out only the parts on no layout sheet yet (those made since), on
-sheets of their own, `Layout sheet 1 (2)` and on, beside the others; the reply lists the parts
+sheets of their own, `Layout sheet 1 (2)` and on, beside the others' outlines; the reply lists the parts
 already laid out. A part picked that is already on a sheet is refused, as is a run with every part
 laid out: OmiLaser Export writes every sheet, so a part on two would be cut twice. To lay the
 parts out afresh (another sheet size, say), delete the layout sheets' components first.

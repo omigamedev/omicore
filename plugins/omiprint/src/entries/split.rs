@@ -711,29 +711,24 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         host.progress(0.45, "chamfering");
         for (k, b) in bodies.iter().enumerate() {
             // A chamfer that would meet the one across a narrow part of the cut face is refused,
-            // which ends the run: a piece whose cut face is narrower than three chamfers anywhere
-            // (a thin wall cut across) keeps its edges sharp.
-            if let Some(w) = narrow_cut(&plan, k, chamfer) {
-                warnings.push(format!("the cut edges of `{b}` are not chamfered: its cut face is about {:.1} mm wide in places, under three {chamfer} mm chamfers", w));
+            // which ends the run: an edge along a part of its cut face narrower than three chamfers
+            // (a thin wall cut across, a thin rib of a wider face) keeps sharp, and a piece whose
+            // cut faces are that narrow everywhere does not ask for its edges.
+            let faces = cut_faces(&plan, k);
+            if let Some(w) = too_narrow(&faces, chamfer) {
+                warnings.push(format!("the cut edges of `{b}` are not chamfered: its cut face is about {w:.1} mm wide in places, under three {chamfer} mm chamfers"));
                 continue;
             }
             let edges = host.run("model.edges", json!({"body": b}))?;
             let is_cut = |face: &str| split_features.iter().any(|f| face.starts_with(&format!("F{f}:section")));
-            let mids: Vec<Value> = edges
-                .get("edges")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter(|e| {
-                    let name = e.get("name").and_then(Value::as_str).unwrap_or_default();
-                    let mut sides = name.split('|');
-                    let (x, y) = (sides.next().unwrap_or_default(), sides.next().unwrap_or_default());
-                    let length = e.get("length").and_then(Value::as_f64).unwrap_or(0.0);
-                    (is_cut(x) != is_cut(y)) && length >= 2.0 * chamfer
-                })
-                .filter_map(|e| e.get("mid").and_then(as_v3))
-                .map(v3)
-                .collect();
+            let (mids, narrow) = chamfered(&faces, &edges, &is_cut, chamfer);
+            if let Some(w) = narrow.iter().copied().reduce(f64::min) {
+                warnings.push(if mids.is_empty() {
+                    format!("the cut edges of `{b}` are not chamfered: its cut face is about {w:.1} mm wide in places, under three {chamfer} mm chamfers")
+                } else {
+                    format!("{} of the cut edges of `{b}` are not chamfered: its cut face is about {w:.1} mm wide along them, under three {chamfer} mm chamfers", narrow.len())
+                });
+            }
             if mids.is_empty() {
                 continue;
             }
@@ -1183,15 +1178,45 @@ fn lap(s: &cutting::Seam, plan: &Plan, part: &Mesh, j: &Joint, a: &Asked, p: &se
     Lap { zl, thick, nut_fits, edge, spots, hole }
 }
 
-/// How wide the narrowest part of piece `k`'s cut faces is, when it is under three chamfers of
-/// `chamfer`: a chamfer round each edge of a part that narrow would meet the one across it.
-fn narrow_cut(plan: &Plan, k: usize, chamfer: f64) -> Option<f64> {
-    plan.seams
-        .iter()
-        .filter(|s| s.below == k || s.above == k)
-        .map(|s| cutting::narrowest(&plan.pieces[s.below], s.n, s.o - 0.01))
-        .fold(None, |w: Option<f64>, x| Some(w.map_or(x, |w| w.min(x))))
-        .filter(|w| *w < 3.0 * chamfer)
+/// Piece `k`'s cut faces: its section by each of its seams' planes.
+fn cut_faces(plan: &Plan, k: usize) -> Vec<cutting::CutFace> {
+    plan.seams.iter().filter(|s| s.below == k || s.above == k).map(|s| cutting::CutFace::new(&plan.pieces[s.below], s.n, s.o)).collect()
+}
+
+/// How wide a piece's cut faces are at their widest, when each is under three chamfers of
+/// `chamfer` everywhere (a thin wall cut across): no edge of them takes one.
+fn too_narrow(faces: &[cutting::CutFace], chamfer: f64) -> Option<f64> {
+    if faces.is_empty() {
+        return None;
+    }
+    faces.iter().try_fold(0.0, |w: f64, f| f.too_narrow(chamfer).map(|x| w.max(x)))
+}
+
+/// A piece's cut edges, from `model.edges`' reply (`is_cut` tells its cut faces by name), that
+/// take a chamfer of `chamfer`: their midpoints, for `solid.chamfer`; and, for each of the others
+/// that is long enough for one, how wide its cut face is along it. A chamfer along an edge where
+/// the face is under three chamfers wide would meet the one across, and SolidCraft would refuse
+/// them: those edges keep sharp, the chamfers on the face's wider parts stay. An edge on none of
+/// the `faces` the planner knows keeps its chamfer.
+fn chamfered(faces: &[cutting::CutFace], edges: &Value, is_cut: &dyn Fn(&str) -> bool, chamfer: f64) -> (Vec<Value>, Vec<f64>) {
+    let (mut mids, mut narrow) = (Vec::new(), Vec::new());
+    for e in edges.get("edges").and_then(Value::as_array).into_iter().flatten() {
+        let name = e.get("name").and_then(Value::as_str).unwrap_or_default();
+        let mut sides = name.split('|');
+        let (x, y) = (sides.next().unwrap_or_default(), sides.next().unwrap_or_default());
+        let length = e.get("length").and_then(Value::as_f64).unwrap_or(0.0);
+        if is_cut(x) == is_cut(y) || length < 2.0 * chamfer {
+            continue;
+        }
+        let Some(mid) = e.get("mid").and_then(as_v3) else { continue };
+        // The face it runs along: the one on its plane whose outline passes nearest.
+        let face = faces.iter().map(|f| (f, f.off(mid))).filter(|(_, d)| *d < 1.0).min_by(|a, b| a.1.total_cmp(&b.1));
+        match face.and_then(|(f, _)| f.narrow_along(mid, length, chamfer)) {
+            Some(w) => narrow.push(w),
+            None => mids.push(v3(mid)),
+        }
+    }
+    (mids, narrow)
 }
 
 /// The field to change when a joint does not fit: its size.
@@ -1238,6 +1263,42 @@ mod tests {
         let plate = crate::mesh::cuboid([0.0; 3], [320.0, 120.0, 5.0]);
         assert_eq!(plate_up(&plate, [0.0, 0.0, 1.0]), Some([0.0, 0.0, 1.0]));
         assert_eq!(plate_up(&crate::mesh::cuboid([0.0; 3], [400.0, 60.0, 40.0]), [0.0, 0.0, 1.0]), None);
+    }
+
+    #[test]
+    fn a_thin_rib_keeps_its_cut_edges_sharp_and_the_rest_of_the_face_is_chamfered() {
+        // A 40 × 40 block with a rib 1 mm thick and 30 long out of its side, cut across at 25 mm:
+        // 0.5 mm chamfers along the rib would meet across it, which SolidCraft refuses, ending
+        // the run. Measured as a whole (twice its area over its perimeter) the face is 14.8 mm wide.
+        let part = crate::mesh::prism(&[[0.0, 0.0], [40.0, 0.0], [40.0, 19.5], [70.0, 19.5], [70.0, 20.5], [40.0, 20.5], [40.0, 40.0], [0.0, 40.0]], 0.0, 50.0);
+        let faces = vec![cutting::CutFace::new(&part, [0.0, 0.0, 1.0], 25.0)];
+        assert_eq!(too_narrow(&faces, 0.5), None);
+        let edge = |mid: [f64; 3], length: f64, cut: bool| json!({"name": if cut { "F7:section:0|F2:side" } else { "F2:side|F3:side" }, "mid": mid, "length": length});
+        let edges = json!({"edges": [
+            edge([20.0, 0.0, 25.0], 40.0, true),
+            edge([40.0, 9.75, 25.0], 19.5, true),
+            edge([55.0, 19.5, 25.0], 30.0, true),
+            edge([70.0, 20.0, 25.0], 1.0, true),
+            edge([55.0, 20.5, 25.0], 30.0, true),
+            edge([40.0, 30.25, 25.0], 19.5, true),
+            edge([20.0, 40.0, 25.0], 40.0, true),
+            edge([0.0, 20.0, 25.0], 40.0, true),
+            // Not on the cut face, and too short for a chamfer.
+            edge([0.0, 0.0, 10.0], 50.0, false),
+            edge([10.0, 0.0, 25.0], 0.6, true),
+        ]});
+        let is_cut = |face: &str| face.starts_with("F7:section");
+        let (mids, narrow) = chamfered(&faces, &edges, &is_cut, 0.5);
+        assert_eq!(mids, [json!([20.0, 0.0, 25.0]), json!([40.0, 9.75, 25.0]), json!([40.0, 30.25, 25.0]), json!([20.0, 40.0, 25.0]), json!([0.0, 20.0, 25.0])]);
+        assert_eq!(narrow.len(), 3, "the rib's sides and its end: {narrow:?}");
+        assert!(narrow.iter().all(|w| (w - 1.0).abs() < 1e-6), "{narrow:?}");
+        // A post 4 × 4 takes 0.8 mm chamfers all round, 2.4 mm of its face left flat; 2 × 2 none.
+        let post = vec![cutting::CutFace::new(&crate::mesh::cuboid([0.0; 3], [4.0, 4.0, 20.0]), [0.0, 0.0, 1.0], 10.0)];
+        let edges = json!({"edges": [edge([2.0, 0.0, 10.0], 4.0, true), edge([4.0, 2.0, 10.0], 4.0, true), edge([2.0, 4.0, 10.0], 4.0, true), edge([0.0, 2.0, 10.0], 4.0, true)]});
+        assert_eq!(too_narrow(&post, 0.8), None);
+        assert_eq!(chamfered(&post, &edges, &is_cut, 0.8).0.len(), 4);
+        let thin = vec![cutting::CutFace::new(&crate::mesh::cuboid([0.0; 3], [2.0, 2.0, 20.0]), [0.0, 0.0, 1.0], 10.0)];
+        assert!(too_narrow(&thin, 0.8).is_some());
     }
 
     #[test]

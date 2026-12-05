@@ -461,15 +461,6 @@ pub fn to_segment(q: P, a: P, b: P) -> f64 {
     ((q[0] - a[0] - s * ex).powi(2) + (q[1] - a[1] - s * ey).powi(2)).sqrt()
 }
 
-/// How far `q` is from the nearest edge of any of the loops.
-pub fn to_outline(loops: &[Vec<P>], q: P) -> f64 {
-    loops
-        .iter()
-        .flat_map(|l| (0..l.len()).map(move |i| (l[i], l[(i + 1) % l.len()])))
-        .map(|(a, b)| to_segment(q, a, b))
-        .fold(f64::INFINITY, f64::min)
-}
-
 /// A region of the plane: an outer boundary, counter-clockwise, and its holes, clockwise.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Region {
@@ -487,31 +478,94 @@ impl Region {
         inside(&self.outer, q) && !self.holes.iter().any(|h| inside(h, q))
     }
 
+    /// Its boundaries: the outer one first, then the holes'. The region lies on each one's left.
+    pub fn loops(&self) -> impl Iterator<Item = &Vec<P>> {
+        std::iter::once(&self.outer).chain(self.holes.iter())
+    }
+
     /// How far `q` is from the region's boundary.
     pub fn to_edge(&self, q: P) -> f64 {
-        let mut all = vec![self.outer.clone()];
-        all.extend(self.holes.iter().cloned());
-        to_outline(&all, q)
+        self.loops()
+            .flat_map(|l| (0..l.len()).map(move |i| (l[i], l[(i + 1) % l.len()])))
+            .map(|(a, b)| to_segment(q, a, b))
+            .fold(f64::INFINITY, f64::min)
     }
 
-    /// Its boundaries' length, the holes' included.
-    pub fn perimeter(&self) -> f64 {
-        let length = |l: &Vec<P>| (0..l.len()).map(|i| {
-            let (a, b) = (l[i], l[(i + 1) % l.len()]);
-            ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()
-        }).sum::<f64>();
-        length(&self.outer) + self.holes.iter().map(length).sum::<f64>()
-    }
-
-    /// How wide it is, as a strip of its area and its boundaries' length would be: twice its area
-    /// over its perimeter. A wall's section, or a ring, comes to its thickness.
-    pub fn width(&self) -> f64 {
-        let p = self.perimeter();
-        if p > 0.0 {
-            2.0 * self.area() / p
-        } else {
-            0.0
+    /// The point of its boundary nearest `q`: the loop it is on (0 the outer one, then the holes in
+    /// order), how far along that loop it is from the loop's first corner, and how far `q` is from it.
+    pub fn locate(&self, q: P) -> (usize, f64, f64) {
+        let mut best = (0, 0.0, f64::INFINITY);
+        for (k, l) in self.loops().enumerate() {
+            let mut run = 0.0;
+            for i in 0..l.len() {
+                let (a, b) = (l[i], l[(i + 1) % l.len()]);
+                let (ex, ey) = (b[0] - a[0], b[1] - a[1]);
+                let len = ex.hypot(ey);
+                let s = if len > 0.0 { (((q[0] - a[0]) * ex + (q[1] - a[1]) * ey) / (len * len)).clamp(0.0, 1.0) } else { 0.0 };
+                let d = (q[0] - a[0] - s * ex).hypot(q[1] - a[1] - s * ey);
+                if d < best.2 {
+                    best = (k, run + s * len, d);
+                }
+                run += len;
+            }
         }
+        best
+    }
+
+    /// How long loop `k` of its boundary is.
+    pub fn loop_length(&self, k: usize) -> f64 {
+        self.loops().nth(k).map_or(0.0, |l| (0..l.len()).map(|i| (l[(i + 1) % l.len()][0] - l[i][0]).hypot(l[(i + 1) % l.len()][1] - l[i][1])).sum())
+    }
+
+    /// The point `s` along loop `k` of its boundary from the loop's first corner (round and round,
+    /// either way), and the boundary's unit normal there, into the region.
+    pub fn at(&self, k: usize, s: f64) -> (P, P) {
+        let Some(l) = self.loops().nth(k) else { return ([0.0; 2], [0.0; 2]) };
+        let total = self.loop_length(k);
+        let mut s = if total > 0.0 { s.rem_euclid(total) } else { 0.0 };
+        let mut last = (l[0], [0.0; 2]);
+        for i in 0..l.len() {
+            let (a, b) = (l[i], l[(i + 1) % l.len()]);
+            let (ex, ey) = (b[0] - a[0], b[1] - a[1]);
+            let len = ex.hypot(ey);
+            if len <= 0.0 {
+                continue;
+            }
+            let t = (s / len).min(1.0);
+            last = ([a[0] + t * ex, a[1] + t * ey], [-ey / len, ex / len]);
+            if s <= len {
+                break;
+            }
+            s -= len;
+        }
+        last
+    }
+
+    /// Whether the disk of radius `r` that touches its boundary at `p`, where the boundary's normal
+    /// into it is `d`, lies in the region, give or take a tenth of `r`: a mesh's chords cut a hair
+    /// into a disk that touches the curve they follow between their corners.
+    pub fn holds_disk(&self, p: P, d: P, r: f64) -> bool {
+        let c = [p[0] + r * d[0], p[1] + r * d[1]];
+        self.contains(c) && self.to_edge(c) >= 0.9 * r
+    }
+
+    /// How wide the region is at its boundary point `p`, where the boundary's normal into it is `d`:
+    /// across the largest disk in it that touches the boundary there. A strip's width anywhere along
+    /// its sides, however long the strip and whatever else the region holds; less near a corner
+    /// that points out.
+    pub fn width_at(&self, p: P, d: P) -> f64 {
+        let (lo, hi) = self.bounds();
+        let (mut fits, mut not) = (0.0, (hi[0] - lo[0]).hypot(hi[1] - lo[1]));
+        for _ in 0..40 {
+            let r = (fits + not) / 2.0;
+            let c = [p[0] + r * d[0], p[1] + r * d[1]];
+            if self.contains(c) && self.to_edge(c) >= r - 1e-9 * (1.0 + r) {
+                fits = r;
+            } else {
+                not = r;
+            }
+        }
+        2.0 * fits
     }
 
     pub fn bounds(&self) -> (P, P) {
