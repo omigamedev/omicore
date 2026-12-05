@@ -42,8 +42,8 @@
 //! the edit places, and a part already where it goes is not moved. Joints hold their parts still,
 //! so they are deleted before the edit (a rigid group's too; in one call for a plugin that asks,
 //! [`Edit::joints_at_once`]) and made again by it, each turned as far as the old one of its type
-//! that joined the same parts was (else the old one of its name), whatever order the run makes
-//! them in: of a closed loop,
+//! that joined the same parts was (else the old one of its name, else of its type that moved the
+//! same part, else the first of its type), whatever order the run makes them in: of a closed loop,
 //! the first joint the record turned, which the rest of the loop follows. A part whose features are
 //! given points or axes in the design's coordinates (chamfers and holes picked by points, a Shaft
 //! Spline's face, a sheet metal body's face, patterns', revolves' and coils' axes, primitives'
@@ -979,17 +979,36 @@ struct Turned {
 /// The new joints to turn and how far, in the order of `turned` (the record's): each turned joint
 /// goes to the new joint of its type that joins the same placements, the edit's (`swapped`: an
 /// old placement and the new one made in its place; any other is kept), from `ends` (each new
-/// joint's id, type and placements); else to the new joint of its name; else to none. Each new
-/// joint takes one at most.
+/// joint's id, type and placements); else to the new joint of its name; else to the new joint of
+/// its type that moves the same part (its `b`: a record made by an older version may have joined
+/// the part to the design where the run now joins it to another part, and a name may follow the
+/// inputs); else to the first new joint of its type; else to none. Each new joint takes one at most.
 fn turned_again(turned: &[Turned], new: &[(u64, Option<String>)], ends: &[(u64, String, u64, u64)], swapped: &[(u64, u64)]) -> Vec<(u64, Value)> {
     let now = |o: u64| swapped.iter().find(|(old, _)| *old == o).map_or(o, |(_, new)| *new);
     let mut taken: Vec<u64> = Vec::new();
     let mut out = Vec::new();
-    for t in turned {
-        let joins = ends.iter().find(|(id, kind, a, b)| !taken.contains(id) && *kind == t.kind && *a == now(t.a) && *b == now(t.b)).map(|(id, ..)| *id);
-        let named = || new.iter().find(|(id, name)| !taken.contains(id) && name.is_some() && *name == t.name).map(|(id, _)| *id);
-        if let Some(id) = joins.or_else(named) {
-            taken.push(id);
+    // Each pass matches every turned joint it can before a looser one tries the rest.
+    let mut found: Vec<Option<u64>> = vec![None; turned.len()];
+    for pass in 0..4 {
+        for (i, t) in turned.iter().enumerate() {
+            if found[i].is_some() {
+                continue;
+            }
+            let free = |id: &u64| !taken.contains(id);
+            let id = match pass {
+                0 => ends.iter().find(|(id, kind, a, b)| free(id) && *kind == t.kind && *a == now(t.a) && *b == now(t.b)).map(|(id, ..)| *id),
+                1 => new.iter().find(|(id, name)| free(id) && name.is_some() && *name == t.name).map(|(id, _)| *id),
+                2 => ends.iter().find(|(id, kind, _, b)| free(id) && *kind == t.kind && t.b != 0 && *b == now(t.b)).map(|(id, ..)| *id),
+                _ => ends.iter().find(|(id, kind, ..)| free(id) && *kind == t.kind).map(|(id, ..)| *id),
+            };
+            if let Some(id) = id {
+                taken.push(id);
+                found[i] = Some(id);
+            }
+        }
+    }
+    for (t, id) in turned.iter().zip(found) {
+        if let Some(id) = id {
             out.push((id, json!(t.value)));
         }
     }

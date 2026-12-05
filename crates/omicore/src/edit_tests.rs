@@ -610,6 +610,27 @@ fn each_joint_is_turned_again_as_far_as_the_one_that_joined_the_same_parts() {
 }
 
 #[test]
+fn a_joint_recorded_on_the_design_and_named_for_old_inputs_is_turned_again_on_the_part_it_moves() {
+    let old = |joint: u64, name: &str, kind: &str, a: u64, b: u64, value: f64| Turned { joint, name: Some(name.into()), kind: kind.into(), a, b, value };
+    // An older version joined the lid to the design; the run now joins it to the holder, and
+    // names it for three cells.
+    let turned = [old(28, "Battery lid 2xAA slide", "slider", 0, 23, 5.0)];
+    let new = [(51, Some("Battery holder 3xAA mount".to_owned())), (52, Some("Battery lid 3xAA slide".to_owned()))];
+    let ends = [(51, "rigid".to_owned(), 0, 2), (52, "slider".to_owned(), 2, 23)];
+    assert_eq!(turned_again(&turned, &new, &ends, &[]), [(52, json!(5.0))]);
+    // Of two of a type, the one that moves the same part, though a looser match comes first in
+    // the record: each takes its own.
+    let turned = [old(1, "Arm swing", "revolute", 0, 9, 10.0), old(2, "Horn axis", "revolute", 0, 5, 45.0)];
+    let new = [(60, Some("Horn 21T axis".to_owned())), (61, Some("Arm swing".to_owned()))];
+    let ends = [(60, "revolute".to_owned(), 2, 5), (61, "revolute".to_owned(), 2, 7)];
+    assert_eq!(turned_again(&turned, &new, &ends, &[(9, 7)]), [(61, json!(10.0)), (60, json!(45.0))]);
+    // Nothing alike: the first of its type, else none.
+    let turned = [old(3, "Lid", "slider", 0, 4, 2.0), old(4, "Ball", "ball", 0, 4, 1.0)];
+    let ends = [(70, "revolute".to_owned(), 0, 8), (71, "slider".to_owned(), 0, 8)];
+    assert_eq!(turned_again(&turned, &[(70, None), (71, None)], &ends, &[]), [(71, json!(2.0))]);
+}
+
+#[test]
 fn an_edit_keeps_the_parts_where_the_user_put_them() {
     let mut h = Fake::default();
     go(&mut h, "plate", json!({"mate": true, "joints": false}));
