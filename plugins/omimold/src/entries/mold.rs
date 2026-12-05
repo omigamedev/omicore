@@ -703,24 +703,29 @@ impl Plan {
         best
     }
 
-    /// The pour: the cavity and what fills over it, sprue, runner, vents and cup, in mm³.
+    /// The pour: what fills over the cavity, sprue, runner, vents and cup, in mm³. The sprue's
+    /// column ends where the cup starts: the cup, a cone's frustum from the sprue out to its top,
+    /// holds what is poured over it.
     pub fn pour_extra(&self) -> f64 {
         let r = self.sprue_d / 2.0;
+        let cup = self.funnel.map_or(0.0, |(_, _, depth)| depth);
         let mut extra = 0.0;
         match self.runner {
             Some(run) => {
-                extra += PI * r * r * (self.top - run.floor);
+                extra += PI * r * r * (self.top - cup - run.floor);
                 // A pointed teardrop's area: (3π/4 + 1) r².
                 let rr = run.d / 2.0;
                 extra += (0.75 * PI + 1.0) * rr * rr * run.length();
             }
-            None => extra += PI * r * r * (self.top - self.hi[2]),
+            None => extra += PI * r * r * (self.top - cup - self.hi[2]),
         }
         if let Some((_, rt, depth)) = self.funnel {
             extra += PI * depth / 3.0 * (rt * rt + rt * r + r * r);
         }
+        // A vent over every high point but the one a top fill's sprue takes, counted above.
         let rv = self.vent_d / 2.0;
-        extra += self.traps.iter().map(|t| PI * rv * rv * (self.top - dot(t.at, self.frame.w))).sum::<f64>();
+        let sprue_takes = usize::from(self.sprue_into.is_some());
+        extra += self.traps.iter().skip(sprue_takes).map(|t| PI * rv * rv * (self.top - dot(t.at, self.frame.w))).sum::<f64>();
         extra
     }
 }
@@ -1356,6 +1361,35 @@ mod tests {
         let p = plan_for(&asked(), &m);
         let (c, r_top, depth) = p.funnel.unwrap();
         assert!(c[1] + r_top < p.lo[1] && (depth - (r_top - p.sprue_d / 2.0)).abs() < 1e-9, "{:?}", p.funnel);
+    }
+
+    /// What the pour fills over the cavity, worked out by hand for the 40 × 30 × 10 plate: each of
+    /// the sprue, the cup, the runner and the vents once, the sprue's column ending where the cup
+    /// starts.
+    #[test]
+    fn the_pour_counts_the_sprue_and_its_cup_once() {
+        let m = cube([0.0, 0.0, 0.0], [40.0, 30.0, 10.0]);
+        // From the bottom: the Ø10 sprue from the runner's floor (0) up to the cup's foot, 40 − 1.55;
+        // the 45° cup from r 5 to 6.55, 1.55 deep; the Ø6 pointed teardrop runner, 8.25 long; the
+        // Ø1.5 vent from the plate's top (10) up to 40.
+        let p = plan_for(&asked(), &m);
+        assert_eq!((p.top, p.funnel.map(|f| (f.1, f.2)), p.runner.map(|r| (r.floor, r.d, r.length()))), (40.0, Some((6.55, 1.55)), Some((0.0, 6.0, 8.25))));
+        let sprue = PI * 25.0 * (40.0 - 1.55);
+        let cup = PI * 1.55 / 3.0 * (6.55 * 6.55 + 6.55 * 5.0 + 25.0);
+        let runner = (0.75 * PI + 1.0) * 9.0 * 8.25;
+        let vent = PI * 0.75 * 0.75 * 30.0;
+        assert!((p.pour_extra() - (sprue + cup + runner + vent)).abs() < 1e-9, "{}", p.pour_extra());
+        assert!((p.pour_extra() - 3485.44).abs() < 0.01, "{}", p.pour_extra());
+        // From the top: the sprue from the plate's top (10) up to the cup's foot, 16 − 5, under a
+        // cup from r 5 to 10, 5 deep. The sprue takes the plate's high point, so no vent is.
+        let p = plan_for(&Asked { bottom_fill: false, ..asked() }, &m);
+        assert_eq!((p.top, p.funnel.map(|f| (f.1, f.2)), p.vents.len()), (16.0, Some((10.0, 5.0)), 0));
+        let sprue = PI * 25.0 * (16.0 - 5.0 - 10.0);
+        let cup = PI * 5.0 / 3.0 * (100.0 + 50.0 + 25.0);
+        assert!((p.pour_extra() - (sprue + cup)).abs() < 1e-9, "{}", p.pour_extra());
+        // Without a cup the sprue runs to the top.
+        let p = plan_for(&Asked { bottom_fill: false, funnel: false, ..asked() }, &m);
+        assert!((p.pour_extra() - PI * 25.0 * 6.0).abs() < 1e-9, "{}", p.pour_extra());
     }
 
     #[test]

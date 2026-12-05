@@ -537,6 +537,30 @@ fn a_ring_mold_pours_the_tire_and_all_it_fills() {
     assert!((cast - tube).abs() < 10.0, "{cast} mm³, not {tube}");
 }
 
+/// The lid's gate and vents drop from its top only half a millimetre into the casting under them,
+/// as the mold's sprue and vents do. A tire with a lip round its top, 84 across from 25 to 30 up
+/// and 70 below it: the gate and vents stand over the lip, 37 from the axis, where under it the lid
+/// is solid down to the equator; cut through the whole lid, they drilled channels there down to
+/// the base.
+#[test]
+fn a_ring_molds_gate_and_vents_stop_at_the_cavity() {
+    let section = [[28.0, 0.0], [35.0, 0.0], [35.0, 25.0], [42.0, 25.0], [42.0, 30.0], [28.0, 30.0]];
+    let mut h = Fake::default();
+    add_revolved(&mut h, "Tire", &section);
+    let out = run(&mut h, "ring-mold", json!({"part": body("Tire"), "compensate": false})).unwrap();
+    let ring_at = out["vents"]["radius_mm"].as_f64().unwrap();
+    assert!(ring_at > 35.3 && ring_at + 4.0 < 42.0, "{ring_at}");
+    let cuts: Vec<&Value> = h.args("solid.extrude").into_iter().filter(|a| a["name"].as_str().unwrap().contains("lid gate and vents")).collect();
+    assert_eq!(cuts.len(), 1, "{cuts:?}");
+    // The lid's top is the wall over the tire's, 36: down 6.5, to 29.5.
+    assert_eq!((cuts[0].get("through_all"), &cuts[0]["distance"], &cuts[0]["direction"]), (None, &json!(6.5), &json!("negative")), "{}", cuts[0]);
+    // A tire whose top is flat, from its sizes: the same, over its 35 mm width.
+    let mut h = Fake::default();
+    run(&mut h, "ring-mold", json!({"source": "numbers", "compensate": false})).unwrap();
+    let cuts: Vec<&Value> = h.args("solid.extrude").into_iter().filter(|a| a["name"].as_str().unwrap().contains("lid gate and vents")).collect();
+    assert_eq!(cuts.iter().map(|c| c["distance"].clone()).collect::<Vec<_>>(), [json!(6.5)]);
+}
+
 #[test]
 fn a_ring_mold_checks_its_tire_against_each_pieces_pull() {
     // The grooves of the tire by numbers face against the base's and the lid's pull at the equator:

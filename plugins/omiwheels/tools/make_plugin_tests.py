@@ -28,6 +28,8 @@ designs = {
     "elephant-foot-0.3.sc": [cmd("parameters.add", name="print_elephant_foot", expression="0.3 mm", unit="mm")],
     # 0.28 mm layers of 0.42 mm lines overhang at most 36.9°; a 0.6 mm nozzle's two lines are 1.26 mm.
     "layer-0.28.sc": [cmd("parameters.add", name="print_layer", expression="0.28 mm", unit="mm")],
+    # A printer profile whose overhang limit is set to 35 degrees.
+    "overhang-35.sc": [cmd("parameters.add", name="print_overhang", expression="35 deg", unit="deg")],
     "nozzle-0.6-scale-28.sc": [cmd("parameters.add", name="print_nozzle", expression="0.6 mm", unit="mm"), cmd("parameters.add", name="omi_scale", expression="28")],
     "nozzle-0.6-scale-16.sc": [cmd("parameters.add", name="print_nozzle", expression="0.6 mm", unit="mm"), cmd("parameters.add", name="omi_scale", expression="16")],
 }
@@ -54,6 +56,7 @@ cases = [
     ("rim-beadlock-elephant-foot", "rim", "A beadlock rim with 0.84 mm walls on a printer whose first layers spread 0.3 mm: the rim's and the ring's print faces clear of their 0.6 mm chamfers", {"beadlock": "ring", "wall": 0.84}, "elephant-foot-0.3.sc", None, None),
     ("rim-dish-elephant-foot", "rim", "A dish with a 0.84 mm barrel on the same printer: its print face on the barrel's foot, clear of the cone and the chamfer", {"face": "dish", "offset": 12, "wall": 0.84}, "elephant-foot-0.3.sc", None, None),
     ("tire", "tire", "Defaults: a 2.2 in buggy tire, staggered diamond blocks, hollow with a printed insert", {}, None, None, None, True),
+    ("tire-overhang-35", "tire", "A buggy tire on a printer whose overhang limit is 35 degrees: the chamfer of its shoulder on the bed and its lugs lean 35 degrees, as the rim's slopes do; a hollow's roof that steep leaves no room for the insert, so it prints solid", {}, "overhang-35.sc", {"insert": {"type": "none"}}, None),
     ("tire-slick-foam", "tire", "A slick tire, hollow for a bought foam insert", {"tread": "slick", "insert": "foam"}, None, None, None),
     ("tire-ribs-solid", "tire", "Ribs round a solid tire", {"tread": "ribs", "insert": "solid"}, None, None, None),
     ("tire-chevrons", "tire", "Chevrons, their arms leaning 35 degrees", {"tread": "chevrons"}, None, None, None),
@@ -71,8 +74,8 @@ cases = [
     ("hub-clamp-nut", "hub", "A clamping hex whose screw goes into a nut lying in a pocket", {"style": "clamp", "nut": "nut"}, None, None, None),
     ("hub-clamp-layer-0.28", "hub", "A clamping hex on 0.28 mm layers: its collar stands on a cone from the hex's flats leaning 36.9 degrees, the overhang limit", {"style": "clamp"}, "layer-0.28.sc", None, None, True),
     ("hub-setscrew", "hub", "A set-screw hex on a 5 mm D shaft, the screw's nut in a slot", {"style": "setscrew", "bore_shape": "d", "nut": "nut"}, None, None, None),
-    ("hub-adaptor", "hub", "A wheel adaptor for a 6 mm D motor shaft, the wheel held by an M4 screw in its end", {"style": "adaptor", "bore_shape": "d"}, None, None, None),
-    ("hub-adaptor-17", "hub", "A wheel adaptor for a 17 mm hex wheel: its M5 screw takes a 20 mm fender washer, which spans the wheel's 13 mm centre hole, the M12 axle's clearance", {"style": "adaptor", "hex": "17"}, None, {"wheel_screw": {"size": "M5", "thread_depth_mm": 10.0, "shaft_bore_depth_mm": 9.703109, "washer": {"inside_mm": 5.3, "outside_mm": 20.0, "kind": "fender washer", "spans_mm": 13.0}}}, None),
+    ("hub-adaptor", "hub", "A wheel adaptor for a 6 mm D motor shaft, the wheel held by an M4 x 16 screw in its end, through its washer and the 1/10 buggy rim's 8 mm hub", {"style": "adaptor", "bore_shape": "d"}, None, {"wheel_screw": {"size": "M4", "length_mm": 16.0, "wheel_hub_mm": 8.0, "thread_depth_mm": 8.0}}, None),
+    ("hub-adaptor-17", "hub", "A wheel adaptor for a 17 mm hex wheel: its M5 x 25 screw takes a 20 mm fender washer, which spans the wheel's 13 mm centre hole, the M12 axle's clearance, and reaches through the 1/8 buggy rim's 11.5 mm hub into a hole deepened to 12.6", {"style": "adaptor", "hex": "17"}, None, {"wheel_screw": {"size": "M5", "length_mm": 25.0, "wheel_hub_mm": 11.5, "thread_depth_mm": 12.6, "shaft_bore_depth_mm": 9.703109, "washer": {"inside_mm": 5.3, "outside_mm": 20.0, "kind": "fender washer", "spans_mm": 13.0}}}, None),
     ("hub-free", "hub", "A free-turning hex on two MR85 bearings", {"style": "free", "bearing": "ball", "thickness": 7}, None, None, None),
     ("hub-17", "hub", "A pinned 17 mm hex", {"hex": "17"}, None, None, None),
     ("hub-scale-24", "hub", "From the scale in a 1/24 design: a 7 mm hex", {}, "scale-24.sc", {"hex_mm": 7.0}, None),

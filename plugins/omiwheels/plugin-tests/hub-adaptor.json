@@ -1,6 +1,6 @@
 {
   "entry": "hub",
-  "description": "A wheel adaptor for a 6 mm D motor shaft, the wheel held by an M4 screw in its end",
+  "description": "A wheel adaptor for a 6 mm D motor shaft, the wheel held by an M4 x 16 screw in its end, through its washer and the 1/10 buggy rim's 8 mm hub",
   "params": {
     "style": "adaptor",
     "bore_shape": "d"
@@ -8,6 +8,12 @@
   "expect": {
     "reply": {
       "result": {
+        "wheel_screw": {
+          "size": "M4",
+          "length_mm": 16.0,
+          "wheel_hub_mm": 8.0,
+          "thread_depth_mm": 8.0
+        },
         "print_faces": [
           "Wheel adaptor 12 x 6"
         ]
@@ -17,7 +23,25 @@
       "body_count": 1,
       "total": {
         "volume_mm3": 3455.958
-      }
+      },
+      "bodies": [
+        {
+          "name": "Wheel adaptor 12 x 6",
+          "volume_mm3": 3455.958,
+          "bbox": {
+            "min": [
+              -8.475,
+              -8.475,
+              0.0
+            ],
+            "max": [
+              8.475,
+              8.475,
+              20.6
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

@@ -574,10 +574,12 @@ pub struct Washer {
     pub outer: f64,
     /// What it is sold as: its standard, or `fender washer`.
     pub standard: &'static str,
+    /// Its thickness h, nominal: what it adds to the length a screw through it needs.
+    pub thickness: f64,
 }
 
-const fn washer(thread: Size, inner: f64, outer: f64, standard: &'static str) -> Washer {
-    Washer { thread, inner, outer, standard }
+const fn washer(thread: Size, inner: f64, outer: f64, standard: &'static str, thickness: f64) -> Washer {
+    Washer { thread, inner, outer, standard, thickness }
 }
 
 /// Flat washers, smallest first for each size: ISO 7089, the normal series (DIN 125), and
@@ -585,15 +587,15 @@ const fn washer(thread: Size, inner: f64, outer: f64, standard: &'static str) ->
 /// fender (penny) washers follow no standard, and these are their usual sizes. The sizes OmiWheels'
 /// wheel adaptors take under their wheel screws.
 pub const WASHERS: [Washer; 9] = [
-    washer(Size::M2, 2.2, 5.0, "ISO 7089"),
-    washer(Size::M4, 4.3, 9.0, "ISO 7089"),
-    washer(Size::M4, 4.3, 12.0, "ISO 7093"),
-    washer(Size::M5, 5.3, 10.0, "ISO 7089"),
-    washer(Size::M5, 5.3, 15.0, "ISO 7093"),
-    washer(Size::M5, 5.3, 20.0, "fender washer"), // unverified: no standard, a usual size
-    washer(Size::M6, 6.4, 12.0, "ISO 7089"),
-    washer(Size::M6, 6.4, 18.0, "ISO 7093"),
-    washer(Size::M6, 6.4, 25.0, "fender washer"), // unverified: no standard, a usual size
+    washer(Size::M2, 2.2, 5.0, "ISO 7089", 0.3),
+    washer(Size::M4, 4.3, 9.0, "ISO 7089", 0.8),
+    washer(Size::M4, 4.3, 12.0, "ISO 7093", 1.0),
+    washer(Size::M5, 5.3, 10.0, "ISO 7089", 1.0),
+    washer(Size::M5, 5.3, 15.0, "ISO 7093", 1.2),
+    washer(Size::M5, 5.3, 20.0, "fender washer", 1.5), // unverified: no standard, a usual size
+    washer(Size::M6, 6.4, 12.0, "ISO 7089", 1.6),
+    washer(Size::M6, 6.4, 18.0, "ISO 7093", 1.6),
+    washer(Size::M6, 6.4, 25.0, "fender washer", 1.6), // unverified: no standard, a usual size
 ];
 
 /// A deep-groove ball bearing.

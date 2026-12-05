@@ -12,6 +12,7 @@
 //! the base as it lies and the lid turned over, each a bowl; the sectors standing on their feet, the
 //! tread's ribs and lugs on their walls; the core on its end.
 
+use super::mold::OPEN_INTO;
 use super::{casting, custom_fields, form, mix_reply, note, picked_body, readme, round, round2, short, Ctx, Fit};
 use crate::geom::{air_traps, fill_section, fill_volume, outer_wall, revolved, ring, ring_undercuts, round_axis, tread_band, Frame, RingUndercut};
 use crate::materials::{self, Casting, Surface};
@@ -276,6 +277,10 @@ pub struct Plan {
     pub vents: Vec<f64>,
     pub gate_d: f64,
     pub vent_d: f64,
+    /// Where the gate and each vent end, dropping from the top (w): [`OPEN_INTO`] into the
+    /// casting's top under their middles, so that beside the cavity the lid stays whole.
+    pub gate_end: f64,
+    pub vent_ends: Vec<f64>,
     /// The pour cup: its radius at the top and its depth.
     pub funnel: Option<(f64, f64)>,
     /// The section the casting fills inside the tire, (radius, height), and what it adds to the
@@ -430,6 +435,18 @@ pub fn plan(a: &Asked, m: &Mesh, frame: Frame, ctx: &Ctx, stem: &str) -> Result<
     // rim's room, not the casting's.
     let from = if a.core == Core::Rim { inner } else { hub };
     let fill_volume = fill_volume(m, &frame, [0.0, 0.0], &fill, from, step / 4.0);
+    // Where the gate and the vents end: half a millimetre into the casting's top under each one's
+    // middle, the tire's (the first surface down from over the lid) or the fill's inside it, as
+    // the mold's sprue and vents do; through the lid where nothing of the casting lies under it.
+    let ends_at = |angle: f64| -> f64 {
+        let c = Plan::at(angle, ring_at);
+        let over = top + 1.0;
+        let tire = m.ray(frame.world([c[0], c[1], over]), scale(frame.w, -1.0), None).map(|d| over - d);
+        let filled = fill.iter().filter(|q| q[0] >= ring_at - 1e-9).map(|q| q[1]).reduce(f64::max);
+        tire.into_iter().chain(filled).reduce(f64::max).map_or(split.1, |z| round(z - OPEN_INTO))
+    };
+    let gate_end = ends_at(gate_angle);
+    let vent_ends: Vec<f64> = vents.iter().map(|a| ends_at(*a)).collect();
     // What catches the base and the lid as they pull off along the axis, and the sectors as they
     // pull outwards: a tread's grooves, or lugs that stop short of the split. A rigid casting
     // can't come out past them; a rubber stretches out of shallow ones.
@@ -476,6 +493,8 @@ pub fn plan(a: &Asked, m: &Mesh, frame: Frame, ctx: &Ctx, stem: &str) -> Result<
         vents,
         gate_d: a.gate,
         vent_d: a.vent_d,
+        gate_end,
+        vent_ends,
         funnel,
         fill,
         fill_volume,
@@ -686,12 +705,20 @@ fn build_piece(run: &mut Run, plan: &Plan, piece: &RPiece, place: &Place, tire: 
         let s = sk(run, "key sockets", f.level(z0), &cones(&my_keys, plan.key_r + gap))?;
         extrude(run, "key sockets", s, Some(plan.key_h + gap), false, "cut", target, Some(-45.0))?;
     }
-    // The lid's gate, vents and pour cup.
+    // The lid's gate, vents and pour cup: down into the cavity, each only as far as it ends, those
+    // that end as deep in one cut.
     if piece.kind == Kind::Lid {
-        let mut holes = vec![Shape::Circle { c: Plan::at(plan.gate_angle, plan.ring_at).map(round), r: round(plan.gate_d / 2.0) }];
-        holes.extend(plan.vents.iter().map(|a| Shape::Circle { c: Plan::at(*a, plan.ring_at).map(round), r: round(plan.vent_d / 2.0) }));
-        let s = sk(run, "gate and vents", f.level(z1), &holes)?;
-        extrude(run, "gate and vents", s, None, true, "cut", target, None)?;
+        let mut holes = vec![(plan.gate_end, Shape::Circle { c: Plan::at(plan.gate_angle, plan.ring_at).map(round), r: round(plan.gate_d / 2.0) })];
+        holes.extend(plan.vents.iter().zip(&plan.vent_ends).map(|(a, end)| (*end, Shape::Circle { c: Plan::at(*a, plan.ring_at).map(round), r: round(plan.vent_d / 2.0) })));
+        let mut ends: Vec<f64> = holes.iter().map(|h| h.0).collect();
+        ends.sort_by(|a, b| b.total_cmp(a));
+        ends.dedup();
+        for (k, end) in ends.iter().enumerate() {
+            let label = if k == 0 { "gate and vents".to_string() } else { format!("gate and vents {}", k + 1) };
+            let shapes: Vec<Shape> = holes.iter().filter(|h| h.0 == *end).map(|h| h.1.clone()).collect();
+            let s = sk(run, &label, f.level(z1), &shapes)?;
+            extrude(run, &label, s, Some(z1 - end), true, "cut", target, None)?;
+        }
         if let Some((r_top, depth)) = plan.funnel {
             let lean = (r_top - plan.gate_d / 2.0) / depth;
             let c = Plan::at(plan.gate_angle, plan.ring_at);
