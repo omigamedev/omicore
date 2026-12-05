@@ -965,6 +965,31 @@ fn holes_cut_into_a_body_of_the_users_change_in_place() {
 }
 
 #[test]
+fn the_bodies_an_edit_picks_are_recorded_by_the_names_they_have_then() {
+    let mut h = Fake::default();
+    let block = h.add_block("Block", 0, [0.0, 0.0, 0.0], [60.0, 20.0, 10.0]);
+    let plank = h.add_block("Plank", 0, [0.0, 50.0, 0.0], [60.0, 70.0, 10.0]);
+    let on = |body: &str, y: f64| json!([{"type": "face", "body": body, "index": 0, "point": [10.0, y, 10.0]}]);
+    go(&mut h, "drill", json!({"faces": on("Block", 10.0)}));
+    // Renamed, the block is found by the feature that made it, and recorded by its name now.
+    h.run("body.rename", json!({"body": "Block", "name": "Lid"})).unwrap();
+    go(&mut h, "drill", json!({"diameter": 4, "op": "1"}));
+    assert_eq!(h.storage["records"]["1"]["picked"], json!([["Lid", block]]));
+    // Renamed again, found again.
+    h.run("body.rename", json!({"body": "Lid", "name": "Tray"})).unwrap();
+    h.forget_calls();
+    go(&mut h, "drill", json!({"diameter": 5, "op": "1"}));
+    assert_eq!(h.args("inspect.measure")[0]["bodies"], json!(["Tray"]));
+    // The holes picked on another body: that one is recorded, and found once it is renamed.
+    go(&mut h, "drill", json!({"faces": on("Plank", 60.0), "op": "1"}));
+    assert_eq!(h.storage["records"]["1"]["picked"], json!([["Plank", plank]]));
+    h.run("body.rename", json!({"body": "Plank", "name": "Board"})).unwrap();
+    h.forget_calls();
+    go(&mut h, "drill", json!({"diameter": 6, "op": "1"}));
+    assert_eq!(h.args("inspect.measure")[0]["bodies"], json!(["Board"]));
+}
+
+#[test]
 fn a_run_that_changed_the_users_bodies_is_remade_from_them_as_they_were() {
     let mut h = Fake::default();
     let block = h.add_block("Block", 0, [0.0, 0.0, 0.0], [100.0, 20.0, 10.0]);

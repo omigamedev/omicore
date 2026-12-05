@@ -787,7 +787,10 @@ impl Edit {
                 _ => {}
             }
         }
-        let new = Record { entry: record.entry.clone(), params: inputs, steps, home: record.home, format: FORMAT, picked: record.picked.clone(), undo: None };
+        // The bodies the inputs pick now (new picks, or the old ones by the names they have now),
+        // so that the next edit finds them again when the user renames them.
+        let picked = bound(picked_names(declared, &inputs), &now, &record.picked);
+        let new = Record { entry: record.entry.clone(), params: inputs, steps, home: record.home, format: FORMAT, picked, undo: None };
         save(host, key, &new, before)?;
         out["record"] = json!(key);
         out["edited"] = json!(if in_place { "in place" } else { "rebuilt" });
@@ -978,8 +981,14 @@ fn bind(host: &mut dyn Host, declared: &Entry, inputs: &Value) -> Result<Vec<(St
         return Ok(Vec::new());
     }
     let design = host.run("document.inspect", json!({"measure": false, "timeline": false, "bodies": true}))?;
-    let bodies = bodies_in(&design);
-    Ok(names.into_iter().filter_map(|n| bodies.iter().find(|(b, _)| *b == n).map(|(_, f)| (n, *f))).collect())
+    Ok(bound(names, &bodies_in(&design), &[]))
+}
+
+/// Each of the bodies `names`, with the feature that made it: from `bodies` (the design's, with
+/// the features that made them), else as `before` had it (a body the history marker leaves
+/// uncomputed).
+fn bound(names: Vec<String>, bodies: &[(String, u64)], before: &[(String, u64)]) -> Vec<(String, u64)> {
+    names.into_iter().filter_map(|n| bodies.iter().chain(before).find(|(b, _)| *b == n).map(|(_, f)| (n, *f))).collect()
 }
 
 /// The bodies the picks of `inputs` name.
