@@ -433,8 +433,9 @@ Picking a knuckle or a tie rod the steering made opens the steering's form.
 - **Your names stay.** Names follow the new inputs ("Lower arm 80"), except names you gave.
 - **Scripts** edit a part by running its command with `op`, the record's key that the Edit form
   fills in, and only the inputs that change: `omichassis.arm {"op": "1", "length": 80}`. The rest
-  come from the record. An input the part as made would not read is refused, with the field to give
-  with it.
+  come from the record. An input shown only for some choice needs that choice given with it, as
+  SolidCraft 0.52 drops it otherwise: `omichassis.balljoint {"op": "1", "kind": "link", "length":
+  60}`. An input the part as made would not read is refused, with the field to give with it.
 - **One run's host calls.** An edit runs within the 256 host calls SolidCraft gives a command. The
   steering's linkage with its knuckles is the largest: changing one or two of its sizes at a time
   fits, but changing six or more at once can run out, and SolidCraft then stops the edit and leaves

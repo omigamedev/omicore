@@ -2,6 +2,7 @@
   "entry": "ring-mold",
   "description": "The recorded ring mold made for a tire 30 wide: its core, base and lid changed",
   "params": {
+    "source": "numbers",
     "width": 30,
     "op": "1"
   },

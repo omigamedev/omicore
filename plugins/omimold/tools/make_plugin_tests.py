@@ -154,7 +154,7 @@ cases += [
      {"edited": "rebuilt", "record": "1", **faces(TOP, BOTTOM)}, None, True),
     ("mold-box-edit", "mold-box", "The recorded mold box round the driver given 15 mm of silicone over its top: changed round the same master", {"top": 15, "op": "1"}, "recorded-mold-box.sc",
      {"record": "1", **faces("Driver mold box floor", "Driver mold box walls")}, None, True),
-    ("ring-mold-edit", "ring-mold", "The recorded ring mold made for a tire 30 wide: its core, base and lid changed", {"width": 30, "op": "1"}, "recorded-ring-mold.sc",
+    ("ring-mold-edit", "ring-mold", "The recorded ring mold made for a tire 30 wide: its core, base and lid changed", {"source": "numbers", "width": 30, "op": "1"}, "recorded-ring-mold.sc",
      {"record": "1", **faces("Cast tire 85 x 30 ring mold core", "Cast tire 85 x 30 ring mold base", "Cast tire 85 x 30 ring mold lid")}, None, True),
     ("edit-part", "edit", "Edit part finds the record of the picked mold piece and asks for the mold's form; outside the app SolidCraft answers that the form needs it", {"part": pick(TOP)}, "recorded-mold.sc",
      None, "interactive_required"),

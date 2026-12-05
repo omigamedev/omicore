@@ -428,8 +428,9 @@ a differential, an idler of a gearbox, a portal gear of an axle) opens the set's
 - **Your names stay.** Names follow the new inputs ("Shaft hex 6 x 80"), except names you gave.
 - **Scripts** edit a part by running its command with `op`, the record's key that the Edit form
   fills in, and only the inputs that change: `omidrive.shaft {"op": "1", "length": 80}`. The rest
-  come from the record. An input the part as made would not read is refused, with the field to
-  give with it.
+  come from the record. An input shown only for some choice needs that choice given with it (a
+  segment's profile with the shaft's kind), as SolidCraft 0.52 drops it otherwise. An input the
+  part as made would not read is refused, with the field to give with it.
 - **One run's host calls.** An edit runs within the 256 host calls SolidCraft gives a command. The
   axle is the largest: changing one of its sizes at a time fits, its differential's module or gears
   the most (about 240 calls, as they touch most of its parts), but changing the differential's

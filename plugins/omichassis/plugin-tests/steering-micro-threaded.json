@@ -1,6 +1,6 @@
 {
   "entry": "steering",
-  "description": "A micro servo's 21T saver, 60 % Ackermann, the links rod ends on threaded rods and bought balls",
+  "description": "A micro servo's 21T saver, 60 % Ackermann, the links rod ends on threaded rods and bought balls (to 0.2 %: SolidCraft 0.52 draws a modelled thread's end 0.04 mm lower than 0.51 did)",
   "params": {
     "servo": "micro",
     "rod": "threaded",
@@ -463,6 +463,6 @@
         }
       ]
     },
-    "tolerance": 0.001
+    "tolerance": 0.002
   }
 }

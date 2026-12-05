@@ -379,8 +379,9 @@ it is. A tire made with its rim is edited through the rim's form.
   body or feature you renamed keeps your name.
 - **Scripts** edit a part by running its command with `op`, the record's key that the Edit form
   fills in, and only the inputs that change: `omiwheels.rim {"op": "1", "width": 35}`. The rest
-  come from the record, the choices an input is shown for too. An input the part as made would not
-  read (one shown only for another choice) is refused, with the field to give with it.
+  come from the record. An input shown only for some choice needs that choice given with it (the
+  spokes with the rim's face), as SolidCraft 0.52 drops it otherwise. An input the part as made
+  would not read (one shown only for another choice) is refused, with the field to give with it.
 - The records live in the design: they are there after it is saved and opened again, they follow
   **Undo**, and a design opened without OmiWheels keeps them as they are. A design keeps any
   number of them.

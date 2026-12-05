@@ -2,6 +2,7 @@
   "entry": "balljoint",
   "description": "The recorded printed link made 60 mm ball to ball: its studs joined in its cups again",
   "params": {
+    "kind": "link",
     "length": 60,
     "op": "1"
   },

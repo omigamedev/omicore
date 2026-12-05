@@ -534,8 +534,9 @@ The reply says `"edited": "in place"` or `"rebuilt"`. Names follow the new input
 gave. Scripts edit by running the command with `op`, the record's key that the Edit form fills in,
 and only the inputs that change: `omiprint.fastener {"op": "2", "size": "M4"}`. An input that the
 part as made would not read (one shown only for another choice) is refused, with the field to give
-with it. The printer's form fills what a script leaves out before OmiPrint sees it, so a script that
-edits test pieces gives `"mode": "pieces"` with them:
+with it. SolidCraft fills what a script leaves out before OmiPrint sees it and drops an input whose
+choice that leaves hidden, so a script gives the choice that shows the inputs it changes, as one
+that edits test pieces gives `"mode": "pieces"` with them:
 `omiprint.printer {"op": "1", "mode": "pieces", "pin": 3}`. The records live in the design: they are there after
 it is saved and opened again, they follow **Undo**, and a design opened without OmiPrint keeps
 them as they are. Editing a split near the 256 host calls a run may make can run out of them,

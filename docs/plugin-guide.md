@@ -290,6 +290,10 @@ they are laid over the recorded ones.
 - An entry with a dialog hook is written as declared: SolidCraft gives each field a script leaves
   out its default before it reads the conditions, so a script that edits through it gives the
   fields that control its inputs too (OmiPrint's test pieces: `"mode": "pieces"`).
+- SolidCraft 0.52 does the same for every entry, hook or not: a controller a script leaves out
+  takes its default before the conditions are read, and an input that default hides is dropped
+  before the plugin sees it, so the lenient conditions only help on 0.51. A scripted edit (and a
+  host case) gives the choice that shows each input it changes; the READMEs say so.
 - A record keeps its format (`v`). When what an entry makes of its inputs changes, bump
   `omicore::edit`'s `FORMAT` and spell the older records' inputs out in `.older(...)`, which may
   say what it kept in the edit's reply: OmiGears keeps 0.50.3's printed fits as a Custom fit. The
