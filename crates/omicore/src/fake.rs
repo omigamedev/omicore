@@ -641,6 +641,9 @@ pub struct Fake<P> {
     pub extents: Vec<Extent>,
     /// The sketch `sketch.create` opened and `sketch.finish` closes, which `sketch.project` draws in.
     pub editing: Option<u64>,
+    /// The component each copy `occurrence.copy` placed under a `parent` of its own lies in, by its
+    /// occurrence: `component.list` gives it as that placement's parent, as SolidCraft does.
+    pub copied_into: Vec<(u64, u64)>,
     /// The plugin under test: its type, no data.
     pub plugin: PhantomData<P>,
 }
@@ -673,6 +676,7 @@ impl<P> Default for Fake<P> {
             preview: false,
             extents: Vec::new(),
             editing: None,
+            copied_into: Vec::new(),
             plugin: PhantomData,
         }
     }
@@ -1113,7 +1117,8 @@ impl<P: Plugin> Fake<P> {
                         .iter()
                         .enumerate()
                         .map(|(k, (id, at))| {
-                            let mut o = json!({"id": id, "name": format!("{}:{}", c.name, k + 1), "parent": c.parent, "grounded": self.grounded.contains(id)});
+                            let parent = self.copied_into.iter().find(|(o, _)| o == id).map_or(c.parent, |(_, p)| *p);
+                            let mut o = json!({"id": id, "name": format!("{}:{}", c.name, k + 1), "parent": parent, "grounded": self.grounded.contains(id)});
                             if let Some(m) = at {
                                 // Rows: the images of X, Y and Z, then the origin's.
                                 o["transform"] = json!([[m[0], m[4], m[8], 0.0], [m[1], m[5], m[9], 0.0], [m[2], m[6], m[10], 0.0], [m[3], m[7], m[11], 1.0]]);
@@ -1563,6 +1568,9 @@ impl<P: Plugin> Fake<P> {
                 }
                 let occurrence = self.id();
                 self.comps.iter_mut().find(|c| c.id == component).unwrap().placed.push((occurrence, at));
+                if let Some(parent) = args.get("parent").and_then(Value::as_u64) {
+                    self.copied_into.push((occurrence, parent));
+                }
                 json!({"component": component, "occurrence": occurrence})
             }
             "occurrence.move" => {
