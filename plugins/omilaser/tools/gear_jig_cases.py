@@ -58,6 +58,8 @@ def designs(tests):
         "laser-parts.sc": [tests.entry("gear-plate", {"teeth": 12, "layers": 2}), tests.entry("plate", {"columns": 4, "rows": 3})],
         "kerf-in-layer.sc": [tests.entry("laser", {"kerf_in": "layer"})],
         "two-sheets.sc": [tests.entry("gear-plate", {"teeth": 12, "layers": 1}), tests.entry("gear-plate", {"teeth": 16, "layers": 1, "sheet": 6})],
+        # A gear stack laid out on a 300 x 200 sheet, its left end only, then a gear made since.
+        "laid-out.sc": [tests.entry("gear-plate", {"teeth": 12, "layers": 2}), tests.entry("layout", {}), tests.entry("gear-plate", {"teeth": 16, "layers": 1})],
     }
 
 
@@ -86,5 +88,6 @@ CASES = [
     ("layout-small-sheets", "layout", "Three of each on 80 x 60 sheets, at most two: what doesn't fit is listed", {"copies": 3, "width": 80, "height": 60, "sheets": 2}, "laser-parts.sc", {"placed": 4}, None),
     ("layout-picked", "layout", "One gear layer picked, laid out alone", {"parts": pick(f"{SMALL} layer 2")}, "laser-parts.sc", {"placed": 1}, None),
     ("layout-two-thicknesses", "layout", "A gear cut from 3 mm sheet and one from 6 mm: each on a sheet of its own, the thickness read from its body", {}, "two-sheets.sc", {"placed": 2, "sheets": [{"thickness_mm": 3.0, "parts": [SMALL]}, {"thickness_mm": 6.0, "parts": ["Gear z16 m2"]}]}, None),
+    ("layout-second-run", "layout", "Run again after a gear was made: the gear alone, on a sheet of its own 40 mm past the first sheet's outline, which its two layers fill only at its left end", {}, "laid-out.sc", {"placed": 1, "sheets": [{"name": "Layout sheet 1 (2)", "parts": ["Gear z16 m2"]}]}, None, True),
     ("layout-refused-gap", "layout", "A gap narrower than the kerf is refused", {"gap": 0.05}, "laser-parts.sc", None, "invalid_input"),
 ]
