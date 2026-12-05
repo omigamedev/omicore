@@ -405,8 +405,8 @@ of it), choose where to cut and what joins the pieces, and Apply. It works on an
 Before it changes anything, Split plans every cut and every connector, sizes the joint for the
 printer profile, and refuses what can't be done, with the field to change: a section with no room
 for two connectors, a piece too thin across one of its cuts for the joint (cuts you place 8 mm
-apart leave no room for dowels from both), a plate joint on a part that is no plate, more pieces
-than one run can make (a run has 256 SolidCraft commands; split such a part in two runs).
+apart leave no room for dowels from both), a plate joint on a part that is no plate, a part too
+detailed for SolidCraft to hand over its mesh, more pieces than one run can make (a run has 256 SolidCraft commands; split such a part in two runs).
 
 ### Where to cut
 
@@ -482,7 +482,9 @@ upright. The reply gives each piece's size, way up, check and whether it fits, a
 `print_faces` the bodies it marked to print, the pins' too.
 
 The cut faces' edges get a **0.5 × 45° chamfer**: it takes the elephant's foot of a piece standing
-on its cut face, and leaves a groove at the seam to fill. **Pieces apart** moves the pieces away
+on its cut face, and leaves a groove at the seam to fill. A piece whose cut face is narrower than
+three chamfers somewhere (a thin wall cut across, its width twice its area over its edges' length)
+keeps its edges sharp, where chamfers would meet, and the reply says so. **Pieces apart** moves the pieces away
 from the part's middle, to see the seams. A part in a component placed away from the design's
 origin is copied into the design and cut there, the original hidden: from a plugin, SolidCraft
 0.51.2's features picked by points fail in such a component. The sketches the joints are cut and
