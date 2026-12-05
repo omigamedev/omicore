@@ -91,6 +91,9 @@ pub struct Plan {
     pub holes: u32,
     pub holes_b: u32,
     pub angle: f64,
+    /// The holes a bent beam leaves out: beside the shared one, on its longer arm, where a steep
+    /// bend would bring them closer to the other arm's than the grid's holes are to each other.
+    pub left_out: Vec<P>,
     /// A pin's or an axle's section across (as printed), and its length.
     pub across: f64,
     pub length: f64,
@@ -205,7 +208,24 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
             ));
         }
     }
-    let plan = Plan { kind, grid, grid_name: p.choice("grid").to_string(), hole, width, thickness, holes, holes_b, angle: p.num("angle"), across, length };
+    let mut plan = Plan { kind, grid, grid_name: p.choice("grid").to_string(), hole, width, thickness, holes, holes_b, angle: p.num("angle"), left_out: Vec::new(), across, length };
+    // Two lines of wall between neighbouring holes, as along an arm, across a bend too.
+    plan.left_out = crowded(&plan, plan.hole + pr.min_wall());
+    if let Some(alone) = arms(&plan).iter().find(|row| row.len() >= 2 && row[1..].iter().all(|c| plan.left_out.contains(c))) {
+        let web = plan.hole + pr.min_wall();
+        let most = 180.0 - 2.0 * (web / (2.0 * plan.grid.pitch)).min(1.0).asin().to_degrees();
+        return Err(Failure::Input(
+            "angle",
+            format!(
+                "is {}°: the holes beside the shared one would come {} mm apart, closer than {} mm holes and two lines of wall allow, and leaving one out would leave its arm of {} holes none of its own: {}° or less, or a hole more on an arm",
+                mm(plan.angle),
+                mm(dist(alone[1], other_first(&plan, alone))),
+                mm(plan.hole),
+                alone.len(),
+                mm((most * 10.0).floor() / 10.0),
+            ),
+        ));
+    }
     // A beam, a connector or a plate no larger than the bed, every arm and row of it.
     if let Some(size) = footprint(&plan) {
         if size[0] > bed + 1e-9 || size[1] > bed + 1e-9 {
@@ -274,11 +294,34 @@ fn arms(plan: &Plan) -> Vec<Vec<P>> {
 fn holes_of(arms: &[Vec<P>]) -> Vec<P> {
     let mut out: Vec<P> = Vec::new();
     for c in arms.iter().flatten() {
-        if !out.iter().any(|o| (o[0] - c[0]).hypot(o[1] - c[1]) < 1e-6) {
+        if !out.iter().any(|o| dist(*o, *c) < 1e-6) {
             out.push(*c);
         }
     }
     out
+}
+
+fn dist(a: P, b: P) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+/// The holes a bent beam's bend crowds, to leave out: those of its longer arm (the second, when
+/// they are as long) that would come nearer than `web` (centre to centre) to a hole of the other
+/// arm, the one they share apart. None for the other blocks, whose arms meet at 90°.
+fn crowded(plan: &Plan, web: f64) -> Vec<P> {
+    if plan.kind != "bent" {
+        return Vec::new();
+    }
+    let a = arms(plan);
+    let (giving, keeping) = if plan.holes > plan.holes_b { (&a[0], &a[1]) } else { (&a[1], &a[0]) };
+    giving[1..].iter().filter(|c| keeping[1..].iter().any(|k| dist(**c, *k) < web - 1e-9)).copied().collect()
+}
+
+/// The first hole past the shared one on the arm that is not `row`.
+fn other_first(plan: &Plan, row: &[P]) -> P {
+    let a = arms(plan);
+    let other = if a[0] == row { &a[1] } else { &a[0] };
+    other[1]
 }
 
 /// A plate's holes: rows along Y of columns along X, centred.
@@ -393,12 +436,22 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
                 let op = if k == 0 { Op::New } else { Op::Join };
                 slab(&mut run, &name, &format!("arm {}", k + 1), hand, &|i: f64| hull(&[first, last], w - i), t, c, op)?;
             }
-            let centres = holes_of(&a);
+            let centres: Vec<P> = holes_of(&a).into_iter().filter(|c| !plan.left_out.contains(c)).collect();
             cut_holes(&mut run, &name, ctx, &centres, r, t)?;
             let f = flat_face(&a, &plan);
             run.print_face([f[0], f[1], 0.0])?;
             out["arms"] = json!([plan.holes, plan.holes_b]);
             out["thickness_mm"] = json!(round(t));
+            if !plan.left_out.is_empty() {
+                out["holes_left_out"] = json!(plan.left_out);
+                let n = plan.left_out.len();
+                notes.push(format!(
+                    "{} beside the shared one on the longer arm {} left out: at {}° it would come closer than two lines of wall to the other arm's",
+                    if n == 1 { "the hole".to_string() } else { format!("{n} holes") },
+                    if n == 1 { "is" } else { "are" },
+                    mm(plan.angle)
+                ));
+            }
         }
         "plate" => {
             let centres = plate_holes(&plan);
@@ -831,6 +884,74 @@ mod tests {
     }
 
     #[test]
+    fn a_bent_beam_keeps_two_lines_of_wall_between_its_holes_at_every_bend() {
+        use crate::kit::PRINT_FACE_MARGIN;
+        // Bent to 150°, the arms' holes beside the shared one would come 2 sin 15° of the pitch
+        // apart, 5.18 mm at 1/10: their 5 mm holes all but merge. The longer arm's is left out.
+        let wall = Ctx::defaults().printer.min_wall();
+        for n in [8.0, 10.0, 12.0, 16.0, 18.0, 24.0, 28.0] {
+            for grid in ["omi", "toy"] {
+                for (a, b) in [(2, 2), (2, 3), (3, 2), (3, 3), (5, 5), (9, 5), (2, 9)] {
+                    for k in 0..=27 {
+                        let angle = if k == 27 { 150.0 } else { 15.0 + 5.0 * f64::from(k) };
+                        let values = json!({"kind": "bent", "grid": grid, "holes": a, "holes_b": b, "angle": angle});
+                        let plan = match plan_at(values.clone(), n) {
+                            Ok(plan) => plan,
+                            Err(Failure::Input(field, why)) => {
+                                // Refused only where both arms have one hole of their own beside
+                                // the shared one and nothing else.
+                                assert_eq!((field, a, b), ("angle", 2, 2), "1/{n} {values}: {why}");
+                                continue;
+                            }
+                            Err(other) => panic!("1/{n} {values}: {other:?}"),
+                        };
+                        let rows = arms(&plan);
+                        let kept: Vec<P> = holes_of(&rows).into_iter().filter(|c| !plan.left_out.contains(c)).collect();
+                        for (i, p) in kept.iter().enumerate() {
+                            for q in &kept[i + 1..] {
+                                assert!(dist(*p, *q) >= plan.hole + wall - 1e-9, "1/{n} {values}: {p:?} {q:?} {}", dist(*p, *q));
+                            }
+                        }
+                        // Each arm keeps a hole of its own, and only the longer one gives any up.
+                        for row in &rows {
+                            assert!(row.len() < 2 || row[1..].iter().any(|c| kept.contains(c)), "1/{n} {values}");
+                        }
+                        let longer = if a > b { &rows[0] } else { &rows[1] };
+                        assert!(plan.left_out.iter().all(|c| longer.contains(c)), "1/{n} {values}");
+                        // Its print face stays clear of every hole's chamfered mouth.
+                        let f = flat_face(&rows, &plan);
+                        for c in [0.3, 0.6] {
+                            for h in &kept {
+                                assert!(dist(f, *h) - plan.hole / 2.0 - c >= PRINT_FACE_MARGIN, "1/{n} {values}: {f:?} {h:?}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // At 1/10 the default beam's second arm leaves its hole beside the bend out past 146°.
+        assert!(plan_at(json!({"kind": "bent", "angle": 146}), 10.0).unwrap().left_out.is_empty());
+        assert_eq!(plan_at(json!({"kind": "bent", "angle": 147}), 10.0).unwrap().left_out.len(), 1);
+    }
+
+    #[test]
+    fn a_steep_bent_beam_is_made_without_the_crowded_hole() {
+        let mut h = crate::tests::Fake::default();
+        let out = super::super::execute(&mut h, "block", &json!({"kind": "bent", "holes": 4, "holes_b": 5, "angle": 150})).unwrap();
+        let name = out["components"][0].as_str().unwrap().to_string();
+        // Seven holes: the first arm's four, the shared one among them, and three of the second
+        // arm's own four, the one beside the bend left out.
+        let holes = h.sketch(&format!("{name} holes profile")).unwrap();
+        assert_eq!(holes.len(), 7, "{holes:?}");
+        let left = [round(10.0 * 150f64.to_radians().cos()), round(10.0 * 150f64.to_radians().sin())];
+        assert_eq!(out["holes_left_out"], json!([left]));
+        assert!(out["notes"].to_string().contains("left out"), "{}", out["notes"]);
+        let mut h = crate::tests::Fake::default();
+        let out = super::super::execute(&mut h, "block", &json!({"kind": "bent", "holes": 4, "holes_b": 5, "angle": 45})).unwrap();
+        assert!(out.get("holes_left_out").is_none() && out.get("notes").is_none());
+    }
+
+    #[test]
     fn blocks_refuse_what_cannot_be_built() {
         let refused = |values: Value| match plan_at(values.clone(), 10.0) {
             Err(Failure::Input(field, _)) => field,
@@ -847,6 +968,9 @@ mod tests {
         assert_eq!(refused(json!({"kind": "tee", "holes": 3, "holes_b": 31})), "holes_b");
         assert_eq!(refused(json!({"kind": "bent", "holes": 3, "holes_b": 31, "angle": 15})), "holes_b");
         assert_eq!(refused(json!({"kind": "bent", "holes": 15, "holes_b": 15, "angle": 15})), "holes");
+        // Two holes on each arm, bent so far that their own holes crowd each other: leaving one out
+        // would leave an arm none.
+        assert_eq!(refused(json!({"kind": "bent", "holes": 2, "holes_b": 2, "angle": 150})), "angle");
         assert_eq!(refused(json!({"pitch": 6, "hole": 5})), "hole");
         assert_eq!(refused(json!({"thickness": 1})), "thickness");
         // Under 2.5 mm a printed pin is too weak; a bought one is fine.
