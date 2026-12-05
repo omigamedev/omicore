@@ -914,15 +914,15 @@ fn tapped(plan: &mut Plan, spec: &Spec, site: &Site, p: &Printer, t: Thread) -> 
     if depth.is_some() && site.facing == Facing::Down && !site.level {
         return Err(refuse_leaning(site));
     }
-    // The drill as drawn: the tap drill and the hole compensation, but no more than 5 % over the
-    // tap drill, the most `solid.hole` takes.
-    let most = t.drill * 1.05;
-    let drill = r6(hardware::compensated(t.drill, p.hole_comp).min(most));
+    // The drill as drawn: the standard tap drill. SolidCraft 0.52's `solid.hole` refuses a
+    // modelled thread's drill past it ("too little of the thread would engage"); 0.51.2 took up
+    // to 5 % more. So the hole compensation is not added to a printed thread's core.
+    let drill = r6(t.drill);
     if site.facing == Facing::Down && depth.is_some_and(|d| !cone_fits(d, drill / 2.0, site, p)) {
         return Err(refuse_coned(drill / 2.0, site, p));
     }
-    if hardware::compensated(t.drill, p.hole_comp) > most + 1e-9 {
-        plan.notes.push(format!("the thread's core is drawn {drill} mm: the hole compensation would take it past 5 % over the {} mm tap drill", t.drill));
+    if hardware::compensated(t.drill, p.hole_comp) > drill + 1e-9 {
+        plan.notes.push(format!("the thread's core is drawn at the {drill} mm tap drill, without the hole compensation: SolidCraft takes no wider drill for a modelled thread. If the screw binds, run a tap through or print at finer layers"));
     }
     // A 45° start chamfer, out to the thread's diameter and a pitch more.
     let mut start = r6(t.d + t.pitch.max(2.0 * spec.bevel));
@@ -1255,13 +1255,15 @@ mod tests {
     fn a_printed_thread_stands_upright_with_a_start_chamfer() {
         let s = spec(Kind::Tapped(THREADS[1]));
         let p = plan(&s, &site(Facing::Up, 20.0, 20.0), &printer()).unwrap();
-        // M8: the 6.8 drill + 0.2, a chamfer out to 8 + 1.25.
-        assert_eq!(drill(&p), &Drill { diameter: 7.0, depth: None, recess: Recess::Countersink { diameter: 9.25, angle: 90.0 }, tip: None, thread: Some("M8") });
+        // M8: the standard 6.8 drill, no compensation (SolidCraft 0.52 refuses a wider one), a
+        // chamfer out to 8 + 1.25.
+        assert_eq!(drill(&p), &Drill { diameter: 6.8, depth: None, recess: Recess::Countersink { diameter: 9.25, angle: 90.0 }, tip: None, thread: Some("M8") });
+        assert!(p.notes.iter().any(|n| n.contains("without the hole compensation")));
         assert_eq!(plan(&s, &site(Facing::Side, 20.0, 20.0), &printer()).unwrap_err().0, "faces");
-        // M6 with 0.3 of compensation stops at 5 % over the tap drill.
+        // M6 with 0.3 of compensation: still the 5 mm tap drill.
         let loose = Printer { hole_comp: 0.3, ..printer() };
         let p = plan(&spec(Kind::Tapped(THREADS[0])), &site(Facing::Up, 20.0, 20.0), &loose).unwrap();
-        assert_eq!(drill(&p).diameter, 5.25);
+        assert_eq!(drill(&p).diameter, 5.0);
     }
 
     #[test]

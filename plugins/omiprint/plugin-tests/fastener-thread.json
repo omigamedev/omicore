@@ -27,12 +27,12 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 85706.02
+        "volume_mm3": 85724.73
       },
       "bodies": [
         {
           "name": "Plate",
-          "volume_mm3": 85706.02,
+          "volume_mm3": 85724.73,
           "bbox": {
             "min": [
               0.0,

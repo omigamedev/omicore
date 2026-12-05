@@ -739,7 +739,7 @@ fn inserts_pilots_threads_and_slots_take_their_sizes_from_the_tables() {
     let cases = [
         (json!({"type": "insert"}), json!({"position": [40.0, 30.0, 16.0], "diameter": 4.2, "depth": 6.7, "targets": ["Plate"], "name": "M3 insert pocket"})),
         (json!({"type": "pilot"}), json!({"position": [40.0, 30.0, 16.0], "diameter": 2.45, "depth": 7.5, "targets": ["Plate"], "name": "PT 3.0 pilot", "type": "counterbore", "cb_diameter": 3.35, "cb_depth": 1.0})),
-        (json!({"type": "tapped", "thread": "M8"}), json!({"position": [40.0, 30.0, 16.0], "diameter": 7.0, "targets": ["Plate"], "name": "M8 thread", "type": "countersink", "cs_diameter": 9.25, "cs_angle": 90.0, "thread": "M8", "modeled": true})),
+        (json!({"type": "tapped", "thread": "M8"}), json!({"position": [40.0, 30.0, 16.0], "diameter": 6.8, "targets": ["Plate"], "name": "M8 thread", "type": "countersink", "cs_diameter": 9.25, "cs_angle": 90.0, "thread": "M8", "modeled": true})),
     ];
     for (params, want) in cases {
         let mut h = plate();

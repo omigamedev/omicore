@@ -301,7 +301,7 @@ and refuses a printed thread.)
 | **Heat-set insert** | The maker's hole + the compensation, a millimetre deeper than the insert (Ø4.2 × 6.7 for M3 × 5.7) | `solid.hole` |
 | **Nut trap** | A hexagonal or square pocket 0.2 mm wider than the nut across its flats and 0.3 deeper, in whole layers (5.9 × 2.8), and the screw's clearance hole; pressed in from the face, or slid in from the side through a slot | `solid.hole`, sketches and extrudes |
 | **Self-tapping pilot** | For a thread-forming screw (EJOT PT, DELTA PT 2.2 to 5.0): the material's factor × d + the compensation (PT 3.0 in PETG: Ø2.45), 2 d + 0.5 d deep, with a relief 1.05 d across at its mouth; or for a metric machine screw driven straight in, sized by how much of its thread it cuts (M3 at 0.7: Ø2.82) | `solid.hole` |
-| **Printed thread** | M6 to M12, modelled in the wall, its core the tap drill + the compensation, a 45° start chamfer | `solid.hole` |
+| **Printed thread** | M6 to M12, modelled in the wall, its core the standard tap drill (SolidCraft takes no wider drill for a modelled thread, so the compensation is not added: run a tap through if the screw binds), a 45° start chamfer | `solid.hole` |
 | **Slot** | A clearance hole stretched along X, Y or Z laid onto the face, for a screw to slide in | a sketch and an extrude |
 
 **Depth** is through the part by default. A blind depth stops the hole short; one that reaches the
