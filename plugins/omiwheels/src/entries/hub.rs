@@ -173,17 +173,24 @@ const WHEEL_SCREWS: [f64; 16] = [4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0, 25.
 
 /// The wheel screw of `size` through a washer `washer` mm thick and a wheel's hub `hub` mm thick
 /// into the hex's end, whose thread's hole is `depth` deep (2 d): the longest screw sold that
-/// keeps off the hole's end and holds at least 1.5 d of thread in it; when no length sold falls
-/// between, the shortest that holds 1.5 d, its hole deepened to its end and 0.5 more. Its length
-/// and the hole's depth; none when even the longest sold is too short.
+/// stops at least `END_ROOM` short of the hole's end (a washer or hub a few tenths thinner than
+/// nominal must not bottom it) and holds at least 1.5 d of thread in it; when no length sold falls
+/// between, the shortest that holds 1.5 d, its hole deepened to its end and `END_ROOM` more. Only
+/// the lengths ISO 4762 sells for the size count: up to 10 d (M2 × 20, M4 × 40), 60 at most. Its
+/// length and the hole's depth; none when even the longest sold is too short.
 pub fn wheel_screw_length(size: Size, washer: f64, hub: f64, depth: f64) -> Option<(f64, f64)> {
     let under = washer + hub;
     let least = under + 1.5 * size.diameter();
-    if let Some(l) = WHEEL_SCREWS.iter().rev().find(|l| **l >= least - 1e-9 && **l <= under + depth + 1e-9) {
-        return Some((*l, depth));
+    let most = (10.0 * size.diameter()).min(60.0);
+    let sold = || WHEEL_SCREWS.iter().copied().filter(|l| *l <= most + 1e-9);
+    if let Some(l) = sold().rev().find(|l| *l >= least - 1e-9 && *l <= under + depth - END_ROOM + 1e-9) {
+        return Some((l, depth));
     }
-    WHEEL_SCREWS.iter().find(|l| **l >= least - 1e-9).map(|l| (*l, (l - under + 0.5).max(depth)))
+    sold().find(|l| *l >= least - 1e-9).map(|l| (l, (l - under + END_ROOM).max(depth)))
 }
+
+/// How far short of its hole's end a wheel screw stops.
+const END_ROOM: f64 = 0.5;
 
 /// The wheel's hub under an adaptor's wheel screw when the form leaves it at 0: an OmiWheels
 /// rim's for this hex at an offset of 0, of the design's scale's class when that takes the hex,

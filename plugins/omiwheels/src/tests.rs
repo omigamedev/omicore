@@ -497,7 +497,15 @@ fn an_adaptors_wheel_screw_reaches_through_the_wheels_hub() {
     for hex in ["7", "12", "14", "17", "24"] {
         for hub in [0.0, 3.0, 11.5, 25.0] {
             let mut h = Fake::default();
-            let out = build(&mut h, "hub", json!({"style": "adaptor", "hex": hex, "wheel_hub": hub})).unwrap();
+            let out = match build(&mut h, "hub", json!({"style": "adaptor", "hex": hex, "wheel_hub": hub})) {
+                Ok(out) => out,
+                Err(e) => {
+                    // The 7 mm hex's M2 is sold up to 20 mm: through a 25 mm hub, none reaches.
+                    assert_eq!((hex, hub), ("7", 25.0), "{e:?}");
+                    assert_eq!(entries::hub::wheel_screw_length(Size::M2, 0.3, hub, 4.0), None);
+                    continue;
+                }
+            };
             let ws = &out["wheel_screw"];
             let d = Size::from_name(ws["size"].as_str().unwrap()).unwrap().diameter();
             let washer = entries::hub::washer(Size::from_name(ws["size"].as_str().unwrap()).unwrap(), num(&ws["washer"]["spans_mm"])).3;
@@ -506,7 +514,9 @@ fn an_adaptors_wheel_screw_reaches_through_the_wheels_hub() {
                 assert_eq!(under, hub, "{hex}");
             }
             assert!((length - washer - under - engaged).abs() < 1e-9, "{hex} {hub}: {ws}");
-            assert!(engaged >= 1.5 * d - 1e-9 && engaged <= depth + 1e-9, "{hex} {hub}: {ws}");
+            // It stops half a millimetre short of the hole's end, and is sold in its length.
+            assert!(engaged >= 1.5 * d - 1e-9 && engaged <= depth - 0.5 + 1e-9, "{hex} {hub}: {ws}");
+            assert!(length <= 10.0 * d + 1e-9, "{hex} {hub}: {ws}");
             assert!(depth >= 2.0 * d - 1e-9 && (depth <= 2.0 * d + 1e-9 || depth <= engaged + 0.5 + 0.2 + 1e-9), "{hex} {hub}: {ws}");
         }
     }

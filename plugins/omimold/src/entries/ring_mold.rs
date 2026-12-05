@@ -295,6 +295,24 @@ pub struct Plan {
 /// The least plastic round a key or a hole, mm.
 const MEAT: f64 = 1.7;
 
+
+/// How close the ends of the lid's gate and vents may be and still be cut as one, mm.
+const ENDS_ALIKE: f64 = 0.2;
+
+/// `ends`, each moved down to the deepest end within [`ENDS_ALIKE`] above it (walking up from the
+/// deepest), so ends a sloped or faceted top puts microns apart share one cut. Each still opens
+/// into the casting, as deep as it was or deeper.
+fn alike_ends(ends: &[f64]) -> Vec<f64> {
+    let mut sorted = ends.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let mut groups: Vec<f64> = Vec::new();
+    for e in sorted {
+        if groups.last().is_none_or(|g| e - g > ENDS_ALIKE + 1e-9) {
+            groups.push(e);
+        }
+    }
+    ends.iter().map(|e| groups.iter().copied().filter(|g| *g <= e + 1e-9).fold(f64::NEG_INFINITY, f64::max)).collect()
+}
 /// The core's pins: the room past a pin's end in its hole, the gap between the two pins' ends in
 /// a hole through the core, and the least a pin reaches in to centre it, mm.
 const PIN_END: f64 = 0.4;
@@ -445,8 +463,11 @@ pub fn plan(a: &Asked, m: &Mesh, frame: Frame, ctx: &Ctx, stem: &str) -> Result<
         let filled = fill.iter().filter(|q| q[0] >= ring_at - 1e-9).map(|q| q[1]).reduce(f64::max);
         tire.into_iter().chain(filled).reduce(f64::max).map_or(split.1, |z| round(z - OPEN_INTO))
     };
-    let gate_end = ends_at(gate_angle);
-    let vent_ends: Vec<f64> = vents.iter().map(|a| ends_at(*a)).collect();
+    // Ends within ENDS_ALIKE of each other are cut as one, to the deepest of them, so a sloped
+    // or faceted top doesn't give each hole a sketch and a cut of its own (two host calls each).
+    let raw: Vec<f64> = std::iter::once(gate_angle).chain(vents.iter().copied()).map(ends_at).collect();
+    let alike = alike_ends(&raw);
+    let (gate_end, vent_ends) = (alike[0], alike[1..].to_vec());
     // What catches the base and the lid as they pull off along the axis, and the sectors as they
     // pull outwards: a tread's grooves, or lugs that stop short of the split. A rigid casting
     // can't come out past them; a rubber stretches out of shallow ones.
@@ -836,6 +857,20 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn ends_a_sloped_top_puts_microns_apart_share_one_cut() {
+        // Facets a few hundredths apart join the deepest; one 0.8 mm higher keeps its own cut.
+        let ends = [5.0, 5.05, 5.1, 5.8, 4.95, 5.000001];
+        assert_eq!(super::alike_ends(&ends), vec![4.95, 4.95, 4.95, 5.8, 4.95, 4.95]);
+        // No end moves up, and none moves down more than ENDS_ALIKE, step by step.
+        let ramp: Vec<f64> = (0..25).map(|k| 3.0 + 0.01 * k as f64).collect();
+        let joined = super::alike_ends(&ramp);
+        assert!(joined.iter().zip(&ramp).all(|(j, e)| *j <= *e + 1e-12 && e - j <= super::ENDS_ALIKE + 1e-9));
+        let mut distinct = joined.clone();
+        distinct.dedup();
+        assert_eq!(distinct.len(), 2, "{joined:?}");
+    }
     use super::*;
     use omicore::settings::{Printer, Scale};
 
