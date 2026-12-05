@@ -292,7 +292,7 @@ sprocket, the idler and the road wheels run between them.
 |---|---|
 | **Sprocket** | Pockets on the pitch circle, p / sin(180°/N) across (42.5 mm for 12 teeth of 11 mm), each the barrel's radius plus the **pocket clearance** (0.5 mm: 0.15 packed with dirt in the research). The teeth's flanks are a roller chain's, arcs about the next pocket that clear a barrel as it rolls in. An even number of teeth, 8 to 30. It goes on the car's **wheel hex** as a rim does (the hex's pocket on the inner side, the wheel nut's recess under bridged layers on the outer face) or on a **pin** across the axle. It prints on its outer face |
 | **Idler** | A smooth wheel the sprocket's size, its rim under the links' middles as they wrap it, so the runs are level |
-| **Road wheels** | 30 mm at 1/10, evenly spaced under the bottom run, clear of the sprocket and the idler; **0** fits as many as there is room for, 5 on a 1/10 track 200 mm long |
+| **Road wheels** | 30 mm at 1/10, evenly spaced under the bottom run, clear of the sprocket and the idler, and their axles clear of the tensioner; **0** fits as many as there is room for, 5 on a 1/10 track 200 mm long |
 
 The idler and the road wheels turn on axles (4 mm at 1/10, an M4 bolt) on a **printed bushing**
 (a sliding fit) or **two ball bearings** stacked in a seat from the inner side (624 on a 4 mm
@@ -307,7 +307,10 @@ the link count and the track's length.
 
 The **tensioner** is a printed plate the idler turns on, screwed to the hull with two M3 screws
 through its slots: slide it out to tension the track. It travels a pitch either way of the middle,
-so a link can be taken out or put in.
+so a link can be taken out or put in. It stands up from the idler's axle beside the track, its two
+slots along the track one above the other over the axle, so as it slides it stays clear of the
+road wheels' axles: they stand back from it by a washer twice their size, and where that leaves
+fewer road wheels room, the reply's count is the one that fits.
 
 **One run.** SolidCraft gives a plugin's run 256 host calls, its commands and its progress
 reports. The links along the straight runs are copied one command each, and those round the

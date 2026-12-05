@@ -1308,6 +1308,77 @@ fn a_track_follows_the_designs_scale_and_its_printers_fits() {
     assert_eq!((out["link"]["hinge"]["tight_hole_mm"].clone(), out["link"]["hinge"]["loose_hole_mm"].clone()), (json!(1.7), json!(2.1)));
 }
 
+/// Where `world` lies in the frame of a part placed at `m`: the placement undone.
+fn unmoved(m: &[f64], world: [f64; 3]) -> [f64; 3] {
+    let d = [0, 1, 2].map(|i| world[i] - m[4 * i + 3]);
+    [0, 1, 2].map(|j| (0..3).map(|i| m[4 * i + j] * d[i]).sum())
+}
+
+#[test]
+fn the_tensioner_stands_clear_of_every_road_wheels_axle_as_it_slides() {
+    use omicore::outline::clearance;
+    let mut checked = 0;
+    for n in [8, 10, 12, 16, 18, 24, 28] {
+        for base in [json!({}), json!({"teeth": 8}), json!({"teeth": 20}), json!({"wheel": 10}), json!({"bearing": "ball", "pin": "printed", "centre": 120}), json!({"plane": "XY"})] {
+            // As many road wheels as fit, then every count from one up.
+            let mut h = Fake::default();
+            h.set_param("omi_scale", &n.to_string(), "");
+            let Ok(out) = build(&mut h, "track", base.clone()) else { continue };
+            let most = out["road_wheels"]["count"].as_u64().unwrap();
+            for count in 1..=most {
+                let mut params = base.clone();
+                params["wheels"] = json!(count);
+                let what = format!("1/{n} {params}");
+                let mut h = Fake::default();
+                h.set_param("omi_scale", &n.to_string(), "");
+                let out = build(&mut h, "track", params.clone()).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                let plan = track_plan(&h, params.clone()).unwrap();
+                let tn = plan.tensioner.clone().unwrap();
+                // A washer twice the axle across, with the loose fit, round each road wheel's axle.
+                let washer = plan.axle + num(&out["link"]["fits"]["loose_mm"]);
+                let body = out["bodies"].as_array().unwrap().iter().map(|b| b.as_str().unwrap()).find(|b| b.starts_with("Track tensioner")).unwrap();
+                let outline = h.sketch(&format!("{body} profile")).unwrap();
+                let plate = h.comps.iter().find(|c| c.name.starts_with("Track tensioner")).unwrap();
+                let m = h.placement(plate.placed[0].0).unwrap();
+                let wheels = h.comps.iter().find(|c| c.name.starts_with("Road wheel")).unwrap();
+                assert_eq!(wheels.placed.len() as u64, count, "{what}");
+                for (occurrence, _) in &wheels.placed {
+                    // The wheel's axis in the plate's frame: past the plate's face, so the axle
+                    // goes through where the plate would be, and as far from it as it slides.
+                    let axis = unmoved(&m, moved(&h.placement(*occurrence).unwrap(), [0.0, 0.0, 0.0]));
+                    for i in 0..=20 {
+                        let slide = tn.travel * (f64::from(i) / 20.0 - 0.5);
+                        let depth = clearance(&outline, [axis[0] - slide, axis[1]]);
+                        assert!(depth <= -washer + 1e-6, "{what}: a road wheel's axle is {:.2} from the tensioner slid {slide:.2}, and its washer {washer:.2}", -depth);
+                    }
+                    checked += 1;
+                }
+            }
+        }
+    }
+    assert!(checked > 300, "{checked} axles checked");
+    // At 1/10 the plate stands up from the idler's axle: its slots along the track over it.
+    let plan = track_plan(&Fake::default(), json!({})).unwrap();
+    let tn = plan.tensioner.unwrap();
+    assert!(tn.slots[0] - tn.slot_r > tn.hole / 2.0 && tn.top > tn.slots[1] + tn.slot_r && tn.below > tn.hole / 2.0, "{tn:?}");
+    assert_eq!(plan.wheels.len(), 5);
+    // Small road wheels round a small idler stand back from the tensioner, not beside it: the
+    // last is a reach and a washer from the idler's axle.
+    let params = json!({"teeth": 8, "wheel": 8});
+    let plan = track_plan(&Fake::default(), params.clone()).unwrap();
+    let tn = plan.tensioner.as_ref().unwrap();
+    let last = plan.wheels.last().unwrap();
+    assert!((plan.looped.centre() - last - (tn.reach() + plan.axle + omicore::settings::Printer::default().fit_loose)).abs() < 1e-6, "{last} {tn:?}");
+    // Without a tensioner they go as near the idler as its rim lets them.
+    let free = track_plan(&Fake::default(), json!({"teeth": 8, "wheel": 8, "tensioner": false})).unwrap();
+    assert!(free.wheels.last().unwrap() > last, "{:?} {:?}", free.wheels, plan.wheels);
+    // Road wheels low enough pass under it, as near the idler as its rim lets them.
+    let low = track_plan(&Fake::default(), json!({"wheel": 8})).unwrap();
+    let tn = low.tensioner.as_ref().unwrap();
+    let free = track_plan(&Fake::default(), json!({"wheel": 8, "tensioner": false})).unwrap();
+    assert!(low.wheel_z + low.axle + omicore::settings::Printer::default().fit_loose < -tn.below && low.wheels == free.wheels, "{low:?}");
+}
+
 #[test]
 fn a_tracks_defaults_build_with_every_nozzle_at_every_scale() {
     // A wide nozzle's two lines are thick: the barrel left at 0 is thinner than 0.6 of a short

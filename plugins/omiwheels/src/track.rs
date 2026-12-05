@@ -571,11 +571,11 @@ pub fn wheel_profile(radius: f64, width: f64, bore: f64, seat: Option<(f64, f64)
     tidy(&pts)
 }
 
-/// The tensioner plate, as it prints: its outline from `-b/2` to `length` along X and `b` across,
-/// its corners cut at 45°.
-pub fn plate(b: f64, length: f64) -> Vec<P> {
-    let (h, k) = (b / 2.0, b / 4.0);
-    tidy(&[[-h, -h + k], [-h + k, -h], [length - k, -h], [length, -h + k], [length, h - k], [length - k, h], [-h + k, h], [-h, h - k]])
+/// The tensioner plate, as it prints: its outline `wide` along X about the Y axis, from `below`
+/// under X to `top` over it, its corners cut at 45° by half of `below`.
+pub fn plate(wide: f64, below: f64, top: f64) -> Vec<P> {
+    let (h, k) = (wide / 2.0, below / 2.0);
+    tidy(&[[-h, -below + k], [-h + k, -below], [h - k, -below], [h, -below + k], [h, top - k], [h - k, top], [-h + k, top], [-h, top - k]])
 }
 
 /// A slot through a plate: `length` between the centres of its round ends, of radius `r`, along X
@@ -762,8 +762,10 @@ mod tests {
         assert!(w.contains(&[6.6, 20.0]) && w.contains(&[6.6, 10.0]) && w.contains(&[2.5, 10.0]));
         assert!(enclosed_area(&[polygon(&w)], 0.01) > 12.0 * 20.0 - 4.1 * 10.0 - 1.0);
         // A plate and its slot.
-        let p = plate(12.0, 40.0);
+        let p = plate(20.0, 5.0, 20.0);
         assert_eq!(p.len(), 8);
+        let outline = [polygon(&p)];
+        assert!(clearance(&outline, [0.0, 0.0]) > 4.9 && clearance(&outline, [0.0, 19.0]) > 0.9 && clearance(&outline, [10.5, 0.0]) < 0.0);
         let s = slot([20.0, 0.0], 10.0, 1.7);
         assert!(clearance(&s, [20.0, 0.0]) > 1.6 && clearance(&s, [26.8, 0.0]) < 0.0);
     }
