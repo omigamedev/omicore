@@ -1240,7 +1240,12 @@ impl<P: Plugin> Fake<P> {
                 json!({"feature": id, "bodies": all, "created_bodies": [made], "changed_bodies": [body], "removed_bodies": []})
             }
             "component.activate" => {
-                self.active = args["component"].as_u64().unwrap_or(0);
+                // As SolidCraft does, a component there is not is refused (the design is "root").
+                let id = args["component"].as_u64().unwrap_or(0);
+                if id != 0 && !self.comps.iter().any(|c| c.id == id) {
+                    return fail(format!("no component `{id}`"));
+                }
+                self.active = id;
                 self.active_occurrence = args.get("occurrence").and_then(Value::as_u64);
                 if let Some(o) = self.active_occurrence {
                     assert!(self.comps.iter().any(|c| c.id == self.active && c.placed.iter().any(|(id, _)| *id == o)), "occurrence {o} is not a placement of component {}", self.active);
@@ -1540,6 +1545,12 @@ impl<P: Plugin> Fake<P> {
                 let held: Vec<u64> = self.joints.iter().filter(|j| gone.placed.iter().any(|(o, _)| *o == j.b)).map(|j| j.id).collect();
                 self.joints.retain(|j| !held.contains(&j.id));
                 self.links.retain(|(a, b)| !held.contains(a) && !held.contains(b));
+                // Deleting the active component makes the design itself active, as SolidCraft does.
+                if self.active == id {
+                    self.active = 0;
+                    self.active_occurrence = None;
+                    self.active_path = Vec::new();
+                }
                 json!({"deleted": [id], "features": features})
             }
             "occurrence.copy" => {

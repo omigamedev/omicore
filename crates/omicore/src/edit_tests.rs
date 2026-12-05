@@ -840,6 +840,32 @@ fn several_placements_of_one_part_are_kept_or_the_part_made_anew() {
 }
 
 #[test]
+fn a_part_made_anew_while_the_user_works_in_it_is_active_again() {
+    let mut h = Fake::default();
+    go(&mut h, "plate", json!({"mate": true, "joints": false}));
+    // The user works in the plate's own component, and the edit makes it anew: the component
+    // active goes with it, and the one made in its place is active after the edit.
+    h.run("component.activate", json!({"component": 1})).unwrap();
+    go(&mut h, "plate", json!({"copies": 1, "op": "1"}));
+    let plate = h.comps.iter().find(|c| c.name == "Plate 40").unwrap().id;
+    assert_ne!(plate, 1);
+    assert_eq!(h.active, plate);
+    // That part made anew again, while active: the edit made it, and edits it the same.
+    go(&mut h, "plate", json!({"copies": 2, "op": "1"}));
+    let again = h.comps.iter().find(|c| c.name == "Plate 40").unwrap().id;
+    assert!(again != plate && h.active == again);
+    // Working in the mate, which the next edit no longer makes: the design is active after it.
+    let mate = h.comps.iter().find(|c| c.name == "Plate 40 mate").unwrap().id;
+    h.run("component.activate", json!({"component": mate})).unwrap();
+    go(&mut h, "plate", json!({"mate": false, "op": "1"}));
+    assert!(h.comps.iter().all(|c| c.id != mate) && h.active == 0);
+    // A part kept, active, stays active.
+    h.run("component.activate", json!({"component": again})).unwrap();
+    assert_eq!(go(&mut h, "plate", json!({"width": 50, "copies": 2, "op": "1"}))["edited"], json!("in place"));
+    assert_eq!(h.active, again);
+}
+
+#[test]
 fn a_record_survives_the_design_being_saved_and_opened_again() {
     let mut h = Fake::default();
     go(&mut h, "plate", json!({"mate": true}));

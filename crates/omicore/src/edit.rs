@@ -655,6 +655,9 @@ impl Edit {
         for component in &doomed_components {
             host.run("component.delete", json!({"component": component}))?;
         }
+        // The component the user works in goes when it is one of those, and SolidCraft makes the
+        // design active.
+        let real = if doomed_components.contains(&active) { 0 } else { active };
 
         let bodies = bodies_in(&design);
         let mut editor = Editor {
@@ -670,7 +673,8 @@ impl Edit {
             home,
             home_at: placement_of(&components, home),
             wanted: (home, json!({"component": component_arg(home)})),
-            real: active,
+            real,
+            remade: Vec::new(),
             own_names: own,
             timeline_names: names_in(&design),
             paths: old.iter().map(|p| path_of(&components, p.occurrence)).collect(),
@@ -706,8 +710,11 @@ impl Edit {
             let drawn = std::mem::take(&mut editor.drawn);
             editor.host.run("timeline.delete", json!({"features": drawn}))?;
         }
-        if editor.real != active {
-            editor.host.run("component.activate", json!({"component": component_arg(active)}))?;
+        // The component the user worked in is active again: for one the edit made anew, the one
+        // made in its place; for one it deleted, none (the design).
+        let back = if doomed_components.contains(&active) { editor.remade.iter().find(|(old, _)| *old == active).map_or(0, |(_, new)| *new) } else { active };
+        if editor.real != back {
+            editor.host.run("component.activate", json!({"component": component_arg(back)}))?;
         }
         let Editor { wanted_names, later, mut steps, added, marks, .. } = editor;
 
@@ -2092,6 +2099,8 @@ struct Editor<'a> {
     wanted: (u64, Value),
     /// The component SolidCraft has active.
     real: u64,
+    /// The record's parts made anew in new components: (the old component, the new).
+    remade: Vec<(u64, u64)>,
     own_names: Vec<String>,
     /// The design's timeline names as the edit found them.
     timeline_names: Vec<(u64, String)>,
@@ -2503,6 +2512,9 @@ impl Host for Editor<'_> {
                         // SolidCraft makes a new component the active one.
                         self.real = component;
                         self.wanted = (component, json!({"component": component}));
+                        if let Some(old) = self.matched.get(index).copied().flatten().map(|j| self.old[j].component) {
+                            self.remade.push((old, component));
+                        }
                     }
                     if let Some(occurrence) = occurrence {
                         self.made.push((occurrence, true, false));
