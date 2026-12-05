@@ -1,6 +1,6 @@
 {
   "entry": "gearbox",
-  "description": "A dual-pad slipper clutch on the spur: TPU pads, a pressure plate and a printed diamond-wire spring",
+  "description": "A dual-pad slipper clutch on the spur: TPU pads, a pressure plate and a printed diamond-wire spring, the top shaft ending where the squeezed spring does, a pilot in its end",
   "params": {
     "slipper": "dual"
   },
@@ -10,7 +10,8 @@
         "print_faces": [
           "Gearbox half A",
           "Gearbox half B",
-          "Gearbox top shaft d 5 x 80.17",
+          "Gearbox pin 2.5 x 7.6",
+          "Gearbox top shaft d 5 x 77.17",
           "Gearbox top gear z20 m1",
           "Gearbox idler z26 m1",
           "Gearbox spacer 5 x 11.2",
@@ -32,17 +33,17 @@
       }
     },
     "model": {
-      "body_count": 32,
+      "body_count": 36,
       "total": {
-        "volume_mm3": 168454.2
+        "volume_mm3": 170277.4
       },
       "bodies": [
         {
           "name": "Gearbox half A",
-          "volume_mm3": 48215.95,
+          "volume_mm3": 50003.9,
           "bbox": {
             "min": [
-              -56.5,
+              -60.5,
               -30.1,
               -5.2
             ],
@@ -70,17 +71,81 @@
           }
         },
         {
-          "name": "Gearbox top shaft d 5 x 80.17",
-          "volume_mm3": 1349.217,
+          "name": "Gearbox pin 2.5 x 7.6",
+          "volume_mm3": 33.91731,
+          "bbox": {
+            "min": [
+              -11.525,
+              -27.1589,
+              10.9
+            ],
+            "max": [
+              -9.025,
+              -25.025,
+              18.5
+            ]
+          }
+        },
+        {
+          "name": "Gearbox pin 2.5 x 7.6 (Gearbox pin 2.5 x 7.6:2)",
+          "volume_mm3": 33.91731,
+          "bbox": {
+            "min": [
+              87.025,
+              -27.1589,
+              10.9
+            ],
+            "max": [
+              89.525,
+              -25.025,
+              18.5
+            ]
+          }
+        },
+        {
+          "name": "Gearbox pin 2.5 x 7.6 (Gearbox pin 2.5 x 7.6:3)",
+          "volume_mm3": 33.91731,
+          "bbox": {
+            "min": [
+              87.025,
+              25.3911,
+              10.9
+            ],
+            "max": [
+              89.525,
+              27.525,
+              18.5
+            ]
+          }
+        },
+        {
+          "name": "Gearbox pin 2.5 x 7.6 (Gearbox pin 2.5 x 7.6:4)",
+          "volume_mm3": 33.91731,
+          "bbox": {
+            "min": [
+              -11.525,
+              25.3911,
+              10.9
+            ],
+            "max": [
+              -9.025,
+              27.525,
+              18.5
+            ]
+          }
+        },
+        {
+          "name": "Gearbox top shaft d 5 x 77.17",
+          "volume_mm3": 1248.723,
           "bbox": {
             "min": [
               -2.5,
-              -2.0,
-              -46.0706
+              -1.7678,
+              -43.0706
             ],
             "max": [
               2.5,
-              1.7678,
+              2.0,
               34.1
             ]
           }

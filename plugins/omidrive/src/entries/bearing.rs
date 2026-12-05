@@ -290,18 +290,20 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
                 return Err(Failure::Input("gap", format!("is {gap} mm; parts printed together need at least 0.15 between them")));
             }
             let gr = gap * SQRT_2;
+            // A roller's ridge reaches 0.2 into its races' grooves past the gap round it at least,
+            // so that it cannot slide out: 0.8, or more at a wide gap.
+            let ridge = 0.8f64.max(round(gr + 0.2));
             let given = p.num("outside");
             // What the rolling elements need round the shaft: rollers 2 mm across at least, balls
             // as large as their races hold in at this gap.
             let held = held_ball(gap).max(1.0);
-            let needed = if kind == Kind::Roller { 2.0 * (reach + 2.0 * wall + 2.0 * (1.0 + gr + 0.8)) } else { 2.0 * (reach + 2.0 * wall + 2.0 * (held + gap)) };
+            let needed = if kind == Kind::Roller { 2.0 * (reach + 2.0 * wall + 2.0 * (1.0 + gr + ridge)) } else { 2.0 * (reach + 2.0 * wall + 2.0 * (held + gap)) };
             let od = if given > 0.0 { given } else { (ctx.scale.size(22.0, 8.0, 0.5).max(shaft.size + 8.0).max(needed) * 2.0).ceil() / 2.0 };
             let r = od / 2.0;
             // Between the inner race's wall round the bore and the outer race's wall: the rolling
             // elements and their gaps.
             let room = r - wall - (reach + wall);
             let (rolling, width) = if kind == Kind::Roller {
-                let ridge = 0.8;
                 let rr = room / 2.0 - gr - ridge;
                 if rr < 1.0 {
                     return Err(Failure::Input("outside", format!("is {od} mm; rollers 2 mm across need at least {:.1} round the {:.1} mm shaft", 2.0 * (reach + 2.0 * wall + 2.0 * (1.0 + gr + ridge)), 2.0 * reach)));
@@ -754,6 +756,13 @@ mod tests {
         let chord = 2.0 * r.pitch * (PI / f64::from(r.count)).sin();
         assert!(chord >= 2.0 * (r.radius + r.ridge) + 0.4, "{chord}");
         assert!((6..=32).contains(&r.count), "{}", r.count);
+        // At every gap the ridge reaches 0.2 past the gap round the roller into its races'
+        // grooves, so the roller cannot slide out; 0.8 at the printer's own.
+        for gap in [0.15, 0.3, 0.45, 0.6] {
+            let r = plan_of(json!({"gap": gap, "outside": 30})).unwrap().rolling.unwrap();
+            assert!(r.ridge - r.gap >= 0.2 - 1e-6, "gap {gap}: ridge {} over {}", r.ridge, r.gap);
+        }
+        assert_eq!(r.ridge, 0.8);
     }
 
     #[test]

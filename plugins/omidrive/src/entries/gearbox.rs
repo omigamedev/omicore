@@ -17,12 +17,12 @@
 
 use super::differential::{self, bearing_bore, bearing_for, Diff, Layout, Outdrive, OUTDRIVES};
 use super::gears::Spur;
-use super::{Held, circle, extrude, place_fields, readme, revolve, round, short, warn, Ctx, Op};
+use super::{Held, circle, extrude, place_fields, readme, revolve, round, screw_between, short, warn, Ctx, Op};
 use crate::drive;
 use crate::{Failure, Host};
 use omicore::bore::{print_backlash, Bore};
 use omicore::grid::Grid;
-use omicore::hardware::{self, Bearing, Clearance, Size};
+use omicore::hardware::{self, Bearing, Clearance, Head, Size};
 use omicore::kit::print_point;
 use omicore::model::{Place, Run};
 use omicore::motor::{self, Motor, MOTORS};
@@ -172,12 +172,36 @@ pub struct Plan {
     pub posts: Vec<P>,
     pub post_r: f64,
     pub post_hole: f64,
+    /// How deep each half's post holes go, from the face the halves meet on (half A's, half B's).
+    pub post_depth: [f64; 2],
+    /// Where along the axis the halves meet, at the posts.
+    pub meet: f64,
+    /// The printed pins that join the halves, without screws: their length.
+    pub pin: Option<f64>,
     pub screws: bool,
+    /// The M3 screws that join the halves, with screws: their length.
+    pub screw: f64,
     pub motor: Motor,
     pub motor_x: f64,
+    /// The motor's face's centre across the slot: off the pinion's axis as far as the motor's shaft
+    /// is off its face's (a 37D's 7 mm), the other way.
+    pub face_y: f64,
+    /// The face's holes the plate takes, about its centre: those whose slots keep a wall to the
+    /// boss's.
+    pub holes: Vec<P>,
+    /// The recess the motor's body sits in: its radius, its can's and a clearance.
+    pub recess_r: f64,
     pub plate_t: f64,
+    /// The mesh slot: for pinions of five teeth more out from the top shaft, of up to five fewer
+    /// as far in as the recess clears the box (`slot_in` of the `slot / 2` it would go).
     pub slot: f64,
+    pub slot_in: f64,
     pub plate: (f64, f64, f64),
+    /// From half A's outer face to the first part outside it: clear of the motor's boss and its
+    /// screws' heads where they stand out of the plate.
+    pub gap: f64,
+    /// The largest pinion the slot takes whose teeth clear the motor's screws' heads.
+    pub pinion_most: u32,
     /// The spur's face nearest the housing, along the axis (negative: outside half A).
     pub spur_z: f64,
     pub slipper: Option<SlipperPlan>,
@@ -212,6 +236,38 @@ pub fn train_turns(teeth: &[u32]) -> Vec<f64> {
         turns.push((PI - PI / zn - t * z / zn).rem_euclid(2.0 * PI / zn));
     }
     turns
+}
+
+/// The printed pins that join the halves without screws: their diameter.
+const PIN: f64 = 2.5;
+
+/// How far across the motor's body is, behind its face: the bounding circle of a gearmotor's
+/// rectangular gearbox (an N20's 12 × 10), a can's diameter.
+fn body_across(m: &Motor) -> f64 {
+    if m.kind == motor::Kind::Gearmotor && m.flats > 0.0 {
+        m.diameter.hypot(m.flats)
+    } else {
+        m.diameter
+    }
+}
+
+/// The nearest two slots along X come, `length` between their ends' centres, about `a` and `b`:
+/// between their centre lines.
+fn slots_apart(a: P, b: P, length: f64) -> f64 {
+    let (dx, dy) = ((a[0] - b[0]).abs(), (a[1] - b[1]).abs());
+    (dx - length).max(0.0).hypot(dy)
+}
+
+/// A socket head's diameter and height for a motor's thread (ISO 4762); a size the table lacks
+/// (M1.6, M2.6) about twice its thread across and as tall as it.
+fn socket_head(t: motor::Thread) -> (f64, f64) {
+    match Size::from_name(t.name) {
+        Some(s) => {
+            let h = Head::Iso4762.dims(s);
+            (h.diameter, h.height)
+        }
+        None => (2.0 * t.d, t.d),
+    }
 }
 
 pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
@@ -278,12 +334,15 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     let c = 1.0;
     let wall = round(2.0f64.max(5.0 * pr.line));
     let tips: Vec<f64> = teeth.iter().enumerate().map(|(k, _)| if k == 0 { top.tip() } else if k + 1 == teeth.len() { ring.tip().max(diff.case.flange.0) } else { idler.as_ref().map_or(0.0, Spur::tip) }).collect();
-    let box_x = (round(-(tips[0] + c + wall)), round(xs.last().unwrap() + tips.last().unwrap() + c + wall));
-    let box_y = round(tips.iter().fold(0.0, |a: f64, b| a.max(*b)) + c + wall);
+    let mut box_x = (round(-(tips[0] + c + wall)), round(xs.last().unwrap() + tips.last().unwrap() + c + wall));
+    let mut box_y = round(tips.iter().fold(0.0, |a: f64, b| a.max(*b)) + c + wall);
+    // The walls' outer face beside the top gear, which the motor stays clear of (an open frame's
+    // plates may reach further, round its posts, beside the motor).
+    let wall_x = box_x.0;
     let corner = wall + 1.0;
     // The joining posts in the box's corners, outside every gear.
     let screws = p.flag("screws");
-    let post_hole = if screws { hardware::compensated(Size::M3.clearance(Clearance::Medium), pr.hole_comp) } else { ctx.press(2.5) };
+    let post_hole = if screws { hardware::compensated(Size::M3.clearance(Clearance::Medium), pr.hole_comp) } else { ctx.press(PIN) };
     let post_r = round(post_hole / 2.0 + 2.0);
     let frame = p.choice("housing") == "frame";
     let grid = Grid::omi(ctx.scale);
@@ -292,11 +351,14 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         let (mut x0, mut x1, mut y) = (box_x.0 + inset, box_x.1 - inset, box_y - inset);
         if frame {
             // On the grid: the posts' spacing a whole number of pitches, about the box's middle.
+            // That moves them out, by up to half a pitch: the plates grow round them.
             let mid = (x0 + x1) / 2.0;
             let span = grid.whole(x1 - x0);
             x0 = mid - span / 2.0;
             x1 = mid + span / 2.0;
             y = grid.whole(2.0 * y) / 2.0;
+            box_x = (box_x.0.min(round(x0 - inset)), box_x.1.max(round(x1 + inset)));
+            box_y = box_y.max(round(y + inset));
         }
         vec![[round(x0), round(-y)], [round(x1), round(-y)], [round(x1), round(y)], [round(x0), round(y)]]
     };
@@ -336,15 +398,41 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     let pinion = Spur::new(format!("Gearbox pinion z{zp} {}", dp.map_or(format!("m{}", short(module_s)), |d| format!("{d}P"))), zp, module_s, 20.0, print_backlash(module_s), face_s, pinion_bore);
     pinion.check("pinion_teeth", "pinion_teeth", wall_min.min(0.8))?;
     let motor_x = round(-module_s * f64::from(zs + zp) / 2.0);
-    if motor_x.abs() - motor.diameter / 2.0 < -box_x.0 + 1.0 {
+    // The motor's plate: half A's floor, recessed under the motor's face so its shaft reaches the
+    // spur; its holes slotted for pinions of five teeth more or fewer. The recess takes the motor's
+    // body and a clearance, wherever along the slot it sits, clear of the box.
+    let slot = round(module_s * 10.0 / 2.0);
+    let face_y = -motor.offset;
+    let recess_r = round((body_across(&motor) + 1.0 + pr.hole_comp) / 2.0);
+    // Towards the top shaft the slot stops where the recess would come within a millimetre of the
+    // box: a smaller pinion's motor would not fit there.
+    let room = motor_x.abs() - recess_r - (-wall_x + 1.0);
+    if room < 0.0 {
         return Err(Failure::Input("spur_teeth", format!("puts the {}'s can ({} across) {} mm from the top shaft, into the gearbox: use more spur or pinion teeth, or a coarser pitch", motor.name, short(motor.diameter), short(motor_x.abs()))));
     }
-    // The motor's plate: half A's floor, recessed under the motor's face so its shaft reaches the
-    // spur; its holes slotted for pinions of ten teeth fewer or more.
+    let slot_in = round(room.min(slot / 2.0));
     let plate_t = ctx.layers(2.4f64.max(floor - motor.boss.1.max(2.0)));
-    let slot = round(module_s * 10.0 / 2.0);
-    let reach = motor.hole_reach().max(motor.boss.0 / 2.0 + 1.0);
-    let plate = (round(motor_x - slot / 2.0 - reach - 4.0), round(box_x.0 + wall), round(reach + 4.0).max(motor.diameter / 2.0 * 0.6));
+    // The face's screws, each in a slot along the mesh, and the boss in its own: a screw whose
+    // slot comes within a printable wall of the boss's would have nothing to bear on there, and is
+    // left out.
+    let clear = hardware::compensated(motor.thread.clearance, pr.hole_comp);
+    let boss_slot = motor.boss.0 + 1.0 + pr.hole_comp;
+    let along = slot / 2.0 + slot_in;
+    let holes: Vec<P> = motor.holes().into_iter().filter(|h| slots_apart(*h, [0.0, motor.offset], along) - clear / 2.0 - boss_slot / 2.0 >= pr.min_wall() - 1e-9).collect();
+    if holes.is_empty() {
+        return Err(Failure::Input("motor", format!("is the {}, whose screws' slots along the mesh all run into its boss's: a finer pitch for the spur and pinion shortens them", motor.name)));
+    }
+    let reach = holes.iter().map(|h| h[0].hypot(h[1])).fold(0.0, f64::max).max(motor.boss.0 / 2.0 + 1.0);
+    let plate = (round(motor_x - slot / 2.0 - (reach + 4.0).max(recess_r + 2.0)), round(box_x.0 + wall), round(motor.offset + (reach + 4.0).max(recess_r + 2.0)));
+    // What stands out of the plate's outer face: the boss, past the plate, and the screws' heads.
+    // The pinion and spur keep 0.5 clear of them where their teeth reach over them.
+    let (head_d, head_h) = socket_head(motor.thread);
+    let heads: Vec<P> = holes.iter().map(|h| [motor_x + h[0], face_y + h[1]]).collect();
+    let clears_heads = |tip: f64| heads.iter().all(|h| (h[0] - motor_x).hypot(h[1]) >= tip + 0.5 + head_d / 2.0 && h[0].hypot(h[1]) >= spur.tip() + 0.5 + head_d / 2.0);
+    let over_boss = motor.boss.1 - plate_t;
+    let over_heads = !clears_heads(pinion.tip());
+    let lift = [0.5, if over_boss > 0.0 { over_boss + 0.5 } else { 0.0 }, if over_heads { head_h + 0.5 } else { 0.0 }].into_iter().fold(0.0, f64::max);
+    let pinion_most = if lift >= head_h + 0.5 { zp + 5 } else { (zp..=zp + 5).take_while(|z| clears_heads(module_s * (f64::from(*z) / 2.0 + 1.0))).last().unwrap_or(zp) };
     // The slipper's stack outside half A, from the floor out: the hub's disc, the pads, the spur,
     // the plate and the spring.
     let pad_t = ctx.layers(1.2);
@@ -386,19 +474,36 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
             (inner, Some(SlipperPlan { kind, disc: round(pad_out + 0.8), disc_t, boss, boss_l, pad: (pad_in, pad_out), pad_t, plate_t, spring, faces, torque }))
         }
     };
-    let spur_z = round(-floor - 0.5 - inner);
+    // The slipper's hub (or the spur) clear of what stands out of half A, the pinion beside the spur.
+    let gap = round((lift - inner).max(0.5));
+    let spur_z = round(-floor - gap - inner);
     // The motor's shaft reaches its pinion: it stands out of the face, recessed into the floor.
     let shaft_tip = -(floor - plate_t) - motor.shaft.1;
     let far = spur_z - face_s;
     if far < shaft_tip - face_s / 3.0 {
-        return Err(Failure::Input("slipper", format!("puts the spur {} mm out from the housing, past what the {}'s {} mm shaft reaches: no slipper, or a single pad", short(-far), motor.name, short(motor.shaft.1))));
+        if over_heads && slipper.is_none() {
+            return Err(Failure::Input("pinion_teeth", format!("is {zp}: its teeth reach over the {}'s screws' heads, and standing off them the pinion is past what its {} mm shaft reaches; fewer teeth, or a finer pitch", motor.name, short(motor.shaft.1))));
+        }
+        let why = if slipper.is_some() { "no slipper, or a single pad" } else { "a motor with a longer shaft" };
+        return Err(Failure::Input("slipper", format!("puts the spur {} mm out from the housing, past what the {}'s {} mm shaft reaches: {why}", short(-far), motor.name, short(motor.shaft.1))));
     }
-    // The top shaft runs from half B's floor out past the slipper's spring, or the spur.
+    // The top shaft runs from half B's floor out to the spring squeezed as far as it should be, so
+    // that the screw in its end, tightened home, squeezes it that far; without a slipper, a
+    // millimetre past the spur.
     let outer = match &slipper {
-        Some(sl) => washer + sl.pad_t + sl.plate_t + sl.spring.free + 1.0,
+        Some(sl) => washer + sl.pad_t + sl.plate_t + sl.spring.free - sl.spring.preload,
         None => 1.0,
     };
     let shaft_end = round(far - outer);
+    // The halves meet at their posts' ends; a printed pin in each post's holes joins them, or an M3
+    // screw through half B into a pilot in half A.
+    let half = round(width / 2.0);
+    let tops = if frame { [floor + width, floor] } else { [floor + half, floor + half] };
+    let meet = if frame { width } else { half };
+    let post_depth = tops.map(|top| ctx.layers(4.0).min(top - 1.0));
+    let pin = (!screws).then(|| round(post_depth[0] + post_depth[1] - 0.4));
+    let pilot_depth = (tops[0] - 1.2).min(12.0);
+    let screw = screw_between(tops[1] + 6.0f64.min(pilot_depth), tops[1] + pilot_depth - 0.5);
     // The spacers that keep the gears inside in the middle of the box.
     let spacer = round((width - face) / 2.0 - 0.5);
     let tire = if p.num("tire") > 0.0 { p.num("tire") } else { ctx.scale.size(85.0, 20.0, 1.0) };
@@ -436,12 +541,22 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         posts,
         post_r,
         post_hole,
+        post_depth,
+        meet,
+        pin,
         screws,
+        screw,
         motor,
         motor_x,
+        face_y,
+        holes,
+        recess_r,
         plate_t,
         slot,
+        slot_in,
         plate,
+        gap,
+        pinion_most,
         spur_z,
         slipper,
         spacer,
@@ -490,6 +605,9 @@ fn slot(c: P, length: f64, d: f64) -> Vec<Piece> {
 
 pub fn stems(g: &Plan) -> Vec<String> {
     let mut out = vec!["Gearbox half A".to_string(), "Gearbox half B".to_string()];
+    if let Some(l) = g.pin {
+        out.push(format!("Gearbox pin {} x {}", short(PIN), short(l)));
+    }
     out.push(shaft_stem(g, "top shaft", top_shaft_length(g)));
     out.push(g.top.stem.clone());
     if let Some(i) = &g.idler {
@@ -510,6 +628,23 @@ pub fn stems(g: &Plan) -> Vec<String> {
         }
     }
     out
+}
+
+/// Where the motor's slots run along X, their middle and their length between end centres: half
+/// the mesh slot out from the motor, `slot_in` in.
+fn slot_along(g: &Plan) -> (f64, f64) {
+    (round(g.motor_x + (g.slot_in - g.slot / 2.0) / 2.0), round(g.slot / 2.0 + g.slot_in))
+}
+
+/// The pinions the mesh slot takes: five teeth more, fewer as far as it reaches in, those whose
+/// teeth clear the motor's screws' heads.
+fn pinions_covered(g: &Plan) -> String {
+    let z = g.pinion.gear.teeth;
+    let fewer = ((2.0 * g.slot_in / g.module_s + 1e-9).floor() as u32).min(5);
+    let most = g.pinion_most.min(z + 5);
+    let heads = if most < z + 5 { " (a larger pinion's teeth reach the motor's screws' heads)" } else { "" };
+    let box_side = if fewer < 5 { " (a smaller one's motor would meet the box)" } else { "" };
+    format!("{} to {} teeth{box_side}{heads}", z.saturating_sub(fewer), most)
 }
 
 fn shaft_stem(g: &Plan, what: &str, length: f64) -> String {
@@ -540,12 +675,31 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     let (hb, _) = run.part(&next())?;
     build_half(&mut run, ctx, &g, 1)?;
     run.place(hb, Place::about_x(PI).then(&Place::shift([0.0, 0.0, g.width + g.floor])));
+    // The printed pins joining them, one in each post, half in either half.
+    let mut pins = Vec::new();
+    if let Some(length) = g.pin {
+        let (pin, name) = run.part(&next())?;
+        let s = Section::new(Profile::Round, PIN, 0.0);
+        let bed = s.bed(ctx.lean());
+        extrude(&mut run, &name, "pin", Plane::Across(0.0), &s.outline(bed), length, Op::New, json!({}))?;
+        run.print_face([0.0, round(bed), round(length / 2.0)])?;
+        for (k, post) in g.posts.iter().enumerate() {
+            let place = Place::shift([post[0], post[1], round(g.meet - g.post_depth[0] + 0.2)]);
+            if k == 0 {
+                run.place(pin, place);
+                pins.push(pin);
+            } else {
+                pins.push(run.again(pin, place)?);
+            }
+        }
+    }
     // The top shaft, its gear in the middle of the box, and the spacers either side of it.
     let mid = g.width / 2.0;
     let (top_shaft, _) = run.part(&next())?;
     build_shaft(&mut run, ctx, &g, top_shaft_length(&g))?;
-    // Drawn from its inner end in half B along its own Z, laid along −Z from there.
-    run.place(top_shaft, Place::about_x(PI).then(&Place::shift([0.0, 0.0, g.width + g.floor - 0.5])));
+    // Drawn from its inner end in half B along its own Z, laid along −Z from there, turned about Y
+    // so that its flat stays on +Y, where the gears' keys have theirs.
+    run.place(top_shaft, Place::about_y(PI).then(&Place::shift([0.0, 0.0, g.width + g.floor - 0.5])));
     let (top, _) = g.top.build(&mut run, g.turns[0])?;
     next();
     run.print_face(g.top.print_point(PI / 2.0))?;
@@ -604,7 +758,9 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     let mut held = Held::default();
     if joints {
         run.fixed(ha);
-        held.hold(&run, ha, &[hb]);
+        let mut on_housing = vec![hb];
+        on_housing.extend(&pins);
+        held.hold(&run, ha, &on_housing);
         run.turns_on(pinion, ha);
         run.turns_on(top_shaft, ha);
         // The pinion drives the spur, the top gear the idlers in turn, the last the differential.
@@ -672,7 +828,7 @@ fn build_half(run: &mut Run, ctx: &Ctx, g: &Plan, k: usize) -> Result<(), Failur
     let (hole, depth) = match (g.screws, k) {
         (true, 1) => (g.post_hole, top + 1.0),
         (true, _) => (pilot, (top - 1.2).min(12.0)),
-        (false, _) => (g.post_hole, ctx.layers(4.0).min(top - 1.0)),
+        (false, _) => (g.post_hole, g.post_depth[k]),
     };
     let holes: Vec<Piece> = g.posts.iter().map(|p| circle(*p, hole / 2.0)).collect();
     extrude(run, &name, "post holes", Plane::Across(top + 0.01), &holes, depth + 0.01, Op::Cut, json!({"direction": "negative"}))?;
@@ -682,22 +838,24 @@ fn build_half(run: &mut Run, ctx: &Ctx, g: &Plan, k: usize) -> Result<(), Failur
     let (pocket, lip_hole) = if g.bushings { (0.0, g.shaft.size + pr.fit_sliding + pr.hole_comp) } else { (ctx.press(g.bearing.outer), g.bearing.outer - if g.bearing.outer <= 12.0 { 1.25 } else { 2.5 }) };
     let mut through: Vec<Piece> = seats.iter().map(|x| circle([*x, 0.0], lip_hole / 2.0)).collect();
     if k == 0 {
-        // The motor's screws' and boss's slots along X, for the pinions the slot covers.
+        // The motor's screws' and boss's slots along X, for the pinions the slot covers: the boss on
+        // the pinion's axis, the screws about the face's centre.
         let m = &g.motor;
-        let c = [g.motor_x, 0.0];
+        let (x, length) = slot_along(g);
         let clear = hardware::compensated(m.thread.clearance, pr.hole_comp);
-        through.extend(m.holes().iter().flat_map(|h| slot([c[0] + h[0], c[1] + h[1]], g.slot, clear)));
-        through.extend(slot([c[0], c[1] + m.offset], g.slot, m.boss.0 + 1.0 + pr.hole_comp));
+        through.extend(g.holes.iter().flat_map(|h| slot([x + h[0], g.face_y + h[1]], length, clear)));
+        through.extend(slot([x, 0.0], length, m.boss.0 + 1.0 + pr.hole_comp));
     }
     extrude(run, &name, "holes", Plane::Across(-0.5), &through, t + 1.0, Op::Cut, json!({}))?;
     if pocket > 0.0 {
         let pockets: Vec<Piece> = seats.iter().map(|x| circle([*x, 0.0], pocket / 2.0)).collect();
         extrude(run, &name, "bearing seats", Plane::Across(t + 0.01), &pockets, g.bearing.width_shielded + 0.01, Op::Cut, json!({"direction": "negative"}))?;
     }
-    if k == 0 {
-        // The motor's face in a recess down to the plate's thickness, so its shaft reaches the spur.
-        let c = [g.motor_x, 0.0];
-        extrude(run, &name, "motor recess", Plane::Across(t + 0.01), &slot(c, g.slot, g.motor.diameter.min(2.0 * g.plate.2 - 2.0) + 1.0), t - g.plate_t + 0.01, Op::Cut, json!({"direction": "negative"}))?;
+    if k == 0 && g.plate_t < t - 1e-9 {
+        // The motor's face in a recess down to the plate's thickness, so its shaft reaches the spur:
+        // the whole of its body, wherever along the slot it sits.
+        let (x, length) = slot_along(g);
+        extrude(run, &name, "motor recess", Plane::Across(t + 0.01), &slot([x, g.face_y], length, 2.0 * g.recess_r), t - g.plate_t + 0.01, Op::Cut, json!({"direction": "negative"}))?;
     }
     // The idlers' posts: half A's a shoulder up to the idler and the journal through it into half
     // B's stub, whose shoulder comes down to the idler's other face, a socket for the journal.
@@ -728,26 +886,44 @@ fn build_half(run: &mut Run, ctx: &Ctx, g: &Plan, k: usize) -> Result<(), Failur
 }
 
 /// A shaft lying on its flat as it prints (or bought steel, a reference), drawn along its own Z.
+/// Under a slipper, the pilot of the screw that squeezes the spring in its outer end.
 fn build_shaft(run: &mut Run, ctx: &Ctx, g: &Plan, length: f64) -> Result<(), Failure> {
     let name = run.body();
+    let bed = g.shaft.bed(ctx.lean());
     if g.steel {
         extrude(run, &name, "shaft", Plane::Across(0.0), &g.shaft.bore(0.0).outline([0.0, 0.0], 0.0), length, Op::New, json!({}))?;
-        return Ok(());
+    } else {
+        extrude(run, &name, "shaft", Plane::Across(0.0), &g.shaft.outline(bed), length, Op::New, json!({}))?;
     }
-    let bed = g.shaft.bed(ctx.lean());
-    extrude(run, &name, "shaft", Plane::Across(0.0), &g.shaft.outline(bed), length, Op::New, json!({}))?;
-    run.print_face([0.0, round(bed), round(length / 2.0)])?;
+    if g.slipper.is_some() {
+        let depth = end_pilot_depth(length);
+        extrude(run, &name, "end pilot", Plane::Across(round(length + 0.5)), &[circle([0.0, 0.0], round(end_pilot(ctx) / 2.0))], depth + 0.5, Op::Cut, json!({"direction": "negative"}))?;
+    }
+    if !g.steel {
+        run.print_face([0.0, round(bed), round(length / 2.0)])?;
+    }
     Ok(())
 }
 
+/// The M3 pilot in the top shaft's outer end, for the slipper's screw.
+fn end_pilot(ctx: &Ctx) -> f64 {
+    hardware::machine_screw_cad_hole(Size::M3, hardware::ENGAGEMENT, ctx.printer.hole_comp).unwrap_or(2.5)
+}
+
+/// How deep that pilot goes, in a shaft `length` long.
+fn end_pilot_depth(length: f64) -> f64 {
+    round(8.0f64.min(length / 2.0))
+}
+
 /// The slipper's parts on the top shaft outside half A: the hub, the pads, the pressure plate and
-/// a printed spring, each placed with its own Z pointing out (−Z). Returns their parts.
+/// a printed spring, each placed with its own Z pointing out (−Z), turned about Y as the shaft is,
+/// their keys' flats on its flat. Returns their parts.
 fn build_slipper(run: &mut Run, ctx: &Ctx, g: &Plan, sl: &SlipperPlan, next: &mut dyn FnMut() -> String) -> Result<Vec<usize>, Failure> {
     let pr = &ctx.printer;
     let key = g.shaft.bore(pr.fit_snug + pr.hole_comp);
     let slide = g.shaft.bore(pr.fit_sliding + pr.hole_comp);
-    let out_z = |z: f64| Place::about_x(PI).then(&Place::shift([0.0, 0.0, round(z)]));
-    let start = -g.floor - 0.5;
+    let out_z = |z: f64| Place::about_y(PI).then(&Place::shift([0.0, 0.0, round(z)]));
+    let start = -g.floor - g.gap;
     let mut parts = Vec::new();
     // The hub: its disc on the housing's side, its boss through the spur and the pads.
     let (hub, name) = run.part(&next())?;
@@ -815,7 +991,7 @@ fn describe(g: &Plan, out: &mut Value) {
         "output_turns": if g.same_direction { "the same way as the top shaft" } else { "against the top shaft" },
         "spur_and_pinion": {"pinion": g.pinion.gear.teeth, "spur": g.spur.gear.teeth, "module_mm": round(g.module_s), "diametral_pitch": g.dp, "centre_distance_mm": round(-g.motor_x)},
         "gears_inside": {"module_mm": g.module, "top": g.top.gear.teeth, "idler": g.idler.as_ref().map(|i| i.gear.teeth), "output": g.diff.spec.ring_teeth, "shafts_mm": g.xs},
-        "motor": {"name": g.motor.name, "mesh_slot_mm": g.slot, "pinions_covered": format!("{} to {} teeth", g.pinion.gear.teeth.saturating_sub(5), g.pinion.gear.teeth + 5), "plate_mm": g.plate_t},
+        "motor": {"name": g.motor.name, "mesh_slot_mm": slot_along(g).1, "pinions_covered": pinions_covered(g), "plate_mm": g.plate_t},
         "housing": {"kind": if g.frame { "open frame" } else { "split halves" }, "length_mm": round(g.box_x.1 - g.box_x.0), "width_mm": round(2.0 * g.box_y), "inside_mm": g.width, "floor_mm": g.floor},
     });
     if g.kv > 0.0 && g.volts > 0.0 {
@@ -848,10 +1024,12 @@ fn describe(g: &Plan, out: &mut Value) {
         hw.push(format!("1 × Ø{} steel D shaft, {} mm (the top shaft)", short(g.shaft.size), short(top_shaft_length(g))));
     }
     if g.screws {
-        hw.push(format!("4 × M3 × {} socket head screws joining the halves", short(super::screw_length(g.floor + g.width - 2.0))));
+        hw.push(format!("4 × M3 × {} socket head screws joining the halves, through half B into half A", short(g.screw)));
     }
     let screws = motor::screws(&g.motor, g.plate_t, 0.0).map(|s| s.name()).unwrap_or_else(|_| format!("{} × {}", g.motor.thread.name, short(g.plate_t + 3.0)));
-    hw.push(format!("{} × {} screws for the motor ({} deep into its face at most)", g.motor.holes().len(), screws, g.motor.depth.map_or("unknown".into(), short)));
+    let left_out = g.motor.holes().len() - g.holes.len();
+    let others = if left_out > 0 { format!("; its other {left_out} holes lie by the boss, whose slot leaves their screws no seat") } else { String::new() };
+    hw.push(format!("{} × {} socket head screws for the motor ({} deep into its face at most){others}", g.holes.len(), screws, g.motor.depth.map_or("unknown".into(), short)));
     if let Some(sl) = &g.slipper {
         hw.push(format!("{} × steel washers Ø{} × 0.5 on the spur's faces, where the pads rub: a slipping printed spur melts", sl.faces, short(2.0 * sl.pad.1)));
         if sl.faces == 1 {
@@ -860,13 +1038,15 @@ fn describe(g: &Plan, out: &mut Value) {
         if !sl.spring.printed {
             hw.push(format!("1 × compression spring, {} N/mm, inside Ø{} or more, about {} long", short(sl.spring.rate), short(g.shaft.size + 1.0), short(sl.spring.free)));
         }
-        hw.push(format!("1 × M3 screw and washer into the top shaft's end, squeezing the spring {} mm", short(sl.spring.preload)));
+        let length = screw_between(1.0 + 6.0, 1.0 + end_pilot_depth(top_shaft_length(g)) - 0.5);
+        let tap = if g.steel { " (tap the steel shaft's end M3)" } else { "" };
+        hw.push(format!("1 × M3 × {} screw and a washer Ø{} or more into the top shaft's end{tap}: tightened home, the washer on the shaft's end squeezes the spring {} mm", short(length), short(sl.spring.mean.ceil()), short(sl.spring.preload)));
     }
     v["hardware"] = json!(hw);
     v["print"] = json!({
         "housing": "each half on its outer face, the bearing pockets and the walls up",
         "gears": "flat, teeth upright",
-        "shafts": "lying on their flats",
+        "shafts": if g.pin.is_some() { "lying on their flats, as the housing's pins do" } else { "lying on their flats" },
         "slipper": "the hub on its disc, the pads flat in TPU, the spring standing on its flat base ring: its diamond wire leans 45°",
     });
     if let Some(o) = out.as_object_mut() {
@@ -928,6 +1108,120 @@ mod tests {
         let sp = g.slipper.unwrap().spring;
         assert!(sp.printed);
         assert!((sp.rate - round(drive::square_coil_rate(480.0, sp.side, sp.mean, sp.turns))).abs() < 1e-9);
+    }
+
+    #[test]
+    fn every_motor_seats_in_its_recess_on_the_pinions_axis() {
+        // Every motor of the table that bolts: its body in the recess with a clearance, the recess
+        // inside the plate and clear of the box along the whole slot, the pinion on its shaft, the
+        // boss short of the pinion and the spur, and each screw it keeps with a seat beside the
+        // boss's slot.
+        let pr = Ctx::defaults().printer;
+        let mut built = 0;
+        for m in MOTORS.iter().filter(|m| m.bolts()) {
+            for v in [json!({"motor": m.key}), json!({"motor": m.key, "slipper": "dual"}), json!({"motor": m.key, "pinion_teeth": 20}), json!({"motor": m.key, "module": 0.8, "pinion_teeth": 12, "spur_teeth": 87}), json!({"motor": m.key, "tooth_size": "32p", "pinion_teeth": 12, "spur_teeth": 70})] {
+                let g = match plan_of(v.clone()) {
+                    Ok(g) => g,
+                    Err(Failure::Input(..)) => continue,
+                    Err(e) => panic!("{v}: {e:?}"),
+                };
+                built += 1;
+                assert!(2.0 * g.recess_r >= body_across(m) + 1.0 - 1e-9, "{v}: a {} body in a {} recess", body_across(m), 2.0 * g.recess_r);
+                let (x0, _, half_width) = g.plate;
+                assert!(x0 <= g.motor_x - g.slot / 2.0 - g.recess_r - 1.0 && half_width >= g.face_y.abs() + g.recess_r + 1.0, "{v}: plate {:?}", g.plate);
+                assert!(g.motor_x + g.slot_in + g.recess_r <= g.box_x.0 - 1.0 + 1e-9 && g.slot_in >= 0.0, "{v}: the recess reaches the box");
+                // The pinion on the motor's shaft: the face's centre is the shaft's offset away.
+                assert!((g.face_y + m.offset).abs() < 1e-12);
+                // The boss's tip, past the plate, stays half a millimetre short of the band the
+                // pinion and the spur turn in.
+                let boss_tip = (-g.floor + g.plate_t - m.boss.1).min(-g.floor);
+                assert!(boss_tip >= g.spur_z + 0.5 - 1e-9, "{v}: boss at {boss_tip}, the band from {}", g.spur_z);
+                // A slipper's hub, nearer the plate, is clear of the boss beside it.
+                if let Some(sl) = &g.slipper {
+                    assert!(sl.disc + 0.5 <= g.motor_x.abs() - m.boss.0 / 2.0 || -g.floor - g.gap <= boss_tip - 0.5 + 1e-9, "{v}: the hub over the boss");
+                }
+                // The screws kept, each slot a seat's width from the boss's.
+                assert!(!g.holes.is_empty());
+                let clear = hardware::compensated(m.thread.clearance, pr.hole_comp);
+                for h in &g.holes {
+                    let apart = slots_apart(*h, [0.0, m.offset], slot_along(&g).1) - clear / 2.0 - (m.boss.0 + 1.0 + pr.hole_comp) / 2.0;
+                    assert!(apart >= pr.min_wall() - 1e-9, "{v}: screw {h:?} {apart} from the boss's slot");
+                }
+                // The heads under the pinion are stood off, or clear of its teeth.
+                let (head_d, head_h) = socket_head(m.thread);
+                let reach = g.holes.iter().map(|h| h[0].hypot(h[1] + g.face_y)).fold(f64::MAX, f64::min) - head_d / 2.0;
+                assert!(reach >= g.pinion.tip() + 0.5 - 1e-9 || g.spur_z <= -g.floor - head_h - 0.5 + 1e-9, "{v}: heads at {reach}");
+            }
+        }
+        assert!(built >= 40, "{built}");
+        // The defaults' 540: Ø35.8 in a Ø37 recess on a plate 41 wide; its 4.5 boss past a 2.4
+        // plate, so the spur and pinion stand 2.6 off half A.
+        let g = plan_of(json!({})).unwrap();
+        assert_eq!((2.0 * g.recess_r, 2.0 * g.plate.2, g.plate_t, g.gap, g.spur_z), (37.0, 41.0, 2.4, 2.6, -7.8));
+        assert_eq!((g.slot, g.slot_in), (5.0, 2.5));
+        // Its M3 heads stand 12.5 from the shaft: a 17-tooth pinion's tips would sweep them.
+        assert_eq!(pinions_covered(&g), "10 to 16 teeth (a larger pinion's teeth reach the motor's screws' heads)");
+        // A 4274 by default: its slot stops 1.7 short on the box's side, and its M4 heads 12.7 from
+        // the shaft: pinions of 14 and 15 teeth.
+        let g = plan_of(json!({"motor": "4274"})).unwrap();
+        assert!(g.slot_in == 0.8 && pinions_covered(&g).starts_with("14 to 15 teeth"), "{} {}", g.slot_in, pinions_covered(&g));
+        // A 180's 15-tooth pinion reaches over its screws' heads, and its short shaft cannot reach
+        // a pinion stood off them: refused, naming the pinion.
+        assert!(matches!(plan_of(json!({"motor": "180"})), Err(Failure::Input("pinion_teeth", _))));
+        // A 37D's shaft is 7 off its face's centre, the pinion's axis; four of its six screws keep
+        // their seats. A cross face keeps the pair across the slot.
+        let g = plan_of(json!({"motor": "37d"})).unwrap();
+        assert_eq!((g.face_y, g.holes.len()), (-7.0, 4));
+        for key in ["2845", "4274", "2212", "2830"] {
+            let g = plan_of(json!({"motor": key})).unwrap();
+            assert!(g.holes.len() == 2 && g.holes.iter().all(|h| h[0] == 0.0), "{key}: {:?}", g.holes);
+        }
+    }
+
+    #[test]
+    fn the_slippers_shaft_and_screw_reach_its_spring() {
+        // The top shaft ends where the spring, squeezed as far as the reply says, ends: the screw
+        // and washer in its end, tightened home, squeeze it that far. The pilot takes the screw.
+        for v in [json!({"slipper": "single"}), json!({"slipper": "dual"}), json!({"slipper": "dual", "preload": 4}), json!({"slipper": "single", "bought_spring": true, "spring_rate": 8, "preload": 1})] {
+            let g = plan_of(v.clone()).unwrap();
+            let sl = g.slipper.as_ref().unwrap();
+            let far = g.spur_z - g.spur.face;
+            let plate_out = far - 0.5 - sl.pad_t - sl.plate_t;
+            let spring_free_end = plate_out - sl.spring.free;
+            assert!((g.shaft_end - (spring_free_end + sl.spring.preload)).abs() < 0.01, "{v}: shaft to {}, spring to {}", g.shaft_end, spring_free_end + sl.spring.preload);
+            // Through the pressure plate with room to spare, so it slides on the flat.
+            assert!(g.shaft_end < plate_out - 3.0, "{v}");
+            let depth = end_pilot_depth(top_shaft_length(&g));
+            let screw = screw_between(7.0, 1.0 + depth - 0.5);
+            assert!(screw - 1.0 <= depth && screw - 1.0 >= 3.0, "{v}: M3 × {screw} into a {depth} pilot");
+        }
+    }
+
+    #[test]
+    fn a_frames_plates_reach_round_its_posts_and_the_halves_join() {
+        // The grid moves an open frame's posts out: its plates follow them.
+        for v in [json!({"housing": "frame"}), json!({"housing": "frame", "idlers": 2}), json!({"housing": "frame", "idlers": 3, "output_teeth": 60}), json!({"housing": "frame", "top_teeth": 24, "idlers": 0, "spur_teeth": 40, "pinion_teeth": 12})] {
+            let g = match plan_of(v.clone()) {
+                Ok(g) => g,
+                Err(Failure::Input(..)) => continue,
+                Err(e) => panic!("{v}: {e:?}"),
+            };
+            for p in &g.posts {
+                assert!(p[0] - g.post_r >= g.box_x.0 + 0.5 - 1e-9 && p[0] + g.post_r <= g.box_x.1 - 0.5 + 1e-9 && p[1].abs() + g.post_r <= g.box_y - 0.5 + 1e-9, "{v}: post {p:?} off a plate {:?} {}", g.box_x, g.box_y);
+            }
+        }
+        // Printed pins fill both halves' holes but for a gap; screws reach no further than half
+        // A's pilot.
+        for frame in [false, true] {
+            let housing = if frame { "frame" } else { "halves" };
+            let g = plan_of(json!({"housing": housing})).unwrap();
+            assert_eq!(g.pin, Some(round(g.post_depth[0] + g.post_depth[1] - 0.4)));
+            assert!(stems(&g).iter().any(|s| s.starts_with("Gearbox pin 2.5 x")));
+            let g = plan_of(json!({"housing": housing, "screws": true})).unwrap();
+            let tops = if frame { [g.floor + g.width, g.floor] } else { [g.floor + g.width / 2.0, g.floor + g.width / 2.0] };
+            let pilot = (tops[0] - 1.2).min(12.0);
+            assert!(g.pin.is_none() && g.screw <= tops[1] + pilot - 0.5 && g.screw >= tops[1] + 4.0, "{housing}: M3 × {} through {} into {pilot}", g.screw, tops[1]);
+        }
     }
 
     #[test]

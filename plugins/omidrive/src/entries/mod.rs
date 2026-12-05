@@ -416,6 +416,17 @@ pub(crate) fn screw_length(need: f64) -> f64 {
     SCREW_LENGTHS.into_iter().find(|l| *l >= need - 1e-9).unwrap_or(50.0)
 }
 
+/// The shortest screw sold at least `need` long when it is no longer than `most`; else the longest
+/// sold no longer than `most`.
+pub(crate) fn screw_between(need: f64, most: f64) -> f64 {
+    let l = screw_length(need);
+    if l <= most + 1e-9 {
+        l
+    } else {
+        SCREW_LENGTHS.into_iter().filter(|x| *x <= most + 1e-9).fold(SCREW_LENGTHS[0], f64::max)
+    }
+}
+
 /// A size given at 1/10, at this scale: `tenth` rounded to `step`, at least `min`; a size typed is
 /// used as it is.
 pub(crate) fn scaled(p: &Params, key: &str, ctx: &Ctx, tenth: f64, min: f64, step: f64) -> f64 {

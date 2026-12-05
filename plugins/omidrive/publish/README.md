@@ -272,7 +272,8 @@ inner, the case at their mean. A **locked** one (a spool) keys both outdrives in
   grows from 1 at 1/10 until the ring clears the case.
 
 Every gear prints without supports: side gears and the ring on their back faces, the spiders and a
-bevel pinion upside down on a flat cut across their toes. The case turns on a revolute joint, the
+bevel pinion upside down on a flat cut across their toes (a side gear smaller than its spiders
+too, without the hub the others reach towards the cross with). The case turns on a revolute joint, the
 pinion drives it through a coupling, and each side gear and spider turns on the case: drive the
 pinion's joint and both outdrives turn; drive side gear A on its case and the outdrives turn
 opposite ways, the spiders spinning at (ω_A − ω_B) / 2 × side / spider. The case's other half, its
@@ -302,15 +303,23 @@ output's speed and the car's top speed from the motor's kV, the battery and the 
 torque multiplier less 5 % at each mesh.
 
 The pinion and spur are sized by **module** or by RC cars' **diametral pitch** (32P, 48P, 64P).
-Half A's floor is the **motor's plate**, recessed under its face, its holes slotted along the mesh
-for pinions of ten teeth fewer or more: the motors are omicore's table, which OmiPower's mounts
-share. A box without idlers sets the differential so close to the top shaft that a large spur
-would reach its outdrive; that is refused.
+Half A's floor is the **motor's plate**: the motor's body sits in a recess the can's size and a
+clearance across, its shaft on the pinion's axis (a Pololu 37D's is 7 mm off its face's centre),
+its screws and boss in slots along the mesh for pinions of five teeth more and up to five fewer
+(fewer only as far as the motor stays clear of the box). A screw whose slot would run into the
+boss's has nothing to bear on and is left out: a cross-drilled face bolts by the pair across the
+slot. The pinion and spur stand half a millimetre clear of the motor's boss where it stands out of
+the plate, and of its screws' heads where their teeth reach over them; a motor whose shaft cannot
+reach that far is refused. The motors are omicore's table, which OmiPower's mounts share. A box
+without idlers sets the differential so close to the top shaft that a large spur would reach its
+outdrive; that is refused.
 
-The **housing** is two **split halves**, a floor and walls round the gears each, joined by printed
-pins or M3 screws at four corners, or an **open frame**: two plates on four posts on the Omi grid,
-the gears in the open. The shafts run in bought bearings from omicore's table (or printed
-bushings), their seats in the floors; the idlers turn on posts. Each part prints flat.
+The **housing** is two **split halves**, a floor and walls round the gears each, joined by four
+printed pins pressed into the posts at its corners, or by M3 screws through half B into pilots in
+half A; or an **open frame**: two plates on four posts on the Omi grid, the plates reaching round
+the posts wherever the grid puts them, the gears in the open. The shafts run in bought bearings
+from omicore's table (or printed bushings), their seats in the floors; the idlers turn on posts.
+Each part prints flat.
 
 ![A gearbox with one half of its case opened out: its gears, the slipper clutch's spring and the outdrive cup](images/gearbox.png)
 
@@ -319,8 +328,10 @@ bushings), their seats in the floors; the idlers turn on posts. Each part prints
 A slipper clutch lets the spur slip on its shaft past a torque, so a landing or a stall does not
 strip the gears. The spur turns free on the hub's boss between TPU **pads** (one, a thrust washer
 on its other face, or two), squeezed by a **pressure plate** and a **spring** that a screw on the
-shaft's end compresses. The slip torque is T = n μ F r: n friction faces, μ = 0.35 for TPU on
-steel washers, F the spring's force (its rate times its squeeze), r the pads' mean radius.
+shaft's end compresses. The top shaft ends where the spring, squeezed as far as you ask, ends: an
+M3 screw and a washer in the pilot in its end, tightened home, squeeze it that far. The slip
+torque is T = n μ F r: n friction faces, μ = 0.35 for TPU on steel washers, F the spring's force
+(its rate times its squeeze), r the pads' mean radius.
 
 The spring is **printed** (a coil of diamond wire, standing on its base ring, every face at 45°,
 its rate k = G a⁴ / (5.586 D³ n) for its square wire) or **bought**, its rate from its maker's
@@ -337,8 +348,12 @@ on: its pin through the shaft's cross hole, an M3 screw and washer in its end.
 
 The housing splits on the plane through the axle and the pinion into an upper and a lower half,
 each printed on that face: its domes rise from the bed, and every hollow inside is roofed at 45°,
-the differential's chamber up to a short flat. Four **M3 screws** join the halves through bosses
-beside the tubes, so the housing opens to service the differential. The pumpkin is round and low.
+the differential's chamber up to a short flat (lowered on large rings, so its corners keep a wall).
+The neck keeps a wall over the pointed roofs of the pinion's chamber and its bearings' pocket, the
+chamber starting at the pinion's toe. Four **M3 screws** join the halves through bosses beside the
+tubes, so the housing opens to service the differential. The pumpkin is round and low. With
+**printed bushings** the half-shafts slide in the housing beside the differential and at each end,
+the bore between them clearing them.
 
 - **Link mounts**: lugs under the tubes for the lower links, with one upper lug on the pumpkin for
   a 3-link, an upper **fin** whose ends the two upper links screw into for a 4-link, or a lug for a

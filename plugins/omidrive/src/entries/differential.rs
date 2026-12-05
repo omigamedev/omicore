@@ -395,13 +395,17 @@ pub fn plan(spec: &Spec, ctx: &Ctx) -> Result<Diff, Failure> {
     }
     let spider = Bevel::of(probe.stem.clone(), probe.gear.clone(), Bore::round(pin, sliding), blame_spider, "cross_pin", wall, preview)?;
     let key = Section::new(Profile::D, s, 0.0).bore(snug);
-    let side = Bevel::of(format!("{} side gear z{} m{}", spec.tag, spec.side_teeth, short(m)), bevel(spec.side_teeth, spec.spider_teeth, m, spec.pressure_angle), key, blame_side, "side_teeth", wall, preview)?;
+    // A spool has no side gears: the case is sized as an open one's, the shafts keyed into it.
+    let side_key = if spec.open { key } else { Bore::NONE };
+    let side = Bevel::of(format!("{} side gear z{} m{}", spec.tag, spec.side_teeth, short(m)), bevel(spec.side_teeth, spec.spider_teeth, m, spec.pressure_angle), side_key, blame_side, "side_teeth", wall, preview)?;
     let a_sp = spider.apex();
     let a_sd = side.apex();
-    // The side gears' hub, on their front faces towards the cross: as wide as the spiders' toes allow.
+    // The side gears' hub, on their front faces towards the cross: as wide as the spiders' toes
+    // allow. A side gear smaller than its spiders prints on the flat across its toe, where a hub
+    // would stand: it has none.
     let hub_r = (side.front_radius() - 0.2).min(a_sp - spider.toe_z() - 0.5);
     let hub_h = round(a_sd - side.front_z() - (pin / 2.0 + 0.8));
-    let side_hub = (spec.open && hub_r >= key.reach() + wall && hub_h >= 0.6).then(|| (round(hub_r), hub_h));
+    let side_hub = (spec.open && !side.toe_down && hub_r >= key.reach() + wall && hub_h >= 0.6).then(|| (round(hub_r), hub_h));
     // The case: its cavity round the spiders' backs and the side gears, the side gears' backs on a
     // floor behind a 0.5 mm thrust washer.
     let gap = pr.gap.max(0.3);
@@ -828,8 +832,7 @@ pub fn build(run: &mut Run, ctx: &Ctx, d: &Diff, at: Place, on: Option<usize>, j
     }
     // The outdrive shafts, their flats where the side gears' (or the case's) keys are.
     let mut outdrives = Vec::new();
-    let flats = [side_places[0].direction([0.0, 1.0, 0.0]), side_places[1].direction([0.0, 1.0, 0.0])];
-    let flats = if d.spec.open { flats } else { [[0.0, 1.0, 0.0], [0.0, -1.0, 0.0]] };
+    let flats = outdrive_flats(d);
     let mut built = Vec::new();
     for s in &d.stubs {
         let (part, _) = run.part(&next())?;
@@ -933,6 +936,17 @@ pub fn spin_for(orient: &Place, target: V3) -> f64 {
 
 /// Where the side gears go in the case's frame: A on −Z, its back on the floor behind its washer,
 /// a tooth on +X (or a gap, when the spiders' teeth are odd); B turned over on +Z.
+/// Which way the flats of the shafts out of each side face, A's and B's: where the side gears'
+/// keys have theirs, or a spool's case halves', the second turned over.
+pub fn outdrive_flats(d: &Diff) -> [[f64; 3]; 2] {
+    if d.spec.open {
+        let s = side_places(d);
+        [s[0].direction([0.0, 1.0, 0.0]), s[1].direction([0.0, 1.0, 0.0])]
+    } else {
+        [[0.0, 1.0, 0.0], [0.0, -1.0, 0.0]]
+    }
+}
+
 pub fn side_places(d: &Diff) -> [Place; 2] {
     let Some(side) = &d.side else { return [Place::HOME, Place::HOME] };
     let a = side.apex();
@@ -1335,5 +1349,34 @@ mod tests {
         // From the scale, the ring grows to fit the case: a 40 tooth spur ring at module 1.05.
         let d = plan_of(json!({"layout": "centre"})).unwrap();
         assert!(d.spec.ring_module > 1.0 && d.spec.ring_module < 1.2, "{}", d.spec.ring_module);
+    }
+
+    #[test]
+    fn a_side_gear_printed_on_its_toe_has_no_hub_there() {
+        // Smaller than its spiders, a side gear leans under 45° and prints on the flat across its
+        // toe: a hub on that face would stand off the bed.
+        for (spider, side) in [(18, 16), (20, 14), (16, 16), (10, 16)] {
+            let d = plan_of(json!({"diff": "open", "spiders": "2", "spider_teeth": spider, "side_teeth": side})).unwrap();
+            let s = d.side.as_ref().unwrap();
+            assert!(!s.toe_down || d.side_hub.is_none(), "{spider}/{side}");
+            if let Some((_, h)) = d.side_hub {
+                assert!(s.front_z() + h <= s.apex(), "{spider}/{side}");
+            }
+        }
+        assert!(plan_of(json!({})).unwrap().side_hub.is_some());
+    }
+
+    #[test]
+    fn a_spool_is_not_refused_on_the_side_gears_it_has_none_of() {
+        // A 12 mm shaft's D in a 16-tooth side gear leaves no wall: an open differential refuses
+        // it on side_teeth, a spool, with no side gears, does not.
+        let e = super::super::axle::entry();
+        let ctx = Ctx::defaults();
+        for (diff, refused) in [("open", true), ("spool", false)] {
+            let v = json!({"diff": diff, "hex": "24"});
+            let p = Params::check(&e, &v).unwrap();
+            let got = super::super::axle::plan(&p, &ctx);
+            assert_eq!(matches!(got, Err(Failure::Input("side_teeth", _))), refused, "{diff}: {:?}", got.err());
+        }
     }
 }
