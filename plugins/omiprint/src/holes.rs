@@ -914,8 +914,8 @@ fn tapped(plan: &mut Plan, spec: &Spec, site: &Site, p: &Printer, t: Thread) -> 
     if depth.is_some() && site.facing == Facing::Down && !site.level {
         return Err(refuse_leaning(site));
     }
-    // The drill as drawn: the standard tap drill. SolidCraft 0.52's `solid.hole` refuses a
-    // modelled thread's drill past it ("too little of the thread would engage"); 0.51.2 took up
+    // The drill as drawn: the standard tap drill. SolidCraft 0.54's `solid.hole` refuses a
+    // modelled thread's drill past it ("too little of the thread would engage"); 0.51 and 0.52 took up
     // to 5 % more. So the hole compensation is not added to a printed thread's core.
     let drill = r6(t.drill);
     if site.facing == Facing::Down && depth.is_some_and(|d| !cone_fits(d, drill / 2.0, site, p)) {
@@ -1255,7 +1255,7 @@ mod tests {
     fn a_printed_thread_stands_upright_with_a_start_chamfer() {
         let s = spec(Kind::Tapped(THREADS[1]));
         let p = plan(&s, &site(Facing::Up, 20.0, 20.0), &printer()).unwrap();
-        // M8: the standard 6.8 drill, no compensation (SolidCraft 0.52 refuses a wider one), a
+        // M8: the standard 6.8 drill, no compensation (SolidCraft 0.54 refuses a wider one), a
         // chamfer out to 8 + 1.25.
         assert_eq!(drill(&p), &Drill { diameter: 6.8, depth: None, recess: Recess::Countersink { diameter: 9.25, angle: 90.0 }, tip: None, thread: Some("M8") });
         assert!(p.notes.iter().any(|n| n.contains("without the hole compensation")));

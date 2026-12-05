@@ -299,7 +299,7 @@ has nothing to edit: run it again.
 - **Scripts** edit a mold by running its command with `op`, the record's key that the Edit form
   fills in, and only the inputs that change: `omimold.mold {"op": "1", "wall": 8}`. The rest come
   from the record. An input shown only for some choice needs that choice given with it, as
-  SolidCraft 0.52 drops it otherwise: `omimold.ring-mold {"op": "1", "source": "numbers", "width":
+  SolidCraft 0.54 drops it otherwise: `omimold.ring-mold {"op": "1", "source": "numbers", "width":
   30}`. An input the mold as made would not read is refused, with the field to give with it.
 - The records live in the design: they are there after it is saved and opened again, they follow
   **Undo**, and a design opened without OmiMold keeps them as they are.

@@ -1,6 +1,6 @@
 {
   "entry": "spur",
-  "description": "The recorded custom-fit spur given a new backlash with the fit that shows it (SolidCraft 0.52 drops an input a script gives without its choice): the rest of the fit kept",
+  "description": "The recorded custom-fit spur given a new backlash with the fit that shows it (SolidCraft 0.54 drops an input a script gives without its choice): the rest of the fit kept",
   "params": {
     "fit": "custom",
     "backlash": 0.3,

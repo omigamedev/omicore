@@ -98,7 +98,7 @@ cases = [
     ("steering-wheel-alone", "steering", "The linkage alone for a 120 mm wheel: its balls 8 mm over the hub, 68 mm up", {"knuckles": False, "wheel": 120}, None, {"linkage": {"balls_height_mm": 68.0}}),
     ("steering-long-link-refused", "steering", "Kingpins 400 mm apart with 15 mm arms are refused: their drag link would be 295 mm, past a ball joint's 250", {"kingpins": 400}, None, None, "invalid_input"),
     ("steering-horn-refused", "steering", "A bought horn's saver with 15 mm arms is refused: their ball seats would fall between its spokes", {"horn": "bought", "arm": 15}, None, None, "invalid_input"),
-    ("steering-micro-threaded", "steering", "A micro servo's 21T saver, 60 % Ackermann, the links rod ends on threaded rods and bought balls (to 0.2 %: SolidCraft 0.52 draws a modelled thread's end 0.04 mm lower than 0.51 did)",
+    ("steering-micro-threaded", "steering", "A micro servo's 21T saver, 60 % Ackermann, the links rod ends on threaded rods and bought balls (to 0.2 %: SolidCraft 0.54 draws a modelled thread's end 0.04 mm lower than 0.51 did)",
      {"servo": "micro", "rod": "threaded", "ball": "bought", "bought_ball": "auto", "ackermann": 60},
      None, faces("Servo saver 21T", "Bellcrank", "Bellcrank post", "Drag link end 4.8 snap M3", "Tie rod end 4.8 snap M3", "Knuckle left", "Stub axle 5 x 17.4", "Knuckle right"), None, True, 0.002),
     ("steering-refused", "steering", "Kingpins too close for the steering arms are refused", {"kingpins": 90}, None, None, "invalid_input"),

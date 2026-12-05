@@ -280,7 +280,7 @@ horn or a reference body, and opens the form that made it, filled in: change any
 - **Scripts** edit a part by running its command with `op`, the record's key that the Edit form
   fills in, and only the inputs that change: `omipower.battery {"op": "1", "series": 3}`. The rest
   come from the record. An input shown only for some choice needs that choice given with it, as
-  SolidCraft 0.52 drops it otherwise: `omipower.battery {"op": "1", "cell": "custom",
+  SolidCraft 0.54 drops it otherwise: `omipower.battery {"op": "1", "cell": "custom",
   "cell_diameter": 21}`. An input the part as made would not read (a custom cell's size for an AA
   holder) is refused, with the field to give with it.
 - The records live in the design: they are there after it is saved and opened again, they follow

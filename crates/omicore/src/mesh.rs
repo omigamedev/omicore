@@ -945,7 +945,7 @@ mod tests {
 
     #[test]
     fn a_body_of_flat_faces_is_bounded_by_its_edges_and_faces_and_read_up_to_the_budget() {
-        // Bodies of flat faces SolidCraft 0.52.0 meshed: inspect.measure's counts, and the
+        // Bodies of flat faces SolidCraft 0.54.1 meshed: inspect.measure's counts, and the
         // triangles model.mesh gave (the same at every chord; none: refused, over the budget).
         let flat = |v: f64, e: f64, f: f64| json!({"vertices": v, "edges": e, "faces": f, "face_types": {"plane": f}, "area_mm2": 1.0, "volume_mm3": 1.0, "bbox": {"min": [0, 0, 0], "max": [400, 400, 6]}});
         let cases = [
