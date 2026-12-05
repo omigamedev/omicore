@@ -258,6 +258,8 @@ BY_OMILASER = {
         ("laser", {}), ("gear-plate", {"teeth": 12, "layers": 1}), ("plate", {"columns": 2, "rows": 2}),
         ("engrave-jig", {"part": TAG, "rows": 1, "columns": 2}), ("layout", {"width": 120, "height": 60}),
     ]),
+    # A laminated gear's three layers, glued up one over the other where Gear plate made them.
+    "omilaser-gear-stack.sc": ("jig-parts.sc", [("laser", {}), ("gear-plate", {"teeth": 12})]),
 }
 OMILASER_TESTS = HERE.parents[1] / "omilaser" / "plugin-tests"
 
@@ -337,6 +339,22 @@ def check_jig(text):
     return problems
 
 
+def check_stack(text):
+    """A stack's three layers where the design lays them: three parts' groups whose cuts lie side by
+    side, none over another, the bottom one where it was made (about the origin), and the notes
+    saying the other two moved."""
+    root, groups, settings, notes = lbrn2_tree(text)
+    spans = sorted((min(x), max(x)) for x in ([x for s in shapes(g, 2) for x in xs(s)] for g in groups) if x)
+    problems = [] if len(spans) == 3 else [f"{len(spans)} parts with cuts, not the stack's 3 layers"]
+    if any(a[1] >= b[0] for a, b in zip(spans, spans[1:])):
+        problems.append(f"the layers' cuts overlap: {spans}")
+    if spans and not spans[0][0] < 0 < spans[0][1]:
+        problems.append(f"the bottom layer is not where it was made: {spans[0]}")
+    if "lie over other parts in the design" not in notes and "lies over other parts in the design" not in notes:
+        problems.append("the notes don't say which layers moved")
+    return problems
+
+
 def check_svg(text, sheets):
     """An SVG with the artwork in C06's cyan, and `sheets` layout sheets' groups."""
     problems = [] if 'stroke="#00E0E0"' in text else ["no stroke in C06's cyan"]
@@ -353,6 +371,7 @@ CHECKS = {
     "svg-omilaser-layout": lambda t: check_svg(t, 2),
     "lbrn2-omilaser-jig": check_jig,
     "svg-omilaser-jig": lambda t: check_svg(t, 0),
+    "lbrn2-omilaser-gear-stack-as-placed": check_stack,
 }
 
 # (case, slot, what it shows, options, design, error kind and message it expects instead)
@@ -372,6 +391,7 @@ CASES = [
     ("svg-omilaser-layout", "svg", "The laid-out design as an SVG: a group for each sheet, the jig's artwork in C06's cyan", {}, "omilaser-layout.sc", None),
     ("lbrn2-omilaser-jig", "lbrn2", "OmiLaser's engraving jig round a printed tag, 2 x 3 pockets: its serial numbers over the pockets on C06 Jig artwork, its output off; the crosshairs scored on C01 and on T1", {}, "omilaser-jig.sc", None),
     ("svg-omilaser-jig", "svg", "The engraving jig as an SVG: the serial numbers in C06's cyan, which LightBurn puts on C06", {}, "omilaser-jig.sc", None),
+    ("lbrn2-omilaser-gear-stack-as-placed", "lbrn2", "A laminated gear's three layers, glued up where Gear plate made them, where the design lays them: the bottom layer where it lies, each one above it 20 mm to the right of those below, so no cut runs over another", {"placement": "design"}, "omilaser-gear-stack.sc", None),
     ("lbrn2-refused-no-laser-parts", "lbrn2", "A design whose sketches name no laser part: refused, saying how OmiLaser names them", {}, "no-laser-parts.sc", ("unsupported", "the design has no laser parts")),
     ("svg-refused-empty-design", "svg", "An empty design: refused", {}, None, ("unsupported", "the design has no laser parts")),
 ]
