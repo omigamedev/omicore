@@ -1319,6 +1319,11 @@ fn the_tensioner_stands_clear_of_every_road_wheels_axle_as_it_slides() {
     use omicore::outline::clearance;
     let mut checked = 0;
     for n in [8, 10, 12, 16, 18, 24, 28] {
+        // The scale's road wheels are where they would be without a tensioner.
+        let mut h = Fake::default();
+        h.set_param("omi_scale", &n.to_string(), "");
+        let (with, without) = (track_plan(&h, json!({})).unwrap(), track_plan(&h, json!({"tensioner": false})).unwrap());
+        assert_eq!(with.wheels, without.wheels, "1/{n}");
         for base in [json!({}), json!({"teeth": 8}), json!({"teeth": 20}), json!({"wheel": 10}), json!({"bearing": "ball", "pin": "printed", "centre": 120}), json!({"plane": "XY"})] {
             // As many road wheels as fit, then every count from one up.
             let mut h = Fake::default();
