@@ -1,0 +1,66 @@
+{
+  "entry": "split",
+  "description": "The beam with a rib 1 mm thick along its top, cut to glue: the rib's cut edges keep sharp, as 0.5 mm chamfers along them would meet across it, which SolidCraft refuses, ending the run; the rest of each cut face is chamfered",
+  "params": {
+    "body": [
+      {
+        "type": "body",
+        "name": "Beam"
+      }
+    ],
+    "joint": "glue"
+  },
+  "design": "beam-ribbed.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "print_faces": [
+          "Beam A1",
+          "Beam A2"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 971950.6
+      },
+      "bodies": [
+        {
+          "name": "Beam A1",
+          "volume_mm3": 485975.3,
+          "bbox": {
+            "min": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              200.0,
+              60.0,
+              70.0
+            ]
+          }
+        },
+        {
+          "name": "Beam A2",
+          "volume_mm3": 485975.3,
+          "bbox": {
+            "min": [
+              200.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              400.0,
+              60.0,
+              70.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

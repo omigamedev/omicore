@@ -1,0 +1,67 @@
+{
+  "entry": "split",
+  "description": "A post 4 x 4 cut to glue with 0.8 mm chamfers: 2.4 mm of each cut face is left flat between two across it, so all four edges take theirs",
+  "params": {
+    "body": [
+      {
+        "type": "body",
+        "name": "Post"
+      }
+    ],
+    "joint": "glue",
+    "chamfer": 0.8
+  },
+  "design": "post.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "print_faces": [
+          "Post A1",
+          "Post A2"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 6391.125
+      },
+      "bodies": [
+        {
+          "name": "Post A1",
+          "volume_mm3": 3195.563,
+          "bbox": {
+            "min": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              200.0,
+              4.0,
+              4.0
+            ]
+          }
+        },
+        {
+          "name": "Post A2",
+          "volume_mm3": 3195.563,
+          "bbox": {
+            "min": [
+              200.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              400.0,
+              4.0,
+              4.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

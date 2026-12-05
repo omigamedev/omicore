@@ -174,6 +174,13 @@ fixtures = {
         cmd("sketch.line", points=[[150, -20], [150, 80]]),
         cmd("sketch.finish"),
     ],
+    # The beam with a rib 1 mm thick and 30 tall along the middle of its top.
+    "beam-ribbed.sc": [
+        cmd("solid.box", length=400, width=60, height=40, corner=[0, 0, 0], name="Beam", body_name="Beam"),
+        cmd("solid.box", length=400, width=1, height=30, corner=[0, 29.5, 40], name="Rib", operation="join", targets=["Beam"]),
+    ],
+    # A post 400 x 4 x 4.
+    "post.sc": [cmd("solid.box", length=400, width=4, height=4, corner=[0, 0, 0], name="Post", body_name="Post")],
     # A chassis plate 320 x 120 x 5 with a row of nine M4 mounting holes.
     "chassis.sc": [cmd("solid.box", length=320, width=120, height=5, corner=[0, 0, 0], name="Chassis", body_name="Chassis")] + [
         cmd("solid.cylinder", diameter=4.2, height=10, base=[20 + 35 * k, 60, -1], name=f"Mount {k + 1}", operation="cut", targets=["Chassis"]) for k in range(9)],
@@ -296,6 +303,10 @@ cases = [
      {"passed": True, "joint": "magnets", **faces("Beam A1", "Beam A2")}, None),
     ("split-apart", "split", "The beam cut to glue, its pieces moved 20 mm apart", {"body": body("Beam"), "joint": "glue", "apart": 20}, "beam.sc",
      {"passed": True, **faces("Beam A1", "Beam A2")}, None, True),
+    ("split-rib", "split", "The beam with a rib 1 mm thick along its top, cut to glue: the rib's cut edges keep sharp, as 0.5 mm chamfers along them would meet across it, which SolidCraft refuses, ending the run; the rest of each cut face is chamfered", {"body": body("Beam"), "joint": "glue"}, "beam-ribbed.sc",
+     {"passed": True, **faces("Beam A1", "Beam A2")}, None, True),
+    ("split-post", "split", "A post 4 x 4 cut to glue with 0.8 mm chamfers: 2.4 mm of each cut face is left flat between two across it, so all four edges take theirs", {"body": body("Post"), "joint": "glue", "chamfer": 0.8}, "post.sc",
+     {"passed": True, **faces("Post A1", "Post A2")}, None, True),
     ("split-planes", "split", "The beam cut along a face picked on a marker standing across it, 120 mm along", {"body": body("Beam"), "mode": "planes", "joint": "glue", "cuts": [face([120, 30, 20], LEFT, "Marker")]}, "beam-marked.sc",
      {"passed": True, **faces("Beam A1", "Beam A2")}, None, True),
     SKETCH_LINE,
