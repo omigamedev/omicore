@@ -927,6 +927,45 @@ fn a_servo_mount_holds_its_servo_and_the_steering_post_is_the_steering_s() {
 }
 
 #[test]
+fn a_bellcrank_post_s_boss_stands_clear_of_its_grid_holes_at_every_scale() {
+    use omicore::outline::Piece;
+    // At 1/24 the Omi grid's holes one pitch out, 5 mm, would lie under the 4.5 mm boss: they go
+    // a pitch further out wherever one would leave less than two lines of wall to the boss.
+    let wall = settings::Printer::default().min_wall();
+    let circles = |pieces: &[Piece]| -> Vec<(omicore::outline::P, f64)> { pieces.iter().filter_map(|p| if let Piece::Circle { c, r } = p { Some((*c, *r)) } else { None }).collect() };
+    for n in [8, 10, 12, 14, 16, 18, 24, 28] {
+        for grid in ["omi", "toy"] {
+            let pitch = omicore::grid::Grid::of(grid, settings::Scale { n: f64::from(n) }).unwrap().pitch;
+            for (entry, params, stem) in [("bracket", json!({"kind": "steering", "grid": grid}), "Steering post 8"), ("steering", json!({"grid": grid}), "Bellcrank post")] {
+                let (h, out) = built_at(n, entry, params);
+                let boss = circles(&h.sketch(&format!("{stem} boss profile")).unwrap());
+                let holes = circles(&h.sketch(&format!("{stem} base profile")).unwrap());
+                assert_eq!((boss.len(), holes.len()), (1, 2), "1/{n} {grid} {entry}");
+                let (centre, radius) = boss[0];
+                for (c, r) in &holes {
+                    let clear = (c[0] - centre[0]).hypot(c[1] - centre[1]) - r - radius;
+                    assert!(clear >= wall - 1e-9, "1/{n} {grid} {entry}: a hole {clear} mm from the boss");
+                    // On the grid's points about the boss's axis, the nearest that are clear.
+                    let k = (c[0] - centre[0]).abs() / pitch;
+                    assert!((k - k.round()).abs() < 1e-6 && (k < 1.5 || clear - pitch < wall), "1/{n} {grid} {entry}: {k} pitches out");
+                }
+                if entry == "bracket" {
+                    assert_eq!(num(&out["post_mm"]["holes_apart"]), (holes[1].0[0] - holes[0].0[0]).abs(), "1/{n} {grid}");
+                    // Its print face lies deep in the base's foot and clear of the pivot's pilot.
+                    assert!(depth_in(&h, &format!("{stem} base foot profile")) >= omicore::kit::PRINT_FACE_MARGIN, "1/{n} {grid}");
+                    let pilot = circles(&h.sketch(&format!("{stem} pivot pilot profile")).unwrap())[0];
+                    let at = &h.print_faces.last().unwrap().2;
+                    assert!(num(&at[0]).hypot(num(&at[1])) - pilot.1 >= omicore::kit::PRINT_FACE_MARGIN, "1/{n} {grid}");
+                }
+            }
+        }
+    }
+    // One pitch out down to 1/12 on the Omi grid, and on the toy grid; two from 1/14.
+    let apart = |n: u32, grid: &str| num(&built_at(n, "bracket", json!({"kind": "steering", "grid": grid})).1["post_mm"]["holes_apart"]);
+    assert_eq!([apart(10, "omi"), apart(12, "omi"), apart(24, "toy"), apart(14, "omi"), apart(24, "omi")], [20.0, 17.0, 16.0, 28.0, 20.0]);
+}
+
+#[test]
 fn brackets_refuse_what_cannot_be_built_before_they_build() {
     assert_eq!(refused("bracket", json!({"kind": "gusset", "holes_b": 1})), "holes_b");
     assert_eq!(refused("bracket", json!({"kind": "tower", "height": 30, "holes_b": 4})), "holes_b");
