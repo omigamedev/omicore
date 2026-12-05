@@ -406,7 +406,14 @@ Before it changes anything, Split plans every cut and every connector, sizes the
 printer profile, and refuses what can't be done, with the field to change: a section with no room
 for two connectors, a piece too thin across one of its cuts for the joint (cuts you place 8 mm
 apart leave no room for dowels from both), a plate joint on a part that is no plate, a part too
-detailed for SolidCraft to hand over its mesh, more pieces than one run can make (a run has 256 SolidCraft commands; split such a part in two runs).
+detailed for SolidCraft to hand over its mesh, and a split that would take more commands than one
+run may send. SolidCraft ends a run past its 256 host calls, progress reports included, so Split
+counts every call the split will take before it sends one (each cut, each connector's hole, each
+lap screw's hole and nut trap, each jigsaw tab, each piece's check) and keeps 10 for Edit part. Past
+that it names what to change: fewer connectors on each seam, larger lap screws (they stand further
+apart), a longer tab pitch, or fewer cuts, columns or rows; a part that needs more pieces than that
+is split in two runs, cut in two first along a plane you place. The calls left over go to reading
+each piece's mesh finer for its check, up to eight requests each, as **Print check** does.
 
 ### Where to cut
 

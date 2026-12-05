@@ -1855,3 +1855,63 @@ fn lap_screws_keep_twice_their_diameter_from_the_plates_edges() {
         assert!(out["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().starts_with(&warned)), "{}", out["warnings"]);
     }
 }
+
+/// A split of a box `size` with `params`, counted as SolidCraft counts its calls: the calls it
+/// sent, the calls it planned before sending any, the mesh requests it gave each piece, its reply
+/// and the design.
+fn split_counted(size: [f64; 3], params: Value) -> (usize, usize, usize, Result<Value, Failure>, Fake) {
+    let mut h = Fake::default();
+    h.add_block("Part", 0, [0.0; 3], size);
+    let mut p = params;
+    p["body"] = body_pick("Part");
+    entries::split::PLANNED.with(|c| c.set((0, 0)));
+    let mut host = Counting { fake: h, calls: 0, corners: vec![] };
+    let out = entries::execute(&mut host, "split", &p);
+    let (planned, mesh) = entries::split::PLANNED.with(|c| c.get());
+    (host.calls, planned, mesh, out, host.fake)
+}
+
+#[test]
+fn a_split_counts_every_call_before_it_sends_one_and_stays_within_a_run() {
+    use entries::split::{BUDGET, CYLINDER_CALLS, PROBE_CALLS};
+    const { assert!(BUDGET <= 256) };
+    // The largest runs of each kind of joint: a lap with eight nut-trapped M3 screws on its seam,
+    // or M5s on two seams; a grid of six tiles with jigsaw edges; four pieces with eight dowels or
+    // magnets on each seam; keys.
+    for (size, params) in [
+        ([320.0, 120.0, 12.0], json!({"joint": "lap", "mode": "grid", "columns": 2, "rows": 1, "apart": 10})),
+        ([320.0, 120.0, 12.0], json!({"joint": "lap", "mode": "grid", "columns": 3, "rows": 1, "screw": "M5"})),
+        ([320.0, 120.0, 5.0], json!({"joint": "lap"})),
+        ([600.0, 400.0, 6.0], json!({"joint": "jigsaw", "mode": "grid"})),
+        ([800.0, 200.0, 200.0], json!({"count": 8})),
+        ([800.0, 200.0, 200.0], json!({"joint": "magnet", "count": 8, "apart": 10})),
+        ([400.0, 60.0, 40.0], json!({"joint": "key"})),
+    ] {
+        let (sent, planned, mesh, out, _) = split_counted(size, params.clone());
+        let pieces = out.as_ref().unwrap_or_else(|e| panic!("{params}: {e:?}"))["pieces"].as_array().unwrap().len();
+        assert!(sent <= planned && planned <= BUDGET, "{params}: {sent} sent, {planned} planned");
+        // A box's pieces mesh in one request and have no holes or curved regions to classify, no
+        // component was active to make so again, and only the design's first part is grounded, to
+        // be freed before it moves apart: a lap's run sends every other call it planned.
+        if params["joint"] == "lap" {
+            let grounded = if params.get("apart").is_some() { pieces - 1 } else { 0 };
+            assert_eq!(sent + pieces * (mesh - 1 + CYLINDER_CALLS + PROBE_CALLS) + 1 + grounded, planned, "{params}");
+        }
+    }
+    // Eight nut-trapped M3 screws on each of two seams: more than a run may send, so it is refused
+    // for the screws (larger ones stand further apart) before anything changes. M5s fit, above.
+    let (sent, _, _, out, h) = split_counted([320.0, 120.0, 12.0], json!({"joint": "lap", "mode": "grid", "columns": 3, "rows": 1}));
+    match out {
+        Err(Failure::Input("screw", why)) => assert!(why.contains("would take 290 SolidCraft commands") && why.contains("use larger screws") && why.contains("fewer columns or rows"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(edits(&h).iter().all(|c| *c == "plugin.preview"), "{:?}", edits(&h));
+    assert!(sent < 20, "{sent}");
+    // Twelve pieces with eight dowels on each part of their seams: refused for the connectors.
+    let (_, _, _, out, h) = split_counted([1000.0, 300.0, 300.0], json!({"count": 8}));
+    match out {
+        Err(Failure::Input("count", why)) => assert!(why.contains("set fewer connectors on each part of a seam"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(edits(&h).iter().all(|c| *c == "plugin.preview"), "{:?}", edits(&h));
+}

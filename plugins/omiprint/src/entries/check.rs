@@ -382,16 +382,16 @@ pub(crate) fn faces_at_calls(points: usize) -> usize {
 }
 
 /// A classifier for `analysis::check` that asks SolidCraft ([`faces_at`]) in at most `calls` host
-/// calls, then answers that it doesn't know (as for a mesh body): a run that plans its calls ahead
-/// gives each body its share. The first failure it meets is kept in `failed`, for the run to end
-/// with once the check is done.
-pub(crate) fn classifier<'a>(host: &'a mut dyn Host, body: &'a str, mut calls: usize, failed: &'a mut Option<Failure>) -> impl FnMut(&[V3]) -> Vec<Option<String>> + 'a {
+/// calls, counting them in `sent`, then answers that it doesn't know (as for a mesh body): a run
+/// that plans its calls ahead gives each body its share. The first failure it meets is kept in
+/// `failed`, for the run to end with once the check is done.
+pub(crate) fn classifier<'a>(host: &'a mut dyn Host, body: &'a str, calls: usize, failed: &'a mut Option<Failure>, sent: &'a mut usize) -> impl FnMut(&[V3]) -> Vec<Option<String>> + 'a {
     move |pts: &[V3]| {
         let need = faces_at_calls(pts.len());
-        if failed.is_some() || need > calls {
+        if failed.is_some() || *sent + need > calls {
             return vec![None; pts.len()];
         }
-        calls -= need;
+        *sent += need;
         faces_at(host, body, pts).unwrap_or_else(|e| {
             *failed = Some(e);
             vec![None; pts.len()]
@@ -401,6 +401,12 @@ pub(crate) fn classifier<'a>(host: &'a mut dyn Host, body: &'a str, mut calls: u
 
 /// How many points along a hole lying down are asked whether its wall runs over its top.
 const TOPS: usize = 5;
+
+/// The most calls [`cylinders`] takes for a body of `faces`: a point inside each cylinder and
+/// [`TOPS`] along the top of each, 256 a call.
+pub(crate) fn cylinder_calls(faces: &Faces) -> usize {
+    faces_at_calls(faces.cylinders.len() * (1 + TOPS))
+}
 
 /// Which of the body's cylinders are holes, and which holes run round over their top, as
 /// SolidCraft classifies a point just inside each and the top of each circle at points along it,
@@ -690,7 +696,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         // Its walls and gaps from its share of the points the run's fuel allows.
         let samples = (RUN_SAMPLES / n).min(analysis::SAMPLES);
         let mut failed = None;
-        let report = analysis::check_sampled(&mesh, stand.up, stand.bed, &lim, &hints, passes, samples, &mut classifier(host, &world, classified, &mut failed));
+        let report = analysis::check_sampled(&mesh, stand.up, stand.bed, &lim, &hints, passes, samples, &mut classifier(host, &world, classified, &mut failed, &mut 0));
         if let Some(e) = failed {
             return Err(e);
         }
@@ -910,6 +916,50 @@ mod tests {
         fn open_form(&mut self, _: &str, _: &Value) -> Result<(), Failure> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn a_classifier_sends_no_more_calls_than_it_is_given_and_passes_a_failure_on() {
+        let on = |_: V3| json!({"class": "on", "face": "F1:top"});
+        let points = vec![[0.0; 3]; 300];
+        // 300 points take two calls: with one left it asks nothing, and doesn't know.
+        let mut asked = 0;
+        let mut host = Classify(|q: V3| {
+            asked += 1;
+            on(q)
+        });
+        let (mut failed, mut sent) = (None, 0);
+        let names = classifier(&mut host, "Block", 1, &mut failed, &mut sent)(&points);
+        assert!(names.iter().all(Option::is_none));
+        assert_eq!((sent, asked), (0, 0));
+        // With two it asks in two, and a later question past them is not sent.
+        let mut host = Classify(on);
+        let mut classify = classifier(&mut host, "Block", 2, &mut failed, &mut sent);
+        assert!(classify(&points).iter().all(|n| n.as_deref() == Some("F1:top")));
+        assert!(classify(&points[..1]).iter().all(Option::is_none));
+        drop(classify);
+        assert_eq!(sent, 2);
+        // A refused call is the run's failure, kept for it to end with.
+        struct Refuses;
+        impl Host for Refuses {
+            fn run(&mut self, command: &str, _: Value) -> Result<Value, Failure> {
+                Err(Failure::Command(command.into(), "unknown body".into()))
+            }
+            fn progress(&mut self, _: f32, _: &str) {}
+            fn cancelled(&mut self) -> bool {
+                false
+            }
+            fn open_form(&mut self, _: &str, _: &Value) -> Result<(), Failure> {
+                Ok(())
+            }
+        }
+        let (mut failed, mut sent) = (None, 0);
+        classifier(&mut Refuses, "Block", usize::MAX, &mut failed, &mut sent)(&points);
+        assert!(matches!(failed, Some(Failure::Command(c, _)) if c == "inspect.classify_points"));
+        assert!(cylinders(&mut Refuses, "Block", &faces_of(&json!({"faces": [{"name": "F2:side", "cylinder": {"origin": [0.0, 0.0, 0.0], "axis": [0.0, 0.0, 1.0], "radius": 3.0}, "point": [3.0, 0.0, 0.0]}]})), [0.0, 0.0, 1.0], &Mesh { p: Vec::new(), t: Vec::new() }).is_err());
+        // A body's holes take a call for each 256 points: one inside each and five along its top.
+        let many = json!({"faces": (0..50).map(|k| json!({"name": format!("F2:side{k}"), "cylinder": {"origin": [k as f64 * 10.0, 0.0, 0.0], "axis": [0.0, 0.0, 1.0], "radius": 3.0}, "point": [k as f64 * 10.0 + 3.0, 0.0, 0.0]})).collect::<Vec<_>>()});
+        assert_eq!(cylinder_calls(&faces_of(&many)), 2);
     }
 
     #[test]
