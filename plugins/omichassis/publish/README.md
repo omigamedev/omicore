@@ -98,7 +98,9 @@ The arm swings on a revolute joint about its hinge pin, held to its mount, betwe
 the mount holds the pin as high over its base as the arm's plate and boss come below it through
 that swing.
 **Pin yaw** turns the pin in plan view and **pin pitch** tilts it along the car (anti-squat and
-kick-up); the reply gives the axis.
+kick-up); the reply gives the axis. The mount's ears stay square to the grid, so a turned or
+tilted pin stands them further apart: the boss's ends, square to the pin, and the plate beside
+them stay the print-in-place gap clear of the ears through the whole swing.
 
 ### Pivots, pins and bushings
 
@@ -301,7 +303,7 @@ bracket shares, so anything pins or screws to anything and can be moved later:
 | Block | What it is |
 |---|---|
 | **Beam** (default) | A straight beam of holes one pitch apart: 9 holes, 0.9 of the pitch wide and 0.7 thick |
-| **Bent beam** | Two arms meeting at a hole they share, the second turned by the **bend** (45°, or 53.13° for a 3-4-5 triangle) |
+| **Bent beam** | Two arms meeting at a hole they share, the second turned by the **bend** (45°, or 53.13° for a 3-4-5 triangle). Bent so far that the holes beside the shared one would come closer than two lines of wall (past 146° at 1/10), the longer arm's is left out; two arms of two holes bent that far are refused |
 | **Corner** | An L of two arms at 90°, sharing the corner hole |
 | **Tee** | A bar of an odd number of holes and a stem from its middle hole |
 | **Plate** | Rows of holes in a flat plate, 0.3 of the pitch thick: 9 × 5 by default, up to the bed |
@@ -357,7 +359,7 @@ as the blocks:
 | **Body post** | A 6 mm post 60 mm tall (1/10) on a base of two holes, a 45° foot, and holes across it every 5 mm for the body's clips |
 | **Shock tower** | A plate 50 mm tall (1/10) on a foot of holes, 3 rows of M3 pilots along its top for the shocks' eyes or ball studs, a gusset at each end, and two printed standoffs that hold the shocks clear of the plate. It grows to hold the rows you ask for |
 | **Servo mount** | A base and two posts under a standard or micro servo's ears, the case between them with the loose fit, pilots for the servo's own screws; the base's holes in rows either side of the case |
-| **Steering post** | The steering's own bellcrank post: a boss 8 mm tall with an M3 pilot, on a base of the grid's holes |
+| **Steering post** | The steering's own bellcrank post: a boss 8 mm tall with an M3 pilot, on a base of the grid's holes, one pitch either side, or two where one would leave less than two lines of wall to the boss (1/14 and smaller on the Omi grid) |
 | **Bumper** | A flat bar with round ends, two holes on its middle, 6 mm thick: print it in TPU |
 
 The **holes** are the grid's (for its pins), clearance holes for an M2 to M4 **screw** and its nut,
