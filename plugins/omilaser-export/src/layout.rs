@@ -5,7 +5,7 @@
 
 use crate::geom::{Bounds, Map, P};
 use crate::read::{Design, Lying, Part};
-use crate::roles::plain;
+use crate::roles::{plain, Role};
 
 /// A part placed in the file: the map from its own frame to the file's.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -73,6 +73,24 @@ pub fn placed_bounds(parts: &[Part], p: &Placed) -> Bounds {
     b
 }
 
+/// The box round what the laser does to a placed part, in the file's coordinates: its notes left
+/// out (a layout sheet's label runs past its edge, and is never cut), but for a part of notes
+/// alone, a layout sheet, whose edge (its largest closed contour: its label's letters close
+/// too) is what it takes up.
+fn material_bounds(parts: &[Part], p: &Placed) -> Bounds {
+    let part = &parts[p.part];
+    let mut b = Bounds::EMPTY;
+    for shape in part.sketches.iter().filter(|s| s.role.role != Role::Note).flat_map(|s| &s.shapes) {
+        b.join(&shape.mapped(&p.map).bounds());
+    }
+    if b.is_empty() {
+        let size = |b: &Bounds| b.width() * b.height();
+        let closed = part.sketches.iter().flat_map(|s| &s.shapes).filter(|s| s.closed()).map(|s| s.mapped(&p.map).bounds());
+        b = closed.max_by(|x, y| size(x).total_cmp(&size(y))).unwrap_or(Bounds::EMPTY);
+    }
+    b
+}
+
 /// Whether two boxes overlap by more than a touch.
 fn overlap(a: &Bounds, b: &Bounds) -> bool {
     const EPS: f64 = 1e-6;
@@ -82,18 +100,19 @@ fn overlap(a: &Bounds, b: &Bounds) -> bool {
 /// Moves groups of `placed` (each a list of indices into it) so that none lies over another: in
 /// the groups' order, a group that would lie over what is already there (a stack's next layer, a
 /// box's lid over its base, a layout sheet over parts made after it) moves as a whole to the right
-/// of everything before it, [`SHEET_GAP`] beyond it. A group lying clear stays where it is, and
-/// the parts of one group stay as the design has them. Returns the parts of each group moved.
+/// of everything before it, [`SHEET_GAP`] beyond it, notes and all. A group lying clear stays where
+/// it is, and the parts of one group stay as the design has them. Only what the laser does counts
+/// as lying over ([`material_bounds`]). Returns the parts of each group moved.
 fn unstack(parts: &[Part], placed: &mut [Placed], groups: &[Vec<usize>]) -> Vec<Vec<usize>> {
     let mut boxes: Vec<Bounds> = Vec::new();
     let mut written = Bounds::EMPTY;
     let mut moved = Vec::new();
     for group in groups {
-        let mut each: Vec<Bounds> = group.iter().map(|&i| placed_bounds(parts, &placed[i])).collect();
+        let mut each: Vec<Bounds> = group.iter().map(|&i| material_bounds(parts, &placed[i])).collect();
         if each.iter().any(|b| boxes.iter().any(|w| overlap(b, w))) {
             let mut whole = Bounds::EMPTY;
-            for b in &each {
-                whole.join(b);
+            for &i in group {
+                whole.join(&placed_bounds(parts, &placed[i]));
             }
             let shift = Map::translate(written.max[0] + SHEET_GAP - whole.min[0], 0.0);
             let mut names: Vec<usize> = Vec::new();
@@ -103,11 +122,11 @@ fn unstack(parts: &[Part], placed: &mut [Placed], groups: &[Vec<usize>]) -> Vec<
                     names.push(placed[i].part);
                 }
             }
-            each = group.iter().map(|&i| placed_bounds(parts, &placed[i])).collect();
+            each = group.iter().map(|&i| material_bounds(parts, &placed[i])).collect();
             moved.push(names);
         }
-        for b in &each {
-            written.join(b);
+        for &i in group {
+            written.join(&placed_bounds(parts, &placed[i]));
         }
         boxes.extend(each);
     }
@@ -319,7 +338,7 @@ fn levels(parts: &[Part], placed: &[Placed], heights: &[f64]) -> Vec<Vec<usize>>
             _ => levels.push(vec![i]),
         }
     }
-    let boxes: Vec<Bounds> = placed.iter().map(|p| placed_bounds(parts, p)).collect();
+    let boxes: Vec<Bounds> = placed.iter().map(|p| material_bounds(parts, p)).collect();
     let mut out = Vec::new();
     for level in levels {
         // Joined while any member of one overlaps any of another.
@@ -480,6 +499,16 @@ mod tests {
         assert!(l.notes[0].starts_with("`C` lies over other parts in the design"), "{:?}", l.notes);
         // In rows nothing is noted: rows never overlap.
         assert!(lay_out(&d, false, 50.0, 50.0, 2.0).notes.is_empty());
+        // A sheet's label running on under the next sheet is a note, never cut: neither moves.
+        let mut d = laid_out();
+        let label = crate::geom::Path { start: [0.0, -8.0], segs: vec![crate::geom::Seg::Line([170.0, -8.0])], closed: false };
+        d.parts[0].sketches[0].shapes[1] = Shape::Path(label);
+        // Its letters close, an O at its end among them: still the label, not the sheet's edge.
+        let o = part("O", [150.0, -10.0], 4.0, 5.0).sketches[0].shapes[0].clone();
+        d.parts[0].sketches[0].shapes.push(o);
+        let l = lay_out(&d, true, 50.0, 50.0, 2.0);
+        assert!(l.notes.is_empty(), "{:?}", l.notes);
+        assert_eq!(l.placed.iter().find(|p| p.part == 1).unwrap().map.e, 340.0);
     }
 
     /// Two layout sheets, 100 × 60 and 80 × 50, laid by OmiLaser at x = 200 and 340: the first
