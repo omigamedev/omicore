@@ -2,6 +2,7 @@
   "entry": "plate",
   "description": "The recorded trim template of the shell, turned a quarter and lifted 100 mm, made a window 10 mm round it: its silhouette read again, and the template made again in its component where the user put it",
   "params": {
+    "kind": "template",
     "trace": "window",
     "margin": 10,
     "op": "1"

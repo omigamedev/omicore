@@ -26,7 +26,7 @@ SHELL = [{"type": "body", "name": "Shell"}]
 # to it: "moved" (every placement by T), or (the joint driven, degrees, its name after the edit))
 EDITS = {
     "plate-edit-moved": ("plate", {"columns": 4, "rows": 3}, None, {"columns": 6}, "moved"),
-    "plate-template-edit-moved": ("plate", {"kind": "template", "source": SHELL, "sheet": 1}, "shell.sc", {"trace": "window", "margin": 10}, "moved"),
+    "plate-template-edit-moved": ("plate", {"kind": "template", "source": SHELL, "sheet": 1}, "shell.sc", {"kind": "template", "trace": "window", "margin": 10}, "moved"),
     "box-edit-moved": ("box", {"lid": "hinge", "length": 50, "width": 40, "height": 25, "grid": "none"}, None, {"height": 30}, "moved"),
     "gear-plate-edit-turned": ("gear-plate", {"teeth": 12, "layers": 2}, None, {"teeth": 14}, ("Gear z12 m2 layer 1 axis", 30, "Gear z14 m2 layer 1 axis")),
     "engrave-jig-edit-moved": ("engrave-jig", {"part": TAG, "rows": 1, "columns": 2}, "jig-parts.sc", {"columns": 3}, "moved"),

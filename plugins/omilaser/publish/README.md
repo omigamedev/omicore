@@ -464,9 +464,10 @@ its `Layout sheet` components and lay the parts out again.
 - **Scripts** edit a part by running its command with `op`, the record's key that the Edit form
   fills in, and only the inputs that change: `omilaser.plate {"op": "1", "columns": 10}`. The rest
   come from the record. An input the part as made would not read (one shown only for another
-  choice) is refused, with the field to give with it. The laser's form fills what a script leaves
-  out before OmiLaser sees it, so a script that edits test pieces gives `"mode": "pieces"` with
-  them: `omilaser.laser {"op": "1", "mode": "pieces", "play": 0.1}`.
+  choice) is refused, with the field to give with it. SolidCraft fills what a script leaves out
+  before OmiLaser sees it, and drops an input whose field that leaves hidden, so a script gives
+  the choice that shows the inputs it changes: `omilaser.laser {"op": "1", "mode": "pieces",
+  "play": 0.1}`, `omilaser.plate {"op": "1", "kind": "template", "trace": "window"}`.
 - **One run's host calls.** An edit runs within the 256 host calls SolidCraft gives a command. A
   box, a jig or the test pieces take less than half of them. A laminated gear's teeth or module
   rename and redraw every layer, about 22 calls a layer: one input at a time fits up to 11 layers,
