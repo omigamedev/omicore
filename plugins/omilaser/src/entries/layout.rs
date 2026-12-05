@@ -26,7 +26,7 @@ pub fn entry() -> Entry {
     let fields = vec![
         picks("parts", "Parts", &["body"], 32)
             .optional()
-            .help("The laser parts to lay out: pick any body of one. With none picked, every laser part in the design (each component holding a laser cut sketch: Plate, Box, Gear plate and Engrave jig parts)")
+            .help("The laser parts to lay out: pick any body of one. With none picked, every laser part in the design (each component holding a laser cut sketch: Plate, Box, Gear plate and Engrave jig parts) not on a layout sheet yet")
             .section("Parts")
             .link(readme::LAYOUT),
         int("copies", "Copies of each", 1, 1, 50).help("How many of each part to cut: a laminated gear's layers are parts of their own, one each"),
@@ -51,17 +51,30 @@ struct Part {
     thickness: f64,
 }
 
-/// A laser part as the design lists it: its name, its cut sketch's, its component, its bodies and
-/// its Z (the plate's normal) in the design.
-type Found = (String, String, u64, Vec<String>, V3);
+/// A laser part as the design lists it: its name, its cut sketch's, its component, its bodies, its
+/// Z (the plate's normal) in the design, and the layout sheet an earlier run laid it on, if any.
+type Found = (String, String, u64, Vec<String>, V3, Option<String>);
+
+/// Whether a component's name is a layout sheet's, as this entry names them: `Layout sheet <k>`,
+/// and the suffix a later run's takes, ` (2)`.
+fn is_sheet_name(name: &str) -> bool {
+    let stem = match name.rfind(" (") {
+        Some(i) if name.ends_with(')') && name.len() > i + 3 && name[i + 2..name.len() - 1].bytes().all(|c| c.is_ascii_digit()) => &name[..i],
+        _ => name,
+    };
+    stem.strip_prefix("Layout sheet ").is_some_and(|k| !k.is_empty() && k.bytes().all(|c| c.is_ascii_digit()))
+}
 
 /// The design's laser parts: each `<part> laser cut` sketch whose part has a component of its
-/// name. Returns them, and the cut sketches whose component was not found.
+/// name, and the layout sheet it lies on (a placement of it in a `Layout sheet <k>` component).
+/// Returns them, and the cut sketches whose component was not found.
 fn parts_in(host: &mut dyn Host) -> Result<(Vec<Found>, Vec<String>), Failure> {
     let design = host.run("document.inspect", json!({"measure": false, "timeline": "summary", "bodies": false}))?;
     // Without `bodies: true` SolidCraft gives how many bodies each component has, not their names.
     let comps = host.run("component.list", json!({"compact": true, "bodies": true}))?;
     let components = comps.get("components").and_then(Value::as_array).cloned().unwrap_or_default();
+    let id_of = |c: &Value| c.get("id").and_then(Value::as_u64);
+    let sheets: Vec<(u64, &str)> = components.iter().filter_map(|c| Some((id_of(c)?, c.get("name")?.as_str()?))).filter(|(_, n)| is_sheet_name(n)).collect();
     let mut found = Vec::new();
     let mut lost = Vec::new();
     // The sketches, as the design lists them, and the timeline's features, sketches among them:
@@ -78,7 +91,9 @@ fn parts_in(host: &mut dyn Host) -> Result<(Vec<Found>, Vec<String>), Failure> {
             Some((id, c)) => {
                 let bodies: Vec<String> = c.get("bodies").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
                 let normal = placement_of(&comps, id).direction([0.0, 0.0, 1.0]);
-                found.push((part, sketch.to_owned(), id, bodies, normal));
+                let parents = c.get("occurrences").and_then(Value::as_array).into_iter().flatten().filter_map(|o| o.get("parent")?.as_u64());
+                let on = parents.into_iter().find_map(|parent| sheets.iter().find(|(s, _)| *s == parent).map(|(_, n)| n.to_string()));
+                found.push((part, sketch.to_owned(), id, bodies, normal, on));
             }
             None => lost.push(part),
         }
@@ -125,11 +140,24 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     }
     if p.given("parts") {
         let picked: Vec<String> = p.raw("parts").and_then(Value::as_array).into_iter().flatten().filter_map(|v| v.get("name").or_else(|| v.get("body")).and_then(Value::as_str)).map(str::to_owned).collect();
-        if let Some(not) = picked.iter().find(|b| !found.iter().any(|(.., bodies, _)| holds(bodies, b))) {
+        if let Some(not) = picked.iter().find(|b| !found.iter().any(|(.., bodies, _, _)| holds(bodies, b))) {
             return Err(Failure::Input("parts", format!("`{not}` is not a laser part: pick a body of a part with a laser cut sketch (Plate, Box, Gear plate, Engrave jig)")));
         }
-        found.retain(|(.., bodies, _)| picked.iter().any(|b| holds(bodies, b)));
+        found.retain(|(.., bodies, _, _)| picked.iter().any(|b| holds(bodies, b)));
+        // A part laid out again would be cut twice: OmiLaser Export writes every sheet.
+        if let Some((part, .., Some(sheet))) = found.iter().find(|f| f.5.is_some()) {
+            return Err(Failure::Input("parts", format!("`{part}` is already laid on `{sheet}`, and OmiLaser Export would cut it from both sheets: pick parts not laid out yet, or delete the layout sheets to lay the parts out again")));
+        }
     }
+    // With none picked, the parts not laid out yet: a second run lays out what was added since.
+    let already: Vec<String> = found.iter().filter_map(|(part, .., on)| Some(format!("{part} (on {})", on.as_ref()?))).collect();
+    if !already.is_empty() && already.len() == found.len() {
+        return Err(Failure::Input(
+            "parts",
+            format!("every laser part is already laid on a layout sheet ({}): delete the layout sheets (their components) to lay the parts out again", already.join(", ")),
+        ));
+    }
+    found.retain(|f| f.5.is_none());
     let copies = p.int("copies") as usize;
     let most = p.int("sheets") as usize;
     // Each placement is a copy and a move: what a run's 256 host calls allow.
@@ -142,7 +170,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let bodies = measured.get("bodies").and_then(Value::as_array).cloned().unwrap_or_default();
     let mut parts = Vec::new();
     let mut not_laid: Vec<Value> = Vec::new();
-    for (name, sketch, component, held, normal) in found {
+    for (name, sketch, component, held, normal, _) in found {
         let drawn = sketches::pieces(&host.run("sketch.inspect", json!({"sketch": sketch}))?);
         let Some((lo, hi)) = sketches::reach(&drawn) else {
             not_laid.push(json!({"part": name, "why": format!("`{sketch}` draws nothing")}));
@@ -266,6 +294,10 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if !lost.is_empty() {
         note(&mut out, "warnings", lost.iter().map(|n| format!("`{n} laser cut` has no component named `{n}`: renamed parts are left out")));
     }
+    if !already.is_empty() {
+        out["already_laid_out"] = json!(already);
+        note(&mut out, "notes", ["The parts already on a layout sheet were left where they are, so nothing is cut twice: delete the layout sheets to lay every part out again".to_string()]);
+    }
     if !ctx.printer_warnings.is_empty() {
         note(&mut out, "warnings", ctx.printer_warnings.clone());
     }
@@ -378,6 +410,35 @@ mod tests {
         let out = execute(&mut h, "layout", &json!({"copies": 2, "sheets": 20})).unwrap();
         assert_eq!(out["placed"], json!(64));
         assert!(h.calls.len() <= 256, "{} host calls", h.calls.len());
+    }
+
+    #[test]
+    fn a_second_run_lays_out_only_the_parts_not_laid_out_yet() {
+        let mut h = with_gears();
+        execute(&mut h, "layout", &json!({})).unwrap();
+        // Run again: every part is on the first run's sheet, so nothing is laid twice.
+        let features = h.features().len();
+        match execute(&mut h, "layout", &json!({})) {
+            Err(Failure::Input("parts", why)) => assert!(why.starts_with("every laser part is already laid on a layout sheet (Gear z24 m2 layer 1 (on Layout sheet 1)"), "{why}"),
+            other => panic!("{other:?}"),
+        }
+        // Nor one picked.
+        match execute(&mut h, "layout", &json!({"parts": [{"type": "body", "name": "Gear z24 m2 layer 2"}]})) {
+            Err(Failure::Input("parts", why)) => assert!(why.starts_with("`Gear z24 m2 layer 2` is already laid on `Layout sheet 1`"), "{why}"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(h.features().len(), features);
+        // A gear plate made since: its layers alone, on a sheet of their own, the others named.
+        execute(&mut h, "gear-plate", &json!({"teeth": 12})).unwrap();
+        h.forget_calls();
+        let out = execute(&mut h, "layout", &json!({})).unwrap();
+        assert_eq!(out["placed"], json!(3));
+        assert_eq!(out["sheets"][0]["name"], json!("Layout sheet 1 (2)"));
+        assert!(out["sheets"][0]["parts"].as_array().unwrap().iter().all(|p| p.as_str().unwrap().starts_with("Gear z12")), "{}", out["sheets"]);
+        assert_eq!(out["already_laid_out"].as_array().unwrap().len(), 3);
+        assert_eq!(h.args("occurrence.copy").len(), 3);
+        assert!(is_sheet_name("Layout sheet 1") && is_sheet_name("Layout sheet 12 (2)"));
+        assert!(!is_sheet_name("Layout sheet") && !is_sheet_name("Layout sheet 1 (x)") && !is_sheet_name("Layout sheet (2)") && !is_sheet_name("My layout sheet 1"));
     }
 
     #[test]
