@@ -163,7 +163,9 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     // Each placement is a copy and a move: what a run's 256 host calls allow.
     let calls = 2 * found.len() * copies + found.len() + 3 * most + 16;
     if calls > 250 {
-        return Err(Failure::Input("copies", format!("lays out {} parts: at most about {} fit one run, so lay them out in a few", found.len() * copies, (250 - found.len() - 3 * most - 16) / 2)));
+        // What room is left once the parts are read and the sheets made: none for very many parts.
+        let room = 250usize.saturating_sub(found.len() + 3 * most + 16) / 2;
+        return Err(Failure::Input("copies", format!("lays out {} parts: at most about {room} fit one run, so lay them out in a few (pick some parts each time)", found.len() * copies)));
     }
     // Each part's box, read from its cut, and its sheet's thickness: its body's box across it.
     let measured = host.run("inspect.measure", json!({}))?;
@@ -410,6 +412,20 @@ mod tests {
         let out = execute(&mut h, "layout", &json!({"copies": 2, "sheets": 20})).unwrap();
         assert_eq!(out["placed"], json!(64));
         assert!(h.calls.len() <= 256, "{} host calls", h.calls.len());
+    }
+
+    #[test]
+    fn very_many_parts_are_refused_in_plain_words() {
+        // 176 layers on up to 20 sheets: reading them and making the sheets alone fill a run.
+        let mut h = Fake::default();
+        let tall = json!({"teeth": 30, "compound": true, "teeth2": 20, "layers": 12, "layers2": 4});
+        for _ in 0..11 {
+            execute(&mut h, "gear-plate", &tall).unwrap();
+        }
+        match execute(&mut h, "layout", &json!({"sheets": 20})) {
+            Err(Failure::Input("copies", why)) => assert!(why.starts_with("lays out 176 parts: at most about 0 fit one run"), "{why}"),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
