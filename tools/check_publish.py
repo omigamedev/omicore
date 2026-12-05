@@ -219,8 +219,9 @@ class Plugin:
         self.shots, self.shots_problem = shot_list(plugin)
         # A plugin whose entries tools/shots.py can't run (an exporter: shots.py runs commands)
         # draws its pictures with tools of its own into its drafts' images/, and has no shots.json:
-        # its pictures are checked as files, as a plugin repository's are.
-        self.drawn = not repo and self.shots is None and (folder / "images").is_dir()
+        # its pictures are checked as files, as a plugin repository's are. In the plugin's
+        # repository too: its drafts' images/ in core/ tell it draws its own.
+        self.drawn = self.shots is None and (ROOT / "plugins" / plugin / "publish" / "images").is_dir()
         self.problems = 0
 
     def report(self, check, problems, done):
