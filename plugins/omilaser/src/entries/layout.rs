@@ -55,6 +55,10 @@ struct Part {
 /// Z (the plate's normal) in the design, and the layout sheet an earlier run laid it on, if any.
 type Found = (String, String, u64, Vec<String>, V3, Option<String>);
 
+/// What [`parts_in`] finds: the laser parts, the cut sketches whose component was not found, and
+/// the note sketches of the layout sheets already in the design.
+type InDesign = (Vec<Found>, Vec<String>, Vec<String>);
+
 /// Whether a component's name is a layout sheet's, as this entry names them: `Layout sheet <k>`,
 /// and the suffix a later run's takes, ` (2)`.
 fn is_sheet_name(name: &str) -> bool {
@@ -69,7 +73,7 @@ fn is_sheet_name(name: &str) -> bool {
 /// name, and the layout sheet it lies on (a placement of it in a `Layout sheet <k>` component).
 /// Returns them, the cut sketches whose component was not found, and the note sketches of the
 /// layout sheets already in the design (each holds its sheet's outline).
-fn parts_in(host: &mut dyn Host) -> Result<(Vec<Found>, Vec<String>, Vec<String>), Failure> {
+fn parts_in(host: &mut dyn Host) -> Result<InDesign, Failure> {
     let design = host.run("document.inspect", json!({"measure": false, "timeline": "summary", "bodies": false}))?;
     // Without `bodies: true` SolidCraft gives how many bodies each component has, not their names.
     let comps = host.run("component.list", json!({"compact": true, "bodies": true}))?;
