@@ -476,9 +476,16 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     let reach = radius + 12.0;
     let swept = sweep(&section(kind, length, thickness, boss, inner), (-reach, radius), TRAVEL, spacing / 2.0, direction);
     let mount = p.flag("mount").then(|| {
-        let span = spacing + 2.0 * pr.gap;
+        let ear = 4.0f64.max(2.0 * boss / 3.0);
+        let span = if kind == Kind::Trailing {
+            spacing + 2.0 * pr.gap
+        } else {
+            let (centres, r) = plate_of(spacing, length, boss, outer_radius(cup.as_ref(), clevis, boss, thickness, pr.line), clevis);
+            let points = near_pin(&centres, r, thickness, boss, boss, ctx.bed_chamfer(), spacing / 2.0);
+            ears_apart(kind, spacing / 2.0, &points, direction, radius, ear, pr.gap)
+        };
         let base = 3.0;
-        Mount { span, ear: 4.0f64.max(2.0 * boss / 3.0), radius, axis: round(base + pr.gap + swept), base, reach, direction }
+        Mount { span, ear, radius, axis: round(base + pr.gap + swept), base, reach, direction }
     });
     let grid = if p.flag("mount") { Grid::of(p.choice("grid"), ctx.scale) } else { None };
     Ok(Plan { kind, length, spacing, thickness, pivot, boss, axis, cup, clevis, axle, shocks, direction, mount, grid })
@@ -487,6 +494,108 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
 /// How far the arm swings each way about its hinge pin, degrees: its joint's limits, which its
 /// mount leaves it free for.
 pub const TRAVEL: f64 = 30.0;
+
+/// The radius of an A-arm's outer end: its cup's, its clevis lugs', or its inner boss's.
+fn outer_radius(cup: Option<&(Cup, Ball)>, clevis: Option<(Pivot, f64)>, boss: f64, thickness: f64, line: f64) -> f64 {
+    cup.map(|(c, _)| c.outer()).or(clevis.map(|(pv, _)| pv.boss(line).max(thickness / 2.0))).unwrap_or(boss)
+}
+
+/// An A-arm's plate as drawn, seen from above: the centres its outline is round (its inner boss's
+/// ends, and its outer pivot or a clevis's two lugs) and the radius round them.
+fn plate_of(spacing: f64, length: f64, boss: f64, outer: f64, clevis: Option<(Pivot, f64)>) -> (Vec<P>, f64) {
+    let (s, r) = (spacing / 2.0, boss.max(outer));
+    let mut centres = vec![[-s + r, 0.0], [s - r, 0.0]];
+    match clevis {
+        Some((_, gap)) => centres.extend([[-(gap / 2.0 + 4.0), length], [gap / 2.0 + 4.0, length]]),
+        None => centres.push([0.0, length]),
+    }
+    (centres, r)
+}
+
+/// The points of an A-arm as drawn near its hinge pin, from the pin's axis at its middle: its inner
+/// boss's ends' outlines, `half` either side, and its plate's outline at its bed, its top and
+/// between, every quarter millimetre. Its window and holes only take material away.
+fn near_pin(centres: &[P], r: f64, thickness: f64, boss: f64, axis: f64, c: f64, half: f64) -> Vec<V3> {
+    const STEP: f64 = 0.25;
+    // Every STEP along an outline, its straight runs too.
+    let dense = |pieces: &[Piece]| -> Vec<P> {
+        pieces
+            .iter()
+            .flat_map(|p| match p {
+                Piece::Line(v) => v
+                    .windows(2)
+                    .flat_map(|w| {
+                        let n = ((w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) / STEP).ceil().max(1.0) as u32;
+                        (0..=n).map(move |i| {
+                            let t = f64::from(i) / f64::from(n);
+                            [w[0][0] + t * (w[1][0] - w[0][0]), w[0][1] + t * (w[1][1] - w[0][1])]
+                        })
+                    })
+                    .collect(),
+                Piece::Arc { c, a, .. } => p.sample(STEP / (a[0] - c[0]).hypot(a[1] - c[1]).max(STEP)),
+                _ => p.sample(STEP),
+            })
+            .collect()
+    };
+    let mut points: Vec<V3> = Vec::new();
+    for q in dense(&boss_section(boss, axis, c)) {
+        points.extend([[-half, q[0], q[1] - axis], [half, q[0], q[1] - axis]]);
+    }
+    let levels = (thickness / STEP).ceil().max(1.0) as u32;
+    for q in dense(&hull(centres, r)) {
+        points.extend((0..=levels).map(|k| [q[0], q[1], thickness * f64::from(k) / f64::from(levels) - axis]));
+    }
+    points
+}
+
+/// How far apart a mount's ears stand: the arm's boss and the print-in-place gap either side, and
+/// as much more as a turned or tilted pin needs. The ears stand square to the grid, the boss's ends
+/// square to the pin: turned with it, and swinging, their corners and the plate beside them reach
+/// past the boss's half length `half` along the grid's X. Each ear stands the gap clear of every
+/// point of the arm (`points`, as [`near_pin`] gives them) inside its arch through the swing, its
+/// arch `radius` round the pin's axis at the ear's middle, `ear` thick.
+fn ears_apart(kind: Kind, half: f64, points: &[V3], direction: V3, radius: f64, ear: f64, gap: f64) -> f64 {
+    let d = direction;
+    if d[1].abs() < 1e-12 && d[2].abs() < 1e-12 {
+        return 2.0 * (half + gap);
+    }
+    // The arm placed as built: its X along the pin, its Z up square to it; an upper arm turned
+    // over about its length first.
+    let up = unit(crate::geometry::sub([0.0, 0.0, 1.0], crate::geometry::scale(d, d[2])));
+    let side = cross(up, d);
+    let flip = if kind == Kind::Upper { -1.0 } else { 1.0 };
+    let steps = (2.0 * TRAVEL).ceil() as i32;
+    let mut inner = half + gap;
+    // The arches follow the pin, so stand where the ears do: a few rounds settle it.
+    for _ in 0..8 {
+        let mid = inner + ear / 2.0;
+        let arch = |x: f64| [x * d[1] / d[0], x * d[2] / d[0]];
+        let (front, rear) = (arch(mid), arch(-mid));
+        let mut reach = half;
+        for k in -steps..=steps {
+            let (sn, cs) = (TRAVEL * f64::from(k) / f64::from(steps)).to_radians().sin_cos();
+            for p in points {
+                let (u, v, w) = (flip * p[0], p[1], flip * p[2]);
+                let (v, w) = (v * cs - w * sn, v * sn + w * cs);
+                let q = crate::geometry::add(crate::geometry::add(crate::geometry::scale(d, u), crate::geometry::scale(side, v)), crate::geometry::scale(up, w));
+                let inside = |c: [f64; 2]| {
+                    let (y, z) = (q[1] - c[0], q[2] - c[1]);
+                    y.abs() <= radius && (z <= 0.0 || y.hypot(z) <= radius)
+                };
+                if (q[0] > 0.0 && inside(front)) || (q[0] < 0.0 && inside(rear)) {
+                    reach = reach.max(q[0].abs());
+                }
+            }
+        }
+        let next = reach + gap;
+        let settled = (next - inner).abs() < 1e-6;
+        inner = inner.max(next);
+        if settled {
+            break;
+        }
+    }
+    2.0 * inner
+}
 
 /// The arm's section across its hinge pin, as it is placed: loops of (out along the arm, up), from
 /// the pin's axis. An A-arm's plate, from its inboard edge `inner` behind the pin out to its outer
@@ -572,14 +681,8 @@ fn a_arm(run: &mut Run, name: &str, ctx: &Ctx, plan: &Plan, out: &mut Value) -> 
     let pr = &ctx.printer;
     let hand = Hand::DRAWN;
     let (s, l, t, rb) = (plan.spacing / 2.0, plan.length, plan.thickness, plan.boss);
-    let outer_r = plan.cup.map(|(c, _)| c.outer()).or(plan.clevis.map(|(pv, _)| pv.boss(pr.line).max(t / 2.0))).unwrap_or(rb);
-    let r = rb.max(outer_r);
     // The plate: round the inner boss's ends and the outer pivot (two lugs for a clevis).
-    let mut centres = vec![[-s + r, 0.0], [s - r, 0.0]];
-    match plan.clevis {
-        Some((_, gap)) => centres.extend([[-(gap / 2.0 + 4.0), l], [gap / 2.0 + 4.0, l]]),
-        None => centres.push([0.0, l]),
-    }
+    let (centres, r) = plate_of(plan.spacing, l, rb, outer_radius(plan.cup.as_ref(), plan.clevis, rb, t, pr.line), plan.clevis);
     let shock_hole = pilot(Size::M3, pr.hole_comp);
     // A window inside the A, clear of the boss, the legs and the shock holes.
     let leg = (0.25 * plan.spacing).max(3.0 * pr.min_wall() + 1.0);

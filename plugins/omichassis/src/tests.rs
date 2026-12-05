@@ -543,6 +543,83 @@ fn an_arm_swings_through_its_travel_clear_of_its_mount() {
     }
 }
 
+#[test]
+fn an_arm_swings_clear_of_its_mount_s_ears_however_its_pin_is_turned() {
+    // The ears stand square to the grid, the boss's ends square to the pin: turned 15° on bearings
+    // (a 4.35 mm boss), the boss's corners reached 1.1 mm past its end along the grid and into the
+    // ears, whose gap is 0.3. The ears now stand the gap clear of the arm through its swing.
+    let gap = settings::Printer::default().gap;
+    for n in [10, 16] {
+        for (yaw, pitch) in [(0, 0), (15, 0), (-15, 0), (8, 4), (0, 15), (0, -15), (15, 15), (-15, 15), (15, -15)] {
+            for (kind, bushing, outer) in [("lower", "bearing", "cup"), ("lower", "printed", "pin"), ("upper", "bearing", "cup"), ("upper", "printed", "cup")] {
+                let params = json!({"type": kind, "bushing": bushing, "outer": outer, "pin": "steel", "yaw": yaw, "pitch": pitch});
+                let (h, out) = built_at(n, "arm", params.clone());
+                let arm = out["components"][0].as_str().unwrap().to_string();
+                let mount = out["components"][1].as_str().unwrap().to_string();
+                // The arm as drawn: its plate's outline and inside at its bed, its top and between,
+                // and its boss's ends.
+                let mut points: Vec<[f64; 3]> = Vec::new();
+                let plate = h.sketch(&format!("{arm} plate profile")).unwrap();
+                let (_, top) = extruded(&h, &format!("{arm} plate"));
+                let mut flat = along(&plate);
+                for i in -40..=40 {
+                    for j in -20..=30 {
+                        let q = [f64::from(i) * 0.5, f64::from(j) * 0.5];
+                        if outline::clearance(&plate, q) > 0.0 {
+                            flat.push(q);
+                        }
+                    }
+                }
+                for p in flat {
+                    points.extend((0..=4).map(|k| [p[0], p[1], top * f64::from(k) / 4.0]));
+                }
+                let boss = feature(&h, &format!("{arm} boss profile"));
+                let x0 = num(&boss.args["plane"]["plane"]["origin"][0]);
+                let length = num(&feature(&h, &format!("{arm} boss")).args["distance"]);
+                for p in along(&omicore::fake::sketch_pieces(&boss.args)) {
+                    points.extend([x0, x0 + length].map(|x| [x, p[0], p[1]]));
+                }
+                // The ears: each one's arch, seen along X, and the face it turns to the arm.
+                let ear = |what: &str| {
+                    let f = feature(&h, &format!("{mount} {what} profile"));
+                    let x = num(&f.args["plane"]["plane"]["origin"][0]);
+                    (omicore::fake::sketch_pieces(&f.args), x, x + num(&feature(&h, &format!("{mount} {what}")).args["distance"]))
+                };
+                let (front, front_x, _) = ear("front ear");
+                let (rear, _, rear_x) = ear("rear ear");
+                let (arm_at, mount_at) = (placed_or_home(&h, &arm), placed_or_home(&h, &mount));
+                let joint = joints(&h).into_iter().find(|j| j["type"] == json!("revolute")).unwrap().clone();
+                let at = |k: usize| [0, 1, 2].map(|i| num(&joint["at"][if k == 0 { "point" } else { "z" }][i]));
+                let (pivot, axis) = (at(0), at(1));
+                let (least, most) = (num(&joint["limits"][0][0]), num(&joint["limits"][0][1]));
+                let into_mount = mount_at.inverse();
+                // In an ear's arch, seen along X: just above and just below, as a point level with
+                // its corners can be counted on either side of them.
+                let inside = |arch: &[outline::Piece], m: [f64; 3]| [-1e-6, 1e-6].iter().all(|dz| outline::clearance(arch, [m[1], m[2] + dz]) > 0.0);
+                let (mut front_room, mut rear_room) = (f64::INFINITY, f64::INFINITY);
+                for k in 0..=60 {
+                    let turn = (least + (most - least) * f64::from(k) / 60.0).to_radians();
+                    for p in &points {
+                        let w = geometry::add(pivot, geometry::rotate(geometry::sub(arm_at.point(*p), pivot), axis, turn));
+                        let m = into_mount.point(w);
+                        if m[0] > front_x - 1.0 && inside(&front, m) {
+                            front_room = front_room.min(front_x - m[0]);
+                        }
+                        if m[0] < rear_x + 1.0 && inside(&rear, m) {
+                            rear_room = rear_room.min(m[0] - rear_x);
+                        }
+                    }
+                }
+                assert!(front_room.min(rear_room) >= gap - 0.02, "1/{n} {params}: the arm comes {front_room} mm from its front ear and {rear_room} from its rear one");
+                // Square to the grid, the ears stand as far apart as the boss is long and the gap.
+                if yaw == 0 && pitch == 0 {
+                    assert!((front_x - rear_x - length - 2.0 * gap).abs() < 1e-6, "1/{n} {params}");
+                }
+            }
+        }
+    }
+}
+
 /// The bed chamfer of a design without settings.
 fn ctx_chamfer() -> f64 {
     entries::Ctx::defaults().bed_chamfer()
