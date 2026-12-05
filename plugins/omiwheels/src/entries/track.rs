@@ -71,9 +71,9 @@ pub fn track() -> Entry {
             .link(readme::TRACK_LINKS)
             .when(pinned()),
         num("pitch", "Pitch (mm, 0 = from the scale)", 0.0, 0.0, 30.0).help("From one pin to the next, in mm: 11 at 1/10, as printed robot tracks have; 5 at least").link(readme::TRACKS),
-        num("width", "Track width (mm, 0 = from the scale)", 0.0, 0.0, 150.0).help("The track's width across, in mm: 40 at 1/10, at least 10"),
+        num("width", "Track width (mm, 0 = from the scale)", 0.0, 0.0, 150.0).help("The track's width across, in mm: 40 at 1/10, at least 10. 0 is wider than the scale's where a wide nozzle's sprocket teeth need the room"),
         num("barrel", "Barrel Ø (mm, 0 = from the pitch)", 0.0, 0.0, 24.0)
-            .help("The round knuckle round each pin, which the sprocket's pockets seat on, in mm; the link is as thick. 0: 0.6 of the pitch, 6.6 on an 11 mm pitch; thicker for a thick pin")
+            .help("The round knuckle round each pin, which the sprocket's pockets seat on, in mm; the link is as thick. 0: 0.6 of the pitch, 6.6 on an 11 mm pitch; thicker for a thick pin, thinner where a wide nozzle's sprocket teeth need the room")
             .link(readme::TRACK_LINKS),
         choice("grousers", "Grousers", "bar", &GROUSERS).help("The pattern across the links' outer face, which grips the ground: a groove across each link, its sides leaning 30° from vertical, so the links print on that face").link(readme::GROUSERS),
         flag("horns", "Guide horns", true).help("Teeth on the inner face at both edges that keep the track on its wheels: the sprocket, idler and road wheels run between them").link(readme::GROUSERS),
@@ -281,6 +281,29 @@ fn bearing_for(axle: f64, radius: f64, width: f64, ctx: &Ctx) -> Option<(Bearing
         .max_by(|a, b| a.0.outer.total_cmp(&b.0.outer))
 }
 
+/// The barrel a track takes when its form leaves it at 0, to a tenth of a mm: 0.6 of the `pitch`,
+/// thinner where the sprocket's teeth between the barrels and their `pocket`s would be under two
+/// lines (`min_wall`) thick, and never under the `least` round the pin's hole. A pitch of at least
+/// the least barrel, its pockets and two lines leaves that room at the least.
+pub fn default_barrel(pitch: f64, least: f64, pocket: f64, min_wall: f64) -> f64 {
+    let wanted = ((0.6 * pitch).max(least) * 10.0).ceil() / 10.0;
+    let roomy = ((pitch - 2.0 * pocket - 2.0 * min_wall) * 10.0 + 1e-9).floor() / 10.0;
+    wanted.min(roomy).max(least)
+}
+
+/// A link `width` across's outer knuckles, the window between its centre knuckle's sides, and how
+/// wide that leaves the sprocket's teeth, `pocket` clear of the window each side: the outer
+/// knuckles a quarter of the track each (a snap link's slender arms), `gap` clear of the centre
+/// knuckle, whose sides are two lines (`min_wall`) thick or 0.3 of it.
+pub fn knuckles(width: f64, snap: bool, min_wall: f64, gap: f64, pocket: f64) -> (f64, f64, f64) {
+    let outer = if snap { (2.0 * min_wall + 0.4).max(0.08 * width) } else { width / 4.0 };
+    let outer = (outer * 10.0).round() / 10.0;
+    let centre = width / 2.0 - outer - gap;
+    let side = (2.0 * min_wall).max(0.3 * centre);
+    let window = 2.0 * (centre - side);
+    (outer, window, window - 2.0 * pocket)
+}
+
 /// The track's plan from its form.
 pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
     let pr = &ctx.printer;
@@ -312,11 +335,22 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
     if pitch < 5.0 {
         return Err(Failure::Input("pitch", format!("is {pitch} mm; a printed link needs a pitch of at least 5")));
     }
-    let width = given("width", scale.size(40.0, 16.0, 1.0));
+    let gap = pr.fit_loose;
+    // 40 mm at 1/10; wider, a mm at a time, where a wide nozzle's lines leave the sprocket's
+    // teeth less than two lines across in the links' window.
+    let width = given("width", {
+        let mut w = scale.size(40.0, 16.0, 1.0);
+        while knuckles(w, snap, min_wall, gap, pocket).2 < 2.0 * min_wall - 1e-9 && w < 150.0 {
+            w += 1.0;
+        }
+        w
+    });
     if width < 10.0 {
         return Err(Failure::Input("width", format!("is {width} mm; a track needs at least 10")));
     }
-    let barrel = if p.num("barrel") > 0.0 { p.num("barrel") } else { ((0.6 * pitch).max(least) * 10.0).ceil() / 10.0 };
+    // 0.6 of the pitch, thinner where that leaves the sprocket's teeth less than two lines
+    // between the barrels (a wide nozzle's lines on a short pitch), never under the least.
+    let barrel = if p.num("barrel") > 0.0 { p.num("barrel") } else { default_barrel(pitch, least, pocket, min_wall) };
     if barrel < least - 1e-9 {
         return Err(Failure::Input("barrel", format!("is {barrel} mm, too thin round its {:.2} mm hole: at least {least:.2}, two printed lines each side", if snap { 2.0 * min_wall } else { loose })));
     }
@@ -331,18 +365,11 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
     if teeth % 2 == 1 {
         return Err(Failure::Input("teeth", format!("is {teeth}; the track wraps half the sprocket and half the idler, so it needs an even number of teeth")));
     }
-    let gap = pr.fit_loose;
     let end = pr.fit_loose;
     let lean = ctx.lean();
     let step = 2.0 * PI / f64::from(teeth);
-    // The outer knuckles: a quarter of the track each, or a snap link's slender arms.
-    let outer = if snap { (2.0 * min_wall + 0.4).max(0.08 * width) } else { width / 4.0 };
-    let outer = (outer * 10.0).round() / 10.0;
-    let centre = width / 2.0 - outer - gap;
-    let side = (2.0 * min_wall).max(0.3 * centre);
-    let window = 2.0 * (centre - side);
-    let tooth_width = window - 2.0 * pocket;
-    if tooth_width < 2.0 * min_wall {
+    let (outer, window, tooth_width) = knuckles(width, snap, min_wall, gap, pocket);
+    if tooth_width < 2.0 * min_wall - 1e-9 {
         return Err(Failure::Input("width", format!("is {width} mm, which leaves the sprocket's teeth {tooth_width:.2} mm wide in the links' window: a wider track")));
     }
     // A snap link's studs: a share of the barrel across, standing a quarter of that into the next

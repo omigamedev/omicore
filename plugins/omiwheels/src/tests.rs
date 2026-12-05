@@ -1307,3 +1307,56 @@ fn a_track_follows_the_designs_scale_and_its_printers_fits() {
     let out = build(&mut h, "track", json!({"parts": "link"})).unwrap();
     assert_eq!((out["link"]["hinge"]["tight_hole_mm"].clone(), out["link"]["hinge"]["loose_hole_mm"].clone()), (json!(1.7), json!(2.1)));
 }
+
+#[test]
+fn a_tracks_defaults_build_with_every_nozzle_at_every_scale() {
+    // A wide nozzle's two lines are thick: the barrel left at 0 is thinner than 0.6 of a short
+    // pitch, and the width wider than the scale's, so the sprocket's teeth keep two lines between
+    // the barrels and across the links' window. A 0.4 mm nozzle's track is the scale's.
+    for n in [5, 8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 43] {
+        for (nozzle, layers) in [("0.4 mm", &["0.12 mm", "0.2 mm", "0.28 mm"][..]), ("0.6 mm", &["0.2 mm", "0.3 mm", "0.4 mm"]), ("0.8 mm", &["0.4 mm", "0.6 mm"]), ("1 mm", &["0.5 mm", "0.8 mm"])] {
+            for layer in layers {
+                for params in [json!({}), json!({"link": "snap"}), json!({"parts": "link"})] {
+                    let mut h = Fake::default();
+                    h.set_param("omi_scale", &n.to_string(), "");
+                    h.set_param("print_nozzle", nozzle, "mm");
+                    h.set_param("print_layer", layer, "mm");
+                    let what = format!("1/{n}, a {nozzle} nozzle, {layer} layers, {params}");
+                    let out = build(&mut h, "track", params.clone()).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                    assert_eq!(out["print_faces"], out["bodies"], "{what}");
+                    assert!(counted(&h, &params) <= 256, "{what}: {} calls", h.calls.len());
+                    let link = &out["link"];
+                    let (pitch, barrel, width) = (num(&link["pitch_mm"]), num(&link["barrel_mm"]), num(&link["width_mm"]));
+                    let min_wall = 2.0 * omicore::settings::line_width(nozzle.trim_end_matches(" mm").parse().unwrap());
+                    assert!(pitch - barrel - 2.0 * 0.5 >= 2.0 * min_wall - 1e-6, "{what}: {barrel} mm barrels on a {pitch} mm pitch");
+                    if nozzle == "0.4 mm" && params == json!({}) {
+                        let scale = omicore::settings::Scale { n: f64::from(n) };
+                        assert_eq!(width, scale.size(40.0, 16.0, 1.0), "{what}");
+                    }
+                }
+            }
+        }
+    }
+    // At 1/16 with a 0.6 mm nozzle: the pitch the thinnest barrel needs, 8.5 mm, took a barrel
+    // 0.6 of it, 5.1 mm, which left the teeth 2.4 mm between the barrels' pockets, under two
+    // 0.63 mm lines, and refused the defaults; now the barrel is 4.9, the teeth 2.6.
+    let mut h = Fake::default();
+    h.set_param("omi_scale", "16", "");
+    h.set_param("print_nozzle", "0.6 mm", "mm");
+    let out = build(&mut h, "track", json!({})).unwrap();
+    assert_eq!((out["link"]["pitch_mm"].clone(), out["link"]["barrel_mm"].clone(), out["link"]["width_mm"].clone()), (json!(8.5), json!(4.9), json!(25.0)));
+    // At 1/24 the scale's 16 mm track left its teeth 0.86 mm across the window: it is wider.
+    let mut h = Fake::default();
+    h.set_param("omi_scale", "24", "");
+    h.set_param("print_nozzle", "0.6 mm", "mm");
+    let out = build(&mut h, "track", json!({})).unwrap();
+    assert!(num(&out["link"]["width_mm"]) > 16.0, "{}", out["link"]);
+    // A barrel or a width typed is still refused where the teeth have no room.
+    let mut h = Fake::default();
+    h.set_param("omi_scale", "16", "");
+    h.set_param("print_nozzle", "0.6 mm", "mm");
+    assert!(matches!(build(&mut h, "track", json!({"barrel": 5.1})), Err(Failure::Input("barrel", _))));
+    assert!(matches!(build(&mut h, "track", json!({"width": 16})), Err(Failure::Input("width", _))));
+    assert!(nothing_built(&h));
+    assert!(nothing_built(&h));
+}

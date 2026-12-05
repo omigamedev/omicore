@@ -247,7 +247,11 @@ slides on its slots: drive the sprocket's joint (**Assemble > Drive Joints**) an
 with it. The links are placed round the loop without joints of their own.
 
 At 1/10 a track has an 11 mm pitch, as printed robot tracks have, and is 40 mm wide; the sizes
-follow `omi_scale` (7 mm and 25 mm at 1/16), and a size you type is used as it is. **Build: one
+follow `omi_scale` (7 mm and 25 mm at 1/16), and a size you type is used as it is. Left at 0,
+they also fit your printer: a wide nozzle's two lines need room for the sprocket's teeth between
+the barrels and across the links' window, so the pitch is made longer, the barrel thinner than 0.6
+of it and the track wider where the scale's are too small for them (at 1/16 with a 0.6 mm nozzle,
+an 8.5 mm pitch with 4.9 mm barrels). **Build: one
 link** makes a single link and its printed pin as they print, to check the fit before printing a
 whole track.
 
