@@ -315,10 +315,11 @@ pub fn material_choice(text: &str) -> Option<&'static str> {
 /// The dialog hook: each profile field's default is the design's value, so the form opens filled
 /// with the profile the design holds (the P2S defaults where it holds none), and a script's
 /// omitted inputs keep the design's values. Hints say what the derived values come to with the
-/// form's nozzle and layer as they stand, and which of the design's parameters were unusable. A
-/// design that can't be read leaves the form as declared.
-pub fn hook(host: &mut dyn Host, values: &Value) -> Value {
-    let Ok(listed) = host.run("parameters.list", json!({"filter": "user"})) else { return json!({}) };
+/// form's nozzle and layer as they stand, and which of the design's parameters were unusable. Its
+/// one command, `parameters.list`, reads the design and is never refused; were it, SolidCraft
+/// 0.51.2 would end the run whatever the hook did after it.
+pub fn hook(host: &mut dyn Host, values: &Value) -> Result<Value, Failure> {
+    let listed = host.run("parameters.list", json!({"filter": "user"}))?;
     let (s, bad) = settings::parse(&listed);
     let pr = &s.printer;
     let mut out = Map::new();
@@ -370,7 +371,7 @@ pub fn hook(host: &mut dyn Host, values: &Value) -> Value {
         };
         field["hint"] = json!(text.chars().take(1000).collect::<String>());
     }
-    Value::Object(out)
+    Ok(Value::Object(out))
 }
 
 #[cfg(test)]

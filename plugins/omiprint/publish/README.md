@@ -405,8 +405,15 @@ of it), choose where to cut and what joins the pieces, and Apply. It works on an
 Before it changes anything, Split plans every cut and every connector, sizes the joint for the
 printer profile, and refuses what can't be done, with the field to change: a section with no room
 for two connectors, a piece too thin across one of its cuts for the joint (cuts you place 8 mm
-apart leave no room for dowels from both), a plate joint on a part that is no plate, more pieces
-than one run can make (a run has 256 SolidCraft commands; split such a part in two runs).
+apart leave no room for dowels from both), a plate joint on a part that is no plate, a part too
+detailed for SolidCraft to hand over its mesh, and a split that would take more commands than one
+run may send. SolidCraft ends a run past its 256 host calls, progress reports included, so Split
+counts every call the split will take before it sends one (each cut, each connector's hole, each
+lap screw's hole and nut trap, each jigsaw tab, each piece's check) and keeps 10 for Edit part. Past
+that it names what to change: fewer connectors on each seam, larger lap screws (they stand further
+apart), a longer tab pitch, or fewer cuts, columns or rows; a part that needs more pieces than that
+is split in two runs, cut in two first along a plane you place. The calls left over go to reading
+each piece's mesh finer for its check, up to eight requests each, as **Print check** does.
 
 ### Where to cut
 
@@ -442,7 +449,7 @@ SIGGRAPH Asia 2012), not its code:
 | **Keys** | Square keys with 45° sides on one piece's cut face, joined to it, in pockets cut with clearance in the other | 6 mm wide, as tall as leaves a 1 mm top; (compensation + fit) / 2 clearance each side |
 | **Sliding dovetail** | A tongue on one piece, wider at its end (1:6 flanks), in a groove in the other, sliding along the way the part prints, so both pieces print with the profile in their layers | 5 mm deep, 10 mm wide at its root; the sliding fit |
 | **Jigsaw edge** | Dovetail tabs along the cut of a plate printed flat, alternately into either piece, kept clear of the plate's holes near the cut; each piece prints flat, its tabs' walls upright | a 15 mm pitch (10–30): necks 0.35 × the pitch (more than three lines), ends 0.55 ×, 0.4 × deep |
-| **Screwed lap** | The plate halved in thickness over an overlap (three times its thickness at least), the halves screwed through: a clearance hole through both, and a nut trap with bridge layers in the lower half where that half holds the pocket and two layers over it (OmiPrint's fastener holes), else a washer and a nut | M3, M4 or M5; two screws at least, about ten diameters apart, of the standard length (ISO 4762) that passes both halves and the nut |
+| **Screwed lap** | The plate halved in thickness over an overlap (three times its thickness at least), the halves screwed through: a clearance hole through both, and a nut trap with bridge layers in the lower half where that half holds the pocket and two layers over it (OmiPrint's fastener holes), else a washer and a nut | M3, M4 or M5; two screws at least, about ten diameters apart, each at least two diameters from the plate's edges and holes (6 mm for M3), of the standard length (ISO 4762) that passes both halves and the nut |
 | **Magnets** | A pocket for a disc magnet in each cut face, its end a 90° cone | Ø5 × 2 to Ø12 × 3; the pocket snug, a tenth deeper, in whole layers |
 | **Glue** | Nothing: a butt joint, its edges chamfered | |
 
@@ -454,7 +461,10 @@ cuts several pieces is one cut for this) and of the no-cut zones; and each hole 
 perimeters and a millimetre of wall round it all along its depth into each piece, its cone
 included, so a piece that narrows away from the cut keeps its holes inside it. A seam without room
 for two so placed is refused, however its cuts were made. A lap's screws stand about ten diameters apart, or
-closer where the seam is short, never closer than their holes' and nut pockets' walls allow.
+closer where the seam is short, never closer than their holes' and nut pockets' walls allow; each
+keeps twice its diameter of plate all round it, to the plate's edges and its holes (more where its
+nut pocket and a wall of two perimeters and a millimetre need it). A seam too short for two so
+placed gets one, or none, and the reply warns: use smaller screws, or cut where the plate is wider.
 
 The reply suggests a **glue** for the profile's material: CA, epoxy or an acetone weld for PLA; CA
 or epoxy for PETG (no hobby solvent touches it); an acetone weld or CA for ABS and ASA. Near motors
@@ -482,7 +492,9 @@ upright. The reply gives each piece's size, way up, check and whether it fits, a
 `print_faces` the bodies it marked to print, the pins' too.
 
 The cut faces' edges get a **0.5 × 45° chamfer**: it takes the elephant's foot of a piece standing
-on its cut face, and leaves a groove at the seam to fill. **Pieces apart** moves the pieces away
+on its cut face, and leaves a groove at the seam to fill. A piece whose cut face is narrower than
+three chamfers somewhere (a thin wall cut across, its width twice its area over its edges' length)
+keeps its edges sharp, where chamfers would meet, and the reply says so. **Pieces apart** moves the pieces away
 from the part's middle, to see the seams. A part in a component placed away from the design's
 origin is copied into the design and cut there, the original hidden: from a plugin, SolidCraft
 0.51.2's features picked by points fail in such a component. The sketches the joints are cut and

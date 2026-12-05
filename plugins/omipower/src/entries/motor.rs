@@ -61,7 +61,7 @@ pub fn entry() -> Entry {
         above("motor_length", "Body length (mm)", 50.0, 0.0, 300.0).help("Your motor's length behind its face, in mm").when(custom()),
         num("hole_spacing", "Face holes apart (mm, 0 = none)", 25.0, 0.0, 200.0).help("How far apart its two tapped face holes are, centre to centre, in mm. 0: none, so a clamp holds it").when(custom()),
         choice("thread", "Thread", "m3", &THREADS).help("The thread of its face holes").when(custom()),
-        num("boss", "Boss Ø (mm)", 13.0, 0.0, 100.0).help("The diameter of the bearing boss round its shaft, in mm: the mount's relief is 0.6 larger").when(custom()),
+        num("boss", "Boss Ø (mm, 0 = none)", 13.0, 0.0, 100.0).help("The diameter of the bearing boss round its shaft, in mm: the mount's relief is 0.6 larger. 0: a flat face, no boss, and the relief 0.6 larger than the shaft").when(custom()),
         above("shaft", "Shaft Ø (mm)", 3.175, 0.0, 30.0).help("Its shaft's diameter, in mm").when(custom()),
         num("screw_depth", "Screw depth (mm, 0 = unknown)", 5.0, 0.0, 50.0).help("How deep a screw may go into its face, as its drawing says (\"usable screw length\"), in mm. 0 if the drawing does not say").when(custom()),
         choice("style", "Mount", "plate", &STYLES).help("How the motor is held: by its face, on a plate or a bracket, or round its body in a clamp").link(readme::MOTORS).section("Mount"),
@@ -108,9 +108,11 @@ struct FaceCut {
     relief_r: f64,
 }
 
+/// The relief clears the boss, or the shaft on a face with none (a custom motor's boss of 0), by
+/// 0.6 across.
 fn face_cut(m: &Motor, printer: &Printer, vents: bool) -> FaceCut {
     let hole_r = (m.thread.clearance + printer.hole_comp) / 2.0;
-    let mut relief_r = (m.boss.0 + 0.6 + printer.hole_comp) / 2.0;
+    let mut relief_r = (m.boss.0.max(m.shaft.0) + 0.6 + printer.hole_comp) / 2.0;
     if vents && m.vents {
         relief_r = relief_r.max(m.hole_reach() - hole_r - 1.5);
     }
@@ -235,7 +237,12 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             if boss >= spacing && spacing > 0.0 {
                 return Err(Failure::Input("boss", format!("is {} mm across, as wide as the holes are apart", mm(boss))));
             }
-            motors::custom(d, p.num("motor_length"), spacing, thread_of(p.choice("thread")), boss, p.num("shaft"), p.num("screw_depth"))
+            let mut m = motors::custom(d, p.num("motor_length"), spacing, thread_of(p.choice("thread")), boss, p.num("shaft"), p.num("screw_depth"));
+            // A boss of 0 is a flat face: no boss, so none stands on the reference body either.
+            if boss <= 0.0 {
+                m.boss = (0.0, 0.0);
+            }
+            m
         }
         key => motors::motor(key).ok_or_else(|| Failure::Input("motor", "is not a motor this mount knows".into()))?,
     };

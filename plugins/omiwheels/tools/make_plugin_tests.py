@@ -29,6 +29,7 @@ designs = {
     # 0.28 mm layers of 0.42 mm lines overhang at most 36.9°; a 0.6 mm nozzle's two lines are 1.26 mm.
     "layer-0.28.sc": [cmd("parameters.add", name="print_layer", expression="0.28 mm", unit="mm")],
     "nozzle-0.6-scale-28.sc": [cmd("parameters.add", name="print_nozzle", expression="0.6 mm", unit="mm"), cmd("parameters.add", name="omi_scale", expression="28")],
+    "nozzle-0.6-scale-16.sc": [cmd("parameters.add", name="print_nozzle", expression="0.6 mm", unit="mm"), cmd("parameters.add", name="omi_scale", expression="16")],
 }
 
 # (file, entry, description, params, design, expected reply values, expected error, boxes)
@@ -93,6 +94,7 @@ cases = [
     ("track-longest", "track", "The longest track one run builds: 759 mm between the axles, 150 links, in all 256 host calls a run has (commands and progress reports)", {"centre": 759}, None, {"links": 150}, None),
     ("track-longest-printed-pins", "track", "The longest track with printed pins: 308 mm, 68 links and their pins, in 253 host calls", {"pin": "printed", "centre": 308}, None, {"links": 68}, None),
     ("track-scale-24", "track", "From the scale in a 1/24 design: a 7 mm pitch track on the 7 mm hex", {}, "scale-24.sc", None, None),
+    ("track-scale-16-nozzle-0.6", "track", "From the scale at 1/16 with a 0.6 mm nozzle, whose two 0.63 mm lines the sprocket's teeth keep between the barrels: an 8.5 mm pitch with 4.9 mm barrels, not refused", {}, "nozzle-0.6-scale-16.sc", {"link": {"pitch_mm": 8.5, "barrel_mm": 4.9}}, None),
     ("track-elephant-foot", "track", "On a printer whose first layers spread 0.3 mm: the links' bevels and the tensioner's foot 0.6 mm, every print face clear of them", {"pin": "printed", "centre": 120}, "elephant-foot-0.3.sc", None, None),
     ("track-refused-teeth", "track", "An odd number of teeth is refused: the track wraps half the sprocket", {"teeth": 13}, None, None, "invalid_input"),
     ("track-refused-long", "track", "A track too long for one run is refused before anything is built", {"centre": 1000}, None, None, "invalid_input"),

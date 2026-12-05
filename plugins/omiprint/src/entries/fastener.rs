@@ -785,7 +785,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         let flat = match set {
             Some(name) => {
                 let faces = faces_of(&host.run("model.faces", json!({"body": w}))?);
-                print_face_flat(host, body, name, &faces)
+                print_face_flat(host, body, name, &faces)?
             }
             None => None,
         };

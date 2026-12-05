@@ -13,7 +13,7 @@
 
 use super::block::{beam_thickness, beam_width};
 use super::shock::{self, Eye};
-use super::steering::{build_post, build_servo, servo_stem};
+use super::steering::{build_post, build_servo, post_holes, servo_stem, POST_BOSS};
 use super::{declare, extrude, mm, note, readme, reference_field, revolve, slab, Ctx, Hand, Op};
 use crate::geometry::round;
 use crate::grid::Grid;
@@ -600,7 +600,8 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     match &plan.shape {
         Shape::Steering { boss } => {
             build_post(&mut run, ctx, Some(plan.grid), *boss, &name0)?;
-            out["post_mm"] = json!({"boss_radius": 4.5, "boss_height": round(*boss), "base": 3.0, "pivot_pilot": round(shock_pilot(ctx))});
+            let holes = post_holes(&plan.grid, plan.grid.drawn(pr.hole_comp), pr.min_wall());
+            out["post_mm"] = json!({"boss_radius": POST_BOSS, "boss_height": round(*boss), "base": 3.0, "pivot_pilot": round(shock_pilot(ctx)), "holes_apart": round(2.0 * holes)});
             hardware.push("1 × M3 × 20 screw, partly threaded or a shoulder screw: the bellcrank turns on its plain shank, into the post's pilot".into());
         }
         shape => {

@@ -1772,3 +1772,146 @@ fn a_split_part_is_put_back_together_and_split_again() {
     assert_eq!(h.comps.len(), 2, "the old pieces' components went, the new ones are there");
     assert!(h.args("solid.combine").len() >= 2, "the keys are cut and joined");
 }
+
+#[test]
+fn a_cut_face_too_narrow_for_its_chamfers_keeps_its_edges_sharp_and_nothing_is_sent_to_fail() {
+    // A wall 1.2 mm thick cut across: a 0.5 mm chamfer round each edge of its cut face would meet
+    // the one across it, which SolidCraft refuses, ending the run. The pieces keep their edges.
+    let mut h = Fake::default();
+    h.add_block("Wall", 0, [0.0; 3], [400.0, 1.2, 40.0]);
+    let out = run(&mut h, "split", json!({"body": body_pick("Wall"), "joint": "glue"})).unwrap();
+    assert!(h.args("solid.chamfer").is_empty() && h.args("model.edges").is_empty(), "{:?}", h.names());
+    let warned: Vec<&str> = out["warnings"].as_array().unwrap().iter().filter_map(Value::as_str).filter(|w| w.contains("are not chamfered")).collect();
+    assert_eq!(warned.len(), 2, "{}", out["warnings"]);
+    assert!(warned[0].contains("about 1.2 mm wide in places"), "{warned:?}");
+    // Thicker, its edges are chamfered.
+    let mut h = Fake::default();
+    h.add_block("Wall", 0, [0.0; 3], [400.0, 4.0, 40.0]);
+    run(&mut h, "split", json!({"body": body_pick("Wall"), "joint": "glue"})).unwrap();
+    assert_eq!(h.args("solid.chamfer").len(), 2);
+}
+
+#[test]
+fn a_part_too_detailed_to_mesh_is_refused_before_its_mesh_is_asked_for() {
+    // SolidCraft refuses a mesh of more than 16384 triangles, which ends the run: the planner's
+    // mesh is asked for at a chord the body's detail says fits, or not at all.
+    let mut host = Counting { fake: beam(), calls: 0, corners: vec![("Beam", 9000.0)] };
+    match entries::execute(&mut host, "split", &json!({"body": body_pick("Beam")})) {
+        Err(Failure::Input("body", why)) => assert!(why.contains("too detailed to split"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(host.fake.args("model.mesh").is_empty());
+    // A box meshes the same at any chord: it is asked for once, at a three-hundredth of its size.
+    let mut h = beam();
+    run(&mut h, "split", json!({"body": body_pick("Beam")})).unwrap();
+    assert_eq!(h.args("model.mesh")[0]["tolerance"], json!(1.354827));
+}
+
+/// Where a split's lap screws go through the plate, across it: the origin of the sketch each
+/// screw's first cut is made from (`… screw <n> sketch`), its X and Y.
+fn lap_screws(h: &Fake) -> Vec<[f64; 2]> {
+    h.sketches()
+        .into_iter()
+        .filter(|s| s["name"].as_str().and_then(|n| n.strip_suffix(" sketch")).and_then(|n| n.rsplit_once(" screw ")).is_some_and(|(_, k)| k.parse::<u32>().is_ok()))
+        .map(|s| {
+            let o = &s["plane"]["plane"]["origin"];
+            [o[0].as_f64().unwrap(), o[1].as_f64().unwrap()]
+        })
+        .collect()
+}
+
+#[test]
+fn lap_screws_keep_twice_their_diameter_from_the_plates_edges() {
+    // The chassis plate, 320 × 120 × 5, halved over a lap across its length: its seam runs along Y,
+    // and every screw stands at least two diameters in from either side, its nut pocket or its
+    // hole and a wall too.
+    for (screw, edge, count) in [("M3", 6.0, 3), ("M5", 10.0, 2)] {
+        let mut h = Fake::default();
+        h.add_block("Chassis", 0, [0.0; 3], [320.0, 120.0, 5.0]);
+        let out = run(&mut h, "split", json!({"body": body_pick("Chassis"), "joint": "lap", "screw": screw})).unwrap();
+        let at = lap_screws(&h);
+        assert_eq!((at.len(), out["seams"][0]["screws"].clone()), (count, json!(count)), "{at:?}");
+        assert!(at.iter().all(|q| q[1] >= edge - 1e-9 && q[1] <= 120.0 - edge + 1e-9), "{screw}: {at:?}");
+        assert!(out.get("warnings").is_none(), "{}", out["warnings"]);
+    }
+    // A plate thick enough for nut traps under M3 screws: the pocket, 6.58 mm across its corners,
+    // and a wall come to less than two diameters.
+    let mut h = Fake::default();
+    h.add_block("Chassis", 0, [0.0; 3], [320.0, 120.0, 12.0]);
+    let out = run(&mut h, "split", json!({"body": body_pick("Chassis"), "joint": "lap"})).unwrap();
+    assert!(out["hardware"][0].as_str().unwrap().contains("pressed into the trap"), "{}", out["hardware"]);
+    assert!(lap_screws(&h).iter().all(|q| q[1] >= 6.0 - 1e-9 && q[1] <= 114.0 + 1e-9));
+    // A lap across a strip 20 mm wide holds one M3 screw 6 mm from both sides, and says so; M5s,
+    // 10 mm in from each, none.
+    for (screw, count) in [("M3", 1), ("M5", 0)] {
+        let mut h = Fake::default();
+        h.add_block("Strip", 0, [0.0; 3], [500.0, 20.0, 5.0]);
+        let out = run(&mut h, "split", json!({"body": body_pick("Strip"), "joint": "lap", "screw": screw, "mode": "grid", "columns": 1, "rows": 2})).unwrap();
+        let at = lap_screws(&h);
+        assert_eq!(at.len(), count, "{screw}: {at:?}");
+        assert!(at.iter().all(|q| (6.0..=14.0).contains(&q[1])), "{at:?}");
+        let edge = if screw == "M3" { 6 } else { 10 };
+        let warned = format!("seam A has room for {count} screw{} {edge} mm from the plate's edges and holes: a lap wants two at least", if count == 1 { "" } else { "s" });
+        assert!(out["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().starts_with(&warned)), "{}", out["warnings"]);
+    }
+}
+
+/// A split of a box `size` with `params`, counted as SolidCraft counts its calls: the calls it
+/// sent, the calls it planned before sending any, the mesh requests it gave each piece, its reply
+/// and the design.
+fn split_counted(size: [f64; 3], params: Value) -> (usize, usize, usize, Result<Value, Failure>, Fake) {
+    let mut h = Fake::default();
+    h.add_block("Part", 0, [0.0; 3], size);
+    let mut p = params;
+    p["body"] = body_pick("Part");
+    entries::split::PLANNED.with(|c| c.set((0, 0)));
+    let mut host = Counting { fake: h, calls: 0, corners: vec![] };
+    let out = entries::execute(&mut host, "split", &p);
+    let (planned, mesh) = entries::split::PLANNED.with(|c| c.get());
+    (host.calls, planned, mesh, out, host.fake)
+}
+
+#[test]
+fn a_split_counts_every_call_before_it_sends_one_and_stays_within_a_run() {
+    use entries::split::{BUDGET, CYLINDER_CALLS, PROBE_CALLS};
+    const { assert!(BUDGET <= 256) };
+    // The largest runs of each kind of joint: a lap with eight nut-trapped M3 screws on its seam,
+    // or M5s on two seams; a grid of six tiles with jigsaw edges; four pieces with eight dowels or
+    // magnets on each seam; keys.
+    for (size, params) in [
+        ([320.0, 120.0, 12.0], json!({"joint": "lap", "mode": "grid", "columns": 2, "rows": 1, "apart": 10})),
+        ([320.0, 120.0, 12.0], json!({"joint": "lap", "mode": "grid", "columns": 3, "rows": 1, "screw": "M5"})),
+        ([320.0, 120.0, 5.0], json!({"joint": "lap"})),
+        ([600.0, 400.0, 6.0], json!({"joint": "jigsaw", "mode": "grid"})),
+        ([800.0, 200.0, 200.0], json!({"count": 8})),
+        ([800.0, 200.0, 200.0], json!({"joint": "magnet", "count": 8, "apart": 10})),
+        ([400.0, 60.0, 40.0], json!({"joint": "key"})),
+    ] {
+        let (sent, planned, mesh, out, _) = split_counted(size, params.clone());
+        let pieces = out.as_ref().unwrap_or_else(|e| panic!("{params}: {e:?}"))["pieces"].as_array().unwrap().len();
+        assert!(sent <= planned && planned <= BUDGET, "{params}: {sent} sent, {planned} planned");
+        // A box's pieces mesh in one request and have no holes or curved regions to classify, no
+        // component was active to make so again, and only the design's first part is grounded, to
+        // be freed before it moves apart: a lap's run sends every other call it planned.
+        if params["joint"] == "lap" {
+            let grounded = if params.get("apart").is_some() { pieces - 1 } else { 0 };
+            assert_eq!(sent + pieces * (mesh - 1 + CYLINDER_CALLS + PROBE_CALLS) + 1 + grounded, planned, "{params}");
+        }
+    }
+    // Eight nut-trapped M3 screws on each of two seams: more than a run may send, so it is refused
+    // for the screws (larger ones stand further apart) before anything changes. M5s fit, above.
+    let (sent, _, _, out, h) = split_counted([320.0, 120.0, 12.0], json!({"joint": "lap", "mode": "grid", "columns": 3, "rows": 1}));
+    match out {
+        Err(Failure::Input("screw", why)) => assert!(why.contains("would take 290 SolidCraft commands") && why.contains("use larger screws") && why.contains("fewer columns or rows"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(edits(&h).iter().all(|c| *c == "plugin.preview"), "{:?}", edits(&h));
+    assert!(sent < 20, "{sent}");
+    // Twelve pieces with eight dowels on each part of their seams: refused for the connectors.
+    let (_, _, _, out, h) = split_counted([1000.0, 300.0, 300.0], json!({"count": 8}));
+    match out {
+        Err(Failure::Input("count", why)) => assert!(why.contains("set fewer connectors on each part of a seam"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(edits(&h).iter().all(|c| *c == "plugin.preview"), "{:?}", edits(&h));
+}

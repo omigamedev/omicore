@@ -247,7 +247,11 @@ slides on its slots: drive the sprocket's joint (**Assemble > Drive Joints**) an
 with it. The links are placed round the loop without joints of their own.
 
 At 1/10 a track has an 11 mm pitch, as printed robot tracks have, and is 40 mm wide; the sizes
-follow `omi_scale` (7 mm and 25 mm at 1/16), and a size you type is used as it is. **Build: one
+follow `omi_scale` (7 mm and 25 mm at 1/16), and a size you type is used as it is. Left at 0,
+they also fit your printer: a wide nozzle's two lines need room for the sprocket's teeth between
+the barrels and across the links' window, so the pitch is made longer, the barrel thinner than 0.6
+of it and the track wider where the scale's are too small for them (at 1/16 with a 0.6 mm nozzle,
+an 8.5 mm pitch with 4.9 mm barrels). **Build: one
 link** makes a single link and its printed pin as they print, to check the fit before printing a
 whole track.
 
@@ -288,7 +292,7 @@ sprocket, the idler and the road wheels run between them.
 |---|---|
 | **Sprocket** | Pockets on the pitch circle, p / sin(180°/N) across (42.5 mm for 12 teeth of 11 mm), each the barrel's radius plus the **pocket clearance** (0.5 mm: 0.15 packed with dirt in the research). The teeth's flanks are a roller chain's, arcs about the next pocket that clear a barrel as it rolls in. An even number of teeth, 8 to 30. It goes on the car's **wheel hex** as a rim does (the hex's pocket on the inner side, the wheel nut's recess under bridged layers on the outer face) or on a **pin** across the axle. It prints on its outer face |
 | **Idler** | A smooth wheel the sprocket's size, its rim under the links' middles as they wrap it, so the runs are level |
-| **Road wheels** | 30 mm at 1/10, evenly spaced under the bottom run, clear of the sprocket and the idler; **0** fits as many as there is room for, 5 on a 1/10 track 200 mm long |
+| **Road wheels** | 30 mm at 1/10, evenly spaced under the bottom run, clear of the sprocket and the idler, and their axles clear of the tensioner; **0** fits as many as there is room for, 5 on a 1/10 track 200 mm long |
 
 The idler and the road wheels turn on axles (4 mm at 1/10, an M4 bolt) on a **printed bushing**
 (a sliding fit) or **two ball bearings** stacked in a seat from the inner side (624 on a 4 mm
@@ -303,7 +307,10 @@ the link count and the track's length.
 
 The **tensioner** is a printed plate the idler turns on, screwed to the hull with two M3 screws
 through its slots: slide it out to tension the track. It travels a pitch either way of the middle,
-so a link can be taken out or put in.
+so a link can be taken out or put in. It stands up from the idler's axle beside the track, its two
+slots along the track one above the other over the axle, so as it slides it stays clear of the
+road wheels' axles: they stand back from it by a washer twice their size, and where that leaves
+fewer road wheels room, the reply's count is the one that fits.
 
 **One run.** SolidCraft gives a plugin's run 256 host calls, its commands and its progress
 reports. The links along the straight runs are copied one command each, and those round the

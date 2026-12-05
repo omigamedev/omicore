@@ -186,48 +186,54 @@ pub(crate) fn piece_stem(name: &str) -> &str {
 /// - a side's plane holds its curve, a line of the sketch: the extrude's flat face, or failing one
 ///   any flat face, across the sketch's plane through both the line's ends.
 ///
-/// None: no flat face is it.
-pub(crate) fn print_face_flat(host: &mut dyn Host, body: &Body, name: &str, faces: &Faces) -> Option<Flat> {
-    let largest = |it: &mut dyn Iterator<Item = &Flat>| it.max_by(|a, b| a.area.total_cmp(&b.area)).cloned();
+/// None: no flat face is it. The two commands it may send ask about a feature the face's own name
+/// gives and the sketch that feature names, so neither can be refused (a refused command ends the
+/// run in SolidCraft 0.51.2, whatever the plugin does after it).
+pub(crate) fn print_face_flat(host: &mut dyn Host, body: &Body, name: &str, faces: &Faces) -> Result<Option<Flat>, Failure> {
     if let Some(f) = faces.flats.iter().find(|f| f.name == name) {
-        return Some(f.clone());
+        return Ok(Some(f.clone()));
     }
     let stem = piece_stem(name);
     if let Some(f) = largest(&mut faces.flats.iter().filter(|f| piece_stem(&f.name) == stem)) {
-        return Some(f);
+        return Ok(Some(f));
     }
-    let (producer, role) = stem.strip_prefix('F')?.split_once(':')?;
-    let feature: u64 = producer.parse().ok()?;
-    let made_by = format!("F{feature}:");
-    let own = |f: &&Flat| f.name.starts_with(&made_by);
+    let Some((producer, role)) = stem.strip_prefix('F').and_then(|s| s.split_once(':')) else { return Ok(None) };
+    let Ok(feature) = producer.parse::<u64>() else { return Ok(None) };
     let roles: Vec<&str> = role.split(':').collect();
     match roles[..] {
-        ["face", index, ..] => {
-            let index: u64 = index.parse().ok()?;
-            faces.flats.iter().find(|f| f.index == Some(index)).cloned()
+        ["face", index, ..] => Ok(index.parse::<u64>().ok().and_then(|index| faces.flats.iter().find(|f| f.index == Some(index)).cloned())),
+        ["cap", "low" | "high", ..] | ["side", _, ..] => {
+            let extrude = host.run("timeline.inspect", json!({"feature": feature}))?;
+            let Some(sketch) = extrude.get("definition").and_then(|d| d.get("sketch")).filter(|s| !s.is_null()).cloned() else { return Ok(None) };
+            let inspected = host.run("sketch.inspect", json!({"sketch": sketch}))?;
+            Ok(flat_of_extrude(body, feature, &roles, &inspected, faces))
         }
-        ["cap", end, ..] | ["side", end, ..] => {
-            let extrude = host.run("timeline.inspect", json!({"feature": feature})).ok()?;
-            let sketch = extrude.get("definition")?.get("sketch")?.clone();
-            let inspected = host.run("sketch.inspect", json!({"sketch": sketch})).ok()?;
-            let plane = inspected.get("plane")?;
-            let (o, x, y) = (plane.get("origin").and_then(as_v3).unwrap_or([0.0; 3]), plane.get("x_dir").and_then(as_v3)?, plane.get("y_dir").and_then(as_v3)?);
-            let normal = unit(body.place.direction(cross(x, y)))?;
-            if roles[0] == "cap" {
-                let way = match end {
-                    "low" => scale(normal, -1.0),
-                    "high" => normal,
-                    _ => return None,
-                };
-                return largest(&mut faces.flats.iter().filter(own).filter(|f| dot(f.normal, way) > 1.0 - 1e-6));
-            }
-            // The line the side was swept from, its ends in the world.
-            let ends = line_ends(&inspected, end)?.map(|[u, v]| body.place.point(add(o, add(scale(x, u), scale(y, v)))));
-            let holds = |f: &&Flat| dot(f.normal, normal).abs() < 0.99 && ends.iter().all(|q| dot(f.normal, sub(*q, f.point)).abs() < 1e-3);
-            largest(&mut faces.flats.iter().filter(own).filter(holds)).or_else(|| largest(&mut faces.flats.iter().filter(holds)))
-        }
-        _ => None,
+        _ => Ok(None),
     }
+}
+
+/// The largest of `faces`.
+fn largest(it: &mut dyn Iterator<Item = &Flat>) -> Option<Flat> {
+    it.max_by(|a, b| a.area.total_cmp(&b.area)).cloned()
+}
+
+/// The flat face an extrude's cap or side is ([`print_face_flat`]), from its sketch as
+/// `sketch.inspect` gives it: `roles` are the face's name after `F<feature>:`.
+fn flat_of_extrude(body: &Body, feature: u64, roles: &[&str], inspected: &Value, faces: &Faces) -> Option<Flat> {
+    let made_by = format!("F{feature}:");
+    let own = |f: &&Flat| f.name.starts_with(&made_by);
+    let end = *roles.get(1)?;
+    let plane = inspected.get("plane")?;
+    let (o, x, y) = (plane.get("origin").and_then(as_v3).unwrap_or([0.0; 3]), plane.get("x_dir").and_then(as_v3)?, plane.get("y_dir").and_then(as_v3)?);
+    let normal = unit(body.place.direction(cross(x, y)))?;
+    if roles[0] == "cap" {
+        let way = if end == "low" { scale(normal, -1.0) } else { normal };
+        return largest(&mut faces.flats.iter().filter(own).filter(|f| dot(f.normal, way) > 1.0 - 1e-6));
+    }
+    // The line the side was swept from, its ends in the world.
+    let ends = line_ends(inspected, end)?.map(|[u, v]| body.place.point(add(o, add(scale(x, u), scale(y, v)))));
+    let holds = |f: &&Flat| dot(f.normal, normal).abs() < 0.99 && ends.iter().all(|q| dot(f.normal, sub(*q, f.point)).abs() < 1e-3);
+    largest(&mut faces.flats.iter().filter(own).filter(holds)).or_else(|| largest(&mut faces.flats.iter().filter(holds)))
 }
 
 /// The ends of the line `id` in a sketch as `sketch.inspect` gives it, in the sketch's own
@@ -311,7 +317,11 @@ pub(crate) fn fine_chord(diag: f64) -> f64 {
 /// it into the world.
 pub(crate) fn mesh_within(host: &mut dyn Host, body: &Body, diag: f64, detail: &Detail, requests: usize) -> Result<Option<Meshed>, Failure> {
     let fine = fine_chord(diag);
-    let coarsest = (diag / 10.0).max(fine);
+    mesh_at(host, body, fine, (diag / 10.0).max(fine), detail, requests)
+}
+
+/// [`mesh_within`], wanted at the chord `fine` and read no coarser than `coarsest` (mm).
+pub(crate) fn mesh_at(host: &mut dyn Host, body: &Body, fine: f64, coarsest: f64, detail: &Detail, requests: usize) -> Result<Option<Meshed>, Failure> {
     let budget = AIM * MESH_TRIANGLES;
     if detail.fits(coarsest) == Some(false) {
         return Ok(None);
@@ -334,40 +344,76 @@ pub(crate) fn mesh_within(host: &mut dyn Host, body: &Body, diag: f64, detail: &
 /// The body's mesh in the world, as [`mesh_within`] reads it, how detailed it is asked of
 /// `inspect.measure` first. Refused when the body is too detailed to read.
 pub(crate) fn read_mesh(host: &mut dyn Host, body: &Body, diag: f64) -> Result<Mesh, Failure> {
+    read_mesh_in(host, body, diag, MESH_REQUESTS)
+}
+
+/// [`read_mesh`] in at most `requests` requests for its mesh: `requests` + 1 calls at most.
+pub(crate) fn read_mesh_in(host: &mut dyn Host, body: &Body, diag: f64, requests: usize) -> Result<Mesh, Failure> {
     let measured = host.run("inspect.measure", json!({"bodies": [body.world]}))?;
     let detail = Detail::of(measured.pointer("/bodies/0").unwrap_or(&Value::Null));
-    match mesh_within(host, body, diag, &detail, MESH_REQUESTS)? {
+    match mesh_within(host, body, diag, &detail, requests)? {
         Some(m) => Ok(m.mesh),
         None => Err(Failure::Input("bodies", format!("`{}` is too detailed to check: its mesh would be more than the {MESH_TRIANGLES} triangles SolidCraft hands a plugin", body.world))),
     }
 }
 
-/// Which of the body's faces each point lies on, by name, as SolidCraft classifies them.
-pub(crate) fn faces_at(host: &mut dyn Host, body: &str, points: &[V3]) -> Vec<Option<String>> {
+/// The points `inspect.classify_points` is asked about at once.
+const CLASSIFIED: usize = 256;
+
+/// Which of the body's faces each point lies on, by name, as SolidCraft classifies them: one call
+/// for each 256 points. A refused call ends the run in SolidCraft 0.51.2, so its failure is the
+/// run's.
+pub(crate) fn faces_at(host: &mut dyn Host, body: &str, points: &[V3]) -> Result<Vec<Option<String>>, Failure> {
     let mut out = Vec::with_capacity(points.len());
-    for chunk in points.chunks(256) {
+    for chunk in points.chunks(CLASSIFIED) {
         let pts: Vec<Value> = chunk.iter().map(|p| v3(*p)).collect();
-        match host.run("inspect.classify_points", json!({"body": body, "points": pts})) {
-            Ok(reply) => {
-                let results: Vec<Value> = reply.get("results").and_then(Value::as_array).cloned().unwrap_or_default();
-                for k in 0..chunk.len() {
-                    out.push(results.get(k).filter(|r| r.get("class").and_then(Value::as_str) == Some("on")).and_then(|r| r.get("face")).and_then(Value::as_str).map(str::to_owned));
-                }
-            }
-            Err(_) => out.extend(std::iter::repeat_n(None, chunk.len())),
+        let reply = host.run("inspect.classify_points", json!({"body": body, "points": pts}))?;
+        let results: Vec<Value> = reply.get("results").and_then(Value::as_array).cloned().unwrap_or_default();
+        for k in 0..chunk.len() {
+            out.push(results.get(k).filter(|r| r.get("class").and_then(Value::as_str) == Some("on")).and_then(|r| r.get("face")).and_then(Value::as_str).map(str::to_owned));
         }
     }
-    out
+    Ok(out)
+}
+
+/// The calls [`faces_at`] takes for `points` points.
+pub(crate) fn faces_at_calls(points: usize) -> usize {
+    points.div_ceil(CLASSIFIED)
+}
+
+/// A classifier for `analysis::check` that asks SolidCraft ([`faces_at`]) in at most `calls` host
+/// calls, counting them in `sent`, then answers that it doesn't know (as for a mesh body): a run
+/// that plans its calls ahead gives each body its share. The first failure it meets is kept in
+/// `failed`, for the run to end with once the check is done.
+pub(crate) fn classifier<'a>(host: &'a mut dyn Host, body: &'a str, calls: usize, failed: &'a mut Option<Failure>, sent: &'a mut usize) -> impl FnMut(&[V3]) -> Vec<Option<String>> + 'a {
+    move |pts: &[V3]| {
+        let need = faces_at_calls(pts.len());
+        if failed.is_some() || *sent + need > calls {
+            return vec![None; pts.len()];
+        }
+        *sent += need;
+        faces_at(host, body, pts).unwrap_or_else(|e| {
+            *failed = Some(e);
+            vec![None; pts.len()]
+        })
+    }
 }
 
 /// How many points along a hole lying down are asked whether its wall runs over its top.
 const TOPS: usize = 5;
 
+/// The most calls [`cylinders`] takes for a body of `faces`: a point inside each cylinder and
+/// [`TOPS`] along the top of each, 256 a call.
+pub(crate) fn cylinder_calls(faces: &Faces) -> usize {
+    faces_at_calls(faces.cylinders.len() * (1 + TOPS))
+}
+
 /// Which of the body's cylinders are holes, and which holes run round over their top, as
 /// SolidCraft classifies a point just inside each and the top of each circle at points along it,
 /// as far as its triangles in `mesh` (the body's, in the world) reach along its axis: a hole
-/// cross-drilled at one of them still shows its top at the others.
-pub(crate) fn cylinders(host: &mut dyn Host, body: &str, faces: &Faces, up: V3, mesh: &Mesh) -> Vec<Cylinder> {
+/// cross-drilled at one of them still shows its top at the others. At most [`cylinder_calls`]
+/// calls; a refused one ends the run in SolidCraft 0.51.2, so its failure is the run's.
+pub(crate) fn cylinders(host: &mut dyn Host, body: &str, faces: &Faces, up: V3, mesh: &Mesh) -> Result<Vec<Cylinder>, Failure> {
     let mut asked: Vec<V3> = Vec::new();
     for (_, o, a, r, p, _) in &faces.cylinders {
         let w = sub(*p, *o);
@@ -388,10 +434,10 @@ pub(crate) fn cylinders(host: &mut dyn Host, body: &str, faces: &Faces, up: V3, 
         tops.push(start..asked.len());
     }
     let mut classes: Vec<Option<(String, Option<String>)>> = Vec::new();
-    for chunk in asked.chunks(256) {
+    for chunk in asked.chunks(CLASSIFIED) {
         let pts: Vec<Value> = chunk.iter().map(|q| v3(*q)).collect();
-        let reply = host.run("inspect.classify_points", json!({"body": body, "points": pts})).ok();
-        let results: Vec<Value> = reply.and_then(|r| r.get("results").and_then(Value::as_array).cloned()).unwrap_or_default();
+        let reply = host.run("inspect.classify_points", json!({"body": body, "points": pts}))?;
+        let results: Vec<Value> = reply.get("results").and_then(Value::as_array).cloned().unwrap_or_default();
         for k in 0..chunk.len() {
             classes.push(results.get(k).map(|r| (r.get("class").and_then(Value::as_str).unwrap_or_default().to_owned(), r.get("face").and_then(Value::as_str).map(str::to_owned))));
         }
@@ -408,7 +454,7 @@ pub(crate) fn cylinders(host: &mut dyn Host, body: &str, faces: &Faces, up: V3, 
         let round_top = (!tops[k].is_empty()).then(|| tops[k].clone().any(on_top));
         out.push(Cylinder { name: name.clone(), origin: *o, axis: *a, radius: *r, hole, round_top: if hole { round_top } else { None }, blend: name.contains("blend") });
     }
-    out
+    Ok(out)
 }
 
 /// The limits the form asks for: the profile's, each one the form sets replacing it.
@@ -623,7 +669,11 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
                     .find(|b| b.get("body").and_then(Value::as_str) == Some(body.world.as_str()));
                 let status = entry.and_then(|b| b.get("status")).and_then(Value::as_str);
                 let set = entry.filter(|_| status == Some("set")).and_then(|b| b.get("face").and_then(Value::as_str)).map(str::to_owned);
-                match set.as_ref().map(|name| print_face_flat(host, &body, name, &faces)) {
+                let flat = match set.as_ref() {
+                    Some(name) => Some(print_face_flat(host, &body, name, &faces)?),
+                    None => None,
+                };
+                match flat {
                     Some(Some(f)) => {
                         let up = scale(f.normal, -1.0);
                         Stand { up, bed: dot(f.point, up), from: format!("its print face {}", f.name) }
@@ -639,12 +689,17 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             }
             _ => Stand { up: z, bed: lowest(z), from: "+Z, as it lies".into() },
         };
-        let hints = Hints { cylinders: cylinders(host, &body.world, &faces, stand.up, &mesh), probe: probe_of(&body.world).or_else(|| probe_of(&body.def)) };
+        let hints = Hints { cylinders: cylinders(host, &body.world, &faces, stand.up, &mesh)?, probe: probe_of(&body.world).or_else(|| probe_of(&body.def)) };
         let world = body.world.clone();
-        let classified = !detail.mesh_body;
+        // A mesh body has no point on which SolidCraft classifies.
+        let classified = if detail.mesh_body { 0 } else { usize::MAX };
         // Its walls and gaps from its share of the points the run's fuel allows.
         let samples = (RUN_SAMPLES / n).min(analysis::SAMPLES);
-        let report = analysis::check_sampled(&mesh, stand.up, stand.bed, &lim, &hints, passes, samples, &mut |pts: &[V3]| if classified { faces_at(host, &world, pts) } else { vec![None; pts.len()] });
+        let mut failed = None;
+        let report = analysis::check_sampled(&mesh, stand.up, stand.bed, &lim, &hints, passes, samples, &mut classifier(host, &world, classified, &mut failed, &mut 0));
+        if let Some(e) = failed {
+            return Err(e);
+        }
         // The ways it could stand, when it was asked or when it needs support as it stands.
         let ranked = if way == "best" || report.errors() > 0 { analysis::orientations(&mesh, &lim, p.flag("lying")) } else { Vec::new() };
         checked.push(Checked { body, stand, report, ranked, flats: faces.flats, chord: tolerance, fine: fine_chord(diag) });
@@ -679,11 +734,9 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
                 face_warnings.push(format!("{} stands on no flat face its best way up: mark its print face yourself", c.body.world));
                 continue;
             };
-            match host.run("body.print_face", json!({"body": c.body.world, "point": v3(f.point)})) {
-                Ok(_) => faces_set.push((c.body.world.clone(), f.name.clone())),
-                Err(Failure::Command(_, why)) => face_warnings.push(format!("{} has no print face: {why}", c.body.world)),
-                Err(e) => return Err(e),
-            }
+            // A point `model.faces` gives on a flat face: SolidCraft marks the face it is on.
+            host.run("body.print_face", json!({"body": c.body.world, "point": v3(f.point)}))?;
+            faces_set.push((c.body.world.clone(), f.name.clone()));
         }
     }
     // The reply, and a line for each body in the Messages panel.
@@ -866,6 +919,50 @@ mod tests {
     }
 
     #[test]
+    fn a_classifier_sends_no_more_calls_than_it_is_given_and_passes_a_failure_on() {
+        let on = |_: V3| json!({"class": "on", "face": "F1:top"});
+        let points = vec![[0.0; 3]; 300];
+        // 300 points take two calls: with one left it asks nothing, and doesn't know.
+        let mut asked = 0;
+        let mut host = Classify(|q: V3| {
+            asked += 1;
+            on(q)
+        });
+        let (mut failed, mut sent) = (None, 0);
+        let names = classifier(&mut host, "Block", 1, &mut failed, &mut sent)(&points);
+        assert!(names.iter().all(Option::is_none));
+        assert_eq!((sent, asked), (0, 0));
+        // With two it asks in two, and a later question past them is not sent.
+        let mut host = Classify(on);
+        let mut classify = classifier(&mut host, "Block", 2, &mut failed, &mut sent);
+        assert!(classify(&points).iter().all(|n| n.as_deref() == Some("F1:top")));
+        assert!(classify(&points[..1]).iter().all(Option::is_none));
+        drop(classify);
+        assert_eq!(sent, 2);
+        // A refused call is the run's failure, kept for it to end with.
+        struct Refuses;
+        impl Host for Refuses {
+            fn run(&mut self, command: &str, _: Value) -> Result<Value, Failure> {
+                Err(Failure::Command(command.into(), "unknown body".into()))
+            }
+            fn progress(&mut self, _: f32, _: &str) {}
+            fn cancelled(&mut self) -> bool {
+                false
+            }
+            fn open_form(&mut self, _: &str, _: &Value) -> Result<(), Failure> {
+                Ok(())
+            }
+        }
+        let (mut failed, mut sent) = (None, 0);
+        classifier(&mut Refuses, "Block", usize::MAX, &mut failed, &mut sent)(&points);
+        assert!(matches!(failed, Some(Failure::Command(c, _)) if c == "inspect.classify_points"));
+        assert!(cylinders(&mut Refuses, "Block", &faces_of(&json!({"faces": [{"name": "F2:side", "cylinder": {"origin": [0.0, 0.0, 0.0], "axis": [0.0, 0.0, 1.0], "radius": 3.0}, "point": [3.0, 0.0, 0.0]}]})), [0.0, 0.0, 1.0], &Mesh { p: Vec::new(), t: Vec::new() }).is_err());
+        // A body's holes take a call for each 256 points: one inside each and five along its top.
+        let many = json!({"faces": (0..50).map(|k| json!({"name": format!("F2:side{k}"), "cylinder": {"origin": [k as f64 * 10.0, 0.0, 0.0], "axis": [0.0, 0.0, 1.0], "radius": 3.0}, "point": [k as f64 * 10.0 + 3.0, 0.0, 0.0]})).collect::<Vec<_>>()});
+        assert_eq!(cylinder_calls(&faces_of(&many)), 2);
+    }
+
+    #[test]
     fn a_hole_lying_down_is_round_where_its_top_shows_anywhere_along_it() {
         // A 40 x 20 x 20 block with a Ø6 hole along Y at x = 20, z = 10, 24-sided, cross-drilled
         // from above at its middle (y 6 to 14): the top of its circle is air there.
@@ -884,13 +981,13 @@ mod tests {
                 json!({"class": "outside"})
             }
         });
-        let found = cylinders(&mut host, "Block", &faces, [0.0, 0.0, 1.0], &mesh);
+        let found = cylinders(&mut host, "Block", &faces, [0.0, 0.0, 1.0], &mesh).unwrap();
         assert_eq!(found.len(), 1);
         assert!(found[0].hole);
         assert_eq!(found[0].round_top, Some(true), "its top shows either side of the cross hole");
         // A teardrop's wall reaches its top nowhere along it.
         let mut teardrop = Classify(|_: V3| json!({"class": "outside"}));
-        assert_eq!(cylinders(&mut teardrop, "Block", &faces, [0.0, 0.0, 1.0], &mesh)[0].round_top, Some(false));
+        assert_eq!(cylinders(&mut teardrop, "Block", &faces, [0.0, 0.0, 1.0], &mesh).unwrap()[0].round_top, Some(false));
     }
 
     /// A host whose `model.mesh` knows the body `Bracket`, a tetrahedron in its component's frame,

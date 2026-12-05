@@ -80,9 +80,12 @@ fn forms() -> Vec<Entry> {
                 num("thickness", "Thickness (mm)", 5.0, 0.5, 50.0).help("t"),
                 int("holes", "Holes", 0, 0, 8).help("h"),
                 int("copies", "More placements", 0, 0, 8).help("c"),
+                int("row", "More placements in a row, each shifted from the first", 0, 0, 8).help("r"),
                 flag("mate", "A mate beside it", false).help("m"),
                 flag("joints", "Joints", true).help("j"),
                 flag("linked", "The mate follows by a ratio, not geared", false).help("l"),
+                flag("free", "The joints turn each on its own", false).help("f"),
+                flag("swap", "The mate's joint made first", false).help("s"),
                 choice("plane", "Plane", "XY", &[opt("XY", "XY"), opt("XZ", "XZ")]).help("p"),
                 choice("edge", "Edge", "square", &[opt("square", "Square"), opt("round", "Round")]).help("e"),
                 num("radius", "Corner radius (mm)", 2.0, 0.5, 10.0).help("r").when(When::Is("edge", "round")),
@@ -127,7 +130,8 @@ fn rect(w: f64, d: f64) -> Piece {
     polygon(&[[0.0, 0.0], [w, 0.0], [w, d], [0.0, d]])
 }
 
-/// A plate `width` × 20, with holes cut through it, more placements 30 apart along Y, and a mate
+/// A plate `width` × 20, with holes cut through it, more placements 30 apart along Y, more in a
+/// row 30 apart along -Y, each copied shifted from the first (`row`), and a mate
 /// beside it, geared to it.
 fn plate(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let (w, t) = (p.num("width"), p.num("thickness"));
@@ -149,6 +153,9 @@ fn plate(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     for k in 0..p.int("copies") {
         run.again(a, Place::shift([0.0, 30.0 * f64::from(k + 1), 0.0]))?;
     }
+    for k in 0..p.int("row") {
+        run.again_by(a, [0.0, -30.0 * f64::from(k + 1), 0.0])?;
+    }
     if p.flag("mate") {
         let (b, mate) = run.part(&format!("{stem} mate"))?;
         let s = run.sketch(&Sketch::of(format!("{mate} profile"), Plane::Across(0.0), &[rect(10.0, 20.0)]))?;
@@ -156,12 +163,17 @@ fn plate(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         run.print_face([5.0, 10.0, 0.0])?;
         run.place(b, Place::shift([w + 10.0, 0.0, 0.0]));
         if p.flag("joints") {
-            run.turns(a);
-            run.turns(b);
-            if p.flag("linked") {
-                run.linked(a, b, 0.5);
+            if p.flag("swap") {
+                run.turns(b);
+                run.turns(a);
             } else {
-                run.geared(a, b, 1.0, 2.0, false, false);
+                run.turns(a);
+                run.turns(b);
+            }
+            match (p.flag("free"), p.flag("linked")) {
+                (true, _) => {}
+                (false, true) => run.linked(a, b, 0.5),
+                (false, false) => run.geared(a, b, 1.0, 2.0, false, false),
             }
         }
     }
@@ -569,6 +581,56 @@ fn a_motion_link_is_made_again_between_the_joints_made_again() {
 }
 
 #[test]
+fn each_joint_is_turned_again_as_far_as_the_one_that_joined_the_same_parts() {
+    let mut h = Fake::default();
+    go(&mut h, "plate", json!({"mate": true, "free": true}));
+    // The user turned the plate 30 degrees and the mate -15, each on its own.
+    let turn = |h: &mut Fake, name: &str, v: f64| h.joints.iter_mut().find(|j| j.name == name).unwrap().value = v;
+    turn(&mut h, "Plate 40 axis", 30.0);
+    turn(&mut h, "Plate 40 mate axis", -15.0);
+    let value = |h: &Fake, b: u64| h.joints.iter().find(|j| j.b == b).unwrap().value;
+    let (plate, mate) = (h.comps[0].placed[0].0, h.comps[1].placed[0].0);
+    // Made again the other way round, and renamed with the width: each turned as far as it was.
+    go(&mut h, "plate", json!({"width": 60, "swap": true, "op": "1"}));
+    assert_eq!(h.joints.iter().map(|j| j.name.as_str()).collect::<Vec<_>>(), ["Plate 60 mate axis", "Plate 60 axis"]);
+    assert_eq!((value(&h, plate), value(&h, mate)), (30.0, -15.0));
+    // The plate made anew (another number of placements), its joint on its new placement: turned
+    // as its old one was.
+    go(&mut h, "plate", json!({"width": 50, "copies": 1, "op": "1"}));
+    let plate = h.comps.iter().find(|c| c.name == "Plate 50").unwrap().placed[0].0;
+    assert_eq!((value(&h, plate), value(&h, mate)), (30.0, -15.0));
+    // Only the mate turned, made again in the first order: the mate's joint alone is driven.
+    turn(&mut h, "Plate 50 axis", 0.0);
+    h.forget_calls();
+    go(&mut h, "plate", json!({"swap": false, "op": "1"}));
+    assert_eq!((value(&h, plate), value(&h, mate)), (0.0, -15.0));
+    let mine = h.joints.iter().find(|j| j.b == mate).unwrap().id;
+    assert_eq!(h.args("joint.drive").last(), Some(&&json!({"joint": mine, "value": -15.0})));
+    assert_eq!(h.args("joint.drive").len(), 2);
+}
+
+#[test]
+fn a_joint_recorded_on_the_design_and_named_for_old_inputs_is_turned_again_on_the_part_it_moves() {
+    let old = |joint: u64, name: &str, kind: &str, a: u64, b: u64, value: f64| Turned { joint, name: Some(name.into()), kind: kind.into(), a, b, value };
+    // An older version joined the lid to the design; the run now joins it to the holder, and
+    // names it for three cells.
+    let turned = [old(28, "Battery lid 2xAA slide", "slider", 0, 23, 5.0)];
+    let new = [(51, Some("Battery holder 3xAA mount".to_owned())), (52, Some("Battery lid 3xAA slide".to_owned()))];
+    let ends = [(51, "rigid".to_owned(), 0, 2), (52, "slider".to_owned(), 2, 23)];
+    assert_eq!(turned_again(&turned, &new, &ends, &[]), [(52, json!(5.0))]);
+    // Of two of a type, the one that moves the same part, though a looser match comes first in
+    // the record: each takes its own.
+    let turned = [old(1, "Arm swing", "revolute", 0, 9, 10.0), old(2, "Horn axis", "revolute", 0, 5, 45.0)];
+    let new = [(60, Some("Horn 21T axis".to_owned())), (61, Some("Arm swing".to_owned()))];
+    let ends = [(60, "revolute".to_owned(), 2, 5), (61, "revolute".to_owned(), 2, 7)];
+    assert_eq!(turned_again(&turned, &new, &ends, &[(9, 7)]), [(61, json!(10.0)), (60, json!(45.0))]);
+    // Nothing alike: the first of its type, else none.
+    let turned = [old(3, "Lid", "slider", 0, 4, 2.0), old(4, "Ball", "ball", 0, 4, 1.0)];
+    let ends = [(70, "revolute".to_owned(), 0, 8), (71, "slider".to_owned(), 0, 8)];
+    assert_eq!(turned_again(&turned, &[(70, None), (71, None)], &ends, &[]), [(71, json!(2.0))]);
+}
+
+#[test]
 fn an_edit_keeps_the_parts_where_the_user_put_them() {
     let mut h = Fake::default();
     go(&mut h, "plate", json!({"mate": true, "joints": false}));
@@ -840,6 +902,70 @@ fn several_placements_of_one_part_are_kept_or_the_part_made_anew() {
 }
 
 #[test]
+fn placements_copied_shifted_from_the_first_are_recorded_and_kept_where_they_go() {
+    let mut h = Fake::default();
+    go(&mut h, "plate", json!({"row": 2}));
+    let placed: Vec<u64> = h.comps[0].placed.iter().map(|(o, _)| *o).collect();
+    assert_eq!(placed.len(), 3);
+    // Recorded as the part's placements, where the run put them.
+    let steps = h.storage["records"]["1"]["steps"].as_array().unwrap().clone();
+    let copies: Vec<&Value> = steps.iter().filter(|s| s.get("copy").is_some()).collect();
+    assert_eq!(copies.iter().map(|c| (c["copy"].clone(), c["of"].clone(), c["at"][7].clone())).collect::<Vec<_>>(), [(json!(placed[1]), json!(1), json!(-30.0)), (json!(placed[2]), json!(1), json!(-60.0))]);
+    // Another width: the same placements, none made, none moved.
+    h.forget_calls();
+    assert_eq!(go(&mut h, "plate", json!({"width": 50, "op": "1"}))["edited"], json!("in place"));
+    assert!(h.args("occurrence.copy").is_empty() && h.args("occurrence.move").is_empty());
+    assert_eq!(h.comps[0].placed.iter().map(|(o, _)| *o).collect::<Vec<_>>(), placed);
+    near(at(&h, placed[2]).at, [0.0, -60.0, 0.0]);
+    // The user moves the row 100 up: an edit keeps each where the user put it.
+    let up = Place::shift([0.0, 0.0, 100.0]);
+    for (k, o) in placed.iter().enumerate() {
+        h.put(*o, Place::shift([0.0, -30.0 * k as f64, 0.0]).then(&up).matrix());
+    }
+    h.forget_calls();
+    go(&mut h, "plate", json!({"width": 60, "op": "1"}));
+    assert!(h.args("occurrence.move").is_empty());
+    near(at(&h, placed[2]).at, [0.0, -60.0, 100.0]);
+    // One more in the row: the part is made anew, each placement where the user's puts it.
+    go(&mut h, "plate", json!({"row": 3, "op": "1"}));
+    let now: Vec<u64> = h.comps[0].placed.iter().map(|(o, _)| *o).collect();
+    assert_eq!(now.len(), 4);
+    for (k, o) in now.iter().enumerate() {
+        near(at(&h, *o).at, [0.0, -30.0 * k as f64, 100.0]);
+    }
+    // And edited again in place.
+    h.forget_calls();
+    assert_eq!(go(&mut h, "plate", json!({"width": 40, "op": "1"}))["edited"], json!("in place"));
+    assert!(h.args("occurrence.copy").is_empty() && h.args("occurrence.move").is_empty());
+}
+
+#[test]
+fn a_part_made_anew_while_the_user_works_in_it_is_active_again() {
+    let mut h = Fake::default();
+    go(&mut h, "plate", json!({"mate": true, "joints": false}));
+    // The user works in the plate's own component, and the edit makes it anew: the component
+    // active goes with it, and the one made in its place is active after the edit.
+    h.run("component.activate", json!({"component": 1})).unwrap();
+    go(&mut h, "plate", json!({"copies": 1, "op": "1"}));
+    let plate = h.comps.iter().find(|c| c.name == "Plate 40").unwrap().id;
+    assert_ne!(plate, 1);
+    assert_eq!(h.active, plate);
+    // That part made anew again, while active: the edit made it, and edits it the same.
+    go(&mut h, "plate", json!({"copies": 2, "op": "1"}));
+    let again = h.comps.iter().find(|c| c.name == "Plate 40").unwrap().id;
+    assert!(again != plate && h.active == again);
+    // Working in the mate, which the next edit no longer makes: the design is active after it.
+    let mate = h.comps.iter().find(|c| c.name == "Plate 40 mate").unwrap().id;
+    h.run("component.activate", json!({"component": mate})).unwrap();
+    go(&mut h, "plate", json!({"mate": false, "op": "1"}));
+    assert!(h.comps.iter().all(|c| c.id != mate) && h.active == 0);
+    // A part kept, active, stays active.
+    h.run("component.activate", json!({"component": again})).unwrap();
+    assert_eq!(go(&mut h, "plate", json!({"width": 50, "copies": 2, "op": "1"}))["edited"], json!("in place"));
+    assert_eq!(h.active, again);
+}
+
+#[test]
 fn a_record_survives_the_design_being_saved_and_opened_again() {
     let mut h = Fake::default();
     go(&mut h, "plate", json!({"mate": true}));
@@ -936,6 +1062,31 @@ fn holes_cut_into_a_body_of_the_users_change_in_place() {
     // More holes round: other steps, made again where the old ones were in the timeline.
     go(&mut h, "drill", json!({"diameter": 6, "count": 1, "op": "1"}));
     assert_eq!(h.features(), ["Block", "Hole 6", "Cover"], "the box's feature keeps its name; its body is the Lid");
+}
+
+#[test]
+fn the_bodies_an_edit_picks_are_recorded_by_the_names_they_have_then() {
+    let mut h = Fake::default();
+    let block = h.add_block("Block", 0, [0.0, 0.0, 0.0], [60.0, 20.0, 10.0]);
+    let plank = h.add_block("Plank", 0, [0.0, 50.0, 0.0], [60.0, 70.0, 10.0]);
+    let on = |body: &str, y: f64| json!([{"type": "face", "body": body, "index": 0, "point": [10.0, y, 10.0]}]);
+    go(&mut h, "drill", json!({"faces": on("Block", 10.0)}));
+    // Renamed, the block is found by the feature that made it, and recorded by its name now.
+    h.run("body.rename", json!({"body": "Block", "name": "Lid"})).unwrap();
+    go(&mut h, "drill", json!({"diameter": 4, "op": "1"}));
+    assert_eq!(h.storage["records"]["1"]["picked"], json!([["Lid", block]]));
+    // Renamed again, found again.
+    h.run("body.rename", json!({"body": "Lid", "name": "Tray"})).unwrap();
+    h.forget_calls();
+    go(&mut h, "drill", json!({"diameter": 5, "op": "1"}));
+    assert_eq!(h.args("inspect.measure")[0]["bodies"], json!(["Tray"]));
+    // The holes picked on another body: that one is recorded, and found once it is renamed.
+    go(&mut h, "drill", json!({"faces": on("Plank", 60.0), "op": "1"}));
+    assert_eq!(h.storage["records"]["1"]["picked"], json!([["Plank", plank]]));
+    h.run("body.rename", json!({"body": "Plank", "name": "Board"})).unwrap();
+    h.forget_calls();
+    go(&mut h, "drill", json!({"diameter": 6, "op": "1"}));
+    assert_eq!(h.args("inspect.measure")[0]["bodies"], json!(["Board"]));
 }
 
 #[test]

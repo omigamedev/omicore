@@ -416,25 +416,37 @@ fn build_bellcrank(run: &mut Run, ctx: &Ctx, arms: &[f64], ball: &Ball, thicknes
     Ok(index)
 }
 
+/// The radius of a bellcrank post's boss, round the pivot screw's M3 pilot.
+pub(super) const POST_BOSS: f64 = 4.5;
+
+/// How far a bellcrank post's grid holes stand either side of its boss's axis, on the grid's
+/// points: one pitch, or as many more as keep each hole (`hole` as drawn) two lines of wall
+/// (`wall`) clear of the boss, which a fine grid's first points would put it over (1/14 and
+/// smaller on the Omi grid).
+pub(super) fn post_holes(grid: &Grid, hole: f64, wall: f64) -> f64 {
+    let least = POST_BOSS + wall + hole / 2.0;
+    round((least / grid.pitch - 1e-9).ceil().max(1.0) * grid.pitch)
+}
+
 /// Builds a bellcrank's post: a base with the grid's holes either side and a boss with the pivot
-/// screw's pilot. Returns its index and how tall the boss stands.
+/// screw's pilot. Returns its index.
 pub(super) fn build_post(run: &mut Run, ctx: &Ctx, grid: Option<Grid>, boss: f64, stem: &str) -> Result<usize, Failure> {
     let pr = &ctx.printer;
     let (index, name) = run.part(stem)?;
     let hand = Hand::DRAWN;
-    let pitch = grid.map_or(10.0, |g| g.pitch);
     let hole = grid.map_or(0.0, |g| g.drawn(pr.hole_comp));
-    let holes: Vec<P> = if grid.is_some() { vec![[-pitch, 0.0], [pitch, 0.0]] } else { Vec::new() };
+    let out = grid.map_or(10.0, |g| post_holes(&g, hole, pr.min_wall()));
+    let holes: Vec<P> = if grid.is_some() { vec![[-out, 0.0], [out, 0.0]] } else { Vec::new() };
     let base = |i: f64| {
-        let mut o = hull(&[[-pitch, 0.0], [pitch, 0.0]], (hole / 2.0 + 2.5).max(5.5) - i);
+        let mut o = hull(&[[-out, 0.0], [out, 0.0]], (hole / 2.0 + 2.5).max(5.5) - i);
         o.extend(holes.iter().map(|&c| circle(c, hole / 2.0 + i)));
         o
     };
     slab(run, &name, "base", hand, &base, 3.0, ctx.bed_chamfer(), Op::New)?;
-    extrude(run, &name, "boss", hand, Plane::Across(3.0), &[circle([0.0, 0.0], 4.5)], 0.0, boss, Op::Join, json!({}))?;
+    extrude(run, &name, "boss", hand, Plane::Across(3.0), &[circle([0.0, 0.0], POST_BOSS)], 0.0, boss, Op::Join, json!({}))?;
     let seat = pilot(Size::M3, pr.hole_comp);
     extrude(run, &name, "pivot pilot", hand, Plane::Across(-0.5), &[circle([0.0, 0.0], seat / 2.0)], 0.0, 3.0 + boss + 1.0, Op::Cut, json!({}))?;
-    run.print_face([round(pitch / 2.0), 0.0, 0.0])?;
+    run.print_face([round(out / 2.0), 0.0, 0.0])?;
     Ok(index)
 }
 

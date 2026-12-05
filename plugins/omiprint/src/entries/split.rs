@@ -19,7 +19,7 @@
 //! A part in a component placed away from the design's origin is copied into the design first
 //! (SolidCraft 0.51.2's features picked by points fail there), and the original hidden.
 
-use super::check::{cylinders, faces_at, faces_of, print_face_flat, probe_of, read_mesh, Faces};
+use super::check::{classifier, cylinder_calls, cylinders, faces_of, mesh_at, print_face_flat, probe_of, read_mesh_in, Counted, Faces, MESH_REQUESTS, MESH_TRIANGLES};
 use super::fastener::{as_v3, resolve, Body, Builder};
 use super::{form, note, readme};
 use crate::analysis::{self, Hints, Limits, Passes, Report};
@@ -29,6 +29,7 @@ use crate::holes::{self, Bridges, Site, Spec};
 use crate::joints::{self, Asked, Fit, Joint, Kind};
 use crate::mesh::{basis, Mesh};
 use omicore::hardware::{self, Clearance, Nut, NutEntry, Size};
+use omicore::mesh::Detail;
 use omicore::model::{self, Place, Run};
 use omicore::outline::polygon;
 use omicore::schema::{choice, flag, int, num, opt, pick, picks, Entry, Opt, Params, When};
@@ -80,7 +81,7 @@ const FITS: [Opt; 5] = [
 const MOST_PLANES: u32 = 6;
 const MOST_ZONES: u32 = 8;
 /// The host calls a run may spend: a run has 256.
-const BUDGET: usize = 246;
+pub(crate) const BUDGET: usize = 246;
 /// Socket head screws' standard lengths (ISO 4762), mm.
 const SCREW_LENGTHS: [f64; 14] = [6.0, 8.0, 10.0, 12.0, 16.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0];
 
@@ -120,7 +121,7 @@ pub fn entry() -> Entry {
         num("key", "Key width (mm)", 6.0, 3.0, 20.0).help("The square keys' width at their root, in mm; their sides lean 45° to a 1 mm top").when(joint_is("key")),
         num("tongue", "Dovetail depth (mm)", 5.0, 2.0, 20.0).help("How far the tongue reaches into the other piece, in mm; it is twice that wide at its root, flaring 1:6").when(joint_is("dovetail")),
         num("pitch", "Tab pitch (mm)", 15.0, 10.0, 30.0).help("How far apart the jigsaw's tabs are, in mm: 10 to 20. Each is a dovetail 0.35 × the pitch wide at its neck").when(joint_is("jigsaw")),
-        choice("screw", "Screws", "M3", &SCREWS).help("The screws through the lap: a clearance hole through both halves, and a nut trap under it where the lower half is thick enough").when(joint_is("lap")),
+        choice("screw", "Screws", "M3", &SCREWS).help("The screws through the lap: a clearance hole through both halves, and a nut trap under it where the lower half is thick enough; each two diameters in from the plate's edges").when(joint_is("lap")),
         choice("magnet", "Magnets", "6x3", &MAGNETS).help("The disc magnets' size, in mm: their pockets are this, the fit and the hole compensation, a tenth deeper in whole layers").when(joint_is("magnet")),
         int("count", "Connectors on each part of a seam (0 = 10 Ø apart)", 0, 0, 8)
             .help("How many connectors go on each part of each cut's section: 0 spreads them about ten diameters apart, two at least")
@@ -270,34 +271,108 @@ fn plate_up(part: &Mesh, home: V3) -> Option<V3> {
     (t <= 25.0 && t <= w(e1).min(w(e2)) / 4.0).then(|| if dot(up, home) < 0.0 { scale(up, -1.0) } else { up })
 }
 
-/// One host call each, counted before building, so that a run that would spend more than a run
-/// has is refused before it starts.
-fn calls(plan: &Plan, j: &Joint, chamfer: bool, apart: bool, copied: bool) -> usize {
+/// What a run's calls depend on, besides its plan and its joint.
+struct Costs {
+    /// A form's preview: no chamfers, no pieces checked.
+    preview: bool,
+    /// The cut faces' edges are chamfered.
+    chamfer: bool,
+    /// The pieces are moved apart.
+    apart: bool,
+    /// The part is copied into the design first.
+    copied: bool,
+    /// The most `model.mesh` requests each piece's check takes.
+    mesh: usize,
+}
+
+/// The most calls a piece's check spends classifying points on its holes, and on its curved regions
+/// over all the ways it is tried standing.
+pub(crate) const CYLINDER_CALLS: usize = 2;
+pub(crate) const PROBE_CALLS: usize = 3;
+
+/// The calls a hole's cut takes: `solid.hole`, or a sketch and the revolve or extrude it is the
+/// profile of.
+fn cut_calls(cut: &holes::Cut) -> usize {
+    match cut {
+        holes::Cut::Hole(_) => 1,
+        holes::Cut::Turn(_) | holes::Cut::Prism { .. } => 2,
+    }
+}
+
+/// Every call a run sends once it starts building, at most, counted before it starts, so that a run
+/// that would send more than it may is refused before anything changes: SolidCraft 0.51.2 counts
+/// each command, each line for the Messages panel and each progress report, and ends a run past
+/// its 256. `laps` and `tabs` are each seam's lap screws or jigsaw tabs, as the run will make them.
+fn calls(plan: &Plan, kind: Kind, laps: &[Lap], tabs: &[Vec<(f64, bool)>], c: &Costs) -> usize {
     let pieces = plan.pieces.len();
     let sites: usize = plan.seams.iter().map(|s| s.sites.len()).sum();
     let seams = plan.seams.len();
-    let mut n = 14 + if copied { 2 } else { 0 };
-    n += plan.cuts.len() * if j.kind == Kind::Lap { 8 } else { 2 };
-    if chamfer {
-        n += 2 * pieces;
+    // The cuts: a progress report, the copy and the original hidden, the free suffix; each cut a
+    // report, its split (a lap's three and two joins) and a measure.
+    let mut n = 1 + if c.copied { 2 } else { 0 } + 2;
+    n += plan.cuts.len() * (2 + if kind == Kind::Lap { 5 } else { 1 });
+    // The chamfers: a report, each piece's edges and its chamfer.
+    if c.chamfer {
+        n += 1 + 2 * pieces;
     }
-    n += match j.kind {
+    // The joints: a report, then each seam's.
+    n += 1;
+    n += match kind {
         Kind::Dowel | Kind::Steel | Kind::Filament | Kind::Magnet => 2 * sites,
         Kind::Key => 4 * seams,
         Kind::Dovetail => 5 * seams,
-        Kind::Jigsaw => 10 * seams,
-        Kind::Lap => 16 * plan.seams.iter().map(|s| s.sites.len().max(2)).sum::<usize>(),
+        // Each way the tabs go: a sketch, an extrude, a trim each, the sockets and the join.
+        Kind::Jigsaw => tabs.iter().map(|t| [true, false].iter().map(|w| t.iter().filter(|(_, way)| way == w).count()).filter(|k| *k > 0).map(|k| 4 + k).sum::<usize>()).sum(),
+        // Each screw's cuts.
+        Kind::Lap => laps.iter().map(|l| l.hole.as_ref().map_or(0, |h| l.spots.len() * h.cuts.iter().map(|(_, cut)| cut_calls(cut)).sum::<usize>())).sum(),
         Kind::Glue => 0,
     };
-    n += pieces + 2;
-    if j.kind == Kind::Dowel {
-        n += 10 + 2 * sites;
+    // The pieces: a report, the free suffix, a rename each and their components.
+    n += 1 + 2 + pieces + 1;
+    // Printed dowels: their run's suffix, the design made active, the component, its sketch,
+    // extrude and chamfer, its print face and the chamfer's cleared, a copy and a move a dowel, the
+    // component made active again, its sketches hidden and the active one back, and a report.
+    if kind == Kind::Dowel && sites > 0 {
+        n += 12 + 2 * sites;
     }
-    n += 5 * pieces;
-    if apart {
-        n += 2 + pieces;
+    // The check: a report; each piece's measure and meshes, its faces, its holes and curved
+    // regions classified, its print face and its line in the Messages panel.
+    n += 1;
+    if !c.preview {
+        n += pieces * (1 + c.mesh + 1 + CYLINDER_CALLS + PROBE_CALLS + 1 + 1);
     }
-    n
+    // Apart: the components listed, each piece's placement freed and moved.
+    if c.apart {
+        n += 1 + 2 * pieces;
+    }
+    // The component that was active made so again, and the run's line in the Messages panel.
+    n + 2
+}
+
+/// The field to change, and what to do, when a split would take more calls than a run may send.
+fn over_budget(kind: Kind, mode: &str) -> (&'static str, String) {
+    let fewer = match mode {
+        "planes" => "pick fewer cuts",
+        "grid" => "set fewer columns or rows",
+        _ => "split it in two runs: cut it in two along a plane first (Where to cut: Along lines you draw), then fit each half to the bed",
+    };
+    match kind {
+        Kind::Dowel | Kind::Steel | Kind::Filament | Kind::Magnet => ("count", format!("set fewer connectors on each part of a seam (Connectors, from 2), or {fewer}")),
+        Kind::Lap => ("screw", format!("use larger screws, which stand further apart (Screws), or {fewer}")),
+        Kind::Jigsaw => ("pitch", format!("set a longer tab pitch (Tab pitch), or {fewer}")),
+        Kind::Key | Kind::Dovetail | Kind::Glue => match mode {
+            "planes" => ("cuts", fewer.to_owned()),
+            "grid" => ("columns", fewer.to_owned()),
+            _ => ("mode", fewer.to_owned()),
+        },
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The calls the last run planned, and the mesh requests it gave each piece, for the tests to
+    /// hold it to.
+    pub(crate) static PLANNED: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
 }
 
 /// A piece's way up, to try in turn: how it stands, and on what, in words.
@@ -401,6 +476,9 @@ fn created(reply: &Value) -> Vec<String> {
 }
 
 pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
+    // Every call counted from the first, as SolidCraft counts them.
+    let mut counted = Counted::new(host);
+    let host = &mut counted;
     // ---- what was asked ------------------------------------------------------------------------
     let pick_v = p.raw("body").and_then(Value::as_array).and_then(|a| a.first()).cloned().ok_or_else(|| Failure::Input("body", "pick the part to split".into()))?;
     let world = picked_body(&pick_v).ok_or_else(|| Failure::Input("body", format!("pick a body or a face of one: {pick_v}")))?;
@@ -439,18 +517,24 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let faces: Faces = faces_of(&host.run("model.faces", json!({"body": world}))?);
     let marked = host.run("body.print_faces", json!({"bodies": [world]}))?;
     let print_face = marked.get("bodies").and_then(|b| b.get(0)).filter(|b| b.get("status").and_then(Value::as_str) == Some("set")).and_then(|b| b.get("face")).and_then(Value::as_str).map(str::to_owned);
-    let home = print_face.as_ref().and_then(|name| print_face_flat(host, &body, name, &faces)).map_or([0.0, 0.0, 1.0], |f| scale(f.normal, -1.0));
-    // The planner's mesh: coarse, a three-hundredth of the part's size, read by the body's own
-    // name in its component and placed in the world (`read_mesh`).
-    let coarse = {
-        let tolerance = (diag / 300.0).clamp(0.1, 2.0);
-        let reply = match host.run("model.mesh", json!({"body": body.def, "tolerance": round(tolerance)})) {
-            Ok(r) => r,
-            Err(_) => host.run("model.mesh", json!({"body": body.def, "tolerance": round(4.0 * tolerance)}))?,
-        };
-        Mesh::from_reply(&reply, &body.place).ok_or_else(|| Failure::Input("body", format!("`{world}` gave no mesh")))?
+    let flat = match &print_face {
+        Some(name) => print_face_flat(host, &body, name, &faces)?,
+        None => None,
     };
-    let cyls = cylinders(host, &world, &faces, home, &coarse);
+    let home = flat.map_or([0.0, 0.0, 1.0], |f| scale(f.normal, -1.0));
+    // The planner's mesh: coarse, a three-hundredth of the part's size, read by the body's own
+    // name in its component and placed in the world (`read_mesh`). SolidCraft refuses a mesh of
+    // more triangles than it hands a plugin, and a refused request ends the run: the chord is
+    // chosen first, as coarse as the body's detail needs (`mesh_at`), up to a tenth of its size.
+    let coarse = {
+        let want = (diag / 300.0).clamp(0.1, 2.0);
+        let detail = Detail::of(measured.pointer("/bodies/0").unwrap_or(&Value::Null));
+        match mesh_at(host, &body, want, (diag / 10.0).max(want), &detail, 1)? {
+            Some(m) => m.mesh,
+            None => return Err(Failure::Input("body", format!("`{world}` is too detailed to split: its mesh would be more than the {MESH_TRIANGLES} triangles SolidCraft hands a plugin"))),
+        }
+    };
+    let cyls = cylinders(host, &world, &faces, home, &coarse)?;
     let plate = plate_up(&coarse, home);
     if kind.for_plates() && plate.is_none() {
         return Err(Failure::Input("joint", format!("{} is for plates printed flat, up to 25 mm thick: `{world}` is no plate; use dowels", kind.name())));
@@ -527,11 +611,31 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             return Err(Failure::Input(size_field(kind), format!("seam {} has no room for two connectors {} mm from its edges and from each other: use smaller ones, or glue", s.letter, round(joint.size.max(2.0 * printer.line + 1.0)))));
         }
     }
-    let copied = body.component != 0;
-    let need = calls(&plan, &joint, chamfer > 0.0 && !preview, apart > 0.0, copied);
-    if need > BUDGET {
-        return Err(Failure::Input("mode", format!("{} pieces with {} would take about {need} SolidCraft commands; a run has 256: split it in two runs, or use fewer connectors", plan.pieces.len(), kind.name())));
+    // A lap's screws and a jigsaw's tabs across each seam, placed before anything changes.
+    let laps: Vec<Lap> = if kind == Kind::Lap { plan.seams.iter().map(|s| lap(s, &plan, &coarse, &joint, &a, &printer, plate.unwrap_or(home))).collect() } else { Vec::new() };
+    let tabs: Vec<Vec<(f64, bool)>> = if kind == Kind::Jigsaw { plan.seams.iter().map(|s| jigsaw(s, &setup, &joint, &printer, plate.unwrap_or(home))).collect() } else { Vec::new() };
+    // Every call the rest of the run sends, counted before it sends one: with a piece's mesh read
+    // in one request, then in as many more as the calls left over give each piece.
+    let mut costs = Costs { preview, chamfer: chamfer > 0.0 && !preview, apart: apart > 0.0, copied: body.component != 0, mesh: 1 };
+    let least = host.calls + calls(&plan, kind, &laps, &tabs, &costs);
+    if least > BUDGET {
+        let (field, change) = over_budget(kind, &mode);
+        return Err(Failure::Input(
+            field,
+            format!(
+                "{} pieces and {} seams joined by {} would take {least} SolidCraft commands, and a run may send {BUDGET} (SolidCraft's 256, less what Edit part needs to put the part back): {change}",
+                plan.pieces.len(),
+                plan.seams.len(),
+                kind.name()
+            ),
+        ));
     }
+    if !preview && !plan.pieces.is_empty() {
+        costs.mesh = (1 + (BUDGET - least) / plan.pieces.len()).min(MESH_REQUESTS);
+    }
+    #[cfg(test)]
+    PLANNED.with(|c| c.set((host.calls + calls(&plan, kind, &laps, &tabs, &costs), costs.mesh)));
+    let copied = costs.copied;
 
     // ---- the cuts --------------------------------------------------------------------------------
     host.progress(0.1, "cutting");
@@ -605,7 +709,14 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     // ---- chamfers round the cut faces ----------------------------------------------------------
     if chamfer > 0.0 && !preview {
         host.progress(0.45, "chamfering");
-        for b in &bodies {
+        for (k, b) in bodies.iter().enumerate() {
+            // A chamfer that would meet the one across a narrow part of the cut face is refused,
+            // which ends the run: a piece whose cut face is narrower than three chamfers anywhere
+            // (a thin wall cut across) keeps its edges sharp.
+            if let Some(w) = narrow_cut(&plan, k, chamfer) {
+                warnings.push(format!("the cut edges of `{b}` are not chamfered: its cut face is about {:.1} mm wide in places, under three {chamfer} mm chamfers", w));
+                continue;
+            }
             let edges = host.run("model.edges", json!({"body": b}))?;
             let is_cut = |face: &str| split_features.iter().any(|f| face.starts_with(&format!("F{f}:section")));
             let mids: Vec<Value> = edges
@@ -626,10 +737,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             if mids.is_empty() {
                 continue;
             }
-            let args = json!({"edges": mids, "distance": chamfer, "tangent_chain": false, "body": b, "name": format!("{b} cut chamfer{suffix}")});
-            if let Err(Failure::Command(_, why)) = host.run("solid.chamfer", args) {
-                warnings.push(format!("the cut edges of `{b}` could not be chamfered: {why}"));
-            }
+            host.run("solid.chamfer", json!({"edges": mids, "distance": chamfer, "tangent_chain": false, "body": b, "name": format!("{b} cut chamfer{suffix}")}))?;
         }
     }
 
@@ -638,7 +746,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let mut hardware: Vec<String> = Vec::new();
     let mut seams_out: Vec<Value> = Vec::new();
     let root = Body { world: source.clone(), def: source.clone(), component: 0, occurrence: None, place: Place::HOME, path: Vec::new() };
-    for s in &plan.seams {
+    for (si, s) in plan.seams.iter().enumerate() {
         let (below, above) = (bodies[s.below].clone(), bodies[s.above].clone());
         let tag = format!("{stem} seam {}{suffix}", s.letter);
         // What this seam's jigsaw tabs or lap screws come to, for the reply.
@@ -679,27 +787,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             Kind::Jigsaw => {
                 let up = plate.unwrap_or(home);
                 let along = unit(cross(up, s.n)).unwrap_or(s.e1);
-                // The part's holes through the plate within a tab's reach of the cut: no tab may
-                // run into one. (Tabs stand half a pitch in from the ends of their runs, more than
-                // a tab's half-width, so a run broken at a hole's edge keeps them clear of it.)
-                let near: Vec<(f64, f64)> = setup
-                    .holes
-                    .iter()
-                    .filter(|h| dot(h.axis, up).abs() > 0.9 && (dot(h.origin, s.n) - s.o).abs() < joint.depth + h.radius + printer.line)
-                    .map(|h| (dot(h.origin, along), h.radius + printer.line))
-                    .collect();
-                // The cut's runs along the plate: its room's spread along the cut, in pieces where
-                // the plate's own openings or those holes interrupt it.
-                let mut xs: Vec<f64> = s.room.iter().map(|q| dot(*q, along)).filter(|x| near.iter().all(|(c, r)| (x - c).abs() > *r)).collect();
-                xs.sort_by(f64::total_cmp);
-                let mut runs: Vec<(f64, f64)> = Vec::new();
-                for x in xs {
-                    match runs.last_mut() {
-                        Some(r) if x - r.1 <= 3.0 => r.1 = x,
-                        _ => runs.push((x, x)),
-                    }
-                }
-                let placed = joints::tabs(&runs, joint.size);
+                let placed = &tabs[si];
                 tabs_made = placed.len();
                 if placed.is_empty() {
                     warnings.push(format!("seam {} has no room for a jigsaw tab: it is a plain seam, to glue", s.letter));
@@ -725,30 +813,12 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
                 }
             }
             Kind::Lap => {
+                let lap = &laps[si];
                 let up = plate.unwrap_or(home);
-                // The plate at the seam, from its cut face: its underside and its top along up.
-                let (zl, zh) = across(&plan.pieces[s.below], s.n, s.o, up);
-                let thick = zh - zl;
-                // A nut trap in the lower half, under each screw, where that half is thick enough
-                // for the pocket and two layers over it; else a clearance hole through both
-                // halves, for a washer and a nut.
-                let nut_fits = hardware::nut_pocket(a.screw, Nut::Iso4032, NutEntry::Face, printer.layer).is_some_and(|pocket| pocket.depth + 2.0 * printer.layer <= thick / 2.0 + 1e-9);
-                let kind_of = if nut_fits { holes::Kind::Nut(Nut::Iso4032, NutEntry::Face) } else { holes::Kind::Clearance };
-                let spec = Spec { kind: kind_of, size: a.screw, fit: Clearance::Medium, depth: 0.0, bevel: 0.4, bed_chamfer: 0.3, bridges: Bridges::Layers, sink: 0.5, nut_depth: 2.0 };
-                // At least two screws along the seam, about ten screw diameters apart, in from
-                // its ends, each from the plate's underside up through both halves.
-                let mid = (zl + zh) / 2.0;
-                let line: Vec<V3> = s.room.iter().copied().filter(|q| (dot(*q, up) - mid).abs() < 1.5).collect();
-                let mut spots = cutting::spread(&line, 8, (10.0 * joint.size).max(4.0 * joint.hole));
-                if spots.len() < 2 {
-                    // Two closer together, as near as their holes' and nut pockets' walls allow.
-                    spots = cutting::spread(&line, 2, 2.0 * joint.hole + 2.0 * printer.line + 1.0);
-                }
-                let site = Site { facing: Facing::Down, level: true, tilt: 0.0, height: 0.0, thickness: thick, exit_on_bed: false, slot: None, drill: false };
-                match holes::plan(&spec, &site, &printer) {
+                match &lap.hole {
                     Ok(hole) => {
-                        for (i, q) in spots.iter().enumerate() {
-                            let at = add(sub(*q, scale(up, dot(*q, up))), scale(up, zl));
+                        for (i, q) in lap.spots.iter().enumerate() {
+                            let at = add(sub(*q, scale(up, dot(*q, up))), scale(up, lap.zl));
                             let face = Frame::new(at, scale(up, -1.0), up);
                             let mut b = Builder { host: &mut *host, sketches: Vec::new() };
                             for (j, (label, cut)) in hole.cuts.iter().enumerate() {
@@ -758,17 +828,22 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
                             screws_made += 1;
                         }
                     }
-                    Err((_, why)) => warnings.push(format!("seam {} has no screw holes: {why}", s.letter)),
+                    Err(why) => warnings.push(format!("seam {} has no screw holes: {why}", s.letter)),
                 }
                 if screws_made < 2 {
-                    warnings.push(format!("seam {} has room for {screws_made} screw{}: a lap wants two at least", s.letter, if screws_made == 1 { "" } else { "s" }));
+                    warnings.push(format!(
+                        "seam {} has room for {screws_made} screw{} {} mm from the plate's edges and holes: a lap wants two at least; use smaller screws, or a longer seam",
+                        s.letter,
+                        if screws_made == 1 { "" } else { "s" },
+                        round(lap.edge)
+                    ));
                 }
                 if screws_made > 0 {
                     // Long enough to pass both halves, and a washer and a nut when there is no trap.
                     let nut = Nut::Iso4032.dims(a.screw).map_or(0.8 * joint.size, |d| d.height);
-                    let need = if nut_fits { thick } else { thick + 0.5 + nut + 1.0 };
+                    let need = if lap.nut_fits { lap.thick } else { lap.thick + 0.5 + nut + 1.0 };
                     let length = SCREW_LENGTHS.iter().copied().find(|l| *l >= need - 1e-9).unwrap_or(need.ceil());
-                    hardware.push(format!("{screws_made} × {} × {length} socket head screw (ISO 4762){}", a.screw.name(), if nut_fits { ", a nut (ISO 4032) pressed into the trap under each" } else { ", a washer and a nut (ISO 4032) under each" }));
+                    hardware.push(format!("{screws_made} × {} × {length} socket head screw (ISO 4762){}", a.screw.name(), if lap.nut_fits { ", a nut (ISO 4032) pressed into the trap under each" } else { ", a washer and a nut (ISO 4032) under each" }));
                 }
             }
             Kind::Glue => {}
@@ -875,8 +950,12 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             continue;
         }
         let piece_body = Body { world: name.clone(), def: name.clone(), component: piece_comps.get(k).copied().unwrap_or(0), occurrence: None, place: Place::HOME, path: Vec::new() };
-        let fine = read_mesh(host, &piece_body, norm(sub(ph, pl)))?;
+        let fine = read_mesh_in(host, &piece_body, norm(sub(ph, pl)), costs.mesh)?;
         let piece_faces = faces_of(&host.run("model.faces", json!({"body": name}))?);
+        // Its holes are told apart, and its curved regions named, in the calls planned for them:
+        // a piece of more holes than they classify is checked without knowing them.
+        let holes_known = cylinder_calls(&piece_faces) <= CYLINDER_CALLS;
+        let mut probes = PROBE_CALLS;
         // The ways that fit the bed as made first, each kept in its order: a piece too big for the
         // bed can't be printed at all, one that needs support can. The planner took a piece that
         // fits standing on any of its cut faces, not only on its largest.
@@ -889,9 +968,15 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             if !fits && best.as_ref().is_some_and(|(_, fitted, _)| *fitted) {
                 break;
             }
-            let hints = Hints { cylinders: if i == 0 { cylinders(host, name, &piece_faces, w.up, &fine) } else { Vec::new() }, probe: probe_of(name) };
+            let hints = Hints { cylinders: if i == 0 && holes_known { cylinders(host, name, &piece_faces, w.up, &fine)? } else { Vec::new() }, probe: probe_of(name) };
             let bed = fine.range(w.up).0;
-            let report = analysis::check(&fine, w.up, bed, &lim, &hints, Passes { walls: true, slices: true }, &mut |pts: &[V3]| faces_at(host, name, pts));
+            let mut failed = None;
+            let mut sent = 0;
+            let report = analysis::check(&fine, w.up, bed, &lim, &hints, Passes { walls: true, slices: true }, &mut classifier(host, name, probes, &mut failed, &mut sent));
+            if let Some(e) = failed {
+                return Err(e);
+            }
+            probes -= sent;
             let better = best.as_ref().is_none_or(|(_, _, r)| report.errors() < r.errors());
             if better {
                 best = Some((w, fits, report));
@@ -915,14 +1000,12 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         let low = fine.range(way.up).0;
         let face = piece_faces.flats.iter().filter(|f| dot(f.normal, way.up) < -0.999 && (dot(f.point, way.up) - low).abs() < 0.05).max_by(|a, b| a.area.total_cmp(&b.area));
         match face {
-            Some(f) => match host.run("body.print_face", json!({"body": name, "point": v3(f.point)})) {
-                Ok(_) => {
-                    entry["print_face"] = json!(f.name);
-                    marked.push(name.clone());
-                }
-                Err(Failure::Command(_, why)) => warnings.push(format!("`{name}` has no print face: {why}")),
-                Err(e) => return Err(e),
-            },
+            // A point `model.faces` gives on a flat face: SolidCraft marks the face it is on.
+            Some(f) => {
+                host.run("body.print_face", json!({"body": name, "point": v3(f.point)}))?;
+                entry["print_face"] = json!(f.name);
+                marked.push(name.clone());
+            }
             None => warnings.push(format!("`{name}` has no flat face to stand on {}: mark its print face yourself", way.what)),
         }
         entry["standing"] = json!(way.what);
@@ -1014,6 +1097,101 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     note(&mut out, "warnings", warnings);
     host.log(Level::Info, &format!("{}: {} pieces, {} seams, joined by {}; glue: {}", world, piece_names.len(), plan.seams.len(), kind.name(), joints::glue(&printer.material)));
     Ok(out)
+}
+
+/// A jigsaw's tabs across a seam `s` of a plate lying with `up` up ([`joints::tabs`]): each tab's
+/// centre along the cut and its way. The cut's runs along the plate are its room's spread along
+/// the cut, in pieces where the plate's own openings, or its holes within a tab's reach of the cut,
+/// interrupt it: no tab runs into one. (Tabs stand half a pitch in from the ends of their runs,
+/// more than a tab's half-width, so a run broken at a hole's edge keeps them clear of it.)
+fn jigsaw(s: &cutting::Seam, setup: &Setup, j: &Joint, p: &settings::Printer, up: V3) -> Vec<(f64, bool)> {
+    let along = unit(cross(up, s.n)).unwrap_or(s.e1);
+    let near: Vec<(f64, f64)> = setup
+        .holes
+        .iter()
+        .filter(|h| dot(h.axis, up).abs() > 0.9 && (dot(h.origin, s.n) - s.o).abs() < j.depth + h.radius + p.line)
+        .map(|h| (dot(h.origin, along), h.radius + p.line))
+        .collect();
+    let mut xs: Vec<f64> = s.room.iter().map(|q| dot(*q, along)).filter(|x| near.iter().all(|(c, r)| (x - c).abs() > *r)).collect();
+    xs.sort_by(f64::total_cmp);
+    let mut runs: Vec<(f64, f64)> = Vec::new();
+    for x in xs {
+        match runs.last_mut() {
+            Some(r) if x - r.1 <= 3.0 => r.1 = x,
+            _ => runs.push((x, x)),
+        }
+    }
+    joints::tabs(&runs, j.size)
+}
+
+/// A screwed lap's screws across one seam.
+struct Lap {
+    /// The plate's underside along its way up at the seam, and its thickness there (mm).
+    zl: f64,
+    thick: f64,
+    /// A nut trap fits in the lower half, under each screw.
+    nut_fits: bool,
+    /// How far each screw's axis keeps from the plate's edges and holes (mm): [`lap_edge`].
+    edge: f64,
+    /// Where each screw goes through the seam, on the plate's middle.
+    spots: Vec<V3>,
+    /// The holes each takes, or why it can have none.
+    hole: Result<holes::Plan, String>,
+}
+
+/// How far a lap's screw keeps its axis from the plate's edges and holes (mm): twice its diameter,
+/// the usual edge distance for a screw through a plate, or its nut pocket's (or its hole's) radius
+/// and two perimeters and a millimetre of wall, whichever is more.
+fn lap_edge(j: &Joint, screw: Size, nut_fits: bool, p: &settings::Printer) -> f64 {
+    let wall = 2.0 * p.line + 1.0;
+    let widest = if nut_fits { hardware::nut_pocket(screw, Nut::Iso4032, NutEntry::Face, p.layer).map_or(j.hole, |n| n.across_corners) } else { j.hole };
+    (2.0 * j.size).max(widest / 2.0 + wall)
+}
+
+/// The screws across a lap seam `s` of `part`, a plate lying with `up` up: at least two, about ten
+/// screw diameters apart, each at least [`lap_edge`] from the plate's edges and its holes all
+/// round, on the plate's middle where the overlap is; fewer, or none, where the seam is too short.
+fn lap(s: &cutting::Seam, plan: &Plan, part: &Mesh, j: &Joint, a: &Asked, p: &settings::Printer, up: V3) -> Lap {
+    // The plate at the seam, from its cut face: its underside and its top along up.
+    let (zl, zh) = across(&plan.pieces[s.below], s.n, s.o, up);
+    let thick = zh - zl;
+    // A nut trap in the lower half, under each screw, where that half is thick enough for the
+    // pocket and two layers over it; else a clearance hole through both halves, for a washer and
+    // a nut.
+    let nut_fits = hardware::nut_pocket(a.screw, Nut::Iso4032, NutEntry::Face, p.layer).is_some_and(|pocket| pocket.depth + 2.0 * p.layer <= thick / 2.0 + 1e-9);
+    let kind_of = if nut_fits { holes::Kind::Nut(Nut::Iso4032, NutEntry::Face) } else { holes::Kind::Clearance };
+    let spec = Spec { kind: kind_of, size: a.screw, fit: Clearance::Medium, depth: 0.0, bevel: 0.4, bed_chamfer: 0.3, bridges: Bridges::Layers, sink: 0.5, nut_depth: 2.0 };
+    let site = Site { facing: Facing::Down, level: true, tilt: 0.0, height: 0.0, thickness: thick, exit_on_bed: false, slot: None, drill: false };
+    let hole = holes::plan(&spec, &site, p).map_err(|(_, why)| why);
+    let edge = lap_edge(j, a.screw, nut_fits, p);
+    // The seam's points on the plate's middle with plate all round them, `edge` out, across the
+    // plate's face: none nearer an edge or a hole than that.
+    let mid = (zl + zh) / 2.0;
+    let along = unit(cross(up, s.n)).unwrap_or(s.e1);
+    let round: Vec<V3> = (0..16)
+        .map(|k| {
+            let t = std::f64::consts::TAU * k as f64 / 16.0;
+            add(scale(along, edge * t.cos()), scale(s.n, edge * t.sin()))
+        })
+        .collect();
+    let line: Vec<V3> = s.room.iter().copied().filter(|q| (dot(*q, up) - mid).abs() < 1.5).filter(|q| round.iter().all(|d| cutting::contains(part, add(*q, *d)))).collect();
+    let mut spots = cutting::spread(&line, 8, (10.0 * j.size).max(4.0 * j.hole));
+    if spots.len() < 2 {
+        // Two closer together, as near as their holes' and nut pockets' walls allow.
+        spots = cutting::spread(&line, 2, 2.0 * j.hole + 2.0 * p.line + 1.0);
+    }
+    Lap { zl, thick, nut_fits, edge, spots, hole }
+}
+
+/// How wide the narrowest part of piece `k`'s cut faces is, when it is under three chamfers of
+/// `chamfer`: a chamfer round each edge of a part that narrow would meet the one across it.
+fn narrow_cut(plan: &Plan, k: usize, chamfer: f64) -> Option<f64> {
+    plan.seams
+        .iter()
+        .filter(|s| s.below == k || s.above == k)
+        .map(|s| cutting::narrowest(&plan.pieces[s.below], s.n, s.o - 0.01))
+        .fold(None, |w: Option<f64>, x| Some(w.map_or(x, |w| w.min(x))))
+        .filter(|w| *w < 3.0 * chamfer)
 }
 
 /// The field to change when a joint does not fit: its size.

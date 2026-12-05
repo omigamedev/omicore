@@ -71,9 +71,9 @@ pub fn track() -> Entry {
             .link(readme::TRACK_LINKS)
             .when(pinned()),
         num("pitch", "Pitch (mm, 0 = from the scale)", 0.0, 0.0, 30.0).help("From one pin to the next, in mm: 11 at 1/10, as printed robot tracks have; 5 at least").link(readme::TRACKS),
-        num("width", "Track width (mm, 0 = from the scale)", 0.0, 0.0, 150.0).help("The track's width across, in mm: 40 at 1/10, at least 10"),
+        num("width", "Track width (mm, 0 = from the scale)", 0.0, 0.0, 150.0).help("The track's width across, in mm: 40 at 1/10, at least 10. 0 is wider than the scale's where a wide nozzle's sprocket teeth need the room"),
         num("barrel", "Barrel Ø (mm, 0 = from the pitch)", 0.0, 0.0, 24.0)
-            .help("The round knuckle round each pin, which the sprocket's pockets seat on, in mm; the link is as thick. 0: 0.6 of the pitch, 6.6 on an 11 mm pitch; thicker for a thick pin")
+            .help("The round knuckle round each pin, which the sprocket's pockets seat on, in mm; the link is as thick. 0: 0.6 of the pitch, 6.6 on an 11 mm pitch; thicker for a thick pin, thinner where a wide nozzle's sprocket teeth need the room")
             .link(readme::TRACK_LINKS),
         choice("grousers", "Grousers", "bar", &GROUSERS).help("The pattern across the links' outer face, which grips the ground: a groove across each link, its sides leaning 30° from vertical, so the links print on that face").link(readme::GROUSERS),
         flag("horns", "Guide horns", true).help("Teeth on the inner face at both edges that keep the track on its wheels: the sprocket, idler and road wheels run between them").link(readme::GROUSERS),
@@ -125,19 +125,29 @@ pub struct Wheel {
     pub bearing: Option<(Bearing, f64, f64)>,
 }
 
-/// The slotted plate the idler turns on.
+/// The slotted plate the idler turns on: it stands up from the idler's axle beside the track, so
+/// it slides along the track (its own X) clear of the road wheels' axles, and its slots run along
+/// the track over that axle, one above the other.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tensioner {
-    /// Across, along (from its axle) and thick.
-    pub b: f64,
-    pub length: f64,
+    /// Along the track, below the idler's axle and above it (to its top), and thick.
+    pub wide: f64,
+    pub below: f64,
+    pub top: f64,
     pub thickness: f64,
     /// The idler axle's hole, as drawn.
     pub hole: f64,
-    /// The slots' centres along it, their travel (between their ends' centres) and radius.
+    /// The slots' centres over the axle, their travel (between their ends' centres) and radius.
     pub slots: [f64; 2],
     pub travel: f64,
     pub slot_r: f64,
+}
+
+impl Tensioner {
+    /// How far along the track from the idler's axle the plate reaches as it slides.
+    pub fn reach(&self) -> f64 {
+        self.wide / 2.0 + self.travel / 2.0
+    }
 }
 
 /// The pins a pinned track takes.
@@ -281,6 +291,29 @@ fn bearing_for(axle: f64, radius: f64, width: f64, ctx: &Ctx) -> Option<(Bearing
         .max_by(|a, b| a.0.outer.total_cmp(&b.0.outer))
 }
 
+/// The barrel a track takes when its form leaves it at 0, to a tenth of a mm: 0.6 of the `pitch`,
+/// thinner where the sprocket's teeth between the barrels and their `pocket`s would be under two
+/// lines (`min_wall`) thick, and never under the `least` round the pin's hole. A pitch of at least
+/// the least barrel, its pockets and two lines leaves that room at the least.
+pub fn default_barrel(pitch: f64, least: f64, pocket: f64, min_wall: f64) -> f64 {
+    let wanted = ((0.6 * pitch).max(least) * 10.0).ceil() / 10.0;
+    let roomy = ((pitch - 2.0 * pocket - 2.0 * min_wall) * 10.0 + 1e-9).floor() / 10.0;
+    wanted.min(roomy).max(least)
+}
+
+/// A link `width` across's outer knuckles, the window between its centre knuckle's sides, and how
+/// wide that leaves the sprocket's teeth, `pocket` clear of the window each side: the outer
+/// knuckles a quarter of the track each (a snap link's slender arms), `gap` clear of the centre
+/// knuckle, whose sides are two lines (`min_wall`) thick or 0.3 of it.
+pub fn knuckles(width: f64, snap: bool, min_wall: f64, gap: f64, pocket: f64) -> (f64, f64, f64) {
+    let outer = if snap { (2.0 * min_wall + 0.4).max(0.08 * width) } else { width / 4.0 };
+    let outer = (outer * 10.0).round() / 10.0;
+    let centre = width / 2.0 - outer - gap;
+    let side = (2.0 * min_wall).max(0.3 * centre);
+    let window = 2.0 * (centre - side);
+    (outer, window, window - 2.0 * pocket)
+}
+
 /// The track's plan from its form.
 pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
     let pr = &ctx.printer;
@@ -312,11 +345,22 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
     if pitch < 5.0 {
         return Err(Failure::Input("pitch", format!("is {pitch} mm; a printed link needs a pitch of at least 5")));
     }
-    let width = given("width", scale.size(40.0, 16.0, 1.0));
+    let gap = pr.fit_loose;
+    // 40 mm at 1/10; wider, a mm at a time, where a wide nozzle's lines leave the sprocket's
+    // teeth less than two lines across in the links' window.
+    let width = given("width", {
+        let mut w = scale.size(40.0, 16.0, 1.0);
+        while knuckles(w, snap, min_wall, gap, pocket).2 < 2.0 * min_wall - 1e-9 && w < 150.0 {
+            w += 1.0;
+        }
+        w
+    });
     if width < 10.0 {
         return Err(Failure::Input("width", format!("is {width} mm; a track needs at least 10")));
     }
-    let barrel = if p.num("barrel") > 0.0 { p.num("barrel") } else { ((0.6 * pitch).max(least) * 10.0).ceil() / 10.0 };
+    // 0.6 of the pitch, thinner where that leaves the sprocket's teeth less than two lines
+    // between the barrels (a wide nozzle's lines on a short pitch), never under the least.
+    let barrel = if p.num("barrel") > 0.0 { p.num("barrel") } else { default_barrel(pitch, least, pocket, min_wall) };
     if barrel < least - 1e-9 {
         return Err(Failure::Input("barrel", format!("is {barrel} mm, too thin round its {:.2} mm hole: at least {least:.2}, two printed lines each side", if snap { 2.0 * min_wall } else { loose })));
     }
@@ -331,18 +375,11 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
     if teeth % 2 == 1 {
         return Err(Failure::Input("teeth", format!("is {teeth}; the track wraps half the sprocket and half the idler, so it needs an even number of teeth")));
     }
-    let gap = pr.fit_loose;
     let end = pr.fit_loose;
     let lean = ctx.lean();
     let step = 2.0 * PI / f64::from(teeth);
-    // The outer knuckles: a quarter of the track each, or a snap link's slender arms.
-    let outer = if snap { (2.0 * min_wall + 0.4).max(0.08 * width) } else { width / 4.0 };
-    let outer = (outer * 10.0).round() / 10.0;
-    let centre = width / 2.0 - outer - gap;
-    let side = (2.0 * min_wall).max(0.3 * centre);
-    let window = 2.0 * (centre - side);
-    let tooth_width = window - 2.0 * pocket;
-    if tooth_width < 2.0 * min_wall {
+    let (outer, window, tooth_width) = knuckles(width, snap, min_wall, gap, pocket);
+    if tooth_width < 2.0 * min_wall - 1e-9 {
         return Err(Failure::Input("width", format!("is {width} mm, which leaves the sprocket's teeth {tooth_width:.2} mm wide in the links' window: a wider track")));
     }
     // A snap link's studs: a share of the barrel across, standing a quarter of that into the next
@@ -501,15 +538,37 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
     }
     let looped = Loop { pitch, teeth, k };
     let c = looped.centre();
-    // Road wheels under the bottom run, clear of the sprocket's tips and the idler's rim.
+    // The tensioner: a plate standing up from the idler's axle, a pitch of travel either way of
+    // the middle, M3 screws in two slots along the track over the axle; 3 mm round the axle's
+    // hole, 4.5 between it and the first slot, 3 between the slots and 2.5 past their ends.
+    let tensioner = p.flag("tensioner").then(|| {
+        let hole = axle + pr.fit_snug + pr.hole_comp;
+        let slot_r = hardware::compensated(Size::M3.clearance(Clearance::Medium), pr.hole_comp) / 2.0;
+        let travel = pitch;
+        let wide = (travel + 2.0 * slot_r + 5.0).max(hole + 6.0);
+        let below = hole / 2.0 + 3.0;
+        let s1 = hole / 2.0 + 4.5 + slot_r;
+        let s2 = s1 + 2.0 * slot_r + 3.0;
+        Tensioner { wide: round(wide), below: round(below), top: round(s2 + slot_r + 2.5), thickness: scale.size(4.0, 3.0, 0.5), hole, slots: [round(s1), round(s2)], travel, slot_r }
+    });
+    // Road wheels under the bottom run, clear of the sprocket's tips and the idler's rim, and
+    // their axles, with a washer twice their size, clear of the tensioner as it slides.
     let wheel_z = -radius + r + road_r;
     let clear = |reach: f64| ((reach + road_r + 1.0).powi(2) - wheel_z * wheel_z).max(0.0).sqrt();
-    let (first, last) = (clear(sprocket.tip), c - clear(rim));
+    let washer = axle + pr.fit_loose;
+    let (first, mut last) = (clear(sprocket.tip), c - clear(rim));
+    if let Some(tn) = &tensioner {
+        if wheel_z + washer > -tn.below && wheel_z - washer < tn.top {
+            last = last.min(c - tn.reach() - washer);
+        }
+    }
     let spacing = 2.0 * road_r + 1.0;
     let most = if last >= first { (((last - first) / spacing).floor() as u32 + 1).min(10) } else { 0 };
     let count = match p.int("wheels") {
         0 => most,
-        n if n > most => return Err(Failure::Input("wheels", format!("is {n}; {most} road wheels {road_d} mm across fit between the sprocket and the idler {c} mm apart"))),
+        n if n > most => {
+            return Err(Failure::Input("wheels", format!("is {n}; {most} road wheels {road_d} mm across fit between the sprocket and the idler {c} mm apart{}", if tensioner.is_some() { ", clear of the tensioner" } else { "" })))
+        }
         n => n,
     };
     let wheels: Vec<f64> = match count {
@@ -517,16 +576,6 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
         1 => vec![round((first + last) / 2.0)],
         n => (0..n).map(|i| round(first + f64::from(i) * (last - first) / f64::from(n - 1))).collect(),
     };
-    // The tensioner: a pitch of travel either way of the middle, M3 screws in its slots.
-    let tensioner = p.flag("tensioner").then(|| {
-        let hole = axle + pr.fit_snug + pr.hole_comp;
-        let slot_r = hardware::compensated(Size::M3.clearance(Clearance::Medium), pr.hole_comp) / 2.0;
-        let b = (hole + 6.0).max(2.0 * slot_r + 5.0);
-        let travel = pitch;
-        let s1 = b / 2.0 + slot_r + 1.5 + travel / 2.0;
-        let s2 = s1 + travel + 2.0 * slot_r + 3.0;
-        Tensioner { b: round(b), length: round(s2 + travel / 2.0 + slot_r + 2.5), thickness: scale.size(4.0, 3.0, 0.5), hole, slots: [round(s1), round(s2)], travel, slot_r }
-    });
     let plan = TrackPlan {
         link,
         pin,
@@ -779,7 +828,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     let tensioner_part = match &plan.tensioner {
         Some(tn) => {
             let (part, name) = run.part(&tensioner_stem)?;
-            let outline = plate(tn.b, tn.length);
+            let outline = plate(tn.wide, tn.below, tn.top);
             let s = run.sketch(&Sketch::of(format!("{name} foot profile"), Plane::Across(0.0), &[closed(&tidy(&grown(&outline, -ce)))]))?;
             let body = run.feature("solid.extrude", json!({"sketch": s, "distance": round(ce), "taper": "45 deg", "operation": "new", "name": format!("{name} foot"), "body_name": name}))?;
             let s = run.sketch(&Sketch::of(format!("{name} profile"), Plane::Across(ce), &[closed(&outline)]))?;
@@ -789,8 +838,9 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             run.feature("solid.extrude", json!({"sketch": s, "distance": round(tn.thickness + 0.5), "operation": "cut", "targets": [body], "name": format!("{name} holes")}))?;
             let mut face = vec![closed(&tidy(&grown(&outline, -ce)))];
             face.extend(holes);
-            let y = (tn.slot_r + tn.b / 2.0 - ce) / 2.0;
-            if let Some((at, _)) = omicore::kit::print_point(&face, [-tn.b / 2.0 + ce, y], [tn.length - ce, y]) {
+            // Across the plate between the axle's hole and the first slot.
+            let y = (tn.hole / 2.0 + tn.slots[0] - tn.slot_r) / 2.0;
+            if let Some((at, _)) = omicore::kit::print_point(&face, [-tn.wide / 2.0 + ce, y], [tn.wide / 2.0 - ce, y]) {
                 run.print_face([round(at[0]), round(at[1]), 0.0])?;
             }
             bodies.push(run.body());
@@ -840,7 +890,9 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         }
     }
     if let Some(tp) = tensioner_part {
-        // Beside the track on the car's side, its own X back along the track and its face to it.
+        // Beside the track on the car's side, its face to it: its own X back along the track, the
+        // way it slides, and its own Y up, so it stands over the idler's axle clear of the road
+        // wheels' axles, which the plan kept a reach and a washer back from it.
         let place = Place { x: [-1.0, 0.0, 0.0], y: [0.0, 0.0, 1.0], z: [0.0, 1.0, 0.0], at: [c, round(width / 2.0 + pr.fit_loose + 0.5), 0.0] };
         run.place(tp, place.then(&set_frame));
     }
@@ -949,8 +1001,8 @@ pub fn sprocket_point(plan: &TrackPlan) -> Option<(P, f64)> {
 /// The tensioner's axle hole and slots, as cut through it.
 fn tensioner_holes(tn: &Tensioner) -> Vec<Piece> {
     let mut holes = vec![Piece::Circle { c: [0.0, 0.0], r: round(tn.hole / 2.0) }];
-    for x in tn.slots {
-        holes.extend(slot([x, 0.0], tn.travel, tn.slot_r));
+    for y in tn.slots {
+        holes.extend(slot([0.0, y], tn.travel, tn.slot_r));
     }
     holes
 }
