@@ -563,7 +563,7 @@ impl Edit {
         seen["active"] = json!(home);
         let (plan, reads) = {
             let mut planner =
-                Planner { host: &mut *host, design: without(&design, &own), components: seen, loose: Plan::default(), parts: Vec::new(), made: Vec::new(), next: 0, reads: Vec::new(), temporary: Vec::new(), open: false };
+                Planner { host: &mut *host, design: without(&design, &own), components: seen, loose: Plan::default(), parts: Vec::new(), made: Vec::new(), placements: Vec::new(), next: 0, reads: Vec::new(), temporary: Vec::new(), open: false };
             (self.run)(&mut planner, &record.entry, &inputs)?;
             planner.clean()?;
             (Plans { loose: planner.loose, parts: planner.parts }, planner.reads)
@@ -1720,8 +1720,13 @@ fn note(steps: &mut Vec<Step>, command: &str, args: &Value, reply: &Value) {
             }
         }
         "occurrence.copy" => {
-            if let (Some(of), Some(occurrence)) = (args.get("component").and_then(Value::as_u64), id("occurrence")) {
-                steps.push(Step::Copy { of, occurrence, at: None });
+            // A copy of a component, or of one of its placements shifted along the parent's axes
+            // (`Run::again_by`), which goes where the run placed that one, shifted.
+            let source = args.get("occurrence").and_then(Value::as_u64);
+            let of = args.get("component").and_then(Value::as_u64).or_else(|| source.and_then(|o| component_placed(steps, o)));
+            if let (Some(of), Some(occurrence)) = (of, id("occurrence")) {
+                let at = source.map(|o| shifted(&run_placement(steps, o), translation(args))).filter(|m| !place_of(m).is_home());
+                steps.push(Step::Copy { of, occurrence, at });
             }
         }
         "occurrence.move" => {
@@ -1766,6 +1771,40 @@ fn note(steps: &mut Vec<Step>, command: &str, args: &Value, reply: &Value) {
         }
         _ => {}
     }
+}
+
+/// The component whose placement `occurrence` is, among the parts and copies `steps` noted.
+fn component_placed(steps: &[Step], occurrence: u64) -> Option<u64> {
+    steps.iter().find_map(|s| match s {
+        Step::Part { component, occurrence: o, .. } if *o == occurrence => Some(*component),
+        Step::Copy { of, occurrence: o, .. } if *o == occurrence => Some(*of),
+        _ => None,
+    })
+}
+
+/// Where the run put the placement `occurrence`, as `steps` noted it: where it was made when the
+/// run did not move it.
+fn run_placement(steps: &[Step], occurrence: u64) -> Vec<f64> {
+    let at = steps.iter().find_map(|s| match s {
+        Step::Part { occurrence: o, at, .. } | Step::Copy { occurrence: o, at, .. } if *o == occurrence => Some(at.clone()),
+        _ => None,
+    });
+    at.flatten().unwrap_or_else(|| Place::HOME.matrix())
+}
+
+/// The shift a copy of a placement is asked for (`translate`), along the parent's axes.
+fn translation(args: &Value) -> V3 {
+    let t = args.get("translate").and_then(Value::as_array);
+    [0, 1, 2].map(|i| t.and_then(|t| t.get(i)).and_then(Value::as_f64).unwrap_or(0.0))
+}
+
+/// The row-major 3 x 4 placement `m` shifted by `by` along its parent's axes.
+fn shifted(m: &[f64], by: V3) -> Vec<f64> {
+    let mut m = m.to_vec();
+    for (i, v) in by.iter().enumerate() {
+        m[4 * i + 3] += v;
+    }
+    m
 }
 
 /// A fingerprint of a feature's inputs as a run gave them, but for its names, which follow the
@@ -1970,6 +2009,8 @@ struct Planner<'a> {
     parts: Vec<Plan>,
     /// The components the plan made.
     made: Vec<u64>,
+    /// Their placements, each with its part's index.
+    placements: Vec<(u64, usize)>,
     next: u64,
     /// The design's answers to the reads, which the edit's run takes again.
     reads: Vec<(String, Value, Value)>,
@@ -2055,12 +2096,17 @@ impl Host for Planner<'_> {
             "component.create" => {
                 self.parts.push(Plan { name: args.get("name").and_then(Value::as_str).map(str::to_owned), ..Plan::default() });
                 self.made.push(id);
+                self.placements.push((id + 1, self.parts.len() - 1));
                 self.next += 1;
                 json!({"component": id, "occurrence": id + 1, "name": args.get("name")})
             }
             "occurrence.copy" => {
-                if let Some(i) = args.get("component").and_then(Value::as_u64).and_then(|c| self.made.iter().position(|x| *x == c)) {
+                // Of a component, or of one of its placements.
+                let by_component = args.get("component").and_then(Value::as_u64).and_then(|c| self.made.iter().position(|x| *x == c));
+                let by_placement = || args.get("occurrence").and_then(Value::as_u64).and_then(|o| self.placements.iter().find(|(p, _)| *p == o).map(|(_, i)| *i));
+                if let Some(i) = by_component.or_else(by_placement) {
                     self.parts[i].copies += 1;
+                    self.placements.push((id, i));
                 }
                 json!({"occurrence": id})
             }
@@ -2551,27 +2597,44 @@ impl Host for Editor<'_> {
             "occurrence.copy" => {
                 // The part's other placements are kept: an edit that needs another number of them
                 // made the part anew.
-                let of = args.get("component").and_then(Value::as_u64);
+                // A copy of a component, or of one of its placements shifted (`Run::again_by`):
+                // that one goes where the run placed its source, shifted, and the user's placement
+                // puts it, now.
+                let source = args.get("occurrence").and_then(Value::as_u64);
+                let of = args.get("component").and_then(Value::as_u64).or_else(|| source.and_then(|o| component_placed(&self.steps, o)));
+                let goes = source.map(|o| place_of(&shifted(&run_placement(&self.steps, o), translation(&args))).then(&self.user).matrix());
                 let reuse = self.old.iter().position(|p| Some(p.component) == of).and_then(|i| {
                     let occurrence = self.old[i].copies.get(self.copy_cursors[i]).copied();
                     self.copy_cursors[i] += 1;
                     occurrence
                 });
-                match reuse {
+                let (occurrence, reply) = match reuse {
                     Some(occurrence) => {
-                        self.steps.push(Step::Copy { of: of.unwrap_or(0), occurrence, at: None });
-                        self.made.push((occurrence, false, true));
-                        Ok(json!({"occurrence": occurrence}))
+                        note(&mut self.steps, command, &args, &json!({"occurrence": occurrence}));
+                        if goes.is_none() {
+                            self.made.push((occurrence, false, true));
+                        }
+                        (occurrence, json!({"occurrence": occurrence}))
                     }
                     None => {
                         let reply = self.host.run(command, args.clone())?;
                         note(&mut self.steps, command, &args, &reply);
-                        if let Some(occurrence) = reply.get("occurrence").and_then(Value::as_u64) {
+                        let Some(occurrence) = reply.get("occurrence").and_then(Value::as_u64) else { return Ok(reply) };
+                        // SolidCraft copies the source where it is now, shifted.
+                        if let Some(from) = source.and_then(|o| self.now_at(o).or_else(|| self.made.iter().any(|(m, new, _)| *m == o && *new).then(|| Place::HOME.matrix()))) {
+                            self.moved.push((occurrence, shifted(&from, translation(&args))));
+                        }
+                        if goes.is_none() {
                             self.made.push((occurrence, true, false));
                         }
-                        Ok(reply)
+                        (occurrence, reply)
                     }
+                };
+                if let Some(m) = goes {
+                    self.move_to(occurrence, m)?;
+                    self.placed.push(occurrence);
                 }
+                Ok(reply)
             }
             "occurrence.move" => {
                 // The run's placement, then the user's.

@@ -235,9 +235,11 @@ What a run must do for its parts to edit well, all of which `Run` does already:
   run would: an edit runs the entry again, and changes the record's steps in place where the new
   run takes the same kinds of steps in the same order, else builds the part again in its
   component. Keep a preview's steps the kinds the kept run makes.
-- Place a part again with `run.again`. The record keeps a part's other placements by its
-  component; `run.again_by`'s one-call copy names the placement it copies, which an edit does not
-  follow yet, so an entry that uses it (OmiWheels' track) is left out of the editable ones.
+- Place a part again with `run.again`, or `run.again_by` (one call, a copy of a placement
+  shifted). The record keeps a part's other placements by its component, and where `again_by`'s
+  went; an edit keeps them, each where the user's placement puts it, and makes the part anew when
+  their number changes. OmiWheels' track, which uses it, is left out of the editable ones for its
+  host calls.
 - Leave out an entry whose run is near its 256 host calls: an edit takes more than a run, about
   ten calls of its own, two for each joint (deleted and made again; one for each with
   `.joints_at_once()`, and one call for them all), and two or three for each sketch it changes in

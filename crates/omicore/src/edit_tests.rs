@@ -80,6 +80,7 @@ fn forms() -> Vec<Entry> {
                 num("thickness", "Thickness (mm)", 5.0, 0.5, 50.0).help("t"),
                 int("holes", "Holes", 0, 0, 8).help("h"),
                 int("copies", "More placements", 0, 0, 8).help("c"),
+                int("row", "More placements in a row, each shifted from the first", 0, 0, 8).help("r"),
                 flag("mate", "A mate beside it", false).help("m"),
                 flag("joints", "Joints", true).help("j"),
                 flag("linked", "The mate follows by a ratio, not geared", false).help("l"),
@@ -127,7 +128,8 @@ fn rect(w: f64, d: f64) -> Piece {
     polygon(&[[0.0, 0.0], [w, 0.0], [w, d], [0.0, d]])
 }
 
-/// A plate `width` × 20, with holes cut through it, more placements 30 apart along Y, and a mate
+/// A plate `width` × 20, with holes cut through it, more placements 30 apart along Y, more in a
+/// row 30 apart along -Y, each copied shifted from the first (`row`), and a mate
 /// beside it, geared to it.
 fn plate(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let (w, t) = (p.num("width"), p.num("thickness"));
@@ -148,6 +150,9 @@ fn plate(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     run.print_face([w / 2.0, 10.0, 0.0])?;
     for k in 0..p.int("copies") {
         run.again(a, Place::shift([0.0, 30.0 * f64::from(k + 1), 0.0]))?;
+    }
+    for k in 0..p.int("row") {
+        run.again_by(a, [0.0, -30.0 * f64::from(k + 1), 0.0])?;
     }
     if p.flag("mate") {
         let (b, mate) = run.part(&format!("{stem} mate"))?;
@@ -837,6 +842,44 @@ fn several_placements_of_one_part_are_kept_or_the_part_made_anew() {
     assert_eq!(out["edited"], json!("rebuilt"));
     assert_eq!(h.args("component.delete"), [&json!({"component": 1})]);
     assert_eq!((h.comps.len(), h.comps[0].placed.len()), (1, 2));
+}
+
+#[test]
+fn placements_copied_shifted_from_the_first_are_recorded_and_kept_where_they_go() {
+    let mut h = Fake::default();
+    go(&mut h, "plate", json!({"row": 2}));
+    let placed: Vec<u64> = h.comps[0].placed.iter().map(|(o, _)| *o).collect();
+    assert_eq!(placed.len(), 3);
+    // Recorded as the part's placements, where the run put them.
+    let steps = h.storage["records"]["1"]["steps"].as_array().unwrap().clone();
+    let copies: Vec<&Value> = steps.iter().filter(|s| s.get("copy").is_some()).collect();
+    assert_eq!(copies.iter().map(|c| (c["copy"].clone(), c["of"].clone(), c["at"][7].clone())).collect::<Vec<_>>(), [(json!(placed[1]), json!(1), json!(-30.0)), (json!(placed[2]), json!(1), json!(-60.0))]);
+    // Another width: the same placements, none made, none moved.
+    h.forget_calls();
+    assert_eq!(go(&mut h, "plate", json!({"width": 50, "op": "1"}))["edited"], json!("in place"));
+    assert!(h.args("occurrence.copy").is_empty() && h.args("occurrence.move").is_empty());
+    assert_eq!(h.comps[0].placed.iter().map(|(o, _)| *o).collect::<Vec<_>>(), placed);
+    near(at(&h, placed[2]).at, [0.0, -60.0, 0.0]);
+    // The user moves the row 100 up: an edit keeps each where the user put it.
+    let up = Place::shift([0.0, 0.0, 100.0]);
+    for (k, o) in placed.iter().enumerate() {
+        h.put(*o, Place::shift([0.0, -30.0 * k as f64, 0.0]).then(&up).matrix());
+    }
+    h.forget_calls();
+    go(&mut h, "plate", json!({"width": 60, "op": "1"}));
+    assert!(h.args("occurrence.move").is_empty());
+    near(at(&h, placed[2]).at, [0.0, -60.0, 100.0]);
+    // One more in the row: the part is made anew, each placement where the user's puts it.
+    go(&mut h, "plate", json!({"row": 3, "op": "1"}));
+    let now: Vec<u64> = h.comps[0].placed.iter().map(|(o, _)| *o).collect();
+    assert_eq!(now.len(), 4);
+    for (k, o) in now.iter().enumerate() {
+        near(at(&h, *o).at, [0.0, -30.0 * k as f64, 100.0]);
+    }
+    // And edited again in place.
+    h.forget_calls();
+    assert_eq!(go(&mut h, "plate", json!({"width": 40, "op": "1"}))["edited"], json!("in place"));
+    assert!(h.args("occurrence.copy").is_empty() && h.args("occurrence.move").is_empty());
 }
 
 #[test]
