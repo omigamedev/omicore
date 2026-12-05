@@ -298,6 +298,8 @@ const PROGRESS_REPORTS: usize = 10;
 /// reading, two after) and the log lines, [`crate::export::MOST_LOGS`] and one more.
 pub const OTHER_CALLS: usize = 3 + 2 + PROGRESS_REPORTS + 2 + crate::export::MOST_LOGS + 1;
 
+const _: () = assert!(MOST_SKETCHES + OTHER_CALLS <= 256, "an export's host calls past a run's 256");
+
 /// Reads the design's laser parts. A sketch whose name names no laser role is not read; one that
 /// names a role with its qualifiers written wrong is left out with a warning. A design of more
 /// than [`MOST_SKETCHES`] role sketches is refused before any is read.

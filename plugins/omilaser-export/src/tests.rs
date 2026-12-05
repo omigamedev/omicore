@@ -436,8 +436,8 @@ fn many_parts(n: usize, bad: usize) -> Canned {
 
 #[test]
 fn an_export_stays_within_a_runs_256_host_calls_or_is_refused_before_reading() {
-    use crate::read::{MOST_SKETCHES, OTHER_CALLS};
-    assert!(MOST_SKETCHES + OTHER_CALLS <= 256, "{} + {}", MOST_SKETCHES, OTHER_CALLS);
+    use crate::read::MOST_SKETCHES;
+    // (read.rs checks MOST_SKETCHES + OTHER_CALLS <= 256 as it compiles.)
     // The most sketches an export reads, with more warnings than it logs: within the budget,
     // progress reports and log lines counted.
     let mut h = many_parts(MOST_SKETCHES, 40);
