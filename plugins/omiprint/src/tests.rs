@@ -1806,3 +1806,52 @@ fn a_part_too_detailed_to_mesh_is_refused_before_its_mesh_is_asked_for() {
     run(&mut h, "split", json!({"body": body_pick("Beam")})).unwrap();
     assert_eq!(h.args("model.mesh")[0]["tolerance"], json!(1.354827));
 }
+
+/// Where a split's lap screws go through the plate, across it: the origin of the sketch each
+/// screw's first cut is made from (`… screw <n> sketch`), its X and Y.
+fn lap_screws(h: &Fake) -> Vec<[f64; 2]> {
+    h.sketches()
+        .into_iter()
+        .filter(|s| s["name"].as_str().and_then(|n| n.strip_suffix(" sketch")).and_then(|n| n.rsplit_once(" screw ")).is_some_and(|(_, k)| k.parse::<u32>().is_ok()))
+        .map(|s| {
+            let o = &s["plane"]["plane"]["origin"];
+            [o[0].as_f64().unwrap(), o[1].as_f64().unwrap()]
+        })
+        .collect()
+}
+
+#[test]
+fn lap_screws_keep_twice_their_diameter_from_the_plates_edges() {
+    // The chassis plate, 320 × 120 × 5, halved over a lap across its length: its seam runs along Y,
+    // and every screw stands at least two diameters in from either side, its nut pocket or its
+    // hole and a wall too.
+    for (screw, edge, count) in [("M3", 6.0, 3), ("M5", 10.0, 2)] {
+        let mut h = Fake::default();
+        h.add_block("Chassis", 0, [0.0; 3], [320.0, 120.0, 5.0]);
+        let out = run(&mut h, "split", json!({"body": body_pick("Chassis"), "joint": "lap", "screw": screw})).unwrap();
+        let at = lap_screws(&h);
+        assert_eq!((at.len(), out["seams"][0]["screws"].clone()), (count, json!(count)), "{at:?}");
+        assert!(at.iter().all(|q| q[1] >= edge - 1e-9 && q[1] <= 120.0 - edge + 1e-9), "{screw}: {at:?}");
+        assert!(out.get("warnings").is_none(), "{}", out["warnings"]);
+    }
+    // A plate thick enough for nut traps under M3 screws: the pocket, 6.58 mm across its corners,
+    // and a wall come to less than two diameters.
+    let mut h = Fake::default();
+    h.add_block("Chassis", 0, [0.0; 3], [320.0, 120.0, 12.0]);
+    let out = run(&mut h, "split", json!({"body": body_pick("Chassis"), "joint": "lap"})).unwrap();
+    assert!(out["hardware"][0].as_str().unwrap().contains("pressed into the trap"), "{}", out["hardware"]);
+    assert!(lap_screws(&h).iter().all(|q| q[1] >= 6.0 - 1e-9 && q[1] <= 114.0 + 1e-9));
+    // A lap across a strip 20 mm wide holds one M3 screw 6 mm from both sides, and says so; M5s,
+    // 10 mm in from each, none.
+    for (screw, count) in [("M3", 1), ("M5", 0)] {
+        let mut h = Fake::default();
+        h.add_block("Strip", 0, [0.0; 3], [500.0, 20.0, 5.0]);
+        let out = run(&mut h, "split", json!({"body": body_pick("Strip"), "joint": "lap", "screw": screw, "mode": "grid", "columns": 1, "rows": 2})).unwrap();
+        let at = lap_screws(&h);
+        assert_eq!(at.len(), count, "{screw}: {at:?}");
+        assert!(at.iter().all(|q| (6.0..=14.0).contains(&q[1])), "{at:?}");
+        let edge = if screw == "M3" { 6 } else { 10 };
+        let warned = format!("seam A has room for {count} screw{} {edge} mm from the plate's edges and holes: a lap wants two at least", if count == 1 { "" } else { "s" });
+        assert!(out["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().starts_with(&warned)), "{}", out["warnings"]);
+    }
+}

@@ -121,7 +121,7 @@ pub fn entry() -> Entry {
         num("key", "Key width (mm)", 6.0, 3.0, 20.0).help("The square keys' width at their root, in mm; their sides lean 45° to a 1 mm top").when(joint_is("key")),
         num("tongue", "Dovetail depth (mm)", 5.0, 2.0, 20.0).help("How far the tongue reaches into the other piece, in mm; it is twice that wide at its root, flaring 1:6").when(joint_is("dovetail")),
         num("pitch", "Tab pitch (mm)", 15.0, 10.0, 30.0).help("How far apart the jigsaw's tabs are, in mm: 10 to 20. Each is a dovetail 0.35 × the pitch wide at its neck").when(joint_is("jigsaw")),
-        choice("screw", "Screws", "M3", &SCREWS).help("The screws through the lap: a clearance hole through both halves, and a nut trap under it where the lower half is thick enough").when(joint_is("lap")),
+        choice("screw", "Screws", "M3", &SCREWS).help("The screws through the lap: a clearance hole through both halves, and a nut trap under it where the lower half is thick enough; each two diameters in from the plate's edges").when(joint_is("lap")),
         choice("magnet", "Magnets", "6x3", &MAGNETS).help("The disc magnets' size, in mm: their pockets are this, the fit and the hole compensation, a tenth deeper in whole layers").when(joint_is("magnet")),
         int("count", "Connectors on each part of a seam (0 = 10 Ø apart)", 0, 0, 8)
             .help("How many connectors go on each part of each cut's section: 0 spreads them about ten diameters apart, two at least")
@@ -534,6 +534,8 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             return Err(Failure::Input(size_field(kind), format!("seam {} has no room for two connectors {} mm from its edges and from each other: use smaller ones, or glue", s.letter, round(joint.size.max(2.0 * printer.line + 1.0)))));
         }
     }
+    // A lap's screws across each seam, placed before anything changes.
+    let laps: Vec<Lap> = if kind == Kind::Lap { plan.seams.iter().map(|s| lap(s, &plan, &coarse, &joint, &a, &printer, plate.unwrap_or(home))).collect() } else { Vec::new() };
     let copied = body.component != 0;
     let need = calls(&plan, &joint, chamfer > 0.0 && !preview, apart > 0.0, copied);
     if need > BUDGET {
@@ -649,7 +651,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let mut hardware: Vec<String> = Vec::new();
     let mut seams_out: Vec<Value> = Vec::new();
     let root = Body { world: source.clone(), def: source.clone(), component: 0, occurrence: None, place: Place::HOME, path: Vec::new() };
-    for s in &plan.seams {
+    for (si, s) in plan.seams.iter().enumerate() {
         let (below, above) = (bodies[s.below].clone(), bodies[s.above].clone());
         let tag = format!("{stem} seam {}{suffix}", s.letter);
         // What this seam's jigsaw tabs or lap screws come to, for the reply.
@@ -736,30 +738,12 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
                 }
             }
             Kind::Lap => {
+                let lap = &laps[si];
                 let up = plate.unwrap_or(home);
-                // The plate at the seam, from its cut face: its underside and its top along up.
-                let (zl, zh) = across(&plan.pieces[s.below], s.n, s.o, up);
-                let thick = zh - zl;
-                // A nut trap in the lower half, under each screw, where that half is thick enough
-                // for the pocket and two layers over it; else a clearance hole through both
-                // halves, for a washer and a nut.
-                let nut_fits = hardware::nut_pocket(a.screw, Nut::Iso4032, NutEntry::Face, printer.layer).is_some_and(|pocket| pocket.depth + 2.0 * printer.layer <= thick / 2.0 + 1e-9);
-                let kind_of = if nut_fits { holes::Kind::Nut(Nut::Iso4032, NutEntry::Face) } else { holes::Kind::Clearance };
-                let spec = Spec { kind: kind_of, size: a.screw, fit: Clearance::Medium, depth: 0.0, bevel: 0.4, bed_chamfer: 0.3, bridges: Bridges::Layers, sink: 0.5, nut_depth: 2.0 };
-                // At least two screws along the seam, about ten screw diameters apart, in from
-                // its ends, each from the plate's underside up through both halves.
-                let mid = (zl + zh) / 2.0;
-                let line: Vec<V3> = s.room.iter().copied().filter(|q| (dot(*q, up) - mid).abs() < 1.5).collect();
-                let mut spots = cutting::spread(&line, 8, (10.0 * joint.size).max(4.0 * joint.hole));
-                if spots.len() < 2 {
-                    // Two closer together, as near as their holes' and nut pockets' walls allow.
-                    spots = cutting::spread(&line, 2, 2.0 * joint.hole + 2.0 * printer.line + 1.0);
-                }
-                let site = Site { facing: Facing::Down, level: true, tilt: 0.0, height: 0.0, thickness: thick, exit_on_bed: false, slot: None, drill: false };
-                match holes::plan(&spec, &site, &printer) {
+                match &lap.hole {
                     Ok(hole) => {
-                        for (i, q) in spots.iter().enumerate() {
-                            let at = add(sub(*q, scale(up, dot(*q, up))), scale(up, zl));
+                        for (i, q) in lap.spots.iter().enumerate() {
+                            let at = add(sub(*q, scale(up, dot(*q, up))), scale(up, lap.zl));
                             let face = Frame::new(at, scale(up, -1.0), up);
                             let mut b = Builder { host: &mut *host, sketches: Vec::new() };
                             for (j, (label, cut)) in hole.cuts.iter().enumerate() {
@@ -769,17 +753,22 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
                             screws_made += 1;
                         }
                     }
-                    Err((_, why)) => warnings.push(format!("seam {} has no screw holes: {why}", s.letter)),
+                    Err(why) => warnings.push(format!("seam {} has no screw holes: {why}", s.letter)),
                 }
                 if screws_made < 2 {
-                    warnings.push(format!("seam {} has room for {screws_made} screw{}: a lap wants two at least", s.letter, if screws_made == 1 { "" } else { "s" }));
+                    warnings.push(format!(
+                        "seam {} has room for {screws_made} screw{} {} mm from the plate's edges and holes: a lap wants two at least; use smaller screws, or a longer seam",
+                        s.letter,
+                        if screws_made == 1 { "" } else { "s" },
+                        round(lap.edge)
+                    ));
                 }
                 if screws_made > 0 {
                     // Long enough to pass both halves, and a washer and a nut when there is no trap.
                     let nut = Nut::Iso4032.dims(a.screw).map_or(0.8 * joint.size, |d| d.height);
-                    let need = if nut_fits { thick } else { thick + 0.5 + nut + 1.0 };
+                    let need = if lap.nut_fits { lap.thick } else { lap.thick + 0.5 + nut + 1.0 };
                     let length = SCREW_LENGTHS.iter().copied().find(|l| *l >= need - 1e-9).unwrap_or(need.ceil());
-                    hardware.push(format!("{screws_made} × {} × {length} socket head screw (ISO 4762){}", a.screw.name(), if nut_fits { ", a nut (ISO 4032) pressed into the trap under each" } else { ", a washer and a nut (ISO 4032) under each" }));
+                    hardware.push(format!("{screws_made} × {} × {length} socket head screw (ISO 4762){}", a.screw.name(), if lap.nut_fits { ", a nut (ISO 4032) pressed into the trap under each" } else { ", a washer and a nut (ISO 4032) under each" }));
                 }
             }
             Kind::Glue => {}
@@ -1027,6 +1016,65 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     note(&mut out, "warnings", warnings);
     host.log(Level::Info, &format!("{}: {} pieces, {} seams, joined by {}; glue: {}", world, piece_names.len(), plan.seams.len(), kind.name(), joints::glue(&printer.material)));
     Ok(out)
+}
+
+/// A screwed lap's screws across one seam.
+struct Lap {
+    /// The plate's underside along its way up at the seam, and its thickness there (mm).
+    zl: f64,
+    thick: f64,
+    /// A nut trap fits in the lower half, under each screw.
+    nut_fits: bool,
+    /// How far each screw's axis keeps from the plate's edges and holes (mm): [`lap_edge`].
+    edge: f64,
+    /// Where each screw goes through the seam, on the plate's middle.
+    spots: Vec<V3>,
+    /// The holes each takes, or why it can have none.
+    hole: Result<holes::Plan, String>,
+}
+
+/// How far a lap's screw keeps its axis from the plate's edges and holes (mm): twice its diameter,
+/// the usual edge distance for a screw through a plate, or its nut pocket's (or its hole's) radius
+/// and two perimeters and a millimetre of wall, whichever is more.
+fn lap_edge(j: &Joint, screw: Size, nut_fits: bool, p: &settings::Printer) -> f64 {
+    let wall = 2.0 * p.line + 1.0;
+    let widest = if nut_fits { hardware::nut_pocket(screw, Nut::Iso4032, NutEntry::Face, p.layer).map_or(j.hole, |n| n.across_corners) } else { j.hole };
+    (2.0 * j.size).max(widest / 2.0 + wall)
+}
+
+/// The screws across a lap seam `s` of `part`, a plate lying with `up` up: at least two, about ten
+/// screw diameters apart, each at least [`lap_edge`] from the plate's edges and its holes all
+/// round, on the plate's middle where the overlap is; fewer, or none, where the seam is too short.
+fn lap(s: &cutting::Seam, plan: &Plan, part: &Mesh, j: &Joint, a: &Asked, p: &settings::Printer, up: V3) -> Lap {
+    // The plate at the seam, from its cut face: its underside and its top along up.
+    let (zl, zh) = across(&plan.pieces[s.below], s.n, s.o, up);
+    let thick = zh - zl;
+    // A nut trap in the lower half, under each screw, where that half is thick enough for the
+    // pocket and two layers over it; else a clearance hole through both halves, for a washer and
+    // a nut.
+    let nut_fits = hardware::nut_pocket(a.screw, Nut::Iso4032, NutEntry::Face, p.layer).is_some_and(|pocket| pocket.depth + 2.0 * p.layer <= thick / 2.0 + 1e-9);
+    let kind_of = if nut_fits { holes::Kind::Nut(Nut::Iso4032, NutEntry::Face) } else { holes::Kind::Clearance };
+    let spec = Spec { kind: kind_of, size: a.screw, fit: Clearance::Medium, depth: 0.0, bevel: 0.4, bed_chamfer: 0.3, bridges: Bridges::Layers, sink: 0.5, nut_depth: 2.0 };
+    let site = Site { facing: Facing::Down, level: true, tilt: 0.0, height: 0.0, thickness: thick, exit_on_bed: false, slot: None, drill: false };
+    let hole = holes::plan(&spec, &site, p).map_err(|(_, why)| why);
+    let edge = lap_edge(j, a.screw, nut_fits, p);
+    // The seam's points on the plate's middle with plate all round them, `edge` out, across the
+    // plate's face: none nearer an edge or a hole than that.
+    let mid = (zl + zh) / 2.0;
+    let along = unit(cross(up, s.n)).unwrap_or(s.e1);
+    let round: Vec<V3> = (0..16)
+        .map(|k| {
+            let t = std::f64::consts::TAU * k as f64 / 16.0;
+            add(scale(along, edge * t.cos()), scale(s.n, edge * t.sin()))
+        })
+        .collect();
+    let line: Vec<V3> = s.room.iter().copied().filter(|q| (dot(*q, up) - mid).abs() < 1.5).filter(|q| round.iter().all(|d| cutting::contains(part, add(*q, *d)))).collect();
+    let mut spots = cutting::spread(&line, 8, (10.0 * j.size).max(4.0 * j.hole));
+    if spots.len() < 2 {
+        // Two closer together, as near as their holes' and nut pockets' walls allow.
+        spots = cutting::spread(&line, 2, 2.0 * j.hole + 2.0 * p.line + 1.0);
+    }
+    Lap { zl, thick, nut_fits, edge, spots, hole }
 }
 
 /// How wide the narrowest part of piece `k`'s cut faces is, when it is under three chamfers of
