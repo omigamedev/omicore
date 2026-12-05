@@ -370,7 +370,8 @@ default, up to your laser's work area), a margin in from the edges and a gap apa
 kerf). Pick parts, or none for every laser part in the design: each component holding a laser cut
 sketch, Plate, Box, Gear plate and Engrave jig parts alike. Parts go by their boxes, on shelves,
 tallest first, turned a quarter where that lies them flat or makes them fit, on as many sheets as
-they take; parts of another sheet thickness go on sheets of their own. The reply names the sheets
+they take; parts of another sheet thickness (each part's measured across its body) go on sheets of
+their own. The reply names the sheets
 used, the parts on each, and those that didn't fit: too big for the sheet, or past the most sheets.
 
 ![A 300 × 200 sheet holding a laminated gear's three layers, a grid plate and a box's five panels](images/layout.png)
