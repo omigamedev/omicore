@@ -36,7 +36,7 @@ pub fn execute(host: &mut dyn Host, entry: &str, params: &Value) -> Result<Value
 /// entries have no hook and get no patches.
 pub fn update_fields(host: &mut dyn Host, entry: &str, values: &Value) -> Result<Value, Failure> {
     match entry {
-        "printer" => Ok(printer::hook(host, values)),
+        "printer" => printer::hook(host, values),
         _ => Ok(json!({})),
     }
 }

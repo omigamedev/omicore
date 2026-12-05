@@ -19,7 +19,7 @@
 //! A part in a component placed away from the design's origin is copied into the design first
 //! (SolidCraft 0.51.2's features picked by points fail there), and the original hidden.
 
-use super::check::{cylinders, faces_at, faces_of, print_face_flat, probe_of, read_mesh, Faces};
+use super::check::{classifier, cylinders, faces_of, mesh_at, print_face_flat, probe_of, read_mesh, Faces, MESH_TRIANGLES};
 use super::fastener::{as_v3, resolve, Body, Builder};
 use super::{form, note, readme};
 use crate::analysis::{self, Hints, Limits, Passes, Report};
@@ -29,6 +29,7 @@ use crate::holes::{self, Bridges, Site, Spec};
 use crate::joints::{self, Asked, Fit, Joint, Kind};
 use crate::mesh::{basis, Mesh};
 use omicore::hardware::{self, Clearance, Nut, NutEntry, Size};
+use omicore::mesh::Detail;
 use omicore::model::{self, Place, Run};
 use omicore::outline::polygon;
 use omicore::schema::{choice, flag, int, num, opt, pick, picks, Entry, Opt, Params, When};
@@ -439,18 +440,24 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let faces: Faces = faces_of(&host.run("model.faces", json!({"body": world}))?);
     let marked = host.run("body.print_faces", json!({"bodies": [world]}))?;
     let print_face = marked.get("bodies").and_then(|b| b.get(0)).filter(|b| b.get("status").and_then(Value::as_str) == Some("set")).and_then(|b| b.get("face")).and_then(Value::as_str).map(str::to_owned);
-    let home = print_face.as_ref().and_then(|name| print_face_flat(host, &body, name, &faces)).map_or([0.0, 0.0, 1.0], |f| scale(f.normal, -1.0));
-    // The planner's mesh: coarse, a three-hundredth of the part's size, read by the body's own
-    // name in its component and placed in the world (`read_mesh`).
-    let coarse = {
-        let tolerance = (diag / 300.0).clamp(0.1, 2.0);
-        let reply = match host.run("model.mesh", json!({"body": body.def, "tolerance": round(tolerance)})) {
-            Ok(r) => r,
-            Err(_) => host.run("model.mesh", json!({"body": body.def, "tolerance": round(4.0 * tolerance)}))?,
-        };
-        Mesh::from_reply(&reply, &body.place).ok_or_else(|| Failure::Input("body", format!("`{world}` gave no mesh")))?
+    let flat = match &print_face {
+        Some(name) => print_face_flat(host, &body, name, &faces)?,
+        None => None,
     };
-    let cyls = cylinders(host, &world, &faces, home, &coarse);
+    let home = flat.map_or([0.0, 0.0, 1.0], |f| scale(f.normal, -1.0));
+    // The planner's mesh: coarse, a three-hundredth of the part's size, read by the body's own
+    // name in its component and placed in the world (`read_mesh`). SolidCraft refuses a mesh of
+    // more triangles than it hands a plugin, and a refused request ends the run: the chord is
+    // chosen first, as coarse as the body's detail needs (`mesh_at`), up to a tenth of its size.
+    let coarse = {
+        let want = (diag / 300.0).clamp(0.1, 2.0);
+        let detail = Detail::of(measured.pointer("/bodies/0").unwrap_or(&Value::Null));
+        match mesh_at(host, &body, want, (diag / 10.0).max(want), &detail, 1)? {
+            Some(m) => m.mesh,
+            None => return Err(Failure::Input("body", format!("`{world}` is too detailed to split: its mesh would be more than the {MESH_TRIANGLES} triangles SolidCraft hands a plugin"))),
+        }
+    };
+    let cyls = cylinders(host, &world, &faces, home, &coarse)?;
     let plate = plate_up(&coarse, home);
     if kind.for_plates() && plate.is_none() {
         return Err(Failure::Input("joint", format!("{} is for plates printed flat, up to 25 mm thick: `{world}` is no plate; use dowels", kind.name())));
@@ -605,7 +612,14 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     // ---- chamfers round the cut faces ----------------------------------------------------------
     if chamfer > 0.0 && !preview {
         host.progress(0.45, "chamfering");
-        for b in &bodies {
+        for (k, b) in bodies.iter().enumerate() {
+            // A chamfer that would meet the one across a narrow part of the cut face is refused,
+            // which ends the run: a piece whose cut face is narrower than three chamfers anywhere
+            // (a thin wall cut across) keeps its edges sharp.
+            if let Some(w) = narrow_cut(&plan, k, chamfer) {
+                warnings.push(format!("the cut edges of `{b}` are not chamfered: its cut face is about {:.1} mm wide in places, under three {chamfer} mm chamfers", w));
+                continue;
+            }
             let edges = host.run("model.edges", json!({"body": b}))?;
             let is_cut = |face: &str| split_features.iter().any(|f| face.starts_with(&format!("F{f}:section")));
             let mids: Vec<Value> = edges
@@ -626,10 +640,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             if mids.is_empty() {
                 continue;
             }
-            let args = json!({"edges": mids, "distance": chamfer, "tangent_chain": false, "body": b, "name": format!("{b} cut chamfer{suffix}")});
-            if let Err(Failure::Command(_, why)) = host.run("solid.chamfer", args) {
-                warnings.push(format!("the cut edges of `{b}` could not be chamfered: {why}"));
-            }
+            host.run("solid.chamfer", json!({"edges": mids, "distance": chamfer, "tangent_chain": false, "body": b, "name": format!("{b} cut chamfer{suffix}")}))?;
         }
     }
 
@@ -889,9 +900,13 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             if !fits && best.as_ref().is_some_and(|(_, fitted, _)| *fitted) {
                 break;
             }
-            let hints = Hints { cylinders: if i == 0 { cylinders(host, name, &piece_faces, w.up, &fine) } else { Vec::new() }, probe: probe_of(name) };
+            let hints = Hints { cylinders: if i == 0 { cylinders(host, name, &piece_faces, w.up, &fine)? } else { Vec::new() }, probe: probe_of(name) };
             let bed = fine.range(w.up).0;
-            let report = analysis::check(&fine, w.up, bed, &lim, &hints, Passes { walls: true, slices: true }, &mut |pts: &[V3]| faces_at(host, name, pts));
+            let mut failed = None;
+            let report = analysis::check(&fine, w.up, bed, &lim, &hints, Passes { walls: true, slices: true }, &mut classifier(host, name, usize::MAX, &mut failed));
+            if let Some(e) = failed {
+                return Err(e);
+            }
             let better = best.as_ref().is_none_or(|(_, _, r)| report.errors() < r.errors());
             if better {
                 best = Some((w, fits, report));
@@ -915,14 +930,12 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         let low = fine.range(way.up).0;
         let face = piece_faces.flats.iter().filter(|f| dot(f.normal, way.up) < -0.999 && (dot(f.point, way.up) - low).abs() < 0.05).max_by(|a, b| a.area.total_cmp(&b.area));
         match face {
-            Some(f) => match host.run("body.print_face", json!({"body": name, "point": v3(f.point)})) {
-                Ok(_) => {
-                    entry["print_face"] = json!(f.name);
-                    marked.push(name.clone());
-                }
-                Err(Failure::Command(_, why)) => warnings.push(format!("`{name}` has no print face: {why}")),
-                Err(e) => return Err(e),
-            },
+            // A point `model.faces` gives on a flat face: SolidCraft marks the face it is on.
+            Some(f) => {
+                host.run("body.print_face", json!({"body": name, "point": v3(f.point)}))?;
+                entry["print_face"] = json!(f.name);
+                marked.push(name.clone());
+            }
             None => warnings.push(format!("`{name}` has no flat face to stand on {}: mark its print face yourself", way.what)),
         }
         entry["standing"] = json!(way.what);
@@ -1014,6 +1027,17 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     note(&mut out, "warnings", warnings);
     host.log(Level::Info, &format!("{}: {} pieces, {} seams, joined by {}; glue: {}", world, piece_names.len(), plan.seams.len(), kind.name(), joints::glue(&printer.material)));
     Ok(out)
+}
+
+/// How wide the narrowest part of piece `k`'s cut faces is, when it is under three chamfers of
+/// `chamfer`: a chamfer round each edge of a part that narrow would meet the one across it.
+fn narrow_cut(plan: &Plan, k: usize, chamfer: f64) -> Option<f64> {
+    plan.seams
+        .iter()
+        .filter(|s| s.below == k || s.above == k)
+        .map(|s| cutting::narrowest(&plan.pieces[s.below], s.n, s.o - 0.01))
+        .fold(None, |w: Option<f64>, x| Some(w.map_or(x, |w| w.min(x))))
+        .filter(|w| *w < 3.0 * chamfer)
 }
 
 /// The field to change when a joint does not fit: its size.

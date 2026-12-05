@@ -494,6 +494,26 @@ impl Region {
         to_outline(&all, q)
     }
 
+    /// Its boundaries' length, the holes' included.
+    pub fn perimeter(&self) -> f64 {
+        let length = |l: &Vec<P>| (0..l.len()).map(|i| {
+            let (a, b) = (l[i], l[(i + 1) % l.len()]);
+            ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()
+        }).sum::<f64>();
+        length(&self.outer) + self.holes.iter().map(length).sum::<f64>()
+    }
+
+    /// How wide it is, as a strip of its area and its boundaries' length would be: twice its area
+    /// over its perimeter. A wall's section, or a ring, comes to its thickness.
+    pub fn width(&self) -> f64 {
+        let p = self.perimeter();
+        if p > 0.0 {
+            2.0 * self.area() / p
+        } else {
+            0.0
+        }
+    }
+
     pub fn bounds(&self) -> (P, P) {
         let mut lo = [f64::INFINITY; 2];
         let mut hi = [f64::NEG_INFINITY; 2];

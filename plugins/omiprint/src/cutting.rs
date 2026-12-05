@@ -526,6 +526,12 @@ fn section(m: &Mesh, n: V3, o: f64) -> (V3, V3, Vec<Region>) {
     (e1, e2, regions(&loops))
 }
 
+/// How wide the narrowest part of `m`'s section by the plane `dot(x, n) = o` is ([`Region::width`]):
+/// infinite where the plane misses it.
+pub fn narrowest(m: &Mesh, n: V3, o: f64) -> f64 {
+    section(m, n, o).2.iter().map(Region::width).fold(f64::INFINITY, f64::min)
+}
+
 /// How close two connectors may stand, centre to centre: the web between their holes as wide as the
 /// margin round them.
 pub fn least(p: &Points) -> f64 {

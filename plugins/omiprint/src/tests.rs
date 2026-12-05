@@ -1772,3 +1772,37 @@ fn a_split_part_is_put_back_together_and_split_again() {
     assert_eq!(h.comps.len(), 2, "the old pieces' components went, the new ones are there");
     assert!(h.args("solid.combine").len() >= 2, "the keys are cut and joined");
 }
+
+#[test]
+fn a_cut_face_too_narrow_for_its_chamfers_keeps_its_edges_sharp_and_nothing_is_sent_to_fail() {
+    // A wall 1.2 mm thick cut across: a 0.5 mm chamfer round each edge of its cut face would meet
+    // the one across it, which SolidCraft refuses, ending the run. The pieces keep their edges.
+    let mut h = Fake::default();
+    h.add_block("Wall", 0, [0.0; 3], [400.0, 1.2, 40.0]);
+    let out = run(&mut h, "split", json!({"body": body_pick("Wall"), "joint": "glue"})).unwrap();
+    assert!(h.args("solid.chamfer").is_empty() && h.args("model.edges").is_empty(), "{:?}", h.names());
+    let warned: Vec<&str> = out["warnings"].as_array().unwrap().iter().filter_map(Value::as_str).filter(|w| w.contains("are not chamfered")).collect();
+    assert_eq!(warned.len(), 2, "{}", out["warnings"]);
+    assert!(warned[0].contains("about 1.2 mm wide in places"), "{warned:?}");
+    // Thicker, its edges are chamfered.
+    let mut h = Fake::default();
+    h.add_block("Wall", 0, [0.0; 3], [400.0, 4.0, 40.0]);
+    run(&mut h, "split", json!({"body": body_pick("Wall"), "joint": "glue"})).unwrap();
+    assert_eq!(h.args("solid.chamfer").len(), 2);
+}
+
+#[test]
+fn a_part_too_detailed_to_mesh_is_refused_before_its_mesh_is_asked_for() {
+    // SolidCraft refuses a mesh of more than 16384 triangles, which ends the run: the planner's
+    // mesh is asked for at a chord the body's detail says fits, or not at all.
+    let mut host = Counting { fake: beam(), calls: 0, corners: vec![("Beam", 9000.0)] };
+    match entries::execute(&mut host, "split", &json!({"body": body_pick("Beam")})) {
+        Err(Failure::Input("body", why)) => assert!(why.contains("too detailed to split"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(host.fake.args("model.mesh").is_empty());
+    // A box meshes the same at any chord: it is asked for once, at a three-hundredth of its size.
+    let mut h = beam();
+    run(&mut h, "split", json!({"body": body_pick("Beam")})).unwrap();
+    assert_eq!(h.args("model.mesh")[0]["tolerance"], json!(1.354827));
+}
