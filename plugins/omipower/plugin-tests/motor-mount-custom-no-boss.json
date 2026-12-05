@@ -1,0 +1,60 @@
+{
+  "entry": "motor-mount",
+  "description": "A custom motor whose boss is 0, a flat face: its relief 0.6 larger than its 5 mm shaft, and no boss on the reference",
+  "params": {
+    "motor": "custom",
+    "boss": 0,
+    "shaft": 5
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "relief_mm": 5.8,
+        "print_faces": [
+          "Motor plate custom"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 62998.94
+      },
+      "bodies": [
+        {
+          "name": "Motor plate custom",
+          "volume_mm3": 11908.79,
+          "bbox": {
+            "min": [
+              -27.5,
+              -29.5,
+              0.0
+            ],
+            "max": [
+              31.5,
+              29.5,
+              4.0
+            ]
+          }
+        },
+        {
+          "name": "custom motor (reference)",
+          "volume_mm3": 51090.15,
+          "bbox": {
+            "min": [
+              -18.0,
+              -18.0,
+              -50.0
+            ],
+            "max": [
+              18.0,
+              18.0,
+              10.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}
