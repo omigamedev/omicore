@@ -28,6 +28,8 @@ designs = {
     "elephant-foot-0.3.sc": [cmd("parameters.add", name="print_elephant_foot", expression="0.3 mm", unit="mm")],
     # 0.28 mm layers of 0.42 mm lines overhang at most 36.9°; a 0.6 mm nozzle's two lines are 1.26 mm.
     "layer-0.28.sc": [cmd("parameters.add", name="print_layer", expression="0.28 mm", unit="mm")],
+    # A printer profile whose overhang limit is set to 35 degrees.
+    "overhang-35.sc": [cmd("parameters.add", name="print_overhang", expression="35 deg", unit="deg")],
     "nozzle-0.6-scale-28.sc": [cmd("parameters.add", name="print_nozzle", expression="0.6 mm", unit="mm"), cmd("parameters.add", name="omi_scale", expression="28")],
     "nozzle-0.6-scale-16.sc": [cmd("parameters.add", name="print_nozzle", expression="0.6 mm", unit="mm"), cmd("parameters.add", name="omi_scale", expression="16")],
 }
@@ -54,6 +56,7 @@ cases = [
     ("rim-beadlock-elephant-foot", "rim", "A beadlock rim with 0.84 mm walls on a printer whose first layers spread 0.3 mm: the rim's and the ring's print faces clear of their 0.6 mm chamfers", {"beadlock": "ring", "wall": 0.84}, "elephant-foot-0.3.sc", None, None),
     ("rim-dish-elephant-foot", "rim", "A dish with a 0.84 mm barrel on the same printer: its print face on the barrel's foot, clear of the cone and the chamfer", {"face": "dish", "offset": 12, "wall": 0.84}, "elephant-foot-0.3.sc", None, None),
     ("tire", "tire", "Defaults: a 2.2 in buggy tire, staggered diamond blocks, hollow with a printed insert", {}, None, None, None, True),
+    ("tire-overhang-35", "tire", "A buggy tire on a printer whose overhang limit is 35 degrees: the chamfer of its shoulder on the bed and its lugs lean 35 degrees, as the rim's slopes do; a hollow's roof that steep leaves no room for the insert, so it prints solid", {}, "overhang-35.sc", {"insert": {"type": "none"}}, None),
     ("tire-slick-foam", "tire", "A slick tire, hollow for a bought foam insert", {"tread": "slick", "insert": "foam"}, None, None, None),
     ("tire-ribs-solid", "tire", "Ribs round a solid tire", {"tread": "ribs", "insert": "solid"}, None, None, None),
     ("tire-chevrons", "tire", "Chevrons, their arms leaning 35 degrees", {"tread": "chevrons"}, None, None, None),
