@@ -426,6 +426,12 @@ pub const MOST_CORNERS: f64 = 8192.0;
 /// (the one is in [`Detail::triangles`]).
 pub const MARGIN: f64 = 1.5;
 
+/// The margin on a body of flat faces only, whose count [`Detail::triangles`] bounds rather than
+/// estimates: SolidCraft 0.51.2 adds a few points of its own inside a large face of many holes
+/// (52 to a 400 mm plate's 5008 corners and 625 square holes, 10 to one of 625 triangular holes),
+/// two triangles each, which the bound's slack on such a face covers many times over.
+pub const PLANAR_MARGIN: f64 = 1.05;
+
 // The estimate's weights ([`Detail::triangles`]): triangles for each corner, each edge and the
 // body, and for its bent area and its round faces.
 const PER_CORNER: f64 = 2.0;
@@ -521,15 +527,23 @@ impl Detail {
     /// fitted (large gears, a sieve, cast tires). The one is OmiDrive's 60 mm splined shaft, whose
     /// mesh jumps from 2712 triangles at 0.1 mm to 40450 at 0.09, where SolidCraft's mesher
     /// changes how it fills the splines' faces: no count `inspect.measure` gives tells it coming.
+    ///
+    /// A body of flat faces only meshes the same at every chord, its corners and nothing else: a
+    /// face of n corners in all its loops, h of them holes, is n + 2h − 2 triangles, and as each
+    /// edge bounds two faces the body is 2E + 2H − 2F, for its E edges, F faces and H holes in
+    /// faces. `inspect.measure` does not count H, but every loop of straight edges has three at
+    /// least, so 3 (F + H) ≤ 2E, and the body is at most 10E / 3 − 4F triangles: a bound, met by
+    /// a body of triangles only, and over the count by two thirds of a triangle for each edge a
+    /// loop has past three (a box's six faces are 12 triangles, bounded by 16).
     pub fn triangles(&self, chord: f64) -> Option<f64> {
         if self.mesh_body {
             return self.faces;
         }
         let curved = self.curved?;
-        let base = PER_CORNER * self.vertices? + PER_EDGE * self.edges? + PER_BODY;
         if curved == 0.0 {
-            return Some(base);
+            return Some((self.edges? * 10.0 / 3.0 - 4.0 * self.faces?).max(0.0));
         }
+        let base = PER_CORNER * self.vertices? + PER_EDGE * self.edges? + PER_BODY;
         let (area, volume, size, middle) = (self.area?, self.volume?, self.size?, self.middle?);
         if !(volume > 0.0 && middle > 0.0 && size > 0.0 && chord > 0.0) {
             return None;
@@ -539,8 +553,18 @@ impl Detail {
         Some(base + BENT * bent + ROUND * curved * (size / chord).sqrt())
     }
 
-    /// Whether its mesh at `chord` fits SolidCraft's budget with the [`MARGIN`]; a mesh body's
-    /// own triangles fit as they are. None when [`Detail::triangles`] can't tell.
+    /// The margin its estimate is taken with: [`PLANAR_MARGIN`] for a body of flat faces only,
+    /// whose count [`Detail::triangles`] bounds, else [`MARGIN`].
+    pub fn margin(&self) -> f64 {
+        if self.curved == Some(0.0) {
+            PLANAR_MARGIN
+        } else {
+            MARGIN
+        }
+    }
+
+    /// Whether its mesh at `chord` fits SolidCraft's budget with its margin ([`Detail::margin`]);
+    /// a mesh body's own triangles fit as they are. None when [`Detail::triangles`] can't tell.
     pub fn fits(&self, chord: f64) -> Option<bool> {
         if self.too_detailed() {
             return Some(false);
@@ -548,15 +572,15 @@ impl Detail {
         if self.mesh_body {
             return self.faces.map(|f| f <= MOST_TRIANGLES);
         }
-        self.triangles(chord).map(|n| n * MARGIN <= MOST_TRIANGLES)
+        self.triangles(chord).map(|n| n * self.margin() <= MOST_TRIANGLES)
     }
 
-    /// The finest chord from `fine` to `coarse` (mm) whose estimate ([`Detail::triangles`]),
-    /// [`MARGIN`] times over, is within `budget` triangles: none when even `coarse`'s is not, or
-    /// when the estimate can't tell. For a caller that chooses any chord, not one of
+    /// The finest chord from `fine` to `coarse` (mm) whose estimate ([`Detail::triangles`]), with
+    /// its margin ([`Detail::margin`]), is within `budget` triangles: none when even `coarse`'s is
+    /// not, or when the estimate can't tell. For a caller that chooses any chord, not one of
     /// [`TOLERANCES`].
     pub fn finest_within(&self, fine: f64, coarse: f64, budget: f64) -> Option<f64> {
-        let within = |t: f64| !self.too_detailed() && self.triangles(t).is_some_and(|n| n * MARGIN <= budget);
+        let within = |t: f64| !self.too_detailed() && self.triangles(t).is_some_and(|n| n * self.margin() <= budget);
         if !within(coarse) {
             return None;
         }
@@ -917,5 +941,41 @@ mod tests {
         assert!(t > 0.02 && t < 0.05 && (d.triangles(t).unwrap() * MARGIN - MOST_TRIANGLES).abs() < 1.0, "{t}");
         assert_eq!(d.finest_within(0.02, 10.0, 10.0), None);
         assert_eq!(d.finest_within(5.0, 10.0, MOST_TRIANGLES), Some(5.0));
+    }
+
+    #[test]
+    fn a_body_of_flat_faces_is_bounded_by_its_edges_and_faces_and_read_up_to_the_budget() {
+        // Bodies of flat faces SolidCraft 0.52.0 meshed: inspect.measure's counts, and the
+        // triangles model.mesh gave (the same at every chord; none: refused, over the budget).
+        let flat = |v: f64, e: f64, f: f64| json!({"vertices": v, "edges": e, "faces": f, "face_types": {"plane": f}, "area_mm2": 1.0, "volume_mm3": 1.0, "bbox": {"min": [0, 0, 0], "max": [400, 400, 6]}});
+        let cases = [
+            // A box with a step on it: 20 triangles.
+            (flat(12.0, 18.0, 8.0), Some(20.0)),
+            // A 400 mm plate of 625 square holes, 5008 corners: 12616 triangles, read at 0.05 mm,
+            // where the estimate before took its 5008 corners for far more than SolidCraft hands
+            // over, and refused it.
+            (flat(5008.0, 7512.0, 2506.0), Some(12616.0)),
+            // Of 625 triangular holes: 10032.
+            (flat(3758.0, 5637.0, 1881.0), Some(10032.0)),
+            // Of 900 square holes: refused (18020 triangles).
+            (flat(7208.0, 10812.0, 3606.0), None),
+        ];
+        for (m, real) in &cases {
+            let d = Detail::of(m);
+            let bound = d.triangles(0.05).unwrap();
+            // The same at every chord, and never under what SolidCraft gave.
+            assert_eq!(d.triangles(3.2), Some(bound));
+            if let Some(n) = real {
+                assert!(bound >= *n, "{m}: {bound} < {n}");
+            }
+            // What fits is read at the finest chord; what does not is refused at every chord.
+            assert_eq!(chord(&d, 0.05), real.map(|_| 0.05), "{m}: {bound}");
+        }
+        // A body of triangles only meets the bound: a tetrahedron is its four faces.
+        assert_eq!(Detail::of(&flat(4.0, 6.0, 4.0)).triangles(0.05), Some(4.0));
+        // A box is 12 triangles, bounded by 16.
+        assert_eq!(Detail::of(&flat(8.0, 12.0, 6.0)).triangles(0.05), Some(16.0));
+        // Past 8192 corners, refused all the same.
+        assert_eq!(chord(&Detail::of(&flat(8200.0, 12300.0, 4102.0)), 0.05), None);
     }
 }
