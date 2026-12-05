@@ -5,7 +5,8 @@
 #   ./release.sh [--dry-run]
 #
 # It reads the id, name and version from solidcraft-workshop.json, then:
-#   1. checks the tree is clean and on main, and that release-notes/<version>.md is there;
+#   1. checks the tree is clean and on main (a dry run takes any branch, such as a release
+#      branch before it is merged), and that release-notes/<version>.md is there;
 #   2. builds <id>-<version>.zip from the omicore pinned in core/ and runs its host tests in
 #      SolidCraft (core/build.sh --test; SOLIDCRAFT_CLI or solidcraft-cli on the PATH);
 #   3. checks the listing and the pictures against the crate (core/tools/check_publish.py);
@@ -47,7 +48,7 @@ echo "releasing $NAME $VERSION ($ID) as $TAG"
 
 # 1. A clean main, with its release notes.
 [ -z "$(git status --porcelain)" ] || { echo "the working tree has changes: commit or stash them first" >&2; exit 1; }
-[ "$(git rev-parse --abbrev-ref HEAD)" = main ] || { echo "release from main" >&2; exit 1; }
+[ -n "$DRY" ] || [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || { echo "release from main (./release.sh --dry-run checks any branch)" >&2; exit 1; }
 [ -f "release-notes/$VERSION.md" ] || { echo "release-notes/$VERSION.md is missing" >&2; exit 1; }
 if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
     [ "$(git rev-list -n 1 "$TAG")" = "$(git rev-parse HEAD)" ] || { echo "$TAG is already on another commit" >&2; exit 1; }
