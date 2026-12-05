@@ -220,7 +220,7 @@ overhang limit, when that is less), and its screw goes across it above the cone.
 | **Pinned** (default) | A pin through the axle sits in a slot across the hex's inner face, at least the pin's diameter deep, so the wheel nut can't drive the hex onto the bearing | The pin: printed by default (lying on a flat, a part of its own, joined to the hub), or a steel one |
 | **Clamping** | A collar split and squeezed onto the shaft by a screw across the split | The screw's thread cut in the print by default, or a nut in a pocket |
 | **Set-screw** | A collar with a set screw onto the shaft's flat | The thread in the print by default, or a nut in a slot from the collar's top |
-| **Wheel adaptor** | A motor shaft in a long collar with a set screw: 6 mm at 1/10 (a 37D gearmotor's), 3 at 1/24 (an N20's), round unless **Bore shape** says D. The wheel is held by a screw in the hex's end (M4 on a 12 mm hex), its hole ending in a 90° cone, under a washer that spans the wheel's centre hole: a plain one on 7 to 14 mm hexes, and a fender washer on 17 and 24 mm ones (5.3 × 20 and 6.4 × 25), whose wheels' centre holes, 13 and 18 mm, clear their M12 and M17 axles | As set-screw; the reply names the screw and its washer |
+| **Wheel adaptor** | A motor shaft in a long collar with a set screw: 6 mm at 1/10 (a 37D gearmotor's), 3 at 1/24 (an N20's), round unless **Bore shape** says D. The wheel is held by a screw in the hex's end (M4 on a 12 mm hex), its hole ending in a 90° cone, under a washer that spans the wheel's centre hole: a plain one on 7 to 14 mm hexes, and a fender washer on 17 and 24 mm ones (5.3 × 20 and 6.4 × 25), whose wheels' centre holes, 13 and 18 mm, clear their M12 and M17 axles. The screw is long enough to go through its washer and the wheel's hub and hold 1.5 to 2 times its diameter of thread in the hex (M4 × 16 on the 1/10 buggy rim's 8 mm hub); where no screw sold ends inside the hole, the hole is deepened to the next one (an M5 × 25 on a 17 mm hex) | As set-screw; the reply names the screw, its length and its washer |
 | **Free-turning** | Turns on a fixed axle, for wheels that are not driven | A printed bushing by default (a sliding fit), or two ball bearings in seats: the largest in omicore's table that fits the axle and the hex |
 
 | Field | Default | What it does |
@@ -231,6 +231,7 @@ overhang limit, when that is less), and its screw goes across it above the cone.
 | Pin Ø, length | the hex's, 2 × 10 | |
 | Screw | from the hex: M2 on 7 mm, M3 on 12 and 14, M4 on 17, M5 on 24 | |
 | Collar length | as short as the screw allows above the collar's cone | Over the hex, the cone included. An adaptor's grips its shaft 1.6 times the shaft's diameter |
+| Wheel's hub | an OmiWheels rim's for the hex at an offset of 0: 8 mm on a 12 mm hex, 11.5 on a 17 | An adaptor's: how thick the wheel is where its screw goes through, from its hex pocket's floor to the wheel nut's recess. The screw's length follows it |
 
 A rim and a hub with their defaults fit each other: both take the bought hex for the design's
 scale, and the rim's pocket has the snug fit.
