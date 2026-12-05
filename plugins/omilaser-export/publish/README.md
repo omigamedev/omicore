@@ -41,7 +41,7 @@ shows **Update to …** on the plugin's card in **Preferences > Plugins**.
 
 | Option | Default | What it does |
 |---|---|---|
-| **Placement** | In rows on the sheet | **In rows on the sheet**: each laser part once, side by side in rows, the tallest first, from the sheet's lower left corner (where a diode laser's origin usually is). **Where the design lays them**: every placement of a part that lies flat and face up, where it lies, seen from above: the design's X and Y are the laser's. Parts on OmiLaser's layout sheets go on those sheets only: see [Layout sheets](#layout-sheets) |
+| **Placement** | In rows on the sheet | **In rows on the sheet**: each laser part once, side by side in rows, the tallest first, from the sheet's lower left corner (where a diode laser's origin usually is). **Where the design lays them**: every placement of a part that lies flat and face up, where it lies, seen from above: the design's X and Y are the laser's. Parts stacked over others (a laminated gear's layers, a box's lid over its base) can't be cut where they lie: they move to the right of what lies below them, 20 mm beyond it, so nothing in the file overlaps (see [Stacked parts](#stacked-parts)). Parts on OmiLaser's layout sheets go on those sheets only: see [Layout sheets](#layout-sheets) |
 | **Sheet width**, **Sheet height** | 400 × 400 mm | The sheet the rows fill: your laser's bed, or your material. Parts that don't fit go on another sheet, to the right of it; a part larger than the sheet gets one of its own, and a warning. A layout sheet keeps the size Layout gave it |
 | **Gap** | 3 mm | Between parts, and from the sheet's edges. Leave room for the kerf offset when LightBurn makes up the kerf |
 | **Notes on the tool layer** | On | The parts' notes and each sheet's outline on LightBurn's tool layer T1, which it shows and never cuts (LightBurn project only) |
@@ -99,7 +99,7 @@ sheets, the exporter writes them, and the parts on them nowhere else, so nothing
 
 | The design | In rows on the sheet | Where the design lays them |
 |---|---|---|
-| No layout sheets | Each part once, in rows on sheets of the size you give | Every placement lying flat and face up, where it lies |
+| No layout sheets | Each part once, in rows on sheets of the size you give | Every placement lying flat and face up, where it lies; a part stacked over others to their right |
 | Layout sheets | Each sheet with its parts where Layout put them on it, side by side from the origin (the first sheet's lower left corner there), 20 mm apart | Each sheet where Layout put it in the design, beside the parts |
 | Parts on no sheet as well (laid out by picking some, or made after) | In rows on sheets of your size, to the right of the layout sheets | Where they lie, as without sheets |
 
@@ -114,6 +114,19 @@ no outlines, as it has no notes. The notes list the sheets and the parts on each
 A part on a sheet that stands on its edge or lies face down there is left out, and a sheet that
 lies nowhere flat and face up (in **Where the design lays them**) is left out with its parts:
 both with a warning.
+
+## Stacked parts
+
+In **Where the design lays them** the file shows the parts as the design has them seen from above,
+so parts lying one over another would be cut over one another: the layers of a laminated gear
+from OmiLaser's **Gear plate**, glued up where they were made, or a box's lid over its base. The
+exporter writes the parts a height at a time, the lowest first, each where it lies unless it lies
+over something already written; then it moves, with the parts that overlap it at its height
+(a part nested in another's hole stays in it), to the right of everything written so far,
+20 mm beyond it. Layout sheets go first, each with its parts as Layout laid them; a part lying
+over a sheet (made after the layout, in its place) moves off it the same way. So a three-layer gear comes out as three
+gears side by side, the bottom one where it lies, and no two parts in the file overlap. The notes
+name the parts that moved. **In rows on the sheet** never overlaps: it places each part itself.
 
 ## Engraving jigs
 

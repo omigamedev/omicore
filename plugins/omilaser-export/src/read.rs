@@ -20,8 +20,10 @@ pub struct RoleSketch {
 /// How one placement of a part lies in the design.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Lying {
-    /// Flat, its top face up, as the laser sees it: the map from the part's frame to the design's XY.
-    FaceUp(Map),
+    /// Flat, its top face up, as the laser sees it: the map from the part's frame to the design's XY,
+    /// and the height of the part's frame above the design's XY (mm), which tells a stack's layers
+    /// apart.
+    FaceUp(Map, f64),
     /// Flat, upside down.
     FaceDown,
     /// On its edge or at a slant.
@@ -163,7 +165,7 @@ fn sheets_and_artwork(parts: &[Part], components: &[Value], warnings: &mut Vec<S
         for (component, m) in below(components, p.component, 0) {
             for (i, q) in parts.iter().enumerate().filter(|(i, q)| q.component == component && *i != k) {
                 match lying(&m) {
-                    Lying::FaceUp(map) => held.push((i, map)),
+                    Lying::FaceUp(map, _) => held.push((i, map)),
                     _ => warnings.push(format!("The part `{}` lies on `{}` on its edge or face down, so it was left out: lay it flat on the sheet", q.name, p.name)),
                 }
             }
@@ -213,7 +215,7 @@ pub fn lying(m: &Matrix) -> Lying {
     // The part's Z in the design: the matrix's third column.
     let z = m[2][2];
     if z > 1.0 - 1e-6 {
-        Lying::FaceUp(Map { a: m[0][0], b: m[0][1], c: m[1][0], d: m[1][1], e: m[3][0], f: m[3][1] })
+        Lying::FaceUp(Map { a: m[0][0], b: m[0][1], c: m[1][0], d: m[1][1], e: m[3][0], f: m[3][1] }, m[3][2])
     } else if z < -(1.0 - 1e-6) {
         Lying::FaceDown
     } else {
@@ -434,7 +436,7 @@ mod tests {
         let lie: Vec<Lying> = placements(&components, 3, 0).iter().map(lying).collect();
         assert_eq!(lie.len(), 3);
         // Laid flat in the turned box: the side's origin at (100, 10), its X along the design's Y.
-        let Lying::FaceUp(m) = lie[0] else { panic!("{lie:?}") };
+        let Lying::FaceUp(m, _) = lie[0] else { panic!("{lie:?}") };
         let at = m.apply([0.0, 0.0]);
         assert!((at[0] - 100.0).abs() < 1e-12 && (at[1] - 10.0).abs() < 1e-12, "{at:?}");
         let x = m.direction([1.0, 0.0]);

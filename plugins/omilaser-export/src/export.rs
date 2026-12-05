@@ -183,6 +183,7 @@ fn summary(design: &Design, layout: &Layout, plan: &Plan, profile: &Profile, svg
             lines.push(format!("  On no layout sheet: {} ({}{to_the_right})", names(&|p: &Placed| !on_sheet(p)).join(", "), placed(others.len())));
         }
     }
+    lines.extend(layout.notes.iter().map(|n| format!("  {n}")));
     lines.push(format!("Laser profile: {}", profile.describe()));
     if svg {
         let c = |r: Role| format!("{} ({})", profile.layer(r).colour(), profile.layer(r).name());

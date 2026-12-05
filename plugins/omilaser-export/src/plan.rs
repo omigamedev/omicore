@@ -312,7 +312,7 @@ mod tests {
     }
 
     fn design(sketches: Vec<RoleSketch>) -> Design {
-        Design { name: "Test".into(), parts: vec![Part { name: "Deck".into(), component: 1, sketches, placements: vec![Lying::FaceUp(crate::geom::Map::ID)] }], ..Design::default() }
+        Design { name: "Test".into(), parts: vec![Part { name: "Deck".into(), component: 1, sketches, placements: vec![Lying::FaceUp(crate::geom::Map::ID, 0.0)] }], ..Design::default() }
     }
 
     /// `design(sketches)` and a jig's artwork scored, as its second part.
