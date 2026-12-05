@@ -1,0 +1,39 @@
+{
+  "entry": "mold-check",
+  "description": "The steering arm and the mold made round it with the defaults: every high point vented, the walls whole, each piece printing without support",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Steering arm"
+      }
+    ],
+    "with_pieces": true,
+    "pieces": [
+      {
+        "type": "body",
+        "name": "Steering arm mold top"
+      },
+      {
+        "type": "body",
+        "name": "Steering arm mold bottom"
+      }
+    ]
+  },
+  "design": "steering-arm-molded.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "mold": "rigid printed",
+        "verdict": "fills and opens: no problem found"
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 165340.9
+      }
+    },
+    "tolerance": 0.001
+  }
+}

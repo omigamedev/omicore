@@ -76,6 +76,31 @@ def hub():
     return dw
 
 
+def link_side(x, z, heading, length=0.38, h=0.2):
+    """A track link seen from its side, in (x, z): a block with rounded-off ends from (x, z) along
+    `heading`, its inner face towards the loop's middle."""
+    c, s = math.cos(heading), math.sin(heading)
+    pts = [(0.0, 0.03), (0.05, 0.0), (length - 0.05, 0.0), (length, 0.03), (length, h - 0.04), (length - 0.07, h), (0.07, h), (0.0, h - 0.04)]
+    return [(x + c * u - s * v, z + s * u + c * v) for u, v in pts]
+
+
+def track():
+    """A run of track links with the drive sprocket over its end, its teeth between the links, as
+    the rack icon has its pinion."""
+    dw = kit.Drawing("Track system")
+    pitch, run, h = 0.44, 4, 0.24
+    # The links, far end first: blocks with rounded-off ends, a gap at each pin.
+    for i in reversed(range(run)):
+        side = link_side(-1.0 + i * pitch, 0.0, 0.0, length=pitch - 0.06, h=h)
+        kit.prism(dw, [(0.0, [(z, x) for x, z in side]), (0.62, [(z, x) for x, z in side])], ACTIVE, axis="y")
+    # The sprocket standing on the last links, its teeth reaching down between them.
+    r = 0.52
+    centre = (-1.0 + (run - 1) * pitch + 0.02, h + r - 0.08)
+    p = kit.gear(10, r, r - 0.16, tip=0.3, root=0.42, phase=math.pi / 10, c=centre)
+    kit.prism(dw, [(0.16, [(z, x) for x, z in p]), (0.48, [(z, x) for x, z in p])], PASSIVE, axis="y", bore=(0.12, (centre[1], centre[0])))
+    return dw
+
+
 def wheels():
     """The ribbon group's button: a wheel standing on its tread, its rim's face towards you."""
     dw = kit.Drawing("Wheels")
@@ -86,7 +111,16 @@ def wheels():
     return dw
 
 
-ICONS = {"rim": rim, "tire": tire, "hub": hub, "wheels": wheels}
+def edit():
+    """Edit part: a rim already made, in grey, and SolidCraft's edit pencil over it, as OmiGears'
+    Edit gear draws its gear."""
+    dw = kit.Drawing("Edit part")
+    kit.ring(dw, 1.0, 0.86, 0.42, PASSIVE, lambda: spokes_inside(dw, PASSIVE, hub_h=0.22))
+    kit.pencil(dw, (-0.15, 1.0), 1.95, 0.5, 45)
+    return dw
+
+
+ICONS = {"rim": rim, "tire": tire, "hub": hub, "track": track, "wheels": wheels, "edit": edit}
 
 
 def main() -> None:

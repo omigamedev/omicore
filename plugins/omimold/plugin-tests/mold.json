@@ -1,0 +1,80 @@
+{
+  "entry": "mold",
+  "description": "Defaults round an RC steering arm: two halves pulled along Z, four cone keys, filled from the bottom through a runner, a vent at each high point, M3 screws with nut traps",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Steering arm"
+      }
+    ]
+  },
+  "design": "steering-arm.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Steering arm mold top",
+          "Steering arm mold bottom"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 165340.9
+      },
+      "bodies": [
+        {
+          "name": "Steering arm",
+          "volume_mm3": 2790.154,
+          "bbox": {
+            "min": [
+              -7.0,
+              -7.0,
+              0.0
+            ],
+            "max": [
+              40.5,
+              7.0,
+              10.0
+            ]
+          }
+        },
+        {
+          "name": "Steering arm mold top",
+          "volume_mm3": 131248.5,
+          "bbox": {
+            "min": [
+              -23.4984,
+              -23.4983,
+              2.75
+            ],
+            "max": [
+              56.9868,
+              23.4959,
+              40.0
+            ]
+          }
+        },
+        {
+          "name": "Steering arm mold bottom",
+          "volume_mm3": 31302.2,
+          "bbox": {
+            "min": [
+              -23.4984,
+              -23.4983,
+              -6.0
+            ],
+            "max": [
+              56.9868,
+              23.4959,
+              4.85
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

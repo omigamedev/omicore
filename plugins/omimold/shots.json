@@ -1,0 +1,83 @@
+{
+  "shots": [
+    {
+      "name": "omimold-landscape",
+      "parts": [
+        {"command": "solid.cylinder", "params": {"radius": 7, "height": 10, "base": [0, 0, 0], "body_name": "Steering arm", "name": "Steering arm hub"}},
+        {"command": "solid.box", "params": {"length": 36, "width": 9, "height": 5, "corner": [0, -4.5, 0], "operation": "join", "targets": ["Steering arm"], "name": "Steering arm arm"}},
+        {"command": "solid.cylinder", "params": {"radius": 4.5, "height": 5, "base": [36, 0, 0], "operation": "join", "targets": ["Steering arm"], "name": "Steering arm boss"}},
+        {"command": "solid.cylinder", "params": {"radius": 1.6, "height": 7, "base": [36, 0, -1], "operation": "cut", "targets": ["Steering arm"], "name": "Steering arm stud hole"}},
+        {"command": "solid.cylinder", "params": {"radius": 2.5, "height": 12, "base": [0, 0, -1], "operation": "cut", "targets": ["Steering arm"], "name": "Steering arm bore"}},
+        {"entry": "mold", "params": {"part": [{"type": "body", "name": "Steering arm"}], "layout": "open"}}
+      ],
+      "colours": {"* mold top": "blue", "* mold bottom": "silver"},
+      "body_colours": {"Steering arm": "orange"},
+      "camera": {"yaw": -32, "pitch": 30, "fov": 22, "fill": 0.9}
+    },
+    {
+      "name": "two-part-mold",
+      "parts": [
+        {"command": "solid.cylinder", "params": {"radius": 7, "height": 10, "base": [0, 0, 0], "body_name": "Steering arm", "name": "Steering arm hub"}},
+        {"command": "solid.box", "params": {"length": 36, "width": 9, "height": 5, "corner": [0, -4.5, 0], "operation": "join", "targets": ["Steering arm"], "name": "Steering arm arm"}},
+        {"command": "solid.cylinder", "params": {"radius": 4.5, "height": 5, "base": [36, 0, 0], "operation": "join", "targets": ["Steering arm"], "name": "Steering arm boss"}},
+        {"command": "solid.cylinder", "params": {"radius": 1.6, "height": 7, "base": [36, 0, -1], "operation": "cut", "targets": ["Steering arm"], "name": "Steering arm stud hole"}},
+        {"command": "solid.cylinder", "params": {"radius": 2.5, "height": 12, "base": [0, 0, -1], "operation": "cut", "targets": ["Steering arm"], "name": "Steering arm bore"}},
+        {"entry": "mold", "params": {"part": [{"type": "body", "name": "Steering arm"}], "layout": "print"}}
+      ],
+      "colours": {"* mold top": "blue", "* mold bottom": "silver"},
+      "body_colours": {"Steering arm": "orange"},
+      "camera": {"yaw": -27, "pitch": 60, "fov": 22, "fill": 0.92}
+    },
+    {
+      "name": "four-part-mold",
+      "parts": [
+        {"command": "solid.cylinder", "params": {"radius": 7, "height": 10, "base": [0, 0, 0], "body_name": "Steering arm", "name": "Steering arm hub"}},
+        {"command": "solid.box", "params": {"length": 36, "width": 9, "height": 5, "corner": [0, -4.5, 0], "operation": "join", "targets": ["Steering arm"], "name": "Steering arm arm"}},
+        {"command": "solid.cylinder", "params": {"radius": 4.5, "height": 5, "base": [36, 0, 0], "operation": "join", "targets": ["Steering arm"], "name": "Steering arm boss"}},
+        {"command": "solid.cylinder", "params": {"radius": 1.6, "height": 7, "base": [36, 0, -1], "operation": "cut", "targets": ["Steering arm"], "name": "Steering arm stud hole"}},
+        {"command": "solid.cylinder", "params": {"radius": 2.5, "height": 12, "base": [0, 0, -1], "operation": "cut", "targets": ["Steering arm"], "name": "Steering arm bore"}},
+        {"entry": "mold", "params": {"part": [{"type": "body", "name": "Steering arm"}], "pieces": "4", "key": "hemisphere", "layout": "print"}}
+      ],
+      "colours": {"* top left": "blue", "* top right": "teal", "* bottom left": "silver", "* bottom right": "steel"},
+      "body_colours": {"Steering arm": "orange"},
+      "camera": {"yaw": -27, "pitch": 60, "fov": 20, "fill": 0.94}
+    },
+    {
+      "name": "mold-box",
+      "parts": [
+        {"command": "solid.cylinder", "params": {"radius": 14, "height": 6, "base": [0, 0, 0], "body_name": "Driver", "name": "Driver shoulders"}},
+        {"command": "solid.cylinder", "params": {"radius": 5, "height": 7, "base": [0, 0, 5], "operation": "join", "targets": ["Driver"], "name": "Driver neck"}},
+        {"command": "solid.sphere", "params": {"radius": 10, "center": [0, 0, 20], "operation": "join", "targets": ["Driver"], "name": "Driver head"}},
+        {"entry": "mold-box", "params": {"part": [{"type": "body", "name": "Driver"}], "style": "two", "model_silicone": false}},
+        {"command": "occurrence.move", "params": {"occurrence": "Driver mold box walls:1", "space": "world", "translate": [0, 95, 0]}}
+      ],
+      "colours": {"* mold box floor": "graphite", "* mold box walls": "blue", "* parting block": "silver", "* pour rods": "yellow"},
+      "body_colours": {"Driver": "orange"},
+      "camera": {"yaw": -30, "pitch": 30, "fov": 22, "fill": 0.9}
+    },
+    {
+      "name": "mold-box-laser",
+      "parts": [
+        {"command": "solid.cylinder", "params": {"radius": 14, "height": 6, "base": [0, 0, 0], "body_name": "Driver", "name": "Driver shoulders"}},
+        {"command": "solid.cylinder", "params": {"radius": 5, "height": 7, "base": [0, 0, 5], "operation": "join", "targets": ["Driver"], "name": "Driver neck"}},
+        {"command": "solid.sphere", "params": {"radius": 10, "center": [0, 0, 20], "operation": "join", "targets": ["Driver"], "name": "Driver head"}},
+        {"entry": "mold-box", "params": {"part": [{"type": "body", "name": "Driver"}], "style": "one", "walls": "laser", "wall_t": 3, "model_silicone": false}}
+      ],
+      "colours": {"* mold box panels": "yellow"},
+      "body_colours": {"Driver": "orange"},
+      "camera": {"yaw": -40, "pitch": 54, "fov": 22, "fill": 0.92}
+    },
+    {
+      "name": "ring-mold",
+      "parts": [{"entry": "ring-mold", "params": {"source": "numbers", "layout": "open"}}],
+      "colours": {"Cast tire 85 x 35": "graphite", "* ring mold core": "yellow", "* ring mold base": "silver", "* ring mold lid": "blue"},
+      "camera": {"yaw": -30, "pitch": 28, "fov": 22, "fill": 0.9}
+    },
+    {
+      "name": "ring-mold-sectors",
+      "parts": [{"entry": "ring-mold", "params": {"source": "numbers", "split": "3", "layout": "open"}}],
+      "colours": {"Cast tire 85 x 35": "graphite", "* ring mold core": "yellow", "* ring mold base": "silver", "* ring mold sector *": "orange", "* ring mold lid": "blue"},
+      "camera": {"yaw": -30, "pitch": 32, "fov": 22, "fill": 0.9}
+    }
+  ]
+}

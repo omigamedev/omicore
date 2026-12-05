@@ -1,16 +1,19 @@
 # OmiWheels: a SolidCraft plugin
 
-RC wheels to 3D print. OmiWheels makes rims, the TPU tires that fit them and the hex hubs that
-drive them, each part a component that prints without supports. Its commands sit behind one
-button, **Wheels**, in the Plugins group on the Model tab, and in the Plugins menu:
+RC wheels and tracks to 3D print. OmiWheels makes rims, the TPU tires that fit them, the hex hubs
+that drive them and whole track systems, each part a component that prints without supports. Its
+commands sit behind one button, **Wheels**, in the Plugins group on the Model tab, and in the
+Plugins menu:
 
 | Entry | What it makes |
 |---|---|
 | `rim` | **Wheel rim**: rims by class from 1/28 to 1/8, with spokes, holes, a solid or a dished face, a hex or pin drive, vents and a beadlock ring; with its tire too, placed and joined |
 | `tire` | **Tire**: a TPU tire that fits a rim's bead seats, with slick, rib, block, chevron or crawler tread, hollow for a printed or foam insert, or solid |
 | `hub` | **Wheel hub**: wheel hexes of 7 to 24 mm, pinned, clamping or set-screw, wheel adaptors for motor shafts, and free-turning hexes on a bushing or bearings |
+| `track` | **Track system**: printed links on filament, printed or steel pins, or snap links, placed round the loop; a drive sprocket on the car's wheel hex, an idler on a slotted tensioner and road wheels, geared to turn together |
+| `edit` | **Edit part**: opens the form that made a rim, tire or hub you pick, filled in, and changes the part where it is ([Editing a part](#editing-a-part)) |
 
-![Wheels of four classes, a rim and two hubs, all made by OmiWheels](images/omiwheels-landscape.png)
+![A track system, wheels of three classes and two hubs, all made by OmiWheels](images/omiwheels-landscape.png)
 
 Everything OmiWheels makes is ordinary SolidCraft modelling: a revolved section for each rim, tire
 and insert, then sketches cut or joined to it and patterns round it, named after the part ("Rim
@@ -28,7 +31,8 @@ Download `omiwheels-0.51.0.zip` from the
 (desktop), open **Preferences > Plugins > Install plugin…** and pick it. The review lists the
 SolidCraft commands it may use (sketches, revolves, extrudes, patterns, components, joints, the
 design's parameters and print faces); it asks for no file or network access. OmiWheels' plugin id
-is `omiwheels`, so its commands are `omiwheels.rim`, `omiwheels.tire` and `omiwheels.hub`.
+is `omiwheels`, so its commands are `omiwheels.rim`, `omiwheels.tire`, `omiwheels.hub` and
+`omiwheels.track`.
 
 **Updates.** SolidCraft looks for newer versions itself, at each start and once a day, among the
 releases of [omigamedev/omiwheels](https://github.com/omigamedev/omiwheels). A newer one shows
@@ -37,7 +41,11 @@ releases of [omigamedev/omiwheels](https://github.com/omigamedev/omiwheels). A n
 ## Classes and the scale
 
 A rim's and a tire's sizes come from its **class**. Every size field left at 0 takes the class's
-value; a size you type is used as it is.
+value; a size you type is used as it is. Left at 0, the rim's width and barrel wall also fit your
+printer: a low overhang limit steepens the lips' and ridges' slopes, and a wide nozzle thickens
+the lips and walls (two lines at least), so where the class's width is too narrow for them the rim
+is made wider, to the half millimetre, and the reply says so. A micro crawler's 12 mm rim is 13.5
+on 0.28 mm layers, whose 0.42 mm lines overhang at most 36.9°.
 
 - **From the scale** (the default) is a 1/10 buggy wheel, 2.2 in, drawn at the design's scale:
   the `omi_scale` parameter every Omi plugin reads (10 for 1/10; OmiPrint's **Printer profile**
@@ -79,7 +87,7 @@ printer's overhang limit, when that is less).
 |---|---|---|
 | Class, bead seat Ø, rim width | from the scale | See [Classes and the scale](#classes-and-the-scale) |
 | Offset | 0 | Where the hub's face sits from the rim's middle, as RC wheels are sold: positive is inboard, towards the car. At 0 the hub's face is at mid-width |
-| Barrel wall | the class's, 1.4 | The barrel's thickness under the tire, at least two printed lines |
+| Barrel wall | the class's, 1.4, or two printed lines when that is thicker | The barrel's thickness under the tire, at least two printed lines |
 | Vent holes | 4 | Holes 2 mm across through the barrel, between the ridges, so air comes and goes as the tire squashes |
 
 The reply gives the rim's numbers: bead seat, width, offset and where the hub's face lies, lips,
@@ -151,10 +159,13 @@ Its form asks for the same rim as the rim's form, **class, bead seat, width and 
 tire made for a rim with the same inputs fits it. A rim can build its tire too (**Build its tire
 too**): placed on the rim and joined to it, with its tread and insert.
 
-It prints in TPU **on its outer side**, axis vertical. Every face that looks down leans 45°: the
-shoulders are chamfered, the hollow's roof slopes, and each lug's underside leans or ends in a
-point. The tire wraps the rim's lips and stands a sidewall past each; on a beadlock it is flush with
-the rim's outer face, the ring's side.
+It prints in TPU **on its outer side**, axis vertical. Every face that looks down leans 45°, or
+the printer's overhang limit when that is less, as the rim's slopes do: the shoulder on the bed is
+chamfered, the hollow's roof slopes, and each lug's underside leans or ends in a point. Under a
+steep limit the hollow's roof falls faster, and a tire may have no room left for an insert (a 2.2 in
+buggy's at 40°): left at the default, it prints solid, and the reply says so. The tire wraps the
+rim's lips and stands a sidewall past each; on a beadlock it is flush with the rim's outer face, the
+ring's side.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -176,8 +187,10 @@ the rim's outer face, the ring's side.
 - **Crawler lugs**: long lugs from each side past the middle, half a step apart and leaning 15°;
   the one from the inner side ends in a 45° point.
 
-Each lug is drawn flat on a plane touching the tread over its middle, extruded in onto the tread,
-and repeated round the tire by a circular pattern.
+Each lug is drawn flat on a plane over its middle, extruded in onto the tread, and repeated round
+the tire by a circular pattern. A flat top would stand past the tire's circle towards its ends
+(0.7 mm on a buggy's chevrons), so the tire is then turned to its outside diameter: the lugs' tops
+are round, and the tire is as large as the reply says.
 
 ### Inserts
 
@@ -190,8 +203,10 @@ and repeated round the tire by a circular pattern.
 - **None (solid)**: a solid tire, its core the slicer's infill (8 to 12 % gyroid).
 
 The hollow's roof leans in at 45° so the tire prints, so the hollow is a little smaller than a
-moulded tire's. A small tire has no room for one: left at the default it is printed solid, and the
-reply says so; asked for, the form refuses.
+moulded tire's. Under the tread's shoulder its corner is cut off, so the TPU round the shoulder's
+chamfer is as thick as the thinner of the sidewall and the tread layer. A small tire has no room
+for one: left at the default it is printed solid, and the reply says so; asked for, the form
+refuses.
 
 ## Hubs
 
@@ -199,27 +214,113 @@ reply says so; asked for, the form refuses.
 
 A hub is a wheel hex that goes into a rim's pocket. It prints **flat on the hex's end**, axis
 vertical: its bed edges chamfered, holes across it drawn as teardrops, nuts lying with a flat on
-top, and a bearing's seat over a smaller hole bridged by a hanging hole.
+top, and a bearing's seat over a smaller hole bridged by a hanging hole. A collar is wider than the
+hex under it, so it stands on a cone from the hex's flats whose side leans 45° (or the printer's
+overhang limit, when that is less), and its screw goes across it above the cone.
 
 | Style | How it holds | Bought parts, as options |
 |---|---|---|
 | **Pinned** (default) | A pin through the axle sits in a slot across the hex's inner face, at least the pin's diameter deep, so the wheel nut can't drive the hex onto the bearing | The pin: printed by default (lying on a flat, a part of its own, joined to the hub), or a steel one |
 | **Clamping** | A collar split and squeezed onto the shaft by a screw across the split | The screw's thread cut in the print by default, or a nut in a pocket |
 | **Set-screw** | A collar with a set screw onto the shaft's flat | The thread in the print by default, or a nut in a slot from the collar's top |
-| **Wheel adaptor** | A motor shaft in a long collar with a set screw: 6 mm at 1/10 (a 37D gearmotor's), 3 at 1/24 (an N20's), round unless **Bore shape** says D. The wheel is held by a screw in the hex's end (M4 on a 12 mm hex), its hole ending in a 90° cone | As set-screw |
+| **Wheel adaptor** | A motor shaft in a long collar with a set screw: 6 mm at 1/10 (a 37D gearmotor's), 3 at 1/24 (an N20's), round unless **Bore shape** says D. The wheel is held by a screw in the hex's end (M4 on a 12 mm hex), its hole ending in a 90° cone, under a washer that spans the wheel's centre hole: a plain one on 7 to 14 mm hexes, and a fender washer on 17 and 24 mm ones (5.3 × 20 and 6.4 × 25), whose wheels' centre holes, 13 and 18 mm, clear their M12 and M17 axles. The screw is long enough to go through its washer and the wheel's hub and hold 1.5 to 2 times its diameter of thread in the hex (M4 × 16 on the 1/10 buggy rim's 8 mm hub), stopping at least 0.5 mm short of the hole's end; where no screw sold for its size (up to 10 times its diameter, M2 × 20, M4 × 40) ends there, the hole is deepened to the next one (an M5 × 25 on a 17 mm hex), and a hub too thick for any is refused | As set-screw; the reply names the screw, its length and its washer |
 | **Free-turning** | Turns on a fixed axle, for wheels that are not driven | A printed bushing by default (a sliding fit), or two ball bearings in seats: the largest in omicore's table that fits the axle and the hex |
 
 | Field | Default | What it does |
 |---|---|---|
 | Hex | Auto: the bought hex for the design's scale, 12 at 1/10 | 7, 12, 14, 17 or 24 mm across flats |
 | Hex thickness | the hex's, 6 on a 12 mm | It sets how far out the wheel sits |
-| Bore, its shape and flat | the hex's axle, 5 on a 12 mm; an adaptor's 6 at 1/10 | Round, D, double D, hexagon, square or keyway, with the printer's snug fit (sliding on a free hex) |
+| Bore, its shape and flat | the hex's axle, 5 on a 12 mm; an adaptor's 6 at 1/10 | Round, D, double D, hexagon, square or keyway, with the printer's snug fit (sliding on a free hex). Wherever it runs through the hex, or into an adaptor's hex thicker than the floor over its wheel screw, it must leave the hex's flats a wall |
 | Pin Ø, length | the hex's, 2 × 10 | |
 | Screw | from the hex: M2 on 7 mm, M3 on 12 and 14, M4 on 17, M5 on 24 | |
-| Collar length | as short as the screw allows | An adaptor's grips its shaft 1.6 times the shaft's diameter |
+| Collar length | as short as the screw allows above the collar's cone | Over the hex, the cone included. An adaptor's grips its shaft 1.6 times the shaft's diameter |
+| Wheel's hub | an OmiWheels rim's for the hex at an offset of 0: 8 mm on a 12 mm hex, 11.5 on a 17 | An adaptor's: how thick the wheel is where its screw goes through, from its hex pocket's floor to the wheel nut's recess. The screw's length follows it |
 
 A rim and a hub with their defaults fit each other: both take the bought hex for the design's
 scale, and the rim's pocket has the snug fit.
+
+## Tracks
+
+![A track system: the links round the loop, the sprocket, the idler on its tensioner and five road wheels](images/track-set.png)
+
+`track` makes a whole track system in one run, every part a component: **one link**, placed round
+the loop as many times as the track has links, the **drive sprocket**, the **idler** on its
+**tensioner**, and the **road wheels** under the bottom run. The sprocket, the idler and the road
+wheels turn on revolute joints geared to the sprocket at the track's speed, and the tensioner
+slides on its slots: drive the sprocket's joint (**Assemble > Drive Joints**) and the wheels turn
+with it. The links are placed round the loop without joints of their own.
+
+At 1/10 a track has an 11 mm pitch, as printed robot tracks have, and is 40 mm wide; the sizes
+follow `omi_scale` (7 mm and 25 mm at 1/16), and a size you type is used as it is. Left at 0,
+they also fit your printer: a wide nozzle's two lines need room for the sprocket's teeth between
+the barrels and across the links' window, so the pitch is made longer, the barrel thinner than 0.6
+of it and the track wider where the scale's are too small for them (at 1/16 with a 0.6 mm nozzle,
+an 8.5 mm pitch with 4.9 mm barrels). **Build: one
+link** makes a single link and its printed pin as they print, to check the fit before printing a
+whole track.
+
+![Links apart: pinned links on filament, printed and steel pins, and snap links](images/track-links.png)
+
+### Links and hinges
+
+A link prints **on its outer face**, the face on the ground. Seen from the side it is a slab as
+thick as its **barrels**, the round knuckles at its pins (0.6 of the pitch, 6.6 mm at 1/10); the
+faces under the barrels lean 45° to the bed, and the pin holes are teardrops pointing up, so
+nothing overhangs. From above, three bands run along it: the centre knuckle round its first pin,
+the two outer knuckles round its second, and gaps between them as wide as the printer's loose fit,
+their bed edges chamfered against elephant's foot. The next link's centre knuckle goes between
+this one's outer knuckles. A **window** through the middle takes the sprocket's teeth and lets dirt
+fall out.
+
+| Links | The hinge | Bought parts |
+|---|---|---|
+| **Pinned** (default) | A pin through the knuckles, pressed into the centre knuckle (its hole is the pin + the press fit + hole compensation) and turning in the outer knuckles (+ the sliding fit) | **1.75 mm filament** (default: cut to length, its ends melted over), **2.85 mm filament**, **printed pins** (3 mm at 1/10, lying on a flat, one a link), or **steel pins** (2 mm at 1/10) |
+| **Snap** | Studs on the outer knuckles snap into the next link's centre knuckle. The outer knuckles are arms, cut free beside them, and spread as the next link goes in; the centre knuckle's corners are chamfered to start them | None. The arms stretch as they snap: the reply gives how much, and asks for nylon or TPU when it is past 4 % |
+
+Filament pins suit tracks up to about 32 mm wide; wider ones bind and bend them, so the reply
+suggests 2.85 mm filament or steel. Printed pins are made with the track, one at every hinge.
+
+### Grousers and guide horns
+
+The **grousers** are **bars**: a groove across the middle of each link leaves a bar of rubbing face
+over every pin. The groove's sides lean 30° from vertical, so the links still print on that face,
+and it opens on the bed only where every band of the link lies there, so no knuckle's edge hangs
+over it: 1.6 mm deep at 1/10. Or the links are **flat**, for smooth floors or TPU pads glued on.
+**Guide horns** stand on the inner face at both edges, as tall as 0.45 of the pitch, their faces
+leaning so that two neighbours' horns miss each other as the track wraps the sprocket; the
+sprocket, the idler and the road wheels run between them.
+
+### Sprocket, idler and road wheels
+
+| Part | What it is |
+|---|---|
+| **Sprocket** | Pockets on the pitch circle, p / sin(180°/N) across (42.5 mm for 12 teeth of 11 mm), each the barrel's radius plus the **pocket clearance** (0.5 mm: 0.15 packed with dirt in the research). The teeth's flanks are a roller chain's, arcs about the next pocket that clear a barrel as it rolls in. An even number of teeth, 8 to 30. It goes on the car's **wheel hex** as a rim does (the hex's pocket on the inner side, the wheel nut's recess under bridged layers on the outer face) or on a **pin** across the axle. It prints on its outer face |
+| **Idler** | A smooth wheel the sprocket's size, its rim under the links' middles as they wrap it, so the runs are level |
+| **Road wheels** | 30 mm at 1/10, evenly spaced under the bottom run, clear of the sprocket and the idler, and their axles clear of the tensioner; **0** fits as many as there is room for, 5 on a 1/10 track 200 mm long |
+
+The idler and the road wheels turn on axles (4 mm at 1/10, an M4 bolt) on a **printed bushing**
+(a sliding fit) or **two ball bearings** stacked in a seat from the inner side (624 on a 4 mm
+axle). They print flat, their edges chamfered.
+
+### The loop and the tensioner
+
+The **centre distance** sets the link count. It is rounded to whole pitches, so that a track of
+N teeth and k pitches between the axles has N + 2k links and is taut at the tensioner's middle:
+200 mm asked at 1/10 builds 198, 48 links. The reply gives the centre distance asked and built,
+the link count and the track's length.
+
+The **tensioner** is a printed plate the idler turns on, screwed to the hull with two M3 screws
+through its slots: slide it out to tension the track. It travels a pitch either way of the middle,
+so a link can be taken out or put in. It stands up from the idler's axle beside the track, its two
+slots along the track one above the other over the axle, so as it slides it stays clear of the
+road wheels' axles: they stand back from it by a washer twice their size, and where that leaves
+fewer road wheels room, the reply's count is the one that fits.
+
+**One run.** SolidCraft gives a plugin's run 256 host calls, its commands and its progress
+reports. The links along the straight runs are copied one command each, and those round the
+sprocket and the idler two each, so at 1/10 a track 759 mm between the axles (150 links) on
+filament pins, or 308 mm (68 links) with printed pins, is the longest one run builds. A longer one
+is refused before anything is built, with how much shorter it must be.
 
 ## Fits and printing
 
@@ -231,8 +332,9 @@ walls, gaps and the overhang limit don't scale.
 |---|---|---|
 | Every hole and pocket | + hole compensation | + 0.2 mm |
 | Hex pockets, pin slots, a hex hub's bore | + the snug fit | + 0.15 |
-| A free hex's bushing | + the sliding fit | + 0.35 |
-| Bearing seats | + the press fit | − 0.05 |
+| A free hex's bushing, a link's outer knuckles on their pin, the track's wheels on their axles | + the sliding fit | + 0.35 |
+| Bearing seats, a link's centre knuckle on its pin | + the press fit | − 0.05 |
+| The gaps between a track's knuckles, its sprocket's teeth in the windows | the loose fit | 0.55 |
 | The gap round a printed insert | the print-in-place gap | 0.3 |
 | Slopes that face down | the overhang limit, at most 45° | 45° |
 | Thin flat parts (faces, the beadlock ring) | whole layers | 0.2 |
@@ -248,14 +350,45 @@ and settings:
 - **Tires**: TPU 95A (85A on a direct-drive printer grips better), 3 walls, slowly.
 - **Inserts**: TPU, one wall, 4 to 6 % gyroid.
 - **Hubs**: PETG, nylon or PC, 4 walls, 50 % infill or more.
+- **Track links**: PETG, nylon or PLA (snap links nylon or TPU), 4 walls, 40 % infill or more; the
+  sprocket and the wheels PETG or nylon.
 
 **Joints.** A rim made with its tire or a beadlock ring turns on a revolute joint about its axle,
 and its tire, insert and ring are held on it by rigid joints: drive the rim's joint (**Assemble >
 Drive Joints**) and the whole wheel turns. Clear **Joints** to place the parts only. A tire's
 printed insert, and a hub's printed pin, are held on their part the same way.
 
-**Previews** leave out what they need not show, the print faces, joints, vents and the nut recess's
-bridges, so the form's preview keeps up as you type.
+**Previews** leave out what they need not show, the print faces, joints, vents, the nut recess's
+bridges, a lugged tire's turning and the track links' bevels, so the form's preview keeps up as you
+type.
+
+## Editing a part
+
+Every rim, tire and hub keeps the inputs it was made with in the design. **Edit part**
+(`omiwheels.edit`, in the Wheels menu) asks you to pick a part's body or one of its faces, and
+opens the form that made it, filled in: change any input and **Apply**, and the part changes where
+it is. A tire made with its rim is edited through the rim's form.
+
+- **In place.** A part whose steps stay of the same kinds keeps its component, its sketches and its
+  features, which take the new inputs, so features you added to it afterwards keep what they refer
+  to. A part that now takes other steps (another face or drive, another tread) keeps its
+  component and is built again in it. A part the inputs no longer make (a tire left out, a hub's
+  printed pin) goes with its component, and one they add is made. The reply says
+  `"edited": "in place"` or `"rebuilt"`; `failing` lists any later feature of yours that no longer
+  computes.
+- **Where you put it.** The wheel stays where you moved it, on the plane it was made on or another
+  you choose; its joints are made again and turned as far as they were; each part is laid on its
+  print face again.
+- **Your names stay.** Names follow the new sizes ("Rim 55.9 x 35"), except names you gave: a part,
+  body or feature you renamed keeps your name.
+- **Scripts** edit a part by running its command with `op`, the record's key that the Edit form
+  fills in, and only the inputs that change: `omiwheels.rim {"op": "1", "width": 35}`. The rest
+  come from the record. An input shown only for some choice needs that choice given with it (the
+  spokes with the rim's face), as SolidCraft 0.54 drops it otherwise. An input the part as made
+  would not read (one shown only for another choice) is refused, with the field to give with it.
+- The records live in the design: they are there after it is saved and opened again, they follow
+  **Undo**, and a design opened without OmiWheels keeps them as they are. A design keeps any
+  number of them.
 
 ## Source
 

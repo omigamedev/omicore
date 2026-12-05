@@ -1,0 +1,65 @@
+{
+  "entry": "battery",
+  "description": "The recorded holder the user dragged 60 mm along X and 40 back, its lid going with it on its slider on the holder, then slid 5 mm open, made for three cells: changed where it is, the lid on its slider on the holder again, as far open",
+  "params": {
+    "cover": "lid",
+    "series": 3,
+    "op": "1"
+  },
+  "design": "recorded-holder-dragged.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "record": "1",
+        "joints": [
+          "Battery lid 3xAA slide"
+        ],
+        "print_faces": [
+          "Battery holder 3xAA",
+          "Battery lid 3xAA"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 29375.83
+      },
+      "bodies": [
+        {
+          "name": "Battery holder 3xAA",
+          "volume_mm3": 23802.74,
+          "bbox": {
+            "min": [
+              15.5,
+              -65.775,
+              0.0
+            ],
+            "max": [
+              104.5,
+              -14.225,
+              18.75
+            ]
+          }
+        },
+        {
+          "name": "Battery lid 3xAA",
+          "volume_mm3": 5573.092,
+          "bbox": {
+            "min": [
+              36.885,
+              -64.5107,
+              16.75
+            ],
+            "max": [
+              95.815,
+              -15.4893,
+              18.75
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

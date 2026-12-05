@@ -1,0 +1,114 @@
+{
+  "entry": "split",
+  "description": "A rail 400 mm long in a component placed away from the origin: cut from a copy in the design, the rail hidden",
+  "params": {
+    "body": [
+      {
+        "type": "body",
+        "name": "Rail"
+      }
+    ]
+  },
+  "design": "rail.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "print_faces": [
+          "Rail A1",
+          "Rail A2",
+          "Rail pin Ø5 × 14.6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 5,
+      "total": {
+        "volume_mm3": 479646.7
+      },
+      "bodies": [
+        {
+          "name": "Rail",
+          "volume_mm3": 240000.0,
+          "bbox": {
+            "min": [
+              100.0,
+              50.0,
+              0.0
+            ],
+            "max": [
+              500.0,
+              80.0,
+              20.0
+            ]
+          }
+        },
+        {
+          "name": "Rail A1",
+          "volume_mm3": 119594.1,
+          "bbox": {
+            "min": [
+              100.0,
+              50.0,
+              0.0
+            ],
+            "max": [
+              300.0,
+              80.0,
+              20.0
+            ]
+          }
+        },
+        {
+          "name": "Rail A2",
+          "volume_mm3": 119594.1,
+          "bbox": {
+            "min": [
+              300.0,
+              50.0,
+              0.0
+            ],
+            "max": [
+              500.0,
+              80.0,
+              20.0
+            ]
+          }
+        },
+        {
+          "name": "Rail pin Ø5 × 14.6",
+          "volume_mm3": 229.2879,
+          "bbox": {
+            "min": [
+              292.7,
+              69.0625,
+              10.0682
+            ],
+            "max": [
+              307.3,
+              74.0625,
+              13.5682
+            ]
+          }
+        },
+        {
+          "name": "Rail pin Ø5 × 14.6 (Rail pin Ø5 × 14.6:2)",
+          "volume_mm3": 229.2879,
+          "bbox": {
+            "min": [
+              292.7,
+              55.9375,
+              6.4318
+            ],
+            "max": [
+              307.3,
+              60.9375,
+              9.9318
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

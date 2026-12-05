@@ -1,0 +1,45 @@
+{
+  "entry": "plate",
+  "description": "The recorded grid plate 4 x 3, which the user turned a quarter and lifted 100 mm, made 6 pitches long: changed in place where the user put it, its sheet metal with it, named as a new run names it",
+  "params": {
+    "columns": 6,
+    "op": "1"
+  },
+  "design": "recorded-plate-edit-moved.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "in place",
+        "record": "1",
+        "print_faces": [
+          "Grid plate 6 x 3"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 4940.359
+      },
+      "bodies": [
+        {
+          "name": "Grid plate 6 x 3",
+          "volume_mm3": 4940.359,
+          "bbox": {
+            "min": [
+              -15.05,
+              -30.05,
+              100.0
+            ],
+            "max": [
+              15.05,
+              30.05,
+              103.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

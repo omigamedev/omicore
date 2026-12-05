@@ -1,0 +1,70 @@
+{
+  "entry": "plate",
+  "description": "A gasket on a printed motor mount's top face, 2 mm past its edge, its M3 holes drawn as the printed ones come out, laid on the face",
+  "params": {
+    "kind": "gasket",
+    "face": [
+      {
+        "type": "face",
+        "body": "Mount",
+        "index": 0,
+        "point": [
+          6.104061,
+          1.703201,
+          6.0
+        ]
+      }
+    ]
+  },
+  "design": "mount.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Mount gasket"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 10390.71
+      },
+      "bodies": [
+        {
+          "name": "Mount",
+          "volume_mm3": 6303.515,
+          "bbox": {
+            "min": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              40.0,
+              30.0,
+              6.0
+            ]
+          }
+        },
+        {
+          "name": "Mount gasket",
+          "volume_mm3": 4087.197,
+          "bbox": {
+            "min": [
+              -2.05,
+              -2.05,
+              6.0
+            ],
+            "max": [
+              42.05,
+              32.05,
+              9.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

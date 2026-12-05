@@ -1,0 +1,65 @@
+{
+  "entry": "plate",
+  "description": "A trim template of a Lexan body seen from the side, in 1 mm card, beside it: the shape to trace round",
+  "params": {
+    "kind": "template",
+    "source": [
+      {
+        "type": "body",
+        "name": "Shell"
+      }
+    ],
+    "sheet": 1
+  },
+  "design": "shell.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Shell trim template"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 151511.9
+      },
+      "bodies": [
+        {
+          "name": "Shell",
+          "volume_mm3": 149000.0,
+          "bbox": {
+            "min": [
+              -50.0,
+              -25.0,
+              0.0
+            ],
+            "max": [
+              50.0,
+              25.0,
+              40.0
+            ]
+          }
+        },
+        {
+          "name": "Shell trim template",
+          "volume_mm3": 2511.932,
+          "bbox": {
+            "min": [
+              -50.05,
+              -36.0,
+              -0.05
+            ],
+            "max": [
+              50.05,
+              -35.0,
+              25.05
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "entry": "rim",
+  "description": "A micro crawler rim on 0.28 mm layers, whose 36.9 degree overhang limit steepens its slopes: made 13.5 mm wide, not refused, with its tire",
+  "params": {
+    "class": "micro",
+    "tire": true,
+    "tread": "crawler"
+  },
+  "design": "layer-0.28.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "width_mm": 13.5,
+        "print_faces": [
+          "Rim 25.4 x 13.5",
+          "Tire 57 x 20"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 37540.8
+      },
+      "bodies": [
+        {
+          "name": "Rim 25.4 x 13.5",
+          "volume_mm3": 2148.394,
+          "bbox": {
+            "min": [
+              -13.7,
+              -13.7,
+              0.0
+            ],
+            "max": [
+              13.7,
+              13.7,
+              13.5
+            ]
+          }
+        },
+        {
+          "name": "Tire 57 x 20",
+          "volume_mm3": 35392.41,
+          "bbox": {
+            "min": [
+              -28.5,
+              -28.5,
+              -3.25
+            ],
+            "max": [
+              28.5,
+              28.4994,
+              16.75
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

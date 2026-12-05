@@ -1,0 +1,16 @@
+{
+  "entry": "edit",
+  "description": "Edit part finds the record of a spider the differential made and asks for the differential's form; outside the app SolidCraft answers that the form needs it",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Diff spider z10 m1.25"
+      }
+    ]
+  },
+  "design": "recorded-differential-edit-turned.sc",
+  "expect": {
+    "error": "interactive_required"
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "entry": "bracket",
+  "description": "A shock tower 50 mm tall, three rows of M3 pilots for the shocks' eyes, and two 13.2 mm standoffs that hold the 32 mm shock of 1/10 a millimetre clear of its plate",
+  "params": {
+    "kind": "tower"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "tower_mm": {
+          "width": 39.2,
+          "height": 50.0,
+          "shock_holes": 9,
+          "shock_pilot": 2.821114,
+          "foot": 14.7,
+          "standoff": {
+            "length": 13.2,
+            "outside": 6.8,
+            "bore": 3.6,
+            "shock_axis_from_plate": 17.075,
+            "clears_shock": 32.0
+          }
+        },
+        "hardware": [
+          "M3 × 30 screws, one through each shock's eye, a washer and its printed standoff into a pilot"
+        ],
+        "print_faces": [
+          "Shock tower 3 x 50",
+          "Shock standoff 13.2"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 11312.43
+      }
+    },
+    "tolerance": 0.001
+  }
+}

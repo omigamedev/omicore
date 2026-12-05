@@ -1,0 +1,66 @@
+{
+  "entry": "gear-plate",
+  "description": "The recorded two-layer gear, turned 30 degrees on its joint, given 14 teeth: changed in place, its joints made again in one call and turned as far, every layer named as a new run names it",
+  "params": {
+    "teeth": 14,
+    "op": "1"
+  },
+  "design": "recorded-gear-plate-edit-turned.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "in place",
+        "record": "1",
+        "joints": [
+          "Gear z14 m2 layer 1 axis",
+          "Gear z14 m2 layer 2 mount"
+        ],
+        "print_faces": [
+          "Gear z14 m2 layer 1",
+          "Gear z14 m2 layer 2"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 3391.966
+      },
+      "bodies": [
+        {
+          "name": "Gear z14 m2 layer 1",
+          "volume_mm3": 1696.014,
+          "bbox": {
+            "min": [
+              -16.0394,
+              -15.9509,
+              0.0
+            ],
+            "max": [
+              16.0394,
+              15.9509,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Gear z14 m2 layer 2",
+          "volume_mm3": 1695.952,
+          "bbox": {
+            "min": [
+              -16.0394,
+              -15.9509,
+              3.0
+            ],
+            "max": [
+              16.0394,
+              15.9509,
+              6.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

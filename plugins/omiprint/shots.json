@@ -48,6 +48,54 @@
       },
       "body_colours": {"* coin *": "orange"},
       "camera": {"yaw": -35, "pitch": 50, "fov": 22, "fill": 0.95}
+    },
+    {
+      "name": "print-check",
+      "parts": [
+        {"command": "solid.box", "params": {"length": 60, "width": 20, "height": 6, "corner": [0, 0, 0], "name": "Bracket", "body_name": "Bracket"}},
+        {"command": "solid.box", "params": {"length": 6, "width": 20, "height": 62, "corner": [0, 0, 0], "operation": "join", "targets": ["Bracket"], "name": "Bracket upright"}},
+        {"command": "solid.box", "params": {"length": 30, "width": 20, "height": 10, "corner": [6, 0, 36], "operation": "join", "targets": ["Bracket"], "name": "Bracket arm"}},
+        {"command": "solid.cylinder", "params": {"diameter": 8, "height": 8, "base": [-1, 10, 54], "axis": "X", "operation": "cut", "targets": ["Bracket"], "name": "Bracket bore"}},
+        {"command": "solid.box", "params": {"length": 60, "width": 20, "height": 6, "corner": [90, 0, 0], "name": "Bracket fixed", "body_name": "Bracket fixed"}},
+        {"command": "solid.box", "params": {"length": 6, "width": 20, "height": 62, "corner": [90, 0, 0], "operation": "join", "targets": ["Bracket fixed"], "name": "Bracket fixed upright"}},
+        {"command": "solid.box", "params": {"length": 30, "width": 20, "height": 10, "corner": [96, 0, 36], "operation": "join", "targets": ["Bracket fixed"], "name": "Bracket fixed arm"}},
+        {"command": "solid.box", "params": {"length": 42.4264, "width": 20, "height": 42.4264, "corner": [74.7868, 0, 14.7868], "name": "Gusset", "body_name": "Gusset"}},
+        {"command": "solid.move", "params": {"bodies": ["Gusset"], "axis": [0, 1, 0], "angle": "45 deg", "origin": [96, 10, 36], "name": "Gusset at 45 degrees"}},
+        {"command": "solid.box", "params": {"length": 30, "width": 20, "height": 30, "corner": [96, 0, 6], "name": "Gusset clip", "body_name": "Gusset clip"}},
+        {"command": "solid.combine", "params": {"target": "Gusset", "tools": ["Gusset clip"], "operation": "intersect", "name": "Gusset clipped"}},
+        {"command": "solid.combine", "params": {"target": "Bracket fixed", "tools": ["Gusset"], "operation": "join", "name": "Gusset joined"}},
+        {"entry": "fastener", "params": {"size": "M6", "faces": [{"type": "face", "body": "Bracket fixed", "index": 2, "point": [90, 10, 54]}]}},
+        {"entry": "print-check", "params": {"marks": true}}
+      ],
+      "body_colours": {"Bracket": "blue", "Bracket fixed": "teal", "Print check mark *": "red"},
+      "camera": {"yaw": -42, "pitch": 8, "fov": 10, "fill": 0.9}
+    },
+    {
+      "name": "split-plate",
+      "parts": [
+        {"command": "solid.box", "params": {"length": 320, "width": 120, "height": 5, "corner": [0, 0, 0], "name": "Chassis", "body_name": "Chassis"}},
+        {"command": "solid.cylinder", "params": {"diameter": 4.2, "height": 10, "base": [20, 60, -1], "operation": "cut", "targets": ["Chassis"], "name": "Mount 1"}},
+        {"command": "solid.cylinder", "params": {"diameter": 4.2, "height": 10, "base": [55, 60, -1], "operation": "cut", "targets": ["Chassis"], "name": "Mount 2"}},
+        {"command": "solid.cylinder", "params": {"diameter": 4.2, "height": 10, "base": [90, 60, -1], "operation": "cut", "targets": ["Chassis"], "name": "Mount 3"}},
+        {"command": "solid.cylinder", "params": {"diameter": 4.2, "height": 10, "base": [125, 60, -1], "operation": "cut", "targets": ["Chassis"], "name": "Mount 4"}},
+        {"command": "solid.cylinder", "params": {"diameter": 4.2, "height": 10, "base": [160, 60, -1], "operation": "cut", "targets": ["Chassis"], "name": "Mount 5"}},
+        {"command": "solid.cylinder", "params": {"diameter": 4.2, "height": 10, "base": [195, 60, -1], "operation": "cut", "targets": ["Chassis"], "name": "Mount 6"}},
+        {"command": "solid.cylinder", "params": {"diameter": 4.2, "height": 10, "base": [230, 60, -1], "operation": "cut", "targets": ["Chassis"], "name": "Mount 7"}},
+        {"command": "solid.cylinder", "params": {"diameter": 4.2, "height": 10, "base": [265, 60, -1], "operation": "cut", "targets": ["Chassis"], "name": "Mount 8"}},
+        {"command": "solid.cylinder", "params": {"diameter": 4.2, "height": 10, "base": [300, 60, -1], "operation": "cut", "targets": ["Chassis"], "name": "Mount 9"}},
+        {"entry": "split", "params": {"body": [{"type": "body", "name": "Chassis"}], "joint": "jigsaw", "apart": 12}}
+      ],
+      "body_colours": {"Chassis A1": "blue", "Chassis A2": "teal"},
+      "camera": {"yaw": -25, "pitch": 55, "fov": 22, "fill": 0.92}
+    },
+    {
+      "name": "split-dowels",
+      "parts": [
+        {"command": "solid.box", "params": {"length": 300, "width": 80, "height": 60, "corner": [0, 0, 0], "name": "Block", "body_name": "Block"}},
+        {"entry": "split", "params": {"body": [{"type": "body", "name": "Block"}], "apart": 45}}
+      ],
+      "body_colours": {"Block A1": "blue", "Block A2": "teal", "* pin *": "orange"},
+      "camera": {"yaw": -58, "pitch": 24, "fov": 22, "fill": 0.9}
     }
   ]
 }

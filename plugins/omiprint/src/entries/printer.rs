@@ -10,7 +10,7 @@ use super::{form, note, readme};
 use crate::geom::round;
 use crate::pieces::{self, Pieces};
 use omicore::schema::{choice, flag, num, opt, Entry, Opt, Params, When};
-use omicore::settings::{self, line_width, overhang_limit, Printer, Scale, Settings};
+use omicore::settings::{self, line_width, overhang_limit, side_gap, Printer, Scale, Settings};
 use omicore::{Failure, Host};
 use serde_json::{json, Map, Value};
 
@@ -32,7 +32,9 @@ const MATERIALS: [Opt; 8] = [
 ];
 
 pub fn entry() -> Entry {
-    let profile = || When::Is("mode", "profile");
+    // The profile's fields show for the default mode, so a script that leaves `mode` out (which
+    // SolidCraft reads as missing) keeps them: none of the other modes.
+    let profile = || When::NoneOf("mode", &["pieces"]);
     let pieces = || When::Is("mode", "pieces");
     let mut fields = vec![
         choice("mode", "Mode", "profile", &MODES)
@@ -69,10 +71,11 @@ pub fn entry() -> Entry {
         num("bridge", "Longest bridge (mm)", 5.0, 0.0, 100.0)
             .help("The longest flat span that prints across air without sagging, in mm. 5 is safe, 10 on a tuned printer; the bridge ladder finds yours"),
         num("elephant_foot", "Elephant's foot (mm)", 0.2, 0.0, 2.0)
-            .help("How far the first layers spread on the bed, in mm. Edges on the bed get a 45° chamfer about twice this, and holes opening on the bed one and a half times it"),
-        num("gap", "Print-in-place gap (mm)", 0.3, 0.05, 2.0)
-            .help("The room left between parts printed together that must come apart and move, side by side, in mm. 0.30 in PLA, 0.35 to 0.40 in PETG; the gap card finds yours")
-            .section("Print in place"),
+            .help("How far the first layers spread on the bed, in mm. Edges on the bed get a 45° chamfer twice this, 0.3 to 0.6 mm, and holes opening on the bed one and a half times it, 0.3 to 0.5"),
+        num("gap", "Print-in-place gap (mm, 0 = from the nozzle)", 0.0, 0.0, 2.0)
+            .help("The room left between parts printed together that must come apart and move, side by side, in mm. 0 follows the nozzle: 0.75 × it, at least 0.3, so 0.3 with 0.4. 0.30 in PLA, 0.35 to 0.40 in PETG; the gap card finds yours")
+            .section("Print in place")
+            .link(readme::DERIVED),
         num("gap_z", "Gap above (mm, 0 = two layers)", 0.0, 0.0, 4.0)
             .help("The same room between parts one above the other, in mm: at least two layers. 0 follows the layer height")
             .link(readme::DERIVED),
@@ -93,13 +96,18 @@ pub fn entry() -> Entry {
         flag("press", "Press-fit ladder", true)
             .help("Seven holes for one pin, from 0.15 mm tight to 0.15 mm loose in steps of 0.05, each with a 0.5 mm lead-in: the one that holds the pin is your press fit")
             .when(pieces()),
+        // The ladder is made by default: a script that names the pin and leaves `press` out keeps
+        // it, as `NotOff` lets a missing flag through and `On` does not.
         num("pin", "Pin for the press-fit ladder (mm)", 5.0, 1.0, 30.0)
             .help("The diameter of the steel pin, dowel or drill bit you will press in, in mm. 3 or 5 are common")
-            .when(pieces().and(When::On("press"))),
+            .when(pieces().and(When::NotOff("press"))),
         flag("fan", "Overhang fan", true).help("Wedges whose undersides lean 35° to 75° from vertical, in steps of 5°: the steepest that prints clean is your overhang limit").when(pieces()),
         flag("bridge_ladder", "Bridge ladder", true).help("Flat bridges of 5 to 20 mm in steps of 2.5 between pillars: the longest that does not sag is your longest bridge").when(pieces()),
         flag("gap_card", "Gap card", true)
             .help("Coins printed in place in a card, held by a 45° rim, with gaps of 0.15 to 0.5 mm: the smallest whose coin turns free is your print-in-place gap")
+            .when(pieces()),
+        flag("sampler", "Support-free sampler", false)
+            .help("A block with each shape the Omi plugins draw so that a part prints without support: teardrops and a hexagon lying down, a counterbore, a nut pocket and an insert pocket opening on the bed with the screw hole carried over each on four bridge layers, a blind hole ended by a 90° cone, and 45° chamfers. Print it once, with no support")
             .when(pieces()),
     ]);
     form("printer", "Printer profile", "Printer", true, fields)
@@ -138,6 +146,7 @@ fn wanted(p: &Params, current: &Settings) -> Result<Settings, Failure> {
     };
     let line = derived("line", c.line, line_width(c.nozzle), line_width(nozzle));
     let overhang = derived("overhang", c.overhang, overhang_limit(c.line, c.layer), overhang_limit(line, layer));
+    let gap = derived("gap", c.gap, side_gap(c.nozzle), side_gap(nozzle));
     let gap_z = derived("gap_z", c.gap_z, 2.0 * c.layer, 2.0 * layer);
     let bed = [num("bed_x", c.bed[0]), num("bed_y", c.bed[1]), num("bed_z", c.bed[2])];
     let printer = Printer {
@@ -150,7 +159,7 @@ fn wanted(p: &Params, current: &Settings) -> Result<Settings, Failure> {
         overhang,
         bridge: num("bridge", c.bridge),
         elephant_foot: num("elephant_foot", c.elephant_foot),
-        gap: num("gap", c.gap),
+        gap,
         gap_z,
         fit_press: num("fit_press", c.fit_press),
         fit_snug: num("fit_snug", c.fit_snug),
@@ -176,6 +185,9 @@ fn check(pr: &Printer, p: &Params) -> Result<(), Failure> {
     }
     if 2.0 * pr.margin >= pr.bed[0].min(pr.bed[1]) || pr.margin >= pr.bed[2] {
         return refuse("margin", format!("leaves no room on a {} × {} × {} mm bed", pr.bed[0], pr.bed[1], pr.bed[2]));
+    }
+    if p.given("gap") && p.num("gap") > 0.0 && p.num("gap") < 0.05 {
+        return refuse("gap", "must be 0, to follow the nozzle, or at least 0.05 mm".into());
     }
     if p.given("gap_z") && p.num("gap_z") > 0.0 && p.num("gap_z") < 0.02 {
         return refuse("gap_z", "must be 0, for two layers, or at least 0.02 mm".into());
@@ -231,7 +243,7 @@ fn profile(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let rule = |name: &str| written.iter().find(|w| w.0 == name).map(|w| w.1.clone()).unwrap_or_default();
     let mut out = json!({
         "profile": describe(&new),
-        "derived": {"print_line": rule("print_line"), "print_overhang": rule("print_overhang"), "print_gap_z": rule("print_gap_z")},
+        "derived": {"print_line": rule("print_line"), "print_overhang": rule("print_overhang"), "print_gap": rule("print_gap"), "print_gap_z": rule("print_gap_z")},
         "thinnest_wall_mm": round(pr.min_wall()),
         "thinnest_feature_mm": round(pr.min_feature()),
         "usable_bed_mm": pr.usable().map(round),
@@ -247,8 +259,8 @@ fn profile(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
 }
 
 fn test_pieces(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
-    let which = Pieces { ladder: p.flag("ladder"), press: p.flag("press").then(|| p.num("pin")), fan: p.flag("fan"), bridges: p.flag("bridge_ladder"), gaps: p.flag("gap_card") };
-    if !(which.ladder || which.press.is_some() || which.fan || which.bridges || which.gaps) {
+    let which = Pieces { ladder: p.flag("ladder"), press: p.flag("press").then(|| p.num("pin")), fan: p.flag("fan"), bridges: p.flag("bridge_ladder"), gaps: p.flag("gap_card"), sampler: p.flag("sampler") };
+    if !(which.ladder || which.press.is_some() || which.fan || which.bridges || which.gaps || which.sampler) {
         return Err(Failure::Input("ladder", "choose at least one test piece".into()));
     }
     let listed = host.run("parameters.list", json!({"filter": "user"}))?;
@@ -303,10 +315,11 @@ pub fn material_choice(text: &str) -> Option<&'static str> {
 /// The dialog hook: each profile field's default is the design's value, so the form opens filled
 /// with the profile the design holds (the P2S defaults where it holds none), and a script's
 /// omitted inputs keep the design's values. Hints say what the derived values come to with the
-/// form's nozzle and layer as they stand, and which of the design's parameters were unusable. A
-/// design that can't be read leaves the form as declared.
-pub fn hook(host: &mut dyn Host, values: &Value) -> Value {
-    let Ok(listed) = host.run("parameters.list", json!({"filter": "user"})) else { return json!({}) };
+/// form's nozzle and layer as they stand, and which of the design's parameters were unusable. Its
+/// one command, `parameters.list`, reads the design and is never refused; were it, SolidCraft
+/// 0.51.2 would end the run whatever the hook did after it.
+pub fn hook(host: &mut dyn Host, values: &Value) -> Result<Value, Failure> {
+    let listed = host.run("parameters.list", json!({"filter": "user"}))?;
     let (s, bad) = settings::parse(&listed);
     let pr = &s.printer;
     let mut out = Map::new();
@@ -328,7 +341,7 @@ pub fn hook(host: &mut dyn Host, values: &Value) -> Value {
     put("overhang", if follows(pr.overhang, overhang_limit(pr.line, pr.layer)) { 0.0 } else { (pr.overhang * 1e4).round() / 1e4 });
     put("bridge", pr.bridge);
     put("elephant_foot", pr.elephant_foot);
-    put("gap", pr.gap);
+    put("gap", if follows(pr.gap, side_gap(pr.nozzle)) { 0.0 } else { pr.gap });
     put("gap_z", if follows(pr.gap_z, 2.0 * pr.layer) { 0.0 } else { pr.gap_z });
     put("scale", s.scale.n);
     let material = material_choice(&pr.material);
@@ -341,6 +354,7 @@ pub fn hook(host: &mut dyn Host, values: &Value) -> Value {
     let mut hints: Vec<(&str, String)> = vec![
         ("line", format!("0 follows the nozzle: {} mm", round(line_width(nozzle)))),
         ("overhang", format!("0 works it out: {:.1}° for {} mm lines on {} mm layers", overhang_limit(line, layer), round(line), round(layer))),
+        ("gap", format!("0 follows the nozzle: {} mm", round(side_gap(nozzle)))),
         ("gap_z", format!("0 follows the layer: {} mm", round(2.0 * layer))),
     ];
     for (name, why) in &bad {
@@ -357,7 +371,7 @@ pub fn hook(host: &mut dyn Host, values: &Value) -> Value {
         };
         field["hint"] = json!(text.chars().take(1000).collect::<String>());
     }
-    Value::Object(out)
+    Ok(Value::Object(out))
 }
 
 #[cfg(test)]

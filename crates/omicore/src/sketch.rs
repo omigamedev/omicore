@@ -33,6 +33,12 @@ pub enum Plane {
     /// y up it; extruding in the negative direction goes towards the axis. At −90° it is
     /// `Front(distance)`.
     Facing(f64, f64),
+    /// Any plane of the part: through `origin`, sketch x along `x` and sketch y along `y`, two
+    /// directions square to each other (made unit here), all in the part's own frame. The sketch's
+    /// normal is x × y, so extruding in the positive direction goes along it. For a feature square
+    /// to a tilted axis, such as a knuckle's axle leaning by its kingpin's inclination, or a mold's
+    /// wall.
+    Custom { origin: [f64; 3], x: [f64; 3], y: [f64; 3] },
 }
 
 impl Plane {
@@ -48,6 +54,40 @@ impl Plane {
                 let (s, c) = a.sin_cos();
                 json!({"type": "custom", "plane": {"origin": [short(d * c), short(d * s), 0.0], "x_dir": [short(-s), short(c), 0.0], "y_dir": [0.0, 0.0, 1.0]}})
             }
+            Plane::Custom { origin, x, y } => {
+                // A point to the micrometre, as lengths are given; a direction made unit, to 1e-9.
+                let at = |v: f64| (v * 1e6).round() / 1e6 + 0.0;
+                let unit = |v: [f64; 3]| {
+                    let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+                    v.map(|c| short(c / n))
+                };
+                json!({"type": "custom", "plane": {"origin": origin.map(at), "x_dir": unit(x), "y_dir": unit(y)}})
+            }
+        }
+    }
+
+    /// Where the sketch point `p` lies in the part.
+    pub fn point(&self, p: [f64; 2]) -> [f64; 3] {
+        let (o, x, y) = self.frame();
+        [0, 1, 2].map(|i| o[i] + p[0] * x[i] + p[1] * y[i])
+    }
+
+    /// The plane's origin and its sketch x and y directions in the part, as unit vectors.
+    fn frame(&self) -> ([f64; 3], [f64; 3], [f64; 3]) {
+        let unit = |v: [f64; 3]| {
+            let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            v.map(|c| c / n)
+        };
+        match *self {
+            Plane::Across(z) => ([0.0, 0.0, z], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+            Plane::Axial => ([0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+            Plane::AxialAt(a) => ([0.0; 3], [a.cos(), a.sin(), 0.0], [0.0, 0.0, 1.0]),
+            Plane::Front(d) => ([0.0, -d, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+            Plane::Facing(a, d) => {
+                let (s, c) = a.sin_cos();
+                ([d * c, d * s, 0.0], [-s, c, 0.0], [0.0, 0.0, 1.0])
+            }
+            Plane::Custom { origin, x, y } => (origin, unit(x), unit(y)),
         }
     }
 }
@@ -59,6 +99,11 @@ pub struct Sketch {
     pub name: String,
     pub plane: Plane,
     points: Vec<Value>,
+    /// Each point's position, as `points` gives it.
+    at: Vec<P>,
+    /// The points that end an arc: [`Sketch::add`] moves an arc's end onto its circle only when no
+    /// other arc ends there.
+    arc_ends: Vec<bool>,
     index: HashMap<(i64, i64), usize>,
     curves: Vec<Value>,
     counters: [u32; 5],
@@ -70,6 +115,8 @@ impl Sketch {
             name: name.into(),
             plane,
             points: vec![json!({"id": "origin", "pos": [0.0, 0.0], "fixed": true})],
+            at: vec![[0.0, 0.0]],
+            arc_ends: vec![false],
             index: HashMap::from([((0, 0), 0)]),
             curves: Vec::new(),
             counters: [0; 5],
@@ -83,16 +130,42 @@ impl Sketch {
         s
     }
 
-    /// The index of the point at `p`, made when none is there yet.
+    /// The index of the point at `p`, made when none is there yet. Panics on a coordinate that is
+    /// not a finite number: it would cast to the origin, or to the grid's end, and draw there.
     fn point(&mut self, p: P) -> usize {
+        assert!(p[0].is_finite() && p[1].is_finite(), "the sketch `{}` has a point that is not a number: {p:?}", self.name);
         let key = ((p[0] * GRID).round() as i64, (p[1] * GRID).round() as i64);
         if let Some(&i) = self.index.get(&key) {
             return i;
         }
         self.counters[0] += 1;
-        self.points.push(json!({"id": format!("p{}", self.counters[0]), "pos": [key.0 as f64 / GRID, key.1 as f64 / GRID], "fixed": true}));
+        let at = [key.0 as f64 / GRID, key.1 as f64 / GRID];
+        self.points.push(json!({"id": format!("p{}", self.counters[0]), "pos": at, "fixed": true}));
+        self.at.push(at);
+        self.arc_ends.push(false);
         self.index.insert(key, self.points.len() - 1);
         self.points.len() - 1
+    }
+
+    /// Puts the ends of an arc round `c` at one distance from it. Kept to the grid, an arc's ends
+    /// lie up to 0.1 nm off its circle, more than SolidCraft's solver leaves (1e-9 mm): the arc
+    /// then ends short of the line it meets, and the faces an extrude makes from that line lose
+    /// their history names, so a print face or a sketch can't be put on them. The end no other arc
+    /// holds moves along its radius, by under 0.1 nm.
+    fn true_arc(&mut self, c: usize, a: usize, b: usize) {
+        let radius = |s: &Sketch, i: usize| (s.at[i][0] - s.at[c][0]).hypot(s.at[i][1] - s.at[c][1]);
+        let (ra, rb) = (radius(self, a), radius(self, b));
+        if (ra - rb).abs() > 1e-12 && ra > 0.0 && rb > 0.0 {
+            let (moved, to) = if self.arc_ends[b] && !self.arc_ends[a] { (a, rb) } else { (b, ra) };
+            if !self.arc_ends[moved] {
+                let k = to / radius(self, moved);
+                let p = [self.at[c][0] + (self.at[moved][0] - self.at[c][0]) * k, self.at[c][1] + (self.at[moved][1] - self.at[c][1]) * k];
+                self.at[moved] = p;
+                self.points[moved]["pos"] = json!(p);
+            }
+        }
+        self.arc_ends[a] = true;
+        self.arc_ends[b] = true;
     }
 
     fn id(&mut self, kind: usize) -> String {
@@ -139,14 +212,17 @@ impl Sketch {
                     }
                 }
             }
-            Piece::Arc { c, a, b } => {
-                let (c, a, b) = (self.point(*c), self.point(*a), self.point(*b));
-                if a != b {
-                    let id = self.id(2);
-                    self.curves.push(json!({"id": id, "type": "arc", "c": c, "a": a, "b": b, "construction": false, "fixed": true}));
-                }
+            Piece::Arc { c: centre, a: from, b: to } => {
+                let (c, a, b) = (self.point(*centre), self.point(*from), self.point(*to));
+                // Ends on one point of the grid: `outline` reads such an arc as a whole circle, and
+                // a sketch has no arc that is one, so neither is drawn without a word.
+                assert!(a != b, "the sketch `{}` has an arc about {centre:?} that ends where it starts, at {from:?}: a whole circle is a Circle, and an arc of no length is left out of the outline", self.name);
+                self.true_arc(c, a, b);
+                let id = self.id(2);
+                self.curves.push(json!({"id": id, "type": "arc", "c": c, "a": a, "b": b, "construction": false, "fixed": true}));
             }
             Piece::Circle { c, r } => {
+                assert!(r.is_finite(), "the sketch `{}` has a circle about {c:?} whose radius is not a number: {r}", self.name);
                 let c = self.point(*c);
                 let id = self.id(3);
                 self.curves.push(json!({"id": id, "type": "circle", "c": c, "r": (r * GRID).round() / GRID, "construction": false, "fixed": true}));
@@ -225,6 +301,43 @@ mod tests {
         assert_eq!(sk["constraints"], json!([]));
     }
 
+    /// A D's outline: the arcs' ends come off the grid onto their circles, so the lines they meet
+    /// start where the arcs end, and an end two arcs share stays where the first put it.
+    #[test]
+    fn an_arcs_ends_lie_on_its_circle() {
+        let r = 4.0f64;
+        let (bed, top) = (-r * std::f64::consts::FRAC_1_SQRT_2, 3.5);
+        let (x, xt) = ((r * r - bed * bed).sqrt(), (r * r - top * top).sqrt());
+        let mut s = Sketch::new("D", Plane::Across(0.0));
+        s.draw(&[
+            Piece::Arc { c: [0.0, 0.0], a: [x, bed], b: [xt, top] },
+            Piece::Line(vec![[xt, top], [-xt, top]]),
+            Piece::Arc { c: [0.0, 0.0], a: [-xt, top], b: [-x, bed] },
+            Piece::Line(vec![[-x, bed], [x, bed]]),
+        ]);
+        let f = s.feature(0);
+        let pos = |i: usize| -> P {
+            let p = &f["sketch"]["points"][i]["pos"];
+            [p[0].as_f64().unwrap(), p[1].as_f64().unwrap()]
+        };
+        let curves = f["sketch"]["curves"].as_array().unwrap();
+        for arc in curves.iter().filter(|c| c["type"] == json!("arc")) {
+            let [a, b] = ["a", "b"].map(|k| pos(arc[k].as_u64().unwrap() as usize));
+            assert!((a[0].hypot(a[1]) - b[0].hypot(b[1])).abs() < 1e-12, "{a:?} and {b:?} lie at one distance from the centre");
+        }
+        for (i, want) in [(1, [x, bed]), (2, [xt, top]), (3, [-xt, top]), (4, [-x, bed])] {
+            assert!((pos(i)[0] - want[0]).hypot(pos(i)[1] - want[1]) < 1e-7, "point {i} moved by under 0.1 nm");
+        }
+        // Two arcs round different centres meet at a point: the second moves its other end.
+        let mut s = Sketch::new("S", Plane::Across(0.0));
+        s.add(&Piece::Arc { c: [0.0, 0.0], a: [1.000_000_04, 0.0], b: [0.0, 1.0] });
+        let held = s.at[2];
+        s.add(&Piece::Arc { c: [0.0, 2.0], a: [0.0, 1.0], b: [0.866_025_4, 2.5] });
+        assert_eq!(s.at[2], held, "the shared end stays on the first arc's circle");
+        let r2 = |p: P| p[0].hypot(p[1] - 2.0);
+        assert!((r2(s.at[2]) - r2(*s.at.last().unwrap())).abs() < 1e-12);
+    }
+
     #[test]
     fn planes_are_the_parts_own() {
         assert_eq!(Sketch::new("a", Plane::Across(2.5)).feature(0)["plane"], json!({"type": "offset", "base": {"type": "origin", "name": "XY"}, "distance": "2.5"}));
@@ -238,6 +351,27 @@ mod tests {
         let front = |p: Plane| Sketch::new("a", p).feature(0)["plane"].clone();
         assert_eq!(front(Plane::Facing(-std::f64::consts::FRAC_PI_2, 40.0)), front(Plane::Front(40.0)));
         assert_eq!(front(Plane::Facing(0.0, 40.0))["plane"], json!({"origin": [40.0, 0.0, 0.0], "x_dir": [0.0, 1.0, 0.0], "y_dir": [0.0, 0.0, 1.0]}));
+        // Any plane: a wall facing +X at x = 12.5, its x along Y and its y up; its origin to the
+        // micrometre.
+        let custom = front(Plane::Custom { origin: [12.5, -3.0000004, 7.25], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0] });
+        assert_eq!(custom, json!({"type": "custom", "plane": {"origin": [12.5, -3.0, 7.25], "x_dir": [0.0, 1.0, 0.0], "y_dir": [0.0, 0.0, 1.0]}}));
+        // Any plane, its directions made unit: square to an axle leaning 10° from Z towards -Y.
+        let (s, c) = 10f64.to_radians().sin_cos();
+        let tilted = Plane::Custom { origin: [1.0, 2.0, 3.0], x: [2.0, 0.0, 0.0], y: [0.0, c, s] };
+        let plane = front(tilted)["plane"].clone();
+        assert_eq!((plane["origin"].clone(), plane["x_dir"].clone()), (json!([1.0, 2.0, 3.0]), json!([1.0, 0.0, 0.0])));
+        assert!((plane["y_dir"][1].as_f64().unwrap() - c).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_planes_points_lie_where_its_feature_puts_them() {
+        let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-12);
+        assert!(near(Plane::Across(2.5).point([1.0, 2.0]), [1.0, 2.0, 2.5]));
+        assert!(near(Plane::Axial.point([3.0, 4.0]), [3.0, 0.0, 4.0]));
+        assert!(near(Plane::Front(5.0).point([1.0, 2.0]), [1.0, -5.0, 2.0]));
+        assert!(near(Plane::AxialAt(std::f64::consts::FRAC_PI_2).point([3.0, 1.0]), [0.0, 3.0, 1.0]));
+        assert!(near(Plane::Facing(0.0, 40.0).point([2.0, 3.0]), [40.0, 2.0, 3.0]));
+        assert!(near(Plane::Custom { origin: [1.0, 1.0, 1.0], x: [0.0, 2.0, 0.0], y: [0.0, 0.0, 3.0] }.point([1.0, 1.0]), [1.0, 2.0, 2.0]));
     }
 
     #[test]
@@ -245,13 +379,27 @@ mod tests {
         let mut s = Sketch::new("Path", Plane::Axial);
         s.named_line("axis", [0.0, 0.0], [0.0, 10.0]);
         s.add(&Piece::Fit(vec![[1.0, 1.0], [2.0, 2.0]]));
-        s.add(&arc(5.0, 0.3, 0.3));
         s.add(&polygon(&[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]));
         let f = s.feature(0);
         let curves = f["sketch"]["curves"].as_array().unwrap();
         assert_eq!(curves[0]["id"], json!("axis"));
         assert_eq!(curves[1]["type"], json!("line"), "a curve through two points is a line");
-        assert_eq!(curves.len(), 5, "an arc with no length is left out");
+        assert_eq!(curves.len(), 5);
         assert_eq!(s.curves(), 5);
+    }
+
+    /// An arc that ends on the grid point it starts at: `outline` reads it as a whole circle,
+    /// which a sketch's arc is not, so it is refused rather than drawn as nothing.
+    #[test]
+    #[should_panic(expected = "the sketch `Path` has an arc about [0.0, 0.0] that ends where it starts")]
+    fn an_arc_that_ends_where_it_starts_is_refused() {
+        Sketch::new("Path", Plane::Axial).add(&arc(5.0, 0.3, 0.3));
+    }
+
+    /// A point worked out as not a number would cast to the origin and be drawn there.
+    #[test]
+    #[should_panic(expected = "the sketch `Plate profile` has a point that is not a number: [NaN, 2.0]")]
+    fn a_point_that_is_not_a_number_is_refused() {
+        Sketch::new("Plate profile", Plane::Across(0.0)).add(&Piece::Line(vec![[1.0, 2.0], [(-1.0f64).sqrt(), 2.0]]));
     }
 }

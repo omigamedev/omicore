@@ -1,0 +1,63 @@
+{
+  "entry": "plate",
+  "description": "The recorded trim template of the shell, turned a quarter and lifted 100 mm, made a window 10 mm round it: its silhouette read again, and the template made again in its component where the user put it",
+  "params": {
+    "kind": "template",
+    "trace": "window",
+    "margin": 10,
+    "op": "1"
+  },
+  "design": "recorded-plate-template-edit-moved.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "rebuilt",
+        "record": "1",
+        "print_faces": [
+          "Shell trim template"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 151921.0
+      },
+      "bodies": [
+        {
+          "name": "Shell",
+          "volume_mm3": 149000.0,
+          "bbox": {
+            "min": [
+              -50.0,
+              -25.0,
+              0.0
+            ],
+            "max": [
+              50.0,
+              25.0,
+              40.0
+            ]
+          }
+        },
+        {
+          "name": "Shell trim template",
+          "volume_mm3": 2921.015,
+          "bbox": {
+            "min": [
+              35.0,
+              -60.05,
+              89.95
+            ],
+            "max": [
+              36.0,
+              60.05,
+              135.05
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

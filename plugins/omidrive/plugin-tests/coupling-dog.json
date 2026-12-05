@@ -1,0 +1,16 @@
+{
+  "entry": "coupling",
+  "description": "A drive dog: two hubs whose dogs interleave with a degree of play",
+  "params": {
+    "kind": "dog"
+  },
+  "expect": {
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 5604.728
+      }
+    },
+    "tolerance": 0.001
+  }
+}

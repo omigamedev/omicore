@@ -1,0 +1,265 @@
+{
+  "entry": "box",
+  "description": "Tab and slot, the floor a sheet up from the bottom, a lift-off lid with a lip under it",
+  "params": {
+    "style": "tab",
+    "lid": "lift"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "panels": [
+          "Box 80 x 50 x 30 floor",
+          "Box 80 x 50 x 30 front",
+          "Box 80 x 50 x 30 back",
+          "Box 80 x 50 x 30 left",
+          "Box 80 x 50 x 30 right",
+          "Box 80 x 50 x 30 lid",
+          "Box 80 x 50 x 30 lip"
+        ],
+        "print_faces": [
+          "Box 80 x 50 x 30 floor",
+          "Box 80 x 50 x 30 front",
+          "Box 80 x 50 x 30 back",
+          "Box 80 x 50 x 30 left",
+          "Box 80 x 50 x 30 right",
+          "Box 80 x 50 x 30 lid",
+          "Box 80 x 50 x 30 lip"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 14,
+      "total": {
+        "volume_mm3": 133760.5
+      },
+      "bodies": [
+        {
+          "name": "Box 80 x 50 x 30 floor",
+          "volume_mm3": 12205.07,
+          "bbox": {
+            "min": [
+              -135.775,
+              -104.05,
+              0.0
+            ],
+            "max": [
+              -49.675,
+              -47.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 floor (Box 80 x 50 x 30 floor:2)",
+          "volume_mm3": 12205.07,
+          "bbox": {
+            "min": [
+              -43.05,
+              -28.05,
+              3.0
+            ],
+            "max": [
+              43.05,
+              28.05,
+              6.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 front",
+          "volume_mm3": 8787.885,
+          "bbox": {
+            "min": [
+              -157.05,
+              -150.05,
+              0.0
+            ],
+            "max": [
+              -70.95,
+              -113.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 front (Box 80 x 50 x 30 front:2)",
+          "volume_mm3": 8787.885,
+          "bbox": {
+            "min": [
+              -43.05,
+              -28.0,
+              -0.05
+            ],
+            "max": [
+              43.05,
+              -25.0,
+              36.05
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 back",
+          "volume_mm3": 8787.964,
+          "bbox": {
+            "min": [
+              -61.05,
+              -150.05,
+              0.0
+            ],
+            "max": [
+              25.05,
+              -113.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 back (Box 80 x 50 x 30 back:2)",
+          "volume_mm3": 8787.964,
+          "bbox": {
+            "min": [
+              -43.05,
+              25.0,
+              -0.05
+            ],
+            "max": [
+              43.05,
+              28.0,
+              36.05
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 left",
+          "volume_mm3": 5392.364,
+          "bbox": {
+            "min": [
+              34.95,
+              -150.05,
+              0.0
+            ],
+            "max": [
+              91.05,
+              -113.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 left (Box 80 x 50 x 30 left:2)",
+          "volume_mm3": 5392.364,
+          "bbox": {
+            "min": [
+              -43.0,
+              -28.05,
+              -0.05
+            ],
+            "max": [
+              -40.0,
+              28.05,
+              36.05
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 right",
+          "volume_mm3": 5392.174,
+          "bbox": {
+            "min": [
+              100.95,
+              -150.05,
+              0.0
+            ],
+            "max": [
+              157.05,
+              -113.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 right (Box 80 x 50 x 30 right:2)",
+          "volume_mm3": 5392.174,
+          "bbox": {
+            "min": [
+              40.0,
+              -28.05,
+              -0.05
+            ],
+            "max": [
+              43.0,
+              28.05,
+              36.05
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 lid",
+          "volume_mm3": 14490.31,
+          "bbox": {
+            "min": [
+              -39.775,
+              -104.05,
+              0.0
+            ],
+            "max": [
+              46.325,
+              -47.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 lid (Box 80 x 50 x 30 lid:2)",
+          "volume_mm3": 14490.31,
+          "bbox": {
+            "min": [
+              -43.05,
+              -28.05,
+              36.0
+            ],
+            "max": [
+              43.05,
+              28.05,
+              39.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 lip",
+          "volume_mm3": 11824.49,
+          "bbox": {
+            "min": [
+              56.225,
+              -104.05,
+              0.0
+            ],
+            "max": [
+              135.775,
+              -54.5,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 lip (Box 80 x 50 x 30 lip:2)",
+          "volume_mm3": 11824.49,
+          "bbox": {
+            "min": [
+              -39.775,
+              -24.775,
+              33.0
+            ],
+            "max": [
+              39.775,
+              24.775,
+              36.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

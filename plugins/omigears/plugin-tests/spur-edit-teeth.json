@@ -1,0 +1,42 @@
+{
+  "entry": "spur",
+  "description": "This build's spur with a 5 mm bore changed to 24 teeth: its sketch drawn with other curves, so its extrude is redefined to find its profile again, in place",
+  "params": {
+    "teeth": 24,
+    "op": "1"
+  },
+  "design": "recorded-spur-bore.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "in place",
+        "record": "1"
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 17453.71
+      },
+      "bodies": [
+        {
+          "name": "Spur gear z24 m2",
+          "volume_mm3": 17453.71,
+          "bbox": {
+            "min": [
+              -26.0,
+              -26.0,
+              0.0
+            ],
+            "max": [
+              26.0,
+              26.0,
+              10.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

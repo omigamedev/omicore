@@ -255,17 +255,93 @@ impl SpurGear {
     pub fn outline(&self, rotation: f64) -> Result<Outline, Refusal> {
         gear_outline(self.teeth, &self.tooth()?, rotation)
     }
+
+    /// One tooth with its material grown by `d` mm square to every side of it (shrunk for `d` < 0):
+    /// the path a laser follows, half its kerf outside the tooth. The tip and root circles move `d`
+    /// out. A flank moved square to itself is the involute of the same base circle turned by
+    /// `d / r_b`, since the distance between two such involutes along their common normal is the
+    /// base circle's arc between their starts, so the curve stays an exact involute. A root fillet
+    /// keeps its centre and loses `d` of its radius (it goes when `d` is all of it). Below the base
+    /// circle the straight run to the root turns with the flank and so moves a little less than `d`
+    /// (r / r_b of it, some 2 µm short on 24 teeth for a 0.05 mm move); a tip relief starts `d`
+    /// further out.
+    pub fn grown_tooth(&self, d: f64) -> Result<Tooth, Refusal> {
+        let plain = self.tooth()?;
+        if d == 0.0 {
+            return Ok(plain);
+        }
+        if !d.is_finite() || d.abs() >= 0.25 * self.module {
+            return Err(("kerf", format!("a {:.3} mm move is more than a quarter of the module: the teeth would lose their shape", d.abs())));
+        }
+        let c0 = self.circles();
+        let c = Circles { tip: c0.tip + d, root: c0.root + d, ..c0 };
+        let cos_helix = self.helix_angle.to_radians().cos();
+        let shift_gain = 2.0 * self.mods.shift * self.pressure_angle.to_radians().tan() * self.transverse_module();
+        let half_pitch = (PI * self.transverse_module() / 2.0 + shift_gain - self.backlash / cos_helix) / (2.0 * c.pitch) + d / c.base;
+        let relief = (self.mods.tip_relief > 0.0).then(|| {
+            let fraction = if self.mods.relief_length > 0.0 { self.mods.relief_length } else { 0.5 };
+            Relief { amount: self.mods.tip_relief, from: c0.tip - fraction * (c0.tip - c0.pitch) + d }
+        });
+        let fillet = (plain.fillet - d > 0.01 * self.module).then_some(plain.fillet - d).filter(|_| plain.fillet > 0.0);
+        let side = |fillet: Option<f64>| involute_side(&c, self.transverse_pressure_angle(), half_pitch, relief, fillet, self.teeth, drawn_points(self.teeth, self.flank_points));
+        match side(fillet) {
+            // The fillet that fits the tooth fits its offset too, but for the last digits of where
+            // it meets the flank: drawn sharp, the kerf rounds that corner anyway.
+            Err(("root_fillet", _)) if fillet.is_some() => side(None),
+            other => other,
+        }
+    }
+
+    /// The transverse profile with its material grown by `d` mm all round ([`SpurGear::grown_tooth`]),
+    /// counter-clockwise about the origin, with a tooth centred at angle `rotation`: a laser-cut
+    /// gear's kerf path, its flanks still curves through a few points.
+    pub fn grown_outline(&self, rotation: f64, d: f64) -> Result<Outline, Refusal> {
+        gear_outline(self.teeth, &self.grown_tooth(d)?, rotation)
+    }
 }
 
 impl InternalGear {
-    /// The toothed bore, counter-clockwise, with a tooth of the ring centred at angle `rotation`.
-    /// The ring's spaces are drawn as the teeth of an external gear: out to the ring's root, in to
-    /// its tips.
-    pub fn bore_outline(&self, rotation: f64) -> Result<Outline, Refusal> {
+    /// One of the ring's spaces, drawn as the tooth of an external gear: out to the ring's root, in
+    /// to its tips.
+    fn space(&self) -> Result<Tooth, Refusal> {
         self.validate()?;
         let c = self.circles();
         let spaces = Circles { pitch: c.pitch, base: c.base, tip: c.root, root: c.tip };
         let half_space = (PI * self.module / 2.0 + self.backlash) / (2.0 * c.pitch);
+        involute_side(&spaces, self.pressure_angle.to_radians(), half_space, None, None, self.teeth, drawn_points(self.teeth, self.flank_points))
+            .map_err(|_| ("teeth", "the tooth spaces close at the root; use a smaller pressure angle".to_string()))
+    }
+
+    /// The toothed bore, counter-clockwise, with a tooth of the ring centred at angle `rotation`.
+    /// The ring's spaces are drawn as the teeth of an external gear: out to the ring's root, in to
+    /// its tips.
+    pub fn bore_outline(&self, rotation: f64) -> Result<Outline, Refusal> {
+        let tooth = self.space()?;
+        gear_outline(self.teeth, &tooth, rotation + PI / f64::from(self.teeth)).map_err(|(_, r)| ("teeth", format!("the ring's teeth do not fit: {r}")))
+    }
+
+    /// How wide the ring's teeth are at their tips, in mm along the tip circle: a pitch there less
+    /// a space, as an external gear's tip land is `2 r ψ` at its tip circle.
+    pub fn tip_land(&self) -> Result<f64, Refusal> {
+        let (r, half_space) = self.space()?.root;
+        Ok(r * (2.0 * PI / f64::from(self.teeth) - 2.0 * half_space))
+    }
+
+    /// The toothed bore with the ring's material grown by `d` mm all round (shrunk for `d` < 0): its
+    /// spaces, drawn as an external gear's teeth, lose `d` on every side, each flank an involute of
+    /// the same base circle turned by `d / r_b` ([`SpurGear::grown_tooth`]). A laser-cut ring's kerf
+    /// path.
+    pub fn grown_bore_outline(&self, rotation: f64, d: f64) -> Result<Outline, Refusal> {
+        if d == 0.0 {
+            return self.bore_outline(rotation);
+        }
+        self.validate()?;
+        if !d.is_finite() || d.abs() >= 0.25 * self.module {
+            return Err(("kerf", format!("a {:.3} mm move is more than a quarter of the module: the teeth would lose their shape", d.abs())));
+        }
+        let c = self.circles();
+        let spaces = Circles { pitch: c.pitch, base: c.base, tip: c.root - d, root: c.tip - d };
+        let half_space = (PI * self.module / 2.0 + self.backlash) / (2.0 * c.pitch) - d / c.base;
         let tooth = involute_side(&spaces, self.pressure_angle.to_radians(), half_space, None, None, self.teeth, drawn_points(self.teeth, self.flank_points))
             .map_err(|_| ("teeth", "the tooth spaces close at the root; use a smaller pressure angle".to_string()))?;
         gear_outline(self.teeth, &tooth, rotation + PI / f64::from(self.teeth)).map_err(|(_, r)| ("teeth", format!("the ring's teeth do not fit: {r}")))
@@ -497,6 +573,60 @@ mod tests {
         crate::outline::reach(o)
     }
 
+    /// How far each point along `moved` lies outside the region `outline` bounds (negative: inside
+    /// it), every one of them.
+    fn moved_by(outline: &[Piece], moved: &[Piece]) -> Vec<f64> {
+        moved.iter().flat_map(|p| p.sample(0.01)).map(|p| -crate::outline::clearance(outline, p)).collect()
+    }
+
+    #[test]
+    fn a_grown_gear_lies_its_move_outside_the_gear_all_round() {
+        for (z, fillet) in [(6, 0.0), (12, 0.25), (24, 0.0), (24, 0.38), (60, 0.25), (150, 0.0)] {
+            let g = SpurGear { flank_points: 8, mods: Mods { root_fillet: fillet, ..Mods::default() }, ..spur(z) };
+            let plain = g.outline(0.0).unwrap();
+            assert_eq!(g.grown_outline(0.0, 0.0).unwrap(), plain, "no move is the outline itself");
+            for d in [0.05, 0.1, -0.05] {
+                let grown = g.grown_outline(0.0, d).unwrap();
+                assert_eq!(loops(&grown, 0.01).len(), 1, "z{z} d{d}");
+                // Every point of the moved outline is d from the gear (inside it for d < 0): a
+                // little more at the corners, carried on to where the moved pieces meet, and a
+                // little less on the straight runs below the base circle.
+                let s = moved_by(&plain, &grown);
+                let m = d.abs();
+                let (lo, hi) = s.iter().map(|x| x * d.signum()).fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x), b.max(x)));
+                // The straight run below the base circle moves r / r_b of the way at its root.
+                let c = g.circles();
+                let least = (c.root / c.base).min(1.0) * 0.98;
+                assert!(lo > least * m - 2e-4 && hi < 1.5 * m + 2e-4, "z{z} fillet {fillet} d{d}: {lo:.5} to {hi:.5}, least {least:.3}");
+                // And most of it within a few micrometres: the flanks' curves to a fraction of one,
+                // a root fillet's arc to about a tenth of the move (where it meets the flank is
+                // found again on a polyline of the moved flank).
+                let mut err: Vec<f64> = s.iter().map(|x| (x - d).abs()).collect();
+                err.sort_by(f64::total_cmp);
+                let q = |f: f64| err[((err.len() - 1) as f64 * f) as usize];
+                assert!(q(0.5) < 0.06 * m + 1e-3 && q(0.8) < 0.12 * m + 1e-3, "z{z} fillet {fillet} d{d}: errors at 50/80/95 %: {:.5} {:.5} {:.5}", q(0.5), q(0.8), q(0.95));
+            }
+        }
+        // More than a quarter of the module is refused, not drawn.
+        assert_eq!(spur(24).grown_outline(0.0, 0.6).unwrap_err().0, "kerf");
+    }
+
+    #[test]
+    fn a_grown_ring_closes_in_on_its_bore() {
+        let ring = InternalGear { teeth: 60, module: 2.0, pressure_angle: 20.0, backlash: 0.1, flank_points: 8, rim: 6.0, pinion_teeth: 18 };
+        let bore = ring.bore_outline(0.0).unwrap();
+        assert_eq!(ring.grown_bore_outline(0.0, 0.0).unwrap(), bore);
+        let d = 0.05;
+        let grown = ring.grown_bore_outline(0.0, d).unwrap();
+        assert_eq!(loops(&grown, 0.01).len(), 1);
+        // The bore is the hole: the ring grows into it, so the grown bore lies d inside it.
+        let s = moved_by(&bore, &grown);
+        assert!(s.iter().all(|x| -x > 0.9 * d - 2e-4 && -x < 1.5 * d + 2e-4), "{:?}", s.iter().fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(*x), b.max(*x))));
+        assert!(s.iter().filter(|x| (**x + d).abs() < 2e-3).count() as f64 > 0.85 * s.len() as f64);
+        assert!(enclosed_area(&grown, 0.002) < enclosed_area(&bore, 0.002));
+        assert_eq!(ring.grown_bore_outline(0.0, 1.0).unwrap_err().0, "kerf");
+    }
+
     #[test]
     fn a_fillet_that_would_touch_a_corner_of_the_flank_touches_it() {
         // Every tooth count takes the standard fillet or the largest that fits, never a refusal.
@@ -524,5 +654,23 @@ mod tests {
         assert_eq!(InternalGear { teeth: 120, pinion_teeth: 30, ..free.clone() }.circles().tip, 118.0);
         assert!(InternalGear { teeth: 120, pinion_teeth: 12, ..free.clone() }.circles().tip > 118.5);
         assert_eq!(loops(&fitted.bore_outline(0.0).unwrap(), 0.01).len(), 1);
+    }
+
+    #[test]
+    fn a_rings_tip_land_is_a_pitch_less_a_space_at_its_tips() {
+        // 60 teeth of module 2: the tips 58 mm out, above the base circle, where a space is as wide
+        // as its involutes make it.
+        let ring = InternalGear { teeth: 60, module: 2.0, pressure_angle: 20.0, backlash: 0.0, flank_points: 8, rim: 6.0, pinion_teeth: 0 };
+        let (rb, alpha) = (60.0 * 20f64.to_radians().cos(), 20f64.to_radians());
+        let space = PI / 120.0 + inv(alpha) - inv((rb / 58.0).acos());
+        let land = ring.tip_land().unwrap();
+        assert!((land - 58.0 * (2.0 * PI / 60.0 - 2.0 * space)).abs() < 1e-9, "{land}");
+        assert!(land > 1.8 && land < 1.9, "{land}");
+        // Backlash widens the spaces: the tips lose it, scaled from the pitch circle to theirs.
+        let loose = InternalGear { backlash: 0.1, ..ring.clone() }.tip_land().unwrap();
+        assert!((land - loose - 0.1 * 58.0 / 60.0).abs() < 1e-9, "{loose}");
+        // A ring's tips are wider than a spur's of the same module.
+        assert!(land > 2.0 * spur(20).tooth().unwrap().tip.0 * spur(20).tooth().unwrap().tip.1);
+        assert_eq!(InternalGear { rim: 0.0, ..ring }.tip_land().unwrap_err().0, "rim");
     }
 }

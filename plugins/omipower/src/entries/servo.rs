@@ -119,7 +119,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     }
     let plate = if horn == "adaptor" { Some(horn_plate(p.num("horn_radius"), grid, s.scale, printer)?) } else { None };
     let (mut run, preview) = super::start(host, &stems)?;
-    let (_, name) = run.part(&stem)?;
+    let (mount, name) = run.part(&stem)?;
     let mut out = json!({"servo": servo.name, "style": style, "fixing": if pins { "printed pins" } else { "the servo's screws" }});
     // Where the servo's case stands: its base's height in the mount's frame.
     let base_z = if style == "bracket" {
@@ -129,23 +129,19 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     };
     let body = run.body();
     let output = [servo.output[0], 0.0, base_z + servo.output[1]];
-    let mut horn_index = None;
-    match horn {
-        "printed" => {
-            horn_index = Some(printed_horn(&mut run, horn_stem.as_deref().unwrap_or("Servo horn"), &spline, p.num("spline_fit"), arm, hub, printer, preview, output, &mut out)?);
-        }
-        "adaptor" => {
-            if let Some(plate) = &plate {
-                adaptor(&mut run, horn_stem.as_deref().unwrap_or("Servo horn plate"), plate, printer, preview, output, &mut out)?;
-            }
-        }
-        _ => {}
-    }
-    if show {
-        reference(&mut run, &servo, base_z)?;
-    }
+    let horn_index = match (horn, &plate) {
+        ("printed", _) => Some(printed_horn(&mut run, horn_stem.as_deref().unwrap_or("Servo horn"), &spline, p.num("spline_fit"), arm, hub, printer, preview, output, &mut out)?),
+        ("adaptor", Some(plate)) => Some(adaptor(&mut run, horn_stem.as_deref().unwrap_or("Servo horn plate"), plate, printer, preview, output, &mut out)?),
+        _ => None,
+    };
+    let shown = if show { Some(reference(&mut run, &servo, base_z)?) } else { None };
+    // The horn, or the plate on a bought horn, turns on the mount, and the servo is held on it, so
+    // they go wherever the mount is moved. The horn's joint is the first, as it always was.
     if let Some(i) = horn_index {
-        run.turns(i);
+        run.turns_on(i, mount);
+    }
+    if let Some(i) = shown {
+        run.fixed_on(i, mount);
     }
     let mut hardware = Vec::new();
     if !pins {
@@ -161,8 +157,10 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     }
     out["print"] = json!({"face": "the base, everything standing up from it", "material": printer.material});
     run.finish(&mut out)?;
-    if horn_index.is_some() {
-        out["motion_note"] = json!("the horn turns on a revolute joint about the servo's output: drive it to sweep the arm");
+    match horn {
+        "printed" => out["motion_note"] = json!("the horn turns on a revolute joint about the servo's output: drive it to sweep the arm"),
+        "adaptor" => out["motion_note"] = json!("the horn plate turns on a revolute joint about the servo's output, as the bought horn under it does: drive it to sweep the plate"),
+        _ => {}
     }
     Ok(out)
 }
@@ -316,8 +314,9 @@ fn horn_plate(radius: f64, grid: Option<Grid>, scale: Scale, printer: &Printer) 
     Ok(HornPlate { pieces, length, width, radius, grid_holes: grid_holes.len(), face })
 }
 
-/// Builds the plate for a bought horn, placed over the output.
-fn adaptor(run: &mut Run, stem: &str, plate: &HornPlate, printer: &Printer, preview: bool, output: [f64; 3], out: &mut Value) -> Result<(), Failure> {
+/// Builds the plate for a bought horn, placed over the output, its own Z the output's axis. Returns
+/// its index.
+fn adaptor(run: &mut Run, stem: &str, plate: &HornPlate, printer: &Printer, preview: bool, output: [f64; 3], out: &mut Value) -> Result<usize, Failure> {
     let thick = 3.0;
     let (index, name) = run.part(stem)?;
     extrude(run, &name, "bar", Plane::Across(0.0), &plate.pieces, 0.0, thick, Op::New)?;
@@ -325,7 +324,7 @@ fn adaptor(run: &mut Run, stem: &str, plate: &HornPlate, printer: &Printer, prev
     // Over the bought horn, about 2.5 thick on the output.
     run.place(index, Place::shift([output[0], output[1], output[2] + 2.5]));
     out["horn_plate"] = json!({"length_mm": round(plate.length), "screws_at_mm": plate.radius, "grid_holes": plate.grid_holes});
-    Ok(())
+    Ok(index)
 }
 
 fn reference_name(s: &Servo) -> String {
@@ -333,7 +332,8 @@ fn reference_name(s: &Servo) -> String {
 }
 
 /// The servo as a body of its own, its case's base at `z`: not printed, there to show the fit.
-fn reference(run: &mut Run, s: &Servo, z: f64) -> Result<(), Failure> {
+/// Returns its index.
+fn reference(run: &mut Run, s: &Servo, z: f64) -> Result<usize, Failure> {
     let (index, name) = run.part(&reference_name(s))?;
     let [l, w] = s.body;
     run.feature("solid.box", json!({"length": l, "width": w, "height": s.height, "corner": [-l / 2.0, -w / 2.0, 0.0], "operation": "new", "name": format!("{name} case"), "body_name": name}))?;
@@ -342,5 +342,5 @@ fn reference(run: &mut Run, s: &Servo, z: f64) -> Result<(), Failure> {
     let output = json!({"diameter": round(0.45 * w), "height": round(s.output[1] - s.height + 0.1), "base": [s.output[0], 0.0, round(s.height - 0.1)], "axis": "Z", "operation": "join", "targets": [run.body()], "name": format!("{name} output")});
     run.feature("solid.cylinder", output)?;
     run.place(index, Place::shift([0.0, 0.0, z]));
-    Ok(())
+    Ok(index)
 }

@@ -1,0 +1,31 @@
+{
+  "entry": "ring-mold",
+  "description": "Round a tire picked in the design, its core as wide as its beads",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Tire"
+      }
+    ]
+  },
+  "design": "tire.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Tire ring mold core",
+          "Tire ring mold base",
+          "Tire ring mold lid"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 5,
+      "total": {
+        "volume_mm3": 469191.1
+      }
+    },
+    "tolerance": 0.001
+  }
+}

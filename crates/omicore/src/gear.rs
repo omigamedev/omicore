@@ -73,6 +73,34 @@ pub struct Circles {
 pub const MIN_TEETH: u32 = 6;
 pub const MAX_TEETH: u32 = 150;
 
+/// A tooth size given by name rather than as a module in mm: a diametral pitch P, teeth per inch
+/// of pitch diameter (module = 25.4 / P), or Tamiya's module.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ToothSize {
+    /// Its key in a form: `48p`.
+    pub key: &'static str,
+    /// The module it stands for, mm. A helical or herringbone gear's is normal, square to its
+    /// teeth, as its module is.
+    pub module: f64,
+    /// Its diametral pitch P; none for a module.
+    pub diametral_pitch: Option<u32>,
+}
+
+/// The plan's gear pitches (section 4.3): RC cars' diametral pitches 32P, 48P and 64P, and
+/// Tamiya's module 0.6, about 42.3P, which meshes with none of them. The RC notes (drivetrain.md,
+/// section 6): module = 25.4 / P, so 32P ≈ m 0.794, 48P ≈ m 0.529 and 64P ≈ m 0.397.
+pub const TOOTH_SIZES: [ToothSize; 4] = [
+    ToothSize { key: "32p", module: 25.4 / 32.0, diametral_pitch: Some(32) },
+    ToothSize { key: "48p", module: 25.4 / 48.0, diametral_pitch: Some(48) },
+    ToothSize { key: "64p", module: 25.4 / 64.0, diametral_pitch: Some(64) },
+    ToothSize { key: "tamiya", module: 0.6, diametral_pitch: None },
+];
+
+/// The tooth size a key names: `32p`, `48p`, `64p` or `tamiya`.
+pub fn tooth_size(key: &str) -> Option<ToothSize> {
+    TOOTH_SIZES.iter().find(|s| s.key == key).copied()
+}
+
 /// How far Automatic points let a flank stray from its true curve: 1% of the module (of the
 /// eccentricity for a cycloidal disc's lobes).
 pub const AUTO_TOLERANCE: f64 = 0.01;
@@ -432,6 +460,34 @@ pub struct Blank {
     pub back_thickness: f64,
     /// Radius of the smaller of the front and back faces, which a bore must clear.
     pub face_radius: f64,
+}
+
+impl Blank {
+    /// How far the back cone leans from the gear's axis, degrees: as far as its face leans from
+    /// vertical when the gear stands on its back face. Square to the pitch cone, it leans 90°
+    /// less the pitch angle.
+    pub fn back_cone_lean(&self) -> f64 {
+        let (beyond, foot) = (self.corners[3], self.corners[4]);
+        (beyond[0] - foot[0]).atan2(beyond[1] - foot[1]).to_degrees()
+    }
+
+    /// The blank of a gear printed standing on its back face, its back cone leaning no more than
+    /// `most` degrees from vertical. A gear with fewer teeth than its mate has a pitch cone
+    /// steeper than 45°, so its back cone, square to the pitch cone, leans past 45° and its heel
+    /// prints over air. That back cone is turned about its corner beyond the heel's tips: the
+    /// teeth keep the whole of their face and run on at the roots behind the heel, where the mate
+    /// has no teeth, down to a larger back face. Unchanged when the back cone already leans `most`
+    /// or less.
+    pub fn printable(mut self, most: f64) -> Blank {
+        if self.back_cone_lean() <= most + 1e-9 {
+            return self;
+        }
+        let beyond = self.corners[3];
+        let foot = beyond[0] - beyond[1] * most.to_radians().tan();
+        self.corners[4] = [foot, 0.0];
+        self.face_radius = self.corners[1][0].min(foot);
+        self
+    }
 }
 
 impl BevelGear {
@@ -1430,6 +1486,25 @@ mod tests {
     }
 
     #[test]
+    fn tooth_sizes_are_the_rc_pitches() {
+        // The RC notes (drivetrain.md, section 6): 32P ≈ m 0.794, 48P ≈ m 0.529, 64P ≈ m 0.397, and
+        // Tamiya's m 0.6 ≈ 42.3P.
+        for (key, module, pitch) in [("32p", 0.794, Some(32)), ("48p", 0.529, Some(48)), ("64p", 0.397, Some(64)), ("tamiya", 0.6, None)] {
+            let s = tooth_size(key).unwrap();
+            assert!((s.module - module).abs() < 0.0005 && s.diametral_pitch == pitch, "{key}: {s:?}");
+            if let Some(p) = pitch {
+                assert_eq!(s.module, 25.4 / f64::from(p), "{key}");
+            }
+        }
+        assert!((25.4 / tooth_size("tamiya").unwrap().module - 42.3).abs() < 0.05);
+        // Tamiya's module meshes with none of the pitches: the nearest, 48P, is 12 % finer.
+        for s in TOOTH_SIZES.iter().filter(|s| s.diametral_pitch.is_some()) {
+            assert!((s.module / 0.6 - 1.0).abs() > 0.1, "{}", s.key);
+        }
+        assert_eq!(tooth_size("module"), None);
+    }
+
+    #[test]
     fn circles_match_standard_formulas() {
         let c = gear(20).circles();
         assert!((c.pitch - 20.0).abs() < 1e-12);
@@ -1654,6 +1729,33 @@ mod tests {
         // Few teeth against many: the back thickness shrinks to keep a back face.
         let web = bevel(6, 150).blank(0.0).unwrap().back_thickness;
         assert!(web < 3.0 && web > 0.0, "{web}");
+    }
+
+    #[test]
+    fn a_printed_bevel_gears_back_cone_leans_at_most_45_degrees() {
+        // Square to the pitch cone, the back cone leans 90° less the pitch angle: a gear with
+        // more teeth than its mate prints its heel within 45° of vertical, its pinion does not.
+        for (z, mate) in [(30, 15), (15, 30), (20, 20), (12, 60), (60, 12), (11, 37)] {
+            let b = bevel(z, mate);
+            let blank = b.blank(4.0).unwrap();
+            assert!((blank.back_cone_lean() - (90.0 - b.pitch_angle().to_degrees())).abs() < 1e-9, "{z}:{mate}");
+            let printed = blank.clone().printable(45.0);
+            assert!(printed.back_cone_lean() <= 45.0 + 1e-9, "{z}:{mate}: {}", printed.back_cone_lean());
+            if blank.back_cone_lean() <= 45.0 + 1e-9 {
+                assert_eq!(printed.corners, blank.corners, "{z}:{mate} already prints");
+                continue;
+            }
+            // Turned about its corner beyond the heel's tips: every other corner stays, the teeth
+            // keep their heel, and the back face reaches further out, still inside that corner.
+            let (c, p) = (&blank.corners, &printed.corners);
+            assert!((printed.back_cone_lean() - 45.0).abs() < 1e-9, "{z}:{mate}");
+            assert_eq!((p[..4].to_vec(), p[5]), (c[..4].to_vec(), c[5]), "{z}:{mate}");
+            assert!(p[4][1] == 0.0 && p[4][0] > c[4][0] && p[4][0] < p[3][0], "{z}:{mate}: {:?} -> {:?}", c[4], p[4]);
+            assert!((printed.face_radius - p[1][0].min(p[4][0])).abs() < 1e-12);
+            assert_eq!((printed.apex_height, printed.heel_tip, printed.toe_tip, printed.sweep), (blank.apex_height, blank.heel_tip, blank.toe_tip, blank.sweep));
+            // The teeth are swept from below the back face, so they reach the turned back cone.
+            assert!(printed.sweep.0 < 0.0);
+        }
     }
 
     #[test]

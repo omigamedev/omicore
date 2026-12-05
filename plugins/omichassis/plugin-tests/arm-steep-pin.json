@@ -1,0 +1,77 @@
+{
+  "entry": "arm",
+  "description": "A pin turned 15 degrees and tilted 15 in a 40 mm mount, held as high as the arm swinging 30 degrees each way comes below it",
+  "params": {
+    "yaw": -15,
+    "pitch": 15,
+    "spacing": 40
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Lower arm 70",
+          "Arm mount 40",
+          "Hinge pin 3 x 51.85"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 14093.69
+      },
+      "bodies": [
+        {
+          "name": "Lower arm 70",
+          "volume_mm3": 10325.67,
+          "bbox": {
+            "min": [
+              -19.7777,
+              -8.7506,
+              8.9746
+            ],
+            "max": [
+              23.3881,
+              72.5891,
+              24.8735
+            ]
+          }
+        },
+        {
+          "name": "Arm mount 40",
+          "volume_mm3": 3421.006,
+          "bbox": {
+            "min": [
+              -25.0,
+              -15.535,
+              0.0
+            ],
+            "max": [
+              25.0,
+              9.544,
+              26.468
+            ]
+          }
+        },
+        {
+          "name": "Hinge pin 3 x 51.85",
+          "volume_mm3": 347.0146,
+          "bbox": {
+            "min": [
+              -25.2229,
+              -8.324,
+              9.3864
+            ],
+            "max": [
+              26.1777,
+              8.9413,
+              25.248
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

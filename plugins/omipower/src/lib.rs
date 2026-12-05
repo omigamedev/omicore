@@ -4,17 +4,17 @@
 //! in its marked orientation, and carries holes on the building-block grid.
 //!
 //! - [`cells`], [`motors`], [`servos`], [`packs`]: the bought parts, from their drawings, and the
-//!   checks against them (spring travel, screw depth). Pure data and math, tested natively.
+//!   checks against them (spring travel, screw depth). Pure data and math, tested natively. The
+//!   servos and the motors are omicore's tables: OmiChassis' servo savers share the servos, and
+//!   OmiDrive's gearboxes the motors.
 //! - [`shapes`]: the 2-D outlines the parts are drawn from.
 //! - [`entries`]: the commands, each with its form and how it builds what the form asks for.
 
-pub use omicore::{grid, hardware, kit, manifest, model, outline, schema, settings, sketch, Failure, Host};
+pub use omicore::{grid, hardware, kit, manifest, model, motor as motors, outline, schema, servo as servos, settings, sketch, Failure, Host};
 
 pub mod cells;
 pub mod entries;
-pub mod motors;
 pub mod packs;
-pub mod servos;
 pub mod shapes;
 
 /// The host commands the plugin may call: the manifest's `runtime.commands`.
@@ -57,12 +57,18 @@ fn group_icon(label: &str) -> &'static str {
     }
 }
 
+/// The entries whose parts Edit part changes: all of them.
+pub const EDITABLE: [&str; 4] = ["battery", "tray", "motor-mount", "servo-mount"];
+
+/// Edit part: omicore's record and Edit flow ([`omicore::edit`]) for every entry.
+pub const EDIT: omicore::edit::Edit = omicore::edit::Edit::new(&META, &EDITABLE, entries::all, entries::execute);
+
 /// `plugin.json`, written from the entries' declarations.
 pub fn plugin_json() -> String {
-    manifest::manifest(&META, &entries::all(), &COMMANDS, false)
+    EDIT.manifest(&COMMANDS, false)
 }
 
-omicore::command_plugin!(crate::entries::execute);
+omicore::command_plugin!(edit = crate::EDIT);
 
 #[cfg(test)]
 mod tests;

@@ -1,0 +1,41 @@
+{
+  "entry": "plate",
+  "description": "A deck: a micro servo's cut-out and its ear holes, a pair of strap slots for the battery, grid holes clear of both",
+  "params": {
+    "kind": "deck"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Deck 12 x 8"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 25346.33
+      },
+      "bodies": [
+        {
+          "name": "Deck 12 x 8",
+          "volume_mm3": 25346.33,
+          "bbox": {
+            "min": [
+              -60.05,
+              -40.05,
+              0.0
+            ],
+            "max": [
+              60.05,
+              40.05,
+              3.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

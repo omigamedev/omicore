@@ -1,0 +1,11 @@
+{
+  "entry": "knuckle",
+  "description": "A front knuckle on a hinge pin is refused: it could not steer",
+  "params": {
+    "pivot": "pin"
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "is a hinge pin, on which a front knuckle cannot steer: a kingpin or ball studs"
+  }
+}

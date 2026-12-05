@@ -1,0 +1,28 @@
+{
+  "entry": "shock",
+  "description": "From the scale in a 1/8 design",
+  "params": {},
+  "design": "scale-8.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Shock body 119",
+          "Shock cap 119",
+          "Shock collar 119",
+          "Shock piston 119",
+          "Shock end 119",
+          "Shock shaft 5 x 55.6",
+          "Spring 36.55 x 83.65"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 11,
+      "total": {
+        "volume_mm3": 38742.96
+      }
+    },
+    "tolerance": 0.001
+  }
+}

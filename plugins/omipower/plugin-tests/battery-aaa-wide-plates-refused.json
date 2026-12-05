@@ -1,0 +1,12 @@
+{
+  "entry": "battery",
+  "description": "Plates 12 mm wide fit a single AAA's end walls but not its printed spring's pusher, 10.45 mm wide: refused",
+  "params": {
+    "cell": "aaa",
+    "series": 1,
+    "plate_width": 12
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

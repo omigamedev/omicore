@@ -1,0 +1,79 @@
+{
+  "entry": "gear-plate",
+  "description": "A stepped helical rack of 20 teeth in three layers, its teeth moved along the bar a step a layer",
+  "params": {
+    "kind": "rack",
+    "teeth": 20,
+    "layers": 3,
+    "style": "helical",
+    "helix": 10
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Rack z20 m2 layer 1",
+          "Rack z20 m2 layer 2",
+          "Rack z20 m2 layer 3"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 11714.4
+      },
+      "bodies": [
+        {
+          "name": "Rack z20 m2 layer 1",
+          "volume_mm3": 3905.61,
+          "bbox": {
+            "min": [
+              -0.05,
+              -10.55,
+              0.0
+            ],
+            "max": [
+              125.7137,
+              2.05,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Rack z20 m2 layer 2",
+          "volume_mm3": 3905.552,
+          "bbox": {
+            "min": [
+              -0.05,
+              -10.55,
+              3.0
+            ],
+            "max": [
+              125.7137,
+              2.05,
+              6.0
+            ]
+          }
+        },
+        {
+          "name": "Rack z20 m2 layer 3",
+          "volume_mm3": 3903.24,
+          "bbox": {
+            "min": [
+              -0.05,
+              -10.55,
+              6.0
+            ],
+            "max": [
+              125.7137,
+              2.05,
+              9.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

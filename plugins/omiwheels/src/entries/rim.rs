@@ -171,6 +171,16 @@ impl RimPlan {
         self.sec.seat() - self.wall
     }
 
+    /// How thick the hub is under a hex, where a wheel adaptor's screw goes through it: from the
+    /// pocket's floor to the wheel nut's recess, or to the outer face when there is none. None on a
+    /// pin drive.
+    pub fn under_pocket(&self) -> Option<f64> {
+        match self.drive {
+            Drive::Hex { depth, recess, .. } => Some(self.mount - depth - recess.map_or(0.0, |r| r.1)),
+            Drive::Pin { .. } => None,
+        }
+    }
+
     /// The dish's cone: how far it rises from the bed to the hub, and its thickness up the axis.
     fn dish(&self, lean: f64) -> (f64, f64) {
         ((self.inside() - self.hub) / lean.tan(), self.web / lean.sin())
@@ -184,8 +194,8 @@ const LENGTHS: [f64; 12] = [3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 20.
 pub fn plan(p: &Params, ctx: &Ctx) -> Result<RimPlan, Failure> {
     let (class, sec) = section_of(p, ctx)?;
     let pr = &ctx.printer;
-    let mut warnings = Vec::new();
-    let wall = if p.num("wall") > 0.0 { p.num("wall") } else { class.wall };
+    let mut warnings: Vec<String> = super::widened(p, &class, &sec).into_iter().collect();
+    let wall = if p.num("wall") > 0.0 { p.num("wall") } else { class.wall_on(pr) };
     if wall < pr.min_wall() - 1e-9 {
         return Err(Failure::Input("wall", format!("is {wall} mm, thinner than two printed lines ({:.2} mm)", pr.min_wall())));
     }

@@ -93,7 +93,7 @@ impl Default for Printer {
             overhang: overhang_limit(line, layer),
             bridge: 5.0,
             elephant_foot: 0.2,
-            gap: 0.3,
+            gap: side_gap(nozzle),
             gap_z: 2.0 * layer,
             fit_press: -0.05,
             fit_snug: 0.15,
@@ -107,6 +107,13 @@ impl Default for Printer {
 /// The line width a slicer uses for a nozzle: 1.05 × the nozzle (0.42 for 0.4).
 pub fn line_width(nozzle: f64) -> f64 {
     1.05 * nozzle
+}
+
+/// The print-in-place gap between parts side by side for a nozzle (plan, section 4.4): 0.75 × the
+/// nozzle, at least 0.3 mm. 0.3 for 0.4, 0.45 for 0.6.
+pub fn side_gap(nozzle: f64) -> f64 {
+    // To the nanometre: 0.75 × 0.4 is 0.30000000000000004.
+    ((0.75 * nozzle).max(0.3) * 1e9).round() / 1e9
 }
 
 /// The overhang limit, from vertical, by the rule that each layer rests on half the line below
@@ -171,6 +178,8 @@ pub const SCALE: &str = "omi_scale";
 
 /// The rule that derives the line width from the nozzle ([`line_width`]), as SolidCraft reads it.
 const LINE_RULE: &str = "1.05 * print_nozzle";
+/// The rule that derives the gap side by side from the nozzle ([`side_gap`]).
+const GAP_RULE: &str = "max(0.3 mm, 0.75 * print_nozzle)";
 /// The rule that derives the gap above from the layer: two layers.
 const GAP_Z_RULE: &str = "2 * print_layer";
 /// The rule that derives the overhang limit from the line and the layer ([`overhang_limit`]).
@@ -187,10 +196,10 @@ fn derives(value: f64, derived: f64) -> bool {
 /// why. A parameter the design lacks takes its default, and so does a bad one: a value that is not
 /// a number or lies out of its range, a layer above 0.8 × the nozzle, a line width outside 0.8 to
 /// 2 × the nozzle, a margin that leaves no room on the bed (half its width or depth, or all its
-/// height), or an empty material. The line width, the overhang limit and the gap above default to
-/// what their rules derive from the nozzle and the layer ([`line_width`], [`overhang_limit`] and
-/// two layers), and the layer to 0.2 mm, or half the nozzle when that is less. OmiPrint's
-/// `printer` command repairs a design with it.
+/// height), or an empty material. The line width, the overhang limit and the gaps side by side and
+/// above default to what their rules derive from the nozzle and the layer ([`line_width`],
+/// [`overhang_limit`], [`side_gap`] and two layers), and the layer to 0.2 mm, or half the nozzle
+/// when that is less. OmiPrint's `printer` command repairs a design with it.
 pub fn parse(reply: &Value) -> (Settings, Vec<(&'static str, String)>) {
     let params = reply.get("parameters").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let find = |name: &str| params.iter().find(|p| p.get("name").and_then(Value::as_str) == Some(name));
@@ -224,6 +233,8 @@ pub fn parse(reply: &Value) -> (Settings, Vec<(&'static str, String)>) {
         ("print_bed_y", 20.0, 2000.0, bed_y),
         ("print_bed_z", 20.0, 2000.0, bed_z),
         ("print_margin", 0.0, 50.0, &mut p.margin),
+        // The plan's 0 to 0.3 is what a 0.4 mm nozzle's holes take (section 4.4); a coarser
+        // nozzle's shrink more, and a printer calibrated past 0.3 keeps its number.
         ("print_hole_comp", 0.0, 1.0, &mut p.hole_comp),
         ("print_overhang", 20.0, 80.0, &mut p.overhang),
         ("print_bridge", 0.0, 100.0, &mut p.bridge),
@@ -253,6 +264,9 @@ pub fn parse(reply: &Value) -> (Settings, Vec<(&'static str, String)>) {
     }
     if !given("print_overhang") {
         p.overhang = overhang_limit(p.line, p.layer);
+    }
+    if !given("print_gap") {
+        p.gap = side_gap(p.nozzle);
     }
     if !given("print_gap_z") {
         p.gap_z = 2.0 * p.layer;
@@ -318,9 +332,10 @@ pub fn write<H: Host + ?Sized>(h: &mut H, s: &Settings, current: &Settings, only
 
 /// Every setting as the parameter that holds it: (name, expression, unit, comment), each rule
 /// after the parameters it reads. A length or an angle carries its unit, so the design's own
-/// units don't change it (`0.4 mm`). The line width, the overhang limit and the gap above are
-/// their rules (`2 * print_layer`) while they are what the rules give, so they go on following
-/// the nozzle and the layer; one set apart from its rule is a number. The material is its text.
+/// units don't change it (`0.4 mm`). The line width, the overhang limit and the gaps side by side
+/// and above are their rules (`2 * print_layer`) while they are what the rules give, so they go on
+/// following the nozzle and the layer; one set apart from its rule is a number. The material is
+/// its text.
 pub fn parameters(s: &Settings) -> Vec<(&'static str, String, &'static str, &'static str)> {
     let p = &s.printer;
     let num = |v: f64| format!("{}", (v * 1e6).round() / 1e6);
@@ -340,7 +355,7 @@ pub fn parameters(s: &Settings) -> Vec<(&'static str, String, &'static str, &'st
         ("print_hole_comp", p.hole_comp, None, "Added to every printed hole's diameter"),
         ("print_bridge", p.bridge, None, "Longest flat bridge"),
         ("print_elephant_foot", p.elephant_foot, None, "First-layer spread"),
-        ("print_gap", p.gap, None, "Print-in-place gap, side by side"),
+        ("print_gap", p.gap, Some((GAP_RULE, side_gap(p.nozzle))), "Print-in-place gap, side by side"),
         ("print_gap_z", p.gap_z, Some((GAP_Z_RULE, 2.0 * p.layer)), "Print-in-place gap, one above the other"),
         ("print_fit_press", p.fit_press, None, "Press fit, on the diameter"),
         ("print_fit_snug", p.fit_snug, None, "Snug fit, on the diameter"),
@@ -405,6 +420,9 @@ mod tests {
         // A 0.6 mm nozzle on 0.3 mm layers: the same ratio, the same limit.
         assert!(near(line_width(0.6), 0.63));
         assert!(near(overhang_limit(0.63, 0.3), p.overhang));
+        // The gap side by side, 0.75 × the nozzle and at least 0.3 (plan, section 4.4): 0.3 on the
+        // P2S's nozzle, 0.45 on a 0.6, 0.3 on a fine one.
+        assert_eq!((p.gap, side_gap(0.6), side_gap(0.25), side_gap(1.0)), (0.3, 0.45, 0.3, 0.75));
         // Kept between 35° and 75°.
         assert_eq!(overhang_limit(0.1, 1.0), 35.0);
         assert_eq!(overhang_limit(2.0, 0.1), 75.0);
@@ -436,7 +454,7 @@ mod tests {
         assert_eq!(s.scale, Scale { n: 16.0 });
         assert_eq!((s.printer.nozzle, s.printer.layer, s.printer.line), (0.6, 0.3, line_width(0.6)));
         assert_eq!(s.printer.overhang, overhang_limit(line_width(0.6), 0.3));
-        assert_eq!(s.printer.gap_z, 0.6);
+        assert_eq!((s.printer.gap, s.printer.gap_z), (0.45, 0.6));
         assert_eq!(s.printer.material, "ASA");
         assert_eq!(s.printer.material_kind(), Some(Material::Asa));
         assert_eq!(s.found, ["omi_scale", "print_nozzle", "print_layer", "print_material"]);
@@ -505,11 +523,11 @@ mod tests {
         // The good ones are used...
         let p = &s.printer;
         assert_eq!((s.scale.n, p.nozzle, p.bed[0], p.hole_comp), (12.0, 0.6, 30.0, 0.15));
-        // ...the bad ones keep their defaults, the layer's and the line's suiting the nozzle, and
-        // what derives from them follows.
+        // ...the bad ones keep their defaults, the layer's, the line's and the gap's suiting the
+        // nozzle, and what derives from them follows.
         let d = Printer::default();
-        assert_eq!((p.gap, p.margin, p.material.as_str()), (d.gap, d.margin, d.material.as_str()));
-        assert_eq!((p.layer, p.line), (0.2, line_width(0.6)));
+        assert_eq!((p.margin, p.material.as_str()), (d.margin, d.material.as_str()));
+        assert_eq!((p.layer, p.line, p.gap), (0.2, line_width(0.6), side_gap(0.6)));
         assert_eq!((p.overhang, p.gap_z), (overhang_limit(line_width(0.6), 0.2), 0.4));
         // Every parameter the design holds is found, bad or not, so writing changes it.
         assert_eq!(s.found.len(), 9);
@@ -593,21 +611,26 @@ mod tests {
         let mut d = Design::default();
         write(&mut d, &Settings::default(), &Settings::default(), false).unwrap();
         assert_eq!(d.expression("print_line"), "1.05 * print_nozzle");
+        assert_eq!(d.expression("print_gap"), "max(0.3 mm, 0.75 * print_nozzle)");
         assert_eq!(d.expression("print_gap_z"), "2 * print_layer");
         assert_eq!(d.expression("print_overhang"), "max(35 deg, min(75 deg, atan(0.5 * print_line / print_layer)))");
-        assert_eq!(read(&mut d).unwrap().printer, Printer::default());
-        // A 0.6 mm nozzle on 0.3 mm layers: the line, the gap above and the overhang follow.
+        // As SolidCraft works the gap's rule out, 0.75 × 0.4 is a hair over 0.3.
+        let p = read(&mut d).unwrap().printer;
+        assert!(near(p.gap, 0.3) && p == Printer { gap: p.gap, ..Printer::default() }, "{p:?}");
+        // A 0.6 mm nozzle on 0.3 mm layers: the line, the gaps and the overhang follow.
         d.change(json!({"print_nozzle": "0.6 mm", "print_layer": "0.3 mm"}));
         let p = read(&mut d).unwrap().printer;
-        assert!(near(p.line, 0.63) && near(p.gap_z, 0.6) && near(p.overhang, overhang_limit(0.63, 0.3)), "{p:?}");
-        // A 0.25 mm nozzle on 0.2 mm layers: arctan(0.65625) is 33.3°, kept at 35°.
+        assert!(near(p.line, 0.63) && near(p.gap, 0.45) && near(p.gap_z, 0.6) && near(p.overhang, overhang_limit(0.63, 0.3)), "{p:?}");
+        // A 0.25 mm nozzle on 0.2 mm layers: arctan(0.65625) is 33.3°, kept at 35°; the gap side
+        // by side is kept at 0.3.
         d.change(json!({"print_nozzle": "0.25 mm", "print_layer": "0.2 mm"}));
         let p = read(&mut d).unwrap().printer;
-        assert!(near(p.line, 0.2625) && near(p.gap_z, 0.4) && p.overhang == 35.0, "{p:?}");
+        assert!(near(p.line, 0.2625) && near(p.gap, 0.3) && near(p.gap_z, 0.4) && p.overhang == 35.0, "{p:?}");
         // Written back as read, they stay rules.
         let s = read(&mut d).unwrap();
         write(&mut d, &s, &s, false).unwrap();
         assert_eq!(d.expression("print_line"), "1.05 * print_nozzle");
+        assert_eq!(d.expression("print_gap"), GAP_RULE);
         assert_eq!(d.expression("print_overhang"), OVERHANG_RULE);
         // A value set apart from its rule stays a number and no longer follows; the overhang,
         // still what its rule gives, goes on following the line set.

@@ -1,0 +1,100 @@
+{
+  "entry": "layout",
+  "description": "A gear cut from 3 mm sheet and one from 6 mm: each on a sheet of its own, the thickness read from its body",
+  "params": {},
+  "design": "two-sheets.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "placed": 2,
+        "sheets": [
+          {
+            "thickness_mm": 3.0,
+            "parts": [
+              "Gear z12 m2"
+            ]
+          },
+          {
+            "thickness_mm": 6.0,
+            "parts": [
+              "Gear z16 m2"
+            ]
+          }
+        ]
+      }
+    },
+    "model": {
+      "body_count": 4,
+      "total": {
+        "volume_mm3": 11446.92
+      },
+      "bodies": [
+        {
+          "name": "Gear z12 m2",
+          "volume_mm3": 1213.719,
+          "bbox": {
+            "min": [
+              -14.05,
+              -14.05,
+              0.0
+            ],
+            "max": [
+              14.05,
+              14.05,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Gear z16 m2",
+          "volume_mm3": 4509.743,
+          "bbox": {
+            "min": [
+              -18.05,
+              -18.05,
+              0.0
+            ],
+            "max": [
+              18.05,
+              18.05,
+              6.0
+            ]
+          }
+        },
+        {
+          "name": "Gear z16 m2 (Layout sheet 2:1/Gear z16 m2:2)",
+          "volume_mm3": 4509.743,
+          "bbox": {
+            "min": [
+              401.05,
+              -15.05,
+              0.0
+            ],
+            "max": [
+              437.15,
+              21.05,
+              6.0
+            ]
+          }
+        },
+        {
+          "name": "Gear z12 m2 (Layout sheet 1:1/Gear z12 m2:2)",
+          "volume_mm3": 1213.719,
+          "bbox": {
+            "min": [
+              61.05,
+              -15.05,
+              0.0
+            ],
+            "max": [
+              89.15,
+              13.05,
+              3.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

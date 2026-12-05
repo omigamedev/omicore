@@ -1,0 +1,41 @@
+{
+  "entry": "balljoint",
+  "description": "A printed ball stud, standing on its flange",
+  "params": {
+    "kind": "stud"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Ball stud 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 163.2983
+      },
+      "bodies": [
+        {
+          "name": "Ball stud 6",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              -3.7506,
+              -3.7506,
+              0.0
+            ],
+            "max": [
+              3.7506,
+              3.7506,
+              8.5921
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

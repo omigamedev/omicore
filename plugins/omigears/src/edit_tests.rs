@@ -1,17 +1,19 @@
-//! Edit gear, against the fake host's model design (`omicore::fake`).
+//! Edit gear, against the fake host's model design (`omicore::fake`): omicore's flow, as OmiGears'
+//! gears take it.
 
 use super::*;
+use crate::model::Place;
 use crate::tests::Fake;
+use crate::{entries, Failure, Host, EDIT, EDITABLE};
 use omicore::fake::Feat;
-use serde_json::json;
 use std::f64::consts::FRAC_PI_2;
 
 fn run(h: &mut Fake, entry: &str, params: Value) -> Value {
-    execute(h, entry, &params).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"))
+    EDIT.execute(h, entry, &params).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"))
 }
 
 fn refused(h: &mut Fake, entry: &str, params: Value) -> &'static str {
-    match execute(h, entry, &params) {
+    match EDIT.execute(h, entry, &params) {
         Err(Failure::Input(field, _)) => field,
         other => panic!("{entry} {params}: {other:?}"),
     }
@@ -21,15 +23,41 @@ fn near(a: [f64; 3], b: [f64; 3]) {
     assert!((0..3).all(|i| (a[i] - b[i]).abs() < 1e-9), "{a:?} is not {b:?}");
 }
 
+/// A row-major 3 x 4 matrix, as the fake keeps a placement, as a placement.
+fn place_of(m: &[f64]) -> Place {
+    let column = |c: usize| [m[c], m[4 + c], m[8 + c]];
+    Place { x: column(0), y: column(1), z: column(2), at: column(3) }
+}
+
+#[test]
+fn every_gear_entry_is_editable_and_edit_gear_keeps_its_name() {
+    assert_eq!(EDITABLE.to_vec(), entries::all().iter().map(|e| e.name).collect::<Vec<_>>());
+    let edit = EDIT.entry();
+    assert_eq!((edit.name, edit.title, edit.group, edit.icon, edit.read), ("edit", "Edit gear", "Gears", "icons/edit.svg", true));
+    assert_eq!((edit.fields[0].key, edit.fields[0].title, edit.fields[0].link), ("gear", "Gear", Some("https://github.com/omigamedev/omigears#editing-a-gear")));
+}
+
 #[test]
 fn a_gear_is_recorded_and_edit_gear_reopens_its_form() {
     let mut h = Fake::default();
     let out = run(&mut h, "spur", json!({"teeth": 24, "bore": 5}));
     assert_eq!(out["record"], json!("1"));
     let record = &h.storage["records"]["1"];
-    assert_eq!((record["entry"].clone(), record["v"].clone()), (json!("spur"), json!(2)));
+    assert_eq!((record["entry"].clone(), record["v"].clone()), (json!("spur"), json!(3)));
     assert_eq!(record["params"], json!({"teeth": 24, "bore": 5}));
-    assert_eq!(record["steps"], json!([{"part": 1, "occurrence": 2}, {"sketch": 3}, {"feature": 4, "command": "solid.extrude", "body": "Spur gear z24 m2"}]));
+    // Each step as the plugin made it, the sketch and the extrude with their fingerprints.
+    let mut steps = record["steps"].clone();
+    for step in steps.as_array_mut().unwrap().iter_mut().skip(1) {
+        assert!(step.as_object_mut().unwrap().remove("sum").is_some_and(|s| s.is_string()), "{step}");
+    }
+    assert_eq!(
+        steps,
+        json!([
+            {"part": 1, "occurrence": 2, "name": "Spur gear z24 m2"},
+            {"sketch": 3, "name": "Spur gear z24 m2 profile"},
+            {"feature": 4, "command": "solid.extrude", "body": "Spur gear z24 m2", "name": "Spur gear z24 m2"},
+        ])
+    );
     // A second gear gets the next key.
     assert_eq!(run(&mut h, "spur", json!({}))["record"], json!("2"));
     // Edit gear, on the first one's body or one of its faces.
@@ -63,27 +91,39 @@ fn an_edit_changes_the_gear_in_place() {
     assert_eq!(h.timeline.iter().map(|f| f.id).collect::<Vec<_>>(), [3, 4, later]);
     assert_eq!(h.comps[0].name, "Spur gear z24 m2");
     assert_eq!(h.bodies()[0], ("Spur gear z24 m2".to_string(), 4));
-    // The sketch took a fresh one's contents, and the extrude its new inputs under the old name.
+    // The sketch took a fresh one's contents, which then went, and stays on its plane. The
+    // extrude, on other curves now (24 teeth for 20), is redefined with its inputs as they were,
+    // so that SolidCraft finds its profile again, and renamed.
     let replace = h.args("sketch.replace")[0];
     assert_eq!((replace["sketch"].clone(), replace["keep_ids"].clone()), (json!(3), json!(true)));
-    assert_eq!(h.args("timeline.delete")[0], &json!({"feature": replace["from"]}));
-    assert_eq!(h.args("sketch.redefine")[0], &json!({"sketch": 3, "flip": false, "author_path": [2], "plane": "XY", "offset": 0.0}));
+    assert_eq!(h.args("timeline.delete")[0], &json!({"features": [replace["from"]]}));
+    assert!(h.args("sketch.redefine").is_empty());
+    let reshaped = h.args("timeline.redefine");
+    assert_eq!(reshaped.len(), 1);
+    assert_eq!((reshaped[0]["feature"].clone(), reshaped[0]["command"].clone()), (json!(4), json!("solid.extrude")));
     let splines = h.timeline[0].args["sketch"]["curves"].as_array().unwrap().iter().filter(|c| c["type"] == json!("spline")).count();
     assert_eq!(splines, 48, "two flanks for each of 24 teeth");
-    let redefine = h.args("timeline.redefine")[0];
-    assert_eq!((redefine["feature"].clone(), redefine["command"].clone(), redefine["params"]["body_name"].clone()), (json!(4), json!("solid.extrude"), json!("Spur gear z20 m2")));
-    assert_eq!(redefine["params"]["sketch"], json!(3));
     // All of it with the history rolled back to before the gear, and forward again once; names
     // change when every body is back.
     let names = h.names();
     let at = |c: &str| names.iter().position(|n| *n == c).unwrap_or_else(|| panic!("no {c}"));
     assert_eq!(h.args("timeline.roll_to"), [&json!({"position": 0})]);
-    assert!(at("timeline.roll_to") < at("timeline.add") && at("timeline.redefine") < at("timeline.roll_to_end") && at("timeline.roll_to_end") < at("body.rename"));
+    assert!(at("timeline.roll_to") < at("timeline.add") && at("sketch.replace") < at("timeline.roll_to_end") && at("timeline.roll_to_end") < at("body.rename"));
     assert_eq!(h.marker, None);
-    // The record has the new inputs laid over the old ones, and the same steps.
+    // The record has the new inputs laid over the old ones, and the same steps under their new
+    // names: one write.
     let record = &h.storage["records"]["1"];
     assert_eq!(record["params"], json!({"teeth": 24, "bore": 5, "fit": "exact"}));
-    assert_eq!(record["steps"], json!([{"part": 1, "occurrence": 2}, {"sketch": 3}, {"feature": 4, "command": "solid.extrude", "body": "Spur gear z24 m2"}]));
+    let step = &record["steps"][2];
+    assert_eq!((step["feature"].clone(), step["body"].clone(), step["name"].clone()), (json!(4), json!("Spur gear z24 m2"), json!("Spur gear z24 m2")));
+    assert_eq!(h.args("storage.patch").len(), 1);
+    // Thicker: the extrude takes its new inputs under the old name, and keeps its sketch.
+    h.forget_calls();
+    run(&mut h, "spur", json!({"thickness": 12, "op": "1"}));
+    let redefine = h.args("timeline.redefine")[0];
+    assert_eq!((redefine["feature"].clone(), redefine["command"].clone(), redefine["params"]["body_name"].clone()), (json!(4), json!("solid.extrude"), json!("Spur gear z24 m2")));
+    assert_eq!(redefine["params"]["sketch"], json!(3));
+    assert!(h.args("sketch.replace").is_empty());
 }
 
 #[test]
@@ -117,7 +157,7 @@ fn an_edit_keeps_the_gear_where_the_user_put_it() {
     close(face("Spur gear z20 m2"), user.point([8.75, 0.0, 0.0]));
     close(face("Spur gear z40 m2"), place_of(&h.placement(6).unwrap()).point([18.75, 0.0, 0.0]));
     assert!(h.print_faces.iter().all(|(b, _, _)| b != "Spur gear z30 m2"), "the mate's mark went with its old name");
-    // The planner's reads are the run's: the design is asked once.
+    // The plan's reads are the run's: the design is asked once.
     assert_eq!((h.args("plugin.preview").len(), h.args("parameters.list").len()), (1, 0), "machined: no profile");
     h.forget_calls();
     run(&mut h, "spur", json!({"mate_teeth": 30, "op": "1"}));
@@ -134,7 +174,7 @@ fn joints_are_made_again_and_turned_as_far_as_they_were() {
     let mut h = Fake::default();
     run(&mut h, "spur", json!({"mate_teeth": 30}));
     assert_eq!(h.joints.iter().map(|j| j.id).collect::<Vec<_>>(), [9, 10]);
-    assert_eq!(h.storage["records"]["1"]["steps"].as_array().unwrap()[6..], [json!({"joint": 9}), json!({"joint": 10})]);
+    assert_eq!(h.storage["records"]["1"]["steps"].as_array().unwrap()[6..], [json!({"joint": 9, "name": "Spur gear z20 m2 axis"}), json!({"joint": 10, "name": "Spur gear z30 m2 axis"})]);
     // The user turned the gears: the first by 30 degrees, the second following.
     h.joints[0].value = 30.0;
     h.joints[1].value = -20.0;
@@ -155,7 +195,7 @@ fn joints_are_made_again_and_turned_as_far_as_they_were() {
     let at = |c: &str| names.iter().position(|n| *n == c).unwrap();
     assert!(at("joint.delete") < at("occurrence.move") && at("occurrence.move") < at("joint.as_built"));
     let steps = h.storage["records"]["1"]["steps"].as_array().unwrap().clone();
-    assert_eq!(steps[6..], [json!({"joint": new[0]}), json!({"joint": new[1]})]);
+    assert_eq!(steps[6..].iter().map(|s| s["joint"].clone()).collect::<Vec<_>>(), [json!(new[0]), json!(new[1])]);
 }
 
 #[test]
@@ -175,7 +215,7 @@ fn a_part_that_takes_other_steps_is_rebuilt_in_its_component() {
     assert_eq!((h.marker, h.active), (None, 0));
     let steps = h.storage["records"]["1"]["steps"].as_array().unwrap().clone();
     assert_eq!(steps.len(), 5);
-    assert_eq!(steps[0], json!({"part": 1, "occurrence": 2}));
+    assert_eq!(steps[0], json!({"part": 1, "occurrence": 2, "name": "Spur gear z20 m2"}));
     assert!(steps[1..].iter().all(|s| s.get("sketch").or_else(|| s.get("feature")).and_then(Value::as_u64).is_some_and(|id| id > 5)), "{steps:?}");
 }
 
@@ -196,6 +236,24 @@ fn a_mate_left_out_is_deleted_and_one_asked_for_is_made() {
     assert_eq!((h.comps.len(), h.joints.len(), h.timeline.len()), (2, 2, 4));
     assert_eq!(out["components"], json!(["Spur gear z20 m2", "Spur gear z30 m2"]));
     near(place_of(&h.placement(h.comps[1].placed[0].0).unwrap()).at, [50.0, 0.0, 0.0]);
+}
+
+#[test]
+fn a_new_mate_named_as_the_gear_was_is_renamed_once_the_gear_has_its_new_name() {
+    // The gear goes from 20 teeth to 30 and gains a mate of 20: the mate's names are the gear's
+    // until the gear takes its new ones.
+    let mut h = Fake::default();
+    run(&mut h, "spur", json!({}));
+    let out = run(&mut h, "spur", json!({"teeth": 30, "mate_teeth": 20, "op": "1"}));
+    assert_eq!(out["components"], json!(["Spur gear z30 m2", "Spur gear z20 m2"]));
+    assert_eq!(h.comps.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Spur gear z30 m2", "Spur gear z20 m2"]);
+    // The mate's steps are made where the gear's begin in the timeline, the history marker being
+    // back there, and take their names once the gear's are free.
+    assert_eq!(h.features(), ["Spur gear z20 m2 profile", "Spur gear z20 m2", "Spur gear z30 m2 profile", "Spur gear z30 m2"]);
+    assert_eq!(h.timeline.iter().map(|f| f.component).collect::<Vec<_>>(), [h.comps[1].id, h.comps[1].id, 1, 1]);
+    assert_eq!(h.bodies().iter().map(|(b, _)| b.as_str()).collect::<Vec<_>>(), ["Spur gear z20 m2", "Spur gear z30 m2"]);
+    let steps = &h.storage["records"]["1"]["steps"];
+    assert_eq!((steps[3]["name"].clone(), steps[5]["body"].clone()), (json!("Spur gear z20 m2"), json!("Spur gear z20 m2")));
 }
 
 #[test]
@@ -254,11 +312,17 @@ fn a_gear_from_before_parts_is_rebuilt_as_a_part() {
     assert_eq!(h.features(), ["Spur gear z22 m2 profile", "Spur gear z22 m2"]);
     assert_eq!(out["fit"], json!({"made_by": "custom", "backlash_mm": 0.0, "bore_clearance_mm": 0.0, "running_clearance_mm": 0.1}));
     let record = &h.storage["records"]["1"];
-    assert_eq!(record["v"], json!(2));
+    assert_eq!(record["v"], json!(3));
     assert!(record["params"].get("flank_points").is_none());
-    assert_eq!(record["steps"][0], json!({"part": 3, "occurrence": 4}));
+    assert_eq!(record["steps"][0], json!({"part": 3, "occurrence": 4, "name": "Spur gear z22 m2"}));
+    // Its fits were its own: nothing to say of 0.50.3's printed holes.
+    assert!(out.get("warnings").is_none_or(|w| !w.to_string().contains("OmiGears 0.50")), "{out}");
     // What other entries' old inputs meant.
-    let old = |entry: &str, params: Value| merged(&Record { entry: entry.into(), params, steps: Vec::new(), home: 0, format: 1 }, &json!({}));
+    let old = |entry: &str, params: Value| {
+        let mut map = params.as_object().cloned().unwrap();
+        assert_eq!(older(entry, 1, &mut map, &entries::find(entry).unwrap()), None);
+        Value::Object(map)
+    };
     assert_eq!(old("bevel", json!({}))["mate"], json!(false));
     assert_eq!(old("cycloidal", json!({"build": "gear"}))["mate"], json!(false));
     assert_eq!(old("cycloidal", json!({}))["mate"], json!(true));
@@ -270,21 +334,21 @@ fn a_gear_from_before_parts_is_rebuilt_as_a_part() {
 fn an_op_that_names_no_gear_is_refused_and_newer_data_is_left_alone() {
     let mut h = Fake::default();
     run(&mut h, "spur", json!({}));
-    assert_eq!(refused(&mut h, "spur", json!({"op": "7"})), OP);
-    assert_eq!(refused(&mut h, "helical", json!({"op": "1"})), OP);
+    assert_eq!(refused(&mut h, "spur", json!({"op": "7"})), "op");
+    assert_eq!(refused(&mut h, "helical", json!({"op": "1"})), "op");
     // A refused input changes nothing: the edit only read the plugin's data, and a new gear
     // not even that.
     h.forget_calls();
     assert_eq!(refused(&mut h, "spur", json!({"teeth": 3, "op": "1"})), "teeth");
-    assert_eq!(h.names(), ["storage.get"]);
+    assert_eq!(h.names(), ["storage.get-document"]);
     h.forget_calls();
     assert_eq!(refused(&mut h, "spur", json!({"teeth": 3})), "teeth");
     assert!(h.calls.is_empty());
     // A newer OmiGears' data: gears are made, nothing is recorded, and none is edited.
-    let mut h = Fake { read_only: true, storage: json!({"records": {"1": {"entry": "spur", "params": {}, "steps": [], "v": 9}}}), ..Fake::default() };
+    let mut h = Fake { read_only: true, storage: json!({"data_format": 2, "records": {"1": {"entry": "spur", "params": {}, "steps": [], "v": 9}}}), ..Fake::default() };
     let out = run(&mut h, "spur", json!({}));
     assert!(out.get("record").is_none());
-    assert_eq!(refused(&mut h, "spur", json!({"op": "1"})), OP);
+    assert_eq!(refused(&mut h, "spur", json!({"op": "1"})), "op");
 }
 
 #[test]
@@ -380,47 +444,105 @@ fn a_step_of_the_gear_that_fails_undoes_the_edit() {
     assert_eq!(out["failing"], json!([{"feature": "Bracket", "error": "lost its face"}]));
     // One of the gear's own fails the run, which SolidCraft then undoes.
     h.timeline[1].error = Some("the profile is open".into());
-    match execute(&mut h, "spur", &json!({"teeth": 24, "op": "1"})) {
+    match EDIT.execute(&mut h, "spur", &json!({"teeth": 24, "op": "1"})) {
         Err(Failure::Command(name, why)) => assert!(name.starts_with("Spur gear") && why.contains("the profile is open"), "{name}: {why}"),
         other => panic!("{other:?}"),
     }
 }
 
-#[test]
-fn renames_wait_for_each_other_and_leave_what_is_taken() {
-    let item = |key: u64, now: &str, to: &str| (key, now.to_string(), to.to_string());
-    let mut log = Vec::new();
-    let done = settle(
-        vec![item(1, "A", "B"), item(2, "B", "A"), item(3, "C", "Taken"), item(4, "D", "E"), item(5, "Same", "Same"), item(6, "case", "Case")],
-        ["A", "B", "C", "D", "Same", "Taken", "case"].map(String::from).to_vec(),
-        &mut |key, from, to| {
-            log.push(format!("{key}: {from} -> {to}"));
-            true
-        },
-    );
-    assert_eq!(log, ["4: D -> E", "6: case -> Case", "1: A -> OmiGears edit 1", "2: B -> A", "1: OmiGears edit 1 -> B"]);
-    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
-    assert_eq!(done, [pair("D", "E"), pair("case", "Case"), pair("B", "A"), pair("A", "B")]);
-    // A rename SolidCraft refuses leaves the name as it is.
-    let done = settle(vec![item(1, "A", "B")], vec!["A".to_string()], &mut |_, _, _| false);
-    assert!(done.is_empty());
+/// What SolidCraft hands `entry` for a script's call, as it reads OmiGears' `plugin.json`.
+fn passed(entry: &str, script: &Value) -> Value {
+    omicore::fake::passed(&crate::plugin_json(), entry, script)
 }
 
 #[test]
-fn records_read_back_as_written() {
-    let steps = vec![
-        Step::Part { component: 1, occurrence: 2, at: None },
-        Step::Sketch(3),
-        Step::Feature { id: 4, command: "solid.extrude".into(), body: Some("Gear".into()) },
-        Step::Feature { id: 5, command: "solid.extrude".into(), body: None },
-        Step::Part { component: 6, occurrence: 7, at: Some(Place::shift([50.0, 0.0, 0.0]).matrix()) },
-        Step::Copy { of: 6, occurrence: 8, at: Some(Place::about_z(1.0).matrix()) },
-        Step::Joint(9),
-    ];
-    let record = Record { entry: "spur".into(), params: json!({"teeth": 20}), steps: steps.clone(), home: 12, format: FORMAT };
-    let back = Record::from_json(&record.to_json()).unwrap();
-    assert_eq!((back.steps, back.home, back.format, back.entry), (steps, 12, FORMAT, "spur".to_string()));
-    // A record from before parts has no format and no home.
-    let old = Record::from_json(&json!({"entry": "spur", "params": {}, "steps": [{"sketch": 1}, {"feature": 2, "command": "solid.extrude"}]})).unwrap();
-    assert_eq!((old.format, old.home, old.steps.len()), (1, 0, 2));
+fn a_scripts_edit_keeps_the_inputs_whose_controllers_the_record_holds() {
+    // A custom fit and a D bore: the backlash, the bore clearance and the flat, given alone, reach
+    // the edit, which finds the fit and the shape in the record.
+    let mut h = Fake::default();
+    run(&mut h, "spur", json!({"fit": "custom", "backlash": 0.05, "clearance": 0.1, "bore": 5, "bore_shape": "d"}));
+    for script in [json!({"backlash": 0.3, "op": "1"}), json!({"clearance": 0.25, "op": "1"}), json!({"bore_flat": 4.2, "op": "1"})] {
+        assert_eq!(passed("spur", &script), script, "SolidCraft keeps it");
+        run(&mut h, "spur", script);
+    }
+    let out = run(&mut h, "spur", json!({"teeth": 22, "op": "1"}));
+    assert_eq!(out["fit"], json!({"made_by": "custom", "backlash_mm": 0.3, "bore_clearance_mm": 0.25, "running_clearance_mm": 0.35}));
+    assert_eq!(out["bore"]["across_flat_mm"], json!(4.2));
+    // Written as declared, their conditions lose them: the fit is missing from the call.
+    let mut declared = entries::all();
+    declared.push(EDIT.entry());
+    let as_declared = omicore::manifest::manifest(&crate::META, &declared, &EDIT.commands(&crate::COMMANDS), false);
+    assert_eq!(omicore::fake::passed(&as_declared, "spur", &json!({"backlash": 0.3, "op": "1"})), json!({"op": "1"}));
+    // A custom chain's pitch, rollers and width.
+    let mut h = Fake::default();
+    run(&mut h, "sprocket", json!({"chain": "custom"}));
+    for script in [json!({"roller_diameter": 6.35, "op": "1"}), json!({"pitch": 9.525, "op": "1"}), json!({"inner_width": 5.72, "op": "1"})] {
+        assert_eq!(passed("sprocket", &script), script, "SolidCraft keeps it");
+        run(&mut h, "sprocket", script);
+    }
+    let out = run(&mut h, "sprocket", json!({"teeth": 20, "op": "1"}));
+    assert_eq!((out["chain"].clone(), out["pitch_mm"].clone(), out["roller_diameter_mm"].clone()), (json!("custom"), json!(9.525), json!(6.35)));
+    assert_eq!(h.storage["records"]["1"]["params"]["inner_width"], json!(5.72));
+}
+
+#[test]
+fn an_edit_refuses_an_input_the_recorded_inputs_leave_unread() {
+    // A 48P gear given a module alone: the tooth size in the record leaves the module unread.
+    let mut h = Fake::default();
+    run(&mut h, "spur", json!({"tooth_size": "48p"}));
+    h.forget_calls();
+    match EDIT.execute(&mut h, "spur", &json!({"module": 1, "op": "1"})) {
+        Err(Failure::Input("module", why)) => assert_eq!(why, "does not apply to this gear as it was made: it applies when tooth_size is module, and its tooth_size is 48p. Give tooth_size with it"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(h.names(), ["storage.get-document"], "refused before anything is asked of the design");
+    // Given with the tooth size it asks for, the module applies.
+    let out = run(&mut h, "spur", json!({"tooth_size": "module", "module": 1, "op": "1"}));
+    assert_eq!((out["edited"].clone(), out["body"].clone()), (json!("in place"), json!("Spur gear z20 m1")));
+    // A printed gear's backlash, without the custom fit that would read it.
+    assert_eq!(refused(&mut h, "spur", json!({"backlash": 0.3, "op": "1"})), "backlash");
+    assert_eq!(run(&mut h, "spur", json!({"fit": "custom", "backlash": 0.3, "op": "1"}))["fit"]["backlash_mm"], json!(0.3));
+}
+
+#[test]
+fn a_printed_gear_recorded_by_0_50_3_keeps_its_holes_as_they_were_made() {
+    let said = |out: &Value| out.get("warnings").and_then(Value::as_array).is_some_and(|w| w.iter().any(|w| w.as_str().is_some_and(|w| w.starts_with("made by OmiGears 0.50"))));
+    let mut h = Fake::default();
+    run(&mut h, "spur", json!({"bore": 5}));
+    // As OmiGears 0.50.3 recorded it: format 2.
+    h.storage["records"]["1"]["v"] = json!(2);
+    // The form opens with the fits it was made with, as a custom fit, and Edit gear says why.
+    let opened = run(&mut h, "edit", json!({"gear": [{"type": "body", "name": "Spur gear z20 m2"}]}));
+    assert_eq!(h.forms[0].1, json!({"bore": 5, "fit": "custom", "clearance": 0.2, "backlash": 0.1, "op": "1"}));
+    assert!(said(&opened), "{opened}");
+    // A script's edit keeps them too, says so, and records them as this version reads them.
+    let out = run(&mut h, "spur", json!({"teeth": 24, "op": "1"}));
+    assert_eq!(out["edited"], json!("in place"));
+    assert_eq!(out["fit"], json!({"made_by": "custom", "backlash_mm": 0.1, "bore_clearance_mm": 0.2, "running_clearance_mm": 0.3}));
+    assert_eq!(out["bore"]["drawn_mm"], json!(5.2));
+    assert!(said(&out), "{out}");
+    let record = &h.storage["records"]["1"];
+    assert_eq!((record["v"].clone(), record["params"]["fit"].clone(), record["params"]["clearance"].clone()), (json!(3), json!("custom"), json!(0.2)));
+    assert!(!said(&run(&mut h, "spur", json!({"teeth": 26, "op": "1"}))), "the record is this version's now");
+    // Made by 3D printing, chosen in the edit: the printer profile's fits, and nothing said.
+    h.storage["records"]["1"]["v"] = json!(2);
+    h.storage["records"]["1"]["params"] = json!({"bore": 5});
+    let out = run(&mut h, "spur", json!({"fit": "print", "op": "1"}));
+    assert_eq!((out["fit"]["bore_clearance_mm"].clone(), said(&out)), (json!(0.35), false));
+    // Other entries: the module 0.50.3's printed backlash followed, and parts with no teeth in
+    // mesh; a gear it machined, or fitted by hand, was made as this version makes it.
+    let old = |entry: &str, params: Value| {
+        let mut map = params.as_object().cloned().unwrap();
+        let note = older(entry, 2, &mut map, &entries::find(entry).unwrap());
+        (Value::Object(map), note.is_some())
+    };
+    assert_eq!(old("helical", json!({"module": 3})), (json!({"module": 3, "fit": "custom", "clearance": 0.2, "backlash": 0.12}), true));
+    assert_eq!(old("cycloidal-drive", json!({})).0["backlash"], json!(0.1));
+    assert_eq!(old("pulley", json!({})), (json!({"fit": "custom", "clearance": 0.2}), true));
+    assert_eq!(old("spur", json!({"fit": "exact", "bore": 5})), (json!({"fit": "exact", "bore": 5}), false));
+    assert_eq!(old("spur", json!({"fit": "custom", "clearance": 0.1})), (json!({"fit": "custom", "clearance": 0.1}), false));
+    // A record of this version's format is read as it is, whatever format comes after it.
+    let mut map = json!({"bore": 5}).as_object().cloned().unwrap();
+    assert_eq!(older("spur", 3, &mut map, &entries::find("spur").unwrap()), None);
+    assert_eq!(Value::Object(map), json!({"bore": 5}));
 }

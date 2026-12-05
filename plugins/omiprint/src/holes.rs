@@ -18,22 +18,9 @@ use std::f64::consts::{FRAC_1_SQRT_2, PI};
 /// A refusal: the input to change, and why.
 pub type Refusal = (&'static str, String);
 
-/// A thread printed in the part, M6 and up (the fastener notes, section 5): its nominal diameter,
-/// coarse pitch and the tap drill ISO 2306 gives, which `solid.hole` tabulates too.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Thread {
-    pub name: &'static str,
-    pub d: f64,
-    pub pitch: f64,
-    pub drill: f64,
-}
-
-pub const THREADS: [Thread; 4] = [
-    Thread { name: "M6", d: 6.0, pitch: 1.0, drill: 5.0 },
-    Thread { name: "M8", d: 8.0, pitch: 1.25, drill: 6.8 },
-    Thread { name: "M10", d: 10.0, pitch: 1.5, drill: 8.5 },
-    Thread { name: "M12", d: 12.0, pitch: 1.75, drill: 10.2 },
-];
+/// A thread printed in the part, M6 and up: omicore's table, with its nominal diameter, coarse
+/// pitch and tap drill ([`omicore::hardware::PRINTED_THREADS`]).
+pub use omicore::hardware::{PrintedThread as Thread, PRINTED_THREADS as THREADS};
 
 /// The screw a pilot hole is for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -344,6 +331,27 @@ fn blind(spec: &Spec, site: &Site) -> Option<f64> {
     (spec.depth > 0.0 && spec.depth < site.thickness - 1e-6).then_some(spec.depth)
 }
 
+/// Whether a blind hole of radius `r`, `depth` deep from a face that looks down, leaves a layer of
+/// part over the tip of the 90° cone that ends it: a tip on the far side, or within a layer of it,
+/// opens there.
+fn cone_fits(depth: f64, r: f64, site: &Site, p: &Printer) -> bool {
+    depth + kit::end_cone_height(r) <= site.thickness - p.layer + 1e-9
+}
+
+/// The deepest a blind hole of radius `r` from a face that looks down may go, its cone and a layer
+/// over it in the part (mm, to the hundredth below).
+fn deepest_coned(r: f64, site: &Site, p: &Printer) -> f64 {
+    ((site.thickness - p.layer - kit::end_cone_height(r)) * 100.0 + 1e-6).floor() / 100.0
+}
+
+/// The refusal of a blind depth asked for from a face that looks down whose cone would come out on
+/// the far side.
+fn refuse_coned(r: f64, site: &Site, p: &Printer) -> Refusal {
+    let most = deepest_coned(r, site, p);
+    let room = if most > 0.0 { format!("at most {most} mm, or 0 to go through") } else { "0, to go through".to_string() };
+    ("depth", format!("leaves less than a layer of part over the 90° cone that ends the hole from below, {} mm long: the part is {:.2} mm thick here; make it {room}", r6(kit::end_cone_height(r)), site.thickness))
+}
+
 /// Where a through hole's turned profile ends: a millimetre past the far side.
 fn far(site: &Site) -> f64 {
     r6(site.thickness + 1.0)
@@ -476,6 +484,9 @@ fn round_hole(plan: &mut Plan, spec: &Spec, site: &Site, p: &Printer, d: f64, de
             if depth.is_some() && !site.level {
                 return Err(refuse_leaning(site));
             }
+            if depth.is_some_and(|t| !cone_fits(t, r, site, p)) {
+                return Err(refuse_coned(r, site, p));
+            }
             let m = mouth(spec, site);
             let recess = if m > 0.0 { Recess::Countersink { diameter: r6(d + 2.0 * m), angle: 90.0 } } else { Recess::Plain };
             plan.cut("hole", Cut::Hole(Drill { diameter: d, depth, recess, tip: depth.map(|_| 90.0), thread: None }));
@@ -517,6 +528,9 @@ fn counterbore(plan: &mut Plan, spec: &Spec, site: &Site, p: &Printer, head: Hea
         Facing::Down => {
             if !site.level {
                 return Err(refuse_leaning(site));
+            }
+            if depth.is_some_and(|t| !cone_fits(t, r, site, p)) {
+                return Err(refuse_coned(r, site, p));
             }
             // The counterbore's top is a ceiling: on the layer grid, then bridged.
             let top = p.snap_up(site.height + cb_depth);
@@ -560,12 +574,17 @@ fn countersink(plan: &mut Plan, spec: &Spec, site: &Site, p: &Printer, head: Hea
     let d = clearance_diameter(spec, p);
     let (r, cs_d) = (d / 2.0, r6(hardware::compensated(cs, p.hole_comp)));
     let cs_r = cs_d / 2.0;
-    let cone = cs_r - r;
     let depth = blind(spec, site);
+    // One that opens downwards is cut as wide as prints, and the narrower it is, the deeper its cone.
+    let falls_back = site.facing == Facing::Down && !kit::countersink_prints(hardware::COUNTERSINK_ANGLE, p.overhang);
+    let angle = if falls_back { kit::countersink_fallback(p.overhang) } else { hardware::COUNTERSINK_ANGLE };
+    let cone = r6((cs_r - r) / (angle / 2.0).to_radians().tan());
     if cone >= site.thickness {
         return Err(("faces", format!("the part is {:.2} mm thick here, less than the countersink's {:.2} mm", site.thickness, cone)));
     }
-    let mut angle = hardware::COUNTERSINK_ANGLE;
+    if depth.is_some_and(|t| t <= cone + p.layer) {
+        return Err(("depth", format!("must be more than the countersink's {cone} mm, or 0 to go through")));
+    }
     match site.facing {
         Facing::Up => {
             plan.cut("hole", Cut::Hole(Drill { diameter: d, depth, recess: Recess::Countersink { diameter: cs_d, angle }, tip: None, thread: None }));
@@ -575,16 +594,18 @@ fn countersink(plan: &mut Plan, spec: &Spec, site: &Site, p: &Printer, head: Hea
             if !site.level {
                 return Err(refuse_leaning(site));
             }
-            if !kit::countersink_prints(angle, p.overhang) {
-                angle = kit::countersink_fallback(p.overhang);
-                plan.warnings.push(format!("a 90° countersink opening downwards overhangs 45°, past the profile's {:.1}° limit: it is cut at {angle:.1}°, so the head bears on its rim", p.overhang));
+            if depth.is_some_and(|t| !cone_fits(t, r, site, p)) {
+                return Err(refuse_coned(r, site, p));
+            }
+            if falls_back {
+                plan.warnings.push(format!("a 90° countersink opening downwards overhangs 45°, past the profile's {:.1}° limit: it is cut at {angle:.1}°, {cone} mm deep, so the head bears on its rim", p.overhang));
             }
             plan.cut("hole", Cut::Hole(Drill { diameter: d, depth, recess: Recess::Countersink { diameter: cs_d, angle }, tip: depth.map(|_| 90.0), thread: None }));
-            plan.notes.push("the countersink opens downwards: its flanks overhang 45°".into());
+            plan.notes.push(format!("the countersink opens downwards: its flanks overhang {:.1}°", angle / 2.0));
         }
         Facing::Side => {
             plan.cut("hole", Cut::Prism { outline: tear(r, p.layer), from: 0.0, to: depth });
-            plan.cut("countersink", Cut::Turn(vec![[0.0, 0.0], [cs_r, 0.0], [r, r6(cone)], [0.0, r6(cone)]]));
+            plan.cut("countersink", Cut::Turn(vec![[0.0, 0.0], [cs_r, 0.0], [r, cone], [0.0, cone]]));
             if p.overhang < 45.0 - 1e-9 {
                 plan.warnings.push(format!("the countersink's top overhangs 45°, past the profile's {:.1}° limit", p.overhang));
             }
@@ -621,6 +642,10 @@ fn insert_pocket(plan: &mut Plan, spec: &Spec, site: &Site, p: &Printer, insert:
         Facing::Down => {
             if !site.level {
                 return Err(refuse_leaning(site));
+            }
+            if !cone_fits(depth, r, site, p) {
+                let cone = r6(kit::end_cone_height(r));
+                return Err(("faces", format!("the part is {:.2} mm thick here, and the {} insert's pocket from below needs {depth} mm, the {cone} mm cone that ends it and a layer over that: pick a thicker spot, a short insert or a nut trap", site.thickness, insert.name)));
             }
             plan.cut("pocket", Cut::Hole(Drill { diameter: d, depth: Some(depth), recess: Recess::Plain, tip: Some(90.0), thread: None }));
             if site.on_bed() && spec.bed_chamfer > 0.0 {
@@ -663,6 +688,9 @@ fn nut_face(plan: &mut Plan, spec: &Spec, site: &Site, p: &Printer, nut: Nut) ->
             if !site.level {
                 return Err(refuse_leaning(site));
             }
+            if depth.is_some_and(|t| !cone_fits(t, r, site, p)) {
+                return Err(refuse_coned(r, site, p));
+            }
             let top = p.snap_up(site.height + pd);
             pocket_depth = r6(top - site.height);
             plan.cut("pocket", Cut::Prism { outline: vec![polygon(&shape)], from: 0.0, to: Some(pocket_depth) });
@@ -699,7 +727,11 @@ fn nut_face(plan: &mut Plan, spec: &Spec, site: &Site, p: &Printer, nut: Nut) ->
 #[allow(clippy::too_many_arguments)]
 fn carried(plan: &mut Plan, spec: &Spec, site: &Site, p: &Printer, (r, d, depth): (f64, f64, Option<f64>), void: &Void, top: f64, (near, far_side): (f64, f64), up_face: bool) {
     let lh = p.layer;
-    let m = if up_face { spec.bevel } else { mouth(spec, site) };
+    // A void that opens on the face it is drilled from leaves the hole no mouth to bevel: drilled
+    // after the void, SolidCraft would put the bevel where the hole meets the part, at the void's
+    // ceiling, into the bridge layers.
+    let opens_on_face = !up_face && near <= 1e-9;
+    let m = if up_face { spec.bevel } else if opens_on_face { 0.0 } else { mouth(spec, site) };
     let recess = if m > 0.0 { Recess::Countersink { diameter: r6(d + 2.0 * m), angle: 90.0 } } else { Recess::Plain };
     let tip = (!up_face).then_some(()).and(depth).map(|_| 90.0);
     match spec.bridges {
@@ -774,6 +806,9 @@ fn nut_slot(plan: &mut Plan, spec: &Spec, site: &Site, p: &Printer, nut: Nut) ->
             if depth.is_some_and(|t| t <= above + 4.0 * lh) {
                 return Err(("depth", format!("must reach past the bridge layers over the nut, {} mm, or 0 to go through", r6(above + 4.0 * lh))));
             }
+            if depth.is_some_and(|t| !cone_fits(t, r, site, p)) {
+                return Err(refuse_coned(r, site, p));
+            }
             plan.cut("slot", Cut::Prism { outline: vec![polygon(&void)], from, to: Some(above) });
             carried(plan, spec, site, p, hole, &Void::Polygon(void.clone()), ceiling, (from, above), false);
             from
@@ -815,7 +850,16 @@ fn pilot_hole(plan: &mut Plan, spec: &Spec, site: &Site, p: &Printer, pilot: Pil
     };
     let r = pilot_d / 2.0;
     let asked = if spec.depth > 0.0 { spec.depth } else { auto_depth };
-    let depth = (asked < site.thickness - 1e-6).then_some(asked);
+    let mut depth = (asked < site.thickness - 1e-6).then_some(asked);
+    if site.facing == Facing::Down && depth.is_some_and(|t| !cone_fits(t, r, site, p)) {
+        // The cone that ends a pilot from below would come out on the far side: a depth asked for
+        // is refused; the screw's own depth goes through instead.
+        if spec.depth > 0.0 {
+            return Err(refuse_coned(r, site, p));
+        }
+        depth = None;
+        plan.notes.push(format!("the part is {:.2} mm thick here: the cone that would end the pilot from below would come out on the far side, so the pilot goes through", site.thickness));
+    }
     match site.facing {
         Facing::Up => {
             let recess = match relief {
@@ -870,12 +914,15 @@ fn tapped(plan: &mut Plan, spec: &Spec, site: &Site, p: &Printer, t: Thread) -> 
     if depth.is_some() && site.facing == Facing::Down && !site.level {
         return Err(refuse_leaning(site));
     }
-    // The drill as drawn: the tap drill and the hole compensation, but no more than 5 % over the
-    // tap drill, the most `solid.hole` takes.
-    let most = t.drill * 1.05;
-    let drill = r6(hardware::compensated(t.drill, p.hole_comp).min(most));
-    if hardware::compensated(t.drill, p.hole_comp) > most + 1e-9 {
-        plan.notes.push(format!("the thread's core is drawn {drill} mm: the hole compensation would take it past 5 % over the {} mm tap drill", t.drill));
+    // The drill as drawn: the standard tap drill. SolidCraft 0.54's `solid.hole` refuses a
+    // modelled thread's drill past it ("too little of the thread would engage"); 0.51 and 0.52 took up
+    // to 5 % more. So the hole compensation is not added to a printed thread's core.
+    let drill = r6(t.drill);
+    if site.facing == Facing::Down && depth.is_some_and(|d| !cone_fits(d, drill / 2.0, site, p)) {
+        return Err(refuse_coned(drill / 2.0, site, p));
+    }
+    if hardware::compensated(t.drill, p.hole_comp) > drill + 1e-9 {
+        plan.notes.push(format!("the thread's core is drawn at the {drill} mm tap drill, without the hole compensation: SolidCraft takes no wider drill for a modelled thread. If the screw binds, run a tap through or print at finer layers"));
     }
     // A 45° start chamfer, out to the thread's diameter and a pitch more.
     let mut start = r6(t.d + t.pitch.max(2.0 * spec.bevel));
@@ -993,6 +1040,35 @@ mod tests {
     }
 
     #[test]
+    fn a_blind_end_from_below_keeps_its_cone_and_a_layer_inside_the_part() {
+        // An M3 × 5.7 insert from the bed face: its pocket is 6.7 deep and its 90° cone 2.1 more,
+        // so it needs 8.8 mm and a layer over the tip. A 7 mm plate is refused, a 9 mm one takes it.
+        let insert = spec(Kind::Insert(hardware::INSERTS[2]));
+        assert_eq!(plan(&insert, &site(Facing::Down, 0.0, 7.0), &printer()).unwrap_err().0, "faces");
+        assert!(plan(&insert, &site(Facing::Down, 0.0, 9.0), &printer()).is_ok());
+        // From the top the pocket ends flat: the 7 mm plate takes it.
+        assert!(plan(&insert, &site(Facing::Up, 7.0, 7.0), &printer()).is_ok());
+        // A blind clearance hole 6 deep from below: its cone (1.8) and a layer need 8 mm.
+        let mut blind = spec(Kind::Clearance);
+        blind.depth = 6.0;
+        let e = plan(&blind, &site(Facing::Down, 0.0, 7.5), &printer()).unwrap_err();
+        assert_eq!(e.0, "depth");
+        assert!(e.1.contains("at most 5.5 mm"), "{}", e.1);
+        assert!(plan(&blind, &site(Facing::Down, 0.0, 8.0), &printer()).is_ok());
+        // A pilot at the screw's own depth goes through instead; a depth asked for is refused.
+        let pilot = spec(Kind::Pilot(Pilot::Pt(3.0)));
+        let p = plan(&pilot, &site(Facing::Down, 0.0, 8.0), &printer()).unwrap();
+        assert_eq!(p.sizes["depth_mm"], json!("through"));
+        assert_eq!(plan(&Spec { depth: 7.5, ..pilot }, &site(Facing::Down, 0.0, 8.0), &printer()).unwrap_err().0, "depth");
+        // The other blind ends from below: a counterbore's, a countersink's, a nut trap's, a thread's.
+        for kind in [Kind::Counterbore(Head::Iso4762), Kind::Countersink(Head::Iso7046), Kind::Nut(Nut::Iso4032, NutEntry::Face), Kind::Tapped(THREADS[0])] {
+            let s = Spec { depth: 6.5, ..spec(kind) };
+            assert_eq!(plan(&s, &site(Facing::Down, 0.0, 7.5), &printer()).unwrap_err().0, "depth", "{kind:?}");
+            assert!(plan(&s, &site(Facing::Down, 0.0, 12.0), &printer()).is_ok(), "{kind:?}");
+        }
+    }
+
+    #[test]
     fn a_hole_in_a_wall_is_a_teardrop_pointed_under_5_mm_and_truncated_from_5() {
         let p = plan(&spec(Kind::Clearance), &site(Facing::Side, 6.0, 40.0), &printer()).unwrap();
         let Cut::Prism { outline, from, to } = &p.cuts[0].1 else { panic!("{:?}", p.cuts) };
@@ -1057,6 +1133,26 @@ mod tests {
     }
 
     #[test]
+    fn a_countersinks_cone_is_measured_at_the_angle_it_is_cut() {
+        // ISO 7046-1 M3: Ø6.8 over a Ø3.6 hole, 1.6 deep at 90°, which a 1.8 mm plate holds from
+        // below. At a 40° limit it is cut at 80° there: 1.6 / tan 40° = 1.91 deep, more than 1.8.
+        let s = spec(Kind::Countersink(Head::Iso7046));
+        let steep = Printer { overhang: 40.0, ..printer() };
+        assert!(plan(&s, &site(Facing::Down, 0.0, 1.8), &printer()).is_ok());
+        let e = plan(&s, &site(Facing::Down, 0.0, 1.8), &steep).unwrap_err();
+        assert_eq!(e.0, "faces");
+        assert!(e.1.contains("1.91"), "{}", e.1);
+        // A blind depth no deeper than the cone and a layer leaves no hole under the head.
+        assert_eq!(plan(&Spec { depth: 1.7, ..s }, &site(Facing::Up, 10.0, 10.0), &printer()).unwrap_err().0, "depth");
+        assert!(plan(&Spec { depth: 3.0, ..s }, &site(Facing::Up, 10.0, 10.0), &printer()).is_ok());
+        // In a wall, where the cone is turned on its own past a shallower hole.
+        assert_eq!(plan(&Spec { depth: 1.5, ..s }, &site(Facing::Side, 10.0, 30.0), &printer()).unwrap_err().0, "depth");
+        // From below at 80°, deep enough: the cone is cut at the angle it was measured at.
+        let p = plan(&Spec { depth: 4.0, ..s }, &site(Facing::Down, 0.0, 10.0), &steep).unwrap();
+        assert_eq!(drill(&p).recess, Recess::Countersink { diameter: 6.8, angle: 80.0 });
+    }
+
+    #[test]
     fn an_insert_pocket_is_its_makers_hole_and_a_millimetre_deeper_than_the_insert() {
         let m3 = hardware::INSERTS[2];
         let s = spec(Kind::Insert(m3));
@@ -1086,6 +1182,9 @@ mod tests {
         // the first layer against elephant's foot.
         let p = plan(&s, &site(Facing::Down, 0.0, 10.0), &printer()).unwrap();
         assert_eq!(labels(&p), ["pocket", "hole", "bridge 1", "bridge 2", "bridge 3", "bridge 4", "bed relief"]);
+        // The hole's mouth is in the pocket: no bevel there, which would land on the bridge layers.
+        let Cut::Hole(drill) = &p.cuts[1].1 else { panic!() };
+        assert_eq!(drill.recess, Recess::Plain);
         let depths: Vec<(f64, Option<f64>)> = p.cuts[2..6].iter().map(|(_, c)| if let Cut::Prism { from, to, .. } = c { (*from, *to) } else { panic!() }).collect();
         assert_eq!(depths, [(2.8, Some(3.0)), (3.0, Some(3.2)), (3.2, Some(3.4)), (3.4, Some(3.6))]);
         // Each layer is one closed loop, and no layer reaches past the pocket.
@@ -1156,13 +1255,15 @@ mod tests {
     fn a_printed_thread_stands_upright_with_a_start_chamfer() {
         let s = spec(Kind::Tapped(THREADS[1]));
         let p = plan(&s, &site(Facing::Up, 20.0, 20.0), &printer()).unwrap();
-        // M8: the 6.8 drill + 0.2, a chamfer out to 8 + 1.25.
-        assert_eq!(drill(&p), &Drill { diameter: 7.0, depth: None, recess: Recess::Countersink { diameter: 9.25, angle: 90.0 }, tip: None, thread: Some("M8") });
+        // M8: the standard 6.8 drill, no compensation (SolidCraft 0.54 refuses a wider one), a
+        // chamfer out to 8 + 1.25.
+        assert_eq!(drill(&p), &Drill { diameter: 6.8, depth: None, recess: Recess::Countersink { diameter: 9.25, angle: 90.0 }, tip: None, thread: Some("M8") });
+        assert!(p.notes.iter().any(|n| n.contains("without the hole compensation")));
         assert_eq!(plan(&s, &site(Facing::Side, 20.0, 20.0), &printer()).unwrap_err().0, "faces");
-        // M6 with 0.3 of compensation stops at 5 % over the tap drill.
+        // M6 with 0.3 of compensation: still the 5 mm tap drill.
         let loose = Printer { hole_comp: 0.3, ..printer() };
         let p = plan(&spec(Kind::Tapped(THREADS[0])), &site(Facing::Up, 20.0, 20.0), &loose).unwrap();
-        assert_eq!(drill(&p).diameter, 5.25);
+        assert_eq!(drill(&p).diameter, 5.0);
     }
 
     #[test]

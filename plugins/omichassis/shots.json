@@ -1,0 +1,1128 @@
+{
+  "shots": [
+    {
+      "name": "omichassis-landscape",
+      "parts": [
+        {
+          "entry": "steering",
+          "params": {
+            "reference": false
+          }
+        },
+        {
+          "entry": "arm",
+          "params": {
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Lower arm 70:1",
+            "space": "world",
+            "translate": [
+              2.881185,
+              10,
+              17.228
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Arm mount 30:1",
+            "space": "world",
+            "translate": [
+              2.881185,
+              10,
+              17.228
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Hinge pin 3 x 41.6:1",
+            "space": "world",
+            "translate": [
+              2.881185,
+              10,
+              17.228
+            ]
+          }
+        },
+        {
+          "entry": "arm",
+          "params": {
+            "type": "upper",
+            "mount": false,
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Upper arm 55:1",
+            "space": "world",
+            "translate": [
+              -2.881185,
+              25,
+              57.145
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Hinge pin 3 x 33:1",
+            "space": "world",
+            "translate": [
+              -2.881185,
+              25,
+              57.145
+            ]
+          }
+        },
+        {
+          "entry": "arm",
+          "params": {
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Lower arm 70 (2):1",
+            "space": "world",
+            "axis": [
+              0,
+              0,
+              1
+            ],
+            "angle": "180 deg"
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Lower arm 70 (2):1",
+            "space": "world",
+            "translate": [
+              2.881185,
+              -10,
+              17.228
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Arm mount 30 (2):1",
+            "space": "world",
+            "axis": [
+              0,
+              0,
+              1
+            ],
+            "angle": "180 deg"
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Arm mount 30 (2):1",
+            "space": "world",
+            "translate": [
+              2.881185,
+              -10,
+              17.228
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Hinge pin 3 x 41.6 (2):1",
+            "space": "world",
+            "axis": [
+              0,
+              0,
+              1
+            ],
+            "angle": "180 deg"
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Hinge pin 3 x 41.6 (2):1",
+            "space": "world",
+            "translate": [
+              2.881185,
+              -10,
+              17.228
+            ]
+          }
+        },
+        {
+          "entry": "arm",
+          "params": {
+            "type": "upper",
+            "mount": false,
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Upper arm 55 (2):1",
+            "space": "world",
+            "axis": [
+              0,
+              0,
+              1
+            ],
+            "angle": "180 deg"
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Upper arm 55 (2):1",
+            "space": "world",
+            "translate": [
+              -2.881185,
+              -25,
+              57.145
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Hinge pin 3 x 33 (2):1",
+            "space": "world",
+            "axis": [
+              0,
+              0,
+              1
+            ],
+            "angle": "180 deg"
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Hinge pin 3 x 33 (2):1",
+            "space": "world",
+            "translate": [
+              -2.881185,
+              -25,
+              57.145
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Knuckle *": "orange",
+        "Servo saver *": "teal",
+        "Bellcrank*": "teal",
+        "Drag link *": "silver",
+        "Tie rod *": "silver",
+        "Ball stud *": "steel",
+        "Stub axle *": "steel",
+        "Lower arm *": "blue",
+        "Upper arm *": "blue",
+        "Arm mount *": "graphite",
+        "Hinge pin *": "steel"
+      },
+      "camera": {
+        "yaw": 130,
+        "pitch": 38,
+        "fov": 24,
+        "fill": 0.94
+      }
+    },
+    {
+      "name": "front-corner",
+      "parts": [
+        {
+          "entry": "knuckle",
+          "params": {}
+        },
+        {
+          "entry": "arm",
+          "params": {
+            "mount": false,
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              2.881185,
+              -70,
+              22.973
+            ]
+          }
+        },
+        {
+          "entry": "arm",
+          "params": {
+            "type": "upper",
+            "mount": false,
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              -2.881185,
+              -55,
+              57.145
+            ]
+          }
+        },
+        {
+          "command": "solid.cylinder",
+          "params": {
+            "diameter": 85,
+            "height": 32,
+            "base": [
+              0,
+              4,
+              42.5
+            ],
+            "axis": "Y",
+            "operation": "new",
+            "name": "Tire",
+            "body_name": "Tire"
+          }
+        },
+        {
+          "command": "solid.cylinder",
+          "params": {
+            "diameter": 62,
+            "height": 34,
+            "base": [
+              0,
+              3,
+              42.5
+            ],
+            "axis": "Y",
+            "operation": "cut",
+            "targets": [
+              "Tire"
+            ],
+            "name": "Tire bore"
+          }
+        },
+        {
+          "command": "solid.cylinder",
+          "params": {
+            "diameter": 62,
+            "height": 32,
+            "base": [
+              0,
+              4,
+              42.5
+            ],
+            "axis": "Y",
+            "operation": "new",
+            "name": "Rim",
+            "body_name": "Rim"
+          }
+        },
+        {
+          "command": "solid.cylinder",
+          "params": {
+            "diameter": 54,
+            "height": 14,
+            "base": [
+              0,
+              3,
+              42.5
+            ],
+            "axis": "Y",
+            "operation": "cut",
+            "targets": [
+              "Rim"
+            ],
+            "name": "Rim dish"
+          }
+        },
+        {
+          "command": "solid.cylinder",
+          "params": {
+            "diameter": 18,
+            "height": 13,
+            "base": [
+              0,
+              4,
+              42.5
+            ],
+            "axis": "Y",
+            "operation": "join",
+            "targets": [
+              "Rim"
+            ],
+            "name": "Rim hub"
+          }
+        }
+      ],
+      "colours": {
+        "Knuckle *": "orange",
+        "Ball stud *": "steel",
+        "Stub axle *": "steel",
+        "Lower arm *": "blue",
+        "Upper arm *": "blue",
+        "Hinge pin *": "steel"
+      },
+      "body_colours": {
+        "Tire": "graphite",
+        "Rim": "silver"
+      },
+      "camera": {
+        "yaw": 35,
+        "pitch": 22,
+        "fov": 24
+      }
+    },
+    {
+      "name": "steering-bellcrank",
+      "parts": [
+        {
+          "entry": "steering",
+          "params": {}
+        }
+      ],
+      "colours": {
+        "Knuckle *": "orange",
+        "Servo saver *": "blue",
+        "Bellcrank*": "blue",
+        "Drag link *": "silver",
+        "Tie rod *": "silver",
+        "Ball stud *": "steel",
+        "Stub axle *": "steel",
+        "Standard servo *": "graphite"
+      },
+      "camera": {
+        "yaw": -125,
+        "pitch": 40,
+        "fov": 24
+      }
+    },
+    {
+      "name": "steering-rack",
+      "parts": [
+        {
+          "entry": "steering",
+          "params": {
+            "mechanism": "rack"
+          }
+        }
+      ],
+      "colours": {
+        "Knuckle *": "orange",
+        "Servo saver *": "blue",
+        "Steering rack *": "orange",
+        "Rack rail": "teal",
+        "Tie rod *": "silver",
+        "Ball stud *": "steel",
+        "Stub axle *": "steel",
+        "Standard servo *": "graphite"
+      },
+      "camera": {
+        "yaw": -125,
+        "pitch": 40,
+        "fov": 24
+      }
+    },
+    {
+      "name": "steering-motion",
+      "kind": "animation",
+      "parts": [
+        {
+          "entry": "steering",
+          "params": {}
+        }
+      ],
+      "colours": {
+        "Knuckle *": "orange",
+        "Servo saver *": "blue",
+        "Bellcrank*": "blue",
+        "Drag link *": "silver",
+        "Tie rod *": "silver",
+        "Ball stud *": "steel",
+        "Stub axle *": "steel",
+        "Standard servo *": "graphite"
+      },
+      "camera": {
+        "yaw": -90,
+        "pitch": 70,
+        "fov": 24
+      },
+      "drive": {
+        "joint": "Servo saver 25T axis",
+        "from": -24,
+        "to": 24
+      },
+      "width": 960,
+      "height": 720,
+      "frames": 48,
+      "fps": 16
+    },
+    {
+      "name": "ball-joints",
+      "parts": [
+        {
+          "entry": "balljoint",
+          "params": {
+            "kind": "stud",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              -28,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "balljoint",
+          "params": {
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              -12,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "balljoint",
+          "params": {
+            "cup": "screwed",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              16,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "balljoint",
+          "params": {
+            "kind": "link",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              -25,
+              25,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "balljoint",
+          "params": {
+            "kind": "link",
+            "rod": "turnbuckle",
+            "ball": "bought",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              -25,
+              50,
+              0
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Rod end *": "blue",
+        "Link *": "blue",
+        "Cup ring *": "orange",
+        "Ball stud *": "orange",
+        "Pivot ball *": "steel",
+        "M3 turnbuckle *": "steel"
+      },
+      "camera": {
+        "yaw": -30,
+        "pitch": 42,
+        "fov": 22,
+        "fill": 0.94
+      }
+    },
+    {
+      "name": "arms",
+      "parts": [
+        {
+          "entry": "arm",
+          "params": {
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              -55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "arm",
+          "params": {
+            "type": "upper",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              0,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "arm",
+          "params": {
+            "outer": "pin",
+            "bushing": "bearing",
+            "pin": "steel",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "arm",
+          "params": {
+            "type": "trailing",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              34,
+              -45,
+              0
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Lower arm *": "blue",
+        "Upper arm *": "blue",
+        "Trailing arm *": "blue",
+        "Arm mount *": "teal",
+        "Hinge pin *": "orange"
+      },
+      "camera": {
+        "yaw": -30,
+        "pitch": 40,
+        "fov": 22,
+        "fill": 0.94
+      }
+    },
+    {
+      "name": "knuckles",
+      "parts": [
+        {
+          "entry": "knuckle",
+          "params": {
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              75,
+              0,
+              -22.2
+            ]
+          }
+        },
+        {
+          "entry": "knuckle",
+          "params": {
+            "pivot": "kingpin",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              38,
+              0,
+              -18.49
+            ]
+          }
+        },
+        {
+          "entry": "knuckle",
+          "params": {
+            "type": "rear",
+            "pivot": "pin",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              2,
+              0,
+              -22.2
+            ]
+          }
+        },
+        {
+          "entry": "knuckle",
+          "params": {
+            "axle": "bearings",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              -28,
+              0,
+              -22.2
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Knuckle *": "orange",
+        "Hub carrier *": "orange",
+        "C-hub *": "blue",
+        "Kingpin *": "steel",
+        "Ball stud *": "steel",
+        "Stub axle *": "steel"
+      },
+      "camera": {
+        "yaw": 150,
+        "pitch": 25,
+        "fov": 22,
+        "fill": 0.94
+      }
+    },
+    {
+      "name": "shocks",
+      "parts": [
+        {
+          "entry": "shock",
+          "params": {}
+        },
+        {
+          "command": "joint.drive",
+          "params": {
+            "joint": "Shock end 95 slide",
+            "value": 20
+          }
+        },
+        {
+          "command": "joint.delete",
+          "params": {
+            "joint": "Shock body 95 axis"
+          }
+        },
+        {
+          "command": "occurrence.drag",
+          "params": {
+            "occurrence": "Shock body 95:1",
+            "at": [
+              0,
+              0,
+              60
+            ],
+            "point": [
+              0,
+              0,
+              41.909
+            ]
+          }
+        },
+        {
+          "entry": "shock",
+          "params": {
+            "damper": "oil",
+            "shaft": "steel",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              -85,
+              0,
+              1.909
+            ]
+          }
+        },
+        {
+          "entry": "shock",
+          "params": {
+            "damper": "air",
+            "shaft": "steel",
+            "upper_end": "cup",
+            "lower_end": "cup",
+            "spring": "bought",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              -150,
+              0,
+              1.909
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Spring 30 x 67.25 (2):1",
+            "space": "world",
+            "translate": [
+              0,
+              0,
+              -1.909
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Shock body *": "blue",
+        "Shock cap *": "orange",
+        "Shock collar *": "orange",
+        "Shock end *": "orange",
+        "Shock piston *": "teal",
+        "Shock shaft *": "steel",
+        "Steel rod *": "steel",
+        "Spring *": "red"
+      },
+      "camera": {
+        "yaw": -20,
+        "pitch": 18,
+        "fov": 22,
+        "fill": 0.92
+      }
+    },
+    {
+      "name": "shock-motion",
+      "kind": "animation",
+      "parts": [
+        {
+          "entry": "shock",
+          "params": {}
+        }
+      ],
+      "colours": {
+        "Shock body *": "blue",
+        "Shock cap *": "orange",
+        "Shock collar *": "orange",
+        "Shock end *": "orange",
+        "Shock piston *": "teal",
+        "Shock shaft *": "steel",
+        "Spring *": "red"
+      },
+      "camera": {
+        "yaw": -25,
+        "pitch": 15,
+        "fov": 22,
+        "fill": 0.9
+      },
+      "drive": {
+        "joint": "Shock end 95 slide",
+        "from": 0,
+        "to": 29.5
+      },
+      "width": 960,
+      "height": 720,
+      "frames": 40,
+      "fps": 16
+    },
+    {
+      "name": "grid-frame",
+      "parts": [
+        {
+          "entry": "block",
+          "params": {
+            "kind": "plate",
+            "holes": 9,
+            "holes_b": 5
+          }
+        },
+        {
+          "entry": "block",
+          "params": {},
+          "move": {
+            "translate": [
+              0,
+              -20,
+              3
+            ]
+          }
+        },
+        {
+          "entry": "block",
+          "params": {},
+          "move": {
+            "translate": [
+              0,
+              20,
+              3
+            ]
+          }
+        },
+        {
+          "entry": "block",
+          "params": {
+            "holes": 5
+          },
+          "move": [
+            {
+              "axis": [
+                0,
+                0,
+                1
+              ],
+              "angle": "90 deg"
+            },
+            {
+              "translate": [
+                -40,
+                0,
+                10
+              ]
+            }
+          ]
+        },
+        {
+          "entry": "block",
+          "params": {
+            "holes": 5
+          },
+          "move": [
+            {
+              "axis": [
+                0,
+                0,
+                1
+              ],
+              "angle": "90 deg"
+            },
+            {
+              "translate": [
+                40,
+                0,
+                10
+              ]
+            }
+          ]
+        },
+        {
+          "entry": "block",
+          "params": {
+            "kind": "tee",
+            "holes": 5,
+            "holes_b": 3
+          },
+          "move": [
+            {
+              "axis": [
+                0,
+                0,
+                1
+              ],
+              "angle": "90 deg"
+            },
+            {
+              "translate": [
+                0,
+                0,
+                10
+              ]
+            }
+          ]
+        },
+        {
+          "entry": "block",
+          "params": {
+            "kind": "cube"
+          },
+          "move": {
+            "translate": [
+              40,
+              -20,
+              17
+            ]
+          }
+        },
+        {
+          "entry": "block",
+          "params": {
+            "kind": "cube"
+          },
+          "move": {
+            "translate": [
+              40,
+              20,
+              17
+            ]
+          }
+        },
+        {
+          "entry": "block",
+          "params": {
+            "kind": "pin",
+            "span": 3
+          },
+          "move": [
+            {
+              "axis": [
+                0,
+                1,
+                0
+              ],
+              "angle": "-90 deg"
+            },
+            {
+              "translate": [
+                -38.3025,
+                -20,
+                13.5
+              ]
+            }
+          ]
+        },
+        {
+          "entry": "block",
+          "params": {
+            "kind": "pin",
+            "span": 3
+          },
+          "move": [
+            {
+              "axis": [
+                0,
+                1,
+                0
+              ],
+              "angle": "-90 deg"
+            },
+            {
+              "translate": [
+                -38.3025,
+                20,
+                13.5
+              ]
+            }
+          ]
+        }
+      ],
+      "colours": {
+        "Plate *": "graphite",
+        "Beam *": "blue",
+        "Tee *": "orange",
+        "Cube connector *": "teal",
+        "Friction pin *": "red"
+      },
+      "camera": {
+        "yaw": -35,
+        "pitch": 32,
+        "fov": 22,
+        "fill": 0.92
+      }
+    },
+    {
+      "name": "brackets",
+      "parts": [
+        {
+          "entry": "bracket",
+          "params": {
+            "kind": "servo"
+          }
+        },
+        {
+          "entry": "bracket",
+          "params": {
+            "kind": "tower"
+          },
+          "move": {
+            "translate": [
+              75,
+              5,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "bracket",
+          "params": {},
+          "move": {
+            "translate": [
+              -62,
+              10,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "bracket",
+          "params": {
+            "kind": "channel"
+          },
+          "move": {
+            "translate": [
+              -62,
+              -55,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "bracket",
+          "params": {
+            "kind": "gusset"
+          },
+          "move": {
+            "translate": [
+              -12,
+              -78,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "bracket",
+          "params": {
+            "kind": "clamp"
+          },
+          "move": {
+            "translate": [
+              50,
+              -60,
+              0
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Angle bracket *": "blue",
+        "Shock tower *": "orange",
+        "Servo mount *": "blue",
+        "Standard servo *": "graphite",
+        "U channel *": "teal",
+        "Gusset plate *": "orange",
+        "Tube clamp *": "teal",
+        "Shock standoff *": "blue"
+      },
+      "camera": {
+        "yaw": -30,
+        "pitch": 34,
+        "fov": 22,
+        "fill": 0.92
+      }
+    }
+  ]
+}

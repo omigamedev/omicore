@@ -1,0 +1,121 @@
+{
+  "entry": "box",
+  "description": "Laid flat only, a box 120 x 80 x 40 with holes for printed pins on the 8 mm toy grid",
+  "params": {
+    "length": 120,
+    "width": 80,
+    "height": 40,
+    "layout": "flat",
+    "grid": "toy",
+    "mount_holes": "pins"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "panels": [
+          "Box 120 x 80 x 40 floor",
+          "Box 120 x 80 x 40 front",
+          "Box 120 x 80 x 40 back",
+          "Box 120 x 80 x 40 left",
+          "Box 120 x 80 x 40 right"
+        ],
+        "print_faces": [
+          "Box 120 x 80 x 40 floor",
+          "Box 120 x 80 x 40 front",
+          "Box 120 x 80 x 40 back",
+          "Box 120 x 80 x 40 left",
+          "Box 120 x 80 x 40 right"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 5,
+      "total": {
+        "volume_mm3": 73918.4
+      },
+      "bodies": [
+        {
+          "name": "Box 120 x 80 x 40 floor",
+          "volume_mm3": 22366.63,
+          "bbox": {
+            "min": [
+              -63.05,
+              -149.05,
+              0.0
+            ],
+            "max": [
+              63.05,
+              -62.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 120 x 80 x 40 front",
+          "volume_mm3": 15513.27,
+          "bbox": {
+            "min": [
+              -227.05,
+              -202.05,
+              0.0
+            ],
+            "max": [
+              -100.95,
+              -158.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 120 x 80 x 40 back",
+          "volume_mm3": 15513.35,
+          "bbox": {
+            "min": [
+              -91.05,
+              -202.05,
+              0.0
+            ],
+            "max": [
+              35.05,
+              -158.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 120 x 80 x 40 left",
+          "volume_mm3": 10262.67,
+          "bbox": {
+            "min": [
+              44.95,
+              -202.05,
+              0.0
+            ],
+            "max": [
+              131.05,
+              -158.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 120 x 80 x 40 right",
+          "volume_mm3": 10262.48,
+          "bbox": {
+            "min": [
+              140.95,
+              -202.05,
+              0.0
+            ],
+            "max": [
+              227.05,
+              -158.95,
+              3.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

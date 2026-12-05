@@ -1,0 +1,74 @@
+{
+  "entry": "balljoint",
+  "description": "A printed link, 50 mm ball to ball, and its two studs",
+  "params": {
+    "kind": "link"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Link 6 x 50",
+          "Ball stud 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 2493.515
+      },
+      "bodies": [
+        {
+          "name": "Link 6 x 50",
+          "volume_mm3": 2166.918,
+          "bbox": {
+            "min": [
+              -4.775,
+              -4.775,
+              0.0
+            ],
+            "max": [
+              54.775,
+              4.775,
+              6.2841
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              -3.7506,
+              -3.7506,
+              1.375
+            ],
+            "max": [
+              3.7506,
+              3.7506,
+              9.9671
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6 (Ball stud 6:2)",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              46.2494,
+              -3.7506,
+              1.375
+            ],
+            "max": [
+              53.7506,
+              3.7506,
+              9.9671
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

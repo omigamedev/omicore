@@ -1,0 +1,14 @@
+{
+  "entry": "battery",
+  "description": "A 50 mm strap round a single 16340's holder, 44 mm long, is refused",
+  "params": {
+    "cell": "16340",
+    "series": 1,
+    "contact": "spring",
+    "cover": "strap",
+    "strap_width": 50
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

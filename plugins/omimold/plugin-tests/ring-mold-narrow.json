@@ -1,0 +1,96 @@
+{
+  "entry": "ring-mold",
+  "description": "A slick tire 30 x 5 on a 16 mm seat: its core too short for a pin hole in each end, it takes one hole through, and each pin reaches 2 mm in, a millimetre short of the other",
+  "params": {
+    "source": "numbers",
+    "diameter": 30,
+    "width": 5,
+    "bore": 16,
+    "shoulder": 1,
+    "grooves": 0
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Cast tire 30 x 5 ring mold core",
+          "Cast tire 30 x 5 ring mold base",
+          "Cast tire 30 x 5 ring mold lid"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 4,
+      "total": {
+        "volume_mm3": 29424.75
+      },
+      "bodies": [
+        {
+          "name": "Cast tire 30 x 5",
+          "volume_mm3": 2489.133,
+          "bbox": {
+            "min": [
+              -15.0,
+              -15.0,
+              0.0
+            ],
+            "max": [
+              15.0,
+              15.0,
+              5.0
+            ]
+          }
+        },
+        {
+          "name": "Cast tire 30 x 5 ring mold core",
+          "volume_mm3": 931.0012,
+          "bbox": {
+            "min": [
+              -8.0,
+              -8.0,
+              0.0
+            ],
+            "max": [
+              8.0,
+              8.0,
+              5.0
+            ]
+          }
+        },
+        {
+          "name": "Cast tire 30 x 5 ring mold base",
+          "volume_mm3": 13404.06,
+          "bbox": {
+            "min": [
+              -23.75,
+              -23.75,
+              -6.0
+            ],
+            "max": [
+              23.75,
+              23.75,
+              4.25
+            ]
+          }
+        },
+        {
+          "name": "Cast tire 30 x 5 ring mold lid",
+          "volume_mm3": 12600.56,
+          "bbox": {
+            "min": [
+              -23.75,
+              -23.75,
+              2.5
+            ],
+            "max": [
+              23.75,
+              23.75,
+              11.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "id": "omichassis",
+  "name": "OmiChassis",
+  "kind": "plugin",
+  "version": "0.51.0",
+  "licence": "MIT",
+  "min_app_version": "0.51.0",
+  "summary": "RC corners and frames to 3D print without supports: ball joints, A-arms, knuckles, coil-over shocks, Ackermann steering, grid blocks and brackets.",
+  "description": "Rod ends and links, arms on pins or bearings, knuckles for OmiWheels' hubs, shocks with printed springs, steering through a servo saver, and grid beams, pins and brackets, all joined.",
+  "category": "generators",
+  "tags": ["rc", "rc-cars", "suspension", "steering", "shock-absorbers", "ackermann", "3d-printing", "support-free", "chassis", "building-blocks"],
+  "permissions": ["commands:body", "commands:browser", "commands:component", "commands:document", "commands:joint", "commands:model", "commands:occurrence", "commands:parameters", "commands:plugin", "commands:sketch", "commands:solid", "commands:storage", "commands:timeline"],
+  "files": [
+    { "asset": "omichassis-0.51.0.zip", "role": "package" },
+    { "path": "images/omichassis-landscape.png", "role": "image" },
+    { "path": "images/front-corner.png", "role": "image" },
+    { "path": "images/steering-bellcrank.png", "role": "image" },
+    { "path": "images/steering-rack.png", "role": "image" },
+    { "path": "images/shocks.png", "role": "image" },
+    { "path": "images/grid-frame.png", "role": "image" },
+    { "path": "images/brackets.png", "role": "image" },
+    { "path": "images/ball-joints.png", "role": "image" },
+    { "path": "images/arms.png", "role": "image" },
+    { "path": "images/knuckles.png", "role": "image" }
+  ]
+}

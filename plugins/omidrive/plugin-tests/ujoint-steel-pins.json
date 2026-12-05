@@ -1,0 +1,18 @@
+{
+  "entry": "ujoint",
+  "description": "Holes for 2 mm steel pins, a press fit in the ring and a sliding one in the ears; shafts held by cross pins",
+  "params": {
+    "pins": "steel",
+    "pin": 2,
+    "fix": "cross_pin"
+  },
+  "expect": {
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 7280.876
+      }
+    },
+    "tolerance": 0.001
+  }
+}

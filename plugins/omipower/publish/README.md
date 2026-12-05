@@ -21,11 +21,14 @@ behind two buttons in the Model tab's Plugins group: **Power** (battery holders,
 | Tray or box | 2S LiPo (standard, shorty, low profile), NiMH stick, ESC, receiver or your own pack: a tray with rails and strap slots, or a box with a slide lid, and a notch for the leads |
 | Motor mount | N20, 130 to 775 cans, Pololu 25D and 37D, TT, brushless inrunners and outrunners on a face plate, an L-bracket or a clamp, with slots towards the gear and the screws checked against the motor's drawing |
 | Servo mount | Micro and standard servos on posts or through an L-bracket, held by printed pins or their own screws, with a printed spline horn or a plate for a bought horn |
+| Edit part | Opens the form that made a holder, tray or mount you pick, filled in, and changes the part where it is ([Editing a part](#editing-a-part)) |
 
 Every part is a component: move it, copy it or join it as any other. The parts go into the design
 itself, whichever component is active, and that component stays active. Bought parts (a motor, a
 servo) can be shown as reference bodies beside the mount, where they go; they are not printed.
-Lids slide and horns turn on joints.
+A lid slides on a joint on its holder or box, a horn or a plate for a bought horn turns on one on
+its mount, and a reference body is held on its mount by a rigid joint: drag the part and they go
+with it.
 
 ## Install
 
@@ -73,9 +76,14 @@ contact plate, its role (pack +, pack −, bridge) and its width.
 ### Contacts and the spring check
 
 Every contact sits in a slot **0.1 mm thicker than the metal** (and the printer's hole
-compensation more), cut into the end wall so that the plate's face is flush with it. Give the
+compensation more), cut into the end wall, or a printed spring's pusher, so that a plate the cell
+pushes home is flush with the face the cell bears on: the slot's back lies the metal's thickness
+behind that face, and its room in front. The spring check counts between the plates' faces. A
+plate lies within its cell's end, so no printed lip can hold it there without taking the cell's
+end instead: a drop of glue on its back keeps it in its slot with the cells out. Give the
 plates' width, height and thickness: 0 takes 0.7 × the cell's diameter for both (10 × 10 for AA,
-as Keystone's AA plates are).
+as Keystone's AA plates are). A plate on a printed spring stands in a slot in its pusher, which
+keeps two printed lines either side of it, so it is 12.5 mm wide at most for AA and 8.5 for AAA.
 
 Each row's − end has a compliant contact that takes up the cells' spread in length:
 
@@ -101,12 +109,16 @@ above that, weld the cells into a pack with a BMS.
 - **Snap lips**: the walls wrap over the cells by the angle you give (20° by default), so the cells
   snap in. The angle is the lips' overhang, so it is checked against the printer's limit.
 - **Cover**: none, a **printed slide lid** that slides along X into 45° grooves near the top of the
-  side walls (from the + end), or **strap slots** in flanges either side for a hook-and-loop strap.
+  side walls (from the + end), or **strap slots** in flanges either side for a hook-and-loop strap:
+  two along a holder over 90 mm long, one along a shorter one, as many as fit with 4 mm beside
+  each.
 - **Wires** leave through the end walls, the side walls, or down through the floor under the end
-  contacts (for their solder tabs).
+  contacts (for their solder tabs). Through a side wall, a printed spring's wire leaves just in
+  front of its pusher, clear of the spring.
 - **9V blocks** lie in pockets with 10 mm for their snap clips and a slot for the clip's wires.
   **Coin cells** stack in round pockets on a plate, under a spring strip whose ends sit in slots
-  through the rim; a hole under each stack pushes it out.
+  through the rim, held down against the strip's bow by lips with 45° undersides over its edges
+  (a narrow strip under a 45° roof); a hole under each stack pushes it out.
 - Walls (1.6 mm), floor (1.2 mm) and the base's grid flanges are yours to set.
 
 ## Motor mounts
@@ -134,25 +146,39 @@ The motors, from their makers' drawings:
 | Outrunner 22xx | M3 cross 16 × 19 | |
 | Outrunner 28xx | M3 cross 19 × 25 | |
 
+A **custom** motor takes its body's diameter and length, two tapped face holes and their thread,
+its shaft, its boss and how deep its screws may go. The mount's relief is 0.6 mm larger than the
+boss; a boss of **0** is a flat face, and the relief is 0.6 mm larger than the shaft.
+
 **Mounts**: a **face plate** (the motor's face against its underside, its shaft up through it,
 grid holes round it), an **L-bracket** (a base with grid holes, a standing face plate and two 45°
-gussets, the motor lying along X over the base), or a **clamp** (a cradle whose walls snap over the
-body, with slots for a cable tie) for cans whose faces have no holes, N20s and TTs. A TT's clamp is
-a cradle of two walls with its screws' holes. Outrunners bolt by their back to a plate or a
-bracket. **Keep the vents clear** widens the boss relief to the screws on vented cans.
+gussets, the motor lying along X over the base and sliding up the face towards its gear), or a
+**clamp** (a cradle whose walls snap over the body, with slots for a cable tie) for cans whose
+faces have no holes, N20s and TTs. An N20's round can goes in the cradle, its flats top and bottom
+so the lips hold its round sides, and its 12 × 10 gearbox past the clamp's end. A TT's clamp is a
+cradle of two walls with its screws' holes. Outrunners bolt by their back to a plate or a bracket.
+**Keep the vents clear** widens the boss relief to the screws on vented cans.
 
 ### Screw depth and mesh slots
 
 A screw through a plate `t` thick reaches `length − t` into the motor, which must stay within the
 drawing's usable screw length: a 3 mm plate on an RS-540 takes M3 × 8 at most, and a 4 mm plate on
-a Pololu 37D M3 × 6 (its holes are only 3 deep, and deeper would reach its gears). Give the screws
+a Pololu 37D M3 × 6 (its holes are only 3 deep, and deeper would reach its gears). Where the
+drawing gives no depth, a screw may reach 1.5 × its diameter in (4.5 mm for M3). Give the screws
 you have and a screw that reaches too far is refused, naming the longest that fits; leave it at 0
 and the reply names the longest sold that fits. A screw must also hold by three threads.
 
 The **mesh slot** lets the motor slide towards its gear: a pinion change moves the centre distance
-by m·Δz/2, so a 3 mm slot covers 15 to 25 teeth at module 0.6. The reply gives the pinion range a
-slot covers at module 0.6, 32P, 48P and module 1. A bracket's slots lie flat, so they are pointed
-teardrops no longer than the printer's longest bridge.
+by m·Δz/2, so a 3 mm slot covers 15 to 25 teeth at module 0.6. Each screw's slot keeps a wall of
+one printed line at least between it, the boss relief and the other screws' slots, so the screw's
+head keeps its seat. Left at 0 (the default), the slot is the longest that does, up to 4 mm; a slot
+you give that is longer is refused, naming the longest the face takes. The reply gives the slot
+used and the pinion range it covers at module 0.6, 32P, 48P and module 1. A pair of screws lies
+across the slot and takes any length, so it gets 4 mm, but holes on the slot's line close in on the
+relief as it grows: a 2845 takes 0.3 mm, a 22xx 1.3, a 28xx 1.8, a 4274 or a 37D 2. A bracket's
+slots rise up its standing face, across the pair of screws as a plate's run across it, so the motor
+slides up towards a gear above it; its holes lie flat, so they are teardrops, their tops cut flat
+as low as the printer's longest bridge allows (a 4274 takes 1.2 mm there).
 
 Print motor mounts in PETG, ASA or PC: motors run up to 77 °C, above PLA's softening point, and the
 reply warns when the printer's material is PLA.
@@ -191,8 +217,10 @@ bar of grid holes that the horn screws to, so the servo drives grid parts.
 | Receiver (3-channel) | 37.6 × 22.3 × 13 |
 
 A **tray** is a floor with rails round the pack and slots either side for straps (as many as fit
-along the pack); a **box** has walls to the pack's top and a printed slide lid. The lead notch is
-in the +X end wall or in the side near it. The room round the pack is the printer's loose fit
+along the pack); a **box** has walls to the pack's top and a printed slide lid. The lead notch, 16
+mm wide, is in the +X end wall, leaving a wall's thickness of it either side (so the pack is 20 mm
+wide or more with 2 mm walls), or in the side near the end (a pack 24 mm long or more). The room
+round the pack is the printer's loose fit
 (0.55 mm) unless you set it. The reply of a LiPo tray carries the storage and charging limits:
 store at 3.80 V a cell, charge to 4.20 V at most (4.35 V for HV), in a fireproof container.
 
@@ -218,8 +246,9 @@ flat) without supports:
   the bed;
 - lips and lid grooves overhang no more than the printer's limit (45° grooves; lips at the angle
   you give);
-- holes whose axis lies flat (wire exits, a bracket's face, a TT cradle's screws, a servo bracket's
-  leg) are pointed teardrops; slots lying flat bridge no more than the printer's longest bridge;
+- holes whose axis lies flat (wire exits, a TT cradle's screws, a servo bracket's leg) are pointed
+  teardrops, and a motor bracket's face holes teardrops cut flat within the printer's longest
+  bridge, slotted upright;
 - a horn prints arm down, its spline opening upward;
 - edges on the bed are chamfered against elephant's foot (twice the printer's elephant foot,
   0.3 to 0.6 mm; 0.4 mm on the P2S), and the print face is marked well inside the flat face, clear
@@ -228,6 +257,34 @@ flat) without supports:
 Walls, fits and gaps come from the printer profile (`print_*` design parameters, a Bambu Lab P2S
 with a 0.4 mm nozzle by default) and never scale. A form's live preview leaves out the chamfers and
 the print faces.
+
+## Editing a part
+
+Every holder, tray and mount keeps the inputs it was made with in the design. **Edit part**
+(`omipower.edit`, under **Power**) asks you to pick a part's body or one of its faces, a lid, a
+horn or a reference body, and opens the form that made it, filled in: change any input and
+**Apply**, and the part changes where it is.
+
+- **In place.** A part whose steps stay of the same kinds keeps its component, its sketches and its
+  features, which take the new inputs, so features you added to it afterwards keep what they refer
+  to. A part that now takes other steps (another motor, a box for a tray) keeps its component and
+  is built again in it. A part the inputs no longer make (a lid, a horn, a reference body left
+  out) goes with its component, and one they add is made. The reply says `"edited": "in place"` or
+  `"rebuilt"`; `failing` lists any later feature of yours that no longer computes.
+- **Where you put it.** The part stays where you moved it. Its bed chamfers are picked by points,
+  which SolidCraft 0.51.2 takes only at the part's origin, so the part goes back there while they
+  change and returns. A lid's slider and a horn's joint are made again, as far open or turned as
+  they were, and a reference body's rigid joint on its mount; each part is laid on its print face
+  again.
+- **Your names stay.** Names follow the new inputs ("Battery holder 3S AA"), except names you gave.
+- **Scripts** edit a part by running its command with `op`, the record's key that the Edit form
+  fills in, and only the inputs that change: `omipower.battery {"op": "1", "series": 3}`. The rest
+  come from the record. An input shown only for some choice needs that choice given with it, as
+  SolidCraft 0.54 drops it otherwise: `omipower.battery {"op": "1", "cell": "custom",
+  "cell_diameter": 21}`. An input the part as made would not read (a custom cell's size for an AA
+  holder) is refused, with the field to give with it.
+- The records live in the design: they are there after it is saved and opened again, they follow
+  **Undo**, and a design opened without OmiPower keeps them as they are.
 
 ## Scripts
 
@@ -248,8 +305,14 @@ shape, the 9V clip's room.
 
 ## Building
 
-OmiPower is built from [omicore](https://github.com/omigamedev/omicore), held here as `core/`:
-`core/build.sh --plugin omipower --out .` writes `omipower-<version>.zip`, and with `--test` runs
-its host tests in SolidCraft.
+OmiPower is built from [omicore](https://github.com/omigamedev/omicore), the code all the Omi
+plugins share, held here in `core/` and pinned to the commit each release is built from:
+`plugins/omipower/` there holds its commands, forms, icons, pictures and tests.
+
+```bash
+git clone --recursive https://github.com/omigamedev/omipower
+cd omipower
+./build.sh          # builds omipower-<version>.zip from core/
+```
 
 MIT licensed.

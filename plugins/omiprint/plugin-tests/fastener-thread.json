@@ -19,11 +19,34 @@
   },
   "design": "plate.sc",
   "expect": {
+    "reply": {
+      "result": {
+        "type": "tapped"
+      }
+    },
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 85706.02
-      }
+        "volume_mm3": 85724.73
+      },
+      "bodies": [
+        {
+          "name": "Plate",
+          "volume_mm3": 85724.73,
+          "bbox": {
+            "min": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              90.0,
+              60.0,
+              16.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

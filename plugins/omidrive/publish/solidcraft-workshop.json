@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "id": "omidrive",
+  "name": "OmiDrive",
+  "kind": "plugin",
+  "version": "0.51.0",
+  "licence": "MIT",
+  "min_app_version": "0.51.0",
+  "summary": "RC and robot drivelines to 3D print: shafts, U-joints, couplings, bearings, differentials, gearboxes and axles, printed without supports and joined to move.",
+  "description": "Shafts, U-joints printed in place, couplings, printed bearings, adaptors, open and locked differentials, gearboxes with slipper clutches, and live, portal and stub axles.",
+  "category": "generators",
+  "tags": ["rc", "rc-cars", "robotics", "driveline", "differential", "gearbox", "axle", "universal-joint", "3d-printing", "support-free"],
+  "permissions": ["commands:body", "commands:browser", "commands:component", "commands:document", "commands:joint", "commands:model", "commands:occurrence", "commands:parameters", "commands:plugin", "commands:selection", "commands:shaft_spline", "commands:sketch", "commands:solid", "commands:storage", "commands:timeline"],
+  "files": [
+    { "asset": "omidrive-0.51.0.zip", "role": "package" },
+    { "path": "images/omidrive-landscape.png", "role": "image" },
+    { "path": "images/differential.png", "role": "image" },
+    { "path": "images/gearbox.png", "role": "image" },
+    { "path": "images/axle-beam.png", "role": "image" },
+    { "path": "images/axle-portal.png", "role": "image" },
+    { "path": "images/driveshaft.png", "role": "image" },
+    { "path": "images/shafts.png", "role": "image" },
+    { "path": "images/couplings.png", "role": "image" },
+    { "path": "images/bearing-apart.png", "role": "image" },
+    { "path": "images/bearings.png", "role": "image" },
+    { "path": "images/pillow-blocks.png", "role": "image" },
+    { "path": "images/adaptors.png", "role": "image" }
+  ]
+}

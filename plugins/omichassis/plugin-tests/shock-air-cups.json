@@ -1,0 +1,31 @@
+{
+  "entry": "shock",
+  "description": "An air shock with a ball cup at each end, on a steel rod",
+  "params": {
+    "damper": "air",
+    "shaft": "steel",
+    "upper_end": "cup",
+    "lower_end": "cup"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Shock body 95",
+          "Shock cap 95",
+          "Shock collar 95",
+          "Shock piston 95",
+          "Shock end 95",
+          "Spring 30 x 66.75"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 11,
+      "total": {
+        "volume_mm3": 21441.75
+      }
+    },
+    "tolerance": 0.001
+  }
+}

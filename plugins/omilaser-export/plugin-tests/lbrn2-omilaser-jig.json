@@ -1,0 +1,13 @@
+{
+  "entry": "lbrn2",
+  "description": "OmiLaser's engraving jig round a printed tag, 2 x 3 pockets: its serial numbers over the pockets on C06 Jig artwork, its output off; the crosshairs scored on C01 and on T1",
+  "params": {},
+  "design": "omilaser-jig.sc",
+  "expect": {
+    "reply": {
+      "format": "omilaser-export.lbrn2",
+      "plugin": "OmiLaser Export",
+      "bytes": 17480
+    }
+  }
+}

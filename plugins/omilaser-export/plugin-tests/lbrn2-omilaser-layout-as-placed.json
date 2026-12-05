@@ -1,0 +1,15 @@
+{
+  "entry": "lbrn2",
+  "description": "The laid-out design where the design lays it: the sheets where Layout put them, beside the printed parts, and still nothing where the parts were made",
+  "params": {
+    "placement": "design"
+  },
+  "design": "omilaser-layout.sc",
+  "expect": {
+    "reply": {
+      "format": "omilaser-export.lbrn2",
+      "plugin": "OmiLaser Export",
+      "bytes": 68250
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "entry": "arm",
+  "description": "An arm too short for its two ends is refused",
+  "params": {
+    "length": 12
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "is 12 mm: the arm's two ends need 13.81 mm or more between them"
+  }
+}

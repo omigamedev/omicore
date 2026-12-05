@@ -1,0 +1,25 @@
+{
+  "entry": "shaft",
+  "description": "An 8 mm D shaft lying on a flat, a cross hole for a pressed pin at its start",
+  "params": {
+    "profile": "d",
+    "size": 8,
+    "end_a": "cross_hole"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Shaft d 8 x 60"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 2637.321
+      }
+    },
+    "tolerance": 0.001
+  }
+}

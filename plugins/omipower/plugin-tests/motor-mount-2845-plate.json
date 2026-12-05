@@ -1,0 +1,61 @@
+{
+  "entry": "motor-mount",
+  "description": "A 2845's plate at the defaults: its cross slotted the 0.3 mm its screws on the slot's line allow",
+  "params": {
+    "motor": "2845"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "slot": {
+          "mm": 0.3,
+          "longest_that_fits": true
+        },
+        "print_faces": [
+          "Motor plate Brushless 2845"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 36934.16
+      },
+      "bodies": [
+        {
+          "name": "Motor plate Brushless 2845",
+          "volume_mm3": 7741.724,
+          "bbox": {
+            "min": [
+              -24.35,
+              -24.5,
+              0.0
+            ],
+            "max": [
+              24.65,
+              24.5,
+              4.0
+            ]
+          }
+        },
+        {
+          "name": "Brushless 2845 motor (reference)",
+          "volume_mm3": 29192.44,
+          "bbox": {
+            "min": [
+              -14.0,
+              -14.0,
+              -47.0
+            ],
+            "max": [
+              14.0,
+              14.0,
+              14.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

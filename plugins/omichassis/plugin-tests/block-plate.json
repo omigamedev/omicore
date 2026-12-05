@@ -1,0 +1,25 @@
+{
+  "entry": "block",
+  "description": "A plate of 5 by 3 holes",
+  "params": {
+    "kind": "plate",
+    "holes": 5,
+    "holes_b": 3
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Plate 5 x 3 x 10"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 3295.629
+      }
+    },
+    "tolerance": 0.001
+  }
+}

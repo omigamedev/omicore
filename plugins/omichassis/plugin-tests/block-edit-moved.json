@@ -1,0 +1,45 @@
+{
+  "entry": "block",
+  "description": "The recorded beam, which the user turned a quarter and lifted 100 mm, made 11 holes long: changed in place where the user put it",
+  "params": {
+    "holes": 11,
+    "op": "1"
+  },
+  "design": "recorded-block-edit-moved.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "in place",
+        "record": "1",
+        "print_faces": [
+          "Beam 11 x 10"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 5200.674
+      },
+      "bodies": [
+        {
+          "name": "Beam 11 x 10",
+          "volume_mm3": 5200.674,
+          "bbox": {
+            "min": [
+              -4.5,
+              -54.5,
+              100.0
+            ],
+            "max": [
+              4.5,
+              54.5,
+              107.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

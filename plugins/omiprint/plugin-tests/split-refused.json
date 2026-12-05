@@ -1,0 +1,18 @@
+{
+  "entry": "split",
+  "description": "A jigsaw edge on a beam, which is no plate, is refused before anything changes",
+  "params": {
+    "body": [
+      {
+        "type": "body",
+        "name": "Beam"
+      }
+    ],
+    "joint": "jigsaw"
+  },
+  "design": "beam.sc",
+  "expect": {
+    "error": "invalid_input",
+    "message": "a jigsaw edge is for plates printed flat, up to 25 mm thick: `Beam` is no plate; use dowels"
+  }
+}

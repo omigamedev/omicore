@@ -1,0 +1,9 @@
+{
+  "entry": "engrave-jig",
+  "description": "No part picked is refused",
+  "params": {},
+  "expect": {
+    "error": "invalid_input",
+    "message": "pick the printed part, or the face it lies on"
+  }
+}

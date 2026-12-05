@@ -236,7 +236,59 @@ def print_group():
     return dw
 
 
-ICONS = {"printer": printer, "fastener": fastener, "print": print_group}
+def tick(dw, at, size):
+    """A check mark standing upright, facing the viewer, its corner at `at`."""
+    u = (1 / math.sqrt(2), -1 / math.sqrt(2), 0.0)
+    pts = [(0.0, 0.5), (0.13, 0.63), (0.35, 0.41), (0.87, 0.93), (1.0, 0.8), (0.35, 0.15)]
+    ring = [(at[0] + size * s * u[0], at[1] + size * s * u[1], at[2] + size * (z - 0.4)) for s, z in pts]
+    dw.face([ring], ACTIVE[1])
+
+
+def print_check():
+    """The print check: a part on the bed whose shelf overhangs, found (the blue roles), and a tick."""
+    dw = Drawing("Print check")
+    prism(dw, [(0.0, square(1.0)), (0.12, square(1.0))], PASSIVE)
+    wall = [(-0.8, -0.5), (-0.35, -0.5), (-0.35, 0.5), (-0.8, 0.5)]
+    prism(dw, [(0.12, wall), (1.0, wall)], PASSIVE)
+    shelf = [(-0.35, -0.5), (0.4, -0.5), (0.4, 0.5), (-0.35, 0.5)]
+    prism(dw, [(0.6, shelf), (0.82, shelf)], ACTIVE)
+    tick(dw, (0.35, -0.75, 1.25), 1.0)
+    return dw
+
+
+def split():
+    """Split: a part cut across, its top half lifted off, the dowels that join the halves between."""
+    dw = Drawing("Split")
+    prism(dw, [(0.0, square(0.9)), (0.42, square(0.9))], PASSIVE)
+    for c in ((-0.5, 0.5), (0.5, -0.5)):
+        cylinder(dw, c, 0.2, 0.42, 0.95, ACTIVE)
+    prism(dw, [(1.15, square(0.9)), (1.57, square(0.9))], PASSIVE)
+    return dw
+
+
+def pencil(dw, tip, length, width, angle_deg):
+    """SolidCraft's edit pencil, drawn on the screen as OmiGears' Edit gear draws it: its kit's own
+    pencil (plugins/omigears/tools/make_icons.py), on this kit's drawing."""
+    import importlib.util
+    path = Path(__file__).resolve().parents[2] / "omigears" / "tools" / "make_icons.py"
+    spec = importlib.util.spec_from_file_location("omigears_make_icons", path)
+    gears = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gears)
+    gears.pencil(dw, tip, length, width, angle_deg)
+
+
+def edit():
+    """Edit part: a plate with a counterbored hole already cut, in grey, and SolidCraft's edit
+    pencil over it."""
+    dw = Drawing("Edit part")
+    prism(dw, [(0.0, square(1.0)), (0.42, square(1.0))], PASSIVE)
+    dw.face([[Arc((0.0, 0.0, 0.42), 0.5, 0, 2 * math.pi)]], PASSIVE[2])
+    dw.face([[Arc((0.0, 0.0, 0.42), 0.24, 0, 2 * math.pi)]], INK, stroke=False)
+    pencil(dw, (-0.1, 0.65), 1.95, 0.5, 45)
+    return dw
+
+
+ICONS = {"printer": printer, "print-check": print_check, "fastener": fastener, "split": split, "print": print_group, "edit": edit}
 
 
 def main() -> None:

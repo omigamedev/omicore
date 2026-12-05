@@ -1,0 +1,39 @@
+{
+  "entry": "plate",
+  "description": "A pad under a bought part's face: no offset, its holes as drawn, in 2 mm cork",
+  "params": {
+    "kind": "gasket",
+    "face": [
+      {
+        "type": "face",
+        "body": "Mount",
+        "index": 0,
+        "point": [
+          6.104061,
+          1.703201,
+          6.0
+        ]
+      }
+    ],
+    "offset": 0,
+    "printed": false,
+    "sheet": 2
+  },
+  "design": "mount.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Mount gasket"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 8426.671
+      }
+    },
+    "tolerance": 0.001
+  }
+}

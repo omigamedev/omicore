@@ -1,0 +1,13 @@
+{
+  "entry": "svg",
+  "description": "The engraving jig as an SVG: the serial numbers in C06's cyan, which LightBurn puts on C06",
+  "params": {},
+  "design": "omilaser-jig.sc",
+  "expect": {
+    "reply": {
+      "format": "omilaser-export.svg",
+      "plugin": "OmiLaser Export",
+      "bytes": 4288
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "entry": "bearing",
+  "description": "A printed roller bearing in a pillow block on the Omi grid, printed on its side",
+  "params": {
+    "housing": "pillow"
+  },
+  "expect": {
+    "model": {
+      "body_count": 11,
+      "total": {
+        "volume_mm3": 4959.014
+      }
+    },
+    "tolerance": 0.001
+  }
+}

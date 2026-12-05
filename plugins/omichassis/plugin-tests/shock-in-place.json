@@ -1,0 +1,29 @@
+{
+  "entry": "shock",
+  "description": "The spring printed round the body, in the same print",
+  "params": {
+    "spring_print": "in_place"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Shock body 95",
+          "Shock cap 95",
+          "Shock collar 95",
+          "Shock piston 95",
+          "Shock end 95",
+          "Shock shaft 4 x 45.5",
+          "Spring 28 x 65.45"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 11,
+      "total": {
+        "volume_mm3": 19260.37
+      }
+    },
+    "tolerance": 0.001
+  }
+}

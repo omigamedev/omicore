@@ -1,0 +1,11 @@
+{
+  "entry": "gear-plate",
+  "description": "A bore too big for the gear is refused before anything is built",
+  "params": {
+    "bore": 40
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "is too large: it reaches 20.000 mm from the centre, and 19.350 mm is the most that leaves a wall"
+  }
+}

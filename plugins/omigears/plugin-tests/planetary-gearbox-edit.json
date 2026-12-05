@@ -1,6 +1,6 @@
 {
   "entry": "planetary-gearbox",
-  "description": "The recorded gearbox, its sun turned 100 degrees, given a second stage: the output stays the same component",
+  "description": "The recorded gearbox, its sun turned 100 degrees, given a second stage: the output stays the same component, and the fits are those 0.50.3 printed",
   "params": {
     "stages": 2,
     "op": "1"
@@ -16,8 +16,170 @@
     "model": {
       "body_count": 10,
       "total": {
-        "volume_mm3": 87576.08
-      }
+        "volume_mm3": 86917.57
+      },
+      "bodies": [
+        {
+          "name": "Gearbox ring z12/18/48 m1.5",
+          "volume_mm3": 38016.54,
+          "bbox": {
+            "min": [
+              -42.375,
+              -42.375,
+              0.0
+            ],
+            "max": [
+              42.375,
+              42.375,
+              24.9
+            ]
+          }
+        },
+        {
+          "name": "Gearbox sun z12/18/48 m1.5",
+          "volume_mm3": 1921.161,
+          "bbox": {
+            "min": [
+              -10.4034,
+              -10.4034,
+              0.0
+            ],
+            "max": [
+              10.4034,
+              10.4034,
+              8.0
+            ]
+          }
+        },
+        {
+          "name": "Gearbox output z12/18/48 m1.5",
+          "volume_mm3": 9830.043,
+          "bbox": {
+            "min": [
+              -27.0,
+              -27.0,
+              20.9
+            ],
+            "max": [
+              27.0,
+              27.0,
+              39.9
+            ]
+          }
+        },
+        {
+          "name": "Gearbox planet z12/18/48 m1.5",
+          "volume_mm3": 4346.761,
+          "bbox": {
+            "min": [
+              6.1489,
+              -7.2491,
+              0.0
+            ],
+            "max": [
+              36.1373,
+              22.64,
+              8.0
+            ]
+          }
+        },
+        {
+          "name": "\"Gearbox planet z12/18/48 m1.5\"@occ[33]",
+          "volume_mm3": 4346.761,
+          "bbox": {
+            "min": [
+              -32.2302,
+              -0.4819,
+              0.0
+            ],
+            "max": [
+              -2.2418,
+              29.4073,
+              8.0
+            ]
+          }
+        },
+        {
+          "name": "\"Gearbox planet z12/18/48 m1.5\"@occ[34]",
+          "volume_mm3": 4346.761,
+          "bbox": {
+            "min": [
+              -18.9013,
+              -37.1028,
+              0.0
+            ],
+            "max": [
+              11.0871,
+              -7.2136,
+              8.0
+            ]
+          }
+        },
+        {
+          "name": "\"Gearbox planet z12/18/48 m1.5\"@occ[35]",
+          "volume_mm3": 4346.761,
+          "bbox": {
+            "min": [
+              7.451,
+              -13.3751,
+              12.6
+            ],
+            "max": [
+              37.4394,
+              16.5141,
+              20.6
+            ]
+          }
+        },
+        {
+          "name": "\"Gearbox planet z12/18/48 m1.5\"@occ[36]",
+          "volume_mm3": 4346.761,
+          "bbox": {
+            "min": [
+              -27.576,
+              3.7087,
+              12.6
+            ],
+            "max": [
+              2.4124,
+              33.5979,
+              20.6
+            ]
+          }
+        },
+        {
+          "name": "\"Gearbox planet z12/18/48 m1.5\"@occ[37]",
+          "volume_mm3": 4346.761,
+          "bbox": {
+            "min": [
+              -24.8576,
+              -35.1675,
+              12.6
+            ],
+            "max": [
+              5.1309,
+              -5.2783,
+              20.6
+            ]
+          }
+        },
+        {
+          "name": "Gearbox carrier z12/18/48 m1.5",
+          "volume_mm3": 11069.27,
+          "bbox": {
+            "min": [
+              -27.0,
+              -27.0,
+              8.3
+            ],
+            "max": [
+              27.0,
+              27.0,
+              20.6
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

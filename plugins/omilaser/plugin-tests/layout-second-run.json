@@ -1,0 +1,126 @@
+{
+  "entry": "layout",
+  "description": "Run again after a gear was made: the gear alone, on a sheet of its own 40 mm past the first sheet's outline, which its two layers fill only at its left end",
+  "params": {},
+  "design": "laid-out.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "placed": 1,
+        "sheets": [
+          {
+            "name": "Layout sheet 1 (2)",
+            "parts": [
+              "Gear z16 m2"
+            ]
+          }
+        ]
+      }
+    },
+    "model": {
+      "body_count": 6,
+      "total": {
+        "volume_mm3": 9364.423
+      },
+      "bodies": [
+        {
+          "name": "Gear z12 m2 layer 1",
+          "volume_mm3": 1213.719,
+          "bbox": {
+            "min": [
+              -14.05,
+              -14.05,
+              0.0
+            ],
+            "max": [
+              14.05,
+              14.05,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Gear z12 m2 layer 2",
+          "volume_mm3": 1213.668,
+          "bbox": {
+            "min": [
+              -14.05,
+              -14.05,
+              3.0
+            ],
+            "max": [
+              14.05,
+              14.05,
+              6.0
+            ]
+          }
+        },
+        {
+          "name": "Gear z16 m2",
+          "volume_mm3": 2254.825,
+          "bbox": {
+            "min": [
+              -18.05,
+              -18.05,
+              0.0
+            ],
+            "max": [
+              18.05,
+              18.05,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Gear z16 m2 (Layout sheet 1 (2):1/Gear z16 m2:2)",
+          "volume_mm3": 2254.825,
+          "bbox": {
+            "min": [
+              397.05,
+              -15.05,
+              0.0
+            ],
+            "max": [
+              433.15,
+              21.05,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Gear z12 m2 layer 1 (Layout sheet 1:1/Gear z12 m2 layer 1:2)",
+          "volume_mm3": 1213.719,
+          "bbox": {
+            "min": [
+              57.05,
+              -11.05,
+              0.0
+            ],
+            "max": [
+              85.15,
+              17.05,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Gear z12 m2 layer 2 (Layout sheet 1:1/Gear z12 m2 layer 2:2)",
+          "volume_mm3": 1213.668,
+          "bbox": {
+            "min": [
+              87.15,
+              -11.05,
+              0.0
+            ],
+            "max": [
+              115.25,
+              17.05,
+              3.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

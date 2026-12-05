@@ -1,0 +1,25 @@
+{
+  "entry": "coupling",
+  "description": "A jaw coupling: three jaws a hub and a TPU spider between them",
+  "params": {
+    "kind": "jaw"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Coupling jaw hub A 19",
+          "Coupling jaw hub B 19",
+          "Coupling spider 19"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 5704.499
+      }
+    },
+    "tolerance": 0.001
+  }
+}

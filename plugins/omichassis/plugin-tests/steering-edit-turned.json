@@ -1,0 +1,399 @@
+{
+  "entry": "steering",
+  "description": "The recorded bellcrank steering, its servo saver turned 10 degrees, solved for 80 % Ackermann: changed in place, the loop from the saver to the knuckles joined again and turned as far",
+  "params": {
+    "ackermann": 80,
+    "op": "1"
+  },
+  "design": "recorded-steering-edit-turned.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "in place",
+        "record": "1",
+        "joints": [
+          "Standard servo (reference) mount",
+          "Servo saver 25T axis",
+          "Bellcrank axis",
+          "Bellcrank post mount",
+          "Ball stud 6 mount",
+          "Ball stud 6 mount 6",
+          "Ball stud 6 mount 7",
+          "Ball stud 6 mount 8",
+          "Drag link 6 x 55 ball",
+          "Drag link 6 x 55 ball 9",
+          "Tie rod 6 x 47.99 ball",
+          "Tie rod 6 x 47.99 ball 10",
+          "Tie rod 6 x 47.99 ball 11",
+          "Tie rod 6 x 47.99 ball 11.2",
+          "Knuckle left axis",
+          "Stub axle 5 x 18.4 mount",
+          "Ball stud 6 mount 14",
+          "Ball stud 6 mount 15",
+          "Ball stud 6 mount 16",
+          "Knuckle right axis",
+          "Stub axle 5 x 18.4 mount 18",
+          "Ball stud 6 mount 19",
+          "Ball stud 6 mount 20",
+          "Ball stud 6 mount 21"
+        ],
+        "print_faces": [
+          "Servo saver 25T",
+          "Bellcrank",
+          "Bellcrank post",
+          "Ball stud 6",
+          "Drag link 6 x 55",
+          "Tie rod 6 x 47.99",
+          "Knuckle left",
+          "Stub axle 5 x 18.4",
+          "Knuckle right"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 21,
+      "total": {
+        "volume_mm3": 51148.0
+      },
+      "bodies": [
+        {
+          "name": "Standard servo (reference)",
+          "volume_mm3": 30419.68,
+          "bbox": {
+            "min": [
+              -16.8049,
+              -37.6,
+              3.0
+            ],
+            "max": [
+              37.6951,
+              -17.4,
+              45.0
+            ]
+          }
+        },
+        {
+          "name": "Servo saver 25T",
+          "volume_mm3": 1675.652,
+          "bbox": {
+            "min": [
+              -18.0771,
+              -39.3,
+              41.5
+            ],
+            "max": [
+              19.4672,
+              -15.7,
+              46.5
+            ]
+          }
+        },
+        {
+          "name": "Bellcrank",
+          "volume_mm3": 1330.075,
+          "bbox": {
+            "min": [
+              -18.0771,
+              20.8953,
+              41.5
+            ],
+            "max": [
+              19.4672,
+              34.1047,
+              46.5
+            ]
+          }
+        },
+        {
+          "name": "Bellcrank post",
+          "volume_mm3": 1258.925,
+          "bbox": {
+            "min": [
+              -14.8049,
+              22.0,
+              30.2
+            ],
+            "max": [
+              16.1951,
+              33.0,
+              41.2
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              -17.8276,
+              -33.8553,
+              46.5
+            ],
+            "max": [
+              -10.3265,
+              -26.3542,
+              55.0921
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6 (Ball stud 6:2)",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              11.7166,
+              -28.6458,
+              46.5
+            ],
+            "max": [
+              19.2177,
+              -21.1447,
+              55.0921
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6 (Ball stud 6:3)",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              -17.8276,
+              21.1447,
+              46.5
+            ],
+            "max": [
+              -10.3265,
+              28.6458,
+              55.0921
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6 (Ball stud 6:4)",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              11.7166,
+              26.3542,
+              46.5
+            ],
+            "max": [
+              19.2177,
+              33.8553,
+              55.0921
+            ]
+          }
+        },
+        {
+          "name": "Drag link 6 x 55",
+          "volume_mm3": 2355.303,
+          "bbox": {
+            "min": [
+              10.6922,
+              -29.6703,
+              50.183
+            ],
+            "max": [
+              20.2422,
+              34.8797,
+              56.4671
+            ]
+          }
+        },
+        {
+          "name": "Tie rod 6 x 47.99",
+          "volume_mm3": 2091.067,
+          "bbox": {
+            "min": [
+              -18.8545,
+              20.1016,
+              50.1598
+            ],
+            "max": [
+              -8.2509,
+              77.6541,
+              56.713
+            ]
+          }
+        },
+        {
+          "name": "Tie rod 6 x 47.99 (Tie rod 6 x 47.99:2)",
+          "volume_mm3": 2091.067,
+          "bbox": {
+            "min": [
+              -19.7268,
+              -82.868,
+              50.0569
+            ],
+            "max": [
+              -9.2979,
+              -25.3252,
+              56.4785
+            ]
+          }
+        },
+        {
+          "name": "Knuckle left",
+          "volume_mm3": 3856.825,
+          "bbox": {
+            "min": [
+              -17.7777,
+              67.5849,
+              29.5482
+            ],
+            "max": [
+              9.6024,
+              84.3286,
+              55.6434
+            ]
+          }
+        },
+        {
+          "name": "Stub axle 5 x 18.4",
+          "volume_mm3": 289.7964,
+          "bbox": {
+            "min": [
+              -4.5782,
+              71.1457,
+              39.625
+            ],
+            "max": [
+              3.5564,
+              90.092,
+              45.3227
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6 (Ball stud 6:5)",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              -6.0552,
+              76.2494,
+              53.7359
+            ],
+            "max": [
+              1.5403,
+              83.7506,
+              62.8248
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6 (Ball stud 6:6)",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              -1.5403,
+              76.2494,
+              22.1752
+            ],
+            "max": [
+              6.0552,
+              83.7506,
+              31.2641
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6 (Ball stud 6:7)",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              -16.7648,
+              68.9244,
+              46.6003
+            ],
+            "max": [
+              -9.2588,
+              76.4658,
+              55.3145
+            ]
+          }
+        },
+        {
+          "name": "Knuckle right",
+          "volume_mm3": 3856.825,
+          "bbox": {
+            "min": [
+              -19.6446,
+              -84.2329,
+              29.3778
+            ],
+            "max": [
+              8.4841,
+              -70.5327,
+              55.4462
+            ]
+          }
+        },
+        {
+          "name": "Stub axle 5 x 18.4 (Stub axle 5 x 18.4:2)",
+          "volume_mm3": 289.7964,
+          "bbox": {
+            "min": [
+              -3.4114,
+              -90.0938,
+              39.7035
+            ],
+            "max": [
+              4.4129,
+              -71.1576,
+              45.3445
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6 (Ball stud 6:8)",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              -6.0552,
+              -83.7506,
+              53.7359
+            ],
+            "max": [
+              1.5403,
+              -76.2494,
+              62.8248
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6 (Ball stud 6:9)",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              -1.5403,
+              -83.7506,
+              22.1752
+            ],
+            "max": [
+              6.0552,
+              -76.2494,
+              31.2641
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6 (Ball stud 6:10)",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              -18.6863,
+              -82.0135,
+              46.2719
+            ],
+            "max": [
+              -11.181,
+              -74.4749,
+              54.9765
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

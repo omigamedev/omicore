@@ -1,0 +1,51 @@
+{
+  "entry": "rim",
+  "description": "The recorded rim, its component and body renamed by the user, made 35 wide: changed in place, keeping the user's names",
+  "params": {
+    "width": 35,
+    "op": "1"
+  },
+  "design": "recorded-rim-renamed.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "in place",
+        "record": "1",
+        "bodies": [
+          "Front rim"
+        ],
+        "components": [
+          "Front wheel"
+        ],
+        "print_faces": [
+          "Front rim"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 16662.02
+      },
+      "bodies": [
+        {
+          "name": "Front rim",
+          "volume_mm3": 16662.02,
+          "bbox": {
+            "min": [
+              -30.25,
+              -30.25,
+              0.0
+            ],
+            "max": [
+              30.25,
+              30.25,
+              35.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

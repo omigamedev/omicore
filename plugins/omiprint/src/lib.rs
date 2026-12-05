@@ -11,36 +11,55 @@
 
 pub use omicore::{Failure, Host};
 
+pub mod analysis;
+pub mod cutting;
 pub mod entries;
 pub mod geom;
 pub mod holes;
+pub mod joints;
+pub mod mesh;
 pub mod pieces;
 
 use omicore::manifest;
 
 /// The host commands the plugin may call: the manifest's `runtime.commands`.
-pub const COMMANDS: [&str; 21] = [
+pub const COMMANDS: [&str; 36] = [
+    "appearance.assign",
     "body.print_face",
     "body.print_faces",
+    "body.rename",
     "browser.visibility",
     "component.activate",
+    "component.copy_bodies",
     "component.create",
+    "component.from_bodies",
     "component.list",
     "document.inspect",
     "inspect.classify_points",
     "inspect.measure",
+    "model.edges",
     "model.faces",
+    "model.mesh",
+    "occurrence.copy",
+    "occurrence.ground",
     "occurrence.move",
     "parameters.add",
     "parameters.change",
     "parameters.list",
+    "plugin.preview",
+    "sketch.inspect",
     "solid.chamfer",
+    "solid.combine",
     "solid.extrude",
     "solid.hole",
     "solid.pattern.circular",
     "solid.pattern.rectangular",
     "solid.revolve",
+    "solid.sphere",
+    "solid.split_body",
     "timeline.add",
+    "timeline.delete",
+    "timeline.inspect",
 ];
 
 pub const DESCRIPTION: &str = "3D-printing tools: the printer profile every Omi plugin reads, with test pieces to tune it, and screw holes, insert pockets and nut traps on any face that print without support.";
@@ -61,12 +80,19 @@ fn group_icon(_label: &str) -> &'static str {
     "icons/print.svg"
 }
 
+/// The entries whose parts Edit part changes: the printer's test pieces (its profile makes no part),
+/// fastener holes, and split pieces. The print check makes nothing to edit.
+pub const EDITABLE: [&str; 3] = ["printer", "fastener", "split"];
+
+/// Edit part: omicore's record and Edit flow ([`omicore::edit`]).
+pub const EDIT: omicore::edit::Edit = omicore::edit::Edit::new(&META, &EDITABLE, entries::all, entries::execute);
+
 /// `plugin.json`, written from the entries' declarations.
 pub fn plugin_json() -> String {
-    manifest::manifest(&META, &entries::all(), &COMMANDS, false)
+    EDIT.manifest(&COMMANDS, false)
 }
 
-omicore::command_plugin!(crate::entries::execute, hook = crate::entries::update_fields);
+omicore::command_plugin!(edit = crate::EDIT, hook = crate::entries::update_fields);
 
 #[cfg(test)]
 mod tests;

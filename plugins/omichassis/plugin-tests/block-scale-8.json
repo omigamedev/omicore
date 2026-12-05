@@ -1,0 +1,22 @@
+{
+  "entry": "block",
+  "description": "From the scale in a 1/8 design: holes 12.5 mm apart",
+  "params": {},
+  "design": "scale-8.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Beam 9 x 12.5"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 8350.246
+      }
+    },
+    "tolerance": 0.001
+  }
+}

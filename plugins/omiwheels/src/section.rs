@@ -17,66 +17,12 @@
 //! against a real wheel.
 
 use omicore::outline::P;
-use omicore::settings::Scale;
+use omicore::settings::{Printer, Scale};
 use std::f64::consts::PI;
 
-/// A bought wheel hex and what goes with it: the plan's standard interfaces (section 4.3).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Hex {
-    /// Across flats.
-    pub af: f64,
-    /// The hub's thickness: it sets how far out the wheel sits.
-    pub thickness: f64,
-    /// The axle the hex goes on.
-    pub axle: f64,
-    /// The drive pin across the axle, its diameter and length.
-    pub pin: (f64, f64),
-    /// The hole through a rim's centre for the axle's threaded end and its nut: the thread's
-    /// clearance hole (ISO 273 fine), before hole compensation.
-    pub axle_hole: f64,
-    /// The wheel nut's thread, for the reply.
-    pub nut: &'static str,
-    /// How deep a rim's pocket for the hex is.
-    pub pocket: f64,
-    /// The recess on a rim's outer face that the wheel nut sits in: its diameter and depth.
-    pub recess: (f64, f64),
-}
-
-/// The bought wheel hexes (the plan, section 4.3), smallest first.
-pub const HEXES: [Hex; 5] = [
-    // 1/24 micro crawlers: 7 mm, 4 mm bore, 3 mm thick (the plan). Pin, nut and recess unverified.
-    Hex { af: 7.0, thickness: 3.0, axle: 4.0, pin: (1.5, 6.0), axle_hole: 3.2, nut: "M3", pocket: 3.0, recess: (8.5, 2.0) },
-    // 1/10: a 2 × 10 pin, an M4 wheel nut, a pocket 4 to 4.7 deep and a Ø14 × 3 recess (the RC
-    // notes, section 1; hobby_rc_projects.md, Q3); a 5 mm axle (the plan); 6 thick (plan, 6.2).
-    Hex { af: 12.0, thickness: 6.0, axle: 5.0, pin: (2.0, 10.0), axle_hole: 4.3, nut: "M4", pocket: 4.0, recess: (14.0, 3.0) },
-    // Some 1/10 monster trucks (the RC notes): the size only; the rest as the 12 mm's. Unverified.
-    Hex { af: 14.0, thickness: 6.0, axle: 5.0, pin: (2.0, 12.0), axle_hole: 4.3, nut: "M4", pocket: 4.5, recess: (15.0, 3.0) },
-    // 1/8, with an M12 × 1.0 wheel nut (the RC notes, section 1). The rest unverified.
-    Hex { af: 17.0, thickness: 8.0, axle: 8.0, pin: (3.0, 14.0), axle_hole: 13.0, nut: "M12 × 1.0", pocket: 5.5, recess: (23.0, 4.0) },
-    // Large monster trucks: the size only (the RC notes). Unverified.
-    Hex { af: 24.0, thickness: 10.0, axle: 12.0, pin: (4.0, 20.0), axle_hole: 18.0, nut: "M17 × 1.0", pocket: 7.0, recess: (30.0, 5.0) },
-];
-
-impl Hex {
-    /// The hex of this size across flats.
-    pub fn find(af: f64) -> Option<Hex> {
-        HEXES.into_iter().find(|h| (h.af - af).abs() < 1e-9)
-    }
-
-    /// The bought hex a model at `scale` takes: of the three that bought wheels have (7, 12 and 17
-    /// mm), the one nearest the 1/10 model's 12 mm at this scale. 17 at 1/8 (and larger), 12 from
-    /// 1/9 to 1/12, 7 from 1/13 down.
-    pub fn for_scale(scale: Scale) -> Hex {
-        let want = 12.0 * scale.factor();
-        let mut best = HEXES[1];
-        for h in [HEXES[0], HEXES[1], HEXES[3]] {
-            if (h.af - want).abs() < (best.af - want).abs() - 1e-9 {
-                best = h;
-            }
-        }
-        best
-    }
-}
+/// The bought wheel hexes and what goes with each, shared through omicore with the parts that
+/// carry wheels: OmiChassis' knuckles and arms take the same hubs.
+pub use omicore::wheel::{Hex, HEXES};
 
 /// A class of wheel: the sizes a rim and its tire take when the form leaves them at 0.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -157,6 +103,25 @@ impl Class {
             lug: scale.size(r.lug, 0.4, 0.1),
         }
     }
+
+    /// The rim's section this class makes on `printer`, on a bead seat `bead` mm across, `width`
+    /// wide: the class's lips, seats and ridges, the lips at least two lines thick and the slopes
+    /// leaning as the printer's overhang limit lets them ([`lean_for`]). A width of 0 is the
+    /// class's, made wider, to the half millimetre, when this printer needs more room for the
+    /// lips, seats and ridges than the class has: a low overhang limit steepens the slopes, a wide
+    /// nozzle thickens the lips. A width given is kept, for [`Section::check`] to judge.
+    pub fn section(&self, bead: f64, width: f64, beadlock: bool, printer: &Printer) -> Section {
+        let mut sec = Section { bead, width, lip: self.lip, lip_t: self.lip_t.max(printer.min_wall()), channel: self.channel, ridge: self.ridge, beadlock, lean: lean_for(printer.overhang) };
+        if width <= 0.0 {
+            sec.width = self.width.max((2.0 * sec.least_width() - 1e-9).ceil() / 2.0);
+        }
+        sec
+    }
+
+    /// The barrel's wall on `printer`: the class's, or two lines when that is thicker.
+    pub fn wall_on(&self, printer: &Printer) -> f64 {
+        self.wall.max(printer.min_wall())
+    }
 }
 
 /// The part of a rim the tire sits on: its two bead seats, each between a lip and a ridge, and the
@@ -229,11 +194,17 @@ impl Section {
         pts
     }
 
-    /// Why the bead seats don't fit the width, if they don't: both need `marks()[3]` from their face.
+    /// The narrowest rim whose bead seats fit: both sides need `marks()[3]` from their face, and
+    /// 0.4 mm of barrel between them.
+    pub fn least_width(&self) -> f64 {
+        2.0 * self.marks()[3] + 0.4
+    }
+
+    /// Why the bead seats don't fit the width, if they don't (but for the arithmetic's last digits).
     pub fn check(&self) -> Result<(), String> {
-        let need = 2.0 * self.marks()[3];
-        if self.width < need + 0.4 {
-            return Err(format!("is {} mm, and the lips, bead seats and ridges of this rim need at least {:.1} mm", self.width, need + 0.4));
+        let need = self.least_width();
+        if self.width < need - 1e-9 {
+            return Err(format!("is {} mm, and the lips, bead seats and ridges of this rim need at least {need:.1} mm", self.width));
         }
         Ok(())
     }
@@ -251,7 +222,8 @@ pub struct TireShape {
     /// How far the tire reaches past the rim's outer face. With a beadlock, the little it is
     /// squeezed by the ring.
     pub below: f64,
-    /// The 45° chamfers at the tread's shoulders.
+    /// The chamfers at the tread's shoulders, how far in they reach: the inner side's at 45°,
+    /// the outer side's, which looks down, leaning as the slopes do ([`TireShape::shoulder_rise`]).
     pub shoulder: f64,
     /// The solid tread under the lugs, and how deep the lugs' roots reach into it.
     pub tread_layer: f64,
@@ -276,7 +248,8 @@ pub struct TireSection {
 }
 
 /// The tire's hollow: a floor, an outer wall and a roof that leans in at the slopes' lean, so the
-/// tire prints without support; it is open to the barrel above the outer bead.
+/// tire prints without support; it is open to the barrel above the outer bead. Where the corner of
+/// the floor and the outer wall would come within a wall of the tread's shoulder, it is cut off.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cavity {
     /// The outer bead's wall, where the floor starts.
@@ -285,6 +258,10 @@ pub struct Cavity {
     pub outer: f64,
     /// The floor's height.
     pub floor: f64,
+    /// Where the floor ends: `outer`, or short of it where the corner is cut off. The cut rises
+    /// from there to the outer wall leaning `lean` from the axis, so the insert's face on it looks
+    /// down no steeper than the roof does.
+    pub corner: f64,
     /// The roof's line: it reaches the barrel (`seat`) at height `top` and falls `1 / tan(lean)`
     /// for each mm outwards.
     pub seat: f64,
@@ -298,9 +275,9 @@ impl Cavity {
         self.top - (r - self.seat) / self.lean.tan()
     }
 
-    /// The cavity's section: floor, outer wall, roof, and the outer bead's wall and top; open to
-    /// the barrel between the bead's top and where the roof meets it. A cavity whose roof meets the
-    /// floor before the outer wall ends there, a triangle on the floor.
+    /// The cavity's section: floor, the cut across its corner, outer wall, roof, and the outer
+    /// bead's wall and top; open to the barrel between the bead's top and where the roof meets it.
+    /// A cavity whose roof meets the floor (or the cut) before the outer wall ends there.
     pub fn outline(&self, bead_top: f64) -> Vec<P> {
         let wall_top = self.roof(self.outer);
         let mut pts = vec![[self.inner, bead_top], [self.inner, self.floor]];
@@ -310,12 +287,12 @@ impl Cavity {
             pts.push([self.seat + (self.top - self.floor) * self.lean.tan(), self.floor]);
         }
         pts.extend([[self.seat, self.top], [self.seat, bead_top]]);
-        pts
+        self.cut(pts, 0.0)
     }
 
     /// An insert that fills the cavity, `gap` short of every wall: the part of the cavity outside
     /// the outer bead's wall, so that it stands on a flat floor and its top is the roof's slope.
-    /// None when nothing is left.
+    /// None when nothing is left, or too little of a floor to stand on.
     pub fn insert(&self, gap: f64) -> Option<Vec<P>> {
         let (r0, r1, z0) = (self.inner + gap, self.outer - gap, self.floor + gap);
         // The roof's line moved down so it stands `gap` off the roof, square to it.
@@ -331,7 +308,36 @@ impl Cavity {
             pts.push([r0 + (roof(r0) - z0) * self.lean.tan(), z0]);
         }
         pts.push([r0, roof(r0)]);
-        Some(pts)
+        let pts = self.cut(pts, gap);
+        let foot = pts.iter().filter(|p| (p[1] - z0).abs() < 1e-9).map(|p| p[0]).fold(f64::MIN, f64::max);
+        (foot > r0 + 0.5).then_some(pts)
+    }
+
+    /// The polygon `pts` less what lies past the cut across the corner moved `inset` into the
+    /// cavity, square to it: past r = corner + (z − floor) tan(lean) − inset / cos(lean). As it is
+    /// when the corner is not cut.
+    fn cut(&self, pts: Vec<P>, inset: f64) -> Vec<P> {
+        if self.corner >= self.outer - 1e-9 {
+            return pts;
+        }
+        let t = self.lean.tan();
+        let k = self.corner - self.floor * t - inset / self.lean.cos();
+        // How far inside the cut a point lies, along r.
+        let within = |p: P| k + p[1] * t - p[0];
+        let mut out = Vec::with_capacity(pts.len() + 1);
+        for (i, &a) in pts.iter().enumerate() {
+            let b = pts[(i + 1) % pts.len()];
+            let (da, db) = (within(a), within(b));
+            if da >= 0.0 {
+                out.push(a);
+            }
+            if (da >= 0.0) != (db >= 0.0) {
+                let u = da / (da - db);
+                out.push([a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])]);
+            }
+        }
+        dedup(&mut out);
+        out
     }
 }
 
@@ -339,6 +345,12 @@ impl Cavity {
 pub type Refusal = (&'static str, String);
 
 impl TireShape {
+    /// How far up the axis the shoulder's chamfer on the outer side rises, `shoulder` wide: it
+    /// looks down, so it leans as the rim's slopes do ([`Section::rise`]), 45° or steeper.
+    pub fn shoulder_rise(&self, sec: &Section) -> f64 {
+        sec.rise(self.shoulder)
+    }
+
     /// The tire's section round the rim's `sec`, in the tire's frame (the rim's outer face is at
     /// z = `below`), and its cavity when it is hollow. A refusal names the tire's input to change.
     pub fn section(&self, sec: &Section) -> Result<TireSection, Refusal> {
@@ -360,25 +372,27 @@ impl TireShape {
             return Err(("tire_width", format!("is {w:.1} mm, which leaves the rim's lips uncovered: at least {least:.1} on a {} mm rim", sec.width)));
         }
         let mut out: Vec<P> = Vec::new();
-        // The outer side, on the bed: from the bead (or the lip's tip) out to the shoulder.
+        // The outer side, on the bed: from the bead (or the lip's tip) out to the shoulder, whose
+        // chamfer looks down and leans as the slopes do (45°, or the overhang limit when less).
         let bottom_inner = if sec.beadlock { s } else { t };
+        let ch_rise = self.shoulder_rise(sec);
         out.push([bottom_inner, 0.0]);
         out.push([band - ch, 0.0]);
-        out.push([band, ch]);
+        out.push([band, ch_rise]);
         // The tread: ribs, or a plain band the lugs stand on.
         let (rib_h, ribs) = self.ribs;
         if ribs > 0 && rib_h > 0.0 {
             let rise = sec.rise(rib_h);
-            let span = top - 2.0 * ch;
+            let span = top - ch - ch_rise;
             let pitch = span / f64::from(ribs);
             // Each rib: a slope out, a flat as long as the rib is high, a slope back.
             let flat = (pitch - 2.0 * rise - rib_h).max(pitch * 0.2);
             let groove = pitch - 2.0 * rise - flat;
             if groove < 0.2 {
-                return Err(("lug_height", format!("is {rib_h} mm: {ribs} ribs that tall need {:.1} mm of tread across", f64::from(ribs) * (2.0 * rise + rib_h + 0.4) + 2.0 * ch)));
+                return Err(("lug_height", format!("is {rib_h} mm: {ribs} ribs that tall need {:.1} mm of tread across", f64::from(ribs) * (2.0 * rise + rib_h + 0.4) + ch + ch_rise)));
             }
             for k in 0..ribs {
-                let z0 = ch + groove / 2.0 + f64::from(k) * pitch;
+                let z0 = ch_rise + groove / 2.0 + f64::from(k) * pitch;
                 out.extend([[band, z0], [band + rib_h, z0 + rise], [band + rib_h, z0 + rise + flat], [band, z0 + 2.0 * rise + flat]]);
             }
         }
@@ -399,8 +413,14 @@ impl TireShape {
         let cavity = if self.cavity {
             let inner = t + self.side;
             let outer = band - self.tread_layer - self.roots;
-            let c = Cavity { inner, outer, floor: self.side, seat: s, top: roof_foot[1], lean: sec.lean };
-            if outer <= inner + 1.0 || c.roof(inner) <= bead_top + 0.5 || c.roof(inner) <= c.floor + 1.0 {
+            // The shoulder's chamfer runs r = band − ch + z tan(lean). The floor ends a wall short
+            // of it, square to it (the thinner of the sidewall and the tread layer, which meet
+            // there), and the corner is cut off from there up to the outer wall: leaning as the
+            // chamfer does, the cut keeps that wall from it as it rises.
+            let wall = self.side.min(self.tread_layer);
+            let corner = outer.min(band - ch + self.side * sec.lean.tan() - wall / sec.lean.cos());
+            let c = Cavity { inner, outer, floor: self.side, corner, seat: s, top: roof_foot[1], lean: sec.lean };
+            if corner <= inner + 1.0 || c.roof(inner) <= bead_top + 0.5 || c.roof(inner) <= c.floor + 1.0 {
                 return Err(("insert", "leaves no room inside this tire: a larger tire, or a solid one".into()));
             }
             let hollow = c.outline(bead_top);
@@ -652,18 +672,6 @@ mod tests {
         assert_eq!((tiny.bead, tiny.lip, tiny.ridge), (20.0, 0.8, 0.5));
     }
 
-    #[test]
-    fn each_scale_takes_the_bought_hex_nearest_its_own() {
-        let hex = |n: f64| Hex::for_scale(Scale { n }).af;
-        assert_eq!([8.0, 10.0, 12.0, 16.0, 18.0, 24.0, 28.0].map(hex), [17.0, 12.0, 12.0, 7.0, 7.0, 7.0, 7.0]);
-        assert_eq!(Hex::find(14.0).unwrap().pin, (2.0, 12.0));
-        assert!(Hex::find(13.0).is_none());
-        // Every hex's pocket leaves a floor under it, and its recess is wider than its hole.
-        for h in HEXES {
-            assert!(h.recess.0 > h.axle_hole + 2.0 && h.pin.1 < h.af + 1e-9 && h.axle < h.af / 2.0 * 1.2, "{h:?}");
-        }
-    }
-
     fn buggy() -> Section {
         let c = CLASSES[2];
         Section { bead: c.bead, width: c.width, lip: c.lip, lip_t: c.lip_t, channel: c.channel, ridge: c.ridge, beadlock: false, lean: lean_for(46.4) }
@@ -698,16 +706,60 @@ mod tests {
         assert!(Section { width: 24.0, ..s }.check().is_err());
     }
 
+    /// The printers a class's sizes must fit: nozzles of 0.2 to 1 mm, each on layers from 0.08 mm
+    /// to 0.8 of it, with the overhang limit their line and layer give it (35° to 75°) or one set
+    /// from 20° to 60°.
+    fn printers() -> Vec<Printer> {
+        use omicore::settings::{line_width, overhang_limit};
+        let mut out = Vec::new();
+        for nozzle in [0.2, 0.4, 0.6, 0.8, 1.0] {
+            for layer in [0.08, 0.12, 0.2, 0.28, 0.32, 0.4, 0.6, 0.8].into_iter().filter(|l| *l <= 0.8 * nozzle + 1e-9) {
+                let line = line_width(nozzle);
+                for overhang in [overhang_limit(line, layer), 20.0, 30.0, 40.0, 60.0] {
+                    out.push(Printer { nozzle, layer, line, overhang, ..Printer::default() });
+                }
+            }
+        }
+        out
+    }
+
     #[test]
     fn every_class_fits_its_seats_at_every_scale() {
+        let printers = printers();
+        assert!(printers.len() > 100 && printers.iter().any(|p| (p.overhang - 36.87).abs() < 0.01 && (p.line - 0.42).abs() < 1e-9), "{}", printers.len());
         for n in [8.0, 10.0, 12.0, 16.0, 18.0, 24.0, 28.0] {
             for key in ["scale", "touring", "crawler", "buggy", "truck", "buggy8", "monster", "micro"] {
                 let c = Class::of(key, Scale { n });
-                let s = Section { bead: c.bead, width: c.width, lip: c.lip, lip_t: c.lip_t, channel: c.channel, ridge: c.ridge, beadlock: false, lean: lean_for(46.4) };
-                assert!(s.check().is_ok(), "{key} at 1/{n}: {:?}", s.check());
-                assert!(c.tire / 2.0 > s.tip() + 3.0, "{key} at 1/{n}: the tire stands over the lips");
+                // On the P2S every class has its own width, as it had before printers mattered.
+                let p2s = c.section(c.bead, 0.0, false, &Printer::default());
+                assert_eq!(p2s.width, c.width, "{key} at 1/{n}");
+                for pr in &printers {
+                    // Its width left at 0 fits on every printer: its own, or the half millimetre
+                    // over what the lips, seats and ridges need, never less than its own.
+                    for beadlock in [false, true] {
+                        let s = c.section(c.bead, 0.0, beadlock, pr);
+                        assert!(s.check().is_ok(), "{key} at 1/{n}, {} nozzle, {} layers, {:.1}°: {:?}", pr.nozzle, pr.layer, pr.overhang, s.check());
+                        assert!(s.width == c.width || (s.width > c.width && s.width < s.least_width() + 0.5), "{key} at 1/{n}: {} for {}", s.width, s.least_width());
+                        assert!(s.lip_t >= pr.min_wall() && s.lean <= 45f64.to_radians() + 1e-12 && s.lean <= pr.overhang.to_radians() + 1e-12);
+                        assert!(c.tire / 2.0 > s.tip() + 3.0, "{key} at 1/{n}: the tire stands over the lips");
+                    }
+                    assert!(c.wall_on(pr) >= pr.min_wall() && c.wall_on(pr) >= c.wall);
+                }
+                // A width given is kept, too narrow or not, for the check to refuse.
+                assert_eq!(c.section(c.bead, 5.0, false, &Printer::default()).width, 5.0);
             }
         }
+        // The review's cases: a 0.28 mm layer on a 0.42 mm line (36.9°) takes the micro crawler's
+        // rim from 12 to 13.5, which its 13.07 mm of seats need, and the scale's at 1/24 from 12.5
+        // to 13.5; a 0.6 mm nozzle's 1.26 mm lips take the scale's at 1/28 from 10.5 to 11.
+        let layer_28 = Printer { layer: 0.28, overhang: omicore::settings::overhang_limit(0.42, 0.28), ..Printer::default() };
+        let micro = Class::of("micro", Scale::DEFAULT).section(25.4, 0.0, false, &layer_28);
+        assert!((micro.least_width() - 13.0667).abs() < 1e-3 && micro.width == 13.5, "{micro:?}");
+        let small = Class::of("scale", Scale { n: 24.0 });
+        assert_eq!(small.section(small.bead, 0.0, false, &layer_28).width, 13.5);
+        let nozzle_6 = Printer { nozzle: 0.6, line: omicore::settings::line_width(0.6), ..Printer::default() };
+        let tiny = Class::of("scale", Scale { n: 28.0 });
+        assert_eq!(tiny.section(tiny.bead, 0.0, false, &nozzle_6).width, 11.0);
     }
 
     fn shape(cavity: bool) -> TireShape {
@@ -788,6 +840,37 @@ mod tests {
     }
 
     #[test]
+    fn a_hollow_tires_corner_is_cut_a_wall_inside_its_shoulder() {
+        // The monster's slick tire: its floor's corner (81.3, 1.26) lay 0.28 mm outside the 2.74
+        // mm shoulder's chamfer, which crosses z = 1.26 at r = 81.02.
+        let c = CLASSES[5];
+        let sec = Section { bead: c.bead, width: c.width, lip: c.lip, lip_t: c.lip_t, channel: c.channel, ridge: c.ridge, beadlock: false, lean: lean_for(46.4) };
+        let monster = TireShape { outside: 82.5, band: 82.5, width: 70.0, below: 10.0, shoulder: 2.74, tread_layer: 1.2, roots: 0.0, side: 1.26, ribs: (0.0, 0), cavity: true, grip: -0.05 };
+        let t = monster.section(&sec).unwrap();
+        let cavity = t.cavity.unwrap();
+        // The floor ends 1.2 (the tread layer, thinner than the sidewall) square to the chamfer:
+        // √2 × 1.2 short of 81.02. The cut rises at 45° from there to the outer wall.
+        let corner = 81.02 - 2f64.sqrt() * 1.2;
+        assert!((cavity.corner - corner).abs() < 1e-9 && cavity.outer == 81.3, "{cavity:?}");
+        let hollow = cavity.outline(sec.marks()[3] + 10.0);
+        assert!(hollow.iter().any(|p| near(p[0], corner) && near(p[1], 1.26)) && hollow.iter().any(|p| near(p[0], 81.3) && near(p[1], 1.26 + 81.3 - corner)), "{hollow:?}");
+        // Every point of the hollow, and of the tire's whole inside, lies at least the wall inside
+        // the chamfer (r − z ≤ 79.76).
+        assert!(hollow.iter().all(|p| p[0] - p[1] <= 79.76 - 2f64.sqrt() * 1.2 + 1e-9), "{hollow:?}");
+        assert_downward_faces_lean_at_most(&t.outline, 45.0);
+        // The insert's corner is cut 0.3 further in, square to the cut: its face there looks down
+        // at 45°, as the roof's does, and it still stands on its floor.
+        let insert = cavity.insert(0.3).unwrap();
+        assert!(insert.iter().all(|p| p[0] - p[1] <= corner - 1.26 - 0.3 * 2f64.sqrt() + 1e-9), "{insert:?}");
+        assert_eq!(insert.iter().filter(|p| near(p[1], 1.26 + 0.3)).count(), 2, "{insert:?}");
+        // A corner a wall from the chamfer already is left as it is: 1.2 + 1 + 1.26 − 1 is more
+        // than √2 × 1.2.
+        let lugged = TireShape { band: 80.5, roots: 1.0, shoulder: 1.0, ..monster };
+        let plain = lugged.section(&sec).unwrap().cavity.unwrap();
+        assert_eq!(plain.corner, plain.outer);
+    }
+
+    #[test]
     fn a_beadlock_tire_is_flush_with_the_rims_outer_face_and_a_ribbed_one_has_its_ribs() {
         let s = Section { beadlock: true, ..buggy() };
         let t = TireShape { below: 0.3, width: 33.0, ..shape(true) }.section(&s).unwrap();
@@ -800,6 +883,40 @@ mod tests {
         assert_eq!(ribbed.outline.iter().filter(|p| near(p[0], 40.5 + 1.2)).count(), 8);
         // Too many for the width.
         assert!(TireShape { ribs: (3.0, 12), ..shape(false) }.section(&buggy()).is_err());
+    }
+
+    /// The shoulder's chamfer on the bed looks down: on a printer whose overhang limit is 35° it
+    /// leans 35° from vertical, as the rim's slopes do, rising 1.4 / tan 35° = 2.0 mm where at 45°
+    /// it rose 1.4; the hollow's corner keeps its wall from it, and ribs start above it.
+    #[test]
+    fn a_tires_shoulder_on_the_bed_leans_as_the_printers_overhang_limit_lets_it() {
+        let t35 = 35f64.to_radians();
+        let buggy35 = Section { lean: t35, ..buggy() };
+        let m = CLASSES[5];
+        let monster35 = Section { bead: m.bead, width: m.width, lip: m.lip, lip_t: m.lip_t, channel: m.channel, ridge: m.ridge, beadlock: false, lean: t35 };
+        let monster = TireShape { outside: 82.5, band: 82.5, width: 70.0, below: 10.0, shoulder: 1.4, tread_layer: 1.2, roots: 0.0, side: 1.26, ribs: (0.0, 0), cavity: true, grip: -0.05 };
+        let rise = 1.4 / t35.tan();
+        assert!((rise - 1.9994).abs() < 1e-4);
+        for (t, sec) in [(shape(false), buggy35), (TireShape { ribs: (1.2, 4), outside: 41.7, ..shape(false) }, buggy35), (monster, monster35), (TireShape { shoulder: 2.74, ..monster }, monster35)] {
+            let s = t.section(&sec).unwrap_or_else(|e| panic!("{t:?}: {e:?}"));
+            assert_downward_faces_lean_at_most(&s.outline, 35.0);
+            assert!((t.shoulder_rise(&sec) - t.shoulder / t35.tan()).abs() < 1e-12);
+            // The chamfer: from the bed the shoulder inside the band, up to the band.
+            let o = &s.outline;
+            let at = o.iter().position(|p| near(p[0], t.band - t.shoulder) && near(p[1], 0.0)).unwrap_or_else(|| panic!("{o:?}"));
+            assert!(near(o[at + 1][0], t.band) && near(o[at + 1][1], t.shoulder / t35.tan()), "{:?}", o[at + 1]);
+            if let Some(c) = s.cavity {
+                // The floor's corner the tread layer, square, from the chamfer r = band − shoulder
+                // + z tan 35°, unless it is that far already; the cut over it is parallel to it.
+                let off = (t.band - t.shoulder + c.floor * t35.tan() - c.corner) * t35.cos();
+                assert!((c.corner == c.outer && off >= 1.2 - 1e-9) || (off - 1.2).abs() < 1e-9, "{c:?}: {off}");
+            }
+            if t.ribs.1 > 0 {
+                assert!(o.iter().filter(|p| near(p[0], 40.5 + 1.2)).all(|p| p[1] > rise), "{o:?}");
+            }
+        }
+        // At 45° it is as it was: 1.4 up.
+        assert!(near(shape(false).shoulder_rise(&buggy()), 1.4));
     }
 
     /// Where a convex lug crosses the height z: its u from and to.

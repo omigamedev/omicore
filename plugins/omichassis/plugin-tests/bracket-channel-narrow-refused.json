@@ -1,0 +1,11 @@
+{
+  "entry": "bracket",
+  "description": "A U channel 3 mm inside is refused: its walls would stand over its base's 5 mm holes",
+  "params": {
+    "kind": "channel",
+    "inside": 3
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

@@ -1,8 +1,8 @@
 //! Mechanisms that go with gears: a ratchet and its pawl, a Geneva drive, a chain sprocket.
 
-use super::{add_hub, bore_reach, entry, merge, on_base, place_fields, readme, refuse, round, slab, Context};
-use crate::bore::{bore_fields, fit_fields, hub_fields, Bore, BoreKeys, Hub, BORE};
-use crate::mech::{Belt, Geneva, Pulley, Ratchet, Sprocket, BELTS, CHAINS};
+use super::{add_hub, bore_reach, entry, merge, on_base, place_fields, readme, refuse, round, slab, warn, Context};
+use crate::bore::{bore_fields, fit_fields, hub_fields, Bore, BoreKeys, Fit, Hub, BORE};
+use crate::mech::{Belt, Geneva, Pawl, Pulley, Ratchet, Sprocket, BELTS, CHAINS};
 use crate::model::{Place, Run};
 use crate::outline::Piece;
 use crate::schema::{above, choice, flag, int, num, opt, Entry, Opt, Params, When, FAR};
@@ -211,8 +211,38 @@ fn build_pulley(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value,
     if bore.is_some() {
         out["bore"] = bore.describe();
     }
+    if fit.name == "print" {
+        warn(&mut out, pulley_notes(&pulley, ctx.printer.line));
+    }
     run.finish(&mut out)?;
     Ok(out)
+}
+
+/// What a printer whose lines are `line` mm wide makes of a pulley's teeth: a note when they are
+/// thinner than two lines, as a fine belt's are (GT2 2 mm, MXL), which print weak or not at all.
+pub(crate) fn pulley_notes(pulley: &Pulley, line: f64) -> Vec<String> {
+    match pulley.tooth_width() {
+        Some(w) if w < 2.0 * line => vec![format!(
+            "the pulley's teeth are {w:.2} mm wide near their tips, thinner than two printed lines ({:.2} mm): they print weak, {}; a finer nozzle, or a belt of a larger pitch, prints them solid",
+            2.0 * line,
+            if w < line { "or not at all" } else { "as single lines" }
+        )],
+        _ => Vec::new(),
+    }
+}
+
+/// What a printer whose lines are `line` mm wide makes of a pawl: a note when its tip's heel is
+/// thinner than two lines, as many small teeth leave it, which prints weak or not at all there.
+pub(crate) fn pawl_notes(pawl: &Pawl, line: f64) -> Vec<String> {
+    if pawl.neck >= 2.0 * line {
+        return Vec::new();
+    }
+    vec![format!(
+        "the pawl's tip is {:.2} mm thick at its heel, along the tooth behind, thinner than two printed lines ({:.2} mm): it prints {} there; fewer teeth, higher teeth or a larger diameter make it thicker",
+        pawl.neck,
+        2.0 * line,
+        if pawl.neck < line { "rough or not at all" } else { "as single lines" }
+    )]
 }
 
 /// A length in a name: `50`, `12.7`.
@@ -229,7 +259,10 @@ fn build_ratchet(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value
     bore.check(&BORE, r.root_radius())?;
     let hub = Hub::of(p, &bore, r.root_radius())?;
     // The pawl turns on its pivot: its hole takes the fit's running clearance, and it stands as
-    // far off the teeth it does not bear on.
+    // far off the teeth it does not bear on. That is the sliding fit when printed, and a machined
+    // or custom pawl's bore clearance, as before 0.51; at least 0.05 mm either way.
+    let turning = if fit.name == "print" { fit.running } else { fit.clearance };
+    let fit = Fit { running: turning.max(0.05), ..fit };
     let pawl = if p.flag("pawl") { Some(r.pawl(p.num("pawl_pivot"), fit.running).map_err(refuse)?) } else { None };
     let tag = format!("z{} d{}", r.teeth, short(r.diameter));
     let (stem, pawl_stem) = (format!("Ratchet {tag}"), format!("Pawl {tag}"));
@@ -273,8 +306,12 @@ fn build_ratchet(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value
             "pivot_mm": [round(pawl.pivot[0]), round(pawl.pivot[1])],
             "pivot_hole_mm": round(p.num("pawl_pivot") + fit.running),
             "length_mm": round(pawl.length),
+            "tip_mm": round(pawl.neck),
             "note": "the pawl turns on its pivot and holds the tooth on the ratchet's +X; a spring, or its own weight, keeps it in the teeth",
         });
+        if fit.name == "print" {
+            warn(&mut out, pawl_notes(pawl, ctx.printer.line));
+        }
     }
     out["body"] = json!(bodies[0]);
     out["bodies"] = json!(bodies);
@@ -404,4 +441,63 @@ fn build_sprocket(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Valu
     }
     run.finish(&mut out)?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::tests::Fake;
+    use serde_json::{json, Value};
+
+    fn warnings(params: Value) -> Vec<String> {
+        let mut h = Fake::default();
+        let out = crate::entries::build(&mut h, "pulley", &params).unwrap();
+        out.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn a_printed_pulley_says_when_its_teeth_are_thinner_than_two_lines() {
+        // GT2 2 mm at 20 teeth, its grooves 0.175 mm larger all round for printing: lands about
+        // half a millimetre wide, under two 0.42 mm lines.
+        let notes = warnings(json!({}));
+        assert!(notes.len() == 1 && notes[0].contains("thinner than two printed lines (0.84 mm)"), "{notes:?}");
+        // HTD 5M's are wide; a machined pulley says nothing about printing.
+        assert!(warnings(json!({"belt": "htd_5m", "teeth": 30})).is_empty());
+        assert!(warnings(json!({"fit": "exact"})).is_empty());
+    }
+
+    #[test]
+    fn a_pawl_with_no_room_in_the_teeth_is_refused_before_anything_is_built() {
+        // 60 teeth round 50 mm are 0.79 mm high: a printed pawl, standing 0.55 mm off them, has
+        // no room for its tip. SolidCraft made its outline, which crossed itself, into a body it
+        // could not lay on a print face, and the run failed.
+        let mut h = Fake::default();
+        let refused = crate::entries::build(&mut h, "ratchet", &json!({"teeth": 60}));
+        assert!(matches!(refused, Err(crate::Failure::Input("teeth", _))), "{refused:?}");
+        assert!(crate::tests::untouched(&h));
+        // Without the pawl, or machined, 0.1 mm off the teeth, it is made.
+        for params in [json!({"teeth": 60, "pawl": false}), json!({"teeth": 60, "fit": "exact"})] {
+            let mut h = Fake::default();
+            assert!(crate::entries::build(&mut h, "ratchet", &params).is_ok(), "{params}");
+        }
+    }
+
+    #[test]
+    fn a_printed_ratchet_says_when_its_pawls_tip_is_thinner_than_two_lines() {
+        let notes = |params: Value| {
+            let mut h = Fake::default();
+            let out = crate::entries::build(&mut h, "ratchet", &params).unwrap();
+            let notes: Vec<String> = out.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+            (out["pawl"]["tip_mm"].as_f64().unwrap(), notes)
+        };
+        // The default, 16 teeth round 50 mm: a tip 1.7 mm thick.
+        let (tip, quiet) = notes(json!({}));
+        assert!((tip - 1.7185).abs() < 1e-3 && quiet.is_empty(), "{tip} {quiet:?}");
+        // 25 teeth leave its heel a finger under two lines, 35 one under one.
+        let (tip, two) = notes(json!({"teeth": 25}));
+        assert!(tip < 0.84 && tip >= 0.42 && two.len() == 1 && two[0].contains("as single lines"), "{tip} {two:?}");
+        let (tip, one) = notes(json!({"teeth": 35}));
+        assert!(tip < 0.42 && one.len() == 1 && one[0].contains("rough or not at all"), "{tip} {one:?}");
+        // Machined, nothing is said of printing.
+        assert!(notes(json!({"teeth": 35, "fit": "exact"})).1.is_empty());
+    }
 }

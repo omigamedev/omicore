@@ -1,7 +1,9 @@
 //! The tire: one revolved section that fits its rim's bead seats exactly, hollow for an insert or
 //! solid, and its tread's lugs, each drawn flat beside the tread, extruded onto it and repeated
-//! round it. It prints in TPU on its outer side, its axis vertical: every face that looks down, the
-//! hollow's roof and the lugs' undersides among them, leans 45°.
+//! round it, then the tire turned round to its outside diameter. It prints in TPU on its outer
+//! side, its axis vertical: every face that looks down, the hollow's roof and the lugs' undersides
+//! among them and the shoulder's chamfer on the bed, leans 45°, or the printer's overhang limit
+//! when that is less.
 
 use super::{closed, entry, insert_field, place_fields, readme, rim_fields, round, section_of, short, tidy, tread_field, warn, Ctx};
 use crate::section::{centre, lugs, reach, sag, Class, Section, TireSection, TireShape, Tread};
@@ -19,6 +21,10 @@ pub const BEAD_GRIP: f64 = 0.3;
 
 /// How far a beadlock ring squeezes the tire's outer bead.
 pub const SQUEEZE: f64 = 0.3;
+
+/// How far past the tire's outside circle each lug's flat sketch lies: the turning that trims the
+/// lugs' tops to the circle then cuts every top through, never touching one along a line.
+pub const LUG_LIFT: f64 = 0.1;
 
 pub fn tire() -> Entry {
     // Every condition here holds for the default tread (blocks) and insert (printed), so each is
@@ -128,7 +134,7 @@ pub fn plan(p: &Params, ctx: &Ctx, class: &Class, sec: &Section) -> Result<TireP
     };
     let ribs = if tread == Tread::Ribs && lug_height > 0.0 {
         let pitch = 2.0 * sec.rise(lug_height) + 2.0 * lug_height;
-        (lug_height, (((width - 2.0 * shoulder) / pitch).floor() as u32).max(1))
+        (lug_height, (((width - shoulder - sec.rise(shoulder)) / pitch).floor() as u32).max(1))
     } else {
         (0.0, 0)
     };
@@ -174,17 +180,27 @@ pub(crate) fn build_parts(run: &mut Run, tp: &TirePlan, tire_stem: &str, insert_
     let (tire, name) = run.part(tire_stem)?;
     let s = run.sketch(&Sketch::of(format!("{name} section"), Plane::Axial, &[closed(&tidy(&tp.section.outline))]))?;
     let body = run.feature("solid.revolve", json!({"sketch": s, "axis": "y", "operation": "new", "name": name, "body_name": name}))?;
-    // Each lug: drawn flat on a plane touching the tread over its middle, extruded in onto the
-    // band, and repeated round the tire.
+    // Each lug: drawn flat on a plane over its middle, just past the tire's outside circle,
+    // extruded in onto the band, and repeated round the tire.
     for (k, lug) in tp.lugs.iter().enumerate() {
         let (mid, band) = (centre(lug), shape.band);
         let flat: Vec<P> = lug.iter().map(|&[u, z]| [band * ((u - mid) / band).sin(), z]).collect();
         let feature = if tp.lugs.len() > 1 { format!("{name} lugs {}", k + 1) } else { format!("{name} lugs") };
-        let s = run.sketch(&Sketch::of(format!("{feature} profile"), Plane::Facing(-PI / 2.0 + mid / band, shape.outside), &[closed(&tidy(&flat))]))?;
-        let depth = tp.lug_height + sag(band, reach(lug)) + 0.25;
+        let s = run.sketch(&Sketch::of(format!("{feature} profile"), Plane::Facing(-PI / 2.0 + mid / band, shape.outside + LUG_LIFT), &[closed(&tidy(&flat))]))?;
+        let depth = LUG_LIFT + tp.lug_height + sag(band, reach(lug)) + 0.25;
         run.feature("solid.extrude", json!({"sketch": s, "distance": round(depth), "direction": "negative", "operation": "join", "targets": [body], "name": feature}))?;
         let axis = run.axis();
         run.feature("solid.pattern.circular", json!({"features": [feature], "axis": axis, "count": tp.count, "name": format!("{feature} round")}))?;
+    }
+    // A flat top stands past the outside circle towards its ends, √(r² + x²) from the axis: the
+    // tire is turned to its outside diameter, so it is round and as large as the reply says. On
+    // many lugs that is slow (seconds for a buggy's chevrons), and a preview shows the tire as well
+    // without it, as it does the rim without its vents.
+    if !tp.lugs.is_empty() && !run.preview()? {
+        let far = tp.lugs.iter().map(|l| (shape.outside + LUG_LIFT).hypot(reach(l))).fold(0.0, f64::max) + 0.5;
+        let ring = [[shape.outside, -0.5], [far, -0.5], [far, shape.width + 0.5], [shape.outside, shape.width + 0.5]];
+        let s = run.sketch(&Sketch::of(format!("{name} turned profile"), Plane::Axial, &[closed(&tidy(&ring))]))?;
+        run.feature("solid.revolve", json!({"sketch": s, "axis": "y", "operation": "cut", "targets": [body], "name": format!("{name} turned")}))?;
     }
     // On its outer side, the sidewall's middle: the ring from the bead out to the shoulder's
     // chamfer.
@@ -232,7 +248,7 @@ pub(crate) fn build_parts(run: &mut Run, tp: &TirePlan, tire_stem: &str, insert_
     let core = if matches!(tp.insert, Insert::Solid) { "8 to 12 % gyroid infill, the tire's foam" } else { "15 % gyroid infill" };
     out["print"] = json!({
         "material": "TPU 95A (85A on a direct-drive printer for more grip)",
-        "orientation": "on its outer side, the axis vertical: the hollow's roof and the lugs' undersides lean 45°, so it needs no support",
+        "orientation": format!("on its outer side, the axis vertical: the shoulder's chamfer on the bed, the hollow's roof and the lugs' undersides lean at most {}° from vertical, so it needs no support", round(tp.sec.lean.to_degrees() * 10.0) / 10.0),
         "settings": format!("3 walls, {} mm top and bottom, {core}; slowly, 25 to 40 mm/s", round(tp.shape.tread_layer)),
         "mounting": "warm the tire (hot water or a hair dryer) and roll its beads over the lips into their seats; the ridges keep them out at the lips. TPU grows and slips when hot: a beadlock, or a drop of CA on each bead, holds it",
     });
@@ -241,7 +257,8 @@ pub(crate) fn build_parts(run: &mut Run, tp: &TirePlan, tire_stem: &str, insert_
 
 pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failure> {
     let (class, sec) = section_of(p, ctx)?;
-    let tp = plan(p, ctx, &class, &sec)?;
+    let mut tp = plan(p, ctx, &class, &sec)?;
+    tp.warnings.extend(super::widened(p, &class, &sec));
     let (tire_stem, insert_stem) = stems(&tp);
     let mut stems = vec![tire_stem.clone()];
     if matches!(tp.insert, Insert::Printed(_)) {
@@ -263,4 +280,108 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     }
     warn(&mut out, &tp.warnings);
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entries::section_of;
+    use omicore::outline::area;
+    use omicore::settings::Scale;
+
+    /// How far `p` lies from the segment from `a` to `b`.
+    fn to_segment(p: P, a: P, b: P) -> f64 {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let len2 = dx * dx + dy * dy;
+        let t = if len2 > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+        (p[0] - a[0] - t * dx).hypot(p[1] - a[1] - t * dy)
+    }
+
+    /// How far apart two segments are: 0 when they cross.
+    fn apart((a, b): (P, P), (c, d): (P, P)) -> f64 {
+        let turn = |p: P, q: P, r: P| (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+        if turn(a, b, c) * turn(a, b, d) < 0.0 && turn(c, d, a) * turn(c, d, b) < 0.0 {
+            return 0.0;
+        }
+        to_segment(a, c, d).min(to_segment(b, c, d)).min(to_segment(c, a, b)).min(to_segment(d, a, b))
+    }
+
+    /// The edges of a closed polygon.
+    fn edges(o: &[P]) -> Vec<(P, P)> {
+        (0..o.len()).map(|i| (o[i], o[(i + 1) % o.len()])).collect()
+    }
+
+    /// Whether `p` lies inside the closed polygon `o`.
+    fn inside(o: &[P], p: P) -> bool {
+        edges(o).iter().filter(|(a, b)| (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])).count() % 2 == 1
+    }
+
+    /// Every class at its own size (and the scale's at 1/8, 1/10 and 1/24), with every tread on a
+    /// thin, the usual and a thick tread layer, on a plain rim and a beadlock: the tire's section is
+    /// one loop that never crosses itself, its hollow keeps a wall inside the tread's shoulder (the
+    /// thinner of the sidewall and the tread layer), and the printed insert sits in the hollow, the
+    /// print-in-place gap from every wall, every face of it that looks down leaning at most the
+    /// slopes' lean. On a printer whose overhang limit is 35° too, where the shoulder's chamfer on
+    /// the bed leans 35°.
+    #[test]
+    fn a_hollow_tire_keeps_a_wall_inside_its_shoulder_in_every_class_and_tread() {
+        let mut hollow = 0;
+        let classes = [("scale", 8.0), ("scale", 10.0), ("scale", 24.0), ("touring", 10.0), ("crawler", 10.0), ("buggy", 10.0), ("truck", 10.0), ("buggy8", 10.0), ("monster", 10.0), ("micro", 10.0)];
+        for (key, n, overhang) in classes.into_iter().flat_map(|(key, n)| [(key, n, None), (key, n, Some(35.0))]) {
+            for tread in ["slick", "ribs", "blocks", "chevrons", "crawler"] {
+                for tread_layer in [0.84, 1.2, 3.0] {
+                    for beadlock in ["none", "ring"] {
+                        let entry = tire();
+                        let values = json!({"class": key, "tread": tread, "tread_layer": tread_layer, "beadlock": beadlock});
+                        let p = Params::check(&entry, &values).unwrap();
+                        let mut ctx = Ctx { scale: Scale { n }, ..Ctx::defaults() };
+                        if let Some(limit) = overhang {
+                            ctx.printer.overhang = limit;
+                        }
+                        let (class, sec) = section_of(&p, &ctx).unwrap();
+                        let tp = plan(&p, &ctx, &class, &sec).unwrap_or_else(|e| panic!("{values}: {e:?}"));
+                        let o = &tp.section.outline;
+                        let sides = edges(o);
+                        let n_sides = sides.len();
+                        for i in 0..n_sides {
+                            for j in i + 2..n_sides {
+                                if i == 0 && j == n_sides - 1 {
+                                    continue;
+                                }
+                                assert!(apart(sides[i], sides[j]) > 1e-6, "{key} 1/{n} {values}: the section crosses itself at {:?} and {:?}", sides[i], sides[j]);
+                            }
+                        }
+                        // The shoulder's chamfer on the bed leans as the slopes do, within the limit.
+                        let sh = &tp.shape;
+                        let shoulder = ([sh.band - sh.shoulder, 0.0], [sh.band, sh.shoulder_rise(&sec)]);
+                        let chamfer = o.windows(2).find(|w| w[0] == shoulder.0).map(|w| w[1]);
+                        assert_eq!(chamfer, Some(shoulder.1), "{key} 1/{n} {values} {overhang:?}: the shoulder's chamfer");
+                        assert!((sh.shoulder.atan2(shoulder.1[1]) - sec.lean).abs() < 1e-9 && sec.lean <= overhang.unwrap_or(45.0).to_radians() + 1e-12, "{key} 1/{n} {values} {overhang:?}");
+                        let Some(c) = tp.section.cavity else { continue };
+                        hollow += 1;
+                        let wall = sh.side.min(sh.tread_layer);
+                        let cavity = c.outline(sec.marks()[3] + sh.below);
+                        for side in edges(&cavity) {
+                            assert!(apart(side, shoulder) >= wall - 1e-6, "{key} 1/{n} {values}: the hollow's {side:?} is {:.3} mm inside the shoulder, under the {wall} mm wall", apart(side, shoulder));
+                        }
+                        let gap = ctx.printer.gap;
+                        if let Insert::Printed(insert) = &tp.insert {
+                            for &q in insert {
+                                assert!(inside(&cavity, q) && edges(&cavity).iter().all(|&e| to_segment(q, e.0, e.1) >= gap - 1e-6), "{key} 1/{n} {values}: the insert's {q:?} is not {gap} inside the hollow");
+                            }
+                            let ccw = area(insert) > 0.0;
+                            let z0 = insert.iter().map(|q| q[1]).fold(f64::MAX, f64::min);
+                            for (a, b) in edges(insert) {
+                                let (dr, dz) = (b[0] - a[0], b[1] - a[1]);
+                                let down = if ccw { -dr } else { dr } < -1e-9;
+                                let on_bed = (a[1] - z0).abs() < 1e-9 && (b[1] - z0).abs() < 1e-9;
+                                assert!(!down || on_bed || dr.abs().atan2(dz.abs()) <= sec.lean + 1e-9, "{key} 1/{n} {values}: the insert's {a:?} to {b:?} looks down past the lean");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(hollow > 200, "{hollow} hollow tires");
+    }
 }

@@ -1,0 +1,78 @@
+{
+  "entry": "mold",
+  "description": "The recorded mold given hemisphere keys: other steps, its pieces built again in their components",
+  "params": {
+    "key": "hemisphere",
+    "op": "1"
+  },
+  "design": "recorded-mold.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "rebuilt",
+        "record": "1",
+        "print_faces": [
+          "Steering arm mold top",
+          "Steering arm mold bottom"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 165319.9
+      },
+      "bodies": [
+        {
+          "name": "Steering arm",
+          "volume_mm3": 2790.154,
+          "bbox": {
+            "min": [
+              -7.0,
+              -7.0,
+              0.0
+            ],
+            "max": [
+              40.5,
+              7.0,
+              10.0
+            ]
+          }
+        },
+        {
+          "name": "Steering arm mold top",
+          "volume_mm3": 131111.4,
+          "bbox": {
+            "min": [
+              -23.4984,
+              -23.4983,
+              2.75
+            ],
+            "max": [
+              56.9868,
+              23.4959,
+              40.0
+            ]
+          }
+        },
+        {
+          "name": "Steering arm mold bottom",
+          "volume_mm3": 31418.35,
+          "bbox": {
+            "min": [
+              -23.4984,
+              -23.4983,
+              -6.0
+            ],
+            "max": [
+              56.9868,
+              23.4959,
+              5.75
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

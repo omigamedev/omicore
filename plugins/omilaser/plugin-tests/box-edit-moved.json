@@ -1,0 +1,193 @@
+{
+  "entry": "box",
+  "description": "The recorded living-hinge box, its panels laid flat and assembled, every placement turned a quarter and lifted 100 mm, made 30 high: changed in place where the user put each panel",
+  "params": {
+    "height": 30,
+    "op": "1"
+  },
+  "design": "recorded-box-edit-moved.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "in place",
+        "record": "1",
+        "print_faces": [
+          "Box 50 x 40 x 30 floor",
+          "Box 50 x 40 x 30 front",
+          "Box 50 x 40 x 30 back",
+          "Box 50 x 40 x 30 left",
+          "Box 50 x 40 x 30 right"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 10,
+      "total": {
+        "volume_mm3": 64073.67
+      },
+      "bodies": [
+        {
+          "name": "Box 50 x 40 x 30 floor",
+          "volume_mm3": 6852.198,
+          "bbox": {
+            "min": [
+              42.95,
+              -28.05,
+              100.0
+            ],
+            "max": [
+              89.05,
+              28.05,
+              103.0
+            ]
+          }
+        },
+        {
+          "name": "Box 50 x 40 x 30 floor (Box 50 x 40 x 30 floor:2)",
+          "volume_mm3": 6852.198,
+          "bbox": {
+            "min": [
+              -23.05,
+              -28.05,
+              100.0
+            ],
+            "max": [
+              23.05,
+              28.05,
+              103.0
+            ]
+          }
+        },
+        {
+          "name": "Box 50 x 40 x 30 front",
+          "volume_mm3": 5165.939,
+          "bbox": {
+            "min": [
+              141.731,
+              -117.05,
+              100.0
+            ],
+            "max": [
+              174.831,
+              -60.95,
+              103.0
+            ]
+          }
+        },
+        {
+          "name": "Box 50 x 40 x 30 front (Box 50 x 40 x 30 front:2)",
+          "volume_mm3": 5165.939,
+          "bbox": {
+            "min": [
+              20.0,
+              -28.05,
+              99.95
+            ],
+            "max": [
+              23.0,
+              28.05,
+              133.05
+            ]
+          }
+        },
+        {
+          "name": "Box 50 x 40 x 30 back",
+          "volume_mm3": 12338.91,
+          "bbox": {
+            "min": [
+              98.95,
+              -51.05,
+              100.0
+            ],
+            "max": [
+              174.831,
+              5.05,
+              103.0
+            ]
+          }
+        },
+        {
+          "name": "Box 50 x 40 x 30 back (Box 50 x 40 x 30 back:2)",
+          "volume_mm3": 12338.91,
+          "bbox": {
+            "min": [
+              -23.0,
+              -28.05,
+              99.95
+            ],
+            "max": [
+              -20.0,
+              28.05,
+              175.831
+            ]
+          }
+        },
+        {
+          "name": "Box 50 x 40 x 30 left",
+          "volume_mm3": 3839.99,
+          "bbox": {
+            "min": [
+              141.731,
+              14.95,
+              100.0
+            ],
+            "max": [
+              174.831,
+              61.05,
+              103.0
+            ]
+          }
+        },
+        {
+          "name": "Box 50 x 40 x 30 left (Box 50 x 40 x 30 left:2)",
+          "volume_mm3": 3839.99,
+          "bbox": {
+            "min": [
+              -23.05,
+              -28.0,
+              99.95
+            ],
+            "max": [
+              23.05,
+              -25.0,
+              133.05
+            ]
+          }
+        },
+        {
+          "name": "Box 50 x 40 x 30 right",
+          "volume_mm3": 3839.8,
+          "bbox": {
+            "min": [
+              141.731,
+              70.95,
+              100.0
+            ],
+            "max": [
+              174.831,
+              117.05,
+              103.0
+            ]
+          }
+        },
+        {
+          "name": "Box 50 x 40 x 30 right (Box 50 x 40 x 30 right:2)",
+          "volume_mm3": 3839.8,
+          "bbox": {
+            "min": [
+              -23.05,
+              25.0,
+              99.95
+            ],
+            "max": [
+              23.05,
+              28.0,
+              133.05
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

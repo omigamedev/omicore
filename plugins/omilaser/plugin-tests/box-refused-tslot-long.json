@@ -1,0 +1,13 @@
+{
+  "entry": "box",
+  "description": "A closed T-slot box's M3 x 20 screws are refused at the default height: their T-slots would meet in the walls; M3 x 16 is the longest that leaves them whole",
+  "params": {
+    "style": "tslot",
+    "lid": "closed",
+    "screw_length": 20
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "is too long for a box 30 mm high inside: its T-slots reach 17.5 mm into the walls, and the floor's and the top's would come within 3 mm of each other; use at most M3 × 16"
+  }
+}

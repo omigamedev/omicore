@@ -287,6 +287,134 @@ def hub_scene(style):
     return s
 
 
+# ---- tracks: links from above and from the side, pins, sprockets ----------------------------------
+
+def link_outline(t):
+    """A link from above, (x along the track, y across): its centre knuckle round pin A at x = 0,
+    its outer knuckles round pin B at x = pitch, the bands between; a snap link's arms cut free by
+    the slots beside them and its centre knuckle's corners chamfered for the studs."""
+    p, r, e, h, a, c = t["pitch"], t["r"], t["end"], t["width"] / 2, t["outer"], t["centre"]
+    if t["hinge"] == "snap":
+        m = t["stud"]["reach"] + 0.3
+        root = r + e + t["attach"]
+        return [(-r, -c + m), (-r, c - m), (-r + m, c), (r + e, c), (r + e, h), (p + r, h), (p + r, h - a), (root, h - a), (root, c),
+                (p - r - e, c), (p - r - e, -c), (root, -c), (root, -(h - a)), (p + r, -(h - a)), (p + r, -h), (r + e, -h), (r + e, -c), (-r + m, -c)]
+    return [(-r, -c), (-r, c), (r + e, c), (r + e, h), (p + r, h), (p + r, h - a), (p - r - e, h - a), (p - r - e, -(h - a)), (p + r, -(h - a)),
+            (p + r, -h), (r + e, -h), (r + e, -c)]
+
+
+def shifted(pts, dx=0.0, dy=0.0):
+    return [(x + dx, y + dy) for x, y in pts]
+
+
+def rect(x0, y0, x1, y1):
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+def links_from_above(t, pin_fill=None, pin_style=None):
+    """Two links from above, joined at a pin, the track's width across the card: the first in blue,
+    the next in grey, their windows open, their horns along the edges, and the pin (or a snap
+    link's studs) in `pin_fill`."""
+    p, r, e, h = t["pitch"], t["r"], t["end"], t["width"] / 2
+    w = t["window"] / 2
+    fit, k = view((40, 24, 472, 336), (-h - 1.0, -r - 1.5, h + 1.0, 2 * p + r + 1.5))
+    # Drawn with the track running up the card: (x, y) -> (y, x).
+    to = lambda pts: fit([(y, x) for x, y in pts])  # noqa: E731
+    body = []
+    horn = t.get("horn_profile")
+    for dx, fills in ((p, GREY), (0.0, BLUE)):
+        body.append(poly(to(shifted(link_outline(t), dx)), fill=fills[0], width=THIN))
+        body.append(poly(to(shifted(rect(r, -w, p - r - e, w), dx)), fill=CARD, width=THIN))
+        if horn:
+            hw = t["horn"]["width"]
+            x0, x1 = horn[0][0], horn[1][0]
+            for y0 in (h - hw, -h):
+                body.append(poly(to(shifted(rect(x0, y0, x1, y0 + hw), dx)), fill=fills[1], width=THIN))
+    if t["hinge"] == "snap":
+        s = t["stud"]
+        a, g = t["outer"], t["gap"]
+        stand = g + s["reach"]
+        for y0, y1 in ((h - a - stand, h - a), (-(h - a), -(h - a) + stand)):
+            body.append(poly(to(rect(p - s["diameter"] / 2, y0, p + s["diameter"] / 2, y1)), fill=pin_fill or BLUE[2], width=THIN))
+    elif pin_fill:
+        d = t["pin"]["diameter"]
+        half = h - 0.5
+        body.append(poly(to(rect(p - d / 2, -half, p + d / 2, half)), fill=pin_fill, width=THIN))
+        if pin_style == "melted":
+            for y in (-half, half):
+                body.append(circle(to([(p, y)])[0], k * 0.8 * d, fill=pin_fill, width=THIN))
+        elif pin_style == "flats":
+            for f in (-0.25, 0.25):
+                body.append(poly(to([(p + f * d, -half + 0.6), (p + f * d, half - 0.6)]), stroke=BLUE[2], width=2, closed=False))
+    return body
+
+
+def link_kind(g, key, title):
+    t = g["tracks"][key]
+    return card(links_from_above(t, pin_fill=GREY[2] if key == "pinned" else BLUE[2]), title)
+
+
+def pin_kind(g, key, title):
+    t = g["tracks"][{"filament": "pinned", "filament3": "filament3", "printed": "printed", "steel": "steel"}[key]]
+    fill = {"filament": TPU[1], "filament3": TPU[1], "printed": BLUE[1], "steel": GREY[2]}[key]
+    style = {"filament": "melted", "filament3": "melted", "printed": "flats", "steel": None}[key]
+    body = []
+    for item in links_from_above(t, pin_fill=fill, pin_style=style):
+        body.append(item.replace(BLUE[0], GREY[0]).replace(BLUE[1], GREY[1]) if fill != BLUE[1] else item.replace(BLUE[0], GREY[0]))
+    return card(body, title)
+
+
+def side_view(t, count=3):
+    """Links from the side, outer face down as they print and run: their sides hatched, the pins'
+    holes, and the ground under them."""
+    p, r = t["pitch"], t["r"]
+    top = 2 * r + (t["horn"]["height"] if t.get("horn") else 0.0)
+    fit, k = view((24, 40, 488, 330), (-r - 1.0, -1.5, (count - 1) * p + p + r + 1.0, top + 1.0))
+    body = [poly(fit([(-r - 1.0, -0.15), ((count - 1) * p + p + r + 1.0, -0.15)]), stroke=DIM, width=3, closed=False)]
+    for i in range(count):
+        fills = BLUE if i % 2 == 0 else (BLUE[1], BLUE[0], BLUE[2])
+        outline, *holes = t["side"]
+        body += hatched(fit, shifted(outline, i * p), fills[0], colour=fills[2])
+        for hole in holes:
+            body.append(poly(fit(shifted(hole, i * p)), fill=CARD, width=THIN))
+        if t.get("horn_profile"):
+            body.append(poly(fit(shifted(t["horn_profile"], i * p)), fill=fills[1], width=THIN))
+    return body, fit, k
+
+
+def grousers(g, key, title):
+    t = g["tracks"][{"bar": "pinned", "flat": "flat"}[key]]
+    body, fit, k = side_view(t)
+    return card(body, title)
+
+
+def sprocket_kind(g, key, title):
+    """The sprocket from its outer face: its pockets with barrels seated in three of them, and how
+    the axle drives it."""
+    t = g["tracks"]["pinned" if key == "hex" else "pin"]
+    s = t["sprocket"]
+    tip = s["tip"]
+    fit, k = view((60, 20, 452, 364), (-tip - 1, -tip - 1, tip + 1, tip + 1))
+    body = [poly(fit(s["outline"][0]), fill=BLUE[0], width=THIN)]
+    d = s["drive"]
+    if d["type"] == "hex":
+        body.append(circle(fit([(0, 0)])[0], k * d["recess"] / 2, fill=BLUE[1], width=THIN))
+        body.append(poly(fit(hexagon(d["pocket"], turn=math.pi / 6)), fill=BLUE[2], width=THIN))
+        body.append(circle(fit([(0, 0)])[0], k * d["hole"] / 2, fill=CARD, width=THIN))
+    else:
+        long = (s["boss"] or s["root"]) + 1.0
+        body.append(poly(fit(rect(-d["slot"] / 2, -long, d["slot"] / 2, long)), fill=BLUE[2], width=THIN))
+        body.append(circle(fit([(0, 0)])[0], k * d["hole"] / 2, fill=CARD, width=THIN))
+    # Barrels seated in the top pockets, a link between each two.
+    step = 2 * math.pi / s["teeth"]
+    for j in (-1, 0, 1):
+        a = math.pi / 2 + j * step
+        c = (s["radius"] * math.cos(a), s["radius"] * math.sin(a))
+        body.append(circle(fit([c])[0], k * t["r"], fill=GREY[1], width=THIN))
+        body.append(circle(fit([c])[0], k * 0.9, fill=GREY[2], width=THIN))
+    return card(body, title)
+
+
 # ---- all of them ---------------------------------------------------------------------------------
 
 def pictures():
@@ -303,6 +431,14 @@ def pictures():
     for key, title in [("printed", "A printed insert"), ("foam", "A foam insert"), ("solid", "A solid tire")]:
         out[f"insert-{key}"] = insert(g, key, title)
     out.update(pics.scenes({f"hub-{s}": (hub_scene(s), t) for s, t in [("pinned", "Pinned hex"), ("clamp", "Clamping hex"), ("setscrew", "Set-screw hex"), ("adaptor", "Wheel adaptor"), ("free", "Free-turning hex")]}))
+    out["link-pinned"] = link_kind(g, "pinned", "Pinned links")
+    out["link-snap"] = link_kind(g, "snap", "Snap links")
+    for key, title in [("filament", "1.75 mm filament"), ("filament3", "2.85 mm filament"), ("printed", "A printed pin"), ("steel", "A steel pin")]:
+        out[f"pin-{key}"] = pin_kind(g, key, title)
+    for key, title in [("bar", "A grouser bar over every pin"), ("flat", "A flat face")]:
+        out[f"grousers-{key}"] = grousers(g, key, title)
+    out["sprocket-hex"] = sprocket_kind(g, "hex", "A hex drive")
+    out["sprocket-pin"] = sprocket_kind(g, "pin", "A pin drive")
     return out
 
 

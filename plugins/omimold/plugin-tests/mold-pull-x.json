@@ -1,0 +1,31 @@
+{
+  "entry": "mold",
+  "description": "Pulled along X: the halves part through the arm's length",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Steering arm"
+      }
+    ],
+    "pull": "x"
+  },
+  "design": "steering-arm.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Steering arm mold top",
+          "Steering arm mold bottom"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 112118.7
+      }
+    },
+    "tolerance": 0.001
+  }
+}

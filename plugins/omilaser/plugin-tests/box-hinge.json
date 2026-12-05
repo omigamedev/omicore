@@ -1,0 +1,196 @@
+{
+  "entry": "box",
+  "description": "A living-hinge lid: the back carried on over rows of slits, shown open",
+  "params": {
+    "lid": "hinge"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "panels": [
+          "Box 80 x 50 x 30 floor",
+          "Box 80 x 50 x 30 front",
+          "Box 80 x 50 x 30 back",
+          "Box 80 x 50 x 30 left",
+          "Box 80 x 50 x 30 right"
+        ],
+        "print_faces": [
+          "Box 80 x 50 x 30 floor",
+          "Box 80 x 50 x 30 front",
+          "Box 80 x 50 x 30 back",
+          "Box 80 x 50 x 30 left",
+          "Box 80 x 50 x 30 right"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 10,
+      "total": {
+        "volume_mm3": 102701.8
+      },
+      "bodies": [
+        {
+          "name": "Box 80 x 50 x 30 floor",
+          "volume_mm3": 12205.07,
+          "bbox": {
+            "min": [
+              -43.05,
+              -104.05,
+              0.0
+            ],
+            "max": [
+              43.05,
+              -47.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 floor (Box 80 x 50 x 30 floor:2)",
+          "volume_mm3": 12205.07,
+          "bbox": {
+            "min": [
+              -43.05,
+              -28.05,
+              0.0
+            ],
+            "max": [
+              43.05,
+              28.05,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 front",
+          "volume_mm3": 8007.514,
+          "bbox": {
+            "min": [
+              -157.05,
+              -199.831,
+              0.0
+            ],
+            "max": [
+              -70.95,
+              -166.731,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 front (Box 80 x 50 x 30 front:2)",
+          "volume_mm3": 8007.514,
+          "bbox": {
+            "min": [
+              -43.05,
+              -28.0,
+              -0.05
+            ],
+            "max": [
+              43.05,
+              -25.0,
+              33.05
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 back",
+          "volume_mm3": 21553.47,
+          "bbox": {
+            "min": [
+              -61.05,
+              -199.831,
+              0.0
+            ],
+            "max": [
+              25.05,
+              -113.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 back (Box 80 x 50 x 30 back:2)",
+          "volume_mm3": 21553.47,
+          "bbox": {
+            "min": [
+              -43.05,
+              25.0,
+              -0.05
+            ],
+            "max": [
+              43.05,
+              28.0,
+              85.831
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 left",
+          "volume_mm3": 4792.522,
+          "bbox": {
+            "min": [
+              34.95,
+              -199.831,
+              0.0
+            ],
+            "max": [
+              91.05,
+              -166.731,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 left (Box 80 x 50 x 30 left:2)",
+          "volume_mm3": 4792.522,
+          "bbox": {
+            "min": [
+              -43.0,
+              -28.05,
+              -0.05
+            ],
+            "max": [
+              -40.0,
+              28.05,
+              33.05
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 right",
+          "volume_mm3": 4792.332,
+          "bbox": {
+            "min": [
+              100.95,
+              -199.831,
+              0.0
+            ],
+            "max": [
+              157.05,
+              -166.731,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 30 right (Box 80 x 50 x 30 right:2)",
+          "volume_mm3": 4792.332,
+          "bbox": {
+            "min": [
+              40.0,
+              -28.05,
+              -0.05
+            ],
+            "max": [
+              43.0,
+              28.05,
+              33.05
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

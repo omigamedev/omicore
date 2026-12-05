@@ -1,0 +1,64 @@
+{
+  "entry": "laser",
+  "description": "The finger-joint pair at 0.1 mm of play",
+  "params": {
+    "mode": "pieces",
+    "piece": "joint",
+    "play": 0.1
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "pieces": [
+          "Finger joint A",
+          "Finger joint B"
+        ],
+        "print_faces": [
+          "Finger joint A",
+          "Finger joint B"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 7602.908
+      },
+      "bodies": [
+        {
+          "name": "Finger joint A",
+          "volume_mm3": 3837.949,
+          "bbox": {
+            "min": [
+              -45.05,
+              -0.05,
+              0.0
+            ],
+            "max": [
+              -4.95,
+              33.05,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Finger joint B",
+          "volume_mm3": 3764.959,
+          "bbox": {
+            "min": [
+              4.95,
+              -0.05,
+              0.0
+            ],
+            "max": [
+              45.05,
+              33.05,
+              3.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

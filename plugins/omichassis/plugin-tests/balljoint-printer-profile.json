@@ -1,0 +1,57 @@
+{
+  "entry": "balljoint",
+  "description": "A printer whose holes come out 0.35 mm small: the seat is drawn 0.15 larger than on a P2S",
+  "params": {},
+  "design": "printer-profile.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Rod end 6 snap M3",
+          "Ball stud 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 865.7221
+      },
+      "bodies": [
+        {
+          "name": "Rod end 6 snap M3",
+          "volume_mm3": 702.6033,
+          "bbox": {
+            "min": [
+              -4.85,
+              -4.85,
+              0.0
+            ],
+            "max": [
+              13.9727,
+              4.85,
+              7.5356
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6",
+          "volume_mm3": 163.1188,
+          "bbox": {
+            "min": [
+              -3.5945,
+              -3.5945,
+              1.45
+            ],
+            "max": [
+              3.5945,
+              3.5945,
+              10.1981
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

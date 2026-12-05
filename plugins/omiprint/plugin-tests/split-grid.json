@@ -1,0 +1,128 @@
+{
+  "entry": "split",
+  "description": "A slab 600 x 400 x 6 in a grid of six tiles that each fit the bed, to glue",
+  "params": {
+    "body": [
+      {
+        "type": "body",
+        "name": "Slab"
+      }
+    ],
+    "mode": "grid",
+    "joint": "glue"
+  },
+  "design": "slab.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "fit_bed": true
+      }
+    },
+    "model": {
+      "body_count": 6,
+      "total": {
+        "volume_mm3": 1439293.0
+      },
+      "bodies": [
+        {
+          "name": "Slab C1 D1",
+          "volume_mm3": 239898.7,
+          "bbox": {
+            "min": [
+              400.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              600.0,
+              200.0,
+              6.0
+            ]
+          }
+        },
+        {
+          "name": "Slab C2 E1",
+          "volume_mm3": 239898.8,
+          "bbox": {
+            "min": [
+              400.0,
+              200.0,
+              0.0
+            ],
+            "max": [
+              600.0,
+              400.0,
+              6.0
+            ]
+          }
+        },
+        {
+          "name": "Slab B1 D2 F1",
+          "volume_mm3": 239848.8,
+          "bbox": {
+            "min": [
+              200.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              400.0,
+              200.0,
+              6.0
+            ]
+          }
+        },
+        {
+          "name": "Slab B2 E2 G1",
+          "volume_mm3": 239848.8,
+          "bbox": {
+            "min": [
+              200.0,
+              200.0,
+              0.0
+            ],
+            "max": [
+              400.0,
+              400.0,
+              6.0
+            ]
+          }
+        },
+        {
+          "name": "Slab A1 F2",
+          "volume_mm3": 239898.8,
+          "bbox": {
+            "min": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              200.0,
+              200.0,
+              6.0
+            ]
+          }
+        },
+        {
+          "name": "Slab A2 G2",
+          "volume_mm3": 239898.8,
+          "bbox": {
+            "min": [
+              0.0,
+              200.0,
+              0.0
+            ],
+            "max": [
+              200.0,
+              400.0,
+              6.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

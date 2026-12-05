@@ -1,0 +1,108 @@
+{
+  "entry": "balljoint",
+  "description": "Two rod ends on a turnbuckle for bought 4.8 mm pivot balls, shown as references",
+  "params": {
+    "kind": "link",
+    "rod": "turnbuckle",
+    "ball": "bought",
+    "bought_ball": "4.8"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Rod end 4.8 snap M3"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 5,
+      "total": {
+        "volume_mm3": 1607.938
+      },
+      "bodies": [
+        {
+          "name": "Rod end 4.8 snap M3",
+          "volume_mm3": 524.2162,
+          "bbox": {
+            "min": [
+              -4.175,
+              -4.175,
+              0.0
+            ],
+            "max": [
+              12.4092,
+              4.175,
+              6.7856
+            ]
+          }
+        },
+        {
+          "name": "Rod end 4.8 snap M3 (Rod end 4.8 snap M3:2)",
+          "volume_mm3": 524.2162,
+          "bbox": {
+            "min": [
+              37.5908,
+              -4.175,
+              0.0
+            ],
+            "max": [
+              54.175,
+              4.175,
+              6.7856
+            ]
+          }
+        },
+        {
+          "name": "M3 turnbuckle 39.18 (reference)",
+          "volume_mm3": 276.9591,
+          "bbox": {
+            "min": [
+              5.4092,
+              -1.5,
+              2.275
+            ],
+            "max": [
+              44.5908,
+              1.5,
+              5.275
+            ]
+          }
+        },
+        {
+          "name": "Pivot ball 4.8 (reference)",
+          "volume_mm3": 141.2735,
+          "bbox": {
+            "min": [
+              -2.75,
+              -2.75,
+              1.375
+            ],
+            "max": [
+              2.75,
+              2.75,
+              14.175
+            ]
+          }
+        },
+        {
+          "name": "Pivot ball 4.8 (reference) (Pivot ball 4.8 (reference):2)",
+          "volume_mm3": 141.2735,
+          "bbox": {
+            "min": [
+              47.25,
+              -2.75,
+              1.375
+            ],
+            "max": [
+              52.75,
+              2.75,
+              14.175
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

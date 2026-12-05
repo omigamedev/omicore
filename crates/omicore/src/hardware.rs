@@ -1,6 +1,6 @@
-//! Hardware tables: the screws, nuts, heat-set inserts and ball bearings that Omi parts are put
-//! together with, and the holes, recesses and pockets a print needs for each. Pure data and
-//! functions, no host calls, so it is tested natively.
+//! Hardware tables: the screws, nuts, washers, heat-set inserts and ball bearings that Omi parts
+//! are put together with, the threads printed in them, and the holes, recesses and pockets a print
+//! needs for each. Pure data and functions, no host calls, so it is tested natively.
 //!
 //! Lengths are in mm. A standard's sizes are its largest (dk max, m max), so a recess sized from
 //! them takes any part made to it. Holes, recesses and pockets are sized before hole compensation
@@ -543,6 +543,61 @@ pub fn machine_screw_cad_hole(size: Size, engagement: f64, hole_comp: f64) -> Op
     machine_screw_hole(size, engagement).map(|hole| compensated(hole, hole_comp))
 }
 
+/// A thread printed in the part, M6 and up, the dependable floor for a printed thread at a 0.4 mm
+/// nozzle (the fastener notes, section 5): its nominal diameter, coarse pitch and the tap drill
+/// ISO 2306 gives. SolidCraft's `solid.hole` tabulates the same drills to M10 (Yamawa's cutting-tap
+/// drills), and 10.3 for M12.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PrintedThread {
+    pub name: &'static str,
+    pub d: f64,
+    pub pitch: f64,
+    pub drill: f64,
+}
+
+/// The threads OmiPrint prints in a part, M6 to M12, coarse.
+pub const PRINTED_THREADS: [PrintedThread; 4] = [
+    PrintedThread { name: "M6", d: 6.0, pitch: 1.0, drill: 5.0 },
+    PrintedThread { name: "M8", d: 8.0, pitch: 1.25, drill: 6.8 },
+    PrintedThread { name: "M10", d: 10.0, pitch: 1.5, drill: 8.5 },
+    PrintedThread { name: "M12", d: 12.0, pitch: 1.75, drill: 10.2 },
+];
+
+/// A flat washer, as it is sold.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Washer {
+    /// The screw it is for.
+    pub thread: Size,
+    /// Inside diameter d1, its least.
+    pub inner: f64,
+    /// Outside diameter d2, its most.
+    pub outer: f64,
+    /// What it is sold as: its standard, or `fender washer`.
+    pub standard: &'static str,
+    /// Its thickness h, nominal: what it adds to the length a screw through it needs.
+    pub thickness: f64,
+}
+
+const fn washer(thread: Size, inner: f64, outer: f64, standard: &'static str, thickness: f64) -> Washer {
+    Washer { thread, inner, outer, standard, thickness }
+}
+
+/// Flat washers, smallest first for each size: ISO 7089, the normal series (DIN 125), and
+/// ISO 7093-1, the large (DIN 9021), as fasteners.eu's ISO 7089 and DIN 9021 tables give them;
+/// fender (penny) washers follow no standard, and these are their usual sizes. The sizes OmiWheels'
+/// wheel adaptors take under their wheel screws.
+pub const WASHERS: [Washer; 9] = [
+    washer(Size::M2, 2.2, 5.0, "ISO 7089", 0.3),
+    washer(Size::M4, 4.3, 9.0, "ISO 7089", 0.8),
+    washer(Size::M4, 4.3, 12.0, "ISO 7093", 1.0),
+    washer(Size::M5, 5.3, 10.0, "ISO 7089", 1.0),
+    washer(Size::M5, 5.3, 15.0, "ISO 7093", 1.2),
+    washer(Size::M5, 5.3, 20.0, "fender washer", 1.5), // unverified: no standard, a usual size
+    washer(Size::M6, 6.4, 12.0, "ISO 7089", 1.6),
+    washer(Size::M6, 6.4, 18.0, "ISO 7093", 1.6),
+    washer(Size::M6, 6.4, 25.0, "fender washer", 1.6), // unverified: no standard, a usual size
+];
+
 /// A deep-groove ball bearing.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bearing {
@@ -927,6 +982,41 @@ mod tests {
         let hole = |e: f64| machine_screw_hole(Size::M3, e).unwrap();
         assert!(hole(least) > hole(ENGAGEMENT) && hole(most) < hole(ENGAGEMENT));
         assert!(near(hole(most) + (hole(most) - hole(least)) / (most - least) * (1.0 - most), 2.459, 0.001));
+    }
+
+    #[test]
+    fn printed_threads_are_coarse_with_their_tap_drills() {
+        // Coarse pitches, and the tap drills: SolidCraft's (Yamawa's) for M6 to M10, ISO 2306's
+        // 10.2 for M12; each the diameter less the pitch, to the drills' 0.1 mm steps.
+        let rows = [("M6", 6.0, 1.0, 5.0), ("M8", 8.0, 1.25, 6.8), ("M10", 10.0, 1.5, 8.5), ("M12", 12.0, 1.75, 10.2)];
+        assert_eq!(PRINTED_THREADS.map(|t| (t.name, t.d, t.pitch, t.drill)), rows);
+        for t in PRINTED_THREADS {
+            assert!(near(t.drill, t.d - t.pitch, 0.05 + 1e-9), "{}", t.name);
+        }
+        // The smallest is the screws' M6, coarse.
+        let m6 = PRINTED_THREADS[0];
+        assert_eq!((m6.name, m6.d, m6.pitch), (Size::M6.name(), Size::M6.diameter(), Size::M6.pitch()));
+    }
+
+    #[test]
+    fn washers_are_the_standards() {
+        // fasteners.eu's tables, d1 min × d2 max: ISO 7089 M2 2.2 × 5, M4 4.3 × 9, M6 6.4 × 12;
+        // DIN 9021 (ISO 7093-1) M4 4.3 × 12, M5 5.3 × 15.
+        let find = |thread: Size, standard: &str| WASHERS.iter().find(|w| w.thread == thread && w.standard == standard).map(|w| (w.inner, w.outer));
+        assert_eq!(find(Size::M2, "ISO 7089"), Some((2.2, 5.0)));
+        assert_eq!(find(Size::M4, "ISO 7089"), Some((4.3, 9.0)));
+        assert_eq!(find(Size::M6, "ISO 7089"), Some((6.4, 12.0)));
+        assert_eq!(find(Size::M4, "ISO 7093"), Some((4.3, 12.0)));
+        assert_eq!(find(Size::M5, "ISO 7093"), Some((5.3, 15.0)));
+        for w in WASHERS {
+            // A washer's hole is ISO 273's fine clearance hole for its screw.
+            assert_eq!(w.inner, w.thread.clearance(Clearance::Fine), "{w:?}");
+            assert!(w.outer > w.inner + 2.0, "{w:?}");
+        }
+        // Smallest first for each size.
+        for pair in WASHERS.windows(2) {
+            assert!(pair[0].thread != pair[1].thread || pair[0].outer < pair[1].outer, "{pair:?}");
+        }
     }
 
     #[test]

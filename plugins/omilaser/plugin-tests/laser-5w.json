@@ -1,0 +1,31 @@
+{
+  "entry": "laser",
+  "description": "A 5 W diode on plywood: scoring and engraving at 100 %, slowed to the table's energy, 18.8 and 33.3 mm/s, where 160 and 180 % would be wanted",
+  "params": {
+    "watts": 5
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "profile": {
+          "score": {
+            "power_percent": 100.0,
+            "speed_mm_s": 18.8
+          },
+          "engrave": {
+            "power_percent": 100.0,
+            "speed_mm_s": 33.3
+          }
+        }
+      }
+    },
+    "model": {
+      "body_count": 0,
+      "total": {
+        "volume_mm3": 0.0
+      },
+      "bodies": []
+    },
+    "tolerance": 0.001
+  }
+}

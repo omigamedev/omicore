@@ -1,0 +1,1205 @@
+{
+  "shots": [
+    {
+      "name": "omidrive-landscape",
+      "parts": [
+        {
+          "entry": "differential",
+          "params": {
+            "plane": "XZ",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              40,
+              25,
+              20.3
+            ]
+          }
+        },
+        {
+          "entry": "ujoint",
+          "params": {
+            "plane": "YZ",
+            "kind": "double",
+            "angle": 40,
+            "joints": false
+          },
+          "move": {
+            "axis": [
+              1,
+              0,
+              0
+            ],
+            "angle": "42 deg",
+            "translate": [
+              -80,
+              -12,
+              7.3
+            ]
+          }
+        },
+        {
+          "entry": "shaft",
+          "params": {
+            "plane": "YZ",
+            "kind": "telescoping",
+            "profile": "spline",
+            "size": 8,
+            "length": 90,
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              -100,
+              32,
+              6.2
+            ]
+          }
+        },
+        {
+          "entry": "coupling",
+          "params": {
+            "kind": "jaw",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              -12,
+              -12,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "roller",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              -92,
+              70,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "seat",
+            "bearing": "MR105",
+            "housing": "pillow"
+          },
+          "move": {
+            "translate": [
+              -40,
+              72,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "adaptor",
+          "params": {
+            "kind": "sleeve"
+          },
+          "move": {
+            "translate": [
+              12,
+              -22,
+              0
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "U-joint yoke *": "blue",
+        "U-joint cross*": "orange",
+        "U-joint centre yoke *": "silver",
+        "Slip tube *": "graphite",
+        "Slip shaft *": "orange",
+        "Coupling jaw hub *": "blue",
+        "Coupling spider *": "teal",
+        "Roller bearing *": "silver",
+        "Roller bearing inner race *": "orange",
+        "Roller 6x22x7": "yellow",
+        "Pillow block *": "blue",
+        "Adaptor *": "red",
+        "Diff case *": "silver",
+        "Diff ring *": "blue",
+        "Diff pinion *": "orange",
+        "Diff side gear *": "teal",
+        "Diff spider *": "yellow",
+        "Diff cross*": "red",
+        "Diff outdrive *": "graphite",
+        "Diff cup *": "silver",
+        "Diff case pin *": "steel"
+      },
+      "camera": {
+        "yaw": -28,
+        "pitch": 32,
+        "fov": 22,
+        "fill": 0.93
+      }
+    },
+    {
+      "name": "driveshaft",
+      "parts": [
+        {
+          "entry": "ujoint",
+          "params": {
+            "plane": "YZ",
+            "kind": "double",
+            "angle": 40,
+            "joints": false
+          },
+          "move": {
+            "axis": [
+              1,
+              0,
+              0
+            ],
+            "angle": "42 deg",
+            "translate": [
+              0,
+              0,
+              7.3
+            ]
+          }
+        },
+        {
+          "entry": "shaft",
+          "params": {
+            "plane": "YZ",
+            "kind": "telescoping",
+            "profile": "spline",
+            "size": 8,
+            "length": 90,
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              -2,
+              36,
+              6.2
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "U-joint yoke *": "blue",
+        "U-joint cross*": "orange",
+        "U-joint centre yoke *": "silver",
+        "Slip tube *": "graphite",
+        "Slip shaft *": "orange"
+      },
+      "camera": {
+        "yaw": -30,
+        "pitch": 28,
+        "fov": 20,
+        "fill": 0.92
+      }
+    },
+    {
+      "name": "ujoint-turning",
+      "parts": [
+        {
+          "entry": "ujoint",
+          "params": {
+            "plane": "YZ",
+            "angle": 30
+          }
+        }
+      ],
+      "colours": {
+        "U-joint yoke A *": "blue",
+        "U-joint cross*": "orange",
+        "U-joint yoke B *": "silver"
+      },
+      "camera": {
+        "yaw": -35,
+        "pitch": 26,
+        "fov": 20,
+        "fill": 0.85
+      },
+      "kind": "animation",
+      "width": 800,
+      "height": 600,
+      "drive": {
+        "joint": "U-joint yoke A * axis",
+        "from": 0,
+        "to": 360
+      },
+      "frames": 72,
+      "fps": 24
+    },
+    {
+      "name": "shafts",
+      "parts": [
+        {
+          "entry": "shaft",
+          "params": {
+            "plane": "YZ",
+            "kind": "plain",
+            "profile": "round",
+            "size": 8,
+            "length": 50,
+            "joints": false
+          }
+        },
+        {
+          "entry": "shaft",
+          "params": {
+            "plane": "YZ",
+            "kind": "plain",
+            "profile": "d",
+            "size": 8,
+            "length": 50,
+            "end_a": "cross_hole",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Shaft d 8 x 50:1",
+            "space": "world",
+            "translate": [
+              0,
+              14,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "shaft",
+          "params": {
+            "plane": "YZ",
+            "kind": "plain",
+            "profile": "double_d",
+            "size": 8,
+            "length": 50,
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Shaft double-d 8 x 50:1",
+            "space": "world",
+            "translate": [
+              0,
+              28,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "shaft",
+          "params": {
+            "plane": "YZ",
+            "kind": "plain",
+            "profile": "hex",
+            "size": 8,
+            "length": 50,
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Shaft hex 8 x 50:1",
+            "space": "world",
+            "translate": [
+              0,
+              42,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "shaft",
+          "params": {
+            "plane": "YZ",
+            "kind": "plain",
+            "profile": "square",
+            "size": 8,
+            "length": 50,
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Shaft square 8 x 50:1",
+            "space": "world",
+            "translate": [
+              0,
+              56,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "shaft",
+          "params": {
+            "plane": "YZ",
+            "kind": "plain",
+            "profile": "keyed",
+            "size": 8,
+            "length": 50,
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Shaft keyed 8 x 50:1",
+            "space": "world",
+            "translate": [
+              0,
+              70,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "shaft",
+          "params": {
+            "plane": "YZ",
+            "kind": "plain",
+            "profile": "spline",
+            "size": 8,
+            "length": 50,
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Shaft spline 8 x 50:1",
+            "space": "world",
+            "translate": [
+              0,
+              84,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "shaft",
+          "params": {
+            "plane": "YZ",
+            "kind": "stepped",
+            "size": 10,
+            "segments": "4",
+            "profile_2": "round",
+            "profile_3": "d",
+            "size_3": 6,
+            "profile_4": "square",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Stepped shaft 10 x 90:1",
+            "space": "world",
+            "translate": [
+              0,
+              100,
+              0
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Shaft *": "blue",
+        "Stepped shaft *": "orange"
+      },
+      "camera": {
+        "yaw": -38,
+        "pitch": 32,
+        "fov": 20,
+        "fill": 0.93
+      }
+    },
+    {
+      "name": "couplings",
+      "parts": [
+        {
+          "entry": "coupling",
+          "params": {
+            "kind": "rigid",
+            "joints": false
+          }
+        },
+        {
+          "entry": "coupling",
+          "params": {
+            "kind": "clamp",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              28,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "coupling",
+          "params": {
+            "kind": "jaw",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              58,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "coupling",
+          "params": {
+            "kind": "oldham",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              86,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "coupling",
+          "params": {
+            "kind": "dog",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              112,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "coupling",
+          "params": {
+            "kind": "dogbone",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              141,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "coupling",
+          "params": {
+            "kind": "cvd",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              169,
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Coupling sleeve *": "blue",
+        "Coupling clamp *": "orange",
+        "Coupling jaw hub *": "blue",
+        "Coupling spider *": "teal",
+        "Coupling Oldham hub *": "orange",
+        "Coupling Oldham disc *": "silver",
+        "Coupling dog hub *": "blue",
+        "Dogbone cup *": "silver",
+        "Dogbone bone *": "orange",
+        "CVD cup *": "silver",
+        "CVD bone *": "red"
+      },
+      "camera": {
+        "yaw": -16,
+        "pitch": 22,
+        "fov": 16,
+        "fill": 0.95
+      }
+    },
+    {
+      "name": "bearing-apart",
+      "parts": [
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "roller",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller bearing inner race 6x22x7:1",
+            "space": "world",
+            "translate": [
+              0,
+              0,
+              16
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:1",
+            "space": "world",
+            "translate": [
+              9,
+              0,
+              8
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Roller bearing 6x22x7": "blue",
+        "Roller bearing inner race *": "orange",
+        "Roller 6x22x7": "yellow"
+      },
+      "camera": {
+        "yaw": -30,
+        "pitch": 34,
+        "fov": 20,
+        "fill": 0.9
+      }
+    },
+    {
+      "name": "bearings",
+      "parts": [
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "roller",
+            "joints": false
+          }
+        },
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "ball",
+            "joints": false
+          },
+          "move": {
+            "translate": [
+              32,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "seat",
+            "bearing": "608"
+          },
+          "move": {
+            "translate": [
+              66,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "bushing"
+          },
+          "move": {
+            "translate": [
+              16,
+              32,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "thrust"
+          },
+          "move": {
+            "translate": [
+              48,
+              32,
+              0
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Roller bearing *": "blue",
+        "Roller 6x*": "yellow",
+        "Ball bearing *": "blue",
+        "Ball 6x*": "yellow",
+        "Bushing *": "orange",
+        "Thrust washer *": "teal",
+        "Bearing seat *": "silver"
+      },
+      "camera": {
+        "yaw": -18,
+        "pitch": 40,
+        "fov": 16,
+        "fill": 0.92
+      }
+    },
+    {
+      "name": "pillow-blocks",
+      "parts": [
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "seat",
+            "bearing": "MR105",
+            "housing": "pillow"
+          }
+        },
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "roller",
+            "housing": "pillow",
+            "joints": false
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Pillow block 6x22x7:1",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller bearing inner race 6x22x7:1",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:1",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:2",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:3",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:4",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:5",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:6",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:7",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:8",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Roller 6x22x7:9",
+            "space": "world",
+            "translate": [
+              55,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "bushing",
+            "housing": "pillow",
+            "grid": "toy",
+            "bore": 8
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Pillow block 8x22x7:1",
+            "space": "world",
+            "translate": [
+              122,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "bearing",
+          "params": {
+            "kind": "seat",
+            "bearing": "608",
+            "housing": "flange"
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Flange bearing 608:1",
+            "space": "world",
+            "translate": [
+              60,
+              62,
+              0
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Pillow block *": "blue",
+        "Flange bearing *": "orange",
+        "Roller bearing *": "silver",
+        "Roller 6x22x7": "yellow"
+      },
+      "camera": {
+        "yaw": -24,
+        "pitch": 34,
+        "fov": 18,
+        "fill": 0.93
+      }
+    },
+    {
+      "name": "adaptors",
+      "parts": [
+        {
+          "entry": "adaptor",
+          "params": {
+            "kind": "sleeve",
+            "hold": "set_screw"
+          }
+        },
+        {
+          "entry": "adaptor",
+          "params": {
+            "kind": "bearing",
+            "bearing": "608"
+          },
+          "move": {
+            "translate": [
+              19,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "adaptor",
+          "params": {
+            "kind": "ball_stud"
+          },
+          "move": {
+            "translate": [
+              19,
+              18,
+              0
+            ]
+          }
+        },
+        {
+          "entry": "adaptor",
+          "params": {
+            "kind": "spring_perch"
+          },
+          "move": {
+            "translate": [
+              39,
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Adaptor d 5 to hex *": "blue",
+        "Adaptor d 5 to 608": "orange",
+        "Ball-stud boss *": "teal",
+        "Spring perch *": "red"
+      },
+      "camera": {
+        "yaw": -22,
+        "pitch": 34,
+        "fov": 16,
+        "fill": 0.9
+      }
+    },
+    {
+      "name": "differential",
+      "parts": [
+        {
+          "entry": "differential",
+          "params": {
+            "plane": "XZ"
+          }
+        }
+      ],
+      "colours": {
+        "Diff case *": "silver",
+        "Diff ring *": "blue",
+        "Diff pinion *": "orange",
+        "Diff side gear *": "teal",
+        "Diff spider *": "yellow",
+        "Diff cross*": "red",
+        "Diff outdrive *": "graphite",
+        "Diff cup *": "silver",
+        "Diff case pin *": "steel"
+      },
+      "camera": {
+        "yaw": -70,
+        "pitch": 55,
+        "fov": 20,
+        "fill": 0.9
+      },
+      "kind": "snapshot",
+      "section": "z=0.01"
+    },
+    {
+      "name": "differential-turning",
+      "parts": [
+        {
+          "entry": "differential",
+          "params": {
+            "plane": "XZ"
+          }
+        }
+      ],
+      "colours": {
+        "Diff case *": "silver",
+        "Diff ring *": "blue",
+        "Diff pinion *": "orange",
+        "Diff side gear *": "teal",
+        "Diff spider *": "yellow",
+        "Diff cross*": "red",
+        "Diff outdrive *": "graphite",
+        "Diff cup *": "silver",
+        "Diff case pin *": "steel"
+      },
+      "camera": {
+        "yaw": -32,
+        "pitch": 30,
+        "fov": 20,
+        "fill": 0.85
+      },
+      "kind": "animation",
+      "width": 800,
+      "height": 600,
+      "drives": [
+        {
+          "joint": "Diff pinion * axis",
+          "from": 0,
+          "to": 1107.6923
+        },
+        {
+          "joint": "Diff side gear * axis",
+          "from": 0,
+          "to": 180
+        }
+      ],
+      "frames": 72,
+      "fps": 24
+    },
+    {
+      "name": "gearbox",
+      "parts": [
+        {
+          "entry": "gearbox",
+          "params": {
+            "slipper": "dual",
+            "joints": false
+          },
+          "move": {
+            "axis": [
+              1,
+              0,
+              0
+            ],
+            "angle": "180 deg"
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Gearbox half A:1",
+            "space": "world",
+            "translate": [
+              0,
+              80,
+              -41.8
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Gearbox spur z60 m1:1",
+            "space": "world",
+            "translate": [
+              0,
+              80,
+              -41.8
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Gearbox pinion z15 m1:1",
+            "space": "world",
+            "translate": [
+              0,
+              80,
+              -41.8
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Gearbox slipper hub 47.6:1",
+            "space": "world",
+            "translate": [
+              0,
+              80,
+              -41.8
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Gearbox slipper pad 46:1",
+            "space": "world",
+            "translate": [
+              0,
+              80,
+              -41.8
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Gearbox slipper pad 46:2",
+            "space": "world",
+            "translate": [
+              0,
+              80,
+              -41.8
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Gearbox slipper plate 47.6:1",
+            "space": "world",
+            "translate": [
+              0,
+              80,
+              -41.8
+            ]
+          }
+        },
+        {
+          "command": "occurrence.move",
+          "params": {
+            "occurrence": "Gearbox slipper spring 10.24 x 25.97:1",
+            "space": "world",
+            "translate": [
+              0,
+              80,
+              -41.8
+            ]
+          }
+        }
+      ],
+      "colours": {
+        "Gearbox half *": "blue",
+        "Gearbox pin *": "silver",
+        "Gearbox spur *": "orange",
+        "Gearbox pinion *": "yellow",
+        "Gearbox top gear *": "orange",
+        "Gearbox idler *": "yellow",
+        "Gearbox top shaft *": "steel",
+        "Gearbox spacer *": "silver",
+        "Gearbox slipper hub *": "silver",
+        "Gearbox slipper pad *": "teal",
+        "Gearbox slipper plate *": "silver",
+        "Gearbox slipper spring *": "red",
+        "Gearbox diff *": "silver",
+        "Gearbox diff spur ring *": "orange",
+        "Gearbox diff cup *": "graphite"
+      },
+      "camera": {
+        "yaw": -34,
+        "pitch": 40,
+        "fov": 20,
+        "fill": 0.9
+      }
+    },
+    {
+      "name": "axle-beam",
+      "parts": [
+        {
+          "entry": "axle",
+          "params": {}
+        }
+      ],
+      "colours": {
+        "Axle housing *": "blue",
+        "Half-shaft *": "graphite",
+        "Axle pinion shaft *": "steel",
+        "Axle diff *": "silver"
+      },
+      "camera": {
+        "yaw": -62,
+        "pitch": 24,
+        "fov": 18,
+        "fill": 0.92
+      }
+    },
+    {
+      "name": "axle-portal",
+      "parts": [
+        {
+          "entry": "axle",
+          "params": {
+            "kind": "portal"
+          }
+        }
+      ],
+      "colours": {
+        "Axle housing *": "blue",
+        "Half-shaft *": "graphite",
+        "Axle pinion shaft *": "steel",
+        "Axle diff *": "silver",
+        "Axle portal box *": "orange",
+        "Axle portal cover *": "orange",
+        "Axle portal gear *": "yellow",
+        "Axle wheel stub *": "graphite"
+      },
+      "camera": {
+        "yaw": -62,
+        "pitch": 18,
+        "fov": 18,
+        "fill": 0.92
+      }
+    }
+  ]
+}

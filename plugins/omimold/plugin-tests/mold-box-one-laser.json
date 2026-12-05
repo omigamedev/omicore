@@ -1,0 +1,25 @@
+{
+  "entry": "mold-box",
+  "description": "One-part, open faced, the walls five finger-jointed plates of 3 mm sheet laid flat for a laser",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Driver"
+      }
+    ],
+    "style": "one",
+    "walls": "laser",
+    "wall_t": 3
+  },
+  "design": "driver.sc",
+  "expect": {
+    "model": {
+      "body_count": 7,
+      "total": {
+        "volume_mm3": 170630.6
+      }
+    },
+    "tolerance": 0.001
+  }
+}

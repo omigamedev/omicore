@@ -1,0 +1,201 @@
+{
+  "entry": "bearing",
+  "description": "Defaults: a 6 x 22 x 7 roller bearing printed in place, nine rollers held by a ridge in the races' grooves",
+  "params": {},
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Roller bearing 6x22x7",
+          "Roller bearing inner race 6x22x7",
+          "Roller 6x22x7"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 11,
+      "total": {
+        "volume_mm3": 1594.686
+      },
+      "bodies": [
+        {
+          "name": "Roller bearing 6x22x7",
+          "volume_mm3": 837.7916,
+          "bbox": {
+            "min": [
+              -11.0,
+              -11.0,
+              0.0
+            ],
+            "max": [
+              11.0,
+              11.0,
+              7.0
+            ]
+          }
+        },
+        {
+          "name": "Roller bearing inner race 6x22x7",
+          "volume_mm3": 344.9804,
+          "bbox": {
+            "min": [
+              -5.175,
+              -5.175,
+              0.0
+            ],
+            "max": [
+              5.175,
+              5.175,
+              7.0
+            ]
+          }
+        },
+        {
+          "name": "Roller 6x22x7",
+          "volume_mm3": 45.76821,
+          "bbox": {
+            "min": [
+              4.9407,
+              -2.1468,
+              0.0
+            ],
+            "max": [
+              9.2343,
+              2.1468,
+              7.0
+            ]
+          }
+        },
+        {
+          "name": "Roller 6x22x7 (Roller 6x22x7:2)",
+          "volume_mm3": 45.76821,
+          "bbox": {
+            "min": [
+              3.2825,
+              2.4089,
+              0.0
+            ],
+            "max": [
+              7.5762,
+              6.7026,
+              7.0
+            ]
+          }
+        },
+        {
+          "name": "Roller 6x22x7 (Roller 6x22x7:3)",
+          "volume_mm3": 45.76821,
+          "bbox": {
+            "min": [
+              -0.9161,
+              4.833,
+              0.0
+            ],
+            "max": [
+              3.3775,
+              9.1266,
+              7.0
+            ]
+          }
+        },
+        {
+          "name": "Roller 6x22x7 (Roller 6x22x7:4)",
+          "volume_mm3": 45.76821,
+          "bbox": {
+            "min": [
+              -5.6906,
+              3.9911,
+              0.0
+            ],
+            "max": [
+              -1.3969,
+              8.2848,
+              7.0
+            ]
+          }
+        },
+        {
+          "name": "Roller 6x22x7 (Roller 6x22x7:5)",
+          "volume_mm3": 45.76821,
+          "bbox": {
+            "min": [
+              -8.8069,
+              0.2773,
+              0.0
+            ],
+            "max": [
+              -4.5133,
+              4.5709,
+              7.0
+            ]
+          }
+        },
+        {
+          "name": "Roller 6x22x7 (Roller 6x22x7:6)",
+          "volume_mm3": 45.76821,
+          "bbox": {
+            "min": [
+              -8.8069,
+              -4.5709,
+              0.0
+            ],
+            "max": [
+              -4.5133,
+              -0.2773,
+              7.0
+            ]
+          }
+        },
+        {
+          "name": "Roller 6x22x7 (Roller 6x22x7:7)",
+          "volume_mm3": 45.76821,
+          "bbox": {
+            "min": [
+              -5.6906,
+              -8.2848,
+              0.0
+            ],
+            "max": [
+              -1.3969,
+              -3.9911,
+              7.0
+            ]
+          }
+        },
+        {
+          "name": "Roller 6x22x7 (Roller 6x22x7:8)",
+          "volume_mm3": 45.76821,
+          "bbox": {
+            "min": [
+              -0.9161,
+              -9.1266,
+              0.0
+            ],
+            "max": [
+              3.3775,
+              -4.833,
+              7.0
+            ]
+          }
+        },
+        {
+          "name": "Roller 6x22x7 (Roller 6x22x7:9)",
+          "volume_mm3": 45.76821,
+          "bbox": {
+            "min": [
+              3.2825,
+              -6.7026,
+              0.0
+            ],
+            "max": [
+              7.5762,
+              -2.4089,
+              7.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

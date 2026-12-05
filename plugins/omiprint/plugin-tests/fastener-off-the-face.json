@@ -20,6 +20,7 @@
   },
   "design": "plate.sc",
   "expect": {
-    "error": "invalid_input"
+    "error": "invalid_input",
+    "message": "the hole at [-5.0, 25.0, 16.0] falls off the picked face: make the pattern smaller, or pick nearer its middle"
   }
 }

@@ -1,0 +1,38 @@
+{
+  "entry": "shock",
+  "description": "A spring-only shock with a 6 mm bore round a 3 mm printed shaft: its piston's 1 mm ring has no room for vents walled by two lines, so it has none",
+  "params": {
+    "damper": "none",
+    "bore": 6,
+    "shaft_diameter": 3
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "piston": {
+          "diameter_mm": 5.45,
+          "thickness_mm": 2.4,
+          "vents": {
+            "count": 0
+          }
+        },
+        "print_faces": [
+          "Shock body 95",
+          "Shock cap 95",
+          "Shock collar 95",
+          "Shock piston 95",
+          "Shock end 95",
+          "Shock shaft 3 x 41.1",
+          "Spring 22.4 x 70.15"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 13,
+      "total": {
+        "volume_mm3": 14218.54
+      }
+    },
+    "tolerance": 0.001
+  }
+}

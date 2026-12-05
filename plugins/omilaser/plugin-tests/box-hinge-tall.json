@@ -1,0 +1,197 @@
+{
+  "entry": "box",
+  "description": "A living-hinge lid on a box 60 high, its back labelled on its wall below the hinge, clear of the slits",
+  "params": {
+    "lid": "hinge",
+    "height": 60
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "panels": [
+          "Box 80 x 50 x 60 floor",
+          "Box 80 x 50 x 60 front",
+          "Box 80 x 50 x 60 back",
+          "Box 80 x 50 x 60 left",
+          "Box 80 x 50 x 60 right"
+        ],
+        "print_faces": [
+          "Box 80 x 50 x 60 floor",
+          "Box 80 x 50 x 60 front",
+          "Box 80 x 50 x 60 back",
+          "Box 80 x 50 x 60 left",
+          "Box 80 x 50 x 60 right"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 10,
+      "total": {
+        "volume_mm3": 151760.8
+      },
+      "bodies": [
+        {
+          "name": "Box 80 x 50 x 60 floor",
+          "volume_mm3": 12205.07,
+          "bbox": {
+            "min": [
+              -43.05,
+              -104.05,
+              0.0
+            ],
+            "max": [
+              43.05,
+              -47.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 60 floor (Box 80 x 50 x 60 floor:2)",
+          "volume_mm3": 12205.07,
+          "bbox": {
+            "min": [
+              -43.05,
+              -28.05,
+              0.0
+            ],
+            "max": [
+              43.05,
+              28.05,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 60 front",
+          "volume_mm3": 15495.21,
+          "bbox": {
+            "min": [
+              -157.05,
+              -229.831,
+              0.0
+            ],
+            "max": [
+              -70.95,
+              -166.731,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 60 front (Box 80 x 50 x 60 front:2)",
+          "volume_mm3": 15495.21,
+          "bbox": {
+            "min": [
+              -43.05,
+              -28.0,
+              -0.05
+            ],
+            "max": [
+              43.05,
+              -25.0,
+              63.05
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 60 back",
+          "volume_mm3": 29018.52,
+          "bbox": {
+            "min": [
+              -61.05,
+              -229.831,
+              0.0
+            ],
+            "max": [
+              25.05,
+              -113.95,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 60 back (Box 80 x 50 x 60 back:2)",
+          "volume_mm3": 29018.52,
+          "bbox": {
+            "min": [
+              -43.05,
+              25.0,
+              -0.05
+            ],
+            "max": [
+              43.05,
+              28.0,
+              115.831
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 60 left",
+          "volume_mm3": 9580.897,
+          "bbox": {
+            "min": [
+              34.95,
+              -229.831,
+              0.0
+            ],
+            "max": [
+              91.05,
+              -166.731,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 60 left (Box 80 x 50 x 60 left:2)",
+          "volume_mm3": 9580.897,
+          "bbox": {
+            "min": [
+              -43.0,
+              -28.05,
+              -0.05
+            ],
+            "max": [
+              -40.0,
+              28.05,
+              63.05
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 60 right",
+          "volume_mm3": 9580.707,
+          "bbox": {
+            "min": [
+              100.95,
+              -229.831,
+              0.0
+            ],
+            "max": [
+              157.05,
+              -166.731,
+              3.0
+            ]
+          }
+        },
+        {
+          "name": "Box 80 x 50 x 60 right (Box 80 x 50 x 60 right:2)",
+          "volume_mm3": 9580.707,
+          "bbox": {
+            "min": [
+              40.0,
+              -28.05,
+              -0.05
+            ],
+            "max": [
+              43.0,
+              28.05,
+              63.05
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

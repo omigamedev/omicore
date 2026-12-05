@@ -1,0 +1,130 @@
+{
+  "entry": "bearing",
+  "description": "A ball bearing printed in place, the balls on their 45 degree flats in round grooves that hold them in above and below",
+  "params": {
+    "kind": "ball"
+  },
+  "expect": {
+    "model": {
+      "body_count": 7,
+      "total": {
+        "volume_mm3": 3511.3
+      },
+      "bodies": [
+        {
+          "name": "Ball bearing 6x30.5x8.38",
+          "volume_mm3": 1381.62,
+          "bbox": {
+            "min": [
+              -15.25,
+              -15.25,
+              0.0
+            ],
+            "max": [
+              15.25,
+              15.25,
+              8.3753
+            ]
+          }
+        },
+        {
+          "name": "Ball bearing inner race 6x30.5x8.38",
+          "volume_mm3": 405.8366,
+          "bbox": {
+            "min": [
+              -5.8844,
+              -5.8844,
+              0.0
+            ],
+            "max": [
+              5.8844,
+              5.8844,
+              8.3753
+            ]
+          }
+        },
+        {
+          "name": "Ball 6x30.5x8.38",
+          "volume_mm3": 344.7686,
+          "bbox": {
+            "min": [
+              4.775,
+              -4.4375,
+              0.0
+            ],
+            "max": [
+              13.65,
+              4.4375,
+              7.5753
+            ]
+          }
+        },
+        {
+          "name": "Ball 6x30.5x8.38 (Ball 6x30.5x8.38:2)",
+          "volume_mm3": 344.7686,
+          "bbox": {
+            "min": [
+              -1.5907,
+              4.3241,
+              0.0
+            ],
+            "max": [
+              7.2843,
+              13.1991,
+              7.5753
+            ]
+          }
+        },
+        {
+          "name": "Ball 6x30.5x8.38 (Ball 6x30.5x8.38:3)",
+          "volume_mm3": 344.7686,
+          "bbox": {
+            "min": [
+              -11.8906,
+              0.9775,
+              0.0
+            ],
+            "max": [
+              -3.0156,
+              9.8525,
+              7.5753
+            ]
+          }
+        },
+        {
+          "name": "Ball 6x30.5x8.38 (Ball 6x30.5x8.38:4)",
+          "volume_mm3": 344.7686,
+          "bbox": {
+            "min": [
+              -11.8906,
+              -9.8525,
+              0.0
+            ],
+            "max": [
+              -3.0156,
+              -0.9775,
+              7.5753
+            ]
+          }
+        },
+        {
+          "name": "Ball 6x30.5x8.38 (Ball 6x30.5x8.38:5)",
+          "volume_mm3": 344.7686,
+          "bbox": {
+            "min": [
+              -1.5907,
+              -13.1991,
+              0.0
+            ],
+            "max": [
+              7.2843,
+              -4.3241,
+              7.5753
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

@@ -2,7 +2,7 @@
 
 use super::cylindrical::{mods_of, Style, Wheel};
 use super::{blame, diametral_pitch, entry, merge, module_fields, module_of, mods_fields, on_base, place_fields, print_notes, readme, refuse, size_tag, slab, warn, Context, FACE_WIDTH, MODULE, PRESSURE_ANGLE};
-use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, BORE};
+use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, Fit, BORE};
 use crate::gear::{InternalGear, Mods, Planetary, SpurGear};
 use crate::model::{Place, Run};
 use crate::outline::Piece;
@@ -152,6 +152,13 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Res
     out["body"] = json!(bodies[0]);
     out["bodies"] = json!(bodies);
     out["fit"] = fit.describe();
+    if fit.name == "print" {
+        // What a nozzle makes of the teeth, as a spur's reply says: the ring and its pinion share a
+        // module, and the narrower of their tips is the one that prints rounded first.
+        let pinion_land = pinion.iter().map(|w| w.gear.tooth().map_or(0.0, |t| 2.0 * t.tip.0 * t.tip.1));
+        let land = std::iter::once(ring.tip_land().unwrap_or(0.0)).chain(pinion_land).filter(|l| *l > 0.0).fold(f64::INFINITY, f64::min);
+        warn(&mut out, print_notes(module, if land.is_finite() { land } else { 0.0 }));
+    }
     run.finish(&mut out)?;
     Ok(out)
 }
@@ -213,6 +220,9 @@ fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     let sun = Wheel { stem: format!("Sun {tag}"), gear: g.spur(g.sun_teeth), style: Style::Straight, right: true, thickness, crowning: 0.0, bore: Bore::of(p, &SUN_BORE, &fit), hub: None };
     sun.check(&SUN_BORE).map_err(blame("teeth", "sun_teeth"))?;
     const PLANET_BORE: BoreKeys = BoreKeys { size: "planet_bore", shape: "planet_bore", flat: "planet_bore" };
+    // A planet turns on its pin: the sliding fit when printed. A machined or custom planet's bore
+    // takes the bore clearance alone, as it did before 0.51, and the reply's fit says so.
+    let fit = if fit.name == "print" { fit } else { Fit { running: fit.clearance, ..fit } };
     let planet = Wheel { stem: format!("Planet {tag}"), gear: g.spur(g.planet_teeth), style: Style::Straight, right: true, thickness, crowning: 0.0, bore: Bore::round(p.num("planet_bore"), fit.running), hub: None };
     planet.check(&PLANET_BORE).map_err(blame("teeth", "planet_teeth"))?;
     let ring = g.ring();

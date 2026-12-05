@@ -1,0 +1,29 @@
+{
+  "entry": "shock",
+  "description": "An oil shock on a steel rod, three holes through its piston, an O-ring sealing the rod",
+  "params": {
+    "damper": "oil",
+    "shaft": "steel"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Shock body 95",
+          "Shock cap 95",
+          "Shock collar 95",
+          "Shock piston 95",
+          "Shock end 95",
+          "Spring 30 x 67.25"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 11,
+      "total": {
+        "volume_mm3": 21365.59
+      }
+    },
+    "tolerance": 0.001
+  }
+}

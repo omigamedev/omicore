@@ -1,0 +1,73 @@
+{
+  "entry": "ujoint",
+  "description": "Defaults: a single joint for 6 mm hex shafts, printed in place lying on its side, set screws",
+  "params": {},
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "U-joint yoke A 13",
+          "U-joint cross 13",
+          "U-joint yoke B 13"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 1922.856
+      },
+      "bodies": [
+        {
+          "name": "U-joint yoke A 13",
+          "volume_mm3": 870.7969,
+          "bbox": {
+            "min": [
+              -6.5,
+              -4.3083,
+              0.0
+            ],
+            "max": [
+              6.5,
+              6.5,
+              18.15
+            ]
+          }
+        },
+        {
+          "name": "U-joint cross 13",
+          "volume_mm3": 181.2622,
+          "bbox": {
+            "min": [
+              -4.9497,
+              -4.3083,
+              11.75
+            ],
+            "max": [
+              4.9497,
+              4.9497,
+              17.75
+            ]
+          }
+        },
+        {
+          "name": "U-joint yoke B 13",
+          "volume_mm3": 870.7969,
+          "bbox": {
+            "min": [
+              -6.5,
+              -4.3083,
+              11.35
+            ],
+            "max": [
+              6.5,
+              6.5,
+              29.5
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

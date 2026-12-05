@@ -1,9 +1,9 @@
-OmiWheels makes RC wheels to 3D print: rims, the TPU tires that fit them and the hex hubs that
-drive them, from 1/28 micro crawlers to 1/8 buggies. Each part is a component, sized for your
-printer, that prints without supports. Its commands sit behind one button in the Model tab's
-Plugins group: **Wheels**.
+OmiWheels makes RC wheels and tracks to 3D print: rims, the TPU tires that fit them, the hex hubs
+that drive them and whole track systems, from 1/28 micro crawlers to 1/8 buggies. Each part is a
+component, sized for your printer, that prints without supports. Its commands sit behind one
+button in the Model tab's Plugins group: **Wheels**.
 
-![Wheels of four classes, a rim and two hubs](images/omiwheels-landscape.png)
+![A track system, wheels of three classes and two hubs](images/omiwheels-landscape.png)
 
 ## Rims
 
@@ -41,10 +41,29 @@ by default everything is printed.
 
 ![Pinned, clamping, set-screw and free-turning hexes and a wheel adaptor](images/hubs.png)
 
+## Tracks
+
+A whole track system in one Apply: one link, placed round the loop as many times as the track has
+links (48 on a 1/10 track 200 mm long), a drive sprocket that goes on the car's wheel hex, an idler
+on a slotted tensioner, and road wheels. The sprocket, idler and road wheels turn on joints geared
+together at the track's speed.
+
+- **Links**: pinned on 1.75 or 2.85 mm filament, printed pins or steel pins, the holes tight in one
+  link and loose in the next; or snap links with no pins at all. Grouser bars, guide horns at the
+  edges, and a window for the sprocket's teeth that lets dirt out.
+- **Sprocket**: pockets the barrels' size plus 0.5 mm, roller-chain flanks, 8 to 30 teeth; on a
+  wheel hex or a cross pin.
+- **Wheels**: the idler and the road wheels on printed bushings or ball bearings.
+- **One link alone**, to print first and check the fit.
+
+![A track system on printed pins](images/track-set.png)
+
+![Track links: pinned, snap, and their grousers](images/track-links.png)
+
 ## Made to print without support
 
 Every part prints in the orientation it is marked with (`body.print_face`): rims on their outer
-face, tires on their outer side, hubs on the hex's end. Every slope that faces down leans 45°, cross
+face, tires on their outer side, hubs on the hex's end, track links on their outer face. Every slope that faces down leans 45°, cross
 holes are teardrops, nut pockets have a flat on top, and pockets that open on the bed are bridged.
 Holes and fits come from your printer's profile in the design (a Bambu Lab P2S unless OmiPrint has
 saved yours).

@@ -1,0 +1,96 @@
+{
+  "entry": "mold-box",
+  "description": "Defaults round a printed master: one pour, cut open, the master on its sprue post, a printed frame in a printed floor, the silicone modelled",
+  "params": {
+    "part": [
+      {
+        "type": "body",
+        "name": "Driver"
+      }
+    ]
+  },
+  "design": "driver.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Driver mold box floor",
+          "Driver mold box walls"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 4,
+      "total": {
+        "volume_mm3": 212238.5
+      },
+      "bodies": [
+        {
+          "name": "Driver",
+          "volume_mm3": 8248.815,
+          "bbox": {
+            "min": [
+              -14.0,
+              -14.0,
+              0.0
+            ],
+            "max": [
+              14.0,
+              14.0,
+              30.0
+            ]
+          }
+        },
+        {
+          "name": "Driver mold box floor",
+          "volume_mm3": 13448.77,
+          "bbox": {
+            "min": [
+              -33.6669,
+              -33.6669,
+              -16.0
+            ],
+            "max": [
+              33.6669,
+              33.6669,
+              0.0
+            ]
+          }
+        },
+        {
+          "name": "Driver mold box walls",
+          "volume_mm3": 32903.15,
+          "bbox": {
+            "min": [
+              -29.6669,
+              -29.6669,
+              -14.2
+            ],
+            "max": [
+              29.6669,
+              29.6669,
+              46.0
+            ]
+          }
+        },
+        {
+          "name": "Driver silicone",
+          "volume_mm3": 157637.8,
+          "bbox": {
+            "min": [
+              -27.2669,
+              -27.2669,
+              -13.0
+            ],
+            "max": [
+              27.2669,
+              27.2669,
+              43.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

@@ -95,6 +95,11 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if notch == "side" && inner[0] < NOTCH + 8.0 {
         return Err(Failure::Input("lead_notch", format!("a side notch needs a pack {} mm long or more", mm(NOTCH + 8.0))));
     }
+    // An end notch leaves a wall's thickness of end wall either side of it, so the wall keeps its
+    // corners and the pack's end bears on them. // proposal: the wall's thickness
+    if notch == "end" && inner[1] < NOTCH + 2.0 * wall {
+        return Err(Failure::Input("lead_notch", format!("an end notch, {} mm wide, needs a pack {} mm wide or more: choose the side notch or none", mm(NOTCH), mm(round(NOTCH + 2.0 * wall)))));
+    }
     // As many straps as asked for and fit along the pack, each with 4 mm beside it.
     let asked = p.int("straps");
     let strap = p.num("strap_width");
@@ -135,7 +140,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let bed = if straps > 0 { base.bed(printer, &grid_holes) } else { bed_face([ox / 2.0, oy / 2.0], wall.min(3.0), printer, &grid_holes) };
     let face = face_point(&bed, ox / 2.0).ok_or_else(|| Failure::Input("wall", "leaves the floor no flat face to print on".into()))?;
     let (mut run, preview) = super::start(host, &stems)?;
-    let (_, name) = run.part(&stem)?;
+    let (tray, name) = run.part(&stem)?;
     extrude(&mut run, &name, "body", Plane::Across(0.0), &rounded([-ox / 2.0, -oy / 2.0], [ox / 2.0, oy / 2.0], wall.min(3.0)), 0.0, top, Op::New)?;
     if straps > 0 {
         extrude(&mut run, &name, "strap flanges", Plane::Across(0.0), &base.outline(), 0.0, floor.clamp(2.0, 3.0).min(top), Op::Join)?;
@@ -162,8 +167,9 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     if let Some(lid) = &lid {
         lid_index = Some(lid.build(&mut run, &lid_stem, printer, preview)?);
     }
+    // The lid slides on the box, so it goes wherever the box is moved.
     if let Some(i) = lid_index {
-        run.slides(i);
+        run.slides_on(i, Some(tray), None);
     }
     let mut hardware = Vec::new();
     if straps > 0 {

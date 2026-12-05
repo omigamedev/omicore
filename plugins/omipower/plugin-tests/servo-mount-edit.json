@@ -1,0 +1,78 @@
+{
+  "entry": "servo-mount",
+  "description": "The recorded servo mount and its printed horn, turned 45 degrees, made for a micro servo: the mount and the horn built again in their components, the horn on its joint",
+  "params": {
+    "servo": "micro",
+    "horn": "printed",
+    "op": "1"
+  },
+  "design": "recorded-servo-mount.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "record": "1",
+        "print_faces": [
+          "Servo mount micro",
+          "Servo horn 21T"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 12661.55
+      },
+      "bodies": [
+        {
+          "name": "Servo mount micro",
+          "volume_mm3": 4662.222,
+          "bbox": {
+            "min": [
+              -25.0,
+              -10.0,
+              0.0
+            ],
+            "max": [
+              25.0,
+              10.0,
+              22.3
+            ]
+          }
+        },
+        {
+          "name": "Servo horn 21T",
+          "volume_mm3": 468.857,
+          "bbox": {
+            "min": [
+              1.1,
+              -13.6066,
+              34.0
+            ],
+            "max": [
+              19.6066,
+              4.9,
+              39.0
+            ]
+          }
+        },
+        {
+          "name": "Micro servo (reference)",
+          "volume_mm3": 7530.475,
+          "bbox": {
+            "min": [
+              -16.1,
+              -5.95,
+              3.0
+            ],
+            "max": [
+              16.1,
+              5.95,
+              34.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}
