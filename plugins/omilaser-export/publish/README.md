@@ -281,8 +281,8 @@ OmiLaser Export is one of the Omi plugins: parts and tools for SolidCraft, built
 
 OmiLaser Export is built from [omicore](https://github.com/omigamedev/omicore), the code all the Omi
 plugins share, held here in `core/` and pinned to the commit each release is built from:
-`plugins/omilaser-export/` there holds its commands, forms, icons, pictures and tests. Changes to the plugin
-are made, and issues opened, in omicore.
+`plugins/omilaser-export/` there holds its slots, the role names, the writers and its tests. Changes to
+the plugin are made, and issues opened, in omicore.
 
 ```bash
 git clone --recursive https://github.com/omigamedev/omilaser-export
