@@ -260,17 +260,41 @@ from public repositories: LightBurn 0.9.24, 1.0.02, 1.0.06, 1.1.03, 1.3.00, 1.3.
   holds its parts' groups among its `Children`, a group of groups;
 - `Notes` last; a setting or shape added after it is silently dropped.
 
-## Source
+## The Omi plugins
 
-OmiLaser Export is built from [omicore](https://github.com/omigamedev/omicore), the code all the
-Omi plugins share, held here in `core/` and pinned to the commit each release is built from:
-`plugins/omilaser-export/` there holds its slots, the role names, the writers and its tests.
+OmiLaser Export is one of the Omi plugins: parts and tools for SolidCraft, built on one shared library,
+[omicore](https://github.com/omigamedev/omicore), and made to be used together.
+
+| Plugin | What it makes |
+| --- | --- |
+| [OmiGears](https://github.com/omigamedev/omigears) | Gears, gear pairs and gearboxes, pulleys, sprockets, ratchets and Geneva drives |
+| [OmiPrint](https://github.com/omigamedev/omiprint) | The printer profile and its test pieces, a print check, support-free screw holes, and Split |
+| [OmiWheels](https://github.com/omigamedev/omiwheels) | Rims, tires, hex hubs and tracks |
+| [OmiDrive](https://github.com/omigamedev/omidrive) | Shafts, U-joints, couplings, bearings, differentials, gearboxes and axles |
+| [OmiChassis](https://github.com/omigamedev/omichassis) | Ball joints, arms, knuckles, shocks, steering, grid blocks and brackets |
+| [OmiPower](https://github.com/omigamedev/omipower) | Battery holders with contacts, motor and servo mounts, and trays |
+| [OmiMold](https://github.com/omigamedev/omimold) | Molds for casting resin and rubber, silicone mold boxes and tire ring molds |
+| [OmiLaser](https://github.com/omigamedev/omilaser) | Laser-cut plates, boxes, gears and engraving jigs, the kerf made up |
+| **OmiLaser Export** | LightBurn projects and laser SVGs of OmiLaser's parts |
+
+## Building from source
+
+OmiLaser Export is built from [omicore](https://github.com/omigamedev/omicore), the code all the Omi
+plugins share, held here in `core/` and pinned to the commit each release is built from:
+`plugins/omilaser-export/` there holds its commands, forms, icons, pictures and tests. Changes to the plugin
+are made, and issues opened, in omicore.
 
 ```bash
 git clone --recursive https://github.com/omigamedev/omilaser-export
 cd omilaser-export
 ./build.sh          # builds omilaser-export-<version>.zip from core/
+./build.sh --test   # and runs its host tests in SolidCraft
 ```
+
+`./build.sh` needs Rust with the `wasm32-unknown-unknown` target, `wasm-tools` and Python 3; with
+`solidcraft-cli` on the `PATH` (or `SOLIDCRAFT_CLI` set to it) it also checks the package in
+SolidCraft. A release is made by `./release.sh` with the GitHub CLI: see the
+[plugin guide](https://github.com/omigamedev/omicore/blob/main/docs/plugin-guide.md#publishing-in-the-plugins-own-repository).
 
 ## License
 

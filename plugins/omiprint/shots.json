@@ -19,10 +19,28 @@
         {"entry": "fastener", "params": {"type": "insert", "faces": [{"type": "face", "body": "Plate", "index": 5, "point": [95, 65, 0]}]}},
         {"entry": "fastener", "params": {"size": "M5", "depth": 10, "faces": [{"type": "face", "body": "Plate", "index": 3, "point": [25, 0, 8]}]}},
         {"entry": "fastener", "params": {"type": "nut", "depth": 12, "faces": [{"type": "face", "body": "Plate", "index": 3, "point": [50, 0, 8]}]}},
-        {"entry": "fastener", "params": {"type": "slot", "slot_axis": "z", "length": 4, "depth": 10, "faces": [{"type": "face", "body": "Plate", "index": 3, "point": [85, 0, 8]}]}}
+        {"entry": "fastener", "params": {"type": "slot", "slot_axis": "z", "length": 4, "depth": 10, "faces": [{"type": "face", "body": "Plate", "index": 3, "point": [85, 0, 8]}]}},
+        {"command": "solid.box", "params": {"length": 150, "width": 70, "height": 6, "corner": [150, 5, 0], "name": "Deck", "body_name": "Deck"}},
+        {"entry": "split", "params": {"body": [{"type": "body", "name": "Deck"}], "mode": "grid", "columns": 2, "rows": 1, "joint": "jigsaw", "apart": 14}},
+        {"command": "solid.box", "params": {"length": 60, "width": 20, "height": 6, "corner": [0, 115, 0], "name": "Bracket", "body_name": "Bracket"}},
+        {"command": "solid.box", "params": {"length": 6, "width": 20, "height": 62, "corner": [0, 115, 0], "operation": "join", "targets": ["Bracket"], "name": "Bracket upright"}},
+        {"command": "solid.box", "params": {"length": 30, "width": 20, "height": 10, "corner": [6, 115, 36], "operation": "join", "targets": ["Bracket"], "name": "Bracket arm"}},
+        {"command": "solid.cylinder", "params": {"diameter": 8, "height": 8, "base": [-1, 125, 54], "axis": "X", "operation": "cut", "targets": ["Bracket"], "name": "Bracket bore"}},
+        {"command": "solid.box", "params": {"length": 60, "width": 20, "height": 6, "corner": [90, 115, 0], "name": "Bracket fixed", "body_name": "Bracket fixed"}},
+        {"command": "solid.box", "params": {"length": 6, "width": 20, "height": 62, "corner": [90, 115, 0], "operation": "join", "targets": ["Bracket fixed"], "name": "Bracket fixed upright"}},
+        {"command": "solid.box", "params": {"length": 30, "width": 20, "height": 10, "corner": [96, 115, 36], "operation": "join", "targets": ["Bracket fixed"], "name": "Bracket fixed arm"}},
+        {"command": "solid.box", "params": {"length": 42.4264, "width": 20, "height": 42.4264, "corner": [74.7868, 115, 14.7868], "name": "Gusset", "body_name": "Gusset"}},
+        {"command": "solid.move", "params": {"bodies": ["Gusset"], "axis": [0, 1, 0], "angle": "45 deg", "origin": [96, 125, 36], "name": "Gusset at 45 degrees"}},
+        {"command": "solid.box", "params": {"length": 30, "width": 20, "height": 30, "corner": [96, 115, 6], "name": "Gusset clip", "body_name": "Gusset clip"}},
+        {"command": "solid.combine", "params": {"target": "Gusset", "tools": ["Gusset clip"], "operation": "intersect", "name": "Gusset clipped"}},
+        {"command": "solid.combine", "params": {"target": "Bracket fixed", "tools": ["Gusset"], "operation": "join", "name": "Gusset joined"}},
+        {"entry": "fastener", "params": {"size": "M6", "faces": [{"type": "face", "body": "Bracket fixed", "index": 2, "point": [90, 125, 54]}]}},
+        {"entry": "printer", "params": {"mode": "pieces"}, "move": {"translate": [175, -70, 0]}},
+        {"entry": "print-check", "params": {"marks": true}}
       ],
-      "body_colours": {"Plate": "blue"},
-      "camera": {"yaw": -25, "pitch": 38, "fov": 22, "fill": 0.9}
+      "body_colours": {"Plate": "blue", "Deck A1": "orange", "Deck A2": "blue", "Bracket": "blue", "Bracket fixed": "teal", "* coin *": "orange", "Print check mark *": "red"},
+      "camera": {"yaw": -25, "pitch": 34, "fov": 22, "fill": 0.92},
+      "colours": {"Hole ladder *": "blue", "Press-fit ladder *": "orange", "Overhang fan *": "teal", "Bridge ladder *": "yellow", "Gap card *": "silver"}
     },
     {
       "name": "fastener-holes-from-below",
@@ -41,11 +59,10 @@
     },
     {
       "name": "test-pieces",
-      "parts": [{"entry": "printer", "params": {"mode": "pieces"}}],
-      "colours": {
-        "Hole ladder *": "blue", "Press-fit ladder *": "orange", "Overhang fan *": "teal",
-        "Bridge ladder *": "yellow", "Gap card *": "silver"
-      },
+      "parts": [
+        {"entry": "printer", "params": {"mode": "pieces"}}
+      ],
+      "colours": {"Hole ladder *": "blue", "Press-fit ladder *": "orange", "Overhang fan *": "teal", "Bridge ladder *": "yellow", "Gap card *": "silver"},
       "body_colours": {"* coin *": "orange"},
       "camera": {"yaw": -35, "pitch": 50, "fov": 22, "fill": 0.95}
     },

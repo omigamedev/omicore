@@ -38,3 +38,29 @@ so nothing is cut twice. The SVG's width and height are in millimetres and
 match its viewBox, so it imports at size anywhere, and its red, blue and black suit K40 Whisperer
 as well as LightBurn. Anything it can't place is listed in the file's notes, which LightBurn shows
 as the project opens.
+
+## Install
+
+Needs SolidCraft 0.51.0 or later. Use **Open in SolidCraft** on this page, or download the zip from
+the [GitHub release](https://github.com/omigamedev/omilaser-export/releases/latest) and pick it in
+**Preferences › Plugins › Install plugin…**. OmiLaser Export reads the design and changes nothing in it: it asks for no file or network
+access. Later versions are offered on the
+plugin's card in Preferences › Plugins.
+
+## The Omi plugins
+
+OmiLaser Export is one of the Omi plugins: parts and tools for SolidCraft, built on one shared library,
+[omicore](https://github.com/omigamedev/omicore), and made to be used together.
+
+- [OmiGears](https://github.com/omigamedev/omigears): gears, gear pairs and gearboxes, pulleys, sprockets, ratchets and Geneva drives
+- [OmiPrint](https://github.com/omigamedev/omiprint): the printer profile and its test pieces, a print check, support-free screw holes, and Split
+- [OmiWheels](https://github.com/omigamedev/omiwheels): rims, tires, hex hubs and tracks
+- [OmiDrive](https://github.com/omigamedev/omidrive): shafts, U-joints, couplings, bearings, differentials, gearboxes and axles
+- [OmiChassis](https://github.com/omigamedev/omichassis): ball joints, arms, knuckles, shocks, steering, grid blocks and brackets
+- [OmiPower](https://github.com/omigamedev/omipower): battery holders with contacts, motor and servo mounts, and trays
+- [OmiMold](https://github.com/omigamedev/omimold): molds for casting resin and rubber, silicone mold boxes and tire ring molds
+- [OmiLaser](https://github.com/omigamedev/omilaser): laser-cut plates, boxes, gears and engraving jigs, the kerf made up
+- **OmiLaser Export**: LightBurn projects and laser SVGs of OmiLaser's parts
+
+The full manual, with every input and the rules behind it, is the
+[README on GitHub](https://github.com/omigamedev/omilaser-export#readme). MIT licensed.

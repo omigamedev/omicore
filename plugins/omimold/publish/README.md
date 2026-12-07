@@ -306,17 +306,41 @@ has nothing to edit: run it again.
 - The records live in the design: they are there after it is saved and opened again, they follow
   **Undo**, and a design opened without OmiMold keeps them as they are.
 
-## Source
+## The Omi plugins
+
+OmiMold is one of the Omi plugins: parts and tools for SolidCraft, built on one shared library,
+[omicore](https://github.com/omigamedev/omicore), and made to be used together.
+
+| Plugin | What it makes |
+| --- | --- |
+| [OmiGears](https://github.com/omigamedev/omigears) | Gears, gear pairs and gearboxes, pulleys, sprockets, ratchets and Geneva drives |
+| [OmiPrint](https://github.com/omigamedev/omiprint) | The printer profile and its test pieces, a print check, support-free screw holes, and Split |
+| [OmiWheels](https://github.com/omigamedev/omiwheels) | Rims, tires, hex hubs and tracks |
+| [OmiDrive](https://github.com/omigamedev/omidrive) | Shafts, U-joints, couplings, bearings, differentials, gearboxes and axles |
+| [OmiChassis](https://github.com/omigamedev/omichassis) | Ball joints, arms, knuckles, shocks, steering, grid blocks and brackets |
+| [OmiPower](https://github.com/omigamedev/omipower) | Battery holders with contacts, motor and servo mounts, and trays |
+| **OmiMold** | Molds for casting resin and rubber, silicone mold boxes and tire ring molds |
+| [OmiLaser](https://github.com/omigamedev/omilaser) | Laser-cut plates, boxes, gears and engraving jigs, the kerf made up |
+| [OmiLaser Export](https://github.com/omigamedev/omilaser-export) | LightBurn projects and laser SVGs of OmiLaser's parts |
+
+## Building from source
 
 OmiMold is built from [omicore](https://github.com/omigamedev/omicore), the code all the Omi
 plugins share, held here in `core/` and pinned to the commit each release is built from:
-`plugins/omimold/` there holds its commands, forms, icons, pictures and tests.
+`plugins/omimold/` there holds its commands, forms, icons, pictures and tests. Changes to the plugin
+are made, and issues opened, in omicore.
 
 ```bash
 git clone --recursive https://github.com/omigamedev/omimold
 cd omimold
 ./build.sh          # builds omimold-<version>.zip from core/
+./build.sh --test   # and runs its host tests in SolidCraft
 ```
+
+`./build.sh` needs Rust with the `wasm32-unknown-unknown` target, `wasm-tools` and Python 3; with
+`solidcraft-cli` on the `PATH` (or `SOLIDCRAFT_CLI` set to it) it also checks the package in
+SolidCraft. A release is made by `./release.sh` with the GitHub CLI: see the
+[plugin guide](https://github.com/omigamedev/omicore/blob/main/docs/plugin-guide.md#publishing-in-the-plugins-own-repository).
 
 ## License
 
