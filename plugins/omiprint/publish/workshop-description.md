@@ -4,7 +4,7 @@ screw holes, heat-set insert pockets and nut traps on any face of any body, each
 the part prints so that it needs no support, and cuts a part too big for the bed into pieces that
 fit, joined again. Its commands sit behind one button in the Model tab's Plugins group: **Print**.
 
-![A plate with every kind of hole OmiPrint makes](images/omiprint-landscape.png)
+![A plate with every kind of fastener hole, a bracket before and after the print check, a plate split with a jigsaw edge, and the test pieces, made by OmiPrint](images/omiprint-landscape.png)
 
 ## Print check
 
@@ -78,7 +78,23 @@ out on the bed: print them and save what printed well.
 Needs SolidCraft 0.51.0 or later. Use **Open in SolidCraft** on this page, or download the zip from
 the [GitHub release](https://github.com/omigamedev/omiprint/releases/latest) and pick it in
 **Preferences › Plugins › Install plugin…**. OmiPrint only runs modelling commands on the open
-design: it asks for no file or network access.
+design: it asks for no file or network access. Later versions are offered on the
+plugin's card in Preferences › Plugins.
+
+## The Omi plugins
+
+OmiPrint is one of the Omi plugins: parts and tools for SolidCraft, built on one shared library,
+[omicore](https://github.com/omigamedev/omicore), and made to be used together.
+
+- [OmiGears](https://github.com/omigamedev/omigears): gears, gear pairs and gearboxes, pulleys, sprockets, ratchets and Geneva drives
+- **OmiPrint**: the printer profile and its test pieces, a print check, support-free screw holes, and Split
+- [OmiWheels](https://github.com/omigamedev/omiwheels): rims, tires, hex hubs and tracks
+- [OmiDrive](https://github.com/omigamedev/omidrive): shafts, U-joints, couplings, bearings, differentials, gearboxes and axles
+- [OmiChassis](https://github.com/omigamedev/omichassis): ball joints, arms, knuckles, shocks, steering, grid blocks and brackets
+- [OmiPower](https://github.com/omigamedev/omipower): battery holders with contacts, motor and servo mounts, and trays
+- [OmiMold](https://github.com/omigamedev/omimold): molds for casting resin and rubber, silicone mold boxes and tire ring molds
+- [OmiLaser](https://github.com/omigamedev/omilaser): laser-cut plates, boxes, gears and engraving jigs, the kerf made up
+- [OmiLaser Export](https://github.com/omigamedev/omilaser-export): LightBurn projects and laser SVGs of OmiLaser's parts
 
 The full manual, with every input and the rules behind it, is the
 [README on GitHub](https://github.com/omigamedev/omiprint#readme). MIT licensed.

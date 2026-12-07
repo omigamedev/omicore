@@ -79,4 +79,30 @@ the parts change where they are: features you added to them keep what they refer
 couplings and rigid groups are made again, and each joint you turned is turned as far again.
 
 Everything is printed by default; wherever a bought part could go, the form offers it and the reply
-lists what to buy. OmiDrive asks for no file or network access.
+lists what to buy.
+
+## Install
+
+Needs SolidCraft 0.51.0 or later. Use **Open in SolidCraft** on this page, or download the zip from
+the [GitHub release](https://github.com/omigamedev/omidrive/releases/latest) and pick it in
+**Preferences › Plugins › Install plugin…**. OmiDrive only runs modelling commands on the open
+design: it asks for no file or network access. Later versions are offered on the
+plugin's card in Preferences › Plugins.
+
+## The Omi plugins
+
+OmiDrive is one of the Omi plugins: parts and tools for SolidCraft, built on one shared library,
+[omicore](https://github.com/omigamedev/omicore), and made to be used together.
+
+- [OmiGears](https://github.com/omigamedev/omigears): gears, gear pairs and gearboxes, pulleys, sprockets, ratchets and Geneva drives
+- [OmiPrint](https://github.com/omigamedev/omiprint): the printer profile and its test pieces, a print check, support-free screw holes, and Split
+- [OmiWheels](https://github.com/omigamedev/omiwheels): rims, tires, hex hubs and tracks
+- **OmiDrive**: shafts, U-joints, couplings, bearings, differentials, gearboxes and axles
+- [OmiChassis](https://github.com/omigamedev/omichassis): ball joints, arms, knuckles, shocks, steering, grid blocks and brackets
+- [OmiPower](https://github.com/omigamedev/omipower): battery holders with contacts, motor and servo mounts, and trays
+- [OmiMold](https://github.com/omigamedev/omimold): molds for casting resin and rubber, silicone mold boxes and tire ring molds
+- [OmiLaser](https://github.com/omigamedev/omilaser): laser-cut plates, boxes, gears and engraving jigs, the kerf made up
+- [OmiLaser Export](https://github.com/omigamedev/omilaser-export): LightBurn projects and laser SVGs of OmiLaser's parts
+
+The full manual, with every input and the rules behind it, is the
+[README on GitHub](https://github.com/omigamedev/omidrive#readme). MIT licensed.

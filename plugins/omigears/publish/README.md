@@ -428,52 +428,41 @@ ratio, so the two joints are not coupled.
   gear too wide at its bottom face.
 - Grease printed gears, and keep PLA below about 55 °C.
 
-## Build
+## The Omi plugins
 
-OmiGears' code is in [omicore](https://github.com/omigamedev/omicore), the library all the Omi
-plugins are built from. This repository holds it in `core/` as a git submodule, pinned to the
-commit each release is built from, beside what is OmiGears' own: its Workshop listing
-(`solidcraft-workshop.json`, `workshop-description.md`, `images/`) and its release notes. Changes
-to the plugin are made, and issues opened, in omicore.
+OmiGears is one of the Omi plugins: parts and tools for SolidCraft, built on one shared library,
+[omicore](https://github.com/omigamedev/omicore), and made to be used together.
+
+| Plugin | What it makes |
+| --- | --- |
+| **OmiGears** | Gears, gear pairs and gearboxes, pulleys, sprockets, ratchets and Geneva drives |
+| [OmiPrint](https://github.com/omigamedev/omiprint) | The printer profile and its test pieces, a print check, support-free screw holes, and Split |
+| [OmiWheels](https://github.com/omigamedev/omiwheels) | Rims, tires, hex hubs and tracks |
+| [OmiDrive](https://github.com/omigamedev/omidrive) | Shafts, U-joints, couplings, bearings, differentials, gearboxes and axles |
+| [OmiChassis](https://github.com/omigamedev/omichassis) | Ball joints, arms, knuckles, shocks, steering, grid blocks and brackets |
+| [OmiPower](https://github.com/omigamedev/omipower) | Battery holders with contacts, motor and servo mounts, and trays |
+| [OmiMold](https://github.com/omigamedev/omimold) | Molds for casting resin and rubber, silicone mold boxes and tire ring molds |
+| [OmiLaser](https://github.com/omigamedev/omilaser) | Laser-cut plates, boxes, gears and engraving jigs, the kerf made up |
+| [OmiLaser Export](https://github.com/omigamedev/omilaser-export) | LightBurn projects and laser SVGs of OmiLaser's parts |
+
+## Building from source
+
+OmiGears is built from [omicore](https://github.com/omigamedev/omicore), the code all the Omi
+plugins share, held here in `core/` and pinned to the commit each release is built from:
+`plugins/omigears/` there holds its commands, forms, icons, pictures and tests. Changes to the plugin
+are made, and issues opened, in omicore.
 
 ```bash
 git clone --recursive https://github.com/omigamedev/omigears
 cd omigears
-rustup target add wasm32-unknown-unknown
-cargo install wasm-tools
 ./build.sh          # builds omigears-<version>.zip from core/
-./build.sh --test   # and runs OmiGears' host tests through SolidCraft
+./build.sh --test   # and runs its host tests in SolidCraft
 ```
 
-`build.sh` builds the plugin with omicore's own build and checks that the zip's id and version
-are the ones `solidcraft-workshop.json` lists. It needs Python 3; with `solidcraft-cli` on the
-`PATH` (or `SOLIDCRAFT_CLI` set to it; Windows installs it in `C:\Program Files\SolidCraft`) it
-also checks the package in SolidCraft. omicore's README describes the source and its tests.
-
-## Releasing
-
-1. In omicore, set OmiGears' version (it follows the SolidCraft release it targets), bring its
-   drafts in `plugins/omigears/publish/` up to date, and push.
-2. Here, move `core/` to that commit (`git -C core fetch && git -C core checkout <commit>`), and
-   copy the drafts in: `README.md`, `workshop-description.md`, `solidcraft-workshop.json` and
-   `release-notes/<version>.md`.
-3. Make the pictures with SolidCraft: in `core/`, `./build.sh --plugin omigears` and then
-   `python tools/shots.py omigears` build each scene of `plugins/omigears/shots.json` and write
-   `core/target/omi/omigears/images/`. Copy them into `images/`.
-4. Run `./build.sh --test`, commit, then tag (`v` and the version) and push both:
-   `git tag v0.51.0 && git push origin main v0.51.0`.
-5. Publish the release with the zip and the notes:
-   `gh release create v0.51.0 omigears-0.51.0.zip --title "OmiGears 0.51.0" --notes-file release-notes/0.51.0.md`.
-
-SolidCraft offers the release to installed copies at their next start or within a day.
-
-**Workshop.** OmiGears is listed at <https://workshop.solidcraft.io/plugin/omi/omigears>. The
-Workshop reads `solidcraft-workshop.json` from `main` and the files it names at the tag of its
-version, so the tag must hold the pictures the listing names. After each release, check
-`omigamedev/omigears` under **List from GitHub** on the Workshop's publish page. The listing's
-description is `workshop-description.md`, pasted into the listing's **Edit** › Description. The
-Workshop checks the file: a summary of at most 160 characters, a `description` of at most 200, at
-most 10 tags, and at most 20 pictures (PNG, JPEG or WebP), the first the cover, shown 4:3.
+`./build.sh` needs Rust with the `wasm32-unknown-unknown` target, `wasm-tools` and Python 3; with
+`solidcraft-cli` on the `PATH` (or `SOLIDCRAFT_CLI` set to it) it also checks the package in
+SolidCraft. A release is made by `./release.sh` with the GitHub CLI: see the
+[plugin guide](https://github.com/omigamedev/omicore/blob/main/docs/plugin-guide.md#publishing-in-the-plugins-own-repository).
 
 Releases up to 0.50.3 were made in the repository now archived as
 [omigears-legacy](https://github.com/omigamedev/omigears-legacy). 0.50.3 is published here too,
@@ -481,7 +470,7 @@ the same package, so the Workshop and SolidCraft's update check find it here.
 
 ## Status
 
-Every entry is run through SolidCraft 0.51.2 with `solidcraft-cli plugin test` (the cases in
+Every entry is run through SolidCraft, 0.51.2 to 0.55.0, with `solidcraft-cli plugin test` (the cases in
 `plugin-tests/`): each entry with the print faces it marks; edits of spur gears and pairs, a
 herringbone gear, a bevel pair and a gearbox; a printer profile, a slicer that compensates holes
 and a diametral pitch.
