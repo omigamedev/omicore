@@ -963,7 +963,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             if !fits && best.as_ref().is_some_and(|(_, fitted, _)| *fitted) {
                 break;
             }
-            let hints = Hints { cylinders: if i == 0 && holes_known { cylinders(host, name, &piece_faces, w.up, &fine)? } else { Vec::new() }, probe: probe_of(name) };
+            let hints = Hints { cylinders: if i == 0 && holes_known { cylinders(host, name, &piece_faces, w.up, &fine)? } else { Vec::new() }, probe: probe_of(name), ..Hints::default() };
             let bed = fine.range(w.up).0;
             let mut failed = None;
             let mut sent = 0;
