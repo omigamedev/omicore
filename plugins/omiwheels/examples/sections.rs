@@ -101,7 +101,7 @@ fn main() {
         tracks.insert(key.into(), json!({
             "pitch": l.pitch, "width": l.width, "r": l.r, "outer": l.outer, "gap": l.gap, "end": l.end, "centre": l.centre(),
             "window": l.window, "foot": l.foot(), "grooves": l.grooves, "horn": l.horn.map(|(w, h, _)| json!({"width": w, "height": h})),
-            "horn_profile": l.horn_profile(), "side": polys(&l.profile(ctx.printer.layer)), "hinge": hinge, "pin": pin, "stud": stud,
+            "horn_profile": l.horn_side(), "side": polys(&l.profile(ctx.printer.layer)), "hinge": hinge, "pin": pin, "stud": stud,
             "attach": match l.hinge { Hinge::Snap { attach, .. } => attach, Hinge::Pin { .. } => 0.0 },
             "sprocket": {"outline": polys(&s.outline()), "radius": s.radius(), "root": s.root(), "tip": s.tip, "seat": s.seat, "teeth": s.teeth, "drive": drive, "boss": plan.boss},
         }));

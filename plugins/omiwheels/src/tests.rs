@@ -1254,7 +1254,7 @@ fn a_link_is_its_side_less_its_neighbours_knuckles_with_teardrop_holes_tight_and
     let out = build(&mut h, "track", json!({"parts": "link"})).unwrap();
     assert_eq!(out["components"], json!(["Track link 11 x 40"]));
     let features: Vec<&str> = h.timeline.iter().filter(|f| f.kind != "sketch").map(|f| f.name.as_str()).collect();
-    assert_eq!(features, ["Track link 11 x 40", "Track link 11 x 40 knuckles", "Track link 11 x 40 bevels", "Track link 11 x 40 window", "Track link 11 x 40 horn", "Track link 11 x 40 horns"]);
+    assert_eq!(features, ["Track link 11 x 40", "Track link 11 x 40 knuckles", "Track link 11 x 40 bevels", "Track link 11 x 40 window", "Track link 11 x 40 horns"]);
     // The holes: 1.75 filament, pressed into the centre knuckle (−0.05 + 0.2) and turning in the
     // outer knuckles (+0.35 + 0.2).
     let hinge = &out["link"]["hinge"];
@@ -1262,9 +1262,13 @@ fn a_link_is_its_side_less_its_neighbours_knuckles_with_teardrop_holes_tight_and
     // The bevels are the knuckles' room, 0.4 larger at the bed and cut 45° up to it.
     let bevel = made(&h, "solid.extrude").into_iter().find(|f| f.name.ends_with("bevels")).unwrap();
     assert_eq!((bevel.args["taper"].clone(), bevel.args["distance"].clone()), (json!("-45 deg"), json!(0.4)));
-    // The horn is drawn once and repeated at the other edge.
-    let horns = made(&h, "solid.pattern.rectangular")[0];
-    assert_eq!((horns.args["count1"].clone(), horns.args["spacing1"].clone(), horns.args["dir1"].clone()), (json!(2), json!(36.0), json!([0.0, 1.0, 0.0])));
+    // The horns stand up from the side across the whole width and are cut back between them: one
+    // cut along the link, past both horns' feet, leaving each a 3.2 mm flare at 45°, and nothing
+    // repeated.
+    assert!(made(&h, "solid.pattern.rectangular").is_empty());
+    let horns = made(&h, "solid.extrude").into_iter().find(|f| f.name.ends_with("horns")).unwrap();
+    assert_eq!(horns.args["operation"], json!("cut"));
+    assert_eq!(out["link"]["horns_mm"], json!({"width": 4.0, "height": 5.0, "top": out["link"]["horns_mm"]["top"].clone(), "flare": 3.2}));
     // Printed on its outer face, deep in a pad of an outer knuckle.
     let (_, _, at) = &h.print_faces[0];
     assert_eq!(at[2], json!(0.0));
@@ -1305,7 +1309,10 @@ fn every_kind_of_track_builds_in_the_calls_its_plan_counts() {
         assert!(counted(&h, &params) <= 256, "{params}: {} calls", h.calls.len());
         assert_eq!(h.calls.len(), planned_calls(&Fake::default(), params.clone()), "{params}");
         assert_eq!(out["print_faces"], out["bodies"], "{params}");
-        assert!(out.get("warnings").is_none(), "{params}: {}", out["warnings"]);
+        // Only a snap link's horns, on its arms, and a typed 7 mm pitch's knuckles are weak across
+        // the layers (ACCEPTED_WEAK).
+        let warnings: Vec<&str> = out["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        assert!(warnings.iter().all(|w| (params["link"] == "snap" && w.starts_with("Track link 11 x 40: the guide horns on the snap arms")) || (params["pitch"] == 7 && w.starts_with("Track link 7 x 24: the ") && w.contains("knuckle"))), "{params}: {warnings:?}");
     }
     // Snap links: studs on the arms, repeated across; their hole a teardrop over the stud's sweep.
     let mut h = Fake::default();
@@ -1345,7 +1352,7 @@ fn the_longest_track_one_run_builds_takes_at_most_256_calls_and_a_longer_one_is_
             match track_plan(&Fake::default(), json!({"pin": pin, "centre": centre})) {
                 Ok(_) => longest = centre,
                 Err(Failure::Input("centre", why)) => {
-                    assert!(why.contains("a run has 256"), "{why}");
+                    assert!(why.contains("a run has 256, 254 of them for a track"), "{why}");
                     break;
                 }
                 Err(e) => panic!("{pin} {centre}: {e:?}"),
@@ -1355,7 +1362,7 @@ fn the_longest_track_one_run_builds_takes_at_most_256_calls_and_a_longer_one_is_
         let out = build(&mut h, "track", json!({"pin": pin, "centre": longest})).unwrap();
         let params = json!({"pin": pin, "centre": longest});
         let host_calls = counted(&h, &params);
-        assert!(host_calls <= 256 && host_calls > 240, "{pin}: {host_calls} host calls for {} links", out["links"]);
+        assert!(host_calls <= 254 && host_calls > 240, "{pin}: {host_calls} host calls for {} links", out["links"]);
         assert_eq!(h.calls.len(), planned_calls(&Fake::default(), params.clone()));
         let links = out["links"].as_u64().unwrap();
         println!("{pin} pins: the longest track is {longest} mm between the axles, {links} links, {host_calls} host calls");
@@ -1463,11 +1470,12 @@ fn a_track_follows_the_designs_scale_and_its_printers_fits() {
             assert_eq!(out["print_faces"], out["bodies"], "1/{n} {params}");
         }
     }
-    // At 1/16 the pitch is 7, the track 25 wide, and the hex the 7 mm one.
+    // At 1/16 the pitch is 8, long enough for a barrel with three lines round the pin's loose hole
+    // (4.9 mm), the track 25 wide, and the hex the 7 mm one.
     let mut h = Fake::default();
     h.set_param("omi_scale", "16", "");
     let out = build(&mut h, "track", json!({})).unwrap();
-    assert_eq!((out["link"]["pitch_mm"].clone(), out["link"]["width_mm"].clone(), out["sprocket"]["drive"]["hex_mm"].clone()), (json!(7.0), json!(25.0), json!(7.0)));
+    assert_eq!((out["link"]["pitch_mm"].clone(), out["link"]["barrel_mm"].clone(), out["link"]["width_mm"].clone(), out["sprocket"]["drive"]["hex_mm"].clone()), (json!(8.0), json!(4.9), json!(25.0), json!(7.0)));
     // No hole compensation: the holes are the pin and its fit.
     let mut h = Fake::default();
     h.set_param("print_hole_comp", "0 mm", "mm");
@@ -1580,14 +1588,16 @@ fn a_tracks_defaults_build_with_every_nozzle_at_every_scale() {
             }
         }
     }
-    // At 1/16 with a 0.6 mm nozzle: the pitch the thinnest barrel needs, 8.5 mm, took a barrel
+    // At 1/16 with a 0.6 mm nozzle: the pitch the thinnest barrel needed, 8.5 mm, took a barrel
     // 0.6 of it, 5.1 mm, which left the teeth 2.4 mm between the barrels' pockets, under two
-    // 0.63 mm lines, and refused the defaults; now the barrel is 4.9, the teeth 2.6.
+    // 0.63 mm lines, and refused the defaults; then the barrel was 4.9, the teeth 2.6. Now the
+    // barrel holds three of those lines round the pin's loose hole, 6.1 mm, on the pitch that
+    // leaves its teeth two: 10.
     let mut h = Fake::default();
     h.set_param("omi_scale", "16", "");
     h.set_param("print_nozzle", "0.6 mm", "mm");
     let out = build(&mut h, "track", json!({})).unwrap();
-    assert_eq!((out["link"]["pitch_mm"].clone(), out["link"]["barrel_mm"].clone(), out["link"]["width_mm"].clone()), (json!(8.5), json!(4.9), json!(25.0)));
+    assert_eq!((out["link"]["pitch_mm"].clone(), out["link"]["barrel_mm"].clone(), out["link"]["width_mm"].clone()), (json!(10.0), json!(6.1), json!(25.0)));
     // At 1/24 the scale's 16 mm track left its teeth 0.86 mm across the window: it is wider.
     let mut h = Fake::default();
     h.set_param("omi_scale", "24", "");
@@ -1598,8 +1608,366 @@ fn a_tracks_defaults_build_with_every_nozzle_at_every_scale() {
     let mut h = Fake::default();
     h.set_param("omi_scale", "16", "");
     h.set_param("print_nozzle", "0.6 mm", "mm");
-    assert!(matches!(build(&mut h, "track", json!({"barrel": 5.1})), Err(Failure::Input("barrel", _))));
+    assert!(matches!(build(&mut h, "track", json!({"pitch": 8.5, "barrel": 5.1})), Err(Failure::Input("barrel", _))));
     assert!(matches!(build(&mut h, "track", json!({"width": 16})), Err(Failure::Input("width", _))));
     assert!(nothing_built(&h));
     assert!(nothing_built(&h));
+}
+
+/// The weak loads accepted, each its body's name's start, its line's start and why, with the
+/// layer-lines audit's rank and issue (docs/audits/layer-lines.md).
+const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
+    ("Clamping hub", "the clamp screw's thread, cut in the jaw:", "a screw tapped across a standing collar lies in the layers; ranked 11 (#85): Screw holds in: Nut puts a nut in a pocket, which only presses the layers. Tapped stays the default, as designs and scripts recorded with it keep their raw inputs"),
+    ("Set-screw hub", "the set screw's thread, cut in the collar:", "as the clamping hub's (ranked 11, #85): a nut in a slot, or a D or hex bore to carry the torque"),
+    ("Wheel adaptor", "the set screw's thread, cut in the collar:", "as the clamping hub's (ranked 11, #85)"),
+    ("Rim", "the barrel, bent off the beadlock's seat by knocks on the tire, its root's chamfer cut short by the seat's nut pockets:", "the nuts drop into their pockets from the seat's top, beside the barrel's root: a chamfer ring as wide as the wall (1.4 mm) would roof them over, so it stops 0.4 mm short of them, 0.5 mm wide at 1/10; ranked 19 (#85): Beadlock fixing: Tapped leaves it 1.8 mm at 1/10"),
+    ("Rim", "the barrel, bent off the beadlock's seat by knocks on the tire, its root's chamfer cut short by the seat's inserts:", "as the nut pockets' (ranked 19, #85): the inserts go in from the seat's top, and the ring stops 0.4 mm short of their holes, 1 mm wide at 1/10"),
+    ("Track link", "the guide horns on the snap arms,", "a snap link's horns stand on its arms, which spread to let the next link in: a flare would bridge the gap beside them, and the arm is as wide as the horn; ranked 2 (#85): pinned links, or snap links in nylon or TPU"),
+    ("Track link", "the centre knuckle round its pin's press fit, its barrel as thin as the typed pitch leaves room for:", "a pitch typed short leaves room for a thinner barrel than three lines round the pin's hole: 4.3 mm on a 7 mm pitch (the sprocket's teeth between the barrels), or the barrel a 9 mm pitch had at 1/8 with printed pins (its sprocket's hub between the barrels' pockets); kept, as it built before, rather than refused (ranked 20, #85). The scale's own pitch has three lines: 8 mm from 1/16 down"),
+    ("Track link", "the outer knuckles round the turning pin, pulled by the track, its barrel as thin as the typed pitch leaves room for:", "as the centre knuckle's (ranked 20, #85)"),
+];
+
+/// The scales the sweep runs every entry's defaults at.
+const SWEEP_SCALES: [&str; 11] = ["5", "6", "8", "10", "12", "16", "18", "20", "24", "28", "32"];
+
+/// The sweep's runs a scale or a class refuses, as the form would: each a run's label. From 1/16
+/// down the 7 mm hex is too small for two ball bearings; from 1/20 down (and on the micro class)
+/// a beadlock's screws find no room inside the barrel; at 1/32 the track's 9 mm wheels hold no
+/// bearings.
+const SWEEP_REFUSED: &[&str] = &[
+    r#"hub {"bearing":"ball","nut":"nut","style":"free"} at 1/16"#,
+    r#"hub {"bearing":"ball","nut":"nut","style":"free"} at 1/18"#,
+    r#"hub {"bearing":"ball","nut":"nut","style":"free"} at 1/20"#,
+    r#"hub {"bearing":"ball","nut":"nut","style":"free"} at 1/24"#,
+    r#"hub {"bearing":"ball","nut":"nut","style":"free"} at 1/28"#,
+    r#"hub {"bearing":"ball","nut":"nut","style":"free"} at 1/32"#,
+    r#"rim {"beadlock":"ring","beadlock_fixing":"nut","tire":true} at 1/20"#,
+    r#"rim {"beadlock":"ring","beadlock_fixing":"nut","tire":true} at 1/24"#,
+    r#"rim {"beadlock":"ring","beadlock_fixing":"insert","tire":true} at 1/24"#,
+    r#"rim {"beadlock":"ring","beadlock_fixing":"tapped","tire":true} at 1/24"#,
+    r#"rim {"beadlock":"ring","beadlock_fixing":"nut","tire":true} at 1/28"#,
+    r#"rim {"beadlock":"ring","beadlock_fixing":"insert","tire":true} at 1/28"#,
+    r#"rim {"beadlock":"ring","beadlock_fixing":"tapped","tire":true} at 1/28"#,
+    r#"rim {"beadlock":"ring","beadlock_fixing":"nut","tire":true} at 1/32"#,
+    r#"rim {"beadlock":"ring","beadlock_fixing":"insert","tire":true} at 1/32"#,
+    r#"rim {"beadlock":"ring","beadlock_fixing":"tapped","tire":true} at 1/32"#,
+    r#"track {"bearing":"ball","sprocket":"pin"} at 1/32"#,
+    "rim micro beadlock",
+];
+
+/// A design parameter: its name, expression and unit.
+type Setting = (&'static str, &'static str, &'static str);
+
+/// The printer settings each host case's design holds (plugin-tests/*.sc), as the fake takes them.
+const DESIGNS: &[(&str, &[Setting])] = &[
+    ("elephant-foot-0.3.sc", &[("print_elephant_foot", "0.3 mm", "mm")]),
+    ("layer-0.28.sc", &[("print_layer", "0.28 mm", "mm")]),
+    ("no-hole-compensation.sc", &[("print_hole_comp", "0 mm", "mm")]),
+    ("nozzle-0.2.sc", &[("print_nozzle", "0.2 mm", "mm")]),
+    ("nozzle-0.6-scale-16.sc", &[("print_nozzle", "0.6 mm", "mm"), ("omi_scale", "16", "")]),
+    ("nozzle-0.6-scale-28.sc", &[("print_nozzle", "0.6 mm", "mm"), ("omi_scale", "28", "")]),
+    ("overhang-35.sc", &[("print_overhang", "35 deg", "deg")]),
+    ("scale-16.sc", &[("omi_scale", "16", "")]),
+    ("scale-24.sc", &[("omi_scale", "24", "")]),
+];
+
+type SweepRun = (String, String, Value, Vec<(String, String, String)>);
+
+/// Every printed body every entry makes, with its defaults, with each of its host cases' inputs (in
+/// their design) and with the sizes a mitigation depends on, declares its loads against its layers,
+/// and none is weak but those [`ACCEPTED_WEAK`] lists.
+#[test]
+fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
+    const ENTRIES: [&str; 4] = ["hub", "rim", "tire", "track"];
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("plugin-tests");
+    let mut runs: Vec<SweepRun> = ENTRIES.iter().map(|e| (format!("{e} defaults"), e.to_string(), json!({}), vec![])).collect();
+    let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(Result::ok).map(|f| f.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+    files.sort();
+    for path in files {
+        let case: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let design = case.get("design").and_then(Value::as_str).unwrap_or_default();
+        let entry = case["entry"].as_str().unwrap_or_default().to_string();
+        if entry == "edit" || case["expect"].get("error").is_some() || design.starts_with("recorded-") {
+            continue;
+        }
+        let settings = match design {
+            "" => vec![],
+            d => DESIGNS.iter().find(|(n, _)| *n == d).unwrap_or_else(|| panic!("{}: no settings for {d}", path.display())).1.iter().map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string())).collect(),
+        };
+        runs.push((path.file_name().unwrap().to_string_lossy().into_owned(), entry, case["params"].clone(), settings));
+    }
+    // What the host cases leave out, where a mitigation depends on a size: every entry's defaults
+    // at every scale; every hub style; the rim's faces, drives, beadlock fixings and tire; the
+    // tire's printed insert; the track's links, pins, drives and bearings; and a 0.6 mm nozzle.
+    let scaled = |entry: &str, params: Value, scale: &str| -> SweepRun { (format!("{entry} {params} at 1/{scale}"), entry.to_string(), params, vec![("omi_scale".to_string(), scale.to_string(), String::new())]) };
+    let mut more = vec![];
+    for scale in SWEEP_SCALES {
+        for entry in ENTRIES {
+            more.push(scaled(entry, json!({}), scale));
+        }
+        for style in ["clamp", "setscrew", "adaptor", "free"] {
+            more.push(scaled("hub", json!({"style": style}), scale));
+            more.push(scaled("hub", json!({"style": style, "nut": "nut", "bearing": "ball"}), scale));
+        }
+        more.push(scaled("hub", json!({"pin": "steel"}), scale));
+        for face in ["holes", "solid"] {
+            more.push(scaled("rim", json!({"face": face}), scale));
+        }
+        more.push(scaled("rim", json!({"drive": "pin"}), scale));
+        for fixing in ["nut", "insert", "tapped"] {
+            more.push(scaled("rim", json!({"beadlock": "ring", "beadlock_fixing": fixing, "tire": true}), scale));
+        }
+        more.push(scaled("tire", json!({"insert": "printed"}), scale));
+        more.push(scaled("track", json!({"link": "snap"}), scale));
+        more.push(scaled("track", json!({"pin": "printed"}), scale));
+        more.push(scaled("track", json!({"pin": "filament3"}), scale));
+        more.push(scaled("track", json!({"sprocket": "pin", "bearing": "ball"}), scale));
+    }
+    for scale in ["10", "16", "24", "32"] {
+        for entry in ENTRIES {
+            let (label, entry, params, mut settings) = scaled(entry, json!({}), scale);
+            settings.push(("print_nozzle".to_string(), "0.6 mm".to_string(), "mm".to_string()));
+            more.push((format!("{label}, a 0.6 mm nozzle"), entry, params, settings));
+        }
+    }
+    runs.extend(more);
+    for class in ["touring", "crawler", "buggy", "truck", "buggy8", "monster", "micro"] {
+        runs.push((format!("rim {class}"), "rim".to_string(), json!({"class": class, "tire": true}), vec![]));
+        runs.push((format!("rim {class} beadlock"), "rim".to_string(), json!({"class": class, "beadlock": "ring"}), vec![]));
+    }
+    for (entry, params) in [
+        ("rim", json!({"face": "dish", "offset": 10})),
+        ("rim", json!({"face": "dish", "offset": 12, "drive": "pin"})),
+        ("rim", json!({"class": "truck", "face": "dish", "offset": 20})),
+        ("track", json!({"pitch": 7, "width": 24, "centre": 120, "teeth": 14})),
+        ("track", json!({"teeth": 8, "pitch": 14, "width": 60, "centre": 300})),
+        ("track", json!({"hex": "17", "teeth": 20})),
+        ("track", json!({"width": 20})),
+        ("track", json!({"width": 60})),
+    ] {
+        runs.push((format!("{entry} {params}"), entry.to_string(), params, vec![]));
+    }
+    let mut broken = Vec::new();
+    let mut refused = Vec::new();
+    let mut seen = vec![false; ACCEPTED_WEAK.len()];
+    for (label, entry, params, settings) in &runs {
+        let mut h = Fake::default();
+        for (name, expression, unit) in settings {
+            h.set_param(name, expression, unit);
+        }
+        let out = match build(&mut h, entry, params.clone()) {
+            Ok(out) => out,
+            // Inputs that do not fit (at a scale, or a class) are refused: those are counted, and
+            // must be the ones [`SWEEP_REFUSED`] expects.
+            Err(Failure::Input(field, why)) => {
+                refused.push(format!("{label}: {field} {why}"));
+                continue;
+            }
+            Err(e) => panic!("{label}: {e:?}"),
+        };
+        broken.extend(omicore::grain::audit(&out, ACCEPTED_WEAK).into_iter().map(|b| format!("{label}: {b}")));
+        for l in out["layer_lines"].as_array().into_iter().flatten() {
+            let body = l["body"].as_str().unwrap_or_default();
+            for line in l.get("weak").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+                for (k, (b, start, _)) in ACCEPTED_WEAK.iter().enumerate() {
+                    seen[k] |= body.starts_with(b) && line.starts_with(start);
+                }
+            }
+        }
+    }
+    broken.sort();
+    broken.dedup();
+    assert!(broken.is_empty(), "{} weak or undeclared:\n{}", broken.len(), broken.join("\n"));
+    let labels: Vec<String> = refused.iter().map(|r| r.split(": ").next().unwrap_or_default().to_string()).collect();
+    let mut want: Vec<String> = SWEEP_REFUSED.iter().map(|s| s.to_string()).collect();
+    want.sort();
+    let mut got = labels.clone();
+    got.sort();
+    assert_eq!(got, want, "the runs refused:\n{}", refused.join("\n"));
+    // An acceptance no run needs any more comes off the list.
+    for (k, seen) in seen.iter().enumerate() {
+        assert!(seen, "{:?} accepts a weak load no run has", ACCEPTED_WEAK[k]);
+    }
+}
+
+/// The most host calls a run makes, pinned: the longest tracks one run builds (the host case
+/// track-longest, 759 mm between the axles on filament pins, and 319 mm on printed pins), and a
+/// rim with its tire, insert and beadlock ring at their most: every class, fixing and insert, the
+/// most screws, spokes and vents. Each must stay within the 256 a run has, two to spare; a change
+/// that adds calls changes these numbers.
+#[test]
+fn the_worst_cases_host_calls_are_pinned() {
+    for (params, calls) in [(json!({"centre": 759}), TRACK_LONGEST), (json!({"centre": 319, "pin": "printed"}), TRACK_WORST)] {
+        let mut h = Fake::default();
+        build(&mut h, "track", params.clone()).unwrap();
+        assert_eq!(counted(&h, &params), calls, "{params}");
+    }
+    let mut worst = (0, Value::Null);
+    for class in ["scale", "touring", "crawler", "buggy", "truck", "buggy8", "monster", "micro"] {
+        for fixing in ["nut", "insert", "tapped"] {
+            for insert in ["webs", "printed", "foam", "solid"] {
+                for face in ["spokes", "holes", "solid"] {
+                    let params = json!({"class": class, "beadlock": "ring", "beadlock_fixing": fixing, "beadlock_screws": 24, "tire": true, "insert": insert, "face": face, "spokes": 12, "vents": 8, "firmness": "firm"});
+                    let mut h = Fake::default();
+                    if build(&mut h, "rim", params.clone()).is_ok() {
+                        // The fake does not record progress reports: the rim sends six with its beadlock and tire, and the run its last.
+                        let calls = h.calls.len() + RIM_PROGRESS;
+                        if calls > worst.0 {
+                            worst = (calls, params);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(worst.0, RIM_WORST, "{}", worst.1);
+}
+
+const _: () = assert!(TRACK_LONGEST <= 254 && TRACK_WORST <= 254 && RIM_WORST <= 254);
+
+/// The host calls of the longest track one run builds on filament pins and on printed pins (two
+/// of the run's 256 kept spare), and of the rim, tire and beadlock with the most.
+const TRACK_LONGEST: usize = 253;
+const TRACK_WORST: usize = 254;
+const RIM_WORST: usize = 70;
+/// The progress reports a rim's run sends, which SolidCraft counts as host calls.
+const RIM_PROGRESS: usize = 7;
+
+/// How many times a printed shaft's torque the load whose line starts `what` carries, as the
+/// body's layer lines say it ("{x} times"); None where it is not sized.
+fn times_said(out: &Value, what: &str) -> Option<f64> {
+    let ll = &out["layer_lines"][0];
+    let line = ll.get("mitigated").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).find(|l| l.starts_with(what))?;
+    let before = line.split(" times").next()?;
+    before.rsplit(' ').next()?.parse().ok()
+}
+
+/// A clamping hub's slit runs down the collar to the cone's top and stops there: the collar,
+/// slit, carries the shaft's torque as an open ring, and the cone's neck carries it on into the
+/// hex as a closed one. Slit through the neck too, as it was, the neck would carry 1.5 times a
+/// printed 5 mm shaft at 1/10 and 0.28 of a 4 mm one from 1/16 down: weak.
+#[test]
+fn a_clamping_hubs_slit_stops_over_its_cones_neck() {
+    for (scale, collar, neck, open) in [("10", 10.9, 5.7, 1.5), ("16", 11.3, 1.8, 0.2), ("24", 11.3, 1.8, 0.2), ("32", 11.3, 1.8, 0.2)] {
+        let mut h = Fake::default();
+        h.set_param("omi_scale", scale, "");
+        let out = build(&mut h, "hub", json!({"style": "clamp"})).unwrap();
+        assert_eq!(times_said(&out, "the collar, carrying the shaft's torque from its jaws down to the cone"), Some(collar), "1/{scale}: {}", out["layer_lines"]);
+        assert_eq!(times_said(&out, "the cone's neck under the slit"), Some(neck), "1/{scale}: {}", out["layer_lines"]);
+        assert!(out["layer_lines"][0]["mitigated"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().contains("slit, an open ring")));
+        // The slit starts at the cone's top and runs out through the collar's.
+        let (cone, length) = (num(&out["collar_mm"]["cone"]), num(&out["collar_mm"]["length"]));
+        let slit = h.timeline.iter().find(|f| f.name.ends_with(" slit")).unwrap();
+        assert!((num(&slit.args["distance"]) - (length - cone + 0.5)).abs() < 1e-3, "1/{scale}: {}", slit.args);
+        // Open, the neck would be weak from 1/16 down.
+        let entry = entries::find("hub").unwrap();
+        let params = json!({"style": "clamp"});
+        let p = schema::Params::check(&entry, &params).unwrap();
+        let mut probe = Fake::default();
+        probe.set_param("omi_scale", scale, "");
+        let ctx = entries::Ctx::read(&mut probe).unwrap();
+        let plan = entries::hub::plan(&p, &ctx).unwrap();
+        let r = plan.hex.af / 2.0 - entries::hub::CONE_INSET;
+        let slit_open = ctx.twist_times(plan.bore.reach(), r, Some(entries::hub::SLIT), plan.shaft).unwrap();
+        assert_eq!((slit_open * 10.0).floor() / 10.0, open, "1/{scale}: {slit_open}");
+    }
+}
+
+/// A set-screw hub with its nut, typed a collar long enough before the nut's slot kept two lines at
+/// its corners (10 mm on a 12 mm hex, which then needed 9.63), is raised to the 10.1 mm it needs
+/// now, and says so, built or edited; a collar too short then is still refused.
+#[test]
+fn a_collar_typed_for_the_narrower_nut_collar_is_raised_not_refused() {
+    let params = json!({"style": "setscrew", "nut": "nut", "hex": "12", "collar": 10});
+    let mut h = Fake::default();
+    let out = build(&mut h, "hub", params.clone()).unwrap();
+    assert_eq!(out["collar_mm"]["length"], json!(10.1));
+    let warnings: Vec<&str> = out["warnings"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert!(warnings.iter().any(|w| w.contains("collar was 10 mm") && w.contains("raised to 10.1 mm")), "{warnings:?}");
+    // Its record, edited: the same collar typed, a D bore; then back.
+    let mut h = Fake::default();
+    let out = edit(&mut h, "hub", params.clone());
+    assert_eq!(out["collar_mm"]["length"], json!(10.1));
+    let out = edit(&mut h, "hub", json!({"style": "setscrew", "nut": "nut", "hex": "12", "collar": 10, "bore_shape": "d", "op": "1"}));
+    assert_eq!(out["collar_mm"]["length"], json!(10.1), "{out}");
+    let out = edit(&mut h, "hub", json!({"style": "setscrew", "nut": "nut", "hex": "12", "collar": 10, "op": "1"}));
+    assert_eq!(out["collar_mm"]["length"], json!(10.1));
+    // Under the old least, refused as before.
+    let mut h = Fake::default();
+    assert!(matches!(build(&mut h, "hub", json!({"style": "setscrew", "nut": "nut", "hex": "12", "collar": 9.6})), Err(Failure::Input("collar", _))));
+    assert!(nothing_built(&h));
+}
+
+/// A free hub's lower bearing seat's roof is on the layer boundary nearest the bearing's width: it
+/// stands at most half a layer proud of the hex's end or sunk in it.
+#[test]
+fn a_free_hubs_lower_bearing_sits_within_half_a_layer_of_the_hexs_end() {
+    for scale in ["5", "8", "10", "12"] {
+        let mut h = Fake::default();
+        h.set_param("omi_scale", scale, "");
+        let out = build(&mut h, "hub", json!({"style": "free", "bearing": "ball"})).unwrap();
+        let name = out["bearings"]["bearing"].as_str().unwrap();
+        let b = omicore::hardware::BEARINGS.iter().find(|b| b.name == name).unwrap();
+        let seat = h.timeline.iter().find(|f| f.name.ends_with(" lower seat")).unwrap();
+        let roof = num(&seat.args["distance"]) + entries::Ctx::defaults().bed_chamfer();
+        assert!((roof - b.width_shielded).abs() <= 0.1 + 1e-6, "1/{scale}: {roof} for a {} mm bearing", b.width_shielded);
+        assert!(((roof / 0.2).round() * 0.2 - roof).abs() < 1e-6, "1/{scale}: {roof} is not a whole number of layers");
+    }
+}
+
+/// The guide horns pass a sprocket's hub at their tips, the horns' height in from the links' inner
+/// faces as they wrap it: where a hub that stands past them would reach them, they are shorter. A
+/// horn thickened with no room to flare is said to be sized by its thickness; a flare is a printed
+/// line wide or none.
+#[test]
+fn horns_clear_a_sprockets_hub_and_are_sized_thick_or_flared() {
+    for width in [16, 17, 18, 19, 20] {
+        let mut h = Fake::default();
+        h.set_param("omi_scale", "6", "");
+        let plan = track_plan(&h, json!({"teeth": 8, "hex": "14", "width": width})).unwrap();
+        let (wide, tall, _) = plan.link.horn.unwrap();
+        let step = 2.0 * std::f64::consts::PI / 8.0;
+        let inner_face = plan.sprocket.radius() * (step / 2.0).cos() - plan.link.r;
+        let boss = plan.boss.unwrap();
+        // The hub stands past the horns' inner edges: their tips clear it.
+        let past = plan.height - plan.tooth_width / 2.0 > f64::from(width) / 2.0 - wide - plan.link.gap;
+        assert!(past && boss <= inner_face - tall - 0.5 + 1e-6, "width {width}: the horns' tips {:.2} from the axle, the hub {boss:.2}", inner_face - tall);
+        let out = build(&mut h, "track", json!({"teeth": 8, "hex": "14", "width": width})).unwrap();
+        assert!(omicore::grain::audit(&out, &[]).is_empty(), "width {width}: {:?}", omicore::grain::audit(&out, &[]));
+    }
+    // Narrow links on a fine nozzle: the horns thicker, with no room for a flare, and sized.
+    for scale in ["5", "6", "8"] {
+        let mut h = Fake::default();
+        h.set_param("omi_scale", scale, "");
+        h.set_param("print_nozzle", "0.2 mm", "mm");
+        let out = build(&mut h, "track", json!({"width": 10})).unwrap();
+        assert_eq!(out["link"]["horns_mm"]["flare"], json!(0.0));
+        let link = out["layer_lines"].as_array().unwrap().iter().find(|l| l["body"].as_str().unwrap().starts_with("Track link")).unwrap();
+        let horns = link["mitigated"].as_array().unwrap().iter().filter_map(Value::as_str).find(|l| l.starts_with("the guide horns")).unwrap_or_else(|| panic!("1/{scale}: {link}"));
+        assert!(horns.contains("1.5 mm thick, so across the layers"), "{horns}");
+        assert!(out.get("warnings").is_none(), "1/{scale}: {}", out["warnings"]);
+    }
+    let link = entries::track::plan(&schema::Params::check(&entries::find("track").unwrap(), &json!({})).unwrap(), &entries::Ctx::defaults()).unwrap().link;
+    let plain = link.horn_bending(0.0).unwrap();
+    assert_eq!(link.flare_for(0.46, 0.3, plain, 0.42), (0.0, 0.46 * plain / plain));
+}
+
+/// A script that ran with only a tooth count still runs: many teeth on the scale's longer pitch
+/// take a longer centre than the scale's. A typed pitch whose sprocket has no hub room between
+/// barrels with three lines takes the barrel it had, and its knuckles are warned of.
+#[test]
+fn a_tooth_count_or_a_typed_pitch_that_built_still_builds() {
+    for scale in ["18", "20", "24", "28"] {
+        let mut h = Fake::default();
+        h.set_param("omi_scale", scale, "");
+        assert!(build(&mut h, "track", json!({"teeth": 30})).is_ok(), "1/{scale}");
+    }
+    let mut h = Fake::default();
+    h.set_param("omi_scale", "8", "");
+    h.set_param("print_nozzle", "0.2 mm", "mm");
+    let out = build(&mut h, "track", json!({"pitch": 9, "pin": "printed"})).unwrap();
+    assert_eq!(out["link"]["barrel_mm"], json!(5.4));
+    let warnings: Vec<&str> = out["warnings"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert!(warnings.iter().any(|w| w.contains("knuckle") && w.contains("its barrel as thin as the typed pitch leaves room for")), "{warnings:?}");
+    assert!(omicore::grain::audit(&out, ACCEPTED_WEAK).is_empty());
 }

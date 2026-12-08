@@ -7,6 +7,7 @@ pub mod track;
 
 use crate::section::{lean_for, Class, Section, CLASSES};
 use crate::{Failure, Host};
+use omicore::grain::{self, Grain, Load};
 use omicore::outline::{Piece, P};
 use omicore::schema::{choice, flag, num, opt, Entry, Field, Opt, Params, When};
 use omicore::settings::{self, Printer, Scale};
@@ -75,6 +76,54 @@ impl Ctx {
     /// eats a part's foot or the flat face it prints on.
     pub fn bed_chamfer(&self) -> f64 {
         (2.0 * self.printer.elephant_foot).clamp(0.3, 0.6)
+    }
+
+    /// A printed body's grain ([`grain`]), in the profile's material, standing `on` the way the
+    /// words say: +Z up as it is drawn, unless `up` says otherwise.
+    pub fn grain(&self, on: &str) -> Grain {
+        Grain::new(&self.printer.material, on)
+    }
+
+    /// `load` on a bore lying in the layers with `wall` round it: sized at three printed lines.
+    pub fn walled(&self, load: Load, wall: f64) -> Load {
+        load.walled(wall, self.printer.line)
+    }
+
+    /// `load`, a hub from `inner` to `outer` twisted about its axis standing across its layers:
+    /// sized when, at the profile's share across them, it carries what a printed shaft `shaft` mm
+    /// across (the axle or shaft it turns with) carries along them, its section π (ro⁴ − ri⁴) / 2 ro
+    /// against the shaft's π r³ / 2, as OmiDrive sizes its hubs.
+    pub fn hub_twist(&self, load: Load, inner: f64, outer: f64, shaft: f64) -> Load {
+        match self.twist_times(inner, outer, None, shaft) {
+            Some(times) if times >= 1.0 => load.sized(format!("across its layers it carries {:.1} times what a printed {} mm shaft carries along them", (times * 10.0).floor() / 10.0, short(shaft))),
+            _ => load,
+        }
+    }
+
+    /// `load`, a hub from `inner` to `outer` slit `slit` wide along its axis, twisted about it
+    /// across its layers: an open ring, which carries torque as a flat strip as long as the ring
+    /// is round (b, less the slit) and as thick as its wall (t) does, τ b² t² / (3 b + 1.8 t)
+    /// (Roark's rectangle, a fraction of the closed ring's), against the printed shaft's π r³ / 2.
+    pub fn slit_twist(&self, load: Load, inner: f64, outer: f64, slit: f64, shaft: f64) -> Load {
+        match self.twist_times(inner, outer, Some(slit), shaft) {
+            Some(times) if times >= 1.0 => load.sized(format!("slit, an open ring: across its layers it carries {:.1} times what a printed {} mm shaft carries along them", (times * 10.0).floor() / 10.0, short(shaft))),
+            _ => load,
+        }
+    }
+
+    /// How many times a printed `shaft`'s torque a hub from `inner` to `outer` carries across its
+    /// layers: closed, or open along a `slit` ([`Ctx::hub_twist`], [`Ctx::slit_twist`]). None in a
+    /// material whose layers hold as its lines do.
+    pub fn twist_times(&self, inner: f64, outer: f64, slit: Option<f64>, shaft: f64) -> Option<f64> {
+        let (share, _) = grain::across(&self.printer.material)?;
+        let r = shaft / 2.0;
+        Some(match slit {
+            None => share * (outer.powi(4) - inner.powi(4)) / (outer * r.powi(3)),
+            Some(slit) => {
+                let (b, t) = (std::f64::consts::PI * (inner + outer) - slit, outer - inner);
+                share * (b * b * t * t / (3.0 * b + 1.8 * t)) / (std::f64::consts::PI * r.powi(3) / 2.0)
+            }
+        })
     }
 
     /// What every reply says about the settings it was made with.

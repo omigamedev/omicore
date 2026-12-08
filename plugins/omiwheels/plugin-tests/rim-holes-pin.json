@@ -17,8 +17,26 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 16143.15
-      }
+        "volume_mm3": 16583.61
+      },
+      "bodies": [
+        {
+          "name": "Rim 55.9 x 30",
+          "volume_mm3": 16583.61,
+          "bbox": {
+            "min": [
+              -30.25,
+              -30.25,
+              0.0
+            ],
+            "max": [
+              30.25,
+              30.25,
+              30.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }
