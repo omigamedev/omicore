@@ -1,0 +1,54 @@
+{
+  "entry": "print-check",
+  "description": "OmiDrive's splined shaft, whose teeth and spaces are spline faces named for their own roles, not an extrusion's sides: free-form, it is held to its estimate, the curved faces' part four times over, and read one step of omicore's ladder at a time. Its chord is pinned, so a read that takes it for a gear's extruded flanks changes the case",
+  "params": {
+    "bodies": [
+      {
+        "type": "body",
+        "name": "Shaft spline 8 x 60"
+      }
+    ]
+  },
+  "design": "shaft-spline.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": false,
+        "checked": 1,
+        "bodies": [
+          {
+            "body": "Shaft spline 8 x 60",
+            "chord_mm": 0.0824,
+            "errors": 4,
+            "warnings": 1
+          }
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 2290.528
+      },
+      "bodies": [
+        {
+          "name": "Shaft spline 8 x 60",
+          "volume_mm3": 2290.528,
+          "bbox": {
+            "min": [
+              -3.9814,
+              -3.6,
+              0.0
+            ],
+            "max": [
+              3.9814,
+              4.0,
+              60.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}
