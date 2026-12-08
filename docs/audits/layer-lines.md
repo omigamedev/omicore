@@ -190,7 +190,7 @@ part takes it. A fix is a proposal, with its cost.
 | 13 | OmiGears | Geneva driver's printed crank pin | It stands, and takes a knock at every slot entry | A hole for a steel dowel or M3 screw (form field) |
 | 14 | OmiPower | Servo mount printed ear pins (Ø1.65 micro, Ø2.85 standard) | Sheared at their root layer by the servo's torque | Default `fixing` to the servo's own screws (free) |
 | 15 | OmiChassis | Servo mount posts (OmiChassis 8) | Blocks the servo's width standing on the base, bent by the servo's torque | 45° gussets |
-| 16 | OmiDrive | Gearbox idler journals | Printed standing even with Steel shafts on (the help text says otherwise). Half B's socket only partly holds them. | **Done in OmiDrive**: an M3 screw from half B through each idler's post and journal into half A's floor, its head sunk where a length sold falls short. At 1/16 and smaller the journal is too thin round its pilot: accepted |
+| 16 | OmiDrive | Gearbox idler journals | Printed standing even with Steel shafts on (the help text says otherwise). Half B's socket only partly holds them. | **Done in OmiDrive**: an M3 screw from half B through each idler's post and journal, free in the journal, threaded in half A's shoulder and floor, its head sunk where a length sold falls short; half B's socket 0.05 mm deeper than the journal goes in, so the screw cannot pinch the idler. Where the idlers' shaft is 4 mm or less (1/12 and smaller) the journal is too thin round an M3: accepted |
 | 17 | OmiGears | Gear-train compound gear | The pinion's torque crosses the layers at its root | 2–3 steel pins or M2 screws through gear and pinion |
 | 18 | OmiPower | TT motor cradle walls | Bare 3 mm walls standing, bent by the wheel's side loads | 45° gussets, or 4–5 mm walls (2 g) |
 | 19 | OmiWheels | Rim barrel and lips | A 1.4 mm barrel standing with a sharp inside corner at the face | A 1.5–2 mm 45° chamfer ring at the corner (1–3 g) |
@@ -232,12 +232,12 @@ OmiDrive's `ACCEPTED_WEAK` cites the ranked numbers above, under issue #85.
   insert.
 - **12, steep bevels**: the differential's ring (δ about 72°), its side gears (58°) and its spiders
   (their teeth slant about 32° from the layers), in the differential, the gearbox and the axle.
-- **16, the idlers' journals at 1/16 and smaller**: the idler's shaft leaves less than two lines
-  round an M3's pilot.
+- **16, the idlers' journals where their shaft is 4 mm or less (1/12 and smaller)**: the journal
+  leaves less than two lines round an M3.
 - **21, end pilots in lying shafts**: the half-shafts', the dead axle's stubs', the portal's wheel
   stubs' and the stub axle's hex screws.
 - **22**: the Oldham tongue with bores of 8 mm and more (its width is held to the printer's
-  bridge); the in-place U-joint pins and the cross ring, at 45°; the keyed shaft's key (and #82);
+  bridge); the in-place U-joint pins and the cross ring, at 45°; the keyed shaft's key, in a plain, stepped or slip shaft (and #82);
   a plain spline's teeth (a telescoping pair's overlap sizes them); a slip tube's wall typed under
   three lines.
 - **The gearbox's posts with printed pins** (#85): Screws on runs an M3 through each into half A's
@@ -321,9 +321,9 @@ the accepted list's.
 | shaft | keyed shaft | as above | the key stands on top, bent across the layers | **weak** (22, #82) | the key drawn at 3 o'clock |
 | shaft | spline shaft | as above | the teeth top and bottom stand, sheared | sized in a telescoping pair (overlap ≥ ¾ of the size); **weak** plain (22) | hex or steel |
 | shaft | slip tube | lying on a face | twisted, lying; the bore pushed open by the slip shaft, lying | sized: three lines of wall or more (the default 1.6 mm); **weak** with a wall typed thinner (22) | — |
-| ujoint | yokes | lying on a flat | the hub twisted and the ears bent in the layers; the ears' pin holes and the bore pushed open, lying; the set screw standing | strong; holes sized by their wall | — |
+| ujoint | yokes | lying on a flat | the hub twisted and the ears bent in the layers; the ears' pin holes and the bore pushed open, lying; the set screw standing | strong; holes sized by their wall: the ring and the ears give each pin hole three lines at every scale | — |
 | ujoint | yokes and cross ring, pins in place | lying, printed together | the pins and the ring's sides at 45° | **weak** (22) | filament or steel pins |
-| ujoint | cross ring, pressed pins | lying | the pins' holes pushed open, lying | sized by their wall | — |
+| ujoint | cross ring, pressed pins | lying | the pins' holes pushed open, lying | sized by their wall (three lines above and below each) | — |
 | coupling | rigid sleeve | standing on bore A's end | twisted across the layers; the bores' hoop standing | twist sized (6.7 times a printed shaft at 1/10); set screws **weak** (11) | a captive nut |
 | coupling | clamp | as above | the jaws bent in the layers, pressed by the screws | strong | — |
 | coupling | jaw and dog hubs | standing on their end | twisted across; jaws and dogs bent across their root | sized: the hub grows until they break no sooner than the smaller printed shaft (4 jaws on 8 mm bores: 23 to 25.5 mm); set screw **weak** (11) | — |
@@ -332,15 +332,15 @@ the accepted list's.
 | coupling, differential, gearbox, axle | dogbone cup | standing, mouth up | the prongs bent by the pin across their root; the bore's hoop standing | sized: the cup grows until the prongs break no sooner than the printed bone; set screw **weak** (11) | — |
 | coupling | CVD cup | as above | the pin's holes pushed open, lying | sized by their wall; set screw **weak** (11) | — |
 | coupling | bone | lying on a flat | twisted, lying; the pins' holes standing | strong | — |
-| bearing | races, rollers, balls, pillow, flange, thrust housings | standing or on a face | pressed; seats' hoops standing; the pillow's boss pulled off its base (lying); the flange's boss twisted | strong; the flange's boss sized | — |
+| bearing | races, rollers, balls, pillow, flange, thrust housings | standing or on a face | pressed; seats' hoops standing; the pillow's boss pulled off its base (lying); the flange's boss twisted | strong; the flange's boss sized, grown round a seat's large pocket on a small shaft (1/5, 1/6) | — |
 | adaptor | shaft and bearing sleeves | standing on an end | twisted across | sized | — |
-| adaptor | ball-stud boss | flat on its base | the boss bent across its root | weak but mitigated: the stud's thread (the reply gives its least length) runs through the boss into the base | — |
+| adaptor | ball-stud boss | flat on its base | the boss bent across its root | weak but mitigated: the stud's thread (the reply gives its length, from what reaches a millimetre into the base to what the tapped hole takes) runs through the boss into the base | — |
 | adaptor | spring perch | standing on its flange | pressed; the bore standing | strong | — |
 | differential | case halves | standing on their outer end | twisted across the layers to the cross's grooves | sized against both printed outdrive shafts together | — |
 | differential | bevel ring, side gears, spiders | on their back (or their toe) | teeth bent: the ring's and side gears' stand, the spiders' slant | **weak** (12) | as the bevel |
 | differential | pinion, spur ring | on its back, flat | teeth in the layers | strong | — |
 | differential | cross, pins, stubs | flat, lying | sheared and bent in the layers | strong | — |
-| gearbox | housing halves | on their outer face | the floor bent in the layers; the posts pulled across; the idlers' posts and journals bent across | posts: steel (each M3 runs clear down the post and threads its last 6 mm into the floor, past the root) with Screws on, **weak** with printed pins; idlers: steel, an M3 through each into the floor; **weak** at 1/16 and smaller (16) | Screws on |
+| gearbox | housing halves | on their outer face | the floor bent in the layers; the posts pulled across; the idlers' posts and journals bent across | posts: steel (each M3 runs clear down the post and threads its last 6 mm into the floor, past the root) with Screws on, **weak** with printed pins; idlers: steel, an M3 through each, free in the journal, threaded in the shoulder and floor; **weak** where their shaft is 4 mm or less, 1/12 and smaller (16) | Screws on |
 | gearbox | gears, spacers, printed pins, top shaft | flat or lying | in the layers | strong | — |
 | gearbox | top shaft's slipper pilot | lying | the slipper screw's thread pulled by the spring | sized: its thread's shear across the layers holds the spring's force | — |
 | gearbox | slipper hub, plate; pads (TPU); printed spring | flat, standing | the hub's boss twisted across (sized); pressed; the coil's wire twisted along it, in the layers | strong or sized | — |

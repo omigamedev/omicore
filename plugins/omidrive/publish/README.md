@@ -248,7 +248,7 @@ pins or screws to any Omi plate, beam or mount; or M3 holes with no grid.
   the inner race.
 - **Ball-stud boss**: a tapped boss for an M2 to M4 ball stud, on a base with grid holes. The
   stud's thread reaches through the boss into the base, so steel carries the boss where it stands
-  on the base; the reply gives the least thread length.
+  on the base; the reply gives the thread lengths that reach into the base and still fit the hole.
 - **Spring perch**: a flange and a spigot that centres a bought spring on a shaft or a shock body.
 
 The bought shaft is held by a press fit, a hole across for the outer part's set screw, a clamp
@@ -326,8 +326,9 @@ the posts wherever the grid puts them, the gears in the open. The shafts run in 
 from omicore's table (or printed bushings), their seats in the floors; the idlers turn on posts.
 Each part prints flat. The posts and the idlers' posts stand across the layers, so the screws reach
 past their roots into half A's floor: each post's screw passes clear down the post and cuts its
-thread in the last 6 mm, and an M3 screw runs from half B through each idler's post and journal
-(at 1/16 and smaller a journal is too thin for one). Where no length sold reaches far enough, the
+thread in the last 6 mm, and an M3 screw runs from half B through each idler's post and journal,
+free in the journal, and threads half A's shoulder and floor (at 1/12 and smaller a journal is too
+thin for one). The journal bottoms in half B's socket before the screw can pinch the idler. Where no length sold reaches far enough, the
 screws' heads sink in counterbores in half B's outer face, a sacrificial layer over each that the
 screw breaks through.
 

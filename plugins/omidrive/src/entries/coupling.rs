@@ -468,7 +468,8 @@ fn bone_plan(p: &Params, ctx: &Ctx, bores: &[Bore; 2], warnings: &mut Vec<String
     b.angle_room = b.room(deepest);
     // The prongs between the slots stand across their layers: the cup grows a quarter millimetre
     // at a time until they break no sooner than the printed bone ([`prong_stress`],
-    // [`Ctx::against_shaft`]).
+    // [`Ctx::against_shaft`]). A CVD's cup A has round pin holes and no prongs, but its cup B is
+    // slotted as a dogbone's, and both cups are drawn from the one outside size.
     if let Some((share, _)) = omicore::grain::across(&pr.material) {
         while prong_stress(&b) > share * PRINTED_SHEAR && b.cup_out < 2.0 * cup_out {
             b.cup_out += 0.25;

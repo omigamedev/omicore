@@ -361,6 +361,18 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     if housing == Housing::None {
         plan.boss = plan.radius;
     }
+    // A flange's boss stands across its layers on the plate, twisted by the shaft: it grows half a
+    // millimetre at a time until it carries across them what a printed shaft of its bore carries
+    // along them ([`Ctx::hub_twist`]), as a seat's large pocket round a small shaft needs.
+    if housing == Housing::Flange {
+        if let Some((share, _)) = grain::across(&pr.material) {
+            let (inner, shaft) = (flange_inner(&plan), flange_shaft(&plan));
+            let most = 2.0 * plan.boss;
+            while share * (plan.boss.powi(4) - inner.powi(4)) / (plan.boss * shaft.powi(3)) < 1.0 && plan.boss < most {
+                plan.boss = round(plan.boss + 0.5);
+            }
+        }
+    }
     if matches!(housing, Housing::Pillow | Housing::Flange) {
         let name = p.choice("grid").to_string();
         plan.grid = Grid::of(&name, ctx.scale).map(|g| (name, g));
@@ -398,6 +410,21 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     }
     plan.warnings = warnings;
     Ok(plan)
+}
+
+/// What is cut through a flange's boss, its radius: a seat's pocket, a bushing's bore, a printed
+/// bearing's outer race.
+fn flange_inner(plan: &Plan) -> f64 {
+    match plan.kind {
+        Kind::Seat => plan.pocket / 2.0,
+        Kind::Bushing => plan.bore.reach(),
+        _ => plan.radius,
+    }
+}
+
+/// The radius of the shaft a flange holds: its bore, or a bought bearing's.
+fn flange_shaft(plan: &Plan) -> f64 {
+    plan.bore.size.max(plan.bought.map_or(0.0, |b| b.bore)) / 2.0
 }
 
 pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failure> {
@@ -512,12 +539,7 @@ fn outer_grain(ctx: &Ctx, plan: &Plan) -> Grain {
     match plan.housing {
         Housing::Pillow => g = g.load(grain::pull("the boss off its base", grain::Y)).load(grain::press("the base under its screws", grain::Y)),
         Housing::Flange => {
-            let inner = match plan.kind {
-                Kind::Seat => plan.pocket / 2.0,
-                Kind::Bushing => plan.bore.reach(),
-                _ => plan.radius,
-            };
-            g = g.load(ctx.hub_twist(grain::bend("the boss on its flange", grain::Z), inner, plan.boss, plan.bore.size.max(plan.bought.map_or(0.0, |b| b.bore)) / 2.0)).load(grain::press("the flange under its bolts", grain::Z));
+            g = g.load(ctx.hub_twist(grain::bend("the boss on its flange", grain::Z), flange_inner(plan), plan.boss, flange_shaft(plan))).load(grain::press("the flange under its bolts", grain::Z));
         }
         _ => {}
     }

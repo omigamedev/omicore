@@ -242,7 +242,10 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         Pins::InPlace => (0.5 * pin).max(1.2),
         _ => (1.2 * pin).max(1.2),
     };
-    let depth = round(2.0 * (ring_hole.max(pin) / 2.0 + 1.0));
+    // The pins' holes lie in the layers (at 45°), pushed open by the pins: three printed lines of
+    // wall round each, in the ring above and below it and in the ears round it.
+    let hole_wall = (grain::WALL_LINES * pr.line).max(1.0);
+    let depth = round(2.0 * (ring_hole.max(pin) / 2.0 + hole_wall));
     // Under the bores, a floor of two lines and more.
     let floor = (2.0 * pr.line).max(1.0);
     let layer = pr.layer;
@@ -259,7 +262,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     let bought = pins != Pins::InPlace;
     // The ring's half width: room round the ear holes, the ring's wall and its middle, and a corner
     // low enough that the flat it stands on passes under the bores and the lower ears' holes.
-    let c = [ear_hole / 2.0 + wall_min, wall + 0.6, ring_hole / 2.0 + wall_min, (bottom + floor + 0.5) / SQRT_2, pin / 2.0 + gap + 0.75, if bought { under_hole(0.0) + FRAC_1_SQRT_2 } else { 0.0 }]
+    let c = [ear_hole / 2.0 + hole_wall, wall + 0.6, ring_hole / 2.0 + wall_min, (bottom + floor + 0.5) / SQRT_2, pin / 2.0 + gap + 0.75, if bought { under_hole(0.0) + FRAC_1_SQRT_2 } else { 0.0 }]
         .into_iter()
         .fold(0.0, f64::max);
     let c = (c * 10.0).ceil() / 10.0;
@@ -677,10 +680,12 @@ fn build_ring(run: &mut Run, ctx: &Ctx, plan: &Plan, zc: f64, axis: f64) -> Resu
     run.print_face([0.0, round(plan.bed), round(zc)])?;
     // Lying as the yokes do: its sides and pins at 45° to the layers.
     let side = axis_dir(axis + std::f64::consts::FRAC_PI_2);
+    // The wall round a pin's hole: above and below it in the ring's depth.
+    let hole_wall = (plan.depth - plan.ring_hole.max(plan.pin)) / 2.0;
     let mut g = ctx.grain("lying on a flat, printed in place with the yokes").up(grain::Y).load(grain::bend("the ring's sides", side));
     g = match plan.pins {
-        Pins::InPlace => g.load(grain::shear("the printed pins", axis_dir(axis))).load(ctx.walled(grain::hoop("the pins' holes", axis_dir(axis)), w)),
-        _ => g.load(ctx.walled(grain::hoop("the pressed pins' holes", axis_dir(axis)), w)),
+        Pins::InPlace => g.load(grain::shear("the printed pins", axis_dir(axis))).load(ctx.walled(grain::hoop("the pins' holes", axis_dir(axis)), hole_wall)),
+        _ => g.load(ctx.walled(grain::hoop("the pressed pins' holes", axis_dir(axis)), hole_wall)),
     };
     run.layers(g);
     Ok(())

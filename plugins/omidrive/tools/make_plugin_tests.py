@@ -20,6 +20,7 @@ drive = PluginTests("omidrive")
 # The design a case starts from: a model at 1/24.
 designs = {
     "scale-24.sc": [cmd("parameters.add", name="omi_scale", expression="24")],
+    "scale-16.sc": [cmd("parameters.add", name="omi_scale", expression="16")],
 }
 
 
@@ -95,6 +96,8 @@ cases = [
      {"housing": "frame", "idlers": 2, "slipper": "single", "bought_spring": True, "diff": "spool", "outdrive": "hex"}, None, None, None),
     ("gearbox-motor-37d", "gearbox", "A Pololu 37D in its recess, its shaft 7 mm off its face's centre on the pinion's axis, four of its six screws kept clear of the boss's slot, the halves screwed together",
      {"motor": "37d", "screws": True}, None, {"gearbox": {"hardware": ["4 × bearing MR105ZZ (5 × 10 × 4): the top shaft's two and the differential's two", "4 × M3 × 35 socket head screws joining the halves, through half B into half A's floor", "1 × M3 × 35 socket head screw through the idler's journal, from half B into half A's floor", "4 × M3 × 5 socket head screws for the motor (3 deep into its face at most); its other 2 holes lie by the boss, whose slot leaves their screws no seat"]}}, None, True),
+    ("gearbox-screws-scale-16", "gearbox", "From the scale in a 1/16 design, the halves screwed together: the posts' screws reach half A's floor with their heads on half B's face, their holes through it; the idler's 4 mm journal too thin for a screw",
+     {"screws": True}, "scale-16.sc", {"gearbox": {"hardware": ["4 × bearing MR63ZZ (3 × 6 × 2.5): the top shaft's two and the differential's two", "4 × M3 × 30 socket head screws joining the halves, through half B into half A's floor", "2 × M3 × 6 socket head screws for the motor (5 deep into its face at most)"]}}, None, True),
     ("gearbox-refused", "gearbox", "No idler puts the differential's outdrive cup inside the 60-tooth spur's reach: refused", {"idlers": 0}, None, None, "invalid_input"),
     ("axle", "axle", "Defaults: a live beam axle on a 190 mm track, the differential in a round pumpkin, half-shafts to 12 mm wheel hexes, a 4-link's mounts",
      {}, None, faces("Axle housing upper", "Axle housing lower", "Axle diff case A 39.27", "Axle diff case B 39.27", "Axle diff ring z40 m1", "Axle diff pinion z13 m1", "Axle diff side gear z16 m1.25", "Axle diff spider z10 m1.25", "Axle diff cross 4 x 3", "Axle diff case pin 2.5 x 7.2", "Half-shaft d 5 x 92.1", "Axle pinion shaft d 4 x 29.08"), None, True),
@@ -151,7 +154,14 @@ WHAT = {
 }
 for name, (entry, made, change, (after, _)) in EDITS.items():
     designs[f"recorded-{name}.sc"] = [drive.entry(entry, made), after]
-wanted = [n for n in EDITS if not options(sys.argv[1:])[0] or n in options(sys.argv[1:])[0]]
+# A design an older OmiDrive recorded, kept as it was saved (this script does not make it): the
+# gearbox of gearbox-edit-turned, turned 60 degrees on its pinion, from before its halves' idler
+# journals were bored for screws. Its steps differ from what the run makes now, so the edit
+# rebuilds it, and must still keep its parts, joints, placements and the pinion's turn: every body
+# as a new run of the edited inputs makes it, turned as far.
+OLDER = {"gearbox-edit-older": ("gearbox-edit-turned", "recorded-gearbox-edit-older.sc")}
+chosen = options(sys.argv[1:])[0]
+wanted = [n for n in EDITS if not chosen or n in chosen or any(n == of and o in chosen for o, (of, _) in OLDER.items())]
 
 
 def fresh(name):
@@ -162,11 +172,14 @@ def fresh(name):
     return ran[0].get("result", ran[0]), [body(b) for b in ran[-1].get("bodies", [])]
 
 
-def same_as_fresh(name, reply):
-    """Fails, naming the bodies, unless the edit of case `name` makes every body a new run of its
-    edited inputs makes, moved or turned the same way, of the same volume and box."""
+def same_as_fresh(name, reply, saved=None, label=None):
+    """Fails, naming the bodies, unless the edit of case `name` (in `saved`, a design: by default
+    its recorded design, made now) makes every body a new run of its edited inputs makes, moved or
+    turned the same way, of the same volume and box. Returns the edit's reply."""
     entry, _, change, _ = EDITS[name]
-    saved, _ = drive.make_design(f"recorded-{name}.sc", designs[f"recorded-{name}.sc"])
+    if saved is None:
+        saved, _ = drive.make_design(f"recorded-{name}.sc", designs[f"recorded-{name}.sc"])
+    name = label or name
     edited = drive.measure(entry, {**change, "op": "1"}, saved)
     by_name = lambda bodies: {b["name"]: b for b in bodies}  # noqa: E731
     now, new = by_name(edited["bodies"]), by_name(reply[1])
@@ -176,6 +189,7 @@ def same_as_fresh(name, reply):
     if differ:
         sys.exit(f"{name}: the edit's {', '.join(differ)} differ from a new run's: {[now[n] for n in differ]} against {[new[n] for n in differ]}")
     print(name, f"{len(now)} bodies as a new run makes them, moved or turned the same way")
+    return edited["reply"]
 
 
 FRESH = {n: fresh(n) for n in wanted}
@@ -188,6 +202,16 @@ for name, (entry, _, change, _) in EDITS.items():
         if reply.get(key):
             expect[key] = reply[key]
     cases.append((name, entry, WHAT[name], {**change, "op": "1"}, f"recorded-{name}.sc", expect, None, True))
+for name, (of, design) in OLDER.items():
+    if not chosen or name in chosen:
+        edited = same_as_fresh(of, FRESH[of], drive.tests / design, name)
+        if edited.get("edited") != "rebuilt":
+            sys.exit(f"{name}: the edit of the older design was {edited.get('edited')}, not rebuilt")
+    entry, _, change, _ = EDITS[of]
+    reply = FRESH.get(of, ({}, []))[0]
+    expect = {"edited": "rebuilt", "record": "1", **{k: reply[k] for k in ("joints", "print_faces") if reply.get(k)}}
+    cases.append((name, entry, "The gearbox an older OmiDrive recorded, turned 60 degrees on its pinion, given a 70-tooth spur: its steps differ from the run's now, so it is rebuilt, keeping its parts, joints, placements and turn",
+                  {**change, "op": "1"}, design, expect, None, True))
 cases.append(("edit-part", "edit", "Edit part finds the record of a spider the differential made and asks for the differential's form; outside the app SolidCraft answers that the form needs it",
               {"part": [{"type": "body", "name": "Diff spider z10 m1.25"}]}, "recorded-differential-edit-turned.sc", None, "interactive_required"))
 

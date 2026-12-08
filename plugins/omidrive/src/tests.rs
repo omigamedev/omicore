@@ -561,6 +561,27 @@ fn the_largest_inputs_stay_within_a_runs_host_calls() {
     }
 }
 
+/// The gearbox that makes the most host calls, and how many: three idlers, a dual slipper and a
+/// steel cross pin, its halves joined by printed pins (the posts' screws off), whose copies cost
+/// one call each ([`omicore::model::Run::again_by`]). Counted exactly, so that a step more is seen
+/// before a run nears its 256; with the screws on, fewer.
+#[test]
+fn the_largest_gearbox_leaves_room_in_a_runs_host_calls() {
+    let count = |params: Value| {
+        let mut h = Fake::default();
+        build(&mut h, "gearbox", params.clone()).unwrap_or_else(|e| panic!("{params}: {e:?}"));
+        h.calls.len()
+    };
+    let worst = count(json!({"idlers": 3, "slipper": "dual", "steel_pin": true}));
+    assert_eq!(worst, WORST_GEARBOX_CALLS);
+    for other in [json!({"idlers": 3, "slipper": "dual", "steel_pin": true, "screws": true}), json!({"idlers": 3, "slipper": "dual", "steel_pin": true, "screws": true, "bushings": true}), json!({"idlers": 3, "slipper": "dual", "outdrive": "cup", "spiders": "4", "steel_pin": true})] {
+        assert!(count(other.clone()) <= worst, "{other}: {}", count(other.clone()));
+    }
+}
+
+/// [`the_largest_gearbox_leaves_room_in_a_runs_host_calls`]'s count.
+const WORST_GEARBOX_CALLS: usize = 251;
+
 /// Other values for a field than its default: every choice, the other state of a flag, and for a
 /// number a few that turn options on or stay near the default.
 fn other_values(field: &schema::Field) -> Vec<Value> {
@@ -892,12 +913,32 @@ const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
     ("U-joint centre yoke", "the printed pins:", "as the yokes' (ranked 22, #85)"),
     ("U-joint cross", "the printed pins:", "as the yokes' (ranked 22, #85)"),
     ("U-joint cross", "the ring's sides:", "the ring prints in place with the pins, at 45° (ranked 22, #85)"),
+    ("Stepped shaft", "the key:", "as the keyed shaft's (ranked 22, #85, and #82)"),
+    ("Slip shaft keyed", "the key:", "as the keyed shaft's (ranked 22, #85, and #82)"),
     ("Shaft keyed", "the key:", "the key stands on top to print without support, and is for bought keyed hubs; ranked 22 (#85) and #82: the key drawn at 3 o'clock"),
     ("Shaft spline", "the spline's teeth", "a plain spline's teeth stand top and bottom, its hub's engagement unknown; a telescoping pair's overlap sizes them (ranked 22, #85): hex or steel"),
     ("Slip tube", "the bore, which", "a wall typed under three lines (the default is sized); the wall field is the user's"),
     ("Gearbox half", "the posts, joined by printed pins:", "printed pins join the halves when Screws is off (#85): Screws on runs an M3 through each post into half A's floor"),
-    ("Gearbox half", "the idlers' journals and shoulders, too thin", "at 1/16 and smaller the idler's shaft leaves less than two lines round an M3's pilot; the idlers' loads are small there; ranked 16 (#85)"),
-    ("Gearbox half", "the idlers' shoulders, too thin", "as half A's journals (ranked 16, #85)"),
+    ("Gearbox half", "the idlers' journals and shoulders, too thin round an M3 for a screw:", "where the idlers' shaft is 4 mm or less (1/12 and smaller), its journal leaves less than two lines round an M3; ranked 16 (#85)"),
+    ("Gearbox half", "the idlers' shoulders, too thin round an M3 for a screw:", "as half A's journals (ranked 16, #85)"),
+];
+
+/// The scales the sweep runs every entry's defaults at.
+const SWEEP_SCALES: [&str; 11] = ["5", "6", "8", "12", "14", "16", "18", "20", "24", "28", "32"];
+
+/// The sweep's runs a scale refuses, as the form would: each a run's label. At 1/5 and 1/6 the
+/// default 540 can is larger than the default spur and pinion leave room for; at 1/24 and smaller
+/// a panhard's lug does not fit on the short tube.
+const SWEEP_REFUSED: &[&str] = &[
+    r#"axle {"links":"panhard"} at 1/24"#,
+    r#"axle {"links":"panhard"} at 1/28"#,
+    r#"axle {"links":"panhard"} at 1/32"#,
+    r#"gearbox {} at 1/5"#,
+    r#"gearbox {} at 1/6"#,
+    r#"gearbox {"idlers":2,"screws":true} at 1/5"#,
+    r#"gearbox {"idlers":2,"screws":true} at 1/6"#,
+    r#"gearbox {"bushings":true,"screws":true} at 1/5"#,
+    r#"gearbox {"bushings":true,"screws":true} at 1/6"#,
 ];
 
 /// Every printed body every entry makes, with its defaults, with each of its host cases' inputs (at
@@ -918,21 +959,27 @@ fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
         }
         runs.push((path.file_name().unwrap().to_string_lossy().into_owned(), entry, case["params"].clone(), design));
     }
-    // What the host cases leave out, where a mitigation depends on a size: the axle's lugs and fin
-    // at the smallest and largest scales, every link set on a dead beam; the cups' prongs and the
-    // couplings' jaws at their extremes; the gearbox's idlers and posts on a frame.
+    // What the host cases leave out, where a mitigation depends on a size: every entry's defaults
+    // at every scale; the axle's lugs and fin, every link set on a dead beam; the cups' prongs and
+    // the couplings' jaws; the gearbox's idlers and posts with screws.
     let scaled = |entry: &str, params: Value, scale: &str| (format!("{entry} {params} at 1/{scale}"), entry.to_string(), params, Some(format!("scale-{scale}.sc")));
     let mut more = vec![];
-    for scale in ["5", "8", "16", "24", "32"] {
+    for scale in SWEEP_SCALES {
+        for entry in ENTRIES.iter().filter(|e| **e != "edit") {
+            more.push(scaled(entry, json!({}), scale));
+        }
+        more.push(scaled("shaft", json!({"profile": "keyed", "size": 10}), scale));
+        more.push(scaled("ujoint", json!({"pins": "steel"}), scale));
+        more.push(scaled("bearing", json!({"housing": "flange"}), scale));
+        more.push(scaled("bearing", json!({"kind": "seat", "housing": "flange"}), scale));
         for links in ["3link", "4link", "panhard"] {
             more.push(scaled("axle", json!({"links": links}), scale));
             more.push(scaled("axle", json!({"kind": "dead", "links": links}), scale));
         }
         more.push(scaled("coupling", json!({"kind": "dogbone"}), scale));
         more.push(scaled("coupling", json!({"kind": "jaw"}), scale));
-        if scale != "5" {
-            more.push(scaled("gearbox", json!({"idlers": 2, "screws": true}), scale));
-        }
+        more.push(scaled("gearbox", json!({"idlers": 2, "screws": true}), scale));
+        more.push(scaled("gearbox", json!({"screws": true, "bushings": true}), scale));
     }
     runs.extend(more);
     for (entry, params) in [
@@ -941,12 +988,15 @@ fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
         ("coupling", json!({"kind": "dog", "bore_a": 8, "bore_b": 8})),
         ("coupling", json!({"kind": "oldham", "bore_a": 8, "bore_b": 8})),
         ("shaft", json!({"kind": "telescoping", "profile": "hex", "size": 10, "wall": 1.2})),
+        ("shaft", json!({"kind": "telescoping", "profile": "keyed", "size": 10})),
+        ("shaft", json!({"kind": "stepped", "segments": "2", "profile": "keyed", "size": 10, "profile_2": "round"})),
         ("gearbox", json!({"idlers": 3, "housing": "frame", "screws": true})),
         ("axle", json!({"kind": "stub"})),
     ] {
         runs.push((format!("{entry} {params}"), entry.to_string(), params, None));
     }
     let mut broken = Vec::new();
+    let mut refused = Vec::new();
     let mut seen = vec![false; ACCEPTED_WEAK.len()];
     for (label, entry, params, design) in &runs {
         let mut h = Fake::default();
@@ -955,8 +1005,12 @@ fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
         }
         let out = match build(&mut h, entry, params.clone()) {
             Ok(out) => out,
-            // A scale the inputs do not fit at (a panhard's lug on a short tube) is refused.
-            Err(Failure::Input(..)) if label.contains(" at 1/") => continue,
+            // A scale the inputs do not fit at (a 540 can at 1/5, a panhard's lug on a short tube)
+            // is refused: those are counted, and must be the ones [`SWEEP_REFUSED`] expects.
+            Err(Failure::Input(field, why)) if label.contains(" at 1/") => {
+                refused.push(format!("{label}: {field} {why}"));
+                continue;
+            }
             Err(e) => panic!("{label}: {e:?}"),
         };
         broken.extend(omicore::grain::audit(&out, ACCEPTED_WEAK).into_iter().map(|b| format!("{label}: {b}")));
@@ -972,6 +1026,12 @@ fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
     broken.sort();
     broken.dedup();
     assert!(broken.is_empty(), "{} weak or undeclared:\n{}", broken.len(), broken.join("\n"));
+    let labels: Vec<String> = refused.iter().map(|r| r.split(": ").next().unwrap_or_default().to_string()).collect();
+    let mut want: Vec<String> = SWEEP_REFUSED.iter().map(|s| s.to_string()).collect();
+    want.sort();
+    let mut got = labels.clone();
+    got.sort();
+    assert_eq!(got, want, "the runs refused:\n{}", refused.join("\n"));
     // An acceptance no run needs any more comes off the list.
     for (k, seen) in seen.iter().enumerate() {
         assert!(seen, "{:?} accepts a weak load no run has", ACCEPTED_WEAK[k]);

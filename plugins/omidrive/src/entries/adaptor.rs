@@ -301,7 +301,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             run.layers(
                 ctx.grain("flat on its base")
                     .load(grain::thread("the stud's thread", grain::Z))
-                    .load(grain::bend("the boss", grain::Z).steel(format!("the stud's thread, at least {} long, reaches through the boss into the base", short(stud_thread(&plan)))))
+                    .load(grain::bend("the boss", grain::Z).steel(format!("the stud's thread, {} long or more, reaches through the boss {} mm or more into the base", short(stud_thread(&plan).0), short(stud_thread(&plan).0 - plan.boss.1))))
                     .load(grain::press("the base under its screws", grain::Z)),
             );
             out["boss"] = json!({"thread": plan.thread.name(), "tapped_hole_drawn_mm": round(plan.tap), "thread_depth_mm": round(depth), "diameter_mm": round(2.0 * plan.boss.0), "height_mm": round(top)});
@@ -309,7 +309,8 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             if let Some((g, grid)) = &plan.grid {
                 out["base_mm"]["grid"] = grid.describe(g, plan.comp);
             }
-            hardware_list.push(format!("1 × {} ball stud, its thread at least {} long, screwed into the boss through to the base", plan.thread.name(), short(stud_thread(&plan))));
+            let (least, most) = stud_thread(&plan);
+            hardware_list.push(format!("1 × {} ball stud, its thread {} to {} mm long: screwed in down to its shoulder, it reaches through the boss into the base, short of the hole's end", plan.thread.name(), short(least), short(most)));
         }
         Kind::SpringPerch => {
             let (rf, tf) = plan.flange;
@@ -338,10 +339,12 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     Ok(out)
 }
 
-/// The least thread on a ball stud that reaches from the boss's top past the base's top, a
-/// millimetre into the base: the boss's height and a millimetre, to the next whole millimetre.
-fn stud_thread(plan: &Plan) -> f64 {
-    (plan.boss.1 + 1.0).ceil()
+/// The thread a ball stud wants, from the least that reaches from the boss's top a millimetre or
+/// more into the base (the boss's height and a millimetre, to the next whole millimetre) to the
+/// most its tapped hole takes before the stud bottoms in it (the hole's depth: the boss's height,
+/// and the base's less a millimetre).
+fn stud_thread(plan: &Plan) -> (f64, f64) {
+    ((plan.boss.1 + 1.0).ceil(), round(plan.boss.1 + plan.base[2] - 1.0))
 }
 
 /// The radius of the largest circle inside an outside profile.
