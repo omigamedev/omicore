@@ -438,9 +438,12 @@ reads it.
   spline, a sphere, a torus), however many faces it has, is also held to its estimate, the curved
   faces' part four times over, its first request too. The spring's step is 2.9 times that part,
   so it stops at 0.08 mm (2138 triangles).
-- **The cost.** The same hold falls on every gear's spline flanks: a 60-tooth spur that was read
-  at 0.05 mm is read at 0.18. The corners and edges are not taken four times over, or a large
-  gear would be held to its coarsest chord.
+- **The cost.** The same hold falls on every gear's spline flanks and every swept spring: in the
+  fleet audit 295 of 880 bodies are read coarser than before, 20 finer. A 60-tooth spur goes from
+  0.044 to 0.18 mm, the shock springs from about 0.04 to 0.12 to 0.23, a shock body from 0.024 to
+  0.15. The 64P internal gear, read at 0.127 mm instead of 0.02, loses its one thin-wall error (a
+  warning now). The corners and edges are not taken four times over, or a large gear would be
+  held to its coarsest chord.
 - **What it reads.** Checked at 0.08 mm, the spring has six places where the slice pass finds its
   coil starting in mid-air. Its meshes at 0.05, 0.04 and 0.0332 mm, read standing on either end,
   all have such places: they are the coil's, not the coarse mesh's. OmiPrint's host case

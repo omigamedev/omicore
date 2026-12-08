@@ -275,8 +275,12 @@ pub(crate) fn probe_of(body: &str) -> Option<Probe> {
 /// rule for how detailed a mesh comes out keeps every request within ([`omicore::mesh::Detail`]).
 pub const MESH_TRIANGLES: f64 = omicore::mesh::MOST_TRIANGLES;
 
-/// The most `model.mesh` requests one body's mesh takes.
-pub const MESH_REQUESTS: usize = 8;
+/// The most `model.mesh` requests one body's mesh takes, where the run's host calls leave them.
+/// Each goes at most two steps of omicore's ladder finer than the last (a chord 1.59 times finer),
+/// and a body whose estimate places no first request (a tire of many lugs) starts at a tenth of its
+/// size: 13 bring it down to the 0.0005 of its size it is best checked at. A request at a coarse
+/// chord is a mesh of a few thousand triangles.
+pub const MESH_REQUESTS: usize = 16;
 
 /// A body's mesh in the world, and the chord it was read at (mm).
 pub(crate) struct Meshed {
@@ -1098,9 +1102,9 @@ mod tests {
         assert!(host.refused.is_empty(), "refused {:?}, after {:?}", host.refused, host.asked);
         assert!(host.asked.len() <= MESH_REQUESTS, "{:?}", host.asked);
         // Its estimate can't tell (no volume), so it is asked first at its coarsest, a tenth of its
-        // size, then at most two steps of the ladder finer at a time: an eighth of the budget at
+        // size, then at most two steps of the ladder finer at a time: a quarter of the budget at
         // least, in the requests it has.
-        assert!(mesh.t.len() as f64 > MESH_TRIANGLES / 8.0 && mesh.t.len() as f64 <= MESH_TRIANGLES, "{} triangles, asked {:?}", mesh.t.len(), host.asked);
+        assert!(mesh.t.len() as f64 > MESH_TRIANGLES / 4.0 && mesh.t.len() as f64 <= MESH_TRIANGLES, "{} triangles, asked {:?}", mesh.t.len(), host.asked);
         // A mesher that doubles its pieces at once, where they grow too long: the most it can make.
         let doubles = |chord: f64| 4 * 2f64.powf((400.0 / chord).log2().ceil()) as usize;
         let mut host = Growing { triangles: doubles, counts, asked: Vec::new(), refused: Vec::new() };
