@@ -1,19 +1,19 @@
 {
   "entry": "print-check",
-  "description": "OmiWheels' chambered monster tire with ribs: 7962 triangles at 0.31 mm, where no finer chord is asked whose count, grown as the chord shrinks, twice over, would not fit. At that chord eight facets of its arch read 49.5 to 49.6 degrees, past the 46.4 degree overhang limit, beside a cone of exactly 45: they are errors, as no rule tried told them from a real overhang. The chord and the counts are pinned, so a coarser read, or one finer that clears them, changes the case",
+  "description": "OmiWheels' chambered monster tire with ribs: 7962 triangles at 0.31 mm, then 9132 at 0.24, asked as the count, grown as the chord shrinks, 1.6 times over, fits. At 0.31 mm, where main's check stopped (it left twice the room), eight facets of its arch read 49.5 to 49.6 degrees, past the 46.4 degree overhang limit, beside a cone of exactly 45; at 0.24 mm none does, and the tire prints without support. Its 923 wall readings within twice the chord of the limit are one warning line. The chord and the counts are pinned, so a coarser read, which would bring the eight back, fails the case",
   "params": {},
   "design": "tire-monster-ribs.sc",
   "expect": {
     "reply": {
       "result": {
-        "passed": false,
+        "passed": true,
         "checked": 1,
         "bodies": [
           {
             "body": "Tire 165 x 70",
-            "chord_mm": 0.306939,
-            "errors": 8,
-            "warnings": 716
+            "chord_mm": 0.243618,
+            "errors": 0,
+            "warnings": 923
           }
         ]
       }

@@ -433,17 +433,23 @@ reads it.
 - **The fix.** A refused `model.mesh` ends the run in every SolidCraft from 0.51 to 0.57, and no
   command tells a count without the mesh, so no request may be refused. The planner refines on a
   ladder of chords each 2^(1/3) finer, at most two steps at a time. It asks a chord only when the
-  last count, grown as fast as the chord shrinks (or as the last two counts grew), twice over,
-  fits the budget. A body with any face that is not a plane, a cylinder or a cone (a sweep, a
-  spline, a sphere, a torus), however many faces it has, is also held to its estimate, the curved
-  faces' part four times over, its first request too. The spring's step is 2.9 times that part,
-  so it stops at 0.08 mm (2138 triangles).
-- **The cost.** The same hold falls on every gear's spline flanks and every swept spring: in the
-  fleet audit 295 of 880 bodies are read coarser than before, 20 finer. A 60-tooth spur goes from
-  0.044 to 0.18 mm, the shock springs from about 0.04 to 0.12 to 0.23, a shock body from 0.024 to
-  0.15. The 64P internal gear, read at 0.127 mm instead of 0.02, loses its one thin-wall error (a
-  warning now). The corners and edges are not taken four times over, or a large gear would be
-  held to its coarsest chord.
+  last count, grown as fast as the chord shrinks (or as the last two counts grew), 1.6 times over,
+  fits the budget.
+- **Which bodies are held.** Of 291 bodies swept from 6.4 to 0.02 mm, 44 rose more than twice
+  between neighbouring chords. All but one are planes, cylinders, cones or exact splines, and
+  their steps stay well under the budget (an Oldham hub, 572 to 5492; pins and cups under 2500).
+  The exception is the spring, the only one of them with a free-form face: `model.faces` lists its
+  coil as `other`, not exact. A gear's flank is `spline`, exact. So a body with a free-form face
+  (inexact `other` or `spline`: the shock bodies' and caps' threads, the shock springs, the worms,
+  a crowned spur) is held to its estimate, the curved faces' part four times over, its first
+  request too, with twice its counts' room. The spring's step is 2.9 times that part, so it stops
+  at 0.08 mm (2138 triangles).
+- **The cost.** In the fleet audit, 64 of 880 bodies are read coarser than on main and 106 finer.
+  61 of the 64 are held: shock bodies from 0.024 to 0.154 mm, shock springs from 0.04 to 0.12–0.23,
+  worms from 0.023 to 0.073. The other three are under one step coarser (a 48P spur, an HTD pulley,
+  a 64P pinion), where main's free chord fell between two steps of the ladder. The 64P internal
+  gear keeps its thin-wall error at 0.02 mm. The monster tire is read at 0.24 mm instead of 0.30,
+  and its eight overhang errors on the arch go: they were facets.
 - **What it reads.** Checked at 0.08 mm, the spring has six places where the slice pass finds its
   coil starting in mid-air. Its meshes at 0.05, 0.04 and 0.0332 mm, read standing on either end,
   all have such places: they are the coil's, not the coarse mesh's. OmiPrint's host case

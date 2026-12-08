@@ -303,9 +303,8 @@ pub(crate) fn fine_chord(diag: f64) -> f64 {
 /// at most `requests`: a body whose faces are all flat, or a mesh body, meshes the same at every
 /// chord, in one; any other is asked first where its estimate holds half the budget, then finer,
 /// at most two steps of its ladder at a time, by the counts it has given, while they say the next
-/// fits with room for the mesher's steps; a body with a face that may curve two ways (a sweep, a
-/// spline, a sphere, a torus) only where its estimate, its curved faces' part four times over,
-/// fits as well.
+/// fits with room for the mesher's steps; a free-form body (a sweep, a loft: [`Detail::free`])
+/// only where its estimate, its curved faces' part four times over, fits as well.
 ///
 /// `model.mesh` reads a component's own body, in the component's frame, by the body's own name: a
 /// later placement's world name, `Body (Component:2)`, it does not know. The body's placement takes
@@ -327,13 +326,20 @@ pub(crate) fn mesh_at(host: &mut dyn Host, body: &Body, fine: f64, coarsest: f64
 /// The body's mesh in the world, as [`mesh_within`] reads it, how detailed it is asked of
 /// `inspect.measure` first. Refused when the body is too detailed to read.
 pub(crate) fn read_mesh(host: &mut dyn Host, body: &Body, diag: f64) -> Result<Mesh, Failure> {
-    read_mesh_in(host, body, diag, MESH_REQUESTS)
+    read_mesh_in(host, body, diag, MESH_REQUESTS, None)
 }
 
-/// [`read_mesh`] in at most `requests` requests for its mesh: `requests` + 1 calls at most.
-pub(crate) fn read_mesh_in(host: &mut dyn Host, body: &Body, diag: f64, requests: usize) -> Result<Mesh, Failure> {
+/// [`read_mesh`] in at most `requests` requests for its mesh. `faces`, `model.faces`' reply on
+/// the body when the caller has it, tells a free-form body from one `inspect.measure` can't
+/// ([`Detail::listed`]); without it, it is asked when it would tell: `requests` + 2 calls at most.
+pub(crate) fn read_mesh_in(host: &mut dyn Host, body: &Body, diag: f64, requests: usize, faces: Option<&Value>) -> Result<Mesh, Failure> {
     let measured = host.run("inspect.measure", json!({"bodies": [body.world]}))?;
-    let detail = Detail::of(measured.pointer("/bodies/0").unwrap_or(&Value::Null));
+    let mut detail = Detail::of(measured.pointer("/bodies/0").unwrap_or(&Value::Null));
+    match faces {
+        Some(faces) => detail.listed(faces),
+        None if detail.unlisted() => detail.listed(&host.run("model.faces", json!({"body": body.world}))?),
+        None => {}
+    }
     match mesh_within(host, body, diag, &detail, requests)? {
         Some(m) => Ok(m.mesh),
         None => Err(Failure::Input("bodies", format!("`{}` is too detailed to check: its mesh would be more than the {MESH_TRIANGLES} triangles SolidCraft hands a plugin", body.world))),
@@ -645,18 +651,25 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             (Some(lo), Some(hi)) => norm(sub(hi, lo)),
             _ => return Err(Failure::Input("bodies", format!("`{}` can't be measured: is it a solid?", body.world))),
         };
+        // Its faces, unless it is a mesh body (which has no print face, and no point on which
+        // SolidCraft classifies), or one with too many to list: they tell a free-form body, whose
+        // mesh is read more warily, from a gear's flanks.
+        let mut detail = Detail::of(m.unwrap_or(&Value::Null));
+        let listed = !detail.mesh_body && detail.faces.is_none_or(|f| f <= MOST_FACES);
+        let faces = if listed {
+            let reply = host.run("model.faces", json!({"body": body.world}))?;
+            detail.listed(&reply);
+            faces_of(&reply)
+        } else {
+            Faces::default()
+        };
         // Its mesh, in as many requests as the run's host calls leave each body still to check.
-        let detail = Detail::of(m.unwrap_or(&Value::Null));
         let left = n - k;
         let spare = HOST_CALLS.saturating_sub(host.calls + after + PER_BODY * left);
         let Some(Meshed { mesh, tolerance }) = mesh_within(host, &body, diag, &detail, (spare / left).clamp(1, MESH_REQUESTS))? else {
             unchecked.push((body.world.clone(), format!("too detailed to check: its mesh would hold more than the {MESH_TRIANGLES} triangles SolidCraft hands a plugin")));
             continue;
         };
-        // Its faces, unless it is a mesh body (which has no print face, and no point on which
-        // SolidCraft classifies), or one with too many to list.
-        let listed = !detail.mesh_body && detail.faces.is_none_or(|f| f <= MOST_FACES);
-        let faces = if listed { faces_of(&host.run("model.faces", json!({"body": body.world}))?) } else { Faces::default() };
         let lowest = |up: V3| mesh.range(up).0;
         let z = [0.0, 0.0, 1.0];
         let stand = match way.as_str() {
@@ -1062,6 +1075,8 @@ mod tests {
         fn run(&mut self, command: &str, args: Value) -> Result<Value, Failure> {
             match command {
                 "inspect.measure" => Ok(json!({"bodies": [self.counts]})),
+                // Its curved face is free-form, as a worm's thread is.
+                "model.faces" => Ok(json!({"faces": [{"name": "F1:side", "surface_type": "other", "exact": false}]})),
                 "model.mesh" => {
                     let chord = args["tolerance"].as_f64().unwrap();
                     let wanted = (self.triangles)(chord);

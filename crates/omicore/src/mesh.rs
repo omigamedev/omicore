@@ -432,6 +432,13 @@ pub const MARGIN: f64 = 1.5;
 /// two triangles each, which the bound's slack on such a face covers many times over.
 pub const PLANAR_MARGIN: f64 = 1.05;
 
+/// The kinds of face `model.faces` and `inspect.measure` name that are not free-form.
+const ANALYTIC: [&str; 5] = ["plane", "cylinder", "cone", "sphere", "torus"];
+
+/// The most faces a body has that [`read`] lists (`model.faces`): the reply on more could be over
+/// the 1 MiB a command's reply to a plugin may be, which ends the run.
+pub const FACES_LISTED: f64 = 2400.0;
+
 // The estimate's weights ([`Detail::triangles`]): triangles for each corner, each edge and the
 // body, and for its bent area and its round faces.
 const PER_CORNER: f64 = 2.0;
@@ -456,10 +463,15 @@ pub struct Detail {
     pub faces: Option<f64>,
     /// Its faces that are not planes: none when the reply gives no kinds of face.
     pub curved: Option<f64>,
-    /// Some face is not a plane, a cylinder or a cone (a sphere, a torus, or SolidCraft's `other`:
-    /// a spline, a sweep, a loft), so may curve two ways: its triangles shrink both ways as the
-    /// chord does, where a cylinder's or a cone's only shrink round it.
+    /// Some face may curve two ways (a sphere, or SolidCraft's `other`: a torus, a spline, a
+    /// sweep): its triangles shrink both ways as the chord does, where a cylinder's or a cone's
+    /// only shrink round it.
     pub doubly: bool,
+    /// Some face is free-form ([`Detail::free_form`]): a sweep, a loft, a surface SolidCraft
+    /// approximates, which it may divide another way past some chord. `inspect.measure` counts an
+    /// extruded spline (a gear's flank) among its `other` faces too, so it is taken as free-form
+    /// until `model.faces` tells them apart ([`Detail::listed`]).
+    pub free: bool,
     /// A mesh body: its triangles are its faces, the same at every chord.
     pub mesh_body: bool,
     pub area: Option<f64>,
@@ -489,13 +501,41 @@ impl Detail {
             edges: number("edges"),
             faces: number("faces"),
             curved: types.map(|t| t.iter().filter(|(k, _)| k.as_str() != "plane").filter_map(|(_, n)| n.as_f64()).sum()),
-            doubly: types.is_some_and(|t| t.keys().any(|k| !["plane", "cylinder", "cone", "mesh"].contains(&k.as_str()) && count(k) > 0.0)),
+            doubly: ["sphere", "torus", "other"].iter().any(|k| count(k) > 0.0),
+            free: types.is_some_and(|t| t.keys().any(|k| !ANALYTIC.contains(&k.as_str()) && k != "mesh" && count(k) > 0.0)),
             mesh_body: measured.get("measured_by").and_then(Value::as_str) == Some("mesh") || types.is_some_and(|t| t.contains_key("mesh")),
             area: number("area_mm2"),
             volume: number("volume_mm3"),
             size: sides.map(norm),
             middle: sides.map(|s| s[1]),
         }
+    }
+
+    /// Whether a face of `model.faces`' reply is free-form: of a kind that is not a plane, a
+    /// cylinder, a cone, a sphere or a torus, nor a spline SolidCraft holds exactly (an extruded
+    /// spline, a gear's flank, curved one way). The slipper spring's coil and the shock's threads,
+    /// helical sweeps, are `other` and not exact.
+    pub fn free_form(face: &Value) -> bool {
+        match face.get("surface_type").and_then(Value::as_str) {
+            Some(kind) if ANALYTIC.contains(&kind) => false,
+            Some("spline") => face.get("exact").and_then(Value::as_bool) == Some(false),
+            _ => true,
+        }
+    }
+
+    /// Takes `model.faces`' reply on the body: it is free-form ([`Detail::free`]) when one of its
+    /// faces is ([`Detail::free_form`]). A reply that names no face's kind changes nothing.
+    pub fn listed(&mut self, reply: &Value) {
+        let faces = reply.get("faces").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        if faces.iter().any(|f| f.get("surface_type").is_some()) {
+            self.free = faces.iter().any(Detail::free_form);
+        }
+    }
+
+    /// Whether `model.faces` is worth asking of it: `inspect.measure` leaves it free-form, and it is
+    /// not a mesh body, nor one of more faces than [`FACES_LISTED`], nor one no chord makes fit.
+    pub fn unlisted(&self) -> bool {
+        self.free && !self.mesh_body && self.faces.is_none_or(|f| f <= FACES_LISTED) && !self.too_detailed()
     }
 
     /// No chord makes its mesh fit SolidCraft's budget: more corners than [`MOST_CORNERS`] (its
@@ -635,28 +675,38 @@ pub const FIRST: f64 = 0.5;
 
 /// How much more a mesh may hold than its counts so far say, at the next chord asked: a chord is
 /// asked only when the last count, grown as fast as the chord shrinks (or as fast as the last two
-/// counts grew, if faster), this many times over, fits the budget: the room main's check left,
-/// which aimed each request at half the budget. SolidCraft's mesher steps: a face keeps its
-/// triangles over a range of chords, then splits them all at once, or fills the face another way.
-/// Of the bodies measured, the largest steps over one step of the ladder ([`STEP`]) were 1.8 times
-/// at a thousand triangles or more (a rim, a hypoid gear, a splined shaft), 2.6 times at under
-/// 2000 (two cups), and the slipper spring's 5.7 times, which [`DOUBLY_MARGIN`] holds back.
-pub const JUMP: f64 = 2.0;
+/// counts grew, if faster), this many times over, fits the budget. SolidCraft's mesher steps: a
+/// face keeps its triangles over a range of chords, then splits them all at once. Of 291 bodies
+/// swept from 6.4 to 0.02 mm, the step that took most room to be kept from the budget, past it,
+/// was an axle housing's (planes and cylinders), 8454 triangles at 0.05 mm and 18696 at 0.04: a
+/// rung's move from 8454 is not asked with more room than 1.55. The other steps past the budget
+/// were 1.65 times at most, from 11550 or more. Main's check left 2 (it aimed each request at half
+/// the budget), which stops OmiWheels' monster tire at 7962 triangles at 0.31 mm, where 8 of its
+/// arches' facets tilt past the overhang limit; at 1.6 it is read at 0.24 mm (9132), and its
+/// arches are not. A free-form body ([`Detail::free`]) is left [`FREE_JUMP`].
+pub const JUMP: f64 = 1.6;
+
+/// [`JUMP`] for a free-form body ([`Detail::free`]): main's room, beside its estimate's
+/// ([`DOUBLY_MARGIN`]).
+pub const FREE_JUMP: f64 = 2.0;
 
 /// The most steps of the ladder one request goes finer than the last: two, so it skips one chord
 /// at most, and no count is trusted further than that.
 pub const REACH: usize = 2;
 
-/// The margin on the bent part of the estimate ([`Detail::parts`]) of a body with a face that is
-/// not a plane, a cylinder or a cone ([`Detail::doubly`]: a sphere, a torus, a sweep, a spline,
-/// a loft), however many faces it has: none of its chords is asked, the first included, whose
-/// estimate, its bent part this many times over, is past the budget. SolidCraft divides such a
-/// face both ways and, past some chord, may fill it another way, with nothing in the counts before
-/// to tell it coming: OmiDrive's slipper spring, a helical sweep, meshes at 4650 triangles at
-/// 0.0332 mm and 26480 at 0.0315, 2.9 times the bent part of its estimate there (9041, of 9363).
-/// Four times over, the spring is read at about 0.08 mm. The corners, edges and rims of round
-/// faces ([`Detail::parts`]) are not multiplied: they mesh the same however a face is filled,
-/// and, taken four times over, they alone would hold a large gear to its coarsest chord.
+/// The margin on the bent part of the estimate ([`Detail::parts`]) of a free-form body
+/// ([`Detail::free`]: a face that is a sweep, a loft, a surface SolidCraft approximates), however
+/// many faces it has: none of its chords is asked, the first included, whose estimate, its bent
+/// part this many times over, is past the budget. Of 291 bodies swept from 6.4 to 0.02 mm, 44
+/// rose more than twice across one or two rungs of the ladder, most of them pins, cups and hubs
+/// of planes, cylinders and cones under 2500 triangles (an Oldham hub 9.6 times, 572 to 5492),
+/// which the counts' room ([`JUMP`]) covers: none of them came near the budget by it. One did:
+/// OmiDrive's slipper spring, a helical sweep, meshes at 4650 triangles at 0.0332 mm and 26480 at
+/// 0.0315, its swept faces filled another way, 2.9 times the bent part of its estimate there (9041,
+/// of 9363), with nothing in the counts before to tell it coming. Four times over, it is read at
+/// about 0.08 mm. Gears' flanks, extruded splines SolidCraft holds exactly, are not free-form. The
+/// corners, edges and rims of round faces ([`Detail::parts`]) are not multiplied: they mesh the
+/// same however a face is filled.
 pub const DOUBLY_MARGIN: f64 = 4.0;
 
 /// How a body's mesh is read as fine as SolidCraft hands over, in a few requests, none of which
@@ -675,7 +725,7 @@ pub const DOUBLY_MARGIN: f64 = 4.0;
 /// - then, while requests last, at the finest chord at most [`REACH`] steps finer whose count,
 ///   grown from the last count as fast as the chord shrinks (or as the last two counts grew, if
 ///   faster), [`JUMP`] times over, fits the budget, its corners too;
-/// - and, for a body with a face that may curve two ways ([`Detail::doubly`]), only at a chord
+/// - and, for a free-form body ([`Detail::free`]), [`FREE_JUMP`] times over, and only at a chord
 ///   (the first too) whose estimate, its bent part [`DOUBLY_MARGIN`] times over, fits as well.
 ///
 /// The mesh read is the last asked, the finest.
@@ -733,12 +783,12 @@ impl Fineness {
         self.detail.mesh_body || self.detail.curved == Some(0.0)
     }
 
-    /// Whether `chord` may be asked of a body with a face that may curve two ways: its estimate,
+    /// Whether `chord` may be asked of a free-form body ([`Detail::free`]): its estimate,
     /// the bent part [`DOUBLY_MARGIN`] times over, fits the budget ([`Detail::parts`]). Any chord
     /// may of another body, and of one whose estimate can't tell (a body of no volume): then the
     /// counts alone say.
     pub fn held(&self, chord: f64) -> bool {
-        !self.detail.doubly || self.detail.parts(chord).is_none_or(|(rims, bent)| rims + DOUBLY_MARGIN * bent <= MOST_TRIANGLES)
+        !self.detail.free || self.detail.parts(chord).is_none_or(|(rims, bent)| rims + DOUBLY_MARGIN * bent <= MOST_TRIANGLES)
     }
 
     /// The chord asked first; none when no chord makes its mesh fit (too many corners, a mesh body
@@ -766,10 +816,10 @@ impl Fineness {
     }
 
     /// The most triangles and corners its mesh at `chord` may have by its last count, [`JUMP`]
-    /// included: none before any count.
+    /// included ([`FREE_JUMP`] if it is free-form): none before any count.
     pub fn predict(&self, chord: f64) -> Option<(f64, f64)> {
         let &(c, n, v) = self.counts.last()?;
-        let grown = (c / chord).max(1.0).powf(self.growth()) * JUMP;
+        let grown = (c / chord).max(1.0).powf(self.growth()) * if self.detail.free { FREE_JUMP } else { JUMP };
         Some((n as f64 * grown, v as f64 * grown))
     }
 
@@ -826,13 +876,18 @@ pub const READ_REQUESTS: usize = 3;
 /// `finest` on, as [`Fineness`] plans on them from `measured` (the body's entry in
 /// `inspect.measure`'s reply), in at most [`READ_REQUESTS`] requests: first the finest whose
 /// estimate, with its margin, fits the whole budget ([`chord`]'s, as before there was a plan), and
-/// held to [`DOUBLY_MARGIN`] where a face may curve two ways; then finer, where the counts handed
-/// over say it fits. A body too detailed for any is refused for the
+/// held to [`DOUBLY_MARGIN`] where it is free-form, as `model.faces` tells when `inspect.measure`
+/// can't ([`Detail::unlisted`]: one more call); then finer, where the counts handed over say it
+/// fits. A body too detailed for any is refused for the
 /// form's field `key`, naming it, and nothing is asked. Plugins that read meshes list
-/// `inspect.measure` and `model.mesh` in their manifest.
+/// `inspect.measure`, `model.faces` and `model.mesh` in their manifest.
 pub fn read(host: &mut dyn Host, key: &'static str, body: &str, measured: &Value, components: &Value, finest: f64) -> Result<(Mesh, f64), Failure> {
     let ladder: Vec<f64> = TOLERANCES.into_iter().filter(|t| *t >= finest - 1e-12).collect();
-    let plan = Fineness::on(&Detail::of(measured), if ladder.is_empty() { &TOLERANCES[TOLERANCES.len() - 1..] } else { &ladder }, 1.0);
+    let mut detail = Detail::of(measured);
+    if detail.unlisted() {
+        detail.listed(&host.run("model.faces", json!({"body": body}))?);
+    }
+    let plan = Fineness::on(&detail, if ladder.is_empty() { &TOLERANCES[TOLERANCES.len() - 1..] } else { &ladder }, 1.0);
     let Some((reply, tolerance)) = ask(host, body, plan, READ_REQUESTS)? else {
         return Err(Failure::Input(key, format!("`{body}` is too detailed to read: its mesh would hold more than the {MOST_TRIANGLES} triangles SolidCraft hands a plugin, even at a chord of {} mm", TOLERANCES[TOLERANCES.len() - 1])));
     };
@@ -1025,7 +1080,7 @@ mod tests {
     struct Reader;
 
     impl crate::fake::Plugin for Reader {
-        const COMMANDS: &'static [&'static str] = &["component.list", "inspect.measure", "model.mesh"];
+        const COMMANDS: &'static [&'static str] = &["component.list", "inspect.measure", "model.faces", "model.mesh"];
     }
 
     /// `inspect.measure`'s entry for `body`, and `component.list`'s reply.
@@ -1336,6 +1391,32 @@ mod tests {
     }
 
     #[test]
+    fn a_free_form_body_is_told_from_a_gear_by_its_faces() {
+        // `inspect.measure` counts a gear's flanks, extruded splines, and the slipper spring's
+        // coil, a helical sweep, both as `other`: free-form until `model.faces` tells them apart.
+        let mut gear = body(700.0, 1050.0, json!({"cylinder": 96, "other": 48, "plane": 50}), 9000.0, 20000.0, [50.0, 50.0, 10.0]);
+        let mut spring = body(18.0, 30.0, json!({"cone": 4, "cylinder": 4, "other": 4, "plane": 4}), 1900.97, 1461.69, [14.49, 14.49, 25.97]);
+        assert!(gear.free && spring.free && gear.unlisted());
+        let flank = json!({"name": "F150:side:s1", "surface_type": "spline", "exact": true});
+        let wall = json!({"name": "F150:start", "surface_type": "plane", "exact": true, "plane_normal": [0.0, 0.0, -1.0]});
+        let coil = json!({"name": "F171:face:4", "surface_type": "other", "exact": false});
+        gear.listed(&json!({"faces": [flank, wall]}));
+        spring.listed(&json!({"faces": [wall, coil]}));
+        assert!(!gear.free && spring.free);
+        // A gear is held to nothing but its counts; the spring to its estimate as well.
+        assert!(Fineness::new(&gear, 0.02, 5.0).held(0.02));
+        assert!(!Fineness::new(&spring, 0.02, 2.6).held(0.0315));
+        // An inexact spline, a sphere or torus SolidCraft holds approximately: free-form, or not.
+        assert!(Detail::free_form(&json!({"surface_type": "spline", "exact": false})));
+        assert!(!Detail::free_form(&json!({"surface_type": "torus", "exact": false})));
+        assert!(Detail::free_form(&json!({"surface_type": "loft"})));
+        // A reply that names no kind (an older SolidCraft) leaves it as `inspect.measure` said.
+        let mut old = body(700.0, 1050.0, json!({"other": 48, "plane": 50}), 9000.0, 20000.0, [50.0, 50.0, 10.0]);
+        old.listed(&json!({"faces": [{"name": "F150:side:s1"}]}));
+        assert!(old.free);
+    }
+
+    #[test]
     fn a_sphere_is_read_as_fine_as_fits_and_never_past_the_budget() {
         // A ball of 100 mm, meshed in bands that keep each facet within the chord: 4k² triangles,
         // 25000 at 0.02 mm.
@@ -1349,11 +1430,11 @@ mod tests {
         let (asked, read, refused) = plan_read(&ball, 40.0, count);
         assert!(!refused && reaches(&asked), "{asked:?}");
         let read = read.unwrap();
-        // The finest is past the budget; what is read is as fine as a face curved two ways is let
-        // go by its estimate, 4 times over (3200 triangles at 0.2 mm, estimated at 4058).
-        let plan = Fineness::new(&ball, 0.02, 4.0);
-        assert!(read > 0.02 && plan.held(read) && !plan.held(read / STEP), "{asked:?}");
-        assert!(asked.len() <= 4, "{asked:?}");
+        // The finest is past the budget; what is read is as fine as its counts let go, with room
+        // for a step twice over: a sphere is no free-form face, held to its estimate.
+        assert!(!ball.free && Fineness::new(&ball, 0.02, 4.0).held(0.02));
+        let n = asked.last().unwrap().1 as f64;
+        assert!(read > 0.02 && n * STEP * JUMP > MOST_TRIANGLES / 1.01, "{asked:?}");
     }
 
     #[test]
@@ -1413,8 +1494,9 @@ mod tests {
         // far under the budget even at the finest chord), keep each count over a range of chords,
         // and step up once more at some chord as SolidCraft's did: a body of round faces 1.8
         // times (a rim, a hypoid gear, a splined shaft), 2.6 times where it held under 2000 (two
-        // cups); one with a face that may curve two ways to its estimate's corners and rims and
-        // 3 times its bent part (the slipper spring's 26480: 5.7 times its 4650 a step coarser).
+        // cups, 9.6 times for an Oldham hub under 600); a free-form one (a sweep) to its estimate's
+        // corners and rims and 3 times its bent part (the slipper spring's 26480: 5.7 times its
+        // 4650 a step coarser).
         // A few hundred triangles at the finest, to many times the budget.
         let mut cases = 0;
         for ratio in [0.2, 0.5, 1.0, 2.0] {
@@ -1433,9 +1515,13 @@ mod tests {
                                 let n = ratio * est.triangles(on).unwrap();
                                 if c >= step_at {
                                     n as usize
-                                } else if est.doubly {
+                                } else if est.free {
                                     let (rims, bent) = est.parts(on).unwrap();
                                     n.max(rims + 3.0 * bent) as usize
+                                } else if ratio > 1.0 {
+                                    // Twice its estimate holds its steps: where a count near the
+                                    // budget was more, the step was in it (8470 for 5427, a rim).
+                                    n as usize
                                 } else if ratio * est.triangles(step_at).unwrap() < 2000.0 {
                                     (n * 2.6) as usize
                                 } else {
@@ -1450,7 +1536,7 @@ mod tests {
                                 assert!(n <= MOST_TRIANGLES && asked.len() <= 8, "{case}");
                                 // As fine as wanted, or within a few steps of the budget, or held to
                                 // its estimate.
-                                assert!(read == Some(fine) || n >= MOST_TRIANGLES / 16.0 || d.doubly, "{case}");
+                                assert!(read == Some(fine) || n >= MOST_TRIANGLES / 16.0 || d.free, "{case}");
                             }
                             cases += 1;
                         }

@@ -945,8 +945,9 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             continue;
         }
         let piece_body = Body { world: name.clone(), def: name.clone(), component: piece_comps.get(k).copied().unwrap_or(0), occurrence: None, place: Place::HOME, path: Vec::new() };
-        let fine = read_mesh_in(host, &piece_body, norm(sub(ph, pl)), costs.mesh)?;
-        let piece_faces = faces_of(&host.run("model.faces", json!({"body": name}))?);
+        let listed = host.run("model.faces", json!({"body": name}))?;
+        let fine = read_mesh_in(host, &piece_body, norm(sub(ph, pl)), costs.mesh, Some(&listed))?;
+        let piece_faces = faces_of(&listed);
         // Its holes are told apart, and its curved regions named, in the calls planned for them:
         // a piece of more holes than they classify is checked without knowing them.
         let holes_known = cylinder_calls(&piece_faces) <= CYLINDER_CALLS;
