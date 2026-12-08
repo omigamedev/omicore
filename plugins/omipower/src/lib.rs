@@ -8,12 +8,14 @@
 //!   servos and the motors are omicore's tables: OmiChassis' servo savers share the servos, and
 //!   OmiDrive's gearboxes the motors.
 //! - [`shapes`]: the 2-D outlines the parts are drawn from.
+//! - [`layers`]: the loads the parts carry against their layers, worked out (plan 5.3).
 //! - [`entries`]: the commands, each with its form and how it builds what the form asks for.
 
 pub use omicore::{grid, hardware, kit, manifest, model, motor as motors, outline, schema, servo as servos, settings, sketch, Failure, Host};
 
 pub mod cells;
 pub mod entries;
+pub mod layers;
 pub mod packs;
 pub mod shapes;
 

@@ -185,7 +185,8 @@ fn a_battery_holder_is_one_component_with_cradles_contacts_and_printed_springs()
     assert_eq!(&names[..5], ["parameters.list", "document.inspect", "component.list", "plugin.preview", "component.create"]);
     assert_eq!(out["components"], json!(["Battery holder 2xAA"]));
     assert_eq!(h.args("component.create")[0], &json!({"name": "Battery holder 2xAA", "parent": 0, "grounded": false}));
-    // The body, its base with the grid's holes, the cradles along X, the springs' cavities and the
+    // The body, its base with the grid's holes, the cradles along X, the slits that free the side
+    // walls and the cradles' sides cut straight outside the lips, the springs' cavities and the
     // springs themselves, the plates' slots, the wires' holes, then the bed chamfer.
     assert_eq!(
         features(&h),
@@ -196,6 +197,10 @@ fn a_battery_holder_is_one_component_with_cradles_contacts_and_printed_springs()
             "Battery holder 2xAA base",
             "Battery holder 2xAA cradles profile",
             "Battery holder 2xAA cradles",
+            "Battery holder 2xAA lip slits profile",
+            "Battery holder 2xAA lip slits",
+            "Battery holder 2xAA straight sides profile",
+            "Battery holder 2xAA straight sides",
             "Battery holder 2xAA spring cavities profile",
             "Battery holder 2xAA spring cavities",
             "Battery holder 2xAA printed springs profile",
