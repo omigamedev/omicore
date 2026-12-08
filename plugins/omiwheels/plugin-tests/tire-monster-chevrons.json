@@ -9,20 +9,19 @@
     "reply": {
       "result": {
         "print_faces": [
-          "Tire 165 x 70",
-          "Tire insert 165 x 70"
+          "Tire 165 x 70"
         ]
       }
     },
     "model": {
-      "body_count": 2,
+      "body_count": 1,
       "total": {
-        "volume_mm3": 828366.1
+        "volume_mm3": 292376.7
       },
       "bodies": [
         {
           "name": "Tire 165 x 70",
-          "volume_mm3": 598320.0,
+          "volume_mm3": 292376.7,
           "bbox": {
             "min": [
               -82.5,
@@ -33,22 +32,6 @@
               82.5,
               82.5,
               70.0
-            ]
-          }
-        },
-        {
-          "name": "Tire insert 165 x 70",
-          "volume_mm3": 230046.0,
-          "bbox": {
-            "min": [
-              -75.1008,
-              -75.1008,
-              1.56
-            ],
-            "max": [
-              75.1008,
-              75.1008,
-              39.0157
             ]
           }
         }

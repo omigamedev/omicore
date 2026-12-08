@@ -237,6 +237,21 @@ pub struct TireShape {
     /// Added to every radius of the tire's inside where it touches the rim: negative, so the bead
     /// grips its seat.
     pub grip: f64,
+    /// The tire is closed round the rim and hollow inside, its chambers' walls these
+    /// ([`TireShape::chambers`]); none when it is solid or hollow for an insert.
+    pub chambered: Option<Walls>,
+}
+
+/// The thin walls of a chambered tire, each a whole number of the printer's lines (or layers, for
+/// the sidewalls, which lie flat).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Walls {
+    /// The rings between chambers and the liner on the barrel: two lines.
+    pub wall: f64,
+    /// The sidewalls, the floor on the bed and the ceiling under the inner side: whole layers.
+    pub sidewall: f64,
+    /// The 45° gussets in the chambers' bottom corners, where the walls meet the floor.
+    pub gusset: f64,
 }
 
 /// A tire's section, (r, z) in its own frame (z = 0 its outer side, which it prints on).
@@ -245,6 +260,52 @@ pub struct TireSection {
     pub outline: Vec<P>,
     /// The hollow inside, open to the rim's barrel: what an insert fills.
     pub cavity: Option<Cavity>,
+    /// The closed hollow of a chambered tire.
+    pub chambers: Option<Chambers>,
+}
+
+/// The hollow of a chambered tire, inside its section: annular chambers side by side from the
+/// bead walls out to the tread band, each one's roof a pointed arch whose two legs lean as the
+/// slopes do and meet under the ceiling, the rings between them standing on the floor. The first
+/// reaches in over the barrel between the beads, where the tire is a liner two lines thick.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Chambers {
+    /// Each chamber's section, counter-clockwise.
+    pub cells: Vec<Vec<P>>,
+    /// The bead walls' outer face and the tread band's inner face: where the spokes run between.
+    pub inner: f64,
+    pub outer: f64,
+    /// The floor's top and the ceiling's underside.
+    pub floor: f64,
+    pub ceiling: f64,
+    /// The spokes' sections, one across each chamber: the chamber grown [`SPOKE_PAST`] into every
+    /// wall round it, so a spoke joins the floor, the ceiling, the bead wall, the rings and the
+    /// tread band, and never reaches the tire's outside (every wall is thicker).
+    pub spans: Vec<Vec<P>>,
+}
+
+/// How far a chambered tire's spokes reach past its chambers into the walls round them.
+pub const SPOKE_PAST: f64 = 0.3;
+
+/// The polygon `pts` less what lies where `f`, a linear function of the point, is negative.
+fn clip(pts: &[P], f: impl Fn(P) -> f64) -> Vec<P> {
+    let mut out = Vec::with_capacity(pts.len() + 2);
+    for (i, &a) in pts.iter().enumerate() {
+        let b = pts[(i + 1) % pts.len()];
+        let (fa, fb) = (f(a), f(b));
+        if fa >= 0.0 {
+            out.push(a);
+        }
+        if (fa >= 0.0) != (fb >= 0.0) {
+            let u = fa / (fa - fb);
+            out.push([a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])]);
+        }
+    }
+    dedup(&mut out);
+    if out.len() > 1 && (out[0][0] - out[out.len() - 1][0]).abs() < 1e-9 && (out[0][1] - out[out.len() - 1][1]).abs() < 1e-9 {
+        out.pop();
+    }
+    out
 }
 
 /// The tire's hollow: a floor, an outer wall and a roof that leans in at the slopes' lean, so the
@@ -445,7 +506,95 @@ impl TireShape {
             out.pop();
         }
         dedup(&mut out);
-        Ok(TireSection { outline: out, cavity })
+        let chambers = match self.chambered {
+            Some(walls) if !self.cavity => Some(self.chambers(sec, walls)?),
+            _ => None,
+        };
+        Ok(TireSection { outline: out, cavity, chambers })
+    }
+
+    /// The hollow of a chambered tire round the rim's `sec`, inside the solid tire's outline.
+    ///
+    /// From the bead walls (the lip's tip and a sidewall out) to the tread band (the tread layer
+    /// and the lugs' roots in), between the floor and the ceiling, it is split into chambers by
+    /// rings `walls.wall` thick: as many as make the least TPU, the rings' against the haunches
+    /// over the arches (a cell `c` wide holds about c² / 4 tan(lean) of haunch for each mm round
+    /// the tire, a ring `wall` by its height: c = 2 √(wall · height · tan(lean)) balances them),
+    /// and more when the arch would not fit under the ceiling. Each chamber's roof is a pointed
+    /// arch: its legs lean `lean` from the axis and meet at the ceiling's underside, so every layer
+    /// of the haunches over them rests on half a line of the one below and the tire prints with its
+    /// axis vertical and no support. Their bottom corners have 45° gussets, so no wall meets the
+    /// floor in a notch. The first chamber reaches in over the barrel between the beads, the liner
+    /// there two lines thick, the beads' faces over it chamfered at the lean `walls.wall` from the
+    /// ridges. The corner by the shoulder's chamfer on the bed keeps a wall from it, as a hollow
+    /// tire's does.
+    pub fn chambers(&self, sec: &Section, walls: Walls) -> Result<Chambers, Refusal> {
+        let g = self.grip;
+        let (s, t) = (sec.seat() + g, sec.tip() + g);
+        let (lean, k) = (sec.lean, sec.lean.tan());
+        let (floor, ceiling) = (walls.sidewall, self.width - walls.sidewall);
+        let inner = t + self.side;
+        let outer = self.band - self.tread_layer - self.roots;
+        let (span, height, gs, wall) = (outer - inner, ceiling - floor, walls.gusset, walls.wall);
+        let none = || ("insert", "leaves no room for chambers inside this tire: a larger tire, or a solid one".to_string());
+        let width = |n: u32| (span - f64::from(n - 1) * wall) / f64::from(n);
+        let best = 2.0 * (wall * height * k).sqrt();
+        let mut n = ((span / best).round() as u32).max(1);
+        // An arch over a chamber `c` wide stands c / 2 tan(lean) under the ceiling: its legs start
+        // on walls a millimetre over the gussets.
+        while width(n) / (2.0 * k) > height - gs - 1.0 && width(n) > 2.0 * gs + 1.0 {
+            n += 1;
+        }
+        let c = width(n);
+        if c < 2.0 * gs + 1.0 || c / (2.0 * k) > height - gs - 1.0 {
+            return Err(none());
+        }
+        // The liner over the barrel, between the beads: their faces over it run a wall from the
+        // ridges' slopes, which lean as the arches do, so they look down no steeper.
+        let [.., f] = sec.marks();
+        let (bead_top, top) = (f + self.below, sec.width - f + self.below);
+        let rise = wall * (1.0 - lean.cos()) / lean.sin();
+        let liner = s + wall;
+        let (z_ob, z_ib) = (bead_top + rise, top - rise);
+        let gap = liner < inner - 0.2 && z_ib - z_ob >= 1.0;
+        let above = self.width + 10.0;
+        let keep = self.side.min(self.tread_layer) / lean.cos();
+        // Chamber `i`, grown `grow` into every wall round it: each edge moved out square to itself.
+        let cell = |i: u32, grow: f64| {
+            let a = inner + f64::from(i) * (c + wall);
+            let b = a + c;
+            let mid = (a + b) / 2.0;
+            let (up, out) = (grow / lean.sin(), grow / lean.cos());
+            let mut pts = vec![[a - grow, floor - grow], [b + grow, floor - grow], [b + grow, above], [a - grow, above]];
+            if i == 0 && gap {
+                // The reach in over the barrel grows less: its corners face the ridges' slopes,
+                // which a corner moved `g` along both axes comes up to √2 `g` closer to.
+                let g = grow / 2f64.sqrt();
+                let (l, r, up) = (liner - g, a - grow, g / lean.sin());
+                pts.extend([[r, z_ib + up + (r - liner) / k], [l, z_ib + up + (l - liner) / k], [l, z_ob - g], [r, z_ob - g]]);
+            }
+            let mut pts = clip(&pts, |p| ceiling + up - (mid - p[0]) / k - p[1]);
+            pts = clip(&pts, |p| ceiling + up - (p[0] - mid) / k - p[1]);
+            pts = clip(&pts, |p| (p[0] - a) + (p[1] - floor) - gs + grow * 2f64.sqrt());
+            pts = clip(&pts, |p| (b - p[0]) + (p[1] - floor) - gs + grow * 2f64.sqrt());
+            if i == n - 1 {
+                // A wall (the thinner of the sidewall and the tread layer, which meet there) from
+                // the shoulder's chamfer on the bed, r = band − shoulder + z tan(lean).
+                pts = clip(&pts, |p| self.band - self.shoulder + p[1] * k - keep + out - p[0]);
+            }
+            pts
+        };
+        let mut cells = Vec::new();
+        let mut spans = Vec::new();
+        for i in 0..n {
+            let pts = cell(i, 0.0);
+            if pts.len() < 3 {
+                return Err(none());
+            }
+            cells.push(pts);
+            spans.push(cell(i, SPOKE_PAST));
+        }
+        Ok(Chambers { cells, inner, outer, floor, ceiling, spans })
     }
 }
 
@@ -551,6 +700,69 @@ pub fn lugs(tread: Tread, pitch: f64, width: f64, lean: f64) -> Vec<Vec<P>> {
             vec![a, b]
         }
     }
+}
+
+/// How far the chamfer under a lug's tip starts inside it ([`Tip`]): it reaches the band 0.05 mm
+/// out from it, 0.05 mm under the tip, so the tip's first layer stands 0.1 mm out from the band,
+/// less than half a line.
+pub const TIP_START: f64 = 0.05;
+
+/// The lowest point of a lug that does not stand on the bed, and the chamfer under it: drawn flat
+/// round the tire, a lug whose end points down (a block's diamond, a crawler lug from the inner
+/// side) would start in mid-air as an edge running out from the band, square to the axis, as long
+/// as the lug is tall. Under each such tip the lug is cut back, through the axis, to a cone from
+/// the band leaning `lean` from the axis, so it grows out of the band as each layer rests on half
+/// a line of the one below.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tip {
+    /// Which lug of the step, and its lowest point (u, z).
+    pub lug: usize,
+    pub at: P,
+    /// How far the cut reaches round the tire back from the tip and on from it, along u: as far as
+    /// the lug does where the cone leaves it, and 0.3 mm.
+    pub back: f64,
+    pub on: f64,
+    /// The heights the cut spans: from just under the tip to where the cone leaves the lug at its
+    /// top, the tire's outside.
+    pub from: f64,
+    pub to: f64,
+}
+
+/// The tips of a step's `lugs`, `height` tall, each cut back to a cone leaning `lean`.
+pub fn tips(lugs: &[Vec<P>], height: f64, lean: f64) -> Vec<Tip> {
+    let k = lean.tan();
+    lugs.iter()
+        .enumerate()
+        .filter_map(|(i, lug)| {
+            let at = lug.iter().copied().fold([0.0, f64::MAX], |m, p| if p[1] < m[1] { p } else { m });
+            if at[1] < 1e-6 {
+                return None;
+            }
+            let from = at[1] - TIP_START;
+            let to = from + (height - TIP_START) / k;
+            let (lo, hi) = lug_span(lug, to.min(lug.iter().map(|p| p[1]).fold(f64::MIN, f64::max))).unwrap_or((at[0] - height, at[0] + height));
+            Some(Tip { lug: i, at, back: at[0] - lo + 0.3, on: hi - at[0] + 0.3, from, to })
+        })
+        .collect()
+}
+
+/// Where a lug crosses the height z: its u from and to.
+pub fn lug_span(lug: &[P], z: f64) -> Option<(f64, f64)> {
+    let mut us = Vec::new();
+    for i in 0..lug.len() {
+        let (a, b) = (lug[i], lug[(i + 1) % lug.len()]);
+        if (a[1] - z) * (b[1] - z) <= 0.0 && (a[1] - b[1]).abs() > 1e-12 {
+            us.push(a[0] + (z - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
+        }
+    }
+    (us.len() >= 2).then(|| (us.iter().copied().fold(f64::MAX, f64::min), us.iter().copied().fold(f64::MIN, f64::max)))
+}
+
+/// The section of the chamfer under a tip, through the axis: (r, z), from the band out past the
+/// lugs' tops to `far`.
+pub fn tip_cut(tip: &Tip, band: f64, far: f64, lean: f64) -> Vec<P> {
+    let r0 = band + TIP_START;
+    vec![[r0, tip.from], [far, tip.from], [far, tip.from + (far - r0) / lean.tan()]]
 }
 
 /// The middle of a lug along u: where the flat sketch it is drawn on touches the tread.
@@ -763,7 +975,7 @@ mod tests {
     }
 
     fn shape(cavity: bool) -> TireShape {
-        TireShape { outside: 42.5, band: 40.5, width: 35.0, below: 2.5, shoulder: 1.4, tread_layer: 1.2, roots: 0.6, side: 1.2, ribs: (0.0, 0), cavity, grip: -0.05 }
+        TireShape { outside: 42.5, band: 40.5, width: 35.0, below: 2.5, shoulder: 1.4, tread_layer: 1.2, roots: 0.6, side: 1.2, ribs: (0.0, 0), cavity, grip: -0.05, chambered: None }
     }
 
     #[test]
@@ -845,7 +1057,7 @@ mod tests {
         // mm shoulder's chamfer, which crosses z = 1.26 at r = 81.02.
         let c = CLASSES[5];
         let sec = Section { bead: c.bead, width: c.width, lip: c.lip, lip_t: c.lip_t, channel: c.channel, ridge: c.ridge, beadlock: false, lean: lean_for(46.4) };
-        let monster = TireShape { outside: 82.5, band: 82.5, width: 70.0, below: 10.0, shoulder: 2.74, tread_layer: 1.2, roots: 0.0, side: 1.26, ribs: (0.0, 0), cavity: true, grip: -0.05 };
+        let monster = TireShape { outside: 82.5, band: 82.5, width: 70.0, below: 10.0, shoulder: 2.74, tread_layer: 1.2, roots: 0.0, side: 1.26, ribs: (0.0, 0), cavity: true, grip: -0.05, chambered: None };
         let t = monster.section(&sec).unwrap();
         let cavity = t.cavity.unwrap();
         // The floor ends 1.2 (the tread layer, thinner than the sidewall) square to the chamfer:
@@ -894,7 +1106,7 @@ mod tests {
         let buggy35 = Section { lean: t35, ..buggy() };
         let m = CLASSES[5];
         let monster35 = Section { bead: m.bead, width: m.width, lip: m.lip, lip_t: m.lip_t, channel: m.channel, ridge: m.ridge, beadlock: false, lean: t35 };
-        let monster = TireShape { outside: 82.5, band: 82.5, width: 70.0, below: 10.0, shoulder: 1.4, tread_layer: 1.2, roots: 0.0, side: 1.26, ribs: (0.0, 0), cavity: true, grip: -0.05 };
+        let monster = TireShape { outside: 82.5, band: 82.5, width: 70.0, below: 10.0, shoulder: 1.4, tread_layer: 1.2, roots: 0.0, side: 1.26, ribs: (0.0, 0), cavity: true, grip: -0.05, chambered: None };
         let rise = 1.4 / t35.tan();
         assert!((rise - 1.9994).abs() < 1e-4);
         for (t, sec) in [(shape(false), buggy35), (TireShape { ribs: (1.2, 4), outside: 41.7, ..shape(false) }, buggy35), (monster, monster35), (TireShape { shoulder: 2.74, ..monster }, monster35)] {

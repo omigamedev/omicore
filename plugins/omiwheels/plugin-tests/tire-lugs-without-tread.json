@@ -9,16 +9,33 @@
       "result": {
         "lug_height_mm": 3.0,
         "print_faces": [
-          "Tire 85 x 35",
-          "Tire insert 85 x 35"
+          "Tire 85 x 35"
         ]
       }
     },
     "model": {
-      "body_count": 2,
+      "body_count": 1,
       "total": {
-        "volume_mm3": 80050.76
-      }
+        "volume_mm3": 43382.52
+      },
+      "bodies": [
+        {
+          "name": "Tire 85 x 35",
+          "volume_mm3": 43382.52,
+          "bbox": {
+            "min": [
+              -42.5,
+              -42.5,
+              0.0
+            ],
+            "max": [
+              42.5,
+              42.5,
+              35.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

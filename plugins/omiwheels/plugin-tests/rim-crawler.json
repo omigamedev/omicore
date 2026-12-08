@@ -14,16 +14,65 @@
         "print_faces": [
           "Rim 48.3 x 26.5",
           "Beadlock ring 48.3",
-          "Tire 108 x 29.5",
-          "Tire insert 108 x 29.5"
+          "Tire 108 x 29.5"
         ]
       }
     },
     "model": {
-      "body_count": 4,
+      "body_count": 3,
       "total": {
-        "volume_mm3": 202854.0
-      }
+        "volume_mm3": 94246.2
+      },
+      "bodies": [
+        {
+          "name": "Rim 48.3 x 26.5",
+          "volume_mm3": 14099.09,
+          "bbox": {
+            "min": [
+              -26.15,
+              -26.15,
+              0.0
+            ],
+            "max": [
+              26.15,
+              26.15,
+              26.5
+            ]
+          }
+        },
+        {
+          "name": "Beadlock ring 48.3",
+          "volume_mm3": 2599.746,
+          "bbox": {
+            "min": [
+              -27.15,
+              -27.15,
+              -1.8
+            ],
+            "max": [
+              27.15,
+              27.15,
+              0.0
+            ]
+          }
+        },
+        {
+          "name": "Tire 108 x 29.5",
+          "volume_mm3": 77547.37,
+          "bbox": {
+            "min": [
+              -54.0,
+              -54.0,
+              -0.3
+            ],
+            "max": [
+              54.0,
+              53.998,
+              29.2
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

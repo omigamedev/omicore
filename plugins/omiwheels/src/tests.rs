@@ -245,7 +245,7 @@ fn a_rim_is_one_revolve_with_its_face_drive_bridges_and_vents_cut() {
 #[test]
 fn a_rim_built_with_its_tire_turns_with_it_on_a_joint() {
     let mut h = Fake::default();
-    let out = build(&mut h, "rim", json!({"tire": true, "tread": "chevrons"})).unwrap();
+    let out = build(&mut h, "rim", json!({"tire": true, "tread": "chevrons", "insert": "printed"})).unwrap();
     assert_eq!(out["components"], json!(["Rim 55.9 x 30", "Tire 85 x 35", "Tire insert 85 x 35"]));
     // The tire sits 2.5 past the rim's outer face, centred; the insert in its hollow.
     let at = |i: usize| h.placement(h.comps[i].placed[0].0).unwrap();
@@ -270,8 +270,20 @@ fn a_rim_built_with_its_tire_turns_with_it_on_a_joint() {
     assert_eq!(tire["bead_diameter_mm"], json!(55.8));
     // Without joints the parts are only placed.
     let mut h = Fake::default();
-    build(&mut h, "rim", json!({"tire": true, "joints": false})).unwrap();
+    build(&mut h, "rim", json!({"tire": true, "joints": false, "insert": "printed"})).unwrap();
     assert!(h.joints.is_empty() && h.comps.len() == 3);
+    // By default the tire is chambered: no insert, its chambers turned out of it and its spokes
+    // repeated round it, and it is held on the rim.
+    let mut h = Fake::default();
+    let out = build(&mut h, "rim", json!({"tire": true})).unwrap();
+    assert_eq!(out["components"], json!(["Rim 55.9 x 30", "Tire 85 x 35"]));
+    assert_eq!(out["tire"]["insert"]["type"], json!("chambers"));
+    let cut = h.timeline.iter().find(|f| f.name == "Tire 85 x 35 chambers").unwrap();
+    assert_eq!((cut.kind.as_str(), cut.args["operation"].clone()), ("solid.revolve", json!("cut")));
+    let spokes = made(&h, "solid.pattern.circular").into_iter().find(|f| f.name == "Tire 85 x 35 spokes").unwrap();
+    assert_eq!(spokes.args["count"], out["tire"]["insert"]["spokes"]["count"]);
+    let kinds: Vec<&str> = h.args("joint.as_built").iter().map(|j| j["type"].as_str().unwrap()).collect();
+    assert_eq!((kinds, h.args("body.print_face").len()), (vec!["revolute", "rigid"], 2));
 }
 
 #[test]
@@ -347,13 +359,15 @@ fn faces_and_drives() {
 #[test]
 fn a_tire_alone_fits_the_rim_its_form_names() {
     let mut h = Fake::default();
-    let out = build(&mut h, "tire", json!({})).unwrap();
+    let out = build(&mut h, "tire", json!({"insert": "printed"})).unwrap();
     assert_eq!(out["components"], json!(["Tire 85 x 35", "Tire insert 85 x 35"]));
     assert_eq!((out["fits_rim"]["bead_seat_mm"].clone(), out["tread"].clone()), (json!(55.9), json!("blocks")));
-    // Blocks: two rows of diamonds, each drawn once and repeated round the tire.
+    // Blocks: two rows of diamonds, each drawn once and repeated round the tire, and the chamfers
+    // under their tips with them.
     let patterns = made(&h, "solid.pattern.circular");
-    assert_eq!(patterns.len(), 2);
+    assert_eq!(patterns.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Tire 85 x 35 lugs 1 round", "Tire 85 x 35 lugs 2 round", "Tire 85 x 35 lug tips round"]);
     assert!(patterns.iter().all(|p| p.args["count"] == out["lugs_round"]));
+    assert_eq!(patterns[2].args["features"], json!(["Tire 85 x 35 lug tip 1", "Tire 85 x 35 lug tip 2"]));
     // The insert is held in the tire.
     assert_eq!(h.args("joint.as_built")[0]["type"], json!("rigid"));
     // Foam: no insert part, its size in the reply; solid: no hollow.
@@ -369,8 +383,8 @@ fn a_tire_alone_fits_the_rim_its_form_names() {
     // Crawler lugs: two lugs a step.
     let mut h = Fake::default();
     build(&mut h, "tire", json!({"tread": "crawler", "class": "crawler", "lugs": 16})).unwrap();
-    let patterns = made(&h, "solid.pattern.circular");
-    assert_eq!(patterns.len(), 2);
+    let patterns: Vec<_> = made(&h, "solid.pattern.circular").into_iter().filter(|p| p.name.contains(" lug")).collect();
+    assert_eq!(patterns.len(), 3, "two lugs a step, and the one from the inner side's tip");
     assert!(patterns.iter().all(|p| p.args["count"] == json!(16)));
     // Its size typed: a larger tire.
     let mut h = Fake::default();
@@ -887,7 +901,7 @@ fn a_preview_leaves_out_print_faces_joints_vents_and_bridges() {
     let out = build(&mut h, "rim", json!({"tire": true, "beadlock": "ring", "class": "crawler"})).unwrap();
     assert!(h.args("body.print_face").is_empty() && h.joints.is_empty());
     assert!(!h.timeline.iter().any(|f| f.name.contains("bridge") || f.name.ends_with("vent")));
-    assert_eq!(out["components"].as_array().unwrap().len(), 4);
+    assert_eq!(out["components"].as_array().unwrap().len(), 3);
     // Nor is its lugged tire turned round, which on many lugs takes seconds; the run kept turns it.
     assert!(!h.timeline.iter().any(|f| f.name.ends_with(" turned")));
     let mut h = Fake::default();
@@ -1021,12 +1035,12 @@ fn a_wheel_is_changed_in_place_where_the_user_put_it_and_keeps_turning() {
     close(place(&h, occurrences[1]).at, on_rim.then(&user).at);
     assert!((on_rim.at[2] - built[1].at[2]).abs() > 0.1, "the tire moved on the wider rim");
     // Joined again, the rim turned as far as it was.
-    assert_eq!(h.joints.len(), 3);
+    assert_eq!(h.joints.len(), 2);
     assert_eq!(h.joints[0].value, 90.0);
     let kinds: Vec<&str> = h.args("joint.as_built").iter().map(|j| j["type"].as_str().unwrap()).collect();
-    assert_eq!(kinds, ["revolute", "rigid", "rigid"]);
+    assert_eq!(kinds, ["revolute", "rigid"]);
     // Every part marked again on its print face, where it is now.
-    assert_eq!(out["print_faces"].as_array().unwrap().len(), 3);
+    assert_eq!(out["print_faces"].as_array().unwrap().len(), 2);
 }
 
 #[test]
@@ -1047,6 +1061,46 @@ fn a_hub_of_another_style_is_built_again_in_its_component_and_loses_its_pin() {
     assert_eq!(h.joints.len(), 1);
 }
 
+/// The largest tires, chambered with the most spokes and the most lugs and tips, built alone and on
+/// their rims, and each edited to another insert and back: a run and an edit stay well within
+/// SolidCraft's 256 host calls (the run's two progress reports counted too). A tire recorded with
+/// the printed insert, the default before chambers, is still built with it, and an edit turns it
+/// into a chambered one in place.
+#[test]
+fn the_largest_chambered_tire_takes_few_host_calls_and_an_old_insert_still_builds() {
+    let mut most = 0;
+    for (entry, params) in [
+        ("tire", json!({"class": "monster", "tread": "crawler", "firmness": "firm", "lugs": 90})),
+        ("tire", json!({"class": "monster", "tread": "blocks", "firmness": "firm", "lugs": 90})),
+        ("rim", json!({"class": "monster", "tire": true, "tread": "blocks", "firmness": "firm", "beadlock": "ring"})),
+    ] {
+        let mut h = Fake::default();
+        let out = edit(&mut h, entry, params.clone());
+        let tire = if entry == "tire" { &out } else { &out["tire"] };
+        assert_eq!(tire["insert"]["spokes"]["stiffness"], json!("firm"), "{params}");
+        let run = h.calls.len() + 2;
+        h.forget_calls();
+        let mut changed = params.clone();
+        changed["op"] = json!("1");
+        changed["insert"] = json!("printed");
+        edit(&mut h, entry, changed.clone());
+        let to_printed = h.calls.len() + 2;
+        h.forget_calls();
+        changed["insert"] = json!("webs");
+        changed["firmness"] = json!("soft");
+        edit(&mut h, entry, changed);
+        let back = h.calls.len() + 2;
+        most = most.max(run).max(to_printed).max(back);
+        assert!(run <= 200 && to_printed <= 256 && back <= 256, "{params}: {run} calls to build, {to_printed} and {back} to edit");
+    }
+    assert!(most > 40, "{most}");
+    // An old script's printed insert.
+    let mut h = Fake::default();
+    let out = build(&mut h, "tire", json!({"insert": "printed", "class": "crawler", "tread": "crawler"})).unwrap();
+    assert_eq!(out["insert"]["type"], json!("printed"));
+    assert!(!h.timeline.iter().any(|f| f.name.contains("chambers") || f.name.contains("spoke")));
+}
+
 #[test]
 fn a_tire_takes_another_tread_and_its_lugs_follow() {
     let mut h = Fake::default();
@@ -1056,7 +1110,7 @@ fn a_tire_takes_another_tread_and_its_lugs_follow() {
     assert_eq!(out["edited"], json!("in place"));
     let out = edit(&mut h, "tire", json!({"tread": "slick", "op": "1"}));
     assert_eq!((out["edited"].clone(), h.comps[0].id), (json!("rebuilt"), tire));
-    assert!(made(&h, "solid.pattern.circular").iter().all(|p| !p.name.starts_with("Tire")), "a slick has no lugs");
+    assert!(made(&h, "solid.pattern.circular").iter().all(|p| !p.name.contains(" lug")), "a slick has no lugs");
 }
 
 // ---- track -------------------------------------------------------------------------------------

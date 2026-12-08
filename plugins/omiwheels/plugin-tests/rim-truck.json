@@ -14,16 +14,65 @@
         "print_faces": [
           "Rim 71.1 x 42",
           "Beadlock ring 71.1",
-          "Tire 112 x 45",
-          "Tire insert 112 x 45"
+          "Tire 112 x 45"
         ]
       }
     },
     "model": {
-      "body_count": 4,
+      "body_count": 3,
       "total": {
-        "volume_mm3": 248533.3
-      }
+        "volume_mm3": 124655.1
+      },
+      "bodies": [
+        {
+          "name": "Rim 71.1 x 42",
+          "volume_mm3": 32889.97,
+          "bbox": {
+            "min": [
+              -38.05,
+              -38.05,
+              0.0
+            ],
+            "max": [
+              38.05,
+              38.05,
+              42.0
+            ]
+          }
+        },
+        {
+          "name": "Beadlock ring 71.1",
+          "volume_mm3": 6599.658,
+          "bbox": {
+            "min": [
+              -39.05,
+              -39.05,
+              -2.6
+            ],
+            "max": [
+              39.05,
+              39.05,
+              0.0
+            ]
+          }
+        },
+        {
+          "name": "Tire 112 x 45",
+          "volume_mm3": 85165.45,
+          "bbox": {
+            "min": [
+              -56.0,
+              -56.0,
+              -0.3
+            ],
+            "max": [
+              56.0,
+              56.0,
+              44.7
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

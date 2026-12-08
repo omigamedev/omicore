@@ -5,7 +5,7 @@
 //! looks down leans 45°.
 
 use super::tire;
-use super::{closed, entry, hex_field, insert_field, place_fields, readme, rim_fields, round, section_of, short, tidy, tread_field, warn, Ctx};
+use super::{closed, entry, hex_field, insert_field, place_fields, readme, rim_fields, round, section_of, short, spokes_field, tidy, tread_field, warn, Ctx};
 use crate::section::{hexagon, spoke_windows, Class, Hex, Section};
 use crate::{Failure, Host};
 use omicore::hardware::{self, Clearance, Head, Nut, NutEntry, Size, INSERTS};
@@ -66,6 +66,7 @@ pub fn rim() -> Entry {
             .section("Tire"),
         tread_field().when(When::On("tire")),
         insert_field().when(When::On("tire")),
+        spokes_field().when(When::All(vec![When::On("tire"), When::NoneOf("insert", &["printed", "foam", "solid"])])),
         int("vents", "Vent holes", 4, 0, 8).help("Holes 2 mm across through the barrel, under the tire, so air comes and goes as the tire squashes. 4 is usual").link(readme::PRINTING).section("Printing"),
     ];
     f.extend(place_fields(Some((

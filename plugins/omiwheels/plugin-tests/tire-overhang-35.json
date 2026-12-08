@@ -1,14 +1,11 @@
 {
   "entry": "tire",
-  "description": "A buggy tire on a printer whose overhang limit is 35 degrees: the chamfer of its shoulder on the bed and its lugs lean 35 degrees, as the rim's slopes do; a hollow's roof that steep leaves no room for the insert, so it prints solid",
+  "description": "A buggy tire on a printer whose overhang limit is 35 degrees: the chamfer of its shoulder on the bed, its lugs and its chambers' roofs lean 35 degrees, as the rim's slopes do",
   "params": {},
   "design": "overhang-35.sc",
   "expect": {
     "reply": {
       "result": {
-        "insert": {
-          "type": "none"
-        },
         "print_faces": [
           "Tire 85 x 35"
         ]
@@ -17,12 +14,12 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 93288.72
+        "volume_mm3": 49065.33
       },
       "bodies": [
         {
           "name": "Tire 85 x 35",
-          "volume_mm3": 93288.72,
+          "volume_mm3": 49065.33,
           "bbox": {
             "min": [
               -42.5,
