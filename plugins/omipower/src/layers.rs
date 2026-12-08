@@ -74,7 +74,8 @@ pub fn wall_stress(per_mm: f64, arm: f64, t: f64) -> f64 {
 
 /// `load`, a twist, sized when the shear `tau` it puts across the layers (MPa) is within OmiDrive's
 /// house rule for printed parts twisted across their layers: the material's share of
-/// [`omicore::shaft::PRINTED_SHEAR`] (9.2 MPa in PETG); left as it is when not, and for TPU.
+/// [`omicore::shaft::PRINTED_SHEAR`] (9.2 MPa in PETG); short, with the number, when not; left as
+/// it is for TPU.
 pub fn sized_twist(load: Load, material: &str, tau: f64, how: &str) -> Load {
     match twist_holds(material) {
         Some(holds) if tau <= holds + 1e-9 => {
