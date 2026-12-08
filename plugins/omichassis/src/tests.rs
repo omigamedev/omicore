@@ -1934,7 +1934,7 @@ fn an_edit_stays_within_the_host_calls_a_run_has() {
 /// OmiChassis 1 to 13), and each that lands takes its line off this list.
 const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
     ("Ball stud", "the ball's neck:", "an M2 or M2.5 set screw, half in the stud, ends inside its neck; fix scheduled (OmiChassis 12): a longer set screw, or the neck as thick as an M3 stud's"),
-    ("Angle bracket", "the standing leg:", "without gussets, or standing more than four thicknesses over them (a leg far longer than the other); fix scheduled (OmiChassis 13): gussets as tall as the standing leg"),
+    ("Angle bracket", "the standing leg: standing across the layers and bent, which pulls them apart: weak", "without gussets, the user's choice: the gussets reach as far up the standing leg as sizing it needs (OmiChassis 13)"),
     (
         "Arm mount 40",
         "the ears, pushed at the pin along it and across it: standing across the layers and bent, which pulls them apart, and short of its load: buttressed 0 mm in front and 2.5 mm behind at the base, the ear carries across its layers 0.52 times",
@@ -2112,5 +2112,75 @@ fn an_arm_mount_s_ears_are_buttressed_to_carry_across_their_layers_what_a_plain_
         assert!((said - least).abs() < 0.02, "1/{n} {params}: {said} said, {least} measured: {line}");
         assert_eq!(verdict, if sized { "mitigated" } else { "weak" }, "1/{n} {params}: {line}");
         assert_eq!(least >= 0.995, sized, "1/{n} {params}: {least}");
+    }
+}
+
+#[test]
+fn an_angle_bracket_s_gussets_reach_as_far_up_its_standing_leg_as_sizing_it_needs() {
+    // Measured on the sketches drawn: the standing leg's width and thickness, each gusset's web
+    // (its thickness, how deep it reaches off the leg at each height), the push at the top
+    // standing holes. At a height z the leg and the webs' section modulus (the least, I over its
+    // furthest fibre, the fillet left out) over the plain leg's, s · that · lever / (lever − z),
+    // at the least. Where 45° is enough the gussets are 45° as before.
+    for (n, params, material, share, steep) in [
+        (10, json!({"kind": "angle"}), "PETG", 0.46, false),
+        (10, json!({"kind": "angle"}), "ASA", 0.29, false),
+        (10, json!({"kind": "angle", "holes_b": 4, "holes": 1}), "PETG", 0.46, true),
+        (10, json!({"kind": "angle", "holes_b": 6, "holes": 2}), "ASA", 0.29, true),
+        (10, json!({"kind": "angle", "holes_b": 10, "holes": 1}), "ASA", 0.29, true),
+        (8, json!({"kind": "angle", "holes_b": 5, "across": 3}), "PLA", 0.55, true),
+        (28, json!({"kind": "angle"}), "PETG", 0.46, false),
+    ] {
+        let mut h = Fake::default();
+        h.set_param("omi_scale", &n.to_string(), "");
+        h.set_param("print_material", material, "");
+        let out = build(&mut h, "bracket", params.clone()).unwrap();
+        let label = format!("1/{n} {params} {material}");
+        let part = out["components"][0].as_str().unwrap().to_string();
+        let leg = along(&h.sketch(&format!("{part} standing leg profile")).unwrap());
+        let (x0, x1) = leg.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[0]), hi.max(p[0])));
+        let (y0, y1) = leg.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])));
+        let (width, t) = (x1 - x0, y1 - y0);
+        let web = h.sketch(&format!("{part} gusset a profile")).unwrap();
+        let gw = num(&feature(&h, &format!("{part} gusset a")).args["distance"]);
+        // The web's depth off the leg's inside face (y = 0) at a height over the lying leg.
+        let depth = |z: f64| (0..4000).map(|i| -f64::from(i) * 0.01).filter(|y| outline::clearance(&web, [*y, t + z]) > 0.0).fold(0.0, f64::min).abs();
+        // Where the web ends up the leg, its tip just inside the leg face (x = 0.01).
+        let (mut lo, mut hi) = (0.0, 200.0);
+        for _ in 0..40 {
+            let mid: f64 = (lo + hi) / 2.0;
+            if outline::clearance(&web, [0.005, t + mid]) > 0.0 {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let up = lo;
+        let holes = h.sketch(&format!("{part} standing holes profile")).unwrap();
+        let lever = holes.iter().filter_map(|p| match p {
+            outline::Piece::Circle { c, .. } | outline::Piece::Arc { c, .. } => Some(c[1]),
+            _ => None,
+        }).fold(f64::NEG_INFINITY, f64::max) - t;
+        let modulus = |d: f64| {
+            let (a1, a2) = (width * t, 2.0 * gw * d);
+            let y = (a1 * t / 2.0 - a2 * d / 2.0) / (a1 + a2);
+            let i = width * t.powi(3) / 12.0 + a1 * (t / 2.0 - y).powi(2) + 2.0 * gw * d.powi(3) / 12.0 + a2 * (d / 2.0 + y).powi(2);
+            i / (t - y).max(y + d)
+        };
+        let least = (0..200).map(|i| {
+            let z = lever * f64::from(i) / 200.0 + 0.005;
+            share * modulus(depth(z)) / modulus(0.0) * lever / (lever - z)
+        }).fold(f64::INFINITY, f64::min);
+        let (verdict, line) = grain_line(&out, "Angle bracket", "the standing leg:");
+        let said = number_after(&line, "carries across its layers ");
+        assert!((said - least).abs() < 0.01 + 0.01 * said, "{label}: {said} said, {least} measured: {line}");
+        assert_eq!(verdict == "mitigated", least >= 0.995, "{label}: {least} {line}");
+        // 45° where that is enough; steeper, to the leg's top at most, where it is not.
+        let run = depth(0.0);
+        assert_eq!(up > run + 0.05, steep, "{label}: {run} {up}");
+        assert!(up <= num(&out["legs_mm"]["standing"]) - t + 0.02, "{label}: {up}");
+        // Both ends' webs the same.
+        let other = h.sketch(&format!("{part} gusset b profile")).unwrap();
+        assert!(outline::clearance(&other, [-depth(up / 2.0) + 0.05, t + up / 2.0]) > 0.0 && outline::clearance(&other, [-0.05, t + up + 0.1]) < 0.0, "{label}");
     }
 }

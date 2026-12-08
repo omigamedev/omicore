@@ -137,8 +137,13 @@ pub struct L {
     pub standing: f64,
     pub upright: Vec<P>,
     pub upright_d: f64,
-    /// Each gusset's thickness and its legs.
+    /// Each gusset's thickness and its legs: along the lying leg, and (`gusset_up`) up the
+    /// standing one, as far as sizing the standing leg across its layers needs ([`leg_times`]),
+    /// which is `times`; its lever, the top standing holes over the lying leg.
     pub gusset: Option<(f64, f64)>,
+    pub gusset_up: f64,
+    pub times: f64,
+    pub lever: f64,
     /// A tower's standoffs for its shocks' eyes.
     pub standoff: Option<Standoff>,
     /// A tower printed on its end, as it is when the printer takes it so ([`build_tower`]).
@@ -436,7 +441,7 @@ fn l_of(kind: &str, grid: &Grid, holes: &Holes, t: f64, edge: f64, fillet: f64, 
     let lying: Vec<P> = (0..n_lying).flat_map(|k| xs.iter().map(move |&x| [x, -(d0 + f64::from(k) * p)])).collect();
     let lying_len = d0 + f64::from(n_lying - 1) * p + edge;
     let rows = counts[1];
-    let (standing, upright, upright_d, margin) = if tower {
+    let (standing, upright, upright_d, margin): (f64, Vec<P>, f64, f64) = if tower {
         let d = shock_pilot(ctx);
         let e = (p / 2.0).max(d / 2.0 + EDGE);
         let lowest = height - e - f64::from(rows - 1) * p;
@@ -451,7 +456,58 @@ fn l_of(kind: &str, grid: &Grid, holes: &Holes, t: f64, edge: f64, fillet: f64, 
     };
     let gusset = gussets.then(|| (t, 0.8 * lying_len.min(standing)));
     let width = f64::from(n_x - 1) * p + 2.0 * (margin + gusset.map_or(0.0, |g| g.0));
-    Ok(L { width, lying, lying_len, standing, upright, upright_d, gusset, standoff: None, on_end: false })
+    // An angle bracket's gussets reach up its standing leg as far as sizing it across its layers
+    // needs, at 45° where that is enough, to its top at most (a tower's are its own).
+    let share = grain::across(&ctx.printer.material).map_or(1.0, |a| a.0);
+    let lever = upright.iter().map(|q| q[1] - t).fold(0.0, f64::max).max(1.0);
+    let (gusset_up, times) = match gusset {
+        Some((gw, run)) if !tower => {
+            let times = |up: f64| leg_times(width, t, gw, run, up, lever, share);
+            let up = if times(run) >= 1.0 || times(standing) < 1.0 {
+                if times(run) >= 1.0 { run } else { standing }
+            } else {
+                let (mut lo, mut hi) = (run, standing);
+                for _ in 0..40 {
+                    let mid = (lo + hi) / 2.0;
+                    if times(mid) >= 1.0 {
+                        hi = mid;
+                    } else {
+                        lo = mid;
+                    }
+                }
+                ((hi * 10.0).ceil() / 10.0).min(standing)
+            };
+            (up, times(up))
+        }
+        Some((_, run)) => (run, share),
+        None => (0.0, share),
+    };
+    Ok(L { width, lying, lying_len, standing, upright, upright_d, gusset, gusset_up, times, lever, standoff: None, on_end: false })
+}
+
+/// What an angle bracket's standing leg, `width` by `t`, carries across its layers, with a gusset
+/// `gw` thick at each end reaching `run` along the lying leg and `up` the standing one, as a share
+/// of what the plain leg carries along them, both pushed `lever` over the lying leg: the least over
+/// its height. At a height z the section is the leg and the two gussets' webs (as deep as the
+/// gussets reach there, the fillet left out), bent by the push times (lever − z); a section bends
+/// as its least section modulus, I over its furthest fibre, so s · Z(z) / Z(plain) · lever / (lever − z).
+pub fn leg_times(width: f64, t: f64, gw: f64, run: f64, up: f64, lever: f64, share: f64) -> f64 {
+    const STEPS: u32 = 400;
+    let modulus = |depth: f64| {
+        let (a1, y1) = (width * t, t / 2.0);
+        let (a2, y2) = (2.0 * gw * depth, -depth / 2.0);
+        let y = (a1 * y1 + a2 * y2) / (a1 + a2);
+        let i = width * t.powi(3) / 12.0 + a1 * (y1 - y).powi(2) + 2.0 * gw * depth.powi(3) / 12.0 + a2 * (y2 - y).powi(2);
+        i / (t - y).max(y + depth)
+    };
+    let plain = modulus(0.0);
+    (0..STEPS)
+        .map(|i| {
+            let z = lever * f64::from(i) / f64::from(STEPS);
+            let depth = if up > 0.0 { run * (1.0 - z / up).max(0.0) } else { 0.0 };
+            share * modulus(depth) / plain * lever / (lever - z)
+        })
+        .fold(f64::INFINITY, f64::min)
 }
 
 /// A tower's standoffs, for shocks as wide as the form's `shock_diameter` (0: the shock the shock
@@ -777,10 +833,6 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     Ok(out)
 }
 
-/// How far a standing leg reaches over its gussets, in its thicknesses, for them still to size it:
-/// past that the plate over them bends across the layers as if they were not there.
-const GUSSET_REACH: f64 = 4.0;
-
 /// A bracket's grain, as it prints (the steering's post is the steering's own).
 fn bracket_grain(ctx: &Ctx, plan: &Plan) -> grain::Grain {
     match &plan.shape {
@@ -788,11 +840,18 @@ fn bracket_grain(ctx: &Ctx, plan: &Plan) -> grain::Grain {
         Shape::L(l) => {
             let what = if plan.kind == "tower" { "the tower's plate" } else { "the standing leg" };
             let leg = grain::bend(what, grain::Z);
-            // The gussets size the leg only where they reach: the plate standing over them is no
-            // more than GUSSET_REACH times its thickness.
             let leg = match l.gusset {
-                Some((gw, g)) if plan.kind != "tower" && l.standing - g <= GUSSET_REACH * plan.thickness + 1e-9 => {
-                    leg.sized(format!("a {} mm fillet inside the corner and two {} mm gussets {} mm long, {} mm of the leg standing over them", mm(plan.fillet), mm(gw), mm(g), mm((l.standing - g).max(0.0))))
+                Some((gw, g)) if plan.kind != "tower" => {
+                    let how = format!(
+                        "a {} mm fillet inside the corner and two {} mm gussets {} mm along the lying leg and {} mm up, it carries across its layers {:.2} times what the plain leg carries along them, where that is least, pushed at its top holes, {} mm up",
+                        mm(plan.fillet),
+                        mm(gw),
+                        mm(g),
+                        mm(l.gusset_up),
+                        (l.times * 100.0).floor() / 100.0,
+                        mm(l.lever)
+                    );
+                    if l.times >= 1.0 { leg.sized(how) } else { leg.short(how) }
                 }
                 _ => leg,
             };
@@ -940,12 +999,12 @@ fn build_l(run: &mut Run, name: &str, ctx: &Ctx, plan: &Plan, l: &L, out: &mut V
     extrude(run, name, "fillet", Hand::DRAWN, side(-w), &fillet, 0.0, l.width, Op::Join, json!({}))?;
     if let Some((gw, g)) = l.gusset {
         // Webs at the ends, their 45° sides facing up.
-        let web = vec![polygon(&[[0.01, t - 0.01], [0.01, t + g], [-g, t - 0.01]])];
+        let web = vec![polygon(&[[0.01, t - 0.01], [0.01, round(t + l.gusset_up)], [-g, t - 0.01]])];
         extrude(run, name, "gusset a", Hand::DRAWN, side(-w), &web, 0.0, gw, Op::Join, json!({}))?;
         extrude(run, name, "gusset b", Hand::DRAWN, side(w - gw), &web, 0.0, gw, Op::Join, json!({}))?;
     }
     holes_along_y(run, name, "standing holes", ctx, &l.upright, l.upright_d, t + 0.5, t + 1.0)?;
-    out["gussets_mm"] = l.gusset.map_or(Value::Null, |(gw, g)| json!({"thickness": round(gw), "legs": round(g)}));
+    out["gussets_mm"] = l.gusset.map_or(Value::Null, |(gw, g)| json!({"thickness": round(gw), "legs": round(g), "up": round(l.gusset_up)}));
     if plan.kind == "tower" {
         // The shocks' screws: through an eye, a washer and a standoff, then the plate's pilot.
         tower_out(ctx, plan, l, out, hardware);
