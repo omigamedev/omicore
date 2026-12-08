@@ -20,8 +20,26 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 23810.42
-      }
+        "volume_mm3": 21535.11
+      },
+      "bodies": [
+        {
+          "name": "Battery holder 2S2P AA",
+          "volume_mm3": 21535.11,
+          "bbox": {
+            "min": [
+              -40.5,
+              -34.1,
+              0.0
+            ],
+            "max": [
+              40.5,
+              34.1,
+              14.725
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

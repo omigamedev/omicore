@@ -18,7 +18,8 @@ scheduled one by one. OmiDrive's have since landed or been accepted: see
 
 Two checks run, one that knows the loads and one that does not.
 
-**1. Declared grain (omicore `grain`, wired end to end in OmiChassis, OmiDrive and OmiWheels).**
+**1. Declared grain (omicore `grain`, wired end to end in OmiChassis, OmiDrive, OmiWheels and
+OmiPower).**
 
 Each entry declares the main service loads of each printed body once its print face is marked:
 
@@ -184,15 +185,15 @@ part takes it. A fix is a proposal, with its cost.
 | 7 | OmiChassis | C-hub jaws (OmiChassis 4) | They stand on the spine, and cornering pulls them off it | A screw down each jaw into the spine, or the C-hub turned |
 | 8 | OmiChassis | Shock tower plate (OmiChassis 3) | A 50 mm plate standing on its foot; gussets only near the foot | Print the tower on its side, the L profile in the bed's plane |
 | 9 | OmiChassis | Body post (OmiChassis 2) | 60 mm standing; the reply already says PETG or nylon with four walls | Print it lying, or an M3 threaded rod through it |
-| 10 | OmiPower | Battery holder snap lips | 1.6 mm walls flex across the layers at every cell change (fatigue) | Walls of 2.4 mm and 12° lips (2 g); PETG |
+| 10 | OmiPower | Battery holder snap lips | 1.6 mm walls flex across the layers at every cell change (fatigue): 1.17 to 1.33% in AA, about 0.74% allowed in PETG | **Done in OmiPower**: the part turned in place. Slits up through the floor beside each cradle free the side walls into beams along the holder, held by its end walls, so the lips flex them along the layers: 0.5% for 2 AA and about 1.6% for 2 D at the default 20°, against PETG's 1.6% for a snap flexed again and again; the reply gives the strain and warns past it (steep lips on small cells). Lighter: 15.0 to 14.0 cm³ for 2 AA |
 | 11 | OmiWheels, OmiDrive, OmiChassis | Screws threaded into pilots lying in the layers: OmiWheels hub clamp, set-screw and adaptor screws (tapped by default); OmiDrive's horizontal set screws in standing hubs and cups; OmiChassis knuckles' ball-stud pilots and the hub carrier's camber stud (OmiChassis 6); OmiChassis rod ends' threaded rod hole (OmiChassis 7) | A pull tears the layers above and below the thread; tightening splits the boss along a layer | A nut: the pockets exist in OmiWheels' hubs (**Screw holds in: Nut**; the default stays tapped in OmiWheels, as recorded designs and scripts keep their raw inputs: accepted); a captive nut or insert elsewhere; a nut trap across the rod end's shank |
 | 12 | OmiDrive, OmiGears | Bevel ring gears with δ above 45° (the differential's 40:13 ring, the hypoid ring) | The teeth stand within about 18° of upright | 25° pressure angle, a bigger module, PA or PETG. No orientation fixes a crown-like gear. |
 | 13 | OmiGears | Geneva driver's printed crank pin | It stands, and takes a knock at every slot entry | A hole for a steel dowel or M3 screw (form field) |
-| 14 | OmiPower | Servo mount printed ear pins (Ø1.65 micro, Ø2.85 standard) | Sheared at their root layer by the servo's torque | Default `fixing` to the servo's own screws (free) |
+| 14 | OmiPower | Servo mount printed ear pins (Ø1.65 micro, Ø2.85 standard) | Bent at their root layer by the servo's stall torque, its horn 10 mm out | **Accepted in OmiPower** (#85): pins are the recorded default, and a default change would move recorded designs. The reply now says the pins only locate the ears and names the servo's screws, whose pilots stand along the layers |
 | 15 | OmiChassis | Servo mount posts (OmiChassis 8) | Blocks the servo's width standing on the base, bent by the servo's torque | 45° gussets |
 | 16 | OmiDrive | Gearbox idler journals | Printed standing even with Steel shafts on (the help text says otherwise). Half B's socket only partly holds them. | **Done in OmiDrive**: an M3 screw from half B through each idler's post and journal, free in the journal, threaded in half A's shoulder and floor, its head sunk where a length sold falls short; half B's socket 0.05 mm deeper than the journal goes in, so the screw cannot pinch the idler. Where the idlers' shaft is 4 mm or less (1/12 and smaller) the journal is too thin round an M3: accepted |
 | 17 | OmiGears | Gear-train compound gear | The pinion's torque crosses the layers at its root | 2–3 steel pins or M2 screws through gear and pinion |
-| 18 | OmiPower | TT motor cradle walls | Bare 3 mm walls standing, bent by the wheel's side loads | 45° gussets, or 4–5 mm walls (2 g) |
+| 18 | OmiPower | TT motor cradle walls | Bare 3 mm walls standing, bent by the wheel's side loads | **Done in OmiPower**: the walls are 3 mm over √(what the material keeps across its layers), 4.5 mm in PETG, so they carry across their layers what 3 mm carried along them. The screws are M3 × 35 now, not × 30 |
 | 19 | OmiWheels | Rim barrel and lips | A 1.4 mm barrel standing with a sharp inside corner at the face | **Done in OmiWheels**: a 45° chamfer ring inside the barrel's root, 1.5 times the wall, 1.2 to 3 mm (2 mm at 1/10, about 1.2 g), at least the wall on a small rim's face, less beside the vents; the windows stop at its foot. Beside a beadlock's nut pockets or inserts it stops short, under the wall: accepted (tapped: 1.8 mm). A dish meets the barrel at 45° already. The lips' hoop stands: strong |
 | 20 | OmiWheels | Track centre knuckle's press fit | The hole lies in the layers, so its hoop splits along one | **Done in OmiWheels**: the default barrel keeps three lines round the pin's loose hole (rule 4), the default pitch long enough for it (8 mm from 1/16 down, was 7; 10 mm at 1/16 with a 0.6 mm nozzle, was 8.5). A pitch typed too short for three lines keeps the barrel it had (7 mm; 9 mm at 1/8 with printed pins on a 0.2 mm nozzle, where the sprocket's hub has no room between thicker barrels): accepted. The scale's centre grows to what a typed tooth count needs on the longer pitch |
 | 21 | OmiDrive | End M3 pilots in lying shafts (half-shafts, stubs, the slipper's top shaft) | 1.25 mm of wall round a screw lying in the layers | The steel shaft option, or an E-clip or cross pin |
@@ -242,6 +243,16 @@ OmiDrive's `ACCEPTED_WEAK` cites the ranked numbers above, under issue #85.
   three lines.
 - **The gearbox's posts with printed pins** (#85): Screws on runs an M3 through each into half A's
   floor.
+
+### OmiPower, its accepted list
+
+OmiPower's `ACCEPTED_WEAK` names each body exactly and each load's whole words, under #85:
+- **14, the printed ear pins** of the standard and the micro servo, on posts and on a bracket.
+  They are the recorded default. The reply says they bend off at stall and names the screws.
+- **A clamp's lips at 30° and steeper.** Every motor the clamp holds is listed. These lips are
+  asked for: the default is 20°. Even walls two printed lines thick strain more than the material
+  takes across its layers when the motor snaps in. The reply names the steepest lips the walls
+  take, and the cable tie holds the motor without them.
 
 ### OmiWheels, its accepted list
 
@@ -392,23 +403,49 @@ Up is the part's own Z.
 | track | idler, road wheels | face down | bore or seats standing; the rim and its sides pressed | strong | — |
 | track | tensioner | flat | pulled in the layers; the hole standing; the slots pressed | strong | — |
 
-### OmiPower, OmiMold, OmiPrint (read from the code; declarations to follow)
+### OmiPower (declared in code)
+
+These rows are read from the declarations that the sweep test checks. The sweep builds:
+- every entry's defaults, and each one's largest, at every scale from 1/5 to 1/32;
+- every host case;
+- every cell with every contact it takes, every cover and every wire exit, and lips of 0, 30
+  and 45°;
+- every motor with every mount it takes, brackets 2 and 10 mm thick, and clamp lips from 0 to 45°;
+- every servo, mount, fixing, horn and spline;
+- every pack, style and lead notch.
+
+The loads are PETG's numbers, the default material:
+- a knock is 20 g;
+- a contact spring pushes 10 N;
+- a servo stalls at 2.2 kg·cm (micro) or 20 kg·cm (standard), its horn 10 mm out;
+- a motor weighs 4 g/cm³ over its body's cylinder.
+
+"Sized" means the stress across the layers is under what PETG holds across them (20.7 MPa), or,
+for a snap, the strain under what it takes.
+
+| Entry | Body | On the bed | Main loads and their direction | Verdict | Fix |
+|---|---|---|---|---|---|
+| battery | holder | base down | the lips flex the side walls, which are now beams along X between the end walls, in the layers; the end walls are pushed out by the springs, across; the plates pressed; a printed spring's beams flex in the layers; the strap bars bend in the layers; the wires bear on their exits | strong; the end walls are sized (8.4 MPa for 2 AA) | the lips turned (ranked 10) |
+| battery, tray | walls behind lid grooves | base down | the lid, pushed up by the contents knocked at 20 g, pries the walls off their necks, across | sized: 1.1 MPa for 2 AA, 4.5 for a 2S box | — |
+| battery, 9V | holder | base down | a block knocked against its pocket's end wall, across | sized: 7.1 MPa | — |
+| battery, coin | holder | base down | the strip's lips bend in the layers; the rim beside its slots is pulled up, across | rim sized: 1 MPa | — |
+| battery, tray | slide lid | flat | bent in the layers | strong | — |
+| tray | tray, box | floor down | the pack, knocked against a wall, bends it off the floor, across | sized: a wall that would not hold the knock is thickened outward (a 2S tray's end walls are 2.34 mm, a 2S box's 2.93) | walls thickened where they need it |
+| motor-mount, plate | plate | flat | pressed under the screws; the motor's knock and torque, and the pinion's pull on the slot webs, all in the layers | strong | — |
+| motor-mount, bracket | bracket | base down | the face is bent off the base by the motor's knock, torque and pinion pull, across; the pinion pulls the motor up the slots, across | the face is sized: its gussets rise to within 4 thicknesses of its top (21.8 mm up a 540's face, 15 before); the slots are held by the screws' clamp | taller gussets (ranked 23's rule) |
+| motor-mount, clamp | clamp | base down | the lips flex the walls once, across; a side knock bends the walls, across; the tie presses | the lips are sized by strain: walls from 2.4 mm down to two lines, as thin as the lips need (1.7 mm on a 280); weak at 30° and steeper, accepted | walls thinned to the lips' strain |
+| motor-mount, TT | cradle | base down | the walls are bent off the base by the gearbox, across; squeezed by the screws; the screws carry the gearbox | sized: 4.5 mm walls, 3 mm over √0.46 | thicker walls (ranked 18) |
+| servo-mount, posts | mount | base down | the ears push the posts' tops, across; printed pins bent at the root, across; pilots for the servo's screws standing | posts sized (13.2 MPa standard); pins weak, accepted; pilots strong | ranked 14: accepted |
+| servo-mount, bracket | bracket | plate down | the plate in the layers; the leg is bent off the plate, across; pins and pilots as on posts | leg sized: its gussets rise to within 4 thicknesses of its top | taller gussets where the leg is taller |
+| servo-mount | printed horn | arm down | the hub twisted from the spline down to the arm, across; teeth and arm in the layers; the horn's screw presses | sized: 9 MPa of shear for a standard's 25T | — |
+| servo-mount | horn plate | flat | bent in the layers; pressed under the screws | strong | — |
+
+### OmiMold, OmiPrint (read from the code; declarations to follow)
 
 OmiLaser cuts every part from sheet, so nothing of it is judged.
 
 | Plugin | Entry | Body | On the bed | Main loads and their direction | Verdict | Proposed fix (cost) |
 |---|---|---|---|---|---|---|
-| OmiPower | battery | holder's snap lips | floor down | 1.6 mm walls flex across the layers | **weak** | 2.4 mm walls, 12° lips |
-| OmiPower | battery, tray | walls behind lid grooves | floor down | a 0.84 mm neck pulled across by the lid | **weak** (real for a LiPo box) | three lines behind the groove |
-| OmiPower | battery, tray | slide lid, 9V holder, coin holder | flat or floor down | in the layers; compression | strong | — |
-| OmiPower | tray | rails | floor down | 8 mm rails standing, side loads | weak but mitigated: the straps press the pack down | a 45° fillet at the root |
-| OmiPower | servo-mount, posts | ear pins (printed) | base down | sheared at the root layer | **weak** | the servo's own screws by default |
-| OmiPower | servo-mount, bracket | leg | plate down | bent across the layers at the root | weak but mitigated: two 45° gussets | gussets the full height |
-| OmiPower | servo-mount | printed horn | arm down | torque from the spline across a few layers | weak but mitigated: the horn screw clamps them | — |
-| OmiPower | motor-mount, plate | plate | flat | in the layers; face screws clamp | strong | — |
-| OmiPower | motor-mount, bracket | face | base down | bent across at the root | weak but mitigated: gussets | gussets to 0.7 of the face |
-| OmiPower | motor-mount, clamp | snap walls | base down | flex across, at assembly only; a cable tie holds the motor | weak but mitigated | — |
-| OmiPower | motor-mount, TT | cradle walls | base down | 3 mm walls bent across, no gussets | **weak** | 45° gussets, or 4–5 mm walls (2 g) |
 | OmiMold | mold, ring-mold, mold-box | pieces, base, lid, core, sectors, frame | as they lie | clamped by steel screws; resin pressure; stubby keys and pins | strong | — |
 | OmiMold | mold-box, cut | sprue post, vent pins, pour rods | standing | pulled out of the silicone; Ø2 vents | weak (consumable) | steel wire vents, or rods printed lying |
 | OmiPrint | fastener | holes in the user's body | its print face | inserts and pilots on side faces lie in the layers | n/a | warn when an insert or pilot lies in the layers |
@@ -466,7 +503,7 @@ standing on its marked print face, with the default profile (PETG, 0.2 mm layers
   - The motor brackets (380, 540 in two cases, 775, Brushless 42 mm) no longer warn. Their warned
     neck was the 1–2.5 mm web beside the motor's hole, which the plate ties together over the
     hole: it now carries only the hole's height, 5–7 mm. Their face plate as a whole stays under
-    the line, at 5.2. The OmiPower table still proposes their gussets reach 0.7 of the face.
+    the line, at 5.2. Their gussets now rise to within four thicknesses of the face's top.
   - The body post's warned neck moved from the web beside its clip's hole to the whole post over
     its foot: 11.2 thicknesses under 58 mm.
   - The U-joint crosses on their corners would have warned at their bottom sliver, carrying the

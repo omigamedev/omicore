@@ -18,8 +18,26 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 12247.46
-      }
+        "volume_mm3": 11125.61
+      },
+      "bodies": [
+        {
+          "name": "Battery holder 1x18650",
+          "volume_mm3": 11125.61,
+          "bbox": {
+            "min": [
+              -49.5,
+              -11.175,
+              0.0
+            ],
+            "max": [
+              49.5,
+              11.175,
+              18.275
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

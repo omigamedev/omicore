@@ -16,8 +16,26 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 16816.72
-      }
+        "volume_mm3": 18948.79
+      },
+      "bodies": [
+        {
+          "name": "Battery tray 2S",
+          "volume_mm3": 18948.79,
+          "bbox": {
+            "min": [
+              -72.115,
+              -30.685,
+              0.0
+            ],
+            "max": [
+              72.115,
+              30.685,
+              10.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

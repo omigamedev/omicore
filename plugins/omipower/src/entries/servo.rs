@@ -9,9 +9,10 @@
 //! the bracket's leg stands with pointed teardrop holes, and a horn prints arm down with its spline
 //! opening upward.
 
-use super::{extrude, finish_part, grid_field, mm, readme, reference_field, round, settings, xz, yz, Op};
+use super::{extrude, finish_part, grid_field, mm, note, readme, reference_field, round, settings, xz, yz, Op};
 use crate::grid::Grid;
 use crate::hardware::{pt_hole, Material};
+use crate::layers::{self, GUSSET_REACH, HORN_ARM};
 use crate::model::{Place, Run};
 use crate::outline::{polygon, Piece, P};
 use crate::schema::{choice, num, opt, Entry, Opt, Params, When};
@@ -20,8 +21,31 @@ use crate::settings::{Printer, Scale};
 use crate::shapes::{centred, circle, rect, slot, teardrop, triangle};
 use crate::sketch::Plane;
 use crate::{Failure, Host};
+use omicore::grain;
 use serde_json::{json, Value};
 use std::f64::consts::PI;
+
+/// What a servo's ears carry at stall: the horn's side load, the stall torque over [`HORN_ARM`],
+/// pushing the output, and the torque itself, the ears' holes `xe` either side of the case's
+/// middle taking it as a couple. Each of `n` holes takes its share of both: N.
+fn ear_force(s: &Servo, n: usize) -> f64 {
+    let torque = layers::servo_torque(s.key);
+    let xe = s.holes[0] / 2.0;
+    (torque / HORN_ARM + torque / xe) / n as f64
+}
+
+/// The stress across the layers at the roots of the printed pins under the ears, `pin` across:
+/// each bends there, pushed by its share of [`ear_force`] half the ear's thickness up. MPa.
+fn pins_stress(s: &Servo, pin: f64) -> f64 {
+    layers::pin_stress(ear_force(s, s.ear_holes().len()), s.ear_thickness / 2.0, pin)
+}
+
+/// The printed pins under the ears, `pin` across, as [`pins_stress`] bends them.
+fn pins_load(s: &Servo, pin: f64, material: &str) -> grain::Load {
+    let sigma = pins_stress(s, pin);
+    let what = grain::bend("the printed pins, the ears pushing on them", grain::Z);
+    layers::sized(what, material, sigma, &format!("at their roots, Ø{} pins under the {} servo's stall torque, {} kg·cm, its horn {} mm out", mm(round(pin)), s.key, round(layers::servo_torque(s.key) / layers::GRAVITY / 10.0), mm(HORN_ARM)))
+}
 
 const SERVOS: [Opt; 2] = [
     opt("micro", "Micro (9 g, SG90 class)").tip("23.1 × 11.9, its ears 32.2 over with a hole each, 27.9 apart, their underside 15.8 up").image("pictures/servo-micro.png"),
@@ -130,7 +154,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let body = run.body();
     let output = [servo.output[0], 0.0, base_z + servo.output[1]];
     let horn_index = match (horn, &plate) {
-        ("printed", _) => Some(printed_horn(&mut run, horn_stem.as_deref().unwrap_or("Servo horn"), &spline, p.num("spline_fit"), arm, hub, printer, preview, output, &mut out)?),
+        ("printed", _) => Some(printed_horn(&mut run, horn_stem.as_deref().unwrap_or("Servo horn"), servo.key, &spline, p.num("spline_fit"), arm, hub, printer, preview, output, &mut out)?),
         ("adaptor", Some(plate)) => Some(adaptor(&mut run, horn_stem.as_deref().unwrap_or("Servo horn plate"), plate, printer, preview, output, &mut out)?),
         _ => None,
     };
@@ -142,6 +166,21 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     }
     if let Some(i) = shown {
         run.fixed_on(i, mount);
+    }
+    // Printed pins locate the ears; where they cannot carry the servo's stall, the reply says
+    // what can.
+    if pins && layers::across(&printer.material).is_some_and(|holds| pins_stress(&servo, pin) > holds) {
+        note(
+            &mut out,
+            "notes",
+            vec![format!(
+                "the printed pins locate the ears but bend off at the {} servo's stall torque, its horn {} mm out ({} MPa across their layers, more than {} holds): where it works hard, hold it with its screws",
+                servo.key,
+                mm(HORN_ARM),
+                (pins_stress(&servo, pin) * 10.0).round() / 10.0,
+                printer.material
+            )],
+        );
     }
     let mut hardware = Vec::new();
     if !pins {
@@ -206,6 +245,18 @@ fn posts(run: &mut Run, name: &str, s: &Servo, t: f64, pins: bool, pin: f64, pil
         extrude(run, name, "pilot holes", Plane::Across(top - depth), &ears.iter().map(|&c| circle(c, pilot.0 / 2.0)).collect::<Vec<_>>(), 0.0, depth + 1.0, Op::Cut)?;
     }
     finish_part(run, name, &[[0.0, -half[1], 0.0]], [0.0, -half[1] + 1.2, 0.0], printer, preview)?;
+    // The posts stand: the ears push their tops, the horn's side load along X and Y and the
+    // torque's couple along Y, and they bend at their roots across the layers. A post is the
+    // case's width along Y and `inner` to `outer` along X.
+    let material = printer.material.as_str();
+    let torque = layers::servo_torque(s.key);
+    let (b, push, couple) = (outer - inner, torque / HORN_ARM / 2.0, torque / s.holes[0]);
+    let sigma = (6.0 * push * s.ear_height / (w * b * b)).max(6.0 * (push + couple) * s.ear_height / (b * w * w));
+    let posts = layers::sized(grain::bend("the posts, the ears pushing their tops", grain::Z), material, sigma, &format!("at their roots under the {} servo's stall torque, its horn {} mm out", s.key, mm(HORN_ARM)));
+    let mut g = layers::grain(printer, "on its base, the posts standing").load(posts);
+    g = if pins { g.load(pins_load(s, pin, material)) } else { g.load(grain::thread("the pilots, the servo's screws cut in them", grain::Z)) };
+    g = g.load(grain::bend("the base, bolted to the grid", grain::X));
+    run.layers(g);
     out["size_mm"] = json!([round(2.0 * half[0]), round(2.0 * half[1]), round(top + if pins { s.ear_thickness + 1.0 } else { 0.0 })]);
     out["posts_mm"] = json!({"height": round(s.ear_height), "apart": round(2.0 * inner)});
     out["grid_holes"] = json!(holes.len());
@@ -232,7 +283,11 @@ fn bracket(run: &mut Run, name: &str, s: &Servo, t: f64, pins: bool, pin: f64, p
     let leg = t + 2.0 * pitch;
     extrude(run, name, "leg", Plane::Across(0.0), &[rect([-half_x, y0], [half_x, y0 + t])], 0.0, leg, Op::Join)?;
     let gusset = (leg - t).min(y1 - y0 - t - 2.0).min(12.0) * 0.8;
-    let web = triangle([y0 + t - 0.2, t - 0.2], gusset + 0.2, gusset + 0.2);
+    // Up the leg to within GUSSET_REACH of its thickness of its top, so the leg standing over
+    // them does not bend off the plate across its layers; along the plate as before.
+    let standing = leg - t;
+    let rise = gusset.max(standing - GUSSET_REACH * t).min(standing);
+    let web = triangle([y0 + t - 0.2, t - 0.2], gusset + 0.2, rise + 0.2);
     extrude(run, name, "gusset -X", yz(), std::slice::from_ref(&web), -half_x, gusset_t, Op::Join)?;
     extrude(run, name, "gusset +X", yz(), &[web], half_x - gusset_t, gusset_t, Op::Join)?;
     if pins {
@@ -250,6 +305,23 @@ fn bracket(run: &mut Run, name: &str, s: &Servo, t: f64, pins: bool, pin: f64, p
     }
     let edges = [[0.0, y0, 0.0], [0.0, y1, 0.0], [-half_x, (y0 + y1) / 2.0, 0.0], [half_x, (y0 + y1) / 2.0, 0.0]];
     finish_part(run, name, &edges, [-half_x + 1.2, y1 - 1.2, 0.0], printer, preview)?;
+    // The plate lies, the servo hanging through it; the leg stands, the plate's loads bending it
+    // off the plate across its layers, the gussets bracing it (OmiChassis' brackets' rule).
+    let material = printer.material.as_str();
+    let over = (standing - rise).max(0.0);
+    let leg_load = grain::bend("the leg, the servo's loads bending it off the plate", grain::Z);
+    let leg_load = if over <= GUSSET_REACH * t + 1e-9 {
+        leg_load.sized(format!("two {} mm gussets {} mm up it, {} mm of the leg standing over them, within {GUSSET_REACH} times its {} mm", mm(gusset_t), mm(round(rise)), mm(round(over)), mm(t)))
+    } else {
+        leg_load
+    };
+    let mut g = layers::grain(printer, "on its plate, the leg standing").load(grain::bend("the plate, the servo's torque and its horn's pull carried to the leg", grain::X)).load(leg_load);
+    g = if pins { g.load(pins_load(s, pin, material)) } else { g.load(grain::thread("the pilots, the servo's screws cut in them", grain::Z)) };
+    if grid.is_some() {
+        g = g.load(grain::press("the leg, bolted to the grid", grain::Y));
+    }
+    run.layers(g);
+    out["gussets_mm"] = json!({"along_plate": round(gusset), "up_leg": round(rise)});
     out["size_mm"] = json!([round(2.0 * half_x), round(y1 - y0), round(leg)]);
     out["cut_out_mm"] = json!([round(l + 2.0 * room), round(w + 2.0 * room)]);
     out["grid_holes"] = json!(holes);
@@ -261,7 +333,7 @@ fn bracket(run: &mut Run, name: &str, s: &Servo, t: f64, pins: bool, pin: f64, p
 /// holes every 3 mm out to `arm`, and the horn's screw through the hub. Placed on the servo's
 /// output, turned over, turning about it. Returns its index.
 #[allow(clippy::too_many_arguments)]
-fn printed_horn(run: &mut Run, stem: &str, spline: &Spline, fit: f64, arm: f64, hub: f64, printer: &Printer, preview: bool, output: [f64; 3], out: &mut Value) -> Result<usize, Failure> {
+fn printed_horn(run: &mut Run, stem: &str, servo_key: &str, spline: &Spline, fit: f64, arm: f64, hub: f64, printer: &Printer, preview: bool, output: [f64; 3], out: &mut Value) -> Result<usize, Failure> {
     let (hub_h, arm_t, depth) = (5.0, 2.4, 3.5);
     let (index, name) = run.part(stem)?;
     extrude(run, &name, "hub", Plane::Across(0.0), &[circle([0.0, 0.0], hub / 2.0)], 0.0, hub_h, Op::New)?;
@@ -279,6 +351,19 @@ fn printed_horn(run: &mut Run, stem: &str, spline: &Spline, fit: f64, arm: f64, 
     }
     extrude(run, &name, "holes", Plane::Across(-0.5), &holes, 0.0, hub_h + 1.0, Op::Cut)?;
     finish_part(run, &name, &[], [0.0, (hub / 2.0 + screw) / 2.0, 0.0], printer, preview)?;
+    // The spline's layers take the torque in and the arm's give it out lower down: the hub
+    // between them twists across its layers. The arm and the teeth lie in them.
+    let material = printer.material.as_str();
+    let torque = layers::servo_torque(servo_key);
+    let tau = layers::tube_shear(torque, hub, spline.diameter + room);
+    let twist = layers::sized(grain::twist("the hub, from the spline down to the arm", grain::Z), material, tau, &format!("round the spline, under the {servo_key} servo's stall torque, {} kg·cm", round(torque / layers::GRAVITY / 10.0)));
+    run.layers(
+        layers::grain(printer, "arm down, the spline opening up")
+            .load(twist)
+            .load(grain::bend("the spline's teeth, driven round by the output", grain::X))
+            .load(grain::bend("the arm, pulling its linkage", grain::X))
+            .load(grain::press("the hub, held down on the output by the horn's screw", grain::Z)),
+    );
     // Turned over onto the output: its spline's mouth down on the output's top.
     run.place(index, Place::about_x(PI).then(&Place::shift([output[0], output[1], output[2] + hub_h])));
     out["horn"] = json!({"spline": spline.name, "bore_mm": round(spline.diameter + room), "arm_mm": round(arm), "holes_at_mm": radii, "hub_mm": round(hub)});
@@ -321,6 +406,11 @@ fn adaptor(run: &mut Run, stem: &str, plate: &HornPlate, printer: &Printer, prev
     let (index, name) = run.part(stem)?;
     extrude(run, &name, "bar", Plane::Across(0.0), &plate.pieces, 0.0, thick, Op::New)?;
     finish_part(run, &name, &[[0.0, -plate.width / 2.0, 0.0]], plate.face, printer, preview)?;
+    run.layers(
+        layers::grain(printer, "flat")
+            .load(grain::bend("the bar, the horn driving its linkage", grain::X))
+            .load(grain::press("the bar, held on the bought horn by its screws", grain::Z)),
+    );
     // Over the bought horn, about 2.5 thick on the output.
     run.place(index, Place::shift([output[0], output[1], output[2] + 2.5]));
     out["horn_plate"] = json!({"length_mm": round(plate.length), "screws_at_mm": plate.radius, "grid_holes": plate.grid_holes});

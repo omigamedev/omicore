@@ -22,8 +22,26 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 13756.91
-      }
+        "volume_mm3": 12905.09
+      },
+      "bodies": [
+        {
+          "name": "Battery holder 1xcustom",
+          "volume_mm3": 12905.09,
+          "bbox": {
+            "min": [
+              -59.5,
+              -15.625,
+              0.0
+            ],
+            "max": [
+              59.5,
+              15.625,
+              14.725
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

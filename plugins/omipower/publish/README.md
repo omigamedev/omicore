@@ -107,7 +107,11 @@ above that, weld the cells into a pack with a BMS.
 ### The holder
 
 - **Snap lips**: the walls wrap over the cells by the angle you give (20° by default), so the cells
-  snap in. The angle is the lips' overhang, so it is checked against the printer's limit.
+  snap in. The angle is the lips' overhang, so it is checked against the printer's limit. A wall
+  standing on the floor would flex across its layers at every cell change, so slits up through
+  the floor beside each cradle free the side walls into beams along the holder, held by its end
+  walls: the lips flex them along their layers. The reply gives the strain (0.5% for AA in PETG)
+  and warns when it is more than the material takes.
 - **Cover**: none, a **printed slide lid** that slides along X into 45° grooves near the top of the
   side walls (from the + end), or **strap slots** in flanges either side for a hook-and-loop strap:
   two along a holder over 90 mm long, one along a shorter one, as many as fit with 4 mm beside
@@ -151,12 +155,17 @@ its shaft, its boss and how deep its screws may go. The mount's relief is 0.6 mm
 boss; a boss of **0** is a flat face, and the relief is 0.6 mm larger than the shaft.
 
 **Mounts**: a **face plate** (the motor's face against its underside, its shaft up through it,
-grid holes round it), an **L-bracket** (a base with grid holes, a standing face plate and two 45°
-gussets, the motor lying along X over the base and sliding up the face towards its gear), or a
+grid holes round it), an **L-bracket** (a base with grid holes, a standing face plate and two
+gussets rising to within four thicknesses of its top, so the face does not bend off the base across
+its layers; the motor lies along X over the base and slides up the face towards its gear), or a
 **clamp** (a cradle whose walls snap over the body, with slots for a cable tie) for cans whose
-faces have no holes, N20s and TTs. An N20's round can goes in the cradle, its flats top and bottom
-so the lips hold its round sides, and its 12 × 10 gearbox past the clamp's end. A TT's clamp is a
-cradle of two walls with its screws' holes. Outrunners bolt by their back to a plate or a bracket.
+faces have no holes, N20s and TTs. A clamp's walls are as thin as its lips need to snap over the
+motor once without straining more than the material takes across its layers (2.4 mm down to two
+printed lines); for lips steeper than its thinnest walls take, the reply names the steepest. An
+N20's round can goes in the cradle, its flats top and bottom so the lips hold its round sides, and
+its 12 × 10 gearbox past the clamp's end. A TT's clamp is a cradle of two walls with its screws'
+holes, 3 mm over the square root of what the material keeps across its layers (4.5 mm in PETG), and
+two M3 × 35 screws with nuts. Outrunners bolt by their back to a plate or a bracket.
 **Keep the vents clear** widens the boss relief to the screws on vented cans.
 
 ### Screw depth and mesh slots
@@ -194,8 +203,10 @@ reply warns when the printer's material is PLA.
 
 An **ear mount** stands the servo between two posts under its ears, with a notch in one for its
 wire; an **L-bracket** holds it through a cut-out in a plate, its ears on the plate, with a leg of
-grid holes and gussets. The ears are held by **printed pins** under their holes, or by the
-servo's own screws in pilot holes (EJOT's pilot rules for your material).
+grid holes and gussets rising to within four thicknesses of its top. The ears are held by
+**printed pins** under their holes, or by the servo's own screws in pilot holes (EJOT's pilot rules
+for your material). The pins only locate the ears: at the servo's stall torque they would bend off
+across their layers, and the reply says so; where the servo works hard, use its screws.
 
 A **printed horn** has the servo's spline (15T, 21T, 25T micro, 23T, 24T or 25T: Futaba 25T, Hitec
 24T, JR 23T), prints arm down with the spline opening upward, and turns on the servo's output. A
@@ -219,7 +230,9 @@ bar of grid holes that the horn screws to, so the servo drives grid parts.
 A **tray** is a floor with rails round the pack and slots either side for straps (as many as fit
 along the pack); a **box** has walls to the pack's top and a printed slide lid. The lead notch, 16
 mm wide, is in the +X end wall, leaving a wall's thickness of it either side (so the pack is 20 mm
-wide or more with 2 mm walls), or in the side near the end (a pack 24 mm long or more). The room
+wide or more with 2 mm walls), or in the side near the end (a pack 24 mm long or more). A pack
+knocked at 20 g bends the walls off the floor across their layers, so a wall that would not hold it
+is thickened outward and the reply says so: a 2S tray's end walls are 2.34 mm. The room
 round the pack is the printer's loose fit
 (0.55 mm) unless you set it. The reply of a LiPo tray carries the storage and charging limits:
 store at 3.80 V a cell, charge to 4.20 V at most (4.35 V for HV), in a fireproof container.
@@ -250,6 +263,8 @@ flat) without supports:
   teardrops, and a motor bracket's face holes teardrops cut flat within the printer's longest
   bridge, slotted upright;
 - a horn prints arm down, its spline opening upward;
+- every printed body names its loads against its layers in the reply (`layer_lines`): what lies in
+  them, and what crosses them and what it is sized for;
 - edges on the bed are chamfered against elephant's foot (twice the printer's elephant foot,
   0.3 to 0.6 mm; 0.4 mm on the P2S), and the print face is marked well inside the flat face, clear
   of the chamfer and of every hole through the floor.

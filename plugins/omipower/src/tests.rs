@@ -744,7 +744,7 @@ fn brackets_lay_their_holes_flat_and_clamps_wrap_the_body() {
         assert!(out["notes"][0].as_str().unwrap().contains("gearbox past the clamp's +X end"), "{n20}");
     }
     let (_, out) = built("motor-mount", json!({"style": "clamp", "motor": "tt"}));
-    assert_eq!(out["hardware"], json!(["2 × M3 × 30 screw through the gearbox, with 2 × M3 nut"]));
+    assert_eq!(out["hardware"], json!(["2 × M3 × 35 screw through the gearbox, with 2 × M3 nut"]));
 }
 
 #[test]
@@ -1144,3 +1144,334 @@ fn merge(into: &mut Value, from: &Value) {
         into[k] = v.clone();
     }
 }
+
+// ---- Layer lines ------------------------------------------------------------------------------
+
+/// The weak loads OmiPower keeps, each a body's exact name, the exact words of its load (its line
+/// up to the first ": ") and why, with the issue that schedules its fix.
+const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
+    ("Servo mount standard", "the printed pins, the ears pushing on them", "printed pins only locate the ears (the form says so): at stall, with the horn 10 mm out, they bend off across their layers; the reply says so and names the servo's screws, the other fixing, which cut their thread in pilots standing along the layers; #85: a steel pin through each ear"),
+    ("Servo mount micro", "the printed pins, the ears pushing on them", "as the standard servo's ear mount's (#85)"),
+    ("Servo bracket standard", "the printed pins, the ears pushing on them", "as the standard servo's ear mount's (#85)"),
+    ("Servo bracket micro", "the printed pins, the ears pushing on them", "as the standard servo's ear mount's (#85)"),
+    ("Motor clamp 540", "the walls' lips, flexed out as the motor snaps in", "lips of 30° and more, asked for, not the 20° default: even walls two lines thick strain more than the material takes across its layers snapping over the motor once; the reply names the steepest the walls take, and the cable tie holds the motor without them; #85"),
+    ("Motor clamp 130", "the walls' lips, flexed out as the motor snaps in", "as the 540's clamp's (#85)"),
+    ("Motor clamp 180", "the walls' lips, flexed out as the motor snaps in", "as the 540's clamp's (#85)"),
+    ("Motor clamp 280", "the walls' lips, flexed out as the motor snaps in", "as the 540's clamp's (#85)"),
+    ("Motor clamp 380", "the walls' lips, flexed out as the motor snaps in", "as the 540's clamp's (#85)"),
+    ("Motor clamp 445", "the walls' lips, flexed out as the motor snaps in", "as the 540's clamp's (#85)"),
+    ("Motor clamp 550", "the walls' lips, flexed out as the motor snaps in", "as the 540's clamp's (#85)"),
+    ("Motor clamp 775", "the walls' lips, flexed out as the motor snaps in", "as the 540's clamp's (#85)"),
+    ("Motor clamp 25D", "the walls' lips, flexed out as the motor snaps in", "as the 540's clamp's (#85)"),
+    ("Motor clamp 37D", "the walls' lips, flexed out as the motor snaps in", "as the 540's clamp's (#85)"),
+    ("Motor clamp N20", "the walls' lips, flexed out as the motor snaps in", "as the 540's clamp's (#85)"),
+    ("Motor clamp Brushless 540", "the walls' lips, flexed out as the motor snaps in", "as the 540's clamp's (#85)"),
+    ("Motor clamp Brushless 2845", "the walls' lips, flexed out as the motor snaps in", "as the 540's clamp's (#85)"),
+    ("Motor clamp Brushless 42 mm", "the walls' lips, flexed out as the motor snaps in", "as the 540's clamp's (#85)"),
+];
+
+/// The scales the sweep runs every entry's defaults at.
+const SWEEP_SCALES: [&str; 11] = ["5", "6", "8", "12", "14", "16", "18", "20", "24", "28", "32"];
+
+/// The sweep's runs that are refused, as the form refuses them: each a run's label. None: every
+/// scale takes every entry's defaults and its largest, and the presets are built as the form
+/// offers them.
+const SWEEP_REFUSED: &[&str] = &[];
+
+/// A run of the sweep: its label, the entry, its inputs, and the design's parameters it runs in.
+type SweepRun = (String, &'static str, Value, Vec<(&'static str, String)>);
+
+/// Every run the layer-lines sweep makes: each entry's defaults; every host case's inputs (at its
+/// design's printer), but edits, refusals and recorded designs; each entry's defaults and its
+/// largest at every scale; every preset an entry offers (every cell, motor, servo and pack) with
+/// every way to mount, contact, cover and fix it; and the sizes a verdict depends on.
+fn sweep_runs() -> Vec<SweepRun> {
+    let mut runs: Vec<SweepRun> = Vec::new();
+    let mut add = |entry: &'static str, params: Value, design: Vec<(&'static str, String)>| {
+        let at = design.iter().find(|(k, _)| *k == "omi_scale").map(|(_, v)| format!(" at 1/{v}")).unwrap_or_default();
+        runs.push((format!("{entry} {params}{at}"), entry, params, design));
+    };
+    for e in entries::all() {
+        add(e.name, json!({}), vec![]);
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("plugin-tests");
+    let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(Result::ok).map(|f| f.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+    files.sort();
+    for path in files {
+        let case: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let design = case.get("design").and_then(Value::as_str).unwrap_or_default();
+        let entry = entries::all().into_iter().map(|e| e.name).find(|n| Some(*n) == case["entry"].as_str());
+        let Some(entry) = entry else { continue };
+        if case["expect"].get("error").is_some() || design.starts_with("recorded-") {
+            continue;
+        }
+        let params = case["params"].clone();
+        match design {
+            "" => add(entry, params, vec![]),
+            "elephant-foot-0.3.sc" => add(entry, params, vec![("print_elephant_foot", "0.3".into())]),
+            other => panic!("{}: a design the sweep does not know, {other}", path.display()),
+        }
+    }
+    for scale in SWEEP_SCALES {
+        for (entry, params) in [
+            ("battery", json!({})),
+            ("battery", json!({"cell": "18650-any", "contact": "spring", "parallel": 2, "cover": "lid"})),
+            ("tray", json!({})),
+            ("tray", json!({"style": "box"})),
+            ("motor-mount", json!({})),
+            ("motor-mount", json!({"style": "bracket"})),
+            ("motor-mount", json!({"style": "clamp", "motor": "280"})),
+            ("servo-mount", json!({"fixing": "screws"})),
+            ("servo-mount", json!({"style": "bracket", "fixing": "screws", "horn": "adaptor"})),
+        ] {
+            add(entry, params, vec![("omi_scale", scale.to_string())]);
+        }
+    }
+    let choices = |entry: &str, key: &str| -> Vec<&'static str> {
+        let e = entries::find(entry).unwrap();
+        match &e.fields.iter().find(|f| f.key == key).unwrap().ty {
+            schema::Ty::Choice { options, .. } => options.iter().map(|o| o.value).collect(),
+            _ => panic!("{entry} {key} is not a choice"),
+        }
+    };
+    for cell in choices("battery", "cell") {
+        // A contact the form refuses for a cell (a printed spring for a Li-ion, a leaf for 18650s
+        // of every top) is left out: its refusal is another test's.
+        let takes = |contact: &str| build(&mut Fake::default(), "battery", json!({"cell": cell, "contact": contact})).is_ok();
+        for contact in choices("battery", "contact").into_iter().filter(|c| takes(c)) {
+            for cover in choices("battery", "cover") {
+                for exit in choices("battery", "wire_exit") {
+                    add("battery", json!({"cell": cell, "contact": contact, "cover": cover, "wire_exit": exit}), vec![]);
+                }
+            }
+        }
+        for lips in [0, 30, 45] {
+            add("battery", json!({"cell": cell, "contact": "spring", "lips": lips}), vec![]);
+        }
+        add("battery", json!({"cell": cell, "contact": "spring", "layout": "line", "series": 4, "parallel": 2}), vec![]);
+    }
+    for (series, parallel) in [(1, 1), (8, 1), (2, 4), (4, 2)] {
+        add("battery", json!({"series": series, "parallel": parallel}), vec![]);
+        add("battery", json!({"series": series, "parallel": parallel, "cover": "strap", "grid": "none"}), vec![]);
+    }
+    for motor in choices("motor-mount", "motor") {
+        let m = motors::motor(motor);
+        for style in choices("motor-mount", "style") {
+            // The styles the form refuses a motor are refused before anything is built.
+            let fits = match (style, m) {
+                ("clamp", Some(m)) => m.kind != motors::Kind::Outrunner,
+                (_, Some(m)) => m.bolts(),
+                _ => true,
+            };
+            if fits {
+                add("motor-mount", json!({"motor": motor, "style": style}), vec![]);
+            }
+        }
+        if m.is_some_and(|m| m.bolts()) {
+            add("motor-mount", json!({"motor": motor, "style": "bracket", "thickness": 2}), vec![]);
+            add("motor-mount", json!({"motor": motor, "style": "bracket", "thickness": 10}), vec![]);
+        }
+        if m.is_some_and(|m| m.kind != motors::Kind::Outrunner && m.kind != motors::Kind::Tt) {
+            for lips in [0, 15, 30, 45] {
+                add("motor-mount", json!({"motor": motor, "style": "clamp", "lips": lips}), vec![]);
+            }
+        }
+    }
+    for servo in choices("servo-mount", "servo") {
+        for style in choices("servo-mount", "style") {
+            for fixing in choices("servo-mount", "fixing") {
+                for horn in choices("servo-mount", "horn") {
+                    add("servo-mount", json!({"servo": servo, "style": style, "fixing": fixing, "horn": horn}), vec![]);
+                }
+                add("servo-mount", json!({"servo": servo, "style": style, "fixing": fixing, "thickness": 2}), vec![]);
+                add("servo-mount", json!({"servo": servo, "style": style, "fixing": fixing, "thickness": 10, "grid": "toy"}), vec![]);
+            }
+        }
+        for spline in choices("servo-mount", "spline") {
+            add("servo-mount", json!({"servo": servo, "fixing": "screws", "horn": "printed", "spline": spline}), vec![]);
+        }
+    }
+    for pack in choices("tray", "pack") {
+        for style in choices("tray", "style") {
+            for notch in choices("tray", "lead_notch") {
+                add("tray", json!({"pack": pack, "style": style, "lead_notch": notch}), vec![]);
+            }
+            // Thin walls: a box's need room for its lid's grooves.
+            add("tray", json!({"pack": pack, "style": style, "wall": if style == "box" { 1.5 } else { 1.2 }, "straps": 4}), vec![]);
+        }
+    }
+    runs
+}
+
+/// Builds a sweep's run, in a design holding its parameters.
+fn sweep_build(entry: &str, params: &Value, design: &[(&'static str, String)]) -> Result<Value, Failure> {
+    let mut h = Fake::default();
+    for (k, v) in design {
+        h.set_param(k, v, if *k == "omi_scale" { "" } else { "mm" });
+    }
+    build(&mut h, entry, params.clone())
+}
+
+/// The weak lines of a reply: its body and the line, each.
+fn weak_lines(out: &Value) -> Vec<(String, String)> {
+    let mut weak = Vec::new();
+    for l in out["layer_lines"].as_array().into_iter().flatten() {
+        let body = l["body"].as_str().unwrap_or_default();
+        for line in l.get("weak").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+            weak.push((body.to_string(), line.to_string()));
+        }
+    }
+    weak
+}
+
+/// Whether [`ACCEPTED_WEAK`]'s `k`th entry is `body`'s `line`: the body's whole name, and the
+/// load's whole words.
+fn accepts(k: usize, body: &str, line: &str) -> bool {
+    let (b, what, why) = ACCEPTED_WEAK[k];
+    body == b && line.strip_prefix(what).is_some_and(|rest| rest.starts_with(": ")) && !why.is_empty()
+}
+
+/// Every printed body every run of the sweep makes declares its loads against its layers, none is
+/// weak but those [`ACCEPTED_WEAK`] lists, every acceptance is needed by a run, and the runs
+/// refused are those [`SWEEP_REFUSED`] lists.
+#[test]
+fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
+    let runs = sweep_runs();
+    assert!(runs.len() > 700, "{} runs", runs.len());
+    let mut broken = Vec::new();
+    let mut refused = Vec::new();
+    let mut seen = vec![false; ACCEPTED_WEAK.len()];
+    for (label, entry, params, design) in &runs {
+        let out = match sweep_build(entry, params, design) {
+            Ok(out) => out,
+            Err(Failure::Input(field, why)) => {
+                refused.push((label.clone(), format!("{field} {why}")));
+                continue;
+            }
+            Err(e) => panic!("{label}: {e:?}"),
+        };
+        assert!(out["print_faces"].as_array().is_some_and(|f| !f.is_empty()), "{label}: nothing printed");
+        broken.extend(omicore::grain::audit(&out, &[]).into_iter().filter(|b| b.ends_with("declares no loads")).map(|b| format!("{label}: {b}")));
+        for (body, line) in weak_lines(&out) {
+            match (0..ACCEPTED_WEAK.len()).find(|&k| accepts(k, &body, &line)) {
+                Some(k) => seen[k] = true,
+                None => broken.push(format!("{label}: {body}: {line}")),
+            }
+        }
+    }
+    broken.sort();
+    broken.dedup();
+    assert!(broken.is_empty(), "{} weak or undeclared:\n{}", broken.len(), broken.join("\n"));
+    let mut got: Vec<&str> = refused.iter().map(|(l, _)| l.as_str()).collect();
+    got.sort();
+    let mut want = SWEEP_REFUSED.to_vec();
+    want.sort();
+    assert_eq!(got, want, "the runs refused:\n{}", refused.iter().map(|(l, why)| format!("{l}: {why}")).collect::<Vec<_>>().join("\n"));
+    for (k, seen) in seen.iter().enumerate() {
+        assert!(seen, "{:?} accepts a weak load no run has", ACCEPTED_WEAK[k]);
+    }
+}
+
+/// The parts this audit fixed print with no weak load at all, with their defaults and the presets
+/// that were weak: every body printed declares its loads under its own name.
+#[test]
+fn the_fixed_parts_print_with_no_weak_load() {
+    for (entry, params) in [
+        ("battery", json!({})),
+        ("battery", json!({"cover": "lid"})),
+        ("battery", json!({"cover": "strap"})),
+        ("battery", json!({"cell": "9v", "cover": "lid"})),
+        ("battery", json!({"cell": "cr2032"})),
+        ("tray", json!({})),
+        ("tray", json!({"style": "box"})),
+        ("motor-mount", json!({})),
+        ("motor-mount", json!({"style": "bracket"})),
+        ("motor-mount", json!({"style": "bracket", "motor": "775", "thickness": 2})),
+        ("motor-mount", json!({"style": "clamp"})),
+        ("motor-mount", json!({"style": "clamp", "motor": "n20"})),
+        ("motor-mount", json!({"style": "clamp", "motor": "130"})),
+        ("motor-mount", json!({"style": "clamp", "motor": "tt"})),
+        ("servo-mount", json!({"fixing": "screws", "horn": "printed"})),
+        ("servo-mount", json!({"style": "bracket", "fixing": "screws", "horn": "adaptor"})),
+    ] {
+        let (_, out) = built(entry, params.clone());
+        assert_eq!(weak_lines(&out), vec![], "{entry} {params}");
+        let declared: Vec<&str> = out["layer_lines"].as_array().unwrap().iter().map(|l| l["body"].as_str().unwrap()).collect();
+        let printed: Vec<&str> = out["print_faces"].as_array().unwrap().iter().map(|b| b.as_str().unwrap()).collect();
+        assert_eq!(declared, printed, "{entry} {params}");
+        assert!(out.get("warnings").is_none(), "{entry} {params}: {}", out["warnings"]);
+    }
+}
+
+/// What the fixes come to, in the replies: the battery's lips flex along the layers, the tray's
+/// end walls and the TT cradle's walls are thick enough across them, the brackets' gussets reach
+/// up their faces, a clamp's walls are as thin as its lips need, and a servo's pins say so.
+#[test]
+fn the_standing_parts_are_sized_for_their_loads() {
+    let (_, out) = built("battery", json!({}));
+    assert_eq!(out["lips"], json!({"reach_mm": 0.272782, "wall_gives_mm": 0.310711, "slits_mm": 0.7, "lipped_mm": [18.943334], "strain_pct": 0.5, "material_takes_pct": 1.6}));
+    let lines = &out["layer_lines"][0];
+    assert!(lines["strong"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().starts_with("the side walls, flexed out by the lips at each cell change, beams along X between the end walls: ")));
+    // A 377 g 2S pack knocked at 20 g: 2.34 mm end walls, the sides as asked.
+    let (_, out) = built("tray", json!({}));
+    assert_eq!(out["walls_mm"], json!({"sides": 2.0, "ends": 2.34}));
+    let (_, out) = built("tray", json!({"style": "box"}));
+    assert_eq!(out["walls_mm"], json!({"sides": 2.0, "ends": 2.93}));
+    // 3 mm over √0.46 in PETG; 3 mm over √0.55 in PLA.
+    let (_, out) = built("motor-mount", json!({"style": "clamp", "motor": "tt"}));
+    assert_eq!(out["walls_mm"], json!(4.5));
+    let mut h = design(&[("print_material", json!("PLA"))]);
+    let out = build(&mut h, "motor-mount", json!({"style": "clamp", "motor": "tt"})).unwrap();
+    assert_eq!(out["walls_mm"], json!(4.1));
+    // The 540's bracket: its face stands 37.8 over a 4 mm base, the gussets 21.8 up it.
+    let (_, out) = built("motor-mount", json!({"style": "bracket"}));
+    assert_eq!(out["gussets_mm"], json!({"along_base": 15.0, "up_face": 21.8}));
+    let (_, out) = built("servo-mount", json!({"style": "bracket"}));
+    assert_eq!(out["gussets_mm"], json!({"along_plate": 9.6, "up_leg": 9.6}));
+    // A 280's clamp: 1.7 mm walls for its 20° lips; at 30° the thinnest walls strain too much,
+    // and the reply names the steepest they take.
+    let (_, out) = built("motor-mount", json!({"style": "clamp", "motor": "280"}));
+    assert_eq!(out["cradle_mm"]["walls"], json!(1.7));
+    assert!(out.get("warnings").is_none());
+    let (_, out) = built("motor-mount", json!({"style": "clamp", "motor": "280", "lips": 30}));
+    assert!(out["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().starts_with("its lips at 30° strain its walls")), "{}", out["notes"]);
+    assert_eq!(out["warnings"].as_array().unwrap().len(), 1);
+    let (_, out) = built("servo-mount", json!({}));
+    assert!(out["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().starts_with("the printed pins locate the ears but bend off")), "{}", out["notes"]);
+}
+
+/// SolidCraft gives a run 256 host calls, a progress report one of them. The runs that make the
+/// most, found by building every combination of every entry's choices and its counts' ends (13,608
+/// holders, 1,026 mounts, 504 servo mounts, 378 trays), and the edits that make the most, from the
+/// defaults to them: counted exactly, so that a step more is seen, with the progress reports
+/// added (a holder reports twice, and once more for its lid, and every run once when done).
+#[test]
+fn the_largest_runs_leave_room_in_a_runs_host_calls() {
+    let worst = json!({"cell": "aa", "contact": "flexure", "cover": "lid", "grid": "omi", "series": 1, "parallel": 1});
+    let mut h = Fake::default();
+    build(&mut h, "battery", worst).unwrap();
+    assert_eq!(h.calls.len() + 3, WORST_CREATE_CALLS);
+    let mut h = Fake::default();
+    edit(&mut h, "battery", json!({}));
+    h.forget_calls();
+    edit(&mut h, "battery", json!({"contact": "spring", "cover": "lid", "grid": "none", "series": 1, "op": "1"}));
+    assert_eq!(h.calls.len() + 3, WORST_EDIT_CALLS);
+    for (entry, params) in [
+        ("tray", json!({"style": "box", "straps": 0, "grid": "none"})),
+        ("motor-mount", json!({"motor": "180", "style": "bracket"})),
+        ("servo-mount", json!({"servo": "standard", "style": "bracket", "fixing": "screws", "horn": "printed", "grid": "none"})),
+    ] {
+        let mut h = Fake::default();
+        edit(&mut h, entry, json!({}));
+        h.forget_calls();
+        let mut given = params.clone();
+        given["op"] = json!("1");
+        edit(&mut h, entry, given);
+        assert!(h.calls.len() < WORST_EDIT_CALLS, "{entry} {params}: {} host calls", h.calls.len());
+    }
+    assert!(WORST_EDIT_CALLS.max(WORST_CREATE_CALLS) + 2 <= 256);
+}
+
+/// [`the_largest_runs_leave_room_in_a_runs_host_calls`]'s counts.
+const WORST_CREATE_CALLS: usize = 44;
+const WORST_EDIT_CALLS: usize = 83;

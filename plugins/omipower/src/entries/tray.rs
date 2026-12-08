@@ -5,6 +5,8 @@
 
 use super::{bed_face, extrude, face_point, finish_part, floor_field, grid_field, mm, note, readme, round, settings, strap_places, strap_slots, wall_field, Base, Lid, Op};
 use crate::grid::Grid;
+use crate::layers::{self, GRAVITY, KNOCK, PACK_DENSITY};
+use omicore::grain;
 use crate::outline::Piece;
 use crate::packs::{self, Chemistry, Pack, LIPO_NOTES};
 use crate::schema::{above, choice, int, num, opt, Entry, Opt, Params, When};
@@ -61,6 +63,41 @@ pub fn entry() -> Entry {
 /// The notch for a pack's leads. // proposal: room for a 2S pack's main and balance leads
 const NOTCH: f64 = 16.0;
 
+/// The walls round a pack, sized for its knock: a pack thrown against a wall bends it at its foot
+/// across the layers. The pack's mass is its size's ([`PACK_DENSITY`]); a knock of [`KNOCK`] g
+/// pushes it on the end walls, or the side walls, along their length less a notch in them, at
+/// its middle's height or the wall's top, whichever is lower (it tips over a rail's top). A wall
+/// is thickened outward from the one asked for, to two decimals, until its foot holds that
+/// across the layers ([`layers::across`]): the pocket stays the pack's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Walls {
+    /// The walls' thickness: along the pack's sides, and across its ends.
+    sides: f64,
+    ends: f64,
+    /// The pack's mass, in g, and the greatest stress its knock puts across the walls' layers.
+    mass: f64,
+    stress: f64,
+}
+
+impl Walls {
+    fn plan(pack: &Pack, inner: [f64; 2], stand: f64, wall: f64, notch: &str, material: &str) -> Walls {
+        let [l, w, h] = pack.size;
+        let mass = l * w * h / 1000.0 * PACK_DENSITY;
+        let push = mass / 1000.0 * KNOCK * GRAVITY;
+        let arm = stand.min(h / 2.0);
+        let along = |length: f64| push / length.max(1.0);
+        let (ends, sides) = (along(inner[1] - if notch == "end" { NOTCH } else { 0.0 }), along(inner[0] - if notch == "side" { NOTCH } else { 0.0 }));
+        // Up to 10 mm, the form's thickest wall.
+        let thick = |q: f64| match layers::across(material) {
+            Some(holds) => wall.max(((6.0 * q * arm / holds).sqrt() * 100.0).ceil() / 100.0).min(10.0_f64.max(wall)),
+            None => wall,
+        };
+        let (te, ts) = (thick(ends), thick(sides));
+        let stress = layers::wall_stress(ends, arm, te).max(layers::wall_stress(sides, arm, ts));
+        Walls { sides: ts, ends: te, mass, stress }
+    }
+}
+
 pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let s = settings(host)?;
     let printer = &s.printer;
@@ -78,20 +115,27 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     };
     let [l, w, h] = pack.size;
     let inner = [l + room, w + room];
-    let outer = [inner[0] + 2.0 * wall, inner[1] + 2.0 * wall];
     let boxed = p.choice("style") == "box";
-    let (top, lid) = if boxed {
-        let z = floor + h + room / 2.0 + 0.5;
-        let lid = Lid::new(inner[1] / 2.0, (-inner[0] / 2.0, outer[0] / 2.0), z, wall, printer).map_err(|why| Failure::Input("style", why))?;
-        (z + lid.thickness, Some(lid))
+    let notch = p.choice("lead_notch");
+    // How high the walls stand over the floor: a box's to its lid's underside, and its lid.
+    let stand = if boxed {
+        h + room / 2.0 + 0.5
     } else {
         let rail = p.num("rail_height");
         if rail > h + 1e-9 {
             return Err(Failure::Input("rail_height", format!("is {} mm, higher than the pack, {} mm: choose the box", mm(rail), mm(h))));
         }
-        (floor + rail, None)
+        rail
     };
-    let notch = p.choice("lead_notch");
+    let walls = Walls::plan(&pack, inner, stand, wall, notch, &printer.material);
+    let outer = [inner[0] + 2.0 * walls.ends, inner[1] + 2.0 * walls.sides];
+    let (top, lid) = if boxed {
+        let z = floor + stand;
+        let lid = Lid::new(inner[1] / 2.0, (-inner[0] / 2.0, outer[0] / 2.0), z, walls.sides, printer).map_err(|why| Failure::Input("style", why))?;
+        (z + lid.thickness, Some(lid))
+    } else {
+        (floor + stand, None)
+    };
     if notch == "side" && inner[0] < NOTCH + 8.0 {
         return Err(Failure::Input("lead_notch", format!("a side notch needs a pack {} mm long or more", mm(NOTCH + 8.0))));
     }
@@ -162,6 +206,23 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         lid.cut(&mut run, &name, top)?;
     }
     finish_part(&mut run, &name, &[[0.0, -base.half[1], 0.0]], face, printer, preview)?;
+    let m = printer.material.as_str();
+    let mut g = layers::grain(printer, "on its floor, open side up").load(layers::sized(
+        grain::bend("the walls, the pack knocked against them", grain::Z),
+        m,
+        walls.stress,
+        &format!("at their foot, a {} g {} knocked at {KNOCK} g", walls.mass.round(), if pack.chemistry == Chemistry::Electronics { "box" } else { "pack" }),
+    ));
+    if let Some(lid) = &lid {
+        g = g.load(lid.neck(walls.sides, walls.mass, m));
+    }
+    if straps > 0 {
+        g = g.load(grain::bend("the strap slots' outer bars, pulled by the straps", grain::X));
+    }
+    if grid.is_some() {
+        g = g.load(grain::press("the floor, held on the grid by its pins", grain::Z));
+    }
+    run.layers(g);
     let body = run.body();
     let mut lid_index = None;
     if let Some(lid) = &lid {
@@ -184,6 +245,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         "grid_holes": holes.len(),
         "hardware": hardware,
         "print": {"face": "the floor, open side up", "material": printer.material, "walls_mm": wall},
+        "walls_mm": {"sides": round(walls.sides), "ends": round(walls.ends)},
         "body": body,
     });
     if let Some(g) = grid {
@@ -194,6 +256,19 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     }
     if straps < asked {
         note(&mut out, "notes", vec![format!("{straps} of the {asked} straps asked for fit along the pack")]);
+    }
+    if walls.ends > wall + 1e-9 || walls.sides > wall + 1e-9 {
+        note(
+            &mut out,
+            "notes",
+            vec![format!(
+                "its {} are {} mm thick, not {}: a {} g pack knocked at {KNOCK} g against them would bend thinner ones apart across their layers",
+                if walls.sides > wall + 1e-9 { "walls" } else { "end walls" },
+                mm(round(walls.ends.max(walls.sides))),
+                mm(wall),
+                walls.mass.round()
+            )],
+        );
     }
     run.finish(&mut out)?;
     if lid_index.is_some() {

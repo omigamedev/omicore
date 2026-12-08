@@ -59,7 +59,7 @@ pub fn sized(load: Load, material: &str, sigma: f64, how: &str) -> Load {
     match across(material) {
         Some(holds) if sigma <= holds + 1e-9 => {
             let s = (sigma * 10.0).ceil() / 10.0;
-            load.sized(format!("{s} MPa across its layers {how}, under the {} {material} holds across them", holds.floor()))
+            load.sized(format!("{s} MPa across its layers {how}, under the {} {material} holds across them", (holds * 10.0).floor() / 10.0))
         }
         _ => load,
     }

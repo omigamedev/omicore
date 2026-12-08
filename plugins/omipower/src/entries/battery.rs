@@ -907,7 +907,7 @@ impl Holder {
             g = g.load(grain::snap("the printed springs' beams, flexed across the holder", grain::Y));
         }
         if let Some(lid) = &self.lid {
-            g = g.load(lid_neck(lid, self.wall, self.cells_mass(), self.length, m));
+            g = g.load(lid.neck(self.wall, self.cells_mass(), m));
         }
         if self.cover == Cover::Strap {
             g = g.load(grain::bend("the strap slots' outer bars, pulled by the straps", grain::X));
@@ -1027,16 +1027,6 @@ impl Holder {
     }
 }
 
-/// The necks behind a slide lid's grooves, `wall` thick walls and the lid over `mass` g of cells
-/// `length` long: the knock ([`KNOCK`]) lifts the cells into the lid, whose edges pry the walls
-/// above the grooves off the necks under them, across the layers, about a wall's thickness out.
-pub(crate) fn lid_neck(lid: &Lid, wall: f64, mass: f64, length: f64, material: &str) -> grain::Load {
-    let neck = wall - lid.groove;
-    let per_mm = mass / 1000.0 * KNOCK * GRAVITY / (2.0 * length);
-    let sigma = layers::wall_stress(per_mm, wall, neck);
-    layers::sized(grain::bend("the walls' necks behind the lid's grooves, the lid pushed up", grain::Z), material, sigma, &format!("under {} g of contents knocked at {KNOCK} g", mass.round()))
-}
-
 /// The printed flexure at the −X end face `face` of a row about `y`, `half` wide each side: from the
 /// end wall, a link on the +y side, a beam across, a link on the −y side, a beam across, a link in
 /// the middle and the pusher, whose face stands `f.free` from the wall. One outline, the links
@@ -1140,6 +1130,12 @@ fn base_plate(outside: [f64; 2], grid: Option<(Grid, f64)>, straps: u32, strap_w
 /// The room a 9V's snap clip takes at its terminals' end. // proposal: a clip stands about 8.5 out
 const CLIP: f64 = 10.0;
 
+/// A 9V block's mass, g: an alkaline one's (Duracell's 45.6), a lithium one's 34.
+const NINE_VOLT: f64 = 46.0;
+
+/// The force a coin holder's strip presses its stack with, N: a bound, as [`SPRING_FORCE`] is.
+const STRIP_FORCE: f64 = SPRING_FORCE;
+
 /// A holder of 9V blocks: a pocket each, side by side, lying on their wide face with their snaps
 /// at +X, room for the snap clip, and a slot in the end wall for its wires.
 fn nine_volt(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Result<Value, Failure> {
@@ -1197,6 +1193,27 @@ fn nine_volt(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Resul
     }
     let half_y = base.as_ref().map_or(oy / 2.0, |b| b.half[1]);
     finish_part(&mut run, &name, &[[0.0, -half_y, 0.0]], face, printer, preview)?;
+    // A knock along X throws a block against its pocket's −X end wall, the shortest it bears on;
+    // the pushes on the side walls are spread over the pocket's length.
+    let push = NINE_VOLT / 1000.0 * KNOCK * GRAVITY;
+    let stand = top - floor;
+    let sigma = layers::wall_stress(push / pw, stand.min(pd / 2.0), wall);
+    let mut g = layers::grain(printer, "on its base, open side up").load(layers::sized(
+        grain::bend("the pockets' walls, a block knocked against them", grain::Z),
+        &printer.material,
+        sigma,
+        &format!("at their foot, a {NINE_VOLT} g block knocked at {KNOCK} g against an end"),
+    ));
+    if let Some(lid) = &lid {
+        g = g.load(lid.neck(wall, NINE_VOLT * rows as f64, &printer.material));
+    }
+    if cover == Cover::Strap {
+        g = g.load(grain::bend("the strap slots' outer bars, pulled by the straps", grain::X));
+    }
+    if grid.is_some() {
+        g = g.load(grain::press("the flanges, held on the grid by its pins", grain::Z));
+    }
+    run.layers(g);
     let body = run.body();
     let mut lid_index = None;
     if let Some(lid) = &lid {
@@ -1305,6 +1322,19 @@ fn coin(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Result<Val
     extrude(&mut run, &name, "push holes", Plane::Across(-0.5), &under, 0.0, floor + 1.0, Op::Cut)?;
     let half_y = base.as_ref().map_or(oy / 2.0, |b| b.half[1]);
     finish_part(&mut run, &name, &[[0.0, -half_y, 0.0]], face, printer, preview)?;
+    // The strip's bow pushes its lips up: they lie in the layers. The rim beside each end of the
+    // strip's slot takes their pull up across the layers: two pieces a wall square at each end.
+    let rim = layers::sized(
+        grain::pull("the rim beside the strip's slots, pulled up by its lips", grain::Z),
+        &printer.material,
+        STRIP_FORCE / (4.0 * wall * wall),
+        &format!("under a strip pressing {STRIP_FORCE} N"),
+    );
+    let mut g = layers::grain(printer, "on its base, open side up").load(grain::bend("the strip's lips, pushed up by its bow", grain::Y)).load(rim).load(grain::press("the stacks on their plates", grain::Z));
+    if grid.is_some() {
+        g = g.load(grain::press("the flanges, held on the grid by its pins", grain::Z));
+    }
+    run.layers(g);
     let body = run.body();
     let mut out = json!({
         "cell": cell.name,
