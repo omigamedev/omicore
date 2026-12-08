@@ -840,6 +840,41 @@ mod tests {
     }
 
     #[test]
+    fn a_set_screw_cuts_to_the_flat_and_0_3_mm_past_it_not_to_the_bores_reach() {
+        // The screw is drawn from 0.5 mm outside the part, in along -Y: its cut ends this far
+        // from the axis. A D's flat and a hex's flat are nearer the axis than the bore's reach,
+        // and the cut must stop 0.3 mm beyond the flat, not beyond the reach.
+        use crate::tests::{build, Fake};
+        let cuts = |v: Value, outside: f64| {
+            let mut h = Fake::default();
+            build(&mut h, "coupling", v).unwrap();
+            h.args("solid.extrude")
+                .into_iter()
+                .filter(|a| a["name"].as_str().is_some_and(|n| n.contains("set screw")))
+                .map(|a| outside + 0.5 - a["distance"].as_f64().unwrap())
+                .collect::<Vec<f64>>()
+        };
+        // A sleeve with a D bore in A and a hex bore in B (the defaults).
+        let v = json!({});
+        let p = plan_of(v.clone()).unwrap();
+        let ends = cuts(v, p.radius);
+        assert_eq!(ends.len(), 2, "{ends:?}");
+        for (end, bore) in ends.iter().zip(&p.bores) {
+            let flat = bore.wall(FRAC_PI_2, 0.0);
+            assert!(flat < bore.reach() - 0.1, "{:?}: the flat is not nearer than the reach", bore.shape);
+            assert!((end - (flat - 0.3)).abs() < 2e-3, "{:?}: the cut ends {end} from the axis, the flat is at {flat}", bore.shape);
+        }
+        // A dogbone's cup with a D bore.
+        let v = json!({"kind": "dogbone", "bore_a_shape": "d"});
+        let p = plan_of(v.clone()).unwrap();
+        let ends = cuts(v, p.bone.as_ref().unwrap().cup_out);
+        assert!(!ends.is_empty());
+        let flat = p.bores[0].wall(FRAC_PI_2, 0.0);
+        assert!(flat < p.bores[0].reach() - 0.1);
+        assert!(ends.iter().any(|e| (e - (flat - 0.3)).abs() < 2e-3), "{ends:?} against the flat at {flat}");
+    }
+
+    #[test]
     fn a_clamp_has_room_for_its_screw_heads() {
         let p = plan_of(json!({"kind": "clamp", "bore_a_shape": "round", "bore_b_shape": "round"})).unwrap();
         let s = p.screw.unwrap();
