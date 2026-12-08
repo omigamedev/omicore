@@ -209,7 +209,7 @@ pub struct Run<'h> {
     preview: Option<bool>,
     /// The bodies the run laid on a print face, for the reply.
     print_faces: Vec<String>,
-    /// Each printed body's declared loads ([`Run::layers`]), for the reply's `layers`.
+    /// Each printed body's declared loads ([`Run::layers`]), for the reply's `layer_lines`.
     grains: Vec<(String, crate::grain::Grain)>,
     /// What the run could not do, for the reply's warnings.
     warnings: Vec<String>,
@@ -346,7 +346,7 @@ impl<'h> Run<'h> {
 
     /// Declares the main service loads of the part being built's body and the way its layers run
     /// ([`crate::grain`]), once its print face is marked: [`Run::finish`] gives each such body's
-    /// lines in the reply's `layers`, and a weak load that nothing mitigates in its `warnings`.
+    /// lines in the reply's `layer_lines`, and a weak load that nothing mitigates in its `warnings`.
     /// Declared again for the same body, the last declaration holds. No host call. A preview's
     /// reply is thrown away: it declares nothing, if it was told it is one.
     pub fn layers(&mut self, grain: crate::grain::Grain) {
@@ -772,7 +772,7 @@ impl<'h> Run<'h> {
             out["print_faces"] = json!(self.print_faces);
         }
         if !self.grains.is_empty() {
-            out["layers"] = json!(self.grains.iter().map(|(body, g)| g.report(body)).collect::<Vec<_>>());
+            out["layer_lines"] = json!(self.grains.iter().map(|(body, g)| g.report(body)).collect::<Vec<_>>());
             for (body, g) in &self.grains {
                 self.warnings.extend(g.warnings(body));
             }
@@ -1488,9 +1488,9 @@ mod tests {
         run.layers(Grain::new("PETG", "standing on its base").load(bend("the post", Z)));
         let mut out = json!({});
         run.finish(&mut out).unwrap();
-        assert_eq!(out["layers"].as_array().map(Vec::len), Some(1));
-        assert_eq!(out["layers"][0]["body"], json!("Post"));
-        assert!(out["layers"][0].get("mitigated").is_none());
+        assert_eq!(out["layer_lines"].as_array().map(Vec::len), Some(1));
+        assert_eq!(out["layer_lines"][0]["body"], json!("Post"));
+        assert!(out["layer_lines"][0].get("mitigated").is_none());
         let warnings = out["warnings"].as_array().unwrap();
         assert!(warnings.iter().any(|w| w.as_str().unwrap().starts_with("Post: the post: standing across the layers")), "{warnings:?}");
         assert_eq!(crate::grain::audit(&out, &[]).len(), 1);
@@ -1501,7 +1501,7 @@ mod tests {
         run.layers(Grain::new("PETG", "flat").load(bend("the post", Z)));
         let mut out = json!({});
         run.finish(&mut out).unwrap();
-        assert!(out.get("layers").is_none() && out.get("warnings").is_none());
+        assert!(out.get("layer_lines").is_none() && out.get("warnings").is_none());
     }
 
     #[test]

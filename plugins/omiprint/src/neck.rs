@@ -6,7 +6,7 @@
 //! the least such push is the body's weakest neck.
 //!
 //! Pure geometry over the mesh, no declarations: the parts that know their loads say so in their
-//! reply's `layers` ([`omicore::grain`]). The force is rough: the material's strength along its
+//! reply's `layer_lines` ([`omicore::grain`]). The force is rough: the material's strength along its
 //! layers ([`omicore::grain::along`]) times the share it keeps across them
 //! ([`omicore::grain::across`]), on the section's elastic modulus, the push at the top of what
 //! stands over it; a print's walls, infill and notches change it a good deal either way.
@@ -24,6 +24,10 @@ pub const NECK_SLENDER: f64 = 1.0;
 pub const WARN_SLENDER: f64 = 8.0;
 /// ...and stands this tall or taller (mm): a pin a few millimetres tall is no lever.
 pub const WARN_TALL: f64 = 12.0;
+/// A stack goes on into the island above while its centre moves no more than a lean this far from
+/// upright would move it (degrees): a post leaning over carries all of itself, a coil's wire, its
+/// sections running round the coil far faster than they rise, only its own thickness.
+pub const STACK_LEAN: f64 = 60.0;
 
 /// A section of a body, one island of a slice, and what stands over it.
 #[derive(Clone, Debug, PartialEq)]
@@ -157,13 +161,20 @@ fn islands(loops: Vec<Vec<P>>) -> Vec<Island> {
 
 /// Every neck of the body standing on `bed` along `up`, in at most `most` slices (at most
 /// [`MOST_SLICES`]) a layer (`layer` mm) apart or more, sliced from half a step above the bed: each
-/// island at least a printed line (`line` mm) thick whose stack is at least [`NECK_SLENDER`] times its
-/// thickness.
+/// island at least a printed line (`line` mm) thick whose stack is at least [`NECK_SLENDER`] times
+/// its thickness.
 ///
-/// Cheap, as the run's fuel wants: a slice meets only the triangles that span its height; one that
-/// meets the same upright triangles as the slice below is the same section under less, so it is
-/// skipped; and what stands over an island is read from a grid of cells over the bed, filled
-/// slice by slice.
+/// What stands over an island is its stack: the island in the slice above that covers at least
+/// half of its cells (on a grid of cells over the bed, a cell either way), whose centre has moved
+/// no more than a lean of [`STACK_LEAN`] would move it, then the one over that, and so on. So a
+/// post leaning over carries its whole height; a coil's wire, whose sections run round the coil
+/// far faster than they rise, carries no more than its own thickness; and a stack stops where its
+/// island merges with another, as a web beside a window does in the block over it, which judges
+/// that block's section from there on.
+///
+/// Cheap, as the run's fuel wants: a slice meets only the triangles that span its height, and one
+/// that meets the same upright triangles as the slice below is the same section under less, so it
+/// is not measured again.
 pub fn necks(mesh: &Mesh, up: V3, bed: f64, layer: f64, line: f64, most: usize) -> Vec<Neck> {
     let up = unit(up).unwrap_or([0.0, 0.0, 1.0]);
     let (u, v) = print_axes(up);
@@ -180,47 +191,103 @@ pub fn necks(mesh: &Mesh, up: V3, bed: f64, layer: f64, line: f64, most: usize) 
     }).collect();
     let upright: Vec<bool> = (0..mesh.t.len()).map(|i| dot(mesh.normal(i), up).abs() < 1e-9).collect();
     let grid = Grid::over(&pts);
-    // The slices, bottom up: each one's islands (none for one the same as the slice below) with
-    // the cells they fill, and the cells every island of it fills.
-    let mut found: Vec<(usize, f64, Island, Vec<usize>)> = Vec::new();
-    let mut filled: Vec<Vec<bool>> = Vec::new();
+    // The slices, bottom up, each a list of its islands' places (their cells and centres); an
+    // island measured is in `found`, at its slice and place. A slice the same as the one below
+    // has the same places, measured once.
+    let mut slices: Vec<Vec<Place>> = Vec::new();
+    let mut same: Vec<bool> = Vec::new();
+    let mut found: Vec<(usize, usize, f64, Island)> = Vec::new();
     let mut met_below: Option<Vec<usize>> = None;
     let mut z = base + step / 2.0;
     while z < hi - step / 2.0 {
-        let k = filled.len();
+        let k = slices.len();
         let met: Vec<usize> = (0..mesh.t.len()).filter(|&i| spans[i].0 <= z && spans[i].1 > z).collect();
         if met_below.as_ref() == Some(&met) && met.iter().all(|&i| upright[i]) {
-            filled.push(filled[k - 1].clone());
+            slices.push(slices[k - 1].clone());
+            same.push(true);
             z += step;
             continue;
         }
-        let mut cells = vec![false; grid.n * grid.n];
+        let mut places = Vec::new();
         for island in islands(section(&pts, &mesh.t, &met, z)) {
-            let mine = grid.cells(&island);
-            for &c in &mine {
-                cells[c] = true;
-            }
-            found.push((k, z, island, mine));
+            places.push(Place { cells: grid.cells(&island), centre: island.centre });
+            found.push((k, places.len() - 1, z, island));
         }
-        filled.push(cells);
+        slices.push(places);
+        same.push(false);
         met_below = Some(met);
         z += step;
     }
-    // How many slices up from each the material in each cell runs on without a break.
-    let mut run = vec![vec![0u16; grid.n * grid.n]; filled.len()];
-    for k in (0..filled.len()).rev() {
-        for c in 0..grid.n * grid.n {
-            if filled[k][c] {
-                run[k][c] = 1 + if k + 1 < filled.len() { run[k + 1][c] } else { 0 };
+    // Each place's stack, in slices, from the top down: one more than the stack of the place it
+    // goes on into in the slice above, if it goes on into one that nothing else merges into.
+    let reach = step * STACK_LEAN.to_radians().tan() + 1.5 * grid.cell[0].max(grid.cell[1]);
+    let mut stack: Vec<Vec<u16>> = slices.iter().map(|s| vec![1; s.len()]).collect();
+    let mut owner = vec![u32::MAX; grid.n * grid.n];
+    let mut touched: Vec<usize> = Vec::new();
+    for k in (0..slices.len().saturating_sub(1)).rev() {
+        // The slice above the same as this one: each island goes on into itself.
+        if same[k + 1] {
+            for a in 0..slices[k].len() {
+                stack[k][a] = stack[k + 1][a].saturating_add(1);
             }
+            continue;
+        }
+        // The places of the slice above, by cell, each grown a cell every way (the first to reach
+        // a cell keeps it).
+        for (b, place) in slices[k + 1].iter().enumerate() {
+            for &c in &place.cells {
+                let (x, y) = (c % grid.n, c / grid.n);
+                for yy in y.saturating_sub(1)..=(y + 1).min(grid.n - 1) {
+                    for xx in x.saturating_sub(1)..=(x + 1).min(grid.n - 1) {
+                        let o = &mut owner[yy * grid.n + xx];
+                        if *o == u32::MAX {
+                            *o = b as u32;
+                            touched.push(yy * grid.n + xx);
+                        }
+                    }
+                }
+            }
+        }
+        let mut into: Vec<Option<usize>> = vec![None; slices[k].len()];
+        let mut incoming = vec![0usize; slices[k + 1].len()];
+        let mut covers = vec![0usize; slices[k + 1].len()];
+        for (a, place) in slices[k].iter().enumerate() {
+            // How many of its cells each place above covers.
+            let mut met: Vec<usize> = Vec::new();
+            for &c in &place.cells {
+                let b = owner[c];
+                if b != u32::MAX {
+                    if covers[b as usize] == 0 {
+                        met.push(b as usize);
+                    }
+                    covers[b as usize] += 1;
+                }
+            }
+            for b in met {
+                let moved = ((slices[k + 1][b].centre[0] - place.centre[0]).powi(2) + (slices[k + 1][b].centre[1] - place.centre[1]).powi(2)).sqrt();
+                if 2 * covers[b] >= place.cells.len() && moved <= reach {
+                    incoming[b] += 1;
+                    if into[a].is_none_or(|x| stack[k + 1][x] < stack[k + 1][b]) {
+                        into[a] = Some(b);
+                    }
+                }
+                covers[b] = 0;
+            }
+        }
+        for (a, b) in into.iter().enumerate() {
+            if let Some(b) = *b {
+                if incoming[b] == 1 {
+                    stack[k][a] = stack[k + 1][b].saturating_add(1);
+                }
+            }
+        }
+        for c in touched.drain(..) {
+            owner[c] = u32::MAX;
         }
     }
     let mut out = Vec::new();
-    for (k, z, island, cells) in found {
-        // What stands over it: the material over its cells, as far up as it runs unbroken, so
-        // that the next turn of a coil over a gap of air is not counted.
-        let runs = cells.iter().map(|&c| run[k][c]).max().unwrap_or(0) as f64;
-        let carries = ((runs - 0.5) * step).clamp(0.0, hi - z);
+    for (k, a, z, island) in found {
+        let carries = ((stack[k][a] as f64 - 0.5) * step).clamp(0.0, hi - z);
         let thickness = (12.0 * island.least / island.area).sqrt();
         // A sliver thinner than a printed line (a tooth's tip) is the walls pass's to judge.
         if carries < NECK_SLENDER * thickness || thickness < line {
@@ -242,6 +309,13 @@ pub fn necks(mesh: &Mesh, up: V3, bed: f64, layer: f64, line: f64, most: usize) 
         });
     }
     out
+}
+
+/// Where an island of a slice is: the grid's cells it fills, and its centre.
+#[derive(Clone, Debug)]
+struct Place {
+    cells: Vec<usize>,
+    centre: P,
 }
 
 /// A grid of cells over the body's footprint, for what stands over an island.
@@ -418,6 +492,89 @@ mod tests {
         let stub = join(&[block, cylinder([20.0, 15.0, 10.0], [20.0, 15.0, 18.0], 2.5, 32)]);
         let found = necks(&stub, UP, 0.0, 0.2, 0.42, 120);
         assert!(weakest(&found).is_some() && warning(&found).is_none());
+    }
+
+    #[test]
+    fn a_post_leaning_over_carries_its_whole_height_and_warns() {
+        // A 5 mm post 50 mm long on a block, leaning 0°, 10°, 30° and 45°: it carries its height,
+        // 50 cos θ, and warns at each (11.5 to 8.2 times its thickness).
+        for deg in [0.0f64, 10.0, 30.0, 45.0] {
+            let t = deg.to_radians();
+            let a = [15.0, 15.0, 5.0 + 2.5 * t.sin()];
+            let b = [a[0] + 50.0 * t.sin(), a[1], a[2] + 50.0 * t.cos()];
+            let post = join(&[cuboid([0.0; 3], [30.0, 30.0, 5.0]), cylinder(a, b, 2.5, 32)]);
+            let found = necks(&post, UP, 0.0, 0.2, 0.42, 120);
+            let n = warning(&found).unwrap_or_else(|| panic!("{deg}°: {:?}", weakest(&found)));
+            assert!((n.carries + n.height - b[2]).abs() < 3.0, "{deg}°: {n:?}");
+        }
+        // A 3 mm pin 40 mm long on a 200 mm plate, leaning 10°: the grid's cells are 3 mm wide.
+        let t = 10f64.to_radians();
+        let a = [100.0, 100.0, 3.0 + 1.5 * t.sin()];
+        let b = [a[0] + 40.0 * t.sin(), a[1], a[2] + 40.0 * t.cos()];
+        let pin = join(&[cuboid([0.0; 3], [200.0, 200.0, 3.0]), cylinder(a, b, 1.5, 24)]);
+        assert!(warning(&necks(&pin, UP, 0.0, 0.2, 0.42, 120)).is_some());
+    }
+
+    #[test]
+    fn webs_that_merge_higher_up_carry_only_up_to_where_they_merge() {
+        // A block 30 x 10 x 60 with a window 26 x 8 near the bed: each web beside the window is
+        // 2 mm thick but carries only the window's 8 mm, so nothing warns.
+        let block = join(&[
+            cuboid([0.0; 3], [30.0, 10.0, 2.0]),
+            cuboid([0.0, 0.0, 2.0], [2.0, 10.0, 10.0]),
+            cuboid([28.0, 0.0, 2.0], [30.0, 10.0, 10.0]),
+            cuboid([0.0, 0.0, 10.0], [30.0, 10.0, 60.0]),
+        ]);
+        let found = necks(&block, UP, 0.0, 0.2, 0.42, 120);
+        let webs: Vec<&Neck> = found.iter().filter(|n| n.height > 2.0 && n.height < 10.0).collect();
+        assert!(webs.iter().all(|n| n.carries < 8.5), "{webs:?}");
+        assert!(warning(&found).is_none(), "{:?}", warning(&found));
+    }
+
+    #[test]
+    fn a_coil_s_wire_carries_no_more_than_its_turn() {
+        // A coil of a 1.5 mm square wire, 10 mm across, 6 turns at a 4 mm pitch: its sections
+        // run round far faster than they rise, so its stacks stop within a turn and it does not
+        // warn, though its wire runs unbroken from the bed to the top.
+        let (segs, turns, r, w, pitch) = (48usize, 6usize, 5.0f64, 0.75f64, 4.0f64);
+        let mut p: Vec<V3> = Vec::new();
+        for i in 0..=segs * turns {
+            let a = std::f64::consts::TAU * i as f64 / segs as f64;
+            let (c, s) = (a.cos(), a.sin());
+            let z = w + pitch * i as f64 / segs as f64;
+            for (dr, dz) in [(-w, -w), (w, -w), (w, w), (-w, w)] {
+                p.push([(r + dr) * c, (r + dr) * s, z + dz]);
+            }
+        }
+        let mut t: Vec<[u32; 3]> = Vec::new();
+        for i in 0..(segs * turns) as u32 {
+            for j in 0..4u32 {
+                let (a, b, c, d) = (4 * i + j, 4 * i + (j + 1) % 4, 4 * (i + 1) + (j + 1) % 4, 4 * (i + 1) + j);
+                t.push([a, c, b]);
+                t.push([a, d, c]);
+            }
+        }
+        let e = 4 * (segs * turns) as u32;
+        t.extend([[0, 1, 2], [0, 2, 3], [e, e + 2, e + 1], [e, e + 3, e + 2]]);
+        let coil = Mesh { p, t };
+        assert!(weakest(&necks(&coil, UP, 0.0, 0.2, 0.42, 120)).is_none_or(|n| n.carries < 4.0));
+        assert!(warning(&necks(&coil, UP, 0.0, 0.2, 0.42, 120)).is_none());
+    }
+
+    #[test]
+    fn the_check_gives_the_neck_it_warns_of_and_split_s_pieces_are_not_judged() {
+        use crate::analysis::{check, Hints, Limits, Passes};
+        let lim = Limits::of(&omicore::settings::Printer::default());
+        // A plate standing on edge, a short stub on top: the stub is the weakest neck, the plate
+        // the one that warns, and the reply's neck is the plate.
+        let m = join(&[cuboid([0.0; 3], [3.0, 40.0, 50.0]), cylinder([1.5, 20.0, 50.0], [1.5, 20.0, 53.0], 0.6, 16)]);
+        let mut none = |p: &[V3]| vec![None; p.len()];
+        let r = check(&m, UP, 0.0, &lim, &Hints::default(), Passes::default(), &mut none);
+        let n = r.neck.clone().unwrap();
+        assert!(n.warns() && r.problems.iter().any(|p| p.kind == "neck"), "{n:?}");
+        // Split plans pieces: no neck pass.
+        let r = check(&m, UP, 0.0, &lim, &Hints::default(), Passes { necks: false, ..Passes::default() }, &mut none);
+        assert!(r.neck.is_none() && r.problems.iter().all(|p| p.kind != "neck"));
     }
 
     #[test]

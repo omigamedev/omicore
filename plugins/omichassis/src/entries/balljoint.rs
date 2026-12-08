@@ -146,11 +146,7 @@ impl Ball {
     pub fn hardware(&self, count: usize) -> String {
         match self {
             Ball::Printed(s) => {
-                let l = match s.thread {
-                    Size::M2 => 5,
-                    Size::M2_5 => 6,
-                    _ => 8,
-                };
+                let l = set_screw_length(s.thread);
                 format!("{count} × {} × {l} set screw (ISO 4026): half in the stud, half in its seat", s.thread.name())
             }
             Ball::Bought { diameter, thread } => format!("{count} × pivot ball Ø{} on an {} thread (an RC ball stud)", mm(*diameter), thread.name()),
@@ -354,10 +350,27 @@ pub fn build_stud(run: &mut Run, ctx: &Ctx, stud: &Stud, stem: &str) -> Result<u
     revolve(run, &name, "pilot", hand, [0.0, 0.0], &stud.pilot_profile(STUD_MOUTH), Op::Cut)?;
     run.print_face(stud_face(stud, ctx))?;
     // The link pulls the ball sideways, bending the neck across the layers: the set screw, half in
-    // the stud from its flange up, carries it there.
-    let screw = format!("the {} set screw, half of it up the stud from its flange", stud.thread.name());
-    run.layers(ctx.grain("standing on its flange").load(grain::bend("the ball's neck", grain::Z).steel(screw)).load(grain::thread("the set screw's pilot", grain::Z)));
+    // the stud from its flange up, carries it there when it reaches past the neck's top (M3 × 8);
+    // a shorter one (M2 × 5, M2.5 × 6) ends inside the neck, which then stands alone.
+    let half = set_screw_length(stud.thread) as f64 / 2.0;
+    let neck = grain::bend("the ball's neck", grain::Z);
+    let neck = if half >= stud.flange_height + crate::parts::STUD_NECK {
+        neck.steel(format!("the {} set screw, half of it up the stud from its flange, past the neck", stud.thread.name()))
+    } else {
+        neck
+    };
+    run.layers(ctx.grain("standing on its flange").load(neck).load(grain::thread("the set screw's pilot", grain::Z)));
     Ok(index)
+}
+
+/// How long the set screw (ISO 4026) that holds a printed stud is, for its thread (mm): half in
+/// the stud, half in its seat.
+pub fn set_screw_length(thread: Size) -> u32 {
+    match thread {
+        Size::M2 => 5,
+        Size::M2_5 => 6,
+        _ => 8,
+    }
 }
 
 /// Where a stud's print face is marked: the middle of the flange's flat ring on the bed, between

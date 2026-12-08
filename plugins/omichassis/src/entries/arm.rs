@@ -319,7 +319,7 @@ pub fn build_mount(run: &mut Run, ctx: &Ctx, m: &Mount, pivot: &Pivot, grid: Opt
     run.print_face(mount_face(m))?;
     // The arm's loads reach the ears through the pin: along it (braking, a knock from the front)
     // and across it (the wheel's), bending each ear about its root on the base.
-    run.layers(ctx.grain("standing on its base").load(grain::bend("the ears", grain::Z)).load(grain::press("the pin's holes", grain::X)));
+    run.layers(ctx.grain("standing on its base").load(grain::bend("the ears", grain::Z)).load(grain::hoop("the pin's holes", grain::X).walled(m.radius - r - slope_y, ctx.printer.line)));
     Ok((index, holes.len()))
 }
 

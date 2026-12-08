@@ -132,7 +132,22 @@ impl Load {
         self.by = Some(By::Sized(how.into()));
         self
     }
+
+    /// A bore with `wall` mm of wall round it: sized when that is [`WALL_LINES`] printed lines
+    /// (`line` mm) or more, left weak when thinner.
+    pub fn walled(self, wall: f64, line: f64) -> Load {
+        if wall >= WALL_LINES * line - 1e-9 {
+            let w = (wall * 100.0).round() / 100.0;
+            self.sized(format!("{w} mm of wall round it, {WALL_LINES} printed lines or more"))
+        } else {
+            self
+        }
+    }
 }
+
+/// The printed lines of wall a bore lying in the layers wants round it to be sized for being
+/// pushed open (the A-arm's hinge boss, the hub carrier's pin boss).
+pub const WALL_LINES: f64 = 3.0;
 
 /// A pull along `axis`.
 pub fn pull(what: impl Into<String>, axis: V3) -> Load {
@@ -238,10 +253,8 @@ pub fn along(material: &str) -> Option<f64> {
 
 /// The share for the reply's line: "about 0.46 of its strength along them in PETG".
 fn share(material: &str) -> String {
-    match across(material) {
-        Some((f, _)) => format!("about {f} of the strength along them in {material}"),
-        None => format!("in {material}, which bonds its layers well"),
-    }
+    let f = across(material).map_or(1.0, |a| a.0);
+    format!("about {f} of the strength along them in {material}")
 }
 
 /// How far `axis` stands out of the layers of a body printed along `up`: the sine of its angle to
@@ -313,6 +326,10 @@ pub fn judge(load: &Load, up: V3, material: &str) -> (Verdict, String) {
         (_, true) => "slanting across the layers, which the load pulls apart",
         (Kind::Press, _) => unreachable!("a press is strong"),
     };
+    // TPU's layers bond about as well as its lines: nothing is weak across them.
+    if across(material).is_none() {
+        return (Verdict::Strong, format!("{what}: {how}, but in {material}, whose layers bond about as well as its lines: strong"));
+    }
     match &load.by {
         None => (
             Verdict::Weak,
@@ -408,12 +425,12 @@ impl Grain {
 }
 
 /// What a plugin's tests hold a reply to: every body the reply laid on a print face (its
-/// `print_faces`) has its loads declared (an entry in its `layers`), and none of them is weak but
+/// `print_faces`) has its loads declared (an entry in its `layer_lines`), and none of them is weak but
 /// those `accepted` lets be, each a body's name's start and the start of the line, with the reason
 /// the test gives. Returns what breaks that, one line each: empty when the reply keeps it.
 pub fn audit(out: &Value, accepted: &[(&str, &str, &str)]) -> Vec<String> {
     let layers: Vec<&Value> = out
-        .get("layers")
+        .get("layer_lines")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
@@ -564,9 +581,11 @@ mod tests {
         assert_eq!(across("PA6-CF").map(|a| a.0), Some(0.51));
         assert_eq!(across("PC").map(|a| a.0), Some(0.5));
         assert_eq!(across("TPU 95A"), None);
-        assert!(judge(&bend("the post", Z), Z, "TPU 95A")
-            .1
-            .ends_with("in TPU 95A, which bonds its layers well"));
+        // Not derated in TPU: a load across its layers is no weakness and no warning.
+        let (v, line) = judge(&bend("the post", Z), Z, "TPU 95A");
+        assert_eq!(v, Verdict::Strong);
+        assert!(line.ends_with("in TPU 95A, whose layers bond about as well as its lines: strong"), "{line}");
+        assert!(Grain::new("TPU 95A", "flat").load(bend("the post", Z)).warnings("Bumper").is_empty());
     }
 
     #[test]
@@ -596,7 +615,7 @@ mod tests {
     fn the_audit_finds_bodies_without_loads_and_weak_loads_not_accepted() {
         let out = json!({
             "print_faces": ["Arm 70", "Pin 3"],
-            "layers": [{"body": "Arm 70", "on": "flat", "strong": ["the arm: bent with the length in the layers: strong"], "weak": ["the ear: standing across the layers and bent: weak"]}],
+            "layer_lines": [{"body": "Arm 70", "on": "flat", "strong": ["the arm: bent with the length in the layers: strong"], "weak": ["the ear: standing across the layers and bent: weak"]}],
         });
         let broken = audit(&out, &[]);
         assert_eq!(broken.len(), 2, "{broken:?}");

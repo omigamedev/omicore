@@ -612,8 +612,7 @@ fn build_axle(run: &mut crate::model::Run, name: &str, plan: &Plan, section: &st
 fn block_grain(ctx: &Ctx, plan: &Plan, p: &Params) -> grain::Grain {
     match plan.kind.as_str() {
         "cube" => {
-            let wall = format!("{} mm of wall round each", mm((plan.width - plan.hole) / 2.0));
-            ctx.grain("on a face").load(grain::hoop("the upright hole", grain::Z)).load(grain::hoop("the level holes", grain::X).sized(wall))
+            ctx.grain("on a face").load(grain::hoop("the upright hole", grain::Z)).load(grain::hoop("the level holes", grain::X).walled((plan.width - plan.hole) / 2.0, ctx.printer.line))
         }
         "pin" => {
             let g = ctx.grain("lying on its flat").load(grain::shear("the pin", grain::X)).load(grain::bend("the pin", grain::X));

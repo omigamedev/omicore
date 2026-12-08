@@ -668,14 +668,22 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     Ok(out)
 }
 
+/// How far a standing leg reaches over its gussets, in its thicknesses, for them still to size it:
+/// past that the plate over them bends across the layers as if they were not there.
+const GUSSET_REACH: f64 = 4.0;
+
 /// A bracket's grain, as it prints (the steering's post is the steering's own).
 fn bracket_grain(ctx: &Ctx, plan: &Plan) -> grain::Grain {
     match &plan.shape {
         Shape::L(l) => {
             let what = if plan.kind == "tower" { "the tower's plate" } else { "the standing leg" };
             let leg = grain::bend(what, grain::Z);
+            // The gussets size the leg only where they reach: the plate standing over them is no
+            // more than GUSSET_REACH times its thickness.
             let leg = match l.gusset {
-                Some((gw, g)) if plan.kind != "tower" => leg.sized(format!("a {} mm fillet inside the corner and two {} mm gussets {} mm long", mm(plan.fillet), mm(gw), mm(g))),
+                Some((gw, g)) if plan.kind != "tower" && l.standing - g <= GUSSET_REACH * plan.thickness + 1e-9 => {
+                    leg.sized(format!("a {} mm fillet inside the corner and two {} mm gussets {} mm long, {} mm of the leg standing over them", mm(plan.fillet), mm(gw), mm(g), mm((l.standing - g).max(0.0))))
+                }
                 _ => leg,
             };
             ctx.grain("on its lying leg").load(leg).load(grain::bend("the lying leg", grain::X))

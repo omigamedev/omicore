@@ -822,7 +822,7 @@ them. They are omicore's `grain::across`, and the reply quotes them.
 | ABS | 0.29 | taken as ASA's near twin |
 | PA-CF | 0.51 | Bambu Lab PAHT-CF datasheet, bending Z/XY (tensile 0.73) |
 | PA, PC | 0.5 | assumed: no common-rig test found |
-| TPU | — | its layers bond about as well as its lines |
+| TPU | — | its layers bond about as well as its lines: not derated, and no load in it is weak |
 
 Treat the numbers as a middle, not a bound:
 - Datasheets print their Z bars hot and slow, so their ratios are best cases. Examples are Bambu's
@@ -849,7 +849,7 @@ Treat the numbers as a middle, not a bound:
 - **Declared grain.** In omicore, each entry declares per printed body its main loads, each with an
   axis in the body's own frame (`Run::layers`, `grain::Grain`). A pure function judges each load
   strong, mitigated or weak against `up`, and gives a reason.
-- **The reply.** Its `layers` key gives the lines per body. A weak load that nothing mitigates is
+- **The reply.** Its `layer_lines` key gives the lines per body. A weak load that nothing mitigates is
   also a line in `warnings`.
 - **The sweep test.** A unit test per plugin runs its defaults and its host cases. It fails on a
   printed body with no declaration, and on a weak load that is not on the plugin's accepted list
@@ -858,7 +858,9 @@ Treat the numbers as a middle, not a bound:
   stands and reports its weakest neck: the section that takes the least push at the top of what
   stands over it. It gives the neck's area, thickness, the height it carries, and a rough breaking
   push and pull in the profile's material. A neck is a warning when what stands over it is at
-  least 8 times its thickness and 12 mm or taller.
+  least 8 times its thickness and 12 mm or taller. What stands over a section follows the island
+  above it even as it leans, and stops where it merges with another island. Split's pieces are not
+  judged.
 
 ---
 

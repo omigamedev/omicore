@@ -41,7 +41,7 @@ run.layers(ctx.grain("standing on its base")
   weak, with a reason. A weak line quotes the share of strength kept across the layers in the
   profile's material (`grain::across`), for example "about 0.46 of the strength along them in
   PETG".
-- **The reply.** `Run::finish` writes `layers` as `[{body, on, strong, mitigated, weak}]`. Each weak
+- **The reply.** `Run::finish` writes `layer_lines` as `[{body, on, strong, mitigated, weak}]`. Each weak
   load that nothing mitigates is also a line in `warnings`, as `"<body>: <line>"`.
 - **The sweep test.** `every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted`
   runs every entry's defaults and every host case's inputs, at their scale and printer.
@@ -63,9 +63,13 @@ run.layers(ctx.grain("standing on its base")
   - the least second moment about an axis through the centre;
   - how far the edge is from that axis;
   - the thickness across that axis, √(12 I / A);
-  - the height of what stands over it: on a 64 by 64 grid over the bed, the material over the
-    island's cells, as far up as it runs without a break, so a coil's next turn over air is not
-    counted.
+  - the height of what stands over it, its stack: the island in the slice above that covers at
+    least half of its cells (on a 64 by 64 grid over the bed, a cell either way) and whose centre
+    has moved no further than a 60° lean would move it, then the one over that, and so on.
+    - A post leaning over carries its whole height: one leaning 0° to 45° warns.
+    - A coil's wire runs round far faster than it rises, so its stack stops within a turn.
+    - A stack stops where its island merges with another. The webs beside a window near the bed
+      carry only the window's height, and the block over them is judged as its own section.
 - **What counts as a neck.** An island over which at least its own thickness stands. A stub
   shorter than it is thick shears rather than bends.
 - **The weakest neck.** The neck that takes the least push at the top of what stands over it,
@@ -80,8 +84,9 @@ run.layers(ctx.grain("standing on its base")
     is rough.
 - **The warning.** A neck is a warning (kind `neck`) when what stands over it is at least
   **8 times its thickness** and **12 mm or taller**. The warning shows the most slender such neck,
-  with four fixes: turn it, put steel through it, thicken and fillet it, split it. Test pieces
-  (the printer's probes) are not judged.
+  with four fixes: turn it, put steel through it, thicken and fillet it, split it. The reply's
+  `neck` is that one when it warns, the weakest otherwise. Test pieces (the printer's probes) are
+  not judged, nor Split's pieces (its `necks` pass is off).
 - **Cost.** It makes no host calls: it works on the mesh the check already reads. On a cone of
   8000 triangles whose every slice differs, the worst case, it takes 48 ms of the check's 275
   (native). The first version cost more than that, and ran OmiDrive's portal axle (17 bodies) out
@@ -187,7 +192,7 @@ part takes it. A fix is a proposal, with its cost.
 | 20 | OmiWheels | Track centre knuckle's press fit | The hole lies in the layers, so its hoop splits along one | Snug or sliding fit, the pin held by its melted ends |
 | 21 | OmiDrive | End M3 pilots in lying shafts (half-shafts, stubs, the slipper's top shaft) | 1.25 mm of wall round a screw lying in the layers | The steel shaft option, or an E-clip or cross pin |
 | 22 | OmiDrive | Jaw and dog coupling jaws; telescoping slip tube (1.6 mm wall); keyed shaft's key on top; in-place U-joint pins at 45° | Roots sheared across the layers; a hoop lying; a key standing | Steel pins through the jaws; a 2.4–3 mm wall; the key drawn at 3 o'clock; filament or steel pins by default |
-| 23 | OmiChassis | Shock eyes at full droop (OmiChassis 9); trailing arm's shock pilots (OmiChassis 10); U channel walls (OmiChassis 11) | Only full droop pulls them; light duty | None now: accepted with their reasons |
+| 23 | OmiChassis | Shock eyes at full droop (OmiChassis 9); trailing arm's shock pilots (OmiChassis 10); U channel walls (OmiChassis 11); ball studs on M2 and M2.5 (OmiChassis 12); angle brackets without gussets, or a leg far taller than they reach (OmiChassis 13) | Only full droop pulls them; light duty; small scales; the user's choice | None now for 9 to 11: accepted with their reasons. A longer set screw (12); gussets as tall as the leg (13) |
 | 24 | OmiWheels, OmiPower, OmiPrint, OmiMold | Pin-drive rim hub; box walls behind lid grooves; split plate tiles on edge and glue-only seams; mold-box vent pins | Low stress or consumable | See their rows below |
 
 ### OmiChassis, the order of its accepted list
@@ -204,6 +209,14 @@ The sweep test's `ACCEPTED_WEAK` cites these numbers.
 9. **Shock eyes at full droop.**
 10. **Trailing arm's shock pilots.**
 11. **U channel walls.**
+12. **Ball stud's neck on M2 and M2.5.** Their set screws (M2 × 5, M2.5 × 6), half in the stud,
+    end inside its neck, which runs 1.6 to 3.6 mm up. Fix: a longer set screw, or the neck as
+    thick as an M3 stud's.
+13. **Angle bracket's standing leg without gussets**, or standing more than four thicknesses over
+    them. Fix: gussets as tall as the standing leg.
+
+Item 1 also covers the arm mount's pin holes when a steep pin's slot leaves less than three lines
+of wall at their sides.
 
 ## The tables
 
@@ -213,19 +226,19 @@ Read from the declarations the sweep test checks. "Flat" means the part's own Z 
 
 | Entry | Body | On the bed | Main loads and their direction | Verdict | Proposed fix (cost) |
 |---|---|---|---|---|---|
-| balljoint | Ball stud (printed) | standing on its flange | the ball's neck bent sideways, across the layers; the set screw's pilot, standing | weak but mitigated: the set screw runs half up the stud from its flange | — |
+| balljoint | Ball stud (printed) | standing on its flange | the ball's neck bent sideways, across the layers; the set screw's pilot, standing | weak but mitigated on M3: the set screw runs half up the stud, past its neck; **weak** on M2 and M2.5 (12) | — |
 | balljoint | Screwed cup's ring | flat | hoop round the ball, standing; pressed under its screws | strong | — |
 | balljoint | Link (printed) | flat, its cups opening up | pulled along its length, in the layers; cups' seats hoop, standing | strong; snap cups' fingers **weak** (5) | the screwed ring |
 | balljoint | Rod end | flat, its cup opening up | shank pulled along X; the rod's hole lying along the shank; the cup | **weak** at the rod's hole (7), snap fingers (5) | a nut trap across the shank |
-| arm | Arm mount | standing on its base | the ears bent off the base; the pin's holes pressed | **weak** (1) | gussets and fillets, or turned |
+| arm | Arm mount | standing on its base | the ears bent off the base; the pin's holes' hoop, lying | **weak** (1); the holes mitigated by three lines of wall or more, weak on a steep pin (1) | gussets and fillets, or turned |
 | arm | Pin (printed, and the printed kingpin) | lying on its flat | sheared and bent across its length, in the layers | strong | — |
 | arm | A-arm (upper, lower) | flat (the upper upside down) | bent in the layers; the hinge bore's hoop, lying | weak but mitigated: three lines of wall or more round its teardrop; snap cup (5) | — |
 | arm | Trailing arm | on its side | bent in the layers; the bores' hoop, standing; the shock stud's pilot, lying | strong; shock pilots **weak** at full droop only (10) | — |
 | knuckle | Knuckle (ball joints) | flat on its inboard face | the steering arm bent in the layers; the axle's seat hoop, standing; the ball studs' pilots lying along the kingpin | **weak** at the pilots (6) | a nut or a heat-set insert |
-| knuckle | Knuckle (kingpin) | as above | the kingpin's bore pressed | strong | — |
-| knuckle | Hub carrier (pin) | as above | the hinge pin's bore; the camber stud's pilot lying | **weak** at the pilot (6) | as above |
+| knuckle | Knuckle (kingpin) | as above | the kingpin's bore's hoop, lying | weak but mitigated: three lines of wall or more round its teardrop | — |
+| knuckle | Hub carrier (pin) | as above | the hinge pin's bore's hoop, lying (mitigated: its boss three lines of wall round it); the camber stud's pilot lying | **weak** at the pilot (6) | as above |
 | knuckle | Stub axle | lying on its flat | bent along its length, in the layers | strong | — |
-| knuckle | C-hub | flat on its spine | the jaws bent off the spine by cornering; the kingpin's holes; the pin boss | **weak** (4) | a screw down each jaw, or turned |
+| knuckle | C-hub | flat on its spine | the jaws bent off the spine by cornering; the kingpin's holes and the pin boss's bore, hoops lying (mitigated: three lines of wall or more) | **weak** (4) | a screw down each jaw, or turned |
 | shock | Body | standing on its floor | the bore's hoop, standing; the cap's thread; the floor pressed | strong | — |
 | shock | Cap | standing on its skirt | the skirt's thread; the eye or cup at the top | eye **weak** at full droop (9); snap cup (5) | — |
 | shock | Collar, piston | flat | thread, hoop, pressed | strong | — |
@@ -238,10 +251,10 @@ Read from the declarations the sweep test checks. "Flat" means the part's own Z 
 | steering (rack) | Rack | flat, its teeth upright | teeth bent in the layers; pulled along its length | strong | — |
 | steering (rack) | Rail | flat | bent in the layers | strong | — |
 | block | Beam, connector, plate | flat | bent in the layers; holes' hoop, standing | strong | — |
-| block | Cube | on a face | the upright hole; the level holes' hoop, lying | weak but mitigated: a whole pitch of wall round each | — |
+| block | Cube | on a face | the upright hole; the level holes' hoop, lying | weak but mitigated while the wall round each is three lines or more | — |
 | block | Pin, axle | lying on its flat | sheared, bent and twisted in the layers; a snap pin's slotted ends flex in the layers | strong | — |
 | block | Spacer | standing on its end | pressed; its bore's hoop, standing | strong | — |
-| bracket | Angle bracket | on its lying leg | the standing leg bent across the layers | weak but mitigated: fillet and two gussets | — |
+| bracket | Angle bracket | on its lying leg | the standing leg bent across the layers | weak but mitigated: fillet and two gussets, while the leg stands no more than four thicknesses over them; **weak** without (13) | gussets as tall as the leg |
 | bracket | Shock tower | on its foot | the tower's plate bent across the layers | **weak** (3) | print it on its side |
 | bracket | U channel | on its base, opening up | the walls bent across the layers | **weak**, light duty (11) | — |
 | bracket | Gusset plate, steering plate | flat | bent in the layers | strong | — |

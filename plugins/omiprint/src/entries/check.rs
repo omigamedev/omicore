@@ -645,7 +645,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let bodies: Vec<Body> = wanted.iter().map(|w| resolve(w, &names, &comps)).collect::<Result<_, _>>()?;
     let measured = host.run("inspect.measure", json!({"bodies": wanted}))?;
     let marked = if way == "marked" { Some(host.run("body.print_faces", json!({"bodies": wanted}))?) } else { None };
-    let passes = Passes { walls: p.flag("walls"), slices: p.flag("slices") };
+    let passes = Passes { walls: p.flag("walls"), slices: p.flag("slices"), necks: true };
     let mut checked: Vec<Checked> = Vec::new();
     let mut unchecked: Vec<(String, String)> = Vec::new();
     let mut meshes: Vec<Mesh> = Vec::new();

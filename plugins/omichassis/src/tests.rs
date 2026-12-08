@@ -1666,16 +1666,28 @@ fn an_edit_stays_within_the_host_calls_a_run_has() {
 
 /// The weak loads OmiChassis knows of and keeps for now, each a body's name's start, the start of
 /// its line and why: the fixes are scheduled from docs/audits/layer-lines.md (its ranked list,
-/// OmiChassis 1 to 11), and each that lands takes its line off this list.
+/// OmiChassis 1 to 13), and each that lands takes its line off this list.
 const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
+    ("Arm mount", "the pin's holes:", "a steep pin's slot leaves less than three lines of wall at its sides; fix scheduled (OmiChassis 1): the mount printed on its side stands its holes across the layers"),
+    ("Ball stud", "the ball's neck:", "an M2 or M2.5 set screw, half in the stud, ends inside its neck; fix scheduled (OmiChassis 12): a longer set screw, or the neck as thick as an M3 stud's"),
+    ("Angle bracket", "the standing leg:", "without gussets, or standing more than four thicknesses over them (a leg far longer than the other); fix scheduled (OmiChassis 13): gussets as tall as the standing leg"),
     ("Arm mount", "the ears:", "every suspension load bends them off the base; fix scheduled (OmiChassis 1): gussets and root fillets, or the mount printed on its side"),
     ("Body post", "the post:", "the reply already says to print it in PETG or nylon with four walls; fix scheduled (OmiChassis 2): print it lying, or an M3 rod through it"),
     ("Shock tower", "the tower's plate:", "the shocks' loads bend a 50 mm plate standing on its foot; fix scheduled (OmiChassis 3): print the tower on its side"),
     ("C-hub", "the jaws:", "cornering pulls them off the spine; fix scheduled (OmiChassis 4): a screw down each jaw into the spine, or the C-hub turned"),
-    ("", "the cup's fingers:", "a snap cup's fingers flex as the ball goes in and hold it by their lip; fix scheduled (OmiChassis 5): the screwed ring, already an option, for loaded joints"),
+    ("Rod end", "the cup's fingers:", "a snap cup's fingers flex as the ball goes in and hold it by their lip; fix scheduled (OmiChassis 5): the screwed ring, already an option, for loaded joints"),
+    ("Link", "the cup's fingers:", "as the rod end's (OmiChassis 5)"),
+    ("Tie rod", "the cup's fingers:", "as the rod end's (OmiChassis 5)"),
+    ("Drag link", "the cup's fingers:", "as the rod end's (OmiChassis 5)"),
+    ("Lower arm", "the cup's fingers:", "as the rod end's (OmiChassis 5)"),
+    ("Upper arm", "the cup's fingers:", "as the rod end's (OmiChassis 5)"),
+    ("Shock cap", "the cup's fingers:", "as the rod end's (OmiChassis 5)"),
+    ("Shock end", "the cup's fingers:", "as the rod end's (OmiChassis 5)"),
     ("Knuckle", "the ball studs' pilots:", "the studs' set screws cut their thread in pilots lying along the kingpin; fix scheduled (OmiChassis 6): a nut or an insert"),
     ("Hub carrier", "the camber stud's pilot:", "as the knuckle's ball studs' pilots (OmiChassis 6)"),
-    ("", "the rod's hole along the shank:", "the rod cuts its thread in a hole lying in the shank; fix scheduled (OmiChassis 7): a nut trap across the shank"),
+    ("Rod end", "the rod's hole along the shank:", "the rod cuts its thread in a hole lying in the shank; fix scheduled (OmiChassis 7): a nut trap across the shank"),
+    ("Tie rod end", "the rod's hole along the shank:", "as the rod end's (OmiChassis 7)"),
+    ("Drag link end", "the rod's hole along the shank:", "as the rod end's (OmiChassis 7)"),
     ("Servo mount", "the posts:", "the posts are blocks the servo's width; fix scheduled (OmiChassis 8): 45° gussets"),
     ("Shock", "the eye, at full droop:", "the spring keeps the shock in compression; only full droop pulls the eye (OmiChassis 9)"),
     ("Trailing arm", "the shock holes' pilots:", "the shock pushes the stud in; only full droop pulls it (OmiChassis 10)"),
@@ -1700,6 +1712,17 @@ fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
         }
         runs.push((path.file_name().unwrap().to_string_lossy().into_owned(), entry, case["params"].clone(), design));
     }
+    // What the host cases leave out: studs on M2 and M2.5, brackets without gussets or taller than
+    // their gussets reach.
+    for (entry, params) in [
+        ("balljoint", json!({"kind": "stud", "diameter": 4.8})),
+        ("balljoint", json!({"kind": "stud", "diameter": 5.4})),
+        ("bracket", json!({"kind": "angle", "gussets": false})),
+        ("bracket", json!({"kind": "angle", "holes": 1, "holes_b": 6})),
+        ("bracket", json!({"kind": "tower", "gussets": false})),
+    ] {
+        runs.push((format!("{entry} {params}"), entry.to_string(), params, None));
+    }
     let mut broken = Vec::new();
     let mut seen = vec![false; ACCEPTED_WEAK.len()];
     for (label, entry, params, design) in &runs {
@@ -1711,7 +1734,7 @@ fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
         }
         let out = build(&mut h, entry, params.clone()).unwrap_or_else(|e| panic!("{label}: {e:?}"));
         broken.extend(omicore::grain::audit(&out, ACCEPTED_WEAK).into_iter().map(|b| format!("{label}: {b}")));
-        for l in out["layers"].as_array().into_iter().flatten() {
+        for l in out["layer_lines"].as_array().into_iter().flatten() {
             let body = l["body"].as_str().unwrap_or_default();
             for line in l.get("weak").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
                 for (k, (b, start, _)) in ACCEPTED_WEAK.iter().enumerate() {

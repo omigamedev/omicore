@@ -575,8 +575,16 @@ pub fn build_knuckle(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, stud: 
     // (KPI leans it at most 15°), the pivots lying along the kingpin in the layers.
     let g = ctx.grain("flat on its inboard face").load(grain::bend("the steering arm", grain::X)).load(grain::hoop("the axle's seat", k.axle_dir()));
     run.layers(match k.pivots {
-        Pivots::Kingpin => g.load(grain::press("the kingpin's bore", kk)),
-        Pivots::Pin => g.load(grain::press("the hinge pin's bore", grain::X)).load(grain::thread("the camber stud's pilot", kk)),
+        Pivots::Kingpin => {
+            // Its plane leaves room round the bore's teardrop: 1.2 mm past its tip.
+            let (_, _, held, bore) = k.pin.expect("a kingpin");
+            let r = held.max(bore) / 2.0;
+            g.load(grain::hoop("the kingpin's bore", kk).walled((k.kingpin_z - r).min(k.thickness - k.kingpin_z - 1.42 * r).min(r * 0.42 + 1.2), pr.line))
+        }
+        Pivots::Pin => {
+            let (_, _, _, bore) = k.pin.expect("a pin carrier has a pin");
+            g.load(grain::hoop("the hinge pin's bore", grain::X).walled(k.pin_boss_radius() - bore / 2.0, pr.line)).load(grain::thread("the camber stud's pilot", kk))
+        }
         _ => g.load(grain::thread("the ball studs' pilots", kk)),
     });
     run.place(index, place);
@@ -820,7 +828,7 @@ fn build_chub(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, out: &mut Val
     run.print_face(hand.point([round(face[0]), round(face[1]), 0.0]))?;
     // Flat on its spine: the jaws stand on it, and the wheel's loads reach them through the
     // kingpin, along it and out towards the wheel, bending them off the spine.
-    run.layers(ctx.grain("flat on its spine").load(grain::bend("the jaws", grain::Z)).load(grain::press("the kingpin's holes", kk)).load(grain::press("the pin boss", grain::X)).load(grain::thread("the camber stud's seat", grain::Z)));
+    run.layers(ctx.grain("flat on its spine").load(grain::bend("the jaws", grain::Z)).load(grain::hoop("the kingpin's holes", kk).walled(jaw_r - held / 2.0, pr.line)).load(grain::hoop("the pin boss's bore", grain::X).walled(rb - bore / 2.0, pr.line)).load(grain::thread("the camber stud's seat", grain::Z)));
     run.place(index, Place::shift([0.0, 0.0, -lift]).then(&place));
     out["c_hub"] = json!({"jaws_apart_mm": round(2.0 * (k.ends + g)), "kingpin_hole_mm": round(held), "pin_bore_mm": round(bore), "pin_boss_length_mm": length, "camber_stud_seat": true, "spine_behind_mm": round(lift - C_HUB_SPINE)});
     Ok(index)
