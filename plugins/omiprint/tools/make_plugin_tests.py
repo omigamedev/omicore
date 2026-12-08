@@ -181,6 +181,11 @@ fixtures = {
     ],
     # A post 400 x 4 x 4.
     "post.sc": [cmd("solid.box", length=400, width=4, height=4, corner=[0, 0, 0], name="Post", body_name="Post")],
+    # A 5 mm pin 40 mm tall standing on a block 30 x 30 x 5: a neck across the layers.
+    "pin-post.sc": [
+        cmd("solid.box", length=30, width=30, height=5, corner=[0, 0, 0], name="Pin post", body_name="Pin post"),
+        cmd("solid.cylinder", diameter=5, height=40, base=[15, 15, 5], name="Pin", operation="join", targets=["Pin post"]),
+    ],
     # A chassis plate 320 x 120 x 5 with a row of nine M4 mounting holes.
     "chassis.sc": [cmd("solid.box", length=320, width=120, height=5, corner=[0, 0, 0], name="Chassis", body_name="Chassis")] + [
         cmd("solid.cylinder", diameter=4.2, height=10, base=[20 + 35 * k, 60, -1], name=f"Mount {k + 1}", operation="cut", targets=["Chassis"]) for k in range(9)],
@@ -291,6 +296,10 @@ cases = [
      {"passed": True, "checked": 1}, None),
     ("print-check-sampler", "print-check", "The support-free sampler, each shape of omicore's kit in one block, prints without support: the check finds no problem at all, not even a warning (#9)", {}, "sampler.sc",
      {"passed": True, "checked": 1, "bodies": [{"body": SAMPLER, "standing": "its print face F4:start", "status": "prints without support", "errors": 0, "warnings": 0, "problems": []}]}, None),
+    ("print-check-neck", "print-check", "A 5 mm pin 40 mm tall standing on a block: slender across its layers, what stands over its section more than eight times its thickness, a warning that says roughly what push at its top breaks it in the profile's PETG", {}, "pin-post.sc",
+     {"passed": True, "checked": 1, "bodies": [{"body": "Pin post", "errors": 0, "warnings": 1, "neck": {"warns": True, "material": "PETG"}}]}, None),
+    ("print-check-neck-block", "print-check", "The plate on the bed, 16 mm tall on a 60 mm footprint: no section of it is slender across its layers, so no neck and no warning", {}, "plate.sc",
+     {"passed": True, "checked": 1, "bodies": [{"body": "Plate", "errors": 0, "warnings": 0, "problems": []}]}, None),
     ("split", "split", "Defaults: a beam 400 mm long cut once to fit the bed, joined by two printed dowels; each piece stands on its cut face, the pins lie on a flat", {"body": body("Beam")}, "beam.sc",
      {"passed": True, "fit_bed": True, **faces("Beam A1", "Beam A2", f"Beam {PIN}")}, None, True),
     ("split-steel", "split", "The beam joined by two pressed 4 mm steel dowels", {"body": body("Beam"), "joint": "steel"}, "beam.sc",

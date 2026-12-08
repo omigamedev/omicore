@@ -963,11 +963,11 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             if !fits && best.as_ref().is_some_and(|(_, fitted, _)| *fitted) {
                 break;
             }
-            let hints = Hints { cylinders: if i == 0 && holes_known { cylinders(host, name, &piece_faces, w.up, &fine)? } else { Vec::new() }, probe: probe_of(name) };
+            let hints = Hints { cylinders: if i == 0 && holes_known { cylinders(host, name, &piece_faces, w.up, &fine)? } else { Vec::new() }, probe: probe_of(name), material: None };
             let bed = fine.range(w.up).0;
             let mut failed = None;
             let mut sent = 0;
-            let report = analysis::check(&fine, w.up, bed, &lim, &hints, Passes { walls: true, slices: true }, &mut classifier(host, name, probes, &mut failed, &mut sent));
+            let report = analysis::check(&fine, w.up, bed, &lim, &hints, Passes { walls: true, slices: true, necks: false }, &mut classifier(host, name, probes, &mut failed, &mut sent));
             if let Some(e) = failed {
                 return Err(e);
             }
