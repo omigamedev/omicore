@@ -406,6 +406,16 @@ impl Field {
         self
     }
 
+    /// Another option chosen by default, for a choice that offers it.
+    pub fn choosing(mut self, value: &'static str) -> Field {
+        if let Ty::Choice { default, options } = &mut self.ty {
+            if options.iter().any(|o| o.value == value) {
+                *default = value;
+            }
+        }
+        self
+    }
+
     fn default(&self) -> Value {
         match &self.ty {
             Ty::Num { default, .. } => json!(default),

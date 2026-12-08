@@ -11,6 +11,7 @@ pub mod worm;
 
 use crate::bore::{fit_fields, Bore, Fit, Hub};
 use crate::model::{Run, V3};
+use omicore::grain::{self, Grain, Load};
 use crate::outline::Piece;
 use crate::schema::{choice, flag, int, num, opt, Entry, Field, Opt, Params, When};
 use crate::settings::{self, Printer};
@@ -139,6 +140,205 @@ impl Context {
     pub fn start<'h>(&self, host: &'h mut dyn Host, stems: &[String], p: &Params) -> Result<Run<'h>, Failure> {
         Ok(Run::start(host, stems, p.choice("plane"))?.previewing(self.preview))
     }
+
+    /// A printed body's grain ([`grain`]) in the profile's material, standing `on` the way the
+    /// words say: +Z up as it is drawn, unless `up` says otherwise. A machined part (Made by:
+    /// Machining) is judged in the default profile's material, as if it were printed.
+    pub fn grain(&self, on: &str) -> Grain {
+        Grain::new(&self.printer.material, on)
+    }
+
+    /// `load` on a bore lying in the layers with `wall` round it: sized at three printed lines.
+    pub fn walled(&self, load: Load, wall: f64) -> Load {
+        load.walled(wall, self.printer.line)
+    }
+
+    /// How many times what a printed shaft `shaft` mm across carries along its layers a ring from
+    /// `inner` to `outer` carries twisted across its layers, at the profile's share across them:
+    /// its section π (ro⁴ − ri⁴) / 2 ro against the shaft's π r³ / 2, as OmiDrive and OmiWheels
+    /// size their hubs. None in a material whose layers hold as its lines do.
+    pub fn shaft_times(&self, inner: f64, outer: f64, shaft: f64) -> Option<f64> {
+        let (share, _) = grain::across(&self.printer.material)?;
+        Some(share * (outer.powi(4) - inner.powi(4)) / (outer * (shaft / 2.0).powi(3)))
+    }
+
+    /// `load`, a hub or a ring from `inner` to `outer` twisted about its axis across its layers:
+    /// sized when it carries what a printed shaft `shaft` mm across carries along them
+    /// ([`Context::shaft_times`]).
+    pub fn hub_twist(&self, load: Load, inner: f64, outer: f64, shaft: f64) -> Load {
+        match self.shaft_times(inner, outer, shaft) {
+            Some(times) if times >= 1.0 => load.sized(format!("across its layers it carries {} times what a printed {} mm shaft carries along them", floor1(times), round(shaft))),
+            _ => load,
+        }
+    }
+
+    /// How many times the torque its own teeth carry a gear's root, a ring from `inner` (0: solid)
+    /// to `outer`, carries twisted across its layers: the teeth as Lewis has them, `meshes` at a
+    /// time each pushed at the pitch radius with σ b m Y, bent along the layers; the root in shear
+    /// across them at the profile's share of half that strength, its section π (ro⁴ − ri⁴) / 2 ro.
+    /// None in a material whose layers hold as its lines do.
+    pub(crate) fn teeth_times(&self, inner: f64, outer: f64, teeth: &Teeth) -> Option<f64> {
+        let (share, _) = grain::across(&self.printer.material)?;
+        let root = std::f64::consts::PI * (outer.powi(4) - inner.powi(4)) / (2.0 * outer);
+        let carried = f64::from(teeth.meshes) * teeth.face * teeth.module * lewis(teeth.teeth, teeth.pressure_angle) * teeth.pitch_radius;
+        Some(share * 0.5 * root / carried)
+    }
+
+    /// `load`, a gear's root from `inner` to `outer` twisted across its layers by the torque its
+    /// `teeth` drive: sized when it carries what they do ([`Context::teeth_times`]).
+    pub(crate) fn teeth_twist(&self, load: Load, inner: f64, outer: f64, teeth: &Teeth) -> Load {
+        match self.teeth_times(inner, outer, teeth) {
+            Some(times) if times >= 1.0 => load.sized(format!(
+                "its root, {} mm across, carries across its layers {} times the torque its teeth carry bent along theirs (Lewis, shear taken as half the strength)",
+                round(2.0 * outer),
+                floor1(times)
+            )),
+            _ => load,
+        }
+    }
+}
+
+/// The grain of a toothed wheel lying on its face: its teeth (`teeth` says what bends them) bent
+/// along its layers, its bore a ring of whole lines, and a hub on it twisted across them between
+/// the wheel and its shaft.
+pub(crate) fn flat_wheel(ctx: &Context, teeth: &str, bore: &Bore, hub: Option<&Hub>) -> Grain {
+    let mut g = ctx.grain("flat on its face").load(grain::bend(teeth, grain::X));
+    if bore.is_some() {
+        g = g.load(grain::hoop("the bore, pushed open by its shaft", grain::Z));
+        if let Some(hub) = hub {
+            g = g.load(ctx.hub_twist(grain::twist("the hub, twisted between the wheel and its shaft", grain::Z), bore.reach(), hub.diameter / 2.0, bore.size));
+        }
+    }
+    g
+}
+
+/// The teeth a gear's root drives, for [`Context::teeth_times`].
+pub(crate) struct Teeth {
+    pub teeth: u32,
+    pub module: f64,
+    pub pressure_angle: f64,
+    pub face: f64,
+    pub pitch_radius: f64,
+    /// How many meshes push on them at once: a sun's planets, one for a pinion.
+    pub meshes: u32,
+}
+
+impl Teeth {
+    /// The teeth of the spur `g`, `face` wide, in `meshes` meshes at once.
+    pub fn of(g: &crate::gear::SpurGear, face: f64, meshes: u32) -> Teeth {
+        Teeth { teeth: g.teeth, module: g.module, pressure_angle: g.pressure_angle, face, pitch_radius: g.circles().pitch, meshes }
+    }
+}
+
+/// The Lewis form factor Y of a full-depth involute tooth on the module (F = σ b m Y): Shigley's
+/// table for 20°, read between its counts, and for fewer than 10 teeth the 10's, which is more
+/// than they have. A larger pressure angle thickens the root: 1.25 % more a degree past 20, about
+/// what the 25° table gives.
+pub(crate) fn lewis(teeth: u32, pressure_angle: f64) -> f64 {
+    const Y: [(f64, f64); 26] = [
+        (10.0, 0.201),
+        (11.0, 0.226),
+        (12.0, 0.245),
+        (13.0, 0.261),
+        (14.0, 0.277),
+        (15.0, 0.290),
+        (16.0, 0.296),
+        (17.0, 0.303),
+        (18.0, 0.309),
+        (19.0, 0.314),
+        (20.0, 0.322),
+        (21.0, 0.328),
+        (22.0, 0.331),
+        (24.0, 0.337),
+        (26.0, 0.346),
+        (28.0, 0.353),
+        (30.0, 0.359),
+        (34.0, 0.371),
+        (38.0, 0.384),
+        (43.0, 0.397),
+        (50.0, 0.409),
+        (60.0, 0.422),
+        (75.0, 0.435),
+        (100.0, 0.447),
+        (150.0, 0.460),
+        (300.0, 0.472),
+    ];
+    let z = f64::from(teeth);
+    let y = match Y.iter().position(|(n, _)| *n >= z) {
+        Some(0) => Y[0].1,
+        Some(i) => {
+            let ((z0, y0), (z1, y1)) = (Y[i - 1], Y[i]);
+            y0 + (y1 - y0) * (z - z0) / (z1 - z0)
+        }
+        None => 0.485,
+    };
+    y * (1.0 + 0.0125 * (pressure_angle - 20.0).max(0.0))
+}
+
+/// `x` to a tenth, rounded down: what a "times" says, so that it never says more than there is.
+pub(crate) fn floor1(x: f64) -> f64 {
+    (x * 10.0).floor() / 10.0
+}
+
+/// The push a steel pin `d` across, pressed `depth` deep into a printed hole and pushed sideways
+/// `over` past the hole's mouth, takes before the hole's wall yields at the mouth, in units of the
+/// plastic's strength (mm²): a rigid pin tilting in its socket presses its wall hardest at the
+/// mouth, p = F / (d L) · (4 + 6 a / L), so F = d L / (4 + 6 a / L). The wall is pushed in the
+/// plane of a hole standing across the layers, along them.
+pub(crate) fn hold_bears(d: f64, depth: f64, over: f64) -> f64 {
+    d * depth / (4.0 + 6.0 * over / depth)
+}
+
+/// The moment a push of 1 bends the root of a boss `boss` high with: the boss is the top of a
+/// socket `depth` deep that holds a pin pushed `over` past its mouth, and takes the socket's
+/// pressure from the mouth down, which falls in a line from F / (d L) · (4 + 6 a / L) at the mouth
+/// to F / (d L) · (−2 − 6 a / L) at the far end. A boss as deep as the socket takes F (L + a).
+pub(crate) fn boss_moment(depth: f64, boss: f64, over: f64) -> f64 {
+    let (l, h) = (depth, boss);
+    ((4.0 + 6.0 * over / l) * h * h / 2.0 - (6.0 + 12.0 * over / l) * h.powi(3) / (6.0 * l)) / l
+}
+
+/// What a printed pin `d` across, standing on its part and pushed sideways `over` above its root,
+/// takes bent across its layers, in units of the plastic's strength along them (mm²): its root's
+/// section π d³ / 32 over the lever, at `share` across the layers.
+pub(crate) fn printed_pin_takes(d: f64, over: f64, share: f64) -> f64 {
+    share * std::f64::consts::PI * d.powi(3) / (32.0 * over)
+}
+
+/// The torque a keyed bore `depth` deep bears from its shaft before its flats yield, in units of
+/// the plastic's strength (mm³); None for a round bore, which keys nothing. A shaft turning in its
+/// bore presses each flat from nothing at the flat's middle to most at its edge, so a flat half
+/// `h` wide bears σ h² L / 3; a hole `c` in radius through one flat's middle over `height` mm (a
+/// set screw's) takes σ c³ / (3 h) a millimetre of that away. The flats press in the plane of a
+/// bore standing across the layers, along them. A key bears on its seat's side, `t` deep, at the
+/// shaft's radius and half that: σ t L (r + t / 2). From the shaft's nominal size, its flats where
+/// the bore draws them.
+pub(crate) fn keyed_bears(bore: &Bore, depth: f64, hole: Option<(f64, f64)>) -> Option<f64> {
+    use crate::bore::Shape;
+    let r = bore.size / 2.0;
+    let half = |off: f64| (r * r - off * off).max(0.0).sqrt();
+    let (n, h) = match bore.shape {
+        Shape::Round => return None,
+        Shape::D => (1.0, half((if bore.flat > 0.0 { bore.flat } else { Bore::d_flat(bore.size) }) - r)),
+        Shape::DoubleD => (2.0, half((if bore.flat > 0.0 { bore.flat } else { 0.7 * bore.size }) / 2.0)),
+        Shape::Hex => (6.0, bore.size / (2.0 * 3f64.sqrt())),
+        Shape::Square => (4.0, bore.size / 2.0),
+        Shape::Keyway => {
+            let (_, t) = bore.key();
+            return Some(t * depth * (r + t / 2.0));
+        }
+    };
+    if h <= 0.0 {
+        return Some(0.0);
+    }
+    let lost = hole.map_or(0.0, |(c, height)| c.min(h).powi(3) / h * height.min(depth));
+    Some((n * h * h * depth - lost).max(0.0) / 3.0)
+}
+
+/// The torque a printed shaft `d` across carries along its layers, in units of the plastic's
+/// strength (mm³), its shear taken as half that: π d³ / 32.
+pub(crate) fn printed_shaft_takes(d: f64) -> f64 {
+    std::f64::consts::PI * d.powi(3) / 32.0
 }
 
 /// A point on the flat base (z = 0) of a part turned about its axis, for its print face: on +X,

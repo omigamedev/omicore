@@ -10,12 +10,13 @@
 
 use super::cylindrical::{worm_fields, worm_of, Style, Wheel, WORM_HAND};
 use super::{bore_reach, entry, hand_field, hand_name, hand_tag, on_base, place_fields, print_notes, readme, refuse, round, warn, Context, HANDS};
-use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, BORE};
+use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, Shape, BORE};
 use crate::model::{Place, Run};
 use crate::outline::{polygon, Outline, Piece, P};
 use crate::schema::{int, num, Entry, Params, When, FAR};
 use crate::sketch::{Plane, Sketch};
 use crate::{Failure, Host};
+use omicore::grain;
 use serde_json::{json, Value};
 use std::f64::consts::{FRAC_PI_2, PI};
 
@@ -234,12 +235,38 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Fa
             run.progress(0.05 + 0.35 * (k - 1) as f32, "half of the worm");
             bodies.push(made.build(&mut run, &half, Some(side))?);
             run.print_face([round((bore_x + wc.root) / 2.0), 0.0, round(len / 2.0)])?;
+            // Lying on its cut, a half prints along ±Y: its axis lies in the layers, and so does the
+            // thread beside the cut, but the thread at its crown stands across them.
+            let mut g = ctx
+                .grain("lying on its cut")
+                .up([0.0, side, 0.0])
+                .load(grain::twist("the core, twisted between where it is driven and the mesh", grain::Z))
+                .load(grain::bend("the thread beside the cut, bent by the wheel's push", grain::X))
+                .load(grain::bend("the thread at the half's crown, bent by the wheel's push as it turns past", grain::Y));
+            if bore.is_some() {
+                let wall = wc.root - crate::outline::reach(&core[1..]);
+                g = g.load(ctx.walled(grain::hoop("the bore, pushed open by its shaft", grain::Z), wall));
+            }
+            run.layers(g);
         }
     } else {
         run.progress(0.05, "worm");
         bodies.push(made.build(&mut run, &name, None)?);
         // It stands on an end: in the core, round the bore.
         run.print_face(on_base(bore_reach(&bore), wc.root))?;
+        // Standing, the thread lies in the layers; the core is twisted across them, unless the
+        // shaft in its bore, keyed to it, drives it along its whole length: a round bore is turned
+        // only where a set screw or glue holds it.
+        let core = grain::twist("the core, twisted between where it is driven and the mesh", grain::Z);
+        let keyed = bore.is_some() && bore.shape != Shape::Round;
+        let mut g = ctx
+            .grain("standing on an end")
+            .load(if keyed { core.steel(format!("the shaft through its {} mm keyed bore drives it at every height, the mesh's too", bore.size)) } else { core })
+            .load(grain::bend("the thread, bent by the wheel's push", grain::X));
+        if bore.is_some() {
+            g = g.load(grain::hoop("the bore, pushed open by its shaft", grain::Z));
+        }
+        run.layers(g);
     }
     let mut out = json!({
         "starts": w.starts,
@@ -285,7 +312,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Fa
         let g = &x.gear;
         let twist = g.twist(x.thickness) * if right { 1.0 } else { -1.0 };
         let turn = PI - PI / f64::from(g.teeth) - twist / 2.0;
-        let index = x.build(&mut run, turn)?;
+        let index = x.build(&mut run, ctx, turn)?;
         bodies.push(run.body());
         let centre = wc.pitch + g.circles().pitch;
         // Beside the worm on +X, its axis along +Y, level with the thread nearest the worm's middle.

@@ -9,6 +9,7 @@ use crate::model::{Place, Run};
 use crate::schema::{above, int, num, Entry, Field, Params, When, FAR};
 use crate::sketch::{Plane, Sketch};
 use crate::{Failure, Host};
+use omicore::grain::Grain;
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
@@ -160,7 +161,7 @@ impl Wheel {
 
     /// Builds the gear as a part of its own, about its own origin with a tooth on +X turned by
     /// `turn` radians. Returns the part's index.
-    pub fn build(&self, run: &mut Run, turn: f64) -> Result<usize, Failure> {
+    pub fn build(&self, run: &mut Run, ctx: &Context, turn: f64) -> Result<usize, Failure> {
         let (part, name) = run.part(&self.stem)?;
         let g = &self.gear;
         let hole = self.bore.outline([0.0, 0.0], 0.0);
@@ -231,7 +232,15 @@ impl Wheel {
         add_hub(run, &name, self.hub.as_ref(), &self.bore, self.thickness)?;
         // It lies on its bottom face, the hub (if any) on top.
         run.print_face(on_base(bore_reach(&self.bore), self.gear.circles().root))?;
+        run.layers(self.grain(ctx));
         Ok(part)
+    }
+
+    /// Its loads against its layers: it lies on its face, so its teeth are bent along them and its
+    /// bore is a ring of whole lines; a hub stands over it, twisted between the gear and the shaft
+    /// across them.
+    pub fn grain(&self, ctx: &Context) -> Grain {
+        super::flat_wheel(ctx, "the teeth, bent at their roots by the mesh", &self.bore, self.hub.as_ref())
     }
 
     /// Facts about the gear for the reply.
@@ -386,7 +395,7 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Res
     let stems: Vec<String> = std::iter::once(wheel.stem.clone()).chain(mate.iter().map(|m| m.stem.clone())).collect();
     let mut run = ctx.start(host, &stems, p)?;
     run.progress(0.05, "gear");
-    let first = wheel.build(&mut run, 0.0)?;
+    let first = wheel.build(&mut run, ctx, 0.0)?;
     let mut out = wheel.describe();
     if let Some(dp) = (!wheel_of_worm).then(|| diametral_pitch(p)).flatten() {
         out["diametral_pitch"] = json!(dp);
@@ -402,7 +411,7 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Res
         run.progress(0.5, "mating gear");
         // The gear's tooth 0 points at the mate along +X; the mate is turned so that a gap of
         // its own faces back.
-        let second = m.build(&mut run, 0.0)?;
+        let second = m.build(&mut run, ctx, 0.0)?;
         bodies.push(run.body());
         let centre = wheel.gear.centre_distance_with(m.gear.teeth, 0.0);
         run.place(second, Place::about_z(PI - PI / f64::from(m.gear.teeth)).then(&Place::shift([centre, 0.0, 0.0])));

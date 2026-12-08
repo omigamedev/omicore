@@ -14,8 +14,42 @@
     "model": {
       "body_count": 2,
       "total": {
-        "volume_mm3": 23042.3
-      }
+        "volume_mm3": 24266.79
+      },
+      "bodies": [
+        {
+          "name": "Geneva driver 6 slots c40",
+          "volume_mm3": 9346.3,
+          "bbox": {
+            "min": [
+              -24.0,
+              -24.0,
+              0.0
+            ],
+            "max": [
+              24.0,
+              24.0,
+              12.35
+            ]
+          }
+        },
+        {
+          "name": "Geneva wheel 6 slots c40",
+          "volume_mm3": 14920.49,
+          "bbox": {
+            "min": [
+              7.45,
+              -34.5727,
+              6.35
+            ],
+            "max": [
+              72.55,
+              34.5727,
+              12.35
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

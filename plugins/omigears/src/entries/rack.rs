@@ -57,6 +57,12 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Fa
     slab(&mut run, &name, &outline, thickness)?;
     // It lies on a side, its teeth's profile on the bed as a gear's is: the middle of the bar.
     run.print_face([r.length() / 2.0, -1.25 * module - r.back / 2.0, 0.0])?;
+    // Its teeth stand along Y and its bar runs along X, both in its layers.
+    run.layers(
+        ctx.grain("on its side, the teeth's profile on the bed")
+            .load(omicore::grain::bend("the teeth, bent at their roots by the pinion", omicore::grain::Y))
+            .load(omicore::grain::pull("the bar, pulled and bent along its length", omicore::grain::X)),
+    );
     let mut bodies = vec![run.body()];
     let mut out = json!({
         "teeth": r.teeth,
@@ -72,7 +78,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Fa
     }
     if let Some(wheel) = &pinion {
         run.progress(0.5, "pinion");
-        let index = wheel.build(&mut run, 0.0)?;
+        let index = wheel.build(&mut run, ctx, 0.0)?;
         bodies.push(run.body());
         // Over the rack's middle tooth: its centre a pitch radius (and its shift) above the pitch
         // line, turned so that a gap straddles that tooth. Tooth 0 is on +X, so a gap is centred
