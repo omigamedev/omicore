@@ -432,11 +432,16 @@ reads it.
   and asked a chord past the step.
 - **The fix.** A refused `model.mesh` ends the run in every SolidCraft from 0.51 to 0.57, and no
   command tells a count without the mesh, so no request may be refused. The planner refines on a
-  ladder of chords each 2^(1/3) finer. It asks a chord only when the last count, grown as fast as
-  the chord shrinks (or as the last two counts grew), 1.5 times over, fits the budget. A body of
-  16 curved faces or fewer, one of them curved two ways, is also held to its estimate twice over.
-  That stops the spring at 0.04 mm (3816 triangles); a gear's many teeth are spared it.
-- **What it reads.** Checked at 0.04 mm, the spring has four places where the slice pass finds its
+  ladder of chords each 2^(1/3) finer, at most two steps at a time. It asks a chord only when the
+  last count, grown as fast as the chord shrinks (or as the last two counts grew), twice over,
+  fits the budget. A body with any face that is not a plane, a cylinder or a cone (a sweep, a
+  spline, a sphere, a torus), however many faces it has, is also held to its estimate, the curved
+  faces' part four times over, its first request too. The spring's step is 2.9 times that part,
+  so it stops at 0.08 mm (2138 triangles).
+- **The cost.** The same hold falls on every gear's spline flanks: a 60-tooth spur that was read
+  at 0.05 mm is read at 0.18. The corners and edges are not taken four times over, or a large
+  gear would be held to its coarsest chord.
+- **What it reads.** Checked at 0.08 mm, the spring has six places where the slice pass finds its
   coil starting in mid-air. Its meshes at 0.05, 0.04 and 0.0332 mm, read standing on either end,
   all have such places: they are the coil's, not the coarse mesh's. OmiPrint's host case
-  `print-check-slipper-gearbox` keeps them.
+  `print-check-slipper-gearbox` keeps them, and pins each body's chord.

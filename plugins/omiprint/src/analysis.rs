@@ -25,7 +25,7 @@
 
 use crate::geom::{cross, dot, norm, print_axes, scale, sub, unit, V3};
 use crate::mesh::{Grid, Mesh};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 /// The limits a body is checked against, from the printer profile (or the form).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -85,9 +85,6 @@ pub struct Hints {
     pub probe: Option<Probe>,
     /// The profile's material, for a neck's rough strength across its layers.
     pub material: Option<Material>,
-    /// The chord tolerance the mesh was read at (mm): how far its triangles may lie off the
-    /// body's curved faces ([`sag_tilt`]). 0 for a mesh that is the body (none lies off).
-    pub chord: f64,
 }
 
 /// A material's name, its strength along its layers (MPa) and the share of it kept across them,
@@ -466,23 +463,12 @@ pub fn check_sampled(mesh: &Mesh, up: V3, bed: f64, lim: &Limits, hints: &Hints,
         let mean = g.tris.iter().map(|&i| mesh.tri_area(i) * lean(mesh.normal(i), up)).sum::<f64>() / area.max(1e-12);
         let reach = strip_width(mesh, &near, &g.tris) * mean.to_radians().sin();
         let small = reach <= 2.0 * lim.line + 1e-9;
-        // Read past the limit by more than the mesh could tilt a facet of it: past it for sure.
-        // Otherwise the mesh is too coarse to tell this face from one at the limit.
-        let unread = (!small).then(|| unread(mesh, &near, &g.tris, up, lim.overhang, hints.chord)).flatten();
         let z = round1(dot(g.lo, up).min(dot(g.hi, up)) - bed);
         problems.push(Problem {
             kind: "overhang",
-            severity: if small || unread.is_some() { Severity::Warning } else { Severity::Error },
+            severity: if small { Severity::Warning } else { Severity::Error },
             what: if small {
                 format!("a small overhang leans {}° from vertical, reaching {} mm out: it prints because it is small, a little rough", round1(angle), round2(reach))
-            } else if let Some(tilt) = unread {
-                format!(
-                    "a curved face reads {}° from vertical, past the {}° limit, on a mesh too coarse to tell: its facets of the {} mm chord it was read at may lean up to {}° off the face, so it may be within the limit; check it in the slicer",
-                    round1(angle),
-                    round1(lim.overhang),
-                    round2(hints.chord),
-                    round1(tilt)
-                )
             } else {
                 format!("a face leans {}° from vertical, past the {}° limit", round1(angle), round1(lim.overhang))
             },
@@ -573,72 +559,6 @@ fn own_lean(mesh: &Mesh, near: &[[Option<usize>; 3]], tris: &[usize], up: V3) ->
         }
     }
     sum / counted.len().max(1) as f64
-}
-
-/// How far a facet of a curved face may lean off the face it stands for (degrees), on a mesh read
-/// at the chord tolerance `chord` (mm): its corners are on the face and no point of it lies more
-/// than `chord` off, so across its narrowest width (its height over its longest side) it may tilt
-/// by up to atan(chord / width). A chord of 12.6 mm round a 45° cone, sagging 0.3 mm, with a corner
-/// 1.6 mm above it, reads 49.6°. A facet of a flat face lies on it: no tilt (`curved` false).
-pub fn sag_tilt(mesh: &Mesh, t: usize, chord: f64, curved: bool) -> f64 {
-    if !curved || chord <= 0.0 {
-        return 0.0;
-    }
-    let [a, b, c] = mesh.corners(t);
-    let longest = [norm(sub(b, a)), norm(sub(c, b)), norm(sub(a, c))].into_iter().fold(0.0f64, f64::max);
-    let width = 2.0 * mesh.tri_area(t) / longest.max(1e-12);
-    (chord / width.max(1e-12)).atan().to_degrees()
-}
-
-/// Which facets of `tris` lie on a curved face: those with a facet across one of their sides that
-/// leans a little off them (between a hundredth of a degree, past rounding, and 30°, short of a
-/// sharp edge), and those of `tris` in one plane with one of them across a side (the two halves of
-/// a strip of a cylinder). A facet of a flat face has only facets of its face, or of faces across a
-/// sharp edge, beside it.
-fn on_curve(mesh: &Mesh, near: &[[Option<usize>; 3]], tris: &[usize]) -> HashSet<usize> {
-    let (bent, sharp) = ((0.01f64).to_radians().cos(), (30.0f64).to_radians().cos());
-    let mine: HashSet<usize> = tris.iter().copied().collect();
-    let mut curved: HashSet<usize> = HashSet::new();
-    let mut todo: Vec<usize> = tris
-        .iter()
-        .copied()
-        .filter(|&t| {
-            let n = mesh.normal(t);
-            near[t].iter().flatten().any(|&j| {
-                let d = dot(mesh.normal(j), n);
-                d < bent && d > sharp
-            })
-        })
-        .collect();
-    while let Some(t) = todo.pop() {
-        if !curved.insert(t) {
-            continue;
-        }
-        let n = mesh.normal(t);
-        todo.extend(near[t].iter().flatten().filter(|&&j| mine.contains(&j) && !curved.contains(&j) && dot(mesh.normal(j), n) >= bent));
-    }
-    curved
-}
-
-/// None when an overhang region of `tris` is read past the limit `limit` for sure: a facet of it
-/// leans past the limit by more than the mesh, read at `chord`, may tilt it ([`sag_tilt`]).
-/// Otherwise the most any of its facets past the limit may be tilted (degrees): the mesh is too
-/// coarse to tell the face from one within the limit.
-fn unread(mesh: &Mesh, near: &[[Option<usize>; 3]], tris: &[usize], up: V3, limit: f64, chord: f64) -> Option<f64> {
-    let curved = if chord > 0.0 { on_curve(mesh, near, tris) } else { HashSet::new() };
-    let mut most: f64 = 0.0;
-    for &i in tris {
-        let angle = lean(mesh.normal(i), up);
-        if angle <= limit + 1e-9 {
-            continue;
-        }
-        let tilt = sag_tilt(mesh, i, chord, curved.contains(&i));
-        if angle - tilt > limit + 1e-9 {
-            return None;
-        }
-        most = most.max(tilt);
-    }
-    Some(most)
 }
 
 /// The runs of free edges on a ceiling's boundary (`next`: each corner's next one, and whether the
@@ -1833,44 +1753,6 @@ mod tests {
         // The overhang fan probes its steep wedges.
         let probe = Hints { probe: Some(Probe::Overhangs), ..Hints::default() };
         assert_eq!(run(&upright(&wedge, 6.0), &probe).errors(), 0);
-    }
-
-    /// A wall whose underside curves out from its foot in facets 4 mm long, each leaning as given
-    /// from vertical, pushed 6 mm along Y.
-    fn curved_underside(leans: &[f64]) -> Mesh {
-        let mut outline = vec![[0.0, 0.0], [5.0, 0.0]];
-        let mut at = [5.0, 0.0];
-        for lean in leans {
-            let a = lean.to_radians();
-            at = [at[0] + 4.0 * a.sin(), at[1] + 4.0 * a.cos()];
-            outline.push(at);
-        }
-        outline.push([0.0, at[1]]);
-        upright(&outline, 6.0)
-    }
-
-    #[test]
-    fn a_curved_face_read_past_the_limit_by_less_than_its_facets_may_tilt_is_a_warning() {
-        // Its steepest facet reads 49°, 2.6° past the limit; the facets are 3.3 mm wide (4 by 6),
-        // and at a chord of 0.3 mm one may lean atan(0.3 / 3.33) = 5.2° off the face it stands for.
-        let curve = curved_underside(&[38.0, 42.0, 45.5, 47.5, 49.0]);
-        let r = run(&curve, &Hints { chord: 0.3, ..Hints::default() });
-        let o = r.problems.iter().find(|p| p.kind == "overhang").unwrap_or_else(|| panic!("{:?}", r.problems));
-        assert_eq!(o.severity, Severity::Warning, "{o:?}");
-        assert!(o.what.contains("0.3 mm chord") && o.what.contains("5.2°"), "{}", o.what);
-        assert_eq!(r.errors(), 0, "{:?}", r.problems);
-        // Read on a mesh fine enough to trust (or of a chord not known), it is an error.
-        for chord in [0.0, 0.05] {
-            let r = run(&curve, &Hints { chord, ..Hints::default() });
-            assert_eq!(kinds(&r), [("overhang", Severity::Error)], "at {chord} mm");
-        }
-        // Past the limit by more than any facet may tilt: an error at the same chord.
-        let r = run(&curved_underside(&[45.0, 50.0, 55.0, 60.0, 65.0]), &Hints { chord: 0.3, ..Hints::default() });
-        assert_eq!(kinds(&r).into_iter().filter(|(k, _)| *k == "overhang").collect::<Vec<_>>(), [("overhang", Severity::Error)], "{:?}", r.problems);
-        // A flat face is read as it is, however coarse the mesh: no facet of it tilts.
-        let a = 49f64.to_radians();
-        let wedge = [[0.0, 0.0], [5.0, 0.0], [5.0 + 10.0 * a.tan(), 10.0], [0.0, 10.0]];
-        assert_eq!(kinds(&run(&upright(&wedge, 6.0), &Hints { chord: 0.3, ..Hints::default() })), [("overhang", Severity::Error)]);
     }
 
     #[test]

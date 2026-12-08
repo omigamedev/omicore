@@ -297,9 +297,11 @@ pub(crate) fn fine_chord(diag: f64) -> f64 {
 ///
 /// No request may be refused: a refused one ends the run. omicore's [`Fineness`] chooses each, in
 /// at most `requests`: a body whose faces are all flat, or a mesh body, meshes the same at every
-/// chord, in one; any other is asked first where its estimate holds a quarter of the budget, then
-/// finer, by the counts it has given, while they say the next fits with room for the mesher's
-/// steps.
+/// chord, in one; any other is asked first where its estimate holds half the budget, then finer,
+/// at most two steps of its ladder at a time, by the counts it has given, while they say the next
+/// fits with room for the mesher's steps; a body with a face that may curve two ways (a sweep, a
+/// spline, a sphere, a torus) only where its estimate, its curved faces' part four times over,
+/// fits as well.
 ///
 /// `model.mesh` reads a component's own body, in the component's frame, by the body's own name: a
 /// later placement's world name, `Body (Component:2)`, it does not know. The body's placement takes
@@ -321,16 +323,15 @@ pub(crate) fn mesh_at(host: &mut dyn Host, body: &Body, fine: f64, coarsest: f64
 /// The body's mesh in the world, as [`mesh_within`] reads it, how detailed it is asked of
 /// `inspect.measure` first. Refused when the body is too detailed to read.
 pub(crate) fn read_mesh(host: &mut dyn Host, body: &Body, diag: f64) -> Result<Mesh, Failure> {
-    read_mesh_in(host, body, diag, MESH_REQUESTS).map(|m| m.mesh)
+    read_mesh_in(host, body, diag, MESH_REQUESTS)
 }
 
-/// [`read_mesh`] in at most `requests` requests for its mesh (`requests` + 1 calls at most), and
-/// the chord it was read at.
-pub(crate) fn read_mesh_in(host: &mut dyn Host, body: &Body, diag: f64, requests: usize) -> Result<Meshed, Failure> {
+/// [`read_mesh`] in at most `requests` requests for its mesh: `requests` + 1 calls at most.
+pub(crate) fn read_mesh_in(host: &mut dyn Host, body: &Body, diag: f64, requests: usize) -> Result<Mesh, Failure> {
     let measured = host.run("inspect.measure", json!({"bodies": [body.world]}))?;
     let detail = Detail::of(measured.pointer("/bodies/0").unwrap_or(&Value::Null));
     match mesh_within(host, body, diag, &detail, requests)? {
-        Some(m) => Ok(m),
+        Some(m) => Ok(m.mesh),
         None => Err(Failure::Input("bodies", format!("`{}` is too detailed to check: its mesh would be more than the {MESH_TRIANGLES} triangles SolidCraft hands a plugin", body.world))),
     }
 }
@@ -516,6 +517,8 @@ struct Checked {
     /// The chord its mesh was read at, and the one it is best checked at (mm).
     chord: f64,
     fine: f64,
+    /// Its mesh is its faces as they are: flat faces only, or a mesh body.
+    exact: bool,
 }
 
 /// The host calls an ordinary entry has. SolidCraft 0.51.2 counts each command, each line for the
@@ -688,7 +691,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             }
             _ => Stand { up: z, bed: lowest(z), from: "+Z, as it lies".into() },
         };
-        let hints = Hints { cylinders: cylinders(host, &body.world, &faces, stand.up, &mesh)?, probe: probe_of(&body.world).or_else(|| probe_of(&body.def)), material: analysis::Material::of(&printer.material), chord: tolerance };
+        let hints = Hints { cylinders: cylinders(host, &body.world, &faces, stand.up, &mesh)?, probe: probe_of(&body.world).or_else(|| probe_of(&body.def)), material: analysis::Material::of(&printer.material) };
         let world = body.world.clone();
         // A mesh body has no point on which SolidCraft classifies.
         let classified = if detail.mesh_body { 0 } else { usize::MAX };
@@ -701,7 +704,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         }
         // The ways it could stand, when it was asked or when it needs support as it stands.
         let ranked = if way == "best" || report.errors() > 0 { analysis::orientations(&mesh, &lim, p.flag("lying")) } else { Vec::new() };
-        checked.push(Checked { body, stand, report, ranked, flats: faces.flats, chord: tolerance, fine: fine_chord(diag) });
+        checked.push(Checked { body, stand, report, ranked, flats: faces.flats, chord: tolerance, fine: fine_chord(diag), exact: detail.mesh_body || detail.curved == Some(0.0) });
         meshes.push(mesh);
     }
     // Gaps between bodies printed together.
@@ -762,6 +765,19 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     for c in &checked {
         if c.chord > c.fine * 1.01 {
             face_warnings.push(format!("{} was checked on a mesh of chord {} mm, coarser than the {} mm it is best checked at, so that its mesh fits the {MESH_TRIANGLES} triangles SolidCraft hands a plugin", c.body.world, round(c.chord), round(c.fine)));
+        }
+        // A wall or a gap is read between facets, each of which may stand up to the chord off the
+        // curved face it stands for: a reading within twice the chord of its limit may be either
+        // side of it, and so may one that passed by as little, which is not reported.
+        let near = c.report.problems.iter().filter(|p| matches!(p.kind, "wall" | "floor" | "gap") && p.limit - p.value <= 2.0 * c.chord + 1e-9).count();
+        if !c.exact && near > 0 {
+            face_warnings.push(format!(
+                "{}: {near} wall, floor or gap reading{} within {} mm of the limit, twice the {} mm chord its mesh was read at, by which a curved face's facets may read it thinner or thicker: it may be within the limit, and a wall or gap that passed by as little may not be; check them in the slicer",
+                c.body.world,
+                if near == 1 { " is" } else { "s are" },
+                round(2.0 * c.chord),
+                round(c.chord)
+            ));
         }
     }
     for c in &checked {
@@ -1081,8 +1097,10 @@ mod tests {
         let mesh = read_mesh(&mut host, &body(), 100.0).unwrap();
         assert!(host.refused.is_empty(), "refused {:?}, after {:?}", host.refused, host.asked);
         assert!(host.asked.len() <= MESH_REQUESTS, "{:?}", host.asked);
-        // As fine as fits, with room to spare: at least a quarter of the budget.
-        assert!(mesh.t.len() as f64 > MESH_TRIANGLES / 4.0 && mesh.t.len() as f64 <= MESH_TRIANGLES, "{} triangles, asked {:?}", mesh.t.len(), host.asked);
+        // Its estimate can't tell (no volume), so it is asked first at its coarsest, a tenth of its
+        // size, then at most two steps of the ladder finer at a time: an eighth of the budget at
+        // least, in the requests it has.
+        assert!(mesh.t.len() as f64 > MESH_TRIANGLES / 8.0 && mesh.t.len() as f64 <= MESH_TRIANGLES, "{} triangles, asked {:?}", mesh.t.len(), host.asked);
         // A mesher that doubles its pieces at once, where they grow too long: the most it can make.
         let doubles = |chord: f64| 4 * 2f64.powf((400.0 / chord).log2().ceil()) as usize;
         let mut host = Growing { triangles: doubles, counts, asked: Vec::new(), refused: Vec::new() };
