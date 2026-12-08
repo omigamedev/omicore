@@ -27,12 +27,12 @@
     "model": {
       "body_count": 3,
       "total": {
-        "volume_mm3": 109319.3
+        "volume_mm3": 109979.4
       },
       "bodies": [
         {
           "name": "Rim 55.9 x 35",
-          "volume_mm3": 16662.02,
+          "volume_mm3": 17322.13,
           "bbox": {
             "min": [
               -30.25,

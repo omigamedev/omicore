@@ -18,7 +18,7 @@ scheduled one by one. OmiDrive's have since landed or been accepted: see
 
 Two checks run, one that knows the loads and one that does not.
 
-**1. Declared grain (omicore `grain`, wired end to end in OmiChassis and OmiDrive).**
+**1. Declared grain (omicore `grain`, wired end to end in OmiChassis, OmiDrive and OmiWheels).**
 
 Each entry declares the main service loads of each printed body once its print face is marked:
 
@@ -176,7 +176,7 @@ part takes it. A fix is a proposal, with its cost.
 | # | Plugin | Part | Why | Proposed fix (cost) |
 |---|---|---|---|---|
 | 1 | OmiDrive | Axle link lugs (3 mm plates, the 4-link fin, the panhard plate) | Cantilevers standing out of the split face. Landing, traction and braking bend them across the layers, roughly 90 N to crack a lower lug. | **Done in OmiDrive**: the lug's sides flare at 45° into the tube and the bosses (stopping short of the upper half's screw heads), its plate thickened until its root carries across the layers what the plain plate carried along them (3 to 3.4 mm at 1/10 in PETG, under 0.5 g a lug), its hole three lines of wall each side; the 4-link fin through-bolted (an M3 rod and two nylock nuts) instead of screws in pilots |
-| 2 | OmiWheels | Track guide horns | Fins standing up (4 mm, 1.7 mm on narrow tracks) pushed sideways in every skid-steer turn | Flare the root at 45° to twice its width (under 0.1 g a link) |
+| 2 | OmiWheels | Track guide horns | Fins standing up (4 mm, 1.7 mm on narrow tracks) pushed sideways in every skid-steer turn | **Done in OmiWheels**: each horn's inner root flares at 45° (the overhang limit when less), as little as lets its weakest section across the layers take what the plain horn's root took along them (3.2 mm at 1/10, 2.3 at 1/16 to 1/32; about 0.06 g a link), on the outer band and rising at most 0.7 of the horn; where the band or the wheels leave too little room the horn is made a little thicker (2 to 2.4 mm on a 20 mm track). The idler's and road wheels' rims are chamfered to match, so the fit is unchanged; no host call more (one fewer). A flare is a line wide or none; where a sprocket's hub stands past the horns, they are shorter, their tips 0.5 mm clear of it. Snap links' horns, on their arms, have no room: accepted |
 | 3 | OmiChassis | Arm mount ears (OmiChassis 1) | Every suspension load bends them off the base, across the layers | 45° gussets and root fillets (1–2 g), or the mount printed on its side |
 | 4 | OmiGears | Planetary-gearbox and cycloidal-reducer printed output shafts | They stand on the carrier and take the full output torque and bending across the layers | A hub with a D or hex bore for a steel shaft, or a hex shaft printed lying and keyed in (about €1 or 2 g; one field) |
 | 5 | OmiChassis | Snap cups' fingers: rod ends, links, tie rods, drag links, arms, shock ends (OmiChassis 5) | Each finger flexes standing across the layers as the ball goes in, and holds it by its lip | The screwed ring (already an option) as the default on loaded joints, or a lip ring printed flat |
@@ -185,7 +185,7 @@ part takes it. A fix is a proposal, with its cost.
 | 8 | OmiChassis | Shock tower plate (OmiChassis 3) | A 50 mm plate standing on its foot; gussets only near the foot | Print the tower on its side, the L profile in the bed's plane |
 | 9 | OmiChassis | Body post (OmiChassis 2) | 60 mm standing; the reply already says PETG or nylon with four walls | Print it lying, or an M3 threaded rod through it |
 | 10 | OmiPower | Battery holder snap lips | 1.6 mm walls flex across the layers at every cell change (fatigue) | Walls of 2.4 mm and 12° lips (2 g); PETG |
-| 11 | OmiWheels, OmiDrive, OmiChassis | Screws threaded into pilots lying in the layers: OmiWheels hub clamp, set-screw and adaptor screws (tapped by default); OmiDrive's horizontal set screws in standing hubs and cups; OmiChassis knuckles' ball-stud pilots and the hub carrier's camber stud (OmiChassis 6); OmiChassis rod ends' threaded rod hole (OmiChassis 7) | A pull tears the layers above and below the thread; tightening splits the boss along a layer | A nut: the pockets exist in OmiWheels' hubs (default `nut` to "nut"); a captive nut or insert elsewhere; a nut trap across the rod end's shank |
+| 11 | OmiWheels, OmiDrive, OmiChassis | Screws threaded into pilots lying in the layers: OmiWheels hub clamp, set-screw and adaptor screws (tapped by default); OmiDrive's horizontal set screws in standing hubs and cups; OmiChassis knuckles' ball-stud pilots and the hub carrier's camber stud (OmiChassis 6); OmiChassis rod ends' threaded rod hole (OmiChassis 7) | A pull tears the layers above and below the thread; tightening splits the boss along a layer | A nut: the pockets exist in OmiWheels' hubs (**Screw holds in: Nut**; the default stays tapped in OmiWheels, as recorded designs and scripts keep their raw inputs: accepted); a captive nut or insert elsewhere; a nut trap across the rod end's shank |
 | 12 | OmiDrive, OmiGears | Bevel ring gears with δ above 45° (the differential's 40:13 ring, the hypoid ring) | The teeth stand within about 18° of upright | 25° pressure angle, a bigger module, PA or PETG. No orientation fixes a crown-like gear. |
 | 13 | OmiGears | Geneva driver's printed crank pin | It stands, and takes a knock at every slot entry | A hole for a steel dowel or M3 screw (form field) |
 | 14 | OmiPower | Servo mount printed ear pins (Ø1.65 micro, Ø2.85 standard) | Sheared at their root layer by the servo's torque | Default `fixing` to the servo's own screws (free) |
@@ -193,12 +193,12 @@ part takes it. A fix is a proposal, with its cost.
 | 16 | OmiDrive | Gearbox idler journals | Printed standing even with Steel shafts on (the help text says otherwise). Half B's socket only partly holds them. | **Done in OmiDrive**: an M3 screw from half B through each idler's post and journal, free in the journal, threaded in half A's shoulder and floor, its head sunk where a length sold falls short; half B's socket 0.05 mm deeper than the journal goes in, so the screw cannot pinch the idler. Where the idlers' shaft is 4 mm or less (1/12 and smaller) the journal is too thin round an M3: accepted |
 | 17 | OmiGears | Gear-train compound gear | The pinion's torque crosses the layers at its root | 2–3 steel pins or M2 screws through gear and pinion |
 | 18 | OmiPower | TT motor cradle walls | Bare 3 mm walls standing, bent by the wheel's side loads | 45° gussets, or 4–5 mm walls (2 g) |
-| 19 | OmiWheels | Rim barrel and lips | A 1.4 mm barrel standing with a sharp inside corner at the face | A 1.5–2 mm 45° chamfer ring at the corner (1–3 g) |
-| 20 | OmiWheels | Track centre knuckle's press fit | The hole lies in the layers, so its hoop splits along one | Snug or sliding fit, the pin held by its melted ends |
+| 19 | OmiWheels | Rim barrel and lips | A 1.4 mm barrel standing with a sharp inside corner at the face | **Done in OmiWheels**: a 45° chamfer ring inside the barrel's root, 1.5 times the wall, 1.2 to 3 mm (2 mm at 1/10, about 1.2 g), at least the wall on a small rim's face, less beside the vents; the windows stop at its foot. Beside a beadlock's nut pockets or inserts it stops short, under the wall: accepted (tapped: 1.8 mm). A dish meets the barrel at 45° already. The lips' hoop stands: strong |
+| 20 | OmiWheels | Track centre knuckle's press fit | The hole lies in the layers, so its hoop splits along one | **Done in OmiWheels**: the default barrel keeps three lines round the pin's loose hole (rule 4), the default pitch long enough for it (8 mm from 1/16 down, was 7; 10 mm at 1/16 with a 0.6 mm nozzle, was 8.5). A pitch typed too short for three lines keeps the barrel it had (7 mm; 9 mm at 1/8 with printed pins on a 0.2 mm nozzle, where the sprocket's hub has no room between thicker barrels): accepted. The scale's centre grows to what a typed tooth count needs on the longer pitch |
 | 21 | OmiDrive | End M3 pilots in lying shafts (half-shafts, stubs, the slipper's top shaft) | 1.25 mm of wall round a screw lying in the layers | The steel shaft option, or an E-clip or cross pin |
 | 22 | OmiDrive | Jaw and dog coupling jaws; telescoping slip tube (1.6 mm wall); keyed shaft's key on top; in-place U-joint pins at 45° | Roots sheared across the layers; a hoop lying; a key standing | Jaw and dog hubs **done in OmiDrive**: they grow until the jaws break no sooner than the printed shaft. The Oldham tongue with bores of 8 mm and more, the slip tube's wall typed under three lines, the key and the in-place pins are accepted |
 | 23 | OmiChassis | Shock eyes at full droop (OmiChassis 9); trailing arm's shock pilots (OmiChassis 10); U channel walls (OmiChassis 11); ball studs on M2 and M2.5 (OmiChassis 12); angle brackets without gussets, or a leg far taller than they reach (OmiChassis 13) | Only full droop pulls them; light duty; small scales; the user's choice | None now for 9 to 11: accepted with their reasons. A longer set screw (12); gussets as tall as the leg (13) |
-| 24 | OmiWheels, OmiPower, OmiPrint, OmiMold | Pin-drive rim hub; box walls behind lid grooves; split plate tiles on edge and glue-only seams; mold-box vent pins | Low stress or consumable | See their rows below |
+| 24 | OmiWheels, OmiPower, OmiPrint, OmiMold | Pin-drive rim hub; box walls behind lid grooves; split plate tiles on edge and glue-only seams; mold-box vent pins | Low stress or consumable | The pin-drive rim hub is sized in OmiWheels (6.7 times a printed 5 mm axle at 1/10); the rest: see their rows below |
 
 ### OmiChassis, the order of its accepted list
 
@@ -242,6 +242,24 @@ OmiDrive's `ACCEPTED_WEAK` cites the ranked numbers above, under issue #85.
   three lines.
 - **The gearbox's posts with printed pins** (#85): Screws on runs an M3 through each into half A's
   floor.
+
+### OmiWheels, its accepted list
+
+OmiWheels' `ACCEPTED_WEAK` cites the ranked numbers above, under issue #85.
+- **2, a snap link's guide horns**: they stand on its arms, which spread to let the next link in;
+  a flare would bridge the gap beside them, and the arm is as wide as the horn. Pinned links, or
+  snap links in nylon or TPU (TPU is not derated).
+- **11, screws tapped across a collar**: the clamping hub's clamp screw, the set-screw hub's and
+  the wheel adaptor's set screws. **Screw holds in: Nut** puts a nut in a pocket or slot, which
+  only presses the layers; tapped stays the default, as designs and scripts recorded with it keep
+  their raw inputs.
+- **19, a beadlock rim's barrel root**: the nuts or inserts go into the seat from its top, beside
+  the barrel's root, and the chamfer ring stops 0.4 mm short of them, under the wall (0.5 mm with
+  nuts, 1 mm with inserts at 1/10). Tapped leaves it 1.8 mm.
+- **20, a pitch typed too short for three lines**: a 7 mm pitch leaves the sprocket's teeth room
+  for a 4.3 mm barrel; a 9 mm pitch at 1/8 with printed pins and a 0.2 mm nozzle leaves its
+  sprocket's hub no room between barrels with three lines. Each keeps the barrel it had rather than
+  be refused. The scale's own pitch is 8 from 1/16 down.
 
 ## The tables
 
@@ -350,26 +368,36 @@ the accepted list's.
 | axle | half-shafts, stubs, pinion shaft, wheel stubs, stub axle | lying on their flat | twisted, lying | strong; end pilots **weak** (21) | the steel shaft option |
 | axle | portal cover, box, gears | on a face | the spigot twisted across (sized); seats standing; teeth in the layers | strong or sized | — |
 
-### OmiWheels, OmiPower, OmiMold, OmiPrint (read from the code; declarations to follow)
+### OmiWheels (declared in code)
 
-OmiLaser cuts every part from sheet, so nothing of it is judged. The tables of OmiWheels'
-`tire.rs` and `section.rs` describe them as they stood on this branch; another change is
-rewriting them.
+Read from the declarations the sweep test checks: every entry's defaults at every scale from 1/5
+to 1/32, every hub style with a nut and with bearings, every rim face, drive, class and beadlock
+fixing, the tire's inserts, the track's links, pins, drives and bearings, and a 0.6 mm nozzle.
+Up is the part's own Z.
+
+| Entry | Body | On the bed | Main loads and their direction | Verdict | Fix |
+|---|---|---|---|---|---|
+| hub, pinned | hex hub | hex end down, the axle upright | the torque from the pin's slot down to the flats, across; the slot's walls pressed | sized (6.1 times a printed 5 mm shaft at 1/10) | — |
+| hub | printed pin | lying on a flat | sheared in the layers | strong | — |
+| hub, clamp | collar | as the hex hub | the torque from the jaws down the slit collar, an open ring, then through the cone's neck, closed (the slit stops at the cone's top), across; the bore's hoop standing; the jaws bent in the layers | collar sized as an open ring (10.9 times a printed 5 mm shaft at 1/10, 11.3 a 4 mm one from 1/16 down); neck 5.7 and 1.8 times (slit through it, 1.5 and 0.28: weak); a tapped screw **weak** (11), a nut pressed: strong | Screw holds in: Nut |
+| hub, set screw | collar | as the hex hub | the torque from the screw down through the cone's neck, across; the bore's hoop standing | sized (5.7 times at 1/10); a tapped screw **weak** (11), a nut pressed: strong | Screw holds in: Nut |
+| hub, adaptor | collar | as the hex hub | the collar round the shaft and the neck over the wheel screw twisted across; the wheel screw's thread standing | sized (10.1 and 3.4 times a printed 6 mm shaft at 1/10); set screw tapped **weak** (11) | as above |
+| hub, free | free hub | as the hex hub | the bore or the bearings' seats pushed open, standing; the lip pressed | strong (the lower seat's roof on the nearest layer boundary) | — |
+| rim | rim | outer face down, the axis upright | spokes or face bent in the layers; the barrel bent off the face, across; the hub twisted from the pocket or slot to the face, across; the bead seats' hoop and the hex pocket standing; a beadlock seat's nut pockets pressed, inserts and tapped threads standing | barrel sized (a tube with its root chamfered at least the wall, or a 45° dish: 32 times a solid face at 1/10); beside a beadlock's nut pockets or inserts, the chamfer short: **weak** (19); hub sized (10.2 times a printed 5 mm axle on the hex, 6.7 on a pin); a dish's cone sized (5.2 times a flat face) | — |
+| rim, beadlock | ring | flat | bent in the layers; pressed under the screws' heads | strong | — |
+| tire | tire, insert | outer side down | TPU | strong | — |
+| track | link | outer face down, pins lying | pulled from pin to pin in the layers; the knuckles' holes pushed open, lying; the horns bent sideways, across | knuckles sized by their wall (three lines); horns sized by their flare or thickness (pinned links), shorter where a sprocket's hub stands past them; a snap link's horns **weak** (2); a pitch typed too short for three lines **weak** at the knuckles (20) | pinned links; the scale's pitch |
+| track | printed pin | lying on a flat | sheared in the layers | strong | — |
+| track | sprocket | outer face down | teeth in the layers; a hub standing over them twisted across; the pocket standing | hub sized (11.4 times a printed 4 mm axle at 1/24) | — |
+| track | idler, road wheels | face down | bore or seats standing; the rim and its sides pressed | strong | — |
+| track | tensioner | flat | pulled in the layers; the hole standing; the slots pressed | strong | — |
+
+### OmiPower, OmiMold, OmiPrint (read from the code; declarations to follow)
+
+OmiLaser cuts every part from sheet, so nothing of it is judged.
 
 | Plugin | Entry | Body | On the bed | Main loads and their direction | Verdict | Proposed fix (cost) |
 |---|---|---|---|---|---|---|
-| OmiWheels | hub, pinned | hex hub | hex end down, the axle upright | pin and flats in the layers; the slot's top layers take torque across | weak but mitigated: the wheel nut clamps them | — |
-| OmiWheels | hub | printed pin | lying on a flat | sheared in the layers | strong | — |
-| OmiWheels | hub, clamp, set screw, adaptor | collar | as the hex hub | the screws lie in the layers, tapped by default | **weak** | default `nut` to "nut" (1 nut) |
-| OmiWheels | hub, free | free hub | as the hex hub | radial loads in the layers; seats' hoops standing | strong | — |
-| OmiWheels | rim | hub and face | outer face down | spokes in the layers; the hex pocket's torque across, clamped by the wheel nut | weak but mitigated | — |
-| OmiWheels | rim | barrel and lips | outer face down | a thin barrel standing, bent at a sharp inside corner | **weak** | a 45° chamfer ring at the corner (1–3 g) |
-| OmiWheels | rim, pin drive | hub | outer face down | torque across the hub's layers, unclamped | **weak** (low stress) | a thicker hub, or a screw and washer |
-| OmiWheels | rim, beadlock | ring | flat | bent in the layers; steel screws standing | strong | — |
-| OmiWheels | tire | tire, insert | outer side down | TPU | — | — |
-| OmiWheels | track, pinned | link plate and knuckles | outer face down, pins lying | tension in the layers; the centre knuckle's press fit lying | **weak** at the knuckle | a snug fit, the pins held by melted ends |
-| OmiWheels | track | guide horns | standing up from the link | bent sideways across the layers | **weak** | flare the root at 45° |
-| OmiWheels | track | snap link, printed pin, sprocket, idler, road wheels, tensioner | flat or lying | in the layers; steel axles and screws | strong | — |
 | OmiPower | battery | holder's snap lips | floor down | 1.6 mm walls flex across the layers | **weak** | 2.4 mm walls, 12° lips |
 | OmiPower | battery, tray | walls behind lid grooves | floor down | a 0.84 mm neck pulled across by the lid | **weak** (real for a LiPo box) | three lines behind the groove |
 | OmiPower | battery, tray | slide lid, 9V holder, coin holder | flat or floor down | in the layers; compression | strong | — |
