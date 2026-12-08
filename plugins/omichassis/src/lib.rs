@@ -8,6 +8,7 @@
 //! - [`geometry`]: the steering axis and what follows from it: scrub radius, trail, steered camber.
 //! - [`ackermann`]: steering linkages in plan view, their angles and their Ackermann percentage.
 //! - [`spring`]: coil springs' rates, lengths and plastics.
+//! - [`oring`]: O-ring glands: the groove a ring needs to seal, its squeeze, stretch and fill.
 //! - [`parts`]: the outlines and profiles the parts are drawn from: balls, cups, pins, arms.
 //! - [`entries`]: the commands, each with its form and how it builds what the form asks for.
 
@@ -16,6 +17,7 @@ pub use omicore::{bore, gear, grain, grid, hardware, kit, manifest, model, outli
 pub mod ackermann;
 pub mod entries;
 pub mod geometry;
+pub mod oring;
 pub mod parts;
 pub mod spring;
 

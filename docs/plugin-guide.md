@@ -397,6 +397,18 @@ Export keeps them apart.
   to expect, and the reply's `print_faces` (`write(…, faces=…)` names the parts each case lays on
   one), so a print face SolidCraft refuses fails the case. `./build.sh --plugin <id> --test`
   fails on a case that fails and on an entry no case covers.
+- **Fleet print audit**, `tools/fleet_audit.py`: the support-free audit of `tools/print_audit.py`
+  for any plugins, not OmiGears alone. It runs each plugin's host cases (`plugin-tests/*.json`
+  that build a part) headless, then OmiPrint's print check on every printed body standing on its
+  marked print face. Build the audited plugins and OmiPrint first (`./build.sh --plugin <id>`),
+  set `SOLIDCRAFT_CLI`, and run `py -3.11 tools/fleet_audit.py omipower omidrive --jobs 4 --json
+  fleet.json` (`--only GLOB` picks cases). It prints each case and the summary after it:
+  per plugin the cases clean, with errors, failed to run and with bodies the print check did not
+  check, each distinct error with its worst value, the cases whose reply marked no print faces,
+  the `neck` warnings per body kind, and the heaviest bodies. Cases that start from a design run
+  in a copy of it. `--summary fleet.json` prints the summary of an earlier run. It exits 1 when a
+  case failed to run or a body was not checked, not on print-check errors (those need an accepted
+  list first). It installs into a scratch plugins folder, never SolidCraft's.
 - The manifest stays under 64 KiB and 32 entries (a unit test checks both).
 - There is no CI on GitHub: everything runs on a machine with SolidCraft, which GitHub's runners
   don't have, as does `host-check`, which builds against a SolidCraft checkout.

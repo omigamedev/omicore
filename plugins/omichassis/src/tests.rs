@@ -246,7 +246,7 @@ fn every_help_link_opens_a_section_of_the_readme() {
         }
     }
     // Every section the forms know of is linked from some field, Edit part's too.
-    assert_eq!(linked.len(), 23, "{linked:?}");
+    assert_eq!(linked.len(), 24, "{linked:?}");
 }
 
 // ---- ball joints ---------------------------------------------------------------------------------
@@ -1454,6 +1454,7 @@ fn every_print_face_lies_on_its_part_s_bed() {
         ("steering", json!({})),
         ("shock", json!({})),
         ("shock", json!({"damper": "oil", "shaft": "steel", "upper_end": "cup", "lower_end": "eye"})),
+        ("shock", json!({"damper": "oil", "shaft": "steel", "body": "pipe", "upper_end": "cup"})),
         ("block", json!({"kind": "bent"})),
         ("block", json!({"kind": "pin", "pin": "snap"})),
         ("block", json!({"kind": "cube", "grid": "toy"})),
@@ -1649,6 +1650,8 @@ fn an_edit_stays_within_the_host_calls_a_run_has() {
         ("steering", json!({"mechanism": "rack"}), vec![json!({"ackermann": 80}), json!({"kingpins": 220}), json!({"arm": 18}), json!({"caster": 15})]),
         ("steering", json!({"rod": "turnbuckle", "ball": "bought"}), vec![json!({"arm": 18}), json!({"wheelbase": 300})]),
         ("shock", json!({"coils": 15, "damper": "oil", "shaft": "steel"}), vec![json!({"length": 110}), json!({"coils": 6})]),
+        // The largest pipe shock: 15 coils on the spring, cups at both ends.
+        ("shock", json!({"damper": "oil", "shaft": "steel", "body": "c20", "coils": 15, "upper_end": "cup", "lower_end": "cup"}), vec![json!({"length": 110}), json!({"ring_id": 14}), json!({"body": "p20"}), json!({"coils": 6})]),
         ("knuckle", json!({"pivot": "kingpin"}), vec![json!({"caster": 15, "kpi": 10})]),
     ] {
         for change in changes {
