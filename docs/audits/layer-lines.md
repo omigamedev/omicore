@@ -1,0 +1,411 @@
+# Layer lines: the audit
+
+The owner's rule: "In every piece make sure layer lines weakness are taken into consideration."
+
+A printed part is a stack of welded layers. It is strong along a layer and weak across them. This
+audit covers every printed body of every Omi plugin:
+- how the body stands on the bed;
+- its main loads, and which way each runs against its layers;
+- a verdict: **strong**, **weak but mitigated** (and how), or **weak**;
+- the fix proposed, and what it costs.
+
+The rule itself is in the plan, [section 5.3](../vehicle-parts-plan.md#53-layer-lines). No
+generator's geometry or print orientation changed in this work. The fixes below are proposals,
+scheduled one by one.
+
+## The design
+
+Two checks run, one that knows the loads and one that does not.
+
+**1. Declared grain (omicore `grain`, wired end to end in OmiChassis).**
+
+Each entry declares the main service loads of each printed body once its print face is marked:
+
+```rust
+run.layers(ctx.grain("standing on its base")
+    .load(grain::bend("the ears", grain::Z))
+    .load(grain::press("the pin's holes", grain::X)));
+```
+
+- **The load.** Each load has a kind, an axis in the body's own frame and a name. The kinds are
+  pull, bend, snap, shear, twist, hoop, thread and press.
+- **Mitigation.** A load may carry one, with its reason:
+  - `.steel(..)`: steel through the layers;
+  - `.clamped(..)`: a screw squeezes the layers together;
+  - `.sized(..)`: the section is made for it.
+- **Up.** The body's up is +Z, as every OmiChassis part is drawn. A part drawn otherwise gives
+  `.up(..)`.
+- **The judgement.** `grain::judge` is a pure function. It finds how far the load's axis rises out
+  of the layers. Lying means within 30° of the layer plane, standing means within 30° of upright,
+  and anything between is judged by its worse case. It then calls the load strong, mitigated or
+  weak, with a reason. A weak line quotes the share of strength kept across the layers in the
+  profile's material (`grain::across`), for example "about 0.46 of the strength along them in
+  PETG".
+- **The reply.** `Run::finish` writes `layers` as `[{body, on, strong, mitigated, weak}]`. Each weak
+  load that nothing mitigates is also a line in `warnings`, as `"<body>: <line>"`.
+- **The sweep test.** `every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted`
+  runs every entry's defaults and every host case's inputs, at their scale and printer.
+  - It fails on a printed body (one in `print_faces`) with no declaration.
+  - It fails on a weak load not on `ACCEPTED_WEAK`. Each entry there is a body, the start of its
+    line, and its reason: the number of its fix below.
+  - It fails on an acceptance that no run needs any more, so each fix that lands takes its line
+    off the list.
+
+**2. The neck check (OmiPrint's print check, no declarations).**
+
+- **What it does.** It slices each body as it stands, at most 120 slices, a layer apart or more.
+  A run of many bodies shares them out as it shares the walls pass's points (at least 24 a body).
+  A slice that meets only the same upright faces as the one below is skipped: it is the same
+  section under less.
+  Each slice is cut into islands: an outer loop with the holes inside it. For each island it
+  measures:
+  - the area;
+  - the least second moment about an axis through the centre;
+  - how far the edge is from that axis;
+  - the thickness across that axis, √(12 I / A);
+  - the height of what stands over it: on a 64 by 64 grid over the bed, the material over the
+    island's cells, as far up as it runs without a break, so a coil's next turn over air is not
+    counted.
+- **What counts as a neck.** An island over which at least its own thickness stands. A stub
+  shorter than it is thick shears rather than bends.
+- **The weakest neck.** The neck that takes the least push at the top of what stands over it,
+  I / (c · H). Each body's line in the reply gives it as `neck`, with these fields:
+  - its height above the bed;
+  - its area and thickness;
+  - the height it carries;
+  - its slenderness;
+  - whether it warns;
+  - a rough breaking push and pull in the profile's material: `grain::along` (a rounded strength
+    along the layers) × `grain::across` × the section's modulus or area. The reply says the force
+    is rough.
+- **The warning.** A neck is a warning (kind `neck`) when what stands over it is at least
+  **8 times its thickness** and **12 mm or taller**. The warning shows the most slender such neck,
+  with four fixes: turn it, put steel through it, thicken and fillet it, split it. Test pieces
+  (the printer's probes) are not judged.
+- **Cost.** It makes no host calls: it works on the mesh the check already reads. On a cone of
+  8000 triangles whose every slice differs, the worst case, it takes 48 ms of the check's 275
+  (native). The first version cost more than that, and ran OmiDrive's portal axle (17 bodies) out
+  of its 10 billion fuel; the version on this branch shares its slices and does not.
+- **Thresholds.** They were set so that ordinary parts stay quiet; [the fleet run](#the-neck-check-on-the-fleet)
+  shows what they flag.
+  - The **8 thicknesses** pass a 3 mm leg up to 24 mm tall, a 5 mm pin up to 35 mm, and every
+    gear, hub, cup, tube and box wall (a closed ring is thick across every axis).
+  - They flag what the declared audit calls weak by its shape: a standing shaft, a tall single
+    plate, a post.
+  - The **12 mm** keeps out pins and lugs a few millimetres tall, which are no lever.
+
+## The rule, in short
+
+| Load | Strong | Weak |
+|---|---|---|
+| Pull, bending, snap-fit flex, torsion, shear | the axis lying in the layers | the axis standing across them |
+| Hoop (a bore pushed open), thread pull-out, a press fit bursting a boss | the axis standing (the ring in whole lines) | the axis lying (the ring cut by layers) |
+| Compression | either | — |
+
+### The derating factors
+
+The share of strength kept across the layers:
+
+| Material | Share | Source |
+|---|---|---|
+| PLA | 0.55 | CNC Kitchen's standing hooks |
+| PETG | 0.46 | CNC Kitchen's standing hooks |
+| ASA | 0.29 | CNC Kitchen's standing hooks, no enclosure |
+| ABS | 0.29 | taken as ASA's |
+| PA-CF | 0.51 | Bambu Lab PAHT-CF datasheet: bending 140 / 68 MPa (0.49), tensile 88 / 64 (0.73); specimens annealed |
+| PA, PC | 0.5 | assumed |
+| TPU | none | its layers bond well |
+
+### Research behind them
+
+The sources below were checked for this audit. Each is marked by how far it was read: opened in
+full, the abstract only, or a search snippet only.
+
+- **Duty et al., Additive Manufacturing 27 (2019), OSTI 1808415.** Opened.
+  - Solid PLA: 38.9 MPa in X, 26.1 MPa in Z (0.67).
+  - Its literature table: ABS Z/X 0.21–0.53, and PLA losing 33–57%. "A 50–75% drop is common."
+  - Its z-pins are printed PLA in sparse infill, not steel. They gave 3.5× in Z at 35% infill.
+- **Manufacturer datasheets** (opened) are best cases: fan off, 100% infill, annealed.
+  - Bambu PLA Basic: tensile 0.90, bending 0.89, impact 0.52.
+  - Bambu ABS: tensile 0.78, bending 0.66, impact 0.19.
+  - Bambu TPU 95A: 0.78.
+  - Polymaker PolyLite PETG: 0.84 with the fan off. An older sheet gave 0.42 (snippet only).
+- **Prusament interlayer adhesion** (opened): PETG 18 against 47 MPa (0.38), PC Blend 21 against
+  63 MPa (0.33). Prusa's "vertical xz" bars are printed on edge, not across layers.
+- **Shear across layers, PLA** (Gonabadi 2020, snippet only): 36 against 18 MPa (0.5).
+- **Process** (Kuznetsov 2018, opened):
+  - Going from 0.06 to 0.4 mm layers cut strength across them by 74%.
+  - A 0.8 mm line on 0.2 mm layers added 31%.
+  - Below a nozzle-to-layer ratio of about 1.6, breaks move to the layer interface.
+- **Temperature, ABS:** +38% from 220 to 240 °C (Aliheidari, abstract). An optimum at 231 °C
+  (Foppiano, abstract).
+- **Cooling, PLA:** changed strength up to 4× (Lee & Liu, snippet only).
+- **Fatigue across layers is the shortest every time.**
+  - ABS: 39 cycles upright against 290 flat and 1592 on edge (PMC11509694, opened).
+  - Ultem: about half in Z.
+  - PC: at least 50% longer in Y than in Z.
+- **Inserts in PLA+** (Appl. Sci. 2024, opened): 301–1080 N by type and infill. Orientation was
+  not tested.
+- **Snap fits:** a cantilever built along Z is rated "poor" (Klahn et al., Procedia CIRP 2016,
+  opened).
+- **Torsion:** weakest with the layers square to the shaft (snippet only).
+
+**Could not be found or opened:**
+- pull-out by orientation, for inserts or for screws in pilots;
+- burst or hoop data for printed rings;
+- short-beam shear numbers;
+- S-N data normalised per orientation;
+- PMC and Springer full texts behind bot checks (except PMC11509694, read through EuropePMC);
+- Polymaker's V5.4 PDFs, which returned 404.
+
+## Weak parts, most likely to break first
+
+Across the fleet. This ranks the weak loads that nothing mitigates, by load and by how often the
+part takes it. A fix is a proposal, with its cost.
+
+| # | Plugin | Part | Why | Proposed fix (cost) |
+|---|---|---|---|---|
+| 1 | OmiDrive | Axle link lugs (3 mm plates, the 4-link fin, the panhard plate) | Cantilevers standing out of the split face. Landing, traction and braking bend them across the layers, roughly 90 N to crack a lower lug. | Run the lug's foot under the next M3 boss screw (free), or separate lug brackets printed flat and screwed on (a part and 2 M3 a lug) |
+| 2 | OmiWheels | Track guide horns | Fins standing up (4 mm, 1.7 mm on narrow tracks) pushed sideways in every skid-steer turn | Flare the root at 45° to twice its width (under 0.1 g a link) |
+| 3 | OmiChassis | Arm mount ears (OmiChassis 1) | Every suspension load bends them off the base, across the layers | 45° gussets and root fillets (1–2 g), or the mount printed on its side |
+| 4 | OmiGears | Planetary-gearbox and cycloidal-reducer printed output shafts | They stand on the carrier and take the full output torque and bending across the layers | A hub with a D or hex bore for a steel shaft, or a hex shaft printed lying and keyed in (about €1 or 2 g; one field) |
+| 5 | OmiChassis | Snap cups' fingers: rod ends, links, tie rods, drag links, arms, shock ends (OmiChassis 5) | Each finger flexes standing across the layers as the ball goes in, and holds it by its lip | The screwed ring (already an option) as the default on loaded joints, or a lip ring printed flat |
+| 6 | OmiDrive | Dogbone cups: the default outdrive of the differential and gearbox, the axle stub's cup, the coupling | Two prongs about 2.25 mm thick stand along the axis; every power pulse bends them | Wall from 0.25 to 0.4 × the ball (about 1 g), plus a ring printed flat over the mouth (0.5 g) |
+| 7 | OmiChassis | C-hub jaws (OmiChassis 4) | They stand on the spine, and cornering pulls them off it | A screw down each jaw into the spine, or the C-hub turned |
+| 8 | OmiChassis | Shock tower plate (OmiChassis 3) | A 50 mm plate standing on its foot; gussets only near the foot | Print the tower on its side, the L profile in the bed's plane |
+| 9 | OmiChassis | Body post (OmiChassis 2) | 60 mm standing; the reply already says PETG or nylon with four walls | Print it lying, or an M3 threaded rod through it |
+| 10 | OmiPower | Battery holder snap lips | 1.6 mm walls flex across the layers at every cell change (fatigue) | Walls of 2.4 mm and 12° lips (2 g); PETG |
+| 11 | OmiWheels, OmiDrive, OmiChassis | Screws threaded into pilots lying in the layers: OmiWheels hub clamp, set-screw and adaptor screws (tapped by default); OmiDrive's horizontal set screws in standing hubs and cups; OmiChassis knuckles' ball-stud pilots and the hub carrier's camber stud (OmiChassis 6); OmiChassis rod ends' threaded rod hole (OmiChassis 7) | A pull tears the layers above and below the thread; tightening splits the boss along a layer | A nut: the pockets exist in OmiWheels' hubs (default `nut` to "nut"); a captive nut or insert elsewhere; a nut trap across the rod end's shank |
+| 12 | OmiDrive, OmiGears | Bevel ring gears with δ above 45° (the differential's 40:13 ring, the hypoid ring) | The teeth stand within about 18° of upright | 25° pressure angle, a bigger module, PA or PETG. No orientation fixes a crown-like gear. |
+| 13 | OmiGears | Geneva driver's printed crank pin | It stands, and takes a knock at every slot entry | A hole for a steel dowel or M3 screw (form field) |
+| 14 | OmiPower | Servo mount printed ear pins (Ø1.65 micro, Ø2.85 standard) | Sheared at their root layer by the servo's torque | Default `fixing` to the servo's own screws (free) |
+| 15 | OmiChassis | Servo mount posts (OmiChassis 8) | Blocks the servo's width standing on the base, bent by the servo's torque | 45° gussets |
+| 16 | OmiDrive | Gearbox idler journals | Printed standing even with Steel shafts on (the help text says otherwise). Half B's socket only partly holds them. | Holes for a steel pin or M3 screw through both halves |
+| 17 | OmiGears | Gear-train compound gear | The pinion's torque crosses the layers at its root | 2–3 steel pins or M2 screws through gear and pinion |
+| 18 | OmiPower | TT motor cradle walls | Bare 3 mm walls standing, bent by the wheel's side loads | 45° gussets, or 4–5 mm walls (2 g) |
+| 19 | OmiWheels | Rim barrel and lips | A 1.4 mm barrel standing with a sharp inside corner at the face | A 1.5–2 mm 45° chamfer ring at the corner (1–3 g) |
+| 20 | OmiWheels | Track centre knuckle's press fit | The hole lies in the layers, so its hoop splits along one | Snug or sliding fit, the pin held by its melted ends |
+| 21 | OmiDrive | End M3 pilots in lying shafts (half-shafts, stubs, the slipper's top shaft) | 1.25 mm of wall round a screw lying in the layers | The steel shaft option, or an E-clip or cross pin |
+| 22 | OmiDrive | Jaw and dog coupling jaws; telescoping slip tube (1.6 mm wall); keyed shaft's key on top; in-place U-joint pins at 45° | Roots sheared across the layers; a hoop lying; a key standing | Steel pins through the jaws; a 2.4–3 mm wall; the key drawn at 3 o'clock; filament or steel pins by default |
+| 23 | OmiChassis | Shock eyes at full droop (OmiChassis 9); trailing arm's shock pilots (OmiChassis 10); U channel walls (OmiChassis 11) | Only full droop pulls them; light duty | None now: accepted with their reasons |
+| 24 | OmiWheels, OmiPower, OmiPrint, OmiMold | Pin-drive rim hub; box walls behind lid grooves; split plate tiles on edge and glue-only seams; mold-box vent pins | Low stress or consumable | See their rows below |
+
+### OmiChassis, the order of its accepted list
+
+The sweep test's `ACCEPTED_WEAK` cites these numbers.
+1. **Arm mount ears.**
+2. **Body post.**
+3. **Shock tower plate.**
+4. **C-hub jaws.**
+5. **Snap cups' fingers.**
+6. **Knuckle ball studs' pilots, and the hub carrier's camber stud.**
+7. **Rod end's threaded hole along the shank.**
+8. **Servo mount posts.**
+9. **Shock eyes at full droop.**
+10. **Trailing arm's shock pilots.**
+11. **U channel walls.**
+
+## The tables
+
+### OmiChassis (declared in code)
+
+Read from the declarations the sweep test checks. "Flat" means the part's own Z is up.
+
+| Entry | Body | On the bed | Main loads and their direction | Verdict | Proposed fix (cost) |
+|---|---|---|---|---|---|
+| balljoint | Ball stud (printed) | standing on its flange | the ball's neck bent sideways, across the layers; the set screw's pilot, standing | weak but mitigated: the set screw runs half up the stud from its flange | — |
+| balljoint | Screwed cup's ring | flat | hoop round the ball, standing; pressed under its screws | strong | — |
+| balljoint | Link (printed) | flat, its cups opening up | pulled along its length, in the layers; cups' seats hoop, standing | strong; snap cups' fingers **weak** (5) | the screwed ring |
+| balljoint | Rod end | flat, its cup opening up | shank pulled along X; the rod's hole lying along the shank; the cup | **weak** at the rod's hole (7), snap fingers (5) | a nut trap across the shank |
+| arm | Arm mount | standing on its base | the ears bent off the base; the pin's holes pressed | **weak** (1) | gussets and fillets, or turned |
+| arm | Pin (printed, and the printed kingpin) | lying on its flat | sheared and bent across its length, in the layers | strong | — |
+| arm | A-arm (upper, lower) | flat (the upper upside down) | bent in the layers; the hinge bore's hoop, lying | weak but mitigated: three lines of wall or more round its teardrop; snap cup (5) | — |
+| arm | Trailing arm | on its side | bent in the layers; the bores' hoop, standing; the shock stud's pilot, lying | strong; shock pilots **weak** at full droop only (10) | — |
+| knuckle | Knuckle (ball joints) | flat on its inboard face | the steering arm bent in the layers; the axle's seat hoop, standing; the ball studs' pilots lying along the kingpin | **weak** at the pilots (6) | a nut or a heat-set insert |
+| knuckle | Knuckle (kingpin) | as above | the kingpin's bore pressed | strong | — |
+| knuckle | Hub carrier (pin) | as above | the hinge pin's bore; the camber stud's pilot lying | **weak** at the pilot (6) | as above |
+| knuckle | Stub axle | lying on its flat | bent along its length, in the layers | strong | — |
+| knuckle | C-hub | flat on its spine | the jaws bent off the spine by cornering; the kingpin's holes; the pin boss | **weak** (4) | a screw down each jaw, or turned |
+| shock | Body | standing on its floor | the bore's hoop, standing; the cap's thread; the floor pressed | strong | — |
+| shock | Cap | standing on its skirt | the skirt's thread; the eye or cup at the top | eye **weak** at full droop (9); snap cup (5) | — |
+| shock | Collar, piston | flat | thread, hoop, pressed | strong | — |
+| shock | Shaft (printed) | lying | bent and pulled along it, in the layers | strong | — |
+| shock | Lower end | standing on its perch | the bore's hoop; the perch pressed; the eye or cup | as the cap | — |
+| shock | Spring (printed) | standing on its end | the wire twisted along its length, lying in the layers | strong | — |
+| steering | Servo saver | flat, upside down | spokes and arms bent in the layers; the hub round the spline, standing | strong | — |
+| steering | Bellcrank | flat | arms bent in the layers | strong | — |
+| steering | Bellcrank post | standing on its base | the boss bent sideways | weak but mitigated: the M3 pivot screw runs its whole length | — |
+| steering (rack) | Rack | flat, its teeth upright | teeth bent in the layers; pulled along its length | strong | — |
+| steering (rack) | Rail | flat | bent in the layers | strong | — |
+| block | Beam, connector, plate | flat | bent in the layers; holes' hoop, standing | strong | — |
+| block | Cube | on a face | the upright hole; the level holes' hoop, lying | weak but mitigated: a whole pitch of wall round each | — |
+| block | Pin, axle | lying on its flat | sheared, bent and twisted in the layers; a snap pin's slotted ends flex in the layers | strong | — |
+| block | Spacer | standing on its end | pressed; its bore's hoop, standing | strong | — |
+| bracket | Angle bracket | on its lying leg | the standing leg bent across the layers | weak but mitigated: fillet and two gussets | — |
+| bracket | Shock tower | on its foot | the tower's plate bent across the layers | **weak** (3) | print it on its side |
+| bracket | U channel | on its base, opening up | the walls bent across the layers | **weak**, light duty (11) | — |
+| bracket | Gusset plate, steering plate | flat | bent in the layers | strong | — |
+| bracket | Tube clamp | standing on its base | the ring's hoop, standing; the ears pressed; the tab bent in the layers | strong | — |
+| bracket | Body post | standing on its base | bent across the layers | **weak** (2) | print it lying, or an M3 rod through it |
+| bracket | Servo mount | standing on its base | the posts bent across the layers; the screws' pilots, standing | **weak** (8) | 45° gussets |
+| bracket | Bumper | flat, TPU | bent | strong (TPU) | — |
+| bracket | Shock standoff | standing on its end | bent sideways; pressed | weak but mitigated: the shock's M3 screw runs through it | — |
+
+### OmiGears and OmiDrive (read from the code; declarations to follow)
+
+| Plugin | Entry | Body | On the bed | Main loads and their direction | Verdict | Proposed fix (cost) |
+|---|---|---|---|---|---|---|
+| OmiGears | spur, helical, herringbone, worm-wheel, cycloidal; rack's and internal's pinions | gear (and hub) | on its face, layers square to the axis | teeth bent radially in the layers; the bore's hoop, standing | strong | — |
+| OmiGears | internal, planetary, planetary-gearbox | ring, housing; sun, planets | on its face | teeth in the layers; planets on steel pins | strong | — |
+| OmiGears | rack | bar | on its side | teeth in the layers | strong | — |
+| OmiGears | bevel, δ 45° (default) | bevel gear | on its back | tooth height at 45° to the layers | weak-ish | pressure angle, module, root fillet |
+| OmiGears | bevel, δ above 45°; hypoid ring | gear | on its back | teeth standing within 17–45° of upright | **weak** | as above; PA-CF; no orientation fix |
+| OmiGears | hypoid pinion | pinion | on its back | teeth mostly in the layers | strong | — |
+| OmiGears | worm (printed fit) | two halves | lying on the cut | torsion about a lying axis; ridges at each half's crown stand | weak at the crown ridges | a larger module; a steel shaft through the bore |
+| OmiGears | cycloidal-drive, cycloidal-reducer | disc, pin housing | on its face | lobes and pins in the layers | strong | — |
+| OmiGears | planetary-gearbox, cycloidal-reducer | output: plate with a printed shaft | on its plate | output torque and bending across the layers | **weak** | a bore for a steel shaft, or a hex shaft printed lying |
+| OmiGears | planetary-gearbox, stages > 1 | carrier with the next sun | on its plate | stage torque across the layers at the sun's root (large section) | weak, offset by size (unsure) | a root fillet, or key the sun |
+| OmiGears | cycloidal-reducer | eccentric | on its base | the journal's root sheared across the layers | fair with a steel input shaft through it | default a bore |
+| OmiGears | gear-train | compound gear | on its gear | torque across the layers at the pinion's root | **weak** | steel pins or M2 screws through both |
+| OmiGears | gear-train, pulley, sprocket, ratchet | gears, plates, pulley, sprocket, wheel, pawl | flat | in the layers | strong | — |
+| OmiGears | geneva | driver's crank pin | on its base | the pin standing, sheared at every slot entry | **weak** | a hole for a steel dowel |
+| OmiGears | geneva | wheel | flat | in the layers | strong | — |
+| OmiDrive | shaft (hex, round, D, double D, square) | shaft | lying on a flat | torsion about a lying axis (fair); bending in the layers | strong | — |
+| OmiDrive | shaft, keyed | the key on top | lying | the key stands, sheared at its root | **weak** | draw the key at 3 o'clock |
+| OmiDrive | shaft, spline | teeth top and bottom | lying | those teeth stand | weak | hex or steel |
+| OmiDrive | shaft, telescoping | hex tube | lying | wedging hoop about a lying axis, 1.6 mm wall | **weak** | a 2.4–3 mm wall (1 g) |
+| OmiDrive | ujoint | yokes | lying on a flat | ears bent in the layers; the set screw standing | strong | — |
+| OmiDrive | ujoint, pins in place (default) | cross ring and pins | lying | pins at 45°, sheared across | weak | filament or steel pins by default |
+| OmiDrive | coupling rigid | sleeve | standing on its end | torsion across (large section); set screws lying | **weak** at the set screws | a captive nut or insert |
+| OmiDrive | coupling clamp | split sleeve | standing on its end | the clamp squeezes the jaws in the layers | strong | — |
+| OmiDrive | coupling jaw, dog, Oldham | hubs | standing on their end | jaws and tongue bent and sheared across the layers; set screws lying | **weak** | steel pins through the jaws, fillets, a captive nut |
+| OmiDrive | coupling Oldham | disc | flat | torque across the layers over a large area | fair | — |
+| OmiDrive | coupling dogbone; differential and gearbox outdrive; axle stub cup | slotted cup | standing, mouth up | prongs standing, bent by the pin | **weak** | a thicker wall and a ring printed flat |
+| OmiDrive | coupling cvd | cup with round holes | standing | a closed tube (fair); set screw lying | fair; set screw weak | a captive nut |
+| OmiDrive | coupling dogbone, cvd | bone | lying | torsion fair; steel pins through the balls | strong | — |
+| OmiDrive | bearing, adaptor, sleeves | races, rollers, sleeves, seats, pillow, flange | standing or on a face | compression; hoops standing; the flange's bolts clamp | strong | — |
+| OmiDrive | adaptor ball stud | base and boss | on its base | the boss bent sideways | weak but mitigated: the steel stud threads to 1 mm above the bed | — |
+| OmiDrive | differential, side layout | bevel ring (40:13) | on its back | teeth within 18° of upright | **weak** | as the bevel |
+| OmiDrive | differential | pinion, spiders, side gears | toe down or on their back | spiders fair; side gears weak-ish (δ 58°) | — | as the bevel |
+| OmiDrive | differential | case halves, cross, pins, stubs, spur ring | various | in the layers, or a large section | strong or fair | — |
+| OmiDrive | gearbox | housing halves | on its outer face | pockets' hoops standing; gear loads in the layers | strong | — |
+| OmiDrive | gearbox, idlers | idler journal on half A | standing on its floor | sheared and bent across the layers | weak, partly held by half B's socket | a steel pin or M3 through both halves |
+| OmiDrive | gearbox, frame | posts | standing | bent between the plates | weak | screws the full length, or steel standoffs |
+| OmiDrive | gearbox, slipper | top shaft's end pilot | lying | the screw's pull-out and a 1.25 mm hoop, lying | **weak** | the steel shaft, or a nut on a steel stud |
+| OmiDrive | gearbox | gears, spacers, pins, slipper hub and plate | flat or lying | in the layers | strong | — |
+| OmiDrive | gearbox, slipper, printed spring | coil | standing | the wire twisted along it | fair | the bought spring |
+| OmiDrive | axle | housing halves | on the split face | bending along the axle, in the layers; split seats clamped by 4 M3 | strong; seats mitigated | screws beside the end seats |
+| OmiDrive | axle, 3-link, 4-link, panhard | link lugs | standing out of the split face | bent across the layers | **weak** | the lug's foot under a boss screw, or lug brackets printed flat |
+| OmiDrive | axle | half-shafts, stubs, pinion shaft | lying | torsion fair; the end pilot lying | strong; end pilot weak | the steel shaft, or an E-clip |
+| OmiDrive | axle, portal | cover, box, drop gears | on their face | seats standing; gears in the layers | strong | — |
+
+### OmiWheels, OmiPower, OmiMold, OmiPrint (read from the code; declarations to follow)
+
+OmiLaser cuts every part from sheet, so nothing of it is judged. The tables of OmiWheels'
+`tire.rs` and `section.rs` describe them as they stood on this branch; another change is
+rewriting them.
+
+| Plugin | Entry | Body | On the bed | Main loads and their direction | Verdict | Proposed fix (cost) |
+|---|---|---|---|---|---|---|
+| OmiWheels | hub, pinned | hex hub | hex end down, the axle upright | pin and flats in the layers; the slot's top layers take torque across | weak but mitigated: the wheel nut clamps them | — |
+| OmiWheels | hub | printed pin | lying on a flat | sheared in the layers | strong | — |
+| OmiWheels | hub, clamp, set screw, adaptor | collar | as the hex hub | the screws lie in the layers, tapped by default | **weak** | default `nut` to "nut" (1 nut) |
+| OmiWheels | hub, free | free hub | as the hex hub | radial loads in the layers; seats' hoops standing | strong | — |
+| OmiWheels | rim | hub and face | outer face down | spokes in the layers; the hex pocket's torque across, clamped by the wheel nut | weak but mitigated | — |
+| OmiWheels | rim | barrel and lips | outer face down | a thin barrel standing, bent at a sharp inside corner | **weak** | a 45° chamfer ring at the corner (1–3 g) |
+| OmiWheels | rim, pin drive | hub | outer face down | torque across the hub's layers, unclamped | **weak** (low stress) | a thicker hub, or a screw and washer |
+| OmiWheels | rim, beadlock | ring | flat | bent in the layers; steel screws standing | strong | — |
+| OmiWheels | tire | tire, insert | outer side down | TPU | — | — |
+| OmiWheels | track, pinned | link plate and knuckles | outer face down, pins lying | tension in the layers; the centre knuckle's press fit lying | **weak** at the knuckle | a snug fit, the pins held by melted ends |
+| OmiWheels | track | guide horns | standing up from the link | bent sideways across the layers | **weak** | flare the root at 45° |
+| OmiWheels | track | snap link, printed pin, sprocket, idler, road wheels, tensioner | flat or lying | in the layers; steel axles and screws | strong | — |
+| OmiPower | battery | holder's snap lips | floor down | 1.6 mm walls flex across the layers | **weak** | 2.4 mm walls, 12° lips |
+| OmiPower | battery, tray | walls behind lid grooves | floor down | a 0.84 mm neck pulled across by the lid | **weak** (real for a LiPo box) | three lines behind the groove |
+| OmiPower | battery, tray | slide lid, 9V holder, coin holder | flat or floor down | in the layers; compression | strong | — |
+| OmiPower | tray | rails | floor down | 8 mm rails standing, side loads | weak but mitigated: the straps press the pack down | a 45° fillet at the root |
+| OmiPower | servo-mount, posts | ear pins (printed) | base down | sheared at the root layer | **weak** | the servo's own screws by default |
+| OmiPower | servo-mount, bracket | leg | plate down | bent across the layers at the root | weak but mitigated: two 45° gussets | gussets the full height |
+| OmiPower | servo-mount | printed horn | arm down | torque from the spline across a few layers | weak but mitigated: the horn screw clamps them | — |
+| OmiPower | motor-mount, plate | plate | flat | in the layers; face screws clamp | strong | — |
+| OmiPower | motor-mount, bracket | face | base down | bent across at the root | weak but mitigated: gussets | gussets to 0.7 of the face |
+| OmiPower | motor-mount, clamp | snap walls | base down | flex across, at assembly only; a cable tie holds the motor | weak but mitigated | — |
+| OmiPower | motor-mount, TT | cradle walls | base down | 3 mm walls bent across, no gussets | **weak** | 45° gussets, or 4–5 mm walls (2 g) |
+| OmiMold | mold, ring-mold, mold-box | pieces, base, lid, core, sectors, frame | as they lie | clamped by steel screws; resin pressure; stubby keys and pins | strong | — |
+| OmiMold | mold-box, cut | sprue post, vent pins, pour rods | standing | pulled out of the silicone; Ø2 vents | weak (consumable) | steel wire vents, or rods printed lying |
+| OmiPrint | fastener | holes in the user's body | its print face | inserts and pilots on side faces lie in the layers | n/a | warn when an insert or pilot lies in the layers |
+| OmiPrint | split | pieces (dowel and others) | each on a cut face | across the seam, the layers beside it | weak but mitigated: dowels cross the seam; glue alone **weak** | a field to lie as the part printed |
+| OmiPrint | split, dovetail, jigsaw, lap | pieces | slide up, or flat | in the layers | strong | — |
+| OmiPrint | split, grid | plate tiles | on a cut edge (unsure) | bent across the seam | **weak** (unsure) | jigsaw by default in grid mode |
+| OmiPrint | split | printed dowels | lying on a flat | sheared in the layers | strong | — |
+| OmiPrint | printer | test pieces | flat | no service load | — | — |
+
+## The neck check on the fleet
+
+The fleet run covered OmiChassis, OmiDrive and OmiPower: 146 host cases. Each body was checked
+standing on its marked print face, with the default profile (PETG, 0.2 mm layers). The run used
+`target/omi/audit-0.57/fleet_audit.py` on this branch.
+
+**Totals**
+- 145 cases ran and 440 bodies were checked.
+- 240 bodies have a neck, which means some section of them carries at least its own thickness.
+- **10 bodies warn.**
+- Apart from the necks, every case's errors and warnings are the same as in the 0.57 audit.
+- One case fails, as it did before this branch. It is OmiDrive's `gearbox-slipper`; see
+  [below](#the-slipper-gearboxs-spring).
+
+**The warnings**
+
+| Plugin | Body (cases) | The neck | Agrees with the declared audit |
+|---|---|---|---|
+| OmiPower | Motor bracket 380, 540 (2 cases), 775; Brushless 42 mm | the face plate beside the motor's hole: 1.05–2.45 mm of section standing 14.5–24.1 mm, 8.9–16 thicknesses; roughly 1–4 N at its top | yes: P12, the face bent across the layers above its gussets |
+| OmiPower | Motor cradle TT | the 3 mm walls, 24.5 mm over the base, 8.2 thicknesses; roughly 18 N | yes: P14 |
+| OmiChassis | Shock tower 3 × 50 (2 cases) | the plate 12 mm up, above its gussets, 4.6 mm thick under 37–38 mm, 8.1–8.3 thicknesses; roughly 64–77 N | yes: OmiChassis 3 |
+| OmiChassis | Body post 6 × 60 | 1.73 mm of section 39 mm up, beside a hole, under 24 mm, 13.8 thicknesses; roughly 1.5 N | yes: OmiChassis 2 |
+| OmiDrive | Steel shaft round 5 × 60 | standing, 17 thicknesses | not a printed part: the `shaft-steel` case marks no print face, so the fleet checks its steel reference as well |
+
+**Quiet by kind**
+- **Gears, hubs, cups and races.** Their weakest neck is under 2 thicknesses. This holds for the
+  dogbone, CVD, diff and stub cups, every gear, the Oldham disc and the bearings.
+- **Tubes and boxes.** The shock bodies, the gearbox halves and the battery holders are thick across
+  every axis of their closed ring. They peak at 4.5 thicknesses.
+- **Ball studs, knuckles, arms and pins.** Short or lying: at most 2.5 thicknesses.
+- **Close to the line, below it:**
+  - the angle brackets' standing legs, gusseted, at 6.4;
+  - the C-hub's jaws, at 6.5;
+  - the U-joint cross's 45° pins, at 7.4;
+  - the coupling clamp, at 6.5;
+  - the 3-pole motor bracket, at 7.5.
+
+  The declared audit calls the C-hub's jaws and the U-joint pins weak because of the way their load
+  runs, which a shape alone cannot know. The two checks are meant to work together: the declared
+  one catches those, and the neck check catches what nobody declared.
+- **Springs, before and after.** The first version measured "what stands over" as anything over the
+  island's box. It warned on 6 printed springs, each coil standing over the turn below, and its
+  warnings were 20 in all. Counting only material that runs up unbroken fixed that.
+- **Slivers.** A sliver thinner than a printed line is left to the walls pass, so a tooth's tip is
+  no longer reported as a body's weakest neck.
+
+**Thresholds, and why**
+- A neck must carry at least its own thickness. A stub shorter than it is thick shears; it does not
+  bend.
+- It warns at **8 thicknesses and 12 mm**. At 6 thicknesses the gusseted angle brackets, the
+  coupling clamp and the C-hub would warn too. At 10, the shock towers and the TT cradle, both weak
+  by their loads, would not.
+
+### The slipper gearbox's spring
+
+The print check refuses OmiDrive's slipper gearbox as it did on main, with no change from this
+branch. The refusal is "mesh exceeds the plugin transfer budget: 63064 triangles".
+
+- **The body.** Checked one at a time, 20 of its 21 printed bodies pass. The one refused is the
+  printed spring, `Gearbox slipper spring 10.24 × 25.97`: a helical sweep of four "other" faces.
+- **The counts.** Its real meshes are 460, 560, 698 and 1234 triangles at chords of 3.2, 0.8, 0.4
+  and 0.2 mm. At the 0.02 mm the check asks a body its size, the mesh is 63,064 triangles: about
+  chord^-1.7.
+- **The cause.** omicore's estimate (`Detail::triangles`) assumes a count growing as chord^-1. The
+  check's refinement step makes the same assumption.
+- **The fix proposed.** For a body with doubly curved faces, ask the coarsest chord first, then
+  refine assuming a count that grows as chord^-2. Alternatively, floor such a body's chord at
+  0.1 mm.
+- **Why it is not in this branch.** Either fix changes the chord of every ball and sweep that
+  omicore's calibrated estimate reads, in every plugin, so it needs its own host runs.

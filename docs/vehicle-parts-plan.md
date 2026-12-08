@@ -791,6 +791,75 @@ set the print face to the best orientation and show the draft-analysis overlay.
 
 The same check runs in the tests over everything both plugins make (section 8).
 
+### 5.3 Layer lines
+
+A printed part is a stack of welded layers. Along a layer it is nearly as strong as the plastic;
+across the layers only the welds hold it. Every printed body therefore says how its layers run
+against its main loads. The audit is in [audits/layer-lines.md](audits/layer-lines.md).
+
+**Which way is strong.** "Lying" means the load's axis lies within 30° of the layer plane.
+"Standing" means it is within 30° of upright. Anything between is judged by its worse case.
+
+| Load | Strong | Weak | Why |
+|---|---|---|---|
+| Pull (a link, a shank, an eye) | lying | standing | a pull across the layers opens one weld |
+| Bending of a slender feature (an ear, a post, a tooth, a jaw) | lying | standing | the tension side of the bend is across the layers |
+| Torsion (a shaft, a spring's wire) | lying | standing | the shear runs round each weld and peels it |
+| Hoop (a bore pushed open, a cup round a ball) | standing (the ring in whole lines) | lying (the ring cut by layers, split at its sides) | |
+| Compression | either | — | it squeezes the welds shut |
+| Snap-fit flex (a finger, a lip) | lying | standing | each flex opens the root's weld; cantilevers built along Z are rated poor (Klahn 2016) |
+| Thread pull-out (a screw in a pilot) | standing (the thread across the layers) | lying (the thread along them) | lying, a pull tears the layers above and below the thread |
+| A press fit bursting a boss | standing | lying | it is a hoop load |
+
+**How much weaker.** These are the shares of the strength along the layers that a part keeps across
+them. They are omicore's `grain::across`, and the reply quotes them.
+
+| Material | Share | Source |
+|---|---|---|
+| PLA | 0.55 | CNC Kitchen, standing hooks (bending, the way RC parts break) |
+| PETG | 0.46 | CNC Kitchen, standing hooks |
+| ASA | 0.29 | CNC Kitchen, standing hooks, no enclosure |
+| ABS | 0.29 | taken as ASA's near twin |
+| PA-CF | 0.51 | Bambu Lab PAHT-CF datasheet, bending Z/XY (tensile 0.73) |
+| PA, PC | 0.5 | assumed: no common-rig test found |
+| TPU | — | its layers bond about as well as its lines |
+
+Treat the numbers as a middle, not a bound:
+- Datasheets print their Z bars hot and slow, so their ratios are best cases. Examples are Bambu's
+  PLA at 0.90 in tension and 0.89 in bending, and ABS at 0.78 and 0.66.
+- Prusa's interlayer adhesion tests give PETG 0.38 and PC Blend 0.33.
+- Duty et al. (ORNL, 2019) list ABS at 0.21–0.53 and PLA losing 33–57%.
+- Impact across the layers is far worse: 0.19 for ABS and 0.23 for PAHT-CF.
+- Fatigue is worse still. In ABS, upright bars lasted 39 cycles against 1592 on edge.
+- Thick layers and a cold fan lower the share. Going from 0.06 to 0.4 mm layers cost 74%
+  (Kuznetsov 2018). The cooling fan alone changed strength up to 4× (Lee & Liu).
+
+**What to do, best first.**
+1. **Turn the part** so that the load runs along the layers. Do this within what 5.1 allows: a
+   wishbone lies flat, and a shaft lies down.
+2. **Split it** so that each half prints lying down, for example a tower on its side with its foot
+   separate.
+3. **Put steel through the layers**: a screw, a pin, a shaft or a threaded rod down the weak
+   direction. A screw that clamps the layers together also works.
+4. **Thicken and fillet the root.** Use a fillet or a 45° gusset (which prints without support), or
+   three lines of wall round a bore lying in the layers.
+5. **Say the limit in the reply**, when nothing else fits.
+
+**What the code does.**
+- **Declared grain.** In omicore, each entry declares per printed body its main loads, each with an
+  axis in the body's own frame (`Run::layers`, `grain::Grain`). A pure function judges each load
+  strong, mitigated or weak against `up`, and gives a reason.
+- **The reply.** Its `layers` key gives the lines per body. A weak load that nothing mitigates is
+  also a line in `warnings`.
+- **The sweep test.** A unit test per plugin runs its defaults and its host cases. It fails on a
+  printed body with no declaration, and on a weak load that is not on the plugin's accepted list
+  with its reason.
+- **The neck check.** OmiPrint's print check needs no declarations. It slices each body as it
+  stands and reports its weakest neck: the section that takes the least push at the top of what
+  stands over it. It gives the neck's area, thickness, the height it carries, and a rough breaking
+  push and pull in the profile's material. A neck is a warning when what stands over it is at
+  least 8 times its thickness and 12 mm or taller.
+
 ---
 
 ## 6. The commands
