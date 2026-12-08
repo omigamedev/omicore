@@ -1,0 +1,647 @@
+{
+  "entry": "print-check",
+  "description": "OmiDrive's gearbox with its dual slipper: its slipper's parts and the spur they drive, among them the printed spring, a diamond-section coil swept along a helix whose mesh SolidCraft fills another way past a chord of 0.0332 mm, 26480 triangles at 0.0315, past what it hands a plugin, which would end the run: the spring is read at 0.04 mm, where its estimate says no finer chord is safe, and checked; the slice pass finds its coil starting in mid-air in four places, as it finds such places on its meshes at 0.05 and 0.0332 mm too",
+  "params": {
+    "bodies": [
+      {
+        "type": "body",
+        "name": "Gearbox slipper hub 47.6"
+      },
+      {
+        "type": "body",
+        "name": "Gearbox slipper pad 46"
+      },
+      {
+        "type": "body",
+        "name": "Gearbox slipper plate 47.6"
+      },
+      {
+        "type": "body",
+        "name": "Gearbox slipper spring 10.24 x 25.97"
+      },
+      {
+        "type": "body",
+        "name": "Gearbox spur z60 m1"
+      },
+      {
+        "type": "body",
+        "name": "Gearbox top shaft d 5 x 77.17"
+      }
+    ]
+  },
+  "design": "gearbox-slipper.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": false,
+        "checked": 6,
+        "bodies": [
+          {
+            "body": "Gearbox slipper hub 47.6"
+          },
+          {
+            "body": "Gearbox slipper pad 46"
+          },
+          {
+            "body": "Gearbox slipper plate 47.6"
+          },
+          {
+            "body": "Gearbox slipper spring 10.24 x 25.97",
+            "errors": 4
+          },
+          {
+            "body": "Gearbox spur z60 m1"
+          },
+          {
+            "body": "Gearbox top shaft d 5 x 77.17"
+          }
+        ]
+      }
+    },
+    "model": {
+      "body_count": 36,
+      "total": {
+        "volume_mm3": 170274.9
+      },
+      "bodies": [
+        {
+          "name": "Gearbox half A",
+          "volume_mm3": 50003.9,
+          "bbox": {
+            "min": [
+              -60.5,
+              -30.1,
+              -5.2
+            ],
+            "max": [
+              92.1,
+              30.1,
+              20.95
+            ]
+          }
+        },
+        {
+          "name": "Gearbox half B",
+          "volume_mm3": 44069.69,
+          "bbox": {
+            "min": [
+              -14.1,
+              -30.1,
+              14.7
+            ],
+            "max": [
+              92.1,
+              30.1,
+              34.6
+            ]
+          }
+        },
+        {
+          "name": "Gearbox pin 2.5 x 7.6",
+          "volume_mm3": 33.91731,
+          "bbox": {
+            "min": [
+              -11.525,
+              -27.1589,
+              10.9
+            ],
+            "max": [
+              -9.025,
+              -25.025,
+              18.5
+            ]
+          }
+        },
+        {
+          "name": "Gearbox pin 2.5 x 7.6 (Gearbox pin 2.5 x 7.6:2)",
+          "volume_mm3": 33.91731,
+          "bbox": {
+            "min": [
+              87.025,
+              -27.1589,
+              10.9
+            ],
+            "max": [
+              89.525,
+              -25.025,
+              18.5
+            ]
+          }
+        },
+        {
+          "name": "Gearbox pin 2.5 x 7.6 (Gearbox pin 2.5 x 7.6:3)",
+          "volume_mm3": 33.91731,
+          "bbox": {
+            "min": [
+              87.025,
+              25.3911,
+              10.9
+            ],
+            "max": [
+              89.525,
+              27.525,
+              18.5
+            ]
+          }
+        },
+        {
+          "name": "Gearbox pin 2.5 x 7.6 (Gearbox pin 2.5 x 7.6:4)",
+          "volume_mm3": 33.91731,
+          "bbox": {
+            "min": [
+              -11.525,
+              25.3911,
+              10.9
+            ],
+            "max": [
+              -9.025,
+              27.525,
+              18.5
+            ]
+          }
+        },
+        {
+          "name": "Gearbox top shaft d 5 x 77.17",
+          "volume_mm3": 1248.723,
+          "bbox": {
+            "min": [
+              -2.5,
+              -1.7678,
+              -43.0706
+            ],
+            "max": [
+              2.5,
+              2.0,
+              34.1
+            ]
+          }
+        },
+        {
+          "name": "Gearbox top gear z20 m1",
+          "volume_mm3": 1687.806,
+          "bbox": {
+            "min": [
+              -11.0,
+              -11.0,
+              11.7
+            ],
+            "max": [
+              11.0,
+              11.0,
+              17.7
+            ]
+          }
+        },
+        {
+          "name": "Gearbox idler z26 m1",
+          "volume_mm3": 2957.211,
+          "bbox": {
+            "min": [
+              9.0683,
+              -14.0,
+              11.7
+            ],
+            "max": [
+              36.9317,
+              14.0,
+              17.7
+            ]
+          }
+        },
+        {
+          "name": "Gearbox spacer 5 x 11.2",
+          "volume_mm3": 320.521,
+          "bbox": {
+            "min": [
+              -4.1,
+              -4.1,
+              0.25
+            ],
+            "max": [
+              4.1,
+              4.1,
+              11.45
+            ]
+          }
+        },
+        {
+          "name": "Gearbox spacer 5 x 11.2 (Gearbox spacer 5 x 11.2:2)",
+          "volume_mm3": 320.521,
+          "bbox": {
+            "min": [
+              -4.1,
+              -4.1,
+              17.95
+            ],
+            "max": [
+              4.1,
+              4.1,
+              29.15
+            ]
+          }
+        },
+        {
+          "name": "Gearbox diff case 39.27",
+          "volume_mm3": 8333.188,
+          "bbox": {
+            "min": [
+              42.3667,
+              -19.6333,
+              0.5
+            ],
+            "max": [
+              81.6333,
+              19.6333,
+              14.7
+            ]
+          }
+        },
+        {
+          "name": "Gearbox diff case 39.27 (Gearbox diff case 39.27:2)",
+          "volume_mm3": 8333.188,
+          "bbox": {
+            "min": [
+              42.3667,
+              -19.6333,
+              14.7
+            ],
+            "max": [
+              81.6333,
+              19.6333,
+              28.9
+            ]
+          }
+        },
+        {
+          "name": "Gearbox diff spur ring z52 m1",
+          "volume_mm3": 8363.603,
+          "bbox": {
+            "min": [
+              35.0,
+              -27.0,
+              11.7
+            ],
+            "max": [
+              89.0,
+              27.0,
+              17.7
+            ]
+          }
+        },
+        {
+          "name": "Gearbox diff side gear z16 m1.25",
+          "volume_mm3": 1167.075,
+          "bbox": {
+            "min": [
+              51.3732,
+              -10.6268,
+              5.535
+            ],
+            "max": [
+              72.6268,
+              10.6268,
+              12.4
+            ]
+          }
+        },
+        {
+          "name": "Gearbox diff side gear z16 m1.25 (Gearbox diff side gear z16 m1.25:2)",
+          "volume_mm3": 1167.075,
+          "bbox": {
+            "min": [
+              51.3732,
+              -10.6268,
+              17.0
+            ],
+            "max": [
+              72.6268,
+              10.6268,
+              23.865
+            ]
+          }
+        },
+        {
+          "name": "Gearbox diff spider z10 m1.25",
+          "volume_mm3": 369.4904,
+          "bbox": {
+            "min": [
+              67.2946,
+              -6.1312,
+              7.6517
+            ],
+            "max": [
+              74.1377,
+              8.3822,
+              21.7483
+            ]
+          }
+        },
+        {
+          "name": "Gearbox diff spider z10 m1.25 (Gearbox diff spider z10 m1.25:2)",
+          "volume_mm3": 369.4904,
+          "bbox": {
+            "min": [
+              53.6178,
+              5.2946,
+              7.6517
+            ],
+            "max": [
+              68.1312,
+              12.1377,
+              21.7483
+            ]
+          }
+        },
+        {
+          "name": "Gearbox diff spider z10 m1.25 (Gearbox diff spider z10 m1.25:3)",
+          "volume_mm3": 369.4904,
+          "bbox": {
+            "min": [
+              49.8623,
+              -8.3822,
+              7.6517
+            ],
+            "max": [
+              56.7054,
+              6.1312,
+              21.7483
+            ]
+          }
+        },
+        {
+          "name": "Gearbox diff spider z10 m1.25 (Gearbox diff spider z10 m1.25:4)",
+          "volume_mm3": 369.4904,
+          "bbox": {
+            "min": [
+              55.8688,
+              -12.1377,
+              7.6517
+            ],
+            "max": [
+              70.3822,
+              -5.2946,
+              21.7483
+            ]
+          }
+        },
+        {
+          "name": "Gearbox diff cross 4 x 3",
+          "volume_mm3": 324.5017,
+          "bbox": {
+            "min": [
+              48.6328,
+              -13.3672,
+              13.6393
+            ],
+            "max": [
+              75.3672,
+              13.3672,
+              16.2
+            ]
+          }
+        },
+        {
+          "name": "Gearbox diff outdrive d 5 x 24.8",
+          "volume_mm3": 417.3675,
+          "bbox": {
+            "min": [
+              59.5,
+              -1.968,
+              -12.7
+            ],
+            "max": [
+              64.5,
+              2.1662,
+              12.1
+            ]
+          }
+        },
+        {
+          "name": "Gearbox diff outdrive d 5 x 24.8 (Gearbox diff outdrive d 5 x 24.8:2)",
+          "volume_mm3": 417.3675,
+          "bbox": {
+            "min": [
+              59.5,
+              -2.1662,
+              17.3
+            ],
+            "max": [
+              64.5,
+              1.968,
+              42.1
+            ]
+          }
+        },
+        {
+          "name": "Gearbox diff cup 17.5",
+          "volume_mm3": 4648.089,
+          "bbox": {
+            "min": [
+              53.25,
+              -8.75,
+              -33.375
+            ],
+            "max": [
+              70.75,
+              8.75,
+              -5.7
+            ]
+          }
+        },
+        {
+          "name": "Gearbox diff cup 17.5 (Gearbox diff cup 17.5:2)",
+          "volume_mm3": 4648.089,
+          "bbox": {
+            "min": [
+              53.25,
+              -8.75,
+              35.1
+            ],
+            "max": [
+              70.75,
+              8.75,
+              62.775
+            ]
+          }
+        },
+        {
+          "name": "Gearbox diff case pin 2.5 x 13.2",
+          "volume_mm3": 58.90901,
+          "bbox": {
+            "min": [
+              71.301,
+              12.4834,
+              8.1
+            ],
+            "max": [
+              73.801,
+              14.7174,
+              21.3
+            ]
+          }
+        },
+        {
+          "name": "Gearbox diff case pin 2.5 x 13.2 (Gearbox diff case pin 2.5 x 13.2:2)",
+          "volume_mm3": 58.90901,
+          "bbox": {
+            "min": [
+              47.2826,
+              9.567,
+              8.1
+            ],
+            "max": [
+              49.7826,
+              11.801,
+              21.3
+            ]
+          }
+        },
+        {
+          "name": "Gearbox diff case pin 2.5 x 13.2 (Gearbox diff case pin 2.5 x 13.2:3)",
+          "volume_mm3": 58.90901,
+          "bbox": {
+            "min": [
+              50.199,
+              -14.4513,
+              8.1
+            ],
+            "max": [
+              52.699,
+              -12.2174,
+              21.3
+            ]
+          }
+        },
+        {
+          "name": "Gearbox diff case pin 2.5 x 13.2 (Gearbox diff case pin 2.5 x 13.2:4)",
+          "volume_mm3": 58.90901,
+          "bbox": {
+            "min": [
+              74.2174,
+              -11.535,
+              8.1
+            ],
+            "max": [
+              76.7174,
+              -9.301,
+              21.3
+            ]
+          }
+        },
+        {
+          "name": "Gearbox pinion z15 m1",
+          "volume_mm3": 948.0169,
+          "bbox": {
+            "min": [
+              -46.0,
+              -8.4775,
+              -15.4
+            ],
+            "max": [
+              -29.1335,
+              8.4775,
+              -9.4
+            ]
+          }
+        },
+        {
+          "name": "Gearbox spur z60 m1",
+          "volume_mm3": 16444.27,
+          "bbox": {
+            "min": [
+              -31.0,
+              -31.0,
+              -15.4
+            ],
+            "max": [
+              31.0,
+              31.0,
+              -9.4
+            ]
+          }
+        },
+        {
+          "name": "Gearbox slipper hub 47.6",
+          "volume_mm3": 3801.849,
+          "bbox": {
+            "min": [
+              -23.8,
+              -23.8,
+              -16.8
+            ],
+            "max": [
+              23.8,
+              23.8,
+              -5.7
+            ]
+          }
+        },
+        {
+          "name": "Gearbox slipper pad 46",
+          "volume_mm3": 1914.512,
+          "bbox": {
+            "min": [
+              -23.0,
+              -23.0,
+              -17.1
+            ],
+            "max": [
+              23.0,
+              23.0,
+              -15.9
+            ]
+          }
+        },
+        {
+          "name": "Gearbox slipper pad 46 (Gearbox slipper pad 46:2)",
+          "volume_mm3": 1914.512,
+          "bbox": {
+            "min": [
+              -23.0,
+              -23.0,
+              -8.9
+            ],
+            "max": [
+              23.0,
+              23.0,
+              -7.7
+            ]
+          }
+        },
+        {
+          "name": "Gearbox slipper plate 47.6",
+          "volume_mm3": 3512.823,
+          "bbox": {
+            "min": [
+              -23.8,
+              -23.8,
+              -19.1
+            ],
+            "max": [
+              23.8,
+              23.8,
+              -17.1
+            ]
+          }
+        },
+        {
+          "name": "Gearbox slipper spring 10.24 x 25.97",
+          "volume_mm3": 1461.695,
+          "bbox": {
+            "min": [
+              -7.2426,
+              -7.2426,
+              -45.0706
+            ],
+            "max": [
+              7.2426,
+              7.2426,
+              -19.1
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

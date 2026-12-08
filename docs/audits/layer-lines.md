@@ -418,18 +418,25 @@ standing on its marked print face, with the default profile (PETG, 0.2 mm layers
 
 ### The slipper gearbox's spring
 
-The print check refuses OmiDrive's slipper gearbox as it did on main, with no change from this
-branch. The refusal is "mesh exceeds the plugin transfer budget: 63064 triangles".
+The print check refused OmiDrive's slipper gearbox: "mesh exceeds the plugin transfer budget:
+63064 triangles". omicore's mesh planner (`omicore::mesh::Fineness`, branch `mesh-fineness`) now
+reads it.
 
-- **The body.** Checked one at a time, 20 of its 21 printed bodies pass. The one refused is the
-  printed spring, `Gearbox slipper spring 10.24 × 25.97`: a helical sweep of four "other" faces.
-- **The counts.** Its real meshes are 460, 560, 698 and 1234 triangles at chords of 3.2, 0.8, 0.4
-  and 0.2 mm. At the 0.02 mm the check asks a body its size, the mesh is 63,064 triangles: about
-  chord^-1.7.
-- **The cause.** omicore's estimate (`Detail::triangles`) assumes a count growing as chord^-1. The
-  check's refinement step makes the same assumption.
-- **The fix proposed.** For a body with doubly curved faces, ask the coarsest chord first, then
-  refine assuming a count that grows as chord^-2. Alternatively, floor such a body's chord at
-  0.1 mm.
-- **Why it is not in this branch.** Either fix changes the chord of every ball and sweep that
-  omicore's calibrated estimate reads, in every plugin, so it needs its own host runs.
+- **The body.** The one refused was the printed spring, `Gearbox slipper spring 10.24 × 25.97`: a
+  diamond-section coil swept along a helix, four "other" faces among ten curved.
+- **The counts.** SolidCraft 0.57 meshes it at 460, 1234, 3590, 3816, 4342 and 4650 triangles at
+  chords of 3.2, 0.2, 0.05, 0.04, 0.035 and 0.0332 mm, then at 26,480 at 0.0315: its swept faces
+  filled another way, a step of 5.7 times for a chord 5% finer. Nothing in the counts before
+  tells it coming. It was no growth as chord^-1.7, as this note first read it.
+- **The cause.** The check refined by the last count alone, as if it grew as the chord shrank,
+  and asked a chord past the step.
+- **The fix.** A refused `model.mesh` ends the run in every SolidCraft from 0.51 to 0.57, and no
+  command tells a count without the mesh, so no request may be refused. The planner refines on a
+  ladder of chords each 2^(1/3) finer. It asks a chord only when the last count, grown as fast as
+  the chord shrinks (or as the last two counts grew), 1.5 times over, fits the budget. A body of
+  16 curved faces or fewer, one of them curved two ways, is also held to its estimate twice over.
+  That stops the spring at 0.04 mm (3816 triangles); a gear's many teeth are spared it.
+- **What it reads.** Checked at 0.04 mm, the spring has four places where the slice pass finds its
+  coil starting in mid-air. Its meshes at 0.05, 0.04 and 0.0332 mm, read standing on either end,
+  all have such places: they are the coil's, not the coarse mesh's. OmiPrint's host case
+  `print-check-slipper-gearbox` keeps them.

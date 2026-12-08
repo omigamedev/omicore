@@ -412,10 +412,10 @@ fn polygon_area_centroid(pts: &[V3]) -> (f64, V3) {
 /// The chord tolerances [`read`] chooses from, mm, finest first.
 pub const TOLERANCES: [f64; 4] = [0.05, 0.2, 0.8, 3.2];
 
-/// The most triangles `model.mesh` hands a plugin, and the most distinct corners: SolidCraft
-/// 0.51's transfer budget. It refuses a request for a bigger mesh, and SolidCraft 0.51.2 ends the
-/// run that made a refused request, even one the plugin would catch: no coarser request can follow
-/// it, so every request must be for a mesh that fits. A closed mesh has about two triangles for
+/// The most triangles `model.mesh` hands a plugin, and the most distinct corners: SolidCraft's
+/// transfer budget, the same from 0.51 to 0.57. It refuses a request for a bigger mesh, and ends
+/// the run that made a refused request, even one the plugin would catch: no coarser request can
+/// follow it, so every request must be for a mesh that fits ([`Fineness`]). A closed mesh has about two triangles for
 /// each corner, so the two limits come together.
 pub const MOST_TRIANGLES: f64 = 16384.0;
 pub const MOST_CORNERS: f64 = 8192.0;
@@ -601,9 +601,10 @@ impl Detail {
     }
 }
 
-/// The chord [`read`] asks a body's mesh at: the finest of [`TOLERANCES`] from `finest` on that
-/// `detail` says fits SolidCraft's budget ([`Detail::fits`]), or the coarsest of them when it can't
-/// tell. None when none fits.
+/// The chord a body's mesh would be read at by [`Detail`]'s estimate alone: the finest of
+/// [`TOLERANCES`] from `finest` on that `detail` says fits SolidCraft's budget ([`Detail::fits`]),
+/// or the coarsest of them when it can't tell. None when none fits. [`read`] does not go by it
+/// alone ([`Fineness`]).
 pub fn chord(detail: &Detail, finest: f64) -> Option<f64> {
     let ladder: Vec<f64> = TOLERANCES.into_iter().filter(|t| *t >= finest - 1e-12).collect();
     match ladder.iter().map(|&t| (t, detail.fits(t))).find(|(_, fits)| *fits != Some(false)) {
@@ -613,18 +614,206 @@ pub fn chord(detail: &Detail, finest: f64) -> Option<f64> {
     }
 }
 
+/// The ratio between two chords next to each other on a [`Fineness`] ladder: the cube root of 2,
+/// so three steps halve the chord.
+pub const STEP: f64 = 1.259_921_049_894_873;
+
+/// The share of the budget the first request's estimate aims at ([`Detail::triangles`], with its
+/// [`Detail::margin`]): half. Of 291 bodies of the Omi plugins' host cases SolidCraft 0.57 meshed at
+/// chords from 6.4 to 0.02 mm, at every chord no finer than the one wanted whose estimate held half
+/// the budget, the most triangles any gave was 8470 (a truck rim, estimated at 5427). The estimate
+/// ran up to 13 times under only where the counts are small (an Oldham hub: 5606 for 433).
+pub const FIRST: f64 = 0.5;
+
+/// How much more a mesh may hold than its counts so far say, at the next chord asked: a chord is
+/// asked only when the last count, grown as fast as the chord shrinks (or as fast as the last two
+/// counts grew, if faster), this many times over, fits the budget. SolidCraft's mesher steps: a
+/// face keeps its triangles over a range of chords, then splits them all at once, or fills the face
+/// another way. Of the bodies measured, the largest step at a thousand triangles or more over one
+/// step of the ladder ([`STEP`]) was 1.8 times (a rim, a hypoid gear, a splined shaft), within
+/// [`JUMP`] times the ladder's step; two cups stepped 2.6 times at under 2000.
+pub const JUMP: f64 = 1.5;
+
+/// The margin on the estimate ([`Detail::triangles`]) a body of few curved faces ([`FEW_FACES`]
+/// or fewer), one of them curved two ways (a sphere, a torus, or SolidCraft's `other`: a sweep, a
+/// loft, a spline), is held to as well as to its counts: none of its chords is asked whose
+/// estimate, this many times over, is past the budget. SolidCraft divides such a face both ways
+/// and, past some chord, may fill it another way: OmiDrive's slipper spring, a helical sweep of 10
+/// curved faces, meshes at 4650 triangles at 0.0332 mm and 26480 at 0.0315, with nothing in its
+/// coarser counts (3816 at 0.04, 4342 at 0.035) to tell it coming. The estimate, the faces' bent
+/// area over the chord, is what such a face costs once divided (9363 at 0.0315), and held to twice
+/// it the spring's chords stop at 0.036 mm. A body of many curved faces (a gear's teeth) is spared
+/// it: one face filled another way changes only its share of the count, its estimate runs 2 to 5
+/// times over its count, and no such body measured stepped more than [`JUMP`] allows.
+pub const DOUBLY_MARGIN: f64 = 2.0;
+
+/// The most curved faces a body held to [`DOUBLY_MARGIN`] has.
+pub const FEW_FACES: f64 = 16.0;
+
+/// How a body's mesh is read as fine as SolidCraft hands over, in a few requests, none of which
+/// SolidCraft refuses. A refused `model.mesh` ends the run in every SolidCraft a plugin of
+/// `min_host_version` 0.51 runs in (0.51.0 to 0.57.0 keep the first failure of a run, fail every
+/// later call with it and end the run with it, whatever the plugin does after), and no command
+/// tells a mesh's count without handing the mesh over. So each request is chosen by what the counts
+/// already handed over say of the next:
+///
+/// - a body of flat faces only, or a mesh body, meshes the same at every chord: one request, at
+///   the finest, when [`Detail::fits`] says it fits;
+/// - any other is asked first at the finest chord of its ladder (the chord wanted times
+///   [`STEP`]`^k`, up to the coarsest allowed) whose estimate, with its margin, holds [`FIRST`] of
+///   the budget, or at the coarsest when none does or the estimate can't tell;
+/// - then, while requests last, at the finest chord of the ladder whose count, grown from the last
+///   count as fast as the chord shrinks (or as the last two counts grew, if faster), [`JUMP`] times
+///   over, fits the budget, its corners too; for a body of few curved faces, one curved two ways,
+///   only where its estimate, [`DOUBLY_MARGIN`] times over, fits as well ([`Fineness::next`]).
+///
+/// The mesh read is the last asked, the finest.
+#[derive(Clone, Debug)]
+pub struct Fineness {
+    detail: Detail,
+    /// Its chords, finest first: the one wanted, then each [`STEP`] coarser, to the coarsest.
+    ladder: Vec<f64>,
+    /// The chords asked and the triangles and distinct corners each gave, in order.
+    pub counts: Vec<(f64, usize, usize)>,
+}
+
+impl Fineness {
+    /// The plan for a body `detail` tells of (from its entry in `inspect.measure`), wanted at the
+    /// chord `fine` and read no coarser than `coarse` (mm). Its chords are rounded to 1e-6 mm,
+    /// as a request carries them; the last is `coarse`.
+    pub fn new(detail: &Detail, fine: f64, coarse: f64) -> Fineness {
+        let round = |x: f64| ((x * 1e6).round() / 1e6).max(1e-6);
+        let fine = if fine.is_finite() && fine > 0.0 { round(fine) } else { TOLERANCES[0] };
+        let coarse = if coarse.is_finite() { round(coarse).max(fine) } else { fine };
+        let mut ladder = vec![fine];
+        let mut rung = fine;
+        loop {
+            rung *= STEP;
+            if rung >= coarse / STEP.sqrt() {
+                break;
+            }
+            ladder.push(round(rung));
+        }
+        if coarse > fine {
+            ladder.push(coarse);
+        }
+        ladder.dedup();
+        Fineness { detail: detail.clone(), ladder, counts: Vec::new() }
+    }
+
+    /// The plan on a ladder of its own, `chords` (any order), as [`read`] reads on [`TOLERANCES`].
+    pub fn on(detail: &Detail, chords: &[f64]) -> Fineness {
+        let mut ladder: Vec<f64> = chords.iter().copied().filter(|c| c.is_finite() && *c > 0.0).collect();
+        ladder.sort_by(f64::total_cmp);
+        ladder.dedup();
+        Fineness { detail: detail.clone(), ladder, counts: Vec::new() }
+    }
+
+    /// Its chords, finest first.
+    pub fn ladder(&self) -> &[f64] {
+        &self.ladder
+    }
+
+    /// Whether it meshes the same at every chord: flat faces only, or a mesh body.
+    fn same(&self) -> bool {
+        self.detail.mesh_body || self.detail.curved == Some(0.0)
+    }
+
+    /// The chord asked first; none when no chord makes its mesh fit (too many corners, a mesh body
+    /// of too many triangles, or an estimate past the budget even at the coarsest chord), and then
+    /// nothing is asked.
+    pub fn first(&self) -> Option<f64> {
+        let (&fine, &coarse) = (self.ladder.first()?, self.ladder.last()?);
+        if self.detail.fits(coarse) == Some(false) {
+            return None;
+        }
+        if self.same() {
+            return Some(fine);
+        }
+        let within = |c: f64| self.detail.triangles(c).is_some_and(|n| n * self.detail.margin() <= FIRST * MOST_TRIANGLES);
+        Some(self.ladder.iter().copied().find(|&c| within(c)).unwrap_or(coarse))
+    }
+
+    /// How fast its count grows as the chord shrinks, by its counts so far: as fast as the chord
+    /// shrinks, or as fast as the last two counts grew, if faster.
+    pub fn growth(&self) -> f64 {
+        match self.counts.as_slice() {
+            [.., (c0, n0, _), (c1, n1, _)] if c1 < c0 && n1 > n0 && *n0 > 0 => ((*n1 as f64 / *n0 as f64).ln() / (c0 / c1).ln()).max(1.0),
+            _ => 1.0,
+        }
+    }
+
+    /// The most triangles and corners its mesh at `chord` may have by its last count, [`JUMP`]
+    /// included: none before any count.
+    pub fn predict(&self, chord: f64) -> Option<(f64, f64)> {
+        let &(c, n, v) = self.counts.last()?;
+        let grown = (c / chord).max(1.0).powf(self.growth()) * JUMP;
+        Some((n as f64 * grown, v as f64 * grown))
+    }
+
+    /// Whether `chord` may be asked: what its last count predicts fits the budget
+    /// ([`Fineness::predict`]), and, for a body of few curved faces, one curved two ways, its
+    /// estimate does too, [`DOUBLY_MARGIN`] times over (when it can tell: a body of no volume
+    /// it can't, and then the counts alone say).
+    pub fn safe(&self, chord: f64) -> bool {
+        let counted = self.predict(chord).is_some_and(|(n, v)| n <= MOST_TRIANGLES && v <= MOST_CORNERS);
+        let held = self.detail.doubly && self.detail.curved.is_none_or(|n| n <= FEW_FACES);
+        let estimated = !held || self.detail.triangles(chord).is_none_or(|n| n * DOUBLY_MARGIN <= MOST_TRIANGLES);
+        counted && estimated
+    }
+
+    /// Takes the count of the mesh asked at `chord` (its `triangles` and distinct `corners`) and
+    /// gives the chord to ask next: the finest of the ladder finer than `chord` that may be asked
+    /// ([`Fineness::safe`]). None when none is, or when the body meshes the same at every chord.
+    pub fn next(&mut self, chord: f64, triangles: usize, corners: usize) -> Option<f64> {
+        self.counts.push((chord, triangles, corners));
+        if self.same() {
+            return None;
+        }
+        self.ladder.iter().copied().take_while(|&c| c < chord * (1.0 - 1e-9)).find(|&c| self.safe(c))
+    }
+}
+
+/// Asks for `body`'s mesh (`model.mesh`, by the name its component knows it by) as [`Fineness`]
+/// plans, in at most `requests` requests, wanted at `fine` and no coarser than `coarse` (mm):
+/// SolidCraft's last reply and the chord it was asked at. None when no chord makes the mesh fit,
+/// and then nothing is asked. `detail` is the body's entry in `inspect.measure`, read.
+pub fn request(host: &mut dyn Host, body: &str, detail: &Detail, fine: f64, coarse: f64, requests: usize) -> Result<Option<(Value, f64)>, Failure> {
+    ask(host, body, Fineness::new(detail, fine, coarse), requests)
+}
+
+/// [`request`] by the plan `plan`.
+pub fn ask(host: &mut dyn Host, body: &str, mut plan: Fineness, requests: usize) -> Result<Option<(Value, f64)>, Failure> {
+    let Some(mut chord) = plan.first() else { return Ok(None) };
+    let mut asked = 0;
+    loop {
+        let reply = host.run("model.mesh", json!({"body": body, "tolerance": chord}))?;
+        asked += 1;
+        let count = |key: &str| reply.get(key).and_then(Value::as_array).map_or(0, Vec::len);
+        match plan.next(chord, count("triangles"), count("positions")) {
+            Some(finer) if asked < requests.max(1) => chord = finer,
+            _ => return Ok(Some((reply, chord))),
+        }
+    }
+}
+
+/// The most requests [`read`] makes for one mesh.
+pub const READ_REQUESTS: usize = 3;
+
 /// Reads `body`'s mesh (`model.mesh`) in the design's coordinates, and the chord it was read at.
 /// SolidCraft gives it in the coordinates of the component that holds the body, which
-/// `components` (`component.list`'s reply) places. The chord is chosen before the one request, as
-/// [`chord`] does from `measured` (the body's entry in `inspect.measure`'s reply): the finest of
-/// [`TOLERANCES`] from `finest` on that SolidCraft will hand over. A body too detailed for any is
-/// refused for the form's field `key`, naming it, and nothing is asked. Plugins that read meshes
-/// list `inspect.measure` and `model.mesh` in their manifest.
+/// `components` (`component.list`'s reply) places. The chord is one of [`TOLERANCES`] from
+/// `finest` on, as [`Fineness`] plans on them from `measured` (the body's entry in
+/// `inspect.measure`'s reply), in at most [`READ_REQUESTS`] requests: the finest SolidCraft will
+/// hand over by the counts it has handed over. A body too detailed for any is refused for the
+/// form's field `key`, naming it, and nothing is asked. Plugins that read meshes list
+/// `inspect.measure` and `model.mesh` in their manifest.
 pub fn read(host: &mut dyn Host, key: &'static str, body: &str, measured: &Value, components: &Value, finest: f64) -> Result<(Mesh, f64), Failure> {
-    let tolerance = chord(&Detail::of(measured), finest).ok_or_else(|| {
-        Failure::Input(key, format!("`{body}` is too detailed to read: its mesh would hold more than the {MOST_TRIANGLES} triangles SolidCraft hands a plugin, even at a chord of {} mm", TOLERANCES[TOLERANCES.len() - 1]))
-    })?;
-    let reply = host.run("model.mesh", json!({"body": body, "tolerance": tolerance}))?;
+    let ladder: Vec<f64> = TOLERANCES.into_iter().filter(|t| *t >= finest - 1e-12).collect();
+    let plan = Fineness::on(&Detail::of(measured), if ladder.is_empty() { &TOLERANCES[TOLERANCES.len() - 1..] } else { &ladder });
+    let Some((reply, tolerance)) = ask(host, body, plan, READ_REQUESTS)? else {
+        return Err(Failure::Input(key, format!("`{body}` is too detailed to read: its mesh would hold more than the {MOST_TRIANGLES} triangles SolidCraft hands a plugin, even at a chord of {} mm", TOLERANCES[TOLERANCES.len() - 1])));
+    };
     let mesh = Mesh::from_reply(&reply).ok_or_else(|| Failure::Command("model.mesh".into(), format!("the mesh of `{body}` does not read")))?;
     let component = reply.get("component").and_then(Value::as_u64).unwrap_or(0);
     Ok((mesh.placed(&crate::model::placement_of(components, component)), tolerance))
@@ -861,9 +1050,9 @@ mod tests {
     }
 
     #[test]
-    fn a_large_body_is_read_once_at_a_coarser_chord_chosen_before_asking() {
+    fn a_large_body_is_read_coarser_in_a_few_requests_none_of_them_refused() {
         // An 800 mm ball: at 0.05 mm its mesh is far past what SolidCraft hands a plugin, which
-        // refuses it and ends the run. The chord is chosen before the one request.
+        // refuses it and ends the run (the fake fails the request, and `read` with it).
         let mut h = crate::fake::Fake::<Reader>::default();
         h.add_ball("Globe", 0, [0.0, 0.0, 0.0], 400.0);
         assert!(h.run("model.mesh", json!({"body": "Globe", "tolerance": 0.05})).is_err(), "the fake refuses it at 0.05 mm, as SolidCraft does");
@@ -871,11 +1060,11 @@ mod tests {
         let (globe, comps) = measured(&mut h, "Globe");
         let (m, chord) = read(&mut h, "part", "Globe", &globe, &comps, 0.05).unwrap();
         assert!(chord > 0.05 && TOLERANCES.contains(&chord), "{chord}");
-        assert_eq!(asked(&h), [chord]);
+        let chords = asked(&h);
+        assert!(!chords.is_empty() && chords.len() <= READ_REQUESTS, "{chords:?}");
+        assert!(chords.windows(2).all(|w| w[1] < w[0]), "each request finer than the last: {chords:?}");
+        assert_eq!(chords.last(), Some(&chord), "the mesh read is the last asked");
         assert!(m.triangles.len() as f64 <= MOST_TRIANGLES && m.positions.len() as f64 <= MOST_CORNERS);
-        // The finest that fits: the next finer would not have.
-        let finer = TOLERANCES[TOLERANCES.iter().position(|&t| t == chord).unwrap() - 1];
-        assert_eq!(Detail::of(&globe).fits(finer), Some(false));
     }
 
     #[test]
@@ -977,5 +1166,208 @@ mod tests {
         assert_eq!(Detail::of(&flat(8.0, 12.0, 6.0)).triangles(0.05), Some(16.0));
         // Past 8192 corners, refused all the same.
         assert_eq!(chord(&Detail::of(&flat(8200.0, 12300.0, 4102.0)), 0.05), None);
+    }
+
+    /// A host whose `model.mesh` gives `count(chord)` triangles, half as many corners, and refuses
+    /// a mesh past the budget as SolidCraft does: the run fails then, and every later call too.
+    struct Counts<F: Fn(f64) -> usize> {
+        count: F,
+        asked: Vec<(f64, usize)>,
+        refused: bool,
+    }
+
+    impl<F: Fn(f64) -> usize> Counts<F> {
+        fn new(count: F) -> Self {
+            Counts { count, asked: Vec::new(), refused: false }
+        }
+    }
+
+    impl<F: Fn(f64) -> usize> Host for Counts<F> {
+        fn run(&mut self, command: &str, args: Value) -> Result<Value, Failure> {
+            assert_eq!(command, "model.mesh");
+            if self.refused {
+                return Err(Failure::Command(command.into(), "the run has failed".into()));
+            }
+            let chord = args["tolerance"].as_f64().unwrap();
+            let n = (self.count)(chord);
+            self.asked.push((chord, n));
+            if n as f64 > MOST_TRIANGLES || (n / 2 + 2) as f64 > MOST_CORNERS {
+                self.refused = true;
+                return Err(Failure::Command(command.into(), format!("mesh exceeds the plugin transfer budget: {n} triangles, at most 16384")));
+            }
+            Ok(json!({"positions": vec![json!([0, 0, 0]); n / 2 + 2], "triangles": vec![json!([0, 1, 2]); n], "component": 0}))
+        }
+        fn progress(&mut self, _: f32, _: &str) {}
+        fn cancelled(&mut self) -> bool {
+            false
+        }
+        fn open_form(&mut self, _: &str, _: &Value) -> Result<(), Failure> {
+            Ok(())
+        }
+    }
+
+    /// `inspect.measure`'s entry for a body of `curved` faces of the kinds given (and `planes`
+    /// planes), its area, volume and box.
+    fn body(vertices: f64, edges: f64, kinds: Value, area: f64, volume: f64, size: V3) -> Detail {
+        let faces: f64 = kinds.as_object().unwrap().values().filter_map(Value::as_f64).sum();
+        Detail::of(&json!({"vertices": vertices, "edges": edges, "faces": faces, "face_types": kinds, "area_mm2": area, "volume_mm3": volume, "bbox": {"min": [0, 0, 0], "max": size}}))
+    }
+
+    /// The count a body measured at `samples` (chord, triangles; coarsest first) gives at `chord`:
+    /// that of the nearest sample as fine or finer, the most it can be between them.
+    fn stepped(samples: &'static [(f64, usize)]) -> impl Fn(f64) -> usize {
+        move |chord| samples.iter().find(|(c, _)| *c <= chord + 1e-12).or(samples.last()).unwrap().1
+    }
+
+    /// Reads it as OmiPrint's check does: wanted at a two-thousandth of its size (0.02 mm at
+    /// least), no coarser than a tenth of it, in at most 8 requests. Gives the chords asked and
+    /// the counts they gave, and the chord read at.
+    fn plan_read<F: Fn(f64) -> usize>(d: &Detail, diag: f64, count: F) -> (Vec<(f64, usize)>, Option<f64>, bool) {
+        let fine = (diag / 2000.0).clamp(0.02, 0.5);
+        let mut h = Counts::new(count);
+        let got = ask(&mut h, "Body", Fineness::new(d, fine, (diag / 10.0).max(fine)), 8);
+        let read = got.as_ref().ok().and_then(|g| g.as_ref().map(|(_, c)| *c));
+        (h.asked, read, got.is_err())
+    }
+
+    #[test]
+    fn a_helical_sweep_that_steps_past_the_budget_is_read_before_its_step() {
+        // OmiDrive's slipper spring as SolidCraft 0.57 meshed it: 4650 triangles at 0.0332 mm,
+        // 26480 at 0.0315, its 4 swept faces filled another way, with nothing in the counts
+        // before to tell it.
+        const SPRING: &[(f64, usize)] = &[
+            (6.4, 460),
+            (0.8, 560),
+            (0.4, 698),
+            (0.3, 946),
+            (0.2, 1234),
+            (0.146, 1412),
+            (0.1, 1894),
+            (0.09, 1976),
+            (0.07, 2562),
+            (0.05, 3590),
+            (0.04, 3816),
+            (0.035, 4342),
+            (0.0332, 4650),
+            (0.0315, 26480),
+            (0.0285, 28068),
+            (0.025, 30284),
+        ];
+        let spring = body(18.0, 30.0, json!({"cone": 2, "cylinder": 4, "other": 4, "plane": 4}), 1900.97, 1461.69, [14.49, 14.49, 25.97]);
+        assert!(spring.doubly && spring.curved == Some(10.0));
+        let (asked, read, refused) = plan_read(&spring, 31.5, stepped(SPRING));
+        assert!(!refused, "{asked:?}");
+        let read = read.unwrap();
+        assert!(read > 0.0332 && read < 0.05, "read at {read} mm: {asked:?}");
+        assert!(asked.len() <= 4, "{asked:?}");
+        // Its counts alone would have asked past the step: the estimate holds it back.
+        let mut counted = Fineness::new(&spring, 0.02, 3.15);
+        counted.counts.push((0.04, 3816, 1910));
+        assert!(counted.predict(0.0315).unwrap().0 <= MOST_TRIANGLES);
+        assert!(!counted.safe(0.0315));
+    }
+
+    #[test]
+    fn a_sphere_is_read_as_fine_as_fits_and_never_past_the_budget() {
+        // A ball of 100 mm, meshed in bands that keep each facet within the chord: 4k² triangles,
+        // 25000 at 0.02 mm.
+        let r = 100.0;
+        let count = move |c: f64| {
+            let k = (std::f64::consts::PI / (2.0 * (1.0 - c / r).acos())).ceil() as usize;
+            4 * k * k
+        };
+        assert!(count(0.02) as f64 > MOST_TRIANGLES);
+        let ball = body(2.0, 3.0, json!({"sphere": 1}), 4.0 * PI * r * r, 4.0 / 3.0 * PI * r.powi(3), [2.0 * r; 3]);
+        let (asked, read, refused) = plan_read(&ball, 40.0, count);
+        assert!(!refused, "{asked:?}");
+        let read = read.unwrap();
+        // The finest is past the budget; what is read holds over a quarter of it, as far as a face
+        // curved two ways is let go by its estimate, twice over (9700 at 0.08 mm, for 6400).
+        let n = asked.last().unwrap().1;
+        assert!(read > 0.02 && n as f64 >= MOST_TRIANGLES / 4.0, "{asked:?}");
+        assert!(ball.triangles(read / STEP).unwrap() * DOUBLY_MARGIN > MOST_TRIANGLES);
+        assert!(asked.len() <= 4, "{asked:?}");
+    }
+
+    #[test]
+    fn the_first_request_is_the_finest_whose_estimate_holds_half_the_budget() {
+        // A drum of 30 round faces 100 mm across.
+        let drum = body(100.0, 150.0, json!({"cylinder": 30, "plane": 20}), 40000.0, 400000.0, [100.0, 100.0, 50.0]);
+        let plan = Fineness::new(&drum, 0.02, 15.0);
+        let est = |c: f64| drum.triangles(c).unwrap() * drum.margin();
+        let first = plan.first().unwrap();
+        assert!(0.02 < first && first < 15.0, "{first}");
+        assert!(est(first) <= FIRST * MOST_TRIANGLES, "{first}");
+        assert!(plan.ladder().iter().filter(|&&c| c < first).all(|&c| est(c) > FIRST * MOST_TRIANGLES), "{first}");
+    }
+
+    #[test]
+    fn a_cone_of_few_triangles_is_read_at_the_chord_wanted_at_once() {
+        // A cone 100 mm across: its side in strips round it, 4 triangles to a strip.
+        let count = |c: f64| 4 * (std::f64::consts::PI / (1.0 - c / 50.0).acos()).ceil() as usize;
+        let cone = body(2.0, 3.0, json!({"cone": 1, "plane": 1}), 25000.0, 130000.0, [100.0, 100.0, 50.0]);
+        let (asked, read, refused) = plan_read(&cone, 150.0, count);
+        assert!(!refused);
+        assert_eq!(read, Some(0.075));
+        assert_eq!(asked.len(), 1, "{asked:?}");
+    }
+
+    #[test]
+    fn a_flat_plate_is_read_once_at_the_finest_chord() {
+        // Flat faces mesh the same at every chord.
+        let plate = body(8.0, 12.0, json!({"plane": 6}), 22000.0, 50000.0, [100.0, 100.0, 5.0]);
+        let (asked, read, refused) = plan_read(&plate, 141.5, |_| 12);
+        assert!(!refused);
+        assert_eq!(read, Some(0.07075));
+        assert_eq!(asked, [(0.07075, 12)]);
+    }
+
+    #[test]
+    fn a_body_whose_count_jumps_is_read_without_a_refusal() {
+        // A rim's count as SolidCraft 0.57 gave it: plateaus, and a step of 1.8 times (6594 at
+        // 0.08 mm, after 3656 at 0.1).
+        const RIM: &[(f64, usize)] = &[(1.6, 1420), (0.8, 1712), (0.42, 2118), (0.26, 2650), (0.16, 3292), (0.1, 3656), (0.08, 6594), (0.064, 7038), (0.05, 7038), (0.04, 9826), (0.032, 13706), (0.025, 17360)];
+        let rim = body(1100.0, 1650.0, json!({"cylinder": 200, "cone": 100, "torus": 40, "plane": 300}), 21000.0, 23000.0, [55.9, 55.9, 30.0]);
+        let (asked, read, refused) = plan_read(&rim, 85.0, stepped(RIM));
+        assert!(!refused, "{asked:?}");
+        assert!(read.unwrap() < 0.1, "{asked:?}");
+    }
+
+    #[test]
+    fn no_request_is_past_the_budget_for_counts_that_grow_and_step_as_solidcraft_s_do() {
+        // Counts that grow as the estimate does, from a fifth of it to twice it (the bodies that
+        // ran further over it, up to 13 times for an Oldham hub, did so where their counts were
+        // far under the budget even at the finest chord), and keep each count over a range of chords before
+        // stepping up, up to 1.5 times at once: a few hundred triangles at the finest, to many
+        // times the budget.
+        let mut cases = 0;
+        for ratio in [0.2, 0.5, 1.0, 2.0] {
+            for plateau in [1.0f64, 1.2, 1.5] {
+                for size in [20.0, 80.0, 300.0, 1000.0] {
+                    for kinds in [json!({"cylinder": 30, "plane": 20}), json!({"cylinder": 30, "other": 60, "plane": 20}), json!({"sphere": 1})] {
+                        let d = body(100.0, 150.0, kinds.clone(), size * size * 2.0, size.powi(3) / 4.0, [size, size, size / 2.0]);
+                        let diag = size * 1.5;
+                        let fine = (diag / 2000.0).clamp(0.02, 0.5);
+                        let est = d.clone();
+                        let count = move |c: f64| {
+                            // The chord rounded up to the plateau it is on.
+                            let on = if plateau > 1.0 { fine * plateau.powf(((c / fine).ln() / plateau.ln()).floor()) } else { c };
+                            (ratio * est.triangles(on).unwrap()) as usize
+                        };
+                        let (asked, read, refused) = plan_read(&d, diag, count);
+                        let case = format!("{kinds} {size} mm, {ratio} times its estimate, plateaus of {plateau}: {asked:?}");
+                        assert!(!refused, "{case}");
+                        if read.is_some() {
+                            let n = asked.last().unwrap().1 as f64;
+                            assert!(n <= MOST_TRIANGLES && asked.len() <= 8, "{case}");
+                            // As fine as wanted, or within a few steps of the budget.
+                            assert!(read == Some(fine) || n >= MOST_TRIANGLES / 8.0, "{case}");
+                        }
+                        cases += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(cases, 144);
     }
 }

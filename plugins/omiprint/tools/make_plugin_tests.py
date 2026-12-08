@@ -214,6 +214,16 @@ fixtures = {
 # - rim.sc: OmiWheels' rim with its defaults: on its outer face, the face it prints on, the wheel
 #   nut's recess 14.2 mm across, whose roof omicore's hanging hole bridges, its first layer's two
 #   bridges spanning 13.5 mm.
+# - gearbox-slipper.sc: OmiDrive's gearbox host case gearbox-slipper (`slipper` dual, the rest its
+#   defaults), 36 bodies, among them the printed slipper spring, a diamond-section coil swept along
+#   a helix, whose mesh SolidCraft 0.57 fills another way past a chord of 0.0332 mm: 4650
+#   triangles there, 26480 at 0.0315.
+# - tire-monster-ribs.sc: OmiWheels' tire host case tire-monster-ribs (`class` monster, `tread`
+#   ribs, `tread_layer` 0.84), a chambered tire 165 x 70 whose arch, meshed at 0.3 mm, has facets reading 49.6° from vertical where the face is
+#   within the 46.4° limit.
+
+# The slipper's parts in gearbox-slipper.sc, and the spur they drive.
+SLIPPER = ["Gearbox slipper hub 47.6", "Gearbox slipper pad 46", "Gearbox slipper plate 47.6", "Gearbox slipper spring 10.24 x 25.97", "Gearbox spur z60 m1", "Gearbox top shaft d 5 x 77.17"]
 
 # The nut trap in the bracket whose component and design hold sketches of the user's own.
 USER_SKETCH = ("fastener-user-sketch", "fastener", "The nut trap in a bracket whose component holds a sketch of the user's own, as does the design: the run hides no Sketches folder, so both stay shown, and its own sketches hide themselves behind their cuts (checked as the case is written)", {"type": "nut", "faces": [face([110, 60, 10], TOP, "Bracket")]}, "bracket-sketched.sc",
@@ -290,6 +300,10 @@ cases = [
      {"passed": True, "checked": 1, "bodies": [{"body": "Rim 55.9 x 30", "errors": 0, "warnings": 2}]}, None),
     ("print-check-worm-corners", "print-check", "OmiGears' worm at a 30 degree pressure angle, its two halves lying on their cut: where a thread's flank closes in to the end chamfer the faces meet, which is no gap that fuses, and a ray from a flank by the root across the core's corner to the end face measures no wall, so both print without support, with no warning", {}, "worm-30.sc",
      {"passed": True, "checked": 2, "bodies": [{"body": "Worm m2 x1 RH half 1", "errors": 0, "warnings": 0}, {"body": "Worm m2 x1 RH half 2", "errors": 0, "warnings": 0}]}, None),
+    ("print-check-slipper-gearbox", "print-check", "OmiDrive's gearbox with its dual slipper: its slipper's parts and the spur they drive, among them the printed spring, a diamond-section coil swept along a helix whose mesh SolidCraft fills another way past a chord of 0.0332 mm, 26480 triangles at 0.0315, past what it hands a plugin, which would end the run: the spring is read at 0.04 mm, where its estimate says no finer chord is safe, and checked; the slice pass finds its coil starting in mid-air in four places, as it finds such places on its meshes at 0.05 and 0.0332 mm too", {"bodies": [body(b)[0] for b in SLIPPER]}, "gearbox-slipper.sc",
+     {"passed": False, "checked": 6, "bodies": [{"body": b} for b in SLIPPER[:3]] + [{"body": SLIPPER[3], "errors": 4}] + [{"body": b} for b in SLIPPER[4:]]}, None),
+    ("print-check-monster-tire", "print-check", "OmiWheels' chambered monster tire with ribs: read at the finest chord whose count its last count says fits, 0.24 mm, where no facet of its arch reads past the overhang limit, as eight did at 0.3 mm", {}, "tire-monster-ribs.sc",
+     {"passed": True, "checked": 1, "bodies": [{"body": "Tire 165 x 70", "errors": 0}]}, None),
     ("print-check-knife-edge", "print-check", "OmiGears' steepest worm, 3 starts on q = 5.2 at a 10 degree pressure angle, its two halves lying on their cut: where an end chamfer grazes a thread's flank the two meet in a knife edge, which is no wall, so both print without support, warned of their thread's thin tips", {}, "worm-steep.sc",
      {"passed": True, "checked": 2, "bodies": [{"body": "Worm m2 x3 RH half 1", "errors": 0}, {"body": "Worm m2 x3 RH half 2", "errors": 0}]}, None),
     ("print-check-turned", "print-check", "The bracket's second placement, in a component turned a quarter about Z: its mesh read in the component and placed in the world, it prints without support", {"bodies": body("Bracket (Bracket:2)")}, "bracket-turned.sc",

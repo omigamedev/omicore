@@ -1,0 +1,45 @@
+{
+  "entry": "print-check",
+  "description": "OmiWheels' chambered monster tire with ribs: read at the finest chord whose count its last count says fits, 0.24 mm, where no facet of its arch reads past the overhang limit, as eight did at 0.3 mm",
+  "params": {},
+  "design": "tire-monster-ribs.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "checked": 1,
+        "bodies": [
+          {
+            "body": "Tire 165 x 70",
+            "errors": 0
+          }
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 230088.7
+      },
+      "bodies": [
+        {
+          "name": "Tire 165 x 70",
+          "volume_mm3": 230088.7,
+          "bbox": {
+            "min": [
+              -82.5,
+              -82.5,
+              0.0
+            ],
+            "max": [
+              82.5,
+              82.5,
+              70.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

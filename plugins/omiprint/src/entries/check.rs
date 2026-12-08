@@ -18,7 +18,7 @@ use super::{form, note, readme};
 use crate::analysis::{self, Cylinder, Hints, Limits, Orientation, Passes, Probe, Problem, Report, Severity};
 use crate::geom::{add, cross, dot, norm, round, scale, sub, unit, v3, V3};
 use crate::mesh::Mesh;
-use omicore::mesh::Detail;
+use omicore::mesh::{Detail, Fineness};
 use omicore::model;
 use omicore::schema::{choice, flag, num, opt, picks, Entry, Opt, Params, When};
 use omicore::settings;
@@ -275,15 +275,6 @@ pub(crate) fn probe_of(body: &str) -> Option<Probe> {
 /// rule for how detailed a mesh comes out keeps every request within ([`omicore::mesh::Detail`]).
 pub const MESH_TRIANGLES: f64 = omicore::mesh::MOST_TRIANGLES;
 
-/// What a request for a finer mesh aims at, of the budget, by its count's growth: a mesh's
-/// triangles grow at most as fast as the chord shrinks (as a surface curved both ways does), and a
-/// mesher that halves its pieces where they are too long can make up to twice that at once, as
-/// many like curves do together (a sprocket's 72 arcs: 1.8 times as many triangles at a chord 1.7
-/// times finer). Half the budget leaves room for both. The first request aims at it too, by
-/// omicore's estimate: a chord chosen anywhere, not on omicore's ladder of four, can sit right at
-/// the edge of the budget, where a mesh's count steps up.
-const AIM: f64 = 0.5;
-
 /// The most `model.mesh` requests one body's mesh takes.
 pub const MESH_REQUESTS: usize = 8;
 
@@ -299,18 +290,16 @@ pub(crate) fn fine_chord(diag: f64) -> f64 {
 }
 
 /// The body's mesh in the world, as fine as fits SolidCraft's budget ([`MESH_TRIANGLES`]): at
-/// [`fine_chord`], or coarser where that would be too many triangles. None when even the coarsest
-/// would be, by omicore's rule ([`Detail::fits`]: a body of more than 8192 corners, a mesh body of
-/// more than 16384 triangles, or one whose estimate is past the budget at a tenth of its size), and
-/// then nothing is asked.
+/// [`fine_chord`], or coarser where that would be too many triangles, no coarser than a tenth of
+/// its size. None when even that would be, by omicore's rule ([`Detail::fits`]: a body of more
+/// than 8192 corners, a mesh body of more than 16384 triangles, or one whose estimate is past the
+/// budget at a tenth of its size), and then nothing is asked.
 ///
-/// No request may be refused, so each is for a mesh omicore's rule or its last mesh's count says
-/// fits. A body whose faces are all flat, or a mesh body, meshes the same at every chord: one
-/// request. Any other is asked first at the finest chord whose estimate ([`Detail::triangles`])
-/// holds half the budget ([`AIM`]), or at the coarsest when none does or the estimate can't tell;
-/// then, while it is coarser than wanted and `requests` allow, at the chord its last mesh's count
-/// says gives half the budget, its triangles growing at most as fast as the chord shrinks, until
-/// that is less than a fifth finer.
+/// No request may be refused: a refused one ends the run. omicore's [`Fineness`] chooses each, in
+/// at most `requests`: a body whose faces are all flat, or a mesh body, meshes the same at every
+/// chord, in one; any other is asked first where its estimate holds a quarter of the budget, then
+/// finer, by the counts it has given, while they say the next fits with room for the mesher's
+/// steps.
 ///
 /// `model.mesh` reads a component's own body, in the component's frame, by the body's own name: a
 /// later placement's world name, `Body (Component:2)`, it does not know. The body's placement takes
@@ -322,37 +311,26 @@ pub(crate) fn mesh_within(host: &mut dyn Host, body: &Body, diag: f64, detail: &
 
 /// [`mesh_within`], wanted at the chord `fine` and read no coarser than `coarsest` (mm).
 pub(crate) fn mesh_at(host: &mut dyn Host, body: &Body, fine: f64, coarsest: f64, detail: &Detail, requests: usize) -> Result<Option<Meshed>, Failure> {
-    let budget = AIM * MESH_TRIANGLES;
-    if detail.fits(coarsest) == Some(false) {
+    let Some((reply, tolerance)) = omicore::mesh::ask(host, &body.def, Fineness::new(detail, fine, coarsest), requests)? else {
         return Ok(None);
-    }
-    let same = detail.mesh_body || detail.curved == Some(0.0);
-    let mut tolerance = if same { fine } else { detail.finest_within(fine, coarsest, budget).unwrap_or(coarsest) };
-    let mut asked = 0;
-    loop {
-        let reply = host.run("model.mesh", json!({"body": body.def, "tolerance": round(tolerance)}))?;
-        asked += 1;
-        let mesh = Mesh::from_reply(&reply, &body.place).ok_or_else(|| Failure::Command("model.mesh".into(), format!("`{}` gave no mesh", body.world)))?;
-        let finer = (tolerance * mesh.t.len() as f64 / budget).max(fine);
-        if asked >= requests.max(1) || tolerance <= fine * (1.0 + 1e-9) || finer > 0.8 * tolerance || same {
-            return Ok(Some(Meshed { mesh, tolerance }));
-        }
-        tolerance = finer;
-    }
+    };
+    let mesh = Mesh::from_reply(&reply, &body.place).ok_or_else(|| Failure::Command("model.mesh".into(), format!("`{}` gave no mesh", body.world)))?;
+    Ok(Some(Meshed { mesh, tolerance }))
 }
 
 /// The body's mesh in the world, as [`mesh_within`] reads it, how detailed it is asked of
 /// `inspect.measure` first. Refused when the body is too detailed to read.
 pub(crate) fn read_mesh(host: &mut dyn Host, body: &Body, diag: f64) -> Result<Mesh, Failure> {
-    read_mesh_in(host, body, diag, MESH_REQUESTS)
+    read_mesh_in(host, body, diag, MESH_REQUESTS).map(|m| m.mesh)
 }
 
-/// [`read_mesh`] in at most `requests` requests for its mesh: `requests` + 1 calls at most.
-pub(crate) fn read_mesh_in(host: &mut dyn Host, body: &Body, diag: f64, requests: usize) -> Result<Mesh, Failure> {
+/// [`read_mesh`] in at most `requests` requests for its mesh (`requests` + 1 calls at most), and
+/// the chord it was read at.
+pub(crate) fn read_mesh_in(host: &mut dyn Host, body: &Body, diag: f64, requests: usize) -> Result<Meshed, Failure> {
     let measured = host.run("inspect.measure", json!({"bodies": [body.world]}))?;
     let detail = Detail::of(measured.pointer("/bodies/0").unwrap_or(&Value::Null));
     match mesh_within(host, body, diag, &detail, requests)? {
-        Some(m) => Ok(m.mesh),
+        Some(m) => Ok(m),
         None => Err(Failure::Input("bodies", format!("`{}` is too detailed to check: its mesh would be more than the {MESH_TRIANGLES} triangles SolidCraft hands a plugin", body.world))),
     }
 }
@@ -710,7 +688,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             }
             _ => Stand { up: z, bed: lowest(z), from: "+Z, as it lies".into() },
         };
-        let hints = Hints { cylinders: cylinders(host, &body.world, &faces, stand.up, &mesh)?, probe: probe_of(&body.world).or_else(|| probe_of(&body.def)), material: analysis::Material::of(&printer.material) };
+        let hints = Hints { cylinders: cylinders(host, &body.world, &faces, stand.up, &mesh)?, probe: probe_of(&body.world).or_else(|| probe_of(&body.def)), material: analysis::Material::of(&printer.material), chord: tolerance };
         let world = body.world.clone();
         // A mesh body has no point on which SolidCraft classifies.
         let classified = if detail.mesh_body { 0 } else { usize::MAX };
