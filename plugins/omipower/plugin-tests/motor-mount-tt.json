@@ -16,21 +16,21 @@
     "model": {
       "body_count": 2,
       "total": {
-        "volume_mm3": 34711.1
+        "volume_mm3": 34799.61
       },
       "bodies": [
         {
           "name": "Motor cradle TT",
-          "volume_mm3": 5095.72,
+          "volume_mm3": 5184.234,
           "bbox": {
             "min": [
               -19.5,
-              -14.575,
+              -14.675,
               0.0
             ],
             "max": [
               19.5,
-              14.575,
+              14.675,
               27.82
             ]
           }

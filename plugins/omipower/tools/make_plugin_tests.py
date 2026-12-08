@@ -104,6 +104,10 @@ cases += [
      {"record": "1", "joints": holder_3["joints"]}, None, True),
     ("servo-mount-edit", "servo-mount", "The recorded servo mount and its printed horn, turned 45 degrees, made for a micro servo: the mount and the horn built again in their components, the horn on its joint", {"servo": "micro", "horn": "printed", "op": "1"}, "recorded-servo-mount.sc",
      {"record": "1"}, None, True),
+    # recorded-clamp-0.51.sc: a 280's clamp in PLA, its lips left out, recorded by OmiPower 0.51.0
+    # before the lips were left to the clamp (record format 5), when they were 20°.
+    ("motor-mount-clamp-edit-0.51", "motor-mount", "A 280's clamp in PLA recorded before its lips were automatic, its lips left to the default then (20°), put on the toy grid: built again with its 20° lips, with a warning saying how to have the steepest its walls take", {"grid": "toy", "op": "1"}, "recorded-clamp-0.51.sc",
+     {"record": "1", "cradle_mm": {"lips_deg": 20.0}}, None, True),
     ("edit-part", "edit", "Edit part finds the picked holder's record and asks for its form; outside the app SolidCraft answers that the form needs it", {"part": [{"type": "body", "name": holder["components"][0]}]}, "recorded-holder-moved.sc",
      None, "interactive_required"),
 ]
