@@ -276,6 +276,9 @@ impl Bore {
     /// the drawing's plane, for an outline turned by `turn` (as `outline` takes it). A set screw
     /// bears here, so its hole must reach this far, not the bore's `reach`: a flat, a hexagon's
     /// flat and a keyway's top are nearer the centre than the bore's farthest point.
+    ///
+    /// For a keyway, a direction that enters the slot's mouth but meets its side wall before its top
+    /// returns the round radius: deeper than the wall it hits, which is safe for a set screw.
     pub fn wall(&self, toward: f64, turn: f64) -> f64 {
         let r = self.drawn() / 2.0;
         let a = toward - turn;
@@ -574,6 +577,10 @@ mod tests {
         // Turned half a turn, as OmiWheels' hub does: the flat faces -Y.
         near(d.wall(-up, PI), 2.0);
         near(d.wall(up, PI), 2.5);
+        // A quarter turn either way: turned by -90° the flat faces +X, by +90° it faces -X, so a
+        // screw along +X meets the flat for -90° and the round for +90° (a flipped sign fails here).
+        near(d.wall(0.0, -PI / 2.0), 2.0);
+        near(d.wall(0.0, PI / 2.0), 2.5);
         // Clearance moves the flat out by half of it.
         near(Bore { clearance: 0.2, ..d }.wall(up, 0.0), 2.1);
         // A double D 3 between its flats: 1.5 up or down, the round across.
