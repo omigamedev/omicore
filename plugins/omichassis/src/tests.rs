@@ -1155,6 +1155,59 @@ fn a_body_post_s_root_is_tapered_to_carry_across_its_layers_what_the_plain_post_
 }
 
 #[test]
+fn a_servo_mount_s_posts_are_gusseted_to_carry_across_their_layers_what_a_plain_post_carries_along_them() {
+    // Measured on the sketches drawn: each post's thickness along X and its gusset's width at
+    // each height over the base, the servo's push at its ears on the posts' tops: in the printer's
+    // material s · k · lever / (lever − z) at the least, k the thickness over the plain post's
+    // (pushed along X it is k², never less). The base grows under the gussets; its holes do not move.
+    for (n, params, material, share) in [
+        (10, json!({"kind": "servo"}), "PETG", 0.46),
+        (10, json!({"kind": "servo", "servo": "micro", "fixing": "pilot"}), "PETG", 0.46),
+        (10, json!({"kind": "servo"}), "ASA", 0.29),
+        (8, json!({"kind": "servo", "grid": "toy"}), "PLA", 0.55),
+    ] {
+        let run = |material: &str| {
+            let mut h = Fake::default();
+            h.set_param("omi_scale", &n.to_string(), "");
+            h.set_param("print_material", material, "");
+            let out = build(&mut h, "bracket", params.clone()).unwrap();
+            (h, out)
+        };
+        let (h, out) = run(material);
+        let label = format!("1/{n} {params} {material}");
+        let mount = out["components"][0].as_str().unwrap().to_string();
+        let t = num(&out["thickness_mm"]);
+        let lever = num(&out["servo"]["post_height_mm"]);
+        let post = along(&h.sketch(&format!("{mount} post a profile")).unwrap());
+        let (x0, x1) = post.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[0]), hi.max(p[0])));
+        let w = post.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
+        let thick = x1 - x0;
+        let gussets = h.sketch(&format!("{mount} gussets profile")).unwrap();
+        // On a plane at the posts' +Y side, through their width.
+        let (origin, ..) = custom_plane(&h, &format!("{mount} gussets profile"));
+        assert!((origin[1] - w).abs() < 1e-6 && (num(&feature(&h, &format!("{mount} gussets")).args["distance"]) - 2.0 * w).abs() < 1e-6, "{label}");
+        let reach = |z: f64| (0..4000).map(|i| x1 + f64::from(i) * 0.005).filter(|x| outline::clearance(&gussets, [*x, z]) > 0.0).fold(x1, f64::max) - x1;
+        let least = (0..200).map(|i| {
+            let z = lever * f64::from(i) / 200.0 + 0.01;
+            let k = (thick + reach(t + z)) / thick;
+            share * k.min(k * k) * lever / (lever - z)
+        }).fold(f64::INFINITY, f64::min);
+        let (verdict, line) = grain_line(&out, "Servo mount", "the posts:");
+        let said = number_after(&line, "carries across its layers ");
+        assert!((said - least).abs() < 0.02 && least >= 0.995 && verdict == "mitigated", "{label}: {said} said, {least} measured: {line}");
+        // Both posts' gussets, mirrored.
+        assert!(outline::clearance(&gussets, [-x1 - 0.2, t + 0.2]) > 0.0, "{label}");
+        // The base reaches to the gussets' toes; its holes are where a mount without them has them.
+        let base = h.sketch(&format!("{mount} base profile")).unwrap();
+        let ends = along(&base).iter().map(|p| p[0]).fold(0.0, f64::max);
+        assert!((ends - x1 - reach(t + 0.01)).abs() < 0.05, "{label}: {ends} {x1}");
+        let holes = |h: &Fake| -> Vec<[f64; 2]> { h.sketch(&format!("{mount} base profile")).unwrap().iter().filter_map(|p| match p { outline::Piece::Circle { c, .. } => Some(*c), _ => None }).collect() };
+        let (plain, _) = run("TPU 95A");
+        assert_eq!(holes(&h), holes(&plain), "{label}");
+    }
+}
+
+#[test]
 fn channels_gussets_and_bumpers_lie_flat_on_their_widest_face() {
     let (h, out) = built("bracket", json!({"kind": "channel"}));
     assert_eq!(out["components"], json!(["U channel 3 x 10"]));
@@ -1911,7 +1964,6 @@ const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
     ("Rod end", "the rod's hole along the shank:", "the rod cuts its thread in a hole lying in the shank; fix scheduled (OmiChassis 7): a nut trap across the shank"),
     ("Tie rod end", "the rod's hole along the shank:", "as the rod end's (OmiChassis 7)"),
     ("Drag link end", "the rod's hole along the shank:", "as the rod end's (OmiChassis 7)"),
-    ("Servo mount", "the posts:", "the posts are blocks the servo's width; fix scheduled (OmiChassis 8): 45° gussets"),
     ("Shock", "the eye, at full droop:", "the spring keeps the shock in compression; only full droop pulls the eye (OmiChassis 9)"),
     ("Trailing arm", "the shock holes' pilots:", "the shock pushes the stud in; only full droop pulls it (OmiChassis 10)"),
     ("U channel", "the walls:", "light duty: they hold a beam on edge (OmiChassis 11)"),

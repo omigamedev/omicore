@@ -240,6 +240,27 @@ pub struct Mount {
     /// The ear screws' pilots and how deep they go.
     pub pilot: f64,
     pub depth: f64,
+    /// Each post's gusset on its outer face, over the base: how far out it reaches at the base
+    /// and how far up the post; and what the post then carries ([`post_gusset_times`]).
+    pub gusset: [f64; 2],
+    pub times: f64,
+}
+
+/// What a servo mount's post `thick` along X carries across its layers, with a gusset on its outer
+/// face reaching `out` at the base and nothing `up` higher, as wide as the post, as a share of what
+/// the plain post carries along them, both pushed at its top, the servo's ears, `lever` over the
+/// base: the least over its height. At a height z the section is thick + out (1 − z / up) by the
+/// post's width, bent by the push times (lever − z): pushed along X it bends through that, k², and
+/// along Y about it, k, with k the thickness over the plain post's; so s · k · lever / (lever − z).
+pub fn post_gusset_times(thick: f64, out: f64, up: f64, lever: f64, share: f64) -> f64 {
+    const STEPS: u32 = 400;
+    (0..STEPS)
+        .map(|i| {
+            let z = lever * f64::from(i) / f64::from(STEPS);
+            let k = 1.0 + out * (1.0 - z / up.max(1e-9)).max(0.0) / thick;
+            share * k.min(k * k) * lever / (lever - z)
+        })
+        .fold(f64::INFINITY, f64::min)
 }
 
 /// What each kind is, worked out.
@@ -602,7 +623,15 @@ fn mount_of(s: Servo, ctx: &Ctx, grid: &Grid, holes: &Holes, edge: f64) -> Resul
     let y = f64::from(j) * p / 2.0;
     let xs = grid.row(grid.fits(2.0 * outer, edge).max(1));
     let holes: Vec<P> = [-y, y].iter().flat_map(|&y| xs.iter().map(move |&x| [x, y])).collect();
-    Ok(Mount { servo: s, inner, outer, half: [outer, y + edge], holes, pilot, depth })
+    // A gusset on each post's outer face, the base as much longer: the thickness that sizes the post
+    // falls off in a straight line, from (outer − inner)(1 / s − 1) more at the base to none
+    // ear_height (1 − s) up it, so the gusset is that triangle, to the tenth of a millimetre over.
+    let thick = outer - inner;
+    let share = grain::across(&pr.material).map_or(1.0, |a| a.0);
+    let up10 = |x: f64| (x * 10.0 - 1e-6).ceil() / 10.0;
+    let gusset = if share < 1.0 { [up10(thick * (1.0 / share - 1.0)), up10(s.ear_height * (1.0 - share))] } else { [0.0, 0.0] };
+    let times = post_gusset_times(thick, gusset[0], gusset[1], s.ear_height, share);
+    Ok(Mount { servo: s, inner, outer, half: [outer + gusset[0], y + edge], holes, pilot, depth, gusset, times })
 }
 
 /// The run's part's stem.
@@ -784,7 +813,18 @@ fn bracket_grain(ctx: &Ctx, plan: &Plan) -> grain::Grain {
             let load = grain::bend("the post", grain::Z);
             ctx.grain("standing on its base").load(if post.times >= 1.0 { load.sized(how) } else { load.short(how) })
         }
-        Shape::Servo(_) => ctx.grain("standing on its base").load(grain::bend("the posts", grain::Z)).load(grain::thread("the servo screws' pilots", grain::Z)),
+        Shape::Servo(m) => {
+            let how = format!(
+                "gusseted {} mm out at the base and {} mm up, each carries across its layers {:.2} times what the plain post ({} mm thick) carries along them, where that is least, pushed at the servo's ears, {} mm up",
+                mm(m.gusset[0]),
+                mm(m.gusset[1]),
+                (m.times * 100.0).floor() / 100.0,
+                mm(m.outer - m.inner),
+                mm(m.servo.ear_height)
+            );
+            let posts = grain::bend("the posts", grain::Z);
+            ctx.grain("standing on its base").load(if m.times >= 1.0 { posts.sized(how) } else { posts.short(how) }).load(grain::thread("the servo screws' pilots", grain::Z))
+        }
         Shape::Bumper { .. } => grain::Grain::new("TPU 95A", "flat").load(grain::bend("the bumper", grain::X)),
     }
 }
@@ -1051,6 +1091,13 @@ fn build_mount(run: &mut Run, name: &str, ctx: &Ctx, plan: &Plan, m: &Mount, out
     let w = m.servo.body[1] / 2.0;
     for (what, x0, x1) in [("post a", m.inner, m.outer), ("post b", -m.outer, -m.inner)] {
         extrude(run, name, what, Hand::DRAWN, Plane::Across(t - 0.01), &[rect([x0, -w], [x1, w])], 0.0, m.servo.ear_height + 0.01, Op::Join, json!({}))?;
+    }
+    // The gussets on the posts' outer faces, both in one sketch across the posts' width.
+    let [reach, up] = m.gusset;
+    if reach > 0.0 {
+        let gusset = |side: f64| polygon(&[[round(side * (m.outer - 0.01)), round(t - 0.01)], [round(side * (m.outer + reach)), round(t - 0.01)], [round(side * (m.outer - 0.01)), round(t + up)]]);
+        let front = Plane::Front(round(-w));
+        extrude(run, name, "gussets", Hand::DRAWN, front, &[gusset(1.0), gusset(-1.0)], 0.0, 2.0 * w, Op::Join, json!({}))?;
     }
     let top = t + m.servo.ear_height;
     let pilots: Vec<Piece> = m.servo.ear_holes().iter().map(|&q| circle(q, m.pilot / 2.0)).collect();
