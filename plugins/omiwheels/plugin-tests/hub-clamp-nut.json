@@ -16,8 +16,26 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 3421.65
-      }
+        "volume_mm3": 3442.051
+      },
+      "bodies": [
+        {
+          "name": "Clamping hub 12 x 6",
+          "volume_mm3": 3442.051,
+          "bbox": {
+            "min": [
+              -9.825,
+              -9.825,
+              0.0
+            ],
+            "max": [
+              9.825,
+              9.825,
+              18.8
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

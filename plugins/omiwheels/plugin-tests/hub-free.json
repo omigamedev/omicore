@@ -1,6 +1,6 @@
 {
   "entry": "hub",
-  "description": "A free-turning hex on two MR85 bearings: the lower seat's roof on a whole layer, bridged by a hanging hole, the axle's hole going on round from the bridges to the upper seat",
+  "description": "A free-turning hex on two MR85 bearings: the lower seat's roof on the layer boundary nearest the bearing's width, bridged by a hanging hole, the axle's hole going on round from the bridges to the upper seat",
   "params": {
     "style": "free",
     "bearing": "ball",
@@ -17,12 +17,12 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 547.0906
+        "volume_mm3": 552.3308
       },
       "bodies": [
         {
           "name": "Free hub 12 x 7",
-          "volume_mm3": 547.0906,
+          "volume_mm3": 552.3308,
           "bbox": {
             "min": [
               -6.9282,

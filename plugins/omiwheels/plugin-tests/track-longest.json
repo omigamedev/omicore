@@ -1,6 +1,6 @@
 {
   "entry": "track",
-  "description": "The longest track one run builds: 759 mm between the axles, 150 links, in 255 host calls (commands and progress reports) of the 256 a run has; a pitch longer takes 257",
+  "description": "The longest track one run builds: 759 mm between the axles, 150 links, in 253 host calls (commands and the run's last progress report), two of the 256 a run has kept spare; a pitch longer takes 255",
   "params": {
     "centre": 759
   },

@@ -157,6 +157,9 @@ fn foot_point(af: f64, mouth: f64, ce: f64) -> Option<(P, f64)> {
 /// the flats would touch all six of them, a boolean SolidCraft can only just resolve.
 pub const CONE_INSET: f64 = 0.1;
 
+/// The width of a clamping hub's slit.
+pub const SLIT: f64 = 1.0;
+
 /// A flat washer: its inside and outside diameters, what it is sold as, and its thickness.
 pub type Washer = (f64, f64, &'static str, f64);
 
@@ -322,13 +325,17 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
             let reach = bore.reach();
             let nut_dims = Nut::Iso4032.dims(size).unwrap_or(hardware::NutDims { across_flats: 2.0 * d, height: 0.8 * d });
             let corners = af / 3f64.sqrt() + 0.5;
-            let (radius, least) = match style {
+            // The collar's radius, the least length its screw needs over the cone, and the radius
+            // the collar had before the nut's slot kept two lines at its corners (a collar typed
+            // for that one is raised, not refused).
+            let (radius, least, before) = match style {
                 Style::Clamp => {
                     let hole = hardware::compensated(size.clearance(Clearance::Medium), pr.hole_comp) / 2.0;
                     let x = reach + 1.0 + hole;
                     let head = hardware::counterbore(size, Head::Iso4762).map_or(2.0 * d, |c| c.diameter) + pr.hole_comp;
                     plan.screw = Some(Screw { size, z: 0.0, nut, x });
-                    ((x + head / 2.0 + 1.0).max(corners), head + 2.0)
+                    let radius = (x + head / 2.0 + 1.0).max(corners);
+                    (radius, head + 2.0, radius)
                 }
                 _ => {
                     let wall = if nut { 0.8 + nut_dims.height + 0.3 + 1.2 } else { 1.5 * d + 0.8 };
@@ -342,15 +349,18 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
                     } else {
                         0.0
                     };
-                    ((reach + wall).max(corners).max(slot), least)
+                    let before = (reach + wall).max(corners);
+                    (before.max(slot), least, before)
                 }
             };
             // The collar is wider than the hex it stands on, which prints under it: it rises from
             // just inside the hex's flats on a cone leaning as the slopes do (45°, or the
             // printer's overhang limit when that is less), and its screw goes across it above the
             // cone.
+            let cone_for = |radius: f64| (round(radius) - (af / 2.0 - CONE_INSET)) / ctx.lean().tan();
             let radius = round(radius);
-            let cone = (radius - (af / 2.0 - CONE_INSET)) / ctx.lean().tan();
+            let cone = cone_for(radius);
+            let least_before = least + cone_for(before);
             let least = least + cone;
             // An adaptor's wheel screw goes into the hex's end, M4 on a 12 mm hex as Pololu's adaptors
             // have it, 2 d deep, through its washer and the wheel's hub (the hole deeper when no
@@ -379,7 +389,15 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
                 Some((_, hole, depth)) => least.max(depth + hole / 2.0 + 1.0 + 1.6 * shaft - thickness),
                 None => least,
             };
-            let length = if p.num("collar") > 0.0 { p.num("collar") } else { ctx.layers(wanted) };
+            let mut length = if p.num("collar") > 0.0 { p.num("collar") } else { ctx.layers(wanted) };
+            // A collar typed long enough for the narrower collar a nut's slot had before its
+            // corners kept two lines (a design or a script recorded then) is raised to the length
+            // the wider one's taller cone needs, and said so.
+            if length < least - 1e-9 && length >= least_before - 1e-9 {
+                let raised = (10.0 * least - 1e-9).ceil() / 10.0;
+                plan.warnings.push(format!("collar was {length} mm; the nut's slot now keeps two lines of wall at its corners, so the collar is {} mm across and its cone taller: raised to {raised} mm", short(2.0 * radius)));
+                length = raised;
+            }
             if length < least - 1e-9 {
                 return Err(Failure::Input("collar", format!("is {length} mm, too short for an {} screw across it over the {cone:.2} mm cone it stands on: at least {:.1}", size.name(), (10.0 * least - 1e-9).ceil() / 10.0)));
             }
@@ -443,7 +461,16 @@ fn hub_grain(plan: &HubPlan, ctx: &Ctx) -> Grain {
             g = g.load(ctx.hub_twist(grain::twist("the hex, carrying the axle's torque from the pin's slot down to its flats", grain::Z), reach, plan.hex.af / 2.0, plan.shaft));
             g = g.load(grain::press("the slot's walls, pressed by the axle's pin", grain::X));
         }
-        Style::Clamp | Style::SetScrew => {
+        Style::Clamp => {
+            // The jaws grip the shaft, and the slit collar carries its torque down to the cone as
+            // an open ring; the slit stops at the cone's top, so the cone's neck, just inside the
+            // hex's flats, carries it on into the hex as a closed one. (Through the neck too, the
+            // slit would leave it 0.2 to 0.3 of a printed shaft at 1/16: see the tests.)
+            let collar = plan.collar.map_or(plan.hex.af / 2.0, |c| c.0);
+            g = g.load(ctx.slit_twist(grain::twist("the collar, carrying the shaft's torque from its jaws down to the cone", grain::Z), reach, collar, SLIT, plan.shaft));
+            g = g.load(ctx.hub_twist(grain::twist("the cone's neck under the slit, carrying it on into the hex", grain::Z), reach, plan.hex.af / 2.0 - CONE_INSET, plan.shaft));
+        }
+        Style::SetScrew => {
             // From the screw in the collar down through the cone's neck, just inside the hex's flats.
             g = g.load(ctx.hub_twist(grain::twist("the collar, carrying the shaft's torque from its screw down to the hex", grain::Z), reach, plan.hex.af / 2.0 - CONE_INSET, plan.shaft));
         }
@@ -581,18 +608,20 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         let tear = |r: f64, at: P| -> Vec<Piece> { omicore::outline::moved(&teardrop(r, tip(r), pr.layer / 2.0), omicore::outline::Move::at(0.0, at)) };
         let nut = Nut::Iso4032.dims(size).unwrap_or(hardware::NutDims { across_flats: 2.0 * d, height: 0.8 * d });
         if plan.style == Style::Clamp {
-            // The slit, from the bore out through the collar along +X.
-            let slit = 1.0;
-            let rect = [[0.0, -slit / 2.0], [radius + 1.0, -slit / 2.0], [radius + 1.0, slit / 2.0], [0.0, slit / 2.0]];
-            cut(&mut run, "slit", Plane::Across(t), &[closed(&tidy(&rect))], length + 0.5, json!({}))?;
+            // The slit, from the bore out through the collar along +X, down to the cone's top: the
+            // cone's neck, where the torque crosses the layers into the hex, stays a closed ring
+            // (an open one there carries a fraction of it; [`hub_grain`]).
+            let cone = plan.collar.map_or(0.0, |c| c.2);
+            let rect = [[0.0, -SLIT / 2.0], [radius + 1.0, -SLIT / 2.0], [radius + 1.0, SLIT / 2.0], [0.0, SLIT / 2.0]];
+            cut(&mut run, "slit", Plane::Across(t + cone), &[closed(&tidy(&rect))], length - cone + 0.5, json!({}))?;
             // The screw along Y at x: clear through the +Y jaw, its head's counterbore from the
             // collar's side; in the -Y jaw a nut's pocket, or the thread.
             let x = sc.x;
             let side = (radius * radius - x * x).sqrt();
             let head = hardware::counterbore(size, Head::Iso4762).unwrap_or(hardware::Counterbore { diameter: 2.0 * d, depth: d });
-            let jaw = side - slit / 2.0;
+            let jaw = side - SLIT / 2.0;
             let sink = (jaw - 1.5 * d).max(0.0);
-            cut(&mut run, "screw hole", Plane::Facing(PI / 2.0, radius + 0.5), &tear(clear, [-x, sc.z]), radius + 0.5 + slit, json!({"direction": "negative"}))?;
+            cut(&mut run, "screw hole", Plane::Facing(PI / 2.0, radius + 0.5), &tear(clear, [-x, sc.z]), radius + 0.5 + SLIT, json!({"direction": "negative"}))?;
             if sink > 0.0 {
                 cut(&mut run, "screw head", Plane::Facing(PI / 2.0, radius + 0.5), &tear(hardware::compensated(head.diameter, pr.hole_comp) / 2.0, [-x, sc.z]), radius + 0.5 - side + sink, json!({"direction": "negative"}))?;
             }
@@ -658,12 +687,15 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         let rect = [[-slot / 2.0, -long], [slot / 2.0, -long], [slot / 2.0, long], [-slot / 2.0, long]];
         cut(&mut run, "pin slot", Plane::Across(t - depth), &[closed(&tidy(&rect))], depth + 0.5, json!({}))?;
     }
-    // Bearings' seats at both faces. The lower one's roof is a whole layer up (the bearing sits
-    // in it a few hundredths deeper), bridged by a hanging hole from there, and the hole goes on
-    // round from the bridges' top to the upper seat: the hex itself is drawn with no hole through.
+    // Bearings' seats at both faces. The lower one's roof is on the layer boundary nearest the
+    // bearing's width, so the bearing pressed home stands at most half a layer proud of the hex's
+    // end or sunk in it (0.1 mm on 0.2 mm layers, where rounding up left it a whole layer sunk), and no
+    // sliver of a layer is left under the roof. It is bridged by a hanging hole from there, and
+    // the hole goes on round from the bridges' top to the upper seat: the hex itself is drawn with
+    // no hole through.
     if let Some((b, seat, hole)) = plan.bearing {
         let w = b.width_shielded;
-        let roof = ctx.layers(w);
+        let roof = ctx.layers(w - pr.layer / 2.0);
         let upper = t - w;
         cut(&mut run, "lower seat", Plane::Across(ce), &[Piece::Circle { c: [0.0, 0.0], r: round(seat / 2.0) }], roof - ce, json!({}))?;
         cut(&mut run, "upper seat", Plane::Across(upper), &[Piece::Circle { c: [0.0, 0.0], r: round(seat / 2.0) }], w + 0.5, json!({}))?;

@@ -22,6 +22,10 @@ use std::f64::consts::{FRAC_PI_2, PI};
 /// The host calls an entry may make: SolidCraft gives a run 256.
 pub const HOST_CALLS: usize = 256;
 
+/// The host calls a track's plan lets its run make: two of the run's kept spare, so a count a
+/// call or two off never ends a long track half built.
+pub const TRACK_CALLS: usize = HOST_CALLS - 2;
+
 /// A snap link's stud across, as a share of its barrel's diameter.
 const STUD: f64 = 0.3;
 
@@ -195,6 +199,9 @@ pub struct TrackPlan {
     /// The plain horns' bending ([`Link::horn_bending`]) and width before their roots were
     /// flared or thickened: what the flared horns take across the layers is measured against it.
     pub plain_horn: (f64, f64),
+    /// The barrel left to the plan is thinner than three lines round its pin's hole, as thin as a
+    /// typed pitch leaves room for.
+    pub thin: bool,
     pub warnings: Vec<String>,
 }
 
@@ -222,14 +229,10 @@ impl TrackPlan {
         self.commands(preview, ce, layer) + self.progress_reports()
     }
 
-    /// The progress reports [`build`] makes: one as it starts, one as it places the links, and
-    /// the run's last; one link alone, the first and the last.
+    /// The progress reports [`build`] makes: the run's last only, as a track's longest runs
+    /// need every call they have.
     pub fn progress_reports(&self) -> usize {
-        if self.one_link {
-            2
-        } else {
-            3
-        }
+        1
     }
 
     /// How many commands the run sends, as [`build`] sends them: so a track too long for one run
@@ -324,8 +327,20 @@ pub fn knuckles(width: f64, snap: bool, min_wall: f64, gap: f64, pocket: f64) ->
     (outer, window, window - 2.0 * pocket)
 }
 
-/// The track's plan from its form.
+/// The track's plan from its form. A pitch typed with the barrel left to the plan takes the barrel
+/// with three lines round its pin's hole; where that does not fit (its sprocket's hub has no room
+/// between the thicker barrels' pockets), the thinner barrel a track had before, its knuckles
+/// warned of ([`TrackPlan::thin`]), rather than refuse what built then.
 pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
+    match plan_with(p, ctx, true) {
+        Err(e) if p.num("pitch") > 0.0 && p.num("barrel") <= 0.0 && p.choice("link") != "snap" => plan_with(p, ctx, false).map_err(|_| e),
+        planned => planned,
+    }
+}
+
+/// The track's plan, its default barrel with three lines round the pin's hole (`three_lines`) or
+/// only the least two.
+fn plan_with(p: &Params, ctx: &Ctx, three_lines: bool) -> Result<TrackPlan, Failure> {
     let pr = &ctx.printer;
     let scale = ctx.scale;
     let given = |key: &str, scaled: f64| if p.num(key) > 0.0 { p.num(key) } else { scaled };
@@ -353,6 +368,8 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
     // ([`omicore::grain::WALL_LINES`]). A barrel the form gives need only hold the least.
     let sized = if snap { least } else { ((loose + 2.0 * omicore::grain::WALL_LINES * pr.line) * 10.0 - 1e-9).ceil() / 10.0 };
     let sized = sized.max(least);
+    let three = sized;
+    let sized = if three_lines { sized } else { least };
     // 11 mm at 1/10; at the smallest scales, long enough that that barrel leaves the sprocket's
     // teeth two lines between the barrels.
     let shortest = ((sized + 2.0 * pocket + 2.0 * min_wall) * 2.0).ceil() / 2.0;
@@ -538,14 +555,24 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
         return Err(Failure::Input("axle", format!("is {axle} mm, too thick for the wheels' hubs")));
     }
     // A hub thicker than the teeth stands out on the car's side; past the horns' inner edge it
-    // must clear their tips too.
+    // must clear their tips 0.5 mm, which come nearest the axle at the links' middles, the horns'
+    // height in from their inner faces. Horns that would reach it are made shorter, to 1 mm.
     let boss = (height > tooth_width + 1e-9).then_some(round(hub));
     let reach = height - tooth_width / 2.0;
-    let hits_boss = |wide: f64, tall: f64| boss.is_some_and(|b| reach > width / 2.0 - wide - gap && b > radius - r - tall - 0.5);
-    if let Some((wide, tall, _)) = link.horn {
-        if hits_boss(wide, tall) {
-            return Err(Failure::Input(field, format!("needs a hub {:.1} mm across and {height:.1} thick, which reaches the guide horns as they wrap the sprocket: more teeth, or no horns", 2.0 * boss.unwrap_or_default())));
+    let hits_boss = |wide: f64, tall: f64| boss.is_some_and(|b| reach > width / 2.0 - wide - gap && b > inner_face - tall - 0.5 + 1e-9);
+    // The tallest horn that clears the hub, to a tenth of a mm: under 1 mm, none.
+    let clear_of_boss = |wide: f64, tall: f64| -> Option<f64> {
+        match boss {
+            Some(b) if hits_boss(wide, tall) => Some(((inner_face - 0.5 - b) * 10.0 + 1e-9).floor() / 10.0).filter(|s| *s >= 1.0),
+            _ => Some(tall),
         }
+    };
+    let mut link = link;
+    if let Some((wide, tall, lean_h)) = link.horn {
+        let Some(tall) = clear_of_boss(wide, tall) else {
+            return Err(Failure::Input(field, format!("needs a hub {:.1} mm across and {height:.1} thick, which reaches the guide horns as they wrap the sprocket: more teeth, or no horns", 2.0 * boss.unwrap_or_default())));
+        };
+        link.horn = Some((wide, tall, lean_h));
     }
     // The horns stand across the layers, and every skid-steer turn pushes them sideways: each
     // one's root flares in at the slopes' lean, as little as lets it break no sooner across the
@@ -558,20 +585,25 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
     // its lines do.
     let plain_horn = (link.horn_bending(0.0).unwrap_or_default(), link.horn.map_or(0.0, |h| h.0));
     let mut horned = (link.clone(), idler, road);
-    if let (Some((wide0, tall, lean_h)), Some((share, _))) = (link.horn, omicore::grain::across(&pr.material)) {
+    if let (Some((wide0, tall0, lean_h)), Some((share, _))) = (link.horn, omicore::grain::across(&pr.material)) {
         let plain = plain_horn.0;
         let mut wide = wide0;
         let mut found = None;
-        while wide <= outer - 0.3 + 1e-9 && !hits_boss(wide, tall) {
+        // A thicker horn's inner edge comes nearer a hub that stands past the horns: shorter there.
+        while wide <= outer - 0.3 + 1e-9 {
+            let Some(tall) = clear_of_boss(wide, tall0) else { break };
             let between = between_for(wide);
             let (Ok(idler), Ok(road)) = (wheel(round(rim), between, (ce, ce)), wheel(road_r, between, (ce, ce))) else { break };
             let mut most = (outer - wide - 0.3).min(0.7 * tall / lean.tan()).min(hub_room(&idler).min(hub_room(&road)) / lean.tan());
+            // The flare leans down from the horn's side to the band: past the hub's side (the
+            // horn's inner edge `a` clear of it) it must stand 0.5 mm off the hub (`c` from it).
             if let Some(b) = boss {
-                most = most.min((width / 2.0 - wide - gap - reach).max((radius - r - 0.5 - b) / lean.tan()));
+                let (a, c) = (width / 2.0 - wide - gap - reach, inner_face - 0.5 - b);
+                most = most.min(if c < 0.0 { a } else { a.max(0.0) + c / lean.tan() });
             }
             let most = (((most + 1e-9) * 10.0).floor() / 10.0).max(0.0);
             let thick = Link { horn: Some((wide, tall, lean_h)), ..link.clone() };
-            let (flare, times) = thick.flare_for(share, most, plain);
+            let (flare, times) = thick.flare_for(share, most, plain, pr.line);
             let flared = (Link { flare, ..thick }, idler, road);
             if times >= 1.0 {
                 found = Some(flared);
@@ -599,6 +631,9 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
     let asked = given("centre", scale.size(200.0, 50.0, 1.0));
     let k_min = ((sprocket.tip + rim + 2.0) / pitch).ceil().max(1.0) as u32;
     let k = ((asked / pitch).round() as u32).max(1);
+    // The scale's centre, where the sprocket and the idler need more (many teeth on a long pitch),
+    // is as long as they need.
+    let k = if p.num("centre") > 0.0 { k } else { k.max(k_min) };
     if k < k_min {
         return Err(Failure::Input("centre", format!("is {asked} mm; the sprocket and the idler need {:.0} mm between their axles", f64::from(k_min) * pitch)));
     }
@@ -663,6 +698,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
         joints: p.flag("joints"),
         flat_note,
         plain_horn,
+        thin: !snap && p.num("barrel") <= 0.0 && barrel < three - 1e-9,
         warnings,
     };
     if !plan.one_link && sprocket_point(&plan).is_none() {
@@ -670,12 +706,12 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
     }
     if !plan.one_link {
         let need = plan.host_calls(false, ce, pr.layer);
-        if need > HOST_CALLS {
+        if need > TRACK_CALLS {
             let per = if plan.printed_pin().is_some() { 2 } else { 1 };
-            let fewer = (need - HOST_CALLS).div_ceil(2 * per);
+            let fewer = (need - TRACK_CALLS).div_ceil(2 * per);
             return Err(Failure::Input(
                 "centre",
-                format!("gives {} links, which take {need} host calls to build, and a run has {HOST_CALLS}: a centre distance {} pitches ({:.0} mm) shorter, a longer pitch{}", plan.looped.links(), fewer, f64::from(fewer as u32) * pitch, if per == 2 { ", or pins that are not printed parts" } else { "" }),
+                format!("gives {} links, which take {need} host calls to build, and a run has {HOST_CALLS}, {TRACK_CALLS} of them for a track: a centre distance {} pitches ({:.0} mm) shorter, a longer pitch{}", plan.looped.links(), fewer, f64::from(fewer as u32) * pitch, if per == 2 { ", or pins that are not printed parts" } else { "" }),
             ));
         }
     }
@@ -714,8 +750,10 @@ fn link_grain(plan: &TrackPlan, ctx: &Ctx) -> Grain {
     let mut g = ctx.grain("on its outer face").load(grain::pull("the link, pulled from pin to pin by the track's tension", grain::X));
     match link.hinge {
         Hinge::Pin { tight, loose, .. } => {
-            g = g.load(ctx.walled(grain::hoop("the centre knuckle round its pin's press fit", grain::Y), link.r - tight / 2.0));
-            g = g.load(ctx.walled(grain::hoop("the outer knuckles round the turning pin, pulled by the track", grain::Y), link.r - loose / 2.0));
+            // A barrel as thin as a typed pitch leaves room for says so.
+            let thin = if plan.thin { ", its barrel as thin as the typed pitch leaves room for" } else { "" };
+            g = g.load(ctx.walled(grain::hoop(format!("the centre knuckle round its pin's press fit{thin}"), grain::Y), link.r - tight / 2.0));
+            g = g.load(ctx.walled(grain::hoop(format!("the outer knuckles round the turning pin, pulled by the track{thin}"), grain::Y), link.r - loose / 2.0));
         }
         Hinge::Snap { hole, .. } => {
             g = g.load(grain::snap("the outer knuckles, spread to let the next link in", grain::X));
@@ -733,15 +771,12 @@ fn link_grain(plan: &TrackPlan, ctx: &Ctx) -> Grain {
             _ => 0.0,
         });
         g = g.load(match times {
-            Some(t) if link.flare > 0.0 && t >= 1.0 => horn.sized(format!(
-                "{}each one's root flares {} mm in across the track and {} up it, so across the layers it takes {:.1} times the push a plain horn {} mm wide and {} tall takes along them",
-                if wide > plan.plain_horn.1 + 1e-9 { format!("{} mm thick, ", short(wide)) } else { String::new() },
-                short(link.flare),
-                short(round(link.flare_rise())),
-                (t * 10.0).floor() / 10.0,
-                short(plan.plain_horn.1),
-                short(height)
-            )),
+            Some(t) if t >= 1.0 => {
+                let thick = (wide > plan.plain_horn.1 + 1e-9).then(|| format!("{} mm thick", short(wide)));
+                let flared = (link.flare > 0.0).then(|| format!("each one's root flares {} mm in across the track and {} up it", short(link.flare), short(round(link.flare_rise()))));
+                let how = [thick, flared].into_iter().flatten().collect::<Vec<_>>().join(", and ");
+                horn.sized(format!("{how}, so across the layers it takes {:.1} times the push a plain horn {} mm wide and {} tall takes along them", (t * 10.0).floor() / 10.0, short(plan.plain_horn.1), short(height)))
+            }
             _ => horn,
         });
     }
@@ -802,8 +837,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         }
     }
     let mut run = Run::start(host, &stems, "XY")?.previewing(ctx.preview);
-    // Progress reports count as host calls: one now, one as the links are placed, and the run's last.
-    run.progress(0.05, "parts");
+    // Progress reports count as host calls: the run's last is its only one.
     // The link: its side across the whole width, the room for its neighbours' knuckles, their
     // bevels on the bed, the window, the horns and a snap link's studs.
     let (link_part, link_name) = run.part(&link_stem)?;
@@ -994,7 +1028,6 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     };
     // Placed: the links round the loop, a run's links copies of its first, each wheel's links
     // copies placed one by one; the printed pins with them.
-    run.progress(0.5, "links");
     let looped = plan.looped;
     let (k, half) = (looped.k, teeth / 2);
     let place_set = |run: &mut Run, part: usize, rise: f64, is_pin: bool| -> Result<(), Failure> {

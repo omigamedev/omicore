@@ -303,15 +303,18 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<RimPlan, Failure> {
 /// beadlock's seat): the barrel stands across the layers, and a knock on the tire bends it off the
 /// face at that corner, so the corner is filled at 45° (it faces up, and prints as it is). 1.5
 /// times the wall, 1.2 to 3 mm (the layer-lines audit's 1.5 to 2 mm at the common walls), but no
-/// more than a quarter of the face between the hub and the barrel (the windows keep their room),
-/// 0.4 mm clear of the beadlock's nut pockets, inserts or pilots, and its top 0.3 mm under the
-/// vents. None on a dish, whose cone meets the barrel at 45° already, or where under 0.4 mm is left.
+/// more than a quarter of the face between the hub and the barrel (the windows keep their room)
+/// unless that is under the wall (a small rim's face, its windows a little shorter, 0.2 mm of it
+/// left flat), 0.4 mm clear of the beadlock's nut pockets, inserts or pilots, and its top 0.3 mm
+/// under the vents. None on a dish, whose cone meets the barrel at 45° already, or where under
+/// 0.4 mm is left. Under the wall's thickness it leaves the corner about as sharp ([`rim_grain`]).
 pub fn root_chamfer(plan: &RimPlan) -> f64 {
     if plan.face == Face::Dish {
         return 0.0;
     }
     let inside = plan.inside();
-    let mut c = (1.5 * plan.wall).clamp(1.2, 3.0).min(0.25 * (inside - plan.hub));
+    let room = inside - plan.hub;
+    let mut c = (1.5 * plan.wall).clamp(1.2, 3.0).min((0.25 * room).max(plan.wall.min(room - 0.2)));
     let mut floor = plan.web;
     if let Some(b) = &plan.beadlock {
         let reach = [b.rim_hole / 2.0, b.pocket.map_or(0.0, |(af, _)| af / 3f64.sqrt()), b.insert.map_or(0.0, |(d, _)| d / 2.0)].into_iter().fold(0.0, f64::max);
@@ -477,11 +480,18 @@ fn rim_grain(plan: &RimPlan, ctx: &Ctx, hole_top: f64) -> Grain {
     // The barrel stands on the face, and a knock on the tire bends it off the face across the
     // layers. As a tube (radius a, wall t) it holds π a² t σ across them; a solid face as thick as
     // this one, at the hub (radius h), π h w² σ / 6 along them.
-    let barrel = grain::bend("the barrel, bent off the face by knocks on the tire", grain::Z);
+    // On a beadlock's seat, the nuts' pockets or the inserts stand beside the barrel's root, and its
+    // chamfer ring stops 0.4 mm short of them: said so where that leaves it under the wall.
+    let barrel = match plan.beadlock.as_ref().filter(|_| plan.root < plan.wall - 1e-9) {
+        Some(b) if b.pocket.is_some() => grain::bend("the barrel, bent off the beadlock's seat by knocks on the tire, its root's chamfer cut short by the seat's nut pockets", grain::Z),
+        Some(b) if b.insert.is_some() => grain::bend("the barrel, bent off the beadlock's seat by knocks on the tire, its root's chamfer cut short by the seat's inserts", grain::Z),
+        _ => grain::bend("the barrel, bent off the face by knocks on the tire", grain::Z),
+    };
     let a = plan.inside() + plan.wall / 2.0;
     let root = match plan.face {
         Face::Dish => Some("it meets the dish at 45°".to_string()),
-        _ if plan.root > 0.0 => Some(format!("a {} mm 45° chamfer ring round its root takes the sharp corner out", short(plan.root))),
+        // A chamfer ring under the wall's own thickness leaves the corner about as sharp.
+        _ if plan.root >= plan.wall - 1e-9 => Some(format!("a {} mm 45° chamfer ring round its root takes the sharp corner out", short(plan.root))),
         _ => None,
     };
     g = g.load(match (share.map(|s| 6.0 * s * a * a * plan.wall / (plan.hub * plan.web * plan.web)), root) {
@@ -532,10 +542,12 @@ fn circles(centres: &[P], d: f64) -> Vec<Piece> {
 }
 
 /// The face's windows, through it from the bed: between the spokes, or round holes; none for a
-/// solid face or a dish, or when the spokes leave no room.
+/// solid face or a dish, or when the spokes leave no room. A window under 1 mm from its inside to
+/// its outside is a slit that fuses shut as it prints: none.
 fn face_windows(plan: &RimPlan, ctx: &Ctx) -> Vec<Piece> {
     let (inner, outer) = window_radii(plan, ctx);
     match plan.face {
+        Face::Spokes if outer - inner < 1.0 => Vec::new(),
         Face::Spokes => {
             let round_r = (0.2 * (outer - inner)).min(1.5);
             spoke_windows(plan.spokes, plan.spoke_width, inner, outer, round_r).into_iter().flatten().collect()

@@ -1,6 +1,6 @@
 {
   "entry": "rim",
-  "description": "From the scale at 1/28 with a 0.6 mm nozzle, whose lips are two 0.63 mm lines, 1.26 thick: made 11 mm wide, not refused",
+  "description": "From the scale at 1/28 with a 0.6 mm nozzle, whose lips are two 0.63 mm lines, 1.26 thick: made 11 mm wide, not refused; its face solid, as windows 0.2 mm from inside to outside would fuse shut",
   "params": {},
   "design": "nozzle-0.6-scale-28.sc",
   "expect": {
@@ -19,12 +19,12 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 1660.807
+        "volume_mm3": 1710.037
       },
       "bodies": [
         {
           "name": "Rim 20 x 11",
-          "volume_mm3": 1660.807,
+          "volume_mm3": 1710.037,
           "bbox": {
             "min": [
               -10.8,

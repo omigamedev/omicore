@@ -1,0 +1,47 @@
+{
+  "entry": "hub",
+  "description": "A set-screw hex with its nut, typed the 10 mm collar a design or script could have before the nut's slot kept two lines at its corners: raised to the 10.1 mm the wider collar's cone needs, and said so",
+  "params": {
+    "style": "setscrew",
+    "nut": "nut",
+    "hex": "12",
+    "collar": 10
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "collar_mm": {
+          "length": 10.1
+        },
+        "print_faces": [
+          "Set-screw hub 12 x 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 2115.879
+      },
+      "bodies": [
+        {
+          "name": "Set-screw hub 12 x 6",
+          "volume_mm3": 2115.879,
+          "bbox": {
+            "min": [
+              -7.8856,
+              -7.8856,
+              0.0
+            ],
+            "max": [
+              7.8856,
+              7.8856,
+              16.1
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

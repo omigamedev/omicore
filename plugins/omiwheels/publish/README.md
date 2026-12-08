@@ -83,7 +83,11 @@ the face you see on the car, with its axis vertical: the face lies on the bed, t
 out round, and every slope that faces down, the lips' sides and the ridges, leans 45° (or the
 printer's overhang limit, when that is less). The barrel stands across the layers on the face, and
 a knock on the tire bends it off it, so a 45° chamfer ring fills the corner inside it: 1.5 times
-the wall, 1.2 to 3 mm (2 mm at 1/10), less where a beadlock's screws or the vents need the room.
+the wall, 1.2 to 3 mm (2 mm at 1/10), and at least the wall on a small rim's face; less where the
+vents need the room, and beside a beadlock's nut pockets or inserts, which go in from the seat's
+top (0.5 mm and 1 mm at 1/10: there the barrel's root stays weak, and a tapped beadlock leaves it
+1.8 mm). Where that leaves a small rim's spoke windows under 1 mm from inside to outside, which
+would fuse shut, the face is solid.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -243,8 +247,12 @@ Edit part keeps that, saying so.
 
 A hub is a wheel hex that goes into a rim's pocket. It prints **flat on the hex's end**, axis
 vertical: its bed edges chamfered, holes across it drawn as teardrops, nuts lying with a flat on
-top, and a bearing's seat over a smaller hole bridged by a hanging hole, its roof on a whole layer.
-A set screw's nut slot keeps two lines of wall at its corners. A collar is wider than the
+top, and a bearing's seat over a smaller hole bridged by a hanging hole, its roof on the layer
+boundary nearest the bearing's width (the bearing at most half a layer proud or sunk). A set
+screw's nut slot keeps two lines of wall at its corners; a collar typed for the narrower collar it
+had before is raised to the length the wider one needs, with a warning. A clamping hub's slit runs
+down to the collar's cone and stops there, so the cone's neck, which carries the torque into the
+hex across the layers, is a closed ring. A collar is wider than the
 hex under it, so it stands on a cone from the hex's flats whose side leans 45° (or the printer's
 overhang limit, when that is less), and its screw goes across it above the cone.
 
@@ -325,7 +333,10 @@ wheel pushes it sideways in every turn, so its inner root flares in at 45° (the
 when that is less), as little as lets it break no sooner across the layers than the plain horn
 would along them: 3.2 mm across and up at 1/10. The flare stays on the outer knuckle's band;
 where that or the wheels leave too little room for it, the horn is made a little thicker
-instead. A snap link's horns stand on its arms and have no room: print snap links in nylon or TPU.
+instead. A flare is at least a printed line wide, or none. Where a sprocket's hub stands past the
+horns' inner edges, the horns are made shorter until their tips, which pass nearest it at the
+links' middles, clear it by 0.5 mm. A snap link's horns stand on its arms and have no room: print
+snap links in nylon or TPU.
 
 ### Sprocket, idler and road wheels
 
@@ -355,10 +366,14 @@ road wheels' axles: they stand back from it by a washer twice their size, and wh
 fewer road wheels room, the reply's count is the one that fits.
 
 **One run.** SolidCraft gives a plugin's run 256 host calls, its commands and its progress
-reports. The links along the straight runs are copied one command each, and those round the
-sprocket and the idler two each, so at 1/10 a track 759 mm between the axles (150 links) on
-filament pins, or 319 mm (70 links) with printed pins, is the longest one run builds. A longer one
-is refused before anything is built, with how much shorter it must be.
+reports; a track keeps two spare and reports its progress only at the end. The links along the
+straight runs are copied one command each, and those round the sprocket and the idler two each,
+so at 1/10 a track 759 mm between the axles (150 links, 253 calls) on filament pins, or 319 mm
+(70 links, 254 calls) with printed pins, is the longest one run builds. A longer one is refused
+before anything is built, with how much shorter it must be. Left to the scale, the centre grows to
+what the sprocket and the idler need (30 teeth on the 8 mm pitch from 1/18 down). A pitch typed
+whose sprocket has no room for its hub between barrels three lines round the pin keeps the
+thinner barrel, its knuckles warned of.
 
 ## Fits and printing
 
@@ -385,9 +400,10 @@ bore leaves its hex no flat ring between them is refused.
 
 Each reply's `layer_lines` says, for every printed part, which way its layers run against the
 loads it carries and whether each is strong, weak but sized or held, or weak; a weak one is also a
-warning. A rim's barrel and hub, a hub's collar, a link's knuckles and guide horns and a
-sprocket's hub are sized for the loads that cross their layers. What stays weak: a screw tapped
-across a clamping or set-screw hub's collar (**Screw holds in: Nut** fixes it), a snap link's
+warning. A rim's barrel and hub, a hub's collar (a clamping hub's, slit, as an open ring), a
+link's knuckles and guide horns and a sprocket's hub are sized for the loads that cross their
+layers. What stays weak: a screw tapped across a clamping or set-screw hub's collar (**Screw holds
+in: Nut** fixes it), a beadlock rim's barrel root beside its nut pockets or inserts, a snap link's
 horns, and the knuckles of a pitch typed too short for three lines round the pin.
 
 The replies give each part's material and settings:

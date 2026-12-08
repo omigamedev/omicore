@@ -1,6 +1,6 @@
 {
   "entry": "track",
-  "description": "The longest track with printed pins: 319 mm, 70 links and their pins, in all 256 host calls a run has",
+  "description": "The longest track with printed pins: 319 mm, 70 links and their pins, in 254 host calls, two of the 256 a run has kept spare",
   "params": {
     "pin": "printed",
     "centre": 319

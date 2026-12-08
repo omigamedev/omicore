@@ -348,10 +348,15 @@ impl Link {
     /// The narrowest flare, to a tenth of a mm and at most `most` wide, with which the horn's root,
     /// bent across the layers at their share `share` of the strength along them, breaks no sooner
     /// than a plain horn whose [`Link::horn_bending`] is `plain` would bent along them: and how
-    /// many times that horn's push it then takes. The widest when none is enough.
-    pub fn flare_for(&self, share: f64, most: f64, plain: f64) -> (f64, f64) {
+    /// many times that horn's push it then takes. The widest when none is enough. None, or at
+    /// least `least` (a printed line: a thinner one is a sliver that prints as nothing).
+    pub fn flare_for(&self, share: f64, most: f64, plain: f64, least: f64) -> (f64, f64) {
         let times = |f: f64| self.horn_bending(f).map_or(0.0, |b| share * plain / b);
-        let mut f = 0.0;
+        let start = (least * 10.0 - 1e-9).ceil() / 10.0;
+        if times(0.0) >= 1.0 || start > most + 1e-9 {
+            return (0.0, times(0.0));
+        }
+        let mut f = start;
         while times(f) < 1.0 && f + 0.1 <= most + 1e-9 {
             f = ((f + 0.1) * 10.0).round() / 10.0;
         }
@@ -820,12 +825,12 @@ mod tests {
         // enough, and the narrowest enough is under 3.5.
         let times = |f: f64| 0.46 * link.horn_bending(0.0).unwrap() / link.horn_bending(f).unwrap();
         assert!(times(1.0) > 0.46 && times(1.0) < times(2.0) && times(2.0) < times(3.0) && times(3.0) < 1.0, "{} {}", times(1.0), times(3.0));
-        let (f, t) = link.flare_for(0.46, 6.0, link.horn_bending(0.0).unwrap());
+        let (f, t) = link.flare_for(0.46, 6.0, link.horn_bending(0.0).unwrap(), 0.42);
         assert!(f > 3.0 && f <= 3.5 && t >= 1.0, "{f} {t}");
-        assert_eq!(link.flare_for(0.46, 0.5, link.horn_bending(0.0).unwrap()).0, 0.5);
+        assert_eq!(link.flare_for(0.46, 0.5, link.horn_bending(0.0).unwrap(), 0.42).0, 0.5);
         // A horn a mm thicker needs less flare to take what the plain one did.
         let thicker = Link { horn: Some((5.0, 5.0, (15.0f64 + 5.0).to_radians())), ..link.clone() };
-        assert!(thicker.flare_for(0.46, 6.0, link.horn_bending(0.0).unwrap()).0 < f);
+        assert!(thicker.flare_for(0.46, 6.0, link.horn_bending(0.0).unwrap(), 0.42).0 < f);
         // In the window barrel A leans down to the bed as its foot does: the window cut runs round
         // its top, and its corner on the bed stays inside a 0.5 mm pocket's clearance of the pin.
         let window = link.window_cut();

@@ -1,6 +1,6 @@
 {
   "entry": "hub",
-  "description": "A clamping hex: a split collar, its M3 screw threading into the print",
+  "description": "A clamping hex: a split collar, its M3 screw threading into the print, the slit stopping at the cone's top so the cone's neck is a closed ring",
   "params": {
     "style": "clamp"
   },
@@ -15,8 +15,26 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 3501.58
-      }
+        "volume_mm3": 3521.981
+      },
+      "bodies": [
+        {
+          "name": "Clamping hub 12 x 6",
+          "volume_mm3": 3521.981,
+          "bbox": {
+            "min": [
+              -9.825,
+              -9.825,
+              0.0
+            ],
+            "max": [
+              9.825,
+              9.825,
+              18.8
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }
