@@ -343,7 +343,12 @@ its bore runs from a floor of whole layers (1 mm, two layers at least) up throug
 the hub, so the shaft bears on the floor and at the hub's top and the layers are never its only
 hold. A D, hexagonal or square shaft keys itself, and an M3 set screw (M2 under 4 mm, M4 over
 10) through a nut dropped into a slot from the hub's top holds it on its flat; a round one is
-pressed and glued, and the reply warns how strong the glue must be. The hub is twice the shaft
+pressed and glued, and the reply warns how strong the glue must be. The hub is as high as the
+shaft is thick, and as the nut needs (standing on a corner, a layer clear of the hub's top and
+of the plate) with two layers over the screw's hole: 6.8 mm for a 4 to 6.35 mm shaft. A D's one
+flat, the screw's hole through its middle, bears a fifth of the torque the hub is sized for (0.18
+times with the defaults) before the set screw's grip is all that holds, and the reply says so;
+**Output shape: Hexagon** bears 2.2 times. The hub is twice the shaft
 (or the shaft and 6 mm, or what the nut needs) and grows until it carries across its layers what
 a printed shaft of that size carries along them, twisted and bent: a load at the shaft's end
 bends the hub's root (L + d) h / (d L) times as hard as a printed shaft's (1.27 with the
@@ -424,14 +429,17 @@ the pawl at all are refused.
 `geneva` makes a Geneva drive of 3 to 24 slots: each turn of the driver moves the wheel one
 step and holds it still for the rest of the turn. The driver's pin enters each slot square to it,
 and its disc is cut away exactly where the wheel's rim must pass. The step is not a constant
-ratio, so the two joints are not coupled. The pin is a steel dowel pressed up through the
+ratio, so the two joints are not coupled. **Driver's pin: Automatic** (the default) makes the
+pin a steel dowel where its hold beats the printed pin, and prints it where not. The dowel is pressed up through the
 driver's base, flush underneath, and through a boss on it that holds it 1.5 times its diameter
 deep; the wheel and the locking disc rise with the boss (the reply's `hardware` gives the
 dowel's size and length, `pin_hold` the hold). The automatic pin is the dowel sold nearest under
 a fifth of the crank radius, where its hold bears at the hole's mouth, and the boss's root
 carries across its layers, at least what a printed pin of that fifth carries at its root;
 where it does not, or no dowel sold fits (a drive under 15 mm across the crank), the pin is
-printed, with a warning. A base under half the dowel warns. **Driver's pin: Printed** stands it
+printed, with a warning. **Driver's pin: Steel dowel** keeps the dowel there, with a warning. The
+printed pin it is measured against is itself weak across its layers: the reply also gives the hold
+against that pin's strength along them. A base under half the dowel warns. **Driver's pin: Printed** stands it
 on the base, as OmiGears 0.51 did, where every slot knocks it across its layers.
 
 ## Printing gears

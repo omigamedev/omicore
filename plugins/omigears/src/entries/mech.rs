@@ -37,7 +37,8 @@ pub fn ratchet() -> Entry {
 }
 
 /// A Geneva driver's pin: a steel dowel, or printed as OmiGears 0.51.0 printed it.
-const GENEVA_PINS: [Opt; 2] = [
+const GENEVA_PINS: [Opt; 3] = [
+    opt("auto", "Automatic").tip("A steel dowel where its hold beats the printed pin, as on most drives; printed where it would not"),
     opt("steel", "Steel dowel").tip("Pressed through the base and a boss on it, 1.5 × its diameter deep: steel takes each knock into a slot"),
     opt("printed", "Printed").tip("Standing on the base, sheared across its layers at every slot: about half as strong"),
 ];
@@ -54,7 +55,7 @@ pub fn geneva() -> Entry {
             .help("How many slots the wheel has; each turn of the driver moves it one slot, 360° / slots. 4 to 8 is usual")
             .link(readme::RATCHET),
         above("centre_distance", "Centre distance (mm)", 40.0, 0.0, FAR).help("Between the driver's and the wheel's axes, in mm; it sets the drive's size. 30 to 80 is usual"),
-        choice("pin", "Driver's pin", "steel", &GENEVA_PINS)
+        choice("pin", "Driver's pin", "auto", &GENEVA_PINS)
             .help("A steel dowel pin pressed through a hole in the driver's base, or a pin printed standing on it, which knocks into every slot across its layers")
             .link(readme::RATCHET),
         num("pin_diameter", "Pin diameter (mm, 0 = auto)", 0.0, 0.0, FAR).help("The driver's pin, in mm. Automatic: a fifth of the pin's crank radius, as a dowel's size for a steel pin"),
@@ -396,10 +397,20 @@ fn build_geneva(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value,
     // What the steel pin replaces: a printed pin of the size given, or of the automatic size.
     let against = if given > 0.0 { given } else { printed_pin };
     let mut hold = steel.then(|| Hold::of(ctx, &fit, g.pin, base, over, against, share));
-    if let Some(h) = hold.filter(|h| h.times() < 1.0 && !p.given("pin")) {
-        // Held less firmly than a printed pin stands: the printed pin, unless steel was asked for.
+    // Held less firmly than a printed pin stands: the printed pin, unless steel was chosen (the
+    // form sends every field, so it is the choice, not whether it was sent, that says so).
+    if let Some(h) = hold.filter(|h| h.times() < 1.0 && p.choice("pin") == "steel") {
         notes.push(format!(
-            "a {} mm steel dowel held {} mm deep takes {} of what a printed {} mm pin takes: the pin is printed. Choose Driver's pin: Steel dowel to have it anyway",
+            "a {} mm steel dowel held {} mm deep takes {} of what a printed {} mm pin takes at its root: it is weaker than the printed pin. Driver's pin: Automatic prints it",
+            short(g.pin),
+            short(round(h.depth)),
+            super::floor1(h.times()),
+            short(against)
+        ));
+    }
+    if let Some(h) = hold.filter(|h| h.times() < 1.0 && p.choice("pin") != "steel") {
+        notes.push(format!(
+            "a {} mm steel dowel held {} mm deep takes {} of what a printed {} mm pin takes at its root: the pin is printed. Driver's pin: Steel dowel has it anyway",
             short(g.pin),
             short(round(h.depth)),
             super::floor1(h.times()),
@@ -591,11 +602,15 @@ fn driver_grain(ctx: &Context, hold: Option<&Hold>, pin: f64, against: f64, over
             let tilt = grain::bend(what, grain::Z);
             let tilt = if sized {
                 let root = if h.boss > 0.0 { format!(", and the boss's root across its layers {} times", super::floor1(h.root)) } else { String::new() };
+                // Measured against the pin OmiGears 0.51 printed, itself weak across its layers:
+                // the line says so, and what that comes to against a pin's strength along them.
+                let share = grain::across(&ctx.printer.material).map_or(1.0, |(s, _)| s);
                 tilt.sized(format!(
-                    "the hole's mouth bears along the layers {} times{root} what a printed {} mm pin carries at its root across them (edge pressure F / (d L) · (4 + 6 a / L), a = {} mm)",
+                    "the hole's mouth bears along the layers {} times{root} what a printed {} mm pin carries at its root across them, the pin it replaces, itself weak there (edge pressure F / (d L) · (4 + 6 a / L), a = {} mm); against that pin's strength along its layers, {} times",
                     super::floor1(h.bears),
                     short(against),
-                    short(round(over))
+                    short(round(over)),
+                    (h.times() * share * 100.0).floor() / 100.0
                 ))
             } else {
                 tilt

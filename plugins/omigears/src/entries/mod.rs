@@ -305,6 +305,42 @@ pub(crate) fn printed_pin_takes(d: f64, over: f64, share: f64) -> f64 {
     share * std::f64::consts::PI * d.powi(3) / (32.0 * over)
 }
 
+/// The torque a keyed bore `depth` deep bears from its shaft before its flats yield, in units of
+/// the plastic's strength (mm³); None for a round bore, which keys nothing. A shaft turning in its
+/// bore presses each flat from nothing at the flat's middle to most at its edge, so a flat half
+/// `h` wide bears σ h² L / 3; a hole `c` in radius through one flat's middle over `height` mm (a
+/// set screw's) takes σ c³ / (3 h) a millimetre of that away. The flats press in the plane of a
+/// bore standing across the layers, along them. A key bears on its seat's side, `t` deep, at the
+/// shaft's radius and half that: σ t L (r + t / 2). From the shaft's nominal size, its flats where
+/// the bore draws them.
+pub(crate) fn keyed_bears(bore: &Bore, depth: f64, hole: Option<(f64, f64)>) -> Option<f64> {
+    use crate::bore::Shape;
+    let r = bore.size / 2.0;
+    let half = |off: f64| (r * r - off * off).max(0.0).sqrt();
+    let (n, h) = match bore.shape {
+        Shape::Round => return None,
+        Shape::D => (1.0, half((if bore.flat > 0.0 { bore.flat } else { Bore::d_flat(bore.size) }) - r)),
+        Shape::DoubleD => (2.0, half((if bore.flat > 0.0 { bore.flat } else { 0.7 * bore.size }) / 2.0)),
+        Shape::Hex => (6.0, bore.size / (2.0 * 3f64.sqrt())),
+        Shape::Square => (4.0, bore.size / 2.0),
+        Shape::Keyway => {
+            let (_, t) = bore.key();
+            return Some(t * depth * (r + t / 2.0));
+        }
+    };
+    if h <= 0.0 {
+        return Some(0.0);
+    }
+    let lost = hole.map_or(0.0, |(c, height)| c.min(h).powi(3) / h * height.min(depth));
+    Some((n * h * h * depth - lost).max(0.0) / 3.0)
+}
+
+/// The torque a printed shaft `d` across carries along its layers, in units of the plastic's
+/// strength (mm³), its shear taken as half that: π d³ / 32.
+pub(crate) fn printed_shaft_takes(d: f64) -> f64 {
+    std::f64::consts::PI * d.powi(3) / 32.0
+}
+
 /// A point on the flat base (z = 0) of a part turned about its axis, for its print face: on +X,
 /// midway between a hole of radius `inner` (0: none) and the solid's edge at radius `outer`.
 pub(crate) fn on_base(inner: f64, outer: f64) -> V3 {

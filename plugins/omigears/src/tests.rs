@@ -1061,6 +1061,9 @@ const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
     ("Gearbox output", "the set screw's thread,", "where the hub has no room inside the pins' holes for the set screw's nut (a 12 or 16 mm shaft at a small size), the screw taps the hub: it only holds the shaft along its axis, the flat carries the torque (ranked 4, #85): a smaller shaft, a larger module"),
     ("Reducer output", "the set screw's thread,", "as the gearbox's (ranked 4, #85)"),
     ("Gearbox output", "the pins' holds,", "the planets' pins pressed into a plate as thick as the carrier, as OmiGears 0.51 had them; where the planets' teeth or the output push them harder than the holes' mouths bear (small modules, outputs of 12 mm and more, a long face), the line says how much they bear (ranked 4, #85): a thicker carrier, thicker pins"),
+    ("Gearbox output", "the bore's flat,", "Output shaft: D, the default: a D shaft's one flat, 0.5 mm deep on 8 mm, bears 0.18 of the printed shaft's torque the hub is sized for (the set screw's hole taken out of its middle), and the set screw's grip holds past that; a warning says so and points to the hexagon, whose six flats bear 2.2 times. Stepper and gear motor shafts are D, so D stays the default (review 2, #91)"),
+    ("Reducer output", "the bore's flat,", "as the gearbox's (review 2, #91)"),
+    ("Reducer eccentric", "the input bore's flat,", "a 5 mm D input shaft against the torque an output of 12 mm or more carries, the reducer's ratio less: the motor's shaft is what it is (review 2, #91)"),
     ("Reducer output", "the pins' holds,", "as the gearbox's, half the output pins sharing the torque: an output of 12 mm or more on 5 mm pins (ranked 4, #85)"),
     ("Geneva driver", "the pin, pushed by every slot it enters,", "Driver's pin: Printed, OmiGears 0.51's pin, kept for the designs and scripts recorded with it, and made where a steel dowel would hold less or none fits, with a warning (ranked 13, #85): Steel dowel is the default"),
     ("Geneva driver", "the dowel's hold,", "Driver's pin: Steel dowel asked for where its boss, as wide as the base reaches round it, holds less at its root than the printed pin (a 3-slot drive at an 80 mm centre distance); left to itself such a drive prints its pin (ranked 13, #85)"),
@@ -1253,6 +1256,8 @@ const DEFAULTS_WEAK: &[(&str, &str, &str)] = &[
     ("hypoid", "Hypoid gear", "the teeth, bent at their roots by the mesh, rising"),
     ("worm", "Worm", "the thread at the half's crown,"),
     ("worm", "Worm", "the thread at the half's crown,"),
+    ("planetary-gearbox", "Gearbox output", "the bore's flat,"),
+    ("cycloidal-reducer", "Reducer output", "the bore's flat,"),
 ];
 
 /// Every entry's defaults, in the default PETG: the weak lines are exactly [`DEFAULTS_WEAK`], and
@@ -1322,15 +1327,26 @@ fn a_geneva_dowel_is_held_deep_enough_to_beat_the_printed_pin() {
         assert!(lines.contains("the dowel's hold") && !lines.contains("[weak]"), "{params}: {lines}");
     }
     // A large three-slot drive: its 12 mm dowel's boss holds less at its root than the 13.9 mm
-    // printed pin, so the automatic pin is printed; asked for, the dowel is kept, weak.
-    let mut h = Fake::default();
-    let out = build(&mut h, "geneva", json!({"slots": 3, "centre_distance": 80})).unwrap();
-    assert_eq!((out["pin"].clone(), out["pin_diameter_mm"].clone()), (json!("printed"), json!(13.9)), "{out}");
-    assert!(out["warnings"].to_string().contains("a 12 mm steel dowel held 18 mm deep takes 0.9 of what a printed 13.9 mm pin takes"), "{out}");
+    // printed pin, so the automatic pin is printed, whether Automatic is left out or sent, as the
+    // form sends every field; Steel dowel chosen, the dowel is kept, weak, and a warning says so.
+    for params in [json!({"slots": 3, "centre_distance": 80}), json!({"slots": 3, "centre_distance": 80, "pin": "auto"})] {
+        let mut h = Fake::default();
+        let out = build(&mut h, "geneva", params.clone()).unwrap();
+        assert_eq!((out["pin"].clone(), out["pin_diameter_mm"].clone()), (json!("printed"), json!(13.9)), "{params}: {out}");
+        assert!(out["warnings"].to_string().contains("a 12 mm steel dowel held 18 mm deep takes 0.9 of what a printed 13.9 mm pin takes at its root: the pin is printed"), "{out}");
+    }
     let mut h = Fake::default();
     let out = build(&mut h, "geneva", json!({"slots": 3, "centre_distance": 80, "pin": "steel"})).unwrap();
     assert_eq!(out["pin"], json!("steel"));
     assert!(lines_of(&out, "Geneva driver").contains("[weak] the dowel's hold"), "{out}");
+    assert!(out["warnings"].to_string().contains("it is weaker than the printed pin. Driver's pin: Automatic prints it"), "{out}");
+    // A hold sized says what it is measured against: the printed pin it replaces, itself weak
+    // across its layers, and what it comes to against that pin's strength along them.
+    let out = build(&mut Fake::default(), "geneva", json!({})).unwrap();
+    assert!(lines_of(&out, "Geneva driver").contains("against that pin's strength along its layers, 1.7"), "{}", lines_of(&out, "Geneva driver"));
+    let out = build(&mut Fake::default(), "geneva", json!({"slots": 3})).unwrap();
+    let lines = lines_of(&out, "Geneva driver");
+    assert!(lines.contains("what a printed 6.9 mm pin carries at its root across them, the pin it replaces, itself weak there") && lines.contains("against that pin's strength along its layers, 0.89 times"), "{lines}");
     // Too small a drive for a dowel sold: printed, said, and no hardware listed.
     let mut h = Fake::default();
     let out = build(&mut h, "geneva", json!({"centre_distance": 10})).unwrap();
@@ -1378,6 +1394,20 @@ fn a_steel_output_is_keyed_held_and_sized_bent() {
         assert!(out["warnings"].to_string().contains("held by its press fit and glue alone"), "{out}");
         assert!(!h.features().iter().any(|f| f.ends_with(" nut slot")), "{entry}");
     }
+    // The D's flat is rated, the set screw's hole out of its middle: 0.18 of the printed shaft's
+    // torque, weak, with a warning that points to the hexagon, whose six flats are sized.
+    let out = build(&mut Fake::default(), "planetary-gearbox", json!({})).unwrap();
+    let lines = lines_of(&out, "Gearbox output");
+    assert!(lines.contains("[weak] the bore's flat, which the shaft's bears on to turn the hub, 11 mm deep, it bears 0.18 times what a printed 8 mm shaft carries"), "{lines}");
+    assert!(out["warnings"].to_string().contains("Output shape: Hexagon bears 2.2 times"), "{out}");
+    let out = build(&mut Fake::default(), "planetary-gearbox", json!({"output_shape": "hex"})).unwrap();
+    let lines = lines_of(&out, "Gearbox output");
+    assert!(lines.contains("[strong] the bore's flats, which the shaft's bears on to turn the hub, 11 mm deep, they bear 2.2"), "{lines}");
+    // The reducer's 5 mm D input turns the eccentric with what the output's torque asks of it, 11
+    // times less.
+    let out = build(&mut Fake::default(), "cycloidal-reducer", json!({})).unwrap();
+    let lines = lines_of(&out, "Reducer eccentric");
+    assert!(lines.contains("[strong] the input bore's flat, which the shaft's bears on to turn the eccentric: 12.45 mm deep, "), "{lines}");
     // A short shaft levers the hub's root harder: (L + d) h / (d L) = 2.33 at 5 mm out.
     let mut h = Fake::default();
     let out = build(&mut h, "planetary-gearbox", json!({"output_length": 5})).unwrap();
@@ -1392,6 +1422,60 @@ fn a_steel_output_is_keyed_held_and_sized_bent() {
     let mut h = Fake::default();
     let out = build(&mut h, "planetary-gearbox", json!({"carrier": 1})).unwrap();
     assert_eq!(out["output_shaft"]["floor_mm"], json!(0.4), "{out}");
+}
+
+/// A steel output's hub, as drawn: as high as its set screw and nut need. For every shaft from 3 to
+/// 8 mm and every printer the sweep's profiles stand for, read from the sketches and features the
+/// run sent: the screw's hole is roofed by two layers under the hub's top, the nut (on a corner, its
+/// corners its height) is centred on the screw and inside the hub's height, and the slot's floor
+/// is above the plate's top, the hub's root that the twist and the bend are rated at.
+#[test]
+fn a_steel_outputs_hub_holds_its_set_screw_and_nut_inside_it() {
+    use omicore::hardware::{hex_corners, Nut, Size};
+    let profiles: [(f64, f64, f64); 5] = [(0.4, 0.2, 0.1), (0.4, 0.12, 0.35), (0.6, 0.3, 0.0), (0.25, 0.08, 0.1), (0.8, 0.4, 0.2)];
+    let mut table = Vec::new();
+    for (nozzle, layer, comp) in profiles {
+        for size in [3.0, 4.0, 5.0, 6.0, 6.35, 8.0] {
+            for (entry, stem) in [("planetary-gearbox", "Gearbox output"), ("cycloidal-reducer", "Reducer output")] {
+                let mut h = Fake::default();
+                h.set_param("print_nozzle", &format!("{nozzle} mm"), "mm");
+                h.set_param("print_layer", &format!("{layer} mm"), "mm");
+                h.set_param("print_hole_comp", &format!("{comp} mm"), "mm");
+                let out = build(&mut h, entry, json!({"output_diameter": size, "output_shape": "d", "joints": false})).unwrap_or_else(|e| panic!("{entry} {size}: {e:?}"));
+                let at = |suffix: &str| h.timeline.iter().find(|f| f.name.starts_with(stem) && f.name.ends_with(suffix)).unwrap_or_else(|| panic!("{entry} {size}: no{suffix}: {out}"));
+                let plane_z = |suffix: &str| at(suffix).args["plane"]["distance"].as_str().map_or(0.0, |d| d.parse::<f64>().unwrap());
+                let plate_top = plane_z(" hub profile");
+                let hub_top = plate_top + at(" hub").args["distance"].as_f64().unwrap();
+                let hole = h.sketch(&at(" set screw hole profile").name).unwrap();
+                use omicore::outline::Piece;
+                let top = hole
+                    .iter()
+                    .flat_map(|p| match p {
+                        Piece::Line(v) | Piece::Fit(v) | Piece::Closed(v) => v.iter().map(|q| q[1]).collect::<Vec<_>>(),
+                        Piece::Arc { a, b, .. } => vec![a[1], b[1]],
+                        Piece::Circle { c, r } => vec![c[1] + r],
+                    })
+                    .fold(f64::MIN, f64::max);
+                let axis = hole.iter().find_map(|p| if let omicore::outline::Piece::Arc { c, .. } = p { Some(c[1]) } else { None }).unwrap();
+                let floor = plane_z(" nut slot profile");
+                let screw = if size < 4.0 { Size::M2 } else { Size::M3 };
+                let corners = hex_corners(Nut::Iso4032.dims(screw).unwrap().across_flats);
+                let label = format!("{entry} {size} mm, nozzle {nozzle}, layer {layer}");
+                assert!(hub_top - top >= 2.0 * layer - 1e-6, "{label}: the screw's hole roofed by {} mm", hub_top - top);
+                assert!((floor + corners / 2.0 - axis).abs() < 1e-6, "{label}: the nut's centre {} off the screw's axis", floor + corners / 2.0 - axis);
+                assert!(floor + corners <= hub_top + 1e-6, "{label}: the nut {} mm past the hub's top", floor + corners - hub_top);
+                assert!(floor >= plate_top - 1e-6, "{label}: the slot {} mm into the plate", plate_top - floor);
+                assert!((out["output_shaft"]["hub_height_mm"].as_f64().unwrap() - (hub_top - plate_top)).abs() < 1e-3, "{label}");
+                if entry == "planetary-gearbox" {
+                    table.push(format!("{label}: hub {:.2}, roof {:.2}, nut {:.2} below the top, slot floor {:.2} above the plate", hub_top - plate_top, hub_top - top, hub_top - floor - corners, floor - plate_top));
+                }
+            }
+        }
+    }
+    println!("{}", table.join("\n"));
+    // The default 8 mm D shaft's hub is as high as the shaft is thick, as it was.
+    let out = build(&mut Fake::default(), "planetary-gearbox", json!({})).unwrap();
+    assert_eq!(out["output_shaft"]["hub_height_mm"], json!(8.0));
 }
 
 /// The host calls SolidCraft counts for a run on the fake host `h`: its commands, its progress
@@ -1444,7 +1528,8 @@ fn the_gearboxes_worst_host_calls_are_pinned() {
 
 /// The most host calls an edit of a planetary gearbox makes, pinned: from every planet count, one
 /// stage or four, steel or printed, joined or not, to the most planets and stages with other
-/// teeth (which renames every part, sketch and feature) or the same, and an OmiGears 0.51 record
+/// teeth (which renames every part, sketch and feature) or the same, from the most down to fewer,
+/// joints off, a round shaft made D, and an OmiGears 0.51 record
 /// edited to steel. Each part keeps its component; the planets' and carriers' copies are made
 /// anew, every joint made again, and the old joints deleted in one call
 /// ([`omicore::edit::Edit::joints_at_once`]).
@@ -1467,6 +1552,17 @@ fn a_gearboxs_worst_edit_is_pinned() {
     }
     // OmiGears 0.51's record, its output printed, made steel and given other teeth.
     edits.push((gearbox(150, 30, 12, 4, "printed", true), gearbox(144, 36, 12, 4, "steel", true), true));
+    // The other ways: down to fewer planets and stages, joints taken off, a round shaft made D.
+    for (planets, stages) in [(2, 1), (3, 2), (6, 4), (12, 1)] {
+        for joints in [true, false] {
+            edits.push((gearbox(150, 30, 12, 4, "steel", true), gearbox(144, 36, planets, stages, "steel", joints), false));
+        }
+    }
+    let mut round = gearbox(150, 30, 12, 4, "steel", true);
+    round["output_shape"] = json!("round");
+    let mut keyed = gearbox(144, 36, 12, 4, "steel", true);
+    keyed["output_shape"] = json!("d");
+    edits.push((round, keyed, false));
     let mut worst = (0, String::new());
     for (from, to, older) in edits {
         let mut h = Fake::default();

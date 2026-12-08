@@ -21,7 +21,7 @@ use omicore::grain;
 use serde_json::{json, Value};
 use std::f64::consts::{FRAC_PI_2, PI};
 use omicore::hardware::{self, Clearance, Nut, NutEntry, Size};
-use omicore::kit::{teardrop, Tip};
+use omicore::kit::{teardrop, teardrop_top, Tip};
 
 /// The output shaft's fields: its section, size and length.
 fn output_fields() -> Vec<Field> {
@@ -291,14 +291,17 @@ fn output_part(run: &mut Run, ctx: &Context, p: &Params, fit: &Fit, name: &str, 
             if floor < 2.0 * layer - 1e-9 {
                 warnings.push(format!("the {} mm output plate leaves the shaft's bore a floor under two layers: a thicker carrier gives the shaft a floor to stand on", short(round(thickness))));
             }
-            let hub = shaft.size.max(3.0);
-            let depth = thickness - floor + hub;
-            let lever = (length + depth) * hub / (depth * length);
             // The set screw, its nut in a slot from the hub's top, centred on the screw at the
             // hub's middle; the slot's corners keep two lines inside the hub.
             let screw = set_screw_size(shaft.size);
             let nut = Nut::Iso4032.dims(screw).unwrap_or(hardware::NutDims { across_flats: 2.0 * screw.diameter(), height: 0.8 * screw.diameter() });
             let (w, th) = (hardware::pocket_width(nut.across_flats, NutEntry::Slot) + pr.hole_comp, nut.height + 0.3 + pr.hole_comp);
+            // The slot is a flat wider than the nut and narrower than its corners: the nut stands
+            // on a corner, its corners its height.
+            let corners = hardware::hex_corners(nut.across_flats);
+            let clear = hardware::compensated(screw.clearance(Clearance::Medium), pr.hole_comp) / 2.0;
+            let tip = if clear < 2.5 { Tip::Pointed } else { Tip::Truncated };
+            let pilot = hardware::machine_screw_cad_hole(screw, hardware::ENGAGEMENT, pr.hole_comp).unwrap_or(0.85 * screw.diameter() + pr.hole_comp) / 2.0;
             let slot = bore.reach() + 0.8 + th / 2.0;
             let nut_needs = (w / 2.0).hypot(slot + th / 2.0) + 2.0 * line;
             let thread_needs = bore.reach() + 1.2 * screw.diameter();
@@ -316,6 +319,20 @@ fn output_part(run: &mut Run, ctx: &Context, p: &Params, fit: &Fit, name: &str, 
                 Some(Held::Tapped) => thread_needs,
                 _ => 0.0,
             };
+            // As high as the shaft is thick, and as the set screw needs, at the hub's middle: its
+            // nut inside the hub's height a layer clear of its top and of the plate (so the slot's
+            // floor is above the hub's root, which the twist and the bend are rated at), the
+            // screw's hole roofed by two layers. Then the bore's depth and the lever, on the hub
+            // that is built.
+            let two = 2.0 * layer;
+            let hub = match how {
+                Some(Held::Nut) => shaft.size.max(3.0).max(corners + two).max(2.0 * (teardrop_top(clear, tip, layer / 2.0) + two)),
+                Some(Held::Tapped) => shaft.size.max(3.0).max(2.0 * (pilot + two)),
+                _ => shaft.size.max(3.0),
+            };
+            let hub = (hub * 20.0 - 1e-9).ceil() / 20.0;
+            let depth = thickness - floor + hub;
+            let lever = (length + depth) * hub / (depth * length);
             let times = |r: f64| ctx.shaft_times(bore.reach(), r, shaft.size).unwrap_or(f64::MAX);
             // To a tenth of a millimetre across, up.
             let mut r = ((shaft.size.max(shaft.size / 2.0 + 3.0)).max(least).max(needs) * 20.0 - 1e-9).ceil() / 20.0;
@@ -350,11 +367,10 @@ fn output_part(run: &mut Run, ctx: &Context, p: &Params, fit: &Fit, name: &str, 
             let mut screw_length = 0.0;
             match how {
                 Some(Held::Nut) => {
-                    let clear = hardware::compensated(screw.clearance(Clearance::Medium), pr.hole_comp) / 2.0;
-                    let tip = if clear < 2.5 { Tip::Pointed } else { Tip::Truncated };
                     let tear = omicore::outline::moved(&teardrop(clear, tip, layer / 2.0), omicore::outline::Move::at(0.0, [0.0, z]));
                     cut(run, "set screw hole", Plane::Facing(FRAC_PI_2, from), &tear, from - wall + 0.3, json!({"direction": "negative"}))?;
-                    let bottom = (z - w / 2.0).max(floor);
+                    // The nut, on a corner at the slot's floor, centred on the screw.
+                    let bottom = z - corners / 2.0;
                     let rect = [[-w / 2.0, slot - th / 2.0], [w / 2.0, slot - th / 2.0], [w / 2.0, slot + th / 2.0], [-w / 2.0, slot + th / 2.0]];
                     cut(run, "nut slot", Plane::Across(bottom), &[omicore::outline::polygon(&rect)], thickness + hub - bottom + 0.5, json!({}))?;
                     // Through the nut, and no further out than the hub.
@@ -364,7 +380,6 @@ fn output_part(run: &mut Run, ctx: &Context, p: &Params, fit: &Fit, name: &str, 
                     hardware_lines.push(format!("1 × {} hex nut (ISO 4032), dropped into the hub's slot", screw.name()));
                 }
                 Some(Held::Tapped) => {
-                    let pilot = hardware::machine_screw_cad_hole(screw, hardware::ENGAGEMENT, pr.hole_comp).unwrap_or(0.85 * screw.diameter() + pr.hole_comp) / 2.0;
                     // Round: a teardrop would leave the screw nothing to cut at its top.
                     cut(run, "set screw thread", Plane::Facing(FRAC_PI_2, from), &[Piece::Circle { c: [0.0, z], r: round(pilot) }], from - wall + 0.3, json!({"direction": "negative"}))?;
                     screw_length = SET_SCREWS.iter().rev().copied().find(|l| *l <= r - wall - 0.2).unwrap_or(SET_SCREWS[0]);
@@ -379,6 +394,11 @@ fn output_part(run: &mut Run, ctx: &Context, p: &Params, fit: &Fit, name: &str, 
             }
             // It lies on its plate, the hub on top: the floor under the bore is whole.
             run.print_face([0.0, 0.0, 0.0])?;
+            // The twist and the bend are rated at the hub's root, on the plate's top, the whole
+            // ring from the bore to the hub's edge: all the torque the flat passes higher up, and
+            // the most moment, go through it. The nut's slot and the screw's hole stand above it
+            // (the slot's floor a layer above the plate, the hub as high as the nut needs), where
+            // the ring they open carries only what the flat above them passes.
             let twist_short = if times(r) < 1.0 { format!(", {} mm across, as large as the pins' holes leave room for", round(2.0 * r)) } else { String::new() };
             let bend_short = if times(r) / lever < 1.0 { format!(", {} mm across, as large as the pins' holes leave room for", round(2.0 * r)) } else { String::new() };
             let twist = grain::twist(format!("the hub, twisted between the plate and the shaft{twist_short}"), grain::Z);
@@ -417,7 +437,49 @@ fn output_part(run: &mut Run, ctx: &Context, p: &Params, fit: &Fit, name: &str, 
                         .load(grain::twist("the round shaft's grip, pressed and glued: only the glue turns it in the hub", grain::Z))
                 }
                 Some(how) => {
-                    let g = g.load(grain::hoop("the bore, its flat turned by the shaft's", grain::Z));
+                    // What the bore's flats bear turning the shaft, the set screw's hole through
+                    // the middle of the flat it faces taken out, against the printed shaft the hub
+                    // is sized against.
+                    let hole = match how {
+                        Held::Nut => Some((clear, clear + teardrop_top(clear, tip, layer / 2.0))),
+                        Held::Tapped => Some((pilot, 2.0 * pilot)),
+                        Held::Loose => None,
+                    };
+                    let flats = super::keyed_bears(&shaft, depth, hole).unwrap_or(0.0) / super::printed_shaft_takes(shaft.size);
+                    let what = match shaft.shape {
+                        Shape::D => "the bore's flat",
+                        _ => "the bore's flats",
+                    };
+                    let bears = format!(
+                        "{} mm deep, {} bear{} {} times what a printed {} mm shaft carries along its layers (pressed from nothing at a flat's middle to the strength at its edge, σ h² L / 3 a flat{}; the shaft's shear taken as half the strength)",
+                        short(round(depth)),
+                        if shaft.shape == Shape::D { "it" } else { "they" },
+                        if shaft.shape == Shape::D { "s" } else { "" },
+                        (flats * 100.0).floor() / 100.0,
+                        round(shaft.size),
+                        if hole.is_some() { ", the set screw's hole taken out" } else { "" }
+                    );
+                    // The numbers in the line itself: a press the right way to its layers is judged
+                    // strong without them.
+                    let flat = grain::press(format!("{what}, which the shaft's bears on to turn the hub, {bears}"), grain::Z);
+                    let flat = if flats >= 1.0 {
+                        flat
+                    } else {
+                        let hex = super::keyed_bears(&Bore { shape: Shape::Hex, ..shaft }, depth, hole).unwrap_or(0.0) / super::printed_shaft_takes(shaft.size);
+                        warnings.push(format!(
+                            "the {} mm {} shaft's flat{} turn{} the hub with {} of the torque its hub is sized for: past that the flat{} yield{} and the set screw's grip is all that holds. Where torque matters, Output shape: Hexagon bears {} times",
+                            round(shaft.size),
+                            if shaft.shape == Shape::D { "D" } else { "keyed" },
+                            if shaft.shape == Shape::D { "" } else { "s" },
+                            if shaft.shape == Shape::D { "s" } else { "" },
+                            (flats * 100.0).floor() / 100.0,
+                            if shaft.shape == Shape::D { "" } else { "s" },
+                            if shaft.shape == Shape::D { "s" } else { "" },
+                            super::floor1(hex)
+                        ));
+                        flat.short(format!("the flat is the limit, the set screw's grip aside; a hexagon bears {} times", super::floor1(hex)))
+                    };
+                    let g = g.load(grain::hoop("the bore, its flat turned by the shaft's", grain::Z)).load(flat);
                     match how {
                         Held::Nut => g.load(grain::press("the set screw's nut in its slot, pulled as the screw bears on the shaft", grain::Y)),
                         Held::Tapped => g.load(grain::thread("the set screw's thread, cut in the hub", grain::Y)),
@@ -922,9 +984,30 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     let push = grain::bend("the journal, pushed sideways by the disc, at its root on the base", grain::Z);
     let mut eccentric_grain = ctx.grain("flat on its base");
     eccentric_grain = if bore.is_some() {
-        eccentric_grain
+        let g = eccentric_grain
             .load(push.steel(format!("the input shaft in its {} mm bore runs through the base and the journal's full height", round(bore.size))))
-            .load(grain::hoop("the bore, pushed by the input shaft", grain::Z))
+            .load(grain::hoop("the bore, pushed by the input shaft", grain::Z));
+        // A keyed bore's flats turn the eccentric: against the torque that turns the output, at
+        // what a printed shaft of the output's size carries, the ratio times less.
+        let depth = plate + gap + thickness;
+        match super::keyed_bears(&bore, depth, None) {
+            Some(bears) => {
+                let times = bears / (super::printed_shaft_takes(output_shaft(p).size) / d.ratio());
+                let what = if bore.shape == Shape::D { "the input bore's flat, which the shaft's bears on to turn the eccentric" } else { "the input bore's flats, which the shaft's bear on to turn the eccentric" };
+                let how = format!(
+                    "{} mm deep, {} times the torque that turns the output with what a printed {} mm output shaft carries along its layers, {} times less (pressed from nothing at a flat's middle to the strength at its edge, σ h² L / 3 a flat; the shaft's shear taken as half the strength)",
+                    short(round(depth)),
+                    (times * 100.0).floor() / 100.0,
+                    round(output_shaft(p).size),
+                    round(d.ratio())
+                );
+                // The numbers in the line itself: a press the right way to its layers is judged
+                // strong without them.
+                let flat = grain::press(format!("{what}: {how}"), grain::Z);
+                g.load(if times >= 1.0 { flat } else { flat.short("the motor's shaft is the limit, not the eccentric") })
+            }
+            None => g,
+        }
     } else {
         eccentric_grain.load(push)
     };
