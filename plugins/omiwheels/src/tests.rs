@@ -1129,6 +1129,28 @@ fn an_older_wheel_record_without_an_insert_keeps_its_printed_insert() {
     }
 }
 
+/// A tire in a 1/24 design recorded by OmiWheels 0.51 with its insert left out was printed solid,
+/// too small for the printed insert that was the default then: edited, it is solid still, with the
+/// warning 0.51 gave, not refused for the printed insert it is spelled out as. On a rim too.
+#[test]
+fn an_older_tire_too_small_for_an_insert_is_solid_still() {
+    for (entry, params) in [("tire", json!({})), ("rim", json!({"tire": true}))] {
+        let mut h = Fake::default();
+        h.set_param("omi_scale", "24", "");
+        edit(&mut h, entry, params.clone());
+        h.storage["records"]["1"]["v"] = json!(3);
+        let mut changed = params.clone();
+        changed["tread"] = json!("slick");
+        changed["op"] = json!("1");
+        let out = edit(&mut h, entry, changed);
+        assert!(out.get("error").is_none(), "{entry}: {out}");
+        let tire = if entry == "tire" { &out } else { &out["tire"] };
+        assert_eq!(tire["insert"]["type"], json!("none"), "{entry}: {out}");
+        assert!(!out["components"].to_string().contains("Tire insert"), "{entry}: {}", out["components"]);
+        assert!(out["warnings"].to_string().contains("a 35 mm tire has no room for an insert: it is printed solid, its infill its foam"), "{entry}: {}", out["warnings"]);
+    }
+}
+
 #[test]
 fn a_tire_takes_another_tread_and_its_lugs_follow() {
     let mut h = Fake::default();

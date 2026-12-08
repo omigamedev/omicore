@@ -227,15 +227,16 @@ pub fn plan(p: &Params, ctx: &Ctx, class: &Class, sec: &Section) -> Result<TireP
         grip: (pr.hole_comp - BEAD_GRIP) / 2.0,
         chambered: chambered.then_some(walls),
     };
-    // A small tire has no room for chambers, or for an insert: chambered (the default, which a
-    // form gives too), or with its insert left out, it is printed solid instead. An insert asked
-    // for is refused below.
+    // A small tire has no room for chambers, or for an insert: chambered (the default) or with a
+    // printed insert, given or not (a form gives every field, and a tire recorded before chambers
+    // had its insert left out, a printed one then, which fell back so), or with its insert left out,
+    // it is printed solid instead, with the warning OmiWheels 0.51 gave.
     let roomy = match shape.section(sec) {
         Ok(s) if chambered => s.chambers.is_some(),
         Ok(s) => s.cavity.is_none() || s.cavity.is_some_and(|c| insert != "printed" || c.insert(pr.gap).is_some()),
         Err(_) => false,
     };
-    if (chambered || (shape.cavity && !p.given("insert"))) && !roomy {
+    if (chambered || (shape.cavity && (insert == "printed" || !p.given("insert")))) && !roomy {
         let what = if chambered { "chambers" } else { "an insert" };
         warnings.push(format!("a {:.0} mm tire has no room for {what}: it is printed solid, its infill its foam", 2.0 * outside));
         shape = TireShape { cavity: false, chambered: None, tread_layer, ..shape };
@@ -595,15 +596,18 @@ mod tests {
                             let tp = match plan(&p, &ctx, &class, &sec) {
                                 Ok(tp) => tp,
                                 Err(Failure::Input(field, why)) => {
-                                    // Only a printed insert too large for its hollow is refused,
-                                    // or on an unusual printer a size; never the chambers.
-                                    assert!(insert == "printed" || (!usual && field != "insert"), "{key} 1/{n} nozzle {nozzle} {overhang:?} {values}: {field} {why}");
+                                    // Only on an unusual printer, for a size; never the chambers
+                                    // or a printed insert, which a tire too small for prints solid.
+                                    assert!(!usual && field != "insert", "{key} 1/{n} nozzle {nozzle} {overhang:?} {values}: {field} {why}");
                                     continue;
                                 }
                                 Err(e) => panic!("{values}: {e:?}"),
                             };
                             if insert == "webs" && tp.section.chambers.is_none() {
                                 assert!(matches!(tp.insert, Insert::Solid) && tp.warnings.iter().any(|w| w.contains("no room for chambers")), "{values}");
+                            }
+                            if insert == "printed" && !matches!(tp.insert, Insert::Printed(_)) {
+                                assert!(matches!(tp.insert, Insert::Solid) && tp.warnings.iter().any(|w| w.contains("no room for an insert")), "{values}");
                             }
                             let o = &tp.section.outline;
                             let sides = edges(o);

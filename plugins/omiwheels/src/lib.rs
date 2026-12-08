@@ -72,7 +72,7 @@ pub fn older(entry: &str, format: u64, map: &mut serde_json::Map<String, serde_j
         return None;
     }
     map.insert("insert".into(), serde_json::json!("printed"));
-    Some("the tire keeps its printed insert, the default when it was made: choose Insert: None, chambers and spokes, for the lighter chambered tire".into())
+    Some("the tire keeps its printed insert, the default when it was made (printed solid when too small for one): choose Insert: None, chambers and spokes, for the lighter chambered tire".into())
 }
 
 /// `plugin.json`, written from the entries' declarations.
