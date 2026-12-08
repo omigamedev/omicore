@@ -8,16 +8,33 @@
     "reply": {
       "result": {
         "print_faces": [
-          "Tire 85 x 33",
-          "Tire insert 85 x 33"
+          "Tire 85 x 33"
         ]
       }
     },
     "model": {
-      "body_count": 2,
+      "body_count": 1,
       "total": {
-        "volume_mm3": 83936.13
-      }
+        "volume_mm3": 43364.09
+      },
+      "bodies": [
+        {
+          "name": "Tire 85 x 33",
+          "volume_mm3": 43364.09,
+          "bbox": {
+            "min": [
+              -42.5,
+              -42.5,
+              0.0
+            ],
+            "max": [
+              42.5,
+              42.5,
+              33.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

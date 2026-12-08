@@ -43,7 +43,7 @@ fn a_gear_is_recorded_and_edit_gear_reopens_its_form() {
     let out = run(&mut h, "spur", json!({"teeth": 24, "bore": 5}));
     assert_eq!(out["record"], json!("1"));
     let record = &h.storage["records"]["1"];
-    assert_eq!((record["entry"].clone(), record["v"].clone()), (json!("spur"), json!(3)));
+    assert_eq!((record["entry"].clone(), record["v"].clone()), (json!("spur"), json!(4)));
     assert_eq!(record["params"], json!({"teeth": 24, "bore": 5}));
     // Each step as the plugin made it, the sketch and the extrude with their fingerprints.
     let mut steps = record["steps"].clone();
@@ -312,7 +312,7 @@ fn a_gear_from_before_parts_is_rebuilt_as_a_part() {
     assert_eq!(h.features(), ["Spur gear z22 m2 profile", "Spur gear z22 m2"]);
     assert_eq!(out["fit"], json!({"made_by": "custom", "backlash_mm": 0.0, "bore_clearance_mm": 0.0, "running_clearance_mm": 0.1}));
     let record = &h.storage["records"]["1"];
-    assert_eq!(record["v"], json!(3));
+    assert_eq!(record["v"], json!(4));
     assert!(record["params"].get("flank_points").is_none());
     assert_eq!(record["steps"][0], json!({"part": 3, "occurrence": 4, "name": "Spur gear z22 m2"}));
     // Its fits were its own: nothing to say of 0.50.3's printed holes.
@@ -522,7 +522,7 @@ fn a_printed_gear_recorded_by_0_50_3_keeps_its_holes_as_they_were_made() {
     assert_eq!(out["bore"]["drawn_mm"], json!(5.2));
     assert!(said(&out), "{out}");
     let record = &h.storage["records"]["1"];
-    assert_eq!((record["v"].clone(), record["params"]["fit"].clone(), record["params"]["clearance"].clone()), (json!(3), json!("custom"), json!(0.2)));
+    assert_eq!((record["v"].clone(), record["params"]["fit"].clone(), record["params"]["clearance"].clone()), (json!(4), json!("custom"), json!(0.2)));
     assert!(!said(&run(&mut h, "spur", json!({"teeth": 26, "op": "1"}))), "the record is this version's now");
     // Made by 3D printing, chosen in the edit: the printer profile's fits, and nothing said.
     h.storage["records"]["1"]["v"] = json!(2);

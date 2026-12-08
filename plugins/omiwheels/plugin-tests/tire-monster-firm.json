@@ -1,0 +1,43 @@
+{
+  "entry": "tire",
+  "description": "A 3.8 in monster tire, chambered with firm spokes: the most a tire is built with",
+  "params": {
+    "class": "monster",
+    "tread": "blocks",
+    "firmness": "firm"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Tire 165 x 70"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 264381.6
+      },
+      "bodies": [
+        {
+          "name": "Tire 165 x 70",
+          "volume_mm3": 264381.6,
+          "bbox": {
+            "min": [
+              -82.5,
+              -82.5,
+              0.0
+            ],
+            "max": [
+              82.5,
+              82.5,
+              70.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

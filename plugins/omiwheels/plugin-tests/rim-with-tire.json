@@ -1,6 +1,6 @@
 {
   "entry": "rim",
-  "description": "A rim and its chevron tire with a printed insert, placed and joined",
+  "description": "A rim and its chevron tire, closed and chambered, no insert: its spokes medium, placed and joined",
   "params": {
     "tire": true,
     "tread": "chevrons"
@@ -10,15 +10,14 @@
       "result": {
         "print_faces": [
           "Rim 55.9 x 30",
-          "Tire 85 x 35",
-          "Tire insert 85 x 35"
+          "Tire 85 x 35"
         ]
       }
     },
     "model": {
-      "body_count": 3,
+      "body_count": 2,
       "total": {
-        "volume_mm3": 105488.4
+        "volume_mm3": 66297.65
       },
       "bodies": [
         {
@@ -39,7 +38,7 @@
         },
         {
           "name": "Tire 85 x 35",
-          "volume_mm3": 75011.14,
+          "volume_mm3": 51379.36,
           "bbox": {
             "min": [
               -42.5,
@@ -50,22 +49,6 @@
               42.5,
               42.5,
               32.5
-            ]
-          }
-        },
-        {
-          "name": "Tire insert 85 x 35",
-          "volume_mm3": 15558.94,
-          "bbox": {
-            "min": [
-              -37.9556,
-              -37.9556,
-              -0.94
-            ],
-            "max": [
-              37.9556,
-              37.9556,
-              13.7157
             ]
           }
         }

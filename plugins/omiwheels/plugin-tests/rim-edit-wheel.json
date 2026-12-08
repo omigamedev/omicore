@@ -1,6 +1,6 @@
 {
   "entry": "rim",
-  "description": "The recorded wheel, its rim turned 90 degrees on its joint, made 35 wide: rim, tire and insert changed in place, joined again, the rim turned as it was",
+  "description": "The recorded wheel, its rim turned 90 degrees on its joint, made 35 wide: rim and tire changed in place, joined again, the rim turned as it was",
   "params": {
     "tire": true,
     "width": 35,
@@ -14,20 +14,18 @@
         "record": "1",
         "joints": [
           "Rim 55.9 x 35 axis",
-          "Tire 85 x 38 mount",
-          "Tire insert 85 x 38 mount"
+          "Tire 85 x 38 mount"
         ],
         "print_faces": [
           "Rim 55.9 x 35",
-          "Tire 85 x 38",
-          "Tire insert 85 x 38"
+          "Tire 85 x 38"
         ]
       }
     },
     "model": {
-      "body_count": 3,
+      "body_count": 2,
       "total": {
-        "volume_mm3": 109418.6
+        "volume_mm3": 63597.61
       },
       "bodies": [
         {
@@ -48,7 +46,7 @@
         },
         {
           "name": "Tire 85 x 38",
-          "volume_mm3": 70145.11,
+          "volume_mm3": 46935.59,
           "bbox": {
             "min": [
               -42.5,
@@ -59,22 +57,6 @@
               42.5,
               42.5,
               36.5
-            ]
-          }
-        },
-        {
-          "name": "Tire insert 85 x 38",
-          "volume_mm3": 22611.48,
-          "bbox": {
-            "min": [
-              -38.5108,
-              -38.5108,
-              0.06
-            ],
-            "max": [
-              38.5108,
-              38.5108,
-              18.7157
             ]
           }
         }

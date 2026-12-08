@@ -1,25 +1,27 @@
 {
   "entry": "tire",
-  "description": "Defaults: a 2.2 in buggy tire, staggered diamond blocks, hollow with a printed insert",
+  "description": "Defaults: a 2.2 in buggy tire, staggered diamond blocks, closed round its rim and chambered: pointed-arch chambers, 19 medium spokes, no insert, the blocks' tips chamfered so they grow out of the band",
   "params": {},
   "expect": {
     "reply": {
       "result": {
+        "insert": {
+          "type": "chambers"
+        },
         "print_faces": [
-          "Tire 85 x 35",
-          "Tire insert 85 x 35"
+          "Tire 85 x 35"
         ]
       }
     },
     "model": {
-      "body_count": 2,
+      "body_count": 1,
       "total": {
-        "volume_mm3": 87356.5
+        "volume_mm3": 44261.8
       },
       "bodies": [
         {
           "name": "Tire 85 x 35",
-          "volume_mm3": 70633.16,
+          "volume_mm3": 44261.8,
           "bbox": {
             "min": [
               -42.5,
@@ -30,22 +32,6 @@
               42.5,
               42.5,
               35.0
-            ]
-          }
-        },
-        {
-          "name": "Tire insert 85 x 35",
-          "volume_mm3": 16723.33,
-          "bbox": {
-            "min": [
-              -38.5491,
-              -38.5491,
-              1.56
-            ],
-            "max": [
-              38.5491,
-              38.5491,
-              16.2157
             ]
           }
         }

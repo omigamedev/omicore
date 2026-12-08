@@ -9,16 +9,33 @@
     "reply": {
       "result": {
         "print_faces": [
-          "Tire 108 x 42",
-          "Tire insert 108 x 42"
+          "Tire 108 x 42"
         ]
       }
     },
     "model": {
-      "body_count": 2,
+      "body_count": 1,
       "total": {
-        "volume_mm3": 261959.7
-      }
+        "volume_mm3": 100311.9
+      },
+      "bodies": [
+        {
+          "name": "Tire 108 x 42",
+          "volume_mm3": 100311.9,
+          "bbox": {
+            "min": [
+              -54.0,
+              -54.0,
+              0.0
+            ],
+            "max": [
+              54.0,
+              53.9973,
+              42.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

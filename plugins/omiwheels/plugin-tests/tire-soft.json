@@ -1,0 +1,46 @@
+{
+  "entry": "tire",
+  "description": "A chambered buggy tire with soft spokes: fewer, as far apart as the chamber is tall",
+  "params": {
+    "firmness": "soft"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "insert": {
+          "spokes": {
+            "stiffness": "soft"
+          }
+        },
+        "print_faces": [
+          "Tire 85 x 35"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 42855.82
+      },
+      "bodies": [
+        {
+          "name": "Tire 85 x 35",
+          "volume_mm3": 42855.82,
+          "bbox": {
+            "min": [
+              -42.5,
+              -42.5,
+              0.0
+            ],
+            "max": [
+              42.5,
+              42.5,
+              35.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

@@ -216,7 +216,17 @@ def insert(g, key, title):
     tire = [(x, y - below) for x, y in t["outline"]]
     to, k = view((30, 20, 482, 360), (r["inside"] - 3, -below - 1, t["outside"] + 1, t["width"] - below + 1))
     body = hatched(to, r["profile"], GREY[1])
-    if key == "solid":
+    if key == "webs":
+        # The chambered tire: its walls cut, its chambers (air) drawn over them, and a spoke seen
+        # beyond the cut, across the first chamber.
+        body += hatched(to, tire, TPU[0], colour=TPU[1])
+        for cell in t["cells"]:
+            cell = [(x, y - below) for x, y in cell]
+            body.append(poly(to(cell), fill=CARD, stroke=INK, width=THIN))
+        cell = [(x, y - below) for x, y in t["cells"][0]]
+        xs, ys = [p[0] for p in cell], [p[1] for p in cell]
+        body.append(text(to([(sum(xs) / len(xs), sum(ys) / len(ys))])[0], "air", size=28, fill=DIM))
+    elif key == "solid":
         body += hatched(to, tire, TPU[0], colour=TPU[1], step=11)
         body.append(text(to([(t["band"] - 7, t["width"] / 2 - below)])[0], "infill", size=30, fill=TPU[2]))
     else:
@@ -428,7 +438,7 @@ def pictures():
     out["beadlock-ring"] = beadlock(g, "ring", "The bead clamped by a screwed ring")
     for key, title in [("slick", "Slick"), ("ribs", "Ribs"), ("blocks", "Blocks"), ("chevrons", "Chevrons"), ("crawler", "Crawler lugs")]:
         out[f"tread-{key}"] = tread(g, key, title)
-    for key, title in [("printed", "A printed insert"), ("foam", "A foam insert"), ("solid", "A solid tire")]:
+    for key, title in [("webs", "Chambers, no insert"), ("printed", "A printed insert"), ("foam", "A foam insert"), ("solid", "A solid tire")]:
         out[f"insert-{key}"] = insert(g, key, title)
     out.update(pics.scenes({f"hub-{s}": (hub_scene(s), t) for s, t in [("pinned", "Pinned hex"), ("clamp", "Clamping hex"), ("setscrew", "Set-screw hex"), ("adaptor", "Wheel adaptor"), ("free", "Free-turning hex")]}))
     out["link-pinned"] = link_kind(g, "pinned", "Pinned links")

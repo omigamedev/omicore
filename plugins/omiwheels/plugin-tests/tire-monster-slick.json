@@ -1,9 +1,10 @@
 {
   "entry": "tire",
-  "description": "A 3.8 in monster tire, slick and hollow: the hollow's corner is cut off a wall inside the tread's 2.74 mm shoulder, which it broke through",
+  "description": "A 3.8 in monster tire, slick and hollow for a printed insert: the hollow's corner is cut off a wall inside the tread's 2.74 mm shoulder, which it broke through",
   "params": {
     "class": "monster",
-    "tread": "slick"
+    "tread": "slick",
+    "insert": "printed"
   },
   "expect": {
     "reply": {
@@ -18,7 +19,41 @@
       "body_count": 2,
       "total": {
         "volume_mm3": 919233.0
-      }
+      },
+      "bodies": [
+        {
+          "name": "Tire 165 x 70",
+          "volume_mm3": 654919.6,
+          "bbox": {
+            "min": [
+              -82.5,
+              -82.5,
+              0.0
+            ],
+            "max": [
+              82.5,
+              82.5,
+              70.0
+            ]
+          }
+        },
+        {
+          "name": "Tire insert 165 x 70",
+          "volume_mm3": 264313.4,
+          "bbox": {
+            "min": [
+              -81.0,
+              -81.0,
+              1.56
+            ],
+            "max": [
+              81.0,
+              81.0,
+              39.0157
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }
