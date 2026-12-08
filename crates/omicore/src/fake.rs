@@ -623,6 +623,8 @@ pub struct Fake<P> {
     /// occurrence down, as `component.list`'s `active_path` gives it: empty for a component
     /// activated alone. Making a component activates it through its new placement.
     pub active_path: Vec<u64>,
+    /// The progress reports the plugin sent, which SolidCraft counts as host calls.
+    pub progress: usize,
     /// The lines the plugin logged for the Messages panel, in order.
     pub messages: Vec<(crate::Level, String)>,
     /// The bodies the plugin or the test hid (`browser.visibility`).
@@ -668,6 +670,7 @@ impl<P> Default for Fake<P> {
             print_faces: Vec::new(),
             active_occurrence: None,
             active_path: Vec::new(),
+            progress: 0,
             messages: Vec::new(),
             hidden: Vec::new(),
             meshes: Vec::new(),
@@ -1048,7 +1051,9 @@ impl<P: Plugin> Host for Fake<P> {
         assert!(size <= MOST_JSON, "{command}'s reply is {size} bytes: SolidCraft gives at most 1 MiB and fails the run");
         Ok(reply)
     }
-    fn progress(&mut self, _: f32, _: &str) {}
+    fn progress(&mut self, _: f32, _: &str) {
+        self.progress += 1;
+    }
     fn cancelled(&mut self) -> bool {
         false
     }

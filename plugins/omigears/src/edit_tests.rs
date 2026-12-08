@@ -43,7 +43,7 @@ fn a_gear_is_recorded_and_edit_gear_reopens_its_form() {
     let out = run(&mut h, "spur", json!({"teeth": 24, "bore": 5}));
     assert_eq!(out["record"], json!("1"));
     let record = &h.storage["records"]["1"];
-    assert_eq!((record["entry"].clone(), record["v"].clone()), (json!("spur"), json!(4)));
+    assert_eq!((record["entry"].clone(), record["v"].clone()), (json!("spur"), json!(5)));
     assert_eq!(record["params"], json!({"teeth": 24, "bore": 5}));
     // Each step as the plugin made it, the sketch and the extrude with their fingerprints.
     let mut steps = record["steps"].clone();
@@ -312,7 +312,7 @@ fn a_gear_from_before_parts_is_rebuilt_as_a_part() {
     assert_eq!(h.features(), ["Spur gear z22 m2 profile", "Spur gear z22 m2"]);
     assert_eq!(out["fit"], json!({"made_by": "custom", "backlash_mm": 0.0, "bore_clearance_mm": 0.0, "running_clearance_mm": 0.1}));
     let record = &h.storage["records"]["1"];
-    assert_eq!(record["v"], json!(4));
+    assert_eq!(record["v"], json!(5));
     assert!(record["params"].get("flank_points").is_none());
     assert_eq!(record["steps"][0], json!({"part": 3, "occurrence": 4, "name": "Spur gear z22 m2"}));
     // Its fits were its own: nothing to say of 0.50.3's printed holes.
@@ -522,7 +522,7 @@ fn a_printed_gear_recorded_by_0_50_3_keeps_its_holes_as_they_were_made() {
     assert_eq!(out["bore"]["drawn_mm"], json!(5.2));
     assert!(said(&out), "{out}");
     let record = &h.storage["records"]["1"];
-    assert_eq!((record["v"].clone(), record["params"]["fit"].clone(), record["params"]["clearance"].clone()), (json!(4), json!("custom"), json!(0.2)));
+    assert_eq!((record["v"].clone(), record["params"]["fit"].clone(), record["params"]["clearance"].clone()), (json!(5), json!("custom"), json!(0.2)));
     assert!(!said(&run(&mut h, "spur", json!({"teeth": 26, "op": "1"}))), "the record is this version's now");
     // Made by 3D printing, chosen in the edit: the printer profile's fits, and nothing said.
     h.storage["records"]["1"]["v"] = json!(2);
@@ -545,4 +545,40 @@ fn a_printed_gear_recorded_by_0_50_3_keeps_its_holes_as_they_were_made() {
     let mut map = json!({"bore": 5}).as_object().cloned().unwrap();
     assert_eq!(older("spur", 3, &mut map, &entries::find("spur").unwrap()), None);
     assert_eq!(Value::Object(map), json!({"bore": 5}));
+}
+
+#[test]
+fn a_gearbox_reducer_or_geneva_recorded_by_0_51_keeps_its_printed_shaft_or_pin() {
+    let said = |out: &Value| out.get("warnings").and_then(Value::as_array).is_some_and(|w| w.iter().any(|w| w.as_str().is_some_and(|w| w.starts_with("made by OmiGears 0.51 or older"))));
+    for (entry, change, printed) in [
+        ("planetary-gearbox", json!({"carrier": 5}), " shaft"),
+        ("cycloidal-reducer", json!({"carrier": 5}), " shaft"),
+        ("geneva", json!({"base": 4}), " pin and disc"),
+    ] {
+        let mut h = Fake::default();
+        let made = run(&mut h, entry, json!({}));
+        // Made now: steel, nothing printed in its place.
+        assert!(!h.features().iter().any(|f| f.ends_with(printed)), "{entry}: {:?}", h.features());
+        assert!(made["hardware"].is_array(), "{entry}: {made}");
+        // As OmiGears 0.51 recorded it: format 4, the inputs as given, none of them.
+        h.storage["records"]["1"]["v"] = json!(4);
+        let mut edit = change.clone();
+        edit["op"] = json!("1");
+        let out = run(&mut h, entry, edit);
+        assert!(h.features().iter().any(|f| f.ends_with(printed)), "{entry}: {:?}", h.features());
+        assert!(!h.features().iter().any(|f| f.ends_with(" hub") || f.ends_with(" locking disc")), "{entry}: {:?}", h.features());
+        assert!(said(&out) && out.get("hardware").is_none(), "{entry}: {out}");
+        if entry == "cycloidal-reducer" {
+            assert!(out.get("bore").is_none(), "no input bore, as 0.51 made it: {out}");
+        }
+        // Recorded as this version reads it: printed, and an edit after that says nothing.
+        let record = &h.storage["records"]["1"];
+        let key = if entry == "geneva" { "pin" } else { "output" };
+        assert_eq!((record["v"].clone(), record["params"][key].clone()), (json!(5), json!("printed")), "{entry}");
+        assert!(!said(&run(&mut h, entry, json!({"op": "1"}))), "{entry}");
+        // Steel, chosen in an edit, is made.
+        let mut steel = json!({"op": "1"});
+        steel[key] = json!("steel");
+        assert!(run(&mut h, entry, steel)["hardware"].is_array(), "{entry}");
+    }
 }

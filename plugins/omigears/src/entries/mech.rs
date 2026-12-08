@@ -8,6 +8,7 @@ use crate::outline::Piece;
 use crate::schema::{above, choice, flag, int, num, opt, Entry, Opt, Params, When, FAR};
 use crate::sketch::{Plane, Sketch};
 use crate::{Failure, Host};
+use omicore::grain;
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
@@ -35,13 +36,28 @@ pub fn ratchet() -> Entry {
     entry("ratchet", "Ratchet and pawl", "Ratchet", false, f)
 }
 
+/// A Geneva driver's pin: a steel dowel, or printed as OmiGears 0.51.0 printed it.
+const GENEVA_PINS: [Opt; 2] = [
+    opt("steel", "Steel dowel").tip("Pressed through the base, flush with its underside: steel takes each knock into a slot"),
+    opt("printed", "Printed").tip("Standing on the base, sheared across its layers at every slot: about half as strong"),
+];
+
+/// The dowel pins sold, mm: a steel Geneva pin is one of them.
+const DOWELS: [f64; 12] = [1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0];
+
+/// The dowel pins' lengths sold, mm.
+const DOWEL_LENGTHS: [f64; 20] = [4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0, 30.0, 35.0, 40.0, 45.0, 50.0, 60.0];
+
 pub fn geneva() -> Entry {
     let mut f = vec![
         int("slots", "Slots (steps a turn)", 6, 3, 24)
             .help("How many slots the wheel has; each turn of the driver moves it one slot, 360° / slots. 4 to 8 is usual")
             .link(readme::RATCHET),
         above("centre_distance", "Centre distance (mm)", 40.0, 0.0, FAR).help("Between the driver's and the wheel's axes, in mm; it sets the drive's size. 30 to 80 is usual"),
-        num("pin_diameter", "Pin diameter (mm, 0 = auto)", 0.0, 0.0, FAR).help("The driver's pin, in mm. Automatic: a fifth of the pin's crank radius"),
+        choice("pin", "Driver's pin", "steel", &GENEVA_PINS)
+            .help("A steel dowel pin pressed through a hole in the driver's base, or a pin printed standing on it, which knocks into every slot across its layers")
+            .link(readme::RATCHET),
+        num("pin_diameter", "Pin diameter (mm, 0 = auto)", 0.0, 0.0, FAR).help("The driver's pin, in mm. Automatic: a fifth of the pin's crank radius, as a dowel's size for a steel pin"),
         above("thickness", "Wheel thickness (mm)", 6.0, 0.0, FAR).help("The slotted wheel's thickness, in mm; the driver's pin and disc are as tall. 5 to 10 is usual"),
         above("base", "Driver's base thickness (mm)", 3.0, 0.0, FAR).help("The disc under the wheel that carries the pin and the locking disc, in mm. 3 is typical"),
     ];
@@ -192,6 +208,12 @@ fn build_pulley(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value,
     add_hub(&mut run, &name, hub.as_ref(), &bore, height)?;
     // It lies on its bottom, the lower flange's or the teeth's: the upper flange slopes to print.
     run.print_face(on_base(bore_reach(&bore), core))?;
+    // A flange is a ring lying in the layers, pushed off by a belt that walks: bent along them.
+    let mut g = super::flat_wheel(ctx, "the teeth, bent at their roots by the belt", &bore, hub.as_ref());
+    if flanges != "none" {
+        g = g.load(grain::bend("the flanges, pushed off by the belt", grain::X));
+    }
+    run.layers(g);
     let mut out = json!({
         "body": body,
         "bodies": [body],
@@ -246,7 +268,7 @@ pub(crate) fn pawl_notes(pawl: &Pawl, line: f64) -> Vec<String> {
 }
 
 /// A length in a name: `50`, `12.7`.
-fn short(x: f64) -> String {
+pub(crate) fn short(x: f64) -> String {
     format!("{}", round(x))
 }
 
@@ -274,6 +296,7 @@ fn build_ratchet(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value
     slab(&mut run, &name, &pieces, thickness)?;
     add_hub(&mut run, &name, hub.as_ref(), &bore, thickness)?;
     run.print_face(on_base(bore_reach(&bore), r.root_radius()))?;
+    run.layers(super::flat_wheel(ctx, "the teeth, bent at their roots by the pawl", &bore, hub.as_ref()));
     let mut bodies = vec![run.body()];
     let mut out = json!({
         "teeth": r.teeth,
@@ -296,6 +319,13 @@ fn build_ratchet(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value
         // The pawl is drawn about its pivot: the boss round the pivot hole is whole.
         let pivot_hole = (p.num("pawl_pivot") + fit.running) / 2.0;
         run.print_face(on_base(pivot_hole, p.num("pawl_pivot") / 2.0 + 2.5))?;
+        // It lies flat, as the wheel does: the tooth it holds bends it along its layers, and the
+        // screw it turns on bears on a ring of whole lines.
+        run.layers(
+            ctx.grain("flat on its face")
+                .load(grain::bend("the pawl, bent between its pivot and its tip by the tooth it holds", grain::X))
+                .load(grain::hoop("the pivot's hole, pushed by the screw it turns on", grain::Z)),
+        );
         bodies.push(run.body());
         run.place(index, Place::shift([pawl.pivot[0], pawl.pivot[1], 0.0]));
         if p.flag("joints") {
@@ -326,16 +356,27 @@ fn build_geneva(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value,
     let (slots, centre) = (p.int("slots"), p.num("centre_distance"));
     let auto = Geneva { slots, centre, pin: 1.0, clear };
     let given = p.num("pin_diameter");
-    let pin = if given > 0.0 { given } else { (2.0 * auto.crank()).round() / 10.0 };
-    let g = Geneva { pin, ..auto };
-    let mut wheel = g.wheel_outline().map_err(refuse)?;
-    let disc = g.disc_outline().map_err(refuse)?;
-    let (thickness, base) = (p.num("thickness"), p.num("base"));
-    let bore = Bore::of(p, &BORE, &fit);
-    bore.check(&BORE, g.slot_floor())?;
+    // Printed, a fifth of the crank radius to a tenth of a millimetre; steel, the largest dowel
+    // sold no thicker, when the drive takes it, else that fifth as well.
+    let printed_pin = (2.0 * auto.crank()).round() / 10.0;
+    let steel = p.choice("pin") != "printed";
     const DRIVER: BoreKeys = BoreKeys { size: "driver_bore", shape: "driver_bore", flat: "driver_bore" };
     let driver_bore = Bore::round(p.num("driver_bore"), fit.clearance);
-    driver_bore.check(&DRIVER, g.disc_waist())?;
+    let bore = Bore::of(p, &BORE, &fit);
+    let takes = |pin: f64| -> Result<(Geneva, Vec<Piece>, Vec<Piece>), Failure> {
+        let g = Geneva { pin, ..auto.clone() };
+        let wheel = g.wheel_outline().map_err(refuse)?;
+        let disc = g.disc_outline().map_err(refuse)?;
+        bore.check(&BORE, g.slot_floor())?;
+        driver_bore.check(&DRIVER, g.disc_waist())?;
+        Ok((g, wheel, disc))
+    };
+    let dowel = DOWELS.iter().rev().copied().find(|d| *d <= printed_pin + 1e-9).filter(|_| steel && given <= 0.0);
+    let (g, mut wheel, disc) = match dowel.map(takes) {
+        Some(Ok(made)) => made,
+        _ => takes(if given > 0.0 { given } else { printed_pin })?,
+    };
+    let (thickness, base) = (p.num("thickness"), p.num("base"));
     let tag = format!("{} slots c{}", g.slots, short(centre));
     let (wheel_stem, driver_stem) = (format!("Geneva wheel {tag}"), format!("Geneva driver {tag}"));
     let mut run = ctx.start(host, &[driver_stem.clone(), wheel_stem.clone()], p)?;
@@ -347,16 +388,28 @@ fn build_geneva(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value,
     let base_radius = g.crank() + g.pin / 2.0 + (g.pin / 2.0).max(2.0);
     let mut pieces = vec![Piece::Circle { c: [0.0, 0.0], r: base_radius }];
     pieces.extend(hole.iter().cloned());
+    // A steel pin is pressed up through the base, flush with its underside.
+    let pin_hole = (g.pin + super::gearbox::pressed(&fit)) / 2.0;
+    if steel {
+        pieces.push(Piece::Circle { c: [g.crank(), 0.0], r: pin_hole });
+    }
     let sketch = run.sketch(&Sketch::of(format!("{name} base profile"), Plane::Across(0.0), &pieces))?;
     let driver_body = run.feature("solid.extrude", json!({"sketch": sketch, "distance": round(base), "operation": "new", "name": format!("{name} base"), "body_name": name}))?;
     let gap = clear.max(0.1);
+    let (waist, disc_radius) = (g.disc_waist(), g.disc());
     let mut pieces = disc;
-    pieces.push(Piece::Circle { c: [g.crank(), 0.0], r: g.pin / 2.0 });
+    if !steel {
+        pieces.push(Piece::Circle { c: [g.crank(), 0.0], r: g.pin / 2.0 });
+    }
     pieces.extend(hole.iter().cloned());
-    let sketch = run.sketch(&Sketch::of(format!("{name} pin profile"), Plane::Across(base), &pieces))?;
-    run.feature("solid.extrude", json!({"sketch": sketch, "distance": round(thickness + gap), "operation": "join", "targets": [driver_body], "name": format!("{name} pin and disc")}))?;
-    // It lies on its base disc, the pin and the locking disc on top.
-    run.print_face(on_base(bore_reach(&driver_bore), base_radius))?;
+    let sketch = run.sketch(&Sketch::of(format!("{name} {} profile", if steel { "disc" } else { "pin" }), Plane::Across(base), &pieces))?;
+    let feature = if steel { format!("{name} locking disc") } else { format!("{name} pin and disc") };
+    run.feature("solid.extrude", json!({"sketch": sketch, "distance": round(thickness + gap), "operation": "join", "targets": [driver_body], "name": feature}))?;
+    // It lies on its base disc, the pin and the locking disc on top; a steel pin's hole is on +X,
+    // so the point is across the axis from it.
+    let [x, y, z] = on_base(bore_reach(&driver_bore), base_radius);
+    run.print_face([if steel { -x } else { x }, y, z])?;
+    run.layers(driver_grain(ctx, steel, g.pin, disc_radius, waist, driver_bore.is_some()));
     // It rests with its pin pointing away from the wheel, so its disc holds the wheel.
     run.place(driver, Place::about_z(PI));
     run.progress(0.6, "wheel");
@@ -365,6 +418,9 @@ fn build_geneva(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value,
     slab(&mut run, &name, &wheel, thickness)?;
     // Round the bore, inside the slots' floors.
     run.print_face(on_base(bore_reach(&bore), g.slot_floor()))?;
+    // It lies flat: the pin pushes its slots' walls, and the driver's disc its rim's hollows,
+    // along its layers.
+    run.layers(super::flat_wheel(ctx, "the slots' walls, pushed by the pin, and the rim's hollows, held by the disc", &bore, None));
     let wheel_body = run.body();
     // A hollow of its rim faces the driver: half a step round from a slot.
     run.place(wheel_part, Place::about_z(PI - PI / f64::from(slots)).then(&Place::shift([centre, 0.0, base + gap])));
@@ -391,8 +447,53 @@ fn build_geneva(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value,
     if bore.is_some() {
         out["bore"] = bore.describe();
     }
+    if steel {
+        // Long enough to reach the wheel's top face: the shortest sold, else cut to the mm.
+        let need = base + gap + thickness;
+        let length = DOWEL_LENGTHS.iter().copied().find(|l| *l >= need - 1e-9).unwrap_or(need.ceil());
+        out["pin"] = json!("steel");
+        out["pin_hole_diameter_mm"] = json!(round(2.0 * pin_hole));
+        out["hardware"] = json!([format!(
+            "1 × {} mm steel dowel pin, {} mm long: pressed up through the driver's base, flush with its underside, it stands {} mm past the wheel's top face",
+            short(g.pin),
+            short(length),
+            short(round(length - need))
+        )]);
+    } else {
+        out["pin"] = json!("printed");
+    }
     run.finish(&mut out)?;
     Ok(out)
+}
+
+/// The Geneva driver's grain. It lies on its base. A printed pin stands on it and every slot it
+/// enters shears it at its root across the layers; a steel one is pressed through the base, its
+/// hole a ring of whole lines. The locking disc stands too, pushed sideways by the wheel's rim when
+/// something turns the wheel: its root is sized against what a printed pin of the pin's size
+/// carries along its layers, the disc's section taken as the circle that fits it from its far edge
+/// to its waist.
+fn driver_grain(ctx: &Context, steel: bool, pin: f64, disc: f64, waist: f64, bore: bool) -> omicore::grain::Grain {
+    let mut g = ctx.grain("flat on its base");
+    g = if steel {
+        g.load(grain::hoop("the pin's hole, its pin pressed in and pushed by every slot", grain::Z))
+    } else {
+        g.load(grain::bend("the pin, pushed by every slot it enters, at its root on the base", grain::Z))
+    };
+    let lock = grain::bend("the locking disc, pushed sideways by the wheel's rim, at its root on the base", grain::Z);
+    let fitted = (disc + waist) / 2.0;
+    g = g.load(match grain::across(&ctx.printer.material) {
+        Some((share, _)) if share * (fitted / (pin / 2.0)).powi(3) >= 1.0 => lock.sized(format!(
+            "its root, at least {} mm across, carries across its layers {} times what a printed {} mm pin carries along them",
+            super::floor1(2.0 * fitted),
+            super::floor1(share * (fitted / (pin / 2.0)).powi(3)),
+            short(pin)
+        )),
+        _ => lock,
+    });
+    if bore {
+        g = g.load(grain::hoop("the bore, pushed open by its shaft", grain::Z));
+    }
+    g
 }
 
 fn build_sprocket(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Failure> {
@@ -421,6 +522,7 @@ fn build_sprocket(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Valu
     slab(&mut run, &name, &pieces, thickness)?;
     add_hub(&mut run, &name, hub.as_ref(), &bore, thickness)?;
     run.print_face(on_base(bore_reach(&bore), s.root_radius()))?;
+    run.layers(super::flat_wheel(ctx, "the teeth, bent at their roots by the chain's rollers", &bore, hub.as_ref()));
     let body = run.body();
     let mut out = json!({
         "body": body,

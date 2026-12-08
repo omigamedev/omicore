@@ -803,6 +803,16 @@ fn mechanisms_are_parts_in_their_places() {
     let m = h.placement(h.comps[1].placed[0].0).unwrap();
     assert_eq!((m[3], m[7]), (40.0, 0.0));
     assert!((m[11] - 3.1).abs() < 1e-9, "the base and a gap under the wheel");
+    assert_eq!(h.features(), ["Geneva driver 6 slots c40 base profile", "Geneva driver 6 slots c40 base", "Geneva driver 6 slots c40 disc profile", "Geneva driver 6 slots c40 locking disc", "Geneva wheel 6 slots c40 profile", "Geneva wheel 6 slots c40"]);
+    // Its pin is a 4 mm steel dowel pressed through the base, the hole on the crank; a printed one
+    // stands on the base as OmiGears 0.51 made it.
+    let base = h.timeline.iter().find(|f| f.name.ends_with("base profile")).unwrap();
+    let curves = base.args["sketch"]["curves"].as_array().unwrap();
+    assert!(curves.iter().any(|c| c["type"] == json!("circle") && c["r"] == json!(2.0)), "{curves:?}");
+    assert!(out["hardware"][0].as_str().unwrap().starts_with("1 × 4 mm steel dowel pin, 10 mm long"), "{out}");
+    let mut h = Fake::default();
+    let out = build(&mut h, "geneva", json!({"fit": "exact", "pin": "printed"})).unwrap();
+    assert_eq!((out["pin_diameter_mm"].clone(), out.get("hardware")), (json!(4.0), None));
     assert_eq!(h.features(), ["Geneva driver 6 slots c40 base profile", "Geneva driver 6 slots c40 base", "Geneva driver 6 slots c40 pin profile", "Geneva driver 6 slots c40 pin and disc", "Geneva wheel 6 slots c40 profile", "Geneva wheel 6 slots c40"]);
     // A sprocket for a half-inch chain.
     let mut h = Fake::default();
@@ -1020,3 +1030,248 @@ fn every_input_of_every_entry_can_change_without_the_plugin_failing() {
     }
     assert!(runs > 900, "{runs}");
 }
+
+/// The weak loads accepted, each its body's name's start, its line's start and why, with the
+/// layer-lines audit's rank and issue (docs/audits/layer-lines.md).
+const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
+    ("Gearbox output", "the printed shaft,", "Output: Printed, OmiGears 0.51's shaft standing on the plate, kept for the designs and scripts recorded with it (written into older records), and made where a steel shaft's hub has no room inside the pins' holes (64P), with a warning; ranked 4 (#85): Output: Steel shaft in a hub is the default"),
+    ("Reducer output", "the printed shaft,", "as the gearbox's (ranked 4, #85)"),
+    ("Gearbox output", "the hub, twisted between the plate and the shaft, ", "the pins' holes leave the hub less room than it needs to carry a printed shaft's torque of the output's size (48P with an 8 mm shaft); the steel shaft still spans its root (ranked 4, #85): a smaller output shaft, or a larger module"),
+    ("Gearbox output", "the hub, bent at its root by what the shaft carries, ", "as its twist (ranked 4, #85)"),
+    ("Reducer output", "the hub, twisted between the plate and the shaft, ", "as the gearbox's: a 16 mm shaft in ASA (ranked 4, #85)"),
+    ("Reducer output", "the hub, bent at its root by what the shaft carries, ", "as its twist (ranked 4, #85)"),
+    ("Geneva driver", "the pin, pushed by every slot it enters,", "Driver's pin: Printed, OmiGears 0.51's pin, kept for the designs and scripts recorded with it (ranked 13, #85): Steel dowel is the default"),
+    ("Bevel gear", "the teeth, bent at their roots by the mesh, rising", "a cone gear prints on its back, and its teeth rise out of the layers with its pitch cone: 45° on a mitre pair, more on a ring gear; no orientation fixes it (ranked 12, #85): a 25° pressure angle, a bigger module, PA or PETG"),
+    ("Hypoid gear", "the teeth, bent at their roots by the mesh, rising", "as a steep bevel gear's (ranked 12, #85); the hypoid pinion's teeth lie in the layers"),
+    ("Worm", "the thread at the half's crown,", "a printed worm lies on its cut, its core and most of its thread in the layers; at each half's crown the thread stands, as it must somewhere on a helix (ranked 25, #85): a larger module, or the worm machined"),
+    ("Worm", "the core, twisted between where it is driven and the mesh:", "a worm drawn exact (Made by: Machining) stands on its end; with no bore its core is twisted across the layers if it is printed so (ranked 25, #85): give it a bore for a steel shaft, or print it with Made by: 3D printing, in halves lying on their cut"),
+    ("Train compound gear", "the pinion, twisted between its teeth and the gear", "a pinion of few teeth on a long face, in ASA or at a small module, carries less across its layers than its teeth do along them; the defaults carry several times (ranked 17, #85): a shorter face, more pinion teeth, or PLA or PETG"),
+    ("Gearbox carrier", "the next sun, twisted between its teeth and the plate", "the next stage's sun stands on its carrier, its root as large as its teeth leave; many planets on a long face, or ASA, push it harder than it carries across its layers (ranked 25, #85): fewer planets, a shorter face, a larger module"),
+    ("Reducer eccentric", "the journal, pushed sideways by the disc,", "with no input bore (asked for, or a journal too small for the 5 mm default) the journal's root carries the disc's push across the layers (ranked 25, #85): an input bore, whose shaft runs the journal's height"),
+];
+
+/// The tooth sizes the forms offer.
+const SWEEP_SIZES: [&str; 5] = ["module", "32p", "48p", "64p", "tamiya"];
+
+/// The sweep's runs refused, as the form would refuse them: each a run's label. A gear train's default 5 mm
+/// shafts leave no wall in its 12-tooth pinion at 48P, 64P and the Tamiya size, as they did in OmiGears 0.51.
+const SWEEP_REFUSED: &[&str] = &["gear-train 48p", "gear-train 64p", "gear-train tamiya"];
+
+/// A design parameter: its name, expression and unit.
+type Setting = (&'static str, &'static str, &'static str);
+
+/// The printer settings each host case's design holds (plugin-tests/*.sc), as the fake takes them.
+const DESIGNS: &[(&str, &[Setting])] = &[
+    ("printer-profile.sc", &[("print_hole_comp", "0.35 mm", "mm")]),
+    ("slicer-compensates.sc", &[("print_hole_comp", "0 mm", "mm")]),
+    ("taken-names.sc", &[]),
+];
+
+/// The materials the sweep prints in besides the default PLA: PETG and ASA hold least across
+/// their layers.
+const SWEEP_MATERIALS: [&str; 2] = ["\"PETG\"", "\"ASA\""];
+
+type SweepRun = (String, String, Value, Vec<(String, String, String)>);
+
+/// Every printed body every entry makes, with its defaults, at every tooth size, made each way
+/// (printed, exact, custom), in the weakest materials across the layers, with each of its host
+/// cases' inputs (in their design) and with the sizes a mitigation depends on, declares its loads
+/// against its layers, and none is weak but those [`ACCEPTED_WEAK`] lists.
+#[test]
+fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("plugin-tests");
+    let plain = |label: String, entry: &str, params: Value| -> SweepRun { (label, entry.to_string(), params, vec![]) };
+    let mut runs: Vec<SweepRun> = Vec::new();
+    for entry in crate::EDITABLE {
+        let declared = entries::find(entry).unwrap();
+        runs.push(plain(format!("{entry} defaults"), entry, json!({})));
+        if declared.field("tooth_size").is_some() {
+            for size in SWEEP_SIZES {
+                runs.push(plain(format!("{entry} {size}"), entry, json!({"tooth_size": size})));
+            }
+        }
+        for fit in ["exact", "custom"] {
+            runs.push(plain(format!("{entry} {fit}"), entry, json!({"fit": fit})));
+        }
+        for material in SWEEP_MATERIALS {
+            runs.push((format!("{entry} in {material}"), entry.to_string(), json!({}), vec![("print_material".into(), material.into(), "text".into())]));
+        }
+    }
+    let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(Result::ok).map(|f| f.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+    files.sort();
+    for path in files {
+        let case: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let design = case.get("design").and_then(Value::as_str).unwrap_or_default();
+        let entry = case["entry"].as_str().unwrap_or_default().to_string();
+        if entry == "edit" || case["expect"].get("error").is_some() || design.starts_with("recorded-") || case["params"].get("op").is_some() {
+            continue;
+        }
+        let settings = match design {
+            "" => vec![],
+            d => DESIGNS.iter().find(|(n, _)| *n == d).unwrap_or_else(|| panic!("{}: no settings for {d}", path.display())).1.iter().map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string())).collect(),
+        };
+        runs.push((path.file_name().unwrap().to_string_lossy().into_owned(), entry, case["params"].clone(), settings));
+    }
+    // What the host cases leave out, where a mitigation depends on a size: the gearboxes' outputs
+    // at every shape and size, the planets and stages, face widths, pins; the gear train's pinions
+    // and faces; the Geneva drive's slots and sizes; the worm made each way, with and without its
+    // bore; the cone gears' angles.
+    let mut extra: Vec<(&str, Value)> = Vec::new();
+    for output in ["steel", "printed"] {
+        for shape in ["round", "d", "hex", "square"] {
+            for size in [3.0, 5.0, 8.0, 12.0, 16.0] {
+                extra.push(("planetary-gearbox", json!({"output": output, "output_shape": shape, "output_diameter": size})));
+                extra.push(("cycloidal-reducer", json!({"output": output, "output_shape": shape, "output_diameter": size})));
+            }
+        }
+    }
+    for planets in [2, 3, 4] {
+        for stages in [1, 2, 4] {
+            for face in [4, 8, 16, 30] {
+                extra.push(("planetary-gearbox", json!({"sun_teeth": 24, "planet_teeth": 24, "planets": planets, "stages": stages, "thickness": face})));
+            }
+        }
+    }
+    for (sun, planet, planets) in [(6, 6, 3), (12, 12, 4), (30, 15, 6), (150, 30, 12), (8, 40, 2)] {
+        extra.push(("planetary-gearbox", json!({"sun_teeth": sun, "planet_teeth": planet, "planets": planets, "stages": 2, "thickness": 12})));
+    }
+    for module in [0.5, 1.0, 3.0] {
+        extra.push(("planetary-gearbox", json!({"module": module, "stages": 2, "output_diameter": 4.0 * module})));
+    }
+    for (journal, bore, bearing) in [(8.0, 0.0, 0.0), (12.0, 3.0, 0.0), (15.0, 0.0, 22.0), (20.0, 8.0, 0.0), (10.0, -1.0, 0.0)] {
+        let mut params = json!({"journal": journal, "bearing": bearing});
+        if bore >= 0.0 {
+            params["bore"] = json!(bore);
+        }
+        extra.push(("cycloidal-reducer", params));
+    }
+    extra.push(("cycloidal-reducer", json!({"output_pins": 24, "pins": 60, "pin_circle_diameter": 400})));
+    extra.push(("cycloidal-reducer", json!({"output_pins": 3, "output_pin_diameter": 3})));
+    for pinion in [6, 8, 12, 20] {
+        for face in [5, 10, 20, 40] {
+            extra.push(("gear-train", json!({"pinion_teeth": pinion, "thickness": face})));
+        }
+    }
+    extra.push(("gear-train", json!({"pinion_teeth": 10, "module": 0.5, "shaft": 2, "thickness": 6})));
+    extra.push(("gear-train", json!({"stages": 6, "frame": false})));
+    for slots in [3, 4, 6, 8, 12] {
+        for centre in [20, 40, 80] {
+            for pin in ["steel", "printed"] {
+                extra.push(("geneva", json!({"slots": slots, "centre_distance": centre, "pin": pin})));
+            }
+        }
+    }
+    extra.push(("geneva", json!({"pin_diameter": 3, "driver_bore": 6})));
+    extra.push(("geneva", json!({"pin": "steel", "pin_diameter": 2.5})));
+    for fit in ["print", "exact"] {
+        for bore in [0, 6] {
+            extra.push(("worm", json!({"fit": fit, "bore": bore})));
+        }
+    }
+    for (teeth, mate) in [(12, 48), (48, 12), (20, 20), (13, 40)] {
+        extra.push(("bevel", json!({"teeth": teeth, "mate_teeth": mate, "bore": 5})));
+    }
+    for entry in ["spur", "helical", "herringbone", "pulley", "sprocket", "ratchet", "worm-wheel"] {
+        extra.push((entry, json!({"bore": 5, "bore_shape": "d", "hub": 8})));
+    }
+    for (entry, params) in extra {
+        runs.push(plain(format!("{entry} {params}"), entry, params.clone()));
+        if matches!(entry, "planetary-gearbox" | "cycloidal-reducer" | "gear-train" | "geneva") {
+            runs.push((format!("{entry} {params} in ASA"), entry.to_string(), params, vec![("print_material".into(), "\"ASA\"".into(), "text".into())]));
+        }
+    }
+    let mut broken = Vec::new();
+    let mut refused = Vec::new();
+    let mut seen = vec![false; ACCEPTED_WEAK.len()];
+    for (label, entry, params, settings) in &runs {
+        let mut h = Fake::default();
+        for (name, expression, unit) in settings {
+            h.set_param(name, expression, unit);
+        }
+        let out = match build(&mut h, entry, params.clone()) {
+            Ok(out) => out,
+            // Inputs that do not fit are refused: those are counted, and must be the ones
+            // [`SWEEP_REFUSED`] expects.
+            Err(Failure::Input(field, why)) => {
+                refused.push(format!("{label}: {field} {why}"));
+                continue;
+            }
+            Err(e) => panic!("{label}: {e:?}"),
+        };
+        broken.extend(omicore::grain::audit(&out, ACCEPTED_WEAK).into_iter().map(|b| format!("{label}: {b}")));
+        for l in out["layer_lines"].as_array().into_iter().flatten() {
+            let body = l["body"].as_str().unwrap_or_default();
+            for line in l.get("weak").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+                for (k, (b, start, _)) in ACCEPTED_WEAK.iter().enumerate() {
+                    seen[k] |= body.starts_with(b) && line.starts_with(start);
+                }
+            }
+        }
+    }
+    broken.sort();
+    broken.dedup();
+    assert!(broken.is_empty(), "{} weak or undeclared:\n{}", broken.len(), broken.join("\n"));
+    let mut got: Vec<String> = refused.iter().map(|r| r.split(": ").next().unwrap_or_default().to_string()).collect();
+    got.sort();
+    let mut want: Vec<String> = SWEEP_REFUSED.iter().map(|s| s.to_string()).collect();
+    want.sort();
+    assert_eq!(got, want, "the runs refused:\n{}", refused.join("\n"));
+    // An acceptance no run needs any more comes off the list.
+    for (k, seen) in seen.iter().enumerate() {
+        assert!(seen, "{:?} accepts a weak load no run has", ACCEPTED_WEAK[k]);
+    }
+}
+
+/// The host calls SolidCraft counts for a run on the fake host `h`: its commands, its progress
+/// reports, the lines it logged and the forms it opened.
+fn counted(h: &Fake) -> usize {
+    h.calls.len() + h.progress + h.messages.len() + h.forms.len()
+}
+
+/// The most host calls a planetary gearbox and a cycloidal reducer make, pinned: every planet
+/// count in every stage count, every output, with and without joints, recorded for Edit gear.
+/// Each must stay within the 256 a run has, two to spare; a change that adds calls changes these
+/// numbers.
+#[test]
+fn the_gearboxes_worst_host_calls_are_pinned() {
+    let mut worst = (0, Value::Null);
+    for planets in 2..=12 {
+        for stages in 1..=4 {
+            for output in ["steel", "printed"] {
+                for joints in [true, false] {
+                    let params = json!({"sun_teeth": 150, "planet_teeth": 30, "planets": planets, "stages": stages, "module": 1, "output": output, "joints": joints});
+                    let mut h = Fake::default();
+                    if crate::EDIT.execute(&mut h, "planetary-gearbox", &params).is_err() {
+                        // Planets that cannot be spaced evenly round this sun.
+                        continue;
+                    }
+                    if counted(&h) > worst.0 {
+                        worst = (counted(&h), params);
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!((worst.0, worst.1.clone()), (GEARBOX_WORST, json!({"sun_teeth": 150, "planet_teeth": 30, "planets": 12, "stages": 4, "module": 1, "output": "steel", "joints": true})));
+    let mut worst = (0, Value::Null);
+    for output in ["steel", "printed"] {
+        for (bore, bearing) in [(0.0, 0.0), (5.0, 0.0), (5.0, 22.0)] {
+            for joints in [true, false] {
+                let params = json!({"output": output, "bore": bore, "bearing": bearing, "joints": joints, "output_pins": 24, "pins": 60, "pin_circle_diameter": 400});
+                let mut h = Fake::default();
+                crate::EDIT.execute(&mut h, "cycloidal-reducer", &params).unwrap_or_else(|e| panic!("{params}: {e:?}"));
+                if counted(&h) > worst.0 {
+                    worst = (counted(&h), params);
+                }
+            }
+        }
+    }
+    assert_eq!(worst.0, REDUCER_WORST, "{}", worst.1);
+}
+
+const _: () = assert!(GEARBOX_WORST <= 254 && REDUCER_WORST <= 254);
+
+/// The host calls of the planetary gearbox and the cycloidal reducer with the most, progress
+/// reports included (two of the run's 256 kept spare).
+const GEARBOX_WORST: usize = 249;
+const REDUCER_WORST: usize = 44;

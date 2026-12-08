@@ -337,7 +337,14 @@ them.
 
 A ring housing with the teeth inside it, an input sun with a bore for the motor, and one to four
 stages. Each stage's planets turn on pins held by the carrier above them; a carrier bears the
-next stage's sun, and the last carrier the output shaft (round, D, hexagonal or square). The
+next stage's sun, and the last carrier the output. The output is a steel shaft (round, D,
+hexagonal or square; the reply's `hardware` gives its length) in a hub on the carrier: its bore
+runs from a 1 mm floor up through the plate and the hub, so the shaft bears below the hub's root
+and the layers are never its only hold. A round shaft is pressed and glued; a D, hexagonal or
+square one keys itself. The hub is twice the shaft (or the shaft and 6 mm) and grows until,
+twisted across its layers, it carries what a printed shaft of that size carries along them,
+short of the pins' holes. **Output: Printed shaft** stands the shaft on the plate, as OmiGears
+0.51 did: its layers part under the torque. The
 ratio is (1 + ring / sun teeth) to the power of the stages: 5:1, 25:1, 125:1 with the defaults.
 The planets of every stage are placements of one part, and so are the carriers between stages.
 The sun, the carriers and every planet are joined and coupled: turn the sun and the whole
@@ -362,7 +369,10 @@ A cycloidal drive made whole: the pin housing, the lobed disc, the eccentric inp
 the journal the disc turns on, off-centre by the eccentricity, and the motor's bore on the axis)
 and the output plate, whose pins each run round a hole of the disc. The ratio is pins − 1, and the
 output turns against the input. The disc is coupled to the eccentric and the output to both, so
-driving the eccentric shows the motion. One disc is not balanced: keep the speed low.
+driving the eccentric shows the motion. One disc is not balanced: keep the speed low. The input
+bore is 5 mm unless given (a NEMA 17's shaft; none where the journal has no room): the motor's
+shaft runs the journal's whole height, so steel takes the disc's push, not the journal's root.
+The output plate takes a steel shaft in a hub, as the planetary gearbox's does.
 
 `cycloidal-drive` makes the disc and the housing only, for your own eccentric and output.
 
@@ -405,13 +415,19 @@ the pawl at all are refused.
 `geneva` makes a Geneva drive of 3 to 24 slots: each turn of the driver moves the wheel one
 step and holds it still for the rest of the turn. The driver's pin enters each slot square to it,
 and its disc is cut away exactly where the wheel's rim must pass. The step is not a constant
-ratio, so the two joints are not coupled.
+ratio, so the two joints are not coupled. The pin is a steel dowel pressed up through the
+driver's base, flush underneath (the reply's `hardware` gives its size and length); the automatic
+pin is the dowel sold nearest under a fifth of the crank radius. **Driver's pin: Printed** stands
+it on the base, as OmiGears 0.51 did, where every slot knocks it across its layers.
 
 ## Printing gears
 
 - Print each part on its print face: **File > Send to Slicer**, or an STL or 3MF export with
   `lay_on_print_faces`, lays it down as it was drawn to print. Gears lie flat, the axis upright:
-  teeth are strongest along the layers.
+  teeth are strongest along the layers. Each reply's `layer_lines` says how every printed body
+  takes its loads against its layers; a load they carry weakly is also a warning. A bevel gear
+  stands on its back, its teeth rising out of the layers with its pitch cone (45° on a mitre
+  pair): no way up avoids it, so a bigger module or a 25° pressure angle helps more there.
 - Module 1 or more for a 0.4 mm nozzle; 1.5 to 2 prints best. 32P, 48P, 64P and Tamiya's 0.6 are
   finer: the reply says so, and a 0.25 mm nozzle prints them better.
 - Leave **Made by** on 3D printing and give the design your printer's profile (OmiPrint's

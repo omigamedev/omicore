@@ -8,6 +8,7 @@ use crate::model::Place;
 use crate::outline::{reach, Piece};
 use crate::schema::{above, flag, int, num, Entry, Field, Params, When, FAR};
 use crate::{Failure, Host};
+use omicore::grain;
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
@@ -55,6 +56,28 @@ pub(crate) fn between_holes(count: u32, circle: f64) -> Option<[f64; 3]> {
         let a = PI / f64::from(count);
         [circle * a.cos(), circle * a.sin(), 0.0]
     })
+}
+
+/// A cycloidal disc lying on its face: its lobes pressed and bent by the pins along its layers,
+/// its bore (on the eccentric or its bearing) and its output pins' holes rings of whole lines.
+pub(crate) fn disc_grain(ctx: &Context, bore: bool, holes: bool) -> omicore::grain::Grain {
+    let mut g = ctx.grain("flat on its face").load(grain::bend("the lobes, pressed and bent by the pins", grain::X));
+    if bore {
+        g = g.load(grain::hoop("the bore, pushed by the eccentric it turns on", grain::Z));
+    }
+    if holes {
+        g = g.load(grain::hoop("the output pins' holes, pushed round by the pins", grain::Z));
+    }
+    g
+}
+
+/// A cycloidal drive's pin housing lying on its face: the pins standing in from its wall pressed
+/// and bent by the lobes along its layers, and the ring round them pushed open, a ring of whole
+/// lines.
+pub(crate) fn housing_grain(ctx: &Context) -> omicore::grain::Grain {
+    ctx.grain("flat on its face")
+        .load(grain::bend("the pins in its wall, pressed and bent by the lobes", grain::X))
+        .load(grain::hoop("the ring, pushed open by the disc", grain::Z))
 }
 
 pub fn drive() -> Entry {
@@ -106,6 +129,7 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Res
     pieces.extend(bore.outline([0.0, 0.0], 0.0));
     slab(&mut run, &name, &pieces, thickness)?;
     run.print_face(on_base(bore_reach(&bore), g.root_radius()))?;
+    run.layers(super::flat_wheel(ctx, "the teeth, bent at their roots by the mesh", &bore, None));
     let mut bodies = vec![run.body()];
     let centre = g.pitch_radius() + m.pitch_radius();
     if let Some(mut pieces) = mate_outline {
@@ -114,6 +138,7 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Res
         pieces.extend(mate_bore.outline([0.0, 0.0], 0.0));
         slab(&mut run, &name, &pieces, thickness)?;
         run.print_face(on_base(bore_reach(&mate_bore), m.root_radius()))?;
+        run.layers(super::flat_wheel(ctx, "the teeth, bent at their roots by the mesh", &mate_bore, None));
         bodies.push(run.body());
         run.place(second, Place::about_z(PI - PI / f64::from(m.teeth)).then(&Place::shift([centre, 0.0, 0.0])));
         if p.flag("joints") {
@@ -196,6 +221,7 @@ fn build_drive(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, 
     let disc_reach = reach(&pieces);
     slab(&mut run, &name, &pieces, thickness)?;
     run.print_face(between_holes(holes, out_circle).unwrap_or_else(|| on_base(bore_reach(&bore), inner)))?;
+    run.layers(disc_grain(ctx, bore.is_some(), holes > 0));
     let disc_body = run.body();
     run.place(disc_index, Place::shift([e, 0.0, 0.0]));
     run.progress(0.6, "housing");
@@ -205,6 +231,7 @@ fn build_drive(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, 
     pieces.extend(housing);
     slab(&mut run, &name, &pieces, thickness)?;
     run.print_face(on_base(d.wall_radius(fit.backlash), outer))?;
+    run.layers(housing_grain(ctx));
     let housing_body = run.body();
     let output = if holes > 0 {
         json!({"holes": holes, "hole_diameter_mm": hole_d, "pin_diameter_mm": out_pin, "circle_diameter_mm": 2.0 * out_circle,

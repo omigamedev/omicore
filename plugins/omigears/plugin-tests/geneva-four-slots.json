@@ -11,8 +11,42 @@
     "model": {
       "body_count": 2,
       "total": {
-        "volume_mm3": 40565.14
-      }
+        "volume_mm3": 39915.3
+      },
+      "bodies": [
+        {
+          "name": "Geneva driver 4 slots c50",
+          "volume_mm3": 26839.32,
+          "bbox": {
+            "min": [
+              -41.3553,
+              -41.3553,
+              0.0
+            ],
+            "max": [
+              41.3553,
+              41.3553,
+              9.35
+            ]
+          }
+        },
+        {
+          "name": "Geneva wheel 4 slots c50",
+          "volume_mm3": 13075.98,
+          "bbox": {
+            "min": [
+              19.446,
+              -30.554,
+              3.35
+            ],
+            "max": [
+              80.554,
+              30.554,
+              9.35
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

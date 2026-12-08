@@ -11,14 +11,15 @@ audit covers every printed body of every Omi plugin:
 
 The rule itself is in the plan, [section 5.3](../vehicle-parts-plan.md#53-layer-lines). No
 generator's geometry or print orientation changed in this work. The fixes below are proposals,
-scheduled one by one. OmiDrive's have since landed or been accepted: see
-[its table](#omidrive-declared-in-code) and [its accepted list](#omidrive-its-accepted-list).
+scheduled one by one. OmiDrive's, OmiWheels' and OmiGears' have since landed or been accepted:
+see [OmiDrive's table](#omidrive-declared-in-code) and [its accepted list](#omidrive-its-accepted-list),
+[OmiWheels'](#omiwheels-declared-in-code) and [OmiGears'](#omigears-declared-in-code).
 
 ## The design
 
 Two checks run, one that knows the loads and one that does not.
 
-**1. Declared grain (omicore `grain`, wired end to end in OmiChassis, OmiDrive and OmiWheels).**
+**1. Declared grain (omicore `grain`, wired end to end in OmiChassis, OmiDrive, OmiWheels and OmiGears).**
 
 Each entry declares the main service loads of each printed body once its print face is marked:
 
@@ -178,7 +179,7 @@ part takes it. A fix is a proposal, with its cost.
 | 1 | OmiDrive | Axle link lugs (3 mm plates, the 4-link fin, the panhard plate) | Cantilevers standing out of the split face. Landing, traction and braking bend them across the layers, roughly 90 N to crack a lower lug. | **Done in OmiDrive**: the lug's sides flare at 45° into the tube and the bosses (stopping short of the upper half's screw heads), its plate thickened until its root carries across the layers what the plain plate carried along them (3 to 3.4 mm at 1/10 in PETG, under 0.5 g a lug), its hole three lines of wall each side; the 4-link fin through-bolted (an M3 rod and two nylock nuts) instead of screws in pilots |
 | 2 | OmiWheels | Track guide horns | Fins standing up (4 mm, 1.7 mm on narrow tracks) pushed sideways in every skid-steer turn | **Done in OmiWheels**: each horn's inner root flares at 45° (the overhang limit when less), as little as lets its weakest section across the layers take what the plain horn's root took along them (3.2 mm at 1/10, 2.3 at 1/16 to 1/32; about 0.06 g a link), on the outer band and rising at most 0.7 of the horn; where the band or the wheels leave too little room the horn is made a little thicker (2 to 2.4 mm on a 20 mm track). The idler's and road wheels' rims are chamfered to match, so the fit is unchanged; no host call more (one fewer). A flare is a line wide or none; where a sprocket's hub stands past the horns, they are shorter, their tips 0.5 mm clear of it. Snap links' horns, on their arms, have no room: accepted |
 | 3 | OmiChassis | Arm mount ears (OmiChassis 1) | Every suspension load bends them off the base, across the layers | 45° gussets and root fillets (1–2 g), or the mount printed on its side |
-| 4 | OmiGears | Planetary-gearbox and cycloidal-reducer printed output shafts | They stand on the carrier and take the full output torque and bending across the layers | A hub with a D or hex bore for a steel shaft, or a hex shaft printed lying and keyed in (about €1 or 2 g; one field) |
+| 4 | OmiGears | Planetary-gearbox and cycloidal-reducer printed output shafts | They stand on the carrier and take the full output torque and bending across the layers | **Done in OmiGears**: **Output: Steel shaft in a hub** is the default. The bore (the output shaft's shape: round pressed and glued, D, hex or square snug) runs from a floor 1 mm over the plate's underside up through the plate and a hub as tall as the shaft is thick, so the shaft bears below the hub's root; the hub is twice the shaft (or the shaft and 6 mm) and grows until it carries across its layers what a printed shaft of its size carries along them, short of the pins' holes (16 mm and 3.4 times for the default 8 mm shaft in PETG). A bought shaft (26 mm for the defaults) and two host calls more. Where the hub is held smaller by the pins' holes (48P) it is accepted; where not even three lines round the bore fit (64P) the shaft is printed, with a warning: accepted. **Output: Printed shaft** keeps OmiGears 0.51's, written into older records: accepted |
 | 5 | OmiChassis | Snap cups' fingers: rod ends, links, tie rods, drag links, arms, shock ends (OmiChassis 5) | Each finger flexes standing across the layers as the ball goes in, and holds it by its lip | The screwed ring (already an option) as the default on loaded joints, or a lip ring printed flat |
 | 6 | OmiDrive | Dogbone cups: the default outdrive of the differential and gearbox, the axle stub's cup, the coupling | Two prongs about 2.25 mm thick stand along the axis; every power pulse bends them | **Done in OmiDrive**: the cup grows until the prongs, bent across the layers, break no sooner than the printed bone does along them (the default 1/10 cup is already there; 1/8 21 to 21.5 mm, 1/5 31.5 to 33 mm) |
 | 7 | OmiChassis | C-hub jaws (OmiChassis 4) | They stand on the spine, and cornering pulls them off it | A screw down each jaw into the spine, or the C-hub turned |
@@ -186,12 +187,12 @@ part takes it. A fix is a proposal, with its cost.
 | 9 | OmiChassis | Body post (OmiChassis 2) | 60 mm standing; the reply already says PETG or nylon with four walls | Print it lying, or an M3 threaded rod through it |
 | 10 | OmiPower | Battery holder snap lips | 1.6 mm walls flex across the layers at every cell change (fatigue) | Walls of 2.4 mm and 12° lips (2 g); PETG |
 | 11 | OmiWheels, OmiDrive, OmiChassis | Screws threaded into pilots lying in the layers: OmiWheels hub clamp, set-screw and adaptor screws (tapped by default); OmiDrive's horizontal set screws in standing hubs and cups; OmiChassis knuckles' ball-stud pilots and the hub carrier's camber stud (OmiChassis 6); OmiChassis rod ends' threaded rod hole (OmiChassis 7) | A pull tears the layers above and below the thread; tightening splits the boss along a layer | A nut: the pockets exist in OmiWheels' hubs (**Screw holds in: Nut**; the default stays tapped in OmiWheels, as recorded designs and scripts keep their raw inputs: accepted); a captive nut or insert elsewhere; a nut trap across the rod end's shank |
-| 12 | OmiDrive, OmiGears | Bevel ring gears with δ above 45° (the differential's 40:13 ring, the hypoid ring) | The teeth stand within about 18° of upright | 25° pressure angle, a bigger module, PA or PETG. No orientation fixes a crown-like gear. |
-| 13 | OmiGears | Geneva driver's printed crank pin | It stands, and takes a knock at every slot entry | A hole for a steel dowel or M3 screw (form field) |
+| 12 | OmiDrive, OmiGears | Bevel ring gears with δ above 45° (the differential's 40:13 ring, the hypoid ring) | The teeth stand within about 18° of upright | 25° pressure angle, a bigger module, PA or PETG. No orientation fixes a crown-like gear. OmiGears declares every bevel's and the hypoid gear's teeth by their pitch angle (a mitre pair's slant at 45°): accepted |
+| 13 | OmiGears | Geneva driver's printed crank pin | It stands, and takes a knock at every slot entry | **Done in OmiGears**: **Driver's pin: Steel dowel** is the default, pressed up through the base, flush underneath, the hole on the crank (the base's sketch, no host call more); the automatic pin is the dowel sold nearest under a fifth of the crank radius (4 mm by 10 mm for the defaults, as the printed pin was). The locking disc's root is sized (35 times a printed 4 mm pin). **Driver's pin: Printed** keeps 0.51's, written into older records: accepted |
 | 14 | OmiPower | Servo mount printed ear pins (Ø1.65 micro, Ø2.85 standard) | Sheared at their root layer by the servo's torque | Default `fixing` to the servo's own screws (free) |
 | 15 | OmiChassis | Servo mount posts (OmiChassis 8) | Blocks the servo's width standing on the base, bent by the servo's torque | 45° gussets |
 | 16 | OmiDrive | Gearbox idler journals | Printed standing even with Steel shafts on (the help text says otherwise). Half B's socket only partly holds them. | **Done in OmiDrive**: an M3 screw from half B through each idler's post and journal, free in the journal, threaded in half A's shoulder and floor, its head sunk where a length sold falls short; half B's socket 0.05 mm deeper than the journal goes in, so the screw cannot pinch the idler. Where the idlers' shaft is 4 mm or less (1/12 and smaller) the journal is too thin round an M3: accepted |
-| 17 | OmiGears | Gear-train compound gear | The pinion's torque crosses the layers at its root | 2–3 steel pins or M2 screws through gear and pinion |
+| 17 | OmiGears | Gear-train compound gear | The pinion's torque crosses the layers at its root | **Sized in OmiGears**, against its own teeth: the root ring (bore to root circle) in shear across the layers, at half the strength and the material's share, against the torque the teeth carry bent along theirs (Lewis): 5.2 times for the defaults in PETG. Few pinion teeth on a long face, a small module or ASA fall short: accepted. Steel pins through gear and pinion remain the fix for those |
 | 18 | OmiPower | TT motor cradle walls | Bare 3 mm walls standing, bent by the wheel's side loads | 45° gussets, or 4–5 mm walls (2 g) |
 | 19 | OmiWheels | Rim barrel and lips | A 1.4 mm barrel standing with a sharp inside corner at the face | **Done in OmiWheels**: a 45° chamfer ring inside the barrel's root, 1.5 times the wall, 1.2 to 3 mm (2 mm at 1/10, about 1.2 g), at least the wall on a small rim's face, less beside the vents; the windows stop at its foot. Beside a beadlock's nut pockets or inserts it stops short, under the wall: accepted (tapped: 1.8 mm). A dish meets the barrel at 45° already. The lips' hoop stands: strong |
 | 20 | OmiWheels | Track centre knuckle's press fit | The hole lies in the layers, so its hoop splits along one | **Done in OmiWheels**: the default barrel keeps three lines round the pin's loose hole (rule 4), the default pitch long enough for it (8 mm from 1/16 down, was 7; 10 mm at 1/16 with a 0.6 mm nozzle, was 8.5). A pitch typed too short for three lines keeps the barrel it had (7 mm; 9 mm at 1/8 with printed pins on a 0.2 mm nozzle, where the sprocket's hub has no room between thicker barrels): accepted. The scale's centre grows to what a typed tooth count needs on the longer pitch |
@@ -199,6 +200,7 @@ part takes it. A fix is a proposal, with its cost.
 | 22 | OmiDrive | Jaw and dog coupling jaws; telescoping slip tube (1.6 mm wall); keyed shaft's key on top; in-place U-joint pins at 45° | Roots sheared across the layers; a hoop lying; a key standing | Jaw and dog hubs **done in OmiDrive**: they grow until the jaws break no sooner than the printed shaft. The Oldham tongue with bores of 8 mm and more, the slip tube's wall typed under three lines, the key and the in-place pins are accepted |
 | 23 | OmiChassis | Shock eyes at full droop (OmiChassis 9); trailing arm's shock pilots (OmiChassis 10); U channel walls (OmiChassis 11); ball studs on M2 and M2.5 (OmiChassis 12); angle brackets without gussets, or a leg far taller than they reach (OmiChassis 13) | Only full droop pulls them; light duty; small scales; the user's choice | None now for 9 to 11: accepted with their reasons. A longer set screw (12); gussets as tall as the leg (13) |
 | 24 | OmiWheels, OmiPower, OmiPrint, OmiMold | Pin-drive rim hub; box walls behind lid grooves; split plate tiles on edge and glue-only seams; mold-box vent pins | Low stress or consumable | The pin-drive rim hub is sized in OmiWheels (6.7 times a printed 5 mm axle at 1/10); the rest: see their rows below |
+| 25 | OmiGears | A printed worm's thread at each half's crown; a worm drawn exact with no bore; a gearbox carrier's next sun; a reducer's eccentric with no input bore | A helix stands somewhere whichever way it lies; a standing core twisted; stage torque through the sun's root; the journal's root bent by the disc | **Done in OmiGears** where it can be: the reducer's input bore is 5 mm unless given (none where the journal has no room), and its shaft runs the journal's height; the carrier's sun is sized against its teeth as the compound gear is (1.6 times, two default stages in PETG). Accepted: the crown ridges, an exact worm without a bore, a sun pushed by many planets on a long face or in ASA, an eccentric asked for with no bore |
 
 ### OmiChassis, the order of its accepted list
 
@@ -261,6 +263,22 @@ OmiWheels' `ACCEPTED_WEAK` cites the ranked numbers above, under issue #85.
   sprocket's hub no room between barrels with three lines. Each keeps the barrel it had rather than
   be refused. The scale's own pitch is 8 from 1/16 down.
 
+### OmiGears, its accepted list
+
+OmiGears' `ACCEPTED_WEAK` cites the ranked numbers above, under issue #85.
+- **4, printed output shafts**: **Output: Printed shaft**, kept for designs and scripts recorded
+  with OmiGears 0.51 (written into their records, format 4 and older), and made where a steel
+  shaft's hub has no room inside the pins' holes (the default 8 mm shaft at 64P), with a warning.
+  A hub held smaller than it needs by the pins' holes (48P; a 16 mm shaft on the reducer in ASA):
+  the steel still spans its root.
+- **12, cone gears' teeth**: every bevel gear's (a mitre pair's slant at 45°) and the hypoid gear's.
+- **13, a printed Geneva pin**: **Driver's pin: Printed**, kept as 4 is.
+- **17, a compound gear's pinion** that falls short of its teeth: few teeth on a long face, a small
+  module, ASA.
+- **25**: a printed worm's thread at each half's crown; an exact worm with no bore; a carrier's
+  next sun pushed by many planets on a long face, or in ASA; a reducer's eccentric with no input
+  bore.
+
 ## The tables
 
 ### OmiChassis (declared in code)
@@ -307,25 +325,34 @@ Read from the declarations the sweep test checks. "Flat" means the part's own Z 
 | bracket | Bumper | flat, TPU | bent | strong (TPU) | — |
 | bracket | Shock standoff | standing on its end | bent sideways; pressed | weak but mitigated: the shock's M3 screw runs through it | — |
 
-### OmiGears (read from the code; declarations to follow)
+### OmiGears (declared in code)
 
-| Plugin | Entry | Body | On the bed | Main loads and their direction | Verdict | Proposed fix (cost) |
-|---|---|---|---|---|---|---|
-| OmiGears | spur, helical, herringbone, worm-wheel, cycloidal; rack's and internal's pinions | gear (and hub) | on its face, layers square to the axis | teeth bent radially in the layers; the bore's hoop, standing | strong | — |
-| OmiGears | internal, planetary, planetary-gearbox | ring, housing; sun, planets | on its face | teeth in the layers; planets on steel pins | strong | — |
-| OmiGears | rack | bar | on its side | teeth in the layers | strong | — |
-| OmiGears | bevel, δ 45° (default) | bevel gear | on its back | tooth height at 45° to the layers | weak-ish | pressure angle, module, root fillet |
-| OmiGears | bevel, δ above 45°; hypoid ring | gear | on its back | teeth standing within 17–45° of upright | **weak** | as above; PA-CF; no orientation fix |
-| OmiGears | hypoid pinion | pinion | on its back | teeth mostly in the layers | strong | — |
-| OmiGears | worm (printed fit) | two halves | lying on the cut | torsion about a lying axis; ridges at each half's crown stand | weak at the crown ridges | a larger module; a steel shaft through the bore |
-| OmiGears | cycloidal-drive, cycloidal-reducer | disc, pin housing | on its face | lobes and pins in the layers | strong | — |
-| OmiGears | planetary-gearbox, cycloidal-reducer | output: plate with a printed shaft | on its plate | output torque and bending across the layers | **weak** | a bore for a steel shaft, or a hex shaft printed lying |
-| OmiGears | planetary-gearbox, stages > 1 | carrier with the next sun | on its plate | stage torque across the layers at the sun's root (large section) | weak, offset by size (unsure) | a root fillet, or key the sun |
-| OmiGears | cycloidal-reducer | eccentric | on its base | the journal's root sheared across the layers | fair with a steel input shaft through it | default a bore |
-| OmiGears | gear-train | compound gear | on its gear | torque across the layers at the pinion's root | **weak** | steel pins or M2 screws through both |
-| OmiGears | gear-train, pulley, sprocket, ratchet | gears, plates, pulley, sprocket, wheel, pawl | flat | in the layers | strong | — |
-| OmiGears | geneva | driver's crank pin | on its base | the pin standing, sheared at every slot entry | **weak** | a hole for a steel dowel |
-| OmiGears | geneva | wheel | flat | in the layers | strong | — |
+Read from the declarations the sweep test checks: every entry's defaults, at every tooth size
+(module, 32P, 48P, 64P, Tamiya), made each way (printed, exact, custom), in PETG and ASA; every
+host case's inputs; and the sizes a mitigation depends on: the gearboxes' outputs at every shape
+and size from 3 to 16 mm, steel and printed; planets, stages and face widths; the reducer's
+journals, bores and bearings; the gear train's pinions and faces; the Geneva drive's slots,
+centres and pins; the worm made each way with and without a bore; bevels from 12:48 to 48:12.
+Up is the part's own Z.
+
+| Entry | Body | On the bed | Main loads and their direction | Verdict | Fix |
+|---|---|---|---|---|---|
+| spur, helical, herringbone, worm-wheel, cycloidal; every pinion, sun and planet | gear (and hub) | on its face | teeth bent in the layers; the bore's hoop standing; a hub twisted across | strong; a hub sized against a printed shaft of its bore (4.6 times for a 5 mm bore's automatic hub) | — |
+| internal, planetary, planetary-gearbox | ring, housing | on its face | teeth and rim bent in the layers | strong | — |
+| rack | bar | on its side | teeth and bar in the layers | strong | — |
+| bevel; hypoid | gear, pinion | on its back | teeth rising out of the layers with the pitch cone: 45° on a mitre pair, 72° to 76° on a ring | **weak** (12), but a flat pinion's (under 30°) and the hypoid pinion's: strong | as 12 |
+| worm, printed | two halves | lying on the cut | the core twisted about a lying axis; the thread beside the cut in the layers, at the crown across; the bore walled | strong; crown **weak** (25) | a larger module |
+| worm, exact | worm | standing on an end | the core twisted across; the thread in the layers | steel with a bore (the shaft drives it at every height); without one **weak** (25) | a bore |
+| cycloidal-drive, cycloidal-reducer | disc, pin housing | on its face | lobes and pins in the layers; the bore and the pins' holes standing | strong | — |
+| planetary-gearbox, cycloidal-reducer | output, steel | on its plate | the hub twisted and bent across, the steel shaft bearing below its root; the bore and the pins' holes standing | sized (16 mm and 3.4 times a printed 8 mm shaft in PETG); held by the pins' holes **weak** (4) | — |
+| planetary-gearbox, cycloidal-reducer | output, printed | on its plate | the shaft twisted and bent across | **weak** (4): older records, and no room for a hub | Output: Steel shaft in a hub |
+| planetary-gearbox, stages > 1 | carrier with the next sun | on its plate | the sun's teeth in the layers; its root twisted across | sized against its teeth (1.6 times, two default stages in PETG); short of them **weak** (25) | fewer planets, a shorter face |
+| cycloidal-reducer | eccentric | on its base | the journal bent off the base, across | steel: the 5 mm input shaft runs its height; with no bore **weak** (25) | an input bore |
+| gear-train | compound gear | on its gear | teeth in the layers; the pinion's root twisted across | sized against its teeth (5.2 times for the defaults); short of them **weak** (17) | — |
+| gear-train | plates | flat | the shafts' holes standing; bent in the layers | strong | — |
+| pulley, sprocket, ratchet | pulley, sprocket, wheel (and hub), pawl | flat | teeth, flanges and pawl in the layers; holes standing | strong; a hub sized as a gear's | — |
+| geneva | driver | on its base | a steel pin's hole standing; the locking disc bent off the base, across | strong; the disc sized (35 times a printed 4 mm pin); a printed pin **weak** (13) | Driver's pin: Steel dowel |
+| geneva | wheel | flat | the slots and hollows in the layers | strong | — |
 
 ### OmiDrive (declared in code)
 

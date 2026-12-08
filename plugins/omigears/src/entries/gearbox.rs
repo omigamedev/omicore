@@ -6,6 +6,7 @@
 //! turn on are holes for steel pins or screws, not printed studs.
 
 use super::cycloid::{between_holes, drive_fields, OUTPUT_PIN};
+use super::mech::short;
 use super::cylindrical::{Style, Wheel};
 use super::ring::{ring_part, rim_of, Set, PLANETS, PLANET_TEETH, RIM_HELP, SUN_TEETH};
 use super::{blame, bore_reach, diametral_pitch, disc_fit_fields, entry, module_fields, module_of, on_base, place_fields, print_notes, readme, refuse, round, size_tag, slab, tooth_fields, warn, Context, FACE_WIDTH, MODULE, PRESSURE_ANGLE};
@@ -16,6 +17,7 @@ use crate::outline::{polar, polygon, Piece};
 use crate::schema::{above, choice, flag, int, num, opt, Entry, Field, Opt, Params, When, FAR};
 use crate::sketch::{Plane, Sketch};
 use crate::{Failure, Host};
+use omicore::grain;
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
@@ -27,10 +29,15 @@ fn output_fields() -> Vec<Field> {
         opt("hex", "Hexagon").image("pictures/shaft-hex.png"),
         opt("square", "Square").image("pictures/shaft-square.png"),
     ];
+    const OUTPUTS: [Opt; 2] = [
+        opt("steel", "Steel shaft in a hub").tip("A hub on the output plate takes a bought steel shaft"),
+        opt("printed", "Printed shaft").tip("The shaft printed standing on the plate: its layers part under torque"),
+    ];
     vec![
-        choice("output_shape", "Output shaft", "round", &SHAFTS).help("The section of the shaft the gearbox drives its load with").section("Output"),
+        choice("output", "Output", "steel", &OUTPUTS).help("A steel shaft held in a hub, or a shaft printed on the output plate").link(readme::GEARBOX).section("Output"),
+        choice("output_shape", "Output shaft", "round", &SHAFTS).help("The section of the shaft the gearbox drives its load with; a steel one other than round keys itself in its hub"),
         above("output_diameter", "Output shaft size (mm)", 8.0, 0.0, FAR).help("The output shaft's diameter, or its width across flats, in mm. 8 is typical"),
-        above("output_length", "Output shaft length (mm)", 15.0, 0.0, FAR).help("How far the output shaft stands out, in mm. 10 to 20 is typical"),
+        above("output_length", "Output shaft length (mm)", 15.0, 0.0, FAR).help("How far the output shaft stands out, past a steel shaft's hub, in mm. 10 to 20 is typical"),
         above("carrier", "Carrier plate thickness (mm)", 4.0, 0.0, FAR).help("The thickness of each plate that holds pins (the carriers, the output plate), in mm. 3 to 5 is typical"),
     ]
 }
@@ -99,6 +106,9 @@ pub fn gear_train() -> Entry {
     entry("gear-train", "Gear train", "Gear train", false, f)
 }
 
+/// The cycloidal reducer's input bore unless one is given, mm: OmiGears 0.51.0's was none.
+const INPUT_BORE: f64 = 5.0;
+
 pub fn cycloidal_reducer() -> Entry {
     let mut f = drive_fields();
     f.extend([
@@ -111,7 +121,9 @@ pub fn cycloidal_reducer() -> Entry {
         int("output_pins", "Output pins", 6, 3, 24).help("Steel pins held in the output plate, each running round a hole of the disc. 4 to 8 is usual"),
         above("output_pin_diameter", "Output pin diameter (mm)", 5.0, 0.0, FAR).help(OUTPUT_PIN),
     ]);
-    f.extend(bore_fields(&BORE, "Input bore (mm, 0 = none)").into_iter().enumerate().map(|(i, x)| if i == 0 { x.section("Input") } else { x }));
+    // A 5 mm input shaft, a NEMA 17 motor's, runs through the journal: steel carries the disc's
+    // push past the journal's root.
+    f.extend(bore_fields(&BORE, "Input bore (mm, 0 = none)").into_iter().enumerate().map(|(i, x)| if i == 0 { x.section("Input").starting(INPUT_BORE) } else { x }));
     f.extend(output_fields());
     f.extend(disc_fit_fields());
     f.extend(place_fields(Some(None)));
@@ -133,7 +145,7 @@ fn axial_gap(fit: &Fit) -> f64 {
 
 /// What the hole of a steel pin pressed into a plate takes: the press fit, when printed. A
 /// machined or custom plate's holes are the pin's size, as they always were.
-fn pressed(fit: &Fit) -> f64 {
+pub(crate) fn pressed(fit: &Fit) -> f64 {
     if fit.name == "print" {
         fit.seat
     } else {
@@ -149,6 +161,120 @@ fn plate_with(run: &mut Run, name: &str, plate: &[Piece], thickness: f64, top: &
     let sketch = run.sketch(&Sketch::of(format!("{name} {top_name} profile"), Plane::Across(thickness), top))?;
     run.feature("solid.extrude", json!({"sketch": sketch, "distance": round(height), "operation": "join", "targets": [body], "name": format!("{name} {top_name}")}))?;
     Ok(body)
+}
+
+/// The output plate, the part being built: `plate` (its disc and the pins' holes, `holes` their
+/// centres and radius) `thickness` thick, and on it the output, as the inputs choose.
+///
+/// A printed shaft stands on the plate, twisted and bent across its layers at its root: OmiGears
+/// 0.51.0's output, kept for the designs recorded with it. A steel shaft goes into a hub: a bore
+/// from a floor near the plate's underside up through the plate and the hub, so the shaft bears in
+/// the plate below the hub's root and at the hub's top. The hub starts as large as a hub on a bore
+/// is (twice the shaft, or the shaft and 6 mm), and grows until, twisted or bent across its
+/// layers, it carries what a printed shaft of the output's size carries along them, short of the
+/// pins' holes by a wall. Where not even a hub three lines thick round the bore fits inside the
+/// holes, the shaft is printed, with a warning.
+///
+/// Gives the body, what the reply says of the output, and the warning.
+fn output_part(run: &mut Run, ctx: &Context, p: &Params, fit: &Fit, name: &str, plate: &[Piece], thickness: f64, holes: (&[[f64; 2]], f64)) -> Result<(String, Value, Option<String>), Failure> {
+    let shaft = output_shaft(p);
+    let length = p.num("output_length");
+    let line = ctx.printer.line;
+    let pins = grain::hoop("the pins' holes, their pins pressed in and pushed round", grain::Z);
+    let bore = Bore { clearance: if shaft.shape == Shape::Round { pressed(fit) } else { fit.clearance }, ..shaft };
+    let room = holes.0.iter().map(|c| c[0].hypot(c[1]) - holes.1).fold(f64::MAX, f64::min) - ctx.printer.min_wall();
+    let least = bore.reach() + 3.0 * line;
+    let mut warning = None;
+    if p.choice("output") != "printed" {
+        if room >= least {
+            let times = |r: f64| ctx.shaft_times(bore.reach(), r, shaft.size).unwrap_or(f64::MAX);
+            let mut r = (shaft.size.max(shaft.size / 2.0 + 3.0)).max(least).min(room);
+            while times(r) < 1.0 && r + 0.25 <= room {
+                r += 0.25;
+            }
+            let floor = ctx.printer.snap_up(1.0).min(thickness / 2.0);
+            let hub = shaft.size.max(3.0);
+            let hole = bore.outline([0.0, 0.0], 0.0);
+            let sketch = run.sketch(&Sketch::of(format!("{name} plate profile"), Plane::Across(0.0), plate))?;
+            let body = run.feature("solid.extrude", json!({"sketch": sketch, "distance": round(floor), "operation": "new", "name": format!("{name} floor"), "body_name": name}))?;
+            let mut pieces = plate.to_vec();
+            pieces.extend(hole.iter().cloned());
+            let sketch = run.sketch(&Sketch::of(format!("{name} plate bore profile"), Plane::Across(floor), &pieces))?;
+            run.feature("solid.extrude", json!({"sketch": sketch, "distance": round(thickness - floor), "operation": "join", "targets": [body], "name": format!("{name} plate")}))?;
+            let mut pieces = vec![Piece::Circle { c: [0.0, 0.0], r }];
+            pieces.extend(hole);
+            let sketch = run.sketch(&Sketch::of(format!("{name} hub profile"), Plane::Across(thickness), &pieces))?;
+            run.feature("solid.extrude", json!({"sketch": sketch, "distance": round(hub), "operation": "join", "targets": [body], "name": format!("{name} hub")}))?;
+            // It lies on its plate, the hub on top: the floor under the bore is whole.
+            run.print_face([0.0, 0.0, 0.0])?;
+            let short_of = if times(r) < 1.0 { format!(", {} mm across, as large as the pins' holes leave room for", round(2.0 * r)) } else { String::new() };
+            let sized = |load: omicore::grain::Load| {
+                if times(r) >= 1.0 {
+                    load.sized(format!(
+                        "{} mm across, it carries across its layers {} times what a printed {} mm shaft carries along them; the steel shaft bears at its top and in the plate below its root, so its root is bent no more than a printed shaft's would be",
+                        round(2.0 * r),
+                        super::floor1(times(r)),
+                        round(shaft.size)
+                    ))
+                } else {
+                    load
+                }
+            };
+            run.layers(
+                ctx.grain("flat on its plate")
+                    .load(pins)
+                    .load(grain::hoop("the bore, pushed by the steel shaft", grain::Z))
+                    .load(sized(grain::twist(format!("the hub, twisted between the plate and the shaft{short_of}"), grain::Z)))
+                    .load(sized(grain::bend(format!("the hub, bent at its root by what the shaft carries{short_of}"), grain::Z))),
+            );
+            let depth = thickness - floor + hub;
+            let buy = round(depth + length);
+            let info = json!({
+                "made": "steel",
+                "hub_diameter_mm": round(2.0 * r),
+                "hub_height_mm": round(hub),
+                "bore": bore.describe(),
+                "bore_depth_mm": round(depth),
+                "shaft_length_mm": buy,
+                "hardware": [format!(
+                    "1 × {} mm {} steel shaft, {} mm long: {} into the output's hub, {} mm deep, it stands out {} mm",
+                    round(shaft.size),
+                    match shaft.shape {
+                        Shape::D => "D",
+                        Shape::Hex => "hex",
+                        Shape::Square => "square",
+                        _ => "round",
+                    },
+                    short(buy),
+                    if shaft.shape == Shape::Round { "pressed and glued" } else { "slid" },
+                    round(depth),
+                    short(length)
+                )],
+            });
+            return Ok((body, info, warning));
+        }
+        warning = Some(format!(
+            "a hub for the {} mm steel output shaft does not fit inside the pins' holes, three lines round its bore: the shaft is printed, and its layers part under less torque",
+            round(shaft.size)
+        ));
+    }
+    let body = plate_with(run, name, plate, thickness, &shaft.outline([0.0, 0.0], 0.0), length, "shaft")?;
+    // A carrier lies on its plate, the shaft on top: its middle has no hole.
+    run.print_face([0.0, 0.0, 0.0])?;
+    run.layers(
+        ctx.grain("flat on its plate")
+            .load(pins)
+            .load(grain::twist("the printed shaft, twisted between the plate and its load", grain::Z))
+            .load(grain::bend("the printed shaft, bent at its root by its load", grain::Z)),
+    );
+    Ok((body, json!({"made": "printed", "shaft_mm": round(shaft.size), "length_mm": round(length)}), warning))
+}
+
+/// Lifts the output shaft's hardware to the reply's list.
+fn hardware_up(out: &mut Value) {
+    if let Some(hardware) = out["output_shaft"].as_object_mut().and_then(|o| o.remove("hardware")) {
+        out["hardware"] = hardware;
+    }
 }
 
 fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Failure> {
@@ -190,7 +316,6 @@ fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     if shaft.reach() > plate_radius {
         return Err(Failure::Input("output_diameter", format!("must be at most {:.3} mm, the carrier's diameter", 2.0 * plate_radius)));
     }
-    let length = p.num("output_length");
     let mut carrier_plate = vec![Piece::Circle { c: [0.0, 0.0], r: plate_radius }];
     // The pins are pressed into the carrier's holes.
     carrier_plate.extend((0..g.planets as usize).map(|i| Piece::Circle { c: set.planet_centre(i), r: (pin + pressed(&fit)) / 2.0 }));
@@ -208,14 +333,14 @@ fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     let rise = face + gap + plate + gap;
     let height = stages as f64 * (face + gap + plate) + (stages - 1) as f64 * gap;
     run.progress(0.05, "ring");
-    let ring_index = ring_part(&mut run, &ring_stem, &ring, height, set.ring_turn)?;
+    let ring_index = ring_part(&mut run, ctx, &ring_stem, &ring, height, set.ring_turn, None)?;
     let ring_body = run.body();
     run.progress(0.25, "sun");
-    let sun_index = sun.build(&mut run, 0.0)?;
+    let sun_index = sun.build(&mut run, ctx, 0.0)?;
     let sun_body = run.body();
     run.progress(0.4, "planets");
     // One planet is drawn; the others, in every stage, are placements of the same part.
-    let first_planet = planet.build(&mut run, 0.0)?;
+    let first_planet = planet.build(&mut run, ctx, 0.0)?;
     let planet_body = run.body();
     let mut planets: Vec<Vec<usize>> = Vec::new();
     for stage in 0..stages {
@@ -237,16 +362,27 @@ fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     let mut bodies = vec![ring_body, sun_body, planet_body];
     run.progress(0.6, "output");
     let (output, name) = run.part(&output_stem)?;
-    bodies.push(plate_with(&mut run, &name, &carrier_plate, plate, &shaft.outline([0.0, 0.0], 0.0), length, "shaft")?);
-    // A carrier lies on its plate, the shaft or the next sun on top: its middle has no hole.
-    run.print_face([0.0, 0.0, 0.0])?;
+    let pin_centres: Vec<[f64; 2]> = (0..g.planets as usize).map(|i| set.planet_centre(i)).collect();
+    let (body, output_info, output_warning) = output_part(&mut run, ctx, p, &fit, &name, &carrier_plate, plate, (&pin_centres, (pin + pressed(&fit)) / 2.0))?;
+    bodies.push(body);
     run.place(output, Place::shift([0.0, 0.0, (stages - 1) as f64 * rise + face + gap]));
     let mut carriers = Vec::new();
     if stages > 1 {
         run.progress(0.8, "carriers");
         let (index, name) = run.part(&carrier_stem)?;
         bodies.push(plate_with(&mut run, &name, &carrier_plate, plate, &next_sun, gap + face, "sun")?);
+        // A carrier lies on its plate, the next sun on top: its middle has no hole. The sun's teeth
+        // lie in its layers; the torque its planets push it with goes down through its core into
+        // the plate, across them.
         run.print_face([0.0, 0.0, 0.0])?;
+        let sun_gear = g.spur(g.sun_teeth);
+        let teeth = super::Teeth::of(&sun_gear, face, g.planets);
+        run.layers(
+            ctx.grain("flat on its plate")
+                .load(grain::hoop("the pins' holes, their pins pressed in and pushed round", grain::Z))
+                .load(grain::bend("the next sun's teeth, bent at their roots by its planets", grain::X))
+                .load(ctx.teeth_twist(grain::twist("the next sun, twisted between its teeth and the plate", grain::Z), 0.0, sun_gear.circles().root, &teeth)),
+        );
         for stage in 0..stages - 1 {
             let place = Place::shift([0.0, 0.0, stage as f64 * rise + face + gap]);
             if stage == 0 {
@@ -283,8 +419,10 @@ fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
         .map(|t| format!("{t} teeth is below the undercut limit ({limit:.1}): real cut gears would be undercut; these profiles are not"))
         .collect();
     warnings.dedup();
+    warnings.extend(output_warning);
     let mut out = json!({
         "bodies": bodies,
+        "output_shaft": output_info,
         "sun_teeth": g.sun_teeth,
         "planet_teeth": g.planet_teeth,
         "ring_teeth": g.ring_teeth(),
@@ -303,6 +441,7 @@ fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
         "warnings": warnings,
         "fit": fit.describe(),
     });
+    hardware_up(&mut out);
     if sun.bore.is_some() {
         out["bore"] = sun.bore.describe();
     }
@@ -373,12 +512,12 @@ fn build_train(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, 
         places.push(Place::about_z(turn).then(&Place::shift([x, 0.0, (j - 1) as f64 * level])));
     }
     run.progress(0.1, "pinion");
-    let mut elements = vec![pinion.build(&mut run, 0.0)?];
+    let mut elements = vec![pinion.build(&mut run, ctx, 0.0)?];
     let mut bodies = vec![run.body()];
     // The output gear is made before the compound gears, so that it stays the same part whatever
     // the stages.
     run.progress(0.3, "output gear");
-    let last = output.build(&mut run, 0.0)?;
+    let last = output.build(&mut run, ctx, 0.0)?;
     bodies.push(run.body());
     run.place(last, places[stages - 1]);
     if compound {
@@ -390,6 +529,16 @@ fn build_train(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, 
         run.feature("solid.extrude", json!({"sketch": sketch, "distance": round(gap + face), "operation": "join", "targets": [body], "name": format!("{name} pinion")}))?;
         // It lies on its gear, the pinion on top.
         run.print_face(on_base(running.reach(), gear(zg).circles().root))?;
+        // Both sets of teeth lie in the layers; the torque goes from the gear up into the pinion
+        // across them, through the pinion's core.
+        let pinion_gear = gear(zp);
+        let teeth = super::Teeth::of(&pinion_gear, face, 1);
+        run.layers(
+            ctx.grain("flat on its gear")
+                .load(grain::bend("the teeth, bent at their roots by the mesh", grain::X))
+                .load(grain::hoop("the bore, turning on its shaft", grain::Z))
+                .load(ctx.teeth_twist(grain::twist("the pinion, twisted between its teeth and the gear", grain::Z), running.reach(), pinion_gear.circles().root, &teeth)),
+        );
         bodies.push(body);
         run.place(index, places[0]);
         elements.push(index);
@@ -413,6 +562,11 @@ fn build_train(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, 
         slab(&mut run, &name, &pieces, plate)?;
         // Midway between the shafts, 2 mm in from the long edge: clear of the corner holes.
         run.print_face([centre / 2.0, 2.0 - reach, 0.0])?;
+        run.layers(
+            ctx.grain("flat")
+                .load(grain::hoop("the shafts' holes, pushed by the shafts", grain::Z))
+                .load(grain::bend("the plate, bent between the shafts and the spacers", grain::X)),
+        );
         bodies.push(run.body());
         run.place(index, Place::shift([0.0, 0.0, -gap - plate]));
         plates.push(index);
@@ -474,6 +628,8 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     // the drive's axis: off the journal's centre by the eccentricity.
     let journal = p.num("journal");
     let bore = Bore::of(p, &BORE, &fit);
+    // The default bore gives way to none where the journal has no room for it.
+    let bore = if !p.given("bore") && (bore.reach() + e + 1.2 > journal / 2.0 || bore.check(&BORE, journal).is_err()) { Bore::NONE } else { bore };
     if bore.is_some() && bore.reach() + e + 1.2 > journal / 2.0 {
         return Err(Failure::Input("bore", format!("is too large for the journal: {:.3} mm from the axis is the most that leaves a wall where the journal is thinnest", journal / 2.0 - e - 1.2)));
     }
@@ -512,6 +668,7 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     pieces.extend(housing);
     slab(&mut run, &name, &pieces, thickness)?;
     run.print_face(on_base(d.wall_radius(fit.backlash), outer))?;
+    run.layers(super::cycloid::housing_grain(ctx));
     let mut bodies = vec![run.body()];
     run.progress(0.35, "disc");
     // The disc is drawn about its own centre, and sits with the eccentric pointing along +X.
@@ -521,6 +678,7 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     pieces.extend(centres.iter().map(|c| Piece::Circle { c: *c, r: hole / 2.0 }));
     slab(&mut run, &name, &pieces, thickness)?;
     run.print_face(between_holes(count, circle).unwrap_or_else(|| on_base(running.reach(), inner)))?;
+    run.layers(super::cycloid::disc_grain(ctx, true, true));
     bodies.push(run.body());
     run.place(disc, Place::shift([e, 0.0, 0.0]));
     run.progress(0.6, "eccentric");
@@ -536,14 +694,27 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     bodies.push(plate_with(&mut run, &name, &base, plate, &pin, gap + thickness, "journal")?);
     // It lies on its base, round the input bore (`hole` is the disc's holes' size here).
     run.print_face(on_base(bore_reach(&bore), base_radius))?;
+    // The journal stands on the base and the disc pushes it sideways, bending its root across the
+    // layers; the input shaft, in a bore through base and journal, carries that push at every
+    // height, and the torque with it.
+    let push = grain::bend("the journal, pushed sideways by the disc, at its root on the base", grain::Z);
+    let mut eccentric_grain = ctx.grain("flat on its base");
+    eccentric_grain = if bore.is_some() {
+        eccentric_grain
+            .load(push.steel(format!("the input shaft in its {} mm bore runs through the base and the journal's full height", round(bore.size))))
+            .load(grain::hoop("the bore, pushed by the input shaft", grain::Z))
+    } else {
+        eccentric_grain.load(push)
+    };
+    run.layers(eccentric_grain);
     run.place(eccentric, Place::shift([0.0, 0.0, -gap - plate]));
     run.progress(0.8, "output");
     // The output: a plate over the disc with a hole for each pin, pressed in, and the shaft on it.
     let (output, name) = run.part(&stems[3])?;
     let mut holes = vec![Piece::Circle { c: [0.0, 0.0], r: plate_radius }];
     holes.extend(centres.iter().map(|c| Piece::Circle { c: *c, r: (out_pin + pressed(&fit)) / 2.0 }));
-    bodies.push(plate_with(&mut run, &name, &holes, plate, &shaft.outline([0.0, 0.0], 0.0), p.num("output_length"), "shaft")?);
-    run.print_face([0.0, 0.0, 0.0])?;
+    let (body, output_info, output_warning) = output_part(&mut run, ctx, p, &fit, &name, &holes, plate, (&centres, (out_pin + pressed(&fit)) / 2.0))?;
+    bodies.push(body);
     run.place(output, Place::shift([0.0, 0.0, thickness + gap]));
     let n = f64::from(d.pins);
     if p.flag("joints") {
@@ -578,6 +749,11 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
         "assembly_note": format!("every part prints flat. {disc_on}; {count} steel pins of {out_pin} mm, held in the output plate's holes, each run round a hole of the disc. One disc is not balanced: keep the speed low or add a counterweight"),
         "fit": fit.describe(),
     });
+    out["output_shaft"] = output_info;
+    hardware_up(&mut out);
+    if let Some(warning) = output_warning {
+        warn(&mut out, vec![warning]);
+    }
     if bearing > 0.0 {
         out["bearing_mm"] = json!(bearing);
     }
