@@ -1,0 +1,47 @@
+{
+  "entry": "print-check",
+  "description": "The plate on the bed, 16 mm tall on a 60 mm footprint: no section of it is slender across its layers, so no neck and no warning",
+  "params": {},
+  "design": "plate.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "checked": 1,
+        "bodies": [
+          {
+            "body": "Plate",
+            "errors": 0,
+            "warnings": 0,
+            "problems": []
+          }
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 86400.0
+      },
+      "bodies": [
+        {
+          "name": "Plate",
+          "volume_mm3": 86400.0,
+          "bbox": {
+            "min": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              90.0,
+              60.0,
+              16.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

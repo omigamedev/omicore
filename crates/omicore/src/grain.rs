@@ -221,6 +221,21 @@ pub fn across(material: &str) -> Option<(f64, &'static str)> {
     })
 }
 
+/// A round tensile strength along the layers of a solid print in `material` (MPa), for rough
+/// estimates only: PAHT-CF from Bambu Lab's datasheet (88 MPa XY); the rest typical datasheet
+/// values of common brands, rounded down: PLA 50, PETG 45, ABS and ASA 40, nylon and the rest 50.
+/// None for TPU, as [`across`].
+pub fn along(material: &str) -> Option<f64> {
+    across(material)?;
+    Some(match Material::from_name(material) {
+        Some(Material::Pla) => 50.0,
+        Some(Material::Petg) => 45.0,
+        Some(Material::Asa) | Some(Material::Abs) => 40.0,
+        Some(Material::PaFilled) => 88.0,
+        Some(Material::Pa) | None => 50.0,
+    })
+}
+
 /// The share for the reply's line: "about 0.46 of its strength along them in PETG".
 fn share(material: &str) -> String {
     match across(material) {
@@ -531,6 +546,14 @@ mod tests {
             judge(&bend("the arm", X).steel("a pin"), Z, "PETG").0,
             Verdict::Strong
         );
+    }
+
+    #[test]
+    fn each_material_has_a_rough_strength_along_the_layers_but_tpu() {
+        assert_eq!(along("PLA"), Some(50.0));
+        assert_eq!(along("PETG"), Some(45.0));
+        assert_eq!(along("PA-CF"), Some(88.0));
+        assert_eq!(along("TPU 95A"), None);
     }
 
     #[test]

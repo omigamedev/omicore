@@ -1,0 +1,50 @@
+{
+  "entry": "print-check",
+  "description": "A 5 mm pin 40 mm tall standing on a block: slender across its layers, what stands over its section more than eight times its thickness, a warning that says roughly what push at its top breaks it in the profile's PETG",
+  "params": {},
+  "design": "pin-post.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "passed": true,
+        "checked": 1,
+        "bodies": [
+          {
+            "body": "Pin post",
+            "errors": 0,
+            "warnings": 1,
+            "neck": {
+              "warns": true,
+              "material": "PETG"
+            }
+          }
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 5285.398
+      },
+      "bodies": [
+        {
+          "name": "Pin post",
+          "volume_mm3": 5285.398,
+          "bbox": {
+            "min": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              30.0,
+              30.0,
+              45.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

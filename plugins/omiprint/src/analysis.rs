@@ -83,6 +83,26 @@ pub enum Probe {
 pub struct Hints {
     pub cylinders: Vec<Cylinder>,
     pub probe: Option<Probe>,
+    /// The profile's material, for a neck's rough strength across its layers.
+    pub material: Option<Material>,
+}
+
+/// A material's name, its strength along its layers (MPa) and the share of it kept across them,
+/// rough ([`omicore::grain::along`], [`omicore::grain::across`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Material {
+    pub name: String,
+    pub along: f64,
+    pub across: f64,
+    pub source: &'static str,
+}
+
+impl Material {
+    /// The printer profile's material, or None for one whose layers bond well (TPU).
+    pub fn of(name: &str) -> Option<Material> {
+        let (across, source) = omicore::grain::across(name)?;
+        Some(Material { name: name.to_string(), along: omicore::grain::along(name)?, across, source })
+    }
 }
 
 /// Which passes to run.
@@ -144,6 +164,8 @@ pub struct Problem {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Report {
     pub problems: Vec<Problem>,
+    /// The weakest neck across the layers ([`crate::neck`]), if any section is one.
+    pub neck: Option<crate::neck::Neck>,
     /// The body's height and footprint as it stands (mm).
     pub height: f64,
     pub footprint: [f64; 2],
@@ -478,6 +500,15 @@ pub fn check_sampled(mesh: &Mesh, up: V3, bed: f64, lim: &Limits, hints: &Hints,
                 problems.push(p);
             }
         }
+    }
+
+    // ---- necks across the layers ----------------------------------------------------------------
+    if passes.slices && hints.probe.is_none() {
+        let found = crate::neck::necks(mesh, up, bed, lim.layer);
+        if let Some(n) = crate::neck::warning(&found) {
+            problems.push(neck_problem(n, hints.material.as_ref()));
+        }
+        report.neck = crate::neck::weakest(&found).cloned();
     }
 
     // ---- calibration pieces ---------------------------------------------------------------------
@@ -1236,6 +1267,46 @@ fn explains(q: &Problem, p: &Problem, up: V3, step: f64) -> bool {
     let corner = |c: usize| [0, 1, 2].map(|k| if c >> k & 1 == 0 { q.lo[k] } else { q.hi[k] });
     let lowest = (0..8).map(|c| dot(corner(c), up)).fold(f64::INFINITY, f64::min);
     within && dot(p.at, up) <= lowest + step + 1.0
+}
+
+/// A neck slender enough to warn of, as a problem: where it is, how slender, and roughly what
+/// breaks it across its layers in the profile's material.
+fn neck_problem(n: &crate::neck::Neck, material: Option<&Material>) -> Problem {
+    let slender = round1(n.slender());
+    let mut what = format!(
+        "slender across its layers {} mm above the bed: {} mm² of section, {} mm thick, under {} mm standing over it, {slender} times its thickness",
+        round1(n.height),
+        round1(n.area),
+        round2(n.thickness),
+        round1(n.carries)
+    );
+    if let Some(m) = material {
+        what += &format!(
+            "; roughly {} N pushed sideways at its top breaks it across its layers in {} (rough: {} MPa along the layers, {} of it across them)",
+            round1(n.push(m.along, m.across)),
+            m.name,
+            m.along,
+            m.across
+        );
+    }
+    Problem {
+        kind: "neck",
+        severity: Severity::Warning,
+        what,
+        at: n.at,
+        lo: n.lo,
+        hi: n.hi,
+        value: slender,
+        limit: crate::neck::WARN_SLENDER,
+        unit: "thicknesses",
+        area: round2(n.area),
+        fixes: vec![
+            "print it lying, so that its length runs along the layers".into(),
+            "put steel through the layers: a screw, a pin or a rod down its length".into(),
+            "thicken it, and fillet or gusset its root".into(),
+            "split it so that each piece prints lying down".into(),
+        ],
+    }
 }
 
 /// How far apart the slice pass's slices are: a layer, or a three-hundredth of the body's height.
