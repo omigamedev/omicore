@@ -697,6 +697,77 @@ fn a_kingpin_knuckle_turns_in_its_c_hub() {
     assert_eq!(h.print_faces.len(), 5);
 }
 
+/// A custom plane's origin and directions, as a sketch's feature gives them.
+fn custom_plane(h: &Fake, sketch: &str) -> ([f64; 3], [f64; 3], [f64; 3]) {
+    let p = &feature(h, sketch).args["plane"]["plane"];
+    let v = |k: &str| [0, 1, 2].map(|i| num(&p[k][i]));
+    (v("origin"), v("x_dir"), v("y_dir"))
+}
+
+#[test]
+fn a_c_hub_s_top_jaw_is_winged_to_carry_across_its_layers_what_a_plain_jaw_carries_along_them() {
+    // Measured on the sketches drawn: the top jaw's wings seen along the kingpin, their width at
+    // each height over the spine added to the jaw's, the kingpin's push at its holes' centre: in
+    // the printer's material s · k · lever / (lever − z) at the least, k the width over the plain
+    // jaw's (pushed across the kingpin it is k², never less). They stand in the jaw's own thickness,
+    // past the knuckle's end. The bottom jaw has none, and the reply says it is weak.
+    for (n, params, material, share) in [
+        (10, json!({"pivot": "kingpin"}), "PETG", 0.46),
+        (10, json!({"pivot": "kingpin", "lock": 45, "caster": 30, "kpi": 15}), "PETG", 0.46),
+        (8, json!({"pivot": "kingpin", "side": "right"}), "PETG", 0.46),
+        (28, json!({"pivot": "kingpin"}), "PETG", 0.46),
+        (10, json!({"pivot": "kingpin"}), "ASA", 0.29),
+        (10, json!({"pivot": "kingpin"}), "PLA", 0.55),
+    ] {
+        let mut h = Fake::default();
+        h.set_param("omi_scale", &n.to_string(), "");
+        h.set_param("print_material", material, "");
+        let out = build(&mut h, "knuckle", params.clone()).unwrap();
+        let label = format!("1/{n} {params} {material}");
+        let hub = out["components"][1].as_str().unwrap().to_string();
+        // The jaws as drawn on the bed: their width across the kingpin, their longer side.
+        let jaws = h.sketch(&format!("{hub} jaws profile")).unwrap();
+        let sides: Vec<f64> = jaws.iter().filter_map(|p| match p {
+            outline::Piece::Line(v) => Some(v.windows(2).map(|p| (p[1][0] - p[0][0]).hypot(p[1][1] - p[0][1])).fold(0.0, f64::max)),
+            _ => None,
+        }).collect();
+        let w = sides.iter().copied().fold(0.0, f64::max);
+        assert!(sides.len() == 8 && (w - num(&out["c_hub"]["kingpin_hole_mm"]) * 1.42 / 2.0 * 2.0 - 4.0).abs() < 0.01, "{label}: {sides:?}");
+        // The kingpin's axis over the bed, at its holes' sketch.
+        let (axis, ..) = custom_plane(&h, &format!("{hub} kingpin holes profile"));
+        let lever = axis[2] - 4.0;
+        let wings = h.sketch(&format!("{hub} wings profile")).unwrap();
+        let (origin, x, _) = custom_plane(&h, &format!("{hub} wings profile"));
+        let thick = num(&feature(&h, &format!("{hub} wings")).args["distance"]);
+        assert!((thick - 3.6).abs() < 1e-9, "{label}: {thick}");
+        // Their band along the kingpin is the top jaw's: extruded along the sketch's normal from
+        // its outer face to its inner one, as the jaws are drawn on the bed.
+        let nrm = [x[1], -x[0]];
+        let at = |d: f64| outline::clearance(&jaws, [origin[0] + nrm[0] * d, origin[1] + nrm[1] * d]);
+        assert!(at(0.0).abs() < 0.02 && at(thick).abs() < 0.02 && at(thick / 2.0) > 1.7, "{label}: {} {} {}", at(0.0), at(thick / 2.0), at(thick));
+        // The kingpin's holes are cut from half a millimetre past the top jaw's outer face.
+        let past = (axis[0] - origin[0]) * nrm[0] + (axis[1] - origin[1]) * nrm[1];
+        assert!((past + 0.5).abs() < 0.02, "{label}: the wings start {past} from the top jaw's outer face");
+        let width = |z: f64| (-1500..1500).filter(|i| outline::clearance(&wings, [f64::from(*i) * 0.02, 4.0 + z]) > 0.0).count() as f64 * 0.02;
+        let least = (0..100).map(|i| {
+            let z = lever * f64::from(i) / 100.0 + 0.005;
+            let k = (w + width(z)) / w;
+            share * k.min(k * k) * lever / (lever - z)
+        }).fold(f64::INFINITY, f64::min);
+        let (verdict, line) = grain_line(&out, "C-hub", "the top jaw, pushed at the kingpin along it and across it:");
+        let said = number_after(&line, "carries across its layers ");
+        assert!((said - least).abs() < 0.02, "{label}: {said} said, {least} measured: {line}");
+        assert!(least >= 0.995 && verdict == "mitigated", "{label}: {least} {verdict}: {line}");
+        // The wings reach no higher than the kingpin's head's edge, nor any further from the jaw
+        // than one and a half times its width.
+        let top = along(&wings).iter().map(|p| p[1]).fold(0.0, f64::max);
+        assert!(top < axis[2] - 2.0 && width(0.0) <= 3.0 * w + 0.04, "{label}: {top} {}", width(0.0));
+        let (verdict, line) = grain_line(&out, "C-hub", "the bottom jaw, pushed at the kingpin along it and across it:");
+        assert_eq!(verdict, "weak", "{label}: {line}");
+        assert!(h.sketch(&format!("{hub} bottom jaw's wings profile")).is_none(), "{label}");
+    }
+}
+
 #[test]
 fn a_rear_carrier_does_not_steer() {
     let (h, out) = built("knuckle", json!({"type": "rear", "pivot": "pin"}));
@@ -1690,7 +1761,11 @@ const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
     ),
     ("Body post", "the post:", "the reply already says to print it in PETG or nylon with four walls; fix scheduled (OmiChassis 2): print it lying, or an M3 rod through it"),
     ("Shock tower", "the tower's plate:", "the shocks' loads bend a 50 mm plate standing on its foot; fix scheduled (OmiChassis 3): print the tower on its side"),
-    ("C-hub", "the jaws:", "cornering pulls them off the spine; fix scheduled (OmiChassis 4): a screw down each jaw into the spine, or the C-hub turned"),
+    (
+        "C-hub",
+        "the bottom jaw, pushed at the kingpin along it and across it:",
+        "the top jaw is winged to 1 (OmiChassis 4); wings on the bottom one would come into the lower arm's clevis lugs and its plate swinging beside it, a screw down it has no room beside the kingpin's hole, and turned, the C-hub's pin boss would lean with the caster off the bed",
+    ),
     ("Rod end", "the cup's fingers:", "a snap cup's fingers flex as the ball goes in and hold it by their lip; fix scheduled (OmiChassis 5): the screwed ring, already an option, for loaded joints"),
     ("Link", "the cup's fingers:", "as the rod end's (OmiChassis 5)"),
     ("Tie rod", "the cup's fingers:", "as the rod end's (OmiChassis 5)"),

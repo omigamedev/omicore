@@ -798,6 +798,8 @@ fn build_chub(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, out: &mut Val
     // set back far enough for the knuckle to steer to both locks.
     let lift = spine_drop(k, spine_r, g) + C_HUB_SPINE;
     let jaw_top = lift + k.kingpin_z + jaw_r;
+    let length = ctx.scale.size(8.0, 4.0, 0.5);
+    let wings = chub_wings(k, ctx, jaw_r, lift);
     let centres = [xy(jaw_u), xy(-jaw_u), xy(boss_u), xy(stud_u)];
     let spine = |i: f64| hull(&centres, spine_r - i);
     slab(run, &name, "spine", hand, &spine, C_HUB_SPINE, ctx.bed_chamfer(), Op::New)?;
@@ -809,13 +811,26 @@ fn build_chub(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, out: &mut Val
         polygon(&[p(-h, -w), p(h, -w), p(h, w), p(-h, w)])
     };
     extrude(run, &name, "jaws", hand, Plane::Across(0.0), &[jaw(jaw_u), jaw(-jaw_u)], 0.0, jaw_top, Op::Join, json!({}))?;
+    // The top jaw's wings, either side across the kingpin on the bed, as thick as the jaw. The
+    // bottom jaw has none: the lower arm's clevis lugs and its plate swing beside it, past the pin
+    // boss's length, as close as the print gap.
+    if wings.out > 0.0 {
+        let o = k.on_axis(k.ends + g + C_HUB_JAW);
+        let plane = Plane::Custom { origin: [round(o[0]), round(o[1]), 0.0], x: across, y: [0.0, 0.0, 1.0] };
+        let c = ctx.bed_chamfer().min(wings.out / 2.0);
+        let wing = |side: f64| {
+            let p = |v: f64, z: f64| [round(side * v), round(z)];
+            let (inner, outer) = (jaw_r - 0.01, jaw_r + wings.out);
+            polygon(&[p(inner, 0.0), p(outer - c, 0.0), p(outer, c), p(outer, C_HUB_SPINE), p(inner, C_HUB_SPINE + wings.up)])
+        };
+        extrude(run, &name, "wings", hand, plane, &[wing(1.0), wing(-1.0)], 0.0, C_HUB_JAW, Op::Join, json!({}))?;
+    }
     // The kingpin's holes through both jaws.
     let drop = teardrop(held / 2.0, if held < 5.0 { Tip::Pointed } else { Tip::Truncated }, pr.layer / 2.0);
     let top = add(k.on_axis(k.ends + g + C_HUB_JAW + 0.5), [0.0, 0.0, lift]);
     extrude(run, &name, "kingpin holes", hand, square_to(top, scale(kk, -1.0)), &drop, 0.0, 2.0 * (k.ends + g + C_HUB_JAW) + 1.0, Op::Cut, json!({}))?;
     // The lower arm's clevis pin boss, along X under the bottom jaw.
     let b = xy(boss_u);
-    let length = ctx.scale.size(8.0, 4.0, 0.5);
     let along = |x: f64| Plane::Custom { origin: [round(x), 0.0, 0.0], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0] };
     extrude(run, &name, "pin boss", hand, along(b[0] - length / 2.0), &arch(b[1], rb, rb), 0.0, length, Op::Join, json!({}))?;
     let pin_hole = moved(&teardrop(bore / 2.0, if bore < 5.0 { Tip::Pointed } else { Tip::Truncated }, pr.layer / 2.0), Move::at(0.0, [b[1], round(rb)]));
@@ -828,10 +843,70 @@ fn build_chub(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, out: &mut Val
     run.print_face(hand.point([round(face[0]), round(face[1]), 0.0]))?;
     // Flat on its spine: the jaws stand on it, and the wheel's loads reach them through the
     // kingpin, along it and out towards the wheel, bending them off the spine.
-    run.layers(ctx.grain("flat on its spine").load(grain::bend("the jaws", grain::Z)).load(grain::hoop("the kingpin's holes", kk).walled(jaw_r - held / 2.0, pr.line)).load(grain::hoop("the pin boss's bore", grain::X).walled(rb - bore / 2.0, pr.line)).load(grain::thread("the camber stud's seat", grain::Z)));
+    let jaw = grain::bend("the top jaw, pushed at the kingpin along it and across it", grain::Z);
+    let how = format!(
+        "winged {} mm out either side at the spine and {} mm up, it carries across its layers {:.2} times what the plain jaw ({} by {} mm) carries along them, where that is least, pushed {} mm over the spine",
+        mm(wings.out),
+        mm(wings.up),
+        (wings.times * 100.0).floor() / 100.0,
+        mm(C_HUB_JAW),
+        mm(2.0 * jaw_r),
+        mm(wings.lever)
+    );
+    let jaws = if wings.times >= 1.0 { jaw.sized(how) } else { jaw.short(how) };
+    run.layers(ctx.grain("flat on its spine").load(jaws).load(grain::bend("the bottom jaw, pushed at the kingpin along it and across it", grain::Z)).load(grain::hoop("the kingpin's holes", kk).walled(jaw_r - held / 2.0, pr.line)).load(grain::hoop("the pin boss's bore", grain::X).walled(rb - bore / 2.0, pr.line)).load(grain::thread("the camber stud's seat", grain::Z)));
     run.place(index, Place::shift([0.0, 0.0, -lift]).then(&place));
-    out["c_hub"] = json!({"jaws_apart_mm": round(2.0 * (k.ends + g)), "kingpin_hole_mm": round(held), "pin_bore_mm": round(bore), "pin_boss_length_mm": length, "camber_stud_seat": true, "spine_behind_mm": round(lift - C_HUB_SPINE)});
+    out["c_hub"] = json!({"jaws_apart_mm": round(2.0 * (k.ends + g)), "kingpin_hole_mm": round(held), "pin_bore_mm": round(bore), "pin_boss_length_mm": length, "camber_stud_seat": true, "spine_behind_mm": round(lift - C_HUB_SPINE), "top_jaw_wings_mm": wings.out});
     Ok(index)
+}
+
+/// A C-hub jaw's wings: on the bed either side of it across the kingpin, as thick as the jaw along
+/// it, reaching `out` beyond its sides as high as the spine and sloping in to its sides `up` over
+/// the spine; and what the jaw then carries ([`jaw_times`]), pushed at the kingpin `lever` over the
+/// spine.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Wings {
+    pub out: f64,
+    pub up: f64,
+    pub lever: f64,
+    pub times: f64,
+}
+
+/// What a C-hub jaw `w` wide across the kingpin, with wings reaching `out` beyond each side at the
+/// spine's top and nothing `up` higher, carries across its layers, as a share of what the plain jaw
+/// carries along them, both pushed at the kingpin `lever` over the spine: the least over its
+/// height. At a height z over the spine the section is the jaw's thickness t by w + 2 out (1 − z /
+/// up), bent by the push times (lever − z); the plain jaw's root is t by w, bent by the push times
+/// the lever. Pushed along the kingpin it bends through t, the width times t², so the share is s ·
+/// k · lever / (lever − z) with k the width over w; pushed across it, t times the width², s · k² ·
+/// lever / (lever − z), never the less as k ≥ 1. s is the material's share across the layers.
+pub fn jaw_times(w: f64, out: f64, up: f64, lever: f64, share: f64) -> f64 {
+    const STEPS: u32 = 400;
+    if lever <= 1e-9 {
+        return f64::INFINITY;
+    }
+    (0..STEPS)
+        .map(|i| {
+            let z = lever * f64::from(i) / f64::from(STEPS);
+            let k = 1.0 + 2.0 * out * (1.0 - z / up.max(1e-9)).max(0.0) / w;
+            share * k.min(k * k) * lever / (lever - z)
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// The wings a C-hub's jaws `jaw_r` either side of the kingpin need, its frame lifted `lift`: the
+/// least that make each jaw carry across its layers what the plain jaw carries along them. The
+/// width that does it falls off in a straight line, from w (1 / s − 1) more at the spine to none
+/// lever (1 − s) up it, so the wings are that triangle, each side, to the tenth of a millimetre
+/// over; no further out than one and a half times the jaw's width (a chosen bound: ASA's
+/// w (1 / s − 1) / 2 is 1.22 times it).
+fn chub_wings(k: &Knuckle, ctx: &Ctx, jaw_r: f64, lift: f64) -> Wings {
+    let lever = lift + k.kingpin_z - C_HUB_SPINE;
+    let share = grain::across(&ctx.printer.material).map_or(1.0, |a| a.0);
+    let w = 2.0 * jaw_r;
+    let up10 = |x: f64| (x * 10.0 - 1e-6).ceil() / 10.0;
+    let (out, up) = if share < 1.0 { (up10(w / 2.0 * (1.0 / share - 1.0)).min(1.5 * w), up10(lever * (1.0 - share)).min(lever)) } else { (0.0, 0.0) };
+    Wings { out, up, lever, times: jaw_times(w, out, up, lever, share) }
 }
 
 /// How far behind the knuckle's inboard face the C-hub's spine lies, for a spine `spine_r` wide
