@@ -619,7 +619,7 @@ fn bore_cut(run: &mut Run, name: &str, what: &str, bore: &Bore, z0: f64, depth: 
 /// height `z`, round: a teardrop would leave the screw nothing to cut at its top.
 fn set_screw(run: &mut Run, name: &str, what: &str, s: &Screw, radius: f64, bore: &Bore, z: f64) -> Result<(), Failure> {
     let from = radius + 0.5;
-    extrude(run, name, what, Plane::Facing(FRAC_PI_2, from), &[circle([0.0, z], s.tap / 2.0)], from - bore.reach() + 0.3, Op::Cut, json!({"direction": "negative"}))
+    extrude(run, name, what, Plane::Facing(FRAC_PI_2, from), &[circle([0.0, z], s.tap / 2.0)], from - bore.wall(FRAC_PI_2, 0.0) + 0.3, Op::Cut, json!({"direction": "negative"}))
 }
 
 /// The 45° chamfer round the bottom edge, which the first layers would spread.
