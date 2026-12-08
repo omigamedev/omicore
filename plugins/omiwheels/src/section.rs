@@ -284,7 +284,8 @@ pub struct Chambers {
     pub spans: Vec<Vec<P>>,
 }
 
-/// How far a chambered tire's spokes reach past its chambers into the walls round them.
+/// How far a chambered tire's spokes reach past its chambers into the walls round them, at most:
+/// and no more than 0.35 of a wall, so the spokes either side of a ring stay apart.
 pub const SPOKE_PAST: f64 = 0.3;
 
 /// The polygon `pts` less what lies where `f`, a linear function of the point, is negative.
@@ -564,7 +565,8 @@ impl TireShape {
             let a = inner + f64::from(i) * (c + wall);
             let b = a + c;
             let mid = (a + b) / 2.0;
-            let (up, out) = (grow / lean.sin(), grow / lean.cos());
+            // The arches' apexes rise into the ceiling at most half its thickness.
+            let (up, out) = ((grow / lean.sin()).min(0.5 * walls.sidewall), grow / lean.cos());
             let mut pts = vec![[a - grow, floor - grow], [b + grow, floor - grow], [b + grow, above], [a - grow, above]];
             if i == 0 && gap {
                 // The reach in over the barrel grows less: its corners face the ridges' slopes,
@@ -579,8 +581,13 @@ impl TireShape {
             pts = clip(&pts, |p| (b - p[0]) + (p[1] - floor) - gs + grow * 2f64.sqrt());
             if i == n - 1 {
                 // A wall (the thinner of the sidewall and the tread layer, which meet there) from
-                // the shoulder's chamfer on the bed, r = band − shoulder + z tan(lean).
+                // the shoulders' chamfers: on the bed, r = band − shoulder + z tan(lean); on the
+                // inner side, at 45°, r + z = band + width − shoulder. Under that one the chamber's
+                // roof leans `lean`, from a wall inside it at the ceiling down and out, so it looks
+                // down no steeper than the arches and keeps more than the wall below.
                 pts = clip(&pts, |p| self.band - self.shoulder + p[1] * k - keep + out - p[0]);
+                let at_ceiling = self.band + self.width - self.shoulder - self.side.min(self.tread_layer) * 2f64.sqrt() - ceiling;
+                pts = clip(&pts, |p| at_ceiling + (ceiling - p[1]) * k + out - p[0]);
             }
             pts
         };
@@ -592,7 +599,7 @@ impl TireShape {
                 return Err(none());
             }
             cells.push(pts);
-            spans.push(cell(i, SPOKE_PAST));
+            spans.push(cell(i, SPOKE_PAST.min(0.35 * wall)));
         }
         Ok(Chambers { cells, inner, outer, floor, ceiling, spans })
     }
@@ -707,29 +714,44 @@ pub fn lugs(tread: Tread, pitch: f64, width: f64, lean: f64) -> Vec<Vec<P>> {
 /// less than half a line.
 pub const TIP_START: f64 = 0.05;
 
-/// The lowest point of a lug that does not stand on the bed, and the chamfer under it: drawn flat
+//// The lowest point of a lug that does not stand on the bed, and the chamfer under it: drawn flat
 /// round the tire, a lug whose end points down (a block's diamond, a crawler lug from the inner
 /// side) would start in mid-air as an edge running out from the band, square to the axis, as long
 /// as the lug is tall. Under each such tip the lug is cut back, through the axis, to a cone from
 /// the band leaning `lean` from the axis, so it grows out of the band as each layer rests on half
 /// a line of the one below.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Tip {
     /// Which lug of the step, and its lowest point (u, z).
     pub lug: usize,
     pub at: P,
-    /// How far the cut reaches round the tire back from the tip and on from it, along u: as far as
-    /// the lug does where the cone leaves it, and 0.3 mm.
-    pub back: f64,
-    pub on: f64,
     /// The heights the cut spans: from just under the tip to where the cone leaves the lug at its
     /// top, the tire's outside.
     pub from: f64,
     pub to: f64,
+    /// The cut, in bands of height one over the other, each as wide round the tire as the lug is
+    /// there: a lug that leans round the tire as it rises is taken all along, and the cut stays
+    /// clear of the lugs beside it.
+    pub bands: Vec<Band>,
 }
 
-/// The tips of a step's `lugs`, `height` tall, each cut back to a cone leaning `lean`.
-pub fn tips(lugs: &[Vec<P>], height: f64, lean: f64) -> Vec<Tip> {
+/// One band of a [`Tip`]'s cut: from `z0` to `z1`, reaching `back` round the tire back from the
+/// tip and `on` on from it, along u (as far as the lug does in the band, and 0.3 mm).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Band {
+    pub z0: f64,
+    pub z1: f64,
+    pub back: f64,
+    pub on: f64,
+}
+
+/// The most bands a tip's cut is made of.
+pub const TIP_BANDS: u32 = 6;
+
+/// The tips of a step's `lugs`, `height` tall and repeated every `pitch` round the tire, each cut
+/// back to a cone leaning `lean`: in as few bands as keep the cut off the other lugs (and its own
+/// lug a step on or back).
+pub fn tips(lugs: &[Vec<P>], height: f64, lean: f64, pitch: f64) -> Vec<Tip> {
     let k = lean.tan();
     lugs.iter()
         .enumerate()
@@ -740,13 +762,51 @@ pub fn tips(lugs: &[Vec<P>], height: f64, lean: f64) -> Vec<Tip> {
             }
             let from = at[1] - TIP_START;
             let to = from + (height - TIP_START) / k;
-            let (lo, hi) = lug_span(lug, to.min(lug.iter().map(|p| p[1]).fold(f64::MIN, f64::max))).unwrap_or((at[0] - height, at[0] + height));
-            Some(Tip { lug: i, at, back: at[0] - lo + 0.3, on: hi - at[0] + 0.3, from, to })
+            let high = to.min(lug.iter().map(|p| p[1]).fold(f64::MIN, f64::max));
+            // Where the cone still stands inside the lugs' height.
+            let under = |z: f64| TIP_START + (z - from) * k < height - 1e-9;
+            let bands_of = |m: u32| -> Vec<Band> {
+                (0..m)
+                    .map(|b| {
+                        let z0 = at[1] + (high - at[1]) * f64::from(b) / f64::from(m);
+                        let z1 = at[1] + (high - at[1]) * f64::from(b + 1) / f64::from(m);
+                        // As far round as the lug reaches in the band: its corners there, and
+                        // where it crosses the band's ends.
+                        let ends = [lug_span(lug, z0), lug_span(lug, z1)];
+                        let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+                        for (a, b) in ends.into_iter().flatten() {
+                            lo = lo.min(a);
+                            hi = hi.max(b);
+                        }
+                        for p in lug.iter().filter(|p| p[1] >= z0 - 1e-9 && p[1] <= z1 + 1e-9) {
+                            lo = lo.min(p[0]);
+                            hi = hi.max(p[0]);
+                        }
+                        Band { z0: if b == 0 { from } else { z0 }, z1, back: at[0] - lo + 0.3, on: hi - at[0] + 0.3 }
+                    })
+                    .collect()
+            };
+            let clear = |bands: &[Band]| {
+                bands.iter().all(|band| {
+                    lugs.iter().enumerate().all(|(j, other)| {
+                        [-1.0, 0.0, 1.0].iter().all(|&step: &f64| {
+                            if j == i && step == 0.0 {
+                                return true;
+                            }
+                            (0..=20).all(|s| {
+                                let z = band.z0 + (band.z1 - band.z0) * f64::from(s) / 20.0;
+                                !under(z) || lug_span(other, z).is_none_or(|(lo, hi)| hi + step * pitch < at[0] - band.back || lo + step * pitch > at[0] + band.on)
+                            })
+                        })
+                    })
+                })
+            };
+            let bands = (1..=TIP_BANDS).map(bands_of).find(|b| clear(b)).unwrap_or_else(|| bands_of(TIP_BANDS));
+            Some(Tip { lug: i, at, from, to, bands })
         })
         .collect()
 }
-
-/// Where a lug crosses the height z: its u from and to.
+// Where a lug crosses the height z: its u from and to.
 pub fn lug_span(lug: &[P], z: f64) -> Option<(f64, f64)> {
     let mut us = Vec::new();
     for i in 0..lug.len() {
@@ -758,11 +818,13 @@ pub fn lug_span(lug: &[P], z: f64) -> Option<(f64, f64)> {
     (us.len() >= 2).then(|| (us.iter().copied().fold(f64::MAX, f64::min), us.iter().copied().fold(f64::MIN, f64::max)))
 }
 
-/// The section of the chamfer under a tip, through the axis: (r, z), from the band out past the
-/// lugs' tops to `far`.
-pub fn tip_cut(tip: &Tip, band: f64, far: f64, lean: f64) -> Vec<P> {
+/// The section of one `cut` band of the chamfer under a tip, through the axis: (r, z), from the
+/// cone out past the lugs' tops to `far`, between the band's heights.
+pub fn tip_cut(tip: &Tip, cut: &Band, band: f64, far: f64, lean: f64) -> Vec<P> {
     let r0 = band + TIP_START;
-    vec![[r0, tip.from], [far, tip.from], [far, tip.from + (far - r0) / lean.tan()]]
+    let triangle = [[r0, tip.from], [far, tip.from], [far, tip.from + (far - r0) / lean.tan()]];
+    let pts = clip(&triangle, |p| p[1] - cut.z0);
+    clip(&pts, |p| cut.z1 - p[1])
 }
 
 /// The middle of a lug along u: where the flat sketch it is drawn on touches the tread.

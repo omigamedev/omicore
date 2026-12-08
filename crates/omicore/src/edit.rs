@@ -70,10 +70,11 @@ use serde_json::{json, Map, Value};
 pub const OP: &str = "op";
 
 /// The records' format. 2 has parts; 3 has inputs that mean what this version's entries make of
-/// them. A record without one is from OmiGears 0.50.2, which drew every gear in the design itself,
-/// and one of format 2 from OmiGears 0.50.3, whose printed holes took fixed fits: [`Edit::older`]
-/// says what their inputs meant.
-const FORMAT: u64 = 3;
+/// them; 4 came with OmiWheels' chambered tire, whose insert left out is no longer a printed one. A
+/// record without one is from OmiGears 0.50.2, which drew every gear in the design itself, one of
+/// format 2 from OmiGears 0.50.3, whose printed holes took fixed fits, and an OmiWheels tire of
+/// format 3 or less with no insert had a printed one: [`Edit::older`] says what their inputs meant.
+const FORMAT: u64 = 4;
 
 /// The first format whose records have parts, which an edit can change in place.
 const PARTS: u64 = 2;

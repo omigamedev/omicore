@@ -163,8 +163,9 @@ It prints in TPU **on its outer side**, axis vertical. Every face that looks dow
 the printer's overhang limit when that is less, as the rim's slopes do: the shoulder on the bed is
 chamfered, the chambers' and the hollow's roofs slope, each lug's underside leans, and a lug's
 tip that points down is chamfered back so it grows out of the tread band. Under a steep limit the
-roofs fall faster, and a small tire may have no room left for chambers or an insert: left at the
-default, it prints solid, and the reply says so. The tire wraps the
+roofs fall faster, and a small tire may have no room left for chambers or an insert: chambered
+(the default, as the dialog gives it too), or with the insert left out, it prints solid, and the
+reply says so; a printed insert asked for is refused. The tire wraps the
 rim's lips and stands a sidewall past each; on a beadlock it is flush with the rim's outer face, the
 ring's side.
 
@@ -230,8 +231,8 @@ below. Print TPU hot (230 to 240 °C) and don't cool it hard, so the layers bond
 The hollow's roof leans in at 45° so the tire prints, so the hollow is a little smaller than a
 moulded tire's. Under the tread's shoulder its corner is cut off, so the TPU round the shoulder's
 chamfer is as thick as the thinner of the sidewall and the tread layer. A small tire has no room
-for one: left at the default it is printed solid, and the reply says so; asked for, the form
-refuses.
+for one: asked for, the form refuses. A wheel or tire made by OmiWheels 0.51, before chambers, with
+its insert left out had a printed one, and Edit part keeps it, saying so.
 
 ## Hubs
 

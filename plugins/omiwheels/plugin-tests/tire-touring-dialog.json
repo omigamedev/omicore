@@ -1,0 +1,45 @@
+{
+  "entry": "tire",
+  "description": "A touring tire from the dialog, which gives the insert as the form shows it, chambered: too small for chambers, printed solid with a warning, not refused",
+  "params": {
+    "class": "touring",
+    "insert": "webs"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "insert": {
+          "type": "none"
+        },
+        "print_faces": [
+          "Tire 64 x 26.5"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 29101.74
+      },
+      "bodies": [
+        {
+          "name": "Tire 64 x 26.5",
+          "volume_mm3": 29101.74,
+          "bbox": {
+            "min": [
+              -32.0,
+              -32.0,
+              0.0
+            ],
+            "max": [
+              32.0,
+              32.0,
+              26.5
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

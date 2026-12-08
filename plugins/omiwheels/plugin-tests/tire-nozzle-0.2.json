@@ -1,0 +1,43 @@
+{
+  "entry": "tire",
+  "description": "A chambered buggy tire on a 0.2 mm nozzle: its walls two 0.21 mm lines, its spokes reaching into them less than half a wall, so the spokes either side of a ring stay apart",
+  "params": {},
+  "design": "nozzle-0.2.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "insert": {
+          "type": "chambers"
+        },
+        "print_faces": [
+          "Tire 85 x 35"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 36626.89
+      },
+      "bodies": [
+        {
+          "name": "Tire 85 x 35",
+          "volume_mm3": 36626.89,
+          "bbox": {
+            "min": [
+              -42.5,
+              -42.5,
+              0.0
+            ],
+            "max": [
+              42.5,
+              42.5,
+              35.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

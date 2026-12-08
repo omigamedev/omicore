@@ -32,6 +32,8 @@ designs = {
     "overhang-35.sc": [cmd("parameters.add", name="print_overhang", expression="35 deg", unit="deg")],
     "nozzle-0.6-scale-28.sc": [cmd("parameters.add", name="print_nozzle", expression="0.6 mm", unit="mm"), cmd("parameters.add", name="omi_scale", expression="28")],
     "nozzle-0.6-scale-16.sc": [cmd("parameters.add", name="print_nozzle", expression="0.6 mm", unit="mm"), cmd("parameters.add", name="omi_scale", expression="16")],
+    "scale-16.sc": [cmd("parameters.add", name="omi_scale", expression="16")],
+    "nozzle-0.2.sc": [cmd("parameters.add", name="print_nozzle", expression="0.2 mm", unit="mm")],
 }
 
 # (file, entry, description, params, design, expected reply values, expected error, boxes)
@@ -69,6 +71,9 @@ cases = [
     ("tire-crawler", "tire", "A 1.9 in crawler tire with crawler lugs", {"class": "crawler", "tread": "crawler"}, None, None, None),
     ("tire-beadlock", "tire", "A tire for a beadlock rim: flush with the rim's outer face", {"beadlock": "ring"}, None, None, None),
     ("tire-touring", "tire", "A 26 mm touring tire, slick and solid", {"class": "touring", "tread": "slick", "insert": "solid"}, None, None, None),
+    ("tire-touring-dialog", "tire", "A touring tire from the dialog, which gives the insert as the form shows it, chambered: too small for chambers, printed solid with a warning, not refused", {"class": "touring", "insert": "webs"}, None, {"insert": {"type": "none"}}, None),
+    ("tire-scale-16-dialog", "tire", "From the scale at 1/16, the insert given as the dialog does, chambered: a 53 mm tire too small for chambers, printed solid with a warning, not refused", {"insert": "webs"}, "scale-16.sc", {"insert": {"type": "none"}}, None),
+    ("tire-nozzle-0.2", "tire", "A chambered buggy tire on a 0.2 mm nozzle: its walls two 0.21 mm lines, its spokes reaching into them less than half a wall, so the spokes either side of a ring stay apart", {}, "nozzle-0.2.sc", {"insert": {"type": "chambers"}}, None),
     ("tire-monster-slick", "tire", "A 3.8 in monster tire, slick and hollow for a printed insert: the hollow's corner is cut off a wall inside the tread's 2.74 mm shoulder, which it broke through", {"class": "monster", "tread": "slick", "insert": "printed"}, None, None, None),
     ("tire-monster-ribs", "tire", "A ribbed monster tire on a 0.84 mm tread layer, chambered: its chambers keep that wall inside the shoulder", {"class": "monster", "tread": "ribs", "tread_layer": 0.84}, None, None, None),
     ("tire-refused", "tire", "Too few lugs round the tire are refused", {"tread": "blocks", "lugs": 4}, None, None, "invalid_input"),
@@ -127,6 +132,8 @@ cases += [
      {"edited": "in place", "record": "1", "components": ["Rim 55.9 x 35"]}, None, True),
     ("rim-edit-wheel", "rim", "The recorded wheel, its rim turned 90 degrees on its joint, made 35 wide: rim and tire changed in place, joined again, the rim turned as it was", {"tire": True, "width": 35, "op": "1"}, "recorded-wheel.sc",
      {"edited": "in place", "record": "1", "joints": WHEEL_35}, None, True),
+    ("rim-edit-wheel-0.51", "rim", "A wheel recorded by OmiWheels 0.51, before the chambered tire, its insert left to the default then (printed), made 35 wide: built again (its tire now has chamfers under the lugs' tips), the tire keeping its printed insert, with a warning", {"tire": True, "width": 35, "op": "1"}, "recorded-wheel-0.51.sc",
+     {"edited": "rebuilt", "record": "1", "tire": {"insert": {"type": "printed"}}}, None, True),
     ("hub-edit-style", "hub", "The recorded pinned hub made a clamping hex: built again in its component, its printed pin gone with its own", {"style": "clamp", "op": "1"}, "recorded-hub.sc",
      {"edited": "rebuilt", "record": "1"}, None, True),
     ("rim-edit-renamed", "rim", "The recorded rim, its component and body renamed by the user, made 35 wide: changed in place, keeping the user's names", {"width": 35, "op": "1"}, "recorded-rim-renamed.sc",

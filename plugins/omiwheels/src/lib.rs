@@ -59,8 +59,21 @@ fn group_icon(_: &str) -> &'static str {
 /// The entries whose parts Edit part changes: all of them.
 pub const EDITABLE: [&str; 3] = ["rim", "tire", "hub"];
 
-/// Edit part: omicore's record and Edit flow ([`omicore::edit`]) for every entry.
-pub const EDIT: omicore::edit::Edit = omicore::edit::Edit::new(&META, &EDITABLE, entries::all, entries::build);
+/// Edit part: omicore's record and Edit flow ([`omicore::edit`]) for every entry, reading older
+/// records as they were made ([`older`]).
+pub const EDIT: omicore::edit::Edit = omicore::edit::Edit::new(&META, &EDITABLE, entries::all, entries::build).older(older);
+
+/// What a record of an older format meant ([`omicore::edit::Older`]). Format 3 or less: a tire (or
+/// a rim that built its tire) whose insert a script left out had a printed one, the default then;
+/// it keeps it, and the edit says how to make it chambered.
+pub fn older(entry: &str, format: u64, map: &mut serde_json::Map<String, serde_json::Value>, _: &omicore::schema::Entry) -> Option<String> {
+    let tire = entry == "tire" || (entry == "rim" && map.get("tire").and_then(serde_json::Value::as_bool) == Some(true));
+    if format >= 4 || !tire || map.contains_key("insert") {
+        return None;
+    }
+    map.insert("insert".into(), serde_json::json!("printed"));
+    Some("the tire keeps its printed insert, the default when it was made: choose Insert: None, chambers and spokes, for the lighter chambered tire".into())
+}
 
 /// `plugin.json`, written from the entries' declarations.
 pub fn plugin_json() -> String {

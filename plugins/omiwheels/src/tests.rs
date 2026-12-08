@@ -1101,6 +1101,34 @@ fn the_largest_chambered_tire_takes_few_host_calls_and_an_old_insert_still_build
     assert!(!h.timeline.iter().any(|f| f.name.contains("chambers") || f.name.contains("spoke")));
 }
 
+/// A wheel recorded before the chambered tire (format 3) by a script that left the insert out had
+/// a printed insert: an edit keeps it, and says how to make the tire chambered. A record of this
+/// version that leaves it out is chambered.
+#[test]
+fn an_older_wheel_record_without_an_insert_keeps_its_printed_insert() {
+    for (entry, params) in [("rim", json!({"tire": true})), ("tire", json!({}))] {
+        let mut h = Fake::default();
+        edit(&mut h, entry, params.clone());
+        h.storage["records"]["1"]["v"] = json!(3);
+        let mut changed = params.clone();
+        changed["width"] = json!(35);
+        changed["op"] = json!("1");
+        let out = edit(&mut h, entry, changed.clone());
+        let tire = if entry == "tire" { &out } else { &out["tire"] };
+        assert_eq!(tire["insert"]["type"], json!("printed"), "{entry}");
+        assert!(out["components"].to_string().contains("Tire insert"), "{entry}: {}", out["components"]);
+        assert!(out["warnings"].to_string().contains("keeps its printed insert"), "{entry}: {out}");
+        // Edited again, its record is this version's, and keeps the insert it was spelled out as.
+        let out = edit(&mut h, entry, changed);
+        assert!(out["components"].to_string().contains("Tire insert"), "{entry}");
+        // A wheel of this version with no insert given is chambered.
+        let mut h = Fake::default();
+        let out = edit(&mut h, entry, params);
+        let tire = if entry == "tire" { &out } else { &out["tire"] };
+        assert_eq!(tire["insert"]["type"], json!("chambers"), "{entry}");
+    }
+}
+
 #[test]
 fn a_tire_takes_another_tread_and_its_lugs_follow() {
     let mut h = Fake::default();

@@ -689,7 +689,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             }
             _ => Stand { up: z, bed: lowest(z), from: "+Z, as it lies".into() },
         };
-        let hints = Hints { cylinders: cylinders(host, &body.world, &faces, stand.up, &mesh)?, probe: probe_of(&body.world).or_else(|| probe_of(&body.def)), chord: tolerance };
+        let hints = Hints { cylinders: cylinders(host, &body.world, &faces, stand.up, &mesh)?, probe: probe_of(&body.world).or_else(|| probe_of(&body.def)), chord: if detail.mesh_body || detail.curved == Some(0.0) { 0.0 } else { tolerance } };
         let world = body.world.clone();
         // A mesh body has no point on which SolidCraft classifies.
         let classified = if detail.mesh_body { 0 } else { usize::MAX };

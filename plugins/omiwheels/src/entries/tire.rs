@@ -227,15 +227,17 @@ pub fn plan(p: &Params, ctx: &Ctx, class: &Class, sec: &Section) -> Result<TireP
         grip: (pr.hole_comp - BEAD_GRIP) / 2.0,
         chambered: chambered.then_some(walls),
     };
-    // A small tire has no room for chambers or an insert: left at the default, it is printed solid
-    // instead.
+    // A small tire has no room for chambers, or for an insert: chambered (the default, which a
+    // form gives too), or with its insert left out, it is printed solid instead. An insert asked
+    // for is refused below.
     let roomy = match shape.section(sec) {
         Ok(s) if chambered => s.chambers.is_some(),
         Ok(s) => s.cavity.is_none() || s.cavity.is_some_and(|c| insert != "printed" || c.insert(pr.gap).is_some()),
         Err(_) => false,
     };
-    if (shape.cavity || chambered) && !roomy && !p.given("insert") {
-        warnings.push(format!("a {:.0} mm tire has no room for chambers: it is printed solid, its infill its foam", 2.0 * outside));
+    if (chambered || (shape.cavity && !p.given("insert"))) && !roomy {
+        let what = if chambered { "chambers" } else { "an insert" };
+        warnings.push(format!("a {:.0} mm tire has no room for {what}: it is printed solid, its infill its foam", 2.0 * outside));
         shape = TireShape { cavity: false, chambered: None, tread_layer, ..shape };
         insert = "solid";
     }
@@ -249,7 +251,7 @@ pub fn plan(p: &Params, ctx: &Ctx, class: &Class, sec: &Section) -> Result<TireP
     if lug_height > 0.0 && lug_height < pr.min_feature() * 2.0 {
         warnings.push(format!("lugs {lug_height} mm tall are under two printed layers' width: they print as bumps"));
     }
-    let tips = tips(&step, lug_height, lean);
+    let tips = tips(&step, lug_height, lean, 2.0 * PI * band / f64::from(count));
     Ok(TirePlan { sec: *sec, shape, section, tread, lug_height, lugs: step, count, tips, insert, lean, warnings })
 }
 
@@ -338,15 +340,18 @@ pub(crate) fn build_parts(run: &mut Run, tp: &TirePlan, tire_stem: &str, insert_
             let a = -PI / 2.0 + tip.at[0] / shape.band;
             let (sin, cos) = a.sin_cos();
             let normal = [sin, -cos, 0.0];
-            // Round the tire (u) is against the plane's normal: the cut spans from `on` past the
-            // tip back to `back` short of it.
-            let origin = [-tip.on * normal[0], -tip.on * normal[1], 0.0];
-            let plane = Plane::Custom { origin, x: [cos, sin, 0.0], y: [0.0, 0.0, 1.0] };
-            let feature = if tp.tips.len() > 1 { format!("{name} lug tip {}", k + 1) } else { format!("{name} lug tip") };
-            let triangle = tip_cut(tip, shape.band, far, tp.lean);
-            let s = run.sketch(&Sketch::of(format!("{feature} profile"), plane, &[closed(&tidy(&triangle))]))?;
-            run.feature("solid.extrude", json!({"sketch": s, "distance": round(tip.back + tip.on), "operation": "cut", "targets": [body], "name": feature}))?;
-            cuts.push(feature);
+            let tip_name = if tp.tips.len() > 1 { format!("{name} lug tip {}", k + 1) } else { format!("{name} lug tip") };
+            for (b, band) in tip.bands.iter().enumerate() {
+                // Round the tire (u) is against the plane's normal: the cut spans from `on` past
+                // the tip back to `back` short of it.
+                let origin = [-band.on * normal[0], -band.on * normal[1], 0.0];
+                let plane = Plane::Custom { origin, x: [cos, sin, 0.0], y: [0.0, 0.0, 1.0] };
+                let feature = if tip.bands.len() > 1 { format!("{tip_name} band {}", b + 1) } else { tip_name.clone() };
+                let section = tip_cut(tip, band, shape.band, far, tp.lean);
+                let s = run.sketch(&Sketch::of(format!("{feature} profile"), plane, &[closed(&tidy(&section))]))?;
+                run.feature("solid.extrude", json!({"sketch": s, "distance": round(band.back + band.on), "operation": "cut", "targets": [body], "name": feature}))?;
+                cuts.push(feature);
+            }
         }
         if !cuts.is_empty() {
             let axis = run.axis();
@@ -403,7 +408,7 @@ pub(crate) fn build_parts(run: &mut Run, tp: &TirePlan, tire_stem: &str, insert_
                 "chambers": ch.map_or(0, |c| c.cells.len()),
                 "walls_mm": round(tp.shape.chambered.map_or(0.0, |w| w.wall)),
                 "sidewalls_mm": round(tp.shape.chambered.map_or(0.0, |w| w.sidewall)),
-                "tread_band_mm": round(tp.shape.tread_layer),
+                "tread_band_mm": round(tp.shape.tread_layer + tp.shape.roots),
             });
             v["spokes"] = match spokes {
                 Some(sp) => json!({"stiffness": sp.stiffness, "count": sp.count, "thickness_mm": round(sp.thickness)}),
@@ -541,45 +546,65 @@ mod tests {
         edges(o).iter().filter(|(a, b)| (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])).count() % 2 == 1
     }
 
+    /// A printer with a `nozzle`, its lines 1.05 of it and its layers half of it, and the overhang
+    /// limit those give or `overhang`.
+    fn printer(nozzle: f64, overhang: Option<f64>) -> omicore::settings::Printer {
+        let mut p = omicore::settings::Printer::default();
+        p.nozzle = nozzle;
+        p.line = 1.05 * nozzle;
+        p.layer = 0.5 * nozzle;
+        p.gap = omicore::settings::side_gap(nozzle);
+        p.gap_z = 2.0 * p.layer;
+        p.overhang = overhang.unwrap_or_else(|| omicore::settings::overhang_limit(p.line, p.layer));
+        p
+    }
+
     /// Every class at its own size (and the scale's at 1/8, 1/10 and 1/24), with every tread on a
     /// thin, the usual and a thick tread layer, on a plain rim and a beadlock, hollow for a printed
-    /// insert and chambered at every firmness: the tire's section is one loop that never crosses
-    /// itself. A hollow keeps a wall inside the tread's shoulder (the thinner of the sidewall and
-    /// the tread layer), and the printed insert sits in it, the print-in-place gap from every wall,
-    /// every face of it that looks down leaning at most the slopes' lean. A chambered tire's walls
-    /// are whole lines (the sidewalls whole layers), its chambers lie inside the section a wall from
-    /// it and from each other, every face over them that looks down leans at most the lean (none is
-    /// flat), and its spokes lie within the section, their roots' undersides leaning so too. Every
-    /// lug's tip that points down is cut back to a cone that reaches no other lug. On a printer whose
-    /// overhang limit is 35° too, where the shoulder's chamfer on the bed leans 35°.
+    /// insert and chambered at every firmness, on nozzles from 0.2 to 1 mm whose overhang limits
+    /// are their own or from 20° to 60°: the tire's section is one loop that never crosses itself.
+    /// A hollow keeps a wall inside the tread's shoulder (the thinner of the sidewall and the tread
+    /// layer), and the printed insert sits in it, the print-in-place gap from every wall, every
+    /// face of it that looks down leaning at most the slopes' lean. A chambered tire's walls are
+    /// whole lines (the sidewalls whole layers), its chambers lie inside the section a wall from it
+    /// and from each other, every face over them that looks down leans at most the lean (none is
+    /// flat), and its spokes lie within the section and apart. Every lug's tip that points down is
+    /// cut back to a cone that takes all of the lug under it and reaches no other lug. A tire too
+    /// small for chambers is made solid, the dialog's too (which gives the insert).
     #[test]
     fn a_hollow_tire_keeps_a_wall_inside_its_shoulder_in_every_class_and_tread() {
         let (mut hollow, mut chambered, mut tipped) = (0, 0, 0);
         let classes = [("scale", 8.0), ("scale", 10.0), ("scale", 24.0), ("touring", 10.0), ("crawler", 10.0), ("buggy", 10.0), ("truck", 10.0), ("buggy8", 10.0), ("monster", 10.0), ("micro", 10.0)];
-        let inserts = [("printed", "medium"), ("webs", "none"), ("webs", "soft"), ("webs", "medium"), ("webs", "firm")];
-        for (key, n, overhang) in classes.into_iter().flat_map(|(key, n)| [(key, n, None), (key, n, Some(35.0))]) {
+        let inserts = [("printed", "medium"), ("webs", "none"), ("webs", "soft"), ("webs", "firm")];
+        let printers = [0.2, 0.25, 0.4, 0.6, 1.0].into_iter().flat_map(|nozzle| [None, Some(20.0), Some(25.0), Some(35.0), Some(60.0)].map(|o| (nozzle, o)));
+        for ((nozzle, overhang), (key, n)) in printers.flat_map(|pr| classes.map(|c| (pr, c))) {
+            let usual = nozzle == 0.4 && overhang.is_none();
             for tread in ["slick", "ribs", "blocks", "chevrons", "crawler"] {
                 for tread_layer in [0.84, 1.2, 3.0] {
                     for beadlock in ["none", "ring"] {
                         for (insert, firmness) in inserts {
                             let entry = tire();
-                            // The insert left to its default when it is the chambers, so that a
-                            // tire too small for them is made solid, as the form's is.
-                            let mut values = json!({"class": key, "tread": tread, "tread_layer": tread_layer, "beadlock": beadlock, "firmness": firmness});
-                            if insert != "webs" {
-                                values["insert"] = json!(insert);
-                            }
+                            let values = json!({"class": key, "tread": tread, "tread_layer": tread_layer, "beadlock": beadlock, "insert": insert, "firmness": firmness});
                             let p = Params::check(&entry, &values).unwrap();
-                            let mut ctx = Ctx { scale: Scale { n }, ..Ctx::defaults() };
-                            if let Some(limit) = overhang {
-                                ctx.printer.overhang = limit;
-                            }
-                            let (class, sec) = section_of(&p, &ctx).unwrap();
-                            let Ok(tp) = plan(&p, &ctx, &class, &sec) else {
-                                // Only a printed insert too large for its hollow is refused.
-                                assert_eq!(insert, "printed", "{key} 1/{n} {values}");
+                            let ctx = Ctx { scale: Scale { n }, printer: if usual { Ctx::defaults().printer } else { printer(nozzle, overhang) }, ..Ctx::defaults() };
+                            // An unusual printer may refuse the rim or the tire for its own sizes.
+                            let Ok((class, sec)) = section_of(&p, &ctx) else {
+                                assert!(!usual, "{key} 1/{n} {values}");
                                 continue;
                             };
+                            let tp = match plan(&p, &ctx, &class, &sec) {
+                                Ok(tp) => tp,
+                                Err(Failure::Input(field, why)) => {
+                                    // Only a printed insert too large for its hollow is refused,
+                                    // or on an unusual printer a size; never the chambers.
+                                    assert!(insert == "printed" || (!usual && field != "insert"), "{key} 1/{n} nozzle {nozzle} {overhang:?} {values}: {field} {why}");
+                                    continue;
+                                }
+                                Err(e) => panic!("{values}: {e:?}"),
+                            };
+                            if insert == "webs" && tp.section.chambers.is_none() {
+                                assert!(matches!(tp.insert, Insert::Solid) && tp.warnings.iter().any(|w| w.contains("no room for chambers")), "{values}");
+                            }
                             let o = &tp.section.outline;
                             let sides = edges(o);
                             let n_sides = sides.len();
@@ -596,7 +621,7 @@ mod tests {
                             let shoulder = ([sh.band - sh.shoulder, 0.0], [sh.band, sh.shoulder_rise(&sec)]);
                             let chamfer = o.windows(2).find(|w| w[0] == shoulder.0).map(|w| w[1]);
                             assert_eq!(chamfer, Some(shoulder.1), "{key} 1/{n} {values} {overhang:?}: the shoulder's chamfer");
-                            assert!((sh.shoulder.atan2(shoulder.1[1]) - sec.lean).abs() < 1e-9 && sec.lean <= overhang.unwrap_or(45.0).to_radians() + 1e-12, "{key} 1/{n} {values} {overhang:?}");
+                            assert!((sh.shoulder.atan2(shoulder.1[1]) - sec.lean).abs() < 1e-9 && sec.lean <= ctx.printer.overhang.min(45.0).to_radians() + 1e-12, "{key} 1/{n} {values} {overhang:?}");
                             check_tips(&tp, &values);
                             tipped += tp.tips.len();
                             if let Some(ch) = &tp.section.chambers {
@@ -629,7 +654,7 @@ mod tests {
                 }
             }
         }
-        assert!(hollow > 200 && chambered > 1000 && tipped > 500, "{hollow} hollow tires, {chambered} chambered, {tipped} lug tips");
+        assert!(hollow > 2000 && chambered > 15000 && tipped > 10000, "{hollow} hollow tires, {chambered} chambered, {tipped} lug tips");
     }
 
     /// Whether `n` is a whole number of `unit`s.
@@ -686,7 +711,8 @@ mod tests {
             assert!(area(span) > area(cell), "{values}: spoke {i}");
             for &q in cell {
                 let gap = edges(span).iter().map(|&(a, b)| to_segment(q, a, b)).fold(f64::MAX, f64::min);
-                assert!(inside(span, q) && gap >= SPOKE_PAST * 0.7, "{values}: chamber {i}'s {q:?} is {gap:.3} inside its spoke");
+                let grow = SPOKE_PAST.min(0.35 * walls.wall).min(0.5 * walls.sidewall * lean.sin());
+                assert!(inside(span, q) && gap >= grow * 0.69, "{values}: chamber {i}'s {q:?} is {gap:.3} inside its spoke");
             }
             for &q in span {
                 let thinnest = edges(o).iter().map(|&(a, b)| to_segment(q, a, b)).fold(f64::MAX, f64::min);
@@ -699,45 +725,69 @@ mod tests {
                 for e in edges(other) {
                     assert!(edges(span).iter().all(|&s| apart(s, e) > 0.1), "{values}: spokes {i} and the next touch");
                 }
+                assert!(!other.iter().any(|&q| inside(span, q)) && !span.iter().any(|&q| inside(other, q)), "{values}: spokes {i} and the next overlap");
             }
         }
         if let Insert::Webs(Some(sp)) = &tp.insert {
-            assert!(whole(sp.thickness, pr.line) && sp.thickness >= pr.min_wall() && (8..=72).contains(&sp.count) || sp.count < 8, "{values}: {sp:?}");
+            // 8 to 72 of them, fewer only where the bead walls take no more 2 mm apart.
+            let fits = (2.0 * PI * ch.inner / (sp.thickness + SPOKE_GAP)).floor() as u32;
+            assert!(whole(sp.thickness, pr.line) && sp.thickness >= pr.min_wall(), "{values}: {sp:?}");
+            assert!((3..=72).contains(&sp.count) && (sp.count >= 8 || sp.count == fits), "{values}: {sp:?}, {fits} fit");
             let at_beads = 2.0 * PI * ch.inner / f64::from(sp.count);
             assert!(at_beads >= sp.thickness + SPOKE_GAP - 1e-9, "{values}: {} spokes crowd the bead walls", sp.count);
         }
     }
 
     /// The chamfers under a tire's lug tips ([`a_hollow_tire_keeps_a_wall_inside_its_shoulder_in_every_class_and_tread`]):
-    /// each under a lug that stands off the bed, and touching no other lug, of its step or the
-    /// next ones round.
+    /// each under a lug that stands off the bed, in bands one over the other from just under the
+    /// tip, each taking all of the lug the cone leaves under it in its heights, and none touching
+    /// another lug, of its step or the next ones round, where the cone stands inside the lugs.
     fn check_tips(tp: &TirePlan, values: &Value) {
         if tp.lugs.is_empty() {
             return;
         }
         let pitch = 2.0 * PI * tp.shape.band / f64::from(tp.count);
+        let k = tp.lean.tan();
         for (i, lug) in tp.lugs.iter().enumerate() {
             let low = lug.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
             assert_eq!(tp.tips.iter().any(|t| t.lug == i), low > 1e-6, "{values}: lug {i}'s tip");
         }
         for tip in &tp.tips {
-            assert!(tip.from < tip.at[1] && tip.to > tip.at[1], "{values}: {tip:?}");
-            // Its own lug is not there under the tip.
-            assert!(crate::section::lug_span(&tp.lugs[tip.lug], tip.from).is_none(), "{values}: {tip:?}");
-            for (j, lug) in tp.lugs.iter().enumerate() {
-                for step in [-1.0, 0.0, 1.0] {
-                    if j == tip.lug && step == 0.0 {
+            let lug = &tp.lugs[tip.lug];
+            let top = lug.iter().map(|p| p[1]).fold(f64::MIN, f64::max);
+            let bands = &tip.bands;
+            assert!(tip.from < tip.at[1] && tip.to > tip.at[1] && !bands.is_empty() && bands.len() <= crate::section::TIP_BANDS as usize, "{values}: {tip:?}");
+            assert!((bands[0].z0 - tip.from).abs() < 1e-9 && (bands[bands.len() - 1].z1 - tip.to.min(top)).abs() < 1e-9, "{values}: {tip:?}");
+            for (a, b) in bands.iter().zip(bands.iter().skip(1)) {
+                assert!((a.z1 - b.z0).abs() < 1e-9 && a.back + a.on > 0.0, "{values}: {tip:?}");
+            }
+            let under = |z: f64| crate::section::TIP_START + (z - tip.from) * k < tp.lug_height - 1e-6;
+            for band in bands {
+                for s in 0..=20 {
+                    let z = band.z0 + (band.z1 - band.z0) * f64::from(s) / 20.0;
+                    if !under(z) {
                         continue;
                     }
-                    for k in 0..=40 {
-                        let z = tip.from + (tip.to - tip.from) * f64::from(k) / 40.0;
-                        if let Some((lo, hi)) = crate::section::lug_span(lug, z) {
-                            let (lo, hi) = (lo + step * pitch, hi + step * pitch);
-                            assert!(hi < tip.at[0] - tip.back || lo > tip.at[0] + tip.on, "{values}: the chamfer under lug {}'s tip reaches lug {j} at z = {z:.2}", tip.lug);
+                    let (cut_lo, cut_hi) = (tip.at[0] - band.back, tip.at[0] + band.on);
+                    // It takes all of its lug here.
+                    if let Some((lo, hi)) = crate::section::lug_span(lug, z) {
+                        assert!(lo >= cut_lo - 1e-6 && hi <= cut_hi + 1e-6, "{values}: the chamfer under lug {}'s tip misses it at z = {z:.2}: {lo:.2}..{hi:.2} against {cut_lo:.2}..{cut_hi:.2}", tip.lug);
+                    }
+                    // And no other.
+                    for (j, other) in tp.lugs.iter().enumerate() {
+                        for step in [-1.0, 0.0, 1.0] {
+                            if j == tip.lug && step == 0.0 {
+                                continue;
+                            }
+                            if let Some((lo, hi)) = crate::section::lug_span(other, z) {
+                                assert!(hi + step * pitch < cut_lo || lo + step * pitch > cut_hi, "{values}: the chamfer under lug {}'s tip reaches lug {j} at z = {z:.2}", tip.lug);
+                            }
                         }
                     }
                 }
             }
+            // Its own lug is not there under the tip.
+            assert!(crate::section::lug_span(lug, tip.from).is_none(), "{values}: {tip:?}");
         }
     }
 }
