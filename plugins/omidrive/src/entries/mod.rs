@@ -14,10 +14,12 @@ pub mod ujoint;
 
 use crate::{Failure, Host};
 use omicore::bore::{Bore, Shape};
+use omicore::grain::{self, Grain, Load};
 use omicore::model::Run;
 use omicore::outline::{polygon, Piece, P};
 use omicore::schema::{choice, flag, num, opt, Entry, Field, Opt, Params, When};
 use omicore::settings::{self, Printer, Scale};
+use omicore::shaft::PRINTED_SHEAR;
 use omicore::sketch::{Plane, Sketch};
 use serde_json::{json, Value};
 
@@ -123,10 +125,55 @@ impl Ctx {
         d + self.printer.fit_loose + self.printer.hole_comp
     }
 
+    /// A printed body's grain ([`grain`]), in the profile's material, standing `on` the way the
+    /// words say: +Z up as it is drawn, unless `up` says otherwise.
+    pub fn grain(&self, on: &str) -> Grain {
+        Grain::new(&self.printer.material, on)
+    }
+
+    /// `load` on a bore lying in the layers with `wall` round it: sized at three printed lines.
+    pub fn walled(&self, load: Load, wall: f64) -> Load {
+        load.walled(wall, self.printer.line)
+    }
+
+    /// `load`, a hub or a boss from `inner` to `outer` twisted or bent about its axis standing
+    /// across its layers: sized when, at the profile's share across them, it carries what a printed
+    /// shaft of radius `shaft` carries along them, its section π (ro⁴ − ri⁴) / 2 ro in a twist (half
+    /// that bent) against the shaft's π r³ / 2 (half that bent).
+    pub fn hub_twist(&self, load: Load, inner: f64, outer: f64, shaft: f64) -> Load {
+        let Some((share, _)) = grain::across(&self.printer.material) else { return load };
+        let times = share * (outer.powi(4) - inner.powi(4)) / (outer * shaft.powi(3));
+        if times >= 1.0 {
+            load.sized(format!("across its layers it carries {:.1} times what a printed shaft of its bore carries along them", (times * 10.0).floor() / 10.0))
+        } else {
+            load
+        }
+    }
+
+    /// `load`, standing across the layers, under `stress` MPa while the printed shaft it drives
+    /// carries its allowable torque ([`printed_torque`]): sized when that is no more than the
+    /// profile's share across the layers of the shaft's own stress then, so that it breaks no sooner
+    /// than the shaft (the shaft's strength in shear taken as its strength in tension, on the safe
+    /// side).
+    pub fn against_shaft(&self, load: Load, stress: f64) -> Load {
+        let Some((share, _)) = grain::across(&self.printer.material) else { return load };
+        let holds = share * PRINTED_SHEAR;
+        if stress <= holds + 1e-9 {
+            load.sized(format!("{:.1} MPa across its layers when the printed shaft it drives has {PRINTED_SHEAR} MPa along them, under the {holds:.1} they hold", (stress * 10.0).ceil() / 10.0))
+        } else {
+            load
+        }
+    }
+
     /// What every reply says about the settings it was made with.
     pub fn describe(&self) -> Value {
         json!({"scale": format!("1/{}", round(self.scale.n)), "material": self.printer.material, "hole_compensation_mm": self.printer.hole_comp, "overhang_limit_deg": round(self.printer.overhang)})
     }
+}
+
+/// The torque a printed shaft `d` across carries at omicore's allowable shear, N·mm: τ π d³ / 16.
+pub fn printed_torque(d: f64) -> f64 {
+    PRINTED_SHEAR * std::f64::consts::PI * d.powi(3) / 16.0
 }
 
 /// The sections of OmiDrive's README on GitHub that the forms' "More about this field" links open.

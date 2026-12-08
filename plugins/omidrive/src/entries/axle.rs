@@ -30,6 +30,7 @@ use super::{circle, extrude, readme, round, screw_between, short, warn, Ctx, Hel
 use crate::drive;
 use crate::{Failure, Host};
 use omicore::bore::print_backlash;
+use omicore::grain::{self, Grain};
 use omicore::hardware::{self, Bearing, Clearance, Size};
 use omicore::kit::{teardrop, Tip};
 use omicore::model::{Place, Run};
@@ -103,6 +104,13 @@ pub enum Kind {
 
 /// A lug the links bolt to: where its middle is along the axle, which way it points (+1 down, −1
 /// up), and whether its bolt runs fore and aft (a panhard bar's) or across.
+///
+/// A lug stands from the split as its half prints, across the layers, and the links bend it at
+/// its root: its sides flare out at 45° from its hole's round down to `foot` either side of its
+/// middle, then run straight down to the split, into the bosses beside the tube where they are
+/// (the flare widens it towards the bed, so it prints as before); and the plate is thickened
+/// ([`lug_plate`]) until its root carries across the layers what the plain plate carried along
+/// them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lug {
     pub z: f64,
@@ -111,10 +119,36 @@ pub struct Lug {
     /// From the axle's axis to the lug's root: the tube's radius, or the pumpkin's peak.
     pub root: f64,
     /// Along the axle: a plate's thickness, or a fin's length, whose ends the 4-link's upper links
-    /// screw into.
+    /// bolt to.
     pub length: f64,
-    /// A fin's hole is for M3 screws to cut their thread in, a plate's for a bolt through.
-    pub threaded: bool,
+    /// A fin: an M3 bolt runs through it along the axle, the upper links' rod ends on its ends.
+    pub fin: bool,
+    /// From the axis to the hole's middle, and the half width at the split the flare reaches.
+    pub top: f64,
+    pub foot: f64,
+}
+
+/// A lug's width at its hole: 8 mm at 1/10, and wide enough for three printed lines of wall each
+/// side of its bolt's hole (`clear`), which lies in the layers and is pushed open.
+fn lug_width(ctx: &Ctx, clear: f64) -> f64 {
+    let least = clear + 2.0 * grain::WALL_LINES * ctx.printer.line;
+    ctx.scale.size(8.0, 6.0, 0.5).max((least * 2.0 - 1e-9).ceil() / 2.0)
+}
+
+/// A lug's width at its root: its flare's, or its foot's where that stops short.
+fn lug_root(lug: &Lug, w: f64) -> f64 {
+    2.0 * lug.foot.min(w / 2.0 + lug.top - lug.root)
+}
+
+/// The plate a lug's flare lets it be: the least thickness, from `plain` up in tenths, whose root
+/// `width` wide carries across the layers, at the profile's share, what a plain plate `w` wide and
+/// `plain` thick carried along them: bent in its plane (t W² against t₀ w²) and across it (W t²
+/// against w t₀²). With no share across the layers (TPU), the plain plate.
+pub fn lug_plate(material: &str, w: f64, width: f64, plain: f64) -> f64 {
+    let Some((share, _)) = grain::across(material) else { return plain };
+    let ratio = width / w;
+    let need = plain * (1.0 / (share * ratio * ratio)).max((1.0 / (share * ratio)).sqrt()).max(1.0);
+    (need * 10.0 - 1e-6).ceil() / 10.0
 }
 
 /// A portal's gear drop, the +Z end's (the −Z end's is turned half round about the vertical).
@@ -533,7 +567,7 @@ fn plan_on(p: &Params, ctx: &Ctx, track: f64) -> Result<Plan, Failure> {
     let z_l = round((pumpkin_reach + tube_end) / 2.0);
     let (root_low, root_up) = (tube, plan.pumpkin_r.max(tube));
     let thick = ctx.layers(ctx.scale.size(3.0, 2.4, 0.2));
-    let lug = |z: f64, dir: f64, fore_aft: bool, root: f64| Lug { z, dir, fore_aft, root, length: thick, threaded: false };
+    let lug = |z: f64, dir: f64, fore_aft: bool, root: f64| Lug { z, dir, fore_aft, root, length: thick, fin: false, top: 0.0, foot: 0.0 };
     let lower_pair = [lug(-z_l, 1.0, false, root_low), lug(z_l, 1.0, false, root_low)];
     plan.lugs = match (p.choice("links"), kind) {
         ("none", _) => Vec::new(),
@@ -541,7 +575,7 @@ fn plan_on(p: &Params, ctx: &Ctx, track: f64) -> Result<Plan, Failure> {
         ("3link", _) => vec![lower_pair[0], lower_pair[1], lug(round((plan.pumpkin.0 + plan.pumpkin.1) / 2.0), -1.0, false, root_up)],
         ("4link", _) => {
             // One fin along the pumpkin's peak, the two upper links screwed into its ends.
-            let fin = Lug { length: round(plan.pumpkin.1 - plan.pumpkin.0 - 8.0), threaded: true, ..lug(round((plan.pumpkin.0 + plan.pumpkin.1) / 2.0), -1.0, false, root_up) };
+            let fin = Lug { length: round(plan.pumpkin.1 - plan.pumpkin.0 - 8.0), fin: true, ..lug(round((plan.pumpkin.0 + plan.pumpkin.1) / 2.0), -1.0, false, root_up) };
             vec![lower_pair[0], lower_pair[1], fin]
         }
         _ => {
@@ -558,6 +592,26 @@ fn plan_on(p: &Params, ctx: &Ctx, track: f64) -> Result<Plan, Failure> {
     let bx = round((tube + plan.boss_r - 0.5).max(ctx.scale.size(8.0, 6.0, 0.5) / 2.0 + plan.boss_r + 0.5));
     plan.bosses = vec![[bx, -z_l], [-bx, -z_l], [bx, z_l], [-bx, z_l]];
     plan.screw = screw_between(tube + (tube - 1.0).min(9.0), 2.0 * tube - 0.5);
+    // Each lug's flare and plate: its sides 45° out from the hole's round, w / 2 beside its middle at
+    // its top, to the root's height; beside a boss on to just short of the boss's screw hole, two
+    // lines of wall left round it.
+    let w0 = ctx.scale.size(8.0, 6.0, 0.5);
+    let w = lug_width(ctx, plan.boss_clear);
+    for lug in &mut plan.lugs {
+        lug.top = round(lug.root + ctx.scale.size(7.0, 5.0, 0.5) - w0 / 2.0);
+        let flare = w / 2.0 + lug.top - lug.root;
+        let by_boss = !lug.fore_aft && !lug.fin && plan.bosses.iter().any(|b| (b[1] - lug.z).abs() < 1e-9);
+        lug.foot = if by_boss { round((bx - plan.boss_clear.max(plan.boss_pilot) / 2.0 - pr.min_wall()).max(flare)) } else { round(flare) };
+        // On the upper half the screws' heads sit on the bosses: where the flank would rise over a
+        // boss's top under one, the lug stops half a millimetre short of the head.
+        let head = bx - hardware::Head::Iso4762.dims(Size::M3).diameter / 2.0 - 0.5;
+        if by_boss && lug.dir < 0.0 && lug.top - (head - w / 2.0) > tube + 1e-9 {
+            lug.foot = round(lug.foot.min(head));
+        }
+        if !lug.fin {
+            lug.length = lug_plate(&pr.material, w0, lug_root(lug, w), thick);
+        }
+    }
     plan.warnings = warnings;
     Ok(plan)
 }
@@ -702,6 +756,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         } else {
             extrude(&mut run, &name, "shaft", Plane::Across(0.0), &n.shaft.outline(bed), length, Op::New, json!({}))?;
             run.print_face([0.0, round(bed), round(length / 2.0)])?;
+            run.layers(ctx.grain("lying on its flat").up(grain::Y).load(grain::twist("the shaft", grain::Z)));
         }
         // Its own Z along +X, its flat where the pinion's bore has it.
         let Some(differential::Ring::Bevel(pin)) = &d.pinion else { unreachable!() };
@@ -818,24 +873,30 @@ fn build_half(run: &mut Run, ctx: &Ctx, a: &Plan, down: bool) -> Result<(), Fail
     }
     extrude(run, &name, "bosses", split, &bosses, a.tube, Op::Join, json!({}))?;
     // The lugs for the links on this half's side.
-    let w = ctx.scale.size(8.0, 6.0, 0.5);
-    let thick = ctx.layers(ctx.scale.size(3.0, 2.4, 0.2));
+    let w = lug_width(ctx, a.boss_clear);
     for (k, lug) in a.lugs.iter().filter(|l| (l.dir > 0.0) == down).enumerate() {
-        let lug_hole = if lug.threaded { a.boss_pilot } else { a.boss_clear };
-        let reach = lug.root + ctx.scale.size(7.0, 5.0, 0.5);
-        let top = round(reach - w / 2.0);
-        let mut pieces = vec![
-            Piece::Line(vec![[round(-w / 2.0), 0.0], [round(w / 2.0), 0.0], [round(w / 2.0), top]]),
-            Piece::Arc { c: [0.0, top], a: [round(w / 2.0), top], b: [round(-w / 2.0), top] },
-            Piece::Line(vec![[round(-w / 2.0), top], [round(-w / 2.0), 0.0]]),
-        ];
+        let (top, half, foot) = (lug.top, round(w / 2.0), lug.foot);
+        // Where the 45° flank meets the foot's straight side; a fin keeps its straight sides.
+        let knee = if lug.fin { 0.0 } else { round(top - (foot - half)) };
+        let (side, knee) = if lug.fin { (half, top) } else { (foot, knee) };
+        let mut flank = vec![[-side, 0.0], [side, 0.0], [side, knee]];
+        if knee < top - 1e-9 {
+            flank.push([half, top]);
+        }
+        let mut back = vec![[-half, top]];
+        if knee < top - 1e-9 {
+            back.push([-side, knee]);
+        }
+        back.push([-side, 0.0]);
+        let mut pieces = vec![Piece::Line(flank), Piece::Arc { c: [0.0, top], a: [half, top], b: [-half, top] }, Piece::Line(back)];
         // The bolt's hole, pointed upwards as the half prints, whichever way the lug points.
-        pieces.extend(moved(&teardrop(lug_hole / 2.0, Tip::Pointed, pr.layer / 2.0), Move::at(0.0, [0.0, top])));
+        pieces.extend(moved(&teardrop(a.boss_clear / 2.0, Tip::Pointed, pr.layer / 2.0), Move::at(0.0, [0.0, top])));
         if lug.fore_aft {
             // A panhard bar's: the lug's plate along the axle, its bolt fore and aft.
-            let plane = Plane::Custom { origin: [round(-thick / 2.0), 0.0, lug.z], x: [0.0, 0.0, 1.0], y: [0.0, sign, 0.0] };
+            let t = lug.length;
+            let plane = Plane::Custom { origin: [round(-t / 2.0), 0.0, lug.z], x: [0.0, 0.0, 1.0], y: [0.0, sign, 0.0] };
             let dir = if down { json!({"direction": "negative"}) } else { json!({}) };
-            extrude(run, &name, &format!("lug {}", k + 1), plane, &pieces, thick, Op::Join, dir)?;
+            extrude(run, &name, &format!("lug {}", k + 1), plane, &pieces, t, Op::Join, dir)?;
         } else {
             let pieces = if down { pieces } else { pieces.iter().map(Piece::mirrored).collect() };
             extrude(run, &name, &format!("lug {}", k + 1), Plane::Across(round(lug.z - lug.length / 2.0)), &pieces, lug.length, Op::Join, json!({}))?;
@@ -871,10 +932,64 @@ fn build_half(run: &mut Run, ctx: &Ctx, a: &Plan, down: bool) -> Result<(), Fail
         extrude(run, &name, "pinion bearings", at(round(n.pocket.0 - 0.01)), &up(n.seat), round(n.pocket.1 - n.pocket.0 + 0.01), Op::Cut, json!({}))?;
     }
     // It prints on its split face: a point there on a tube's wall, between the bore and the
-    // outside, midway along the tube.
+    // outside, midway along the tube, beside the lug there.
+    let thick = a.lugs.iter().filter(|l| !l.fin).map(|l| l.length).fold(ctx.layers(ctx.scale.size(3.0, 2.4, 0.2)), f64::max);
     let z = round((a.pumpkin.1.max(0.0) + h - el) / 2.0 + thick / 2.0 + 1.5);
     run.print_face([round((a.bore + t) / 2.0), 0.0, z])?;
+    run.layers(half_grain(ctx, a, down));
     Ok(())
+}
+
+/// A housing half's grain, on its split face, +Y or −Y up: its tubes and pumpkin lie along the axle;
+/// the joining screws' bosses stand, squeezed by the screws, their threads standing in the lower's;
+/// the bearings' seats lie along the axle and the pinion's neck, held by their walls; the lugs stand,
+/// bent by the links, sized by their flare and plate, a fin by its length; their bolts lie.
+fn half_grain(ctx: &Ctx, a: &Plan, down: bool) -> Grain {
+    let pr = &ctx.printer;
+    let up = if down { grain::Y } else { [0.0, -1.0, 0.0] };
+    let mut g = ctx
+        .grain("on its split face")
+        .up(up)
+        .load(grain::bend("the tubes", grain::Z))
+        .load(grain::press("the bosses, squeezed by the joining screws", grain::Y));
+    if down {
+        g = g.load(grain::thread("the joining screws' pilots", grain::Y));
+    }
+    let (seat, length) = end_seat(a, ctx);
+    if length > 0.0 {
+        g = g.load(ctx.walled(grain::hoop("the ends' seats", grain::Z), a.end_r - seat));
+    }
+    if let Some(n) = &a.neck {
+        g = g.load(ctx.walled(grain::hoop("the pinion's bearings' seat", grain::X), n.r - n.seat));
+    }
+    let w0 = ctx.scale.size(8.0, 6.0, 0.5);
+    let w = lug_width(ctx, a.boss_clear);
+    let plain = ctx.layers(ctx.scale.size(3.0, 2.4, 0.2));
+    for lug in a.lugs.iter().filter(|l| (l.dir > 0.0) == down) {
+        let (what, hole) = match (lug.fin, lug.fore_aft) {
+            (true, _) => ("the upper fin", "the fin's bolt hole"),
+            (_, true) => ("the panhard lug", "the panhard lug's bolt hole"),
+            _ => ("the link lugs", "the link lugs' bolt holes"),
+        };
+        let bend = grain::bend(what, up);
+        let width = lug_root(lug, w);
+        let bend = if lug.fin {
+            // A fin as long as the pumpkin: its root, its length by its width, far more than the
+            // plate's.
+            let ratio = (lug.length * w * w / (plain * w0 * w0)).min(w * lug.length * lug.length / (w0 * plain * plain));
+            match grain::across(&pr.material) {
+                Some((share, _)) if share * ratio >= 1.0 => bend.sized(format!("{} mm long, its root carries {:.0} times what a plain {} mm plate carried along the layers", short(lug.length), (share * ratio).floor(), short(plain))),
+                _ => bend,
+            }
+        } else if lug.length >= lug_plate(&pr.material, w0, width, plain) - 1e-9 {
+            bend.sized(format!("its sides flare at 45° to {} mm at its root and it is {} mm thick: across the layers it carries what the plain {} × {} mm lug carried along them", short(round(width)), short(lug.length), short(w0), short(plain)))
+        } else {
+            bend
+        };
+        let axis = if lug.fore_aft { grain::X } else { grain::Z };
+        g = g.load(bend).load(ctx.walled(grain::hoop(hole, axis), w / 2.0 - a.boss_clear / 2.0));
+    }
+    g
 }
 
 /// The seat in each end of the housing, its radius and how far in it goes: a portal cover's
@@ -939,6 +1054,14 @@ fn build_d(run: &mut Run, ctx: &Ctx, a: &Plan, length: f64, pin: Option<f64>, pi
     }
     if !a.steel {
         run.print_face([0.0, round(bed), round(length / 4.0)])?;
+        let mut g = ctx.grain("lying on its flat").up(grain::Y).load(grain::twist("the shaft", grain::Z));
+        if pin.is_some() {
+            g = g.load(grain::hoop("the hex's pin hole", grain::Y));
+        }
+        if pilot {
+            g = g.load(grain::thread("the hex screw's pilot in its end", grain::Z));
+        }
+        run.layers(g);
     }
     Ok(())
 }
@@ -997,6 +1120,14 @@ fn build_portal(run: &mut Run, ctx: &Ctx, a: &Plan, po: &Portal, flats: &[[f64; 
         extrude(run, &name, "seats", Plane::Across(0.0), &axes(po.seat), bw, Op::Cut, json!({}))?;
     }
     run.print_face(top)?;
+    // The spigot stands on the plate and keys the box to the housing: the drop's reaction twists
+    // it about the half-shaft, across its layers.
+    run.layers(
+        ctx.grain("on its face to the chamber, the spigot up")
+            .load(ctx.hub_twist(grain::twist("the spigot", grain::Z), po.lip, po.spigot_r, a.shaft.size / 2.0))
+            .load(grain::hoop("the bearings' seats", grain::Z))
+            .load(grain::press("the plate under the box's screws", grain::Z)),
+    );
     // The box, printed on its floor: the bearings' seats from the chamber's side down to their
     // lips, the screws' pilots through.
     let (bx, name) = run.part(&next())?;
@@ -1009,17 +1140,20 @@ fn build_portal(run: &mut Run, ctx: &Ctx, a: &Plan, po: &Portal, flats: &[[f64; 
         extrude(run, &name, "seats", Plane::Across(po.floor), &axes(po.seat), bw, Op::Cut, json!({"direction": "negative"}))?;
     }
     run.print_face(top)?;
+    run.layers(ctx.grain("on its floor").load(grain::hoop("the bearings' seats", grain::Z)).load(grain::thread("the cover's screws' pilots", grain::Z)).load(grain::bend("the walls round the gears", grain::X)));
     // The gears: built with a tooth on +X, each placed turned so the half-shaft's gear's D lies on
     // its shaft's flat and the wheel's gear meshes with it.
     let (up, _) = po.upper.build(run, 0.0)?;
     next();
     run.print_face(po.upper.print_point(PI))?;
+    run.layers(ctx.grain("flat").load(po.upper.teeth()).load(grain::hoop("the bore", grain::Z)));
     let lo = if po.lower.gear.teeth == po.upper.gear.teeth {
         up
     } else {
         let (lo, _) = po.lower.build(run, 0.0)?;
         next();
         run.print_face(po.lower.print_point(PI))?;
+        run.layers(ctx.grain("flat").load(po.lower.teeth()).load(grain::hoop("the bore", grain::Z)));
         lo
     };
     // The wheel's stub: in its bearing in the cover, out through the box's floor and the hex.
@@ -1079,7 +1213,7 @@ fn build_stub_axle(run: &mut Run, ctx: &Ctx, a: &Plan, joints: bool, held: &mut 
     // deep from its bottom, takes the stub's first `in_cup`.
     let Some((plan, bone)) = &a.cup else { unreachable!() };
     let (cup, _) = run.part(&next())?;
-    super::coupling::build_cup(run, plan, bone, 0, false)?;
+    super::coupling::build_cup(run, ctx, plan, bone, 0, false)?;
     run.place(cup, Place::about_x(PI).then(&Place::shift([0.0, 0.0, in_cup])));
     if joints {
         run.turns(stub);
@@ -1157,12 +1291,19 @@ fn describe(a: &Plan, out: &mut Value) {
         let need = po.cover + (po.floor + po.depth - 1.0).min(8.0);
         hw.push(format!("6 × M2 × {} screws joining each box to its cover", short(screw_between(need, po.cover + po.floor + po.depth - 0.5))));
     }
-    let bolted = a.lugs.iter().filter(|l| !l.threaded).count();
+    let bolted = a.lugs.iter().filter(|l| !l.fin).count();
     if bolted > 0 {
         hw.push(format!("{bolted} × M3 bolts and nylock nuts for the links' rod ends"));
     }
-    if a.lugs.iter().any(|l| l.threaded) {
-        hw.push("2 × M3 screws into the upper fin's ends, through the upper links' rod ends".to_string());
+    if let Some(fin) = a.lugs.iter().find(|l| l.fin) {
+        // Through the fin, a rod end (up to 6 mm wide) at each end, a nylock nut and a thread past
+        // it.
+        let need = fin.length + 2.0 * 6.0 + 4.0 + 1.0;
+        if need <= 50.0 {
+            hw.push(format!("1 × M3 × {} bolt and a nylock nut through the upper fin and the upper links' rod ends, one at each of its ends", short(super::screw_length(need))));
+        } else {
+            hw.push(format!("1 × M3 threaded rod, {} long, and 2 × M3 nylock nuts through the upper fin and the upper links' rod ends, one at each of its ends", short((need / 5.0).ceil() * 5.0)));
+        }
     }
     if let (Some(n), false) = (&a.neck, a.bushings) {
         hw.push(format!("1 × shim washer {} × {} × 0.5 between the pinion and its inner bearing, which turns with it", short(n.shaft.size), short(n.shaft.size + 3.0)));
@@ -1242,6 +1383,38 @@ mod tests {
     }
 
     const SCALES: [f64; 7] = [5.0, 8.0, 10.0, 12.0, 16.0, 24.0, 28.0];
+
+    #[test]
+    fn a_lugs_flare_and_plate_carry_across_the_layers_what_the_plain_lug_did_along_them() {
+        let ctx = Ctx::defaults();
+        let pr = &ctx.printer;
+        let values: Vec<Value> = ["3link", "4link", "panhard"].iter().flat_map(|l| [json!({"links": l}), json!({"kind": "dead", "links": l}), json!({"kind": "portal", "links": l})]).collect();
+        let head = hardware::Head::Iso4762.dims(Size::M3).diameter;
+        for (n, v, a) in axles(&SCALES, &values) {
+            let ctx = Ctx { scale: omicore::settings::Scale { n }, ..Ctx::defaults() };
+            let w0 = ctx.scale.size(8.0, 6.0, 0.5);
+            let w = lug_width(&ctx, a.boss_clear);
+            let plain = ctx.layers(ctx.scale.size(3.0, 2.4, 0.2));
+            // Three lines of wall each side of the bolt's hole.
+            assert!((w - a.boss_clear) / 2.0 >= grain::WALL_LINES * pr.line - 1e-9, "1/{n} {v}: {w}");
+            for lug in &a.lugs {
+                let flare = w / 2.0 + lug.top - lug.root;
+                assert!(lug.foot >= flare - 1e-9 || lug.dir < 0.0, "1/{n} {v}: {lug:?}");
+                if lug.fin {
+                    assert!(lug.length >= 3.0 * plain, "1/{n} {v}: {lug:?}");
+                    continue;
+                }
+                assert!(lug.length >= plain && lug.length >= lug_plate(&pr.material, w0, lug_root(lug, w), plain) - 1e-9, "1/{n} {v}: {lug:?}");
+                // Beside a boss, the foot stops two lines short of its screw's hole, and the flank is
+                // below the boss's top where the upper half's screw head sits on it (the lower's has the pilot).
+                if let Some(b) = a.bosses.iter().find(|b| (b[1] - lug.z).abs() < 1e-9 && !lug.fore_aft) {
+                    assert!(lug.foot <= b[0] - a.boss_clear.max(a.boss_pilot) / 2.0 - pr.min_wall() + 1e-9 || lug.foot <= flare + 1e-9, "1/{n} {v}: {lug:?}");
+                    let under_head = lug.top - (b[0] - head / 2.0 - 0.5 - w / 2.0);
+                    assert!(lug.dir > 0.0 || under_head <= a.tube + 1e-9 || lug.foot <= b[0] - head / 2.0 - 0.5 + 1e-9, "1/{n} {v}: the flank is {under_head} up under the screw head, the boss {}", a.tube);
+                }
+            }
+        }
+    }
 
     #[test]
     fn a_seat_is_never_inside_a_bore_cut_before_it() {
