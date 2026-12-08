@@ -280,6 +280,17 @@ pub const MESH_TRIANGLES: f64 = omicore::mesh::MOST_TRIANGLES;
 /// off the curved face it stands for, so such a reading may be either side of the limit, and so
 /// may one that passed by as little, which is not reported. None when there is none, or when the
 /// body's mesh is exact (flat faces only, or a mesh body).
+/// The line for a body checked on a mesh coarser than it is best checked at: why, and, for one
+/// held to its estimate, what may be missed.
+fn coarse_line(c: &Checked) -> String {
+    let (body, chord, fine) = (&c.body.world, round(c.chord), round(c.fine));
+    if c.held {
+        format!("{body} has a free-form face (a helical sweep such as a thread or coil), so it was checked on a mesh of chord {chord} mm, coarser than the {fine} mm it is best checked at, to be sure its mesh fits what SolidCraft hands a plugin: thin walls and overhangs under about {chord} mm may be missed or misread")
+    } else {
+        format!("{body} was checked on a mesh of chord {chord} mm, coarser than the {fine} mm it is best checked at, so that its mesh fits the {MESH_TRIANGLES} triangles SolidCraft hands a plugin")
+    }
+}
+
 fn near_limit(body: &str, problems: &[analysis::Problem], chord: f64, exact: bool) -> Option<String> {
     let near = problems.iter().filter(|p| matches!(p.kind, "wall" | "floor" | "gap") && p.limit - p.value <= 2.0 * chord + 1e-9).count();
     (!exact && near > 0).then(|| {
@@ -318,7 +329,7 @@ pub(crate) fn fine_chord(diag: f64) -> f64 {
 /// at most `requests`: a body whose faces are all flat, or a mesh body, meshes the same at every
 /// chord, in one; any other is asked first where its estimate holds half the budget, then finer
 /// by the counts it has given, as far as they say fits with room for the mesher's steps, as main's
-/// check asked; a free-form body (a sweep, a loft: [`Detail::free`]) one step of omicore's ladder
+/// check asked; a free-form body (a sweep, an imported surface: [`Detail::free`]) one step of omicore's ladder
 /// at a time, and only where its estimate, its curved faces' part four times over, fits as well.
 ///
 /// `model.mesh` reads a component's own body, in the component's frame, by the body's own name: a
@@ -340,6 +351,7 @@ pub(crate) fn mesh_at(host: &mut dyn Host, body: &Body, fine: f64, coarsest: f64
 
 /// The body's mesh in the world, as [`mesh_within`] reads it, how detailed it is asked of
 /// `inspect.measure` first. Refused when the body is too detailed to read.
+#[cfg(test)]
 pub(crate) fn read_mesh(host: &mut dyn Host, body: &Body, diag: f64) -> Result<Mesh, Failure> {
     read_mesh_in(host, body, diag, MESH_REQUESTS, None)
 }
@@ -548,6 +560,9 @@ struct Checked {
     fine: f64,
     /// Its mesh is its faces as they are: flat faces only, or a mesh body.
     exact: bool,
+    /// It has a free-form face ([`Detail::free`]), so its mesh was read no finer than its estimate
+    /// holds.
+    held: bool,
 }
 
 /// The host calls an ordinary entry has. SolidCraft 0.51.2 counts each command, each line for the
@@ -740,7 +755,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         }
         // The ways it could stand, when it was asked or when it needs support as it stands.
         let ranked = if way == "best" || report.errors() > 0 { analysis::orientations(&mesh, &lim, p.flag("lying")) } else { Vec::new() };
-        checked.push(Checked { body, stand, report, ranked, flats: faces.flats, chord: tolerance, fine: fine_chord(diag), exact: detail.mesh_body || detail.curved == Some(0.0) });
+        checked.push(Checked { body, stand, report, ranked, flats: faces.flats, chord: tolerance, fine: fine_chord(diag), exact: detail.mesh_body || detail.curved == Some(0.0), held: detail.free });
         meshes.push(mesh);
     }
     // Gaps between bodies printed together.
@@ -800,7 +815,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let mut error_lines = MOST_LOG_LINES.saturating_sub(checked.len() + unchecked.len());
     for c in &checked {
         if c.chord > c.fine * 1.01 {
-            face_warnings.push(format!("{} was checked on a mesh of chord {} mm, coarser than the {} mm it is best checked at, so that its mesh fits the {MESH_TRIANGLES} triangles SolidCraft hands a plugin", c.body.world, round(c.chord), round(c.fine)));
+            face_warnings.push(coarse_line(c));
         }
         if let Some(line) = near_limit(&c.body.world, &c.report.problems, c.chord, c.exact) {
             face_warnings.push(line);

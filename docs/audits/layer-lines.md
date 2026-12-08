@@ -480,7 +480,7 @@ reads it.
   `spline` unless it is exact and named for a role of `:side:` (a gear's extruded flank): the
   shock bodies', caps' and collars' threads, the shock springs, the worms, a crowned spur and the
   splined shafts. It is held to its estimate, the curved faces' part four times over, its first
-  request too, and refined one step of a ladder 2^(1/3) apart at a time, only from 6502 triangles
+  request too, and refined one step of a ladder 2^(1/3) apart at a time, only from 6553 triangles
   or fewer. The spring's step is 2.9 times that part, so it stops at 0.0707 mm. On SolidCraft 0.51
   and 0.52, whose `model.faces` gives no `surface_type`, every body `inspect.measure` lists a
   spline face on, every gear included, stays held: safe, but coarser than main.
