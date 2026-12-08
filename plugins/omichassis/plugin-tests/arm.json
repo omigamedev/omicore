@@ -15,7 +15,7 @@
     "model": {
       "body_count": 3,
       "total": {
-        "volume_mm3": 11519.92
+        "volume_mm3": 11833.39
       },
       "bodies": [
         {
@@ -36,7 +36,7 @@
         },
         {
           "name": "Arm mount 30",
-          "volume_mm3": 2430.984,
+          "volume_mm3": 2744.456,
           "bbox": {
             "min": [
               -20.0,
@@ -45,7 +45,7 @@
             ],
             "max": [
               20.0,
-              3.535,
+              9.835,
               12.3804
             ]
           }

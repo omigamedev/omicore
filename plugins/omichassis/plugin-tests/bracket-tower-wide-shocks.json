@@ -32,8 +32,58 @@
     "model": {
       "body_count": 3,
       "total": {
-        "volume_mm3": 9648.11
-      }
+        "volume_mm3": 9433.783
+      },
+      "bodies": [
+        {
+          "name": "Shock tower 3 x 50",
+          "volume_mm3": 8539.862,
+          "bbox": {
+            "min": [
+              -16.6,
+              -9.1,
+              0.0
+            ],
+            "max": [
+              16.6,
+              4.6,
+              50.0
+            ]
+          }
+        },
+        {
+          "name": "Shock standoff 17.2",
+          "volume_mm3": 446.9607,
+          "bbox": {
+            "min": [
+              -11.4,
+              4.6,
+              42.6
+            ],
+            "max": [
+              -4.6,
+              21.8,
+              49.4
+            ]
+          }
+        },
+        {
+          "name": "Shock standoff 17.2 (Shock standoff 17.2:2)",
+          "volume_mm3": 446.9607,
+          "bbox": {
+            "min": [
+              4.6,
+              4.6,
+              42.6
+            ],
+            "max": [
+              11.4,
+              21.8,
+              49.4
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

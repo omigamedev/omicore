@@ -22,7 +22,7 @@
     "model": {
       "body_count": 5,
       "total": {
-        "volume_mm3": 8986.155
+        "volume_mm3": 9327.785
       },
       "bodies": [
         {
@@ -43,10 +43,10 @@
         },
         {
           "name": "C-hub left",
-          "volume_mm3": 2990.761,
+          "volume_mm3": 3332.391,
           "bbox": {
             "min": [
-              -14.071,
+              -16.1098,
               -27.7394,
               15.6053
             ],
