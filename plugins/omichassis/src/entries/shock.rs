@@ -699,7 +699,7 @@ fn pipe_of(p: &Params, ctx: &Ctx, size: PipeSize, shaft: &Shaft) -> Result<PipeB
         engage,
         screw_len,
         thread_in,
-        band: [pilot / 2.0 + BAND, top + BAND],
+        band: [BAND, BAND],
         drill,
         hollow_r,
         hollow_top,
@@ -1454,18 +1454,19 @@ fn build_rod(run: &mut Run, plan: &Plan, stem: &str) -> Result<usize, Failure> {
     Ok(index)
 }
 
-/// How far past the screws' holes, below the pilot's circle and above its teardrop's tip, a cap's
-/// profile has a corner on each cylinder the holes cross (mm; [`PipeBody::band`]). The corners are
-/// collinear points of the revolved profile: the solid is the same, and `inspect.measure` counts
-/// the same faces and edges with them as without. Measured, not explained: with them SolidCraft
-/// meshes the caps at a few thousand triangles at the chord OmiPrint's print check asks for, and
-/// without them the default pipe shock's two caps take 19,150 and 26,856, past the 16,384
-/// SolidCraft hands a plugin, so the check cannot read them. Why the mesher refines the holed
-/// cylinders less is SolidCraft's: it seems to start from the profile's points. The corners stand
-/// clear of the holes, which they would cut into sliver faces if they touched, at every hole
-/// compensation (the unit tests check 0 to 1 mm), and the host cases check the meshes on conduit
-/// 16 and 25.
-const BAND: f64 = 0.3;
+/// How far below and above the screws' centres a cap's profile has a corner on each cylinder the
+/// holes cross (mm; [`PipeBody::band`]): two seams across every hole, well inside it. The corners
+/// are collinear points of the revolved profile: the solid is the same, and `inspect.measure`
+/// counts the same faces and edges with them as without. What they change is the mesh, measured,
+/// not explained (SolidCraft's mesher is not ours): at the chord OmiPrint's print check asks for,
+/// the default pipe shock's caps mesh at 7,896 and 7,430 triangles with them; with no corners at
+/// 19,150 and 26,856, and with corners 0.3 mm outside each hole at 16,420, past the 16,384
+/// SolidCraft hands a plugin, so the check could not read them. The holed cylinder seems to mesh
+/// finely only when a face holds a whole hole. At 0.5 the seams stay 0.35 mm at least inside the
+/// pilot's circle, its smallest at no hole compensation, so they never touch it where it would
+/// leave a sliver (the unit tests check compensations of 0 to 1 mm), and the host cases check the
+/// meshes on conduit 16 and 25.
+const BAND: f64 = 0.5;
 
 /// The two screws' holes of a pipe's cap at `z`, along X from each side: through the skirt, which
 /// guides the drill through the pipe's wall, and the pilot on into the plug. Teardrops, their
@@ -2554,10 +2555,10 @@ mod tests {
         "1/12 pipe", "1/12 c16", "1/12 t12",
     ];
 
-    /// A cap's profile corners round the screws ([`BAND`]) stand 0.3 past the hole, below the
-    /// pilot's circle and above its teardrop's tip, and between the profile's other corners.
+    /// A cap's profile corners round the screws ([`BAND`]) cross each hole well inside it, 0.3 mm
+    /// at least from where a seam would touch the pilot's circle, and between the profile's other corners.
     fn band_clears_the_holes(b: &PipeBody, roof: f64, top: f64, what: &str) {
-        assert!(near(b.band[0], b.pilot / 2.0 + BAND, 1e-9) && near(b.band[1], top + BAND, 1e-9), "{what}: {:?}", b.band);
+        assert!(b.band.iter().all(|&d| d <= b.pilot / 2.0 - 0.3 && d <= top - 0.3), "{what}: {:?} in a {} mm pilot", b.band, b.pilot);
         assert!(b.up_screws - b.band[0] > roof + 1e-6 && b.up_screws + b.band[1] < b.up_roof - 1e-6, "{what}: upper cap");
         assert!(b.low_screws - b.band[0] > b.low_floor + 1e-6 && b.low_screws + b.band[1] < b.low_skirt.min(b.low_groove) - 1e-6, "{what}: lower cap");
     }
