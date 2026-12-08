@@ -11,6 +11,7 @@
 use super::{bore_fields, bore_of, check_flat, circle, extrude, place_fields, readme, revolve, revolve_pieces, round, scaled, shape_key, short, tidy, warn, BoreKeys, Ctx, Op};
 use crate::{Failure, Host};
 use omicore::bore::Bore;
+use omicore::grain::{self, Grain};
 use omicore::grid::{grid_field, Grid};
 use omicore::hardware::{self, Bearing, Clearance, Size, BEARINGS};
 use omicore::kit::{teardrop, Tip};
@@ -425,16 +426,19 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     // The outer part: a housing, a bearing's outer race, a bushing, a washer or a seat.
     let (outer, outer_name) = run.part(&stem)?;
     build_outer(&mut run, &plan, &outer_name)?;
+    run.layers(outer_grain(ctx, &plan));
     let mut inner_part = None;
     let mut elements = Vec::new();
     if let Some(r) = plan.rolling {
         run.progress(0.4, "inner race");
         let (inner, inner_name) = run.part(&stems[1])?;
         build_inner(&mut run, &plan, &r, &inner_name)?;
+        run.layers(ctx.grain("standing on its end face").load(grain::hoop("the race", grain::Z)).load(grain::press("the race under the rollers or balls", grain::X)));
         inner_part = Some(inner);
         run.progress(0.6, "rollers");
         let (first, _) = run.part(&stems[2])?;
         build_element(&mut run, &plan, &r)?;
+        run.layers(ctx.grain(if r.ridge > 0.0 { "standing on its end" } else { "on its flat" }).load(grain::press("the roller or ball between the races", grain::X)));
         run.place(first, Place::shift([r.pitch, 0.0, 0.0]));
         elements.push(first);
         for k in 1..r.count {
@@ -487,6 +491,40 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     }
     warn(&mut out, &plan.warnings);
     Ok(out)
+}
+
+/// The outer part's grain: standing on its end, or a pillow block on its side, the bearing's axis
+/// vertical either way. Its bore or seat is wrapped in whole lines; a pillow block's boss is held to
+/// its base by a web in the layers, and its screws through the base lie in them; a flange's boss
+/// stands on the flange, bent by the shaft's load across the layers.
+fn outer_grain(ctx: &Ctx, plan: &Plan) -> Grain {
+    let seat = match plan.kind {
+        Kind::Seat => "the bearing's pocket",
+        Kind::Bushing => "the bushing's bore",
+        Kind::Thrust => "the washer",
+        _ => "the outer race",
+    };
+    let on = match plan.housing {
+        Housing::Pillow => "on its side face, the bearing's axis vertical",
+        _ => "standing on its end face",
+    };
+    let mut g = ctx.grain(on).load(grain::hoop(seat, grain::Z));
+    match plan.housing {
+        Housing::Pillow => g = g.load(grain::pull("the boss off its base", grain::Y)).load(grain::press("the base under its screws", grain::Y)),
+        Housing::Flange => {
+            let inner = match plan.kind {
+                Kind::Seat => plan.pocket / 2.0,
+                Kind::Bushing => plan.bore.reach(),
+                _ => plan.radius,
+            };
+            g = g.load(ctx.hub_twist(grain::bend("the boss on its flange", grain::Z), inner, plan.boss, plan.bore.size.max(plan.bought.map_or(0.0, |b| b.bore)) / 2.0)).load(grain::press("the flange under its bolts", grain::Z));
+        }
+        _ => {}
+    }
+    if plan.kind == Kind::Thrust {
+        g = g.load(grain::press("the washer between its faces", grain::Z));
+    }
+    g
 }
 
 /// The outer part: the housing's body with the outer race, bushing bore or pocket in it.

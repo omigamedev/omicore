@@ -13,12 +13,12 @@
     "model": {
       "body_count": 26,
       "total": {
-        "volume_mm3": 179007.4
+        "volume_mm3": 178356.4
       },
       "bodies": [
         {
           "name": "Gearbox half A",
-          "volume_mm3": 58254.93,
+          "volume_mm3": 57928.02,
           "bbox": {
             "min": [
               -60.5,
@@ -34,7 +34,7 @@
         },
         {
           "name": "Gearbox half B",
-          "volume_mm3": 48552.19,
+          "volume_mm3": 48228.17,
           "bbox": {
             "min": [
               -16.825,

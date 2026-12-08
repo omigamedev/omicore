@@ -7,6 +7,7 @@
 use super::{circle, extrude, place_fields, readme, rect, revolve, round, scaled, short, tidy, warn, Ctx, Op};
 use crate::{Failure, Host};
 use omicore::bore::Bore;
+use omicore::grain::{self, Load};
 use omicore::model::{Place, Run};
 use omicore::outline::{polygon, Piece, P};
 use omicore::schema::{choice, num, opt, Entry, Opt, Params, When};
@@ -224,6 +225,8 @@ pub struct Tele {
     /// balanced as it turns.
     pub tube_af: f64,
     pub tube_bed: f64,
+    /// The tube's thinnest wall, round its bore's farthest reach.
+    pub wall: f64,
     pub tube_length: f64,
     pub shaft_length: f64,
     /// Where the slip shaft starts in the tube, pushed together.
@@ -491,7 +494,7 @@ fn telescoping(p: &Params, ctx: &Ctx, slip: &Section, steel: bool, spline: Optio
     if exposed < end - 1e-9 {
         return Err(Failure::Input("length", format!("is {length} mm, too short for {travel} mm of travel with {overlap} mm left in: at least {:.1} pushed together", tube_length + end)));
     }
-    Ok(Tele { travel, overlap, bore, bore_depth, end, tube_af, tube_bed: -tube_af / 2.0, tube_length, shaft_length: round(bore_depth - 0.5 + exposed), seat: round(end + 0.5) })
+    Ok(Tele { travel, overlap, bore, bore_depth, end, tube_af, tube_bed: -tube_af / 2.0, wall: tube_af / 2.0 - reach, tube_length, shaft_length: round(bore_depth - 0.5 + exposed), seat: round(end + 0.5) })
 }
 
 /// How far a splined bore reaches up, drawn: its hub's major radius and the hole compensation.
@@ -741,8 +744,39 @@ fn build_shaft(run: &mut Run, plan: &Plan, ctx: &Ctx, name: &str) -> Result<Opti
     if !plan.steel {
         let z = plan.face_z([Some(&start), Some(&plan.ends[1])], 0.0, plan.length());
         run.print_face([0.0, round(plan.bed), z])?;
+        let mut g = ctx.grain("lying on a flat along it").up(grain::Y).load(grain::twist("the shaft", grain::Z));
+        let profiles: Vec<Profile> = plan.segments.iter().map(|s| s.section.profile).collect();
+        if profiles.contains(&Profile::Keyed) {
+            g = g.load(grain::bend("the key", grain::Y));
+        }
+        if profiles.contains(&Profile::Spline) {
+            g = g.load(spline_teeth(plan.tele.map(|t| t.overlap), first_spline(plan)));
+        }
+        if plan.ends.iter().any(|e| e.kind == End::CrossHole) {
+            g = g.load(grain::hoop("the cross hole's pressed pin", grain::Y));
+        }
+        run.layers(g);
     }
     Ok(spline_reply)
+}
+
+/// The size of the shaft's first splined segment.
+fn first_spline(plan: &Plan) -> f64 {
+    plan.segments.iter().map(|s| s.section).find(|s| s.profile == Profile::Spline).map_or(0.0, |s| s.size)
+}
+
+/// The spline's teeth on top and below, standing across the layers of a part lying along it: a
+/// tooth's flank load shears it along a layer. The teeth within 30° of the layers lie in them: a
+/// third of the teeth, whose roots, about half the round, carry τ π d² L / 12 over a length `L`
+/// engaged, against the shaft's own τ π d³ / 16 over the same root: sized when 4 L / 3 d is 1 or
+/// more, `engaged` the least length in its hub, known only in a telescoping pair (its overlap at
+/// full travel).
+fn spline_teeth(engaged: Option<f64>, size: f64) -> Load {
+    let load = grain::shear("the spline's teeth on top and below", grain::Y);
+    match engaged {
+        Some(l) if 4.0 * l >= 3.0 * size - 1e-9 => load.sized(format!("the teeth lying within 30° of the layers alone, over the {} mm engaged at full travel, carry the shaft's own torque", short(l))),
+        _ => load,
+    }
 }
 
 /// An end of a part: at z = `z0`, the part running from it towards `dir` (+1 at its start, −1 at
@@ -810,6 +844,18 @@ fn build_tube(run: &mut Run, plan: &Plan, t: &Tele, ctx: &Ctx, name: &str) -> Re
     let mouth = EndSpec { kind: End::Chamfer, ..plan.ends[0] };
     let z = plan.face_z([Some(&plan.ends[0]), Some(&mouth)], 0.0, l);
     run.print_face([0.0, round(t.tube_bed), z])?;
+    let mut g = ctx
+        .grain("lying on a face along it")
+        .up(grain::Y)
+        .load(grain::twist("the tube", grain::Z))
+        .load(ctx.walled(grain::hoop("the bore, which the slip shaft's torque pushes open", grain::Z), t.wall));
+    if spline.is_some() {
+        g = g.load(spline_teeth(Some(t.overlap), slip.size));
+    }
+    if plan.ends[0].kind == End::CrossHole {
+        g = g.load(grain::hoop("the cross hole's pressed pin", grain::Y));
+    }
+    run.layers(g);
     Ok(())
 }
 

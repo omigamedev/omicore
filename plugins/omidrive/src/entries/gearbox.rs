@@ -17,13 +17,14 @@
 
 use super::differential::{self, bearing_bore, bearing_for, Diff, Layout, Outdrive, OUTDRIVES};
 use super::gears::Spur;
-use super::{Held, circle, extrude, place_fields, readme, revolve, round, screw_between, short, warn, Ctx, Op};
+use super::{Held, circle, extrude, place_fields, readme, revolve, round, screw_between, short, warn, Ctx, Op, SCREW_LENGTHS};
 use crate::drive;
 use crate::{Failure, Host};
 use omicore::bore::{print_backlash, Bore};
+use omicore::grain::{self, Grain};
 use omicore::grid::Grid;
 use omicore::hardware::{self, Bearing, Clearance, Head, Size};
-use omicore::kit::print_point;
+use omicore::kit::{self, print_point};
 use omicore::model::{Place, Run};
 use omicore::motor::{self, Motor, MOTORS};
 use omicore::outline::{polygon, Piece, P};
@@ -179,8 +180,16 @@ pub struct Plan {
     /// The printed pins that join the halves, without screws: their length.
     pub pin: Option<f64>,
     pub screws: bool,
-    /// The M3 screws that join the halves, with screws: their length.
+    /// The M3 screws that join the halves, with screws: their length, and where each ends in half
+    /// A, up from its outer face. Its thread holds in the pilot under that end, cleared above.
     pub screw: f64,
+    pub screw_end: f64,
+    /// The counterbores the screws' heads sink in, in half B's outer face: their depth and, a
+    /// layer up, where the screws' holes go on from (0 for none).
+    pub sink: (f64, f64),
+    /// The screw through each idler's journal, from half B's outer face into half A, and its length:
+    /// none where the journal is too thin round its pilot.
+    pub idler_screw: Option<(Size, f64)>,
     pub motor: Motor,
     pub motor_x: f64,
     /// The motor's face's centre across the slot: off the pinion's axis as far as the motor's shaft
@@ -502,8 +511,10 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     let meet = if frame { width } else { half };
     let post_depth = tops.map(|top| ctx.layers(4.0).min(top - 1.0));
     let pin = (!screws).then(|| round(post_depth[0] + post_depth[1] - 0.4));
-    let pilot_depth = (tops[0] - 1.2).min(12.0);
-    let screw = screw_between(tops[1] + 6.0f64.min(pilot_depth), tops[1] + pilot_depth - 0.5);
+    // The screws from half B's outer face into half A (the posts' and the idlers'), their heads
+    // sunk in half B where a length sold needs it to end in half A's floor.
+    let (screw, sink) = through_screw(tops[0] + tops[1], floor, pr.layer);
+    let screw_end = round(tops[0] + tops[1] - sink.0 - screw);
     // The spacers that keep the gears inside in the middle of the box.
     let spacer = round((width - face) / 2.0 - 0.5);
     let tire = if p.num("tire") > 0.0 { p.num("tire") } else { ctx.scale.size(85.0, 20.0, 1.0) };
@@ -546,6 +557,9 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         pin,
         screws,
         screw,
+        screw_end,
+        sink,
+        idler_screw: if idlers > 0 { idler_screw(ctx, s, screw) } else { None },
         motor,
         motor_x,
         face_y,
@@ -671,9 +685,11 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     // The housing: half A with the motor's plate, half B turned over at the far side.
     let (ha, _) = run.part(&next())?;
     build_half(&mut run, ctx, &g, 0)?;
+    run.layers(half_grain(ctx, &g, 0));
     run.place(ha, Place::shift([0.0, 0.0, -g.floor]));
     let (hb, _) = run.part(&next())?;
     build_half(&mut run, ctx, &g, 1)?;
+    run.layers(half_grain(ctx, &g, 1));
     run.place(hb, Place::about_x(PI).then(&Place::shift([0.0, 0.0, g.width + g.floor])));
     // The printed pins joining them, one in each post, half in either half.
     let mut pins = Vec::new();
@@ -683,6 +699,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         let bed = s.bed(ctx.lean());
         extrude(&mut run, &name, "pin", Plane::Across(0.0), &s.outline(bed), length, Op::New, json!({}))?;
         run.print_face([0.0, round(bed), round(length / 2.0)])?;
+        run.layers(ctx.grain("lying on a flat").up(grain::Y).load(grain::pull("the pin", grain::Z)).load(grain::shear("the pin", grain::Z)));
         for (k, post) in g.posts.iter().enumerate() {
             let place = Place::shift([post[0], post[1], round(g.meet - g.post_depth[0] + 0.2)]);
             if k == 0 {
@@ -703,6 +720,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     let (top, _) = g.top.build(&mut run, g.turns[0])?;
     next();
     run.print_face(g.top.print_point(PI / 2.0))?;
+    run.layers(spur_grain(ctx, &g.top));
     run.place(top, Place::shift([0.0, 0.0, mid - g.top.face / 2.0]));
     // The idlers, on their posts.
     let mut idler_gears = Vec::new();
@@ -710,6 +728,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         let (gear, _) = i.build(&mut run, 0.0)?;
         next();
         run.print_face(i.print_point(PI / 2.0))?;
+        run.layers(spur_grain(ctx, i));
         for k in 0..g.idlers as usize {
             let place = Place::about_z(g.turns[k + 1]).then(&Place::shift([g.xs[k + 1], 0.0, mid - i.face / 2.0]));
             if k == 0 {
@@ -727,6 +746,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         let ring = [circle([0.0, 0.0], g.shaft.size / 2.0 + 1.6), circle([0.0, 0.0], (g.shaft.size + ctx.printer.fit_sliding + ctx.printer.hole_comp) / 2.0)];
         extrude(&mut run, &name, "body", Plane::Across(0.0), &ring, g.spacer, Op::New, json!({}))?;
         run.print_face([round(g.shaft.size / 2.0 + 0.8 + 0.1), 0.0, 0.0])?;
+        run.layers(ctx.grain("flat").load(grain::press("the spacer between the gear and the bearing", grain::Z)));
         run.place(sp, Place::shift([0.0, 0.0, 0.25]));
         spacers.push(sp);
         spacers.push(run.again(sp, Place::shift([0.0, 0.0, g.width - 0.25 - g.spacer]))?);
@@ -745,10 +765,12 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     let (pinion, _) = g.pinion.build(&mut run, PI * (f64::from(g.spur.gear.teeth) - 1.0) / f64::from(g.pinion.gear.teeth))?;
     next();
     run.print_face(g.pinion.print_point(PI / 2.0))?;
+    run.layers(spur_grain(ctx, &g.pinion));
     run.place(pinion, Place::shift([g.motor_x, 0.0, band]));
     let (spur, spur_name) = g.spur.build(&mut run, 0.0)?;
     next();
     run.print_face(g.spur.print_point(PI / 2.0))?;
+    run.layers(spur_grain(ctx, &g.spur));
     let _ = spur_name;
     run.place(spur, Place::shift([0.0, 0.0, band]));
     let mut slipper_parts = Vec::new();
@@ -826,12 +848,17 @@ fn build_half(run: &mut Run, ctx: &Ctx, g: &Plan, k: usize) -> Result<(), Failur
     let top = if g.frame && k == 0 { t + g.width } else if g.frame { t } else { t + half };
     let pilot = hardware::machine_screw_cad_hole(Size::M3, hardware::ENGAGEMENT, pr.hole_comp).unwrap_or(2.8);
     let (hole, depth) = match (g.screws, k) {
-        (true, 1) => (g.post_hole, top + 1.0),
-        (true, _) => (pilot, (top - 1.2).min(12.0)),
+        (true, 1) => (g.post_hole, top - g.sink.1),
+        (true, _) => (pilot, top - 1.2),
         (false, _) => (g.post_hole, g.post_depth[k]),
     };
     let holes: Vec<Piece> = g.posts.iter().map(|p| circle(*p, hole / 2.0)).collect();
     extrude(run, &name, "post holes", Plane::Across(top + 0.01), &holes, depth + 0.01, Op::Cut, json!({"direction": "negative"}))?;
+    if g.screws && k == 0 && g.screw_end + SCREW_THREAD < top {
+        // Above the thread, the screw passes clear: it holds in the floor and the post's foot.
+        let clear: Vec<Piece> = g.posts.iter().map(|p| circle(*p, g.post_hole / 2.0)).collect();
+        extrude(run, &name, "post clearances", Plane::Across(top + 0.01), &clear, top - g.screw_end - SCREW_THREAD + 0.01, Op::Cut, json!({"direction": "negative"}))?;
+    }
     // A shaft's seat at each axis: a bought bearing pressed into a pocket from the inside, on a lip
     // with a hole the shaft passes; or a printed bushing's sliding hole.
     let seats = [0.0, *g.xs.last().unwrap()];
@@ -846,7 +873,28 @@ fn build_half(run: &mut Run, ctx: &Ctx, g: &Plan, k: usize) -> Result<(), Failur
         through.extend(g.holes.iter().flat_map(|h| slot([x + h[0], g.face_y + h[1]], length, clear)));
         through.extend(slot([x, 0.0], length, m.boss.0 + 1.0 + pr.hole_comp));
     }
+    let idler_xs = &g.xs[1..=g.idlers as usize];
+    // The idlers' screws: clear through half B's floor, their pilots through half A's.
+    let idler_hole = g.idler_screw.map(|(s, _)| idler_hole(ctx, s, k));
+    let sunk = k == 1 && g.sink.0 > 0.0;
+    if let Some(d) = idler_hole.filter(|_| !sunk) {
+        through.extend(idler_xs.iter().map(|x| circle([*x, 0.0], d / 2.0)));
+    }
     extrude(run, &name, "holes", Plane::Across(-0.5), &through, t + 1.0, Op::Cut, json!({}))?;
+    if sunk && (g.screws || g.idler_screw.is_some()) {
+        // The screws' heads in counterbores, the holes going on a layer above them, which the
+        // screws break through.
+        let r = hardware::compensated(hardware::counterbore(Size::M3, hardware::Head::Iso4762).map_or(6.5, |c| c.diameter), pr.hole_comp) / 2.0;
+        let mut heads: Vec<Piece> = if g.screws { g.posts.iter().map(|p| circle(*p, r)).collect() } else { Vec::new() };
+        if g.idler_screw.is_some() {
+            heads.extend(idler_xs.iter().map(|x| circle([*x, 0.0], r)));
+        }
+        extrude(run, &name, "screw heads", Plane::Across(-0.5), &heads, g.sink.0 + 0.5, Op::Cut, json!({}))?;
+        if let Some(d) = idler_hole {
+            let holes: Vec<Piece> = idler_xs.iter().map(|x| circle([*x, 0.0], d / 2.0)).collect();
+            extrude(run, &name, "idler screw holes", Plane::Across(g.sink.1), &holes, t - g.sink.1 + 0.01, Op::Cut, json!({}))?;
+        }
+    }
     if pocket > 0.0 {
         let pockets: Vec<Piece> = seats.iter().map(|x| circle([*x, 0.0], pocket / 2.0)).collect();
         extrude(run, &name, "bearing seats", Plane::Across(t + 0.01), &pockets, g.bearing.width_shielded + 0.01, Op::Cut, json!({"direction": "negative"}))?;
@@ -864,10 +912,10 @@ fn build_half(run: &mut Run, ctx: &Ctx, g: &Plan, k: usize) -> Result<(), Failur
         let face = g.idler.as_ref().map_or(0.0, |i| i.face);
         let shoulder = round(g.width / 2.0 - face / 2.0 - 0.25);
         let rs = post_shoulder(g);
-        let posts: Vec<Piece> = xs.iter().map(|x| circle([*x, 0.0], rs)).collect();
-        extrude(run, &name, "idler posts", Plane::Across(t), &posts, shoulder, Op::Join, json!({}))?;
+        let hollow = |r: f64| -> Vec<Piece> { xs.iter().flat_map(|x| std::iter::once(circle([*x, 0.0], r)).chain(idler_hole.map(|d| circle([*x, 0.0], d / 2.0)))).collect() };
+        extrude(run, &name, "idler posts", Plane::Across(t), &hollow(rs), shoulder, Op::Join, json!({}))?;
         if k == 0 {
-            let journals: Vec<Piece> = xs.iter().map(|x| circle([*x, 0.0], g.shaft.size / 2.0)).collect();
+            let journals = hollow(g.shaft.size / 2.0);
             extrude(run, &name, "idler journals", Plane::Across(t + shoulder), &journals, face + 0.5 + 3.0, Op::Join, json!({}))?;
         } else {
             let sockets: Vec<Piece> = xs.iter().map(|x| circle([*x, 0.0], (g.shaft.size + pr.fit_snug + pr.hole_comp) / 2.0)).collect();
@@ -883,6 +931,79 @@ fn build_half(run: &mut Run, ctx: &Ctx, g: &Plan, k: usize) -> Result<(), Failur
         None => return Err(Failure::Input("gear_module", "leaves the housing's floor no flat to print on".into())),
     }
     Ok(())
+}
+
+/// How much of a post's screw holds in half A's pilot, at its end: the rest passes clear.
+const SCREW_THREAD: f64 = 6.0;
+
+/// The hole for an idler's screw in half `k`: its pilot in half A, its clearance in half B.
+fn idler_hole(ctx: &Ctx, s: Size, k: usize) -> f64 {
+    let pr = &ctx.printer;
+    if k == 0 {
+        hardware::machine_screw_cad_hole(s, hardware::ENGAGEMENT, pr.hole_comp).unwrap_or(0.85 * s.diameter() + pr.hole_comp)
+    } else {
+        hardware::compensated(s.clearance(Clearance::Medium), pr.hole_comp)
+    }
+}
+
+/// How far a screw from half B reaches into half A's floor, past the posts' and the journals'
+/// roots, for steel to carry them there.
+const SCREW_IN_FLOOR: f64 = 1.5;
+
+/// A screw from half B's outer face into half A, `span` between the two outer faces: the longest
+/// sold that ends half a millimetre or more short of its pilot's end 1.2 over the bed. Where it
+/// ends less than [`SCREW_IN_FLOOR`] into half A's `floor`, its head sinks in a counterbore in
+/// half B's outer face until it does, the hole going on a sacrificial layer above
+/// ([`kit::sacrificial`]), no higher than a millimetre short of half B's floor's top. Its length,
+/// and the counterbore's depth and that layer's top (none: 0).
+fn through_screw(span: f64, floor: f64, layer: f64) -> (f64, (f64, f64)) {
+    let length = SCREW_LENGTHS.into_iter().filter(|l| *l <= span - 1.7 + 1e-9).fold(SCREW_LENGTHS[0], f64::max);
+    let short_by = span - length - (floor - SCREW_IN_FLOOR);
+    if short_by <= 1e-9 {
+        return (length, (0.0, 0.0));
+    }
+    let (bottom, top) = kit::sacrificial(short_by, layer);
+    if top <= floor - 1.0 + 1e-9 && span - length - bottom >= 1.7 - 1e-9 {
+        (length, (round(bottom), round(top)))
+    } else {
+        (length, (0.0, 0.0))
+    }
+}
+
+/// The M3 screw through each idler's journal, as long as the posts' (`length`): none where the
+/// journal leaves less than two lines round its pilot.
+fn idler_screw(ctx: &Ctx, shaft: f64, length: f64) -> Option<(Size, f64)> {
+    let s = Size::M3;
+    ((shaft - idler_hole(ctx, s, 0)) / 2.0 >= ctx.printer.min_wall() - 1e-9 && idler_hole(ctx, s, 1) < shaft).then_some((s, length))
+}
+
+/// A housing half's grain, flat on its outer face: the floor carries the bearings in its layers;
+/// its posts stand, pulled and bent where the halves join, which a screw through them clamps, or
+/// steel spans where its thread reaches past a post's root into the floor; half A's idler journals
+/// stand, bent by the idlers, which a screw through each spans.
+fn half_grain(ctx: &Ctx, g: &Plan, k: usize) -> Grain {
+    let mut g2 = ctx.grain("flat on its outer face").load(grain::bend("the floor round the bearings", grain::X));
+    let into_floor = g.screw_end <= g.floor - SCREW_IN_FLOOR + 1e-9;
+    let steel = |what: &str| format!("the M3 screw through each reaches {} mm into the floor, past {what}", short(round(g.floor - g.screw_end)));
+    let has_posts = !(g.frame && k == 1);
+    if has_posts {
+        g2 = g2.load(match (g.screws, k) {
+            (true, 1) => grain::pull("the posts", grain::Z).clamped("the M3 screw through each, into half A"),
+            (true, _) if into_floor => grain::pull("the posts", grain::Z).steel(steel("their roots")),
+            (true, _) => grain::pull("the posts, their screws ending above the floor", grain::Z),
+            (false, _) => grain::pull("the posts, joined by printed pins", grain::Z),
+        });
+    }
+    if g.idlers > 0 {
+        let journals = |what: &str| grain::bend(if k == 0 { format!("the idlers' journals and shoulders{what}") } else { format!("the idlers' shoulders{what}") }, grain::Z);
+        g2 = g2.load(match (g.idler_screw.is_some(), k) {
+            (true, 0) if into_floor => journals("").steel(steel("the shoulders' and journals' roots")),
+            (true, 0) => journals(", their screws ending above the floor"),
+            (true, _) => journals("").clamped("the M3 screw through each, into half A"),
+            (false, _) => journals(", too thin round an M3's pilot for a screw"),
+        });
+    }
+    g2
 }
 
 /// A shaft lying on its flat as it prints (or bought steel, a reference), drawn along its own Z.
@@ -901,8 +1022,33 @@ fn build_shaft(run: &mut Run, ctx: &Ctx, g: &Plan, length: f64) -> Result<(), Fa
     }
     if !g.steel {
         run.print_face([0.0, round(bed), round(length / 2.0)])?;
+        let mut grain_ = ctx.grain("lying on its flat").up(grain::Y).load(grain::twist("the shaft", grain::Z));
+        if let Some(sl) = &g.slipper {
+            grain_ = grain_.load(slipper_pilot(ctx, sl, length));
+        }
+        run.layers(grain_);
     }
     Ok(())
+}
+
+/// A spur gear's grain, flat: its teeth lie in the layers, its keyed bore stands.
+fn spur_grain(ctx: &Ctx, s: &Spur) -> Grain {
+    ctx.grain("flat").load(s.teeth()).load(grain::hoop("the bore", grain::Z))
+}
+
+/// The slipper's screw in the top shaft's end, lying in the layers: the spring pulls on it. Sized
+/// when the thread's shear across the layers, half the pilot's round over its depth at the
+/// profile's share of the printed shaft's allowable shear, holds the spring's force.
+fn slipper_pilot(ctx: &Ctx, sl: &SlipperPlan, length: f64) -> grain::Load {
+    let load = grain::thread("the slipper screw's thread in the shaft's end", grain::Z);
+    let Some((share, _)) = grain::across(&ctx.printer.material) else { return load };
+    let holds = PI * end_pilot(ctx) * end_pilot_depth(length) / 2.0 * share * omicore::shaft::PRINTED_SHEAR;
+    let force = sl.spring.force();
+    if holds >= force {
+        load.sized(format!("it holds {} N across the layers, the spring pushes {} N", holds.floor(), force.ceil()))
+    } else {
+        load
+    }
 }
 
 /// The M3 pilot in the top shaft's outer end, for the slipper's screw.
@@ -934,12 +1080,14 @@ fn build_slipper(run: &mut Run, ctx: &Ctx, g: &Plan, sl: &SlipperPlan, next: &mu
     boss.extend(key.outline([0.0, 0.0], 0.0));
     extrude(run, &name, "boss", Plane::Across(sl.disc_t), &boss, sl.boss_l, Op::Join, json!({}))?;
     run.print_face([round((sl.boss / 2.0 + sl.disc) / 2.0), 0.0, 0.0])?;
+    run.layers(ctx.grain("flat on its disc").load(ctx.hub_twist(grain::twist("the boss", grain::Z), key.reach(), sl.boss / 2.0, g.shaft.size / 2.0)).load(grain::press("the disc on the pad", grain::Z)));
     run.place(hub, out_z(start));
     parts.push(hub);
     // The pads: TPU rings, one at the spur's outer face, and with two its inner too.
     let (pad, name) = run.part(&next())?;
     extrude(run, &name, "ring", Plane::Across(0.0), &[circle([0.0, 0.0], sl.pad.1), circle([0.0, 0.0], sl.pad.0)], sl.pad_t, Op::New, json!({}))?;
     run.print_face([round((sl.pad.0 + sl.pad.1) / 2.0), 0.0, 0.0])?;
+    run.layers(ctx.grain("flat, in TPU").load(grain::press("the pad between the spur and its disc", grain::Z)));
     let washer = 0.5;
     let spur_out = g.spur_z - g.spur.face;
     let outer_pad = spur_out - washer;
@@ -954,6 +1102,7 @@ fn build_slipper(run: &mut Run, ctx: &Ctx, g: &Plan, sl: &SlipperPlan, next: &mu
     ring.extend(slide.outline([0.0, 0.0], 0.0));
     extrude(run, &name, "plate", Plane::Across(0.0), &ring, sl.plate_t, Op::New, json!({}))?;
     run.print_face([round((g.shaft.size / 2.0 + sl.disc) / 2.0 + 0.3), 0.0, 0.0])?;
+    run.layers(ctx.grain("flat").load(grain::press("the plate between the spring and the pad", grain::Z)));
     let plate_z = outer_pad - sl.pad_t;
     run.place(plate, out_z(plate_z));
     parts.push(plate);
@@ -974,6 +1123,7 @@ fn build_slipper(run: &mut Run, ctx: &Ctx, g: &Plan, sl: &SlipperPlan, next: &mu
         // The cap: a flat ring 0.4 over the last diamond's peak, its underside the diamond's 45° V.
         revolve(run, &name, "cap", &[[r - h, top], [r, top - h], [r + h, top], [r + h, top + h + 0.4], [r - h, top + h + 0.4]], Op::Join)?;
         run.print_face([round(r), 0.0, 0.0])?;
+        run.layers(ctx.grain("standing on its base ring").load(grain::twist("the coil's wire, which a squeeze twists about its own length", grain::X)));
         run.place(spring, out_z(plate_z - sl.plate_t));
         parts.push(spring);
     }
@@ -1024,7 +1174,11 @@ fn describe(g: &Plan, out: &mut Value) {
         hw.push(format!("1 × Ø{} steel D shaft, {} mm (the top shaft)", short(g.shaft.size), short(top_shaft_length(g))));
     }
     if g.screws {
-        hw.push(format!("4 × M3 × {} socket head screws joining the halves, through half B into half A", short(g.screw)));
+        hw.push(format!("4 × M3 × {} socket head screws joining the halves, through half B into half A's floor", short(g.screw)));
+    }
+    if let Some((s, l)) = g.idler_screw {
+        let (screws, journals) = if g.idlers == 1 { ("screw", "idler's journal") } else { ("screws", "idlers' journals") };
+        hw.push(format!("{} × {} × {} socket head {screws} through the {journals}, from half B into half A's floor", g.idlers, s.name(), short(l)));
     }
     let screws = motor::screws(&g.motor, g.plate_t, 0.0).map(|s| s.name()).unwrap_or_else(|_| format!("{} × {}", g.motor.thread.name, short(g.plate_t + 3.0)));
     let left_out = g.motor.holes().len() - g.holes.len();
@@ -1219,8 +1373,10 @@ mod tests {
             assert!(stems(&g).iter().any(|s| s.starts_with("Gearbox pin 2.5 x")));
             let g = plan_of(json!({"housing": housing, "screws": true})).unwrap();
             let tops = if frame { [g.floor + g.width, g.floor] } else { [g.floor + g.width / 2.0, g.floor + g.width / 2.0] };
-            let pilot = (tops[0] - 1.2).min(12.0);
-            assert!(g.pin.is_none() && g.screw <= tops[1] + pilot - 0.5 && g.screw >= tops[1] + 4.0, "{housing}: M3 × {} through {} into {pilot}", g.screw, tops[1]);
+            // The screw ends in half A's floor, short of its pilot's end, its head sunk no deeper
+            // than half B's floor less a millimetre.
+            assert!(g.pin.is_none() && g.screw_end >= 1.7 - 1e-9 && g.screw_end <= g.floor - SCREW_IN_FLOOR + 1e-9, "{housing}: M3 × {} ends {} up", g.screw, g.screw_end);
+            assert!((g.screw + g.sink.0 + g.screw_end - tops[0] - tops[1]).abs() < 1e-6 && g.sink.1 <= g.floor - 1.0 + 1e-9, "{housing}: {:?}", g.sink);
         }
     }
 

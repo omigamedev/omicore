@@ -17,6 +17,7 @@
 use super::{bore_fields, bore_of, check_flat, circle, extrude, place_fields, readme, rect, revolve, round, scaled, shape_key, shape_of, short, warn, BoreKeys, Ctx, Op};
 use crate::{Failure, Host};
 use omicore::bore::{Bore, Shape};
+use omicore::grain;
 use omicore::grid::{grid_field, Grid};
 use omicore::hardware::{self, Clearance, Size, BEARINGS};
 use omicore::kit::{teardrop, Tip};
@@ -267,6 +268,14 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             hold_features(&mut run, &plan, &name, outer)?;
             let at = (r_in + inscribed(&plan.outside).max(plan.collar.0)) / 2.0;
             run.print_face([-round(at), 0.0, 0.0])?;
+            // Standing: the shaft twists it about its axis, across its layers, inside the part or
+            // the bearing round it.
+            let twist = ctx.hub_twist(grain::twist("the sleeve", grain::Z), r_in, inscribed(&plan.outside), plan.bore.size / 2.0);
+            let mut g = ctx.grain("standing on its end").load(twist).load(grain::hoop("the bore", grain::Z));
+            if plan.bearing.is_some() {
+                g = g.load(grain::press("the collar under the bearing's inner race", grain::Z));
+            }
+            run.layers(g);
             out["sleeve"] = json!({
                 "inside": plan.bore.describe(), "outside": plan.outside.describe(), "length_mm": plan.length,
                 "wall_mm": round(inscribed(&plan.outside) - r_in),
@@ -287,12 +296,20 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             extrude(&mut run, &name, "grid holes", Plane::Across(-0.5), &holes, t + 1.0, Op::Cut, json!({}))?;
             // On the bottom, beside the boss's middle, clear of the holes.
             run.print_face([0.0, round(-d / 4.0), 0.0])?;
+            // The stud's thread stands in its hole; the boss stands on the base, bent by the ball's
+            // load, but the stud's thread reaches down through it past the base's top.
+            run.layers(
+                ctx.grain("flat on its base")
+                    .load(grain::thread("the stud's thread", grain::Z))
+                    .load(grain::bend("the boss", grain::Z).steel(format!("the stud's thread, at least {} long, reaches through the boss into the base", short(stud_thread(&plan)))))
+                    .load(grain::press("the base under its screws", grain::Z)),
+            );
             out["boss"] = json!({"thread": plan.thread.name(), "tapped_hole_drawn_mm": round(plan.tap), "thread_depth_mm": round(depth), "diameter_mm": round(2.0 * plan.boss.0), "height_mm": round(top)});
             out["base_mm"] = json!({"length": round(w), "width": round(d), "thickness": t, "holes": plan.holes, "hole_drawn": round(plan.hole)});
             if let Some((g, grid)) = &plan.grid {
                 out["base_mm"]["grid"] = grid.describe(g, plan.comp);
             }
-            hardware_list.push(format!("1 × {} ball stud, screwed into the boss", plan.thread.name()));
+            hardware_list.push(format!("1 × {} ball stud, its thread at least {} long, screwed into the boss through to the base", plan.thread.name(), short(stud_thread(&plan))));
         }
         Kind::SpringPerch => {
             let (rf, tf) = plan.flange;
@@ -304,6 +321,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             revolve(&mut run, &name, "spigot lead-in", &[[rs - 0.5, tf + hs], [rs + 0.5, tf + hs], [rs + 0.5, tf + hs - 1.0]], Op::Cut)?;
             hold_features(&mut run, &plan, &name, rs)?;
             run.print_face([-round((r_in + rf) / 2.0), 0.0, 0.0])?;
+            run.layers(ctx.grain("standing on its flange").load(grain::press("the flange under the spring", grain::Z)).load(grain::hoop("the bore", grain::Z)));
             out["perch_mm"] = json!({"flange_diameter": round(2.0 * rf), "flange": tf, "spigot_diameter": round(2.0 * rs), "spigot_height": hs, "spring": {"outside": plan.spring.0, "inside": plan.spring.1}});
             hardware_list.push(format!("1 × spring, {} outside, {} inside", short(plan.spring.0), short(plan.spring.1)));
         }
@@ -318,6 +336,12 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     run.finish(&mut out)?;
     warn(&mut out, &plan.warnings);
     Ok(out)
+}
+
+/// The least thread on a ball stud that reaches from the boss's top past the base's top, a
+/// millimetre into the base: the boss's height and a millimetre, to the next whole millimetre.
+fn stud_thread(plan: &Plan) -> f64 {
+    (plan.boss.1 + 1.0).ceil()
 }
 
 /// The radius of the largest circle inside an outside profile.

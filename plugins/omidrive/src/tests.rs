@@ -861,3 +861,119 @@ fn an_edit_stays_within_the_host_calls_a_run_has() {
         }
     }
 }
+
+/// The weak loads OmiDrive knows of and keeps, each a body's name's start, the start of its line
+/// and why, with the issue or the fix it waits on (docs/audits/layer-lines.md lists them). A
+/// fix that lands takes its line off this list.
+const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
+    ("Half-shaft", "the hex screw's pilot in its end:", "an M3 screw cuts its thread in a pilot along the shaft, which lies in the layers; ranked 21 (#85): the steel shaft option, or an E-clip or a cross pin"),
+    ("Axle stub", "the hex screw's pilot in its end:", "as the half-shafts' (ranked 21, #85)"),
+    ("Axle wheel stub", "the hex screw's pilot in its end:", "as the half-shafts' (ranked 21, #85)"),
+    ("Stub axle", "the hex screw's pilot in its end:", "as the half-shafts' (ranked 21, #85)"),
+    ("Diff ring", "the teeth:", "no way up lays a steep bevel's teeth in the layers; ranked 12 (#85): a 25° pressure angle, a bigger module, PA or PETG"),
+    ("Axle diff ring", "the teeth:", "as the differential's ring (ranked 12, #85)"),
+    ("Diff side gear", "the teeth:", "a side gear's pitch angle is about 58°: as the ring's (ranked 12, #85)"),
+    ("Axle diff side gear", "the teeth:", "as the differential's side gears (ranked 12, #85)"),
+    ("Gearbox diff side gear", "the teeth:", "as the differential's side gears (ranked 12, #85)"),
+    ("Diff spider", "the teeth:", "a spider's teeth slant about 32° from the layers, on its back or its toe: as the ring's (ranked 12, #85)"),
+    ("Axle diff spider", "the teeth:", "as the differential's spiders (ranked 12, #85)"),
+    ("Gearbox diff spider", "the teeth:", "as the differential's spiders (ranked 12, #85)"),
+    ("Coupling sleeve", "the set screws' thread:", "a set screw lying in a standing hub only keeps the shaft from sliding out, the D or hex carries the torque; ranked 11 (#85): a captive nut or an insert"),
+    ("Coupling jaw hub", "the set screw's thread:", "as the sleeve's (ranked 11, #85)"),
+    ("Coupling dog hub", "the set screw's thread:", "as the sleeve's (ranked 11, #85)"),
+    ("Coupling Oldham hub", "the set screw's thread:", "as the sleeve's (ranked 11, #85)"),
+    ("Dogbone cup", "the set screw's thread:", "as the sleeve's (ranked 11, #85)"),
+    ("CVD cup", "the set screw's thread:", "as the sleeve's (ranked 11, #85)"),
+    ("Diff cup", "the set screw's thread:", "as the sleeve's (ranked 11, #85)"),
+    ("Gearbox diff cup", "the set screw's thread:", "as the sleeve's (ranked 11, #85)"),
+    ("Stub axle cup", "the set screw's thread:", "as the sleeve's (ranked 11, #85)"),
+    ("Coupling Oldham hub", "the tongue:", "with bores of 8 mm and more the tongue's width is held to the printer's longest bridge, so its root takes more than a printed shaft's torque across the layers; ranked 22 (#85): a jaw coupling, or steel pins through the tongue"),
+    ("U-joint yoke", "the printed pins:", "pins printed in place lie at 45° to print at all; ranked 22 (#85): the filament or steel pins option"),
+    ("U-joint centre yoke", "the printed pins:", "as the yokes' (ranked 22, #85)"),
+    ("U-joint cross", "the printed pins:", "as the yokes' (ranked 22, #85)"),
+    ("U-joint cross", "the ring's sides:", "the ring prints in place with the pins, at 45° (ranked 22, #85)"),
+    ("Shaft keyed", "the key:", "the key stands on top to print without support, and is for bought keyed hubs; ranked 22 (#85) and #82: the key drawn at 3 o'clock"),
+    ("Shaft spline", "the spline's teeth", "a plain spline's teeth stand top and bottom, its hub's engagement unknown; a telescoping pair's overlap sizes them (ranked 22, #85): hex or steel"),
+    ("Slip tube", "the bore, which", "a wall typed under three lines (the default is sized); the wall field is the user's"),
+    ("Gearbox half", "the posts, joined by printed pins:", "printed pins join the halves when Screws is off (#85): Screws on runs an M3 through each post into half A's floor"),
+    ("Gearbox half", "the idlers' journals and shoulders, too thin", "at 1/16 and smaller the idler's shaft leaves less than two lines round an M3's pilot; the idlers' loads are small there; ranked 16 (#85)"),
+    ("Gearbox half", "the idlers' shoulders, too thin", "as half A's journals (ranked 16, #85)"),
+];
+
+/// Every printed body every entry makes, with its defaults, with each of its host cases' inputs (at
+/// their scale) and with the sizes a mitigation depends on, declares its loads against its layers,
+/// and none is weak but those [`ACCEPTED_WEAK`] lists.
+#[test]
+fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("plugin-tests");
+    let mut runs: Vec<(String, String, Value, Option<String>)> = ENTRIES.iter().map(|e| (format!("{e} defaults"), e.to_string(), json!({}), None)).collect();
+    let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(Result::ok).map(|f| f.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+    files.sort();
+    for path in files {
+        let case: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let design = case.get("design").and_then(Value::as_str).map(str::to_owned);
+        let entry = case["entry"].as_str().unwrap_or_default().to_string();
+        if entry == "edit" || case["expect"].get("error").is_some() || design.as_deref().is_some_and(|d| d.starts_with("recorded-")) {
+            continue;
+        }
+        runs.push((path.file_name().unwrap().to_string_lossy().into_owned(), entry, case["params"].clone(), design));
+    }
+    // What the host cases leave out, where a mitigation depends on a size: the axle's lugs and fin
+    // at the smallest and largest scales, every link set on a dead beam; the cups' prongs and the
+    // couplings' jaws at their extremes; the gearbox's idlers and posts on a frame.
+    let scaled = |entry: &str, params: Value, scale: &str| (format!("{entry} {params} at 1/{scale}"), entry.to_string(), params, Some(format!("scale-{scale}.sc")));
+    let mut more = vec![];
+    for scale in ["5", "8", "16", "24", "32"] {
+        for links in ["3link", "4link", "panhard"] {
+            more.push(scaled("axle", json!({"links": links}), scale));
+            more.push(scaled("axle", json!({"kind": "dead", "links": links}), scale));
+        }
+        more.push(scaled("coupling", json!({"kind": "dogbone"}), scale));
+        more.push(scaled("coupling", json!({"kind": "jaw"}), scale));
+        if scale != "5" {
+            more.push(scaled("gearbox", json!({"idlers": 2, "screws": true}), scale));
+        }
+    }
+    runs.extend(more);
+    for (entry, params) in [
+        ("coupling", json!({"kind": "dogbone", "ball": 12, "bone": 4, "pin": 2, "plunge": 8})),
+        ("coupling", json!({"kind": "jaw", "jaws": "4", "bore_a": 8, "bore_b": 8})),
+        ("coupling", json!({"kind": "dog", "bore_a": 8, "bore_b": 8})),
+        ("coupling", json!({"kind": "oldham", "bore_a": 8, "bore_b": 8})),
+        ("shaft", json!({"kind": "telescoping", "profile": "hex", "size": 10, "wall": 1.2})),
+        ("gearbox", json!({"idlers": 3, "housing": "frame", "screws": true})),
+        ("axle", json!({"kind": "stub"})),
+    ] {
+        runs.push((format!("{entry} {params}"), entry.to_string(), params, None));
+    }
+    let mut broken = Vec::new();
+    let mut seen = vec![false; ACCEPTED_WEAK.len()];
+    for (label, entry, params, design) in &runs {
+        let mut h = Fake::default();
+        if let Some(d) = design.as_deref() {
+            h.set_param("omi_scale", d.trim_start_matches("scale-").trim_end_matches(".sc"), "");
+        }
+        let out = match build(&mut h, entry, params.clone()) {
+            Ok(out) => out,
+            // A scale the inputs do not fit at (a panhard's lug on a short tube) is refused.
+            Err(Failure::Input(..)) if label.contains(" at 1/") => continue,
+            Err(e) => panic!("{label}: {e:?}"),
+        };
+        broken.extend(omicore::grain::audit(&out, ACCEPTED_WEAK).into_iter().map(|b| format!("{label}: {b}")));
+        for l in out["layer_lines"].as_array().into_iter().flatten() {
+            let body = l["body"].as_str().unwrap_or_default();
+            for line in l.get("weak").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+                for (k, (b, start, _)) in ACCEPTED_WEAK.iter().enumerate() {
+                    seen[k] |= body.starts_with(b) && line.starts_with(start);
+                }
+            }
+        }
+    }
+    broken.sort();
+    broken.dedup();
+    assert!(broken.is_empty(), "{} weak or undeclared:\n{}", broken.len(), broken.join("\n"));
+    // An acceptance no run needs any more comes off the list.
+    for (k, seen) in seen.iter().enumerate() {
+        assert!(seen, "{:?} accepts a weak load no run has", ACCEPTED_WEAK[k]);
+    }
+}

@@ -182,7 +182,10 @@ shafts should keep under.
 - **CVD**: a dogbone whose wheel cup has round holes for the pin: the bone turns on it there, as
   far as the cup lets it lean, and does not plunge.
 
-Hubs, jaws and cups print standing on their bore's end, so jaw and slot walls are perimeters. Hub
+Hubs, jaws and cups print standing on their bore's end, so jaw and slot walls are perimeters. Their
+jaws, dogs and prongs then stand across the layers: left to the scale, a jaw or dog hub and a
+dogbone cup grow until they break no sooner than the printed shaft or bone they drive (a 1/8
+dogbone's cups are 21.5 mm across, a 1/5's 33). Hub
 A turns on a revolute joint, hub B with it through a gear link of 1; an Oldham disc slides on two
 sliders; a dogbone plunges in cup A on a slider limited to the plunge.
 
@@ -243,7 +246,9 @@ pins or screws to any Omi plate, beam or mount; or M3 holes with no grid.
 - **Bearing sleeve**: a catalogue bearing on a shaft of another size or profile, its outside a
   press in the bearing's bore (the printer's press fit, the other way round), on a collar against
   the inner race.
-- **Ball-stud boss**: a tapped boss for an M2 to M4 ball stud, on a base with grid holes.
+- **Ball-stud boss**: a tapped boss for an M2 to M4 ball stud, on a base with grid holes. The
+  stud's thread reaches through the boss into the base, so steel carries the boss where it stands
+  on the base; the reply gives the least thread length.
 - **Spring perch**: a flange and a spigot that centres a bought spring on a shaft or a shock body.
 
 The bought shaft is held by a press fit, a hole across for the outer part's set screw, a clamp
@@ -319,7 +324,12 @@ printed pins pressed into the posts at its corners, or by M3 screws through half
 half A; or an **open frame**: two plates on four posts on the Omi grid, the plates reaching round
 the posts wherever the grid puts them, the gears in the open. The shafts run in bought bearings
 from omicore's table (or printed bushings), their seats in the floors; the idlers turn on posts.
-Each part prints flat.
+Each part prints flat. The posts and the idlers' posts stand across the layers, so the screws reach
+past their roots into half A's floor: each post's screw passes clear down the post and cuts its
+thread in the last 6 mm, and an M3 screw runs from half B through each idler's post and journal
+(at 1/16 and smaller a journal is too thin for one). Where no length sold reaches far enough, the
+screws' heads sink in counterbores in half B's outer face, a sacrificial layer over each that the
+screw breaks through.
 
 ![A gearbox with one half of its case opened out: its gears, the slipper clutch's spring and the outdrive cup](images/gearbox.png)
 
@@ -356,8 +366,11 @@ tubes, so the housing opens to service the differential. The pumpkin is round an
 the bore between them clearing them.
 
 - **Link mounts**: lugs under the tubes for the lower links, with one upper lug on the pumpkin for
-  a 3-link, an upper **fin** whose ends the two upper links screw into for a 4-link, or a lug for a
-  panhard bar.
+  a 3-link, an upper **fin** for a 4-link, its M3 bolt (a threaded rod where it is long) through
+  it and the two upper links' rod ends, or a lug for a panhard bar. A lug stands out of the split
+  face, across the layers: its sides flare at 45° into the tube and the bosses beside it, and its
+  plate is thickened until its root carries across the layers what a plain plate carried along
+  them; its bolt's hole keeps three lines of wall each side.
 - **Dead beam**: no differential: stubs pressed into its ends carry OmiWheels' free-turning hubs.
 - **Stub axle**: a driven stub for an independent corner, through OmiChassis' **knuckle**'s two
   bearings (give the knuckle's thickness), the Coupling command's dogbone cup on its inner end.

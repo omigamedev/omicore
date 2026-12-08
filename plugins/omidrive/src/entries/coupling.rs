@@ -6,9 +6,11 @@
 //! perimeters (the plan, section 6.2); bores that end inside a part end in a 90° cone; the spider
 //! and the Oldham disc print flat; the dogbone prints lying, as a shaft does.
 
-use super::{bore_fields, bore_of, check_flat, circle, extrude, place_fields, readme, rect, revolve, revolve_pieces, round, scaled, screw_length, shape_key, short, tidy, warn, BoreKeys, Ctx, Op};
+use super::{bore_fields, bore_of, check_flat, circle, extrude, place_fields, printed_torque, readme, rect, revolve, revolve_pieces, round, scaled, screw_length, shape_key, short, tidy, warn, BoreKeys, Ctx, Op};
 use crate::{Failure, Host};
 use omicore::bore::Bore;
+use omicore::grain::{self, Grain};
+use omicore::shaft::PRINTED_SHEAR;
 use omicore::hardware::{self, Clearance, Head, Nut, NutEntry, Size};
 use omicore::kit::{flat_top_hex, teardrop, Tip};
 use omicore::model::{Place, Run};
@@ -292,7 +294,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         need = need.max((reach + 1.5) / 0.55);
     }
     let auto = (2.5 * largest).max(2.0 * need);
-    let od = if given > 0.0 {
+    let mut od = if given > 0.0 {
         if given / 2.0 < need - 1e-9 {
             return Err(Failure::Input("outside", format!("is {given} mm; the bores{} need at least {:.1}", if screw.is_some() { " and their screws" } else { "" }, 2.0 * need)));
         }
@@ -312,13 +314,29 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         }
         Kind::Jaw | Kind::Dog | Kind::Oldham => {
             plan.base = depths[0].max(depths[1]);
-            plan.jaw_inner = (reach + 1.5).max(0.45 * plan.radius);
-            plan.jaw_height = round((0.3 * od).max(4.0));
+            // The jaws, the dogs or the tongue stand on the base, across their layers: left to the
+            // scale, jaw and dog hubs grow half a millimetre at a time until they break no sooner
+            // than the smaller printed shaft ([`Plan::raised_stress`], [`Ctx::against_shaft`]).
+            // An Oldham's tongue is held to the printer's bridge whatever the hub, so it does not
+            // grow: with large bores it is accepted as weak.
+            let holds = omicore::grain::across(&pr.material).map(|(share, _)| share * PRINTED_SHEAR);
+            loop {
+                plan.radius = od / 2.0;
+                plan.jaw_inner = (reach + 1.5).max(0.45 * plan.radius);
+                plan.jaw_height = round((0.3 * od).max(4.0));
+                if kind == Kind::Oldham {
+                    // A tongue whose slot the printer bridges, printed flat.
+                    let t = (((0.3 * od).max(2.4)).min(pr.bridge - pr.fit_sliding - pr.hole_comp) * 10.0).floor() / 10.0;
+                    let h = ((0.2 * od).max(2.0) * 10.0).round() / 10.0;
+                    plan.tongue = [t, h];
+                }
+                match holds {
+                    Some(holds) if given <= 0.0 && kind != Kind::Oldham && plan.raised_stress() > holds && od < 4.0 * need => od += 0.5,
+                    _ => break,
+                }
+            }
             if kind == Kind::Oldham {
-                // A tongue whose slot the printer bridges, printed flat.
-                let t = (((0.3 * od).max(2.4)).min(pr.bridge - pr.fit_sliding - pr.hole_comp) * 10.0).floor() / 10.0;
-                let h = ((0.2 * od).max(2.0) * 10.0).round() / 10.0;
-                plan.tongue = [t, h];
+                let [t, h] = plan.tongue;
                 plan.slot = t + pr.fit_sliding + pr.hole_comp;
                 plan.disc = round(2.0 * (h + 0.3) + 2.0);
                 if plan.slot > pr.bridge + 1e-9 {
@@ -345,6 +363,27 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     }
     plan.warnings = warnings;
     Ok(plan)
+}
+
+impl Plan {
+    /// The stress at the roots of a jaw, dog or Oldham hub's jaws, dogs or tongue, standing across
+    /// their layers, while the smaller printed shaft carries its allowable torque: both ends carry
+    /// the same torque, which the smaller shaft limits. MPa.
+    pub fn raised_stress(&self) -> f64 {
+        let torque = printed_torque(self.bores[0].size.min(self.bores[1].size));
+        let r = self.radius;
+        match self.kind {
+            Kind::Oldham => {
+                let (w, h) = (self.tongue[0], self.tongue[1]);
+                let x = (r * r - (w / 2.0).powi(2)).sqrt() - 0.3;
+                tongue_stress(torque, x, w, h)
+            }
+            _ => {
+                let width = if self.kind == Kind::Jaw { JAW_SHARE * PI / f64::from(self.jaws) } else { PI / f64::from(self.jaws) - DOG_PLAY.to_radians() };
+                jaw_stress(torque, self.jaws, self.jaw_inner, r, width, self.jaw_height)
+            }
+        }
+    }
 }
 
 /// The dogbone's and its cups' sizes, checked: the bone engaged at full droop, the pin clear of
@@ -427,6 +466,14 @@ fn bone_plan(p: &Params, ctx: &Ctx, bores: &[Bore; 2], warnings: &mut Vec<String
         angle_room: 0.0,
     };
     b.angle_room = b.room(deepest);
+    // The prongs between the slots stand across their layers: the cup grows a quarter millimetre
+    // at a time until they break no sooner than the printed bone ([`prong_stress`],
+    // [`Ctx::against_shaft`]).
+    if let Some((share, _)) = omicore::grain::across(&pr.material) {
+        while prong_stress(&b) > share * PRINTED_SHEAR && b.cup_out < 2.0 * cup_out {
+            b.cup_out += 0.25;
+        }
+    }
     Ok(b)
 }
 
@@ -440,7 +487,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             let stem = format!("Coupling {} {od} x {}", if plan.kind == Kind::Rigid { "sleeve" } else { "clamp" }, short(plan.length));
             let mut run = ctx.start(host, std::slice::from_ref(&stem), p.choice("plane"))?;
             let (part, name) = run.part(&stem)?;
-            build_sleeve(&mut run, &plan, &name, &mut out)?;
+            build_sleeve(&mut run, ctx, &plan, &name, &mut out)?;
             if joints {
                 run.turns(part);
             }
@@ -461,18 +508,18 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             }
             let mut run = ctx.start(host, &stems, p.choice("plane"))?;
             let (a, a_name) = run.part(&stems[0])?;
-            build_hub(&mut run, &plan, &a_name, 0, &mut out)?;
+            build_hub(&mut run, ctx, &plan, &a_name, 0, &mut out)?;
             let (b, b_name) = run.part(&stems[1])?;
-            build_hub(&mut run, &plan, &b_name, 1, &mut out)?;
+            build_hub(&mut run, ctx, &plan, &b_name, 1, &mut out)?;
             // Hub B stands on its own end and goes in upside down, its jaws or tongue down.
             run.place(b, Place::about_x(PI).then(&Place::shift([0.0, 0.0, plan.length])));
             let middle = if stems.len() > 2 {
                 let (m, m_name) = run.part(&stems[2])?;
                 if plan.kind == Kind::Jaw {
-                    build_spider(&mut run, &plan, &m_name)?;
+                    build_spider(&mut run, ctx, &plan, &m_name)?;
                     run.place(m, Place::shift([0.0, 0.0, plan.base + plan.gap_z / 2.0]));
                 } else {
-                    build_disc(&mut run, &plan, &m_name)?;
+                    build_disc(&mut run, ctx, &plan, &m_name)?;
                     run.place(m, Place::shift([0.0, 0.0, plan.base + plan.gap_z]));
                 }
                 Some(m)
@@ -526,12 +573,12 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             ];
             let mut run = ctx.start(host, &stems, p.choice("plane"))?;
             let (ca, _) = run.part(&stems[0])?;
-            build_cup(&mut run, &plan, &b, 0, cvd)?;
+            build_cup(&mut run, ctx, &plan, &b, 0, cvd)?;
             let (bone, bone_name) = run.part(&stems[1])?;
-            build_bone(&mut run, &b)?;
+            build_bone(&mut run, ctx, &b)?;
             run.place(bone, Place::shift([0.0, 0.0, b.ball_at]));
             let (cb, _) = run.part(&stems[2])?;
-            build_cup(&mut run, &plan, &b, 1, false)?;
+            build_cup(&mut run, ctx, &plan, &b, 1, false)?;
             run.place(cb, Place::about_x(PI).then(&Place::shift([0.0, 0.0, 2.0 * b.ball_at + b.length])));
             if joints {
                 run.turns(ca);
@@ -629,7 +676,7 @@ fn bed_chamfer(run: &mut Run, name: &str, radius: f64, c: f64) -> Result<(), Fai
 
 /// The sleeve: bore A from the bottom, bore B from the top, a set screw onto each; or, a clamp,
 /// split along +X and squeezed by a screw across each bore.
-fn build_sleeve(run: &mut Run, plan: &Plan, name: &str, out: &mut Value) -> Result<(), Failure> {
+fn build_sleeve(run: &mut Run, ctx: &Ctx, plan: &Plan, name: &str, out: &mut Value) -> Result<(), Failure> {
     let r = plan.radius;
     extrude(run, name, "body", Plane::Across(0.0), &[circle([0.0, 0.0], r)], plan.length, Op::New, json!({}))?;
     bore_cut(run, name, "bore A", &plan.bores[0], 0.0, plan.depths[0], false, true)?;
@@ -670,13 +717,22 @@ fn build_sleeve(run: &mut Run, plan: &Plan, name: &str, out: &mut Value) -> Resu
     let at = (plan.bores[0].reach() + plan.chamfer + r) / 2.0 + 0.25;
     // Clear of the clamp's slit along +X: on −X.
     run.print_face([-round(at), 0.0, 0.0])?;
+    let reach = plan.bores[0].reach().max(plan.bores[1].reach());
+    let shaft = plan.bores[0].size.max(plan.bores[1].size) / 2.0;
+    let mut g = ctx.grain("standing on bore A's end").load(ctx.hub_twist(grain::twist("the sleeve", grain::Z), reach, r, shaft)).load(grain::hoop("the bores", grain::Z));
+    if plan.kind == Kind::Clamp {
+        g = g.load(grain::bend("the jaws either side of the slit", grain::X)).load(grain::press("the jaws under the clamp screws", grain::Y));
+    } else if plan.screw.is_some() {
+        g = g.load(grain::thread("the set screws' thread", grain::Y));
+    }
+    run.layers(g);
     Ok(())
 }
 
 /// A jaw, dog or Oldham hub, standing on its bore's end: its base with the bore through it, and
 /// on top the jaws, the dogs or the tongue. Hub B's jaws sit between hub A's once it is turned
 /// over.
-fn build_hub(run: &mut Run, plan: &Plan, name: &str, end: usize, _out: &mut Value) -> Result<(), Failure> {
+fn build_hub(run: &mut Run, ctx: &Ctx, plan: &Plan, name: &str, end: usize, _out: &mut Value) -> Result<(), Failure> {
     let r = plan.radius;
     let top = plan.base;
     extrude(run, name, "base", Plane::Across(0.0), &[circle([0.0, 0.0], r)], top, Op::New, json!({}))?;
@@ -708,7 +764,34 @@ fn build_hub(run: &mut Run, plan: &Plan, name: &str, end: usize, _out: &mut Valu
     }
     let at = (bore.reach() + plan.chamfer + r) / 2.0;
     run.print_face([-round(at), 0.0, 0.0])?;
+    let what = match plan.kind {
+        Kind::Oldham => "the tongue",
+        Kind::Jaw => "the jaws",
+        _ => "the dogs",
+    };
+    let raised = ctx.against_shaft(grain::bend(what, grain::Z), plan.raised_stress());
+    let mut g = ctx.grain("standing on its bore's end").load(ctx.hub_twist(grain::twist("the hub", grain::Z), bore.reach(), r, bore.size / 2.0)).load(grain::hoop("the bore", grain::Z)).load(raised);
+    if plan.screw.is_some() {
+        g = g.load(grain::thread("the set screw's thread", grain::Y));
+    }
+    run.layers(g);
     Ok(())
+}
+
+/// The stress at the roots of `n` jaws standing from `r0` to `r1`, each `width` radians wide and
+/// `height` tall, driving `torque` (N·mm): each takes torque / n at its middle radius, half its
+/// height up, which bends its sector root about its radius, θ² (r1³ − r0³) / 18 of section. MPa.
+pub fn jaw_stress(torque: f64, n: u32, r0: f64, r1: f64, width: f64, height: f64) -> f64 {
+    let force = torque / f64::from(n) / ((r0 + r1) / 2.0);
+    let section = width * width * (r1.powi(3) - r0.powi(3)) / 18.0;
+    force * height / 2.0 / section
+}
+
+/// The stress at the root of an Oldham hub's tongue, `x` either side of the axis, `w` wide and
+/// `h` tall, driving `torque` (N·mm): the disc's slot pushes on it in proportion to the distance
+/// from the axis, 3 T / 2 x² at its ends, half its height up: 9 T h / 2 x² w². MPa.
+pub fn tongue_stress(torque: f64, x: f64, w: f64, h: f64) -> f64 {
+    9.0 * torque * h / (2.0 * x * x * w * w)
 }
 
 /// A ring sector from `r0` to `r1`, `width` radians wide about the angle `mid`.
@@ -724,7 +807,7 @@ fn sector(r0: f64, r1: f64, mid: f64, width: f64) -> Vec<Piece> {
 
 /// The spider: a ring inside the jaws with an arm in every gap between them, flat, in TPU. Its
 /// arms fill the gaps exactly: TPU gives.
-fn build_spider(run: &mut Run, plan: &Plan, name: &str) -> Result<(), Failure> {
+fn build_spider(run: &mut Run, ctx: &Ctx, plan: &Plan, name: &str) -> Result<(), Failure> {
     let n = plan.jaws;
     let pitch = 2.0 * PI / f64::from(n);
     let arm = (1.0 - JAW_SHARE) * pitch / 2.0;
@@ -746,12 +829,13 @@ fn build_spider(run: &mut Run, plan: &Plan, name: &str) -> Result<(), Failure> {
     pieces.push(circle([0.0, 0.0], inner));
     extrude(run, name, "body", Plane::Across(0.0), &pieces, h, Op::New, json!({}))?;
     run.print_face([round((inner + ring) / 2.0), 0.0, 0.0])?;
+    run.layers(ctx.grain("flat, in TPU").load(grain::press("the arms, squeezed between the jaws", grain::X)));
     Ok(())
 }
 
 /// The Oldham disc: a slot along X across its lower face for hub A's tongue, one along Y across
 /// its upper face for hub B's; printed flat, the lower slot is a short bridge.
-fn build_disc(run: &mut Run, plan: &Plan, name: &str) -> Result<(), Failure> {
+fn build_disc(run: &mut Run, ctx: &Ctx, plan: &Plan, name: &str) -> Result<(), Failure> {
     let r = plan.radius;
     let t = plan.disc;
     let depth = plan.tongue[1] + 0.3;
@@ -761,12 +845,16 @@ fn build_disc(run: &mut Run, plan: &Plan, name: &str) -> Result<(), Failure> {
     extrude(run, name, "upper slot", Plane::Across(t - depth), &[rect([-w, -r - 1.0], [w, r + 1.0])], depth + 0.5, Op::Cut, json!({}))?;
     // On the bottom face, beside the slot.
     run.print_face([0.0, round((w + r) / 2.0), 0.0])?;
+    // Flat: the slots' walls stand in it, and the torque passes from the lower slot's to the upper's
+    // through the layers of the web between them.
+    let shaft = plan.bores[0].size.max(plan.bores[1].size) / 2.0;
+    run.layers(ctx.grain("flat").load(grain::bend("the slots' walls", grain::X)).load(ctx.hub_twist(grain::twist("the web between the slots", grain::Z), 0.0, r, shaft)));
     Ok(())
 }
 
 /// A dogbone's cup, standing, mouth up: the shaft's bore under a floor, the cavity the ball plunges
 /// in, two slots for its pin along ±Y (round holes on a CVD's), and the mouth opened for the angle.
-pub(crate) fn build_cup(run: &mut Run, plan: &Plan, b: &Bone, end: usize, cvd: bool) -> Result<(), Failure> {
+pub(crate) fn build_cup(run: &mut Run, ctx: &Ctx, plan: &Plan, b: &Bone, end: usize, cvd: bool) -> Result<(), Failure> {
     let name = run.body();
     let r = b.cup_out;
     extrude(run, &name, "body", Plane::Across(0.0), &[circle([0.0, 0.0], r)], b.height, Op::New, json!({}))?;
@@ -794,13 +882,61 @@ pub(crate) fn build_cup(run: &mut Run, plan: &Plan, b: &Bone, end: usize, cvd: b
     }
     let at = (bore.reach() + plan.chamfer + r) / 2.0;
     run.print_face([-round(at), 0.0, 0.0])?;
+    run.layers(cup_grain(ctx, plan, b, bore, cvd));
     Ok(())
+}
+
+/// A cup's grain, standing mouth up: its body twisted about its axis, at the printed bone's torque
+/// (the bone is what it drives); its prongs between the slots bent and twisted by the pin, or a
+/// CVD's pin holes lying in the layers; its bore; its set screw.
+fn cup_grain(ctx: &Ctx, plan: &Plan, b: &Bone, bore: &Bore, cvd: bool) -> Grain {
+    let mut g = ctx.grain("standing on its bore's end, mouth up").load(ctx.hub_twist(grain::twist("the cup", grain::Z), b.cavity.max(bore.reach()), b.cup_out, b.bone / 2.0)).load(grain::hoop("the bore", grain::Z));
+    if cvd {
+        let d = b.pin + plan.sliding;
+        g = g.load(ctx.walled(grain::hoop("the pin's holes", grain::Y), b.height - b.ball_at - d / 2.0));
+    } else {
+        g = g.load(ctx.against_shaft(grain::bend("the prongs between the slots", grain::Z), prong_stress(b)));
+    }
+    if plan.screw.is_some() {
+        g = g.load(grain::thread("the set screw's thread", grain::Y));
+    }
+    g
+}
+
+/// The stress at the root of a cup's prong, the slots' bottom, while the printed bone carries its
+/// allowable torque: the pin pushes each prong's end square to the slot, a force torque / 2 r at
+/// the middle of the wall r out, as high over the root as the pin rides at full droop. That bends
+/// the prong, a half ring beside the slot (its section summed on a grid: the moment over its
+/// section's modulus about its centroid), and twists it by half the torque (an open section,
+/// 3 T / Σ b t²); the two stresses are added, on the safe side. MPa.
+pub fn prong_stress(b: &Bone) -> f64 {
+    let torque = printed_torque(b.bone);
+    let (ri, ro, w) = (b.cavity, b.cup_out, b.slot_width / 2.0);
+    let rc = (ri + ro) / 2.0;
+    let force = torque / (2.0 * rc);
+    let arm = (b.ball_at + b.plunge / 2.0 - b.slot_bottom).max(0.0);
+    // The prong on +X: x from the slot's side out, y either side.
+    let n = 200;
+    let step = 2.0 * ro / f64::from(n);
+    let cells: Vec<(f64, f64)> = (0..n)
+        .flat_map(|i| (0..n).map(move |j| (-ro + (f64::from(i) + 0.5) * step, -ro + (f64::from(j) + 0.5) * step)))
+        .filter(|&(x, y)| x > w && (ri..=ro).contains(&x.hypot(y)))
+        .collect();
+    let area = cells.len() as f64 * step * step;
+    let xc = cells.iter().map(|c| c.0).sum::<f64>() * step * step / area;
+    let inertia: f64 = cells.iter().map(|c| (c.0 - xc).powi(2)).sum::<f64>() * step * step;
+    let far = cells.iter().map(|c| (c.0 - xc).abs()).fold(0.0, f64::max);
+    let bending = force * arm * far / inertia;
+    let wall = ro - ri;
+    let length = PI * rc - 2.0 * w;
+    let twist = 3.0 * (torque / 2.0) / (length * wall * wall);
+    bending + twist
 }
 
 /// The bone, drawn along its own Z from ball centre to ball centre and printed lying on a flat
 /// along it (+Y up): its shaft, a ball at each end, flattened with it, and the pin holes through
 /// the balls, upright as it prints.
-fn build_bone(run: &mut Run, b: &Bone) -> Result<(), Failure> {
+fn build_bone(run: &mut Run, ctx: &Ctx, b: &Bone) -> Result<(), Failure> {
     let name = run.body();
     let r = b.bone / 2.0;
     extrude(run, &name, "shaft", Plane::Across(0.0), &[circle([0.0, 0.0], r)], b.length, Op::New, json!({}))?;
@@ -815,6 +951,7 @@ fn build_bone(run: &mut Run, b: &Bone) -> Result<(), Failure> {
         extrude(run, &name, &format!("pin hole {}", k + 1), Plane::Facing(FRAC_PI_2, rb + 0.5), &[circle([0.0, z], b.pin_hole / 2.0)], 2.0 * rb + 1.0, Op::Cut, json!({"direction": "negative"}))?;
     }
     run.print_face([0.0, round(b.bed), round(b.length / 2.0)])?;
+    run.layers(ctx.grain("lying on a flat along it").up(grain::Y).load(grain::twist("the bone", grain::Z)).load(grain::hoop("the pins' holes", grain::Y)));
     Ok(())
 }
 

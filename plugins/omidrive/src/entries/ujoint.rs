@@ -14,6 +14,7 @@ use super::{
 use crate::cardan;
 use crate::{Failure, Host};
 use omicore::bore::Bore;
+use omicore::grain;
 use omicore::hardware::{self, Size};
 use omicore::model::{Place, Run, V3};
 use omicore::outline::{polygon, Piece};
@@ -383,20 +384,21 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     // The input yoke, its ears towards +Z; the crosses; the centre yoke; the output yoke.
     run.progress(0.1, "yoke A");
     let (a, _) = run.part(&stems[0])?;
-    build_yoke(&mut run, &plan, &YokeSpec { from: 0.0, to: plan.hub, end: Some(0), ears: vec![(c1, A_AXIS, 1.0)] })?;
+    build_yoke(&mut run, ctx, &plan, &YokeSpec { from: 0.0, to: plan.hub, end: Some(0), ears: vec![(c1, A_AXIS, 1.0)] })?;
     let mut crosses = Vec::new();
     let mut centre = None;
     for (k, &zc) in plan.centres.iter().enumerate() {
         run.progress(0.3 + 0.2 * k as f32, "cross");
         let stem = if plan.double { &stems[1 + 2 * k] } else { &stems[1] };
         let (x, _) = run.part(stem)?;
-        build_ring(&mut run, &plan, zc, if k == 0 { A_AXIS } else { B_AXIS })?;
+        build_ring(&mut run, ctx, &plan, zc, if k == 0 { A_AXIS } else { B_AXIS })?;
         crosses.push(x);
         if plan.double && k == 0 {
             run.progress(0.45, "centre yoke");
             let (cy, _) = run.part(&stems[2])?;
             build_yoke(
                 &mut run,
+                ctx,
                 &plan,
                 &YokeSpec { from: c1 + plan.reach, to: plan.centres[1] - plan.reach, end: None, ears: vec![(c1, B_AXIS, -1.0), (plan.centres[1], B_AXIS, 1.0)] },
             )?;
@@ -405,7 +407,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     }
     run.progress(0.8, "yoke B");
     let (b, _) = run.part(stems.last().unwrap())?;
-    build_yoke(&mut run, &plan, &YokeSpec { from: l - plan.hub, to: l, end: Some(1), ears: vec![(last, if plan.double { A_AXIS } else { B_AXIS }, -1.0)] })?;
+    build_yoke(&mut run, ctx, &plan, &YokeSpec { from: l - plan.hub, to: l, end: Some(1), ears: vec![(last, if plan.double { A_AXIS } else { B_AXIS }, -1.0)] })?;
     // Bent: each cross turns half the bend (a double joint) or all of it about the input pin, and
     // every part past it goes with it.
     let beta = plan.per_joint.to_radians();
@@ -509,7 +511,7 @@ pub struct YokeSpec {
     pub ears: Vec<(f64, f64, f64)>,
 }
 
-fn build_yoke(run: &mut Run, plan: &Plan, y: &YokeSpec) -> Result<(), Failure> {
+fn build_yoke(run: &mut Run, ctx: &Ctx, plan: &Plan, y: &YokeSpec) -> Result<(), Failure> {
     let name = run.body();
     let hub = Section::new(Profile::Round, 2.0 * plan.radius, 0.0);
     extrude(run, &name, "hub", Plane::Across(y.from), &hub.outline(plan.bed), y.to - y.from, Op::New, json!({}))?;
@@ -573,6 +575,28 @@ fn build_yoke(run: &mut Run, plan: &Plan, y: &YokeSpec) -> Result<(), Failure> {
     }
     let z = print_face_z(y.from, y.to, &holes_at);
     run.print_face([0.0, round(plan.bed), z])?;
+    // Lying on its flat, +Y up: the hub and the ears run along the axis, in the layers; the pins
+    // lie at 45° to them, as they must to print in place.
+    let pin_axis = axis_dir(y.ears[0].1);
+    let mut g = ctx
+        .grain("lying on a flat along it")
+        .up(grain::Y)
+        .load(grain::twist("the hub", grain::Z))
+        .load(grain::bend("the ears", grain::Z))
+        .load(ctx.walled(grain::hoop("the ears' pin holes", pin_axis), plan.c - plan.ear_hole / 2.0));
+    if plan.pins == Pins::InPlace {
+        g = g.load(grain::shear("the printed pins", pin_axis));
+    }
+    if let Some(e) = y.end {
+        let bore = &plan.bores[e];
+        g = g.load(ctx.walled(grain::hoop("the bore, which the shaft's torque pushes open", grain::Z), plan.radius - Plan::bore_reach(bore, plan.layer)));
+        match plan.fix {
+            Fix::SetScrew => g = g.load(grain::thread("the set screw's thread", grain::Y)),
+            Fix::CrossPin => g = g.load(grain::hoop("the cross pin's hole", grain::Y)),
+            Fix::None => {}
+        }
+    }
+    run.layers(g);
     Ok(())
 }
 
@@ -624,7 +648,7 @@ pub fn ear_outline(c: f64, base: f64, zc: f64, dir: f64) -> Vec<Piece> {
 /// The cross: a square ring standing on a corner at `zc`, its sides square to the two pin axes;
 /// its upper sides carry pins out (printed in place) or every side has a hole (bought pins).
 /// `axis` is the pin axis of the yoke before it.
-fn build_ring(run: &mut Run, plan: &Plan, zc: f64, axis: f64) -> Result<(), Failure> {
+fn build_ring(run: &mut Run, ctx: &Ctx, plan: &Plan, zc: f64, axis: f64) -> Result<(), Failure> {
     let name = run.body();
     let (c, w) = (plan.c, plan.wall);
     let diamond = |h: f64| -> Piece { polygon(&super::tidy(&[[h * SQRT_2, 0.0], [0.0, h * SQRT_2], [-h * SQRT_2, 0.0], [0.0, -h * SQRT_2]])) };
@@ -651,6 +675,14 @@ fn build_ring(run: &mut Run, plan: &Plan, zc: f64, axis: f64) -> Result<(), Fail
         }
     }
     run.print_face([0.0, round(plan.bed), round(zc)])?;
+    // Lying as the yokes do: its sides and pins at 45° to the layers.
+    let side = axis_dir(axis + std::f64::consts::FRAC_PI_2);
+    let mut g = ctx.grain("lying on a flat, printed in place with the yokes").up(grain::Y).load(grain::bend("the ring's sides", side));
+    g = match plan.pins {
+        Pins::InPlace => g.load(grain::shear("the printed pins", axis_dir(axis))).load(ctx.walled(grain::hoop("the pins' holes", axis_dir(axis)), w)),
+        _ => g.load(ctx.walled(grain::hoop("the pressed pins' holes", axis_dir(axis)), w)),
+    };
+    run.layers(g);
     Ok(())
 }
 
