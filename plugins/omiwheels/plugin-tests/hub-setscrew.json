@@ -17,8 +17,26 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 1905.203
-      }
+        "volume_mm3": 1902.933
+      },
+      "bodies": [
+        {
+          "name": "Set-screw hub 12 x 6",
+          "volume_mm3": 1902.933,
+          "bbox": {
+            "min": [
+              -7.4282,
+              -7.4282,
+              0.0
+            ],
+            "max": [
+              7.4282,
+              7.4282,
+              15.8
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

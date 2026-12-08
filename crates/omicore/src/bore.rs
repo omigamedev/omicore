@@ -272,6 +272,35 @@ impl Bore {
         }
     }
 
+    /// How far the bore's wall is from its centre along `toward`, an angle in radians from +X in
+    /// the drawing's plane, for an outline turned by `turn` (as `outline` takes it). A set screw
+    /// bears here, so its hole must reach this far, not the bore's `reach`: a flat, a hexagon's
+    /// flat and a keyway's top are nearer the centre than the bore's farthest point.
+    pub fn wall(&self, toward: f64, turn: f64) -> f64 {
+        let r = self.drawn() / 2.0;
+        let a = toward - turn;
+        let (s, c) = a.sin_cos();
+        // The line y = `at` hit along the direction, when it is hit inside the round.
+        let flat = |at: f64, along: f64| if along > 1e-12 && at / along < r { at / along } else { r };
+        match self.shape {
+            Shape::Round => r,
+            Shape::D => flat((self.flat_drawn() - r).min(r * 0.999), s),
+            Shape::DoubleD => flat((self.flat_drawn() / 2.0).min(r * 0.999), s.abs()),
+            Shape::Hex => r / (a.rem_euclid(PI / 3.0) - PI / 6.0).cos(),
+            Shape::Square => r / s.abs().max(c.abs()),
+            Shape::Keyway => {
+                let (b, t) = self.key();
+                let top = r + t + self.clearance / 2.0;
+                let half = (b + self.clearance) / 2.0;
+                if s > 1e-12 && (top * c / s).abs() <= half {
+                    top / s
+                } else {
+                    r
+                }
+            }
+        }
+    }
+
     /// Refuses a bore that is not a shape (a flat outside the shaft), or that reaches within a
     /// tenth of `room` of it: `room` is the radius the part has for it, such as its root circle.
     pub fn check(&self, keys: &BoreKeys, room: f64) -> Result<(), Failure> {
@@ -530,6 +559,42 @@ mod tests {
         assert!((top - 5.0).abs() < 1e-9);
         assert_eq!(bore(Shape::Keyway, 20.0).key(), (6.0, 2.8));
         assert_eq!(bore(Shape::Keyway, 4.0).key(), (1.0, 0.5));
+    }
+
+    #[test]
+    fn the_wall_along_a_direction_is_the_flat_for_a_screw_facing_it() {
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} vs {b}");
+        let up = PI / 2.0;
+        near(bore(Shape::Round, 5.0).wall(up, 0.0), 2.5);
+        // A 5 mm D, 4.5 across its flat: the flat is 2 above the centre, the round 2.5 below it.
+        let d = Bore { flat: 4.5, ..bore(Shape::D, 5.0) };
+        near(d.wall(up, 0.0), 2.0);
+        near(d.wall(-up, 0.0), 2.5);
+        near(d.wall(0.0, 0.0), 2.5);
+        // Turned half a turn, as OmiWheels' hub does: the flat faces -Y.
+        near(d.wall(-up, PI), 2.0);
+        near(d.wall(up, PI), 2.5);
+        // Clearance moves the flat out by half of it.
+        near(Bore { clearance: 0.2, ..d }.wall(up, 0.0), 2.1);
+        // A double D 3 between its flats: 1.5 up or down, the round across.
+        let dd = Bore { flat: 3.0, ..bore(Shape::DoubleD, 5.0) };
+        near(dd.wall(up, 0.0), 1.5);
+        near(dd.wall(-up, 0.0), 1.5);
+        near(dd.wall(0.0, 0.0), 2.5);
+        // A hexagon 5 across flats: 2.5 to a flat (up), the corner radius to a corner (along X).
+        let h = bore(Shape::Hex, 5.0);
+        near(h.wall(up, 0.0), 2.5);
+        near(h.wall(0.0, 0.0), 5.0 / 3f64.sqrt());
+        near(h.wall(0.0, 0.0), h.reach());
+        // A square 5 across: 2.5 to a side, the half diagonal to a corner.
+        let q = bore(Shape::Square, 5.0);
+        near(q.wall(up, 0.0), 2.5);
+        near(q.wall(PI / 4.0, 0.0), q.reach());
+        // A keyway on 8 mm: its top is 5 above the centre; away from it, the round.
+        let k = bore(Shape::Keyway, 8.0);
+        near(k.wall(up, 0.0), 5.0);
+        near(k.wall(-up, 0.0), 4.0);
+        near(k.wall(0.0, 0.0), 4.0);
     }
 
     #[test]

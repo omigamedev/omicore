@@ -544,7 +544,8 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         } else {
             // A set screw along -Y into the bore; its nut in a slot from the collar's top.
             let from = radius + 0.5;
-            let into = from - plan.bore.reach() + 0.3;
+            // The bore is drawn turned half a turn, so its flat faces -Y, where the screw comes from.
+            let into = from - plan.bore.wall(-PI / 2.0, PI) + 0.3;
             if sc.nut {
                 cut(&mut run, "set screw hole", Plane::Facing(-PI / 2.0, from), &tear(clear, [0.0, sc.z]), into, json!({"direction": "negative"}))?;
                 let (w, th) = (hardware::pocket_width(nut.across_flats, NutEntry::Slot) + pr.hole_comp, nut.height + 0.3 + pr.hole_comp);
