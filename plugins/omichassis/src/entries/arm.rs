@@ -248,6 +248,45 @@ pub struct Mount {
     /// How far the base reaches in from the pin's axis.
     pub reach: f64,
     pub direction: V3,
+    /// The front ear's buttresses and the rear one's.
+    pub buttress: [Buttress; 2],
+}
+
+/// An ear's buttresses, seen along the pin. The front one stands on the bed against the ear's face
+/// towards the arm's outer end: `front` out from it at the base's top, a foot under that, and up
+/// the face to the pin's axis. The back one leans at 45° on the base: `back` out and up. `times`
+/// is what the buttressed ear then carries across its layers, as a share of what the plain ear
+/// (its arch's width and its thickness) carries along them, pushed at the pin's axis: see
+/// [`ear_times`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Buttress {
+    pub front: f64,
+    pub back: f64,
+    /// From the base's top to the pin's axis at the ear's middle.
+    pub lever: f64,
+    pub times: f64,
+}
+
+/// What a buttressed ear carries across its layers, as a share of what the plain ear carries along
+/// them, both pushed at the pin's axis `lever` above the base: the least over its height. At a
+/// height z over the base the section is the ear's thickness t by its width b(z) (2r, and what the
+/// buttresses add there), bent by the push times (lever − z); the plain ear's root is t by 2r, bent
+/// by the push times the lever. Pushed along the pin it bends through its thickness, b t², so the
+/// share is s · b(z) / 2r · lever / (lever − z); pushed across the pin, b² t, s · (b(z) / 2r)² ·
+/// lever / (lever − z), never the less as b ≥ 2r. s is the material's share across the layers.
+pub fn ear_times(r: f64, lever: f64, front: f64, back: f64, share: f64) -> f64 {
+    const STEPS: u32 = 400;
+    if lever <= 1e-9 {
+        return f64::INFINITY;
+    }
+    (0..STEPS)
+        .map(|i| {
+            let z = lever * f64::from(i) / f64::from(STEPS);
+            let b = 2.0 * r + front * (1.0 - z / lever) + (back - z).max(0.0);
+            let k = b / (2.0 * r);
+            share * k.min(k * k) * lever / (lever - z)
+        })
+        .fold(f64::INFINITY, f64::min)
 }
 
 impl Mount {
@@ -298,12 +337,14 @@ pub fn build_mount(run: &mut Run, ctx: &Ctx, m: &Mount, pivot: &Pivot, grid: Opt
         out
     };
     slab(run, &name, "base", hand, &base, m.base, ctx.bed_chamfer(), Op::New)?;
-    // The ears: an arch round the pin's axis at each, standing on the base.
-    for (what, x) in [("front ear", m.inner()), ("rear ear", -m.outer())] {
+    // The ears: an arch round the pin's axis at each, standing on the base, and its buttresses.
+    let c = ctx.bed_chamfer();
+    for ((what, x), b) in [("front ear", m.inner()), ("rear ear", -m.outer())].into_iter().zip(m.buttress) {
         let mid = x + m.ear / 2.0;
         let [y, z] = m.at(mid);
         let plane = Plane::Custom { origin: [round(x), 0.0, 0.0], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0] };
         extrude(run, &name, what, hand, plane, &arch(round(y), m.radius, round(z)), 0.0, m.ear, Op::Join, json!({}))?;
+        extrude(run, &name, &format!("{what} buttresses"), hand, plane, &buttress_section(&b, round(y), m.radius, m.base, c), 0.0, m.ear, Op::Join, json!({}))?;
     }
     // The pin's holes: teardrops along X through each ear, made long enough for the pin's tilt.
     let d = m.direction;
@@ -318,9 +359,52 @@ pub fn build_mount(run: &mut Run, ctx: &Ctx, m: &Mount, pivot: &Pivot, grid: Opt
     }
     run.print_face(mount_face(m))?;
     // The arm's loads reach the ears through the pin: along it (braking, a knock from the front)
-    // and across it (the wheel's), bending each ear about its root on the base.
-    run.layers(ctx.grain("standing on its base").load(grain::bend("the ears", grain::Z)).load(grain::hoop("the pin's holes", grain::X).walled(m.radius - r - slope_y, ctx.printer.line)));
+    // and across it (the wheel's), bending each ear about its root on the base. The pin's slot is
+    // its hole stretched slope_y along Y, half each way, so its sides keep r + slope_y / 2 from
+    // the arch's middle.
+    run.layers(ctx.grain("standing on its base").load(ears_load(m)).load(grain::hoop("the pin's holes", grain::X).walled(m.radius - r - slope_y / 2.0, ctx.printer.line)));
     Ok((index, holes.len()))
+}
+
+/// The ears' bending, as their buttresses size it: by the ear that carries the least.
+fn ears_load(m: &Mount) -> grain::Load {
+    let b = m.buttress.iter().copied().min_by(|a, b| a.times.total_cmp(&b.times)).unwrap_or_default();
+    let load = grain::bend("the ears, pushed at the pin along it and across it", grain::Z);
+    let how = format!(
+        "buttressed {} mm in front and {} mm behind at the base, the ear carries across its layers {:.2} times what the plain ear ({} mm wide) carries along them, where that is least, pushed {} mm over the base",
+        mm(b.front),
+        mm(b.back),
+        (b.times * 100.0).floor() / 100.0,
+        mm(2.0 * m.radius),
+        mm(b.lever)
+    );
+    if b.times >= 1.0 {
+        load.sized(how)
+    } else {
+        load.short(how)
+    }
+}
+
+/// An ear's buttresses seen along the pin, for its arch centred at `y`, `radius` wide either way:
+/// the front one on the bed from its face out to `front` (its toe chamfered `c` on the bed), up to
+/// the base's top and then sloping to the face at the pin's axis; the back one at 45° on the base.
+fn buttress_section(b: &Buttress, y: f64, radius: f64, base: f64, c: f64) -> Vec<Piece> {
+    let mut out = Vec::new();
+    let (front, back) = (y + radius, y - radius);
+    if b.front >= 0.05 {
+        let c = c.min(b.front / 2.0);
+        let toe = front + b.front;
+        let mut pts = vec![[front - 0.01, 0.0], [toe - c, 0.0]];
+        if c > 0.0 {
+            pts.push([toe, c]);
+        }
+        pts.extend([[toe, base], [front - 0.01, base + b.lever]]);
+        out.push(crate::outline::polygon(&pts.into_iter().map(|p| [round(p[0]), round(p[1])]).collect::<Vec<P>>()));
+    }
+    if b.back >= 0.05 {
+        out.push(crate::outline::polygon(&[[round(back + 0.01), round(base - 0.01)], [round(back - b.back), round(base - 0.01)], [round(back + 0.01), round(base + b.back)]]));
+    }
+    out
 }
 
 /// Where a mount's print face is marked: under its front ear, below the pin's axis, a pitch and
@@ -480,19 +564,27 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     let (radius, inner) = (boss + 0.5, boss.max(reach_out));
     let reach = radius + 12.0;
     let swept = sweep(&section(kind, length, thickness, boss, inner), (-reach, radius), TRAVEL, spacing / 2.0, direction);
+    let grid = if p.flag("mount") { Grid::of(p.choice("grid"), ctx.scale) } else { None };
     let mount = p.flag("mount").then(|| {
         let ear = 4.0f64.max(2.0 * boss / 3.0);
-        let span = if kind == Kind::Trailing {
-            spacing + 2.0 * pr.gap
+        // The arm near its pin, swung through its travel: square to the grid, none of it comes
+        // past its boss's ends along X, where the ears and their buttresses stand.
+        let turned = direction[1].abs() > 1e-12 || direction[2].abs() > 1e-12;
+        let swung = if kind == Kind::Trailing || !turned {
+            Vec::new()
         } else {
             let (centres, r) = plate_of(spacing, length, boss, outer_radius(cup.as_ref(), clevis, boss, thickness, pr.line), clevis);
-            let points = near_pin(&centres, r, thickness, boss, boss, ctx.bed_chamfer(), spacing / 2.0);
-            ears_apart(kind, spacing / 2.0, &points, direction, radius, ear, pr.gap)
+            swing(kind, &near_pin(&centres, r, thickness, boss, boss, ctx.bed_chamfer(), spacing / 2.0), direction, spacing / 2.0)
         };
+        let span = if kind == Kind::Trailing { spacing + 2.0 * pr.gap } else { ears_apart(spacing / 2.0, &swung, direction, radius, ear, pr.gap) };
         let base = 3.0;
-        Mount { span, ear, radius, axis: round(base + pr.gap + swept), base, reach, direction }
+        let mut m = Mount { span, ear, radius, axis: round(base + pr.gap + swept), base, reach, direction, buttress: [Buttress::default(); 2] };
+        let hole = grid.map_or(0.0, |g| g.drawn(pr.hole_comp));
+        let holes = mount_holes(&m, grid, hole).1;
+        let share = grain::across(&pr.material).map_or(1.0, |a| a.0);
+        m.buttress = [1.0, -1.0].map(|side| buttress(&m, side, &holes, hole / 2.0, &swung, share, ctx));
+        m
     });
-    let grid = if p.flag("mount") { Grid::of(p.choice("grid"), ctx.scale) } else { None };
     Ok(Plan { kind, length, spacing, thickness, pivot, boss, axis, cup, clevis, axle, shocks, direction, mount, grid })
 }
 
@@ -553,23 +645,107 @@ fn near_pin(centres: &[P], r: f64, thickness: f64, boss: f64, axis: f64, c: f64,
     points
 }
 
-/// How far apart a mount's ears stand: the arm's boss and the print-in-place gap either side, and
-/// as much more as a turned or tilted pin needs. The ears stand square to the grid, the boss's ends
-/// square to the pin: turned with it, and swinging, their corners and the plate beside them reach
-/// past the boss's half length `half` along the grid's X. Each ear stands the gap clear of every
-/// point of the arm (`points`, as [`near_pin`] gives them) inside its arch through the swing, its
-/// arch `radius` round the pin's axis at the ear's middle, `ear` thick.
-fn ears_apart(kind: Kind, half: f64, points: &[V3], direction: V3, radius: f64, ear: f64, gap: f64) -> f64 {
+/// The arm's points near its pin (`points`, as [`near_pin`] gives them), placed as built about a
+/// pin along `direction` (its X along the pin, its Z up square to it; an upper arm turned over about
+/// its length first) and swung through its travel every degree, from the pin's middle in the
+/// mount's frame: those further than `half` from it along the grid's X, the only ones an ear or
+/// its buttresses can meet.
+fn swing(kind: Kind, points: &[V3], direction: V3, half: f64) -> Vec<V3> {
     let d = direction;
-    if d[1].abs() < 1e-12 && d[2].abs() < 1e-12 {
-        return 2.0 * (half + gap);
-    }
-    // The arm placed as built: its X along the pin, its Z up square to it; an upper arm turned
-    // over about its length first.
     let up = unit(crate::geometry::sub([0.0, 0.0, 1.0], crate::geometry::scale(d, d[2])));
     let side = cross(up, d);
     let flip = if kind == Kind::Upper { -1.0 } else { 1.0 };
     let steps = (2.0 * TRAVEL).ceil() as i32;
+    let mut out = Vec::new();
+    for k in -steps..=steps {
+        let (sn, cs) = (TRAVEL * f64::from(k) / f64::from(steps)).to_radians().sin_cos();
+        for p in points {
+            let (u, v, w) = (flip * p[0], p[1], flip * p[2]);
+            let (v, w) = (v * cs - w * sn, v * sn + w * cs);
+            let q = crate::geometry::add(crate::geometry::add(crate::geometry::scale(d, u), crate::geometry::scale(side, v)), crate::geometry::scale(up, w));
+            if q[0].abs() > half {
+                out.push(q);
+            }
+        }
+    }
+    out
+}
+
+/// The buttresses of the ear on `side` (1 the front ear, −1 the rear one) of mount `m`, in a
+/// material that keeps `share` of its strength across the layers. The back one leans at 45° from
+/// the ear's face over the base, as far as the lever, the base's rounded end and a printed line
+/// short of the grid's holes (`holes`, of radius `hole_r`) behind the ear let it. The front one
+/// reaches as far as the ear needs to carry across its layers what the plain ear carries along
+/// them ([`ear_times`] at least 1), and no further than twice the lever; with the back one, each
+/// stays the print gap clear of the arm swung through its travel (`swung`, from [`swing`]).
+fn buttress(m: &Mount, side: f64, holes: &[P], hole_r: f64, swung: &[V3], share: f64, ctx: &Ctx) -> Buttress {
+    let pr = &ctx.printer;
+    let mid = side * (m.inner() + m.ear / 2.0);
+    let [y, z] = m.at(mid);
+    let lever = z - m.base;
+    let (face_front, face_back) = (y + m.radius, y - m.radius);
+    // Over the base: its back corners are rounded (3 mm) and chamfered on the bed.
+    let mut back = lever.min(face_back + m.reach - 3.0f64.min((m.reach + m.radius) / 2.0) - ctx.bed_chamfer());
+    for q in holes {
+        let behind = q[1] + hole_r + pr.line;
+        if (q[0] - mid).abs() < m.ear / 2.0 + hole_r + pr.line && behind <= face_back {
+            back = back.min(face_back - behind);
+        }
+    }
+    let mut front_most = 2.0 * lever;
+    let g = pr.gap;
+    for q in swung {
+        let x = side * q[0];
+        if x < m.inner() - g || x > m.outer() + g {
+            continue;
+        }
+        let (qy, v) = (q[1], m.axis + q[2] - m.base);
+        // In front: inside if u ≤ f and v ≤ lever · (1 − u / f) (the foot under it, below v = 0).
+        let u = qy - face_front;
+        if u > 0.0 && v - g < lever {
+            front_most = front_most.min((u - g).max(0.0) / (1.0 - (v - g).max(0.0) / lever));
+        }
+        // Behind: inside if u ≥ 0, v ≥ 0 and u + v ≤ f.
+        let u = face_back - qy;
+        if u > 0.0 {
+            back = back.min(u + v.max(0.0) - g * std::f64::consts::SQRT_2);
+        }
+    }
+    let back = (back.max(0.0) * 10.0).floor() / 10.0;
+    let front_most = (front_most.max(0.0) * 10.0).floor() / 10.0;
+    let times = |front: f64| ear_times(m.radius, lever, front, back, share);
+    // The least front buttress, to a tenth of a millimetre, that sizes the ear; the most there is
+    // room for where none does.
+    let front = if times(0.0) >= 1.0 {
+        0.0
+    } else if times(front_most) < 1.0 {
+        front_most
+    } else {
+        let (mut lo, mut hi) = (0.0, front_most);
+        for _ in 0..40 {
+            let mid = (lo + hi) / 2.0;
+            if times(mid) >= 1.0 {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        ((hi * 10.0).ceil() / 10.0).min(front_most)
+    };
+    Buttress { front, back, lever, times: times(front) }
+}
+
+/// How far apart a mount's ears stand: the arm's boss and the print-in-place gap either side, and
+/// as much more as a turned or tilted pin needs. The ears stand square to the grid, the boss's ends
+/// square to the pin: turned with it, and swinging, their corners and the plate beside them reach
+/// past the boss's half length `half` along the grid's X. Each ear stands the gap clear of every
+/// point of the arm swung through its travel (`swung`, as [`swing`] gives them) inside its arch,
+/// its arch `radius` round the pin's axis at the ear's middle, `ear` thick.
+fn ears_apart(half: f64, swung: &[V3], direction: V3, radius: f64, ear: f64, gap: f64) -> f64 {
+    let d = direction;
+    if d[1].abs() < 1e-12 && d[2].abs() < 1e-12 {
+        return 2.0 * (half + gap);
+    }
     let mut inner = half + gap;
     // The arches follow the pin, so stand where the ears do: a few rounds settle it.
     for _ in 0..8 {
@@ -577,19 +753,13 @@ fn ears_apart(kind: Kind, half: f64, points: &[V3], direction: V3, radius: f64, 
         let arch = |x: f64| [x * d[1] / d[0], x * d[2] / d[0]];
         let (front, rear) = (arch(mid), arch(-mid));
         let mut reach = half;
-        for k in -steps..=steps {
-            let (sn, cs) = (TRAVEL * f64::from(k) / f64::from(steps)).to_radians().sin_cos();
-            for p in points {
-                let (u, v, w) = (flip * p[0], p[1], flip * p[2]);
-                let (v, w) = (v * cs - w * sn, v * sn + w * cs);
-                let q = crate::geometry::add(crate::geometry::add(crate::geometry::scale(d, u), crate::geometry::scale(side, v)), crate::geometry::scale(up, w));
-                let inside = |c: [f64; 2]| {
-                    let (y, z) = (q[1] - c[0], q[2] - c[1]);
-                    y.abs() <= radius && (z <= 0.0 || y.hypot(z) <= radius)
-                };
-                if (q[0] > 0.0 && inside(front)) || (q[0] < 0.0 && inside(rear)) {
-                    reach = reach.max(q[0].abs());
-                }
+        for q in swung {
+            let inside = |c: [f64; 2]| {
+                let (y, z) = (q[1] - c[0], q[2] - c[1]);
+                y.abs() <= radius && (z <= 0.0 || y.hypot(z) <= radius)
+            };
+            if (q[0] > 0.0 && inside(front)) || (q[0] < 0.0 && inside(rear)) {
+                reach = reach.max(q[0].abs());
             }
         }
         let next = reach + gap;

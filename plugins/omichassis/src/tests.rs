@@ -585,8 +585,11 @@ fn an_arm_swings_clear_of_its_mount_s_ears_however_its_pin_is_turned() {
                     let x = num(&f.args["plane"]["plane"]["origin"][0]);
                     (omicore::fake::sketch_pieces(&f.args), x, x + num(&feature(&h, &format!("{mount} {what}")).args["distance"]))
                 };
-                let (front, front_x, _) = ear("front ear");
-                let (rear, _, rear_x) = ear("rear ear");
+                let (front, front_x, front_end) = ear("front ear");
+                let (rear, rear_start, rear_x) = ear("rear ear");
+                // Their buttresses, where the ear has them, over its thickness.
+                let buttresses = |what: &str, x0: f64, x1: f64| h.sketch(&format!("{mount} {what} buttresses profile")).map(|b| (b, x0, x1));
+                let buttressed: Vec<_> = [buttresses("front ear", front_x, front_end), buttresses("rear ear", rear_start, rear_x)].into_iter().flatten().collect();
                 let (arm_at, mount_at) = (placed_or_home(&h, &arm), placed_or_home(&h, &mount));
                 let joint = joints(&h).into_iter().find(|j| j["type"] == json!("revolute")).unwrap().clone();
                 let at = |k: usize| [0, 1, 2].map(|i| num(&joint["at"][if k == 0 { "point" } else { "z" }][i]));
@@ -607,6 +610,13 @@ fn an_arm_swings_clear_of_its_mount_s_ears_however_its_pin_is_turned() {
                         }
                         if m[0] < rear_x + 1.0 && inside(&rear, m) {
                             rear_room = rear_room.min(m[0] - rear_x);
+                        }
+                        // Beside a buttress along X, or over it, the gap clear of it.
+                        for (b, x0, x1) in &buttressed {
+                            if m[0] > x0 - gap + 0.02 && m[0] < x1 + gap - 0.02 {
+                                let depth = outline::clearance(b, [m[1], m[2]]);
+                                assert!(depth <= -(gap - 0.02), "1/{n} {params}: the arm comes {} mm into an ear's buttress at {m:?}", depth + gap);
+                            }
                         }
                     }
                 }
@@ -1671,10 +1681,13 @@ fn an_edit_stays_within_the_host_calls_a_run_has() {
 /// its line and why: the fixes are scheduled from docs/audits/layer-lines.md (its ranked list,
 /// OmiChassis 1 to 13), and each that lands takes its line off this list.
 const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
-    ("Arm mount", "the pin's holes:", "a steep pin's slot leaves less than three lines of wall at its sides; fix scheduled (OmiChassis 1): the mount printed on its side stands its holes across the layers"),
     ("Ball stud", "the ball's neck:", "an M2 or M2.5 set screw, half in the stud, ends inside its neck; fix scheduled (OmiChassis 12): a longer set screw, or the neck as thick as an M3 stud's"),
     ("Angle bracket", "the standing leg:", "without gussets, or standing more than four thicknesses over them (a leg far longer than the other); fix scheduled (OmiChassis 13): gussets as tall as the standing leg"),
-    ("Arm mount", "the ears:", "every suspension load bends them off the base; fix scheduled (OmiChassis 1): gussets and root fillets, or the mount printed on its side"),
+    (
+        "Arm mount 40",
+        "the ears, pushed at the pin along it and across it: standing across the layers and bent, which pulls them apart, and short of its load: buttressed 0 mm in front and 2.5 mm behind at the base, the ear carries across its layers 0.52 times",
+        "a pin turned 15° and tilted 15° (arm-steep-pin) stands its front ear 19.9 mm tall, and the arm swings in front of it, so it has no front buttress (OmiChassis 1): every other mount's ears are buttressed to 1",
+    ),
     ("Body post", "the post:", "the reply already says to print it in PETG or nylon with four walls; fix scheduled (OmiChassis 2): print it lying, or an M3 rod through it"),
     ("Shock tower", "the tower's plate:", "the shocks' loads bend a 50 mm plate standing on its foot; fix scheduled (OmiChassis 3): print the tower on its side"),
     ("C-hub", "the jaws:", "cornering pulls them off the spine; fix scheduled (OmiChassis 4): a screw down each jaw into the spine, or the C-hub turned"),
@@ -1752,5 +1765,88 @@ fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
     // An acceptance no run needs any more comes off the list.
     for (k, seen) in seen.iter().enumerate() {
         assert!(seen, "{:?} accepts a weak load no run has", ACCEPTED_WEAK[k]);
+    }
+}
+
+/// The layer-lines line of `body` (its name's start) that starts with `load`, and its verdict.
+fn grain_line(out: &Value, body: &str, load: &str) -> (String, String) {
+    let entry = out["layer_lines"].as_array().unwrap().iter().find(|l| l["body"].as_str().unwrap().starts_with(body)).unwrap_or_else(|| panic!("no {body} in {}", out["layer_lines"]));
+    for verdict in ["strong", "mitigated", "weak"] {
+        if let Some(line) = entry.get(verdict).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).find(|l| l.starts_with(load)) {
+            return (verdict.to_string(), line.to_string());
+        }
+    }
+    panic!("{body} has no line for {load}: {entry}")
+}
+
+/// The number written after `before` in `line`.
+fn number_after(line: &str, before: &str) -> f64 {
+    let rest = &line[line.find(before).unwrap_or_else(|| panic!("no {before:?} in {line}")) + before.len()..];
+    rest.split(|c: char| !(c.is_ascii_digit() || c == '.')).next().unwrap().parse().unwrap()
+}
+
+#[test]
+fn an_arm_mount_s_ears_are_buttressed_to_carry_across_their_layers_what_a_plain_ear_carries_along_them() {
+    // Measured on the sketches drawn: each ear's arch and buttresses seen along the pin, the pin's
+    // push at the arch's centre, and at each height over the base the section's width b against
+    // the arch's 2r: in PETG 0.46 · b / 2r · lever / (lever − z) at the least (pushed along the
+    // pin; across it the share goes as (b / 2r)², never less). At least 1 where the reply says
+    // sized; the steep pin's front ear has the arm swinging in front of it, so no front buttress.
+    for (n, params, front, back, sized) in [
+        (10, json!({}), 6.3, 2.0, true),
+        (28, json!({}), 7.1, 0.7, true),
+        (16, json!({"grid": "toy"}), f64::NAN, f64::NAN, true),
+        (10, json!({"type": "trailing"}), 8.7, 2.0, true),
+        (10, json!({"outer": "pin", "bushing": "bearing", "pin": "steel"}), 9.5, 2.0, true),
+        (10, json!({"yaw": -15, "pitch": 15, "spacing": 40}), 0.0, 2.5, false),
+    ] {
+        let (h, out) = built_at(n, "arm", params.clone());
+        let mount = out["components"][1].as_str().unwrap().to_string();
+        let (_, base_top) = extruded(&h, &format!("{mount} base"));
+        let mut least = f64::INFINITY;
+        for what in ["front ear", "rear ear"] {
+            let arch = h.sketch(&format!("{mount} {what} profile")).unwrap();
+            let buttresses = h.sketch(&format!("{mount} {what} buttresses profile")).unwrap_or_default();
+            let (centre, r) = arch.iter().find_map(|p| match p {
+                outline::Piece::Arc { c, a, .. } => Some((*c, (a[0] - c[0]).hypot(a[1] - c[1]))),
+                _ => None,
+            }).unwrap();
+            let lever = centre[1] - base_top;
+            // The section's width at height z over the base, every 0.01 mm across.
+            let width = |z: f64| (-3000..3000).filter(|i| {
+                let p = [f64::from(*i) * 0.01, base_top + z];
+                outline::clearance(&arch, p) > 0.0 || outline::clearance(&buttresses, p) > 0.0
+            }).count() as f64 * 0.01;
+            let times = (0..200).map(|i| {
+                let z = lever * f64::from(i) / 200.0 + 0.005;
+                let k = width(z) / (2.0 * r);
+                0.46 * k.min(k * k) * lever / (lever - z)
+            }).fold(f64::INFINITY, f64::min);
+            least = least.min(times);
+            if what == "front ear" && !front.is_nan() {
+                // Its toe on the bed, and its top on the ear's face at the pin's axis.
+                let toe = (-3000..3000).map(|i| f64::from(i) * 0.01).filter(|y| outline::clearance(&buttresses, [*y, 0.5]) > 0.0).fold(f64::NEG_INFINITY, f64::max);
+                assert!(front == 0.0 && toe.is_infinite() || (toe - (centre[0] + r + front)).abs() < 0.02, "1/{n} {params}: toe {toe}");
+                let heel = (-3000..3000).map(|i| f64::from(i) * 0.01).filter(|y| outline::clearance(&buttresses, [*y, base_top + 0.5]) > 0.0).fold(f64::INFINITY, f64::min);
+                assert!(back == 0.0 || (heel - (centre[0] - r - back + 0.5)).abs() < 0.02, "1/{n} {params}: heel {heel}");
+            }
+        }
+        // The pin's holes: the slot drawn through each ear, and the wall left at its sides inside
+        // the arch, as the reply gives it.
+        let (_, holes) = grain_line(&out, "Arm mount", "the pin's holes:");
+        for what in ["front", "rear"] {
+            let arch = h.sketch(&format!("{mount} {what} ear profile")).unwrap();
+            let slot = along(&h.sketch(&format!("{mount} {what} hole profile")).unwrap());
+            let (lo, hi) = slot.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[0]), hi.max(p[0])));
+            let ys: Vec<f64> = along(&arch).iter().map(|p| p[0]).collect();
+            let (a_lo, a_hi) = ys.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), y| (lo.min(*y), hi.max(*y)));
+            let wall = (lo - a_lo).min(a_hi - hi);
+            assert!((wall - number_after(&holes, "sized for it: ")).abs() < 0.01, "1/{n} {params}: {wall} drawn: {holes}");
+        }
+        let (verdict, line) = grain_line(&out, "Arm mount", "the ears, pushed at the pin along it and across it:");
+        let said = number_after(&line, "carries across its layers ");
+        assert!((said - least).abs() < 0.02, "1/{n} {params}: {said} said, {least} measured: {line}");
+        assert_eq!(verdict, if sized { "mitigated" } else { "weak" }, "1/{n} {params}: {line}");
+        assert_eq!(least >= 0.995, sized, "1/{n} {params}: {least}");
     }
 }
