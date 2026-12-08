@@ -15,7 +15,7 @@ use super::block::{beam_thickness, beam_width};
 use super::shock::{self, Eye};
 use super::steering::{build_post, build_servo, post_holes, servo_stem, POST_BOSS};
 use super::{declare, extrude, mm, note, readme, reference_field, revolve, slab, Ctx, Hand, Op};
-use crate::geometry::round;
+use crate::geometry::{round, V3};
 use crate::grain;
 use crate::grid::Grid;
 use crate::hardware::{nut_pocket, pt_hole, Clearance, Material, Nut, NutEntry, Size};
@@ -141,6 +141,8 @@ pub struct L {
     pub gusset: Option<(f64, f64)>,
     /// A tower's standoffs for its shocks' eyes.
     pub standoff: Option<Standoff>,
+    /// A tower printed on its end, as it is when the printer takes it so ([`build_tower`]).
+    pub on_end: bool,
 }
 
 /// How far a tower's shocks clear its plate.
@@ -308,14 +310,17 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
             let mut l = l_of(&kind, &grid, &holes, thickness, edge, fillet, p.flag("gussets"), [count, count_b, across], height, ctx)?;
             if kind == "tower" {
                 l.standoff = standoff_of(p, ctx)?;
+                // On its end, as tall as it is wide, its L on the bed; lying, as an angle bracket,
+                // on a printer too short for that.
+                l.on_end = l.width <= usable[2] && l.standing + thickness <= usable[0].max(usable[1]) && l.lying_len + thickness <= bed;
             }
-            if l.width > bed {
+            if !l.on_end && l.width > bed {
                 return too_long(if kind == "tower" { "holes" } else { "across" }, "it", l.width);
             }
-            if l.lying_len + thickness > bed {
+            if !l.on_end && l.lying_len + thickness > bed {
                 return too_long("holes", "its lying leg", l.lying_len + thickness);
             }
-            if l.standing + thickness > usable[2] {
+            if !l.on_end && l.standing + thickness > usable[2] {
                 return Err(Failure::Input(if kind == "tower" { "height" } else { "holes_b" }, format!("makes it {} mm tall, more than the printer takes", mm(l.standing + thickness))));
             }
             Shape::L(l)
@@ -404,7 +409,7 @@ fn l_of(kind: &str, grid: &Grid, holes: &Holes, t: f64, edge: f64, fillet: f64, 
     };
     let gusset = gussets.then(|| (t, 0.8 * lying_len.min(standing)));
     let width = f64::from(n_x - 1) * p + 2.0 * (margin + gusset.map_or(0.0, |g| g.0));
-    Ok(L { width, lying, lying_len, standing, upright, upright_d, gusset, standoff: None })
+    Ok(L { width, lying, lying_len, standing, upright, upright_d, gusset, standoff: None, on_end: false })
 }
 
 /// A tower's standoffs, for shocks as wide as the form's `shock_diameter` (0: the shock the shock
@@ -607,17 +612,19 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         }
         shape => {
             let (_, name) = run.part(&name0)?;
+            let flat = |p: P| [round(p[0]), round(p[1]), 0.0];
             let at = match shape {
-                Shape::L(l) => build_l(&mut run, &name, ctx, &plan, l, &mut out, &mut hardware)?,
-                Shape::Channel(ch) => build_channel(&mut run, &name, ctx, &plan, ch, &mut out)?,
-                Shape::Gusset { legs, centres } => build_gusset(&mut run, &name, ctx, &plan, *legs, centres, &mut out)?,
-                Shape::Clamp(cl) => build_clamp(&mut run, &name, ctx, &plan, cl, &mut out, &mut hardware)?,
-                Shape::Post(post) => build_body_post(&mut run, &name, ctx, &plan, post, &mut out, &mut notes)?,
-                Shape::Servo(m) => build_mount(&mut run, &name, ctx, &plan, m, &mut out, &mut hardware)?,
-                Shape::Bumper { length, radius } => build_bumper(&mut run, &name, ctx, &plan, *length, *radius, &mut out, &mut notes)?,
+                Shape::L(l) if l.on_end => build_tower(&mut run, &name, ctx, &plan, l, &mut out, &mut hardware)?,
+                Shape::L(l) => flat(build_l(&mut run, &name, ctx, &plan, l, &mut out, &mut hardware)?),
+                Shape::Channel(ch) => flat(build_channel(&mut run, &name, ctx, &plan, ch, &mut out)?),
+                Shape::Gusset { legs, centres } => flat(build_gusset(&mut run, &name, ctx, &plan, *legs, centres, &mut out)?),
+                Shape::Clamp(cl) => flat(build_clamp(&mut run, &name, ctx, &plan, cl, &mut out, &mut hardware)?),
+                Shape::Post(post) => flat(build_body_post(&mut run, &name, ctx, &plan, post, &mut out, &mut notes)?),
+                Shape::Servo(m) => flat(build_mount(&mut run, &name, ctx, &plan, m, &mut out, &mut hardware)?),
+                Shape::Bumper { length, radius } => flat(build_bumper(&mut run, &name, ctx, &plan, *length, *radius, &mut out, &mut notes)?),
                 Shape::Steering { .. } => unreachable!("built above"),
             };
-            run.print_face([round(at[0]), round(at[1]), 0.0])?;
+            run.print_face(at)?;
             run.layers(bracket_grain(ctx, &plan));
         }
     }
@@ -653,6 +660,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     out["thickness_mm"] = json!(round(plan.thickness));
     out["print"] = json!({
         "orientation": match plan.kind.as_str() {
+            "tower" if matches!(&plan.shape, Shape::L(l) if l.on_end) => "on its end, its L on the bed, its holes teardrops pointing up (round under 3 mm)",
             "angle" | "tower" => "on its lying leg, the standing leg's holes teardrops (round under 3 mm)",
             "channel" => "on its base, opening upward, the walls' holes teardrops",
             "gusset" | "bumper" => "flat",
@@ -675,6 +683,7 @@ const GUSSET_REACH: f64 = 4.0;
 /// A bracket's grain, as it prints (the steering's post is the steering's own).
 fn bracket_grain(ctx: &Ctx, plan: &Plan) -> grain::Grain {
     match &plan.shape {
+        Shape::L(l) if l.on_end => ctx.grain("on its end").up(grain::X).load(grain::bend("the tower's plate", grain::Z)).load(grain::bend("the foot", grain::Y)),
         Shape::L(l) => {
             let what = if plan.kind == "tower" { "the tower's plate" } else { "the standing leg" };
             let leg = grain::bend(what, grain::Z);
@@ -695,6 +704,98 @@ fn bracket_grain(ctx: &Ctx, plan: &Plan) -> grain::Grain {
         Shape::Servo(_) => ctx.grain("standing on its base").load(grain::bend("the posts", grain::Z)).load(grain::thread("the servo screws' pilots", grain::Z)),
         Shape::Bumper { .. } => grain::Grain::new("TPU 95A", "flat").load(grain::bend("the bumper", grain::X)),
     }
+}
+
+/// A tower's L seen from its −X end, inset `i`: its foot along −Y, its plate up Z at y ∈ [0, t] to
+/// `top`, the inside corner filleted `f` (a quarter round), or cut at 45° `web` from it where a
+/// gusset stands.
+fn tower_section(l: &L, t: f64, f: f64, top: f64, i: f64, web: Option<f64>) -> Vec<Piece> {
+    let p = |y: f64, z: f64| [round(y), round(z)];
+    let outer = [p(-l.lying_len + i, i), p(t - i, i), p(t - i, top - i), p(i, top - i)];
+    match web {
+        Some(g) => {
+            // The 45° side z − y = t + g, moved in i: its ends on the plate's face and the foot's top.
+            let s = std::f64::consts::SQRT_2 * i;
+            let mut pts = outer.to_vec();
+            pts.extend([p(i, t + g + i - s), p(-g - i + s, t - i), p(-l.lying_len + i, t - i)]);
+            vec![polygon(&pts)]
+        }
+        None => {
+            let (a, b) = (p(-f, t - i), p(i, t + f));
+            let mut pts = vec![a, p(-l.lying_len + i, t - i)];
+            pts.extend(outer);
+            pts.push(b);
+            vec![Piece::Line(pts), Piece::Arc { c: p(-f, t + f), a, b }]
+        }
+    }
+}
+
+/// How far a tower's gussets reach into its L at their end (mm) and how far past its corner their
+/// smallest section's 45° side starts: each grows at 45° from a small triangle in the corner to
+/// the full gusset at the tower's end, its legs going into the plate and the foot as it grows.
+const WEDGE_IN: f64 = 0.3;
+const WEDGE_START: f64 = 0.05;
+
+/// A tower's gussets' 45° legs, as large as the wedge they print as lets them be: grown at 45°
+/// from the corner, its legs stay inside the plate and the foot, `t` thick, and its sharp ends,
+/// which go (1 + 1 / √2) times as far as the 45° side along them, a fifth of a millimetre short of
+/// the foot's end and the plate's top.
+pub fn tower_gusset(l: &L, t: f64) -> Option<f64> {
+    let (q, h) = (WEDGE_IN, WEDGE_START);
+    let along = 1.0 + std::f64::consts::FRAC_1_SQRT_2;
+    let most = (h + (t - 0.05 - q) * std::f64::consts::SQRT_2).min(h + (l.lying_len - q - h - 0.2) / along).min(h + (l.standing - q - h - 0.2) / along);
+    l.gusset.map(|(_, g)| g.min(most)).filter(|g| *g > 1.0)
+}
+
+/// A tower printed on its end (see [`L`]): its L section, from its −X end, on the bed, so its plate
+/// and its foot bend along their layers; its holes lie, teardrops pointing +X, up. Its gussets are
+/// wedges, the full gusset at each end, the one on the bed at its foot. Returns its print point.
+fn build_tower(run: &mut Run, name: &str, ctx: &Ctx, plan: &Plan, l: &L, out: &mut Value, hardware: &mut Vec<String>) -> Result<V3, Failure> {
+    let (t, c, f) = (plan.thickness, ctx.bed_chamfer(), plan.fillet);
+    let w = l.width / 2.0;
+    let top = l.standing + t;
+    let section = |i: f64| tower_section(l, t, f, top, i, None);
+    extrude(run, name, "end", Hand::DRAWN, side(-w), &section(c), 0.0, c, Op::New, json!({"taper": "45 deg"}))?;
+    extrude(run, name, "L", Hand::DRAWN, side(-w + c), &section(0.0), 0.0, l.width - c, Op::Join, json!({}))?;
+    let gusset = tower_gusset(l, t);
+    if let Some(g) = gusset {
+        let grow = (g - WEDGE_START) / std::f64::consts::SQRT_2;
+        let (q, h) = (WEDGE_IN, WEDGE_START);
+        let small = |flip: f64| vec![polygon(&[[round(flip * q), round(t - q)], [round(flip * q), round(t + h + q)], [round(flip * (-q - h)), round(t - q)]])];
+        // The top one on a plane square to X, growing towards +X to the tower's top end; the one on
+        // the bed on a plane facing −X (its sketch x the part's −Y), growing down to the bed.
+        extrude(run, name, "top gusset", Hand::DRAWN, side(w - grow), &small(1.0), 0.0, grow, Op::Join, json!({"taper": "45 deg"}))?;
+        let down = Plane::Custom { origin: [round(-w + grow), 0.0, 0.0], x: [0.0, -1.0, 0.0], y: [0.0, 0.0, 1.0] };
+        extrude(run, name, "bed gusset", Hand::DRAWN, down, &small(-1.0), 0.0, grow, Op::Join, json!({"taper": "45 deg"}))?;
+    }
+    // The foot's holes along Z and the shock pilots along Y: lying, so teardrops pointing +X.
+    let up_x = |d: f64, centres: &[P]| -> Vec<Piece> {
+        let section = level(d, ctx);
+        centres.iter().flat_map(|&q| moved(&section, Move::at(-FRAC_PI_2, q))).collect()
+    };
+    extrude(run, name, "foot holes", Hand::DRAWN, Plane::Across(-0.5), &up_x(plan.holes.diameter, &l.lying), 0.0, t + 1.0, Op::Cut, json!({}))?;
+    extrude(run, name, "standing holes", Hand::DRAWN, Plane::Front(round(-(t + 0.5))), &up_x(l.upright_d, &l.upright), 0.0, t + 1.0, Op::Cut, json!({}))?;
+    out["gussets_mm"] = gusset.map_or(Value::Null, |g| json!({"legs": round(g), "wedge": round((g - WEDGE_START) / std::f64::consts::SQRT_2)}));
+    tower_out(ctx, plan, l, out, hardware);
+    // On its −X end, in the corner block where the plate stands on the foot.
+    Ok([round(-w), round(t / 2.0), round(t / 2.0)])
+}
+
+/// A tower's sizes and screws, for the reply.
+fn tower_out(ctx: &Ctx, plan: &Plan, l: &L, out: &mut Value, hardware: &mut Vec<String>) {
+    let t = plan.thickness;
+    let eye = Eye::for_m3(ctx);
+    let reach = eye.width + WASHER + l.standoff.as_ref().map_or(0.0, |so| so.length) + t;
+    let length = [8.0, 10.0, 12.0, 16.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0].into_iter().find(|&s| s >= reach - 1e-9).unwrap_or((reach / 5.0).ceil() * 5.0);
+    out["tower_mm"] = json!({"width": round(l.width), "height": round(l.standing + t), "shock_holes": l.upright.len(), "shock_pilot": round(l.upright_d), "foot": round(l.lying_len + t)});
+    match &l.standoff {
+        Some(so) => {
+            hardware.push(format!("M3 × {} screws, one through each shock's eye, a washer and its printed standoff into a pilot", mm(length)));
+            out["tower_mm"]["standoff"] = json!({"length": round(so.length), "outside": round(2.0 * so.outside), "bore": round(so.bore), "shock_axis_from_plate": round(so.axis), "clears_shock": round(so.clears)});
+        }
+        None => hardware.push(format!("M3 × {} screws, one through each shock's eye and a washer into a pilot", mm(length))),
+    }
+    out["fillet_mm"] = json!(round(plan.fillet));
 }
 
 /// An angle bracket or a tower (see [`L`]). Returns its print point.
@@ -721,24 +822,14 @@ fn build_l(run: &mut Run, name: &str, ctx: &Ctx, plan: &Plan, l: &L, out: &mut V
         extrude(run, name, "gusset b", Hand::DRAWN, side(w - gw), &web, 0.0, gw, Op::Join, json!({}))?;
     }
     holes_along_y(run, name, "standing holes", ctx, &l.upright, l.upright_d, t + 0.5, t + 1.0)?;
+    out["gussets_mm"] = l.gusset.map_or(Value::Null, |(gw, g)| json!({"thickness": round(gw), "legs": round(g)}));
     if plan.kind == "tower" {
         // The shocks' screws: through an eye, a washer and a standoff, then the plate's pilot.
-        let eye = Eye::for_m3(ctx);
-        let reach = eye.width + WASHER + l.standoff.as_ref().map_or(0.0, |so| so.length) + t;
-        let length = [8.0, 10.0, 12.0, 16.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0].into_iter().find(|&s| s >= reach - 1e-9).unwrap_or((reach / 5.0).ceil() * 5.0);
-        out["tower_mm"] = json!({"width": round(l.width), "height": round(l.standing + t), "shock_holes": l.upright.len(), "shock_pilot": round(l.upright_d), "foot": round(l.lying_len + t)});
-        match &l.standoff {
-            Some(so) => {
-                hardware.push(format!("M3 × {} screws, one through each shock's eye, a washer and its printed standoff into a pilot", mm(length)));
-                out["tower_mm"]["standoff"] = json!({"length": round(so.length), "outside": round(2.0 * so.outside), "bore": round(so.bore), "shock_axis_from_plate": round(so.axis), "clears_shock": round(so.clears)});
-            }
-            None => hardware.push(format!("M3 × {} screws, one through each shock's eye and a washer into a pilot", mm(length))),
-        }
+        tower_out(ctx, plan, l, out, hardware);
     } else {
         out["legs_mm"] = json!({"width": round(l.width), "lying": round(l.lying_len + t), "standing": round(l.standing + t)});
+        out["fillet_mm"] = json!(round(f));
     }
-    out["fillet_mm"] = json!(round(f));
-    out["gussets_mm"] = l.gusset.map_or(Value::Null, |(gw, g)| json!({"thickness": round(gw), "legs": round(g)}));
     Ok(at)
 }
 

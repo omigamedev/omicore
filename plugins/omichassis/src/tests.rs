@@ -1026,9 +1026,73 @@ fn a_shock_tower_takes_the_shocks_eyes_on_the_arms_m3_pilots() {
     // A shock's eye on a screw long enough for it, a washer, its standoff and the 4.6 plate.
     let hardware = out["hardware"].as_array().unwrap();
     assert!(hardware[0].as_str().unwrap().starts_with("M3 × 30 screws, one through each shock's eye, a washer and its printed standoff"), "{hardware:?}");
-    let pieces = h.sketch("Shock tower 3 x 50 lying leg foot profile").unwrap();
+    // It prints on its −X end: its print face's point on that end's section, the margin in.
+    let pieces = h.sketch("Shock tower 3 x 50 end profile").unwrap();
     let at = &h.print_faces[0].2;
-    assert!(omicore::outline::clearance(&pieces, [num(&at[0]), num(&at[1])]) >= omicore::kit::PRINT_FACE_MARGIN);
+    assert!((num(&at[0]) + num(&out["tower_mm"]["width"]) / 2.0).abs() < 1e-6, "{at:?}");
+    assert!(omicore::outline::clearance(&pieces, [num(&at[1]), num(&at[2])]) >= omicore::kit::PRINT_FACE_MARGIN);
+}
+
+#[test]
+fn a_shock_tower_prints_on_its_end_its_plate_and_foot_bending_along_their_layers() {
+    for (n, params) in [(10, json!({"kind": "tower"})), (8, json!({"kind": "tower", "fixing": "screw", "thickness": 6})), (16, json!({"kind": "tower", "gussets": false}))] {
+        let (h, out) = built_at(n, "bracket", params.clone());
+        let tower = out["components"][0].as_str().unwrap().to_string();
+        let label = format!("1/{n} {params}");
+        let (width, height, foot) = (num(&out["tower_mm"]["width"]), num(&out["tower_mm"]["height"]), num(&out["tower_mm"]["foot"]));
+        let t = num(&out["thickness_mm"]);
+        // Its L, seen from its −X end: the foot along −Y, t thick, the plate up to its height.
+        let l = h.sketch(&format!("{tower} L profile")).unwrap();
+        let (lo, hi) = along(&l).iter().fold(([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]), |(lo, hi), p| ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])]));
+        assert!((lo[0] + foot - t).abs() < 0.01 && (hi[0] - t).abs() < 0.01 && lo[1].abs() < 0.01 && (hi[1] - height).abs() < 0.01, "{label}: {lo:?} {hi:?}");
+        assert!(outline::clearance(&l, [-foot / 2.0, t + 0.2]) < 0.0 && outline::clearance(&l, [t / 2.0, height - 1.0]) > 0.0, "{label}");
+        // Extruded along X from its end, all its width: on the bed there.
+        let (origin, ..) = custom_plane(&h, &format!("{tower} end profile"));
+        let (start, ..) = custom_plane(&h, &format!("{tower} L profile"));
+        let length = num(&feature(&h, &format!("{tower} L")).args["distance"]);
+        assert!((origin[0] + width / 2.0).abs() < 1e-6 && (start[0] + length - width / 2.0).abs() < 1e-6, "{label}");
+        // Its holes lie, so each is a teardrop pointing +X (up as it prints) or round under 3 mm.
+        for what in ["foot holes", "standing holes"] {
+            let holes = h.sketch(&format!("{tower} {what} profile")).unwrap();
+            for p in &holes {
+                if let outline::Piece::Arc { c, a, .. } = p {
+                    let r = (a[0] - c[0]).hypot(a[1] - c[1]);
+                    let reach = |d: [f64; 2]| along(&holes).iter().filter(|q| (q[0] - c[0]).hypot(q[1] - c[1]) < 2.0 * r).map(|q| (q[0] - c[0]) * d[0] + (q[1] - c[1]) * d[1]).fold(f64::NEG_INFINITY, f64::max);
+                    assert!(reach([1.0, 0.0]) > r + 0.05 && (reach([-1.0, 0.0]) - r).abs() < 0.02 && (reach([0.0, 1.0]) - r).abs() < 0.02, "{label}: {what} at {c:?} r {r} {} {} {} {}", reach([1.0, 0.0]), reach([-1.0, 0.0]), reach([0.0, 1.0]), reach([0.0, -1.0]));
+                }
+            }
+        }
+        // Its gussets, where it has them: a wedge at each end, the full gusset there, grown at 45°
+        // from a small triangle whose legs stay inside the plate and the foot as it grows.
+        if params["gussets"] != json!(false) {
+            let g = num(&out["gussets_mm"]["legs"]);
+            for what in ["top gusset", "bed gusset"] {
+                let small = h.sketch(&format!("{tower} {what} profile")).unwrap();
+                let f = feature(&h, &format!("{tower} {what}"));
+                let grow = num(&f.args["distance"]);
+                assert_eq!(f.args["taper"], json!("45 deg"), "{label}");
+                let (o, x, _) = custom_plane(&h, &format!("{tower} {what} profile"));
+                // Its sketch's y the part's, its x ±Y; its end at the tower's end.
+                let end = o[0] + grow * if x[1] > 0.0 { 1.0 } else { -1.0 };
+                assert!((end.abs() - width / 2.0).abs() < 1e-6, "{label}: {what} ends at {end}");
+                let pts: Vec<[f64; 2]> = along(&small).iter().map(|p| [p[0] * x[1], p[1]]).collect();
+                let corner = pts.iter().copied().fold([f64::NEG_INFINITY, f64::INFINITY], |c, p| [c[0].max(p[0]), c[1].min(p[1])]);
+                let hyp = pts.iter().map(|p| p[1] - p[0]).fold(f64::NEG_INFINITY, f64::max);
+                // Grown by `grow` all round: the corner `grow` further into the L, the 45° side
+                // grow √2 further out, at z − y = t + g.
+                assert!(outline::clearance(&l, [corner[0] + grow, corner[1] - grow]) > 0.0 && corner[0] + grow < t, "{label}: {what} {corner:?}");
+                assert!((hyp + grow * std::f64::consts::SQRT_2 - t - g).abs() < 0.02, "{label}: {what} {hyp} {grow} {g}");
+                // Its sharp ends, where the grown legs meet the grown 45° side, inside the L.
+                let side = hyp + grow * std::f64::consts::SQRT_2;
+                let (on_foot, on_plate) = ([corner[1] - grow - side, corner[1] - grow], [corner[0] + grow, corner[0] + grow + side]);
+                assert!(outline::clearance(&l, on_foot) > 0.1 && outline::clearance(&l, on_plate) > 0.1, "{label}: {what} {on_foot:?} {on_plate:?}");
+            }
+        } else {
+            assert!(h.sketch(&format!("{tower} top gusset profile")).is_none(), "{label}");
+        }
+        assert_eq!(grain_line(&out, "Shock tower", "the tower's plate:").0, "strong", "{label}");
+        assert_eq!(grain_line(&out, "Shock tower", "the foot:").0, "strong", "{label}");
+    }
 }
 
 #[test]
@@ -1545,9 +1609,14 @@ fn every_print_face_lies_on_its_part_s_bed() {
         ("bracket", json!({"kind": "servo", "servo": "micro"})),
         ("bracket", json!({"kind": "steering"})),
     ] {
-        let (h, _) = built(entry, params.clone());
+        let (h, out) = built(entry, params.clone());
         for (body, _, at) in &h.print_faces {
-            assert_eq!(num(&at[2]), 0.0, "{entry} {params}: {body}");
+            if body.starts_with("Shock tower") {
+                // A tower prints on its −X end.
+                assert!((num(&at[0]) + num(&out["tower_mm"]["width"]) / 2.0).abs() < 1e-6, "{entry} {params}: {body}");
+            } else {
+                assert_eq!(num(&at[2]), 0.0, "{entry} {params}: {body}");
+            }
         }
     }
 }
@@ -1760,7 +1829,7 @@ const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
         "a pin turned 15° and tilted 15° (arm-steep-pin) stands its front ear 19.9 mm tall, and the arm swings in front of it, so it has no front buttress (OmiChassis 1): every other mount's ears are buttressed to 1",
     ),
     ("Body post", "the post:", "the reply already says to print it in PETG or nylon with four walls; fix scheduled (OmiChassis 2): print it lying, or an M3 rod through it"),
-    ("Shock tower", "the tower's plate:", "the shocks' loads bend a 50 mm plate standing on its foot; fix scheduled (OmiChassis 3): print the tower on its side"),
+    ("Shock tower", "the tower's plate:", "a tower prints on its end (OmiChassis 3), its plate bending along its layers, but on a printer too short for its width it prints lying, as before"),
     (
         "C-hub",
         "the bottom jaw, pushed at the kingpin along it and across it:",
@@ -1814,12 +1883,15 @@ fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
     ] {
         runs.push((format!("{entry} {params}"), entry.to_string(), params, None));
     }
+    // A tower wider than a short printer is tall, which prints lying.
+    runs.push(("a tower on a short printer".into(), "bracket".into(), json!({"kind": "tower", "height": 30, "holes_b": 1}), Some("short printer".into())));
     let mut broken = Vec::new();
     let mut seen = vec![false; ACCEPTED_WEAK.len()];
     for (label, entry, params, design) in &runs {
         let mut h = Fake::default();
         match design.as_deref() {
             Some("printer-profile.sc") => h.set_param("print_hole_comp", "0.35 mm", "mm"),
+            Some("short printer") => h.set_param("print_bed_z", "40 mm", "mm"),
             Some(d) => h.set_param("omi_scale", d.trim_start_matches("scale-").trim_end_matches(".sc"), ""),
             None => {}
         }
