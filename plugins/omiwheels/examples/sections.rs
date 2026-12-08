@@ -51,14 +51,15 @@ fn main() {
         }));
     }
     let mut tires = serde_json::Map::new();
-    for (key, params) in [("printed", json!({})), ("foam", json!({"insert": "foam"})), ("solid", json!({"insert": "solid"})), ("ring", json!({"beadlock": "ring"}))] {
+    for (key, params) in [("webs", json!({})), ("printed", json!({"insert": "printed"})), ("foam", json!({"insert": "foam"})), ("solid", json!({"insert": "solid"})), ("ring", json!({"beadlock": "ring"}))] {
         let tp = tire_plan(&ctx, params);
         let insert = match &tp.insert {
             tire::Insert::Printed(p) => json!(p),
             _ => Value::Null,
         };
         let hollow = tp.section.cavity.map(|c| c.outline(tp.sec.marks()[3] + tp.shape.below));
-        tires.insert(key.into(), json!({"outline": tp.section.outline, "insert": insert, "hollow": hollow, "below": tp.shape.below, "band": tp.shape.band, "outside": tp.shape.outside, "width": tp.shape.width}));
+        let cells = tp.section.chambers.as_ref().map(|c| c.cells.clone());
+        tires.insert(key.into(), json!({"outline": tp.section.outline, "insert": insert, "hollow": hollow, "cells": cells, "below": tp.shape.below, "band": tp.shape.band, "outside": tp.shape.outside, "width": tp.shape.width}));
     }
     let mut treads = serde_json::Map::new();
     for tread in [Tread::Slick, Tread::Ribs, Tread::Blocks, Tread::Chevrons, Tread::Crawler] {

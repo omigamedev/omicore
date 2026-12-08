@@ -1,0 +1,61 @@
+{
+  "entry": "tire",
+  "description": "A buggy tire hollow for a printed insert, the default before chambers: still built, its insert a second part",
+  "params": {
+    "insert": "printed"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "insert": {
+          "type": "printed"
+        },
+        "print_faces": [
+          "Tire 85 x 35",
+          "Tire insert 85 x 35"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 87248.12
+      },
+      "bodies": [
+        {
+          "name": "Tire 85 x 35",
+          "volume_mm3": 70524.79,
+          "bbox": {
+            "min": [
+              -42.5,
+              -42.5,
+              0.0
+            ],
+            "max": [
+              42.5,
+              42.5,
+              35.0
+            ]
+          }
+        },
+        {
+          "name": "Tire insert 85 x 35",
+          "volume_mm3": 16723.33,
+          "bbox": {
+            "min": [
+              -38.5491,
+              -38.5491,
+              1.56
+            ],
+            "max": [
+              38.5491,
+              38.5491,
+              16.2157
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

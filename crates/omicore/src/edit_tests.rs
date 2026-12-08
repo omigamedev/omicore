@@ -374,7 +374,7 @@ fn a_run_is_recorded_and_edit_reopens_its_form() {
     let out = go(&mut h, "plate", json!({"width": 40, "holes": 1}));
     assert_eq!(out["record"], json!("1"));
     let record = &h.storage["records"]["1"];
-    assert_eq!((record["entry"].clone(), record["v"].clone(), record["params"].clone()), (json!("plate"), json!(3), json!({"width": 40, "holes": 1})));
+    assert_eq!((record["entry"].clone(), record["v"].clone(), record["params"].clone()), (json!("plate"), json!(FORMAT), json!({"width": 40, "holes": 1})));
     // Each sketch and feature with the fingerprint of what the run asked for: a sketch's, of all
     // it draws, of its plane and of its curves.
     let mut steps = record["steps"].clone();
@@ -1218,7 +1218,7 @@ fn an_older_records_inputs_are_spelled_out_and_an_edit_that_keeps_them_says_so()
     let out = old.execute(&mut h, "plate", &json!({"thickness": 6, "op": "1"})).unwrap();
     assert_eq!((out["body"].clone(), out["edited"].clone(), out["warnings"].clone()), (json!("Plate 30"), json!("in place"), json!(["made 30 wide"])));
     let record = &h.storage["records"]["1"];
-    assert_eq!((record["v"].clone(), record["params"].clone()), (json!(3), json!({"width": 30, "thickness": 6})));
+    assert_eq!((record["v"].clone(), record["params"].clone()), (json!(FORMAT), json!({"width": 30, "thickness": 6})));
     // Read again, the record has nothing older to say.
     assert!(old.execute(&mut h, "plate", &json!({"thickness": 7, "op": "1"})).unwrap().get("warnings").is_none());
     // An input given over what was spelled out has the last word, and nothing is said.

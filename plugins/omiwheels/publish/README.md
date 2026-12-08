@@ -8,7 +8,7 @@ Plugins menu:
 | Entry | What it makes |
 |---|---|
 | `rim` | **Wheel rim**: rims by class from 1/28 to 1/8, with spokes, holes, a solid or a dished face, a hex or pin drive, vents and a beadlock ring; with its tire too, placed and joined |
-| `tire` | **Tire**: a TPU tire that fits a rim's bead seats, with slick, rib, block, chevron or crawler tread, hollow for a printed or foam insert, or solid |
+| `tire` | **Tire**: a TPU tire that fits a rim's bead seats, with slick, rib, block, chevron or crawler tread, closed and chambered inside with no insert, hollow for a printed or foam insert, or solid |
 | `hub` | **Wheel hub**: wheel hexes of 7 to 24 mm, pinned, clamping or set-screw, wheel adaptors for motor shafts, and free-turning hexes on a bushing or bearings |
 | `track` | **Track system**: printed links on filament, printed or steel pins, or snap links, placed round the loop; a drive sprocket on the car's wheel hex, an idler on a slotted tensioner and road wheels, geared to turn together |
 | `edit` | **Edit part**: opens the form that made a rim, tire or hub you pick, filled in, and changes the part where it is ([Editing a part](#editing-a-part)) |
@@ -161,9 +161,11 @@ too**): placed on the rim and joined to it, with its tread and insert.
 
 It prints in TPU **on its outer side**, axis vertical. Every face that looks down leans 45°, or
 the printer's overhang limit when that is less, as the rim's slopes do: the shoulder on the bed is
-chamfered, the hollow's roof slopes, and each lug's underside leans or ends in a point. Under a
-steep limit the hollow's roof falls faster, and a tire may have no room left for an insert (a 2.2 in
-buggy's at 40°): left at the default, it prints solid, and the reply says so. The tire wraps the
+chamfered, the chambers' and the hollow's roofs slope, each lug's underside leans, and a lug's
+tip that points down is chamfered back so it grows out of the tread band. Under a steep limit the
+roofs fall faster, and a small tire may have no room left for chambers or an insert: chambered
+(the default) or with a printed insert, or with the insert left out, it prints solid, and the reply
+says so. The tire wraps the
 rim's lips and stands a sidewall past each; on a beadlock it is flush with the rim's outer face, the
 ring's side.
 
@@ -173,7 +175,9 @@ ring's side.
 | Tire width | the class's, 35 | At least the rim's width and a sidewall past each lip |
 | Lug height | the class's, 2 | Ribs are 0.6 of it, crawler lugs 1.6 times; at most 0.3 of the tire's side, or 0.45 when typed |
 | Lugs round the tire | one every 0.3 of the tire's width round the tread, every 0.5 for crawler lugs | 8 to 90 |
-| Tread layer | 1.2 | The solid TPU under the tread, over the insert |
+| Tread layer | 1.2 | The solid TPU under the tread, over the chambers or the insert; rounded to whole lines for the chambers |
+| Insert | none: chambers and spokes | See below |
+| Firmness: spokes | medium | The chambers' spokes: none, soft, medium or firm |
 
 ### Treads
 
@@ -196,17 +200,40 @@ are round, and the tire is as large as the reply says.
 
 ![A rim, its tire and insert, and its hub, apart](images/apart.png)
 
-- **Printed insert** (default): the tire is hollow, and a TPU ring fills the hollow. Print it with
-  one wall, no top or bottom layers and 4 to 6 % gyroid: it squashes as foam does.
+- **None: chambers and spokes** (default): no insert. The tire is closed round the rim, and only
+  the walls that carry load are printed: the tread band, the sidewalls, the beads and, between
+  them, air in chambers turned round the tire. Every wall is a whole number of lines (two, 0.84 mm
+  on a 0.4 mm nozzle, as printed airless RC tires use 0.8 mm walls) and every sidewall a whole
+  number of layers, so the slicer prints them as solid perimeters and wastes no infill. The
+  chambers' roofs are pointed arches, their legs leaning at most 45° (or the printer's limit), so
+  each layer rests on half a line of the one below and nothing needs support; rings two lines
+  thick stand between chambers so no roof spans too far, and 45° gussets fill the corners on the
+  bed. Spokes cross the chambers from the beads to the tread band and from sidewall to sidewall,
+  reaching 0.3 mm into every wall round them, and set how firm the tire is: **soft** (two lines, spaced 1.6 times the
+  chamber's height), **medium** (two lines, spaced its height) or **firm** (three lines, spaced
+  0.6 of it), or **none**, the arches and the air alone. A default buggy tire weighs about half
+  what it and its printed insert did (44 against 87 cm³).
+- **Printed insert**: the tire is hollow, and a TPU ring fills the hollow. Print it with one wall,
+  no top or bottom layers and 4 to 6 % gyroid: it squashes as foam does. The default before
+  chambers; scripts and designs that ask for it still get it.
 - **Foam insert**: the tire is hollow for a bought foam ring; the reply gives the ring's outside
   and inside diameters and width, to cut one to.
-- **None (solid)**: a solid tire, its core the slicer's infill (8 to 12 % gyroid).
+- **Solid**: a solid tire, its core the slicer's infill (8 to 12 % gyroid).
+
+The tire prints with its axis vertical, so its layers are rings round it: the tread's hoop tension
+and squeeze run along the layers, its strong way, and so does the load a spoke carries from the
+tread to the beads: in each layer a spoke is two or three lines laid from the bead wall to the
+tread band and fused to both. What bends across the layers as the tire squashes, the weak way
+(TPU's layers hold several times less than its lines), is the sidewalls and the arches' legs: no
+wall meets another in a square notch, and each layer of an arch overlaps half a line of the one
+below. Print TPU hot (230 to 240 °C) and don't cool it hard, so the layers bond.
 
 The hollow's roof leans in at 45° so the tire prints, so the hollow is a little smaller than a
 moulded tire's. Under the tread's shoulder its corner is cut off, so the TPU round the shoulder's
 chamfer is as thick as the thinner of the sidewall and the tread layer. A small tire has no room
-for one: left at the default it is printed solid, and the reply says so; asked for, the form
-refuses.
+for one: it prints solid, and the reply says so. A wheel or tire made by OmiWheels 0.51, before
+chambers, with its insert left out had a printed one (or printed solid, when too small for it), and
+Edit part keeps that, saying so.
 
 ## Hubs
 

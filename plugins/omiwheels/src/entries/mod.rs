@@ -194,11 +194,21 @@ pub(crate) const TREADS: [Opt; 5] = [
     opt("crawler", "Crawler lugs").tip("Tall lugs from each side, staggered: bite on rocks and roots, for crawlers").image("pictures/tread-crawler.png"),
 ];
 
-/// The insert's choices.
-pub(crate) const INSERTS: [Opt; 3] = [
-    opt("printed", "Printed insert").tip("The tire is hollow, and a TPU ring printed with one wall and 4 to 6 % gyroid fills it, as foam does").image("pictures/insert-printed.png"),
+/// The insert's choices. `printed` was the default before the chambered tire, and stays, as do
+/// the others, so a script or a recorded part that names one builds as it did.
+pub(crate) const INSERTS: [Opt; 4] = [
+    opt("webs", "None: chambers and spokes").tip("The lightest tire: closed round the rim, its thin walls whole printed lines, hollow inside with pointed-arch chambers that print without support and spokes that carry the load. Needs no insert").image("pictures/insert-webs.png"),
+    opt("printed", "Printed insert").tip("The tire is hollow, and a TPU ring printed with one wall and 4 to 6 % gyroid fills it, as foam does. Heavier than the chambered tire").image("pictures/insert-printed.png"),
     opt("foam", "Foam insert").tip("The tire is hollow for a bought foam insert: the reply gives its size").image("pictures/insert-foam.png"),
-    opt("solid", "None (solid)").tip("A solid tire: its core is the slicer's infill, 8 to 15 % gyroid").image("pictures/insert-solid.png"),
+    opt("solid", "Solid").tip("A solid tire: its core is the slicer's infill, 8 to 15 % gyroid. For tires too small for chambers").image("pictures/insert-solid.png"),
+];
+
+/// The chambered tire's spokes: how firm it is.
+pub(crate) const SPOKES: [Opt; 4] = [
+    opt("none", "None: air").tip("No spokes: the sidewalls, the rings and the arches alone hold the tread up. The softest"),
+    opt("soft", "Soft").tip("Few spokes, two lines thick: about one every 1.6 times the tire's section height round the tread"),
+    opt("medium", "Medium").tip("Spokes two lines thick, about one every section height round the tread"),
+    opt("firm", "Firm").tip("Spokes three lines thick, about one every 0.6 section heights: for heavy cars and rock crawling"),
 ];
 
 pub(crate) fn tread_field() -> Field {
@@ -208,8 +218,15 @@ pub(crate) fn tread_field() -> Field {
 }
 
 pub(crate) fn insert_field() -> Field {
-    choice("insert", "Insert", "printed", &INSERTS)
-        .help("What fills the tire: a printed TPU insert, a bought foam one, or nothing, the tire printed solid")
+    choice("insert", "Insert", "webs", &INSERTS)
+        .help("What fills the tire. None: it is closed round the rim and hollow inside, its chambers' pointed roofs printing without support and its spokes carrying the load, so it needs no insert. Or a printed TPU insert, a bought foam one, or the tire printed solid")
+        .link(readme::INSERTS)
+}
+
+/// How firm a chambered tire is: its spokes.
+pub(crate) fn spokes_field() -> Field {
+    choice("firmness", "Firmness: spokes", "medium", &SPOKES)
+        .help("The upright walls across the chambers, from the tread band to the beads, that carry the car: more and thicker make the tire firmer. Each is a whole number of printed lines, laid from the beads to the tread in every layer, so the load runs along them")
         .link(readme::INSERTS)
 }
 

@@ -29,7 +29,9 @@ together and joined, so the wheel turns as one.
 ## Tires
 
 The tire's inside follows the rim's lips and bead seats, a little tight so it grips. Slick, ribs,
-blocks, chevrons or crawler lugs; a printed TPU insert, a hollow for a foam one, or solid.
+blocks, chevrons or crawler lugs. Closed and light, with no insert: chambers with pointed roofs
+and spokes from soft to firm inside, every wall whole lines; or a printed TPU insert, a hollow for
+a foam one, or solid.
 
 ![Slick, ribs, blocks, chevrons and crawler lugs](images/treads.png)
 

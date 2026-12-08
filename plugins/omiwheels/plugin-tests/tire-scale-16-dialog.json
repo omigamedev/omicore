@@ -1,0 +1,45 @@
+{
+  "entry": "tire",
+  "description": "From the scale at 1/16, the insert given as the dialog does, chambered: a 53 mm tire too small for chambers, printed solid with a warning, not refused",
+  "params": {
+    "insert": "webs"
+  },
+  "design": "scale-16.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "insert": {
+          "type": "none"
+        },
+        "print_faces": [
+          "Tire 53 x 22"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 22401.61
+      },
+      "bodies": [
+        {
+          "name": "Tire 53 x 22",
+          "volume_mm3": 22401.61,
+          "bbox": {
+            "min": [
+              -26.5,
+              -26.5,
+              0.0
+            ],
+            "max": [
+              26.5,
+              26.5,
+              22.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

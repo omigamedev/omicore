@@ -1,6 +1,6 @@
 {
   "entry": "tire",
-  "description": "A ribbed monster tire on a 0.84 mm tread layer: its hollow keeps that wall inside the shoulder",
+  "description": "A ribbed monster tire on a 0.84 mm tread layer, chambered: its chambers keep that wall inside the shoulder",
   "params": {
     "class": "monster",
     "tread": "ribs",
@@ -10,16 +10,33 @@
     "reply": {
       "result": {
         "print_faces": [
-          "Tire 165 x 70",
-          "Tire insert 165 x 70"
+          "Tire 165 x 70"
         ]
       }
     },
     "model": {
-      "body_count": 2,
+      "body_count": 1,
       "total": {
-        "volume_mm3": 878647.7
-      }
+        "volume_mm3": 230088.7
+      },
+      "bodies": [
+        {
+          "name": "Tire 165 x 70",
+          "volume_mm3": 230088.7,
+          "bbox": {
+            "min": [
+              -82.5,
+              -82.5,
+              0.0
+            ],
+            "max": [
+              82.5,
+              82.5,
+              70.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

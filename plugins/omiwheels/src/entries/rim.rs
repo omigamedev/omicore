@@ -5,7 +5,7 @@
 //! looks down leans 45°.
 
 use super::tire;
-use super::{closed, entry, hex_field, insert_field, place_fields, readme, rim_fields, round, section_of, short, tidy, tread_field, warn, Ctx};
+use super::{closed, entry, hex_field, insert_field, place_fields, readme, rim_fields, round, section_of, short, spokes_field, tidy, tread_field, warn, Ctx};
 use crate::section::{hexagon, spoke_windows, Class, Hex, Section};
 use crate::{Failure, Host};
 use omicore::hardware::{self, Clearance, Head, Nut, NutEntry, Size, INSERTS};
@@ -66,6 +66,7 @@ pub fn rim() -> Entry {
             .section("Tire"),
         tread_field().when(When::On("tire")),
         insert_field().when(When::On("tire")),
+        spokes_field().when(When::All(vec![When::On("tire"), When::NoneOf("insert", &["printed", "foam", "solid"])])),
         int("vents", "Vent holes", 4, 0, 8).help("Holes 2 mm across through the barrel, under the tire, so air comes and goes as the tire squashes. 4 is usual").link(readme::PRINTING).section("Printing"),
     ];
     f.extend(place_fields(Some((
@@ -685,7 +686,22 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     }
     run.finish(&mut out)?;
     if out.get("joints").is_some() {
-        out["motion_note"] = json!("the rim turns on a revolute joint about its axle, and its tire, insert and ring are held on it: drive the rim's joint (Assemble > Drive Joints) and the wheel turns");
+        // Only the parts there are: a chambered or solid tire has no insert, a plain rim no ring.
+        let held: Vec<&str> = [
+            ("tire", tire_parts.is_some()),
+            ("insert", tire_parts.is_some_and(|(_, insert)| insert.is_some())),
+            ("ring", ring_part.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(name, there)| there.then_some(name))
+        .collect();
+        let held = match held.as_slice() {
+            [one] => format!("its {one} is"),
+            [a, b] => format!("its {a} and {b} are"),
+            [a, b, c] => format!("its {a}, {b} and {c} are"),
+            _ => "its parts are".to_string(),
+        };
+        out["motion_note"] = json!(format!("the rim turns on a revolute joint about its axle, and {held} held on it: drive the rim's joint (Assemble > Drive Joints) and the wheel turns"));
     }
     warn(&mut out, &warnings);
     Ok(out)

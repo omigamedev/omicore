@@ -20,7 +20,7 @@
     "model": {
       "body_count": 2,
       "total": {
-        "volume_mm3": 37540.8
+        "volume_mm3": 22152.67
       },
       "bodies": [
         {
@@ -41,7 +41,7 @@
         },
         {
           "name": "Tire 57 x 20",
-          "volume_mm3": 35392.41,
+          "volume_mm3": 20004.27,
           "bbox": {
             "min": [
               -28.5,
