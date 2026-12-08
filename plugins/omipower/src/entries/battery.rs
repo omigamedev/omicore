@@ -235,6 +235,8 @@ struct Holder {
     r: f64,
     pitch: f64,
     wall: f64,
+    /// The walls typed, where the walls grew past them for the lips to hold the cells.
+    grown: Option<f64>,
     floor: f64,
     /// The cells' axis height.
     zc: f64,
@@ -305,9 +307,11 @@ struct Turned {
     tied: bool,
     /// The greatest strain at the beams' roots along the layers, of any wall and span.
     strain: f64,
-    /// The knock, in g, at which the lips let a cell go: the force that pulls it out past the lips
-    /// (without friction) over its weight, on the weakest span.
+    /// The knock, in g, at which the lips let a cell go: the force that pulls it out past the lips,
+    /// friction 0.2 counted ([`layers::LIP_FRICTION`]), over its weight, on the weakest span.
     retention: f64,
+    /// Where the lips hold the cells alone too weakly: the side walls that would hold them.
+    holding_wall: Option<f64>,
 }
 
 /// The middle walls' joint with an end wall whose contact plate spans several rows: the plate is
@@ -324,6 +328,7 @@ struct Notch {
 }
 
 /// What the turned lips are planned from, besides the cell and the printer.
+#[derive(Clone)]
 struct TurnedAt {
     rows: usize,
     r: f64,
@@ -343,6 +348,10 @@ struct TurnedAt {
     /// How far a printed spring's cavity through the floor reaches in from each end face; 0 where
     /// there is none.
     cavities: [f64; 2],
+    /// How far a wire hole through a side wall in front of a printed spring's pusher reaches in
+    /// from each end face, its far edge; 0 where there is none. A web past the cavity reaches
+    /// past it, the hole out of the walls' roots.
+    holes: [f64; 2],
     /// Where a plate across several rows meets the middle walls at an end, how high they stay
     /// joined to it.
     joined: Option<f64>,
@@ -356,6 +365,23 @@ impl Turned {
     /// strains the walls too far or holds the cells too weakly where a web past the cavity, tying
     /// the floor to the walls there, does neither.
     fn plan(cell: &Cell, printer: &Printer, at: &TurnedAt) -> Option<Turned> {
+        let mut t = Turned::chosen(cell, printer, at)?;
+        // Lips that hold the cells alone too weakly at every lipped stretch: the walls that would
+        // hold them, up to 2 mm thicker: with a quarter to spare, or else just.
+        if at.hold && t.retention < KNOCK {
+            let holds = |w: f64, spare: f64| {
+                let thicker = TurnedAt { wall: w, ..at.clone() };
+                Turned::chosen(cell, printer, &thicker).is_some_and(|t| t.retention >= KNOCK * spare && t.strain <= layers::snap_strain(&printer.material) + 1e-12)
+            };
+            let walls: Vec<f64> = (1..=20).map(|k| round(at.wall + 0.1 * f64::from(k))).collect();
+            t.holding_wall = [SPARE, 1.0].iter().find_map(|&spare| walls.iter().copied().find(|&w| holds(w, spare)));
+        }
+        Some(t)
+    }
+
+    /// The turned lips, with a web past a printed spring's cavity or without, the one that fits
+    /// with more to spare.
+    fn chosen(cell: &Cell, printer: &Printer, at: &TurnedAt) -> Option<Turned> {
         let free = Turned::planned(cell, printer, at, false);
         if at.cavities.iter().all(|&c| c <= 0.0) {
             return free;
@@ -417,7 +443,7 @@ impl Turned {
         let cells = stretch(-length / 2.0 + at.rooms[0], length / 2.0 - at.rooms[1]);
         let web = |k: usize| match at.cavities[k] {
             c if c <= 0.0 => at.rooms[k],
-            c if tied => c.max(at.rooms[k]),
+            c if tied => c.max(at.rooms[k]).max(at.holes[k]),
             _ => 0.0,
         };
         let spans = stretch(-length / 2.0 + web(0), length / 2.0 - web(1));
@@ -436,25 +462,40 @@ impl Turned {
         };
         let modulus = layers::printed_modulus(&printer.material);
         let mass = std::f64::consts::PI * d * d / 4.0 * cell.length * CELL_DENSITY / 1e6;
-        // The walls' gives ([`Turned::give`]): their stiffnesses go as their second moments, the
-        // beams being alike. Beside an empty row the two walls share twice the reach; beside a
-        // full one the wall between them is backed, past the room, by the neighbour's outer wall,
-        // and the cell's own outer wall gives the most. A cell between two walls between rows
-        // (three rows or more) opens each by the reach.
-        let give = match middle {
+        // An outer wall, its foot freed by the slit, also twists about its shear centre as the
+        // lip pushes it, the lip that far above it: the twist gives P e² a / (G J) at each lipped
+        // stretch's end besides the bending, so the wall is softer and bends less for the same
+        // reach. A wall between rows, pushed from both sides, does not twist.
+        let (torsion, centre) = wall_torsion(r, wall, inset, slit_top, zc, top);
+        let shear = modulus / 2.7;
+        let lip = zc + d / 2.0 * at.lips.to_radians().sin();
+        let eccentric = (lip - centre).max(0.0);
+        let twist = |arm: f64| eccentric * eccentric * arm / (shear * torsion);
+        // An outer wall's stiffness at the lipped stretch's ends, `arm` from the beam's ends, and
+        // the share of its give that bends it.
+        let outer_k = |beam: f64, arm: f64| {
+            let bend = layers::beam_stiffness(beam, arm, outer.0, modulus);
+            let k = 1.0 / (1.0 / bend + twist(arm));
+            (k, k / bend)
+        };
+        // The walls' gives ([`Turned::give`]), shared by their stiffnesses. Beside an empty row
+        // the two walls share twice the reach; beside a full one the wall between them is backed,
+        // past the room, by the neighbour's outer wall, and the cell's own outer wall gives the
+        // most. A cell between two walls between rows (three rows or more) opens each by the
+        // reach.
+        let gives = |ko: f64, km: Option<f64>| match km {
             None => [reach, reach],
-            Some((im, _)) => {
-                let (ko, km) = (outer.0, im);
+            Some(km) => {
                 let free = 2.0 * reach * ko / (ko + km);
                 let backed = if free <= room { free } else { (2.0 * reach * ko + ko * room) / (2.0 * ko + km) };
                 [2.0 * reach - backed, if at.rows > 2 { free.max(reach) } else { free }]
             }
         };
-        // The strain and the hold with the lips over all of each span but `share` of it at each
-        // end: the beam is the span less the webs at its ends, and the cell bears first where the
-        // beam gives least, the lipped stretch's ends.
-        let lipped = |share: f64| -> Option<(f64, f64)> {
-            let (mut strain, mut retention) = (0.0_f64, f64::INFINITY);
+        // The strain, the hold and the first span's gives with the lips over all of each span
+        // but `share` of it at each end: the beam is the span less the webs at its ends, and the
+        // cell bears first where the beam gives least, the lipped stretch's ends.
+        let lipped = |share: f64| -> Option<(f64, f64, [f64; 2])> {
+            let (mut strain, mut retention, mut first) = (0.0_f64, f64::INFINITY, None);
             for (k, (&(a, b), &(c0, c1))) in spans.iter().zip(&cells).enumerate() {
                 // The lipped stretch over the cell; a beam that reaches past it at an end has the
                 // cell bearing nearer one end than the other: the nearer strains it more, the
@@ -464,36 +505,47 @@ impl Turned {
                 if beam <= 0.0 || near <= 0.0 || z1 <= z0 {
                     return None;
                 }
-                strain = strain.max(layers::beam_strain(beam, near, outer.1, give[0]));
-                let mut stiff = layers::beam_stiffness(beam, far, outer.0, modulus);
-                if let Some((i, c)) = middle {
+                let (ko, _) = outer_k(beam, far);
+                let km = middle.map(|(i, _)| layers::beam_stiffness(beam, far, i, modulus));
+                let give = gives(ko, km);
+                first.get_or_insert(give);
+                let (_, bends) = outer_k(beam, near);
+                strain = strain.max(layers::beam_strain(beam, near, outer.1, give[0] * bends));
+                let mut stiff = ko;
+                if let (Some((_, c)), Some(km)) = (middle, km) {
                     let factor = if k == 0 || k + 1 == spans.len() { root } else { 1.0 };
                     strain = strain.max(layers::beam_strain(beam, near, c, give[1]) * factor);
                     // The two walls beside an outer row's cell, in series: each pushes back alike.
-                    let km = layers::beam_stiffness(beam, far, i, modulus);
                     stiff = 2.0 * stiff * km / (stiff + km);
                 }
                 retention = retention.min(layers::pull_out(d, rp, at.lips, stiff) / (mass * GRAVITY));
             }
-            Some((strain, retention))
+            Some((strain, retention, first?))
         };
-        // The middle third of each span, unless that strains the walls too far or holds the cells
-        // too weakly, with no cover, while a longer or a shorter lipped stretch does neither: then
-        // the one of those nearest a third with a tenth to spare, or with none.
+        // How much a share spares: the least of what the material takes over the strain and,
+        // with no cover, of the hold over the knock.
         let limit = layers::snap_strain(&printer.material);
-        let fits = |(strain, hold): (f64, f64), spare: f64| strain <= limit / spare + 1e-12 && (!at.hold || hold >= KNOCK * spare);
-        let third = lipped(1.0 / 3.0)?;
-        let share = if fits(third, 1.0) {
-            1.0 / 3.0
-        } else {
-            // From the middle tenth to the middle two thirds, nearest a third first.
-            let mut shares: Vec<f64> = (10..=54).map(|k| f64::from(k) / 120.0).collect();
-            shares.sort_by(|x, y| (x - 1.0 / 3.0).abs().total_cmp(&(y - 1.0 / 3.0).abs()));
-            [1.1, 1.0].iter().find_map(|&spare| shares.iter().copied().find(|&s| lipped(s).is_some_and(|e| fits(e, spare)))).unwrap_or(1.0 / 3.0)
+        let spare = |(strain, hold, _): (f64, f64, [f64; 2])| {
+            let flex = limit / strain.max(1e-12);
+            if at.hold {
+                flex.min(hold / KNOCK)
+            } else {
+                flex
+            }
         };
-        let (strain, retention) = lipped(share)?;
+        // The middle third of each span, or the share nearest it, from the middle tenth to the
+        // middle two thirds, that spares a quarter; else a tenth; else that takes it exactly;
+        // else the share that spares the most.
+        let mut shares: Vec<f64> = (10..=54).map(|k| f64::from(k) / 120.0).collect();
+        shares.sort_by(|x, y| (x - 1.0 / 3.0).abs().total_cmp(&(y - 1.0 / 3.0).abs()));
+        let planned: Vec<(f64, f64)> = shares.iter().filter_map(|&s| lipped(s).map(|e| (s, spare(e)))).collect();
+        let share = [SPARE, 1.1, 1.0]
+            .iter()
+            .find_map(|&want| planned.iter().find(|(_, got)| *got >= want - 1e-12).map(|(s, _)| *s))
+            .or_else(|| planned.iter().max_by(|x, y| x.1.total_cmp(&y.1)).map(|(s, _)| *s))?;
+        let (strain, retention, give) = lipped(share)?;
         let zones = cells.iter().map(|&(a, b)| (round(a + share * (b - a)), round(b - share * (b - a)))).collect();
-        Some(Turned { reach, give, slit, inset, slit_top, step, spans, zones, end, outer: at.outer, tied, strain, retention })
+        Some(Turned { reach, give, slit, inset, slit_top, step, spans, zones, end, outer: at.outer, tied, strain, retention, holding_wall: None })
     }
 
     /// The slits' stretches along X: each span less `end` at each end.
@@ -598,6 +650,36 @@ fn wall_section(r: f64, wall: f64, inset: f64, slit_top: f64, zc: f64, height: f
     (inertia, fibre)
 }
 
+/// How much the lips' plan would have the walls spare, if a share of the lipped stretch does: a
+/// quarter under what the material takes again and again and, with no cover, over the knock.
+const SPARE: f64 = 1.25;
+
+/// An outer wall's torsion constant, J = Σ t³ dz / 3 for its section standing from the bed to
+/// `height` (thin across Y, tall along Z), and the height of its shear centre, where each slice's
+/// stiffness across, t³, balances: the section as [`wall_section`] draws it.
+fn wall_torsion(r: f64, wall: f64, inset: f64, slit_top: f64, zc: f64, height: f64) -> (f64, f64) {
+    let n = 400;
+    let dz = height / n as f64;
+    let thick = |z: f64| {
+        let inner = if z < slit_top {
+            r - inset
+        } else if z < zc {
+            (r * r - (z - zc).powi(2)).max(0.0).sqrt()
+        } else {
+            r
+        };
+        r + wall - inner
+    };
+    let (mut j, mut moment) = (0.0, 0.0);
+    for i in 0..n {
+        let z = (i as f64 + 0.5) * dz;
+        let t3 = thick(z).powi(3) * dz;
+        j += t3 / 3.0;
+        moment += t3 * z;
+    }
+    (j, moment / (3.0 * j))
+}
+
 /// A strain as the reply gives it, in %: rounded up to a hundredth, so that it is shown above what
 /// a material takes exactly when it is.
 fn strain_pct(strain: f64) -> f64 {
@@ -615,11 +697,29 @@ fn pocket_room(printer: &Printer) -> f64 {
 impl Holder {
     /// Works the holder out from its inputs and refuses what cannot be built, before any command.
     fn plan(p: &Params, s: &Settings, cell: Cell) -> Result<Holder, Failure> {
+        let typed = Holder::planned(p, s, cell, p.num("wall"))?;
+        // With no cover, walls too thin for the lips to hold the cells against the knock grow to
+        // the walls that do; the base's holes stay where the typed walls lay them.
+        let Some(w) = typed.turned.as_ref().and_then(|t| t.holding_wall) else { return Ok(typed) };
+        let mut grown = Holder::planned(p, s, cell, w)?;
+        if grown.turned.as_ref().is_none_or(|t| t.retention < KNOCK) {
+            return Ok(typed);
+        }
+        if let (Some(b), Some(b0)) = (grown.base.as_mut(), &typed.base) {
+            b.holes = b0.holes.clone();
+            b.half[0] = b.half[0].max(b0.half[0]);
+        }
+        grown.grown = Some(typed.wall);
+        Ok(grown)
+    }
+
+    /// The holder with side walls `wall` thick.
+    fn planned(p: &Params, s: &Settings, cell: Cell, wall: f64) -> Result<Holder, Failure> {
         let printer = &s.printer;
         let (series, parallel) = (p.int("series"), p.int("parallel"));
         let inline = p.choice("layout") == "line";
         let (rows, in_line) = if inline { (parallel as usize, series) } else { ((series * parallel) as usize, 1) };
-        let (wall, floor) = (p.num("wall"), p.num("floor"));
+        let floor = p.num("floor");
         let r = (cell.diameter + pocket_room(printer)) / 2.0;
         let pitch = 2.0 * r + wall;
         let zc = floor + r;
@@ -770,6 +870,7 @@ impl Holder {
             r,
             pitch,
             wall,
+            grown: None,
             floor,
             zc,
             plate: [w, h, t],
@@ -810,6 +911,16 @@ impl Holder {
             Some(f) if (0..rows).any(|i| holder.flexure_at(i, end)) => f.free + printer.gap,
             _ => 0.0,
         };
+        // A side wire hole in front of a printed spring's pusher, at a terminal of the first or the
+        // last row ([`Holder::exits`]): its far edge from the end face.
+        let hole = |end: End| match flex {
+            Some(f) if exit == Exit::Side
+                && groups.iter().any(|g| g.end == end && g.terminal.is_some() && holder.flexure_at(if g.rows.0 == 0 { 0 } else { rows - 1 }, end)) =>
+            {
+                f.free + printer.gap + WIRE + 1.5 * printer.min_wall()
+            }
+            _ => 0.0,
+        };
         let at = TurnedAt {
             rows,
             r,
@@ -823,6 +934,7 @@ impl Holder {
             slot_room: room_in,
             rooms: [room(End::A), room(End::B)],
             cavities: [cavity(End::A), cavity(End::B)],
+            holes: [hole(End::A), hole(End::B)],
             joined,
             hold: cover == Cover::None,
         };
@@ -1297,8 +1409,9 @@ impl Holder {
             }
             if !self.lips_hold() {
                 warnings.push(format!(
-                    "the lips let the cells go at {} g, under the {KNOCK} g of a hard landing or a tumble: steeper lips, or a cover",
-                    (tl.retention * 10.0).floor() / 10.0
+                    "the lips let the cells go at {} g (friction 0.2 counted), under the {KNOCK} g of a hard landing or a tumble: {}a lid or a strap",
+                    (tl.retention * 10.0).floor() / 10.0,
+                    tl.holding_wall.map_or(String::new(), |w| format!("walls of {} mm, or ", mm(w)))
                 ));
             }
         }
@@ -1319,6 +1432,14 @@ impl Holder {
         }
         if matches!(self.contact, Contact::Flexure { .. }) {
             notes.push("glue or solder each pushed plate's wire with slack, so the printed spring stays free to move".into());
+        }
+        if let Some(typed) = self.grown {
+            notes.push(format!(
+                "the walls are {} mm, not the {} mm asked: thinner, the lips would let the cells go under the {KNOCK} g of a hard landing or a tumble with no cover; the base's holes stay where {} mm walls lay them",
+                mm(self.wall),
+                mm(typed),
+                mm(typed)
+            ));
         }
         note(&mut out, "notes", notes);
         out

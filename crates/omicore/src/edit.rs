@@ -72,12 +72,14 @@ pub const OP: &str = "op";
 /// The records' format. 2 has parts; 3 has inputs that mean what this version's entries make of
 /// them; 4 came with OmiWheels' chambered tire, whose insert left out is no longer a printed one;
 /// 5 with OmiGears' steel output shafts and Geneva pins, which a gearbox, a reducer or a Geneva
-/// drive now has unless it asks for a printed one. A record without one is from OmiGears 0.50.2,
+/// drive now has unless it asks for a printed one; 6 with OmiPower's automatic clamp lips, which a
+/// motor clamp now has unless it gives an angle. A record without one is from OmiGears 0.50.2,
 /// which drew every gear in the design itself, one of format 2 from OmiGears 0.50.3, whose printed
 /// holes took fixed fits, an OmiWheels tire of format 3 or less with no insert had a printed one,
 /// and an OmiGears gearbox, reducer or Geneva drive of format 4 or less printed its output shaft or
-/// its pin: [`Edit::older`] says what their inputs meant.
-const FORMAT: u64 = 5;
+/// its pin, and an OmiPower motor clamp of format 5 or less with no lips had 20° ones:
+/// [`Edit::older`] says what their inputs meant.
+const FORMAT: u64 = 6;
 
 /// The first format whose records have parts, which an edit can change in place.
 const PARTS: u64 = 2;

@@ -186,7 +186,7 @@ part takes it. A fix is a proposal, with its cost.
 | 7 | OmiChassis | C-hub jaws (OmiChassis 4) | They stand on the spine, and cornering pulls them off it | A screw down each jaw into the spine, or the C-hub turned |
 | 8 | OmiChassis | Shock tower plate (OmiChassis 3) | A 50 mm plate standing on its foot; gussets only near the foot | Print the tower on its side, the L profile in the bed's plane |
 | 9 | OmiChassis | Body post (OmiChassis 2) | 60 mm standing; the reply already says PETG or nylon with four walls | Print it lying, or an M3 threaded rod through it |
-| 10 | OmiPower | Battery holder snap lips | 1.6 mm walls flex across the layers at every cell change (fatigue): 1.17 to 1.33% in AA, about 0.74% allowed in PETG | **Done in OmiPower**: the part turned in place. Slits up through the floor beside each cradle free the side walls into beams along the holder, one stretch for each cell, held by the end walls and by a floor web at each joint between cells in line: each cell's walls are a beam of their own, so the strain and the hold are the same for 1 to 4 cells in line. The strain is taken on the span the slits free; the hold is the knock at which the lips let a cell go (friction 0.2). Each holder's lipped stretch is chosen to take both: 2 AA side by side 1.06% of PETG's 1.6% and 56 g; AA in line 0.55% and 22.3 g; C 1.16% and 26 g. Past either the reply warns and the load is short: D cells with no cover (11 to 15.6 g in PETG), C, D and 16340 side by side in PLA and PC, steep lips, TPU; accepted below |
+| 10 | OmiPower | Battery holder snap lips | 1.6 mm walls flex across the layers at every cell change (fatigue): 1.17 to 1.33% in AA, about 0.74% allowed in PETG | **Done in OmiPower**: the part turned in place. Slits up through the floor beside each cradle free the side walls into beams along the holder, one stretch for each cell, held by the end walls and by a floor web at each joint between cells in line: each cell's walls are a beam of their own, so the strain and the hold are the same for 1 to 4 cells in line. The strain is taken on the span the slits free; the hold is the knock at which the lips let a cell go, friction 0.2 counted (about half of it). An outer wall, its foot freed by the slit and the lip about 5 mm above its shear centre, twists as well as bends: its give counts P e² a / (G J), G = E/2.7, and only its bending strains it. Each holder's lipped stretch is chosen to take both with a quarter to spare where one does, else a tenth, else the stretch that spares the most: 2 AA side by side 0.56% of PETG's 1.6% and 29.4 g; AA in line 0.45% and 26.3 g; C 0.54% and 26.3 g; 21700 0.6% and 25.2 g. With no cover, side walls too thin to hold the cells grow (D in line: 1.9 mm in PETG, 27.7 g), the base's holes where the walls given put them. Past either the reply warns and the load is short: three rows side by side of the larger cells (the middle row's walls), steep lips, TPU; accepted below |
 | 11 | OmiWheels, OmiDrive, OmiChassis | Screws threaded into pilots lying in the layers: OmiWheels hub clamp, set-screw and adaptor screws (tapped by default); OmiDrive's horizontal set screws in standing hubs and cups; OmiChassis knuckles' ball-stud pilots and the hub carrier's camber stud (OmiChassis 6); OmiChassis rod ends' threaded rod hole (OmiChassis 7) | A pull tears the layers above and below the thread; tightening splits the boss along a layer | A nut: the pockets exist in OmiWheels' hubs (**Screw holds in: Nut**; the default stays tapped in OmiWheels, as recorded designs and scripts keep their raw inputs: accepted); a captive nut or insert elsewhere; a nut trap across the rod end's shank |
 | 12 | OmiDrive, OmiGears | Bevel ring gears with δ above 45° (the differential's 40:13 ring, the hypoid ring) | The teeth stand within about 18° of upright | 25° pressure angle, a bigger module, PA or PETG. No orientation fixes a crown-like gear. OmiGears declares every bevel's and the hypoid gear's teeth by their pitch angle (a mitre pair's slant at 45°): accepted |
 | 13 | OmiGears | Geneva driver's printed crank pin | It stands, and takes a knock at every slot entry | **Done in OmiGears**: **Driver's pin: Steel dowel** is the default, pressed up through the base, flush underneath, and through a boss on it as wide as the base reaches round the pin, so it is held 1.5 diameters deep; the wheel and the locking disc rise with the boss. The hold is sized against the printed pin of the drive's size: the hole's mouth bears along the layers (edge pressure F / (d L) · (4 + 6 a / L)) and the boss's root is bent across them, 3.7 and 6.3 times for the default 4 mm dowel, 2.2 and 2.7 for the 4-slot's 5 mm, 1.9 and 2.0 for the 3-slot's 6 mm. Where it would hold less (a large 3-slot drive) or no dowel sold fits (a crank under 7.5 mm), the automatic pin is printed, with a warning; a steel dowel asked for there is accepted. A base under half the dowel warns. Two host calls more. **Driver's pin: Printed** keeps 0.51's, written into older records: accepted |
@@ -194,7 +194,7 @@ part takes it. A fix is a proposal, with its cost.
 | 15 | OmiChassis | Servo mount posts (OmiChassis 8) | Blocks the servo's width standing on the base, bent by the servo's torque | 45° gussets |
 | 16 | OmiDrive | Gearbox idler journals | Printed standing even with Steel shafts on (the help text says otherwise). Half B's socket only partly holds them. | **Done in OmiDrive**: an M3 screw from half B through each idler's post and journal, free in the journal, threaded in half A's shoulder and floor, its head sunk where a length sold falls short; half B's socket 0.05 mm deeper than the journal goes in, so the screw cannot pinch the idler. Where the idlers' shaft is 4 mm or less (1/12 and smaller) the journal is too thin round an M3: accepted |
 | 17 | OmiGears | Gear-train compound gear | The pinion's torque crosses the layers at its root | **Sized in OmiGears**, against its own teeth: the root ring (bore to root circle) in shear across the layers, at half the strength and the material's share, against the torque the teeth carry bent along theirs (Lewis): 5.2 times for the defaults in PETG. Few pinion teeth on a long face, a small module or ASA fall short: accepted. Steel pins through gear and pinion remain the fix for those |
-| 18 | OmiPower | TT motor cradle walls | Bare 3 mm walls standing, bent by the wheel's side loads | **Done in OmiPower**: their stress across the layers is computed, the 76 g gearmotor knocked at 20 g sideways: 4 MPa at the root of 3 mm walls, under what every material holds (11.6 MPa in ABS and ASA), so they stay 3 mm with M3 × 30 screws, as before. A wall the knock needed thicker would grow outward, the grid holes where 3 mm walls put them. The wheel's side load is not counted beyond the knock |
+| 18 | OmiPower | TT motor cradle walls | Bare 3 mm walls standing, bent by the wheel's side loads | **Done in OmiPower**: the walls are rated on the wheel's knock: a 0.4 kg car (a bound: a small TT car with its pack) knocked sideways at 20 g on the gearmotor's wheel, at the gearbox's middle, 21 MPa at the root of 3 mm walls. They stay 3 mm in PLA, PA, PA-CF and PC (27.5, 25, 44.8 and 25 MPa held), grow outward to 3.1 mm in PETG (19.7 of 20.7) and 4.1 mm in ABS and ASA (11.3 of 11.6), the screws M3 × 35 there, the grid holes where 3 mm walls put them. A heavier car is not covered: the line names the bound |
 | 19 | OmiWheels | Rim barrel and lips | A 1.4 mm barrel standing with a sharp inside corner at the face | **Done in OmiWheels**: a 45° chamfer ring inside the barrel's root, 1.5 times the wall, 1.2 to 3 mm (2 mm at 1/10, about 1.2 g), at least the wall on a small rim's face, less beside the vents; the windows stop at its foot. Beside a beadlock's nut pockets or inserts it stops short, under the wall: accepted (tapped: 1.8 mm). A dish meets the barrel at 45° already. The lips' hoop stands: strong |
 | 20 | OmiWheels | Track centre knuckle's press fit | The hole lies in the layers, so its hoop splits along one | **Done in OmiWheels**: the default barrel keeps three lines round the pin's loose hole (rule 4), the default pitch long enough for it (8 mm from 1/16 down, was 7; 10 mm at 1/16 with a 0.6 mm nozzle, was 8.5). A pitch typed too short for three lines keeps the barrel it had (7 mm; 9 mm at 1/8 with printed pins on a 0.2 mm nozzle, where the sprocket's hub has no room between thicker barrels): accepted. The scale's centre grows to what a typed tooth count needs on the longer pitch |
 | 21 | OmiDrive | End M3 pilots in lying shafts (half-shafts, stubs, the slipper's top shaft) | 1.25 mm of wall round a screw lying in the layers | The steel shaft option, or an E-clip or cross pin |
@@ -254,20 +254,19 @@ whole words and the materials it is weak in, under #85:
 - **14, the printed ear pins** of the standard and the micro servo, on posts and on a bracket, in
   every material but TPU (the standard's hold in PA-CF). They are the recorded default. The reply
   says they bend off at stall and names the screws.
-- **A clamp's lips steeper than its walls take.** Every motor the clamp holds is listed, in every
-  material but TPU. The walls take the 20° default in PETG, PA and PA-CF; up to 22° to 24° in
-  PETG, 23° to 26° in PA-CF and 30° or more in PA. In PLA they take 18° (20° round some motors),
-  in PC 18° (a 775's 15°), in ABS and ASA 15° (not a 775's). So the 20° default is weak in ABS, ASA and PC, and in
-  PLA round a 130, 180, 280, 380, 775, 25D or 42 mm brushless. Even walls two printed lines thick
-  strain more than the material takes across its layers when the motor snaps in, and the thinner
-  walls that would take it do not carry the motor knocked. The reply names the steepest lips the
-  walls take, and the cable tie holds the motor without them. The default stays 20°: designs and
-  scripts recorded with it keep their raw inputs, so a new default would move them.
-- **A battery holder's side walls**, flexed out by its lips, by exact body and material: lips of
-  30° and 45°, asked for; D cells with no cover, held to 11 to 15.6 g in PETG; C, D and 16340
-  cells side by side in PLA and PC, which take 1% again and again, and D cells side by side in ABS,
-  ASA and PA-CF; and every holder in TPU, too soft to hold its cells with no cover. The reply gives
-  the strain and the hold and warns, naming fewer degrees of lip and a cover.
+- **A clamp's lips asked steeper than its walls take**, keyed on the angle asked (the sweep's
+  15° to 45°), every motor the clamp holds, in every material but TPU. Left to it (`lips` -1, the
+  default), a clamp takes the steepest lips up to 20° whose walls, 1.6 mm or more, take the snap
+  and the knock: 20° in PETG, PA and PA-CF, 17° or 18° in PLA, 16° to 18° in PC, 14° to 17° in
+  ABS and ASA, and no default clamp is weak in any material. Records of format 5 or less whose
+  lips were left out keep the 20° they had (OmiPower's `older`, omicore's format 6).
+- **A battery holder's side walls**, flexed out by its lips: lips of 30° or 45°, asked for, keyed
+  on the angle, by exact body and material; and every holder in TPU, too soft to hold its cells
+  with no cover. A holder at the default lips that turns weak fails the sweep. The reply gives the
+  strain and the hold and warns, naming fewer degrees of lip and a cover.
+- **A printed 15T horn on a standard servo**, in every material but TPU, keyed on the spline: its
+  hub grows only to 8.9 mm, short of the arm's innermost hole as main lays it, 15 MPa of shear at
+  the 20 kg·cm stall. The standard's own 25T spline is sized.
 - **The 9V holder's pockets with 1.2 mm walls**, asked for, in ABS and ASA. The 1.6 mm default
   carries the knock in every material.
 
@@ -458,8 +457,8 @@ These rows are read from the declarations that the sweep test checks. The sweep 
 - every host case;
 - every cell with every contact it takes, every cover and every wire exit, and lips of 0, 30
   and 45°;
-- every motor with every mount it takes, brackets 2 and 10 mm thick, and clamp lips of 0, 15, 20,
-  23, 24, 25, 26, 28, 30 and 45°;
+- every motor with every mount it takes, brackets 2 and 10 mm thick, and clamp lips left to it and
+  of 0, 15, 20, 23, 24, 25, 26, 28, 30 and 45°;
 - every servo, mount, fixing, horn and spline;
 - every pack, style and lead notch;
 - each of those in PETG, then again in PLA, ABS, ASA, PA, PA-CF, PC and TPU.
@@ -467,8 +466,9 @@ These rows are read from the declarations that the sweep test checks. The sweep 
 Two more tests pin what the review asked: every cell, 1 to 4 in line and in rows, in PETG, PLA
 and ASA, with and without a cover, has one stretch of slits for each cell in line, the same
 strain and hold however many, and a warning exactly where the lips strain too far or hold too
-weakly; and every clamp and TT cradle, on every grid, at scales 1/5 to 1/32, in every material
-and at lips of 0 to 45°, has main's grid holes and base.
+weakly; every clamp and TT cradle, on every grid, at scales 1/5 to 1/32, in every material
+and at lips left to it and of 0 to 45°, has main's grid holes and base; and every printed horn,
+on every servo and spline, every arm and scale, in every material, has main's linkage holes.
 
 The loads are PETG's numbers, the default material:
 - a knock is 20 g: a hard landing or a tumble, not a crash into a kerb at speed. No safety factor
@@ -490,11 +490,11 @@ for a snap, the strain under what it takes.
 | tray | tray, box | floor down | the pack, knocked against a wall, bends it off the floor, across | sized, each wall on its own section: a wall that would not hold the knock is thickened outward (a 2S tray's +X end wall, beside the lead notch, 2.34 mm; a 2S box's −X 2.38 and +X 2.93; 20.6 MPa), the grid holes where they were | walls thickened where they need it |
 | motor-mount, plate | plate | flat | pressed under the screws; the motor's knock and torque, and the pinion's pull on the slot webs, all in the layers | strong | — |
 | motor-mount, bracket | bracket | base down | the face is bent off the base by the motor's knock, torque and pinion pull, across; the pinion pulls the motor up the slots, across | the face is sized at its root on the face and the gussets' feet, and over them: 16.1 MPa over gussets 21.8 mm up a 540's face (15 before); where the face over them would not carry it, they reach its top (ABS, ASA); the face between the slots, pulled up, 0.5 MPa | taller gussets (ranked 23's rule) |
-| motor-mount, clamp | clamp | base down | the lips flex the walls once, across; a side knock bends the walls, across; the tie presses | the lips are sized by strain and the walls by the knock: the thickest walls from 2.4 mm down that take both (2 mm on a 540, 1.22% of 1.23% and 6.6 MPa; 1.7 mm on a 280); weak where the lips are steeper than the walls take, accepted; holes where 2.4 mm walls put them | walls thinned to the lips' strain |
-| motor-mount, TT | cradle | base down | the walls are bent off the base by the gearbox knocked, across; squeezed by the screws; the screws carry the gearbox | sized: 3 mm walls, 4 MPa at their root; M3 × 30 | stress computed (ranked 18) |
+| motor-mount, clamp | clamp | base down | the lips flex the walls once, across; a side knock bends the walls, across; the tie presses | the lips are sized by strain and the walls by the knock: the thickest walls from 2.4 mm down that take both (2 mm on a 540, 1.22% of 1.23% and 6.6 MPa; 1.7 mm on a 280); the default lips the steepest up to 20° with 1.6 mm walls or more that take both (20° in PETG); weak only where lips asked are steeper than the walls take, accepted; holes where 2.4 mm walls put them | walls thinned to the lips' strain; automatic lips |
+| motor-mount, TT | cradle | base down | the walls are bent off the base by the wheel knocked sideways, across; squeezed by the screws; the screws carry the gearbox | sized for a 0.4 kg car knocked at 20 g on the wheel: 3.1 mm walls in PETG, 19.7 MPa at their root; 3 mm in PLA, PA, PC; 4.1 mm and M3 × 35 in ABS and ASA | walls thickened (ranked 18) |
 | servo-mount, posts | mount | base down | the ears push the posts' tops, across; printed pins bent at the root, across; pilots for the servo's screws standing | posts sized on their section less the wire's tunnel (17.6 MPa standard in PETG; in ABS and ASA they grow outward along X to 9.45 mm, 11.5 MPa); pins weak, accepted; pilots strong | ranked 14: accepted |
 | servo-mount, bracket | bracket | plate down | the plate in the layers; the leg is bent off the plate by the servo knocked and its horn pulled, across; pins and pilots as on posts | leg sized at its root on the leg and the gussets' feet: 13.4 MPa in PETG, the gussets to its top; 3.9 mm thick, inward, in ABS and ASA | taller gussets where the leg is taller |
-| servo-mount | printed horn | arm down | the hub twisted from the spline down to the arm, across; teeth and arm in the layers; the horn's screw presses | sized by OmiDrive's rule (the share of 20 MPa of shear): 9 MPa for a standard's 25T on a 10.8 mm hub in PETG; 12.3 mm in ABS and ASA | — |
+| servo-mount | printed horn | arm down | the hub twisted from the spline down to the arm, across; teeth and arm in the layers; the horn's screw presses | sized by OmiDrive's rule (the share of 20 MPa of shear): 9 MPa for a standard's 25T on a 10.8 mm hub in PETG; 12.3 mm in ABS and ASA; the hub stops 1.5 mm short of the arm's innermost hole, so a 15T on a standard is short (8.9 mm, 15 MPa), accepted | — |
 | servo-mount | horn plate | flat | bent in the layers; pressed under the screws | strong | — |
 
 ### OmiMold, OmiPrint (read from the code; declarations to follow)

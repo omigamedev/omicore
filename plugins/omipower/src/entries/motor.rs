@@ -89,8 +89,8 @@ pub fn entry() -> Entry {
             .link(readme::SCREWS)
             .when(faced()),
         flag("vents", "Keep the vents clear", true).help("Widens the boss relief to the screws so the vents in a 540, 550 or 775's face stay open").when(faced()),
-        num("lips", "Snap lips (°)", 20.0, 0.0, 45.0)
-            .help("How far the cradle's walls wrap over the motor, in degrees above its middle. The walls take 20 in PETG and nylon; in PLA, ABS, ASA and PC take 15, which every material takes but a 775's in ABS or ASA. The reply says how steep the walls take. It is their overhang, so it stays within the printer's limit")
+        num("lips", "Snap lips (°, -1 = auto)", -1.0, -1.0, 45.0)
+            .help("How far the cradle's walls wrap over the motor, in degrees above its middle. -1: the steepest up to 20 whose walls, 1.6 mm or more, take the motor snapping in and its knock: 20 in PETG and nylon, less in PLA, ABS, ASA and PC. 0: no lips, the cable tie alone. It is their overhang, so it stays within the printer's limit")
             .when(When::Is("style", "clamp")),
         grid_field("Mounting"),
         reference_field("Show the motor", "Adds the motor as a body of its own, where it goes: a reference, not printed. Clear it to make the mount alone"),
@@ -274,6 +274,8 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         "clamp" if m.kind == Kind::Tt => tt_cradle(host, &m, printer, grid, show, &mut out)?,
         "clamp" => {
             let lips = p.num("lips");
+            let r = (m.diameter + cradle_room(printer)) / 2.0;
+            let lips = if lips < 0.0 { ClampLips::automatic(&m, r, clamp_length(&m), printer) } else { lips };
             if lips > printer.overhang + 1e-9 {
                 return Err(Failure::Input("lips", format!("is {}°, steeper than the printer's overhang limit ({}°): the lips would need support", mm(lips), mm(round(printer.overhang)))));
             }
@@ -519,10 +521,7 @@ fn clamp(host: &mut dyn Host, m: &Motor, printer: &Printer, grid: Option<Grid>, 
     let r = (m.diameter + cradle_room(printer)) / 2.0;
     let foot = 3.0;
     let gearbox = box_gearbox(m);
-    let mut long = (0.5 * m.length).clamp(10.0, 30.0);
-    if let Some([_, _, deep]) = gearbox {
-        long = long.min(m.length - deep - 2.0 * GEARBOX_ROOM);
-    }
+    let long = clamp_length(m);
     let lip = ClampLips::plan(m, r, long, lips, printer);
     let wall = lip.wall;
     let axis = foot + r;
@@ -593,6 +592,24 @@ fn clamp(host: &mut dyn Host, m: &Motor, printer: &Printer, grid: Option<Grid>, 
     Ok("the base, the cradle open side up".into())
 }
 
+/// How long a clamp is along its motor: half the motor, 10 to 30 mm, and a gearmotor with a box
+/// gearbox (an N20) no longer than its can.
+fn clamp_length(m: &Motor) -> f64 {
+    let long = (0.5 * m.length).clamp(10.0, 30.0);
+    match box_gearbox(m) {
+        Some([_, _, deep]) => long.min(m.length - deep - 2.0 * GEARBOX_ROOM),
+        None => long,
+    }
+}
+
+/// The steepest a clamp's lips are when left to it, degrees: 20, which PETG's walls take round
+/// every motor. Steeper lips hold the motor no better against the tie and strain the walls more.
+const CLAMP_LIPS: f64 = 20.0;
+
+/// The thinnest wall that automatic lips leave beside a clamp's motor, mm: four lines of a 0.4 mm
+/// nozzle. Shallower lips are the cheaper way to a stiffer clamp; PETG's thinnest at 20° is 1.6.
+const CLAMP_WALL_LEAST: f64 = 1.6;
+
 /// The thickest wall a clamp's cradle has beside the motor's middle. // proposal: the clamp's
 /// wall before its lips' strain was worked out
 const CLAMP_WALL: f64 = 2.4;
@@ -633,6 +650,21 @@ impl ClampLips {
             None => CLAMP_WALL,
         };
         ClampLips { wall, reach, strain: strain(wall), takes, knock: knock_stress(m, r, wall, long) }
+    }
+
+    /// Lips left to the clamp: the steepest, in whole degrees up to [`CLAMP_LIPS`] and the
+    /// printer's overhang, whose walls take the motor snapping in and carry its knock while
+    /// [`CLAMP_WALL_LEAST`] thick or more; else the steepest that takes the snap and the knock at
+    /// all; else [`CLAMP_LIPS`], whose walls the reply says are weak.
+    fn automatic(m: &Motor, r: f64, long: f64, printer: &Printer) -> f64 {
+        let top = CLAMP_LIPS.min(printer.overhang).floor();
+        let holds = layers::across(&printer.material);
+        let good = |lips: f64, least: f64| {
+            let lip = ClampLips::plan(m, r, long, lips, printer);
+            !lip.over() && holds.is_none_or(|h| lip.knock <= h + 1e-9) && lip.wall + 1e-9 >= least
+        };
+        let angles: Vec<f64> = (0..=top as u32).rev().map(f64::from).collect();
+        [CLAMP_WALL_LEAST, 0.0].iter().find_map(|&least| angles.iter().copied().find(|&a| good(a, least))).unwrap_or(top)
     }
 
     /// The steepest lips, in whole degrees up to `lips`, that a wall takes snapping over the
@@ -689,12 +721,17 @@ fn knock_stress(m: &Motor, r: f64, wall: f64, long: f64) -> f64 {
     (1..100).map(|i| -r * f64::from(i) / 100.0).map(|z| layers::wall_stress(per_mm, -z, r + wall - (r * r - z * z).sqrt())).fold(0.0, f64::max)
 }
 
-/// A TT cradle's wall: 3 mm, as it was, unless the knock asks for more: the gearmotor knocked
-/// sideways at [`KNOCK`], at its gearbox's middle `arm` above the base, bends the two walls the
+/// The car a TT gearmotor drives, kg: a bound, not a measure. A small two- or four-wheel TT car
+/// with its pack and board; a heavier car asks thicker walls than the reply gives.
+const TT_CAR: f64 = 0.4;
+
+/// A TT cradle's wall: 3 mm, as it was, unless the knock asks for more: the car, [`TT_CAR`], knocked
+/// sideways at [`KNOCK`] on this gearmotor's wheel (a kerb, or a landing on its side), pushes the
+/// output along its axis at the gearbox's middle `arm` above the base, and bends the two walls the
 /// screws tie together off the base across their layers, each `long` along it; to a tenth, up.
-/// Its stress at the walls' root, MPa, with it.
-fn tt_wall(m: &Motor, arm: f64, long: f64, material: &str) -> (f64, f64) {
-    let moment = motor_mass(m) / 1000.0 * KNOCK * GRAVITY * arm / 2.0;
+/// The gearmotor's own knock is within the car's. Its stress at the walls' root, MPa, with it.
+fn tt_wall(arm: f64, long: f64, material: &str) -> (f64, f64) {
+    let moment = TT_CAR * KNOCK * GRAVITY * arm / 2.0;
     let stress = |t: f64| 6.0 * moment / (long * t * t);
     let wall = match layers::across(material) {
         Some(holds) if stress(3.0) > holds => ((6.0 * moment / (long * holds)).sqrt() * 10.0 - 1e-9).ceil() / 10.0,
@@ -710,7 +747,7 @@ fn tt_cradle(host: &mut dyn Host, m: &Motor, printer: &Printer, grid: Option<Gri
     let Face::Pair(apart) = m.face else { return Err(Failure::Input("motor", "has no holes to bolt through".into())) };
     let gap = body_w + cradle_room(printer);
     let (foot, long) = (3.0, 14.0);
-    let (wall, stress) = tt_wall(m, body_h / 2.0, long, &printer.material);
+    let (wall, stress) = tt_wall(body_h / 2.0, long, &printer.material);
     let low = foot + (body_h - apart) / 2.0;
     let high = low + apart;
     let r = (m.thread.clearance + printer.hole_comp) / 2.0;
@@ -743,8 +780,8 @@ fn tt_cradle(host: &mut dyn Host, m: &Motor, printer: &Printer, grid: Option<Gri
     holes.extend(teardrop([0.0, high], r, 0.0));
     extrude(&mut run, &name, "screw holes", xz(half_w + 0.5), &holes, 0.0, 2.0 * half_w + 1.0, Op::Cut)?;
     finish_part(&mut run, &name, &[[0.0, -base.half[1], 0.0]], [0.0, -half_w + 1.0, 0.0], printer, preview)?;
-    let walls = grain::bend("the walls, the gearbox knocked and its torque bending them off the base", grain::Z);
-    let walls = layers::sized(walls, &printer.material, stress, &format!("at their root, {} mm thick, a {} g gearmotor knocked at {KNOCK} g", mm(wall), motor_mass(m).round()));
+    let walls = grain::bend("the walls, the wheel knocked and the gearbox's torque bending them off the base", grain::Z);
+    let walls = layers::sized(walls, &printer.material, stress, &format!("at their root, {} mm thick, a {} kg car knocked sideways at {KNOCK} g on this gearmotor's wheel", mm(wall), TT_CAR));
     run.layers(
         layers::grain(printer, "on its base, the walls standing")
             .load(walls)

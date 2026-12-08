@@ -81,7 +81,11 @@ pub fn sized_twist(load: Load, material: &str, tau: f64, how: &str) -> Load {
             let s = (tau * 10.0).ceil() / 10.0;
             load.sized(format!("{s} MPa of shear across its layers {how}, under the {} {material} holds twisted across them", (holds * 10.0).floor() / 10.0))
         }
-        _ => load,
+        Some(holds) => {
+            let s = (tau * 10.0).ceil() / 10.0;
+            load.short(format!("{s} MPa of shear across its layers {how}, over the {} {material} holds twisted across them", (holds * 10.0).floor() / 10.0))
+        }
+        None => load,
     }
 }
 

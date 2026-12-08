@@ -129,15 +129,18 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         return Err(Failure::Input("arm", format!("is {} mm, inside the horn's hub ({} mm across)", mm(arm), mm(round(hub)))));
     }
     // A printed horn's hub twists across its layers: as thick as the stall torque asks
-    // ([`layers::sized_twist`]), by tenths, as far as its arm leaves it room.
+    // ([`layers::sized_twist`]), by tenths, as far as its arm leaves it room and short of the
+    // arm's innermost linkage hole, which keeps its 1.5 mm from the hub: every hole the plain
+    // hub leaves stays. Where that is too thin, the twist is short and the reply says so.
     let bore = spline.diameter + printer.hole_comp + p.num("spline_fit");
     let torque = layers::servo_torque(servo.key);
     let holds = layers::twist_holds(&printer.material);
+    let room = horn_holes(arm, hub).last().map_or(2.0 * (arm - 2.5), |&inner| 2.0 * (inner - 1.5) - 0.05).min(2.0 * (arm - 2.5));
     let hub = (0..200)
         .map(|k| round(hub + 0.1 * f64::from(k)))
-        .take_while(|&d| d <= 2.0 * (arm - 2.5) + 1e-9)
+        .take_while(|&d| d <= room + 1e-9)
         .find(|&d| holds.is_none_or(|h| layers::tube_shear(torque, d, bore) <= h))
-        .unwrap_or_else(|| hub.max(round((2.0 * (arm - 2.5) * 10.0).floor() / 10.0)));
+        .unwrap_or_else(|| hub.max(round((room * 10.0 + 1e-9).floor() / 10.0)));
     let style = p.choice("style");
     let show = p.flag("reference");
     let stem = format!("Servo {} {}", if style == "bracket" { "bracket" } else { "mount" }, servo.key);
@@ -378,6 +381,18 @@ fn bracket(run: &mut Run, name: &str, s: &Servo, t: f64, pins: bool, pin: f64, p
     Ok(t - s.ear_height)
 }
 
+/// A printed horn's linkage holes, from its arm's end inward every 3 mm, each 1.5 mm at least
+/// clear of a hub `hub` across.
+fn horn_holes(arm: f64, hub: f64) -> Vec<f64> {
+    let mut at = arm;
+    let mut holes = Vec::new();
+    while at > hub / 2.0 + 1.5 {
+        holes.push(at);
+        at -= 3.0;
+    }
+    holes
+}
+
 /// A printed horn: a hub with the servo's spline, its opening up as printed, an arm along +X with
 /// holes every 3 mm out to `arm`, and the horn's screw through the hub. Placed on the servo's
 /// output, turned over, turning about it. Returns its index.
@@ -391,13 +406,8 @@ fn printed_horn(run: &mut Run, stem: &str, servo_key: &str, spline: &Spline, fit
     extrude(run, &name, "spline", Plane::Across(hub_h - depth), &[polygon(&spline.bore(room))], 0.0, depth + 1.0, Op::Cut)?;
     let screw = (2.4 + printer.hole_comp) / 2.0;
     let mut holes = vec![circle([0.0, 0.0], screw)];
-    let mut at = arm;
-    let mut radii = Vec::new();
-    while at > hub / 2.0 + 1.5 {
-        holes.push(circle([round(at), 0.0], (1.6 + printer.hole_comp) / 2.0));
-        radii.push(round(at));
-        at -= 3.0;
-    }
+    let radii: Vec<f64> = horn_holes(arm, hub).iter().map(|&at| round(at)).collect();
+    holes.extend(radii.iter().map(|&at| circle([at, 0.0], (1.6 + printer.hole_comp) / 2.0)));
     extrude(run, &name, "holes", Plane::Across(-0.5), &holes, 0.0, hub_h + 1.0, Op::Cut)?;
     finish_part(run, &name, &[], [0.0, (hub / 2.0 + screw) / 2.0, 0.0], printer, preview)?;
     // The spline's layers take the torque in and the arm's give it out lower down: the hub
