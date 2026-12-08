@@ -83,9 +83,6 @@ pub enum Probe {
 pub struct Hints {
     pub cylinders: Vec<Cylinder>,
     pub probe: Option<Probe>,
-    /// The chord the mesh was read at (mm): it lies that close to the body's surface. 0: exact
-    /// (a body of flat faces, or a mesh body). Read no coarser than [`CHORD_SLACK`].
-    pub chord: f64,
     /// The profile's material, for a neck's rough strength across its layers.
     pub material: Option<Material>,
 }
@@ -460,19 +457,6 @@ pub fn check_sampled(mesh: &Mesh, up: V3, bed: f64, lim: &Limits, hints: &Hints,
         if own_lean(mesh, &near, &g.tris, up) <= lim.overhang + 1e-9 {
             continue;
         }
-        // Nor is a facet of a curved surface that leans a little past the limit only as the chord
-        // it was cut along: a chord across a cone stands inside it, so a facet from a chord up to a
-        // corner on the cone reaches out up to the chord's sag further than the cone does (a 45°
-        // cone 66 mm across meshed at 0.3 mm leans up to 49.6°). Only on a curved surface (a flat
-        // face's facets lie on it), only for facets within CHORD_LEAN of the limit, and for a
-        // chord of at most CHORD_SLACK.
-        let chord = hints.chord.min(CHORD_SLACK);
-        if chord > 0.0
-            && on_curve(mesh, &near, &g.tris, up)
-            && g.tris.iter().all(|&i| lean(mesh.normal(i), up) <= lim.overhang + CHORD_LEAN && surface_lean(mesh, i, up, chord) <= lim.overhang + 1e-9)
-        {
-            continue;
-        }
         // A strip of overhang reaching no more than two lines out from the wall it hangs from,
         // such as a printed thread's flank, prints because it is small: rough, not fallen.
         let area: f64 = g.tris.iter().map(|&i| mesh.tri_area(i)).sum();
@@ -553,43 +537,6 @@ pub fn check_sampled(mesh: &Mesh, up: V3, bed: f64, lim: &Limits, hints: &Hints,
     problems.sort_by(|a, b| a.severity.cmp(&b.severity).then(b.area.total_cmp(&a.area)));
     report.problems = problems;
     report
-}
-
-/// The most a mesh's chord can be read as slack in a facet's lean ([`surface_lean`]), in mm: the
-/// finest a body's check reads, and no coarser.
-pub const CHORD_SLACK: f64 = 0.5;
-
-/// How far past the limit a facet of a curved surface may lean and still be read as the surface,
-/// in degrees: no more than a chord across it can make it.
-pub const CHORD_LEAN: f64 = 5.0;
-
-/// Whether the triangles `tris` lie on a curved surface: they, or the triangles round them on the
-/// same smooth surface (turning less than 25° across an edge, facing down), turn more than a degree
-/// from one another. A flat face's facets, however many rows of them, all face the same way.
-fn on_curve(mesh: &Mesh, near: &[[Option<usize>; 3]], tris: &[usize], up: V3) -> bool {
-    let smooth = (25.0f64).to_radians().cos();
-    let same = (1.0f64).to_radians().cos();
-    let n0 = mesh.normal(tris[0]);
-    tris.iter().any(|&i| {
-        let n = mesh.normal(i);
-        dot(n, n0) < same || near[i].iter().flatten().any(|&j| {
-            let m = mesh.normal(j);
-            dot(m, n) > smooth && dot(m, up) < 0.0 && mesh.tri_area(j) > 1e-9 && dot(m, n) < same
-        })
-    })
-}
-
-/// The lean of triangle `i` read as the surface it was cut from, the mesh within `chord` of it:
-/// its run out over its rise shortened by the chord.
-fn surface_lean(mesh: &Mesh, i: usize, up: V3, chord: f64) -> f64 {
-    let heights = mesh.t[i].map(|k| dot(mesh.p[k as usize], up));
-    let rise = heights.iter().fold(f64::MIN, |a, &b| a.max(b)) - heights.iter().fold(f64::MAX, |a, &b| a.min(b));
-    let leans = lean(mesh.normal(i), up);
-    if rise < 1e-9 || leans >= 90.0 - 1e-9 {
-        return leans;
-    }
-    let run = rise * leans.to_radians().tan();
-    (run - chord).max(0.0).atan2(rise).to_degrees()
 }
 
 /// The lean of a region of steep triangles `tris` read as the surface they cut: the mean of their
@@ -2069,54 +2016,6 @@ mod tests {
             t.push([tc, n32 + k, n32 + j]);
         }
         Mesh { p, t }
-    }
-
-    #[test]
-    fn a_facet_from_a_chord_up_a_cone_is_read_as_the_cone_within_the_meshs_chord() {
-        // As SolidCraft meshed a chambered tire's 45° arch at a 0.30 mm chord: a chord 12.6 mm
-        // long on the cone's 66.28 mm circle, and a corner on the cone 1.62 mm up and out, over the
-        // chord's middle. The facet leans 49.6°; the cone, and the facet read within the chord, 45°.
-        let (r, half, rise): (f64, f64, f64) = (66.28, 6.3, 1.62);
-        let a = (half / r).asin();
-        let m = Mesh { p: vec![[r * a.cos(), -half, 0.0], [r * a.cos(), half, 0.0], [r + rise, 0.0, rise]], t: vec![[0, 1, 2]] };
-        let sag = r * (1.0 - a.cos());
-        assert!(sag < 0.31 && lean(m.normal(0), UP) > 49.0, "{sag} {}", lean(m.normal(0), UP));
-        assert!(surface_lean(&m, 0, UP, 0.303) <= 45.1, "{}", surface_lean(&m, 0, UP, 0.303));
-        assert_eq!(surface_lean(&m, 0, UP, 0.0), lean(m.normal(0), UP));
-        // A cone leaning 56° stays an overhang however coarse its mesh's chord: its facets lean
-        // past the limit by more than a chord can account for.
-        let wide = staggered_cone(2.094, 3.6, 12);
-        for chord in [0.12, 0.3, 0.5, 0.7, 1.0, 12.0] {
-            let r = run(&wide, &Hints { chord, ..Hints::default() });
-            assert!(r.problems.iter().any(|p| p.kind == "overhang" && p.severity == Severity::Error), "{chord}: {:?}", r.problems);
-        }
-    }
-
-    /// A block 5 wide with a step out: its underside leans `deg` from vertical over `rise` mm, in
-    /// `rows` rows of facets, then a wall goes on up.
-    fn stepped(deg: f64, rise: f64, rows: usize) -> Mesh {
-        let t = deg.to_radians().tan();
-        let mut o = vec![[0.0, 0.0], [5.0, 0.0], [5.0, 5.0]];
-        for k in 1..=rows {
-            let z = rise * k as f64 / rows as f64;
-            o.push([5.0 + z * t, 5.0 + z]);
-        }
-        o.push([5.0 + rise * t, 5.0 + rise + 5.0]);
-        o.push([0.0, 5.0 + rise + 5.0]);
-        upright(&o, 10.0)
-    }
-
-    #[test]
-    fn a_flat_overhang_is_read_as_it_is_whatever_the_meshs_chord() {
-        // Flat faces past the 46.4° limit, short or tall, in one row of facets or many, read at a
-        // coarse chord (up to 12 mm): each is the overhang it is at an exact chord.
-        let overhangs = |r: &Report| r.problems.iter().filter(|p| p.kind == "overhang").map(|p| (p.severity, p.value)).collect::<Vec<_>>();
-        for (deg, rise, rows, chord) in [(50.0, 2.0, 1, 0.3), (55.0, 0.78, 1, 0.3), (60.0, 10.0, 25, 0.3), (60.0, 20.0, 50, 0.3), (75.0, 10.0, 100, 0.3), (60.0, 10.0, 1, 8.0), (80.0, 2.0, 1, 12.0), (50.0, 3.5, 1, 0.5)] {
-            let m = stepped(deg, rise, rows);
-            let exact = overhangs(&run(&m, &Hints::default()));
-            assert!(exact.iter().any(|(s, _)| *s == Severity::Error), "{deg}° {rise} mm: {exact:?}");
-            assert_eq!(overhangs(&run(&m, &Hints { chord, ..Hints::default() })), exact, "{deg}° {rise} mm in {rows} rows at chord {chord}");
-        }
     }
 
     #[test]

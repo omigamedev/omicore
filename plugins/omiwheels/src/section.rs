@@ -714,7 +714,7 @@ pub fn lugs(tread: Tread, pitch: f64, width: f64, lean: f64) -> Vec<Vec<P>> {
 /// less than half a line.
 pub const TIP_START: f64 = 0.05;
 
-//// The lowest point of a lug that does not stand on the bed, and the chamfer under it: drawn flat
+/// The lowest point of a lug that does not stand on the bed, and the chamfer under it: drawn flat
 /// round the tire, a lug whose end points down (a block's diamond, a crawler lug from the inner
 /// side) would start in mid-air as an edge running out from the band, square to the axis, as long
 /// as the lug is tall. Under each such tip the lug is cut back, through the axis, to a cone from
@@ -736,14 +736,23 @@ pub struct Tip {
 }
 
 /// One band of a [`Tip`]'s cut: from `z0` to `z1`, reaching `back` round the tire back from the
-/// tip and `on` on from it, along u (as far as the lug does in the band, and 0.3 mm).
+/// tip and `on` on from it, along u (as far as the lug does in the band, and 0.3 mm). `held`: kept
+/// short of a lug beside it that the lug's own reach would cut into ([`TIP_CLEAR`] from it), when
+/// no number of bands keeps clear of it; the cut then leaves that much of its own lug standing.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Band {
     pub z0: f64,
     pub z1: f64,
     pub back: f64,
     pub on: f64,
+    pub held: bool,
 }
+
+/// How far a tip's cut held back by a lug beside it stays from that lug.
+pub const TIP_CLEAR: f64 = 0.1;
+
+/// The narrowest band of a tip's cut held back by the lugs beside it that is made, round the tire.
+pub const TIP_LEAST: f64 = 0.3;
 
 /// The most bands a tip's cut is made of.
 pub const TIP_BANDS: u32 = 6;
@@ -782,7 +791,7 @@ pub fn tips(lugs: &[Vec<P>], height: f64, lean: f64, pitch: f64) -> Vec<Tip> {
                             lo = lo.min(p[0]);
                             hi = hi.max(p[0]);
                         }
-                        Band { z0: if b == 0 { from } else { z0 }, z1, back: at[0] - lo + 0.3, on: hi - at[0] + 0.3 }
+                        Band { z0: if b == 0 { from } else { z0 }, z1, back: at[0] - lo + 0.3, on: hi - at[0] + 0.3, held: false }
                     })
                     .collect()
             };
@@ -801,12 +810,43 @@ pub fn tips(lugs: &[Vec<P>], height: f64, lean: f64, pitch: f64) -> Vec<Tip> {
                     })
                 })
             };
-            let bands = (1..=TIP_BANDS).map(bands_of).find(|b| clear(b)).unwrap_or_else(|| bands_of(TIP_BANDS));
-            Some(Tip { lug: i, at, from, to, bands })
+            // Lugs that lean into one another (given more of them than the size makes) leave no
+            // number of bands clear: each band is then held short of the lugs beside it.
+            let hold = |mut bands: Vec<Band>| -> Vec<Band> {
+                for band in &mut bands {
+                    for (j, other) in lugs.iter().enumerate() {
+                        for step in [-1.0, 0.0, 1.0] {
+                            if j == i && step == 0.0 {
+                                continue;
+                            }
+                            for s in 0..=20 {
+                                let z = band.z0 + (band.z1 - band.z0) * f64::from(s) / 20.0;
+                                let Some((lo, hi)) = lug_span(other, z).filter(|_| under(z)) else { continue };
+                                let (lo, hi) = (lo + step * pitch, hi + step * pitch);
+                                if hi >= at[0] - band.back && lo <= at[0] + band.on {
+                                    if lo + hi < 2.0 * at[0] {
+                                        band.back = band.back.min(at[0] - hi - TIP_CLEAR);
+                                    } else {
+                                        band.on = band.on.min(lo - at[0] - TIP_CLEAR);
+                                    }
+                                    band.held = true;
+                                }
+                            }
+                        }
+                    }
+                }
+                bands
+            };
+            let mut bands = (1..=TIP_BANDS).map(bands_of).find(|b| clear(b)).unwrap_or_else(|| hold(bands_of(TIP_BANDS)));
+            // A band held to less than TIP_LEAST across, its lug wedged between others there, is
+            // not cut; a tip left with none has no chamfer.
+            bands.retain(|b| !b.held || b.back + b.on >= TIP_LEAST);
+            (!bands.is_empty()).then_some(Tip { lug: i, at, from, to, bands })
         })
         .collect()
 }
-// Where a lug crosses the height z: its u from and to.
+
+/// Where a lug crosses the height z: its u from and to.
 pub fn lug_span(lug: &[P], z: f64) -> Option<(f64, f64)> {
     let mut us = Vec::new();
     for i in 0..lug.len() {

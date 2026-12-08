@@ -666,6 +666,53 @@ mod tests {
         ((n / unit).round() * unit - n).abs() < 1e-9
     }
 
+    /// Lugs given, from 8 to 90 round the tire, on every tread with lugs, in every class, on the
+    /// printers of the sweep: every lug tip's chamfer reaches no other lug, held short of one that
+    /// leans into its reach when no number of bands keeps clear, and takes all of its own lug
+    /// otherwise; its bands are never empty.
+    #[test]
+    fn a_lug_tips_chamfer_reaches_no_other_lug_whatever_the_lugs_given() {
+        let (mut tips, mut held) = (0, 0);
+        let classes = [("scale", 8.0), ("scale", 24.0), ("crawler", 10.0), ("buggy", 10.0), ("truck", 10.0), ("monster", 10.0), ("micro", 10.0)];
+        let printers = [0.2, 0.4, 1.0].into_iter().flat_map(|nozzle| [None, Some(20.0), Some(60.0)].map(|o| (nozzle, o)));
+        for ((nozzle, overhang), (key, n)) in printers.flat_map(|pr| classes.map(|c| (pr, c))) {
+            let ctx = Ctx { scale: Scale { n }, printer: printer(nozzle, overhang), ..Ctx::defaults() };
+            for tread in ["blocks", "chevrons", "crawler"] {
+                for lugs in [8, 10, 12, 16, 20, 30, 45, 60, 90] {
+                    let values = json!({"class": key, "tread": tread, "lugs": lugs});
+                    let entry = tire();
+                    let p = Params::check(&entry, &values).unwrap();
+                    let Ok((class, sec)) = section_of(&p, &ctx) else { continue };
+                    let Ok(tp) = plan(&p, &ctx, &class, &sec) else { continue };
+                    check_tips(&tp, &values);
+                    tips += tp.tips.len();
+                    for tip in &tp.tips {
+                        held += usize::from(tip.bands.iter().any(|b| b.held));
+                    }
+                }
+            }
+        }
+        assert!(tips > 1000 && held > 100, "{tips} tips, {held} held");
+    }
+
+    /// Where the inner shoulder's chamfer cuts the last chamber (a crawler tire 124 mm across,
+    /// slick on a 0.84 mm tread layer, on a 0.2 mm nozzle whose overhang limit is 20°), its roof
+    /// stands under the ceiling, a wall from the chamfer, and leans no more than the arches.
+    #[test]
+    fn the_last_chamber_keeps_a_wall_from_the_inner_shoulder() {
+        let values = json!({"class": "crawler", "diameter": 124.0, "tread": "slick", "tread_layer": 0.84});
+        let entry = tire();
+        let p = Params::check(&entry, &values).unwrap();
+        let ctx = Ctx { printer: printer(0.2, Some(20.0)), ..Ctx::defaults() };
+        let (class, sec) = section_of(&p, &ctx).unwrap();
+        let tp = plan(&p, &ctx, &class, &sec).unwrap();
+        let ch = tp.section.chambers.as_ref().unwrap();
+        let last = ch.cells.last().unwrap();
+        let top = last.iter().map(|q| q[1]).fold(f64::MIN, f64::max);
+        assert!(top < ch.ceiling - 0.05, "the last chamber reaches {top:.3}, the ceiling {:.3}", ch.ceiling);
+        check_chambers(&tp, ch, &ctx, &values);
+    }
+
     /// A chambered tire's walls, chambers and spokes ([`a_hollow_tire_keeps_a_wall_inside_its_shoulder_in_every_class_and_tread`]).
     fn check_chambers(tp: &TirePlan, ch: &Chambers, ctx: &Ctx, values: &Value) {
         let (pr, lean) = (&ctx.printer, tp.sec.lean);
@@ -703,9 +750,11 @@ mod tests {
                     assert!(dr.abs().atan2(dz.abs()) <= lean + 1e-9, "{values}: chamber {i}'s roof from {a:?} to {b:?} looks down past the lean");
                 }
             }
-            // The arch's apex touches the ceiling.
+            // The arch's apex touches the ceiling, but the last chamber's where the inner
+            // shoulder's chamfer cuts it lower; none rises past it.
             let top = cell.iter().map(|p| p[1]).fold(f64::MIN, f64::max);
-            assert!((top - ch.ceiling).abs() < 1e-9, "{values}: chamber {i} stops {:.3} under the ceiling", ch.ceiling - top);
+            let last = i == ch.cells.len() - 1;
+            assert!(top <= ch.ceiling + 1e-9 && (last || (top - ch.ceiling).abs() < 1e-9), "{values}: chamber {i} stops {:.3} under the ceiling", ch.ceiling - top);
         }
         // The spokes' sections: each chamber's grown SPOKE_PAST into the walls round it, so the
         // spoke fills the chamber across and joins every wall, and stays inside the tire, a wall
@@ -754,16 +803,26 @@ mod tests {
         let k = tp.lean.tan();
         for (i, lug) in tp.lugs.iter().enumerate() {
             let low = lug.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
-            assert_eq!(tp.tips.iter().any(|t| t.lug == i), low > 1e-6, "{values}: lug {i}'s tip");
+            // Under every lug that stands off the bed, but where lugs wedged together leave none.
+            let has = tp.tips.iter().any(|t| t.lug == i);
+            let wedged = tp.tips.iter().any(|t| t.bands.iter().any(|b| b.held));
+            assert!(if wedged { !has || low > 1e-6 } else { has == (low > 1e-6) }, "{values}: lug {i}'s tip");
         }
         for tip in &tp.tips {
             let lug = &tp.lugs[tip.lug];
             let top = lug.iter().map(|p| p[1]).fold(f64::MIN, f64::max);
             let bands = &tip.bands;
             assert!(tip.from < tip.at[1] && tip.to > tip.at[1] && !bands.is_empty() && bands.len() <= crate::section::TIP_BANDS as usize, "{values}: {tip:?}");
-            assert!((bands[0].z0 - tip.from).abs() < 1e-9 && (bands[bands.len() - 1].z1 - tip.to.min(top)).abs() < 1e-9, "{values}: {tip:?}");
+            // One over the other from just under the tip to the lug's top, but for any held to
+            // nothing between lugs wedged together, and each at least TIP_LEAST across.
+            let held = bands.iter().any(|b| b.held);
+            assert!(held || ((bands[0].z0 - tip.from).abs() < 1e-9 && (bands[bands.len() - 1].z1 - tip.to.min(top)).abs() < 1e-9), "{values}: {tip:?}");
+            assert!(bands[0].z0 >= tip.from - 1e-9 && bands[bands.len() - 1].z1 <= tip.to.min(top) + 1e-9, "{values}: {tip:?}");
             for (a, b) in bands.iter().zip(bands.iter().skip(1)) {
-                assert!((a.z1 - b.z0).abs() < 1e-9 && a.back + a.on > 0.0, "{values}: {tip:?}");
+                assert!(if held { a.z1 <= b.z0 + 1e-9 } else { (a.z1 - b.z0).abs() < 1e-9 }, "{values}: {tip:?}");
+            }
+            for b in bands {
+                assert!(b.z0 < b.z1 && b.back + b.on >= crate::section::TIP_LEAST - 1e-9, "{values}: {tip:?}");
             }
             let under = |z: f64| crate::section::TIP_START + (z - tip.from) * k < tp.lug_height - 1e-6;
             for band in bands {
@@ -773,8 +832,8 @@ mod tests {
                         continue;
                     }
                     let (cut_lo, cut_hi) = (tip.at[0] - band.back, tip.at[0] + band.on);
-                    // It takes all of its lug here.
-                    if let Some((lo, hi)) = crate::section::lug_span(lug, z) {
+                    // It takes all of its lug here, unless held short of a lug beside it.
+                    if let Some((lo, hi)) = crate::section::lug_span(lug, z).filter(|_| !band.held) {
                         assert!(lo >= cut_lo - 1e-6 && hi <= cut_hi + 1e-6, "{values}: the chamfer under lug {}'s tip misses it at z = {z:.2}: {lo:.2}..{hi:.2} against {cut_lo:.2}..{cut_hi:.2}", tip.lug);
                     }
                     // And no other.
