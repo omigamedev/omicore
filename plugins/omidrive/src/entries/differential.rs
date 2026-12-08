@@ -23,6 +23,7 @@ use crate::drive;
 use crate::{Failure, Host};
 use omicore::bore::{print_backlash, Bore};
 use omicore::gear::BevelGear;
+use omicore::grain::{self, Grain};
 use omicore::hardware::{Bearing, BEARINGS};
 use omicore::kit::{end_cone_height, print_point};
 use omicore::model::{Place, Run, V3};
@@ -750,12 +751,14 @@ pub fn build(run: &mut Run, ctx: &Ctx, d: &Diff, at: Place, on: Option<usize>, j
     // The case's halves.
     let (ca, _) = run.part(&next())?;
     build_half(run, d, 0)?;
+    run.layers(case_grain(ctx, d));
     run.place(ca, Place::shift([0.0, 0.0, -c.h[0]]).then(&at));
     let place_b = Place::about_x(PI).then(&Place::shift([0.0, 0.0, c.h[1]])).then(&at);
     let cb = match d.spec.layout {
         Layout::Side => {
             let (cb, _) = run.part(&next())?;
             build_half(run, d, 1)?;
+            run.layers(case_grain(ctx, d));
             run.place(cb, place_b);
             cb
         }
@@ -766,6 +769,7 @@ pub fn build(run: &mut Run, ctx: &Ctx, d: &Diff, at: Place, on: Option<usize>, j
         Ring::Bevel(b) => {
             let (part, name) = b.build(run)?;
             build_ring_extras(run, ctx, d, b, &name)?;
+            run.layers(ctx.grain("on its back face").load(b.teeth()).load(grain::hoop("the case's pins' holes", grain::Z)));
             (part, Place::about_x(PI).then(&Place::shift([0.0, 0.0, -c.h[0]])))
         }
         Ring::Spur(s) => {
@@ -773,6 +777,7 @@ pub fn build(run: &mut Run, ctx: &Ctx, d: &Diff, at: Place, on: Option<usize>, j
             let holes: Vec<Piece> = c.pins.at.iter().map(|p| circle(*p, c.pins.hole / 2.0)).collect();
             extrude(run, &name, "pin holes", Plane::Across(-0.5), &holes, s.face + 1.0, Op::Cut, json!({}))?;
             run.print_face(s.print_point(0.0))?;
+            run.layers(ctx.grain("flat").load(s.teeth()).load(grain::hoop("the case's pins' holes", grain::Z)));
             (part, Place::shift([0.0, 0.0, -s.face / 2.0]))
         }
     };
@@ -783,6 +788,7 @@ pub fn build(run: &mut Run, ctx: &Ctx, d: &Diff, at: Place, on: Option<usize>, j
         Some(Ring::Bevel(p)) => {
             let (part, _) = p.build(run)?;
             run.print_face(p.print_point(FRAC_PI_4))?;
+            run.layers(gear_grain(ctx, p.toe_down, p.teeth()));
             let Ring::Bevel(r) = &d.ring else { unreachable!() };
             let z_apex = -c.h[0] - r.apex();
             let zp = f64::from(p.gear.teeth);
@@ -793,6 +799,7 @@ pub fn build(run: &mut Run, ctx: &Ctx, d: &Diff, at: Place, on: Option<usize>, j
         Some(Ring::Spur(p)) => {
             let (part, _) = p.build(run, PI - PI / f64::from(p.gear.teeth))?;
             run.print_face(p.print_point(0.0))?;
+            run.layers(gear_grain(ctx, false, p.teeth()));
             run.place(part, Place::shift([d.centre_distance, 0.0, -p.face / 2.0]).then(&at));
             next();
             Some(part)
@@ -812,12 +819,14 @@ pub fn build(run: &mut Run, ctx: &Ctx, d: &Diff, at: Place, on: Option<usize>, j
             extrude(run, &name, "hub", Plane::Across(side.front_z()), &hub, hh, Op::Join, json!({}))?;
         }
         run.print_face(side.print_point(0.0))?;
+        run.layers(gear_grain(ctx, side.toe_down, side.teeth()));
         run.place(sa, side_places[0].then(&at));
         let sb = run.again(sa, side_places[1].then(&at))?;
         sides = [sa, sb];
         next();
         let (s0, _) = spider.build(run)?;
         run.print_face(spider.print_point(0.0))?;
+        run.layers(gear_grain(ctx, spider.toe_down, spider.teeth()).load(grain::hoop("the cross's arm in its bore", grain::Z)));
         next();
         for (k, place) in spider_places(d).into_iter().enumerate() {
             let place = place.then(&at);
@@ -837,6 +846,7 @@ pub fn build(run: &mut Run, ctx: &Ctx, d: &Diff, at: Place, on: Option<usize>, j
     for s in &d.stubs {
         let (part, _) = run.part(&next())?;
         build_stub(run, s)?;
+        run.layers(ctx.grain("lying on its flat").up(grain::Y).load(grain::twist("the shaft", grain::Z)));
         built.push(part);
     }
     for k in 0..if d.stubs.is_empty() { 0 } else { 2 } {
@@ -856,7 +866,7 @@ pub fn build(run: &mut Run, ctx: &Ctx, d: &Diff, at: Place, on: Option<usize>, j
     let mut cups = Vec::new();
     if let Some((plan, bone)) = &d.cup {
         let (cup, _) = run.part(&next())?;
-        build_cup(run, plan, bone, 0, false)?;
+        build_cup(run, ctx, plan, bone, 0, false)?;
         for k in 0..2 {
             let end = if k == 0 { -(c.h[0] + ring_height(&d.ring) + d.spec.outboard) } else { c.h[1] + d.spec.outboard };
             let orient = if k == 0 { Place::about_x(PI) } else { Place::HOME };
@@ -1063,6 +1073,27 @@ fn build_half(run: &mut Run, d: &Diff, k: usize) -> Result<(), Failure> {
     Ok(())
 }
 
+/// A case half's grain, standing on its outer end: the ring's torque twists it about its axis across
+/// its layers, to the cross's grooves in its split face (or a spool's keys), against what both
+/// printed outdrive shafts carry together; the cross presses on its grooves' sides; its pins and
+/// shafts stand in their holes.
+fn case_grain(ctx: &Ctx, d: &Diff) -> Grain {
+    let c = &d.case;
+    let inner = if d.spec.open { c.cavity } else { c.bore.reach() };
+    // Two shafts' torque: a shaft 2^(1/3) as thick.
+    let shaft = d.spec.shaft / 2.0 * 2f64.cbrt();
+    let mut g = ctx.grain("standing on its outer end").load(ctx.hub_twist(grain::twist("the case", grain::Z), inner, c.r_out, shaft)).load(grain::hoop("the pins' and shafts' holes", grain::Z));
+    if d.cross.is_some() {
+        g = g.load(grain::press("the cross's grooves", grain::X));
+    }
+    g
+}
+
+/// A gear's grain: flat on a face, or a bevel on its back or its toe, and its teeth.
+fn gear_grain(ctx: &Ctx, toe_down: bool, teeth: omicore::grain::Load) -> Grain {
+    ctx.grain(if toe_down { "on the flat across its toe" } else { "on its back face" }).load(teeth)
+}
+
 /// The side ring's pin holes through its web, at the same angles seen turned over, and its print
 /// face on its back, between them.
 fn build_ring_extras(run: &mut Run, _ctx: &Ctx, d: &Diff, ring: &Bevel, name: &str) -> Result<(), Failure> {
@@ -1115,6 +1146,10 @@ fn build_cross(run: &mut Run, ctx: &Ctx, d: &Diff, cross: &Cross, at: &Place, ne
     }
     // On the first arm's flat, halfway out.
     run.print_face([round(cross.reach / 2.0), 0.0, round(cross.bed)])?;
+    // Flat on its arms, which the spiders shear and bend where they leave the case's grooves.
+    let a = cross.arms[0];
+    let arm = [a.cos(), a.sin(), 0.0];
+    run.layers(ctx.grain("flat on its arms").load(grain::shear("the arms", arm)).load(grain::bend("the arms", arm)));
     run.place(part, *at);
     parts.push(part);
     Ok(parts)
@@ -1144,6 +1179,7 @@ fn build_pins(run: &mut Run, ctx: &Ctx, d: &Diff, p: &Pins, stem: &str, z0: f64,
         let bed = s.bed(ctx.lean());
         extrude(run, &name, "pin", Plane::Across(0.0), &s.outline(bed), p.length, Op::New, json!({}))?;
         run.print_face([0.0, round(bed), round(p.length / 2.0)])?;
+        run.layers(ctx.grain("lying on a flat").up(grain::Y).load(grain::shear("the pin", grain::Z)));
     }
     let mut parts = Vec::new();
     for (k, xy) in p.at.iter().enumerate() {

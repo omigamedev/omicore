@@ -11,7 +11,8 @@
         "gearbox": {
           "hardware": [
             "4 × bearing MR105ZZ (5 × 10 × 4): the top shaft's two and the differential's two",
-            "4 × M3 × 30 socket head screws joining the halves, through half B into half A",
+            "4 × M3 × 35 socket head screws joining the halves, through half B into half A's floor",
+            "1 × M3 × 35 socket head screw through the idler's journal, from half B into half A's floor",
             "4 × M3 × 5 socket head screws for the motor (3 deep into its face at most); its other 2 holes lie by the boss, whose slot leaves their screws no seat"
           ]
         }
@@ -20,12 +21,12 @@
     "model": {
       "body_count": 27,
       "total": {
-        "volume_mm3": 160955.5
+        "volume_mm3": 160174.5
       },
       "bodies": [
         {
           "name": "Gearbox half A",
-          "volume_mm3": 53896.89,
+          "volume_mm3": 53387.06,
           "bbox": {
             "min": [
               -61.1,
@@ -41,7 +42,7 @@
         },
         {
           "name": "Gearbox half B",
-          "volume_mm3": 43895.79,
+          "volume_mm3": 43627.08,
           "bbox": {
             "min": [
               -14.1,
@@ -329,7 +330,7 @@
         },
         {
           "name": "Gearbox diff cup 17.5",
-          "volume_mm3": 4649.339,
+          "volume_mm3": 4648.089,
           "bbox": {
             "min": [
               53.25,
@@ -345,7 +346,7 @@
         },
         {
           "name": "Gearbox diff cup 17.5 (Gearbox diff cup 17.5:2)",
-          "volume_mm3": 4649.339,
+          "volume_mm3": 4648.089,
           "bbox": {
             "min": [
               53.25,

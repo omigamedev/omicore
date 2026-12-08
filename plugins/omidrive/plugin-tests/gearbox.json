@@ -29,12 +29,12 @@
     "model": {
       "body_count": 31,
       "total": {
-        "volume_mm3": 157478.5
+        "volume_mm3": 157139.0
       },
       "bodies": [
         {
           "name": "Gearbox half A",
-          "volume_mm3": 50003.9,
+          "volume_mm3": 49823.42,
           "bbox": {
             "min": [
               -60.5,
@@ -50,7 +50,7 @@
         },
         {
           "name": "Gearbox half B",
-          "volume_mm3": 44069.69,
+          "volume_mm3": 43913.21,
           "bbox": {
             "min": [
               -14.1,
@@ -402,7 +402,7 @@
         },
         {
           "name": "Gearbox diff cup 17.5",
-          "volume_mm3": 4649.339,
+          "volume_mm3": 4648.089,
           "bbox": {
             "min": [
               53.25,
@@ -418,7 +418,7 @@
         },
         {
           "name": "Gearbox diff cup 17.5 (Gearbox diff cup 17.5:2)",
-          "volume_mm3": 4649.339,
+          "volume_mm3": 4648.089,
           "bbox": {
             "min": [
               53.25,

@@ -13,6 +13,7 @@ use super::{extrude, round, Op};
 use crate::Failure;
 use omicore::bore::{Bore, Shape};
 use omicore::gear::{BevelGear, Blank, SpurGear};
+use omicore::grain::{self, Load};
 use omicore::model::{Run, V3};
 use omicore::outline::{polygon, Piece, P};
 use omicore::sketch::{Plane, Sketch};
@@ -141,6 +142,14 @@ impl Bevel {
         [round(r * at.cos()), round(r * at.sin()), round(z)]
     }
 
+    /// Its teeth, bent by their mate's push: a tooth stands out of the pitch cone, square to it,
+    /// leaning the pitch angle from the layers of a gear printed on either face. A flat cone's teeth
+    /// lie in them; a steep one's (a ring's, a side gear's) stand.
+    pub fn teeth(&self) -> Load {
+        let d = self.gear.pitch_angle();
+        grain::bend("the teeth", [d.cos(), 0.0, d.sin()])
+    }
+
     /// Builds it as a part of its own, about its own origin, standing on its back face with a tooth
     /// on +X at the heel: the teeth lofted to the apex (or, in a preview, to a section beyond the
     /// toe), cut to the blank, and a bore of any shape but round cut through. Its print face is the
@@ -214,6 +223,11 @@ impl Spur {
         pieces.extend(self.bore.outline([0.0, 0.0], 0.0));
         extrude(run, &name, "teeth", Plane::Across(0.0), &pieces, self.face, Op::New, json!({}))?;
         Ok((part, name))
+    }
+
+    /// Its teeth, bent by their mate's push: lying flat, each stands out from the axis in the layers.
+    pub fn teeth(&self) -> Load {
+        grain::bend("the teeth", grain::X)
     }
 
     /// A point on the face it lies on, midway between the bore and the roots, at angle `at`.
