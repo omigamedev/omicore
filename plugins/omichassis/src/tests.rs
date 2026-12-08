@@ -1096,6 +1096,65 @@ fn a_shock_tower_prints_on_its_end_its_plate_and_foot_bending_along_their_layers
 }
 
 #[test]
+fn a_body_post_s_root_is_tapered_to_carry_across_its_layers_what_the_plain_post_carries_along_them() {
+    // Measured on the section revolved: its radius at each height over the base, the body's push
+    // at the top clip's hole: s · (d(z) / d)³ · lever / (lever − z) at the least. The taper ends
+    // 2 mm under the lowest clip's hole, and the root and its foot stand a millimetre clear of the
+    // base's holes.
+    for (n, params, material, share, sized) in [
+        (10, json!({"kind": "post"}), "PETG", 0.46, true),
+        (10, json!({"kind": "post"}), "PLA", 0.55, true),
+        (10, json!({"kind": "post"}), "ASA", 0.29, true),
+        (8, json!({"kind": "post", "grid": "toy"}), "PETG", 0.46, false),
+        (28, json!({"kind": "post"}), "PETG", 0.46, true),
+        (10, json!({"kind": "post", "post_diameter": 9, "height": 40}), "PETG", 0.46, true),
+    ] {
+        let mut h = Fake::default();
+        h.set_param("omi_scale", &n.to_string(), "");
+        h.set_param("print_material", material, "");
+        let out = build(&mut h, "bracket", params.clone()).unwrap();
+        let label = format!("1/{n} {params} {material}");
+        let post = out["components"][0].as_str().unwrap().to_string();
+        let section = h.sketch(&format!("{post} post section")).unwrap();
+        let t = num(&out["thickness_mm"]);
+        let d = num(&out["post_mm"]["diameter"]);
+        // The clips' holes, their centres up the post.
+        let clips = h.sketch(&format!("{post} clip holes profile")).unwrap();
+        let zs: Vec<f64> = clips.iter().filter_map(|p| match p {
+            outline::Piece::Circle { c, r } => Some((c[1], *r)),
+            _ => None,
+        }).map(|(z, _)| z).collect();
+        let clip_r = clips.iter().find_map(|p| match p {
+            outline::Piece::Circle { r, .. } => Some(*r),
+            _ => None,
+        }).unwrap();
+        let (top_clip, low_clip) = (zs.iter().copied().fold(f64::NEG_INFINITY, f64::max), zs.iter().copied().fold(f64::INFINITY, f64::min));
+        let lever = top_clip - t;
+        // Its radius at a height: the section's furthest point out there, every 0.01 mm.
+        let radius = |z: f64| (0..2000).map(|i| f64::from(i) * 0.01).filter(|r| outline::clearance(&section, [*r, z]) > 0.0).fold(0.0, f64::max) + 0.005;
+        let least = (0..200).map(|i| {
+            let z = lever * f64::from(i) / 200.0 + 0.01;
+            let k = 2.0 * radius(t + z) / d;
+            // Above the 45° foot, which the reply does not count.
+            share * k.powi(3) * lever / (lever - z)
+        }).fold(f64::INFINITY, f64::min);
+        let (verdict, line) = grain_line(&out, "Body post", "the post:");
+        let said = number_after(&line, "carries across its layers ");
+        assert!(least + 0.02 >= said && least <= said + 0.2, "{label}: {said} said, {least} measured: {line}");
+        assert_eq!(verdict == "mitigated", sized, "{label}: {line}");
+        // The post is its own diameter from 2 mm under the lowest clip's hole up.
+        assert!((radius(low_clip - clip_r - 2.0) - d / 2.0).abs() < 0.02, "{label}: {}", radius(low_clip - clip_r - 2.0));
+        // The root and its foot a millimetre clear of the base's holes, a pitch either side.
+        let base = h.sketch(&format!("{post} base profile")).unwrap();
+        let hole = base.iter().filter_map(|p| match p {
+            outline::Piece::Circle { c, r } => Some((c[0].abs() - r, *r)),
+            _ => None,
+        }).fold(f64::INFINITY, |m, (edge, _)| m.min(edge));
+        assert!(hole - radius(t) >= 1.0 - 0.02, "{label}: {} {}", hole, radius(t));
+    }
+}
+
+#[test]
 fn channels_gussets_and_bumpers_lie_flat_on_their_widest_face() {
     let (h, out) = built("bracket", json!({"kind": "channel"}));
     assert_eq!(out["components"], json!(["U channel 3 x 10"]));
@@ -1828,7 +1887,11 @@ const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
         "the ears, pushed at the pin along it and across it: standing across the layers and bent, which pulls them apart, and short of its load: buttressed 0 mm in front and 2.5 mm behind at the base, the ear carries across its layers 0.52 times",
         "a pin turned 15° and tilted 15° (arm-steep-pin) stands its front ear 19.9 mm tall, and the arm swings in front of it, so it has no front buttress (OmiChassis 1): every other mount's ears are buttressed to 1",
     ),
-    ("Body post", "the post:", "the reply already says to print it in PETG or nylon with four walls; fix scheduled (OmiChassis 2): print it lying, or an M3 rod through it"),
+    (
+        "Body post",
+        "the post: standing across the layers and bent, which pulls them apart, and short of its load:",
+        "its root is tapered to 1 (OmiChassis 2) where the base's holes leave room; on the toy grid at 1/8 they do not, and the reply says to print it in PETG or nylon with four walls",
+    ),
     ("Shock tower", "the tower's plate:", "a tower prints on its end (OmiChassis 3), its plate bending along its layers, but on a printer too short for its width it prints lying, as before"),
     (
         "C-hub",
@@ -1883,6 +1946,8 @@ fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
     ] {
         runs.push((format!("{entry} {params}"), entry.to_string(), params, None));
     }
+    // A body post on the toy grid at 1/8, its root as wide as the base's holes let it be.
+    runs.push(("a body post on the toy grid at 1/8".into(), "bracket".into(), json!({"kind": "post", "grid": "toy"}), Some("scale-8.sc".into())));
     // A tower wider than a short printer is tall, which prints lying.
     runs.push(("a tower on a short printer".into(), "bracket".into(), json!({"kind": "tower", "height": 30, "holes_b": 1}), Some("short printer".into())));
     let mut broken = Vec::new();

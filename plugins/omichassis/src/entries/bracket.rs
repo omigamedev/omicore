@@ -205,6 +205,27 @@ pub struct Post {
     pub foot: f64,
     pub clip: f64,
     pub clips: Vec<f64>,
+    /// Its root's diameter on the base, tapering in a straight line to the post's `taper` up it,
+    /// and what it then carries ([`post_times`]), pushed at its top clip's hole, `lever` up.
+    pub root: f64,
+    pub taper: f64,
+    pub lever: f64,
+    pub times: f64,
+}
+
+/// What a body post `d` across carries across its layers, tapered from `root` across on its base
+/// to d `taper` up it, as a share of what the plain post carries along them, both pushed `lever`
+/// over the base: the least over its height. A round section bends as its diameter cubed, so at a
+/// height z it is s · (d(z) / d)³ · lever / (lever − z).
+pub fn post_times(d: f64, root: f64, taper: f64, lever: f64, share: f64) -> f64 {
+    const STEPS: u32 = 400;
+    (0..STEPS)
+        .map(|i| {
+            let z = lever * f64::from(i) / f64::from(STEPS);
+            let at = root + (d - root) * (z / taper.max(1e-9)).min(1.0);
+            share * (at / d).powi(3) * lever / (lever - z)
+        })
+        .fold(f64::INFINITY, f64::min)
 }
 
 /// A servo mount: its case centred on the origin between two posts.
@@ -500,14 +521,65 @@ fn post_of(p: &Params, ctx: &Ctx, grid: &Grid, holes: &Holes, edge: f64, t: f64)
     }
     let height = if p.num("height") > 0.0 { p.num("height") } else { ctx.scale.size(60.0, 15.0, 1.0) };
     let bar = edge.max(d / 2.0 + 1.5);
-    let foot = (bar - d / 2.0).min(grid.pitch - r - 1.0 - d / 2.0).clamp(0.0, 3.0);
+    let plain_foot = (bar - d / 2.0).min(grid.pitch - r - 1.0 - d / 2.0).clamp(0.0, 3.0);
     let top = t + height;
     // A clip's hole 4 under the top, then every 5 mm down its top 25, clear of the foot.
-    let clips: Vec<f64> = (0..5).map(|k| top - 4.0 - 5.0 * f64::from(k)).filter(|&z| z - clip / 2.0 >= t + foot + 1.0 - 1e-9).collect();
+    let clips: Vec<f64> = (0..5).map(|k| top - 4.0 - 5.0 * f64::from(k)).filter(|&z| z - clip / 2.0 >= t + plain_foot + 1.0 - 1e-9).collect();
     if clips.is_empty() {
         return Err(Failure::Input("height", format!("is {} mm: a body post takes its clip's hole 4 mm under its top, above its foot", mm(height))));
     }
-    Ok(Post { diameter: d, height, bar, foot, clip, clips })
+    // The body pushes it at a clip's hole, the top one the furthest up. Its root is as thick as
+    // carrying across its layers what the plain post carries along them needs, a millimetre clear
+    // of the base's holes, and it tapers in a straight line to the post as far up as the plain
+    // post needs no more (lever (1 − s), and 2% over); the clips' holes the body's shell sits
+    // under are those 2 mm (a chosen room for the shell) above that.
+    let mut clips = clips;
+    let lever = clips[0] - t;
+    let share = grain::across(&pr.material).map_or(1.0, |a| a.0);
+    let widest = 2.0 * (grid.pitch - r - 1.0);
+    let (root, taper) = if share >= 1.0 {
+        (d, 0.0)
+    } else {
+        let mut taper = lever * (1.0 - share) * 1.02;
+        let sized = |root: f64, taper: f64| post_times(d, root, taper, lever, share) >= 1.0;
+        let root = if !sized(widest, taper) {
+            // As wide as the base's holes let it be, and tapering further up where that sizes it,
+            // to under the top clip's hole at most.
+            let most = lever - clip / 2.0 - 2.0;
+            if sized(widest, most) {
+                let (mut lo, mut hi) = (taper, most);
+                for _ in 0..40 {
+                    let mid = (lo + hi) / 2.0;
+                    if sized(widest, mid) {
+                        hi = mid;
+                    } else {
+                        lo = mid;
+                    }
+                }
+                taper = (hi * 10.0).ceil() / 10.0;
+            } else {
+                taper = taper.max(most.min(lever * (1.0 - share) * 1.5));
+            }
+            widest
+        } else {
+            let (mut lo, mut hi) = (d, widest);
+            for _ in 0..40 {
+                let mid = (lo + hi) / 2.0;
+                if sized(mid, taper) {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            ((hi * 10.0).ceil() / 10.0).min(widest)
+        };
+        let first = clips[0];
+        clips.retain(|&z| z == first || z - clip / 2.0 - 2.0 >= t + taper - 1e-9);
+        (root, taper)
+    };
+    let foot = (bar - root / 2.0).min(grid.pitch - r - 1.0 - root / 2.0).clamp(0.0, 3.0);
+    let times = if taper > 0.0 { post_times(d, root, taper, lever, share) } else { share };
+    Ok(Post { diameter: d, height, bar, foot, clip, clips, root, taper, lever, times })
 }
 
 fn mount_of(s: Servo, ctx: &Ctx, grid: &Grid, holes: &Holes, edge: f64) -> Result<Mount, Failure> {
@@ -700,7 +772,18 @@ fn bracket_grain(ctx: &Ctx, plan: &Plan) -> grain::Grain {
         Shape::Channel(_) => ctx.grain("on its base, opening upward").load(grain::bend("the walls", grain::Z)).load(grain::bend("the base", grain::X)),
         Shape::Gusset { .. } | Shape::Steering { .. } => ctx.grain("flat").load(grain::bend("the plate", grain::X)),
         Shape::Clamp(_) => ctx.grain("standing on its base").load(grain::hoop("the ring round the tube", grain::Z)).load(grain::press("the ears under the screw", grain::Y)).load(grain::bend("the tab", grain::X)),
-        Shape::Post(_) => ctx.grain("standing on its base").load(grain::bend("the post", grain::Z)),
+        Shape::Post(post) => {
+            let how = format!(
+                "{} mm across on its base, tapering to {} mm {} mm up, it carries across its layers {:.2} times what the plain post carries along them, where that is least, pushed at its top clip's hole, {} mm up",
+                mm(post.root),
+                mm(post.diameter),
+                mm(post.taper),
+                (post.times * 100.0).floor() / 100.0,
+                mm(post.lever)
+            );
+            let load = grain::bend("the post", grain::Z);
+            ctx.grain("standing on its base").load(if post.times >= 1.0 { load.sized(how) } else { load.short(how) })
+        }
         Shape::Servo(_) => ctx.grain("standing on its base").load(grain::bend("the posts", grain::Z)).load(grain::thread("the servo screws' pilots", grain::Z)),
         Shape::Bumper { .. } => grain::Grain::new("TPU 95A", "flat").load(grain::bend("the bumper", grain::X)),
     }
@@ -935,13 +1018,20 @@ fn build_body_post(run: &mut Run, name: &str, ctx: &Ctx, plan: &Plan, post: &Pos
     };
     let at = face_point(&base(c), holes[0], [0.0, 0.0], "post_diameter")?;
     slab(run, name, "base", Hand::DRAWN, &base, t, c, Op::New)?;
-    let (rp, top) = (post.diameter / 2.0, t + post.height);
-    // A 45° foot from the base up to the post, then the post.
-    revolve(run, name, "post", Hand::DRAWN, [0.0, 0.0], &[polygon(&[[0.0, t - 0.01], [rp + post.foot, t - 0.01], [rp, t + post.foot], [rp, top], [0.0, top]])], Op::Join)?;
+    let (rp, top, r0) = (post.diameter / 2.0, t + post.height, post.root / 2.0);
+    // A 45° foot from the base up to the root, the root tapering to the post, then the post.
+    let mut profile = vec![[0.0, t - 0.01], [round(r0 + post.foot), t - 0.01], [round(r0), round(t + post.foot)]];
+    if post.taper > post.foot {
+        profile.push([round(rp), round(t + post.taper)]);
+    }
+    profile.extend([[round(rp), top], [0.0, top]]);
+    revolve(run, name, "post", Hand::DRAWN, [0.0, 0.0], &[polygon(&profile)], Op::Join)?;
     let centres: Vec<P> = post.clips.iter().map(|&z| [0.0, z]).collect();
     holes_along_y(run, name, "clip holes", ctx, &centres, post.clip, rp + 0.5, post.diameter + 1.0)?;
-    notes.push("a post printed standing is weakest across its layers at its foot: print it in PETG or nylon with four walls".into());
-    out["post_mm"] = json!({"diameter": round(post.diameter), "height": round(post.height), "clip_holes": post.clips.len(), "clip_hole_drawn": round(post.clip)});
+    if post.times < 1.0 {
+        notes.push("a post printed standing is weakest across its layers at its foot: print it in PETG or nylon with four walls".into());
+    }
+    out["post_mm"] = json!({"diameter": round(post.diameter), "height": round(post.height), "clip_holes": post.clips.len(), "clip_hole_drawn": round(post.clip), "root": round(post.root), "taper": round(post.taper)});
     Ok(at)
 }
 
@@ -1150,7 +1240,7 @@ mod tests {
                         other => panic!("1/{n} {values}: {other:?}"),
                     };
                     let Shape::Post(post) = &plan.shape else { panic!() };
-                    let gap = plan.grid.pitch - plan.holes.diameter / 2.0 - (post.diameter / 2.0 + post.foot);
+                    let gap = plan.grid.pitch - plan.holes.diameter / 2.0 - (post.root.max(post.diameter) / 2.0 + post.foot);
                     assert!(gap >= 1.0 - 1e-9, "1/{n} {values}: {gap}");
                 }
             }
