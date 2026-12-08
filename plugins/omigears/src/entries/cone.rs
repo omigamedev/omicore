@@ -9,6 +9,7 @@ use crate::outline::{polygon, Piece};
 use crate::schema::{choice, flag, int, num, opt, Entry, Field, Opt, Params, When, FAR};
 use crate::sketch::{Plane, Sketch};
 use crate::{Failure, Host};
+use omicore::grain::{self, Grain};
 use serde_json::{json, Value};
 use std::f64::consts::{FRAC_PI_2, PI};
 
@@ -110,7 +111,7 @@ impl Cone {
     /// through it: the cut to the blank's back and front cones is then one SolidCraft's check
     /// accepts, where a sweep's sides of a nearly flat gear make it refuse the result. Spiral teeth
     /// turn as they go, so they are swept with a twist and a scale.
-    fn build(&self, run: &mut Run) -> Result<usize, Failure> {
+    fn build(&self, run: &mut Run, ctx: &Context) -> Result<usize, Failure> {
         let (part, name) = run.part(&self.stem)?;
         let blank = &self.blank;
         let (from, to) = blank.sweep;
@@ -148,7 +149,23 @@ impl Cone {
         // It stands on its back face, the flat ring behind the teeth: out to the back cone.
         let back = blank.corners.iter().filter(|c| c[1].abs() < 1e-9).map(|c| c[0]).fold(0.0, f64::max);
         run.print_face(on_base(bore_reach(&self.bore), back))?;
+        run.layers(self.grain(ctx));
         Ok(part)
+    }
+
+    /// Its loads against its layers. It stands on its back, the only way a cone gear prints without
+    /// supports: each tooth's height runs square to the pitch cone, which rises as far out of the
+    /// layers as the cone's angle from the axis, so a flat pinion's teeth lie in them and a mitre
+    /// gear's slant at 45°.
+    fn grain(&self, ctx: &Context) -> Grain {
+        let delta = self.bevel.pitch_angle();
+        let tooth = [delta.cos(), 0.0, delta.sin()];
+        let what = format!("the teeth, bent at their roots by the mesh, rising {:.0}° out of the layers with the pitch cone", delta.to_degrees());
+        let mut g = ctx.grain("standing on its back").load(grain::bend(what, tooth));
+        if self.bore.is_some() {
+            g = g.load(grain::hoop("the bore, pushed open by its shaft", grain::Z));
+        }
+        g
     }
 
     fn describe(&self) -> Value {
@@ -209,11 +226,11 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Res
     };
     let stems: Vec<String> = std::iter::once(gear.stem.clone()).chain(mate.iter().map(|m| m.stem.clone())).collect();
     let mut run = ctx.start(host, &stems, p)?;
-    let first = gear.build(&mut run)?;
+    let first = gear.build(&mut run, ctx)?;
     let mut bodies = vec![run.body()];
     let mut out = gear.describe();
     if let Some(m) = &mate {
-        let second = m.build(&mut run)?;
+        let second = m.build(&mut run, ctx)?;
         bodies.push(run.body());
         // The gear stands on its back face with a tooth on +X. The mate's axis lies along -X
         // through the gear's apex, its back face towards +X; the two pitch cones touch along the
@@ -263,7 +280,7 @@ fn build_hypoid(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value,
     let stem = format!("Hypoid {} z{}:{} m{} E{} {}", if build_pinion { "pinion" } else { "gear" }, h.gear_teeth, h.pinion_teeth, h.module, h.offset, hand_tag(right));
     let cone = Cone::of(stem.clone(), member.bevel.clone(), Bore::of(p, &BORE, &fit), &BORE, member.twist_rate() * hand, ctx.preview, fit.made_by_printing())?;
     let mut run = ctx.start(host, std::slice::from_ref(&stem), p)?;
-    cone.build(&mut run)?;
+    cone.build(&mut run, ctx)?;
     let body = run.body();
     // The other member's blank is only checked when it is built, with its own inputs.
     let facts = |m: &HypoidMember| {

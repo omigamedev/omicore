@@ -92,6 +92,9 @@ pub enum By {
     Clamp(String),
     /// The feature is sized for its strength across the layers: a thick, filleted or gusseted root.
     Sized(String),
+    /// The feature is too small for its load, whichever way its layers run: a key's flat that
+    /// bears less than the shaft it keys carries. Weak, even the right way to its layers.
+    Short(String),
 }
 
 /// One of a body's main service loads: what it works on (`what`, in the reply's words: "the arm",
@@ -130,6 +133,13 @@ impl Load {
     /// The feature is sized for its strength across the layers: `how` says how.
     pub fn sized(mut self, how: impl Into<String>) -> Load {
         self.by = Some(By::Sized(how.into()));
+        self
+    }
+
+    /// The feature is too small for its load, however its layers run: `how` says by how much.
+    /// Judged weak, so that no line calls it strong for its orientation alone.
+    pub fn short(mut self, how: impl Into<String>) -> Load {
+        self.by = Some(By::Short(how.into()));
         self
     }
 
@@ -288,6 +298,13 @@ pub fn judge(load: &Load, up: V3, material: &str) -> (Verdict, String) {
         Wants::Either => true,
     };
     let what = &load.what;
+    if let (true, Some(By::Short(s))) = (strong, &load.by) {
+        let why = match load.kind {
+            Kind::Press => "pressed, which closes the layers",
+            _ => "the right way to its layers",
+        };
+        return (Verdict::Weak, format!("{what}: {why}, but short of its load: {s}: weak"));
+    }
     if strong {
         let why = match load.kind {
             Kind::Pull => "pulled along the layers",
@@ -331,6 +348,7 @@ pub fn judge(load: &Load, up: V3, material: &str) -> (Verdict, String) {
         return (Verdict::Strong, format!("{what}: {how}, but in {material}, whose layers bond about as well as its lines: strong"));
     }
     match &load.by {
+        Some(By::Short(s)) => (Verdict::Weak, format!("{what}: {how}, and short of its load: {s}: weak, {}", share(material))),
         None => (
             Verdict::Weak,
             format!("{what}: {how}: weak, {}", share(material)),
@@ -340,6 +358,7 @@ pub fn judge(load: &Load, up: V3, material: &str) -> (Verdict, String) {
                 By::Steel(s) => format!("steel carries it: {s}"),
                 By::Clamp(s) => format!("{s} squeezes the layers together"),
                 By::Sized(s) => format!("sized for it: {s}"),
+                By::Short(_) => unreachable!("judged above"),
             };
             (Verdict::Mitigated, format!("{what}: {how}, but {but}"))
         }
@@ -563,6 +582,10 @@ mod tests {
             judge(&bend("the arm", X).steel("a pin"), Z, "PETG").0,
             Verdict::Strong
         );
+        // But one too small for its load is weak, either way to its layers.
+        let (v, line) = judge(&press("the flat", Z).short("it bears 0.2 times the shaft"), Z, "PETG");
+        assert_eq!((v, line.as_str()), (Verdict::Weak, "the flat: pressed, which closes the layers, but short of its load: it bears 0.2 times the shaft: weak"));
+        assert_eq!(judge(&bend("the post", Z).short("thin"), Z, "PETG").0, Verdict::Weak);
     }
 
     #[test]

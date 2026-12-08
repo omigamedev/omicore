@@ -16,8 +16,74 @@
     "model": {
       "body_count": 4,
       "total": {
-        "volume_mm3": 33264.06
-      }
+        "volume_mm3": 33677.81
+      },
+      "bodies": [
+        {
+          "name": "Reducer housing 12 pins",
+          "volume_mm3": 9579.296,
+          "bbox": {
+            "min": [
+              -35.1,
+              -35.1,
+              0.0
+            ],
+            "max": [
+              35.1,
+              35.1,
+              8.0
+            ]
+          }
+        },
+        {
+          "name": "Reducer disc 12 pins",
+          "volume_mm3": 14286.35,
+          "bbox": {
+            "min": [
+              -26.9,
+              -28.1746,
+              0.0
+            ],
+            "max": [
+              29.0021,
+              28.1746,
+              8.0
+            ]
+          }
+        },
+        {
+          "name": "Reducer eccentric 12 pins",
+          "volume_mm3": 2747.08,
+          "bbox": {
+            "min": [
+              -11.0,
+              -11.0,
+              -4.45
+            ],
+            "max": [
+              11.0,
+              11.0,
+              8.0
+            ]
+          }
+        },
+        {
+          "name": "Reducer output 12 pins",
+          "volume_mm3": 7065.08,
+          "bbox": {
+            "min": [
+              -22.0875,
+              -22.0875,
+              8.45
+            ],
+            "max": [
+              22.0875,
+              22.0875,
+              20.45
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }
