@@ -89,8 +89,8 @@ pub fn entry() -> Entry {
             .link(readme::SCREWS)
             .when(faced()),
         flag("vents", "Keep the vents clear", true).help("Widens the boss relief to the screws so the vents in a 540, 550 or 775's face stay open").when(faced()),
-        num("lips", "Snap lips (°)", 15.0, 0.0, 45.0)
-            .help("How far the cradle's walls wrap over the motor, in degrees above its middle. 15, the default, snaps in without straining the walls across their layers in every material (but a 775's in ABS or ASA); steeper holds tighter, and the reply says how steep the walls take. It is their overhang, so it stays within the printer's limit")
+        num("lips", "Snap lips (°)", 20.0, 0.0, 45.0)
+            .help("How far the cradle's walls wrap over the motor, in degrees above its middle. The walls take 20 in PETG and nylon; in PLA, ABS, ASA and PC take 15, which every material takes but a 775's in ABS or ASA. The reply says how steep the walls take. It is their overhang, so it stays within the printer's limit")
             .when(When::Is("style", "clamp")),
         grid_field("Mounting"),
         reference_field("Show the motor", "Adds the motor as a body of its own, where it goes: a reference, not printed. Clear it to make the mount alone"),

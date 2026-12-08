@@ -17,12 +17,12 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 22832.0
+        "volume_mm3": 22973.92
       },
       "bodies": [
         {
           "name": "Battery holder 2xC",
-          "volume_mm3": 22832.0,
+          "volume_mm3": 22973.92,
           "bbox": {
             "min": [
               -29.15,

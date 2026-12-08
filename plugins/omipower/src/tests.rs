@@ -1157,20 +1157,21 @@ const ACCEPTED_WEAK: &[(&str, &str, &[&str], &str)] = &[
     ("Servo mount micro", "the printed pins, the ears pushing on them", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], "as the standard servo's ear mount's (#85)"),
     ("Servo bracket standard", "the printed pins, the ears pushing on them", &["PETG", "PLA", "ABS", "ASA", "PA", "PC"], "as the standard servo's ear mount's (#85)"),
     ("Servo bracket micro", "the printed pins, the ears pushing on them", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], "as the standard servo's ear mount's (#85)"),
-    ("Motor clamp 540", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], "lips steeper than its walls take, asked for: the 15° default snaps in in every material but a 775's in ABS or ASA; past it (23° to 25° in PETG and PA-CF, 18° to 22° in PLA and PC, 18° in ABS and ASA, 28° to 30° in PA) even walls two lines thick strain more than the material takes across its layers snapping over the motor once; the reply names the steepest the walls take, and the cable tie holds the motor without them; #85"),
+    ("Motor clamp 540", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], "lips steeper than its walls take: the 20° default, the recorded one, in ABS, ASA and PC, and in PLA round a 130, 180, 280, 380, 775, 25D or 42 mm brushless; past it 23° to 25° in PETG, 24° to 27° in PA-CF and 30° or more in PA. Even walls two lines thick strain more than the material takes across its layers snapping over the motor once, which ABS and ASA do from 18° (a 775's from 15°), PLA and PC from 20° or 22°; the reply names the steepest the walls take, and the cable tie holds the motor without them; #85"),
     ("Motor clamp 130", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], "as the 540's clamp's (#85)"),
     ("Motor clamp 180", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], "as the 540's clamp's (#85)"),
     ("Motor clamp 280", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], "as the 540's clamp's (#85)"),
     ("Motor clamp 380", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], "as the 540's clamp's (#85)"),
     ("Motor clamp 445", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], "as the 540's clamp's (#85)"),
     ("Motor clamp 550", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], "as the 540's clamp's (#85)"),
-    ("Motor clamp 775", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], "as the 540's clamp's; in ABS and ASA its 15° default too, 0.74% where they take 0.72%, the thinner walls that would take it too weak for the 775 knocked (#85)"),
+    ("Motor clamp 775", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], "as the 540's clamp's; in ABS and ASA from 15°: 0.74% where they take 0.72%, and the thinner walls that would take it too weak for the 775 knocked (#85)"),
     ("Motor clamp 25D", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], "as the 540's clamp's (#85)"),
     ("Motor clamp 37D", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], "as the 540's clamp's (#85)"),
     ("Motor clamp N20", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], "as the 540's clamp's (#85)"),
     ("Motor clamp Brushless 540", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], "as the 540's clamp's (#85)"),
     ("Motor clamp Brushless 2845", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], "as the 540's clamp's (#85)"),
     ("Motor clamp Brushless 42 mm", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], "as the 540's clamp's (#85)"),
+    ("Motor clamp custom", "the walls' lips, flexed out as the motor snaps in", &["ABS", "ASA", "PC"], "a custom motor at the 20° default, a 540's size, in ABS, ASA and PC: as the 540's clamp's (#85)"),
     ("Battery holder 1x18650", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the strain and the hold, and warns, naming a cover or shallower lips; #85"),
     ("Battery holder 1x21700", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PC", "TPU"], "with no cover the lips hold cells this heavy under the 20 g knock at every lipped stretch whose strain the material takes; TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the strain and the hold, and warns, naming a cover or shallower lips; #85"),
     ("Battery holder 1xAA", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the strain and the hold, and warns, naming a cover or shallower lips; #85"),
@@ -1496,10 +1497,10 @@ fn the_standing_parts_are_sized_for_their_loads() {
     // horn's pull, so they reach its top.
     let (_, out) = built("servo-mount", json!({"style": "bracket"}));
     assert_eq!(out["gussets_mm"], json!({"along_plate": 9.6, "up_leg": 20.0}));
-    // A 280's clamp: 2.4 mm walls for its 15° lips; at 30° the thinnest walls strain too much,
+    // A 280's clamp: 1.7 mm walls for its 20° lips; at 30° the thinnest walls strain too much,
     // and the reply names the steepest they take.
     let (_, out) = built("motor-mount", json!({"style": "clamp", "motor": "280"}));
-    assert_eq!(out["cradle_mm"]["walls"], json!(2.4));
+    assert_eq!(out["cradle_mm"]["walls"], json!(1.7));
     assert!(out.get("warnings").is_none());
     let (_, out) = built("motor-mount", json!({"style": "clamp", "motor": "280", "lips": 30}));
     assert!(out["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().starts_with("its lips at 30° strain its walls 2.85% as the 280 can (RE-280RA) snaps in, more than the 1.22% PETG takes across its layers: 23° at most")), "{}", out["notes"]);

@@ -24,8 +24,9 @@ designs = {
 # (file, entry, description, params, design, expected reply values, expected error, boxes, tolerance)
 cases = [
     # Battery holders.
-    # Wires out through the side walls (battery-side-exit) take 13 mm³ off the holder, 0.09 %, and
-    # leave its box and its reply as they were: it and the defaults expect their models to 1e-5.
+    # Wires out through the side walls (battery-side-exit) leave the holder's box as it was and
+    # change its volume by 9 mm³, 0.07 %, its lips' stretches with it: it and the defaults expect
+    # their models to 1e-5.
     ("battery", "battery", "Defaults: two AA side by side in series, printed springs at their − ends, a bridge at +X, grid flanges", {}, None, None, None, True, 1e-5),
     ("battery-aaa-line-strap", "battery", "Four AAA end to end in one cradle, a coil spring taking up their 4.8 mm of spread, strap slots", {"cell": "aaa", "series": 4, "layout": "line", "contact": "spring", "cover": "strap"}, None, {"cell": "AAA", "cells": 4}),
     ("battery-18650-spring-side", "battery", "Two 18650 flat tops in series on coil springs, the wires through the side walls", {"cell": "18650-flat", "contact": "spring", "wire_exit": "side"}, None, {"volts": 7.2}),
