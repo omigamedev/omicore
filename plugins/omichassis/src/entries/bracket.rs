@@ -237,7 +237,7 @@ pub fn flared(flare: &[P], d: f64, z: f64) -> f64 {
 /// its layers what the plain post carries along them (see [`post_times`]), no wider than `widest`,
 /// never widening upward: knots every [`FLARE_STEP`] over the base, each as wide as the post must be
 /// anywhere above the knot before it, so the straight lines between them hold everything above
-/// their lower ends; ending where it is the post.
+/// their lower ends; ending where it is the post; then their upper hull.
 pub fn post_flare(d: f64, widest: f64, lever: f64, share: f64, holes: &[f64], c: f64) -> Vec<P> {
     let ratio = |z: f64, across: f64| {
         let strip = if holes.iter().any(|&h| {
@@ -290,19 +290,23 @@ pub fn post_flare(d: f64, widest: f64, lever: f64, share: f64, holes: &[f64], c:
     if flare.len() == 1 {
         return Vec::new();
     }
-    // Then the post, a step on; knots on a straight line with their neighbours go.
+    // Then the post, a step on. The knots' upper hull, every line over them: a smooth flare, no
+    // narrower anywhere than the knots' lines (each line of the hull stands on or over them).
     flare.push([(z + FLARE_STEP).min(lever), d]);
-    let last = flare.len() - 1;
-    let mut kept: Vec<P> = vec![flare[0]];
-    for i in 1..last {
-        let (a, b, q) = (kept[kept.len() - 1], flare[i + 1], flare[i]);
-        let on = a[1] + (b[1] - a[1]) * (q[0] - a[0]) / (b[0] - a[0]);
-        if (on - q[1]).abs() > 0.005 || on < q[1] {
-            kept.push(q);
+    let mut hull: Vec<P> = Vec::new();
+    for q in flare {
+        while hull.len() >= 2 {
+            let (a, b) = (hull[hull.len() - 2], hull[hull.len() - 1]);
+            // b on or under the line from a to q: it goes.
+            if (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) >= -1e-12 {
+                hull.pop();
+            } else {
+                break;
+            }
         }
+        hull.push(q);
     }
-    kept.push(flare[last]);
-    kept
+    hull
 }
 
 /// The flare's knots apart (mm, chosen: a smooth flare in a few lines).
