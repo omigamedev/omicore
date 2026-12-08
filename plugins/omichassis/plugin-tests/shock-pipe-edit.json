@@ -1,10 +1,11 @@
 {
   "entry": "shock",
-  "description": "The recorded pipe shock, its end pushed 10 mm in, given a 20 mm stroke: changed in place, its pipe cut longer and its parts where a new run puts them, pushed in as far",
+  "description": "The recorded pipe shock (4 coils on its spring), its end pushed 10 mm in, given a 20 mm stroke: changed in place, its pipe cut longer and its parts where a new run puts them, pushed in as far",
   "params": {
     "damper": "oil",
     "shaft": "steel",
     "body": "pipe",
+    "coils": 4,
     "stroke": 20,
     "op": "1"
   },
@@ -18,6 +19,7 @@
           "Shock cap 95 axis",
           "Shock lower cap 95 mount",
           "Shock sleeve 95 mount",
+          "Pipe gauge 13 mount",
           "Pipe 16 x 13 x 55.88 (reference) mount",
           "O-ring 10.5 x 1.5 (reference) mount",
           "O-ring 10.5 x 1.5 (reference) mount 7",
@@ -26,11 +28,11 @@
           "Shock piston 95 mount",
           "Shock end 95 slide",
           "Steel rod 3 x 41.2 (reference) mount",
-          "Spring 37.75 x 64.47 mount",
-          "Spring 37.75 x 64.47 (reference) slide",
-          "Spring 37.75 x 64.47 (reference) slide 15",
-          "Spring 37.75 x 64.47 (reference) slide 16",
-          "Spring 37.75 x 64.47 (reference) slide 17"
+          "Spring 40.35 x 64.28 mount",
+          "Spring 40.35 x 64.28 (reference) slide",
+          "Spring 40.35 x 64.28 (reference) slide 15",
+          "Spring 40.35 x 64.28 (reference) slide 16",
+          "Spring 40.35 x 64.28 (reference) slide 17"
         ],
         "print_faces": [
           "Shock cap 95",
@@ -40,24 +42,24 @@
           "Shock collar 95",
           "Shock piston 95",
           "Shock end 95",
-          "Spring 37.75 x 64.47"
+          "Spring 40.35 x 64.28"
         ]
       }
     },
     "model": {
       "body_count": 17,
       "total": {
-        "volume_mm3": 41231.28
+        "volume_mm3": 46493.37
       },
       "bodies": [
         {
           "name": "Shock cap 95",
-          "volume_mm3": 3332.984,
+          "volume_mm3": 3376.166,
           "bbox": {
             "min": [
               -9.775,
               -9.775,
-              76.325
+              76.125
             ],
             "max": [
               9.775,
@@ -89,12 +91,12 @@
             "min": [
               -10.475,
               -10.475,
-              62.825
+              62.625
             ],
             "max": [
               10.475,
               10.475,
-              76.325
+              76.125
             ]
           }
         },
@@ -103,12 +105,12 @@
           "volume_mm3": 1988.626,
           "bbox": {
             "min": [
-              -43.075,
+              -44.375,
               -6.7,
               0.0
             ],
             "max": [
-              -29.675,
+              -30.975,
               6.7,
               15.0
             ]
@@ -137,12 +139,12 @@
             "min": [
               -6.8272,
               -6.8272,
-              79.6797
+              79.4797
             ],
             "max": [
               6.8272,
               6.8272,
-              81.1671
+              80.9671
             ]
           }
         },
@@ -180,17 +182,17 @@
         },
         {
           "name": "Shock collar 95",
-          "volume_mm3": 3597.195,
+          "volume_mm3": 4267.146,
           "bbox": {
             "min": [
-              -19.875,
-              -19.875,
-              71.825
+              -21.175,
+              -21.175,
+              71.625
             ],
             "max": [
-              19.875,
-              19.875,
-              75.825
+              21.175,
+              21.175,
+              75.625
             ]
           }
         },
@@ -212,16 +214,16 @@
         },
         {
           "name": "Shock end 95",
-          "volume_mm3": 2962.777,
+          "volume_mm3": 3297.426,
           "bbox": {
             "min": [
-              -19.875,
-              -19.875,
+              -21.175,
+              -21.175,
               8.0909
             ],
             "max": [
-              19.875,
-              19.875,
+              21.175,
+              21.175,
               19.35
             ]
           }
@@ -243,82 +245,82 @@
           }
         },
         {
-          "name": "Spring 37.75 x 64.47",
-          "volume_mm3": 11796.34,
+          "name": "Spring 40.35 x 64.28",
+          "volume_mm3": 14161.39,
           "bbox": {
             "min": [
-              29.875,
-              -18.875,
+              31.175,
+              -20.175,
               0.0
             ],
             "max": [
-              67.625,
-              18.875,
-              64.475
+              71.525,
+              20.175,
+              64.275
             ]
           }
         },
         {
-          "name": "Spring 37.75 x 64.47 (reference)",
-          "volume_mm3": 2380.876,
+          "name": "Spring 40.35 x 64.28 (reference)",
+          "volume_mm3": 2843.193,
           "bbox": {
             "min": [
-              -18.875,
-              -18.875,
+              -20.175,
+              -20.175,
               19.35
             ],
             "max": [
-              18.875,
-              18.1599,
-              34.9272
+              20.175,
+              19.4441,
+              35.2007
             ]
           }
         },
         {
-          "name": "Spring 37.75 x 64.47 (reference) (Spring 37.75 x 64.47 (reference):2)",
-          "volume_mm3": 2380.876,
+          "name": "Spring 40.35 x 64.28 (reference) (Spring 40.35 x 64.28 (reference):2)",
+          "volume_mm3": 2843.193,
           "bbox": {
             "min": [
-              -18.875,
-              -18.875,
-              30.8162
+              -20.175,
+              -20.175,
+              30.6583
             ],
             "max": [
-              18.875,
-              18.1599,
-              46.3934
+              20.175,
+              19.4441,
+              46.509
             ]
           }
         },
         {
-          "name": "Spring 37.75 x 64.47 (reference) (Spring 37.75 x 64.47 (reference):3)",
-          "volume_mm3": 2380.876,
+          "name": "Spring 40.35 x 64.28 (reference) (Spring 40.35 x 64.28 (reference):3)",
+          "volume_mm3": 2843.193,
           "bbox": {
             "min": [
-              -18.875,
-              -18.875,
-              42.2825
+              -20.175,
+              -20.175,
+              41.9665
             ],
             "max": [
-              18.875,
-              18.1599,
-              57.8597
+              20.175,
+              19.4441,
+              57.8172
             ]
           }
         },
         {
-          "name": "Spring 37.75 x 64.47 (reference) (Spring 37.75 x 64.47 (reference):4)",
-          "volume_mm3": 2380.876,
+          "name": "Spring 40.35 x 64.28 (reference) (Spring 40.35 x 64.28 (reference):4)",
+          "volume_mm3": 2843.193,
           "bbox": {
             "min": [
-              -18.875,
-              -18.875,
-              53.7487
+              -20.175,
+              -20.175,
+              53.2748
             ],
             "max": [
-              18.875,
-              18.1599,
-              69.3259
+              20.175,
+              19.4441,
+              69.1255
             ]
           }
         }

@@ -211,17 +211,18 @@ grooves' roofs lean 45° so they print without support; the reply names each O-r
 ### A pipe for the body
 
 An oil shock can take a bought **pipe** for its body: a length of PVC pipe or acrylic tube, whose
-extruded bore is smooth and has no layer lines for the oil to weep along. The pipe is cut to the
+extruded bore is smooth and has no layer lines for the oil to weep along. Only oil takes one: a
+pipe asked of another damper is refused, as it holds nothing to seal. The pipe is cut to the
 length the reply gives, its ends square and deburred, and two printed caps close it, each sealed
 by an O-ring of yours.
 
 | Pipe | Outside × bore (mm) |
 |---|---|
-| **To suit the scale** (default) | The metric pipe nearest the printed bore: conduit 16 at 1/10, pressure pipe 16 at 1/8, tube 12 at 1/12. Smaller scales take tube 10, whose caps need a shock 69 mm long or more: the refusal names the length |
+| **To suit the scale** (default) | The metric pipe nearest the printed bore that builds: conduit 16 at 1/10, pressure pipe 16 at 1/8, tube 12 at 1/12. Smaller scales need a longer shock than their own: the refusal names the length, 76 mm for tube 12 |
 | **Conduit 16, 20, 25** | Rigid PVC electrical conduit (EN 61386): 16 × 13, 20 × 16.9, 25 × 21.4 |
 | **Pressure pipe 16, 20** | PVC-U PN16 (EN 1452): 16 × 13.6, 20 × 17 |
 | **1/2" schedule 40** | 21.3 × 15.3 (ASTM D1785, the average bore) |
-| **Tube 10, 12** | Acrylic or PVC tube with a 1 mm wall: 10 × 8, 12 × 10 |
+| **Tube 12** | Acrylic or PVC tube with a 1 mm wall: 12 × 10. A 10 × 8 tube's plug is too small for a screw to hold clear of the shaft |
 
 A pipe is made to its outside diameter, and its bore depends on the maker, so give the bore you
 measure in **Bore** and any other pipe's outside in **Pipe outside Ø**. The shock comes with a
@@ -231,7 +232,11 @@ with a light push is the bore.
 Each cap is a **plug** in the bore with an O-ring round it, which seals on the smooth bore with no
 movement (a static seal), and a **skirt** over the pipe. Two M2 self-tapping screws hold each cap.
 They go through the skirt and the pipe's wall into the plug, beside the O-ring away from the oil.
-The skirt's holes guide the drill, so the holes in the pipe line up. The lower cap's shaft hole
+The skirt's holes guide the drill, so the holes in the pipe line up. Each screw is the longest
+standard length its hole takes, so it never bottoms out, with 1.5 mm of its thread in the plug
+at least and its tip two lines clear of the shaft's hole; the reply names it (M2 × 6 on conduit
+16). The pan heads stand 1.6 mm proud of the skirt, which is too thin to sink them, so the spring
+is made, or a bought one asked, half a millimetre clear of them. The lower cap's shaft hole
 has the shaft's O-ring, which seals on the moving shaft (a dynamic seal). Its groove is in the same
 layers as the pipe's O-ring groove, so no layer of the print leads from the oil past a seal. The
 collar's thread is on a printed **sleeve** that slides on the pipe under the upper cap. The spring
@@ -249,7 +254,8 @@ The glands follow Parker's O-ring handbook:
 
 With the **Caps' O-rings** and the **Shaft's O-ring** left to suit, the shock picks the sizes. Give
 the cord and the inside Ø of rings you have, metric or AS568 (1.78, 2.62). A ring that cannot keep
-these rules is refused, and the refusal names the inside diameters that would fit. The reply gives
+these rules is refused, and the refusal names the inside diameters that would fit, and a ring of
+them at a half millimetre, as they are sold. The reply gives
 each ring's squeeze, stretch and fill. On conduit 16 at 1/10 it is two 10.5 × 1.5 rings on the
 caps (22 % squeeze, 1.7 % stretch) and a 3 × 1 on the 3 mm shaft (15 %). Use NBR or EPDM rings
 with silicone shock oil. Silicone (VMQ) rings swell in it.
@@ -257,7 +263,7 @@ with silicone shock oil. Silicone (VMQ) rings swell in it.
 There is no bleed screw. Fill the pipe with the shaft fully out to the depth the reply gives, then
 push the upper cap in. The air leaves through the screws' holes until the ring passes them. The
 air left over the oil is twice the shaft's volume through the stroke, or what the cap squeezes,
-whichever is more. The reply gives its pressure at rest and at full stroke: about 1 and 2.3 bar on
+whichever is more. The reply gives its pressure at rest and at full stroke: about 1 and 2.1 bar on
 conduit 16 at 1/10.
 
 Print the caps, the piston and the lower end at 100 % infill with 4 walls or more. A pipe shock
@@ -291,7 +297,7 @@ that fits, and the reply warns if that is too soft. Without a ratio there is no 
 same print, the print-in-place gap between them.
 
 A **bought spring** is given by its wire, outside diameter, free length and **rate** (from its
-maker: 1 lb/in is 0.175 N/mm); its inside must clear the body's thread. The **preload** (10 % of
+maker: 1 lb/in is 0.175 N/mm); its inside must clear the body's thread, and on a pipe the lower cap's screw heads. The **preload** (10 % of
 the stroke) is how far the collar compresses the spring with the shock extended; the collar
 screws down the thread for more. A spring that would go solid before the stroke ends is refused.
 

@@ -107,10 +107,14 @@ pub struct Unfit {
 }
 
 impl Unfit {
-    /// The ring of this cord that would seal: its inside diameter to a tenth, in the middle of the
-    /// range, and the range.
+    /// The ring of this cord that would seal, and the range: its inside diameter the half millimetre
+    /// (as metric rings are sold) nearest the middle of the range when one lies in it, else the
+    /// middle to a tenth.
     pub fn suggest(&self, cord: f64) -> String {
-        let mid = ((self.ids.0 + self.ids.1) / 2.0 * 10.0).round() / 10.0;
+        let middle = (self.ids.0 + self.ids.1) / 2.0;
+        let half = (middle * 2.0).round() / 2.0;
+        let stock = [half, half - 0.5, half + 0.5].into_iter().filter(|h| (self.ids.0 - 1e-9..=self.ids.1 + 1e-9).contains(h)).min_by(|a, b| (a - middle).abs().total_cmp(&(b - middle).abs()));
+        let mid = stock.unwrap_or((middle * 10.0).round() / 10.0);
         format!("{}: a {} ring (inside {} to {} mm) would", self.why, Ring { id: mid, cord }.name(), tidy(self.ids.0), tidy(self.ids.1))
     }
 }
@@ -240,9 +244,16 @@ mod tests {
         // The rings of 1.5 that would: stretched 5 % (the cord 1.5/√1.05) and squeezed 15 %, or
         // pressed 3 % and squeezed 30 %: their inside from 10.1 to 11.2.
         assert!(near(e.ids.0, 10.1, 1e-9) && near(e.ids.1, 11.2, 1e-9), "{e:?}");
-        assert!(e.suggest(1.5).contains("× 1.5 ring (inside 10.1 to 11.2 mm) would"), "{}", e.suggest(1.5));
-        // 12 × 1.5: pressed 3 % it still squeezes over 30 %.
+        // Named at the stock half millimetre nearest the middle, 10.65: 10.5.
+        assert!(e.suggest(1.5).contains("a 10.5 × 1.5 ring (inside 10.1 to 11.2 mm) would"), "{}", e.suggest(1.5));
+        // On a 3 mm rod, 2.9 to 3: the 3. On a 3.3 mm one, 3.2 to 3.4, no half millimetre: its
+        // middle, 3.3.
+        let e = rod(Ring { id: 2.5, cord: 1.0 }, 3.0, Motion::Dynamic).unwrap_err();
+        assert!(e.suggest(1.0).contains("a 3 × 1 ring"), "{}", e.suggest(1.0));
+        let e = rod(Ring { id: 2.8, cord: 1.0 }, 3.3, Motion::Dynamic).unwrap_err();
+        assert!(e.suggest(1.0).contains("a 3.3 × 1 ring (inside 3.2 to 3.4 mm)"), "{}", e.suggest(1.0));
         let e = piston(Ring { id: 12.0, cord: 1.5 }, 13.0, Motion::Static).unwrap_err();
+        // 12 × 1.5: pressed 3 % it still squeezes over 30 %.
         assert!(e.why.contains("too large"), "{e:?}");
         // Every suggested ring seals.
         for id in [e.ids.0, e.ids.1] {
