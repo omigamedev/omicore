@@ -9,7 +9,9 @@
     "reply": {
       "result": {
         "warnings": [
-          "the spring cannot carry the corner: 400 g through a ratio of 0.6 needs 6.54 N at the shock, and the spring gives 3.49 N at full stroke, so the corner sits on its bump stop; a stiffer spring: a thicker wire, fewer coils or a stiffer plastic, or a bought one"
+          "the spring cannot carry the corner: 400 g through a ratio of 0.6 needs 6.54 N at the shock, and the spring gives 3.49 N at full stroke, so the corner sits on its bump stop; a stiffer spring: a thicker wire, fewer coils or a stiffer plastic, or a bought one",
+          "Shock cap 95: the eye, at full droop: pulled across the layers: weak, about 0.46 of the strength along them in PETG",
+          "Shock end 95: the cup's fingers: flexed standing across the layers, which pulls them apart at each flex: weak, about 0.46 of the strength along them in PETG"
         ],
         "print_faces": [
           "Shock body 95",
@@ -26,7 +28,217 @@
       "body_count": 13,
       "total": {
         "volume_mm3": 17392.62
-      }
+      },
+      "bodies": [
+        {
+          "name": "Shock body 95",
+          "volume_mm3": 3433.672,
+          "bbox": {
+            "min": [
+              -8.3,
+              -8.3,
+              41.65
+            ],
+            "max": [
+              8.3,
+              8.3,
+              84.15
+            ]
+          }
+        },
+        {
+          "name": "Shock cap 95",
+          "volume_mm3": 2768.866,
+          "bbox": {
+            "min": [
+              -10.2889,
+              -10.2889,
+              78.15
+            ],
+            "max": [
+              10.2889,
+              10.2889,
+              98.375
+            ]
+          }
+        },
+        {
+          "name": "Shock collar 95",
+          "volume_mm3": 1714.16,
+          "bbox": {
+            "min": [
+              -14.3,
+              -14.3,
+              73.65
+            ],
+            "max": [
+              14.3,
+              14.3,
+              77.65
+            ]
+          }
+        },
+        {
+          "name": "Shock piston 95",
+          "volume_mm3": 311.5115,
+          "bbox": {
+            "min": [
+              -5.725,
+              -5.725,
+              47.45
+            ],
+            "max": [
+              5.725,
+              5.725,
+              51.85
+            ]
+          }
+        },
+        {
+          "name": "Shock end 95",
+          "volume_mm3": 1847.14,
+          "bbox": {
+            "min": [
+              -14.3,
+              -14.3,
+              -1.9091
+            ],
+            "max": [
+              14.3,
+              14.3,
+              11.15
+            ]
+          }
+        },
+        {
+          "name": "Shock shaft 4 x 45.5",
+          "volume_mm3": 517.9891,
+          "bbox": {
+            "min": [
+              -2.0,
+              -1.4,
+              6.35
+            ],
+            "max": [
+              2.0,
+              2.0,
+              51.85
+            ]
+          }
+        },
+        {
+          "name": "Spring 26.6 x 65.45",
+          "volume_mm3": 3629.839,
+          "bbox": {
+            "min": [
+              24.3,
+              -13.3,
+              0.0
+            ],
+            "max": [
+              50.9,
+              13.3,
+              65.45
+            ]
+          }
+        },
+        {
+          "name": "Spring 26.6 x 65.45 (reference)",
+          "volume_mm3": 528.24,
+          "bbox": {
+            "min": [
+              -13.3,
+              -13.3,
+              11.15
+            ],
+            "max": [
+              13.3,
+              12.9835,
+              19.6984
+            ]
+          }
+        },
+        {
+          "name": "Spring 26.6 x 65.45 (reference) (Spring 26.6 x 65.45 (reference):2)",
+          "volume_mm3": 528.24,
+          "bbox": {
+            "min": [
+              -13.3,
+              -13.3,
+              20.9574
+            ],
+            "max": [
+              13.3,
+              12.9835,
+              29.5058
+            ]
+          }
+        },
+        {
+          "name": "Spring 26.6 x 65.45 (reference) (Spring 26.6 x 65.45 (reference):3)",
+          "volume_mm3": 528.24,
+          "bbox": {
+            "min": [
+              -13.3,
+              -13.3,
+              30.7648
+            ],
+            "max": [
+              13.3,
+              12.9835,
+              39.3132
+            ]
+          }
+        },
+        {
+          "name": "Spring 26.6 x 65.45 (reference) (Spring 26.6 x 65.45 (reference):4)",
+          "volume_mm3": 528.24,
+          "bbox": {
+            "min": [
+              -13.3,
+              -13.3,
+              40.5722
+            ],
+            "max": [
+              13.3,
+              12.9835,
+              49.1206
+            ]
+          }
+        },
+        {
+          "name": "Spring 26.6 x 65.45 (reference) (Spring 26.6 x 65.45 (reference):5)",
+          "volume_mm3": 528.24,
+          "bbox": {
+            "min": [
+              -13.3,
+              -13.3,
+              50.3796
+            ],
+            "max": [
+              13.3,
+              12.9835,
+              58.928
+            ]
+          }
+        },
+        {
+          "name": "Spring 26.6 x 65.45 (reference) (Spring 26.6 x 65.45 (reference):6)",
+          "volume_mm3": 528.24,
+          "bbox": {
+            "min": [
+              -13.3,
+              -13.3,
+              60.187
+            ],
+            "max": [
+              13.3,
+              12.9835,
+              68.7354
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

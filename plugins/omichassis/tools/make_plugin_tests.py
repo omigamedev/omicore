@@ -107,7 +107,10 @@ cases = [
                           "static_sag_mm": {"shock": 9.27, "wheel": 15.45}, "sag_of_stroke": 0.314, "wheel_travel_mm": 49.17}}, None, True),
     ("shock-soft-spring", "shock", "Six coils of a 4 mm wire on a 400 g corner: 3.49 N at full stroke for the 6.54 it needs, so the corner sits on its bump stop and the reply warns",
      {"coils": 6, "wire": 4}, None, {"warnings": ["the spring cannot carry the corner: 400 g through a ratio of 0.6 needs 6.54 N at the shock, and the spring gives 3.49 N at full stroke, so the corner sits on its bump stop; "
-                                                  "a stiffer spring: a thicker wire, fewer coils or a stiffer plastic, or a bought one"]}),
+                                                  "a stiffer spring: a thicker wire, fewer coils or a stiffer plastic, or a bought one",
+                                                  # The layers' warnings (docs/audits/layer-lines.md, OmiChassis 9 and 5).
+                                                  "Shock cap 95: the eye, at full droop: pulled across the layers: weak, about 0.46 of the strength along them in PETG",
+                                                  "Shock end 95: the cup's fingers: flexed standing across the layers, which pulls them apart at each flex: weak, about 0.46 of the strength along them in PETG"]}),
     ("shock-oil-steel", "shock", "An oil shock on a steel rod, three holes through its piston, an O-ring sealing the rod", {"damper": "oil", "shaft": "steel"}),
     ("shock-air-cups", "shock", "An air shock with a ball cup at each end, on a steel rod", {"damper": "air", "shaft": "steel", "upper_end": "cup", "lower_end": "cup"}),
     ("shock-bought-spring", "shock", "A bought steel spring, shown as a reference, the collar set for its preload", {"spring": "bought"}),

@@ -504,7 +504,9 @@ pub fn check_sampled(mesh: &Mesh, up: V3, bed: f64, lim: &Limits, hints: &Hints,
 
     // ---- necks across the layers ----------------------------------------------------------------
     if passes.slices && hints.probe.is_none() {
-        let found = crate::neck::necks(mesh, up, bed, lim.layer);
+        // Its share of the slices, as of the points: a run of many bodies shares its fuel.
+        let most = (crate::neck::MOST_SLICES as usize * samples / SAMPLES).clamp(24, crate::neck::MOST_SLICES as usize);
+        let found = crate::neck::necks(mesh, up, bed, lim.layer, most);
         if let Some(n) = crate::neck::warning(&found) {
             problems.push(neck_problem(n, hints.material.as_ref()));
         }

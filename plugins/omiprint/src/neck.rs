@@ -16,7 +16,7 @@ use crate::mesh::{inside, signed_area, Mesh};
 use omicore::outline::P;
 
 /// The most slices a body is cut into.
-const MOST_SLICES: f64 = 120.0;
+pub const MOST_SLICES: f64 = 120.0;
 /// A section is a neck when what stands over it is at least this many times its thickness: a stub
 /// shorter than it is thick does not bend, it shears.
 pub const NECK_SLENDER: f64 = 1.0;
@@ -155,10 +155,15 @@ fn islands(loops: Vec<Vec<P>>) -> Vec<Island> {
     out
 }
 
-/// Every neck of the body standing on `bed` along `up`, at most [`MOST_SLICES`] slices a layer
-/// (`layer` mm) apart or more, sliced from half a step above the bed: each island whose stack is
-/// at least [`NECK_SLENDER`] times its thickness.
-pub fn necks(mesh: &Mesh, up: V3, bed: f64, layer: f64) -> Vec<Neck> {
+/// Every neck of the body standing on `bed` along `up`, in at most `most` slices (at most
+/// [`MOST_SLICES`]) a layer (`layer` mm) apart or more, sliced from half a step above the bed: each
+/// island whose stack is at least [`NECK_SLENDER`] times its thickness.
+///
+/// Cheap, as the run's fuel wants: a slice meets only the triangles that span its height; one that
+/// meets the same upright triangles as the slice below is the same section under less, so it is
+/// skipped; and what stands over an island is read from a grid of cells over the bed, filled
+/// slice by slice.
+pub fn necks(mesh: &Mesh, up: V3, bed: f64, layer: f64, most: usize) -> Vec<Neck> {
     let up = unit(up).unwrap_or([0.0, 0.0, 1.0]);
     let (u, v) = print_axes(up);
     let (lo, hi) = mesh.range(up);
@@ -166,46 +171,199 @@ pub fn necks(mesh: &Mesh, up: V3, bed: f64, layer: f64) -> Vec<Neck> {
     if hi - base <= 2.0 * layer || mesh.t.is_empty() {
         return Vec::new();
     }
-    let step = layer.max((hi - base) / MOST_SLICES);
-    // Each triangle's box in the print frame, for what stands over an island.
-    let boxes: Vec<([f64; 2], [f64; 2], f64)> = (0..mesh.t.len())
-        .map(|i| {
-            let c = mesh.corners(i).map(|q| [dot(q, u), dot(q, v), dot(q, up)]);
-            let lo = [c[0][0].min(c[1][0]).min(c[2][0]), c[0][1].min(c[1][1]).min(c[2][1])];
-            let hi = [c[0][0].max(c[1][0]).max(c[2][0]), c[0][1].max(c[1][1]).max(c[2][1])];
-            (lo, hi, c[0][2].max(c[1][2]).max(c[2][2]))
-        })
-        .collect();
-    let mut out = Vec::new();
+    let step = layer.max((hi - base) / (most.max(1) as f64).min(MOST_SLICES));
+    let pts: Vec<[f64; 3]> = mesh.p.iter().map(|q| [dot(*q, u), dot(*q, v), dot(*q, up)]).collect();
+    let spans: Vec<(f64, f64)> = mesh.t.iter().map(|t| {
+        let h = t.map(|k| pts[k as usize][2]);
+        (h[0].min(h[1]).min(h[2]), h[0].max(h[1]).max(h[2]))
+    }).collect();
+    let upright: Vec<bool> = (0..mesh.t.len()).map(|i| dot(mesh.normal(i), up).abs() < 1e-9).collect();
+    let grid = Grid::over(&pts);
+    // The slices, bottom up: each one's islands (none for one the same as the slice below) with
+    // the cells they fill, and the cells every island of it fills.
+    let mut found: Vec<(usize, f64, Island, Vec<usize>)> = Vec::new();
+    let mut filled: Vec<Vec<bool>> = Vec::new();
+    let mut met_below: Option<Vec<usize>> = None;
     let mut z = base + step / 2.0;
     while z < hi - step / 2.0 {
-        let loops: Vec<Vec<P>> = mesh.section(up, z).into_iter().map(|l| l.into_iter().map(|q| [dot(q, u), dot(q, v)]).collect()).collect();
-        for island in islands(loops) {
-            // What stands over it: the triangles over its box, as high as they reach.
-            let top = boxes.iter().filter(|(a, b, _)| a[0] <= island.hi[0] && b[0] >= island.lo[0] && a[1] <= island.hi[1] && b[1] >= island.lo[1]).map(|(_, _, h)| *h).fold(z, f64::max);
-            let carries = top - z;
-            let thickness = (12.0 * island.least / island.area).sqrt();
-            if carries < NECK_SLENDER * thickness || thickness <= 0.0 {
-                continue;
-            }
-            // How far its edge is from its weakest axis.
-            let c = island.loops.iter().flatten().map(|q| ((q[0] - island.centre[0]) * island.across[0] + (q[1] - island.centre[1]) * island.across[1]).abs()).fold(0.0, f64::max);
-            let world = |p: P, h: f64| crate::geom::add(crate::geom::add(scale(u, p[0]), scale(v, p[1])), scale(up, h));
-            let (a, b) = (world(island.lo, z), world(island.hi, top));
-            out.push(Neck {
-                height: z - bed,
-                at: world(island.centre, z),
-                area: island.area,
-                modulus: island.least / c.max(1e-9),
-                thickness,
-                carries,
-                lo: [0, 1, 2].map(|k| a[k].min(b[k])),
-                hi: [0, 1, 2].map(|k| a[k].max(b[k])),
-            });
+        let k = filled.len();
+        let met: Vec<usize> = (0..mesh.t.len()).filter(|&i| spans[i].0 <= z && spans[i].1 > z).collect();
+        if met_below.as_ref() == Some(&met) && met.iter().all(|&i| upright[i]) {
+            filled.push(filled[k - 1].clone());
+            z += step;
+            continue;
         }
+        let mut cells = vec![false; grid.n * grid.n];
+        for island in islands(section(&pts, &mesh.t, &met, z)) {
+            let mine = grid.cells(&island);
+            for &c in &mine {
+                cells[c] = true;
+            }
+            found.push((k, z, island, mine));
+        }
+        filled.push(cells);
+        met_below = Some(met);
         z += step;
     }
+    // How many slices up from each the material in each cell runs on without a break.
+    let mut run = vec![vec![0u16; grid.n * grid.n]; filled.len()];
+    for k in (0..filled.len()).rev() {
+        for c in 0..grid.n * grid.n {
+            if filled[k][c] {
+                run[k][c] = 1 + if k + 1 < filled.len() { run[k + 1][c] } else { 0 };
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (k, z, island, cells) in found {
+        // What stands over it: the material over its cells, as far up as it runs unbroken, so
+        // that the next turn of a coil over a gap of air is not counted.
+        let runs = cells.iter().map(|&c| run[k][c]).max().unwrap_or(0) as f64;
+        let carries = ((runs - 0.5) * step).clamp(0.0, hi - z);
+        let thickness = (12.0 * island.least / island.area).sqrt();
+        if carries < NECK_SLENDER * thickness || thickness <= 0.0 {
+            continue;
+        }
+        // How far its edge is from its weakest axis.
+        let c = island.loops.iter().flatten().map(|q| ((q[0] - island.centre[0]) * island.across[0] + (q[1] - island.centre[1]) * island.across[1]).abs()).fold(0.0, f64::max);
+        let world = |p: P, h: f64| crate::geom::add(crate::geom::add(scale(u, p[0]), scale(v, p[1])), scale(up, h));
+        let (a, b) = (world(island.lo, z), world(island.hi, z + carries));
+        out.push(Neck {
+            height: z - bed,
+            at: world(island.centre, z),
+            area: island.area,
+            modulus: island.least / c.max(1e-9),
+            thickness,
+            carries,
+            lo: [0, 1, 2].map(|k| a[k].min(b[k])),
+            hi: [0, 1, 2].map(|k| a[k].max(b[k])),
+        });
+    }
     out
+}
+
+/// A grid of cells over the body's footprint, for what stands over an island.
+struct Grid {
+    lo: P,
+    cell: P,
+    n: usize,
+}
+
+impl Grid {
+    const N: usize = 64;
+
+    fn over(pts: &[[f64; 3]]) -> Grid {
+        let mut lo = [f64::INFINITY; 2];
+        let mut hi = [f64::NEG_INFINITY; 2];
+        for q in pts {
+            for k in 0..2 {
+                lo[k] = lo[k].min(q[k]);
+                hi[k] = hi[k].max(q[k]);
+            }
+        }
+        let n = Grid::N;
+        Grid { lo, cell: [((hi[0] - lo[0]) / n as f64).max(1e-6), ((hi[1] - lo[1]) / n as f64).max(1e-6)], n }
+    }
+
+    fn index(&self, p: P) -> [usize; 2] {
+        [0, 1].map(|k| (((p[k] - self.lo[k]) / self.cell[k]).floor().max(0.0) as usize).min(self.n - 1))
+    }
+
+    /// The cells whose centres the island holds (even-odd along each row), or the cell of its
+    /// centre when it is too thin to hold any.
+    fn cells(&self, island: &Island) -> Vec<usize> {
+        let ([_, j0], [_, j1]) = (self.index(island.lo), self.index(island.hi));
+        let mut out = Vec::new();
+        for j in j0..=j1 {
+            let y = self.lo[1] + (j as f64 + 0.5) * self.cell[1];
+            let mut xs: Vec<f64> = Vec::new();
+            for l in &island.loops {
+                for i in 0..l.len() {
+                    let (a, b) = (l[i], l[(i + 1) % l.len()]);
+                    if (a[1] > y) != (b[1] > y) {
+                        xs.push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
+                    }
+                }
+            }
+            xs.sort_by(f64::total_cmp);
+            for pair in xs.chunks_exact(2) {
+                let from = ((pair[0] - self.lo[0]) / self.cell[0] - 0.5).ceil().max(0.0) as usize;
+                let to = ((pair[1] - self.lo[0]) / self.cell[0] - 0.5).floor();
+                if to < 0.0 {
+                    continue;
+                }
+                for x in from..=(to as usize).min(self.n - 1) {
+                    out.push(j * self.n + x);
+                }
+            }
+        }
+        if out.is_empty() {
+            let [x, j] = self.index(island.centre);
+            out.push(j * self.n + x);
+        }
+        out
+    }
+}
+
+/// The section at height `z` of the triangles `met` (corners `pts` in the print frame, height
+/// third): closed loops, outer boundaries counter-clockwise and holes clockwise seen from above,
+/// as [`Mesh::section`] gives them. A corner exactly at `z` counts as below it.
+fn section(pts: &[[f64; 3]], tris: &[[u32; 3]], met: &[usize], z: f64) -> Vec<Vec<P>> {
+    // Each crossing triangle's two edges that cross, from below to above as its winding runs
+    // round the cap below; each edge's crossing found once, by its key in a sorted list.
+    let key = |i: u32, j: u32| (i.min(j) as u64) << 32 | i.max(j) as u64;
+    let mut links: Vec<(u64, u64)> = Vec::new();
+    for &i in met {
+        let t = tris[i];
+        let above = t.map(|k| pts[k as usize][2] > z);
+        if above[0] == above[1] && above[1] == above[2] {
+            continue;
+        }
+        let lone = (0..3).find(|&k| above[k] != above[(k + 1) % 3] && above[k] != above[(k + 2) % 3]).unwrap();
+        let (a, b, c) = (t[lone], t[(lone + 1) % 3], t[(lone + 2) % 3]);
+        let (xab, xca) = (key(a, b), key(c, a));
+        links.push(if above[lone] { (xca, xab) } else { (xab, xca) });
+    }
+    let mut keys: Vec<u64> = links.iter().flat_map(|l| [l.0, l.1]).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    let points: Vec<P> = keys
+        .iter()
+        .map(|k| {
+            let (p, q) = (pts[(k >> 32) as usize], pts[(k & 0xffff_ffff) as usize]);
+            let s = (p[2] - z) / (p[2] - q[2]);
+            [p[0] + (q[0] - p[0]) * s, p[1] + (q[1] - p[1]) * s]
+        })
+        .collect();
+    let mut next: Vec<Option<usize>> = vec![None; points.len()];
+    for (from, to) in links {
+        if let (Ok(f), Ok(t)) = (keys.binary_search(&from), keys.binary_search(&to)) {
+            next[f] = Some(t);
+        }
+    }
+    let mut loops = Vec::new();
+    let mut done = vec![false; points.len()];
+    for start in 0..points.len() {
+        if done[start] || next[start].is_none() {
+            continue;
+        }
+        let mut ring = vec![start];
+        done[start] = true;
+        let mut k = start;
+        while let Some(m) = next[k] {
+            if m == start || done[m] {
+                break;
+            }
+            ring.push(m);
+            done[m] = true;
+            k = m;
+        }
+        if ring.len() >= 3 {
+            ring.reverse();
+            loops.push(ring.into_iter().map(|i| points[i]).collect());
+        }
+    }
+    loops
 }
 
 /// The weakest neck: the one that takes the least push at the top of what stands over it.
@@ -241,10 +399,10 @@ mod tests {
     #[test]
     fn a_block_has_no_neck_and_a_pin_standing_on_it_is_one() {
         let block = cuboid([0.0; 3], [40.0, 30.0, 10.0]);
-        assert!(necks(&block, UP, 0.0, 0.2).is_empty());
+        assert!(necks(&block, UP, 0.0, 0.2, 120).is_empty());
         // A 5 mm pin 40 mm tall on the block: the pin is the weakest neck, slender past the limit.
         let pin = join(&[block.clone(), cylinder([20.0, 15.0, 10.0], [20.0, 15.0, 50.0], 2.5, 32)]);
-        let found = necks(&pin, UP, 0.0, 0.2);
+        let found = necks(&pin, UP, 0.0, 0.2, 120);
         let w = weakest(&found).unwrap();
         assert!(w.height > 10.0 && (w.carries - (50.0 - w.height)).abs() < 1.0, "{w:?}");
         assert!((w.area - std::f64::consts::PI * 6.25).abs() < 0.2, "{w:?}");
@@ -256,19 +414,30 @@ mod tests {
         assert!((push - 50.0 * 0.55 * std::f64::consts::PI * 2.5f64.powi(3) / 4.0 / n.carries).abs() < 0.5, "{push}");
         // The same pin 8 mm tall: a neck, but no warning.
         let stub = join(&[block, cylinder([20.0, 15.0, 10.0], [20.0, 15.0, 18.0], 2.5, 32)]);
-        let found = necks(&stub, UP, 0.0, 0.2);
+        let found = necks(&stub, UP, 0.0, 0.2, 120);
         assert!(weakest(&found).is_some() && warning(&found).is_none());
+    }
+
+    #[test]
+    fn what_stands_over_a_gap_of_air_is_not_carried() {
+        // A coil's next turn over the one below: a 10 mm wall, then air, then 40 mm more over it
+        // (held elsewhere). The wall carries its own 10 mm, not 60.
+        let coil = join(&[cuboid([0.0; 3], [3.0, 40.0, 10.0]), cuboid([0.0, 0.0, 12.0], [3.0, 40.0, 52.0])]);
+        let found = necks(&coil, UP, 0.0, 0.2, 120);
+        let low: Vec<&Neck> = found.iter().filter(|n| n.height < 10.0).collect();
+        assert!(!low.is_empty() && low.iter().all(|n| n.carries < 10.5), "{low:?}");
     }
 
     #[test]
     fn a_plate_standing_on_edge_warns_and_lying_flat_does_not() {
         let plate = cuboid([0.0; 3], [3.0, 40.0, 50.0]);
-        let n = warning(&necks(&plate, UP, 0.0, 0.2)).cloned().unwrap();
+        let n = warning(&necks(&plate, UP, 0.0, 0.2, 120)).cloned().unwrap();
         assert!((n.thickness - 3.0).abs() < 1e-6 && n.slender() > 16.0, "{n:?}");
         let flat = cuboid([0.0; 3], [50.0, 40.0, 3.0]);
-        assert!(necks(&flat, [0.0, 0.0, 1.0], 0.0, 0.2).is_empty());
+        assert!(necks(&flat, [0.0, 0.0, 1.0], 0.0, 0.2, 120).is_empty());
         // A ring standing, a tube's wall: thick across its weakest axis, no warning.
         let tube = crate::mesh::with_hole([0.0; 3], [30.0, 30.0, 40.0], &[[2.0, 2.0], [28.0, 2.0], [28.0, 28.0], [2.0, 28.0]]);
-        assert!(warning(&necks(&tube, UP, 0.0, 0.2)).is_none());
+        assert!(warning(&necks(&tube, UP, 0.0, 0.2, 120)).is_none());
     }
 }
+
