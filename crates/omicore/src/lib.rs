@@ -7,6 +7,8 @@
 //! - [`outline`], [`gear`], [`tooth`], [`mech`]: the geometry. Pure math, no host calls, tested
 //!   natively.
 //! - [`kit`]: support-free shapes: teardrops, hanging holes, flat-topped hexes and their rules.
+//! - [`grain`]: layer lines: each printed body's loads against the way its layers run, judged
+//!   strong, mitigated or weak.
 //! - [`grid`]: the building-block grid every mount and holder carries: the Omi grid and the toy grid.
 //! - [`sketch`]: a whole sketch as one `timeline.add` command.
 //! - [`schema`], [`manifest`]: the forms, declared once; a plugin's `plugin.json` is written from
@@ -38,6 +40,7 @@ pub mod edit;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
 pub mod gear;
+pub mod grain;
 pub mod grid;
 pub mod hardware;
 pub mod kit;

@@ -159,6 +159,12 @@ impl Ctx {
         json!({"scale": format!("1/{}", round(self.scale.n)), "material": self.printer.material, "hole_compensation_mm": self.printer.hole_comp, "overhang_limit_deg": (self.printer.overhang * 10.0).round() / 10.0})
     }
 
+    /// A printed body's grain ([`crate::grain`]), in the profile's material, standing `on` the
+    /// way the words say, +Z up as every part is drawn.
+    pub fn grain(&self, on: &str) -> crate::grain::Grain {
+        crate::grain::Grain::new(&self.printer.material, on)
+    }
+
     /// Starts a run of parts named after `stems`, in the design itself whatever component is
     /// active (which is active again afterwards), with the preview's answer handed in.
     pub fn start<'h>(&self, host: &'h mut dyn Host, stems: &[String]) -> Result<Run<'h>, Failure> {

@@ -9,6 +9,7 @@
 
 use super::{declare, deg, joints_field, mm, note, readme, reference_field, revolve, sized, slab, Ctx, Hand, Op};
 use crate::geometry::{round, V3};
+use crate::grain;
 use crate::hardware::Size;
 use crate::model::{Place, Run};
 use crate::outline::Piece;
@@ -352,6 +353,10 @@ pub fn build_stud(run: &mut Run, ctx: &Ctx, stud: &Stud, stem: &str) -> Result<u
     revolve(run, &name, "ball", hand, [0.0, 0.0], &stud.profile(ctx.bed_chamfer()), Op::New)?;
     revolve(run, &name, "pilot", hand, [0.0, 0.0], &stud.pilot_profile(STUD_MOUTH), Op::Cut)?;
     run.print_face(stud_face(stud, ctx))?;
+    // The link pulls the ball sideways, bending the neck across the layers: the set screw, half in
+    // the stud from its flange up, carries it there.
+    let screw = format!("the {} set screw, half of it up the stud from its flange", stud.thread.name());
+    run.layers(ctx.grain("standing on its flange").load(grain::bend("the ball's neck", grain::Z).steel(screw)).load(grain::thread("the set screw's pilot", grain::Z)));
     Ok(index)
 }
 
@@ -471,6 +476,7 @@ pub fn build_ring(run: &mut Run, ctx: &Ctx, cup: &Cup, stem: &str) -> Result<usi
     let clear = ctx.hole(Size::M2.clearance(crate::hardware::Clearance::Medium));
     super::extrude(run, &name, "screw holes", hand, Plane::Across(-0.5), &[circle([0.0, sr], clear / 2.0), circle([0.0, -sr], clear / 2.0)], 0.0, h + 1.0, Op::Cut, json!({}))?;
     run.print_face([round((cup.seat + r) / 2.0), 0.0, 0.0])?;
+    run.layers(ctx.grain("flat").load(grain::hoop("the ring round the ball", grain::Z)).load(grain::press("the ring under its screws", grain::Z)));
     Ok(index)
 }
 
@@ -489,6 +495,23 @@ fn rod_end_body(run: &mut Run, name: &str, ctx: &Ctx, cup: &Cup, shank: &Shank) 
     let clear = (w / cup.outer()).min(1.0).asin() + 0.25;
     cup_cavity(run, name, ctx, cup, [0.0, 0.0], hand, (clear, 2.0 * PI - clear), "")?;
     rod_hole(run, name, hand, shank)
+}
+
+/// The loads a cup on a part carries, added to its grain: the ball pushing its seat open, and the
+/// ball pulled out past its snap lip's fingers, which stand across the layers, or held by its
+/// ring, whose screws stand in pilots across them.
+pub fn cup_loads(g: grain::Grain, cup: &Cup) -> grain::Grain {
+    let g = g.load(grain::hoop("the cup's seat round the ball", grain::Z));
+    match cup.retainer {
+        Retainer::Snap { .. } => g.load(grain::snap("the cup's fingers", grain::Z)),
+        Retainer::Screwed => g.load(grain::thread("the ring's screws' pilots", grain::Z)),
+    }
+}
+
+/// A rod end's grain: lying flat, its cup opening up; the link pulls its shank, and its rod
+/// along the hole lying in the shank.
+fn rod_end_loads(ctx: &Ctx, cup: &Cup) -> grain::Grain {
+    cup_loads(ctx.grain("flat, its cup opening up").load(grain::pull("the shank", grain::X)).load(grain::thread("the rod's hole along the shank", grain::X)), cup)
 }
 
 /// The rod's hole, round (the rod cuts its thread in it), along +X into the shank's end.
@@ -568,12 +591,14 @@ pub fn build_link(run: &mut Run, ctx: &Ctx, plan: &Plan, with_balls: bool, show:
         cup_cavity(run, &name, ctx, &cup, [0.0, 0.0], hand, (clear, 2.0 * PI - clear), "A")?;
         cup_cavity(run, &name, ctx, &cup, [length, 0.0], hand, (PI + clear, 3.0 * PI - clear), "B")?;
         run.print_face([round(length / 2.0), 0.0, 0.0])?;
+        run.layers(cup_loads(ctx.grain("flat, its cups opening up").load(grain::pull("the link", grain::X)), &cup));
         printed.push(index);
         ([index, index], None)
     } else {
         let (first, name) = run.part(&rod_end_stem(plan))?;
         rod_end_body(run, &name, ctx, &cup, &shank)?;
         run.print_face([round((shank.from + shank.end - shank.depth) / 2.0), 0.0, 0.0])?;
+        run.layers(rod_end_loads(ctx, &cup));
         let second = run.again(first, Place::about_z(PI).then(&Place::shift([round(length), 0.0, 0.0])))?;
         printed.push(first);
         let rod = if show {
@@ -672,6 +697,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             let (end, name) = run.part(&rod_end_stem(&plan))?;
             rod_end_body(&mut run, &name, ctx, &cup, &shank)?;
             run.print_face([round((shank.from + shank.end - shank.depth) / 2.0), 0.0, 0.0])?;
+            run.layers(rod_end_loads(ctx, &cup));
             let ring = if cup.retainer == Retainer::Screwed {
                 let ring = build_ring(&mut run, ctx, &cup, &ring_stem(&plan))?;
                 run.place(ring, Place::shift([0.0, 0.0, round(cup.height)]));

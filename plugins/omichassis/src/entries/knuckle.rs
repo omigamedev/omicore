@@ -17,6 +17,7 @@ use super::arm::{build_pin, Pin};
 use super::balljoint::{ball_of, build_ball, stud_stem, Ball};
 use super::{declare, deg, extrude, joints_field, mm, note, readme, sized, slab, Ctx, Hand, Op};
 use crate::geometry::{add, cross, round, scale, sub, unit, Axis, Corner, V3};
+use crate::grain;
 use crate::hardware::{Bearing, Size, BEARINGS};
 use crate::kit::{teardrop, Tip};
 use crate::model::{Place, Run};
@@ -570,6 +571,14 @@ pub fn build_knuckle(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, stud: 
         }
     }
     run.print_face(hand.point(knuckle_face(k, c).expect("a knuckle's plan leaves it a print face")))?;
+    // Flat on its inboard face: its arm and its body in the layers, the axle's seat near upright
+    // (KPI leans it at most 15°), the pivots lying along the kingpin in the layers.
+    let g = ctx.grain("flat on its inboard face").load(grain::bend("the steering arm", grain::X)).load(grain::hoop("the axle's seat", k.axle_dir()));
+    run.layers(match k.pivots {
+        Pivots::Kingpin => g.load(grain::press("the kingpin's bore", kk)),
+        Pivots::Pin => g.load(grain::press("the hinge pin's bore", grain::X)).load(grain::thread("the camber stud's pilot", kk)),
+        _ => g.load(grain::thread("the ball studs' pilots", kk)),
+    });
     run.place(index, place);
     let mut built = Built { knuckle: index, chub: None, studs: Vec::new(), extra: Vec::new(), arm_ball: None, ball_centres: Vec::new() };
     // The C-hub round a kingpin knuckle, and its printed kingpin.
@@ -753,6 +762,7 @@ fn build_stub(run: &mut Run, ctx: &Ctx, k: &Knuckle) -> Result<usize, Failure> {
     let depth = 2.0 * screw.diameter();
     extrude(run, &name, "screw hole", hand, across(l - depth), &[circle([0.0, round(PIN_FLAT * r)], hole / 2.0)], 0.0, depth + 0.5, Op::Cut, json!({}))?;
     run.print_face([round(l / 2.0 - depth / 2.0), 0.0, 0.0])?;
+    run.layers(ctx.grain("lying on its flat").load(grain::bend("the stub axle", grain::X)));
     Ok(index)
 }
 
@@ -808,6 +818,9 @@ fn build_chub(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, out: &mut Val
     extrude(run, &name, "stud seat", hand, Plane::Across(-0.5), &[circle(s, seat / 2.0)], 0.0, C_HUB_SPINE + 1.0, Op::Cut, json!({}))?;
     let face = scale(add(scale(kk, jaw_u), scale(kk, -jaw_u)), 0.5);
     run.print_face(hand.point([round(face[0]), round(face[1]), 0.0]))?;
+    // Flat on its spine: the jaws stand on it, and the wheel's loads reach them through the
+    // kingpin, along it and out towards the wheel, bending them off the spine.
+    run.layers(ctx.grain("flat on its spine").load(grain::bend("the jaws", grain::Z)).load(grain::press("the kingpin's holes", kk)).load(grain::press("the pin boss", grain::X)).load(grain::thread("the camber stud's seat", grain::Z)));
     run.place(index, Place::shift([0.0, 0.0, -lift]).then(&place));
     out["c_hub"] = json!({"jaws_apart_mm": round(2.0 * (k.ends + g)), "kingpin_hole_mm": round(held), "pin_bore_mm": round(bore), "pin_boss_length_mm": length, "camber_stud_seat": true, "spine_behind_mm": round(lift - C_HUB_SPINE)});
     Ok(index)

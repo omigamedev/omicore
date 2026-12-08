@@ -16,6 +16,7 @@ use super::shock::{self, Eye};
 use super::steering::{build_post, build_servo, post_holes, servo_stem, POST_BOSS};
 use super::{declare, extrude, mm, note, readme, reference_field, revolve, slab, Ctx, Hand, Op};
 use crate::geometry::round;
+use crate::grain;
 use crate::grid::Grid;
 use crate::hardware::{nut_pocket, pt_hole, Clearance, Material, Nut, NutEntry, Size};
 use crate::kit::{flat_top_hex, hex_bridge, print_point, teardrop, Tip};
@@ -617,6 +618,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
                 Shape::Steering { .. } => unreachable!("built above"),
             };
             run.print_face([round(at[0]), round(at[1]), 0.0])?;
+            run.layers(bracket_grain(ctx, &plan));
         }
     }
     if let Some(s) = servo {
@@ -664,6 +666,27 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     run.finish(&mut out)?;
     note(&mut out, "notes", &notes);
     Ok(out)
+}
+
+/// A bracket's grain, as it prints (the steering's post is the steering's own).
+fn bracket_grain(ctx: &Ctx, plan: &Plan) -> grain::Grain {
+    match &plan.shape {
+        Shape::L(l) => {
+            let what = if plan.kind == "tower" { "the tower's plate" } else { "the standing leg" };
+            let leg = grain::bend(what, grain::Z);
+            let leg = match l.gusset {
+                Some((gw, g)) if plan.kind != "tower" => leg.sized(format!("a {} mm fillet inside the corner and two {} mm gussets {} mm long", mm(plan.fillet), mm(gw), mm(g))),
+                _ => leg,
+            };
+            ctx.grain("on its lying leg").load(leg).load(grain::bend("the lying leg", grain::X))
+        }
+        Shape::Channel(_) => ctx.grain("on its base, opening upward").load(grain::bend("the walls", grain::Z)).load(grain::bend("the base", grain::X)),
+        Shape::Gusset { .. } | Shape::Steering { .. } => ctx.grain("flat").load(grain::bend("the plate", grain::X)),
+        Shape::Clamp(_) => ctx.grain("standing on its base").load(grain::hoop("the ring round the tube", grain::Z)).load(grain::press("the ears under the screw", grain::Y)).load(grain::bend("the tab", grain::X)),
+        Shape::Post(_) => ctx.grain("standing on its base").load(grain::bend("the post", grain::Z)),
+        Shape::Servo(_) => ctx.grain("standing on its base").load(grain::bend("the posts", grain::Z)).load(grain::thread("the servo screws' pilots", grain::Z)),
+        Shape::Bumper { .. } => grain::Grain::new("TPU 95A", "flat").load(grain::bend("the bumper", grain::X)),
+    }
 }
 
 /// An angle bracket or a tower (see [`L`]). Returns its print point.
@@ -720,6 +743,7 @@ fn build_standoff(run: &mut Run, ctx: &Ctx, so: &Standoff, stem: &str) -> Result
     slab(run, &name, "sleeve", Hand::DRAWN, &|i: f64| vec![circle([0.0, 0.0], so.outside - i), circle([0.0, 0.0], rb + i)], so.length, c, Op::New)?;
     // On its ring, between the bore's mouth and the foot's chamfer.
     run.print_face([round((rb + c + so.outside - c) / 2.0), 0.0, 0.0])?;
+    run.layers(ctx.grain("standing on its end").load(grain::bend("the standoff", grain::Z).steel("the shock's M3 screw through its bore")).load(grain::press("the standoff", grain::Z)));
     Ok(index)
 }
 
