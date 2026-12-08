@@ -6,6 +6,6 @@
   },
   "expect": {
     "error": "invalid_input",
-    "message": "gives 194 links, which take 300 host calls to build, and a run has 256: a centre distance 22 pitches (242 mm) shorter, a longer pitch"
+    "message": "gives 194 links, which take 299 host calls to build, and a run has 256: a centre distance 22 pitches (242 mm) shorter, a longer pitch"
   }
 }

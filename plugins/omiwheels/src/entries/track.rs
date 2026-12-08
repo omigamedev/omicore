@@ -9,6 +9,7 @@ use super::{closed, hex_field, hub::pin_section_at, readme, round, short, tidy, 
 use crate::section::{hexagon, Hex};
 use crate::track::{grown, plate, slot, wheel_profile, Hinge, Link, Loop, Run as Leg, Sprocket};
 use crate::{Failure, Host};
+use omicore::grain::{self, Grain};
 use omicore::hardware::{self, Bearing, Clearance, Size, BEARINGS};
 use omicore::kit::{hanging_hole, Layer, Void};
 use omicore::model::{Place, Run};
@@ -123,6 +124,9 @@ pub struct Wheel {
     pub bore: f64,
     /// Two bearings stacked from the top: the bearing, its seat's radius as drawn and its depth.
     pub bearing: Option<(Bearing, f64, f64)>,
+    /// Its rim's edges chamfered (in from the rim, along the axis): as the horns' flares are, so
+    /// the wheel runs between the horns as close as it did, or the bed chamfer without flares.
+    pub rim: (f64, f64),
 }
 
 /// The slotted plate the idler turns on: it stands up from the idler's axle beside the track, so
@@ -188,6 +192,9 @@ pub struct TrackPlan {
     pub joints: bool,
     /// Why links asked for with grousers have none.
     pub flat_note: Option<String>,
+    /// The plain horns' bending ([`Link::horn_bending`]) and width before their roots were
+    /// flared or thickened: what the flared horns take across the layers is measured against it.
+    pub plain_horn: (f64, f64),
     pub warnings: Vec<String>,
 }
 
@@ -233,9 +240,10 @@ impl TrackPlan {
         let link = &self.link;
         // The settings, the preview, and the run's start: the names taken, the active component.
         let mut n = 2 + 2;
-        // The link: its component, its side, the knuckles' room, their bevels, the window, the
-        // horns (drawn once and repeated) and a snap link's studs, then its print face.
-        n += 1 + 2 + 2 + if full == 1 && ce > 0.0 { 2 } else { 0 } + 2 + if link.horn.is_some() { 3 } else { 0 } + if matches!(link.hinge, Hinge::Snap { .. }) { 3 } else { 0 } + full;
+        // The link: its component, its side (with the horns' across it), the knuckles' room, their
+        // bevels, the window, the horns' side cut away between them and a snap link's studs, then
+        // its print face.
+        n += 1 + 2 + 2 + if full == 1 && ce > 0.0 { 2 } else { 0 } + 2 + if link.horn.is_some() { 2 } else { 0 } + if matches!(link.hinge, Hinge::Snap { .. }) { 3 } else { 0 } + full;
         if self.printed_pin().is_some() {
             n += 1 + 2 + full;
         }
@@ -279,24 +287,26 @@ impl TrackPlan {
     }
 }
 
-/// The bearing two of which fit stacked in a wheel `radius` across and `width` wide on an `axle`:
-/// the largest whose seat leaves a wall of 1.2 mm and a floor of 1 mm.
-fn bearing_for(axle: f64, radius: f64, width: f64, ctx: &Ctx) -> Option<(Bearing, f64, f64)> {
+/// The bearing two of which fit stacked in a wheel `radius` across and `width` wide on an `axle`,
+/// its rim's edges chamfered `chamfer` in from the rim: the largest whose seat leaves a wall of
+/// 1.2 mm inside the chamfer and a floor of 1 mm.
+fn bearing_for(axle: f64, radius: f64, width: f64, chamfer: f64, ctx: &Ctx) -> Option<(Bearing, f64, f64)> {
     let pr = &ctx.printer;
     BEARINGS
         .iter()
         .filter(|b| (b.bore - axle).abs() < 1e-9)
         .map(|b| (*b, (b.outer + pr.fit_press + pr.hole_comp) / 2.0, 2.0 * b.width_shielded))
-        .filter(|&(_, seat, depth)| seat + 1.2 <= radius - ctx.bed_chamfer() && depth + 1.0 <= width)
+        .filter(|&(_, seat, depth)| seat + 1.2 <= radius - chamfer && depth + 1.0 <= width)
         .max_by(|a, b| a.0.outer.total_cmp(&b.0.outer))
 }
 
 /// The barrel a track takes when its form leaves it at 0, to a tenth of a mm: 0.6 of the `pitch`,
-/// thinner where the sprocket's teeth between the barrels and their `pocket`s would be under two
-/// lines (`min_wall`) thick, and never under the `least` round the pin's hole. A pitch of at least
-/// the least barrel, its pockets and two lines leaves that room at the least.
-pub fn default_barrel(pitch: f64, least: f64, pocket: f64, min_wall: f64) -> f64 {
-    let wanted = ((0.6 * pitch).max(least) * 10.0).ceil() / 10.0;
+/// or the `sized` one with three lines round the pin's loose hole if that is thicker; thinner
+/// where the sprocket's teeth between the barrels and their `pocket`s would be under two lines
+/// (`min_wall`) thick, and never under the `least` round the pin's hole. A pitch of at least the
+/// sized barrel, its pockets and two lines leaves room for it.
+pub fn default_barrel(pitch: f64, least: f64, sized: f64, pocket: f64, min_wall: f64) -> f64 {
+    let wanted = ((0.6 * pitch).max(sized) * 10.0).ceil() / 10.0;
     let roomy = ((pitch - 2.0 * pocket - 2.0 * min_wall) * 10.0 + 1e-9).floor() / 10.0;
     wanted.min(roomy).max(least)
 }
@@ -338,9 +348,14 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
     let turn_room = (pr.fit_sliding + pr.hole_comp) / 2.0;
     let least = if snap { (std::f64::consts::SQRT_2 * turn_room + min_wall) / (0.5 - STUD / std::f64::consts::SQRT_2) + 0.1 } else { loose + 2.0 * min_wall };
     let least = (least * 10.0).ceil() / 10.0;
-    // 11 mm at 1/10; at the smallest scales, long enough that the thinnest barrel leaves the
-    // sprocket's teeth two lines between the barrels.
-    let shortest = ((least + 2.0 * pocket + 2.0 * min_wall) * 2.0).ceil() / 2.0;
+    // The barrel a pinned link is drawn with when it is left to the plan: three lines round the
+    // loose hole, which lies in the layers and is pulled open across them by the track
+    // ([`omicore::grain::WALL_LINES`]). A barrel the form gives need only hold the least.
+    let sized = if snap { least } else { ((loose + 2.0 * omicore::grain::WALL_LINES * pr.line) * 10.0 - 1e-9).ceil() / 10.0 };
+    let sized = sized.max(least);
+    // 11 mm at 1/10; at the smallest scales, long enough that that barrel leaves the sprocket's
+    // teeth two lines between the barrels.
+    let shortest = ((sized + 2.0 * pocket + 2.0 * min_wall) * 2.0).ceil() / 2.0;
     let pitch = given("pitch", scale.size(11.0, 7.0, 0.5).max(shortest));
     if pitch < 5.0 {
         return Err(Failure::Input("pitch", format!("is {pitch} mm; a printed link needs a pitch of at least 5")));
@@ -360,7 +375,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
     }
     // 0.6 of the pitch, thinner where that leaves the sprocket's teeth less than two lines
     // between the barrels (a wide nozzle's lines on a short pitch), never under the least.
-    let barrel = if p.num("barrel") > 0.0 { p.num("barrel") } else { default_barrel(pitch, least, pocket, min_wall) };
+    let barrel = if p.num("barrel") > 0.0 { p.num("barrel") } else { default_barrel(pitch, least, sized, pocket, min_wall) };
     if barrel < least - 1e-9 {
         return Err(Failure::Input("barrel", format!("is {barrel} mm, too thin round its {:.2} mm hole: at least {least:.2}, two printed lines each side", if snap { 2.0 * min_wall } else { loose })));
     }
@@ -401,7 +416,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
     // of the knuckles' bevelled ends by 0.3 mm, so no edge of a band hangs over it; its sides
     // lean 30° from vertical (or the overhang limit), as deep as that room allows, at most 0.3 of
     // the barrel and leaving 1.5 mm of plate over it.
-    let probe = Link { pitch, width, r, outer, gap, end, window, lean, grooves: Vec::new(), horn: None, hinge: hinge.clone() };
+    let probe = Link { pitch, width, r, outer, gap, end, window, lean, grooves: Vec::new(), horn: None, flare: 0.0, hinge: hinge.clone() };
     let ce = ctx.bed_chamfer();
     let side_lean = lean.min(30f64.to_radians());
     let room = (pitch - 2.0 * (r + end + ce + 0.3)) / 2.0;
@@ -487,20 +502,10 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
         return Err(Failure::Input(field, format!("needs a hub {:.1} mm across, and a {teeth}-tooth sprocket on a {pitch} mm pitch has room for {:.1}: more teeth, or a longer pitch", 2.0 * hub, 2.0 * room)));
     }
     let height = needed.max(tooth_width);
-    // A hub thicker than the teeth stands out on the car's side; past the horns' inner edge it
-    // must clear their tips too.
-    let boss = (height > tooth_width + 1e-9).then_some(round(hub));
-    if let (Some(b), Some((wide, tall, _))) = (boss, link.horn) {
-        if height - tooth_width / 2.0 > width / 2.0 - wide - gap && b > radius - r - tall - 0.5 {
-            return Err(Failure::Input(field, format!("needs a hub {:.1} mm across and {height:.1} thick, which reaches the guide horns as they wrap the sprocket: more teeth, or no horns", 2.0 * b)));
-        }
-    }
     // The idler: the sprocket's size, its rim under the links' middles as they wrap it.
     let rim = radius * (step / 2.0).cos() - r;
-    let between = match link.horn {
-        Some((wide, ..)) => width - 2.0 * wide - 2.0 * pr.fit_loose,
-        None => width - 2.0 * pr.fit_loose,
-    };
+    let between_for = |wide: f64| width - 2.0 * wide - 2.0 * pr.fit_loose;
+    let between = between_for(link.horn.map_or(0.0, |h| h.0));
     // A bolt's size, the nearest to 4 mm at 1/10: and on bearings one they are made for.
     let ball = p.choice("bearing") == "ball";
     let sizes: &[f64] = if ball { &[3.0, 4.0, 5.0, 6.0, 8.0] } else { &[2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0] };
@@ -513,22 +518,83 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
     if road_r > inside + 1e-9 {
         return Err(Failure::Input("wheel", format!("is {road_d} mm, and the loop is {:.1} inside between its runs: at most {:.1}", 2.0 * (radius - r), 2.0 * inside)));
     }
-    let wheel = |radius: f64| -> Result<Wheel, Failure> {
+    let wheel = |radius: f64, between: f64, rim_chamfer: (f64, f64)| -> Result<Wheel, Failure> {
         if ball {
-            let Some((b, seat, depth)) = bearing_for(axle, radius, between, ctx) else {
+            let Some((b, seat, depth)) = bearing_for(axle, radius, between, rim_chamfer.0, ctx) else {
                 let sizes: Vec<&str> = BEARINGS.iter().filter(|b| (b.bore - axle).abs() < 1e-9).map(|b| b.name).collect();
                 return Err(Failure::Input("bearing", format!("finds no bearing for a {axle} mm axle that fits two stacked in a wheel {:.1} mm across and {between:.1} wide{}: a printed bushing", 2.0 * radius, if sizes.is_empty() { String::new() } else { format!(" ({} need more room)", sizes.join(", ")) })));
             };
-            Ok(Wheel { radius, width: round(between), bore: (axle + pr.fit_loose + pr.hole_comp) / 2.0, bearing: Some((b, seat, depth)) })
+            Ok(Wheel { radius, width: round(between), bore: (axle + pr.fit_loose + pr.hole_comp) / 2.0, bearing: Some((b, seat, depth)), rim: rim_chamfer })
         } else {
-            Ok(Wheel { radius, width: round(between), bore: (axle + pr.fit_sliding + pr.hole_comp) / 2.0, bearing: None })
+            Ok(Wheel { radius, width: round(between), bore: (axle + pr.fit_sliding + pr.hole_comp) / 2.0, bearing: None, rim: rim_chamfer })
         }
     };
-    let idler = wheel(round(rim))?;
-    let road = wheel(road_r)?;
-    if idler.bore + ce + omicore::kit::PRINT_FACE_MARGIN * 2.0 > idler.radius - ce || road.bore + ce + omicore::kit::PRINT_FACE_MARGIN * 2.0 > road.radius - ce {
+    let idler = wheel(round(rim), between, (ce, ce))?;
+    let road = wheel(road_r, between, (ce, ce))?;
+    // How far in from its rim a wheel's chamfer may reach: to its print face's room round the bore,
+    // and on bearings to their seat's wall.
+    let hub_room = |w: &Wheel| w.radius - (w.bore + ce + omicore::kit::PRINT_FACE_MARGIN * 2.0).max(w.bearing.map_or(0.0, |(_, seat, _)| seat + 1.2));
+    if hub_room(&idler) < ce - 1e-9 || hub_room(&road) < ce - 1e-9 {
         return Err(Failure::Input("axle", format!("is {axle} mm, too thick for the wheels' hubs")));
     }
+    // A hub thicker than the teeth stands out on the car's side; past the horns' inner edge it
+    // must clear their tips too.
+    let boss = (height > tooth_width + 1e-9).then_some(round(hub));
+    let reach = height - tooth_width / 2.0;
+    let hits_boss = |wide: f64, tall: f64| boss.is_some_and(|b| reach > width / 2.0 - wide - gap && b > radius - r - tall - 0.5);
+    if let Some((wide, tall, _)) = link.horn {
+        if hits_boss(wide, tall) {
+            return Err(Failure::Input(field, format!("needs a hub {:.1} mm across and {height:.1} thick, which reaches the guide horns as they wrap the sprocket: more teeth, or no horns", 2.0 * boss.unwrap_or_default())));
+        }
+    }
+    // The horns stand across the layers, and every skid-steer turn pushes them sideways: each
+    // one's root flares in at the slopes' lean, as little as lets it break no sooner across the
+    // layers than the plain horn would along them ([`Link::flare_for`]): on the outer band 0.3 mm
+    // clear of its edge, rising at most 0.7 of the horn so a guiding face stands over it, clear of
+    // a sprocket's hub that stands past the horns, and no deeper into the wheels' rims than their
+    // hubs or bearings leave room for. Where the band or the wheels leave too little room, the horn
+    // is made thicker a tenth of a mm at a time, the wheels between them narrower, until a flare
+    // that fits is enough; the plain horn's flare where none is. None in TPU, whose layers hold as
+    // its lines do.
+    let plain_horn = (link.horn_bending(0.0).unwrap_or_default(), link.horn.map_or(0.0, |h| h.0));
+    let mut horned = (link.clone(), idler, road);
+    if let (Some((wide0, tall, lean_h)), Some((share, _))) = (link.horn, omicore::grain::across(&pr.material)) {
+        let plain = plain_horn.0;
+        let mut wide = wide0;
+        let mut found = None;
+        while wide <= outer - 0.3 + 1e-9 && !hits_boss(wide, tall) {
+            let between = between_for(wide);
+            let (Ok(idler), Ok(road)) = (wheel(round(rim), between, (ce, ce)), wheel(road_r, between, (ce, ce))) else { break };
+            let mut most = (outer - wide - 0.3).min(0.7 * tall / lean.tan()).min(hub_room(&idler).min(hub_room(&road)) / lean.tan());
+            if let Some(b) = boss {
+                most = most.min((width / 2.0 - wide - gap - reach).max((radius - r - 0.5 - b) / lean.tan()));
+            }
+            let most = (((most + 1e-9) * 10.0).floor() / 10.0).max(0.0);
+            let thick = Link { horn: Some((wide, tall, lean_h)), ..link.clone() };
+            let (flare, times) = thick.flare_for(share, most, plain);
+            let flared = (Link { flare, ..thick }, idler, road);
+            if times >= 1.0 {
+                found = Some(flared);
+                break;
+            }
+            found.get_or_insert(flared);
+            wide = ((wide + 0.1) * 10.0).round() / 10.0;
+        }
+        if let Some(f) = found {
+            horned = f;
+        }
+    }
+    let (link, idler, road) = horned;
+    // The wheels' rims chamfered as the horns' roots flare, so the wheels run as close to the horns
+    // as they did: as far in along the axis as the flare is across, and in from the rim as far as
+    // it rises, so the chamfer on the bed leans as the slopes do.
+    let (idler, road) = if link.flare > 0.0 {
+        let along = link.flare.max(ce);
+        let rim_chamfer = (round(along * lean.tan()), round(along));
+        (wheel(round(rim), idler.width, rim_chamfer)?, wheel(road_r, road.width, rim_chamfer)?)
+    } else {
+        (idler, road)
+    };
     // The loop: whole pitches between the axles, the idler clear of the sprocket.
     let asked = given("centre", scale.size(200.0, 50.0, 1.0));
     let k_min = ((sprocket.tip + rim + 2.0) / pitch).ceil().max(1.0) as u32;
@@ -596,6 +662,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<TrackPlan, Failure> {
         turned: !frame(p.choice("plane")).is_home(),
         joints: p.flag("joints"),
         flat_note,
+        plain_horn,
         warnings,
     };
     if !plan.one_link && sprocket_point(&plan).is_none() {
@@ -637,6 +704,75 @@ fn laid(at: P, heading: f64, rise: f64, pin: bool) -> Place {
 /// (x, z).
 fn wheel_at(x: f64, y: f64, z: f64) -> Place {
     Place::about_x(-FRAC_PI_2).then(&Place::shift([round(x), round(y), round(z)]))
+}
+
+/// The link's loads against its layers ([`omicore::grain`]): it prints on its outer face, so the
+/// pull from pin to pin lies in the layers; the knuckles' holes lie in them too, pushed open
+/// across them, and the guide horns stand across them, bent by the wheels' push from the side.
+fn link_grain(plan: &TrackPlan, ctx: &Ctx) -> Grain {
+    let link = &plan.link;
+    let mut g = ctx.grain("on its outer face").load(grain::pull("the link, pulled from pin to pin by the track's tension", grain::X));
+    match link.hinge {
+        Hinge::Pin { tight, loose, .. } => {
+            g = g.load(ctx.walled(grain::hoop("the centre knuckle round its pin's press fit", grain::Y), link.r - tight / 2.0));
+            g = g.load(ctx.walled(grain::hoop("the outer knuckles round the turning pin, pulled by the track", grain::Y), link.r - loose / 2.0));
+        }
+        Hinge::Snap { hole, .. } => {
+            g = g.load(grain::snap("the outer knuckles, spread to let the next link in", grain::X));
+            g = g.load(grain::shear("the studs, sheared by the track's pull", grain::Y));
+            g = g.load(ctx.walled(grain::hoop("the centre knuckle round the studs, pulled by the track", grain::Y), link.r - hole));
+        }
+    }
+    if let Some((wide, height, _)) = link.horn {
+        // A snap link's horns stand on its arms, which spread to let the next link in: no room for
+        // a flare that would bridge the gap beside them.
+        let what = if matches!(link.hinge, Hinge::Snap { .. }) { "the guide horns on the snap arms, pushed from the side by the wheels in a turn" } else { "the guide horns, pushed from the side by the wheels in a turn" };
+        let horn = grain::bend(what, grain::Z);
+        let times = grain::across(&ctx.printer.material).map(|(share, _)| match link.horn_bending(link.flare) {
+            Some(flared) if flared > 0.0 => share * plan.plain_horn.0 / flared,
+            _ => 0.0,
+        });
+        g = g.load(match times {
+            Some(t) if link.flare > 0.0 && t >= 1.0 => horn.sized(format!(
+                "{}each one's root flares {} mm in across the track and {} up it, so across the layers it takes {:.1} times the push a plain horn {} mm wide and {} tall takes along them",
+                if wide > plan.plain_horn.1 + 1e-9 { format!("{} mm thick, ", short(wide)) } else { String::new() },
+                short(link.flare),
+                short(round(link.flare_rise())),
+                (t * 10.0).floor() / 10.0,
+                short(plan.plain_horn.1),
+                short(height)
+            )),
+            _ => horn,
+        });
+    }
+    g
+}
+
+/// The sprocket's loads against its layers: it prints on its outer face, its teeth lying in the
+/// layers; where its hub stands over the teeth, the drive's torque crosses the layers from the
+/// pocket or the slot at the top down to the teeth.
+fn sprocket_grain(plan: &TrackPlan, ctx: &Ctx) -> Grain {
+    let mut g = ctx.grain("on its outer face, the axis vertical").load(grain::bend("the teeth, pushed by the links' barrels", grain::X));
+    let (inner, axle, top, drive) = match plan.drive {
+        Drive::Hex { hex, depth, hole, .. } => (hole / 2.0, hex.axle, depth, grain::hoop("the hex's pocket, wedged open by the hex", grain::Z)),
+        Drive::Pin { axle, hole, depth, .. } => (hole / 2.0, axle, depth, grain::press("the pin slot's walls, pressed by the axle's pin", grain::X)),
+    };
+    if let Some(b) = plan.boss {
+        if plan.height - top > plan.tooth_width + 1e-9 {
+            g = g.load(ctx.hub_twist(grain::twist("the hub, carrying the drive torque from its top down to the teeth", grain::Z), inner, b, axle));
+        }
+    }
+    g.load(drive)
+}
+
+/// A wheel's loads against its layers: it prints on its face, its bore and seats standing in
+/// whole lines and its rim lying in them.
+fn wheel_grain(w: &Wheel, ctx: &Ctx) -> Grain {
+    let bore = if w.bearing.is_some() { "the bearings' seats, loaded through the bearings by the track" } else { "the bore, turning on its axle under the track's load" };
+    ctx.grain("on its face, the axis vertical")
+        .load(grain::hoop(bore, grain::Z))
+        .load(grain::press("the rim, pressed by the links' inner faces", grain::X))
+        .load(grain::press("the rim's sides, pushed by the guide horns in a turn", grain::Z))
 }
 
 pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failure> {
@@ -690,12 +826,10 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         cut(&mut run, "bevels", Plane::Across(0.0), &bevels, ce, json!({"taper": "-45 deg"}))?;
     }
     cut(&mut run, "window", Plane::Front(-link.window / 2.0), &link.window_cut(), link.window, json!({}))?;
-    if let (Some(pts), Some((wide, ..))) = (link.horn_profile(), link.horn) {
-        let feature = format!("{link_name} horn");
-        let s = run.sketch(&Sketch::of(format!("{feature} profile"), Plane::Front(width / 2.0 - wide), &[closed(&pts)]))?;
-        run.feature("solid.extrude", json!({"sketch": s, "distance": round(wide), "operation": "join", "targets": [link_body], "name": feature}))?;
-        let dir = run.world_direction([0.0, 1.0, 0.0]);
-        run.feature("solid.pattern.rectangular", json!({"features": [feature], "dir1": dir, "count1": 2, "spacing1": round(width - wide), "name": format!("{link_name} horns")}))?;
+    // The horns: the side stands up as them across the whole width, and is cut back between them
+    // to the inner face, leaving each horn its flared root.
+    if let Some((x, long, pts)) = link.horn_cut() {
+        cut(&mut run, "horns", Plane::Facing(0.0, x), &[closed(&pts)], long, json!({}))?;
     }
     if let (Some(stud), Hinge::Snap { reach, .. }) = (link.stud(), &link.hinge) {
         let stand = link.gap + reach;
@@ -710,6 +844,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     if let Some((at, _)) = link.print_point(ce) {
         run.print_face([round(at[0]), round(at[1]), 0.0])?;
     }
+    run.layers(link_grain(&plan, ctx));
     let mut bodies = vec![run.body()];
     // The printed pin, lying on its flat.
     let mut pin_part = None;
@@ -718,6 +853,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         let s = run.sketch(&Sketch::of(format!("{name} section"), Plane::Facing(0.0, -l / 2.0), &pin_section_at(d, PIN_FLAT)))?;
         run.feature("solid.extrude", json!({"sketch": s, "distance": round(l), "operation": "new", "name": name, "body_name": name}))?;
         run.print_face([0.0, 0.0, 0.0])?;
+        run.layers(ctx.grain("lying on its flat").load(grain::shear("the pin, sheared between the knuckles by the track's pull", grain::X)));
         bodies.push(run.body());
         pin_part = Some(part);
     }
@@ -802,17 +938,19 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     if let Some((at, _)) = sprocket_point(&plan) {
         run.print_face([round(at[0]), round(at[1]), 0.0])?;
     }
+    run.layers(sprocket_grain(&plan, ctx));
     bodies.push(run.body());
     // The idler and a road wheel: revolved, their bores or bearing seats through them.
     let wheel_part = |run: &mut Run, stem: &str, w: &Wheel| -> Result<(usize, String), Failure> {
         let (part, name) = run.part(stem)?;
         let seat = w.bearing.map(|(_, sr, depth)| (sr, depth));
-        let s = run.sketch(&Sketch::of(format!("{name} section"), Plane::Axial, &[closed(&wheel_profile(w.radius, w.width, w.bore, seat, ce))]))?;
+        let s = run.sketch(&Sketch::of(format!("{name} section"), Plane::Axial, &[closed(&wheel_profile(w.radius, w.width, w.bore, seat, ce, w.rim))]))?;
         run.feature("solid.revolve", json!({"sketch": s, "axis": "y", "operation": "new", "name": name, "body_name": name}))?;
-        let face = [Piece::Circle { c: [0.0, 0.0], r: w.radius - ce }, Piece::Circle { c: [0.0, 0.0], r: w.bore + ce }];
-        if let Some((at, _)) = omicore::kit::print_point(&face, [w.bore + ce, 0.0], [w.radius - ce, 0.0]) {
+        let face = [Piece::Circle { c: [0.0, 0.0], r: w.radius - w.rim.0 }, Piece::Circle { c: [0.0, 0.0], r: w.bore + ce }];
+        if let Some((at, _)) = omicore::kit::print_point(&face, [w.bore + ce, 0.0], [w.radius - w.rim.0, 0.0]) {
             run.print_face([round(at[0]), round(at[1]), 0.0])?;
         }
+        run.layers(wheel_grain(w, ctx));
         Ok((part, name))
     };
     let (idler_part, idler_name) = wheel_part(&mut run, &idler_stem, &plan.idler)?;
@@ -843,6 +981,12 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             if let Some((at, _)) = omicore::kit::print_point(&face, [-tn.wide / 2.0 + ce, y], [tn.wide / 2.0 - ce, y]) {
                 run.print_face([round(at[0]), round(at[1]), 0.0])?;
             }
+            run.layers(
+                ctx.grain("flat on its foot")
+                    .load(grain::pull("the plate, pulled by the track's tension from the idler's axle to its slots", grain::X))
+                    .load(grain::hoop("the idler axle's hole", grain::Z))
+                    .load(grain::press("the slots, squeezed under their screws", grain::Z)),
+            );
             bodies.push(run.body());
             Some(part)
         }
@@ -1019,7 +1163,7 @@ fn describe_link(plan: &TrackPlan, ctx: &Ctx) -> Value {
         "knuckle_gap_mm": round(l.gap),
         "window_mm": round(l.window),
         "grooves": l.grooves.iter().map(|(x, d, w)| json!({"at_mm": round(*x), "depth_mm": d, "width_mm": round(2.0 * w)})).collect::<Vec<_>>(),
-        "horns_mm": l.horn.map(|(w, h, _)| json!({"width": w, "height": h, "top": round(l.horn_top())})),
+        "horns_mm": l.horn.map(|(w, h, _)| json!({"width": w, "height": h, "top": round(l.horn_top()), "flare": l.flare})),
     });
     match &l.hinge {
         Hinge::Pin { pin, tight, loose } => {

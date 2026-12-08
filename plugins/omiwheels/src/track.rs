@@ -89,6 +89,10 @@ pub struct Link {
     /// over the inner face, and how far their faces lean so that two neighbours' horns miss each
     /// other on the tightest wrap (radians).
     pub horn: Option<(f64, f64, f64)>,
+    /// How far each horn's root flares in across the track, at the slopes' lean (45°, or the
+    /// overhang limit) up from the inner face, so a push from the side, which bends the horn
+    /// across its layers, finds its root wider ([`Link::flare_for`]). 0: none.
+    pub flare: f64,
     pub hinge: Hinge,
 }
 
@@ -167,10 +171,15 @@ impl Link {
         let touch_b = [p + r * l.cos(), r - r * l.sin()];
         let touch_a = [-r * l.cos(), r - r * l.sin()];
         bottom.push(touch_b);
+        // Over the top, and over the horns' side where they stand: they run across the whole width
+        // here, and [`Link::horn_cut`] takes them away between the horns.
+        let mut top = vec![[p, 2.0 * r]];
+        top.extend(self.horn_side().unwrap_or_default());
+        top.push([0.0, 2.0 * r]);
         let mut out = vec![
             Piece::Line(tidy(&bottom)),
             Piece::Arc { c: [p, r], a: [round(touch_b[0]), round(touch_b[1])], b: [p, round(2.0 * r)] },
-            Piece::Line(vec![[p, round(2.0 * r)], [0.0, round(2.0 * r)]]),
+            Piece::Line(tidy(&top)),
             Piece::Arc { c: [0.0, r], a: [0.0, round(2.0 * r)], b: [round(touch_a[0]), round(touch_a[1])] },
             Piece::Line(tidy(&[touch_a, [-f, 0.0]])),
         ];
@@ -252,24 +261,101 @@ impl Link {
         big * l.cos() - (r - big * l.sin()) * l.tan()
     }
 
-    /// The guide horn's side, on the plane through the link: on the inner face of the outer band,
-    /// from the band's start to under pin B, its front and back faces leaning so that a neighbour's
-    /// horn misses it on the tightest wrap. None without horns.
-    pub fn horn_profile(&self) -> Option<Vec<P>> {
+    /// Where a guide horn's front face is, along the link, at height `z` over the bed: from the
+    /// outer band's start, until the face leaning `lean` from vertical through pin A passes it,
+    /// so that a neighbour's horn misses it on the tightest wrap.
+    fn horn_front(&self, z: f64, lean: f64) -> f64 {
+        (self.r + self.end).max((z - self.r) * lean.tan())
+    }
+
+    /// Where its back face is: leaning as much through pin B.
+    fn horn_back(&self, z: f64, lean: f64) -> f64 {
+        self.pitch - (z - self.r) * lean.tan()
+    }
+
+    /// The guide horns' side, on the plane through the link, as the link's side runs over its top
+    /// from pin B back to pin A: from the back face's foot on the inner face up to the top, along
+    /// it and down the front face to its foot. The horns stand at the edges of the inner face, on
+    /// the outer bands, from the bands' start to under pin B. None without horns.
+    pub fn horn_side(&self) -> Option<Vec<P>> {
         let (_, height, lean) = self.horn?;
-        let (p, r, e) = (self.pitch, self.r, self.end);
-        let (z0, z1) = (2.0 * r - 0.2, 2.0 * r + height);
-        let front = |z: f64| (r + e).max((z - r) * lean.tan());
-        let back = |z: f64| p - (z - r) * lean.tan();
-        Some(tidy(&[[front(z0), z0], [back(z0), z0], [back(z1), z1], [front(z1), z1]]))
+        let (r, e) = (self.r, self.end);
+        let (z0, z1) = (2.0 * r, 2.0 * r + height);
+        let mut pts = vec![[self.horn_back(z0, lean), z0], [self.horn_back(z1, lean), z1], [self.horn_front(z1, lean), z1]];
+        // Where the front face starts to lean.
+        let knee = r + (r + e) / lean.tan();
+        if knee < z1 - 1e-9 && knee > z0 + 1e-9 {
+            pts.push([r + e, knee]);
+        }
+        pts.push([self.horn_front(z0, lean), z0]);
+        Some(tidy(&pts))
     }
 
     /// The horn's top, along the link: how long its flat top is.
     pub fn horn_top(&self) -> f64 {
-        match self.horn_profile() {
-            Some(pts) => pts[2][0] - pts[3][0],
+        match self.horn {
+            Some((_, height, lean)) => {
+                let z1 = 2.0 * self.r + height;
+                self.horn_back(z1, lean) - self.horn_front(z1, lean)
+            }
             None => 0.0,
         }
+    }
+
+    /// How high the horn's flare rises up its inner face, from the link's inner face: its width
+    /// across the track at the slopes' lean.
+    pub fn flare_rise(&self) -> f64 {
+        self.flare * self.lean.tan()
+    }
+
+    /// What is cut away of the horns' side ([`Link::horn_side`], which runs across the whole
+    /// width) between the horns: seen along the link (y across the track, z up), from the inner
+    /// face between the flares' feet, up the flares to the horns' inner faces and up them, past the
+    /// horns' tops; cut from `x` along the link for `length`, past the horns' feet at both ends.
+    /// None without horns.
+    pub fn horn_cut(&self) -> Option<(f64, f64, Vec<P>)> {
+        let (wide, height, lean) = self.horn?;
+        let z0 = 2.0 * self.r;
+        let (front, back) = (self.horn_front(z0, lean), self.horn_back(z0, lean));
+        let y = self.half() - wide;
+        let foot = y - self.flare;
+        let (rise, top) = (z0 + self.flare_rise(), z0 + height + 1.0);
+        let pts = if self.flare > 0.0 { vec![[-foot, z0], [foot, z0], [y, rise], [y, top], [-y, top], [-y, rise]] } else { vec![[-y, z0], [y, z0], [y, top], [-y, top]] };
+        Some((front - 0.5, back - front + 1.0, tidy(&pts)))
+    }
+
+    /// How hard a push from the side at its top bends the horn at its weakest section, `flare`
+    /// wide at its root: the most, over its height, of (h − z) / (L b²), for a section at `z` over
+    /// the inner face L long along the link and b across the track (the horn and what is left of
+    /// the flare there), h the horn's height. A section's stress is 6 F times it. None without horns.
+    pub fn horn_bending(&self, flare: f64) -> Option<f64> {
+        let (wide, height, lean) = self.horn?;
+        let z0 = 2.0 * self.r;
+        let rise = flare * self.lean.tan();
+        let steps = 200;
+        let mut worst: f64 = 0.0;
+        for k in 0..steps {
+            let z = height * f64::from(k) / f64::from(steps);
+            let long = self.horn_back(z0 + z, lean) - self.horn_front(z0 + z, lean);
+            let b = wide + if rise > 0.0 { (flare * (1.0 - z / rise)).max(0.0) } else { 0.0 };
+            if long > 1e-9 {
+                worst = worst.max((height - z) / (long * b * b));
+            }
+        }
+        Some(worst)
+    }
+
+    /// The narrowest flare, to a tenth of a mm and at most `most` wide, with which the horn's root,
+    /// bent across the layers at their share `share` of the strength along them, breaks no sooner
+    /// than a plain horn whose [`Link::horn_bending`] is `plain` would bent along them: and how
+    /// many times that horn's push it then takes. The widest when none is enough.
+    pub fn flare_for(&self, share: f64, most: f64, plain: f64) -> (f64, f64) {
+        let times = |f: f64| self.horn_bending(f).map_or(0.0, |b| share * plain / b);
+        let mut f = 0.0;
+        while times(f) < 1.0 && f + 0.1 <= most + 1e-9 {
+            f = ((f + 0.1) * 10.0).round() / 10.0;
+        }
+        (f, times(f))
     }
 
     /// A snap link's stud, as drawn on the plane through the link: a teardrop pointing down round
@@ -558,11 +644,13 @@ impl Loop {
     }
 }
 
-/// A wheel's half-section to revolve, (r, z): its rim `radius` and `width`, its bed edges and top
-/// edges chamfered by `ce`, its bore of radius `bore` through, with its mouth on the bed chamfered,
-/// and a seat for bearings from the top, `seat` = (radius, depth), when it turns on bearings.
-pub fn wheel_profile(radius: f64, width: f64, bore: f64, seat: Option<(f64, f64)>, ce: f64) -> Vec<P> {
-    let mut pts = vec![[bore + ce, 0.0], [radius - ce, 0.0], [radius, ce], [radius, width - ce], [radius - ce, width]];
+/// A wheel's half-section to revolve, (r, z): its rim `radius` and `width`, its rim's edges on the
+/// bed and on top chamfered `rim` = (in from the rim, along the axis), its bore of radius `bore`
+/// through, with its mouth on the bed chamfered by `ce`, and a seat for bearings from the top,
+/// `seat` = (radius, depth), when it turns on bearings.
+pub fn wheel_profile(radius: f64, width: f64, bore: f64, seat: Option<(f64, f64)>, ce: f64, rim: (f64, f64)) -> Vec<P> {
+    let (cr, ca) = rim;
+    let mut pts = vec![[bore + ce, 0.0], [radius - cr, 0.0], [radius, ca], [radius, width - ca], [radius - cr, width]];
     match seat {
         Some((sr, depth)) => pts.extend([[sr, width], [sr, width - depth], [bore, width - depth]]),
         None => pts.push([bore, width]),
@@ -696,14 +784,16 @@ mod tests {
             lean: PI / 4.0,
             grooves: vec![(5.5, 1.6, 0.92)],
             horn: Some((4.0, 5.0, (15.0f64 + 5.0).to_radians())),
+            flare: 3.0,
             hinge: Hinge::Pin { pin: 1.75, tight: 1.9, loose: 2.3 },
         };
         // 45°: the feet reach 0.414 r either side of the pins.
         assert!(near(link.foot(), 3.3 * (SQRT_2 - 1.0), 1e-9));
         let side = link.profile(0.2);
-        // The slab, less two holes and the groove: about 2r × p plus the ends' rounding.
+        // The slab, less two holes and the groove: about 2r × p plus the ends' rounding, and the
+        // horns' side over it, 5 tall and under a pitch long.
         let area = enclosed_area(&side, 0.01);
-        assert!(area > 6.6 * 11.0 - 2.0 * 2.0 && area < 6.6 * 11.0 + PI * 3.3 * 3.3, "{area}");
+        assert!(area > 6.6 * 11.0 - 2.0 * 2.0 + 5.0 * 2.0 && area < 6.6 * 11.0 + PI * 3.3 * 3.3 + 5.0 * 11.0, "{area}");
         // The holes lie round the pins; the pins are a pitch apart, r over the bed.
         assert!(clearance(&side, [0.0, 3.3]) < 0.0 && clearance(&side, [11.0, 3.3]) < 0.0);
         assert!(clearance(&side, [5.5, 4.5]) > 0.5, "the plate over the groove");
@@ -713,9 +803,29 @@ mod tests {
         let inside = |p: P| cuts.iter().any(|c| clearance(&[polygon(c)], p) > 0.0);
         assert!(inside([0.0, 15.0]) && inside([0.0, -15.0]) && inside([11.0, 0.0]) && inside([11.0, 9.0]));
         assert!(!inside([0.0, 0.0]) && !inside([11.0, 15.0]) && !inside([5.5, 0.0]) && !inside([5.5, 15.0]));
-        // The horn: its front face clear of the neighbour's barrel, its top 2 mm or so long.
-        let horn = link.horn_profile().unwrap();
-        assert!(near(horn[0][0], 3.85, 1e-6) && link.horn_top() > 1.5 && link.horn_top() < 6.0, "{horn:?}");
+        // The horn: its front face clear of the neighbour's barrel, its top 2 mm or so long; drawn on
+        // the side over the top, from its back foot to its front foot.
+        let horn = link.horn_side().unwrap();
+        assert!(near(horn[horn.len() - 1][0], 3.85, 1e-6) && near(horn[0][1], 6.6, 1e-9) && link.horn_top() > 1.5 && link.horn_top() < 6.0, "{horn:?}");
+        assert!(clearance(&side, [7.0, 9.0]) > 0.5 && clearance(&side, [7.0, 12.0]) < 0.0, "the side stands up over the top as the horn");
+        // Between the horns the side is cut back to the inner face, leaving each horn its flare:
+        // 3 mm across at 45°, from 13 mm out (16 less the flare) to the horn's face at 16.
+        let (x, long, cut) = link.horn_cut().unwrap();
+        assert!(x < 3.85 && x + long > horn[0][0], "{x} {long}");
+        let cut = [polygon(&cut)];
+        assert!(clearance(&cut, [0.0, 8.0]) > 1.0 && clearance(&cut, [14.0, 6.7]) < 0.0 && clearance(&cut, [12.5, 6.7]) > 0.0 && clearance(&cut, [15.5, 9.7]) > 0.0 && clearance(&cut, [17.0, 9.0]) < 0.0);
+        // Bent from the side, the flared root takes more than the plain horn, and the more the
+        // higher it rises: its weak section moves up the horn to the flare's top, where the moment
+        // is less. Across PETG's layers (0.46) a flare of 3 mm, rising 3 of the horn's 5, is not
+        // enough, and the narrowest enough is under 3.5.
+        let times = |f: f64| 0.46 * link.horn_bending(0.0).unwrap() / link.horn_bending(f).unwrap();
+        assert!(times(1.0) > 0.46 && times(1.0) < times(2.0) && times(2.0) < times(3.0) && times(3.0) < 1.0, "{} {}", times(1.0), times(3.0));
+        let (f, t) = link.flare_for(0.46, 6.0, link.horn_bending(0.0).unwrap());
+        assert!(f > 3.0 && f <= 3.5 && t >= 1.0, "{f} {t}");
+        assert_eq!(link.flare_for(0.46, 0.5, link.horn_bending(0.0).unwrap()).0, 0.5);
+        // A horn a mm thicker needs less flare to take what the plain one did.
+        let thicker = Link { horn: Some((5.0, 5.0, (15.0f64 + 5.0).to_radians())), ..link.clone() };
+        assert!(thicker.flare_for(0.46, 6.0, link.horn_bending(0.0).unwrap()).0 < f);
         // In the window barrel A leans down to the bed as its foot does: the window cut runs round
         // its top, and its corner on the bed stays inside a 0.5 mm pocket's clearance of the pin.
         let window = link.window_cut();
@@ -757,7 +867,7 @@ mod tests {
 
     #[test]
     fn a_wheel_revolves_from_its_bore_out_and_takes_its_bearings_from_the_top() {
-        let w = wheel_profile(15.0, 20.0, 2.5, Some((6.6, 10.0)), 0.4);
+        let w = wheel_profile(15.0, 20.0, 2.5, Some((6.6, 10.0)), 0.4, (0.4, 0.4));
         assert_eq!(w.first(), Some(&[2.9, 0.0]));
         assert!(w.contains(&[6.6, 20.0]) && w.contains(&[6.6, 10.0]) && w.contains(&[2.5, 10.0]));
         assert!(enclosed_area(&[polygon(&w)], 0.01) > 12.0 * 20.0 - 4.1 * 10.0 - 1.0);

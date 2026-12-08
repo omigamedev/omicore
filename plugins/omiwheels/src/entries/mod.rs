@@ -7,6 +7,7 @@ pub mod track;
 
 use crate::section::{lean_for, Class, Section, CLASSES};
 use crate::{Failure, Host};
+use omicore::grain::{self, Grain, Load};
 use omicore::outline::{Piece, P};
 use omicore::schema::{choice, flag, num, opt, Entry, Field, Opt, Params, When};
 use omicore::settings::{self, Printer, Scale};
@@ -75,6 +76,32 @@ impl Ctx {
     /// eats a part's foot or the flat face it prints on.
     pub fn bed_chamfer(&self) -> f64 {
         (2.0 * self.printer.elephant_foot).clamp(0.3, 0.6)
+    }
+
+    /// A printed body's grain ([`grain`]), in the profile's material, standing `on` the way the
+    /// words say: +Z up as it is drawn, unless `up` says otherwise.
+    pub fn grain(&self, on: &str) -> Grain {
+        Grain::new(&self.printer.material, on)
+    }
+
+    /// `load` on a bore lying in the layers with `wall` round it: sized at three printed lines.
+    pub fn walled(&self, load: Load, wall: f64) -> Load {
+        load.walled(wall, self.printer.line)
+    }
+
+    /// `load`, a hub from `inner` to `outer` twisted about its axis standing across its layers:
+    /// sized when, at the profile's share across them, it carries what a printed shaft `shaft` mm
+    /// across (the axle or shaft it turns with) carries along them, its section π (ro⁴ − ri⁴) / 2 ro
+    /// against the shaft's π r³ / 2, as OmiDrive sizes its hubs.
+    pub fn hub_twist(&self, load: Load, inner: f64, outer: f64, shaft: f64) -> Load {
+        let Some((share, _)) = grain::across(&self.printer.material) else { return load };
+        let r = shaft / 2.0;
+        let times = share * (outer.powi(4) - inner.powi(4)) / (outer * r.powi(3));
+        if times >= 1.0 {
+            load.sized(format!("across its layers it carries {:.1} times what a printed {} mm shaft carries along them", (times * 10.0).floor() / 10.0, short(shaft)))
+        } else {
+            load
+        }
     }
 
     /// What every reply says about the settings it was made with.

@@ -50,6 +50,7 @@
 use super::{closed, entry, insert_field, place_fields, readme, rim_fields, round, section_of, short, spokes_field, tidy, tread_field, warn, Ctx};
 use crate::section::{centre, lugs, reach, sag, tip_cut, tips, Chambers, Class, Section, Tip, TireSection, TireShape, Tread, Walls};
 use crate::{Failure, Host};
+use omicore::grain::{self, Grain};
 use omicore::model::{Place, Run};
 use omicore::outline::{Piece, P};
 use omicore::schema::{int, num, Entry, Params, When};
@@ -282,6 +283,29 @@ pub fn print_point(tp: &TirePlan) -> Option<(P, f64)> {
     omicore::kit::print_point(&ring, [inner, 0.0], [tp.shape.band, 0.0])
 }
 
+/// The material a tire and its insert print in, whatever the printer profile's: TPU's layers bond
+/// about as well as its lines, so nothing in it is weak across them ([`omicore::grain::across`]).
+const TPU: &str = "TPU 95A";
+
+/// The tire's loads against its layers (the module's "Layer lines"): the hoops and the tread's
+/// squeeze along them; the sidewalls, the arches and the spokes bent along the axis as the tire
+/// squashes, across them, which TPU takes.
+fn tire_grain(tp: &TirePlan) -> Grain {
+    let mut g = Grain::new(TPU, "on its outer side, the axis vertical")
+        .load(grain::hoop("the tread band and the beads, round the rim", grain::Z))
+        .load(grain::bend("the sidewalls, flexed as the tire squashes", grain::X));
+    if tp.lug_height > 0.0 || tp.shape.ribs.1 > 0 {
+        g = g.load(grain::bend("the lugs, pushed by the ground", grain::X));
+    }
+    if tp.section.chambers.is_some() {
+        g = g.load(grain::bend("the arches' legs and the spokes, bent along the axis as the tire squashes", grain::Z));
+        if let Insert::Webs(Some(_)) = tp.insert {
+            g = g.load(grain::press("the spokes, pressed from the tread to the beads", grain::X));
+        }
+    }
+    g
+}
+
 /// The tire's and its insert's names, before a run's suffix.
 pub(crate) fn stems(tp: &TirePlan) -> (String, String) {
     let size = format!("{} x {}", short(2.0 * tp.shape.outside), short(tp.shape.width));
@@ -364,6 +388,7 @@ pub(crate) fn build_parts(run: &mut Run, tp: &TirePlan, tire_stem: &str, insert_
     if let Some((at, _)) = print_point(tp) {
         run.print_face([round(at[0]), round(at[1]), 0.0])?;
     }
+    run.layers(tire_grain(tp));
     let mut bodies = vec![run.body()];
     run.place(tire, Place::shift([0.0, 0.0, base]));
     let mut out = json!({
@@ -392,6 +417,7 @@ pub(crate) fn build_parts(run: &mut Run, tp: &TirePlan, tire_stem: &str, insert_
             let s = run.sketch(&Sketch::of(format!("{iname} section"), Plane::Axial, &[closed(&tidy(&own))]))?;
             run.feature("solid.revolve", json!({"sketch": s, "axis": "y", "operation": "new", "name": iname, "body_name": iname}))?;
             run.print_face([round((own[0][0] + own[1][0]) / 2.0), 0.0, 0.0])?;
+            run.layers(Grain::new(TPU, "on its flat side, the axis vertical").load(grain::press("the insert, squashed between the tread and the rim", grain::X)));
             bodies.push(run.body());
             run.place(insert, Place::shift([0.0, 0.0, base + z0]));
             insert_part = Some(insert);

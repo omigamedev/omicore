@@ -15,12 +15,12 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 2151.243
+        "volume_mm3": 2208.185
       },
       "bodies": [
         {
           "name": "Track link 11 x 40",
-          "volume_mm3": 2151.243,
+          "volume_mm3": 2208.185,
           "bbox": {
             "min": [
               -3.3,

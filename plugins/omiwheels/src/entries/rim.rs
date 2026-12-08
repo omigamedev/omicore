@@ -8,6 +8,7 @@ use super::tire;
 use super::{closed, entry, hex_field, insert_field, place_fields, readme, rim_fields, round, section_of, short, spokes_field, tidy, tread_field, warn, Ctx};
 use crate::section::{hexagon, spoke_windows, Class, Hex, Section};
 use crate::{Failure, Host};
+use omicore::grain::{self, Grain};
 use omicore::hardware::{self, Clearance, Head, Nut, NutEntry, Size, INSERTS};
 use omicore::kit::{hanging_hole, Void};
 use omicore::model::{Place, Run};
@@ -162,6 +163,9 @@ pub struct RimPlan {
     pub drive: Drive,
     /// The vents' count and diameter as drawn.
     pub vents: (u32, f64),
+    /// The 45° chamfer ring round the barrel's root, inside it, on the face or the beadlock's seat
+    /// ([`root_chamfer`]): 0 on a dish, which meets the barrel at 45° already.
+    pub root: f64,
     pub beadlock: Option<Beadlock>,
     pub warnings: Vec<String>,
 }
@@ -264,7 +268,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<RimPlan, Failure> {
         "dish" => Face::Dish,
         _ => Face::Spokes,
     };
-    let mut plan = RimPlan { class, sec, wall, offset, mount, web, face, spokes: p.int("spokes"), spoke_width: p.num("spoke_width"), hub, drive, vents: (0, 0.0), beadlock: None, warnings };
+    let mut plan = RimPlan { class, sec, wall, offset, mount, web, face, spokes: p.int("spokes"), spoke_width: p.num("spoke_width"), hub, drive, vents: (0, 0.0), root: 0.0, beadlock: None, warnings };
     if face == Face::Dish {
         let (rise, thick) = plan.dish(ctx.lean());
         if mount < rise + thick - 1e-9 {
@@ -285,6 +289,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<RimPlan, Failure> {
     } else {
         plan.vents = (vents, vent);
     }
+    plan.root = root_chamfer(&plan);
     // The spokes' width, from the room they have.
     if face == Face::Spokes && plan.spoke_width <= 0.0 {
         let (inner, outer) = window_radii(&plan, ctx);
@@ -292,6 +297,36 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<RimPlan, Failure> {
         plan.spoke_width = round((2.0 * PI * mid / f64::from(plan.spokes) / 3.0).max(2.0 * pr.min_wall()));
     }
     Ok(plan)
+}
+
+/// The chamfer ring round the barrel's root, inside it, where it stands on the face (or on the
+/// beadlock's seat): the barrel stands across the layers, and a knock on the tire bends it off the
+/// face at that corner, so the corner is filled at 45° (it faces up, and prints as it is). 1.5
+/// times the wall, 1.2 to 3 mm (the layer-lines audit's 1.5 to 2 mm at the common walls), but no
+/// more than a quarter of the face between the hub and the barrel (the windows keep their room),
+/// 0.4 mm clear of the beadlock's nut pockets, inserts or pilots, and its top 0.3 mm under the
+/// vents. None on a dish, whose cone meets the barrel at 45° already, or where under 0.4 mm is left.
+pub fn root_chamfer(plan: &RimPlan) -> f64 {
+    if plan.face == Face::Dish {
+        return 0.0;
+    }
+    let inside = plan.inside();
+    let mut c = (1.5 * plan.wall).clamp(1.2, 3.0).min(0.25 * (inside - plan.hub));
+    let mut floor = plan.web;
+    if let Some(b) = &plan.beadlock {
+        let reach = [b.rim_hole / 2.0, b.pocket.map_or(0.0, |(af, _)| af / 3f64.sqrt()), b.insert.map_or(0.0, |(d, _)| d / 2.0)].into_iter().fold(0.0, f64::max);
+        c = c.min(inside - b.circle - reach - 0.4);
+        floor = b.seat_t;
+    }
+    if plan.vents.0 > 0 {
+        c = c.min(plan.sec.width / 2.0 - plan.vents.1 / 2.0 - 0.3 - floor);
+    }
+    let c = (c * 10.0).floor() / 10.0;
+    if c >= 0.4 {
+        c
+    } else {
+        0.0
+    }
 }
 
 /// The beadlock's screws, their holes and the ring.
@@ -357,10 +392,12 @@ fn beadlock(p: &Params, ctx: &Ctx, plan: &RimPlan) -> Result<Beadlock, Failure> 
     })
 }
 
-/// Where the face's windows run, between the hub and the barrel (or the beadlock's screws).
+/// Where the face's windows run, between the hub and the barrel (or the beadlock's screws): a
+/// margin clear of each, and outside no nearer the barrel than its root's chamfer ring's foot, so
+/// the ring stands on the face all round.
 fn window_radii(plan: &RimPlan, ctx: &Ctx) -> (f64, f64) {
     let margin = (2.0 * ctx.printer.line).max(1.0);
-    let outer = plan.inside() - plan.beadlock.map_or(0.0, |b| b.seat_w) - margin;
+    let outer = plan.inside() - plan.beadlock.map_or(plan.root.max(margin), |b| b.seat_w + margin);
     (plan.hub + margin, outer)
 }
 
@@ -392,11 +429,13 @@ pub fn profile(plan: &RimPlan, ctx: &Ctx, hole_top: f64) -> Vec<P> {
     pts.extend(contour.iter().skip(1).copied());
     // Across the inner lip's top, down the barrel's inside.
     pts.push([inside, w]);
+    // The barrel's root on the face (or the seat) chamfered at 45° inside it.
+    let c = plan.root;
     match (plan.face, plan.beadlock) {
         (Face::Dish, _) => pts.extend([[inside, thick], [hub, rise + thick]]),
-        (_, Some(b)) if inside - b.seat_w > hub + 0.01 => pts.extend([[inside, b.seat_t], [inside - b.seat_w, b.seat_t], [inside - b.seat_w, plan.web], [hub, plan.web]]),
-        (_, Some(b)) => pts.extend([[inside, b.seat_t], [hub, b.seat_t]]),
-        _ => pts.extend([[inside, plan.web], [hub, plan.web]]),
+        (_, Some(b)) if inside - b.seat_w > hub + 0.01 => pts.extend([[inside, b.seat_t + c], [inside - c, b.seat_t], [inside - b.seat_w, b.seat_t], [inside - b.seat_w, plan.web], [hub, plan.web]]),
+        (_, Some(b)) => pts.extend([[inside, b.seat_t + c], [inside - c, b.seat_t], [hub, b.seat_t]]),
+        _ => pts.extend([[inside, plan.web + c], [inside - c, plan.web], [hub, plan.web]]),
     }
     // Up the hub to its face, in to the axle's hole and down it.
     pts.extend([[hub, plan.mount], [hole, plan.mount]]);
@@ -411,6 +450,69 @@ pub fn profile(plan: &RimPlan, ctx: &Ctx, hole_top: f64) -> Vec<P> {
         }
     }
     out
+}
+
+/// The rim's loads against its layers ([`omicore::grain`]): it prints on its outer face, the axis
+/// vertical, so the face, its spokes and the lips lie in the layers and the barrel and the hub
+/// stand across them. `hole_top` is the top of the bridges over the wheel nut's recess.
+fn rim_grain(plan: &RimPlan, ctx: &Ctx, hole_top: f64) -> Grain {
+    let share = grain::across(&ctx.printer.material).map(|a| a.0);
+    let mut g = ctx.grain("on its outer face, the axis vertical");
+    g = g.load(match plan.face {
+        Face::Spokes => grain::bend("the spokes, bent by the drive torque and the wheel's side loads", grain::X),
+        Face::Holes | Face::Solid => grain::bend("the face, bent by the drive torque and the wheel's side loads", grain::X),
+        // The cone rises from the barrel on the bed to the hub, leaning as the slopes do: it
+        // carries the side loads in its wall's plane, along its slant, which crosses the layers.
+        // As a membrane it carries a moment M at the hub (radius h) as M / (π h² t cos β) along its
+        // slant (β its lean from the axis); a flat face as thick, bent, as 6 M / (π h t²).
+        Face::Dish => {
+            let lean = ctx.lean();
+            let load = grain::bend("the dish, its wall slanting up to the hub, bent by the wheel's side loads", [-lean.sin(), 0.0, lean.cos()]);
+            match share.map(|s| 6.0 * s * plan.hub * lean.cos() / plan.web) {
+                Some(k) if k >= 1.0 => load.sized(format!("a cone carries them in its wall's plane: across the layers it holds {:.1} times what a flat face as thick holds along them", (k * 10.0).floor() / 10.0)),
+                _ => load,
+            }
+        }
+    });
+    // The barrel stands on the face, and a knock on the tire bends it off the face across the
+    // layers. As a tube (radius a, wall t) it holds π a² t σ across them; a solid face as thick as
+    // this one, at the hub (radius h), π h w² σ / 6 along them.
+    let barrel = grain::bend("the barrel, bent off the face by knocks on the tire", grain::Z);
+    let a = plan.inside() + plan.wall / 2.0;
+    let root = match plan.face {
+        Face::Dish => Some("it meets the dish at 45°".to_string()),
+        _ if plan.root > 0.0 => Some(format!("a {} mm 45° chamfer ring round its root takes the sharp corner out", short(plan.root))),
+        _ => None,
+    };
+    g = g.load(match (share.map(|s| 6.0 * s * a * a * plan.wall / (plan.hub * plan.web * plan.web)), root) {
+        (Some(k), Some(root)) if k >= 1.0 => barrel.sized(format!("a closed tube, and {root}: bent across the layers it holds {:.1} times what a solid face holds along them", (k * 10.0).floor() / 10.0)),
+        _ => barrel,
+    });
+    g = g.load(grain::hoop("the bead seats and lips, pushed out by the tire's beads", grain::Z));
+    // The torque comes into the hub at its top (the hex's pocket, the pin's slot) and goes out into
+    // the face at its foot: across the layers between, through the hub round the axle's hole, or
+    // round the wheel nut's recess where the face stops below the recess's bridges.
+    let face_top = if plan.face == Face::Dish { plan.dish(ctx.lean()).0 } else { plan.web };
+    let (inner, axle, drive) = match plan.drive {
+        Drive::Hex { hex, hole, recess, .. } => {
+            let inner = match recess {
+                Some((d, _)) if face_top < hole_top => d / 2.0,
+                _ => hole / 2.0,
+            };
+            (inner, hex.axle, grain::hoop("the hex's pocket, wedged open by the hex", grain::Z))
+        }
+        Drive::Pin { axle, hole, .. } => (hole / 2.0, axle, grain::press("the pin slot's walls, pressed by the axle's pin", grain::X)),
+    };
+    g = g.load(ctx.hub_twist(grain::twist("the hub, carrying the drive torque from its top down to the face", grain::Z), inner, plan.hub, axle));
+    g = g.load(drive);
+    if let Some(b) = &plan.beadlock {
+        g = g.load(match b.fixing {
+            "insert" => grain::thread("the inserts in the beadlock seat, pulled by the ring's screws", grain::Z),
+            "tapped" => grain::thread("the ring's screws' threads in the beadlock seat", grain::Z),
+            _ => grain::press("the beadlock seat's nut pockets, pulled by the ring's screws", grain::Z),
+        });
+    }
+    g
 }
 
 /// The beadlock ring's half-section: a flat ring, its bed edges chamfered.
@@ -585,6 +687,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     }
     // Its outer face, where its face on the bed is deepest.
     run.print_face([round(face_at.0[0]), round(face_at.0[1]), 0.0])?;
+    run.layers(rim_grain(&plan, ctx, hole_top));
     let mut bodies = vec![run.body()];
     let mut out = json!({
         "class": plan.class.title,
@@ -633,6 +736,11 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         if let Some((at, _)) = ring_at {
             run.print_face([round(at[0]), round(at[1]), 0.0])?;
         }
+        run.layers(
+            ctx.grain("flat on its outer face")
+                .load(grain::bend("the ring, bent over the tire's bead between its screws", grain::X))
+                .load(grain::press("the ring under its screws' heads", grain::Z)),
+        );
         bodies.push(run.body());
         // Against the rim's outer face.
         run.place(ring, Place::shift([0.0, 0.0, -b.ring_t]));

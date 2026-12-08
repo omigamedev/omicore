@@ -1,6 +1,6 @@
 {
   "entry": "hub",
-  "description": "A set-screw hex on a 5 mm D shaft, the screw's nut in a slot",
+  "description": "A set-screw hex on a 5 mm D shaft, the screw's nut in a slot, the collar wide enough to keep two lines of wall at the slot's corners",
   "params": {
     "style": "setscrew",
     "bore_shape": "d",
@@ -17,22 +17,22 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 1902.933
+        "volume_mm3": 2144.825
       },
       "bodies": [
         {
           "name": "Set-screw hub 12 x 6",
-          "volume_mm3": 1902.933,
+          "volume_mm3": 2144.825,
           "bbox": {
             "min": [
-              -7.4282,
-              -7.4282,
+              -7.8856,
+              -7.8856,
               0.0
             ],
             "max": [
-              7.4282,
-              7.4282,
-              15.8
+              7.8856,
+              7.8856,
+              16.2
             ]
           }
         }

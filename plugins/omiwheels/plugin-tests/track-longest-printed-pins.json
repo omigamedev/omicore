@@ -1,14 +1,14 @@
 {
   "entry": "track",
-  "description": "The longest track with printed pins: 308 mm, 68 links and their pins, in 253 host calls",
+  "description": "The longest track with printed pins: 319 mm, 70 links and their pins, in all 256 host calls a run has",
   "params": {
     "pin": "printed",
-    "centre": 308
+    "centre": 319
   },
   "expect": {
     "reply": {
       "result": {
-        "links": 68,
+        "links": 70,
         "print_faces": [
           "Track link 11 x 40",
           "Track pin 3 x 39",
@@ -20,14 +20,14 @@
       }
     },
     "model": {
-      "body_count": 147,
+      "body_count": 151,
       "total": {
-        "volume_mm3": 360460.4
+        "volume_mm3": 360669.2
       },
       "bodies": [
         {
           "name": "Track link 11 x 40",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               -3.3,
@@ -75,15 +75,15 @@
         },
         {
           "name": "Track idler 34.45",
-          "volume_mm3": 28285.73,
+          "volume_mm3": 27263.21,
           "bbox": {
             "min": [
-              290.7737,
+              301.7737,
               -15.45,
               -17.2263
             ],
             "max": [
-              325.2263,
+              336.2263,
               15.45,
               17.2263
             ]
@@ -91,7 +91,7 @@
         },
         {
           "name": "Road wheel 30",
-          "volume_mm3": 21323.34,
+          "volume_mm3": 20441.82,
           "bbox": {
             "min": [
               24.6157,
@@ -110,12 +110,12 @@
           "volume_mm3": 1406.974,
           "bbox": {
             "min": [
-              298.2,
+              309.2,
               21.05,
               -5.175
             ],
             "max": [
-              317.8,
+              328.8,
               25.05,
               19.375
             ]
@@ -123,7 +123,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:2)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               7.7,
@@ -139,7 +139,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:3)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               18.7,
@@ -155,7 +155,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:4)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               29.7,
@@ -171,7 +171,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:5)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               40.7,
@@ -187,7 +187,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:6)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               51.7,
@@ -203,7 +203,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:7)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               62.7,
@@ -219,7 +219,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:8)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               73.7,
@@ -235,7 +235,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:9)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               84.7,
@@ -251,7 +251,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:10)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               95.7,
@@ -267,7 +267,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:11)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               106.7,
@@ -283,7 +283,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:12)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               117.7,
@@ -299,7 +299,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:13)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               128.7,
@@ -315,7 +315,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:14)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               139.7,
@@ -331,7 +331,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:15)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               150.7,
@@ -347,7 +347,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:16)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               161.7,
@@ -363,7 +363,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:17)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               172.7,
@@ -379,7 +379,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:18)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               183.7,
@@ -395,7 +395,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:19)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               194.7,
@@ -411,7 +411,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:20)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               205.7,
@@ -427,7 +427,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:21)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               216.7,
@@ -443,7 +443,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:22)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               227.7,
@@ -459,7 +459,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:23)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               238.7,
@@ -475,7 +475,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:24)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               249.7,
@@ -491,7 +491,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:25)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               260.7,
@@ -507,7 +507,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:26)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               271.7,
@@ -523,7 +523,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:27)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               282.7,
@@ -539,7 +539,7 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:28)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               293.7,
@@ -555,7 +555,39 @@
         },
         {
           "name": "Track link 11 x 40 (Track link 11 x 40:29)",
-          "volume_mm3": 1924.99,
+          "volume_mm3": 1981.932,
+          "bbox": {
+            "min": [
+              304.7,
+              -20.0,
+              -24.5504
+            ],
+            "max": [
+              322.3,
+              20.0,
+              -12.9504
+            ]
+          }
+        },
+        {
+          "name": "Track link 11 x 40 (Track link 11 x 40:30)",
+          "volume_mm3": 1981.932,
+          "bbox": {
+            "min": [
+              304.7,
+              -20.0,
+              12.9504
+            ],
+            "max": [
+              322.3,
+              20.0,
+              24.5504
+            ]
+          }
+        },
+        {
+          "name": "Track link 11 x 40 (Track link 11 x 40:31)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               293.7,
@@ -570,8 +602,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:30)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:32)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               282.7,
@@ -586,8 +618,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:31)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:33)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               271.7,
@@ -602,8 +634,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:32)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:34)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               260.7,
@@ -618,8 +650,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:33)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:35)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               249.7,
@@ -634,8 +666,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:34)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:36)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               238.7,
@@ -650,8 +682,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:35)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:37)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               227.7,
@@ -666,8 +698,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:36)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:38)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               216.7,
@@ -682,8 +714,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:37)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:39)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               205.7,
@@ -698,8 +730,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:38)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:40)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               194.7,
@@ -714,8 +746,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:39)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:41)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               183.7,
@@ -730,8 +762,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:40)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:42)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               172.7,
@@ -746,8 +778,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:41)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:43)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               161.7,
@@ -762,8 +794,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:42)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:44)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               150.7,
@@ -778,8 +810,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:43)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:45)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               139.7,
@@ -794,8 +826,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:44)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:46)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               128.7,
@@ -810,8 +842,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:45)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:47)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               117.7,
@@ -826,8 +858,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:46)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:48)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               106.7,
@@ -842,8 +874,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:47)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:49)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               95.7,
@@ -858,8 +890,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:48)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:50)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               84.7,
@@ -874,8 +906,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:49)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:51)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               73.7,
@@ -890,8 +922,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:50)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:52)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               62.7,
@@ -906,8 +938,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:51)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:53)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               51.7,
@@ -922,8 +954,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:52)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:54)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               40.7,
@@ -938,8 +970,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:53)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:55)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               29.7,
@@ -954,8 +986,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:54)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:56)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               18.7,
@@ -970,8 +1002,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:55)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:57)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               7.7,
@@ -986,8 +1018,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:56)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:58)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               -3.3,
@@ -1002,104 +1034,104 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:57)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:59)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
-              304.7,
+              315.7,
               -20.0,
               -24.7917
             ],
             "max": [
-              321.9252,
+              332.9252,
               20.0,
               -11.1681
             ]
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:58)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:60)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
-              315.3252,
+              326.3252,
               -20.0,
               -21.7034
             ],
             "max": [
-              329.7034,
+              340.7034,
               20.0,
               -6.8923
             ]
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:59)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:61)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
-              319.3826,
+              330.3826,
               -20.0,
               -13.9252
             ],
             "max": [
-              332.7917,
+              343.7917,
               20.0,
               3.3
             ]
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:60)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:62)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
-              319.1681,
+              330.1681,
               -20.0,
               -3.3
             ],
             "max": [
-              332.7917,
+              343.7917,
               20.0,
               13.9252
             ]
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:61)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:63)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
-              314.8923,
+              325.8923,
               -20.0,
               7.3252
             ],
             "max": [
-              329.7034,
+              340.7034,
               20.0,
               21.7034
             ]
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:62)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:64)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
-              304.7,
+              315.7,
               -20.0,
               11.3826
             ],
             "max": [
-              321.9252,
+              332.9252,
               20.0,
               24.7917
             ]
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:63)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:65)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               -13.9252,
@@ -1114,8 +1146,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:64)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:66)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               -21.7034,
@@ -1130,8 +1162,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:65)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:67)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               -24.7917,
@@ -1146,8 +1178,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:66)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:68)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               -24.7917,
@@ -1162,8 +1194,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:67)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:69)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               -21.7034,
@@ -1178,8 +1210,8 @@
           }
         },
         {
-          "name": "Track link 11 x 40 (Track link 11 x 40:68)",
-          "volume_mm3": 1924.99,
+          "name": "Track link 11 x 40 (Track link 11 x 40:70)",
+          "volume_mm3": 1981.932,
           "bbox": {
             "min": [
               -13.9252,
@@ -1632,6 +1664,38 @@
             "min": [
               306.5,
               -19.5,
+              -22.3004
+            ],
+            "max": [
+              309.5,
+              19.5,
+              -20.2004
+            ]
+          }
+        },
+        {
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:30)",
+          "volume_mm3": 223.8147,
+          "bbox": {
+            "min": [
+              317.5,
+              -19.5,
+              20.2004
+            ],
+            "max": [
+              320.5,
+              19.5,
+              22.3004
+            ]
+          }
+        },
+        {
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:31)",
+          "volume_mm3": 223.8147,
+          "bbox": {
+            "min": [
+              306.5,
+              -19.5,
               20.2004
             ],
             "max": [
@@ -1642,7 +1706,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:30)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:32)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1658,7 +1722,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:31)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:33)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1674,7 +1738,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:32)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:34)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1690,7 +1754,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:33)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:35)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1706,7 +1770,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:34)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:36)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1722,7 +1786,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:35)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:37)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1738,7 +1802,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:36)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:38)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1754,7 +1818,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:37)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:39)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1770,7 +1834,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:38)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:40)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1786,7 +1850,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:39)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:41)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1802,7 +1866,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:40)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:42)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1818,7 +1882,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:41)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:43)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1834,7 +1898,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:42)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:44)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1850,7 +1914,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:43)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:45)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1866,7 +1930,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:44)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:46)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1882,7 +1946,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:45)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:47)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1898,7 +1962,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:46)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:48)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1914,7 +1978,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:47)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:49)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1930,7 +1994,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:48)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:50)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1946,7 +2010,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:49)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:51)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1962,7 +2026,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:50)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:52)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1978,7 +2042,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:51)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:53)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -1994,7 +2058,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:52)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:54)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -2010,7 +2074,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:53)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:55)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -2026,7 +2090,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:54)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:56)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -2042,7 +2106,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:55)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:57)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -2058,7 +2122,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:56)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:58)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -2074,50 +2138,18 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:57)",
-          "volume_mm3": 223.8147,
-          "bbox": {
-            "min": [
-              306.5,
-              -19.5,
-              -22.5418
-            ],
-            "max": [
-              309.5,
-              19.5,
-              -19.9589
-            ]
-          }
-        },
-        {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:58)",
-          "volume_mm3": 223.8147,
-          "bbox": {
-            "min": [
-              317.1253,
-              -19.5,
-              -19.9033
-            ],
-            "max": [
-              320.1251,
-              19.5,
-              -16.9034
-            ]
-          }
-        },
-        {
           "name": "Track pin 3 x 39 (Track pin 3 x 39:59)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
-              325.1119,
+              317.5,
               -19.5,
-              -12.1252
+              -22.5418
             ],
             "max": [
-              327.6948,
+              320.5,
               19.5,
-              -9.1252
+              -19.9589
             ]
           }
         },
@@ -2126,14 +2158,14 @@
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
-              327.9589,
+              328.1253,
               -19.5,
-              -1.5
+              -19.9033
             ],
             "max": [
-              330.5418,
+              331.1251,
               19.5,
-              1.5
+              -16.9034
             ]
           }
         },
@@ -2142,14 +2174,14 @@
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
-              324.9034,
+              336.1119,
               -19.5,
-              9.1253
+              -12.1252
             ],
             "max": [
-              327.9033,
+              338.6948,
               19.5,
-              12.1251
+              -9.1252
             ]
           }
         },
@@ -2158,19 +2190,51 @@
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
-              317.1252,
+              338.9589,
+              -19.5,
+              -1.5
+            ],
+            "max": [
+              341.5418,
+              19.5,
+              1.5
+            ]
+          }
+        },
+        {
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:63)",
+          "volume_mm3": 223.8147,
+          "bbox": {
+            "min": [
+              335.9034,
+              -19.5,
+              9.1253
+            ],
+            "max": [
+              338.9033,
+              19.5,
+              12.1251
+            ]
+          }
+        },
+        {
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:64)",
+          "volume_mm3": 223.8147,
+          "bbox": {
+            "min": [
+              328.1252,
               -19.5,
               17.1119
             ],
             "max": [
-              320.1252,
+              331.1252,
               19.5,
               19.6948
             ]
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:63)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:65)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -2186,7 +2250,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:64)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:66)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -2202,7 +2266,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:65)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:67)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -2218,7 +2282,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:66)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:68)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -2234,7 +2298,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:67)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:69)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -2250,7 +2314,7 @@
           }
         },
         {
-          "name": "Track pin 3 x 39 (Track pin 3 x 39:68)",
+          "name": "Track pin 3 x 39 (Track pin 3 x 39:70)",
           "volume_mm3": 223.8147,
           "bbox": {
             "min": [
@@ -2267,15 +2331,15 @@
         },
         {
           "name": "Road wheel 30 (Road wheel 30:2)",
-          "volume_mm3": 21323.34,
+          "volume_mm3": 20441.82,
           "bbox": {
             "min": [
-              58.2284,
+              59.7998,
               -15.45,
               -17.9504
             ],
             "max": [
-              88.2284,
+              89.7998,
               15.45,
               12.0496
             ]
@@ -2283,15 +2347,15 @@
         },
         {
           "name": "Road wheel 30 (Road wheel 30:3)",
-          "volume_mm3": 21323.34,
+          "volume_mm3": 20441.82,
           "bbox": {
             "min": [
-              91.8412,
+              94.984,
               -15.45,
               -17.9504
             ],
             "max": [
-              121.8412,
+              124.984,
               15.45,
               12.0496
             ]
@@ -2299,15 +2363,15 @@
         },
         {
           "name": "Road wheel 30 (Road wheel 30:4)",
-          "volume_mm3": 21323.34,
+          "volume_mm3": 20441.82,
           "bbox": {
             "min": [
-              125.4539,
+              130.1682,
               -15.45,
               -17.9504
             ],
             "max": [
-              155.4539,
+              160.1682,
               15.45,
               12.0496
             ]
@@ -2315,15 +2379,15 @@
         },
         {
           "name": "Road wheel 30 (Road wheel 30:5)",
-          "volume_mm3": 21323.34,
+          "volume_mm3": 20441.82,
           "bbox": {
             "min": [
-              159.0667,
+              165.3524,
               -15.45,
               -17.9504
             ],
             "max": [
-              189.0667,
+              195.3524,
               15.45,
               12.0496
             ]
@@ -2331,15 +2395,15 @@
         },
         {
           "name": "Road wheel 30 (Road wheel 30:6)",
-          "volume_mm3": 21323.34,
+          "volume_mm3": 20441.82,
           "bbox": {
             "min": [
-              192.6795,
+              200.5366,
               -15.45,
               -17.9504
             ],
             "max": [
-              222.6795,
+              230.5366,
               15.45,
               12.0496
             ]
@@ -2347,15 +2411,15 @@
         },
         {
           "name": "Road wheel 30 (Road wheel 30:7)",
-          "volume_mm3": 21323.34,
+          "volume_mm3": 20441.82,
           "bbox": {
             "min": [
-              226.2922,
+              235.7208,
               -15.45,
               -17.9504
             ],
             "max": [
-              256.2922,
+              265.7208,
               15.45,
               12.0496
             ]
@@ -2363,15 +2427,15 @@
         },
         {
           "name": "Road wheel 30 (Road wheel 30:8)",
-          "volume_mm3": 21323.34,
+          "volume_mm3": 20441.82,
           "bbox": {
             "min": [
-              259.905,
+              270.905,
               -15.45,
               -17.9504
             ],
             "max": [
-              289.905,
+              300.905,
               15.45,
               12.0496
             ]

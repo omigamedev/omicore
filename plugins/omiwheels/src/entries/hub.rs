@@ -8,6 +8,7 @@ use super::{closed, entry, hex_field, place_fields, readme, round, short, tidy, 
 use crate::section::{hexagon, Class, Hex, CLASSES};
 use crate::{Failure, Host};
 use omicore::bore::{bore_fields, Bore, Shape, BORE};
+use omicore::grain::{self, Grain};
 use omicore::hardware::{self, Bearing, Clearance, Head, Nut, NutEntry, Size, BEARINGS};
 use omicore::kit::{flat_top_hex, hanging_hole, teardrop, Tip, Void};
 use omicore::model::{Place, Run};
@@ -216,6 +217,14 @@ pub fn washer(size: Size, hole: f64) -> Washer {
     sized().find(|w| w.outer >= hole + 2.0 * ring - 1e-9).or_else(|| sized().next_back()).map_or((size.diameter() + 0.3, 2.0 * size.diameter(), "washer", 0.2 * size.diameter()), |w| (w.inner, w.outer, w.standard, w.thickness))
 }
 
+/// A set screw's nut slot, dropped in from the collar's top: its width across the screw and its
+/// thickness along it, as drawn.
+fn nut_slot(size: Size, hole_comp: f64) -> (f64, f64) {
+    let d = size.diameter();
+    let nut = Nut::Iso4032.dims(size).unwrap_or(hardware::NutDims { across_flats: 2.0 * d, height: 0.8 * d });
+    (hardware::pocket_width(nut.across_flats, NutEntry::Slot) + hole_comp, nut.height + 0.3 + hole_comp)
+}
+
 /// The screw a hex takes, unless the form names one.
 fn screw_size(p: &Params, hex: &Hex) -> Size {
     Size::from_name(p.choice("screw")).unwrap_or(match hex.af as u32 {
@@ -325,7 +334,15 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
                     let wall = if nut { 0.8 + nut_dims.height + 0.3 + 1.2 } else { 1.5 * d + 0.8 };
                     plan.screw = Some(Screw { size, z: 0.0, nut, x: 0.0 });
                     let least = if nut { nut_dims.across_flats + 2.6 } else { 2.0 * d + 3.0 };
-                    ((reach + wall).max(corners), least)
+                    // The nut's slot is square: its outer corners, not its middle, come nearest
+                    // the collar's side, and keep two lines of wall there.
+                    let slot = if nut {
+                        let (w, th) = nut_slot(size, pr.hole_comp);
+                        (w / 2.0).hypot(reach + 0.8 + th) + pr.min_wall()
+                    } else {
+                        0.0
+                    };
+                    ((reach + wall).max(corners).max(slot), least)
                 }
             };
             // The collar is wider than the hex it stands on, which prints under it: it rises from
@@ -406,6 +423,59 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
     Ok(plan)
 }
 
+/// The hub's loads against its layers ([`omicore::grain`]): it prints on the hex's end, the axis
+/// vertical, so its bore, seats and pockets stand in whole lines, the torque the shaft gives it at
+/// the top (the pin's slot, the collar's screw) crosses the layers down to the hex's flats, and a
+/// screw across the collar lies in them.
+fn hub_grain(plan: &HubPlan, ctx: &Ctx) -> Grain {
+    let mut g = ctx.grain("on the hex's end, the axis vertical");
+    let reach = plan.bore.reach();
+    match plan.style {
+        Style::Free => {
+            g = match plan.bearing {
+                Some(_) => g.load(grain::hoop("the bearings' seats, loaded through the bearings by the wheel", grain::Z)).load(grain::press("the lip between the seats, pressed along the axle", grain::Z)),
+                None => g.load(grain::hoop("the bore, turning on its axle under the wheel's load", grain::Z)),
+            };
+            return g.load(grain::press("the hex's flats, pressed by the wheel's pocket", grain::X));
+        }
+        Style::Pinned => {
+            // From the pin's slot at the top down to the flats in the wheel's pocket, through the hex.
+            g = g.load(ctx.hub_twist(grain::twist("the hex, carrying the axle's torque from the pin's slot down to its flats", grain::Z), reach, plan.hex.af / 2.0, plan.shaft));
+            g = g.load(grain::press("the slot's walls, pressed by the axle's pin", grain::X));
+        }
+        Style::Clamp | Style::SetScrew => {
+            // From the screw in the collar down through the cone's neck, just inside the hex's flats.
+            g = g.load(ctx.hub_twist(grain::twist("the collar, carrying the shaft's torque from its screw down to the hex", grain::Z), reach, plan.hex.af / 2.0 - CONE_INSET, plan.shaft));
+        }
+        Style::Adaptor => {
+            // Down the collar round the shaft's bore to its floor, then through the cone's neck
+            // round the wheel screw's hole, or round the bore where that comes down into the hex.
+            let neck = plan.hex.af / 2.0 - CONE_INSET;
+            let (inner, from) = plan.wheel_screw.map_or((reach, 0.0), |(_, hole, depth)| (hole / 2.0, depth + hole / 2.0 + 1.0));
+            let inner = if from < plan.thickness { reach } else { inner };
+            let collar = plan.collar.map_or(neck, |c| c.0);
+            g = g.load(ctx.hub_twist(grain::twist("the collar round the shaft, carrying its torque from the screw down to the floor", grain::Z), reach, collar, plan.shaft));
+            g = g.load(ctx.hub_twist(grain::twist("the neck between the collar and the hex", grain::Z), inner, neck, plan.shaft));
+        }
+    }
+    g = g.load(grain::hoop("the bore, wedged open by its shaft", grain::Z));
+    if let Some(sc) = plan.screw {
+        if plan.style == Style::Clamp {
+            g = g.load(grain::bend("the jaws, squeezed together by the screw", grain::X));
+        }
+        g = g.load(match (plan.style, sc.nut) {
+            (Style::Clamp, true) => grain::press("the nut's pocket, pulled by the clamp screw", grain::Y),
+            (Style::Clamp, false) => grain::thread("the clamp screw's thread, cut in the jaw", grain::Y),
+            (_, true) => grain::press("the set screw's nut in its slot, pulled as the screw bears on the shaft", grain::Y),
+            (_, false) => grain::thread("the set screw's thread, cut in the collar", grain::Y),
+        });
+    }
+    if plan.wheel_screw.is_some() {
+        g = g.load(grain::thread("the wheel screw's thread, in the hex's end", grain::Z));
+    }
+    g.load(grain::press("the hex's flats, pressed by the wheel's pocket", grain::X))
+}
+
 /// A pin printed lying on its side: a circle with flats top and bottom (0.8 of its radius from
 /// its axis), its bottom flat at z = 0, drawn across X.
 fn pin_section(d: f64) -> Vec<Piece> {
@@ -452,8 +522,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     // What the hex's first layers have round their hole, and the hole the hex goes on with: the
     // bore through, or nothing where the hub is bored from its ends.
     let through: Vec<Piece> = match (plan.style, plan.bearing) {
-        (Style::Adaptor, _) => Vec::new(),
-        (_, Some((_, _, hole))) => vec![Piece::Circle { c: [0.0, 0.0], r: round(hole / 2.0) }],
+        (Style::Adaptor, _) | (_, Some(_)) => Vec::new(),
         _ => plan.bore.outline([0.0, 0.0], PI),
     };
     // The hex's foot: its outline smaller by the chamfer, rising at 45° to full size; and the
@@ -548,7 +617,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             let into = from - plan.bore.wall(-PI / 2.0, PI) + 0.3;
             if sc.nut {
                 cut(&mut run, "set screw hole", Plane::Facing(-PI / 2.0, from), &tear(clear, [0.0, sc.z]), into, json!({"direction": "negative"}))?;
-                let (w, th) = (hardware::pocket_width(nut.across_flats, NutEntry::Slot) + pr.hole_comp, nut.height + 0.3 + pr.hole_comp);
+                let (w, th) = nut_slot(size, pr.hole_comp);
                 let y = plan.bore.reach() + 0.8 + th / 2.0;
                 let bottom = sc.z - w / 2.0;
                 let rect = [[-w / 2.0, -y - th / 2.0], [w / 2.0, -y - th / 2.0], [w / 2.0, -y + th / 2.0], [-w / 2.0, -y + th / 2.0]];
@@ -589,17 +658,26 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         let rect = [[-slot / 2.0, -long], [slot / 2.0, -long], [slot / 2.0, long], [-slot / 2.0, long]];
         cut(&mut run, "pin slot", Plane::Across(t - depth), &[closed(&tidy(&rect))], depth + 0.5, json!({}))?;
     }
-    // Bearings' seats at both faces; the lower one's roof bridged by a hanging hole.
+    // Bearings' seats at both faces. The lower one's roof is a whole layer up (the bearing sits
+    // in it a few hundredths deeper), bridged by a hanging hole from there, and the hole goes on
+    // round from the bridges' top to the upper seat: the hex itself is drawn with no hole through.
     if let Some((b, seat, hole)) = plan.bearing {
         let w = b.width_shielded;
-        cut(&mut run, "lower seat", Plane::Across(ce), &[Piece::Circle { c: [0.0, 0.0], r: round(seat / 2.0) }], w - ce, json!({}))?;
-        cut(&mut run, "upper seat", Plane::Across(t - w), &[Piece::Circle { c: [0.0, 0.0], r: round(seat / 2.0) }], w + 0.5, json!({}))?;
+        let roof = ctx.layers(w);
+        let upper = t - w;
+        cut(&mut run, "lower seat", Plane::Across(ce), &[Piece::Circle { c: [0.0, 0.0], r: round(seat / 2.0) }], roof - ce, json!({}))?;
+        cut(&mut run, "upper seat", Plane::Across(upper), &[Piece::Circle { c: [0.0, 0.0], r: round(seat / 2.0) }], w + 0.5, json!({}))?;
+        let mut from = roof;
         if !ctx.preview {
-            for (k, layer) in hanging_hole([0.0, 0.0], hole / 2.0, &Void::Circle { c: [0.0, 0.0], r: seat / 2.0 }, w, pr.layer).iter().enumerate() {
-                if !layer.outline.is_empty() {
+            for (k, layer) in hanging_hole([0.0, 0.0], hole / 2.0, &Void::Circle { c: [0.0, 0.0], r: seat / 2.0 }, roof, pr.layer).iter().enumerate() {
+                if !layer.outline.is_empty() && layer.z.0 < upper - 1e-9 {
                     cut(&mut run, &format!("seat bridge {}", k + 1), Plane::Across(layer.z.0), &layer.outline, layer.z.1 - layer.z.0, json!({}))?;
+                    from = layer.z.1;
                 }
             }
+        }
+        if from < upper - 1e-9 {
+            cut(&mut run, "axle hole", Plane::Across(from), &[Piece::Circle { c: [0.0, 0.0], r: round(hole / 2.0) }], upper - from + 0.5, json!({}))?;
         }
         hardware.push(format!("2 × bearing {} ({} × {} × {}, shielded)", b.name, b.bore, b.outer, w));
         out["bearings"] = json!({"bearing": b.name, "seat_mm": round(seat), "note": "press them in, one at each face"});
@@ -608,6 +686,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     if let Some((at, _)) = plan.print_point(ce) {
         run.print_face([round(at[0]), round(at[1]), 0.0])?;
     }
+    run.layers(hub_grain(&plan, ctx));
     let mut bodies = vec![run.body()];
     // The printed pin, lying in its slot.
     if let (Some((d, l, slot, depth, true)), Some(pin_stem)) = (plan.pin, &pin_stem) {
@@ -616,6 +695,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         let s = run.sketch(&Sketch::of(format!("{pin_name} section"), Plane::Facing(0.0, -l / 2.0), &pin_section(d)))?;
         run.feature("solid.extrude", json!({"sketch": s, "distance": round(l), "operation": "new", "name": pin_name, "body_name": pin_name}))?;
         run.print_face([0.0, 0.0, 0.0])?;
+        run.layers(ctx.grain("lying on its flat").load(grain::shear("the pin, sheared in the slot by the drive torque", grain::X)));
         bodies.push(run.body());
         // Across Y, resting on the slot's floor.
         let _ = slot;
