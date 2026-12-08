@@ -698,6 +698,12 @@ fn a_kingpin_knuckle_turns_in_its_c_hub() {
 }
 
 /// A custom plane's origin and directions, as a sketch's feature gives them.
+/// The height of a sketch on a plane across Z.
+fn custom_plane_z(h: &Fake, sketch: &str) -> f64 {
+    let args = &feature(h, sketch).args["plane"];
+    if args["plane"].is_object() { num(&args["plane"]["origin"][2]) } else { args["distance"].as_str().map_or(0.0, |d| d.parse().unwrap()) }
+}
+
 fn custom_plane(h: &Fake, sketch: &str) -> ([f64; 3], [f64; 3], [f64; 3]) {
     let p = &feature(h, sketch).args["plane"]["plane"];
     let v = |k: &str| [0, 1, 2].map(|i| num(&p[k][i]));
@@ -1095,19 +1101,43 @@ fn a_shock_tower_prints_on_its_end_its_plate_and_foot_bending_along_their_layers
     }
 }
 
+/// The least section modulus of a disc `radius` across less a strip `half` either side of its
+/// middle along Y, bent either way, summed over a grid of cells 0.01 mm square: for checking
+/// against omichassis' own, which integrates the strip.
+fn disc_modulus(radius: f64, half: f64) -> f64 {
+    let cell = 0.01;
+    let n = (radius / cell).ceil() as i32;
+    let (mut ix, mut iy, mut far_y) = (0.0, 0.0, 0.0_f64);
+    for i in -n..n {
+        for j in -n..n {
+            let (x, y) = ((f64::from(i) + 0.5) * cell, (f64::from(j) + 0.5) * cell);
+            if x * x + y * y > radius * radius || x.abs() < half {
+                continue;
+            }
+            ix += y * y * cell * cell;
+            iy += x * x * cell * cell;
+            far_y = far_y.max(y.abs());
+        }
+    }
+    (ix / far_y).min(iy / radius)
+}
+
 #[test]
-fn a_body_post_s_root_is_tapered_to_carry_across_its_layers_what_the_plain_post_carries_along_them() {
-    // Measured on the section revolved: its radius at each height over the base, the body's push
-    // at the top clip's hole: s · (d(z) / d)³ · lever / (lever − z) at the least. The taper ends
-    // 2 mm under the lowest clip's hole, and the root and its foot stand a millimetre clear of the
-    // base's holes.
-    for (n, params, material, share, sized) in [
-        (10, json!({"kind": "post"}), "PETG", 0.46, true),
-        (10, json!({"kind": "post"}), "PLA", 0.55, true),
-        (10, json!({"kind": "post"}), "ASA", 0.29, true),
-        (8, json!({"kind": "post", "grid": "toy"}), "PETG", 0.46, false),
-        (28, json!({"kind": "post"}), "PETG", 0.46, true),
-        (10, json!({"kind": "post", "post_diameter": 9, "height": 40}), "PETG", 0.46, true),
+fn a_body_post_flares_to_carry_across_its_layers_what_the_plain_post_carries_along_them() {
+    // Measured on the section revolved and the clips' holes cut: at each height over the base its
+    // radius, less the strip a clip's hole takes out of it there (as wide as its centre from r
+    // under it to √2 r over it, which the drawn hole keeps within), the body's push at the top
+    // clip's hole: s · Z(z) / Z(plain root) · lever / (lever − z) at the least, Z summed over the
+    // section's cells. Every clip's hole main makes stays, cut through the flare's width, and the
+    // root and its foot stand a millimetre clear of the base's holes.
+    for (n, params, material, share, sized, kept) in [
+        (10, json!({"kind": "post"}), "PETG", 0.46, true, 5),
+        (10, json!({"kind": "post"}), "PLA", 0.55, true, 5),
+        (10, json!({"kind": "post"}), "ASA", 0.29, true, 5),
+        (8, json!({"kind": "post", "grid": "toy"}), "PETG", 0.46, false, 5),
+        (16, json!({"kind": "post"}), "PETG", 0.46, true, 5),
+        (28, json!({"kind": "post"}), "PETG", 0.46, false, 3),
+        (10, json!({"kind": "post", "post_diameter": 9, "height": 40}), "PETG", 0.46, true, 5),
     ] {
         let mut h = Fake::default();
         h.set_param("omi_scale", &n.to_string(), "");
@@ -1118,32 +1148,44 @@ fn a_body_post_s_root_is_tapered_to_carry_across_its_layers_what_the_plain_post_
         let section = h.sketch(&format!("{post} post section")).unwrap();
         let t = num(&out["thickness_mm"]);
         let d = num(&out["post_mm"]["diameter"]);
-        // The clips' holes, their centres up the post.
+        // The clips' holes, their centres up the post and their radius.
         let clips = h.sketch(&format!("{post} clip holes profile")).unwrap();
-        let zs: Vec<f64> = clips.iter().filter_map(|p| match p {
+        let holes: Vec<(f64, f64)> = clips.iter().filter_map(|p| match p {
             outline::Piece::Circle { c, r } => Some((c[1], *r)),
             _ => None,
-        }).map(|(z, _)| z).collect();
-        let clip_r = clips.iter().find_map(|p| match p {
-            outline::Piece::Circle { r, .. } => Some(*r),
-            _ => None,
-        }).unwrap();
-        let (top_clip, low_clip) = (zs.iter().copied().fold(f64::NEG_INFINITY, f64::max), zs.iter().copied().fold(f64::INFINITY, f64::min));
+        }).collect();
+        assert_eq!(holes.len(), kept, "{label}: {holes:?}");
+        let top_clip = holes.iter().map(|h| h.0).fold(f64::NEG_INFINITY, f64::max);
         let lever = top_clip - t;
         // Its radius at a height: the section's furthest point out there, every 0.01 mm.
         let radius = |z: f64| (0..2000).map(|i| f64::from(i) * 0.01).filter(|r| outline::clearance(&section, [*r, z]) > 0.0).fold(0.0, f64::max) + 0.005;
-        let least = (0..200).map(|i| {
-            let z = lever * f64::from(i) / 200.0 + 0.01;
-            let k = 2.0 * radius(t + z) / d;
-            // Above the 45° foot, which the reply does not count.
-            share * k.powi(3) * lever / (lever - z)
-        }).fold(f64::INFINITY, f64::min);
+        // The holes cut through it all: from a plane past the post at its widest hole, towards −Y,
+        // past its far side.
+        let cut = feature(&h, &format!("{post} clip holes"));
+        let (origin, ..) = custom_plane(&h, &format!("{post} clip holes profile"));
+        let widest = holes.iter().map(|&(c, _)| radius(c)).fold(0.0, f64::max);
+        assert!(origin[1] >= widest && num(&cut.args["distance"]) - origin[1] >= widest, "{label}: {origin:?} {} {widest}", cut.args["distance"]);
+        // The drawn holes within their bands.
+        for p in along(&clips) {
+            let (c, r) = holes.iter().copied().min_by(|a, b| (a.0 - p[1]).abs().total_cmp(&(b.0 - p[1]).abs())).unwrap();
+            assert!(p[1] >= c - r - 0.02 && p[1] <= c + r * std::f64::consts::SQRT_2 + 0.02 && p[0].abs() <= r + 0.02, "{label}: {p:?} {c} {r}");
+        }
+        let strip = |z: f64| holes.iter().filter(|&&(c, r)| z >= c - r && z <= c + r * std::f64::consts::SQRT_2).map(|h| h.1).fold(0.0, f64::max);
+        let plain = disc_modulus(d / 2.0, 0.0);
+        let at = |z: f64| share * disc_modulus(radius(t + z), strip(t + z)) / plain * lever / (lever - z);
+        let mut heights: Vec<f64> = (0..60).map(|i| lever * f64::from(i) / 60.0 + 0.01).collect();
+        heights.extend(holes.iter().flat_map(|&(c, r)| (0..=6).map(move |k| c - t - r + 0.001 + (r * (1.0 + std::f64::consts::SQRT_2) - 0.002) * f64::from(k) / 6.0)).filter(|z| *z < lever - 0.01));
+        let least = heights.iter().map(|&z| at(z)).fold(f64::INFINITY, f64::min);
         let (verdict, line) = grain_line(&out, "Body post", "the post:");
         let said = number_after(&line, "carries across its layers ");
-        assert!(least + 0.02 >= said && least <= said + 0.2, "{label}: {said} said, {least} measured: {line}");
+        assert!((least - said).abs() < 0.03 + 0.02 * said, "{label}: {said} said, {least} measured: {line}");
         assert_eq!(verdict == "mitigated", sized, "{label}: {line}");
-        // The post is its own diameter from 2 mm under the lowest clip's hole up.
-        assert!((radius(low_clip - clip_r - 2.0) - d / 2.0).abs() < 0.02, "{label}: {}", radius(low_clip - clip_r - 2.0));
+        assert_eq!(least >= 0.97, sized, "{label}: {least}");
+        // Never wider going up, and the post's own diameter where the reply says it narrows to it.
+        let taper = num(&out["post_mm"]["taper"]);
+        let widths: Vec<f64> = (1..80).map(|i| radius(t + lever * f64::from(i) / 80.0)).collect();
+        assert!(widths.windows(2).all(|w| w[1] <= w[0] + 0.011), "{label}: {widths:?}");
+        assert!((radius(t + taper + 0.05) - d / 2.0).abs() < 0.02, "{label}: {}", radius(t + taper + 0.05));
         // The root and its foot a millimetre clear of the base's holes, a pitch either side.
         let base = h.sketch(&format!("{post} base profile")).unwrap();
         let hole = base.iter().filter_map(|p| match p {
@@ -1159,7 +1201,9 @@ fn a_servo_mount_s_posts_are_gusseted_to_carry_across_their_layers_what_a_plain_
     // Measured on the sketches drawn: each post's thickness along X and its gusset's width at
     // each height over the base, the servo's push at its ears on the posts' tops: in the printer's
     // material s · k · lever / (lever − z) at the least, k the thickness over the plain post's
-    // (pushed along X it is k², never less). The base grows under the gussets; its holes do not move.
+    // (pushed along X it is k², never less); where the ear screws' pilots go down into the post,
+    // its section less them, summed over cells 0.05 mm square, against the plain post's. The base
+    // grows under the gussets; its holes do not move.
     for (n, params, material, share) in [
         (10, json!({"kind": "servo"}), "PETG", 0.46),
         (10, json!({"kind": "servo", "servo": "micro", "fixing": "pilot"}), "PETG", 0.46),
@@ -1187,11 +1231,42 @@ fn a_servo_mount_s_posts_are_gusseted_to_carry_across_their_layers_what_a_plain_
         let (origin, ..) = custom_plane(&h, &format!("{mount} gussets profile"));
         assert!((origin[1] - w).abs() < 1e-6 && (num(&feature(&h, &format!("{mount} gussets")).args["distance"]) - 2.0 * w).abs() < 1e-6, "{label}");
         let reach = |z: f64| (0..4000).map(|i| x1 + f64::from(i) * 0.005).filter(|x| outline::clearance(&gussets, [*x, z]) > 0.0).fold(x1, f64::max) - x1;
-        let least = (0..200).map(|i| {
-            let z = lever * f64::from(i) / 200.0 + 0.01;
+        // The pilots in post a, and how far down they go.
+        let pilots: Vec<([f64; 2], f64)> = h.sketch(&format!("{mount} screw pilots profile")).unwrap().iter().filter_map(|p| match p {
+            outline::Piece::Circle { c, r } if c[0] > 0.0 => Some((*c, *r)),
+            _ => None,
+        }).collect();
+        assert!(!pilots.is_empty() && pilots.iter().all(|(c, r)| c[0] - r > x0 && c[0] + r < x1), "{label}: {pilots:?}");
+        let from = custom_plane_z(&h, &format!("{mount} screw pilots profile")) - t;
+        // A section's moduli about X and Y, by its cells: the post (and gusset) less the pilots.
+        let moduli = |deep: f64, holed: bool| {
+            let cell = 0.05;
+            let (nx, ny) = ((deep / cell).round() as i32, (2.0 * w / cell).round() as i32);
+            let mut cells = Vec::new();
+            for i in 0..nx {
+                for j in 0..ny {
+                    let (x, y) = (x0 + (f64::from(i) + 0.5) * cell, -w + (f64::from(j) + 0.5) * cell);
+                    if holed && pilots.iter().any(|(c, r)| (x - c[0]).hypot(y - c[1]) < *r) {
+                        continue;
+                    }
+                    cells.push((x, y));
+                }
+            }
+            let a = cells.len() as f64;
+            let xc = cells.iter().map(|c| c.0).sum::<f64>() / a;
+            let ixx: f64 = cells.iter().map(|c| c.1 * c.1).sum::<f64>() * cell * cell;
+            let iyy: f64 = cells.iter().map(|c| (c.0 - xc).powi(2)).sum::<f64>() * cell * cell;
+            [ixx / w, iyy / (xc - x0).max(x0 + deep - xc)]
+        };
+        let plain = moduli(thick, false);
+        let mut least = (0..200).map(|i| lever * f64::from(i) / 200.0 + 0.01).filter(|z| *z < from).map(|z| {
             let k = (thick + reach(t + z)) / thick;
             share * k.min(k * k) * lever / (lever - z)
         }).fold(f64::INFINITY, f64::min);
+        for z in [from + 0.01, from + (lever - from) / 3.0] {
+            let [zx, zy] = moduli(thick + reach(t + z), true);
+            least = least.min(share * (zx / plain[0]).min(zy / plain[1]) * lever / (lever - z));
+        }
         let (verdict, line) = grain_line(&out, "Servo mount", "the posts:");
         let said = number_after(&line, "carries across its layers ");
         assert!((said - least).abs() < 0.02 && least >= 0.995 && verdict == "mitigated", "{label}: {said} said, {least} measured: {line}");
@@ -1903,6 +1978,30 @@ fn a_beam_and_a_bracket_moved_are_changed_where_the_user_put_them() {
 }
 
 #[test]
+fn the_parts_sized_across_their_layers_keep_their_host_calls() {
+    // Their buttresses, wings and gussets: the arm mount's two extrudes (49 on main, 53), the
+    // C-hub's wings (68 and 87 for an edit on main, 70 and 90), the servo mount's gussets (25,
+    // 27); the tower on its end one fewer (31, 29). Far under the 256 a run has.
+    for (entry, given, most) in [
+        ("arm", json!({}), 53),
+        ("knuckle", json!({"pivot": "kingpin"}), 70),
+        ("bracket", json!({"kind": "servo"}), 27),
+        ("bracket", json!({"kind": "tower"}), 29),
+        ("bracket", json!({"kind": "post"}), 16),
+        ("bracket", json!({"kind": "angle"}), 22),
+    ] {
+        let mut h = Fake::default();
+        build(&mut h, entry, given.clone()).unwrap();
+        assert!(h.calls.len() <= most, "{entry} {given}: {} host calls", h.calls.len());
+    }
+    let mut h = Fake::default();
+    edit(&mut h, "knuckle", json!({"pivot": "kingpin"}));
+    h.forget_calls();
+    edit(&mut h, "knuckle", json!({"pivot": "kingpin", "caster": 15, "kpi": 10, "op": "1"}));
+    assert!(h.calls.len() <= 90, "{} host calls", h.calls.len());
+}
+
+#[test]
 fn an_edit_stays_within_the_host_calls_a_run_has() {
     // SolidCraft gives an ordinary entry 256 host calls, and counts a progress report as one. An
     // edit deletes the joints and makes them again, and changes only the sketches and features
@@ -1943,7 +2042,7 @@ const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
     (
         "Body post",
         "the post: standing across the layers and bent, which pulls them apart, and short of its load:",
-        "its root is tapered to 1 (OmiChassis 2) where the base's holes leave room; on the toy grid at 1/8 they do not, and the reply says to print it in PETG or nylon with four walls",
+        "it flares to 1 (OmiChassis 2), its clips' holes counted, where the base's holes leave room; on the toy grid at 1/8 (0.79) and at 1/28 (0.61) they do not, and the reply says to print it in PETG or nylon with four walls",
     ),
     ("Shock tower", "the tower's plate:", "a tower prints on its end (OmiChassis 3), its plate bending along its layers, but on a printer too short for its width it prints lying, as before"),
     (
@@ -2117,11 +2216,13 @@ fn an_arm_mount_s_ears_are_buttressed_to_carry_across_their_layers_what_a_plain_
 
 #[test]
 fn an_angle_bracket_s_gussets_reach_as_far_up_its_standing_leg_as_sizing_it_needs() {
-    // Measured on the sketches drawn: the standing leg's width and thickness, each gusset's web
-    // (its thickness, how deep it reaches off the leg at each height), the push at the top
-    // standing holes. At a height z the leg and the webs' section modulus (the least, I over its
-    // furthest fibre, the fillet left out) over the plain leg's, s · that · lever / (lever − z),
-    // at the least. Where 45° is enough the gussets are 45° as before.
+    // Measured on the sketches drawn: the standing leg's width and thickness, its holes (each
+    // counted as wide as its centre from r under it to its tip, √2 r over it, which the drawn hole
+    // is checked to keep within), each gusset's web (its thickness, how deep it reaches off the leg
+    // at each height), the push at the top standing holes. At a height z the leg less its holes
+    // and the webs' section modulus (the least, I over its furthest fibre, the fillet left out)
+    // over the plain leg's, s · that · lever / (lever − z), at the least. Where 45° is enough the
+    // gussets are 45° as before.
     for (n, params, material, share, steep) in [
         (10, json!({"kind": "angle"}), "PETG", 0.46, false),
         (10, json!({"kind": "angle"}), "ASA", 0.29, false),
@@ -2156,21 +2257,36 @@ fn an_angle_bracket_s_gussets_reach_as_far_up_its_standing_leg_as_sizing_it_need
             }
         }
         let up = lo;
-        let holes = h.sketch(&format!("{part} standing holes profile")).unwrap();
-        let lever = holes.iter().filter_map(|p| match p {
-            outline::Piece::Circle { c, .. } | outline::Piece::Arc { c, .. } => Some(c[1]),
-            _ => None,
-        }).fold(f64::NEG_INFINITY, f64::max) - t;
-        let modulus = |d: f64| {
-            let (a1, a2) = (width * t, 2.0 * gw * d);
+        let drawn = h.sketch(&format!("{part} standing holes profile")).unwrap();
+        let mut centres: Vec<[f64; 2]> = Vec::new();
+        for p in &drawn {
+            if let outline::Piece::Circle { c, .. } | outline::Piece::Arc { c, .. } = p {
+                if !centres.iter().any(|q| (q[0] - c[0]).abs() < 1e-6 && (q[1] - c[1]).abs() < 1e-6) {
+                    centres.push(*c);
+                }
+            }
+        }
+        let points = along(&drawn);
+        let nearest = |p: &[f64; 2]| centres.iter().copied().min_by(|a, b| ((a[0] - p[0]).hypot(a[1] - p[1])).total_cmp(&(b[0] - p[0]).hypot(b[1] - p[1]))).unwrap();
+        // Each hole's radius (its half-width), and its outline within its band.
+        let holes: Vec<([f64; 2], f64)> = centres.iter().map(|c| {
+            let mine: Vec<&[f64; 2]> = points.iter().filter(|p| nearest(p) == *c).collect();
+            let r = mine.iter().map(|p| (p[0] - c[0]).abs()).fold(0.0, f64::max);
+            let (lo, hi) = mine.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])));
+            assert!(lo >= c[1] - r - 0.02 && hi <= c[1] + r * std::f64::consts::SQRT_2 + 0.02, "{label}: {c:?} {r} {lo} {hi}");
+            (*c, r)
+        }).collect();
+        let lever = holes.iter().map(|h| h.0[1]).fold(f64::NEG_INFINITY, f64::max) - t;
+        let taken = |z: f64| holes.iter().filter(|(c, r)| z >= c[1] - t - r && z <= c[1] - t + r * std::f64::consts::SQRT_2).map(|(_, r)| 2.0 * r).sum::<f64>();
+        let modulus = |w: f64, d: f64| {
+            let (a1, a2) = (w * t, 2.0 * gw * d);
             let y = (a1 * t / 2.0 - a2 * d / 2.0) / (a1 + a2);
-            let i = width * t.powi(3) / 12.0 + a1 * (t / 2.0 - y).powi(2) + 2.0 * gw * d.powi(3) / 12.0 + a2 * (d / 2.0 + y).powi(2);
+            let i = w * t.powi(3) / 12.0 + a1 * (t / 2.0 - y).powi(2) + 2.0 * gw * d.powi(3) / 12.0 + a2 * (d / 2.0 + y).powi(2);
             i / (t - y).max(y + d)
         };
-        let least = (0..200).map(|i| {
-            let z = lever * f64::from(i) / 200.0 + 0.005;
-            share * modulus(depth(z)) / modulus(0.0) * lever / (lever - z)
-        }).fold(f64::INFINITY, f64::min);
+        let mut heights: Vec<f64> = (0..200).map(|i| lever * f64::from(i) / 200.0 + 0.005).collect();
+        heights.extend(holes.iter().flat_map(|(c, r)| (0..=8).map(move |k| c[1] - t - r + 0.001 + (r * (1.0 + std::f64::consts::SQRT_2) - 0.002) * f64::from(k) / 8.0)).filter(|z| *z < lever));
+        let least = heights.iter().map(|&z| share * modulus(width - taken(z), depth(z)) / modulus(width, 0.0) * lever / (lever - z)).fold(f64::INFINITY, f64::min);
         let (verdict, line) = grain_line(&out, "Angle bracket", "the standing leg:");
         let said = number_after(&line, "carries across its layers ");
         assert!((said - least).abs() < 0.01 + 0.01 * said, "{label}: {said} said, {least} measured: {line}");

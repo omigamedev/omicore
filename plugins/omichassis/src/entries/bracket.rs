@@ -210,27 +210,163 @@ pub struct Post {
     pub foot: f64,
     pub clip: f64,
     pub clips: Vec<f64>,
-    /// Its root's diameter on the base, tapering in a straight line to the post's `taper` up it,
-    /// and what it then carries ([`post_times`]), pushed at its top clip's hole, `lever` up.
+    /// How wide it is up its lower part: (height over the base, diameter) from its root, `root`
+    /// across, narrowing to the post's diameter `taper` up it ([`post_flare`]); and what it then
+    /// carries ([`post_times`]), pushed at its top clip's hole, `lever` up.
+    pub flare: Vec<P>,
     pub root: f64,
     pub taper: f64,
     pub lever: f64,
     pub times: f64,
 }
 
-/// What a body post `d` across carries across its layers, tapered from `root` across on its base
-/// to d `taper` up it, as a share of what the plain post carries along them, both pushed `lever`
-/// over the base: the least over its height. A round section bends as its diameter cubed, so at a
-/// height z it is s · (d(z) / d)³ · lever / (lever − z).
-pub fn post_times(d: f64, root: f64, taper: f64, lever: f64, share: f64) -> f64 {
-    const STEPS: u32 = 400;
-    (0..STEPS)
+/// A post's diameter `z` over its base on `flare` (`d` above it).
+pub fn flared(flare: &[P], d: f64, z: f64) -> f64 {
+    match flare.iter().position(|q| q[0] >= z) {
+        None => d,
+        Some(0) => flare[0][1],
+        Some(i) => {
+            let ([z0, d0], [z1, d1]) = (flare[i - 1], flare[i]);
+            d0 + (d1 - d0) * (z - z0) / (z1 - z0).max(1e-12)
+        }
+    }
+    .max(d)
+}
+
+/// How wide a body post `d` across must be up its height for its every section to carry across
+/// its layers what the plain post carries along them (see [`post_times`]), no wider than `widest`,
+/// never widening upward: knots every [`FLARE_STEP`] over the base, each as wide as the post must be
+/// anywhere above the knot before it, so the straight lines between them hold everything above
+/// their lower ends; ending where it is the post.
+pub fn post_flare(d: f64, widest: f64, lever: f64, share: f64, holes: &[f64], c: f64) -> Vec<P> {
+    let ratio = |z: f64, across: f64| {
+        let strip = if holes.iter().any(|&h| {
+            let (low, high) = hole_band(h, c / 2.0);
+            (low..=high).contains(&z)
+        }) {
+            c / 2.0
+        } else {
+            0.0
+        };
+        share * holed_modulus(across / 2.0, strip) / holed_modulus(d / 2.0, 0.0) * lever / (lever - z)
+    };
+    // The least diameter each height takes, every tenth of a millimetre.
+    let n = (lever * 10.0).ceil() as usize;
+    let need: Vec<f64> = (0..n)
         .map(|i| {
-            let z = lever * f64::from(i) / f64::from(STEPS);
-            let at = root + (d - root) * (z / taper.max(1e-9)).min(1.0);
-            share * (at / d).powi(3) * lever / (lever - z)
+            let z = f64::from(i as u32) / 10.0;
+            if ratio(z, d) >= 1.0 {
+                return d;
+            }
+            if ratio(z, widest) < 1.0 {
+                return widest;
+            }
+            let (mut lo, mut hi) = (d, widest);
+            for _ in 0..30 {
+                let mid = (lo + hi) / 2.0;
+                if ratio(z, mid) >= 1.0 {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            hi
         })
-        .fold(f64::INFINITY, f64::min)
+        .collect();
+    // Never widening upward: the most anything above takes.
+    let mut above = vec![d; n + 1];
+    for i in (0..n).rev() {
+        above[i] = above[i + 1].max(need[i]);
+    }
+    let at = |z: f64| above[((z * 10.0).floor() as usize).min(n)];
+    let up = |x: f64| (x * 100.0).ceil() / 100.0;
+    let mut flare = vec![[0.0, up(at(0.0))]];
+    let mut z = 0.0;
+    while z < lever && at(z) > d + 1e-9 {
+        let next = z + FLARE_STEP;
+        flare.push([next.min(lever), up(at(z))]);
+        z = next;
+    }
+    if flare.len() == 1 {
+        return Vec::new();
+    }
+    // Then the post, a step on; knots on a straight line with their neighbours go.
+    flare.push([(z + FLARE_STEP).min(lever), d]);
+    let last = flare.len() - 1;
+    let mut kept: Vec<P> = vec![flare[0]];
+    for i in 1..last {
+        let (a, b, q) = (kept[kept.len() - 1], flare[i + 1], flare[i]);
+        let on = a[1] + (b[1] - a[1]) * (q[0] - a[0]) / (b[0] - a[0]);
+        if (on - q[1]).abs() > 0.005 || on < q[1] {
+            kept.push(q);
+        }
+    }
+    kept.push(flare[last]);
+    kept
+}
+
+/// The flare's knots apart (mm, chosen: a smooth flare in a few lines).
+const FLARE_STEP: f64 = 2.0;
+
+/// What a body post `d` across carries across its layers, as wide as `flare` up its lower part,
+/// its clips' holes `c` across through it along Y at `holes` (their centres' heights), as a share
+/// of what the plain post carries along them, both pushed `lever` over the base: the least over
+/// its height. At a height z, s · Z(z) / Z(plain root) · lever / (lever − z),
+/// Z the least section modulus of the post's round section there less the hole's strip across it
+/// ([`holed_modulus`]), the plain post's root a whole circle d across.
+pub fn post_times(d: f64, flare: &[P], lever: f64, share: f64, holes: &[f64], c: f64) -> f64 {
+    const STEPS: u32 = 400;
+    let across = |z: f64| flared(flare, d, z);
+    let plain = holed_modulus(d / 2.0, 0.0);
+    let at = |z: f64, strip: f64| share * holed_modulus(across(z) / 2.0, strip) / plain * lever / (lever - z);
+    let mut least = (0..STEPS).map(|i| at(lever * f64::from(i) / f64::from(STEPS), 0.0)).fold(f64::INFINITY, f64::min);
+    // Across each hole, its strip as wide as the hole at its widest all the way up it.
+    for &h in holes {
+        let (low, high) = hole_band(h, c / 2.0);
+        for k in 0..=16 {
+            let z = low + (high - low) * f64::from(k) / 16.0;
+            if z < lever - 1e-9 {
+                least = least.min(at(z, c / 2.0));
+            }
+        }
+    }
+    least
+}
+
+/// The heights a hole of radius `r` centred at `c`, drawn by `level` (round, or a teardrop pointing
+/// up whose tip stands √2 r over its centre), takes out of a part: counted as wide as it is at its
+/// centre all the way up, which it is nowhere else.
+pub fn hole_band(c: f64, r: f64) -> (f64, f64) {
+    (c - r, c + r * std::f64::consts::SQRT_2)
+}
+
+/// The least section modulus of a round section `radius` across with a strip `half` either side
+/// of its middle taken out along Y (a hole through it), bent either way: about X, the strip at
+/// its furthest fibres, its furthest fibre then √(r² − a²) out; about Y, the strip on its neutral
+/// axis. By Simpson's rule over the strip.
+pub fn holed_modulus(radius: f64, half: f64) -> f64 {
+    let full = std::f64::consts::PI * radius.powi(4) / 4.0;
+    let a = half.min(radius);
+    if a <= 0.0 {
+        return full / radius;
+    }
+    let simpson = |f: &dyn Fn(f64) -> f64| {
+        const N: u32 = 64;
+        let h = 2.0 * a / f64::from(N);
+        (0..=N)
+            .map(|i| {
+                let x = -a + h * f64::from(i);
+                let w = if i == 0 || i == N { 1.0 } else if i % 2 == 1 { 4.0 } else { 2.0 };
+                w * f(x)
+            })
+            .sum::<f64>()
+            * h
+            / 3.0
+    };
+    let chord = |x: f64| (radius * radius - x * x).max(0.0).sqrt();
+    let about_x = (full - simpson(&|x| 2.0 / 3.0 * chord(x).powi(3))) / (radius * radius - a * a).max(1e-12).sqrt();
+    let about_y = (full - simpson(&|x| 2.0 * chord(x) * x * x)) / radius;
+    about_x.min(about_y)
 }
 
 /// A servo mount: its case centred on the origin between two posts.
@@ -251,21 +387,36 @@ pub struct Mount {
     pub times: f64,
 }
 
-/// What a servo mount's post `thick` along X carries across its layers, with a gusset on its outer
-/// face reaching `out` at the base and nothing `up` higher, as wide as the post, as a share of what
-/// the plain post carries along them, both pushed at its top, the servo's ears, `lever` over the
-/// base: the least over its height. At a height z the section is thick + out (1 − z / up) by the
-/// post's width, bent by the push times (lever − z): pushed along X it bends through that, k², and
-/// along Y about it, k, with k the thickness over the plain post's; so s · k · lever / (lever − z).
-pub fn post_gusset_times(thick: f64, out: f64, up: f64, lever: f64, share: f64) -> f64 {
+/// What a servo mount's post `thick` along X (from its inner face) by `width` along Y carries
+/// across its layers, with a gusset on its outer face reaching `out` at the base and nothing `up`
+/// higher, as wide as the post, and the ear screws' pilots `pilot` across at `pilots` (from the
+/// inner face's middle) down to `from` over the base, as a share of what the plain post carries
+/// along them, both pushed at its top, the servo's ears, `lever` over the base: the least over its
+/// height. At a height z the section is thick + out (1 − z / up) by the width, less the pilots there,
+/// bent by the push times (lever − z) either way: s · Z(z) / Z(plain) · lever / (lever − z), Z the
+/// section's modulus about the axis it bends about, I over its furthest fibre, against the plain
+/// post's about the same axis. With no pilots that is k² pushed along X and k along Y, k the
+/// thickness over the plain post's.
+#[allow(clippy::too_many_arguments)]
+pub fn post_gusset_times(thick: f64, width: f64, out: f64, up: f64, lever: f64, share: f64, pilots: &[P], pilot: f64, from: f64) -> f64 {
     const STEPS: u32 = 400;
-    (0..STEPS)
-        .map(|i| {
-            let z = lever * f64::from(i) / f64::from(STEPS);
-            let k = 1.0 + out * (1.0 - z / up.max(1e-9)).max(0.0) / thick;
-            share * k.min(k * k) * lever / (lever - z)
-        })
-        .fold(f64::INFINITY, f64::min)
+    let w = width / 2.0;
+    let modulus = |deep: f64, holes: &[P]| {
+        let r = pilot / 2.0;
+        let hole = std::f64::consts::PI * r * r;
+        let area = deep * width - hole * holes.len() as f64;
+        let xc = (deep * width * deep / 2.0 - holes.iter().map(|q| hole * q[0]).sum::<f64>()) / area;
+        let ixx = deep * width.powi(3) / 12.0 - holes.iter().map(|q| hole * r * r / 4.0 + hole * q[1] * q[1]).sum::<f64>();
+        let iyy = width * deep.powi(3) / 12.0 + deep * width * (deep / 2.0 - xc).powi(2) - holes.iter().map(|q| hole * r * r / 4.0 + hole * (q[0] - xc).powi(2)).sum::<f64>();
+        [ixx / w, iyy / xc.max(deep - xc)]
+    };
+    let plain = modulus(thick, &[]);
+    let at = |z: f64| {
+        let deep = thick + out * (1.0 - z / up.max(1e-9)).max(0.0);
+        let [zx, zy] = modulus(deep, if z >= from { pilots } else { &[] });
+        share * (zx / plain[0]).min(zy / plain[1]) * lever / (lever - z)
+    };
+    (0..STEPS).map(|i| lever * f64::from(i) / f64::from(STEPS)).chain([from]).filter(|&z| z < lever - 1e-9).map(at).fold(f64::INFINITY, f64::min)
 }
 
 /// What each kind is, worked out.
@@ -460,9 +611,18 @@ fn l_of(kind: &str, grid: &Grid, holes: &Holes, t: f64, edge: f64, fillet: f64, 
     // needs, at 45° where that is enough, to its top at most (a tower's are its own).
     let share = grain::across(&ctx.printer.material).map_or(1.0, |a| a.0);
     let lever = upright.iter().map(|q| q[1] - t).fold(0.0, f64::max).max(1.0);
+    // The standing holes' rows: each row's height over the lying leg, the holes' radius, and the
+    // width of the leg they take.
+    let mut rows: Vec<(f64, f64, f64)> = Vec::new();
+    for q in &upright {
+        match rows.iter_mut().find(|row| (row.0 - (q[1] - t)).abs() < 1e-6) {
+            Some(row) => row.2 += upright_d,
+            None => rows.push((q[1] - t, upright_d / 2.0, upright_d)),
+        }
+    }
     let (gusset_up, times) = match gusset {
         Some((gw, run)) if !tower => {
-            let times = |up: f64| leg_times(width, t, gw, run, up, lever, share);
+            let times = |up: f64| leg_times(width, t, gw, run, up, lever, share, &rows);
             let up = if times(run) >= 1.0 || times(standing) < 1.0 {
                 if times(run) >= 1.0 { run } else { standing }
             } else {
@@ -488,26 +648,39 @@ fn l_of(kind: &str, grid: &Grid, holes: &Holes, t: f64, edge: f64, fillet: f64, 
 /// What an angle bracket's standing leg, `width` by `t`, carries across its layers, with a gusset
 /// `gw` thick at each end reaching `run` along the lying leg and `up` the standing one, as a share
 /// of what the plain leg carries along them, both pushed `lever` over the lying leg: the least over
-/// its height. At a height z the section is the leg and the two gussets' webs (as deep as the
-/// gussets reach there, the fillet left out), bent by the push times (lever − z); a section bends
-/// as its least section modulus, I over its furthest fibre, so s · Z(z) / Z(plain) · lever / (lever − z).
-pub fn leg_times(width: f64, t: f64, gw: f64, run: f64, up: f64, lever: f64, share: f64) -> f64 {
+/// its height. At a height z the section is the leg, less its holes in a row there (`rows`: each
+/// row's centre, its holes' radius and how much of the leg's width they take, counted over their
+/// [`hole_band`]), and the two gussets' webs (as deep as the gussets reach there, the fillet left
+/// out), bent by the push times (lever − z); a section bends as its least section modulus, I over
+/// its furthest fibre, so s · Z(z) / Z(plain root) · lever / (lever − z).
+#[allow(clippy::too_many_arguments)]
+pub fn leg_times(width: f64, t: f64, gw: f64, run: f64, up: f64, lever: f64, share: f64, rows: &[(f64, f64, f64)]) -> f64 {
     const STEPS: u32 = 400;
-    let modulus = |depth: f64| {
+    let modulus = |width: f64, depth: f64| {
         let (a1, y1) = (width * t, t / 2.0);
         let (a2, y2) = (2.0 * gw * depth, -depth / 2.0);
         let y = (a1 * y1 + a2 * y2) / (a1 + a2);
         let i = width * t.powi(3) / 12.0 + a1 * (y1 - y).powi(2) + 2.0 * gw * depth.powi(3) / 12.0 + a2 * (y2 - y).powi(2);
         i / (t - y).max(y + depth)
     };
-    let plain = modulus(0.0);
-    (0..STEPS)
-        .map(|i| {
-            let z = lever * f64::from(i) / f64::from(STEPS);
-            let depth = if up > 0.0 { run * (1.0 - z / up).max(0.0) } else { 0.0 };
-            share * modulus(depth) / plain * lever / (lever - z)
-        })
-        .fold(f64::INFINITY, f64::min)
+    let plain = modulus(width, 0.0);
+    let at = |z: f64| {
+        let depth = if up > 0.0 { run * (1.0 - z / up).max(0.0) } else { 0.0 };
+        let taken = rows
+            .iter()
+            .filter(|&&(c, r, _)| {
+                let (low, high) = hole_band(c, r);
+                (low..=high).contains(&z)
+            })
+            .map(|row| row.2)
+            .fold(0.0, f64::max);
+        share * modulus(width - taken, depth) / plain * lever / (lever - z)
+    };
+    let bands = rows.iter().flat_map(|&(c, r, _)| {
+        let (low, high) = hole_band(c, r);
+        (0..=16).map(move |k| low + (high - low) * f64::from(k) / 16.0)
+    });
+    (0..STEPS).map(|i| lever * f64::from(i) / f64::from(STEPS)).chain(bands).filter(|&z| z < lever - 1e-9).map(at).fold(f64::INFINITY, f64::min)
 }
 
 /// A tower's standoffs, for shocks as wide as the form's `shock_diameter` (0: the shock the shock
@@ -605,58 +778,27 @@ fn post_of(p: &Params, ctx: &Ctx, grid: &Grid, holes: &Holes, edge: f64, t: f64)
     if clips.is_empty() {
         return Err(Failure::Input("height", format!("is {} mm: a body post takes its clip's hole 4 mm under its top, above its foot", mm(height))));
     }
-    // The body pushes it at a clip's hole, the top one the furthest up. Its root is as thick as
-    // carrying across its layers what the plain post carries along them needs, a millimetre clear
-    // of the base's holes, and it tapers in a straight line to the post as far up as the plain
-    // post needs no more (lever (1 − s), and 2% over); the clips' holes the body's shell sits
-    // under are those 2 mm (a chosen room for the shell) above that.
-    let mut clips = clips;
+    // The body pushes it at a clip's hole, the top one the furthest up. It flares down to its root
+    // as each height needs to carry across its layers what the plain post carries along them,
+    // the clips' holes through it counted, a millimetre clear of the base's holes at most. Every
+    // clip's hole stays where it was.
     let lever = clips[0] - t;
     let share = grain::across(&pr.material).map_or(1.0, |a| a.0);
     let widest = 2.0 * (grid.pitch - r - 1.0);
-    let (root, taper) = if share >= 1.0 {
-        (d, 0.0)
-    } else {
-        let mut taper = lever * (1.0 - share) * 1.02;
-        let sized = |root: f64, taper: f64| post_times(d, root, taper, lever, share) >= 1.0;
-        let root = if !sized(widest, taper) {
-            // As wide as the base's holes let it be, and tapering further up where that sizes it,
-            // to under the top clip's hole at most.
-            let most = lever - clip / 2.0 - 2.0;
-            if sized(widest, most) {
-                let (mut lo, mut hi) = (taper, most);
-                for _ in 0..40 {
-                    let mid = (lo + hi) / 2.0;
-                    if sized(widest, mid) {
-                        hi = mid;
-                    } else {
-                        lo = mid;
-                    }
-                }
-                taper = (hi * 10.0).ceil() / 10.0;
-            } else {
-                taper = taper.max(most.min(lever * (1.0 - share) * 1.5));
-            }
-            widest
-        } else {
-            let (mut lo, mut hi) = (d, widest);
-            for _ in 0..40 {
-                let mid = (lo + hi) / 2.0;
-                if sized(mid, taper) {
-                    hi = mid;
-                } else {
-                    lo = mid;
-                }
-            }
-            ((hi * 10.0).ceil() / 10.0).min(widest)
-        };
-        let first = clips[0];
-        clips.retain(|&z| z == first || z - clip / 2.0 - 2.0 >= t + taper - 1e-9);
-        (root, taper)
-    };
+    let holes: Vec<f64> = clips.iter().map(|z| z - t).collect();
+    let mut flare = if share >= 1.0 { Vec::new() } else { post_flare(d, widest, lever, share, &holes, clip) };
+    // Sampled a tenth of a millimetre apart, it may fall a hair short between the samples: a
+    // hundredth wider at a time until it does not, or it is as wide as it may be.
+    while !flare.is_empty() && flare[0][1] < widest - 1e-9 && post_times(d, &flare, lever, share, &holes, clip) < 1.0 {
+        let last = flare.len() - 1;
+        for q in &mut flare[..last] {
+            q[1] = (q[1] + 0.01).min(widest);
+        }
+    }
+    let (root, taper) = flare.first().zip(flare.last()).map_or((d, 0.0), |(a, b)| (a[1], b[0]));
     let foot = (bar - root / 2.0).min(grid.pitch - r - 1.0 - root / 2.0).clamp(0.0, 3.0);
-    let times = if taper > 0.0 { post_times(d, root, taper, lever, share) } else { share };
-    Ok(Post { diameter: d, height, bar, foot, clip, clips, root, taper, lever, times })
+    let times = if share >= 1.0 { share } else { post_times(d, &flare, lever, share, &holes, clip) };
+    Ok(Post { diameter: d, height, bar, foot, clip, clips, flare, root, taper, lever, times })
 }
 
 fn mount_of(s: Servo, ctx: &Ctx, grid: &Grid, holes: &Holes, edge: f64) -> Result<Mount, Failure> {
@@ -686,7 +828,9 @@ fn mount_of(s: Servo, ctx: &Ctx, grid: &Grid, holes: &Holes, edge: f64) -> Resul
     let share = grain::across(&pr.material).map_or(1.0, |a| a.0);
     let up10 = |x: f64| (x * 10.0 - 1e-6).ceil() / 10.0;
     let gusset = if share < 1.0 { [up10(thick * (1.0 / share - 1.0)), up10(s.ear_height * (1.0 - share))] } else { [0.0, 0.0] };
-    let times = post_gusset_times(thick, gusset[0], gusset[1], s.ear_height, share);
+    // Post a's pilots, from its inner face's middle.
+    let pilots: Vec<P> = s.ear_holes().iter().filter(|q| q[0] > 0.0).map(|q| [q[0] - inner, q[1]]).collect();
+    let times = post_gusset_times(thick, w, gusset[0], gusset[1], s.ear_height, share, &pilots, pilot, s.ear_height - depth);
     Ok(Mount { servo: s, inner, outer, half: [outer + gusset[0], y + edge], holes, pilot, depth, gusset, times })
 }
 
@@ -862,7 +1006,7 @@ fn bracket_grain(ctx: &Ctx, plan: &Plan) -> grain::Grain {
         Shape::Clamp(_) => ctx.grain("standing on its base").load(grain::hoop("the ring round the tube", grain::Z)).load(grain::press("the ears under the screw", grain::Y)).load(grain::bend("the tab", grain::X)),
         Shape::Post(post) => {
             let how = format!(
-                "{} mm across on its base, tapering to {} mm {} mm up, it carries across its layers {:.2} times what the plain post carries along them, where that is least, pushed at its top clip's hole, {} mm up",
+                "{} mm across on its base, narrowing to {} mm {} mm up, it carries across its layers {:.2} times what the plain post carries along them, where that is least, pushed at its top clip's hole, {} mm up",
                 mm(post.root),
                 mm(post.diameter),
                 mm(post.taper),
@@ -870,7 +1014,7 @@ fn bracket_grain(ctx: &Ctx, plan: &Plan) -> grain::Grain {
                 mm(post.lever)
             );
             let load = grain::bend("the post", grain::Z);
-            ctx.grain("standing on its base").load(if post.times >= 1.0 { load.sized(how) } else { load.short(how) })
+            ctx.grain("standing on its base").load(if post.flare.is_empty() { load } else if post.times >= 1.0 { load.sized(how) } else { load.short(how) })
         }
         Shape::Servo(m) => {
             let how = format!(
@@ -882,7 +1026,7 @@ fn bracket_grain(ctx: &Ctx, plan: &Plan) -> grain::Grain {
                 mm(m.servo.ear_height)
             );
             let posts = grain::bend("the posts", grain::Z);
-            ctx.grain("standing on its base").load(if m.times >= 1.0 { posts.sized(how) } else { posts.short(how) }).load(grain::thread("the servo screws' pilots", grain::Z))
+            ctx.grain("standing on its base").load(if m.gusset[0] <= 0.0 { posts } else if m.times >= 1.0 { posts.sized(how) } else { posts.short(how) }).load(grain::thread("the servo screws' pilots", grain::Z))
         }
         Shape::Bumper { .. } => grain::Grain::new("TPU 95A", "flat").load(grain::bend("the bumper", grain::X)),
     }
@@ -1118,17 +1262,23 @@ fn build_body_post(run: &mut Run, name: &str, ctx: &Ctx, plan: &Plan, post: &Pos
     let at = face_point(&base(c), holes[0], [0.0, 0.0], "post_diameter")?;
     slab(run, name, "base", Hand::DRAWN, &base, t, c, Op::New)?;
     let (rp, top, r0) = (post.diameter / 2.0, t + post.height, post.root / 2.0);
-    // A 45° foot from the base up to the root, the root tapering to the post, then the post.
+    // A 45° foot from the base up to the root, the flare narrowing to the post, then the post.
     let mut profile = vec![[0.0, t - 0.01], [round(r0 + post.foot), t - 0.01], [round(r0), round(t + post.foot)]];
-    if post.taper > post.foot {
-        profile.push([round(rp), round(t + post.taper)]);
+    profile.extend(post.flare.iter().filter(|q| q[0] > post.foot + 1e-9).map(|q| [round(q[1] / 2.0), round(t + q[0])]));
+    if post.taper <= post.foot {
+        profile.push([round(rp), round(t + post.foot)]);
     }
     profile.extend([[round(rp), top], [0.0, top]]);
     revolve(run, name, "post", Hand::DRAWN, [0.0, 0.0], &[polygon(&profile)], Op::Join)?;
     let centres: Vec<P> = post.clips.iter().map(|&z| [0.0, z]).collect();
-    holes_along_y(run, name, "clip holes", ctx, &centres, post.clip, rp + 0.5, post.diameter + 1.0)?;
+    holes_along_y(run, name, "clip holes", ctx, &centres, post.clip, round(r0 + 0.5), round(post.root + 1.0))?;
     if post.times < 1.0 {
-        notes.push("a post printed standing is weakest across its layers at its foot: print it in PETG or nylon with four walls".into());
+        notes.push("a post printed standing is weakest across its layers at its foot and its clips' holes: print it in PETG or nylon with four walls".into());
+    }
+    // The clips' holes in the taper: the body's shell takes the post wider there.
+    if let Some(&low) = post.clips.iter().filter(|&&z| z - post.clip / 2.0 < t + post.taper).min_by(|a, b| a.total_cmp(b)) {
+        let wide = flared(&post.flare, post.diameter, low - t);
+        notes.push(format!("the post narrows to {} mm {} mm over its base, through its lower clips' holes: a body sitting on those needs its hole opened to the post there, {} mm at the lowest", mm(post.diameter), mm(post.taper), mm(round(wide))));
     }
     out["post_mm"] = json!({"diameter": round(post.diameter), "height": round(post.height), "clip_holes": post.clips.len(), "clip_hole_drawn": round(post.clip), "root": round(post.root), "taper": round(post.taper)});
     Ok(at)
