@@ -514,7 +514,8 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         return Err(Failure::Input("body", format!("`{world}` can't be measured: is it a solid?")));
     };
     let diag = norm(sub(hi, lo));
-    let faces: Faces = faces_of(&host.run("model.faces", json!({"body": world}))?);
+    let listed = host.run("model.faces", json!({"body": world}))?;
+    let faces: Faces = faces_of(&listed);
     let marked = host.run("body.print_faces", json!({"bodies": [world]}))?;
     let print_face = marked.get("bodies").and_then(|b| b.get(0)).filter(|b| b.get("status").and_then(Value::as_str) == Some("set")).and_then(|b| b.get("face")).and_then(Value::as_str).map(str::to_owned);
     let flat = match &print_face {
@@ -528,7 +529,9 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     // chosen first, as coarse as the body's detail needs (`mesh_at`), up to a tenth of its size.
     let coarse = {
         let want = (diag / 300.0).clamp(0.1, 2.0);
-        let detail = Detail::of(measured.pointer("/bodies/0").unwrap_or(&Value::Null));
+        // Its faces tell a free-form body, held to its estimate, from a gear.
+        let mut detail = Detail::of(measured.pointer("/bodies/0").unwrap_or(&Value::Null));
+        detail.listed(&listed);
         match mesh_at(host, &body, want, (diag / 10.0).max(want), &detail, 1)? {
             Some(m) => m.mesh,
             None => return Err(Failure::Input("body", format!("`{world}` is too detailed to split: its mesh would be more than the {MESH_TRIANGLES} triangles SolidCraft hands a plugin"))),
@@ -945,8 +948,9 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             continue;
         }
         let piece_body = Body { world: name.clone(), def: name.clone(), component: piece_comps.get(k).copied().unwrap_or(0), occurrence: None, place: Place::HOME, path: Vec::new() };
-        let fine = read_mesh_in(host, &piece_body, norm(sub(ph, pl)), costs.mesh)?;
-        let piece_faces = faces_of(&host.run("model.faces", json!({"body": name}))?);
+        let listed = host.run("model.faces", json!({"body": name}))?;
+        let fine = read_mesh_in(host, &piece_body, norm(sub(ph, pl)), costs.mesh, Some(&listed))?;
+        let piece_faces = faces_of(&listed);
         // Its holes are told apart, and its curved regions named, in the calls planned for them:
         // a piece of more holes than they classify is checked without knowing them.
         let holes_known = cylinder_calls(&piece_faces) <= CYLINDER_CALLS;

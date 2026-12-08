@@ -480,18 +480,48 @@ standing on its marked print face, with the default profile (PETG, 0.2 mm layers
 
 ### The slipper gearbox's spring
 
-The print check refuses OmiDrive's slipper gearbox as it did on main, with no change from this
-branch. The refusal is "mesh exceeds the plugin transfer budget: 63064 triangles".
+The print check refused OmiDrive's slipper gearbox: "mesh exceeds the plugin transfer budget:
+63064 triangles". omicore's mesh planner (`omicore::mesh::Fineness`, branch `mesh-fineness`) now
+reads it.
 
-- **The body.** Checked one at a time, 20 of its 21 printed bodies pass. The one refused is the
-  printed spring, `Gearbox slipper spring 10.24 × 25.97`: a helical sweep of four "other" faces.
-- **The counts.** Its real meshes are 460, 560, 698 and 1234 triangles at chords of 3.2, 0.8, 0.4
-  and 0.2 mm. At the 0.02 mm the check asks a body its size, the mesh is 63,064 triangles: about
-  chord^-1.7.
-- **The cause.** omicore's estimate (`Detail::triangles`) assumes a count growing as chord^-1. The
-  check's refinement step makes the same assumption.
-- **The fix proposed.** For a body with doubly curved faces, ask the coarsest chord first, then
-  refine assuming a count that grows as chord^-2. Alternatively, floor such a body's chord at
-  0.1 mm.
-- **Why it is not in this branch.** Either fix changes the chord of every ball and sweep that
-  omicore's calibrated estimate reads, in every plugin, so it needs its own host runs.
+- **The body.** The one refused was the printed spring, `Gearbox slipper spring 10.24 × 25.97`: a
+  diamond-section coil swept along a helix, four "other" faces among ten curved.
+- **The counts.** SolidCraft 0.57 meshes it at 460, 1234, 3590, 3816, 4342 and 4650 triangles at
+  chords of 3.2, 0.2, 0.05, 0.04, 0.035 and 0.0332 mm, then at 26,480 at 0.0315: its swept faces
+  filled another way, a step of 5.7 times for a chord 5% finer. Nothing in the counts before
+  tells it coming. It was no growth as chord^-1.7, as this note first read it.
+- **The cause.** The check refined by the last count alone, as if it grew as the chord shrank,
+  and asked a chord past the step.
+- **The fix.** A refused `model.mesh` ends the run in every SolidCraft from 0.51 to 0.57, and no
+  command tells a count without the mesh, so no request may be refused. The planner is never more
+  exposed to a refusal than main's check was. A body with no free-form face is read by main's
+  rule: its first request at the finest chord whose estimate, 1.5 times over, is half the budget;
+  then, while requests last, at the chord whose triangles, grown as fast as the chord shrinks,
+  twice over, would fill it, when that is 0.8 of the last chord or finer. So no request follows
+  a count over 6553 triangles, as on main, and a request is refused only if the count grows more
+  than twice as fast as the chord shrinks, as on main.
+- **Which bodies are held.** Of 291 bodies swept from 6.4 to 0.02 mm, 44 rose more than twice
+  between neighbouring chords: planes, cylinders and cones, gears, and the spring. The worst is an
+  Oldham hub, 9.6 times (572 to 5492 triangles); the closest to the budget an axle housing, 2.21
+  times from 8454, which neither main nor this rule asks from. The spring is the only one with a
+  free-form face. A free-form body is one with a face `model.faces` lists as `other`, or as
+  `spline` unless its name follows its exact history and its role is a profile curve's side
+  (`F150:side:s1`: a gear's extruded flank, but a loft's or a spline sweep's sides too, which
+  follow main's rule as on main): the shock bodies', caps' and collars' threads, the shock
+  springs, the worms, a crowned spur, the splined shafts, blends and imported bodies. It is held
+  to its estimate, the curved faces' part four times over, its first request too, and refined
+  one step of a ladder 2^(1/3) apart at a time, only from 6553 triangles or fewer, as main's
+  check; its reply says it was read coarser for its free-form face, and what may be missed. The spring's step is 2.9 times that part, so it stops at 0.0707 mm. On SolidCraft 0.51
+  and 0.52, whose `model.faces` gives no `surface_type`, every body `inspect.measure` lists a
+  spline face on, every gear included, stays held: safe, but coarser than main.
+- **The cost.** In the fleet audit against main at 29637b1 (325 cases), none of 913
+  bodies is read finer, 848 the same and 65 coarser, all held: shock bodies from 0.024 to
+  0.14–0.20 mm, shock springs from 0.04 to 0.12–0.21, worms from 0.023 to 0.06–0.08, the crowned
+  spur from 0.033 to 0.10, splined shafts from 0.04 to 0.08–0.11. The 64P internal gear keeps its thin-wall error at 0.02 mm, and the monster tire, read at 0.303
+  mm as on main, its eight overhang errors on the arch: facets, gone at 0.24 mm, which no rule as
+  wary as main's reaches. The portal axle's and the gearbox's 17 printed bodies are checked in the
+  same fuel as on main (7.79 and 6.00 billion against 7.80 and 6.03) and the same host calls.
+- **What it reads.** Checked at 0.0707 mm, the spring has five places where the slice pass finds
+  its coil starting in mid-air. Its meshes at 0.05, 0.04 and 0.0332 mm, read standing on either
+  end, all have such places: they are the coil's, not the coarse mesh's. OmiPrint's host case
+  `print-check-slipper-gearbox` keeps them, and pins each body's chord.

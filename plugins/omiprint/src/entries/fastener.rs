@@ -11,7 +11,7 @@
 //! before it changes the design. Then it builds each hole in the component of its body, and
 //! patterns it.
 
-use super::check::{faces_of, print_face_flat, read_mesh};
+use super::check::{faces_of, print_face_flat, read_mesh_in};
 use crate::mesh::{Grid, Mesh};
 use super::{form, note, readme};
 use crate::geom::{self, round, unit_v3, v3, Facing, Frame, V3};
@@ -118,6 +118,10 @@ const BRIDGES: [Opt; 3] = [
     opt("sacrificial", "One layer to drill out").image("pictures/bridges-sacrificial.png").tip("One solid layer closes the pocket; poke or drill it through after printing"),
     opt("none", "None").image("pictures/bridges-none.png").tip("The hole goes straight on over the pocket: it needs support"),
 ];
+
+/// The calls a body's mesh takes at most, with its measure: 9, as a run of 8 picks of 8 bodies
+/// leaves the rest of its 256 host calls to the holes.
+const FASTENER_REQUESTS: usize = 8;
 
 /// The most faces one run takes, each a hole or a pattern: within the 256 host calls a run has.
 const MOST_PICKS: u32 = 8;
@@ -801,7 +805,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     // Each body's shape, which every hole's site is measured on.
     let mut shapes: Vec<Shape> = Vec::new();
     for (body, (_, diag)) in bodies.iter().zip(&ups) {
-        let mesh = read_mesh(host, body, *diag).map_err(|e| match e {
+        let mesh = read_mesh_in(host, body, *diag, FASTENER_REQUESTS, None).map_err(|e| match e {
             Failure::Input(_, why) => Failure::Input("faces", why),
             other => other,
         })?;

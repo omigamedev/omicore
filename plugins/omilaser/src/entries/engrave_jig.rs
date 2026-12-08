@@ -547,19 +547,20 @@ mod tests {
     }
 
     #[test]
-    fn a_detailed_part_is_read_once_coarser_and_one_past_any_chord_refused() {
+    fn a_detailed_part_is_read_coarser_and_one_past_any_chord_refused() {
         // The tag, a box: at the finest chord.
         let (h, _) = built(on_part(json!({"rows": 1, "columns": 1})));
         assert_eq!(mesh_chords(&h), [TOLERANCES[0]]);
         // A ball 300 mm across: its mesh at 0.05 mm is past what SolidCraft hands a plugin, which
-        // would end the run. It is read once, at the coarser chord chosen before asking, and its
-        // pocket grown by the difference.
+        // would end the run. It is read coarser, in a few requests each for a mesh its estimate or
+        // the counts before it say fits, and its pocket grown by the difference.
         let mut h = Fake::default();
         h.add_ball("Ball", 0, [0.0, 0.0, 150.0], 150.0);
         let out = execute(&mut h, "engrave-jig", &json!({"part": [{"type": "body", "name": "Ball"}], "rows": 1, "columns": 1, "artwork": "none"})).unwrap();
         let asked = mesh_chords(&h);
-        assert!(asked.len() == 1 && asked[0] > TOLERANCES[0], "{asked:?}");
-        assert!(out["notes"].to_string().contains(&format!("read at {} mm", asked[0])), "{out}");
+        let last = *asked.last().unwrap();
+        assert!(asked.len() <= omicore::mesh::READ_REQUESTS && last > TOLERANCES[0], "{asked:?}");
+        assert!(out["notes"].to_string().contains(&format!("read at {last} mm")), "{out}");
         // A scanned part of more corners than SolidCraft hands over, each in its mesh at any chord:
         // refused, naming it, before any mesh is asked.
         let n = 72;
