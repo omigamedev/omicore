@@ -337,14 +337,21 @@ them.
 
 A ring housing with the teeth inside it, an input sun with a bore for the motor, and one to four
 stages. Each stage's planets turn on pins held by the carrier above them; a carrier bears the
-next stage's sun, and the last carrier the output. The output is a steel shaft (round, D,
-hexagonal or square; the reply's `hardware` gives its length) in a hub on the carrier: its bore
-runs from a 1 mm floor up through the plate and the hub, so the shaft bears below the hub's root
-and the layers are never its only hold. A round shaft is pressed and glued; a D, hexagonal or
-square one keys itself. The hub is twice the shaft (or the shaft and 6 mm) and grows until,
-twisted across its layers, it carries what a printed shaft of that size carries along them,
-short of the pins' holes. **Output: Printed shaft** stands the shaft on the plate, as OmiGears
-0.51 did: its layers part under the torque. The
+next stage's sun, and the last carrier the output. The output is a steel shaft (D by default,
+or round, hexagonal or square; the reply's `hardware` gives its length) in a hub on the carrier:
+its bore runs from a floor of whole layers (1 mm, two layers at least) up through the plate and
+the hub, so the shaft bears on the floor and at the hub's top and the layers are never its only
+hold. A D, hexagonal or square shaft keys itself, and an M3 set screw (M2 under 4 mm, M4 over
+10) through a nut dropped into a slot from the hub's top holds it on its flat; a round one is
+pressed and glued, and the reply warns how strong the glue must be. The hub is twice the shaft
+(or the shaft and 6 mm, or what the nut needs) and grows until it carries across its layers what
+a printed shaft of that size carries along them, twisted and bent: a load at the shaft's end
+bends the hub's root (L + d) h / (d L) times as hard as a printed shaft's (1.27 with the
+defaults), short of the pins' holes. Each pin's hold in its carrier is sized too: the pin tilts
+in its hole, and the hole's mouth must bear what the planets' teeth, or the output, push it with,
+whichever is less; where it does not (small modules, an output of 12 mm or more) the reply says
+how much it bears. **Output: Printed shaft** stands the shaft on the plate, as OmiGears 0.51 did:
+its layers part under the torque. The
 ratio is (1 + ring / sun teeth) to the power of the stages: 5:1, 25:1, 125:1 with the defaults.
 The planets of every stage are placements of one part, and so are the carriers between stages.
 The sun, the carriers and every planet are joined and coupled: turn the sun and the whole
@@ -370,9 +377,11 @@ the journal the disc turns on, off-centre by the eccentricity, and the motor's b
 and the output plate, whose pins each run round a hole of the disc. The ratio is pins − 1, and the
 output turns against the input. The disc is coupled to the eccentric and the output to both, so
 driving the eccentric shows the motion. One disc is not balanced: keep the speed low. The input
-bore is 5 mm unless given (a NEMA 17's shaft; none where the journal has no room): the motor's
-shaft runs the journal's whole height, so steel takes the disc's push, not the journal's root.
-The output plate takes a steel shaft in a hub, as the planetary gearbox's does.
+bore is a 5 mm D unless given (a NEMA 17's shaft; none where the journal has no room): the motor's
+shaft runs the journal's whole height and keys it, so steel takes the disc's push, not the
+journal's root; a round bore warns that only a set screw or glue turns the eccentric. The output
+plate takes a steel shaft in a hub, as the planetary gearbox's does, half its pins sharing the
+torque.
 
 `cycloidal-drive` makes the disc and the housing only, for your own eccentric and output.
 
@@ -416,9 +425,14 @@ the pawl at all are refused.
 step and holds it still for the rest of the turn. The driver's pin enters each slot square to it,
 and its disc is cut away exactly where the wheel's rim must pass. The step is not a constant
 ratio, so the two joints are not coupled. The pin is a steel dowel pressed up through the
-driver's base, flush underneath (the reply's `hardware` gives its size and length); the automatic
-pin is the dowel sold nearest under a fifth of the crank radius. **Driver's pin: Printed** stands
-it on the base, as OmiGears 0.51 did, where every slot knocks it across its layers.
+driver's base, flush underneath, and through a boss on it that holds it 1.5 times its diameter
+deep; the wheel and the locking disc rise with the boss (the reply's `hardware` gives the
+dowel's size and length, `pin_hold` the hold). The automatic pin is the dowel sold nearest under
+a fifth of the crank radius, where its hold bears at the hole's mouth, and the boss's root
+carries across its layers, at least what a printed pin of that fifth carries at its root;
+where it does not, or no dowel sold fits (a drive under 15 mm across the crank), the pin is
+printed, with a warning. A base under half the dowel warns. **Driver's pin: Printed** stands it
+on the base, as OmiGears 0.51 did, where every slot knocks it across its layers.
 
 ## Printing gears
 

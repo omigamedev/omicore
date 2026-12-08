@@ -280,6 +280,31 @@ pub(crate) fn floor1(x: f64) -> f64 {
     (x * 10.0).floor() / 10.0
 }
 
+/// The push a steel pin `d` across, pressed `depth` deep into a printed hole and pushed sideways
+/// `over` past the hole's mouth, takes before the hole's wall yields at the mouth, in units of the
+/// plastic's strength (mm²): a rigid pin tilting in its socket presses its wall hardest at the
+/// mouth, p = F / (d L) · (4 + 6 a / L), so F = d L / (4 + 6 a / L). The wall is pushed in the
+/// plane of a hole standing across the layers, along them.
+pub(crate) fn hold_bears(d: f64, depth: f64, over: f64) -> f64 {
+    d * depth / (4.0 + 6.0 * over / depth)
+}
+
+/// The moment a push of 1 bends the root of a boss `boss` high with: the boss is the top of a
+/// socket `depth` deep that holds a pin pushed `over` past its mouth, and takes the socket's
+/// pressure from the mouth down, which falls in a line from F / (d L) · (4 + 6 a / L) at the mouth
+/// to F / (d L) · (−2 − 6 a / L) at the far end. A boss as deep as the socket takes F (L + a).
+pub(crate) fn boss_moment(depth: f64, boss: f64, over: f64) -> f64 {
+    let (l, h) = (depth, boss);
+    ((4.0 + 6.0 * over / l) * h * h / 2.0 - (6.0 + 12.0 * over / l) * h.powi(3) / (6.0 * l)) / l
+}
+
+/// What a printed pin `d` across, standing on its part and pushed sideways `over` above its root,
+/// takes bent across its layers, in units of the plastic's strength along them (mm²): its root's
+/// section π d³ / 32 over the lever, at `share` across the layers.
+pub(crate) fn printed_pin_takes(d: f64, over: f64, share: f64) -> f64 {
+    share * std::f64::consts::PI * d.powi(3) / (32.0 * over)
+}
+
 /// A point on the flat base (z = 0) of a part turned about its axis, for its print face: on +X,
 /// midway between a hole of radius `inner` (0: none) and the solid's edge at radius `outer`.
 pub(crate) fn on_base(inner: f64, outer: f64) -> V3 {

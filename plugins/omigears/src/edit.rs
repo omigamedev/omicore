@@ -23,8 +23,9 @@ pub const HELP: &str = "The gear to change: pick its body or one of its faces, a
 ///   backlash; 0.51 takes the printer profile's fits. Such a gear keeps its clearance and its
 ///   backlash, as Made by: Custom, and an edit that keeps them says so.
 /// - Formats 2 to 4 (OmiGears 0.50 and 0.51): a planetary gearbox's and a cycloidal reducer's
-///   output shaft was printed on the output plate, a reducer had no input bore unless given one,
-///   and a Geneva driver's pin was printed. Such a part is made as it was, and an edit says so.
+///   output shaft was printed on the output plate, round unless given another shape, a reducer had
+///   no input bore unless given one, round unless given another shape, and a Geneva driver's pin
+///   was printed. Such a part is made as it was, and an edit says so.
 pub fn older(entry: &str, format: u64, map: &mut Map<String, Value>, declared: &Entry) -> Option<String> {
     if format < 2 {
         before_parts(entry, map, declared);
@@ -68,6 +69,13 @@ fn printed_steel(entry: &str, map: &mut Map<String, Value>) -> Option<String> {
     };
     let mut changed = false;
     let mut made = made.to_string();
+    // Its output shaft, and a reducer's input bore, were round unless given another shape.
+    if entry != "geneva" && !map.contains_key("output_shape") {
+        map.insert("output_shape".into(), json!("round"));
+    }
+    if entry == "cycloidal-reducer" && !map.contains_key("bore_shape") {
+        map.insert("bore_shape".into(), json!("round"));
+    }
     if entry == "cycloidal-reducer" && !map.contains_key("bore") {
         map.insert("bore".into(), json!(0.0));
         made.push_str(", and gave the eccentric no input bore unless asked");

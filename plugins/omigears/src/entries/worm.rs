@@ -10,7 +10,7 @@
 
 use super::cylindrical::{worm_fields, worm_of, Style, Wheel, WORM_HAND};
 use super::{bore_reach, entry, hand_field, hand_name, hand_tag, on_base, place_fields, print_notes, readme, refuse, round, warn, Context, HANDS};
-use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, BORE};
+use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, Shape, BORE};
 use crate::model::{Place, Run};
 use crate::outline::{polygon, Outline, Piece, P};
 use crate::schema::{int, num, Entry, Params, When, FAR};
@@ -255,11 +255,13 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Fa
         // It stands on an end: in the core, round the bore.
         run.print_face(on_base(bore_reach(&bore), wc.root))?;
         // Standing, the thread lies in the layers; the core is twisted across them, unless the
-        // shaft in its bore drives it along its whole length.
+        // shaft in its bore, keyed to it, drives it along its whole length: a round bore is turned
+        // only where a set screw or glue holds it.
         let core = grain::twist("the core, twisted between where it is driven and the mesh", grain::Z);
+        let keyed = bore.is_some() && bore.shape != Shape::Round;
         let mut g = ctx
             .grain("standing on an end")
-            .load(if bore.is_some() { core.steel(format!("the shaft through its {} mm bore drives it at every height, the mesh's too", bore.size)) } else { core })
+            .load(if keyed { core.steel(format!("the shaft through its {} mm keyed bore drives it at every height, the mesh's too", bore.size)) } else { core })
             .load(grain::bend("the thread, bent by the wheel's push", grain::X));
         if bore.is_some() {
             g = g.load(grain::hoop("the bore, pushed open by its shaft", grain::Z));

@@ -15,7 +15,7 @@
     "model": {
       "body_count": 4,
       "total": {
-        "volume_mm3": 31049.34
+        "volume_mm3": 31449.11
       },
       "bodies": [
         {
@@ -68,7 +68,7 @@
         },
         {
           "name": "Reducer output 12 pins",
-          "volume_mm3": 7615.468,
+          "volume_mm3": 8015.239,
           "bbox": {
             "min": [
               -23.7375,

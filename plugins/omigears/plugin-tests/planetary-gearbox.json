@@ -16,7 +16,7 @@
     "model": {
       "body_count": 6,
       "total": {
-        "volume_mm3": 44039.45
+        "volume_mm3": 44439.22
       },
       "bodies": [
         {
@@ -101,7 +101,7 @@
         },
         {
           "name": "Gearbox output z12/18/48 m1.5",
-          "volume_mm3": 10102.01,
+          "volume_mm3": 10501.78,
           "bbox": {
             "min": [
               -27.0,

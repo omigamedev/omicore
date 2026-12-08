@@ -99,7 +99,10 @@ pub const EDITABLE: [&str; 19] = [
 /// Edit gear: omicore's record and Edit flow for every gear entry.
 pub const EDIT: omicore::edit::Edit = omicore::edit::Edit::new(&META, &EDITABLE, entries::all, entries::build)
     .naming("gear", "Edit gear", "gear", "Gear", edit::HELP, "editing-a-gear")
-    .older(edit::older);
+    .older(edit::older)
+    // A gearbox of many planets in many stages is held by a hundred joints: an edit deletes them
+    // in one call, so that it stays within a run's 256 host calls.
+    .joints_at_once();
 
 /// `plugin.json`, written from the entries' declarations.
 pub fn plugin_json() -> String {

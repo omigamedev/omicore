@@ -186,14 +186,15 @@ fn joints_are_made_again_and_turned_as_far_as_they_were() {
     assert_eq!(new.len(), 2);
     assert!(!new.contains(&9) && !new.contains(&10));
     assert_eq!(h.args("joint.drive"), [&json!({"joint": 9, "value": 0}), &json!({"joint": new[0], "value": 30.0})]);
-    assert_eq!(h.args("joint.delete"), [&json!({"joint": 9}), &json!({"joint": 10})]);
+    // The old joints go in one call, as a gearbox's hundred must.
+    assert_eq!((h.args("selection.delete"), h.args("joint.delete").len()), (vec![&json!({"joints": [9, 10]})], 0));
     assert_eq!(h.links, vec![(new[0], new[1])]);
     let gear = h.args("joint.gear")[0];
     assert_eq!((gear["ra"].clone(), gear["rb"].clone()), (json!(20.0), json!(40.0)));
     assert_eq!(out["joints"], json!(["Spur gear z20 m2 axis", "Spur gear z40 m2 axis"]));
     let names = h.names();
     let at = |c: &str| names.iter().position(|n| *n == c).unwrap();
-    assert!(at("joint.delete") < at("occurrence.move") && at("occurrence.move") < at("joint.as_built"));
+    assert!(at("selection.delete") < at("occurrence.move") && at("occurrence.move") < at("joint.as_built"));
     let steps = h.storage["records"]["1"]["steps"].as_array().unwrap().clone();
     assert_eq!(steps[6..].iter().map(|s| s["joint"].clone()).collect::<Vec<_>>(), [json!(new[0]), json!(new[1])]);
 }
@@ -575,10 +576,25 @@ fn a_gearbox_reducer_or_geneva_recorded_by_0_51_keeps_its_printed_shaft_or_pin()
         let record = &h.storage["records"]["1"];
         let key = if entry == "geneva" { "pin" } else { "output" };
         assert_eq!((record["v"].clone(), record["params"][key].clone()), (json!(5), json!("printed")), "{entry}");
+        if entry != "geneva" {
+            // Its shaft round, as 0.51's default was: D is now.
+            assert_eq!(record["params"]["output_shape"], json!("round"), "{entry}");
+            let shaft = h.timeline.iter().rev().find(|f| f.name.ends_with("shaft profile")).unwrap();
+            assert!(shaft.args["sketch"]["curves"].as_array().unwrap().iter().all(|c| c["type"] == json!("circle")), "{entry}: a round shaft");
+        }
         assert!(!said(&run(&mut h, entry, json!({"op": "1"}))), "{entry}");
         // Steel, chosen in an edit, is made.
         let mut steel = json!({"op": "1"});
         steel[key] = json!("steel");
         assert!(run(&mut h, entry, steel)["hardware"].is_array(), "{entry}");
     }
+    // A reducer recorded by 0.51 with an input bore and no shape keeps it round, D being the
+    // default now.
+    let mut h = Fake::default();
+    let made = run(&mut h, "cycloidal-reducer", json!({"bore": 6}));
+    assert_eq!(made["bore"]["shape"], json!("d"));
+    h.storage["records"]["1"]["v"] = json!(4);
+    let out = run(&mut h, "cycloidal-reducer", json!({"op": "1", "carrier": 5}));
+    assert_eq!((out["bore"]["shape"].clone(), out["bore"]["size_mm"].clone()), (json!("round"), json!(6.0)), "{out}");
+    assert_eq!(h.storage["records"]["1"]["params"]["bore_shape"], json!("round"));
 }

@@ -8,7 +8,7 @@ use crate::model::{Place, Run};
 use crate::outline::Piece;
 use crate::schema::{above, int, num, Entry, Params, When, FAR};
 use crate::{Failure, Host};
-use omicore::grain::{self, Grain, Load};
+use omicore::grain;
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
@@ -70,7 +70,7 @@ pub(crate) fn rim_of(p: &Params, module: f64) -> f64 {
 
 /// A ring gear as a part of its own: the toothed bore, with a tooth centred at angle `rotation`,
 /// inside a round rim. Returns the part's index.
-pub(crate) fn ring_part(run: &mut Run, ctx: &Context, stem: &str, ring: &InternalGear, thickness: f64, rotation: f64, twist: Option<Load>) -> Result<usize, Failure> {
+pub(crate) fn ring_part(run: &mut Run, ctx: &Context, stem: &str, ring: &InternalGear, thickness: f64, rotation: f64) -> Result<usize, Failure> {
     let (part, name) = run.part(stem)?;
     let mut pieces = vec![Piece::Circle { c: [0.0, 0.0], r: ring.outer_radius() }];
     pieces.extend(ring.bore_outline(rotation).map_err(refuse)?);
@@ -82,7 +82,7 @@ pub(crate) fn ring_part(run: &mut Run, ctx: &Context, stem: &str, ring: &Interna
         .grain("flat on its face")
         .load(grain::bend("the teeth, bent at their roots by the mesh", grain::X))
         .load(grain::bend("the rim, bent round the ring by the teeth's push", grain::Y));
-    run.layers(twist.into_iter().fold(g, Grain::load));
+    run.layers(g);
     Ok(part)
 }
 
@@ -115,7 +115,7 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Res
     let stems: Vec<String> = std::iter::once(stem.clone()).chain(pinion.iter().map(|w| w.stem.clone())).collect();
     let mut run = ctx.start(host, &stems, p)?;
     run.progress(0.1, "ring");
-    let ring_index = ring_part(&mut run, ctx, &stem, &ring, thickness, rotation, None)?;
+    let ring_index = ring_part(&mut run, ctx, &stem, &ring, thickness, rotation)?;
     let mut bodies = vec![run.body()];
     let c = ring.circles();
     let mut warnings = Vec::new();
@@ -245,7 +245,7 @@ fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     let first = planet.build(&mut run, ctx, 0.0)?;
     let planet_body = run.body();
     run.progress(0.6, "ring");
-    ring_part(&mut run, ctx, &ring_stem, &ring, thickness, set.ring_turn, None)?;
+    ring_part(&mut run, ctx, &ring_stem, &ring, thickness, set.ring_turn)?;
     let ring_body = run.body();
     let mut centres = Vec::new();
     for i in 0..g.planets as usize {
