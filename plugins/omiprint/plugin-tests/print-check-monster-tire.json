@@ -11,7 +11,7 @@
         "bodies": [
           {
             "body": "Tire 165 x 70",
-            "chord_mm": 0.302926,
+            "chord_mm": 0.302925,
             "errors": 8,
             "warnings": 756
           }

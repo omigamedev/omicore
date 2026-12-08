@@ -505,11 +505,13 @@ reads it.
   Oldham hub, 9.6 times (572 to 5492 triangles); the closest to the budget an axle housing, 2.21
   times from 8454, which neither main nor this rule asks from. The spring is the only one with a
   free-form face. A free-form body is one with a face `model.faces` lists as `other`, or as
-  `spline` unless it is exact and named for a role of `:side:` (a gear's extruded flank): the
-  shock bodies', caps' and collars' threads, the shock springs, the worms, a crowned spur and the
-  splined shafts. It is held to its estimate, the curved faces' part four times over, its first
-  request too, and refined one step of a ladder 2^(1/3) apart at a time, only from 6553 triangles
-  or fewer. The spring's step is 2.9 times that part, so it stops at 0.0707 mm. On SolidCraft 0.51
+  `spline` unless its name follows its exact history and its role is a profile curve's side
+  (`F150:side:s1`: a gear's extruded flank, but a loft's or a spline sweep's sides too, which
+  follow main's rule as on main): the shock bodies', caps' and collars' threads, the shock
+  springs, the worms, a crowned spur, the splined shafts, blends and imported bodies. It is held
+  to its estimate, the curved faces' part four times over, its first request too, and refined
+  one step of a ladder 2^(1/3) apart at a time, only from 6553 triangles or fewer, as main's
+  check; its reply says it was read coarser for its free-form face, and what may be missed. The spring's step is 2.9 times that part, so it stops at 0.0707 mm. On SolidCraft 0.51
   and 0.52, whose `model.faces` gives no `surface_type`, every body `inspect.measure` lists a
   spline face on, every gear included, stays held: safe, but coarser than main.
 - **The cost.** In the fleet audit against main at 29637b1 (325 cases), none of 913
