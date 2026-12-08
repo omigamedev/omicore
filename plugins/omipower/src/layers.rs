@@ -15,8 +15,9 @@ use omicore::grain::{self, Grain, Load};
 /// Standard gravity, m/s².
 pub const GRAVITY: f64 = 9.81;
 
-/// The knock what a part holds is taken to give it, in g: a car hitting a kerb or tumbling. //
-/// proposal: the fleet sets no crash load; 20 g bounds a tumble on grass and a kerb at speed
+/// The knock what a part holds is taken to give it, in g: a hard landing or a tumble. No safety
+/// factor is applied on top of it and the layers' share. // proposal: the fleet sets no crash load;
+/// 20 g is taken for a hard landing or a tumble, not a crash into a kerb at speed
 pub const KNOCK: f64 = 20.0;
 
 /// A cell's mass from its volume, g/cm³: an AA is 23 g in 8.3 cm³ (2.8), an 18650 47 g in 17.5
@@ -69,6 +70,47 @@ pub fn sized(load: Load, material: &str, sigma: f64, how: &str) -> Load {
 /// millimetre of its length `arm` mm above its root: 6 q a / t².
 pub fn wall_stress(per_mm: f64, arm: f64, t: f64) -> f64 {
     6.0 * per_mm * arm / (t * t)
+}
+
+/// `load`, a twist, sized when the shear `tau` it puts across the layers (MPa) is within OmiDrive's
+/// house rule for printed parts twisted across their layers: the material's share of
+/// [`omicore::shaft::PRINTED_SHEAR`] (9.2 MPa in PETG); left as it is when not, and for TPU.
+pub fn sized_twist(load: Load, material: &str, tau: f64, how: &str) -> Load {
+    match twist_holds(material) {
+        Some(holds) if tau <= holds + 1e-9 => {
+            let s = (tau * 10.0).ceil() / 10.0;
+            load.sized(format!("{s} MPa of shear across its layers {how}, under the {} {material} holds twisted across them", (holds * 10.0).floor() / 10.0))
+        }
+        _ => load,
+    }
+}
+
+/// The shear a print in `material` holds twisted across its layers, MPa: OmiDrive's rule, the
+/// share kept across them of [`omicore::shaft::PRINTED_SHEAR`]. None for TPU.
+pub fn twist_holds(material: &str) -> Option<f64> {
+    grain::across(material).map(|(share, _)| share * omicore::shaft::PRINTED_SHEAR)
+}
+
+/// The bending stress at the root of a plate `width` wide and `t` thick standing on a base, braced
+/// at its two edges by gussets `gusset_t` thick reaching `reach` back from it along the base, bent
+/// by `moment` N·mm about its root's long axis: M c / I of the plate and the gussets' feet
+/// together, about their centroid.
+pub fn braced_stress(moment: f64, width: f64, t: f64, gusset_t: f64, reach: f64) -> f64 {
+    let (a1, x1) = (width * t, t / 2.0);
+    let (a2, x2) = (2.0 * gusset_t * reach, -reach / 2.0);
+    let mid = (a1 * x1 + a2 * x2) / (a1 + a2);
+    let inertia = width * t.powi(3) / 12.0 + a1 * (x1 - mid).powi(2) + 2.0 * gusset_t * reach.powi(3) / 12.0 + a2 * (x2 - mid).powi(2);
+    moment * (t - mid).max(mid + reach) / inertia
+}
+
+/// A servo class's mass, g: an SG90's 9, a standard's 55 to 66. // proposal: the servos' tables
+/// give no mass
+pub fn servo_mass(key: &str) -> f64 {
+    if key == "micro" {
+        9.0
+    } else {
+        66.0
+    }
 }
 
 /// The strain a snap fit flexed at each use may take along the layers, in `material`: the
@@ -127,6 +169,54 @@ pub fn standing_lip_strain(r: f64, wall: f64, lips: f64, delta: f64) -> f64 {
 pub fn beam_strain(length: f64, a: f64, c: f64, delta: f64) -> f64 {
     let a = a.clamp(1e-6, length / 2.0);
     c * delta * 6.0 * (length - a) / (a * a * (2.0 * length - 3.0 * a))
+}
+
+/// What a print in `material` stretches by along its lines, its Young's modulus in MPa: 2.7 times
+/// OmiDrive's printed shear moduli (Poisson's ratio 0.35), PETG 1300, PLA 2300. // proposal
+pub fn printed_modulus(material: &str) -> f64 {
+    use crate::hardware::Material;
+    if grain::across(material).is_none() {
+        return 20.0;
+    }
+    match Material::from_name(material) {
+        Some(Material::Pla) => 2300.0,
+        Some(Material::Asa | Material::Abs) => 1500.0,
+        Some(Material::Pa) => 1080.0,
+        _ => 1300.0,
+    }
+}
+
+/// The friction of a printed lip on a cell's or a motor's steel can, for a snap fit's pull-out
+/// force: Bayer's guide gives 0.2 to 0.4 for most plastics on steel; the low end. // proposal
+pub const LIP_FRICTION: f64 = 0.2;
+
+/// The force, N, that pulls a round body of diameter `d` out of a cradle printed `rp` in radius
+/// whose two walls wrap `lips` degrees above its middle and each give `stiff` N a mm sideways: the
+/// lip's tip `rp` out at `lips`, the body rising until its widest passes, each wall pushed out
+/// P = k (√(r² − s²) − rp cos λ) at the tip's height s above the body's middle, where the
+/// contact's normal stands θ above the level, tan θ = s / √(r² − s²); a snap fit's pull-out force,
+/// 2 P (μ + tan θ) / (1 − μ tan θ) with [`LIP_FRICTION`], at its greatest.
+pub fn pull_out(d: f64, rp: f64, lips: f64, stiff: f64) -> f64 {
+    let r = d / 2.0;
+    let (x, z) = (rp * lips.to_radians().cos(), rp * lips.to_radians().sin());
+    let n = 400;
+    (1..=n)
+        .map(|i| z.min(r) * f64::from(i) / f64::from(n))
+        .filter(|&s| s < r)
+        .map(|s| {
+            let w = (r * r - s * s).sqrt();
+            let tan = s / w;
+            2.0 * stiff * (w - x).max(0.0) * (LIP_FRICTION + tan) / (1.0 - LIP_FRICTION * tan)
+        })
+        .fold(0.0, f64::max)
+}
+
+/// The sideways stiffness, N/mm, of a beam `length` long fixed at both ends, pushed at two points
+/// `a` from its ends, its second moment `inertia` mm⁴ in `modulus` MPa: the two forces together
+/// over the deflection under them, 12 E I L / (a³ (2L − 3a)) ([`beam_strain`]).
+pub fn beam_stiffness(length: f64, a: f64, inertia: f64, modulus: f64) -> f64 {
+    let a = a.clamp(1e-6, length / 2.0);
+    12.0 * modulus * inertia * length / (a.powi(3) * (2.0 * length - 3.0 * a))
 }
 
 /// A servo class's stall torque, N·mm, at its highest rated voltage: a micro's is an MG90S's 2.2

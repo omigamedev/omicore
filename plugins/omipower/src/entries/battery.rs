@@ -248,6 +248,8 @@ struct Holder {
     lips: f64,
     /// The lips turned to flex along the layers; none when they do not reach over the cells.
     turned: Option<Turned>,
+    /// The notch under each middle wall of a plate across several rows, when one is.
+    notch: Option<Notch>,
     top: f64,
     lid: Option<Lid>,
     flex: Option<Flex>,
@@ -265,18 +267,22 @@ struct Holder {
 
 /// The snap lips, turned (plan 5.3). A wall wrapping over a cell stands on the floor, so a cell
 /// pressed in pries it open across the layers, at its root, at every cell change: 1.2 to 1.9% on
-/// 1.6 mm walls, where PETG takes 0.7% across them again and again. Here a slit up through the
-/// floor beside each cradle frees each side wall from the floor, so that it stands as a beam along
-/// X between the end walls, and the cell bends it along the layers instead. The lips wrap over the
-/// middle third of each cell, where the beam gives most, the cradle's sides straight elsewhere so
-/// the beams' roots at the end walls are not forced.
+/// 1.6 mm walls, where PETG takes 0.7% across them again and again. Here slits up through the
+/// floor beside each cradle free each side wall from the floor, so that it stands as a beam along
+/// X, and the cell bends it along the layers instead. Each cell has its own beams: the slits stop
+/// short of the end walls and of each joint between cells in line, where a web of floor holds the
+/// walls, so that a row of cells in line does not hang on one beam its whole length. The lips wrap
+/// over the middle third of each cell's stretch, where the beam gives most, the cradle's sides
+/// straight elsewhere so the beams' roots are not forced.
 #[derive(Clone, Debug, PartialEq)]
 struct Turned {
     /// How far the lips reach over a cell, a side.
     reach: f64,
-    /// How far a wall gives as a cell goes in: the lip's reach, or, beside a wall that a full
-    /// neighbour holds, twice the reach less the neighbour's room.
-    give: f64,
+    /// How far the walls give as a cell goes in, an outer one and one between rows: the lip's
+    /// reach each in a single row. Between rows, the cell opens the two walls beside it twice the
+    /// reach between them, shared by their stiffness; a full row beside it gives its room, then
+    /// pushes back through its cell and its outer wall, and the cell's outer wall gives the rest.
+    give: [f64; 2],
     /// The slits: how wide, and how far inside the cradle's side their outer face lies.
     slit: f64,
     inset: f64,
@@ -284,107 +290,262 @@ struct Turned {
     slit_top: f64,
     /// The flat step the floor under the cell ends in beside each slit: 1.2 times two lines wide.
     step: f64,
-    /// The lipped stretches along X, from end to end.
+    /// Each cell's stretch along X: from an end face, or a printed spring's cavity, to the joint
+    /// with the next cell in line, or the other end.
+    spans: Vec<(f64, f64)>,
+    /// The lipped stretches along X, the middle third of each span.
     zones: Vec<(f64, f64)>,
-    /// How far the slits stop short of the end faces: 1.2 × two printed lines past the plates'
-    /// slots and wire holes, which reach in front of them.
+    /// How far the slits stop short of each span's ends: 1.2 × two printed lines past the plates'
+    /// slots and wire holes, which reach in front of the end faces. Between two cells in line the
+    /// web of floor that holds the walls is twice this long.
     end: f64,
     /// Whether slits free the outer walls from a strap plate's flanges too, outside them.
     outer: bool,
-    /// The farthest fibre of the stiffest wall from its middle, and the strain at the beams' roots
-    /// along the layers.
-    fibre: f64,
+    /// Whether a web past a printed spring's cavity ties the floor under the cell to the walls.
+    tied: bool,
+    /// The greatest strain at the beams' roots along the layers, of any wall and span.
     strain: f64,
+    /// The knock, in g, at which the lips let a cell go: the force that pulls it out past the lips
+    /// (without friction) over its weight, on the weakest span.
+    retention: f64,
 }
 
+/// The middle walls' joint with an end wall whose contact plate spans several rows: the plate is
+/// notched under each middle wall, which stays joined to the end wall up to `height`, the plate
+/// whole above it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Notch {
+    /// Its width (the rows' pitch less the plate's own width), and how deep from the plate's
+    /// bottom edge.
+    width: f64,
+    depth: f64,
+    /// The height the middle walls stay joined to the end wall up to.
+    height: f64,
+}
+
+/// What the turned lips are planned from, besides the cell and the printer.
+struct TurnedAt {
+    rows: usize,
+    r: f64,
+    zc: f64,
+    top: f64,
+    wall: f64,
+    lips: f64,
+    length: f64,
+    in_line: u32,
+    /// Whether a strap plate's flanges stand out from the outer walls' feet: slits free the walls
+    /// from them too.
+    outer: bool,
+    /// How far the plates' slots and wire holes reach in front of the end faces.
+    slot_room: f64,
+    /// How far in from each end face the cells' stretch starts: past the contact at a − end.
+    rooms: [f64; 2],
+    /// How far a printed spring's cavity through the floor reaches in from each end face; 0 where
+    /// there is none.
+    cavities: [f64; 2],
+    /// Where a plate across several rows meets the middle walls at an end, how high they stay
+    /// joined to it.
+    joined: Option<f64>,
+    /// Whether the lips alone hold the cells in: no cover.
+    hold: bool,
+}
 
 impl Turned {
-    /// The turned lips of a holder of `rows` cradles of radius `r` about the height `zc`, `top`
-    /// high, its walls `wall` thick, `length` between its end faces with `in_line` cells in each
-    /// row, `outer` when a strap plate's flanges stand out from the outer walls' feet: slits free
-    /// the walls from them too; the plates' slots and wire holes reach `slot_room` in front of the
-    /// end faces.
-    /// None when the lips do not reach over the cell.
-    #[allow(clippy::too_many_arguments)]
-    fn plan(cell: &Cell, printer: &Printer, rows: usize, r: f64, zc: f64, top: f64, wall: f64, lips: f64, length: f64, in_line: u32, outer: bool, slot_room: f64) -> Option<Turned> {
+    /// The turned lips; none when they do not reach over the cell. Beside a printed spring's
+    /// cavity the walls stand free to the end wall, the floor under the cell a tongue, unless that
+    /// strains the walls too far or holds the cells too weakly where a web past the cavity, tying
+    /// the floor to the walls there, does neither.
+    fn plan(cell: &Cell, printer: &Printer, at: &TurnedAt) -> Option<Turned> {
+        let free = Turned::planned(cell, printer, at, false);
+        if at.cavities.iter().all(|&c| c <= 0.0) {
+            return free;
+        }
+        // Of the two that fit, the one with more to spare.
+        let tied = Turned::planned(cell, printer, at, true).filter(|t| t.fits(printer, at.hold));
+        match (&free, tied) {
+            (Some(f), Some(t)) if !f.fits(printer, at.hold) || t.spare(printer, at.hold) > f.spare(printer, at.hold) => Some(t),
+            (None, Some(t)) => Some(t),
+            _ => free,
+        }
+    }
+
+    /// How much the lips have to spare: the least of what the material takes over their strain
+    /// and, when they hold the cells alone, of their hold over the knock.
+    fn spare(&self, printer: &Printer, hold: bool) -> f64 {
+        let flex = layers::snap_strain(&printer.material) / self.strain.max(1e-12);
+        if hold {
+            flex.min(self.retention / KNOCK)
+        } else {
+            flex
+        }
+    }
+
+    /// Whether the lips flex the walls no more than the material takes again and again, and,
+    /// when they `hold` the cells alone, hold them against the knock.
+    fn fits(&self, printer: &Printer, hold: bool) -> bool {
+        self.strain <= layers::snap_strain(&printer.material) + 1e-12 && (!hold || self.retention >= KNOCK)
+    }
+
+    /// The turned lips, `tied` past a printed spring's cavity or not.
+    fn planned(cell: &Cell, printer: &Printer, at: &TurnedAt, tied: bool) -> Option<Turned> {
+        let (r, zc, top, wall, length) = (at.r, at.zc, at.top, at.wall, at.length);
         let d = cell.diameter;
         // The pocket as printed: the hole compensation is the printer's, not room.
         let rp = (d + printer.fit_sliding) / 2.0;
-        let reach = layers::lip_reach(d, rp, lips);
+        let reach = layers::lip_reach(d, rp, at.lips);
         if reach < 1e-3 {
             return None;
         }
         // A full neighbour gives its room, at the lip's height, before it holds the wall.
-        let room = (rp - d / 2.0) * (1.0 + lips.to_radians().sin());
-        let give = if rows == 1 { reach } else { 2.0 * reach - reach.min(room) };
+        let room = (rp - d / 2.0) * (1.0 + at.lips.to_radians().sin());
         let slit = (printer.gap + 2.0 * printer.elephant_foot).max(0.6);
         let inset = printer.line;
         let slit_top = zc - (r * r - (r - inset).powi(2)).sqrt();
-        let n = f64::from(in_line.max(1));
-        let zones = (0..in_line.max(1))
-            .map(|k| {
-                let mid = -length / 2.0 + (f64::from(k) + 0.5) * length / n;
-                (round(mid - length / (6.0 * n)), round(mid + length / (6.0 * n)))
-            })
-            .collect();
-        // The stiffest wall: an outer one, or one between two rows, whose foot is two insets wider
-        // than it.
-        let side = outer_fibre(r, wall, inset, slit_top, zc, top);
-        let fibre = if rows > 1 { side.max(wall / 2.0 + inset) } else { side };
-        // The cell bears first where the beam gives least: the lipped stretch's ends nearest the
-        // end walls, a third of a cell's length in from them.
-        let strain = layers::beam_strain(length, length / (3.0 * n), fibre, give);
-        let end = slot_room + 1.2 * printer.min_wall();
+        // The cells in line lie pushed against the + end at +X, each `cell.length` long at most;
+        // the contact in front of a − end, or a printed spring's cavity, is no cell's stretch.
+        let n = at.in_line.max(1);
+        let joints: Vec<f64> = (1..n).map(|k| length / 2.0 - f64::from(n - k) * cell.length).collect();
+        let stretch = |first: f64, last: f64| -> Vec<(f64, f64)> {
+            let mut cuts = vec![first];
+            cuts.extend(joints.iter().copied());
+            cuts.push(last);
+            cuts.windows(2).map(|w| (round(w[0]), round(w[1]))).collect()
+        };
+        // The cells' stretches; and the beams', between the webs that hold the walls: at an end,
+        // where the cells' stretch starts, past a contact, but at the end wall beside a printed
+        // spring's cavity, which leaves no floor for a web; and at each joint.
+        let cells = stretch(-length / 2.0 + at.rooms[0], length / 2.0 - at.rooms[1]);
+        let web = |k: usize| match at.cavities[k] {
+            c if c <= 0.0 => at.rooms[k],
+            c if tied => c.max(at.rooms[k]),
+            _ => 0.0,
+        };
+        let spans = stretch(-length / 2.0 + web(0), length / 2.0 - web(1));
+        let end = at.slot_room + 1.2 * printer.min_wall();
         let step = 1.2 * printer.min_wall();
-        Some(Turned { reach, give, slit, inset, slit_top, step, zones, end, outer, fibre, strain })
+        // The walls as beams: an outer one, and one between two rows, whose root at an end wall a
+        // plate across the rows may cut down to where they stay joined.
+        let outer = wall_section(r, wall, inset, slit_top, zc, top, false);
+        let middle = (at.rows > 1).then(|| wall_section(r, wall, inset, slit_top, zc, top, true));
+        let root = match (middle, at.joined) {
+            (Some((i, c)), Some(h)) => {
+                let (ij, cj) = wall_section(r, wall, inset, slit_top, zc, h, true);
+                (i / c) / (ij / cj)
+            }
+            _ => 1.0,
+        };
+        let modulus = layers::printed_modulus(&printer.material);
+        let mass = std::f64::consts::PI * d * d / 4.0 * cell.length * CELL_DENSITY / 1e6;
+        // The walls' gives ([`Turned::give`]): their stiffnesses go as their second moments, the
+        // beams being alike. Beside an empty row the two walls share twice the reach; beside a
+        // full one the wall between them is backed, past the room, by the neighbour's outer wall,
+        // and the cell's own outer wall gives the most. A cell between two walls between rows
+        // (three rows or more) opens each by the reach.
+        let give = match middle {
+            None => [reach, reach],
+            Some((im, _)) => {
+                let (ko, km) = (outer.0, im);
+                let free = 2.0 * reach * ko / (ko + km);
+                let backed = if free <= room { free } else { (2.0 * reach * ko + ko * room) / (2.0 * ko + km) };
+                [2.0 * reach - backed, if at.rows > 2 { free.max(reach) } else { free }]
+            }
+        };
+        // The strain and the hold with the lips over all of each span but `share` of it at each
+        // end: the beam is the span less the webs at its ends, and the cell bears first where the
+        // beam gives least, the lipped stretch's ends.
+        let lipped = |share: f64| -> Option<(f64, f64)> {
+            let (mut strain, mut retention) = (0.0_f64, f64::INFINITY);
+            for (k, (&(a, b), &(c0, c1))) in spans.iter().zip(&cells).enumerate() {
+                // The lipped stretch over the cell; a beam that reaches past it at an end has the
+                // cell bearing nearer one end than the other: the nearer strains it more, the
+                // farther gives it less stiffness.
+                let (z0, z1) = (c0 + share * (c1 - c0), c1 - share * (c1 - c0));
+                let (beam, near, far) = (b - a - 2.0 * end, (z0 - a - end).min(b - end - z1), (z0 - a - end).max(b - end - z1));
+                if beam <= 0.0 || near <= 0.0 || z1 <= z0 {
+                    return None;
+                }
+                strain = strain.max(layers::beam_strain(beam, near, outer.1, give[0]));
+                let mut stiff = layers::beam_stiffness(beam, far, outer.0, modulus);
+                if let Some((i, c)) = middle {
+                    let factor = if k == 0 || k + 1 == spans.len() { root } else { 1.0 };
+                    strain = strain.max(layers::beam_strain(beam, near, c, give[1]) * factor);
+                    // The two walls beside an outer row's cell, in series: each pushes back alike.
+                    let km = layers::beam_stiffness(beam, far, i, modulus);
+                    stiff = 2.0 * stiff * km / (stiff + km);
+                }
+                retention = retention.min(layers::pull_out(d, rp, at.lips, stiff) / (mass * GRAVITY));
+            }
+            Some((strain, retention))
+        };
+        // The middle third of each span, unless that strains the walls too far or holds the cells
+        // too weakly, with no cover, while a longer or a shorter lipped stretch does neither: then
+        // the one of those nearest a third with a tenth to spare, or with none.
+        let limit = layers::snap_strain(&printer.material);
+        let fits = |(strain, hold): (f64, f64), spare: f64| strain <= limit / spare + 1e-12 && (!at.hold || hold >= KNOCK * spare);
+        let third = lipped(1.0 / 3.0)?;
+        let share = if fits(third, 1.0) {
+            1.0 / 3.0
+        } else {
+            // From the middle tenth to the middle two thirds, nearest a third first.
+            let mut shares: Vec<f64> = (10..=54).map(|k| f64::from(k) / 120.0).collect();
+            shares.sort_by(|x, y| (x - 1.0 / 3.0).abs().total_cmp(&(y - 1.0 / 3.0).abs()));
+            [1.1, 1.0].iter().find_map(|&spare| shares.iter().copied().find(|&s| lipped(s).is_some_and(|e| fits(e, spare)))).unwrap_or(1.0 / 3.0)
+        };
+        let (strain, retention) = lipped(share)?;
+        let zones = cells.iter().map(|&(a, b)| (round(a + share * (b - a)), round(b - share * (b - a)))).collect();
+        Some(Turned { reach, give, slit, inset, slit_top, step, spans, zones, end, outer: at.outer, tied, strain, retention })
+    }
+
+    /// The slits' stretches along X: each span less `end` at each end.
+    fn stretches(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
+        self.spans.iter().map(|&(a, b)| (round(a + self.end), round(b - self.end)))
     }
 
     /// The slits seen from above, where they open on the bed: either side of each row's cradle,
     /// from just inside its sides inward, and outside the outer walls when flanges stand there,
-    /// all along the interior but `end` at each end.
+    /// along each cell's stretch.
     fn slits(&self, holder: &Holder) -> Vec<Piece> {
-        let (x0, x1) = (holder.face(End::A) + self.end, holder.face(End::B) - self.end);
         let (out, inn) = (holder.r - self.inset, holder.r - self.inset - self.slit);
-        let mut slits: Vec<Piece> = (0..holder.rows)
-            .flat_map(|i| {
+        let mut slits = Vec::new();
+        for (x0, x1) in self.stretches() {
+            for i in 0..holder.rows {
                 let y = holder.row_y(i);
-                [rect([x0, y + inn], [x1, y + out]), rect([x0, y - out], [x1, y - inn])]
-            })
-            .collect();
-        if self.outer {
-            let side = holder.outside[1] / 2.0;
-            slits.push(rect([x0, side], [x1, side + self.slit]));
-            slits.push(rect([x0, -side - self.slit], [x1, -side]));
+                slits.push(rect([x0, y + inn], [x1, y + out]));
+                slits.push(rect([x0, y - out], [x1, y - inn]));
+            }
+            if self.outer {
+                let side = holder.outside[1] / 2.0;
+                slits.push(rect([x0, side], [x1, side + self.slit]));
+                slits.push(rect([x0, -side - self.slit], [x1, -side]));
+            }
         }
         slits
     }
 
-    /// The slits seen along X (sketch x along Y, y up), cut from `end` past the −X end face: up
-    /// from under the bed to 0.3 above where their outer face meets the cradle. The floor under
-    /// the cell, inside them, would meet the steep cradle in a knife edge: it stops lower, in a
-    /// flat step `step` wide beside the slit, the cut reaching 0.3 past where the step meets the
-    /// cradle. Outside the outer walls, as high, through the flanges.
-    fn profiles(&self, holder: &Holder) -> Vec<Piece> {
-        let (r, zc) = (holder.r, holder.zc);
-        let top = self.slit_top + 0.3;
-        let (out, inn) = (r - self.inset, r - self.inset - self.slit);
+    /// The height the slits are cut up to: 0.3 above where their outer face meets the cradle.
+    fn slit_height(&self) -> f64 {
+        self.slit_top + 0.3
+    }
+
+    /// The floor under the cell, inside the slits, would meet the steep cradle in a knife edge: it
+    /// stops lower, in a flat step `step` wide beside each slit, cut from the height it returns
+    /// (the step's) up to the slits' top, reaching 0.3 past where the step meets the cradle. Seen
+    /// from above.
+    fn steps(&self, holder: &Holder) -> (f64, Vec<Piece>) {
+        let r = holder.r;
+        let inn = r - self.inset - self.slit;
         let meets = inn - self.step;
-        let ledge = zc - (r * r - meets * meets).sqrt();
+        let ledge = holder.zc - (r * r - meets * meets).sqrt();
         let meets = meets - 0.3;
         let mut pieces = Vec::new();
-        for i in 0..holder.rows {
-            let y = holder.row_y(i);
-            for side in [1.0, -1.0] {
-                let at = |u: f64, v: f64| [round(y + side * u), round(v)];
-                pieces.push(polygon(&[at(inn, -0.5), at(out, -0.5), at(out, top), at(meets, top), at(meets, ledge), at(inn, ledge)]));
+        for (x0, x1) in self.stretches() {
+            for i in 0..holder.rows {
+                let y = holder.row_y(i);
+                pieces.push(rect([x0, y + meets], [x1, y + inn]));
+                pieces.push(rect([x0, y - inn], [x1, y - meets]));
             }
         }
-        if self.outer {
-            let side = holder.outside[1] / 2.0;
-            pieces.push(rect([side, -0.5], [side + self.slit, top]));
-            pieces.push(rect([-side - self.slit, -0.5], [-side, top]));
-        }
-        pieces
+        (ledge, pieces)
     }
 
     /// What is cut above the cells' axis to leave the cradles' sides straight outside the lipped
@@ -405,13 +566,15 @@ impl Turned {
     }
 }
 
-/// The farthest fibre, from its middle, of an outer side wall standing as a beam at its root,
-/// where it has no lip: from the slit's outer face (`r` − `inset` from the row's axis) up to the
-/// cradle at `slit_top`, the cradle's arc to its equator at `zc`, then straight to the top; its
-/// outside `r` + `wall` out.
-fn outer_fibre(r: f64, wall: f64, inset: f64, slit_top: f64, zc: f64, top: f64) -> f64 {
+/// A side wall's section across X, standing as a beam along X from the bed up to `height`: its
+/// second moment about its upright middle line (mm⁴) and its farthest fibre from that line (mm).
+/// An outer wall runs from its cradle's side, from the slit's outer face (`r` − `inset` from the
+/// row's axis) up to `slit_top`, the cradle's arc to its equator at `zc`, then straight, out to
+/// `r` + `wall`; a `middle` wall between two rows from one cradle's side to the other's, whose axes
+/// lie 2 `r` + `wall` apart.
+fn wall_section(r: f64, wall: f64, inset: f64, slit_top: f64, zc: f64, height: f64, middle: bool) -> (f64, f64) {
     let n = 400;
-    let dz = top / n as f64;
+    let dz = height / n as f64;
     let side = |z: f64| -> (f64, f64) {
         let inner = if z < slit_top {
             r - inset
@@ -420,16 +583,25 @@ fn outer_fibre(r: f64, wall: f64, inset: f64, slit_top: f64, zc: f64, top: f64) 
         } else {
             r
         };
-        (inner, r + wall)
+        (inner, if middle { 2.0 * r + wall - inner } else { r + wall })
     };
+    let at = |i: usize| side((i as f64 + 0.5) * dz);
     let (mut area, mut moment) = (0.0, 0.0);
     for i in 0..n {
-        let (a, b) = side((i as f64 + 0.5) * dz);
+        let (a, b) = at(i);
         area += (b - a) * dz;
         moment += (b - a) * (a + b) / 2.0 * dz;
     }
     let mid = moment / area;
-    (0..n).map(|i| side((i as f64 + 0.5) * dz)).map(|(a, b)| (b - mid).max(mid - a)).fold(0.0, f64::max)
+    let inertia: f64 = (0..n).map(at).map(|(a, b)| ((b - mid).powi(3) - (a - mid).powi(3)) / 3.0 * dz).sum();
+    let fibre = (0..n).map(at).map(|(a, b)| (b - mid).max(mid - a)).fold(0.0, f64::max);
+    (inertia, fibre)
+}
+
+/// A strain as the reply gives it, in %: rounded up to a hundredth, so that it is shown above what
+/// a material takes exactly when it is.
+fn strain_pct(strain: f64) -> f64 {
+    (strain * 10000.0 - 1e-9).ceil() / 100.0
 }
 
 /// The wires' holes, across: a 2 mm wire and 0.2.
@@ -607,6 +779,7 @@ impl Holder {
             length,
             lips,
             turned: None,
+            notch: None,
             top,
             lid,
             flex,
@@ -622,7 +795,38 @@ impl Holder {
         // What reaches in front of the end faces: the plates' slots, and a side wall's wire hole
         // beside a plate ([`Holder::exits`]).
         let room_in = if exit == Exit::Side { (slot - t).max(WIRE / 2.0 - t / 2.0) } else { slot - t };
-        holder.turned = Turned::plan(&cell, printer, rows, r, zc, top, wall, lips, length, in_line, straps > 0, room_in);
+        // A plate across several rows is notched under each middle wall, which stays joined to the
+        // end wall up to the notch's top: the plate keeps a quarter of its height above it, 3 mm
+        // at least.
+        let spanned = groups.iter().any(|g| (g.rows.0..=g.rows.1).filter(|&i| !holder.flexure_at(i, g.end)).count() > 1);
+        let depth = h - (h / 4.0).max(3.0).min(h);
+        holder.notch = (spanned && depth > 0.0).then(|| Notch { width: round(pitch - w), depth: round(depth), height: round(zc - h / 2.0 + depth) });
+        let joined = spanned.then(|| holder.notch.map_or(zc - h / 2.0, |n| n.height));
+        // Where a row's − end is, its contact stands in front of the cells: their stretch starts
+        // past it.
+        let contact_room = length - f64::from(in_line) * cell.length;
+        let room = |end: End| if (0..rows).all(|i| holder.plus_at(i, end)) { 0.0 } else { contact_room };
+        let cavity = |end: End| match flex {
+            Some(f) if (0..rows).any(|i| holder.flexure_at(i, end)) => f.free + printer.gap,
+            _ => 0.0,
+        };
+        let at = TurnedAt {
+            rows,
+            r,
+            zc,
+            top,
+            wall,
+            lips,
+            length,
+            in_line,
+            outer: straps > 0,
+            slot_room: room_in,
+            rooms: [room(End::A), room(End::B)],
+            cavities: [cavity(End::A), cavity(End::B)],
+            joined,
+            hold: cover == Cover::None,
+        };
+        holder.turned = Turned::plan(&cell, printer, &at);
         // A strap's slots keep their 1.2 mm from the outer walls past the slits that free the
         // walls from the flanges.
         let beside = holder.turned.as_ref().filter(|t| t.outer).map_or(0.0, |t| t.slit);
@@ -771,8 +975,9 @@ impl Holder {
         // sides cut straight outside the lipped stretches. Before the printed springs, which stand
         // where both reach.
         if let Some(t) = &self.turned {
-            let (x0, x1) = (self.face(End::A) + t.end, self.face(End::B) - t.end);
-            extrude(run, name, "lip slits", yz(), &t.profiles(self), x0, x1 - x0, Op::Cut)?;
+            extrude(run, name, "lip slits", Plane::Across(-0.5), &t.slits(self), 0.0, t.slit_height() + 0.5, Op::Cut)?;
+            let (ledge, steps) = t.steps(self);
+            extrude(run, name, "lip slit steps", Plane::Across(ledge), &steps, 0.0, t.slit_height() - ledge, Op::Cut)?;
             extrude(run, name, "straight sides", Plane::Across(self.zc), &t.straight(self), 0.0, self.top + 1.0 - self.zc, Op::Cut)?;
         }
         // The printed springs: a cavity through the floor at each − end, and the flexure in it.
@@ -783,7 +988,11 @@ impl Holder {
         }
         // The contact plates' slots, from the plates' foot up through the top.
         let foot = self.zc - self.plate[1] / 2.0;
-        extrude(run, name, "contact slots", Plane::Across(foot), &self.slots(), 0.0, self.top + 1.0 - foot, Op::Cut)?;
+        let (slots, over) = self.slots();
+        extrude(run, name, "contact slots", Plane::Across(foot), &slots, 0.0, self.top + 1.0 - foot, Op::Cut)?;
+        if let Some(n) = self.notch {
+            extrude(run, name, "contact slots over the middle walls", Plane::Across(n.height), &over, 0.0, self.top + 1.0 - n.height, Op::Cut)?;
+        }
         self.exits(run, name, printer)?;
         if let Some(lid) = &self.lid {
             lid.cut(run, name, self.top)?;
@@ -793,10 +1002,12 @@ impl Holder {
     }
 
     /// The slots of every contact plate seen from above ([`Holder::slot_at`]): in the end walls,
-    /// and in the flexures' pushers. A contact across several rows has one slot across them.
-    fn slots(&self) -> Vec<Piece> {
+    /// and in the flexures' pushers. A contact across several rows has one slot across them, from
+    /// the plate's foot through the top in front of each row, and over the middle walls between
+    /// them from its notch's top ([`Notch`]): the second list, cut from there.
+    fn slots(&self) -> (Vec<Piece>, Vec<Piece>) {
         let half = (self.plate[0] + 0.2) / 2.0;
-        let mut out = Vec::new();
+        let (mut out, mut over) = (Vec::new(), Vec::new());
         for g in groups(self.series, self.parallel, self.inline) {
             let face = self.face(g.end);
             let into = if g.end == End::A { -1.0 } else { 1.0 };
@@ -804,7 +1015,14 @@ impl Holder {
             let fixed: Vec<usize> = (g.rows.0..=g.rows.1).filter(|&i| !self.flexure_at(i, g.end)).collect();
             if let (Some(&first), Some(&last)) = (fixed.first(), fixed.last()) {
                 let (front, back) = self.slot_at(face, into);
-                out.push(rect([front, self.row_y(first) - half], [back, self.row_y(last) + half]));
+                let across = rect([front, self.row_y(first) - half], [back, self.row_y(last) + half]);
+                match self.notch {
+                    Some(_) if last > first => {
+                        out.extend((first..=last).map(|i| rect([front, self.row_y(i) - half], [back, self.row_y(i) + half])));
+                        over.push(across);
+                    }
+                    _ => out.push(across),
+                }
             }
             for i in (g.rows.0..=g.rows.1).filter(|&i| self.flexure_at(i, g.end)) {
                 let f = self.flex.unwrap();
@@ -813,7 +1031,7 @@ impl Holder {
                 out.push(rect([front, self.row_y(i) - half], [back, self.row_y(i) + half]));
             }
         }
-        out
+        (out, over)
     }
 
     /// The holes the pack's wires leave by, at its two end contacts.
@@ -891,14 +1109,79 @@ impl Holder {
         layers::wall_stress(SPRING_FORCE / w, h / 2.0, behind)
     }
 
+    /// Whether the turned lips flex the walls no more than the material takes again and again.
+    fn lips_flex_within(&self, printer: &Printer) -> bool {
+        self.turned.as_ref().is_none_or(|t| t.strain <= layers::snap_strain(&printer.material) + 1e-12)
+    }
+
+    /// Whether the lips, with no cover, hold the cells against the knock.
+    fn lips_hold(&self) -> bool {
+        self.cover != Cover::None || self.turned.as_ref().is_none_or(|t| t.retention >= KNOCK)
+    }
+
+    /// The floor under each cell between the slits, pressed by its cell at the knock, bent along
+    /// its layers: a channel, from the bed up to the cradle's floor, and its flat steps beside the
+    /// slits. Held at both ends by the webs, simply supported; beside a printed spring, whose cavity
+    /// takes the floor away at the end wall, a tongue held at its far end only.
+    fn floor_strip(&self, printer: &Printer) -> Option<grain::Load> {
+        let t = self.turned.as_ref()?;
+        let m = printer.material.as_str();
+        let along = grain::along(m)?;
+        let (r, zc) = (self.r, self.zc);
+        let inn = r - t.inset - t.slit;
+        let meets = inn - t.step;
+        let ledge = zc - (r * r - meets * meets).sqrt();
+        let height = |y: f64| if y.abs() < meets { zc - (r * r - y * y).max(0.0).sqrt() } else { ledge };
+        // The channel's second moment about its level middle line, and its farthest fibre.
+        let n = 400;
+        let dy = 2.0 * inn / f64::from(n);
+        let at = |i: u32| height(-inn + (f64::from(i) + 0.5) * dy);
+        let area: f64 = (0..n).map(|i| at(i) * dy).sum();
+        let mid = (0..n).map(|i| at(i) * at(i) / 2.0 * dy).sum::<f64>() / area;
+        let inertia: f64 = (0..n).map(|i| ((at(i) - mid).powi(3) + mid.powi(3)) / 3.0 * dy).sum();
+        let fibre = (0..n).map(|i| at(i) - mid).fold(mid, f64::max);
+        let d = self.cell.diameter;
+        let per_mm = std::f64::consts::PI * d * d / 4.0 * CELL_DENSITY / 1e6 * GRAVITY * KNOCK;
+        // A tongue beside a printed spring's cavity, from the cavity to the web at its far end.
+        let cavity = self.flex.map_or(0.0, |f| f.free + printer.gap);
+        let tongue = (self.flex.is_some() && !t.tied).then(|| {
+            let first = t.stretches().next().map_or(0.0, |(_, b)| b);
+            first - (self.face(End::A) + cavity)
+        });
+        let span = t.stretches().map(|(a, b)| b - a).fold(0.0, f64::max);
+        let (moment, how) = match tongue {
+            Some(l) if per_mm * l * l / 2.0 > per_mm * span * span / 8.0 => (per_mm * l * l / 2.0, format!("a tongue {} mm from its web to the printed spring's cavity", mm(round(l)))),
+            _ => (per_mm * span * span / 8.0, format!("{} mm between the webs", mm(round(span)))),
+        };
+        let sigma = moment * fibre / inertia;
+        let load = grain::bend("the floor under each cell between the slits, pressed by the cell", grain::X);
+        let s = (sigma * 10.0).ceil() / 10.0;
+        let how = format!("{s} MPa along its layers under its cell at {KNOCK} g, {how}");
+        Some(if sigma <= along { load.sized(format!("{how}, under the {along} {m} holds along them")) } else { load.short(format!("{how}, more than the {along} {m} holds along them")) })
+    }
+
     /// The holder's loads against its layers, as it prints, on its base.
     fn grain(&self, printer: &Printer) -> Grain {
         let m = printer.material.as_str();
         let mut g = layers::grain(printer, "on its base, open side up");
-        if self.turned.is_some() {
-            g = g
-                .load(grain::snap("the side walls, flexed out by the lips at each cell change, beams along X between the end walls", grain::X))
-                .load(grain::twist("the side walls, twisted as their lips flex", grain::X));
+        if let Some(t) = &self.turned {
+            let snap = grain::snap("the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", grain::X);
+            let flexed = format!("{}% along its layers at the beams' roots, on the span the slits free", strain_pct(t.strain));
+            let takes = format!("{}% {m} takes again and again", round(layers::snap_strain(m) * 100.0));
+            let held = format!("the lips hold the cells to {} g", (t.retention * 10.0).floor() / 10.0);
+            g = g.load(if !self.lips_flex_within(printer) {
+                snap.short(format!("{flexed}, more than the {takes}"))
+            } else if !self.lips_hold() {
+                snap.short(format!("{held}, under the {KNOCK} g knock, with no cover"))
+            } else if self.cover == Cover::None {
+                snap.sized(format!("{flexed}, under the {takes}; {held}, over the {KNOCK} g knock"))
+            } else {
+                snap.sized(format!("{flexed}, under the {takes}"))
+            });
+            g = g.load(grain::twist("the side walls, twisted as their lips flex", grain::X));
+            if let Some(strip) = self.floor_strip(printer) {
+                g = g.load(strip);
+            }
         }
         let end = grain::bend("the end walls behind the contacts, pushed out by the cells' spring", grain::Z);
         g = g.load(layers::sized(end, m, self.end_wall_stress(), &format!("at the contact slots' foot under {SPRING_FORCE} N")));
@@ -931,16 +1214,23 @@ impl Holder {
                 Some(false) => "pack −",
                 None => "bridge",
             };
+            let fixed = g.rows.1 - g.rows.0 + 1 - flexures;
+            // A plate across several rows, notched under the middle walls between them.
+            let notch = self.notch.filter(|_| fixed > 1);
+            let notched = notch.map_or(String::new(), |n| format!(", notched {} wide × {} deep from its bottom edge under each of the {} walls between its rows", mm(n.width), mm(n.depth), fixed - 1));
             if flexures > 0 {
-                let fixed = g.rows.1 - g.rows.0 + 1 - flexures;
                 if fixed > 0 {
-                    hardware.push(format!("1 × contact plate {} × {} × {} ({} at {}, wired to the plates on the printed springs beside it)", mm(round(w + (fixed - 1) as f64 * self.pitch)), mm(h), mm(t), role, g.end.name()));
+                    hardware.push(format!("1 × contact plate {} × {} × {}{notched} ({} at {}, wired to the plates on the printed springs beside it)", mm(round(w + (fixed - 1) as f64 * self.pitch)), mm(h), mm(t), role, g.end.name()));
                 }
                 hardware.push(format!("{flexures} × contact plate {} × {} × {} on a printed spring ({role} at {})", mm(w), mm(h), mm(t), g.end.name()));
             } else {
-                hardware.push(format!("1 × contact plate {} × {} × {} ({role} at {})", mm(round(width)), mm(h), mm(t), g.end.name()));
+                hardware.push(format!("1 × contact plate {} × {} × {}{notched} ({role} at {})", mm(round(width)), mm(h), mm(t), g.end.name()));
             }
-            plates.push(json!({"end": g.end.name(), "rows": [g.rows.0, g.rows.1], "role": role, "width_mm": round(width), "height_mm": h, "thickness_mm": t}));
+            let mut plate = json!({"end": g.end.name(), "rows": [g.rows.0, g.rows.1], "role": role, "width_mm": round(width), "height_mm": h, "thickness_mm": t});
+            if let Some(n) = notch {
+                plate["notches"] = json!({"count": fixed - 1, "width_mm": n.width, "depth_mm": n.depth});
+            }
+            plates.push(plate);
         }
         let minus_ends = self.rows;
         match self.contact {
@@ -989,18 +1279,26 @@ impl Holder {
             let limit = layers::snap_strain(&printer.material);
             out["lips"] = json!({
                 "reach_mm": round(tl.reach),
-                "wall_gives_mm": round(tl.give),
+                "walls_give_mm": if self.rows > 1 { json!([round(tl.give[0]), round(tl.give[1])]) } else { json!(round(tl.give[0])) },
                 "slits_mm": round(tl.slit),
+                "slit_stretches_mm": tl.stretches().map(|(a, b)| [a, b]).collect::<Vec<_>>(),
                 "lipped_mm": tl.zones.iter().map(|&(a, b)| round(b - a)).collect::<Vec<_>>(),
-                "strain_pct": (tl.strain * 1000.0).ceil() / 10.0,
+                "strain_pct": strain_pct(tl.strain),
                 "material_takes_pct": round(limit * 100.0),
+                "hold_cells_to_g": (tl.retention * 10.0).floor() / 10.0,
             });
-            if tl.strain > limit + 1e-9 {
+            if !self.lips_flex_within(printer) {
                 warnings.push(format!(
-                    "the lips flex the side walls {}% along the layers at each cell change, more than {} takes again and again ({}%): fewer degrees of lip, or a cover",
-                    (tl.strain * 1000.0).ceil() / 10.0,
+                    "the lips flex the side walls {}% along the layers at each cell change, more than {} takes again and again ({}%): fewer degrees of lip, and a lid or a strap to hold the cells",
+                    strain_pct(tl.strain),
                     printer.material,
                     round(limit * 100.0)
+                ));
+            }
+            if !self.lips_hold() {
+                warnings.push(format!(
+                    "the lips let the cells go at {} g, under the {KNOCK} g of a hard landing or a tumble: steeper lips, or a cover",
+                    (tl.retention * 10.0).floor() / 10.0
                 ));
             }
         }
@@ -1193,11 +1491,13 @@ fn nine_volt(host: &mut dyn Host, p: &Params, s: &Settings, cell: Cell) -> Resul
     }
     let half_y = base.as_ref().map_or(oy / 2.0, |b| b.half[1]);
     finish_part(&mut run, &name, &[[0.0, -half_y, 0.0]], face, printer, preview)?;
-    // A knock along X throws a block against its pocket's −X end wall, the shortest it bears on;
-    // the pushes on the side walls are spread over the pocket's length.
+    // A knock along X throws a block against its pocket's end walls, the shortest it bears on; the
+    // pushes on the side walls are spread over the pocket's length. The +X end wall has its wire
+    // slot from 3 mm over the floor up: whole at its foot, 6 mm narrower at the slot's foot, where
+    // the arm is 3 mm shorter.
     let push = NINE_VOLT / 1000.0 * KNOCK * GRAVITY;
-    let stand = top - floor;
-    let sigma = layers::wall_stress(push / pw, stand.min(pd / 2.0), wall);
+    let arm = (top - floor).min(pd / 2.0);
+    let sigma = layers::wall_stress(push / pw, arm, wall).max(layers::wall_stress(push / (pw - 6.0), (arm - 3.0).max(0.0), wall));
     let mut g = layers::grain(printer, "on its base, open side up").load(layers::sized(
         grain::bend("the pockets' walls, a block knocked against them", grain::Z),
         &printer.material,
