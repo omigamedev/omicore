@@ -157,13 +157,14 @@ fn islands(loops: Vec<Vec<P>>) -> Vec<Island> {
 
 /// Every neck of the body standing on `bed` along `up`, in at most `most` slices (at most
 /// [`MOST_SLICES`]) a layer (`layer` mm) apart or more, sliced from half a step above the bed: each
-/// island whose stack is at least [`NECK_SLENDER`] times its thickness.
+/// island at least a printed line (`line` mm) thick whose stack is at least [`NECK_SLENDER`] times its
+/// thickness.
 ///
 /// Cheap, as the run's fuel wants: a slice meets only the triangles that span its height; one that
 /// meets the same upright triangles as the slice below is the same section under less, so it is
 /// skipped; and what stands over an island is read from a grid of cells over the bed, filled
 /// slice by slice.
-pub fn necks(mesh: &Mesh, up: V3, bed: f64, layer: f64, most: usize) -> Vec<Neck> {
+pub fn necks(mesh: &Mesh, up: V3, bed: f64, layer: f64, line: f64, most: usize) -> Vec<Neck> {
     let up = unit(up).unwrap_or([0.0, 0.0, 1.0]);
     let (u, v) = print_axes(up);
     let (lo, hi) = mesh.range(up);
@@ -221,7 +222,8 @@ pub fn necks(mesh: &Mesh, up: V3, bed: f64, layer: f64, most: usize) -> Vec<Neck
         let runs = cells.iter().map(|&c| run[k][c]).max().unwrap_or(0) as f64;
         let carries = ((runs - 0.5) * step).clamp(0.0, hi - z);
         let thickness = (12.0 * island.least / island.area).sqrt();
-        if carries < NECK_SLENDER * thickness || thickness <= 0.0 {
+        // A sliver thinner than a printed line (a tooth's tip) is the walls pass's to judge.
+        if carries < NECK_SLENDER * thickness || thickness < line {
             continue;
         }
         // How far its edge is from its weakest axis.
@@ -399,10 +401,10 @@ mod tests {
     #[test]
     fn a_block_has_no_neck_and_a_pin_standing_on_it_is_one() {
         let block = cuboid([0.0; 3], [40.0, 30.0, 10.0]);
-        assert!(necks(&block, UP, 0.0, 0.2, 120).is_empty());
+        assert!(necks(&block, UP, 0.0, 0.2, 0.42, 120).is_empty());
         // A 5 mm pin 40 mm tall on the block: the pin is the weakest neck, slender past the limit.
         let pin = join(&[block.clone(), cylinder([20.0, 15.0, 10.0], [20.0, 15.0, 50.0], 2.5, 32)]);
-        let found = necks(&pin, UP, 0.0, 0.2, 120);
+        let found = necks(&pin, UP, 0.0, 0.2, 0.42, 120);
         let w = weakest(&found).unwrap();
         assert!(w.height > 10.0 && (w.carries - (50.0 - w.height)).abs() < 1.0, "{w:?}");
         assert!((w.area - std::f64::consts::PI * 6.25).abs() < 0.2, "{w:?}");
@@ -414,7 +416,7 @@ mod tests {
         assert!((push - 50.0 * 0.55 * std::f64::consts::PI * 2.5f64.powi(3) / 4.0 / n.carries).abs() < 0.5, "{push}");
         // The same pin 8 mm tall: a neck, but no warning.
         let stub = join(&[block, cylinder([20.0, 15.0, 10.0], [20.0, 15.0, 18.0], 2.5, 32)]);
-        let found = necks(&stub, UP, 0.0, 0.2, 120);
+        let found = necks(&stub, UP, 0.0, 0.2, 0.42, 120);
         assert!(weakest(&found).is_some() && warning(&found).is_none());
     }
 
@@ -423,7 +425,7 @@ mod tests {
         // A coil's next turn over the one below: a 10 mm wall, then air, then 40 mm more over it
         // (held elsewhere). The wall carries its own 10 mm, not 60.
         let coil = join(&[cuboid([0.0; 3], [3.0, 40.0, 10.0]), cuboid([0.0, 0.0, 12.0], [3.0, 40.0, 52.0])]);
-        let found = necks(&coil, UP, 0.0, 0.2, 120);
+        let found = necks(&coil, UP, 0.0, 0.2, 0.42, 120);
         let low: Vec<&Neck> = found.iter().filter(|n| n.height < 10.0).collect();
         assert!(!low.is_empty() && low.iter().all(|n| n.carries < 10.5), "{low:?}");
     }
@@ -431,13 +433,13 @@ mod tests {
     #[test]
     fn a_plate_standing_on_edge_warns_and_lying_flat_does_not() {
         let plate = cuboid([0.0; 3], [3.0, 40.0, 50.0]);
-        let n = warning(&necks(&plate, UP, 0.0, 0.2, 120)).cloned().unwrap();
+        let n = warning(&necks(&plate, UP, 0.0, 0.2, 0.42, 120)).cloned().unwrap();
         assert!((n.thickness - 3.0).abs() < 1e-6 && n.slender() > 16.0, "{n:?}");
         let flat = cuboid([0.0; 3], [50.0, 40.0, 3.0]);
-        assert!(necks(&flat, [0.0, 0.0, 1.0], 0.0, 0.2, 120).is_empty());
+        assert!(necks(&flat, [0.0, 0.0, 1.0], 0.0, 0.2, 0.42, 120).is_empty());
         // A ring standing, a tube's wall: thick across its weakest axis, no warning.
         let tube = crate::mesh::with_hole([0.0; 3], [30.0, 30.0, 40.0], &[[2.0, 2.0], [28.0, 2.0], [28.0, 28.0], [2.0, 28.0]]);
-        assert!(warning(&necks(&tube, UP, 0.0, 0.2, 120)).is_none());
+        assert!(warning(&necks(&tube, UP, 0.0, 0.2, 0.42, 120)).is_none());
     }
 }
 
