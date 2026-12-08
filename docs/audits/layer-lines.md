@@ -63,15 +63,19 @@ run.layers(ctx.grain("standing on its base")
   - the least second moment about an axis through the centre;
   - how far the edge is from that axis;
   - the thickness across that axis, √(12 I / A);
-  - the height of what stands over it, its stack: the island in the slice above that covers at
-    least half of its cells (on a 64 by 64 grid over the bed, a cell either way) and whose centre
-    has moved no further than a 60° lean would move it, then the one over that, and so on.
+  - the height of what stands over it, its stack: the islands in the slice above that it goes on
+    into (sharing at least half of the smaller's cells, on a 64 by 64 grid over the bed, a cell
+    either way), then theirs, and so on, while nothing from outside merges in and the whole's
+    centre moves no further than a 60° lean would move it.
     - A post leaning over carries its whole height: one leaning 0° to 45° warns.
+    - A plate split round a hole or a window still carries the plate over it.
     - A coil's wire runs round far faster than it rises, so its stack stops within a turn.
     - A stack stops where its island merges with another. The webs beside a window near the bed
       carry only the window's height, and the block over them is judged as its own section.
 - **What counts as a neck.** An island over which at least its own thickness stands. A stub
-  shorter than it is thick shears rather than bends.
+  shorter than it is thick shears rather than bends. The bottom of a body growing up from an edge
+  or a corner on the bed (a lying cylinder, a U-joint cross on its corner) is no neck: nothing as
+  thick is under it, and it is thicker over it.
 - **The weakest neck.** The neck that takes the least push at the top of what stands over it,
   I / (c · H). Each body's line in the reply gives it as `neck`, with these fields:
   - its height above the bed;
@@ -360,8 +364,10 @@ standing on its marked print face, with the default profile (PETG, 0.2 mm layers
 
 **Totals**
 - 145 cases ran and 440 bodies were checked.
-- 240 bodies have a neck, which means some section of them carries at least its own thickness.
-- **10 bodies warn.**
+- 170 bodies have a neck, which means some section of them carries at least its own thickness.
+- **5 bodies warn.** The first version of the check warned on 10; the review's fixes (stacks that
+  follow a leaning island and stop at a merge, no neck at a body's growing bottom) changed which,
+  as the last paragraph of this list says.
 - Apart from the necks, every case's errors and warnings are the same as in the 0.57 audit.
 - One case fails, as it did before this branch. It is OmiDrive's `gearbox-slipper`; see
   [below](#the-slipper-gearboxs-spring).
@@ -370,10 +376,9 @@ standing on its marked print face, with the default profile (PETG, 0.2 mm layers
 
 | Plugin | Body (cases) | The neck | Agrees with the declared audit |
 |---|---|---|---|
-| OmiPower | Motor bracket 380, 540 (2 cases), 775; Brushless 42 mm | the face plate beside the motor's hole: 1.05–2.45 mm of section standing 14.5–24.1 mm, 8.9–16 thicknesses; roughly 1–4 N at its top | yes: P12, the face bent across the layers above its gussets |
 | OmiPower | Motor cradle TT | the 3 mm walls, 24.5 mm over the base, 8.2 thicknesses; roughly 18 N | yes: P14 |
 | OmiChassis | Shock tower 3 × 50 (2 cases) | the plate 12 mm up, above its gussets, 4.6 mm thick under 37–38 mm, 8.1–8.3 thicknesses; roughly 64–77 N | yes: OmiChassis 3 |
-| OmiChassis | Body post 6 × 60 | 1.73 mm of section 39 mm up, beside a hole, under 24 mm, 13.8 thicknesses; roughly 1.5 N | yes: OmiChassis 2 |
+| OmiChassis | Body post 6 × 60 | the post 5 mm up, over its foot, under 58 mm, 11.2 thicknesses; roughly 7.6 N | yes: OmiChassis 2 |
 | OmiDrive | Steel shaft round 5 × 60 | standing, 17 thicknesses | not a printed part: the `shaft-steel` case marks no print face, so the fleet checks its steel reference as well |
 
 **Quiet by kind**
@@ -383,11 +388,9 @@ standing on its marked print face, with the default profile (PETG, 0.2 mm layers
   every axis of their closed ring. They peak at 4.5 thicknesses.
 - **Ball studs, knuckles, arms and pins.** Short or lying: at most 2.5 thicknesses.
 - **Close to the line, below it:**
-  - the angle brackets' standing legs, gusseted, at 6.4;
   - the C-hub's jaws, at 6.5;
-  - the U-joint cross's 45° pins, at 7.4;
-  - the coupling clamp, at 6.5;
-  - the 3-pole motor bracket, at 7.5.
+  - the motor brackets' face plates, at 5.2;
+  - the gearbox halves, at 5.0.
 
   The declared audit calls the C-hub's jaws and the U-joint pins weak because of the way their load
   runs, which a shape alone cannot know. The two checks are meant to work together: the declared
@@ -397,12 +400,20 @@ standing on its marked print face, with the default profile (PETG, 0.2 mm layers
   warnings were 20 in all. Counting only material that runs up unbroken fixed that.
 - **Slivers.** A sliver thinner than a printed line is left to the walls pass, so a tooth's tip is
   no longer reported as a body's weakest neck.
+- **What the review's fixes changed.** Against the first version's 10 warnings:
+  - The motor brackets (380, 540 in two cases, 775, Brushless 42 mm) no longer warn. Their warned
+    neck was the 1–2.5 mm web beside the motor's hole, which the plate ties together over the
+    hole: it now carries only the hole's height, 5–7 mm. Their face plate as a whole stays under
+    the line, at 5.2. The OmiPower table still proposes their gussets reach 0.7 of the face.
+  - The body post's warned neck moved from the web beside its clip's hole to the whole post over
+    its foot: 11.2 thicknesses under 58 mm.
+  - The U-joint crosses on their corners would have warned at their bottom sliver, carrying the
+    whole cross as it leans; the rule against a body's growing bottom keeps them quiet.
 
 **Thresholds, and why**
 - A neck must carry at least its own thickness. A stub shorter than it is thick shears; it does not
   bend.
-- It warns at **8 thicknesses and 12 mm**. At 6 thicknesses the gusseted angle brackets, the
-  coupling clamp and the C-hub would warn too. At 10, the shock towers and the TT cradle, both weak
+- It warns at **8 thicknesses and 12 mm**. At 6 thicknesses the C-hub would warn too. At 10, the shock towers and the TT cradle, both weak
   by their loads, would not.
 
 ### The slipper gearbox's spring

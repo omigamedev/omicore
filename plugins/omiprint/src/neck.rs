@@ -164,13 +164,14 @@ fn islands(loops: Vec<Vec<P>>) -> Vec<Island> {
 /// island at least a printed line (`line` mm) thick whose stack is at least [`NECK_SLENDER`] times
 /// its thickness.
 ///
-/// What stands over an island is its stack: the island in the slice above that covers at least
-/// half of its cells (on a grid of cells over the bed, a cell either way), whose centre has moved
-/// no more than a lean of [`STACK_LEAN`] would move it, then the one over that, and so on. So a
-/// post leaning over carries its whole height; a coil's wire, whose sections run round the coil
-/// far faster than they rise, carries no more than its own thickness; and a stack stops where its
-/// island merges with another, as a web beside a window does in the block over it, which judges
-/// that block's section from there on.
+/// What stands over an island is its stack: the islands in the slice above it goes on into (those
+/// sharing at least half of the smaller's cells with it, on a grid of cells over the bed, a cell
+/// either way), then theirs, and so on, while nothing from outside merges in and the whole's centre
+/// moves no more than a lean of [`STACK_LEAN`] would move it. So a post leaning over carries its
+/// whole height; a plate split round a window carries the plate over it; a coil's wire, whose
+/// sections run round the coil far faster than they rise, carries no more than its own turn; and a
+/// web beside a window stops where it merges with the other, the block over them judged as its own
+/// section from there on.
 ///
 /// Cheap, as the run's fuel wants: a slice meets only the triangles that span its height, and one
 /// that meets the same upright triangles as the slice below is the same section under less, so it
@@ -210,7 +211,7 @@ pub fn necks(mesh: &Mesh, up: V3, bed: f64, layer: f64, line: f64, most: usize) 
         }
         let mut places = Vec::new();
         for island in islands(section(&pts, &mesh.t, &met, z)) {
-            places.push(Place { cells: grid.cells(&island), centre: island.centre });
+            places.push(Place { cells: grid.cells(&island), centre: island.centre, area: island.area, thickness: (12.0 * island.least / island.area).sqrt() });
             found.push((k, places.len() - 1, z, island));
         }
         slices.push(places);
@@ -218,22 +219,23 @@ pub fn necks(mesh: &Mesh, up: V3, bed: f64, layer: f64, line: f64, most: usize) 
         met_below = Some(met);
         z += step;
     }
-    // Each place's stack, in slices, from the top down: one more than the stack of the place it
-    // goes on into in the slice above, if it goes on into one that nothing else merges into.
-    let reach = step * STACK_LEAN.to_radians().tan() + 1.5 * grid.cell[0].max(grid.cell[1]);
-    let mut stack: Vec<Vec<u16>> = slices.iter().map(|s| vec![1; s.len()]).collect();
+    // Which places of the slice above each place goes on into: those sharing at least half of the
+    // smaller's cells with it (the places above grown a cell every way), so that a section going on
+    // into one, splitting round a hole or two merging is followed. And for each place above, the
+    // places below that go on into it.
+    let n = slices.len();
+    let mut children: Vec<Vec<Vec<usize>>> = slices.iter().map(|s| vec![Vec::new(); s.len()]).collect();
+    let mut parents: Vec<Vec<Vec<usize>>> = slices.iter().map(|s| vec![Vec::new(); s.len()]).collect();
     let mut owner = vec![u32::MAX; grid.n * grid.n];
     let mut touched: Vec<usize> = Vec::new();
-    for k in (0..slices.len().saturating_sub(1)).rev() {
-        // The slice above the same as this one: each island goes on into itself.
+    for k in 0..n.saturating_sub(1) {
         if same[k + 1] {
             for a in 0..slices[k].len() {
-                stack[k][a] = stack[k + 1][a].saturating_add(1);
+                children[k][a].push(a);
+                parents[k + 1][a].push(a);
             }
             continue;
         }
-        // The places of the slice above, by cell, each grown a cell every way (the first to reach
-        // a cell keeps it).
         for (b, place) in slices[k + 1].iter().enumerate() {
             for &c in &place.cells {
                 let (x, y) = (c % grid.n, c / grid.n);
@@ -248,11 +250,8 @@ pub fn necks(mesh: &Mesh, up: V3, bed: f64, layer: f64, line: f64, most: usize) 
                 }
             }
         }
-        let mut into: Vec<Option<usize>> = vec![None; slices[k].len()];
-        let mut incoming = vec![0usize; slices[k + 1].len()];
         let mut covers = vec![0usize; slices[k + 1].len()];
         for (a, place) in slices[k].iter().enumerate() {
-            // How many of its cells each place above covers.
             let mut met: Vec<usize> = Vec::new();
             for &c in &place.cells {
                 let b = owner[c];
@@ -263,32 +262,63 @@ pub fn necks(mesh: &Mesh, up: V3, bed: f64, layer: f64, line: f64, most: usize) 
                     covers[b as usize] += 1;
                 }
             }
+            met.sort_unstable();
             for b in met {
-                let moved = ((slices[k + 1][b].centre[0] - place.centre[0]).powi(2) + (slices[k + 1][b].centre[1] - place.centre[1]).powi(2)).sqrt();
-                if 2 * covers[b] >= place.cells.len() && moved <= reach {
-                    incoming[b] += 1;
-                    if into[a].is_none_or(|x| stack[k + 1][x] < stack[k + 1][b]) {
-                        into[a] = Some(b);
-                    }
+                if 2 * covers[b] >= place.cells.len().min(slices[k + 1][b].cells.len()) {
+                    children[k][a].push(b);
+                    parents[k + 1][b].push(a);
                 }
                 covers[b] = 0;
-            }
-        }
-        for (a, b) in into.iter().enumerate() {
-            if let Some(b) = *b {
-                if incoming[b] == 1 {
-                    stack[k][a] = stack[k + 1][b].saturating_add(1);
-                }
             }
         }
         for c in touched.drain(..) {
             owner[c] = u32::MAX;
         }
     }
+    // What stands over a place: the places it goes on into, and theirs, slice by slice, so long as
+    // nothing from outside merges in and the whole's centre moves no more than a lean of
+    // STACK_LEAN would move it.
+    let reach = step * STACK_LEAN.to_radians().tan() + 1.5 * grid.cell[0].max(grid.cell[1]);
+    let centre = |k: usize, set: &[usize]| -> P {
+        let (mut sx, mut sy, mut sa) = (0.0, 0.0, 0.0);
+        for &a in set {
+            let p = &slices[k][a];
+            sx += p.centre[0] * p.area;
+            sy += p.centre[1] * p.area;
+            sa += p.area;
+        }
+        [sx / sa.max(1e-12), sy / sa.max(1e-12)]
+    };
+    let stack = |k: usize, a: usize| -> usize {
+        let (mut set, mut at, mut j) = (vec![a], slices[k][a].centre, k);
+        let mut levels = 1;
+        while j + 1 < n {
+            let mut next: Vec<usize> = set.iter().flat_map(|&a| children[j][a].iter().copied()).collect();
+            next.sort_unstable();
+            next.dedup();
+            if next.is_empty() || next.iter().any(|&b| parents[j + 1][b].iter().any(|p| set.binary_search(p).is_err())) {
+                break;
+            }
+            let c = centre(j + 1, &next);
+            if ((c[0] - at[0]).powi(2) + (c[1] - at[1]).powi(2)).sqrt() > reach {
+                break;
+            }
+            (set, at, j) = (next, c, j + 1);
+            levels += 1;
+        }
+        levels
+    };
     let mut out = Vec::new();
     for (k, a, z, island) in found {
-        let carries = ((stack[k][a] as f64 - 0.5) * step).clamp(0.0, hi - z);
         let thickness = (12.0 * island.least / island.area).sqrt();
+        // The bottom of a body growing up from an edge or a point on the bed (a lying cylinder, a
+        // cross on its corner) is no neck: nothing as thick under it, and thicker over it.
+        let under = parents[k][a].iter().map(|&p| slices[k - 1][p].thickness).fold(0.0, f64::max);
+        let over = children[k][a].iter().map(|&c| slices[k + 1][c].thickness).fold(0.0, f64::max);
+        if under < 0.99 * thickness && over > 1.01 * thickness {
+            continue;
+        }
+        let carries = ((stack(k, a) as f64 - 0.5) * step).clamp(0.0, hi - z);
         // A sliver thinner than a printed line (a tooth's tip) is the walls pass's to judge.
         if carries < NECK_SLENDER * thickness || thickness < line {
             continue;
@@ -311,11 +341,13 @@ pub fn necks(mesh: &Mesh, up: V3, bed: f64, layer: f64, line: f64, most: usize) 
     out
 }
 
-/// Where an island of a slice is: the grid's cells it fills, and its centre.
+/// Where an island of a slice is: the grid's cells it fills, its centre, area and thickness.
 #[derive(Clone, Debug)]
 struct Place {
     cells: Vec<usize>,
     centre: P,
+    area: f64,
+    thickness: f64,
 }
 
 /// A grid of cells over the body's footprint, for what stands over an island.
@@ -529,6 +561,33 @@ mod tests {
         let webs: Vec<&Neck> = found.iter().filter(|n| n.height > 2.0 && n.height < 10.0).collect();
         assert!(webs.iter().all(|n| n.carries < 8.5), "{webs:?}");
         assert!(warning(&found).is_none(), "{:?}", warning(&found));
+    }
+
+    #[test]
+    fn a_plate_split_round_a_window_still_carries_all_that_stands_over_it() {
+        // A plate 3 x 40 standing 50 mm on edge with a window through it from 20 to 30 mm up: its
+        // foot carries the whole plate (the pieces beside the window and the plate over them, its
+        // own), and warns; each piece beside the window carries only the window's height.
+        let plate = join(&[
+            cuboid([0.0; 3], [3.0, 40.0, 20.0]),
+            cuboid([0.0, 0.0, 20.0], [3.0, 15.0, 30.0]),
+            cuboid([0.0, 25.0, 20.0], [3.0, 40.0, 30.0]),
+            cuboid([0.0, 0.0, 30.0], [3.0, 40.0, 50.0]),
+        ]);
+        let found = necks(&plate, UP, 0.0, 0.2, 0.42, 120);
+        let foot = found.iter().filter(|n| n.height < 19.0).map(|n| n.carries + n.height).fold(0.0, f64::max);
+        assert!(foot > 48.0, "{found:?}");
+        assert!(found.iter().filter(|n| n.height > 20.5 && n.height < 29.5).all(|n| n.carries < 10.5));
+        assert!(warning(&found).is_some_and(|n| n.height < 19.0));
+    }
+
+    #[test]
+    fn the_bottom_of_a_body_growing_up_from_an_edge_is_no_neck() {
+        // A 30 mm rod lying on the bed: its sections grow from a sliver at the bed, none held by
+        // anything as thick under it, so none is a neck.
+        let rod = cylinder([0.0, 0.0, 15.0], [50.0, 0.0, 15.0], 15.0, 48);
+        let found = necks(&rod, UP, 0.0, 0.2, 0.42, 120);
+        assert!(warning(&found).is_none() && found.iter().all(|n| n.slender() < 4.0), "{found:?}");
     }
 
     #[test]
