@@ -1,0 +1,15 @@
+{
+  "entry": "shock",
+  "description": "A 9 x 1.5 O-ring cannot seal conduit 16's 13 mm bore: refused, naming the inside diameters that would",
+  "params": {
+    "damper": "oil",
+    "shaft": "steel",
+    "body": "c16",
+    "ring": "1.5",
+    "ring_id": 9
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "a 9 × 1.5 ring in a 13 mm bore is too small: stretched 5 % onto its groove it does not reach the bore: a 10.5 × 1.5 ring (inside 10.1 to 11.2 mm) would seal the bore"
+  }
+}

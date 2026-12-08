@@ -1,0 +1,13 @@
+{
+  "entry": "shock",
+  "description": "A pipe asked of an air shock is refused: only oil takes one",
+  "params": {
+    "damper": "air",
+    "shaft": "steel",
+    "body": "c16"
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "is a pipe, which only an oil shock takes: the oil damper, or a printed body for air"
+  }
+}
