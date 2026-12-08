@@ -121,7 +121,11 @@ a pin across them, for a C-hub's or a hub carrier's boss.
 
 **Build its pivot mount** makes the base that holds the hinge pin: two ears either side of the
 arm's boss and a plate with the grid's holes (Omi's 10 mm grid, or the TOY grid), so it bolts to a
-chassis plate. Leave it out to hold the pin in a part of your own.
+chassis plate. Leave it out to hold the pin in a part of your own. The ears stand across the
+layers, so each is **buttressed**: a wedge on the bed in front of it, and one at 45° on the base
+behind it, clear of the swinging arm and the grid's holes, as long as carrying across the layers
+what a plain ear carries along them needs (6.3 mm in front at 1/10). A steep pin's ears leave too
+little room for that, and the reply says so.
 
 ## Knuckles and hub carriers
 
@@ -129,7 +133,7 @@ chassis plate. Leave it out to hold the pin in a part of your own.
 
 | Knuckle | Pivots |
 |---|---|
-| **Steering knuckle** (default) | **Ball studs** top and bottom, in the arms' cups: a true double wishbone, the steering axis through the balls. Or a **kingpin in a C-hub**: the knuckle turns on a pin through the C-hub, which carries the caster and goes on the lower arm's clevis and a camber link |
+| **Steering knuckle** (default) | **Ball studs** top and bottom, in the arms' cups: a true double wishbone, the steering axis through the balls. Or a **kingpin in a C-hub**: the knuckle turns on a pin through the C-hub, which carries the caster and goes on the lower arm's clevis and a camber link. The C-hub's top jaw stands across its layers, so wings either side of it on the bed carry what a plain jaw carries along them; the bottom jaw has no room for them beside the clevis, and the reply says it is weak |
 | **Rear hub carrier** | Ball studs, or a **hinge pin** through its foot (the lower arm's clevis) and a camber stud at the top. It does not steer; its arm takes a toe link |
 
 A knuckle prints **flat on its inboard face**, the axle near upright: its studs' seats and its
@@ -413,13 +417,13 @@ as the blocks:
 
 | Bracket | What it is |
 |---|---|
-| **Angle bracket** (default) | An L of two legs, 3 holes along each and 1 across, a fillet inside at half its thickness (1 mm at least) and a 45° gusset at each end |
+| **Angle bracket** (default) | An L of two legs, 3 holes along each and 1 across, a fillet inside at half its thickness (1 mm at least) and a gusset at each end: 45°, or steeper and up a standing leg far longer than the lying one as far as carrying across its layers what the plain leg carries along them needs |
 | **U channel** | A base and two walls, holes through all three: it holds a grid beam on edge between its walls (0.7 of the pitch and the sliding fit), the walls' holes where the beam's are, or an eye on a pin across |
 | **Gusset plate** | A flat triangle with holes along two legs at 90° and on the grid between them |
 | **Tube clamp** | A split ring holding an 8 mm tube upright (1/10), the snug fit in its bore, on a tab of two holes; an M3 screw across the split, its nut in a pocket |
-| **Body post** | A 6 mm post 60 mm tall (1/10) on a base of two holes, a 45° foot, and holes across it every 5 mm for the body's clips |
-| **Shock tower** | A plate 50 mm tall (1/10) on a foot of holes, 3 rows of M3 pilots along its top for the shocks' eyes or ball studs, a gusset at each end, and two printed standoffs that hold the shocks clear of the plate. It grows to hold the rows you ask for |
-| **Servo mount** | A base and two posts under a standard or micro servo's ears, the case between them with the loose fit, pilots for the servo's own screws; the base's holes in rows either side of the case |
+| **Body post** | A 6 mm post 60 mm tall (1/10) on a base of two holes, a 45° foot, and holes across it every 5 mm for the body's clips. Its root flares, 7.8 mm across at 1/10 in PETG, narrowing to the post 46 mm up, its clips' holes counted, so it carries across its layers what a plain post carries along them. Every clip's hole stays; a body resting on the lower ones needs its hole opened to the flare there. On the toy grid at 1/8 and at 1/28 the base's holes leave too little room, and the reply says to print it in PETG or nylon with 4 walls |
+| **Shock tower** | A plate 50 mm tall (1/10) on a foot of holes, 3 rows of M3 pilots along its top for the shocks' eyes or ball studs, a 45° gusset at each end, and two printed standoffs that hold the shocks clear of the plate. It grows to hold the rows you ask for |
+| **Servo mount** | A base and two posts under a standard or micro servo's ears, the case between them with the loose fit, pilots for the servo's own screws; the base's holes in rows either side of the case. A gusset on each post's outer face, the base as much longer, carries across the layers what a plain post carries along them (the standard mount's base 70.85 mm long, the micro's 42.65; the holes where they were) |
 | **Steering post** | The steering's own bellcrank post: a boss 8 mm tall with an M3 pilot, on a base of the grid's holes, one pitch either side, or two where one would leave less than two lines of wall to the boss (1/14 and smaller on the Omi grid) |
 | **Bumper** | A flat bar with round ends, two holes on its middle, 6 mm thick: print it in TPU |
 
@@ -430,10 +434,13 @@ radius and 1.35 mm from an edge. A bracket's plates are 3 mm thick at 1/10, 2 mm
 default 1.5 times a screw its holes take: 4.6 mm for M3, and for a tower's shock screws. Thinner
 plates with screws are built, with a note that they are light duty.
 
-An angle bracket and a tower print on their **lying leg**, the standing leg's holes teardrops
-(round under 3 mm) and the gussets' 45° sides facing up; a channel on its base, opening upward; a
-gusset plate and a bumper flat; a clamp, a post and the mounts standing on their bases. A post
-printed standing is weakest across its layers at its foot: print it in PETG or nylon, 4 walls.
+An angle bracket prints on its **lying leg**, the standing leg's holes teardrops (round under
+3 mm) and the gussets' sloping sides facing up. A tower prints **on its end**, its L on the bed, so
+its plate and its foot bend along their layers; its holes are teardrops pointing up, and its
+gussets wedges that grow 45° out of the bed. On a printer too short for its width it prints on its
+foot, as an angle bracket does, and the reply says its plate is weak across its layers. A channel
+prints on its base, opening upward; a gusset plate and a bumper flat; a clamp, a post and the mounts
+standing on their bases.
 
 A tower's pilots are the arms' shock holes. Bolted flat, a shock would lie against the plate, so
 its **eye** takes an M3 screw through it, a washer and a printed **standoff** into the pilot: the
