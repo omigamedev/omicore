@@ -11,7 +11,7 @@
 //! - [`parts`]: the outlines and profiles the parts are drawn from: balls, cups, pins, arms.
 //! - [`entries`]: the commands, each with its form and how it builds what the form asks for.
 
-pub use omicore::{bore, gear, grid, hardware, kit, manifest, model, outline, schema, servo, settings, sketch, wheel, Failure, Host};
+pub use omicore::{bore, gear, grain, grid, hardware, kit, manifest, model, outline, schema, servo, settings, sketch, wheel, Failure, Host};
 
 pub mod ackermann;
 pub mod entries;

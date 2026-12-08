@@ -11,6 +11,7 @@ use super::steering::{describe, link_between, saver_description, Plan};
 use super::{deg, extrude, mm, note, slab, Ctx, Hand, Op};
 use crate::ackermann::Drive;
 use crate::geometry::{add, round, sub};
+use crate::grain;
 use crate::gear::Rack;
 use crate::grid::Grid;
 use crate::model::{Place, Run};
@@ -116,6 +117,7 @@ fn build_rack(run: &mut Run, ctx: &Ctx, r: &RackPlan, thread: crate::hardware::S
     // line towards the bar's back: 1.5 mm and more from the seat's hole, the groove's corner and
     // the back's edge.
     run.print_face(rack_face(r))?;
+    run.layers(ctx.grain("flat, its teeth upright").load(grain::bend("the teeth", grain::Y)).load(grain::pull("the rack", grain::X)).load(grain::thread("the ball seats' pilots", grain::Z)));
     Ok(index)
 }
 
@@ -158,6 +160,7 @@ fn build_rail(run: &mut Run, ctx: &Ctx, r: &RackPlan, grid: Option<Grid>, stem: 
     let plane = Plane::Custom { origin: [round(-rail), 0.0, 0.0], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0] };
     extrude(run, &name, "rail", hand, plane, &section, 0.0, 2.0 * rail, Op::Join, json!({}))?;
     run.print_face([0.0, round((y1 + r.seat_y + BACK / 2.0 + y0) / 4.0), 0.0])?;
+    run.layers(ctx.grain("flat").load(grain::bend("the rail", grain::X)).load(grain::bend("the dovetail's flanks", grain::Y)));
     Ok((index, holes.len()))
 }
 

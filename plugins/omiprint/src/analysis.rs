@@ -86,6 +86,26 @@ pub struct Hints {
     /// The chord the mesh was read at (mm): it lies that close to the body's surface. 0: exact
     /// (a body of flat faces, or a mesh body). Read no coarser than [`CHORD_SLACK`].
     pub chord: f64,
+    /// The profile's material, for a neck's rough strength across its layers.
+    pub material: Option<Material>,
+}
+
+/// A material's name, its strength along its layers (MPa) and the share of it kept across them,
+/// rough ([`omicore::grain::along`], [`omicore::grain::across`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Material {
+    pub name: String,
+    pub along: f64,
+    pub across: f64,
+    pub source: &'static str,
+}
+
+impl Material {
+    /// The printer profile's material, or None for one whose layers bond well (TPU).
+    pub fn of(name: &str) -> Option<Material> {
+        let (across, source) = omicore::grain::across(name)?;
+        Some(Material { name: name.to_string(), along: omicore::grain::along(name)?, across, source })
+    }
 }
 
 /// Which passes to run.
@@ -93,11 +113,14 @@ pub struct Hints {
 pub struct Passes {
     pub walls: bool,
     pub slices: bool,
+    /// Necks across the layers ([`crate::neck`]), with the slices: off where the body is a piece
+    /// being planned rather than a part being checked (Split).
+    pub necks: bool,
 }
 
 impl Default for Passes {
     fn default() -> Self {
-        Passes { walls: true, slices: true }
+        Passes { walls: true, slices: true, necks: true }
     }
 }
 
@@ -147,6 +170,8 @@ pub struct Problem {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Report {
     pub problems: Vec<Problem>,
+    /// The weakest neck across the layers ([`crate::neck`]), if any section is one.
+    pub neck: Option<crate::neck::Neck>,
     /// The body's height and footprint as it stands (mm).
     pub height: f64,
     pub footprint: [f64; 2],
@@ -494,6 +519,19 @@ pub fn check_sampled(mesh: &Mesh, up: V3, bed: f64, lim: &Limits, hints: &Hints,
                 problems.push(p);
             }
         }
+    }
+
+    // ---- necks across the layers ----------------------------------------------------------------
+    if passes.slices && passes.necks && hints.probe.is_none() {
+        // Its share of the slices, as of the points: a run of many bodies shares its fuel.
+        let most = (crate::neck::MOST_SLICES as usize * samples / SAMPLES).clamp(24, crate::neck::MOST_SLICES as usize);
+        let found = crate::neck::necks(mesh, up, bed, lim.layer, lim.line, most);
+        let warns = crate::neck::warning(&found);
+        if let Some(n) = warns {
+            problems.push(neck_problem(n, hints.material.as_ref()));
+        }
+        // The neck the reply gives is the one it warns of, if it warns.
+        report.neck = warns.or(crate::neck::weakest(&found)).cloned();
     }
 
     // ---- calibration pieces ---------------------------------------------------------------------
@@ -1291,6 +1329,46 @@ fn explains(q: &Problem, p: &Problem, up: V3, step: f64) -> bool {
     within && dot(p.at, up) <= lowest + step + 1.0
 }
 
+/// A neck slender enough to warn of, as a problem: where it is, how slender, and roughly what
+/// breaks it across its layers in the profile's material.
+fn neck_problem(n: &crate::neck::Neck, material: Option<&Material>) -> Problem {
+    let slender = round1(n.slender());
+    let mut what = format!(
+        "slender across its layers {} mm above the bed: {} mm² of section, {} mm thick, under {} mm standing over it, {slender} times its thickness",
+        round1(n.height),
+        round1(n.area),
+        round2(n.thickness),
+        round1(n.carries)
+    );
+    if let Some(m) = material {
+        what += &format!(
+            "; roughly {} N pushed sideways at its top breaks it across its layers in {} (rough: {} MPa along the layers, {} of it across them)",
+            round1(n.push(m.along, m.across)),
+            m.name,
+            m.along,
+            m.across
+        );
+    }
+    Problem {
+        kind: "neck",
+        severity: Severity::Warning,
+        what,
+        at: n.at,
+        lo: n.lo,
+        hi: n.hi,
+        value: slender,
+        limit: crate::neck::WARN_SLENDER,
+        unit: "thicknesses",
+        area: round2(n.area),
+        fixes: vec![
+            "print it lying, so that its length runs along the layers".into(),
+            "put steel through the layers: a screw, a pin or a rod down its length".into(),
+            "thicken it, and fillet or gusset its root".into(),
+            "split it so that each piece prints lying down".into(),
+        ],
+    }
+}
+
 /// How far apart the slice pass's slices are: a layer, or a three-hundredth of the body's height.
 fn slice_step(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> f64 {
     let (lo, hi) = mesh.range(up);
@@ -1776,11 +1854,11 @@ mod tests {
         // A ray from that strip meets the other side across the corner at 0.005 mm: no gap, the
         // faces meet. Higher up the notch is 0.33 mm wide and more, wider than the gap.
         let notch = [[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [10.5, 10.0], [10.00375, 2.06], [10.0, 2.0], [9.99625, 2.06], [9.5, 10.0], [0.0, 10.0]];
-        let r = check(&upright(&notch, 20.0), UP, 0.0, &limits(), &Hints::default(), Passes { walls: true, slices: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
+        let r = check(&upright(&notch, 20.0), UP, 0.0, &limits(), &Hints::default(), Passes { walls: true, slices: false, necks: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
         assert!(!r.problems.iter().any(|p| p.kind == "gap"), "{:?}", r.problems.iter().filter(|p| p.kind == "gap").collect::<Vec<_>>());
         // Two faces of one body 0.2 mm apart across a slot are a gap all the same.
         let slot = [[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [10.1, 10.0], [10.1, 2.0], [9.9, 2.0], [9.9, 10.0], [0.0, 10.0]];
-        let r = check(&upright(&slot, 20.0), UP, 0.0, &limits(), &Hints::default(), Passes { walls: true, slices: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
+        let r = check(&upright(&slot, 20.0), UP, 0.0, &limits(), &Hints::default(), Passes { walls: true, slices: false, necks: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
         let gap = r.problems.iter().find(|p| p.kind == "gap").unwrap_or_else(|| panic!("{:?}", kinds(&r)));
         assert!((gap.value - 0.2).abs() < 1e-6, "{gap:?}");
     }
@@ -1904,13 +1982,13 @@ mod tests {
         let pocket = |c: [usize; 3]| (1..=3).contains(&c[0]) && (1..=3).contains(&c[1]);
         let hung = cells(&lines, &lines, &zs, |c| !(c[2] == 0 && pocket(c) || c[2] == 1 && pocket(c) && c[1] == 2 || c[2] >= 2 && c[0] == 2 && c[1] == 2));
         assert!((hung.volume() - (9000.0 - 14.0 * 14.0 * 3.0 - 14.0 * 4.0 * 0.2 - 16.0 * 6.8)).abs() < 1e-6, "{}", hung.volume());
-        let r = check(&hung, UP, 0.0, &limits(), &Hints::default(), Passes { walls: false, slices: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
+        let r = check(&hung, UP, 0.0, &limits(), &Hints::default(), Passes { walls: false, slices: false, necks: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
         assert_eq!(kinds(&r), [("bridge", Severity::Warning), ("bridge", Severity::Warning)], "{:?}", r.problems);
         assert!(r.problems.iter().all(|p| p.value == 14.0 && p.what.contains("bridge layers")), "{:?}", r.problems);
         // Without the second layer, the slot going on up: the bridges beside it are flat bridges
         // 14 mm long held at their ends only, past twice the limit.
         let slot = cells(&lines, &lines, &zs, |c| !(c[2] == 0 && pocket(c) || c[2] >= 1 && pocket(c) && c[1] == 2));
-        let r = check(&slot, UP, 0.0, &limits(), &Hints::default(), Passes { walls: false, slices: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
+        let r = check(&slot, UP, 0.0, &limits(), &Hints::default(), Passes { walls: false, slices: false, necks: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
         assert!(r.problems.iter().any(|p| p.kind == "bridge" && p.severity == Severity::Error && p.value == 14.0), "{:?}", r.problems);
     }
 
@@ -1924,7 +2002,7 @@ mod tests {
         let zs = [0.0, 3.0, 3.2, 3.4, 10.0];
         let pocket = |c: [usize; 3]| (1..=3).contains(&c[0]) && (1..=3).contains(&c[1]);
         let hung = cells(&lines, &lines, &zs, |c| !(c[2] == 0 && pocket(c) || c[2] == 1 && pocket(c) && c[1] == 2 || c[2] >= 2 && c[0] == 2 && c[1] == 2));
-        let r = check(&hung, UP, 0.0, &limits(), &Hints::default(), Passes { walls: false, slices: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
+        let r = check(&hung, UP, 0.0, &limits(), &Hints::default(), Passes { walls: false, slices: false, necks: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
         assert_eq!(r.errors(), 0, "{:?}", r.problems);
         assert_eq!(r.problems.iter().filter(|p| p.what.contains("bridge layers") && p.value == 14.0).count(), 2, "{:?}", r.problems);
     }
@@ -1933,7 +2011,7 @@ mod tests {
     fn a_speck_of_a_gap_is_none() {
         // A speck 0.05 mm across, 0.1 mm off a block's side: under any line, nothing to fuse.
         let m = join(&[cuboid([0.0; 3], [20.0, 20.0, 10.0]), cuboid([20.1, 5.0, 5.0], [20.15, 5.05, 5.05])]);
-        let r = check(&m, UP, 0.0, &limits(), &Hints::default(), Passes { walls: true, slices: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
+        let r = check(&m, UP, 0.0, &limits(), &Hints::default(), Passes { walls: true, slices: false, necks: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
         assert!(!r.problems.iter().any(|p| p.kind == "gap"), "{:?}", r.problems.iter().filter(|p| p.kind == "gap").collect::<Vec<_>>());
     }
 
@@ -1950,7 +2028,7 @@ mod tests {
         }
         let base = cuboid([-1.0, -1.0, 0.0], [1.0, 1.0, 1.0]);
         let m = join(&[block, cone, base]);
-        let r = check(&m, UP, 0.0, &limits(), &Hints::default(), Passes { walls: false, slices: true }, &mut |pts: &[V3]| vec![None; pts.len()]);
+        let r = check(&m, UP, 0.0, &limits(), &Hints::default(), Passes { walls: false, slices: true, necks: true }, &mut |pts: &[V3]| vec![None; pts.len()]);
         assert!(r.problems.iter().any(|p| p.kind == "mid-air" && (p.value - 10.0).abs() < 1.0), "{:?}", kinds(&r));
     }
 

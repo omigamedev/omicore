@@ -15,6 +15,7 @@ use super::knuckle::{self, Knuckle};
 use super::{declare, deg, extrude, joints_field, mm, note, readme, reference_field, slab, Ctx, Hand, Op};
 use crate::ackermann::{self, Drive, Lean, Linkage};
 use crate::geometry::{add, cross, milli, round, scale, sub, unit, Axis, V3};
+use crate::grain;
 use crate::grid::Grid;
 use crate::hardware::Size;
 use crate::model::{Place, Run};
@@ -391,6 +392,9 @@ pub(super) fn build_saver(run: &mut Run, ctx: &Ctx, s: &Saver, arms: &[f64], pin
     let r = (screw / 2.0 + ctx.bed_chamfer() + s.hub - ctx.bed_chamfer()) / 2.0;
     let r = if s.horn.is_some() { s.hub - 1.2 } else { r };
     run.print_face([0.0, round(r), 0.0])?;
+    // Flat: the spokes and the arms bend in the layers, and the torque goes from the spline to the
+    // spokes within the same layers, so nothing twists across them.
+    run.layers(ctx.grain("flat, upside down").load(grain::bend("the spokes and the arms", grain::X)).load(grain::hoop("the hub round the spline", grain::Z)).load(grain::thread("the ball seats' pilots", grain::Z)));
     Ok(index)
 }
 
@@ -413,6 +417,7 @@ fn build_bellcrank(run: &mut Run, ctx: &Ctx, arms: &[f64], ball: &Ball, thicknes
     slab(run, &name, "bar", hand, &outline, thickness, ctx.bed_chamfer(), Op::New)?;
     let x = arms.iter().copied().fold(0.0f64, |m, v| if v.abs() > m.abs() { v } else { m }) / 2.0;
     run.print_face([round(x), 0.0, 0.0])?;
+    run.layers(ctx.grain("flat").load(grain::bend("the arms", grain::X)).load(grain::hoop("the pivot's bore", grain::Z)).load(grain::thread("the ball seats' pilots", grain::Z)));
     Ok(index)
 }
 
@@ -447,6 +452,9 @@ pub(super) fn build_post(run: &mut Run, ctx: &Ctx, grid: Option<Grid>, boss: f64
     let seat = pilot(Size::M3, pr.hole_comp);
     extrude(run, &name, "pivot pilot", hand, Plane::Across(-0.5), &[circle([0.0, 0.0], seat / 2.0)], 0.0, 3.0 + boss + 1.0, Op::Cut, json!({}))?;
     run.print_face([round(out / 2.0), 0.0, 0.0])?;
+    // The drag link pulls the bellcrank sideways, bending the boss off its base: the pivot screw
+    // runs down its whole length into the base.
+    run.layers(ctx.grain("standing on its base").load(grain::bend("the boss", grain::Z).steel("the M3 pivot screw down its whole length")).load(grain::thread("the pivot screw's pilot", grain::Z)));
     Ok(index)
 }
 

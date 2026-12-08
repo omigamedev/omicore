@@ -18,6 +18,7 @@ pub mod geom;
 pub mod holes;
 pub mod joints;
 pub mod mesh;
+pub mod neck;
 pub mod pieces;
 
 use omicore::manifest;

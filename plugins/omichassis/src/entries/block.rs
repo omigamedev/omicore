@@ -10,6 +10,7 @@
 
 use super::{declare, extrude, mm, note, readme, reference_field, slab, Ctx, Hand, Op};
 use crate::geometry::round;
+use crate::grain;
 use crate::grid::Grid;
 use crate::kit::{teardrop, Tip};
 use crate::outline::{moved, polygon, Move, Piece, P};
@@ -499,6 +500,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         }
         _ => {}
     }
+    run.layers(block_grain(ctx, &plan, p));
     out["print"] = json!({
         "orientation": match plan.kind.as_str() {
             "pin" | "axle" => "lying on its flat: bending runs along its layers",
@@ -602,6 +604,28 @@ fn build_axle(run: &mut crate::model::Run, name: &str, plan: &Plan, section: &st
     let pieces = axle_section(section, plan.across, axle_height(section, plan.across));
     let plane = Plane::Custom { origin: [round(from), 0.0, 0.0], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0] };
     extrude(run, name, "axle", Hand::DRAWN, plane, &pieces, 0.0, length, Op::New, json!({}))
+}
+
+/// A block's grain, as it prints: beams, connectors and plates flat with their pins' holes
+/// upright; a cube on a face, its level holes lying in the layers in walls a whole pitch thick; pins
+/// and axles lying on a flat; a spacer on its end.
+fn block_grain(ctx: &Ctx, plan: &Plan, p: &Params) -> grain::Grain {
+    match plan.kind.as_str() {
+        "cube" => {
+            ctx.grain("on a face").load(grain::hoop("the upright hole", grain::Z)).load(grain::hoop("the level holes", grain::X).walled((plan.width - plan.hole) / 2.0, ctx.printer.line))
+        }
+        "pin" => {
+            let g = ctx.grain("lying on its flat").load(grain::shear("the pin", grain::X)).load(grain::bend("the pin", grain::X));
+            if p.choice("pin") == "snap" {
+                g.load(grain::snap("the slotted ends", grain::X))
+            } else {
+                g
+            }
+        }
+        "axle" => ctx.grain("lying on its flat").load(grain::twist("the axle", grain::X)).load(grain::bend("the axle", grain::X)),
+        "spacer" => ctx.grain("standing on its end").load(grain::press("the spacer", grain::Z)).load(grain::hoop("its bore", grain::Z)),
+        _ => ctx.grain("flat").load(grain::bend("the beam", grain::X)).load(grain::hoop("the holes", grain::Z)),
+    }
 }
 
 /// A pin lying on its flat along X, centred: a plain friction pin, a snap pin with slotted, beaded

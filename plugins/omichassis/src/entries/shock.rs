@@ -19,6 +19,7 @@
 use super::balljoint::{self, ball_of, check_cup, Ball};
 use super::{declare, deg, extrude, joints_field, mm, note, readme, reference_field, revolve, sized, slab, Ctx, Hand, Op};
 use crate::geometry::{milli, round};
+use crate::grain;
 use crate::hardware::Size;
 use crate::kit::{teardrop, Tip};
 use crate::model::{Place, Run};
@@ -822,6 +823,7 @@ fn build_body(run: &mut Run, ctx: &Ctx, plan: &Plan, stem: &str) -> Result<usize
     run.feature("solid.coil", json!({"sketch": sketch, "pitch": round(plan.thread.pitch), "revolutions": milli(plan.thread_turns), "operation": "join", "targets": [body], "name": format!("{name} thread")}))?;
     // On the floor's underside, between the hole's mouth and the foot's chamfer.
     run.print_face([round((slide / 2.0 + c + ro - c) / 2.0), 0.0, 0.0])?;
+    run.layers(ctx.grain("standing on its floor").load(grain::hoop("the bore", grain::Z)).load(grain::thread("the thread on its top", grain::Z)).load(grain::press("the tube", grain::Z)));
     Ok(index)
 }
 
@@ -864,6 +866,7 @@ fn build_cap(run: &mut Run, ctx: &Ctx, plan: &Plan, stem: &str) -> Result<usize,
     upper_end(run, &name, ctx, plan, top)?;
     let rg = plan.thread.apex(plan.body_r);
     run.print_face([round((rg + ro - c) / 2.0), 0.0, 0.0])?;
+    run.layers(end_loads(ctx.grain("standing on its skirt").load(grain::thread("the skirt's thread", grain::Z)), &plan.upper));
     Ok(index)
 }
 
@@ -911,6 +914,7 @@ fn build_collar(run: &mut Run, ctx: &Ctx, plan: &Plan, stem: &str) -> Result<usi
     groove(run, &name, plan, ri, from, (t + 2.0 * plan.thread.pitch) / plan.thread.pitch, plan.phase(plan.collar_z + from))?;
     let rg = plan.thread.apex(plan.body_r);
     run.print_face([round((rg + ro - ctx.bed_chamfer()) / 2.0), 0.0, 0.0])?;
+    run.layers(ctx.grain("flat").load(grain::thread("the collar's thread", grain::Z)).load(grain::press("the collar under the spring", grain::Z)));
     Ok(index)
 }
 
@@ -938,16 +942,18 @@ fn build_piston(run: &mut Run, ctx: &Ctx, plan: &Plan, stem: &str) -> Result<usi
     let (inner, outer) = (plan.hole_r + 0.3, r - c);
     let at = crate::outline::polar((inner + outer) / 2.0, face_angle);
     run.print_face([round(at[0]), round(at[1]), 0.0])?;
+    run.layers(ctx.grain("flat").load(grain::hoop("the shaft's hole", grain::Z)).load(grain::press("the piston", grain::Z)));
     Ok(index)
 }
 
 /// Builds the printed shaft lying on its flat along +X. Returns its index.
-fn build_shaft(run: &mut Run, plan: &Plan, stem: &str) -> Result<usize, Failure> {
+fn build_shaft(run: &mut Run, ctx: &Ctx, plan: &Plan, stem: &str) -> Result<usize, Failure> {
     let (index, name) = run.part(stem)?;
     let r = plan.shaft.radius();
     let plane = Plane::Custom { origin: [0.0, 0.0, 0.0], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0] };
     extrude(run, &name, "shaft", Hand::DRAWN, plane, &crate::parts::pin_section(r), 0.0, plan.shaft_len, Op::New, json!({}))?;
     run.print_face([round(plan.shaft_len / 2.0), 0.0, 0.0])?;
+    run.layers(ctx.grain("lying on its flat").load(grain::bend("the shaft", grain::X)).load(grain::pull("the shaft", grain::X)));
     Ok(index)
 }
 
@@ -988,6 +994,7 @@ fn build_end(run: &mut Run, ctx: &Ctx, plan: &Plan, stem: &str) -> Result<usize,
     let d = plan.hole_depth;
     revolve(run, &name, "hole ends", hand, [0.0, 0.0], &[polygon(&[[0.0, -0.5], [r + c + 0.5, -0.5], [r, c], [r, d], [0.0, d + r]])], Op::Cut)?;
     run.print_face([round((r + c + plan.perch_r - c) / 2.0), 0.0, 0.0])?;
+    run.layers(end_loads(ctx.grain("standing on its perch").load(grain::hoop("the shaft's hole", grain::Z)).load(grain::press("the stem under the spring", grain::Z)), &plan.lower));
     Ok(index)
 }
 
@@ -1013,7 +1020,7 @@ fn eye_stem(plan: &Plan, base: f64, foot: f64) -> Vec<[f64; 2]> {
 
 /// Builds the spring to print standing on its end: a diamond coil cut flat at both ends. Returns
 /// its index.
-fn build_spring(run: &mut Run, plan: &Plan, stem: &str) -> Result<usize, Failure> {
+fn build_spring(run: &mut Run, ctx: &Ctx, plan: &Plan, stem: &str) -> Result<usize, Failure> {
     let (index, name) = run.part(stem)?;
     let s = &plan.spring;
     let (w, rm, free) = (s.wire, s.mean, s.coil.free);
@@ -1026,7 +1033,18 @@ fn build_spring(run: &mut Run, plan: &Plan, stem: &str) -> Result<usize, Failure
     // In the middle of the flat the bed cuts, where the wire's centre crosses it.
     let at = crate::outline::polar(rm, PI * w / pitch);
     run.print_face([round(at[0]), round(at[1]), 0.0])?;
+    // Its wire runs round in the layers and is twisted about its own axis as the coils close.
+    run.layers(ctx.grain("standing on its end").load(grain::twist("the coils' wire", grain::X)).load(grain::press("the spring", grain::Z)));
     Ok(index)
+}
+
+/// The loads an end of the shock carries, added to its grain: an eye's ring pressed by the shock's
+/// load and pulled across the layers only at full droop, or a cup's.
+fn end_loads(g: grain::Grain, end: &End) -> grain::Grain {
+    match end {
+        End::Eye => g.load(grain::press("the eye", grain::Z)).load(grain::pull("the eye, at full droop", grain::Z)),
+        End::Cup(cup) => balljoint::cup_loads(g, cup),
+    }
 }
 
 /// A diamond `w` across about (`r`, `z`), its corners along r and z.
@@ -1105,7 +1123,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     run.place(end, Place::about_x(PI).then(&Place::shift([0.0, 0.0, round(plan.z_end)])));
     let z_shaft = plan.z_end - plan.hole_depth;
     let shaft = if plan.shaft.printed {
-        let s = build_shaft(&mut run, &plan, &st.shaft)?;
+        let s = build_shaft(&mut run, ctx, &plan, &st.shaft)?;
         // Along the shock's axis, its flat towards −Y.
         let r = plan.shaft.radius();
         run.place(s, Place { x: [0.0, 0.0, 1.0], y: [1.0, 0.0, 0.0], z: [0.0, 1.0, 0.0], at: [0.0, round(-PIN_FLAT * r), round(z_shaft)] });
@@ -1119,7 +1137,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     };
     // The spring to print stands beside the shock; the one fitted on it is its coils.
     let spring = if plan.spring.printed {
-        let s = build_spring(&mut run, &plan, &st.spring)?;
+        let s = build_spring(&mut run, ctx, &plan, &st.spring)?;
         run.place(s, Place::shift([round(plan.collar_r + plan.spring.outer + 10.0), 0.0, 0.0]));
         Some(s)
     } else {
@@ -1507,7 +1525,8 @@ mod tests {
             h.set_param("omi_scale", scale, "");
             super::super::execute(&mut h, "shock", &values).unwrap()
         };
-        let warnings = |out: &Value| out.get("warnings").and_then(Value::as_array).map_or(0, Vec::len);
+        // The spring's warnings, not the layers' (a weak load's line goes on "weak, about ...").
+        let warnings = |out: &Value| out.get("warnings").and_then(Value::as_array).map_or(0, |w| w.iter().filter(|w| !w.as_str().unwrap_or_default().contains(": weak, ")).count());
         // The default 1/10 shock: 400 g through 0.6 is 6.54 N at the shock, which sags the
         // 0.535 N/mm spring 9.27 mm past its preload, 0.31 of the stroke, 15.45 at the wheel.
         let out = run(json!({}), "10");

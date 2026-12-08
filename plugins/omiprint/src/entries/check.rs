@@ -476,6 +476,27 @@ fn limits(p: &Params, printer: &settings::Printer) -> Limits {
     lim
 }
 
+/// A body's weakest neck across its layers, for its line in the reply: where, its section, what
+/// stands over it, and roughly what breaks it in the profile's `material` (none for TPU).
+fn neck_json(n: &crate::neck::Neck, material: &str) -> Value {
+    let r1 = |x: f64| (x * 10.0).round() / 10.0 + 0.0;
+    let mut v = json!({
+        "height_mm": r1(n.height),
+        "area_mm2": r1(n.area),
+        "thickness_mm": round(n.thickness),
+        "carries_mm": r1(n.carries),
+        "slender": r1(n.slender()),
+        "warns": n.warns(),
+    });
+    if let Some(m) = analysis::Material::of(material) {
+        v["material"] = json!(m.name);
+        v["push_n"] = json!(r1(n.push(m.along, m.across)));
+        v["pull_n"] = json!(r1(n.pull(m.along, m.across)));
+        v["rough"] = json!(format!("{} MPa along the layers, {} of it across them ({}), on the section alone: walls, infill and notches change it a good deal", m.along, m.across, m.source));
+    }
+    v
+}
+
 fn problem_json(p: &Problem) -> Value {
     json!({
         "kind": p.kind,
@@ -624,7 +645,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let bodies: Vec<Body> = wanted.iter().map(|w| resolve(w, &names, &comps)).collect::<Result<_, _>>()?;
     let measured = host.run("inspect.measure", json!({"bodies": wanted}))?;
     let marked = if way == "marked" { Some(host.run("body.print_faces", json!({"bodies": wanted}))?) } else { None };
-    let passes = Passes { walls: p.flag("walls"), slices: p.flag("slices") };
+    let passes = Passes { walls: p.flag("walls"), slices: p.flag("slices"), necks: true };
     let mut checked: Vec<Checked> = Vec::new();
     let mut unchecked: Vec<(String, String)> = Vec::new();
     let mut meshes: Vec<Mesh> = Vec::new();
@@ -689,7 +710,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             }
             _ => Stand { up: z, bed: lowest(z), from: "+Z, as it lies".into() },
         };
-        let hints = Hints { cylinders: cylinders(host, &body.world, &faces, stand.up, &mesh)?, probe: probe_of(&body.world).or_else(|| probe_of(&body.def)), chord: if detail.mesh_body || detail.curved == Some(0.0) { 0.0 } else { tolerance } };
+        let hints = Hints { cylinders: cylinders(host, &body.world, &faces, stand.up, &mesh)?, probe: probe_of(&body.world).or_else(|| probe_of(&body.def)), material: analysis::Material::of(&printer.material), chord: if detail.mesh_body || detail.curved == Some(0.0) { 0.0 } else { tolerance } };
         let world = body.world.clone();
         // A mesh body has no point on which SolidCraft classifies.
         let classified = if detail.mesh_body { 0 } else { usize::MAX };
@@ -797,6 +818,9 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         });
         if r.problems.len() > 50 {
             b["more_problems"] = json!(r.problems.len() - 50);
+        }
+        if let Some(n) = &r.neck {
+            b["neck"] = neck_json(n, &printer.material);
         }
         if !c.ranked.is_empty() {
             b["ways_up"] = json!(c.ranked.iter().take(3).map(|o| orientation_json(o, c.stand.up)).collect::<Vec<_>>());

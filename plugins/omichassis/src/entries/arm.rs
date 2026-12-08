@@ -13,6 +13,7 @@
 use super::balljoint::{ball_of, check_cup, cup_boss, cup_cavity, Ball};
 use super::{declare, deg, extrude, joints_field, mm, note, readme, sized, slab, Ctx, Hand, Op};
 use crate::geometry::{cross, round, unit, V3};
+use crate::grain;
 use crate::grid::Grid;
 use crate::hardware::{Bearing, Clearance, Size, BEARINGS};
 use crate::kit::{teardrop, tearslot, Tip};
@@ -316,6 +317,9 @@ pub fn build_mount(run: &mut Run, ctx: &Ctx, m: &Mount, pivot: &Pivot, grid: Opt
         extrude(run, &name, what, hand, plane, &drop, 0.0, m.ear + 1.0, Op::Cut, json!({}))?;
     }
     run.print_face(mount_face(m))?;
+    // The arm's loads reach the ears through the pin: along it (braking, a knock from the front)
+    // and across it (the wheel's), bending each ear about its root on the base.
+    run.layers(ctx.grain("standing on its base").load(grain::bend("the ears", grain::Z)).load(grain::hoop("the pin's holes", grain::X).walled(m.radius - r - slope_y, ctx.printer.line)));
     Ok((index, holes.len()))
 }
 
@@ -338,6 +342,7 @@ pub fn build_pin(run: &mut Run, ctx: &Ctx, d: f64, length: f64, stem: &str) -> R
     let hole = ctx.hole(1.75 + 0.2);
     extrude(run, &name, "filament hole", hand, Plane::Across(-0.5), &[circle([round(length - 1.5), 0.0], hole / 2.0)], 0.0, 2.0 * r + 1.0, Op::Cut, json!({}))?;
     run.print_face([round(length / 2.0), 0.0, 0.0])?;
+    run.layers(ctx.grain("lying on its flat").load(grain::shear("the pin", grain::X)).load(grain::bend("the pin", grain::X)));
     Ok(index)
 }
 
@@ -739,6 +744,14 @@ fn a_arm(run: &mut Run, name: &str, ctx: &Ctx, plan: &Plan, out: &mut Value) -> 
         });
     }
     run.print_face(A_ARM_FACE)?;
+    let on = if plan.kind == Kind::Upper { "flat, upside down" } else { "flat" };
+    // The hinge bore lies in the layers: the pin's load, or a bearing's press fit, pushes it open
+    // along them, so its boss has three lines of wall or more (the known weak spot of printed arms).
+    let mut g = ctx.grain(on).load(grain::bend("the arm", grain::Y)).load(grain::hoop("the hinge bore", grain::X).sized("its boss three lines of wall or more round its teardrop"));
+    if let Some((cup, _)) = &plan.cup {
+        g = super::balljoint::cup_loads(g, cup);
+    }
+    run.layers(g);
     Ok(())
 }
 
@@ -822,6 +835,9 @@ fn trailing(run: &mut Run, name: &str, ctx: &Ctx, plan: &Plan, out: &mut Value) 
     let holes: Vec<Piece> = plan.shocks.iter().map(|&x| circle([round(x), round(w / 2.0)], shock / 2.0)).collect();
     super::extrude(run, name, "shock holes", hand, Plane::Front(-(r + 0.01)), &holes, 0.0, 7.0, Op::Cut, json!({}))?;
     run.print_face([round(l / 2.0), 0.0, 0.0])?;
+    // On its side: its length and its bores' rings in the layers; the shock's stud stands in a
+    // pilot lying along +Y, which the shock pushes in and only a full droop pulls.
+    run.layers(ctx.grain("on its side").load(grain::bend("the arm", grain::X)).load(grain::hoop("the bores", grain::Z)).load(grain::thread("the shock holes' pilots", grain::Y)));
     out["axle"] = json!({"hex_mm": hex.af, "axle_mm": hex.axle, "hole_mm": round(hole), "bearings": bearing.map(|(b, seat)| json!({"bearing": b.name, "size": format!("{} × {} × {}", b.bore, b.outer, b.width_shielded), "seat_mm": round(seat)}))});
     Ok(())
 }
