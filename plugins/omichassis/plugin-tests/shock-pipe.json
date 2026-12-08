@@ -1,0 +1,335 @@
+{
+  "entry": "shock",
+  "description": "An oil shock in a bought pipe to suit the scale: PVC conduit 16 (bore 13) cut to length, two printed caps each sealed by a 10.5 x 1.5 O-ring and held by two M2 screws, a 3 x 1 O-ring on the 3 mm steel rod, a sleeve for the collar, and a gauge for the bore",
+  "params": {
+    "damper": "oil",
+    "shaft": "steel",
+    "body": "pipe"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "body": {
+          "kind": "pipe",
+          "pipe": "PVC conduit 16",
+          "outside_mm": 16.0,
+          "bore_mm": 13.0
+        },
+        "o_rings": {
+          "glands": [
+            {
+              "ring": "10.5 × 1.5",
+              "seal": "static, radial"
+            },
+            {
+              "ring": "3 × 1",
+              "seal": "dynamic, on the shaft",
+              "squeeze_pct": 15.0,
+              "stretch_pct": 0.0
+            }
+          ]
+        },
+        "gauge": {
+          "steps_mm": [
+            12.6,
+            12.8,
+            13.0,
+            13.2,
+            13.4
+          ]
+        },
+        "print_faces": [
+          "Shock cap 95",
+          "Shock lower cap 95",
+          "Shock sleeve 95",
+          "Pipe gauge 13",
+          "Shock collar 95",
+          "Shock piston 95",
+          "Shock end 95",
+          "Spring 37.15 x 64.78"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 17,
+      "total": {
+        "volume_mm3": 38893.81
+      },
+      "bodies": [
+        {
+          "name": "Shock cap 95",
+          "volume_mm3": 3332.984,
+          "bbox": {
+            "min": [
+              -9.775,
+              -9.775,
+              76.325
+            ],
+            "max": [
+              9.775,
+              9.775,
+              98.375
+            ]
+          }
+        },
+        {
+          "name": "Shock lower cap 95",
+          "volume_mm3": 2026.575,
+          "bbox": {
+            "min": [
+              -9.775,
+              -9.775,
+              33.35
+            ],
+            "max": [
+              9.775,
+              9.775,
+              44.95
+            ]
+          }
+        },
+        {
+          "name": "Shock sleeve 95",
+          "volume_mm3": 1310.232,
+          "bbox": {
+            "min": [
+              -10.475,
+              -10.475,
+              62.825
+            ],
+            "max": [
+              10.475,
+              10.475,
+              76.325
+            ]
+          }
+        },
+        {
+          "name": "Pipe gauge 13",
+          "volume_mm3": 1988.626,
+          "bbox": {
+            "min": [
+              -42.775,
+              -6.7,
+              0.0
+            ],
+            "max": [
+              -29.375,
+              6.7,
+              15.0
+            ]
+          }
+        },
+        {
+          "name": "Pipe 16 x 13 x 52.88 (reference)",
+          "volume_mm3": 3612.93,
+          "bbox": {
+            "min": [
+              -8.0,
+              -8.0,
+              34.95
+            ],
+            "max": [
+              8.0,
+              8.0,
+              87.825
+            ]
+          }
+        },
+        {
+          "name": "O-ring 10.5 x 1.5 (reference)",
+          "volume_mm3": 66.41044,
+          "bbox": {
+            "min": [
+              -6.8272,
+              -6.8272,
+              79.6797
+            ],
+            "max": [
+              6.8272,
+              6.8272,
+              81.1671
+            ]
+          }
+        },
+        {
+          "name": "O-ring 10.5 x 1.5 (reference) (O-ring 10.5 x 1.5 (reference):2)",
+          "volume_mm3": 66.41044,
+          "bbox": {
+            "min": [
+              -6.8272,
+              -6.8272,
+              41.3047
+            ],
+            "max": [
+              6.8272,
+              6.8272,
+              42.7921
+            ]
+          }
+        },
+        {
+          "name": "O-ring 3 x 1 (reference)",
+          "volume_mm3": 9.869604,
+          "bbox": {
+            "min": [
+              -2.5,
+              -2.5,
+              41.166
+            ],
+            "max": [
+              2.5,
+              2.5,
+              42.166
+            ]
+          }
+        },
+        {
+          "name": "Shock collar 95",
+          "volume_mm3": 3448.623,
+          "bbox": {
+            "min": [
+              -19.575,
+              -19.575,
+              71.825
+            ],
+            "max": [
+              19.575,
+              19.575,
+              75.825
+            ]
+          }
+        },
+        {
+          "name": "Shock piston 95",
+          "volume_mm3": 441.2032,
+          "bbox": {
+            "min": [
+              -6.325,
+              -6.325,
+              45.95
+            ],
+            "max": [
+              6.325,
+              6.325,
+              49.95
+            ]
+          }
+        },
+        {
+          "name": "Shock end 95",
+          "volume_mm3": 2888.566,
+          "bbox": {
+            "min": [
+              -19.575,
+              -19.575,
+              -1.9091
+            ],
+            "max": [
+              19.575,
+              19.575,
+              9.35
+            ]
+          }
+        },
+        {
+          "name": "Steel rod 3 x 44.2 (reference)",
+          "volume_mm3": 312.4314,
+          "bbox": {
+            "min": [
+              -1.5,
+              -1.5,
+              5.75
+            ],
+            "max": [
+              1.5,
+              1.5,
+              49.95
+            ]
+          }
+        },
+        {
+          "name": "Spring 37.15 x 64.78",
+          "volume_mm3": 10689.59,
+          "bbox": {
+            "min": [
+              29.575,
+              -18.575,
+              0.0
+            ],
+            "max": [
+              66.725,
+              18.575,
+              64.775
+            ]
+          }
+        },
+        {
+          "name": "Spring 37.15 x 64.78 (reference)",
+          "volume_mm3": 2174.84,
+          "bbox": {
+            "min": [
+              -18.575,
+              -18.575,
+              9.35
+            ],
+            "max": [
+              18.575,
+              17.9043,
+              24.0098
+            ]
+          }
+        },
+        {
+          "name": "Spring 37.15 x 64.78 (reference) (Spring 37.15 x 64.78 (reference):2)",
+          "volume_mm3": 2174.84,
+          "bbox": {
+            "min": [
+              -18.575,
+              -18.575,
+              23.3712
+            ],
+            "max": [
+              18.575,
+              17.9043,
+              38.031
+            ]
+          }
+        },
+        {
+          "name": "Spring 37.15 x 64.78 (reference) (Spring 37.15 x 64.78 (reference):3)",
+          "volume_mm3": 2174.84,
+          "bbox": {
+            "min": [
+              -18.575,
+              -18.575,
+              37.3923
+            ],
+            "max": [
+              18.575,
+              17.9043,
+              52.0522
+            ]
+          }
+        },
+        {
+          "name": "Spring 37.15 x 64.78 (reference) (Spring 37.15 x 64.78 (reference):4)",
+          "volume_mm3": 2174.84,
+          "bbox": {
+            "min": [
+              -18.575,
+              -18.575,
+              51.4135
+            ],
+            "max": [
+              18.575,
+              17.9043,
+              66.0734
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

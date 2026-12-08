@@ -199,7 +199,7 @@ end's slide and the spring closes up. The spring to print stands beside the shoc
 | Damper | How it works |
 |---|---|
 | **Friction** (default) | An O-ring in a groove round the piston drags on the bore; the cap is vented. Works on a printed shaft |
-| **Oil** | Silicone oil through holes in the piston (3 of 1.4 mm in a 12 mm bore: more or larger holes damp less), an O-ring sealing the steel rod in the body's floor, and over the oil a bought **bladder** under a vented cap or an **air gap** bled through an M2 screw |
+| **Oil** | Silicone oil through holes in the piston (3 of 1.4 mm in a 12 mm bore: more or larger holes damp less), an O-ring sealing the steel rod in the body's floor, and over the oil a bought **bladder** under a vented cap or an **air gap** bled through an M2 screw. Its body can be a bought pipe ([below](#a-pipe-for-the-body)) |
 | **Air** | A sealed cap: the air over an O-ring piston springs and damps; the steel rod sealed by an O-ring |
 | **Spring only** | No damping: the piston only guides the shaft, two vents letting the air by with two lines of wall round each; a piston too small for that has none, and the air passes round its loose fit |
 
@@ -207,6 +207,61 @@ A **printed shaft** (4 mm at 1/10) prints lying on a flat; the D that flat makes
 piston and the lower end, held snug. A **steel rod** (3 mm at 1/10, or piano wire) is pressed and
 glued in, and is what oil and air need: an O-ring seals only on a round, smooth rod. The O-ring
 grooves' roofs lean 45° so they print without support; the reply names each O-ring's size.
+
+### A pipe for the body
+
+An oil shock can take a bought **pipe** for its body: a length of PVC pipe or acrylic tube, whose
+extruded bore is smooth and has no layer lines for the oil to weep along. The pipe is cut to the
+length the reply gives, its ends square and deburred, and two printed caps close it, each sealed
+by an O-ring of yours.
+
+| Pipe | Outside × bore (mm) |
+|---|---|
+| **To suit the scale** (default) | The metric pipe nearest the printed bore: conduit 16 at 1/10, pressure pipe 16 at 1/8, tube 12 at 1/12. Smaller scales take tube 10, whose caps need a shock 69 mm long or more: the refusal names the length |
+| **Conduit 16, 20, 25** | Rigid PVC electrical conduit (EN 61386): 16 × 13, 20 × 16.9, 25 × 21.4 |
+| **Pressure pipe 16, 20** | PVC-U PN16 (EN 1452): 16 × 13.6, 20 × 17 |
+| **1/2" schedule 40** | 21.3 × 15.3 (ASTM D1785, the average bore) |
+| **Tube 10, 12** | Acrylic or PVC tube with a 1 mm wall: 10 × 8, 12 × 10 |
+
+A pipe is made to its outside diameter, and its bore depends on the maker, so give the bore you
+measure in **Bore** and any other pipe's outside in **Pipe outside Ø**. The shock comes with a
+**gauge**: five steps 0.2 mm apart round the bore. Print it first; the largest step that goes in
+with a light push is the bore.
+
+Each cap is a **plug** in the bore with an O-ring round it, which seals on the smooth bore with no
+movement (a static seal), and a **skirt** over the pipe. Two M2 self-tapping screws hold each cap.
+They go through the skirt and the pipe's wall into the plug, beside the O-ring away from the oil.
+The skirt's holes guide the drill, so the holes in the pipe line up. The lower cap's shaft hole
+has the shaft's O-ring, which seals on the moving shaft (a dynamic seal). Its groove is in the same
+layers as the pipe's O-ring groove, so no layer of the print leads from the oil past a seal. The
+collar's thread is on a printed **sleeve** that slides on the pipe under the upper cap. The spring
+pushes on the cap through the sleeve, not on the screws.
+
+The glands follow Parker's O-ring handbook:
+
+| Rule | Value |
+|---|---|
+| Squeeze on the cord | Static 15 to 30 % (aimed at 22 %), on the moving shaft 10 to 20 % (aimed at 15 %) |
+| Stretch on the inside Ø | 5 % at most; a ring pressed smaller, 3 % at most |
+| Groove fill | 85 % at most; the grooves come out about 57 % full, their 45° roofs adding room |
+| Grooves | Widened by the hole's compensation, their roofs at 45° |
+| Lead-ins | Chamfer the pipe's ends inside and round the shaft's end, so the rings slide on without a nick; the plugs' ends and the shaft's hole are chamfered |
+
+With the **Caps' O-rings** and the **Shaft's O-ring** left to suit, the shock picks the sizes. Give
+the cord and the inside Ø of rings you have, metric or AS568 (1.78, 2.62). A ring that cannot keep
+these rules is refused, and the refusal names the inside diameters that would fit. The reply gives
+each ring's squeeze, stretch and fill. On conduit 16 at 1/10 it is two 10.5 × 1.5 rings on the
+caps (22 % squeeze, 1.7 % stretch) and a 3 × 1 on the 3 mm shaft (15 %). Use NBR or EPDM rings
+with silicone shock oil. Silicone (VMQ) rings swell in it.
+
+There is no bleed screw. Fill the pipe with the shaft fully out to the depth the reply gives, then
+push the upper cap in. The air leaves through the screws' holes until the ring passes them. The
+air left over the oil is twice the shaft's volume through the stroke, or what the cap squeezes,
+whichever is more. The reply gives its pressure at rest and at full stroke: about 1 and 2.3 bar on
+conduit 16 at 1/10.
+
+Print the caps, the piston and the lower end at 100 % infill with 4 walls or more. A pipe shock
+needs its spring printed on its own, not in place.
 
 ### Shock ends
 

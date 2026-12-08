@@ -1,9 +1,10 @@
 //! Coil-over shock absorbers (plan, section 6.2, `shock`; the visual plan's `shock` card): a
-//! printed body, cap and collar, a piston on a printed or a steel shaft, damped by an O-ring's
-//! friction, by oil through the piston's holes (O-ring seals, a bladder or an air gap), by sealed
-//! air, or not at all; a printed spring of diamond wire, sized to carry the corner a third of the
-//! way into the stroke, or a bought one, the reply giving the corner's sag; and ends that fit the
-//! arms' shock holes (a ball cup over a ball stud) and a tower's holes (an eye on an M3 screw).
+//! printed body, cap and collar (or, for oil, a bought pipe and its caps), a piston on a printed or
+//! a steel shaft, damped by an O-ring's friction, by oil through the piston's holes (O-ring seals,
+//! a bladder or an air gap), by sealed air, or not at all; a printed spring of diamond wire, sized
+//! to carry the corner a third of the way into the stroke, or a bought one, the reply giving the
+//! corner's sag; and ends that fit the arms' shock holes (a ball cup over a ball stud) and a
+//! tower's holes (an eye on an M3 screw).
 //!
 //! Every part prints with the shock's axis upright. The body stands on its floor, its bore opening
 //! upward, a 90° thread on its top for the cap and the collar; the cap stands on its skirt, its
@@ -15,6 +16,41 @@
 //! the shaft and the piston slide on it through the stroke. A spring cannot bend in SolidCraft, so
 //! the spring on the shock is a reference made of its coils, each sliding its share of the travel
 //! on a motion link, and the spring to print stands beside the shock.
+//!
+//! # A pipe for the body
+//!
+//! An oil shock can take a bought pipe for its body: a cut length of PVC conduit or pressure pipe,
+//! or a small acrylic or PVC tube. Its bore is extruded smooth, with no layer lines for the oil to
+//! weep along, and the printed caps that close it seal on it with O-rings the user has. How it
+//! seals, and why:
+//!
+//! - **Plugs in the bore, not caps over the outside or on the ends.** A face seal on the pipe's
+//!   cut end needs the end to cover the groove: Parker's static face gland for a 1.78 cord is
+//!   about 2.4 mm wide, more than a conduit's 1.2 to 1.8 mm wall, and a hand-cut end is neither
+//!   flat nor square. A cap sealing on the outside leaves the whole pipe wet inside, so any screw
+//!   through its wall leaks. So each cap is a plug whose O-ring seals radially on the smooth bore
+//!   (static, squeezed about 22 %), the pipe's wall in a slot between the plug and a skirt outside.
+//! - **No printed surface makes a leak path.** Oil weeps along a layer's weld, not across a stack
+//!   of them. Every layer of a cap is wet on all its surfaces or dry on all of them: the O-rings'
+//!   grooves have their layers running round the ring, and in the lower cap the shaft's ring and
+//!   the pipe's lie in the same layers, so no layer reaches from a wet surface below one ring to a
+//!   dry one past the other. The upper cap's hollow, open to the oil, ends under its ring's
+//!   groove. The rings' flat flanks lie on the dry side in the lower cap, where the oil pushes
+//!   them; the 45° roofs that print without support take the other side in the upper cap, where
+//!   the shock's few bar cannot push a ring past them (Parker's extrusion limits are far higher).
+//! - **Held by two M2 screws, each cap its own drill jig.** Screws radially through the skirt and
+//!   the pipe's wall into the plug, on the dry side of its ring, carry the pipe in shear. Tie rods
+//!   outside the pipe would push the spring out wider, a thread cannot be cut in a 1.2 mm wall,
+//!   and glue would keep the shock from being filled or serviced. The skirt's holes guide the
+//!   drill, so the holes line up without a jig. The upper cap's holes also bleed it: the air over
+//!   the oil leaves through them as the cap goes in, until its ring passes them just before home.
+//! - **The spring bypasses the pipe.** The collar screws onto a printed sleeve that slides on the
+//!   pipe and stands against the upper cap's skirt, so the spring pushes on the cap through the
+//!   sleeve; the screws carry only the damping and the droop.
+//! - The air over the oil (twice the shaft's volume through the stroke, or what fitting the cap
+//!   squeezes, whichever is more) lies in the upper cap's 45° cone and the pipe under it: the
+//!   reply gives how far under the pipe's top to fill. A bladder fits only the bores it is made
+//!   for, so a pipe takes the air gap.
 
 use super::balljoint::{self, ball_of, check_cup, Ball};
 use super::{declare, deg, extrude, joints_field, mm, note, readme, reference_field, revolve, sized, slab, Ctx, Hand, Op};
@@ -27,6 +63,7 @@ use crate::outline::{moved, polygon, Move, Piece};
 use crate::parts::{arch, circle, cut_circle, Cup, Retainer, PIN_FLAT};
 use crate::schema::{choice, int, num, opt, Entry, Opt, Params, When};
 use crate::sketch::{Plane, Sketch};
+use crate::oring::{self, Gland, Motion, Ring};
 use crate::spring::{self, Coil, Plastic};
 use crate::{Failure, Host};
 use serde_json::{json, Value};
@@ -47,6 +84,68 @@ const SHAFTS: [Opt; 2] = [
 const OIL_CAPS: [Opt; 2] = [
     opt("bladder", "Bladder").tip("A bought RC bladder under a vented cap takes up the shaft's volume"),
     opt("emulsion", "Air gap").tip("No bladder: a gap of air over the oil, bled through an M2 screw in the cap"),
+];
+
+/// The body: printed, or a bought pipe (one to suit the scale, or one of [`PIPES`]).
+const BODIES: [Opt; 10] = [
+    opt("printed", "Printed"),
+    opt("pipe", "Pipe to suit the scale"),
+    opt("c16", "Conduit 16, bore 13"),
+    opt("c20", "Conduit 20, bore 16.9"),
+    opt("c25", "Conduit 25, bore 21.4"),
+    opt("p16", "Pressure pipe 16 × 1.2"),
+    opt("p20", "Pressure pipe 20 × 1.5"),
+    opt("s40", "1/2\" schedule 40"),
+    opt("t10", "Tube 10 × 8"),
+    opt("t12", "Tube 12 × 10"),
+];
+
+/// A pipe the body can be, as it is sold: its key, outside diameter and bore (mm), and what it is.
+/// A pipe is made to its outside diameter; its bore follows its wall, which differs by maker, so
+/// the reply asks for it to be measured with the gauge.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PipeSize {
+    pub key: &'static str,
+    pub od: f64,
+    pub bore: f64,
+    pub what: &'static str,
+}
+
+/// The pipes the form offers. Conduit: EN 61386-21 rigid PVC, 750 N, its bores as Hager's GRI
+/// gives them (13, 16.9, 21.4; Schneider's 16 mm is 12.8, Würth's 25 mm 21.7). Pressure pipe:
+/// EN 1452 PN16 (SDR 13.6), 16 × 1.2 and 20 × 1.5. Schedule 40: ASTM D1785 1/2", 0.840" outside,
+/// 0.602" average bore (US Plastic). Tubes: extruded acrylic or PVC for models and aquariums,
+/// 1 mm walls.
+pub const PIPES: [PipeSize; 8] = [
+    PipeSize { key: "c16", od: 16.0, bore: 13.0, what: "PVC conduit 16" },
+    PipeSize { key: "c20", od: 20.0, bore: 16.9, what: "PVC conduit 20" },
+    PipeSize { key: "c25", od: 25.0, bore: 21.4, what: "PVC conduit 25" },
+    PipeSize { key: "p16", od: 16.0, bore: 13.6, what: "PVC pressure pipe 16 × 1.2" },
+    PipeSize { key: "p20", od: 20.0, bore: 17.0, what: "PVC pressure pipe 20 × 1.5" },
+    PipeSize { key: "s40", od: 21.3, bore: 15.3, what: "1/2 inch schedule 40 PVC pipe" },
+    PipeSize { key: "t10", od: 10.0, bore: 8.0, what: "acrylic or PVC tube 10 × 8" },
+    PipeSize { key: "t12", od: 12.0, bore: 10.0, what: "acrylic or PVC tube 12 × 10" },
+];
+
+/// The pipe a body "to suit the scale" takes: the metric one whose bore is nearest the printed
+/// body's at this scale (12 mm at 1/10, 8 at least).
+pub fn pipe_for_scale(scale: crate::settings::Scale) -> PipeSize {
+    let want = scale.size(12.0, 8.0, 0.5);
+    PIPES.iter().copied().filter(|p| p.key != "s40").min_by(|a, b| (a.bore - want).abs().total_cmp(&(b.bore - want).abs())).expect("a pipe")
+}
+
+/// The body's options that are pipes.
+const PIPE_KEYS: [&str; 9] = ["pipe", "c16", "c20", "c25", "p16", "p20", "s40", "t10", "t12"];
+
+const CORD_OPTS: [Opt; 8] = [
+    opt("auto", "To suit"),
+    opt("1", "1"),
+    opt("1.5", "1.5"),
+    opt("1.78", "1.78"),
+    opt("2", "2"),
+    opt("2.5", "2.5"),
+    opt("2.62", "2.62"),
+    opt("3", "3"),
 ];
 
 const ENDS: [Opt; 2] = [
@@ -75,6 +174,7 @@ const MATERIALS: [Opt; 6] = [
 
 pub fn entry() -> Entry {
     let oil = || When::Is("damper", "oil");
+    let piped = || oil().and(When::NoneOf("body", &["printed"]));
     let printed = || When::NoneOf("spring", &["bought"]);
     let bought = || When::Is("spring", "bought");
     let cups = || When::NoneOf("lower_end", &["eye"]).or(When::Is("upper_end", "cup"));
@@ -84,12 +184,18 @@ pub fn entry() -> Entry {
         num("stroke", "Stroke (mm, 0 = 0.31 × the length)", 0.0, 0.0, 80.0)
             .help("How far it compresses, in mm: 0.2 to 0.4 of its length, and RC shocks share 0.31. The ends and the body set the most it can be")
             .link(readme::SHOCKS),
-        num("bore", "Body bore (mm, 0 = from the scale)", 0.0, 0.0, 30.0).help("The bore the piston runs in, in mm: 12 at 1/10, from 6 to 30"),
+        num("bore", "Bore (mm, 0 = from the scale or the pipe)", 0.0, 0.0, 30.0).help("The bore the piston runs in, in mm: 12 at 1/10, from 6 to 30; a pipe's, as its gauge reads it"),
         choice("shaft", "Shaft", "printed", &SHAFTS).help("What the piston and the lower end ride on: a printed shaft, or a bought steel rod, which oil and air need").link(readme::DAMPERS),
         num("shaft_diameter", "Shaft Ø (mm, 0 = from the scale)", 0.0, 0.0, 10.0).help("In mm. 0: 4 at 1/10 printed, 3 for a steel rod"),
-        choice("oil_cap", "Over the oil", "bladder", &OIL_CAPS).help("What takes up the shaft's volume as it goes in: a bought bladder, or a gap of air").link(readme::DAMPERS).when(oil()),
+        choice("oil_cap", "Over the oil", "bladder", &OIL_CAPS).help("What takes up the shaft's volume as it goes in: a bought bladder, or a gap of air").link(readme::DAMPERS).when(oil().and(When::NoneOf("body", &PIPE_KEYS))),
         int("piston_holes", "Piston holes", 3, 1, 8).help("Holes through the piston for the oil: more or larger holes damp less").when(oil()),
         num("piston_hole", "Piston hole Ø (mm, 0 = to suit the bore)", 0.0, 0.0, 3.0).help("Each hole, in mm, before hole compensation. 0: 1.4 in a 12 mm bore; Pro-Line's pistons have 1.4, 1.6 and 1.8").when(oil()),
+        choice("body", "Body", "printed", &BODIES).help("Printed, or a bought PVC or acrylic pipe cut to length: its smooth bore holds the oil, and your O-rings seal its caps").link(readme::PIPE_BODIES).section("Pipe").when(oil()),
+        num("pipe_od", "Pipe outside Ø (mm, 0 = the pipe's)", 0.0, 0.0, 40.0).help("As you measure it; give its bore in Bore").when(piped()),
+        choice("ring", "Caps' O-rings, cord (mm)", "auto", &CORD_OPTS).help("The two O-rings you have for the caps: metric 1 to 3, or AS568's 1.78 and 2.62").when(piped()),
+        num("ring_id", "Caps' O-rings, inside Ø (mm, 0 = to suit)", 0.0, 0.0, 40.0).help("A ring that cannot seal the bore is refused, naming one that would").when(piped()),
+        choice("seal", "Shaft's O-ring, cord (mm)", "auto", &CORD_OPTS).help("The O-ring you have that seals the steel shaft in the lower cap").when(piped()),
+        num("seal_id", "Shaft's O-ring, inside Ø (mm, 0 = to suit)", 0.0, 0.0, 12.0).help("About the shaft's: stretched 5 % at most").when(piped()),
         choice("upper_end", "Upper end", "eye", &ENDS).help("What the cap carries: an eye for a screw through a tower, or a ball cup").link(readme::SHOCK_ENDS).section("Ends"),
         choice("lower_end", "Lower end", "cup", &ENDS).help("What the shaft's end carries: a ball cup for the ball stud in an arm's shock hole, or an eye").link(readme::SHOCK_ENDS),
     ];
@@ -372,6 +478,236 @@ pub struct Plan {
     pub spring: Spring,
     /// The corner on the wheel, with an installation ratio.
     pub corner: Option<Corner>,
+    /// A bought pipe for the body, and its caps, rings and sleeve.
+    pub pipe: Option<PipeBody>,
+}
+
+/// A pipe body, worked out: the pipe, its O-rings' glands, the two caps (each in its own frame, as
+/// it prints: the upper on its wet end, the lower on its outer face), the sleeve the collar screws
+/// onto, the screws, the oil and the gauge. Radii as drawn.
+#[derive(Clone, Debug)]
+pub struct PipeBody {
+    pub key: &'static str,
+    pub what: String,
+    pub od: f64,
+    pub bore: f64,
+    /// The pipe's cut length.
+    pub length: f64,
+    /// The caps' O-ring on the bore (static) and the shaft's in the lower cap (dynamic).
+    pub ring: Gland,
+    pub seal: Gland,
+    /// The plugs' lands in the bore, the skirts' bore over the pipe and their outside (the sleeve's
+    /// thread's root too), and the sleeve's bore.
+    pub plug_r: f64,
+    pub skirt_in: f64,
+    pub skirt_r: f64,
+    pub sleeve_in: f64,
+    /// The rings' grooves as drawn: the pipe ring's bottom radius and width, the shaft ring's
+    /// outside radius and width.
+    pub seat_r: f64,
+    pub width: f64,
+    pub seal_r: f64,
+    pub seal_width: f64,
+    /// The screws' pilot as drawn, how far it goes into the plug, the screws' length and how deep
+    /// to drill from the skirt's outside.
+    pub pilot: f64,
+    pub engage: f64,
+    pub screw_len: f64,
+    pub drill: f64,
+    /// The upper cap: its hollow's radius at its mouth and at its flat top, the hollow's top, its
+    /// groove's floor, its screws' height, the pipe's end (its slot's roof) and its top.
+    pub hollow_r: f64,
+    pub hollow_top: f64,
+    pub up_hollow: f64,
+    pub up_groove: f64,
+    pub up_screws: f64,
+    pub up_roof: f64,
+    pub up_top: f64,
+    /// The lower cap: the pipe's end (its slot's floor), its screws' height, its skirt's top, its
+    /// grooves' floor and its wet face.
+    pub low_floor: f64,
+    pub low_screws: f64,
+    pub low_skirt: f64,
+    pub low_groove: f64,
+    pub low_wet: f64,
+    /// The upper cap's hollow's volume, the air the shock keeps over the oil, the pipe's length of
+    /// it under the upper cap, how far under the pipe's top to fill, and the pressure over the
+    /// air outside once the cap is home, and at full stroke (bar).
+    pub hollow_mm3: f64,
+    pub air_mm3: f64,
+    pub air_len: f64,
+    pub fill_depth: f64,
+    pub pressure: (f64, f64),
+    /// The sleeve's length, and the gauge's steps from the top.
+    pub sleeve_len: f64,
+    pub gauge: [f64; 5],
+    /// On the shock: the lower cap's outer face and the upper cap's wet end.
+    pub z_low: f64,
+    pub z_up: f64,
+}
+
+/// The shortest standard M2 screw that reaches `need`.
+fn m2_length(need: f64) -> f64 {
+    [4.0, 5.0, 6.0, 8.0, 10.0, 12.0].into_iter().find(|&l| l >= need - 1e-9).unwrap_or(12.0)
+}
+
+/// Volume of the solid an (r, z) polygon makes revolved about the axis.
+fn revolved(pts: &[[f64; 2]]) -> f64 {
+    let mut v = 0.0;
+    for (i, a) in pts.iter().enumerate() {
+        let b = pts[(i + 1) % pts.len()];
+        v += (a[0] * a[0] + a[0] * b[0] + b[0] * b[0]) * (b[1] - a[1]);
+    }
+    (PI / 3.0 * v).abs()
+}
+
+/// The ring the form gives for a seal, or the one to suit: its cord ("auto" from `cord`) and its
+/// inside diameter (0: `suit` of the cord).
+fn ring_given(p: &Params, cord_key: &str, id_key: &str, cord: f64, suit: impl Fn(f64) -> Ring) -> Ring {
+    let cord = match p.choice(cord_key) {
+        "auto" => cord,
+        c => c.parse().unwrap_or(cord),
+    };
+    match p.num(id_key) {
+        id if id > 0.0 => Ring { id, cord },
+        _ => suit(cord),
+    }
+}
+
+/// The pipe body the form asks for, across: the pipe, the glands and the caps in their own frames.
+/// Its place on the shock, its length and its air come with the stroke ([`place_pipe`]).
+fn pipe_of(p: &Params, ctx: &Ctx, size: PipeSize, shaft: &Shaft) -> Result<PipeBody, Failure> {
+    let pr = &ctx.printer;
+    let od = if p.num("pipe_od") > 0.0 { p.num("pipe_od") } else { size.od };
+    let bore = if p.num("bore") > 0.0 { p.num("bore") } else { size.bore };
+    if od < bore + 1.0 {
+        return Err(Failure::Input("pipe_od", format!("is {} mm over a {} mm bore: a pipe's wall is half a millimetre or more", mm(od), mm(bore))));
+    }
+    let what = if p.num("pipe_od") > 0.0 || p.num("bore") > 0.0 { format!("pipe {} × {} (outside × bore)", mm(od), mm(bore)) } else { size.what.to_string() };
+    let d = shaft.diameter;
+    // The rings: the user's, or those to suit.
+    let ring = ring_given(p, "ring", "ring_id", oring::cord_for_bore(bore), |c| oring::ring_for_bore(bore, c, Motion::Static));
+    let ring = oring::piston(ring, bore, Motion::Static).map_err(|e| Failure::Input(if p.num("ring_id") > 0.0 { "ring_id" } else { "ring" }, format!("{} seal the bore", e.suggest(ring.cord))))?;
+    let cs = if d >= 4.0 { 1.5 } else { 1.0 };
+    let seal = ring_given(p, "seal", "seal_id", cs, |c| oring::ring_for_shaft(d, c));
+    let seal = oring::rod(seal, d, Motion::Dynamic).map_err(|e| Failure::Input(if p.num("seal_id") > 0.0 { "seal_id" } else { "seal" }, format!("{} seal the shaft", e.suggest(seal.cord))))?;
+    let c = ctx.bed_chamfer();
+    let line = pr.line;
+    // The plugs slide into the bore; the skirts and the sleeve over the pipe, snug and sliding.
+    let plug_r = (bore - pr.fit_sliding) / 2.0;
+    let skirt_in = ctx.hole(od + pr.fit_snug) / 2.0;
+    let sleeve_in = ctx.hole(od + pr.fit_sliding) / 2.0;
+    // Three lines, 1.5 at least, and room for a print point between the bed's chamfers.
+    let wall = (3.0 * line).max(1.5).max(2.0 * c + 2.0 * crate::kit::PRINT_FACE_MARGIN + 0.2);
+    let skirt_r = sleeve_in.max(skirt_in) + wall;
+    // The grooves, the pipe ring's round the plug, the shaft ring's in its hole, the hole's
+    // compensation on their widths and on the hole's.
+    let seat_r = ring.seat / 2.0;
+    let width = ring.width + pr.hole_comp;
+    let seal_r = (seal.seat + pr.hole_comp) / 2.0;
+    let seal_width = seal.width + pr.hole_comp;
+    let slide = shaft_slide(shaft, ctx) / 2.0;
+    if seat_r - seal_r < pr.min_wall() - 1e-9 {
+        return Err(Failure::Input("ring", format!("leaves {} mm between the caps' ring's groove and the shaft's, in the same layers: a thinner cord, or a thinner shaft", mm(seat_r - seal_r))));
+    }
+    // The screws: M2, self-tapping into a pilot in the plug, at most 4 mm in, keeping two lines
+    // round the shaft's hole (the lower cap) and off the axis.
+    let pilot = crate::parts::pilot(Size::M2, pr.hole_comp);
+    let engage = 4.0f64.min(plug_r - slide - pr.min_wall()).min(plug_r - 0.5);
+    if engage < 1.5 {
+        return Err(Failure::Input("body", format!("leaves the screws {} mm in the plug: a larger bore, or a thinner shaft", mm(engage.max(0.0)))));
+    }
+    // The drill goes through the skirt and the pipe's wall, the screw on into the plug.
+    let screw_len = m2_length(skirt_r - plug_r + engage);
+    let drill = skirt_r - bore / 2.0 + 0.3;
+    // The screws' holes stand 3.5 mm in from the pipe's end; a hole's teardrop reaches `top` over
+    // its centre as it prints.
+    let top = crate::kit::teardrop_top(pilot / 2.0, Tip::Pointed, pr.layer / 2.0);
+    let edge = 3.5;
+    // The upper cap, its wet end on the bed: a 45° hollow up from it, the ring's groove over the
+    // hollow's top, the screws over the groove's roof, the pipe's end and the head. The slot the
+    // pipe's wall goes into is roofed by a 45° cone rising from the bore outward (a flat ring
+    // round the plug would print as a bridge as long as the ring's chord, 10 mm on conduit 16),
+    // the pipe's end against its foot, and the head 1.6 mm over its top.
+    let hollow_r = plug_r - 3.0 * line;
+    let hollow_top = (pr.bridge / 2.0).min(hollow_r - 0.5).max(0.5);
+    let up_hollow = c + hollow_r - hollow_top;
+    let up_groove = ctx.layers(up_hollow);
+    let roof = up_groove + width + (plug_r - seat_r);
+    let up_screws = ctx.layers(roof + 0.8 + pilot / 2.0);
+    let up_roof = up_screws + edge;
+    let up_top = ctx.layers(up_roof + (skirt_in - bore / 2.0) + 1.6);
+    // The lower cap, its outer face on the bed: a floor under the pipe's end, the screws, the two
+    // grooves in the same layers over them, and the wet face.
+    let low_floor = ctx.layers(1.6);
+    let low_screws = ctx.layers(low_floor + edge);
+    let low_skirt = low_screws + top + 1.2;
+    let low_groove = ctx.layers(low_screws + top + 0.8);
+    let seal_roof = low_groove + seal_width + (seal_r - slide);
+    let low_wet = ctx.layers((low_groove + width + (plug_r - seat_r)).max(seal_roof) + 0.8);
+    let hollow = [[0.0, 0.0], [hollow_r, 0.0], [hollow_r, c], [hollow_top, up_hollow], [0.0, up_hollow]];
+    // The gauge: five steps 0.2 apart about the bore, the largest at the foot.
+    let gauge = [bore - 0.4, bore - 0.2, bore, bore + 0.2, bore + 0.4];
+    Ok(PipeBody {
+        key: size.key,
+        what,
+        od,
+        bore,
+        length: 0.0,
+        ring,
+        seal,
+        plug_r,
+        skirt_in,
+        skirt_r,
+        sleeve_in,
+        seat_r,
+        width,
+        seal_r,
+        seal_width,
+        pilot,
+        engage,
+        screw_len,
+        drill,
+        hollow_r,
+        hollow_top,
+        up_hollow,
+        up_groove,
+        up_screws,
+        up_roof,
+        up_top,
+        low_floor,
+        low_screws,
+        low_skirt,
+        low_groove,
+        low_wet,
+        hollow_mm3: revolved(&hollow),
+        air_mm3: 0.0,
+        air_len: 0.0,
+        fill_depth: 0.0,
+        pressure: (0.0, 0.0),
+        sleeve_len: 0.0,
+        gauge,
+        z_low: 0.0,
+        z_up: 0.0,
+    })
+}
+
+impl PipeBody {
+    /// The air the shock keeps over the oil for a `stroke` on a shaft `d` across: twice the shaft's
+    /// volume through the stroke, or what the upper cap squeezes as it goes home past its screws'
+    /// holes, whichever is more; the pipe's length of it under the cap, past the cap's hollow.
+    fn air(&self, d: f64, stroke: f64) -> (f64, f64) {
+        let area = PI * self.bore * self.bore / 4.0;
+        let air = (2.0 * PI * d * d / 4.0 * stroke).max(area * self.squeezed());
+        (air, ((air - self.hollow_mm3) / area).max(0.0))
+    }
+
+    /// How far the upper cap goes once its ring has passed its screws' holes in the pipe: from the
+    /// ring's middle to the hole's foot.
+    fn squeezed(&self) -> f64 {
+        let ring = self.up_groove + self.ring.cord() / 2.0;
+        (self.up_screws - 1.1 - ring).max(0.0)
+    }
 }
 
 /// How far an end reaches past its mount: from the lower end's ball centre or eye axis to its
@@ -402,9 +738,24 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     // From the scale, at least the 48 mm of a 1/24 crawler's shock, which a printed one's ends
     // and bore leave stroke in.
     let length = sized(p.num("length"), 95.0, 48.0, 1.0, ctx.scale);
-    let bore = sized(p.num("bore"), 12.0, 8.0, 0.5, ctx.scale);
+    // A pipe for the body, with oil only: the one picked, or the one to suit the scale; its bore
+    // as given, or the pipe's.
+    let pipe_size = match p.choice("body") {
+        "printed" => None,
+        _ if damper != Damper::Oil => None,
+        "pipe" => Some(pipe_for_scale(ctx.scale)),
+        key => Some(PIPES.iter().copied().find(|s| s.key == key).unwrap_or_else(|| pipe_for_scale(ctx.scale))),
+    };
+    let bore = match pipe_size {
+        Some(s) if p.num("bore") <= 0.0 => s.bore,
+        _ => sized(p.num("bore"), 12.0, 8.0, 0.5, ctx.scale),
+    };
     if bore < 6.0 {
-        return Err(Failure::Input("bore", format!("is {} mm: a printed bore under 6 mm leaves no room for a piston", mm(bore))));
+        let what = if pipe_size.is_some() { "a pipe's bore" } else { "a printed bore" };
+        return Err(Failure::Input("bore", format!("is {} mm: {what} under 6 mm leaves no room for a piston", mm(bore))));
+    }
+    if pipe_size.is_some() && p.choice("spring_print") == "in_place" && p.choice("spring") != "bought" {
+        return Err(Failure::Input("spring_print", "is in place, round a printed body: with a pipe, print the spring on its own".into()));
     }
     let printed = p.choice("shaft") != "steel";
     let d = if printed { sized(p.num("shaft_diameter"), 4.0, 3.0, 0.5, ctx.scale) } else { sized(p.num("shaft_diameter"), 3.0, 2.0, 0.5, ctx.scale) };
@@ -421,7 +772,12 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     let line = pr.line;
     let wall = (3.0 * line).max(1.5);
     let bore_drawn = ctx.hole(bore);
-    let body_r = bore_drawn / 2.0 + wall;
+    // A pipe's thread is on the sleeve over it, as wide as the caps' skirts.
+    let mut pipe = match pipe_size {
+        Some(size) => Some(pipe_of(p, ctx, size, &shaft)?),
+        None => None,
+    };
+    let body_r = pipe.as_ref().map_or(bore_drawn / 2.0 + wall, |b| b.skirt_r);
     let pitch = ctx.scale.size(2.0, 1.5, 0.25);
     let thread = Thread { pitch, base: 0.7 * pitch, height: 0.35 * pitch, clearance: (pr.hole_comp + pr.fit_sliding) / 2.0 };
     let cap_in = body_r + thread.clearance;
@@ -462,7 +818,11 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     // The floor: a guide for the shaft, and for oil and air an O-ring's groove with a 45° roof.
     let slide = shaft_slide(&shaft, ctx) / 2.0;
     let mut floor = ctx.layers((1.2 * d).max(3.6));
-    let seal = if damper.sealed() {
+    // A pipe's lower cap is its floor, and seals the shaft itself.
+    let seal = if let Some(b) = &pipe {
+        floor = b.low_wet;
+        None
+    } else if damper.sealed() {
         let cs = if d >= 4.0 { 1.5 } else { 1.0 };
         let outer = d / 2.0 + 0.8 * cs + pr.hole_comp / 2.0;
         let width = 1.4 * cs + pr.hole_comp;
@@ -530,13 +890,29 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     // the cap and the upper end. The stroke is what the length leaves the body, which holds the
     // floor, the piston and the stroke.
     let bump = 1.0;
+    // A pipe: the lower cap, the piston's travel and its air, the upper cap; its caps' skirts and
+    // the pipe's ends overlap, so only what the length leaves past them strokes. The air grows
+    // with the stroke ([`PipeBody::air`]), past what the upper cap's hollow holds.
+    let (skirt, cap_top) = match &pipe {
+        Some(b) => (0.0, b.up_top),
+        None => (skirt, cap_top),
+    };
     let fixed = z_end + bump + (cap_top - skirt) + upper_reach;
     let inside = floor + bump + piston_t + 1.0;
-    let most = (((length - fixed - inside) / 2.0).max(0.0) * 2.0).floor() / 2.0;
+    let air_len = |s: f64| pipe.as_ref().map_or(0.0, |b| b.air(d, s).1);
+    let fits = |s: f64| fixed + inside + 2.0 * s + air_len(s) <= length + 1e-9;
+    let mut most = (((length - fixed - inside) / 2.0).max(0.0) * 2.0).floor() / 2.0;
+    while most > 0.0 && !fits(most) {
+        most -= 0.5;
+    }
     let stroke = if p.num("stroke") > 0.0 { p.num("stroke") } else { (((0.31 * length) * 2.0).round() / 2.0).min(most) };
     if p.num("stroke") <= 0.0 && stroke < 0.2 * length - 1e-9 {
-        let least = (fixed + inside) / 0.6;
-        return Err(Failure::Input("length", format!("is {} mm: with these ends and this bore a shock strokes a fifth of its length from {} mm", mm(length), mm(least.ceil()))));
+        let mut least = ((fixed + inside) / 0.6).ceil();
+        while fixed + inside + 0.4 * least + air_len(0.2 * least) > least + 1e-9 {
+            least += 1.0;
+        }
+        let what = pipe.as_ref().map_or("this bore".to_string(), |b| format!("a {} mm pipe's caps", mm(b.od)));
+        return Err(Failure::Input("length", format!("is {} mm: with these ends and {what} a shock strokes a fifth of its length from {} mm", mm(length), mm(least))));
     }
     let ratio = stroke / length;
     if !(0.2 - 1e-9..=0.4 + 1e-9).contains(&ratio) {
@@ -545,19 +921,48 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     if stroke > most + 1e-9 {
         return Err(Failure::Input("stroke", format!("is {} mm: a {} mm shock with these ends and this bore strokes {} mm at most", mm(stroke), mm(length), mm(most))));
     }
-    let body_len = length - fixed - stroke;
     let collar_t = ctx.layers((2.0 * pitch).max(4.0));
-    let adjust = ctx.scale.size(8.0, 3.0, 0.5).min(body_len - skirt - collar_t - 1.5);
-    if adjust < 1.0 {
-        return Err(Failure::Input("length", format!("is {} mm: the body is too short for the cap's and the collar's thread", mm(length))));
-    }
-    let thread_len = skirt + collar_t + adjust + 1.0;
-    let thread_from = body_len - thread_len;
+    let wanted = ctx.scale.size(8.0, 3.0, 0.5);
+    let (body_len, adjust, thread_from, z_body, z_top, shaft_len) = match pipe.as_mut() {
+        None => {
+            let body_len = length - fixed - stroke;
+            let adjust = wanted.min(body_len - skirt - collar_t - 1.5);
+            if adjust < 1.0 {
+                return Err(Failure::Input("length", format!("is {} mm: the body is too short for the cap's and the collar's thread", mm(length))));
+            }
+            let z_body = z_end + stroke + bump;
+            (body_len, adjust, body_len - (skirt + collar_t + adjust + 1.0), z_body, z_body + body_len, (z_body + floor + bump + piston_t) - (z_end - hole_depth))
+        }
+        Some(b) => {
+            // The lower cap's outer face where the printed body's foot would be; the upper cap's
+            // wet end over the piston's travel and the air, and over what a shorter stroke than
+            // the length allows leaves, which the oil fills. The sleeve hangs from the upper cap's
+            // skirt down the bare pipe, clear of the lower cap's skirt.
+            b.z_low = z_end + stroke + bump;
+            let (air, air_len) = b.air(d, stroke);
+            b.z_up = length - upper_reach - cap_top;
+            b.length = (b.z_up + b.up_roof) - (b.z_low + b.low_floor);
+            let area = PI * bore * bore / 4.0;
+            b.air_mm3 = air;
+            b.air_len = air_len;
+            b.fill_depth = b.up_roof + (air - b.hollow_mm3).max(0.0) / area;
+            // Squeezed as the cap goes home, then by the shaft through the stroke.
+            let home = 1.0 + area * b.squeezed() / air;
+            let shaft_in = PI * d * d / 4.0 * stroke;
+            b.pressure = (home - 1.0, home * air / (air - shaft_in) - 1.0);
+            let room = b.z_up - (b.z_low + b.low_skirt) - 1.0;
+            let adjust = wanted.min(room - collar_t - 1.5);
+            if adjust < 1.0 {
+                return Err(Failure::Input("length", format!("is {} mm: the pipe between its caps is too short for the collar's sleeve", mm(length))));
+            }
+            b.sleeve_len = collar_t + adjust + 1.5;
+            let z_body = b.z_up - b.sleeve_len;
+            (b.length, adjust, ctx.bed_chamfer() + 0.1, z_body, b.z_up, (b.z_low + floor + bump + piston_t) - (z_end - hole_depth))
+        }
+    };
+    let thread_len = (z_top - z_body) - thread_from;
     let thread_turns = (thread_len - 0.5 - thread.base) / pitch;
-    let z_body = z_end + stroke + bump;
-    let z_top = z_body + body_len;
     let collar_z = z_top - skirt - 0.5 - collar_t;
-    let shaft_len = (z_body + floor + bump + piston_t) - (z_end - hole_depth);
 
     let corner = corner_of(p, ctx);
     let spring = spring_of(p, ctx, &thread, body_r, z_end, collar_z, adjust, stroke, corner)?;
@@ -607,6 +1012,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         shaft_len,
         spring,
         corner,
+        pipe,
     })
 }
 
@@ -760,6 +1166,11 @@ impl Plan {
         self.z_cap() + self.cap_top + reach(&self.upper, &self.eye, 0.0)
     }
 
+    /// The piston's foot on the shock, extended: a millimetre over the floor, or the lower cap.
+    fn z_piston(&self) -> f64 {
+        self.pipe.as_ref().map_or(self.z_body, |b| b.z_low) + self.floor + 1.0
+    }
+
     /// The angle a nut's groove starts at, so that it runs in the body's ridge where the nut sits:
     /// the groove's helix through `z` (on the shock) where the ridge's is.
     fn phase(&self, z: f64) -> f64 {
@@ -778,13 +1189,31 @@ struct Stems {
     end: String,
     spring: String,
     coils: String,
+    /// A pipe body's: the lower cap, the sleeve, the pipe, its rings, the shaft's ring, the gauge.
+    pipe: Option<[String; 6]>,
 }
 
 fn stems(plan: &Plan) -> Stems {
     let l = mm(plan.length);
     let s = &plan.spring;
     let spring = format!("Spring {} x {}", mm(2.0 * s.outer), mm(s.coil.free));
+    let ring = |g: &Gland| format!("O-ring {} x {}", mm(g.ring.id), mm(g.ring.cord));
+    let pipe = plan.pipe.as_ref().map(|b| {
+        let (caps, mut shaft) = (ring(&b.ring), ring(&b.seal));
+        if shaft == caps {
+            shaft.push_str(" shaft");
+        }
+        [
+            format!("Shock lower cap {l}"),
+            format!("Shock sleeve {l}"),
+            format!("Pipe {} x {} x {} (reference)", mm(b.od), mm(b.bore), mm(b.length)),
+            format!("{caps} (reference)"),
+            format!("{shaft} (reference)"),
+            format!("Pipe gauge {}", mm(b.bore)),
+        ]
+    });
     Stems {
+        pipe,
         body: format!("Shock body {l}"),
         cap: format!("Shock cap {l}"),
         collar: format!("Shock collar {l}"),
@@ -964,6 +1393,169 @@ fn build_rod(run: &mut Run, plan: &Plan, stem: &str) -> Result<usize, Failure> {
     Ok(index)
 }
 
+/// How far above and below the screws' holes a cap's profile has a corner on each cylinder the
+/// holes cross (mm). The corners change nothing in the solid, but they keep SolidCraft's mesher
+/// from filling the holed cylinders with triangles the holes' size: without them the caps of the
+/// default pipe shock mesh at 19,150 and 26,856 triangles at the chord OmiPrint's print check
+/// asks for, past the 16,384 SolidCraft hands a plugin, and with them at a few thousand.
+const BAND: f64 = 1.0;
+
+/// The two screws' holes of a pipe's cap at `z`, along X from each side: through the skirt, which
+/// guides the drill through the pipe's wall, and the pilot on into the plug. Teardrops, their
+/// points up as they print.
+fn screw_holes(run: &mut Run, name: &str, ctx: &Ctx, b: &PipeBody, z: f64) -> Result<(), Failure> {
+    let out = b.skirt_r + 0.5;
+    let drop = moved(&teardrop(b.pilot / 2.0, Tip::Pointed, ctx.printer.layer / 2.0), Move::at(0.0, [0.0, round(z)]));
+    let depth = out - (b.plug_r - b.engage);
+    // From −X looking along +X, then from +X along −X.
+    for (what, x, along) in [("screw hole", -out, 1.0), ("screw hole 2", out, -1.0)] {
+        let plane = Plane::Custom { origin: [round(x), 0.0, 0.0], x: [0.0, along, 0.0], y: [0.0, 0.0, 1.0] };
+        extrude(run, name, what, Hand::DRAWN, plane, &drop, 0.0, depth, Op::Cut, json!({}))?;
+    }
+    Ok(())
+}
+
+/// Builds a pipe's upper cap standing on its wet end: the plug in the bore, hollow under a 45°
+/// cone, the ring's groove over the hollow's top, the skirt over the pipe with the screws' holes
+/// through it into the plug over the groove, the head over the pipe's end, and the upper end.
+/// Returns its index.
+fn build_upper_cap(run: &mut Run, ctx: &Ctx, plan: &Plan, b: &PipeBody, stem: &str) -> Result<usize, Failure> {
+    let (index, name) = run.part(stem)?;
+    let c = ctx.bed_chamfer();
+    let (rp, rs, ri, ro, g) = (b.plug_r, b.seat_r, b.skirt_in, b.skirt_r, b.up_groove);
+    let roof = g + b.width + (rp - rs);
+    let section = polygon(&[
+        [0.0, b.up_hollow],
+        [b.hollow_top, b.up_hollow],
+        [b.hollow_r, c],
+        [b.hollow_r + c, 0.0],
+        [rp - c, 0.0],
+        [rp, c],
+        [rp, g],
+        [rs, g],
+        [rs, g + b.width],
+        [rp, roof],
+        [rp, b.up_screws - BAND],
+        [rp, b.up_screws + BAND],
+        [rp, b.up_roof],
+        [b.bore / 2.0, b.up_roof],
+        [ri, b.up_roof + (ri - b.bore / 2.0)],
+        [ri, b.up_screws + BAND],
+        [ri, b.up_screws - BAND],
+        [ri, c],
+        [ri + c, 0.0],
+        [ro - c, 0.0],
+        [ro, c],
+        [ro, b.up_screws - BAND],
+        [ro, b.up_screws + BAND],
+        [ro, b.up_top],
+        [0.0, b.up_top],
+    ]);
+    revolve(run, &name, "body", Hand::DRAWN, [0.0, 0.0], &[section], Op::New)?;
+    screw_holes(run, &name, ctx, b, b.up_screws)?;
+    upper_end(run, &name, ctx, plan, b.up_top)?;
+    // On the skirt's foot, between its chamfers.
+    run.print_face([round((ri + ro) / 2.0), 0.0, 0.0])?;
+    let g = ctx.grain("standing on its wet end").load(grain::press("the head on the sleeve, under the spring", grain::Z)).load(grain::press("the screws' pilots, pushed along the shock", grain::Z));
+    run.layers(end_loads(g, &plan.upper));
+    Ok(index)
+}
+
+/// Builds a pipe's lower cap standing on its outer face: the floor under the pipe's end, the skirt
+/// with the screws' holes, the plug with the pipe's ring's groove round it and the shaft's ring's
+/// groove in its hole in the same layers, and the shaft's guide through it, its mouth chamfered
+/// for the ring. Returns its index.
+fn build_lower_cap(run: &mut Run, ctx: &Ctx, plan: &Plan, b: &PipeBody, stem: &str) -> Result<usize, Failure> {
+    let (index, name) = run.part(stem)?;
+    let c = ctx.bed_chamfer();
+    let slide = shaft_slide(&plan.shaft, ctx) / 2.0;
+    let (rp, rs, ri, ro, g, w) = (b.plug_r, b.seat_r, b.skirt_in, b.skirt_r, b.low_groove, b.low_wet);
+    let (sr, sw) = (b.seal_r, b.seal_width);
+    let section = polygon(&[
+        [slide + c, 0.0],
+        [ro - c, 0.0],
+        [ro, c],
+        [ro, b.low_screws - BAND],
+        [ro, b.low_screws + BAND],
+        [ro, b.low_skirt],
+        [ri, b.low_skirt],
+        [ri, b.low_screws + BAND],
+        [ri, b.low_screws - BAND],
+        [ri, b.low_floor],
+        [rp, b.low_floor],
+        [rp, b.low_screws - BAND],
+        [rp, b.low_screws + BAND],
+        [rp, g],
+        [rs, g],
+        [rs, g + b.width],
+        [rp, g + b.width + (rp - rs)],
+        [rp, w - 0.5],
+        [rp - 0.5, w],
+        [slide + 0.5, w],
+        [slide, w - 0.5],
+        [slide, g + sw + (sr - slide)],
+        [sr, g + sw],
+        [sr, g],
+        [slide, g],
+        [slide, c],
+    ]);
+    revolve(run, &name, "body", Hand::DRAWN, [0.0, 0.0], &[section], Op::New)?;
+    screw_holes(run, &name, ctx, b, b.low_screws)?;
+    run.print_face([round((slide + ro) / 2.0), 0.0, 0.0])?;
+    run.layers(
+        ctx.grain("standing on its outer face")
+            .load(grain::press("the cap, the piston on it at full droop", grain::Z))
+            .load(grain::press("the screws' pilots, pushed along the shock", grain::Z))
+            .load(grain::hoop("the shaft's guide", grain::Z)),
+    );
+    Ok(index)
+}
+
+/// Builds the sleeve that carries a pipe body's collar, standing on its foot: a tube that slides on
+/// the pipe, the thread's ridge round it. Returns its index.
+fn build_sleeve(run: &mut Run, ctx: &Ctx, plan: &Plan, b: &PipeBody, stem: &str) -> Result<usize, Failure> {
+    let (index, name) = run.part(stem)?;
+    let c = ctx.bed_chamfer();
+    let (ri, ro, len) = (b.sleeve_in, b.skirt_r, b.sleeve_len);
+    revolve(run, &name, "tube", Hand::DRAWN, [0.0, 0.0], &[polygon(&[[ri + c, 0.0], [ro - c, 0.0], [ro, c], [ro, len], [ri, len], [ri, c]])], Op::New)?;
+    let z = plan.thread_from + plan.thread.base / 2.0;
+    let sketch = run.sketch(&Sketch::of(format!("{name} thread section"), Plane::Axial, &[plan.thread.ridge(ro, z)]))?;
+    let body = run.body();
+    run.feature("solid.coil", json!({"sketch": sketch, "pitch": round(plan.thread.pitch), "revolutions": milli(plan.thread_turns), "operation": "join", "targets": [body], "name": format!("{name} thread")}))?;
+    run.print_face([round((ri + ro) / 2.0), 0.0, 0.0])?;
+    run.layers(ctx.grain("standing on its foot").load(grain::thread("the collar's thread", grain::Z)).load(grain::press("the sleeve, under the spring", grain::Z)));
+    Ok(index)
+}
+
+/// Builds the gauge for a pipe's bore, standing on its widest step: five steps 0.2 mm apart about
+/// the bore, the smallest on top, each 3 mm tall. Returns its index.
+fn build_gauge(run: &mut Run, ctx: &Ctx, b: &PipeBody, stem: &str) -> Result<usize, Failure> {
+    let (index, name) = run.part(stem)?;
+    let c = ctx.bed_chamfer();
+    let h = 3.0;
+    let r: Vec<f64> = b.gauge.iter().rev().map(|d| d / 2.0).collect();
+    let mut pts = vec![[0.0, 0.0], [r[0] - c, 0.0], [r[0], c]];
+    for (k, &rk) in r.iter().enumerate() {
+        let z = h * (k as f64 + 1.0);
+        pts.push([rk, z]);
+        if let Some(&next) = r.get(k + 1) {
+            pts.push([next, z]);
+        }
+    }
+    pts.push([0.0, h * r.len() as f64]);
+    revolve(run, &name, "steps", Hand::DRAWN, [0.0, 0.0], &[polygon(&pts)], Op::New)?;
+    run.print_face([round(r[0] / 2.0), 0.0, 0.0])?;
+    run.layers(ctx.grain("standing on its widest step").load(grain::press("the gauge, pushed into the pipe", grain::Z)));
+    Ok(index)
+}
+
+/// A bought part drawn as a revolved `section`: the pipe, an O-ring. A reference.
+fn build_bought(run: &mut Run, stem: &str, section: Piece) -> Result<usize, Failure> {
+    let (index, name) = run.part(stem)?;
+    revolve(run, &name, "body", Hand::DRAWN, [0.0, 0.0], &[section], Op::New)?;
+    Ok(index)
+}
+
 /// Builds the lower end as it prints, its perch face on the bed: the perch the spring stands on,
 /// the stem with the shaft's hole up into it, and the cup opening up or the eye on top. Placed
 /// upside down on the shock. Returns its index.
@@ -1109,15 +1701,54 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     let st = stems(&plan);
     let mut names = vec![st.body.clone(), st.cap.clone(), st.collar.clone(), st.piston.clone(), st.end.clone(), st.spring.clone(), st.coils.clone()];
     names.push(st.shaft.clone());
+    if let Some(more) = &st.pipe {
+        names.extend(more.iter().cloned());
+    }
     let mut run = ctx.start(host, &names)?;
-    let body = build_body(&mut run, ctx, &plan, &st.body)?;
-    run.place(body, Place::shift([0.0, 0.0, round(plan.z_body)]));
-    let cap = build_cap(&mut run, ctx, &plan, &st.cap)?;
-    run.place(cap, Place::shift([0.0, 0.0, round(plan.z_cap())]));
+    // A pipe body: the upper cap is what the shock hangs from; the lower cap, the sleeve, the pipe
+    // and its rings are fixed on it.
+    let mut fixed_on_body = Vec::new();
+    let body = match (&plan.pipe, &st.pipe) {
+        (Some(b), Some([lower, sleeve, pipe, ring, seal, gauge])) => {
+            let cap = build_upper_cap(&mut run, ctx, &plan, b, &st.cap)?;
+            run.place(cap, Place::shift([0.0, 0.0, round(b.z_up)]));
+            let low = build_lower_cap(&mut run, ctx, &plan, b, lower)?;
+            run.place(low, Place::shift([0.0, 0.0, round(b.z_low)]));
+            let s = build_sleeve(&mut run, ctx, &plan, b, sleeve)?;
+            run.place(s, Place::shift([0.0, 0.0, round(plan.z_body)]));
+            fixed_on_body.extend([low, s]);
+            let g = build_gauge(&mut run, ctx, b, gauge)?;
+            run.place(g, Place::shift([round(-(plan.collar_r + b.bore / 2.0 + 10.0)), 0.0, 0.0]));
+            if show {
+                let z0 = b.z_low + b.low_floor;
+                let tube = build_bought(&mut run, pipe, polygon(&[[b.bore / 2.0, 0.0], [b.od / 2.0, 0.0], [b.od / 2.0, b.length], [b.bore / 2.0, b.length]]))?;
+                run.place(tube, Place::shift([0.0, 0.0, round(z0)]));
+                // The rings as they sit in their grooves, round across their cords.
+                let torus = |g: &Gland, inner: f64| circle([inner + g.cord() / 2.0, 0.0], g.cord() / 2.0);
+                let r = build_bought(&mut run, ring, torus(&b.ring, b.seat_r))?;
+                let mid = b.width / 2.0;
+                run.place(r, Place::shift([0.0, 0.0, round(b.z_up + b.up_groove + mid)]));
+                let r2 = run.again(r, Place::shift([0.0, 0.0, round(b.z_low + b.low_groove + mid)]))?;
+                let o = build_bought(&mut run, seal, torus(&b.seal, plan.shaft.radius()))?;
+                run.place(o, Place::shift([0.0, 0.0, round(b.z_low + b.low_groove + b.seal_width / 2.0)]));
+                fixed_on_body.extend([tube, r, r2, o]);
+            }
+            cap
+        }
+        _ => {
+            let body = build_body(&mut run, ctx, &plan, &st.body)?;
+            run.place(body, Place::shift([0.0, 0.0, round(plan.z_body)]));
+            let cap = build_cap(&mut run, ctx, &plan, &st.cap)?;
+            run.place(cap, Place::shift([0.0, 0.0, round(plan.z_cap())]));
+            fixed_on_body.push(cap);
+            body
+        }
+    };
     let collar = build_collar(&mut run, ctx, &plan, &st.collar)?;
     run.place(collar, Place::shift([0.0, 0.0, round(plan.collar_z)]));
+    fixed_on_body.push(collar);
     let piston = build_piston(&mut run, ctx, &plan, &st.piston)?;
-    let z_piston = plan.z_body + plan.floor + 1.0;
+    let z_piston = plan.z_piston();
     run.place(piston, Place::shift([0.0, 0.0, round(z_piston)]));
     let end = build_end(&mut run, ctx, &plan, &st.end)?;
     run.place(end, Place::about_x(PI).then(&Place::shift([0.0, 0.0, round(plan.z_end)])));
@@ -1160,8 +1791,9 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             End::Eye => run.turns_about(body, None, up, [1.0, 0.0, 0.0], None),
             End::Cup(_) => run.ball(body, None, up),
         }
-        run.fixed_on(cap, body);
-        run.fixed_on(collar, body);
+        for part in fixed_on_body {
+            run.fixed_on(part, body);
+        }
         // The lower end is turned over: up the shock is down its own Z, from its perch face.
         let travel = run.slides_along(end, Some(body), [0.0, 0.0, 0.0], [0.0, 0.0, -1.0]);
         run.limit(travel, 0.0, round(plan.stroke));
@@ -1186,12 +1818,83 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         "material": pr.material,
         "settings": "PETG or nylon, 4 walls; the spring solid (100 % infill), its rate as the reply gives it only then",
     });
+    if plan.pipe.is_some() {
+        out["print"]["orientation"] = json!("every part with the shock's axis upright: the upper cap on its plug's end, the lower cap on its outer face, the sleeve and the gauge on their feet, the collar, the piston and the lower end flat, the spring on its end");
+        out["print"]["settings"] = json!("PETG or nylon; the caps, the piston and the lower end solid (100 % infill) with 4 walls or more, so no oil seeps through them; the spring solid too");
+    }
     run.finish(&mut out)?;
     if joints {
         let slide = out["joints"].as_array().and_then(|j| j.iter().find(|n| n.as_str().is_some_and(|s| s.starts_with(&st.end)))).and_then(Value::as_str).unwrap_or("the lower end's slide").to_string();
         out["motion_note"] = json!(format!("drive {slide} from 0 to {} mm to compress the shock: the spring's coils close up with it", mm(plan.stroke)));
     }
     Ok(out)
+}
+
+/// What a pipe body's reply says: the pipe and its cut, the gauge, each O-ring's gland (its squeeze,
+/// stretch and fill, and the rules they keep), the screws, the air and the fill, and the steps.
+fn describe_pipe(out: &mut Value, b: &PipeBody) {
+    let pct = |x: f64| (x * 1000.0).round() / 10.0;
+    let gland = |g: &Gland, at: &str| {
+        let (least, most, _) = g.motion.squeeze();
+        json!({
+            "ring": g.ring.name(),
+            "where": at,
+            "seal": if g.motion == Motion::Static { "static, radial" } else { "dynamic, on the shaft" },
+            "squeeze_pct": pct(g.squeeze),
+            "squeeze_range_pct": [pct(least), pct(most)],
+            "stretch_pct": pct(g.stretch),
+            "groove_fill_pct": pct(g.fill),
+            "groove_diameter_mm": round(g.seat),
+            "groove_width_mm": round(g.width),
+        })
+    };
+    out["body"] = json!({
+        "kind": "pipe",
+        "pipe": b.what,
+        "outside_mm": round(b.od),
+        "bore_mm": round(b.bore),
+        "cut_length_mm": round(b.length),
+        "cut": "square, with a pipe cutter or a mitre box, both ends deburred inside and out with a chamfer so the O-rings go in without a nick",
+        "caps_outside_mm": round(2.0 * b.skirt_r),
+        "sleeve_length_mm": round(b.sleeve_len),
+    });
+    out["gauge"] = json!({
+        "steps_mm": b.gauge.map(round),
+        "use": "before printing the rest, push the gauge's steps into the pipe from the smallest: the largest that goes in with a light push is the bore; if it is not the one given, give it in Bore and build again",
+    });
+    out["o_rings"] = json!({
+        "glands": [gland(&b.ring, "round each cap's plug, sealing on the pipe's bore (2)"), gland(&b.seal, "in the lower cap, sealing on the shaft (1)")],
+        "rules": "squeeze 15 to 30 % static, 10 to 20 % on the moving shaft; stretched 5 % at most; the groove 85 % full at most; grooves widened by the hole's compensation, their 45° roofs printing without support; lead-in chamfers on the plugs and the shaft's hole (Parker ORD 5700)",
+        "material": "NBR (nitrile) or EPDM; not silicone (VMQ), which swells in silicone oil",
+    });
+    out["screws"] = json!({
+        "size": format!("M2 × {}", mm(b.screw_len)),
+        "count": 4,
+        "drill_mm": 2.2,
+        "drill_depth_mm": round(b.drill),
+        "how": format!("with the cap on the pipe, drill Ø2.2 through each of the skirt's two holes and the pipe's wall only, {} mm deep from the skirt's outside (a tape flag on the drill), then take the cap off and deburr the holes inside the pipe", mm(b.drill)),
+    });
+    out["oil"] = json!({
+        "air_ml": milli(b.air_mm3 / 1000.0),
+        "fill_to_mm_under_the_pipes_top": round(b.fill_depth),
+        "pressure_bar": {"extended": (b.pressure.0 * 100.0).round() / 100.0, "compressed": (b.pressure.1 * 100.0).round() / 100.0},
+    });
+    let steps = vec![
+        "print the gauge and check the bore, then the caps, the sleeve, the piston and the lower end, 100 % infill".to_string(),
+        "cut the pipe square, deburr both ends inside and out".to_string(),
+        "lightly oil the O-rings; fit the shaft's ring in the lower cap's hole and the pipe's rings round both plugs".to_string(),
+        "push the lower cap into the pipe, drill its two holes through the skirt and the pipe, deburr inside, screw it".to_string(),
+        "glue the shaft into the piston, pass it through the lower cap from inside, and glue the lower end on it".to_string(),
+        "slide the sleeve, the collar and the spring onto the pipe from the top".to_string(),
+        "push the upper cap on, drill its two holes, take it off and deburr them inside".to_string(),
+        format!("stand the shock upright, the shaft fully out, and fill with oil to {} mm under the pipe's top", mm(b.fill_depth)),
+        "work the shaft slowly a few times, let the bubbles rise and top it up to the mark again".to_string(),
+        format!(
+            "push the upper cap home: the air over the oil leaves through the screws' holes until its O-ring passes them, the last {} mm. Screw it, wipe it and check the shock does not weep at full stroke",
+            mm(b.squeezed())
+        ),
+    ];
+    out["assembly"] = json!(steps);
 }
 
 /// What the shock's reply says: its lengths and travel, the spring and its rate, the wheel's
@@ -1264,7 +1967,10 @@ fn describe(out: &mut Value, plan: &Plan, ctx: &Ctx) {
         }
     }
     note(out, "warnings", &warnings);
-    out["body"] = json!({"bore_mm": round(plan.bore), "bore_drawn_mm": round(plan.bore_drawn), "outside_mm": round(2.0 * plan.body_r), "length_mm": round(plan.body_len)});
+    match &plan.pipe {
+        None => out["body"] = json!({"bore_mm": round(plan.bore), "bore_drawn_mm": round(plan.bore_drawn), "outside_mm": round(2.0 * plan.body_r), "length_mm": round(plan.body_len)}),
+        Some(b) => describe_pipe(out, b),
+    }
     out["thread"] = json!({"pitch_mm": round(plan.thread.pitch), "depth_mm": round(plan.thread.height), "clearance_mm": round(plan.thread.clearance), "profile": "90°, its flanks at 45°"});
     out["collar"] = json!({"screws_down_mm": round(plan.collar_down), "outside_mm": round(2.0 * plan.collar_r)});
     out["shaft"] = json!({"kind": if plan.shaft.printed { "printed" } else { "steel rod" }, "diameter_mm": round(plan.shaft.diameter), "length_mm": round(plan.shaft_len), "slides_in_mm": round(shaft_slide(&plan.shaft, ctx))});
@@ -1298,10 +2004,23 @@ fn describe(out: &mut Value, plan: &Plan, ctx: &Ctx) {
     if let Some((cs, ..)) = plan.piston_ring {
         hardware.push(format!("1 × O-ring {} × {} on the piston", mm(plan.bore - 2.0 * cs), mm(cs)));
     }
+    if let Some(b) = &plan.pipe {
+        hardware.push(format!("1 × {}, cut {} mm long, its ends square and deburred inside and out", b.what, mm(b.length)));
+        let same = b.ring.ring == b.seal.ring;
+        hardware.push(format!("{} × O-ring {} (NBR or EPDM), one round each cap's plug", if same { 3 } else { 2 }, b.ring.ring.name()));
+        if !same {
+            hardware.push(format!("1 × O-ring {} (NBR or EPDM) on the shaft, in the lower cap", b.seal.ring.name()));
+        } else {
+            hardware.push("the third of them on the shaft, in the lower cap".into());
+        }
+        hardware.push(format!("4 × M2 × {} self-tapping screws (pan head), two through each cap's skirt and the pipe into its plug", mm(b.screw_len)));
+    }
     match plan.damper {
         Damper::Oil => {
             hardware.push("silicone shock oil: 30 to 40 wt (350 to 500 cSt) to start".into());
-            if plan.oil_cap_emulsion() {
+            if plan.pipe.is_some() {
+                hardware.push("silicone oil is safe on PVC, acrylic, NBR and EPDM: do not use silicone (VMQ) O-rings, which swell in it".into());
+            } else if plan.oil_cap_emulsion() {
                 hardware.push("1 × M2 × 4 screw to bleed the cap".into());
             } else {
                 hardware.push(format!("1 × RC shock bladder for a {} mm bore", mm(plan.bore)));
@@ -1333,7 +2052,9 @@ fn describe(out: &mut Value, plan: &Plan, ctx: &Ctx) {
     if s.printed && s.in_place {
         notes.push("print the spring round the body in the same print, both standing on the bed: the print-in-place gap keeps them apart".into());
     }
-    if plan.damper == Damper::Oil {
+    if plan.pipe.is_some() {
+        notes.push("the pipe is not printed: its bore, its O-rings and the steel shaft are references; print the gauge first and check the bore with it".into());
+    } else if plan.damper == Damper::Oil {
         notes.push("fill with the shaft fully out, bleed the air, then fit the bladder or leave the gap and screw the cap on".into());
     }
     if plan.damper == Damper::None && plan.piston_holes.is_none() {
@@ -1641,5 +2362,203 @@ mod tests {
         assert_eq!(refused(json!({"spring": "bought", "spring_od": 16})), "spring_od");
         assert_eq!(refused(json!({"spring": "bought", "spring_length": 30})), "spring_length");
         assert_eq!(refused(json!({"damper": "oil", "shaft": "steel", "piston_hole": 3})), "piston_hole");
+    }
+
+    fn pipe(more: Value) -> Value {
+        let mut values = json!({"damper": "oil", "shaft": "steel", "body": "pipe"});
+        for (k, v) in more.as_object().unwrap() {
+            values[k] = v.clone();
+        }
+        values
+    }
+
+    #[test]
+    fn a_pipe_to_suit_the_scale_is_the_metric_one_nearest_the_printed_bore() {
+        let key = |n: f64| pipe_for_scale(Scale { n }).key;
+        assert_eq!([key(8.0), key(10.0), key(12.0), key(16.0), key(28.0)], ["p16", "c16", "t12", "t10", "t10"]);
+        // Given a bore, the pipe's is overridden; given its outside, the pipe is named by its sizes.
+        let plan = plan_at(pipe(json!({"body": "c16", "bore": 12.8})), 10.0).unwrap();
+        assert_eq!((plan.bore, plan.pipe.as_ref().unwrap().od), (12.8, 16.0));
+        let plan = plan_at(pipe(json!({"body": "c16", "pipe_od": 16.2})), 10.0).unwrap();
+        assert_eq!(plan.pipe.as_ref().unwrap().what, "pipe 16.2 × 13 (outside × bore)");
+        // Only oil takes a pipe: an air shock with a pipe asked for keeps its printed body.
+        assert!(plan_at(json!({"damper": "air", "shaft": "steel", "body": "c16"}), 10.0).unwrap().pipe.is_none());
+    }
+
+    #[test]
+    fn pipe_shocks_add_up_seal_by_the_rules_and_keep_every_layer_wet_or_dry() {
+        let mut built = Vec::new();
+        for n in [8.0, 10.0, 12.0] {
+            for body in ["pipe", "c16", "c20", "c25", "p16", "p20", "s40", "t10", "t12"] {
+                for ends in [("eye", "cup"), ("cup", "eye")] {
+                    let values = pipe(json!({"body": body, "upper_end": ends.0, "lower_end": ends.1}));
+                    let Ok(plan) = plan_at(values.clone(), n) else { continue };
+                    built.push(format!("1/{n} {body}"));
+                    let b = plan.pipe.as_ref().unwrap();
+                    let ctx = Ctx { scale: Scale { n }, ..Ctx::defaults() };
+                    let pr = &ctx.printer;
+                    // Mount to mount, and the pipe from the lower cap's slot to the upper's.
+                    assert!(near(plan.z_upper(), plan.length, 1e-9), "1/{n} {values}");
+                    assert!(near(b.length, b.z_up + b.up_roof - (b.z_low + b.low_floor), 1e-9));
+                    // The piston strokes between the lower cap and the air under the upper.
+                    assert!(plan.z_piston() + plan.piston_t + plan.stroke + 1.0 + b.air_len <= b.z_up + 1e-9, "1/{n} {values}");
+                    // The glands, by the rules.
+                    for (g, motion) in [(&b.ring, Motion::Static), (&b.seal, Motion::Dynamic)] {
+                        let (least, most, _) = motion.squeeze();
+                        assert_eq!(g.motion, motion);
+                        assert!((least - 1e-9..=most + 1e-9).contains(&g.squeeze), "1/{n} {body}: {g:?}");
+                        assert!((-oring::MAX_PRESSED - 1e-9..=oring::MAX_STRETCH + 1e-9).contains(&g.stretch), "1/{n} {body}: {g:?}");
+                        assert!(g.fill <= oring::MAX_FILL + 1e-9, "1/{n} {body}: {g:?}");
+                    }
+                    // The groove is widened by the hole's compensation.
+                    assert!(near(b.width, b.ring.width + pr.hole_comp, 1e-9));
+                    // Upper cap: its hollow ends under the groove, its screws' holes over the
+                    // groove's roof (the dry side).
+                    let roof = b.up_groove + b.width + (b.plug_r - b.seat_r);
+                    assert!(b.up_hollow <= b.up_groove + 1e-9);
+                    assert!(b.up_screws - b.pilot / 2.0 >= roof + 0.8 - 1e-9);
+                    assert!(b.up_roof - b.up_screws >= 3.5 - 1e-9);
+                    // The profile's corners round the screws fall between its other corners, and
+                    // the head stands 1.6 over the slot's 45° roof.
+                    assert!(b.up_screws - BAND > roof && b.up_screws + BAND < b.up_roof);
+                    assert!(b.low_screws - BAND > b.low_floor && b.low_screws + BAND < b.low_skirt.min(b.low_groove));
+                    assert!(b.up_top >= b.up_roof + (b.skirt_in - b.bore / 2.0) + 1.6 - 1e-9);
+                    // Lower cap: both grooves' floors in one layer, over the screws' holes, and two
+                    // lines between them.
+                    let top = crate::kit::teardrop_top(b.pilot / 2.0, Tip::Pointed, pr.layer / 2.0);
+                    assert!(b.low_screws + top <= b.low_groove - 0.8 + 1e-9);
+                    assert!(b.seat_r - b.seal_r >= pr.min_wall() - 1e-9);
+                    assert!(b.low_wet >= b.low_groove + b.width + (b.plug_r - b.seat_r) + 0.8 - 1e-9);
+                    // The screws reach the plug 1.5 mm at least, and keep two lines off the shaft.
+                    assert!(b.engage >= 1.5 && b.plug_r - b.engage >= shaft_slide(&plan.shaft, &ctx) / 2.0 + pr.min_wall() - 1e-9);
+                    assert!(b.screw_len >= b.skirt_r - b.plug_r + b.engage - 1e-9);
+                    // The sleeve hangs from the upper cap clear of the lower cap's skirt, and the
+                    // collar stays on it through its adjustment.
+                    assert!(near(plan.z_body + b.sleeve_len, b.z_up, 1e-9));
+                    assert!(plan.z_body >= b.z_low + b.low_skirt + 1.0 - 1e-9, "1/{n} {values}");
+                    assert!(plan.collar_z >= plan.z_body - 1e-9 && plan.collar_z + plan.collar_t <= b.z_up - 0.5 + 1e-9, "1/{n} {values}");
+                    // The air: at least twice the shaft's volume through the stroke.
+                    let shaft = PI * plan.shaft.diameter.powi(2) / 4.0 * plan.stroke;
+                    assert!(b.air_mm3 >= 2.0 * shaft - 1e-6);
+                    assert!(b.pressure.1 > b.pressure.0 && b.pressure.1 < 3.5, "1/{n} {body}: {:?}", b.pressure);
+                }
+            }
+        }
+        // Every pipe at 1/8 and 1/10 but the smallest tubes, and the small ones at 1/12.
+        for (n, body) in [(8.0, "c16"), (8.0, "c25"), (8.0, "s40"), (10.0, "pipe"), (10.0, "p20"), (10.0, "t12"), (12.0, "pipe"), (12.0, "t12")] {
+            assert!(built.contains(&format!("1/{n} {body}")), "1/{n} {body}: {built:?}");
+        }
+    }
+
+    #[test]
+    fn the_default_pipe_shock_takes_conduit_16_and_rings_to_suit() {
+        let plan = plan_at(pipe(json!({})), 10.0).unwrap();
+        let b = plan.pipe.as_ref().unwrap();
+        assert_eq!((b.key, b.od, b.bore), ("c16", 16.0, 13.0));
+        assert_eq!((b.ring.ring.name(), b.seal.ring.name()), ("10.5 × 1.5".to_string(), "3 × 1".to_string()));
+        assert!(near(b.ring.squeeze, 0.22, 0.005) && near(b.seal.squeeze, 0.15, 1e-9) && b.seal.stretch == 0.0);
+        // The air the cap squeezes going home past its screws: about 1 bar over the air outside at
+        // rest, 2.3 at full stroke, as the README says.
+        assert!(near(b.pressure.0, 1.0, 0.05) && near(b.pressure.1, 2.3, 0.05), "{:?}", b.pressure);
+        // The rest of the shock as a printed one: the same length, a stroke the caps leave.
+        assert_eq!((plan.length, plan.stroke), (95.0, 23.0));
+        // With the user's 11 × 1.5 on the caps and 3 × 1.5 on the shaft.
+        let plan = plan_at(pipe(json!({"ring": "1.5", "ring_id": 11, "seal": "1.5", "seal_id": 3})), 10.0).unwrap();
+        let b = plan.pipe.as_ref().unwrap();
+        assert_eq!((b.ring.ring.name(), b.seal.ring.name()), ("11 × 1.5".to_string(), "3 × 1.5".to_string()));
+        assert!(near(b.ring.stretch, -0.03, 1e-9) && (0.15..=0.3).contains(&b.ring.squeeze), "{:?}", b.ring);
+    }
+
+    #[test]
+    fn a_shock_without_a_body_builds_as_it_did() {
+        // Records and scripts from before the pipe: a printed body, the same host calls.
+        let run = |values: Value| {
+            let mut h = crate::tests::Fake::default();
+            super::super::execute(&mut h, "shock", &values).unwrap();
+            h.calls
+        };
+        for values in [json!({"damper": "oil", "shaft": "steel"}), json!({"damper": "oil", "shaft": "steel", "oil_cap": "emulsion"}), json!({})] {
+            let mut printed = values.clone();
+            printed["body"] = json!("printed");
+            assert_eq!(run(values.clone()), run(printed), "{values}");
+        }
+        // A body asked of a damper without oil is left out too.
+        assert_eq!(run(json!({"body": "c16"})), run(json!({})));
+    }
+
+    #[test]
+    fn a_pipe_shock_builds_its_caps_sleeve_gauge_and_bought_parts() {
+        let mut h = crate::tests::Fake::default();
+        let out = super::super::execute(&mut h, "shock", &pipe(json!({}))).unwrap();
+        let bodies: Vec<String> = h.bodies().into_iter().map(|(b, _)| b).collect();
+        for name in ["Shock cap 95", "Shock lower cap 95", "Shock sleeve 95", "Pipe gauge 13", "Shock collar 95", "Shock piston 95", "Shock end 95", "O-ring 10.5 x 1.5 (reference)", "O-ring 3 x 1 (reference)"] {
+            assert!(bodies.iter().any(|b| b.starts_with(name)), "{name}: {bodies:?}");
+        }
+        assert!(bodies.iter().any(|b| b.starts_with("Pipe 16 x 13 x ")), "{bodies:?}");
+        assert!(!bodies.iter().any(|b| b.starts_with("Shock body")), "{bodies:?}");
+        // The reply: the cut, the gauge, the glands, the screws, the oil and the steps.
+        assert_eq!(out["body"]["kind"], json!("pipe"));
+        assert_eq!(out["body"]["cut_length_mm"], json!(round(plan_at(pipe(json!({})), 10.0).unwrap().pipe.unwrap().length)));
+        assert_eq!(out["gauge"]["steps_mm"], json!([12.6, 12.8, 13.0, 13.2, 13.4]));
+        assert_eq!(out["o_rings"]["glands"][0]["ring"], json!("10.5 × 1.5"));
+        assert_eq!(out["o_rings"]["glands"][1]["squeeze_pct"], json!(15.0));
+        let hardware = out["hardware"].to_string();
+        for want in ["PVC conduit 16, cut", "2 × O-ring 10.5 × 1.5", "1 × O-ring 3 × 1", "4 × M2 ×", "VMQ", "silicone shock oil"] {
+            assert!(hardware.contains(want), "{want}: {hardware}");
+        }
+        assert!(out["assembly"].as_array().unwrap().len() >= 8);
+        assert!(out["print"]["settings"].as_str().unwrap().contains("100 % infill"));
+        // Print faces on the bed for the printed parts; none for the bought ones.
+        for (body, _, at) in &h.print_faces {
+            assert!(!body.contains("(reference)"), "{body}");
+            assert_eq!(at[2], json!(0.0), "{body}");
+        }
+        // The upper cap is what turns about the mount; the rest of the pipe is fixed on it.
+        assert_eq!(h.joints.iter().filter(|j| j.kind == "slider").count(), 1 + plan_at(pipe(json!({})), 10.0).unwrap().spring.coil.coils as usize);
+    }
+
+    #[test]
+    fn the_largest_pipe_shock_stays_within_its_host_calls() {
+        // SolidCraft gives a run 256 host calls: the widest pipe at 1/8, cups at both ends (the
+        // most features), its spring printed with as many coils as it takes.
+        let mut most = 0;
+        for coils in [8, 10, 12] {
+            for ends in [("cup", "cup"), ("eye", "eye")] {
+                let mut h = crate::tests::Fake::default();
+                h.set_param("omi_scale", "8", "");
+                let values = pipe(json!({"body": "c25", "coils": coils, "upper_end": ends.0, "lower_end": ends.1}));
+                if super::super::execute(&mut h, "shock", &values).is_ok() {
+                    most = most.max(h.calls.len());
+                }
+            }
+        }
+        eprintln!("largest pipe shock: {most} host calls");
+        assert!(most > 0 && most <= 256, "{most} host calls");
+    }
+
+    #[test]
+    fn pipe_shocks_refuse_what_cannot_seal_or_fit() {
+        let refused = |values: Value, n: f64| match plan_at(values.clone(), n) {
+            Err(Failure::Input(field, why)) => (field, why),
+            other => panic!("{values}: {other:?}"),
+        };
+        // A ring that cannot seal the bore names the ones that would.
+        let (field, why) = refused(pipe(json!({"ring": "1.5", "ring_id": 9})), 10.0);
+        assert_eq!(field, "ring_id");
+        assert!(why.contains("9 × 1.5") && why.contains("seal the bore"), "{why}");
+        let (field, why) = refused(pipe(json!({"seal_id": 2.5})), 10.0);
+        assert_eq!(field, "seal_id");
+        assert!(why.contains("seal the shaft"), "{why}");
+        assert_eq!(refused(pipe(json!({"pipe_od": 13.5})), 10.0).0, "pipe_od");
+        assert_eq!(refused(pipe(json!({"spring_print": "in_place"})), 10.0).0, "spring_print");
+        assert_eq!(refused(pipe(json!({"bore": 5.5})), 10.0).0, "bore");
+        // Too big a pipe for the scale's length; too small a tube for the shaft's seal.
+        let (field, why) = refused(pipe(json!({"body": "c25"})), 12.0);
+        assert!(field == "length" && why.contains("a 25 mm pipe's caps"), "{why}");
+        assert_eq!(refused(pipe(json!({"body": "t10"})), 10.0).0, "ring");
+        // Under 1/12 the tube 10 to suit the scale needs a longer shock than the scale's, as the
+        // README says.
+        let (field, why) = refused(pipe(json!({})), 16.0);
+        assert!(field == "length" && why.contains("a 10 mm pipe's caps") && why.ends_with("from 69 mm"), "{why}");
     }
 }

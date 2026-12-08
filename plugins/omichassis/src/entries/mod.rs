@@ -72,6 +72,7 @@ pub(crate) mod readme {
     pub const SAVER: &str = section!("the-servo-saver");
     pub const SHOCKS: &str = section!("shock-absorbers");
     pub const DAMPERS: &str = section!("dampers-shafts-and-seals");
+    pub const PIPE_BODIES: &str = section!("a-pipe-for-the-body");
     pub const SHOCK_ENDS: &str = section!("shock-ends");
     pub const SPRINGS: &str = section!("springs-and-their-rate");
     pub const BLOCKS: &str = section!("blocks-on-the-grid");
