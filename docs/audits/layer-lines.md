@@ -253,7 +253,8 @@ OmiDrive's `ACCEPTED_WEAK` cites the ranked numbers above, under issue #85.
   stubs' and the stub axle's hex screws.
 - **22**: the Oldham tongue with bores of 8 mm and more (its width is held to the printer's
   bridge); the in-place U-joint pins and the cross ring, at 45°; the keyed shaft's key, in a plain, stepped or slip shaft (and #82);
-  a plain spline's teeth (a telescoping pair's overlap sizes them); a slip tube's wall typed under
+  a plain spline's teeth (a telescoping pair's overlap rates the teeth that still carry once
+  reshaped to print, #82); a slip tube's wall typed under
   three lines.
 - **The gearbox's posts with printed pins** (#85): Screws on runs an M3 through each into half A's
   floor.
@@ -410,7 +411,7 @@ the accepted list's.
 |---|---|---|---|---|---|
 | shaft | shaft (hex, round, D, double D, square) | lying on a flat (+Y up) | twisted about a lying axis; a cross hole's pin, standing | strong | — |
 | shaft | keyed shaft | as above | the key stands on top, bent across the layers | **weak** (22, #82) | the key drawn at 3 o'clock |
-| shaft | spline shaft | as above | the teeth top and bottom stand, sheared | sized in a telescoping pair (overlap ≥ ¾ of the size); **weak** plain (22) | hex or steel |
+| shaft | spline shaft | as above | the teeth within 30° of the layers stand, sheared; reshaped to print (#82), those that still carry each way (2 of 7 at 8 mm, 2 of 9 at 10, 4 of 11 at 12, 6 of 15 at 16, 6 of 19 at 20, 8 of 29 at 30) | sized in a telescoping pair, rated 4 n L / z d on those n over the overlap L (1.71 at 8 mm, 1.33 at 10, 2.18 at 12 at the default 1.5 times the size; main's third of all teeth gave 2.00); **weak** plain (22) | hex or steel |
 | shaft | slip tube | lying on a face | twisted, lying; the bore pushed open by the slip shaft, lying | sized: three lines of wall or more (the default 1.6 mm); **weak** with a wall typed thinner (22) | — |
 | ujoint | yokes | lying on a flat | the hub twisted and the ears bent in the layers; the ears' pin holes and the bore pushed open, lying; the set screw standing | strong; holes sized by their wall: the ring and the ears give each pin hole three lines at every scale | — |
 | ujoint | yokes and cross ring, pins in place | lying, printed together | the pins and the ring's sides at 45° | **weak** (22) | filament or steel pins |

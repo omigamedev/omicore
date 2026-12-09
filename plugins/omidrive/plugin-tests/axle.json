@@ -24,12 +24,12 @@
     "model": {
       "body_count": 24,
       "total": {
-        "volume_mm3": 119398.8
+        "volume_mm3": 120044.1
       },
       "bodies": [
         {
           "name": "Axle housing upper",
-          "volume_mm3": 45302.28,
+          "volume_mm3": 45640.17,
           "bbox": {
             "min": [
               -27.2091,
@@ -39,18 +39,18 @@
             "max": [
               32.55,
               88.5,
-              37.9927
+              34.2091
             ]
           }
         },
         {
           "name": "Axle housing lower",
-          "volume_mm3": 44429.39,
+          "volume_mm3": 44736.85,
           "bbox": {
             "min": [
               -27.2091,
               -88.5,
-              -30.9927
+              -27.2091
             ],
             "max": [
               32.55,

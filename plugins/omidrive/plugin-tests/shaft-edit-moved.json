@@ -19,21 +19,21 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 3055.415
+        "volume_mm3": 3215.945
       },
       "bodies": [
         {
           "name": "Shaft spline 8 x 80",
-          "volume_mm3": 3055.415,
+          "volume_mm3": 3215.945,
           "bbox": {
             "min": [
               -4.0,
-              -3.9814,
+              -3.8946,
               100.0
             ],
             "max": [
               3.6,
-              3.9814,
+              3.8946,
               180.0
             ]
           }

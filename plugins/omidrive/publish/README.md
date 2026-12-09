@@ -74,7 +74,11 @@ bottom face is cut there, and the reply says by how much). The print face is mar
 - **Keyed**: round with a printed key on top, the parallel key DIN 6885 gives for the diameter.
 - **Spline**: involute teeth cut by SolidCraft's own **Shaft Spline**, about 1 mm module at 1/10,
   with a wide master tooth on top so it goes into its hub one way only. It lies on a flat at 0.9
-  of its radius.
+  of its radius, and the teeth's flanks that would lean past the printer's overhang are reshaped:
+  the gap under each is filled up to a 45° face, the bottom is solid between 45° chamfers, and a
+  side tooth whose hub tooth would print in the air takes a 45° face on top as well. A hub must take
+  the same faces, as the slip tube's bore does; the reply's `carrying_teeth` counts the teeth within
+  30° of the layers that still carry each way.
 
 ## Ends
 
@@ -90,8 +94,12 @@ compensation).
 The slip shaft slides in a **hex tube** lying on a face: compact round its bore, balanced as it
 turns, and printed without a roof over the bore but its own 45° one. The bore is the slip shaft's
 profile with the sliding fit on top of the hole compensation; a splined bore's top teeth would
-print in the air, so they go under a 45° roof with a short bridge across, and the master tooth's
-gap is under it, so the shaft still goes in one way.
+print in the air, so they go under a 45° roof with a bridge across no longer than the printer
+bridges (from 12 mm splines the roof rises above the major radius for it, and the tube is that much
+larger), and the master tooth's gap is under it, so the shaft still goes in one way. Its sides take
+the slip shaft's reshaped 45° faces, the sliding fit out. The teeth are rated on those within 30°
+of the layers that still carry, over the overlap: at 1.5 times the size, 1.71 times the shaft's own
+torque at 8 mm (7 teeth, 2 carrying each way), 1.33 at 10, 2.18 at 12.
 
 - **Travel**: the suspension's change of length and a fifth more; the slider joint has it as its
   limits, from pushed together to pulled out.
@@ -364,14 +372,17 @@ side gears out through the tubes to two bearings at each end, where OmiWheels' *
 on: its pin through the shaft's cross hole, an M3 screw and washer in its end.
 
 The housing splits on the plane through the axle and the pinion into an upper and a lower half,
-each printed on that face: its domes rise from the bed, and every hollow inside is roofed at 45°,
-the differential's chamber up to a short flat (lowered on large rings, so its corners keep a wall).
-The neck keeps a wall over the pointed roofs of the pinion's chamber and its bearings' pocket, the
-chamber starting at the pinion's toe. Four **M3 screws** join the halves through bosses beside the
-tubes, so the housing opens to service the differential. The pumpkin is round and low; where the
-chamber's flat roof would stand above its round, a ridge with 45° sides runs along its top and the
-3-link's upper lug or the 4-link's fin stands on it (3.8 mm above the round at the defaults). The
-pinion shaft's bore through the neck's outer wall is pointed on top, as the pocket inside it is.
+each printed on that face: its domes rise from the bed, and every hollow inside is roofed at 45°.
+The differential's chamber fits inside the pumpkin's round, a wall under it: a teardrop round the
+case, pointed, or up to a flat the printer bridges where the round has no room for the point, and
+round the ring and the case's flange two bands turned about the axle, their roofs 45° or steeper
+along it up to short flats (4.5 mm at the defaults), 1.5 mm clear of the ring and the flange. The
+pumpkin, its link mounts and their bolts' holes are where they were; only a large ring or spider
+grows the upper half's round, by what the warning says. The neck keeps
+a wall over the pointed roofs of the pinion's chamber and its bearings' pocket, the chamber starting
+at the pinion's toe. Four **M3 screws** join the halves through bosses beside the tubes, so the
+housing opens to service the differential. The pinion shaft's bore through the neck's outer wall is
+pointed on top, as the pocket inside it is.
 With **printed bushings** the half-shafts slide in the housing beside the differential and at each
 end, the bore between them clearing them.
 

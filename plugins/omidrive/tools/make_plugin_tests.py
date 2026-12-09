@@ -159,13 +159,15 @@ for name, (entry, made, change, (after, _)) in EDITS.items():
 # journals were bored for screws. Its steps differ from what the run makes now, so the edit
 # rebuilds it, and must still keep its parts, joints, placements and the pinion's turn: every body
 # as a new run of the edited inputs makes it, turned as far.
-# Two more, kept as OmiDrive 0.51.0 saved them before the print-defects pass (#82): the universal
-# joint of ujoint-edit-turned, whose yokes' fixing holes now start on bridge layers, and the axle of
-# axle-edit-turned, whose pumpkin now has a ridge and whose neck is pushed, not revolved.
+# Three more, kept as OmiDrive 0.51.0 saved them before the print-defects pass (#82): the universal
+# joint of ujoint-edit-turned, whose yokes' fixing holes now start on bridge layers; the axle of
+# axle-edit-turned, whose chamber's roofs are now inside its round and whose neck is pushed, not
+# revolved; and the splined shaft of shaft-edit-moved, whose teeth are now reshaped to print.
 OLDER = {
     "gearbox-edit-older": ("gearbox-edit-turned", "recorded-gearbox-edit-older.sc", "The gearbox an older OmiDrive recorded, turned 60 degrees on its pinion, given a 70-tooth spur: its steps differ from the run's now, so it is rebuilt, keeping its parts, joints, placements and turn"),
     "ujoint-edit-older": ("ujoint-edit-turned", "recorded-ujoint-edit-older.sc", "The universal joint OmiDrive 0.51.0 recorded, bent 30 degrees and turned 40 on its input, bored 5 mm at A: its yokes' steps differ from the run's now, so it is rebuilt, keeping its parts, loop, placements and turn"),
     "axle-edit-older": ("axle-edit-turned", "recorded-axle-edit-older.sc", "The axle OmiDrive 0.51.0 recorded, turned 90 degrees on its pinion, on a 220 mm track: its housing's steps differ from the run's now, so it is rebuilt, keeping its parts, joints, placements and turn"),
+    "shaft-edit-older": ("shaft-edit-moved", "recorded-shaft-edit-older.sc", "The splined shaft OmiDrive 0.51.0 recorded, which the user turned a quarter and lifted 100 mm, made 80 mm long: its spline's steps differ from the run's now, so it is rebuilt, keeping its place"),
 }
 chosen = options(sys.argv[1:])[0]
 wanted = [n for n in EDITS if not chosen or n in chosen or any(n == of and o in chosen for o, (of, _, _) in OLDER.items())]

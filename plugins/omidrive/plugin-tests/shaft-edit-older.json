@@ -1,0 +1,45 @@
+{
+  "entry": "shaft",
+  "description": "The splined shaft OmiDrive 0.51.0 recorded, which the user turned a quarter and lifted 100 mm, made 80 mm long: its spline's steps differ from the run's now, so it is rebuilt, keeping its place",
+  "params": {
+    "length": 80,
+    "op": "1"
+  },
+  "design": "recorded-shaft-edit-older.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "rebuilt",
+        "record": "1",
+        "print_faces": [
+          "Shaft spline 8 x 80"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 3215.945
+      },
+      "bodies": [
+        {
+          "name": "Shaft spline 8 x 80",
+          "volume_mm3": 3215.945,
+          "bbox": {
+            "min": [
+              -4.0,
+              -3.8946,
+              100.0
+            ],
+            "max": [
+              3.6,
+              3.8946,
+              180.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}
