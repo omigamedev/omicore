@@ -8,8 +8,58 @@
     "model": {
       "body_count": 3,
       "total": {
-        "volume_mm3": 3986.454
-      }
+        "volume_mm3": 4007.965
+      },
+      "bodies": [
+        {
+          "name": "Coupling Oldham hub A 15",
+          "volume_mm3": 1542.234,
+          "bbox": {
+            "min": [
+              -7.5,
+              -7.5,
+              0.0
+            ],
+            "max": [
+              7.5,
+              7.5,
+              12.0
+            ]
+          }
+        },
+        {
+          "name": "Coupling Oldham hub B 15",
+          "volume_mm3": 1426.989,
+          "bbox": {
+            "min": [
+              -7.5,
+              -7.5,
+              15.4
+            ],
+            "max": [
+              7.5,
+              7.5,
+              27.4
+            ]
+          }
+        },
+        {
+          "name": "Coupling Oldham disc 15",
+          "volume_mm3": 1038.741,
+          "bbox": {
+            "min": [
+              -7.5,
+              -7.5,
+              9.4
+            ],
+            "max": [
+              7.5,
+              7.5,
+              18.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

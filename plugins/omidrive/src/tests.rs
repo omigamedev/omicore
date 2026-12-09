@@ -291,6 +291,8 @@ fn a_steel_shaft_is_a_reference_with_its_cut_length_and_clip() {
     assert!(hw[0].as_str().unwrap().contains("Ø5 steel rod") && hw[0].as_str().unwrap().contains("cut to 60"));
     assert!(hw.iter().any(|l| l.as_str().unwrap().contains("DIN 6799")));
     assert!(h.args("body.print_face").is_empty(), "a bought rod is not printed");
+    // Its body says so, so a print check over the design leaves it out (#82).
+    assert_eq!(out["components"], json!(["Steel shaft round 5 x 60 (reference)"]), "{out}");
     assert!(out["bearings_that_fit"].as_array().unwrap().iter().any(|b| b == "MR105"));
 }
 
@@ -579,8 +581,36 @@ fn the_largest_gearbox_leaves_room_in_a_runs_host_calls() {
     }
 }
 
+/// The axle that makes the most host calls, and how many: a portal axle with a 20-tooth pinion,
+/// printed bushings and steel pins (main 249, 253 with the print-defects pass's bands and bore
+/// before the differential's pins became shifted copies and the housing's end seats, bore spans
+/// and screw holes took their sketches again). Counted exactly, as the gearbox's is.
+#[test]
+fn the_largest_axle_leaves_room_in_a_runs_host_calls() {
+    let count = |params: Value| {
+        let mut h = Fake::default();
+        build(&mut h, "axle", params.clone()).unwrap_or_else(|e| panic!("{params}: {e:?}"));
+        h.calls.len()
+    };
+    let worst = count(json!({"kind": "portal", "steel_pin": true, "links": "4link", "pinion_teeth": 20, "bushings": true}));
+    assert_eq!(worst, WORST_AXLE_CALLS);
+    const { assert!(WORST_AXLE_CALLS <= 252) };
+    for other in [
+        json!({"kind": "portal", "steel_pin": true, "links": "panhard", "pinion_teeth": 20, "bushings": true}),
+        json!({"kind": "portal", "steel_pin": true, "links": "3link", "pinion_teeth": 20, "bushings": true, "spiders": "4"}),
+        json!({"kind": "portal", "steel_pin": true, "links": "4link", "pinion_teeth": 20, "bushings": true, "ring_teeth": 100}),
+        json!({"kind": "portal", "links": "4link", "pinion_teeth": 20, "bushings": true}),
+        json!({"steel_pin": true, "links": "4link", "pinion_teeth": 20, "bushings": true}),
+    ] {
+        assert!(count(other.clone()) <= worst, "{other}: {}", count(other.clone()));
+    }
+}
+
+/// [`the_largest_axle_leaves_room_in_a_runs_host_calls`]'s count.
+const WORST_AXLE_CALLS: usize = 247;
+
 /// [`the_largest_gearbox_leaves_room_in_a_runs_host_calls`]'s count.
-const WORST_GEARBOX_CALLS: usize = 251;
+const WORST_GEARBOX_CALLS: usize = 248;
 
 /// Other values for a field than its default: every choice, the other state of a flag, and for a
 /// number a few that turn options on or stay near the default.
@@ -916,7 +946,9 @@ const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
     ("Stepped shaft", "the key:", "as the keyed shaft's (ranked 22, #85, and #82)"),
     ("Slip shaft keyed", "the key:", "as the keyed shaft's (ranked 22, #85, and #82)"),
     ("Shaft keyed", "the key:", "the key stands on top to print without support, and is for bought keyed hubs; ranked 22 (#85) and #82: the key drawn at 3 o'clock"),
-    ("Shaft spline", "the spline's teeth", "a plain spline's teeth stand top and bottom, its hub's engagement unknown; a telescoping pair's overlap sizes them (ranked 22, #85): hex or steel"),
+    ("Shaft spline", "the spline's teeth on top and below:", "a plain spline lying on its flat is cut to print, and few of its teeth carry against a Shaft Spline hub, fewer still within 30° of the layers; the line gives the count (ranked 22, #85, and #82): a hex or square shaft, or steel"),
+    ("Slip shaft spline", "the spline's teeth on top and below:", "the teeth that print lying do not bear in the layers: their 45° faces stand farther off along the turn than the involutes, so the reshaped spline is the printable one, not a strong one (#82): a hex or square slip shaft"),
+    ("Slip tube", "the spline's teeth on top and below:", "as the slip shaft's: the bore's teeth take the same 45° faces, which do not bear in the layers (#82): a hex or square slip shaft"),
     ("Slip tube", "the bore, which", "a wall typed under three lines (the default is sized); the wall field is the user's"),
     ("Gearbox half", "the posts, joined by printed pins:", "printed pins join the halves when Screws is off (#85): Screws on runs an M3 through each post into half A's floor"),
     ("Gearbox half", "the idlers' journals and shoulders, too thin round an M3 for a screw:", "where the idlers' shaft is 4 mm or less (1/12 and smaller), its journal leaves less than two lines round an M3; ranked 16 (#85)"),
@@ -989,6 +1021,11 @@ fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
         ("coupling", json!({"kind": "oldham", "bore_a": 8, "bore_b": 8})),
         ("shaft", json!({"kind": "telescoping", "profile": "hex", "size": 10, "wall": 1.2})),
         ("shaft", json!({"kind": "telescoping", "profile": "keyed", "size": 10})),
+        // The pairs a recorded design carries: the default spline pair, 6 mm, and a 10 mm pair
+        // with main's overlap typed.
+        ("shaft", json!({"kind": "telescoping", "profile": "spline"})),
+        ("shaft", json!({"kind": "telescoping", "profile": "spline", "size": 10, "overlap": 1.5})),
+        ("shaft", json!({"profile": "spline"})),
         ("shaft", json!({"kind": "stepped", "segments": "2", "profile": "keyed", "size": 10, "profile_2": "round"})),
         ("gearbox", json!({"idlers": 3, "housing": "frame", "screws": true})),
         ("axle", json!({"kind": "stub"})),

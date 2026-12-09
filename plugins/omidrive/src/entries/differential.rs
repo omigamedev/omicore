@@ -887,9 +887,11 @@ pub fn build(run: &mut Run, ctx: &Ctx, d: &Diff, at: Place, on: Option<usize>, j
         let Ring::Bevel(r) = &d.ring else { unreachable!() };
         let z0 = -c.h[0] - r.front_z() + 0.1;
         if shares_pins(d, rp) {
+            // Shifted copies of the case's first pin: from its hole to each of the ring's.
             let first = pins[0];
+            let (from, z_case) = (c.pins.at[0], round(-(c.ring_gap / 2.0 + c.pins.depth - 0.2)));
             for xy in &rp.at {
-                pins.push(run.again(first, Place::shift([xy[0], xy[1], round(z0)]).then(&at))?);
+                pins.push(run.again_by(first, at.direction([xy[0] - from[0], xy[1] - from[1], round(z0) - z_case]))?);
             }
         } else {
             pins.extend(build_pins(run, ctx, d, rp, &next(), z0, &at)?);
@@ -1181,14 +1183,16 @@ fn build_pins(run: &mut Run, ctx: &Ctx, d: &Diff, p: &Pins, stem: &str, z0: f64,
         run.print_face([0.0, round(bed), round(p.length / 2.0)])?;
         run.layers(ctx.grain("lying on a flat").up(grain::Y).load(grain::shear("the pin", grain::Z)));
     }
+    // The first in its place, the others its placement shifted: one call each, where a copy
+    // then moved takes two.
     let mut parts = Vec::new();
     for (k, xy) in p.at.iter().enumerate() {
-        let place = Place::shift([xy[0], xy[1], round(z0)]).then(at);
         if k == 0 {
-            run.place(part, place);
+            run.place(part, Place::shift([xy[0], xy[1], round(z0)]).then(at));
             parts.push(part);
         } else {
-            parts.push(run.again(part, place)?);
+            let first = p.at[0];
+            parts.push(run.again_by(part, at.direction([xy[0] - first[0], xy[1] - first[1], 0.0]))?);
         }
     }
     Ok(parts)

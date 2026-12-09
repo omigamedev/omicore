@@ -242,13 +242,16 @@ fn build_pulley(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value,
 }
 
 /// What a printer whose lines are `line` mm wide makes of a pulley's teeth: a note when they are
-/// thinner than two lines, as a fine belt's are (GT2 2 mm, MXL), which print weak or not at all.
+/// thinner than two lines, as a fine belt's are (GT2 2 mm, MXL), which print weak, and under one
+/// line, which print rounded or not at all (OmiPrint's check finds them a wall too thin).
 pub(crate) fn pulley_notes(pulley: &Pulley, line: f64) -> Vec<String> {
     match pulley.tooth_width() {
+        Some(w) if w < line - 1e-9 => vec![format!(
+            "the pulley's teeth are {w:.2} mm wide near their tips, less than one printed line of the printer profile ({line:.2} mm): they print rounded or not at all; a printer profile with a finer nozzle, or a belt of a coarser pitch, prints them"
+        )],
         Some(w) if w < 2.0 * line => vec![format!(
-            "the pulley's teeth are {w:.2} mm wide near their tips, thinner than two printed lines ({:.2} mm): they print weak, {}; a finer nozzle, or a belt of a larger pitch, prints them solid",
-            2.0 * line,
-            if w < line { "or not at all" } else { "as single lines" }
+            "the pulley's teeth are {w:.2} mm wide near their tips, thinner than two printed lines ({:.2} mm): they print weak, as single lines; a printer profile with a finer nozzle, or a belt of a coarser pitch, prints them solid",
+            2.0 * line
         )],
         _ => Vec::new(),
     }
@@ -699,10 +702,29 @@ mod tests {
 
     #[test]
     fn a_printed_pulley_says_when_its_teeth_are_thinner_than_two_lines() {
-        // GT2 2 mm at 20 teeth, its grooves 0.175 mm larger all round for printing: lands about
-        // half a millimetre wide, under two 0.42 mm lines.
+        // GT2 2 mm at 20 teeth, its grooves 0.175 mm larger all round for printing: lands 0.35 mm
+        // wide a quarter of the grooves' depth under the outside, under one 0.42 mm line.
+        let belt = *omicore::mech::BELTS.iter().find(|b| b.key == "gt2_2").unwrap();
+        let pulley = omicore::mech::Pulley { teeth: 20, belt, clear: 0.175 };
+        let w = pulley.tooth_width().unwrap();
+        assert!((w - 0.355).abs() < 0.005, "{w}");
         let notes = warnings(json!({}));
-        assert!(notes.len() == 1 && notes[0].contains("thinner than two printed lines (0.84 mm)"), "{notes:?}");
+        assert!(notes.len() == 1 && notes == super::pulley_notes(&pulley, 0.42), "{notes:?}");
+        // The note, on numbers: under one line of the profile it says so with the width and the
+        // line; under two, that they print as single lines; at two or more, nothing.
+        let width = format!("{w:.2} mm wide");
+        for line in [w + 0.01, 0.42, 0.6] {
+            let notes = super::pulley_notes(&pulley, line);
+            assert!(notes.len() == 1 && notes[0].contains(&width), "{line}: {notes:?}");
+            assert!(notes[0].contains(&format!("one printed line of the printer profile ({line:.2} mm)")), "{line}: {notes:?}");
+        }
+        for line in [w - 0.01, 0.3, 0.2, w / 2.0 + 0.01] {
+            let notes = super::pulley_notes(&pulley, line);
+            assert!(notes.len() == 1 && notes[0].contains(&width) && notes[0].contains(&format!("two printed lines ({:.2} mm)", 2.0 * line)), "{line}: {notes:?}");
+        }
+        for line in [w / 2.0 - 0.01, 0.1] {
+            assert!(super::pulley_notes(&pulley, line).is_empty(), "{line}");
+        }
         // HTD 5M's are wide; a machined pulley says nothing about printing.
         assert!(warnings(json!({"belt": "htd_5m", "teeth": 30})).is_empty());
         assert!(warnings(json!({"fit": "exact"})).is_empty());

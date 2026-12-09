@@ -1381,6 +1381,30 @@ fn hidden_bodies_are_left_out_and_picked_ones_checked() {
     }
 }
 
+/// A reference body (a machined worm, a steel shaft: "… (reference)") is not printed: the check
+/// leaves it out unless it is picked, lists it as skipped, and a picked one is checked.
+#[test]
+fn reference_bodies_are_skipped_unless_picked() {
+    let mut h = plate();
+    let (p, t) = upright(&SHELF, 10.0);
+    h.add_mesh("Worm (reference)", 0, p, t, vec![]);
+    let out = run(&mut h, "print-check", json!({})).unwrap();
+    assert_eq!((out["checked"].clone(), out["passed"].clone()), (json!(1), json!(true)), "{out}");
+    assert!(out["bodies"].as_array().unwrap().iter().all(|b| b["body"] != json!("Worm (reference)")));
+    assert_eq!(out["skipped"].as_array().map(|s| s.iter().map(|b| b["body"].clone()).collect::<Vec<_>>()), Some(vec![json!("Worm (reference)")]));
+    let out = run(&mut h, "print-check", json!({"bodies": [{"type": "body", "name": "Worm (reference)"}]})).unwrap();
+    assert_eq!((out["checked"].clone(), out["bodies"][0]["body"].clone(), out["passed"].clone()), (json!(1), json!("Worm (reference)"), json!(false)));
+    assert!(out.get("skipped").is_none());
+    // Only reference bodies shown: nothing to check, and the refusal names them.
+    let mut h = Fake::default();
+    let (p, t) = upright(&SHELF, 10.0);
+    h.add_mesh("Shaft (reference)", 0, p, t, vec![]);
+    match run(&mut h, "print-check", json!({})) {
+        Err(Failure::Input("bodies", why)) => assert!(why.contains("Shaft (reference)"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
 fn the_profiles_limits_can_be_overridden_and_test_pieces_pass() {
     // A shelf held by a 50° slope: past the 46.4° limit, within a 60° one.

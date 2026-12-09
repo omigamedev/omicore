@@ -74,7 +74,27 @@ bottom face is cut there, and the reply says by how much). The print face is mar
 - **Keyed**: round with a printed key on top, the parallel key DIN 6885 gives for the diameter.
 - **Spline**: involute teeth cut by SolidCraft's own **Shaft Spline**, about 1 mm module at 1/10,
   with a wide master tooth on top so it goes into its hub one way only. It lies on a flat at 0.9
-  of its radius.
+  of its radius, and what would lean past the printer's overhang is cut away, never added to, so
+  it still goes into a hub cut with the Shaft Spline: each side tooth loses what is under a 45°
+  face from its flank's root (all of it where less than two lines would be left), a gap's root low
+  on the round takes a roof of two 45° faces, and a low tooth's top a 45° face across it. The teeth
+  high on the round (their lower flanks no steeper than the printer prints) and the master tooth on
+  top keep both flanks and carry in the hub; a tooth lower on a side keeps its upper flank, so it
+  carries one way.
+
+  **A printed spline lying on its flat drives on few teeth.** Measured along the turn against the
+  Shaft Spline's hub (a flank counts where, the shaft turned about its axis, it meets the hub's as
+  soon as an involute's would, over half its height or more), each way, the worse way (the reply's
+  `carrying_teeth` of `of_teeth`, and in the weak teeth line):
+
+  | Size (mm)                  | 6    | 8    | 10   | 12    | 12.5 (module 0.8) | 16    | 20     | 30     |
+  |----------------------------|------|------|------|-------|-------------------|-------|--------|--------|
+  | Teeth carrying, all round  | 1/4  | 2/6  | 4/8  | 5/10  | 5/14              | 6/14  | 10/18  | 14/28  |
+  | Within 30° of the layers   | 0/2  | 0/2  | 0/2  | 1/4   | 0/4               | 1/4   | 2/6    | 2/10   |
+
+  Only the teeth within 30° of the layers carry along them; the cuts take their lower flanks, so
+  the teeth's line reads weak at every size. Where the shaft must carry, a **hex** or **square**
+  is the stronger printed choice; the spline is the one that prints and fits a Shaft Spline hub.
 
 ## Ends
 
@@ -90,8 +110,15 @@ compensation).
 The slip shaft slides in a **hex tube** lying on a face: compact round its bore, balanced as it
 turns, and printed without a roof over the bore but its own 45° one. The bore is the slip shaft's
 profile with the sliding fit on top of the hole compensation; a splined bore's top teeth would
-print in the air, so they go under a 45° roof with a short bridge across, and the master tooth's
-gap is under it, so the shaft still goes in one way.
+print in the air, so they go under a 45° roof with a bridge across no longer than the printer
+bridges (from 12 mm splines the roof rises above the major radius for it, and the tube is that much
+larger), and the master tooth's gap is under it, so the shaft still goes in one way. Its sides take
+the slip shaft's reshaped 45° faces, the sliding fit out. That reshaped spline is the printable
+one, not a strong one: square to them the faces keep the sliding fit's gap, but along the turn a
+45° face stands farther off than an involute, so the teeth that print lying do not bear in the
+layers. Of those within 30° of the layers none bears at 6 to 20 mm (one at 30 mm; the reply's
+`carrying_teeth`), and the teeth's line reads weak at every size. A **hex** or **square** slip
+shaft is the stronger printed choice.
 
 - **Travel**: the suspension's change of length and a fifth more; the slider joint has it as its
   limits, from pushed together to pulled out.
@@ -103,10 +130,10 @@ gap is under it, so the shaft still goes in one way.
 ## Bought steel shafts
 
 **Bought steel rod** makes the shaft a reference body of a 2 to 8 mm round, D or hex rod (silver
-steel, a ground shaft, hex stock), about seven times as strong in torsion as a printed one. The
-reply gives its cut length, the flat to file on a D, the holes to drill and the grooves to cut, and
-the catalogue bearings whose bore takes it. A telescoping pair's slip shaft can be the steel one,
-in a printed tube.
+steel, a ground shaft, hex stock), named `(reference)` so a print check over the design leaves it
+out, about seven times as strong in torsion as a printed one. The reply gives its cut length, the
+flat to file on a D, the holes to drill and the grooves to cut, and the catalogue bearings whose
+bore takes it. A telescoping pair's slip shaft can be the steel one, in a printed tube.
 
 ## Strength
 
@@ -140,7 +167,15 @@ yoke lying that way hangs its upper ear in the air, so OmiDrive lays the pin axe
   joint is printed. The reply gives their length. M2 or M3 screw shanks do as steel pins.
 
 Each shaft is held in its yoke by a **set screw** tapping its own thread from the top, a **cross
-pin** through the hub and the shaft (the shaft's own cross hole), or its fit.
+pin** through the hub and the shaft (the shaft's own cross hole), or its fit. Where the bore lying
+in the yoke has a flat ceiling (a D's flat, a hex's), the screw's or the pin's hole starts on two
+bridge layers square to the bore, so the ceiling is bridged either side of the hole, not left
+hanging at the bore's mouth. A hex bore whose top flat is wider than the printer bridges (the larger
+hexes) is roofed at 45° up to a short flat; its other five faces key the shaft. The set screw's
+thread then runs from the hub's outside only down to the roof, which stands over the hex's flat
+the screw bears on, and the bridge layers take a little more: 3.39 mm of thread in place of 4.73
+in a 10 mm hex's yoke at 1/10, 4.75 in place of 7.72 in a 16 mm one, 5.55 in place of 9.74 in a
+20 mm one. The least left in any yoke is 5.3 turns (a 6 mm hex's M3).
 
 ## Angles and speed
 
@@ -164,7 +199,12 @@ shafts should keep under.
 
 - **Rigid sleeve**: bored for a shaft at each end, a set screw on each.
 - **Clamp**: split along one side and squeezed onto each shaft by a screw across the slit into a
-  nut pocket: holds round shafts with no flat.
+  nut pocket: holds round shafts with no flat. Each screw head's pocket opens out of the sleeve's
+  side under a 45° roof, so no sliver of wall is left where it meets the round, and each screw sits
+  far enough from the sleeve's ends for two lines under and over its pocket, the two pockets two
+  lines apart. On small bores the sleeve grows between them for it, as little as that takes: 11 to
+  13.12 mm on 2 and 3 mm bores, 13 to 16.52 on 4 mm ones (13.5 on 3 and 5), 16 to 16.52 on 5 mm
+  ones; a length you give that is shorter is kept, and the reply warns.
 - **Jaw with a TPU spider**: two hubs whose 2 to 4 jaws interleave with a spider filling the gaps;
   it takes a little misalignment and damps shocks. Print the spider flat in TPU.
 - **Oldham**: two hubs with tongues and a disc with a slot for each, square to each other: shafts
@@ -358,13 +398,24 @@ side gears out through the tubes to two bearings at each end, where OmiWheels' *
 on: its pin through the shaft's cross hole, an M3 screw and washer in its end.
 
 The housing splits on the plane through the axle and the pinion into an upper and a lower half,
-each printed on that face: its domes rise from the bed, and every hollow inside is roofed at 45°,
-the differential's chamber up to a short flat (lowered on large rings, so its corners keep a wall).
-The neck keeps a wall over the pointed roofs of the pinion's chamber and its bearings' pocket, the
-chamber starting at the pinion's toe. Four **M3 screws** join the halves through bosses beside the
-tubes, so the housing opens to service the differential. The pumpkin is round and low. With
-**printed bushings** the half-shafts slide in the housing beside the differential and at each end,
-the bore between them clearing them.
+each printed on that face: its domes rise from the bed, and every hollow inside is roofed at 45°.
+The differential's chamber fits inside the pumpkin's round, a wall under it: a teardrop round the
+case, pointed, or up to a flat the printer bridges where the round has no room for the point, and
+round the ring and the case's flange two bands turned about the axle, their roofs 45° or steeper
+along it up to short flats (4.5 mm at the defaults), 1.5 mm clear of the ring and the flange. The
+pumpkin, its link mounts and their bolts' holes are where they were; only a large ring or spider
+grows the upper half's round, by what the warning says. The neck keeps
+a wall over the pointed roofs of the pinion's chamber and its bearings' pocket, the chamber starting
+at the pinion's toe. Four **M3 screws** join the halves through bosses beside the tubes, so the
+housing opens to service the differential; each hole is cut last, through all the half has over
+it. On short tubes (portals from 1/14, beams from 1/18) the neck stood over the boss on its side,
+whose hole OmiDrive 0.51 left closed, so no screw could go there: that boss now moves, in both
+halves, to the nearest place with two lines of wall round its hole and nothing over its screw's
+head: beside the end housing on the neck's side where there is room, else on the other side.
+Everywhere else the screws are where they were. The pinion shaft's bore through the neck's outer wall is
+pointed on top, as the pocket inside it is.
+With **printed bushings** the half-shafts slide in the housing beside the differential and at each
+end, the bore between them clearing them.
 
 - **Link mounts**: lugs under the tubes for the lower links, with one upper lug on the pumpkin for
   a 3-link, an upper **fin** for a 4-link, its M3 bolt (a threaded rod where it is long) through

@@ -339,8 +339,26 @@ pub(crate) fn extrude(run: &mut Run, name: &str, what: &str, plane: Plane, piece
     if pieces.is_empty() {
         return Ok(());
     }
+    extrude_kept(run, name, what, plane, pieces, distance, op, extra).map(|_| ())
+}
+
+/// [`extrude`], returning its sketch for [`extrude_again`]. Nothing, and None, for no pieces.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn extrude_kept(run: &mut Run, name: &str, what: &str, plane: Plane, pieces: &[Piece], distance: f64, op: Op, extra: Value) -> Result<Option<Value>, Failure> {
+    if pieces.is_empty() {
+        return Ok(None);
+    }
+    let sketch = run.sketch(&Sketch::of(format!("{name} {what} profile"), plane, pieces))?;
+    extrude_again(run, name, what, &sketch, distance, op, extra)?;
+    Ok(Some(sketch))
+}
+
+/// An extrude of a sketch an earlier one made ([`extrude_kept`]): one host call, where a sketch
+/// drawn again takes two. `extra` may pick its profiles (`profiles`) or start it further along
+/// (`start_offset`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn extrude_again(run: &mut Run, name: &str, what: &str, sketch: &Value, distance: f64, op: Op, extra: Value) -> Result<(), Failure> {
     let feature = format!("{name} {what}");
-    let sketch = run.sketch(&Sketch::of(format!("{feature} profile"), plane, pieces))?;
     let mut args = json!({"sketch": sketch, "distance": round(distance), "operation": op.word(), "name": feature});
     if op == Op::New {
         args["body_name"] = json!(name);

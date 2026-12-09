@@ -12,8 +12,42 @@
     "model": {
       "body_count": 2,
       "total": {
-        "volume_mm3": 7071.323
-      }
+        "volume_mm3": 7151.082
+      },
+      "bodies": [
+        {
+          "name": "Slip tube hex 12.3 x 44.5",
+          "volume_mm3": 4035.752,
+          "bbox": {
+            "min": [
+              -7.1014,
+              -6.15,
+              0.0
+            ],
+            "max": [
+              7.1014,
+              6.15,
+              44.5
+            ]
+          }
+        },
+        {
+          "name": "Slip shaft spline 8 x 77.5",
+          "volume_mm3": 3115.33,
+          "bbox": {
+            "min": [
+              -3.8946,
+              -3.6,
+              12.5
+            ],
+            "max": [
+              3.8946,
+              4.0,
+              90.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

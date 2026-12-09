@@ -1,0 +1,72 @@
+{
+  "entry": "worm",
+  "description": "The machined worm and wheel main recorded, the worm a printed body on a print face then, made 40 mm long: the worm's body is the reference body, unmarked, its component, the wheel and the joints kept",
+  "params": {
+    "length": 40,
+    "op": "1"
+  },
+  "design": "recorded-worm-machined.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "record": "1",
+        "bodies": [
+          "Worm m2 x1 RH (reference)",
+          "Worm wheel z30 m2 RH"
+        ],
+        "components": [
+          "Worm m2 x1 RH",
+          "Worm wheel z30 m2 RH"
+        ],
+        "print_faces": [
+          "Worm wheel z30 m2 RH"
+        ],
+        "joints": [
+          "Worm m2 x1 RH axis",
+          "Worm wheel z30 m2 RH axis"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 47918.97
+      },
+      "bodies": [
+        {
+          "name": "Worm m2 x1 RH (reference)",
+          "volume_mm3": 10917.38,
+          "bbox": {
+            "min": [
+              -12.0,
+              -12.0,
+              0.0
+            ],
+            "max": [
+              12.0,
+              12.0,
+              40.0
+            ]
+          }
+        },
+        {
+          "name": "Worm wheel z30 m2 RH",
+          "volume_mm3": 37001.59,
+          "bbox": {
+            "min": [
+              8.0663,
+              -6.6332,
+              -13.1405
+            ],
+            "max": [
+              71.9337,
+              6.6332,
+              50.8396
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "entry": "hub",
+  "description": "A 17 mm wheel adaptor on 0.28 mm layers: its wheel screw's hole ends in a cone leaning 36.9 degrees, the overhang limit, cut flat two layers under the shaft's bore",
+  "params": {
+    "style": "adaptor",
+    "hex": "17"
+  },
+  "design": "layer-0.28.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Wheel adaptor 17 x 8"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 7222.219
+      },
+      "bodies": [
+        {
+          "name": "Wheel adaptor 17 x 8",
+          "volume_mm3": 7222.219,
+          "bbox": {
+            "min": [
+              -10.315,
+              -10.315,
+              0.0
+            ],
+            "max": [
+              10.315,
+              10.315,
+              25.92
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 2e-05
+  }
+}

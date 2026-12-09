@@ -70,29 +70,75 @@ pub fn teardrop(r: f64, tip: Tip, extra: f64) -> Outline {
 /// A run of lines along the bottom, an arc, a run of lines over the top and an arc, closed; a
 /// teardrop when `length` is 0.
 pub fn tearslot(r: f64, length: f64, tip: Tip, extra: f64) -> Outline {
+    tearslot_leaning(r, length, tip, extra, FRAC_PI_4)
+}
+
+/// The lean a leaning teardrop's sides take: `lean` (radians from vertical), kept between 10°
+/// and 45°; 45° for one that is not a number. A teardrop never leans further than 45°, whatever
+/// the printer takes.
+fn side_lean(lean: f64) -> f64 {
+    if lean.is_finite() {
+        lean.clamp(10f64.to_radians(), FRAC_PI_4)
+    } else {
+        FRAC_PI_4
+    }
+}
+
+/// How far a teardrop whose sides lean `lean` from vertical ([`teardrop_leaning`]) rises above
+/// its centre: r / sin(lean) pointed, r truncated, and `extra` more. √2 r pointed at 45°.
+pub fn teardrop_top_leaning(r: f64, tip: Tip, extra: f64, lean: f64) -> f64 {
+    let lean = side_lean(lean);
+    let top = match tip {
+        // At 45° exactly as [`teardrop_top`] has it, to the last digit.
+        Tip::Pointed if lean == FRAC_PI_4 => SQRT_2 * r,
+        Tip::Pointed => r / lean.sin(),
+        Tip::Truncated => r,
+    };
+    top + stretch(extra)
+}
+
+/// The width of the flat of a truncated teardrop whose sides lean `lean` from vertical:
+/// 2 r (1 − sin lean) / cos lean, which is [`teardrop_flat`]'s 0.828 r at 45° and 1 r at 36.9°.
+pub fn teardrop_flat_leaning(r: f64, lean: f64) -> f64 {
+    let l = side_lean(lean);
+    2.0 * r * (1.0 - l.sin()) / l.cos()
+}
+
+/// A teardrop ([`teardrop`]) whose sides lean `lean` from vertical (radians) instead of 45°, for
+/// a printer whose overhang limit is steeper: its sides touch the circle where they lean so and
+/// meet r / sin(lean) above its centre, or stop at its top, a flat
+/// [`teardrop_flat_leaning`] wide. A lean over 45° is taken as 45° and one under 10° as 10°.
+pub fn teardrop_leaning(r: f64, tip: Tip, extra: f64, lean: f64) -> Outline {
+    tearslot_leaning(r, 0.0, tip, extra, lean)
+}
+
+/// A teardrop slot ([`tearslot`]) whose sides lean `lean` from vertical, as [`teardrop_leaning`]'s.
+pub fn tearslot_leaning(r: f64, length: f64, tip: Tip, extra: f64, lean: f64) -> Outline {
     if !(r > 0.0 && r.is_finite()) {
         return Vec::new();
     }
+    let lean = side_lean(lean);
     let h = if length > 1e-9 { length / 2.0 } else { 0.0 };
     let e = stretch(extra);
-    // Where the sides touch the circles: at 45° on the right one, at 135° on the left one.
-    let s = r * FRAC_1_SQRT_2;
-    let (right, left) = ([h + s, s], [-h - s, s]);
-    let y = teardrop_top(r, tip, e);
+    // Where the sides touch the circles: `lean` above the level on the right one, as far past
+    // the top of the left one. At 45° both are r / √2 out and up.
+    let (sx, sy) = if lean == FRAC_PI_4 { (r * FRAC_1_SQRT_2, r * FRAC_1_SQRT_2) } else { (r * lean.cos(), r * lean.sin()) };
+    let (right, left) = ([h + sx, sy], [-h - sx, sy]);
+    let y = teardrop_top_leaning(r, tip, e, lean);
     let mut roof = vec![right];
     if e > 0.0 {
-        roof.push([h + s, s + e]);
+        roof.push([h + sx, sy + e]);
     }
     match tip {
         Tip::Pointed if h > 0.0 => roof.extend([[h, y], [-h, y]]),
         Tip::Pointed => roof.push([0.0, y]),
         Tip::Truncated => {
-            let w = teardrop_flat(r) / 2.0;
+            let w = if lean == FRAC_PI_4 { teardrop_flat(r) / 2.0 } else { teardrop_flat_leaning(r, lean) / 2.0 };
             roof.extend([[h + w, y], [-h - w, y]]);
         }
     }
     if e > 0.0 {
-        roof.push([-h - s, s + e]);
+        roof.push([-h - sx, sy + e]);
     }
     roof.push(left);
     if h > 0.0 {
@@ -555,6 +601,62 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_leaning_teardrop_is_the_45_degree_one_at_45_and_steeper_sides_otherwise() {
+        for r in [1.0, 1.8, 2.85] {
+            for tip in [Tip::Pointed, Tip::Truncated] {
+                for extra in [0.0, 0.14] {
+                    // At 45°, and past it, the teardrop as it was, to the last digit.
+                    assert_eq!(teardrop_leaning(r, tip, extra, FRAC_PI_4), teardrop(r, tip, extra));
+                    assert_eq!(teardrop_leaning(r, tip, extra, 50f64.to_radians()), teardrop(r, tip, extra));
+                    assert_eq!(tearslot_leaning(r, 3.0, tip, extra, FRAC_PI_4), tearslot(r, 3.0, tip, extra));
+                    // On 0.28 mm layers of 0.42 mm lines the limit is 36.87°, at 35° the least a
+                    // profile's rule gives; 20° as a profile may set it.
+                    for deg in [36.87, 35.0, 20.0] {
+                        let lean = f64::to_radians(deg);
+                        let o = teardrop_leaning(r, tip, extra, lean);
+                        assert!(closes(&o), "{deg} {tip:?} {extra}");
+                        assert_eq!(loops(&o, 0.01).len(), 1);
+                        let Piece::Line(roof) = &o[1] else { panic!("a run of lines over the top") };
+                        let mut leaning = 0;
+                        for w in roof.windows(2) {
+                            let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+                            // Straight up, across the flat, or leaning `deg` from vertical, never down.
+                            let leans = dy.abs() > 1e-12 && (dx.abs().atan2(dy.abs()).to_degrees() - deg).abs() < 1e-9;
+                            assert!(dx.abs() < 1e-12 || dy.abs() < 1e-12 || leans, "{deg}: {w:?}");
+                            assert!(dx <= 1e-12, "{w:?}");
+                            leaning += usize::from(leans);
+                        }
+                        assert_eq!(leaning, 2, "{deg} {tip:?}: two sloping sides");
+                        // The sloping sides touch the circle, unstretched.
+                        if extra == 0.0 {
+                            let (a, b) = (roof[0], roof[1]);
+                            let d = (a[0] * b[1] - a[1] * b[0]).abs() / (b[0] - a[0]).hypot(b[1] - a[1]);
+                            assert!((d - r).abs() < 1e-12, "{d}");
+                        }
+                        let top = highest(&o);
+                        assert!((top - teardrop_top_leaning(r, tip, extra, lean)).abs() < 1e-12);
+                        let want = match tip {
+                            Tip::Pointed => r / lean.sin() + extra,
+                            Tip::Truncated => r + extra,
+                        };
+                        assert!((top - want).abs() < 1e-12, "{top} {want}");
+                        if tip == Tip::Truncated {
+                            let flat: Vec<f64> = points(&o).iter().filter(|p| (p[1] - top).abs() < 1e-12).map(|p| p[0]).collect();
+                            assert_eq!(flat.len(), 2);
+                            assert!(((flat[0] - flat[1]).abs() - teardrop_flat_leaning(r, lean)).abs() < 1e-12);
+                        }
+                        // Never wider than the circle, nor below it.
+                        assert!(points(&o).iter().all(|p| p[0].abs() <= r + 1e-12 && p[1] >= -r - 1e-12));
+                    }
+                }
+            }
+        }
+        // 1 r wide at the 36.87° of 0.28 mm layers: (1 - 0.6) / 0.8 each side.
+        assert!((teardrop_flat_leaning(2.0, (0.75f64).atan()) - 2.0).abs() < 1e-12);
+        assert!(teardrop_leaning(0.0, Tip::Pointed, 0.1, 0.6).is_empty());
     }
 
     #[test]

@@ -1,22 +1,46 @@
 {
   "entry": "worm",
-  "description": "Machined: one piece, standing on an end",
+  "description": "Machined: one piece, a reference body (the shape to turn and mill) with no print face and no layer lines, in its component of the worm's name",
   "params": {
     "fit": "exact"
   },
   "expect": {
     "reply": {
       "result": {
-        "print_faces": [
+        "bodies": [
+          "Worm m2 x1 RH (reference)"
+        ],
+        "components": [
           "Worm m2 x1 RH"
-        ]
+        ],
+        "machined": {
+          "body": "Worm m2 x1 RH (reference)"
+        }
       }
     },
     "model": {
       "body_count": 1,
       "total": {
         "volume_mm3": 11318.95
-      }
+      },
+      "bodies": [
+        {
+          "name": "Worm m2 x1 RH (reference)",
+          "volume_mm3": 11318.95,
+          "bbox": {
+            "min": [
+              -12.0,
+              -12.0,
+              0.0
+            ],
+            "max": [
+              12.0,
+              12.0,
+              37.6991
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

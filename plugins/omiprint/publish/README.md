@@ -119,7 +119,8 @@ Nothing in them needs support to print.
 **Print check** tells you whether a body prints without support, the way it stands on the bed,
 and if not, what would not print, where, by how much, and what would fix it. It works on any body:
 a part an Omi plugin made, or your own. Pick the bodies to check, or none to check every visible
-body, and Apply. It changes nothing, unless you ask it to mark the print face the best way up, or to
+body but reference ones (a bought or machined part an Omi command shows, named "… (reference)",
+which the reply lists as skipped; pick one to check it), and Apply. It changes nothing, unless you ask it to mark the print face the best way up, or to
 mark the problems.
 
 ![A bracket with its problems marked, and the same bracket fixed](images/print-check.png)

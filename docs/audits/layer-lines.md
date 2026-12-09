@@ -128,6 +128,9 @@ The share of strength kept across the layers:
 | PA, PC | 0.5 | assumed |
 | TPU | none | its layers bond well |
 
+TPU makes no load weak by its layers, but a load declared short of what it carries (`short`) is
+weak in TPU as in any material: before #93 the TPU rule came first and called it strong.
+
 ### Research behind them
 
 The sources below were checked for this audit. Each is marked by how far it was read: opened in
@@ -253,7 +256,8 @@ OmiDrive's `ACCEPTED_WEAK` cites the ranked numbers above, under issue #85.
   stubs' and the stub axle's hex screws.
 - **22**: the Oldham tongue with bores of 8 mm and more (its width is held to the printer's
   bridge); the in-place U-joint pins and the cross ring, at 45°; the keyed shaft's key, in a plain, stepped or slip shaft (and #82);
-  a plain spline's teeth (a telescoping pair's overlap sizes them); a slip tube's wall typed under
+  a plain spline's teeth, the line giving the teeth that carry of all; the slip shaft's and the
+  slip tube's spline teeth, which print lying and do not bear in the layers (#82); a slip tube's wall typed under
   three lines.
 - **The gearbox's posts with printed pins** (#85): Screws on runs an M3 through each into half A's
   floor.
@@ -410,7 +414,7 @@ the accepted list's.
 |---|---|---|---|---|---|
 | shaft | shaft (hex, round, D, double D, square) | lying on a flat (+Y up) | twisted about a lying axis; a cross hole's pin, standing | strong | — |
 | shaft | keyed shaft | as above | the key stands on top, bent across the layers | **weak** (22, #82) | the key drawn at 3 o'clock |
-| shaft | spline shaft | as above | the teeth top and bottom stand, sheared | sized in a telescoping pair (overlap ≥ ¾ of the size); **weak** plain (22) | hex or steel |
+| shaft | spline shaft | as above | the teeth within 30° of the layers stand, sheared; reshaped to print (#82), a tooth counted where, turned about the axis, its flank meets its mate as soon as an involute's would (measured along the turn, at one radius) over half its height, each way, the worse way: in a telescoping pair the 45° faces stand farther off along the turn, so 0 of the 2 in that band bear at 6, 8 and 10 mm, 0 of 4 at 12, 12.5 (module 0.8 at 1/16) and 16, 0 of 6 at 20, 1 of 10 at 30; a plain shaft, cut only, 0 at 6, 8, 10 and 12.5, 1 at 12 and 16, 2 at 20 and 30 (all round against the Shaft Spline's hub 1 of 4 teeth at 6, 2 of 6 at 8, 4 of 8 at 10, 5 of 10 at 12, 5 of 14 at 12.5, 6 of 14 at 16, 10 of 18 at 20, 14 of 28 at 30) | **weak** at every size, the line giving the count: plain (22), and the slip shaft and its tube (#82: the teeth that print lying do not bear in the layers); the overlap is main's 1.5 times the size; main sized the pair on a third of all teeth | hex or square, or steel |
 | shaft | slip tube | lying on a face | twisted, lying; the bore pushed open by the slip shaft, lying | sized: three lines of wall or more (the default 1.6 mm); **weak** with a wall typed thinner (22) | — |
 | ujoint | yokes | lying on a flat | the hub twisted and the ears bent in the layers; the ears' pin holes and the bore pushed open, lying; the set screw standing | strong; holes sized by their wall: the ring and the ears give each pin hole three lines at every scale | — |
 | ujoint | yokes and cross ring, pins in place | lying, printed together | the pins and the ring's sides at 45° | **weak** (22) | filament or steel pins |
@@ -550,7 +554,7 @@ standing on its marked print face, with the default profile (PETG, 0.2 mm layers
 |---|---|---|---|
 | OmiPower | Motor cradle TT | the 3 mm walls, 24.5 mm over the base, 8.2 thicknesses; roughly 18 N | yes: P14 |
 | OmiChassis | Body post 6 × 60 | the post 4.5 mm up, over its foot, 6.72 mm thick under 58.5 mm, 8.7 thicknesses; roughly 16.2 N (7.6 N before it flared) | yes, and sized: OmiChassis 2 flares it to carry across its layers what the plain post carries along them; the check's rough force is against the bent post's breaking stress, not against the plain post |
-| OmiDrive | Steel shaft round 5 × 60 | standing, 17 thicknesses | not a printed part: the `shaft-steel` case marks no print face, so the fleet checks its steel reference as well |
+| OmiDrive | Steel shaft round 5 × 60 | standing, 17 thicknesses | not a printed part: the `shaft-steel` case marks no print face, so the fleet checked its steel reference as well. Since OmiDrive's print-defects pass (#82) its body is `Steel shaft round 5 x 60 (reference)`, as OmiChassis's bought parts are, and the fleet leaves it out |
 
 **Quiet by kind**
 - **Gears, hubs, cups and races.** Their weakest neck is under 2 thicknesses. This holds for the

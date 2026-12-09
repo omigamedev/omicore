@@ -19,7 +19,9 @@ gear = omigears.entry
 # them, and no build here makes them again: OmiGears 0.50.3's recorded-spur.sc (its defaults),
 # recorded-herringbone.sc, recorded-bevel.sc, recorded-pair-moved.sc (a spur and its 30-tooth mate,
 # unjoined, turned a quarter and lifted 100 mm) and recorded-gearbox.sc (a planetary gearbox, its
-# sun turned 100 degrees), and OmiGears 0.50.2's recorded-spur-0.50.2.sc.
+# sun turned 100 degrees), and OmiGears 0.50.2's recorded-spur-0.50.2.sc; main 27ebb5f's
+# recorded-worm-machined.sc (a machined worm with a 6 mm bore and its 30-tooth wheel, the worm a
+# printed body then, on a print face).
 fixtures = {
     # This build's: a spur with a custom fit and a D bore, and one sized by a diametral pitch.
     "recorded-spur-custom.sc": [gear("spur", {"fit": "custom", "backlash": 0.05, "clearance": 0.1, "bore": 5, "bore_shape": "d"})],
@@ -72,8 +74,8 @@ cases = [
     ("internal", "internal", "Defaults: a 60-tooth ring", {}, None, faces("Internal gear z60 m2"), None),
     ("internal-pinion", "internal", "A ring with a 20-tooth pinion in mesh inside it", {"pinion_teeth": 20, "bore": 6}, None, None, None),
     ("internal-64p", "internal", "A 64P ring and its 20-tooth pinion, printed: the reply says what a 0.4 mm nozzle makes of their teeth, as a spur's does, the pinion's tips the narrower", {"tooth_size": "64p", "pinion_teeth": 20}, None, {"warnings": [
-        "module 0.396875 is small for a 0.4 mm nozzle: 1 or more prints cleanly, 1.5 to 2 best (or use a 0.25 mm nozzle)",
-        "the teeth's tips are 0.17 mm wide, less than one printed line (0.45 mm), so they print rounded: use a larger module or more teeth",
+        "module 0.396875 is small for a 0.4 mm nozzle: 1 or more prints cleanly, 1.5 to 2 best (or use a printer profile with a finer nozzle)",
+        "the teeth's tips are 0.17 mm wide, less than one printed line of the printer profile (0.42 mm, a 0.4 mm nozzle), so they print rounded or not at all: a printer profile with a finer nozzle, or a coarser pitch (a larger module), prints them",
     ]}, None),
     ("rack", "rack", "Defaults: a rack and its 16-tooth pinion", {}, None, faces("Rack m2 x20", "Pinion z16 m2"), None),
     ("rack-only", "rack", "A rack alone", {"pinion_teeth": 0, "teeth": 12}, None, None, None),
@@ -88,7 +90,8 @@ cases = [
     ("worm-two-starts", "worm", "Two starts, left hand", {"starts": 2, "hand": "left"}, None, None, None),
     ("worm-with-wheel", "worm", "A worm and its 30-tooth wheel in mesh", {"wheel_teeth": 30}, None, None, None),
     ("worm-bore", "worm", "A printed worm's 5 mm bore, a teardrop either way up in its halves, and the filament pins beside it", {"bore": 5}, None, faces("Worm m2 x1 RH half 1", "Worm m2 x1 RH half 2"), None),
-    ("worm-machined", "worm", "Machined: one piece, standing on an end", {"fit": "exact"}, None, faces("Worm m2 x1 RH"), None),
+    ("worm-machined", "worm", "Machined: one piece, a reference body (the shape to turn and mill) with no print face and no layer lines, in its component of the worm's name", {"fit": "exact"}, None, {"bodies": ["Worm m2 x1 RH (reference)"], "components": ["Worm m2 x1 RH"], "machined": {"body": "Worm m2 x1 RH (reference)"}}, None),
+    ("worm-edit-machined", "worm", "The machined worm and wheel main recorded, the worm a printed body on a print face then, made 40 mm long: the worm's body is the reference body, unmarked, its component, the wheel and the joints kept", {"length": 40, "op": "1"}, "recorded-worm-machined.sc", {"record": "1", "bodies": ["Worm m2 x1 RH (reference)", "Worm wheel z30 m2 RH"], "components": ["Worm m2 x1 RH", "Worm wheel z30 m2 RH"], "print_faces": ["Worm wheel z30 m2 RH"], "joints": ["Worm m2 x1 RH axis", "Worm wheel z30 m2 RH axis"]}, None),
     ("worm-wheel", "worm-wheel", "Defaults: a 30-tooth wheel for a single-start worm", {}, None, faces("Worm wheel z30 m2 RH"), None),
     ("cycloidal", "cycloidal", "Defaults: a 60-tooth wheel and its 10-leaf pinion", {}, None, faces("Cycloidal gear z60 m1", "Cycloidal gear z10 m1"), None),
     ("cycloidal-mate-bore", "cycloidal", "The mate's bore given without Build the mating gear, which is on unless turned off: kept", {"mate_bore": 5}, None, None, None),

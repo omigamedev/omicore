@@ -10,7 +10,7 @@ use crate::{Failure, Host};
 use omicore::bore::{bore_fields, Bore, Shape, BORE};
 use omicore::grain::{self, Grain};
 use omicore::hardware::{self, Bearing, Clearance, Head, Nut, NutEntry, Size, BEARINGS};
-use omicore::kit::{flat_top_hex, hanging_hole, teardrop, Tip, Void};
+use omicore::kit::{flat_top_hex, hanging_hole, teardrop_leaning, teardrop_top_leaning, Tip, Void};
 use omicore::model::{Place, Run};
 use omicore::outline::{Piece, P};
 use omicore::schema::{choice, num, opt, Entry, Opt, Params, When};
@@ -93,6 +93,9 @@ pub struct Screw {
     pub nut: bool,
     /// For a clamp, how far from the axis it crosses the slit.
     pub x: f64,
+    /// How far under the collar's middle a set screw with a nut sits, so that its clearance hole
+    /// stays a layer under the collar's top (0: in the middle).
+    pub drop: f64,
 }
 
 /// Everything a hub is built from, worked out and checked.
@@ -134,10 +137,30 @@ impl HubPlan {
         }
     }
 
+    /// A hexagon or square bore through the hex, which opens on the bed as itself, larger by the
+    /// chamfer ([`build`]'s foot).
+    fn polygon_mouth(&self) -> bool {
+        self.style != Style::Adaptor && self.bearing.is_none() && matches!(self.bore.shape, Shape::Hex | Shape::Square) && self.bore.is_some()
+    }
+
+    /// How far from the axis the hole's mouth on the bed reaches, with its chamfer: a circle the
+    /// chamfer wider than [`HubPlan::mouth`], or a hexagon or square bore's polygon larger by the
+    /// chamfer, out to its corners (which come out by the chamfer over the cosine of half the angle
+    /// between them, not by the chamfer).
+    fn mouth_reach(&self, ce: f64) -> f64 {
+        if self.polygon_mouth() {
+            let sides = if self.bore.shape == Shape::Hex { 6.0 } else { 4.0 };
+            ((self.bore.size + self.bore.clearance) / 2.0 + ce) / (PI / sides).cos()
+        } else {
+            self.mouth() + ce
+        }
+    }
+
     /// Where the hex's print face is marked, on the flat ring of its foot, and how deep in it
-    /// ([`omicore::kit::print_point`]); none when the chamfers leave no ring to print on.
+    /// ([`omicore::kit::print_point`]); none when the chamfers leave no ring to print on. The ring
+    /// is taken outside the mouth's farthest reach, a polygon mouth's corners included.
     pub fn print_point(&self, ce: f64) -> Option<(P, f64)> {
-        foot_point(self.hex.af, self.mouth(), ce)
+        foot_point(self.hex.af, self.mouth_reach(ce) - ce, ce)
     }
 }
 
@@ -219,6 +242,75 @@ pub fn washer(size: Size, hole: f64) -> Washer {
     let sized = || hardware::WASHERS.iter().filter(|w| w.thread == size);
     sized().find(|w| w.outer >= hole + 2.0 * ring - 1e-9).or_else(|| sized().next_back()).map_or((size.diameter() + 0.3, 2.0 * size.diameter(), "washer", 0.2 * size.diameter()), |w| (w.inner, w.outer, w.standard, w.thickness))
 }
+
+/// How far the sides of a hub's teardrops lean from vertical, radians: 45°, or a quarter degree
+/// inside the printer's overhang limit when that is less, so that a flat side never reads past the
+/// limit by the mesh's rounding. 45° on the default profile (its limit 46.4°) and on a limit of
+/// 45° itself, as main drew them: the quarter degree applies only under 45°.
+pub fn hole_lean(ctx: &Ctx) -> f64 {
+    if ctx.printer.overhang < 45.0 - 1e-9 {
+        ctx.lean().min((ctx.printer.overhang - HOLE_LEAN_INSIDE).to_radians())
+    } else {
+        ctx.lean()
+    }
+}
+
+/// How far from the axis a set screw's hole `r` wide each side, coming along -Y into `bore` (drawn
+/// turned half a turn, as the hub draws it), has met the bore across its whole width: the least
+/// distance from the axis of the bore's edge on the -Y side over |x| <= r. A flat as wide as the
+/// hole gives its own distance; a round bore its radius's chord, √(R² - r²). The hole's half-width
+/// is taken at most 0.9 of the bore's round radius (the inscribed one), so a hole wider than the
+/// bore never runs to its middle.
+///
+/// Only a round bore and a D's or double D's curving away beside the hole leave the crescent of
+/// skin this runs past. A hexagon or square bore turns a flat to the screw, and a keyway its slot:
+/// their corners beside it come nearer the axis, so running past them would take the hole on
+/// towards (or past) the axis and cut the corners the shaft and key bear on. Those stop 0.3 mm past
+/// the wall straight ahead, as main had them.
+pub fn set_screw_reach(bore: &Bore, r: f64) -> f64 {
+    let ahead = bore.wall(-PI / 2.0, PI);
+    if !matches!(bore.shape, Shape::Round | Shape::D | Shape::DoubleD) {
+        return ahead;
+    }
+    let half = r.min(0.9 * (bore.size + bore.clearance) / 2.0);
+    let mut least = ahead;
+    for piece in bore.outline([0.0, 0.0], PI) {
+        let mut pts = piece.sample(0.01);
+        if matches!(piece, Piece::Closed(_) | Piece::Circle { .. }) {
+            if let Some(&first) = pts.first() {
+                pts.push(first);
+            }
+        }
+        // Each segment clipped to |x| <= half: its nearest point is an end of what is left.
+        for w in pts.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let dx = b[0] - a[0];
+            let (mut t0, mut t1) = (0.0f64, 1.0f64);
+            if dx.abs() < 1e-12 {
+                if a[0].abs() > half + 1e-9 {
+                    continue;
+                }
+            } else {
+                let (u, v) = ((-half - a[0]) / dx, (half - a[0]) / dx);
+                t0 = t0.max(u.min(v));
+                t1 = t1.min(u.max(v));
+                if t0 > t1 {
+                    continue;
+                }
+            }
+            for t in [t0, t1] {
+                let y = a[1] + t * (b[1] - a[1]);
+                if y < 0.0 {
+                    least = least.min(-y);
+                }
+            }
+        }
+    }
+    least
+}
+
+/// How far inside the overhang limit a teardrop's sides stay, degrees.
+pub const HOLE_LEAN_INSIDE: f64 = 0.25;
 
 /// A set screw's nut slot, dropped in from the collar's top: its width across the screw and its
 /// thickness along it, as drawn.
@@ -333,13 +425,13 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
                     let hole = hardware::compensated(size.clearance(Clearance::Medium), pr.hole_comp) / 2.0;
                     let x = reach + 1.0 + hole;
                     let head = hardware::counterbore(size, Head::Iso4762).map_or(2.0 * d, |c| c.diameter) + pr.hole_comp;
-                    plan.screw = Some(Screw { size, z: 0.0, nut, x });
+                    plan.screw = Some(Screw { size, z: 0.0, nut, x, drop: 0.0 });
                     let radius = (x + head / 2.0 + 1.0).max(corners);
                     (radius, head + 2.0, radius)
                 }
                 _ => {
                     let wall = if nut { 0.8 + nut_dims.height + 0.3 + 1.2 } else { 1.5 * d + 0.8 };
-                    plan.screw = Some(Screw { size, z: 0.0, nut, x: 0.0 });
+                    plan.screw = Some(Screw { size, z: 0.0, nut, x: 0.0, drop: 0.0 });
                     let least = if nut { nut_dims.across_flats + 2.6 } else { 2.0 * d + 3.0 };
                     // The nut's slot is square: its outer corners, not its middle, come nearest
                     // the collar's side, and keep two lines of wall there.
@@ -414,6 +506,49 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
             let bottom = wheel.map_or(thickness, |(_, hole, depth)| (depth + hole / 2.0 + 1.0).max(thickness)).max(thickness + cone);
             if let Some(s) = plan.screw.as_mut() {
                 s.z = (bottom + thickness + length) / 2.0;
+                // A set screw's clearance for its nut stays a layer under the collar's top. On a
+                // steep profile (sides under 45°) it is pointed (a flat-topped one reads as a 90°
+                // overhang where its roof meets the collar's side), its point rising r / sin(lean):
+                // the screw comes down as far as that needs, while all of the hole stays over the
+                // bottom (0.38 mm on a 24 mm adaptor on 0.28 mm layers). Where even that is not
+                // enough, a collar left at 0 grows by what is missing, to whole layers; a typed one
+                // keeps its length, and the reply says by how much the hole rises too high.
+                let lean = hole_lean(ctx);
+                if nut && style != Style::Clamp {
+                    let clear = hardware::compensated(size.clearance(Clearance::Medium), pr.hole_comp) / 2.0;
+                    let steep = lean < std::f64::consts::FRAC_PI_4 - 1e-9;
+                    let tip = if steep || clear < 2.5 { Tip::Pointed } else { Tip::Truncated };
+                    let rise = teardrop_top_leaning(clear, tip, pr.layer / 2.0, lean);
+                    let fits = |length: f64| thickness + length - pr.layer - rise;
+                    if fits(length) < s.z - 1e-9 {
+                        let short = bottom + clear - fits(length);
+                        if short > 1e-9 {
+                            let need = ctx.layers(length + short);
+                            if p.num("collar") > 0.0 {
+                                let top = thickness + length;
+                                let over = bottom + clear + rise - top;
+                                let how = if over > 1e-9 { format!("rises {over:.2} mm through the collar's top") } else { format!("comes within {:.2} mm of the collar's top, under a layer ({} mm)", -over, pr.layer) };
+                                plan.warnings.push(format!("collar is {length} mm: the set screw's clearance for its nut, its top leaning {:.1}°, {how}; a collar of {need} mm keeps it a layer under", lean.to_degrees()));
+                            } else {
+                                length = need;
+                                plan.collar = Some((radius, length, cone));
+                                s.z = (bottom + thickness + length) / 2.0;
+                            }
+                        }
+                        let lowest = bottom + clear;
+                        let at = if fits(length) >= lowest { (fits(length) * 1e6).floor() / 1e6 } else { lowest };
+                        if at < s.z {
+                            s.drop = s.z - at;
+                            s.z = at;
+                            plan.warnings.push(format!(
+                                "the set screw sits {:.2} mm under the collar's middle, at {:.2} mm from the hex's end: its nut's clearance hole, its top leaning {:.1}° for the printer's overhang limit, stays a layer under the collar's top",
+                                s.drop,
+                                s.z,
+                                lean.to_degrees()
+                            ));
+                        }
+                    }
+                }
             }
             bore.check(&BORE, radius)?;
             // Wherever the bore shares a height with the hex, the hex's flats must leave it a wall
@@ -435,7 +570,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
     let ce = ctx.bed_chamfer();
     if plan.print_point(ce).is_none() {
         let (field, what) = if style == Style::Adaptor { ("hex", "is too small for its wheel screw's hole") } else { ("bore", "is too large") };
-        let mouth = 2.0 * (plan.mouth() + ce);
+        let mouth = 2.0 * plan.mouth_reach(ce);
         return Err(Failure::Input(field, format!("{what}: the hole's mouth on the bed is {mouth:.2} mm across with its {ce} mm chamfer, and leaves the {af} mm hex's foot ({:.2} across its flats) no flat ring to print on", af - 2.0 * ce)));
     }
     Ok(plan)
@@ -555,7 +690,16 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     // The hex's foot: its outline smaller by the chamfer, rising at 45° to full size; and the
     // hole's mouth on the bed, round (a tapered extrude takes no corner where an arc meets a
     // line), its chamfer wider, narrowing to the hole as the foot rises. Then the hex.
-    let s = run.sketch(&Sketch::of(format!("{name} foot profile"), Plane::Across(0.0), &foot(af, plan.mouth(), ce)))?;
+    // A hexagon or square bore opens as itself, larger by the chamfer: a round mouth narrows to a
+    // circle round the bore's corners, under which the hex's first layer over the bore's flats
+    // hung flat beside the chamfer, an overhang the print check reads at 90° where the chamfer
+    // is past the limit (0.28 mm layers, a 35° limit). All lines, it tapers to the bore exactly.
+    let mut foot_pieces = foot(af, plan.mouth(), ce);
+    if plan.polygon_mouth() {
+        foot_pieces.truncate(1);
+        foot_pieces.extend(Bore { size: plan.bore.size + 2.0 * ce, ..plan.bore }.outline([0.0, 0.0], PI));
+    }
+    let s = run.sketch(&Sketch::of(format!("{name} foot profile"), Plane::Across(0.0), &foot_pieces))?;
     let body = run.feature("solid.extrude", json!({"sketch": s, "distance": round(ce), "taper": "45 deg", "operation": "new", "name": format!("{name} foot"), "body_name": name}))?;
     let mut hex_pieces = vec![closed(&tidy(&hexagon(af, [0.0, 0.0])))];
     hex_pieces.extend(through.iter().cloned());
@@ -605,7 +749,36 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         let clear = hardware::compensated(size.clearance(Clearance::Medium), pr.hole_comp) / 2.0;
         let pilot = hardware::machine_screw_cad_hole(size, hardware::ENGAGEMENT, pr.hole_comp).unwrap_or(d) / 2.0;
         let tip = |r: f64| if r < 2.5 { Tip::Pointed } else { Tip::Truncated };
-        let tear = |r: f64, at: P| -> Vec<Piece> { omicore::outline::moved(&teardrop(r, tip(r), pr.layer / 2.0), omicore::outline::Move::at(0.0, at)) };
+        // Teardrops whose sides lean 45°, or a quarter degree inside the printer's overhang limit
+        // when that is less (36.6° on 0.28 mm layers), where a 45° side and the flat it holds
+        // overhang: a flat side at the limit itself reads past it by a hair once meshed (36.9°
+        // against 36.87° on a 17 mm hex's M4 pilot).
+        let lean = hole_lean(ctx);
+        let tear = |r: f64, at: P| -> Vec<Piece> { omicore::outline::moved(&teardrop_leaning(r, tip(r), pr.layer / 2.0, lean), omicore::outline::Move::at(0.0, at)) };
+        // A screw's clearance teardrop that goes on into a wider void (its head's counterbore, its
+        // nut's pocket) whose roof is `roof` over its centre: pointed where its tip stays under
+        // that roof, else flat at its top, so that it never notches the roof into two shelves each
+        // held on one side (on steep profiles, where the pointed tip rises r / sin(lean)).
+        let tear_under = |r: f64, at: P, roof: Option<f64>| -> Vec<Piece> {
+            let tip = match (tip(r), roof) {
+                (Tip::Pointed, Some(roof)) if teardrop_top_leaning(r, Tip::Pointed, pr.layer / 2.0, lean) > roof - 1e-9 => Tip::Truncated,
+                (tip, _) => tip,
+            };
+            omicore::outline::moved(&teardrop_leaning(r, tip, pr.layer / 2.0, lean), omicore::outline::Move::at(0.0, at))
+        };
+        // A set screw's clearance, out through the collar's side: on a steep profile (sides under
+        // 45°) pointed wherever its point stays a layer under the collar's top, not flat-topped.
+        // The flat roof meets the collar's round side in an edge SolidCraft meshes up to 0.013 mm
+        // off the roof's plane, a facet leaning 52.8° that the print check joins to the roof and
+        // reads as a 90° overhang (a 24 mm hex's M5 on 0.28 mm layers); a point has no such edge.
+        // At 45° the hole is as main drew it.
+        let tear_out = |r: f64, at: P, roof: f64| -> Vec<Piece> {
+            let tip = match tip(r) {
+                Tip::Truncated if lean < std::f64::consts::FRAC_PI_4 - 1e-9 && teardrop_top_leaning(r, Tip::Pointed, pr.layer / 2.0, lean) <= roof + 1e-9 => Tip::Pointed,
+                tip => tip,
+            };
+            omicore::outline::moved(&teardrop_leaning(r, tip, pr.layer / 2.0, lean), omicore::outline::Move::at(0.0, at))
+        };
         let nut = Nut::Iso4032.dims(size).unwrap_or(hardware::NutDims { across_flats: 2.0 * d, height: 0.8 * d });
         if plan.style == Style::Clamp {
             // The slit, from the bore out through the collar along +X, down to the cone's top: the
@@ -621,15 +794,18 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             let head = hardware::counterbore(size, Head::Iso4762).unwrap_or(hardware::Counterbore { diameter: 2.0 * d, depth: d });
             let jaw = side - SLIT / 2.0;
             let sink = (jaw - 1.5 * d).max(0.0);
-            cut(&mut run, "screw hole", Plane::Facing(PI / 2.0, radius + 0.5), &tear(clear, [-x, sc.z]), radius + 0.5 + SLIT, json!({"direction": "negative"}))?;
+            let head_r = hardware::compensated(head.diameter, pr.hole_comp) / 2.0;
+            let head_roof = (sink > 0.0).then(|| teardrop_top_leaning(head_r, tip(head_r), pr.layer / 2.0, lean));
+            cut(&mut run, "screw hole", Plane::Facing(PI / 2.0, radius + 0.5), &tear_under(clear, [-x, sc.z], head_roof), radius + 0.5 + SLIT, json!({"direction": "negative"}))?;
             if sink > 0.0 {
-                cut(&mut run, "screw head", Plane::Facing(PI / 2.0, radius + 0.5), &tear(hardware::compensated(head.diameter, pr.hole_comp) / 2.0, [-x, sc.z]), radius + 0.5 - side + sink, json!({"direction": "negative"}))?;
+                cut(&mut run, "screw head", Plane::Facing(PI / 2.0, radius + 0.5), &tear(head_r, [-x, sc.z]), radius + 0.5 - side + sink, json!({"direction": "negative"}))?;
             }
             if sc.nut {
                 let pocket = hardware::pocket_width(nut.across_flats, NutEntry::Face) + pr.hole_comp;
                 let depth = hardware::pocket_depth(nut.height, 0.0) + 0.0;
                 cut(&mut run, "nut pocket", Plane::Facing(-PI / 2.0, radius + 0.5), &omicore::outline::moved(&flat_top_hex(pocket), omicore::outline::Move::at(0.0, [x, sc.z])), radius + 0.5 - side + depth, json!({"direction": "negative"}))?;
-                cut(&mut run, "screw clearance", Plane::Axial, &tear(clear, [x, sc.z]), radius + 0.5, json!({}))?;
+                // The pocket's flat top lies half its width over the screw's axis.
+                cut(&mut run, "screw clearance", Plane::Axial, &tear_under(clear, [x, sc.z], Some(pocket / 2.0)), radius + 0.5, json!({}))?;
                 hardware.push(format!("1 × {} hex nut (ISO 4032)", size.name()));
             } else {
                 // The thread, round (a teardrop would leave the screw nothing to cut at its top).
@@ -643,9 +819,13 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             // A set screw along -Y into the bore; its nut in a slot from the collar's top.
             let from = radius + 0.5;
             // The bore is drawn turned half a turn, so its flat faces -Y, where the screw comes from.
-            let into = from - plan.bore.wall(-PI / 2.0, PI) + 0.3;
+            // The hole runs 0.3 mm past where the bore's edge meets it across its whole width, not
+            // only at its middle: a round bore curves away beside the hole, and a hole that stops
+            // 0.3 mm past its nearest point left a crescent of skin each side (0.02 mm thick where
+            // it was read, 0.14 at its widest, on a 24 mm hex's M5 into a 12 mm bore).
+            let into = |r: f64| from - set_screw_reach(&plan.bore, r) + 0.3;
             if sc.nut {
-                cut(&mut run, "set screw hole", Plane::Facing(-PI / 2.0, from), &tear(clear, [0.0, sc.z]), into, json!({"direction": "negative"}))?;
+                cut(&mut run, "set screw hole", Plane::Facing(-PI / 2.0, from), &tear_out(clear, [0.0, sc.z], plan.height() - sc.z - pr.layer), into(clear), json!({"direction": "negative"}))?;
                 let (w, th) = nut_slot(size, pr.hole_comp);
                 let y = plan.bore.reach() + 0.8 + th / 2.0;
                 let bottom = sc.z - w / 2.0;
@@ -653,11 +833,14 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
                 cut(&mut run, "nut slot", Plane::Across(bottom), &[closed(&tidy(&rect))], t + length - bottom + 0.5, json!({}))?;
                 hardware.push(format!("1 × {} hex nut (ISO 4032)", size.name()));
             } else {
-                cut(&mut run, "set screw thread", Plane::Facing(-PI / 2.0, from), &[Piece::Circle { c: [0.0, sc.z], r: round(pilot) }], into, json!({"direction": "negative"}))?;
+                cut(&mut run, "set screw thread", Plane::Facing(-PI / 2.0, from), &[Piece::Circle { c: [0.0, sc.z], r: round(pilot) }], into(round(pilot)), json!({"direction": "negative"}))?;
             }
             let l = [3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0].into_iter().find(|l| *l >= radius - plan.shaft / 2.0 - 0.5).unwrap_or(12.0);
             hardware.push(format!("1 × {} × {l} set screw, cup point (ISO 4029)", size.name()));
             out["set_screw"] = json!({"size": size.name(), "length_mm": l, "holds_in": if sc.nut { "nut" } else { "the print" }});
+            if sc.drop > 0.0 {
+                out["set_screw"]["drop_mm"] = json!(round(sc.drop));
+            }
         }
     }
     // An adaptor is bored from its ends: the shaft from the collar's top, the wheel's screw from the
@@ -667,7 +850,13 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         let floor = depth + hole / 2.0 + 1.0;
         cut(&mut run, "shaft bore", Plane::Across(floor), &plan.bore.outline([0.0, 0.0], PI), top - floor + 0.5, json!({}))?;
         cut(&mut run, "wheel screw", Plane::Across(ce), &[Piece::Circle { c: [0.0, 0.0], r: round(hole / 2.0) }], depth - ce, json!({}))?;
-        cut(&mut run, "wheel screw end", Plane::Across(depth), &[Piece::Circle { c: [0.0, 0.0], r: round(hole / 2.0) }], round(hole / 2.0 - 0.05), json!({"taper": "-45 deg"}))?;
+        // The cone leans as the collar's does: 45°, or the overhang limit when that is less; where
+        // that steeper cone would leave less floor under the bore than two layers, 0.6 mm at
+        // least, it stops there, a small flat roof (main's 45° cone left 1.05 mm).
+        let lean = ctx.lean();
+        let floor_least = (2.0 * pr.layer).max(0.6);
+        let cone = if lean < std::f64::consts::FRAC_PI_4 { round(((hole / 2.0 - 0.05) / lean.tan()).min(floor - depth - floor_least)) } else { round(hole / 2.0 - 0.05) };
+        cut(&mut run, "wheel screw end", Plane::Across(depth), &[Piece::Circle { c: [0.0, 0.0], r: round(hole / 2.0) }], cone, json!({"taper": format!("-{} deg", round(lean.min(std::f64::consts::FRAC_PI_4).to_degrees()))}))?;
         let WheelLength { length: l, hub, engaged } = plan.wheel_length.unwrap_or(WheelLength { length: depth, hub: 0.0, engaged: depth });
         hardware.push(format!("1 × {} × {l} socket head screw (ISO 4762) through the wheel's centre: its washer and {} mm hub, then {} mm into the hex", ws.name(), short(hub), short(engaged)));
         // Under its head, a washer that spans the wheel's centre hole: the axle's clearance hole
@@ -703,8 +892,16 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         if !ctx.preview {
             for (k, layer) in hanging_hole([0.0, 0.0], hole / 2.0, &Void::Circle { c: [0.0, 0.0], r: seat / 2.0 }, roof, pr.layer).iter().enumerate() {
                 if !layer.outline.is_empty() && layer.z.0 < upper - 1e-9 {
-                    cut(&mut run, &format!("seat bridge {}", k + 1), Plane::Across(layer.z.0), &layer.outline, layer.z.1 - layer.z.0, json!({}))?;
-                    from = layer.z.1;
+                    // A layer that would leave less than a layer under the upper seat goes on up
+                    // into it: else a sliver that thin is left round the next one (0.14 mm on 0.28
+                    // mm layers under a 12 mm hex's MR85 seats), too thin to print.
+                    let last = upper - layer.z.1 < pr.layer - 1e-9;
+                    let top = if last { upper.max(layer.z.1) } else { layer.z.1 };
+                    cut(&mut run, &format!("seat bridge {}", k + 1), Plane::Across(layer.z.0), &layer.outline, top - layer.z.0, json!({}))?;
+                    from = top;
+                    if last {
+                        break;
+                    }
                 }
             }
         }

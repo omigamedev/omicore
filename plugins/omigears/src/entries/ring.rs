@@ -164,7 +164,7 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Res
         // module, and the narrower of their tips is the one that prints rounded first.
         let pinion_land = pinion.iter().map(|w| w.gear.tooth().map_or(0.0, |t| 2.0 * t.tip.0 * t.tip.1));
         let land = std::iter::once(ring.tip_land().unwrap_or(0.0)).chain(pinion_land).filter(|l| *l > 0.0).fold(f64::INFINITY, f64::min);
-        warn(&mut out, print_notes(module, if land.is_finite() { land } else { 0.0 }));
+        warn(&mut out, print_notes(module, if land.is_finite() { land } else { 0.0 }, &ctx.printer));
     }
     run.finish(&mut out)?;
     Ok(out)
@@ -289,7 +289,7 @@ fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     merge(&mut out, json!({"planets_note": "the planets are placements of one component, so they share its body: change one and all change"}));
     if fit.name == "print" {
         let land = |teeth: u32| g.spur(teeth).tooth().map_or(0.0, |t| 2.0 * t.tip.0 * t.tip.1);
-        warn(&mut out, print_notes(module, land(g.sun_teeth).min(land(g.planet_teeth))));
+        warn(&mut out, print_notes(module, land(g.sun_teeth).min(land(g.planet_teeth)), &ctx.printer));
     }
     run.finish(&mut out)?;
     Ok(out)

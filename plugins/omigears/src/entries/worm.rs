@@ -6,11 +6,12 @@
 //! bore, which lies flat too, is a teardrop either way up ([`Bore::lying_outline`]). Two pieces of
 //! filament in holes square to the cut line the halves up, and glue holds them. Both ends are
 //! chamfered at 45° from the root out past the tips, so the thread runs out to a firm edge, not a
-//! sliver thinner than a layer. A machined worm (Exact) is one piece, standing on an end.
+//! sliver thinner than a layer. A machined worm (Exact) is one piece, the shape to machine: a
+//! reference body, not printed.
 
 use super::cylindrical::{worm_fields, worm_of, Style, Wheel, WORM_HAND};
-use super::{bore_reach, entry, hand_field, hand_name, hand_tag, on_base, place_fields, print_notes, readme, refuse, round, warn, Context, HANDS};
-use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, Shape, BORE};
+use super::{entry, hand_field, hand_name, hand_tag, place_fields, print_notes, readme, refuse, round, warn, Context, HANDS};
+use crate::bore::{bore_fields, fit_fields, Bore, BoreKeys, BORE};
 use crate::model::{Place, Run};
 use crate::outline::{polygon, Outline, Piece, P};
 use crate::schema::{int, num, Entry, Params, When, FAR};
@@ -93,11 +94,12 @@ struct WormBody<'a> {
 }
 
 impl WormBody<'_> {
-    /// Builds the worm as the body `name` of the part being built, or the half of it on `side` of
-    /// its cut along X (+1: y ≥ 0, −1: y ≤ 0) with its pin holes. Returns the body.
-    fn build(&self, run: &mut Run, name: &str, side: Option<f64>) -> Result<String, Failure> {
+    /// Builds the worm as the body `body_name` of the part being built, its sketches and features
+    /// named from `name`, or the half of it on `side` of its cut along X (+1: y ≥ 0, −1: y ≤ 0)
+    /// with its pin holes. Returns the body.
+    fn build(&self, run: &mut Run, name: &str, body_name: &str, side: Option<f64>) -> Result<String, Failure> {
         let core = run.sketch(&Sketch::of(format!("{name} core"), Plane::Across(0.0), self.core))?;
-        let body = run.feature("solid.extrude", json!({"sketch": core, "distance": round(self.len), "operation": "new", "name": name, "body_name": name}))?;
+        let body = run.feature("solid.extrude", json!({"sketch": core, "distance": round(self.len), "operation": "new", "name": name, "body_name": body_name}))?;
         for (k, section) in self.sections.iter().enumerate() {
             let thread = if self.sections.len() == 1 { format!("{name} thread") } else { format!("{name} thread {}", k + 1) };
             // The section is drawn through the axis: sketch x is the radius, sketch y the height, and
@@ -233,7 +235,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Fa
         for (k, side) in [(1, 1.0), (2, -1.0)] {
             let half = format!("{name} half {k}");
             run.progress(0.05 + 0.35 * (k - 1) as f32, "half of the worm");
-            bodies.push(made.build(&mut run, &half, Some(side))?);
+            bodies.push(made.build(&mut run, &half, &half, Some(side))?);
             run.print_face([round((bore_x + wc.root) / 2.0), 0.0, round(len / 2.0)])?;
             // Lying on its cut, a half prints along ±Y: its axis lies in the layers, and so does the
             // thread beside the cut, but the thread at its crown stands across them.
@@ -250,23 +252,14 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Fa
             run.layers(g);
         }
     } else {
+        // A machined worm is one piece for a lathe, not a print: standing on an end its thread's
+        // lower flank would face down at 90° less the pressure angle (70° at 20°), and lying, its
+        // underside. It is drawn as the shape to machine, a reference body as the Omi plugins name
+        // the parts they do not print, with no print face and no layer lines; its component keeps
+        // its name, and its sketches and features theirs. A worm to print is Made by: 3D printing,
+        // in two halves.
         run.progress(0.05, "worm");
-        bodies.push(made.build(&mut run, &name, None)?);
-        // It stands on an end: in the core, round the bore.
-        run.print_face(on_base(bore_reach(&bore), wc.root))?;
-        // Standing, the thread lies in the layers; the core is twisted across them, unless the
-        // shaft in its bore, keyed to it, drives it along its whole length: a round bore is turned
-        // only where a set screw or glue holds it.
-        let core = grain::twist("the core, twisted between where it is driven and the mesh", grain::Z);
-        let keyed = bore.is_some() && bore.shape != Shape::Round;
-        let mut g = ctx
-            .grain("standing on an end")
-            .load(if keyed { core.steel(format!("the shaft through its {} mm keyed bore drives it at every height, the mesh's too", bore.size)) } else { core })
-            .load(grain::bend("the thread, bent by the wheel's push", grain::X));
-        if bore.is_some() {
-            g = g.load(grain::hoop("the bore, pushed open by its shaft", grain::Z));
-        }
-        run.layers(g);
+        bodies.push(made.build(&mut run, &name, &format!("{name} (reference)"), None)?);
     }
     let mut out = json!({
         "starts": w.starts,
@@ -299,10 +292,16 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, Fa
         printed["assembly_note"] = json!(note);
         out["printed"] = printed;
     }
+    if !halves {
+        out["machined"] = json!({
+            "body": bodies[0],
+            "note": "a machined worm: the shape to turn and mill, a reference body with no print face, which a print check over the design leaves out; standing on an end its thread's lower flank would face down at 90° less the pressure angle, so to print one choose Made by: 3D printing, which makes it in two halves that each lie on their cut",
+        });
+    }
     if fit.name == "print" {
         // The thread's tip, along the axis: its section's corners at the tip.
         let land = sections[0][2][1] - sections[0][1][1];
-        warn(&mut out, print_notes(w.module, land));
+        warn(&mut out, print_notes(w.module, land, &ctx.printer));
     }
     if let Some(x) = &wheel {
         run.progress(0.8, "worm wheel");
@@ -411,13 +410,26 @@ mod tests {
     }
 
     #[test]
-    fn a_machined_worm_is_one_piece_standing_on_an_end() {
+    fn a_machined_worm_is_one_piece_a_reference_body_not_printed() {
         let (h, out) = worm(json!({"fit": "exact", "bore": 6}));
-        assert_eq!((out["bodies"].clone(), out.get("printed")), (json!(["Worm m2 x1 RH"]), None));
+        // One body in its component of the worm's name, a reference body: no print face, no layer
+        // lines, and the reply says why and how to print one.
+        assert_eq!((out["bodies"].clone(), out["components"].clone(), out.get("printed")), (json!(["Worm m2 x1 RH (reference)"]), json!(["Worm m2 x1 RH"]), None));
+        assert_eq!(h.bodies().into_iter().map(|b| b.0).collect::<Vec<_>>(), ["Worm m2 x1 RH (reference)"]);
+        assert!(print_points(&h).is_empty() && out.get("print_faces").is_none(), "{out}");
+        assert!(out.get("layer_lines").is_none_or(|l| l.as_array().is_some_and(|l| l.is_empty())), "{out}");
+        assert_eq!(out["machined"]["body"], json!("Worm m2 x1 RH (reference)"));
+        assert!(out["machined"]["note"].as_str().unwrap().contains("Made by: 3D printing"), "{out}");
         let turn = h.args("solid.revolve");
         assert_eq!(turn.len(), 1);
         assert!(turn[0]["operation"] == json!("intersect") && turn[0].get("angle").is_none(), "a whole turn");
-        assert_eq!(print_points(&h), [("Worm m2 x1 RH".to_string(), [(3.0 + 7.5) / 2.0, 0.0, 0.0])]);
+        // Its features keep the worm's name: an edit of one drawn before finds them alike.
+        assert_eq!(h.args("solid.extrude")[0]["name"], json!("Worm m2 x1 RH"));
+        // With its wheel, the wheel alone is printed, and the joints turn the worm's component.
+        let (_, out) = worm(json!({"fit": "exact", "wheel_teeth": 30}));
+        assert_eq!(out["print_faces"], json!(["Worm wheel z30 m2 RH"]), "{out}");
+        assert_eq!(out["components"], json!(["Worm m2 x1 RH", "Worm wheel z30 m2 RH"]), "{out}");
+        assert_eq!(out["joints"], json!(["Worm m2 x1 RH axis", "Worm wheel z30 m2 RH axis"]), "{out}");
         // Its bore is the round one.
         assert_eq!(h.sketch("Worm m2 x1 RH core").unwrap()[1], Piece::Circle { c: [0.0, 0.0], r: 3.0 });
     }
