@@ -936,15 +936,12 @@ fn root_of(m: &Mount, side: f64, holes: &[P], head: f64, swung: &[V3], share: f6
     let up_most = (lever - pin_hardware(pivot) - 0.3).max(0.0);
     const DZ: f64 = 0.05;
     let heights: Vec<f64> = (0..((lever / DZ).ceil() as usize)).map(|i| i as f64 * DZ).collect();
-    let mut best: Option<(f64, Root)> = None;
-    // A swung arm's corners pass behind and before the ear's inner face: the flares beside the ear
-    // start the gap out from it, or further out, narrower and clear of more of the arm.
-    let insets: Vec<f64> = if swung.is_empty() { vec![0.0] } else { (0..).map(|i| g + 0.5 * f64::from(i)).take_while(|&i| i <= t - 1.5 + 1e-9).collect() };
-    for (inset, k) in insets.iter().flat_map(|&i| (0..=((t * 10.0).round() as i32)).map(move |k| (i, k))) {
-        let out = f64::from(k) / 10.0;
+    // The root for flares `inset` from the ear's inner face and an outer flare `out` wide at the
+    // base, and the plastic it adds; none where a screw's head stands in the outer flare's way.
+    let attempt = |inset: f64, out: f64| -> Option<(f64, Root)> {
         let out_up = if out > 0.0 { up_most } else { 0.0 };
         if out > 0.0 && out_up <= 0.0 {
-            break;
+            return None;
         }
         // The root's band along X, between the flares' inner face and the outer flare's end.
         let (x0, x1) = (m.inner() + inset, m.outer() + out);
@@ -982,7 +979,7 @@ fn root_of(m: &Mount, side: f64, holes: &[P], head: f64, swung: &[V3], share: f6
             blocked |= out > 0.0 && dx.hypot(dy) < head;
         }
         if blocked {
-            continue;
+            return None;
         }
         for q in swung {
             // The gap kept from the root's band along X: what is left of it across the pin.
@@ -1024,7 +1021,7 @@ fn root_of(m: &Mount, side: f64, holes: &[P], head: f64, swung: &[V3], share: f6
                     most
                 } else {
                     let (mut lo, mut hi) = (0.0, most);
-                    for _ in 0..30 {
+                    for _ in 0..16 {
                         let w = (lo + hi) / 2.0;
                         if ok(z, w) {
                             hi = w;
@@ -1064,17 +1061,46 @@ fn root_of(m: &Mount, side: f64, holes: &[P], head: f64, swung: &[V3], share: f6
         let wide = 2.0 * r + Root::reach(&root.back, 0.0) + Root::reach(&root.front, 0.0);
         let pad = (face_front + Root::reach(&root.front, 0.0) - m.radius).max(0.0) * (x1 - x0) * m.base;
         let plastic = (area(&root.front) + area(&root.back)) * t + out * out_up / 2.0 * wide + pad;
-        let better = match &best {
-            None => true,
-            Some((p, b)) => match (root.times >= 1.0, b.times >= 1.0) {
-                (true, false) => true,
-                (false, true) => false,
-                (true, true) => plastic < p - 1e-9,
-                (false, false) => root.times > b.times + 1e-9,
-            },
-        };
-        if better {
-            best = Some((plastic, root));
+        root.past = round((face_front - m.radius - (x1 - m.inner())).max(0.0));
+        Some((plastic, root))
+    };
+    // Sized beats short; then the least plastic, or the most it carries.
+    let better = |a: &(f64, Root), b: &Option<(f64, Root)>| match b {
+        None => true,
+        Some((p, b)) => match (a.1.times >= 1.0 && a.1.past <= 0.0, b.times >= 1.0 && b.past <= 0.0) {
+            (true, false) => true,
+            (false, true) => false,
+            (true, true) => a.0 < p - 1e-9,
+            (false, false) => a.1.times > b.times + 1e-9,
+        },
+    };
+    // A swung arm's corners pass behind and before the ear's inner face: the flares beside the ear
+    // start the gap out from it, or further out, narrower and clear of more of the arm. The outer
+    // flare every millimetre, then every tenth either side of the best.
+    let insets: Vec<f64> = if swung.is_empty() { vec![0.0] } else { (0..).map(|i| g + 0.5 * f64::from(i)).take_while(|&i| i <= t - 1.5 + 1e-9).collect() };
+    let mut best: Option<(f64, Root)> = None;
+    let mut chosen = (0.0, 0.0);
+    for &inset in &insets {
+        for k in 0..=(t.floor() as i32) {
+            let out = f64::from(k);
+            if let Some(c) = attempt(inset, out) {
+                if better(&c, &best) {
+                    best = Some(c);
+                    chosen = (inset, out);
+                }
+            }
+        }
+    }
+    let (inset, coarse) = chosen;
+    for k in -9..=9 {
+        let out = ((coarse * 10.0).round() + f64::from(k)) / 10.0;
+        if k == 0 || out < 0.0 || out > t + 1e-9 {
+            continue;
+        }
+        if let Some(c) = attempt(inset, out) {
+            if better(&c, &best) {
+                best = Some(c);
+            }
         }
     }
     let mut root = best.map(|b| b.1).unwrap_or(plain);
