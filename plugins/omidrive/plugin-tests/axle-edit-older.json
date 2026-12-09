@@ -1,0 +1,435 @@
+{
+  "entry": "axle",
+  "description": "The axle OmiDrive 0.51.0 recorded, turned 90 degrees on its pinion, on a 220 mm track: its housing's steps differ from the run's now, so it is rebuilt, keeping its parts, joints, placements and turn",
+  "params": {
+    "track": 220,
+    "op": "1"
+  },
+  "design": "recorded-axle-edit-older.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "rebuilt",
+        "record": "1",
+        "joints": [
+          "Axle housing lower mount",
+          "Axle diff case A 39.27 axis",
+          "Axle diff pinion z13 m1 axis",
+          "Axle diff side gear z16 m1.25 axis",
+          "Axle diff side gear z16 m1.25 axis 8",
+          "Axle diff spider z10 m1.25 axis",
+          "Axle diff spider z10 m1.25 axis 10",
+          "Axle diff spider z10 m1.25 axis 11",
+          "Axle diff spider z10 m1.25 axis 12"
+        ],
+        "print_faces": [
+          "Axle housing upper",
+          "Axle housing lower",
+          "Axle diff case A 39.27",
+          "Axle diff case B 39.27",
+          "Axle diff ring z40 m1",
+          "Axle diff pinion z13 m1",
+          "Axle diff side gear z16 m1.25",
+          "Axle diff spider z10 m1.25",
+          "Axle diff cross 4 x 3",
+          "Axle diff case pin 2.5 x 7.2",
+          "Half-shaft d 5 x 107.1",
+          "Axle pinion shaft d 4 x 29.08"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 24,
+      "total": {
+        "volume_mm3": 124715.3
+      },
+      "bodies": [
+        {
+          "name": "Axle housing upper",
+          "volume_mm3": 47708.11,
+          "bbox": {
+            "min": [
+              -27.2091,
+              -103.5,
+              0.0
+            ],
+            "max": [
+              32.55,
+              103.5,
+              37.9927
+            ]
+          }
+        },
+        {
+          "name": "Axle housing lower",
+          "volume_mm3": 46835.22,
+          "bbox": {
+            "min": [
+              -27.2091,
+              -103.5,
+              -30.9927
+            ],
+            "max": [
+              32.55,
+              103.5,
+              0.0
+            ]
+          }
+        },
+        {
+          "name": "Axle diff case A 39.27",
+          "volume_mm3": 9655.663,
+          "bbox": {
+            "min": [
+              -19.6333,
+              -16.4,
+              -19.6333
+            ],
+            "max": [
+              19.6333,
+              0.0,
+              19.6333
+            ]
+          }
+        },
+        {
+          "name": "Axle diff case B 39.27",
+          "volume_mm3": 7560.464,
+          "bbox": {
+            "min": [
+              -19.6333,
+              0.0,
+              -19.6333
+            ],
+            "max": [
+              19.6333,
+              13.0,
+              19.6333
+            ]
+          }
+        },
+        {
+          "name": "Axle diff ring z40 m1",
+          "volume_mm3": 4196.937,
+          "bbox": {
+            "min": [
+              -20.3043,
+              -21.816,
+              -20.3043
+            ],
+            "max": [
+              20.3043,
+              -16.4,
+              20.3043
+            ]
+          }
+        },
+        {
+          "name": "Axle diff pinion z13 m1",
+          "volume_mm3": 563.0636,
+          "bbox": {
+            "min": [
+              12.9727,
+              -32.9393,
+              -7.2933
+            ],
+            "max": [
+              20.85,
+              -18.0914,
+              7.451
+            ]
+          }
+        },
+        {
+          "name": "Axle diff side gear z16 m1.25",
+          "volume_mm3": 1167.075,
+          "bbox": {
+            "min": [
+              -10.6293,
+              -9.165,
+              -10.6293
+            ],
+            "max": [
+              10.6293,
+              -2.3,
+              10.6293
+            ]
+          }
+        },
+        {
+          "name": "Axle diff side gear z16 m1.25 (Axle diff side gear z16 m1.25:2)",
+          "volume_mm3": 1167.075,
+          "bbox": {
+            "min": [
+              -10.6293,
+              2.3,
+              -10.6293
+            ],
+            "max": [
+              10.6293,
+              9.165,
+              10.6293
+            ]
+          }
+        },
+        {
+          "name": "Axle diff spider z10 m1.25",
+          "volume_mm3": 369.4904,
+          "bbox": {
+            "min": [
+              2.8878,
+              -7.0483,
+              -10.9404
+            ],
+            "max": [
+              11.9441,
+              7.0483,
+              1.8154
+            ]
+          }
+        },
+        {
+          "name": "Axle diff spider z10 m1.25 (Axle diff spider z10 m1.25:2)",
+          "volume_mm3": 369.4904,
+          "bbox": {
+            "min": [
+              -10.9404,
+              -7.0483,
+              -11.9441
+            ],
+            "max": [
+              1.8154,
+              7.0483,
+              -2.8878
+            ]
+          }
+        },
+        {
+          "name": "Axle diff spider z10 m1.25 (Axle diff spider z10 m1.25:3)",
+          "volume_mm3": 369.4904,
+          "bbox": {
+            "min": [
+              -11.9441,
+              -7.0483,
+              -1.8154
+            ],
+            "max": [
+              -2.8878,
+              7.0483,
+              10.9404
+            ]
+          }
+        },
+        {
+          "name": "Axle diff spider z10 m1.25 (Axle diff spider z10 m1.25:4)",
+          "volume_mm3": 369.4904,
+          "bbox": {
+            "min": [
+              -1.8154,
+              -7.0483,
+              2.8878
+            ],
+            "max": [
+              10.9404,
+              7.0483,
+              11.9441
+            ]
+          }
+        },
+        {
+          "name": "Axle diff cross 4 x 3",
+          "volume_mm3": 324.5017,
+          "bbox": {
+            "min": [
+              -12.3225,
+              -1.0607,
+              -12.3225
+            ],
+            "max": [
+              12.3225,
+              1.5,
+              12.3225
+            ]
+          }
+        },
+        {
+          "name": "Axle diff case pin 2.5 x 7.2",
+          "volume_mm3": 32.13219,
+          "bbox": {
+            "min": [
+              3.3939,
+              -3.6,
+              -17.716
+            ],
+            "max": [
+              5.8939,
+              3.6,
+              -15.2629
+            ]
+          }
+        },
+        {
+          "name": "Axle diff case pin 2.5 x 7.2 (Axle diff case pin 2.5 x 7.2:2)",
+          "volume_mm3": 32.13219,
+          "bbox": {
+            "min": [
+              -17.716,
+              -3.6,
+              -5.8939
+            ],
+            "max": [
+              -15.216,
+              3.6,
+              -3.4408
+            ]
+          }
+        },
+        {
+          "name": "Axle diff case pin 2.5 x 7.2 (Axle diff case pin 2.5 x 7.2:3)",
+          "volume_mm3": 32.13219,
+          "bbox": {
+            "min": [
+              -5.8939,
+              -3.6,
+              15.216
+            ],
+            "max": [
+              -3.3939,
+              3.6,
+              17.669
+            ]
+          }
+        },
+        {
+          "name": "Axle diff case pin 2.5 x 7.2 (Axle diff case pin 2.5 x 7.2:4)",
+          "volume_mm3": 32.13219,
+          "bbox": {
+            "min": [
+              15.216,
+              -3.6,
+              3.3939
+            ],
+            "max": [
+              17.716,
+              3.6,
+              5.8469
+            ]
+          }
+        },
+        {
+          "name": "Axle diff case pin 2.5 x 7.2 (Axle diff case pin 2.5 x 7.2:5)",
+          "volume_mm3": 32.13219,
+          "bbox": {
+            "min": [
+              5.6635,
+              -19.9725,
+              -5.1218
+            ],
+            "max": [
+              8.1635,
+              -12.7725,
+              -2.6687
+            ]
+          }
+        },
+        {
+          "name": "Axle diff case pin 2.5 x 7.2 (Axle diff case pin 2.5 x 7.2:6)",
+          "volume_mm3": 32.13219,
+          "bbox": {
+            "min": [
+              -5.1218,
+              -19.9725,
+              -8.1635
+            ],
+            "max": [
+              -2.6218,
+              -12.7725,
+              -5.7105
+            ]
+          }
+        },
+        {
+          "name": "Axle diff case pin 2.5 x 7.2 (Axle diff case pin 2.5 x 7.2:7)",
+          "volume_mm3": 32.13219,
+          "bbox": {
+            "min": [
+              -8.1635,
+              -19.9725,
+              2.6218
+            ],
+            "max": [
+              -5.6635,
+              -12.7725,
+              5.0748
+            ]
+          }
+        },
+        {
+          "name": "Axle diff case pin 2.5 x 7.2 (Axle diff case pin 2.5 x 7.2:8)",
+          "volume_mm3": 32.13219,
+          "bbox": {
+            "min": [
+              2.6218,
+              -19.9725,
+              5.6635
+            ],
+            "max": [
+              5.1218,
+              -12.7725,
+              8.1166
+            ]
+          }
+        },
+        {
+          "name": "Half-shaft d 5 x 107.1",
+          "volume_mm3": 1748.168,
+          "bbox": {
+            "min": [
+              -2.5,
+              -109.7,
+              -2.4779
+            ],
+            "max": [
+              2.5,
+              -2.6,
+              2.4061
+            ]
+          }
+        },
+        {
+          "name": "Half-shaft d 5 x 107.1 (Half-shaft d 5 x 107.1:2)",
+          "volume_mm3": 1748.168,
+          "bbox": {
+            "min": [
+              -2.5,
+              2.6,
+              -2.4061
+            ],
+            "max": [
+              2.5,
+              109.7,
+              2.4779
+            ]
+          }
+        },
+        {
+          "name": "Axle pinion shaft d 4 x 29.08",
+          "volume_mm3": 305.8391,
+          "bbox": {
+            "min": [
+              13.4727,
+              -27.2883,
+              -2.0
+            ],
+            "max": [
+              42.55,
+              -23.8038,
+              2.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

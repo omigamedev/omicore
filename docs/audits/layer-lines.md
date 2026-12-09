@@ -538,7 +538,7 @@ standing on its marked print face, with the default profile (PETG, 0.2 mm layers
 | OmiPower | Motor cradle TT | the 3 mm walls, 24.5 mm over the base, 8.2 thicknesses; roughly 18 N | yes: P14 |
 | OmiChassis | Shock tower 3 × 50 (2 cases) | the plate 12 mm up, above its gussets, 4.6 mm thick under 37–38 mm, 8.1–8.3 thicknesses; roughly 64–77 N | yes: OmiChassis 3 |
 | OmiChassis | Body post 6 × 60 | the post 5 mm up, over its foot, under 58 mm, 11.2 thicknesses; roughly 7.6 N | yes: OmiChassis 2 |
-| OmiDrive | Steel shaft round 5 × 60 | standing, 17 thicknesses | not a printed part: the `shaft-steel` case marks no print face, so the fleet checks its steel reference as well |
+| OmiDrive | Steel shaft round 5 × 60 | standing, 17 thicknesses | not a printed part: the `shaft-steel` case marks no print face, so the fleet checked its steel reference as well. Since OmiDrive's print-defects pass (#82) its body is `Steel shaft round 5 x 60 (reference)`, as OmiChassis's bought parts are, and the fleet leaves it out |
 
 **Quiet by kind**
 - **Gears, hubs, cups and races.** Their weakest neck is under 2 thicknesses. This holds for the

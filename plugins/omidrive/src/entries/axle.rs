@@ -231,6 +231,9 @@ pub struct Plan {
     pub cap: f64,
     pub pumpkin: (f64, f64),
     pub pumpkin_r: f64,
+    /// The pumpkin's top from the split: its round's, or a ridge's along it over the chamber's
+    /// flat roof.
+    pub ridge: f64,
     /// Where the pinion's axis crosses the axle.
     pub z_apex: f64,
     pub pinion_bearing: Option<Bearing>,
@@ -300,12 +303,33 @@ fn half_tear_capped(r: f64, cap: f64, up: bool) -> Vec<Piece> {
     }
 }
 
-/// The highest flat a teardrop of radius `r` may stop at with its corners, where the flat meets the
-/// 45° roof, no further than `reach` from its centre.
-fn highest_cap(r: f64, reach: f64) -> f64 {
-    // A corner `h` up the roof x + y = √2 r is √((√2 r − h)² + h²) out: `reach` at
-    // h = r / √2 ± √((reach² − r²) / 2).
-    r * FRAC_1_SQRT_2 + ((reach * reach - r * r).max(0.0) / 2.0).sqrt()
+/// The radius of the pinion shaft's bore through the neck's outer wall: loose round the shaft.
+fn neck_bore(n: &Neck, ctx: &Ctx) -> f64 {
+    let pr = &ctx.printer;
+    (n.shaft.size + pr.fit_loose + pr.hole_comp) / 2.0 + 0.3
+}
+
+/// The differential chamber's flat roof, as a share of the printer's bridge: short of it by enough
+/// that the slicer's and the check's measures of it stay under it.
+const CHAMBER_FLAT: f64 = 0.9;
+
+/// The angle from the split, degrees, at which a ridge's 45° side leaves the pumpkin's round: a
+/// little short of the tangent at 45°, so the side cuts the round rather than grazing it, and the
+/// wall between it and the chamber's roof is the round's, less 0.4 % of the round's radius.
+const RIDGE_FROM: f64 = 40.0;
+
+/// The ridge along the top of a pumpkin of radius `r` whose top stands at `top` from the split, on
+/// the side `up` (+Y) or not (−Y): sides at 45° from the round at [`RIDGE_FROM`] to a flat at
+/// `top`, closed by a chord inside the round. Nothing where the round reaches `top`.
+fn ridge(r: f64, top: f64, up: bool) -> Vec<Piece> {
+    let (c, s) = (r * RIDGE_FROM.to_radians().cos(), r * RIDGE_FROM.to_radians().sin());
+    let x = c + s - top;
+    if top <= r + 1e-9 || x <= 0.0 {
+        return Vec::new();
+    }
+    let y = if up { 1.0 } else { -1.0 };
+    let pts: Vec<P> = [[c, s], [x, top], [-x, top], [-c, s]].iter().map(|p| [round(p[0]), round(y * p[1])]).collect();
+    vec![omicore::outline::polygon(&pts)]
 }
 
 /// Both halves' teardrops together: a circle pointed at 45° above and below, the shape a portal
@@ -406,6 +430,7 @@ fn plan_on(p: &Params, ctx: &Ctx, track: f64) -> Result<Plan, Failure> {
         cap: 0.0,
         pumpkin: (0.0, 0.0),
         pumpkin_r: 0.0,
+        ridge: 0.0,
         z_apex: 0.0,
         pinion_bearing: None,
         neck: None,
@@ -508,11 +533,13 @@ fn plan_on(p: &Params, ctx: &Ctx, track: f64) -> Result<Plan, Failure> {
         plan.chamber = (round(z0), round(z1));
         plan.chamber_r = chamber_r;
         plan.pumpkin = (round(z0 - pb - 1.2), round(z1 + pb + 1.2));
-        // A round pumpkin, low under the differential: its chamber's 45° roof stops at a short flat
-        // a wall inside it, or lower where the flat's corners would come nearer its outside than
-        // three lines.
+        // A round pumpkin, low under the differential. Its chamber's 45° roof stops at a flat the
+        // printer bridges with room to spare, a wall under the pumpkin's top; where that top would
+        // stand above the round, a ridge along the pumpkin carries it, its sides at 45°, as far
+        // from the roof as the round is (#82: main's flat, 3 above the round, was a 12 mm bridge).
         plan.pumpkin_r = round(chamber_r + wall + 3.0);
-        plan.cap = round((chamber_r + 3.0).min(highest_cap(chamber_r, plan.pumpkin_r - 3.0 * pr.line)));
+        plan.cap = round(SQRT_2 * chamber_r - CHAMBER_FLAT * pr.bridge / 2.0);
+        plan.ridge = round((plan.cap + wall).max(plan.pumpkin_r));
         let tube_from = |z: f64| z.abs() + ctx.scale.size(5.0, 2.0, 0.5) <= house - end_l;
         if !tube_from(plan.pumpkin.0) || !tube_from(plan.pumpkin.1) {
             return Err(Failure::Input("track", format!("is {} mm: the differential's housing alone is {} long and the ends need {} each; a wider track", short(track), short(plan.pumpkin.1 - plan.pumpkin.0), short(end - house + end_l + 5.0))));
@@ -565,7 +592,8 @@ fn plan_on(p: &Params, ctx: &Ctx, track: f64) -> Result<Plan, Failure> {
     let tube_end = house - end_l;
     let pumpkin_reach = plan.pumpkin.1.max(-plan.pumpkin.0).max(0.0);
     let z_l = round((pumpkin_reach + tube_end) / 2.0);
-    let (root_low, root_up) = (tube, plan.pumpkin_r.max(tube));
+    // The upper lug stands on the pumpkin's top: its ridge's, where it has one.
+    let (root_low, root_up) = (tube, plan.ridge.max(plan.pumpkin_r).max(tube));
     let thick = ctx.layers(ctx.scale.size(3.0, 2.4, 0.2));
     let lug = |z: f64, dir: f64, fore_aft: bool, root: f64| Lug { z, dir, fore_aft, root, length: thick, fin: false, top: 0.0, foot: 0.0 };
     let lower_pair = [lug(-z_l, 1.0, false, root_low), lug(z_l, 1.0, false, root_low)];
@@ -839,7 +867,14 @@ fn build_half(run: &mut Run, ctx: &Ctx, a: &Plan, down: bool) -> Result<(), Fail
     let (h, el, er, t) = (a.house, a.end_l, a.end_r, a.tube);
     let mut profile = vec![[0.0, -h], [er, -h], [er, -h + el], [t, -h + el]];
     if a.diff.is_some() {
-        profile.extend([[t, a.pumpkin.0], [a.pumpkin_r, a.pumpkin.0], [a.pumpkin_r, a.pumpkin.1], [t, a.pumpkin.1]]);
+        // The pinion shaft's bore runs the neck's length (below): the pumpkin reaches half a
+        // millimetre past it along the axle, so where the neck stands beside the pumpkin's end
+        // the bore leaves no slot.
+        let (p0, p1) = match &a.neck {
+            Some(n) => (a.pumpkin.0.min(a.z_apex - neck_bore(n, ctx) - 0.5), a.pumpkin.1.max(a.z_apex + neck_bore(n, ctx) + 0.5)),
+            None => a.pumpkin,
+        };
+        profile.extend([[t, p0], [a.pumpkin_r, p0], [a.pumpkin_r, p1], [t, p1]]);
     }
     profile.extend([[t, h - el], [er, h - el], [er, h], [0.0, h]]);
     let profile: Vec<P> = profile.into_iter().map(|p| [round(p[0]), round(p[1])]).collect();
@@ -848,18 +883,32 @@ fn build_half(run: &mut Run, ctx: &Ctx, a: &Plan, down: bool) -> Result<(), Fail
     let plane = if down { Plane::AxialAt(PI) } else { Plane::Axial };
     let sketch = run.sketch(&Sketch::of(format!("{name} body profile"), plane, &[omicore::outline::polygon(&profile)]))?;
     run.feature("solid.revolve", json!({"sketch": sketch, "axis": "y", "angle": "180 deg", "operation": "new", "name": format!("{name} body"), "body_name": name}))?;
+    let top = ridge(a.pumpkin_r, a.ridge, down);
+    if !top.is_empty() {
+        // Drawn across the axle's middle and started at the pumpkin's end: an edit that changes the
+        // pumpkin's length leaves the sketch's plane where it is.
+        extrude(run, &name, "ridge", Plane::Across(0.0), &top, round(a.pumpkin.1 - a.pumpkin.0), Op::Join, json!({"start_offset": a.pumpkin.0}))?;
+    }
     if let Some(n) = &a.neck {
         // The neck, half round its axis along +X: round the pinion's chamber, then its bearings,
-        // its outer wall with the shaft's bore through it (beyond the pumpkin, so no cut); a wall
-        // over the pointed roofs of both.
-        let nb = (n.shaft.size + pr.fit_loose + pr.hole_comp) / 2.0 + 0.3;
-        let prof: Vec<P> = [[0.0, 0.0], [n.r, 0.0], [n.r, n.end], [nb, n.end], [nb, n.pocket.1], [0.0, n.pocket.1]].into_iter().map(|p| [round(p[0]), round(p[1])]).collect();
-        // About +X, from +Z it sweeps through +Y (the lower half), from −Z through −Y.
-        let radial = if down { [0.0, 0.0, 1.0] } else { [0.0, 0.0, -1.0] };
-        let plane = Plane::Custom { origin: [0.0, 0.0, a.z_apex], x: radial, y: [1.0, 0.0, 0.0] };
-        let sketch = run.sketch(&Sketch::of(format!("{name} neck profile"), plane, &[omicore::outline::polygon(&prof)]))?;
-        let body = run.body();
-        run.feature("solid.revolve", json!({"sketch": sketch, "axis": "y", "angle": "180 deg", "operation": "join", "targets": [body], "name": format!("{name} neck")}))?;
+        // its outer wall; a wall over the pointed roofs of both. Drawn across its axis and pushed
+        // along it, with the shaft's bore through it pointed as the pocket is: revolved, the bore
+        // through the outer wall lay flat with a round roof (#82). Within the pumpkin and the
+        // chamber and pocket cut below, the bore takes nothing.
+        let nb = neck_bore(n, ctx);
+        let (r, c, apex) = (round(n.r), round(nb * FRAC_1_SQRT_2), round(SQRT_2 * nb));
+        let nb = round(nb);
+        let neck = [
+            Piece::Arc { c: [0.0, 0.0], a: [r, 0.0], b: [-r, 0.0] },
+            Piece::Line(vec![[-r, 0.0], [-nb, 0.0]]),
+            Piece::Arc { c: [0.0, 0.0], a: [-c, c], b: [-nb, 0.0] },
+            Piece::Line(vec![[-c, c], [0.0, apex], [c, c]]),
+            Piece::Arc { c: [0.0, 0.0], a: [nb, 0.0], b: [c, c] },
+            Piece::Line(vec![[nb, 0.0], [r, 0.0]]),
+        ];
+        let radial = if down { [0.0, 0.0, -1.0] } else { [0.0, 0.0, 1.0] };
+        let plane = Plane::Custom { origin: [0.0, 0.0, a.z_apex], x: radial, y: [0.0, sign, 0.0] };
+        extrude(run, &name, "neck", plane, &neck, round(n.end), Op::Join, json!({}))?;
     }
     // The bosses beside the tubes, from the split out to the tubes' height, the screws' holes
     // through them: the upper half's for their clearance, the lower's for their thread.
@@ -929,8 +978,7 @@ fn build_half(run: &mut Run, ctx: &Ctx, a: &Plan, down: bool) -> Result<(), Fail
         let at = |x: f64| Plane::Custom { origin: [round(x), 0.0, a.z_apex], x: radial, y: [0.0, sign, 0.0] };
         let up = |r: f64| half_tear(r, true);
         extrude(run, &name, "pinion chamber", at(n.chamber_from), &up(n.chamber_r), round(n.chamber_end - n.chamber_from), Op::Cut, json!({}))?;
-        extrude(run, &name, "pinion bearings", at(round(n.pocket.0 - 0.01)), &up(n.seat), round(n.pocket.1 - n.pocket.0 + 0.01), Op::Cut, json!({}))?;
-    }
+        extrude(run, &name, "pinion bearings", at(round(n.pocket.0 - 0.01)), &up(n.seat), round(n.pocket.1 - n.pocket.0 + 0.01), Op::Cut, json!({}))?;    }
     // It prints on its split face: a point there on a tube's wall, between the bore and the
     // outside, midway along the tube, beside the lug there.
     let thick = a.lugs.iter().filter(|l| !l.fin).map(|l| l.length).fold(ctx.layers(ctx.scale.size(3.0, 2.4, 0.2)), f64::max);
@@ -1310,7 +1358,10 @@ fn describe(a: &Plan, out: &mut Value) {
     }
     v["hardware"] = json!(hw);
     v["print"] = json!({
-        "housing": if a.diff.is_some() { format!("each half on its split face: its domes rise from the bed and every hollow inside is roofed at 45°, the differential's chamber up to a {} mm flat, its one bridge", short(round(2.0 * (SQRT_2 * a.chamber_r - a.cap)))) } else { "each half on its split face: its domes rise from the bed, every hollow inside roofed at 45°, so nothing bridges".to_string() },
+        "housing": if a.diff.is_some() {
+            let ridge = if a.ridge > a.pumpkin_r + 1e-9 { format!(", under a ridge along the pumpkin {} mm above its round", short(round(a.ridge - a.pumpkin_r))) } else { String::new() };
+            format!("each half on its split face: its domes rise from the bed and every hollow inside is roofed at 45°, the differential's chamber up to a {} mm flat, its one bridge{ridge}", short(round(2.0 * (SQRT_2 * a.chamber_r - a.cap))))
+        } else { "each half on its split face: its domes rise from the bed, every hollow inside roofed at 45°, so nothing bridges".to_string() },
         "shafts": "lying on their flats, the pin holes upright",
         "portals": "the boxes on their floors, the covers on their faces to the gears with the spigots up, the gears flat",
         "differential": "as the Differential command prints its parts",
@@ -1481,23 +1532,42 @@ mod tests {
     }
 
     #[test]
-    fn the_chambers_corners_stay_inside_the_pumpkin() {
-        // Its roof's flat stops 3 above its round, or lower where the corners would come within
-        // three lines of the pumpkin's outside (rings of 90 teeth and more, 1/5).
-        let least = 3.0 * Ctx::defaults().printer.line;
+    fn the_chambers_flat_roof_is_a_short_bridge_walled_by_the_pumpkin_or_its_ridge() {
+        let pr = Ctx::defaults().printer;
+        let least = 3.0 * pr.line;
         let values: Vec<Value> = [20, 30, 40, 60, 80, 90, 100].iter().map(|z| json!({"ring_teeth": z})).collect();
         let made = axles(&SCALES, &values);
         assert!(made.len() >= 35, "{}", made.len());
         for (n, v, a) in &made {
-            let corner = (SQRT_2 * a.chamber_r - a.cap).hypot(a.cap);
-            assert!(a.pumpkin_r - corner >= least - 1e-6, "1/{n} {v}: corner {corner} in a pumpkin of {}", a.pumpkin_r);
-            assert!(a.cap <= a.chamber_r + 3.0 + 1e-9 && a.cap > a.chamber_r * FRAC_1_SQRT_2);
+            let (r, rp) = (a.chamber_r, a.pumpkin_r);
+            // The flat across the roof's point: under the printer's bridge, above the round's 45°.
+            let flat = 2.0 * (SQRT_2 * r - a.cap);
+            assert!(flat <= CHAMBER_FLAT * pr.bridge + 1e-5 && flat > 0.0, "1/{n} {v}: a {flat} mm flat");
+            assert!(a.cap > r * FRAC_1_SQRT_2);
+            // Its corners: under the top by a wall, inside the round by three lines, or under the
+            // ridge's 45° sides, which cut the round at RIDGE_FROM, by nearly the round's wall.
+            let corner = [flat / 2.0, a.cap];
+            let wall = 2.4f64.max(5.0 * pr.line);
+            assert!(a.ridge - a.cap >= wall - 1e-5, "1/{n} {v}: {} over the flat", a.ridge - a.cap);
+            if a.ridge > rp + 1e-9 {
+                let k = rp * (RIDGE_FROM.to_radians().cos() + RIDGE_FROM.to_radians().sin());
+                let side = (k - corner[0] - corner[1]) / SQRT_2;
+                assert!(side >= rp - r - 0.004 * rp, "1/{n} {v}: {side} from the ridge's side");
+                // The ridge's top is wider than the flat: its sides stand outside the corners.
+                assert!(k - a.ridge > corner[0] + 1.0);
+                assert!(!ridge(rp, a.ridge, true).is_empty());
+            } else {
+                assert!(rp - corner[0].hypot(corner[1]) >= least - 1e-6, "1/{n} {v}: corner in a pumpkin of {rp}");
+                assert!(ridge(rp, a.ridge, true).is_empty());
+            }
         }
-        // The defaults keep their flat 3 above the round; 100 teeth lower it.
+        // The defaults: a 4.5 mm flat, under a ridge 3.8 mm above the round, which the upper lug
+        // stands on.
         let a = plan_of(json!({})).unwrap();
-        assert_eq!(a.cap, round(a.chamber_r + 3.0));
-        let a = plan_of(json!({"ring_teeth": 100})).unwrap();
-        assert!(a.cap < a.chamber_r + 3.0 - 1.0);
+        assert!((2.0 * (SQRT_2 * a.chamber_r - a.cap) - 4.5).abs() < 1e-5);
+        assert!((a.ridge - a.pumpkin_r - 3.8).abs() < 0.1, "{}", a.ridge - a.pumpkin_r);
+        let upper = a.lugs.iter().find(|l| l.dir < 0.0).unwrap();
+        assert_eq!(upper.root, a.ridge);
     }
 
     #[test]

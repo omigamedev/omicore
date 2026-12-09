@@ -103,10 +103,10 @@ gap is under it, so the shaft still goes in one way.
 ## Bought steel shafts
 
 **Bought steel rod** makes the shaft a reference body of a 2 to 8 mm round, D or hex rod (silver
-steel, a ground shaft, hex stock), about seven times as strong in torsion as a printed one. The
-reply gives its cut length, the flat to file on a D, the holes to drill and the grooves to cut, and
-the catalogue bearings whose bore takes it. A telescoping pair's slip shaft can be the steel one,
-in a printed tube.
+steel, a ground shaft, hex stock), named `(reference)` so a print check over the design leaves it
+out, about seven times as strong in torsion as a printed one. The reply gives its cut length, the
+flat to file on a D, the holes to drill and the grooves to cut, and the catalogue bearings whose
+bore takes it. A telescoping pair's slip shaft can be the steel one, in a printed tube.
 
 ## Strength
 
@@ -140,7 +140,11 @@ yoke lying that way hangs its upper ear in the air, so OmiDrive lays the pin axe
   joint is printed. The reply gives their length. M2 or M3 screw shanks do as steel pins.
 
 Each shaft is held in its yoke by a **set screw** tapping its own thread from the top, a **cross
-pin** through the hub and the shaft (the shaft's own cross hole), or its fit.
+pin** through the hub and the shaft (the shaft's own cross hole), or its fit. Where the bore lying
+in the yoke has a flat ceiling (a D's flat, a hex's), the screw's or the pin's hole starts on two
+bridge layers square to the bore, so the ceiling is bridged either side of the hole, not left
+hanging at the bore's mouth. A hex bore whose top flat is wider than the printer bridges (the larger
+hexes) is roofed at 45° up to a short flat; its other five faces key the shaft.
 
 ## Angles and speed
 
@@ -164,7 +168,9 @@ shafts should keep under.
 
 - **Rigid sleeve**: bored for a shaft at each end, a set screw on each.
 - **Clamp**: split along one side and squeezed onto each shaft by a screw across the slit into a
-  nut pocket: holds round shafts with no flat.
+  nut pocket: holds round shafts with no flat. Each screw head's pocket opens out of the sleeve's
+  side under a 45° roof, so no sliver of wall is left where it meets the round, and each screw sits
+  far enough from the sleeve's ends for two lines under and over its pocket.
 - **Jaw with a TPU spider**: two hubs whose 2 to 4 jaws interleave with a spider filling the gaps;
   it takes a little misalignment and damps shocks. Print the spider flat in TPU.
 - **Oldham**: two hubs with tongues and a disc with a slot for each, square to each other: shafts
@@ -362,9 +368,12 @@ each printed on that face: its domes rise from the bed, and every hollow inside 
 the differential's chamber up to a short flat (lowered on large rings, so its corners keep a wall).
 The neck keeps a wall over the pointed roofs of the pinion's chamber and its bearings' pocket, the
 chamber starting at the pinion's toe. Four **M3 screws** join the halves through bosses beside the
-tubes, so the housing opens to service the differential. The pumpkin is round and low. With
-**printed bushings** the half-shafts slide in the housing beside the differential and at each end,
-the bore between them clearing them.
+tubes, so the housing opens to service the differential. The pumpkin is round and low; where the
+chamber's flat roof would stand above its round, a ridge with 45° sides runs along its top and the
+3-link's upper lug or the 4-link's fin stands on it (3.8 mm above the round at the defaults). The
+pinion shaft's bore through the neck's outer wall is pointed on top, as the pocket inside it is.
+With **printed bushings** the half-shafts slide in the housing beside the differential and at each
+end, the bore between them clearing them.
 
 - **Link mounts**: lugs under the tubes for the lower links, with one upper lug on the pumpkin for
   a 3-link, an upper **fin** for a 4-link, its M3 bolt (a threaded rod where it is long) through

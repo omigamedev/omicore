@@ -1,0 +1,85 @@
+{
+  "entry": "ujoint",
+  "description": "The universal joint OmiDrive 0.51.0 recorded, bent 30 degrees and turned 40 on its input, bored 5 mm at A: its yokes' steps differ from the run's now, so it is rebuilt, keeping its parts, loop, placements and turn",
+  "params": {
+    "bore_a": 5,
+    "op": "1"
+  },
+  "design": "recorded-ujoint-edit-older.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "rebuilt",
+        "record": "1",
+        "joints": [
+          "U-joint yoke A 13 axis",
+          "U-joint cross 13 pins in",
+          "U-joint yoke B 13 on U-joint cross 13",
+          "U-joint yoke B 13 axis"
+        ],
+        "print_faces": [
+          "U-joint yoke A 13",
+          "U-joint cross 13",
+          "U-joint yoke B 13"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 2006.578
+      },
+      "bodies": [
+        {
+          "name": "U-joint yoke A 13",
+          "volume_mm3": 939.7502,
+          "bbox": {
+            "min": [
+              -6.5,
+              -6.4289,
+              0.0
+            ],
+            "max": [
+              6.5,
+              6.5,
+              18.15
+            ]
+          }
+        },
+        {
+          "name": "U-joint cross 13",
+          "volume_mm3": 197.6681,
+          "bbox": {
+            "min": [
+              -5.6293,
+              -3.7166,
+              10.3933
+            ],
+            "max": [
+              4.7075,
+              5.6098,
+              19.1067
+            ]
+          }
+        },
+        {
+          "name": "U-joint yoke B 13",
+          "volume_mm3": 869.1595,
+          "bbox": {
+            "min": [
+              -6.4125,
+              -11.2303,
+              9.4517
+            ],
+            "max": [
+              11.2951,
+              3.8276,
+              30.7739
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

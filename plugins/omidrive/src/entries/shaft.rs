@@ -531,6 +531,9 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         Kind::Stepped => format!("{what} {} x {}", short(first.size), short(plan.length())),
         _ => format!("{what} {} {} x {}", first.profile.key().replace('_', "-"), short(first.size), short(plan.length())),
     };
+    // A bought rod is not printed: its body says so, as OmiChassis's bought parts do, so a print
+    // check run over the design leaves it out (#82).
+    let stem = if plan.steel { format!("{stem} (reference)") } else { stem };
     let tube_stem = plan.tele.map(|t| format!("Slip tube hex {} x {}", short(t.tube_af), short(t.tube_length)));
     let mut stems = vec![stem.clone()];
     stems.extend(tube_stem.clone());

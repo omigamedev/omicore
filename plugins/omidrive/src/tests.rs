@@ -291,6 +291,8 @@ fn a_steel_shaft_is_a_reference_with_its_cut_length_and_clip() {
     assert!(hw[0].as_str().unwrap().contains("Ø5 steel rod") && hw[0].as_str().unwrap().contains("cut to 60"));
     assert!(hw.iter().any(|l| l.as_str().unwrap().contains("DIN 6799")));
     assert!(h.args("body.print_face").is_empty(), "a bought rod is not printed");
+    // Its body says so, so a print check over the design leaves it out (#82).
+    assert_eq!(out["components"], json!(["Steel shaft round 5 x 60 (reference)"]), "{out}");
     assert!(out["bearings_that_fit"].as_array().unwrap().iter().any(|b| b == "MR105"));
 }
 

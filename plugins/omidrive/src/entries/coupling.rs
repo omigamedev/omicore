@@ -675,6 +675,42 @@ fn bed_chamfer(run: &mut Run, name: &str, radius: f64, c: f64) -> Result<(), Fai
     revolve(run, name, "bed chamfer", &[[radius - c, -0.5], [radius + 1.0, -0.5], [radius + 1.0, c + 1.0], [radius - c, 0.0]], Op::Cut)
 }
 
+/// The side of a clamp screw's head pocket, drawn about the screw's axis as the plane facing +Y
+/// draws it (x along −X, y up), for the teardrop of radius `r` the pocket is: out to `out` beyond
+/// the screw's axis, out of the sleeve's side. Its floor runs straight out from the teardrop's
+/// bottom; its roof runs on from where the teardrop's side touches its round, at 45° down and out.
+/// Sunk into the round side, a round pocket breaks out of it at a graze and left a sliver of wall
+/// a few tenths thick between them (#82); opened so, nothing is left between them. Nothing when
+/// `out` does not reach past the round.
+pub(crate) fn head_pocket_side(r: f64, out: f64) -> Vec<Piece> {
+    let s = r * std::f64::consts::FRAC_1_SQRT_2;
+    if out <= r + 1e-9 {
+        return Vec::new();
+    }
+    let eave = (2.0 * s - out).max(-r);
+    let reach = if eave > -r { out } else { r + 2.0 * s };
+    let mut pts = vec![[0.0, -r], [-out, -r], [-out, eave], [-reach, eave], [-s, s], [0.0, 0.0]];
+    pts.dedup_by(|a, b| (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9);
+    vec![polygon(&pts)]
+}
+
+/// The heights of a clamp's two screws: half way along each bore, unless the head's pocket (`head`
+/// across, when the head is sunk) would come within two lines (`line` wide) of the bed chamfer's
+/// top below it or of the sleeve's top above it; then as far in as that. A 5 mm bore's M3 head
+/// pocket, half way along its 7.5 mm, ran out 0.4 mm over the bed, on the chamfer's top: the open
+/// pocket's floor would end in a knife edge there.
+pub(crate) fn clamp_screw_heights(plan: &Plan, line: f64, head: f64, sunk: bool) -> [f64; 2] {
+    let mid = [plan.depths[0] / 2.0, plan.length - plan.depths[1] / 2.0];
+    if !sunk {
+        return mid;
+    }
+    let r = head / 2.0;
+    let tip = if head < 5.0 { Tip::Pointed } else { Tip::Truncated };
+    let low = r + plan.chamfer + 2.0 * line;
+    let high = plan.length - omicore::kit::teardrop_top(r, tip, plan.layer / 2.0) - 2.0 * line;
+    [round(mid[0].max(low).min(plan.depths[0])), round(mid[1].min(high).max(plan.length - plan.depths[1]))]
+}
+
 /// The sleeve: bore A from the bottom, bore B from the top, a set screw onto each; or, a clamp,
 /// split along +X and squeezed by a screw across each bore.
 fn build_sleeve(run: &mut Run, ctx: &Ctx, plan: &Plan, name: &str, out: &mut Value) -> Result<(), Failure> {
@@ -697,14 +733,19 @@ fn build_sleeve(run: &mut Run, ctx: &Ctx, plan: &Plan, name: &str, out: &mut Val
             let nut_h = Nut::Iso4032.dims(s.size).map_or(0.8 * s.size.diameter(), |n| n.height);
             let tip = |d: f64| if d < 5.0 { Tip::Pointed } else { Tip::Truncated };
             let tear = |d: f64, at: P| moved(&teardrop(d / 2.0, tip(d), plan.layer / 2.0), Move::at(0.0, at));
+            let sink = (side - 1.5 * s.size.diameter()).max(0.0);
+            let zs = clamp_screw_heights(plan, ctx.printer.line, head, sink > 0.0);
             for (k, &z) in zs.iter().enumerate() {
                 let tag = if k == 0 { "A" } else { "B" };
                 // Clear through the +Y jaw and across the slit, its head sunk from the side; the nut
                 // in the −Y jaw, a flat on top.
                 extrude(run, name, &format!("clamp screw {tag}"), Plane::Facing(FRAC_PI_2, r + 0.5), &tear(s.clear, [-x, z]), 2.0 * (r + 0.5), Op::Cut, json!({"direction": "negative"}))?;
-                let sink = (side - 1.5 * s.size.diameter()).max(0.0);
                 if sink > 0.0 {
                     extrude(run, name, &format!("clamp head {tag}"), Plane::Facing(FRAC_PI_2, r + 0.5), &tear(head, [-x, z]), r + 0.5 - side + sink, Op::Cut, json!({"direction": "negative"}))?;
+                    let opening = head_pocket_side(head / 2.0, r + 1.0 - x);
+                    if !opening.is_empty() {
+                        extrude(run, name, &format!("clamp head {tag} side"), Plane::Facing(FRAC_PI_2, r + 0.5), &moved(&opening, Move::at(0.0, [-x, z])), r + 0.5 - side + sink, Op::Cut, json!({"direction": "negative"}))?;
+                    }
                 }
                 extrude(run, name, &format!("clamp nut {tag}"), Plane::Facing(-FRAC_PI_2, r + 0.5), &moved(&flat_top_hex(pocket), Move::at(0.0, [x, z])), r + 0.5 - side + nut_h + 0.3, Op::Cut, json!({"direction": "negative"}))?;
             }
@@ -737,6 +778,11 @@ fn build_hub(run: &mut Run, ctx: &Ctx, plan: &Plan, name: &str, end: usize, _out
     let r = plan.radius;
     let top = plan.base;
     extrude(run, name, "base", Plane::Across(0.0), &[circle([0.0, 0.0], r)], top, Op::New, json!({}))?;
+    // The bore through the base before what stands on it: an Oldham's tongue then roofs it at the
+    // base's top. Cut after, it ran half a millimetre on into the tongue's root, and where the
+    // tongue's side lay within a line of the bore's flat it left a sliver of wall (#82).
+    let bore = &plan.bores[end];
+    bore_cut(run, name, "bore", bore, 0.0, plan.base + 0.5, false, false)?;
     match plan.kind {
         Kind::Oldham => {
             let (w, h) = (plan.tongue[0], plan.tongue[1]);
@@ -757,8 +803,6 @@ fn build_hub(run: &mut Run, ctx: &Ctx, plan: &Plan, name: &str, end: usize, _out
             extrude(run, name, if plan.kind == Kind::Jaw { "jaws" } else { "dogs" }, Plane::Across(top), &pieces, plan.jaw_height, Op::Join, json!({}))?;
         }
     }
-    let bore = &plan.bores[end];
-    bore_cut(run, name, "bore", bore, 0.0, plan.base + 0.5, false, false)?;
     bed_chamfer(run, name, r, plan.chamfer)?;
     if let Some(s) = plan.screw {
         set_screw(run, name, "set screw", &s, r, bore, plan.base / 2.0)?;
@@ -1018,6 +1062,57 @@ mod tests {
         let s = p.screw.unwrap();
         let x = p.bores[0].reach().max(p.bores[1].reach()) + 0.8 + s.clear / 2.0;
         assert!(p.radius > x + 2.5);
+    }
+
+    #[test]
+    fn a_clamps_head_pockets_open_out_of_its_side_and_keep_two_lines_to_its_ends() {
+        use crate::tests::{build, Fake};
+        let ctx = Ctx::defaults();
+        let line = ctx.printer.line;
+        let p = plan_of(json!({"kind": "clamp"})).unwrap();
+        let s = p.screw.unwrap();
+        let head = hardware::counterbore(s.size, Head::Iso4762).unwrap().diameter + p.comp;
+        let r = head / 2.0;
+        // The 5 mm bore's M3 head pocket, 6.7 across, half way along its 7.5 mm bore, ran 0.4
+        // over the bed, on the 0.4 chamfer's top: it rises to 0.84 over that, 4.59 up. Bore B's
+        // keeps the middle of its 9, 13 up: its flat top, 3.45 over it, leaves 1.05 to the top.
+        let z = clamp_screw_heights(&p, line, head, true);
+        assert!((r - 3.35).abs() < 1e-9 && (p.chamfer - 0.4).abs() < 1e-9, "{r} {}", p.chamfer);
+        assert!((z[0] - 4.59).abs() < 1e-9 && (z[1] - 13.0).abs() < 1e-9, "{z:?}");
+        assert!(z[0] - r - p.chamfer >= 2.0 * line - 1e-9);
+        assert!(p.length - (z[1] + omicore::kit::teardrop_top(r, Tip::Truncated, p.layer / 2.0)) >= 2.0 * line - 1e-9);
+        // Not sunk: the middles, as before.
+        assert_eq!(clamp_screw_heights(&p, line, head, false), [3.75, 13.0]);
+        // The opening, about the screw's axis: its floor at the round's bottom out past the side,
+        // its roof down at 45° from where the teardrop's side touches the round.
+        let out = 5.0;
+        let side = head_pocket_side(r, out);
+        let pts: Vec<[f64; 2]> = side.iter().flat_map(|p| p.sample(0.1)).collect();
+        assert!(pts.iter().any(|q| (q[0] + out).abs() < 1e-9 && (q[1] + r).abs() < 1e-9), "{pts:?}");
+        let t = r * std::f64::consts::FRAC_1_SQRT_2;
+        let eave = pts.iter().filter(|q| (q[0] + out).abs() < 1e-9).map(|q| q[1]).fold(f64::MIN, f64::max);
+        assert!((eave - (2.0 * t - out)).abs() < 1e-9, "{eave}");
+        assert!(head_pocket_side(r, r).is_empty());
+        // Built: each pocket's side cut right after its pocket, out a millimetre past the sleeve.
+        let mut h = Fake::default();
+        build(&mut h, "coupling", json!({"kind": "clamp"})).unwrap();
+        let names: Vec<String> = h.args("solid.extrude").iter().filter_map(|a| a["name"].as_str().map(String::from)).collect();
+        for tag in ["A", "B"] {
+            let at = names.iter().position(|n| n.ends_with(&format!("clamp head {tag}"))).unwrap();
+            assert!(names[at + 1].ends_with(&format!("clamp head {tag} side")), "{names:?}");
+        }
+    }
+
+    #[test]
+    fn an_oldham_hubs_bore_goes_through_its_base_before_its_tongue_roofs_it() {
+        use crate::tests::{build, Fake};
+        let mut h = Fake::default();
+        build(&mut h, "coupling", json!({"kind": "oldham"})).unwrap();
+        let names: Vec<String> = h.args("solid.extrude").iter().filter_map(|a| a["name"].as_str().map(String::from)).collect();
+        for hub in ["hub A", "hub B"] {
+            let at = |what: &str| names.iter().position(|n| n.contains(hub) && n.ends_with(what)).unwrap();
+            assert!(at(" bore") < at(" tongue"), "{names:?}");
+        }
     }
 
     #[test]
