@@ -77,10 +77,17 @@ bottom face is cut there, and the reply says by how much). The print face is mar
   of its radius, and what would lean past the printer's overhang is cut away, never added to, so
   it still goes into a hub cut with the Shaft Spline: each side tooth loses what is under a 45°
   face from its flank's root (all of it where less than two lines would be left), a gap's root low
-  on the round takes a roof of two 45° faces, and a low tooth's top a 45° face across it. Those cuts
-  take the lower flanks of the teeth within 30° of the layers, so few still carry each way, as the
-  reply's `carrying_teeth` says: none at 6, 8, 10 and 12.5 mm (module 0.8), one at 12 and 16 mm,
-  two at 20 and 30 mm. A telescoping pair's slip shaft is filled out to its 45° faces instead.
+  on the round takes a roof of two 45° faces, and a low tooth's top a 45° face across it. The teeth
+  high on the round (their lower flanks no steeper than the printer prints) and the master tooth on
+  top keep both flanks and carry in the hub; a tooth lower on a side keeps its upper flank, so it
+  carries one way. Counted all round against the Shaft Spline's hub,
+  each way, the worse way (the reply's `carrying_teeth` of `of_teeth`): 1 of 4 at 6 mm, 1 of 6 at
+  8 (the master tooth: the side teeth go whole there, as at 10, less than two lines being left), 3
+  of 8 at 10, 5 of 10 at 12, 5 of 14 at 12.5 (module 0.8), 6 of 14 at 16, 10 of 18 at 20, 14 of 28
+  at 30. Those cuts take the lower flanks of the teeth within 30° of the layers, which alone carry
+  along them, so few of those still carry (`carrying_in_layers`): none at 6, 8, 10 and 12.5 mm,
+  one at 12 and 16, two at 20 and 30. A telescoping pair's slip shaft is filled out to its 45° faces
+  instead.
 
 ## Ends
 
@@ -105,7 +112,10 @@ way, over the overlap less the mouth's lead-in and the shaft's chamfer: at 1.5 t
 times the shaft's own torque at 8 mm (7 teeth, 2 carrying each way), 1.00 at 12, 1.13 at 16, 1.20
 at 20 and 30. Where 1.5 times leaves them short the overlap grows, up to 4 times the size: at 10 mm
 (one carrying each way) to 24 mm, the tube and the slip shaft 9 mm longer. A 6 mm spline's five
-teeth keep none in the band, so its rating is 0, whatever the overlap.
+teeth keep none in the band, so its rating is 0, whatever the overlap. The teeth the band loses
+lose a flank to the slip shaft's fill under it or to the 45° face the hub's tooth beside it is cut
+back under; the bore's roof takes only the master tooth and the teeth under it, outside the band:
+with no roof at all the band would keep as many at every size.
 
 - **Travel**: the suspension's change of length and a fifth more; the slider joint has it as its
   limits, from pushed together to pulled out.
@@ -395,7 +405,12 @@ pumpkin, its link mounts and their bolts' holes are where they were; only a larg
 grows the upper half's round, by what the warning says. The neck keeps
 a wall over the pointed roofs of the pinion's chamber and its bearings' pocket, the chamber starting
 at the pinion's toe. Four **M3 screws** join the halves through bosses beside the tubes, so the
-housing opens to service the differential. The pinion shaft's bore through the neck's outer wall is
+housing opens to service the differential; each hole is cut last, through all the half has over
+it. On short tubes (portals from 1/14, beams from 1/18) the neck stood over the boss on its side,
+whose hole OmiDrive 0.51 left closed, so no screw could go there: that boss now moves, in both
+halves, to the nearest place with two lines of wall round its hole and nothing over its screw's
+head: beside the end housing on the neck's side where there is room, else on the other side.
+Everywhere else the screws are where they were. The pinion shaft's bore through the neck's outer wall is
 pointed on top, as the pocket inside it is.
 With **printed bushings** the half-shafts slide in the housing beside the differential and at each
 end, the bore between them clearing them.

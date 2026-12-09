@@ -109,9 +109,9 @@ cases = [
     ("axle-stub", "axle", "A driven stub axle for OmiChassis' knuckle, the Coupling command's dogbone cup on its inner end",
      {"kind": "stub"}, None, faces("Stub axle d 5 x 23.9", "Stub axle cup 5"), None),
     ("axle-panhard-bushings", "axle", "A live beam with a panhard bar's lug, printed bushings and bought steel shafts", {"kind": "beam", "links": "panhard", "bushings": True, "steel_shafts": True}, None, None, None),
-    ("axle-scale-24", "axle", "From the scale in a 1/24 design: a 7 mm hex's 4 mm half-shafts, the track grown until the differential fits", {}, "scale-24.sc", None, None),
-    ("axle-portal-24", "axle", "A portal axle at 1/24, its tubes short: the pumpkin's end stands over the joining screws' holes, cut open again last", {"kind": "portal"}, "scale-24.sc", None, None),
-    ("axle-scale-28", "axle", "From the scale in a 1/28 design: the pumpkin's end over the joining screws' holes, cut open again last", {}, "scale-28.sc", None, None),
+    ("axle-scale-24", "axle", "From the scale in a 1/24 design: a 7 mm hex's 4 mm half-shafts, the track grown until the differential fits; the joining screw the neck stood over moved beside the end housing on the other side", {}, "scale-24.sc", None, None),
+    ("axle-portal-24", "axle", "A portal axle at 1/24, its tubes short: the pumpkin's end stands over the joining screws' holes, cut open again last, and the screw the neck stood over moves beside the end housing on the other side", {"kind": "portal"}, "scale-24.sc", None, None),
+    ("axle-scale-28", "axle", "From the scale in a 1/28 design: the pumpkin's end over the joining screws' holes, cut open again last, and the screw the neck stood over moved beside the end housing on the other side", {}, "scale-28.sc", None, None),
     ("axle-refused", "axle", "An 8 mm tube leaves the half-shafts' bore no wall: refused", {"kind": "beam", "tube": 8}, None, None, "invalid_input"),
 ]
 

@@ -660,6 +660,11 @@ pub(crate) struct SplinePrint {
     pub carrying: u32,
     /// Those teeth's angles, turned counter-clockwise and clockwise.
     pub carrying_at: [Vec<f64>; 2],
+    /// A plain shaft's teeth all round, the wide master tooth one of them, that carry against a
+    /// Shaft Spline hub's as those do, the fewer of the two ways, and their angles each way (the
+    /// master's 90°). Not counted for a slip shaft.
+    pub kept: u32,
+    pub kept_at: [Vec<f64>; 2],
 }
 
 /// The reshaping of a spline `s` on a shaft `r` round lying on its flat at `bed`, and of its tube's
@@ -669,7 +674,9 @@ pub(crate) fn spline_print(s: &Spline, r: f64, bed: f64, fit: f64, hole_comp: f6
     let sp = if pair { spline_pair(s, r, bed, fit, hole_comp, roof) } else { spline_cut(s, r, bed) };
     let at = SplineSection::new(s, r, bed, fit, hole_comp, &sp);
     let carrying_at = [at.carrying(1.0), at.carrying(-1.0)];
-    SplinePrint { carrying: carrying_at.iter().map(|c| c.len() as u32).min().unwrap_or(0), carrying_at, ..sp }
+    let kept_at = if pair { [Vec::new(), Vec::new()] } else { [at.carrying_all(1.0), at.carrying_all(-1.0)] };
+    let fewer = |c: &[Vec<f64>; 2]| c.iter().map(|c| c.len() as u32).min().unwrap_or(0);
+    SplinePrint { carrying: fewer(&carrying_at), carrying_at, kept: fewer(&kept_at), kept_at, ..sp }
 }
 
 /// A plain splined shaft lying on its flat, reshaped to print by cutting only (#82), so that it
@@ -817,6 +824,8 @@ fn spline_cut(s: &Spline, r: f64, bed: f64) -> SplinePrint {
         hub_fill: Vec::new(),
         carrying: 0,
         carrying_at: [Vec::new(), Vec::new()],
+        kept: 0,
+        kept_at: [Vec::new(), Vec::new()],
     }
 }
 
@@ -935,8 +944,10 @@ impl SplineSection<'_> {
     fn faces_at(&self, a: f64, rho: f64, dir: f64) -> Option<(P, P)> {
         let at = |t: f64| polar(rho, a + dir * t);
         let ds = 0.04 / rho;
-        let mut t = -self.step / 2.0;
-        while t < self.step / 2.0 && !self.shaft(at(t)) {
+        // The wide master tooth on top reaches a pitch either side of its middle, to the gaps.
+        let span = if (a - FRAC_PI_2).abs() < 1e-9 { self.step } else { self.step / 2.0 };
+        let mut t = -span;
+        while t < span && !self.shaft(at(t)) {
             t += ds;
         }
         let bisect = |f: &dyn Fn(f64) -> bool, mut lo: f64, mut hi: f64| {
@@ -950,10 +961,10 @@ impl SplineSection<'_> {
             }
             0.5 * (lo + hi)
         };
-        while t < self.step / 2.0 && self.shaft(at(t + ds)) {
+        while t < span && self.shaft(at(t + ds)) {
             t += ds;
         }
-        if t >= self.step / 2.0 {
+        if t >= span {
             return None;
         }
         let tb = bisect(&|u| self.shaft(at(u)), t, t + ds);
@@ -975,10 +986,20 @@ impl SplineSection<'_> {
     /// between the shaft's roots and tips: their angles. An involute against the hub's, or a 45°
     /// face against the bore's own.
     pub(crate) fn carrying(&self, dir: f64) -> Vec<f64> {
+        self.carrying_of(dir, self.centres.iter().copied().filter(|a| a.sin().abs() < 0.5 - 1e-9).collect())
+    }
+
+    /// Of all the teeth, the wide master tooth on top with them (at 90°), those whose flank pressed
+    /// turning `dir` keeps its mate as `carrying` asks.
+    pub(crate) fn carrying_all(&self, dir: f64) -> Vec<f64> {
+        self.carrying_of(dir, self.centres.iter().copied().chain([FRAC_PI_2]).collect())
+    }
+
+    fn carrying_of(&self, dir: f64, teeth: Vec<f64>) -> Vec<f64> {
         let n: usize = 24;
         let depth = self.r - self.root_s;
         let mut out = Vec::new();
-        for &a in self.centres.iter().filter(|a| a.sin().abs() < 0.5 - 1e-9) {
+        for a in teeth {
             let faces: Vec<Option<(P, P)>> = (0..n).map(|k| self.faces_at(a, self.root_s + depth * (k as f64 + 0.5) / n as f64, dir)).collect();
             let kept = (0..n)
                 .filter(|&k| {
@@ -1270,7 +1291,7 @@ fn spline_pair(s: &Spline, r: f64, bed: f64, fit: f64, hole_comp: f64, roof: [P;
     } else {
         vec![[-big, -big], [big, -big], [big, bed], [-big, bed]]
     };
-    SplinePrint { fill: star_union(&fill, 0.5 * root_s), cut, bevels, relief: star_union(&relief, 0.5 * tip_h), hub_fill, carrying: 0, carrying_at: [Vec::new(), Vec::new()] }
+    SplinePrint { fill: star_union(&fill, 0.5 * root_s), cut, bevels, relief: star_union(&relief, 0.5 * tip_h), hub_fill, carrying: 0, carrying_at: [Vec::new(), Vec::new()], kept: 0, kept_at: [Vec::new(), Vec::new()] }
 }
 
 /// The outline of the union of `regions`, each a polygon the origin sees the whole of, as one
@@ -1465,8 +1486,21 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             } else {
                 "what would lean past the printer's overhang is cut away, never added to: the side teeth's lower flanks under 45° faces (a tooth whole where less than two lines would be left), low gaps' roots under 45° roofs, low teeth's tops across 45° faces; so it prints lying on its flat and still goes into a hub cut with the Shaft Spline"
             });
-            v["carrying_teeth"] = json!(sp.carrying);
-            v["carrying_note"] = json!(format!("of the {} teeth within 30° of the layers, {} still carry each way: their flank keeps its mate the sliding fit away over half its height or more", spline_band(&s), sp.carrying));
+            if plan.tele.is_some() {
+                v["carrying_teeth"] = json!(sp.carrying);
+                v["carrying_note"] = json!(format!("of the {} teeth within 30° of the layers, {} still carry each way: their flank keeps its mate the sliding fit away over half its height or more", spline_band(&s), sp.carrying));
+            } else {
+                let total = s.teeth - 1;
+                v["carrying_teeth"] = json!(sp.kept);
+                v["of_teeth"] = json!(total);
+                v["carrying_in_layers"] = json!(sp.carrying);
+                v["carrying_note"] = json!(format!(
+                    "of its {total} teeth (the wide master tooth one), {} carry each way in a Shaft Spline hub: their flank keeps the hub's the sliding fit away over half its height or more. The rest lose a flank or more to the cuts that let it print on its flat. Of the {} within 30° of the layers, which alone carry along them, {}",
+                    sp.kept,
+                    spline_band(&s),
+                    sp.carrying
+                ));
+            }
         }
         if let Some(r) = &spline_reply {
             for key in ["pitch_diameter", "shaft_major_diameter", "shaft_minor_diameter", "hub_major_diameter", "hub_minor_diameter", "turning_play"] {
@@ -1906,6 +1940,8 @@ mod tests {
         let plain = Spline::for_size(16.0, 1.0);
         let sp = spline_print(&plain, 8.0, -7.2, pr.fit_sliding, pr.hole_comp, spline_roof(spline_top(&plain, pr.hole_comp), pr.bridge), false);
         assert_eq!((spline_band(&plain), sp.carrying), (4, 1));
+        // All round, against the Shaft Spline's hub: 6 of its 14 teeth each way.
+        assert_eq!((plain.teeth - 1, sp.kept), (14, 6));
         assert!(sp.fill.is_empty() && sp.relief.is_empty() && sp.hub_fill.is_empty());
     }
 
@@ -2020,9 +2056,20 @@ mod tests {
                 assert_eq!(ways, [0], "{w}");
                 // The flanks counted keep their mate the gap away over half main's flank height or
                 // more; those not counted do not.
+                // A slip shaft's teeth within 30° of the layers; a plain shaft's all round, its
+                // wide master tooth on top (a pitch either side of 90°) with them.
                 let height = sec.r - sec.tip_h;
+                let band = |a: &f64| a.sin().abs() < 0.5 - 1e-9;
+                let teeth: Vec<f64> = if pair { sec.centres.iter().copied().filter(band).collect() } else { sec.centres.iter().copied().chain([FRAC_PI_2]).collect() };
+                let window = |a: f64| if (a - FRAC_PI_2).abs() < 1e-9 { step } else { step / 2.0 };
                 for (k, dir) in [1.0, -1.0].into_iter().enumerate() {
-                    let mut kept: Vec<(f64, Vec<f64>)> = sec.centres.iter().filter(|a| a.sin().abs() < 0.5 - 1e-9).map(|&a| (a, Vec::new())).collect();
+                    let counted_at = if pair { &sp.carrying_at[k] } else { &sp.kept_at[k] };
+                    if !pair {
+                        // The band's count is the same teeth's, within it.
+                        let in_band: Vec<f64> = sp.kept_at[k].iter().copied().filter(band).collect();
+                        assert_eq!(in_band, sp.carrying_at[k], "{w}");
+                    }
+                    let mut kept: Vec<(f64, Vec<f64>)> = teeth.iter().map(|&a| (a, Vec::new())).collect();
                     for (p, n) in shaft.iter().zip(&near) {
                         let Some((dist, q)) = *n else { continue };
                         let rho = p[0].hypot(p[1]);
@@ -2036,19 +2083,25 @@ mod tests {
                             continue;
                         }
                         let th = p[1].atan2(p[0]);
-                        if let Some(t) = kept.iter_mut().find(|t| ((th - t.0 + PI).rem_euclid(2.0 * PI) - PI).abs() < step / 2.0) {
+                        if let Some(t) = kept.iter_mut().find(|t| ((th - t.0 + PI).rem_euclid(2.0 * PI) - PI).abs() < window(t.0)) {
                             t.1.push(rho);
                         }
                     }
                     for (a, mut radii) in kept {
                         radii.sort_by(f64::total_cmp);
                         let span: f64 = radii.windows(2).map(|w| w[1] - w[0]).filter(|g| *g <= 0.06).sum();
-                        let counted = sp.carrying_at[k].iter().any(|&c| (c - a).abs() < 1e-9);
+                        let counted = counted_at.iter().any(|&c| (c - a).abs() < 1e-9);
                         let wanted = SPLINE_SHARE * height;
                         assert!(if counted { span >= wanted - 0.05 } else { span <= wanted + 0.05 }, "{w}: the tooth at {:.1}° turned {dir}: {span:.2} mm kept, {wanted:.2} wanted, counted {counted}", a.to_degrees());
                     }
                 }
                 if !pair {
+                    // Of its teeth all round, those that carry each way; of those within 30° of the
+                    // layers, the band's: the side teeth lose a flank to the 45° faces under them,
+                    // the whole tooth where less than two lines would be left (8 and 10 mm).
+                    let want = [(6.0, 1, 4, 0), (8.0, 1, 6, 0), (10.0, 3, 8, 0), (12.0, 5, 10, 1), (12.5, 5, 14, 0), (16.0, 6, 14, 1), (20.0, 10, 18, 2), (30.0, 14, 28, 2)];
+                    let want = if m == 2.0 { (20.0, 5, 8, 1) } else { *want.iter().find(|x| x.0 == d).unwrap() };
+                    assert_eq!((sp.kept, s.teeth - 1, sp.carrying), (want.1, want.2, want.3), "{w}");
                     // Cut only: inside main's shaft.
                     for i in 0..=200 {
                         for j in 0..=200 {

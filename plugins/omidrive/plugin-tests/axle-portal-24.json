@@ -1,6 +1,6 @@
 {
   "entry": "axle",
-  "description": "A portal axle at 1/24, its tubes short: the pumpkin's end stands over the joining screws' holes, cut open again last",
+  "description": "A portal axle at 1/24, its tubes short: the pumpkin's end stands over the joining screws' holes, cut open again last, and the screw the neck stood over moves beside the end housing on the other side",
   "params": {
     "kind": "portal"
   },
@@ -9,12 +9,12 @@
     "model": {
       "body_count": 34,
       "total": {
-        "volume_mm3": 77016.28
+        "volume_mm3": 77494.06
       },
       "bodies": [
         {
           "name": "Axle housing upper",
-          "volume_mm3": 21075.39,
+          "volume_mm3": 21332.89,
           "bbox": {
             "min": [
               -23.1473,
@@ -30,7 +30,7 @@
         },
         {
           "name": "Axle housing lower",
-          "volume_mm3": 20802.18,
+          "volume_mm3": 21022.46,
           "bbox": {
             "min": [
               -23.1473,

@@ -1,18 +1,18 @@
 {
   "entry": "axle",
-  "description": "From the scale in a 1/24 design: a 7 mm hex's 4 mm half-shafts, the track grown until the differential fits",
+  "description": "From the scale in a 1/24 design: a 7 mm hex's 4 mm half-shafts, the track grown until the differential fits; the joining screw the neck stood over moved beside the end housing on the other side",
   "params": {},
   "design": "scale-24.sc",
   "expect": {
     "model": {
       "body_count": 24,
       "total": {
-        "volume_mm3": 55300.74
+        "volume_mm3": 55732.85
       },
       "bodies": [
         {
           "name": "Axle housing upper",
-          "volume_mm3": 21676.12,
+          "volume_mm3": 21904.58,
           "bbox": {
             "min": [
               -23.1473,
@@ -28,7 +28,7 @@
         },
         {
           "name": "Axle housing lower",
-          "volume_mm3": 21387.61,
+          "volume_mm3": 21591.26,
           "bbox": {
             "min": [
               -23.1473,

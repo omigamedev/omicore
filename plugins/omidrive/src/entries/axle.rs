@@ -322,6 +322,155 @@ fn neck_bore(n: &Neck, ctx: &Ctx) -> f64 {
     (n.shaft.size + pr.fit_loose + pr.hole_comp) / 2.0 + 0.3
 }
 
+/// Where a joining screw's boss can stand, the housing seen from above its split, in the
+/// bosses' (x, along the axle) frame. Each outline is `[x from, x to, z from, z to]`.
+struct ScrewRoom {
+    /// Along the axle, each stretch of the housing round it and its radius: the tubes, the end
+    /// housings and the pumpkin, the lower's and the upper's (grown).
+    lower: Vec<(f64, f64, f64)>,
+    upper: Vec<(f64, f64, f64)>,
+    /// The hollows the screws' holes keep two lines of wall from: the bore, the seats and the
+    /// differential's chamber round the axle, and the neck's (the pinion's chamber, its bearings'
+    /// pocket, its shaft's bore).
+    hollows: Vec<[f64; 4]>,
+    neck_hollows: Vec<[f64; 4]>,
+    /// The neck at the split, a boss stands against, and at the bosses' tops, over a head's seat.
+    neck_foot: Option<[f64; 4]>,
+    neck_top: Option<[f64; 4]>,
+    /// The lugs' plates, from the split out.
+    lugs: Vec<[f64; 4]>,
+    /// The housing's outline, which a boss stays inside.
+    outline: [f64; 4],
+    boss: f64,
+    hole: f64,
+    head: f64,
+    top: f64,
+    wall: f64,
+}
+
+/// From `c` to the outline `r`, nought inside it.
+fn to_outline(c: P, r: &[f64; 4]) -> f64 {
+    let dx = (r[0] - c[0]).max(c[0] - r[1]).max(0.0);
+    let dz = (r[2] - c[1]).max(c[1] - r[3]).max(0.0);
+    dx.hypot(dz)
+}
+
+/// The least |x| of the circle round `c` of radius `r` between `z0` and `z1` along the axle, if it
+/// reaches there.
+fn least_x(c: P, r: f64, z0: f64, z1: f64) -> Option<f64> {
+    let dz = (z0 - c[1]).max(c[1] - z1).max(0.0);
+    (dz < r).then(|| (c[0].abs() - (r * r - dz * dz).sqrt()).max(0.0))
+}
+
+impl ScrewRoom {
+    fn of(a: &Plan, ctx: &Ctx) -> ScrewRoom {
+        let (h, el, er, t) = (a.house, a.end_l, a.end_r, a.tube);
+        let ends = [(-h, -h + el, er), (-h, h, t), (h - el, h, er)];
+        let mut lower = ends.to_vec();
+        let mut upper = ends.to_vec();
+        let (seat, length) = end_seat(a, ctx);
+        let mut hollows = vec![[-a.bore, a.bore, -h, h], [-seat, seat, -h, -h + length], [-seat, seat, h - length, h]];
+        if let Some(d) = &a.diff {
+            lower.push((a.pumpkin.0, a.pumpkin.1, a.pumpkin_r));
+            upper.push((a.pumpkin.0, a.pumpkin.1, a.pumpkin_r + a.grow));
+            let (cs, pb, room) = (carrier_seat(a, ctx), d.bearing.width_shielded, a.room[0].max(a.room[1]));
+            hollows.push([-cs, cs, a.chamber.0 - pb, a.chamber.1 + pb]);
+            hollows.push([-room, room, a.chamber.0, a.chamber.1]);
+        }
+        let (mut neck_hollows, mut neck_foot, mut neck_top, mut reach) = (Vec::new(), None, None, 0.0);
+        if let Some(n) = &a.neck {
+            let za = a.z_apex;
+            let nb = neck_bore(n, ctx);
+            let mid = (n.chamber_from + n.chamber_end) / 2.0;
+            neck_hollows = vec![
+                [n.chamber_from, n.chamber_end, za - n.chamber_r, za + n.chamber_r],
+                [mid, n.pocket.1, za - n.seat, za + n.seat],
+                [n.pocket.1, n.end + 1.0, za - nb, za + nb],
+            ];
+            neck_foot = Some([0.0, n.end, za - n.r, za + n.r]);
+            neck_top = (n.r > t).then(|| {
+                let half = (n.r * n.r - t * t).sqrt();
+                [0.0, n.end, za - half, za + half]
+            });
+            reach = n.end;
+        }
+        let w = lug_width(ctx, a.boss_clear);
+        let lugs = a
+            .lugs
+            .iter()
+            .map(|l| match (l.fore_aft, l.fin) {
+                (true, _) => [-l.length / 2.0, l.length / 2.0, l.z - l.foot, l.z + l.foot],
+                (_, true) => [-w / 2.0, w / 2.0, l.z - l.length / 2.0, l.z + l.length / 2.0],
+                _ => [-l.foot, l.foot, l.z - l.length / 2.0, l.z + l.length / 2.0],
+            })
+            .collect();
+        let widest = upper.iter().map(|s| s.2).fold(0.0, f64::max);
+        let head = hardware::Head::Iso4762.dims(Size::M3).diameter / 2.0 + 0.25;
+        ScrewRoom {
+            lower,
+            upper,
+            hollows,
+            neck_hollows,
+            neck_foot,
+            neck_top,
+            lugs,
+            outline: [-widest, widest.max(reach), -h, h],
+            boss: a.boss_r,
+            hole: a.boss_clear.max(a.boss_pilot) / 2.0,
+            head,
+            top: t,
+            wall: ctx.printer.min_wall(),
+        }
+    }
+
+    /// The neck stands over the boss at `c`: its hole comes within two lines of the neck's
+    /// hollows, or runs up into the neck over the boss's top (main's was closed there).
+    fn under_neck(&self, c: P) -> bool {
+        self.neck_hollows.iter().any(|r| to_outline(c, r) - self.hole < self.wall - 1e-9) || self.neck_top.is_some_and(|r| to_outline(c, &r) < self.hole - 1e-9)
+    }
+
+    /// A boss at `c` stands free: inside the housing's outline and joined to it by half a
+    /// millimetre at the split, its hole two lines of wall from every hollow and from the lugs'
+    /// plates, nothing of the upper half over its screw head's seat, nor another's head there.
+    fn free(&self, c: P, others: &[P]) -> bool {
+        let o = &self.outline;
+        let inside = c[0] - self.boss >= o[0] - 1e-9 && c[0] + self.boss <= o[1] + 1e-9 && c[1] - self.boss >= o[2] - 1e-9 && c[1] + self.boss <= o[3] + 1e-9;
+        let joined = self.lower.iter().any(|&(z0, z1, r)| least_x(c, self.boss - 0.5, z0, z1).is_some_and(|x| x <= r + 1e-9))
+            || self.neck_foot.is_some_and(|r| to_outline(c, &r) <= self.boss - 0.5 + 1e-9);
+        let walled = self.hollows.iter().chain(&self.neck_hollows).chain(&self.lugs).all(|r| to_outline(c, r) - self.hole >= self.wall - 1e-9);
+        let seat = self.upper.iter().all(|&(z0, z1, r)| r <= self.top || least_x(c, self.head, z0, z1).is_none_or(|x| x * x + self.top * self.top >= r * r - 1e-9))
+            && self.neck_top.is_none_or(|r| to_outline(c, &r) >= self.head - 1e-9);
+        let apart = others.iter().all(|b| (b[0] - c[0]).hypot(b[1] - c[1]) >= 2.0 * self.head - 1e-9);
+        inside && joined && walled && seat && apart
+    }
+
+    /// The free place nearest `from`: on a half-millimetre grid, then to a twentieth round the
+    /// nearest found.
+    fn nearest(&self, from: P, others: &[P]) -> Option<P> {
+        let near = |best: &mut Option<(f64, P)>, c: P| {
+            let d = (c[0] - from[0]).hypot(c[1] - from[1]);
+            if self.free(c, others) && best.is_none_or(|b| d < b.0 - 1e-12) {
+                *best = Some((d, c));
+            }
+        };
+        let o = &self.outline;
+        let mut best = None;
+        let (nx, nz) = (((o[1] - o[0]) / 0.5).ceil() as i32, ((o[3] - o[2]) / 0.5).ceil() as i32);
+        for i in 0..=nx {
+            for j in 0..=nz {
+                near(&mut best, [round(o[0] + 0.5 * f64::from(i)), round(o[2] + 0.5 * f64::from(j))]);
+            }
+        }
+        let (_, c) = best?;
+        for i in -10..=10 {
+            for j in -10..=10 {
+                near(&mut best, [round(c[0] + 0.05 * f64::from(i)), round(c[1] + 0.05 * f64::from(j))]);
+            }
+        }
+        best.map(|b| b.1)
+    }
+}
+
 /// The differential chamber's flat roofs, as a share of the printer's bridge: short of it by enough
 /// that the slicer's and the check's measures of them stay under it.
 const CHAMBER_FLAT: f64 = 0.9;
@@ -824,6 +973,18 @@ fn plan_on(p: &Params, ctx: &Ctx, track: f64) -> Result<Plan, Failure> {
         }
         if !lug.fin {
             lug.length = lug_plate(&pr.material, w0, lug_root(lug, w), thick);
+        }
+    }
+    // A boss the pinion's neck stands over (on short tubes, portals from 1/14, beams from 1/18: its
+    // hole within two lines of the neck's hollows, or running up into the neck; main's was closed
+    // there) moves, both halves' together, to the nearest place where it is free.
+    let room = ScrewRoom::of(&plan, ctx);
+    for k in 0..plan.bosses.len() {
+        if room.under_neck(plan.bosses[k]) {
+            let others: Vec<P> = plan.bosses.iter().enumerate().filter(|(j, _)| *j != k).map(|(_, b)| *b).collect();
+            if let Some(at) = room.nearest(plan.bosses[k], &others) {
+                plan.bosses[k] = at;
+            }
         }
     }
     plan.warnings = warnings;
@@ -1636,8 +1797,9 @@ mod tests {
                     if a.diff.is_some() {
                         let hole = if down { a.boss_pilot } else { a.boss_clear } / 2.0;
                         let end = a.pumpkin.1.max(-a.pumpkin.0);
-                        let into = end - (a.bosses[0][1].abs() - hole);
-                        if into > 1e-9 && a.bosses[0][0] - hole < a.pumpkin_r + if down { 0.0 } else { a.grow } {
+                        // The −X boss on the pumpkin's longer side, which the neck never moves.
+                        let into = end - (a.bosses[1][1].abs() - hole);
+                        if into > 1e-9 && a.bosses[1][0].abs() - hole < a.pumpkin_r + if down { 0.0 } else { a.grow } {
                             covered.push(format!("1/{n} {v} {half} {into:.2}"));
                         }
                     }
@@ -1698,6 +1860,252 @@ mod tests {
 
     const SCALES: [f64; 7] = [5.0, 8.0, 10.0, 12.0, 16.0, 24.0, 28.0];
 
+    /// Main's joining screws' bosses: at (±x, ±z) beside the tubes, x and z here.
+    const MAIN_BOSSES: &[(f64, &str, f64, f64)] = &[
+        (5.0, r#"{"kind":"beam","links":"3link"}"#, 19.3, 109.79155),
+        (5.0, r#"{"kind":"beam","links":"4link"}"#, 19.3, 109.79155),
+        (5.0, r#"{"kind":"beam","links":"panhard"}"#, 19.3, 109.79155),
+        (5.0, r#"{"kind":"portal","links":"3link"}"#, 19.3, 96.89155),
+        (5.0, r#"{"kind":"portal","links":"4link"}"#, 19.3, 96.89155),
+        (5.0, r#"{"kind":"portal","links":"panhard"}"#, 19.3, 96.89155),
+        (5.0, r#"{"kind":"dead","links":"3link"}"#, 19.3, 85.15),
+        (5.0, r#"{"kind":"dead","links":"4link"}"#, 19.3, 85.15),
+        (5.0, r#"{"kind":"dead","links":"panhard"}"#, 19.3, 85.15),
+        (5.0, r#"{"links":"3link","ring_teeth":100}"#, 19.3, 110.307013),
+        (5.0, r#"{"bushings":true}"#, 19.3, 109.79155),
+        (5.0, r#"{"kind":"portal","links":"3link","ring_teeth":100}"#, 19.3, 97.407013),
+        (6.0, r#"{"kind":"beam","links":"3link"}"#, 16.55, 90.410529),
+        (6.0, r#"{"kind":"beam","links":"4link"}"#, 16.55, 90.410529),
+        (6.0, r#"{"kind":"beam","links":"panhard"}"#, 16.55, 90.410529),
+        (6.0, r#"{"kind":"portal","links":"3link"}"#, 16.55, 78.510529),
+        (6.0, r#"{"kind":"portal","links":"4link"}"#, 16.55, 78.510529),
+        (6.0, r#"{"kind":"portal","links":"panhard"}"#, 16.55, 78.510529),
+        (6.0, r#"{"kind":"dead","links":"3link"}"#, 16.55, 69.4),
+        (6.0, r#"{"kind":"dead","links":"4link"}"#, 16.55, 69.4),
+        (6.0, r#"{"kind":"dead","links":"panhard"}"#, 16.55, 69.4),
+        (6.0, r#"{"links":"3link","ring_teeth":100}"#, 16.55, 90.728286),
+        (6.0, r#"{"bushings":true}"#, 16.55, 90.410529),
+        (6.0, r#"{"kind":"portal","links":"3link","ring_teeth":100}"#, 16.55, 78.828286),
+        (8.0, r#"{"kind":"beam","links":"3link"}"#, 13.3, 66.482219),
+        (8.0, r#"{"kind":"beam","links":"4link"}"#, 13.3, 66.482219),
+        (8.0, r#"{"kind":"beam","links":"panhard"}"#, 13.3, 66.482219),
+        (8.0, r#"{"kind":"portal","links":"3link"}"#, 13.3, 55.782219),
+        (8.0, r#"{"kind":"portal","links":"4link"}"#, 13.3, 55.782219),
+        (8.0, r#"{"kind":"portal","links":"panhard"}"#, 13.3, 55.782219),
+        (8.0, r#"{"kind":"dead","links":"3link"}"#, 13.3, 49.65),
+        (8.0, r#"{"kind":"dead","links":"4link"}"#, 13.3, 49.65),
+        (8.0, r#"{"kind":"dead","links":"panhard"}"#, 13.3, 49.65),
+        (8.0, r#"{"links":"3link","ring_teeth":100}"#, 13.3, 66.716883),
+        (8.0, r#"{"bushings":true}"#, 13.3, 66.482219),
+        (8.0, r#"{"kind":"portal","links":"3link","ring_teeth":100}"#, 13.3, 56.016883),
+        (10.0, r#"{"kind":"beam","links":"3link"}"#, 11.3, 53.645775),
+        (10.0, r#"{"kind":"beam","links":"4link"}"#, 11.3, 53.645775),
+        (10.0, r#"{"kind":"beam","links":"panhard"}"#, 11.3, 53.645775),
+        (10.0, r#"{"kind":"portal","links":"3link"}"#, 11.3, 44.745775),
+        (10.0, r#"{"kind":"portal","links":"4link"}"#, 11.3, 44.745775),
+        (10.0, r#"{"kind":"portal","links":"panhard"}"#, 11.3, 44.745775),
+        (10.0, r#"{"kind":"dead","links":"3link"}"#, 11.3, 39.65),
+        (10.0, r#"{"kind":"dead","links":"4link"}"#, 11.3, 39.65),
+        (10.0, r#"{"kind":"dead","links":"panhard"}"#, 11.3, 39.65),
+        (10.0, r#"{"links":"3link","ring_teeth":100}"#, 11.3, 53.953506),
+        (10.0, r#"{"bushings":true}"#, 11.3, 53.645775),
+        (10.0, r#"{"kind":"portal","links":"3link","ring_teeth":100}"#, 11.3, 45.053507),
+        (12.0, r#"{"kind":"beam","links":"3link"}"#, 10.05, 44.003909),
+        (12.0, r#"{"kind":"beam","links":"4link"}"#, 10.05, 44.003909),
+        (12.0, r#"{"kind":"beam","links":"panhard"}"#, 10.05, 44.003909),
+        (12.0, r#"{"kind":"portal","links":"3link"}"#, 10.05, 35.503909),
+        (12.0, r#"{"kind":"portal","links":"4link"}"#, 10.05, 35.503909),
+        (12.0, r#"{"kind":"portal","links":"panhard"}"#, 10.05, 35.503909),
+        (12.0, r#"{"kind":"dead","links":"3link"}"#, 10.05, 31.65),
+        (12.0, r#"{"kind":"dead","links":"4link"}"#, 10.05, 31.65),
+        (12.0, r#"{"kind":"dead","links":"panhard"}"#, 10.05, 31.65),
+        (12.0, r#"{"links":"3link","ring_teeth":100}"#, 10.05, 44.055481),
+        (12.0, r#"{"links":"4link","ring_teeth":20}"#, 10.05, 44.906607),
+        (12.0, r#"{"bushings":true}"#, 10.05, 44.003909),
+        (12.0, r#"{"kind":"portal","links":"3link","ring_teeth":100}"#, 10.05, 35.555481),
+        (14.0, r#"{"kind":"beam","links":"3link"}"#, 9.05, 38.50662),
+        (14.0, r#"{"kind":"beam","links":"4link"}"#, 9.05, 38.50662),
+        (14.0, r#"{"kind":"beam","links":"panhard"}"#, 9.05, 38.50662),
+        (14.0, r#"{"kind":"portal","links":"3link"}"#, 9.05, 32.60662),
+        (14.0, r#"{"kind":"portal","links":"4link"}"#, 9.05, 32.60662),
+        (14.0, r#"{"kind":"portal","links":"panhard"}"#, 9.05, 32.60662),
+        (14.0, r#"{"kind":"dead","links":"3link"}"#, 9.05, 27.65),
+        (14.0, r#"{"kind":"dead","links":"4link"}"#, 9.05, 27.65),
+        (14.0, r#"{"kind":"dead","links":"panhard"}"#, 9.05, 27.65),
+        (14.0, r#"{"links":"3link","ring_teeth":100}"#, 9.05, 38.672805),
+        (14.0, r#"{"bushings":true}"#, 9.05, 38.50662),
+        (14.0, r#"{"kind":"portal","links":"3link","ring_teeth":100}"#, 9.05, 32.772805),
+        (16.0, r#"{"kind":"beam","links":"3link"}"#, 8.3, 33.85662),
+        (16.0, r#"{"kind":"beam","links":"4link"}"#, 8.3, 33.85662),
+        (16.0, r#"{"kind":"beam","links":"panhard"}"#, 8.3, 33.85662),
+        (16.0, r#"{"kind":"portal","links":"3link"}"#, 8.3, 27.95662),
+        (16.0, r#"{"kind":"portal","links":"4link"}"#, 8.3, 27.95662),
+        (16.0, r#"{"kind":"portal","links":"panhard"}"#, 8.3, 27.95662),
+        (16.0, r#"{"kind":"dead","links":"3link"}"#, 8.3, 23.4),
+        (16.0, r#"{"kind":"dead","links":"4link"}"#, 8.3, 23.4),
+        (16.0, r#"{"kind":"dead","links":"panhard"}"#, 8.3, 23.4),
+        (16.0, r#"{"links":"3link","ring_teeth":100}"#, 8.3, 34.022805),
+        (16.0, r#"{"bushings":true}"#, 8.3, 33.85662),
+        (16.0, r#"{"kind":"portal","links":"3link","ring_teeth":100}"#, 8.3, 28.122805),
+        (18.0, r#"{"kind":"beam","links":"3link"}"#, 8.175, 30.60662),
+        (18.0, r#"{"kind":"beam","links":"4link"}"#, 8.175, 30.60662),
+        (18.0, r#"{"kind":"beam","links":"panhard"}"#, 8.175, 30.60662),
+        (18.0, r#"{"kind":"portal","links":"3link"}"#, 8.175, 24.70662),
+        (18.0, r#"{"kind":"portal","links":"4link"}"#, 8.175, 24.70662),
+        (18.0, r#"{"kind":"portal","links":"panhard"}"#, 8.175, 24.70662),
+        (18.0, r#"{"kind":"dead","links":"3link"}"#, 8.175, 20.15),
+        (18.0, r#"{"kind":"dead","links":"4link"}"#, 8.175, 20.15),
+        (18.0, r#"{"kind":"dead","links":"panhard"}"#, 8.175, 20.15),
+        (18.0, r#"{"links":"3link","ring_teeth":100}"#, 8.175, 30.772805),
+        (18.0, r#"{"bushings":true}"#, 8.175, 30.60662),
+        (18.0, r#"{"kind":"portal","links":"3link","ring_teeth":100}"#, 8.175, 24.872805),
+        (20.0, r#"{"kind":"beam","links":"3link"}"#, 8.175, 27.85662),
+        (20.0, r#"{"kind":"beam","links":"4link"}"#, 8.175, 27.85662),
+        (20.0, r#"{"kind":"beam","links":"panhard"}"#, 8.175, 27.85662),
+        (20.0, r#"{"kind":"portal","links":"3link"}"#, 8.175, 23.20662),
+        (20.0, r#"{"kind":"portal","links":"4link"}"#, 8.175, 23.20662),
+        (20.0, r#"{"kind":"dead","links":"3link"}"#, 8.175, 17.4),
+        (20.0, r#"{"kind":"dead","links":"4link"}"#, 8.175, 17.4),
+        (20.0, r#"{"kind":"dead","links":"panhard"}"#, 8.175, 17.4),
+        (20.0, r#"{"links":"3link","ring_teeth":100}"#, 8.175, 28.022805),
+        (20.0, r#"{"bushings":true}"#, 8.175, 27.85662),
+        (20.0, r#"{"kind":"portal","links":"3link","ring_teeth":100}"#, 8.175, 23.372805),
+        (22.0, r#"{"kind":"beam","links":"3link"}"#, 8.175, 25.60662),
+        (22.0, r#"{"kind":"beam","links":"4link"}"#, 8.175, 25.60662),
+        (22.0, r#"{"kind":"beam","links":"panhard"}"#, 8.175, 25.60662),
+        (22.0, r#"{"kind":"portal","links":"3link"}"#, 8.175, 22.20662),
+        (22.0, r#"{"kind":"portal","links":"4link"}"#, 8.175, 22.20662),
+        (22.0, r#"{"kind":"dead","links":"3link"}"#, 8.175, 15.15),
+        (22.0, r#"{"kind":"dead","links":"4link"}"#, 8.175, 15.15),
+        (22.0, r#"{"kind":"dead","links":"panhard"}"#, 8.175, 15.15),
+        (22.0, r#"{"links":"3link","ring_teeth":100}"#, 8.175, 25.772805),
+        (22.0, r#"{"bushings":true}"#, 8.175, 25.60662),
+        (22.0, r#"{"kind":"portal","links":"3link","ring_teeth":100}"#, 8.175, 23.622805),
+        (24.0, r#"{"kind":"beam","links":"3link"}"#, 8.175, 23.85662),
+        (24.0, r#"{"kind":"beam","links":"4link"}"#, 8.175, 23.85662),
+        (24.0, r#"{"kind":"portal","links":"3link"}"#, 8.175, 21.95662),
+        (24.0, r#"{"kind":"portal","links":"4link"}"#, 8.175, 21.95662),
+        (24.0, r#"{"kind":"dead","links":"3link"}"#, 8.175, 13.4),
+        (24.0, r#"{"kind":"dead","links":"4link"}"#, 8.175, 13.4),
+        (24.0, r#"{"kind":"dead","links":"panhard"}"#, 8.175, 13.4),
+        (24.0, r#"{"links":"3link","ring_teeth":100}"#, 8.175, 24.022805),
+        (24.0, r#"{"bushings":true}"#, 8.175, 23.85662),
+        (24.0, r#"{"kind":"portal","links":"3link","ring_teeth":100}"#, 8.175, 23.122805),
+        (26.0, r#"{"kind":"beam","links":"3link"}"#, 8.175, 22.35662),
+        (26.0, r#"{"kind":"beam","links":"4link"}"#, 8.175, 22.35662),
+        (26.0, r#"{"kind":"portal","links":"3link"}"#, 8.175, 22.45662),
+        (26.0, r#"{"kind":"portal","links":"4link"}"#, 8.175, 22.45662),
+        (26.0, r#"{"kind":"dead","links":"3link"}"#, 8.175, 11.9),
+        (26.0, r#"{"kind":"dead","links":"4link"}"#, 8.175, 11.9),
+        (26.0, r#"{"kind":"dead","links":"panhard"}"#, 8.175, 11.9),
+        (26.0, r#"{"links":"3link","ring_teeth":100}"#, 8.175, 22.522805),
+        (26.0, r#"{"bushings":true}"#, 8.175, 22.35662),
+        (26.0, r#"{"kind":"portal","links":"3link","ring_teeth":100}"#, 8.175, 22.622805),
+        (28.0, r#"{"kind":"beam","links":"3link"}"#, 8.175, 22.10662),
+        (28.0, r#"{"kind":"beam","links":"4link"}"#, 8.175, 22.10662),
+        (28.0, r#"{"kind":"portal","links":"3link"}"#, 8.175, 22.20662),
+        (28.0, r#"{"kind":"portal","links":"4link"}"#, 8.175, 22.20662),
+        (28.0, r#"{"kind":"dead","links":"3link"}"#, 8.175, 10.65),
+        (28.0, r#"{"kind":"dead","links":"4link"}"#, 8.175, 10.65),
+        (28.0, r#"{"kind":"dead","links":"panhard"}"#, 8.175, 10.65),
+        (28.0, r#"{"links":"3link","ring_teeth":100}"#, 8.175, 22.272805),
+        (28.0, r#"{"bushings":true}"#, 8.175, 22.10662),
+        (28.0, r#"{"kind":"portal","links":"3link","ring_teeth":100}"#, 8.175, 22.372805),
+    ];
+
+    #[test]
+    fn the_joining_screws_stay_where_main_has_them_unless_the_neck_stands_over_one() {
+        let mut moved = Vec::new();
+        for &(n, v, x, z) in MAIN_BOSSES {
+            let v: Value = serde_json::from_str(v).unwrap();
+            let made = axles(&[n], std::slice::from_ref(&v));
+            let (_, _, a) = made.first().unwrap_or_else(|| panic!("1/{n} {v}"));
+            let ctx = Ctx { scale: omicore::settings::Scale { n }, ..Ctx::defaults() };
+            let room = ScrewRoom::of(a, &ctx);
+            let main = [[x, -z], [-x, -z], [x, z], [-x, z]];
+            assert_eq!(a.bosses.len(), 4, "1/{n} {v}");
+            for (k, (now, was)) in a.bosses.iter().zip(main).enumerate() {
+                // Every boss the neck stands over moves, and only those: the +X one on the
+                // neck's side.
+                assert_eq!(*now != was, room.under_neck(was), "1/{n} {v}: {k} {was:?} → {now:?}");
+                if *now != was {
+                    assert_eq!(k, 0, "1/{n} {v}");
+                    moved.push(format!("1/{n} {v} {now:?}"));
+                }
+            }
+        }
+        // Small scales only: portals from 1/14, beams from 1/18, where the tubes grow short.
+        assert!(moved.len() >= 15, "{moved:#?}");
+        assert!(moved.iter().all(|m| ["1/14 {\"kind\":\"portal\"", "1/16 {\"kind\":\"portal\"", "1/18 ", "1/20 ", "1/22 ", "1/24 ", "1/26 ", "1/28 "].iter().any(|s| m.starts_with(s))), "{moved:#?}");
+        for (n, v, at) in [(24.0, json!({}), [-10.447269, -29.45]), (24.0, json!({"kind": "portal"}), [-11.897269, -26.7]), (28.0, json!({}), [-10.447269, -27.7]), (16.0, json!({"kind": "portal"}), [11.402731, -33.5])] {
+            let a = &axles(&[n], std::slice::from_ref(&v))[0].2;
+            assert_eq!(a.bosses[0], at, "1/{n} {v}");
+        }
+    }
+
+    /// The housing round the axle at `z` along it: the end housings, the tube, the pumpkin (the
+    /// upper's grown).
+    fn housing_r(a: &Plan, z: f64) -> f64 {
+        let mut r = if z.abs() >= a.house - a.end_l { a.end_r } else { a.tube };
+        if a.diff.is_some() && z >= a.pumpkin.0 && z <= a.pumpkin.1 {
+            r = r.max(a.pumpkin_r + a.grow);
+        }
+        r
+    }
+
+    #[test]
+    fn a_moved_boss_has_its_head_room_and_two_lines_round_its_hole() {
+        let values = [json!({}), json!({"kind": "portal"}), json!({"links": "3link", "ring_teeth": 100}), json!({"kind": "portal", "links": "3link"}), json!({"bushings": true})];
+        let mut seen = 0;
+        for (n, v, a) in axles(&[14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0], &values) {
+            let ctx = Ctx { scale: omicore::settings::Scale { n }, ..Ctx::defaults() };
+            let main_x = round((a.tube + a.boss_r - 0.5).max(ctx.scale.size(8.0, 6.0, 0.5) / 2.0 + a.boss_r + 0.5));
+            let c = a.bosses[0];
+            if c[0] == main_x {
+                continue;
+            }
+            seen += 1;
+            let n_ = a.neck.as_ref().unwrap();
+            let t = a.tube;
+            // The screw head's seat on the upper's boss, M3's 5.5 mm: nothing of the housing over
+            // it at the boss's top, the tube's height, nor its neck.
+            for i in 0..=20 {
+                for j in 0..=20 {
+                    let (dx, dz) = (-2.75 + 0.275 * f64::from(i), -2.75 + 0.275 * f64::from(j));
+                    if dx.hypot(dz) > 2.75 {
+                        continue;
+                    }
+                    let (x, z) = (c[0] + dx, c[1] + dz);
+                    let r = housing_r(&a, z);
+                    assert!(x * x + t * t >= r * r - 1e-6, "1/{n} {v}: the housing over the head at {x}, {z}");
+                    let in_neck = (0.0..=n_.end).contains(&x) && (z - a.z_apex).powi(2) + t * t < n_.r * n_.r;
+                    assert!(!in_neck, "1/{n} {v}: the neck over the head at {x}, {z}");
+                }
+            }
+            // Round the hole, the clearance's (the larger), two lines out: no hollow there.
+            let (seat, length) = end_seat(&a, &ctx);
+            let r = a.boss_clear / 2.0 + ctx.printer.min_wall() - 1e-6;
+            for k in 0..360 {
+                let th = f64::from(k).to_radians();
+                let (x, z) = (c[0] + r * th.cos(), c[1] + r * th.sin());
+                let mut hollow = x.abs() <= a.bore || (z.abs() >= a.house - length && x.abs() <= seat);
+                if let Some(d) = &a.diff {
+                    let pb = d.bearing.width_shielded;
+                    hollow |= z >= a.chamber.0 - pb && z <= a.chamber.1 + pb && x.abs() <= carrier_seat(&a, &ctx);
+                    hollow |= z >= a.chamber.0 && z <= a.chamber.1 && x.abs() <= a.room[0].max(a.room[1]);
+                }
+                hollow |= x >= n_.chamber_from && x <= n_.end && (z - a.z_apex).abs() <= n_.chamber_r.max(n_.seat);
+                assert!(!hollow, "1/{n} {v}: a hollow {} from the hole at {x}, {z}", ctx.printer.min_wall());
+            }
+            // Joined to the housing at the split (the tube, an end housing, the neck), half a
+            // millimetre in; inside its outline.
+            let mut nearest = (0..=360).map(|k| f64::from(k).to_radians()).map(|th| (c[0] + (a.boss_r - 0.5) * th.cos(), c[1] + (a.boss_r - 0.5) * th.sin()));
+            assert!(nearest.any(|(x, z)| (x.abs() <= housing_r(&a, z) && z.abs() <= a.house) || ((0.0..=n_.end).contains(&x) && (z - a.z_apex).abs() <= n_.r)), "1/{n} {v}");
+            assert!(c[1].abs() + a.boss_r <= a.house + 1e-9, "1/{n} {v}");
+        }
+        assert!(seen >= 10, "{seen}");
+    }
+
     #[test]
     fn a_lugs_flare_and_plate_carry_across_the_layers_what_the_plain_lug_did_along_them() {
         let ctx = Ctx::defaults();
@@ -1721,7 +2129,7 @@ mod tests {
                 assert!(lug.length >= plain && lug.length >= lug_plate(&pr.material, w0, lug_root(lug, w), plain) - 1e-9, "1/{n} {v}: {lug:?}");
                 // Beside a boss, the foot stops two lines short of its screw's hole, and the flank is
                 // below the boss's top where the upper half's screw head sits on it (the lower's has the pilot).
-                if let Some(b) = a.bosses.iter().find(|b| (b[1] - lug.z).abs() < 1e-9 && !lug.fore_aft) {
+                if let Some(b) = a.bosses.iter().map(|b| [b[0].abs(), b[1]]).find(|b| (b[1] - lug.z).abs() < 1e-9 && !lug.fore_aft) {
                     assert!(lug.foot <= b[0] - a.boss_clear.max(a.boss_pilot) / 2.0 - pr.min_wall() + 1e-9 || lug.foot <= flare + 1e-9, "1/{n} {v}: {lug:?}");
                     let under_head = lug.top - (b[0] - head / 2.0 - 0.5 - w / 2.0);
                     assert!(lug.dir > 0.0 || under_head <= a.tube + 1e-9 || lug.foot <= b[0] - head / 2.0 - 0.5 + 1e-9, "1/{n} {v}: the flank is {under_head} up under the screw head, the boss {}", a.tube);
