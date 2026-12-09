@@ -104,6 +104,9 @@ pub struct Sketch {
     /// The points that end an arc: [`Sketch::add`] moves an arc's end onto its circle only when no
     /// other arc ends there.
     arc_ends: Vec<bool>,
+    /// The arc ends [`Sketch::true_arc`] moved onto their circles: the point, the arc's centre,
+    /// the radius, and where the grid put it.
+    moved: Vec<(usize, usize, f64, P)>,
     index: HashMap<(i64, i64), usize>,
     curves: Vec<Value>,
     counters: [u32; 5],
@@ -117,6 +120,7 @@ impl Sketch {
             points: vec![json!({"id": "origin", "pos": [0.0, 0.0], "fixed": true})],
             at: vec![[0.0, 0.0]],
             arc_ends: vec![false],
+            moved: Vec::new(),
             index: HashMap::from([((0, 0), 0)]),
             curves: Vec::new(),
             counters: [0; 5],
@@ -158,10 +162,12 @@ impl Sketch {
         if (ra - rb).abs() > 1e-12 && ra > 0.0 && rb > 0.0 {
             let (moved, to) = if self.arc_ends[b] && !self.arc_ends[a] { (a, rb) } else { (b, ra) };
             if !self.arc_ends[moved] {
+                let grid = self.at[moved];
                 let k = to / radius(self, moved);
-                let p = [self.at[c][0] + (self.at[moved][0] - self.at[c][0]) * k, self.at[c][1] + (self.at[moved][1] - self.at[c][1]) * k];
+                let p = [self.at[c][0] + (grid[0] - self.at[c][0]) * k, self.at[c][1] + (grid[1] - self.at[c][1]) * k];
                 self.at[moved] = p;
                 self.points[moved]["pos"] = json!(p);
+                self.moved.push((moved, c, to, grid));
             }
         }
         self.arc_ends[a] = true;
@@ -249,6 +255,48 @@ impl Sketch {
         self.curves.len()
     }
 
+    /// The points as the feature gives them. An arc's end that [`Sketch::true_arc`] moved onto its
+    /// circle, and that one straight line meets (and no other curve), slides along that line
+    /// onto the circle instead of along the radius: moved along the radius it turns the line by up
+    /// to a few 1e-7 rad, and a line meant square to an axis (a teardrop's plumb side, a slot's
+    /// wall) then makes a face that is not quite square, whose edges against a cut's face SMLib's
+    /// boolean cannot sort ("the radial sector search at a common edge found no face use").
+    /// Where the line runs nearly along the circle the slide would be long: the end stays where
+    /// the radius put it.
+    fn placed(&self) -> Vec<Value> {
+        let mut points = self.points.clone();
+        for &(p, c, r, grid) in &self.moved {
+            let ends = |v: &Value| -> Vec<usize> {
+                match v["type"].as_str() {
+                    Some("spline") => v["pts"].as_array().map_or_else(Vec::new, |a| a.iter().filter_map(Value::as_u64).map(|i| i as usize).collect()),
+                    Some("circle") => vec![v["c"].as_u64().unwrap_or(0) as usize],
+                    _ => ["a", "b", "c"].iter().filter_map(|k| v[*k].as_u64()).map(|i| i as usize).collect(),
+                }
+            };
+            let touching: Vec<&Value> = self.curves.iter().filter(|v| ends(v).contains(&p)).collect();
+            let lines: Vec<&Value> = touching.iter().copied().filter(|v| v["type"] == json!("line")).collect();
+            if lines.len() != 1 || touching.len() != 2 {
+                continue;
+            }
+            let other = if lines[0]["a"].as_u64() == Some(p as u64) { lines[0]["b"].as_u64() } else { lines[0]["a"].as_u64() };
+            let Some(o) = other.map(|i| self.at[i as usize]) else { continue };
+            // O + t (grid − O) on the circle about `c` of radius `r`: the root nearest t = 1.
+            let d = [grid[0] - o[0], grid[1] - o[1]];
+            let f = [o[0] - self.at[c][0], o[1] - self.at[c][1]];
+            let (qa, qb, qc) = (d[0] * d[0] + d[1] * d[1], 2.0 * (f[0] * d[0] + f[1] * d[1]), f[0] * f[0] + f[1] * f[1] - r * r);
+            let disc = qb * qb - 4.0 * qa * qc;
+            if qa <= 0.0 || disc < 0.0 {
+                continue;
+            }
+            let t = [(-qb + disc.sqrt()) / (2.0 * qa), (-qb - disc.sqrt()) / (2.0 * qa)].into_iter().min_by(|x, y| (x - 1.0).abs().total_cmp(&(y - 1.0).abs())).unwrap();
+            let at = [o[0] + t * d[0], o[1] + t * d[1]];
+            if (at[0] - grid[0]).hypot(at[1] - grid[1]) < 1e-6 {
+                points[p]["pos"] = json!(at);
+            }
+        }
+        points
+    }
+
     /// The sketch as a timeline feature of `component` (0 is the design itself).
     pub fn feature(&self, component: u64) -> Value {
         let mut counters = serde_json::Map::new();
@@ -261,7 +309,7 @@ impl Sketch {
             "type": "sketch",
             "name": self.name,
             "plane": self.plane.json(),
-            "sketch": {"points": self.points, "curves": self.curves, "constraints": [], "counters": counters},
+            "sketch": {"points": self.placed(), "curves": self.curves, "constraints": [], "counters": counters},
         });
         if component != 0 {
             feature["component"] = json!(component);
@@ -336,6 +384,42 @@ mod tests {
         assert_eq!(s.at[2], held, "the shared end stays on the first arc's circle");
         let r2 = |p: P| p[0].hypot(p[1] - 2.0);
         assert!((r2(s.at[2]) - r2(*s.at.last().unwrap())).abs() < 1e-12);
+    }
+
+    /// The screw hole of a clamping hub with a square bore on 0.28 mm layers, as main drew it: its
+    /// arc's right end, moved along the radius onto the circle, turned the plumb side above it 5e-7
+    /// rad, and SolidCraft failed the cut ("the radial sector search at a common edge found no
+    /// face use"). Slid along that side instead, the end lies on the circle and the side is plumb.
+    #[test]
+    fn an_arcs_end_slides_along_the_one_line_it_meets() {
+        // The centre and the arc's ends on the grid, as the hub put them: 1.8 mm, leaning 36.6°.
+        let (c, left, right) = ([-6.583_021_3, 17.195_347_3], [-8.027_719_9, 18.269_053_9], [-5.138_322_6, 18.269_053_9]);
+        let s = Sketch::of(
+            "hole",
+            Plane::Axial,
+            &[
+                Piece::Arc { c, a: left, b: right },
+                Piece::Line(vec![right, [right[0], right[1] + 0.14], [c[0], c[1] + 3.157_584], [left[0], left[1] + 0.14], left]),
+            ],
+        );
+        let f = s.feature(0);
+        let pos = |i: usize| -> P {
+            let p = &f["sketch"]["points"][i]["pos"];
+            [p[0].as_f64().unwrap(), p[1].as_f64().unwrap()]
+        };
+        let (a, b, above) = (pos(2), pos(3), pos(4));
+        assert_eq!(b[0], above[0], "the side above the arc's end is plumb: {b:?} {above:?}");
+        let rc = |p: P| (p[0] - pos(1)[0]).hypot(p[1] - pos(1)[1]);
+        assert!((rc(a) - rc(b)).abs() < 1e-12, "both ends on the circle: {} {}", rc(a), rc(b));
+        assert!((b[1] - right[1]).abs() < 1e-6, "moved under a micrometre: {b:?} {right:?}");
+        // Where the line runs nearly along the circle the end keeps the radius's move: two arcs
+        // and a line all but tangent to the second at their shared end.
+        let mut s = Sketch::new("tangent", Plane::Across(0.0));
+        s.add(&Piece::Arc { c: [0.0, 0.0], a: [-1.0, 0.0], b: [0.000_000_04, 1.000_000_04] });
+        s.add(&Piece::Line(vec![[0.000_000_04, 1.000_000_04], [5.0, 1.000_000_09]]));
+        let f = s.feature(0);
+        let p = &f["sketch"]["points"][2]["pos"];
+        assert!((p[0].as_f64().unwrap().hypot(p[1].as_f64().unwrap()) - 1.0).abs() < 1e-12, "{p}");
     }
 
     #[test]

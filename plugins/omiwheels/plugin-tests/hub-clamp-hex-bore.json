@@ -1,0 +1,42 @@
+{
+  "entry": "hub",
+  "description": "A clamping hex with a hexagon bore, which main failed to build (SolidCraft found no face use at a common edge of the screw's hole): its teardrops' plumb sides plumb, it builds",
+  "params": {
+    "style": "clamp",
+    "bore_shape": "hex"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Clamping hub 12 x 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 3816.162
+      },
+      "bodies": [
+        {
+          "name": "Clamping hub 12 x 6",
+          "volume_mm3": 3816.162,
+          "bbox": {
+            "min": [
+              -10.2388,
+              -10.2388,
+              0.0
+            ],
+            "max": [
+              10.2388,
+              10.2388,
+              19.2
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

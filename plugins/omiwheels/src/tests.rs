@@ -770,19 +770,45 @@ fn a_set_screws_hole_runs_into_the_bore_across_its_whole_width() {
     use omicore::outline::Piece;
     use std::f64::consts::PI;
     let profiles: [(&[(&str, &str, &str)], f64); 3] = [(&[], 0.2), (&[("print_layer", "0.28 mm", "mm")], 0.28), (&[("print_overhang", "35 deg", "deg")], 0.2)];
+    // The inputs main refused, the only ones that may fail here: a 7 mm hex has no room for the
+    // square bore's mouth on the bed (an adaptor has no bore through), every profile, either nut
+    // (style, hex, shape).
+    const MAIN_FAILS: [(&str, &str, &str); 2] = [("setscrew", "7", "square"), ("clamp", "7", "square")];
     let mut cases = 0;
     let mut round_cases = 0;
+    let mut built = 0;
     for (params, layer) in profiles {
         for hex in ["7", "12", "14", "17", "24"] {
             for (shape, kind) in [("round", Shape::Round), ("d", Shape::D), ("double_d", Shape::DoubleD), ("hex", Shape::Hex), ("square", Shape::Square)] {
                 for nut in ["tapped", "nut"] {
-                    for style in ["setscrew", "adaptor"] {
+                    for style in ["setscrew", "adaptor", "clamp"] {
                         let input = json!({"style": style, "hex": hex, "bore_shape": shape, "nut": nut});
                         let mut h = Fake::default();
                         for (k, v, u) in params {
                             h.set_param(k, v, u);
                         }
-                        let Ok(out) = build(&mut h, "hub", input.clone()) else { continue };
+                        let out = match build(&mut h, "hub", input.clone()) {
+                            Ok(out) => out,
+                            Err(e) => {
+                                assert!(MAIN_FAILS.contains(&(style, hex, shape)), "layer {layer} {params:?} {input}: main built it, here it fails: {e:?}");
+                                continue;
+                            }
+                        };
+                        assert!(!MAIN_FAILS.contains(&(style, hex, shape)), "layer {layer} {params:?} {input} builds: take it off main's failures");
+                        built += 1;
+                        // No line a hair off square to the axes: SolidCraft builds such a face (a
+                        // teardrop's plumb side turned 5e-7 rad by an arc's end moved onto its circle)
+                        // and fails the next cut across it, "the radial sector search at a common edge
+                        // found no face use", as main did on a clamping hub with a hexagon bore.
+                        for f in h.timeline.iter().filter(|f| f.kind == "sketch") {
+                            for piece in h.sketch(&f.name).unwrap() {
+                                let Piece::Line(pts) = piece else { continue };
+                                for w in pts.windows(2) {
+                                    let (dx, dy) = ((w[1][0] - w[0][0]).abs(), (w[1][1] - w[0][1]).abs());
+                                    assert!(!(dx > 0.0 && dx < 1e-6 && dy > 1e-3) && !(dy > 0.0 && dy < 1e-6 && dx > 1e-3), "layer {layer} {params:?} {input}: `{}` has a line {:?} a hair off square", f.name, w);
+                                }
+                            }
+                        }
                         let hub = out["body"].as_str().unwrap().to_string();
                         let feature = format!("{hub} {}", if nut == "nut" { "set screw hole" } else { "set screw thread" });
                         let Some(cut) = h.timeline.iter().find(|f| f.name == feature) else { continue };
@@ -856,7 +882,7 @@ fn a_set_screws_hole_runs_into_the_bore_across_its_whole_width() {
             }
         }
     }
-    assert!(cases >= 100 && round_cases >= 20, "{cases} {round_cases}");
+    assert!(cases >= 100 && round_cases >= 20 && built >= 400, "{cases} {round_cases} {built}");
 }
 
 /// Every part's print face is marked well inside the flat face it prints on, as the fake recorded
