@@ -683,17 +683,88 @@ pub enum PinRetainer {
 pub const CLIP_GROOVE: f64 = 0.3;
 /// How thick a pin's clip prints, flat on the bed: five layers of 0.2 mm.
 pub const CLIP_THICK: f64 = 1.0;
-/// How far a clip's ring stands out past the pin, to bear on the ear's face round its hole.
-pub const CLIP_RIM: f64 = 1.0;
-/// How much narrower than the groove's core a clip's mouth is: it opens that much over the core,
-/// once, as it goes on, and that much holds it there.
+/// How far a clip's ring stands out past the pin, to bear on the ear's face round its hole: little
+/// more than leaves the ring two printed lines wide round the core as drawn (0.9 mm at 0.42), so
+/// that it bends open as readily as it can.
+pub const CLIP_RIM: f64 = 0.7;
+/// The most a clip's mouth is narrower than the groove's core: it opens that much over the core,
+/// once, as it goes on, and that much holds it there. Less where that would strain the ring past
+/// what its material takes once ([`clip_grip`]), down to [`CLIP_GRIP_LEAST`].
 pub const CLIP_GRIP: f64 = 0.4;
+pub const CLIP_GRIP_LEAST: f64 = 0.1;
+
+/// The strain a printed part flexed once, at assembly, may take along its layers in `material`:
+/// the design strain for a snap fit flexed again and again over 0.6, as Bayer's guide has a
+/// one-time strain (OmiPower's `layers::snap_strain` and `snap_once`, from the same research):
+/// PLA 1.0 %, PETG 1.6, ABS and ASA 1.5, nylon 3, fibre-filled nylon 1.5, TPU 10, so once 1.67 %,
+/// 2.67, 2.5, 5, 2.5 and 16.7. // proposal: the research's table, not a test of these prints
+pub fn strain_once(material: &str) -> f64 {
+    use crate::hardware::Material;
+    let again = if grain::across(material).is_none() {
+        0.1
+    } else {
+        match Material::from_name(material) {
+            Some(Material::Petg) => 0.016,
+            Some(Material::Asa | Material::Abs) => 0.015,
+            Some(Material::Pa) => 0.03,
+            Some(Material::PaFilled) => 0.015,
+            _ => 0.01,
+        }
+    };
+    again / 0.6
+}
+
+/// The strain at the back of a C-clip's ring, `core` its inside radius as printed and `outer` its
+/// outside, its mouth `grip` narrower than `2 core` at the inside and its ends along the radii,
+/// opened by `grip` over the core: each half of the ring a curved beam from the mouth round to the
+/// back, pushed out at its inside tip, along the mouth, by the core. The opening by Castigliano
+/// over the half (`δ = 2 F R ∫ (a − R cos θ)² dθ / E I`, R the ring's middle radius, a how far
+/// along the ring's axis the tip is from its centre), the moment at the back `F (a + R)`, and the
+/// strain at the back's inside a curved beam's (`M (rn − ri) / (E A e ri)`).
+pub fn clip_strain(core: f64, outer: f64, grip: f64) -> f64 {
+    ring_strain(core, outer, ((core - grip / 2.0) / core).clamp(-1.0, 1.0).asin(), grip)
+}
+
+/// [`clip_strain`] for a ring open `th0` either side of its axis (radians), its tips at its inside.
+pub fn ring_strain(core: f64, outer: f64, th0: f64, grip: f64) -> f64 {
+    let t = outer - core;
+    let big_r = (core + outer) / 2.0;
+    let a = core * th0.cos();
+    let n = 400;
+    let span = PI - th0;
+    let j: f64 = (0..n)
+        .map(|i| {
+            let th = th0 + span * (f64::from(i) + 0.5) / f64::from(n);
+            (a - big_r * th.cos()).powi(2) * span / f64::from(n)
+        })
+        .sum();
+    // The force per E I that opens it by `grip`, its moment at the back, and the curved beam's
+    // inside strain (I / A = t² / 12).
+    let f = grip / (2.0 * big_r * j);
+    let m = f * (a + big_r);
+    let rn = t / (outer / core).ln();
+    let e = big_r - rn;
+    m * (t * t / 12.0) * (rn - core) / (e * core)
+}
+
+/// The grip a clip round a core `core` in radius, its ring out to `outer`, takes in `material`:
+/// [`CLIP_GRIP`], or less by 0.05 mm at a time as far as opens it within what the material takes
+/// once ([`strain_once`]), [`CLIP_GRIP_LEAST`] at the least; and the strain it opens to.
+pub fn clip_grip(core: f64, outer: f64, material: &str) -> (f64, f64) {
+    let limit = strain_once(material);
+    let steps = ((CLIP_GRIP - CLIP_GRIP_LEAST) / 0.05).round() as i32;
+    (0..=steps)
+        .map(|i| round(CLIP_GRIP - 0.05 * f64::from(i)))
+        .map(|g| (g, clip_strain(core, outer, g)))
+        .find(|&(_, e)| e <= limit)
+        .unwrap_or_else(|| (CLIP_GRIP_LEAST, clip_strain(core, outer, CLIP_GRIP_LEAST)))
+}
 
 /// A printed pin's C-clip and its groove: the groove [`CLIP_GROOVE`] deep round the pin's end,
 /// from what it goes through outwards, as wide as the clip and the print gap; its core round
 /// above the flat the pin lies on, coming down to the bed at 45° (so that nothing of it overhangs
 /// further), its width on the bed `core_bed`. The clip a flat ring [`CLIP_THICK`] thick round the
-/// core, [`CLIP_RIM`] past the pin, its mouth [`CLIP_GRIP`] narrower than the core.
+/// core, [`CLIP_RIM`] past the pin, its mouth `grip` narrower than the core ([`clip_grip`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Clip {
     /// The pin's radius and the groove's core's.
@@ -703,10 +774,15 @@ pub struct Clip {
     pub width: f64,
     pub core_bed: f64,
     /// The clip's inside radius as drawn (the core's, with the hole compensation), its outside,
-    /// and its mouth's width.
+    /// and its mouth's width: the core's less `grip`.
     pub inner: f64,
     pub outer: f64,
     pub mouth: f64,
+    /// How much narrower than the core the mouth is, the strain at the ring's back opened that
+    /// much over the core, and the most its material takes once ([`clip_grip`]).
+    pub grip: f64,
+    pub strain: f64,
+    pub limit: f64,
 }
 
 impl Clip {
@@ -716,7 +792,10 @@ impl Clip {
         // The core's round side meets the 45° down to the bed where its tangent is at 45°.
         let core_bed = 2.0 * (std::f64::consts::SQRT_2 * core - PIN_FLAT * r);
         let inner = ctx.hole(2.0 * core) / 2.0;
-        let clip = Clip { r, core, width: CLIP_THICK + ctx.printer.gap, core_bed, inner, outer: r + CLIP_RIM, mouth: 2.0 * inner - CLIP_GRIP };
+        let outer = r + CLIP_RIM;
+        let material = &ctx.printer.material;
+        let (grip, strain) = clip_grip(core, outer, material);
+        let clip = Clip { r, core, width: CLIP_THICK + ctx.printer.gap, core_bed, inner, outer, mouth: round(2.0 * core - grip), grip, strain, limit: strain_once(material) };
         (core > 0.0 && core_bed >= 2.0 * ctx.printer.line - 1e-9 && clip.outer - clip.inner >= 2.0 * ctx.printer.line - 1e-9).then_some(clip)
     }
 
@@ -753,6 +832,21 @@ impl Clip {
             Piece::Line(vec![p(-half * k, yi * k), p(-half, yi)]),
             Piece::Arc { c: [0.0, 0.0], a: p(-half, yi), b: p(half, yi) },
         ]
+    }
+}
+
+impl Clip {
+    /// Its ring's load for its grain line: opened over the pin's groove, with the strain and what
+    /// its material takes; short of it where even the least grip strains it further.
+    pub fn load(&self, material: &str) -> grain::Load {
+        let pct = |e: f64| (e * 1000.0).round() / 10.0;
+        let what = format!("the ring, opened {} mm over the pin's groove: {} % at its back, of the {} % {material} takes once", mm(self.grip), pct(self.strain), pct(self.limit));
+        let load = grain::snap(what, grain::X);
+        if self.strain > self.limit + 1e-9 {
+            load.short(format!("a {} mm grip, the least it is given, strains it {} times what it takes", mm(self.grip), (self.strain / self.limit * 100.0).round() / 100.0))
+        } else {
+            load
+        }
     }
 }
 
@@ -853,8 +947,8 @@ pub fn build_clip(run: &mut Run, ctx: &Ctx, clip: &Clip, stem: &str) -> Result<u
     extrude(run, &name, "ring", Hand::DRAWN, Plane::Across(0.0), &clip.outline(), 0.0, CLIP_THICK, Op::New, json!({}))?;
     run.print_face([0.0, round(-(clip.inner + clip.outer) / 2.0), 0.0])?;
     // Flat on the bed, its ring opened over the pin's core once as it goes on: bent in its plane,
-    // along its layers.
-    run.layers(ctx.grain("flat on the bed").load(grain::snap("the ring, opened over the pin's groove", grain::X)));
+    // along its layers, as far as its material takes once.
+    run.layers(ctx.grain("flat on the bed").load(clip.load(&ctx.printer.material)));
     Ok(index)
 }
 

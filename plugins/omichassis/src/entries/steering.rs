@@ -60,7 +60,7 @@ pub fn entry() -> Entry {
             .link(readme::ACKERMANN),
         num("ackermann", "Ackermann (%)", 100.0, -50.0, 150.0).help("How far the inside wheel turns past the outside one: 100 is Ackermann's, every wheel round one centre; 0 parallel; below 0 anti-Ackermann, for racing").link(readme::ACKERMANN),
         num("lock", "Lock (°)", 30.0, 10.0, 45.0).help("How far the inside wheel steers at full lock, degrees: the range the arms are solved over and the reply's table runs to"),
-        num("arm", "Steering arm (mm, 0 = from the scale)", 0.0, 0.0, 50.0).help("From the kingpin to the tie rod's ball, in mm: the knuckles' arms and the bellcranks' output arms. 0: 15 at 1/10, as a kingpin knuckle's from the scale, and with bellcranks long enough to put the servo saver's ball seats past its spokes, 12 on a standard servo's 25T spline").link(readme::STEERING),
+        num("arm", "Steering arm (mm, 0 = from the scale)", 0.0, 0.0, 50.0).help("From the kingpin to the tie rod's ball, in mm: the knuckles' arms and the bellcranks' output arms. 0: 15 at 1/10, and with bellcranks long enough to put the servo saver's ball seats past its spokes, 12 on a standard servo's 25T spline").link(readme::STEERING),
         always(knuckle::entry().field("steer").expect("the knuckle's tie rod").clone()),
         choice("servo", "Servo", "standard", &SERVOS).help("The servo the saver goes on, from its makers' drawings").link(readme::SAVER).section("Servo saver"),
         choice("horn", "Saver on the servo", "printed", &HORNS).help("How the saver holds the servo's output: a printed spline, or the servo's own horn screwed to it").link(readme::SAVER),
@@ -247,19 +247,6 @@ fn bellcrank_least(saver: &Saver, ball: &Ball, ctx: &Ctx) -> f64 {
     saver.inner + pilot(ball.thread(), ctx.printer.hole_comp) / 2.0 + SEAT_WALL
 }
 
-/// The steering arm the steering's form makes from the scale with its servo and saver left as they
-/// come and the ball joints `ball`, `diameter` and `bought_ball`: 15 mm at 1/10, and no shorter than
-/// the bellcranks' saver takes (12 on a standard servo's 25T spline), with a rack too. A kingpin
-/// knuckle's arm from the scale is this, so that it goes with the steering from the scale by either
-/// mechanism.
-pub fn arm_from_scale(ball: &str, diameter: f64, bought_ball: &str, ctx: &Ctx) -> Result<f64, Failure> {
-    let (e, values) = (entry(), json!({"ball": ball, "diameter": diameter, "bought_ball": bought_ball}));
-    let q = Params::check(&e, &values)?;
-    let servo = servo::servo(q.choice("servo")).ok_or_else(|| Failure::Input("servo", "is not a servo the saver knows".into()))?;
-    let least = bellcrank_least(&saver_of(&q, ctx, &servo)?, &balljoint::ball_of(&q, ctx)?, ctx);
-    Ok(super::sized(0.0, 15.0, up_to(least.max(5.0), 0.5), 0.5, ctx.scale))
-}
-
 /// `least`, rounded up to the step a size from the scale is rounded to.
 fn up_to(least: f64, step: f64) -> f64 {
     (least / step - 1e-9).ceil() * step
@@ -272,9 +259,10 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     let saver = saver_of(p, ctx, &servo)?;
     let ball = balljoint::ball_of(p, ctx)?;
     let least = bellcrank_least(&saver, &ball, ctx);
-    // Arms from the scale no shorter than the bellcranks take, with a rack too: a kingpin
-    // knuckle's from the scale is the same by either mechanism.
-    let arm = super::sized(p.num("arm"), 15.0, up_to(least.max(5.0), 0.5), 0.5, ctx.scale);
+    // Arms from the scale: the scale's, and on the bellcranks no shorter than their saver takes
+    // (12 mm on a standard servo's 25T spline, from 1/16 down), which the reply asks the knuckles
+    // to be given ([`lengthened_note`]).
+    let arm = super::sized(p.num("arm"), 15.0, if rack { 5.0 } else { up_to(least.max(5.0), 0.5) }, 0.5, ctx.scale);
     // The bellcranks (or the rack's balls) an arm and 6 mm from the middle, or more: kingpins from
     // the scale are as far apart as that needs.
     let least_kingpins = kingpins_for(arm + 6.0, arm);
@@ -795,6 +783,9 @@ fn build_bellcranks(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> 
         out["motion_note"] = json!(format!("drive the saver's joint ({}) to steer: the bellcranks, the drag link and the tie rods follow in closed loops, and both knuckles turn", out["joints"].as_array().and_then(|j| j.iter().find(|n| n.as_str().is_some_and(|s| s.starts_with("Servo saver")))).and_then(Value::as_str).unwrap_or("the saver's axis")));
     }
     let mut notes = vec![solved_note(plan)];
+    if let Some(n) = lengthened_note(p, ctx, plan.arm) {
+        notes.push(n);
+    }
     if plan.knuckle.is_none() {
         notes.push(format!("give your knuckles {} mm steering arms at {}°, their balls at the tie rods' ends", mm(plan.arm), (l.beta * 10.0).round() / 10.0));
     }
@@ -803,6 +794,27 @@ fn build_bellcranks(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> 
     }
     note(&mut out, "notes", &notes);
     Ok(out)
+}
+
+/// The scale's steering arm (15 mm at 1/10, 9.5 at 1/16, 5.5 at 1/28): a knuckle's from the scale,
+/// and a rack's.
+pub fn scale_arm(ctx: &Ctx) -> f64 {
+    super::sized(0.0, 15.0, 5.0, 0.5, ctx.scale)
+}
+
+/// Where the bellcranks' arms from the scale are longer than the scale's (from 1/16 down on a
+/// standard servo): the note that says so and asks for the same arm on the knuckles, which take
+/// the scale's from the scale.
+pub fn lengthened_note(p: &Params, ctx: &Ctx, arm: f64) -> Option<String> {
+    let plain = scale_arm(ctx);
+    (p.num("arm") <= 0.0 && arm > plain + 1e-9).then(|| {
+        format!(
+            "the steering arms are {} mm, the scale's {} lengthened so that the bellcranks' balls stand past the servo saver's spokes: give knuckles of your own the same arm (Steering arm {} mm), as these are",
+            mm(arm),
+            mm(plain),
+            mm(arm)
+        )
+    })
 }
 
 /// What the reply says the Ackermann table is solved for.
