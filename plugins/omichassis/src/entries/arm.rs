@@ -238,7 +238,7 @@ fn standard(l: f64) -> String {
 /// A pivot mount: two ears holding a hinge pin along X across a gap `span` wide (the arm's boss
 /// and its clearance), the pin's axis `axis` above the bed, on a base reaching in (−Y) with the
 /// grid's holes. The pin's direction (yaw and pitch, from X) tilts the ears' holes.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Mount {
     pub span: f64,
     pub ear: f64,
@@ -248,45 +248,208 @@ pub struct Mount {
     /// How far the base reaches in from the pin's axis.
     pub reach: f64,
     pub direction: V3,
-    /// The front ear's buttresses and the rear one's.
-    pub buttress: [Buttress; 2],
+    /// The base's length along X.
+    pub length: f64,
+    /// The front ear's root and the rear one's.
+    pub roots: [Root; 2],
 }
 
-/// An ear's buttresses, seen along the pin. The front one stands on the bed against the ear's face
-/// towards the arm's outer end: `front` out from it at the base's top, a foot under that, and up
-/// the face to the pin's axis. The back one leans at 45° on the base: `back` out and up. `times`
-/// is what the buttressed ear then carries across its layers, as a share of what the plain ear
-/// (its arch's width and its thickness) carries along them, pushed at the pin's axis: see
-/// [`ear_times`].
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Buttress {
-    pub front: f64,
-    pub back: f64,
+/// An ear's root, flared where the ear stands across its layers. Beside the ear, seen along the
+/// pin, a flare towards the arm's outer end (+Y, `front`) and one back over the base (`back`),
+/// each as knots of (height over the base, how far out of the ear's face), straight between them
+/// and never reaching further out higher up; on the ear's outer face a flare `out` thick at the
+/// base, tapering to nothing `out_up` higher, below what the pin carries on that face; and under
+/// all of it a pad from the bed to the base's top where the root stands past the base's outline.
+/// `times` is what the ear then carries across its layers, as a share of what the plain ear (its
+/// arch's width and its thickness) carries along them, pushed at the pin's axis: see [`root_times`].
+/// `past` is how far the root stands past what holds it, the base and a pad reaching out no further
+/// than it is wide: 0 where it is held, and its section past that is not counted. The flares beside
+/// the ear and the pad stand `inset` back from its inner face.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Root {
+    pub front: Vec<P>,
+    pub back: Vec<P>,
+    pub out: f64,
+    pub out_up: f64,
     /// From the base's top to the pin's axis at the ear's middle.
     pub lever: f64,
     pub times: f64,
+    pub past: f64,
+    /// How far the flares beside the ear and the pad stand back from its inner face: the print
+    /// gap where the arm swings past that face, none where it does not. The pad, under the base's top,
+    /// stands under all of the ear.
+    pub inset: f64,
 }
 
-/// What a buttressed ear carries across its layers, as a share of what the plain ear carries along
-/// them, both pushed at the pin's axis `lever` above the base: the least over its height. At a
-/// height z over the base the section is the ear's thickness t by its width b(z) (2r, and what the
-/// buttresses add there), bent by the push times (lever − z); the plain ear's root is t by 2r, bent
-/// by the push times the lever. Pushed along the pin it bends through its thickness, b t², so the
-/// share is s · b(z) / 2r · lever / (lever − z); pushed across the pin, b² t, s · (b(z) / 2r)² ·
-/// lever / (lever − z), never the less as b ≥ 2r. s is the material's share across the layers.
-pub fn ear_times(r: f64, lever: f64, front: f64, back: f64, share: f64) -> f64 {
+impl Root {
+    /// How far a flare's knots reach out at height `z` over the base.
+    pub fn reach(knots: &[P], z: f64) -> f64 {
+        for w in knots.windows(2) {
+            if z <= w[1][0] {
+                let t = ((z - w[0][0]) / (w[1][0] - w[0][0]).max(1e-12)).clamp(0.0, 1.0);
+                return w[0][1] + (w[1][1] - w[0][1]) * t;
+            }
+        }
+        0.0
+    }
+
+    /// How thick the outer face's flare is at height `z` over the base.
+    pub fn out_at(&self, z: f64) -> f64 {
+        if self.out_up <= 0.0 {
+            0.0
+        } else {
+            self.out * (1.0 - z / self.out_up).max(0.0)
+        }
+    }
+
+    /// Whether it adds anything to the plain ear.
+    pub fn flared(&self) -> bool {
+        self.out > 0.0 || self.front.iter().chain(&self.back).any(|k| k[1] > 0.0)
+    }
+}
+
+/// The section moduli of the rectangles `solid` ([x0, x1, y0, y1], not overlapping) less `holes`
+/// (each inside one of them), about the section's centroid: [bent about Y, by a push along X;
+/// bent about X, by a push along Y], each the second moment over the furthest fibre.
+pub fn rect_moduli(solid: &[[f64; 4]], holes: &[[f64; 4]]) -> [f64; 2] {
+    let size = |r: &[f64; 4]| ((r[1] - r[0]).max(0.0), (r[3] - r[2]).max(0.0));
+    let parts: Vec<(&[f64; 4], f64)> = solid.iter().map(|r| (r, 1.0)).chain(holes.iter().map(|r| (r, -1.0))).collect();
+    let (mut a, mut sx, mut sy) = (0.0, 0.0, 0.0);
+    for (r, k) in &parts {
+        let (w, h) = size(r);
+        a += k * w * h;
+        sx += k * w * h * (r[0] + r[1]) / 2.0;
+        sy += k * w * h * (r[2] + r[3]) / 2.0;
+    }
+    if a <= 1e-12 {
+        return [0.0, 0.0];
+    }
+    let (xc, yc) = (sx / a, sy / a);
+    let (mut iy, mut ix) = (0.0, 0.0);
+    for (r, k) in &parts {
+        let (w, h) = size(r);
+        let (dx, dy) = ((r[0] + r[1]) / 2.0 - xc, (r[2] + r[3]) / 2.0 - yc);
+        iy += k * (h * w.powi(3) / 12.0 + w * h * dx * dx);
+        ix += k * (w * h.powi(3) / 12.0 + w * h * dy * dy);
+    }
+    let kept = solid.iter().filter(|r| size(r).0 > 0.0 && size(r).1 > 0.0);
+    let fx = kept.clone().map(|r| (r[0] - xc).abs().max((r[1] - xc).abs())).fold(0.0, f64::max);
+    let fy = kept.map(|r| (r[2] - yc).abs().max((r[3] - yc).abs())).fold(0.0, f64::max);
+    [iy / fx.max(1e-12), ix / fy.max(1e-12)]
+}
+
+/// An ear and its root at a height over the base, in the ear's own frame: u out of its inner face
+/// (the ear `t` thick), w across the pin from the arch's middle (the arch `r` either way), the
+/// pin's slot round `centre` over the base (its hole `hr` round, stretched `slope` across), the
+/// section cut off past `lim` along w (what holds the root ends there).
+#[derive(Clone, Copy, Debug)]
+pub struct EarSection {
+    pub t: f64,
+    pub r: f64,
+    pub hr: f64,
+    pub slope: f64,
+    pub centre: f64,
+    pub lim: f64,
+    /// How far the flares beside it stand back from its inner face.
+    pub inset: f64,
+}
+
+impl EarSection {
+    /// Its section moduli at height `z` over the base, its flares reaching `back` and `front` out
+    /// of its faces there and its outer face's flare `out` thick there, `wide` across (from −r −
+    /// `wide[0]` to r + `wide[1]`, the root's width at the base).
+    pub fn moduli(&self, z: f64, back: f64, front: f64, out: f64, wide: [f64; 2]) -> [f64; 2] {
+        let (t, r) = (self.t, self.r);
+        let (i, lim) = (self.inset, self.lim);
+        let mut solid = vec![[0.0, t, -r, r.min(lim)], [i, t, r, (r + front).min(lim)], [i, t, -r - back, -r]];
+        if out > 0.0 {
+            solid.push([t, t + out, -r - wide[0], (r + wide[1]).min(self.lim)]);
+        }
+        let holes = match self.slot(z) {
+            Some(half) if half < self.lim => vec![[0.0, t, -half, half.min(self.lim)]],
+            _ => Vec::new(),
+        };
+        rect_moduli(&solid, &holes)
+    }
+
+    /// How far the pin's slot reaches either way across at height `z`: its round bottom, then its
+    /// stretched sides.
+    pub fn slot(&self, z: f64) -> Option<f64> {
+        let below = self.centre - z;
+        if below >= self.hr {
+            None
+        } else if below > 0.0 {
+            Some(self.slope / 2.0 + (self.hr * self.hr - below * below).sqrt())
+        } else {
+            Some(self.slope / 2.0 + self.hr)
+        }
+    }
+
+    /// Where the pin's slot starts, over the base.
+    pub fn band(&self) -> f64 {
+        self.centre - self.hr
+    }
+
+    /// The plain ear's at its root.
+    pub fn plain(&self) -> [f64; 2] {
+        rect_moduli(&[[0.0, self.t, -self.r, self.r]], &[])
+    }
+}
+
+/// What an ear with its root carries across its layers, as a share of what the plain ear carries
+/// along them, both pushed at the pin's axis `lever` over the base, along the pin or across it: the
+/// least over its height. At a height z the section (the ear, its flares there, the pin's slot
+/// taken out) bent by the push times (lever − z), against the plain ear's root bent by the push
+/// times the lever, each way: s · Z(z) / Z(plain) · lever / (lever − z), s the material's share
+/// across the layers.
+pub fn root_times(e: &EarSection, root: &Root, share: f64) -> f64 {
     const STEPS: u32 = 400;
+    let lever = root.lever;
     if lever <= 1e-9 {
         return f64::INFINITY;
     }
-    (0..STEPS)
-        .map(|i| {
-            let z = lever * f64::from(i) / f64::from(STEPS);
-            let b = 2.0 * r + front * (1.0 - z / lever) + (back - z).max(0.0);
-            let k = b / (2.0 * r);
-            share * k.min(k * k) * lever / (lever - z)
+    let plain = e.plain();
+    let wide = [Root::reach(&root.back, 0.0), Root::reach(&root.front, 0.0)];
+    let mut heights: Vec<f64> = (0..STEPS).map(|i| lever * f64::from(i) / f64::from(STEPS)).collect();
+    heights.extend(root.front.iter().chain(&root.back).map(|k| k[0]).chain([e.band(), root.out_up]).filter(|z| *z >= 0.0 && *z < lever - 1e-9));
+    heights
+        .into_iter()
+        .map(|z| {
+            let m = e.moduli(z, Root::reach(&root.back, z), Root::reach(&root.front, z), root.out_at(z), wide);
+            share * (m[0] / plain[0]).min(m[1] / plain[1]) * lever / (lever - z)
         })
         .fold(f64::INFINITY, f64::min)
+}
+
+/// A flare's knots from what it must reach out at each height (`need`, every `dz` from the base
+/// up, never more higher up): a knot every `step`, each as far out as anything above the knot
+/// before it needs, so the straight lines between them hold all of it, ending at nothing a step
+/// above the last height that needs any; then their upper hull. None where nothing is needed.
+fn flare_knots(need: &[f64], dz: f64, step: f64) -> Vec<P> {
+    let at = |z: f64| need.get((z / dz).round() as usize).copied().unwrap_or(0.0);
+    if need.first().is_none_or(|n| *n <= 1e-9) {
+        return Vec::new();
+    }
+    let mut knots = vec![[0.0, round(need[0])]];
+    let mut z = 0.0;
+    while at(z) > 1e-9 {
+        knots.push([round(z + step), round(at(z))]);
+        z += step;
+    }
+    knots.push([round(z + step), 0.0]);
+    let mut hull: Vec<P> = Vec::new();
+    for q in knots {
+        while hull.len() >= 2 {
+            let (a, b) = (hull[hull.len() - 2], hull[hull.len() - 1]);
+            if (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) >= -1e-12 {
+                hull.pop();
+            } else {
+                break;
+            }
+        }
+        hull.push(q);
+    }
+    hull
 }
 
 impl Mount {
@@ -298,6 +461,11 @@ impl Mount {
     /// The ears' outer faces, ±: what the pin spans.
     pub fn outer(&self) -> f64 {
         self.span / 2.0 + self.ear
+    }
+
+    /// Half the base's length along X, as [`mount_holes`] gives it.
+    pub fn base_half(&self) -> f64 {
+        self.length / 2.0
     }
 
     /// Where the pin's axis passes x, from its middle at (0, 0, axis).
@@ -337,14 +505,29 @@ pub fn build_mount(run: &mut Run, ctx: &Ctx, m: &Mount, pivot: &Pivot, grid: Opt
         out
     };
     slab(run, &name, "base", hand, &base, m.base, ctx.bed_chamfer(), Op::New)?;
-    // The ears: an arch round the pin's axis at each, standing on the base, and its buttresses.
+    // The ears: an arch round the pin's axis at each, standing on the base, and its root's flares.
     let c = ctx.bed_chamfer();
-    for ((what, x), b) in [("front ear", m.inner()), ("rear ear", -m.outer())].into_iter().zip(m.buttress) {
+    for ((what, x), (root, side)) in [("front ear", m.inner()), ("rear ear", -m.outer())].into_iter().zip(m.roots.iter().zip([1.0, -1.0])) {
         let mid = x + m.ear / 2.0;
         let [y, z] = m.at(mid);
         let plane = Plane::Custom { origin: [round(x), 0.0, 0.0], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0] };
         extrude(run, &name, what, hand, plane, &arch(round(y), m.radius, round(z)), 0.0, m.ear, Op::Join, json!({}))?;
-        extrude(run, &name, &format!("{what} buttresses"), hand, plane, &buttress_section(&b, round(y), m.radius, m.base, c), 0.0, m.ear, Op::Join, json!({}))?;
+        let flares = flare_section(root, round(y), m.radius, m.base);
+        if !flares.is_empty() {
+            // Back from the ear's inner face by the root's inset.
+            let from = if side > 0.0 { x + root.inset } else { x };
+            let plane = Plane::Custom { origin: [round(from), 0.0, 0.0], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0] };
+            extrude(run, &name, &format!("{what} flares"), hand, plane, &flares, 0.0, round(m.ear - root.inset), Op::Join, json!({}))?;
+        }
+        // The outer face's flare, seen across the pin, on its pad: as wide as the root at the base.
+        let wide = [round(y - m.radius - Root::reach(&root.back, 0.0)), round(y + m.radius + Root::reach(&root.front, 0.0))];
+        let outer = side * m.outer();
+        let pad = pad_section(root, side * m.inner(), outer, side, wide, m, c);
+        if !pad.is_empty() {
+            // Back into the base a millimetre at least, where the root stands wholly past it.
+            let from = wide[0].min(m.radius - 1.0);
+            extrude(run, &name, &format!("{what} pad"), hand, Plane::Front(-wide[1]), &pad, 0.0, round(wide[1] - from), Op::Join, json!({}))?;
+        }
     }
     // The pin's holes: teardrops along X through each ear, made long enough for the pin's tilt.
     let d = m.direction;
@@ -366,45 +549,80 @@ pub fn build_mount(run: &mut Run, ctx: &Ctx, m: &Mount, pivot: &Pivot, grid: Opt
     Ok((index, holes.len()))
 }
 
-/// The ears' bending, as their buttresses size it: by the ear that carries the least.
+/// The ears' bending, as their roots size it: by the ear that carries the least.
 fn ears_load(m: &Mount) -> grain::Load {
-    let b = m.buttress.iter().copied().min_by(|a, b| a.times.total_cmp(&b.times)).unwrap_or_default();
+    let root = m.roots.iter().min_by(|a, b| a.times.total_cmp(&b.times)).cloned().unwrap_or_default();
     let load = grain::bend("the ears, pushed at the pin along it and across it", grain::Z);
-    let how = format!(
-        "buttressed {} mm in front and {} mm behind at the base, the ear carries across its layers {:.2} times what the plain ear ({} mm wide) carries along them, where that is least, pushed {} mm over the base",
-        mm(b.front),
-        mm(b.back),
-        (b.times * 100.0).floor() / 100.0,
+    if !m.roots.iter().any(Root::flared) && root.past <= 0.0 {
+        return load;
+    }
+    let mut how = format!(
+        "flared {} mm in front, {} mm behind and {} mm out at the base, the ear carries across its layers {:.2} times what the plain ear ({} mm wide, {} mm thick) carries along them, where that is least, pushed {} mm over the base",
+        mm(Root::reach(&root.front, 0.0)),
+        mm(Root::reach(&root.back, 0.0)),
+        mm(root.out),
+        (root.times * 100.0).floor() / 100.0,
         mm(2.0 * m.radius),
-        mm(b.lever)
+        mm(m.ear),
+        mm(root.lever)
     );
-    if b.times >= 1.0 {
+    if root.past > 0.0 {
+        how += &format!("; its root stands {} mm past the base, which is not counted", mm(root.past));
+    }
+    if root.times >= 1.0 && root.past <= 0.0 {
         load.sized(how)
     } else {
         load.short(how)
     }
 }
 
-/// An ear's buttresses seen along the pin, for its arch centred at `y`, `radius` wide either way:
-/// the front one on the bed from its face out to `front` (its toe chamfered `c` on the bed), up to
-/// the base's top and then sloping to the face at the pin's axis; the back one at 45° on the base.
-fn buttress_section(b: &Buttress, y: f64, radius: f64, base: f64, c: f64) -> Vec<Piece> {
+/// An ear's flares seen along the pin, for its arch centred at `y`, `radius` wide either way,
+/// standing on the base `base` high: each from the ear's face out along its knots and back.
+fn flare_section(root: &Root, y: f64, radius: f64, base: f64) -> Vec<Piece> {
     let mut out = Vec::new();
-    let (front, back) = (y + radius, y - radius);
-    if b.front >= 0.05 {
-        let c = c.min(b.front / 2.0);
-        let toe = front + b.front;
-        let mut pts = vec![[front - 0.01, 0.0], [toe - c, 0.0]];
-        if c > 0.0 {
-            pts.push([toe, c]);
+    for (knots, face, dir) in [(&root.front, y + radius, 1.0), (&root.back, y - radius, -1.0)] {
+        if knots.len() < 2 {
+            continue;
         }
-        pts.extend([[toe, base], [front - 0.01, base + b.lever]]);
-        out.push(crate::outline::polygon(&pts.into_iter().map(|p| [round(p[0]), round(p[1])]).collect::<Vec<P>>()));
-    }
-    if b.back >= 0.05 {
-        out.push(crate::outline::polygon(&[[round(back + 0.01), round(base - 0.01)], [round(back - b.back), round(base - 0.01)], [round(back + 0.01), round(base + b.back)]]));
+        let top = knots[knots.len() - 1][0];
+        let mut pts = vec![[face - dir * 0.01, base - 0.01]];
+        pts.extend(knots.iter().map(|k| [face + dir * k[1], base + k[0]]));
+        pts.push([face - dir * 0.01, base + top]);
+        pts[1][1] = base - 0.01;
+        let pts: Vec<P> = pts.into_iter().map(|p| [round(p[0]), round(p[1])]).collect();
+        // Drawn counter-clockwise.
+        let pts = if dir > 0.0 { pts } else { pts.into_iter().rev().collect() };
+        out.push(crate::outline::polygon(&pts));
     }
     out
+}
+
+/// An ear's pad and its outer face's flare seen across the pin (x along the pin, up), for the ear
+/// between `inner` and `outer` on `side`, its root `wide` across the pin at the base: the pad from
+/// the bed to the base's top under the root wherever the root stands past the base's outline, its
+/// outer end chamfered `c` on the bed; on it the flare, `root.out` out of the outer face at the base
+/// and nothing `root.out_up` higher. None where neither is needed.
+#[allow(clippy::too_many_arguments)]
+fn pad_section(root: &Root, inner: f64, outer: f64, side: f64, wide: [f64; 2], m: &Mount, c: f64) -> Vec<Piece> {
+    let end = outer + side * root.out;
+    // The base's outline, its corners rounded 3 mm.
+    let on_base = |px: f64, py: f64| {
+        let (cx, cy) = (px.abs().min(m.base_half() - 3.0), py.clamp(-m.reach + 3.0, m.radius - 3.0));
+        (px.abs() - cx).hypot(py - cy) <= 3.0 + 1e-6
+    };
+    let held = [inner, end].iter().all(|&px| wide.iter().all(|&py| on_base(px, py)));
+    if held && root.out <= 0.0 {
+        return Vec::new();
+    }
+    let (b, c) = (m.base, c.min(m.base / 2.0));
+    let mut pts: Vec<P> = vec![[inner, 0.0], [end - side * c, 0.0], [end, c], [end, b]];
+    if root.out > 0.0 {
+        pts.push([outer, b + root.out_up]);
+    }
+    pts.push([inner, b]);
+    let pts: Vec<P> = pts.into_iter().map(|p| [round(p[0]), round(p[1])]).collect();
+    let pts = if side > 0.0 { pts } else { pts.into_iter().rev().collect() };
+    vec![crate::outline::polygon(&pts)]
 }
 
 /// Where a mount's print face is marked: under its front ear, below the pin's axis, a pitch and
@@ -578,11 +796,17 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         };
         let span = if kind == Kind::Trailing { spacing + 2.0 * pr.gap } else { ears_apart(spacing / 2.0, &swung, direction, radius, ear, pr.gap) };
         let base = 3.0;
-        let mut m = Mount { span, ear, radius, axis: round(base + pr.gap + swept), base, reach, direction, buttress: [Buttress::default(); 2] };
+        let mut m = Mount { span, ear, radius, axis: round(base + pr.gap + swept), base, reach, direction, length: 0.0, roots: [Root::default(), Root::default()] };
         let hole = grid.map_or(0.0, |g| g.drawn(pr.hole_comp));
-        let holes = mount_holes(&m, grid, hole).1;
+        let (length, holes) = mount_holes(&m, grid, hole);
+        m.length = length;
+        // A screw's head in each grid hole, and a driver over it, kept clear: a head 1.5 times the
+        // grid's hole across (an M4's is 7 mm for its 4.8 mm hole), half a millimetre round it, and
+        // a millimetre round the hole at least.
+        let head = grid.map_or(0.0, |g| (0.75 * g.hole + 0.5).max(hole / 2.0 + 1.0));
         let share = grain::across(&pr.material).map_or(1.0, |a| a.0);
-        m.buttress = [1.0, -1.0].map(|side| buttress(&m, side, &holes, hole / 2.0, &swung, share, ctx));
+        let roots = [1.0, -1.0].map(|side| root_of(&m, side, &holes, head, &swung, share, &pivot, ctx));
+        m.roots = roots;
         m
     });
     Ok(Plan { kind, length, spacing, thickness, pivot, boss, axis, cup, clevis, axle, shocks, direction, mount, grid })
@@ -671,68 +895,191 @@ fn swing(kind: Kind, points: &[V3], direction: V3, half: f64) -> Vec<V3> {
     out
 }
 
-/// The buttresses of the ear on `side` (1 the front ear, −1 the rear one) of mount `m`, in a
-/// material that keeps `share` of its strength across the layers. The back one leans at 45° from
-/// the ear's face over the base, as far as the lever, the base's rounded end and a printed line
-/// short of the grid's holes (`holes`, of radius `hole_r`) behind the ear let it. The front one
-/// reaches as far as the ear needs to carry across its layers what the plain ear carries along
-/// them ([`ear_times`] at least 1), and no further than twice the lever; with the back one, each
-/// stays the print gap clear of the arm swung through its travel (`swung`, from [`swing`]).
-fn buttress(m: &Mount, side: f64, holes: &[P], hole_r: f64, swung: &[V3], share: f64, ctx: &Ctx) -> Buttress {
+/// The radius of what the pin carries on an ear's outer face round its axis: the printed pin's
+/// head, a steel pin's E-clip, the screw's head or its nut.
+fn pin_hardware(pivot: &Pivot) -> f64 {
+    match pivot.pin {
+        Pin::Printed => pivot.diameter / 2.0 + 1.0,
+        Pin::Steel => pivot.diameter + 0.5,
+        Pin::Screw(size) => {
+            let nut = crate::hardware::Nut::Din985.dims(size).map_or(2.0 * size.diameter(), |n| n.across_flats / 3f64.sqrt() * 2.0);
+            nut.max(crate::hardware::Head::Iso4762.dims(size).diameter) / 2.0
+        }
+    }
+}
+
+/// The root of the ear on `side` (1 the front ear, −1 the rear one) of mount `m`, in a material
+/// that keeps `share` of its strength across the layers: what it takes for the ear to carry across
+/// its layers what the plain ear carries along them ([`root_times`] at least 1), as lean as that
+/// can be. The outer face's flare stays below what the pin carries there; the back flare a screw's
+/// head clear (`head` round each of the grid's `holes`) and clear of the base's end; the front one,
+/// and the pad under the root, reaching out of the base no further than the pad is wide (a ledge,
+/// not a tongue); each the print gap clear of the arm swung through its travel (`swung`). Every
+/// outer flare from none to the ear's thickness, in tenths, is tried with the flares beside it it
+/// then needs, and the one of least plastic kept.
+#[allow(clippy::too_many_arguments)]
+fn root_of(m: &Mount, side: f64, holes: &[P], head: f64, swung: &[V3], share: f64, pivot: &Pivot, ctx: &Ctx) -> Root {
     let pr = &ctx.printer;
-    let mid = side * (m.inner() + m.ear / 2.0);
-    let [y, z] = m.at(mid);
+    let (t, r, g) = (m.ear, m.radius, pr.gap);
+    let mid = side * (m.inner() + t / 2.0);
+    let [yc, z] = m.at(mid);
     let lever = z - m.base;
-    let (face_front, face_back) = (y + m.radius, y - m.radius);
-    // Over the base: its back corners are rounded (3 mm) and chamfered on the bed.
-    let mut back = lever.min(face_back + m.reach - 3.0f64.min((m.reach + m.radius) / 2.0) - ctx.bed_chamfer());
-    for q in holes {
-        let behind = q[1] + hole_r + pr.line;
-        if (q[0] - mid).abs() < m.ear / 2.0 + hole_r + pr.line && behind <= face_back {
-            back = back.min(face_back - behind);
-        }
+    let plain = Root { lever, times: if share >= 1.0 { f64::INFINITY } else { share }, ..Root::default() };
+    if share >= 1.0 || lever <= 1e-9 {
+        return plain;
     }
-    let mut front_most = 2.0 * lever;
-    let g = pr.gap;
-    for q in swung {
-        let x = side * q[0];
-        if x < m.inner() - g || x > m.outer() + g {
-            continue;
+    // The pin's slot: as wide as the hole is tilted across, from as low as it is tilted up.
+    let d = m.direction;
+    let (slope_y, slope_z) = ((d[1] / d[0]).abs() * t, (d[2] / d[0]).abs() * t);
+    let hr = pivot.held / 2.0;
+    let (face_back, face_front) = (yc - r, yc + r);
+    let up_most = (lever - pin_hardware(pivot) - 0.3).max(0.0);
+    const DZ: f64 = 0.05;
+    let heights: Vec<f64> = (0..((lever / DZ).ceil() as usize)).map(|i| i as f64 * DZ).collect();
+    let mut best: Option<(f64, Root)> = None;
+    for k in 0..=((t * 10.0).round() as i32) {
+        let out = f64::from(k) / 10.0;
+        let out_up = if out > 0.0 { up_most } else { 0.0 };
+        if out > 0.0 && out_up <= 0.0 {
+            break;
         }
-        let (qy, v) = (q[1], m.axis + q[2] - m.base);
-        // In front: inside if u ≤ f and v ≤ lever · (1 − u / f) (the foot under it, below v = 0).
-        let u = qy - face_front;
-        if u > 0.0 && v - g < lever {
-            front_most = front_most.min((u - g).max(0.0) / (1.0 - (v - g).max(0.0) / lever));
-        }
-        // Behind: inside if u ≥ 0, v ≥ 0 and u + v ≤ f.
-        let u = face_back - qy;
-        if u > 0.0 {
-            back = back.min(u + v.max(0.0) - g * std::f64::consts::SQRT_2);
-        }
-    }
-    let back = (back.max(0.0) * 10.0).floor() / 10.0;
-    let front_most = (front_most.max(0.0) * 10.0).floor() / 10.0;
-    let times = |front: f64| ear_times(m.radius, lever, front, back, share);
-    // The least front buttress, to a tenth of a millimetre, that sizes the ear; the most there is
-    // room for where none does.
-    let front = if times(0.0) >= 1.0 {
-        0.0
-    } else if times(front_most) < 1.0 {
-        front_most
-    } else {
-        let (mut lo, mut hi) = (0.0, front_most);
-        for _ in 0..40 {
-            let mid = (lo + hi) / 2.0;
-            if times(mid) >= 1.0 {
-                hi = mid;
+        // The root's band along X, between the ear's inner face and its outer flare's end.
+        let inset = if swung.is_empty() { 0.0 } else { g };
+        let (x0, x1) = (m.inner() + inset, m.outer() + out);
+        // Back: the base's rounded end, the screws' heads, the arm.
+        let mut back = face_back + m.reach - 3.0 - ctx.bed_chamfer();
+        // Front: a ledge no longer than it is wide past the base's edge, and the arm.
+        let lim = m.radius + (x1 - x0);
+        let mut front = lim - face_front;
+        // A head that reaches into the ear's own band across the pin leaves that side no flare,
+        // and the outer face none where it reaches past it.
+        let mut blocked = false;
+        for q in holes {
+            let hx = side * q[0];
+            let dx = (hx - hx.clamp(x0.min(m.inner()), x1)).abs();
+            if dx >= head {
+                continue;
+            }
+            let dy = (head * head - dx * dx).sqrt();
+            if q[1] + dy <= face_back {
+                back = back.min(face_back - q[1] - dy);
+            } else if q[1] - dy >= face_front {
+                front = front.min(q[1] - dy - face_front);
             } else {
-                lo = mid;
+                if q[1] < yc {
+                    back = 0.0;
+                } else {
+                    front = 0.0;
+                }
             }
         }
-        ((hi * 10.0).ceil() / 10.0).min(front_most)
-    };
-    Buttress { front, back, lever, times: times(front) }
+        // Nor may the outer face's flare, from the ear's back to its front.
+        for q in holes {
+            let hx = side * q[0];
+            let (dx, dy) = ((hx - hx.clamp(m.outer(), x1)).abs(), (q[1] - q[1].clamp(face_back - back.max(0.0), face_front + front.max(0.0))).abs());
+            blocked |= out > 0.0 && dx.hypot(dy) < head;
+        }
+        if blocked {
+            continue;
+        }
+        for q in swung {
+            // The gap kept from the root's band along X: what is left of it across the pin.
+            let x = side * q[0];
+            let off = (x0 - x).max(x - x1).max(0.0);
+            if off >= g {
+                continue;
+            }
+            let gap = (g * g - off * off).sqrt();
+            let v = m.axis + q[2] - m.base;
+            if v >= lever {
+                continue;
+            }
+            if q[1] > face_front {
+                front = front.min(q[1] - face_front - gap);
+            }
+            if q[1] < face_back {
+                back = back.min(face_back - q[1] - gap);
+            }
+        }
+        let (back, front) = ((back.max(0.0) * 10.0).floor() / 10.0, (front.max(0.0) * 10.0).floor() / 10.0);
+        let e = EarSection { t, r, hr, slope: slope_y, centre: lever - slope_z / 2.0, lim: (lim - yc).max(-r), inset };
+        let p = e.plain();
+        // How much wider each height must be, the back first, with the outer flare `wide` across at
+        // the base: sized as narrow first, then again as wide as that made the root, until it holds.
+        let split = |w: f64| (w.min(back), (w - back).max(0.0));
+        let size = |wide: [f64; 2]| {
+            let ok = |z: f64, w: f64| {
+                let o = if out_up > 0.0 { out * (1.0 - z / out_up).max(0.0) } else { 0.0 };
+                let m = e.moduli(z, split(w).0, split(w).1, o, wide);
+                share * (m[0] / p[0]).min(m[1] / p[1]) * lever / (lever - z) >= 1.0
+            };
+            let most = back + front;
+            // Each height, and where the pin's slot starts if that is before the next.
+            let need_at = |z: f64| {
+                if ok(z, 0.0) {
+                    0.0
+                } else if !ok(z, most) {
+                    most
+                } else {
+                    let (mut lo, mut hi) = (0.0, most);
+                    for _ in 0..30 {
+                        let w = (lo + hi) / 2.0;
+                        if ok(z, w) {
+                            hi = w;
+                        } else {
+                            lo = w;
+                        }
+                    }
+                    hi
+                }
+            };
+            let mut need: Vec<f64> = heights
+                .iter()
+                .map(|&z| if (z..z + DZ).contains(&e.band()) { need_at(z).max(need_at(e.band())) } else { need_at(z) })
+                .collect();
+            for i in (0..need.len().saturating_sub(1)).rev() {
+                need[i] = need[i].max(need[i + 1]);
+            }
+            let backs: Vec<f64> = need.iter().map(|w| split(*w).0).collect();
+            let fronts: Vec<f64> = need.iter().map(|w| split(*w).1).collect();
+            let mut root = Root { front: flare_knots(&fronts, DZ, 0.5), back: flare_knots(&backs, DZ, 0.5), out, out_up, lever, times: 0.0, past: 0.0, inset };
+            root.times = root_times(&e, &root, share);
+            root
+        };
+        let mut root = size([0.0, 0.0]);
+        for _ in 0..4 {
+            if root.times >= 1.0 || out <= 0.0 {
+                break;
+            }
+            let wider = size([Root::reach(&root.back, 0.0), Root::reach(&root.front, 0.0)]);
+            if wider == root {
+                break;
+            }
+            root = wider;
+        }
+        // The plastic it adds: the flares beside the ear, the outer one, and the pad past the base.
+        let area = |knots: &[P]| knots.windows(2).map(|w| (w[1][0] - w[0][0]) * (w[0][1] + w[1][1]) / 2.0).sum::<f64>();
+        let wide = 2.0 * r + Root::reach(&root.back, 0.0) + Root::reach(&root.front, 0.0);
+        let pad = (face_front + Root::reach(&root.front, 0.0) - m.radius).max(0.0) * (x1 - x0) * m.base;
+        let plastic = (area(&root.front) + area(&root.back)) * t + out * out_up / 2.0 * wide + pad;
+        let better = match &best {
+            None => true,
+            Some((p, b)) => match (root.times >= 1.0, b.times >= 1.0) {
+                (true, false) => true,
+                (false, true) => false,
+                (true, true) => plastic < p - 1e-9,
+                (false, false) => root.times > b.times + 1e-9,
+            },
+        };
+        if better {
+            best = Some((plastic, root));
+        }
+    }
+    let mut root = best.map(|b| b.1).unwrap_or(plain);
+    // Where the ear itself stands past what can hold it.
+    let x1 = m.outer() + root.out;
+    root.past = round((face_front - m.radius - (x1 - m.inner())).max(0.0));
+    root
 }
 
 /// How far apart a mount's ears stand: the arm's boss and the print-in-place gap either side, and
@@ -847,7 +1194,7 @@ fn stem(plan: &Plan) -> String {
 
 /// The pin's length between the mount's ears' outer faces (or the arm's own faces without a mount).
 fn pin_span(plan: &Plan) -> f64 {
-    plan.mount.map_or(plan.spacing, |m| 2.0 * m.outer())
+    plan.mount.as_ref().map_or(plan.spacing, |m| 2.0 * m.outer())
 }
 
 /// An A-arm, drawn as it prints: the hinge pin's axis along X at y = 0, the arm reaching out
@@ -1038,7 +1385,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     let mut hardware: Vec<String> = Vec::new();
     // Where the parts go: the hinge pin's axis along X (an A-arm's) or Y (a trailing arm's), through
     // the origin's line at the mount's height, turned by its yaw and pitch.
-    let axis_z = plan.mount.map_or(plan.axis, |m| m.axis);
+    let axis_z = plan.mount.as_ref().map_or(plan.axis, |m| m.axis);
     let d = plan.direction;
     let up = unit(crate::geometry::sub([0.0, 0.0, 1.0], crate::geometry::scale(d, d[2])));
     let tilt = Place { x: d, y: cross(up, d), z: up, at: [0.0, 0.0, 0.0] };
@@ -1051,7 +1398,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     };
     run.place(arm, arm_place);
     let mut mount_index = None;
-    if let Some(m) = plan.mount {
+    if let Some(m) = &plan.mount {
         // A trailing arm's mount is the same mount turned to hold its pin across the car.
         let (index, holes) = build_mount(&mut run, ctx, &m, &plan.pivot, plan.grid, &mount_stem)?;
         if plan.kind == Kind::Trailing {
