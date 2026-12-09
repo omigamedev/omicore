@@ -436,7 +436,7 @@ pub fn build(host: &mut dyn Host, entry: &str, p: &Params, ctx: &Context) -> Res
     let mut notes = Vec::new();
     if fit.name == "print" {
         for gear in std::iter::once(&wheel).chain(mate.iter()).map(|w| &w.gear) {
-            notes.extend(print_notes(gear.module, gear.tooth().map_or(0.0, |t| 2.0 * t.tip.0 * t.tip.1)));
+            notes.extend(print_notes(gear.module, gear.tooth().map_or(0.0, |t| 2.0 * t.tip.0 * t.tip.1), &ctx.printer));
         }
     }
     if style != Style::Straight && !wheel_of_worm {

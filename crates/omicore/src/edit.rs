@@ -81,6 +81,10 @@ pub const OP: &str = "op";
 /// [`Edit::older`] says what their inputs meant.
 const FORMAT: u64 = 6;
 
+/// How the plugins end the name of a body that is not printed (a steel part, a machined worm): the
+/// shape to buy or make, which a print check over the design leaves out.
+const REFERENCE: &str = " (reference)";
+
 /// The first format whose records have parts, which an edit can change in place.
 const PARTS: u64 = 2;
 
@@ -780,6 +784,14 @@ impl Edit {
                 if let Some(laid) = out.get_mut("print_faces").and_then(Value::as_array_mut) {
                     laid.retain(|b| b.as_str() != Some(body.as_str()));
                 }
+            }
+        }
+        // A body the edit makes a reference body (a part no longer printed, as a machined worm
+        // became) loses the print face it had: an export or a print check would lay it on it.
+        for (_, to) in renamed.bodies.iter().filter(|(from, to)| to.ends_with(REFERENCE) && !from.ends_with(REFERENCE)) {
+            match host.run("body.print_face", json!({"body": to})) {
+                Ok(_) | Err(Failure::Command(..)) => {}
+                Err(other) => return Err(other),
             }
         }
         // The reply names the bodies as the run knew them and the components as the run named

@@ -89,6 +89,7 @@ fn forms() -> Vec<Entry> {
                 choice("plane", "Plane", "XY", &[opt("XY", "XY"), opt("XZ", "XZ")]).help("p"),
                 choice("edge", "Edge", "square", &[opt("square", "Square"), opt("round", "Round")]).help("e"),
                 num("radius", "Corner radius (mm)", 2.0, 0.5, 10.0).help("r").when(When::Is("edge", "round")),
+                flag("bought", "Bought, not printed: a reference body", false).help("b"),
             ],
         ),
         entry("bracket", vec![num("height", "Height (mm)", 10.0, 1.0, 100.0).help("h"), num("lift", "Lift (mm)", 20.0, 0.0, 100.0).help("l")]),
@@ -143,13 +144,16 @@ fn plate(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let mut run = Run::start(host, &stems, p.choice("plane"))?;
     let (a, name) = run.part(&stem)?;
     let s = run.sketch(&Sketch::of(format!("{name} profile"), Plane::Across(0.0), &[rect(w, 20.0)]))?;
-    let made = run.feature("solid.extrude", json!({"sketch": s, "distance": t, "operation": "new", "name": name, "body_name": name}))?;
+    let body_name = if p.flag("bought") { format!("{name} (reference)") } else { name.clone() };
+    let made = run.feature("solid.extrude", json!({"sketch": s, "distance": t, "operation": "new", "name": name, "body_name": body_name}))?;
     for k in 0..p.int("holes") {
         let s = run.sketch(&Sketch::of(format!("{name} hole {k} profile"), Plane::Across(t), &[Piece::Circle { c: [5.0 + 5.0 * f64::from(k), 10.0], r: 1.0 }]))?;
         let body = run.body();
         run.feature("solid.extrude", json!({"sketch": s, "distance": t, "operation": "cut", "targets": [body], "name": format!("{name} hole {k}")}))?;
     }
-    run.print_face([w / 2.0, 10.0, 0.0])?;
+    if !p.flag("bought") {
+        run.print_face([w / 2.0, 10.0, 0.0])?;
+    }
     for k in 0..p.int("copies") {
         run.again(a, Place::shift([0.0, 30.0 * f64::from(k + 1), 0.0]))?;
     }
@@ -323,6 +327,21 @@ fn cut(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
 
 fn go(h: &mut Fake, entry: &str, params: Value) -> Value {
     EDIT.execute(h, entry, &params).unwrap_or_else(|e| panic!("{entry} {params}: {e:?}"))
+}
+
+/// A part an edit makes a reference body (bought, or machined, not printed) loses the print face
+/// it was marked with; one made printed again is marked again.
+#[test]
+fn a_part_made_a_reference_body_loses_its_print_face() {
+    let mut h = Fake::default();
+    let marks = |h: &mut Fake, body: &str| h.run("body.print_faces", json!({"bodies": [body]})).unwrap()["bodies"][0]["status"].clone();
+    let out = go(&mut h, "plate", json!({}));
+    assert_eq!((out["print_faces"].clone(), marks(&mut h, "Plate 40")), (json!(["Plate 40"]), json!("set")));
+    let out = go(&mut h, "plate", json!({"op": "1", "bought": true}));
+    assert_eq!((out["edited"].clone(), out["body"].clone(), out.get("print_faces").cloned()), (json!("in place"), json!("Plate 40 (reference)"), None), "{out}");
+    assert_eq!(marks(&mut h, "Plate 40 (reference)"), json!("none"));
+    let out = go(&mut h, "plate", json!({"op": "1", "bought": false}));
+    assert_eq!((out["body"].clone(), out["print_faces"].clone(), marks(&mut h, "Plate 40")), (json!("Plate 40"), json!(["Plate 40"]), json!("set")), "{out}");
 }
 
 fn refused(h: &mut Fake, entry: &str, params: Value) -> &'static str {

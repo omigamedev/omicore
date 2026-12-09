@@ -354,6 +354,40 @@ fn a_printed_ring_and_its_pinion_are_told_what_a_nozzle_makes_of_them() {
     }
 }
 
+/// The note on teeth whose tips are under one printed line, on numbers: it follows the design's
+/// printer profile (its line, 1.05 × the nozzle), gives the tips' width and the line's, and is
+/// given exactly when the tips are narrower than the line.
+#[test]
+fn a_gear_whose_tips_are_under_one_line_of_the_profile_is_told_so_with_both_widths() {
+    use omicore::settings::{line_width, Printer};
+    for nozzle in [0.15, 0.25, 0.4, 0.6, 0.8] {
+        let printer = Printer { nozzle, line: line_width(nozzle), ..Printer::default() };
+        let line = printer.line;
+        for land in [0.5 * line, line - 0.01, line + 0.01, 2.0 * line] {
+            let notes = crate::entries::print_notes(2.0, land, &printer);
+            let under = notes.iter().filter(|n| n.contains(&format!("{land:.2} mm wide")) && n.contains(&format!("({line:.2} mm, a {nozzle} mm nozzle)"))).count();
+            assert_eq!((notes.len(), under), if land < line { (1, 1) } else { (0, 0) }, "{nozzle} {land}: {notes:?}");
+        }
+        // The module note at 2.5 nozzles, the 1 mm main gave a 0.4 mm nozzle.
+        assert_eq!(crate::entries::print_notes(2.5 * nozzle - 0.01, 0.0, &printer).len(), 1, "{nozzle}");
+        assert!(crate::entries::print_notes(2.5 * nozzle, 0.0, &printer).is_empty(), "{nozzle}");
+    }
+    // A 64P ring and its 20-tooth pinion: under a 0.4 mm nozzle's 0.42 mm line, so told; on a
+    // 0.15 mm nozzle's 0.16 mm line, their 0.17 mm tips print, and nothing is said of them.
+    let notes = |nozzle: f64| -> Vec<String> {
+        let mut h = Fake::default();
+        h.set_param("print_nozzle", &format!("{nozzle} mm"), "mm");
+        h.set_param("print_layer", "0.08 mm", "mm");
+        let out = build(&mut h, "internal", json!({"tooth_size": "64p", "pinion_teeth": 20})).unwrap();
+        out["warnings"].as_array().unwrap().iter().map(|w| w.as_str().unwrap().to_owned()).filter(|w| w.contains("tips are")).collect()
+    };
+    let coarse = notes(0.4);
+    assert!(coarse.len() == 1 && coarse[0].contains("(0.42 mm, a 0.4 mm nozzle)"), "{coarse:?}");
+    let land: f64 = coarse[0].split("tips are ").nth(1).and_then(|s| s.split(' ').next()).unwrap().parse().unwrap();
+    assert!(land < 0.42 && land > 0.15, "{land}");
+    assert!(notes(0.15).is_empty(), "{:?}", notes(0.15));
+}
+
 #[test]
 fn a_printed_bore_takes_the_hole_compensation_and_a_fit_class_from_the_designs_printer() {
     let near = |v: &Value, x: f64| (v.as_f64().unwrap() - x).abs() < 1e-9;
@@ -690,9 +724,8 @@ fn every_part_lies_on_a_flat_face_away_from_its_edges() {
     // A bevel gear on its back face, inside the back cone, round its bore.
     let bevel = face("bevel", json!({"mate": false, "bore": 8, "fit": "exact"}));
     assert!(bevel[0].1[0] > 4.0 && bevel[0].1[0] < 17.0 && bevel[0].1[1] == 0.0 && bevel[0].1[2] == 0.0, "{bevel:?}");
-    // A worm on an end, in its core round the bore.
-    let worm = face("worm", json!({"bore": 6, "fit": "exact"}));
-    assert_eq!(worm[0].1, [(3.0 + 7.5) / 2.0, 0.0, 0.0]);
+    // A machined worm is a reference body with no print face (its own test); a printed one's
+    // halves each lie on their cut (theirs).
     // A planetary gearbox: ring, sun, the planets' one part, the output and the carrier, each once.
     let gearbox = face("planetary-gearbox", json!({"stages": 2}));
     assert_eq!(gearbox.len(), 5);
@@ -1031,10 +1064,13 @@ fn every_input_of_every_entry_can_change_without_the_plugin_failing() {
                     match build(&mut h, entry.name, params.clone()) {
                         Ok(out) => {
                             assert!(out["components"].as_array().is_some_and(|c| !c.is_empty()), "{} {params}", entry.name);
-                            // Every part's body is laid on a print face (a printed worm's two halves
-                            // each on its own): SolidCraft was asked for each.
+                            // Every printed part's body is laid on a print face (a printed worm's two
+                            // halves each on its own): SolidCraft was asked for each. A machined
+                            // worm, a reference body, has none.
                             assert!(out.get("warnings").and_then(Value::as_array).is_none_or(|w| w.iter().all(|w| !w.as_str().unwrap_or("").contains("print face"))), "{} {params}: {out}", entry.name);
-                            assert_eq!(h.print_faces.len(), h.bodies().len(), "{} {params}: a print face for each body", entry.name);
+                            let printed = h.bodies().iter().filter(|(b, _)| !b.ends_with(" (reference)")).count();
+                            assert_eq!(h.print_faces.len(), printed, "{} {params}: a print face for each printed body", entry.name);
+                            assert!(h.print_faces.iter().all(|f| !f.0.ends_with(" (reference)")), "{} {params}", entry.name);
                         }
                         Err(Failure::Input(..)) => assert!(untouched(&h), "{} {params}: refused after {:?}", entry.name, h.names()),
                         Err(other) => panic!("{} {params}: {other:?}", entry.name),
@@ -1070,7 +1106,6 @@ const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
     ("Bevel gear", "the teeth, bent at their roots by the mesh, rising", "a cone gear prints on its back, and its teeth rise out of the layers with its pitch cone: 45° on a mitre pair, more on a ring gear; no orientation fixes it (ranked 12, #85): a 25° pressure angle, a bigger module, PA or PETG"),
     ("Hypoid gear", "the teeth, bent at their roots by the mesh, rising", "as a steep bevel gear's (ranked 12, #85); the hypoid pinion's teeth lie in the layers"),
     ("Worm", "the thread at the half's crown,", "a printed worm lies on its cut, its core and most of its thread in the layers; at each half's crown the thread stands, as it must somewhere on a helix (ranked 25, #85): a larger module, or the worm machined"),
-    ("Worm", "the core, twisted between where it is driven and the mesh:", "a worm drawn exact (Made by: Machining) stands on its end; with no bore, or a round one that keys nothing, its core is twisted across the layers if it is printed so (ranked 25, #85): give it a keyed bore for a steel shaft, or print it with Made by: 3D printing, in halves lying on their cut"),
     ("Train compound gear", "the pinion, twisted between its teeth and the gear", "a pinion of few teeth on a long face, in ASA or at a small module, carries less across its layers than its teeth do along them; the defaults carry several times (ranked 17, #85): a shorter face, more pinion teeth, or PLA or PETG"),
     ("Gearbox carrier", "the next sun, twisted between its teeth and the plate", "the next stage's sun stands on its carrier, its root as large as its teeth leave; many planets on a long face, or ASA, push it harder than it carries across its layers (ranked 25, #85): fewer planets, a shorter face, a larger module"),
     ("Reducer eccentric", "the journal, pushed sideways by the disc,", "with no input bore (asked for, or a journal too small for the 5 mm default) the journal's root carries the disc's push across the layers (ranked 25, #85): an input bore, whose shaft runs the journal's height"),

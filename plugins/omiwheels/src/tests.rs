@@ -759,6 +759,106 @@ fn a_hubs_holes_lean_as_the_printer_lets_them() {
     assert!(most_calls <= MOST_HUB_CALLS, "{most_calls}");
 }
 
+/// A set screw's hole runs 0.3 mm past where the bore's edge meets it across its whole width, so it
+/// leaves no crescent of skin beside it where a round bore curves away (a 24 mm hex's M5 into a 12
+/// mm bore left one 0.02 mm thick), its thread never shorter than main's; and on a steep profile its
+/// clearance, with a nut, stays a layer under the collar's top. On numbers, from the bore the reply
+/// gives and the sketches and extrudes the fake recorded, over the hexes, bores and profiles.
+#[test]
+fn a_set_screws_hole_runs_into_the_bore_across_its_whole_width() {
+    use omicore::bore::{Bore, Shape};
+    use omicore::outline::Piece;
+    use std::f64::consts::PI;
+    let profiles: [(&[(&str, &str, &str)], f64); 3] = [(&[], 0.2), (&[("print_layer", "0.28 mm", "mm")], 0.28), (&[("print_overhang", "35 deg", "deg")], 0.2)];
+    let mut cases = 0;
+    let mut round_cases = 0;
+    for (params, layer) in profiles {
+        for hex in ["7", "12", "14", "17", "24"] {
+            for (shape, kind) in [("round", Shape::Round), ("d", Shape::D), ("double_d", Shape::DoubleD), ("hex", Shape::Hex), ("square", Shape::Square)] {
+                for nut in ["tapped", "nut"] {
+                    for style in ["setscrew", "adaptor"] {
+                        let input = json!({"style": style, "hex": hex, "bore_shape": shape, "nut": nut});
+                        let mut h = Fake::default();
+                        for (k, v, u) in params {
+                            h.set_param(k, v, u);
+                        }
+                        let Ok(out) = build(&mut h, "hub", input.clone()) else { continue };
+                        let hub = out["body"].as_str().unwrap().to_string();
+                        let feature = format!("{hub} {}", if nut == "nut" { "set screw hole" } else { "set screw thread" });
+                        let Some(cut) = h.timeline.iter().find(|f| f.name == feature) else { continue };
+                        cases += 1;
+                        // Drawn facing -Y, `from` out from the axis.
+                        let from = -num(&h.timeline.iter().find(|f| f.name == format!("{feature} profile")).unwrap().args["plane"]["plane"]["origin"][1]);
+                        let depth = num(&cut.args["distance"]);
+                        let drawn = h.sketch(&format!("{feature} profile")).unwrap();
+                        let pts: Vec<[f64; 2]> = drawn.iter().flat_map(|p| p.sample(0.005)).collect();
+                        let half = pts.iter().map(|p| p[0].abs()).fold(0.0, f64::max);
+                        let b = &out["bore"];
+                        let size = num(&b["size_mm"]);
+                        let bore = Bore { shape: kind, size, flat: 0.0, clearance: num(&b["drawn_mm"]) - size };
+                        // The bore's edge facing the screw, turned half a turn as the hub draws it:
+                        // the least distance from the axis over the hole's width (0.9 of the bore's
+                        // reach at most), densified to 0.005 mm.
+                        let width = half.min(0.9 * bore.reach());
+                        let mut edge: Vec<[f64; 2]> = Vec::new();
+                        for piece in bore.outline([0.0, 0.0], PI) {
+                            let mut s = piece.sample(0.005);
+                            if matches!(piece, Piece::Closed(_) | Piece::Circle { .. }) {
+                                s.push(s[0]);
+                            }
+                            for w in s.windows(2) {
+                                let n = ((w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) / 0.005).ceil().max(1.0) as usize;
+                                edge.extend((0..=n).map(|k| {
+                                    let t = k as f64 / n as f64;
+                                    [w[0][0] + t * (w[1][0] - w[0][0]), w[0][1] + t * (w[1][1] - w[0][1])]
+                                }));
+                            }
+                        }
+                        let least = edge.iter().filter(|p| p[1] < 0.0 && p[0].abs() <= width + 1e-9).map(|p| -p[1]).fold(f64::INFINITY, f64::min);
+                        let end = from - depth;
+                        let what = format!("layer {layer} {params:?} {input}");
+                        // At least 0.3 mm past it (the edge read at points 0.005 mm apart, never
+                        // nearer than it is), and not 0.01 mm more.
+                        assert!(end <= least - 0.3 + 1e-6 && least - end - 0.3 < 0.01, "{what}: the hole ends {end:.3} from the axis, the bore's edge across it {least:.3}");
+                        if kind == Shape::Round {
+                            round_cases += 1;
+                            let r = num(&b["drawn_mm"]) / 2.0;
+                            assert!((least - (r * r - width * width).sqrt()).abs() < 0.003, "{what}: {least:.3} against √(R² - r²)");
+                        }
+                        // As long as main's, which stopped 0.3 mm past the bore's nearest point.
+                        assert!(end <= bore.wall(-PI / 2.0, PI) - 0.3 + 1e-6, "{what}: {end:.3}");
+                        // A set-screw hub's hexagon or square bore opens on the bed as itself, the
+                        // foot's inner loop a polygon as far out of the bore's flats all round.
+                        if style == "setscrew" && matches!(kind, Shape::Hex | Shape::Square) {
+                            let foot = h.sketch(&format!("{hub} foot profile")).unwrap();
+                            assert!(!foot.iter().any(|p| matches!(p, Piece::Circle { .. } | Piece::Arc { .. })), "{what}: {foot:?}");
+                            let apothem = num(&b["drawn_mm"]) / 2.0;
+                            // Each side's nearest point to the axis.
+                            let nearest = |a: [f64; 2], c: [f64; 2]| {
+                                let d = [c[0] - a[0], c[1] - a[1]];
+                                let t = (-(a[0] * d[0] + a[1] * d[1]) / (d[0] * d[0] + d[1] * d[1])).clamp(0.0, 1.0);
+                                (a[0] + t * d[0]).hypot(a[1] + t * d[1])
+                            };
+                            let mut inner: Vec<f64> = foot.iter().flat_map(|p| p.sample(0.005).windows(2).map(|w| nearest(w[0], w[1])).collect::<Vec<_>>()).collect();
+                            inner.sort_by(f64::total_cmp);
+                            inner.truncate(if kind == Shape::Hex { 6 } else { 4 });
+                            let ce = inner.iter().copied().fold(f64::MAX, f64::min) - apothem;
+                            assert!(ce > 0.1 && ce < 1.0 && inner.iter().all(|r| (r - apothem - ce).abs() < 1e-5), "{what}: the mouth's sides {inner:?} out of the bore's flats {apothem:.3}");
+                        }
+                        // A clearance for a nut stays a layer under the collar's top.
+                        if nut == "nut" {
+                            let top = num(&out["thickness_mm"]) + num(&out["collar_mm"]["length"]);
+                            let rise = pts.iter().map(|p| p[1]).fold(f64::MIN, f64::max);
+                            assert!(rise <= top - layer + 1e-6, "{what}: the hole rises to {rise:.3}, the collar's top at {top:.3}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(cases >= 100 && round_cases >= 20, "{cases} {round_cases}");
+}
+
 /// Every part's print face is marked well inside the flat face it prints on, as the fake recorded
 /// what the part drew: clear of its bed chamfers, its holes' mouths and its windows, whatever the
 /// printer's elephant's foot (its chamfers are twice it, 0.3 to 0.6 mm).
