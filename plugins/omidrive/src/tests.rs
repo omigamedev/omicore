@@ -918,7 +918,7 @@ const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
     ("Stepped shaft", "the key:", "as the keyed shaft's (ranked 22, #85, and #82)"),
     ("Slip shaft keyed", "the key:", "as the keyed shaft's (ranked 22, #85, and #82)"),
     ("Shaft keyed", "the key:", "the key stands on top to print without support, and is for bought keyed hubs; ranked 22 (#85) and #82: the key drawn at 3 o'clock"),
-    ("Shaft spline", "the spline's teeth", "a plain spline's teeth stand top and bottom, its hub's engagement unknown; a telescoping pair's overlap sizes them (ranked 22, #85): hex or steel"),
+    ("Shaft spline", "the spline's teeth", "a plain spline's hub's engagement is unknown, so its teeth are not rated; a telescoping pair's overlap rates the teeth that carry (ranked 22, #85): hex or steel"),
     ("Slip tube", "the bore, which", "a wall typed under three lines (the default is sized); the wall field is the user's"),
     ("Gearbox half", "the posts, joined by printed pins:", "printed pins join the halves when Screws is off (#85): Screws on runs an M3 through each post into half A's floor"),
     ("Gearbox half", "the idlers' journals and shoulders, too thin round an M3 for a screw:", "where the idlers' shaft is 4 mm or less (1/12 and smaller), its journal leaves less than two lines round an M3; ranked 16 (#85)"),

@@ -4,17 +4,17 @@
 //! printed upright, and held when reprinted lying down). Their ends are plain, chamfered,
 //! cross-drilled for a pin, or, on steel, grooved for an E-clip.
 
-use super::{circle, extrude, place_fields, readme, rect, revolve, round, scaled, short, tidy, warn, Ctx, Op};
+use super::{circle, extrude, place_fields, readme, revolve, round, scaled, short, warn, Ctx, Op};
 use crate::{Failure, Host};
 use omicore::bore::Bore;
 use omicore::grain::{self, Load};
 use omicore::model::{Place, Run};
-use omicore::outline::{polygon, Piece, P};
+use omicore::outline::{polar, polygon, Piece, P};
 use omicore::schema::{choice, num, opt, Entry, Opt, Params, When};
 use omicore::shaft::{eclip_for, lying_bore, lying_bridge, EClip, Profile, Section, PRINTED_SHEAR, STEEL_SHEAR};
 use omicore::sketch::Plane;
 use serde_json::{json, Value};
-use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, SQRT_2};
+use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, PI, SQRT_2};
 
 /// The profiles a shaft takes, each pictured as it prints, lying on its flat.
 pub(crate) const PROFILES: [Opt; 7] = [
@@ -477,7 +477,7 @@ fn telescoping(p: &Params, ctx: &Ctx, slip: &Section, steel: bool, spline: Optio
     let (reach, bridge) = match spline {
         Some(s) if slip.profile == Profile::Spline => {
             let top = spline_top(&s, pr.hole_comp);
-            (spline_roof(top).iter().map(|q| q[0].hypot(q[1])).fold(top, f64::max), spline_bridge(top))
+            (spline_roof(top, pr.bridge).iter().map(|q| q[0].hypot(q[1])).fold(top, f64::max), spline_bridge(top, pr.bridge))
         }
         _ => (lying_bore(&bore, [0.0, 0.0], pr.layer).iter().flat_map(|piece| piece.sample(0.01)).fold(0.0f64, |r, q| r.max(q[0].hypot(q[1]))), lying_bridge(&bore)),
     };
@@ -504,17 +504,503 @@ fn spline_top(s: &Spline, hole_comp: f64) -> f64 {
 
 /// The roof over a splined bore lying along its axis: the hub's teeth within 45° of the top would
 /// print in the air, so they go, under 45° sides that meet a short bridge across the top at the
-/// bore's major radius `top`. The spline keeps its other teeth, and its wide master tooth, on top,
-/// still goes in one way only. Counter-clockwise, from the axis.
-pub(crate) fn spline_roof(top: f64) -> [P; 5] {
+/// bore's major radius `top`, or higher where that would be longer than the printer bridges, `span`
+/// (#82). The spline keeps its other teeth, and its wide master tooth, on top, still goes in one
+/// way only. Counter-clockwise, from the axis.
+pub(crate) fn spline_roof(top: f64, span: f64) -> [P; 5] {
     let side = top * FRAC_1_SQRT_2;
-    let bridge = spline_bridge(top) / 2.0;
-    [[0.0, 0.0], [side, side], [bridge, top], [-bridge, top], [-side, side]]
+    let bridge = spline_bridge(top, span) / 2.0;
+    let rise = top * (SQRT_2 - 1.0) - bridge;
+    [[0.0, 0.0], [side, side], [bridge, top + rise], [-bridge, top + rise], [-side, side]]
 }
 
-/// The bridge across a splined bore's roof: where its 45° sides reach the major radius.
-pub(crate) fn spline_bridge(top: f64) -> f64 {
-    2.0 * top * (SQRT_2 - 1.0)
+/// The bridge across a splined bore's roof: where its 45° sides reach the major radius, or a little
+/// under what the printer bridges, `span`, if that is shorter.
+pub(crate) fn spline_bridge(top: f64, span: f64) -> f64 {
+    (2.0 * top * (SQRT_2 - 1.0)).min(span - SPLINE_SPAN_SPARE)
+}
+
+/// How much shorter than the printer bridges a splined bore's roof's bridge is kept, when it is
+/// cut short: its flat's facets and the tube's mouth widen it a little.
+const SPLINE_SPAN_SPARE: f64 = 0.2;
+
+/// The pressure angle of SolidCraft's involute Shaft Spline.
+const SPLINE_PRESSURE: f64 = PI / 6.0;
+
+/// The most a kept flank of a reshaped spline leans from upright: a little under the 45° of the
+/// faces that replace the rest, so that its facets, which lean a little more, keep under the
+/// printer's overhang (46.4° on the defaults).
+const SPLINE_KEEP: f64 = 42.0 * PI / 180.0;
+
+/// How far, in radians, a reshaped face starts past the point of the flank it replaces, so that no
+/// sliver of the flank is left beside it.
+const SPLINE_MARGIN: f64 = 0.3 * PI / 180.0;
+
+/// The Shaft Spline's root fillet, which a face cut from a hub's tooth's root starts beyond.
+const SPLINE_FILLET: f64 = 0.2;
+
+/// How far a reshaped face keeps from grazing a round it passes, and goes past one it ends on: a
+/// face that touches a round leaves slivers in the solid.
+const SPLINE_CLEAR: f64 = 0.05;
+
+/// How far the fill reaches under the flat, which is cut after it: a fill drawn to the flat itself
+/// would meet the flat's cut face to face.
+const SPLINE_UNDER: f64 = 0.5;
+
+fn involute(a: f64) -> f64 {
+    a.tan() - a
+}
+
+/// The angle each side of its centre a shaft's tooth reaches at radius `r`: its involute flanks,
+/// from half the pitch at the pitch circle, radial inside the base circle. A hub's tooth reaches
+/// the rest of the pitch, less its side clearance.
+fn tooth_half(s: &Spline, r: f64) -> f64 {
+    let z = f64::from(s.teeth);
+    let base = s.module * z / 2.0 * SPLINE_PRESSURE.cos();
+    PI / (2.0 * z) + involute(SPLINE_PRESSURE) - involute((base / r).min(1.0).acos())
+}
+
+/// The angles of the shaft's teeth's centres, in (−π/2, 3π/2): one in each pitch from the master's
+/// gap at 90°, but for the two either side of it, which the wide master tooth joins.
+fn tooth_centres(s: &Spline) -> Vec<f64> {
+    let z = s.teeth as usize;
+    let step = 2.0 * PI / z as f64;
+    (1..z - 1).map(|k| FRAC_PI_2 + (k as f64 + 0.5) * step).map(|a| if a >= 1.5 * PI { a - 2.0 * PI } else { a }).collect()
+}
+
+/// Where `f`, below zero at `lo` and not at `hi`, comes up to zero.
+fn crossing(f: impl Fn(f64) -> f64, lo: f64, hi: f64) -> f64 {
+    let (mut lo, mut hi) = (lo, hi);
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        if f(mid) < 0.0 {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    0.5 * (lo + hi)
+}
+
+/// The circle `rho` from `from` to `to`, counter-clockwise, drawn on or outside it: its ends on it,
+/// its corners on the tangents every 10° or less.
+fn arc_outside(rho: f64, from: f64, to: f64) -> Vec<P> {
+    let n = ((to - from) / 10f64.to_radians()).ceil().max(1.0);
+    let da = (to - from) / n;
+    let mut pts = vec![polar(rho, from)];
+    for k in 0..n as usize {
+        pts.push(polar(rho / (da / 2.0).cos(), from + (k as f64 + 0.5) * da));
+        pts.push(polar(rho, from + (k as f64 + 1.0) * da));
+    }
+    pts
+}
+
+/// A splined shaft lying on its flat, and its slip tube's bore, reshaped so that they print (#82).
+/// A tooth's flank leans past the printer's overhang where it faces down; each flank is followed
+/// along its involute to where it does. The shaft's teeth on its sides: the gap under each lower
+/// flank that does is filled up to a 45° face through the flank's farthest point, down to the tooth
+/// below. Round its bottom the gaps are filled solid between 45° chamfers from the flat's ends up to
+/// the round, the teeth's tips past them cut away. The tube's bore takes the same faces the sliding
+/// fit out (the involutes' own side clearance), its hub's teeth cut to them, and its bottom round
+/// at its roots under the shaft's solid bottom. Its hub's teeth that hang over the bore are cut
+/// back under 45° faces from where their lower flanks lean past it, as the bore's roof cuts those
+/// on top. The shaft still fits its tube one way only, on its wide master tooth.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SplinePrint {
+    /// Joined to the shaft, round its axis: the filled gaps.
+    pub fill: Vec<P>,
+    /// Cut from the shaft after it: below the flat, and past its chamfers.
+    pub cut: Vec<P>,
+    /// Cut from the shaft last: over the teeth that take a 45° face on top as well.
+    pub bevels: Vec<Vec<P>>,
+    /// Cut from the tube's bore, round its axis, the bore's roof with it.
+    pub relief: Vec<P>,
+    /// Joined to the tube before that: its hub's teeth filled down to those top faces.
+    pub hub_fill: Vec<Vec<P>>,
+    /// The teeth within 30° of the layers that still carry, each way: their flank or its 45° face
+    /// against the hub's.
+    pub carrying: u32,
+}
+
+/// The reshaping of a spline `s` on a shaft `r` round lying on its flat at `bed`, and of its tube's
+/// bore, cut with the sliding fit `fit` and the hole compensation `hole_comp`, its roof reaching
+/// `top`.
+pub(crate) fn spline_print(s: &Spline, r: f64, bed: f64, fit: f64, hole_comp: f64, roof: [P; 5]) -> SplinePrint {
+    let z = f64::from(s.teeth);
+    let step = 2.0 * PI / z;
+    let pitch = s.module * z / 2.0;
+    let base = pitch * SPLINE_PRESSURE.cos();
+    let roll = |rho: f64| (base / rho).min(1.0).acos();
+    // The shaft's roots; the hub's tips and roots.
+    let root_s = s.hub_minor() / 2.0 - SPLINE_TIP;
+    let tip_h = (s.hub_minor() + hole_comp) / 2.0;
+    let root_h = s.hub_major() / 2.0;
+    // The hub's flanks stand off the shaft's by half the side clearance along the pitch circle: a
+    // turn of `play`, `gap` square to them.
+    let play = fit / 2.0 / pitch;
+    let gap = play * base;
+    // The lower flanks of a shaft's tooth at `a` and of a hub's tooth at `a`, at radius rho.
+    let shaft_flank = |a: f64, rho: f64| a - tooth_half(s, rho);
+    let hub_flank = |a: f64, rho: f64| a - PI / z + tooth_half(s, rho) + play;
+    // The flat's corner on the round, and the 45° chamfer from it: x − y = c_bed, up to the round.
+    let xb = (r * r - bed * bed).max(0.0).sqrt();
+    let corner = bed.atan2(xb);
+    let c_bed = xb - bed;
+    let chamfer_top = -FRAC_PI_4 + (c_bed / (r * SQRT_2)).min(1.0).acos();
+    let chamfered = chamfer_top > corner + 1e-6;
+    // The right side's lower flanks: each tooth's, and the master's.
+    let mut right: Vec<f64> = tooth_centres(s).into_iter().chain([FRAC_PI_2 - step / 2.0]).filter(|a| a.cos() > 1e-9).collect();
+    right.sort_by(f64::total_cmp);
+    // A shaft's lower flank leans past what is kept where θ + φ < 90° − that (θ its angle, φ its
+    // involute's roll), which rises outwards: the radius to which it does, if it does at all.
+    let steep = FRAC_PI_2 - SPLINE_KEEP;
+    let drip_at = |a: f64| -> Option<f64> {
+        let lean = |rho: f64| shaft_flank(a, rho) + roll(rho) - steep;
+        if lean(root_s) >= 0.0 {
+            None
+        } else if lean(r) <= 0.0 {
+            Some(r)
+        } else {
+            Some(crossing(lean, root_s, r))
+        }
+    };
+    let drips: Vec<(f64, f64)> = right.iter().copied().filter(|&a| a >= chamfer_top - 1e-9).map_while(|a| drip_at(a).map(|rho| (a, rho))).collect();
+    let below = |a: f64| right.iter().copied().filter(|&b| b < a - 1e-9).fold(-FRAC_PI_2, f64::max);
+    let bottom = below(drips.first().map_or(chamfer_top + 1e-6, |d| d.0));
+    let on_ray = |c: f64, a: f64| polar(c / (a.cos() - a.sin()), a);
+    let mirror = |pts: &[P]| -> Vec<P> { pts.iter().rev().map(|p| [-p[0], p[1]]).collect() };
+    let o = [0.0, 0.0];
+    let low = bed - SPLINE_UNDER;
+    let mut fill = Vec::new();
+    let mut relief = vec![roof.to_vec()];
+    // The bottom: up the chamfers to the tooth below the lowest drip, if it stands above the flat's
+    // corner; else straight down its centre to under the flat. Counter-clockwise from the centre.
+    let side: Vec<P> = if bottom > corner + 1e-9 {
+        vec![[xb - SPLINE_UNDER, low], [xb, bed], on_ray(c_bed, bottom)]
+    } else if bottom > -FRAC_PI_2 + 1e-9 {
+        vec![[low / bottom.tan(), low]]
+    } else {
+        Vec::new()
+    };
+    if !side.is_empty() {
+        let mut b = vec![o];
+        b.extend(mirror(&side));
+        b.extend(side.iter().copied());
+        fill.push(b);
+        // The tube's bottom: round at its roots, from that tooth's centre round under.
+        let mut sector = vec![o];
+        sector.extend(arc_outside(root_h, -PI - bottom, bottom));
+        relief.push(sector);
+    }
+    // A point well inside the shaft's roots, where a 45° face x − y = c comes down to.
+    let core = 0.9 * root_s;
+    let down_to = |c: f64, prev: f64| -> P {
+        let reach = c / (core * SQRT_2);
+        let a = if reach < 1.0 { (-FRAC_PI_4 + reach.acos()).max(prev) } else { prev };
+        on_ray(c, a)
+    };
+    // The hub's teeth over the bore's sides: a lower flank leans past what is kept where
+    // |θ − φ| < 90° − that, θ − φ falling outwards. It is cut back under a 45° face x + y = k over all
+    // of it that does, from the farthest point it does, its root (past the fillet) if it does there.
+    let mut held = Vec::new();
+    let mut roofs: Vec<(f64, bool, Vec<P>)> = Vec::new();
+    for k in 1..s.teeth {
+        let ah = FRAC_PI_2 + f64::from(k) * step;
+        let ah = if ah >= 1.5 * PI { ah - 2.0 * PI } else { ah };
+        if !(ah.cos() > 1e-9 && ah > bottom) {
+            continue;
+        }
+        let d = |rho: f64| hub_flank(ah, rho) - roll(rho);
+        let (d_tip, d_root) = (d(tip_h), d(root_h));
+        if d_tip < -steep || d_root > steep {
+            held.push(ah);
+            continue;
+        }
+        // From the farthest point of the flank that leans past it to its tip side, x + y the most.
+        let at_root = d_root >= -steep;
+        let far = if at_root { root_h } else { crossing(|x| -(d(x) + steep), tip_h, root_h) };
+        let near = if d_tip <= steep { tip_h } else { crossing(|x| steep - d(x), tip_h, root_h) };
+        let th = if at_root { hub_flank(ah, root_h) - (SPLINE_FILLET / 2.0 / root_h + SPLINE_MARGIN) } else { hub_flank(ah, far) };
+        if th >= FRAC_PI_4 {
+            continue;
+        }
+        if !at_root {
+            held.push(ah);
+        }
+        let kk = (0..=40)
+            .map(|i| near + (far - near) * f64::from(i) / 40.0)
+            .map(|rho| polar(rho, hub_flank(ah, rho)))
+            .chain([polar(root_h, th)])
+            .map(|p| p[0] + p[1])
+            .fold(f64::MIN, f64::max)
+            + 0.01 * SQRT_2;
+        let first = polar(kk / (th.cos() + th.sin()), th);
+        let gap_at = ah + step / 2.0;
+        let den = gap_at.cos() + gap_at.sin();
+        let head = if den > 1e-9 && kk / den <= root_h { polar(kk / den, gap_at) } else { polar(root_h, FRAC_PI_4 + (kk / (root_h * SQRT_2)).min(1.0).acos()) };
+        roofs.push((ah, at_root, vec![o, first, head]));
+    }
+    // Under each drip tooth: the gap filled to its 45° face, and the tube cut to the same face the
+    // sliding fit out, round at its roots where that passes them. Where the hub's tooth over it
+    // loses all its lower flank to its roof, the tooth takes a 45° face on top as well, down to its
+    // roots at the hub's tooth, and that hub's tooth is filled down to it the fit out: the tooth
+    // carries both ways on 45° faces.
+    let mut bevels = Vec::new();
+    let mut hub_fill = Vec::new();
+    let mut topped = Vec::new();
+    let out_h = root_h + 0.5;
+    // Where a drip tooth's 45° face x − y = c leaves its flank: a little past the flank's farthest
+    // leaning point; if the whole flank leans, on the tip's round a little past its corner, which is
+    // trimmed to the face (a face ended at the corner, or past the round, leaves a sliver or a lip).
+    let face_at = |a: f64, rho: f64| -> f64 {
+        if rho >= r - 1e-9 {
+            shaft_flank(a, r) + SPLINE_MARGIN
+        } else {
+            shaft_flank(a, rho) - SPLINE_MARGIN
+        }
+    };
+    // The face's c, clear of the roots it passes: a face that grazes them leaves slivers. It is
+    // moved out from them, or in where its tooth's corner is trimmed to it.
+    let face_c = |a: f64, rho: f64| -> f64 {
+        let th = face_at(a, rho);
+        let p = polar(rho, th);
+        let graze = root_s * SQRT_2 * (below(a).max(-FRAC_PI_4).min(th) + FRAC_PI_4).cos();
+        let c = (p[0] - p[1]).min(c_bed);
+        if (c - graze).abs() >= SPLINE_CLEAR {
+            c
+        } else if rho >= r - 1e-9 {
+            graze - SPLINE_CLEAR
+        } else {
+            graze + SPLINE_CLEAR
+        }
+    };
+    for &(a, rho) in &drips {
+        let th = face_at(a, rho);
+        let prev = below(a);
+        let c = face_c(a, rho);
+        // Where it leaves the flank, or the round if it is moved out past that.
+        let q = on_ray(c, th);
+        let q = if q[0].hypot(q[1]) > r { on_ray(c, -FRAC_PI_4 + (c / (r * SQRT_2)).min(1.0).acos()) } else { q };
+        let drip = vec![o, down_to(c, prev), q, polar(r, a)];
+        fill.push(mirror(&drip));
+        fill.push(drip);
+        if rho >= r - 1e-9 {
+            // The tip's corner past the face, cut away: across the face from inside the tooth to
+            // past the round.
+            let on_face = |rho: f64| on_ray(c, -FRAC_PI_4 + (c / (rho * SQRT_2)).min(1.0).acos());
+            let (from, to) = (on_face(r - 0.3), on_face(r + 0.3));
+            let trim = vec![from, [to[0] + 0.3 * FRAC_1_SQRT_2, to[1] - 0.3 * FRAC_1_SQRT_2], to];
+            bevels.push(mirror(&trim));
+            bevels.push(trim);
+        }
+        let c_off = c + gap * SQRT_2;
+        let start = down_to(c_off, prev);
+        let mut face = vec![o];
+        if start[0].hypot(start[1]) > root_h + 1e-9 {
+            let x = -FRAC_PI_4 - (c_off / (root_h * SQRT_2)).min(1.0).acos();
+            face.extend(arc_outside(root_h, prev, x.max(prev + 1e-6)));
+        } else {
+            face.push(start);
+        }
+        let ah = a + step / 2.0;
+        if roofs.iter().any(|(h, at_root, _)| *at_root && (h - ah).abs() < 1e-6) {
+            topped.push(ah);
+            held.push(ah);
+            // The top face: x + y = ct through the shaft's roots at the hub's tooth, or if that is
+            // past 45°, just clear of them (a face that touched them would leave a sliver); the
+            // hub's the fit out.
+            let ct = if ah < FRAC_PI_4 { root_s * (ah.cos() + ah.sin()) } else { (root_s + SPLINE_CLEAR) * SQRT_2 };
+            let ct_off = ct + gap * SQRT_2;
+            let on_top = |k: f64, a: f64| polar(k / (a.cos() + a.sin()), a);
+            let apex = |c: f64, k: f64| [(c + k) / 2.0, (k - c) / 2.0];
+            let tip = apex(c, ct);
+            let th_tip = tip[1].atan2(tip[0]);
+            let far = r + 0.5;
+            // Ended where the face meets the next tooth's 45° face under it, if that drips too, the
+            // gap between them a V; else just over the roots, where the face leaves them. A cut
+            // ended across the fill, or touching the roots, would leave a ledge or a sliver.
+            let bevel = match drips.iter().find(|d| (d.0 - a - step).abs() < 1e-6) {
+                Some(&(a2, rho2)) => {
+                    let c2 = face_c(a2, rho2);
+                    vec![tip, apex(c2, ct), on_ray(c2, -FRAC_PI_4 + (c2 / (far * SQRT_2)).min(1.0).acos()), polar(far, th_tip)]
+                }
+                None => {
+                    let off_roots = if ah < FRAC_PI_4 { FRAC_PI_4 - (ct / ((root_s + SPLINE_CLEAR) * SQRT_2)).min(1.0).acos() } else { ah };
+                    vec![tip, on_top(ct, off_roots), polar(far, ah), polar(far, th_tip)]
+                }
+            };
+            bevels.push(mirror(&bevel));
+            bevels.push(bevel);
+            // The hub's tooth's upper flank where it meets the top face, the face's end.
+            let upper = |rho: f64| ah + PI / z - tooth_half(s, rho) - play;
+            let sum = |rho: f64| {
+                let u = polar(rho, upper(rho));
+                u[0] + u[1] - ct_off
+            };
+            let meet = if sum(tip_h) >= 0.0 { tip_h } else if sum(root_h) <= 0.0 { root_h } else { crossing(sum, tip_h, root_h) };
+            let end = on_top(ct_off, upper(meet));
+            let corner = apex(c_off, ct_off);
+            face.push(corner);
+            face.push(end);
+            // The hub filled down to the top face, from where it leaves the bore's roots (or the
+            // drip face does, under a corner inside them).
+            let mut hub = if corner[0].hypot(corner[1]) >= root_h {
+                vec![polar(root_h, FRAC_PI_4 - (ct_off / (root_h * SQRT_2)).min(1.0).acos())]
+            } else {
+                vec![polar(root_h, -FRAC_PI_4 + (c_off / (root_h * SQRT_2)).min(1.0).acos()), corner]
+            };
+            let from = hub[0][1].atan2(hub[0][0]);
+            hub.extend([on_top(ct_off, ah), polar(out_h, ah), polar(out_h, from)]);
+            hub_fill.push(mirror(&hub));
+            hub_fill.push(hub);
+        } else {
+            // Ended at the flank by a 45° face, which its trimmed tooth's sliver leans at, past the
+            // shaft's face's end by the fit at least.
+            let out = on_ray(c_off, th);
+            let reach = (q[0] + q[1]) + (gap + SPLINE_CLEAR) * SQRT_2;
+            let out = if out[0] + out[1] < reach { [(c_off + reach) / 2.0, (reach - c_off) / 2.0] } else { out };
+            let back = 2.0 * gap + 0.1;
+            face.push(out);
+            face.push([out[0] - back * FRAC_1_SQRT_2, out[1] + back * FRAC_1_SQRT_2]);
+        }
+        relief.push(mirror(&face));
+        relief.push(face);
+    }
+    for (ah, _, roof) in roofs {
+        if !topped.iter().any(|t| (t - ah).abs() < 1e-6) {
+            relief.push(mirror(&roof));
+            relief.push(roof);
+        }
+    }
+    // Within 30° of the layers, each way: a tooth's lower flank, its involute or its 45° face, and
+    // its upper flank where the hub's tooth over it keeps its own.
+    let band = right.iter().filter(|a| a.abs() < PI / 6.0 && **a > bottom);
+    let carrying = band.map(|&a| 1 + u32::from(held.iter().any(|&h| (h - (a + step / 2.0)).abs() < 1e-6))).sum();
+    let big = r + 1.0;
+    let cut = if chamfered {
+        vec![[-big, -big], [big, -big], [big, big - c_bed], [xb, bed], [-xb, bed], [-big, big - c_bed]]
+    } else {
+        vec![[-big, -big], [big, -big], [big, bed], [-big, bed]]
+    };
+    SplinePrint { fill: star_union(&fill, 0.5 * root_s), cut, bevels, relief: star_union(&relief, 0.5 * tip_h), hub_fill, carrying }
+}
+
+/// The outline of the union of `regions`, each a polygon the origin sees the whole of, as one
+/// polygon round the origin, counter-clockwise: at each angle as far out as the farthest region
+/// reaches, and at least `floor`. Its seam is straight up, where no region reaches past `floor`.
+fn star_union(regions: &[Vec<P>], floor: f64) -> Vec<P> {
+    let tau = 2.0 * PI;
+    // Angles from straight up, counter-clockwise, in [0, 2π).
+    let t = |p: P| (p[1].atan2(p[0]) - FRAC_PI_2).rem_euclid(tau);
+    let cross = |a: P, b: P| a[0] * b[1] - a[1] * b[0];
+    // Each edge that does not run through the origin: its span of angles and its line.
+    let mut edges: Vec<(f64, f64, P, P)> = Vec::new();
+    for poly in regions {
+        for k in 0..poly.len() {
+            let (a, b) = (poly[k], poly[(k + 1) % poly.len()]);
+            if cross(a, b).abs() < 1e-12 {
+                continue;
+            }
+            let (a, b) = if cross(a, b) > 0.0 { (a, b) } else { (b, a) };
+            let (ta, tb) = (t(a), t(b));
+            let tb = if tb < ta { tb + tau } else { tb };
+            edges.push((ta, tb, a, b));
+        }
+    }
+    let reach = |e: &(f64, f64, P, P), th: f64| -> f64 {
+        let u = [(th + FRAC_PI_2).cos(), (th + FRAC_PI_2).sin()];
+        let d = [e.3[0] - e.2[0], e.3[1] - e.2[1]];
+        cross(e.2, d) / cross(u, d)
+    };
+    let covers = |e: &(f64, f64, P, P), th: f64| (th >= e.0 - 1e-12 && th <= e.1 + 1e-12) || (th + tau >= e.0 - 1e-12 && th + tau <= e.1 + 1e-12);
+    let mut cuts = vec![0.0, tau];
+    for e in &edges {
+        cuts.extend([e.0.rem_euclid(tau), e.1.rem_euclid(tau)]);
+    }
+    for (i, e) in edges.iter().enumerate() {
+        for f in &edges[i + 1..] {
+            let (d, g) = ([e.3[0] - e.2[0], e.3[1] - e.2[1]], [f.3[0] - f.2[0], f.3[1] - f.2[1]]);
+            let den = cross(d, g);
+            if den.abs() < 1e-12 {
+                continue;
+            }
+            let s = cross([f.2[0] - e.2[0], f.2[1] - e.2[1]], g) / den;
+            let x = [e.2[0] + s * d[0], e.2[1] + s * d[1]];
+            if x[0].hypot(x[1]) > 1e-9 {
+                let th = t(x);
+                if covers(e, th) && covers(f, th) {
+                    cuts.push(th);
+                }
+            }
+        }
+        // Where it crosses the floor.
+        let d = [e.3[0] - e.2[0], e.3[1] - e.2[1]];
+        let (aa, bb, cc) = (d[0] * d[0] + d[1] * d[1], 2.0 * (e.2[0] * d[0] + e.2[1] * d[1]), e.2[0] * e.2[0] + e.2[1] * e.2[1] - floor * floor);
+        let disc = bb * bb - 4.0 * aa * cc;
+        if disc >= 0.0 {
+            for s in [(-bb - disc.sqrt()) / (2.0 * aa), (-bb + disc.sqrt()) / (2.0 * aa)] {
+                if (0.0..=1.0).contains(&s) {
+                    cuts.push(t([e.2[0] + s * d[0], e.2[1] + s * d[1]]));
+                }
+            }
+        }
+    }
+    cuts.sort_by(f64::total_cmp);
+    cuts.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    // The farthest reach over each span between cuts: an edge, or the floor.
+    let active: Vec<Option<usize>> = cuts
+        .windows(2)
+        .map(|w| {
+            let mid = (w[0] + w[1]) / 2.0;
+            let mut best: (f64, Option<usize>) = (floor, None);
+            for (i, e) in edges.iter().enumerate() {
+                if covers(e, mid) {
+                    let r = reach(e, mid);
+                    if r > best.0 + 1e-12 {
+                        best = (r, Some(i));
+                    }
+                }
+            }
+            best.1
+        })
+        .collect();
+    let at = |k: Option<usize>, th: f64| match k {
+        Some(i) => reach(&edges[i], th),
+        None => floor,
+    };
+    let point = |r: f64, th: f64| polar(r, th + FRAC_PI_2);
+    let mut out: Vec<P> = Vec::new();
+    let n = active.len();
+    for i in 0..n {
+        let th = cuts[i];
+        let before = at(active[(i + n - 1) % n], th);
+        let after = at(active[i], th);
+        out.push(point(before, th));
+        if (after - before).abs() > 1e-9 {
+            out.push(point(after, th));
+        }
+    }
+    // Drop repeats and points in line with their neighbours.
+    let mut pts: Vec<P> = Vec::new();
+    for p in out {
+        if pts.last().map_or(true, |q: &P| (q[0] - p[0]).hypot(q[1] - p[1]) > 1e-7) {
+            pts.push(p);
+        }
+    }
+    while pts.len() > 3 && (pts[0][0] - pts[pts.len() - 1][0]).hypot(pts[0][1] - pts[pts.len() - 1][1]) <= 1e-7 {
+        pts.pop();
+    }
+    let mut k = 0;
+    while pts.len() > 3 && k < pts.len() {
+        let n = pts.len();
+        let (a, b, c) = (pts[(k + n - 1) % n], pts[k], pts[(k + 1) % n]);
+        if cross([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]).abs() < 1e-9 {
+            pts.remove(k);
+        } else {
+            k += 1;
+        }
+    }
+    pts
 }
 
 pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failure> {
@@ -549,8 +1035,8 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         let bore = match plan.spline.filter(|_| first.profile == Profile::Spline) {
             Some(s) => json!({
                 "shape": "spline", "teeth": s.teeth, "module": s.module,
-                "roof": "the hub's teeth within 45° of the top are cut away under a 45° roof, which prints without supports; the master tooth's gap is under it, so the shaft still goes in one way",
-                "bridge_mm": round(spline_bridge(spline_top(&s, ctx.printer.hole_comp))),
+                "roof": "the hub's teeth within 45° of the top are cut away under a 45° roof, which prints without supports; the master tooth's gap is under it, so the shaft still goes in one way; its sides take the slip shaft's 45° faces the sliding fit out",
+                "bridge_mm": round(spline_bridge(spline_top(&s, ctx.printer.hole_comp), ctx.printer.bridge)),
             }),
             None => t.bore.describe(),
         };
@@ -584,6 +1070,11 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     out["sections"] = json!(plan.segments.iter().map(section_reply).collect::<Vec<_>>());
     if let Some(s) = plan.spline {
         let mut v = json!({"module": s.module, "teeth": s.teeth, "master_tooth": "wide, on top"});
+        if let Some(sec) = first_spline(&plan) {
+            let sp = spline_shape(&s, &sec, &plan, ctx);
+            v["printed"] = json!("the teeth's flanks that would lean past the printer's overhang are filled or cut to 45° faces, so it prints lying on its flat; a hub must take the same faces, as the slip tube's bore does");
+            v["carrying_teeth"] = json!(sp.carrying);
+        }
         if let Some(r) = &spline_reply {
             for key in ["pitch_diameter", "shaft_major_diameter", "shaft_minor_diameter", "hub_major_diameter", "hub_minor_diameter", "turning_play"] {
                 if let Some(x) = r.get(key) {
@@ -733,8 +1224,15 @@ fn build_shaft(run: &mut Run, plan: &Plan, ctx: &Ctx, name: &str) -> Result<Opti
                 "master_spline": "wide_tooth", "master_angle": 90, "name": format!("{name} spline {}", k + 1), "targets": [body],
             });
             spline_reply = Some(run.modify("shaft_spline.insert", args)?);
-            let big = r + 1.0;
-            extrude(run, name, &format!("spline flat {}", k + 1), Plane::Across(seg.from), &[rect([-big, -big], [big, plan.bed])], seg.length, Op::Cut, json!({}))?;
+            // Reshaped to print lying on its flat (#82): its gaps under its sides and round its
+            // bottom filled, then the flat and the tips past its chamfers cut.
+            let sp = spline_shape(&spec, &seg.section, plan, ctx);
+            extrude(run, name, &format!("spline fill {}", k + 1), Plane::Across(seg.from), &[polygon(&sp.fill)], seg.length, Op::Join, json!({}))?;
+            extrude(run, name, &format!("spline flat {}", k + 1), Plane::Across(seg.from), &[polygon(&sp.cut)], seg.length, Op::Cut, json!({}))?;
+            if !sp.bevels.is_empty() {
+                let bevels: Vec<Piece> = sp.bevels.iter().map(|b| polygon(b)).collect();
+                extrude(run, name, &format!("spline bevels {}", k + 1), Plane::Across(seg.from), &bevels, seg.length, Op::Cut, json!({}))?;
+            }
         }
     }
     // A slip shaft's inner end is chamfered, to start into its tube; its outer end is the far end.
@@ -752,8 +1250,8 @@ fn build_shaft(run: &mut Run, plan: &Plan, ctx: &Ctx, name: &str) -> Result<Opti
         if profiles.contains(&Profile::Keyed) {
             g = g.load(grain::bend("the key", grain::Y));
         }
-        if profiles.contains(&Profile::Spline) {
-            g = g.load(spline_teeth(plan.tele.map(|t| t.overlap), first_spline(plan)));
+        if let (Some(spec), Some(s)) = (plan.spline, first_spline(plan)) {
+            g = g.load(spline_teeth(plan.tele.map(|t| t.overlap), &spec, &s, plan, ctx));
         }
         if plan.ends.iter().any(|e| e.kind == End::CrossHole) {
             g = g.load(grain::hoop("the cross hole's pressed pin", grain::Y));
@@ -763,23 +1261,39 @@ fn build_shaft(run: &mut Run, plan: &Plan, ctx: &Ctx, name: &str) -> Result<Opti
     Ok(spline_reply)
 }
 
-/// The size of the shaft's first splined segment.
-fn first_spline(plan: &Plan) -> f64 {
-    plan.segments.iter().map(|s| s.section).find(|s| s.profile == Profile::Spline).map_or(0.0, |s| s.size)
+/// The shaft's first splined section.
+fn first_spline(plan: &Plan) -> Option<Section> {
+    plan.segments.iter().map(|s| s.section).find(|s| s.profile == Profile::Spline)
+}
+
+/// A spline on section `s` of the shaft, reshaped to print lying on its flat, and its tube's bore.
+fn spline_shape(spec: &Spline, s: &Section, plan: &Plan, ctx: &Ctx) -> SplinePrint {
+    let pr = &ctx.printer;
+    spline_print(spec, s.radius(), plan.bed, pr.fit_sliding, pr.hole_comp, spline_roof(spline_top(spec, pr.hole_comp), pr.bridge))
 }
 
 /// The spline's teeth on top and below, standing across the layers of a part lying along it: a
-/// tooth's flank load shears it along a layer. The teeth within 30° of the layers lie in them: a
-/// third of the teeth, whose roots, about half the round, carry τ π d² L / 12 over a length `L`
-/// engaged, against the shaft's own τ π d³ / 16 over the same root: sized when 4 L / 3 d is 1 or
-/// more, `engaged` the least length in its hub, known only in a telescoping pair (its overlap at
-/// full travel).
-fn spline_teeth(engaged: Option<f64>, size: f64) -> Load {
+/// tooth's flank load shears it along a layer. The teeth within 30° of the layers lie in them; on
+/// main's spline a third of the teeth, whose roots, about half the round, carry τ π d² L / 12 over
+/// a length `L` engaged, against the shaft's own τ π d³ / 16 over the same root. Reshaped to print
+/// (#82), `n` of them still carry each way: τ π d² L n / 4 z, sized when 4 n L / z d is 1 or more,
+/// `engaged` the least length in its hub, known only in a telescoping pair (its overlap at full
+/// travel).
+fn spline_teeth(engaged: Option<f64>, spec: &Spline, s: &Section, plan: &Plan, ctx: &Ctx) -> Load {
     let load = grain::shear("the spline's teeth on top and below", grain::Y);
+    let n = f64::from(spline_shape(spec, s, plan, ctx).carrying);
     match engaged {
-        Some(l) if 4.0 * l >= 3.0 * size - 1e-9 => load.sized(format!("the teeth lying within 30° of the layers alone, over the {} mm engaged at full travel, carry the shaft's own torque", short(l))),
+        Some(l) if spline_rating(n, f64::from(spec.teeth), l, s.size) >= 1.0 - 1e-9 => {
+            load.sized(format!("the {n} teeth lying within 30° of the layers that carry each way, over the {} mm engaged at full travel, carry the shaft's own torque", short(l)))
+        }
         _ => load,
     }
+}
+
+/// What `n` of a spline's `z` teeth, engaged `l` along a shaft `d` across, carry against the
+/// shaft's own torque.
+pub(crate) fn spline_rating(n: f64, z: f64, l: f64, d: f64) -> f64 {
+    4.0 * n * l / (z * d)
 }
 
 /// An end of a part: at z = `z0`, the part running from it towards `dir` (+1 at its start, −1 at
@@ -835,8 +1349,13 @@ fn build_tube(run: &mut Run, plan: &Plan, t: &Tele, ctx: &Ctx, name: &str) -> Re
             "master_spline": "wide_tooth", "master_angle": 90, "name": format!("{name} spline"), "targets": [body],
         });
         run.modify("shaft_spline.insert", args)?;
-        let roof = spline_roof(spline_top(&s, pr.hole_comp));
-        extrude(run, name, "bore roof", Plane::Across(t.end), &[polygon(&tidy(&roof))], t.bore_depth + 0.5, Op::Cut, json!({}))?;
+        // Its roof, and the faces the slip shaft's reshaped teeth take (#82).
+        let sp = spline_shape(&s, &slip, plan, ctx);
+        if !sp.hub_fill.is_empty() {
+            let fills: Vec<Piece> = sp.hub_fill.iter().map(|f| polygon(f)).collect();
+            extrude(run, name, "bore fill", Plane::Across(t.end), &fills, t.bore_depth, Op::Join, json!({}))?;
+        }
+        extrude(run, name, "bore roof", Plane::Across(t.end), &[polygon(&sp.relief)], t.bore_depth + 0.5, Op::Cut, json!({}))?;
     }
     finish_end(run, plan, name, &plan.ends[0], 0.0, 1.0)?;
     // A 45° lead-in at the mouth, so the slip shaft starts in.
@@ -852,8 +1371,8 @@ fn build_tube(run: &mut Run, plan: &Plan, t: &Tele, ctx: &Ctx, name: &str) -> Re
         .up(grain::Y)
         .load(grain::twist("the tube", grain::Z))
         .load(ctx.walled(grain::hoop("the bore, which the slip shaft's torque pushes open", grain::Z), t.wall));
-    if spline.is_some() {
-        g = g.load(spline_teeth(Some(t.overlap), slip.size));
+    if let Some(s) = spline {
+        g = g.load(spline_teeth(Some(t.overlap), &s, &slip, plan, ctx));
     }
     if plan.ends[0].kind == End::CrossHole {
         g = g.load(grain::hoop("the cross hole's pressed pin", grain::Y));
@@ -915,5 +1434,49 @@ mod tests {
                 assert!(omicore::outline::clearance(&bore, at) > 0.0, "{profile}: the slip shaft's {q:?} lies at {at:?}, outside its bore");
             }
         }
+    }
+
+    /// The polygon's signed area, counter-clockwise positive.
+    fn area(pts: &[P]) -> f64 {
+        (0..pts.len()).map(|k| (pts[k], pts[(k + 1) % pts.len()])).map(|(a, b)| a[0] * b[1] - a[1] * b[0]).sum::<f64>() / 2.0
+    }
+
+    #[test]
+    fn a_splines_reshaped_teeth_are_rated_on_those_that_still_carry() {
+        let pr = Ctx::defaults().printer;
+        // Size, the teeth within 30° of the layers that carry each way, and what they carry over the
+        // default overlap (1.5 × the size) against the shaft's own torque; main counted a third of
+        // all of them, 2.00 at every size.
+        for (d, n, rating) in [(6.0, 2, 2.4), (8.0, 2, 1.714), (10.0, 2, 1.333), (12.0, 4, 2.182), (16.0, 6, 2.4), (20.0, 6, 1.895), (30.0, 8, 1.655)] {
+            let s = Spline::for_size(d, 1.0);
+            let r = d / 2.0;
+            let top = spline_top(&s, pr.hole_comp);
+            let sp = spline_print(&s, r, -0.9 * r, pr.fit_sliding, pr.hole_comp, spline_roof(top, pr.bridge));
+            assert_eq!(sp.carrying, n, "{d}");
+            let got = spline_rating(f64::from(n), f64::from(s.teeth), 1.5 * d, d);
+            assert!((got - rating).abs() < 5e-4 && got >= 1.0, "{d}: {got}");
+            // The fill keeps inside the shaft's round, but under the flat, which is cut after it.
+            assert!(sp.fill.iter().all(|q| q[0].hypot(q[1]) <= r + 1e-9 || q[1] < -0.9 * r), "{d}: {:?}", sp.fill.iter().filter(|q| q[0].hypot(q[1]) > r + 1e-9).map(|q| (q, q[0].hypot(q[1]))).collect::<Vec<_>>());
+            // Each outline drawn counter-clockwise round the axis, as one region.
+            assert!(area(&sp.fill) > 0.0 && area(&sp.relief) > 0.0, "{d}");
+            for b in sp.bevels.iter().chain(&sp.hub_fill) {
+                assert!(area(b).abs() > 1e-4, "{d}: {b:?}");
+            }
+            // The tube's bore's roof bridges no more than the printer does.
+            assert!(spline_bridge(top, pr.bridge) <= pr.bridge, "{d}");
+        }
+    }
+
+    #[test]
+    fn a_splined_bores_roof_rises_to_keep_its_bridge_within_the_printers() {
+        // Up to the bridge the 45° sides reach at the major radius, the roof is as it was.
+        let low = spline_roof(4.2, 5.0);
+        assert!((low[2][1] - 4.2).abs() < 1e-12 && (2.0 * low[2][0] - 2.0 * 4.2 * (SQRT_2 - 1.0)).abs() < 1e-12);
+        // Past it, the sides go on up until the bridge is 0.2 under the printer's.
+        let high = spline_roof(8.2, 5.0);
+        assert!((2.0 * high[2][0] - 4.8).abs() < 1e-12);
+        assert!((high[2][1] - (8.2 + 8.2 * (SQRT_2 - 1.0) - 2.4)).abs() < 1e-12);
+        // The sides stay at 45°.
+        assert!(((high[2][1] - high[1][1]) - (high[1][0] - high[2][0])).abs() < 1e-12);
     }
 }

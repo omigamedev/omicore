@@ -224,16 +224,25 @@ pub struct Plan {
     pub diff_bearing: Bearing,
     /// The half-shafts' bore through the housing, before its roof.
     pub bore: f64,
-    /// The differential's chamber along the axle, its radius, the flat its pointed roof stops at
-    /// (from the split), and the pumpkin's outside.
+    /// The differential's chamber along the axle, the radius the ring and the case's flange need
+    /// with their clearance, and the pumpkin's outside.
     pub chamber: (f64, f64),
     pub chamber_r: f64,
-    pub cap: f64,
     pub pumpkin: (f64, f64),
     pub pumpkin_r: f64,
-    /// The pumpkin's top from the split: its round's, or a ridge's along it over the chamber's
-    /// flat roof.
-    pub ridge: f64,
+    /// The chamber's teardrop along the axle round the case's body: its radius.
+    pub case_r: f64,
+    /// The chamber's bands round the ring and the case's flange, turned about the axle, their roofs
+    /// tents along it: each tent's top and middle, (r, z), and the flat it stops at, as long as the
+    /// printer bridges.
+    pub tents: Vec<(f64, f64)>,
+    pub flat: f64,
+    /// How far the chamber's roofs may reach from the axis in the lower half and in the upper: a
+    /// wall under the pumpkin's round, and under the upper half's, which stands `grow` higher
+    /// where the roofs need more (none at the defaults; the lower half is kept to the ground's
+    /// clearance).
+    pub room: [f64; 2],
+    pub grow: f64,
     /// Where the pinion's axis crosses the axle.
     pub z_apex: f64,
     pub pinion_bearing: Option<Bearing>,
@@ -309,27 +318,141 @@ fn neck_bore(n: &Neck, ctx: &Ctx) -> f64 {
     (n.shaft.size + pr.fit_loose + pr.hole_comp) / 2.0 + 0.3
 }
 
-/// The differential chamber's flat roof, as a share of the printer's bridge: short of it by enough
-/// that the slicer's and the check's measures of it stay under it.
+/// The differential chamber's flat roofs, as a share of the printer's bridge: short of it by enough
+/// that the slicer's and the check's measures of them stay under it.
 const CHAMBER_FLAT: f64 = 0.9;
 
-/// The angle from the split, degrees, at which a ridge's 45° side leaves the pumpkin's round: a
-/// little short of the tangent at 45°, so the side cuts the round rather than grazing it, and the
-/// wall between it and the chamber's roof is the round's, less 0.4 % of the round's radius.
-const RIDGE_FROM: f64 = 40.0;
+/// The clearance round the differential's case and ring in its chamber, mm.
+const CHAMBER_CLEAR: f64 = 1.5;
 
-/// The ridge along the top of a pumpkin of radius `r` whose top stands at `top` from the split, on
-/// the side `up` (+Y) or not (−Y): sides at 45° from the round at [`RIDGE_FROM`] to a flat at
-/// `top`, closed by a chord inside the round. Nothing where the round reaches `top`.
-fn ridge(r: f64, top: f64, up: bool) -> Vec<Piece> {
-    let (c, s) = (r * RIDGE_FROM.to_radians().cos(), r * RIDGE_FROM.to_radians().sin());
-    let x = c + s - top;
-    if top <= r + 1e-9 || x <= 0.0 {
-        return Vec::new();
+/// The lowest tent along the axle over the corners `pts`, (r, z), each with `clear` round it: a
+/// flat `flat` long, its sides 45° down from its ends. Its top and its middle, (T, z).
+///
+/// A corner under the flat needs T ≥ r + clear; one beside it, under a side, T ≥ r + clear·√2 +
+/// its distance past the flat's end. The tent over a segment between two corners is highest at one
+/// of them, so the corners are enough. T is convex in the middle: found by golden section.
+fn tent(pts: &[P], clear: f64, flat: f64) -> (f64, f64) {
+    let top = |zc: f64| pts.iter().map(|p| (p[0] + clear).max(p[0] + clear * SQRT_2 + (p[1] - zc).abs() - flat / 2.0)).fold(f64::MIN, f64::max);
+    let (mut a, mut b) = pts.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p[1]), b.max(p[1])));
+    let g = (5f64.sqrt() - 1.0) / 2.0;
+    for _ in 0..100 {
+        let (c, d) = (b - g * (b - a), a + g * (b - a));
+        if top(c) <= top(d) {
+            b = d;
+        } else {
+            a = c;
+        }
     }
-    let y = if up { 1.0 } else { -1.0 };
-    let pts: Vec<P> = [[c, s], [x, top], [-x, top], [-c, s]].iter().map(|p| [round(p[0]), round(y * p[1])]).collect();
-    vec![omicore::outline::polygon(&pts)]
+    let zc = (a + b) / 2.0;
+    (top(zc), zc)
+}
+
+/// Where the falling side of the tent `l` meets the rising side of `r`, along the axle.
+fn meet(l: (f64, f64), r: (f64, f64), flat: f64) -> f64 {
+    (l.0 + l.1 + flat / 2.0 - r.0 + r.1 - flat / 2.0) / 2.0
+}
+
+/// The tents over the ring (`ring`, its section's corners) and the case's flange (`flange`),
+/// [`tent`]. Where their sides meet no lower than half a millimetre under the lower one's top,
+/// the printer would find no wall to bridge that one's flat to: one tent over both.
+fn tents(ring: &[P], flange: &[P], clear: f64, flat: f64) -> Vec<(f64, f64)> {
+    let (a, b) = (tent(ring, clear, flat), tent(flange, clear, flat));
+    let (l, r) = if a.1 <= b.1 { (a, b) } else { (b, a) };
+    let valley = l.0 - (meet(l, r, flat) - l.1 - flat / 2.0).max(0.0);
+    if valley > l.0.min(r.0) - 0.5 { vec![tent(&[ring, flange].concat(), clear, flat)] } else { vec![a, b] }
+}
+
+/// The half section, (r, z), of the chamber's bands, turned about the axle between `z0` and `z1`:
+/// under the `tents`, from `foot` (inside the teardrop round the case) up, and no further out than
+/// `room`, where a tent too high for it has a longer flat.
+fn band_section(tents: &[(f64, f64)], flat: f64, z0: f64, z1: f64, foot: f64, room: f64) -> Vec<P> {
+    let r_at = |z: f64| tents.iter().map(|&(t, zc)| t - ((z - zc).abs() - flat / 2.0).max(0.0)).fold(foot, f64::max).min(room);
+    // Each tent's corners, where it meets the foot and the room, and where one tent's side meets
+    // the next's.
+    let mut zs = vec![z0, z1];
+    for &(t, zc) in tents {
+        let (s, e) = (zc - flat / 2.0, zc + flat / 2.0);
+        zs.extend([s, e, s - (t - foot), e + (t - foot)]);
+        if t > room {
+            zs.extend([s - (t - room), e + (t - room)]);
+        }
+        for &other in tents {
+            zs.push(meet((t, zc), other, flat));
+        }
+    }
+    let mut zs: Vec<f64> = zs.into_iter().filter(|z| (z0..=z1).contains(z)).collect();
+    zs.sort_by(f64::total_cmp);
+    zs.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    let mut pts = vec![[round(foot - 1.0), round(z0)]];
+    pts.extend(zs.iter().map(|&z| [round(r_at(z)), round(z)]));
+    pts.push([round(foot - 1.0), round(z1)]);
+    // Drop the corners on a straight line.
+    let mut out: Vec<P> = Vec::new();
+    for p in pts {
+        if out.len() >= 2 {
+            let (a, b) = (out[out.len() - 2], out[out.len() - 1]);
+            if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])).abs() < 1e-4 {
+                out.pop();
+            }
+        }
+        if out.last().is_none_or(|q| (q[0] - p[0]).abs() > 1e-9 || (q[1] - p[1]).abs() > 1e-9) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// The flat the teardrop of radius `r` round the case stops at, from the split: its point where a
+/// wall under it is within `room`, else a flat `flat` across whose corners are; else the highest
+/// whose corners are, a longer flat.
+fn case_cap(r: f64, flat: f64, room: f64) -> f64 {
+    let apex = SQRT_2 * r;
+    if apex <= room + 1e-5 {
+        apex
+    } else if (flat / 2.0).hypot(apex - flat / 2.0) <= room + 1e-9 {
+        apex - flat / 2.0
+    } else {
+        // A corner h up the roof x + y = √2 r is √((√2 r − h)² + h²) out: room at
+        // h = r / √2 ± √((room² − r²) / 2).
+        r * FRAC_1_SQRT_2 + ((room * room - r * r).max(0.0) / 2.0).sqrt()
+    }
+}
+
+/// How far beyond the split, in degrees, the chamber's bands are turned either side, through the
+/// air outside the half.
+const BANDS_PAST: f64 = 10.0;
+
+/// How far under the teardrop's point or flat the bands' roofs stop: so far that the teardrop
+/// takes the top off each band's round, which would otherwise be a round hole's roof lying down.
+const UNDER_POINT: f64 = 0.2;
+
+/// A half's chamber, its roofs inside `room` from the axis: the teardrop round the case, as wide as
+/// its point under a wall lets it and no narrower than the case with its clearance needs (`case`),
+/// its radius and the flat it stops at; and the bands' half section, their tents stopped under it.
+fn chamber_in(a: &Plan, room: f64) -> (f64, f64, Vec<P>) {
+    let r = round(a.case_r.max(room * FRAC_1_SQRT_2));
+    let cap = round(case_cap(r, a.flat, room));
+    (r, cap, band_section(&a.tents, a.flat, a.chamber.0, a.chamber.1, a.case_r - 1.0, cap - UNDER_POINT))
+}
+
+/// Whether a half's chamber inside `room` prints: the teardrop's flat across no longer than the
+/// printer bridges, and every tent under its point.
+fn chamber_fits(a: &Plan, room: f64) -> bool {
+    let r = a.case_r.max(room * FRAC_1_SQRT_2);
+    let cap = case_cap(r, a.flat, room);
+    2.0 * (SQRT_2 * r - cap) <= a.flat + 1e-6 && a.tents.iter().all(|t| t.0 <= cap - UNDER_POINT + 1e-9)
+}
+
+/// A half's chamber, the lower's (`upper` false) or the upper's: [`chamber_in`] its room.
+fn roofs(a: &Plan, upper: bool) -> (f64, f64, Vec<P>) {
+    chamber_in(a, a.room[usize::from(upper)])
+}
+
+/// The longest flat along the axle on the roofs of the chamber's bands, [`bands`]: none at their
+/// foot, inside the teardrop round the case, a millimetre out from their inner side.
+fn band_flat(bands: &[P]) -> f64 {
+    let foot = bands.iter().map(|p| p[0]).fold(f64::MAX, f64::min) + 1.0;
+    bands.windows(2).filter(|w| (w[0][0] - w[1][0]).abs() < 1e-9 && w[0][0] > foot + 1e-6).map(|w| (w[1][1] - w[0][1]).abs()).fold(0.0, f64::max)
 }
 
 /// Both halves' teardrops together: a circle pointed at 45° above and below, the shape a portal
@@ -427,10 +550,13 @@ fn plan_on(p: &Params, ctx: &Ctx, track: f64) -> Result<Plan, Failure> {
         bore,
         chamber: (0.0, 0.0),
         chamber_r: 0.0,
-        cap: 0.0,
         pumpkin: (0.0, 0.0),
         pumpkin_r: 0.0,
-        ridge: 0.0,
+        case_r: 0.0,
+        tents: Vec::new(),
+        flat: 0.0,
+        room: [0.0; 2],
+        grow: 0.0,
         z_apex: 0.0,
         pinion_bearing: None,
         neck: None,
@@ -527,19 +653,59 @@ fn plan_on(p: &Params, ctx: &Ctx, track: f64) -> Result<Plan, Failure> {
         // half-shafts, which the case's ends bear on.
         let z0 = -(c.h[0] + ring.height() + 0.5);
         let z1 = c.h[1] + 0.5;
-        let chamber_r = round(ring.outside().max(c.flange.0) + 1.5);
+        let chamber_r = round(ring.outside().max(c.flange.0) + CHAMBER_CLEAR);
         let pb = d.bearing.width_shielded;
         plan.diff_bearing = d.bearing;
         plan.chamber = (round(z0), round(z1));
         plan.chamber_r = chamber_r;
         plan.pumpkin = (round(z0 - pb - 1.2), round(z1 + pb + 1.2));
-        // A round pumpkin, low under the differential. Its chamber's 45° roof stops at a flat the
-        // printer bridges with room to spare, a wall under the pumpkin's top; where that top would
-        // stand above the round, a ridge along the pumpkin carries it, its sides at 45°, as far
-        // from the roof as the round is (#82: main's flat, 3 above the round, was a 12 mm bridge).
+        // A round pumpkin, low under the differential. Inside it a teardrop along the axle round
+        // the case's body, pointed where the wall under the pumpkin's top allows, else stopped at a
+        // flat the printer bridges across it. The ring and the case's flange reach further out, so
+        // far that a teardrop round them would rise through the pumpkin's top (#82: main's flat
+        // across it was a 12 mm bridge): round them the chamber is turned about the axle instead,
+        // as wide as they need, its roof a tent along the axle, 45° down either side of a flat the
+        // printer bridges along it, from wall to wall. All of it under the pumpkin's round by a
+        // wall, as on main; where a large case or a long flange need more, the upper half's round
+        // stands higher by the least that lets them, and the lower half, kept to the ground's
+        // clearance, bridges further under its roof (said in a warning).
         plan.pumpkin_r = round(chamber_r + wall + 3.0);
-        plan.cap = round(SQRT_2 * chamber_r - CHAMBER_FLAT * pr.bridge / 2.0);
-        plan.ridge = round((plan.cap + wall).max(plan.pumpkin_r));
+        plan.flat = CHAMBER_FLAT * pr.bridge;
+        // The teardrop no narrower than the case with its clearance needs (as wide as its point
+        // under a wall lets it, [`chamber_in`]: the same whatever the case, while the case is small
+        // enough, so an edit to the case leaves its sketch alone).
+        plan.case_r = round(c.r_out + CHAMBER_CLEAR);
+        // The ring stands on the case's end at −Z, its back face on it; the flange round the split.
+        let ring_pts: Vec<P> = ring.corners.iter().map(|p| [p[0].min(ring.outside()), -c.h[0] - p[1]]).collect();
+        let (r_fl, t_fl) = c.flange;
+        let (g, cone) = (c.ring_gap / 2.0, r_fl - c.r_out);
+        let flange_pts = [[c.r_out, -g - t_fl - cone], [r_fl, -g - t_fl], [r_fl, g + t_fl], [c.r_out, g + t_fl + cone]];
+        plan.tents = tents(&ring_pts, &flange_pts, CHAMBER_CLEAR, plan.flat);
+        let low = plan.pumpkin_r - wall;
+        if !chamber_fits(&plan, low) {
+            // The least growth that fits, to a hundredth.
+            let (mut lo, mut hi) = (0.0, 1.0);
+            while !chamber_fits(&plan, low + hi) {
+                hi *= 2.0;
+            }
+            for _ in 0..40 {
+                let mid = (lo + hi) / 2.0;
+                if chamber_fits(&plan, low + mid) {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            plan.grow = (hi * 100.0).ceil() / 100.0;
+        }
+        plan.room = [low, round(low + plan.grow)];
+        if plan.grow > 0.0 {
+            let (r, cap, b) = roofs(&plan, false);
+            let across = 2.0 * (SQRT_2 * r - cap);
+            let along = band_flat(&b);
+            let worst = if across > along { format!("{} mm across it round the case", short(round(across))) } else { format!("{} mm along it round the ring or the flange", short(round(along))) };
+            warnings.push(format!("The differential's chamber needs {} mm more than the pumpkin's wall leaves over it: the upper half's round stands that much higher, its link mount with it, and the lower half, kept to the ground's clearance, bridges {worst} under its roof, more than the printer's {} mm", short(plan.grow), short(pr.bridge)));
+        }
         let tube_from = |z: f64| z.abs() + ctx.scale.size(5.0, 2.0, 0.5) <= house - end_l;
         if !tube_from(plan.pumpkin.0) || !tube_from(plan.pumpkin.1) {
             return Err(Failure::Input("track", format!("is {} mm: the differential's housing alone is {} long and the ends need {} each; a wider track", short(track), short(plan.pumpkin.1 - plan.pumpkin.0), short(end - house + end_l + 5.0))));
@@ -592,8 +758,8 @@ fn plan_on(p: &Params, ctx: &Ctx, track: f64) -> Result<Plan, Failure> {
     let tube_end = house - end_l;
     let pumpkin_reach = plan.pumpkin.1.max(-plan.pumpkin.0).max(0.0);
     let z_l = round((pumpkin_reach + tube_end) / 2.0);
-    // The upper lug stands on the pumpkin's top: its ridge's, where it has one.
-    let (root_low, root_up) = (tube, plan.ridge.max(plan.pumpkin_r).max(tube));
+    // The upper lug on the upper half's round, where main has it unless that round stands higher.
+    let (root_low, root_up) = (tube, (plan.pumpkin_r + plan.grow).max(tube));
     let thick = ctx.layers(ctx.scale.size(3.0, 2.4, 0.2));
     let lug = |z: f64, dir: f64, fore_aft: bool, root: f64| Lug { z, dir, fore_aft, root, length: thick, fin: false, top: 0.0, foot: 0.0 };
     let lower_pair = [lug(-z_l, 1.0, false, root_low), lug(z_l, 1.0, false, root_low)];
@@ -874,7 +1040,8 @@ fn build_half(run: &mut Run, ctx: &Ctx, a: &Plan, down: bool) -> Result<(), Fail
             Some(n) => (a.pumpkin.0.min(a.z_apex - neck_bore(n, ctx) - 0.5), a.pumpkin.1.max(a.z_apex + neck_bore(n, ctx) + 0.5)),
             None => a.pumpkin,
         };
-        profile.extend([[t, p0], [a.pumpkin_r, p0], [a.pumpkin_r, p1], [t, p1]]);
+        let r = if down { a.pumpkin_r } else { a.pumpkin_r + a.grow };
+        profile.extend([[t, p0], [r, p0], [r, p1], [t, p1]]);
     }
     profile.extend([[t, h - el], [er, h - el], [er, h], [0.0, h]]);
     let profile: Vec<P> = profile.into_iter().map(|p| [round(p[0]), round(p[1])]).collect();
@@ -883,12 +1050,6 @@ fn build_half(run: &mut Run, ctx: &Ctx, a: &Plan, down: bool) -> Result<(), Fail
     let plane = if down { Plane::AxialAt(PI) } else { Plane::Axial };
     let sketch = run.sketch(&Sketch::of(format!("{name} body profile"), plane, &[omicore::outline::polygon(&profile)]))?;
     run.feature("solid.revolve", json!({"sketch": sketch, "axis": "y", "angle": "180 deg", "operation": "new", "name": format!("{name} body"), "body_name": name}))?;
-    let top = ridge(a.pumpkin_r, a.ridge, down);
-    if !top.is_empty() {
-        // Drawn across the axle's middle and started at the pumpkin's end: an edit that changes the
-        // pumpkin's length leaves the sketch's plane where it is.
-        extrude(run, &name, "ridge", Plane::Across(0.0), &top, round(a.pumpkin.1 - a.pumpkin.0), Op::Join, json!({"start_offset": a.pumpkin.0}))?;
-    }
     if let Some(n) = &a.neck {
         // The neck, half round its axis along +X: round the pinion's chamber, then its bearings,
         // its outer wall; a wall over the pointed roofs of both. Drawn across its axis and pushed
@@ -964,7 +1125,10 @@ fn build_half(run: &mut Run, ctx: &Ctx, a: &Plan, down: bool) -> Result<(), Fail
         extrude(run, &name, &format!("end seat {}", k + 1), Plane::Across(round(z)), &tear(seat), length + 1.0, Op::Cut, json!({}))?;
     }
     if let Some(d) = &a.diff {
-        extrude(run, &name, "chamber", Plane::Across(a.chamber.0), &half_tear_capped(a.chamber_r, a.cap, down), a.chamber.1 - a.chamber.0, Op::Cut, json!({}))?;
+        // The teardrop round the case, drawn across the axle's middle and started at the
+        // chamber's end: an edit to the case leaves its sketch alone.
+        let (r, cap, _) = roofs(a, !down);
+        extrude(run, &name, "chamber", Plane::Across(0.0), &half_tear_capped(r, cap, down), a.chamber.1 - a.chamber.0, Op::Cut, json!({"start_offset": a.chamber.0}))?;
         // The carrier bearings' seats either side, in one cut through the chamber: each bearing
         // stops at the pumpkin's end, the case's end bearing on its inner ring. Printed bushings:
         // the half-shafts slide in the housing there.
@@ -973,12 +1137,27 @@ fn build_half(run: &mut Run, ctx: &Ctx, a: &Plan, down: bool) -> Result<(), Fail
     }
     if let Some(n) = &a.neck {
         // Along +X: the pinion's chamber and its bearings' pocket. The sketches' y is the side away
-        // from the split.
+        // from the split. The pocket's cut starts midway along the chamber, which holds its
+        // section, in the hollow.
         let radial = if down { [0.0, 0.0, -1.0] } else { [0.0, 0.0, 1.0] };
         let at = |x: f64| Plane::Custom { origin: [round(x), 0.0, a.z_apex], x: radial, y: [0.0, sign, 0.0] };
         let up = |r: f64| half_tear(r, true);
         extrude(run, &name, "pinion chamber", at(n.chamber_from), &up(n.chamber_r), round(n.chamber_end - n.chamber_from), Op::Cut, json!({}))?;
-        extrude(run, &name, "pinion bearings", at(round(n.pocket.0 - 0.01)), &up(n.seat), round(n.pocket.1 - n.pocket.0 + 0.01), Op::Cut, json!({}))?;    }
+        let from = round((n.chamber_from + n.chamber_end) / 2.0);
+        extrude(run, &name, "pinion bearings", at(from), &up(n.seat), round(n.pocket.1 - from), Op::Cut, json!({}))?;
+    }
+    if a.diff.is_some() {
+        // Last, the chamber's bands round the ring and the flange, turned about the axle from
+        // BANDS_PAST beyond the split to as far beyond it on the other side, through the air
+        // outside the half: turned from the split itself, or before the pinion's pocket, whose
+        // mouth a 100-tooth ring's bands reach, they left SolidCraft's boolean an intersection it
+        // missed.
+        let (_, _, bands) = roofs(a, !down);
+        let beyond = BANDS_PAST.to_radians();
+        let plane = if down { Plane::AxialAt(PI + beyond) } else { Plane::AxialAt(beyond) };
+        let sketch = run.sketch(&Sketch::of(format!("{name} chamber bands profile"), plane, &[omicore::outline::polygon(&bands)]))?;
+        run.feature("solid.revolve", json!({"sketch": sketch, "axis": "y", "angle": format!("{} deg", short(180.0 + 2.0 * BANDS_PAST)), "operation": "cut", "targets": [name], "name": format!("{name} chamber bands")}))?;
+    }
     // It prints on its split face: a point there on a tube's wall, between the bore and the
     // outside, midway along the tube, beside the lug there.
     let thick = a.lugs.iter().filter(|l| !l.fin).map(|l| l.length).fold(ctx.layers(ctx.scale.size(3.0, 2.4, 0.2)), f64::max);
@@ -1359,8 +1538,10 @@ fn describe(a: &Plan, out: &mut Value) {
     v["hardware"] = json!(hw);
     v["print"] = json!({
         "housing": if a.diff.is_some() {
-            let ridge = if a.ridge > a.pumpkin_r + 1e-9 { format!(", under a ridge along the pumpkin {} mm above its round", short(round(a.ridge - a.pumpkin_r))) } else { String::new() };
-            format!("each half on its split face: its domes rise from the bed and every hollow inside is roofed at 45°, the differential's chamber up to a {} mm flat, its one bridge{ridge}", short(round(2.0 * (SQRT_2 * a.chamber_r - a.cap))))
+            let (r, cap, bands) = roofs(a, true);
+            let across = 2.0 * (SQRT_2 * r - cap);
+            let case = if across > 1e-6 { format!("up to a {} mm flat across it", short(round(across))) } else { "pointed".to_string() };
+            format!("each half on its split face: its domes rise from the bed and every hollow inside is roofed at 45°, the differential's chamber along the axle round the case {case}, and round the ring and the flange turned about the axle, up to flats {} mm long along it: its bridges{}", short(round(band_flat(&bands))), if a.grow > 0.0 { ", in the upper half; the lower half's longer, as the warnings say" } else { "" })
         } else { "each half on its split face: its domes rise from the bed, every hollow inside roofed at 45°, so nothing bridges".to_string() },
         "shafts": "lying on their flats, the pin holes upright",
         "portals": "the boxes on their floors, the covers on their faces to the gears with the spigots up, the gears flat",
@@ -1518,6 +1699,9 @@ mod tests {
             let nk = a.neck.as_ref().unwrap();
             assert!(nk.r - SQRT_2 * nk.chamber_r >= wall - 0.01, "1/{n} {v}: neck {} over the chamber's roof {}", nk.r, SQRT_2 * nk.chamber_r);
             assert!(nk.r - SQRT_2 * nk.seat >= wall - 0.01, "1/{n} {v}: neck {} over the pocket's roof {}", nk.r, SQRT_2 * nk.seat);
+            // The pocket's teardrop inside the chamber's, so its cut, started inside the chamber,
+            // takes nothing there.
+            assert!(nk.seat < nk.chamber_r, "1/{n} {v}: pocket {} chamber {}", nk.seat, nk.chamber_r);
             // The chamber starts at the pinion's toe, clear of carrier bearing A's seat and the
             // half-shaft's bore beside the axle, and reaches past its heel.
             let Some(differential::Ring::Bevel(pin)) = &a.diff.as_ref().unwrap().pinion else { unreachable!() };
@@ -1532,42 +1716,178 @@ mod tests {
     }
 
     #[test]
-    fn the_chambers_flat_roof_is_a_short_bridge_walled_by_the_pumpkin_or_its_ridge() {
-        let pr = Ctx::defaults().printer;
-        let least = 3.0 * pr.line;
-        let values: Vec<Value> = [20, 30, 40, 60, 80, 90, 100].iter().map(|z| json!({"ring_teeth": z})).collect();
+    fn the_chambers_roofs_are_short_bridges_inside_the_pumpkins_round() {
+        let mut values: Vec<Value> = [20, 30, 40, 60, 80, 90, 100].iter().map(|z| json!({"ring_teeth": z})).chain([json!({"kind": "portal"}), json!({"bushings": true}), json!({"diff": "spool", "bushings": true})]).collect();
+        // Large spiders and rings, where the case's flange or the ring reach far along the axle.
+        values.extend([json!({"ring_teeth": 20, "diff_module": 3, "ring_module": 3}), json!({"ring_teeth": 24, "diff_module": 3}), json!({"ring_teeth": 30, "diff_module": 1.5}), json!({"ring_teeth": 100, "ring_module": 3})]);
         let made = axles(&SCALES, &values);
-        assert!(made.len() >= 35, "{}", made.len());
+        assert!(made.len() >= 60, "{}", made.len());
+        let mut grown = 0;
         for (n, v, a) in &made {
-            let (r, rp) = (a.chamber_r, a.pumpkin_r);
-            // The flat across the roof's point: under the printer's bridge, above the round's 45°.
-            let flat = 2.0 * (SQRT_2 * r - a.cap);
-            assert!(flat <= CHAMBER_FLAT * pr.bridge + 1e-5 && flat > 0.0, "1/{n} {v}: a {flat} mm flat");
-            assert!(a.cap > r * FRAC_1_SQRT_2);
-            // Its corners: under the top by a wall, inside the round by three lines, or under the
-            // ridge's 45° sides, which cut the round at RIDGE_FROM, by nearly the round's wall.
-            let corner = [flat / 2.0, a.cap];
+            let ctx = Ctx { scale: omicore::settings::Scale { n: *n }, ..Ctx::defaults() };
+            let pr = &ctx.printer;
+            let flat = CHAMBER_FLAT * pr.bridge;
             let wall = 2.4f64.max(5.0 * pr.line);
-            assert!(a.ridge - a.cap >= wall - 1e-5, "1/{n} {v}: {} over the flat", a.ridge - a.cap);
-            if a.ridge > rp + 1e-9 {
-                let k = rp * (RIDGE_FROM.to_radians().cos() + RIDGE_FROM.to_radians().sin());
-                let side = (k - corner[0] - corner[1]) / SQRT_2;
-                assert!(side >= rp - r - 0.004 * rp, "1/{n} {v}: {side} from the ridge's side");
-                // The ridge's top is wider than the flat: its sides stand outside the corners.
-                assert!(k - a.ridge > corner[0] + 1.0);
-                assert!(!ridge(rp, a.ridge, true).is_empty());
-            } else {
-                assert!(rp - corner[0].hypot(corner[1]) >= least - 1e-6, "1/{n} {v}: corner in a pumpkin of {rp}");
-                assert!(ridge(rp, a.ridge, true).is_empty());
+            assert!((a.room[0] - (a.pumpkin_r - wall)).abs() < 1e-6 && (a.room[1] - (a.pumpkin_r + a.grow - wall)).abs() < 1e-6, "{:?}", a.room);
+            grown += usize::from(a.grow > 0.0);
+            for upper in [false, true] {
+                let room = a.room[usize::from(upper)];
+                let (r, cap, b) = roofs(a, upper);
+                // Every roof printable in the upper half, and in the lower but where it stays
+                // under the round main has (then grown).
+                let short = upper || a.grow == 0.0;
+                let w = format!("1/{n} {v} {}", if upper { "upper" } else { "lower" });
+                // The teardrop round the case: pointed under a wall, or a flat across it the
+                // printer bridges, its corners under a wall.
+                assert!(r >= a.case_r && (r - a.case_r).min((r - room * FRAC_1_SQRT_2).abs()) < 1e-5, "{w}: {r}");
+                let apex = SQRT_2 * r;
+                let across = 2.0 * (apex - cap);
+                assert!((across / 2.0).hypot(cap).min(apex) <= room + 1e-5, "{w}: {across} at {cap}");
+                assert!(!short || across <= flat + 1e-5, "{w}: {across} across");
+                // The bands: inside the round by a wall, their roofs 45° or steeper along the
+                // axle but for flats the printer bridges, each between two walls lower than it.
+                let foot = a.case_r - 1.0;
+                // Each under the teardrop's point or flat, which takes the top off its round.
+                assert!(b.iter().all(|p| p[0] <= cap - UNDER_POINT + 1e-6 && p[0] <= room), "{w}: {b:?} in {room}");
+                assert!(b.iter().all(|p| (a.chamber.0 - 1e-9..=a.chamber.1 + 1e-9).contains(&p[1])));
+                for k in 1..b.len() - 2 {
+                    let (p, q) = (b[k], b[k + 1]);
+                    if p[0].min(q[0]) <= foot + 1e-6 {
+                        continue;
+                    }
+                    if (p[0] - q[0]).abs() < 1e-9 {
+                        assert!(!short || q[1] - p[1] <= flat + 1e-5, "{w}: a {} mm flat", q[1] - p[1]);
+                        assert!(b[k - 1][0] < p[0] && b[k + 2][0] < q[0], "{w}: a flat not between walls, {b:?}");
+                    } else {
+                        assert!((q[0] - p[0]).abs() >= (q[1] - p[1]).abs() - 1e-5, "{w}: {p:?} to {q:?}");
+                    }
+                }
+                // Round the ring and the flange their clearance at least, beside them and over
+                // them; round the case's body, the teardrop's round.
+                let d = a.diff.as_ref().unwrap();
+                let differential::Ring::Bevel(ring) = &d.ring else { unreachable!() };
+                let c = &d.case;
+                assert!(a.case_r >= c.r_out + CHAMBER_CLEAR - 1e-6);
+                let r_at = |z: f64| {
+                    let k = b.windows(2).position(|s| s[0][1] <= z && z <= s[1][1] && s[1][1] > s[0][1]).unwrap();
+                    let (p, q) = (b[k], b[k + 1]);
+                    p[0] + (q[0] - p[0]) * (z - p[1]) / (q[1] - p[1])
+                };
+                let mut pts: Vec<P> = ring.corners.iter().map(|p| [p[0].min(ring.outside()), -c.h[0] - p[1]]).collect();
+                pts.extend([[c.flange.0, -c.ring_gap / 2.0 - c.flange.1], [c.flange.0, c.ring_gap / 2.0 + c.flange.1]]);
+                for p in pts {
+                    for i in 0..=20 {
+                        let dz = CHAMBER_CLEAR * (f64::from(i) / 10.0 - 1.0);
+                        let z = p[1] + dz;
+                        if (a.chamber.0..=a.chamber.1).contains(&z) {
+                            assert!(r_at(z) >= p[0] + (CHAMBER_CLEAR * CHAMBER_CLEAR - dz * dz).sqrt() - 1e-5, "{w}: {p:?} at {z}: {}", r_at(z));
+                        }
+                    }
+                }
             }
         }
-        // The defaults: a 4.5 mm flat, under a ridge 3.8 mm above the round, which the upper lug
-        // stands on.
+        // Only the large spiders and rings grow the upper half's round.
+        assert!(grown > 0 && grown < made.len() / 4, "{grown} of {}", made.len());
+        // The defaults: the case's teardrop pointed; the ring's and the flange's bands 4.5 mm flats
+        // along the axle, the ring's 3 mm inside the wall under the round, the flange's 0.3.
         let a = plan_of(json!({})).unwrap();
-        assert!((2.0 * (SQRT_2 * a.chamber_r - a.cap) - 4.5).abs() < 1e-5);
-        assert!((a.ridge - a.pumpkin_r - 3.8).abs() < 0.1, "{}", a.ridge - a.pumpkin_r);
-        let upper = a.lugs.iter().find(|l| l.dir < 0.0).unwrap();
-        assert_eq!(upper.root, a.ridge);
+        assert_eq!(a.grow, 0.0);
+        let (r, cap, b) = roofs(&a, false);
+        assert_eq!(roofs(&a, true), (r, cap, b.clone()));
+        assert_eq!((r, cap), (round(a.room[0] * FRAC_1_SQRT_2), round(SQRT_2 * r)));
+        assert!((band_flat(&b) - 4.5).abs() < 1e-5);
+        let tops: Vec<f64> = a.tents.iter().map(|t| round(a.room[0] - t.0)).collect();
+        assert!(tops.len() == 2 && (tops[0] - 3.0).abs() < 1e-3 && (tops[1] - 0.3).abs() < 0.01, "{tops:?}");
+    }
+
+    /// Main's link mounts and pumpkins (before #82's roofs): each axle's pumpkin's radius and each
+    /// lug's place along the axle, its side and its bolt's height from the axis.
+    const MAIN_LUGS: &[(f64, &str, f64, &[[f64; 3]])] = &[
+            (5.0, r#"{"kind":"beam","links":"3link"}"#, 47.518172, &[[-109.79155, 1.0, 22.0], [109.79155, 1.0, 22.0], [-10.19155, -1.0, 53.518172]]),
+            (5.0, r#"{"kind":"beam","links":"4link"}"#, 47.518172, &[[-109.79155, 1.0, 22.0], [109.79155, 1.0, 22.0], [-10.19155, -1.0, 53.518172]]),
+            (5.0, r#"{"kind":"beam","links":"panhard"}"#, 47.518172, &[[-109.79155, 1.0, 22.0], [109.79155, 1.0, 22.0], [-161.8, -1.0, 22.0]]),
+            (5.0, r#"{"kind":"portal","links":"3link"}"#, 47.518172, &[[-96.89155, 1.0, 22.0], [96.89155, 1.0, 22.0], [-10.19155, -1.0, 53.518172]]),
+            (5.0, r#"{"kind":"portal","links":"4link"}"#, 47.518172, &[[-96.89155, 1.0, 22.0], [96.89155, 1.0, 22.0], [-10.19155, -1.0, 53.518172]]),
+            (5.0, r#"{"kind":"portal","links":"panhard"}"#, 47.518172, &[[-96.89155, 1.0, 22.0], [96.89155, 1.0, 22.0], [-136.0, -1.0, 22.0]]),
+            (5.0, r#"{"kind":"dead","links":"3link"}"#, 0.0, &[[-85.15, 1.0, 22.0], [85.15, 1.0, 22.0], [-85.15, -1.0, 22.0], [85.15, -1.0, 22.0]]),
+            (5.0, r#"{"kind":"dead","links":"4link"}"#, 0.0, &[[-85.15, 1.0, 22.0], [85.15, 1.0, 22.0], [-85.15, -1.0, 22.0], [85.15, -1.0, 22.0]]),
+            (5.0, r#"{"kind":"dead","links":"panhard"}"#, 0.0, &[[-85.15, 1.0, 22.0], [85.15, 1.0, 22.0], [-161.8, -1.0, 22.0]]),
+            (5.0, r#"{"links":"3link","ring_teeth":100}"#, 107.15783, &[[-110.307013, 1.0, 22.0], [110.307013, 1.0, 22.0], [-10.707013, -1.0, 113.15783]]),
+            (8.0, r#"{"kind":"beam","links":"3link"}"#, 32.286358, &[[-66.482219, 1.0, 14.0], [66.482219, 1.0, 14.0], [-5.882219, -1.0, 36.286358]]),
+            (8.0, r#"{"kind":"beam","links":"4link"}"#, 32.286358, &[[-66.482219, 1.0, 14.0], [66.482219, 1.0, 14.0], [-5.882219, -1.0, 36.286358]]),
+            (8.0, r#"{"kind":"beam","links":"panhard"}"#, 32.286358, &[[-66.482219, 1.0, 14.0], [66.482219, 1.0, 14.0], [-93.8, -1.0, 14.0]]),
+            (8.0, r#"{"kind":"portal","links":"3link"}"#, 32.286358, &[[-55.782219, 1.0, 14.0], [55.782219, 1.0, 14.0], [-5.882219, -1.0, 36.286358]]),
+            (8.0, r#"{"kind":"portal","links":"4link"}"#, 32.286358, &[[-55.782219, 1.0, 14.0], [55.782219, 1.0, 14.0], [-5.882219, -1.0, 36.286358]]),
+            (8.0, r#"{"kind":"portal","links":"panhard"}"#, 32.286358, &[[-55.782219, 1.0, 14.0], [55.782219, 1.0, 14.0], [-72.4, -1.0, 14.0]]),
+            (8.0, r#"{"kind":"dead","links":"3link"}"#, 0.0, &[[-49.65, 1.0, 14.0], [49.65, 1.0, 14.0], [-49.65, -1.0, 14.0], [49.65, -1.0, 14.0]]),
+            (8.0, r#"{"kind":"dead","links":"4link"}"#, 0.0, &[[-49.65, 1.0, 14.0], [49.65, 1.0, 14.0], [-49.65, -1.0, 14.0], [49.65, -1.0, 14.0]]),
+            (8.0, r#"{"kind":"dead","links":"panhard"}"#, 0.0, &[[-49.65, 1.0, 14.0], [49.65, 1.0, 14.0], [-93.8, -1.0, 14.0]]),
+            (8.0, r#"{"links":"3link","ring_teeth":100}"#, 69.561144, &[[-66.716883, 1.0, 14.0], [66.716883, 1.0, 14.0], [-6.116883, -1.0, 73.561144]]),
+            (10.0, r#"{"kind":"beam","links":"3link"}"#, 27.209086, &[[-53.645775, 1.0, 11.0], [53.645775, 1.0, 11.0], [-4.645775, -1.0, 30.209086]]),
+            (10.0, r#"{"kind":"beam","links":"4link"}"#, 27.209086, &[[-53.645775, 1.0, 11.0], [53.645775, 1.0, 11.0], [-4.645775, -1.0, 30.209086]]),
+            (10.0, r#"{"kind":"beam","links":"panhard"}"#, 27.209086, &[[-53.645775, 1.0, 11.0], [53.645775, 1.0, 11.0], [-74.8, -1.0, 11.0]]),
+            (10.0, r#"{"kind":"portal","links":"3link"}"#, 27.209086, &[[-44.745775, 1.0, 11.0], [44.745775, 1.0, 11.0], [-4.645775, -1.0, 30.209086]]),
+            (10.0, r#"{"kind":"portal","links":"4link"}"#, 27.209086, &[[-44.745775, 1.0, 11.0], [44.745775, 1.0, 11.0], [-4.645775, -1.0, 30.209086]]),
+            (10.0, r#"{"kind":"portal","links":"panhard"}"#, 27.209086, &[[-44.745775, 1.0, 11.0], [44.745775, 1.0, 11.0], [-57.0, -1.0, 11.0]]),
+            (10.0, r#"{"kind":"dead","links":"3link"}"#, 0.0, &[[-39.65, 1.0, 11.0], [39.65, 1.0, 11.0], [-39.65, -1.0, 11.0], [39.65, -1.0, 11.0]]),
+            (10.0, r#"{"kind":"dead","links":"4link"}"#, 0.0, &[[-39.65, 1.0, 11.0], [39.65, 1.0, 11.0], [-39.65, -1.0, 11.0], [39.65, -1.0, 11.0]]),
+            (10.0, r#"{"kind":"dead","links":"panhard"}"#, 0.0, &[[-39.65, 1.0, 11.0], [39.65, 1.0, 11.0], [-74.8, -1.0, 11.0]]),
+            (10.0, r#"{"links":"3link","ring_teeth":100}"#, 57.028915, &[[-53.953506, 1.0, 11.0], [53.953506, 1.0, 11.0], [-4.953507, -1.0, 60.028915]]),
+            (12.0, r#"{"kind":"beam","links":"3link"}"#, 24.162723, &[[-44.003909, 1.0, 9.5], [44.003909, 1.0, 9.5], [-3.703909, -1.0, 26.912723]]),
+            (12.0, r#"{"kind":"beam","links":"4link"}"#, 24.162723, &[[-44.003909, 1.0, 9.5], [44.003909, 1.0, 9.5], [-3.703909, -1.0, 26.912723]]),
+            (12.0, r#"{"kind":"beam","links":"panhard"}"#, 24.162723, &[[-44.003909, 1.0, 9.5], [44.003909, 1.0, 9.5], [-59.55, -1.0, 9.5]]),
+            (12.0, r#"{"kind":"portal","links":"3link"}"#, 24.162723, &[[-35.503909, 1.0, 9.5], [35.503909, 1.0, 9.5], [-3.703909, -1.0, 26.912723]]),
+            (12.0, r#"{"kind":"portal","links":"4link"}"#, 24.162723, &[[-35.503909, 1.0, 9.5], [35.503909, 1.0, 9.5], [-3.703909, -1.0, 26.912723]]),
+            (12.0, r#"{"kind":"portal","links":"panhard"}"#, 24.162723, &[[-35.503909, 1.0, 9.5], [35.503909, 1.0, 9.5], [-42.55, -1.0, 9.5]]),
+            (12.0, r#"{"kind":"dead","links":"3link"}"#, 0.0, &[[-31.65, 1.0, 9.5], [31.65, 1.0, 9.5], [-31.65, -1.0, 9.5], [31.65, -1.0, 9.5]]),
+            (12.0, r#"{"kind":"dead","links":"4link"}"#, 0.0, &[[-31.65, 1.0, 9.5], [31.65, 1.0, 9.5], [-31.65, -1.0, 9.5], [31.65, -1.0, 9.5]]),
+            (12.0, r#"{"kind":"dead","links":"panhard"}"#, 0.0, &[[-31.65, 1.0, 9.5], [31.65, 1.0, 9.5], [-59.55, -1.0, 9.5]]),
+            (12.0, r#"{"links":"3link","ring_teeth":100}"#, 49.509578, &[[-44.055481, 1.0, 9.5], [44.055481, 1.0, 9.5], [-3.75548, -1.0, 52.259578]]),
+            (12.0, r#"{"links":"4link","ring_teeth":20}"#, 24.067953, &[[-44.906607, 1.0, 9.5], [44.906607, 1.0, 9.5], [-4.606607, -1.0, 26.817953]]),
+            (16.0, r#"{"kind":"beam","links":"3link"}"#, 23.147269, &[[-33.85662, 1.0, 7.0], [33.85662, 1.0, 7.0], [-3.45662, -1.0, 25.147269]]),
+            (16.0, r#"{"kind":"beam","links":"4link"}"#, 23.147269, &[[-33.85662, 1.0, 7.0], [33.85662, 1.0, 7.0], [-3.45662, -1.0, 25.147269]]),
+            (16.0, r#"{"kind":"beam","links":"panhard"}"#, 23.147269, &[[-33.85662, 1.0, 7.0], [33.85662, 1.0, 7.0], [-43.3, -1.0, 7.0]]),
+            (16.0, r#"{"kind":"portal","links":"3link"}"#, 23.147269, &[[-27.95662, 1.0, 7.0], [27.95662, 1.0, 7.0], [-3.45662, -1.0, 25.147269]]),
+            (16.0, r#"{"kind":"portal","links":"4link"}"#, 23.147269, &[[-27.95662, 1.0, 7.0], [27.95662, 1.0, 7.0], [-3.45662, -1.0, 25.147269]]),
+            (16.0, r#"{"kind":"portal","links":"panhard"}"#, 23.147269, &[[-27.95662, 1.0, 7.0], [27.95662, 1.0, 7.0], [-31.5, -1.0, 7.0]]),
+            (16.0, r#"{"kind":"dead","links":"3link"}"#, 0.0, &[[-23.4, 1.0, 7.0], [23.4, 1.0, 7.0], [-23.4, -1.0, 7.0], [23.4, -1.0, 7.0]]),
+            (16.0, r#"{"kind":"dead","links":"4link"}"#, 0.0, &[[-23.4, 1.0, 7.0], [23.4, 1.0, 7.0], [-23.4, -1.0, 7.0], [23.4, -1.0, 7.0]]),
+            (16.0, r#"{"kind":"dead","links":"panhard"}"#, 0.0, &[[-23.4, 1.0, 7.0], [23.4, 1.0, 7.0], [-43.3, -1.0, 7.0]]),
+            (16.0, r#"{"links":"3link","ring_teeth":100}"#, 47.003132, &[[-34.022805, 1.0, 7.0], [34.022805, 1.0, 7.0], [-3.622805, -1.0, 49.003132]]),
+            (24.0, r#"{"kind":"beam","links":"3link"}"#, 23.147269, &[[-23.85662, 1.0, 6.875], [23.85662, 1.0, 6.875], [-3.45662, -1.0, 25.147269]]),
+            (24.0, r#"{"kind":"beam","links":"4link"}"#, 23.147269, &[[-23.85662, 1.0, 6.875], [23.85662, 1.0, 6.875], [-3.45662, -1.0, 25.147269]]),
+            (24.0, r#"{"kind":"portal","links":"3link"}"#, 23.147269, &[[-21.95662, 1.0, 6.875], [21.95662, 1.0, 6.875], [-3.45662, -1.0, 25.147269]]),
+            (24.0, r#"{"kind":"portal","links":"4link"}"#, 23.147269, &[[-21.95662, 1.0, 6.875], [21.95662, 1.0, 6.875], [-3.45662, -1.0, 25.147269]]),
+            (24.0, r#"{"kind":"dead","links":"3link"}"#, 0.0, &[[-13.4, 1.0, 6.875], [13.4, 1.0, 6.875], [-13.4, -1.0, 6.875], [13.4, -1.0, 6.875]]),
+            (24.0, r#"{"kind":"dead","links":"4link"}"#, 0.0, &[[-13.4, 1.0, 6.875], [13.4, 1.0, 6.875], [-13.4, -1.0, 6.875], [13.4, -1.0, 6.875]]),
+            (24.0, r#"{"kind":"dead","links":"panhard"}"#, 0.0, &[[-13.4, 1.0, 6.875], [13.4, 1.0, 6.875], [-23.3, -1.0, 6.875]]),
+            (24.0, r#"{"links":"3link","ring_teeth":100}"#, 47.003132, &[[-24.022805, 1.0, 6.875], [24.022805, 1.0, 6.875], [-3.622805, -1.0, 49.003132]]),
+            (28.0, r#"{"kind":"beam","links":"3link"}"#, 23.147269, &[[-22.10662, 1.0, 6.875], [22.10662, 1.0, 6.875], [-3.45662, -1.0, 25.147269]]),
+            (28.0, r#"{"kind":"beam","links":"4link"}"#, 23.147269, &[[-22.10662, 1.0, 6.875], [22.10662, 1.0, 6.875], [-3.45662, -1.0, 25.147269]]),
+            (28.0, r#"{"kind":"portal","links":"3link"}"#, 23.147269, &[[-22.20662, 1.0, 6.875], [22.20662, 1.0, 6.875], [-3.45662, -1.0, 25.147269]]),
+            (28.0, r#"{"kind":"portal","links":"4link"}"#, 23.147269, &[[-22.20662, 1.0, 6.875], [22.20662, 1.0, 6.875], [-3.45662, -1.0, 25.147269]]),
+            (28.0, r#"{"kind":"dead","links":"3link"}"#, 0.0, &[[-10.65, 1.0, 6.875], [10.65, 1.0, 6.875], [-10.65, -1.0, 6.875], [10.65, -1.0, 6.875]]),
+            (28.0, r#"{"kind":"dead","links":"4link"}"#, 0.0, &[[-10.65, 1.0, 6.875], [10.65, 1.0, 6.875], [-10.65, -1.0, 6.875], [10.65, -1.0, 6.875]]),
+            (28.0, r#"{"kind":"dead","links":"panhard"}"#, 0.0, &[[-10.65, 1.0, 6.875], [10.65, 1.0, 6.875], [-17.8, -1.0, 6.875]]),
+            (28.0, r#"{"links":"3link","ring_teeth":100}"#, 47.003132, &[[-22.272805, 1.0, 6.875], [22.272805, 1.0, 6.875], [-3.622805, -1.0, 49.003132]]),
+    ];
+
+    #[test]
+    fn the_link_mounts_and_the_lower_halfs_round_stay_where_main_has_them() {
+        for &(n, v, pumpkin_r, lugs) in MAIN_LUGS {
+            let v: Value = serde_json::from_str(v).unwrap();
+            let made = axles(&[n], &[v.clone()]);
+            let (_, _, a) = made.first().unwrap_or_else(|| panic!("1/{n} {v}"));
+            assert_eq!(a.pumpkin_r, pumpkin_r, "1/{n} {v}");
+            assert_eq!(a.grow, 0.0, "1/{n} {v}");
+            let now: Vec<[f64; 3]> = a.lugs.iter().map(|l| [l.z, l.dir, l.top]).collect();
+            assert_eq!(now, lugs, "1/{n} {v}");
+            // The bands and the teardrop inside the round by a wall.
+            if a.diff.is_some() {
+                let (_, cap, b) = roofs(a, false);
+                assert!(b.iter().all(|p| p[0] <= a.room[0] + 1e-6) && cap <= a.room[0] + 1e-6, "1/{n} {v}");
+            }
+        }
     }
 
     #[test]
@@ -1586,4 +1906,8 @@ mod tests {
         let a = plan_of(json!({"kind": "stub", "knuckle": 12})).unwrap();
         assert_eq!(stub_length(&a), round(stub_cup_depth(&a) + 0.5 + 12.0 + 6.0));
     }
+
+
+
+
 }
