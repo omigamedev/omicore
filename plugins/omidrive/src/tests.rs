@@ -946,7 +946,9 @@ const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
     ("Stepped shaft", "the key:", "as the keyed shaft's (ranked 22, #85, and #82)"),
     ("Slip shaft keyed", "the key:", "as the keyed shaft's (ranked 22, #85, and #82)"),
     ("Shaft keyed", "the key:", "the key stands on top to print without support, and is for bought keyed hubs; ranked 22 (#85) and #82: the key drawn at 3 o'clock"),
-    ("Shaft spline", "the spline's teeth", "a plain spline's hub's engagement is unknown, so its teeth are not rated; a telescoping pair's overlap rates the teeth that carry (ranked 22, #85): hex or steel"),
+    ("Shaft spline", "the spline's teeth on top and below:", "a plain spline lying on its flat is cut to print, and few of its teeth carry against a Shaft Spline hub, fewer still within 30° of the layers; the line gives the count (ranked 22, #85, and #82): a hex or square shaft, or steel"),
+    ("Slip shaft spline", "the spline's teeth on top and below:", "the teeth that print lying do not bear in the layers: their 45° faces stand farther off along the turn than the involutes, so the reshaped spline is the printable one, not a strong one (#82): a hex or square slip shaft"),
+    ("Slip tube", "the spline's teeth on top and below:", "as the slip shaft's: the bore's teeth take the same 45° faces, which do not bear in the layers (#82): a hex or square slip shaft"),
     ("Slip tube", "the bore, which", "a wall typed under three lines (the default is sized); the wall field is the user's"),
     ("Gearbox half", "the posts, joined by printed pins:", "printed pins join the halves when Screws is off (#85): Screws on runs an M3 through each post into half A's floor"),
     ("Gearbox half", "the idlers' journals and shoulders, too thin round an M3 for a screw:", "where the idlers' shaft is 4 mm or less (1/12 and smaller), its journal leaves less than two lines round an M3; ranked 16 (#85)"),
@@ -1019,6 +1021,11 @@ fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
         ("coupling", json!({"kind": "oldham", "bore_a": 8, "bore_b": 8})),
         ("shaft", json!({"kind": "telescoping", "profile": "hex", "size": 10, "wall": 1.2})),
         ("shaft", json!({"kind": "telescoping", "profile": "keyed", "size": 10})),
+        // The pairs a recorded design carries: the default spline pair, 6 mm, and a 10 mm pair
+        // with main's overlap typed.
+        ("shaft", json!({"kind": "telescoping", "profile": "spline"})),
+        ("shaft", json!({"kind": "telescoping", "profile": "spline", "size": 10, "overlap": 1.5})),
+        ("shaft", json!({"profile": "spline"})),
         ("shaft", json!({"kind": "stepped", "segments": "2", "profile": "keyed", "size": 10, "profile_2": "round"})),
         ("gearbox", json!({"idlers": 3, "housing": "frame", "screws": true})),
         ("axle", json!({"kind": "stub"})),

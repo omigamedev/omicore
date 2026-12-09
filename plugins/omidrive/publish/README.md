@@ -80,14 +80,21 @@ bottom face is cut there, and the reply says by how much). The print face is mar
   on the round takes a roof of two 45° faces, and a low tooth's top a 45° face across it. The teeth
   high on the round (their lower flanks no steeper than the printer prints) and the master tooth on
   top keep both flanks and carry in the hub; a tooth lower on a side keeps its upper flank, so it
-  carries one way. Counted all round against the Shaft Spline's hub,
-  each way, the worse way (the reply's `carrying_teeth` of `of_teeth`): 1 of 4 at 6 mm, 1 of 6 at
-  8 (the master tooth: the side teeth go whole there, as at 10, less than two lines being left), 3
-  of 8 at 10, 5 of 10 at 12, 5 of 14 at 12.5 (module 0.8), 6 of 14 at 16, 10 of 18 at 20, 14 of 28
-  at 30. Those cuts take the lower flanks of the teeth within 30° of the layers, which alone carry
-  along them, so few of those still carry (`carrying_in_layers`): none at 6, 8, 10 and 12.5 mm,
-  one at 12 and 16, two at 20 and 30. A telescoping pair's slip shaft is filled out to its 45° faces
-  instead.
+  carries one way.
+
+  **A printed spline lying on its flat drives on few teeth.** Measured along the turn against the
+  Shaft Spline's hub (a flank counts where, the shaft turned about its axis, it meets the hub's as
+  soon as an involute's would, over half its height or more), each way, the worse way (the reply's
+  `carrying_teeth` of `of_teeth`, and in the weak teeth line):
+
+  | Size (mm)                  | 6    | 8    | 10   | 12    | 12.5 (module 0.8) | 16    | 20     | 30     |
+  |----------------------------|------|------|------|-------|-------------------|-------|--------|--------|
+  | Teeth carrying, all round  | 1/4  | 2/6  | 4/8  | 5/10  | 5/14              | 6/14  | 10/18  | 14/28  |
+  | Within 30° of the layers   | 0/2  | 0/2  | 0/2  | 1/4   | 0/4               | 1/4   | 2/6    | 2/10   |
+
+  Only the teeth within 30° of the layers carry along them; the cuts take their lower flanks, so
+  the teeth's line reads weak at every size. Where the shaft must carry, a **hex** or **square**
+  is the stronger printed choice; the spline is the one that prints and fits a Shaft Spline hub.
 
 ## Ends
 
@@ -106,22 +113,17 @@ profile with the sliding fit on top of the hole compensation; a splined bore's t
 print in the air, so they go under a 45° roof with a bridge across no longer than the printer
 bridges (from 12 mm splines the roof rises above the major radius for it, and the tube is that much
 larger), and the master tooth's gap is under it, so the shaft still goes in one way. Its sides take
-the slip shaft's reshaped 45° faces, the sliding fit out. The teeth are rated on those within 30°
-of the layers whose flank keeps its mate the sliding fit away over half its height or more, each
-way, over the overlap less the mouth's lead-in and the shaft's chamfer: at 1.5 times the size, 1.55
-times the shaft's own torque at 8 mm (7 teeth, 2 carrying each way), 1.00 at 12, 1.13 at 16, 1.20
-at 20 and 30. Where 1.5 times leaves them short the overlap grows, up to 4 times the size: at 10 mm
-(one carrying each way) to 24 mm, the tube and the slip shaft 9 mm longer. A 6 mm spline's five
-teeth keep none in the band, so its rating is 0, whatever the overlap. The teeth the band loses
-lose a flank to the slip shaft's fill under it or to the 45° face the hub's tooth beside it is cut
-back under; the bore's roof takes only the master tooth and the teeth under it, outside the band:
-with no roof at all the band would keep as many at every size.
+the slip shaft's reshaped 45° faces, the sliding fit out. That reshaped spline is the printable
+one, not a strong one: square to them the faces keep the sliding fit's gap, but along the turn a
+45° face stands farther off than an involute, so the teeth that print lying do not bear in the
+layers. Of those within 30° of the layers none bears at 6 to 20 mm (one at 30 mm; the reply's
+`carrying_teeth`), and the teeth's line reads weak at every size. A **hex** or **square** slip
+shaft is the stronger printed choice.
 
 - **Travel**: the suspension's change of length and a fifth more; the slider joint has it as its
   limits, from pushed together to pulled out.
 - **Overlap**: what stays in the tube at full travel, 1.5 to 2 times the slip shaft's size, which
-  keeps it straight under torque. Left at 0, 1.5 times, or for a spline as long as its carrying
-  teeth need; a length you give keeps what it has room for, down to 1.5 times, and the reply warns.
+  keeps it straight under torque.
 - A round slip shaft would turn in its tube and is refused; a hex or a square goes in several
   ways, and the reply says to mark the halves so the joints at its ends stay in phase.
 

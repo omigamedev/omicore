@@ -110,8 +110,8 @@ pub fn entry() -> Entry {
             .when(kind("telescoping"))
             .link(readme::TELESCOPING)
             .section("Telescoping"),
-        num("overlap", "Overlap at full length (× size, 0 = as needed)", 0.0, 0.0, 4.0)
-            .help("How much of the slip shaft stays in the tube at full travel, as a share of its size, 1.5 at least: 1.5 to 2 keeps it straight under torque. 0: 1.5, or for a spline as long as its teeth that still carry along the layers need to carry the shaft's own torque, up to 4")
+        num("overlap", "Overlap at full length (× size)", 1.5, 1.5, 4.0)
+            .help("How much of the slip shaft stays in the tube at full travel, as a share of its size: 1.5 to 2 keeps it straight under torque")
             .when(kind("telescoping")),
         num("wall", "Tube wall (mm, 0 = auto)", 0.0, 0.0, 10.0).help("The tube's wall round the slip shaft's bore, in mm. Auto: 1.6, at least two printed lines").when(kind("telescoping")),
         num("torque", "Torque to check (N·m, 0 = none)", 0.0, 0.0, 100.0)
@@ -334,7 +334,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         }
         spline = Some(Spline::for_size(d, ctx.scale.size(1.0, 0.8, 0.05)));
     }
-    let tele = if kind == Kind::Telescoping { Some(telescoping(p, ctx, &first, bed, steel, spline, &mut warnings)?) } else { None };
+    let tele = if kind == Kind::Telescoping { Some(telescoping(p, ctx, &first, steel, spline, &mut warnings)?) } else { None };
     if let Some(t) = tele {
         segments[0].length = t.shaft_length;
     }
@@ -457,7 +457,7 @@ fn check_section(s: &Section, size: &'static str, flat: &'static str) -> Result<
 
 /// The telescoping pair's sizes: the bore its slip shaft slides in, the tube round it, and the
 /// lengths that leave the overlap in the tube at full travel.
-fn telescoping(p: &Params, ctx: &Ctx, slip: &Section, bed: f64, steel: bool, spline: Option<Spline>, warnings: &mut Vec<String>) -> Result<Tele, Failure> {
+fn telescoping(p: &Params, ctx: &Ctx, slip: &Section, steel: bool, spline: Option<Spline>, warnings: &mut Vec<String>) -> Result<Tele, Failure> {
     let pr = &ctx.printer;
     if slip.profile == Profile::Round {
         return Err(Failure::Input("profile", "must not be round on a telescoping pair: a round slip shaft turns in its tube. A double D goes together in phase".into()));
@@ -473,23 +473,7 @@ fn telescoping(p: &Params, ctx: &Ctx, slip: &Section, bed: f64, steel: bool, spl
         ));
     }
     let travel = scaled(p, "travel", ctx, 20.0, 2.0, 1.0);
-    let typed = p.num("overlap");
-    if typed > 0.0 && typed < 1.5 - 1e-9 {
-        return Err(Failure::Input("overlap", format!("is {typed} × the size, under 1.5: too little of the slip shaft would stay in its tube")));
-    }
-    let least = round(if typed > 0.0 { typed } else { 1.5 } * slip.size);
-    // Left at 0, a spline's as long as the teeth that still carry along the layers (#82) need to
-    // carry the shaft's own torque, 4 × its size at most: engaged, less the mouth's lead-in and the
-    // shaft's chamfer, z d / 4 n.
-    let need = match spline {
-        Some(s) if typed == 0.0 && slip.profile == Profile::Spline => {
-            let n = spline_print(&s, slip.radius(), bed, pr.fit_sliding, pr.hole_comp, spline_roof(spline_top(&s, pr.hole_comp), pr.bridge), true).carrying;
-            let chamfer = round((0.08 * slip.size).clamp(0.3, 1.0));
-            (n > 0).then(|| (((f64::from(s.teeth) * slip.size / (4.0 * f64::from(n)) + 0.5 + chamfer) * 2.0).ceil() / 2.0).min(4.0 * slip.size))
-        }
-        _ => None,
-    };
-    let mut overlap = need.map_or(least, |n| least.max(n));
+    let overlap = round(p.num("overlap") * slip.size);
     // The slip shaft slides in a bore of its own shape: the sliding fit on top of the hole
     // compensation. A spline's bore is its hub's teeth's tips, which the Shaft Spline cuts into.
     let bore = slip.bore(pr.fit_sliding + pr.hole_comp);
@@ -516,14 +500,6 @@ fn telescoping(p: &Params, ctx: &Ctx, slip: &Section, bed: f64, steel: bool, spl
         warnings.push(format!("the tube's bore has a {bridge:.1} mm bridge across its top, over the printer's {} mm: it may sag a little, which the sliding fit takes up", pr.bridge));
     }
     let end = round((1.5 * slip.size).max(ctx.scale.size(6.0, 3.0, 0.5)));
-    // A length given keeps the overlap it has room for, down to the least.
-    if p.num("length") > 0.0 && overlap > least {
-        let room = round(p.num("length") - 2.0 * end - travel - 0.5);
-        if room < overlap - 1e-9 {
-            overlap = room.max(least);
-            warnings.push(format!("at {} mm long the spline keeps {} mm in its tube at full travel, short of the {} its teeth that still carry along the layers need to carry the shaft's own torque", short(p.num("length")), short(overlap), short(need.unwrap_or(least))));
-        }
-    }
     let bore_depth = round(travel + overlap + 0.5);
     let tube_length = round(end + bore_depth);
     // Left at 0, as long as the scale says and as the travel needs.
@@ -655,8 +631,8 @@ pub(crate) struct SplinePrint {
     pub relief: Vec<P>,
     /// Joined to the tube before that: its hub's teeth filled down to those top faces.
     pub hub_fill: Vec<Vec<P>>,
-    /// The teeth within 30° of the layers that still carry, the fewer of the two ways the shaft is
-    /// turned: see `SplineSection::carrying`.
+    /// The teeth within 30° of the layers that bear, measured along the turn, the fewer of the two
+    /// ways the shaft is turned: see `SplineSection::carrying`.
     pub carrying: u32,
     /// Those teeth's angles, turned counter-clockwise and clockwise.
     pub carrying_at: [Vec<f64>; 2],
@@ -847,7 +823,8 @@ const SPLINE_SLIVER: f64 = 0.8;
 /// mate in the bore the sliding fit away, to count as carrying.
 const SPLINE_SHARE: f64 = 0.5;
 
-/// How far from the sliding fit's gap a flank's mate may stand and still count as carrying with it.
+/// How much farther than an involute's mate, along the turn, a flank's mate may stand and still
+/// count as bearing with it, in mm.
 const SPLINE_GAP_TOLERANCE: f64 = 0.02;
 
 /// A spline's section as built, to tell shaft from bore: SolidCraft's Shaft Spline's shaft (its
@@ -859,9 +836,8 @@ pub(crate) struct SplineSection<'a> {
     root_s: f64,
     tip_h: f64,
     root_h: f64,
-    /// The hub's flanks stand off the shaft's by this turn; `gap` square to them.
+    /// The hub's flanks stand off the shaft's by this turn.
     play: f64,
-    pub gap: f64,
     step: f64,
     centres: Vec<f64>,
     #[cfg_attr(not(test), allow(dead_code))]
@@ -895,7 +871,6 @@ impl SplineSection<'_> {
             tip_h: (s.hub_minor() + hole_comp) / 2.0,
             root_h: s.hub_major() / 2.0,
             play,
-            gap: play * pitch * SPLINE_PRESSURE.cos(),
             step: 2.0 * PI / z,
             centres: tooth_centres(s),
             bed,
@@ -980,11 +955,11 @@ impl SplineSection<'_> {
     }
 
     /// The teeth within 30° of the layers (which carry a tooth's shear along them) whose flank,
-    /// pressed when the shaft is turned `dir` (+1 counter-clockwise), keeps its mate in the bore
-    /// parallel to it and the sliding fit's gap away, square to it, over `SPLINE_SHARE` of the
-    /// height main's flanks met over (from the hub's tips to the shaft's) or more, wherever it is
-    /// between the shaft's roots and tips: their angles. An involute against the hub's, or a 45°
-    /// face against the bore's own.
+    /// pressed when the shaft is turned `dir` (+1 counter-clockwise) about its axis, bears (see
+    /// `bearing`) over `SPLINE_SHARE` of the height main's flanks met over (from the hub's tips to
+    /// the shaft's) or more, wherever it is between the shaft's roots and tips: their angles. Measured
+    /// along the turn, a 45° face whose gap square to it is the sliding fit's stands farther off
+    /// than an involute's, and does not bear.
     pub(crate) fn carrying(&self, dir: f64) -> Vec<f64> {
         self.carrying_of(dir, self.centres.iter().copied().filter(|a| a.sin().abs() < 0.5 - 1e-9).collect())
     }
@@ -996,33 +971,31 @@ impl SplineSection<'_> {
     }
 
     fn carrying_of(&self, dir: f64, teeth: Vec<f64>) -> Vec<f64> {
-        let n: usize = 24;
+        // Fine enough that the counts no longer change (8 mm's bottom tooth bears 0.51 of its
+        // flank's height, and 24 heights read it under half).
+        let n: usize = 96;
         let depth = self.r - self.root_s;
-        let mut out = Vec::new();
-        for a in teeth {
-            let faces: Vec<Option<(P, P)>> = (0..n).map(|k| self.faces_at(a, self.root_s + depth * (k as f64 + 0.5) / n as f64, dir)).collect();
-            let kept = (0..n)
-                .filter(|&k| {
-                    // Along the faces from the samples either side, or from this one at an end.
-                    let Some(here) = faces[k] else { return false };
-                    let p = if k > 0 { faces[k - 1] } else { None }.unwrap_or(here);
-                    let q = faces.get(k + 1).copied().flatten().unwrap_or(here);
-                    let ts = [q.0[0] - p.0[0], q.0[1] - p.0[1]];
-                    let tt = [q.1[0] - p.1[0], q.1[1] - p.1[1]];
-                    let (ls, lt) = (ts[0].hypot(ts[1]), tt[0].hypot(tt[1]));
-                    if ls < 1e-9 || lt < 1e-9 || (ts[0] * tt[1] - ts[1] * tt[0]).abs() > (5f64).to_radians().sin() * ls * lt {
-                        return false;
-                    }
-                    let square = ((here.1[0] - here.0[0]) * ts[1] - (here.1[1] - here.0[1]) * ts[0]).abs() / ls;
-                    (square - self.gap).abs() <= SPLINE_GAP_TOLERANCE
-                })
-                .count();
-            if kept as f64 * depth / n as f64 >= SPLINE_SHARE * (self.r - self.tip_h) - 1e-9 {
-                out.push(a);
-            }
-        }
-        out
+        teeth.into_iter().filter(|&a| self.bearing(a, dir, n) as f64 * depth / n as f64 >= SPLINE_SHARE * (self.r - self.tip_h) - 1e-9).collect()
     }
+
+    /// Of `n` heights from the shaft's roots to its tips, at how many the tooth at `a`, turned
+    /// `dir` about the axis, meets its wall as soon as an involute flank meets the hub's: along the
+    /// turn, at one radius, the gap from where the shaft ends to where the bore's wall starts is the
+    /// involutes' (the sliding fit's turn) to within `SPLINE_GAP_TOLERANCE`.
+    pub(crate) fn bearing(&self, a: f64, dir: f64, n: usize) -> usize {
+        let depth = self.r - self.root_s;
+        (0..n)
+            .filter(|&k| {
+                let rho = self.root_s + depth * (k as f64 + 0.5) / n as f64;
+                self.faces_at(a, rho, dir).is_some_and(|(s, b)| rho * (turn_between(s, b) - self.play) <= SPLINE_GAP_TOLERANCE)
+            })
+            .count()
+    }
+}
+
+/// The turn about the axis from `p` to `q`, either way, under half a turn.
+fn turn_between(p: P, q: P) -> f64 {
+    ((q[1].atan2(q[0]) - p[1].atan2(p[0]) + PI).rem_euclid(2.0 * PI) - PI).abs()
 }
 
 /// A slip shaft and its tube's bore, reshaped to print (#82): see `SplinePrint`.
@@ -1488,14 +1461,18 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             });
             if plan.tele.is_some() {
                 v["carrying_teeth"] = json!(sp.carrying);
-                v["carrying_note"] = json!(format!("of the {} teeth within 30° of the layers, {} still carry each way: their flank keeps its mate the sliding fit away over half its height or more", spline_band(&s), sp.carrying));
+                v["carrying_note"] = json!(format!(
+                    "of the {} teeth within 30° of the layers, {} bear each way: turned about its axis, their flank meets the bore's as soon as an involute's would, over half its height or more. The 45° faces they print with stand farther off along the turn, so the teeth that print lying do not bear in the layers: the spline is the printable one, not a strong one",
+                    spline_band(&s),
+                    sp.carrying
+                ));
             } else {
                 let total = s.teeth - 1;
                 v["carrying_teeth"] = json!(sp.kept);
                 v["of_teeth"] = json!(total);
                 v["carrying_in_layers"] = json!(sp.carrying);
                 v["carrying_note"] = json!(format!(
-                    "of its {total} teeth (the wide master tooth one), {} carry each way in a Shaft Spline hub: their flank keeps the hub's the sliding fit away over half its height or more. The rest lose a flank or more to the cuts that let it print on its flat. Of the {} within 30° of the layers, which alone carry along them, {}",
+                    "of its {total} teeth (the wide master tooth one), {} carry each way in a Shaft Spline hub: turned about its axis, their flank meets the hub's as soon as an involute's would, over half its height or more. The rest lose a flank or more to the cuts that let it print on its flat. Of the {} within 30° of the layers, which alone carry along them, {}",
                     sp.kept,
                     spline_band(&s),
                     sp.carrying
@@ -1687,7 +1664,7 @@ fn build_shaft(run: &mut Run, plan: &Plan, ctx: &Ctx, name: &str) -> Result<Opti
             g = g.load(grain::bend("the key", grain::Y));
         }
         if let (Some(spec), Some(s)) = (plan.spline, first_spline(plan)) {
-            g = g.load(spline_teeth(engaged(plan), &spec, &s, plan, ctx));
+            g = g.load(spline_teeth(&spec, &s, plan, ctx));
         }
         if plan.ends.iter().any(|e| e.kind == End::CrossHole) {
             g = g.load(grain::hoop("the cross hole's pressed pin", grain::Y));
@@ -1708,34 +1685,21 @@ fn spline_shape(spec: &Spline, s: &Section, plan: &Plan, ctx: &Ctx) -> SplinePri
     spline_print(spec, s.radius(), plan.bed, pr.fit_sliding, pr.hole_comp, spline_roof(spline_top(spec, pr.hole_comp), pr.bridge), plan.tele.is_some())
 }
 
-/// How far a slip shaft's teeth are engaged in its tube at full travel: the overlap left in, less
-/// the tube's 0.5 mm lead-in at its mouth and the shaft's chamfer at its inner end.
-fn engaged(plan: &Plan) -> Option<f64> {
-    plan.tele.map(|t| round(t.overlap - 0.5 - plan.chamfer))
-}
-
 /// The spline's teeth on top and below, standing across the layers of a part lying along it: a
-/// tooth's flank load shears it along a layer. The teeth within 30° of the layers lie in them; on
-/// main's spline a third of the teeth, whose roots, about half the round, carry τ π d² L / 12 over
-/// a length `L` engaged, against the shaft's own τ π d³ / 16 over the same root. Reshaped to print
-/// (#82), `n` of them still carry each way: τ π d² L n / 4 z, sized when 4 n L / z d is 1 or more,
-/// `engaged` the least length in its hub, known only in a telescoping pair (its overlap at full
-/// travel).
-fn spline_teeth(engaged: Option<f64>, spec: &Spline, s: &Section, plan: &Plan, ctx: &Ctx) -> Load {
+/// tooth's flank load shears it along a layer; only the teeth within 30° of the layers lie in them.
+/// Reshaped to print (#82), few teeth bear, measured along the turn (`SplineSection::bearing`): on
+/// a slip shaft and its tube the 45° faces the teeth within 30° of the layers print with stand
+/// farther off along the turn than the involutes, so those teeth do not bear, and the load is weak
+/// at every size, with the count; on a plain shaft, the count all round and in the band.
+fn spline_teeth(spec: &Spline, s: &Section, plan: &Plan, ctx: &Ctx) -> Load {
     let load = grain::shear("the spline's teeth on top and below", grain::Y);
-    let n = f64::from(spline_shape(spec, s, plan, ctx).carrying);
-    match engaged {
-        Some(l) if spline_rating(n, f64::from(spec.teeth), l, s.size) >= 1.0 - 1e-9 => {
-            load.sized(format!("the {n} teeth lying within 30° of the layers that carry each way, over the {} mm engaged at full travel, carry the shaft's own torque", short(l)))
-        }
-        _ => load,
+    let sp = spline_shape(spec, s, plan, ctx);
+    let band = spline_band(spec);
+    if plan.tele.is_some() {
+        load.short(format!("the teeth that print lying do not bear in the layers: of the {band} within 30° of them, {} bear each way, measured along the turn", sp.carrying))
+    } else {
+        load.short(format!("{} of its {} teeth carry each way in a Shaft Spline hub, measured along the turn, {} of the {band} within 30° of the layers", sp.kept, spec.teeth - 1, sp.carrying))
     }
-}
-
-/// What `n` of a spline's `z` teeth, engaged `l` along a shaft `d` across, carry against the
-/// shaft's own torque.
-pub(crate) fn spline_rating(n: f64, z: f64, l: f64, d: f64) -> f64 {
-    4.0 * n * l / (z * d)
 }
 
 /// How many of a spline's teeth lie within 30° of the layers, on both sides.
@@ -1819,7 +1783,7 @@ fn build_tube(run: &mut Run, plan: &Plan, t: &Tele, ctx: &Ctx, name: &str) -> Re
         .load(grain::twist("the tube", grain::Z))
         .load(ctx.walled(grain::hoop("the bore, which the slip shaft's torque pushes open", grain::Z), t.wall));
     if let Some(s) = spline {
-        g = g.load(spline_teeth(engaged(plan), &s, &slip, plan, ctx));
+        g = g.load(spline_teeth(&s, &slip, plan, ctx));
     }
     if plan.ends[0].kind == End::CrossHole {
         g = g.load(grain::hoop("the cross hole's pressed pin", grain::Y));
@@ -1889,33 +1853,32 @@ mod tests {
     }
 
     #[test]
-    fn a_splines_reshaped_teeth_are_rated_on_those_that_still_carry() {
+    fn a_reshaped_splines_teeth_read_weak_with_their_count_and_the_pair_keeps_mains_overlap() {
         let pr = Ctx::defaults().printer;
-        // Scale, size, the teeth within 30° of the layers that still carry each way in a slip tube
-        // (counted honestly: SplineSection::carrying), the overlap left at 0 makes and what those
-        // teeth carry over it, engaged less the mouth and the chamfer, against the shaft's own
-        // torque. Main counted a third of all the teeth over 1.5 × the size, 2.00 at every size;
-        // where 1.5 × leaves them short the overlap grows (10 mm at 1/10: 15 to 24 mm), but for
-        // five teeth, whose two in the band both lose their flanks (0).
-        for (n, d, carrying, overlap, rating) in [
-            (10.0, 6.0, 0, 9.0, 0.0),
-            (10.0, 8.0, 2, 12.0, 1.551),
-            (10.0, 10.0, 1, 24.0, 1.009),
-            (10.0, 12.0, 2, 18.0, 1.002),
-            (10.0, 16.0, 3, 24.0, 1.125),
-            (10.0, 20.0, 4, 30.0, 1.2),
-            (10.0, 30.0, 6, 45.0, 1.2),
-            (16.0, 12.5, 2, 25.0, 1.003),
-            (5.0, 20.0, 1, 46.5, 1.0),
+        // Scale, size, the teeth within 30° of the layers that bear each way in a slip tube,
+        // measured along the turn (SplineSection::bearing), the overlap (main's 1.5 × the size)
+        // and the pair's length pushed together, as main made them. Only 30 mm keeps one.
+        for (n, d, carrying, overlap, length) in [
+            (10.0, 6.0, 0, 9.0, 60.0),
+            (10.0, 8.0, 0, 12.0, 60.0),
+            (10.0, 10.0, 0, 15.0, 66.0),
+            (10.0, 12.0, 0, 18.0, 75.0),
+            (10.0, 16.0, 0, 24.0, 93.0),
+            (10.0, 20.0, 0, 30.0, 111.0),
+            (10.0, 30.0, 1, 45.0, 156.0),
+            (16.0, 12.5, 0, 18.75, 70.0),
+            (5.0, 20.0, 0, 30.0, 131.0),
         ] {
             let ctx = Ctx { scale: omicore::settings::Scale { n }, ..Ctx::defaults() };
             let v = json!({"kind": "telescoping", "profile": "spline", "size": d});
             let plan = plan(&Params::check(&entry(), &v).unwrap(), &ctx).unwrap();
             let (s, t) = (plan.spline.unwrap(), plan.tele.unwrap());
             let sp = spline_shape(&s, &plan.segments[0].section, &plan, &ctx);
-            let got = spline_rating(f64::from(sp.carrying), f64::from(s.teeth), engaged(&plan).unwrap(), d);
-            assert_eq!((sp.carrying, t.overlap), (carrying, overlap), "1/{n} {d}");
-            assert!((got - rating).abs() < 5e-4, "1/{n} {d}: {got}");
+            assert_eq!((sp.carrying, t.overlap, round(t.seat + t.shaft_length)), (carrying, overlap, length), "1/{n} {d}");
+            // Weak at every size, with the honest reason and the count.
+            let (verdict, line) = grain::judge(&spline_teeth(&s, &plan.segments[0].section, &plan, &ctx), grain::Y, "PETG");
+            assert_eq!(verdict, grain::Verdict::Weak, "1/{n} {d}");
+            assert!(line.contains(&format!("the teeth that print lying do not bear in the layers: of the {} within 30° of them, {carrying} bear each way", spline_band(&s))), "1/{n} {d}: {line}");
             let r = d / 2.0;
             // The fill keeps inside the shaft's round, but under the flat, which is cut after it.
             assert!(sp.fill.iter().all(|q| q[0].hypot(q[1]) <= r + 1e-9 || q[1] < plan.bed), "{d}");
@@ -1927,22 +1890,23 @@ mod tests {
             // The tube's bore's roof bridges no more than the printer does.
             assert!(spline_bridge(spline_top(&s, pr.hole_comp), pr.bridge) <= pr.bridge, "{d}");
         }
-        // An overlap given is kept; a length given keeps what it has room for, with a warning,
-        // where main's 1.5 × fitted.
-        let typed = plan_of(json!({"kind": "telescoping", "profile": "spline", "size": 10, "overlap": 1.5})).unwrap();
-        assert_eq!(typed.tele.unwrap().overlap, 15.0);
-        let long = plan_of(json!({"kind": "telescoping", "profile": "spline", "size": 10, "length": 70})).unwrap();
-        assert_eq!(long.tele.unwrap().overlap, 19.5);
-        assert!(long.warnings.iter().any(|w| w.contains("keeps 19.5 mm in its tube") && w.contains("the 24")), "{:?}", long.warnings);
-        assert!(plan_of(json!({"kind": "telescoping", "profile": "spline", "size": 10, "length": 65})).is_err());
-        assert!(matches!(plan_of(json!({"kind": "telescoping", "profile": "spline", "size": 10, "overlap": 1.2})), Err(Failure::Input("overlap", _))));
-        // A plain shaft states its count: of the 4 teeth in the band at 16 mm, 1 still carries each way.
-        let plain = Spline::for_size(16.0, 1.0);
-        let sp = spline_print(&plain, 8.0, -7.2, pr.fit_sliding, pr.hole_comp, spline_roof(spline_top(&plain, pr.hole_comp), pr.bridge), false);
-        assert_eq!((spline_band(&plain), sp.carrying), (4, 1));
-        // All round, against the Shaft Spline's hub: 6 of its 14 teeth each way.
-        assert_eq!((plain.teeth - 1, sp.kept), (14, 6));
-        assert!(sp.fill.is_empty() && sp.relief.is_empty() && sp.hub_fill.is_empty());
+        // An overlap given is kept, as on main, and a length is as given.
+        let typed = plan_of(json!({"kind": "telescoping", "profile": "spline", "size": 10, "overlap": 2})).unwrap();
+        assert_eq!(typed.tele.unwrap().overlap, 20.0);
+        assert!(plan_of(json!({"kind": "telescoping", "profile": "spline", "size": 10, "length": 66})).is_ok());
+        // A plain shaft states its count, all round against the Shaft Spline's hub and in the band:
+        // at its default 6 mm 1 of its 4 teeth, at 16 mm 6 of 14 and 1 of the 4 in the band.
+        for (d, kept, total, carrying, band) in [(6.0, 1, 4, 0, 2), (16.0, 6, 14, 1, 4)] {
+            let v = json!({"profile": "spline", "size": d});
+            let plan = plan_of(v).unwrap();
+            let (s, sec) = (plan.spline.unwrap(), plan.segments[0].section);
+            let sp = spline_shape(&s, &sec, &plan, &Ctx::defaults());
+            assert_eq!((sp.kept, s.teeth - 1, sp.carrying, spline_band(&s)), (kept, total, carrying, band), "{d}");
+            assert!(sp.fill.is_empty() && sp.relief.is_empty() && sp.hub_fill.is_empty());
+            let (verdict, line) = grain::judge(&spline_teeth(&s, &sec, &plan, &Ctx::defaults()), grain::Y, "PETG");
+            assert_eq!(verdict, grain::Verdict::Weak, "{d}");
+            assert!(line.contains(&format!("{kept} of its {total} teeth carry each way in a Shaft Spline hub, measured along the turn, {carrying} of the {band} within 30° of the layers")), "{d}: {line}");
+        }
     }
 
     /// Points on the edge of what `f` holds, in the ring from `lo` to `hi` about the axis: a polar
@@ -2006,20 +1970,6 @@ mod tests {
             .collect()
     }
 
-    /// The way the edge through `p` runs, from the points of `pts` within `reach` of it: their
-    /// principal axis, if they are spread along one.
-    fn running(pts: &[P], p: P, reach: f64) -> Option<P> {
-        let near: Vec<P> = pts.iter().copied().filter(|q| (q[0] - p[0]).hypot(q[1] - p[1]) <= reach).collect();
-        if near.len() < 3 {
-            return None;
-        }
-        let n = near.len() as f64;
-        let (mx, my) = (near.iter().map(|q| q[0]).sum::<f64>() / n, near.iter().map(|q| q[1]).sum::<f64>() / n);
-        let (sxx, syy, sxy) = near.iter().fold((0.0, 0.0, 0.0), |a, q| (a.0 + (q[0] - mx).powi(2), a.1 + (q[1] - my).powi(2), a.2 + (q[0] - mx) * (q[1] - my)));
-        let th = 0.5 * (2.0 * sxy).atan2(sxx - syy);
-        Some([th.cos(), th.sin()])
-    }
-
     fn turned(p: P, a: f64) -> P {
         let (s, c) = a.sin_cos();
         [c * p[0] - s * p[1], s * p[0] + c * p[1]]
@@ -2030,7 +1980,7 @@ mod tests {
     const SPLINES: [(f64, f64); 9] = [(6.0, 1.0), (8.0, 1.0), (10.0, 1.0), (12.0, 1.0), (12.5, 0.8), (16.0, 1.0), (20.0, 1.0), (30.0, 1.0), (20.0, 2.0)];
 
     #[test]
-    fn a_splines_sections_go_together_one_way_the_fit_apart_and_carry_on_the_flanks_counted() {
+    fn a_splines_sections_go_together_one_way_the_fit_apart_and_bear_along_the_turn_as_counted() {
         let pr = Ctx::defaults().printer;
         for (d, m) in SPLINES {
             let s = Spline::for_size(d, m);
@@ -2054,14 +2004,19 @@ mod tests {
                 let step = 2.0 * PI / f64::from(s.teeth);
                 let ways: Vec<u32> = (0..s.teeth).filter(|&k| shaft.iter().all(|&p| sec.bore(turned(p, f64::from(k) * step)))).collect();
                 assert_eq!(ways, [0], "{w}");
-                // The flanks counted keep their mate the gap away over half main's flank height or
-                // more; those not counted do not.
+                // Which teeth bear, measured along the turn: each point of the shaft's edge turned
+                // about the axis, `dir`, by the involutes' play and 0.02 mm more at its radius, lands
+                // in the bore's wall where the flank there meets its wall as soon as an involute's
+                // would. Over a tooth, the height those points span; the teeth counted span half
+                // main's flank height (the hub's tips to the shaft's) or more, the others do not.
                 // A slip shaft's teeth within 30° of the layers; a plain shaft's all round, its
-                // wide master tooth on top (a pitch either side of 90°) with them.
+                // wide master tooth on top (a pitch either side of 90°) with them. Reported, not
+                // held to a number: the load reads weak at every size.
                 let height = sec.r - sec.tip_h;
                 let band = |a: &f64| a.sin().abs() < 0.5 - 1e-9;
                 let teeth: Vec<f64> = if pair { sec.centres.iter().copied().filter(band).collect() } else { sec.centres.iter().copied().chain([FRAC_PI_2]).collect() };
                 let window = |a: f64| if (a - FRAC_PI_2).abs() < 1e-9 { step } else { step / 2.0 };
+                let mut report = String::new();
                 for (k, dir) in [1.0, -1.0].into_iter().enumerate() {
                     let counted_at = if pair { &sp.carrying_at[k] } else { &sp.kept_at[k] };
                     if !pair {
@@ -2069,39 +2024,31 @@ mod tests {
                         let in_band: Vec<f64> = sp.kept_at[k].iter().copied().filter(band).collect();
                         assert_eq!(in_band, sp.carrying_at[k], "{w}");
                     }
-                    let mut kept: Vec<(f64, Vec<f64>)> = teeth.iter().map(|&a| (a, Vec::new())).collect();
-                    for (p, n) in shaft.iter().zip(&near) {
-                        let Some((dist, q)) = *n else { continue };
+                    let mut bearing: Vec<(f64, Vec<f64>)> = teeth.iter().map(|&a| (a, Vec::new())).collect();
+                    for p in &shaft {
                         let rho = p[0].hypot(p[1]);
-                        let push = (q[0] - p[0]) * -p[1] * dir + (q[1] - p[1]) * p[0] * dir;
-                        if (dist - sec.gap).abs() > SPLINE_GAP_TOLERANCE || push <= 0.0 || rho <= sec.root_s + 1e-6 {
-                            continue;
-                        }
-                        // The wall there runs with the shaft's face, not round a corner of it.
-                        let (Some(u), Some(v)) = (running(&shaft, *p, 0.05), running(&wall, q, 0.05)) else { continue };
-                        if (u[0] * v[1] - u[1] * v[0]).abs() > (10f64).to_radians().sin() {
+                        if rho <= sec.root_s + 1e-6 || sec.bore(turned(*p, dir * (sec.play + SPLINE_GAP_TOLERANCE / rho))) {
                             continue;
                         }
                         let th = p[1].atan2(p[0]);
-                        if let Some(t) = kept.iter_mut().find(|t| ((th - t.0 + PI).rem_euclid(2.0 * PI) - PI).abs() < window(t.0)) {
+                        if let Some(t) = bearing.iter_mut().find(|t| ((th - t.0 + PI).rem_euclid(2.0 * PI) - PI).abs() < window(t.0)) {
                             t.1.push(rho);
                         }
                     }
-                    for (a, mut radii) in kept {
+                    report += &format!(" turned {dir:+}:");
+                    for (a, mut radii) in bearing {
                         radii.sort_by(f64::total_cmp);
                         let span: f64 = radii.windows(2).map(|w| w[1] - w[0]).filter(|g| *g <= 0.06).sum();
                         let counted = counted_at.iter().any(|&c| (c - a).abs() < 1e-9);
                         let wanted = SPLINE_SHARE * height;
-                        assert!(if counted { span >= wanted - 0.05 } else { span <= wanted + 0.05 }, "{w}: the tooth at {:.1}° turned {dir}: {span:.2} mm kept, {wanted:.2} wanted, counted {counted}", a.to_degrees());
+                        assert!(if counted { span >= wanted - 0.05 } else { span <= wanted + 0.05 }, "{w}: the tooth at {:.1}° turned {dir}: bears over {span:.2} mm, {wanted:.2} wanted, counted {counted}", a.to_degrees());
+                        if counted {
+                            report += &format!(" {:.0}° {span:.2}", a.to_degrees());
+                        }
                     }
                 }
+                println!("{w}: of {} teeth, {} bear each way, of {height:.2} mm of flank:{report}", teeth.len(), if pair { sp.carrying } else { sp.kept });
                 if !pair {
-                    // Of its teeth all round, those that carry each way; of those within 30° of the
-                    // layers, the band's: the side teeth lose a flank to the 45° faces under them,
-                    // the whole tooth where less than two lines would be left (8 and 10 mm).
-                    let want = [(6.0, 1, 4, 0), (8.0, 1, 6, 0), (10.0, 3, 8, 0), (12.0, 5, 10, 1), (12.5, 5, 14, 0), (16.0, 6, 14, 1), (20.0, 10, 18, 2), (30.0, 14, 28, 2)];
-                    let want = if m == 2.0 { (20.0, 5, 8, 1) } else { *want.iter().find(|x| x.0 == d).unwrap() };
-                    assert_eq!((sp.kept, s.teeth - 1, sp.carrying), (want.1, want.2, want.3), "{w}");
                     // Cut only: inside main's shaft.
                     for i in 0..=200 {
                         for j in 0..=200 {
