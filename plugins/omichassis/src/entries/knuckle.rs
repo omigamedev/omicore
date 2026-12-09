@@ -874,7 +874,7 @@ fn build_chub(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, out: &mut Val
         "their sides beside the kingpin's hole, 2 × {} by {} mm, carry across their layers {:.2} times what the plain jaw's carry along them",
         mm(lig),
         mm(C_HUB_JAW),
-        (share * 100.0).floor() / 100.0
+        share
     );
     let pulled = if share >= 1.0 { pulled } else { pulled.short(pull_how) };
     run.layers(ctx.grain("flat on its spine").load(jaws).load(grain::bend("the bottom jaw, pushed at the kingpin along it and across it", grain::Z)).load(pulled).load(grain::hoop("the kingpin's holes", kk).walled(jaw_r - held / 2.0, pr.line)).load(grain::hoop("the pin boss's bore", grain::X).walled(rb - bore / 2.0, pr.line)).load(grain::thread("the camber stud's seat", grain::Z)));
