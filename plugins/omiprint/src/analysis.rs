@@ -1448,8 +1448,10 @@ fn slice_step(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> f64 {
 /// with nothing under it in the slice below starts in mid-air unless it is within
 /// [`HELD_REACH_STEPS`] steps of material that has: of its own piece of the slice, where the cells
 /// joining them are not sampled, and wherever material joins them. A run of material further out is
-/// an edge facing down that climbs too little, at any turn of the body; but over a face leaning
-/// past 78.7°, or a flat ceiling, it is the face pass's (an overhang, a bridge or a shelf).
+/// an edge facing down that climbs too little, at any turn of the body: held at one end only, it
+/// starts in mid-air; held at either end, it is a bridge, an error where its span along the edge is
+/// past the longest bridge. Over a face leaning past 78.7°, or a flat ceiling, it is the face
+/// pass's (an overhang, a bridge or a shelf).
 fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
     let (u, v) = print_axes(up);
     let (lo, hi) = mesh.range(up);
@@ -1557,6 +1559,10 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
             // Held: on or beside material in the slice below, within the overhang's reach (a
             // square's reach: the slice below dilated along its rows, then its columns).
             let held = dilate(prev, nx, ny, reach);
+            // The cells the outline crosses: material too thin for a cell's centre to sample (the
+            // first slice of a level edge, the tip of a coil's wire), which joins what the centres
+            // sample apart to what holds it. They only join: held and reported cells are centres.
+            let edge = traced(&segs, (x0, y0, cell, nx, ny));
             // Cells with nothing under them, in pieces; a piece that touches no held cell floats.
             let mut seen = vec![false; nx * ny];
             for start in 0..nx * ny {
@@ -1566,7 +1572,7 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
                 let mut stack = vec![start];
                 seen[start] = true;
                 let mut cells = Vec::new();
-                let mut touches = false;
+                let mut contacts = Vec::new();
                 while let Some(k) = stack.pop() {
                     cells.push(k);
                     let (x, j) = (k % nx, k / nx);
@@ -1576,17 +1582,18 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
                             continue;
                         }
                         let m = jj as usize * nx + xx as usize;
-                        if !grid[m] {
+                        if !grid[m] && !edge[m] {
                             continue;
                         }
                         if held[m] {
-                            touches = true;
+                            contacts.push(m);
                         } else if !seen[m] {
                             seen[m] = true;
                             stack.push(m);
                         }
                     }
                 }
+                let touches = !contacts.is_empty();
                 // Whether held material lies within `far` of a cell: any, or (`piece`) only of the
                 // cell's own piece of the slice.
                 let near_held = |k: usize, piece: Option<&[usize]>| -> bool {
@@ -1599,7 +1606,7 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
                                 continue;
                             }
                             let m = jj as usize * nx + xx as usize;
-                            if !grid[m] || !held[m] {
+                            if !(grid[m] || edge[m]) || !held[m] {
                                 continue;
                             }
                             match (own, piece) {
@@ -1611,26 +1618,81 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
                     }
                     false
                 };
-                let cells: Vec<usize> = if touches {
+                let centre: Vec<usize> = cells.iter().copied().filter(|&k| grid[k]).collect();
+                // What starts in mid-air, how far it reaches past what holds it (none: held
+                // nowhere), and what bridges past the limit between material holding it at either
+                // end, the longest span.
+                let mut hanging: Vec<usize> = Vec::new();
+                let mut past = 0.0f64;
+                let mut spanning: Vec<usize> = Vec::new();
+                let mut longest = 0.0f64;
+                if touches {
                     // Joined to held material: what reaches too far from it, over faces that lean
-                    // within the limit.
+                    // within the limit, is a bridge where held at either end, else in mid-air.
                     let mask = ceilings.get_or_insert_with(|| ceiling_cells(mesh, &steep, &spans, z, step, (u, v), (x0, y0, cell, nx, ny)));
-                    cells.into_iter().filter(|&k| !mask[k] && !near_held(k, None)).collect()
+                    let out_far: Vec<usize> = centre.into_iter().filter(|&k| !mask[k] && !near_held(k, None)).collect();
+                    if !out_far.is_empty() {
+                        // It reaches as far as the held cells beside it that stand on nothing (the
+                        // overhang's reach), up to that reach from it; what holds it is the material
+                        // beside those that stands on the slice below.
+                        let mut depth = vec![u8::MAX; nx * ny];
+                        let mut nodes = cells.clone();
+                        for &k in &cells {
+                            depth[k] = 0;
+                        }
+                        let mut on = Vec::new();
+                        let mut at = 0;
+                        while at < nodes.len() {
+                            let k = nodes[at];
+                            at += 1;
+                            let (x, j) = ((k % nx) as i64, (k / nx) as i64);
+                            for (dx, dy) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1)] {
+                                let (xx, jj) = (x + dx, j + dy);
+                                if xx < 0 || jj < 0 || xx >= nx as i64 || jj >= ny as i64 {
+                                    continue;
+                                }
+                                let m = jj as usize * nx + xx as usize;
+                                if !(grid[m] || edge[m]) || depth[m] != u8::MAX {
+                                    continue;
+                                }
+                                if prev[m] {
+                                    on.push(m);
+                                } else if held[m] && (depth[k] as usize) <= reach {
+                                    depth[m] = depth[k] + 1;
+                                    nodes.push(m);
+                                }
+                            }
+                        }
+                        // Spans run between the middles of the cells that hold it, half a cell
+                        // into the material either side: a cell less, within a cell's sampling.
+                        for (k, (span, from)) in out_far.iter().zip(bridged(&nodes, &on, &out_far, (nx, ny, cell))) {
+                            match span.map(|s| s - cell) {
+                                Some(s) if s <= lim.bridge + cell => {}
+                                Some(s) => {
+                                    spanning.push(*k);
+                                    longest = longest.max(s);
+                                }
+                                None => {
+                                    hanging.push(*k);
+                                    past = past.max(from);
+                                }
+                            }
+                        }
+                    }
                 } else {
                     // Touching none held, sampled apart from it: held where all of it is within
                     // reach of held material of its own piece, the tip of a coil's wire.
                     let (root, _) = regions.get_or_insert_with(|| pieces_held(&segs, &edges, &pairs, &grid, &held, &owner));
-                    if cells.iter().all(|&k| near_held(k, Some(root))) {
-                        Vec::new()
-                    } else {
-                        cells
+                    if !centre.iter().all(|&k| near_held(k, Some(root))) {
+                        hanging = centre;
+                        past = f64::INFINITY;
                     }
-                };
-                if !cells.is_empty() {
-                    let area = cells.len() as f64 * cell * cell;
+                }
+                // Where cells lie: their middle, their box, their area.
+                let place = |cells: &[usize]| {
                     let (mut cx, mut cy) = (0.0, 0.0);
                     let (mut xl, mut xh, mut yl, mut yh) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
-                    for &k in &cells {
+                    for &k in cells {
                         let (x, y) = (x0 + ((k % nx) as f64 + 0.5) * cell, y0 + ((k / nx) as f64 + 0.5) * cell);
                         cx += x;
                         cy += y;
@@ -1641,25 +1703,51 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
                     }
                     let n = cells.len() as f64;
                     let to_world = |a: f64, b: f64| crate::geom::add(crate::geom::add(scale(u, a), scale(v, b)), scale(up, z));
-                    let at = to_world(cx / n, cy / n);
                     let (c1, c2) = (to_world(xl, yl), to_world(xh, yh));
-                    let lo3 = [0, 1, 2].map(|k| c1[k].min(c2[k]));
-                    let hi3 = [0, 1, 2].map(|k| c1[k].max(c2[k]));
-                    let h = round1(z - bed);
+                    (to_world(cx / n, cy / n), [0, 1, 2].map(|k| c1[k].min(c2[k])), [0, 1, 2].map(|k| c1[k].max(c2[k])), round2(n * cell * cell))
+                };
+                let h = round1(z - bed);
+                if !hanging.is_empty() {
+                    let (at, lo3, hi3, area) = place(&hanging);
+                    let held_by = if past.is_finite() {
+                        format!("held at one end only, reaching {} mm past what holds it", round1(past))
+                    } else {
+                        "held at neither end".into()
+                    };
                     out.push(Problem {
                         kind: "mid-air",
                         severity: Severity::Error,
-                        what: format!("material starts in mid-air {h} mm above the bed: a point or an edge facing down"),
+                        what: format!("material starts in mid-air {h} mm above the bed: a point or an edge facing down, {held_by}"),
                         at,
                         lo: lo3,
                         hi: hi3,
                         value: h,
                         limit: 0.0,
                         unit: "mm",
-                        area: round2(area),
+                        area,
                         fixes: vec![
                             "give it a 45° cone or slope down to the part below".into(),
                             "turn the part so that it starts on the bed".into(),
+                            format!("split the part at {h} mm above the bed"),
+                        ],
+                    });
+                }
+                if !spanning.is_empty() {
+                    let (at, lo3, hi3, area) = place(&spanning);
+                    out.push(Problem {
+                        kind: "bridge",
+                        severity: Severity::Error,
+                        what: format!("an edge facing down starts {h} mm above the bed, held at either end, and bridges {} mm between them, past the {} mm limit", round1(longest), round1(lim.bridge)),
+                        at,
+                        lo: lo3,
+                        hi: hi3,
+                        value: round1(longest),
+                        limit: round1(lim.bridge),
+                        unit: "mm",
+                        area,
+                        fixes: vec![
+                            format!("put a rib or a 45° slope under it, so that no span is over {} mm", round1(lim.bridge)),
+                            "turn the part so that the edge climbs from where it is held".into(),
                             format!("split the part at {h} mm above the bed"),
                         ],
                     });
@@ -1671,6 +1759,131 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
         z += step;
     }
     out
+}
+
+/// The cells of a grid (`x0`, `y0`, `cell`, `nx`, `ny`) that the segments pass through, each
+/// sampled every quarter cell.
+fn traced(segs: &[([f64; 2], [f64; 2])], grid: (f64, f64, f64, usize, usize)) -> Vec<bool> {
+    let (x0, y0, cell, nx, ny) = grid;
+    let mut on = vec![false; nx * ny];
+    for (a, b) in segs {
+        let n = ((b[0] - a[0]).hypot(b[1] - a[1]) / (cell / 4.0)).ceil().max(1.0) as usize;
+        for i in 0..=n {
+            let s = i as f64 / n as f64;
+            let (x, y) = ((a[0] + s * (b[0] - a[0]) - x0) / cell, (a[1] + s * (b[1] - a[1]) - y0) / cell);
+            if x >= 0.0 && y >= 0.0 && (x as usize) < nx && (y as usize) < ny {
+                on[y as usize * nx + x as usize] = true;
+            }
+        }
+    }
+    on
+}
+
+/// Of a piece of a slice with nothing under it (`group`, cells of a grid `nx` by `ny` of `cell`),
+/// held where it meets `contacts` (held cells beside it): for each of `targets`, the shortest span
+/// through the piece between two places that hold it at either end, if any, and how far it is
+/// through the piece from the nearest place that holds it. The held cells beside the piece fall in
+/// clusters; two of them hold a cell at either end of a bridge when they lie at least half the way
+/// along it apart, as the supports of a level edge do, and the two sides of a cantilever's root do
+/// not. Distances run through the piece's cells, so a curved edge counts its length.
+fn bridged(group: &[usize], contacts: &[usize], targets: &[usize], grid: (usize, usize, f64)) -> Vec<(Option<f64>, f64)> {
+    use std::cmp::Reverse;
+    let (nx, ny, cell) = grid;
+    let n = nx * ny;
+    let neighbours = |k: usize| {
+        let (x, j) = ((k % nx) as i64, (k / nx) as i64);
+        // Sixteen ways, so that a path along a line at any angle is within 3% of its length.
+        [(-1i64, 0i64), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1), (1, 2), (2, 1), (-1, 2), (-2, 1), (1, -2), (2, -1), (-1, -2), (-2, -1)].into_iter().filter_map(move |(dx, dy)| {
+            let (xx, jj) = (x + dx, j + dy);
+            (xx >= 0 && jj >= 0 && xx < nx as i64 && jj < ny as i64).then(|| (jj as usize * nx + xx as usize, cell * ((dx * dx + dy * dy) as f64).sqrt()))
+        })
+    };
+    // The contacts in clusters, the largest first, no more than 24.
+    let mut label = vec![u32::MAX; n];
+    let mut is_contact = vec![false; n];
+    for &k in contacts {
+        is_contact[k] = true;
+    }
+    let mut clusters: Vec<Vec<usize>> = Vec::new();
+    for &s in contacts {
+        if label[s] != u32::MAX {
+            continue;
+        }
+        let id = clusters.len() as u32;
+        label[s] = id;
+        let (mut stack, mut members) = (vec![s], Vec::new());
+        while let Some(k) = stack.pop() {
+            members.push(k);
+            for (m, w) in neighbours(k) {
+                if w < 1.5 * cell && is_contact[m] && label[m] == u32::MAX {
+                    label[m] = id;
+                    stack.push(m);
+                }
+            }
+        }
+        clusters.push(members);
+    }
+    clusters.sort_by_key(|c| Reverse(c.len()));
+    clusters.truncate(24);
+    // Each cluster's distance through the piece to each of its cells.
+    let mut index = vec![u32::MAX; n];
+    for (i, &k) in group.iter().enumerate() {
+        index[k] = i as u32;
+    }
+    let dist: Vec<Vec<f64>> = clusters.iter().map(|c| {
+        let mut d = vec![f64::INFINITY; group.len()];
+        let mut heap = std::collections::BinaryHeap::new();
+        for &s in c {
+            for (m, w) in neighbours(s) {
+                let i = index[m];
+                if i != u32::MAX && w < d[i as usize] {
+                    d[i as usize] = w;
+                    heap.push(Reverse((w.to_bits(), i)));
+                }
+            }
+        }
+        while let Some(Reverse((wb, i))) = heap.pop() {
+            let w = f64::from_bits(wb);
+            if w > d[i as usize] {
+                continue;
+            }
+            for (m, step) in neighbours(group[i as usize]) {
+                let j = index[m];
+                if j != u32::MAX && w + step < d[j as usize] {
+                    d[j as usize] = w + step;
+                    heap.push(Reverse(((w + step).to_bits(), j)));
+                }
+            }
+        }
+        d
+    }).collect();
+    // How far apart each two clusters lie.
+    let pos = |k: usize| ((k % nx) as f64 * cell, (k / nx) as f64 * cell);
+    let apart: Vec<Vec<f64>> = clusters.iter().map(|a| clusters.iter().map(|b| {
+        let mut least = f64::INFINITY;
+        for &p in a {
+            let (px, py) = pos(p);
+            for &q in b {
+                let (qx, qy) = pos(q);
+                least = least.min((px - qx).hypot(py - qy));
+            }
+        }
+        least
+    }).collect()).collect();
+    targets.iter().map(|&t| {
+        let i = index[t] as usize;
+        let from = dist.iter().map(|d| d[i]).fold(f64::INFINITY, f64::min);
+        let mut span: Option<f64> = None;
+        for a in 0..clusters.len() {
+            for b in a + 1..clusters.len() {
+                let s = dist[a][i] + dist[b][i];
+                if s.is_finite() && apart[a][b] >= s / 2.0 && span.is_none_or(|x| s < x) {
+                    span = Some(s);
+                }
+            }
+        }
+        (span, from)
+    }).collect()
 }
 
 /// The cells (a grid `nx` by `ny` of `cell`, from `x0`, `y0` along `axes`) over a triangle of
@@ -2524,6 +2737,14 @@ mod tests {
         r.problems.into_iter().filter(|p| p.kind == "mid-air").collect()
     }
 
+    /// What starts in mid-air (its height) and what bridges (its span), each with its severity.
+    fn starts(m: &Mesh) -> (Vec<f64>, Vec<(f64, Severity)>) {
+        let r = check(m, UP, 0.0, &limits(), &Hints::default(), Passes { walls: false, slices: true, necks: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
+        let hang = r.problems.iter().filter(|p| p.kind == "mid-air").map(|p| p.value).collect();
+        let span = r.problems.iter().filter(|p| p.kind == "bridge").map(|p| (p.value, p.severity)).collect();
+        (hang, span)
+    }
+
     #[test]
     fn a_coil_climbing_from_the_bed_starts_nowhere_in_mid_air_however_it_is_turned() {
         // OmiChassis' default printed spring: a 5.7 mm diamond at 12.15 mm, 14.94 mm a turn, four
@@ -2568,28 +2789,32 @@ mod tests {
     }
 
     #[test]
-    fn a_ridge_climbing_too_little_or_lying_level_starts_in_mid_air_however_it_is_turned() {
+    fn a_ridge_climbing_too_little_or_lying_level_hangs_from_one_end_or_bridges_between_two_however_it_is_turned() {
         // A post on the bed with a diamond bar 20 mm out of its side, its lower edge climbing 1°
-        // (11.5 mm of new edge a layer) or 3° (3.8 mm), and a bar lying level 40 mm between two
-        // posts. No face leans past 45°, and each slice of the bar reaches far past the slice
-        // below: an edge facing down, in mid-air at every turn, whether or not the cells sampling
-        // it join it to the post.
+        // (11.5 mm of new edge a layer) or 3° (3.8 mm), or lying level: no face leans past 45°,
+        // and each slice of the bar reaches far past what holds it at one end only: in mid-air at
+        // every turn, the level one 20 mm past its post.
         let post = |x: f64| cuboid([x - 2.0, -2.0, 0.0], [x + 2.0, 2.0, 12.0]);
-        let climbing = |deg: f64| join(&[post(0.0), diamond_bar(2.0, 5.0, 22.0, 5.0 + 20.0 * deg.to_radians().tan())]);
-        let level = join(&[post(-22.0), post(22.0), diamond_bar(-20.0, 5.0, 20.0, 5.0)]);
-        for (what, m) in [("1°", climbing(1.0)), ("3°", climbing(3.0)), ("level", level)] {
+        let out = |deg: f64| join(&[post(0.0), diamond_bar(2.0, 5.0, 22.0, 5.0 + 20.0 * deg.to_radians().tan())]);
+        // A bar lying level between two posts `gap` apart: held at either end, a bridge as long as
+        // the gap, within the 5 mm limit at 4 and 5 mm, past it at 6 and 40.
+        let between = |gap: f64| join(&[post(-gap / 2.0 - 2.0), post(gap / 2.0 + 2.0), diamond_bar(-gap / 2.0, 5.0, gap / 2.0, 5.0)]);
+        let turns = [0.0, 5.0, 7.0, 10.0, 14.0, 20.0, 30.0, 45.0];
+        for (what, m, bridge) in [("1°", out(1.0), None), ("3°", out(3.0), None), ("level, 20 out", out(0.0), None), ("4 between", between(4.0), Some(None)), ("5 between", between(5.0), Some(None)), ("6 between", between(6.0), Some(Some(6.0))), ("40 between", between(40.0), Some(Some(40.0)))] {
             for mesh in [m.clone(), unwelded(&m)] {
-                for deg in [0.0, 5.0, 7.0, 10.0, 14.0, 20.0, 30.0, 45.0] {
-                    let found = mid_air(&turned(&mesh, deg), 0.0);
-                    assert!(found.iter().any(|p| p.value >= 5.0 && p.value <= 6.5), "{what} turned {deg}°: {found:?}");
+                for deg in turns {
+                    let (hang, span) = starts(&turned(&mesh, deg));
+                    match bridge {
+                        None => assert!(!hang.is_empty() && hang.iter().all(|h| (5.0..=6.5).contains(h)) && span.is_empty(), "{what} turned {deg}°: {hang:?} {span:?}"),
+                        Some(None) => assert!(hang.is_empty() && span.is_empty(), "{what} turned {deg}°: {hang:?} {span:?}"),
+                        Some(Some(gap)) => assert!(hang.is_empty() && span.len() == 1 && span[0].1 == Severity::Error && (span[0].0 - gap).abs() <= 0.03 * gap + 0.2, "{what} turned {deg}°: {hang:?} {span:?}"),
+                    }
                 }
             }
         }
         // The same bar climbing 11°, as a printed spring's wire does, prints on its own edge.
-        let steep = join(&[post(0.0), diamond_bar(2.0, 5.0, 22.0, 5.0 + 20.0 * 11f64.to_radians().tan())]);
-        for deg in [0.0, 5.0, 7.0, 10.0, 14.0, 20.0, 30.0, 45.0] {
-            let found = mid_air(&turned(&steep, deg), 0.0);
-            assert!(found.is_empty(), "11° turned {deg}°: {found:?}");
+        for deg in turns {
+            assert_eq!(starts(&turned(&out(11.0), deg)), (Vec::new(), Vec::new()), "11° turned {deg}°");
         }
     }
 
@@ -2606,27 +2831,31 @@ mod tests {
     }
 
     #[test]
-    fn omidrive_s_cross_starts_nowhere_in_mid_air_and_its_yoke_s_ears_and_slipper_spring_s_end_do_however_they_are_turned() {
+    fn omidrive_s_cross_starts_nowhere_its_yoke_s_ears_hang_and_its_slipper_spring_s_end_bridges_however_they_are_turned() {
+        let turns = [0.0, 5.0, 7.0, 10.0, 14.0, 20.0, 30.0, 45.0];
         // As SolidCraft meshes them for the print check, each turned as it prints, then about its
         // up. OmiDrive's U-joint cross (0.02 mm): tips of its slices sampled apart from the rest,
         // all within reach of it.
         let cross = fixture(include_bytes!("fixtures/ujoint-cross.bin"));
-        for deg in [0.0, 5.0, 7.0, 10.0, 14.0, 20.0, 30.0, 45.0] {
-            let found = mid_air(&turned(&cross, deg), 0.0);
-            assert!(found.is_empty(), "cross turned {deg}°: {found:?}");
+        for deg in turns {
+            assert_eq!(starts(&turned(&cross, deg)), (Vec::new(), Vec::new()), "cross turned {deg}°");
         }
         // The double U-joint's centre yoke (0.02 mm) lies on its side, its ears' undersides 45°
         // roofs meeting in a level edge 4.59 mm over the bed, reaching 7.1 and 7.8 mm out from the
-        // 3.2 mm its middle stands on. The dual slipper's spring (0.071 mm): its last turn closed,
-        // the wire's lower edge level at 21.33 mm for 137° round (12 mm at its 5.12 mm radius), the
-        // turn below rising to meet it only at the far end, 2.6 mm under it where it starts. Edges
-        // facing down, in mid-air whichever way they are turned.
-        for (what, bytes, lo, hi) in [("centre yoke", &include_bytes!("fixtures/ujoint-centre-yoke.bin")[..], 4.5, 5.0), ("slipper spring", &include_bytes!("fixtures/slipper-spring.bin")[..], 21.3, 22.0)] {
-            let m = fixture(bytes);
-            for deg in [0.0, 5.0, 7.0, 10.0, 14.0, 20.0, 30.0, 45.0] {
-                let found = mid_air(&turned(&m, deg), 0.0);
-                assert!(!found.is_empty() && found.iter().all(|p| p.value >= lo && p.value <= hi), "{what} turned {deg}°: {found:?}");
-            }
+        // 3.2 mm its middle stands on, held at that end only: each in mid-air.
+        let yoke = fixture(include_bytes!("fixtures/ujoint-centre-yoke.bin"));
+        for deg in turns {
+            let (hang, span) = starts(&turned(&yoke, deg));
+            assert!(hang.len() == 2 && hang.iter().all(|h| (4.5..=5.0).contains(h)) && span.is_empty(), "yoke turned {deg}°: {hang:?} {span:?}");
+        }
+        // The dual slipper's spring (0.071 mm): its last turn closed, the wire's lower edge level at
+        // 21.33 mm for 137° round (12.2 mm at its 5.12 mm radius), held where it leaves the
+        // climbing wire and where the turn below rises to meet it: a bridge of about 12 mm, past
+        // the 5 mm limit.
+        let spring = fixture(include_bytes!("fixtures/slipper-spring.bin"));
+        for deg in turns {
+            let (hang, span) = starts(&turned(&spring, deg));
+            assert!(hang.is_empty() && span.len() == 1 && span[0].1 == Severity::Error && (11.8..=12.8).contains(&span[0].0), "slipper spring turned {deg}°: {hang:?} {span:?}");
         }
     }
 

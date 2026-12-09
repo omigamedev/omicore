@@ -634,16 +634,22 @@ reads it.
   its coil starting in mid-air, at every chord and on either end. They were the slice pass's: it
   samples each slice on 0.2 mm cells, and each slice of the wire ends in a tip thinner than a
   cell, its lower edge climbing 11° from the bed, so the grid caught a cell or two of the tip apart
-  from the rest, at one height or another as the coil is turned. A group of cells that touches
-  none held below is now held when the slice's outline joins it to cells that are (the slice's
-  segments followed round from mesh edge to mesh edge, the mesh's corners welded by position), so
-  the tip of a piece held elsewhere is not in mid-air; a piece of material whose outline holds no
-  held cell still starts in mid-air (OmiPrint's tests turn a coil standing on the bed, the same
-  coil lifted over a pad, and a bar hung over a block through several angles: each keeps its
-  verdict).
-  OmiChassis' printed shock springs (245 errors in 30 cases) read none, and so do OmiDrive's
-  slipper spring (5) and its U-joint cross and centre yoke (1 each; the same cross read none in
-  another case until it was turned). `print-check-slipper-gearbox` pins each body's chord.
+  from the rest, at one height or another as the coil is turned. The slice's outline now joins
+  them: the cells its segments cross count as material that joins (not as material that holds),
+  and the slice's pieces are followed round from mesh edge to mesh edge. A group joined to held
+  material at one end only is held within ten layers (2 mm) of it, as the tip of a coil's 11°
+  wire, and starts in mid-air further out; joined at either end (held cells beside it in two
+  clusters at least half its length apart), it is an edge facing down bridging between them, its
+  span measured through the group's cells (sixteen ways, within 3%), an error past the 5 mm
+  bridge. A group joined to nothing starts in mid-air. OmiPrint's tests turn each through eight
+  angles, welded and not: a level bar 4 or 5 mm between two posts reads nothing, 6 and 40 mm a
+  bridge of 5.9 to 6.1 and 39.8 to 40.9; a bar 20 mm out of one post, or climbing 1° or 3°, hangs.
+  OmiChassis' printed shock springs (245 errors in 30 cases) read none, and so does OmiDrive's
+  U-joint cross. OmiDrive keeps 16 mid-air errors, every one an ear of a U-joint yoke whose 45°
+  undersides meet in a level edge held only at the yoke's middle, and 13 bridges from edges facing
+  down: the axle housings' webs over a channel beside their cavity (5.8 to 7.5 mm), the large-bore
+  cross's webs (6.7) and the slipper spring's closed last turn (12.8). `print-check-slipper-gearbox`
+  pins each body's chord and its spring's one error, that bridge.
 - **Below the bed.** A body reaching below its print face by no more than twice its mesh's chord,
   on a mesh that is not exact, is a warning, not an error: its facets, not the part (OmiDrive's
   keyed shaft, 0.053 mm below at a 0.03 chord); deeper, or on an exact mesh, an error.
