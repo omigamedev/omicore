@@ -29,7 +29,7 @@
     "model": {
       "body_count": 21,
       "total": {
-        "volume_mm3": 58961.75
+        "volume_mm3": 59161.28
       },
       "bodies": [
         {
@@ -50,7 +50,7 @@
         },
         {
           "name": "Servo saver horn",
-          "volume_mm3": 4315.501,
+          "volume_mm3": 4515.029,
           "bbox": {
             "min": [
               -22.3819,

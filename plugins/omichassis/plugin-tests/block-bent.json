@@ -19,7 +19,25 @@
       "body_count": 1,
       "total": {
         "volume_mm3": 3726.652
-      }
+      },
+      "bodies": [
+        {
+          "name": "Bent beam 4-5 x 10 53.13°",
+          "volume_mm3": 3726.652,
+          "bbox": {
+            "min": [
+              -34.5,
+              -4.5,
+              0.0
+            ],
+            "max": [
+              28.5001,
+              36.5,
+              7.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

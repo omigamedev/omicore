@@ -18,7 +18,25 @@
       "body_count": 1,
       "total": {
         "volume_mm3": 3295.629
-      }
+      },
+      "bodies": [
+        {
+          "name": "Plate 5 x 3 x 10",
+          "volume_mm3": 3295.629,
+          "bbox": {
+            "min": [
+              -24.5,
+              -14.5,
+              0.0
+            ],
+            "max": [
+              24.5,
+              14.5,
+              3.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

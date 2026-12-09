@@ -60,7 +60,7 @@ pub fn entry() -> Entry {
             .link(readme::ACKERMANN),
         num("ackermann", "Ackermann (%)", 100.0, -50.0, 150.0).help("How far the inside wheel turns past the outside one: 100 is Ackermann's, every wheel round one centre; 0 parallel; below 0 anti-Ackermann, for racing").link(readme::ACKERMANN),
         num("lock", "Lock (°)", 30.0, 10.0, 45.0).help("How far the inside wheel steers at full lock, degrees: the range the arms are solved over and the reply's table runs to"),
-        num("arm", "Steering arm (mm, 0 = from the scale)", 0.0, 0.0, 50.0).help("From the kingpin to the tie rod's ball, in mm: the knuckles' arms and the bellcranks' output arms. 0: 15 at 1/10, and with bellcranks long enough to put the servo saver's ball seats past its spokes, 12 on a standard servo's 25T spline").link(readme::STEERING),
+        num("arm", "Steering arm (mm, 0 = from the scale)", 0.0, 0.0, 50.0).help("From the kingpin to the tie rod's ball, in mm: the knuckles' arms and the bellcranks' output arms. 0: 15 at 1/10, as a kingpin knuckle's from the scale, and with bellcranks long enough to put the servo saver's ball seats past its spokes, 12 on a standard servo's 25T spline").link(readme::STEERING),
         always(knuckle::entry().field("steer").expect("the knuckle's tie rod").clone()),
         choice("servo", "Servo", "standard", &SERVOS).help("The servo the saver goes on, from its makers' drawings").link(readme::SAVER).section("Servo saver"),
         choice("horn", "Saver on the servo", "printed", &HORNS).help("How the saver holds the servo's output: a printed spline, or the servo's own horn screwed to it").link(readme::SAVER),
@@ -138,16 +138,36 @@ impl Saver {
             .collect()
     }
 
-    /// Where one side of the spoke leaving the hub at angle `a` meets the hub and the ring: the
-    /// side round from it (`side` 1) or back (-1), half the spoke's thickness off its line.
-    pub fn spoke_side(&self, a: f64, side: f64) -> ([f64; 2], [f64; 2]) {
+    /// The radius the pockets' inner arcs are drawn at: the hub's, or, where a spoke is so skewed
+    /// that the side of it away from the axis passes the hub's circle by (a 25T spline's hub, 5.4
+    /// mm round, its side's line 5.59 mm from the axis at its nearest), 0.05 mm inside where that
+    /// side passes, so both sides meet the arc. (Drawn to the hub's circle, the side's end was off
+    /// the arc, and the sketch, closed on it, tilted the side 1.5°: the spoke tapered to 0.71 mm.)
+    pub fn root(&self) -> f64 {
+        let (o, d) = self.side_line(0.0, -1.0);
+        let nearest = (o[0] * d[1] - o[1] * d[0]).abs();
+        self.hub.max(nearest + 0.05)
+    }
+
+    /// One side of the spoke leaving the hub at angle `a`: a point on it and its way, from the
+    /// hub towards the ring, the side round from the spoke's line (`side` 1) or back (-1), half the
+    /// spoke's thickness off it.
+    fn side_line(&self, a: f64, side: f64) -> ([f64; 2], [f64; 2]) {
         let p = [self.hub * a.cos(), self.hub * a.sin()];
         let q = [self.inner * (a + self.skew).cos(), self.inner * (a + self.skew).sin()];
         let len = (q[0] - p[0]).hypot(q[1] - p[1]);
         let d = [(q[0] - p[0]) / len, (q[1] - p[1]) / len];
         // Square to the line, round the hub's way.
         let off = [-d[1] * side * self.spoke / 2.0, d[0] * side * self.spoke / 2.0];
-        let o = [p[0] + off[0], p[1] + off[1]];
+        ([p[0] + off[0], p[1] + off[1]], d)
+    }
+
+    /// Where one side of the spoke leaving the hub at angle `a` meets the pockets' inner arc
+    /// ([`Saver::root`]) and the ring: the side round from it (`side` 1) or back (-1), half the
+    /// spoke's thickness off its line.
+    pub fn spoke_side(&self, a: f64, side: f64) -> ([f64; 2], [f64; 2]) {
+        let (o, d) = self.side_line(a, side);
+        let len = (self.inner * (a + self.skew).cos() - self.hub * a.cos()).hypot(self.inner * (a + self.skew).sin() - self.hub * a.sin());
         // Along the side from o, the point at radius r nearest `near`.
         let meet = |r: f64, near: f64| {
             let b = o[0] * d[0] + o[1] * d[1];
@@ -156,7 +176,7 @@ impl Saver {
             let t = [-b - root, -b + root].into_iter().min_by(|x, y| (x - near).abs().total_cmp(&(y - near).abs())).unwrap_or(near);
             [o[0] + d[0] * t, o[1] + d[1] * t]
         };
-        (meet(self.hub, 0.0), meet(self.inner, len))
+        (meet(self.root(), 0.0), meet(self.inner, len))
     }
 }
 
@@ -220,6 +240,26 @@ fn kingpins_for(half: f64, arm: f64) -> f64 {
     2.0 * (half + 3.5 * arm)
 }
 
+/// The shortest arm a bellcrank takes: the saver is the right bellcrank, and its arms' ball seats
+/// stand past its spokes, on its arms, their pilots walled, so the spokes bend between the servo
+/// and the linkage. Arms from the scale reach that far.
+fn bellcrank_least(saver: &Saver, ball: &Ball, ctx: &Ctx) -> f64 {
+    saver.inner + pilot(ball.thread(), ctx.printer.hole_comp) / 2.0 + SEAT_WALL
+}
+
+/// The steering arm the steering's form makes from the scale with its linkage, servo and saver
+/// left as they come and the ball joints `ball`, `diameter` and `bought_ball`: 15 mm at 1/10, and
+/// on the bellcranks no shorter than their saver takes (12 on a standard servo's 25T spline). A
+/// kingpin knuckle's arm from the scale starts here, so that the two from the scale go together.
+pub fn arm_from_scale(ball: &str, diameter: f64, bought_ball: &str, ctx: &Ctx) -> Result<f64, Failure> {
+    let (e, values) = (entry(), json!({"ball": ball, "diameter": diameter, "bought_ball": bought_ball}));
+    let q = Params::check(&e, &values)?;
+    let servo = servo::servo(q.choice("servo")).ok_or_else(|| Failure::Input("servo", "is not a servo the saver knows".into()))?;
+    let rack = q.choice("mechanism") == "rack";
+    let least = bellcrank_least(&saver_of(&q, ctx, &servo)?, &balljoint::ball_of(&q, ctx)?, ctx);
+    Ok(super::sized(0.0, 15.0, if rack { 5.0 } else { up_to(least.max(5.0), 0.5) }, 0.5, ctx.scale))
+}
+
 /// `least`, rounded up to the step a size from the scale is rounded to.
 fn up_to(least: f64, step: f64) -> f64 {
     (least / step - 1e-9).ceil() * step
@@ -231,10 +271,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     let servo = servo::servo(p.choice("servo")).ok_or_else(|| Failure::Input("servo", "is not a servo the saver knows".into()))?;
     let saver = saver_of(p, ctx, &servo)?;
     let ball = balljoint::ball_of(p, ctx)?;
-    // The saver is the right bellcrank: its arms' ball seats stand past its spokes, on its arms,
-    // their pilots walled, so the spokes bend between the servo and the linkage. Arms from the
-    // scale reach that far.
-    let least = saver.inner + pilot(ball.thread(), ctx.printer.hole_comp) / 2.0 + SEAT_WALL;
+    let least = bellcrank_least(&saver, &ball, ctx);
     let arm = super::sized(p.num("arm"), 15.0, if rack { 5.0 } else { up_to(least.max(5.0), 0.5) }, 0.5, ctx.scale);
     // The bellcranks (or the rack's balls) an arm and 6 mm from the middle, or more: kingpins from
     // the scale are as far apart as that needs.
@@ -732,6 +769,9 @@ fn build_bellcranks(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> 
         let mut k = json!({});
         knuckle::describe(&mut k, kl, &built_knuckles[0].2, ctx);
         out["knuckle"] = json!({"scrub_radius_mm": k["scrub_radius_mm"], "trail_mm": k["trail_mm"], "camber_at_lock_deg": k["camber_at_lock_deg"], "thickness_mm": round(kl.thickness)});
+        if let Some(w) = knuckle::wheel_warning(kl, ctx) {
+            note(&mut out, "warnings", &[format!("the knuckles: {w}")]);
+        }
     }
     let mut hardware = vec![ball.hardware(4 + 3 * built_knuckles.len())];
     hardware.push("1 × M3 × 20 screw, partly threaded or a shoulder screw: the left bellcrank turns on its plain shank, into the post".into());
@@ -774,7 +814,7 @@ pub(super) fn solved_note(plan: &Plan) -> String {
 
 /// The saver's numbers for the reply.
 pub fn saver_description(s: &Saver) -> Value {
-    let mut v = json!({"hub_mm": round(2.0 * s.hub), "ring_mm": round(2.0 * s.outer), "spokes": s.spokes, "spoke_mm": round(s.spoke)});
+    let mut v = json!({"hub_mm": round(2.0 * s.root()), "ring_mm": round(2.0 * s.outer), "spokes": s.spokes, "spoke_mm": round(s.spoke)});
     if let Some((spline, bore)) = s.spline {
         v["spline"] = json!(spline.name);
         v["bore_mm"] = json!(round(bore));

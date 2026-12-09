@@ -171,7 +171,7 @@ The limits come from the printer profile, and the form can override each one.
 | Problem | When | Severity |
 |---|---|---|
 | **Overhang** | A face leans further from vertical than the overhang limit (46.4° for a 0.4 mm nozzle on 0.2 mm layers), off the bed | error; a warning for a strip reaching no more than two lines out, such as a printed thread's flank, which prints because it is small |
-| **Bridge** | A flat ceiling held on two opposite sides spans more than the longest bridge (5 mm) | warning up to twice the limit, error past it |
+| **Bridge** | A flat ceiling held on two opposite sides spans more than the longest bridge (5 mm); where a ring round it leans far past the limit (within 11° of flat), its reach under the ceiling within a layer counts in the span (a 4.8 mm roof on an 80° ring spans 6.2) | warning up to twice the limit, error past it |
 | **Bridge layers over a void** | The first of a hanging hole's bridge layers spans its pocket more than twice the longest bridge | warning |
 | **Shelf** | A flat ceiling held on one side only: it starts in the air | error |
 | **Island** | A flat ceiling held by nothing: it starts in mid-air | error |
@@ -180,8 +180,8 @@ The limits come from the printer profile, and the form can override each one.
 | **Downward fillet**, **boss lying down** | A rounded edge, or a round boss, whose underside faces down past the limit | warning when it overhangs for two layers or less, error past that |
 | **Thin wall**, **thin floor** | A wall thinner than two lines (one line: error), a floor or roof thinner than two layers (one layer: error), between faces that look nearly opposite ways | warning or error |
 | **Gap** | Faces closer than the print-in-place gap side by side (0.3 mm), or two layers one over the other: they fuse | error |
-| **Mid-air** | The slice pass: material that starts in mid-air though no face leans too far, such as a cone's point or a ridge facing down. A sliver the 0.2 mm cells catch apart from the rest, which the slice's outline joins to material held below (the tip of a printed spring's wire), is held | error |
-| **Below the bed** | Part of the body reaches below the face it stands on | error; a warning when no deeper than twice the chord its curved faces were read at, which their mesh alone can put there |
+| **Mid-air** | The slice pass: material that starts in mid-air though no face leans too far, such as a cone's point or a ridge facing down, level or climbing too little to print (1° or 3°), however the body is turned. Only a sliver the 0.2 mm cells catch apart from the rest that lies all within ten layers (2 mm) of material its own outline holds below, such as the tip of a printed spring's 11° wire, is held; a flat or nearly flat ceiling is left to the bridge and shelf checks | error |
+| **Below the bed** | Part of the body reaches below the face it stands on | error; a warning when no deeper than twice the chord its curved faces were read at, which their mesh alone can put there, and never deeper than half a layer |
 
 **Bridges and the hanging hole.** The longest bridge (5 mm, 10 on a tuned printer) is how far a
 flat ceiling may span across air, held at both ends: past it, it wants a roof or ribs. A hole

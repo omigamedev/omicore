@@ -304,16 +304,17 @@ fn near_limit(body: &str, problems: &[analysis::Problem], chord: f64, exact: boo
 }
 
 /// A body found reaching below its print face by no more than twice the chord its mesh was read
-/// at: a warning, not an error. SolidCraft's mesh of a curved face trimmed by a flat one may put a
+/// at, and no more than half a layer (`layer`): a warning, not an error. SolidCraft's mesh of a curved face trimmed by a flat one may put a
 /// corner off the trimmed face, past the flat: OmiDrive's keyed shaft, read at 0.03 mm, has corners
 /// of its end chamfer 4.6 mm from its axis, 0.053 mm under the flat it lies on, where the solid
 /// has nothing; at 0.01 and 0.1 mm they are 0.015 mm under it and on it. So the reading says only
-/// that the body may reach that far: the slicer's preview tells. Deeper, or on an exact mesh (flat
-/// faces only, or a mesh body), it stays an error.
-fn below_bed_by_facets(problems: &mut [analysis::Problem], chord: f64, exact: bool) {
+/// that the body may reach that far: the slicer's preview tells. Half a layer bounds it whatever
+/// the chord: a body read at 0.3 mm could otherwise sink 0.6 mm, three layers, unreported. Deeper,
+/// or on an exact mesh (flat faces only, or a mesh body), it stays an error.
+fn below_bed_by_facets(problems: &mut [analysis::Problem], chord: f64, layer: f64, exact: bool) {
     let mut changed = false;
     for p in problems.iter_mut().filter(|p| p.kind == "below-bed" && p.severity == Severity::Error) {
-        if !exact && p.value <= 2.0 * chord + 1e-9 {
+        if !exact && p.value <= (2.0 * chord).min(layer / 2.0) + 1e-9 {
             p.severity = Severity::Warning;
             p.what = format!("{}: within twice the {:.3} mm chord its mesh was read at, by which the mesh of a curved face cut by the print face may reach past it, so it may not reach below at all; check it in the slicer", p.what, chord);
             changed = true;
@@ -775,7 +776,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
             return Err(e);
         }
         let exact = detail.mesh_body || detail.curved == Some(0.0);
-        below_bed_by_facets(&mut report.problems, tolerance, exact);
+        below_bed_by_facets(&mut report.problems, tolerance, lim.layer, exact);
         // The ways it could stand, when it was asked or when it needs support as it stands.
         let ranked = if way == "best" || report.errors() > 0 { analysis::orientations(&mesh, &lim, p.flag("lying")) } else { Vec::new() };
         checked.push(Checked { body, stand, report, ranked, flats: faces.flats, chord: tolerance, fine: fine_chord(diag), exact, held: detail.free });
@@ -1203,13 +1204,21 @@ mod tests {
         };
         // OmiDrive's keyed shaft read at 0.03 mm: 0.053 under, within twice the chord.
         let mut found = vec![below(0.05), below(0.07)];
-        below_bed_by_facets(&mut found, 0.03, false);
+        below_bed_by_facets(&mut found, 0.03, 0.2, false);
         assert_eq!(found.iter().map(|p| (p.value, p.severity)).collect::<Vec<_>>(), [(0.07, Severity::Error), (0.05, Severity::Warning)]);
         assert!(found[1].what.contains("check it in the slicer"), "{}", found[1].what);
         // On an exact mesh no facet stands off its face: an error however shallow.
         let mut exact = vec![below(0.05)];
-        below_bed_by_facets(&mut exact, 0.03, true);
+        below_bed_by_facets(&mut exact, 0.03, 0.2, true);
         assert_eq!(exact[0].severity, Severity::Error);
+        // A body sunk a full layer is an error however coarse its mesh: read at 0.3 mm, twice the
+        // chord would excuse 0.6 mm; half a layer, 0.1 mm, is the most excused.
+        for chord in [0.03, 0.1, 0.3, 0.5] {
+            let mut sunk = vec![below(0.2), below(0.1)];
+            below_bed_by_facets(&mut sunk, chord, 0.2, false);
+            let shallow = if 2.0 * chord >= 0.1 { Severity::Warning } else { Severity::Error };
+            assert_eq!(sunk.iter().map(|p| (p.value, p.severity)).collect::<Vec<_>>(), [(0.2, Severity::Error), (0.1, shallow)], "chord {chord}");
+        }
     }
 
     #[test]

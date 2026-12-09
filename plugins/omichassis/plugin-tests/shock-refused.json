@@ -5,6 +5,7 @@
     "length": 40
   },
   "expect": {
-    "error": "invalid_input"
+    "error": "invalid_input",
+    "message": "is 40 mm: with these ends and this bore a shock strokes a fifth of its length from 58 mm"
   }
 }

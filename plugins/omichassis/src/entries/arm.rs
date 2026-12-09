@@ -40,7 +40,7 @@ const OUTERS: [Opt; 2] = [
 ];
 
 const PINS: [Opt; 3] = [
-    opt("printed", "Printed pin").tip("A pin printed lying on a flat, with a head, its far end melted over to hold it").image("pictures/pin-printed.png"),
+    opt("printed", "Printed pin").tip("A pin printed lying on a flat, with a head, held by filament or a 1 mm wire through its far end where it is thick enough").image("pictures/pin-printed.png"),
     opt("steel", "Steel pin").tip("A bought RC hinge pin, held by E-clips: the strongest").image("pictures/pin-steel.png"),
     opt("screw", "Screw").tip("An M3 or M4 socket screw as the pin, with a nylon-insert nut: the printed RC cars' way").image("pictures/pin-screw.png"),
 ];
@@ -206,9 +206,13 @@ impl Pivot {
     }
 
     /// The pin's hardware, `length` long between the ears' outer faces, for the reply.
-    pub fn hardware(&self, length: f64, count: usize, out: &mut Vec<String>) {
+    pub fn hardware(&self, length: f64, count: usize, ctx: &Ctx, out: &mut Vec<String>) {
         match self.pin {
-            Pin::Printed => out.push(format!("{count} × printed pin's far end, 3 mm past the ear, melted over with a soldering iron to hold it (no bought part)")),
+            Pin::Printed => match PinRetainer::of(self.diameter, ctx) {
+                PinRetainer::Filament(_) => out.push(format!("{count} × 1.75 mm filament, 6 mm, through the printed pin's end")),
+                PinRetainer::Wire(_) => out.push(format!("{count} × 1 mm wire or R-clip through the printed pin's end")),
+                PinRetainer::Bare => out.push(format!("{count} × printed pin, held by its fit alone: too thin for a retainer's hole (see the warnings)")),
+            },
             Pin::Steel => out.push(format!("{count} × steel hinge pin Ø{} × {}, with 2 E-clips each", mm(self.diameter), standard(length + 2.0))),
             Pin::Screw(size) => {
                 let nut = crate::hardware::Nut::Din985.dims(size).map_or(4.0, |n| n.height);
@@ -653,14 +657,75 @@ pub fn mount_face(m: &Mount) -> V3 {
     [round(m.inner() + m.ear / 2.0), 0.0, 0.0]
 }
 
+/// How far a printed pin's end stands past what it goes through for its retainer's hole.
+pub const PIN_STUB: f64 = 3.0;
+
+/// What holds a printed pin in: a piece of filament or a wire through a hole across its far end,
+/// upright through the pin lying on its flat, half [`PIN_STUB`] past what it goes through. Each
+/// hole is made only where it leaves two printed lines either side of it on the bed, where the
+/// pin, cut flat 0.7 of its radius under its axis, is narrowest (0.714 of its radius either side):
+/// 1.75 mm filament's (a 1.95 mm hole and the hole compensation) in a pin of 5.4 mm and more on a
+/// 0.4 mm nozzle, a 1 mm wire's or an R-clip's (1.3 mm) in one of 4.5 and more. A thinner pin has
+/// none: its hole would leave walls a line thick or less (0.05 mm beside filament's in a 3 mm pin),
+/// and the reply warns that only its fit holds it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PinRetainer {
+    Filament(f64),
+    Wire(f64),
+    Bare,
+}
+
+impl PinRetainer {
+    pub fn of(d: f64, ctx: &Ctx) -> PinRetainer {
+        let r = d / 2.0;
+        let side = (r * r - (PIN_FLAT * r).powi(2)).max(0.0).sqrt();
+        let fits = |hole: f64| side - hole / 2.0 >= 2.0 * ctx.printer.line - 1e-9;
+        let (filament, wire) = (ctx.hole(1.75 + 0.2), ctx.hole(1.3));
+        if fits(filament) {
+            PinRetainer::Filament(filament)
+        } else if fits(wire) {
+            PinRetainer::Wire(wire)
+        } else {
+            PinRetainer::Bare
+        }
+    }
+
+    /// The hole as drawn, if any.
+    pub fn hole(self) -> Option<f64> {
+        match self {
+            PinRetainer::Filament(h) | PinRetainer::Wire(h) => Some(h),
+            PinRetainer::Bare => None,
+        }
+    }
+
+    /// How far the pin's end stands past what it goes through: [`PIN_STUB`] for a hole, none
+    /// without one.
+    pub fn stub(self) -> f64 {
+        if self.hole().is_some() {
+            PIN_STUB
+        } else {
+            0.0
+        }
+    }
+
+    /// The reply's warning for a pin `d` across with no retainer.
+    pub fn warning(self, d: f64, what: &str, ctx: &Ctx) -> Option<String> {
+        if self != PinRetainer::Bare {
+            return None;
+        }
+        let least = |hole: f64| ((hole / 2.0 + 2.0 * ctx.printer.line) / (1.0 - PIN_FLAT * PIN_FLAT).sqrt() * 20.0).ceil() / 10.0;
+        Some(format!(
+            "{what} is a printed pin {} mm across, too thin for a hole across its end that leaves two printed lines either side (a 1 mm wire's needs {} mm, filament's {}): nothing but its fit holds it in. The steel pin, held by E-clips, stays in and comes out again",
+            mm(d),
+            mm(least(ctx.hole(1.3))),
+            mm(least(ctx.hole(1.95)))
+        ))
+    }
+}
+
 /// Builds a printed hinge pin lying on its flat along +X from its head's inner face at x = 0,
-/// `length` long, its far end standing 3 mm past what it goes through, to be melted over. Returns
-/// its index.
-///
-/// It had a hole across its far end for a piece of filament: a 1.95 mm hole and the hole
-/// compensation in a pin of 3 mm or less, lying on a flat 0.7 of its radius under its axis, left
-/// walls of 0.25 mm and less beside it, too thin to print; a filament's hole has two lines of
-/// wall either side only in a pin of 5.4 mm and more.
+/// `length` long with its end past what it goes through ([`PinRetainer::stub`]), and its retainer's
+/// hole across that end, upright, where it has one ([`PinRetainer`]). Returns its index.
 pub fn build_pin(run: &mut Run, ctx: &Ctx, d: f64, length: f64, stem: &str) -> Result<usize, Failure> {
     let (index, name) = run.part(stem)?;
     let hand = Hand::DRAWN;
@@ -669,6 +734,10 @@ pub fn build_pin(run: &mut Run, ctx: &Ctx, d: f64, length: f64, stem: &str) -> R
     extrude(run, &name, "shank", hand, plane(0.0), &pin_section(r), 0.0, length, Op::New, json!({}))?;
     // The head, a millimetre larger than the shank all round, its flat level with the shank's.
     extrude(run, &name, "head", hand, plane(-1.6), &cut_circle(r + 1.0, PIN_FLAT * r), 0.0, 1.6, Op::Join, json!({}))?;
+    if let Some(hole) = PinRetainer::of(d, ctx).hole() {
+        let what = if hole > ctx.hole(1.5) { "filament hole" } else { "wire hole" };
+        extrude(run, &name, what, hand, Plane::Across(-0.5), &[circle([round(length - PIN_STUB / 2.0), 0.0], hole / 2.0)], 0.0, 2.0 * r + 1.0, Op::Cut, json!({}))?;
+    }
     run.print_face([round(length / 2.0), 0.0, 0.0])?;
     run.layers(ctx.grain("lying on its flat").load(grain::shear("the pin", grain::X)).load(grain::bend("the pin", grain::X)));
     Ok(index)
@@ -1463,7 +1532,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     let arm_stem = stem(&plan);
     let mount_stem = format!("Arm mount {}", mm(plan.spacing));
     let span = pin_span(&plan);
-    let pin_stem = format!("Hinge pin {} x {}", mm(plan.pivot.diameter), mm(span + 3.0));
+    let pin_stem = format!("Hinge pin {} x {}", mm(plan.pivot.diameter), mm(span + PinRetainer::of(plan.pivot.diameter, ctx).stub()));
     let printed_pin = plan.pivot.pin == Pin::Printed;
     let mut stems = vec![arm_stem.clone()];
     if plan.mount.is_some() {
@@ -1517,7 +1586,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     let mut pin_index = None;
     if printed_pin {
         let r = plan.pivot.diameter / 2.0;
-        let index = build_pin(&mut run, ctx, plan.pivot.diameter, span + 3.0, &pin_stem)?;
+        let index = build_pin(&mut run, ctx, plan.pivot.diameter, span + PinRetainer::of(plan.pivot.diameter, ctx).stub(), &pin_stem)?;
         // Along the pin's axis, its head against the rear ear's outer face, its flat down.
         let start = Place::shift([round(-span / 2.0), 0.0, round(-PIN_FLAT * r)]);
         let place = match plan.kind {
@@ -1527,10 +1596,15 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         run.place(index, place);
         pin_index = Some(index);
     }
-    plan.pivot.hardware(span, 1, &mut hardware);
+    plan.pivot.hardware(span, 1, ctx, &mut hardware);
+    if printed_pin {
+        if let Some(w) = PinRetainer::of(plan.pivot.diameter, ctx).warning(plan.pivot.diameter, "the hinge pin", ctx) {
+            note(&mut out, "warnings", &[w]);
+        }
+    }
     if let Some((pv, gap)) = plan.clevis {
         let mut extra = Vec::new();
-        pv.hardware(gap + 8.0, 1, &mut extra);
+        pv.hardware(gap + 8.0, 1, ctx, &mut extra);
         hardware.extend(extra.into_iter().map(|h| format!("{h} (the outer clevis)")));
     }
     if let Some((_, ball)) = &plan.cup {

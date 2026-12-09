@@ -26,7 +26,25 @@
       "body_count": 1,
       "total": {
         "volume_mm3": 420.6801
-      }
+      },
+      "bodies": [
+        {
+          "name": "Snap pin 5.65 x 20",
+          "volume_mm3": 420.6801,
+          "bbox": {
+            "min": [
+              -10.0,
+              -3.3,
+              0.0
+            ],
+            "max": [
+              10.0,
+              3.3,
+              5.2507
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

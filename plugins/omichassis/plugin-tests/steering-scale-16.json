@@ -28,7 +28,7 @@
     "model": {
       "body_count": 21,
       "total": {
-        "volume_mm3": 44482.56
+        "volume_mm3": 44525.68
       },
       "bodies": [
         {
@@ -49,7 +49,7 @@
         },
         {
           "name": "Servo saver 25T",
-          "volume_mm3": 1475.159,
+          "volume_mm3": 1518.276,
           "bbox": {
             "min": [
               -14.9229,

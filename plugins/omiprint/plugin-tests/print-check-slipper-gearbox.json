@@ -1,6 +1,6 @@
 {
   "entry": "print-check",
-  "description": "OmiDrive's gearbox with its dual slipper: its slipper's parts and the spur they drive, among them the printed spring, a diamond-section coil swept along a helix whose mesh SolidCraft fills another way past a chord of 0.0332 mm, 26480 triangles at 0.0315, past what it hands a plugin, which would end the run. A free-form body, one with a face model.faces lists as SolidCraft's `other` (a sweep), is held to its estimate, the curved faces' part four times over, so the spring is read at 0.071 mm and no finer; the spur's 120 flanks are extruded splines, so it is held to its counts alone and read at 0.044 mm, as main reads it: their chords are pinned, so a coarser read fails the case, and so is what the check finds. The slice pass finds the spring's coil starting nowhere in mid-air: each slice of its wire ends in a tip thinner than the pass's cells, which the slice's outline joins to the wire held below it (it found five such places, here and at 0.05, 0.04 and 0.0332 mm, before it followed the outline); and four small overhangs on its diamond's corners, each with a warning",
+  "description": "OmiDrive's gearbox with its dual slipper: its slipper's parts and the spur they drive, among them the printed spring, a diamond-section coil swept along a helix whose mesh SolidCraft fills another way past a chord of 0.0332 mm, 26480 triangles at 0.0315, past what it hands a plugin, which would end the run. A free-form body, one with a face model.faces lists as SolidCraft's `other` (a sweep), is held to its estimate, the curved faces' part four times over, so the spring is read at 0.071 mm and no finer; the spur's 120 flanks are extruded splines, so it is held to its counts alone and read at 0.044 mm, as main reads it: their chords are pinned, so a coarser read fails the case, and so is what the check finds. The slice pass finds the spring's coil starting in mid-air in one place only, a true one: its last turn is closed, the wire's lower edge level at 21.33 mm for 137 degrees round, the turn below rising to meet it only at the far end, 2.6 mm under it where it starts, an edge facing down (an error). Elsewhere each slice of its wire ends in a tip thinner than the pass's cells, which the slice's outline joins to the wire held within ten layers below it (it found five such places, here and at 0.05, 0.04 and 0.0332 mm, before it followed the outline); and four small overhangs on its diamond's corners, each with a warning",
   "params": {
     "bodies": [
       {
@@ -33,7 +33,7 @@
   "expect": {
     "reply": {
       "result": {
-        "passed": true,
+        "passed": false,
         "checked": 6,
         "bodies": [
           {
@@ -57,7 +57,7 @@
           {
             "body": "Gearbox slipper spring 10.24 x 25.97",
             "chord_mm": 0.070689,
-            "errors": 0,
+            "errors": 1,
             "warnings": 6
           },
           {

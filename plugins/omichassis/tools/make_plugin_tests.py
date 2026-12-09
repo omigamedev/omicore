@@ -61,9 +61,9 @@ cases = [
      {"kind": "link", "rod": "turnbuckle", "ball": "bought", "bought_ball": "auto"}, "scale-28.sc", {"length_mm": 27.0}),
     ("balljoint-printer-profile", "balljoint", "A printer whose holes come out 0.35 mm small: the seat is drawn 0.15 larger than on a P2S", {}, "printer-profile.sc", faces("Rod end 6 snap M3", "Ball stud 6"), None),
     ("balljoint-refused", "balljoint", "A printed ball under 4.8 mm is refused: its screw has no room", {"diameter": 4}, None, None, "invalid_input"),
-    ("arm", "arm", "Defaults: a 70 mm lower A-arm with a ball cup, on a printed 3 mm pin in its mount on the grid", {}, None, faces("Lower arm 70", "Arm mount 30", "Hinge pin 3 x 41.6"), None, True),
-    ("arm-upper", "arm", "A 55 mm upper A-arm, printed upside down, its cup opening down", {"type": "upper"}, None, faces("Upper arm 55", "Arm mount 30", "Hinge pin 3 x 41.6"), None),
-    ("arm-trailing", "arm", "An 80 mm trailing arm on its side, the axle's bushing in its far end", {"type": "trailing"}, None, faces("Trailing arm 80", "Arm mount 16", "Hinge pin 3 x 27.6"), None),
+    ("arm", "arm", "Defaults: a 70 mm lower A-arm with a ball cup, on a printed 3 mm pin in its mount on the grid", {}, None, faces("Lower arm 70", "Arm mount 30", "Hinge pin 3 x 38.6"), None, True),
+    ("arm-upper", "arm", "A 55 mm upper A-arm, printed upside down, its cup opening down", {"type": "upper"}, None, faces("Upper arm 55", "Arm mount 30", "Hinge pin 3 x 38.6"), None),
+    ("arm-trailing", "arm", "An 80 mm trailing arm on its side, the axle's bushing in its far end", {"type": "trailing"}, None, faces("Trailing arm 80", "Arm mount 16", "Hinge pin 3 x 24.6"), None),
     ("arm-clevis-bearings", "arm", "A pin clevis at the outer end, the arm turning in flanged bearings on a steel pin", {"outer": "pin", "bushing": "bearing", "pin": "steel"}, None, faces("Lower arm 70", "Arm mount 30"), None),
     ("arm-screw-swept", "arm", "An M3 screw as the pin, turned 8 degrees and tilted 4", {"pin": "screw", "yaw": 8, "pitch": 4}, None, faces("Lower arm 70", "Arm mount 30"), None),
     ("arm-steep-pin", "arm", "A pin turned 15 degrees and tilted 15 in a 40 mm mount, held as high as the arm swinging 30 degrees each way comes below it",
@@ -80,7 +80,7 @@ cases = [
      {"length_mm": 28.0}),
     ("arm-refused", "arm", "An arm too short for its two ends is refused", {"length": 12}, None, None, "invalid_input"),
     ("knuckle", "knuckle", "Defaults: a left front knuckle on two ball studs, 10 degrees of caster, a printed stub for a 12 mm hex hub", {}, None, faces("Knuckle left", "Stub axle 5 x 20.2", "Ball stud 6"), None, True),
-    ("knuckle-kingpin", "knuckle", "A knuckle on a printed kingpin in its C-hub", {"pivot": "kingpin"}, None, faces("Knuckle left", "C-hub left", "Kingpin 3 x 34.8", "Stub axle 5 x 23.6", "Ball stud 6"), None),
+    ("knuckle-kingpin", "knuckle", "A knuckle on a printed kingpin in its C-hub", {"pivot": "kingpin"}, None, faces("Knuckle left", "C-hub left", "Kingpin 3 x 31.8", "Stub axle 5 x 21", "Ball stud 6"), None),
     ("knuckle-kingpin-lock", "knuckle", "A kingpin knuckle steering 45 degrees each way on 30 degrees of caster and 15 of KPI: its C-hub's spine set back clear of it at both locks",
      {"pivot": "kingpin", "lock": 45, "caster": 30, "kpi": 15}),
     ("knuckle-rear-pin", "knuckle", "A rear hub carrier on the lower arm's hinge pin, a camber stud at its top", {"type": "rear", "pivot": "pin"}, None, faces("Hub carrier left", "Stub axle 5 x 14.8", "Ball stud 6"), None),
@@ -232,6 +232,17 @@ if not sys.argv[1:] or "arm-edit-swung-main" in sys.argv[1:]:
     cases.append(("arm-edit-swung-main", "arm", "The A-arm recorded before its mount's ears were flared, swung 12 degrees on its pin, made 80 mm long: "
                   "rebuilt, its mount with flared ears, joined again, swung as far",
                   {"length": 80, "op": "1"}, "main-arm-edit-swung.sc", {"edited": "rebuilt", "record": "1", "joints": joints}, None, True))
+# The other edits, of the designs as recorded on main (kept as they were saved): the shocks, the
+# steerings and the knuckle, whose runs now make other steps, are rebuilt.
+for name in ["shock-edit-pushed", "shock-pipe-edit", "steering-edit-turned", "steering-rack-edit-turned", "knuckle-edit-steered"]:
+    if not sys.argv[1:] or f"{name}-main" in sys.argv[1:]:
+        entry, made, change, _ = EDITS[name]
+        joints = chassis.measure(entry, {**made, **change})["reply"].get("joints")
+        expect = {"edited": "rebuilt", "record": "1"}
+        if joints:
+            expect["joints"] = joints
+        what = WHAT[name].replace("The recorded", "As recorded on main, the", 1).replace("changed in place", "rebuilt").replace("changed,", "rebuilt,")
+        cases.append((f"{name}-main", entry, what, {**change, "op": "1"}, f"main-{name}.sc", expect, None, True))
 cases.append(("edit-part", "edit", "Edit part finds the record of the knuckle the steering made and asks for the steering's form; outside the app SolidCraft answers that the form needs it",
               {"part": [{"type": "body", "name": "Knuckle right"}]}, "recorded-steering-edit-turned.sc", None, "interactive_required"))
 

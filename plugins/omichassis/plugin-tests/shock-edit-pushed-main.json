@@ -1,0 +1,224 @@
+{
+  "entry": "shock",
+  "description": "As recorded on main, the shock, its end pushed 10 mm in, given a 25 mm stroke: rebuilt, its end on its slider and the coils linked to it again, pushed in as far",
+  "params": {
+    "stroke": 25,
+    "op": "1"
+  },
+  "design": "main-shock-edit-pushed.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "rebuilt",
+        "record": "1",
+        "joints": [
+          "Shock body 95 axis",
+          "Shock cap 95 mount",
+          "Shock collar 95 mount",
+          "Shock piston 95 mount",
+          "Shock end 95 slide",
+          "Shock shaft 4 x 41 mount",
+          "Spring 30.6 x 65 mount",
+          "Spring 30.6 x 65 (reference) slide",
+          "Spring 30.6 x 65 (reference) slide 9",
+          "Spring 30.6 x 65 (reference) slide 10",
+          "Spring 30.6 x 65 (reference) slide 11"
+        ],
+        "print_faces": [
+          "Shock body 95",
+          "Shock cap 95",
+          "Shock collar 95",
+          "Shock piston 95",
+          "Shock end 95",
+          "Shock shaft 4 x 41",
+          "Spring 30.6 x 65"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 11,
+      "total": {
+        "volume_mm3": 23157.08
+      },
+      "bodies": [
+        {
+          "name": "Shock body 95",
+          "volume_mm3": 3724.191,
+          "bbox": {
+            "min": [
+              -8.3,
+              -8.3,
+              37.15
+            ],
+            "max": [
+              8.3,
+              8.3,
+              84.15
+            ]
+          }
+        },
+        {
+          "name": "Shock cap 95",
+          "volume_mm3": 2768.866,
+          "bbox": {
+            "min": [
+              -10.2889,
+              -10.2889,
+              78.15
+            ],
+            "max": [
+              10.2889,
+              10.2889,
+              98.375
+            ]
+          }
+        },
+        {
+          "name": "Shock collar 95",
+          "volume_mm3": 2472.323,
+          "bbox": {
+            "min": [
+              -16.3,
+              -16.3,
+              73.65
+            ],
+            "max": [
+              16.3,
+              16.3,
+              77.65
+            ]
+          }
+        },
+        {
+          "name": "Shock piston 95",
+          "volume_mm3": 305.9906,
+          "bbox": {
+            "min": [
+              -5.725,
+              -5.725,
+              52.95
+            ],
+            "max": [
+              5.725,
+              5.725,
+              57.35
+            ]
+          }
+        },
+        {
+          "name": "Shock end 95",
+          "volume_mm3": 2230.666,
+          "bbox": {
+            "min": [
+              -16.3,
+              -16.3,
+              8.0909
+            ],
+            "max": [
+              16.3,
+              16.3,
+              21.15
+            ]
+          }
+        },
+        {
+          "name": "Shock shaft 4 x 41",
+          "volume_mm3": 466.7594,
+          "bbox": {
+            "min": [
+              -2.0,
+              -1.4,
+              16.35
+            ],
+            "max": [
+              2.0,
+              2.0,
+              57.35
+            ]
+          }
+        },
+        {
+          "name": "Spring 30.6 x 65",
+          "volume_mm3": 6130.259,
+          "bbox": {
+            "min": [
+              26.3,
+              -15.3,
+              0.0
+            ],
+            "max": [
+              56.9,
+              15.3,
+              65.0
+            ]
+          }
+        },
+        {
+          "name": "Spring 30.6 x 65 (reference)",
+          "volume_mm3": 1264.507,
+          "bbox": {
+            "min": [
+              -15.3,
+              -15.3,
+              21.15
+            ],
+            "max": [
+              15.3,
+              14.6847,
+              34.4742
+            ]
+          }
+        },
+        {
+          "name": "Spring 30.6 x 65 (reference) (Spring 30.6 x 65 (reference):2)",
+          "volume_mm3": 1264.507,
+          "bbox": {
+            "min": [
+              -15.3,
+              -15.3,
+              32.9575
+            ],
+            "max": [
+              15.3,
+              14.6847,
+              46.2817
+            ]
+          }
+        },
+        {
+          "name": "Spring 30.6 x 65 (reference) (Spring 30.6 x 65 (reference):3)",
+          "volume_mm3": 1264.507,
+          "bbox": {
+            "min": [
+              -15.3,
+              -15.3,
+              44.7649
+            ],
+            "max": [
+              15.3,
+              14.6847,
+              58.0891
+            ]
+          }
+        },
+        {
+          "name": "Spring 30.6 x 65 (reference) (Spring 30.6 x 65 (reference):4)",
+          "volume_mm3": 1264.507,
+          "bbox": {
+            "min": [
+              -15.3,
+              -15.3,
+              56.5724
+            ],
+            "max": [
+              15.3,
+              14.6847,
+              69.8966
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

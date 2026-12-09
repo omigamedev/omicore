@@ -6,6 +6,7 @@
     "holes": 1
   },
   "expect": {
-    "error": "invalid_input"
+    "error": "invalid_input",
+    "message": "is 1: each of a gusset's legs has a hole besides the corner's"
   }
 }

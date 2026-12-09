@@ -26,7 +26,7 @@
     "model": {
       "body_count": 18,
       "total": {
-        "volume_mm3": 38794.72
+        "volume_mm3": 38837.84
       },
       "bodies": [
         {
@@ -47,7 +47,7 @@
         },
         {
           "name": "Servo saver pinion 25T",
-          "volume_mm3": 1820.415,
+          "volume_mm3": 1863.533,
           "bbox": {
             "min": [
               -37.9426,

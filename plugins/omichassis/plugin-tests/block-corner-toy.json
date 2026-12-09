@@ -19,7 +19,25 @@
       "body_count": 1,
       "total": {
         "volume_mm3": 1482.528
-      }
+      },
+      "bodies": [
+        {
+          "name": "Corner 3-4 x 8",
+          "volume_mm3": 1482.528,
+          "bbox": {
+            "min": [
+              -3.6,
+              -3.6,
+              0.0
+            ],
+            "max": [
+              19.6,
+              27.6,
+              7.2
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }
