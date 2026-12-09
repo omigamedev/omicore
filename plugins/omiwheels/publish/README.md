@@ -246,9 +246,12 @@ Edit part keeps that, saying so.
 ![Pinned, clamping, set-screw and free-turning hexes and a wheel adaptor](images/hubs.png)
 
 A hub is a wheel hex that goes into a rim's pocket. It prints **flat on the hex's end**, axis
-vertical: its bed edges chamfered, holes across it drawn as teardrops, nuts lying with a flat on
-top, and a bearing's seat over a smaller hole bridged by a hanging hole, its roof on the layer
-boundary nearest the bearing's width (the bearing at most half a layer proud or sunk). A set
+vertical: its bed edges chamfered, holes across it drawn as teardrops whose sides lean 45° (or the
+printer's overhang limit, when that is less: 36.9° on 0.28 mm layers), a screw's clearance under a
+counterbore or a nut's pocket cut flat where its point would rise through their roof, nuts lying
+with a flat on top, and a bearing's seat over a smaller hole bridged by a hanging hole, its roof on
+the layer boundary nearest the bearing's width (the bearing at most half a layer proud or sunk),
+its last bridge taking in a layer's sliver left under the upper seat. A set
 screw's nut slot keeps two lines of wall at its corners; a collar typed for the narrower collar it
 had before is raised to the length the wider one needs, with a warning. A clamping hub's slit runs
 down to the collar's cone and stops there, so the cone's neck, which carries the torque into the
@@ -261,7 +264,7 @@ overhang limit, when that is less), and its screw goes across it above the cone.
 | **Pinned** (default) | A pin through the axle sits in a slot across the hex's inner face, at least the pin's diameter deep, so the wheel nut can't drive the hex onto the bearing | The pin: printed by default (lying on a flat, a part of its own, joined to the hub), or a steel one |
 | **Clamping** | A collar split and squeezed onto the shaft by a screw across the split | The screw's thread cut in the print by default, or a nut in a pocket |
 | **Set-screw** | A collar with a set screw onto the shaft's flat | The thread in the print by default, or a nut in a slot from the collar's top |
-| **Wheel adaptor** | A motor shaft in a long collar with a set screw: 6 mm at 1/10 (a 37D gearmotor's), 3 at 1/24 (an N20's), round unless **Bore shape** says D. The wheel is held by a screw in the hex's end (M4 on a 12 mm hex), its hole ending in a 90° cone, under a washer that spans the wheel's centre hole: a plain one on 7 to 14 mm hexes, and a fender washer on 17 and 24 mm ones (5.3 × 20 and 6.4 × 25), whose wheels' centre holes, 13 and 18 mm, clear their M12 and M17 axles. The screw is long enough to go through its washer and the wheel's hub and hold 1.5 to 2 times its diameter of thread in the hex (M4 × 16 on the 1/10 buggy rim's 8 mm hub), stopping at least 0.5 mm short of the hole's end; where no screw sold for its size (up to 10 times its diameter, M2 × 20, M4 × 40) ends there, the hole is deepened to the next one (an M5 × 25 on a 17 mm hex), and a hub too thick for any is refused | As set-screw; the reply names the screw, its length and its washer |
+| **Wheel adaptor** | A motor shaft in a long collar with a set screw: 6 mm at 1/10 (a 37D gearmotor's), 3 at 1/24 (an N20's), round unless **Bore shape** says D. The wheel is held by a screw in the hex's end (M4 on a 12 mm hex), its hole ending in a 90° cone (its sides at the printer's overhang limit when that is under 45°, cut flat two layers under the shaft's bore), under a washer that spans the wheel's centre hole: a plain one on 7 to 14 mm hexes, and a fender washer on 17 and 24 mm ones (5.3 × 20 and 6.4 × 25), whose wheels' centre holes, 13 and 18 mm, clear their M12 and M17 axles. The screw is long enough to go through its washer and the wheel's hub and hold 1.5 to 2 times its diameter of thread in the hex (M4 × 16 on the 1/10 buggy rim's 8 mm hub), stopping at least 0.5 mm short of the hole's end; where no screw sold for its size (up to 10 times its diameter, M2 × 20, M4 × 40) ends there, the hole is deepened to the next one (an M5 × 25 on a 17 mm hex), and a hub too thick for any is refused | As set-screw; the reply names the screw, its length and its washer |
 | **Free-turning** | Turns on a fixed axle, for wheels that are not driven | A printed bushing by default (a sliding fit), or two ball bearings in seats: the largest in omicore's table that fits the axle and the hex |
 
 | Field | Default | What it does |

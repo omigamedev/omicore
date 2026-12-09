@@ -343,12 +343,21 @@ pub fn judge(load: &Load, up: V3, material: &str) -> (Verdict, String) {
         (_, true) => "slanting across the layers, which the load pulls apart",
         (Kind::Press, _) => unreachable!("a press is strong"),
     };
+    // Short of its load is weak in any material: in TPU, whose layers bond about as well as its
+    // lines, the section is short all the same (#93).
+    if let Some(By::Short(s)) = &load.by {
+        let tail = match across(material) {
+            Some(_) => share(material),
+            None => format!("in {material}, whose layers bond about as well as its lines, as short along them"),
+        };
+        return (Verdict::Weak, format!("{what}: {how}, and short of its load: {s}: weak, {tail}"));
+    }
     // TPU's layers bond about as well as its lines: nothing is weak across them.
     if across(material).is_none() {
         return (Verdict::Strong, format!("{what}: {how}, but in {material}, whose layers bond about as well as its lines: strong"));
     }
     match &load.by {
-        Some(By::Short(s)) => (Verdict::Weak, format!("{what}: {how}, and short of its load: {s}: weak, {}", share(material))),
+        Some(By::Short(_)) => unreachable!("judged above"),
         None => (
             Verdict::Weak,
             format!("{what}: {how}: weak, {}", share(material)),
@@ -586,6 +595,16 @@ mod tests {
         let (v, line) = judge(&press("the flat", Z).short("it bears 0.2 times the shaft"), Z, "PETG");
         assert_eq!((v, line.as_str()), (Verdict::Weak, "the flat: pressed, which closes the layers, but short of its load: it bears 0.2 times the shaft: weak"));
         assert_eq!(judge(&bend("the post", Z).short("thin"), Z, "PETG").0, Verdict::Weak);
+        // In TPU too, the wrong way to its layers or the right way: short is short (#93), though
+        // TPU's layers make nothing else weak.
+        for material in ["TPU", "TPU 95A"] {
+            let (v, line) = judge(&bend("the post", Z).short("it carries 0.6 times its load"), Z, material);
+            assert_eq!(v, Verdict::Weak, "{line}");
+            assert_eq!(line, format!("the post: standing across the layers and bent, which pulls them apart, and short of its load: it carries 0.6 times its load: weak, in {material}, whose layers bond about as well as its lines, as short along them"));
+            assert_eq!(judge(&bend("the arm", X).short("thin"), Z, material).0, Verdict::Weak);
+            assert_eq!(judge(&bend("the post", Z), Z, material).0, Verdict::Strong);
+            assert_eq!(judge(&bend("the post", Z).sized("thick"), Z, material).0, Verdict::Strong);
+        }
     }
 
     #[test]

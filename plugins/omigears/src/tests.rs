@@ -1408,6 +1408,18 @@ fn a_steel_output_is_keyed_held_and_sized_bent() {
     let out = build(&mut Fake::default(), "cycloidal-reducer", json!({})).unwrap();
     let lines = lines_of(&out, "Reducer eccentric");
     assert!(lines.contains("[strong] the input bore's flat, which the shaft's bears on to turn the eccentric: 12.45 mm deep, "), "{lines}");
+    // Short of it, against a 16 mm output, the line says what bears more, and no longer that the
+    // motor's shaft is the limit, which its weak verdict denied (#93); a hexagon input is sized.
+    for (input, more) in [("d", "a hexagon input bore, or a deeper flat, bears more"), ("double_d", "a hexagon input bore, or a deeper flat, bears more")] {
+        let out = build(&mut Fake::default(), "cycloidal-reducer", json!({"output_diameter": 16, "bore_shape": input})).unwrap();
+        let lines = lines_of(&out, "Reducer eccentric");
+        let flat = lines.split('\n').find(|l| l.contains("the input bore's flat")).unwrap_or_else(|| panic!("{lines}"));
+        assert!(flat.starts_with("[weak]") && flat.contains(&format!("short of its load: it turns the eccentric with less than the output's torque needs: {more}: weak")), "{input}: {flat}");
+        assert!(!lines.contains("the motor's shaft is the limit"), "{lines}");
+    }
+    let out = build(&mut Fake::default(), "cycloidal-reducer", json!({"output_diameter": 16, "bore_shape": "hex"})).unwrap();
+    let lines = lines_of(&out, "Reducer eccentric");
+    assert!(!lines.contains("[weak] the input bore's flat") && !lines.contains("the motor's shaft is the limit"), "{lines}");
     // A short shaft levers the hub's root harder: (L + d) h / (d L) = 2.33 at 5 mm out.
     let mut h = Fake::default();
     let out = build(&mut h, "planetary-gearbox", json!({"output_length": 5})).unwrap();

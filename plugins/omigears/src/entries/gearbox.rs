@@ -1004,7 +1004,13 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
                 // The numbers in the line itself: a press the right way to its layers is judged
                 // strong without them.
                 let flat = grain::press(format!("{what}: {how}"), grain::Z);
-                g.load(if times >= 1.0 { flat } else { flat.short("the motor's shaft is the limit, not the eccentric") })
+                // Short, the line says what bears more (#93: it once said the motor's shaft was
+                // the limit, which the weak verdict beside it denied).
+                let more = match bore.shape {
+                    Shape::D | Shape::DoubleD => "a hexagon input bore, or a deeper flat, bears more",
+                    _ => "a larger input bore bears more",
+                };
+                g.load(if times >= 1.0 { flat } else { flat.short(format!("it turns the eccentric with less than the output's torque needs: {more}")) })
             }
             None => g,
         }
