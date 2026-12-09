@@ -82,6 +82,17 @@ pub(crate) fn feature<'h>(h: &'h Fake, name: &str) -> &'h omicore::fake::Feat {
 
 /// Points along an outline's pieces, its straight runs every quarter millimetre and its arcs and
 /// circles every 0.05 radians: what to sample a part's sides by.
+/// An outline's corners and curves: its lines' points, and its arcs and curves sampled as
+/// [`along`] samples them.
+fn corners_of(o: &[outline::Piece]) -> Vec<outline::P> {
+    o.iter()
+        .flat_map(|piece| match piece {
+            outline::Piece::Line(v) => v.clone(),
+            other => other.sample(0.05),
+        })
+        .collect()
+}
+
 pub(crate) fn along(o: &[outline::Piece]) -> Vec<outline::P> {
     let mut out = Vec::new();
     for piece in o {
@@ -359,7 +370,7 @@ fn a_link_from_the_scale_is_as_long_as_its_ends_need() {
 #[test]
 fn a_lower_arm_swings_on_its_pin_in_its_mount() {
     let (h, out) = built("arm", json!({}));
-    assert_eq!(out["components"], json!(["Lower arm 70", "Arm mount 30", "Hinge pin 3 x 38.6"]));
+    assert_eq!(out["components"], json!(["Lower arm 70", "Arm mount 30", "Hinge pin 3 x 41.6", "Pin clip 3"]));
     assert_eq!(out["print_faces"], out["components"]);
     // The pin is held in the mount's ears snug and turns in the arm's bore sliding: 3 + 0.2 + the
     // profile's fit.
@@ -389,12 +400,12 @@ fn an_upper_arm_prints_upside_down_and_its_cup_opens_down() {
 #[test]
 fn a_trailing_arm_carries_the_axle_and_swings_across_the_car() {
     let (h, out) = built("arm", json!({"type": "trailing"}));
-    assert_eq!(out["components"], json!(["Trailing arm 80", "Arm mount 16", "Hinge pin 3 x 24.6"]));
+    assert_eq!(out["components"], json!(["Trailing arm 80", "Arm mount 16", "Hinge pin 3 x 27.6", "Pin clip 3"]));
     // The axle turns in the arm's bore: 5 + 0.2 + the sliding fit.
     assert_eq!(out["axle"]["hole_mm"], json!(5.55));
     assert_eq!(out["pivot"]["axis"]["direction"], json!([0.0, 1.0, 0.0]));
     assert!(out["print"]["orientation"].as_str().unwrap().contains("on its side"));
-    assert_eq!(h.print_faces.len(), 3);
+    assert_eq!(h.print_faces.len(), 4);
 }
 
 #[test]
@@ -402,31 +413,83 @@ fn a_printed_pin_takes_the_retainer_its_end_has_room_for_and_comes_out_again() {
     // A hole across the pin's end, upright through it lying on its flat, 1.5 mm past the rear
     // ear, for filament where it leaves two printed lines (2 × 0.42 mm) either side on the bed,
     // where the pin is narrowest (0.714 of its radius either side), else for a 1 mm wire or an
-    // R-clip; neither in a thinner pin, which only its fit holds, and the reply says so and names
-    // the steel pin. The pin stands 3 mm past the ear only for a hole (38.6 mm between the ears'
-    // outer faces here). Measured on the sketch drawn.
-    for (d, hole, what) in [(3.0_f64, None, "printed pin, held by its fit alone"), (4.5, Some(1.5), "1 mm wire or R-clip"), (5.5, Some(2.15), "1.75 mm filament")] {
+    // R-clip; in a thinner pin, a groove 0.3 mm deep round its end for a printed C-clip, its core
+    // two printed lines wide or more on the bed. The pin stands 3 mm past the ear for either (38.6
+    // mm between the ears' outer faces here). Measured on the sketches drawn.
+    for (d, hole, what) in [(3.0_f64, None, "printed C-clip"), (4.5, Some(1.5), "1 mm wire or R-clip"), (5.5, Some(2.15), "1.75 mm filament")] {
         let (h, out) = built("arm", json!({"pin_diameter": d}));
-        let name = format!("Hinge pin {} x {}", crate::entries::mm(d), if hole.is_some() { "41.6" } else { "38.6" });
+        let name = format!("Hinge pin {} x 41.6", crate::entries::mm(d));
         assert!(out["components"].as_array().unwrap().iter().any(|c| c == &json!(name)), "{d}: {}", out["components"]);
         let shank = num(&feature(&h, &format!("{name} shank")).args["distance"]);
         let hardware: Vec<&str> = out["hardware"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
         assert!(hardware.iter().any(|l| l.contains(what)), "{d}: {hardware:?}");
-        let warned = out["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|w| w.starts_with("the hinge pin is a printed pin") && w.contains("The steel pin, held by E-clips"));
+        let warned = out["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|w| w.starts_with("the hinge pin is a printed pin"));
         let drawn = ["filament hole", "wire hole"].iter().find_map(|w| h.sketch(&format!("{name} {w} profile")));
+        let groove = h.sketch(&format!("{name} clip groove profile"));
+        let clip_name = format!("Pin clip {}", crate::entries::mm(d));
+        let has_clip = out["components"].as_array().unwrap().iter().any(|c| c == &json!(clip_name));
+        assert!(!warned && (shank - 41.6).abs() < 1e-9, "{d}: {shank}");
+        let r = d / 2.0;
         match hole {
             None => {
-                assert!(drawn.is_none() && warned && (shank - 38.6).abs() < 1e-9, "{d}: {shank}");
+                assert!(drawn.is_none() && has_clip, "{d}: {}", out["components"]);
+                // The groove: from the rear ear's outer face (3 mm short of the shank's end), the
+                // clip's thickness and the print gap wide, its core 0.3 mm under the shank.
+                let (origin, _, _) = custom_plane(&h, &format!("{name} clip groove profile"));
+                let width = num(&feature(&h, &format!("{name} clip groove")).args["distance"]);
+                assert!((origin[0] - (shank - 3.0)).abs() < 0.01 && (width - 1.3).abs() < 0.01, "{d}: {} {width}", origin[0]);
+                let o = groove.unwrap();
+                let pts = along(&o);
+                // What is left of the pin in it: its section less the groove's.
+                let section = |q: [f64; 2]| (q[0].hypot(q[1] - 0.7 * r) < r) && q[1] > 0.0 && outline::clearance(&o, q) < -1e-6;
+                let core: Vec<[f64; 2]> = (-200..=200).flat_map(|i| (0..=300).map(move |j| [f64::from(i) * 0.01, f64::from(j) * 0.01])).filter(|q| section(*q)).collect();
+                let top = core.iter().map(|q| q[1]).fold(0.0, f64::max);
+                assert!((top - (0.7 * r + r - 0.3)).abs() < 0.02, "{d}: the core's top {top}");
+                // On the bed, two printed lines wide or more; and no face of the core overhangs
+                // more than 45°: each row is no wider than the one under it and a step more.
+                let row = |y: f64| core.iter().filter(|q| (q[1] - y).abs() < 0.005).count() as f64 * 0.01;
+                assert!(row(0.01) >= 0.84, "{d}: {} on the bed", row(0.01));
+                for j in 1..300 {
+                    let (y0, y1) = (f64::from(j) * 0.01, f64::from(j + 1) * 0.01);
+                    if row(y1) > 0.0 {
+                        assert!(row(y1) <= row(y0) + 2.0 * 0.01 + 0.021, "{d}: {} at {y1} on {} under it", row(y1), row(y0));
+                    }
+                }
+                assert!(pts.iter().all(|q| q[1] >= -1e-9), "{d}");
+                // The clip: a flat ring a millimetre thick, its inside the core's (with the hole
+                // compensation), a millimetre past the pin outside, its mouth 0.4 mm narrower than
+                // the core, so that it opens over it once and holds there.
+                let ring = h.sketch(&format!("{clip_name} ring profile")).unwrap();
+                let thick = num(&feature(&h, &format!("{clip_name} ring")).args["distance"]);
+                let radii: Vec<f64> = along(&ring).iter().map(|q| q[0].hypot(q[1])).collect();
+                let (inner, outer) = (radii.iter().copied().fold(f64::INFINITY, f64::min), radii.iter().copied().fold(0.0, f64::max));
+                // The mouth's width at a radius `rho`, open along +Y: the chord the ring leaves open
+                // round the circle there.
+                let open = |rho: f64| {
+                    let gap = (-1571..=1571).map(|i| f64::from(i) * 0.001).filter(|&t| outline::clearance(&ring, [rho * t.sin(), rho * t.cos()]) < 0.0).count() as f64 * 0.001;
+                    2.0 * rho * (gap / 2.0).sin()
+                };
+                // At its inside; its ends square to the ring, along its radii, so that it opens out
+                // towards the outside and no corner of it is sharper than square (a wall the print
+                // check would find thinner than two lines at its tips).
+                let (rin, rout) = (inner + 0.01, outer - 0.01);
+                let mouth = open(rin) * inner / rin;
+                assert!((open(rout) * inner / rout - mouth).abs() < 0.03, "{d}: the mouth's ends are not along the radii: {} at {rout}, {mouth} at the inside", open(rout));
+                assert!((thick - 1.0).abs() < 1e-9 && (outer - (r + 1.0)).abs() < 0.01 && inner >= r - 0.3 - 1e-6 && (mouth - (2.0 * inner - 0.4)).abs() < 0.03, "{d}: {thick} {inner} {outer} {mouth}");
+                assert!(outer - inner >= 0.84, "{d}: the ring {} wide", outer - inner);
+                let lines = out["layer_lines"].as_array().unwrap();
+                let clip_line = lines.iter().find(|l| l["body"].as_str() == Some(clip_name.as_str())).unwrap_or_else(|| panic!("{d}: no grain line for the clip: {lines:?}"));
+                assert!(clip_line.get("weak").is_none_or(|w| w.as_array().is_none_or(Vec::is_empty)), "{d}: {clip_line}");
             }
             Some(want) => {
+                assert!(groove.is_none() && !has_clip, "{d}");
                 let o = drawn.unwrap_or_else(|| panic!("{d}: no hole"));
                 let pts = along(&o);
                 let (x0, x1) = pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, p| (a.0.min(p[0]), a.1.max(p[0])));
                 let across = x1 - x0;
-                assert!((across - want).abs() < 0.01 && !warned && (shank - 41.6).abs() < 1e-9, "{d}: {across} {shank}");
+                assert!((across - want).abs() < 0.01, "{d}: {across} {shank}");
                 // Its centre 1.5 mm past the rear ear's outer face, at the shank's end less 1.5.
                 assert!(((x0 + x1) / 2.0 - (shank - 1.5)).abs() < 0.01, "{d}: {x0} {x1}");
-                let r = d / 2.0;
                 let side = (r * r - (0.7 * r) * (0.7 * r)).sqrt();
                 assert!(side - across / 2.0 >= 0.84 - 1e-9, "{d}: {} beside it", side - across / 2.0);
             }
@@ -727,15 +790,16 @@ fn bearing_seats_are_a_press_fit_and_the_axle_passes_clear() {
 #[test]
 fn a_kingpin_knuckle_turns_in_its_c_hub() {
     let (h, out) = built("knuckle", json!({"pivot": "kingpin"}));
-    // The printed kingpin, 3 mm across, too thin for a retainer's hole (main's 34.8 mm had a 3 mm
-    // end past the jaw for one): only its fit holds it, which the reply warns of.
-    assert_eq!(out["components"], json!(["Knuckle left", "C-hub left", "Kingpin 3 x 31.8", "Stub axle 5 x 21", "Ball stud 6"]));
-    let warned = out["warnings"].as_array().unwrap().iter().filter_map(Value::as_str).find(|w| w.starts_with("the kingpin is a printed pin 3 mm across")).unwrap();
-    assert!(warned.contains("a 1 mm wire's needs 4.5 mm, filament's 5.4") && warned.contains("The steel pin, held by E-clips"), "{warned}");
+    // The printed kingpin, 3 mm across, too thin for a retainer's hole, has a 3 mm end past the
+    // bottom jaw (as main's 34.8 mm had) with a groove for a printed C-clip, and the clip beside it:
+    // nothing to warn of.
+    assert_eq!(out["components"], json!(["Knuckle left", "C-hub left", "Kingpin 3 x 34.8", "Pin clip 3", "Stub axle 5 x 21", "Ball stud 6"]));
+    assert!(out["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str).all(|w| !w.starts_with("the kingpin is a printed pin")), "{}", out["warnings"]);
+    assert!(out["hardware"].as_array().unwrap().iter().filter_map(Value::as_str).any(|l| l.contains("printed C-clip")), "{}", out["hardware"]);
     // The C-hub holds the pin snug; the knuckle turns on it sliding.
     assert_eq!(out["c_hub"]["kingpin_hole_mm"], json!(3.35));
     assert_eq!(out["c_hub"]["pin_bore_mm"], json!(3.55));
-    assert_eq!(h.print_faces.len(), 5);
+    assert_eq!(h.print_faces.len(), 6);
 }
 
 /// A custom plane's origin and directions, as a sketch's feature gives them.
@@ -832,12 +896,14 @@ fn a_c_hub_s_top_jaw_is_winged_away_from_the_steering_arm_clear_of_its_ball_and_
     cases.push((10, json!({"pivot": "kingpin"}), "TPU"));
     let mut weak = Vec::new();
     let mut feet = Vec::new();
+    let mut labels = Vec::new();
     for (n, params, material) in cases {
         let mut h = Fake::default();
         h.set_param("omi_scale", &n.to_string(), "");
         h.set_param("print_material", material, "");
         let out = build(&mut h, "knuckle", params.clone()).unwrap();
         let label = format!("1/{n} {params} {material}");
+        labels.push(label.clone());
         let ctx = Ctx::read(&mut h).unwrap();
         let k = knuckle::plan(&Params::check(&knuckle::entry(), &params).unwrap(), &ctx).unwrap();
         let share = omicore::grain::across(material).map_or(1.0, |a| a.0);
@@ -873,10 +939,52 @@ fn a_c_hub_s_top_jaw_is_winged_away_from_the_steering_arm_clear_of_its_ball_and_
             // jaws and the spine are; the top jaw's leg set over on the other side is.
             let relief = Prism::of(&h, &format!("{hub} relief"));
             assert_eq!(relief.is_some(), k.relief.is_some(), "{label}");
+            // The collar kept round the camber stud's seat, where the relief would cut within three
+            // lines of it: its side and its top are the C-hub's.
+            let collar = Prism::of(&h, &format!("{hub} stud collar"));
+            assert_eq!(collar.is_some(), k.relief.as_ref().is_some_and(|r| r.collar.is_some()), "{label}");
             if let Some(r) = &relief {
                 points.retain(|p| !r.holds(*p));
                 let solid = |p: &[f64; 3]| (p[2] <= jaw_top + 1e-6 && outline::clearance(&jaws, [p[0], p[1]]) >= -1e-6) || (p[2] <= 4.0 + 1e-6 && outline::clearance(&spine, [p[0], p[1]]) >= -1e-6);
                 points.extend(r.sides().into_iter().filter(|p| p[2] >= -1e-6 && solid(p)));
+                if let Some(c) = &collar {
+                    points.extend(c.sides());
+                    let (o, ring) = (c.origin, outline::clearance(&c.outline, [0.0, 0.0]));
+                    let n = (ring / 0.25).ceil() as i32;
+                    for i in -n..=n {
+                        for j in -n..=n {
+                            let (x, y) = (ring * f64::from(i) / f64::from(n), ring * f64::from(j) / f64::from(n));
+                            if x.hypot(y) <= ring {
+                                points.push([o[0] + x, o[1] + y, c.depth]);
+                            }
+                        }
+                    }
+                }
+                // The seat's wall through the spine: how far round its hole all is the C-hub's (in
+                // the spine, not cut by the relief or kept by the collar), every 5° and every
+                // millimetre up. Three printed lines or more, or the reply warns of what it is.
+                let seat = h.sketch(&format!("{hub} stud seat profile")).unwrap();
+                let pts = corners_of(&seat);
+                let so = pts.iter().fold([0.0, 0.0], |a, p| [a[0] + p[0] / pts.len() as f64, a[1] + p[1] / pts.len() as f64]);
+                let sr = outline::clearance(&seat, so);
+                let held = |w: f64| {
+                    (0..72).all(|i| {
+                        let t = std::f64::consts::TAU * f64::from(i) / 72.0;
+                        [0.5, 1.5, 2.5, 3.5, 3.95].iter().all(|&z| {
+                            let p = [so[0] + (sr + w) * t.cos(), so[1] + (sr + w) * t.sin(), z];
+                            outline::clearance(&spine, [p[0], p[1]]) >= 0.0 && (!r.holds(p) || collar.as_ref().is_some_and(|c| c.holds(p)))
+                        })
+                    })
+                };
+                let lines = 3.0 * ctx.printer.line;
+                let wall = (0..=((lines / 0.01).round() as i32)).map(|i| f64::from(i) * 0.01).take_while(|&w| held(w)).last().unwrap_or(0.0);
+                let warned = out["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str).find(|w| w.starts_with("the camber stud's seat keeps "));
+                if wall >= lines - 0.02 {
+                    assert!(warned.is_none(), "{label}: {warned:?} with {wall:.2} mm of wall");
+                } else {
+                    let said = warned.map(|w| number_after(w, "keeps "));
+                    assert!(said.is_some_and(|s| (s - wall).abs() < 0.03), "{label}: the camber stud's seat keeps {wall:.2} mm of wall round it, said {said:?}");
+                }
             }
             if let Some(set) = Prism::of(&h, &format!("{hub} jaw set over")) {
                 points.extend(set.sides().into_iter().filter(|p| relief.as_ref().is_none_or(|r| !r.holds(*p))));
@@ -905,20 +1013,30 @@ fn a_c_hub_s_top_jaw_is_winged_away_from_the_steering_arm_clear_of_its_ball_and_
             } else {
                 // Measured here within the gap too, and inside where the reply says into: the
                 // depths differ, the cup here measured from its side only.
-                let into = noted.unwrap().contains(" mm into ");
-                assert!(nearest.0 < ctx.printer.gap && (!into || nearest.0 < 0.0), "{label}: {noted:?}, measured {:.2}", nearest.0);
+                // Where the reply finds it not so near but not sure of the gap between its points
+                // and poses, nearer than the gap and that margin.
+                let note = noted.unwrap();
+                let into = note.contains(" mm into ");
+                if note.contains("not sure of the") {
+                    let (said, wants) = (number_after(note, "comes "), number_after(note, "which wants "));
+                    assert!(said >= ctx.printer.gap && said < wants && nearest.0 < wants + 0.05, "{label}: {noted:?}, measured {:.2}", nearest.0);
+                } else {
+                    assert!(nearest.0 < ctx.printer.gap && (!into || nearest.0 < 0.0), "{label}: {noted:?}, measured {:.2}", nearest.0);
+                }
             }
         }
-        let Some(wings) = h.sketch(&format!("{hub} wing profile")) else {
+        let wings = h.sketch(&format!("{hub} wing profile"));
+        let relief = Prism::of(&h, &format!("{hub} relief"));
+        if share >= 1.0 || (wings.is_none() && relief.is_none()) {
             if share >= 1.0 {
                 assert_eq!(verdict, "strong", "{label}: {line}");
             } else {
                 let said = number_after(&line, "carries across its layers ");
-                assert!((said - share).abs() < 0.01 && verdict == "weak", "{label}: no wing, {verdict}: {line}");
+                assert!((said + 0.005 - share).abs() < 0.01 && verdict == "weak", "{label}: no wing, {verdict}: {line}");
                 weak.push((label.clone(), share, false));
             }
             continue;
-        };
+        }
         // The jaws as drawn on the bed: their width across the kingpin.
         let jaws = h.sketch(&format!("{hub} jaws profile")).unwrap();
         let w = num(&out["c_hub"]["kingpin_hole_mm"]) * 1.42 + 4.0;
@@ -926,51 +1044,132 @@ fn a_c_hub_s_top_jaw_is_winged_away_from_the_steering_arm_clear_of_its_ball_and_
         let (axis, ax, ay) = custom_plane(&h, &format!("{hub} kingpin holes profile"));
         let way = cross(ax, ay);
         let lever = axis[2] - 4.0;
-        let (origin, x, y) = custom_plane(&h, &format!("{hub} wing profile"));
+        // The wing's plane, on the top jaw's outer face; with no wing, the relief's, drawn across
+        // the kingpin as the wing's is, moved along it to where the top jaw starts: of the jaws'
+        // stretches along it, the one the relief reaches furthest into.
+        let thick = 3.6;
+        let (origin, x, y) = match (&wings, &relief) {
+            (Some(_), _) => {
+                assert!((num(&feature(&h, &format!("{hub} wing")).args["distance"]) - thick).abs() < 1e-9, "{label}");
+                custom_plane(&h, &format!("{hub} wing profile"))
+            }
+            (None, Some(r)) => {
+                let n = cross(r.x, r.y);
+                let inside = |d: f64| outline::clearance(&jaws, [r.origin[0] + n[0] * d, r.origin[1] + n[1] * d]) > 0.0;
+                let mut stretches: Vec<(f64, f64)> = Vec::new();
+                for i in -8000..8000 {
+                    let d = f64::from(i) * 0.005;
+                    if inside(d) {
+                        match stretches.last_mut() {
+                            Some(s) if (d - s.1) < 0.006 => s.1 = d,
+                            _ => stretches.push((d, d)),
+                        }
+                    }
+                }
+                let into = |s: &(f64, f64)| (s.1.min(r.depth) - s.0.max(0.0)).max(0.0);
+                let top = stretches.iter().copied().max_by(|a, b| into(a).total_cmp(&into(b))).unwrap();
+                assert!(into(&top) > 0.0 && (top.1 - top.0 - thick).abs() < 0.03, "{label}: the jaws along the kingpin {stretches:?}");
+                (add(r.origin, scale(n, top.0 - 0.0025)), r.x, r.y)
+            }
+            (None, None) => unreachable!(),
+        };
         let nrm = cross(x, y);
-        let thick = num(&feature(&h, &format!("{hub} wing")).args["distance"]);
-        assert!((thick - 3.6).abs() < 1e-9, "{label}: {thick}");
         // In the top jaw's thickness along the kingpin.
         let at = |d: f64| outline::clearance(&jaws, [origin[0] + nrm[0] * d, origin[1] + nrm[1] * d]);
         assert!(at(0.0).abs() < 0.02 && at(thick).abs() < 0.02 && at(thick / 2.0) > 1.7, "{label}: {} {} {}", at(0.0), at(thick / 2.0), at(thick));
+        // The relief and the set-over, drawn on planes across the kingpin as the wing's is: the
+        // section at a height over the spine, in the middle of the jaw's thickness, the jaw, the
+        // wing and the set-over less the relief.
+        let set = Prism::of(&h, &format!("{hub} jaw set over"));
+        for prism in relief.iter().chain(set.iter()) {
+            assert!(dot(prism.x, x) > 1.0 - 1e-9 && dot(prism.y, y) > 1.0 - 1e-9 && dot(sub(prism.origin, origin), x).abs() < 0.01, "{label}: drawn across the kingpin as the wing is");
+        }
+        // The jaw's back, on its outer face along the kingpin, drawn across it as the wing is.
+        let back = Prism::of(&h, &format!("{hub} jaw back"));
+        if let Some(b) = &back {
+            assert!(dot(b.x, x) > 1.0 - 1e-9 && dot(b.y, y) > 1.0 - 1e-9 && dot(sub(b.origin, origin), x).abs() < 0.01, "{label}: the back drawn across the kingpin as the wing is");
+        }
+        // Across the kingpin at a height over the spine, through `mid`, where `held` holds less the
+        // relief: from where to where, all held between.
+        let span = |mid: [f64; 3], z: f64, held: &dyn Fn(f64, f64, [f64; 3]) -> bool| -> Option<(f64, f64)> {
+            let cells: Vec<f64> = (-2500..2500)
+                .map(|i| f64::from(i) * 0.02 + 0.01)
+                .filter(|&u| {
+                    let p = add(mid, add(scale(x, u), scale(y, 4.0 + z)));
+                    held(u, z, p) && !relief.as_ref().is_some_and(|r| r.holds(p))
+                })
+                .collect();
+            let (lo, hi) = (cells.first()? - 0.01, cells.last()? + 0.01);
+            assert!((cells.len() as f64 * 0.02 - (hi - lo)).abs() < 0.03, "{label}: held in pieces at {z}");
+            Some((lo, hi))
+        };
+        // Pieces from `a` to `b` along the kingpin (from the wing's plane, on the jaw's outer face,
+        // inwards), cut where the relief starts or ends: the section is measured in the middle of
+        // each.
+        let pieces = |a: f64, b: f64| -> Vec<(f64, f64)> {
+            let mut cuts = vec![a, b];
+            if let Some(r) = &relief {
+                let d0 = dot(sub(r.origin, origin), nrm);
+                cuts.extend([d0, d0 + dot(r.n, nrm) * r.depth].into_iter().filter(|&c| c > a + 1e-6 && c < b - 1e-6));
+            }
+            cuts.sort_by(f64::total_cmp);
+            cuts.windows(2).map(|c| (c[0], c[1])).collect()
+        };
+        let in_jaw = |u: f64, z: f64, p: [f64; 3]| u.abs() < w / 2.0 || wings.as_ref().is_some_and(|o| outline::clearance(o, [u, 4.0 + z]) > 0.0) || set.as_ref().is_some_and(|s| s.holds(p));
+        // Its section: the jaw's, and the back's beside it along the kingpin, bent along the kingpin
+        // and across it against the plain jaw's, as the reply rates it.
+        let (pu, pv) = (w * thick * thick / 6.0, thick * w * w / 6.0);
+        // Every hundredth of the lever, and either side of each corner of the wing, the set-over,
+        // the back and the relief, where the section changes its way.
+        let corners: Vec<f64> = [wings.as_ref(), set.as_ref().map(|s| &s.outline), back.as_ref().map(|b| &b.outline), relief.as_ref().map(|r| &r.outline)]
+            .into_iter()
+            .flatten()
+            .flat_map(|o| corners_of(o).into_iter().map(|q| q[1] - 4.0).collect::<Vec<_>>())
+            .flat_map(|z| [z - 0.001, z + 0.001])
+            .filter(|&z| z > 0.0 && z < lever)
+            .collect();
+        let least = (0..100)
+            .map(|i| lever * f64::from(i) / 100.0 + 0.005)
+            .chain(corners)
+            .map(|z| {
+                let mut rects = Vec::new();
+                for (a, b) in pieces(0.0, thick) {
+                    if let Some((lo, hi)) = span(add(origin, scale(nrm, (a + b) / 2.0)), z, &in_jaw) {
+                        rects.push([a, b, lo, hi]);
+                    }
+                }
+                if let Some(bk) = &back {
+                    // On the jaw's outer face, where the wing's plane lies: the other way along it.
+                    for (a, b) in pieces(-(bk.depth - 0.01), 0.0) {
+                        if let Some((lo, hi)) = span(add(origin, scale(nrm, (a + b) / 2.0)), z, &|_, _, p| bk.holds(p)) {
+                            rects.push([a, b, lo, hi]);
+                        }
+                    }
+                }
+                let (zu, zv) = crate::entries::knuckle::section_moduli(&rects);
+                share * (zu / pu).min(zv / pv) * lever / (lever - z)
+            })
+            .fold(f64::INFINITY, f64::min);
+        // Said to the hundredth below: what it stands for is said + 0.005, give or take 0.005.
+        let said = number_after(&line, "carries across its layers ");
+        assert!((said + 0.005 - least).abs() < 0.02, "{label}: {said} said, {least} measured: {line}");
+        // Not winged: rated by its section, the jaw less the relief, and nothing more drawn.
+        let Some(wings) = wings else {
+            assert!(set.is_none() && back.is_none() && line.contains("not winged") && verdict == if least >= 0.995 { "strong" } else { "weak" }, "{label}: {verdict}: {line}");
+            if least < 0.995 {
+                weak.push((label.clone(), least, false));
+            }
+            continue;
+        };
+        assert_eq!(verdict == "mitigated", least >= 0.995, "{label}: {least} {verdict}: {line}");
+        if least < 0.995 {
+            weak.push((label.clone(), least, true));
+        }
         // On one side of the jaw only.
         let us: Vec<f64> = along(&wings).iter().map(|p| p[0]).collect();
         let (umin, umax) = (us.iter().copied().fold(f64::INFINITY, f64::min), us.iter().copied().fold(f64::NEG_INFINITY, f64::max));
         assert!(umin > -0.02 || umax < 0.02, "{label}: the wing spans {umin} to {umax}");
         let width = |z: f64| (-2500..2500).filter(|i| outline::clearance(&wings, [f64::from(*i) * 0.02, 4.0 + z]) > 0.0).count() as f64 * 0.02;
-        // The relief and the set-over, drawn on planes across the kingpin as the wing's is: the
-        // section at a height over the spine, in the middle of the jaw's thickness, the jaw, the
-        // wing and the set-over less the relief.
-        let relief = Prism::of(&h, &format!("{hub} relief"));
-        let set = Prism::of(&h, &format!("{hub} jaw set over"));
-        for prism in relief.iter().chain(set.iter()) {
-            assert!(dot(prism.x, x) > 1.0 - 1e-9 && dot(prism.y, y) > 1.0 - 1e-9 && dot(sub(prism.origin, origin), x).abs() < 0.01, "{label}: drawn across the kingpin as the wing is");
-        }
-        let section = |z: f64| {
-            let mid = add(origin, scale(nrm, thick / 2.0));
-            (-2500..2500)
-                .filter(|i| {
-                    let u = f64::from(*i) * 0.02 + 0.01;
-                    let p = add(mid, add(scale(x, u), scale(y, 4.0 + z)));
-                    let held = u.abs() < w / 2.0 || outline::clearance(&wings, [u, 4.0 + z]) > 0.0 || set.as_ref().is_some_and(|s| s.holds(p));
-                    held && !relief.as_ref().is_some_and(|r| r.holds(p))
-                })
-                .count() as f64
-                * 0.02
-        };
-        let least = (0..100)
-            .map(|i| {
-                let z = lever * f64::from(i) / 100.0 + 0.005;
-                let k = section(z) / w;
-                share * k.min(k * k) * lever / (lever - z)
-            })
-            .fold(f64::INFINITY, f64::min);
-        let said = number_after(&line, "carries across its layers ");
-        assert!((said - least).abs() < 0.02, "{label}: {said} said, {least} measured: {line}");
-        assert_eq!(verdict == "mitigated", least >= 0.995, "{label}: {least} {verdict}: {line}");
-        if least < 0.995 {
-            weak.push((label.clone(), least, true));
-        }
         let top = along(&wings).iter().map(|p| p[1]).fold(0.0, f64::max);
         assert!(top < axis[2] - 2.0 && width(0.0) <= 3.0 * w + 0.04, "{label}: {top} {}", width(0.0));
         // The wing's points, every quarter millimetre, through its thickness, in the C-hub's frame;
@@ -1062,18 +1261,20 @@ fn a_c_hub_s_top_jaw_is_winged_away_from_the_steering_arm_clear_of_its_ball_and_
     // Short where the wheel, the steering arm's ball or the tie rod leave no room, or where the
     // wing would reach further than the spine has room for its foot: pinned at 1/10, and every
     // short one says which. With the tie rod behind, the relief on the arm's side bites the leg
-    // low down, where the wing is as far out as the wheel leaves room for: 0.77 in PETG (0.81 with
-    // the 21 mm arm, which did not go with the steering), 0.91 in PLA (1.0), 0.48 in ASA (0.66).
+    // low down; the wing, the set-over and the leg thickened along the kingpin
+    // make it up in PLA and PETG, and in ASA to 0.78 (0.48 before them). With no wing, the jaw
+    // less the relief: 0.46 in PETG at a 60° arm angle and a 45° lock.
     let expected = [
-        (r#"1/10 {"pivot":"kingpin","side":"left","steer":"behind"} PETG"#, Some(0.765)),
+        (r#"1/10 {"pivot":"kingpin","side":"left","steer":"behind"} PETG"#, None),
         (r#"1/10 {"pivot":"kingpin","side":"left","steer":"front"} PETG"#, None),
-        (r#"1/10 {"pivot":"kingpin","side":"left","steer":"behind"} PLA"#, Some(0.908)),
-        (r#"1/10 {"pivot":"kingpin","side":"left","steer":"behind"} ASA"#, Some(0.482)),
-        (r#"1/10 {"pivot":"kingpin","side":"left","steer":"front"} ASA"#, Some(0.684)),
-        (r#"1/10 {"caster":30,"kpi":15,"lock":45,"pivot":"kingpin"} PETG"#, Some(0.778)),
+        (r#"1/10 {"pivot":"kingpin","side":"left","steer":"behind"} PLA"#, None),
+        (r#"1/10 {"pivot":"kingpin","side":"left","steer":"behind"} ASA"#, Some(0.785)),
+        (r#"1/10 {"pivot":"kingpin","side":"left","steer":"front"} ASA"#, None),
+        (r#"1/10 {"caster":30,"kpi":15,"lock":45,"pivot":"kingpin"} PETG"#, None),
         (r#"1/10 {"beta":60,"lock":45,"pivot":"kingpin"} PETG"#, Some(0.46)),
     ];
     for (want, number) in expected {
+        assert!(labels.iter().any(|l| l == want), "{want}: not built");
         let got = weak.iter().find(|(label, ..)| label == want);
         match (got, number) {
             (Some((_, times, _)), Some(n)) => assert!((times - n).abs() < 0.005, "{want}: {times}, not {n}"),
@@ -1841,15 +2042,19 @@ fn a_default_kingpin_knuckle_and_the_default_steering_go_together_at_every_scale
     // steering's and is kept, its C-hub relieved on the arm's side instead; the steering from the
     // scale solves its linkage for that arm between the scale's kingpins, reaching the 30° lock
     // either way; the knuckle made with the arm angle the steering solves keeps that arm too; and
-    // the scale's kingpin distance given is not refused.
+    // the scale's kingpin distance given is not refused. By either mechanism: bellcranks or a rack.
     use crate::entries::{knuckle, steering, Ctx};
     use crate::schema::Params;
-    for n in SWEEP_SCALES {
+    for (n, mechanism) in SWEEP_SCALES.into_iter().flat_map(|n| [(n, "bellcrank"), (n, "rack")]) {
         let mut h = Fake::default();
         h.set_param("omi_scale", &n.to_string(), "");
         let ctx = Ctx::read(&mut h).unwrap();
         let kp = |v: Value| knuckle::plan(&Params::check(&knuckle::entry(), &v).unwrap(), &ctx).unwrap();
-        let sp = |v: Value| steering::plan(&Params::check(&steering::entry(), &v).unwrap(), &ctx);
+        let sp = |mut v: Value| {
+            v["mechanism"] = json!(mechanism);
+            steering::plan(&Params::check(&steering::entry(), &v).unwrap(), &ctx)
+        };
+        let n = format!("{n} {mechanism}");
         let k = kp(json!({"pivot": "kingpin"}));
         let s = sp(json!({})).unwrap();
         let (arm, _, behind) = k.arm.unwrap();
@@ -1873,7 +2078,7 @@ fn a_default_kingpin_knuckle_and_the_default_steering_go_together_at_every_scale
         assert!(s.kingpins >= scale_kingpins - 1e-9, "1/{n}: {} {scale_kingpins}", s.kingpins);
         let given = sp(json!({"kingpins": s.kingpins})).unwrap_or_else(|e| panic!("1/{n}: kingpins {} refused: {e:?}", s.kingpins));
         assert!((given.arm - arm).abs() < 1e-9 && (given.lock - 30.0).abs() < 1e-9, "1/{n}");
-        if n <= 12 {
+        if ctx.scale.size(15.0, 5.0, 0.5) >= arm - 1e-9 {
             assert!((s.kingpins - scale_kingpins).abs() < 1e-9, "1/{n}: {} for {scale_kingpins}", s.kingpins);
         }
         // The knuckle made with the steering's arm angle keeps its arm, clear of its C-hub.
@@ -2052,12 +2257,20 @@ fn the_saver_s_spokes_are_two_lines_thick_square_to_their_length_from_hub_to_rin
 
 #[test]
 fn a_rack_s_kingpins_from_the_scale_leave_its_rail_room_past_the_travel() {
-    // Down to 1/21 the scale's kingpins leave the rack's rail 5 mm each way past its travel; from
-    // 1/22 they are as far apart as that needs, and no further.
-    for n in [10, 16, 21, 22, 25, 28] {
-        let (_, out) = built_at(n, "steering", json!({"mechanism": "rack"}));
-        let kingpins = num(&out["ackermann"]["kingpins_mm"]);
+    // With the arms from the scale (12 mm from 1/16 down, as the bellcranks take, so that a kingpin
+    // knuckle from the scale goes with either mechanism) the kingpins are the scale's down to 1/12
+    // and 120 mm from 1/16, as far apart as 12 mm arms need. With the scale's arms given (15 mm at
+    // 1/10, 9.5 at 1/16, 5.5 at 1/28), down to 1/21 the scale's kingpins leave the rack's rail 5 mm
+    // each way past its travel; from 1/22 they are as far apart as that needs, and no further.
+    for n in [10, 12, 16, 21, 22, 25, 28] {
         let scale = (1600.0 / f64::from(n)).round();
+        let (_, from_scale) = built_at(n, "steering", json!({"mechanism": "rack"}));
+        let kingpins = num(&from_scale["ackermann"]["kingpins_mm"]);
+        assert!(num(&from_scale["linkage"]["rail"]["length_mm"]) >= 10.0 - 1e-6, "1/{n}: {}", from_scale["linkage"]["rail"]);
+        assert_eq!(kingpins, if n <= 12 { scale } else { 120.0 }, "1/{n}");
+        let arm = (15.0 * 10.0 / f64::from(n) * 2.0).round() / 2.0;
+        let (_, out) = built_at(n, "steering", json!({"mechanism": "rack", "arm": arm}));
+        let kingpins = num(&out["ackermann"]["kingpins_mm"]);
         let rail = num(&out["linkage"]["rail"]["length_mm"]);
         assert!(rail >= 10.0 - 1e-6, "1/{n}: a {rail} mm rail");
         if n <= 21 {
@@ -2309,7 +2522,7 @@ fn an_arm_moved_and_swung_is_changed_where_it_is_and_swings_as_far_again() {
     assert!(h.args("occurrence.move").iter().any(|m| m["to_matrix"] == json!(Place::HOME.matrix())));
     // The same components, the arm named for its new length.
     assert!(h.args("component.create").is_empty());
-    assert_eq!(h.comps.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Lower arm 80", "Arm mount 30", "Hinge pin 3 x 38.6"]);
+    assert_eq!(h.comps.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Lower arm 80", "Arm mount 30", "Hinge pin 3 x 41.6", "Pin clip 3"]);
     // Its joints made again, as many as a new run makes, the arm swung as far as it was, about
     // its pin where the user put it.
     let mut fresh = Fake::default();
@@ -2322,7 +2535,7 @@ fn an_arm_moved_and_swung_is_changed_where_it_is_and_swings_as_far_again() {
     for (o, at) in occurrences.iter().zip(&built).skip(1) {
         close(place(&h, *o).at, at.then(&user).at);
     }
-    assert_eq!(out["print_faces"].as_array().unwrap().len(), 3);
+    assert_eq!(out["print_faces"].as_array().unwrap().len(), 4);
 }
 
 #[test]
@@ -2410,14 +2623,17 @@ fn a_beam_and_a_bracket_moved_are_changed_where_the_user_put_them() {
 #[test]
 fn the_parts_sized_across_their_layers_keep_their_host_calls() {
     // Their flares, wings and gussets, at the worst scale and material of the sweep (1/8 PLA): the
-    // arm mount's flares and pads (49 on main, 57), the C-hub's wing and its foot (68 on main, 74,
-    // 76 with the knuckle's axle mouth cut again past its arm, and 78 with the relief on the arm's
-    // side and the jaw set over on the other; an edit at 1/10, its worst, 87 on main, 94, 99, 105),
+    // arm mount's flares and pads (49 on main, 57, 59 with the printed pin's clip and its groove), the C-hub's wing and its foot (68 on main, 74,
+    // 76 with the knuckle's axle mouth cut again past its arm, 78 with the relief on the arm's side
+    // and the jaw set over on the other, 82 with the top jaw's back and the spine's ridge, 90 with
+    // the printed kingpin's clip and its groove, 92 with the collar kept round the camber stud's
+    // seat; an edit at 1/10, its worst, 87 on main, 94, 99, 105, 112, 116 with the kingpin's clip,
+    // 118 with the collar),
     // the servo mount's gussets (25, 27); the tower on its end one fewer (31, 29).
     // Far under the 256 a run has.
     for (entry, given, most) in [
-        ("arm", json!({}), 57),
-        ("knuckle", json!({"pivot": "kingpin"}), 78),
+        ("arm", json!({}), 59),
+        ("knuckle", json!({"pivot": "kingpin"}), 92),
         ("bracket", json!({"kind": "servo"}), 27),
         ("bracket", json!({"kind": "tower"}), 29),
         ("bracket", json!({"kind": "post"}), 16),
@@ -2433,7 +2649,7 @@ fn the_parts_sized_across_their_layers_keep_their_host_calls() {
     edit(&mut h, "knuckle", json!({"pivot": "kingpin"}));
     h.forget_calls();
     edit(&mut h, "knuckle", json!({"pivot": "kingpin", "caster": 15, "kpi": 10, "op": "1"}));
-    assert!(h.calls.len() <= 105, "{} host calls", h.calls.len());
+    assert!(h.calls.len() <= 118, "{} host calls", h.calls.len());
 }
 
 #[test]
@@ -2495,9 +2711,9 @@ const WHY_ARM_TOY: &str = "the toy grid's screw heads beside the ear at 1/12 and
 const WHY_ARM_UPPER: &str = "an upper arm's ear in ASA, and at 1/18 in PLA, needs more than its flares reach before the base's end, the ledge past it and the pin's hardware (OmiChassis 1)";
 const WHY_POST: &str = "a post standing flares only as far as its base's holes let it; lying, the flat it needs opens the base's holes (OmiChassis 2)";
 const WHY_ANGLE_TALL: &str = "a standing leg ten holes tall on a lying leg one hole long: the gussets reach as far as the lying leg lets them (OmiChassis 13)";
-const WHY_CHUB_LOCK: &str = "at a 45° lock with 30° caster the tie rod swings through where the wing would stand: it is as large as stays clear (OmiChassis 4)";
 const WHY_CHUB_RELIEF: &str = "the relief on the steering arm's side, which lets the steering's own arm pass the top jaw through the lock (issue 97, without a longer arm), bites the jaw's leg low down, where the wing is already as far out as the wheel or its foot leaves room for; the leg is set over on the other side as far as stays clear";
-const WHY_CHUB_FOOT: &str = "the wing reaches no further out than its foot can run along the spine, to past the camber stud's seat: further, it would stand on a tongue";
+const WHY_CHUB_SPINE: &str = "the relief takes the spine's side on the steering arm's side under the top jaw, and the ridge between the jaws rises only as far as the knuckle at its lock leaves room";
+const WHY_CHUB_HIGH_LOCK: &str = "at a 45° lock the arm's parts swing through the top jaw's leg: the relief is cut no further than leaves the jaw half what the plain jaw carries, and the joint turns only as far as they then clear (where even the whole jaw carries less in the material, it is whole and the joint turns that little)";
 const WHY_TOWER_FOOT: &str = "a tower without gussets at 1/16 is 19.5 mm wide: its foot's outer holes stand under three lines from its sides";
 const WHY_SPRING: &str = "a printed spring sized for its corner takes the most coils that carry it in the room its solid length leaves; at that rate its wire's stress at full stroke falls only with more coils, which the stroke does not leave room for, or a wider coil, whose inside is set by the body it fits round";
 const WHY_TOWER_SHORT_PRINTER: &str = "a tower prints on its end (OmiChassis 3), but on a printer too short for its width it prints lying, as before";
@@ -2573,33 +2789,44 @@ const ACCEPTED_SHORT: &[(&str, &str, &str, f64, &str)] = &[
     ("shock-scale-8.json", "Spring 36.55 x 83.65", "the coils' wire, climbing round the spring:", 21.8, WHY_SPRING),
     ("shock-spring-only-small-bore.json", "Spring 22.4 x 70.15", "the coils' wire, climbing round the spring:", 22.37, WHY_SPRING),
     ("arm-heavy-steel-pin.json", "Arm mount 38", "the ears, pushed at the pin along it and across it:", 0.99, WHY_ARM_SWUNG),
-    ("1/10 ASA knuckle {\"pivot\":\"kingpin\",\"steer\":\"front\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.68, WHY_CHUB_FOOT),
-    ("1/10 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.48, WHY_CHUB_RELIEF),
-    ("1/10 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.76, WHY_CHUB_RELIEF),
-    ("1/10 PLA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.9, WHY_CHUB_RELIEF),
-    ("1/12 ASA knuckle {\"pivot\":\"kingpin\",\"steer\":\"front\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.7, WHY_CHUB_FOOT),
-    ("1/12 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.53, WHY_CHUB_RELIEF),
-    ("1/12 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.84, WHY_CHUB_RELIEF),
-    ("1/16 ASA knuckle {\"pivot\":\"kingpin\",\"steer\":\"front\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.7, WHY_CHUB_FOOT),
-    ("1/16 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.44, WHY_CHUB_RELIEF),
-    ("1/16 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.7, WHY_CHUB_RELIEF),
-    ("1/16 PLA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.84, WHY_CHUB_RELIEF),
-    ("1/18 ASA knuckle {\"pivot\":\"kingpin\",\"steer\":\"front\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.7, WHY_CHUB_FOOT),
-    ("1/18 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.49, WHY_CHUB_RELIEF),
-    ("1/18 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.78, WHY_CHUB_RELIEF),
-    ("1/18 PLA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.94, WHY_CHUB_RELIEF),
-    ("1/24 ASA knuckle {\"pivot\":\"kingpin\",\"steer\":\"front\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.7, WHY_CHUB_FOOT),
-    ("1/24 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.62, WHY_CHUB_RELIEF),
-    ("1/24 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.98, WHY_CHUB_RELIEF),
-    ("1/28 ASA knuckle {\"pivot\":\"kingpin\",\"steer\":\"front\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.7, WHY_CHUB_FOOT),
-    ("1/28 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.62, WHY_CHUB_RELIEF),
-    ("1/28 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.98, WHY_CHUB_RELIEF),
-    ("1/8 ASA knuckle {\"pivot\":\"kingpin\",\"steer\":\"front\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.64, WHY_CHUB_FOOT),
-    ("1/8 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.51, WHY_CHUB_RELIEF),
-    ("1/8 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.81, WHY_CHUB_RELIEF),
-    ("1/8 PLA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.97, WHY_CHUB_RELIEF),
-    ("knuckle-kingpin-lock.json", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.77, WHY_CHUB_LOCK),
-    ("knuckle-kingpin.json", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.76, WHY_CHUB_RELIEF),
+    ("1/10 ASA knuckle {\"caster\":10,\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.81, WHY_CHUB_SPINE),
+    ("1/10 ASA knuckle {\"caster\":10,\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.44, WHY_CHUB_HIGH_LOCK),
+    ("1/10 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.78, WHY_CHUB_RELIEF),
+    ("1/10 PETG knuckle {\"caster\":10,\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.9, WHY_CHUB_SPINE),
+    ("1/10 PETG knuckle {\"caster\":10,\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.6, WHY_CHUB_HIGH_LOCK),
+    ("1/10 PLA knuckle {\"caster\":10,\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.9, WHY_CHUB_SPINE),
+    ("1/10 PLA knuckle {\"caster\":10,\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.74, WHY_CHUB_HIGH_LOCK),
+    ("1/12 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.92, WHY_CHUB_SPINE),
+    ("1/12 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.59, WHY_CHUB_RELIEF),
+    ("1/12 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.92, WHY_CHUB_SPINE),
+    ("1/12 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.94, WHY_CHUB_RELIEF),
+    ("1/12 PLA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.92, WHY_CHUB_SPINE),
+    ("1/16 ASA knuckle {\"caster\":0,\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.96, WHY_CHUB_SPINE),
+    ("1/16 ASA knuckle {\"caster\":0,\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.49, WHY_CHUB_HIGH_LOCK),
+    ("1/16 ASA knuckle {\"caster\":10,\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.49, WHY_CHUB_HIGH_LOCK),
+    ("1/16 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.99, WHY_CHUB_SPINE),
+    ("1/16 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.51, WHY_CHUB_RELIEF),
+    ("1/16 PETG knuckle {\"caster\":0,\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.92, WHY_CHUB_SPINE),
+    ("1/16 PETG knuckle {\"caster\":0,\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.51, WHY_CHUB_HIGH_LOCK),
+    ("1/16 PETG knuckle {\"caster\":10,\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.5, WHY_CHUB_HIGH_LOCK),
+    ("1/16 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.99, WHY_CHUB_SPINE),
+    ("1/16 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.81, WHY_CHUB_RELIEF),
+    ("1/16 PLA knuckle {\"caster\":0,\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.92, WHY_CHUB_SPINE),
+    ("1/16 PLA knuckle {\"caster\":0,\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.52, WHY_CHUB_HIGH_LOCK),
+    ("1/16 PLA knuckle {\"caster\":10,\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.52, WHY_CHUB_HIGH_LOCK),
+    ("1/16 PLA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.99, WHY_CHUB_SPINE),
+    ("1/16 PLA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.97, WHY_CHUB_RELIEF),
+    ("1/18 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.51, WHY_CHUB_RELIEF),
+    ("1/18 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.83, WHY_CHUB_RELIEF),
+    ("1/18 PLA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.97, WHY_CHUB_RELIEF),
+    ("1/24 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.6, WHY_CHUB_RELIEF),
+    ("1/24 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.96, WHY_CHUB_RELIEF),
+    ("1/28 ASA knuckle {\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.57, WHY_CHUB_HIGH_LOCK),
+    ("1/28 PETG knuckle {\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.98, WHY_CHUB_SPINE),
+    ("1/28 PETG knuckle {\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.8, WHY_CHUB_HIGH_LOCK),
+    ("1/28 PLA knuckle {\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.95, WHY_CHUB_SPINE),
+    ("1/28 PLA knuckle {\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.6, WHY_CHUB_HIGH_LOCK),
+    ("1/8 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.9, WHY_CHUB_RELIEF),
 ];
 
 /// Every printed body every entry makes, with its defaults and with each of its host cases' inputs
@@ -2666,6 +2893,13 @@ fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
         ("bracket", json!({"kind": "angle"})),
         ("bracket", json!({"kind": "angle", "across": 4, "holes": 1, "holes_b": 10})),
     ];
+    // The C-hubs at a 45° lock the review rated: where the relief would leave the top jaw under
+    // half, it is cut no further and the joint limited.
+    for (n, params) in [(10, json!({"pivot": "kingpin", "caster": 10, "lock": 45})), (16, json!({"pivot": "kingpin", "caster": 10, "lock": 45})), (16, json!({"pivot": "kingpin", "caster": 0, "lock": 45})), (28, json!({"pivot": "kingpin", "lock": 45}))] {
+        for material in ["PLA", "PETG", "ASA"] {
+            runs.push((format!("1/{n} {material} knuckle {params}"), "knuckle".to_string(), params.clone(), vec![("omi_scale", n.to_string()), ("print_material", material.to_string())]));
+        }
+    }
     for n in SWEEP_SCALES {
         for material in ["PLA", "PETG", "ASA"] {
             for (entry, params) in &changed {
@@ -2689,6 +2923,8 @@ fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
                 let general = ACCEPTED_WEAK.iter().position(|(b, start, _)| body.starts_with(b) && line.starts_with(start));
                 let said = if line.contains("carries across its layers ") {
                     number_after(line, "carries across its layers ")
+                } else if line.starts_with("the spine under the top jaw") {
+                    number_after(line, ", carries ")
                 } else if line.contains(" MPa of shear at full stroke") {
                     number_after(line, "short of its load: ")
                 } else {

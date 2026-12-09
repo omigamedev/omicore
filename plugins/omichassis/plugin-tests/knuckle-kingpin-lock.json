@@ -13,16 +13,17 @@
         "print_faces": [
           "Knuckle left",
           "C-hub left",
-          "Kingpin 3 x 31.8",
+          "Kingpin 3 x 34.8",
+          "Pin clip 3",
           "Stub axle 5 x 26.68",
           "Ball stud 6"
         ]
       }
     },
     "model": {
-      "body_count": 5,
+      "body_count": 6,
       "total": {
-        "volume_mm3": 14317.86
+        "volume_mm3": 14896.28
       },
       "bodies": [
         {
@@ -43,7 +44,7 @@
         },
         {
           "name": "C-hub left",
-          "volume_mm3": 4200.51,
+          "volume_mm3": 4752.581,
           "bbox": {
             "min": [
               -11.825,
@@ -58,18 +59,34 @@
           }
         },
         {
-          "name": "Kingpin 3 x 31.8",
-          "volume_mm3": 227.492,
+          "name": "Kingpin 3 x 34.8",
+          "volume_mm3": 244.1169,
           "bbox": {
             "min": [
               -10.7069,
               -5.256,
-              28.2812
+              25.7503
             ],
             "max": [
-              9.0543,
-              5.0553,
+              10.5155,
+              5.7334,
               58.6056
+            ]
+          }
+        },
+        {
+          "name": "Pin clip 3",
+          "volume_mm3": 9.725875,
+          "bbox": {
+            "min": [
+              5.6339,
+              1.1927,
+              26.7741
+            ],
+            "max": [
+              10.4878,
+              5.4077,
+              30.3024
             ]
           }
         },

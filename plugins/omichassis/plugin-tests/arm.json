@@ -1,6 +1,6 @@
 {
   "entry": "arm",
-  "description": "Defaults: a 70 mm lower A-arm with a ball cup, on a printed 3 mm pin in its mount on the grid",
+  "description": "Defaults: a 70 mm lower A-arm with a ball cup, on a printed 3 mm pin held by a printed C-clip in its mount on the grid",
   "params": {},
   "expect": {
     "reply": {
@@ -8,14 +8,15 @@
         "print_faces": [
           "Lower arm 70",
           "Arm mount 30",
-          "Hinge pin 3 x 38.6"
+          "Hinge pin 3 x 41.6",
+          "Pin clip 3"
         ]
       }
     },
     "model": {
-      "body_count": 3,
+      "body_count": 4,
       "total": {
-        "volume_mm3": 11715.21
+        "volume_mm3": 11741.57
       },
       "bodies": [
         {
@@ -51,8 +52,8 @@
           }
         },
         {
-          "name": "Hinge pin 3 x 38.6",
-          "volume_mm3": 271.0373,
+          "name": "Hinge pin 3 x 41.6",
+          "volume_mm3": 287.6621,
           "bbox": {
             "min": [
               -20.9,
@@ -60,9 +61,25 @@
               7.7954
             ],
             "max": [
-              19.3,
+              22.3,
               2.5,
               11.3454
+            ]
+          }
+        },
+        {
+          "name": "Pin clip 3",
+          "volume_mm3": 9.725875,
+          "bbox": {
+            "min": [
+              19.45,
+              -2.5,
+              6.3454
+            ],
+            "max": [
+              20.45,
+              2.5,
+              10.1778
             ]
           }
         }

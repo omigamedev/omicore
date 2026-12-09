@@ -242,7 +242,8 @@ def pin_scene(pin):
         if pin == "printed":
             cyl(s, "x", (-1.6, -1.1, 0.32), 0.12, 0, 3.2, BLUE)
             cyl(s, "x", (-1.6, -1.1, 0.32), 0.2, 0, 0.12, BLUE)
-            cyl(s, "y", (1.5, -1.25, 0.32), 0.05, 0, 0.3, GREY)
+            # A thin pin's printed C-clip in its groove against the ear.
+            cyl(s, "x", (1.37, -1.1, 0.32), 0.22, 0, 0.07, BLUE, hole=0.1)
         elif pin == "steel":
             cyl(s, "x", (-1.6, -1.1, 0.32), 0.12, 0, 3.2, GREY)
             for x in (-1.5, 1.45):

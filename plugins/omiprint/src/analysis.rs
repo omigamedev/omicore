@@ -1432,11 +1432,12 @@ fn neck_problem(n: &crate::neck::Neck, material: Option<&Material>) -> Problem {
     }
 }
 
-/// How far past what holds it, in the slice pass's steps, material may reach in one slice and
-/// still be held: an edge facing down that climbs one step in this many, atan(1/10) = 5.7° from the
-/// bed, prints on the edge below it. A printed spring's wire, its lower edge climbing 11°, reaches
-/// 5.1 steps; a ridge climbing 3° reaches 19 and one climbing 1°, 57: they start in mid-air.
-pub const HELD_REACH_STEPS: f64 = 10.0;
+/// How far past the layer below, in layers of the profile (2 mm at 0.2 mm), material may reach and
+/// still be held, however tall the body: an edge facing down that climbs a layer in this many,
+/// atan(1/10) = 5.7° from the bed, prints on the edge below it. A printed spring's wire, its lower
+/// edge climbing 11°, reaches 5.1 layers; ridges climbing 5°, 3° and 1° reach 11.4, 19 and 57:
+/// they start in mid-air. A level edge held at one end is held this far from it.
+pub const HELD_REACH_LAYERS: f64 = 10.0;
 
 /// How far apart the slice pass's slices are: a layer, or a three-hundredth of the body's height.
 fn slice_step(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> f64 {
@@ -1444,14 +1445,16 @@ fn slice_step(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> f64 {
     lim.layer.max((hi - bed.min(lo)) / 300.0)
 }
 
-/// The slice pass: the body sliced at layer steps, each slice drawn on a grid of cells; material
-/// with nothing under it in the slice below starts in mid-air unless it is within
-/// [`HELD_REACH_STEPS`] steps of material that has: of its own piece of the slice, where the cells
-/// joining them are not sampled, and wherever material joins them. A run of material further out is
-/// an edge facing down that climbs too little, at any turn of the body: held at one end only, it
-/// starts in mid-air; held at either end, it is a bridge, judged by its span along the edge as a
-/// flat bridge is (a warning past the longest bridge up to twice it, an error further). Over a face leaning past 78.7°, or a flat ceiling, it is the face
-/// pass's (an overhang, a bridge or a shelf).
+/// The slice pass: the body sliced at layer steps (or, over 60 mm tall, a three-hundredth of its
+/// height, the slices between taken again a layer apart where material reaches past what holds
+/// it), each slice drawn on a grid of cells; material with nothing under it in the slice below
+/// starts in mid-air unless it is within [`HELD_REACH_LAYERS`] layers of the slice below's
+/// material: of its own piece of the slice, where the cells joining them are not sampled, and
+/// wherever material joins them. A run of material further out is an edge facing down that climbs
+/// too little, at any turn of the body: held at one end only, it starts in mid-air; held at either
+/// end, it is a bridge whatever its length, judged by its span along the edge as a flat bridge is
+/// (a warning past the longest bridge up to twice it, an error further). Over a face leaning past
+/// 78.7°, or a flat ceiling, it is the face pass's (an overhang, a bridge or a shelf).
 fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
     let (u, v) = print_axes(up);
     let (lo, hi) = mesh.range(up);
@@ -1466,7 +1469,6 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
     let nx = ((uh - ul) / cell).ceil() as usize + 3;
     let ny = ((vh - vl) / cell).ceil() as usize + 3;
     let (x0, y0) = (ul - cell, vl - cell);
-    let reach = (((step * lim.overhang.to_radians().tan()) / cell).ceil() as usize).max(1);
     // The triangles each slice can meet, by their range along up.
     let spans: Vec<(f64, f64)> = (0..mesh.t.len()).map(|i| {
         let h = mesh.corners(i).map(|q| dot(q, up));
@@ -1480,21 +1482,43 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
     // slices would otherwise find in mid-air a little at a time. A face near 45°, cut into facets
     // that lean either side of the limit, is not among them, so that its edge facing down is
     // judged alike however its facets fall.
-    let past = -(HELD_REACH_STEPS / 2.0).atan().sin();
+    let past = -(HELD_REACH_LAYERS / 2.0).atan().sin();
     let steep: Vec<usize> = (0..mesh.t.len()).filter(|&i| dot(mesh.normal(i), up) < past).collect();
-    let far = HELD_REACH_STEPS * step;
+    // The reach that holds material: a fixed length, ten layers, not ten of the slices, which
+    // stand further apart on a tall body.
+    let far = HELD_REACH_LAYERS * lim.layer;
     let span_cells = (far / cell).ceil() as i64;
     // Each corner by its position, so that the triangles either side of an edge name it alike
     // however the mesh numbers its corners.
     let weld = weld(mesh);
     let mut below: Option<Vec<bool>> = None;
+    let mut segs_below: Vec<([f64; 2], [f64; 2])> = Vec::new();
     let mut met_below: Vec<usize> = Vec::new();
     let mut out = Vec::new();
+    // Which cell a point of the plane lies in.
+    let cell_at = |q: [f64; 2]| {
+        let (x, y) = ((q[0] - x0) / cell, (q[1] - y0) / cell);
+        (x >= 0.0 && y >= 0.0 && (x as usize) < nx && (y as usize) < ny).then(|| y as usize * nx + x as usize)
+    };
+    // Material of the slice below that no cell's middle sampled and that was not judged: it holds
+    // nothing.
+    let mut untrusted_below = vec![false; nx * ny];
+    let mut edge_below = vec![false; nx * ny];
     let mut z = bed.max(lo) + step / 2.0;
+    // How far the slice is above the slice below, and up to where the slices are a layer apart:
+    // where a slice a step above the one below finds material reaching past what holds it, the
+    // slices between are taken again a layer apart, as they print, so that an edge that climbs is
+    // judged by the layer however tall the body is.
+    let mut st = step;
+    let mut fine_to = f64::NEG_INFINITY;
     while z < hi {
+        // A slice's reach over a face leaning to the overhang's limit, no further than the reach
+        // that holds material.
+        let reach = (((st * lim.overhang.to_radians().tan()) / cell).ceil() as usize).max(1).min(((far / cell).floor() as usize).max(1));
         let met: Vec<usize> = (0..mesh.t.len()).filter(|&i| spans[i].0 <= z && spans[i].1 >= z).collect();
         if below.is_some() && met == met_below && met.iter().all(|&i| upright[i]) {
-            z += step;
+            st = if z < fine_to - 1e-9 { lim.layer } else { step };
+            z += st;
             continue;
         }
         // The slice's segments, each with the two mesh edges it crosses (by their welded corners),
@@ -1553,20 +1577,38 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
         let mut regions: Option<(Vec<usize>, Vec<bool>)> = None;
         // The cells over a face of the face pass's, within the step below the slice.
         let mut ceilings: Option<Vec<bool>> = None;
-        // A slice with material only where the slice below has it holds all of it.
-        let grows = below.as_ref().is_some_and(|prev| grid.iter().zip(prev).any(|(g, p)| *g && !*p));
+        // The slice below as its outline, and the faces between the two slices, worked out when
+        // material reaches past what holds it.
+        let mut outline_below: Option<Outline> = None;
+        // This slice's material sampled by no cell's middle and not judged; what it finds.
+        let mut untrusted = vec![false; nx * ny];
+        let mut found: Vec<Problem> = Vec::new();
+        // The cells the outline crosses: material too thin for a cell's centre to sample (the
+        // first slice of a level edge, the tip of a coil's wire), which joins what the centres
+        // sample apart to what holds it, and which is judged where it holds nothing else.
+        let edge = traced(&segs, (x0, y0, cell, nx, ny));
+        // A slice with material only where the slice below has it holds all of it; one with
+        // material too thin for a cell's middle where the slice below had none is judged too.
+        let grows = below.as_ref().is_some_and(|prev| {
+            grid.iter().zip(prev).any(|(g, p)| *g && !*p)
+                || (0..nx * ny).any(|k| {
+                    edge[k] && !grid[k] && !prev[k] && !edge_below[k] && {
+                        let (x, j) = ((k % nx) as i64, (k / nx) as i64);
+                        !(-1..=1).any(|dy| (-1..=1).any(|dx| {
+                            let (xx, jj) = (x + dx, j + dy);
+                            xx >= 0 && jj >= 0 && xx < nx as i64 && jj < ny as i64 && grid[jj as usize * nx + xx as usize]
+                        }))
+                    }
+                })
+        });
         if let Some(prev) = below.as_ref().filter(|_| grows) {
             // Held: on or beside material in the slice below, within the overhang's reach (a
             // square's reach: the slice below dilated along its rows, then its columns).
             let held = dilate(prev, nx, ny, reach);
-            // The cells the outline crosses: material too thin for a cell's centre to sample (the
-            // first slice of a level edge, the tip of a coil's wire), which joins what the centres
-            // sample apart to what holds it. They only join: held and reported cells are centres.
-            let edge = traced(&segs, (x0, y0, cell, nx, ny));
             // Cells with nothing under them, in pieces; a piece that touches no held cell floats.
             let mut seen = vec![false; nx * ny];
             for start in 0..nx * ny {
-                if !grid[start] || held[start] || seen[start] {
+                if !(grid[start] || edge[start]) || held[start] || seen[start] {
                     continue;
                 }
                 let mut stack = vec![start];
@@ -1619,6 +1661,14 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
                     false
                 };
                 let centre: Vec<usize> = cells.iter().copied().filter(|&k| grid[k]).collect();
+                if !touches && centre.is_empty() {
+                    // Too thin for a cell's middle, held by nothing near: unjudged, so it holds
+                    // nothing either.
+                    for &k in &cells {
+                        untrusted[k] = true;
+                    }
+                    continue;
+                }
                 // What starts in mid-air, how far it reaches past what holds it (none: held
                 // nowhere), and what bridges past the limit between material holding it at either
                 // end, the longest span.
@@ -1629,12 +1679,45 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
                 if touches {
                     // Joined to held material: what reaches too far from it, over faces that lean
                     // within the limit, is a bridge where held at either end, else in mid-air.
-                    let mask = ceilings.get_or_insert_with(|| ceiling_cells(mesh, &steep, &spans, z, step, (u, v), (x0, y0, cell, nx, ny)));
-                    let out_far: Vec<usize> = centre.into_iter().filter(|&k| !mask[k] && !near_held(k, None)).collect();
-                    if !out_far.is_empty() {
+                    let mask = ceilings.get_or_insert_with(|| ceiling_cells(mesh, &steep, &spans, z, st, (u, v), (x0, y0, cell, nx, ny)));
+                    // Where it reaches: its cells' middles, and its outline every half a cell,
+                    // exact where material too thin for a cell's middle reaches furthest; each with
+                    // its cell, none over a face the face pass judges.
+                    let mine: std::collections::HashSet<usize> = cells.iter().copied().collect();
+                    let mut pts: Vec<([f64; 2], usize)> = centre.iter().filter(|&&k| !mask[k]).map(|&k| ([x0 + ((k % nx) as f64 + 0.5) * cell, y0 + ((k / nx) as f64 + 0.5) * cell], k)).collect();
+                    let (mut bl, mut bh) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+                    for &k in &cells {
+                        let (x, y) = (x0 + (k % nx) as f64 * cell, y0 + (k / nx) as f64 * cell);
+                        bl = [bl[0].min(x), bl[1].min(y)];
+                        bh = [bh[0].max(x + cell), bh[1].max(y + cell)];
+                    }
+                    for (a, b) in &segs {
+                        if a[0].max(b[0]) < bl[0] || a[0].min(b[0]) > bh[0] || a[1].max(b[1]) < bl[1] || a[1].min(b[1]) > bh[1] {
+                            continue;
+                        }
+                        let n = ((b[0] - a[0]).hypot(b[1] - a[1]) / (cell / 2.0)).ceil().max(1.0) as usize;
+                        for i in 0..=n {
+                            let t = i as f64 / n as f64;
+                            let q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                            if let Some(k) = cell_at(q).filter(|k| mine.contains(k) && !mask[*k]) {
+                                pts.push((q, k));
+                            }
+                        }
+                    }
+                    // How far each is from the material of the slice below, to its outline.
+                    let outline = outline_below.get_or_insert_with(|| {
+                        let trusted: Vec<([f64; 2], [f64; 2])> = segs_below.iter().copied().filter(|(a, b)| ![*a, *b, [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]].iter().any(|q| cell_at(*q).is_some_and(|k| untrusted_below[k]))).collect();
+                        Outline::of(&trusted, far)
+                    });
+                    let from: Vec<f64> = pts.iter().map(|(q, _)| outline.distance(*q)).collect();
+                    // Within the reach, or (an edge held at either end is judged as a bridge
+                    // whatever its length) within half the longest bridge, it is held.
+                    let near = far.min(lim.bridge / 2.0);
+                    let judged: Vec<usize> = (0..pts.len()).filter(|&i| from[i] > near).collect();
+                    if !judged.is_empty() {
                         // It reaches as far as the held cells beside it that stand on nothing (the
-                        // overhang's reach), up to that reach from it; what holds it is the material
-                        // beside those that stands on the slice below.
+                        // overhang's reach), up to that reach from it; what holds it is the
+                        // material beside those that stands on the slice below.
                         let mut depth = vec![u8::MAX; nx * ny];
                         let mut nodes = cells.clone();
                         for &k in &cells {
@@ -1663,20 +1746,30 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
                                 }
                             }
                         }
+                        let mut targets: Vec<usize> = judged.iter().map(|&i| pts[i].1).collect();
+                        targets.sort_unstable();
+                        targets.dedup();
+                        let spans_of: HashMap<usize, Option<f64>> = targets.iter().copied().zip(bridged(&nodes, &on, &targets, (nx, ny, cell)).into_iter().map(|(s, _)| s)).collect();
                         // Spans run between the middles of the cells that hold it, half a cell
                         // into the material either side: a cell less, within a cell's sampling.
-                        for (k, (span, from)) in out_far.iter().zip(bridged(&nodes, &on, &out_far, (nx, ny, cell))) {
-                            match span.map(|s| s - cell) {
+                        for &i in &judged {
+                            let k = pts[i].1;
+                            match spans_of[&k].map(|s| s - cell) {
                                 Some(s) if s <= lim.bridge + cell => {}
                                 Some(s) => {
-                                    spanning.push(*k);
+                                    spanning.push(k);
                                     longest = longest.max(s);
                                 }
-                                None => {
-                                    hanging.push(*k);
-                                    past = past.max(from);
+                                None if from[i] > far => {
+                                    hanging.push(k);
+                                    past = past.max(from[i]);
                                 }
+                                None => {}
                             }
+                        }
+                        for list in [&mut hanging, &mut spanning] {
+                            list.sort_unstable();
+                            list.dedup();
                         }
                     }
                 } else {
@@ -1714,7 +1807,7 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
                     } else {
                         "held at neither end".into()
                     };
-                    out.push(Problem {
+                    found.push(Problem {
                         kind: "mid-air",
                         severity: Severity::Error,
                         what: format!("material starts in mid-air {h} mm above the bed: a point or an edge facing down, {held_by}"),
@@ -1734,7 +1827,7 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
                 }
                 if !spanning.is_empty() {
                     let (at, lo3, hi3, area) = place(&spanning);
-                    out.push(Problem {
+                    found.push(Problem {
                         kind: "bridge",
                         // As the face pass judges a flat bridge: a warning up to twice the limit
                         // (within the cell the span is read to), an error past it.
@@ -1756,11 +1849,98 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
                 }
             }
         }
+        if !found.is_empty() && st > lim.layer + 1e-9 {
+            // Taken again a layer at a time from the slice below.
+            fine_to = z;
+            z += lim.layer - st;
+            st = lim.layer;
+            continue;
+        }
+        out.append(&mut found);
         below = Some(grid);
+        segs_below = segs;
+        untrusted_below = untrusted;
+        edge_below = edge;
         met_below = met;
-        z += step;
+        st = if z < fine_to - 1e-9 { lim.layer } else { step };
+        z += st;
     }
     out
+}
+
+/// A slice's outline, for how far a point lies from the material it bounds.
+struct Outline {
+    segs: Vec<([f64; 2], [f64; 2])>,
+    /// The segments by the squares of `size` they reach into.
+    squares: HashMap<(i64, i64), Vec<u32>>,
+    /// The segments by the rows of `size` they cross.
+    rows: HashMap<i64, Vec<u32>>,
+    size: f64,
+    /// As many rings of squares as span the outline.
+    rings: i64,
+}
+
+impl Outline {
+    fn of(segs: &[([f64; 2], [f64; 2])], size: f64) -> Outline {
+        let mut squares: HashMap<(i64, i64), Vec<u32>> = HashMap::new();
+        let mut rows: HashMap<i64, Vec<u32>> = HashMap::new();
+        for (n, (a, b)) in segs.iter().enumerate() {
+            let (xl, xh) = ((a[0].min(b[0]) / size).floor() as i64, (a[0].max(b[0]) / size).floor() as i64);
+            let (yl, yh) = ((a[1].min(b[1]) / size).floor() as i64, (a[1].max(b[1]) / size).floor() as i64);
+            for y in yl..=yh {
+                rows.entry(y).or_default().push(n as u32);
+                for x in xl..=xh {
+                    squares.entry((x, y)).or_default().push(n as u32);
+                }
+            }
+        }
+        let span = segs.iter().flat_map(|(a, b)| [*a, *b]).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), q| (lo.min(q[0]).min(q[1]), hi.max(q[0]).max(q[1])));
+        let rings = if span.0.is_finite() { ((span.1 - span.0) / size).ceil() as i64 * 2 + 2 } else { 0 };
+        Outline { segs: segs.to_vec(), squares, rows, size, rings }
+    }
+
+    /// How far `q` lies from the material the outline bounds: none inside it, and no end where
+    /// the outline is empty.
+    fn distance(&self, q: [f64; 2]) -> f64 {
+        let row = (q[1] / self.size).floor() as i64;
+        let crossings = self.rows.get(&row).map_or(0, |list| {
+            list.iter().filter(|&&n| {
+                let (a, b) = self.segs[n as usize];
+                (a[1] > q[1]) != (b[1] > q[1]) && a[0] + (q[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) > q[0]
+            }).count()
+        });
+        if crossings % 2 == 1 {
+            return 0.0;
+        }
+        // Squares in rings round the point's, until the nearest found is nearer than the ring.
+        let (cx, cy) = ((q[0] / self.size).floor() as i64, (q[1] / self.size).floor() as i64);
+        let mut least = f64::INFINITY;
+        for r in 0..=self.rings {
+            for y in cy - r..=cy + r {
+                for x in cx - r..=cx + r {
+                    if (y - cy).abs() != r && (x - cx).abs() != r {
+                        continue;
+                    }
+                    for &n in self.squares.get(&(x, y)).map_or(&[][..], |l| &l[..]) {
+                        let (a, b) = self.segs[n as usize];
+                        least = least.min(to_segment2(q, a, b));
+                    }
+                }
+            }
+            if least <= r as f64 * self.size {
+                break;
+            }
+        }
+        least
+    }
+}
+
+/// How far `q` lies from the segment from `a` to `b`, in the plane.
+fn to_segment2(q: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let len = dx * dx + dy * dy;
+    let t = if len > 0.0 { (((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / len).clamp(0.0, 1.0) } else { 0.0 };
+    (q[0] - a[0] - t * dx).hypot(q[1] - a[1] - t * dy)
 }
 
 /// The cells of a grid (`x0`, `y0`, `cell`, `nx`, `ny`) that the segments pass through, each
@@ -2885,6 +3065,41 @@ mod tests {
                 for deg in [0.0, 5.0, 7.0, 10.0, 14.0, 20.0, 30.0, 45.0] {
                     let found = mid_air(&turned(&mesh, deg), 0.0);
                     assert!(found.iter().any(|p| (p.value - height).abs() <= 0.5), "{what} turned {deg}°: {found:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_level_edge_is_held_2_mm_and_a_climbing_one_from_5_7_degrees_however_tall_the_body_and_however_it_is_turned() {
+        // The slices of a body over 60 mm tall stand further apart than a layer; what reaches past
+        // what holds it is judged again a layer at a time. Beside a pillar 70 mm tall (slices 0.23
+        // mm apart) and one 330 mm tall (1.1 mm), as with none: a level bar 12 mm between posts
+        // bridges 12 mm, an error; a level edge reaching 3 mm or 8 mm from its post starts in
+        // mid-air, one reaching 1.5 mm is held; an edge climbing 5° from its post (2.3 mm of new
+        // edge a layer) starts in mid-air, one climbing 6° (1.9 mm) or 8° (1.4 mm) is held, the
+        // threshold atan(1/10) = 5.7° at every turn.
+        let post = |x: f64| cuboid([x - 2.0, -2.0, 0.0], [x + 2.0, 2.0, 12.0]);
+        let between = |gap: f64| join(&[post(-gap / 2.0 - 2.0), post(gap / 2.0 + 2.0), diamond_bar(-gap / 2.0, 5.0, gap / 2.0, 5.0)]);
+        let out = |len: f64, deg: f64| join(&[post(0.0), diamond_bar(2.0, 5.0, 2.0 + len, 5.0 + len * deg.to_radians().tan())]);
+        // The verdicts: a bridge of this span, an error; in mid-air; nothing.
+        enum Verdict {
+            Bridge(f64),
+            Hangs,
+            Held,
+        }
+        let cases = [("12 between", between(12.0), Verdict::Bridge(12.0)), ("3 out", out(3.0, 0.0), Verdict::Hangs), ("8 out", out(8.0, 0.0), Verdict::Hangs), ("1.5 out", out(1.5, 0.0), Verdict::Held), ("5°", out(20.0, 5.0), Verdict::Hangs), ("6°", out(20.0, 6.0), Verdict::Held), ("8°", out(20.0, 8.0), Verdict::Held)];
+        for tall in [0.0, 70.0, 330.0] {
+            for (what, m, verdict) in &cases {
+                let m = if tall > 0.0 { join(&[m.clone(), cuboid([30.0, 30.0, 0.0], [36.0, 36.0, tall])]) } else { m.clone() };
+                for deg in [0.0, 7.0, 20.0, 45.0] {
+                    let (hang, span) = starts(&turned(&m, deg));
+                    let ok = match verdict {
+                        Verdict::Bridge(gap) => hang.is_empty() && span.len() == 1 && span[0].1 == Severity::Error && (span[0].0 - gap).abs() <= 0.03 * gap + 0.2,
+                        Verdict::Hangs => !hang.is_empty() && hang.iter().all(|h| (5.0..=6.9).contains(h)) && span.is_empty(),
+                        Verdict::Held => hang.is_empty() && span.is_empty(),
+                    };
+                    assert!(ok, "{what} beside {tall} mm, turned {deg}°: {hang:?} {span:?}");
                 }
             }
         }

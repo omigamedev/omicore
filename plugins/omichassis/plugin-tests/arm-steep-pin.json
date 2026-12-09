@@ -12,14 +12,15 @@
         "print_faces": [
           "Lower arm 70",
           "Arm mount 40",
-          "Hinge pin 3 x 48.85"
+          "Hinge pin 3 x 51.85",
+          "Pin clip 3"
         ]
       }
     },
     "model": {
-      "body_count": 3,
+      "body_count": 4,
       "total": {
-        "volume_mm3": 14486.76
+        "volume_mm3": 14513.11
       },
       "bodies": [
         {
@@ -55,18 +56,34 @@
           }
         },
         {
-          "name": "Hinge pin 3 x 48.85",
-          "volume_mm3": 336.6845,
+          "name": "Hinge pin 3 x 51.85",
+          "volume_mm3": 353.3093,
           "bbox": {
             "min": [
               -25.2229,
-              -7.5723,
+              -8.324,
               9.3864
             ],
             "max": [
-              23.3723,
+              26.1777,
               8.9413,
-              24.4963
+              25.248
+            ]
+          }
+        },
+        {
+          "name": "Pin clip 3",
+          "volume_mm3": 9.725875,
+          "bbox": {
+            "min": [
+              22.1111,
+              -8.8286,
+              20.6615
+            ],
+            "max": [
+              24.8021,
+              -3.7375,
+              24.6222
             ]
           }
         }

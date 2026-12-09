@@ -10,14 +10,15 @@
         "print_faces": [
           "Trailing arm 80",
           "Arm mount 16",
-          "Hinge pin 3 x 24.6"
+          "Hinge pin 3 x 27.6",
+          "Pin clip 3"
         ]
       }
     },
     "model": {
-      "body_count": 3,
+      "body_count": 4,
       "total": {
-        "volume_mm3": 13271.21
+        "volume_mm3": 13297.57
       },
       "bodies": [
         {
@@ -53,8 +54,8 @@
           }
         },
         {
-          "name": "Hinge pin 3 x 24.6",
-          "volume_mm3": 181.3853,
+          "name": "Hinge pin 3 x 27.6",
+          "volume_mm3": 198.0101,
           "bbox": {
             "min": [
               -2.5,
@@ -63,8 +64,24 @@
             ],
             "max": [
               2.5,
-              12.3,
+              15.3,
               13.0775
+            ]
+          }
+        },
+        {
+          "name": "Pin clip 3",
+          "volume_mm3": 9.725875,
+          "bbox": {
+            "min": [
+              -2.5,
+              12.45,
+              8.0775
+            ],
+            "max": [
+              2.5,
+              13.45,
+              11.9098
             ]
           }
         }

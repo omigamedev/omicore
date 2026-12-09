@@ -247,17 +247,17 @@ fn bellcrank_least(saver: &Saver, ball: &Ball, ctx: &Ctx) -> f64 {
     saver.inner + pilot(ball.thread(), ctx.printer.hole_comp) / 2.0 + SEAT_WALL
 }
 
-/// The steering arm the steering's form makes from the scale with its linkage, servo and saver
-/// left as they come and the ball joints `ball`, `diameter` and `bought_ball`: 15 mm at 1/10, and
-/// on the bellcranks no shorter than their saver takes (12 on a standard servo's 25T spline). A
-/// kingpin knuckle's arm from the scale starts here, so that the two from the scale go together.
+/// The steering arm the steering's form makes from the scale with its servo and saver left as they
+/// come and the ball joints `ball`, `diameter` and `bought_ball`: 15 mm at 1/10, and no shorter than
+/// the bellcranks' saver takes (12 on a standard servo's 25T spline), with a rack too. A kingpin
+/// knuckle's arm from the scale is this, so that it goes with the steering from the scale by either
+/// mechanism.
 pub fn arm_from_scale(ball: &str, diameter: f64, bought_ball: &str, ctx: &Ctx) -> Result<f64, Failure> {
     let (e, values) = (entry(), json!({"ball": ball, "diameter": diameter, "bought_ball": bought_ball}));
     let q = Params::check(&e, &values)?;
     let servo = servo::servo(q.choice("servo")).ok_or_else(|| Failure::Input("servo", "is not a servo the saver knows".into()))?;
-    let rack = q.choice("mechanism") == "rack";
     let least = bellcrank_least(&saver_of(&q, ctx, &servo)?, &balljoint::ball_of(&q, ctx)?, ctx);
-    Ok(super::sized(0.0, 15.0, if rack { 5.0 } else { up_to(least.max(5.0), 0.5) }, 0.5, ctx.scale))
+    Ok(super::sized(0.0, 15.0, up_to(least.max(5.0), 0.5), 0.5, ctx.scale))
 }
 
 /// `least`, rounded up to the step a size from the scale is rounded to.
@@ -272,7 +272,9 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     let saver = saver_of(p, ctx, &servo)?;
     let ball = balljoint::ball_of(p, ctx)?;
     let least = bellcrank_least(&saver, &ball, ctx);
-    let arm = super::sized(p.num("arm"), 15.0, if rack { 5.0 } else { up_to(least.max(5.0), 0.5) }, 0.5, ctx.scale);
+    // Arms from the scale no shorter than the bellcranks take, with a rack too: a kingpin
+    // knuckle's from the scale is the same by either mechanism.
+    let arm = super::sized(p.num("arm"), 15.0, up_to(least.max(5.0), 0.5), 0.5, ctx.scale);
     // The bellcranks (or the rack's balls) an arm and 6 mm from the middle, or more: kingpins from
     // the scale are as far apart as that needs.
     let least_kingpins = kingpins_for(arm + 6.0, arm);
