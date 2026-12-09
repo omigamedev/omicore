@@ -1214,6 +1214,36 @@ fn a_shock_tower_prints_on_its_end_its_plate_and_foot_bending_along_their_layers
         }
         assert_eq!(grain_line(&out, "Shock tower", "the tower's plate:").0, "strong", "{label}");
         assert_eq!(grain_line(&out, "Shock tower", "the foot:").0, "strong", "{label}");
+        // Its holes lie in its layers, pushed by their screws or pins: the wall the reply gives
+        // round them is no more than the drawn holes leave to the L's sides, the plate's top or the
+        // foot's end, and to each other, and three printed lines or more.
+        let line = crate::entries::Ctx::defaults().printer.line;
+        let w = width / 2.0;
+        for (what, load, edges) in [
+            ("standing holes", "the shock screws' pilots, the shocks pushing their screws:", [-w, w, f64::NEG_INFINITY, height]),
+            ("foot holes", "the foot's holes, the chassis pushing their pins or screws:", [-w, w, lo[0], f64::INFINITY]),
+        ] {
+            let holes = h.sketch(&format!("{tower} {what} profile")).unwrap();
+            let centres: Vec<[f64; 2]> = holes.iter().filter_map(|p| match p { outline::Piece::Arc { c, .. } | outline::Piece::Circle { c, .. } => Some(*c), _ => None }).collect();
+            let pts = along(&holes);
+            let nearest = |q: &[f64; 2]| (0..centres.len()).min_by(|&a, &b| (q[0] - centres[a][0]).hypot(q[1] - centres[a][1]).total_cmp(&(q[0] - centres[b][0]).hypot(q[1] - centres[b][1]))).unwrap();
+            let mut least = f64::INFINITY;
+            for q in &pts {
+                least = least.min(q[0] - edges[0]).min(edges[1] - q[0]).min(q[1] - edges[2]).min(edges[3] - q[1]);
+                for o in &pts {
+                    if nearest(q) != nearest(o) {
+                        least = least.min((q[0] - o[0]).hypot(q[1] - o[1]));
+                    }
+                }
+            }
+            let (verdict, said) = grain_line(&out, "Shock tower", load);
+            if verdict == "weak" {
+                assert!(least < 3.0 * line, "{label}: {what}: {least} drawn: {said}");
+                continue;
+            }
+            let wall = number_after(&said, "sized for it: ");
+            assert!(verdict == "mitigated" && wall <= least + 0.02 && wall >= 3.0 * line - 1e-9, "{label}: {what}: {wall} said, {least} drawn: {said}");
+        }
     }
 }
 
@@ -2181,12 +2211,16 @@ const WHY_POST: &str = "a post standing flares only as far as its base's holes l
 const WHY_ANGLE_TALL: &str = "a standing leg ten holes tall on a lying leg one hole long: the gussets reach as far as the lying leg lets them (OmiChassis 13)";
 const WHY_CHUB_LOCK: &str = "at a 45° lock with 30° caster the tie rod swings through where the wing would stand: it is as large as stays clear (OmiChassis 4)";
 const WHY_KNUCKLE_BORE: &str = "as on main: the knuckle's wall round the kingpin is under three lines at 1/16 and 1/18 (OmiChassis 6)";
+const WHY_TOWER_FOOT: &str = "a tower without gussets at 1/16 is 19.5 mm wide: its foot's outer holes stand under three lines from its sides";
 const WHY_TOWER_SHORT_PRINTER: &str = "a tower prints on its end (OmiChassis 3), but on a printer too short for its width it prints lying, as before";
 
 /// The loads that are sized in general but fall short in some runs: each by its run, its body,
 /// its load and the number its line gives (-1 where it gives none), so that no other run's
 /// shortfall passes with it.
 const ACCEPTED_SHORT: &[(&str, &str, &str, f64, &str)] = &[
+    ("1/16 ASA bracket {\"gussets\":false,\"kind\":\"tower\"}", "Shock tower 3 x 31", "the foot's holes, the chassis pushing their pins or screws:", -1.0, WHY_TOWER_FOOT),
+    ("1/16 PETG bracket {\"gussets\":false,\"kind\":\"tower\"}", "Shock tower 3 x 31", "the foot's holes, the chassis pushing their pins or screws:", -1.0, WHY_TOWER_FOOT),
+    ("1/16 PLA bracket {\"gussets\":false,\"kind\":\"tower\"}", "Shock tower 3 x 31", "the foot's holes, the chassis pushing their pins or screws:", -1.0, WHY_TOWER_FOOT),
     ("1/10 ASA bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 10 (4 wide)", "the standing leg:", 0.59, WHY_ANGLE_TALL),
     ("1/10 ASA bracket {\"grid\":\"toy\",\"kind\":\"post\"}", "Body post 6 x 60", "the post:", 0.97, WHY_POST),
     ("1/10 PETG bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 10 (4 wide)", "the standing leg:", 0.94, WHY_ANGLE_TALL),
@@ -2307,6 +2341,7 @@ fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
         ("bracket", json!({"kind": "post"})),
         ("bracket", json!({"kind": "post", "grid": "toy"})),
         ("bracket", json!({"kind": "tower"})),
+        ("bracket", json!({"kind": "tower", "gussets": false})),
         ("bracket", json!({"kind": "servo"})),
         ("bracket", json!({"kind": "angle"})),
         ("bracket", json!({"kind": "angle", "across": 4, "holes": 1, "holes_b": 10})),
