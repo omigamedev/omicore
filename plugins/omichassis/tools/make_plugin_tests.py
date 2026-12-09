@@ -218,12 +218,13 @@ for name, (entry, made, change, after) in EDITS.items():
         expect["joints"] = JOINTS[name]
     cases.append((name, entry, WHAT[name], {**change, "op": "1"}, f"recorded-{name}.sc", expect, None, True))
 # The same edit of the arm as recorded on main before its mount's ears were flared (kept as it was
-# saved, not made again): the edit rebuilds the mount with its flares and pads.
+# saved, not made again): its steps are not the ones a run makes now, so the edit rebuilds the
+# arm, its mount with flares and pads.
 if not sys.argv[1:] or "arm-edit-swung-main" in sys.argv[1:]:
     joints = chassis.measure("arm", {"length": 80})["reply"].get("joints")
     cases.append(("arm-edit-swung-main", "arm", "The A-arm recorded before its mount's ears were flared, swung 12 degrees on its pin, made 80 mm long: "
-                  "its mount rebuilt with flared ears, changed in place, joined again, swung as far",
-                  {"length": 80, "op": "1"}, "main-arm-edit-swung.sc", {"edited": "in place", "record": "1", "joints": joints}, None, True))
+                  "rebuilt, its mount with flared ears, joined again, swung as far",
+                  {"length": 80, "op": "1"}, "main-arm-edit-swung.sc", {"edited": "rebuilt", "record": "1", "joints": joints}, None, True))
 cases.append(("edit-part", "edit", "Edit part finds the record of the knuckle the steering made and asks for the steering's form; outside the app SolidCraft answers that the form needs it",
               {"part": [{"type": "body", "name": "Knuckle right"}]}, "recorded-steering-edit-turned.sc", None, "interactive_required"))
 

@@ -522,7 +522,7 @@ pub fn build_mount(run: &mut Run, ctx: &Ctx, m: &Mount, pivot: &Pivot, grid: Opt
         // The outer face's flare, seen across the pin, on its pad: as wide as the root at the base.
         let wide = [round(y - m.radius - Root::reach(&root.back, 0.0)), round(y + m.radius + Root::reach(&root.front, 0.0))];
         let outer = side * m.outer();
-        let pad = pad_section(root, side * m.inner(), outer, side, wide, m, c);
+        let pad = pad_section(root, side * m.inner(), outer, side, wide, m, c, 2.0 * ctx.printer.line);
         if !pad.is_empty() {
             // Back into the base a millimetre at least, where the root stands wholly past it.
             let from = wide[0].min(m.radius - 1.0);
@@ -601,9 +601,12 @@ fn flare_section(root: &Root, y: f64, radius: f64, base: f64) -> Vec<Piece> {
 /// between `inner` and `outer` on `side`, its root `wide` across the pin at the base: the pad from
 /// the bed to the base's top under the root wherever the root stands past the base's outline, its
 /// outer end chamfered `c` on the bed; on it the flare, `root.out` out of the outer face at the base
-/// and nothing `root.out_up` higher. None where neither is needed.
+/// and nothing `root.out_up` higher, sloping back over the ear to its inner face at the base's top.
+/// Where the pad reaches past the ear's arch, in front of it or behind, that slope stands on its own
+/// above the flares beside the ear, so its top is `wall` wide (two lines) rather than a knife edge.
+/// None where neither is needed.
 #[allow(clippy::too_many_arguments)]
-fn pad_section(root: &Root, inner: f64, outer: f64, side: f64, wide: [f64; 2], m: &Mount, c: f64) -> Vec<Piece> {
+fn pad_section(root: &Root, inner: f64, outer: f64, side: f64, wide: [f64; 2], m: &Mount, c: f64, wall: f64) -> Vec<Piece> {
     let end = outer + side * root.out;
     // The base's outline, its corners rounded 3 mm.
     let on_base = |px: f64, py: f64| {
@@ -618,6 +621,9 @@ fn pad_section(root: &Root, inner: f64, outer: f64, side: f64, wide: [f64; 2], m
     let mut pts: Vec<P> = vec![[inner, 0.0], [end - side * c, 0.0], [end, c], [end, b]];
     if root.out > 0.0 {
         pts.push([outer, b + root.out_up]);
+        if wall < (outer - inner).abs() {
+            pts.push([outer - side * wall, b + root.out_up]);
+        }
     }
     pts.push([inner, b]);
     let pts: Vec<P> = pts.into_iter().map(|p| [round(p[0]), round(p[1])]).collect();

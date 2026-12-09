@@ -763,7 +763,7 @@ fn a_c_hub_s_top_jaw_is_winged_away_from_the_steering_arm_clear_of_its_ball_and_
             } else {
                 let said = number_after(&line, "carries across its layers ");
                 assert!((said - share).abs() < 0.01 && verdict == "weak", "{label}: no wing, {verdict}: {line}");
-                weak.push(format!("{label}: {share:.2}, not winged"));
+                weak.push((label.clone(), share, false));
             }
             continue;
         };
@@ -797,7 +797,7 @@ fn a_c_hub_s_top_jaw_is_winged_away_from_the_steering_arm_clear_of_its_ball_and_
         assert!((said - least).abs() < 0.02, "{label}: {said} said, {least} measured: {line}");
         assert_eq!(verdict == "mitigated", least >= 0.995, "{label}: {least} {verdict}: {line}");
         if least < 0.995 {
-            weak.push(format!("{label}: {least:.2}"));
+            weak.push((label.clone(), least, true));
         }
         let top = along(&wings).iter().map(|p| p[1]).fold(0.0, f64::max);
         assert!(top < axis[2] - 2.0 && width(0.0) <= 3.0 * w + 0.04, "{label}: {top} {}", width(0.0));
@@ -887,7 +887,16 @@ fn a_c_hub_s_top_jaw_is_winged_away_from_the_steering_arm_clear_of_its_ball_and_
         }
         assert!(nearest.0 >= g - 0.05, "{label}: the wing comes {:.2} from {} at {:.1}° (lock {})", nearest.0, nearest.2, nearest.1, k.lock);
     }
-    eprintln!("C-hub top jaws short: {weak:#?}");
+    // Short only where the steering arm's ball and the tie rod leave no room: at a 45° lock with 30°
+    // caster, sized down; with the arm swung 60° back at a 45° lock, no wing either side.
+    let expected = [
+        (r#"1/10 {"caster":30,"kpi":15,"lock":45,"pivot":"kingpin"} PETG"#, 0.78, true),
+        (r#"1/10 {"beta":60,"lock":45,"pivot":"kingpin"} PETG"#, 0.46, false),
+    ];
+    assert_eq!(weak.len(), expected.len(), "{weak:?}");
+    for ((label, times, winged), (want, number, wing)) in weak.iter().zip(expected) {
+        assert!(label == want && (times - number).abs() < 0.005 && *winged == wing, "{label}: {times} winged {winged}, not {want}: {number}");
+    }
 }
 
 #[test]
@@ -2303,7 +2312,7 @@ fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
         let case: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let design = case.get("design").and_then(Value::as_str).map(str::to_owned);
         let entry = case["entry"].as_str().unwrap_or_default().to_string();
-        if entry == "edit" || case["expect"].get("error").is_some() || design.as_deref().is_some_and(|d| d.starts_with("recorded-")) {
+        if entry == "edit" || case["expect"].get("error").is_some() || design.as_deref().is_some_and(|d| d.starts_with("recorded-") || d.starts_with("main-")) {
             continue;
         }
         let settings = match design.as_deref() {
@@ -2442,6 +2451,7 @@ fn an_arm_mount_s_ears_are_flared_at_their_roots_to_carry_across_their_layers_wh
         let label = format!("1/{n} {params} {material}");
         let mount = out["components"][1].as_str().unwrap().to_string();
         let (_, base_top) = extruded(&h, &format!("{mount} base"));
+        let line = crate::entries::Ctx::read(&mut h).unwrap().printer.line;
         let base = h.sketch(&format!("{mount} base profile")).unwrap();
         let grid: Vec<([f64; 2], f64)> = base.iter().filter_map(|p| if let outline::Piece::Circle { c, r } = p { Some((*c, *r)) } else { None }).collect();
         let mut least = f64::INFINITY;
@@ -2457,6 +2467,17 @@ fn an_arm_mount_s_ears_are_flared_at_their_roots_to_carry_across_their_layers_wh
             let (arch, a0, a1) = piece(what).unwrap();
             let flares = piece(&format!("{what} flares"));
             let pad = piece(&format!("{what} pad"));
+            // The pad's slope over the ear stands on its own past the arch, in front of it or
+            // behind: its top is two lines wide, not a knife edge.
+            if let Some((p, _, _)) = &pad {
+                let pts = along(p);
+                let top = pts.iter().map(|q| q[1]).fold(f64::NEG_INFINITY, f64::max);
+                if top > base_top + 0.01 {
+                    let xs: Vec<f64> = pts.iter().filter(|q| q[1] > top - 1e-6).map(|q| q[0]).collect();
+                    let wide = xs.iter().fold(f64::NEG_INFINITY, |a, b| a.max(*b)) - xs.iter().fold(f64::INFINITY, |a, b| a.min(*b));
+                    assert!(wide >= 2.0 * line - 0.011, "{label}: {what} pad's top {wide} mm wide at {top}, under two {line} mm lines");
+                }
+            }
             let (slot, s0, s1) = piece(hole).unwrap();
             let (centre, r) = arch.iter().find_map(|p| match p {
                 outline::Piece::Arc { c, a, .. } => Some((*c, (a[0] - c[0]).hypot(a[1] - c[1]))),

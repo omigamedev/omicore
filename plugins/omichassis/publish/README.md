@@ -471,7 +471,8 @@ Across the scales the grids are drawn at (1/8 to 1/28) in PLA, PETG and ASA:
   (0.78 to 0.87). A pin turned 15° in a mount 60 mm wide stands its ear past the base, which is not
   counted.
 - **C-hub.** The top jaw is sized everywhere but at a 45° lock with 30° caster, where the tie rod
-  swings through the wing's room (0.77). The bottom jaw (the material's share: 0.55 PLA, 0.46
+  swings through the wing's room (0.77), and with the steering arm swung 60° back at a 45° lock,
+  where neither side has room for a wing (the material's share). The bottom jaw (the material's share: 0.55 PLA, 0.46
   PETG, 0.29 ASA) and the jaws' pull towards the wheel (the same) stay weak.
 - **Body post.** Sized at 1/10 to 1/16 on the Omi grid; short at 1/18 in ASA (0.63), at 1/24 and
   1/28 (0.63 and 0.73 PLA, 0.52 and 0.61 PETG, 0.33 and 0.38 ASA), and on the toy grid at 1/8
