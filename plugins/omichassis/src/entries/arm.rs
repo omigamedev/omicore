@@ -40,7 +40,7 @@ const OUTERS: [Opt; 2] = [
 ];
 
 const PINS: [Opt; 3] = [
-    opt("printed", "Printed pin").tip("A pin printed lying on a flat, with a head, held by a piece of filament through its far end").image("pictures/pin-printed.png"),
+    opt("printed", "Printed pin").tip("A pin printed lying on a flat, with a head, its far end melted over to hold it").image("pictures/pin-printed.png"),
     opt("steel", "Steel pin").tip("A bought RC hinge pin, held by E-clips: the strongest").image("pictures/pin-steel.png"),
     opt("screw", "Screw").tip("An M3 or M4 socket screw as the pin, with a nylon-insert nut: the printed RC cars' way").image("pictures/pin-screw.png"),
 ];
@@ -208,7 +208,7 @@ impl Pivot {
     /// The pin's hardware, `length` long between the ears' outer faces, for the reply.
     pub fn hardware(&self, length: f64, count: usize, out: &mut Vec<String>) {
         match self.pin {
-            Pin::Printed => out.push(format!("{count} × 1.75 mm filament, 6 mm, through the printed pin's end")),
+            Pin::Printed => out.push(format!("{count} × printed pin's far end, 3 mm past the ear, melted over with a soldering iron to hold it (no bought part)")),
             Pin::Steel => out.push(format!("{count} × steel hinge pin Ø{} × {}, with 2 E-clips each", mm(self.diameter), standard(length + 2.0))),
             Pin::Screw(size) => {
                 let nut = crate::hardware::Nut::Din985.dims(size).map_or(4.0, |n| n.height);
@@ -654,7 +654,13 @@ pub fn mount_face(m: &Mount) -> V3 {
 }
 
 /// Builds a printed hinge pin lying on its flat along +X from its head's inner face at x = 0,
-/// `length` long, with a hole across its far end for a piece of filament. Returns its index.
+/// `length` long, its far end standing 3 mm past what it goes through, to be melted over. Returns
+/// its index.
+///
+/// It had a hole across its far end for a piece of filament: a 1.95 mm hole and the hole
+/// compensation in a pin of 3 mm or less, lying on a flat 0.7 of its radius under its axis, left
+/// walls of 0.25 mm and less beside it, too thin to print; a filament's hole has two lines of
+/// wall either side only in a pin of 5.4 mm and more.
 pub fn build_pin(run: &mut Run, ctx: &Ctx, d: f64, length: f64, stem: &str) -> Result<usize, Failure> {
     let (index, name) = run.part(stem)?;
     let hand = Hand::DRAWN;
@@ -663,8 +669,6 @@ pub fn build_pin(run: &mut Run, ctx: &Ctx, d: f64, length: f64, stem: &str) -> R
     extrude(run, &name, "shank", hand, plane(0.0), &pin_section(r), 0.0, length, Op::New, json!({}))?;
     // The head, a millimetre larger than the shank all round, its flat level with the shank's.
     extrude(run, &name, "head", hand, plane(-1.6), &cut_circle(r + 1.0, PIN_FLAT * r), 0.0, 1.6, Op::Join, json!({}))?;
-    let hole = ctx.hole(1.75 + 0.2);
-    extrude(run, &name, "filament hole", hand, Plane::Across(-0.5), &[circle([round(length - 1.5), 0.0], hole / 2.0)], 0.0, 2.0 * r + 1.0, Op::Cut, json!({}))?;
     run.print_face([round(length / 2.0), 0.0, 0.0])?;
     run.layers(ctx.grain("lying on its flat").load(grain::shear("the pin", grain::X)).load(grain::bend("the pin", grain::X)));
     Ok(index)

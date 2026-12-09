@@ -180,8 +180,8 @@ The limits come from the printer profile, and the form can override each one.
 | **Downward fillet**, **boss lying down** | A rounded edge, or a round boss, whose underside faces down past the limit | warning when it overhangs for two layers or less, error past that |
 | **Thin wall**, **thin floor** | A wall thinner than two lines (one line: error), a floor or roof thinner than two layers (one layer: error), between faces that look nearly opposite ways | warning or error |
 | **Gap** | Faces closer than the print-in-place gap side by side (0.3 mm), or two layers one over the other: they fuse | error |
-| **Mid-air** | The slice pass: material that starts in mid-air though no face leans too far, such as a cone's point or a ridge facing down | error |
-| **Below the bed** | Part of the body reaches below the face it stands on | error |
+| **Mid-air** | The slice pass: material that starts in mid-air though no face leans too far, such as a cone's point or a ridge facing down. A sliver the 0.2 mm cells catch apart from the rest, which the slice's outline joins to material held below (the tip of a printed spring's wire), is held | error |
+| **Below the bed** | Part of the body reaches below the face it stands on | error; a warning when no deeper than twice the chord its curved faces were read at, which their mesh alone can put there |
 
 **Bridges and the hanging hole.** The longest bridge (5 mm, 10 on a tuned printer) is how far a
 flat ceiling may span across air, held at both ends: past it, it wants a roof or ribs. A hole

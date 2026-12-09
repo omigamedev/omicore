@@ -22,12 +22,12 @@
     "model": {
       "body_count": 5,
       "total": {
-        "volume_mm3": 9200.511
+        "volume_mm3": 9204.282
       },
       "bodies": [
         {
           "name": "Knuckle left",
-          "volume_mm3": 5252.876,
+          "volume_mm3": 5252.311,
           "bbox": {
             "min": [
               -17.5946,
@@ -43,7 +43,7 @@
         },
         {
           "name": "C-hub left",
-          "volume_mm3": 3205.117,
+          "volume_mm3": 3200.57,
           "bbox": {
             "min": [
               -14.071,
@@ -59,7 +59,7 @@
         },
         {
           "name": "Kingpin 3 x 34.8",
-          "volume_mm3": 237.8222,
+          "volume_mm3": 246.7032,
           "bbox": {
             "min": [
               -10.7069,

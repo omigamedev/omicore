@@ -15,7 +15,7 @@
 
 use super::arm::{build_pin, Pin};
 use super::balljoint::{ball_of, build_ball, stud_stem, Ball};
-use super::{declare, deg, extrude, joints_field, mm, note, readme, sized, slab, Ctx, Hand, Op};
+use super::{declare, deg, extrude, joints_field, mm, note, readme, revolve, sized, slab, Ctx, Hand, Op};
 use crate::geometry::{add, cross, round, scale, sub, unit, Axis, Corner, V3};
 use crate::grain;
 use crate::hardware::{Bearing, Size, BEARINGS};
@@ -160,6 +160,12 @@ pub struct Knuckle {
     pub radius: f64,
     /// The steering arm's height along Y.
     pub arm_height: f64,
+    /// The arm's length from the scale, where a kingpin knuckle's arm was made longer than it so
+    /// that the tie rod clears the C-hub ([`arm_clear_of_chub`]).
+    pub arm_from: Option<f64>,
+    /// Whether the arm's parts were found clear of the C-hub through the lock, its arm from the
+    /// scale's search having measured it.
+    pub arm_clears: bool,
 }
 
 /// What the knuckle needs clear round its axle: the bearings' seats or the axle's hole.
@@ -355,22 +361,230 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Knuckle, Failure> {
         ends: 0.0,
         radius: 0.0,
         arm_height: ARM_HEIGHT,
+        arm_from: None,
+        arm_clears: false,
     };
-    let (thickness, kingpin_z) = depth_of(&k, ctx, p.num("thickness"))?;
+    body_of(&mut k, ctx, p.num("thickness"))?;
+    if k.pivots == Pivots::Kingpin && k.front && p.num("arm") <= 0.0 {
+        if let Some(longer) = arm_clear_of_chub(&k, ctx, p.num("thickness")) {
+            k = longer;
+        }
+    }
+    Ok(k)
+}
+
+/// Sizes the knuckle's body round its axle, kingpin and arm: its thickness, its kingpin's plane,
+/// its radius and its ends; refused where the wheel or the print face cannot be had.
+fn body_of(k: &mut Knuckle, ctx: &Ctx, given: f64) -> Result<(), Failure> {
+    let (thickness, kingpin_z) = depth_of(k, ctx, given)?;
     k.thickness = thickness;
     k.kingpin_z = kingpin_z;
     // The axle leans λ through the kingpin's plane, so its mouth on the bed lies kingpin_z tan λ up
     // the kingpin from Q, and on the outboard face less than that down it.
     let tilt = kingpin_z * k.axis.kpi.to_radians().tan();
-    k.radius = (axle_room(&k) + 2.5 + tilt).max(ctx.scale.size(6.0, 4.0, 0.5));
-    k.ends = (axle_room(&k) + 3.5 + tilt).max(ctx.scale.size(12.0, 6.0, 0.5));
+    k.radius = (axle_room(k) + 2.5 + tilt).max(ctx.scale.size(6.0, 4.0, 0.5));
+    k.ends = (axle_room(k) + 3.5 + tilt).max(ctx.scale.size(12.0, 6.0, 0.5));
     if k.wheel_offset() < 0.0 {
         return Err(Failure::Input("offset", format!("puts the wheel's centre {} mm inside the knuckle's steering axis: a smaller offset", mm(-k.wheel_offset()))));
     }
-    if knuckle_face(&k, ctx.bed_chamfer()).is_none() {
+    if knuckle_face(k, ctx.bed_chamfer()).is_none() {
         return Err(Failure::Input("kpi", "leaves the knuckle no flat on its inboard face between its axle and its end to print on: less KPI, or a thinner knuckle".into()));
     }
-    Ok(k)
+    Ok(())
+}
+
+/// The longest a kingpin knuckle's arm from the scale `from` is made: a chosen bound, twice the
+/// scale's or 25 mm, whichever is longer, and no more than the form's 50. It takes every default
+/// with up to 20° of caster, at every scale (29.5 mm at 1/8, 20 at 1/28); past it the knuckle grows
+/// as thick as the arm reaches in (a 49.5 mm arm at 60° made a 1/16 knuckle 66 mm thick).
+fn arm_longest(from: f64) -> f64 {
+    (2.0 * from).max(25.0).min(50.0)
+}
+
+/// A kingpin knuckle whose arm from the scale is lengthened, by half millimetres, until the arm's
+/// ball, its stud, the tie rod's cup and the tie rod ([`Steered`]) stay the print gap clear of the
+/// C-hub's jaws and spine through the lock ([`chub_gap`]), its body sized again for each length;
+/// the scale's own where it is clear already. With the tie rod behind, the arm's ball swings in
+/// towards the spine as the knuckle steers, and the cup round it (9.6 mm across at 1/10) is level
+/// with the top jaw: from 13° of steer at 1/10 it came within the gap of the jaw, 2.45 mm into it
+/// at the 30° lock. Searched a millimetre at a time on points a millimetre apart, then from the
+/// half millimetre below that on points half a millimetre apart, a length kept only once clear on
+/// those. Where no length up to [`arm_longest`] clears, or the body cannot be sized for one, the
+/// scale's arm is kept, as before.
+fn arm_clear_of_chub(k: &Knuckle, ctx: &Ctx, given: f64) -> Option<Knuckle> {
+    let g = gap(ctx);
+    let (a0, beta, behind) = k.arm?;
+    let with = |a: f64| {
+        let mut longer = k.clone();
+        longer.arm = Some((a, beta, behind));
+        body_of(&mut longer, ctx, given).ok().map(|()| longer)
+    };
+    let clear = |k: &Knuckle, step: f64| chub_gap_below(k, ctx, step, g) >= g;
+    if clear(k, 1.0) && clear(k, 0.5) {
+        let mut same = k.clone();
+        same.arm_clears = true;
+        return Some(same);
+    }
+    let most = arm_longest(a0);
+    let mut a = a0;
+    let coarse = loop {
+        a += 1.0;
+        if a > most + 1e-9 {
+            return None;
+        }
+        if clear(&with(a)?, 1.0) {
+            break a;
+        }
+    };
+    let mut a = (coarse - 0.5).max(a0 + 0.5);
+    while a <= most + 1e-9 {
+        let mut longer = with(a)?;
+        if clear(&longer, 0.5) {
+            longer.arm_from = Some(a0);
+            longer.arm_clears = true;
+            return Some(longer);
+        }
+        a += 0.5;
+    }
+    None
+}
+
+/// A C-hub's sizes round its knuckle: its jaws' half width across the kingpin, its spine's, how
+/// far its frame is lifted from the knuckle's (its spine's inboard face on the bed), the pin boss's
+/// radius, and along the kingpin from Q the jaws' middles, the boss's and the camber stud's seat.
+struct ChubShape {
+    jaw_r: f64,
+    spine_r: f64,
+    lift: f64,
+    rb: f64,
+    jaw_u: f64,
+    boss_u: f64,
+    stud_u: f64,
+}
+
+fn chub_shape(k: &Knuckle, ctx: &Ctx) -> ChubShape {
+    let g = gap(ctx);
+    let held = k.pin.map_or(3.0, |(_, _, held, _)| held);
+    let jaw_r = held / 2.0 * 1.42 + 2.0;
+    let rb = k.pin_boss_radius();
+    let spine_r = jaw_r.max(rb + 1.0).max(4.0);
+    // Its own frame: the knuckle's, lifted so its spine's inboard face is on the bed, the spine
+    // set back far enough for the knuckle to steer to both locks.
+    let lift = spine_drop(k, spine_r, g) + C_HUB_SPINE;
+    ChubShape { jaw_r, spine_r, lift, rb, jaw_u: k.ends + g + C_HUB_JAW / 2.0, boss_u: -(k.ends + g + C_HUB_JAW + rb + 1.0), stud_u: k.ends + g + C_HUB_JAW + C_HUB_STUD }
+}
+
+/// The least gap between what the steering arm carries ([`Steered`]) and a kingpin knuckle's
+/// C-hub's jaws and spine, the knuckle steered every degree to either lock: points of their faces
+/// no more than `step` apart, in the knuckle's frame, those along the kingpin within reach of the
+/// arm's parts. Infinite without an arm.
+pub fn chub_gap(k: &Knuckle, ctx: &Ctx, step: f64) -> f64 {
+    chub_gap_below(k, ctx, step, f64::NEG_INFINITY)
+}
+
+/// [`chub_gap`], stopped at the first point nearer than `stop`: whether it is clear by `stop` needs
+/// no more.
+fn chub_gap_below(k: &Knuckle, ctx: &Ctx, step: f64, stop: f64) -> f64 {
+    let Some(st) = Steered::of(k, ctx) else { return f64::INFINITY };
+    let c = chub_shape(k, ctx);
+    let (kk, across, q) = (k.k(), k.across(), k.q());
+    let (lo, hi) = st.reach();
+    let g = gap(ctx);
+    let near = |p: V3| {
+        let h = crate::geometry::dot(sub(p, q), kk);
+        h >= lo - g - step && h <= hi + g + step
+    };
+    let count = |a: f64, b: f64| ((b - a) / step).ceil().max(1.0) as i32;
+    let at = |a: f64, b: f64, i: i32, n: i32| a + (b - a) * f64::from(i) / f64::from(n);
+    let mut points: Vec<V3> = Vec::new();
+    // The jaws: boxes along the kingpin, across it and up from the spine's inboard face.
+    for uc in [c.jaw_u, -c.jaw_u] {
+        let (u0, u1, v0, v1, z0, z1) = (uc - C_HUB_JAW / 2.0, uc + C_HUB_JAW / 2.0, -c.jaw_r, c.jaw_r, -c.lift, k.kingpin_z + c.jaw_r);
+        let (nu, nv, nz) = (count(u0, u1), count(v0, v1), count(z0, z1));
+        let p = |u: f64, v: f64, z: f64| {
+            let o = k.on_axis(u);
+            [o[0] + across[0] * v, o[1] + across[1] * v, z]
+        };
+        // Its six faces, each a grid on two of the three ways.
+        let mut face = |a: (f64, f64, i32), b: (f64, f64, i32), put: &dyn Fn(f64, f64) -> V3| {
+            for i in 0..=a.2 {
+                for j in 0..=b.2 {
+                    let pt = put(at(a.0, a.1, i, a.2), at(b.0, b.1, j, b.2));
+                    if near(pt) {
+                        points.push(pt);
+                    }
+                }
+            }
+        };
+        for u in [u0, u1] {
+            face((v0, v1, nv), (z0, z1, nz), &|v, z| p(u, v, z));
+        }
+        for v in [v0, v1] {
+            face((u0, u1, nu), (z0, z1, nz), &|u, z| p(u, v, z));
+        }
+        for z in [z0, z1] {
+            face((u0, u1, nu), (v0, v1, nv), &|u, v| p(u, v, z));
+        }
+    }
+    // The spine: its top face, and its sides up from the bed.
+    let xy = |u: f64| {
+        let o = k.on_axis(u);
+        [o[0], o[1]]
+    };
+    let centres = [xy(c.jaw_u), xy(-c.jaw_u), xy(c.boss_u), xy(c.stud_u)];
+    let spine = hull(&centres, c.spine_r);
+    let top = -c.lift + C_HUB_SPINE;
+    let (x0, x1) = (centres.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min) - c.spine_r, centres.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max) + c.spine_r);
+    let (y0, y1) = (centres.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min) - c.spine_r, centres.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max) + c.spine_r);
+    let (nx, ny) = (count(x0, x1), count(y0, y1));
+    for i in 0..=nx {
+        for j in 0..=ny {
+            let pt = [at(x0, x1, i, nx), at(y0, y1, j, ny), top];
+            if near(pt) && crate::outline::clearance(&spine, [pt[0], pt[1]]) >= 0.0 {
+                points.push(pt);
+            }
+        }
+    }
+    // Its sides: round each centre and along the sides between them, where that is the hull's edge.
+    let nz = count(-c.lift, top);
+    let mut edge: Vec<[f64; 2]> = Vec::new();
+    let turns = (std::f64::consts::TAU * c.spine_r / step).ceil() as i32;
+    for (m, a) in centres.iter().enumerate() {
+        edge.extend((0..turns).map(|i| {
+            let t = std::f64::consts::TAU * f64::from(i) / f64::from(turns);
+            [a[0] + c.spine_r * t.cos(), a[1] + c.spine_r * t.sin()]
+        }));
+        for b in &centres[m + 1..] {
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let l = dx.hypot(dy).max(1e-9);
+            let n = count(0.0, l);
+            for side in [1.0, -1.0] {
+                let o = [-dy / l * c.spine_r * side, dx / l * c.spine_r * side];
+                edge.extend((0..=n).map(|i| [at(a[0], b[0], i, n) + o[0], at(a[1], b[1], i, n) + o[1]]));
+            }
+        }
+    }
+    for e in edge {
+        if near([e[0], e[1], top]) && crate::outline::clearance(&spine, e).abs() < 1e-6 {
+            for l in 0..=nz {
+                let pt = [e[0], e[1], at(-c.lift, top, l, nz)];
+                if near(pt) {
+                    points.push(pt);
+                }
+            }
+        }
+    }
+    // Those the ball's centre swings nearest first, so that a point within `stop` is soon found.
+    let mut keyed: Vec<(f64, V3)> = points.into_iter().map(|p| (st.ball_swing_distance(p), p)).collect();
+    keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut least = f64::INFINITY;
+    for (_, p) in &keyed {
+        least = least.min(st.least_gap(*p));
+        if least < stop {
+            break;
+        }
+    }
+    least
 }
 
 /// The knuckle's thickness along the axle, and its kingpin's plane: as thick as its seats need,
@@ -387,9 +601,13 @@ fn depth_of(k: &Knuckle, ctx: &Ctx, given: f64) -> Result<(f64, f64), Failure> {
     } else {
         least = least.max(1.5 * k.hex.axle * cl);
     }
-    // What the kingpin's plane needs round it: its bore's teardrop, or a ball stud's pilot.
+    // What the kingpin's plane needs round it: its bore's teardrop, or a ball stud's pilot. Past
+    // the teardrop's tip, 1.2 mm, and where the thickness is the parts' the three printed lines a
+    // bore pushed open wants ([`grain::WALL_LINES`]): with the plane set by the arm, 1.2 left the
+    // kingpin's bore's wall a few hundredths short of them.
+    let tip = if given > 0.0 { 1.2 } else { (grain::WALL_LINES * pr.line).max(1.2) };
     let room = match k.pin {
-        Some((_, _, held, bore)) if k.pivots == Pivots::Kingpin => held.max(bore) / 2.0 * 1.42 + 1.2,
+        Some((_, _, held, bore)) if k.pivots == Pivots::Kingpin => held.max(bore) / 2.0 * 1.42 + tip,
         _ => pilot(k.ball.thread(), pr.hole_comp) / 2.0 + 1.6,
     };
     let (below, above) = match k.arm {
@@ -468,7 +686,7 @@ fn gap(ctx: &Ctx) -> f64 {
 }
 
 /// The printed kingpin's length: from the top jaw's outer face to the bottom one's, and the head
-/// and the filament's hole beyond them.
+/// and the end to melt over beyond them.
 fn kingpin_length(k: &Knuckle) -> f64 {
     2.0 * (k.ends + 0.3 + C_HUB_JAW) + 3.0
 }
@@ -513,6 +731,14 @@ pub fn build_knuckle(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, stud: 
         extrude(run, &name, "arm", hand, Plane::Front(-y_top), &side, 0.0, h, Op::Join, json!({}))?;
         let hole = pilot(k.ball.thread(), pr.hole_comp);
         extrude(run, &name, "arm seat", hand, Plane::Front(-(y_top + 0.5)), &[circle([x, z], hole / 2.0)], 0.0, h + 1.0, Op::Cut, json!({}))?;
+        // The arm stands over the axle's mouth from the kingpin's line out, and filled the body's
+        // chamfer round the mouth there, leaving a tooth of it at either side of the arm into the
+        // chamfer 0.03 mm thick: the chamfer cut again, 45° from the mouth's rim on the bed.
+        if k.axle != Axle::Bearings && c > 0.0 {
+            let r = k.hole / 2.0;
+            let cone = polygon(&[[r - 0.3, -0.5], [r + c + 0.5, -0.5], [r - 0.3, c + 0.3]]);
+            revolve(run, &name, "axle mouth", hand, axle_mouth(k), &[cone], Op::Cut)?;
+        }
     }
     // A pin carrier's hinge boss along X under it.
     if k.pivots == Pivots::Pin {
@@ -786,19 +1012,11 @@ fn build_chub(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, out: &mut Val
     let g = gap(ctx);
     let (kk, across) = (k.k(), k.across());
     let (_, _, held, bore) = k.pin.expect("a kingpin");
-    let jaw_r = held / 2.0 * 1.42 + 2.0;
-    let jaw_u = k.ends + g + C_HUB_JAW / 2.0;
-    let rb = k.pin_boss_radius();
-    let boss_u = -(k.ends + g + C_HUB_JAW + rb + 1.0);
-    let stud_u = k.ends + g + C_HUB_JAW + C_HUB_STUD;
+    let ChubShape { jaw_r, spine_r, lift, rb, jaw_u, boss_u, stud_u } = chub_shape(k, ctx);
     let xy = |u: f64| {
         let p = k.on_axis(u);
         [round(p[0]), round(p[1])]
     };
-    let spine_r = jaw_r.max(rb + 1.0).max(4.0);
-    // Its own frame: the knuckle's, lifted so its spine's inboard face is on the bed, the spine
-    // set back far enough for the knuckle to steer to both locks.
-    let lift = spine_drop(k, spine_r, g) + C_HUB_SPINE;
     let jaw_top = lift + k.kingpin_z + jaw_r;
     let length = ctx.scale.size(8.0, 4.0, 0.5);
     let wings = chub_wings(k, ctx, jaw_r, spine_r, lift);
@@ -842,7 +1060,10 @@ fn build_chub(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, out: &mut Val
     let along = |x: f64| Plane::Custom { origin: [round(x), 0.0, 0.0], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0] };
     extrude(run, &name, "pin boss", hand, along(b[0] - length / 2.0), &arch(b[1], rb, rb), 0.0, length, Op::Join, json!({}))?;
     let pin_hole = moved(&teardrop(bore / 2.0, if bore < 5.0 { Tip::Pointed } else { Tip::Truncated }, pr.layer / 2.0), Move::at(0.0, [b[1], round(rb)]));
-    extrude(run, &name, "pin bore", hand, along(b[0] - length / 2.0 - 0.5), &pin_hole, 0.0, length + 1.0, Op::Cut, json!({}))?;
+    // Through the spine's end as well as the boss: where the spine reaches past the boss's end
+    // beside the bore, a bore stopping half a millimetre out left a sliver of it in the pin's way.
+    let past = 0.5 + spine_r;
+    extrude(run, &name, "pin bore", hand, along(b[0] - length / 2.0 - past), &pin_hole, 0.0, length + 2.0 * past, Op::Cut, json!({}))?;
     // The camber link's stud seat, through the spine over the top jaw.
     let s = xy(stud_u);
     let seat = pilot(k.ball.thread(), pr.hole_comp);
@@ -972,6 +1193,24 @@ pub struct Steered {
     width: f64,
     top: f64,
     pub lock: f64,
+    /// Where it all is at every degree to either lock ([`Steered::pose`]).
+    poses: Vec<Pose>,
+    /// How far from the ball's centre the ball, its stud and the cup reach, and from the line
+    /// from the ball to the inner ball the tie rod.
+    reach_ball: f64,
+    reach_rod: f64,
+}
+
+/// The arm's parts with the knuckle turned: the ball's centre, the stud's seat, the way along the
+/// tie rod to the inner ball and how far, the cup's axis and the way across the rod.
+#[derive(Clone, Copy, Debug)]
+struct Pose {
+    b: V3,
+    seat: V3,
+    d: V3,
+    c: V3,
+    e: V3,
+    length: f64,
 }
 
 /// A finite cylinder's signed distance: `radial` from its axis, `a` along it, `r` round and
@@ -992,7 +1231,26 @@ impl Steered {
         let (sl, cl) = k.axis.kpi.to_radians().sin_cos();
         let inner = add(ball, scale([0.0, sl, -cl], 3.5 * a));
         let (cup, shank) = tie_rod_end(&k.ball, ctx);
-        Some(Steered { q: k.q(), kk: k.k(), seat, ball, inner, up: [0.0, cl, sl], r: k.ball.diameter() / 2.0, shoulder: k.ball.shoulder().radius, width: shank.width, top: shank.top, cup, lock: k.lock })
+        let (r, shoulder) = (k.ball.diameter() / 2.0, k.ball.shoulder().radius);
+        let centre = cup.centre();
+        let reach_ball = r.max(crate::geometry::norm(sub(ball, seat)) + shoulder).max(centre.abs().max((centre - cup.height).abs()).hypot(cup.outer()));
+        let reach_rod = (shank.width / 2.0).hypot(centre.abs().max((centre - shank.top).abs()));
+        let mut st = Steered { q: k.q(), kk: k.k(), seat, ball, inner, up: [0.0, cl, sl], r, shoulder, width: shank.width, top: shank.top, cup, lock: k.lock, poses: Vec::new(), reach_ball, reach_rod };
+        let steps = st.lock.ceil() as i32;
+        st.poses = (-steps..=steps).map(|i| st.pose(st.lock * f64::from(i) / f64::from(steps))).collect();
+        Some(st)
+    }
+
+    /// Where its parts are with the knuckle turned `turn` degrees about the kingpin.
+    fn pose(&self, turn: f64) -> Pose {
+        use crate::geometry::dot;
+        let t = turn.to_radians();
+        let b = self.ball_at(turn);
+        let seat = add(self.q, crate::geometry::rotate(sub(self.seat, self.q), self.kk, t));
+        let d = unit(sub(self.inner, b));
+        let c = unit(sub(self.up, scale(d, dot(self.up, d))));
+        let e = crate::geometry::cross(c, d);
+        Pose { b, seat, d, c, e, length: dot(sub(self.inner, b), d) }
     }
 
     /// The arm's ball's centre with the knuckle turned `turn` degrees about the kingpin.
@@ -1002,33 +1260,70 @@ impl Steered {
 
     /// How far `p` is from all of it, the knuckle turned `turn` degrees (less than 0 inside).
     pub fn gap(&self, p: V3, turn: f64) -> f64 {
+        self.gap_at(&self.pose(turn), p)
+    }
+
+    /// How far `p` is from all of it in `pose` (less than 0 inside).
+    fn gap_at(&self, pose: &Pose, p: V3) -> f64 {
         use crate::geometry::dot;
-        let t = turn.to_radians();
-        let b = self.ball_at(turn);
-        let seat = add(self.q, crate::geometry::rotate(sub(self.seat, self.q), self.kk, t));
+        let Pose { b, seat, d, c, e, length } = *pose;
         let ball = dot(sub(p, b), sub(p, b)).sqrt() - self.r;
         let stud = to_segment(p, seat, b) - self.shoulder;
         // The tie rod's end: its cup round the ball, its axis square to the rod, the bed face
         // `centre` beyond the ball; the shank along the rod.
-        let d = unit(sub(self.inner, b));
-        let c = unit(sub(self.up, scale(d, dot(self.up, d))));
-        let e = crate::geometry::cross(c, d);
         let rel = sub(p, b);
         let (along, side, axial) = (dot(rel, d), dot(rel, e), dot(rel, c));
         let radial = sub(rel, scale(c, axial));
         let centre = self.cup.centre();
         let cup = cylinder_sd(dot(radial, radial).sqrt(), axial, self.cup.outer(), centre - self.cup.height, centre);
-        let length = dot(sub(self.inner, b), d);
         let q = [(along - length / 2.0).abs() - length / 2.0, side.abs() - self.width / 2.0, (axial - (centre - self.top / 2.0)).abs() - self.top / 2.0];
         let outside = q.iter().map(|v| v.max(0.0).powi(2)).sum::<f64>().sqrt();
         let bar = outside + q[0].max(q[1]).max(q[2]).min(0.0);
         ball.min(stud).min(cup).min(bar)
     }
 
-    /// The least of [`Steered::gap`] over every degree to either lock.
+    /// The least distance from `p` to the ball's centre as it swings about the kingpin to either
+    /// lock: along the kingpin as it is, round it the angle between them less the lock, or none.
+    pub fn ball_swing_distance(&self, p: V3) -> f64 {
+        use crate::geometry::{dot, norm};
+        let (rp, rb) = (sub(p, self.q), sub(self.ball, self.q));
+        let (hp, hb) = (dot(rp, self.kk), dot(rb, self.kk));
+        let (sp, sb) = (sub(rp, scale(self.kk, hp)), sub(rb, scale(self.kk, hb)));
+        let (a, b) = (norm(sp), norm(sb));
+        let apart = if a < 1e-12 || b < 1e-12 { 0.0 } else { (dot(sp, sb) / (a * b)).clamp(-1.0, 1.0).acos() };
+        let off = (apart - self.lock.to_radians()).max(0.0);
+        ((hp - hb).powi(2) + a * a + b * b - 2.0 * a * b * off.cos()).max(0.0).sqrt()
+    }
+
+    /// How far along the kingpin from Q all of it reaches, nearest and furthest, whichever way it
+    /// is steered: turning about the kingpin moves nothing along it. The ball and its stud, the
+    /// cup within its corner's reach of the ball's centre, the tie rod within its section's
+    /// corner's reach of the line from the ball to the inner ball.
+    pub fn reach(&self) -> (f64, f64) {
+        use crate::geometry::dot;
+        let h = |p: V3| dot(sub(p, self.q), self.kk);
+        let (hb, hs, hi) = (h(self.ball), h(self.seat), h(self.inner));
+        let centre = self.cup.centre();
+        let axial = centre.abs().max((centre - self.cup.height).abs());
+        let cup = axial.hypot(self.cup.outer());
+        let bar = (self.width / 2.0).hypot(centre.abs().max((centre - self.top).abs()));
+        let lo = (hb - self.r).min(hs.min(hb) - self.shoulder).min(hb - cup).min(hb.min(hi) - bar);
+        let hi = (hb + self.r).max(hs.max(hb) + self.shoulder).max(hb + cup).max(hb.max(hi) + bar);
+        (lo, hi)
+    }
+
+    /// The least of [`Steered::gap`] over every degree to either lock. A pose whose parts lie no
+    /// nearer than the least so far, by their reach from the ball's centre and from the tie rod's
+    /// line, is not measured.
     pub fn least_gap(&self, p: V3) -> f64 {
-        let steps = self.lock.ceil() as i32;
-        (-steps..=steps).map(|i| self.gap(p, self.lock * f64::from(i) / f64::from(steps))).fold(f64::INFINITY, f64::min)
+        let mut least = f64::INFINITY;
+        for pose in &self.poses {
+            let near = (crate::geometry::norm(sub(p, pose.b)) - self.reach_ball).min(to_segment(p, pose.b, self.inner) - self.reach_rod);
+            if near < least {
+                least = least.min(self.gap_at(pose, p));
+            }
+        }
+        least
     }
 }
 
@@ -1204,24 +1499,34 @@ fn chub_wings(k: &Knuckle, ctx: &Ctx, jaw_r: f64, spine_r: f64, lift: f64) -> Wi
     let held = if footed < needed { Held::Foot } else { Held::Need };
     let steered = Steered::of(k, ctx);
     let wheel = WheelRoom::of(k);
-    // Whether a wing `f` of the full size is clear: its triangle across the jaw's thickness and its
-    // foot's top, every `step` (a quarter millimetre, or a millimetre to search), in the knuckle's
-    // frame.
+    // Whether a wing `f` of the full size is clear: its triangle across the jaw's thickness, every
+    // `step` (a quarter millimetre, or a millimetre to search), and its foot at its top, halfway
+    // down and on the bed, in the knuckle's frame.
     let clear = |side: f64, f: f64, step: f64| {
         let wing = Wings { side, out: f * out, up: f * up, lever, times: 0.0, foot: foot_length(f * out, jaw_r, spine_r), held_by: Held::Need };
         let (o, u) = (wing.out, wing.up);
         let mut points: Vec<V3> = Vec::new();
-        let n = ((o.max(u) / step).ceil() as i32).max(1);
+        // Out and up every `step`; its faces across the jaw's thickness whole, and between them
+        // its edges: what comes nearer than the gap reaches its outside first, none of the arm's
+        // parts nor the wheel fitting inside a wing as thin as the jaw.
+        let count = |x: f64| ((x / step).ceil() as i32).max(1);
+        let (nv, nz, nh) = (count(o), count(u), count(o.hypot(u)));
         let (slices, cells) = if step < 0.5 { (4, 8) } else { (1, 3) };
         for ku in 0..=slices {
             let c = k.on_axis(k.ends + g + C_HUB_JAW * f64::from(ku) / f64::from(slices));
-            for i in 0..=n {
-                for j in 0..=n {
-                    let (v, z) = (jaw_r + o * f64::from(i) / f64::from(n), C_HUB_SPINE + u * f64::from(j) / f64::from(n));
-                    if (v - jaw_r) / o.max(1e-9) + (z - C_HUB_SPINE) / u.max(1e-9) <= 1.0 + 1e-9 {
-                        points.push([c[0] + across[0] * side * v, c[1] + across[1] * side * v, z - lift]);
+            let mut put = |v: f64, z: f64| points.push([c[0] + across[0] * side * v, c[1] + across[1] * side * v, z - lift]);
+            let whole = ku == 0 || ku == slices;
+            for i in 0..=nv {
+                for j in 0..=nz {
+                    let (a, b) = (f64::from(i) / f64::from(nv), f64::from(j) / f64::from(nz));
+                    if a + b <= 1.0 + 1e-9 && (whole || i == 0 || j == 0) {
+                        put(jaw_r + o * a, C_HUB_SPINE + u * b);
                     }
                 }
+            }
+            for t in 0..=nh {
+                let t = f64::from(t) / f64::from(nh);
+                put(jaw_r + o * (1.0 - t), C_HUB_SPINE + u * t);
             }
         }
         if let Some(foot) = wing_foot(k, &wing, jaw_r, spine_r, g) {
@@ -1230,7 +1535,11 @@ fn chub_wings(k: &Knuckle, ctx: &Ctx, jaw_r: f64, spine_r: f64, lift: f64) -> Wi
                     let (s, t) = (f64::from(i) / f64::from(cells), f64::from(j) / f64::from(cells));
                     let lerp = |a: [f64; 2], b: [f64; 2], t: f64| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
                     let p = lerp(lerp(foot[0], foot[1], s), lerp(foot[3], foot[2], s), t);
-                    points.push([p[0], p[1], C_HUB_SPINE - lift]);
+                    // Its top, its middle and its bed face: the wheel's tire, leaning as it steers,
+                    // can come nearer lower down.
+                    for z in [C_HUB_SPINE, C_HUB_SPINE / 2.0, 0.0] {
+                        points.push([p[0], p[1], z - lift]);
+                    }
                 }
             }
         }
@@ -1323,6 +1632,22 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         }
     }
     describe(&mut out, &k, &built, ctx);
+    if let (Some(from), Some((a, ..))) = (k.arm_from, k.arm) {
+        out["steering_arm"]["from_scale_mm"] = json!(from);
+        note(&mut out, "notes", &[format!("the steering arm is {} mm, the scale's {} lengthened until the tie rod's cup and the tie rod clear the C-hub's jaw and spine by the print gap through the lock: give the steering the same arm", mm(a), mm(from))]);
+    } else if k.pivots == Pivots::Kingpin && k.front && !k.arm_clears {
+        // An arm given is kept, and so is the scale's where no length up to the form's most clears;
+        // where the tie rod comes within the gap of the C-hub, the reply says so, measured on points
+        // half a millimetre apart.
+        let g = gap(ctx);
+        let found = chub_gap_below(&k, ctx, 0.5, g);
+        if found < g {
+            let d = chub_gap(&k, ctx, 0.5);
+            let how = if d < 0.0 { format!("{} mm into", mm(-d)) } else { format!("{} mm from", mm(d)) };
+            let fix = if p.num("arm") > 0.0 { "a longer steering arm, or 0 for one as long as clears it".to_string() } else { format!("the scale's arm is kept, as no arm a whole millimetre longer up to {} mm clears it at the knuckle's thickness: a smaller arm angle or lock", mm(k.arm.map_or(0.0, |a| arm_longest(a.0)))) };
+            note(&mut out, "notes", &[format!("the tie rod's cup or the tie rod comes {how} the C-hub's jaw or spine within the lock, under the {} mm print gap: {fix}", mm(g))]);
+        }
+    }
     let mut hardware: Vec<String> = Vec::new();
     if !built.studs.is_empty() {
         hardware.push(k.ball.hardware(built.studs.len()));
@@ -1534,5 +1859,50 @@ mod tests {
             let g = Ctx::defaults().printer.gap;
             assert!(nearest >= g - 0.01, "{values}: {nearest} from the spine, steering ±{}°", k.lock);
         }
+    }
+
+    #[test]
+    fn a_kingpin_knuckle_s_arm_from_the_scale_is_as_long_as_keeps_the_tie_rod_clear_of_its_c_hub() {
+        // Every scale, the tie rod behind and in front, 10° and 20° of caster: the arm's ball, its
+        // stud, the tie rod's cup and the tie rod, swept to either lock, stay the print gap clear
+        // of the C-hub's jaws and spine on points a quarter millimetre apart; half a millimetre
+        // shorter they do not, on points half a millimetre apart; the scale's arm is kept where it
+        // is clear. A length given is kept as given.
+        let mut lengthened = Vec::new();
+        for n in [8.0, 10.0, 12.0, 16.0, 18.0, 24.0, 28.0] {
+            for steer in ["behind", "front"] {
+                for caster in [10.0, 20.0] {
+                    let ctx = Ctx { scale: crate::settings::Scale { n }, ..Ctx::defaults() };
+                    let values = json!({"pivot": "kingpin", "steer": steer, "caster": caster});
+                    let k = knuckle(&ctx, values.clone());
+                    let g = gap(&ctx);
+                    let a = k.arm.unwrap().0;
+                    let scale_arm = ctx.scale.size(15.0, 5.0, 0.5);
+                    assert!(chub_gap(&k, &ctx, 0.25) >= g - 1e-9, "1/{n} {values}: {}", chub_gap(&k, &ctx, 0.25));
+                    match k.arm_from {
+                        Some(from) => {
+                            assert!((from - scale_arm).abs() < 1e-9 && a > from, "1/{n} {values}: {a} from {from}");
+                            let mut shorter = values.clone();
+                            shorter["arm"] = json!(a - 0.5);
+                            let s = knuckle(&ctx, shorter);
+                            assert!(chub_gap(&s, &ctx, 0.5) < g, "1/{n} {values}: {} mm clear at {} mm", chub_gap(&s, &ctx, 0.5), a - 0.5);
+                            lengthened.push((n, steer, caster, a));
+                        }
+                        None => assert!((a - scale_arm).abs() < 1e-9, "1/{n} {values}: {a}"),
+                    }
+                    let mut given = values.clone();
+                    given["arm"] = json!(scale_arm);
+                    let kept = knuckle(&ctx, given);
+                    assert!(kept.arm.unwrap().0 == scale_arm && kept.arm_from.is_none(), "1/{n} {values}");
+                }
+            }
+        }
+        // With the tie rod behind, 21 mm at 1/10 (the scale's 15), 17.5 from 1/18 down; in front the
+        // scale's at 1/8 to 1/12.
+        let at = |n: f64, steer: &str, caster: f64| lengthened.iter().find(|l| l.0 == n && l.1 == steer && l.2 == caster).map(|l| l.3);
+        assert_eq!(at(10.0, "behind", 10.0), Some(21.0));
+        assert_eq!(at(28.0, "behind", 10.0), Some(17.5));
+        assert_eq!(at(10.0, "front", 10.0), None);
+        assert_eq!(at(28.0, "front", 10.0), Some(10.5));
     }
 }

@@ -1395,15 +1395,28 @@ fn cup_cavity(run: &mut Run, name: &str, ctx: &Ctx, cup: &Cup, base: f64) -> Res
     extrude(run, name, "fingers", hand, Plane::Across(from), &slots, 0.0, base + cup.height - from + 0.5, Op::Cut, json!({}))
 }
 
-/// Builds the collar lying flat: a ring with the thread's groove right through. Returns its index.
+/// How far the collar's countersink leans from upright (degrees): well inside the overhang limit,
+/// so that its facets, cut from a cone and the thread's groove, lean within it too (at 45° they
+/// lean up to 51°).
+const COUNTERSINK: f64 = 35.0;
+
+/// Builds the collar lying flat: a ring with the thread's groove right through, its bore
+/// countersunk on the bed out to the groove's reach, leaning [`COUNTERSINK`] from upright. Returns
+/// its index.
+///
+/// The countersink is the thread's lead-in, and the bed chamfer of its bore: where the groove runs
+/// out of the bed face, the turn under it would otherwise end in a wedge 0.3 mm thick, cut off by
+/// a 0.4 mm chamfer, too thin to print (the print check's wall of 0.41 mm on the collar).
 fn build_collar(run: &mut Run, ctx: &Ctx, plan: &Plan, stem: &str) -> Result<usize, Failure> {
     let (index, name) = run.part(stem)?;
+    let c = ctx.bed_chamfer();
     let (ro, ri, t) = (plan.collar_r, plan.cap_in, plan.collar_t);
-    slab(run, &name, "ring", Hand::DRAWN, &|i: f64| vec![circle([0.0, 0.0], ro - i), circle([0.0, 0.0], ri + i)], t, ctx.bed_chamfer(), Op::New)?;
+    let rg = plan.thread.apex(plan.body_r);
+    let sink = (rg - ri) / COUNTERSINK.to_radians().tan();
+    revolve(run, &name, "ring", Hand::DRAWN, [0.0, 0.0], &[polygon(&[[rg, 0.0], [ro - c, 0.0], [ro, c], [ro, t], [ri, t], [ri, sink]])], Op::New)?;
     let from = -plan.thread.pitch;
     groove(run, &name, plan, ri, from, (t + 2.0 * plan.thread.pitch) / plan.thread.pitch, plan.phase(plan.collar_z + from))?;
-    let rg = plan.thread.apex(plan.body_r);
-    run.print_face([round((rg + ro - ctx.bed_chamfer()) / 2.0), 0.0, 0.0])?;
+    run.print_face([round((rg + ro - c) / 2.0), 0.0, 0.0])?;
     run.layers(ctx.grain("flat").load(grain::thread("the collar's thread", grain::Z)).load(grain::press("the collar under the spring", grain::Z)));
     Ok(index)
 }
@@ -1416,7 +1429,14 @@ fn build_piston(run: &mut Run, ctx: &Ctx, plan: &Plan, stem: &str) -> Result<usi
     let hand = Hand::DRAWN;
     let c = ctx.bed_chamfer();
     let (r, t) = (plan.piston_r, plan.piston_t);
-    revolve(run, &name, "disk", hand, [0.0, 0.0], &[polygon(&[[0.0, 0.0], [r - c, 0.0], [r, c], [r, t], [0.0, t]])], Op::New)?;
+    // Under an O-ring's groove the lip stands in from the rim by the bed chamfer, square, all its
+    // height: a chamfer there would leave the lip's edge, between the chamfer and the groove,
+    // only (groove's start - chamfer) × √2 thick, 0.28 mm at the defaults, under a line.
+    let disk = match plan.piston_ring {
+        Some((.., from)) => vec![[0.0, 0.0], [r - c, 0.0], [r - c, from], [r, from], [r, t], [0.0, t]],
+        None => vec![[0.0, 0.0], [r - c, 0.0], [r, c], [r, t], [0.0, t]],
+    };
+    revolve(run, &name, "disk", hand, [0.0, 0.0], &[polygon(&disk)], Op::New)?;
     let hold = if plan.shaft.printed { pr.hole_comp + pr.fit_snug } else { pr.hole_comp + pr.fit_press };
     extrude(run, &name, "shaft hole", hand, Plane::Across(-0.5), &plan.shaft.hole(hold, false), 0.0, t + 1.0, Op::Cut, json!({}))?;
     if let Some((_, bottom, width, from)) = plan.piston_ring {
@@ -1693,9 +1713,35 @@ fn build_spring(run: &mut Run, ctx: &Ctx, plan: &Plan, stem: &str) -> Result<usi
     // In the middle of the flat the bed cuts, where the wire's centre crosses it.
     let at = crate::outline::polar(rm, PI * w / pitch);
     run.print_face([round(at[0]), round(at[1]), 0.0])?;
-    // Its wire runs round in the layers and is twisted about its own axis as the coils close.
-    run.layers(ctx.grain("standing on its end").load(grain::twist("the coils' wire", grain::X)).load(grain::press("the spring", grain::Z)));
+    // Its wire climbs round through the layers, twisted about its own length as the coils close,
+    // and the stress of that twist runs along the layers.
+    run.layers(ctx.grain("standing on its end").load(spring_twist(plan)).load(grain::press("the spring", grain::Z)));
     Ok(index)
+}
+
+/// What the printed spring's wire carries, as its layers see it: twisted about its own length,
+/// which climbs the helix's angle out of the layers (at its start, +Y round the spring), by the
+/// force of the spring compressed by its preload and the whole stroke; sized while that stress
+/// ([`spring::diamond_stress`]) is within the 20 MPa allowed a printed part twisted lying in its
+/// layers ([`omicore::shaft::PRINTED_SHEAR`]), short past it.
+fn spring_twist(plan: &Plan) -> grain::Load {
+    let s = &plan.spring;
+    let climb = spring::helix_angle(s.coil.pitch(), s.mean);
+    let force = s.rate * (s.preload + plan.stroke);
+    let tau = spring::diamond_stress(s.wire, s.mean, force);
+    let allowed = omicore::shaft::PRINTED_SHEAR;
+    let how = format!(
+        "{} MPa of shear at full stroke ({} N, the preload and the stroke), running along the layers as the coils close, against the {} MPa allowed a printed part twisted lying in its layers",
+        mm(tau),
+        mm(force),
+        mm(allowed)
+    );
+    let load = grain::twist("the coils' wire, climbing round the spring", [0.0, climb.cos(), climb.sin()]);
+    if tau <= allowed {
+        load.sized(how)
+    } else {
+        load.short(how)
+    }
 }
 
 /// The loads an end of the shock carries, added to its grain: an eye's ring pressed by the shock's

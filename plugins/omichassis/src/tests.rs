@@ -690,7 +690,7 @@ fn bearing_seats_are_a_press_fit_and_the_axle_passes_clear() {
 #[test]
 fn a_kingpin_knuckle_turns_in_its_c_hub() {
     let (h, out) = built("knuckle", json!({"pivot": "kingpin"}));
-    assert_eq!(out["components"], json!(["Knuckle left", "C-hub left", "Kingpin 3 x 34.8", "Stub axle 5 x 21", "Ball stud 6"]));
+    assert_eq!(out["components"], json!(["Knuckle left", "C-hub left", "Kingpin 3 x 34.8", "Stub axle 5 x 23.6", "Ball stud 6"]));
     // The C-hub holds the pin snug; the knuckle turns on it sliding.
     assert_eq!(out["c_hub"]["kingpin_hole_mm"], json!(3.35));
     assert_eq!(out["c_hub"]["pin_bore_mm"], json!(3.55));
@@ -724,7 +724,7 @@ fn a_c_hub_s_top_jaw_is_winged_away_from_the_steering_arm_clear_of_its_ball_and_
     // offset, turned with the knuckle. The foot runs along the kingpin from the jaw at least as far
     // as it reaches out from the spine. Every scale and material, both sides, the tie rod behind
     // and in front.
-    use crate::entries::{balljoint, knuckle, Ctx};
+    use crate::entries::{knuckle, Ctx};
     use crate::schema::Params;
     use geometry::{add, cross, dot, norm, rotate, scale, sub};
     let mut cases = Vec::new();
@@ -762,6 +762,48 @@ fn a_c_hub_s_top_jaw_is_winged_away_from_the_steering_arm_clear_of_its_ball_and_
         let share = omicore::grain::across(material).map_or(1.0, |a| a.0);
         let (kn, hub) = (out["components"][0].as_str().unwrap().to_string(), out["components"][1].as_str().unwrap().to_string());
         let (verdict, line) = grain_line(&out, "C-hub", "the top jaw, pushed at the kingpin along it and across it:");
+        // The jaws and the spine as drawn, in the C-hub's frame: the jaws' sides every quarter
+        // millimetre up to their tops, and their tops; the spine's sides, and its top every half
+        // millimetre. None of them comes within the print gap of the arm's parts through the lock.
+        {
+            let jaws = h.sketch(&format!("{hub} jaws profile")).unwrap();
+            let spine = h.sketch(&format!("{hub} spine profile")).unwrap();
+            let jaw_top = num(&feature(&h, &format!("{hub} jaws")).args["distance"]);
+            // Their edges every quarter millimetre ([`along`]).
+            let rim = along;
+            let fill = |o: &omicore::outline::Outline, step: f64| -> Vec<[f64; 2]> {
+                let pts = along(o);
+                let (x0, x1) = pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, p| (a.0.min(p[0]), a.1.max(p[0])));
+                let (y0, y1) = pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, p| (a.0.min(p[1]), a.1.max(p[1])));
+                let (nx, ny) = (((x1 - x0) / step).ceil() as i32, ((y1 - y0) / step).ceil() as i32);
+                (0..=nx).flat_map(|i| (0..=ny).map(move |j| [x0 + f64::from(i) * step, y0 + f64::from(j) * step])).filter(|p| outline::clearance(o, *p) >= 0.0).collect()
+            };
+            let mut points = Vec::new();
+            let n = (jaw_top / 0.25).ceil() as i32;
+            for p in rim(&jaws) {
+                points.extend((0..=n).map(|i| [p[0], p[1], jaw_top * f64::from(i) / f64::from(n)]));
+            }
+            points.extend(fill(&jaws, 0.25).into_iter().map(|p| [p[0], p[1], jaw_top]));
+            for p in rim(&spine) {
+                points.extend((0..=8).map(|i| [p[0], p[1], 4.0 * f64::from(i) / 8.0]));
+            }
+            points.extend(fill(&spine, 0.5).into_iter().map(|p| [p[0], p[1], 4.0]));
+            let nearest = steered_nearest(&h, &out, &k, &ctx, &kn, &hub, &points);
+            // An arm from the scale is as long as clears them, at every scale with the tie rod
+            // behind and in front; one given is kept, and so is the scale's where no length up to
+            // the form's most clears, and the reply says where they do not.
+            let noted = out["notes"].as_array().into_iter().flatten().filter_map(Value::as_str).find(|n| n.starts_with("the tie rod's cup or the tie rod comes "));
+            let default = params.as_object().unwrap().keys().all(|key| ["pivot", "steer", "side"].contains(&key.as_str()));
+            assert!(!default || noted.is_none(), "{label}: {noted:?}");
+            if noted.is_none() {
+                assert!(nearest.0 >= ctx.printer.gap - 0.05, "{label}: the C-hub's jaws or spine come {:.2} from {} at {:.1}° (lock {})", nearest.0, nearest.2, nearest.1, k.lock);
+            } else {
+                // Measured here within the gap too, and inside where the reply says into: the
+                // depths differ, the cup here measured from its side only.
+                let into = noted.unwrap().contains(" mm into ");
+                assert!(nearest.0 < ctx.printer.gap && (!into || nearest.0 < 0.0), "{label}: {noted:?}, measured {:.2}", nearest.0);
+            }
+        }
         let Some(wings) = h.sketch(&format!("{hub} wing profile")) else {
             if share >= 1.0 {
                 assert_eq!(verdict, "strong", "{label}: {line}");
@@ -847,9 +889,10 @@ fn a_c_hub_s_top_jaw_is_winged_away_from_the_steering_arm_clear_of_its_ball_and_
             let (y0, y1) = pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, p| (a.0.min(p[1]), a.1.max(p[1])));
             for i in 0..=40 {
                 for j in 0..=40 {
-                    let p = [x0 + (x1 - x0) * f64::from(i) / 40.0, y0 + (y1 - y0) * f64::from(j) / 40.0, 4.0];
-                    if outline::clearance(f, [p[0], p[1]]) > 0.0 {
-                        points.push(p);
+                    let p = [x0 + (x1 - x0) * f64::from(i) / 40.0, y0 + (y1 - y0) * f64::from(j) / 40.0];
+                    if outline::clearance(f, p) > 0.0 {
+                        // Its top, halfway down and on the bed.
+                        points.extend([4.0, 2.0, 0.0].map(|z| [p[0], p[1], z]));
                     }
                 }
             }
@@ -858,52 +901,9 @@ fn a_c_hub_s_top_jaw_is_winged_away_from_the_steering_arm_clear_of_its_ball_and_
         let chub = placed(&h, &hub);
         let world: Vec<[f64; 3]> = points.iter().map(|p| chub.point(*p)).collect();
         let (pin, kway) = (chub.point(axis), chub.direction(way));
-        let stud = placed(&h, out["components"].as_array().unwrap().iter().filter_map(Value::as_str).find(|c| c.starts_with("Ball stud")).unwrap());
-        let link = balljoint::plan(&Params::check(&balljoint::entry(), &json!({"kind": "link", "cup": "snap", "seat": "snug", "length": 50, "rod": "printed"})).unwrap(), &ctx).unwrap();
-        let (cup, shank) = (link.cup.unwrap(), link.shank.unwrap());
-        let (rise, r, shoulder) = (link.ball.rise(), link.ball.diameter() / 2.0, link.ball.shoulder().radius);
-        let (seat, ball) = (stud.point([0.0, 0.0, 0.0]), stud.point([0.0, 0.0, rise]));
-        // The tie rod runs level in towards the car's middle, three and a half arms long.
-        let out_way = placed(&h, &kn).direction([0.0, 0.0, 1.0]);
-        let inward = scale([-out_way[0], -out_way[1], 0.0], 1.0 / out_way[0].hypot(out_way[1]));
-        let arm = k.arm.unwrap().0;
-        let inner = add(ball, scale(inward, 3.5 * arm));
         let g = ctx.printer.gap;
-        let mut nearest = (f64::INFINITY, 0.0, "");
         let steps = (k.lock.ceil() as i32) * 2;
-        for s in -steps..=steps {
-            let turn = (k.lock * f64::from(s) / f64::from(steps)).to_radians();
-            let turned = |p: [f64; 3]| add(pin, rotate(sub(p, pin), kway, turn));
-            let (b, base) = (turned(ball), turned(seat));
-            let d = scale(sub(inner, b), 1.0 / norm(sub(inner, b)));
-            let up = [0.0, 0.0, 1.0];
-            let c = sub(up, scale(d, dot(up, d)));
-            let c = scale(c, 1.0 / norm(c));
-            let e = cross(c, d);
-            let length = norm(sub(inner, b));
-            for p in &world {
-                let rel = sub(*p, b);
-                let mut gaps = vec![(norm(rel) - r, "the ball")];
-                let sd = sub(base, b);
-                let t = (dot(rel, sd) / dot(sd, sd)).clamp(0.0, 1.0);
-                gaps.push((norm(sub(rel, scale(sd, t))) - shoulder, "the stud"));
-                let (a, s_, ax_) = (dot(rel, d), dot(rel, e), dot(rel, c));
-                let radial = norm(sub(rel, scale(c, ax_)));
-                let centre = cup.centre();
-                let inside_axial = ax_ > centre - cup.height - g && ax_ < centre + g;
-                if inside_axial && radial < cup.outer() + g {
-                    gaps.push((radial - cup.outer(), "the tie rod's cup"));
-                }
-                if a > -g && a < length + g && s_.abs() < shank.width / 2.0 + g && ax_ > centre - shank.top - g && ax_ < centre + g {
-                    gaps.push((s_.abs() - shank.width / 2.0, "the tie rod's shank"));
-                }
-                for (gap, what) in gaps {
-                    if gap < nearest.0 {
-                        nearest = (gap, turn.to_degrees(), what);
-                    }
-                }
-            }
-        }
+        let nearest = steered_nearest(&h, &out, &k, &ctx, &kn, &hub, &points);
         assert!(nearest.0 >= g - 0.05, "{label}: the wing comes {:.2} from {} at {:.1}° (lock {})", nearest.0, nearest.2, nearest.1, k.lock);
         // The wheel, turned with the knuckle about the kingpin: no point of the wing or its foot
         // inside its rim's barrel, its tire, or its hub's face and all outboard of it.
@@ -935,10 +935,10 @@ fn a_c_hub_s_top_jaw_is_winged_away_from_the_steering_arm_clear_of_its_ball_and_
     // wing would reach further than the spine has room for its foot: pinned at 1/10, and every
     // short one says which.
     let expected = [
-        (r#"1/10 {"pivot":"kingpin","side":"left","steer":"behind"} PETG"#, Some(0.81)),
+        (r#"1/10 {"pivot":"kingpin","side":"left","steer":"behind"} PETG"#, None),
         (r#"1/10 {"pivot":"kingpin","side":"left","steer":"front"} PETG"#, None),
         (r#"1/10 {"pivot":"kingpin","side":"left","steer":"behind"} PLA"#, None),
-        (r#"1/10 {"pivot":"kingpin","side":"left","steer":"behind"} ASA"#, Some(0.56)),
+        (r#"1/10 {"pivot":"kingpin","side":"left","steer":"behind"} ASA"#, Some(0.66)),
         (r#"1/10 {"pivot":"kingpin","side":"left","steer":"front"} ASA"#, Some(0.68)),
         (r#"1/10 {"caster":30,"kpi":15,"lock":45,"pivot":"kingpin"} PETG"#, Some(0.68)),
         (r#"1/10 {"beta":60,"lock":45,"pivot":"kingpin"} PETG"#, Some(0.46)),
@@ -2189,12 +2189,13 @@ fn a_beam_and_a_bracket_moved_are_changed_where_the_user_put_them() {
 #[test]
 fn the_parts_sized_across_their_layers_keep_their_host_calls() {
     // Their flares, wings and gussets, at the worst scale and material of the sweep (1/8 PLA): the
-    // arm mount's flares and pads (49 on main, 57), the C-hub's wing and its foot (68 on main, 74;
-    // an edit at 1/10, its worst, 87 on main, 94), the servo mount's gussets (25, 27); the tower on
-    // its end one fewer (31, 29). Far under the 256 a run has.
+    // arm mount's flares and pads (49 on main, 57), the C-hub's wing and its foot (68 on main, 74,
+    // and 76 with the knuckle's axle mouth cut again past its arm; an edit at 1/10, its worst, 87 on
+    // main, 94, 99), the servo mount's gussets (25, 27); the tower on its end one fewer (31, 29).
+    // Far under the 256 a run has.
     for (entry, given, most) in [
         ("arm", json!({}), 57),
-        ("knuckle", json!({"pivot": "kingpin"}), 74),
+        ("knuckle", json!({"pivot": "kingpin"}), 76),
         ("bracket", json!({"kind": "servo"}), 27),
         ("bracket", json!({"kind": "tower"}), 29),
         ("bracket", json!({"kind": "post"}), 16),
@@ -2210,7 +2211,7 @@ fn the_parts_sized_across_their_layers_keep_their_host_calls() {
     edit(&mut h, "knuckle", json!({"pivot": "kingpin"}));
     h.forget_calls();
     edit(&mut h, "knuckle", json!({"pivot": "kingpin", "caster": 15, "kpi": 10, "op": "1"}));
-    assert!(h.calls.len() <= 94, "{} host calls", h.calls.len());
+    assert!(h.calls.len() <= 99, "{} host calls", h.calls.len());
 }
 
 #[test]
@@ -2272,11 +2273,11 @@ const WHY_ARM_TOY: &str = "the toy grid's screw heads beside the ear at 1/12 and
 const WHY_ARM_UPPER: &str = "an upper arm's ear in ASA, and at 1/18 in PLA, needs more than its flares reach before the base's end, the ledge past it and the pin's hardware (OmiChassis 1)";
 const WHY_POST: &str = "a post standing flares only as far as its base's holes let it; lying, the flat it needs opens the base's holes (OmiChassis 2)";
 const WHY_ANGLE_TALL: &str = "a standing leg ten holes tall on a lying leg one hole long: the gussets reach as far as the lying leg lets them (OmiChassis 13)";
-const WHY_CHUB_LOCK: &str = "at a 45° lock with 30° caster the tie rod swings through where the wing would stand: it is as large as stays clear (OmiChassis 4)";
 const WHY_CHUB_WHEEL: &str = "the wheel's tire (OmiWheels' buggy wheel at its offset) swings in over the top jaw's wing towards the lock: it is as large as stays clear of it";
+const WHY_CHUB_LOCK: &str = "at a 45° lock with 30° caster the tie rod swings through where the wing would stand: it is as large as stays clear (OmiChassis 4)";
 const WHY_CHUB_FOOT: &str = "the wing reaches no further out than its foot can run along the spine, to past the camber stud's seat: further, it would stand on a tongue";
-const WHY_KNUCKLE_BORE: &str = "as on main: the knuckle's wall round the kingpin is under three lines at 1/16 and 1/18 (OmiChassis 6)";
 const WHY_TOWER_FOOT: &str = "a tower without gussets at 1/16 is 19.5 mm wide: its foot's outer holes stand under three lines from its sides";
+const WHY_SPRING: &str = "a printed spring sized for its corner takes the most coils that carry it in the room its solid length leaves; at that rate its wire's stress at full stroke falls only with more coils, which the stroke does not leave room for, or a wider coil, whose inside is set by the body it fits round";
 const WHY_TOWER_SHORT_PRINTER: &str = "a tower prints on its end (OmiChassis 3), but on a printer too short for its width it prints lying, as before";
 
 /// The loads that are sized in general but fall short in some runs: each by its run, its body,
@@ -2286,22 +2287,20 @@ const ACCEPTED_SHORT: &[(&str, &str, &str, f64, &str)] = &[
     ("1/10 ASA bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 10 (4 wide)", "the standing leg:", 0.59, WHY_ANGLE_TALL),
     ("1/10 ASA bracket {\"grid\":\"toy\",\"kind\":\"post\"}", "Body post 6 x 60", "the post:", 0.97, WHY_POST),
     ("1/10 ASA knuckle {\"pivot\":\"kingpin\",\"steer\":\"front\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.68, WHY_CHUB_FOOT),
-    ("1/10 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.56, WHY_CHUB_WHEEL),
+    ("1/10 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.65, WHY_CHUB_WHEEL),
     ("1/10 PETG bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 10 (4 wide)", "the standing leg:", 0.94, WHY_ANGLE_TALL),
-    ("1/10 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.81, WHY_CHUB_WHEEL),
     ("1/12 ASA arm {\"grid\":\"toy\"}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.46, WHY_ARM_TOY),
     ("1/12 ASA arm {\"yaw\":10}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.49, WHY_ARM_SWUNG),
     ("1/12 ASA arm {\"yaw\":15}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.43, WHY_ARM_SWUNG),
     ("1/12 ASA arm {\"yaw\":5}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.45, WHY_ARM_SWUNG),
     ("1/12 ASA bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 8.5 (4 wide)", "the standing leg:", 0.59, WHY_ANGLE_TALL),
     ("1/12 ASA knuckle {\"pivot\":\"kingpin\",\"steer\":\"front\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.7, WHY_CHUB_FOOT),
-    ("1/12 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.6, WHY_CHUB_WHEEL),
+    ("1/12 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.7, WHY_CHUB_FOOT),
     ("1/12 PETG arm {\"grid\":\"toy\"}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.74, WHY_ARM_TOY),
     ("1/12 PETG arm {\"yaw\":10}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.78, WHY_ARM_SWUNG),
     ("1/12 PETG arm {\"yaw\":15}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.69, WHY_ARM_SWUNG),
     ("1/12 PETG arm {\"yaw\":5}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.71, WHY_ARM_SWUNG),
     ("1/12 PETG bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 8.5 (4 wide)", "the standing leg:", 0.94, WHY_ANGLE_TALL),
-    ("1/12 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.93, WHY_CHUB_WHEEL),
     ("1/12 PLA arm {\"grid\":\"toy\"}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.88, WHY_ARM_TOY),
     ("1/12 PLA arm {\"yaw\":10}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.93, WHY_ARM_SWUNG),
     ("1/12 PLA arm {\"yaw\":15}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.83, WHY_ARM_SWUNG),
@@ -2313,40 +2312,32 @@ const ACCEPTED_SHORT: &[(&str, &str, &str, f64, &str)] = &[
     ("1/16 ASA bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 6.5 (4 wide)", "the standing leg:", 0.59, WHY_ANGLE_TALL),
     ("1/16 ASA bracket {\"gussets\":false,\"kind\":\"tower\"}", "Shock tower 3 x 31", "the foot's holes, the chassis pushing their pins or screws:", -1.0, WHY_TOWER_FOOT),
     ("1/16 ASA knuckle {\"pivot\":\"kingpin\",\"steer\":\"front\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.7, WHY_CHUB_FOOT),
-    ("1/16 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.5, WHY_CHUB_WHEEL),
-    ("1/16 ASA knuckle {\"pivot\":\"kingpin\"}", "Knuckle left", "the kingpin's bore:", -1.0, WHY_KNUCKLE_BORE),
+    ("1/16 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.67, WHY_CHUB_WHEEL),
     ("1/16 PETG arm {\"yaw\":10}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.75, WHY_ARM_SWUNG),
     ("1/16 PETG arm {\"yaw\":15}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.65, WHY_ARM_SWUNG),
     ("1/16 PETG arm {\"yaw\":5}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.7, WHY_ARM_SWUNG),
     ("1/16 PETG bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 6.5 (4 wide)", "the standing leg:", 0.93, WHY_ANGLE_TALL),
     ("1/16 PETG bracket {\"gussets\":false,\"kind\":\"tower\"}", "Shock tower 3 x 31", "the foot's holes, the chassis pushing their pins or screws:", -1.0, WHY_TOWER_FOOT),
-    ("1/16 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.76, WHY_CHUB_WHEEL),
-    ("1/16 PETG knuckle {\"pivot\":\"kingpin\"}", "Knuckle left", "the kingpin's bore:", -1.0, WHY_KNUCKLE_BORE),
     ("1/16 PLA arm {\"yaw\":10}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.9, WHY_ARM_SWUNG),
     ("1/16 PLA arm {\"yaw\":15}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.78, WHY_ARM_SWUNG),
     ("1/16 PLA arm {\"yaw\":5}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.84, WHY_ARM_SWUNG),
     ("1/16 PLA bracket {\"gussets\":false,\"kind\":\"tower\"}", "Shock tower 3 x 31", "the foot's holes, the chassis pushing their pins or screws:", -1.0, WHY_TOWER_FOOT),
-    ("1/16 PLA knuckle {\"pivot\":\"kingpin\"}", "Knuckle left", "the kingpin's bore:", -1.0, WHY_KNUCKLE_BORE),
     ("1/18 ASA arm {\"grid\":\"toy\"}", "Arm mount 17", "the ears, pushed at the pin along it and across it:", 0.46, WHY_ARM_TOY),
     ("1/18 ASA arm {\"type\":\"upper\"}", "Arm mount 17", "the ears, pushed at the pin along it and across it:", 0.77, WHY_ARM_UPPER),
     ("1/18 ASA bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 5.5 (4 wide)", "the standing leg:", 0.55, WHY_ANGLE_TALL),
     ("1/18 ASA bracket {\"kind\":\"post\"}", "Body post 4 x 33", "the post:", 0.63, WHY_POST),
     ("1/18 ASA knuckle {\"pivot\":\"kingpin\",\"steer\":\"front\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.7, WHY_CHUB_FOOT),
-    ("1/18 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.57, WHY_CHUB_WHEEL),
-    ("1/18 ASA knuckle {\"pivot\":\"kingpin\"}", "Knuckle left", "the kingpin's bore:", -1.0, WHY_KNUCKLE_BORE),
+    ("1/18 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.7, WHY_CHUB_FOOT),
     ("1/18 PETG arm {\"grid\":\"toy\"}", "Arm mount 17", "the ears, pushed at the pin along it and across it:", 0.74, WHY_ARM_TOY),
     ("1/18 PETG bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 5.5 (4 wide)", "the standing leg:", 0.88, WHY_ANGLE_TALL),
-    ("1/18 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.87, WHY_CHUB_WHEEL),
-    ("1/18 PETG knuckle {\"pivot\":\"kingpin\"}", "Knuckle left", "the kingpin's bore:", -1.0, WHY_KNUCKLE_BORE),
     ("1/18 PLA arm {\"grid\":\"toy\"}", "Arm mount 17", "the ears, pushed at the pin along it and across it:", 0.88, WHY_ARM_TOY),
     ("1/18 PLA arm {\"type\":\"upper\"}", "Arm mount 17", "the ears, pushed at the pin along it and across it:", 0.99, WHY_ARM_UPPER),
-    ("1/18 PLA knuckle {\"pivot\":\"kingpin\"}", "Knuckle left", "the kingpin's bore:", -1.0, WHY_KNUCKLE_BORE),
     ("1/24 ASA arm {\"type\":\"upper\"}", "Arm mount 13", "the ears, pushed at the pin along it and across it:", 0.77, WHY_ARM_UPPER),
     ("1/24 ASA arm {\"yaw\":15}", "Arm mount 13", "the ears, pushed at the pin along it and across it:", 0.99, WHY_ARM_SWUNG),
     ("1/24 ASA bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 5 (4 wide)", "the standing leg:", 0.56, WHY_ANGLE_TALL),
     ("1/24 ASA bracket {\"kind\":\"post\"}", "Body post 4 x 25", "the post:", 0.33, WHY_POST),
     ("1/24 ASA knuckle {\"pivot\":\"kingpin\",\"steer\":\"front\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.7, WHY_CHUB_FOOT),
-    ("1/24 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.69, WHY_CHUB_WHEEL),
+    ("1/24 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.7, WHY_CHUB_FOOT),
     ("1/24 PETG bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 5 (4 wide)", "the standing leg:", 0.9, WHY_ANGLE_TALL),
     ("1/24 PETG bracket {\"kind\":\"post\"}", "Body post 4 x 25", "the post:", 0.52, WHY_POST),
     ("1/24 PLA bracket {\"kind\":\"post\"}", "Body post 4 x 25", "the post:", 0.63, WHY_POST),
@@ -2363,17 +2354,19 @@ const ACCEPTED_SHORT: &[(&str, &str, &str, f64, &str)] = &[
     ("1/8 ASA bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 12.5 (4 wide)", "the standing leg:", 0.58, WHY_ANGLE_TALL),
     ("1/8 ASA bracket {\"grid\":\"toy\",\"kind\":\"post\"}", "Body post 7.5 x 75", "the post:", 0.5, WHY_POST),
     ("1/8 ASA knuckle {\"pivot\":\"kingpin\",\"steer\":\"front\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.64, WHY_CHUB_FOOT),
-    ("1/8 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.6, WHY_CHUB_WHEEL),
+    ("1/8 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.58, WHY_CHUB_WHEEL),
     ("1/8 PETG arm {\"yaw\":15}", "Arm mount 38", "the ears, pushed at the pin along it and across it:", 0.66, WHY_ARM_SWUNG),
     ("1/8 PETG bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 12.5 (4 wide)", "the standing leg:", 0.92, WHY_ANGLE_TALL),
     ("1/8 PETG bracket {\"grid\":\"toy\",\"kind\":\"post\"}", "Body post 7.5 x 75", "the post:", 0.79, WHY_POST),
-    ("1/8 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.9, WHY_CHUB_WHEEL),
+    ("1/8 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.86, WHY_CHUB_WHEEL),
     ("1/8 PLA arm {\"yaw\":15}", "Arm mount 38", "the ears, pushed at the pin along it and across it:", 0.79, WHY_ARM_SWUNG),
     ("1/8 PLA bracket {\"grid\":\"toy\",\"kind\":\"post\"}", "Body post 7.5 x 75", "the post:", 0.95, WHY_POST),
     ("a tower on a short printer", "Shock tower 3 x 30", "the tower's plate:", -1.0, WHY_TOWER_SHORT_PRINTER),
-    ("arm-heavy-steel-pin.json", "Arm mount 38", "the ears, pushed at the pin along it and across it:", 0.99, WHY_ARM_SWUNG),
+    ("shock-in-place.json", "Spring 28 x 65.45", "the coils' wire, climbing round the spring:", 21.32, WHY_SPRING),
+    ("shock-scale-8.json", "Spring 36.55 x 83.65", "the coils' wire, climbing round the spring:", 21.8, WHY_SPRING),
+    ("shock-spring-only-small-bore.json", "Spring 22.4 x 70.15", "the coils' wire, climbing round the spring:", 22.37, WHY_SPRING),
     ("knuckle-kingpin-lock.json", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.67, WHY_CHUB_LOCK),
-    ("knuckle-kingpin.json", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.81, WHY_CHUB_WHEEL),
+    ("arm-heavy-steel-pin.json", "Arm mount 38", "the ears, pushed at the pin along it and across it:", 0.99, WHY_ARM_SWUNG),
 ];
 
 /// Every printed body every entry makes, with its defaults and with each of its host cases' inputs
@@ -2461,7 +2454,13 @@ fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
             let body = l["body"].as_str().unwrap_or_default();
             for line in l.get("weak").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
                 let general = ACCEPTED_WEAK.iter().position(|(b, start, _)| body.starts_with(b) && line.starts_with(start));
-                let said = line.find("carries across its layers ").map_or(-1.0, |_| number_after(line, "carries across its layers "));
+                let said = if line.contains("carries across its layers ") {
+                    number_after(line, "carries across its layers ")
+                } else if line.contains(" MPa of shear at full stroke") {
+                    number_after(line, "short of its load: ")
+                } else {
+                    -1.0
+                };
                 let exact = ACCEPTED_SHORT.iter().position(|(run, b, load, number, _)| run == label && body == *b && line.starts_with(load) && (said - number).abs() < 1e-9);
                 match (general, exact) {
                     (Some(k), _) => seen[k] = true,
@@ -2763,3 +2762,67 @@ fn an_angle_bracket_s_gussets_reach_as_far_up_its_standing_leg_as_sizing_it_need
     }
 }
 
+/// What the steering arm carries, swept to either lock, against points of a kingpin knuckle's C-hub
+/// (in its frame): the least gap, the steer it comes at and what comes nearest. Measured on the
+/// parts placed: the arm's ball stud, its ball, its stud as wide as its shoulder, the tie rod's cup
+/// and its shank as the ball joint makes a steering link (snap, snug), the rod running level in
+/// towards the car's middle, three and a half arms long, from the ball as it turns to an inner ball
+/// that stays.
+fn steered_nearest(h: &Fake, out: &Value, k: &crate::entries::knuckle::Knuckle, ctx: &crate::entries::Ctx, kn: &str, hub: &str, points: &[[f64; 3]]) -> (f64, f64, &'static str) {
+    use crate::entries::balljoint;
+    use crate::schema::Params;
+    use geometry::{add, cross, dot, norm, rotate, scale, sub};
+    let (axis, ax, ay) = custom_plane(h, &format!("{hub} kingpin holes profile"));
+    let way = cross(ax, ay);
+    // The C-hub's frame in the world, and the arm's ball stud in it.
+    let chub = placed(h, hub);
+    let world: Vec<[f64; 3]> = points.iter().map(|p| chub.point(*p)).collect();
+    let (pin, kway) = (chub.point(axis), chub.direction(way));
+    let stud = placed(h, out["components"].as_array().unwrap().iter().filter_map(Value::as_str).find(|c| c.starts_with("Ball stud")).unwrap());
+    let link = balljoint::plan(&Params::check(&balljoint::entry(), &json!({"kind": "link", "cup": "snap", "seat": "snug", "length": 50, "rod": "printed"})).unwrap(), ctx).unwrap();
+    let (cup, shank) = (link.cup.unwrap(), link.shank.unwrap());
+    let (rise, r, shoulder) = (link.ball.rise(), link.ball.diameter() / 2.0, link.ball.shoulder().radius);
+    let (seat, ball) = (stud.point([0.0, 0.0, 0.0]), stud.point([0.0, 0.0, rise]));
+    // The tie rod runs level in towards the car's middle, three and a half arms long.
+    let out_way = placed(h, kn).direction([0.0, 0.0, 1.0]);
+    let inward = scale([-out_way[0], -out_way[1], 0.0], 1.0 / out_way[0].hypot(out_way[1]));
+    let arm = k.arm.unwrap().0;
+    let inner = add(ball, scale(inward, 3.5 * arm));
+    let g = ctx.printer.gap;
+    let mut nearest = (f64::INFINITY, 0.0, "");
+    let steps = (k.lock.ceil() as i32) * 2;
+    for s in -steps..=steps {
+        let turn = (k.lock * f64::from(s) / f64::from(steps)).to_radians();
+        let turned = |p: [f64; 3]| add(pin, rotate(sub(p, pin), kway, turn));
+        let (b, base) = (turned(ball), turned(seat));
+        let d = scale(sub(inner, b), 1.0 / norm(sub(inner, b)));
+        let up = [0.0, 0.0, 1.0];
+        let c = sub(up, scale(d, dot(up, d)));
+        let c = scale(c, 1.0 / norm(c));
+        let e = cross(c, d);
+        let length = norm(sub(inner, b));
+        for p in &world {
+            let rel = sub(*p, b);
+            let mut gaps = vec![(norm(rel) - r, "the ball")];
+            let sd = sub(base, b);
+            let t = (dot(rel, sd) / dot(sd, sd)).clamp(0.0, 1.0);
+            gaps.push((norm(sub(rel, scale(sd, t))) - shoulder, "the stud"));
+            let (a, s_, ax_) = (dot(rel, d), dot(rel, e), dot(rel, c));
+            let radial = norm(sub(rel, scale(c, ax_)));
+            let centre = cup.centre();
+            let inside_axial = ax_ > centre - cup.height - g && ax_ < centre + g;
+            if inside_axial && radial < cup.outer() + g {
+                gaps.push((radial - cup.outer(), "the tie rod's cup"));
+            }
+            if a > -g && a < length + g && s_.abs() < shank.width / 2.0 + g && ax_ > centre - shank.top - g && ax_ < centre + g {
+                gaps.push((s_.abs() - shank.width / 2.0, "the tie rod's shank"));
+            }
+            for (gap, what) in gaps {
+                if gap < nearest.0 {
+                    nearest = (gap, turn.to_degrees(), what);
+                }
+            }
+        }
+    }
+    nearest
+}

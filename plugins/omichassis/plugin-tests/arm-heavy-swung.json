@@ -20,7 +20,7 @@
     "model": {
       "body_count": 3,
       "total": {
-        "volume_mm3": 33730.04
+        "volume_mm3": 33737.26
       },
       "bodies": [
         {
@@ -57,7 +57,7 @@
         },
         {
           "name": "Hinge pin 2.5 x 131.6",
-          "volume_mm3": 596.8718,
+          "volume_mm3": 604.0889,
           "bbox": {
             "min": [
               -62.4212,

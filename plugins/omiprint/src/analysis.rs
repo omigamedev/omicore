@@ -418,8 +418,49 @@ pub fn check_sampled(mesh: &Mesh, up: V3, bed: f64, lim: &Limits, hints: &Hints,
     }
     // The other regions: flat ceilings are bridges, shelves or islands; the rest overhang. A
     // curved one may be a fillet: SolidCraft names the face a point of it is on.
-    let groups: Vec<Patch> = patches(mesh, &near, &rest).into_iter().map(|g| patch(mesh, g)).collect();
+    // A flat ceiling that steep triangles going down from all its edges join to the faces round
+    // it is a ceiling of its own, the triangles a region of their own: the top of a 45° cone cut
+    // into facets, some of which lean past the limit, round a flat roof (OmiChassis' shock cap at
+    // 1/8) is a bridge held by the cone, and the cone is judged by its own lean. A ceiling held by
+    // a real overhang is still held, as the overhang hangs from it, and the overhang is found on
+    // its own. The flat bottom of a round underside, a fillet's or a ball's, which the faces round
+    // it rise from, stays in its region.
     let flat_cos = (3.0f64).to_radians().cos();
+    let flat_tri = |i: usize| dot(mesh.normal(i), up) <= -flat_cos;
+    let groups: Vec<Patch> = patches(mesh, &near, &rest)
+        .into_iter()
+        .flat_map(|g| {
+            let (flat, other): (Vec<usize>, Vec<usize>) = g.iter().partition(|&&i| flat_tri(i));
+            if flat.is_empty() || other.is_empty() {
+                return vec![g];
+            }
+            let steep: std::collections::HashSet<usize> = other.iter().copied().collect();
+            let (mut own, mut rest_of): (Vec<Vec<usize>>, Vec<usize>) = (Vec::new(), other);
+            for c in patches(mesh, &near, &flat) {
+                let z = dot(mesh.p[mesh.t[c[0]][0] as usize], up);
+                let hung = c.iter().all(|&i| {
+                    (0..3).all(|k| match near[i][k] {
+                        Some(j) if steep.contains(&j) => {
+                            let (a, b) = (mesh.t[i][k], mesh.t[i][(k + 1) % 3]);
+                            mesh.t[j].iter().any(|&m| m != a && m != b && dot(mesh.p[m as usize], up) < z - 1e-6)
+                        }
+                        _ => true,
+                    })
+                });
+                if hung {
+                    own.push(c);
+                } else {
+                    rest_of.extend(c);
+                }
+            }
+            if own.is_empty() {
+                return vec![g];
+            }
+            own.extend(patches(mesh, &near, &rest_of));
+            own
+        })
+        .map(|g| patch(mesh, g))
+        .collect();
     let curved: Vec<usize> = (0..groups.len()).filter(|&k| groups[k].tris.iter().any(|&i| dot(mesh.normal(i), up) > -flat_cos)).filter(|&k| {
         let n0 = mesh.normal(groups[k].tris[0]);
         groups[k].tris.iter().any(|&i| dot(mesh.normal(i), n0) < (2.0f64).to_radians().cos())
@@ -1347,6 +1388,9 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
     // Triangles that stand upright: a slice that meets only these, and the same ones as the slice
     // below, is the same section.
     let upright: Vec<bool> = (0..mesh.t.len()).map(|i| dot(mesh.normal(i), up).abs() < 1e-9).collect();
+    // Each corner by its position, so that the triangles either side of an edge name it alike
+    // however the mesh numbers its corners.
+    let weld = weld(mesh);
     let mut below: Option<Vec<bool>> = None;
     let mut met_below: Vec<usize> = Vec::new();
     let mut out = Vec::new();
@@ -1357,43 +1401,60 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
             z += step;
             continue;
         }
-        // The slice's segments, then each row of cells filled between its crossings.
+        // The slice's segments, each with the two mesh edges it crosses (by their welded corners),
+        // then each row of cells filled between its crossings, each cell owned by the segment its
+        // run starts on.
         let mut segs: Vec<([f64; 2], [f64; 2])> = Vec::new();
+        let mut edges: Vec<(u64, usize)> = Vec::new();
         for &i in &met {
             let c = mesh.corners(i);
+            let t = mesh.t[i];
             let h = c.map(|q| dot(q, up) - z);
             let mut pts: Vec<[f64; 2]> = Vec::new();
+            let mut keys: Vec<u64> = Vec::new();
             for k in 0..3 {
                 let (a, b) = (k, (k + 1) % 3);
                 if (h[a] > 0.0) != (h[b] > 0.0) {
                     let s = h[a] / (h[a] - h[b]);
                     let q = crate::geom::add(c[a], scale(sub(c[b], c[a]), s));
                     pts.push([dot(q, u), dot(q, v)]);
+                    let (wa, wb) = (weld[t[a] as usize] as u64, weld[t[b] as usize] as u64);
+                    keys.push(wa.min(wb) << 32 | wa.max(wb));
                 }
             }
             if pts.len() == 2 {
+                edges.extend(keys.iter().map(|&key| (key, segs.len())));
                 segs.push((pts[0], pts[1]));
             }
         }
         let mut grid = vec![false; nx * ny];
+        let mut owner = vec![u32::MAX; nx * ny];
+        let mut pairs: Vec<(usize, usize)> = Vec::new();
         for j in 0..ny {
             let y = y0 + (j as f64 + 0.5) * cell;
-            let mut xs: Vec<f64> = segs.iter().filter(|(a, b)| (a[1] > y) != (b[1] > y)).map(|(a, b)| a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])).collect();
-            xs.sort_by(f64::total_cmp);
+            let mut xs: Vec<(f64, usize)> = segs.iter().enumerate().filter(|(_, (a, b))| (a[1] > y) != (b[1] > y)).map(|(s, (a, b))| (a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]), s)).collect();
+            xs.sort_by(|a, b| a.0.total_cmp(&b.0));
             for pair in xs.chunks(2) {
                 if pair.len() < 2 {
                     continue;
                 }
-                let from = ((pair[0] - x0) / cell - 0.5).ceil().max(0.0) as usize;
-                let to = ((pair[1] - x0) / cell - 0.5).floor().min(nx as f64 - 1.0);
+                // Both crossings bound the same piece of material.
+                pairs.push((pair[0].1, pair[1].1));
+                let from = ((pair[0].0 - x0) / cell - 0.5).ceil().max(0.0) as usize;
+                let to = ((pair[1].0 - x0) / cell - 0.5).floor().min(nx as f64 - 1.0);
                 if to < 0.0 {
                     continue;
                 }
                 for x in from..=(to as usize) {
                     grid[j * nx + x] = true;
+                    owner[j * nx + x] = pair[0].1 as u32;
                 }
             }
         }
+        // The slice's pieces of material, as the outlines bound them, not as the cells sample them:
+        // a cell's piece is its owner's, the segments joined where they cross the same edge and
+        // where one run of cells lies between them. Worked out only when a piece of cells floats.
+        let mut regions: Option<(Vec<usize>, Vec<bool>)> = None;
         // A slice with material only where the slice below has it holds all of it.
         let grows = below.as_ref().is_some_and(|prev| grid.iter().zip(prev).any(|(g, p)| *g && !*p));
         if let Some(prev) = below.as_ref().filter(|_| grows) {
@@ -1431,6 +1492,13 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
                     }
                 }
                 if !touches {
+                    // Cells that touch none held may still be the far end of a piece that is held
+                    // elsewhere, joined to it by material thinner than a cell: the tip of a ridge
+                    // climbing from the bed, a coil's wire. Such a piece does not start in mid-air.
+                    let (root, held_piece) = regions.get_or_insert_with(|| pieces_held(&segs, &edges, &pairs, &grid, &held, &owner));
+                    if cells.iter().any(|&k| owner[k] != u32::MAX && held_piece[root[owner[k] as usize]]) {
+                        continue;
+                    }
                     let area = cells.len() as f64 * cell * cell;
                     let (mut cx, mut cy) = (0.0, 0.0);
                     let (mut xl, mut xh, mut yl, mut yh) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
@@ -1475,6 +1543,66 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
         z += step;
     }
     out
+}
+
+/// Each of the mesh's corners numbered by its position: corners at the same point get the same
+/// number, the lowest index among them. Sorted, not hashed, as [`Mesh::neighbours`].
+fn weld(mesh: &Mesh) -> Vec<u32> {
+    let mut order: Vec<u32> = (0..mesh.p.len() as u32).collect();
+    let key = |i: u32| mesh.p[i as usize];
+    order.sort_unstable_by(|&a, &b| {
+        let (p, q) = (key(a), key(b));
+        p[0].total_cmp(&q[0]).then(p[1].total_cmp(&q[1])).then(p[2].total_cmp(&q[2])).then(a.cmp(&b))
+    });
+    let mut out = vec![0u32; mesh.p.len()];
+    let mut first = 0usize;
+    for k in 0..order.len() {
+        if k > 0 && key(order[k]) != key(order[k - 1]) {
+            first = k;
+        }
+        out[order[k] as usize] = order[first];
+    }
+    out
+}
+
+/// The slice's pieces of material: for each segment the piece it bounds (a representative
+/// segment), and for each piece whether any of its cells is held. Segments that cross the same
+/// mesh edge (`edges`: the edge's key and the segment) follow on from each other round an outline;
+/// the two crossings of a run of cells (`pairs`) bound the same piece, an outline and the holes in
+/// it. So two pieces are one only where material joins them in the slice.
+fn pieces_held(segs: &[([f64; 2], [f64; 2])], edges: &[(u64, usize)], pairs: &[(usize, usize)], grid: &[bool], held: &[bool], owner: &[u32]) -> (Vec<usize>, Vec<bool>) {
+    fn find(parent: &mut [usize], mut x: usize) -> usize {
+        while parent[x] != x {
+            parent[x] = parent[parent[x]];
+            x = parent[x];
+        }
+        x
+    }
+    let mut parent: Vec<usize> = (0..segs.len()).collect();
+    let join = |parent: &mut [usize], a: usize, b: usize| {
+        let (ra, rb) = (find(parent, a), find(parent, b));
+        if ra != rb {
+            parent[ra.max(rb)] = ra.min(rb);
+        }
+    };
+    let mut by_edge = edges.to_vec();
+    by_edge.sort_unstable();
+    for w in by_edge.windows(2) {
+        if w[0].0 == w[1].0 {
+            join(&mut parent, w[0].1, w[1].1);
+        }
+    }
+    for &(a, b) in pairs {
+        join(&mut parent, a, b);
+    }
+    let root: Vec<usize> = (0..segs.len()).map(|s| find(&mut parent, s)).collect();
+    let mut held_piece = vec![false; segs.len()];
+    for k in 0..grid.len() {
+        if grid[k] && held[k] && owner[k] != u32::MAX {
+            held_piece[root[owner[k] as usize]] = true;
+        }
+    }
+    (root, held_piece)
 }
 
 /// `cells` (a grid `nx` wide, `ny` high) grown by `reach` cells every way, a square's reach: a
@@ -2032,6 +2160,59 @@ mod tests {
         assert!(r.problems.iter().any(|p| p.kind == "overhang" && p.severity == Severity::Error), "{:?}", r.problems);
     }
 
+    /// A round block `outer` wide and 4 tall with a hollow opening on the bed: a cone `n` facets
+    /// round narrowing from radius `mouth` on the bed to `roof` `h` up, its top ring turned half a
+    /// facet as a mesher leaves it, under a flat roof there.
+    fn coned_hollow(mouth: f64, roof: f64, h: f64, n: usize) -> Mesh {
+        let (outer, top) = (mouth + 3.0, 4.0);
+        let at = |radius: f64, a: f64, z: f64| [radius * a.cos(), radius * a.sin(), z];
+        let step = std::f64::consts::TAU / n as f64;
+        let ring = |radius: f64, z: f64, turn: f64| (0..n).map(move |k| at(radius, (k as f64 + turn) * step, z));
+        let mut p: Vec<V3> = ring(outer, 0.0, 0.0).chain(ring(outer, top, 0.0)).chain(ring(mouth, 0.0, 0.0)).chain(ring(roof, h, 0.5)).collect();
+        p.push([0.0, 0.0, top]);
+        p.push([0.0, 0.0, h]);
+        let n32 = n as u32;
+        let (a, b, c, d, tc, rc) = (0, n32, 2 * n32, 3 * n32, 4 * n32, 4 * n32 + 1);
+        let mut t = Vec::new();
+        for k in 0..n32 {
+            let j = (k + 1) % n32;
+            t.extend([[a + k, a + j, b + k], [b + k, a + j, b + j], [tc, b + k, b + j]]);
+            t.extend([[a + k, c + k, a + j], [a + j, c + k, c + j]]);
+            t.extend([[c + k, d + k, c + j], [d + k, d + j, c + j], [rc, d + j, d + k]]);
+        }
+        Mesh { p, t }
+    }
+
+    #[test]
+    fn a_flat_roof_on_a_45_degree_cone_cut_into_facets_is_a_bridge_however_its_facets_lean() {
+        // The cone's facets lean about 48° and 43° in turn, some past the 46.4° limit, the cone
+        // within it; its roof 4.2 mm across, a bridge under the 5 mm limit: nothing to find, as
+        // on a cone whose facets all lean within the limit.
+        let hollow = coned_hollow(3.133, 2.094, 1.0, 12);
+        let steep: Vec<f64> = (0..hollow.t.len()).map(|i| lean(hollow.normal(i), UP)).filter(|a| *a > 46.4 && *a < 89.0).collect();
+        assert!(!steep.is_empty(), "no facet leans past the limit");
+        let r = run(&hollow, &Hints::default());
+        assert!(r.problems.is_empty(), "{:?}", r.problems);
+        // The cone leaning 52° and more: an overhang, the roof still a bridge.
+        let r = run(&coned_hollow(3.6, 2.094, 1.0, 12), &Hints::default());
+        assert!(r.problems.iter().any(|p| p.kind == "overhang" && p.severity == Severity::Error && p.value > 50.0), "{:?}", r.problems);
+        // The roof 6.1 mm across its twelve sides' flats: past the 5 mm limit, a bridge too long.
+        let r = run(&coned_hollow(4.18, 3.14, 1.0, 12), &Hints::default());
+        assert!(r.problems.iter().any(|p| p.kind == "bridge" && (p.value - 6.1).abs() < 0.05), "{:?}", r.problems);
+        // A flat bottom that the faces round it rise from, as a round underside's, stays with them:
+        // a cone leaning 60° widening up from a flat 4 mm across, under a block, is a face leaning
+        // 90° at its bottom, not a bridge held by nothing beside an overhang.
+        let block = cuboid([-10.0, -10.0, 14.0], [10.0, 10.0, 18.0]);
+        let mut cone = cylinder([0.0, 0.0, 10.0], [0.0, 0.0, 14.0], 2.0, 32);
+        for k in 32..64 {
+            let a = std::f64::consts::TAU * (k - 32) as f64 / 32.0;
+            cone.p[k] = [(2.0 + 4.0 * 60f64.to_radians().tan()) * a.cos(), (2.0 + 4.0 * 60f64.to_radians().tan()) * a.sin(), 14.0];
+        }
+        let m = join(&[block, cone, cuboid([-1.0, -1.0, 0.0], [1.0, 1.0, 10.0])]);
+        let r = run(&m, &Hints::default());
+        assert!(r.problems.iter().any(|p| p.kind == "overhang" && p.severity == Severity::Error && p.value > 89.0), "{:?}", r.problems);
+    }
+
     #[test]
     fn a_steep_strip_is_judged_by_its_own_lean_not_its_surfaces() {
         // An underside rising at 45° from the bed with a strip at 62° across it, a twentieth of
@@ -2089,6 +2270,93 @@ mod tests {
         }
         let r = run(&block, &Hints::default());
         assert!(!r.problems.iter().any(|p| p.kind == "floor" || p.kind == "wall"), "{:?}", r.problems);
+    }
+
+    /// A coil of diamond wire `w` across about the Z axis at mean radius `rm`, rising `pitch` a
+    /// turn for `turns` turns, `n` stations a turn, its wire's lowest corner at `z0` where it starts:
+    /// a printed spring as OmiChassis draws it, standing on the start of its wire.
+    fn coil(rm: f64, w: f64, pitch: f64, turns: f64, n: usize, z0: f64) -> Mesh {
+        let h = w / 2.0;
+        let section = [[rm - h, h], [rm, 0.0], [rm + h, h], [rm, w]];
+        let stations = (turns * n as f64).round() as usize;
+        let mut p = Vec::new();
+        for i in 0..=stations {
+            let th = std::f64::consts::TAU * i as f64 / n as f64;
+            let rise = z0 + pitch * th / std::f64::consts::TAU;
+            p.extend(section.map(|[r, z]| [r * th.cos(), r * th.sin(), rise + z]));
+        }
+        let mut t = Vec::new();
+        for i in 0..stations as u32 {
+            for k in 0..4u32 {
+                let (a, b) = (4 * i + k, 4 * i + (k + 1) % 4);
+                t.push([a, b + 4, b]);
+                t.push([a, a + 4, b + 4]);
+            }
+        }
+        let last = 4 * stations as u32;
+        t.extend([[0, 1, 2], [0, 2, 3], [last, last + 2, last + 1], [last, last + 3, last + 2]]);
+        Mesh { p, t }
+    }
+
+    /// The mesh with every triangle given corners of its own, as a mesher that splits its faces
+    /// may hand it over.
+    fn unwelded(m: &Mesh) -> Mesh {
+        let p: Vec<V3> = m.t.iter().flat_map(|t| t.map(|k| m.p[k as usize])).collect();
+        Mesh { p, t: (0..m.t.len() as u32).map(|i| [3 * i, 3 * i + 1, 3 * i + 2]).collect() }
+    }
+
+    fn turned(m: &Mesh, deg: f64) -> Mesh {
+        m.moved(&omicore::model::Place::about_z(deg.to_radians()))
+    }
+
+    fn mid_air(m: &Mesh, bed: f64) -> Vec<Problem> {
+        let r = check(m, UP, bed, &limits(), &Hints::default(), Passes { walls: false, slices: true, necks: false }, &mut |pts: &[V3]| vec![None; pts.len()]);
+        r.problems.into_iter().filter(|p| p.kind == "mid-air").collect()
+    }
+
+    #[test]
+    fn a_coil_climbing_from_the_bed_starts_nowhere_in_mid_air_however_it_is_turned() {
+        // OmiChassis' default printed spring: a 5.7 mm diamond at 12.15 mm, 14.94 mm a turn, four
+        // turns. Each slice of its wire ends in a tip thinner than a cell of the slice pass's grid,
+        // the wire's lower edge, which climbs 11° from the bed: the grid samples a cell or two of it
+        // apart from the rest, here at one height, there at another as the coil is turned. They are
+        // the wire held all along, and no face of it leans past 45°.
+        for n in [48, 180] {
+            let spring = coil(12.15, 5.7, 14.94, 4.0, n, 0.0);
+            for m in [spring.clone(), unwelded(&spring)] {
+                for deg in [0.0, 5.0, 7.0, 10.0, 14.0, 20.0, 30.0, 45.0] {
+                    let found = mid_air(&turned(&m, deg), 0.0);
+                    assert!(found.is_empty(), "{n} stations, turned {deg}°: {found:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_coil_or_a_ridge_off_the_bed_starts_in_mid_air_however_it_is_turned() {
+        // The same coil lifted 3 mm over a bed with only a pad inside it: its wire's start hangs.
+        let spring = join(&[coil(12.15, 5.7, 14.94, 4.0, 96, 3.0), cuboid([-2.0, -2.0, 0.0], [2.0, 2.0, 1.0])]);
+        // A diamond bar lying across, 2 mm wide, its lower edge 5 mm over a block it does not
+        // touch: no face of either leans past 45°, the bar's edge starts in mid-air.
+        let bar = {
+            let m = upright(&[[-1.0, 6.0], [0.0, 5.0], [1.0, 6.0], [0.0, 7.0]], 20.0);
+            Mesh { p: m.p.iter().map(|q| [q[0], q[1] - 10.0, q[2]]).collect(), t: m.t }
+        };
+        let block = cuboid([-10.0, -10.0, 0.0], [10.0, 10.0, 2.0]);
+        // A cone's point, 30° from vertical, under a block standing on a post.
+        let mut cone = cylinder([0.0, 0.0, 10.0], [0.0, 0.0, 20.0], 10.0 * 30f64.to_radians().tan(), 32);
+        for k in 0..32 {
+            cone.p[k] = [0.0, 0.0, 10.0];
+        }
+        let hung = join(&[cuboid([-10.0, -10.0, 20.0], [10.0, 10.0, 24.0]), cone, cuboid([8.0, 8.0, 0.0], [10.0, 10.0, 20.0])]);
+        for (what, m, height) in [("coil", spring, 3.0), ("bar", join(&[bar, block]), 5.0), ("cone", hung, 10.0)] {
+            for mesh in [m.clone(), unwelded(&m)] {
+                for deg in [0.0, 5.0, 7.0, 10.0, 14.0, 20.0, 30.0, 45.0] {
+                    let found = mid_air(&turned(&mesh, deg), 0.0);
+                    assert!(found.iter().any(|p| (p.value - height).abs() <= 0.5), "{what} turned {deg}°: {found:?}");
+                }
+            }
+        }
     }
 
     #[test]

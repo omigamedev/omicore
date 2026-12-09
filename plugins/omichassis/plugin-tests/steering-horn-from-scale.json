@@ -29,7 +29,7 @@
     "model": {
       "body_count": 21,
       "total": {
-        "volume_mm3": 58938.61
+        "volume_mm3": 58961.75
       },
       "bodies": [
         {
@@ -50,7 +50,7 @@
         },
         {
           "name": "Servo saver horn",
-          "volume_mm3": 4290.995,
+          "volume_mm3": 4315.501,
           "bbox": {
             "min": [
               -22.3819,
@@ -210,7 +210,7 @@
         },
         {
           "name": "Knuckle left",
-          "volume_mm3": 5618.366,
+          "volume_mm3": 5617.686,
           "bbox": {
             "min": [
               -22.3819,
@@ -290,7 +290,7 @@
         },
         {
           "name": "Knuckle right",
-          "volume_mm3": 5618.366,
+          "volume_mm3": 5617.686,
           "bbox": {
             "min": [
               -22.3819,

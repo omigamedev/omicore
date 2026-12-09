@@ -118,26 +118,45 @@ pub struct Saver {
 impl Saver {
     /// The pockets between the spokes, seen from above: each between two spokes, from the hub to
     /// the ring. A spoke runs from the hub at its angle to the ring `skew` further round, `spoke`
-    /// thick.
+    /// thick square to its line all along: its sides are its line moved half that either way, to
+    /// where they meet the hub and the ring.
     pub fn pockets(&self) -> Vec<Piece> {
         let n = self.spokes;
         let step = 2.0 * PI / f64::from(n);
-        let at = |r: f64, a: f64| [r * a.cos(), r * a.sin()];
-        // A spoke's half-thickness, as an angle at the hub and at the ring.
-        let (dh, dr) = (self.spoke / 2.0 / self.hub, self.spoke / 2.0 / self.inner);
         (0..n)
             .flat_map(|k| {
                 let a = step * f64::from(k);
-                let (h0, h1) = (a + dh, a + step - dh);
-                let (r0, r1) = (a + self.skew + dr, a + step + self.skew - dr);
+                let (h0, r0) = self.spoke_side(a, 1.0);
+                let (h1, r1) = self.spoke_side(a + step, -1.0);
                 vec![
-                    Piece::Line(vec![at(self.hub, h0), at(self.inner, r0)]),
-                    Piece::Arc { c: [0.0, 0.0], a: at(self.inner, r0), b: at(self.inner, r1) },
-                    Piece::Line(vec![at(self.inner, r1), at(self.hub, h1)]),
-                    Piece::Arc { c: [0.0, 0.0], a: at(self.hub, h0), b: at(self.hub, h1) },
+                    Piece::Line(vec![h0, r0]),
+                    Piece::Arc { c: [0.0, 0.0], a: r0, b: r1 },
+                    Piece::Line(vec![r1, h1]),
+                    Piece::Arc { c: [0.0, 0.0], a: h0, b: h1 },
                 ]
             })
             .collect()
+    }
+
+    /// Where one side of the spoke leaving the hub at angle `a` meets the hub and the ring: the
+    /// side round from it (`side` 1) or back (-1), half the spoke's thickness off its line.
+    pub fn spoke_side(&self, a: f64, side: f64) -> ([f64; 2], [f64; 2]) {
+        let p = [self.hub * a.cos(), self.hub * a.sin()];
+        let q = [self.inner * (a + self.skew).cos(), self.inner * (a + self.skew).sin()];
+        let len = (q[0] - p[0]).hypot(q[1] - p[1]);
+        let d = [(q[0] - p[0]) / len, (q[1] - p[1]) / len];
+        // Square to the line, round the hub's way.
+        let off = [-d[1] * side * self.spoke / 2.0, d[0] * side * self.spoke / 2.0];
+        let o = [p[0] + off[0], p[1] + off[1]];
+        // Along the side from o, the point at radius r nearest `near`.
+        let meet = |r: f64, near: f64| {
+            let b = o[0] * d[0] + o[1] * d[1];
+            let c = o[0] * o[0] + o[1] * o[1] - r * r;
+            let root = (b * b - c).max(0.0).sqrt();
+            let t = [-b - root, -b + root].into_iter().min_by(|x, y| (x - near).abs().total_cmp(&(y - near).abs())).unwrap_or(near);
+            [o[0] + d[0] * t, o[1] + d[1] * t]
+        };
+        (meet(self.hub, 0.0), meet(self.inner, len))
     }
 }
 
@@ -159,7 +178,10 @@ pub fn saver_of(p: &Params, ctx: &Ctx, servo: &Servo) -> Result<Saver, Failure> 
         (_, Some(r)) => r + 2.5,
         _ => 5.0,
     };
-    let spoke = 3.0 * pr.line;
+    // Two lines square to their length all along: the thinnest that prints, so the saver gives
+    // as readily as a printed spoke can. (Three lines measured round the hub, as they were, left a
+    // spoke as skewed as these 0.3 mm thick at its root on a spline, 0.09 on a horn's larger hub.)
+    let spoke = pr.min_wall();
     let inner = hub + 4.0;
     Ok(Saver { hub, inner, outer: inner + 2.4, spokes: 3, spoke, skew: 40f64.to_radians(), thickness: ctx.layers(5.0), spline, horn, depth: 3.5 })
 }

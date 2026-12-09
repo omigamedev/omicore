@@ -22,7 +22,7 @@
     "model": {
       "body_count": 18,
       "total": {
-        "volume_mm3": 50341.04
+        "volume_mm3": 50342.08
       },
       "bodies": [
         {
@@ -43,7 +43,7 @@
         },
         {
           "name": "Servo saver pinion 25T",
-          "volume_mm3": 1816.116,
+          "volume_mm3": 1820.415,
           "bbox": {
             "min": [
               -46.6527,
@@ -59,7 +59,7 @@
         },
         {
           "name": "Steering rack m1 x8",
-          "volume_mm3": 2028.645,
+          "volume_mm3": 2026.742,
           "bbox": {
             "min": [
               -19.718,
@@ -155,7 +155,7 @@
         },
         {
           "name": "Knuckle left",
-          "volume_mm3": 4129.563,
+          "volume_mm3": 4128.883,
           "bbox": {
             "min": [
               -17.968,
@@ -235,7 +235,7 @@
         },
         {
           "name": "Knuckle right",
-          "volume_mm3": 4129.563,
+          "volume_mm3": 4128.883,
           "bbox": {
             "min": [
               -17.968,
