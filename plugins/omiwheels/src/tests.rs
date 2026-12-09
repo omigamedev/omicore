@@ -766,35 +766,45 @@ fn a_hubs_holes_lean_as_the_printer_lets_them() {
 /// gives and the sketches and extrudes the fake recorded, over the hexes, bores and profiles.
 #[test]
 fn a_set_screws_hole_runs_into_the_bore_across_its_whole_width() {
-    use omicore::bore::{Bore, Shape};
+    use omicore::bore::Shape;
     use omicore::outline::Piece;
-    use std::f64::consts::PI;
-    let profiles: [(&[(&str, &str, &str)], f64); 3] = [(&[], 0.2), (&[("print_layer", "0.28 mm", "mm")], 0.28), (&[("print_overhang", "35 deg", "deg")], 0.2)];
-    // The inputs main refused, the only ones that may fail here: a 7 mm hex has no room for the
-    // square bore's mouth on the bed (an adaptor has no bore through), every profile, either nut
-    // (style, hex, shape).
-    const MAIN_FAILS: [(&str, &str, &str); 2] = [("setscrew", "7", "square"), ("clamp", "7", "square")];
+    let profiles: [(&[(&str, &str, &str)], f64); 4] = [(&[], 0.2), (&[("print_layer", "0.28 mm", "mm")], 0.28), (&[("print_overhang", "35 deg", "deg")], 0.2), (&[("print_overhang", "20 deg", "deg")], 0.2)];
+    // The inputs main refused, the only ones that may fail here, each on every profile and either
+    // nut, (style, hex, bore shape, a typed 3 mm bore): a 7 mm hex has no room for its own square
+    // or keyway bore's mouth on the bed (an adaptor has no bore through).
+    const MAIN_FAILS: [(&str, &str, &str, bool); 4] = [("setscrew", "7", "square", false), ("clamp", "7", "square", false), ("setscrew", "7", "keyway", false), ("clamp", "7", "keyway", false)];
+    let mut failed: Vec<(&str, &str, &str, bool)> = Vec::new();
+    let mut drops: Vec<(f64, String, bool, String)> = Vec::new();
     let mut cases = 0;
     let mut round_cases = 0;
     let mut built = 0;
     for (params, layer) in profiles {
         for hex in ["7", "12", "14", "17", "24"] {
-            for (shape, kind) in [("round", Shape::Round), ("d", Shape::D), ("double_d", Shape::DoubleD), ("hex", Shape::Hex), ("square", Shape::Square)] {
+            for (shape, kind) in [("round", Shape::Round), ("d", Shape::D), ("double_d", Shape::DoubleD), ("hex", Shape::Hex), ("square", Shape::Square), ("keyway", Shape::Keyway)] {
                 for nut in ["tapped", "nut"] {
                     for style in ["setscrew", "adaptor", "clamp"] {
-                        let input = json!({"style": style, "hex": hex, "bore_shape": shape, "nut": nut});
+                      // The hex's own bore, and a typed 3 mm one: a small bore leaves the collar
+                      // shortest over the screw.
+                      for typed in [None, Some(3.0)] {
+                        let mut input = json!({"style": style, "hex": hex, "bore_shape": shape, "nut": nut});
+                        if let Some(d) = typed {
+                            input["bore"] = json!(d);
+                        }
+                        let typed_key = typed.is_some();
                         let mut h = Fake::default();
                         for (k, v, u) in params {
                             h.set_param(k, v, u);
                         }
+                        let key = (style, hex, shape, typed_key);
                         let out = match build(&mut h, "hub", input.clone()) {
                             Ok(out) => out,
                             Err(e) => {
-                                assert!(MAIN_FAILS.contains(&(style, hex, shape)), "layer {layer} {params:?} {input}: main built it, here it fails: {e:?}");
+                                assert!(MAIN_FAILS.contains(&key), "layer {layer} {params:?} {input}: main built it, here it fails: {e:?}");
+                                failed.push(key);
                                 continue;
                             }
                         };
-                        assert!(!MAIN_FAILS.contains(&(style, hex, shape)), "layer {layer} {params:?} {input} builds: take it off main's failures");
+                        assert!(!MAIN_FAILS.contains(&key), "layer {layer} {params:?} {input} builds: take it off main's failures");
                         built += 1;
                         // No line a hair off square to the axes: SolidCraft builds such a face (a
                         // teardrop's plumb side turned 5e-7 rad by an arc's end moved onto its circle)
@@ -820,15 +830,19 @@ fn a_set_screws_hole_runs_into_the_bore_across_its_whole_width() {
                         let pts: Vec<[f64; 2]> = drawn.iter().flat_map(|p| p.sample(0.005)).collect();
                         let half = pts.iter().map(|p| p[0].abs()).fold(0.0, f64::max);
                         let b = &out["bore"];
-                        let size = num(&b["size_mm"]);
-                        let bore = Bore { shape: kind, size, flat: 0.0, clearance: num(&b["drawn_mm"]) - size };
-                        // The bore's edge facing the screw, turned half a turn as the hub draws it:
-                        // the least distance from the axis over the hole's width (0.9 of the bore's
-                        // reach at most), densified to 0.005 mm.
-                        let width = half.min(0.9 * bore.reach());
+                        let r = num(&b["drawn_mm"]) / 2.0;
+                        let what = format!("layer {layer} {params:?} {input}");
+                        // The bore as the hub built it: the shaft's bore of an adaptor, or the inner
+                        // loop of the hex's profile (the pieces well inside its flats), densified to
+                        // 0.005 mm. The screw comes along -Y.
+                        let af: f64 = hex.parse().unwrap();
+                        let bore_sketch = if style == "adaptor" { format!("{hub} shaft bore profile") } else { format!("{hub} profile") };
                         let mut edge: Vec<[f64; 2]> = Vec::new();
-                        for piece in bore.outline([0.0, 0.0], PI) {
+                        for piece in h.sketch(&bore_sketch).unwrap() {
                             let mut s = piece.sample(0.005);
+                            if style != "adaptor" && s.iter().any(|p| p[0].hypot(p[1]) > 0.45 * af) {
+                                continue;
+                            }
                             if matches!(piece, Piece::Closed(_) | Piece::Circle { .. }) {
                                 s.push(s[0]);
                             }
@@ -840,19 +854,42 @@ fn a_set_screws_hole_runs_into_the_bore_across_its_whole_width() {
                                 }));
                             }
                         }
-                        let least = edge.iter().filter(|p| p[1] < 0.0 && p[0].abs() <= width + 1e-9).map(|p| -p[1]).fold(f64::INFINITY, f64::min);
+                        assert!(!edge.is_empty(), "{what}: no bore in `{bore_sketch}`");
+                        // The bore's edge across |x| <= w, its nearest point to the axis on the -Y side.
+                        let across = |w: f64| edge.iter().filter(|p| p[1] < 0.0 && p[0].abs() <= w + 1e-9).map(|p| -p[1]).fold(f64::INFINITY, f64::min);
+                        let ahead = across(0.0025);
                         let end = from - depth;
-                        let what = format!("layer {layer} {params:?} {input}");
-                        // At least 0.3 mm past it (the edge read at points 0.005 mm apart, never
-                        // nearer than it is), and not 0.01 mm more.
-                        assert!(end <= least - 0.3 + 1e-6 && least - end - 0.3 < 0.01, "{what}: the hole ends {end:.3} from the axis, the bore's edge across it {least:.3}");
-                        if kind == Shape::Round {
-                            round_cases += 1;
-                            let r = num(&b["drawn_mm"]) / 2.0;
-                            assert!((least - (r * r - width * width).sqrt()).abs() < 0.003, "{what}: {least:.3} against √(R² - r²)");
+                        // Never at or past the axis, and never shorter than main's, which stopped
+                        // 0.3 mm past the wall straight ahead.
+                        assert!(end > 0.05, "{what}: the hole ends {end:.3} from the axis");
+                        assert!(end <= ahead - 0.3 + 0.005, "{what}: the hole ends {end:.3} from the axis, the wall ahead at {ahead:.3}");
+                        match kind {
+                            // A round bore and a D's curving away beside the hole: it runs 0.3 mm past
+                            // the edge across its width (0.9 of the bore's radius at most), so no
+                            // crescent of skin is left there, and not 0.01 mm more.
+                            Shape::Round | Shape::D | Shape::DoubleD => {
+                                let least = across(half.min(0.9 * r));
+                                assert!(end <= least - 0.3 + 1e-6 && least - end - 0.3 < 0.01, "{what}: the hole ends {end:.3} from the axis, the bore's edge across it {least:.3}");
+                                if kind == Shape::Round {
+                                    round_cases += 1;
+                                    let w = half.min(0.9 * r);
+                                    // Read on the edge's points 0.005 mm apart: off by up to that
+                                    // times the circle's slope there.
+                                    let chord = (r * r - w * w).sqrt();
+                                    assert!((least - chord).abs() < 0.003 + 0.005 * w / chord, "{what}: {least:.3} against √(R² - r²) {chord:.3}");
+                                }
+                            }
+                            // A hexagon's or square's flat, a keyway's slot: as main, 0.3 mm past the
+                            // wall ahead, the corners beside it left to the shaft and the key.
+                            _ => {
+                                assert!((end - (ahead - 0.3)).abs() < 0.005, "{what}: the hole ends {end:.3} from the axis, main's {:.3}", ahead - 0.3);
+                                if kind == Shape::Keyway {
+                                    // The key's faces, the slot's sides from the round bore out, keep
+                                    // their material under the hole's end.
+                                    assert!(end - r > 0.1, "{what}: {:.3} mm of the key's faces left", end - r);
+                                }
+                            }
                         }
-                        // As long as main's, which stopped 0.3 mm past the bore's nearest point.
-                        assert!(end <= bore.wall(-PI / 2.0, PI) - 0.3 + 1e-6, "{what}: {end:.3}");
                         // A set-screw hub's hexagon or square bore opens on the bed as itself, the
                         // foot's inner loop a polygon as far out of the bore's flats all round.
                         if style == "setscrew" && matches!(kind, Shape::Hex | Shape::Square) {
@@ -877,12 +914,126 @@ fn a_set_screws_hole_runs_into_the_bore_across_its_whole_width() {
                             let rise = pts.iter().map(|p| p[1]).fold(f64::MIN, f64::max);
                             assert!(rise <= top - layer + 1e-6, "{what}: the hole rises to {rise:.3}, the collar's top at {top:.3}");
                         }
+                        // A screw that comes down from the collar's middle says so, in millimetres.
+                        let drop = out["set_screw"].get("drop_mm").map(num);
+                        let said = out["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str).find(|w| w.contains("under the collar's middle")).map(str::to_owned);
+                        match (drop, &said) {
+                            (None, None) => {}
+                            (Some(d), Some(w)) => {
+                                assert!(d > 0.0 && w.contains(&format!("{d:.2} mm")), "{what}: {d} against {w}");
+                                drops.push((d, format!("{params:?}"), typed_key, what.clone()));
+                            }
+                            other => panic!("{what}: the drop and its note go together: {other:?}"),
+                        }
+                      }
                     }
                 }
             }
         }
     }
-    assert!(cases >= 100 && round_cases >= 20 && built >= 400, "{cases} {round_cases} {built}");
+    for key in MAIN_FAILS {
+        assert!(failed.contains(&key), "{key:?} builds: take it off main's failures");
+    }
+    // The worst drop for each profile, the hex's own bore and a typed 3 mm one (the README's table).
+    drops.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for profile in profiles.map(|p| format!("{:?}", p.0)) {
+        for typed in [false, true] {
+            if let Some(d) = drops.iter().find(|d| d.1 == profile && d.2 == typed) {
+                println!("worst drop {:.2} mm: {}", d.0, d.3);
+            }
+        }
+    }
+    println!("built {built}, refused {} as main, set screws measured {cases}", failed.len());
+    assert!(cases >= 200 && round_cases >= 40 && built >= 900, "{cases} {round_cases} {built}");
+}
+
+/// The review of PR #102, on numbers from what the fake recorded:
+/// - a limit of exactly 45° draws main's hub (the quarter degree inside the limit is for limits
+///   under 45°);
+/// - a set screw's clearance for its nut never rises within a layer of the collar's top: a collar
+///   left at 0 grows by what is missing (a 14 mm adaptor with a 3 mm bore on 0.28 mm layers rose
+///   0.12 mm through it on main), a typed one keeps its length and the reply gives the number;
+/// - an adaptor keeps a floor of two layers, 0.6 mm at least, over its wheel screw's cone;
+/// - a hexagon or square bore's print face lies outside the polygon mouth's corners.
+#[test]
+fn a_hubs_screws_and_floors_keep_their_margins_on_every_profile() {
+    // 45° against the default profile (46.4°): the same features, the same sketches.
+    for input in [json!({"style": "clamp"}), json!({"style": "setscrew", "nut": "nut", "hex": "24"}), json!({"style": "adaptor", "nut": "nut", "hex": "17", "bore": 3})] {
+        let mut a = Fake::default();
+        let mut b = Fake::default();
+        b.set_param("print_overhang", "45 deg", "deg");
+        build(&mut a, "hub", input.clone()).unwrap();
+        build(&mut b, "hub", input.clone()).unwrap();
+        let feats = |h: &Fake| h.timeline.iter().map(|f| (f.name.clone(), f.args.clone())).collect::<Vec<_>>();
+        assert_eq!(feats(&a), feats(&b), "{input}: a 45° limit draws the default profile's hub");
+    }
+    // The nut's clearance on 0.28 mm layers, a 14 mm adaptor with a 3 mm bore.
+    let input = json!({"style": "adaptor", "hex": "14", "bore": 3, "nut": "nut"});
+    let rise_of = |h: &Fake, out: &Value| {
+        let hub = out["body"].as_str().unwrap();
+        let drawn = h.sketch(&format!("{hub} set screw hole profile")).unwrap();
+        let rise = drawn.iter().flat_map(|p| p.sample(0.005)).map(|p| p[1]).fold(f64::MIN, f64::max);
+        (rise, num(&out["thickness_mm"]) + num(&out["collar_mm"]["length"]))
+    };
+    let mut h = Fake::default();
+    h.set_param("print_layer", "0.28 mm", "mm");
+    let out = build(&mut h, "hub", input.clone()).unwrap();
+    let (rise, top) = rise_of(&h, &out);
+    assert!(rise <= top - 0.28 + 1e-6, "the hole rises to {rise:.3}, the top at {top:.3}");
+    let grown = num(&out["collar_mm"]["length"]);
+    // Typed 0.24 mm shorter (the least the screw over its cone takes): kept, and the reply says
+    // how far the hole rises and the collar
+    // that keeps it under.
+    let mut h = Fake::default();
+    h.set_param("print_layer", "0.28 mm", "mm");
+    let typed = ((grown - 0.24) * 100.0).round() / 100.0;
+    let mut short = input.clone();
+    short["collar"] = json!(typed);
+    let out = build(&mut h, "hub", short).unwrap();
+    assert_eq!(num(&out["collar_mm"]["length"]), typed);
+    let (rise, top) = rise_of(&h, &out);
+    let warnings: Vec<&str> = out["warnings"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    let said = warnings.iter().find(|w| w.contains("clearance for its nut")).unwrap_or_else(|| panic!("{warnings:?}"));
+    assert!(said.contains(&format!("a collar of {grown} mm")), "{said}");
+    let over = rise - top;
+    let number = if over > 0.0 { format!("rises {over:.2} mm through") } else { format!("comes within {:.2} mm", -over) };
+    assert!(said.contains(&number), "{said}: the hole's top {rise:.3}, the collar's {top:.3}");
+    // The adaptor's floor over its wheel screw's cone, and the print face outside a polygon mouth.
+    for params in [&[][..], &[("print_layer", "0.28 mm", "mm")][..], &[("print_overhang", "35 deg", "deg")][..], &[("print_overhang", "20 deg", "deg")][..]] {
+        let layer: f64 = if params.iter().any(|p| p.0 == "print_layer") { 0.28 } else { 0.2 };
+        for hex in ["7", "12", "14", "17", "24"] {
+            let mut h = Fake::default();
+            for (k, v, u) in params {
+                h.set_param(k, v, u);
+            }
+            let out = build(&mut h, "hub", json!({"style": "adaptor", "hex": hex})).unwrap();
+            let hub = out["body"].as_str().unwrap();
+            let feat = |name: &str| h.timeline.iter().find(|f| f.name == format!("{hub} {name}")).unwrap_or_else(|| panic!("{hub} {name}"));
+            let at = |name: &str| feat(&format!("{name} profile")).args["plane"]["distance"].as_str().unwrap().parse::<f64>().unwrap();
+            let (depth, floor, cone) = (at("wheel screw end"), at("shaft bore"), num(&feat("wheel screw end").args["distance"]));
+            let left = floor - depth - cone;
+            assert!(left >= (2.0 * layer).max(0.6) - 1e-6, "{params:?} {hex}: {left:.3} mm of floor over the cone");
+            for (style, shape) in [("setscrew", "hex"), ("setscrew", "square"), ("clamp", "hex"), ("clamp", "square"), ("pinned", "hex")] {
+                let mut h = Fake::default();
+                for (k, v, u) in params {
+                    h.set_param(k, v, u);
+                }
+                let input = json!({"style": style, "hex": hex, "bore_shape": shape});
+                let Ok(out) = build(&mut h, "hub", input.clone()) else { continue };
+                let hub = out["body"].as_str().unwrap();
+                let foot = h.sketch(&format!("{hub} foot profile")).unwrap();
+                // The mouth: the pieces that come nearer the axis than the foot's own sides.
+                let radii = |p: &omicore::outline::Piece| p.sample(0.005).iter().map(|q| q[0].hypot(q[1])).collect::<Vec<f64>>();
+                let least = |r: &Vec<f64>| r.iter().copied().fold(f64::MAX, f64::min);
+                let sides = foot.iter().map(radii).map(|r| least(&r)).fold(0.0, f64::max);
+                let corner = foot.iter().map(radii).filter(|r| least(r) < sides - 0.05).flatten().fold(0.0, f64::max);
+                assert!(corner > 0.0, "{params:?} {input}: no mouth in {foot:?}");
+                let point = &h.args("body.print_face")[0]["point"];
+                let r = num(&point[0]).hypot(num(&point[1]));
+                assert!(r > corner + 0.05, "{params:?} {input}: the print face at {r:.3} from the axis, the mouth's corners at {corner:.3}");
+            }
+        }
+    }
 }
 
 /// Every part's print face is marked well inside the flat face it prints on, as the fake recorded

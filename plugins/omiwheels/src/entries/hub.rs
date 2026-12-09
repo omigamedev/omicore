@@ -93,6 +93,9 @@ pub struct Screw {
     pub nut: bool,
     /// For a clamp, how far from the axis it crosses the slit.
     pub x: f64,
+    /// How far under the collar's middle a set screw with a nut sits, so that its clearance hole
+    /// stays a layer under the collar's top (0: in the middle).
+    pub drop: f64,
 }
 
 /// Everything a hub is built from, worked out and checked.
@@ -134,10 +137,30 @@ impl HubPlan {
         }
     }
 
+    /// A hexagon or square bore through the hex, which opens on the bed as itself, larger by the
+    /// chamfer ([`build`]'s foot).
+    fn polygon_mouth(&self) -> bool {
+        self.style != Style::Adaptor && self.bearing.is_none() && matches!(self.bore.shape, Shape::Hex | Shape::Square) && self.bore.is_some()
+    }
+
+    /// How far from the axis the hole's mouth on the bed reaches, with its chamfer: a circle the
+    /// chamfer wider than [`HubPlan::mouth`], or a hexagon or square bore's polygon larger by the
+    /// chamfer, out to its corners (which come out by the chamfer over the cosine of half the angle
+    /// between them, not by the chamfer).
+    fn mouth_reach(&self, ce: f64) -> f64 {
+        if self.polygon_mouth() {
+            let sides = if self.bore.shape == Shape::Hex { 6.0 } else { 4.0 };
+            ((self.bore.size + self.bore.clearance) / 2.0 + ce) / (PI / sides).cos()
+        } else {
+            self.mouth() + ce
+        }
+    }
+
     /// Where the hex's print face is marked, on the flat ring of its foot, and how deep in it
-    /// ([`omicore::kit::print_point`]); none when the chamfers leave no ring to print on.
+    /// ([`omicore::kit::print_point`]); none when the chamfers leave no ring to print on. The ring
+    /// is taken outside the mouth's farthest reach, a polygon mouth's corners included.
     pub fn print_point(&self, ce: f64) -> Option<(P, f64)> {
-        foot_point(self.hex.af, self.mouth(), ce)
+        foot_point(self.hex.af, self.mouth_reach(ce) - ce, ce)
     }
 }
 
@@ -222,19 +245,35 @@ pub fn washer(size: Size, hole: f64) -> Washer {
 
 /// How far the sides of a hub's teardrops lean from vertical, radians: 45°, or a quarter degree
 /// inside the printer's overhang limit when that is less, so that a flat side never reads past the
-/// limit by the mesh's rounding. 45° on the default profile (its limit 46.4°), as main drew them.
+/// limit by the mesh's rounding. 45° on the default profile (its limit 46.4°) and on a limit of
+/// 45° itself, as main drew them: the quarter degree applies only under 45°.
 pub fn hole_lean(ctx: &Ctx) -> f64 {
-    ctx.lean().min((ctx.printer.overhang - HOLE_LEAN_INSIDE).to_radians())
+    if ctx.printer.overhang < 45.0 - 1e-9 {
+        ctx.lean().min((ctx.printer.overhang - HOLE_LEAN_INSIDE).to_radians())
+    } else {
+        ctx.lean()
+    }
 }
 
 /// How far from the axis a set screw's hole `r` wide each side, coming along -Y into `bore` (drawn
 /// turned half a turn, as the hub draws it), has met the bore across its whole width: the least
 /// distance from the axis of the bore's edge on the -Y side over |x| <= r. A flat as wide as the
 /// hole gives its own distance; a round bore its radius's chord, √(R² - r²). The hole's half-width
-/// is taken at most 0.9 of the bore's reach, so a hole wider than the bore never runs to its middle.
+/// is taken at most 0.9 of the bore's round radius (the inscribed one), so a hole wider than the
+/// bore never runs to its middle.
+///
+/// Only a round bore and a D's or double D's curving away beside the hole leave the crescent of
+/// skin this runs past. A hexagon or square bore turns a flat to the screw, and a keyway its slot:
+/// their corners beside it come nearer the axis, so running past them would take the hole on
+/// towards (or past) the axis and cut the corners the shaft and key bear on. Those stop 0.3 mm past
+/// the wall straight ahead, as main had them.
 pub fn set_screw_reach(bore: &Bore, r: f64) -> f64 {
-    let half = r.min(0.9 * bore.reach());
-    let mut least = bore.wall(-PI / 2.0, PI);
+    let ahead = bore.wall(-PI / 2.0, PI);
+    if !matches!(bore.shape, Shape::Round | Shape::D | Shape::DoubleD) {
+        return ahead;
+    }
+    let half = r.min(0.9 * (bore.size + bore.clearance) / 2.0);
+    let mut least = ahead;
     for piece in bore.outline([0.0, 0.0], PI) {
         let mut pts = piece.sample(0.01);
         if matches!(piece, Piece::Closed(_) | Piece::Circle { .. }) {
@@ -386,13 +425,13 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
                     let hole = hardware::compensated(size.clearance(Clearance::Medium), pr.hole_comp) / 2.0;
                     let x = reach + 1.0 + hole;
                     let head = hardware::counterbore(size, Head::Iso4762).map_or(2.0 * d, |c| c.diameter) + pr.hole_comp;
-                    plan.screw = Some(Screw { size, z: 0.0, nut, x });
+                    plan.screw = Some(Screw { size, z: 0.0, nut, x, drop: 0.0 });
                     let radius = (x + head / 2.0 + 1.0).max(corners);
                     (radius, head + 2.0, radius)
                 }
                 _ => {
                     let wall = if nut { 0.8 + nut_dims.height + 0.3 + 1.2 } else { 1.5 * d + 0.8 };
-                    plan.screw = Some(Screw { size, z: 0.0, nut, x: 0.0 });
+                    plan.screw = Some(Screw { size, z: 0.0, nut, x: 0.0, drop: 0.0 });
                     let least = if nut { nut_dims.across_flats + 2.6 } else { 2.0 * d + 3.0 };
                     // The nut's slot is square: its outer corners, not its middle, come nearest
                     // the collar's side, and keep two lines of wall there.
@@ -467,16 +506,47 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
             let bottom = wheel.map_or(thickness, |(_, hole, depth)| (depth + hole / 2.0 + 1.0).max(thickness)).max(thickness + cone);
             if let Some(s) = plan.screw.as_mut() {
                 s.z = (bottom + thickness + length) / 2.0;
-                // A set screw's clearance for its nut, on a steep profile, comes down as far as its
-                // point needs to stay a layer under the collar's top (a flat-topped one reads as a
-                // 90° overhang where its roof meets the collar's side), while all of it stays over
-                // the bottom: 0.38 mm on a 24 mm adaptor on 0.28 mm layers.
+                // A set screw's clearance for its nut stays a layer under the collar's top. On a
+                // steep profile (sides under 45°) it is pointed (a flat-topped one reads as a 90°
+                // overhang where its roof meets the collar's side), its point rising r / sin(lean):
+                // the screw comes down as far as that needs, while all of the hole stays over the
+                // bottom (0.38 mm on a 24 mm adaptor on 0.28 mm layers). Where even that is not
+                // enough, a collar left at 0 grows by what is missing, to whole layers; a typed one
+                // keeps its length, and the reply says by how much the hole rises too high.
                 let lean = hole_lean(ctx);
-                if nut && style != Style::Clamp && lean < std::f64::consts::FRAC_PI_4 - 1e-9 {
+                if nut && style != Style::Clamp {
                     let clear = hardware::compensated(size.clearance(Clearance::Medium), pr.hole_comp) / 2.0;
-                    let fits = thickness + length - pr.layer - teardrop_top_leaning(clear, Tip::Pointed, pr.layer / 2.0, lean);
-                    if fits < s.z && fits - clear >= bottom - 1e-9 {
-                        s.z = (fits * 1e6).floor() / 1e6;
+                    let steep = lean < std::f64::consts::FRAC_PI_4 - 1e-9;
+                    let tip = if steep || clear < 2.5 { Tip::Pointed } else { Tip::Truncated };
+                    let rise = teardrop_top_leaning(clear, tip, pr.layer / 2.0, lean);
+                    let fits = |length: f64| thickness + length - pr.layer - rise;
+                    if fits(length) < s.z - 1e-9 {
+                        let short = bottom + clear - fits(length);
+                        if short > 1e-9 {
+                            let need = ctx.layers(length + short);
+                            if p.num("collar") > 0.0 {
+                                let top = thickness + length;
+                                let over = bottom + clear + rise - top;
+                                let how = if over > 1e-9 { format!("rises {over:.2} mm through the collar's top") } else { format!("comes within {:.2} mm of the collar's top, under a layer ({} mm)", -over, pr.layer) };
+                                plan.warnings.push(format!("collar is {length} mm: the set screw's clearance for its nut, its top leaning {:.1}°, {how}; a collar of {need} mm keeps it a layer under", lean.to_degrees()));
+                            } else {
+                                length = need;
+                                plan.collar = Some((radius, length, cone));
+                                s.z = (bottom + thickness + length) / 2.0;
+                            }
+                        }
+                        let lowest = bottom + clear;
+                        let at = if fits(length) >= lowest { (fits(length) * 1e6).floor() / 1e6 } else { lowest };
+                        if at < s.z {
+                            s.drop = s.z - at;
+                            s.z = at;
+                            plan.warnings.push(format!(
+                                "the set screw sits {:.2} mm under the collar's middle, at {:.2} mm from the hex's end: its nut's clearance hole, its top leaning {:.1}° for the printer's overhang limit, stays a layer under the collar's top",
+                                s.drop,
+                                s.z,
+                                lean.to_degrees()
+                            ));
+                        }
                     }
                 }
             }
@@ -500,7 +570,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<HubPlan, Failure> {
     let ce = ctx.bed_chamfer();
     if plan.print_point(ce).is_none() {
         let (field, what) = if style == Style::Adaptor { ("hex", "is too small for its wheel screw's hole") } else { ("bore", "is too large") };
-        let mouth = 2.0 * (plan.mouth() + ce);
+        let mouth = 2.0 * plan.mouth_reach(ce);
         return Err(Failure::Input(field, format!("{what}: the hole's mouth on the bed is {mouth:.2} mm across with its {ce} mm chamfer, and leaves the {af} mm hex's foot ({:.2} across its flats) no flat ring to print on", af - 2.0 * ce)));
     }
     Ok(plan)
@@ -625,7 +695,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     // hung flat beside the chamfer, an overhang the print check reads at 90° where the chamfer
     // is past the limit (0.28 mm layers, a 35° limit). All lines, it tapers to the bore exactly.
     let mut foot_pieces = foot(af, plan.mouth(), ce);
-    if through.len() == 1 && matches!(plan.bore.shape, Shape::Hex | Shape::Square) {
+    if plan.polygon_mouth() {
         foot_pieces.truncate(1);
         foot_pieces.extend(Bore { size: plan.bore.size + 2.0 * ce, ..plan.bore }.outline([0.0, 0.0], PI));
     }
@@ -768,6 +838,9 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
             let l = [3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0].into_iter().find(|l| *l >= radius - plan.shaft / 2.0 - 0.5).unwrap_or(12.0);
             hardware.push(format!("1 × {} × {l} set screw, cup point (ISO 4029)", size.name()));
             out["set_screw"] = json!({"size": size.name(), "length_mm": l, "holds_in": if sc.nut { "nut" } else { "the print" }});
+            if sc.drop > 0.0 {
+                out["set_screw"]["drop_mm"] = json!(round(sc.drop));
+            }
         }
     }
     // An adaptor is bored from its ends: the shaft from the collar's top, the wheel's screw from the
@@ -778,10 +851,11 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         cut(&mut run, "shaft bore", Plane::Across(floor), &plan.bore.outline([0.0, 0.0], PI), top - floor + 0.5, json!({}))?;
         cut(&mut run, "wheel screw", Plane::Across(ce), &[Piece::Circle { c: [0.0, 0.0], r: round(hole / 2.0) }], depth - ce, json!({}))?;
         // The cone leans as the collar's does: 45°, or the overhang limit when that is less; where
-        // that steeper cone would come within two layers of the bore's floor it stops there, a
-        // small flat roof (a bridge 1.4 mm across on a 24 mm hex's M6 at 35°).
+        // that steeper cone would leave less floor under the bore than two layers, 0.6 mm at
+        // least, it stops there, a small flat roof (main's 45° cone left 1.05 mm).
         let lean = ctx.lean();
-        let cone = if lean < std::f64::consts::FRAC_PI_4 { round(((hole / 2.0 - 0.05) / lean.tan()).min(floor - depth - 2.0 * pr.layer)) } else { round(hole / 2.0 - 0.05) };
+        let floor_least = (2.0 * pr.layer).max(0.6);
+        let cone = if lean < std::f64::consts::FRAC_PI_4 { round(((hole / 2.0 - 0.05) / lean.tan()).min(floor - depth - floor_least)) } else { round(hole / 2.0 - 0.05) };
         cut(&mut run, "wheel screw end", Plane::Across(depth), &[Piece::Circle { c: [0.0, 0.0], r: round(hole / 2.0) }], cone, json!({"taper": format!("-{} deg", round(lean.min(std::f64::consts::FRAC_PI_4).to_degrees()))}))?;
         let WheelLength { length: l, hub, engaged } = plan.wheel_length.unwrap_or(WheelLength { length: depth, hub: 0.0, engaged: depth });
         hardware.push(format!("1 × {} × {l} socket head screw (ISO 4762) through the wheel's centre: its washer and {} mm hub, then {} mm into the hex", ws.name(), short(hub), short(engaged)));

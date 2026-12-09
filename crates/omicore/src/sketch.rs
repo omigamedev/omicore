@@ -261,25 +261,45 @@ impl Sketch {
     /// to a few 1e-7 rad, and a line meant square to an axis (a teardrop's plumb side, a slot's
     /// wall) then makes a face that is not quite square, whose edges against a cut's face SMLib's
     /// boolean cannot sort ("the radial sector search at a common edge found no face use").
-    /// Where the line runs nearly along the circle the slide would be long: the end stays where
-    /// the radius put it.
+    /// Where the line runs nearly along the circle the slide would be long, 1e-6 mm (1 nm) or
+    /// more: the end stays where the radius put it. So does an end that more curves meet.
     fn placed(&self) -> Vec<Value> {
         let mut points = self.points.clone();
-        for &(p, c, r, grid) in &self.moved {
-            let ends = |v: &Value| -> Vec<usize> {
-                match v["type"].as_str() {
-                    Some("spline") => v["pts"].as_array().map_or_else(Vec::new, |a| a.iter().filter_map(Value::as_u64).map(|i| i as usize).collect()),
-                    Some("circle") => vec![v["c"].as_u64().unwrap_or(0) as usize],
-                    _ => ["a", "b", "c"].iter().filter_map(|k| v[*k].as_u64()).map(|i| i as usize).collect(),
-                }
+        if self.moved.is_empty() {
+            return points;
+        }
+        // Once over the curves: how many hold each point (an arc its centre and ends, a circle its
+        // centre, a spline its points), how many of those are lines, and a line's other end.
+        let mut curves = vec![0u32; self.points.len()];
+        let mut lines = vec![0u32; self.points.len()];
+        let mut other_end = vec![usize::MAX; self.points.len()];
+        for v in &self.curves {
+            let mut ends: Vec<usize> = match v["type"].as_str() {
+                Some("spline") => v["pts"].as_array().map_or_else(Vec::new, |a| a.iter().filter_map(Value::as_u64).map(|i| i as usize).collect()),
+                Some("circle") => vec![v["c"].as_u64().unwrap_or(0) as usize],
+                _ => ["a", "b", "c"].iter().filter_map(|k| v[*k].as_u64()).map(|i| i as usize).collect(),
             };
-            let touching: Vec<&Value> = self.curves.iter().filter(|v| ends(v).contains(&p)).collect();
-            let lines: Vec<&Value> = touching.iter().copied().filter(|v| v["type"] == json!("line")).collect();
-            if lines.len() != 1 || touching.len() != 2 {
+            ends.sort_unstable();
+            ends.dedup();
+            for &i in ends.iter().filter(|&&i| i < self.points.len()) {
+                curves[i] += 1;
+            }
+            if v["type"] == json!("line") {
+                if let (Some(a), Some(b)) = (v["a"].as_u64().map(|i| i as usize), v["b"].as_u64().map(|i| i as usize)) {
+                    if a < lines.len() && b < lines.len() {
+                        lines[a] += 1;
+                        lines[b] += 1;
+                        other_end[a] = b;
+                        other_end[b] = a;
+                    }
+                }
+            }
+        }
+        for &(p, c, r, grid) in &self.moved {
+            if lines[p] != 1 || curves[p] != 2 {
                 continue;
             }
-            let other = if lines[0]["a"].as_u64() == Some(p as u64) { lines[0]["b"].as_u64() } else { lines[0]["a"].as_u64() };
-            let Some(o) = other.map(|i| self.at[i as usize]) else { continue };
+            let o = self.at[other_end[p]];
             // O + t (grid − O) on the circle about `c` of radius `r`: the root nearest t = 1.
             let d = [grid[0] - o[0], grid[1] - o[1]];
             let f = [o[0] - self.at[c][0], o[1] - self.at[c][1]];
@@ -411,15 +431,43 @@ mod tests {
         assert_eq!(b[0], above[0], "the side above the arc's end is plumb: {b:?} {above:?}");
         let rc = |p: P| (p[0] - pos(1)[0]).hypot(p[1] - pos(1)[1]);
         assert!((rc(a) - rc(b)).abs() < 1e-12, "both ends on the circle: {} {}", rc(a), rc(b));
-        assert!((b[1] - right[1]).abs() < 1e-6, "moved under a micrometre: {b:?} {right:?}");
-        // Where the line runs nearly along the circle the end keeps the radius's move: two arcs
-        // and a line all but tangent to the second at their shared end.
-        let mut s = Sketch::new("tangent", Plane::Across(0.0));
-        s.add(&Piece::Arc { c: [0.0, 0.0], a: [-1.0, 0.0], b: [0.000_000_04, 1.000_000_04] });
-        s.add(&Piece::Line(vec![[0.000_000_04, 1.000_000_04], [5.0, 1.000_000_09]]));
+        assert!((b[1] - right[1]).abs() < 1e-6, "moved under 1e-6 mm (1 nm): {b:?} {right:?}");
+    }
+
+    /// An arc's end that moves onto its circle keeps the radius's move where sliding along a line
+    /// would not do: a line all but tangent to the circle there, two lines, a second arc, or a
+    /// circle centred on it. Each time the end really moves (it is recorded as moved), and the
+    /// feature gives it where the radius put it.
+    #[test]
+    fn an_arcs_end_keeps_the_radial_move_unless_one_line_alone_meets_it() {
+        // The arc about the origin from (-1, 0), radius 1, to a grid point 1.4e-7 mm outside it.
+        let (c, a, b) = ([0.0, 0.0], [-1.0, 0.0], [0.000_000_1, 1.000_000_1]);
+        let cases: [(&str, Vec<Piece>); 4] = [
+            ("a line all but tangent", vec![Piece::Line(vec![b, [5.0, 1.000_000_1]])]),
+            ("two lines", vec![Piece::Line(vec![b, [0.0, 3.0]]), Piece::Line(vec![b, [3.0, 3.0]])]),
+            ("a second arc and a line", vec![Piece::Arc { c: [0.000_000_1, 2.000_000_1], a: b, b: [1.000_000_1, 2.000_000_1] }, Piece::Line(vec![b, [0.0, 3.0]])]),
+            ("a circle centred on it and a line", vec![Piece::Circle { c: b, r: 0.5 }, Piece::Line(vec![b, [0.0, 3.0]])]),
+        ];
+        for (what, more) in cases {
+            let mut s = Sketch::new(what, Plane::Across(0.0));
+            s.add(&Piece::Arc { c, a, b });
+            s.draw(&more);
+            assert!(s.moved.iter().any(|m| m.0 == 2), "{what}: the end moved onto the circle: {:?}", s.moved);
+            let f = s.feature(0);
+            let p = &f["sketch"]["points"][2]["pos"];
+            let p = [p[0].as_f64().unwrap(), p[1].as_f64().unwrap()];
+            assert_eq!(p, s.at[2], "{what}: the end stays where the radius put it");
+            assert!((p[0].hypot(p[1]) - 1.0).abs() < 1e-12, "{what}: {p:?} on the circle");
+            assert!((p[0] - b[0]).hypot(p[1] - b[1]) > 1e-8, "{what}: {p:?} moved off the grid point");
+        }
+        // One line alone, not tangent: the end slides along it, off the radius.
+        let mut s = Sketch::new("slides", Plane::Across(0.0));
+        s.add(&Piece::Arc { c, a, b });
+        s.add(&Piece::Line(vec![b, [b[0], 3.0]]));
         let f = s.feature(0);
         let p = &f["sketch"]["points"][2]["pos"];
-        assert!((p[0].as_f64().unwrap().hypot(p[1].as_f64().unwrap()) - 1.0).abs() < 1e-12, "{p}");
+        assert_eq!(p[0].as_f64().unwrap(), b[0], "plumb: {p}");
+        assert_ne!([p[0].as_f64().unwrap(), p[1].as_f64().unwrap()], s.at[2]);
     }
 
     #[test]

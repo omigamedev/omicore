@@ -37,6 +37,8 @@ pub const MOST_BODIES: u32 = 24;
 const MOST_MARKS: usize = 40;
 /// What the marks' component is called.
 const MARKS: &str = "Print check marks";
+/// What an Omi command names a body it shows but does not print: a bought or machined part.
+const REFERENCE: &str = " (reference)";
 
 pub fn entry() -> Entry {
     let best = || When::Is("up", "best");
@@ -644,10 +646,15 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         .flatten()
         .filter_map(|b| Some((b.get("name")?.as_str()?.to_owned(), b.get("definition").and_then(Value::as_str).or_else(|| b.get("name")?.as_str())?.to_owned())))
         .collect();
+    // Reference bodies (a bought or machined part an Omi command shows beside the printed ones,
+    // named "… (reference)") are not printed: left out unless picked, and listed as skipped.
+    let mut references: Vec<String> = Vec::new();
     let wanted: Vec<String> = if picked.is_empty() {
         let doc = host.run("document.inspect", json!({"measure": false, "timeline": false, "bodies": true}))?;
         let hidden: Vec<&str> = doc.get("bodies").and_then(Value::as_array).into_iter().flatten().filter(|b| b.get("visible") == Some(&json!(false))).filter_map(|b| b.get("name").and_then(Value::as_str)).collect();
-        world_names.iter().filter(|(w, d)| !hidden.contains(&d.as_str()) && !d.starts_with(MARKS) && !w.starts_with("Print check mark")).map(|(w, _)| w.clone()).collect()
+        let shown: Vec<&(String, String)> = world_names.iter().filter(|(w, d)| !hidden.contains(&d.as_str()) && !d.starts_with(MARKS) && !w.starts_with("Print check mark")).collect();
+        references = shown.iter().filter(|(w, d)| d.ends_with(REFERENCE) || w.ends_with(REFERENCE)).map(|(w, _)| w.clone()).collect();
+        shown.into_iter().filter(|(w, _)| !references.contains(w)).map(|(w, _)| w.clone()).collect()
     } else {
         let mut seen = Vec::new();
         for b in picked {
@@ -661,7 +668,8 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         seen
     };
     if wanted.is_empty() {
-        return Err(Failure::Input("bodies", "there is no visible body to check".into()));
+        let only = if references.is_empty() { String::new() } else { format!(" but reference bodies, which are not printed ({}): pick one to check it", references.join(", ")) };
+        return Err(Failure::Input("bodies", format!("there is no visible body to check{only}")));
     }
     if wanted.len() > MOST_BODIES as usize {
         return Err(Failure::Input("bodies", format!("the design shows {} bodies; a run checks at most {MOST_BODIES}: pick the ones to check", wanted.len())));
@@ -676,7 +684,7 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
     let mut meshes: Vec<Mesh> = Vec::new();
     // The calls kept for after the bodies: the Messages lines, the marks, the print faces marked.
     let n = wanted.len();
-    let after = MOST_LOG_LINES.min(9 * n) + if marks { MOST_MARKS + 6 } else { 0 } + if way == "best" && p.flag("set_face") { n } else { 0 };
+    let after = MOST_LOG_LINES.min(9 * n) + usize::from(!references.is_empty()) + if marks { MOST_MARKS + 6 } else { 0 } + if way == "best" && p.flag("set_face") { n } else { 0 };
     for (k, body) in bodies.into_iter().enumerate() {
         host.progress(k as f32 / n as f32, &body.world);
         let m = measured.get("bodies").and_then(Value::as_array).into_iter().flatten().find(|b| b.get("name").and_then(Value::as_str) == Some(body.world.as_str()));
@@ -886,6 +894,10 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         host.log(Level::Warn, &format!("{body}: not checked: {why}"));
     }
     out["bodies"] = json!(bodies_out);
+    if !references.is_empty() {
+        out["skipped"] = json!(references.iter().map(|b| json!({"body": b, "why": "a reference body: a bought or machined part, not printed (pick it to check it anyway)"})).collect::<Vec<_>>());
+        host.log(Level::Info, &format!("not checked, reference bodies (not printed): {}", references.join(", ")));
+    }
     out["passed"] = json!(all_pass);
     out["checked"] = json!(checked.len());
     // The bodies laid on a print face, as every Omi command that marks one lists them.
