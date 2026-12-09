@@ -112,8 +112,12 @@ compensation** (`print_hole_comp`), which makes up for holes printing small, and
 The gearboxes' running gaps, between parts stacked on one axis, are the bore clearance (at least
 0.1 mm) and 0.1 mm more: 0.45 mm with the default profile (the reply's `axial_gap_mm`). The
 reply's `fit` gives the backlash and the clearances the part was drawn with, `bore_clearance_mm`
-and `running_clearance_mm`. A printed gear's reply also says when a 0.4 mm nozzle will not do its
-teeth justice: a module under 1, or tips thinner than one printed line.
+and `running_clearance_mm`. A printed gear's reply also says when the printer profile's nozzle
+will not do its teeth justice: a module under 2.5 nozzles (1 mm on a 0.4 mm nozzle), or tips
+thinner than one of its printed lines (0.42 mm on a 0.4 mm nozzle), which print rounded or not at
+all. The warning gives the tips' width and the line's; a profile with a finer nozzle, or a
+coarser pitch, prints them. A 64P ring and its pinion, or a GT2 2 mm pulley, are under a 0.4 mm
+nozzle's line.
 
 **The printer profile** is a set of design parameters, saved with the design, that every Omi
 plugin reads: the hole compensation `print_hole_comp`, the fit classes `print_fit_press`,
@@ -130,7 +134,7 @@ don't look at it.
 
 **Print face.** Every part is marked with the flat face it prints on (`body.print_face`): a gear,
 a pulley or a sprocket on its base, the hub on top; a bevel gear on its back; a rack on its side;
-each half of a printed worm on its cut, a machined worm on an end; a gearbox's carrier on its
+each half of a printed worm on its cut; a gearbox's carrier on its
 plate. SolidCraft tints the face; **File > Send to
 Slicer**, and STL and 3MF exports with `lay_on_print_faces`, lay each part on it. The reply lists
 the bodies marked as `print_faces`; a face SolidCraft refuses is one of its `warnings`, and the
@@ -315,7 +319,10 @@ A printed worm is two halves, split along its axis, each printed lying on its cu
 end, its thread would face down at 90° less the pressure angle, 70° at 20°. Its bore is a teardrop
 either way up. Where its core has room, a pin hole either side of the bore takes a piece of
 1.75 mm filament; the reply's `printed` section says how long to cut them. Push them into one
-half, glue the cut faces and press the other half on. A machined worm is one piece.
+half, glue the cut faces and press the other half on. A machined worm (**Made by: Machining**)
+is one piece, the shape to turn and mill: a `(reference)` body with no print face and no layer
+lines, which a print check over the design leaves out, in its component of the worm's name. To
+print a worm, choose 3D printing.
 
 ![A worm and its 30-tooth wheel, in mesh](images/worm.png)
 
@@ -407,7 +414,8 @@ The outside diameter is the pitch diameter less the belt's pitch-line allowance,
 20-tooth pulley is 12.22 mm. **Flanges** can be on both sides, below only, or left out (the face
 is then wider). The upper flange rises at 45° from the pulley, so it prints without support. A
 fine belt's grooves leave the pulley's teeth thin (GT2 2 mm and MXL, under one printed line of a
-0.4 mm nozzle): the reply says so, and a finer nozzle prints them solid. A
+0.4 mm nozzle): the reply says so, with their width and the profile's line, and a profile with a
+finer nozzle, or a belt of a coarser pitch, prints them. A
 pulley has up to 150 teeth; above 72 its teeth's corners are drawn sharp, which keeps a large
 pulley quick to build and is finer than a printer rounds them anyway.
 

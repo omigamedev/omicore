@@ -1,0 +1,43 @@
+{
+  "entry": "hub",
+  "description": "A clamping hex with a square bore on 0.28 mm layers, as main built it: its screw's teardrops keep their plumb sides plumb where the arc meets them, so SolidCraft cuts them",
+  "params": {
+    "style": "clamp",
+    "bore_shape": "square"
+  },
+  "design": "layer-0.28.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Clamping hub 12 x 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 4719.665
+      },
+      "bodies": [
+        {
+          "name": "Clamping hub 12 x 6",
+          "volume_mm3": 4719.665,
+          "bbox": {
+            "min": [
+              -10.933,
+              -10.933,
+              0.0
+            ],
+            "max": [
+              10.933,
+              10.933,
+              21.68
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

@@ -128,6 +128,9 @@ The share of strength kept across the layers:
 | PA, PC | 0.5 | assumed |
 | TPU | none | its layers bond well |
 
+TPU makes no load weak by its layers, but a load declared short of what it carries (`short`) is
+weak in TPU as in any material: before #93 the TPU rule came first and called it strong.
+
 ### Research behind them
 
 The sources below were checked for this audit. Each is marked by how far it was read: opened in

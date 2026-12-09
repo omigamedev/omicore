@@ -734,7 +734,7 @@ fn build_planetary(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
     }
     if fit.name == "print" {
         let land = |teeth: u32| g.spur(teeth).tooth().map_or(0.0, |t| 2.0 * t.tip.0 * t.tip.1);
-        warn(&mut out, print_notes(module, land(g.sun_teeth).min(land(g.planet_teeth))));
+        warn(&mut out, print_notes(module, land(g.sun_teeth).min(land(g.planet_teeth)), &ctx.printer));
     }
     run.finish(&mut out)?;
     Ok(out)
@@ -888,7 +888,7 @@ fn build_train(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Value, 
         out["diametral_pitch"] = json!(dp);
     }
     if fit.name == "print" {
-        warn(&mut out, print_notes(module, gear(zp).tooth().map_or(0.0, |t| 2.0 * t.tip.0 * t.tip.1)));
+        warn(&mut out, print_notes(module, gear(zp).tooth().map_or(0.0, |t| 2.0 * t.tip.0 * t.tip.1), &ctx.printer));
     }
     if frame {
         out["plates"] = json!({"thickness_mm": plate, "apart_mm": round(height + 2.0 * gap), "spacer_holes_mm": 3.4, "note": "the two plates are placements of one part; join them with four spacers of apart_mm"});
@@ -1004,7 +1004,13 @@ fn build_cycloidal(host: &mut dyn Host, p: &Params, ctx: &Context) -> Result<Val
                 // The numbers in the line itself: a press the right way to its layers is judged
                 // strong without them.
                 let flat = grain::press(format!("{what}: {how}"), grain::Z);
-                g.load(if times >= 1.0 { flat } else { flat.short("the motor's shaft is the limit, not the eccentric") })
+                // Short, the line says what bears more (#93: it once said the motor's shaft was
+                // the limit, which the weak verdict beside it denied).
+                let more = match bore.shape {
+                    Shape::D | Shape::DoubleD => "a hexagon input bore, or a deeper flat, bears more",
+                    _ => "a larger input bore bears more",
+                };
+                g.load(if times >= 1.0 { flat } else { flat.short(format!("it turns the eccentric with less than the output's torque needs: {more}")) })
             }
             None => g,
         }

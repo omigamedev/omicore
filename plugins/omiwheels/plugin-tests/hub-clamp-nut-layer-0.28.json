@@ -1,0 +1,44 @@
+{
+  "entry": "hub",
+  "description": "A clamping 17 mm hex with its nut on 0.28 mm layers: the screw's clearance in the nut's jaw cut flat where its point would rise through the pocket's roof",
+  "params": {
+    "style": "clamp",
+    "hex": "17",
+    "nut": "nut"
+  },
+  "design": "layer-0.28.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Clamping hub 17 x 8"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 7180.681
+      },
+      "bodies": [
+        {
+          "name": "Clamping hub 17 x 8",
+          "volume_mm3": 7180.681,
+          "bbox": {
+            "min": [
+              -12.625,
+              -12.625,
+              0.0
+            ],
+            "max": [
+              12.625,
+              12.625,
+              23.96
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 2e-05
+  }
+}

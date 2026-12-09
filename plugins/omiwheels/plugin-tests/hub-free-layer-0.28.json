@@ -1,0 +1,43 @@
+{
+  "entry": "hub",
+  "description": "A free-turning 12 mm hex on two ball bearings on 0.28 mm layers: the last of the seat's bridges takes in the 0.14 mm sliver of a layer it left under the upper seat",
+  "params": {
+    "style": "free",
+    "bearing": "ball"
+  },
+  "design": "layer-0.28.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Free hub 12 x 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 448.3016
+      },
+      "bodies": [
+        {
+          "name": "Free hub 12 x 6",
+          "volume_mm3": 448.3016,
+          "bbox": {
+            "min": [
+              -6.9282,
+              -6.0,
+              0.0
+            ],
+            "max": [
+              6.9282,
+              6.0,
+              6.0
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 2e-05
+  }
+}

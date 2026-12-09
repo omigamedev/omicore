@@ -29,12 +29,12 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 7162.707
+        "volume_mm3": 7162.532
       },
       "bodies": [
         {
           "name": "Wheel adaptor 17 x 8",
-          "volume_mm3": 7162.707,
+          "volume_mm3": 7162.532,
           "bbox": {
             "min": [
               -10.315,

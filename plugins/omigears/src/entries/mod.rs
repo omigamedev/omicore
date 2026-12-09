@@ -581,15 +581,23 @@ pub(crate) fn disc_fit_fields() -> Vec<Field> {
         .collect()
 }
 
-/// What a common printer (a 0.4 mm nozzle, lines 0.45 mm wide) makes of teeth of this module
-/// whose tips are `tip_land` mm wide: notes for the reply of a gear that is to be printed.
-pub(crate) fn print_notes(module: f64, tip_land: f64) -> Vec<String> {
+/// What the design's printer (its profile's nozzle and line) makes of teeth of this module whose
+/// tips are `tip_land` mm wide: notes for the reply of a gear that is to be printed. A module under
+/// 2.5 nozzles (1 on a 0.4 mm nozzle) is small for it; tips narrower than one of its lines (0.42 mm
+/// on a 0.4 mm nozzle) print rounded or not at all, and OmiPrint's check finds them a wall too thin.
+pub(crate) fn print_notes(module: f64, tip_land: f64, printer: &omicore::settings::Printer) -> Vec<String> {
+    let (nozzle, line) = (printer.nozzle, printer.line);
     let mut notes = Vec::new();
-    if module < 1.0 {
-        notes.push(format!("module {module} is small for a 0.4 mm nozzle: 1 or more prints cleanly, 1.5 to 2 best (or use a 0.25 mm nozzle)"));
+    if module < 2.5 * nozzle - 1e-9 {
+        notes.push(format!(
+            "module {module} is small for a {nozzle} mm nozzle: {} or more prints cleanly, 1.5 to 2 best (or use a printer profile with a finer nozzle)",
+            round(2.5 * nozzle)
+        ));
     }
-    if tip_land > 0.0 && tip_land < 0.45 {
-        notes.push(format!("the teeth's tips are {tip_land:.2} mm wide, less than one printed line (0.45 mm), so they print rounded: use a larger module or more teeth"));
+    if tip_land > 0.0 && tip_land < line - 1e-9 {
+        notes.push(format!(
+            "the teeth's tips are {tip_land:.2} mm wide, less than one printed line of the printer profile ({line:.2} mm, a {nozzle} mm nozzle), so they print rounded or not at all: a printer profile with a finer nozzle, or a coarser pitch (a larger module), prints them"
+        ));
     }
     notes
 }

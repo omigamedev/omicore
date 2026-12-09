@@ -1,6 +1,6 @@
 {
   "entry": "hub",
-  "description": "A clamping hex on 0.28 mm layers: its collar stands on a cone from the hex's flats leaning 36.9 degrees, the overhang limit",
+  "description": "A clamping hex on 0.28 mm layers: its collar stands on a cone from the hex's flats leaning 36.9 degrees, the overhang limit, and its screw's teardrops lean 36.6, a quarter degree inside it",
   "params": {
     "style": "clamp"
   },
@@ -16,12 +16,12 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 3721.221
+        "volume_mm3": 3716.55
       },
       "bodies": [
         {
           "name": "Clamping hub 12 x 6",
-          "volume_mm3": 3721.221,
+          "volume_mm3": 3716.55,
           "bbox": {
             "min": [
               -9.825,

@@ -192,6 +192,11 @@ real parts in `plugins/omiprint/plugin-tests`.
 
 ## What is left
 
+- **Outside OmiGears, the same check on OmiWheels' hubs** ([#103](https://github.com/omigamedev/omicore/issues/103)):
+  the 24 mm clamping hub with a double-D bore has a 90° ledge on the bed. It has 2 errors on
+  0.2 mm layers and 1 on 0.28 mm or at a 35° limit, the same as main. The hole's round mouth
+  lies far outside the D's flats, and SolidCraft's tapered extrude takes no corner where an arc
+  meets a line, so the mouth cannot follow the D the way a hexagon or square bore's now does.
 - **Fine pulleys' teeth** (GT2 2 mm, MXL; GT2 3 mm and HTD 3M as warnings): set by the belt, and
   thinned by the room a printed groove needs. The reply says so; a 0.25 mm nozzle prints them.
 - **A pawl's thin tip in many small teeth** (under one line from 29 teeth round 50 mm, under two
