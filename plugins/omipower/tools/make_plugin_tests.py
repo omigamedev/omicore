@@ -24,8 +24,9 @@ designs = {
 # (file, entry, description, params, design, expected reply values, expected error, boxes, tolerance)
 cases = [
     # Battery holders.
-    # Wires out through the side walls (battery-side-exit) take 13 mm³ off the holder, 0.09 %, and
-    # leave its box and its reply as they were: it and the defaults expect their models to 1e-5.
+    # Wires out through the side walls (battery-side-exit) leave the holder's box as it was and
+    # change its volume by 9 mm³, 0.07 %, its lips' stretches with it: it and the defaults expect
+    # their models to 1e-5.
     ("battery", "battery", "Defaults: two AA side by side in series, printed springs at their − ends, a bridge at +X, grid flanges", {}, None, None, None, True, 1e-5),
     ("battery-aaa-line-strap", "battery", "Four AAA end to end in one cradle, a coil spring taking up their 4.8 mm of spread, strap slots", {"cell": "aaa", "series": 4, "layout": "line", "contact": "spring", "cover": "strap"}, None, {"cell": "AAA", "cells": 4}),
     ("battery-18650-spring-side", "battery", "Two 18650 flat tops in series on coil springs, the wires through the side walls", {"cell": "18650-flat", "contact": "spring", "wire_exit": "side"}, None, {"volts": 7.2}),
@@ -103,6 +104,10 @@ cases += [
      {"record": "1", "joints": holder_3["joints"]}, None, True),
     ("servo-mount-edit", "servo-mount", "The recorded servo mount and its printed horn, turned 45 degrees, made for a micro servo: the mount and the horn built again in their components, the horn on its joint", {"servo": "micro", "horn": "printed", "op": "1"}, "recorded-servo-mount.sc",
      {"record": "1"}, None, True),
+    # recorded-clamp-0.51.sc: a 280's clamp in PLA, its lips left out, recorded by OmiPower 0.51.0
+    # before the lips were left to the clamp (record format 5), when they were 20°.
+    ("motor-mount-clamp-edit-0.51", "motor-mount", "A 280's clamp in PLA recorded before its lips were automatic, its lips left to the default then (20°), put on the toy grid: built again with its 20° lips, with a warning saying how to have the steepest its walls take", {"grid": "toy", "op": "1"}, "recorded-clamp-0.51.sc",
+     {"record": "1", "cradle_mm": {"lips_deg": 20.0}}, None, True),
     ("edit-part", "edit", "Edit part finds the picked holder's record and asks for its form; outside the app SolidCraft answers that the form needs it", {"part": [{"type": "body", "name": holder["components"][0]}]}, "recorded-holder-moved.sc",
      None, "interactive_required"),
 ]

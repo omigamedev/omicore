@@ -358,6 +358,18 @@ impl Lid {
         extrude(run, part, "lid grooves", yz(), &grooves, x0, x1 + 0.5 - x0, Op::Cut)
     }
 
+    /// The necks behind the grooves, in walls `wall` thick, the lid over `mass` g of contents: the
+    /// knock ([`crate::layers::KNOCK`]) lifts them into the lid, whose edges pry the walls above
+    /// the grooves off the necks under them, across the layers, about a wall's thickness out.
+    pub fn neck(&self, wall: f64, mass: f64, material: &str) -> omicore::grain::Load {
+        use crate::layers::{self, GRAVITY, KNOCK};
+        let neck = wall - self.groove;
+        let per_mm = mass / 1000.0 * KNOCK * GRAVITY / (2.0 * (self.x.1 - self.x.0));
+        let sigma = layers::wall_stress(per_mm, wall, neck);
+        let what = omicore::grain::bend("the walls' necks behind the lid's grooves, the lid pushed up", omicore::grain::Z);
+        layers::sized(what, material, sigma, &format!("under {} g of contents knocked at {KNOCK} g", mass.round()))
+    }
+
     /// The lid's section seen along X (y across, z up from its underside).
     pub fn section(&self) -> Piece {
         let (w, d, c, t) = (self.half_width, self.groove, self.room, self.thickness);
@@ -378,6 +390,13 @@ impl Lid {
         if let Some(at) = self.print_point() {
             finish_part(run, &name, &[], at, printer, preview)?;
         }
+        // Flat, its loads all in its layers: pushed up by what it covers, its edges under the
+        // grooves' slopes.
+        run.layers(
+            crate::layers::grain(printer, "flat, on its wide face")
+                .load(omicore::grain::bend("the lid, pushed up by what it covers", omicore::grain::X))
+                .load(omicore::grain::bend("its 45° edges, pushed up under the grooves", omicore::grain::Y)),
+        );
         run.place(index, Place::shift([0.0, 0.0, self.z]));
         Ok(index)
     }

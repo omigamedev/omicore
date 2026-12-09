@@ -16,8 +16,42 @@
     "model": {
       "body_count": 2,
       "total": {
-        "volume_mm3": 20817.67
-      }
+        "volume_mm3": 20437.48
+      },
+      "bodies": [
+        {
+          "name": "Motor clamp 280",
+          "volume_mm3": 6320.308,
+          "bbox": {
+            "min": [
+              -19.5,
+              -20.575,
+              0.0
+            ],
+            "max": [
+              19.5,
+              20.575,
+              20.8075
+            ]
+          }
+        },
+        {
+          "name": "280 motor (reference)",
+          "volume_mm3": 14117.17,
+          "bbox": {
+            "min": [
+              -15.25,
+              -12.1,
+              3.275
+            ],
+            "max": [
+              28.85,
+              12.1,
+              27.475
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

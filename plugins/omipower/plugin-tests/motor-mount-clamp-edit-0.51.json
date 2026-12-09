@@ -1,0 +1,63 @@
+{
+  "entry": "motor-mount",
+  "description": "A 280's clamp in PLA recorded before its lips were automatic, its lips left to the default then (20°), put on the toy grid: built again with its 20° lips, with a warning saying how to have the steepest its walls take",
+  "params": {
+    "grid": "toy",
+    "op": "1"
+  },
+  "design": "recorded-clamp-0.51.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "record": "1",
+        "cradle_mm": {
+          "lips_deg": 20.0
+        },
+        "print_faces": [
+          "Motor clamp 280"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 20077.93
+      },
+      "bodies": [
+        {
+          "name": "Motor clamp 280",
+          "volume_mm3": 5960.759,
+          "bbox": {
+            "min": [
+              -16.5,
+              -20.575,
+              0.0
+            ],
+            "max": [
+              16.5,
+              20.575,
+              20.8075
+            ]
+          }
+        },
+        {
+          "name": "280 motor (reference)",
+          "volume_mm3": 14117.17,
+          "bbox": {
+            "min": [
+              -15.25,
+              -12.1,
+              3.275
+            ],
+            "max": [
+              28.85,
+              12.1,
+              27.475
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

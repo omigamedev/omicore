@@ -17,8 +17,26 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 14960.36
-      }
+        "volume_mm3": 13895.96
+      },
+      "bodies": [
+        {
+          "name": "Battery holder 1x21700",
+          "volume_mm3": 13895.96,
+          "bbox": {
+            "min": [
+              -49.5,
+              -12.725,
+              0.0
+            ],
+            "max": [
+              49.5,
+              12.725,
+              20.825
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

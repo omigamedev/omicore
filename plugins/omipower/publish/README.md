@@ -107,7 +107,33 @@ above that, weld the cells into a pack with a BMS.
 ### The holder
 
 - **Snap lips**: the walls wrap over the cells by the angle you give (20° by default), so the cells
-  snap in. The angle is the lips' overhang, so it is checked against the printer's limit.
+  snap in. The angle is the lips' overhang, so it is checked against the printer's limit. A wall
+  standing on the floor would flex across its layers at every cell change, so slits up through
+  the floor beside each cradle free the side walls into beams along the holder, one stretch for
+  each cell: held by the end walls and by a web of floor at each joint between cells in line, so
+  each cell's walls are a beam of their own and the lips flex them along their layers. The lips
+  wrap a stretch of each cell chosen so the walls strain no more than the material takes again
+  and again and, with no cover, hold the cells against a 20 g knock (a hard landing or a tumble),
+  each with a quarter to spare where a stretch does; beside a printed spring a web past its
+  cavity ties the floor to the walls where that spares more, and past a side wire hole in front
+  of its pusher. An outer wall, its foot freed by the slit, twists as well as bends as the lip
+  pushes it, so it gives more easily and holds less, and the twist shears it across its layers;
+  the hold counts the lip's friction on the cell, 0.2, which is about half of it. The reply gives
+  the strain, the hold (`hold_cells_to_g`, the knock at which the lips let a cell go) and the
+  twist's shear (`twist_shear_mpa`, against the 9.2 MPa PETG holds twisted across its layers, 11
+  in PLA, 5.8 in ABS and ASA): 2 AA side by side 0.73% of PETG's 1.6%, 38 g and 2.9 MPa; AA in
+  line on coil springs 0.53%, 26 g and 2 MPa, however many. Side walls too thin for the lips to
+  fit grow by tenths, up to 2.4 mm (a motor clamp's walls), the end walls, the length and the
+  base's holes staying where the walls you gave put them, and the reply says so. From 1.6 mm,
+  with no cover: D cells to 1.7 to 2.3 mm in line, 2S2P and two side by side (in PLA only 2S2P,
+  2.2 mm; in PA three side by side too); 21700 to 2.2 to 2.4 mm three side by side, and 2S2P in
+  PC; C to 1.7 to 2.1 mm three side by side in PETG, PA-CF and PC; 18650 to 1.8 to 2 mm three side
+  by side in PC. Past 2.4 mm the walls stay as you gave them and the reply warns, naming the walls
+  that would fit, fewer degrees of lip and a lid or a strap: three D side by side in PETG, ABS
+  and ASA (2.5 or 2.6 mm), and in PLA rows side by side of C, D and 16340, and three 16340 under
+  a lid in ASA, whose middle cell opens the two walls between the rows by the whole reach, so
+  thicker they strain more and no walls fit. Rows side by side share contact plates
+  notched over the walls between them.
 - **Cover**: none, a **printed slide lid** that slides along X into 45° grooves near the top of the
   side walls (from the + end), or **strap slots** in flanges either side for a hook-and-loop strap:
   two along a holder over 90 mm long, one along a shorter one, as many as fit with 4 mm beside
@@ -151,12 +177,27 @@ its shaft, its boss and how deep its screws may go. The mount's relief is 0.6 mm
 boss; a boss of **0** is a flat face, and the relief is 0.6 mm larger than the shaft.
 
 **Mounts**: a **face plate** (the motor's face against its underside, its shaft up through it,
-grid holes round it), an **L-bracket** (a base with grid holes, a standing face plate and two 45°
-gussets, the motor lying along X over the base and sliding up the face towards its gear), or a
+grid holes round it), an **L-bracket** (a base with grid holes, a standing face plate and two
+gussets rising to within four thicknesses of its top, so the face does not bend off the base across
+its layers; the motor lies along X over the base and slides up the face towards its gear), or a
 **clamp** (a cradle whose walls snap over the body, with slots for a cable tie) for cans whose
-faces have no holes, N20s and TTs. An N20's round can goes in the cradle, its flats top and bottom
-so the lips hold its round sides, and its 12 × 10 gearbox past the clamp's end. A TT's clamp is a
-cradle of two walls with its screws' holes. Outrunners bolt by their back to a plate or a bracket.
+faces have no holes, N20s and TTs. A clamp's walls are the thickest, from 2.4 mm down to two
+printed lines, whose lips snap over the motor once without straining more than the material takes
+across its layers and which still carry the motor knocked at 20 g; the base, its tie slots and its
+grid holes stay where 2.4 mm walls put them. **Snap lips** left at **-1** (the default) are the
+steepest, up to 20°, whose walls are 1.6 mm or more and take both: 20° in PETG and nylon (2 mm
+walls on a 540, 1.7 on a 280), 17° or 18° in PLA, 16° to 18° in PC, 14° to 17° in ABS and ASA,
+with 1.6 to 2.4 mm walls, and none weak. Give an angle and it is kept: the walls thin for it, or
+stay 2.4 mm and weak where none takes it, and the reply names the steepest they take; **0** is no
+lips, the cable tie alone. A clamp recorded with its lips left out before they were automatic had
+20° ones, and editing it keeps them; a script that leaves `lips` out now gets the shallower lips in PLA, ABS,
+ASA and PC, its holes, base and fit unchanged. An N20's round can goes in the cradle, its flats
+top and bottom so the lips hold its round sides, and its 12 × 10 gearbox past the clamp's end. A
+TT's clamp is a cradle of two walls with its screws' holes and two M3 screws with nuts, the walls
+sized for a 0.4 kg car (a bound: a small TT car with its pack) knocked sideways at 20 g on the
+gearmotor's wheel: 3 mm in PLA, nylon and PC with M3 × 30 screws, 3.1 mm in PETG, 4.1 mm in ABS
+and ASA with M3 × 35, the grid holes where 3 mm walls put them. A heavier car wants a sturdier
+material or a plate. Outrunners bolt by their back to a plate or a bracket.
 **Keep the vents clear** widens the boss relief to the screws on vented cans.
 
 ### Screw depth and mesh slots
@@ -194,13 +235,23 @@ reply warns when the printer's material is PLA.
 
 An **ear mount** stands the servo between two posts under its ears, with a notch in one for its
 wire; an **L-bracket** holds it through a cut-out in a plate, its ears on the plate, with a leg of
-grid holes and gussets. The ears are held by **printed pins** under their holes, or by the
-servo's own screws in pilot holes (EJOT's pilot rules for your material).
+grid holes and gussets rising to within four thicknesses of its top, or to its top where the leg
+over them would not carry the servo knocked and its horn pulled. In ABS and ASA the posts grow
+outward along X and the bracket's leg inward toward the servo, so their roots carry those loads
+across their layers; their bases and grid holes stay. The ears are held by
+**printed pins** under their holes, or by the servo's own screws in pilot holes (EJOT's pilot rules
+for your material). The pins only locate the ears: at the servo's stall torque they would bend off
+across their layers, and the reply says so; where the servo works hard, use its screws.
 
 A **printed horn** has the servo's spline (15T, 21T, 25T micro, 23T, 24T or 25T: Futaba 25T, Hitec
 24T, JR 23T), prints arm down with the spline opening upward, and turns on the servo's output. A
 printed spline under 6 mm is marginal on a 0.4 mm nozzle: print one, try it, and raise the **spline
-calibration** if it is tight. The arm is 15 mm at 1/10, scaled. A **plate for a bought horn** is a
+calibration** if it is tight. The arm is 15 mm at 1/10, scaled. The hub round the spline twists
+across its layers at the servo's stall torque, so it is as thick as OmiDrive's rule for printed
+parts asks (the material's share of 20 MPa of shear: 9.2 in PETG): 10.8 mm for a standard's 25T
+in PETG, 12.3 in ABS or ASA. It grows no closer than 1.5 mm to the arm's innermost hole, so a horn
+keeps every linkage hole: a 15T feather spline on a standard servo stops at 8.9 mm, 15 MPa at
+its 20 kg·cm stall, and the reply says it is weak. A **plate for a bought horn** is a
 bar of grid holes that the horn screws to, so the servo drives grid parts.
 
 ## Trays and boxes
@@ -219,7 +270,11 @@ bar of grid holes that the horn screws to, so the servo drives grid parts.
 A **tray** is a floor with rails round the pack and slots either side for straps (as many as fit
 along the pack); a **box** has walls to the pack's top and a printed slide lid. The lead notch, 16
 mm wide, is in the +X end wall, leaving a wall's thickness of it either side (so the pack is 20 mm
-wide or more with 2 mm walls), or in the side near the end (a pack 24 mm long or more). The room
+wide or more with 2 mm walls), or in the side near the end (a pack 24 mm long or more). A pack
+knocked at 20 g bends the walls off the floor across their layers, so a wall that would not hold it
+is thickened outward and the reply says so, each end wall on its own section: a 2S tray's +X end
+wall, beside the lead notch, is 2.34 mm (the tray 143.89 mm long, not 143.55), a 2S box's 2.38 and
+2.93 mm (144.86); 145.21 and 146.64 in ABS or ASA. The grid holes stay where they were. The room
 round the pack is the printer's loose fit
 (0.55 mm) unless you set it. The reply of a LiPo tray carries the storage and charging limits:
 store at 3.80 V a cell, charge to 4.20 V at most (4.35 V for HV), in a fireproof container.
@@ -250,6 +305,8 @@ flat) without supports:
   teardrops, and a motor bracket's face holes teardrops cut flat within the printer's longest
   bridge, slotted upright;
 - a horn prints arm down, its spline opening upward;
+- every printed body names its loads against its layers in the reply (`layer_lines`): what lies in
+  them, and what crosses them and what it is sized for;
 - edges on the bed are chamfered against elephant's foot (twice the printer's elephant foot,
   0.3 to 0.6 mm; 0.4 mm on the P2S), and the print face is marked well inside the flat face, clear
   of the chamfer and of every hole through the floor.

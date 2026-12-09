@@ -17,12 +17,12 @@
     "model": {
       "body_count": 2,
       "total": {
-        "volume_mm3": 38544.26
+        "volume_mm3": 36108.92
       },
       "bodies": [
         {
           "name": "Battery holder 4xAA",
-          "volume_mm3": 31008.8,
+          "volume_mm3": 28573.46,
           "bbox": {
             "min": [
               -44.5,
