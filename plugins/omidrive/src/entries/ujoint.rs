@@ -15,6 +15,7 @@ use crate::cardan;
 use crate::{Failure, Host};
 use omicore::bore::Bore;
 use omicore::grain;
+use omicore::kit;
 use omicore::hardware::{self, Size};
 use omicore::model::{Place, Run, V3};
 use omicore::outline::{polygon, Piece};
@@ -140,6 +141,8 @@ pub struct Plan {
     pub layer: f64,
     pub comp: f64,
     pub press: f64,
+    /// The printer's longest bridge, for a wide bore's roof.
+    pub bridge: f64,
     pub warnings: Vec<String>,
 }
 
@@ -184,14 +187,37 @@ impl Plan {
     }
 
     /// The lowest a bore's outline reaches below the axis, lying: what the flat must stay under.
-    fn bore_bottom(bore: &Bore, layer: f64) -> f64 {
-        lying_bore(bore, [0.0, 0.0], layer).iter().flat_map(|p| p.sample(0.01)).fold(0.0f64, |b, q| b.min(q[1]))
+    fn bore_bottom(bore: &Bore, layer: f64, bridge: f64) -> f64 {
+        yoke_bore(bore, layer, bridge).iter().flat_map(|p| p.sample(0.01)).fold(0.0f64, |b, q| b.min(q[1]))
     }
 
-    fn bore_reach(bore: &Bore, layer: f64) -> f64 {
-        lying_bore(bore, [0.0, 0.0], layer).iter().flat_map(|p| p.sample(0.01)).fold(0.0f64, |r, q| r.max(q[0].hypot(q[1])))
+    fn bore_reach(bore: &Bore, layer: f64, bridge: f64) -> f64 {
+        yoke_bore(bore, layer, bridge).iter().flat_map(|p| p.sample(0.01)).fold(0.0f64, |r, q| r.max(q[0].hypot(q[1])))
     }
 }
+
+/// A yoke's bore lying along its axis, as cut: [`lying_bore`]'s, and over a hex's top flat wider
+/// than the printer bridges, 45° sides up to a flat [`ROOF_FLAT`] of the bridge (#82: a 16 mm hex's
+/// is 9.4 mm). The hex keeps its other five faces round the shaft, so it is still keyed; the set
+/// screw reaches the shaft's top flat through the roof.
+pub(crate) fn yoke_bore(bore: &Bore, layer: f64, bridge: f64) -> Vec<Piece> {
+    let drawn = lying_bore(bore, [0.0, 0.0], layer);
+    if bore.shape != omicore::bore::Shape::Hex {
+        return drawn;
+    }
+    let Some((top, lo, hi)) = bore_ceiling(&drawn) else { return drawn };
+    let half = (hi - lo) / 2.0;
+    if 2.0 * half <= bridge + 1e-9 {
+        return drawn;
+    }
+    // A hex on a face: its corners at 0° and 180° twice its top flat's half out.
+    let (corner, b) = (2.0 * half, ROOF_FLAT * bridge / 2.0);
+    let roof = top + half - b;
+    vec![polygon(&[[corner, 0.0], [half, top], [b, roof], [-b, roof], [-half, top], [-corner, 0.0], [-half, -top], [half, -top]])]
+}
+
+/// The flat over a wide hex bore's roof, as a share of the printer's bridge.
+const ROOF_FLAT: f64 = 0.9;
 
 pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     let pr = &ctx.printer;
@@ -249,8 +275,8 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
     // Under the bores, a floor of two lines and more.
     let floor = (2.0 * pr.line).max(1.0);
     let layer = pr.layer;
-    let bottom = bores.iter().map(|b| -Plan::bore_bottom(b, layer)).fold(0.0, f64::max);
-    let bore_reach = bores.iter().map(|b| Plan::bore_reach(b, layer)).fold(0.0, f64::max);
+    let bottom = bores.iter().map(|b| -Plan::bore_bottom(b, layer, pr.bridge)).fold(0.0, f64::max);
+    let bore_reach = bores.iter().map(|b| Plan::bore_reach(b, layer, pr.bridge)).fold(0.0, f64::max);
     let ear_min = (4.0 * pr.line).max(1.6);
     // Bought pins go in from outside through holes in the lower ears, which the flat cuts: a hole
     // runs along its pin, 45° below level, and reaches lowest at the ear's outer face, (c + gap +
@@ -313,6 +339,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
         layer,
         comp: pr.hole_comp,
         press: pr.fit_press,
+        bridge: pr.bridge,
         warnings: Vec::new(),
     };
     plan.reach = round(plan.swing(max_angle.to_radians()) + gap + 0.2);
@@ -535,13 +562,13 @@ fn build_yoke(run: &mut Run, ctx: &Ctx, plan: &Plan, y: &YokeSpec) -> Result<(),
     // The pins' holes and, printed in place, the lower ears' pins.
     for (k, &(zc, axis, _)) in y.ears.iter().enumerate() {
         let (upper, lower) = upper_lower(axis);
-        let hole = |angle: f64| (angle, plan.ear_hole);
-        let mut holes = vec![hole(upper)];
-        if plan.pins != Pins::InPlace {
-            holes.push(hole(lower));
-        }
-        for (i, (angle, d)) in holes.into_iter().enumerate() {
-            extrude(run, &name, &format!("pin hole {}", 2 * k + i + 1), Plane::Facing(angle, plan.c + plan.gap - 0.2), &[circle([0.0, zc], d / 2.0)], plan.ear + 0.4, Op::Cut, json!({}))?;
+        let hole = [circle([0.0, zc], plan.ear_hole / 2.0)];
+        if plan.pins == Pins::InPlace {
+            extrude(run, &name, &format!("pin hole {}", 2 * k + 1), Plane::Facing(upper, plan.c + plan.gap - 0.2), &hole, plan.ear + 0.4, Op::Cut, json!({}))?;
+        } else {
+            // Both ears' holes in one cut, through the room between them the cross turns in.
+            let out = plan.c + plan.gap + plan.ear + 0.2;
+            extrude(run, &name, &format!("pin holes {}", k + 1), Plane::Facing(upper, out), &hole, 2.0 * out, Op::Cut, json!({"direction": "negative"}))?;
         }
         if plan.pins == Pins::InPlace {
             // From inside the ear, through the gap, into the ring's lower wall, short of its inside.
@@ -559,18 +586,19 @@ fn build_yoke(run: &mut Run, ctx: &Ctx, plan: &Plan, y: &YokeSpec) -> Result<(),
         let bore = &plan.bores[e];
         let (z0, sign) = if e == 0 { (y.from, 1.0) } else { (y.to, -1.0) };
         let extra = if sign > 0.0 { json!({}) } else { json!({"direction": "negative"}) };
-        extrude(run, &name, "bore", Plane::Across(z0), &lying_bore(bore, [0.0, 0.0], plan.layer), plan.bore_depth, Op::Cut, extra)?;
+        extrude(run, &name, "bore", Plane::Across(z0), &yoke_bore(bore, plan.layer, plan.bridge), plan.bore_depth, Op::Cut, extra)?;
         let z = z0 + sign * plan.bore_depth / 2.0;
-        let top = plan.radius + 1.0;
+        // From the bore's mouth to its far end.
+        let along = (z0, z0 + sign * plan.bore_depth);
         match plan.fix {
             Fix::SetScrew => {
                 let hole = hardware::machine_screw_cad_hole(plan.screw, hardware::ENGAGEMENT, plan.comp).unwrap_or(2.5 + plan.comp);
-                extrude(run, &name, "set screw", Plane::Facing(std::f64::consts::FRAC_PI_2, top), &[circle([0.0, z], hole / 2.0)], top, Op::Cut, json!({"direction": "negative"}))?;
+                fix_hole(run, &name, "set screw", plan, bore, along, z, hole / 2.0, false)?;
                 holes_at.push((z, hole / 2.0));
             }
             Fix::CrossPin => {
                 let hole = plan.fix_pin + plan.press + plan.comp;
-                extrude(run, &name, "cross pin hole", Plane::Facing(std::f64::consts::FRAC_PI_2, top), &[circle([0.0, z], hole / 2.0)], 2.0 * top, Op::Cut, json!({"direction": "negative"}))?;
+                fix_hole(run, &name, "cross pin hole", plan, bore, along, z, hole / 2.0, true)?;
                 holes_at.push((z, hole / 2.0));
             }
             Fix::None => {}
@@ -592,7 +620,7 @@ fn build_yoke(run: &mut Run, ctx: &Ctx, plan: &Plan, y: &YokeSpec) -> Result<(),
     }
     if let Some(e) = y.end {
         let bore = &plan.bores[e];
-        g = g.load(ctx.walled(grain::hoop("the bore, which the shaft's torque pushes open", grain::Z), plan.radius - Plan::bore_reach(bore, plan.layer)));
+        g = g.load(ctx.walled(grain::hoop("the bore, which the shaft's torque pushes open", grain::Z), plan.radius - Plan::bore_reach(bore, plan.layer, plan.bridge)));
         match plan.fix {
             Fix::SetScrew => g = g.load(grain::thread("the set screw's thread", grain::Y)),
             Fix::CrossPin => g = g.load(grain::hoop("the cross pin's hole", grain::Y)),
@@ -618,6 +646,50 @@ pub fn print_face_z(from: f64, to: f64, holes: &[(f64, f64)]) -> f64 {
             clear(*a).total_cmp(&clear(*b))
         })
         .map_or((from + to) / 2.0, round)
+}
+
+/// The flat ceiling of a bore's `outline` lying along its axis, drawn about the axis: its height
+/// and its ends across (x), where it has one wider than a few hundredths. A pointed roof (a small
+/// teardrop, a diamond) has none.
+pub(crate) fn bore_ceiling(outline: &[Piece]) -> Option<(f64, f64, f64)> {
+    let pts: Vec<[f64; 2]> = outline.iter().flat_map(|p| p.sample(0.01)).collect();
+    let top = pts.iter().map(|p| p[1]).fold(f64::MIN, f64::max);
+    let (lo, hi) = pts.iter().filter(|p| p[1] > top - 1e-6).fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p[0]), h.max(p[0])));
+    (hi - lo > 0.05).then_some((top, lo, hi))
+}
+
+/// The hole for what holds the shaft, radius `r`, down onto the bore at `z` along the axis from
+/// above (+Y), the bore running `along` the axis; `through`, on through the bore's floor and out
+/// of the flat (a cross pin's). A hole straight into a flat ceiling left it a shelf, held along
+/// its sides but not at the bore's mouth (#82). Over a flat ceiling the hole starts on two bridge
+/// layers, as [`kit::hanging_hole`]'s first two but square to the bore: a strip as wide as the
+/// hole straight across the ceiling, a layer or two thick to the layer grid, then the square round
+/// the hole a layer more. The bore's ceiling, cut in two by the strip, is a bridge across it either
+/// side of it; the strip's top a bridge across the strip either side of the square; the square's
+/// top four corners round the hole, each narrower than a line. The hole, cut as before, goes round
+/// from the square's top: under it, it runs within the square and the strip.
+#[allow(clippy::too_many_arguments)]
+fn fix_hole(run: &mut Run, name: &str, what: &str, plan: &Plan, bore: &Bore, along: (f64, f64), z: f64, r: f64, through: bool) -> Result<(), Failure> {
+    let up = std::f64::consts::FRAC_PI_2;
+    let top = plan.radius + 1.0;
+    if let Some((ceiling, lo, hi)) = bore_ceiling(&yoke_bore(bore, plan.layer, plan.bridge)) {
+        // The plane facing +Y runs its x along −X, its y along +Z; each cut within the ceiling,
+        // across it and along it between the bore's mouth and its far end.
+        let (near, far) = (along.0.min(along.1), along.0.max(along.1));
+        let (z0, z1) = ((z - r).max(near), (z + r).min(far));
+        let strip = super::rect([-hi, z0], [-lo, z1]);
+        let (x0, x1) = (lo.max(-r), hi.min(r));
+        // From the ceiling up to the layer grid, a whole layer at least; then a layer.
+        let grid = |h: f64| plan.bed + kit::snap_up(h - plan.bed, plan.layer);
+        let first = grid(ceiling + plan.layer - 1e-6);
+        extrude(run, name, &format!("{what} bridge 1"), Plane::Facing(up, round(ceiling)), &[strip], round(first - ceiling), Op::Cut, json!({}))?;
+        if x1 - x0 < hi - lo - 1e-6 {
+            let square = super::rect([-x1, z0], [-x0, z1]);
+            extrude(run, name, &format!("{what} bridge 2"), Plane::Facing(up, round(first)), &[square], plan.layer, Op::Cut, json!({}))?;
+        }
+    }
+    let depth = if through { 2.0 * top } else { top };
+    extrude(run, name, what, Plane::Facing(up, top), &[circle([0.0, z], r)], depth, Op::Cut, json!({"direction": "negative"}))
 }
 
 /// Of a pin axis's two ears, the one above the axis and the one below (angles).
@@ -783,7 +855,7 @@ mod tests {
     fn the_flat_passes_under_the_bores_and_the_ring_stands_on_it() {
         for bore in [3.0, 6.0, 10.0, 16.0] {
             let p = plan_of(json!({"bore_a": bore, "bore_b": bore, "bore_a_shape": "round", "bore_b_shape": "hex"})).unwrap();
-            let bottom = p.bores.iter().map(|b| -Plan::bore_bottom(b, 0.2)).fold(0.0, f64::max);
+            let bottom = p.bores.iter().map(|b| -Plan::bore_bottom(b, 0.2, 5.0)).fold(0.0, f64::max);
             assert!(-p.bed >= bottom + 0.9, "{bore}: flat {} under a bore reaching {bottom}", p.bed);
             // The ring's corner reaches the flat; the hubs lean no more than 45° above it.
             assert!(p.c * SQRT_2 >= -p.bed - 1e-9 && -p.bed <= p.radius * FRAC_1_SQRT_2 + 1e-9);
@@ -915,5 +987,66 @@ mod tests {
         let z = print_face_z(0.0, 8.2, &[(3.6, 1.4)]);
         assert!((z - 3.6).abs() > 1.4 + 0.5 && (1.0..=7.2).contains(&z));
         assert_eq!(print_face_z(0.0, 10.0, &[]), 5.0);
+    }
+
+    #[test]
+    fn a_hex_bore_wider_on_top_than_a_bridge_takes_a_45_degree_roof_over_a_short_flat() {
+        let ctx = Ctx::defaults();
+        let (layer, bridge) = (ctx.printer.layer, ctx.printer.bridge);
+        let p = plan_of(json!({"bore_a": 16, "bore_b": 16})).unwrap();
+        let bore = &p.bores[0];
+        let drawn = lying_bore(bore, [0.0, 0.0], layer);
+        let (top, lo, hi) = bore_ceiling(&drawn).unwrap();
+        // A 16 mm hex lying on a flat: its top flat is wider than a bridge.
+        assert!(hi - lo > bridge, "{lo} {hi}");
+        let roofed = yoke_bore(bore, layer, bridge);
+        let (roof, a, b) = bore_ceiling(&roofed).unwrap();
+        assert!((b - a - ROOF_FLAT * bridge).abs() < 1e-6, "{a} {b}");
+        // The roof's sides rise 45° from the hex's top corners to the flat.
+        let half = (hi - lo) / 2.0;
+        assert!(((roof - top) - (half - b)).abs() < 1e-6, "{roof} {top} {half} {b}");
+        // The hex's other sides as drawn: its width across the corners and its floor.
+        let span = |o: &[Piece]| {
+            let pts: Vec<[f64; 2]> = o.iter().flat_map(|p| p.sample(0.01)).collect();
+            let x = pts.iter().map(|q| q[0]).fold(f64::MIN, f64::max);
+            let y = pts.iter().map(|q| q[1]).fold(f64::MAX, f64::min);
+            (x, y)
+        };
+        let (dx, dy) = span(&drawn);
+        let (rx, ry) = span(&roofed);
+        assert!((dx - rx).abs() < 1e-6 && (dy - ry).abs() < 1e-6, "{dx} {rx} {dy} {ry}");
+        // An 8 mm hex's flat is a bridge already: drawn as before.
+        let small = &plan_of(json!({"bore_a": 8, "bore_b": 8})).unwrap().bores[0];
+        let (_, lo, hi) = bore_ceiling(&lying_bore(small, [0.0, 0.0], layer)).unwrap();
+        assert!(hi - lo <= bridge, "{lo} {hi} {:?}", small.shape);
+        assert_eq!(yoke_bore(small, layer, bridge), lying_bore(small, [0.0, 0.0], layer));
+    }
+
+    #[test]
+    fn a_set_screw_into_a_flat_ceiling_starts_on_two_bridge_layers_to_the_layer_grid() {
+        use crate::tests::{build, Fake};
+        let p = plan_of(json!({})).unwrap();
+        let bore = &p.bores[0];
+        let (ceiling, lo, hi) = bore_ceiling(&yoke_bore(bore, p.layer, p.bridge)).expect("the default bore has a flat ceiling");
+        assert!(hi - lo <= p.bridge);
+        let mut h = Fake::default();
+        build(&mut h, "ujoint", json!({})).unwrap();
+        let cuts = h.args("solid.extrude");
+        let named = |n: &str| cuts.iter().filter(|a| a["name"].as_str().is_some_and(|s| s.ends_with(n))).map(|a| a["distance"].as_f64().unwrap()).collect::<Vec<f64>>();
+        let (first, second) = (named("set screw bridge 1"), named("set screw bridge 2"));
+        assert_eq!(first.len(), 2, "one per yoke");
+        assert_eq!(second.len(), 2);
+        for d in first {
+            // From the ceiling up to the layer grid, a whole layer at least and under two.
+            let top = ceiling + d - p.bed;
+            assert!((top / p.layer - (top / p.layer).round()).abs() < 1e-4, "{top}");
+            assert!(d >= p.layer - 1e-6 && d < 2.0 * p.layer, "{d}");
+        }
+        assert!(second.iter().all(|d| (d - p.layer).abs() < 1e-9), "{second:?}");
+        // The hole itself after its bridge layers.
+        let names: Vec<&str> = cuts.iter().filter_map(|a| a["name"].as_str()).collect();
+        let hole = names.iter().position(|n| n.ends_with("yoke A 13 set screw")).unwrap();
+        let bridge = names.iter().position(|n| n.ends_with("yoke A 13 set screw bridge 2")).unwrap();
+        assert!(bridge < hole, "{names:?}");
     }
 }

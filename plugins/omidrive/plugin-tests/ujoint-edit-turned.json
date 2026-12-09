@@ -27,12 +27,12 @@
     "model": {
       "body_count": 3,
       "total": {
-        "volume_mm3": 2009.09
+        "volume_mm3": 2006.578
       },
       "bodies": [
         {
           "name": "U-joint yoke A 13",
-          "volume_mm3": 940.6255,
+          "volume_mm3": 939.7502,
           "bbox": {
             "min": [
               -6.5,
@@ -64,7 +64,7 @@
         },
         {
           "name": "U-joint yoke B 13",
-          "volume_mm3": 870.7969,
+          "volume_mm3": 869.1595,
           "bbox": {
             "min": [
               -6.4125,

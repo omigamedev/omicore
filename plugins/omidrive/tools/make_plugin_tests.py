@@ -21,6 +21,7 @@ drive = PluginTests("omidrive")
 designs = {
     "scale-24.sc": [cmd("parameters.add", name="omi_scale", expression="24")],
     "scale-16.sc": [cmd("parameters.add", name="omi_scale", expression="16")],
+    "scale-28.sc": [cmd("parameters.add", name="omi_scale", expression="28")],
 }
 
 
@@ -108,7 +109,9 @@ cases = [
     ("axle-stub", "axle", "A driven stub axle for OmiChassis' knuckle, the Coupling command's dogbone cup on its inner end",
      {"kind": "stub"}, None, faces("Stub axle d 5 x 23.9", "Stub axle cup 5"), None),
     ("axle-panhard-bushings", "axle", "A live beam with a panhard bar's lug, printed bushings and bought steel shafts", {"kind": "beam", "links": "panhard", "bushings": True, "steel_shafts": True}, None, None, None),
-    ("axle-scale-24", "axle", "From the scale in a 1/24 design: a 7 mm hex's 4 mm half-shafts, the track grown until the differential fits", {}, "scale-24.sc", None, None),
+    ("axle-scale-24", "axle", "From the scale in a 1/24 design: a 7 mm hex's 4 mm half-shafts, the track grown until the differential fits; the joining screw the neck stood over moved beside the end housing on the other side", {}, "scale-24.sc", None, None),
+    ("axle-portal-24", "axle", "A portal axle at 1/24, its tubes short: the pumpkin's end stands over the joining screws' holes, cut open again last, and the screw the neck stood over moves beside the end housing on the other side", {"kind": "portal"}, "scale-24.sc", None, None),
+    ("axle-scale-28", "axle", "From the scale in a 1/28 design: the pumpkin's end over the joining screws' holes, cut open again last, and the screw the neck stood over moved beside the end housing on the other side", {}, "scale-28.sc", None, None),
     ("axle-refused", "axle", "An 8 mm tube leaves the half-shafts' bore no wall: refused", {"kind": "beam", "tube": 8}, None, None, "invalid_input"),
 ]
 
@@ -159,9 +162,18 @@ for name, (entry, made, change, (after, _)) in EDITS.items():
 # journals were bored for screws. Its steps differ from what the run makes now, so the edit
 # rebuilds it, and must still keep its parts, joints, placements and the pinion's turn: every body
 # as a new run of the edited inputs makes it, turned as far.
-OLDER = {"gearbox-edit-older": ("gearbox-edit-turned", "recorded-gearbox-edit-older.sc")}
+# Three more, kept as OmiDrive 0.51.0 saved them before the print-defects pass (#82): the universal
+# joint of ujoint-edit-turned, whose yokes' fixing holes now start on bridge layers; the axle of
+# axle-edit-turned, whose chamber's roofs are now inside its round and whose neck is pushed, not
+# revolved; and the splined shaft of shaft-edit-moved, whose teeth are now reshaped to print.
+OLDER = {
+    "gearbox-edit-older": ("gearbox-edit-turned", "recorded-gearbox-edit-older.sc", "The gearbox an older OmiDrive recorded, turned 60 degrees on its pinion, given a 70-tooth spur: its steps differ from the run's now, so it is rebuilt, keeping its parts, joints, placements and turn"),
+    "ujoint-edit-older": ("ujoint-edit-turned", "recorded-ujoint-edit-older.sc", "The universal joint OmiDrive 0.51.0 recorded, bent 30 degrees and turned 40 on its input, bored 5 mm at A: its yokes' steps differ from the run's now, so it is rebuilt, keeping its parts, loop, placements and turn"),
+    "axle-edit-older": ("axle-edit-turned", "recorded-axle-edit-older.sc", "The axle OmiDrive 0.51.0 recorded, turned 90 degrees on its pinion, on a 220 mm track: its housing's steps differ from the run's now, so it is rebuilt, keeping its parts, joints, placements and turn"),
+    "shaft-edit-older": ("shaft-edit-moved", "recorded-shaft-edit-older.sc", "The splined shaft OmiDrive 0.51.0 recorded, which the user turned a quarter and lifted 100 mm, made 80 mm long: its spline's steps differ from the run's now, so it is rebuilt, keeping its place"),
+}
 chosen = options(sys.argv[1:])[0]
-wanted = [n for n in EDITS if not chosen or n in chosen or any(n == of and o in chosen for o, (of, _) in OLDER.items())]
+wanted = [n for n in EDITS if not chosen or n in chosen or any(n == of and o in chosen for o, (of, _, _) in OLDER.items())]
 
 
 def fresh(name):
@@ -202,7 +214,7 @@ for name, (entry, _, change, _) in EDITS.items():
         if reply.get(key):
             expect[key] = reply[key]
     cases.append((name, entry, WHAT[name], {**change, "op": "1"}, f"recorded-{name}.sc", expect, None, True))
-for name, (of, design) in OLDER.items():
+for name, (of, design, what) in OLDER.items():
     if not chosen or name in chosen:
         edited = same_as_fresh(of, FRESH[of], drive.tests / design, name)
         if edited.get("edited") != "rebuilt":
@@ -210,8 +222,7 @@ for name, (of, design) in OLDER.items():
     entry, _, change, _ = EDITS[of]
     reply = FRESH.get(of, ({}, []))[0]
     expect = {"edited": "rebuilt", "record": "1", **{k: reply[k] for k in ("joints", "print_faces") if reply.get(k)}}
-    cases.append((name, entry, "The gearbox an older OmiDrive recorded, turned 60 degrees on its pinion, given a 70-tooth spur: its steps differ from the run's now, so it is rebuilt, keeping its parts, joints, placements and turn",
-                  {**change, "op": "1"}, design, expect, None, True))
+    cases.append((name, entry, what, {**change, "op": "1"}, design, expect, None, True))
 cases.append(("edit-part", "edit", "Edit part finds the record of a spider the differential made and asks for the differential's form; outside the app SolidCraft answers that the form needs it",
               {"part": [{"type": "body", "name": "Diff spider z10 m1.25"}]}, "recorded-differential-edit-turned.sc", None, "interactive_required"))
 

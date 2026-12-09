@@ -8,8 +8,26 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 4817.334
-      }
+        "volume_mm3": 4812.268
+      },
+      "bodies": [
+        {
+          "name": "Coupling clamp 21 x 17.5",
+          "volume_mm3": 4812.268,
+          "bbox": {
+            "min": [
+              -10.5,
+              -10.5,
+              0.0
+            ],
+            "max": [
+              10.4881,
+              10.5,
+              17.5
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }
