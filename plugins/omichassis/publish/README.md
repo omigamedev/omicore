@@ -121,7 +121,23 @@ a pin across them, for a C-hub's or a hub carrier's boss.
 
 **Build its pivot mount** makes the base that holds the hinge pin: two ears either side of the
 arm's boss and a plate with the grid's holes (Omi's 10 mm grid, or the TOY grid), so it bolts to a
-chassis plate. Leave it out to hold the pin in a part of your own.
+chassis plate. Leave it out to hold the pin in a part of your own. The ears stand across the
+layers, so each **flares at its root**: beside the ear in front and behind, and out on its outer
+face, as far up as each height needs, so that it is sized to match the plain ear printed along its
+layers. The flares stay the print gap clear of the swinging arm, clear of the grid screws' heads
+and of the pin's head, clip or nut on the outer face; where they reach past the base's rounded
+end, a pad under them carries them to the bed. Each flare and pad reaches a printed line or more,
+or none. At 1/10 the default mount's ears flare 0.9 mm behind and 2.9 mm out in PETG (1.8 mm out
+in PLA; 5.5 mm in front, 0.9 behind and 1.5 out in ASA); in TPU they need none. So the mount no
+longer fits its base's footprint along the pin: at 1/10 its pads stand 2.2 mm past each end of
+the 40 mm base in PETG (44.4 mm in all; 1.1 in PLA, 0.8 in ASA), and 1 mm at 1/8, 3 at 1/12,
+1.15 at 1/16 and 2.5 at 1/28 in PETG; the reply gives the length and the reach past each end.
+Kept inside the footprint, with no out flare, the default ear would carry 0.77 times the plain ear
+in PETG (0.93 PLA, 0.49 ASA). A front flare past the base's edge stands on the pad's ledge, which
+is counted whole, as though it held the flare as firmly as the base does (the reply says how far
+past the edge and how long the ledge is): in ASA at 1/10, 5.5 mm past it on a ledge 5.5 mm long.
+Where the arm swings or the screws' heads stand too close for that, the reply says how far short
+the ear is (see the limits below).
 
 ## Knuckles and hub carriers
 
@@ -129,7 +145,7 @@ chassis plate. Leave it out to hold the pin in a part of your own.
 
 | Knuckle | Pivots |
 |---|---|
-| **Steering knuckle** (default) | **Ball studs** top and bottom, in the arms' cups: a true double wishbone, the steering axis through the balls. Or a **kingpin in a C-hub**: the knuckle turns on a pin through the C-hub, which carries the caster and goes on the lower arm's clevis and a camber link |
+| **Steering knuckle** (default) | **Ball studs** top and bottom, in the arms' cups: a true double wishbone, the steering axis through the balls. Or a **kingpin in a C-hub**: the knuckle turns on a pin through the C-hub, which carries the caster and goes on the lower arm's clevis and a camber link. The C-hub's top jaw stands across its layers, so a wing on its side away from the steering arm is sized to match the plain jaw printed along its layers, standing on a foot that widens the spine under it and runs along the kingpin from the jaw at least as far as the wing reaches out, so that it is a ledge and not a tongue (7.2 mm out at 1/10 in PLA, on a foot 7.2 mm long). It stays the print gap clear of the arm's ball, its stud, the tie rod's cup, the tie rod and the wheel through the whole lock, the wheel as OmiWheels makes it at its offset: with the tie rod behind, the tire's inner side swings in over the wing towards the lock, so in PETG and ASA it stops at 8.3 mm (0.81 and 0.56 times the plain jaw). Nor does it reach further than its foot can run, to past the camber stud's seat: 11.9 mm in ASA with the tie rod in front (0.68). The bottom jaw has no room for one beside the clevis, and the jaws' sides beside the kingpin's hole take a pull towards the wheel across their layers: the reply says both are weak |
 | **Rear hub carrier** | Ball studs, or a **hinge pin** through its foot (the lower arm's clevis) and a camber stud at the top. It does not steer; its arm takes a toe link |
 
 A knuckle prints **flat on its inboard face**, the axle near upright: its studs' seats and its
@@ -413,13 +429,13 @@ as the blocks:
 
 | Bracket | What it is |
 |---|---|
-| **Angle bracket** (default) | An L of two legs, 3 holes along each and 1 across, a fillet inside at half its thickness (1 mm at least) and a 45° gusset at each end |
+| **Angle bracket** (default) | An L of two legs, 3 holes along each and 1 across, a fillet inside at half its thickness (1 mm at least) and a gusset at each end: 45°, or, on a standing leg far taller than the lying one, steeper and further up it, as far as sizing it to match the plain leg printed along its layers needs (24.6 mm up for a 1-hole lying leg under 4 rows at 1/10) |
 | **U channel** | A base and two walls, holes through all three: it holds a grid beam on edge between its walls (0.7 of the pitch and the sliding fit), the walls' holes where the beam's are, or an eye on a pin across |
 | **Gusset plate** | A flat triangle with holes along two legs at 90° and on the grid between them |
 | **Tube clamp** | A split ring holding an 8 mm tube upright (1/10), the snug fit in its bore, on a tab of two holes; an M3 screw across the split, its nut in a pocket |
-| **Body post** | A 6 mm post 60 mm tall (1/10) on a base of two holes, a 45° foot, and holes across it every 5 mm for the body's clips |
-| **Shock tower** | A plate 50 mm tall (1/10) on a foot of holes, 3 rows of M3 pilots along its top for the shocks' eyes or ball studs, a gusset at each end, and two printed standoffs that hold the shocks clear of the plate. It grows to hold the rows you ask for |
-| **Servo mount** | A base and two posts under a standard or micro servo's ears, the case between them with the loose fit, pilots for the servo's own screws; the base's holes in rows either side of the case |
+| **Body post** | A 6 mm post 60 mm tall (1/10) on a base of two holes, a 45° foot, and holes across it every 5 mm for the body's clips. It prints standing. Its root flares, 7.8 mm across at 1/10 in PETG, narrowing to the post 46 mm up, its clips' holes counted, so it is sized to match the plain post printed along its layers. Every clip's hole stays; a body resting on the lower ones needs its hole opened to the flare there. Where the base's holes leave too little room for the flare (see the limits below) the reply says how far short it is and to print it in PETG or nylon with 4 walls. Printed lying, the flat a round post needs on the bed (a 45° chord, 2.12 mm off its axis at 1/10) would cut into the base's 5 mm holes |
+| **Shock tower** | A plate 50 mm tall (1/10) on a foot of holes, 3 rows of M3 pilots along its top for the shocks' eyes or ball studs, a 45° gusset at each end, and two printed standoffs that hold the shocks clear of the plate. It grows to hold the rows you ask for |
+| **Servo mount** | A base and two posts under a standard or micro servo's ears, the case between them with the loose fit, pilots for the servo's own screws; the base's holes in rows either side of the case. A gusset on each post's outer face, the base as much longer, sizes the post to match the plain post printed along its layers; the holes stay where they were. The standard mount's base is 66.2 mm long in PLA, 70.85 in PETG and 88.54 in ASA (54.65 plain, in TPU); the micro's 39.76, 42.65 and 53.92 (32.45) |
 | **Steering post** | The steering's own bellcrank post: a boss 8 mm tall with an M3 pilot, on a base of the grid's holes, one pitch either side, or two where one would leave less than two lines of wall to the boss (1/14 and smaller on the Omi grid) |
 | **Bumper** | A flat bar with round ends, two holes on its middle, 6 mm thick: print it in TPU |
 
@@ -430,10 +446,16 @@ radius and 1.35 mm from an edge. A bracket's plates are 3 mm thick at 1/10, 2 mm
 default 1.5 times a screw its holes take: 4.6 mm for M3, and for a tower's shock screws. Thinner
 plates with screws are built, with a note that they are light duty.
 
-An angle bracket and a tower print on their **lying leg**, the standing leg's holes teardrops
-(round under 3 mm) and the gussets' 45° sides facing up; a channel on its base, opening upward; a
-gusset plate and a bumper flat; a clamp, a post and the mounts standing on their bases. A post
-printed standing is weakest across its layers at its foot: print it in PETG or nylon, 4 walls.
+An angle bracket prints on its **lying leg**, the standing leg's holes teardrops (round under
+3 mm) and the gussets' sloping sides facing up. A tower prints **on its end**, its L on the bed, so
+its plate and its foot bend along their layers; its holes are teardrops pointing up, and its
+gussets wedges that grow 45° out of the bed. Its pilots and its foot's holes then lie in the
+layers, with three printed lines of wall or more round them (a 1/16 tower without gussets, 19.5 mm
+wide, leaves its foot's outer holes less, and the reply says so). On a printer too short for its
+width it prints on its foot, as an angle bracket does, and the reply says its plate is weak across
+its layers. A channel
+prints on its base, opening upward; a gusset plate and a bumper flat; a clamp, a post and the mounts
+standing on their bases.
 
 A tower's pilots are the arms' shock holes. Bolted flat, a shock would lie against the plate, so
 its **eye** takes an M3 screw through it, a washer and a printed **standoff** into the pilot: the
@@ -443,6 +465,33 @@ shock's reply gives its `widest_mm`). The run makes two, on the top row's outer 
 reply names the screw, M3 × 30 at 1/10. A shock with a ball cup at its top needs its ball stud as
 far out. The servo mount fits the same servos the steering drives, and **Show the bought parts**
 places the servo on it.
+
+### Where the layers still limit a part
+
+Every part the reply calls weak says by how much, against the same part printed along its layers.
+Across the scales the grids are drawn at (1/8 to 1/28) in PLA, PETG and ASA:
+
+- **Arm mount.** Sized at every scale on a pin square to the grid and on one turned up to 15° at
+  1/10, but: a pin turned 5° to 15° at 1/12 and 1/16 (0.83 to 0.93 in PLA, 0.65 to 0.78 in PETG,
+  0.41 to 0.49 in ASA), turned 15° at 1/8 (0.79, 0.66, 0.42) and, in ASA, at 1/24 and 1/28 (0.99,
+  0.92), where the arm swings through the flares' room; the toy grid at 1/12 and 1/18 (0.88 PLA,
+  0.74 PETG, 0.46 ASA), whose screw heads crowd the ear; an upper arm's mount in ASA from 1/16 down
+  (0.77 to 0.87), and at 1/18 in PLA (0.99), its flares rounded to whole tenths of a millimetre. A pin turned 15° in a mount 60 mm wide stands its ear past the base, which is not
+  counted.
+- **C-hub.** The top jaw is sized in PLA at every scale and in PETG with the tie rod in front, and
+  at 1/24 and 1/28 in PETG. Short where the wheel's tire swings over the wing towards the lock,
+  with the tie rod behind (PETG 0.77 to 0.93, ASA 0.5 to 0.69), where the wing in ASA reaches as
+  far as its foot can run (0.64 to 0.7), at a 45° lock with 30° caster, where the tie rod and the
+  wheel leave it 0.68, and with the steering arm swung 60° back at a 45° lock, where neither side
+  has room for a wing (the material's share). The bottom jaw (the material's share: 0.55 PLA, 0.46
+  PETG, 0.29 ASA) and the jaws' pull towards the wheel (the same) stay weak.
+- **Body post.** Sized at 1/10 to 1/16 on the Omi grid; short at 1/18 in ASA (0.63), at 1/24 and
+  1/28 (0.63 and 0.73 PLA, 0.52 and 0.61 PETG, 0.33 and 0.38 ASA), and on the toy grid at 1/8
+  (0.95, 0.79, 0.50) and 1/10 in ASA (0.97).
+- **Angle bracket.** A standing leg ten holes tall on a lying leg one hole long, four wide: 0.88 to
+  0.94 in PETG, 0.55 to 0.59 in ASA.
+- **Shock tower.** Its foot's holes at 1/16 without gussets, as above.
+- **Knuckle.** As before, its wall round the kingpin is under three printed lines at 1/16 and 1/18.
 
 ## Fits and printing
 
@@ -492,6 +541,11 @@ Picking a knuckle or a tie rod the steering made opens the steering's form.
 - **Where you put it.** The parts stay where you moved them, and each is laid on its print face
   again.
 - **Your names stay.** Names follow the new inputs ("Lower arm 80"), except names you gave.
+- **Older parts.** Editing an arm mount, a C-hub, a shock tower, a body post or a servo mount made
+  by an older OmiChassis builds it as this one does: flared, winged, on its end or gusseted, a
+  little larger, its holes and fits where they were. An arm mount made before gets its pads on its
+  next edit, so it grows past its base's ends along the pin (44.4 mm long at 1/10 in PETG, where
+  it was 40).
 - **Scripts** edit a part by running its command with `op`, the record's key that the Edit form
   fills in, and only the inputs that change: `omichassis.arm {"op": "1", "length": 80}`. The rest
   come from the record. An input shown only for some choice needs that choice given with it, as

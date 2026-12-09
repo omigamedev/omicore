@@ -17,8 +17,42 @@
     "model": {
       "body_count": 2,
       "total": {
-        "volume_mm3": 13409.43
-      }
+        "volume_mm3": 15335.71
+      },
+      "bodies": [
+        {
+          "name": "Servo mount micro",
+          "volume_mm3": 7805.231,
+          "bbox": {
+            "min": [
+              -21.325,
+              -15.0,
+              0.0
+            ],
+            "max": [
+              21.325,
+              15.0,
+              20.4
+            ]
+          }
+        },
+        {
+          "name": "Micro servo (reference)",
+          "volume_mm3": 7530.475,
+          "bbox": {
+            "min": [
+              -16.1,
+              -5.95,
+              4.6
+            ],
+            "max": [
+              16.1,
+              5.95,
+              35.6
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

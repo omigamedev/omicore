@@ -175,6 +175,8 @@ pub const ARM_HEIGHT: f64 = 8.0;
 /// The gap the C-hub leaves round the knuckle, and its spine's and jaws' thickness.
 const C_HUB_SPINE: f64 = 4.0;
 const C_HUB_JAW: f64 = 3.6;
+/// How far past the top jaw's outer face, along the kingpin, the camber stud's seat is.
+const C_HUB_STUD: f64 = 4.0;
 
 impl Knuckle {
     fn tan_caster_in_plane(&self) -> f64 {
@@ -187,7 +189,7 @@ impl Knuckle {
     }
 
     /// Square to the kingpin in the knuckle's plane.
-    fn across(&self) -> V3 {
+    pub fn across(&self) -> V3 {
         let k = self.k();
         [k[1], -k[0], 0.0]
     }
@@ -788,7 +790,7 @@ fn build_chub(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, out: &mut Val
     let jaw_u = k.ends + g + C_HUB_JAW / 2.0;
     let rb = k.pin_boss_radius();
     let boss_u = -(k.ends + g + C_HUB_JAW + rb + 1.0);
-    let stud_u = k.ends + g + C_HUB_JAW + 4.0;
+    let stud_u = k.ends + g + C_HUB_JAW + C_HUB_STUD;
     let xy = |u: f64| {
         let p = k.on_axis(u);
         [round(p[0]), round(p[1])]
@@ -798,6 +800,8 @@ fn build_chub(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, out: &mut Val
     // set back far enough for the knuckle to steer to both locks.
     let lift = spine_drop(k, spine_r, g) + C_HUB_SPINE;
     let jaw_top = lift + k.kingpin_z + jaw_r;
+    let length = ctx.scale.size(8.0, 4.0, 0.5);
+    let wings = chub_wings(k, ctx, jaw_r, spine_r, lift);
     let centres = [xy(jaw_u), xy(-jaw_u), xy(boss_u), xy(stud_u)];
     let spine = |i: f64| hull(&centres, spine_r - i);
     slab(run, &name, "spine", hand, &spine, C_HUB_SPINE, ctx.bed_chamfer(), Op::New)?;
@@ -809,13 +813,32 @@ fn build_chub(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, out: &mut Val
         polygon(&[p(-h, -w), p(h, -w), p(h, w), p(-h, w)])
     };
     extrude(run, &name, "jaws", hand, Plane::Across(0.0), &[jaw(jaw_u), jaw(-jaw_u)], 0.0, jaw_top, Op::Join, json!({}))?;
+    // The top jaw's wing, on the side across the kingpin away from the steering arm, as thick as
+    // the jaw, standing on a foot that widens the spine under it from the jaw towards the camber
+    // stud's seat, as long along the kingpin as it reaches past the spine's side. The bottom jaw
+    // has none: the lower arm's clevis lugs and its plate swing beside it, past the pin boss's
+    // length, as close as the print gap.
+    if wings.out > 0.0 {
+        let o = k.on_axis(k.ends + g + C_HUB_JAW);
+        let plane = Plane::Custom { origin: [round(o[0]), round(o[1]), 0.0], x: across, y: [0.0, 0.0, 1.0] };
+        let side = wings.side;
+        let p = |v: f64, z: f64| [round(side * v), round(z)];
+        let (inner, outer) = (jaw_r - 0.01, jaw_r + wings.out);
+        let mut pts = vec![p(inner, C_HUB_SPINE - 0.01), p(outer, C_HUB_SPINE - 0.01), p(inner, C_HUB_SPINE + wings.up)];
+        if side < 0.0 {
+            pts.reverse();
+        }
+        extrude(run, &name, "wing", hand, plane, &[polygon(&pts)], 0.0, C_HUB_JAW, Op::Join, json!({}))?;
+        if let Some(corners) = wing_foot(k, &wings, jaw_r, spine_r, g) {
+            slab(run, &name, "wing foot", hand, &|i: f64| vec![polygon(&inset_quad(&corners, i))], C_HUB_SPINE, ctx.bed_chamfer(), Op::Join)?;
+        }
+    }
     // The kingpin's holes through both jaws.
     let drop = teardrop(held / 2.0, if held < 5.0 { Tip::Pointed } else { Tip::Truncated }, pr.layer / 2.0);
     let top = add(k.on_axis(k.ends + g + C_HUB_JAW + 0.5), [0.0, 0.0, lift]);
     extrude(run, &name, "kingpin holes", hand, square_to(top, scale(kk, -1.0)), &drop, 0.0, 2.0 * (k.ends + g + C_HUB_JAW) + 1.0, Op::Cut, json!({}))?;
     // The lower arm's clevis pin boss, along X under the bottom jaw.
     let b = xy(boss_u);
-    let length = ctx.scale.size(8.0, 4.0, 0.5);
     let along = |x: f64| Plane::Custom { origin: [round(x), 0.0, 0.0], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0] };
     extrude(run, &name, "pin boss", hand, along(b[0] - length / 2.0), &arch(b[1], rb, rb), 0.0, length, Op::Join, json!({}))?;
     let pin_hole = moved(&teardrop(bore / 2.0, if bore < 5.0 { Tip::Pointed } else { Tip::Truncated }, pr.layer / 2.0), Move::at(0.0, [b[1], round(rb)]));
@@ -828,10 +851,430 @@ fn build_chub(run: &mut Run, ctx: &Ctx, k: &Knuckle, place: Place, out: &mut Val
     run.print_face(hand.point([round(face[0]), round(face[1]), 0.0]))?;
     // Flat on its spine: the jaws stand on it, and the wheel's loads reach them through the
     // kingpin, along it and out towards the wheel, bending them off the spine.
-    run.layers(ctx.grain("flat on its spine").load(grain::bend("the jaws", grain::Z)).load(grain::hoop("the kingpin's holes", kk).walled(jaw_r - held / 2.0, pr.line)).load(grain::hoop("the pin boss's bore", grain::X).walled(rb - bore / 2.0, pr.line)).load(grain::thread("the camber stud's seat", grain::Z)));
+    let jaw = grain::bend("the top jaw, pushed at the kingpin along it and across it", grain::Z);
+    let mut how = format!(
+        "winged {} mm out on its side {} the steering arm at the spine and {} mm up, on a foot {} mm along the kingpin, it carries across its layers {:.2} times what the plain jaw ({} by {} mm) carries along them, where that is least, pushed {} mm over the spine",
+        mm(wings.out),
+        if wings.side == away_from_arm(k) { "away from" } else { "towards" },
+        mm(wings.up),
+        mm(wings.foot),
+        (wings.times * 100.0).floor() / 100.0,
+        mm(C_HUB_JAW),
+        mm(2.0 * jaw_r),
+        mm(wings.lever)
+    );
+    match wings.held_by {
+        Held::Foot => how += ": as far out as its foot can run along the spine, to past the camber stud's seat, so that it stands on a ledge and not a tongue",
+        Held::Clear => how += ": as far as stays the print gap clear of the steering arm's ball, its stud, the tie rod and the wheel through the lock",
+        Held::Need => {}
+    }
+    let how = if wings.out > 0.0 {
+        how
+    } else {
+        format!("not winged, as a wing either side of it would meet the steering arm's ball, its stud, the tie rod or the wheel within the lock, it carries across its layers {:.2} times what it carries along them", (wings.times * 100.0).floor() / 100.0)
+    };
+    let jaws = if wings.out <= 0.0 && wings.times >= 1.0 { jaw } else if wings.times >= 1.0 { jaw.sized(how) } else { jaw.short(how) };
+    // Cornering pulls the kingpin out towards the wheel: each jaw's sides beside the kingpin's hole
+    // are pulled across their layers, which no wing reaches.
+    let share = grain::across(&pr.material).map_or(1.0, |a| a.0);
+    let lig = jaw_r - held / 2.0;
+    let pulled = grain::pull("the jaws, pulled at the kingpin out towards the wheel", grain::Z);
+    let pull_how = format!(
+        "their sides beside the kingpin's hole, 2 × {} by {} mm, carry across their layers {:.2} times what the plain jaw's carry along them",
+        mm(lig),
+        mm(C_HUB_JAW),
+        share
+    );
+    let pulled = if share >= 1.0 { pulled } else { pulled.short(pull_how) };
+    run.layers(ctx.grain("flat on its spine").load(jaws).load(grain::bend("the bottom jaw, pushed at the kingpin along it and across it", grain::Z)).load(pulled).load(grain::hoop("the kingpin's holes", kk).walled(jaw_r - held / 2.0, pr.line)).load(grain::hoop("the pin boss's bore", grain::X).walled(rb - bore / 2.0, pr.line)).load(grain::thread("the camber stud's seat", grain::Z)));
     run.place(index, Place::shift([0.0, 0.0, -lift]).then(&place));
-    out["c_hub"] = json!({"jaws_apart_mm": round(2.0 * (k.ends + g)), "kingpin_hole_mm": round(held), "pin_bore_mm": round(bore), "pin_boss_length_mm": length, "camber_stud_seat": true, "spine_behind_mm": round(lift - C_HUB_SPINE)});
+    out["c_hub"] = json!({"jaws_apart_mm": round(2.0 * (k.ends + g)), "kingpin_hole_mm": round(held), "pin_bore_mm": round(bore), "pin_boss_length_mm": length, "camber_stud_seat": true, "spine_behind_mm": round(lift - C_HUB_SPINE), "top_jaw_wing_mm": {"out": wings.out, "up": wings.up, "foot": wings.foot}});
     Ok(index)
+}
+
+/// A C-hub's top jaw's wing: on the spine on the side across the kingpin `side` (±1 along the
+/// knuckle's across, away from the steering arm), as thick as the jaw along it, reaching `out`
+/// beyond its side at the spine's top and sloping in to its side `up` over it; and what the jaw
+/// then carries ([`jaw_times`]), pushed at the kingpin `lever` over the spine.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Wings {
+    pub side: f64,
+    pub out: f64,
+    pub up: f64,
+    pub lever: f64,
+    pub times: f64,
+    /// Its foot's length along the kingpin ([`foot_length`]).
+    pub foot: f64,
+    pub held_by: Held,
+}
+
+/// What sets a wing's size: what the jaw needs, the longest foot the spine has room for, or what
+/// stays clear of the steering arm, the tie rod and the wheel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Held {
+    #[default]
+    Need,
+    Foot,
+    Clear,
+}
+
+/// What a C-hub jaw `w` wide across the kingpin, with a wing reaching `out` beyond one side at the
+/// spine's top and nothing `up` higher, carries across its layers, as a share of what the plain
+/// jaw carries along them, both pushed at the kingpin `lever` over the spine: the least over its
+/// height. At a height z over the spine the section is the jaw's thickness t by w + out (1 − z /
+/// up), a rectangle still, bent by the push times (lever − z); the plain jaw's root is t by w, bent
+/// by the push times the lever. Pushed along the kingpin it bends through t, the width times t², so
+/// the share is s · k · lever / (lever − z) with k the width over w; pushed across it, t times the
+/// width², s · k² · lever / (lever − z), never the less as k ≥ 1. s is the material's share across
+/// the layers.
+pub fn jaw_times(w: f64, out: f64, up: f64, lever: f64, share: f64) -> f64 {
+    const STEPS: u32 = 400;
+    if lever <= 1e-9 {
+        return f64::INFINITY;
+    }
+    (0..STEPS)
+        .map(|i| {
+            let z = lever * f64::from(i) / f64::from(STEPS);
+            let k = 1.0 + out * (1.0 - z / up.max(1e-9)).max(0.0) / w;
+            share * k.min(k * k) * lever / (lever - z)
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// The tie rod's end as the steering makes it ([`super::steering`]'s links): a snap cup on the
+/// arm's ball, snug, its lip's interference the ball joint's default, and its shank.
+pub fn tie_rod_end(ball: &Ball, ctx: &Ctx) -> (crate::parts::Cup, super::balljoint::Shank) {
+    let d = ball.diameter();
+    let thread = omicore::balljoint::link_thread(d);
+    let floor = super::balljoint::floor_for(thread, d, false, ctx);
+    let lip = if ctx.flexible() { 0.5 } else { 0.25 };
+    let cup = crate::parts::Cup::new(d, super::balljoint::seat_fit("snug", ctx), lip, crate::parts::Retainer::Snap { fingers: 4 }, floor, ctx.printer.hole_comp);
+    super::balljoint::shank_for(cup, ball, thread, ctx)
+}
+
+/// What the steering arm carries round the kingpin as the knuckle steers, in the knuckle's frame:
+/// the ball stud on the arm (its shoulder and stem as wide as the shoulder, and its ball) and the
+/// tie rod's end on it (its cup and its shank or bar, as tall as the shank). The tie rod runs in
+/// towards the car's middle, level, from the ball to an inner ball three and a half arms in, which
+/// stays where it is as the knuckle turns; its cups' axis is square to it, as the steering lays the
+/// links ([`super::steering`]'s `link_between`).
+#[derive(Clone, Debug)]
+pub struct Steered {
+    q: V3,
+    kk: V3,
+    seat: V3,
+    ball: V3,
+    inner: V3,
+    up: V3,
+    r: f64,
+    shoulder: f64,
+    cup: crate::parts::Cup,
+    width: f64,
+    top: f64,
+    pub lock: f64,
+}
+
+/// A finite cylinder's signed distance: `radial` from its axis, `a` along it, `r` round and
+/// `[a0, a1]` long.
+fn cylinder_sd(radial: f64, a: f64, r: f64, a0: f64, a1: f64) -> f64 {
+    let (dr, da) = (radial - r, (a0 - a).max(a - a1));
+    if dr <= 0.0 && da <= 0.0 {
+        dr.max(da)
+    } else {
+        dr.max(0.0).hypot(da.max(0.0))
+    }
+}
+
+impl Steered {
+    pub fn of(k: &Knuckle, ctx: &Ctx) -> Option<Steered> {
+        let (seat, (a, ..)) = (k.arm_seat()?, k.arm?);
+        let ball = add(seat, [0.0, k.ball.rise(), 0.0]);
+        let (sl, cl) = k.axis.kpi.to_radians().sin_cos();
+        let inner = add(ball, scale([0.0, sl, -cl], 3.5 * a));
+        let (cup, shank) = tie_rod_end(&k.ball, ctx);
+        Some(Steered { q: k.q(), kk: k.k(), seat, ball, inner, up: [0.0, cl, sl], r: k.ball.diameter() / 2.0, shoulder: k.ball.shoulder().radius, width: shank.width, top: shank.top, cup, lock: k.lock })
+    }
+
+    /// The arm's ball's centre with the knuckle turned `turn` degrees about the kingpin.
+    pub fn ball_at(&self, turn: f64) -> V3 {
+        add(self.q, crate::geometry::rotate(sub(self.ball, self.q), self.kk, turn.to_radians()))
+    }
+
+    /// How far `p` is from all of it, the knuckle turned `turn` degrees (less than 0 inside).
+    pub fn gap(&self, p: V3, turn: f64) -> f64 {
+        use crate::geometry::dot;
+        let t = turn.to_radians();
+        let b = self.ball_at(turn);
+        let seat = add(self.q, crate::geometry::rotate(sub(self.seat, self.q), self.kk, t));
+        let ball = dot(sub(p, b), sub(p, b)).sqrt() - self.r;
+        let stud = to_segment(p, seat, b) - self.shoulder;
+        // The tie rod's end: its cup round the ball, its axis square to the rod, the bed face
+        // `centre` beyond the ball; the shank along the rod.
+        let d = unit(sub(self.inner, b));
+        let c = unit(sub(self.up, scale(d, dot(self.up, d))));
+        let e = crate::geometry::cross(c, d);
+        let rel = sub(p, b);
+        let (along, side, axial) = (dot(rel, d), dot(rel, e), dot(rel, c));
+        let radial = sub(rel, scale(c, axial));
+        let centre = self.cup.centre();
+        let cup = cylinder_sd(dot(radial, radial).sqrt(), axial, self.cup.outer(), centre - self.cup.height, centre);
+        let length = dot(sub(self.inner, b), d);
+        let q = [(along - length / 2.0).abs() - length / 2.0, side.abs() - self.width / 2.0, (axial - (centre - self.top / 2.0)).abs() - self.top / 2.0];
+        let outside = q.iter().map(|v| v.max(0.0).powi(2)).sum::<f64>().sqrt();
+        let bar = outside + q[0].max(q[1]).max(q[2]).min(0.0);
+        ball.min(stud).min(cup).min(bar)
+    }
+
+    /// The least of [`Steered::gap`] over every degree to either lock.
+    pub fn least_gap(&self, p: V3) -> f64 {
+        let steps = self.lock.ceil() as i32;
+        (-steps..=steps).map(|i| self.gap(p, self.lock * f64::from(i) / f64::from(steps))).fold(f64::INFINITY, f64::min)
+    }
+}
+
+/// The distance from `p` to the segment from `a` to `b`.
+fn to_segment(p: V3, a: V3, b: V3) -> f64 {
+    let ab = sub(b, a);
+    let len = crate::geometry::dot(ab, ab);
+    let t = if len <= 1e-12 { 0.0 } else { (crate::geometry::dot(sub(p, a), ab) / len).clamp(0.0, 1.0) };
+    let c = add(a, scale(ab, t));
+    let d = sub(p, c);
+    crate::geometry::dot(d, d).sqrt()
+}
+
+/// The wing's foot's corners on the bed: from the top jaw's inner face along the kingpin towards
+/// the camber stud's seat, `wings.foot` long, and from a millimetre inside the spine's side to the
+/// wing's edge across it; none where the spine already reaches under the wing.
+fn wing_foot(k: &Knuckle, wings: &Wings, jaw_r: f64, spine_r: f64, g: f64) -> Option<[[f64; 2]; 4]> {
+    let across = k.across();
+    let at = |u: f64, v: f64| {
+        let c = k.on_axis(u);
+        [c[0] + across[0] * wings.side * v, c[1] + across[1] * wings.side * v]
+    };
+    let (u0, u1) = (k.ends + g, k.ends + g + wings.foot);
+    let (v0, v1) = (spine_r - 1.0, jaw_r + wings.out);
+    (wings.foot > 0.0 && v1 > spine_r + 0.05).then(|| [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)])
+}
+
+/// How long the wing's foot is along the kingpin: the top jaw's thickness, or as long as the wing
+/// reaches past the spine's side if that is more, so that it is a ledge and not a tongue; none
+/// where the spine is under all of the wing.
+fn foot_length(out: f64, jaw_r: f64, spine_r: f64) -> f64 {
+    let reach = jaw_r + out - spine_r;
+    if out <= 0.0 || reach <= 0.05 {
+        0.0
+    } else {
+        round(reach.max(C_HUB_JAW))
+    }
+}
+
+/// The longest foot the spine has room for: from the top jaw's inner face to the spine's end past
+/// the camber stud's seat.
+fn foot_most(spine_r: f64) -> f64 {
+    C_HUB_JAW + C_HUB_STUD + spine_r
+}
+
+/// The wheel round the knuckle's axle, as OmiWheels makes its 1/10 buggy wheel (2.2 in: a 55.9 mm
+/// bead seat, a rim 30 mm wide with 1.4 mm walls, a tire 35 mm wide) for this knuckle's wheel
+/// diameter (85 mm at 1/10), centred on the knuckle's wheel centre plane (the rim's offset as the
+/// form gives it), turning with the knuckle about the kingpin. Inside its barrel, inboard of the
+/// hub's face (the offset outboard of the centre plane), it is open.
+#[derive(Clone, Debug)]
+pub struct WheelRoom {
+    /// The wheel's centre and its axle's way at every degree to either lock.
+    turns: Vec<(V3, V3)>,
+    /// The kingpin's point and way, and how far the wheel's centre is from it.
+    q: V3,
+    kk: V3,
+    swing: f64,
+    /// The barrel's inside radius, the bead seat's, the tire's outside.
+    pub radii: [f64; 3],
+    /// Half the rim's width, half the tire's.
+    pub halves: [f64; 2],
+    /// The hub's face, along the axle from the wheel's centre plane.
+    pub face: f64,
+}
+
+impl WheelRoom {
+    pub fn of(k: &Knuckle) -> WheelRoom {
+        use crate::geometry::{dot, norm, rotate};
+        let s = k.wheel / 85.0;
+        let (q, kk, axle) = (k.q(), k.k(), k.axle_dir());
+        let centre = add(q, scale(axle, k.wheel_offset()));
+        let steps = (k.lock.ceil() as i32).max(1);
+        let turns = (-steps..=steps)
+            .map(|i| {
+                let t = (k.lock * f64::from(i) / f64::from(steps)).to_radians();
+                (add(q, rotate(sub(centre, q), kk, t)), rotate(axle, kk, t))
+            })
+            .collect();
+        let off = sub(centre, q);
+        let swing = norm(sub(off, scale(kk, dot(off, kk))));
+        WheelRoom { turns, q, kk, swing, radii: [55.9 / 2.0 * s - 1.4, 55.9 / 2.0 * s, k.wheel / 2.0], halves: [15.0 * s, 17.5 * s], face: k.offset }
+    }
+
+    /// Whether `p` is `gap` clear of the wheel centred at `c` on the axle `a`.
+    fn clear_of(&self, p: V3, c: V3, a: V3, gap: f64) -> bool {
+        use crate::geometry::dot;
+        let rel = sub(p, c);
+        let along = dot(rel, a);
+        let r = (dot(rel, rel) - along * along).max(0.0).sqrt();
+        let [inside, seat, tire] = self.radii;
+        let [rim, tread] = self.halves;
+        let within = |half: f64| along.abs() <= half + gap;
+        let rim_hit = within(rim) && r >= inside - gap && r <= tire + gap;
+        let tire_hit = within(tread) && r >= seat - gap && r <= tire + gap;
+        // The hub's face and all outboard of it.
+        let face_hit = along >= self.face - gap && along <= tread.max(self.face) + gap && r <= tire + gap;
+        !(rim_hit || tire_hit || face_hit)
+    }
+
+    /// Whether `p` is `gap` clear of the wheel at every degree to either lock. A point further
+    /// from the circle the wheel's centre turns on than any of the wheel reaches is.
+    pub fn clear(&self, p: V3, gap: f64) -> bool {
+        use crate::geometry::{dot, norm};
+        let rel = sub(p, self.q);
+        let h = dot(rel, self.kk);
+        let rho = norm(sub(rel, scale(self.kk, h)));
+        let h0 = dot(sub(self.turns[0].0, self.q), self.kk);
+        let reach = self.radii[2].hypot(self.halves[1].max(self.face.abs())) + gap;
+        if (h - h0).hypot(rho - self.swing) > reach {
+            return true;
+        }
+        self.turns.iter().all(|(c, a)| self.clear_of(p, *c, *a, gap))
+    }
+}
+
+/// A quadrilateral's corners moved in `i` along each side's normal (counter-clockwise, rounded).
+fn inset_quad(c: &[[f64; 2]; 4], i: f64) -> Vec<[f64; 2]> {
+    let area: f64 = (0..4).map(|j| c[j][0] * c[(j + 1) % 4][1] - c[(j + 1) % 4][0] * c[j][1]).sum();
+    let pts: Vec<[f64; 2]> = if area > 0.0 { c.to_vec() } else { c.iter().rev().copied().collect() };
+    // A rectangle: each corner moves in along both its sides.
+    (0..4)
+        .map(|j| {
+            let (prev, here, next) = (pts[(j + 3) % 4], pts[j], pts[(j + 1) % 4]);
+            let unit2 = |a: [f64; 2], b: [f64; 2]| {
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let l = dx.hypot(dy).max(1e-12);
+                [dx / l, dy / l]
+            };
+            let (d1, d2) = (unit2(here, next), unit2(here, prev));
+            [round(here[0] + (d1[0] + d2[0]) * i), round(here[1] + (d1[1] + d2[1]) * i)]
+        })
+        .collect()
+}
+
+/// The side across the kingpin away from the steering arm's seat: -1 or 1 along the knuckle's
+/// across, 1 without an arm.
+fn away_from_arm(k: &Knuckle) -> f64 {
+    match k.arm_seat() {
+        Some(s) if crate::geometry::dot(sub(s, k.q()), k.across()) > 0.0 => -1.0,
+        _ => 1.0,
+    }
+}
+
+/// How far a C-hub's wing reaches past its jaw's side at most, in the jaw's widths: a chosen bound,
+/// the two wings' reach of one and a half each the C-hub had on one side (ASA needs 2.45).
+pub const WING_REACH: f64 = 3.0;
+
+/// The wing a C-hub's top jaw `jaw_r` either side of the kingpin needs, its frame lifted `lift`:
+/// the least that makes it carry across its layers what the plain jaw carries along them, on the
+/// side away from the steering arm. The width that does it falls off in a straight line, from w (1
+/// / s − 1) more at the spine to none lever (1 − s) up it, so the wing is that triangle, to the
+/// tenth of a millimetre over; no further out than [`WING_REACH`] times the jaw's width, and, with
+/// its foot, the print gap clear of the steering arm's ball, the tie rod's cup
+/// and the tie rod as the knuckle steers to either lock ([`steered`]): smaller where they come
+/// near, in proportion.
+fn chub_wings(k: &Knuckle, ctx: &Ctx, jaw_r: f64, spine_r: f64, lift: f64) -> Wings {
+    let lever = lift + k.kingpin_z - C_HUB_SPINE;
+    let share = grain::across(&ctx.printer.material).map_or(1.0, |a| a.0);
+    let w = 2.0 * jaw_r;
+    let g = gap(ctx);
+    let up10 = |x: f64| (x * 10.0 - 1e-6).ceil() / 10.0;
+    // Away from the arm's ball, across the kingpin; the other side where that leaves more.
+    let across = k.across();
+    let away = away_from_arm(k);
+    if share >= 1.0 {
+        return Wings { side: away, out: 0.0, up: 0.0, lever, times: jaw_times(w, 0.0, 0.0, lever, share), foot: 0.0, held_by: Held::Need };
+    }
+    // No further out than the longest foot is long, past the spine's side.
+    let needed = up10(w * (1.0 / share - 1.0)).min(WING_REACH * w);
+    let footed = ((foot_most(spine_r) + spine_r - jaw_r) * 10.0 + 1e-9).floor() / 10.0;
+    let (out, up) = (needed.min(footed), up10(lever * (1.0 - share)).min(lever));
+    let held = if footed < needed { Held::Foot } else { Held::Need };
+    let steered = Steered::of(k, ctx);
+    let wheel = WheelRoom::of(k);
+    // Whether a wing `f` of the full size is clear: its triangle across the jaw's thickness and its
+    // foot's top, every `step` (a quarter millimetre, or a millimetre to search), in the knuckle's
+    // frame.
+    let clear = |side: f64, f: f64, step: f64| {
+        let wing = Wings { side, out: f * out, up: f * up, lever, times: 0.0, foot: foot_length(f * out, jaw_r, spine_r), held_by: Held::Need };
+        let (o, u) = (wing.out, wing.up);
+        let mut points: Vec<V3> = Vec::new();
+        let n = ((o.max(u) / step).ceil() as i32).max(1);
+        let (slices, cells) = if step < 0.5 { (4, 8) } else { (1, 3) };
+        for ku in 0..=slices {
+            let c = k.on_axis(k.ends + g + C_HUB_JAW * f64::from(ku) / f64::from(slices));
+            for i in 0..=n {
+                for j in 0..=n {
+                    let (v, z) = (jaw_r + o * f64::from(i) / f64::from(n), C_HUB_SPINE + u * f64::from(j) / f64::from(n));
+                    if (v - jaw_r) / o.max(1e-9) + (z - C_HUB_SPINE) / u.max(1e-9) <= 1.0 + 1e-9 {
+                        points.push([c[0] + across[0] * side * v, c[1] + across[1] * side * v, z - lift]);
+                    }
+                }
+            }
+        }
+        if let Some(foot) = wing_foot(k, &wing, jaw_r, spine_r, g) {
+            for i in 0..=cells {
+                for j in 0..=cells {
+                    let (s, t) = (f64::from(i) / f64::from(cells), f64::from(j) / f64::from(cells));
+                    let lerp = |a: [f64; 2], b: [f64; 2], t: f64| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                    let p = lerp(lerp(foot[0], foot[1], s), lerp(foot[3], foot[2], s), t);
+                    points.push([p[0], p[1], C_HUB_SPINE - lift]);
+                }
+            }
+        }
+        points.iter().all(|p| wheel.clear(*p, g) && steered.as_ref().is_none_or(|st| st.least_gap(*p) >= g))
+    };
+    // Searched on the millimetre's points, then stepped in a quarter millimetre at a time until the
+    // quarter millimetre's points are clear too.
+    let fit = |side: f64| {
+        let (coarse, fine) = (|f: f64| clear(side, f, 1.0), |f: f64| clear(side, f, 0.25));
+        if coarse(1.0) && fine(1.0) {
+            return 1.0;
+        }
+        let bisect = |test: &dyn Fn(f64) -> bool, top: f64| {
+            let (mut lo, mut hi) = (0.0, top);
+            for _ in 0..10 {
+                let mid = (lo + hi) / 2.0;
+                if test(mid) {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            lo
+        };
+        let mut f = bisect(&coarse, 1.0);
+        let step = 0.25 / out.max(up).max(0.25);
+        for _ in 0..12 {
+            if f <= 0.0 || fine(f) {
+                return f.max(0.0);
+            }
+            f -= step;
+        }
+        bisect(&fine, f.max(0.0))
+    };
+    let (mut side, mut f) = (away, fit(away));
+    if f < 1.0 {
+        let other = fit(-away);
+        if other > f {
+            (side, f) = (-away, other);
+        }
+    }
+    let held_by = if f < 1.0 { Held::Clear } else { held };
+    let (out, up) = ((f * out * 10.0 + 1e-9).floor() / 10.0, (f * up * 10.0 + 1e-9).floor() / 10.0);
+    Wings { side, out, up, lever, times: jaw_times(w, out, up, lever, share), foot: foot_length(out, jaw_r, spine_r), held_by }
 }
 
 /// How far behind the knuckle's inboard face the C-hub's spine lies, for a spine `spine_r` wide

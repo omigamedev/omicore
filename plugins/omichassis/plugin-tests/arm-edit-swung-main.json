@@ -1,0 +1,84 @@
+{
+  "entry": "arm",
+  "description": "The A-arm recorded before its mount's ears were flared, swung 12 degrees on its pin, made 80 mm long: rebuilt, its mount with flared ears, joined again, swung as far",
+  "params": {
+    "length": 80,
+    "op": "1"
+  },
+  "design": "main-arm-edit-swung.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "rebuilt",
+        "record": "1",
+        "joints": [
+          "Lower arm 80 axis",
+          "Arm mount 30 mount",
+          "Hinge pin 3 x 41.6 mount"
+        ],
+        "print_faces": [
+          "Lower arm 80",
+          "Arm mount 30",
+          "Hinge pin 3 x 41.6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 12904.68
+      },
+      "bodies": [
+        {
+          "name": "Lower arm 80",
+          "volume_mm3": 9986.704,
+          "bbox": {
+            "min": [
+              -15.0,
+              -5.2871,
+              4.9672
+            ],
+            "max": [
+              15.0,
+              83.4703,
+              29.6492
+            ]
+          }
+        },
+        {
+          "name": "Arm mount 30",
+          "volume_mm3": 2636.612,
+          "bbox": {
+            "min": [
+              -22.2,
+              -15.535,
+              0.0
+            ],
+            "max": [
+              22.2,
+              3.535,
+              12.3804
+            ]
+          }
+        },
+        {
+          "name": "Hinge pin 3 x 41.6",
+          "volume_mm3": 281.3674,
+          "bbox": {
+            "min": [
+              -20.9,
+              -2.5,
+              7.7954
+            ],
+            "max": [
+              22.3,
+              2.5,
+              11.3454
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}
