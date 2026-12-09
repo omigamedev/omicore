@@ -1063,8 +1063,9 @@ fn an_older_clamp_record_without_lips_keeps_its_20_degree_lips() {
     let mut h = design(&[("print_material", json!("PLA"))]);
     let out = edit(&mut h, "motor-mount", json!({"motor": "280", "style": "clamp"}));
     assert_eq!((out["cradle_mm"]["lips_deg"].clone(), out["cradle_mm"]["walls"].clone()), (json!(17.0), json!(2.0)));
-    // A plate, and a clamp whose lips were given, recorded at format 5: as they were, no word.
-    for params in [json!({}), json!({"motor": "280", "style": "clamp", "lips": 15})] {
+    // A plate, a clamp whose lips were given, and a TT's cradle, which has no lips, recorded at
+    // format 5: as they were, no word, and no lips written into the TT's record.
+    for params in [json!({}), json!({"motor": "280", "style": "clamp", "lips": 15}), json!({"motor": "tt", "style": "clamp"})] {
         let mut h = design(&[("print_material", json!("PLA"))]);
         let made = edit(&mut h, "motor-mount", params.clone());
         h.storage["records"]["1"]["v"] = json!(5);
@@ -1073,7 +1074,11 @@ fn an_older_clamp_record_without_lips_keeps_its_20_degree_lips() {
         let out = edit(&mut h, "motor-mount", changed);
         assert_eq!(out["cradle_mm"], made["cradle_mm"], "{params}");
         assert!(!out["warnings"].to_string().contains("keeps its 20° lips"), "{params}: {}", out["warnings"]);
+        assert_eq!(out["size_mm"], made["size_mm"], "{params}");
     }
+    let mut map = json!({"motor": "tt", "style": "clamp"}).as_object().unwrap().clone();
+    assert_eq!(crate::older("motor-mount", 5, &mut map, &crate::entries::motor::entry()), None);
+    assert!(!map.contains_key("lips"));
 }
 
 
@@ -1214,30 +1219,43 @@ const ACCEPTED_WEAK: &[Accepted] = &[
     ("Servo horn 15T", "the hub, from the spline down to the arm", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"spline\":\"15t\""], "a 15T feather spline on a standard servo, asked for: the hub grows only to 8.9 mm, short of the arm's innermost hole as main lays it, and the 20 kg·cm stall puts 15 MPa of shear across its layers; the reply says so; the standard's own 25T spline is sized (#85)"),
     ("Battery holder 1x18650", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
     ("Battery holder 1x21700", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 1xAA", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
     ("Battery holder 1xcustom", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
     ("Battery holder 2S2P AA", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
     ("Battery holder 2S4P AA", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
-    ("Battery holder 2x14500", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA-CF", "PC"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
-    ("Battery holder 2x16340", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA-CF", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
-    ("Battery holder 2x18650", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PLA", "PC"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2x14500", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA-CF", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2x14500", "the side walls, twisted as their lips flex", &["PETG", "PLA", "ABS", "ASA"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, twist the walls past what their layers hold across them: the reply gives the shear and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2x16340", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PLA", "PC"], &["\"cover\":\"lid\""], "two 16340 side by side open the wall between them by the whole reach, which strains it past the 1% PLA and PC take again and again; thicker it strains more, so no walls fit: the reply gives the strain and warns, naming fewer degrees of lip; #85"),
+    ("Battery holder 2x16340", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2x16340", "the side walls, twisted as their lips flex", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, twist the walls past what their layers hold across them: the reply gives the shear and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2x18650", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA-CF", "PC"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
     ("Battery holder 2x18650", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
-    ("Battery holder 2x21700", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PLA", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2x18650", "the side walls, twisted as their lips flex", &["PLA", "ABS", "ASA"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, twist the walls past what their layers hold across them: the reply gives the shear and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2x21700", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA-CF", "PC"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
     ("Battery holder 2x21700", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
-    ("Battery holder 2xAA", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA-CF", "PC"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2x21700", "the side walls, twisted as their lips flex", &["PLA", "ABS", "ASA"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, twist the walls past what their layers hold across them: the reply gives the shear and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2xAA", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA-CF", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
     ("Battery holder 2xAA", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
-    ("Battery holder 2xAAA", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA-CF", "PC"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2xAA", "the side walls, twisted as their lips flex", &["PETG", "PLA", "ABS", "ASA"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, twist the walls past what their layers hold across them: the reply gives the shear and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2xAAA", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA-CF", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
     ("Battery holder 2xAAA", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
-    ("Battery holder 2xC", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PLA", "PC"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2xAAA", "the side walls, twisted as their lips flex", &["PLA", "ABS", "ASA"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, twist the walls past what their layers hold across them: the reply gives the shear and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2xC", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA-CF", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
     ("Battery holder 2xC", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
-    ("Battery holder 2xD", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PLA", "PC"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2xC", "the side walls, twisted as their lips flex", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, twist the walls past what their layers hold across them: the reply gives the shear and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2xD", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA-CF", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
     ("Battery holder 2xD", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
-    ("Battery holder 2xcustom", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA-CF", "PC"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2xD", "the side walls, twisted as their lips flex", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, twist the walls past what their layers hold across them: the reply gives the shear and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2xcustom", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA-CF", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
     ("Battery holder 2xcustom", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 2xcustom", "the side walls, twisted as their lips flex", &["PETG", "PLA", "ABS", "ASA"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, twist the walls past what their layers hold across them: the reply gives the shear and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 4S2P 14500", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
     ("Battery holder 4S2P 18650", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
     ("Battery holder 4S2P 21700", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
     ("Battery holder 4S2P AA", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
     ("Battery holder 4S2P C", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
     ("Battery holder 4S2P D", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 4S2P custom", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
     ("Battery holder 8xAA", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
 ];
 
@@ -1516,12 +1534,12 @@ fn the_standing_parts_are_sized_for_their_loads() {
     // Two AA cells side by side, a printed spring at each's − end: webs past the springs' cavities
     // tie the floor under the cells to the walls, which spares more than walls free to the end
     // walls would. The outer walls twist as well as bend, softer, and the wall between the rows
-    // takes less of the give: 0.56% of the 1.6% PETG takes, the cells held to 29 g, friction
-    // counted.
+    // takes less of the give: 0.73% of the 1.6% PETG takes, the cells held to 38 g, friction
+    // counted, and the twist shears them 2.9 MPa of the 9.2 PETG holds across its layers.
     let (_, out) = built("battery", json!({}));
     assert_eq!(
         out["lips"],
-        json!({"reach_mm": 0.272782, "walls_give_mm": [0.428192, 0.117373], "slits_mm": 0.7, "slit_stretches_mm": [[-18.727, 18.727]], "lipped_mm": [14.723334], "strain_pct": 0.56, "material_takes_pct": 1.6, "hold_cells_to_g": 29.4})
+        json!({"reach_mm": 0.272782, "walls_give_mm": [0.391494, 0.15407], "slits_mm": 0.7, "slit_stretches_mm": [[-18.727, 18.727]], "lipped_mm": [14.723334], "strain_pct": 0.73, "material_takes_pct": 1.6, "hold_cells_to_g": 38.6, "twist_shear_mpa": 2.9})
     );
     let lines = &out["layer_lines"][0];
     assert!(lines["strong"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().starts_with("the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells: ")));
@@ -1707,6 +1725,27 @@ fn a_printed_horn_keeps_the_holes_main_gives_it() {
 /// fail and the load is short.
 #[test]
 fn a_holders_lips_hold_each_cell_alike_and_warn_where_they_cannot() {
+    // The holders whose lips do not fit, and the walls that would: material, cell, contact,
+    // cover, layout, series x parallel.
+    const FAILS: &[&str] = &[
+        "ASA 16340 spring lid side 3x1: no walls fit",
+        "ASA d leaf none side 3x1: 2.5 mm walls fit",
+        "ASA d spring none side 3x1: 2.5 mm walls fit",
+        "PETG d leaf none side 3x1: 2.6 mm walls fit",
+        "PETG d spring none side 3x1: 2.5 mm walls fit",
+        "PLA 16340 leaf lid side 3x1: no walls fit",
+        "PLA 16340 leaf none side 3x1: no walls fit",
+        "PLA 16340 spring lid side 2x1: no walls fit",
+        "PLA 16340 spring lid side 3x1: no walls fit",
+        "PLA 16340 spring none side 3x1: no walls fit",
+        "PLA c leaf lid side 3x1: no walls fit",
+        "PLA c leaf none side 3x1: no walls fit",
+        "PLA c spring lid side 3x1: no walls fit",
+        "PLA c spring none side 3x1: no walls fit",
+        "PLA d leaf none side 3x1: no walls fit",
+        "PLA d spring lid side 3x1: no walls fit",
+        "PLA d spring none side 3x1: no walls fit",
+    ];
     let mut fails = Vec::new();
     for material in ["PETG", "PLA", "ASA"] {
         for cell in choices("battery", "cell") {
@@ -1730,14 +1769,27 @@ fn a_holders_lips_hold_each_cell_alike_and_warn_where_they_cannot() {
                             in_line.push((series, strain, hold, label.clone()));
                         }
                         let warnings: Vec<&str> = out["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-                        let snap = weak_lines(&out).into_iter().any(|(_, l)| l.starts_with("the side walls, flexed out by the lips"));
+                        let weak = weak_lines(&out);
+                        let snap = weak.iter().any(|(_, l)| l.starts_with("the side walls, flexed out by the lips"));
+                        let twisted = weak.iter().any(|(_, l)| l.starts_with("the side walls, twisted as their lips flex"));
                         let over = strain > takes;
                         let loose = cover == "none" && hold < layers::KNOCK;
+                        // The twist's shear, rounded up to a tenth, against what the layers hold.
+                        let (shear, holds) = (lips["twist_shear_mpa"].as_f64().unwrap(), layers::twist_holds(material).unwrap());
+                        assert!(shear <= holds + 0.1 || twisted, "{label}: {shear} MPa of {holds}");
+                        assert!(shear > holds || !twisted, "{label}: {shear} MPa of {holds}");
                         assert_eq!(snap, over || loose, "{label}: {strain}% of {takes}%, {hold} g");
                         assert_eq!(warnings.iter().any(|w| w.contains("more than") && w.contains("takes again and again")), over, "{label}: {warnings:?}");
+                        assert_eq!(warnings.iter().any(|w| w.contains("holds twisted across them")), twisted, "{label}: {warnings:?}");
                         assert_eq!(warnings.iter().any(|w| w.contains("under the 20 g of a hard landing or a tumble")), loose, "{label}: {warnings:?}");
-                        if over || loose {
-                            fails.push(label);
+                        // Walls grown for the lips are at most the clamp's 2.4 mm; those that fail
+                        // name the walls that would fit.
+                        let walls = out["print"]["walls_mm"].as_f64().unwrap();
+                        assert!(walls <= 2.4 + 1e-9, "{label}: {walls} mm walls");
+                        if over || loose || twisted {
+                            // The walls that would fit, where some 2 mm thicker do.
+                            let named = warnings.iter().find_map(|w| w.split_once("walls of ").and_then(|(_, x)| x.split_once(" mm")).map(|(x, _)| x.to_string()));
+                            fails.push(format!("{material} {cell} {contact} {cover} {layout} {series}x{parallel}: {}", named.map_or("no walls fit".into(), |w| format!("{w} mm walls fit"))));
                         }
                     }
                     // One to four in line: the same strain and hold.
@@ -1748,8 +1800,10 @@ fn a_holders_lips_hold_each_cell_alike_and_warn_where_they_cannot() {
             }
         }
     }
-    // Walls too thin for the lips to hold D cells with no cover grow. What stays weak: three rows
-    // side by side of the larger cells, whose middle cell opens the two walls between rows by
-    // the whole reach while the outer rows' cells, held by walls that twist, need long lips.
-    assert!(fails.iter().all(|f| f.contains("\"layout\":\"side\",\"parallel\":1,\"series\":3")), "{fails:#?}");
+    // Side walls too thin for the lips to fit grow, up to 2.4 mm. What stays weak: three rows side
+    // by side of D cells, whose outer walls would need 2.5 or 2.6 mm, and rows of C, D and 16340
+    // in PLA, whose middle cell opens the two walls between rows by the whole reach: thicker,
+    // they strain more, so no walls fit and the reply asks for fewer degrees of lip.
+    fails.sort();
+    assert_eq!(fails, FAILS, "{fails:#?}");
 }

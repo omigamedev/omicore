@@ -68,9 +68,11 @@ pub const EDIT: omicore::edit::Edit = omicore::edit::Edit::new(&META, &EDITABLE,
 
 /// What a record of an older format meant ([`omicore::edit::Older`]). Format 5 or less: a motor
 /// clamp whose lips a script left out had 20° lips, the default then; it keeps them, and the edit
-/// says how to have the steepest its walls take.
+/// says how to have the steepest its walls take. A TT's cradle, which has no lips, is left as it is.
 pub fn older(entry: &str, format: u64, map: &mut serde_json::Map<String, serde_json::Value>, _: &omicore::schema::Entry) -> Option<String> {
-    let clamp = entry == "motor-mount" && map.get("style").and_then(serde_json::Value::as_str) == Some("clamp");
+    let motor = map.get("motor").and_then(serde_json::Value::as_str).unwrap_or("540");
+    let lipped = motors::motor(motor).is_none_or(|m| !matches!(m.kind, motors::Kind::Tt | motors::Kind::Outrunner));
+    let clamp = entry == "motor-mount" && map.get("style").and_then(serde_json::Value::as_str) == Some("clamp") && lipped;
     if format >= 6 || !clamp || map.contains_key("lips") {
         return None;
     }

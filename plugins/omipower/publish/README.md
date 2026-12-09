@@ -117,14 +117,22 @@ above that, weld the cells into a pack with a BMS.
   each with a quarter to spare where a stretch does; beside a printed spring a web past its
   cavity ties the floor to the walls where that spares more, and past a side wire hole in front
   of its pusher. An outer wall, its foot freed by the slit, twists as well as bends as the lip
-  pushes it, so it gives more easily and holds less; the hold counts the lip's friction on the
-  cell, 0.2, which is about half of it. The reply gives the strain and the hold
-  (`hold_cells_to_g`, the knock at which the lips let a cell go): 2 AA side by side 0.56% of
-  PETG's 1.6% and 29 g; AA in line 0.45% and 26 g, however many. With no cover, side walls too
-  thin for the lips to hold the cells grow, up to 2 mm, the base's holes staying where the walls
-  you gave put them: D cells in line take 1.9 mm in PETG, and the reply says so. It warns past
-  either: three rows side by side of the larger cells strain the walls between the rows more
-  than PLA's 1% (and PETG's round 18650 button tops). Rows side by side share contact plates
+  pushes it, so it gives more easily and holds less, and the twist shears it across its layers;
+  the hold counts the lip's friction on the cell, 0.2, which is about half of it. The reply gives
+  the strain, the hold (`hold_cells_to_g`, the knock at which the lips let a cell go) and the
+  twist's shear (`twist_shear_mpa`, against the 9.2 MPa PETG holds twisted across its layers, 11
+  in PLA, 5.8 in ABS and ASA): 2 AA side by side 0.73% of PETG's 1.6%, 38 g and 2.9 MPa; AA in
+  line on coil springs 0.53%, 26 g and 2 MPa, however many. Side walls too thin for the lips to
+  fit grow by tenths, up to 2.4 mm (a motor clamp's walls), the end walls, the length and the
+  base's holes staying where the walls you gave put them, and the reply says so. From 1.6 mm,
+  with no cover: D cells to 1.7 to 2.3 mm in line, 2S2P and two side by side (in PLA only 2S2P,
+  2.2 mm; in PA three side by side too); 21700 to 2.2 to 2.4 mm three side by side, and 2S2P in
+  PC; C to 1.7 to 2.1 mm three side by side in PETG, PA-CF and PC; 18650 to 1.8 to 2 mm three side
+  by side in PC. Past 2.4 mm the walls stay as you gave them and the reply warns, naming the walls
+  that would fit, fewer degrees of lip and a lid or a strap: three D side by side in PETG, ABS
+  and ASA (2.5 or 2.6 mm), and in PLA rows side by side of C, D and 16340, and three 16340 under
+  a lid in ASA, whose middle cell opens the two walls between the rows by the whole reach, so
+  thicker they strain more and no walls fit. Rows side by side share contact plates
   notched over the walls between them.
 - **Cover**: none, a **printed slide lid** that slides along X into 45° grooves near the top of the
   side walls (from the + end), or **strap slots** in flanges either side for a hook-and-loop strap:
