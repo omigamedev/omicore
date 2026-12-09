@@ -20,12 +20,12 @@
     "model": {
       "body_count": 2,
       "total": {
-        "volume_mm3": 121783.1
+        "volume_mm3": 122449.2
       },
       "bodies": [
         {
           "name": "Motor bracket Brushless 42 mm",
-          "volume_mm3": 18553.51,
+          "volume_mm3": 19219.57,
           "bbox": {
             "min": [
               -44.4,

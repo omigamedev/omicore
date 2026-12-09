@@ -185,7 +185,8 @@ fn a_battery_holder_is_one_component_with_cradles_contacts_and_printed_springs()
     assert_eq!(&names[..5], ["parameters.list", "document.inspect", "component.list", "plugin.preview", "component.create"]);
     assert_eq!(out["components"], json!(["Battery holder 2xAA"]));
     assert_eq!(h.args("component.create")[0], &json!({"name": "Battery holder 2xAA", "parent": 0, "grounded": false}));
-    // The body, its base with the grid's holes, the cradles along X, the springs' cavities and the
+    // The body, its base with the grid's holes, the cradles along X, the slits that free the side
+    // walls and the cradles' sides cut straight outside the lips, the springs' cavities and the
     // springs themselves, the plates' slots, the wires' holes, then the bed chamfer.
     assert_eq!(
         features(&h),
@@ -196,6 +197,12 @@ fn a_battery_holder_is_one_component_with_cradles_contacts_and_printed_springs()
             "Battery holder 2xAA base",
             "Battery holder 2xAA cradles profile",
             "Battery holder 2xAA cradles",
+            "Battery holder 2xAA lip slits profile",
+            "Battery holder 2xAA lip slits",
+            "Battery holder 2xAA lip slit steps profile",
+            "Battery holder 2xAA lip slit steps",
+            "Battery holder 2xAA straight sides profile",
+            "Battery holder 2xAA straight sides",
             "Battery holder 2xAA spring cavities profile",
             "Battery holder 2xAA spring cavities",
             "Battery holder 2xAA printed springs profile",
@@ -1036,6 +1043,45 @@ fn every_entry_is_editable_and_edit_part_opens_the_form_that_made_a_part() {
     assert_eq!(h.forms[0], ("servo-mount".to_string(), json!({"servo": "micro", "horn": "printed", "op": "1"})));
 }
 
+/// A motor clamp recorded before its lips were left to it (format 5) by a script that left them out
+/// had 20° lips: an edit keeps them, and says how to have the steepest its walls take. A clamp of
+/// this version that leaves them out takes the steepest up to 20° whose walls take the snap and the
+/// knock, 17° in PLA round a 280; and another mount of format 5 is read as it was.
+#[test]
+fn an_older_clamp_record_without_lips_keeps_its_20_degree_lips() {
+    let mut h = design(&[("print_material", json!("PLA"))]);
+    edit(&mut h, "motor-mount", json!({"motor": "280", "style": "clamp"}));
+    h.storage["records"]["1"]["v"] = json!(5);
+    let out = edit(&mut h, "motor-mount", json!({"motor": "280", "style": "clamp", "grid": "toy", "op": "1"}));
+    assert_eq!(out["cradle_mm"]["lips_deg"], json!(20.0), "{out}");
+    assert!(out["warnings"].to_string().contains("the clamp keeps its 20° lips, the default when it was made"), "{}", out["warnings"]);
+    // Edited again, its record is this version's, and keeps the lips it was spelled out as.
+    let out = edit(&mut h, "motor-mount", json!({"grid": "omi", "op": "1"}));
+    assert_eq!(out["cradle_mm"]["lips_deg"], json!(20.0));
+    assert!(!out["warnings"].to_string().contains("keeps its 20° lips"), "{}", out["warnings"]);
+    // A clamp of this version with no lips given takes the steepest its walls take.
+    let mut h = design(&[("print_material", json!("PLA"))]);
+    let out = edit(&mut h, "motor-mount", json!({"motor": "280", "style": "clamp"}));
+    assert_eq!((out["cradle_mm"]["lips_deg"].clone(), out["cradle_mm"]["walls"].clone()), (json!(17.0), json!(2.0)));
+    // A plate, a clamp whose lips were given, and a TT's cradle, which has no lips, recorded at
+    // format 5: as they were, no word, and no lips written into the TT's record.
+    for params in [json!({}), json!({"motor": "280", "style": "clamp", "lips": 15}), json!({"motor": "tt", "style": "clamp"})] {
+        let mut h = design(&[("print_material", json!("PLA"))]);
+        let made = edit(&mut h, "motor-mount", params.clone());
+        h.storage["records"]["1"]["v"] = json!(5);
+        let mut changed = params.clone();
+        changed["op"] = json!("1");
+        let out = edit(&mut h, "motor-mount", changed);
+        assert_eq!(out["cradle_mm"], made["cradle_mm"], "{params}");
+        assert!(!out["warnings"].to_string().contains("keeps its 20° lips"), "{params}: {}", out["warnings"]);
+        assert_eq!(out["size_mm"], made["size_mm"], "{params}");
+    }
+    let mut map = json!({"motor": "tt", "style": "clamp"}).as_object().unwrap().clone();
+    assert_eq!(crate::older("motor-mount", 5, &mut map, &crate::entries::motor::entry()), None);
+    assert!(!map.contains_key("lips"));
+}
+
+
 #[test]
 fn a_battery_holder_moved_and_opened_is_changed_where_it_is_its_lid_still_sliding() {
     use crate::model::Place;
@@ -1138,4 +1184,626 @@ fn merge(into: &mut Value, from: &Value) {
     for (k, v) in from.as_object().unwrap() {
         into[k] = v.clone();
     }
+}
+
+// ---- Layer lines ------------------------------------------------------------------------------
+
+/// The weak loads OmiPower keeps, each a body's exact name, the exact words of its load (its line
+/// up to the first ": "), the materials it is weak in, the inputs of the runs it is weak in as the
+/// sweep's labels spell them (none: any run), and why, with the issue that schedules its fix. A
+/// load accepted for lips asked steeper than the default is keyed on them, so the same holder at
+/// the default lips turning weak fails the sweep.
+type Accepted = (&'static str, &'static str, &'static [&'static str], &'static [&'static str], &'static str);
+
+/// [`Accepted`] loads.
+const ACCEPTED_WEAK: &[Accepted] = &[
+    ("Servo mount standard", "the printed pins, the ears pushing on them", &["PETG", "PLA", "ABS", "ASA", "PA", "PC"], &[], "printed pins only locate the ears (the form says so): at stall, with the horn 10 mm out, they bend off across their layers; the reply says so and names the servo's screws, the other fixing, which cut their thread in pilots standing along the layers; #85: a steel pin through each ear"),
+    ("Servo mount micro", "the printed pins, the ears pushing on them", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &[], "as the standard servo's ear mount's (#85)"),
+    ("Servo bracket standard", "the printed pins, the ears pushing on them", &["PETG", "PLA", "ABS", "ASA", "PA", "PC"], &[], "as the standard servo's ear mount's (#85)"),
+    ("Servo bracket micro", "the printed pins, the ears pushing on them", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &[], "as the standard servo's ear mount's (#85)"),
+    ("Motor clamp 130", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":20", "\"lips\":23", "\"lips\":24", "\"lips\":25", "\"lips\":26", "\"lips\":28", "\"lips\":30", "\"lips\":45"], "lips asked steeper than its walls take: PETG from 23°; PLA from 20°; ABS from 20°; ASA from 20°; PA from 45°; PA-CF from 24°; PC from 20°. The reply names the steepest they take; left to it, the clamp takes the steepest up to 20° whose walls, 1.6 mm or more, take the snap and the knock, and none is weak. Even walls two lines thick strain more than the material takes at these (#85)"),
+    ("Motor clamp 180", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":20", "\"lips\":23", "\"lips\":24", "\"lips\":25", "\"lips\":26", "\"lips\":28", "\"lips\":30", "\"lips\":45"], "as the 130's clamp's: PETG from 23°; PLA from 20°; ABS from 20°; ASA from 20°; PA from 45°; PA-CF from 24°; PC from 20° (#85)"),
+    ("Motor clamp 25D", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":20", "\"lips\":23", "\"lips\":24", "\"lips\":25", "\"lips\":26", "\"lips\":28", "\"lips\":30", "\"lips\":45"], "as the 130's clamp's: PETG from 24°; PLA from 20°; ABS from 20°; ASA from 20°; PA from 45°; PA-CF from 25°; PC from 20° (#85)"),
+    ("Motor clamp 280", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":20", "\"lips\":23", "\"lips\":24", "\"lips\":25", "\"lips\":26", "\"lips\":28", "\"lips\":30", "\"lips\":45"], "as the 130's clamp's: PETG from 24°; PLA from 20°; ABS from 20°; ASA from 20°; PA from 45°; PA-CF from 24°; PC from 20° (#85)"),
+    ("Motor clamp 37D", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":20", "\"lips\":23", "\"lips\":24", "\"lips\":25", "\"lips\":26", "\"lips\":28", "\"lips\":30", "\"lips\":45"], "as the 130's clamp's: PETG from 25°; PLA from 23°; ABS from 20°; ASA from 20°; PA from 45°; PA-CF from 26°; PC from 20° (#85)"),
+    ("Motor clamp 380", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":20", "\"lips\":23", "\"lips\":24", "\"lips\":25", "\"lips\":26", "\"lips\":28", "\"lips\":30", "\"lips\":45"], "as the 130's clamp's: PETG from 24°; PLA from 20°; ABS from 20°; ASA from 20°; PA from 45°; PA-CF from 25°; PC from 20° (#85)"),
+    ("Motor clamp 445", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":20", "\"lips\":23", "\"lips\":24", "\"lips\":25", "\"lips\":26", "\"lips\":28", "\"lips\":30", "\"lips\":45"], "as the 130's clamp's: PETG from 25°; PLA from 23°; ABS from 20°; ASA from 20°; PA from 45°; PA-CF from 26°; PC from 20° (#85)"),
+    ("Motor clamp 540", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":20", "\"lips\":23", "\"lips\":24", "\"lips\":25", "\"lips\":26", "\"lips\":28", "\"lips\":30", "\"lips\":45"], "as the 130's clamp's: PETG from 25°; PLA from 23°; ABS from 20°; ASA from 20°; PA from 45°; PA-CF from 26°; PC from 20° (#85)"),
+    ("Motor clamp 550", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":20", "\"lips\":23", "\"lips\":24", "\"lips\":25", "\"lips\":26", "\"lips\":28", "\"lips\":30", "\"lips\":45"], "as the 130's clamp's: PETG from 24°; PLA from 23°; ABS from 20°; ASA from 20°; PA from 45°; PA-CF from 28°; PC from 20° (#85)"),
+    ("Motor clamp 775", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":15", "\"lips\":20", "\"lips\":23", "\"lips\":24", "\"lips\":25", "\"lips\":26", "\"lips\":28", "\"lips\":30", "\"lips\":45"], "as the 130's clamp's: PETG from 23°; PLA from 20°; ABS from 15°; ASA from 15°; PA from 45°; PA-CF from 28°; PC from 20° (#85)"),
+    ("Motor clamp Brushless 2845", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":20", "\"lips\":23", "\"lips\":24", "\"lips\":25", "\"lips\":26", "\"lips\":28", "\"lips\":30", "\"lips\":45"], "as the 130's clamp's: PETG from 24°; PLA from 23°; ABS from 20°; ASA from 20°; PA from 45°; PA-CF from 25°; PC from 20° (#85)"),
+    ("Motor clamp Brushless 42 mm", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":20", "\"lips\":23", "\"lips\":24", "\"lips\":25", "\"lips\":26", "\"lips\":28", "\"lips\":30", "\"lips\":45"], "as the 130's clamp's: PETG from 23°; PLA from 20°; ABS from 20°; ASA from 20°; PA from 45°; PA-CF from 28°; PC from 20° (#85)"),
+    ("Motor clamp Brushless 540", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":20", "\"lips\":23", "\"lips\":24", "\"lips\":25", "\"lips\":26", "\"lips\":28", "\"lips\":30", "\"lips\":45"], "as the 130's clamp's: PETG from 25°; PLA from 23°; ABS from 20°; ASA from 20°; PA from 45°; PA-CF from 26°; PC from 20° (#85)"),
+    ("Motor clamp N20", "the walls' lips, flexed out as the motor snaps in", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":20", "\"lips\":23", "\"lips\":24", "\"lips\":25", "\"lips\":26", "\"lips\":28", "\"lips\":30", "\"lips\":45"], "as the 130's clamp's: PETG from 23°; PLA from 23°; ABS from 20°; ASA from 20°; PA from 45°; PA-CF from 24°; PC from 20° (#85)"),
+    ("Battery holder 2x9V", "the pockets' walls, a block knocked against them", &["ABS", "ASA"], &[], "walls of 1.2 mm, asked for, thinner than the 1.6 mm default, which carries the knock in every material: in ABS and ASA they bend across their layers past the 11.6 MPa those hold; #85"),
+    ("Servo horn 15T", "the hub, from the spline down to the arm", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"spline\":\"15t\""], "a 15T feather spline on a standard servo, asked for: the hub grows only to 8.9 mm, short of the arm's innermost hole as main lays it, and the 20 kg·cm stall puts 15 MPa of shear across its layers; the reply says so; the standard's own 25T spline is sized (#85)"),
+    ("Battery holder 1x18650", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 1x21700", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 1xAA", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 1xcustom", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 2S2P AA", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 2S4P AA", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 2x14500", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA-CF", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2x14500", "the side walls, twisted as their lips flex", &["PETG", "PLA", "ABS", "ASA"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, twist the walls past what their layers hold across them: the reply gives the shear and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2x16340", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PLA", "PC"], &["\"cover\":\"lid\""], "two 16340 side by side open the wall between them by the whole reach, which strains it past the 1% PLA and PC take again and again; thicker it strains more, so no walls fit: the reply gives the strain and warns, naming fewer degrees of lip; #85"),
+    ("Battery holder 2x16340", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2x16340", "the side walls, twisted as their lips flex", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, twist the walls past what their layers hold across them: the reply gives the shear and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2x18650", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA-CF", "PC"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2x18650", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 2x18650", "the side walls, twisted as their lips flex", &["PLA", "ABS", "ASA"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, twist the walls past what their layers hold across them: the reply gives the shear and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2x21700", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA-CF", "PC"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2x21700", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 2x21700", "the side walls, twisted as their lips flex", &["PLA", "ABS", "ASA"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, twist the walls past what their layers hold across them: the reply gives the shear and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2xAA", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA-CF", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2xAA", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 2xAA", "the side walls, twisted as their lips flex", &["PETG", "PLA", "ABS", "ASA"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, twist the walls past what their layers hold across them: the reply gives the shear and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2xAAA", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA-CF", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2xAAA", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 2xAAA", "the side walls, twisted as their lips flex", &["PLA", "ABS", "ASA"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, twist the walls past what their layers hold across them: the reply gives the shear and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2xC", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA-CF", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2xC", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 2xC", "the side walls, twisted as their lips flex", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, twist the walls past what their layers hold across them: the reply gives the shear and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2xD", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA-CF", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2xD", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 2xD", "the side walls, twisted as their lips flex", &["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, twist the walls past what their layers hold across them: the reply gives the shear and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2xcustom", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["PETG", "PLA", "ABS", "ASA", "PA-CF", "PC"], &["\"lips\":30", "\"lips\":45"], "lips of 30° or 45°, asked for, not the 20° default, flex the walls past what the material takes again and again: the reply gives the strain and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 2xcustom", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 2xcustom", "the side walls, twisted as their lips flex", &["PETG", "PLA", "ABS", "ASA"], &["\"lips\":45"], "lips of 45°, asked for, not the 20° default, twist the walls past what their layers hold across them: the reply gives the shear and warns, naming fewer degrees and a cover; #85"),
+    ("Battery holder 4S2P 14500", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 4S2P 18650", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 4S2P 21700", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 4S2P AA", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 4S2P C", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 4S2P D", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 4S2P custom", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+    ("Battery holder 8xAA", "the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells", &["TPU"], &[], "TPU walls are too soft to hold the cells against the knock with no cover: the reply gives the hold and warns, naming a cover; #85"),
+];
+
+/// The scales the sweep runs every entry's defaults at.
+const SWEEP_SCALES: [&str; 11] = ["5", "6", "8", "12", "14", "16", "18", "20", "24", "28", "32"];
+
+/// The sweep's runs that are refused, as the form refuses them: each a run's label. None: every
+/// scale takes every entry's defaults and its largest, and the presets are built as the form
+/// offers them.
+const SWEEP_REFUSED: &[&str] = &[];
+
+/// The materials a printer profile offers, besides the default PETG: the sweep runs every run in
+/// each.
+const SWEEP_MATERIALS: [&str; 7] = ["PLA", "ABS", "ASA", "PA", "PA-CF", "PC", "TPU"];
+
+/// The values a choice field of `entry` offers.
+fn choices(entry: &str, key: &str) -> Vec<&'static str> {
+    let e = entries::find(entry).unwrap();
+    match &e.fields.iter().find(|f| f.key == key).unwrap().ty {
+        schema::Ty::Choice { options, .. } => options.iter().map(|o| o.value).collect(),
+        _ => panic!("{entry} {key} is not a choice"),
+    }
+}
+
+/// A run of the sweep: its label, the entry, its inputs, and the design's parameters it runs in.
+type SweepRun = (String, &'static str, Value, Vec<(&'static str, String)>);
+
+/// Every run the layer-lines sweep makes: each entry's defaults; every host case's inputs (at its
+/// design's printer), but edits, refusals and recorded designs; each entry's defaults and its
+/// largest at every scale; every preset an entry offers (every cell, motor, servo and pack) with
+/// every way to mount, contact, cover and fix it; and the sizes a verdict depends on. Each in the
+/// default material, and again in every other [`SWEEP_MATERIALS`] names.
+fn sweep_runs() -> Vec<SweepRun> {
+    let mut runs: Vec<SweepRun> = Vec::new();
+    let mut add = |entry: &'static str, params: Value, design: Vec<(&'static str, String)>| {
+        let at = design.iter().find(|(k, _)| *k == "omi_scale").map(|(_, v)| format!(" at 1/{v}")).unwrap_or_default();
+        runs.push((format!("{entry} {params}{at}"), entry, params, design));
+    };
+    for e in entries::all() {
+        add(e.name, json!({}), vec![]);
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("plugin-tests");
+    let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(Result::ok).map(|f| f.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+    files.sort();
+    for path in files {
+        let case: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let design = case.get("design").and_then(Value::as_str).unwrap_or_default();
+        let entry = entries::all().into_iter().map(|e| e.name).find(|n| Some(*n) == case["entry"].as_str());
+        let Some(entry) = entry else { continue };
+        if case["expect"].get("error").is_some() || design.starts_with("recorded-") {
+            continue;
+        }
+        let params = case["params"].clone();
+        match design {
+            "" => add(entry, params, vec![]),
+            "elephant-foot-0.3.sc" => add(entry, params, vec![("print_elephant_foot", "0.3".into())]),
+            other => panic!("{}: a design the sweep does not know, {other}", path.display()),
+        }
+    }
+    for scale in SWEEP_SCALES {
+        for (entry, params) in [
+            ("battery", json!({})),
+            ("battery", json!({"cell": "18650-any", "contact": "spring", "parallel": 2, "cover": "lid"})),
+            ("tray", json!({})),
+            ("tray", json!({"style": "box"})),
+            ("motor-mount", json!({})),
+            ("motor-mount", json!({"style": "bracket"})),
+            ("motor-mount", json!({"style": "clamp", "motor": "280"})),
+            ("servo-mount", json!({"fixing": "screws"})),
+            ("servo-mount", json!({"style": "bracket", "fixing": "screws", "horn": "adaptor"})),
+        ] {
+            add(entry, params, vec![("omi_scale", scale.to_string())]);
+        }
+    }
+    for cell in choices("battery", "cell") {
+        // A contact the form refuses for a cell (a printed spring for a Li-ion, a leaf for 18650s
+        // of every top) is left out: its refusal is another test's.
+        let takes = |contact: &str| build(&mut Fake::default(), "battery", json!({"cell": cell, "contact": contact})).is_ok();
+        for contact in choices("battery", "contact").into_iter().filter(|c| takes(c)) {
+            for cover in choices("battery", "cover") {
+                for exit in choices("battery", "wire_exit") {
+                    add("battery", json!({"cell": cell, "contact": contact, "cover": cover, "wire_exit": exit}), vec![]);
+                }
+            }
+        }
+        for lips in [0, 30, 45] {
+            add("battery", json!({"cell": cell, "contact": "spring", "lips": lips}), vec![]);
+        }
+        add("battery", json!({"cell": cell, "contact": "spring", "layout": "line", "series": 4, "parallel": 2}), vec![]);
+    }
+    for (series, parallel) in [(1, 1), (8, 1), (2, 4), (4, 2)] {
+        add("battery", json!({"series": series, "parallel": parallel}), vec![]);
+        add("battery", json!({"series": series, "parallel": parallel, "cover": "strap", "grid": "none"}), vec![]);
+    }
+    for motor in choices("motor-mount", "motor") {
+        let m = motors::motor(motor);
+        for style in choices("motor-mount", "style") {
+            // The styles the form refuses a motor are refused before anything is built.
+            let fits = match (style, m) {
+                ("clamp", Some(m)) => m.kind != motors::Kind::Outrunner,
+                (_, Some(m)) => m.bolts(),
+                _ => true,
+            };
+            if fits {
+                add("motor-mount", json!({"motor": motor, "style": style}), vec![]);
+            }
+        }
+        if m.is_some_and(|m| m.bolts()) {
+            add("motor-mount", json!({"motor": motor, "style": "bracket", "thickness": 2}), vec![]);
+            add("motor-mount", json!({"motor": motor, "style": "bracket", "thickness": 10}), vec![]);
+        }
+        if m.is_some_and(|m| m.kind != motors::Kind::Outrunner && m.kind != motors::Kind::Tt) {
+            for lips in [0, 15, 20, 23, 24, 25, 26, 28, 30, 45] {
+                add("motor-mount", json!({"motor": motor, "style": "clamp", "lips": lips}), vec![]);
+            }
+        }
+    }
+    for servo in choices("servo-mount", "servo") {
+        for style in choices("servo-mount", "style") {
+            for fixing in choices("servo-mount", "fixing") {
+                for horn in choices("servo-mount", "horn") {
+                    add("servo-mount", json!({"servo": servo, "style": style, "fixing": fixing, "horn": horn}), vec![]);
+                }
+                add("servo-mount", json!({"servo": servo, "style": style, "fixing": fixing, "thickness": 2}), vec![]);
+                add("servo-mount", json!({"servo": servo, "style": style, "fixing": fixing, "thickness": 10, "grid": "toy"}), vec![]);
+            }
+        }
+        for spline in choices("servo-mount", "spline") {
+            add("servo-mount", json!({"servo": servo, "fixing": "screws", "horn": "printed", "spline": spline}), vec![]);
+        }
+    }
+    for pack in choices("tray", "pack") {
+        for style in choices("tray", "style") {
+            for notch in choices("tray", "lead_notch") {
+                add("tray", json!({"pack": pack, "style": style, "lead_notch": notch}), vec![]);
+            }
+            // Thin walls: a box's need room for its lid's grooves.
+            add("tray", json!({"pack": pack, "style": style, "wall": if style == "box" { 1.5 } else { 1.2 }, "straps": 4}), vec![]);
+        }
+    }
+    let base = runs.clone();
+    for material in SWEEP_MATERIALS {
+        for (label, entry, params, design) in &base {
+            // A run whose design names its material keeps it.
+            if design.iter().any(|(k, _)| *k == "print_material") {
+                continue;
+            }
+            let mut design = design.clone();
+            design.push(("print_material", material.to_string()));
+            runs.push((format!("{label} in {material}"), entry, params.clone(), design));
+        }
+    }
+    runs
+}
+
+/// Builds a sweep's run, in a design holding its parameters.
+fn sweep_build(entry: &str, params: &Value, design: &[(&'static str, String)]) -> Result<Value, Failure> {
+    let mut h = Fake::default();
+    for (k, v) in design {
+        h.set_param(k, v, match *k {
+            "omi_scale" => "",
+            "print_material" => "text",
+            _ => "mm",
+        });
+    }
+    build(&mut h, entry, params.clone())
+}
+
+/// The weak lines of a reply: its body and the line, each.
+fn weak_lines(out: &Value) -> Vec<(String, String)> {
+    let mut weak = Vec::new();
+    for l in out["layer_lines"].as_array().into_iter().flatten() {
+        let body = l["body"].as_str().unwrap_or_default();
+        for line in l.get("weak").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+            weak.push((body.to_string(), line.to_string()));
+        }
+    }
+    weak
+}
+
+/// Whether [`ACCEPTED_WEAK`]'s `k`th entry is `body`'s `line` in `material`, made by the run
+/// `label`: the body's whole name, the load's whole words, a material it names, and one of the
+/// inputs it names as the run's label spells them (any run, when it names none).
+fn accepts(k: usize, label: &str, material: &str, body: &str, line: &str) -> bool {
+    let (b, what, materials, runs, why) = ACCEPTED_WEAK[k];
+    body == b
+        && materials.contains(&material)
+        && (runs.is_empty() || runs.iter().any(|r| label.contains(r)))
+        && line.strip_prefix(what).is_some_and(|rest| rest.starts_with(": "))
+        && !why.is_empty()
+}
+
+/// The material a sweep's run prints in: the one its label ends with, or the default PETG.
+fn run_material(label: &str) -> &str {
+    SWEEP_MATERIALS.iter().find(|m| label.ends_with(&format!(" in {m}"))).copied().unwrap_or("PETG")
+}
+
+/// Every printed body every run of the sweep makes declares its loads against its layers, none is
+/// weak but those [`ACCEPTED_WEAK`] lists, every acceptance is needed by a run, and the runs
+/// refused are those [`SWEEP_REFUSED`] lists.
+#[test]
+fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
+    let runs = sweep_runs();
+    assert!(runs.len() > 700, "{} runs", runs.len());
+    let mut broken = Vec::new();
+    let mut refused = Vec::new();
+    let mut seen = vec![false; ACCEPTED_WEAK.len()];
+    for (label, entry, params, design) in &runs {
+        let out = match sweep_build(entry, params, design) {
+            Ok(out) => out,
+            Err(Failure::Input(field, why)) => {
+                refused.push((label.clone(), format!("{field} {why}")));
+                continue;
+            }
+            Err(e) => panic!("{label}: {e:?}"),
+        };
+        assert!(out["print_faces"].as_array().is_some_and(|f| !f.is_empty()), "{label}: nothing printed");
+        broken.extend(omicore::grain::audit(&out, &[]).into_iter().filter(|b| b.ends_with("declares no loads")).map(|b| format!("{label}: {b}")));
+        for (body, line) in weak_lines(&out) {
+            let material = run_material(label);
+            match (0..ACCEPTED_WEAK.len()).find(|&k| accepts(k, label, material, &body, &line)) {
+                Some(k) => seen[k] = true,
+                None => broken.push(format!("{label}: {body}: {line}")),
+            }
+        }
+    }
+    broken.sort();
+    broken.dedup();
+    assert!(broken.is_empty(), "{} weak or undeclared:\n{}", broken.len(), broken.join("\n"));
+    let mut got: Vec<&str> = refused.iter().map(|(l, _)| l.as_str()).collect();
+    got.sort();
+    let mut want = SWEEP_REFUSED.to_vec();
+    want.sort();
+    assert_eq!(got, want, "the runs refused:\n{}", refused.iter().map(|(l, why)| format!("{l}: {why}")).collect::<Vec<_>>().join("\n"));
+    for (k, seen) in seen.iter().enumerate() {
+        assert!(seen, "{:?} accepts a weak load no run has", ACCEPTED_WEAK[k]);
+    }
+}
+
+/// The parts this audit fixed print with no weak load at all, with their defaults and the presets
+/// that were weak: every body printed declares its loads under its own name.
+#[test]
+fn the_fixed_parts_print_with_no_weak_load() {
+    for (entry, params) in [
+        ("battery", json!({})),
+        ("battery", json!({"cover": "lid"})),
+        ("battery", json!({"cover": "strap"})),
+        ("battery", json!({"cell": "9v", "cover": "lid"})),
+        ("battery", json!({"cell": "cr2032"})),
+        ("tray", json!({})),
+        ("tray", json!({"style": "box"})),
+        ("motor-mount", json!({})),
+        ("motor-mount", json!({"style": "bracket"})),
+        ("motor-mount", json!({"style": "bracket", "motor": "775", "thickness": 2})),
+        ("motor-mount", json!({"style": "clamp"})),
+        ("motor-mount", json!({"style": "clamp", "motor": "n20"})),
+        ("motor-mount", json!({"style": "clamp", "motor": "130"})),
+        ("motor-mount", json!({"style": "clamp", "motor": "tt"})),
+        ("servo-mount", json!({"fixing": "screws", "horn": "printed"})),
+        ("servo-mount", json!({"style": "bracket", "fixing": "screws", "horn": "adaptor"})),
+    ] {
+        let (_, out) = built(entry, params.clone());
+        assert_eq!(weak_lines(&out), vec![], "{entry} {params}");
+        let declared: Vec<&str> = out["layer_lines"].as_array().unwrap().iter().map(|l| l["body"].as_str().unwrap()).collect();
+        let printed: Vec<&str> = out["print_faces"].as_array().unwrap().iter().map(|b| b.as_str().unwrap()).collect();
+        assert_eq!(declared, printed, "{entry} {params}");
+        assert!(out.get("warnings").is_none(), "{entry} {params}: {}", out["warnings"]);
+    }
+}
+
+/// What the fixes come to, in the replies: the battery's lips flex along the layers, the tray's
+/// end walls and the TT cradle's walls are thick enough across them, the brackets' gussets reach
+/// up their faces, a clamp's walls are as thin as its lips need, and a servo's pins say so.
+#[test]
+fn the_standing_parts_are_sized_for_their_loads() {
+    // Two AA cells side by side, a printed spring at each's − end: webs past the springs' cavities
+    // tie the floor under the cells to the walls, which spares more than walls free to the end
+    // walls would. The outer walls twist as well as bend, softer, and the wall between the rows
+    // takes less of the give: 0.73% of the 1.6% PETG takes, the cells held to 38 g, friction
+    // counted, and the twist shears them 2.9 MPa of the 9.2 PETG holds across its layers.
+    let (_, out) = built("battery", json!({}));
+    assert_eq!(
+        out["lips"],
+        json!({"reach_mm": 0.272782, "walls_give_mm": [0.391494, 0.15407], "slits_mm": 0.7, "slit_stretches_mm": [[-18.727, 18.727]], "lipped_mm": [14.723334], "strain_pct": 0.73, "material_takes_pct": 1.6, "hold_cells_to_g": 38.6, "twist_shear_mpa": 2.9})
+    );
+    let lines = &out["layer_lines"][0];
+    assert!(lines["strong"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().starts_with("the side walls, flexed out by the lips at each cell change, beams along X between the end walls and the webs between cells: ")));
+    // A 377 g 2S pack knocked at 20 g: each end wall on its own section, the +X one beside the
+    // lead notch thicker; the sides as asked.
+    let (_, out) = built("tray", json!({}));
+    assert_eq!(out["walls_mm"], json!({"sides": 2.0, "ends": [2.0, 2.34]}));
+    let (_, out) = built("tray", json!({"style": "box"}));
+    assert_eq!(out["walls_mm"], json!({"sides": 2.0, "ends": [2.38, 2.93]}));
+    assert!(out["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().starts_with("its −X end wall 2.38 mm, +X end wall 2.93 mm, beside the lead notch, not 2")), "{}", out["notes"]);
+    // The TT's cradle walls carry a 0.4 kg car knocked sideways at 20 g on the gearmotor's wheel:
+    // 3 mm in PLA, nylon and PC, 3.1 in PETG, 4.1 in ABS and ASA, whose screws grow to 35 mm.
+    for (m, wall, screw) in [("PLA", 3.0, 30), ("PETG", 3.1, 30), ("ABS", 4.1, 35), ("ASA", 4.1, 35), ("PA", 3.0, 30), ("PC", 3.0, 30)] {
+        let mut h = design(&[("print_material", json!(m))]);
+        let out = build(&mut h, "motor-mount", json!({"style": "clamp", "motor": "tt"})).unwrap();
+        assert_eq!(out["walls_mm"], json!(wall), "{m}");
+        assert_eq!(out["hardware"], json!([format!("2 × M3 × {screw} screw through the gearbox, with 2 × M3 nut")]), "{m}");
+    }
+    // The 540's bracket: its face stands 37.8 over a 4 mm base, the gussets 21.8 up it.
+    let (_, out) = built("motor-mount", json!({"style": "bracket"}));
+    assert_eq!(out["gussets_mm"], json!({"along_base": 15.0, "up_face": 21.8}));
+    // The standard servo's bracket: its leg over the gussets would not carry the knock and the
+    // horn's pull, so they reach its top.
+    let (_, out) = built("servo-mount", json!({"style": "bracket"}));
+    assert_eq!(out["gussets_mm"], json!({"along_plate": 9.6, "up_leg": 20.0}));
+    // A 280's clamp: its lips left to it, 20° in PETG with 1.7 mm walls, 17° in PLA with 2 mm and
+    // 16° in ABS with 1.6; at 30° the thinnest walls strain too much, and the reply names the
+    // steepest they take.
+    for (m, lips, wall) in [("PETG", 20.0, 1.7), ("PLA", 17.0, 2.0), ("ABS", 16.0, 1.6)] {
+        let mut h = design(&[("print_material", json!(m))]);
+        let out = build(&mut h, "motor-mount", json!({"style": "clamp", "motor": "280"})).unwrap();
+        assert_eq!((out["cradle_mm"]["lips_deg"].clone(), out["cradle_mm"]["walls"].clone()), (json!(lips), json!(wall)), "{m}");
+        assert!(out.get("warnings").is_none(), "{m}: {}", out["warnings"]);
+    }
+    let (_, out) = built("motor-mount", json!({"style": "clamp", "motor": "280", "lips": 30}));
+    assert!(out["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().starts_with("its lips at 30° strain its walls 2.85% as the 280 can (RE-280RA) snaps in, more than the 1.22% PETG takes across its layers: 23° at most")), "{}", out["notes"]);
+    assert_eq!(out["warnings"].as_array().unwrap().len(), 1);
+    let (_, out) = built("servo-mount", json!({}));
+    assert!(out["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().starts_with("the printed pins locate the ears but bend off")), "{}", out["notes"]);
+}
+
+/// SolidCraft gives a run 256 host calls, a progress report one of them. The runs that make the
+/// most, found by building every combination of every entry's choices, flags and its counts' ends
+/// (6,318 holders, 1,764 mounts, 504 servo mounts and 252 trays build), and the edits that make the
+/// most, from the defaults to them: counted exactly, so that a step more is seen, with the progress reports
+/// added (a holder reports twice, and once more for its lid, and every run once when done).
+#[test]
+fn the_largest_runs_leave_room_in_a_runs_host_calls() {
+    let worst = json!({"cell": "aa", "contact": "flexure", "cover": "lid", "grid": "omi", "series": 1, "parallel": 4, "layout": "side"});
+    let mut h = Fake::default();
+    build(&mut h, "battery", worst).unwrap();
+    assert_eq!(h.calls.len() + 3, WORST_CREATE_CALLS);
+    let mut h = Fake::default();
+    edit(&mut h, "battery", json!({}));
+    h.forget_calls();
+    edit(&mut h, "battery", json!({"contact": "spring", "cover": "lid", "grid": "none", "series": 1, "op": "1"}));
+    assert_eq!(h.calls.len() + 3, WORST_EDIT_CALLS);
+    for (entry, params) in [
+        ("tray", json!({"style": "box", "straps": 0, "grid": "none"})),
+        ("motor-mount", json!({"motor": "180", "style": "bracket"})),
+        ("servo-mount", json!({"servo": "standard", "style": "bracket", "fixing": "screws", "horn": "printed", "grid": "none"})),
+    ] {
+        let mut h = Fake::default();
+        edit(&mut h, entry, json!({}));
+        h.forget_calls();
+        let mut given = params.clone();
+        given["op"] = json!("1");
+        edit(&mut h, entry, given);
+        assert!(h.calls.len() < WORST_EDIT_CALLS, "{entry} {params}: {} host calls", h.calls.len());
+    }
+    assert!(WORST_EDIT_CALLS.max(WORST_CREATE_CALLS) + 2 <= 256);
+}
+
+/// [`the_largest_runs_leave_room_in_a_runs_host_calls`]'s counts.
+const WORST_CREATE_CALLS: usize = 48;
+const WORST_EDIT_CALLS: usize = 90;
+
+/// The circles a sketch draws: their centres, rounded to a micrometre, sorted.
+fn circle_centres(h: &Fake, what: &str) -> Vec<[f64; 2]> {
+    let mut out: Vec<[f64; 2]> = omicore::fake::sketch_pieces(sketch(h, what))
+        .into_iter()
+        .filter_map(|p| match p {
+            omicore::outline::Piece::Circle { c, .. } => Some([entries::round(c[0]), entries::round(c[1])]),
+            _ => None,
+        })
+        .collect();
+    out.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    out
+}
+
+/// A clamp's and a TT cradle's grid holes, and their bases' sizes, are main's on every grid, scale
+/// and material and at every lip angle, whatever their walls come to: laid out, as main lays them,
+/// from 2.4 mm walls round a clamp's cradle and 3 mm walls beside a TT's gearbox, as main's
+/// `clamp` and `tt_cradle` call [`end_flanges`] and [`strap_slots`].
+#[test]
+fn clamps_and_tt_cradles_keep_their_holes_where_main_lays_them() {
+    use entries::{end_flanges, round, strap_slots};
+    let mut runs = 0;
+    for material in ["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC", "TPU"] {
+        for scale in ["5", "8", "12", "16", "20", "32"] {
+            for grid in choices("motor-mount", "grid") {
+                for motor in choices("motor-mount", "motor") {
+                    let lips: &[f64] = if motor == "tt" { &[20.0] } else { &[-1.0, 0.0, 15.0, 20.0, 23.0, 25.0, 30.0, 45.0] };
+                    for &lip in lips {
+                        let mut h = design(&[("print_material", json!(material)), ("omi_scale", json!(scale.parse::<f64>().unwrap()))]);
+                        let Ok(out) = build(&mut h, "motor-mount", json!({"motor": motor, "style": "clamp", "grid": grid, "lips": lip})) else { continue };
+                        let s = entries::settings(&mut h).unwrap();
+                        let g = omicore::grid::Grid::of(grid, s.scale);
+                        let hole = g.map_or(0.0, |g| g.drawn(s.printer.hole_comp));
+                        // Main's widths: 2.4 mm round a clamp's cradle; 3 mm beside a TT's gearbox,
+                        // whose base reaches 2 mm past walls that grew thicker.
+                        let (long, width, half_y) = if motor == "tt" {
+                            let gap = 18.6 + s.printer.fit_sliding + s.printer.hole_comp;
+                            (14.0, gap + 6.0, gap / 2.0 + out["walls_mm"].as_f64().unwrap().max(3.0) + 2.0)
+                        } else {
+                            let r = out["cradle_mm"]["diameter"].as_f64().unwrap() / 2.0;
+                            (out["cradle_mm"]["length"].as_f64().unwrap(), 2.0 * (r + 2.4), strap_slots(&[0.0], r + 2.4, 4.0).1)
+                        };
+                        let (mut want, half_x) = match g {
+                            Some(g) => end_flanges(&g, [long, width], hole),
+                            None => (Vec::new(), long / 2.0 + 4.0),
+                        };
+                        want.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                        let label = format!("{motor} {lip}° on {grid} at {scale} in {material}");
+                        assert_eq!(circle_centres(&h, "base"), want, "{label}");
+                        assert_eq!(out["grid_holes"], json!(want.len()), "{label}");
+                        assert_eq!(out["size_mm"][0], json!(round(2.0 * half_x)), "{label}");
+                        assert_eq!(out["size_mm"][1], json!(round(2.0 * half_y)), "{label}");
+                        runs += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(runs > 3000, "{runs} runs");
+}
+
+/// A printed horn keeps every linkage hole main gives it, whatever its servo, spline, arm, scale
+/// and material: its hub grows for the stall torque only as far as the innermost hole leaves it
+/// 1.5 mm, and where that hub is too thin to take the torque its twist is short, with the number.
+#[test]
+fn a_printed_horn_keeps_the_holes_main_gives_it() {
+    use entries::round;
+    let mut runs = 0;
+    for material in ["PETG", "PLA", "ABS", "ASA", "PA", "PA-CF", "PC", "TPU"] {
+        for scale in ["5", "10", "20"] {
+            for servo in choices("servo-mount", "servo") {
+                for spline in choices("servo-mount", "spline") {
+                    for arm in [0.0, 7.0, 8.0, 9.5, 10.0, 12.0, 15.0, 20.0, 25.0, 40.0, 60.0] {
+                        let mut h = design(&[("print_material", json!(material)), ("omi_scale", json!(scale.parse::<f64>().unwrap()))]);
+                        let p = json!({"servo": servo, "horn": "printed", "spline": spline, "arm": arm});
+                        let Ok(out) = build(&mut h, "servo-mount", p) else { continue };
+                        let key = if spline == "auto" { crate::servos::servo(servo).unwrap().spline } else { spline };
+                        // Main's: from the arm's end inward every 3 mm, clear of the plain hub by 1.5 mm.
+                        let plain = crate::servos::spline(key).unwrap().diameter + 2.0 * 2.4;
+                        let mut at = out["horn"]["arm_mm"].as_f64().unwrap();
+                        let mut want = Vec::new();
+                        while at > plain / 2.0 + 1.5 {
+                            want.push(round(at));
+                            at -= 3.0;
+                        }
+                        let label = format!("{servo} {spline} arm {arm} at {scale} in {material}");
+                        assert_eq!(out["horn"]["holes_at_mm"], json!(want), "{label}");
+                        let hub = out["horn"]["hub_mm"].as_f64().unwrap();
+                        assert!(hub >= plain - 1e-9 && want.last().is_none_or(|&inner| hub / 2.0 + 1.5 < inner), "{label}: hub {hub}");
+                        let lines = out["layer_lines"].to_string();
+                        if material != "TPU" {
+                            assert!(lines.contains("MPa of shear across its layers round the spline"), "{label}: {lines}");
+                        }
+                        runs += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(runs > 1000, "{runs} runs");
+}
+
+/// A holder's lips, on every cell, in line 1 to 4 and in rows: the slits stop at each joint between
+/// cells in line, so each cell's walls are a beam of their own and the strain and the hold are the
+/// same whatever the count; the lips flex the walls no more than the material takes again and
+/// again and, with no cover, hold the cells against the knock, or the reply warns of the one they
+/// fail and the load is short.
+#[test]
+fn a_holders_lips_hold_each_cell_alike_and_warn_where_they_cannot() {
+    // The holders whose lips do not fit, and the walls that would: material, cell, contact,
+    // cover, layout, series x parallel.
+    const FAILS: &[&str] = &[
+        "ASA 16340 spring lid side 3x1: no walls fit",
+        "ASA d leaf none side 3x1: 2.5 mm walls fit",
+        "ASA d spring none side 3x1: 2.5 mm walls fit",
+        "PETG d leaf none side 3x1: 2.6 mm walls fit",
+        "PETG d spring none side 3x1: 2.5 mm walls fit",
+        "PLA 16340 leaf lid side 3x1: no walls fit",
+        "PLA 16340 leaf none side 3x1: no walls fit",
+        "PLA 16340 spring lid side 2x1: no walls fit",
+        "PLA 16340 spring lid side 3x1: no walls fit",
+        "PLA 16340 spring none side 3x1: no walls fit",
+        "PLA c leaf lid side 3x1: no walls fit",
+        "PLA c leaf none side 3x1: no walls fit",
+        "PLA c spring lid side 3x1: no walls fit",
+        "PLA c spring none side 3x1: no walls fit",
+        "PLA d leaf none side 3x1: no walls fit",
+        "PLA d spring lid side 3x1: no walls fit",
+        "PLA d spring none side 3x1: no walls fit",
+    ];
+    let mut fails = Vec::new();
+    for material in ["PETG", "PLA", "ASA"] {
+        for cell in choices("battery", "cell") {
+            if matches!(cell, "9v" | "cr2032") {
+                continue;
+            }
+            for contact in ["spring", "flexure", "leaf"] {
+                for cover in ["none", "lid"] {
+                    let mut in_line = Vec::new();
+                    for (series, parallel, layout) in [(1, 1, "line"), (2, 1, "line"), (3, 1, "line"), (4, 1, "line"), (2, 1, "side"), (1, 2, "side"), (2, 2, "line"), (3, 1, "side")] {
+                        let mut h = design(&[("print_material", json!(material))]);
+                        let params = json!({"cell": cell, "contact": contact, "cover": cover, "series": series, "parallel": parallel, "layout": layout});
+                        let Ok(out) = build(&mut h, "battery", params.clone()) else { continue };
+                        let label = format!("{params} in {material}");
+                        let lips = &out["lips"];
+                        let (strain, takes, hold) = (lips["strain_pct"].as_f64().unwrap(), lips["material_takes_pct"].as_f64().unwrap(), lips["hold_cells_to_g"].as_f64().unwrap());
+                        // A stretch of slits for each cell in line.
+                        let n = if layout == "line" { series } else { 1 };
+                        assert_eq!(lips["slit_stretches_mm"].as_array().unwrap().len(), n, "{label}");
+                        if layout == "line" && parallel == 1 {
+                            in_line.push((series, strain, hold, label.clone()));
+                        }
+                        let warnings: Vec<&str> = out["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                        let weak = weak_lines(&out);
+                        let snap = weak.iter().any(|(_, l)| l.starts_with("the side walls, flexed out by the lips"));
+                        let twisted = weak.iter().any(|(_, l)| l.starts_with("the side walls, twisted as their lips flex"));
+                        let over = strain > takes;
+                        let loose = cover == "none" && hold < layers::KNOCK;
+                        // The twist's shear, rounded up to a tenth, against what the layers hold.
+                        let (shear, holds) = (lips["twist_shear_mpa"].as_f64().unwrap(), layers::twist_holds(material).unwrap());
+                        assert!(shear <= holds + 0.1 || twisted, "{label}: {shear} MPa of {holds}");
+                        assert!(shear > holds || !twisted, "{label}: {shear} MPa of {holds}");
+                        assert_eq!(snap, over || loose, "{label}: {strain}% of {takes}%, {hold} g");
+                        assert_eq!(warnings.iter().any(|w| w.contains("more than") && w.contains("takes again and again")), over, "{label}: {warnings:?}");
+                        assert_eq!(warnings.iter().any(|w| w.contains("holds twisted across them")), twisted, "{label}: {warnings:?}");
+                        assert_eq!(warnings.iter().any(|w| w.contains("under the 20 g of a hard landing or a tumble")), loose, "{label}: {warnings:?}");
+                        // Walls grown for the lips are at most the clamp's 2.4 mm; those that fail
+                        // name the walls that would fit.
+                        let walls = out["print"]["walls_mm"].as_f64().unwrap();
+                        assert!(walls <= 2.4 + 1e-9, "{label}: {walls} mm walls");
+                        if over || loose || twisted {
+                            // The walls that would fit, where some 2 mm thicker do.
+                            let named = warnings.iter().find_map(|w| w.split_once("walls of ").and_then(|(_, x)| x.split_once(" mm")).map(|(x, _)| x.to_string()));
+                            fails.push(format!("{material} {cell} {contact} {cover} {layout} {series}x{parallel}: {}", named.map_or("no walls fit".into(), |w| format!("{w} mm walls fit"))));
+                        }
+                    }
+                    // One to four in line: the same strain and hold.
+                    for w in in_line.windows(2) {
+                        assert_eq!((w[0].1, w[0].2), (w[1].1, w[1].2), "{} and {}", w[0].3, w[1].3);
+                    }
+                }
+            }
+        }
+    }
+    // Side walls too thin for the lips to fit grow, up to 2.4 mm. What stays weak: three rows side
+    // by side of D cells, whose outer walls would need 2.5 or 2.6 mm, and rows of C, D and 16340
+    // in PLA, whose middle cell opens the two walls between rows by the whole reach: thicker,
+    // they strain more, so no walls fit and the reply asks for fewer degrees of lip.
+    fails.sort();
+    assert_eq!(fails, FAILS, "{fails:#?}");
 }

@@ -18,8 +18,26 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 24589.48
-      }
+        "volume_mm3": 25211.13
+      },
+      "bodies": [
+        {
+          "name": "Motor bracket 775",
+          "volume_mm3": 25211.13,
+          "bbox": {
+            "min": [
+              -40.2,
+              -29.5,
+              0.0
+            ],
+            "max": [
+              5.0,
+              29.5,
+              54.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

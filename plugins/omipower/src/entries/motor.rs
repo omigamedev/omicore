@@ -11,6 +11,7 @@
 
 use super::{end_flanges, extrude, finish_part, grid_field, material_notes, mm, note, readme, reference_field, round, settings, strap_slots, xz, yz, Base, Op};
 use crate::grid::Grid;
+use crate::layers::{self, GRAVITY, GUSSET_REACH, KNOCK};
 use crate::model::{Place, Run};
 use crate::motors::{self, Face, Kind, Motor, Thread};
 use crate::outline::{Outline, Piece, P};
@@ -19,8 +20,18 @@ use crate::settings::Printer;
 use crate::shapes::{circle, cradle, rect, rounded, slot, teardrop, triangle, upright_slot, upright_top, Measured};
 use crate::sketch::Plane;
 use crate::{Failure, Host};
+use omicore::grain;
 use serde_json::{json, Value};
 use std::f64::consts::FRAC_PI_2;
+
+/// A motor's density, g/cm³, over its body's cylinder: a bound. An RS-540 is about 3.1 over
+/// Ø36 × 50, an RS-775 about 3.6. // proposal: from the makers' weights
+const MOTOR_DENSITY: f64 = 4.0;
+
+/// A motor's mass, g, from its body's cylinder ([`MOTOR_DENSITY`]).
+fn motor_mass(m: &Motor) -> f64 {
+    std::f64::consts::PI / 4.0 * m.diameter * m.diameter * m.length / 1000.0 * MOTOR_DENSITY
+}
 
 const MOTORS: [Opt; 19] = [
     opt("n20", "N20 gearmotor").tip("Pololu's micro metal gearmotor: a 12 × 10 gearbox, 2 × M1.6 9.0 apart, a Ø3 D shaft").image("pictures/motor-n20.png"),
@@ -78,8 +89,8 @@ pub fn entry() -> Entry {
             .link(readme::SCREWS)
             .when(faced()),
         flag("vents", "Keep the vents clear", true).help("Widens the boss relief to the screws so the vents in a 540, 550 or 775's face stay open").when(faced()),
-        num("lips", "Snap lips (°)", 20.0, 0.0, 45.0)
-            .help("How far the cradle's walls wrap over the motor, in degrees above its middle: 15 to 25. It is their overhang, so it stays within the printer's limit")
+        num("lips", "Snap lips (°, -1 = auto)", -1.0, -1.0, 45.0)
+            .help("How far the cradle's walls wrap over the motor, in degrees above its middle. -1: the steepest up to 20 whose walls, 1.6 mm or more, take the motor snapping in and its knock: 20 in PETG and nylon, less in PLA, ABS, ASA and PC. 0: no lips, the cable tie alone. It is their overhang, so it stays within the printer's limit")
             .when(When::Is("style", "clamp")),
         grid_field("Mounting"),
         reference_field("Show the motor", "Adds the motor as a body of its own, where it goes: a reference, not printed. Clear it to make the mount alone"),
@@ -263,6 +274,8 @@ pub fn build(host: &mut dyn Host, p: &Params) -> Result<Value, Failure> {
         "clamp" if m.kind == Kind::Tt => tt_cradle(host, &m, printer, grid, show, &mut out)?,
         "clamp" => {
             let lips = p.num("lips");
+            let r = (m.diameter + cradle_room(printer)) / 2.0;
+            let lips = if lips < 0.0 { ClampLips::automatic(&m, r, clamp_length(&m), printer) } else { lips };
             if lips > printer.overhang + 1e-9 {
                 return Err(Failure::Input("lips", format!("is {}°, steeper than the printer's overhang limit ({}°): the lips would need support", mm(lips), mm(round(printer.overhang)))));
             }
@@ -353,6 +366,13 @@ fn plate(host: &mut dyn Host, m: &Motor, printer: &Printer, cut: &FaceCut, t: f6
     let (mount, name) = run.part(&stem)?;
     extrude(&mut run, &name, "plate", Plane::Across(0.0), &pieces, 0.0, t, Op::New)?;
     finish_part(&mut run, &name, &[[centre[0], -half[1], 0.0]], [centre[0], -half[1] + 1.2, 0.0], printer, preview)?;
+    // Flat: the motor hangs off it, and its torque and its pinion's pull all lie in its layers.
+    run.layers(
+        layers::grain(printer, "flat, on the face the motor bolts to")
+            .load(grain::press("the plate, between the motor's face and the screws' heads", grain::Z))
+            .load(grain::bend("the plate, the motor knocked and its torque carried to the grid's screws", grain::X))
+            .load(grain::pull("the webs round the screws' slots, the pinion pulling the motor along them", grain::X)),
+    );
     let body = run.body();
     if show {
         reference(&mut run, m, Place::HOME, mount)?;
@@ -383,6 +403,41 @@ fn bracket(host: &mut dyn Host, m: &Motor, printer: &Printer, cut: &FaceCut, t: 
     face.extend(bracket_openings(cut, axis, slot_len, printer).into_iter().flatten());
     let length = (0.6 * m.length).max(20.0);
     let gusset = (0.7 * length).min(0.7 * (face_top - t)).clamp(4.0, 15.0);
+    // The face stands: the motor knocked bends it off the base across its layers, along X at its
+    // axis's height, or up or down, hanging half its length off the face. The gussets brace its
+    // root; above them the face alone carries what reaches it. Its torque and its pinion's pull lie
+    // in its plane. Its width is taken less every opening across it at each height.
+    let material = printer.material.as_str();
+    let weight = motor_mass(m) / 1000.0 * KNOCK * GRAVITY;
+    let screws: Vec<f64> = cut.holes.iter().map(|h| axis - h[0]).collect();
+    let net = |z: f64| -> f64 {
+        let relief = {
+            let dz = z - (axis - cut.relief[0]);
+            2.0 * (cut.relief_r * cut.relief_r - dz * dz).max(0.0).sqrt()
+        };
+        let slots = screws.iter().filter(|&&s| z > s - cut.hole_r && z < s + slot_len + 1.5 * cut.hole_r).count() as f64 * 2.0 * cut.hole_r;
+        (y1 - y0) - relief - slots
+    };
+    let hanging = weight * m.length / 2.0;
+    let standing = face_top - t;
+    // The face alone over gussets `rise` up it; a screw over them brings the hanging motor's moment
+    // above them.
+    let above = |rise: f64| -> f64 {
+        if rise >= standing - 1e-9 {
+            return 0.0;
+        }
+        let reaches = if screws.iter().any(|&s| s + slot_len > t + rise) { hanging } else { 0.0 };
+        6.0 * (weight * (axis - t - rise).max(0.0)).max(reaches) / (net(t + rise) * t * t)
+    };
+    // The gussets rise up the face to within GUSSET_REACH of its thickness of its top
+    // (OmiChassis' brackets' rule), or higher, by half millimetres, until the face over them
+    // carries what reaches it, up to its top; along the base they reach as far as before, clear of
+    // the grid's holes.
+    let rule = gusset.max(standing - GUSSET_REACH * t).min(standing);
+    let holds = layers::across(material).unwrap_or(f64::INFINITY);
+    let rise = (0..).map(|k| (rule + 0.5 * f64::from(k)).min(standing)).find(|&r| r >= standing - 1e-9 || above(r) <= holds).unwrap_or(standing);
+    let root = layers::braced_stress(weight * (axis - t).max(0.0).max(m.length / 2.0), net(t), t, gusset_t, gusset);
+    let above = above(rise);
     let (holes, hole) = match grid {
         Some(g) => {
             let hole = g.drawn(printer.hole_comp);
@@ -405,19 +460,37 @@ fn bracket(host: &mut dyn Host, m: &Motor, printer: &Printer, cut: &FaceCut, t: 
     extrude(&mut run, &name, "base", Plane::Across(0.0), &base, 0.0, t, Op::New)?;
     extrude(&mut run, &name, "face", yz(), &face, 0.0, t, Op::Join)?;
     let web = |run: &mut Run, what: &str, y: f64| -> Result<(), Failure> {
-        extrude(run, &name, what, xz(y), &[triangle([0.2, t - 0.2], -gusset - 0.2, gusset + 0.2)], 0.0, gusset_t, Op::Join)
+        extrude(run, &name, what, xz(y), &[triangle([0.2, t - 0.2], -gusset - 0.2, rise + 0.2)], 0.0, gusset_t, Op::Join)
     };
     web(&mut run, "gusset -Y", y0 + gusset_t)?;
     web(&mut run, "gusset +Y", y1)?;
     let mid = (y0 + y1) / 2.0;
     let edges = [[-length / 2.0, y0, 0.0], [-length / 2.0, y1, 0.0], [-length, mid, 0.0], [t, mid, 0.0]];
     finish_part(&mut run, &name, &edges, [-length + 1.2, mid, 0.0], printer, preview)?;
+    let face_load = layers::sized(
+        grain::bend("the face, the motor knocked bending it off the base", grain::Z),
+        material,
+        root.max(above),
+        &format!("at its root, braced by two {} mm gussets {} mm up it, and over them, a {} g motor knocked at {KNOCK} g", mm(gusset_t), mm(round(rise)), motor_mass(m).round()),
+    );
+    // Knocked up, the motor pulls the face up by its screws: the face between the slots and the
+    // relief, at the narrowest of the screws' heights, carries it across its layers.
+    let between = screws.iter().map(|&s| net(s)).fold(y1 - y0, f64::min);
+    let pull = layers::sized(grain::pull("the face between the screws' slots, the motor knocked up", grain::Z), material, weight / (between * t), &format!("on its {} mm between the openings, a {} g motor knocked at {KNOCK} g", mm(round(between)), motor_mass(m).round()));
+    run.layers(
+        layers::grain(printer, "on its base, the face standing")
+            .load(face_load)
+            .load(grain::press("the face, between the motor's face and the screws' heads", grain::X))
+            .load(pull)
+            .load(grain::bend("the base, bolted to the grid", grain::X)),
+    );
     let body = run.body();
     if show {
         reference(&mut run, m, Place::about_y(FRAC_PI_2).then(&Place::shift([0.0, 0.0, axis])), mount)?;
     }
     out["body"] = json!(body);
     out["axis_height_mm"] = json!(round(axis));
+    out["gussets_mm"] = json!({"along_base": round(gusset), "up_face": round(rise)});
     out["size_mm"] = json!([round(length + t), round(y1 - y0), round(face_top)]);
     out["grid_holes"] = json!(holes.len());
     out["mesh_direction"] = json!("+Z: the motor slides up the face's slots, across its screws, towards its gear");
@@ -446,20 +519,22 @@ const GEARBOX_ROOM: f64 = 0.5;
 /// past the block's +X end: the box's corners would not go in a round cradle.
 fn clamp(host: &mut dyn Host, m: &Motor, printer: &Printer, grid: Option<Grid>, show: bool, lips: f64, out: &mut Value) -> Result<String, Failure> {
     let r = (m.diameter + cradle_room(printer)) / 2.0;
-    let (wall, foot) = (2.4, 3.0);
+    let foot = 3.0;
+    let gearbox = box_gearbox(m);
+    let long = clamp_length(m);
+    let lip = ClampLips::plan(m, r, long, lips, printer);
+    let wall = lip.wall;
     let axis = foot + r;
     let top = axis + r * lips.to_radians().sin() + 1.2;
-    let gearbox = box_gearbox(m);
-    let mut long = (0.5 * m.length).clamp(10.0, 30.0);
-    if let Some([_, _, deep]) = gearbox {
-        long = long.min(m.length - deep - 2.0 * GEARBOX_ROOM);
-    }
     let half_w = r + wall;
-    let (slots, reach_y) = strap_slots(&[0.0], half_w, 4.0);
+    // The base, its tie's slots and the grid's holes are laid out from the block's full width,
+    // [`CLAMP_WALL`] round the cradle, whatever its walls come to: a thinner wall leaves them where
+    // they were.
+    let (slots, reach_y) = strap_slots(&[0.0], r + CLAMP_WALL, 4.0);
     let mut base = Base { half: [long / 2.0 + 4.0, reach_y], corner: 3.0, slots, ..Base::default() };
     if let Some(g) = grid {
         let hole = g.drawn(printer.hole_comp);
-        let (holes, reach) = end_flanges(&g, [long, 2.0 * half_w], hole);
+        let (holes, reach) = end_flanges(&g, [long, 2.0 * (r + CLAMP_WALL)], hole);
         base.holes = holes;
         base.hole = hole;
         base.half[0] = reach;
@@ -475,6 +550,7 @@ fn clamp(host: &mut dyn Host, m: &Motor, printer: &Printer, grid: Option<Grid>, 
     extrude(&mut run, &name, "base", Plane::Across(0.0), &base.outline(), 0.0, foot, Op::Join)?;
     extrude(&mut run, &name, "cradle", yz(), &cradle([0.0, axis], r, lips, top + 1.0), -long / 2.0 - 0.5, long + 1.0, Op::Cut)?;
     finish_part(&mut run, &name, &[[0.0, -base.half[1], 0.0]], [0.0, -half_w + 1.0, 0.0], printer, preview)?;
+    run.layers(lip.grain(m, printer));
     let body = run.body();
     if show {
         let place = match gearbox {
@@ -486,15 +562,182 @@ fn clamp(host: &mut dyn Host, m: &Motor, printer: &Printer, grid: Option<Grid>, 
         reference(&mut run, m, place, mount)?;
     }
     out["body"] = json!(body);
-    out["cradle_mm"] = json!({"diameter": round(2.0 * r), "axis_height": round(axis), "lips_deg": lips, "length": round(long)});
+    out["cradle_mm"] = json!({"diameter": round(2.0 * r), "axis_height": round(axis), "lips_deg": lips, "length": round(long), "walls": round(wall)});
+    if lip.reach > 0.0 {
+        out["lips"] = json!({"reach_mm": round(lip.reach), "walls_mm": round(wall), "strain_pct": shown_pct(lip.strain), "material_takes_pct": lip.takes.map(|t| (100.0 * t * 100.0).floor() / 100.0)});
+    }
+    if lip.over() {
+        let most = ClampLips::steepest(m, r, long, lips, printer);
+        note(
+            out,
+            "notes",
+            vec![format!(
+                "its lips at {}° strain its walls {}% as the {} snaps in, more than the {}% {} takes across its layers: {}° at most for this motor, or lips of 0° and the cable tie alone",
+                mm(lips),
+                shown_pct(lip.strain),
+                m.name,
+                lip.takes.map_or(0.0, |t| (100.0 * t * 100.0).floor() / 100.0),
+                printer.material,
+                mm(most)
+            )],
+        );
+    }
     out["size_mm"] = json!([round(2.0 * base.half[0]), round(2.0 * base.half[1]), round(top)]);
     out["grid_holes"] = json!(base.holes.len());
     out["hardware"] = json!(["1 × cable tie 4 mm wide round the motor and the base"]);
     if gearbox.is_some() {
-        out["notes"] = json!([format!("the {}'s can goes in the cradle, its flats top and bottom so the lips hold its round sides, and its gearbox past the clamp's +X end", m.name)]);
+        note(out, "notes", vec![format!("the {}'s can goes in the cradle, its flats top and bottom so the lips hold its round sides, and its gearbox past the clamp's +X end", m.name)]);
     }
     run.finish(out)?;
     Ok("the base, the cradle open side up".into())
+}
+
+/// How long a clamp is along its motor: half the motor, 10 to 30 mm, and a gearmotor with a box
+/// gearbox (an N20) no longer than its can.
+fn clamp_length(m: &Motor) -> f64 {
+    let long = (0.5 * m.length).clamp(10.0, 30.0);
+    match box_gearbox(m) {
+        Some([_, _, deep]) => long.min(m.length - deep - 2.0 * GEARBOX_ROOM),
+        None => long,
+    }
+}
+
+/// The steepest a clamp's lips are when left to it, degrees: 20, which PETG's walls take round
+/// every motor. Steeper lips hold the motor no better against the tie and strain the walls more.
+const CLAMP_LIPS: f64 = 20.0;
+
+/// The thinnest wall that automatic lips leave beside a clamp's motor, mm: four lines of a 0.4 mm
+/// nozzle. Shallower lips are the cheaper way to a stiffer clamp; PETG's thinnest at 20° is 1.6.
+const CLAMP_WALL_LEAST: f64 = 1.6;
+
+/// The thickest wall a clamp's cradle has beside the motor's middle. // proposal: the clamp's
+/// wall before its lips' strain was worked out
+const CLAMP_WALL: f64 = 2.4;
+
+/// A clamp's walls, worked out for its lips: they stand across the layers and flex as the motor
+/// snaps in, once, at assembly ([`layers::snap_once`], times what the material keeps across its
+/// layers), and the motor knocked sideways bends them at their roots across the layers. The wall
+/// beside the motor's middle is the thickest, from [`CLAMP_WALL`] down by tenths to two printed
+/// lines: the thickest whose lips' strain ([`layers::standing_lip_strain`]) the material takes and
+/// which carries the knock too; a thinner wall bends further for the same strain, but carries less.
+/// [`CLAMP_WALL`] when none does both, or in TPU.
+struct ClampLips {
+    wall: f64,
+    /// How far the motor pushes each lip out going in, and the strain that puts at their roots.
+    reach: f64,
+    strain: f64,
+    /// The strain the material takes across its layers, once; none in TPU.
+    takes: Option<f64>,
+    /// The stress the knock puts across the layers where the walls bend most, MPa.
+    knock: f64,
+}
+
+impl ClampLips {
+    /// The lips of a clamp `long` along the motor, its cradle `r` in radius.
+    fn plan(m: &Motor, r: f64, long: f64, lips: f64, printer: &Printer) -> ClampLips {
+        let reach = layers::lip_reach(m.diameter, (m.diameter + printer.fit_sliding) / 2.0, lips);
+        let takes = grain::across(&printer.material).map(|(share, _)| layers::snap_once(&printer.material) * share);
+        let holds = layers::across(&printer.material);
+        let strain = |wall: f64| layers::standing_lip_strain(r, wall, lips, reach);
+        let carries = |wall: f64| holds.is_none_or(|h| knock_stress(m, r, wall, long) <= h + 1e-9);
+        let least = printer.min_wall();
+        let wall = match takes {
+            Some(takes) => (0..)
+                .map(|k| round(CLAMP_WALL - 0.1 * f64::from(k)))
+                .take_while(|&w| w + 1e-9 >= least)
+                .find(|&w| strain(w) <= takes + 1e-12 && carries(w))
+                .unwrap_or(CLAMP_WALL),
+            None => CLAMP_WALL,
+        };
+        ClampLips { wall, reach, strain: strain(wall), takes, knock: knock_stress(m, r, wall, long) }
+    }
+
+    /// Lips left to the clamp: the steepest, in whole degrees up to [`CLAMP_LIPS`] and the
+    /// printer's overhang, whose walls take the motor snapping in and carry its knock while
+    /// [`CLAMP_WALL_LEAST`] thick or more; else the steepest that takes the snap and the knock at
+    /// all; else [`CLAMP_LIPS`], whose walls the reply says are weak.
+    fn automatic(m: &Motor, r: f64, long: f64, printer: &Printer) -> f64 {
+        let top = CLAMP_LIPS.min(printer.overhang).floor();
+        let holds = layers::across(&printer.material);
+        let good = |lips: f64, least: f64| {
+            let lip = ClampLips::plan(m, r, long, lips, printer);
+            !lip.over() && holds.is_none_or(|h| lip.knock <= h + 1e-9) && lip.wall + 1e-9 >= least
+        };
+        let angles: Vec<f64> = (0..=top as u32).rev().map(f64::from).collect();
+        [CLAMP_WALL_LEAST, 0.0].iter().find_map(|&least| angles.iter().copied().find(|&a| good(a, least))).unwrap_or(top)
+    }
+
+    /// The steepest lips, in whole degrees up to `lips`, that a wall takes snapping over the
+    /// motor while carrying the knock: what the reply says when these do not.
+    fn steepest(m: &Motor, r: f64, long: f64, lips: f64, printer: &Printer) -> f64 {
+        let mut at = lips.floor();
+        while at > 0.0 && ClampLips::plan(m, r, long, at, printer).over() {
+            at -= 1.0;
+        }
+        at
+    }
+
+    /// Whether its lips strain more than the material takes across its layers.
+    fn over(&self) -> bool {
+        self.takes.is_some_and(|t| self.strain > t + 1e-12)
+    }
+
+    /// The clamp's grain: its lips snapping over the motor; its walls, the motor knocked against
+    /// them, at the cradle's section where they bend most; the tie pressing the motor in and
+    /// pulling its slots' bars.
+    fn grain(&self, m: &Motor, printer: &Printer) -> grain::Grain {
+        let material = printer.material.as_str();
+        let mut g = layers::grain(printer, "on its base, the cradle open side up");
+        if self.reach > 0.0 {
+            let lips = grain::snap("the walls' lips, flexed out as the motor snaps in", grain::Z);
+            g = g.load(match self.takes {
+                Some(takes) if self.strain <= takes + 1e-12 => lips.sized(format!(
+                    "{:.2}% strain at their roots, {} mm walls pushed {} mm out once, under the {:.2}% {material} takes across its layers",
+                    100.0 * self.strain,
+                    mm(self.wall),
+                    mm(round(self.reach)),
+                    100.0 * takes
+                )),
+                _ => lips,
+            });
+        }
+        g.load(layers::sized(grain::bend("the walls, the motor knocked against them", grain::Z), material, self.knock, &format!("where they bend most, a {} g motor knocked at {KNOCK} g", motor_mass(m).round())))
+            .load(grain::press("the cradle, the motor pressed into it by the tie", grain::Z))
+            .load(grain::bend("the tie's slots' outer bars, pulled by the tie", grain::X))
+    }
+}
+
+/// A strain as the reply gives it, in %: rounded up to a hundredth, so that it is shown above what
+/// a material takes exactly when it is.
+fn shown_pct(strain: f64) -> f64 {
+    (strain * 10000.0 - 1e-9).ceil() / 100.0
+}
+
+/// The stress across the layers in a clamp's walls `wall` thick beside a cradle `r` in radius,
+/// `long` along the motor, the motor knocked sideways at [`KNOCK`] pushing a wall at its middle's
+/// height: the wall below bends most where it is thinnest for its arm, up the cradle's side.
+fn knock_stress(m: &Motor, r: f64, wall: f64, long: f64) -> f64 {
+    let per_mm = motor_mass(m) / 1000.0 * KNOCK * GRAVITY / long;
+    (1..100).map(|i| -r * f64::from(i) / 100.0).map(|z| layers::wall_stress(per_mm, -z, r + wall - (r * r - z * z).sqrt())).fold(0.0, f64::max)
+}
+
+/// The car a TT gearmotor drives, kg: a bound, not a measure. A small two- or four-wheel TT car
+/// with its pack and board; a heavier car asks thicker walls than the reply gives.
+const TT_CAR: f64 = 0.4;
+
+/// A TT cradle's wall: 3 mm, as it was, unless the knock asks for more: the car, [`TT_CAR`], knocked
+/// sideways at [`KNOCK`] on this gearmotor's wheel (a kerb, or a landing on its side), pushes the
+/// output along its axis at the gearbox's middle `arm` above the base, and bends the two walls the
+/// screws tie together off the base across their layers, each `long` along it; to a tenth, up.
+/// The gearmotor's own knock is within the car's. Its stress at the walls' root, MPa, with it.
+fn tt_wall(arm: f64, long: f64, material: &str) -> (f64, f64) {
+    let moment = TT_CAR * KNOCK * GRAVITY * arm / 2.0;
+    let stress = |t: f64| 6.0 * moment / (long * t * t);
+    let wall = match layers::across(material) {
+        Some(holds) if stress(3.0) > holds => ((6.0 * moment / (long * holds)).sqrt() * 10.0 - 1e-9).ceil() / 10.0,
+        _ => 3.0,
+    };
+    (wall, stress(wall))
 }
 
 /// A TT gearmotor's cradle: two walls either side of its gearbox, each with the two Ø3 holes 17.6
@@ -503,16 +746,20 @@ fn tt_cradle(host: &mut dyn Host, m: &Motor, printer: &Printer, grid: Option<Gri
     let (body_w, body_h) = (m.diameter, m.flats);
     let Face::Pair(apart) = m.face else { return Err(Failure::Input("motor", "has no holes to bolt through".into())) };
     let gap = body_w + cradle_room(printer);
-    let (wall, foot, long) = (3.0, 3.0, 14.0);
+    let (foot, long) = (3.0, 14.0);
+    let (wall, stress) = tt_wall(body_h / 2.0, long, &printer.material);
     let low = foot + (body_h - apart) / 2.0;
     let high = low + apart;
     let r = (m.thread.clearance + printer.hole_comp) / 2.0;
     let top = high + r + 3.0;
     let half_w = gap / 2.0 + wall;
-    let mut base = Base { half: [long / 2.0 + 4.0, half_w + 2.0], corner: 3.0, ..Base::default() };
+    // The base and the grid's holes are laid out from 3 mm walls, wider only for walls that
+    // would stand past it.
+    let laid = gap / 2.0 + 3.0;
+    let mut base = Base { half: [long / 2.0 + 4.0, laid.max(half_w) + 2.0], corner: 3.0, ..Base::default() };
     if let Some(g) = grid {
         let hole = g.drawn(printer.hole_comp);
-        let (holes, reach) = end_flanges(&g, [long, 2.0 * half_w], hole);
+        let (holes, reach) = end_flanges(&g, [long, 2.0 * laid], hole);
         base.holes = holes;
         base.hole = hole;
         base.half[0] = reach;
@@ -533,12 +780,22 @@ fn tt_cradle(host: &mut dyn Host, m: &Motor, printer: &Printer, grid: Option<Gri
     holes.extend(teardrop([0.0, high], r, 0.0));
     extrude(&mut run, &name, "screw holes", xz(half_w + 0.5), &holes, 0.0, 2.0 * half_w + 1.0, Op::Cut)?;
     finish_part(&mut run, &name, &[[0.0, -base.half[1], 0.0]], [0.0, -half_w + 1.0, 0.0], printer, preview)?;
+    let walls = grain::bend("the walls, the wheel knocked and the gearbox's torque bending them off the base", grain::Z);
+    let walls = layers::sized(walls, &printer.material, stress, &format!("at their root, {} mm thick, a {} kg car knocked sideways at {KNOCK} g on this gearmotor's wheel", mm(wall), TT_CAR));
+    run.layers(
+        layers::grain(printer, "on its base, the walls standing")
+            .load(walls)
+            .load(grain::press("the walls, squeezed on the gearbox by the screws and nuts", grain::Y))
+            .load(grain::shear("the walls' holes, the screws carrying the gearbox", grain::Y).steel("2 × M3 screw through the walls and the gearbox"))
+            .load(grain::press("the base, on the grid", grain::Z)),
+    );
     let body = run.body();
     if show {
         reference(&mut run, m, Place::shift([0.0, 0.0, foot]), mount)?;
     }
     out["body"] = json!(body);
     out["holes_mm"] = json!({"apart": apart, "heights": [round(low), round(high)]});
+    out["walls_mm"] = json!(wall);
     out["size_mm"] = json!([round(2.0 * base.half[0]), round(2.0 * base.half[1]), round(top)]);
     out["grid_holes"] = json!(base.holes.len());
     out["hardware"] = json!([format!("2 × M3 × {} screw through the gearbox, with 2 × M3 nut", mm(screw))]);

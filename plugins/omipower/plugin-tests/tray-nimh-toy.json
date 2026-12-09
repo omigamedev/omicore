@@ -17,8 +17,26 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 19631.6
-      }
+        "volume_mm3": 19812.67
+      },
+      "bodies": [
+        {
+          "name": "Battery tray NiMH stick",
+          "volume_mm3": 19812.67,
+          "bbox": {
+            "min": [
+              -72.605,
+              -32.075,
+              0.0
+            ],
+            "max": [
+              72.605,
+              32.075,
+              10.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

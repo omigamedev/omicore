@@ -16,8 +16,42 @@
     "model": {
       "body_count": 2,
       "total": {
-        "volume_mm3": 7009.486
-      }
+        "volume_mm3": 6886.335
+      },
+      "bodies": [
+        {
+          "name": "Motor clamp N20",
+          "volume_mm3": 3848.536,
+          "bbox": {
+            "min": [
+              -19.5,
+              -14.475,
+              0.0
+            ],
+            "max": [
+              19.5,
+              14.475,
+              12.6212
+            ]
+          }
+        },
+        {
+          "name": "N20 motor (reference)",
+          "volume_mm3": 3037.798,
+          "bbox": {
+            "min": [
+              -9.7,
+              -6.0,
+              3.275
+            ],
+            "max": [
+              26.6,
+              6.0,
+              15.275
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

@@ -16,8 +16,42 @@
     "model": {
       "body_count": 2,
       "total": {
-        "volume_mm3": 63586.88
-      }
+        "volume_mm3": 63888.82
+      },
+      "bodies": [
+        {
+          "name": "Motor bracket 540",
+          "volume_mm3": 12859.04,
+          "bbox": {
+            "min": [
+              -30.0,
+              -23.9,
+              0.0
+            ],
+            "max": [
+              4.0,
+              23.9,
+              41.8
+            ]
+          }
+        },
+        {
+          "name": "540 motor (reference)",
+          "volume_mm3": 51029.78,
+          "bbox": {
+            "min": [
+              -50.0,
+              -17.9,
+              5.0
+            ],
+            "max": [
+              17.5,
+              17.9,
+              40.8
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }
