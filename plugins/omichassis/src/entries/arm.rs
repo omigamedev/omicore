@@ -937,14 +937,16 @@ fn root_of(m: &Mount, side: f64, holes: &[P], head: f64, swung: &[V3], share: f6
     const DZ: f64 = 0.05;
     let heights: Vec<f64> = (0..((lever / DZ).ceil() as usize)).map(|i| i as f64 * DZ).collect();
     let mut best: Option<(f64, Root)> = None;
-    for k in 0..=((t * 10.0).round() as i32) {
+    // A swung arm's corners pass behind and before the ear's inner face: the flares beside the ear
+    // start the gap out from it, or further out, narrower and clear of more of the arm.
+    let insets: Vec<f64> = if swung.is_empty() { vec![0.0] } else { (0..).map(|i| g + 0.5 * f64::from(i)).take_while(|&i| i <= t - 1.5 + 1e-9).collect() };
+    for (inset, k) in insets.iter().flat_map(|&i| (0..=((t * 10.0).round() as i32)).map(move |k| (i, k))) {
         let out = f64::from(k) / 10.0;
         let out_up = if out > 0.0 { up_most } else { 0.0 };
         if out > 0.0 && out_up <= 0.0 {
             break;
         }
-        // The root's band along X, between the ear's inner face and its outer flare's end.
-        let inset = if swung.is_empty() { 0.0 } else { g };
+        // The root's band along X, between the flares' inner face and the outer flare's end.
         let (x0, x1) = (m.inner() + inset, m.outer() + out);
         // Back: the base's rounded end, the screws' heads, the arm.
         let mut back = face_back + m.reach - 3.0 - ctx.bed_chamfer();

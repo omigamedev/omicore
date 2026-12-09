@@ -984,7 +984,16 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
 /// A bracket's grain, as it prints (the steering's post is the steering's own).
 fn bracket_grain(ctx: &Ctx, plan: &Plan) -> grain::Grain {
     match &plan.shape {
-        Shape::L(l) if l.on_end => ctx.grain("on its end").up(grain::X).load(grain::bend("the tower's plate", grain::Z)).load(grain::bend("the foot", grain::Y)),
+        Shape::L(l) if l.on_end => {
+            let (pilots, foot) = tower_walls(l, plan.thickness, plan.holes.diameter);
+            let line = ctx.printer.line;
+            ctx.grain("on its end")
+                .up(grain::X)
+                .load(grain::bend("the tower's plate", grain::Z))
+                .load(grain::bend("the foot", grain::Y))
+                .load(grain::hoop("the shock screws' pilots, the shocks pushing their screws", grain::Y).walled(pilots, line))
+                .load(grain::hoop("the foot's holes, the chassis pushing their pins or screws", grain::Z).walled(foot, line))
+        }
         Shape::L(l) => {
             let what = if plan.kind == "tower" { "the tower's plate" } else { "the standing leg" };
             let leg = grain::bend(what, grain::Z);
@@ -1034,6 +1043,30 @@ fn bracket_grain(ctx: &Ctx, plan: &Plan) -> grain::Grain {
         }
         Shape::Bumper { .. } => grain::Grain::new("TPU 95A", "flat").load(grain::bend("the bumper", grain::X)),
     }
+}
+
+/// The least wall round a tower's holes printed on its end, its pilots' (along Y, in the plate)
+/// and its foot's holes' (along Z), `d` across: to the L's sides, the plate's top and the foot's
+/// end, and between neighbours, each hole a teardrop pointing +X, its tip √2 times its radius out
+/// (round under 3 mm).
+pub fn tower_walls(l: &L, t: f64, d: f64) -> (f64, f64) {
+    let w = l.width / 2.0;
+    let walls = |holes: &[P], d: f64, low: f64, high: f64| {
+        let r = d / 2.0;
+        let tip = if d < 3.0 { r } else { r * std::f64::consts::SQRT_2 };
+        let mut least = f64::INFINITY;
+        for (i, q) in holes.iter().enumerate() {
+            least = least.min(w - q[0] - tip).min(q[0] + w - r).min(high - q[1] - r).min(q[1] - low - r);
+            for o in &holes[i + 1..] {
+                let (a, b) = if q[0] <= o[0] { (q, o) } else { (o, q) };
+                // Side by side along X, the one's tip points at the other.
+                let gap = if (a[1] - b[1]).abs() < r { b[0] - a[0] - tip - r } else { (b[0] - a[0]).hypot(b[1] - a[1]) - 2.0 * tip };
+                least = least.min(gap);
+            }
+        }
+        least
+    };
+    (walls(&l.upright, l.upright_d, t, l.standing + t), walls(&l.lying, d, -l.lying_len, t))
 }
 
 /// A tower's L seen from its −X end, inset `i`: its foot along −Y, its plate up Z at y ∈ [0, t] to

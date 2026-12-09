@@ -2095,18 +2095,21 @@ fn a_beam_and_a_bracket_moved_are_changed_where_the_user_put_them() {
 
 #[test]
 fn the_parts_sized_across_their_layers_keep_their_host_calls() {
-    // Their buttresses, wings and gussets: the arm mount's two extrudes (49 on main, 53), the
-    // C-hub's wings (68 and 87 for an edit on main, 70 and 90), the servo mount's gussets (25,
-    // 27); the tower on its end one fewer (31, 29). Far under the 256 a run has.
+    // Their flares, wings and gussets, at the worst scale and material of the sweep (1/8 PLA): the
+    // arm mount's flares and pads (49 on main, 57), the C-hub's wing and its foot (68 on main, 74;
+    // an edit at 1/10, its worst, 87 on main, 94), the servo mount's gussets (25, 27); the tower on
+    // its end one fewer (31, 29). Far under the 256 a run has.
     for (entry, given, most) in [
-        ("arm", json!({}), 53),
-        ("knuckle", json!({"pivot": "kingpin"}), 70),
+        ("arm", json!({}), 57),
+        ("knuckle", json!({"pivot": "kingpin"}), 74),
         ("bracket", json!({"kind": "servo"}), 27),
         ("bracket", json!({"kind": "tower"}), 29),
         ("bracket", json!({"kind": "post"}), 16),
         ("bracket", json!({"kind": "angle"}), 22),
     ] {
         let mut h = Fake::default();
+        h.set_param("omi_scale", "8", "");
+        h.set_param("print_material", "PLA", "");
         build(&mut h, entry, given.clone()).unwrap();
         assert!(h.calls.len() <= most, "{entry} {given}: {} host calls", h.calls.len());
     }
@@ -2114,7 +2117,7 @@ fn the_parts_sized_across_their_layers_keep_their_host_calls() {
     edit(&mut h, "knuckle", json!({"pivot": "kingpin"}));
     h.forget_calls();
     edit(&mut h, "knuckle", json!({"pivot": "kingpin", "caster": 15, "kpi": 10, "op": "1"}));
-    assert!(h.calls.len() <= 90, "{} host calls", h.calls.len());
+    assert!(h.calls.len() <= 94, "{} host calls", h.calls.len());
 }
 
 #[test]
@@ -2150,22 +2153,8 @@ fn an_edit_stays_within_the_host_calls_a_run_has() {
 const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
     ("Ball stud", "the ball's neck:", "an M2 or M2.5 set screw, half in the stud, ends inside its neck; fix scheduled (OmiChassis 12): a longer set screw, or the neck as thick as an M3 stud's"),
     ("Angle bracket", "the standing leg: standing across the layers and bent, which pulls them apart: weak", "without gussets, the user's choice: the gussets reach as far up the standing leg as sizing it needs (OmiChassis 13)"),
-    (
-        "Arm mount 40",
-        "the ears, pushed at the pin along it and across it: standing across the layers and bent, which pulls them apart, and short of its load: buttressed 0 mm in front and 2.5 mm behind at the base, the ear carries across its layers 0.52 times",
-        "a pin turned 15° and tilted 15° (arm-steep-pin) stands its front ear 19.9 mm tall, and the arm swings in front of it, so it has no front buttress (OmiChassis 1): every other mount's ears are buttressed to 1",
-    ),
-    (
-        "Body post",
-        "the post: standing across the layers and bent, which pulls them apart, and short of its load:",
-        "it flares to 1 (OmiChassis 2), its clips' holes counted, where the base's holes leave room; on the toy grid at 1/8 (0.79) and at 1/28 (0.61) they do not, and the reply says to print it in PETG or nylon with four walls",
-    ),
-    ("Shock tower", "the tower's plate:", "a tower prints on its end (OmiChassis 3), its plate bending along its layers, but on a printer too short for its width it prints lying, as before"),
-    (
-        "C-hub",
-        "the bottom jaw, pushed at the kingpin along it and across it:",
-        "the top jaw is winged to 1 (OmiChassis 4); wings on the bottom one would come into the lower arm's clevis lugs and its plate swinging beside it, a screw down it has no room beside the kingpin's hole, and turned, the C-hub's pin boss would lean with the caster off the bed",
-    ),
+    ("C-hub", "the bottom jaw, pushed at the kingpin along it and across it:", "the top jaw is winged (OmiChassis 4); a wing on the bottom one would come into the lower arm's clevis lugs and its plate swinging beside it, a screw down it has no room beside the kingpin's hole, and turned, the C-hub's pin boss would lean with the caster off the bed"),
+    ("C-hub", "the jaws, pulled at the kingpin out towards the wheel:", "the jaws' sides beside the kingpin's hole carry the pull across their layers in every material but TPU; no wing reaches them, no screw has room beside the hole, and wider jaws would move the C-hub's spine back (OmiChassis 4)"),
     ("Rod end", "the cup's fingers:", "a snap cup's fingers flex as the ball goes in and hold it by their lip; fix scheduled (OmiChassis 5): the screwed ring, already an option, for loaded joints"),
     ("Link", "the cup's fingers:", "as the rod end's (OmiChassis 5)"),
     ("Tie rod", "the cup's fingers:", "as the rod end's (OmiChassis 5)"),
@@ -2184,13 +2173,96 @@ const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
     ("U channel", "the walls:", "light duty: they hold a beam on edge (OmiChassis 11)"),
 ];
 
+/// Why each shortfall stands (see the README's limits).
+const WHY_ARM_SWUNG: &str = "a turned pin's arm swings behind the ear's root and past its outer face, where its flares would go (OmiChassis 1)";
+const WHY_ARM_TOY: &str = "the toy grid's screw heads beside the ear at 1/12 and 1/18 leave no room behind it or on its outer face (OmiChassis 1)";
+const WHY_ARM_UPPER: &str = "an upper arm's ear in ASA needs more than its flares reach before the base's end, the ledge past it and the pin's hardware (OmiChassis 1)";
+const WHY_POST: &str = "a post standing flares only as far as its base's holes let it; lying, the flat it needs opens the base's holes (OmiChassis 2)";
+const WHY_ANGLE_TALL: &str = "a standing leg ten holes tall on a lying leg one hole long: the gussets reach as far as the lying leg lets them (OmiChassis 13)";
+const WHY_CHUB_LOCK: &str = "at a 45° lock with 30° caster the tie rod swings through where the wing would stand: it is as large as stays clear (OmiChassis 4)";
+const WHY_KNUCKLE_BORE: &str = "as on main: the knuckle's wall round the kingpin is under three lines at 1/16 and 1/18 (OmiChassis 6)";
+const WHY_TOWER_SHORT_PRINTER: &str = "a tower prints on its end (OmiChassis 3), but on a printer too short for its width it prints lying, as before";
+
+/// The loads that are sized in general but fall short in some runs: each by its run, its body,
+/// its load and the number its line gives (-1 where it gives none), so that no other run's
+/// shortfall passes with it.
+const ACCEPTED_SHORT: &[(&str, &str, &str, f64, &str)] = &[
+    ("1/10 ASA bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 10 (4 wide)", "the standing leg:", 0.59, WHY_ANGLE_TALL),
+    ("1/10 ASA bracket {\"grid\":\"toy\",\"kind\":\"post\"}", "Body post 6 x 60", "the post:", 0.97, WHY_POST),
+    ("1/10 PETG bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 10 (4 wide)", "the standing leg:", 0.94, WHY_ANGLE_TALL),
+    ("1/12 ASA arm {\"grid\":\"toy\"}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.46, WHY_ARM_TOY),
+    ("1/12 ASA arm {\"yaw\":10}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.49, WHY_ARM_SWUNG),
+    ("1/12 ASA arm {\"yaw\":15}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.43, WHY_ARM_SWUNG),
+    ("1/12 ASA arm {\"yaw\":5}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.45, WHY_ARM_SWUNG),
+    ("1/12 ASA bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 8.5 (4 wide)", "the standing leg:", 0.59, WHY_ANGLE_TALL),
+    ("1/12 PETG arm {\"grid\":\"toy\"}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.74, WHY_ARM_TOY),
+    ("1/12 PETG arm {\"yaw\":10}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.78, WHY_ARM_SWUNG),
+    ("1/12 PETG arm {\"yaw\":15}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.69, WHY_ARM_SWUNG),
+    ("1/12 PETG arm {\"yaw\":5}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.71, WHY_ARM_SWUNG),
+    ("1/12 PETG bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 8.5 (4 wide)", "the standing leg:", 0.94, WHY_ANGLE_TALL),
+    ("1/12 PLA arm {\"grid\":\"toy\"}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.88, WHY_ARM_TOY),
+    ("1/12 PLA arm {\"yaw\":10}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.93, WHY_ARM_SWUNG),
+    ("1/12 PLA arm {\"yaw\":15}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.83, WHY_ARM_SWUNG),
+    ("1/12 PLA arm {\"yaw\":5}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.85, WHY_ARM_SWUNG),
+    ("1/16 ASA arm {\"type\":\"upper\"}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.87, WHY_ARM_UPPER),
+    ("1/16 ASA arm {\"yaw\":10}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.47, WHY_ARM_SWUNG),
+    ("1/16 ASA arm {\"yaw\":15}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.41, WHY_ARM_SWUNG),
+    ("1/16 ASA arm {\"yaw\":5}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.44, WHY_ARM_SWUNG),
+    ("1/16 ASA bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 6.5 (4 wide)", "the standing leg:", 0.59, WHY_ANGLE_TALL),
+    ("1/16 ASA knuckle {\"pivot\":\"kingpin\"}", "Knuckle left", "the kingpin's bore:", -1.0, WHY_KNUCKLE_BORE),
+    ("1/16 PETG arm {\"yaw\":10}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.75, WHY_ARM_SWUNG),
+    ("1/16 PETG arm {\"yaw\":15}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.65, WHY_ARM_SWUNG),
+    ("1/16 PETG arm {\"yaw\":5}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.7, WHY_ARM_SWUNG),
+    ("1/16 PETG bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 6.5 (4 wide)", "the standing leg:", 0.93, WHY_ANGLE_TALL),
+    ("1/16 PETG knuckle {\"pivot\":\"kingpin\"}", "Knuckle left", "the kingpin's bore:", -1.0, WHY_KNUCKLE_BORE),
+    ("1/16 PLA arm {\"yaw\":10}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.9, WHY_ARM_SWUNG),
+    ("1/16 PLA arm {\"yaw\":15}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.78, WHY_ARM_SWUNG),
+    ("1/16 PLA arm {\"yaw\":5}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.84, WHY_ARM_SWUNG),
+    ("1/16 PLA knuckle {\"pivot\":\"kingpin\"}", "Knuckle left", "the kingpin's bore:", -1.0, WHY_KNUCKLE_BORE),
+    ("1/18 ASA arm {\"grid\":\"toy\"}", "Arm mount 17", "the ears, pushed at the pin along it and across it:", 0.46, WHY_ARM_TOY),
+    ("1/18 ASA arm {\"type\":\"upper\"}", "Arm mount 17", "the ears, pushed at the pin along it and across it:", 0.78, WHY_ARM_UPPER),
+    ("1/18 ASA bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 5.5 (4 wide)", "the standing leg:", 0.55, WHY_ANGLE_TALL),
+    ("1/18 ASA bracket {\"kind\":\"post\"}", "Body post 4 x 33", "the post:", 0.63, WHY_POST),
+    ("1/18 ASA knuckle {\"pivot\":\"kingpin\"}", "Knuckle left", "the kingpin's bore:", -1.0, WHY_KNUCKLE_BORE),
+    ("1/18 PETG arm {\"grid\":\"toy\"}", "Arm mount 17", "the ears, pushed at the pin along it and across it:", 0.74, WHY_ARM_TOY),
+    ("1/18 PETG bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 5.5 (4 wide)", "the standing leg:", 0.88, WHY_ANGLE_TALL),
+    ("1/18 PETG knuckle {\"pivot\":\"kingpin\"}", "Knuckle left", "the kingpin's bore:", -1.0, WHY_KNUCKLE_BORE),
+    ("1/18 PLA arm {\"grid\":\"toy\"}", "Arm mount 17", "the ears, pushed at the pin along it and across it:", 0.88, WHY_ARM_TOY),
+    ("1/18 PLA knuckle {\"pivot\":\"kingpin\"}", "Knuckle left", "the kingpin's bore:", -1.0, WHY_KNUCKLE_BORE),
+    ("1/24 ASA arm {\"type\":\"upper\"}", "Arm mount 13", "the ears, pushed at the pin along it and across it:", 0.78, WHY_ARM_UPPER),
+    ("1/24 ASA arm {\"yaw\":15}", "Arm mount 13", "the ears, pushed at the pin along it and across it:", 0.99, WHY_ARM_SWUNG),
+    ("1/24 ASA bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 5 (4 wide)", "the standing leg:", 0.56, WHY_ANGLE_TALL),
+    ("1/24 ASA bracket {\"kind\":\"post\"}", "Body post 4 x 25", "the post:", 0.33, WHY_POST),
+    ("1/24 PETG bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 5 (4 wide)", "the standing leg:", 0.9, WHY_ANGLE_TALL),
+    ("1/24 PETG bracket {\"kind\":\"post\"}", "Body post 4 x 25", "the post:", 0.52, WHY_POST),
+    ("1/24 PLA bracket {\"kind\":\"post\"}", "Body post 4 x 25", "the post:", 0.63, WHY_POST),
+    ("1/28 ASA arm {\"type\":\"upper\"}", "Arm mount 11", "the ears, pushed at the pin along it and across it:", 0.78, WHY_ARM_UPPER),
+    ("1/28 ASA arm {\"yaw\":15}", "Arm mount 11", "the ears, pushed at the pin along it and across it:", 0.92, WHY_ARM_SWUNG),
+    ("1/28 ASA bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 5 (4 wide)", "the standing leg:", 0.56, WHY_ANGLE_TALL),
+    ("1/28 ASA bracket {\"kind\":\"post\"}", "Body post 4 x 21", "the post:", 0.38, WHY_POST),
+    ("1/28 PETG bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 5 (4 wide)", "the standing leg:", 0.9, WHY_ANGLE_TALL),
+    ("1/28 PETG bracket {\"kind\":\"post\"}", "Body post 4 x 21", "the post:", 0.61, WHY_POST),
+    ("1/28 PLA bracket {\"kind\":\"post\"}", "Body post 4 x 21", "the post:", 0.73, WHY_POST),
+    ("1/8 ASA arm {\"yaw\":15}", "Arm mount 38", "the ears, pushed at the pin along it and across it:", 0.42, WHY_ARM_SWUNG),
+    ("1/8 ASA bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 12.5 (4 wide)", "the standing leg:", 0.58, WHY_ANGLE_TALL),
+    ("1/8 ASA bracket {\"grid\":\"toy\",\"kind\":\"post\"}", "Body post 7.5 x 75", "the post:", 0.5, WHY_POST),
+    ("1/8 PETG arm {\"yaw\":15}", "Arm mount 38", "the ears, pushed at the pin along it and across it:", 0.66, WHY_ARM_SWUNG),
+    ("1/8 PETG bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 12.5 (4 wide)", "the standing leg:", 0.92, WHY_ANGLE_TALL),
+    ("1/8 PETG bracket {\"grid\":\"toy\",\"kind\":\"post\"}", "Body post 7.5 x 75", "the post:", 0.79, WHY_POST),
+    ("1/8 PLA arm {\"yaw\":15}", "Arm mount 38", "the ears, pushed at the pin along it and across it:", 0.79, WHY_ARM_SWUNG),
+    ("1/8 PLA bracket {\"grid\":\"toy\",\"kind\":\"post\"}", "Body post 7.5 x 75", "the post:", 0.95, WHY_POST),
+    ("a tower on a short printer", "Shock tower 3 x 30", "the tower's plate:", -1.0, WHY_TOWER_SHORT_PRINTER),
+    ("knuckle-kingpin-lock.json", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.77, WHY_CHUB_LOCK),
+];
+
 /// Every printed body every entry makes, with its defaults and with each of its host cases' inputs
-/// (at their scale and printer), declares its loads against its layers, and none is weak but those
-/// [`ACCEPTED_WEAK`] lists.
+/// (at their scale and printer), and the entries the layer-lines work changed at every scale the
+/// grids are drawn at in PLA, PETG and ASA, declares its loads against its layers, and none is weak
+/// but those [`ACCEPTED_WEAK`] lists by body and load, or [`ACCEPTED_SHORT`] by run, body and line.
 #[test]
 fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("plugin-tests");
-    let mut runs: Vec<(String, String, Value, Option<String>)> = entries::all().iter().map(|e| (format!("{} defaults", e.name), e.name.to_string(), json!({}), None)).collect();
+    let mut runs: Vec<(String, String, Value, Vec<(&str, String)>)> = entries::all().iter().map(|e| (format!("{} defaults", e.name), e.name.to_string(), json!({}), Vec::new())).collect();
     let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(Result::ok).map(|f| f.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
     files.sort();
     for path in files {
@@ -2200,7 +2272,12 @@ fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
         if entry == "edit" || case["expect"].get("error").is_some() || design.as_deref().is_some_and(|d| d.starts_with("recorded-")) {
             continue;
         }
-        runs.push((path.file_name().unwrap().to_string_lossy().into_owned(), entry, case["params"].clone(), design));
+        let settings = match design.as_deref() {
+            Some("printer-profile.sc") => vec![("print_hole_comp", "0.35 mm".to_string())],
+            Some(d) => vec![("omi_scale", d.trim_start_matches("scale-").trim_end_matches(".sc").to_string())],
+            None => Vec::new(),
+        };
+        runs.push((path.file_name().unwrap().to_string_lossy().into_owned(), entry, case["params"].clone(), settings));
     }
     // What the host cases leave out: studs on M2 and M2.5, brackets without gussets or taller than
     // their gussets reach.
@@ -2211,29 +2288,56 @@ fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
         ("bracket", json!({"kind": "angle", "holes": 1, "holes_b": 6})),
         ("bracket", json!({"kind": "tower", "gussets": false})),
     ] {
-        runs.push((format!("{entry} {params}"), entry.to_string(), params, None));
+        runs.push((format!("{entry} {params}"), entry.to_string(), params, Vec::new()));
     }
-    // A body post on the toy grid at 1/8, its root as wide as the base's holes let it be.
-    runs.push(("a body post on the toy grid at 1/8".into(), "bracket".into(), json!({"kind": "post", "grid": "toy"}), Some("scale-8.sc".into())));
     // A tower wider than a short printer is tall, which prints lying.
-    runs.push(("a tower on a short printer".into(), "bracket".into(), json!({"kind": "tower", "height": 30, "holes_b": 1}), Some("short printer".into())));
+    runs.push(("a tower on a short printer".into(), "bracket".into(), json!({"kind": "tower", "height": 30, "holes_b": 1}), vec![("print_bed_z", "40 mm".to_string())]));
+    // What the layer-lines work changed, at every scale the grids are drawn at, in PLA, PETG and ASA.
+    let changed = [
+        ("arm", json!({})),
+        ("arm", json!({"type": "upper"})),
+        ("arm", json!({"type": "trailing"})),
+        ("arm", json!({"yaw": 1})),
+        ("arm", json!({"yaw": 5})),
+        ("arm", json!({"yaw": 10})),
+        ("arm", json!({"yaw": 15})),
+        ("arm", json!({"grid": "toy"})),
+        ("knuckle", json!({"pivot": "kingpin"})),
+        ("knuckle", json!({"pivot": "kingpin", "steer": "front"})),
+        ("bracket", json!({"kind": "post"})),
+        ("bracket", json!({"kind": "post", "grid": "toy"})),
+        ("bracket", json!({"kind": "tower"})),
+        ("bracket", json!({"kind": "servo"})),
+        ("bracket", json!({"kind": "angle"})),
+        ("bracket", json!({"kind": "angle", "across": 4, "holes": 1, "holes_b": 10})),
+    ];
+    for n in SWEEP_SCALES {
+        for material in ["PLA", "PETG", "ASA"] {
+            for (entry, params) in &changed {
+                runs.push((format!("1/{n} {material} {entry} {params}"), entry.to_string(), params.clone(), vec![("omi_scale", n.to_string()), ("print_material", material.to_string())]));
+            }
+        }
+    }
     let mut broken = Vec::new();
     let mut seen = vec![false; ACCEPTED_WEAK.len()];
-    for (label, entry, params, design) in &runs {
+    let mut seen_short = vec![false; ACCEPTED_SHORT.len()];
+    for (label, entry, params, settings) in &runs {
         let mut h = Fake::default();
-        match design.as_deref() {
-            Some("printer-profile.sc") => h.set_param("print_hole_comp", "0.35 mm", "mm"),
-            Some("short printer") => h.set_param("print_bed_z", "40 mm", "mm"),
-            Some(d) => h.set_param("omi_scale", d.trim_start_matches("scale-").trim_end_matches(".sc"), ""),
-            None => {}
+        for (name, value) in settings {
+            h.set_param(name, value, if value.ends_with(" mm") { "mm" } else { "" });
         }
         let out = build(&mut h, entry, params.clone()).unwrap_or_else(|e| panic!("{label}: {e:?}"));
-        broken.extend(omicore::grain::audit(&out, ACCEPTED_WEAK).into_iter().map(|b| format!("{label}: {b}")));
+        broken.extend(omicore::grain::audit(&out, &[]).into_iter().filter(|b| b.ends_with("declares no loads")).map(|b| format!("{label}: {b}")));
         for l in out["layer_lines"].as_array().into_iter().flatten() {
             let body = l["body"].as_str().unwrap_or_default();
             for line in l.get("weak").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-                for (k, (b, start, _)) in ACCEPTED_WEAK.iter().enumerate() {
-                    seen[k] |= body.starts_with(b) && line.starts_with(start);
+                let general = ACCEPTED_WEAK.iter().position(|(b, start, _)| body.starts_with(b) && line.starts_with(start));
+                let said = line.find("carries across its layers ").map_or(-1.0, |_| number_after(line, "carries across its layers "));
+                let exact = ACCEPTED_SHORT.iter().position(|(run, b, load, number, _)| run == label && body == *b && line.starts_with(load) && (said - number).abs() < 1e-9);
+                match (general, exact) {
+                    (Some(k), _) => seen[k] = true,
+                    (None, Some(k)) => seen_short[k] = true,
+                    (None, None) => broken.push(format!("{label}: {body}: {line}")),
                 }
             }
         }
@@ -2245,7 +2349,13 @@ fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
     for (k, seen) in seen.iter().enumerate() {
         assert!(seen, "{:?} accepts a weak load no run has", ACCEPTED_WEAK[k]);
     }
+    for (k, seen) in seen_short.iter().enumerate() {
+        assert!(seen, "{:?} accepts a shortfall no run has", ACCEPTED_SHORT[k]);
+    }
 }
+
+/// The scales the sweeps run at: every one the grids' tables and the scale's sizes are drawn at.
+const SWEEP_SCALES: [u32; 7] = [8, 10, 12, 16, 18, 24, 28];
 
 /// The layer-lines line of `body` (its name's start) that starts with `load`, and its verdict.
 fn grain_line(out: &Value, body: &str, load: &str) -> (String, String) {
