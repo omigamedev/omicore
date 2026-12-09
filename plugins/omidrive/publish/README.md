@@ -74,11 +74,13 @@ bottom face is cut there, and the reply says by how much). The print face is mar
 - **Keyed**: round with a printed key on top, the parallel key DIN 6885 gives for the diameter.
 - **Spline**: involute teeth cut by SolidCraft's own **Shaft Spline**, about 1 mm module at 1/10,
   with a wide master tooth on top so it goes into its hub one way only. It lies on a flat at 0.9
-  of its radius, and the teeth's flanks that would lean past the printer's overhang are reshaped:
-  the gap under each is filled up to a 45° face, the bottom is solid between 45° chamfers, and a
-  side tooth whose hub tooth would print in the air takes a 45° face on top as well. A hub must take
-  the same faces, as the slip tube's bore does; the reply's `carrying_teeth` counts the teeth within
-  30° of the layers that still carry each way.
+  of its radius, and what would lean past the printer's overhang is cut away, never added to, so
+  it still goes into a hub cut with the Shaft Spline: each side tooth loses what is under a 45°
+  face from its flank's root (all of it where less than two lines would be left), a gap's root low
+  on the round takes a roof of two 45° faces, and a low tooth's top a 45° face across it. Those cuts
+  take the lower flanks of the teeth within 30° of the layers, so few still carry each way, as the
+  reply's `carrying_teeth` says: none at 6, 8, 10 and 12.5 mm (module 0.8), one at 12 and 16 mm,
+  two at 20 and 30 mm. A telescoping pair's slip shaft is filled out to its 45° faces instead.
 
 ## Ends
 
@@ -98,13 +100,18 @@ print in the air, so they go under a 45° roof with a bridge across no longer th
 bridges (from 12 mm splines the roof rises above the major radius for it, and the tube is that much
 larger), and the master tooth's gap is under it, so the shaft still goes in one way. Its sides take
 the slip shaft's reshaped 45° faces, the sliding fit out. The teeth are rated on those within 30°
-of the layers that still carry, over the overlap: at 1.5 times the size, 1.71 times the shaft's own
-torque at 8 mm (7 teeth, 2 carrying each way), 1.33 at 10, 2.18 at 12.
+of the layers whose flank keeps its mate the sliding fit away over half its height or more, each
+way, over the overlap less the mouth's lead-in and the shaft's chamfer: at 1.5 times the size, 1.55
+times the shaft's own torque at 8 mm (7 teeth, 2 carrying each way), 1.00 at 12, 1.13 at 16, 1.20
+at 20 and 30. Where 1.5 times leaves them short the overlap grows, up to 4 times the size: at 10 mm
+(one carrying each way) to 24 mm, the tube and the slip shaft 9 mm longer. A 6 mm spline's five
+teeth keep none in the band, so its rating is 0, whatever the overlap.
 
 - **Travel**: the suspension's change of length and a fifth more; the slider joint has it as its
   limits, from pushed together to pulled out.
 - **Overlap**: what stays in the tube at full travel, 1.5 to 2 times the slip shaft's size, which
-  keeps it straight under torque.
+  keeps it straight under torque. Left at 0, 1.5 times, or for a spline as long as its carrying
+  teeth need; a length you give keeps what it has room for, down to 1.5 times, and the reply warns.
 - A round slip shaft would turn in its tube and is refused; a hex or a square goes in several
   ways, and the reply says to mark the halves so the joints at its ends stay in phase.
 
@@ -152,7 +159,11 @@ pin** through the hub and the shaft (the shaft's own cross hole), or its fit. Wh
 in the yoke has a flat ceiling (a D's flat, a hex's), the screw's or the pin's hole starts on two
 bridge layers square to the bore, so the ceiling is bridged either side of the hole, not left
 hanging at the bore's mouth. A hex bore whose top flat is wider than the printer bridges (the larger
-hexes) is roofed at 45° up to a short flat; its other five faces key the shaft.
+hexes) is roofed at 45° up to a short flat; its other five faces key the shaft. The set screw's
+thread then runs from the hub's outside only down to the roof, which stands over the hex's flat
+the screw bears on, and the bridge layers take a little more: 3.39 mm of thread in place of 4.73
+in a 10 mm hex's yoke at 1/10, 4.75 in place of 7.72 in a 16 mm one, 5.55 in place of 9.74 in a
+20 mm one. The least left in any yoke is 5.3 turns (a 6 mm hex's M3).
 
 ## Angles and speed
 
@@ -178,7 +189,10 @@ shafts should keep under.
 - **Clamp**: split along one side and squeezed onto each shaft by a screw across the slit into a
   nut pocket: holds round shafts with no flat. Each screw head's pocket opens out of the sleeve's
   side under a 45° roof, so no sliver of wall is left where it meets the round, and each screw sits
-  far enough from the sleeve's ends for two lines under and over its pocket.
+  far enough from the sleeve's ends for two lines under and over its pocket, the two pockets two
+  lines apart. On small bores the sleeve grows between them for it, as little as that takes: 11 to
+  13.12 mm on 2 and 3 mm bores, 13 to 16.52 on 4 mm ones (13.5 on 3 and 5), 16 to 16.52 on 5 mm
+  ones; a length you give that is shorter is kept, and the reply warns.
 - **Jaw with a TPU spider**: two hubs whose 2 to 4 jaws interleave with a spider filling the gaps;
   it takes a little misalignment and damps shocks. Print the spider flat in TPU.
 - **Oldham**: two hubs with tongues and a disc with a slot for each, square to each other: shafts

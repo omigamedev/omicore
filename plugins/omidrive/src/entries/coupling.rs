@@ -310,6 +310,16 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Plan, Failure> {
             if plan.length < depths[0] + depths[1] + 1.0 - 1e-9 {
                 return Err(Failure::Input("length", format!("is {} mm; the two bores, {} and {} deep, need {:.1}", plan.length, depths[0], depths[1], auto_len)));
             }
+            // A clamp's sunk head pockets keep two lines to each other and to the ends: on small
+            // bores the sleeve grows between them (#82), as little as that takes.
+            if let Some((head, true)) = clamp_head(&plan) {
+                let room = clamp_room(&plan, pr.line, head);
+                if given_length <= 0.0 && room > plan.length + 1e-9 {
+                    plan.length = (room * 100.0).ceil() / 100.0;
+                } else if room > plan.length + 1e-9 {
+                    warnings.push(format!("at {} mm long the clamp screws' head pockets come within two lines of each other or of an end; {:.2} keeps them apart", short(plan.length), (room * 100.0).ceil() / 100.0));
+                }
+            }
             plan.base = plan.length;
         }
         Kind::Jaw | Kind::Dog | Kind::Oldham => {
@@ -699,16 +709,58 @@ pub(crate) fn head_pocket_side(r: f64, out: f64) -> Vec<Piece> {
 /// top below it or of the sleeve's top above it; then as far in as that. A 5 mm bore's M3 head
 /// pocket, half way along its 7.5 mm, ran out 0.4 mm over the bed, on the chamfer's top: the open
 /// pocket's floor would end in a knife edge there.
+///
+/// The two pockets also keep two lines between them: A's top and B's bottom. Where pushing them
+/// in would close that, they part again as far as the room between the ends allows, A nearer its
+/// bore's middle; with no such room (a length typed shorter than [`clamp_room`]), the middles.
 pub(crate) fn clamp_screw_heights(plan: &Plan, line: f64, head: f64, sunk: bool) -> [f64; 2] {
     let mid = [plan.depths[0] / 2.0, plan.length - plan.depths[1] / 2.0];
     if !sunk {
         return mid;
     }
+    let (below, above) = clamp_pocket(plan, head);
+    let low = below + plan.chamfer + 2.0 * line;
+    let high = plan.length - above - 2.0 * line;
+    let sep = below + above + 2.0 * line;
+    let a = mid[0].max(low).min(plan.depths[0]);
+    let b = mid[1].min(high).max(plan.length - plan.depths[1]);
+    if b - a >= sep - 1e-9 {
+        return [a, b];
+    }
+    let b = (a + sep).min(high);
+    if b - sep >= low.min(a) - 1e-9 {
+        return [b - sep, b];
+    }
+    mid
+}
+
+/// A clamp screw's head pocket's reach below and above its axis: the teardrop's round, and its
+/// point or flat top.
+fn clamp_pocket(plan: &Plan, head: f64) -> (f64, f64) {
     let r = head / 2.0;
     let tip = if head < 5.0 { Tip::Pointed } else { Tip::Truncated };
-    let low = r + plan.chamfer + 2.0 * line;
-    let high = plan.length - omicore::kit::teardrop_top(r, tip, plan.layer / 2.0) - 2.0 * line;
-    [round(mid[0].max(low).min(plan.depths[0])), round(mid[1].min(high).max(plan.length - plan.depths[1]))]
+    (r, omicore::kit::teardrop_top(r, tip, plan.layer / 2.0))
+}
+
+/// The length a clamp needs for [`clamp_screw_heights`] to keep its two sunk head pockets two
+/// lines apart and two lines from the bed chamfer's top and from the sleeve's top: pocket A as
+/// low as it may go, B two lines over it.
+pub(crate) fn clamp_room(plan: &Plan, line: f64, head: f64) -> f64 {
+    let (below, above) = clamp_pocket(plan, head);
+    let a = (plan.depths[0] / 2.0).max(below + plan.chamfer + 2.0 * line).min(plan.depths[0]);
+    a + below + 2.0 * above + 4.0 * line
+}
+
+/// A clamp's screw head as drawn (the hole compensation on its counterbore), and whether it is
+/// sunk into the sleeve's side, which it is where the side leaves more than one and a half
+/// screw diameters to the screw's axis. None for a coupling with no clamp screws.
+pub(crate) fn clamp_head(plan: &Plan) -> Option<(f64, bool)> {
+    let s = plan.screw.filter(|_| plan.kind == Kind::Clamp)?;
+    let r = plan.radius;
+    let x = plan.bores[0].reach().max(plan.bores[1].reach()) + 0.8 + s.clear / 2.0;
+    let side = (r * r - x * x).max(0.0).sqrt();
+    let head = hardware::counterbore(s.size, Head::Iso4762).map_or(2.0 * s.size.diameter(), |c| c.diameter) + plan.comp;
+    Some((head, side - 1.5 * s.size.diameter() > 0.0))
 }
 
 /// The sleeve: bore A from the bottom, bore B from the top, a set screw onto each; or, a clamp,
@@ -1101,6 +1153,63 @@ mod tests {
             let at = names.iter().position(|n| n.ends_with(&format!("clamp head {tag}"))).unwrap();
             assert!(names[at + 1].ends_with(&format!("clamp head {tag} side")), "{names:?}");
         }
+    }
+
+    #[test]
+    fn a_clamps_two_head_pockets_keep_two_lines_apart_on_small_bores() {
+        use crate::tests::{build, Fake};
+        let line = Ctx::defaults().printer.line;
+        // (bores, the sleeve's length on main, its length now, the screws' heights now): main put
+        // the screws half way along each bore, its pockets 0.90 apart on 2/2 and 3/3, 0.45 on 3/5,
+        // 0.20 on 4/4; pushed in from the ends alone they overlapped. Each sleeve that had no room
+        // grows between its bores, as little as keeps them two lines apart.
+        let cases = [
+            ((2.0, 2.0), 11.0, 13.12, [3.74, 9.68]),
+            ((3.0, 3.0), 11.0, 13.12, [3.74, 9.68]),
+            ((4.0, 4.0), 13.0, 16.52, [4.59, 12.23]),
+            ((3.0, 5.0), 13.5, 16.52, [4.59, 12.23]),
+            ((5.0, 5.0), 16.0, 16.52, [4.59, 12.23]),
+            ((5.0, 6.0), 17.5, 17.5, [4.59, 13.0]),
+            ((25.0, 25.0), 76.0, 76.0, [18.75, 57.25]),
+        ];
+        for ((a, b), main_len, len, z) in cases {
+            for shape in ["round", "hex"] {
+                for n in [5.0, 10.0, 28.0] {
+                    let ctx = Ctx { scale: omicore::settings::Scale { n }, ..Ctx::defaults() };
+                    let e = entry();
+                    let v = json!({"kind": "clamp", "bore_a": a, "bore_b": b, "bore_a_shape": shape, "bore_b_shape": shape});
+                    let p = plan(&Params::check(&e, &v).unwrap(), &ctx).unwrap();
+                    assert!((p.length - len).abs() < 1e-9, "{a}/{b} {shape} 1/{n}: {} (main {main_len})", p.length);
+                    let (head, sunk) = clamp_head(&p).unwrap();
+                    assert!(sunk, "{a}/{b}");
+                    let got = clamp_screw_heights(&p, line, head, true);
+                    assert!((got[0] - z[0]).abs() < 0.005 && (got[1] - z[1]).abs() < 0.005, "{a}/{b} {shape} 1/{n}: {got:?}");
+                    assert!(p.warnings.iter().all(|w| !w.contains("head pockets")), "{:?}", p.warnings);
+                }
+            }
+            // Built: the pockets' outlines, pocket and opening, drawn about each screw (y up).
+            let mut h = Fake::default();
+            build(&mut h, "coupling", json!({"kind": "clamp", "bore_a": a, "bore_b": b})).unwrap();
+            let p = plan_of(json!({"kind": "clamp", "bore_a": a, "bore_b": b})).unwrap();
+            let span = |tag: &str| {
+                let ys: Vec<f64> = h.sketches().iter().filter_map(|s| s["name"].as_str()).filter(|n| n.ends_with(&format!("clamp head {tag} profile")) || n.ends_with(&format!("clamp head {tag} side profile"))).flat_map(|n| h.sketch(n).unwrap().iter().flat_map(|q| q.sample(0.05)).map(|q| q[1]).collect::<Vec<_>>()).collect();
+                assert!(!ys.is_empty(), "{a}/{b} {tag}");
+                (ys.iter().cloned().fold(f64::MAX, f64::min), ys.iter().cloned().fold(f64::MIN, f64::max))
+            };
+            let (a_lo, a_hi) = span("A");
+            let (b_lo, b_hi) = span("B");
+            assert!(a_lo - p.chamfer >= 2.0 * line - 0.01, "{a}/{b}: pocket A {a_lo} over the chamfer's top {}", p.chamfer);
+            assert!(b_lo - a_hi >= 2.0 * line - 0.01, "{a}/{b}: pockets {a_hi} to {b_lo}");
+            assert!(p.length - b_hi >= 2.0 * line - 0.01, "{a}/{b}: pocket B {b_hi} under the top {}", p.length);
+            // Each screw still in its own bore's length.
+            assert!(z[0] <= p.depths[0] + 1e-9 && z[1] >= p.length - p.depths[1] - 1e-9, "{a}/{b} {z:?} {:?}", p.depths);
+        }
+        // A length typed shorter than the pockets need: built as typed, at the bores' middles,
+        // with a warning.
+        let p = plan_of(json!({"kind": "clamp", "bore_a": 4, "bore_b": 4, "length": 13})).unwrap();
+        assert_eq!(p.length, 13.0);
+        assert_eq!(clamp_screw_heights(&p, line, clamp_head(&p).unwrap().0, true), [3.0, 10.0]);
+        assert!(p.warnings.iter().any(|w| w.contains("16.52 keeps them apart")), "{:?}", p.warnings);
     }
 
     #[test]

@@ -581,8 +581,36 @@ fn the_largest_gearbox_leaves_room_in_a_runs_host_calls() {
     }
 }
 
+/// The axle that makes the most host calls, and how many: a portal axle with a 20-tooth pinion,
+/// printed bushings and steel pins (main 249, 253 with the print-defects pass's bands and bore
+/// before the differential's pins became shifted copies and the housing's end seats, bore spans
+/// and screw holes took their sketches again). Counted exactly, as the gearbox's is.
+#[test]
+fn the_largest_axle_leaves_room_in_a_runs_host_calls() {
+    let count = |params: Value| {
+        let mut h = Fake::default();
+        build(&mut h, "axle", params.clone()).unwrap_or_else(|e| panic!("{params}: {e:?}"));
+        h.calls.len()
+    };
+    let worst = count(json!({"kind": "portal", "steel_pin": true, "links": "4link", "pinion_teeth": 20, "bushings": true}));
+    assert_eq!(worst, WORST_AXLE_CALLS);
+    const { assert!(WORST_AXLE_CALLS <= 252) };
+    for other in [
+        json!({"kind": "portal", "steel_pin": true, "links": "panhard", "pinion_teeth": 20, "bushings": true}),
+        json!({"kind": "portal", "steel_pin": true, "links": "3link", "pinion_teeth": 20, "bushings": true, "spiders": "4"}),
+        json!({"kind": "portal", "steel_pin": true, "links": "4link", "pinion_teeth": 20, "bushings": true, "ring_teeth": 100}),
+        json!({"kind": "portal", "links": "4link", "pinion_teeth": 20, "bushings": true}),
+        json!({"steel_pin": true, "links": "4link", "pinion_teeth": 20, "bushings": true}),
+    ] {
+        assert!(count(other.clone()) <= worst, "{other}: {}", count(other.clone()));
+    }
+}
+
+/// [`the_largest_axle_leaves_room_in_a_runs_host_calls`]'s count.
+const WORST_AXLE_CALLS: usize = 247;
+
 /// [`the_largest_gearbox_leaves_room_in_a_runs_host_calls`]'s count.
-const WORST_GEARBOX_CALLS: usize = 251;
+const WORST_GEARBOX_CALLS: usize = 248;
 
 /// Other values for a field than its default: every choice, the other state of a flag, and for a
 /// number a few that turn options on or stay near the default.

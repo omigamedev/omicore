@@ -26,7 +26,7 @@
 use super::differential::{self, bearing_for, largest_bearing_for, spin_for, Diff, Layout, Outdrive};
 use omicore::hardware::BEARINGS;
 use super::gears::Spur;
-use super::{circle, extrude, readme, round, screw_between, short, warn, Ctx, Held, Op};
+use super::{circle, extrude, extrude_again, extrude_kept, readme, round, screw_between, short, warn, Ctx, Held, Op};
 use crate::drive;
 use crate::{Failure, Host};
 use omicore::bore::print_backlash;
@@ -243,6 +243,10 @@ pub struct Plan {
     /// clearance).
     pub room: [f64; 2],
     pub grow: f64,
+    /// How much higher the chamber's roofs needed the round to stand: the upper half's `grow`,
+    /// but where a link mount stands on its round, which keeps main's height (then both halves
+    /// bridge further, said in a warning).
+    pub need: f64,
     /// Where the pinion's axis crosses the axle.
     pub z_apex: f64,
     pub pinion_bearing: Option<Bearing>,
@@ -557,6 +561,7 @@ fn plan_on(p: &Params, ctx: &Ctx, track: f64) -> Result<Plan, Failure> {
         flat: 0.0,
         room: [0.0; 2],
         grow: 0.0,
+        need: 0.0,
         z_apex: 0.0,
         pinion_bearing: None,
         neck: None,
@@ -698,13 +703,28 @@ fn plan_on(p: &Params, ctx: &Ctx, track: f64) -> Result<Plan, Failure> {
             }
             plan.grow = (hi * 100.0).ceil() / 100.0;
         }
+        // A 3-link's or a 4-link's upper mount stands on the upper half's round, its bolt where
+        // main has it for every input: the round keeps main's height there, and bridges as the
+        // lower half does. A link's eye beside that bolt reaches about to main's round already
+        // (the mount's top round, w / 2 about the bolt, meets it), so a round standing higher
+        // would take the eye's swing (#82).
+        let need = plan.grow;
+        plan.need = need;
+        let upper_mount = kind != Kind::Dead && matches!(p.choice("links"), "3link" | "4link");
+        if upper_mount {
+            plan.grow = 0.0;
+        }
         plan.room = [low, round(low + plan.grow)];
-        if plan.grow > 0.0 {
+        if need > 0.0 {
             let (r, cap, b) = roofs(&plan, false);
             let across = 2.0 * (SQRT_2 * r - cap);
             let along = band_flat(&b);
             let worst = if across > along { format!("{} mm across it round the case", short(round(across))) } else { format!("{} mm along it round the ring or the flange", short(round(along))) };
-            warnings.push(format!("The differential's chamber needs {} mm more than the pumpkin's wall leaves over it: the upper half's round stands that much higher, its link mount with it, and the lower half, kept to the ground's clearance, bridges {worst} under its roof, more than the printer's {} mm", short(plan.grow), short(pr.bridge)));
+            warnings.push(if upper_mount {
+                format!("The differential's chamber needs {} mm more than the pumpkin's wall leaves over it: the round stays where main has it, under the upper link mount, and both halves bridge {worst} under their roofs, more than the printer's {} mm", short(need), short(pr.bridge))
+            } else {
+                format!("The differential's chamber needs {} mm more than the pumpkin's wall leaves over it: the upper half's round stands that much higher, and the lower half, kept to the ground's clearance, bridges {worst} under its roof, more than the printer's {} mm", short(need), short(pr.bridge))
+            });
         }
         let tube_from = |z: f64| z.abs() + ctx.scale.size(5.0, 2.0, 0.5) <= house - end_l;
         if !tube_from(plan.pumpkin.0) || !tube_from(plan.pumpkin.1) {
@@ -1033,15 +1053,8 @@ fn build_half(run: &mut Run, ctx: &Ctx, a: &Plan, down: bool) -> Result<(), Fail
     let (h, el, er, t) = (a.house, a.end_l, a.end_r, a.tube);
     let mut profile = vec![[0.0, -h], [er, -h], [er, -h + el], [t, -h + el]];
     if a.diff.is_some() {
-        // The pinion shaft's bore runs the neck's length (below): the pumpkin reaches half a
-        // millimetre past it along the axle, so where the neck stands beside the pumpkin's end
-        // the bore leaves no slot.
-        let (p0, p1) = match &a.neck {
-            Some(n) => (a.pumpkin.0.min(a.z_apex - neck_bore(n, ctx) - 0.5), a.pumpkin.1.max(a.z_apex + neck_bore(n, ctx) + 0.5)),
-            None => a.pumpkin,
-        };
         let r = if down { a.pumpkin_r } else { a.pumpkin_r + a.grow };
-        profile.extend([[t, p0], [r, p0], [r, p1], [t, p1]]);
+        profile.extend([[t, a.pumpkin.0], [r, a.pumpkin.0], [r, a.pumpkin.1], [t, a.pumpkin.1]]);
     }
     profile.extend([[t, h - el], [er, h - el], [er, h], [0.0, h]]);
     let profile: Vec<P> = profile.into_iter().map(|p| [round(p[0]), round(p[1])]).collect();
@@ -1050,12 +1063,15 @@ fn build_half(run: &mut Run, ctx: &Ctx, a: &Plan, down: bool) -> Result<(), Fail
     let plane = if down { Plane::AxialAt(PI) } else { Plane::Axial };
     let sketch = run.sketch(&Sketch::of(format!("{name} body profile"), plane, &[omicore::outline::polygon(&profile)]))?;
     run.feature("solid.revolve", json!({"sketch": sketch, "axis": "y", "angle": "180 deg", "operation": "new", "name": format!("{name} body"), "body_name": name}))?;
+    let mut neck_sketch = None;
     if let Some(n) = &a.neck {
         // The neck, half round its axis along +X: round the pinion's chamber, then its bearings,
         // its outer wall; a wall over the pointed roofs of both. Drawn across its axis and pushed
-        // along it, with the shaft's bore through it pointed as the pocket is: revolved, the bore
-        // through the outer wall lay flat with a round roof (#82). Within the pumpkin and the
-        // chamber and pocket cut below, the bore takes nothing.
+        // along it, solid: its chamber, its pocket and the shaft's bore through its outer wall are
+        // cut below, the bore pointed as the pocket is (revolved, it lay flat with a round roof,
+        // #82), and only from the pocket out, as main's revolve left it: the pumpkin, its length
+        // as on main, stays whole round the joining screws' holes beside it. The sketch draws the
+        // bore's outline inside the neck's, which the bore's cut takes again.
         let nb = neck_bore(n, ctx);
         let (r, c, apex) = (round(n.r), round(nb * FRAC_1_SQRT_2), round(SQRT_2 * nb));
         let nb = round(nb);
@@ -1066,22 +1082,25 @@ fn build_half(run: &mut Run, ctx: &Ctx, a: &Plan, down: bool) -> Result<(), Fail
             Piece::Line(vec![[-c, c], [0.0, apex], [c, c]]),
             Piece::Arc { c: [0.0, 0.0], a: [nb, 0.0], b: [c, c] },
             Piece::Line(vec![[nb, 0.0], [r, 0.0]]),
+            Piece::Line(vec![[-nb, 0.0], [nb, 0.0]]),
         ];
         let radial = if down { [0.0, 0.0, -1.0] } else { [0.0, 0.0, 1.0] };
         let plane = Plane::Custom { origin: [0.0, 0.0, a.z_apex], x: radial, y: [0.0, sign, 0.0] };
-        extrude(run, &name, "neck", plane, &neck, round(n.end), Op::Join, json!({}))?;
+        neck_sketch = extrude_kept(run, &name, "neck", plane, &neck, round(n.end), Op::Join, json!({}))?.map(|s| (s, [0.0, round(apex / 2.0)]));
     }
     // The bosses beside the tubes, from the split out to the tubes' height, the screws' holes
     // through them: the upper half's for their clearance, the lower's for their thread.
     let split = Plane::Custom { origin: [0.0, 0.0, 0.0], x: [1.0, 0.0, 0.0], y: [0.0, 0.0, -sign] };
     let hole = if down { a.boss_pilot } else { a.boss_clear };
     let mut bosses = Vec::new();
+    let mut holes = Vec::new();
     for b in &a.bosses {
         let at = [b[0], -sign * b[1]];
         bosses.push(circle(at, a.boss_r));
         bosses.push(circle(at, hole / 2.0));
+        holes.push(json!({"point": at}));
     }
-    extrude(run, &name, "bosses", split, &bosses, a.tube, Op::Join, json!({}))?;
+    let bosses = extrude_kept(run, &name, "bosses", split, &bosses, a.tube, Op::Join, json!({}))?;
     // The lugs for the links on this half's side.
     let w = lug_width(ctx, a.boss_clear);
     for (k, lug) in a.lugs.iter().filter(|l| (l.dir > 0.0) == down).enumerate() {
@@ -1117,12 +1136,20 @@ fn build_half(run: &mut Run, ctx: &Ctx, a: &Plan, down: bool) -> Result<(), Fail
     // carrier bearings' seats. The bore stops where a seat starts: a pressed stub's seat or a
     // bushing is narrower than it.
     let (seat, length) = end_seat(a, ctx);
-    for (k, (from, to)) in bore_spans(a, length).into_iter().enumerate() {
-        let what = if k == 0 { "bore".to_string() } else { format!("bore {}", k + 1) };
-        extrude(run, &name, &what, Plane::Across(round(from)), &tear(a.bore), round(to - from), Op::Cut, json!({}))?;
+    // Each span of the bore from the first's sketch.
+    let spans = bore_spans(a, length);
+    let z0 = round(spans[0].0);
+    let bore = extrude_kept(run, &name, "bore", Plane::Across(z0), &tear(a.bore), round(spans[0].1 - spans[0].0), Op::Cut, json!({}))?;
+    if let Some(sketch) = bore {
+        for (k, (from, to)) in spans.iter().enumerate().skip(1) {
+            extrude_again(run, &name, &format!("bore {}", k + 1), &sketch, round(to - from), Op::Cut, json!({"start_offset": round(round(*from) - z0)}))?;
+        }
     }
-    for (k, z) in [-h - 1.0, h - length].into_iter().enumerate() {
-        extrude(run, &name, &format!("end seat {}", k + 1), Plane::Across(round(z)), &tear(seat), length + 1.0, Op::Cut, json!({}))?;
+    // The two ends' seats from one sketch, the second started along the axle from the first's.
+    let (z1, z2) = (round(-h - 1.0), round(h - length));
+    let first = extrude_kept(run, &name, "end seat 1", Plane::Across(z1), &tear(seat), length + 1.0, Op::Cut, json!({}))?;
+    if let Some(sketch) = first {
+        extrude_again(run, &name, "end seat 2", &sketch, length + 1.0, Op::Cut, json!({"start_offset": round(z2 - z1)}))?;
     }
     if let Some(d) = &a.diff {
         // The teardrop round the case, drawn across the axle's middle and started at the
@@ -1145,6 +1172,12 @@ fn build_half(run: &mut Run, ctx: &Ctx, a: &Plan, down: bool) -> Result<(), Fail
         extrude(run, &name, "pinion chamber", at(n.chamber_from), &up(n.chamber_r), round(n.chamber_end - n.chamber_from), Op::Cut, json!({}))?;
         let from = round((n.chamber_from + n.chamber_end) / 2.0);
         extrude(run, &name, "pinion bearings", at(from), &up(n.seat), round(n.pocket.1 - from), Op::Cut, json!({}))?;
+        // The shaft's bore through the neck's outer wall, from the pocket's floor out past the
+        // neck's end: the neck's sketch's bore.
+        if let Some((sketch, inside)) = &neck_sketch {
+            let from = round(n.pocket.1 - 0.01);
+            extrude_again(run, &name, "pinion shaft bore", sketch, round(n.end - from + 1.0), Op::Cut, json!({"start_offset": from, "profiles": [{"point": inside}]}))?;
+        }
     }
     if a.diff.is_some() {
         // Last, the chamber's bands round the ring and the flange, turned about the axle from
@@ -1157,6 +1190,12 @@ fn build_half(run: &mut Run, ctx: &Ctx, a: &Plan, down: bool) -> Result<(), Fail
         let plane = if down { Plane::AxialAt(PI + beyond) } else { Plane::AxialAt(beyond) };
         let sketch = run.sketch(&Sketch::of(format!("{name} chamber bands profile"), plane, &[omicore::outline::polygon(&bands)]))?;
         run.feature("solid.revolve", json!({"sketch": sketch, "axis": "y", "angle": format!("{} deg", short(180.0 + 2.0 * BANDS_PAST)), "operation": "cut", "targets": [name], "name": format!("{name} chamber bands")}))?;
+    }
+    // Then the joining screws' holes again, from the bosses' sketch, through all the half has over
+    // them: the pumpkin, its length main's, stands over a boss's hole on short tubes (1/24 portal,
+    // 1/28), and joined after the bosses it closed part of the hole.
+    if let Some(sketch) = &bosses {
+        extrude_again(run, &name, "screw holes", sketch, 0.0, Op::Cut, json!({"through_all": true, "profiles": holes}))?;
     }
     // It prints on its split face: a point there on a tube's wall, between the bore and the
     // outside, midway along the tube, beside the lug there.
@@ -1568,6 +1607,49 @@ mod tests {
     }
 
     #[test]
+    fn the_joining_screws_holes_are_cut_open_after_everything_each_half_joins() {
+        use crate::tests::{build, Fake};
+        let mut covered = Vec::new();
+        for n in [5, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28] {
+            for v in [json!({}), json!({"kind": "portal"}), json!({"kind": "dead"}), json!({"bushings": true, "links": "panhard"}), json!({"kind": "portal", "links": "3link", "ring_teeth": 100})] {
+                let ctx = Ctx { scale: omicore::settings::Scale { n: f64::from(n) }, ..Ctx::defaults() };
+                let Ok(a) = plan(&Params::check(&entry(), &v).unwrap(), &ctx) else { continue };
+                let mut h = Fake::default();
+                h.set_param("omi_scale", &n.to_string(), "");
+                build(&mut h, "axle", v.clone()).unwrap_or_else(|e| panic!("1/{n} {v}: {e:?}"));
+                for (half, down) in [("Axle housing upper", false), ("Axle housing lower", true)] {
+                    let on: Vec<&Value> = h.calls.iter().filter(|(c, a)| c.starts_with("solid.") && a["targets"] == json!([half]) || a["body_name"] == json!(half)).map(|(_, a)| a).collect();
+                    let at = on.iter().position(|a| a["name"] == json!(format!("{half} screw holes"))).unwrap_or_else(|| panic!("1/{n} {v} {half}"));
+                    let holes = on[at];
+                    // Last of all the half's features, so nothing joined after it closes a hole.
+                    assert_eq!(at, on.len() - 1, "1/{n} {v} {half}: {:?}", on.iter().map(|a| &a["name"]).collect::<Vec<_>>());
+                    assert_eq!(holes["operation"], json!("cut"));
+                    assert_eq!(holes["through_all"], json!(true));
+                    // The bosses' own sketch, its holes picked at each boss's centre.
+                    let bosses = on.iter().find(|a| a["name"] == json!(format!("{half} bosses"))).unwrap();
+                    assert_eq!(holes["sketch"], bosses["sketch"]);
+                    let sign = if down { 1.0 } else { -1.0 };
+                    let picks: Vec<[f64; 2]> = holes["profiles"].as_array().unwrap().iter().map(|p| [p["point"][0].as_f64().unwrap(), p["point"][1].as_f64().unwrap()]).collect();
+                    let want: Vec<[f64; 2]> = a.bosses.iter().map(|b| [b[0], -sign * b[1]]).collect();
+                    assert_eq!(picks, want, "1/{n} {v} {half}");
+                    // How far into each hole the pumpkin's end reaches: the cut opens it.
+                    if a.diff.is_some() {
+                        let hole = if down { a.boss_pilot } else { a.boss_clear } / 2.0;
+                        let end = a.pumpkin.1.max(-a.pumpkin.0);
+                        let into = end - (a.bosses[0][1].abs() - hole);
+                        if into > 1e-9 && a.bosses[0][0] - hole < a.pumpkin_r + if down { 0.0 } else { a.grow } {
+                            covered.push(format!("1/{n} {v} {half} {into:.2}"));
+                        }
+                    }
+                }
+            }
+        }
+        // Where main's pumpkin stood over the holes: the cut is what opens them.
+        assert!(covered.iter().any(|c| c.starts_with("1/24 {\"kind\":\"portal\"}")), "{covered:?}");
+        assert!(covered.iter().any(|c| c.starts_with("1/28 {}")), "{covered:?}");
+    }
+
+    #[test]
     fn a_portals_gears_mesh_tooth_to_gap() {
         // Equal gears, the upper's tooth at the contact: the lower's gap is there.
         for z in [12u32, 13, 24] {
@@ -1720,6 +1802,8 @@ mod tests {
         let mut values: Vec<Value> = [20, 30, 40, 60, 80, 90, 100].iter().map(|z| json!({"ring_teeth": z})).chain([json!({"kind": "portal"}), json!({"bushings": true}), json!({"diff": "spool", "bushings": true})]).collect();
         // Large spiders and rings, where the case's flange or the ring reach far along the axle.
         values.extend([json!({"ring_teeth": 20, "diff_module": 3, "ring_module": 3}), json!({"ring_teeth": 24, "diff_module": 3}), json!({"ring_teeth": 30, "diff_module": 1.5}), json!({"ring_teeth": 100, "ring_module": 3})]);
+        // The same with a panhard's mount, off the round: the upper half's round grows.
+        values.extend([json!({"ring_teeth": 24, "diff_module": 3, "links": "panhard"}), json!({"ring_teeth": 30, "diff_module": 1.5, "links": "panhard"}), json!({"ring_teeth": 30, "links": "panhard"})]);
         let made = axles(&SCALES, &values);
         assert!(made.len() >= 60, "{}", made.len());
         let mut grown = 0;
@@ -1729,13 +1813,15 @@ mod tests {
             let flat = CHAMBER_FLAT * pr.bridge;
             let wall = 2.4f64.max(5.0 * pr.line);
             assert!((a.room[0] - (a.pumpkin_r - wall)).abs() < 1e-6 && (a.room[1] - (a.pumpkin_r + a.grow - wall)).abs() < 1e-6, "{:?}", a.room);
-            grown += usize::from(a.grow > 0.0);
+            grown += usize::from(a.need > 0.0);
+            // The round grows only where no link mount stands on it.
+            assert!(a.grow == 0.0 || a.grow == a.need && !a.lugs.iter().any(|l| l.dir < 0.0 && !l.fore_aft), "1/{n} {v}: {} of {}", a.grow, a.need);
             for upper in [false, true] {
                 let room = a.room[usize::from(upper)];
                 let (r, cap, b) = roofs(a, upper);
-                // Every roof printable in the upper half, and in the lower but where it stays
-                // under the round main has (then grown).
-                let short = upper || a.grow == 0.0;
+                // Every roof printable but where the round main has stays under what it needs:
+                // the lower half's then, and the upper's under a link mount.
+                let short = if upper { a.grow >= a.need } else { a.need == 0.0 };
                 let w = format!("1/{n} {v} {}", if upper { "upper" } else { "lower" });
                 // The teardrop round the case: pointed under a wall, or a flat across it the
                 // printer bridges, its corners under a wall.
@@ -1870,13 +1956,25 @@ mod tests {
             (28.0, r#"{"kind":"dead","links":"4link"}"#, 0.0, &[[-10.65, 1.0, 6.875], [10.65, 1.0, 6.875], [-10.65, -1.0, 6.875], [10.65, -1.0, 6.875]]),
             (28.0, r#"{"kind":"dead","links":"panhard"}"#, 0.0, &[[-10.65, 1.0, 6.875], [10.65, 1.0, 6.875], [-17.8, -1.0, 6.875]]),
             (28.0, r#"{"links":"3link","ring_teeth":100}"#, 47.003132, &[[-22.272805, 1.0, 6.875], [22.272805, 1.0, 6.875], [-3.622805, -1.0, 49.003132]]),
+            // Small rings and large modules, whose chamber needs more than the round's wall leaves:
+            // the round, and the upper mount on it, stay main's.
+            (5.0, r#"{"kind":"beam","links":"3link","ring_teeth":30}"#, 41.316555, &[[-109.760426, 1.0, 22.0], [109.760426, 1.0, 22.0], [-10.160426, -1.0, 47.316555]]),
+            (5.0, r#"{"kind":"beam","links":"4link","ring_teeth":30}"#, 41.316555, &[[-109.760426, 1.0, 22.0], [109.760426, 1.0, 22.0], [-10.160426, -1.0, 47.316555]]),
+            (6.0, r#"{"kind":"beam","links":"3link","ring_teeth":30}"#, 36.385906, &[[-90.302352, 1.0, 18.0], [90.302352, 1.0, 18.0], [-7.952352, -1.0, 41.135906]]),
+            (6.0, r#"{"kind":"beam","links":"4link","ring_teeth":30}"#, 36.385906, &[[-90.302352, 1.0, 18.0], [90.302352, 1.0, 18.0], [-7.952352, -1.0, 41.135906]]),
+            (8.0, r#"{"kind":"beam","links":"3link","ring_teeth":30}"#, 29.981264, &[[-66.400267, 1.0, 14.0], [66.400267, 1.0, 14.0], [-5.800266, -1.0, 33.981264]]),
+            (8.0, r#"{"kind":"beam","links":"4link","ring_teeth":30}"#, 29.981264, &[[-66.400267, 1.0, 14.0], [66.400267, 1.0, 14.0], [-5.800266, -1.0, 33.981264]]),
+            (8.0, r#"{"diff_module":2.0,"kind":"beam","links":"3link"}"#, 34.403244, &[[-68.182219, 1.0, 14.0], [68.182219, 1.0, 14.0], [-5.882219, -1.0, 38.403244]]),
+            (8.0, r#"{"diff_module":2.0,"kind":"beam","links":"4link"}"#, 34.403244, &[[-68.182219, 1.0, 14.0], [68.182219, 1.0, 14.0], [-5.882219, -1.0, 38.403244]]),
+            (10.0, r#"{"diff_module":1.5,"kind":"beam","links":"3link"}"#, 28.989933, &[[-54.545775, 1.0, 11.0], [54.545775, 1.0, 11.0], [-4.645775, -1.0, 31.989933]]),
+            (10.0, r#"{"diff_module":1.5,"kind":"beam","links":"4link"}"#, 28.989933, &[[-54.545775, 1.0, 11.0], [54.545775, 1.0, 11.0], [-4.645775, -1.0, 31.989933]]),
     ];
 
     #[test]
     fn the_link_mounts_and_the_lower_halfs_round_stay_where_main_has_them() {
         for &(n, v, pumpkin_r, lugs) in MAIN_LUGS {
             let v: Value = serde_json::from_str(v).unwrap();
-            let made = axles(&[n], &[v.clone()]);
+            let made = axles(&[n], std::slice::from_ref(&v));
             let (_, _, a) = made.first().unwrap_or_else(|| panic!("1/{n} {v}"));
             assert_eq!(a.pumpkin_r, pumpkin_r, "1/{n} {v}");
             assert_eq!(a.grow, 0.0, "1/{n} {v}");
@@ -1906,8 +2004,4 @@ mod tests {
         let a = plan_of(json!({"kind": "stub", "knuckle": 12})).unwrap();
         assert_eq!(stub_length(&a), round(stub_cup_depth(&a) + 0.5 + 12.0 + 6.0));
     }
-
-
-
-
 }
