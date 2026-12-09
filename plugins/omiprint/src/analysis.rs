@@ -1449,8 +1449,8 @@ fn slice_step(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> f64 {
 /// [`HELD_REACH_STEPS`] steps of material that has: of its own piece of the slice, where the cells
 /// joining them are not sampled, and wherever material joins them. A run of material further out is
 /// an edge facing down that climbs too little, at any turn of the body: held at one end only, it
-/// starts in mid-air; held at either end, it is a bridge, an error where its span along the edge is
-/// past the longest bridge. Over a face leaning past 78.7°, or a flat ceiling, it is the face
+/// starts in mid-air; held at either end, it is a bridge, judged by its span along the edge as a
+/// flat bridge is (a warning past the longest bridge up to twice it, an error further). Over a face leaning past 78.7°, or a flat ceiling, it is the face
 /// pass's (an overhang, a bridge or a shelf).
 fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
     let (u, v) = print_axes(up);
@@ -1736,7 +1736,9 @@ fn slices(mesh: &Mesh, up: V3, bed: f64, lim: &Limits) -> Vec<Problem> {
                     let (at, lo3, hi3, area) = place(&spanning);
                     out.push(Problem {
                         kind: "bridge",
-                        severity: Severity::Error,
+                        // As the face pass judges a flat bridge: a warning up to twice the limit
+                        // (within the cell the span is read to), an error past it.
+                        severity: if longest <= 2.0 * lim.bridge + cell { Severity::Warning } else { Severity::Error },
                         what: format!("an edge facing down starts {h} mm above the bed, held at either end, and bridges {} mm between them, past the {} mm limit", round1(longest), round1(lim.bridge)),
                         at,
                         lo: lo3,
@@ -2797,17 +2799,19 @@ mod tests {
         let post = |x: f64| cuboid([x - 2.0, -2.0, 0.0], [x + 2.0, 2.0, 12.0]);
         let out = |deg: f64| join(&[post(0.0), diamond_bar(2.0, 5.0, 22.0, 5.0 + 20.0 * deg.to_radians().tan())]);
         // A bar lying level between two posts `gap` apart: held at either end, a bridge as long as
-        // the gap, within the 5 mm limit at 4 and 5 mm, past it at 6 and 40.
+        // the gap, judged as the face pass judges a flat bridge: within the 5 mm limit at 4 and 5
+        // mm, a warning past it up to twice it (6 mm), an error further (12 and 40 mm).
         let between = |gap: f64| join(&[post(-gap / 2.0 - 2.0), post(gap / 2.0 + 2.0), diamond_bar(-gap / 2.0, 5.0, gap / 2.0, 5.0)]);
         let turns = [0.0, 5.0, 7.0, 10.0, 14.0, 20.0, 30.0, 45.0];
-        for (what, m, bridge) in [("1°", out(1.0), None), ("3°", out(3.0), None), ("level, 20 out", out(0.0), None), ("4 between", between(4.0), Some(None)), ("5 between", between(5.0), Some(None)), ("6 between", between(6.0), Some(Some(6.0))), ("40 between", between(40.0), Some(Some(40.0)))] {
+        let (warn, err) = (Severity::Warning, Severity::Error);
+        for (what, m, bridge) in [("1°", out(1.0), None), ("3°", out(3.0), None), ("level, 20 out", out(0.0), None), ("4 between", between(4.0), Some(None)), ("5 between", between(5.0), Some(None)), ("6 between", between(6.0), Some(Some((6.0, warn)))), ("12 between", between(12.0), Some(Some((12.0, err)))), ("40 between", between(40.0), Some(Some((40.0, err))))] {
             for mesh in [m.clone(), unwelded(&m)] {
                 for deg in turns {
                     let (hang, span) = starts(&turned(&mesh, deg));
                     match bridge {
                         None => assert!(!hang.is_empty() && hang.iter().all(|h| (5.0..=6.5).contains(h)) && span.is_empty(), "{what} turned {deg}°: {hang:?} {span:?}"),
                         Some(None) => assert!(hang.is_empty() && span.is_empty(), "{what} turned {deg}°: {hang:?} {span:?}"),
-                        Some(Some(gap)) => assert!(hang.is_empty() && span.len() == 1 && span[0].1 == Severity::Error && (span[0].0 - gap).abs() <= 0.03 * gap + 0.2, "{what} turned {deg}°: {hang:?} {span:?}"),
+                        Some(Some((gap, grade))) => assert!(hang.is_empty() && span.len() == 1 && span[0].1 == grade && (span[0].0 - gap).abs() <= 0.03 * gap + 0.2, "{what} turned {deg}°: {hang:?} {span:?}"),
                     }
                 }
             }

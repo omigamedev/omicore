@@ -640,15 +640,17 @@ reads it.
   material at one end only is held within ten layers (2 mm) of it, as the tip of a coil's 11°
   wire, and starts in mid-air further out; joined at either end (held cells beside it in two
   clusters at least half its length apart), it is an edge facing down bridging between them, its
-  span measured through the group's cells (sixteen ways, within 3%), an error past the 5 mm
-  bridge. A group joined to nothing starts in mid-air. OmiPrint's tests turn each through eight
-  angles, welded and not: a level bar 4 or 5 mm between two posts reads nothing, 6 and 40 mm a
-  bridge of 5.9 to 6.1 and 39.8 to 40.9; a bar 20 mm out of one post, or climbing 1° or 3°, hangs.
+  span measured through the group's cells (sixteen ways, within 3%) and judged as a flat bridge
+  is: a warning past the 5 mm bridge up to twice it, an error further. A group joined to nothing
+  starts in mid-air. OmiPrint's tests turn each through eight angles, welded and not: a level bar
+  4 or 5 mm between two posts reads nothing, 6 mm a bridge warning (5.9 to 6.1), 12 and 40 mm
+  bridge errors (39.8 to 40.9 at 40); a bar 20 mm out of one post, or climbing 1° or 3°, hangs.
   OmiChassis' printed shock springs (245 errors in 30 cases) read none, and so does OmiDrive's
   U-joint cross. OmiDrive keeps 16 mid-air errors, every one an ear of a U-joint yoke whose 45°
-  undersides meet in a level edge held only at the yoke's middle, and 13 bridges from edges facing
-  down: the axle housings' webs over a channel beside their cavity (5.8 to 7.5 mm), the large-bore
-  cross's webs (6.7) and the slipper spring's closed last turn (12.8). `print-check-slipper-gearbox`
+  undersides meet in a level edge held only at the yoke's middle, and one bridge error from an edge
+  facing down, the slipper spring's closed last turn (12.8 mm); the axle housings' webs over a
+  channel beside their cavity (5.8 to 7.5 mm) and the large-bore cross's webs (6.7) are bridge
+  warnings, as flat bridges that long are. `print-check-slipper-gearbox`
   pins each body's chord and its spring's one error, that bridge.
 - **Below the bed.** A body reaching below its print face by no more than twice its mesh's chord,
   on a mesh that is not exact, is a warning, not an error: its facets, not the part (OmiDrive's
