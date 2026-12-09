@@ -1,0 +1,78 @@
+{
+  "entry": "arm",
+  "description": "A pin turned 15 degrees and tilted 15 on a 120 mm spacing, in ASA at 1/12: its mount's flares searched within the run's fuel",
+  "params": {
+    "yaw": 15,
+    "pitch": 15,
+    "spacing": 120
+  },
+  "design": "scale-12-asa.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Lower arm 58",
+          "Arm mount 120",
+          "Hinge pin 2.5 x 131.6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 33730.04
+      },
+      "bodies": [
+        {
+          "name": "Lower arm 58",
+          "volume_mm3": 21306.65,
+          "bbox": {
+            "min": [
+              -57.0937,
+              -18.3723,
+              14.7691
+            ],
+            "max": [
+              57.4048,
+              60.4444,
+              50.229
+            ]
+          }
+        },
+        {
+          "name": "Arm mount 120",
+          "volume_mm3": 11826.52,
+          "bbox": {
+            "min": [
+              -68.0,
+              -19.9782,
+              0.0
+            ],
+            "max": [
+              68.0,
+              19.9782,
+              52.4773
+            ]
+          }
+        },
+        {
+          "name": "Hinge pin 2.5 x 131.6",
+          "volume_mm3": 596.8718,
+          "bbox": {
+            "min": [
+              -62.4212,
+              -18.6903,
+              15.1399
+            ],
+            "max": [
+              63.3761,
+              18.073,
+              50.5721
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

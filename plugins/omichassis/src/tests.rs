@@ -585,8 +585,11 @@ fn an_arm_swings_clear_of_its_mount_s_ears_however_its_pin_is_turned() {
                     let x = num(&f.args["plane"]["plane"]["origin"][0]);
                     (omicore::fake::sketch_pieces(&f.args), x, x + num(&feature(&h, &format!("{mount} {what}")).args["distance"]))
                 };
-                let (front, front_x, _) = ear("front ear");
-                let (rear, _, rear_x) = ear("rear ear");
+                let (front, front_x, front_end) = ear("front ear");
+                let (rear, rear_start, rear_x) = ear("rear ear");
+                // Their buttresses, where the ear has them, over its thickness.
+                let buttresses = |what: &str, x0: f64, x1: f64| h.sketch(&format!("{mount} {what} buttresses profile")).map(|b| (b, x0, x1));
+                let buttressed: Vec<_> = [buttresses("front ear", front_x, front_end), buttresses("rear ear", rear_start, rear_x)].into_iter().flatten().collect();
                 let (arm_at, mount_at) = (placed_or_home(&h, &arm), placed_or_home(&h, &mount));
                 let joint = joints(&h).into_iter().find(|j| j["type"] == json!("revolute")).unwrap().clone();
                 let at = |k: usize| [0, 1, 2].map(|i| num(&joint["at"][if k == 0 { "point" } else { "z" }][i]));
@@ -607,6 +610,13 @@ fn an_arm_swings_clear_of_its_mount_s_ears_however_its_pin_is_turned() {
                         }
                         if m[0] < rear_x + 1.0 && inside(&rear, m) {
                             rear_room = rear_room.min(m[0] - rear_x);
+                        }
+                        // Beside a buttress along X, or over it, the gap clear of it.
+                        for (b, x0, x1) in &buttressed {
+                            if m[0] > x0 - gap + 0.02 && m[0] < x1 + gap - 0.02 {
+                                let depth = outline::clearance(b, [m[1], m[2]]);
+                                assert!(depth <= -(gap - 0.02), "1/{n} {params}: the arm comes {} mm into an ear's buttress at {m:?}", depth + gap);
+                            }
                         }
                     }
                 }
@@ -685,6 +695,262 @@ fn a_kingpin_knuckle_turns_in_its_c_hub() {
     assert_eq!(out["c_hub"]["kingpin_hole_mm"], json!(3.35));
     assert_eq!(out["c_hub"]["pin_bore_mm"], json!(3.55));
     assert_eq!(h.print_faces.len(), 5);
+}
+
+/// A custom plane's origin and directions, as a sketch's feature gives them.
+/// The height of a sketch on a plane across Z.
+fn custom_plane_z(h: &Fake, sketch: &str) -> f64 {
+    let args = &feature(h, sketch).args["plane"];
+    if args["plane"].is_object() { num(&args["plane"]["origin"][2]) } else { args["distance"].as_str().map_or(0.0, |d| d.parse().unwrap()) }
+}
+
+fn custom_plane(h: &Fake, sketch: &str) -> ([f64; 3], [f64; 3], [f64; 3]) {
+    let p = &feature(h, sketch).args["plane"]["plane"];
+    let v = |k: &str| [0, 1, 2].map(|i| num(&p[k][i]));
+    (v("origin"), v("x_dir"), v("y_dir"))
+}
+
+#[test]
+fn a_c_hub_s_top_jaw_is_winged_away_from_the_steering_arm_clear_of_its_ball_and_tie_rod_to_either_lock() {
+    // Measured on the sketches drawn. The wing stands on the side across the kingpin away from the
+    // steering arm, in the top jaw's thickness, on the spine or its foot. Seen along the kingpin,
+    // its width at each height over the spine added to the jaw's, the kingpin's push at its holes'
+    // centre: in the printer's material s · k · lever / (lever − z) at the least, k the width over
+    // the plain jaw's. The arm's ball, its stud, the tie rod's cup and its shank as the ball joint
+    // makes a steering link (snap, snug), the rod running level in towards the car's middle, are
+    // turned about the kingpin to either lock: every point of the wing and its foot stays the
+    // printer's gap from them, and from the wheel: OmiWheels' buggy wheel (a 55.9 mm bead seat, a
+    // 30 mm rim with 1.4 mm walls, a 35 mm tire, at 1/10) for the knuckle's wheel diameter, at its
+    // offset, turned with the knuckle. The foot runs along the kingpin from the jaw at least as far
+    // as it reaches out from the spine. Every scale and material, both sides, the tie rod behind
+    // and in front.
+    use crate::entries::{balljoint, knuckle, Ctx};
+    use crate::schema::Params;
+    use geometry::{add, cross, dot, norm, rotate, scale, sub};
+    let mut cases = Vec::new();
+    for n in [8, 10, 12, 16, 18, 24, 28] {
+        for material in ["PLA", "PETG", "ASA"] {
+            for steer in ["behind", "front"] {
+                for side in ["left", "right"] {
+                    cases.push((n, json!({"pivot": "kingpin", "steer": steer, "side": side}), material));
+                }
+            }
+        }
+    }
+    for params in [
+        json!({"pivot": "kingpin", "lock": 45, "caster": 30, "kpi": 15}),
+        json!({"pivot": "kingpin", "lock": 45, "kpi": 15, "steer": "front", "side": "right"}),
+        json!({"pivot": "kingpin", "arm": 20}),
+        json!({"pivot": "kingpin", "lock": 20}),
+        json!({"pivot": "kingpin", "arm": 30, "beta": 50, "steer": "front", "lock": 40}),
+        json!({"pivot": "kingpin", "beta": 60, "lock": 45}),
+        json!({"pivot": "kingpin", "beta": -30, "lock": 45}),
+    ] {
+        cases.push((10, params, "PETG"));
+    }
+    cases.push((10, json!({"pivot": "kingpin"}), "TPU"));
+    let mut weak = Vec::new();
+    let mut feet = Vec::new();
+    for (n, params, material) in cases {
+        let mut h = Fake::default();
+        h.set_param("omi_scale", &n.to_string(), "");
+        h.set_param("print_material", material, "");
+        let out = build(&mut h, "knuckle", params.clone()).unwrap();
+        let label = format!("1/{n} {params} {material}");
+        let ctx = Ctx::read(&mut h).unwrap();
+        let k = knuckle::plan(&Params::check(&knuckle::entry(), &params).unwrap(), &ctx).unwrap();
+        let share = omicore::grain::across(material).map_or(1.0, |a| a.0);
+        let (kn, hub) = (out["components"][0].as_str().unwrap().to_string(), out["components"][1].as_str().unwrap().to_string());
+        let (verdict, line) = grain_line(&out, "C-hub", "the top jaw, pushed at the kingpin along it and across it:");
+        let Some(wings) = h.sketch(&format!("{hub} wing profile")) else {
+            if share >= 1.0 {
+                assert_eq!(verdict, "strong", "{label}: {line}");
+            } else {
+                let said = number_after(&line, "carries across its layers ");
+                assert!((said - share).abs() < 0.01 && verdict == "weak", "{label}: no wing, {verdict}: {line}");
+                weak.push((label.clone(), share, false));
+            }
+            continue;
+        };
+        // The jaws as drawn on the bed: their width across the kingpin.
+        let jaws = h.sketch(&format!("{hub} jaws profile")).unwrap();
+        let w = num(&out["c_hub"]["kingpin_hole_mm"]) * 1.42 + 4.0;
+        // The kingpin's axis, at its holes' sketch: its point and its way, in the C-hub's frame.
+        let (axis, ax, ay) = custom_plane(&h, &format!("{hub} kingpin holes profile"));
+        let way = cross(ax, ay);
+        let lever = axis[2] - 4.0;
+        let (origin, x, y) = custom_plane(&h, &format!("{hub} wing profile"));
+        let nrm = cross(x, y);
+        let thick = num(&feature(&h, &format!("{hub} wing")).args["distance"]);
+        assert!((thick - 3.6).abs() < 1e-9, "{label}: {thick}");
+        // In the top jaw's thickness along the kingpin.
+        let at = |d: f64| outline::clearance(&jaws, [origin[0] + nrm[0] * d, origin[1] + nrm[1] * d]);
+        assert!(at(0.0).abs() < 0.02 && at(thick).abs() < 0.02 && at(thick / 2.0) > 1.7, "{label}: {} {} {}", at(0.0), at(thick / 2.0), at(thick));
+        // On one side of the jaw only.
+        let us: Vec<f64> = along(&wings).iter().map(|p| p[0]).collect();
+        let (umin, umax) = (us.iter().copied().fold(f64::INFINITY, f64::min), us.iter().copied().fold(f64::NEG_INFINITY, f64::max));
+        assert!(umin > -0.02 || umax < 0.02, "{label}: the wing spans {umin} to {umax}");
+        let width = |z: f64| (-2500..2500).filter(|i| outline::clearance(&wings, [f64::from(*i) * 0.02, 4.0 + z]) > 0.0).count() as f64 * 0.02;
+        let least = (0..100)
+            .map(|i| {
+                let z = lever * f64::from(i) / 100.0 + 0.005;
+                let k = (w + width(z)) / w;
+                share * k.min(k * k) * lever / (lever - z)
+            })
+            .fold(f64::INFINITY, f64::min);
+        let said = number_after(&line, "carries across its layers ");
+        assert!((said - least).abs() < 0.02, "{label}: {said} said, {least} measured: {line}");
+        assert_eq!(verdict == "mitigated", least >= 0.995, "{label}: {least} {verdict}: {line}");
+        if least < 0.995 {
+            weak.push((label.clone(), least, true));
+        }
+        let top = along(&wings).iter().map(|p| p[1]).fold(0.0, f64::max);
+        assert!(top < axis[2] - 2.0 && width(0.0) <= 3.0 * w + 0.04, "{label}: {top} {}", width(0.0));
+        // The wing's points, every quarter millimetre, through its thickness, in the C-hub's frame;
+        // where it meets the spine's top, every point is over the spine or the wing's foot.
+        let spine = h.sketch(&format!("{hub} spine profile")).unwrap();
+        let foot = h.sketch(&format!("{hub} wing foot profile"));
+        let mut points = Vec::new();
+        for i in -200..=200 {
+            for j in 0..=80 {
+                let (u, v) = (f64::from(i) * 0.25 + 0.013, f64::from(j) * 0.25 + 3.99);
+                if outline::clearance(&wings, [u, v]) <= 0.0 {
+                    continue;
+                }
+                for d in 0..=6 {
+                    let p = add(add(origin, add(scale(x, u), scale(y, v))), scale(nrm, 0.02 + (thick - 0.04) * f64::from(d) / 6.0));
+                    if j == 0 {
+                        let held = outline::clearance(&spine, [p[0], p[1]]) > 0.0 || foot.as_ref().is_some_and(|f| outline::clearance(f, [p[0], p[1]]) > 0.0);
+                        assert!(held || outline::clearance(&jaws, [p[0], p[1]]) > 0.0, "{label}: the wing's root at {p:?} stands off the spine");
+                    }
+                    points.push(p);
+                }
+            }
+        }
+        if let Some(f) = &foot {
+            // Along the kingpin at least as long as it reaches out past the spine's side (a
+            // millimetre inside it), and the jaw's thickness at the least.
+            let pts = along(f);
+            let flat = |v: [f64; 3]| {
+                let l = v[0].hypot(v[1]);
+                [v[0] / l, v[1] / l]
+            };
+            let wu = flat(way);
+            let span = |d: [f64; 2]| {
+                let t: Vec<f64> = pts.iter().map(|p| p[0] * d[0] + p[1] * d[1]).collect();
+                t.iter().copied().fold(f64::NEG_INFINITY, f64::max) - t.iter().copied().fold(f64::INFINITY, f64::min)
+            };
+            let (long, wide) = (span(wu), span([-wu[1], wu[0]]));
+            assert!(long >= (wide - 1.0).max(3.6) - 0.06, "{label}: the foot is {long} along the kingpin and reaches {wide}");
+            feet.push((label.clone(), long));
+            let (x0, x1) = pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, p| (a.0.min(p[0]), a.1.max(p[0])));
+            let (y0, y1) = pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, p| (a.0.min(p[1]), a.1.max(p[1])));
+            for i in 0..=40 {
+                for j in 0..=40 {
+                    let p = [x0 + (x1 - x0) * f64::from(i) / 40.0, y0 + (y1 - y0) * f64::from(j) / 40.0, 4.0];
+                    if outline::clearance(f, [p[0], p[1]]) > 0.0 {
+                        points.push(p);
+                    }
+                }
+            }
+        }
+        // The C-hub's frame in the world, and the arm's ball stud in it.
+        let chub = placed(&h, &hub);
+        let world: Vec<[f64; 3]> = points.iter().map(|p| chub.point(*p)).collect();
+        let (pin, kway) = (chub.point(axis), chub.direction(way));
+        let stud = placed(&h, out["components"].as_array().unwrap().iter().filter_map(Value::as_str).find(|c| c.starts_with("Ball stud")).unwrap());
+        let link = balljoint::plan(&Params::check(&balljoint::entry(), &json!({"kind": "link", "cup": "snap", "seat": "snug", "length": 50, "rod": "printed"})).unwrap(), &ctx).unwrap();
+        let (cup, shank) = (link.cup.unwrap(), link.shank.unwrap());
+        let (rise, r, shoulder) = (link.ball.rise(), link.ball.diameter() / 2.0, link.ball.shoulder().radius);
+        let (seat, ball) = (stud.point([0.0, 0.0, 0.0]), stud.point([0.0, 0.0, rise]));
+        // The tie rod runs level in towards the car's middle, three and a half arms long.
+        let out_way = placed(&h, &kn).direction([0.0, 0.0, 1.0]);
+        let inward = scale([-out_way[0], -out_way[1], 0.0], 1.0 / out_way[0].hypot(out_way[1]));
+        let arm = k.arm.unwrap().0;
+        let inner = add(ball, scale(inward, 3.5 * arm));
+        let g = ctx.printer.gap;
+        let mut nearest = (f64::INFINITY, 0.0, "");
+        let steps = (k.lock.ceil() as i32) * 2;
+        for s in -steps..=steps {
+            let turn = (k.lock * f64::from(s) / f64::from(steps)).to_radians();
+            let turned = |p: [f64; 3]| add(pin, rotate(sub(p, pin), kway, turn));
+            let (b, base) = (turned(ball), turned(seat));
+            let d = scale(sub(inner, b), 1.0 / norm(sub(inner, b)));
+            let up = [0.0, 0.0, 1.0];
+            let c = sub(up, scale(d, dot(up, d)));
+            let c = scale(c, 1.0 / norm(c));
+            let e = cross(c, d);
+            let length = norm(sub(inner, b));
+            for p in &world {
+                let rel = sub(*p, b);
+                let mut gaps = vec![(norm(rel) - r, "the ball")];
+                let sd = sub(base, b);
+                let t = (dot(rel, sd) / dot(sd, sd)).clamp(0.0, 1.0);
+                gaps.push((norm(sub(rel, scale(sd, t))) - shoulder, "the stud"));
+                let (a, s_, ax_) = (dot(rel, d), dot(rel, e), dot(rel, c));
+                let radial = norm(sub(rel, scale(c, ax_)));
+                let centre = cup.centre();
+                let inside_axial = ax_ > centre - cup.height - g && ax_ < centre + g;
+                if inside_axial && radial < cup.outer() + g {
+                    gaps.push((radial - cup.outer(), "the tie rod's cup"));
+                }
+                if a > -g && a < length + g && s_.abs() < shank.width / 2.0 + g && ax_ > centre - shank.top - g && ax_ < centre + g {
+                    gaps.push((s_.abs() - shank.width / 2.0, "the tie rod's shank"));
+                }
+                for (gap, what) in gaps {
+                    if gap < nearest.0 {
+                        nearest = (gap, turn.to_degrees(), what);
+                    }
+                }
+            }
+        }
+        assert!(nearest.0 >= g - 0.05, "{label}: the wing comes {:.2} from {} at {:.1}° (lock {})", nearest.0, nearest.2, nearest.1, k.lock);
+        // The wheel, turned with the knuckle about the kingpin: no point of the wing or its foot
+        // inside its rim's barrel, its tire, or its hub's face and all outboard of it.
+        let knp = placed(&h, &kn);
+        let f = k.wheel / 85.0;
+        let axle = knp.direction(k.axle_dir());
+        let centre = knp.point(add(k.q(), scale(k.axle_dir(), k.wheel_offset())));
+        let (barrel, bead, tire) = (55.9 / 2.0 * f - 1.4, 55.9 / 2.0 * f, k.wheel / 2.0);
+        let (rim, tread) = (15.0 * f, 17.5 * f);
+        for s in -steps..=steps {
+            let turn = (k.lock * f64::from(s) / f64::from(steps)).to_radians();
+            let (c, a) = (add(pin, rotate(sub(centre, pin), kway, turn)), rotate(axle, kway, turn));
+            for p in &world {
+                let rel = sub(*p, c);
+                let x = dot(rel, a);
+                let r = norm(sub(rel, scale(a, x)));
+                let inside = (x.abs() < rim + g - 0.05 && r > barrel - g + 0.05 && r < tire + g)
+                    || (x.abs() < tread + g - 0.05 && r > bead - g + 0.05 && r < tire + g)
+                    || (x > k.offset - g + 0.05 && x < tread.max(k.offset) + g && r < tire + g);
+                assert!(!inside, "{label}: the wing meets the wheel at {:.1}°: {x:.2} along its axle from its middle, {r:.2} out", turn.to_degrees());
+            }
+        }
+        if verdict == "weak" {
+            assert!(line.contains("as far out as its foot can run") || line.contains("the tie rod and the wheel through the lock"), "{label}: {line}");
+        }
+    }
+    assert!(feet.iter().any(|(_, l)| *l > 3.7), "{feet:?}");
+    // Short where the wheel, the steering arm's ball or the tie rod leave no room, or where the
+    // wing would reach further than the spine has room for its foot: pinned at 1/10, and every
+    // short one says which.
+    let expected = [
+        (r#"1/10 {"pivot":"kingpin","side":"left","steer":"behind"} PETG"#, Some(0.81)),
+        (r#"1/10 {"pivot":"kingpin","side":"left","steer":"front"} PETG"#, None),
+        (r#"1/10 {"pivot":"kingpin","side":"left","steer":"behind"} PLA"#, None),
+        (r#"1/10 {"pivot":"kingpin","side":"left","steer":"behind"} ASA"#, Some(0.56)),
+        (r#"1/10 {"pivot":"kingpin","side":"left","steer":"front"} ASA"#, Some(0.68)),
+        (r#"1/10 {"caster":30,"kpi":15,"lock":45,"pivot":"kingpin"} PETG"#, Some(0.68)),
+        (r#"1/10 {"beta":60,"lock":45,"pivot":"kingpin"} PETG"#, Some(0.46)),
+    ];
+    for (want, number) in expected {
+        let got = weak.iter().find(|(label, ..)| label == want);
+        match (got, number) {
+            (Some((_, times, _)), Some(n)) => assert!((times - n).abs() < 0.005, "{want}: {times}, not {n}"),
+            (None, None) => {}
+            _ => panic!("{want}: {got:?}, not {number:?}"),
+        }
+    }
 }
 
 #[test]
@@ -945,9 +1211,284 @@ fn a_shock_tower_takes_the_shocks_eyes_on_the_arms_m3_pilots() {
     // A shock's eye on a screw long enough for it, a washer, its standoff and the 4.6 plate.
     let hardware = out["hardware"].as_array().unwrap();
     assert!(hardware[0].as_str().unwrap().starts_with("M3 × 30 screws, one through each shock's eye, a washer and its printed standoff"), "{hardware:?}");
-    let pieces = h.sketch("Shock tower 3 x 50 lying leg foot profile").unwrap();
+    // It prints on its −X end: its print face's point on that end's section, the margin in.
+    let pieces = h.sketch("Shock tower 3 x 50 end profile").unwrap();
     let at = &h.print_faces[0].2;
-    assert!(omicore::outline::clearance(&pieces, [num(&at[0]), num(&at[1])]) >= omicore::kit::PRINT_FACE_MARGIN);
+    assert!((num(&at[0]) + num(&out["tower_mm"]["width"]) / 2.0).abs() < 1e-6, "{at:?}");
+    assert!(omicore::outline::clearance(&pieces, [num(&at[1]), num(&at[2])]) >= omicore::kit::PRINT_FACE_MARGIN);
+}
+
+#[test]
+fn a_shock_tower_prints_on_its_end_its_plate_and_foot_bending_along_their_layers() {
+    for (n, params) in [(10, json!({"kind": "tower"})), (8, json!({"kind": "tower", "fixing": "screw", "thickness": 6})), (16, json!({"kind": "tower", "gussets": false}))] {
+        let (h, out) = built_at(n, "bracket", params.clone());
+        let tower = out["components"][0].as_str().unwrap().to_string();
+        let label = format!("1/{n} {params}");
+        let (width, height, foot) = (num(&out["tower_mm"]["width"]), num(&out["tower_mm"]["height"]), num(&out["tower_mm"]["foot"]));
+        let t = num(&out["thickness_mm"]);
+        // Its L, seen from its −X end: the foot along −Y, t thick, the plate up to its height.
+        let l = h.sketch(&format!("{tower} L profile")).unwrap();
+        let (lo, hi) = along(&l).iter().fold(([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]), |(lo, hi), p| ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])]));
+        assert!((lo[0] + foot - t).abs() < 0.01 && (hi[0] - t).abs() < 0.01 && lo[1].abs() < 0.01 && (hi[1] - height).abs() < 0.01, "{label}: {lo:?} {hi:?}");
+        assert!(outline::clearance(&l, [-foot / 2.0, t + 0.2]) < 0.0 && outline::clearance(&l, [t / 2.0, height - 1.0]) > 0.0, "{label}");
+        // Extruded along X from its end, all its width: on the bed there.
+        let (origin, ..) = custom_plane(&h, &format!("{tower} end profile"));
+        let (start, ..) = custom_plane(&h, &format!("{tower} L profile"));
+        let length = num(&feature(&h, &format!("{tower} L")).args["distance"]);
+        assert!((origin[0] + width / 2.0).abs() < 1e-6 && (start[0] + length - width / 2.0).abs() < 1e-6, "{label}");
+        // Its holes lie, so each is a teardrop pointing +X (up as it prints) or round under 3 mm.
+        for what in ["foot holes", "standing holes"] {
+            let holes = h.sketch(&format!("{tower} {what} profile")).unwrap();
+            for p in &holes {
+                if let outline::Piece::Arc { c, a, .. } = p {
+                    let r = (a[0] - c[0]).hypot(a[1] - c[1]);
+                    let reach = |d: [f64; 2]| along(&holes).iter().filter(|q| (q[0] - c[0]).hypot(q[1] - c[1]) < 2.0 * r).map(|q| (q[0] - c[0]) * d[0] + (q[1] - c[1]) * d[1]).fold(f64::NEG_INFINITY, f64::max);
+                    assert!(reach([1.0, 0.0]) > r + 0.05 && (reach([-1.0, 0.0]) - r).abs() < 0.02 && (reach([0.0, 1.0]) - r).abs() < 0.02, "{label}: {what} at {c:?} r {r} {} {} {} {}", reach([1.0, 0.0]), reach([-1.0, 0.0]), reach([0.0, 1.0]), reach([0.0, -1.0]));
+                }
+            }
+        }
+        // Its gussets, where it has them: a wedge at each end, the full gusset there, grown at 45°
+        // from a small triangle whose legs stay inside the plate and the foot as it grows.
+        if params["gussets"] != json!(false) {
+            let g = num(&out["gussets_mm"]["legs"]);
+            for what in ["top gusset", "bed gusset"] {
+                let small = h.sketch(&format!("{tower} {what} profile")).unwrap();
+                let f = feature(&h, &format!("{tower} {what}"));
+                let grow = num(&f.args["distance"]);
+                assert_eq!(f.args["taper"], json!("45 deg"), "{label}");
+                let (o, x, _) = custom_plane(&h, &format!("{tower} {what} profile"));
+                // Its sketch's y the part's, its x ±Y; its end at the tower's end.
+                let end = o[0] + grow * if x[1] > 0.0 { 1.0 } else { -1.0 };
+                assert!((end.abs() - width / 2.0).abs() < 1e-6, "{label}: {what} ends at {end}");
+                let pts: Vec<[f64; 2]> = along(&small).iter().map(|p| [p[0] * x[1], p[1]]).collect();
+                let corner = pts.iter().copied().fold([f64::NEG_INFINITY, f64::INFINITY], |c, p| [c[0].max(p[0]), c[1].min(p[1])]);
+                let hyp = pts.iter().map(|p| p[1] - p[0]).fold(f64::NEG_INFINITY, f64::max);
+                // Grown by `grow` all round: the corner `grow` further into the L, the 45° side
+                // grow √2 further out, at z − y = t + g.
+                assert!(outline::clearance(&l, [corner[0] + grow, corner[1] - grow]) > 0.0 && corner[0] + grow < t, "{label}: {what} {corner:?}");
+                assert!((hyp + grow * std::f64::consts::SQRT_2 - t - g).abs() < 0.02, "{label}: {what} {hyp} {grow} {g}");
+                // Its sharp ends, where the grown legs meet the grown 45° side, inside the L.
+                let side = hyp + grow * std::f64::consts::SQRT_2;
+                let (on_foot, on_plate) = ([corner[1] - grow - side, corner[1] - grow], [corner[0] + grow, corner[0] + grow + side]);
+                assert!(outline::clearance(&l, on_foot) > 0.1 && outline::clearance(&l, on_plate) > 0.1, "{label}: {what} {on_foot:?} {on_plate:?}");
+            }
+        } else {
+            assert!(h.sketch(&format!("{tower} top gusset profile")).is_none(), "{label}");
+        }
+        assert_eq!(grain_line(&out, "Shock tower", "the tower's plate:").0, "strong", "{label}");
+        assert_eq!(grain_line(&out, "Shock tower", "the foot:").0, "strong", "{label}");
+        // Its holes lie in its layers, pushed by their screws or pins: the wall the reply gives
+        // round them is no more than the drawn holes leave to the L's sides, the plate's top or the
+        // foot's end, and to each other, and three printed lines or more.
+        let line = crate::entries::Ctx::defaults().printer.line;
+        let w = width / 2.0;
+        for (what, load, edges) in [
+            ("standing holes", "the shock screws' pilots, the shocks pushing their screws:", [-w, w, f64::NEG_INFINITY, height]),
+            ("foot holes", "the foot's holes, the chassis pushing their pins or screws:", [-w, w, lo[0], f64::INFINITY]),
+        ] {
+            let holes = h.sketch(&format!("{tower} {what} profile")).unwrap();
+            let centres: Vec<[f64; 2]> = holes.iter().filter_map(|p| match p { outline::Piece::Arc { c, .. } | outline::Piece::Circle { c, .. } => Some(*c), _ => None }).collect();
+            let pts = along(&holes);
+            let nearest = |q: &[f64; 2]| (0..centres.len()).min_by(|&a, &b| (q[0] - centres[a][0]).hypot(q[1] - centres[a][1]).total_cmp(&(q[0] - centres[b][0]).hypot(q[1] - centres[b][1]))).unwrap();
+            let mut least = f64::INFINITY;
+            for q in &pts {
+                least = least.min(q[0] - edges[0]).min(edges[1] - q[0]).min(q[1] - edges[2]).min(edges[3] - q[1]);
+                for o in &pts {
+                    if nearest(q) != nearest(o) {
+                        least = least.min((q[0] - o[0]).hypot(q[1] - o[1]));
+                    }
+                }
+            }
+            let (verdict, said) = grain_line(&out, "Shock tower", load);
+            if verdict == "weak" {
+                assert!(least < 3.0 * line, "{label}: {what}: {least} drawn: {said}");
+                continue;
+            }
+            let wall = number_after(&said, "sized for it: ");
+            assert!(verdict == "mitigated" && wall <= least + 0.02 && wall >= 3.0 * line - 1e-9, "{label}: {what}: {wall} said, {least} drawn: {said}");
+        }
+    }
+}
+
+/// The least section modulus of a disc `radius` across less a strip `half` either side of its
+/// middle along Y, bent either way, summed over a grid of cells 0.01 mm square: for checking
+/// against omichassis' own, which integrates the strip.
+fn disc_modulus(radius: f64, half: f64) -> f64 {
+    let cell = 0.01;
+    let n = (radius / cell).ceil() as i32;
+    let (mut ix, mut iy, mut far_y) = (0.0, 0.0, 0.0_f64);
+    for i in -n..n {
+        for j in -n..n {
+            let (x, y) = ((f64::from(i) + 0.5) * cell, (f64::from(j) + 0.5) * cell);
+            if x * x + y * y > radius * radius || x.abs() < half {
+                continue;
+            }
+            ix += y * y * cell * cell;
+            iy += x * x * cell * cell;
+            far_y = far_y.max(y.abs());
+        }
+    }
+    (ix / far_y).min(iy / radius)
+}
+
+#[test]
+fn a_body_post_flares_to_carry_across_its_layers_what_the_plain_post_carries_along_them() {
+    // Measured on the section revolved and the clips' holes cut: at each height over the base its
+    // radius, less the strip a clip's hole takes out of it there (as wide as its centre from r
+    // under it to √2 r over it, which the drawn hole keeps within), the body's push at the top
+    // clip's hole: s · Z(z) / Z(plain root) · lever / (lever − z) at the least, Z summed over the
+    // section's cells. Every clip's hole main makes stays, cut through the flare's width, and the
+    // root and its foot stand a millimetre clear of the base's holes.
+    for (n, params, material, share, sized, kept) in [
+        (10, json!({"kind": "post"}), "PETG", 0.46, true, 5),
+        (10, json!({"kind": "post"}), "PLA", 0.55, true, 5),
+        (10, json!({"kind": "post"}), "ASA", 0.29, true, 5),
+        (8, json!({"kind": "post", "grid": "toy"}), "PETG", 0.46, false, 5),
+        (16, json!({"kind": "post"}), "PETG", 0.46, true, 5),
+        (28, json!({"kind": "post"}), "PETG", 0.46, false, 3),
+        (10, json!({"kind": "post", "post_diameter": 9, "height": 40}), "PETG", 0.46, true, 5),
+    ] {
+        let mut h = Fake::default();
+        h.set_param("omi_scale", &n.to_string(), "");
+        h.set_param("print_material", material, "");
+        let out = build(&mut h, "bracket", params.clone()).unwrap();
+        let label = format!("1/{n} {params} {material}");
+        let post = out["components"][0].as_str().unwrap().to_string();
+        let section = h.sketch(&format!("{post} post section")).unwrap();
+        let t = num(&out["thickness_mm"]);
+        let d = num(&out["post_mm"]["diameter"]);
+        // The clips' holes, their centres up the post and their radius.
+        let clips = h.sketch(&format!("{post} clip holes profile")).unwrap();
+        let holes: Vec<(f64, f64)> = clips.iter().filter_map(|p| match p {
+            outline::Piece::Circle { c, r } => Some((c[1], *r)),
+            _ => None,
+        }).collect();
+        assert_eq!(holes.len(), kept, "{label}: {holes:?}");
+        let top_clip = holes.iter().map(|h| h.0).fold(f64::NEG_INFINITY, f64::max);
+        let lever = top_clip - t;
+        // Its radius at a height: the section's furthest point out there, every 0.01 mm.
+        let radius = |z: f64| (0..2000).map(|i| f64::from(i) * 0.01).filter(|r| outline::clearance(&section, [*r, z]) > 0.0).fold(0.0, f64::max) + 0.005;
+        // The holes cut through it all: from a plane past the post at its widest hole, towards −Y,
+        // past its far side.
+        let cut = feature(&h, &format!("{post} clip holes"));
+        let (origin, ..) = custom_plane(&h, &format!("{post} clip holes profile"));
+        let widest = holes.iter().map(|&(c, _)| radius(c)).fold(0.0, f64::max);
+        assert!(origin[1] >= widest && num(&cut.args["distance"]) - origin[1] >= widest, "{label}: {origin:?} {} {widest}", cut.args["distance"]);
+        // The drawn holes within their bands.
+        for p in along(&clips) {
+            let (c, r) = holes.iter().copied().min_by(|a, b| (a.0 - p[1]).abs().total_cmp(&(b.0 - p[1]).abs())).unwrap();
+            assert!(p[1] >= c - r - 0.02 && p[1] <= c + r * std::f64::consts::SQRT_2 + 0.02 && p[0].abs() <= r + 0.02, "{label}: {p:?} {c} {r}");
+        }
+        let strip = |z: f64| holes.iter().filter(|&&(c, r)| z >= c - r && z <= c + r * std::f64::consts::SQRT_2).map(|h| h.1).fold(0.0, f64::max);
+        let plain = disc_modulus(d / 2.0, 0.0);
+        let at = |z: f64| share * disc_modulus(radius(t + z), strip(t + z)) / plain * lever / (lever - z);
+        let mut heights: Vec<f64> = (0..60).map(|i| lever * f64::from(i) / 60.0 + 0.01).collect();
+        heights.extend(holes.iter().flat_map(|&(c, r)| (0..=6).map(move |k| c - t - r + 0.001 + (r * (1.0 + std::f64::consts::SQRT_2) - 0.002) * f64::from(k) / 6.0)).filter(|z| *z < lever - 0.01));
+        let least = heights.iter().map(|&z| at(z)).fold(f64::INFINITY, f64::min);
+        let (verdict, line) = grain_line(&out, "Body post", "the post:");
+        let said = number_after(&line, "carries across its layers ");
+        assert!((least - said).abs() < 0.03 + 0.02 * said, "{label}: {said} said, {least} measured: {line}");
+        assert_eq!(verdict == "mitigated", sized, "{label}: {line}");
+        assert_eq!(least >= 0.97, sized, "{label}: {least}");
+        // Never wider going up, and the post's own diameter where the reply says it narrows to it.
+        let taper = num(&out["post_mm"]["taper"]);
+        let widths: Vec<f64> = (1..80).map(|i| radius(t + lever * f64::from(i) / 80.0)).collect();
+        assert!(widths.windows(2).all(|w| w[1] <= w[0] + 0.011), "{label}: {widths:?}");
+        assert!((radius(t + taper + 0.05) - d / 2.0).abs() < 0.02, "{label}: {}", radius(t + taper + 0.05));
+        // The root and its foot a millimetre clear of the base's holes, a pitch either side.
+        let base = h.sketch(&format!("{post} base profile")).unwrap();
+        let hole = base.iter().filter_map(|p| match p {
+            outline::Piece::Circle { c, r } => Some((c[0].abs() - r, *r)),
+            _ => None,
+        }).fold(f64::INFINITY, |m, (edge, _)| m.min(edge));
+        assert!(hole - radius(t) >= 1.0 - 0.02, "{label}: {} {}", hole, radius(t));
+    }
+}
+
+#[test]
+fn a_servo_mount_s_posts_are_gusseted_to_carry_across_their_layers_what_a_plain_post_carries_along_them() {
+    // Measured on the sketches drawn: each post's thickness along X and its gusset's width at
+    // each height over the base, the servo's push at its ears on the posts' tops: in the printer's
+    // material s · k · lever / (lever − z) at the least, k the thickness over the plain post's
+    // (pushed along X it is k², never less); where the ear screws' pilots go down into the post,
+    // its section less them, summed over cells 0.05 mm square, against the plain post's. The base
+    // grows under the gussets; its holes do not move.
+    for (n, params, material, share) in [
+        (10, json!({"kind": "servo"}), "PETG", 0.46),
+        (10, json!({"kind": "servo", "servo": "micro", "fixing": "pilot"}), "PETG", 0.46),
+        (10, json!({"kind": "servo"}), "ASA", 0.29),
+        (8, json!({"kind": "servo", "grid": "toy"}), "PLA", 0.55),
+    ] {
+        let run = |material: &str| {
+            let mut h = Fake::default();
+            h.set_param("omi_scale", &n.to_string(), "");
+            h.set_param("print_material", material, "");
+            let out = build(&mut h, "bracket", params.clone()).unwrap();
+            (h, out)
+        };
+        let (h, out) = run(material);
+        let label = format!("1/{n} {params} {material}");
+        let mount = out["components"][0].as_str().unwrap().to_string();
+        let t = num(&out["thickness_mm"]);
+        let lever = num(&out["servo"]["post_height_mm"]);
+        let post = along(&h.sketch(&format!("{mount} post a profile")).unwrap());
+        let (x0, x1) = post.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[0]), hi.max(p[0])));
+        let w = post.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
+        let thick = x1 - x0;
+        let gussets = h.sketch(&format!("{mount} gussets profile")).unwrap();
+        // On a plane at the posts' +Y side, through their width.
+        let (origin, ..) = custom_plane(&h, &format!("{mount} gussets profile"));
+        assert!((origin[1] - w).abs() < 1e-6 && (num(&feature(&h, &format!("{mount} gussets")).args["distance"]) - 2.0 * w).abs() < 1e-6, "{label}");
+        let reach = |z: f64| (0..4000).map(|i| x1 + f64::from(i) * 0.005).filter(|x| outline::clearance(&gussets, [*x, z]) > 0.0).fold(x1, f64::max) - x1;
+        // The pilots in post a, and how far down they go.
+        let pilots: Vec<([f64; 2], f64)> = h.sketch(&format!("{mount} screw pilots profile")).unwrap().iter().filter_map(|p| match p {
+            outline::Piece::Circle { c, r } if c[0] > 0.0 => Some((*c, *r)),
+            _ => None,
+        }).collect();
+        assert!(!pilots.is_empty() && pilots.iter().all(|(c, r)| c[0] - r > x0 && c[0] + r < x1), "{label}: {pilots:?}");
+        let from = custom_plane_z(&h, &format!("{mount} screw pilots profile")) - t;
+        // A section's moduli about X and Y, by its cells: the post (and gusset) less the pilots.
+        let moduli = |deep: f64, holed: bool| {
+            let cell = 0.05;
+            let (nx, ny) = ((deep / cell).round() as i32, (2.0 * w / cell).round() as i32);
+            let mut cells = Vec::new();
+            for i in 0..nx {
+                for j in 0..ny {
+                    let (x, y) = (x0 + (f64::from(i) + 0.5) * cell, -w + (f64::from(j) + 0.5) * cell);
+                    if holed && pilots.iter().any(|(c, r)| (x - c[0]).hypot(y - c[1]) < *r) {
+                        continue;
+                    }
+                    cells.push((x, y));
+                }
+            }
+            let a = cells.len() as f64;
+            let xc = cells.iter().map(|c| c.0).sum::<f64>() / a;
+            let ixx: f64 = cells.iter().map(|c| c.1 * c.1).sum::<f64>() * cell * cell;
+            let iyy: f64 = cells.iter().map(|c| (c.0 - xc).powi(2)).sum::<f64>() * cell * cell;
+            [ixx / w, iyy / (xc - x0).max(x0 + deep - xc)]
+        };
+        let plain = moduli(thick, false);
+        let mut least = (0..200).map(|i| lever * f64::from(i) / 200.0 + 0.01).filter(|z| *z < from).map(|z| {
+            let k = (thick + reach(t + z)) / thick;
+            share * k.min(k * k) * lever / (lever - z)
+        }).fold(f64::INFINITY, f64::min);
+        for z in [from + 0.01, from + (lever - from) / 3.0] {
+            let [zx, zy] = moduli(thick + reach(t + z), true);
+            least = least.min(share * (zx / plain[0]).min(zy / plain[1]) * lever / (lever - z));
+        }
+        let (verdict, line) = grain_line(&out, "Servo mount", "the posts:");
+        let said = number_after(&line, "carries across its layers ");
+        assert!((said - least).abs() < 0.02 && least >= 0.995 && verdict == "mitigated", "{label}: {said} said, {least} measured: {line}");
+        // Both posts' gussets, mirrored.
+        assert!(outline::clearance(&gussets, [-x1 - 0.2, t + 0.2]) > 0.0, "{label}");
+        // The base reaches to the gussets' toes; its holes are where a mount without them has them.
+        let base = h.sketch(&format!("{mount} base profile")).unwrap();
+        let ends = along(&base).iter().map(|p| p[0]).fold(0.0, f64::max);
+        assert!((ends - x1 - reach(t + 0.01)).abs() < 0.05, "{label}: {ends} {x1}");
+        let holes = |h: &Fake| -> Vec<[f64; 2]> { h.sketch(&format!("{mount} base profile")).unwrap().iter().filter_map(|p| match p { outline::Piece::Circle { c, .. } => Some(*c), _ => None }).collect() };
+        let (plain, _) = run("TPU 95A");
+        assert_eq!(holes(&h), holes(&plain), "{label}");
+    }
 }
 
 #[test]
@@ -1464,9 +2005,14 @@ fn every_print_face_lies_on_its_part_s_bed() {
         ("bracket", json!({"kind": "servo", "servo": "micro"})),
         ("bracket", json!({"kind": "steering"})),
     ] {
-        let (h, _) = built(entry, params.clone());
+        let (h, out) = built(entry, params.clone());
         for (body, _, at) in &h.print_faces {
-            assert_eq!(num(&at[2]), 0.0, "{entry} {params}: {body}");
+            if body.starts_with("Shock tower") {
+                // A tower prints on its −X end.
+                assert!((num(&at[0]) + num(&out["tower_mm"]["width"]) / 2.0).abs() < 1e-6, "{entry} {params}: {body}");
+            } else {
+                assert_eq!(num(&at[2]), 0.0, "{entry} {params}: {body}");
+            }
         }
     }
 }
@@ -1641,6 +2187,33 @@ fn a_beam_and_a_bracket_moved_are_changed_where_the_user_put_them() {
 }
 
 #[test]
+fn the_parts_sized_across_their_layers_keep_their_host_calls() {
+    // Their flares, wings and gussets, at the worst scale and material of the sweep (1/8 PLA): the
+    // arm mount's flares and pads (49 on main, 57), the C-hub's wing and its foot (68 on main, 74;
+    // an edit at 1/10, its worst, 87 on main, 94), the servo mount's gussets (25, 27); the tower on
+    // its end one fewer (31, 29). Far under the 256 a run has.
+    for (entry, given, most) in [
+        ("arm", json!({}), 57),
+        ("knuckle", json!({"pivot": "kingpin"}), 74),
+        ("bracket", json!({"kind": "servo"}), 27),
+        ("bracket", json!({"kind": "tower"}), 29),
+        ("bracket", json!({"kind": "post"}), 16),
+        ("bracket", json!({"kind": "angle"}), 22),
+    ] {
+        let mut h = Fake::default();
+        h.set_param("omi_scale", "8", "");
+        h.set_param("print_material", "PLA", "");
+        build(&mut h, entry, given.clone()).unwrap();
+        assert!(h.calls.len() <= most, "{entry} {given}: {} host calls", h.calls.len());
+    }
+    let mut h = Fake::default();
+    edit(&mut h, "knuckle", json!({"pivot": "kingpin"}));
+    h.forget_calls();
+    edit(&mut h, "knuckle", json!({"pivot": "kingpin", "caster": 15, "kpi": 10, "op": "1"}));
+    assert!(h.calls.len() <= 94, "{} host calls", h.calls.len());
+}
+
+#[test]
 fn an_edit_stays_within_the_host_calls_a_run_has() {
     // SolidCraft gives an ordinary entry 256 host calls, and counts a progress report as one. An
     // edit deletes the joints and makes them again, and changes only the sketches and features
@@ -1671,13 +2244,10 @@ fn an_edit_stays_within_the_host_calls_a_run_has() {
 /// its line and why: the fixes are scheduled from docs/audits/layer-lines.md (its ranked list,
 /// OmiChassis 1 to 13), and each that lands takes its line off this list.
 const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
-    ("Arm mount", "the pin's holes:", "a steep pin's slot leaves less than three lines of wall at its sides; fix scheduled (OmiChassis 1): the mount printed on its side stands its holes across the layers"),
     ("Ball stud", "the ball's neck:", "an M2 or M2.5 set screw, half in the stud, ends inside its neck; fix scheduled (OmiChassis 12): a longer set screw, or the neck as thick as an M3 stud's"),
-    ("Angle bracket", "the standing leg:", "without gussets, or standing more than four thicknesses over them (a leg far longer than the other); fix scheduled (OmiChassis 13): gussets as tall as the standing leg"),
-    ("Arm mount", "the ears:", "every suspension load bends them off the base; fix scheduled (OmiChassis 1): gussets and root fillets, or the mount printed on its side"),
-    ("Body post", "the post:", "the reply already says to print it in PETG or nylon with four walls; fix scheduled (OmiChassis 2): print it lying, or an M3 rod through it"),
-    ("Shock tower", "the tower's plate:", "the shocks' loads bend a 50 mm plate standing on its foot; fix scheduled (OmiChassis 3): print the tower on its side"),
-    ("C-hub", "the jaws:", "cornering pulls them off the spine; fix scheduled (OmiChassis 4): a screw down each jaw into the spine, or the C-hub turned"),
+    ("Angle bracket", "the standing leg: standing across the layers and bent, which pulls them apart: weak", "without gussets, the user's choice: the gussets reach as far up the standing leg as sizing it needs (OmiChassis 13)"),
+    ("C-hub", "the bottom jaw, pushed at the kingpin along it and across it:", "the top jaw is winged (OmiChassis 4); a wing on the bottom one would come into the lower arm's clevis lugs and its plate swinging beside it, a screw down it has no room beside the kingpin's hole, and turned, the C-hub's pin boss would lean with the caster off the bed"),
+    ("C-hub", "the jaws, pulled at the kingpin out towards the wheel:", "the jaws' sides beside the kingpin's hole carry the pull across their layers in every material but TPU; no wing reaches them, no screw has room beside the hole, and wider jaws would move the C-hub's spine back (OmiChassis 4)"),
     ("Rod end", "the cup's fingers:", "a snap cup's fingers flex as the ball goes in and hold it by their lip; fix scheduled (OmiChassis 5): the screwed ring, already an option, for loaded joints"),
     ("Link", "the cup's fingers:", "as the rod end's (OmiChassis 5)"),
     ("Tie rod", "the cup's fingers:", "as the rod end's (OmiChassis 5)"),
@@ -1691,29 +2261,151 @@ const ACCEPTED_WEAK: &[(&str, &str, &str)] = &[
     ("Rod end", "the rod's hole along the shank:", "the rod cuts its thread in a hole lying in the shank; fix scheduled (OmiChassis 7): a nut trap across the shank"),
     ("Tie rod end", "the rod's hole along the shank:", "as the rod end's (OmiChassis 7)"),
     ("Drag link end", "the rod's hole along the shank:", "as the rod end's (OmiChassis 7)"),
-    ("Servo mount", "the posts:", "the posts are blocks the servo's width; fix scheduled (OmiChassis 8): 45° gussets"),
     ("Shock", "the eye, at full droop:", "the spring keeps the shock in compression; only full droop pulls the eye (OmiChassis 9)"),
     ("Trailing arm", "the shock holes' pilots:", "the shock pushes the stud in; only full droop pulls it (OmiChassis 10)"),
     ("U channel", "the walls:", "light duty: they hold a beam on edge (OmiChassis 11)"),
 ];
 
+/// Why each shortfall stands (see the README's limits).
+const WHY_ARM_SWUNG: &str = "a turned pin's arm swings behind the ear's root and past its outer face, where its flares would go (OmiChassis 1)";
+const WHY_ARM_TOY: &str = "the toy grid's screw heads beside the ear at 1/12 and 1/18 leave no room behind it or on its outer face (OmiChassis 1)";
+const WHY_ARM_UPPER: &str = "an upper arm's ear in ASA, and at 1/18 in PLA, needs more than its flares reach before the base's end, the ledge past it and the pin's hardware (OmiChassis 1)";
+const WHY_POST: &str = "a post standing flares only as far as its base's holes let it; lying, the flat it needs opens the base's holes (OmiChassis 2)";
+const WHY_ANGLE_TALL: &str = "a standing leg ten holes tall on a lying leg one hole long: the gussets reach as far as the lying leg lets them (OmiChassis 13)";
+const WHY_CHUB_LOCK: &str = "at a 45° lock with 30° caster the tie rod swings through where the wing would stand: it is as large as stays clear (OmiChassis 4)";
+const WHY_CHUB_WHEEL: &str = "the wheel's tire (OmiWheels' buggy wheel at its offset) swings in over the top jaw's wing towards the lock: it is as large as stays clear of it";
+const WHY_CHUB_FOOT: &str = "the wing reaches no further out than its foot can run along the spine, to past the camber stud's seat: further, it would stand on a tongue";
+const WHY_KNUCKLE_BORE: &str = "as on main: the knuckle's wall round the kingpin is under three lines at 1/16 and 1/18 (OmiChassis 6)";
+const WHY_TOWER_FOOT: &str = "a tower without gussets at 1/16 is 19.5 mm wide: its foot's outer holes stand under three lines from its sides";
+const WHY_TOWER_SHORT_PRINTER: &str = "a tower prints on its end (OmiChassis 3), but on a printer too short for its width it prints lying, as before";
+
+/// The loads that are sized in general but fall short in some runs: each by its run, its body,
+/// its load and the number its line gives (-1 where it gives none), so that no other run's
+/// shortfall passes with it.
+const ACCEPTED_SHORT: &[(&str, &str, &str, f64, &str)] = &[
+    ("1/10 ASA bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 10 (4 wide)", "the standing leg:", 0.59, WHY_ANGLE_TALL),
+    ("1/10 ASA bracket {\"grid\":\"toy\",\"kind\":\"post\"}", "Body post 6 x 60", "the post:", 0.97, WHY_POST),
+    ("1/10 ASA knuckle {\"pivot\":\"kingpin\",\"steer\":\"front\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.68, WHY_CHUB_FOOT),
+    ("1/10 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.56, WHY_CHUB_WHEEL),
+    ("1/10 PETG bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 10 (4 wide)", "the standing leg:", 0.94, WHY_ANGLE_TALL),
+    ("1/10 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.81, WHY_CHUB_WHEEL),
+    ("1/12 ASA arm {\"grid\":\"toy\"}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.46, WHY_ARM_TOY),
+    ("1/12 ASA arm {\"yaw\":10}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.49, WHY_ARM_SWUNG),
+    ("1/12 ASA arm {\"yaw\":15}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.43, WHY_ARM_SWUNG),
+    ("1/12 ASA arm {\"yaw\":5}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.45, WHY_ARM_SWUNG),
+    ("1/12 ASA bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 8.5 (4 wide)", "the standing leg:", 0.59, WHY_ANGLE_TALL),
+    ("1/12 ASA knuckle {\"pivot\":\"kingpin\",\"steer\":\"front\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.7, WHY_CHUB_FOOT),
+    ("1/12 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.6, WHY_CHUB_WHEEL),
+    ("1/12 PETG arm {\"grid\":\"toy\"}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.74, WHY_ARM_TOY),
+    ("1/12 PETG arm {\"yaw\":10}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.78, WHY_ARM_SWUNG),
+    ("1/12 PETG arm {\"yaw\":15}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.69, WHY_ARM_SWUNG),
+    ("1/12 PETG arm {\"yaw\":5}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.71, WHY_ARM_SWUNG),
+    ("1/12 PETG bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 8.5 (4 wide)", "the standing leg:", 0.94, WHY_ANGLE_TALL),
+    ("1/12 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.93, WHY_CHUB_WHEEL),
+    ("1/12 PLA arm {\"grid\":\"toy\"}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.88, WHY_ARM_TOY),
+    ("1/12 PLA arm {\"yaw\":10}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.93, WHY_ARM_SWUNG),
+    ("1/12 PLA arm {\"yaw\":15}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.83, WHY_ARM_SWUNG),
+    ("1/12 PLA arm {\"yaw\":5}", "Arm mount 25", "the ears, pushed at the pin along it and across it:", 0.85, WHY_ARM_SWUNG),
+    ("1/16 ASA arm {\"type\":\"upper\"}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.87, WHY_ARM_UPPER),
+    ("1/16 ASA arm {\"yaw\":10}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.47, WHY_ARM_SWUNG),
+    ("1/16 ASA arm {\"yaw\":15}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.41, WHY_ARM_SWUNG),
+    ("1/16 ASA arm {\"yaw\":5}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.44, WHY_ARM_SWUNG),
+    ("1/16 ASA bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 6.5 (4 wide)", "the standing leg:", 0.59, WHY_ANGLE_TALL),
+    ("1/16 ASA bracket {\"gussets\":false,\"kind\":\"tower\"}", "Shock tower 3 x 31", "the foot's holes, the chassis pushing their pins or screws:", -1.0, WHY_TOWER_FOOT),
+    ("1/16 ASA knuckle {\"pivot\":\"kingpin\",\"steer\":\"front\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.7, WHY_CHUB_FOOT),
+    ("1/16 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.5, WHY_CHUB_WHEEL),
+    ("1/16 ASA knuckle {\"pivot\":\"kingpin\"}", "Knuckle left", "the kingpin's bore:", -1.0, WHY_KNUCKLE_BORE),
+    ("1/16 PETG arm {\"yaw\":10}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.75, WHY_ARM_SWUNG),
+    ("1/16 PETG arm {\"yaw\":15}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.65, WHY_ARM_SWUNG),
+    ("1/16 PETG arm {\"yaw\":5}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.7, WHY_ARM_SWUNG),
+    ("1/16 PETG bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 6.5 (4 wide)", "the standing leg:", 0.93, WHY_ANGLE_TALL),
+    ("1/16 PETG bracket {\"gussets\":false,\"kind\":\"tower\"}", "Shock tower 3 x 31", "the foot's holes, the chassis pushing their pins or screws:", -1.0, WHY_TOWER_FOOT),
+    ("1/16 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.76, WHY_CHUB_WHEEL),
+    ("1/16 PETG knuckle {\"pivot\":\"kingpin\"}", "Knuckle left", "the kingpin's bore:", -1.0, WHY_KNUCKLE_BORE),
+    ("1/16 PLA arm {\"yaw\":10}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.9, WHY_ARM_SWUNG),
+    ("1/16 PLA arm {\"yaw\":15}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.78, WHY_ARM_SWUNG),
+    ("1/16 PLA arm {\"yaw\":5}", "Arm mount 19", "the ears, pushed at the pin along it and across it:", 0.84, WHY_ARM_SWUNG),
+    ("1/16 PLA bracket {\"gussets\":false,\"kind\":\"tower\"}", "Shock tower 3 x 31", "the foot's holes, the chassis pushing their pins or screws:", -1.0, WHY_TOWER_FOOT),
+    ("1/16 PLA knuckle {\"pivot\":\"kingpin\"}", "Knuckle left", "the kingpin's bore:", -1.0, WHY_KNUCKLE_BORE),
+    ("1/18 ASA arm {\"grid\":\"toy\"}", "Arm mount 17", "the ears, pushed at the pin along it and across it:", 0.46, WHY_ARM_TOY),
+    ("1/18 ASA arm {\"type\":\"upper\"}", "Arm mount 17", "the ears, pushed at the pin along it and across it:", 0.77, WHY_ARM_UPPER),
+    ("1/18 ASA bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 5.5 (4 wide)", "the standing leg:", 0.55, WHY_ANGLE_TALL),
+    ("1/18 ASA bracket {\"kind\":\"post\"}", "Body post 4 x 33", "the post:", 0.63, WHY_POST),
+    ("1/18 ASA knuckle {\"pivot\":\"kingpin\",\"steer\":\"front\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.7, WHY_CHUB_FOOT),
+    ("1/18 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.57, WHY_CHUB_WHEEL),
+    ("1/18 ASA knuckle {\"pivot\":\"kingpin\"}", "Knuckle left", "the kingpin's bore:", -1.0, WHY_KNUCKLE_BORE),
+    ("1/18 PETG arm {\"grid\":\"toy\"}", "Arm mount 17", "the ears, pushed at the pin along it and across it:", 0.74, WHY_ARM_TOY),
+    ("1/18 PETG bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 5.5 (4 wide)", "the standing leg:", 0.88, WHY_ANGLE_TALL),
+    ("1/18 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.87, WHY_CHUB_WHEEL),
+    ("1/18 PETG knuckle {\"pivot\":\"kingpin\"}", "Knuckle left", "the kingpin's bore:", -1.0, WHY_KNUCKLE_BORE),
+    ("1/18 PLA arm {\"grid\":\"toy\"}", "Arm mount 17", "the ears, pushed at the pin along it and across it:", 0.88, WHY_ARM_TOY),
+    ("1/18 PLA arm {\"type\":\"upper\"}", "Arm mount 17", "the ears, pushed at the pin along it and across it:", 0.99, WHY_ARM_UPPER),
+    ("1/18 PLA knuckle {\"pivot\":\"kingpin\"}", "Knuckle left", "the kingpin's bore:", -1.0, WHY_KNUCKLE_BORE),
+    ("1/24 ASA arm {\"type\":\"upper\"}", "Arm mount 13", "the ears, pushed at the pin along it and across it:", 0.77, WHY_ARM_UPPER),
+    ("1/24 ASA arm {\"yaw\":15}", "Arm mount 13", "the ears, pushed at the pin along it and across it:", 0.99, WHY_ARM_SWUNG),
+    ("1/24 ASA bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 5 (4 wide)", "the standing leg:", 0.56, WHY_ANGLE_TALL),
+    ("1/24 ASA bracket {\"kind\":\"post\"}", "Body post 4 x 25", "the post:", 0.33, WHY_POST),
+    ("1/24 ASA knuckle {\"pivot\":\"kingpin\",\"steer\":\"front\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.7, WHY_CHUB_FOOT),
+    ("1/24 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.69, WHY_CHUB_WHEEL),
+    ("1/24 PETG bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 5 (4 wide)", "the standing leg:", 0.9, WHY_ANGLE_TALL),
+    ("1/24 PETG bracket {\"kind\":\"post\"}", "Body post 4 x 25", "the post:", 0.52, WHY_POST),
+    ("1/24 PLA bracket {\"kind\":\"post\"}", "Body post 4 x 25", "the post:", 0.63, WHY_POST),
+    ("1/28 ASA arm {\"type\":\"upper\"}", "Arm mount 11", "the ears, pushed at the pin along it and across it:", 0.77, WHY_ARM_UPPER),
+    ("1/28 ASA arm {\"yaw\":15}", "Arm mount 11", "the ears, pushed at the pin along it and across it:", 0.92, WHY_ARM_SWUNG),
+    ("1/28 ASA bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 5 (4 wide)", "the standing leg:", 0.56, WHY_ANGLE_TALL),
+    ("1/28 ASA bracket {\"kind\":\"post\"}", "Body post 4 x 21", "the post:", 0.38, WHY_POST),
+    ("1/28 ASA knuckle {\"pivot\":\"kingpin\",\"steer\":\"front\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.7, WHY_CHUB_FOOT),
+    ("1/28 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.7, WHY_CHUB_FOOT),
+    ("1/28 PETG bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 5 (4 wide)", "the standing leg:", 0.9, WHY_ANGLE_TALL),
+    ("1/28 PETG bracket {\"kind\":\"post\"}", "Body post 4 x 21", "the post:", 0.61, WHY_POST),
+    ("1/28 PLA bracket {\"kind\":\"post\"}", "Body post 4 x 21", "the post:", 0.73, WHY_POST),
+    ("1/8 ASA arm {\"yaw\":15}", "Arm mount 38", "the ears, pushed at the pin along it and across it:", 0.42, WHY_ARM_SWUNG),
+    ("1/8 ASA bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 12.5 (4 wide)", "the standing leg:", 0.58, WHY_ANGLE_TALL),
+    ("1/8 ASA bracket {\"grid\":\"toy\",\"kind\":\"post\"}", "Body post 7.5 x 75", "the post:", 0.5, WHY_POST),
+    ("1/8 ASA knuckle {\"pivot\":\"kingpin\",\"steer\":\"front\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.64, WHY_CHUB_FOOT),
+    ("1/8 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.6, WHY_CHUB_WHEEL),
+    ("1/8 PETG arm {\"yaw\":15}", "Arm mount 38", "the ears, pushed at the pin along it and across it:", 0.66, WHY_ARM_SWUNG),
+    ("1/8 PETG bracket {\"across\":4,\"holes\":1,\"holes_b\":10,\"kind\":\"angle\"}", "Angle bracket 1-10 x 12.5 (4 wide)", "the standing leg:", 0.92, WHY_ANGLE_TALL),
+    ("1/8 PETG bracket {\"grid\":\"toy\",\"kind\":\"post\"}", "Body post 7.5 x 75", "the post:", 0.79, WHY_POST),
+    ("1/8 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.9, WHY_CHUB_WHEEL),
+    ("1/8 PLA arm {\"yaw\":15}", "Arm mount 38", "the ears, pushed at the pin along it and across it:", 0.79, WHY_ARM_SWUNG),
+    ("1/8 PLA bracket {\"grid\":\"toy\",\"kind\":\"post\"}", "Body post 7.5 x 75", "the post:", 0.95, WHY_POST),
+    ("a tower on a short printer", "Shock tower 3 x 30", "the tower's plate:", -1.0, WHY_TOWER_SHORT_PRINTER),
+    ("arm-heavy-steel-pin.json", "Arm mount 38", "the ears, pushed at the pin along it and across it:", 0.99, WHY_ARM_SWUNG),
+    ("knuckle-kingpin-lock.json", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.67, WHY_CHUB_LOCK),
+    ("knuckle-kingpin.json", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.81, WHY_CHUB_WHEEL),
+];
+
 /// Every printed body every entry makes, with its defaults and with each of its host cases' inputs
-/// (at their scale and printer), declares its loads against its layers, and none is weak but those
-/// [`ACCEPTED_WEAK`] lists.
+/// (at their scale and printer), and the entries the layer-lines work changed at every scale the
+/// grids are drawn at in PLA, PETG and ASA, declares its loads against its layers, and none is weak
+/// but those [`ACCEPTED_WEAK`] lists by body and load, or [`ACCEPTED_SHORT`] by run, body and line.
 #[test]
 fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("plugin-tests");
-    let mut runs: Vec<(String, String, Value, Option<String>)> = entries::all().iter().map(|e| (format!("{} defaults", e.name), e.name.to_string(), json!({}), None)).collect();
+    let mut runs: Vec<(String, String, Value, Vec<(&str, String)>)> = entries::all().iter().map(|e| (format!("{} defaults", e.name), e.name.to_string(), json!({}), Vec::new())).collect();
     let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(Result::ok).map(|f| f.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
     files.sort();
     for path in files {
         let case: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let design = case.get("design").and_then(Value::as_str).map(str::to_owned);
         let entry = case["entry"].as_str().unwrap_or_default().to_string();
-        if entry == "edit" || case["expect"].get("error").is_some() || design.as_deref().is_some_and(|d| d.starts_with("recorded-")) {
+        if entry == "edit" || case["expect"].get("error").is_some() || design.as_deref().is_some_and(|d| d.starts_with("recorded-") || d.starts_with("main-")) {
             continue;
         }
-        runs.push((path.file_name().unwrap().to_string_lossy().into_owned(), entry, case["params"].clone(), design));
+        let settings = match design.as_deref() {
+            Some("printer-profile.sc") => vec![("print_hole_comp", "0.35 mm".to_string())],
+            Some(d) => {
+                // scale-<n>.sc, or scale-<n>-<material>.sc.
+                let name = d.trim_start_matches("scale-").trim_end_matches(".sc");
+                let mut parts = name.split('-');
+                let mut settings = vec![("omi_scale", parts.next().unwrap_or_default().to_string())];
+                settings.extend(parts.next().map(|m| ("print_material", m.to_uppercase())));
+                settings
+            }
+            None => Vec::new(),
+        };
+        runs.push((path.file_name().unwrap().to_string_lossy().into_owned(), entry, case["params"].clone(), settings));
     }
     // What the host cases leave out: studs on M2 and M2.5, brackets without gussets or taller than
     // their gussets reach.
@@ -1724,24 +2416,57 @@ fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
         ("bracket", json!({"kind": "angle", "holes": 1, "holes_b": 6})),
         ("bracket", json!({"kind": "tower", "gussets": false})),
     ] {
-        runs.push((format!("{entry} {params}"), entry.to_string(), params, None));
+        runs.push((format!("{entry} {params}"), entry.to_string(), params, Vec::new()));
+    }
+    // A tower wider than a short printer is tall, which prints lying.
+    runs.push(("a tower on a short printer".into(), "bracket".into(), json!({"kind": "tower", "height": 30, "holes_b": 1}), vec![("print_bed_z", "40 mm".to_string())]));
+    // What the layer-lines work changed, at every scale the grids are drawn at, in PLA, PETG and ASA.
+    let changed = [
+        ("arm", json!({})),
+        ("arm", json!({"type": "upper"})),
+        ("arm", json!({"type": "trailing"})),
+        ("arm", json!({"yaw": 1})),
+        ("arm", json!({"yaw": 5})),
+        ("arm", json!({"yaw": 10})),
+        ("arm", json!({"yaw": 15})),
+        ("arm", json!({"grid": "toy"})),
+        ("knuckle", json!({"pivot": "kingpin"})),
+        ("knuckle", json!({"pivot": "kingpin", "steer": "front"})),
+        ("bracket", json!({"kind": "post"})),
+        ("bracket", json!({"kind": "post", "grid": "toy"})),
+        ("bracket", json!({"kind": "tower"})),
+        ("bracket", json!({"kind": "tower", "gussets": false})),
+        ("bracket", json!({"kind": "servo"})),
+        ("bracket", json!({"kind": "angle"})),
+        ("bracket", json!({"kind": "angle", "across": 4, "holes": 1, "holes_b": 10})),
+    ];
+    for n in SWEEP_SCALES {
+        for material in ["PLA", "PETG", "ASA"] {
+            for (entry, params) in &changed {
+                runs.push((format!("1/{n} {material} {entry} {params}"), entry.to_string(), params.clone(), vec![("omi_scale", n.to_string()), ("print_material", material.to_string())]));
+            }
+        }
     }
     let mut broken = Vec::new();
     let mut seen = vec![false; ACCEPTED_WEAK.len()];
-    for (label, entry, params, design) in &runs {
+    let mut seen_short = vec![false; ACCEPTED_SHORT.len()];
+    for (label, entry, params, settings) in &runs {
         let mut h = Fake::default();
-        match design.as_deref() {
-            Some("printer-profile.sc") => h.set_param("print_hole_comp", "0.35 mm", "mm"),
-            Some(d) => h.set_param("omi_scale", d.trim_start_matches("scale-").trim_end_matches(".sc"), ""),
-            None => {}
+        for (name, value) in settings {
+            h.set_param(name, value, if value.ends_with(" mm") { "mm" } else { "" });
         }
         let out = build(&mut h, entry, params.clone()).unwrap_or_else(|e| panic!("{label}: {e:?}"));
-        broken.extend(omicore::grain::audit(&out, ACCEPTED_WEAK).into_iter().map(|b| format!("{label}: {b}")));
+        broken.extend(omicore::grain::audit(&out, &[]).into_iter().filter(|b| b.ends_with("declares no loads")).map(|b| format!("{label}: {b}")));
         for l in out["layer_lines"].as_array().into_iter().flatten() {
             let body = l["body"].as_str().unwrap_or_default();
             for line in l.get("weak").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-                for (k, (b, start, _)) in ACCEPTED_WEAK.iter().enumerate() {
-                    seen[k] |= body.starts_with(b) && line.starts_with(start);
+                let general = ACCEPTED_WEAK.iter().position(|(b, start, _)| body.starts_with(b) && line.starts_with(start));
+                let said = line.find("carries across its layers ").map_or(-1.0, |_| number_after(line, "carries across its layers "));
+                let exact = ACCEPTED_SHORT.iter().position(|(run, b, load, number, _)| run == label && body == *b && line.starts_with(load) && (said - number).abs() < 1e-9);
+                match (general, exact) {
+                    (Some(k), _) => seen[k] = true,
+                    (None, Some(k)) => seen_short[k] = true,
+                    (None, None) => broken.push(format!("{label}: {body}: {line}")),
                 }
             }
         }
@@ -1753,4 +2478,288 @@ fn every_printed_body_declares_its_loads_and_none_is_weak_unless_accepted() {
     for (k, seen) in seen.iter().enumerate() {
         assert!(seen, "{:?} accepts a weak load no run has", ACCEPTED_WEAK[k]);
     }
+    for (k, seen) in seen_short.iter().enumerate() {
+        assert!(seen, "{:?} accepts a shortfall no run has", ACCEPTED_SHORT[k]);
+    }
 }
+
+/// The scales the sweeps run at: every one the grids' tables and the scale's sizes are drawn at.
+const SWEEP_SCALES: [u32; 7] = [8, 10, 12, 16, 18, 24, 28];
+
+/// The layer-lines line of `body` (its name's start) that starts with `load`, and its verdict.
+fn grain_line(out: &Value, body: &str, load: &str) -> (String, String) {
+    let entry = out["layer_lines"].as_array().unwrap().iter().find(|l| l["body"].as_str().unwrap().starts_with(body)).unwrap_or_else(|| panic!("no {body} in {}", out["layer_lines"]));
+    for verdict in ["strong", "mitigated", "weak"] {
+        if let Some(line) = entry.get(verdict).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).find(|l| l.starts_with(load)) {
+            return (verdict.to_string(), line.to_string());
+        }
+    }
+    panic!("{body} has no line for {load}: {entry}")
+}
+
+/// The number written after `before` in `line`.
+fn number_after(line: &str, before: &str) -> f64 {
+    let rest = &line[line.find(before).unwrap_or_else(|| panic!("no {before:?} in {line}")) + before.len()..];
+    rest.split(|c: char| !(c.is_ascii_digit() || c == '.')).next().unwrap().parse().unwrap()
+}
+
+#[test]
+fn an_arm_mount_s_flares_and_pads_are_none_or_a_printed_line_at_the_least() {
+    // Every flare's reach at the base, in front, behind and out, every pad's reach past the base's
+    // ends and the front ledge past its edge: none, or a printed line at the least, at every scale
+    // and material, for each arm, the pin square, turned and tilted.
+    use crate::entries::{arm, Ctx};
+    use crate::schema::Params;
+    let mut seen = 0;
+    for n in SWEEP_SCALES {
+        for material in ["PLA", "PETG", "ASA"] {
+            for params in [
+                json!({}),
+                json!({"type": "upper"}),
+                json!({"type": "trailing"}),
+                json!({"yaw": 8, "pitch": 4}),
+                json!({"yaw": -15, "pitch": 15, "spacing": 40}),
+                json!({"type": "upper", "yaw": 15, "pitch": -15}),
+                json!({"grid": "toy"}),
+            ] {
+                let mut h = Fake::default();
+                h.set_param("omi_scale", &n.to_string(), "");
+                h.set_param("print_material", material, "");
+                let ctx = Ctx::read(&mut h).unwrap();
+                let Ok(plan) = arm::plan(&Params::check(&arm::entry(), &params).unwrap(), &ctx) else {
+                    continue;
+                };
+                let m = plan.mount.unwrap();
+                let line = ctx.printer.line;
+                let label = format!("1/{n} {material} {params}");
+                let none_or_line = |what: &str, v: f64| assert!(v <= 1e-9 || v >= line - 1e-9, "{label}: {what} is {v}, under a {line} mm line");
+                for root in &m.roots {
+                    none_or_line("the front flare", arm::Root::reach(&root.front, 0.0));
+                    none_or_line("the back flare", arm::Root::reach(&root.back, 0.0));
+                    none_or_line("the out flare", root.out);
+                    none_or_line("the front ledge", root.ledge[0]);
+                    seen += usize::from(root.flared());
+                }
+                for p in m.past_base() {
+                    none_or_line("the pad past the base's end", p);
+                }
+            }
+        }
+    }
+    assert!(seen > 100, "{seen}");
+}
+
+#[test]
+fn an_arm_mount_s_ears_are_flared_at_their_roots_to_carry_across_their_layers_what_a_plain_ear_carries_along_them() {
+    // Measured on the sketches drawn, every 0.1 mm: at each height over the base, the section the
+    // ear, its flares beside it, its outer face's flare and the pin's slot leave, each where its
+    // sketch and its extrusion put it, kept only where the base or a pad stands under it at the
+    // root. Its moduli (second moment over the furthest fibre, both ways) over the plain ear's
+    // root (the arch's width by the ear's thickness), s · that · lever / (lever − z), at the least;
+    // the pin's push at the arch's centre. The root's cells all stand on the base or a pad where
+    // the reply says sized; none of it is where a grid screw's head goes, nor on the outer face
+    // where the pin's head, clip or nut sits.
+    for (n, params, material, share, sized) in [
+        (10, json!({}), "PETG", 0.46, true),
+        (10, json!({}), "ASA", 0.29, true),
+        (10, json!({}), "PLA", 0.55, true),
+        (10, json!({"type": "upper"}), "PETG", 0.46, true),
+        (10, json!({"type": "trailing"}), "PETG", 0.46, true),
+        (16, json!({}), "PETG", 0.46, true),
+        (28, json!({}), "PETG", 0.46, true),
+        (24, json!({"type": "upper"}), "PETG", 0.46, true),
+        (8, json!({"grid": "toy"}), "PETG", 0.46, true),
+        (10, json!({"outer": "pin", "bushing": "bearing", "pin": "steel"}), "PETG", 0.46, true),
+        (10, json!({"pin": "screw"}), "PETG", 0.46, true),
+        (10, json!({"yaw": 5}), "PETG", 0.46, true),
+        (10, json!({"yaw": -15, "pitch": 15, "spacing": 40}), "PETG", 0.46, true),
+        (10, json!({"yaw": 15, "spacing": 60}), "PETG", 0.46, false),
+    ] {
+        let mut h = Fake::default();
+        h.set_param("omi_scale", &n.to_string(), "");
+        h.set_param("print_material", material, "");
+        let out = build(&mut h, "arm", params.clone()).unwrap();
+        let label = format!("1/{n} {params} {material}");
+        let mount = out["components"][1].as_str().unwrap().to_string();
+        let (_, base_top) = extruded(&h, &format!("{mount} base"));
+        let line = crate::entries::Ctx::read(&mut h).unwrap().printer.line;
+        let base = h.sketch(&format!("{mount} base profile")).unwrap();
+        let grid: Vec<([f64; 2], f64)> = base.iter().filter_map(|p| if let outline::Piece::Circle { c, r } = p { Some((*c, *r)) } else { None }).collect();
+        let mut least = f64::INFINITY;
+        for (what, hole) in [("front ear", "front hole"), ("rear ear", "rear hole")] {
+            // A sketch on a plane along X or along Y, and the band its extrusion covers across it.
+            let piece = |name: &str| -> Option<(outline::Outline, f64, f64)> {
+                let s = h.sketch(&format!("{mount} {name} profile"))?;
+                let (o, x, _) = custom_plane(&h, &format!("{mount} {name} profile"));
+                let d = num(&feature(&h, &format!("{mount} {name}")).args["distance"]);
+                // Along +X from a plane facing X; along −Y from one facing Y.
+                Some(if x[1].abs() > 0.5 { (s, o[0], o[0] + d) } else { (s, o[1] - d, o[1]) })
+            };
+            let (arch, a0, a1) = piece(what).unwrap();
+            let flares = piece(&format!("{what} flares"));
+            let pad = piece(&format!("{what} pad"));
+            // The pad's slope over the ear stands on its own past the arch, in front of it or
+            // behind: its top is two lines wide, not a knife edge.
+            if let Some((p, _, _)) = &pad {
+                let pts = along(p);
+                let top = pts.iter().map(|q| q[1]).fold(f64::NEG_INFINITY, f64::max);
+                if top > base_top + 0.01 {
+                    let xs: Vec<f64> = pts.iter().filter(|q| q[1] > top - 1e-6).map(|q| q[0]).collect();
+                    let wide = xs.iter().fold(f64::NEG_INFINITY, |a, b| a.max(*b)) - xs.iter().fold(f64::INFINITY, |a, b| a.min(*b));
+                    assert!(wide >= 2.0 * line - 0.011, "{label}: {what} pad's top {wide} mm wide at {top}, under two {line} mm lines");
+                }
+            }
+            let (slot, s0, s1) = piece(hole).unwrap();
+            let (centre, r) = arch.iter().find_map(|p| match p {
+                outline::Piece::Arc { c, a, .. } => Some((*c, (a[0] - c[0]).hypot(a[1] - c[1]))),
+                _ => None,
+            }).unwrap();
+            let lever = centre[1] - base_top;
+            let inside = |o: &outline::Outline, p: [f64; 2]| outline::clearance(o, p) > 0.0;
+            let solid = |x: f64, y: f64, z: f64| {
+                let zw = base_top + z;
+                let ear = x > a0 && x < a1 && (inside(&arch, [y, zw]) || flares.as_ref().is_some_and(|(f, ..)| inside(f, [y, zw])));
+                let padded = pad.as_ref().is_some_and(|(p, y0, y1)| y > *y0 && y < *y1 && inside(p, [x, zw]));
+                (ear || padded) && !(x > s0 && x < s1 && inside(&slot, [y, zw]))
+            };
+            let held = |x: f64, y: f64| inside(&base, [x, y]) || pad.as_ref().is_some_and(|(p, y0, y1)| y > *y0 && y < *y1 && inside(p, [x, base_top - 0.5]));
+            const C: f64 = 0.1;
+            let xs: Vec<f64> = (-60..60).map(|i| (a0 + a1) / 2.0 + (f64::from(i) + 0.5) * C).collect();
+            let ys: Vec<f64> = (-100..100).map(|i| centre[0] + (f64::from(i) + 0.5) * C).collect();
+            // The root's cells, and those held under it.
+            let root: Vec<[f64; 2]> = xs.iter().flat_map(|&x| ys.iter().map(move |&y| [x, y])).filter(|p| solid(p[0], p[1], 0.05)).collect();
+            let unheld = root.iter().filter(|p| !held(p[0], p[1])).count();
+            // Moduli of the cells kept at a height, those the base or a pad holds: [about Y, about X].
+            let moduli = |z: f64| {
+                let cells: Vec<[f64; 2]> = xs.iter().flat_map(|&x| ys.iter().map(move |&y| [x, y])).filter(|p| solid(p[0], p[1], z) && held(p[0], p[1])).collect();
+                let a = cells.len() as f64;
+                let (xc, yc) = (cells.iter().map(|c| c[0]).sum::<f64>() / a, cells.iter().map(|c| c[1]).sum::<f64>() / a);
+                let iy = cells.iter().map(|c| (c[0] - xc).powi(2) + C * C / 12.0).sum::<f64>();
+                let ix = cells.iter().map(|c| (c[1] - yc).powi(2) + C * C / 12.0).sum::<f64>();
+                let fx = cells.iter().map(|c| (c[0] - xc).abs() + C / 2.0).fold(0.0, f64::max);
+                let fy = cells.iter().map(|c| (c[1] - yc).abs() + C / 2.0).fold(0.0, f64::max);
+                [iy / fx, ix / fy]
+            };
+            let t = a1 - a0;
+            let plain = [2.0 * r * t * t / 6.0 / (C * C), t * (2.0 * r).powi(2) / 6.0 / (C * C)];
+            // Every so often up the ear, and closely where the pin's slot starts.
+            let low = along(&slot).iter().map(|p| p[1]).fold(f64::INFINITY, f64::min) - base_top;
+            let heights: Vec<f64> = (0..40).map(|i| lever * f64::from(i) / 40.0 + 0.05).chain((0..20).map(|i| low + 0.013 + (lever - low) * f64::from(i) / 40.0)).filter(|z| *z < lever).collect();
+            let times = heights.into_iter().map(|z| {
+                let m = moduli(z);
+                share * (m[0] / plain[0]).min(m[1] / plain[1]) * lever / (lever - z)
+            }).fold(f64::INFINITY, f64::min);
+            least = least.min(times);
+            if sized {
+                assert_eq!(unheld, 0, "{label} {what}: {unheld} of the root's cells stand on nothing");
+            }
+            // Nothing the root adds over a grid screw's head (1.5 times its hole across) and half a
+            // millimetre.
+            for (c, hr) in &grid {
+                let head = 1.5 * hr + 0.2;
+                let plain = |p: &[f64; 2]| p[0] > a0 && p[0] < a1 && (p[1] - centre[0]).abs() < r;
+                assert!(root.iter().filter(|p| !plain(p)).all(|p| (p[0] - c[0]).hypot(p[1] - c[1]) > head), "{label} {what}: over the screw at {c:?}");
+            }
+            // Nothing on the outer face round the pin, as far as its head, clip or nut reaches.
+            let outer = if a0 > 0.0 { a1 } else { a0 };
+            let hw = 2.5f64.min(r - 0.5);
+            assert!((0..40).all(|i| {
+                let z = lever - hw + f64::from(i) * hw / 20.0;
+                !solid(outer + if a0 > 0.0 { 0.2 } else { -0.2 }, centre[0], z)
+            }), "{label} {what}: something on the outer face by the pin");
+        }
+        let (verdict, line) = grain_line(&out, "Arm mount", "the ears, pushed at the pin along it and across it:");
+        let said = number_after(&line, "carries across its layers ");
+        assert!((said - least).abs() < 0.03 + 0.02 * said, "{label}: {said} said, {least} measured: {line}");
+        assert_eq!(verdict == "mitigated", sized, "{label}: {line}");
+        assert!(!sized || least >= 0.97, "{label}: {least}");
+    }
+}
+
+#[test]
+fn an_angle_bracket_s_gussets_reach_as_far_up_its_standing_leg_as_sizing_it_needs() {
+    // Measured on the sketches drawn: the standing leg's width and thickness, its holes (each
+    // counted as wide as its centre from r under it to its tip, √2 r over it, which the drawn hole
+    // is checked to keep within), each gusset's web (its thickness, how deep it reaches off the leg
+    // at each height), the push at the top standing holes. At a height z the leg less its holes
+    // and the webs' section modulus (the least, I over its furthest fibre, the fillet left out)
+    // over the plain leg's, s · that · lever / (lever − z), at the least. Where 45° is enough the
+    // gussets are 45° as before.
+    for (n, params, material, share, steep) in [
+        (10, json!({"kind": "angle"}), "PETG", 0.46, false),
+        (10, json!({"kind": "angle"}), "ASA", 0.29, false),
+        (10, json!({"kind": "angle", "holes_b": 4, "holes": 1}), "PETG", 0.46, true),
+        (10, json!({"kind": "angle", "holes_b": 6, "holes": 2}), "ASA", 0.29, true),
+        (10, json!({"kind": "angle", "holes_b": 10, "holes": 1}), "ASA", 0.29, true),
+        (8, json!({"kind": "angle", "holes_b": 5, "across": 3}), "PLA", 0.55, true),
+        (28, json!({"kind": "angle"}), "PETG", 0.46, false),
+    ] {
+        let mut h = Fake::default();
+        h.set_param("omi_scale", &n.to_string(), "");
+        h.set_param("print_material", material, "");
+        let out = build(&mut h, "bracket", params.clone()).unwrap();
+        let label = format!("1/{n} {params} {material}");
+        let part = out["components"][0].as_str().unwrap().to_string();
+        let leg = along(&h.sketch(&format!("{part} standing leg profile")).unwrap());
+        let (x0, x1) = leg.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[0]), hi.max(p[0])));
+        let (y0, y1) = leg.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])));
+        let (width, t) = (x1 - x0, y1 - y0);
+        let web = h.sketch(&format!("{part} gusset a profile")).unwrap();
+        let gw = num(&feature(&h, &format!("{part} gusset a")).args["distance"]);
+        // The web's depth off the leg's inside face (y = 0) at a height over the lying leg.
+        let depth = |z: f64| (0..4000).map(|i| -f64::from(i) * 0.01).filter(|y| outline::clearance(&web, [*y, t + z]) > 0.0).fold(0.0, f64::min).abs();
+        // Where the web ends up the leg, its tip just inside the leg face (x = 0.01).
+        let (mut lo, mut hi) = (0.0, 200.0);
+        for _ in 0..40 {
+            let mid: f64 = (lo + hi) / 2.0;
+            if outline::clearance(&web, [0.005, t + mid]) > 0.0 {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let up = lo;
+        let drawn = h.sketch(&format!("{part} standing holes profile")).unwrap();
+        let mut centres: Vec<[f64; 2]> = Vec::new();
+        for p in &drawn {
+            if let outline::Piece::Circle { c, .. } | outline::Piece::Arc { c, .. } = p {
+                if !centres.iter().any(|q| (q[0] - c[0]).abs() < 1e-6 && (q[1] - c[1]).abs() < 1e-6) {
+                    centres.push(*c);
+                }
+            }
+        }
+        let points = along(&drawn);
+        let nearest = |p: &[f64; 2]| centres.iter().copied().min_by(|a, b| ((a[0] - p[0]).hypot(a[1] - p[1])).total_cmp(&(b[0] - p[0]).hypot(b[1] - p[1]))).unwrap();
+        // Each hole's radius (its half-width), and its outline within its band.
+        let holes: Vec<([f64; 2], f64)> = centres.iter().map(|c| {
+            let mine: Vec<&[f64; 2]> = points.iter().filter(|p| nearest(p) == *c).collect();
+            let r = mine.iter().map(|p| (p[0] - c[0]).abs()).fold(0.0, f64::max);
+            let (lo, hi) = mine.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])));
+            assert!(lo >= c[1] - r - 0.02 && hi <= c[1] + r * std::f64::consts::SQRT_2 + 0.02, "{label}: {c:?} {r} {lo} {hi}");
+            (*c, r)
+        }).collect();
+        let lever = holes.iter().map(|h| h.0[1]).fold(f64::NEG_INFINITY, f64::max) - t;
+        let taken = |z: f64| holes.iter().filter(|(c, r)| z >= c[1] - t - r && z <= c[1] - t + r * std::f64::consts::SQRT_2).map(|(_, r)| 2.0 * r).sum::<f64>();
+        let modulus = |w: f64, d: f64| {
+            let (a1, a2) = (w * t, 2.0 * gw * d);
+            let y = (a1 * t / 2.0 - a2 * d / 2.0) / (a1 + a2);
+            let i = w * t.powi(3) / 12.0 + a1 * (t / 2.0 - y).powi(2) + 2.0 * gw * d.powi(3) / 12.0 + a2 * (d / 2.0 + y).powi(2);
+            i / (t - y).max(y + d)
+        };
+        let mut heights: Vec<f64> = (0..200).map(|i| lever * f64::from(i) / 200.0 + 0.005).collect();
+        heights.extend(holes.iter().flat_map(|(c, r)| (0..=8).map(move |k| c[1] - t - r + 0.001 + (r * (1.0 + std::f64::consts::SQRT_2) - 0.002) * f64::from(k) / 8.0)).filter(|z| *z < lever));
+        let least = heights.iter().map(|&z| share * modulus(width - taken(z), depth(z)) / modulus(width, 0.0) * lever / (lever - z)).fold(f64::INFINITY, f64::min);
+        let (verdict, line) = grain_line(&out, "Angle bracket", "the standing leg:");
+        let said = number_after(&line, "carries across its layers ");
+        assert!((said - least).abs() < 0.01 + 0.01 * said, "{label}: {said} said, {least} measured: {line}");
+        assert_eq!(verdict == "mitigated", least >= 0.995, "{label}: {least} {line}");
+        // 45° where that is enough; steeper, to the leg's top at most, where it is not.
+        let run = depth(0.0);
+        assert_eq!(up > run + 0.05, steep, "{label}: {run} {up}");
+        assert!(up <= num(&out["legs_mm"]["standing"]) - t + 0.02, "{label}: {up}");
+        // Both ends' webs the same.
+        let other = h.sketch(&format!("{part} gusset b profile")).unwrap();
+        assert!(outline::clearance(&other, [-depth(up / 2.0) + 0.05, t + up / 2.0]) > 0.0 && outline::clearance(&other, [-0.05, t + up + 0.1]) < 0.0, "{label}");
+    }
+}
+
