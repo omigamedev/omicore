@@ -126,10 +126,18 @@ layers, so each **flares at its root**: beside the ear in front and behind, and 
 face, as far up as each height needs, so that it is sized to match the plain ear printed along its
 layers. The flares stay the print gap clear of the swinging arm, clear of the grid screws' heads
 and of the pin's head, clip or nut on the outer face; where they reach past the base's rounded
-end, a pad under them carries them to the bed. At 1/10 the default mount's ears flare 0.9 mm behind
-and 3 mm out in PETG (2.1 mm out in PLA; 5.5 mm in front, 0.9 behind and 1.5 out in ASA); in TPU
-they need none. Where the arm swings or the screws' heads stand too close for that, the reply says
-how far short the ear is (see the limits below).
+end, a pad under them carries them to the bed. Each flare and pad reaches a printed line or more,
+or none. At 1/10 the default mount's ears flare 0.9 mm behind and 2.9 mm out in PETG (1.8 mm out
+in PLA; 5.5 mm in front, 0.9 behind and 1.5 out in ASA); in TPU they need none. So the mount no
+longer fits its base's footprint along the pin: at 1/10 its pads stand 2.2 mm past each end of
+the 40 mm base in PETG (44.4 mm in all; 1.1 in PLA, 0.8 in ASA), and 1 mm at 1/8, 3 at 1/12,
+1.15 at 1/16 and 2.5 at 1/28 in PETG; the reply gives the length and the reach past each end.
+Kept inside the footprint, with no out flare, the default ear would carry 0.77 times the plain ear
+in PETG (0.93 PLA, 0.49 ASA). A front flare past the base's edge stands on the pad's ledge, which
+is counted whole, as though it held the flare as firmly as the base does (the reply says how far
+past the edge and how long the ledge is): in ASA at 1/10, 5.5 mm past it on a ledge 5.5 mm long.
+Where the arm swings or the screws' heads stand too close for that, the reply says how far short
+the ear is (see the limits below).
 
 ## Knuckles and hub carriers
 
@@ -137,7 +145,7 @@ how far short the ear is (see the limits below).
 
 | Knuckle | Pivots |
 |---|---|
-| **Steering knuckle** (default) | **Ball studs** top and bottom, in the arms' cups: a true double wishbone, the steering axis through the balls. Or a **kingpin in a C-hub**: the knuckle turns on a pin through the C-hub, which carries the caster and goes on the lower arm's clevis and a camber link. The C-hub's top jaw stands across its layers, so a wing on its side away from the steering arm, on a foot that widens the spine under it, is sized to match the plain jaw printed along its layers (10.3 mm out and 8 mm up at 1/10 in PETG, 7.2 in PLA, 21.5 in ASA). It stays the print gap clear of the arm's ball, its stud, the tie rod's cup and the tie rod through the whole lock. The bottom jaw has no room for one beside the clevis, and the jaws' sides beside the kingpin's hole take a pull towards the wheel across their layers: the reply says both are weak |
+| **Steering knuckle** (default) | **Ball studs** top and bottom, in the arms' cups: a true double wishbone, the steering axis through the balls. Or a **kingpin in a C-hub**: the knuckle turns on a pin through the C-hub, which carries the caster and goes on the lower arm's clevis and a camber link. The C-hub's top jaw stands across its layers, so a wing on its side away from the steering arm is sized to match the plain jaw printed along its layers, standing on a foot that widens the spine under it and runs along the kingpin from the jaw at least as far as the wing reaches out, so that it is a ledge and not a tongue (7.2 mm out at 1/10 in PLA, on a foot 7.2 mm long). It stays the print gap clear of the arm's ball, its stud, the tie rod's cup, the tie rod and the wheel through the whole lock, the wheel as OmiWheels makes it at its offset: with the tie rod behind, the tire's inner side swings in over the wing towards the lock, so in PETG and ASA it stops at 8.3 mm (0.81 and 0.56 times the plain jaw). Nor does it reach further than its foot can run, to past the camber stud's seat: 11.9 mm in ASA with the tie rod in front (0.68). The bottom jaw has no room for one beside the clevis, and the jaws' sides beside the kingpin's hole take a pull towards the wheel across their layers: the reply says both are weak |
 | **Rear hub carrier** | Ball studs, or a **hinge pin** through its foot (the lower arm's clevis) and a camber stud at the top. It does not steer; its arm takes a toe link |
 
 A knuckle prints **flat on its inboard face**, the axle near upright: its studs' seats and its
@@ -468,11 +476,14 @@ Across the scales the grids are drawn at (1/8 to 1/28) in PLA, PETG and ASA:
   0.41 to 0.49 in ASA), turned 15° at 1/8 (0.79, 0.66, 0.42) and, in ASA, at 1/24 and 1/28 (0.99,
   0.92), where the arm swings through the flares' room; the toy grid at 1/12 and 1/18 (0.88 PLA,
   0.74 PETG, 0.46 ASA), whose screw heads crowd the ear; an upper arm's mount in ASA from 1/16 down
-  (0.78 to 0.87). A pin turned 15° in a mount 60 mm wide stands its ear past the base, which is not
+  (0.77 to 0.87), and at 1/18 in PLA (0.99), its flares rounded to whole tenths of a millimetre. A pin turned 15° in a mount 60 mm wide stands its ear past the base, which is not
   counted.
-- **C-hub.** The top jaw is sized everywhere but at a 45° lock with 30° caster, where the tie rod
-  swings through the wing's room (0.77), and with the steering arm swung 60° back at a 45° lock,
-  where neither side has room for a wing (the material's share). The bottom jaw (the material's share: 0.55 PLA, 0.46
+- **C-hub.** The top jaw is sized in PLA at every scale and in PETG with the tie rod in front, and
+  at 1/24 and 1/28 in PETG. Short where the wheel's tire swings over the wing towards the lock,
+  with the tie rod behind (PETG 0.77 to 0.93, ASA 0.5 to 0.69), where the wing in ASA reaches as
+  far as its foot can run (0.64 to 0.7), at a 45° lock with 30° caster, where the tie rod and the
+  wheel leave it 0.68, and with the steering arm swung 60° back at a 45° lock, where neither side
+  has room for a wing (the material's share). The bottom jaw (the material's share: 0.55 PLA, 0.46
   PETG, 0.29 ASA) and the jaws' pull towards the wheel (the same) stay weak.
 - **Body post.** Sized at 1/10 to 1/16 on the Omi grid; short at 1/18 in ASA (0.63), at 1/24 and
   1/28 (0.63 and 0.73 PLA, 0.52 and 0.61 PETG, 0.33 and 0.38 ASA), and on the toy grid at 1/8
@@ -532,7 +543,9 @@ Picking a knuckle or a tie rod the steering made opens the steering's form.
 - **Your names stay.** Names follow the new inputs ("Lower arm 80"), except names you gave.
 - **Older parts.** Editing an arm mount, a C-hub, a shock tower, a body post or a servo mount made
   by an older OmiChassis builds it as this one does: flared, winged, on its end or gusseted, a
-  little larger, its holes and fits where they were.
+  little larger, its holes and fits where they were. An arm mount made before gets its pads on its
+  next edit, so it grows past its base's ends along the pin (44.4 mm long at 1/10 in PETG, where
+  it was 40).
 - **Scripts** edit a part by running its command with `op`, the record's key that the Edit form
   fills in, and only the inputs that change: `omichassis.arm {"op": "1", "length": 80}`. The rest
   come from the record. An input shown only for some choice needs that choice given with it, as

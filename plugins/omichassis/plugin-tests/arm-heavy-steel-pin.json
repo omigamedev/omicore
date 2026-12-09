@@ -1,0 +1,62 @@
+{
+  "entry": "arm",
+  "description": "An 8 mm steel pin turned 15 degrees and tilted -15, in PLA at 1/8: the heaviest arm mount found, within the run's fuel and memory",
+  "params": {
+    "pin": "steel",
+    "pin_diameter": 8,
+    "yaw": 15,
+    "pitch": -15
+  },
+  "design": "scale-8-pla.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Lower arm 88",
+          "Arm mount 38"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 21157.44
+      },
+      "bodies": [
+        {
+          "name": "Lower arm 88",
+          "volume_mm3": 15642.88,
+          "bbox": {
+            "min": [
+              -29.3893,
+              -10.4401,
+              10.7856
+            ],
+            "max": [
+              19.7285,
+              90.6583,
+              31.0239
+            ]
+          }
+        },
+        {
+          "name": "Arm mount 38",
+          "volume_mm3": 5514.564,
+          "bbox": {
+            "min": [
+              -25.8425,
+              -18.035,
+              0.0
+            ],
+            "max": [
+              26.8425,
+              12.1288,
+              33.0336
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

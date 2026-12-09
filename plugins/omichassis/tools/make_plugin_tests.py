@@ -23,12 +23,15 @@ from plugin_tests import PluginTests, cmd  # noqa: E402
 chassis = PluginTests("omichassis")
 
 # The designs cases start from: models at 1/8, 1/16 and 1/28, and a printer whose holes come out
-# 0.35 mm small.
+# 0.35 mm small; and the two designs the heaviest arm mounts were found in, 1/8 in PLA and 1/12 in
+# ASA.
 designs = {
     "scale-8.sc": [cmd("parameters.add", name="omi_scale", expression="8")],
     "scale-16.sc": [cmd("parameters.add", name="omi_scale", expression="16")],
     "scale-28.sc": [cmd("parameters.add", name="omi_scale", expression="28")],
     "printer-profile.sc": [cmd("parameters.add", name="print_hole_comp", expression="0.35 mm", unit="mm")],
+    "scale-8-pla.sc": [cmd("parameters.add", name="omi_scale", expression="8"), cmd("parameters.add", name="print_material", expression='"PLA"', unit="text")],
+    "scale-12-asa.sc": [cmd("parameters.add", name="omi_scale", expression="12"), cmd("parameters.add", name="print_material", expression='"ASA"', unit="text")],
 }
 
 
@@ -65,6 +68,10 @@ cases = [
     ("arm-screw-swept", "arm", "An M3 screw as the pin, turned 8 degrees and tilted 4", {"pin": "screw", "yaw": 8, "pitch": 4}, None, faces("Lower arm 70", "Arm mount 30"), None),
     ("arm-steep-pin", "arm", "A pin turned 15 degrees and tilted 15 in a 40 mm mount, held as high as the arm swinging 30 degrees each way comes below it",
      {"yaw": -15, "pitch": 15, "spacing": 40}),
+    ("arm-heavy-swung", "arm", "A pin turned 15 degrees and tilted 15 on a 120 mm spacing, in ASA at 1/12: its mount's flares searched within the run's fuel",
+     {"yaw": 15, "pitch": 15, "spacing": 120}, "scale-12-asa.sc"),
+    ("arm-heavy-steel-pin", "arm", "An 8 mm steel pin turned 15 degrees and tilted -15, in PLA at 1/8: the heaviest arm mount found, within the run's fuel and memory",
+     {"pin": "steel", "pin_diameter": 8, "yaw": 15, "pitch": -15}, "scale-8-pla.sc"),
     ("arm-thick", "arm", "A 7.6 mm plate, the thickest whose ball cup, rising with it, lets the knuckle's stud swing 10 degrees", {"thickness": 7.6}),
     ("arm-thick-refused", "arm", "A 12 mm plate is refused: its ball cup's top would stand past the knuckle's ball stud's flange", {"thickness": 12}, None, None, "invalid_input"),
     ("arm-scale-16", "arm", "From the scale in a 1/16 design: a 44 mm arm on a 2.5 mm printed pin, where the scale's would be 2", {}, "scale-16.sc",
