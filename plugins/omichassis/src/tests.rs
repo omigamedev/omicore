@@ -1080,7 +1080,16 @@ fn a_c_hub_s_top_jaw_is_winged_away_from_the_steering_arm_clear_of_its_ball_and_
         let relief = Prism::of(&h, &format!("{hub} relief"));
         if share >= 1.0 || (wings.is_none() && relief.is_none()) {
             if share >= 1.0 {
-                assert_eq!(verdict, "strong", "{label}: {line}");
+                // In TPU nothing is weak across its layers, but a section short of the plain jaw's
+                // (the relief's bite the set-over and the thickening do not make up) is short
+                // along them too (#93).
+                if relief.is_some() && line.contains("short of its load") {
+                    let said = number_after(&line, "carries across its layers ");
+                    assert!(said < 1.0 && verdict == "weak", "{label}: {verdict}: {line}");
+                    weak.push((label.clone(), said, false));
+                } else {
+                    assert_eq!(verdict, "strong", "{label}: {line}");
+                }
             } else {
                 let said = number_after(&line, "carries across its layers ");
                 assert!((said + 0.005 - share).abs() < 0.01 && verdict == "weak", "{label}: no wing, {verdict}: {line}");
@@ -2904,10 +2913,10 @@ const ACCEPTED_SHORT: &[(&str, &str, &str, f64, &str)] = &[
     ("1/16 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.81, WHY_CHUB_SPINE),
     ("1/16 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.63, WHY_CHUB_RELIEF),
     ("1/16 PLA knuckle {\"caster\":0,\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.5, WHY_CHUB_HIGH_LOCK),
-    ("1/16 PLA knuckle {\"caster\":10,\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.5, WHY_CHUB_HIGH_LOCK),
+    ("1/16 PLA knuckle {\"caster\":10,\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.51, WHY_CHUB_HIGH_LOCK),
     ("1/16 PLA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.81, WHY_CHUB_SPINE),
     ("1/16 PLA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.75, WHY_CHUB_RELIEF),
-    ("1/18 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.52, WHY_CHUB_RELIEF),
+    ("1/18 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.51, WHY_CHUB_RELIEF),
     ("1/18 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.85, WHY_CHUB_SPINE),
     ("1/18 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.63, WHY_CHUB_RELIEF),
     ("1/18 PLA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.85, WHY_CHUB_SPINE),
@@ -2919,7 +2928,7 @@ const ACCEPTED_SHORT: &[(&str, &str, &str, f64, &str)] = &[
     ("1/24 PLA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.86, WHY_CHUB_SPINE),
     ("1/28 ASA knuckle {\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.57, WHY_CHUB_HIGH_LOCK),
     ("1/28 ASA knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.86, WHY_CHUB_SPINE),
-    ("1/28 PETG knuckle {\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.6, WHY_CHUB_HIGH_LOCK),
+    ("1/28 PETG knuckle {\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.64, WHY_CHUB_HIGH_LOCK),
     ("1/28 PETG knuckle {\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.86, WHY_CHUB_SPINE),
     ("1/28 PLA knuckle {\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the spine under the top jaw, bent by the jaw pushed along the kingpin:", 0.9, WHY_CHUB_SPINE),
     ("1/28 PLA knuckle {\"lock\":45,\"pivot\":\"kingpin\"}", "C-hub left", "the top jaw, pushed at the kingpin along it and across it:", 0.5, WHY_CHUB_HIGH_LOCK),
