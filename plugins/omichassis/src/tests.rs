@@ -1328,7 +1328,8 @@ fn a_c_hub_s_top_jaw_is_winged_away_from_the_steering_arm_clear_of_its_ball_and_
     // low down; the wing, the set-over and the leg thickened along the kingpin
     // make it up in PLA and PETG, and in ASA to 0.78 (0.48 before them). With no wing, the jaw
     // less the relief: in PETG at a 60° arm angle and a 45° lock it would carry 0.46, and the lock is
-    // limited to 19° instead (its arm lengthened for that), which leaves it 0.79.
+    // limited instead, the search stopping on its work at its ladder's bottom rung (5°), where the
+    // relief leaves the jaw as it is sized.
     let expected = [
         (r#"1/10 {"pivot":"kingpin","side":"left","steer":"behind"} PETG"#, None),
         (r#"1/10 {"pivot":"kingpin","side":"left","steer":"front"} PETG"#, None),
@@ -1336,7 +1337,7 @@ fn a_c_hub_s_top_jaw_is_winged_away_from_the_steering_arm_clear_of_its_ball_and_
         (r#"1/10 {"pivot":"kingpin","side":"left","steer":"behind"} ASA"#, Some(0.785)),
         (r#"1/10 {"pivot":"kingpin","side":"left","steer":"front"} ASA"#, None),
         (r#"1/10 {"caster":30,"kpi":15,"lock":45,"pivot":"kingpin"} PETG"#, None),
-        (r#"1/10 {"beta":60,"lock":45,"pivot":"kingpin"} PETG"#, Some(0.79)),
+        (r#"1/10 {"beta":60,"lock":45,"pivot":"kingpin"} PETG"#, None),
     ];
     for (want, number) in expected {
         assert!(labels.iter().any(|l| l == want), "{want}: not built");
@@ -2167,6 +2168,19 @@ fn the_knuckles_and_the_steering_from_the_scale_go_together_at_every_scale() {
                     assert!(behind == s.behind && k.lock == s.lock, "1/{n} {mechanism} {v}");
                     if pivot == "kingpin" && arm.is_none() && n >= 16 {
                         assert!(k.arm_from == Some(plain) && a > plain && k.arm_clears && k.clear_lock.is_none(), "1/{n} {mechanism} {v}: {a} from {:?}", k.arm_from);
+                        // Not a silent mismatch: the knuckle's reply gives its arm and the rack's
+                        // from the scale, and the rack's reply, for the arm angle it solves, the
+                        // knuckle's arm.
+                        let given_of = |note: &str| note.split("(Steering arm ").nth(1).and_then(|t| t.split(" mm)").next()).and_then(|t| t.parse::<f64>().ok());
+                        let kn = knuckle::lengthened_note(&k).unwrap_or_else(|| panic!("1/{n} {v}: no note of the longer arm"));
+                        assert!(given_of(&kn) == Some(a) && kn.contains(&format!("a rack's arm from the scale ({} mm)", crate::entries::mm(plain))), "1/{n} {v}: {kn}");
+                        let rack_note = steering::kingpin_note(&q, &ctx, &s);
+                        if mechanism == "rack" && beta.is_some() {
+                            let rn = rack_note.unwrap_or_else(|| panic!("1/{n} {v}: the rack's reply does not give the kingpin knuckle's arm"));
+                            assert!(given_of(&rn) == Some(a), "1/{n} {v}: {rn}");
+                        } else if mechanism == "bellcrank" {
+                            assert!(rack_note.is_none(), "1/{n}: {rack_note:?}");
+                        }
                         let mut sv = values.clone();
                         sv["arm"] = json!(a);
                         let given = steering::plan(&Params::check(&entry, &sv).unwrap(), &ctx).unwrap_or_else(|e| panic!("1/{n} rack given {a}: {e:?}"));
@@ -2194,8 +2208,13 @@ fn the_knuckles_and_the_steering_from_the_scale_go_together_at_every_scale() {
     // The reply carries the note.
     let (_, out) = built_at(16, "steering", json!({}));
     assert!(out["notes"].as_array().unwrap().iter().filter_map(Value::as_str).any(|t| t.contains("the scale's 9.5 lengthened") && t.contains("(Steering arm 12 mm)")), "{}", out["notes"]);
+    // The rack's arm is the scale's, and its reply gives the kingpin knuckle's longer one; the
+    // kingpin knuckle's gives its own and the rack's.
     let (_, out) = built_at(16, "steering", json!({"mechanism": "rack"}));
-    assert!(out["notes"].as_array().unwrap().iter().filter_map(Value::as_str).all(|t| !t.contains("lengthened")), "{}", out["notes"]);
+    let notes: Vec<&str> = out["notes"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert!(notes.iter().all(|t| !t.contains("bellcranks' balls")) && notes.iter().any(|t| t.contains("a kingpin knuckle from the scale has a 10.5 mm steering arm here, the scale's 9.5 lengthened") && t.contains("(Steering arm 10.5 mm)")), "{notes:?}");
+    let (_, out) = built_at(16, "knuckle", json!({"pivot": "kingpin"}));
+    assert!(out["notes"].as_array().unwrap().iter().filter_map(Value::as_str).any(|t| t.contains("the steering arm is 10.5 mm, the scale's 9.5 lengthened") && t.contains("a rack's arm from the scale (9.5 mm)") && t.contains("(Steering arm 10.5 mm)")), "{}", out["notes"]);
 }
 
 #[test]
@@ -2816,7 +2835,7 @@ const WHY_POST: &str = "a post standing flares only as far as its base's holes l
 const WHY_ANGLE_TALL: &str = "a standing leg ten holes tall on a lying leg one hole long: the gussets reach as far as the lying leg lets them (OmiChassis 13)";
 const WHY_CHUB_RELIEF: &str = "the relief on the steering arm's side, which lets the steering's own arm pass the top jaw through the lock (issue 97, without a longer arm), bites the jaw's leg low down, where the wing is already as far out as the wheel or its foot leaves room for; the leg is set over on the other side as far as stays clear";
 const WHY_CHUB_SPINE: &str = "the relief takes the spine's side on the steering arm's side under the top jaw, and the ridge between the jaws rises only as far as the knuckle at its lock leaves room";
-const WHY_CHUB_HIGH_LOCK: &str = "at a 45° lock the arm's parts swing through the top jaw's leg: the knuckle is planned at the largest whole lock whose own relief leaves the jaw half what the plain jaw carries (or does not bite it) and the camber stud's seat two lines of wall, and the reply says the lock is limited";
+const WHY_CHUB_HIGH_LOCK: &str = "at a 45° lock the arm's parts swing through the top jaw's leg: the knuckle is planned at a whole lock under it, searched within a bound on its work, whose own relief leaves the jaw half what the plain jaw carries (or does not bite it) and the camber stud's seat two lines of wall, and the reply says the lock is limited";
 const WHY_TOWER_FOOT: &str = "a tower without gussets at 1/16 is 19.5 mm wide: its foot's outer holes stand under three lines from its sides";
 const WHY_SPRING: &str = "a printed spring sized for its corner takes the most coils that carry it in the room its solid length leaves; at that rate its wire's stress at full stroke falls only with more coils, which the stroke does not leave room for, or a wider coil, whose inside is set by the body it fits round";
 const WHY_TOWER_SHORT_PRINTER: &str = "a tower prints on its end (OmiChassis 3), but on a printer too short for its width it prints lying, as before";

@@ -180,6 +180,9 @@ pub struct Knuckle {
     /// top jaw half the plain jaw and three lines round the camber stud's seat ([`limited_lock`]):
     /// the lock asked and why. Its `lock` is the one it is planned and built at.
     pub limited: Option<(f64, LockLimit)>,
+    /// Where that search stopped on its work ([`LOCK_WORK`]) with whole degrees over the lock it
+    /// found untried, and where: more may be had by asking for it.
+    pub limited_budget: Option<Untried>,
     /// How far a printed kingpin's end stands past the bottom jaw for its retainer's hole or its
     /// clip's groove.
     pub pin_stub: f64,
@@ -391,6 +394,7 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Knuckle, Failure> {
         relief: None,
         clear_lock: None,
         limited: None,
+        limited_budget: None,
         wings: None,
         pin_stub: match pin {
             Some((Pin::Printed, d, ..)) => PinRetainer::of(d, ctx).stub(),
@@ -404,18 +408,30 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Knuckle, Failure> {
     body_of(&mut k, ctx, p.num("thickness"))?;
     let from_scale = p.num("arm") <= 0.0;
     let base = k.clone();
-    k = fitted(&base, ctx, from_scale, p.num("thickness"), None, from_scale);
+    k = fitted(&base, ctx, from_scale, p.num("thickness"), None, from_scale.then_some(usize::MAX));
     if k.pivots == Pivots::Kingpin && k.front {
         // A relief that would bite the top jaw and leave it carrying less than JAW_LEAST of the
         // plain jaw, or cut within two printed lines of the camber stud's seat, would have to be
         // floored there, the arm's parts then meeting the C-hub inside the lock; and an arm from
         // the scale no length of which clears with a relief that needs neither meets it. The
-        // knuckle is planned instead at the largest whole lock that needs neither and, its arm from
-        // the scale, clears ([`limited_lock`]).
+        // knuckle is planned instead at a whole lock under it that needs neither and, its arm from
+        // the scale, clears, searched within a bound on its work ([`limited_lock`]).
         let most = k.arm.map_or(0.0, |a| arm_longest(a.0));
         if let Some(why) = short_of_floors(&mut k, ctx).or_else(|| (from_scale && !k.arm_clears).then_some(LockLimit::Clear(most))) {
             let asked = k.lock;
-            k = limited_lock(&base, ctx, from_scale, p.num("thickness"));
+            let mut under = base.clone();
+            // The lock the search found is checked again on the plan as built, its wing worked out
+            // whole ([`short_of_floors`]) and its arm's parts measured through it: where it fails
+            // that, the search goes on under it.
+            loop {
+                let untried;
+                (k, untried) = limited_lock(&under, ctx, from_scale, p.num("thickness"));
+                k.limited_budget = untried;
+                if k.lock <= 0.0 || !k.arm_clears || built_keeps(&mut k, ctx) {
+                    break;
+                }
+                under.lock = k.lock;
+            }
             k.limited = Some((asked, why));
         }
         if k.wings.is_none() {
@@ -451,9 +467,10 @@ pub enum LockLimit {
 
 /// The knuckle `base` (its body sized, no relief yet) with the relief its lock takes, and, a kingpin
 /// knuckle's arm from the scale (`from_scale`), lengthened as far as clears the C-hub
-/// ([`arm_clear_of_chub`]), after what a smaller lock's search found (`after`); a `probe` of a
-/// smaller lock keeps no arm that does not clear.
-fn fitted(base: &Knuckle, ctx: &Ctx, from_scale: bool, thickness: f64, after: Option<&Knuckle>, probe: bool) -> Knuckle {
+/// ([`arm_clear_of_chub`]), after what a smaller lock's search found (`after`); a `probe` keeps no
+/// arm that does not clear, and stops where this thread's clearance work reaches it
+/// ([`evaluated`]).
+fn fitted(base: &Knuckle, ctx: &Ctx, from_scale: bool, thickness: f64, after: Option<&Knuckle>, probe: Option<usize>) -> Knuckle {
     let mut k = base.clone();
     k.relief = chub_relief(&k, ctx);
     k.wings = None;
@@ -505,56 +522,116 @@ fn keeps_floors(k: &mut Knuckle, ctx: &Ctx) -> bool {
     }
 }
 
-/// `base` planned whole ([`fitted`]: its relief, and an arm from the scale lengthened for it) at
-/// the largest whole lock under its own whose relief keeps the floors ([`keeps_floors`]) and whose
-/// arm's parts are clear of the C-hub; held straight where none does.
-///
-/// An arm turned less passes no nearer the C-hub (its poses are some of those of the larger lock),
-/// so its relief is no bigger, and an arm that does not keep them at a lock does not at a larger
-/// one: the second whole lock under its own is tried first, then the one over it or the locks under
-/// it halved between those that do and those that do not, a larger lock's arm searched from where
-/// the largest lock that keeps them found its own.
-fn limited_lock(base: &Knuckle, ctx: &Ctx, from_scale: bool, thickness: f64) -> Knuckle {
+/// Whether a kingpin knuckle as built keeps the floors, its wing worked out whole and kept
+/// ([`short_of_floors`]), and its arm's parts the print gap clear of the C-hub through the lock.
+fn built_keeps(k: &mut Knuckle, ctx: &Ctx) -> bool {
     let g = gap(ctx);
-    let at = |lock: f64, after: Option<&Knuckle>| -> (bool, Knuckle) {
+    short_of_floors(k, ctx).is_none() && chub_gap_below(k, ctx, 0.5, g) >= g && chub_gap_below(k, ctx, 0.25, g) >= g
+}
+
+/// How much clearance work (each relief worked out and each measure of the arm's parts against the
+/// C-hub one, each top jaw's wing [`WING_WORK`]: [`evaluated`]) the search for a limited lock may
+/// spend going down its ladder and refining upward ([`limited_lock`]): the least (in tens) that
+/// keeps every limited lock on the tests' grid within five degrees of the best found by asking each
+/// whole degree (70 does not, at 1/24 on 30° of caster and 15° of KPI). The heaviest inputs then
+/// take 6.0e9 to 6.4e9 of the host's fuel (1/10 and 1/8 at a 45° lock on 30° of caster, or a 60°
+/// arm angle; 1/28 in ASA), under the 1e10 the plugin asks.
+const LOCK_WORK: usize = 80;
+
+/// A top jaw's wing worked out costs about as much as eight reliefs or measures.
+const WING_WORK: usize = 8;
+
+thread_local! {
+    static EVALUATED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How much clearance work this thread has done: what [`LOCK_WORK`] bounds.
+fn evaluated() -> usize {
+    EVALUATED.with(std::cell::Cell::get)
+}
+
+fn evaluation(work: usize) {
+    EVALUATED.with(|e| e.set(e.get() + work));
+}
+
+/// Where a limited lock's search stopped on its work ([`limited_lock`]): refining upward, a
+/// degree or two over the lock it found untried; or going down its ladder, the lock taken its
+/// bottom rung's, the rungs over it untried.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Untried {
+    Degrees,
+    Ladder,
+}
+
+/// `base` planned whole ([`fitted`]: its relief, and an arm from the scale lengthened for it) at
+/// a whole lock under its own whose relief keeps the floors ([`keeps_floors`]) and whose arm's
+/// parts are clear of the C-hub; held straight where none on the ladder does. Where the search
+/// stopped on its work ([`LOCK_WORK`]) with whole degrees over the lock it found untried, and
+/// where, is returned with it.
+///
+/// Searched down a ladder five degrees a step from the lock asked, the first lock that keeps them
+/// taken (0° last: held straight where it does not either), then refined upward a whole degree at a
+/// time while that keeps them, short of the rung over it (or the lock asked), each larger lock's arm
+/// searched from where the smaller one found its own. The search stops where its work reaches
+/// [`LOCK_WORK`], an arm's search with it: refining, at the lock it has; going down, at the ladder's
+/// bottom rung (the first five degrees or less), searched whole, or where that does not keep them
+/// the rest of the ladder down, searched whole. An arm turned less passes no nearer the C-hub (its
+/// poses are some of those of the larger lock), so the arm's parts clear a smaller lock where they
+/// clear a larger one; the top jaw's wing is not so ordered, and a lock over the first that fails
+/// may keep them again. Stopped on its work, a lock asked can give less than a smaller one asked
+/// (at 1/10 on 30° of caster, 45° asked gives 26°, 30° asked 27°).
+fn limited_lock(base: &Knuckle, ctx: &Ctx, from_scale: bool, thickness: f64) -> (Knuckle, Option<Untried>) {
+    let g = gap(ctx);
+    let most = evaluated().saturating_add(LOCK_WORK);
+    // The lock planned, an arm's search stopped at `upto`: whether it keeps them, none where the
+    // search stopped first.
+    let at = |lock: i32, after: Option<&Knuckle>, upto: usize| -> Option<(bool, Knuckle)> {
         let mut turned = base.clone();
-        turned.lock = lock;
-        let mut turned = fitted(&turned, ctx, from_scale, thickness, after, true);
+        turned.lock = f64::from(lock);
+        let mut turned = fitted(&turned, ctx, from_scale, thickness, after, Some(upto));
+        if from_scale && !turned.arm_clears && evaluated() >= upto {
+            return None;
+        }
         // An arm the search found clear keeps the floors too.
         let keeps = turned.arm_clears || keeps_floors(&mut turned, ctx) && chub_gap_below(&turned, ctx, 0.5, g) >= g && chub_gap_below(&turned, ctx, 0.25, g) >= g;
         turned.arm_clears = keeps;
-        (keeps, turned)
+        Some((keeps, turned))
     };
-    // The largest that keeps them so far (none: -1), and the least that does not. The two whole
-    // locks under its own are tried first: the limit is most often one of them.
-    let (mut lo, mut hi) = (-1, base.lock.ceil() as i32);
-    let mut best: Option<Knuckle> = None;
-    let mut straight = None;
-    if hi >= 2 {
-        let (keeps, below) = at(f64::from(hi - 2), None);
-        if keeps {
-            let (keeps, turned) = at(f64::from(hi - 1), Some(&below));
-            return if keeps { turned } else { below };
-        }
-        if hi == 2 {
-            straight = Some(below);
-        }
-        hi -= 2;
-    }
-    while hi - lo > 1 {
-        let mid = (lo + hi) / 2;
-        let (keeps, turned) = at(f64::from(mid), best.as_ref());
-        if keeps {
-            lo = mid;
-            best = Some(turned);
-        } else {
-            if mid == 0 {
-                straight = Some(turned);
+    // The least lock known not to keep them: the one asked, then each rung that does not.
+    let mut over = base.lock.ceil() as i32;
+    let mut spent = false;
+    let (mut lock, mut best) = loop {
+        let rung = (over - 5).max(0);
+        match at(rung, None, if spent { usize::MAX } else { most }) {
+            Some((true, turned)) => break (rung, turned),
+            Some((false, turned)) if rung == 0 => return (turned, None),
+            Some(_) => over = rung,
+            None => {
+                // Spent going down: the bottom rung, then the rest down, searched whole.
+                spent = true;
+                let bottom = over - 5 * ((over - 1) / 5);
+                match at(bottom, None, usize::MAX) {
+                    Some((true, turned)) => return (turned, (bottom + 5 < over).then_some(Untried::Ladder)),
+                    _ if bottom + 5 >= over => over = bottom,
+                    _ => {}
+                }
             }
-            hi = mid;
+        }
+    };
+    if spent {
+        return (best, (lock + 1 < over).then_some(Untried::Degrees));
+    }
+    while lock + 1 < over {
+        match at(lock + 1, Some(&best), most) {
+            Some((true, turned)) => {
+                lock += 1;
+                best = turned;
+            }
+            Some(_) => break,
+            None => return (best, Some(Untried::Degrees)),
         }
     }
-    best.or(straight).unwrap_or_else(|| at(0.0, None).1)
+    (best, None)
 }
 
 /// Sizes the knuckle's body round its axle, kingpin and arm: its thickness, its kingpin's plane,
@@ -603,15 +680,18 @@ fn arm_longest(from: f64) -> f64 {
 ///
 /// A `probe` ([`limited_lock`]) wants only a length that clears: one whose relief is short of the
 /// camber stud's seat's floor on the spine's heights alone ([`seat_short_soon`]) is passed over
-/// without the rest of its relief, and none that does not clear is measured or kept.
+/// without the rest of its relief, and none that does not clear is measured or kept. It stops,
+/// none kept, once this thread's clearance work ([`evaluated`]) reaches what it is given.
 ///
 /// `after`: the same knuckle at a smaller lock, as its search found it ([`Knuckle::arm_search`]).
 /// What does not clear at a lock does not at a larger one (its poses are some of the larger's), so
 /// the lengths that search passed over are not tried again: the millimetre's search goes on from
 /// where it stopped, the half millimetre's from the length it kept. Where the wheel's rim was
 /// looked at there and is not here, or the other way, it is searched whole.
-fn arm_clear_of_chub(k: &Knuckle, ctx: &Ctx, given: f64, after: Option<&Knuckle>, probe: bool) -> Option<Knuckle> {
+fn arm_clear_of_chub(k: &Knuckle, ctx: &Ctx, given: f64, after: Option<&Knuckle>, probe: Option<usize>) -> Option<Knuckle> {
     let g = gap(ctx);
+    let spent = || probe.is_some_and(|most| evaluated() >= most);
+    let probe = probe.is_some();
     let (a0, beta, behind) = k.arm?;
     // The knuckle with the arm `a` long, its body sized for it; its relief worked out only for a
     // length the rim leaves ([`chub_relief`] costs the most of the search).
@@ -653,6 +733,9 @@ fn arm_clear_of_chub(k: &Knuckle, ctx: &Ctx, given: f64, after: Option<&Knuckle>
     let mut best = (if probe { f64::INFINITY } else { chub_gap(k, ctx, 1.0) }, None);
     let coarse = loop {
         a += 1.0;
+        if spent() {
+            return None;
+        }
         if a > most + 1e-9 {
             let (_, longer) = best;
             return longer.map(|mut l: Knuckle| {
@@ -682,6 +765,9 @@ fn arm_clear_of_chub(k: &Knuckle, ctx: &Ctx, given: f64, after: Option<&Knuckle>
     };
     let mut a = (coarse - 0.5).max(a0 + 0.5).max(kept);
     while a <= most + 1e-9 {
+        if spent() {
+            return None;
+        }
         let longer = sized(a)?;
         if !rim(&longer) {
             a += 0.5;
@@ -839,6 +925,7 @@ fn relief_to(k: &Knuckle, ctx: &Ctx, top: f64) -> Option<Relief> {
     if !(k.pivots == Pivots::Kingpin && k.front) {
         return None;
     }
+    evaluation(1);
     let st = Steered::of(k, ctx)?;
     let c = chub_shape(k, ctx);
     // Clear by the gap and the margin its points half a millimetre apart and the poses a degree
@@ -997,6 +1084,7 @@ pub fn chub_gap(k: &Knuckle, ctx: &Ctx, step: f64) -> f64 {
 /// no more.
 fn chub_gap_below(k: &Knuckle, ctx: &Ctx, step: f64, stop: f64) -> f64 {
     let Some(st) = Steered::of(k, ctx) else { return f64::INFINITY };
+    evaluation(1);
     let points = chub_points(k, ctx, step, &st);
     // Those the ball's centre swings nearest first, so that a point within `stop` is soon found.
     let mut keyed: Vec<(f64, V3)> = points.into_iter().map(|p| (st.ball_swing_distance(p), p)).collect();
@@ -2438,6 +2526,76 @@ pub fn arm_clear_of_wheel(k: &Knuckle, ctx: &Ctx, gap: f64) -> bool {
     })
 }
 
+/// How near a kingpin knuckle's C-hub's jaws (the plain jaws, less the relief) come to the wheel
+/// ([`WheelRoom`]) as the knuckle steers to either lock, on points half a millimetre apart, to a
+/// hundredth: none where they stay the print gap clear. From 1/24 down the jaws do not scale with
+/// the wheel, and their sides beside the kingpin come within it of the rim's edge.
+pub fn jaw_wheel_gap(k: &Knuckle, ctx: &Ctx) -> Option<f64> {
+    if !(k.pivots == Pivots::Kingpin && k.front) {
+        return None;
+    }
+    let g = gap(ctx);
+    let wheel = WheelRoom::of(k);
+    let c = chub_shape(k, ctx);
+    let across = k.across();
+    let step = 0.5;
+    let count = |a: f64, b: f64| ((b - a) / step).ceil().max(1.0) as i32;
+    let at = |a: f64, b: f64, i: i32, n: i32| a + (b - a) * f64::from(i) / f64::from(n);
+    let mut points: Vec<V3> = Vec::new();
+    for uc in [c.jaw_u, -c.jaw_u] {
+        let (u0, u1, v0, v1, z0, z1) = (uc - C_HUB_JAW / 2.0, uc + C_HUB_JAW / 2.0, -c.jaw_r, c.jaw_r, -c.lift, k.kingpin_z + c.jaw_r);
+        let (nu, nv, nz) = (count(u0, u1), count(v0, v1), count(z0, z1));
+        for i in 0..=nu {
+            for j in 0..=nv {
+                for l in 0..=nz {
+                    // Its faces alone.
+                    if !(i == 0 || i == nu || j == 0 || j == nv || l == 0 || l == nz) {
+                        continue;
+                    }
+                    let o = k.on_axis(at(u0, u1, i, nu));
+                    let v = at(v0, v1, j, nv);
+                    let p = [o[0] + across[0] * v, o[1] + across[1] * v, at(z0, z1, l, nz)];
+                    if k.relief.as_ref().is_none_or(|r| !r.cuts(k, p)) {
+                        points.push(p);
+                    }
+                }
+            }
+        }
+    }
+    // Those clear by the gap are clear by less: the rest are measured.
+    let near: Vec<V3> = points.into_iter().filter(|p| !wheel.clear(*p, g)).collect();
+    if near.is_empty() {
+        return None;
+    }
+    let clear = |d: f64| near.iter().all(|p| wheel.clear(*p, d));
+    let (mut lo, mut hi) = (-k.wheel / 4.0, g);
+    for _ in 0..12 {
+        let mid = (lo + hi) / 2.0;
+        if clear(mid) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    Some((lo * 100.0).floor() / 100.0)
+}
+
+/// The reply's note where a kingpin knuckle's arm from the scale was lengthened, clear
+/// ([`arm_clear_of_chub`]): it no longer matches a rack's arm from the scale (the scale's, as a
+/// ball-stud knuckle's), and the steering is to be given its arm, or ball-stud knuckles used.
+pub fn lengthened_note(k: &Knuckle) -> Option<String> {
+    let (from, (a, ..)) = (k.arm_from?, k.arm?);
+    k.arm_clears.then(|| {
+        format!(
+            "the steering arm is {} mm, the scale's {} lengthened until its ball, the tie rod's cup and the tie rod clear the C-hub's jaw and spine by the print gap through the lock, so it no longer matches a rack's arm from the scale ({} mm): give the steering the same arm (Steering arm {} mm), or use ball-stud knuckles, which keep the scale's as the rack does",
+            mm(a),
+            mm(from),
+            mm(from),
+            mm(a)
+        )
+    })
+}
+
 /// The reply's warning where a front knuckle's steering arm's ball or the tie rod's cup on it comes
 /// within the print gap of the wheel within the lock ([`arm_clear_of_wheel`]); none where clear.
 pub fn wheel_warning(k: &Knuckle, ctx: &Ctx) -> Option<String> {
@@ -2503,6 +2661,7 @@ fn jaw_carries(k: &Knuckle, ctx: &Ctx, jaw_r: f64, spine_r: f64, lift: f64, leas
 /// its `times` then what it carries before its back, or `least` where a back that is clear makes
 /// it up; its back and the spine's ridge not worked out.
 fn wings_upto(k: &Knuckle, ctx: &Ctx, jaw_r: f64, spine_r: f64, lift: f64, least: Option<f64>) -> Wings {
+    evaluation(WING_WORK);
     let lever = lift + k.kingpin_z - C_HUB_SPINE;
     let share = grain::across(&ctx.printer.material).map_or(1.0, |a| a.0);
     let w = 2.0 * jaw_r;
@@ -3056,9 +3215,9 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         }
     }
     describe(&mut out, &k, &built, ctx);
-    if let (Some(from), Some((a, ..)), true) = (k.arm_from, k.arm, k.arm_clears) {
-        out["steering_arm"]["from_scale_mm"] = json!(from);
-        note(&mut out, "notes", &[format!("the steering arm is {} mm, the scale's {} lengthened until the tie rod's cup and the tie rod clear the C-hub's jaw and spine by the print gap through the lock: give the steering the same arm", mm(a), mm(from))]);
+    if let Some(n) = lengthened_note(&k) {
+        out["steering_arm"]["from_scale_mm"] = json!(k.arm_from);
+        note(&mut out, "notes", &[n]);
     } else if let Some(clear) = k.clear_lock {
         // An arm given is kept; from the scale, the one tried that comes least near. The reply
         // says how near, measured on points half a millimetre apart, and how far the knuckle turns
@@ -3083,13 +3242,27 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     if let Some(w) = wheel_warning(&k, ctx) {
         note(&mut out, "warnings", &[w]);
     }
+    if let Some(d) = jaw_wheel_gap(&k, ctx) {
+        let how = if d < 0.0 { format!("{} mm into it", mm(-d)) } else { format!("{} mm from it", mm(d)) };
+        note(&mut out, "warnings", &[format!("the C-hub's jaws come within the {} mm print gap of the wheel (OmiWheels' at this offset), the rim's edge beside the kingpin, as the knuckle steers to the {}° lock: {how}. The jaws do not scale down with the wheel: more wheel offset, a smaller lock, or ball studs", mm(gap(ctx)), deg(k.lock))]);
+    }
     if let Some((asked, why)) = k.limited {
         let why = match why {
             LockLimit::Jaw(times) => format!("the relief the steering arm's ball, the tie rod's cup and the tie rod need past the C-hub's top jaw at {}° would leave it carrying {} of the plain jaw in {}, under {JAW_LEAST}", deg(asked), (times * 100.0).floor() / 100.0, ctx.printer.material),
             LockLimit::Seat => format!("the relief the steering arm's ball, the tie rod's cup and the tie rod need past the C-hub's spine at {}° would cut within two printed lines of the camber stud's seat", deg(asked)),
             LockLimit::Clear(most) => format!("no steering arm from the scale's up to {} mm keeps its ball, the tie rod's cup and the tie rod the print gap clear of the C-hub's jaw and spine at {}° with a relief that leaves the top jaw half the plain jaw and the camber stud's seat its wall", mm(most), deg(asked)),
         };
-        note(&mut out, "warnings", &[format!("the lock is limited to {}° of the {}° asked: {why}; {}° is the most whose own relief leaves them and keeps the arm's parts clear, and the knuckle's joint turns that far. Less caster, KPI or arm angle leaves more", deg(k.lock), deg(asked), deg(k.lock))]);
+        let found = if k.lock > 0.0 && k.arm_clears {
+            format!("at {}° its own relief leaves them and the arm's parts are clear, and the knuckle's joint turns that far", deg(k.lock))
+        } else {
+            "no lock five degrees a step down from it keeps them, and the knuckle's joint is held straight".to_string()
+        };
+        let more = match k.limited_budget {
+            Some(Untried::Degrees) => "; a degree or two more may be possible: ask for it to try",
+            Some(Untried::Ladder) => "; the search stopped on its work at the ladder's bottom rung, and more may be possible: ask for it to try",
+            None => "",
+        };
+        note(&mut out, "warnings", &[format!("lock limited to {}° of the {}° asked: {why}; {found}. Less caster, KPI or arm angle leaves more{more}", deg(k.lock), deg(asked))]);
     }
     let mut hardware: Vec<String> = Vec::new();
     if !built.studs.is_empty() {
@@ -3312,9 +3485,10 @@ mod tests {
     fn a_c_hub_s_relief_leaves_the_top_jaw_half_the_plain_jaw_or_the_lock_is_limited() {
         // At a 45° lock the relief would cut the top jaw to 0.16 of the plain jaw (1/16, 10° of
         // caster, PETG). Where it would leave less than half (or, where even the whole jaw carries
-        // less, bite it at all), the knuckle is planned at the largest whole lock whose own relief
-        // does not: the jaw carries half or more, or is whole, and the reply says the lock is
-        // limited, from what and why. Asking one degree more gives the same.
+        // less, bite it at all), the knuckle is planned at a whole lock under it whose own relief
+        // does not ([`limited_lock`]): the jaw carries half or more, or is whole, and the reply says
+        // the lock is limited, from what and why. Asking one degree more gives the same, where the
+        // search did not stop on its work.
         let at = |n: f64, material: &str| {
             let mut ctx = Ctx { scale: crate::settings::Scale { n }, ..Ctx::defaults() };
             ctx.printer.material = material.to_string();
@@ -3342,8 +3516,9 @@ mod tests {
                 match k.limited {
                     Some((from, _)) => {
                         assert!(from == asked && k.lock < asked && k.lock == k.lock.floor() && k.clear_lock.is_none(), "1/{n} {values} {material}: {} of {from}", k.lock);
-                        // One degree more (within the form's least, 10°) steers no further.
-                        if k.lock + 1.0 >= 10.0 {
+                        // One degree more (within the form's least, 10°) steers no further, where the
+                        // search was not stopped on its work.
+                        if k.lock + 1.0 >= 10.0 && k.limited_budget.is_none() {
                             let mut more = values.clone();
                             more["lock"] = json!(k.lock + 1.0);
                             let next = knuckle(&ctx, more);
@@ -3360,16 +3535,19 @@ mod tests {
     }
 
     #[test]
-    fn asking_more_lock_never_steers_less_and_the_camber_stud_s_seat_keeps_its_wall() {
-        // Over scales, casters, KPI, locks and three materials, the tie rod behind: the lock a
-        // kingpin knuckle steers clear (its limited lock, or where its arm's parts stay clear) does
-        // not fall as the lock asked rises; none is held straight where a smaller lock steers. And the
-        // relief never cuts within two printed lines of the camber stud's seat, as moved (three where
-        // the spine has room for them either side), nor through it: its thread whole and its wall
-        // round it, the spine's other side too.
+    fn a_limited_lock_is_clear_as_built_and_within_five_degrees_of_the_best_and_the_camber_stud_s_seat_keeps_its_wall() {
+        // Over scales, casters, KPI, locks and three materials, the tie rod behind: a kingpin
+        // knuckle's limited lock is clear as built (its arm's parts the print gap clear of the C-hub
+        // on points a quarter millimetre apart, the top jaw half the plain jaw with its whole wing,
+        // the camber stud's seat its wall), and asking for it gives exactly it; none is held
+        // straight where a lock on the ladder steers; and none is more than five degrees under the
+        // best lock found by asking each whole degree under the one asked. And the relief never cuts
+        // within two printed lines of the camber stud's seat, as moved (three where the spine has
+        // room for them either side), nor through it: its thread whole and its wall round it, the
+        // spine's other side too.
         let mut cases = Vec::new();
         for n in [8.0, 10.0, 12.0, 16.0, 24.0] {
-            for caster in [10.0, 30.0] {
+            for caster in [10.0, 25.0, 30.0] {
                 for kpi in [0.0, 15.0] {
                     for material in ["PLA", "PETG", "ASA"] {
                         cases.push((n, caster, kpi, material));
@@ -3377,7 +3555,7 @@ mod tests {
                 }
             }
         }
-        let results: Vec<(String, Vec<(f64, f64)>)> = std::thread::scope(|scope| {
+        let results: Vec<(String, usize, usize)> = std::thread::scope(|scope| {
             let handles: Vec<_> = cases
                 .chunks(cases.len().div_ceil(8))
                 .map(|chunk| {
@@ -3386,12 +3564,40 @@ mod tests {
                         for &(n, caster, kpi, material) in chunk {
                             let mut ctx = Ctx { scale: crate::settings::Scale { n }, ..Ctx::defaults() };
                             ctx.printer.material = material.to_string();
+                            let g = gap(&ctx);
                             let label = format!("1/{n} caster {caster} KPI {kpi} {material}");
-                            let mut steers = Vec::new();
+                            let ask = |lock: f64| plan(&Params::check(&entry(), &json!({"pivot": "kingpin", "caster": caster, "kpi": kpi, "lock": lock})).unwrap(), &ctx).ok();
+                            // Whether asking for `lock` gives exactly it, clear.
+                            let keeps = |lock: f64| ask(lock).is_some_and(|k| k.lock == lock && k.limited.is_none() && k.clear_lock.is_none());
+                            let (mut planned, mut limited) = (0, 0);
                             for lock in [30.0, 35.0, 40.0, 45.0] {
-                                let values = json!({"pivot": "kingpin", "caster": caster, "kpi": kpi, "lock": lock});
-                                let Ok(k) = plan(&Params::check(&entry(), &values).unwrap(), &ctx) else { continue };
-                                steers.push((lock, k.clear_lock.unwrap_or(k.lock)));
+                                let Some(k) = ask(lock) else { continue };
+                                planned += 1;
+                                if let Some((asked, _)) = k.limited {
+                                    limited += 1;
+                                    assert!(asked == lock && k.lock < lock && k.lock == k.lock.floor(), "{label} {lock}: {}", k.lock);
+                                    if k.lock > 0.0 {
+                                        // Clear as built, and asking for it gives it.
+                                        let mut built = k.clone();
+                                        assert!(built.arm_clears && k.clear_lock.is_none() && short_of_floors(&mut built, &ctx).is_none(), "{label} {lock}: {} not clear", k.lock);
+                                        assert!(chub_gap(&k, &ctx, 0.25) >= g && chub_gap(&k, &ctx, 0.5) >= g, "{label} {lock}: {} within the gap", k.lock);
+                                        assert!(k.lock < 10.0 || keeps(k.lock), "{label} {lock}: asking {} does not give it", k.lock);
+                                    } else {
+                                        // Held straight: no lock on the ladder steers.
+                                        let mut rung = lock - 5.0;
+                                        while rung >= 10.0 {
+                                            assert!(!keeps(rung), "{label} {lock}: held straight, {rung} steers");
+                                            rung -= 5.0;
+                                        }
+                                    }
+                                    // No whole degree under the one asked more than five over it
+                                    // gives itself.
+                                    let mut d = lock - 1.0;
+                                    while d > k.lock + 5.0 && d >= 10.0 {
+                                        assert!(!keeps(d), "{label} {lock}: {} built, {d} asked gives {d}", k.lock);
+                                        d -= 1.0;
+                                    }
+                                }
                                 let Some(r) = &k.relief else { continue };
                                 let c = chub_shape(&k, &ctx);
                                 let (seat, ring) = seat_ring(&k, &ctx);
@@ -3418,7 +3624,7 @@ mod tests {
                                     }
                                 }
                             }
-                            out.push((label, steers));
+                            out.push((label, planned, limited));
                         }
                         out
                     })
@@ -3426,14 +3632,9 @@ mod tests {
                 .collect();
             handles.into_iter().flat_map(|h| h.join().unwrap()).collect()
         });
-        let mut planned = 0;
-        for (label, steers) in &results {
-            planned += steers.len();
-            for pair in steers.windows(2) {
-                assert!(pair[1].1 >= pair[0].1, "{label}: {}° asked steers {}°, {}° asked {}°", pair[1].0, pair[1].1, pair[0].0, pair[0].1);
-            }
-        }
-        assert!(planned >= 200, "{planned}");
+        let planned: usize = results.iter().map(|r| r.1).sum();
+        let limited: usize = results.iter().map(|r| r.2).sum();
+        assert!(planned >= 300 && limited >= 30, "{planned} planned, {limited} limited");
     }
 
     #[test]
@@ -3481,12 +3682,12 @@ mod tests {
         // long as clears the C-hub with its ball and cup clear of the wheel's rim, turns the whole
         // lock. Where no arm up to twice the scale's clears the C-hub, clear of the rim, with a
         // relief that leaves the camber stud's seat two lines of wall, the knuckle is planned whole
-        // (its arm lengthened for it) at the largest whole lock that does, and warned of (`Some`:
-        // that lock). No arm given from 15 to 30 mm turns the lock asked clear with such a relief.
+        // (its arm lengthened for it) at a whole lock under it that does ([`limited_lock`]), and
+        // warned of (`Some`: that lock). No arm given from 15 to 30 mm turns the lock asked clear with such a relief.
         let ctx = Ctx::defaults();
         let g = gap(&ctx);
         let cases = [
-            (45.0, 5.0, None), (45.0, 10.0, None), (45.0, 15.0, None), (45.0, 20.0, Some(43.0)), (45.0, 25.0, Some(36.0)), (45.0, 30.0, Some(27.0)),
+            (45.0, 5.0, None), (45.0, 10.0, None), (45.0, 15.0, None), (45.0, 20.0, Some(42.0)), (45.0, 25.0, Some(36.0)), (45.0, 30.0, Some(26.0)),
             (40.0, 15.0, None), (40.0, 20.0, None), (40.0, 25.0, Some(36.0)), (40.0, 30.0, Some(27.0)),
             (35.0, 25.0, None), (35.0, 30.0, Some(27.0)),
         ];
@@ -3512,13 +3713,13 @@ mod tests {
             }
         }
         // A 60° arm angle at a 45° lock: no arm up to 30 mm clears it with a relief that leaves the
-        // top jaw half the plain jaw. It is planned at the largest lock one does, its arm lengthened
-        // for that, and turns that far clear.
+        // top jaw half the plain jaw. It is planned at a lock under it one does, and turns that far
+        // clear: its search, each lock's arm searched up to 30 mm, stops on its work going down its
+        // ladder, at the bottom rung (5°), and the reply says more may be possible.
         let values = json!({"pivot": "kingpin", "lock": 45, "beta": 60});
         let k = knuckle(&ctx, values.clone());
-        let (a, from) = (k.arm.unwrap().0, k.arm_from.unwrap());
-        assert!(k.arm_clears && from == 15.0 && a > from && k.clear_lock.is_none(), "{a} from {from}");
-        assert!(matches!(k.limited, Some((45.0, LockLimit::Jaw(_)))) && k.lock < 45.0, "{:?} {}", k.limited, k.lock);
+        assert!(k.arm_clears && k.clear_lock.is_none(), "{:?}", k.arm);
+        assert!(matches!(k.limited, Some((45.0, _))) && k.lock == 5.0 && k.limited_budget == Some(Untried::Ladder), "{:?} {} {:?}", k.limited, k.lock, k.limited_budget);
         assert!(k.wings.as_ref().unwrap().times >= JAW_LEAST && chub_gap(&k, &ctx, 0.25) >= g && finely(&k, &ctx, k.lock) >= g);
         // A given arm too short is kept, warned of and turned only as far as it is clear.
         let k = knuckle(&ctx, json!({"pivot": "kingpin", "arm": 10}));

@@ -817,6 +817,35 @@ pub fn lengthened_note(p: &Params, ctx: &Ctx, arm: f64) -> Option<String> {
     })
 }
 
+/// Where a kingpin knuckle from the scale, planned for this rack (its lock, its tie rod's side, the
+/// arm angle it solves, the knuckles' caster and KPI), lengthens its arm past the rack's (from 1/16
+/// down its ball, the tie rod's cup and the tie rod meet the C-hub straight on with the scale's): the
+/// note that gives that arm, which the rack is then to be given; ball-stud knuckles keep the rack's.
+pub fn kingpin_note(p: &Params, ctx: &Ctx, plan: &Plan) -> Option<String> {
+    if !plan.rack || p.num("arm") > 0.0 {
+        return None;
+    }
+    let l = &plan.linkage;
+    let values = json!({
+        "type": "front", "pivot": "kingpin",
+        "caster": p.num("caster"), "kpi": p.num("kpi"), "lock": plan.lock,
+        "beta": ((l.beta * 10.0).round() / 10.0).clamp(-30.0, 60.0), "steer": if l.behind { "behind" } else { "front" },
+        "axle": p.choice("axle"), "hex": p.choice("hex"), "wheel": p.num("wheel"),
+        "ball": p.choice("ball"), "diameter": p.num("diameter"), "bought_ball": p.choice("bought_ball"),
+    });
+    let k = knuckle::plan(&Params::check(&knuckle::entry(), &values).ok()?, ctx).ok()?;
+    let a = k.arm?.0;
+    (k.arm_from.is_some() && k.arm_clears && a > plan.arm + 1e-9).then(|| {
+        format!(
+            "a kingpin knuckle from the scale has a {} mm steering arm here, the scale's {} lengthened so that its ball, the tie rod's cup and the tie rod clear its C-hub: give this rack the same arm (Steering arm {} mm) to go with it; ball-stud knuckles keep the rack's {} mm",
+            mm(a),
+            mm(plan.arm),
+            mm(a),
+            mm(plan.arm)
+        )
+    })
+}
+
 /// What the reply says the Ackermann table is solved for.
 pub(super) fn solved_note(plan: &Plan) -> String {
     if plan.knuckle.is_some() {

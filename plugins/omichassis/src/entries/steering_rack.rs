@@ -356,7 +356,10 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> Result<
     if joints {
         out["motion_note"] = json!("drive the pinion's joint to steer: the rack slides on its rail, coupled to the pinion, and the tie rods turn both knuckles");
     }
-    let notes = vec![super::steering::solved_note(plan)];
+    let mut notes = vec![super::steering::solved_note(plan)];
+    if let Some(n) = super::steering::kingpin_note(p, ctx, plan) {
+        notes.push(n);
+    }
     note(&mut out, "notes", &notes);
     Ok(out)
 }
