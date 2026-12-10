@@ -2194,6 +2194,11 @@ fn the_knuckles_and_the_steering_from_the_scale_go_together_at_every_scale() {
                         assert!(a == s.arm, "1/{n} {mechanism} {v}: {a} for {}", s.arm);
                         if pivot == "kingpin" {
                             assert!(k.arm_from.is_none() && (k.arm_clears || arm.is_some()) && k.clear_lock.is_none(), "1/{n} {mechanism} {v}: lengthened from {:?}, clear to {:?}", k.arm_from, k.clear_lock);
+                            // The kingpin knuckle keeps the rack's arm: the rack's reply says nothing of it.
+                            if mechanism == "rack" && beta.is_some() {
+                                let rack_note = steering::kingpin_note(&q, &ctx, &s);
+                                assert!(rack_note.is_none(), "1/{n} {v}: {rack_note:?}");
+                            }
                         }
                     }
                 }

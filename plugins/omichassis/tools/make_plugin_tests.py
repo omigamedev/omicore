@@ -81,7 +81,7 @@ cases = [
     ("arm-refused", "arm", "An arm too short for its two ends is refused", {"length": 12}, None, None, "invalid_input"),
     ("knuckle", "knuckle", "Defaults: a left front knuckle on two ball studs, 10 degrees of caster, a printed stub for a 12 mm hex hub", {}, None, faces("Knuckle left", "Stub axle 5 x 20.2", "Ball stud 6"), None, True),
     ("knuckle-kingpin", "knuckle", "A knuckle on a printed kingpin in its C-hub, held by a printed C-clip", {"pivot": "kingpin"}, None, faces("Knuckle left", "C-hub left", "Kingpin 3 x 34.8", "Pin clip 3", "Stub axle 5 x 21", "Ball stud 6"), None),
-    ("knuckle-kingpin-lock", "knuckle", "A kingpin knuckle steering 45 degrees each way on 30 degrees of caster and 15 of KPI: its C-hub's spine set back clear of it at both locks",
+    ("knuckle-kingpin-lock", "knuckle", "A kingpin knuckle asked to steer 45 degrees each way on 30 degrees of caster and 15 of KPI: its lock limited to 42 degrees, where its C-hub's relief keeps the top jaw, the spine set back clear of it at both locks",
      {"pivot": "kingpin", "lock": 45, "caster": 30, "kpi": 15}),
     ("knuckle-kingpin-heavy", "knuckle", "A kingpin knuckle in PLA at 1/8 steering 40 degrees on 30 of caster and 8 of KPI, its arm at 25 degrees: the heaviest found, its arm lengthened to clear the C-hub within the run's fuel",
      {"pivot": "kingpin", "lock": 40, "caster": 30, "kpi": 8, "beta": 25}, "scale-8-pla.sc"),

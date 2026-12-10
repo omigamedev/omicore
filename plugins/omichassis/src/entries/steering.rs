@@ -833,7 +833,7 @@ pub fn kingpin_note(p: &Params, ctx: &Ctx, plan: &Plan) -> Option<String> {
         "axle": p.choice("axle"), "hex": p.choice("hex"), "wheel": p.num("wheel"),
         "ball": p.choice("ball"), "diameter": p.num("diameter"), "bought_ball": p.choice("bought_ball"),
     });
-    let k = knuckle::plan(&Params::check(&knuckle::entry(), &values).ok()?, ctx).ok()?;
+    let k = knuckle::planned_arm(&Params::check(&knuckle::entry(), &values).ok()?, ctx).ok()?;
     let a = k.arm?.0;
     (k.arm_from.is_some() && k.arm_clears && a > plan.arm + 1e-9).then(|| {
         format!(

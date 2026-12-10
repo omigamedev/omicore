@@ -1,6 +1,6 @@
 {
   "entry": "knuckle",
-  "description": "A kingpin knuckle steering 45 degrees each way on 30 degrees of caster and 15 of KPI: its C-hub's spine set back clear of it at both locks",
+  "description": "A kingpin knuckle asked to steer 45 degrees each way on 30 degrees of caster and 15 of KPI: its lock limited to 42 degrees, where its C-hub's relief keeps the top jaw, the spine set back clear of it at both locks",
   "params": {
     "pivot": "kingpin",
     "lock": 45,
@@ -15,7 +15,7 @@
           "C-hub left",
           "Kingpin 3 x 34.8",
           "Pin clip 3",
-          "Stub axle 5 x 26.68",
+          "Stub axle 5 x 27.51",
           "Ball stud 6"
         ]
       }
@@ -23,38 +23,38 @@
     "model": {
       "body_count": 6,
       "total": {
-        "volume_mm3": 14896.28
+        "volume_mm3": 15630.87
       },
       "bodies": [
         {
           "name": "Knuckle left",
-          "volume_mm3": 9289.397,
+          "volume_mm3": 10021.88,
           "bbox": {
             "min": [
-              -28.9235,
-              -18.5233,
-              24.2324
+              -30.7361,
+              -19.3395,
+              23.9182
             ],
             "max": [
-              13.8402,
-              7.7052,
-              57.9589
+              14.0313,
+              7.7169,
+              58.0575
             ]
           }
         },
         {
           "name": "C-hub left",
-          "volume_mm3": 4752.581,
+          "volume_mm3": 4742.752,
           "bbox": {
             "min": [
-              -11.825,
-              -36.5282,
-              13.7376
+              -12.363,
+              -36.1595,
+              13.8364
             ],
             "max": [
               14.088,
               8.3754,
-              63.6584
+              63.7572
             ]
           }
         },
@@ -76,32 +76,32 @@
         },
         {
           "name": "Pin clip 3",
-          "volume_mm3": 9.725875,
+          "volume_mm3": 6.934299,
           "bbox": {
             "min": [
-              5.6339,
-              1.1927,
-              26.7741
+              5.8959,
+              1.485,
+              26.9351
             ],
             "max": [
-              10.4878,
-              5.4077,
-              30.3024
+              10.2258,
+              5.331,
+              30.1414
             ]
           }
         },
         {
-          "name": "Stub axle 5 x 26.68",
-          "volume_mm3": 437.1593,
+          "name": "Stub axle 5 x 27.51",
+          "volume_mm3": 451.8917,
           "bbox": {
             "min": [
               -2.5,
-              -15.7631,
+              -16.6083,
               40.0
             ],
             "max": [
               1.75,
-              10.9213,
+              10.9042,
               45.0
             ]
           }
@@ -111,13 +111,13 @@
           "volume_mm3": 163.2983,
           "bbox": {
             "min": [
-              -28.674,
-              -17.1046,
+              -30.4866,
+              -17.9499,
               45.4965
             ],
             "max": [
-              -21.1729,
-              -9.138,
+              -22.9855,
+              -9.9833,
               54.7652
             ]
           }

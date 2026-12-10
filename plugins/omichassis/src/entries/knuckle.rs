@@ -312,6 +312,18 @@ impl Knuckle {
 
 /// The knuckle the form asks for, worked out and checked.
 pub fn plan(p: &Params, ctx: &Ctx) -> Result<Knuckle, Failure> {
+    planned(p, ctx, true)
+}
+
+/// The steering arm a kingpin knuckle from the scale would have ([`plan`]), with
+/// [`Knuckle::arm_from`] where it is lengthened: where the arm found for the asked lock clears and
+/// its relief keeps the floors ([`arm_clear_of_chub`]), the plan keeps it, unlimited, and is not
+/// worked out further (its top jaw's wing); otherwise it is worked out whole.
+pub fn planned_arm(p: &Params, ctx: &Ctx) -> Result<Knuckle, Failure> {
+    planned(p, ctx, false)
+}
+
+fn planned(p: &Params, ctx: &Ctx, whole: bool) -> Result<Knuckle, Failure> {
     let pr = &ctx.printer;
     let front = p.choice("type") != "rear";
     let pivots = match p.choice("pivot") {
@@ -409,6 +421,9 @@ pub fn plan(p: &Params, ctx: &Ctx) -> Result<Knuckle, Failure> {
     let from_scale = p.num("arm") <= 0.0;
     let base = k.clone();
     k = fitted(&base, ctx, from_scale, p.num("thickness"), None, from_scale.then_some(usize::MAX));
+    if !whole && k.arm_clears {
+        return Ok(k);
+    }
     if k.pivots == Pivots::Kingpin && k.front {
         // A relief that would bite the top jaw and leave it carrying less than JAW_LEAST of the
         // plain jaw, or cut within two printed lines of the camber stud's seat, would have to be
